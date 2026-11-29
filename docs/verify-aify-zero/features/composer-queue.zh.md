@@ -1,0 +1,58 @@
+# 输入框与队列
+
+输入框是人打字、挂附件、排队、停止的地方。这一页讲改动发送路径时会被弄坏的那些状态。
+
+## 子特性
+
+- 发一条消息。文字为空时 `Send` 是禁用的。
+- 用 `Upload files` 挂图片。附件显示成缩略图，发送前 `Remove` 可以拿掉。
+- 运行流式输出时可以切队列模式：模式按钮叫 `Queue`，发送按钮变成
+  `Send as queued message`。
+- 待办浮层列出等着的东西，提供 `Send now`、`Remove` 和清空。
+- `Stop` 结束这次回复。已经排队的项仍然排在队列里。
+- 问卷可以顶替输入框。`Submit answers` 提交答案。
+
+## 人以什么路径到达（用户视角）
+
+打开任意会话。输入框在底部，占位文字是 `What would you like to know?`。打字，按 `Send`。
+
+答案在流的时候，发送旁边会出现模式控件。选 `Queue`，再发两条。它们等在输入框下面的浮层
+里。按 `Stop`，浮层里两条都还在。按 `Send now`，运行带着排队的那段文字继续。
+
+## 怎么驱动
+
+这次运行要够长，才来得及往里打字，所以现场用 `slow-answer`：它的第一块内容等三秒。
+
+```bash
+vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario slow-answer
+```
+
+手工路径：
+
+- 输入框：`getByRole("textbox", { name: "What would you like to know?" })`。
+- 发送：`getByRole("button", { name: "Send" })`。
+- 队列模式：`getByRole("button", { name: "Queue", exact: true })`，然后
+  `getByRole("button", { name: "Send as queued message" })`。
+- 停止：`getByRole("button", { name: "Stop" })`。这个按钮只有 `aria-label="Stop"`、
+  没有文字，所以按文字找是找不到的。
+- 附件：`getByLabel("Upload files")`，然后 `getByRole("button", { name: "Remove" })`。
+- 浮层：先按浮层标题 `getByText`，再 `getByRole("button", { name: "Send now" })`。
+- 问卷：`getByRole("button", { name: "Submit answers" })`。
+
+队列这一趟算对的样子：流的时候浮层里有两行；按 `Send now` 之后出现一个 `Finished`；队列清
+空；对话里每条用户消息各出现一次。
+
+同一条路写成无头用例，各自起现场：
+
+```bash
+vp exec playwright test --config e2e/playwright.config.ts e2e/composer.e2e.ts
+vp exec playwright test --config e2e/playwright.config.ts e2e/batching.e2e.ts
+```
+
+## 坑
+
+- `edit-then-answer` 不到一秒就跑完，队列控件根本不出现；用 `slow-answer`。
+- 控件只在运行流的时候出现。先发第一条，等它进入流式状态，再去按 `Queue`。
+- 队列模式会改发送按钮的名字。写着 `Send` 的选择器在模式打开时会失败。
+- 每次 Playwright 启动都是新浏览器，界面语言走 i18n 默认值 `en-US`。人签进去的浏览器
+  可能是中文，那时这一页的每个文字选择器都会失败。
