@@ -87,7 +87,7 @@ export type TranscriptProps = {
    * Where a held questionnaire draws its form.
    *
    * `"inline"` — the default — keeps the form in the record, beside the call
-   * that asked. `"composer"` leaves it to the page that owns the prompt input.
+   * that asked. `"composer"` leaves it to the page that owns the Composer.
    */
   readonly questionnairePlacement?: QuestionnairePlacement;
   /** The outline beside the record. Left out for a read-only one. */

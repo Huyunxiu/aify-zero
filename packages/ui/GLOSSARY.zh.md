@@ -64,6 +64,19 @@ _Avoid_: 子代理页、子会话面板、mini transcript
 界面的一段，由组件拼成，并拥有算自己那段内容的代码。侧栏、一节设置、一步的视图都是块。
 _Avoid_: element、element 组件、widget
 
+**编辑框 (Composer)**:
+读者写下一次提问的那块 Block。它持有草稿与附件，并决定什么时候可以发出。
+_Avoid_: prompt input、输入框、输入组件
+
+**草稿 (Draft)**:
+读者写进编辑框、还没有发出的东西：文本、编辑器文档、附件。草稿归持有它的编辑框，
+发出时被取走。
+_Avoid_: prompt、消息、状态、缓存
+
+**附件 (Attachment)**:
+草稿里的一个文件。它的字节和一个 object URL 一起持有；URL 活到发出取走草稿，或读者把它移除。
+_Avoid_: 上传项、file part、图片
+
 ## 会话的位置
 
 **会话宿主 (Session Host)**:

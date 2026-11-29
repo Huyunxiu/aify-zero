@@ -1,3 +1,4 @@
+import { renderToReactElement } from "@tiptap/static-renderer";
 import type {
   AgentUserPart,
   AgentUserTurn,
@@ -30,7 +31,8 @@ import { useTouchPrimary } from "../hooks/use-touch-primary";
 import { cn } from "../lib/utils";
 import { Message, MessageActions, MessageContent } from "./message";
 import { UserAvatar } from "./message-avatar";
-import { renderTextToReactElement } from "./prompt-input-tiptap";
+import { PROMPT_TEXT_EXTENSIONS } from "./prompt-mention";
+import { textToJSONContent } from "./prompt-tag";
 
 /** 用户侧 parts 的纯文本；复制按钮和渲染都用同一份。 */
 export const getUserMessageText = (parts: AgentUserPart[]): string =>
@@ -80,6 +82,13 @@ export const UserMessageAttachments = ({
   );
 };
 
+/** Draws a question's text, with its tags rebuilt as mentions. */
+const renderPromptText = (text: string) =>
+  renderToReactElement({
+    content: textToJSONContent(text),
+    extensions: PROMPT_TEXT_EXTENSIONS,
+  });
+
 /** 用户消息的正文；空文本不渲染外壳。 */
 export const UserMessageText = ({ parts }: { parts: AgentUserPart[] }) => {
   const text = getUserMessageText(parts);
@@ -90,7 +99,7 @@ export const UserMessageText = ({ parts }: { parts: AgentUserPart[] }) => {
 
   return (
     <div className="size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
-      {renderTextToReactElement(text)}
+      {renderPromptText(text)}
     </div>
   );
 };

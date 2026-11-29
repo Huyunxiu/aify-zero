@@ -26,18 +26,12 @@ import {
   AlertTriangleIcon,
   ChevronDownIcon,
   PanelRightIcon,
+  PlusIcon,
 } from "lucide-react";
 import * as React from "react";
-import { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { usePanelRef } from "react-resizable-panels";
 
-import {
-  Attachment,
-  AttachmentPreview,
-  AttachmentRemove,
-  Attachments,
-} from "../blocks/attachments";
 import type { ToolApprovalAnswer } from "../blocks/chain-of-turn";
 import {
   Context,
@@ -81,27 +75,24 @@ import type { SessionOutlineSection } from "../lib/session-outline";
 import { findSubagentTitle } from "../lib/subagent-call";
 import { cn } from "../lib/utils";
 import { ApprovalPolicySelect } from "./approval-policy-select";
+import {
+  Composer,
+  ComposerAddAttachments,
+  ComposerAttachments,
+  ComposerButton,
+  ComposerEditor,
+  ComposerFooter,
+  ComposerStop,
+  ComposerSubmit,
+  ComposerTools,
+  useComposerDraft,
+} from "./composer";
+import type { AgentCommand, ComposerQuestion } from "./composer";
 import { InboxDock } from "./inbox-dock";
 import { FileLinkProvider } from "./markdown-link";
 import type { FileOpenTarget } from "./markdown-link";
 import { ModelSelect } from "./model-select";
 import { ProjectSelect } from "./project-select";
-import {
-  PromptInput,
-  PromptInputActionAddAttachments,
-  PromptInputActionMenu,
-  PromptInputActionMenuContent,
-  PromptInputActionMenuTrigger,
-  PromptInputBody,
-  PromptInputFooter,
-  PromptInputProvider,
-  PromptInputStop,
-  PromptInputSubmit,
-  PromptInputTools,
-  usePromptInputAttachments,
-} from "./prompt-input";
-import type { PromptInputMessage } from "./prompt-input";
-import { PromptInputTiptap } from "./prompt-input-tiptap";
 import { parseLeadingCommand } from "./prompt-tag";
 import {
   findPendingQuestionnaire,
@@ -135,64 +126,6 @@ const EMPTY_SESSION: TranscriptEmpty = {
   title: "Start a session",
 };
 
-interface AttachmentItemProps {
-  attachment: {
-    id: string;
-    type: "file";
-    filename?: string;
-    mediaType: string;
-    url: string;
-  };
-  onRemove: (id: string) => void;
-}
-
-const AttachmentItem = memo(({ attachment, onRemove }: AttachmentItemProps) => {
-  const handleRemove = useCallback(
-    () => onRemove(attachment.id),
-    [onRemove, attachment.id]
-  );
-  return (
-    <Attachment data={attachment} key={attachment.id} onRemove={handleRemove}>
-      <AttachmentPreview />
-      <AttachmentRemove />
-    </Attachment>
-  );
-});
-
-AttachmentItem.displayName = "AttachmentItem";
-
-const PromptInputAttachmentsDisplay = () => {
-  const attachments = usePromptInputAttachments();
-
-  const handleRemove = useCallback(
-    (id: string) => attachments.remove(id),
-    [attachments]
-  );
-
-  if (attachments.files.length === 0) {
-    return null;
-  }
-
-  return (
-    <Attachments variant="grid">
-      {attachments.files.map((attachment) => (
-        <AttachmentItem
-          attachment={attachment}
-          key={attachment.id}
-          onRemove={handleRemove}
-        />
-      ))}
-    </Attachments>
-  );
-};
-
-export type AgentCommand = {
-  id: string;
-  type: "command";
-  name: string;
-  description: string;
-};
-
 export type SessionProps = React.ComponentProps<"div"> & {
   sessionId: string | undefined;
   /** Pre-selected Bot for an unsaved session; existing session row always wins. */
@@ -207,10 +140,10 @@ export type SessionProps = React.ComponentProps<"div"> & {
   /**
    * Where a held questionnaire draws its form.
    *
-   * `"composer"` — the default — puts it where the prompt input stands, and the
-   * prompt input comes back once the questionnaire has been answered or
-   * declined. `"inline"` leaves it in the transcript, beside the call that
-   * asked. Either one can be chosen per surface without changing the form.
+   * `"composer"` — the default — puts it where the Composer stands, and the
+   * Composer comes back once the questionnaire has been answered or declined.
+   * `"inline"` leaves it in the transcript, beside the call that asked. Either
+   * one can be chosen per surface without changing the form.
    */
   questionnairePlacement?: QuestionnairePlacement;
   /**
@@ -400,7 +333,13 @@ export function Session({
     }
   }, [getSessionQuery.data?.session, sessionProjectId]);
 
-  const [isEditorEmpty, setIsEditorEmpty] = React.useState(true);
+  // The Draft outlives the Composer: a held questionnaire takes the Composer's
+  // place, and the reader's text and Attachments come back when it leaves.
+  const composerDraft = useComposerDraft({
+    accept: "image/png,image/jpeg,image/webp",
+    maxFileSize: 5 * 1024 * 1024,
+    onError: console.error,
+  });
 
   // The desktop home route renders the session with no id. `useChat` used to
   // mint one; keep doing that, and keep it stable across renders so the hook's
@@ -800,8 +739,8 @@ export function Session({
       ? configuredContextWindow
       : 128_000;
 
-  // The submit button doubles as the stop control, so an empty editor — which
-  // is exactly what submitting leaves behind — must not disable it mid-turn.
+  // Stopping is its own button, so this label only says what a send means
+  // while a turn runs.
   const isGenerating = status === "submitted" || status === "streaming";
   const submitLabel = isGenerating
     ? busyMode === "steering"
@@ -864,18 +803,20 @@ export function Session({
     });
   };
 
-  const handleSubmit = async (message: PromptInputMessage) => {
+  const handleSubmit = async (question: ComposerQuestion) => {
     const model = selectedModel;
+    // The Composer sends only while a model is chosen (see canSubmit); this
+    // guard narrows the type.
     if (!model) {
       return;
     }
 
-    const command = parseLeadingCommand(message.text);
+    const command = parseLeadingCommand(question.text);
     if (command?.id === "compact") {
-      const rest = message.text
+      const rest = question.text
         .replace(/^\[@[^\]]+\]\(command:\/\/[^)]+\)/, "")
         .trim();
-      if (rest.length > 0 || message.files.length > 0) {
+      if (rest.length > 0 || question.files.length > 0) {
         toastManager.add({
           description: t("compaction.commandOnly"),
           title: t("compaction.failed"),
@@ -891,9 +832,9 @@ export function Session({
     }
 
     const parts: AgentUserPart[] = [];
-    if (message.files.length) {
+    if (question.files.length) {
       parts.push(
-        ...message.files.map((file) => ({
+        ...question.files.map((file) => ({
           filename: file.filename,
           mediaType: file.mediaType,
           type: "file" as const,
@@ -903,7 +844,7 @@ export function Session({
     }
     parts.push({
       type: "text",
-      text: message.text,
+      text: question.text,
       createdAt: Date.now(),
     });
 
@@ -949,7 +890,8 @@ export function Session({
         void queryClient.invalidateQueries({ queryKey: ["list_sessions"] });
       }
     } catch (error) {
-      // 入队或发送被拒绝时，PromptInput 不会清空编辑器；这里负责让用户看到原因。
+      // A refused send throws, so the Composer puts the Draft back; this is
+      // where the reader learns why it did not go.
       toastManager.add({
         description: getErrorMessage(error),
         title: t("requestFailed"),
@@ -1120,171 +1062,164 @@ export function Session({
                         onClear={handleQueueClear}
                         onSend={handleQueueSend}
                       />
-                      <PromptInputProvider>
-                        {pendingQuestionnaire ? (
-                          <QuestionnaireComposer
-                            part={pendingQuestionnaire}
-                            onRespond={handleRespondToolApproval}
+                      {pendingQuestionnaire ? (
+                        <QuestionnaireComposer
+                          part={pendingQuestionnaire}
+                          onRespond={handleRespondToolApproval}
+                        />
+                      ) : (
+                        <Composer
+                          canSubmit={Boolean(selectedModel)}
+                          draft={composerDraft}
+                          multiple
+                          onSubmit={handleSubmit}
+                        >
+                          <ComposerAttachments />
+                          <ComposerEditor
+                            skills={
+                              listSessionResourcesQuery.data?.skills.map(
+                                (e) => ({
+                                  ...e,
+                                  type: "skill",
+                                })
+                              ) || []
+                            }
+                            commands={commands}
                           />
-                        ) : (
-                          <PromptInput
-                            multiple
-                            maxFileSize={5 * 1024 * 1024}
-                            accept="image/png,image/jpeg,image/webp"
-                            onSubmit={handleSubmit}
-                            onError={console.error}
-                          >
-                            <PromptInputAttachmentsDisplay />
-                            <PromptInputBody>
-                              {/* <PromptInputTextarea /> */}
-                              <PromptInputTiptap
-                                skills={
-                                  listSessionResourcesQuery.data?.skills.map(
-                                    (e) => ({
-                                      ...e,
-                                      type: "skill",
-                                    })
-                                  ) || []
-                                }
-                                commands={commands}
-                                onEmptyChange={(isEmpty) => {
-                                  if (isEmpty !== isEditorEmpty) {
-                                    setIsEditorEmpty(isEmpty);
-                                  }
-                                }}
-                              />
-                            </PromptInputBody>
-                            <PromptInputFooter>
-                              <PromptInputTools className="flex-wrap gap-0">
-                                <PromptInputActionMenu>
-                                  <PromptInputActionMenuTrigger />
-                                  <PromptInputActionMenuContent className="min-w-max">
-                                    <PromptInputActionAddAttachments
-                                      disabled={
-                                        !selectedModelOption?.acceptsImage
-                                      }
-                                    />
-                                  </PromptInputActionMenuContent>
-                                </PromptInputActionMenu>
-                                <ProjectSelect
-                                  locked={isProjectLocked}
-                                  onProjectChange={handleProjectChange}
-                                  projectId={selectedProjectId}
-                                  projects={projects}
-                                />
-                                <ModelSelect
-                                  models={models}
-                                  model={selectedModel}
-                                  modelEffort={selectedModelEffort}
-                                  onModelChange={handleModelChange}
-                                  onModelEffortChange={handleModelEffortChange}
-                                />
-                                <ApprovalPolicySelect
-                                  approvalPolicy={approvalPolicy}
-                                  onApprovalPolicyChange={
-                                    handleApprovalPolicyChange
-                                  }
-                                />
-                              </PromptInputTools>
-                              <div className="flex items-center gap-2">
-                                {isGenerating && (
-                                  <ButtonGroup>
-                                    <Button
-                                      onClick={() =>
-                                        handleBusyModeChange("steering")
-                                      }
-                                      size="xs"
-                                      type="button"
-                                      variant={
-                                        busyMode === "steering"
-                                          ? "secondary"
-                                          : "ghost"
-                                      }
-                                    >
-                                      {t("composer.mode.steering")}
-                                    </Button>
-                                    <Button
-                                      onClick={() =>
-                                        handleBusyModeChange("followup")
-                                      }
-                                      size="xs"
-                                      type="button"
-                                      variant={
-                                        busyMode === "followup"
-                                          ? "secondary"
-                                          : "ghost"
-                                      }
-                                    >
-                                      {t("composer.mode.followup")}
-                                    </Button>
-                                  </ButtonGroup>
-                                )}
-                                <Context
-                                  maxTokens={contextWindow}
-                                  modelId={selectedModelOption?.name}
-                                  usage={tokenUsage}
-                                  usedTokens={contextUsedTokens}
+                          <ComposerFooter>
+                            <ComposerTools className="flex-wrap gap-0">
+                              <DropdownMenu>
+                                <DropdownMenuTrigger
+                                  render={<ComposerButton />}
                                 >
-                                  <ContextTrigger />
-                                  <ContextContent>
-                                    <ContextContentHeader />
-                                    <ContextContentBody>
-                                      <ContextInputUsage />
-                                      <ContextOutputUsage />
-                                      <ContextReasoningUsage />
-                                      <ContextCacheUsage />
-                                    </ContextContentBody>
-                                    <ContextContentFooter />
-                                  </ContextContent>
-                                </Context>
-                                {isGenerating && (
-                                  <div className="flex items-center">
-                                    <PromptInputStop
-                                      onStop={() => void stop()}
-                                    />
-                                    <DropdownMenu>
-                                      <DropdownMenuTrigger
-                                        render={
-                                          <Button
-                                            aria-label={t(
-                                              "composer.stop.options"
-                                            )}
-                                            className="-ml-px rounded-l-none"
-                                            size="icon-sm"
-                                            type="button"
-                                            variant="outline"
-                                          />
+                                  <PlusIcon className="size-4" />
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent
+                                  align="start"
+                                  className="min-w-max"
+                                >
+                                  <ComposerAddAttachments
+                                    disabled={
+                                      !selectedModelOption?.acceptsImage
+                                    }
+                                  />
+                                </DropdownMenuContent>
+                              </DropdownMenu>
+                              <ProjectSelect
+                                locked={isProjectLocked}
+                                onProjectChange={handleProjectChange}
+                                projectId={selectedProjectId}
+                                projects={projects}
+                              />
+                              <ModelSelect
+                                models={models}
+                                model={selectedModel}
+                                modelEffort={selectedModelEffort}
+                                onModelChange={handleModelChange}
+                                onModelEffortChange={handleModelEffortChange}
+                              />
+                              <ApprovalPolicySelect
+                                approvalPolicy={approvalPolicy}
+                                onApprovalPolicyChange={
+                                  handleApprovalPolicyChange
+                                }
+                              />
+                            </ComposerTools>
+                            <div className="flex items-center gap-2">
+                              {isGenerating && (
+                                <ButtonGroup>
+                                  <Button
+                                    onClick={() =>
+                                      handleBusyModeChange("steering")
+                                    }
+                                    size="xs"
+                                    type="button"
+                                    variant={
+                                      busyMode === "steering"
+                                        ? "secondary"
+                                        : "ghost"
+                                    }
+                                  >
+                                    {t("composer.mode.steering")}
+                                  </Button>
+                                  <Button
+                                    onClick={() =>
+                                      handleBusyModeChange("followup")
+                                    }
+                                    size="xs"
+                                    type="button"
+                                    variant={
+                                      busyMode === "followup"
+                                        ? "secondary"
+                                        : "ghost"
+                                    }
+                                  >
+                                    {t("composer.mode.followup")}
+                                  </Button>
+                                </ButtonGroup>
+                              )}
+                              <Context
+                                maxTokens={contextWindow}
+                                modelId={selectedModelOption?.name}
+                                usage={tokenUsage}
+                                usedTokens={contextUsedTokens}
+                              >
+                                <ContextTrigger />
+                                <ContextContent>
+                                  <ContextContentHeader />
+                                  <ContextContentBody>
+                                    <ContextInputUsage />
+                                    <ContextOutputUsage />
+                                    <ContextReasoningUsage />
+                                    <ContextCacheUsage />
+                                  </ContextContentBody>
+                                  <ContextContentFooter />
+                                </ContextContent>
+                              </Context>
+                              {isGenerating && (
+                                <div className="flex items-center">
+                                  <ComposerStop onStop={() => void stop()} />
+                                  <DropdownMenu>
+                                    <DropdownMenuTrigger
+                                      render={
+                                        <Button
+                                          aria-label={t(
+                                            "composer.stop.options"
+                                          )}
+                                          className="-ml-px rounded-l-none"
+                                          size="icon-sm"
+                                          type="button"
+                                          variant="outline"
+                                        />
+                                      }
+                                    >
+                                      <ChevronDownIcon className="size-4" />
+                                    </DropdownMenuTrigger>
+                                    <DropdownMenuContent align="end">
+                                      <DropdownMenuItem
+                                        onClick={() => void stop()}
+                                      >
+                                        {t("composer.stop.everything")}
+                                      </DropdownMenuItem>
+                                      <DropdownMenuItem
+                                        onClick={() =>
+                                          void stop({ keepSubagents: true })
                                         }
                                       >
-                                        <ChevronDownIcon className="size-4" />
-                                      </DropdownMenuTrigger>
-                                      <DropdownMenuContent align="end">
-                                        <DropdownMenuItem
-                                          onClick={() => void stop()}
-                                        >
-                                          {t("composer.stop.everything")}
-                                        </DropdownMenuItem>
-                                        <DropdownMenuItem
-                                          onClick={() =>
-                                            void stop({ keepSubagents: true })
-                                          }
-                                        >
-                                          {t("composer.stop.replyOnly")}
-                                        </DropdownMenuItem>
-                                      </DropdownMenuContent>
-                                    </DropdownMenu>
-                                  </div>
-                                )}
-                                <PromptInputSubmit
-                                  disabled={isEditorEmpty || !selectedModel}
-                                  label={submitLabel}
-                                  status={status}
-                                />
-                              </div>
-                            </PromptInputFooter>
-                          </PromptInput>
-                        )}
-                      </PromptInputProvider>
+                                        {t("composer.stop.replyOnly")}
+                                      </DropdownMenuItem>
+                                    </DropdownMenuContent>
+                                  </DropdownMenu>
+                                </div>
+                              )}
+                              <ComposerSubmit
+                                label={submitLabel}
+                                status={status}
+                              />
+                            </div>
+                          </ComposerFooter>
+                        </Composer>
+                      )}
                     </div>
                   </div>
                 </div>

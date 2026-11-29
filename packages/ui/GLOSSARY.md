@@ -75,6 +75,21 @@ One segment of the interface, made of components, that owns the code computing i
 content. A sidebar, one settings section, and the view of one step are blocks.
 _Avoid_: element, element component, widget
 
+**Composer**:
+The block where the reader writes one question. It holds the draft and the attachments, and it
+says when a send is possible.
+_Avoid_: Prompt input, input box, editor
+
+**Draft**:
+What the reader has written in the composer and has not sent: the text, the editor document, and
+the attachments. The composer holds it, and a send takes it away.
+_Avoid_: Prompt, message, state, buffer
+
+**Attachment**:
+One file in a draft. Its bytes stay beside an object URL, and the URL lives until a send takes
+the draft or the reader removes it.
+_Avoid_: Upload, file part, image
+
 ## Where a session lives
 
 **Session Host**:

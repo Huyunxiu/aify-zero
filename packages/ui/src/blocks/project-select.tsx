@@ -13,7 +13,7 @@ import {
   ComboboxTrigger,
 } from "../components/combobox";
 import { cn } from "../lib/utils";
-import { PromptInputButton } from "./prompt-input";
+import { ComposerButton } from "./composer";
 
 /**
  * The item a combobox needs: a project's identity plus the directory it is
@@ -101,7 +101,7 @@ export function ProjectSelect({
     >
       <ComboboxTrigger
         render={
-          <PromptInputButton
+          <ComposerButton
             className={cn(
               "max-w-44",
               isNone && "text-muted-foreground",
