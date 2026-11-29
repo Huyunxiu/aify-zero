@@ -1,17 +1,14 @@
 import { rmSync } from "node:fs";
 import { resolve, sep } from "node:path";
 
-import { AgentRunnerError } from "@workspace/agent";
 import { DEFAULT_BOT_ID } from "@workspace/agent-client";
-import { logger } from "@workspace/shared/logger";
 
 import { getBotHomeDir, getBotsRootDir } from "../../config";
 import { ApiError } from "../../errors";
 import { clearMcpCredentials } from "../../mcp/credentials";
 import { mcpAuthorizationFlows } from "../../mcp/oauth";
 import { getMcpManager } from "../../mcp/registry";
-import { agentRunner } from "../../runtime";
-import { releaseSessionSandbox } from "../../sandbox/registry";
+import { sessionHost } from "../../runtime";
 import { SQLiteStore } from "../../storage/sqlite-store";
 import { findBotById, softDeleteBotRow } from "./bot.repository";
 import { normalizeBotRow } from "./bot.service";
@@ -40,9 +37,11 @@ export async function deleteBot(input: {
   const store = new SQLiteStore();
   const sessions = await store.listSessionsByBotId(botId);
 
+  // Reject upfront when any session is running or waiting review (ADR 0032),
+  // before deleting any sibling row; `deleteSession` catches races started afterward.
   for (const session of sessions) {
     if (
-      agentRunner.isSessionBusy(session.id) ||
+      sessionHost.isSessionBusy(session.id) ||
       session.activeStreamId !== null ||
       session.status === "running" ||
       session.status === "wait_review"
@@ -65,15 +64,12 @@ export async function deleteBot(input: {
     }
 
     try {
-      const result = await agentRunner.delete(session.id);
+      const result = await sessionHost.deleteSession(session.id);
       for (const id of result.sessionIds) {
         deletedSessionIds.add(id);
-        await releaseSessionSandbox(id).catch((error: unknown) => {
-          logger.warn("[bot] failed to release session sandbox", error);
-        });
       }
     } catch (error) {
-      if (error instanceof AgentRunnerError && error.code === "SESSION_BUSY") {
+      if (error instanceof ApiError && error.code === "SESSION_BUSY") {
         throw new ApiError("BOT_BUSY", {
           data: { botId, sessionId: session.id },
         });

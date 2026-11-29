@@ -29,7 +29,7 @@ import {
   createBotSkillSource,
   resolveSessionDirectories,
 } from "./directories";
-import { acceptedEffort } from "./model-rules";
+import { acceptedEffort } from "./host";
 import {
   createModelTargetResolver,
   modelContextWindows,

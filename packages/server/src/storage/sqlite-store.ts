@@ -461,7 +461,9 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
     const result = await db
       .update(session_table)
       .set({ lastPayload: payload })
-      .where(eq(session_table.id, sessionId));
+      .where(
+        and(eq(session_table.id, sessionId), isNull(session_table.deletedAt))
+      );
 
     return result.rowsAffected;
   }
@@ -519,7 +521,9 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
     const result = await db
       .update(session_table)
       .set({ title })
-      .where(eq(session_table.id, sessionId));
+      .where(
+        and(eq(session_table.id, sessionId), isNull(session_table.deletedAt))
+      );
     return result.rowsAffected;
   }
 
@@ -530,7 +534,9 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
     const result = await db
       .update(session_table)
       .set({ approvalPolicy: policy })
-      .where(eq(session_table.id, sessionId));
+      .where(
+        and(eq(session_table.id, sessionId), isNull(session_table.deletedAt))
+      );
     return result.rowsAffected;
   }
 
@@ -705,7 +711,9 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
         status: "running",
         ...(recordActivity ? { updatedAt: new Date() } : {}),
       })
-      .where(eq(session_table.id, sessionId));
+      .where(
+        and(eq(session_table.id, sessionId), isNull(session_table.deletedAt))
+      );
     return result.rowsAffected;
   }
 
@@ -741,7 +749,11 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
         .update(session_table)
         .set({ status: "idle" })
         .where(
-          and(eq(session_table.id, sessionId), eq(session_table.status, "done"))
+          and(
+            eq(session_table.id, sessionId),
+            eq(session_table.status, "done"),
+            isNull(session_table.deletedAt)
+          )
         );
 
       // 状态没变就什么都没发生：正在跑或已经出错的会话，即使页面调了这里，

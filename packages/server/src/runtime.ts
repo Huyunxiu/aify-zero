@@ -3,7 +3,12 @@ import { createAgentRunner, createTimerScheduler } from "@workspace/agent";
 import { createJobNoticeAdapter } from "./job-notices";
 import { JOB_REGISTRY } from "./jobs";
 import { createOutboxDispatcher } from "./outbox/dispatcher";
+import {
+  clearSessionSandboxes,
+  releaseSessionSandbox,
+} from "./sandbox/registry";
 import { resolveSessionHost } from "./session/agent";
+import { createSessionHost } from "./session/host";
 import { SQLiteStore } from "./storage/sqlite-store";
 
 /** Process-wide runner instance used by all routes, startup, and shutdown. */
@@ -74,4 +79,14 @@ export const timerScheduler = createTimerScheduler({
     agentRunner.wake(sessionId);
   },
   ...(scanMs === undefined ? {} : { intervalMs: scanMs }),
+});
+
+/** Process-wide Session Host sitting between transport routers and the runner + sandbox registry. */
+export const sessionHost = createSessionHost({
+  runner: agentRunner,
+  store,
+  sandboxes: {
+    release: releaseSessionSandbox,
+    clear: clearSessionSandboxes,
+  },
 });

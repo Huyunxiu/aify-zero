@@ -4,8 +4,9 @@ import { DEFAULT_BOT_ID } from "@workspace/agent-client";
 import { SkillManager, SKILL_DIRS } from "@workspace/agent/skill";
 import z from "zod";
 
-import { ApiError, ErrorMap } from "../../errors";
+import { ErrorMap } from "../../errors";
 import { publicProcedure } from "../../index";
+import { sessionHost } from "../../runtime";
 import {
   buildBotSkillLoadOptions,
   createBotContextSource,
@@ -33,11 +34,9 @@ import { approvalPolicySchema, listSessionTurnsSchema } from "./session.schema";
 export const markSessionRead = publicProcedure
   .route({ method: "POST", path: "/sessions/{sessionId}/read" })
   .input(z.object({ sessionId: z.string() }))
-  .handler(async ({ input }) => {
-    const store = new SQLiteStore();
-    const updated = await store.markSessionRead(input.sessionId);
-    return { sessionId: input.sessionId, updated };
-  });
+  .handler(
+    async ({ input }) => await sessionHost.markSessionRead(input.sessionId)
+  );
 
 export const listSessions = publicProcedure
   .route({ method: "GET", path: "/sessions" })
@@ -64,8 +63,7 @@ export const listSessions = publicProcedure
       projectId,
       botId,
     });
-    // 游标由服务端给出，不由客户端从最后一行反推：排序键是 (updatedAt, id)，
-    // 客户端只拿到行、拼不出这个键。不足一页说明到底了，就不发游标。
+    // Server computes the cursor from the (updatedAt, id) keyset because the client cannot derive it cleanly.
     const last = sessions.at(-1);
     const nextCursor =
       sessions.length < pageSize || last === undefined
@@ -87,24 +85,17 @@ export const getSession = publicProcedure
 // PUT /sessions/{sessionId} — rename a session
 export const updateSession = publicProcedure
   .route({ method: "PUT", path: "/sessions/{sessionId}" })
+  .errors({ SESSION_NOT_FOUND: ErrorMap.SESSION_NOT_FOUND })
   .input(
     z.object({
       sessionId: z.string(),
       title: z.string().trim().min(1).max(200),
     })
   )
-  .handler(async ({ input }) => {
-    const { sessionId, title } = input;
-    const store = new SQLiteStore();
-
-    const existing = await store.getSessionById(sessionId);
-    if (!existing) {
-      throw new ApiError("SESSION_NOT_FOUND", { data: { sessionId } });
-    }
-
-    const updated = await store.updateSessionById(sessionId, title);
-    return { sessionId, title, updated };
-  });
+  .handler(
+    async ({ input }) =>
+      await sessionHost.renameSession(input.sessionId, input.title)
+  );
 
 export const listSessionTurns = publicProcedure
   .route({ method: "GET", path: "/sessions/{sessionId}/turns" })
@@ -169,16 +160,7 @@ export const setApprovalPolicy = publicProcedure
     })
   )
   .errors({ SESSION_NOT_FOUND: ErrorMap.SESSION_NOT_FOUND })
-  .handler(async ({ input }) => {
-    const { sessionId, approvalPolicy } = input;
-    const store = new SQLiteStore();
-
-    const existing = await store.getSessionById(sessionId);
-    if (!existing) {
-      throw new ApiError("SESSION_NOT_FOUND", { data: { sessionId } });
-    }
-
-    await store.setSessionApprovalPolicy(sessionId, approvalPolicy);
-
-    return { sessionId, approvalPolicy };
-  });
+  .handler(
+    async ({ input }) =>
+      await sessionHost.setApprovalPolicy(input.sessionId, input.approvalPolicy)
+  );

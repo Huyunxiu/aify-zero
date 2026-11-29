@@ -496,6 +496,76 @@ describe("SQLiteStore", () => {
       });
       await expect(read()).resolves.toBeGreaterThan(1000);
     });
+
+    test("deleted sessions ignore active-session writes atomically while clearActiveStream still cleans stale markers", async () => {
+      const { db, session_table } = await import("@workspace/db");
+      const { eq } = await import("drizzle-orm");
+
+      await store.saveSession({
+        id: "s-deleted-guards",
+        title: "Before delete",
+        metadata: {},
+        approvalPolicy: "edit",
+      });
+      await store.setActiveStream("s-deleted-guards", "stale-stream", {
+        recordActivity: false,
+      });
+      await db
+        .update(session_table)
+        .set({ status: "done" })
+        .where(eq(session_table.id, "s-deleted-guards"));
+
+      await store.deleteSession("s-deleted-guards", new Date(2000));
+
+      const results = await Promise.all([
+        store.updateSessionById("s-deleted-guards", "After delete"),
+        store.setSessionApprovalPolicy("s-deleted-guards", "readonly"),
+        store.markSessionRead("s-deleted-guards"),
+        store.setLastPayload("s-deleted-guards", {
+          model: { providerId: "p", modelId: "m" },
+        }),
+        store.setActiveStream("s-deleted-guards", "revived-stream", {
+          recordActivity: true,
+        }),
+      ]);
+      expect(results).toStrictEqual([0, 0, 0, 0, 0]);
+
+      const [beforeClear] = await db
+        .select()
+        .from(session_table)
+        .where(eq(session_table.id, "s-deleted-guards"));
+      expect({
+        title: beforeClear?.title,
+        approvalPolicy: beforeClear?.approvalPolicy,
+        status: beforeClear?.status,
+        lastPayload: beforeClear?.lastPayload,
+        activeStreamId: beforeClear?.activeStreamId,
+      }).toStrictEqual({
+        title: "Before delete",
+        approvalPolicy: "edit",
+        status: "done",
+        lastPayload: null,
+        activeStreamId: "stale-stream",
+      });
+
+      await expect(
+        store.clearActiveStream("s-deleted-guards", "stale-stream", "error", {
+          recordActivity: false,
+        })
+      ).resolves.toBe(1);
+
+      const [afterClear] = await db
+        .select()
+        .from(session_table)
+        .where(eq(session_table.id, "s-deleted-guards"));
+      expect({
+        activeStreamId: afterClear?.activeStreamId,
+        status: afterClear?.status,
+      }).toStrictEqual({
+        activeStreamId: null,
+        status: "error",
+      });
+    });
   });
 });
 

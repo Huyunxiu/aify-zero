@@ -33,7 +33,7 @@ import { issueLoginLink, resolveLoginWebOrigin } from "./login-link";
 import { setMcpOAuthRedirectUrl } from "./mcp/oauth";
 import { shutdownMcp } from "./mcp/registry";
 import { ensureDefaultBot } from "./routers/bot/bot.service";
-import { agentRunner, outboxDispatcher, timerScheduler } from "./runtime";
+import { outboxDispatcher, sessionHost, timerScheduler } from "./runtime";
 import { attachWebSocket } from "./ws";
 
 /** 监听地址：显式参数优先，其次环境变量，最后回落到 loopback + 18086。 */
@@ -117,9 +117,9 @@ export async function startServer(
   }
   await ensureDefaultBot();
 
-  // 启动时内存里的流注册表是空的，任何 activeStreamId 都属于已经退出的进程。
-  // 恢复失败不阻塞启动：`start()` 把原因放进报告，下一次启动会再试。
-  const startup = await agentRunner.start();
+  // The in-memory stream registry is empty at startup, so any activeStreamId belongs to a dead process.
+  // Recovery failures land in the report instead of blocking startup.
+  const startup = await sessionHost.start();
   if (startup.recovered.length > 0) {
     logger.warn(
       `[startup] settled ${startup.recovered.length} interrupted session(s)`
@@ -196,8 +196,8 @@ export async function startServer(
     // 先停扫描再停取件：扫描停下来就不会再往收件箱里写新的待办项，正在跑的
     // 那次让它跑完。半路投出去的项留着，下一次启动会照常领取。
     await Promise.all([timerScheduler.stop(), outboxDispatcher.stop()]);
-    // 再停止取件：正在跑的运行让它跑完，队列留给下一次启动。
-    await agentRunner.shutdown();
+    // Stop claiming new runs, let active runs finish, then clear cached session sandboxes.
+    await sessionHost.shutdown();
 
     // WebSocket 要先退干净：它自己会等连接收起，而 closeAllConnections() 是硬断。
     await closeWebSocket();

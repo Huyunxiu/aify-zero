@@ -4,18 +4,17 @@ import type { AgentUserTurn } from "@workspace/agent-client";
 import type { ModelRef } from "@workspace/shared/model";
 import z from "zod";
 
-import { ApiError, ErrorMap } from "../../errors";
+import { ErrorMap } from "../../errors";
 import { publicProcedure } from "../../index";
-import { agentRunner } from "../../runtime";
-import { acceptedEffort, requestedEffort } from "../../session/model-rules";
+import { sessionHost } from "../../runtime";
 import { SQLiteStore } from "../../storage/sqlite-store";
-import { findConfiguredModel } from "../settings/settings.service";
 import { inboxItemIdSchema } from "./session.schema";
 
 /**
- * 列出会话的待办项。
+ * List queued inbox items for a session.
  *
- * 已领取的行会被删除，所以这里只返回仍然排队的项；客户端刷新后据此恢复队列条。
+ * Claimed items are deleted from the inbox table, so this returns only items
+ * still waiting to run.
  */
 export const listInboxItems = publicProcedure
   .route({ method: "GET", path: "/sessions/{sessionId}/inbox" })
@@ -26,11 +25,9 @@ export const listInboxItems = publicProcedure
   });
 
 /**
- * 入队一条待办项。
+ * Enqueue an inbox item through the shared Session Host admission rules.
  *
- * 交付边界由当前流决定：运行中的普通回合 + steering 才能插进下一个步边界；
- * 空闲、等待审批、手工压缩都排到下一次运行。同 (sessionId, dedupeKey) 的重试
- * 返回已有行，不会重复入队。
+ * Retries with the same `(sessionId, dedupeKey)` return the existing item.
  */
 export const enqueueInboxItem = publicProcedure
   .route({ method: "POST", path: "/sessions/{sessionId}/inbox" })
@@ -38,6 +35,7 @@ export const enqueueInboxItem = publicProcedure
     SESSION_NOT_FOUND: ErrorMap.SESSION_NOT_FOUND,
     MODEL_NOT_FOUND: ErrorMap.MODEL_NOT_FOUND,
     PROVIDER_KEY_MISSING: ErrorMap.PROVIDER_KEY_MISSING,
+    MODEL_UNSUPPORTED_INPUT: ErrorMap.MODEL_UNSUPPORTED_INPUT,
   })
   .input(
     type<{
@@ -47,44 +45,25 @@ export const enqueueInboxItem = publicProcedure
       turn: AgentUserTurn;
       model: ModelRef;
       modelEffort?: string;
+      /** Accepted on the wire for client compatibility; existing sessions keep their own binding. */
       projectId?: string;
     }>()
   )
-  .handler(async ({ input }) => {
-    const store = new SQLiteStore();
-    const session = await store.getSessionById(input.sessionId);
-    if (!session) {
-      throw new ApiError("SESSION_NOT_FOUND", {
-        data: { sessionId: input.sessionId },
-      });
-    }
+  .handler(
+    async ({ input }) =>
+      await sessionHost.enqueueInboxItem({
+        sessionId: input.sessionId,
+        dedupeKey: input.dedupeKey,
+        mode: input.mode,
+        turn: input.turn,
+        model: input.model,
+        ...(input.modelEffort === undefined
+          ? {}
+          : { modelEffort: input.modelEffort }),
+      })
+  );
 
-    const configured = await findConfiguredModel(input.model);
-    if (!configured) {
-      throw new ApiError("MODEL_NOT_FOUND", { data: input.model });
-    }
-
-    const effort = acceptedEffort(
-      configured,
-      requestedEffort(input.modelEffort)
-    );
-    const projectId = session.projectId ?? input.projectId ?? undefined;
-
-    // 入队就算投递成功：运行器会在空闲时自己开始。页面随后关掉也不影响这一条。
-    const item = await agentRunner.enqueue({
-      sessionId: input.sessionId,
-      dedupeKey: input.dedupeKey,
-      turn: input.turn,
-      model: input.model,
-      ...(effort === undefined ? {} : { effort }),
-      mode: input.mode,
-      ...(projectId === undefined ? {} : { projectId }),
-    });
-
-    return { item };
-  });
-
-/** 移除一条待办项。 */
+/** Remove one inbox item. */
 export const cancelInboxItem = publicProcedure
   .route({
     method: "DELETE",
@@ -98,7 +77,7 @@ export const cancelInboxItem = publicProcedure
     };
   });
 
-/** 清空会话的待办项。 */
+/** Clear all queued inbox items for a session. */
 export const clearInboxItems = publicProcedure
   .route({ method: "DELETE", path: "/sessions/{sessionId}/inbox" })
   .input(z.object({ sessionId: z.string() }))
