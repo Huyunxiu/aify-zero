@@ -318,14 +318,71 @@ describe("session host", () => {
       );
     });
 
-    test("keeps existing session project binding on enqueueInboxItem", async () => {
+    test("forwards effort only for a known tier and a reasoning-capable model", async () => {
+      const { host, runnerMocks } = createDeps({
+        findConfiguredModel: vi.fn<
+          NonNullable<SessionHostDependencies["findConfiguredModel"]>
+        >(() =>
+          Promise.resolve(configuredModel(["text"], { reasoning: true }))
+        ),
+      });
+
+      // The client can send any string; only a known tier reaches the runner.
+      await host.enqueueInboxItem({
+        sessionId: "s-bogus-tier",
+        dedupeKey: "k-bogus",
+        mode: "followup",
+        turn: makeUserTurn(),
+        model: MODEL_REF,
+        modelEffort: "not-a-tier",
+      });
+
+      expect(runnerMocks.enqueue).toHaveBeenLastCalledWith(
+        expect.not.objectContaining({ effort: expect.anything() })
+      );
+
+      // A model that omits `reasoning` counts as reasoning-capable.
+      const { host: defaultHost, runnerMocks: defaultRunner } = createDeps();
+
+      await defaultHost.enqueueInboxItem({
+        sessionId: "s-default-reasoning",
+        dedupeKey: "k-default",
+        mode: "followup",
+        turn: makeUserTurn(),
+        model: MODEL_REF,
+        modelEffort: ModelEffort.Low,
+      });
+
+      expect(defaultRunner.enqueue).toHaveBeenLastCalledWith(
+        expect.objectContaining({ effort: ModelEffort.Low })
+      );
+    });
+
+    test("forwards the session's own project and keeps a detached session detached", async () => {
       const { host, runnerMocks, storeMocks } = createDeps();
+
+      storeMocks.getSessionById.mockResolvedValueOnce({
+        botId: "default",
+        projectId: "proj-1",
+        approvalPolicy: "edit",
+      });
+      await host.enqueueInboxItem({
+        sessionId: "s-attached",
+        dedupeKey: "k-attached",
+        mode: "followup",
+        turn: makeUserTurn(),
+        model: MODEL_REF,
+      });
+
+      expect(runnerMocks.enqueue).toHaveBeenLastCalledWith(
+        expect.objectContaining({ projectId: "proj-1" })
+      );
+
       storeMocks.getSessionById.mockResolvedValueOnce({
         botId: "default",
         projectId: null,
         approvalPolicy: "edit",
       });
-
       await host.enqueueInboxItem({
         sessionId: "s-detached",
         dedupeKey: "k-detached",
@@ -334,7 +391,7 @@ describe("session host", () => {
         model: MODEL_REF,
       });
 
-      expect(runnerMocks.enqueue).toHaveBeenCalledWith(
+      expect(runnerMocks.enqueue).toHaveBeenLastCalledWith(
         expect.not.objectContaining({ projectId: expect.anything() })
       );
     });
@@ -404,6 +461,30 @@ describe("session host", () => {
           error instanceof ApiError &&
           error.code === "SESSION_BUSY" &&
           (error.data as { reason?: string } | undefined)?.reason === "running"
+      );
+    });
+
+    test("maps an enqueue error while sending a new turn", async () => {
+      const { host, runnerMocks } = createDeps();
+
+      // Sending a new turn also enqueues; a soft-deleted row found at that point
+      // must surface as the same transport error.
+      runnerMocks.enqueue.mockRejectedValueOnce(
+        new AgentRunnerError("SESSION_NOT_FOUND", { sessionId: "s-send-race" })
+      );
+
+      await expect(
+        host.createSession({
+          sessionId: "s-send-race",
+          turns: [makeUserTurn()],
+          model: MODEL_REF,
+        })
+      ).rejects.toSatisfy(
+        (error: unknown) =>
+          error instanceof ApiError &&
+          error.code === "SESSION_NOT_FOUND" &&
+          (error.data as { sessionId?: string } | undefined)?.sessionId ===
+            "s-send-race"
       );
     });
   });
