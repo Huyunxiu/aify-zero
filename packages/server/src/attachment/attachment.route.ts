@@ -16,7 +16,7 @@ import { isAttachmentDigest } from "@workspace/agent-client";
 import type { Hono } from "hono";
 
 import { parseAssetOwner } from "../asset/asset-owners";
-import { getSessionDir } from "../config";
+import type { DataPaths } from "../config";
 import { failureResponse } from "../file-response";
 import type { HonoEnv } from "../hono-env";
 
@@ -59,7 +59,10 @@ function mediaTypeOf(bytes: Uint8Array): string {
 }
 
 /** Register the attachment channel, after authentication and before the RPC fallback. */
-export function registerAttachmentRoutes(app: Hono<HonoEnv>): void {
+export function registerAttachmentRoutes(
+  app: Hono<HonoEnv>,
+  deps: { readonly paths: DataPaths }
+): void {
   app.get("/api/attachment", async (c) => {
     const query = new URL(c.req.url).searchParams;
     const owner = parseAssetOwner(query.get("owner") ?? "");
@@ -76,7 +79,9 @@ export function registerAttachmentRoutes(app: Hono<HonoEnv>): void {
     let bytes: Uint8Array;
     try {
       bytes = new Uint8Array(
-        await readFile(join(getSessionDir(owner.id), "attachments", sha256))
+        await readFile(
+          join(deps.paths.getSessionDir(owner.id), "attachments", sha256)
+        )
       );
     } catch {
       return failureResponse(404, "attachment not found");

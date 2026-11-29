@@ -1,7 +1,7 @@
 import { logger } from "@workspace/shared/logger";
 import type { OutboxDelivery } from "@workspace/shared/ws-protocol";
 
-import { outboxChannels } from "./channels";
+import type { OutboxChannels } from "./channels";
 import { deliveryBody } from "./snippet";
 import type { OutboxCandidate, OutboxDeliveries, OutboxStore } from "./types";
 import { OUTBOX_EXPIRE_MS, OUTBOX_RACE_MS, OUTBOX_RETENTION_MS } from "./types";
@@ -17,8 +17,8 @@ const PUSHED_LIMIT = 1024;
 
 export type OutboxDispatcherOptions = {
   store: OutboxStore;
-  /** 推给谁、谁在等；测试可以换成一个收集器。 */
-  channels?: typeof outboxChannels;
+  /** Outbox channel registry shared with the WebSocket channel. */
+  channels: OutboxChannels;
   intervalMs?: number;
   now?: () => number;
   warn?: (message: string, error?: unknown) => void;
@@ -56,7 +56,7 @@ export type OutboxDispatcherState = {
  */
 export class OutboxDispatcher {
   readonly #store: OutboxStore;
-  readonly #channels: typeof outboxChannels;
+  readonly #channels: OutboxChannels;
   readonly #intervalMs: number;
   readonly #now: () => number;
   readonly #warn: (message: string, error?: unknown) => void;
@@ -72,7 +72,7 @@ export class OutboxDispatcher {
 
   constructor(options: OutboxDispatcherOptions) {
     this.#store = options.store;
-    this.#channels = options.channels ?? outboxChannels;
+    this.#channels = options.channels;
     this.#intervalMs = options.intervalMs ?? DEFAULT_OUTBOX_SCAN_MS;
     this.#now = options.now ?? Date.now;
     this.#warn =

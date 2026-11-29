@@ -1,5 +1,5 @@
-export { outboxChannels } from "./channels";
-export type { OutboxPush } from "./channels";
+export { createOutboxChannels } from "./channels";
+export type { OutboxChannels, OutboxPush } from "./channels";
 export {
   createOutboxDispatcher,
   DEFAULT_OUTBOX_SCAN_MS,

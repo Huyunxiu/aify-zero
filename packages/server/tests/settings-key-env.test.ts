@@ -4,41 +4,17 @@
  * This layer goes through the real app, the real database and the transport the screen
  * uses, so the assertions are on what a caller actually reads: what is stored, where a
  * bad name is rejected, and which sentence a missing key produces.
- *
- * `@workspace/db` opens its connection from `DATABASE_URL` when it is imported, so the
- * database must be chosen before that import: the variable is set first, and the module
- * is imported dynamically inside `beforeAll`.
  */
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
-
-import { createORPCClient } from "@orpc/client";
-import { RPCLink } from "@orpc/client/fetch";
 import { startFakeProvider } from "@workspace/agent/testing";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
-import type { AppRouterClient } from "../src/routers/index";
+import { createTestServer } from "./helpers";
+import type { TestServer } from "./helpers";
 import { userTurn } from "./helpers/compaction-fixtures";
 
-const dir = mkdtempSync(path.join(tmpdir(), "aify-settings-key-"));
-process.env.DATABASE_URL = `file:${path.join(dir, "test.db")}`;
-// Session and project directories derive from the home directory; point it at a
-// temporary one so the case writes nothing into the real home.
-process.env.HOME = dir;
-
-const API_TOKEN = "test-api-token";
 const ENV = "AIFY_PROVIDER_KEY_ROUTER";
 
-interface TestApp {
-  request: (
-    input: string | Request,
-    init?: RequestInit
-  ) => Response | Promise<Response>;
-}
-
-let app: TestApp;
-let client: AppRouterClient;
+let server: TestServer;
 
 /**
  * A provider that names an environment variable.
@@ -80,41 +56,30 @@ describe("供应商密钥来自环境变量", () => {
     // This file needs an unreadable variable, so it is pinned to an empty string: a
     // developer who happens to export the same name must not change the result.
     vi.stubEnv(ENV, "");
-
-    const { migrateDb } = await import("@workspace/db");
-    await migrateDb();
-
-    const { createApp } = await import("../src/app");
-    app = createApp({ apiToken: () => API_TOKEN });
-
-    client = createORPCClient(
-      new RPCLink({
-        url: "http://aify.test/api/rpc",
-        headers: { authorization: `Bearer ${API_TOKEN}` },
-        fetch: async (request) => await app.request(request),
-      })
-    );
+    server = await createTestServer("aify-settings-key-");
+    vi.stubEnv("HOME", server.dir);
   });
 
-  afterAll(() => {
+  afterAll(async () => {
     vi.unstubAllEnvs();
+    await server.close();
   });
 
   test("存下来的是变量名，读回来也没有值", async () => {
-    const saved = await client.setting.update({
+    const saved = await server.client.setting.update({
       providers: [providerRow({ apiKeyEnv: ENV })],
     });
 
     expect(saved.providers[0]?.apiKeyEnv).toBe(ENV);
     expect(saved.providers[0]?.apiKey).toBe("");
 
-    const read = await client.setting.get();
+    const read = await server.client.setting.get();
     expect(read.providers[0]?.apiKey).toBe("");
     expect(read.providers[0]?.apiKeyEnv).toBe(ENV);
   });
 
   test("命名空间外的变量名在保存那一刻被拒", async () => {
-    const rejection = await client.setting
+    const rejection = await server.client.setting
       .update({ providers: [providerRow({ apiKeyEnv: "PATH" })] })
       .catch((error: unknown) => error);
 
@@ -126,7 +91,7 @@ describe("供应商密钥来自环境变量", () => {
 
   test("两个来源同时给被拒", async () => {
     await expect(
-      client.setting.update({
+      server.client.setting.update({
         providers: [providerRow({ apiKey: "sk-stored", apiKeyEnv: ENV })],
       })
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
@@ -137,11 +102,11 @@ describe("供应商密钥来自环境变量", () => {
     vi.stubEnv(ENV, "env-key");
 
     try {
-      await client.setting.update({
+      await server.client.setting.update({
         providers: [providerRow({ apiKeyEnv: ENV, baseURL: fake.baseURL })],
       });
 
-      await client.session.createSession({
+      await server.client.session.createSession({
         sessionId: "s-call",
         turns: [userTurn("turn-call", "hi")],
         model: { providerId: "env-provider", modelId: "env-model" },
@@ -162,12 +127,12 @@ describe("供应商密钥来自环境变量", () => {
   });
 
   test("变量为空时，开一轮就点名这个变量", async () => {
-    await client.setting.update({
+    await server.client.setting.update({
       providers: [providerRow({ apiKeyEnv: ENV })],
     });
 
     await expect(
-      client.session.createSession({
+      server.client.session.createSession({
         sessionId: "s-key",
         turns: [userTurn("turn-key", "hi")],
         model: { providerId: "env-provider", modelId: "env-model" },

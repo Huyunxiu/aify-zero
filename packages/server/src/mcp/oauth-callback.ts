@@ -1,22 +1,19 @@
 import type {
+  completeMcpAuthorization,
   McpAuthProvider,
   McpAuthorizationFlows,
   McpAuthorizeResult,
   McpServerConfig,
 } from "@workspace/agent";
-import { completeMcpAuthorization } from "@workspace/agent";
 import { getErrorMessage } from "@workspace/shared/errors";
 import { logger } from "@workspace/shared/logger";
-
-import { createMcpAuthProvider, mcpAuthorizationFlows } from "./oauth";
-import { getMcpManager } from "./registry";
 
 export type McpAuthorizationCallbackResult = {
   ok: boolean;
   message: string;
 };
 
-/** 回调要用的东西；默认取进程内单例，测试可以换掉。 */
+/** Dependencies injected by the runtime or test harness for OAuth callbacks. */
 export type McpAuthorizationCallbackDeps = {
   flows: Pick<McpAuthorizationFlows, "take">;
   createProvider: (server: McpServerConfig) => McpAuthProvider | undefined;
@@ -32,15 +29,6 @@ const MESSAGES = {
   unsupported: "This MCP server does not use the authorization flow.",
 } as const;
 
-function defaultDeps(): McpAuthorizationCallbackDeps {
-  return {
-    flows: mcpAuthorizationFlows,
-    createProvider: createMcpAuthProvider,
-    complete: completeMcpAuthorization,
-    authorize: async (server) => await getMcpManager().authorize(server),
-  };
-}
-
 /**
  * 处理回环回调。
  *
@@ -53,7 +41,7 @@ export async function handleMcpAuthorizationCallback(
     state?: string;
     issuer?: string;
   },
-  deps: McpAuthorizationCallbackDeps = defaultDeps()
+  deps: McpAuthorizationCallbackDeps
 ): Promise<McpAuthorizationCallbackResult> {
   const { code, state, issuer } = params;
 

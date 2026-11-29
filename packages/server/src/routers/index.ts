@@ -2,36 +2,41 @@ import type { RouterClient } from "@orpc/server";
 
 import { t } from "../i18n";
 import { publicProcedure } from "../index";
-import { bot } from "./bot/bot.router";
-import { mcp } from "./mcp/mcp.router";
-import { outbox } from "./outbox/outbox.router";
-import { project } from "./project/project.router";
-import { review } from "./review/review.router";
-import { runner } from "./runner/runner.router";
-import { session } from "./session/session.router";
-import { setting } from "./settings/settings.router";
-import { skill } from "./skill/skill.router";
-import { timer } from "./timer/timer.router";
-import { workspace } from "./workspace/workspace.router";
+import type { ServerRuntime } from "../runtime";
+import { createBotRouter } from "./bot/bot.router";
+import { createMcpRouter } from "./mcp/mcp.router";
+import { createOutboxRouter } from "./outbox/outbox.router";
+import { createProjectRouter } from "./project/project.router";
+import { createReviewRouter } from "./review/review.router";
+import { createRunnerRouter } from "./runner/runner.router";
+import { createSessionRouter } from "./session/session.router";
+import { createSettingsRouter } from "./settings/settings.router";
+import { createSkillRouter } from "./skill/skill.router";
+import { createTimerRouter } from "./timer/timer.router";
+import { createWorkspaceRouter } from "./workspace/workspace.router";
 
-export const appRouter = {
-  bot,
-  mcp,
-  outbox,
-  project,
-  review,
-  runner,
-  skill,
-  session,
-  setting,
-  timer,
-  workspace,
-  healthCheck: publicProcedure.handler(() => "OK"),
-  // Answers with the name of the language it was asked in — a round trip that
-  // says which language the server just read off the request.
-  lang: publicProcedure.handler((c) => ({
-    message: t(c.context.language, "lang.displayName"),
-  })),
-};
-export type AppRouter = typeof appRouter;
-export type AppRouterClient = RouterClient<typeof appRouter>;
+/** Assemble the full oRPC router tree bound to one server runtime instance. */
+export function createAppRouter(runtime: ServerRuntime) {
+  return {
+    bot: createBotRouter(runtime),
+    mcp: createMcpRouter(runtime),
+    outbox: createOutboxRouter(runtime),
+    project: createProjectRouter(runtime),
+    review: createReviewRouter(runtime),
+    runner: createRunnerRouter(runtime),
+    skill: createSkillRouter(runtime),
+    session: createSessionRouter(runtime),
+    setting: createSettingsRouter(runtime),
+    timer: createTimerRouter(runtime),
+    workspace: createWorkspaceRouter(runtime),
+    healthCheck: publicProcedure.handler(() => "OK"),
+    // Answers with the name of the language it was asked in — a round trip that
+    // says which language the server just read off the request.
+    lang: publicProcedure.handler((c) => ({
+      message: t(c.context.language, "lang.displayName"),
+    })),
+  };
+}
+
+export type AppRouter = ReturnType<typeof createAppRouter>;
+export type AppRouterClient = RouterClient<AppRouter>;

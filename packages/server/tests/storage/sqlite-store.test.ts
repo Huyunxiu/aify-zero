@@ -1,24 +1,31 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 import type { EnqueueInboxInput } from "@workspace/agent-client";
 import { InboxItemNotFoundError } from "@workspace/agent/store";
 import type { AgentStore, TurnWrite } from "@workspace/agent/store";
-import { beforeAll, describe, expect, test } from "vitest";
+import {
+  closeDb,
+  createDb,
+  migrateDb,
+  session_table,
+  turn_table,
+} from "@workspace/db";
+import type { Database } from "@workspace/db";
+import { eq } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { encodeSessionCursor } from "../../src/storage/session-cursor.js";
+import { SQLiteStore } from "../../src/storage/sqlite-store.js";
 import {
   assistantStep,
   assistantTurn,
   userTurn,
 } from "../helpers/compaction-fixtures.js";
 
-// `@workspace/db` 在导入时就按 `DATABASE_URL` 建连接，所以选库必须发生在它
-// 被加载之前；这里先设环境变量，再在 `beforeAll` 里动态导入。
-const dir = mkdtempSync(path.join(tmpdir(), "aify-store-"));
-process.env.DATABASE_URL = `file:${path.join(dir, "test.db")}`;
-
+let dir: string;
+let db: Database;
 let store: AgentStore;
 
 /** 一条由收件箱行写成的 user turn；`owner` 必须和领取的会话一致。 */
@@ -31,13 +38,17 @@ const claimedTurn = (id: string, text: string, owner: string): TurnWrite => ({
   createdAt: new Date(1),
 });
 
-describe("SQLiteStore", () => {
+describe(SQLiteStore, () => {
   beforeAll(async () => {
-    const { migrateDb } = await import("@workspace/db");
-    await migrateDb();
+    dir = mkdtempSync(path.join(tmpdir(), "aify-store-"));
+    db = createDb({ url: `file:${path.join(dir, "test.db")}` });
+    await migrateDb(db);
+    store = new SQLiteStore(db);
+  });
 
-    const { SQLiteStore } = await import("../../src/storage/sqlite-store.js");
-    store = new SQLiteStore();
+  afterAll(() => {
+    closeDb(db);
+    rmSync(dir, { recursive: true, force: true });
   });
 
   describe("updateTurn", () => {
@@ -157,7 +168,6 @@ describe("SQLiteStore", () => {
       );
 
       // 两行都在，但物理主键不同。
-      const { db, turn_table } = await import("@workspace/db");
       const rows = await db
         .select({
           rowId: turn_table.rowId,
@@ -317,9 +327,6 @@ describe("SQLiteStore", () => {
 
   describe("并发写", () => {
     test("事务打开时到达的写排队等待，而不是 SQLITE_BUSY", async () => {
-      const { db, session_table } = await import("@workspace/db");
-      const { eq } = await import("drizzle-orm");
-
       await store.saveSession({
         id: "session-busy",
         title: "",
@@ -365,9 +372,6 @@ describe("SQLiteStore", () => {
       projectId: string,
       rows: { id: string; updatedAt: number }[]
     ) {
-      const { db, session_table } = await import("@workspace/db");
-      const { eq } = await import("drizzle-orm");
-
       for (const row of rows) {
         await store.saveSession({
           id: row.id,
@@ -438,9 +442,6 @@ describe("SQLiteStore", () => {
     });
 
     test("回合开始与结束写最后活动，改名与清理不写", async () => {
-      const { db, session_table } = await import("@workspace/db");
-      const { eq } = await import("drizzle-orm");
-
       await store.saveSession({
         id: "s-activity",
         title: "",

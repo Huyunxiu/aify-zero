@@ -29,7 +29,7 @@ import type { RawData, WebSocket } from "ws";
 import { resolveAuth, sessionOrigins } from "./auth";
 import type { AuthStore } from "./auth-store";
 import { ApiError } from "./errors";
-import { resolveSessionWorkspace } from "./routers/workspace/workspace.service";
+import type { ServerRuntime } from "./runtime";
 import { spawnShellPty } from "./terminal/pty";
 import type { SpawnShellPty } from "./terminal/pty";
 import { acceptTerminal } from "./terminal/session";
@@ -63,12 +63,14 @@ export interface TerminalWebSocketOptions {
 
 /** 通道选项。 */
 export interface WebSocketOptions {
+  /** Server runtime owning outbox channels, auth store, and workspace resolution. */
+  readonly runtime: ServerRuntime;
   /**
    * 每次升级解析一次访问令牌。默认走 `AIFY_API_TOKEN` / 令牌文件，和 HTTP
    * 中间件是同一个函数；测试注入固定值。
    */
   readonly apiToken?: () => string;
-  /** 登录态存储；浏览器用 cookie 连上来的那条路。 */
+  /** Sign-in Session store override; defaults to `runtime.authStore`. */
   readonly authStore?: AuthStore;
   /** 来源白名单；默认从环境推导。 */
   readonly trustedOrigins?: ReadonlySet<string>;
@@ -143,7 +145,7 @@ const authorizeUpgrade = async (
   const headers = toWebHeaders(request);
   const identity = await resolveAuth(headers, {
     apiToken: options.apiToken,
-    authStore: options.authStore,
+    authStore: options.authStore ?? options.runtime.authStore,
     env: options.env,
     trustedOrigins: options.trustedOrigins,
   });
@@ -290,9 +292,9 @@ const closeWebSocketServer = async (
  */
 export const attachWebSocket = (
   server: Server,
-  options: WebSocketOptions = {}
+  options: WebSocketOptions
 ): (() => Promise<void>) => {
-  const { terminal = {} } = options;
+  const { runtime, terminal = {} } = options;
   const channelServer = new WebSocketServer({ noServer: true });
   const terminalServer = new WebSocketServer({
     maxPayload: TERMINAL_FRAME_LIMIT,
@@ -303,7 +305,7 @@ export const attachWebSocket = (
   const resolveCwd =
     terminal.resolveCwd ??
     (async (sessionId: string): Promise<string> => {
-      const workspace = await resolveSessionWorkspace(sessionId);
+      const workspace = await runtime.resolveSessionWorkspace(sessionId);
 
       return workspace.primaryDir;
     });
@@ -405,7 +407,7 @@ export const attachWebSocket = (
       if (url.pathname === WEBSOCKET_CHANNEL_PATH) {
         channelServer.handleUpgrade(request, socket, head, (websocket) => {
           try {
-            upgradeChannel(websocket);
+            upgradeChannel(websocket, runtime.outboxChannels);
           } catch (error) {
             logger.error("[ws] upgrade failed", error);
             websocket.close(1011, "upgrade failed");

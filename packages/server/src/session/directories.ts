@@ -4,13 +4,14 @@ import {
 } from "@workspace/agent";
 import type { SkillScanOptions } from "@workspace/agent/skill";
 
-import { ensureBotDirs } from "../config";
+import type { DataPaths } from "../config";
+import type { BotRepository } from "../routers/bot/bot.repository";
 import {
   resolveBotForRun,
   resolveBotWorkspaceDir,
 } from "../routers/bot/bot.service";
 import type { NormalizedBot } from "../routers/bot/bot.service";
-import { getProjectDirs } from "../routers/project/project.service";
+import type { ProjectService } from "../routers/project/project.service";
 
 export interface SessionDirectoryResolution {
   bot: NormalizedBot;
@@ -44,24 +45,43 @@ function dedupeDirs(dirs: readonly string[]): [string, ...string[]] {
 }
 
 /**
- * Single authoritative resolver for Bot and Project session directories.
+ * Create the authoritative resolver for Bot and Project session directories.
  *
- * Used by session agent assembly, workspace file routes, terminal cwd, review baseline,
- * and session resource listing so all surfaces agree on accessible directories.
+ * Shared by session agent assembly, workspace file routes, terminal cwd,
+ * review baseline, and session resource listing.
  */
-export async function resolveSessionDirectories(input: {
-  botId?: string;
-  projectId?: string;
-}): Promise<SessionDirectoryResolution> {
-  const bot = await resolveBotForRun(input.botId);
-  const dirs = ensureBotDirs(bot.id, {
-    isolateHome: bot.sandbox.isolateHome,
-  });
-  const botWorkspaceDir = resolveBotWorkspaceDir(bot);
+export function createSessionDirectoryResolver(deps: {
+  readonly bots: BotRepository;
+  readonly projects: ProjectService;
+  readonly paths: DataPaths;
+}) {
+  return async (input: {
+    botId?: string;
+    projectId?: string;
+  }): Promise<SessionDirectoryResolution> => {
+    const bot = await resolveBotForRun(deps.bots, input.botId);
+    const dirs = deps.paths.ensureBotDirs(bot.id, {
+      isolateHome: bot.sandbox.isolateHome,
+    });
+    const botWorkspaceDir = resolveBotWorkspaceDir(bot, deps.paths);
 
-  if (input.projectId) {
-    const projectDirs = await getProjectDirs(input.projectId);
-    const [primaryDir] = projectDirs;
+    if (input.projectId) {
+      const projectDirs = await deps.projects.getProjectDirs(input.projectId);
+      const [primaryDir] = projectDirs;
+      return {
+        bot,
+        botHomeDir: dirs.homeDir,
+        botWorkspaceDir,
+        botSkillsDir: dirs.skillsDir,
+        ...(bot.sandbox.isolateHome
+          ? { botIsolatedHomeDir: dirs.isolatedHomeDir }
+          : {}),
+        primaryDir,
+        projectDirs: dedupeDirs([...projectDirs, botWorkspaceDir]),
+        hasProject: true,
+      };
+    }
+
     return {
       bot,
       botHomeDir: dirs.homeDir,
@@ -70,25 +90,16 @@ export async function resolveSessionDirectories(input: {
       ...(bot.sandbox.isolateHome
         ? { botIsolatedHomeDir: dirs.isolatedHomeDir }
         : {}),
-      primaryDir,
-      projectDirs: dedupeDirs([...projectDirs, botWorkspaceDir]),
-      hasProject: true,
+      primaryDir: botWorkspaceDir,
+      projectDirs: [botWorkspaceDir],
+      hasProject: false,
     };
-  }
-
-  return {
-    bot,
-    botHomeDir: dirs.homeDir,
-    botWorkspaceDir,
-    botSkillsDir: dirs.skillsDir,
-    ...(bot.sandbox.isolateHome
-      ? { botIsolatedHomeDir: dirs.isolatedHomeDir }
-      : {}),
-    primaryDir: botWorkspaceDir,
-    projectDirs: [botWorkspaceDir],
-    hasProject: false,
   };
 }
+
+export type SessionDirectoryResolver = ReturnType<
+  typeof createSessionDirectoryResolver
+>;
 
 /**
  * The Bot scope that a session's skills resolve against. Both the loader options
