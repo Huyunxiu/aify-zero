@@ -151,6 +151,7 @@ describe("MCP host", () => {
 
       expect(error).toMatchObject({
         code: "MCP_SERVER_DUPLICATE",
+        status: 409,
         data: { kind: "duplicate-id", value: "shared" },
       });
     });
@@ -205,15 +206,21 @@ describe("MCP host", () => {
   describe("cross-scope connections", () => {
     test("shares one connection between two Bots that inherit the same global server", async () => {
       const { host, connections } = createHost();
-      const shared = oauthServer("shared-global", "github");
+      const shared: McpServerConfig = {
+        id: "shared-global",
+        name: "github",
+        enabled: true,
+        autoApprove: false,
+        transport: { type: "stdio", command: "node", args: [], env: {} },
+      };
       const first = resolveEffectiveMcpServers(
         botScope([], "all"),
-        { env: {}, workspaceDir: "/tmp/bot-a" },
+        { env: { TOKEN: "a" }, workspaceDir: "/tmp/bot-a" },
         [shared]
       );
       const second = resolveEffectiveMcpServers(
         botScope([], "all"),
-        { env: {}, workspaceDir: "/tmp/bot-b" },
+        { env: { TOKEN: "b" }, workspaceDir: "/tmp/bot-b" },
         [shared]
       );
 
