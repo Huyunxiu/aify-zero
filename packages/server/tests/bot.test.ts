@@ -5,6 +5,8 @@ import { DEFAULT_BOT_ID } from "@workspace/agent-client";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
 import { ApiError } from "../src/errors";
+import { SqliteMcpCredentialStore } from "../src/mcp/credentials";
+import { parseBotMcpConfig } from "../src/mcp/effective";
 import type { AppRouterClient } from "../src/routers/index";
 import type { SQLiteStore } from "../src/storage/sqlite-store";
 import { createTestServer } from "./helpers";
@@ -239,6 +241,121 @@ describe("bot router", () => {
     expect(second.bot.mcp.servers[0]?.name).toBe("github");
   });
 
+  test("drops a private MCP server's tokens when a Bot update removes it", async () => {
+    const credentials = new SqliteMcpCredentialStore(server.db);
+    const { bot } = await client.bot.create({
+      name: "MCP Update Bot",
+      mcp: {
+        globalMode: "selected",
+        globalServerIds: [],
+        servers: [
+          {
+            id: "bot-update-mcp",
+            name: "updatemcp",
+            enabled: true,
+            autoApprove: false,
+            transport: {
+              type: "http",
+              url: "https://example.com/update",
+              headers: {},
+            },
+          },
+        ],
+      },
+    });
+    await credentials.write("bot-update-mcp", "tokens", {
+      access_token: "secret",
+    });
+
+    await client.bot.update({
+      botId: bot.id,
+      mcp: { globalMode: "selected", globalServerIds: [], servers: [] },
+    });
+
+    await expect(credentials.hasTokens("bot-update-mcp")).resolves.toBeFalsy();
+  });
+
+  test("a failed Bot update still drops the removed server's tokens first", async () => {
+    const credentials = new SqliteMcpCredentialStore(server.db);
+    const { bot } = await client.bot.create({
+      name: "MCP Failed Update Bot",
+      mcp: {
+        globalMode: "selected",
+        globalServerIds: [],
+        servers: [
+          {
+            id: "bot-failed-mcp",
+            name: "failedmcp",
+            enabled: true,
+            autoApprove: false,
+            transport: {
+              type: "http",
+              url: "https://example.com/failed",
+              headers: {},
+            },
+          },
+        ],
+      },
+    });
+    await credentials.write("bot-failed-mcp", "tokens", {
+      access_token: "secret",
+    });
+
+    const updateRow = vi
+      .spyOn(server.runtime.botRepo, "updateRow")
+      .mockRejectedValueOnce(new Error("store failed"));
+
+    try {
+      await expect(
+        client.bot.update({
+          botId: bot.id,
+          mcp: { globalMode: "selected", globalServerIds: [], servers: [] },
+        })
+      ).rejects.toMatchObject({ code: "INTERNAL_SERVER_ERROR" });
+    } finally {
+      updateRow.mockRestore();
+    }
+
+    // The safe direction holds: no token addresses the removed server, and the
+    // stored row still names it until the next successful save.
+    await expect(credentials.hasTokens("bot-failed-mcp")).resolves.toBeFalsy();
+    const stored = await server.runtime.botRepo.findById(bot.id);
+    expect(
+      parseBotMcpConfig(stored?.mcp).servers.map((entry) => entry.id)
+    ).toStrictEqual(["bot-failed-mcp"]);
+  });
+
+  test("keeps a private MCP server's tokens on an unrelated Bot update", async () => {
+    const credentials = new SqliteMcpCredentialStore(server.db);
+    const { bot } = await client.bot.create({
+      name: "MCP Keep Bot",
+      mcp: {
+        globalMode: "selected",
+        globalServerIds: [],
+        servers: [
+          {
+            id: "bot-keep-mcp",
+            name: "keepmcp",
+            enabled: true,
+            autoApprove: false,
+            transport: {
+              type: "http",
+              url: "https://example.com/keep",
+              headers: {},
+            },
+          },
+        ],
+      },
+    });
+    await credentials.write("bot-keep-mcp", "tokens", {
+      access_token: "secret",
+    });
+
+    await client.bot.update({ botId: bot.id, name: "MCP Keep Bot Renamed" });
+
+    await expect(credentials.hasTokens("bot-keep-mcp")).resolves.toBeTruthy();
+  });
+
   test("forbids deleting Default Bot", async () => {
     await expect(
       client.bot.delete({ botId: DEFAULT_BOT_ID })
@@ -315,7 +432,8 @@ describe("bot router", () => {
         ],
       },
     });
-    await server.runtime.mcp.credentials.write("keep-bot-mcp", "tokens", {
+    const credentials = new SqliteMcpCredentialStore(server.db);
+    await credentials.write("keep-bot-mcp", "tokens", {
       access_token: "secret",
     });
     await store.saveSession({
@@ -333,9 +451,7 @@ describe("bot router", () => {
     await client.bot.delete({ botId: keepFilesBot.id });
 
     expect(existsSync(keepFilesBot.homeDir)).toBeTruthy();
-    await expect(
-      server.runtime.mcp.credentials.hasTokens("keep-bot-mcp")
-    ).resolves.toBeFalsy();
+    await expect(credentials.hasTokens("keep-bot-mcp")).resolves.toBeFalsy();
     await expect(store.getSessionById("keep-bot-s1")).resolves.toBeNull();
 
     const { bot: wipeFilesBot } = await client.bot.create({

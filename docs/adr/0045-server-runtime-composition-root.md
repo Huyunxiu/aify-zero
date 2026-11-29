@@ -1,5 +1,7 @@
 # Server Runtime and Database Composition Root
 
+> Superseded in part by [ADR-0047](0047-one-mcp-host-owns-connections-and-credentials.md): the MCP host is now `McpHost`.
+
 Previously, `@workspace/db` opened a database connection on module import (`export const db = createDb()`), and `packages/server` held seven module-level singletons initialized at load time: `runtime.ts` (`SQLiteStore`, `agentRunner`, `timerScheduler`, `outboxDispatcher`), `jobs.ts` (`JOB_REGISTRY`), `sandbox/registry.ts`, `outbox/channels.ts`, `mcp/registry.ts`, `mcp/oauth.ts` / `mcp/credentials.ts`, and `auth.ts` / `auth-store.ts`. In addition, path helpers in `config.ts` read `process.env.AIFY_DATA_DIR` and `homedir()` directly, sixteen `new SQLiteStore()` calls sat across routes, and `bot.delete.ts` split off from `bot.service.ts` to break a module import cycle (`runtime.ts` -> `session/agent.ts` -> `bot.service.ts` -> `runtime.ts`). Because importing the database or server opened a connection immediately, 13 test suites and process entrypoints had to mutate `process.env.DATABASE_URL` and load modules with dynamic `import()`.
 
 This decision removes import-time connections and module-level mutable state across `@workspace/db` and `@workspace/server`:

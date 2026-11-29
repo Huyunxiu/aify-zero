@@ -178,7 +178,7 @@ export async function startServer(
     }
 
     // Bind the MCP OAuth loopback URL only after the actual TCP port is known.
-    runtime.mcp.setOAuthRedirectUrl(
+    runtime.mcpHost.setRedirectUrl(
       `http://127.0.0.1:${address.port}/api/mcp/oauth/callback`
     );
 

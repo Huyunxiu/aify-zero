@@ -4,6 +4,7 @@ import path from "node:path";
 
 import { createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
+import type { McpConnectionHandle, McpServerConfig } from "@workspace/agent";
 import { closeDb, createDb, migrateDb } from "@workspace/db";
 import type { Database } from "@workspace/db";
 import type { AuthEnv } from "@workspace/shared/auth-session";
@@ -55,6 +56,10 @@ export interface CreateTestServerOptions {
   readonly dataDir?: string;
   readonly env?: AuthEnv;
   readonly trustedOrigins?: ReadonlySet<string>;
+  /** Opens one MCP connection; tests pass a fake transport. */
+  readonly createMcpConnection?: (
+    server: McpServerConfig
+  ) => McpConnectionHandle;
 }
 
 /**
@@ -70,7 +75,13 @@ export async function createTestServer(
   const db = createDb({ url: `file:${path.join(dir, "test.db")}` });
   await migrateDb(db);
 
-  const runtime = createServerRuntime({ db, dataDir });
+  const runtime = createServerRuntime({
+    db,
+    dataDir,
+    ...(options.createMcpConnection === undefined
+      ? {}
+      : { createMcpConnection: options.createMcpConnection }),
+  });
   const app = createApp({
     runtime,
     apiToken: () => TEST_API_TOKEN,

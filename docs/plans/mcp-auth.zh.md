@@ -58,8 +58,8 @@ create table mcp_credential (
 | `packages/agent/src/mcp/oauth/provider.ts`         | `OAuthClientProvider` 实现；捕获授权地址，不自己开浏览器 |
 | `packages/agent/src/mcp/oauth/flows.ts`            | 进程内的待授权表：`state` → 配置快照，十分钟过期         |
 | `packages/agent/src/mcp/oauth/authorize.ts`        | `completeMcpAuthorization()`：用授权码换令牌             |
-| `packages/server/src/mcp/credentials.ts`           | 表读写实现与按服务器清理                                 |
-| `packages/server/src/mcp/credentials-cleanup.ts`   | 配置变化后丢弃对不上的凭据                               |
+| `packages/server/src/mcp/credentials.ts`           | 表读写实现                                               |
+| `packages/server/src/mcp/host.ts`                  | 宿主：凭据、待完成流程、连接管理器、一次配置变更的对账   |
 | `packages/server/src/mcp/oauth.ts`                 | 把配置、存储、待授权表、回环地址拼成一个 provider        |
 | `packages/server/src/mcp/oauth-callback.ts`        | 回调路由的处理与页面                                     |
 | `packages/server/src/routers/mcp/mcp.router.ts`    | `authorize` / `revoke` 两个路由                          |

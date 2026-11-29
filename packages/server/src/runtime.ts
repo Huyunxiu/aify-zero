@@ -3,14 +3,19 @@ import {
   createTimerScheduler,
   JobRegistry,
 } from "@workspace/agent";
-import type { RunnerStartReport } from "@workspace/agent";
+import type {
+  McpConnectionHandle,
+  McpServerConfig,
+  RunnerStartReport,
+} from "@workspace/agent";
 import type { Database } from "@workspace/db";
 import { logger } from "@workspace/shared/logger";
 
 import { createAuthStore } from "./auth-store";
 import { createDataPaths } from "./config";
 import { createJobNoticeAdapter } from "./job-notices";
-import { createMcpRuntime } from "./mcp/registry";
+import { parseBotMcpConfig } from "./mcp/effective";
+import { createMcpHost } from "./mcp/host";
 import { createOutboxChannels, createOutboxDispatcher } from "./outbox";
 import { createBotRepository } from "./routers/bot/bot.repository";
 import { createBotService, resolveBotForRun } from "./routers/bot/bot.service";
@@ -50,6 +55,10 @@ export interface CreateServerRuntimeOptions {
   readonly dataDir: string;
   /** Optional environment table used for runtime knobs and sandbox adapter selection. */
   readonly env?: NodeJS.ProcessEnv;
+  /** Opens one MCP connection; the default uses the real transport. */
+  readonly createMcpConnection?: (
+    server: McpServerConfig
+  ) => McpConnectionHandle;
 }
 
 /**
@@ -65,17 +74,26 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
   const jobs = new JobRegistry();
   const sandboxes = createSandboxRegistry({ env });
   const outboxChannels = createOutboxChannels();
-  const mcp = createMcpRuntime(options.db);
-  const authStore = createAuthStore({ db: options.db });
 
   const botRepo = createBotRepository(options.db);
   const projectRepo = createProjectRepository(options.db);
   const dictRepo = createDictRepository(options.db);
   const projectService = createProjectService(projectRepo);
+  const mcpHost = createMcpHost({
+    db: options.db,
+    ...(options.createMcpConnection === undefined
+      ? {}
+      : { createConnection: options.createMcpConnection }),
+  });
+  const authStore = createAuthStore({ db: options.db });
+
   const settingsService = createSettingsService({
     dict: dictRepo,
-    bots: botRepo,
-    mcp,
+    listBotMcpScopes: async () => {
+      const rows = await botRepo.listActive();
+      return rows.map((row) => parseBotMcpConfig(row.mcp));
+    },
+    mcpHost,
   });
   const resolveSessionDirectories = createSessionDirectoryResolver({
     bots: botRepo,
@@ -91,7 +109,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     settings: settingsService,
     resolveDirectories: resolveSessionDirectories,
     sandboxes,
-    mcpManager: mcp.manager,
+    mcpManager: mcpHost.manager,
     paths,
   });
 
@@ -146,7 +164,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     settings: settingsService,
     store,
     sessionHost,
-    mcp,
+    mcpHost,
     paths,
   });
 
@@ -222,7 +240,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
       try {
         await sessionHost.shutdown();
       } finally {
-        await mcp.close();
+        await mcpHost.close();
       }
       starting = undefined;
     })();
@@ -242,7 +260,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     timerScheduler,
     agentRunner,
     sessionHost,
-    mcp,
+    mcpHost,
     authStore,
     botRepo,
     projectRepo,

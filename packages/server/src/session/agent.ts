@@ -17,7 +17,7 @@ import type {
 } from "@workspace/agent";
 
 import type { DataPaths } from "../config";
-import { resolveEffectiveMcpServers } from "../routers/bot/bot.service";
+import { resolveEffectiveMcpServers } from "../mcp/effective";
 import type { SettingsService } from "../routers/settings/settings.service";
 import type { SandboxRegistry } from "../sandbox/registry";
 import { createBotContextSource, createBotSkillSource } from "./directories";
@@ -78,9 +78,9 @@ export function createSessionHostResolver(deps: SessionHostResolverDeps) {
     ]);
     const timeZone = timeZoneOrHost(settings.timeZone);
     const effectiveMcpServers = resolveEffectiveMcpServers(
-      bot,
-      settings.mcpServers,
-      deps.paths
+      bot.mcp,
+      { env: bot.env, workspaceDir: dirs.botWorkspaceDir },
+      settings.mcpServers
     );
     const effectiveMcpServerIds = new Set(
       effectiveMcpServers.map((server) => server.id)
