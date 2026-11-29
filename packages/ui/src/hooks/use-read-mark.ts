@@ -1,0 +1,47 @@
+import * as React from "react";
+
+import { client, queryClient } from "../lib/orpc";
+import { createReadMarkSync, documentVisibility } from "../lib/read-mark";
+import type { ReadMarkSync } from "../lib/read-mark";
+import type { SessionClientStatus } from "../lib/session-client";
+
+export type UseReadMarkOptions = {
+  covered: boolean;
+  hydrated: boolean;
+  sessionId: string | undefined;
+  status: SessionClientStatus;
+};
+
+/**
+ * Thin React binding over {@link createReadMarkSync}.
+ *
+ * The sync module holds the ADR-0020 rule; this hook gives it the current
+ * session state and takes the visibility listener down on unmount.
+ */
+export function useReadMark({
+  covered,
+  hydrated,
+  sessionId,
+  status,
+}: UseReadMarkOptions): void {
+  const [sync] = React.useState<ReadMarkSync>(() =>
+    createReadMarkSync({
+      markRead: async ({ sessionId: id }) =>
+        await client.session.markSessionRead({ sessionId: id }),
+      refresh: async () =>
+        await queryClient.invalidateQueries({ queryKey: ["list_sessions"] }),
+      visibility: documentVisibility,
+    })
+  );
+
+  React.useEffect(
+    () => () => {
+      sync.dispose();
+    },
+    [sync]
+  );
+
+  React.useEffect(() => {
+    sync.settle({ covered, hydrated, sessionId, status });
+  }, [sync, covered, hydrated, sessionId, status]);
+}

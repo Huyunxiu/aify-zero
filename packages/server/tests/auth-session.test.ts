@@ -1,26 +1,29 @@
 /**
- * 登录态与登录票据的装配级测试：真实的 app、真实的数据库、真实的 cookie。
- *
- * `@workspace/db` 在导入时就按 `DATABASE_URL` 建连接，所以选库必须发生在它
- * 被加载之前：先设环境变量，再在 `beforeAll` 里动态导入。
+ * Assembly tests for Sign-in Sessions and Sign-in Tickets using an explicit database handle.
  */
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { closeDb, createDb, migrateDb } from "@workspace/db";
+import type { Database } from "@workspace/db";
 import type { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
+import { createApp } from "../src/app";
+import { createAuthStore } from "../src/auth-store";
 import type { AuthStore } from "../src/auth-store";
 import type { HonoEnv } from "../src/hono-env";
-
-const dir = mkdtempSync(path.join(tmpdir(), "aify-auth-session-"));
-process.env.DATABASE_URL = `file:${path.join(dir, "test.db")}`;
+import { createServerRuntime } from "../src/runtime";
+import type { ServerRuntime } from "../src/runtime";
 
 const API_TOKEN = "test-api-token";
 const WEB_ORIGIN = "http://127.0.0.1:3000";
 const ALLOWED = new Set(["http://localhost", WEB_ORIGIN]);
 
+let dir: string;
+let db: Database;
+let runtime: ServerRuntime;
 let app: Hono<HonoEnv>;
 let httpsApp: Hono<HonoEnv>;
 let previousRun: AuthStore;
@@ -55,17 +58,16 @@ const statusOf = async (call: Promise<Response>): Promise<number> => {
 
 describe("browser sign-in", () => {
   beforeAll(async () => {
-    const { migrateDb } = await import("@workspace/db");
+    dir = mkdtempSync(path.join(tmpdir(), "aify-auth-session-"));
+    db = createDb({ url: `file:${path.join(dir, "test.db")}` });
+    await migrateDb(db);
 
-    await migrateDb();
-
-    const { createApp } = await import("../src/app");
-    const { createAuthStore } = await import("../src/auth-store");
-
-    store = createAuthStore();
-    // 换一个 instance，等于“上一次运行”留下的票据。
-    previousRun = createAuthStore({ instance: "previous-run" });
+    runtime = createServerRuntime({ db, dataDir: path.join(dir, "data") });
+    store = runtime.authStore;
+    // Use a distinct instance identifier to simulate Sign-in Tickets from a previous run.
+    previousRun = createAuthStore({ db, instance: "previous-run" });
     app = createApp({
+      runtime,
       trustedOrigins: ALLOWED,
       apiToken: () => API_TOKEN,
       authStore: store,
@@ -73,6 +75,7 @@ describe("browser sign-in", () => {
       webRoot: null,
     });
     httpsApp = createApp({
+      runtime,
       trustedOrigins: new Set(["https://aify.example.com"]),
       apiToken: () => API_TOKEN,
       authStore: store,
@@ -81,7 +84,9 @@ describe("browser sign-in", () => {
     });
   });
 
-  afterAll(() => {
+  afterAll(async () => {
+    await runtime.stop();
+    closeDb(db);
     rmSync(dir, { force: true, recursive: true });
   });
 

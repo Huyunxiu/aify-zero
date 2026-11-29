@@ -16,118 +16,121 @@ import type {
   SessionHostConfig,
 } from "@workspace/agent";
 
-import { getSessionDir } from "../config";
-import { getMcpManager } from "../mcp/registry";
+import type { DataPaths } from "../config";
 import { resolveEffectiveMcpServers } from "../routers/bot/bot.service";
-import {
-  findConfiguredModel,
-  getUserSettings,
-} from "../routers/settings/settings.service";
-import { acquireSessionSandbox } from "../sandbox/registry";
-import {
-  createBotContextSource,
-  createBotSkillSource,
-  resolveSessionDirectories,
-} from "./directories";
+import type { SettingsService } from "../routers/settings/settings.service";
+import type { SandboxRegistry } from "../sandbox/registry";
+import { createBotContextSource, createBotSkillSource } from "./directories";
+import type { SessionDirectoryResolver } from "./directories";
 import { acceptedEffort } from "./host";
 import {
   createModelTargetResolver,
   modelContextWindows,
 } from "./model-targets";
 
+export interface SessionHostResolverDeps {
+  readonly settings: Pick<
+    SettingsService,
+    "findConfiguredModel" | "getUserSettings"
+  >;
+  readonly resolveDirectories: SessionDirectoryResolver;
+  readonly sandboxes: Pick<SandboxRegistry, "acquire">;
+  readonly mcpManager: McpManager;
+  readonly paths: Pick<DataPaths, "getSessionDir" | "getBotWorkspaceDir">;
+}
+
 /**
- * Resolve host-owned environment facts for one session run: model target,
- * Bot & Project directories, sandbox, extensions, and MCP approval rules.
- *
- * Shared by active turns and manual compaction runs; runtime-owned objects stay
- * inside `AgentRunner`.
+ * Create a resolver that gathers host-owned environment facts for one session run:
+ * model target, Bot & Project directories, sandbox, extensions, and MCP approval rules.
  */
-export async function resolveSessionHost({
-  sessionId,
-  model,
-  effort,
-  botId,
-  projectId,
-}: ResolveHostInput): Promise<SessionHostConfig> {
-  const configured = await findConfiguredModel(model);
-  if (!configured) {
-    throw new Error(
-      `model is not configured: ${model.providerId}/${model.modelId}`
+export function createSessionHostResolver(deps: SessionHostResolverDeps) {
+  return async ({
+    sessionId,
+    model,
+    effort,
+    botId,
+    projectId,
+  }: ResolveHostInput): Promise<SessionHostConfig> => {
+    const configured = await deps.settings.findConfiguredModel(model);
+    if (!configured) {
+      throw new Error(
+        `model is not configured: ${model.providerId}/${model.modelId}`
+      );
+    }
+
+    const sessionDir = deps.paths.getSessionDir(sessionId);
+    mkdirSync(sessionDir, { recursive: true });
+
+    const dirs = await deps.resolveDirectories({ botId, projectId });
+    const { bot } = dirs;
+
+    const [sandbox, settings] = await Promise.all([
+      deps.sandboxes.acquire({
+        sessionId,
+        projectDirs: dirs.projectDirs,
+        sessionDir,
+        sandbox: bot.sandbox,
+        readOnlyDirs: [dirs.botSkillsDir],
+        env: bot.env,
+        homeDir: dirs.botIsolatedHomeDir,
+      }),
+      deps.settings.getUserSettings(),
+    ]);
+    const timeZone = timeZoneOrHost(settings.timeZone);
+    const effectiveMcpServers = resolveEffectiveMcpServers(
+      bot,
+      settings.mcpServers,
+      deps.paths
     );
-  }
+    const effectiveMcpServerIds = new Set(
+      effectiveMcpServers.map((server) => server.id)
+    );
+    const compactionOverrides = bot.compaction
+      ? { ...settings.compaction, ...bot.compaction }
+      : settings.compaction;
+    const resolvedEffort = acceptedEffort(configured, effort);
 
-  const sessionDir = getSessionDir(sessionId);
-  mkdirSync(sessionDir, { recursive: true });
-
-  const dirs = await resolveSessionDirectories({ botId, projectId });
-  const { bot } = dirs;
-
-  const [sandbox, settings] = await Promise.all([
-    acquireSessionSandbox({
-      sessionId,
+    return {
+      model: {
+        ref: configured.ref,
+        ...(resolvedEffort === undefined ? {} : { effort: resolvedEffort }),
+      },
+      resolveModel: createModelTargetResolver(settings),
       projectDirs: dirs.projectDirs,
       sessionDir,
-      sandbox: bot.sandbox,
-      readOnlyDirs: [dirs.botSkillsDir],
-      env: bot.env,
-      homeDir: dirs.botIsolatedHomeDir,
-    }),
-    getUserSettings(),
-  ]);
-  const timeZone = timeZoneOrHost(settings.timeZone);
-  const mcpManager = getMcpManager();
-  const effectiveMcpServers = resolveEffectiveMcpServers(
-    bot,
-    settings.mcpServers
-  );
-  const effectiveMcpServerIds = new Set(
-    effectiveMcpServers.map((server) => server.id)
-  );
-  const compactionOverrides = bot.compaction
-    ? { ...settings.compaction, ...bot.compaction }
-    : settings.compaction;
-  const resolvedEffort = acceptedEffort(configured, effort);
-
-  return {
-    model: {
-      ref: configured.ref,
-      ...(resolvedEffort === undefined ? {} : { effort: resolvedEffort }),
-    },
-    resolveModel: createModelTargetResolver(settings),
-    projectDirs: dirs.projectDirs,
-    sessionDir,
-    projectId: dirs.hasProject ? projectId : undefined,
-    botId: bot.id,
-    botWorkspaceDir: dirs.botWorkspaceDir,
-    enabledToolGroups: bot.toolGroups,
-    compactionOverrides,
-    modelContextWindows: modelContextWindows(settings),
-    timeZone,
-    sandbox,
-    toolApprovalPattern: createMcpToolApprovalPattern(
-      mcpManager,
-      effectiveMcpServerIds
-    ),
-    resolveApprovalClass: resolveApprovalClass(
-      mcpManager,
-      effectiveMcpServerIds
-    ),
-    instructions: bot.instructions?.trim() ? bot.instructions : undefined,
-    extensions: [
-      new McpExtension({
-        id: "mcp",
-        manager: mcpManager,
-        servers: effectiveMcpServers,
-      }),
-      new SkillExtension({
-        id: "filesystem-skills",
-        sources: [createBotSkillSource(dirs)],
-      }),
-      new ContextExtension({
-        id: "filesystem-context",
-        sources: [createBotContextSource(dirs)],
-      }),
-    ],
+      projectId: dirs.hasProject ? projectId : undefined,
+      botId: bot.id,
+      botWorkspaceDir: dirs.botWorkspaceDir,
+      enabledToolGroups: bot.toolGroups,
+      compactionOverrides,
+      modelContextWindows: modelContextWindows(settings),
+      timeZone,
+      sandbox,
+      toolApprovalPattern: createMcpToolApprovalPattern(
+        deps.mcpManager,
+        effectiveMcpServerIds
+      ),
+      resolveApprovalClass: resolveApprovalClass(
+        deps.mcpManager,
+        effectiveMcpServerIds
+      ),
+      instructions: bot.instructions?.trim() ? bot.instructions : undefined,
+      extensions: [
+        new McpExtension({
+          id: "mcp",
+          manager: deps.mcpManager,
+          servers: effectiveMcpServers,
+        }),
+        new SkillExtension({
+          id: "filesystem-skills",
+          sources: [createBotSkillSource(dirs)],
+        }),
+        new ContextExtension({
+          id: "filesystem-context",
+          sources: [createBotContextSource(dirs)],
+        }),
+      ],
+    };
   };
 }
 

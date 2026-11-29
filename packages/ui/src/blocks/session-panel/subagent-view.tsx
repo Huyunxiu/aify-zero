@@ -2,7 +2,7 @@
  * The subagent view of the panel.
  *
  * It draws the record of the session that one `task` call made: read-only, no
- * prompt input, and no panel of its own. A subagent runs in its parent's
+ * Composer, and no panel of its own. A subagent runs in its parent's
  * sandbox, so a second files, changes, or terminal panel would draw the same
  * workspace twice. It reads its own stream, so it keeps growing while the parent
  * session is still at work.

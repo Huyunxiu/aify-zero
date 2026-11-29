@@ -1,37 +1,23 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
-
-import { createORPCClient } from "@orpc/client";
-import { RPCLink } from "@orpc/client/fetch";
 import { AgentRunnerError, NothingToCompactError } from "@workspace/agent";
 import type { AgentUserTurn, InboxItem } from "@workspace/agent-client";
 import { ModelEffort } from "@workspace/shared/constants";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
 import { ApiError } from "../src/errors";
-import type { AppRouterClient } from "../src/routers/index";
 import type { ConfiguredModel } from "../src/routers/settings/settings.schema";
+import { createSessionHost } from "../src/session/host";
 import type {
-  SessionHost,
   SessionHostDependencies,
   SessionHostRunner,
   SessionHostStore,
   SessionSandboxPort,
 } from "../src/session/host";
-import type { SQLiteStore } from "../src/storage/sqlite-store";
+import { createTestServer } from "./helpers";
+import type { TestServer } from "./helpers";
 
-// `@workspace/db` opens its connection from `DATABASE_URL` on import, so pick the temp DB first.
-const dir = mkdtempSync(path.join(tmpdir(), "aify-session-host-"));
-process.env.DATABASE_URL = `file:${path.join(dir, "test.db")}`;
-process.env.HOME = dir;
-
-const API_TOKEN = "test-api-token";
 const MODEL_REF = { providerId: "test-provider", modelId: "test-model" };
 
-let createSessionHostFn: (deps: SessionHostDependencies) => SessionHost;
-let client: AppRouterClient;
-let realStore: SQLiteStore;
+let server: TestServer;
 
 function configuredModel(
   input: readonly ("text" | "image" | "audio" | "video" | "pdf")[],
@@ -192,37 +178,17 @@ function createDeps(overrides: Partial<SessionHostDependencies> = {}) {
     storeMocks,
     sandboxMocks,
     loggerMocks,
-    host: createSessionHostFn(deps),
+    host: createSessionHost(deps),
   };
 }
 
 describe("session host", () => {
   beforeAll(async () => {
-    const { migrateDb } = await import("@workspace/db");
-    await migrateDb();
-
-    const { createSessionHost } = await import("../src/session/host");
-    createSessionHostFn = createSessionHost;
-
-    const { createApp } = await import("../src/app");
-    const app = createApp({ apiToken: () => API_TOKEN });
-
-    const storeModule = await import("../src/storage/sqlite-store");
-    realStore = new storeModule.SQLiteStore();
-
-    client = createORPCClient(
-      new RPCLink({
-        url: "http://aify.test/api/rpc",
-        headers: { authorization: `Bearer ${API_TOKEN}` },
-        fetch: async (request) => await app.request(request),
-      })
-    );
+    server = await createTestServer("aify-session-host-");
   });
 
   afterAll(async () => {
-    const { closeDb } = await import("@workspace/db");
-    closeDb();
-    rmSync(dir, { recursive: true, force: true });
+    await server.close();
   });
 
   describe("Model Ref and Input Kind admission", () => {
@@ -551,7 +517,7 @@ describe("session host", () => {
 
   describe("oRPC transport integration", () => {
     test("enqueueInboxItem rejects unsupported Input Kind and deleted sessions, and updateSession rejects deleted sessions", async () => {
-      await client.setting.update({
+      await server.client.setting.update({
         providers: [
           {
             id: MODEL_REF.providerId,
@@ -572,14 +538,14 @@ describe("session host", () => {
         ],
       });
 
-      await realStore.saveSession({
+      await server.runtime.store.saveSession({
         id: "route-live",
         title: "Live",
         metadata: {},
       });
 
       await expect(
-        client.session.enqueueInboxItem({
+        server.client.session.enqueueInboxItem({
           sessionId: "route-live",
           dedupeKey: "img-1",
           mode: "followup",
@@ -591,10 +557,10 @@ describe("session host", () => {
         data: { kind: "image" },
       });
 
-      await client.session.deleteSession({ sessionId: "route-live" });
+      await server.client.session.deleteSession({ sessionId: "route-live" });
 
       await expect(
-        client.session.enqueueInboxItem({
+        server.client.session.enqueueInboxItem({
           sessionId: "route-live",
           dedupeKey: "txt-1",
           mode: "followup",
@@ -604,7 +570,7 @@ describe("session host", () => {
       ).rejects.toMatchObject({ code: "SESSION_NOT_FOUND" });
 
       await expect(
-        client.session.updateSession({
+        server.client.session.updateSession({
           sessionId: "route-live",
           title: "Renamed after delete",
         })

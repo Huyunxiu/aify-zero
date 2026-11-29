@@ -30,7 +30,6 @@ import type { Context, Env, MiddlewareHandler } from "hono";
 import { setCookie } from "hono/cookie";
 
 import type { AuthStore } from "./auth-store";
-import { createAuthStore } from "./auth-store";
 
 /** 一次请求证明的身份。 */
 export type AuthIdentity =
@@ -42,22 +41,17 @@ export type AuthIdentity =
       readonly sessionToken: string;
     };
 
-/** 鉴权依赖；测试注入固定值。 */
+/** Dependencies for auth verification; tests and runtime pass explicit values. */
 export interface AuthOptions {
   /** 访问令牌解析器；默认读 `AIFY_API_TOKEN` / 令牌文件。 */
   readonly apiToken?: () => string;
-  /** 登录态存储；默认用全局数据库连接。 */
+  /** Sign-in Session store; required when authenticating browser cookies. */
   readonly authStore?: AuthStore;
   /** 来源白名单；默认从环境推导。 */
   readonly trustedOrigins?: ReadonlySet<string>;
   /** 环境变量表；测试注入。 */
   readonly env?: AuthEnv;
 }
-
-let cachedStore: AuthStore | undefined;
-
-/** 默认存储只建一次，避免每个请求都构造一遍。 */
-const defaultAuthStore = (): AuthStore => (cachedStore ??= createAuthStore());
 
 /**
  * 解析一次请求的凭据。
@@ -84,12 +78,11 @@ export async function resolveAuth(
 
   const sessionToken = readSessionToken(headers.get("cookie") ?? undefined);
 
-  if (sessionToken === undefined) {
+  if (sessionToken === undefined || options.authStore === undefined) {
     return undefined;
   }
 
-  const store = options.authStore ?? defaultAuthStore();
-  const session = await store.findSession(sessionToken);
+  const session = await options.authStore.findSession(sessionToken);
 
   return session === undefined
     ? undefined

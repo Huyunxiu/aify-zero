@@ -2,27 +2,29 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { afterAll, describe, expect, test } from "vitest";
+import { closeDb, createDb, migrateDb } from "@workspace/db";
+import type { Database } from "@workspace/db";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
-// 数据层在 import 时就连库，所以先指到临时文件，再动态引入。
-const directory = await mkdtemp(path.join(tmpdir(), "aify-mcp-credential-"));
-process.env.DATABASE_URL = `file:${path.join(directory, "test.db")}`;
+import { SqliteMcpCredentialStore } from "../src/mcp/credentials";
 
-const { closeDb, migrateDb } = await import("@workspace/db");
-const { SqliteMcpCredentialStore } = await import("../src/mcp/credentials");
-
-// 表结构只有迁移一个来源；手写 DDL 会和 schema 各写一遍，schema 加列时这里
-// 仍然通过，测的就不是真正的表。
-await migrateDb();
+let directory: string;
+let db: Database;
 
 describe(SqliteMcpCredentialStore, () => {
+  beforeAll(async () => {
+    directory = await mkdtemp(path.join(tmpdir(), "aify-mcp-credential-"));
+    db = createDb({ url: `file:${path.join(directory, "test.db")}` });
+    await migrateDb(db);
+  });
+
   afterAll(async () => {
-    closeDb();
+    closeDb(db);
     await rm(directory, { recursive: true, force: true });
   });
 
   test("increments the generation on every write", async () => {
-    const store = new SqliteMcpCredentialStore();
+    const store = new SqliteMcpCredentialStore(db);
 
     const first = await store.write("generation", "tokens", { value: "a" });
     const second = await store.write("generation", "tokens", { value: "b" });
@@ -35,7 +37,7 @@ describe(SqliteMcpCredentialStore, () => {
   });
 
   test("keeps a token that a late delete tries to remove with an old generation", async () => {
-    const store = new SqliteMcpCredentialStore();
+    const store = new SqliteMcpCredentialStore(db);
 
     const first = await store.write("stale", "tokens", { value: "old" });
     const second = await store.write("stale", "tokens", { value: "new" });
@@ -53,7 +55,7 @@ describe(SqliteMcpCredentialStore, () => {
   });
 
   test("deletes every kind for one server, and only that server", async () => {
-    const store = new SqliteMcpCredentialStore();
+    const store = new SqliteMcpCredentialStore(db);
 
     await store.write("cleared", "tokens", { value: 1 });
     await store.write("cleared", "client", { client_id: "id" });

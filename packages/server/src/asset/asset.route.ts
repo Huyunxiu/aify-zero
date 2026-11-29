@@ -14,8 +14,10 @@ import { ASSET_MAX_BYTES } from "@workspace/agent-client";
 import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 
+import type { DataPaths } from "../config";
 import { failureResponse, serveVersionedFile } from "../file-response";
 import type { HonoEnv } from "../hono-env";
+import type { BotRepository } from "../routers/bot/bot.repository";
 import {
   findAssetFile,
   imageExtensionOf,
@@ -24,10 +26,8 @@ import {
   writeAssetFile,
 } from "./asset-file";
 import {
-  afterAssetWrite,
-  assetOwnerDir,
-  assetOwnerIsKnown,
   assetOwnerKey,
+  createAssetOwners,
   parseAssetOwner,
 } from "./asset-owners";
 import type { AssetOwner } from "./asset-owners";
@@ -46,18 +46,25 @@ type AssetTarget = {
   readonly dir: string;
 };
 
-/** Parse the owner and the base name; a bad pair answers `null` for a 400. */
-function parseTarget(rawOwner: string, rawName: string): AssetTarget | null {
-  const owner = parseAssetOwner(rawOwner);
-  if (owner === null || !isAssetName(rawName)) {
-    return null;
-  }
-
-  return { owner, name: rawName, dir: assetOwnerDir(owner) };
-}
-
 /** Register the asset channel. It hangs after authentication, before the RPC fallback. */
-export function registerAssetRoutes(app: Hono<HonoEnv>): void {
+export function registerAssetRoutes(
+  app: Hono<HonoEnv>,
+  deps: { readonly bots: BotRepository; readonly paths: DataPaths }
+): void {
+  const owners = createAssetOwners(deps);
+
+  const parseTarget = (
+    rawOwner: string,
+    rawName: string
+  ): AssetTarget | null => {
+    const owner = parseAssetOwner(rawOwner);
+    if (owner === null || !isAssetName(rawName)) {
+      return null;
+    }
+
+    return { owner, name: rawName, dir: owners.assetOwnerDir(owner) };
+  };
+
   app.get("/api/asset", async (c) => {
     const query = new URL(c.req.url).searchParams;
     const target = parseTarget(
@@ -67,7 +74,7 @@ export function registerAssetRoutes(app: Hono<HonoEnv>): void {
     if (target === null) {
       return failureResponse(400, "invalid owner or name");
     }
-    if (!(await assetOwnerIsKnown(target.owner))) {
+    if (!(await owners.assetOwnerIsKnown(target.owner))) {
       return failureResponse(404, "owner not found");
     }
 
@@ -113,12 +120,12 @@ export function registerAssetRoutes(app: Hono<HonoEnv>): void {
         return failureResponse(415, "unsupported media type");
       }
 
-      if (!(await assetOwnerIsKnown(target.owner))) {
+      if (!(await owners.assetOwnerIsKnown(target.owner))) {
         return failureResponse(404, "owner not found");
       }
 
       const written = writeAssetFile(target.dir, target.name, bytes, extension);
-      await afterAssetWrite(target.owner, target.name, written.fileName);
+      await owners.afterAssetWrite(target.owner, target.name, written.fileName);
 
       return c.json({
         owner: assetOwnerKey(target.owner),
@@ -138,14 +145,14 @@ export function registerAssetRoutes(app: Hono<HonoEnv>): void {
     if (target === null) {
       return failureResponse(400, "invalid owner or name");
     }
-    if (!(await assetOwnerIsKnown(target.owner))) {
+    if (!(await owners.assetOwnerIsKnown(target.owner))) {
       return failureResponse(404, "owner not found");
     }
 
     // Deleting twice is the same request twice: no file still means "it is gone", and
     // the owner's metadata is cleared either way.
     removeAssetFiles(target.dir, target.name);
-    await afterAssetWrite(target.owner, target.name, null);
+    await owners.afterAssetWrite(target.owner, target.name, null);
 
     return c.body(null, 204);
   });

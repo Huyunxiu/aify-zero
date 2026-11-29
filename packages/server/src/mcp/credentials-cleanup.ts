@@ -1,7 +1,5 @@
 import { mcpAuthType } from "@workspace/agent";
-import type { McpServerConfig } from "@workspace/agent";
-
-import { clearMcpCredentials } from "./credentials";
+import type { McpCredentialStore, McpServerConfig } from "@workspace/agent";
 
 /**
  * 丢掉那些已经对不上新配置的授权凭据。
@@ -34,7 +32,9 @@ export function keepsMcpCredentials(
   return previous.transport.url === next.transport.url;
 }
 
+/** Delete credentials for MCP Servers whose URL or auth mode changed, or that were removed. */
 export async function dropStaleMcpCredentials(
+  store: Pick<McpCredentialStore, "deleteAll">,
   before: readonly McpServerConfig[],
   after: readonly McpServerConfig[]
 ): Promise<string[]> {
@@ -46,7 +46,7 @@ export async function dropStaleMcpCredentials(
       continue;
     }
 
-    await clearMcpCredentials(previous.id);
+    await store.deleteAll(previous.id);
     dropped.push(previous.id);
   }
 

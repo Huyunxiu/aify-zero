@@ -1,9 +1,9 @@
 # Guidelines
 
-1. Always respond in Chinese.
-2. Avoid unnecessary secondary labels and descriptions. Let the layout do the explaining.
-3. Fix a bug at its cause, reasoning from first principles and established best practice. Do not patch over the symptom.
-4. Always talk in ASD-STE100 Simplified Technical English. Always read GLOSSARY.md files, and use their ubiquitous language.
+1. Avoid unnecessary secondary labels and descriptions. Let the layout do the explaining.
+2. Fix a bug at its cause, reasoning from first principles and established best practice. Do not patch over the symptom.
+3. Reply in the language of the user's message.
+4. Write English text — docs, comments, commits — in ASD-STE100 Simplified Technical English. Always read GLOSSARY.md files, and use their ubiquitous language.
 5. Explain at ELI5 level by default. Give more depth only when I ask.
 
 <!--VITE PLUS START-->
@@ -29,6 +29,9 @@ Docs are local at `node_modules/vite-plus/docs` or online at https://viteplus.de
 stops when it must rebuild `node_modules`. When a check fails in files the change did not
 touch, run `vp run doctor`: it names the missing native package or browser and the command
 that fixes it. See `docs/development/environment.md`.
+
+What a person must prove in a browser, and the scene each proof needs:
+`docs/testing/subagent-acceptance.md` and `docs/testing/session-client-acceptance.md`.
 
 ## Agent skills
 

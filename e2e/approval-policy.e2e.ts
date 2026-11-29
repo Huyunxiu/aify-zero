@@ -19,7 +19,7 @@ import type { Locator, Page } from "@playwright/test";
 import { PROJECT_NAME, startStack } from "./harness";
 import type { Stack } from "./harness";
 
-/** The composer is reachable by its own placeholder (`prompt-input-tiptap.tsx`). */
+/** The Composer is reachable by its own placeholder (`composer/editor.tsx`). */
 const COMPOSER_NAME = "What would you like to know?";
 
 /** The line the model writes; the cases read it from disk. */

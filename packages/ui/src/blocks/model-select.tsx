@@ -18,8 +18,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
 import { Slider } from "../components/slider";
 import { sameModel } from "../lib/models";
 import type { ModelOption } from "../lib/models";
+import { ComposerButton } from "./composer";
 import { ModelLogo } from "./model-logo";
-import { PromptInputButton } from "./prompt-input";
 import { providerKeyFor } from "./provider-logo";
 
 export type ModelSelectProps = {
@@ -86,7 +86,7 @@ export function ModelSelect({
       }}
     >
       <PopoverTrigger className="w-fit" render={<div />} nativeButton={false}>
-        <PromptInputButton>
+        <ComposerButton>
           {selectedModel ? (
             <ModelLogo
               model={selectedModel.name}
@@ -101,14 +101,14 @@ export function ModelSelect({
               {t(`modelEffort.values.${modelEffort}`)}
             </span>
           ) : null}
-        </PromptInputButton>
+        </ComposerButton>
       </PopoverTrigger>
       <PopoverContent align="center" className="p-0">
         {selectedModel && !effortClose && canPickEffort ? (
           <div className="flex flex-col gap-2 p-2">
             <div className="flex justify-between">
               <div className="flex">
-                <PromptInputButton
+                <ComposerButton
                   className="px-1"
                   onClick={() => setEffortClose(true)}
                 >
@@ -118,7 +118,7 @@ export function ModelSelect({
                     providerIcon={providerKeyFor(selectedModel.providerName)}
                   />
                   <span>{selectedModel.name}</span>
-                </PromptInputButton>
+                </ComposerButton>
               </div>
               <div>
                 <Button

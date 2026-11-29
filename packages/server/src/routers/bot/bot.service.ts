@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { rmSync } from "node:fs";
+import { resolve, sep } from "node:path";
 
 import type { McpServerConfig } from "@workspace/agent";
 import type {
@@ -30,30 +32,19 @@ import type { BotModel } from "@workspace/db";
 import type { ModelEffort } from "@workspace/shared/constants";
 import type { ModelRef } from "@workspace/shared/model";
 
-import {
-  ensureBotDirs,
-  getBotHomeDir,
-  getBotSkillsDir,
-  getBotWorkspaceDir,
-} from "../../config";
+import type { DataPaths } from "../../config";
 import { ApiError } from "../../errors";
-import { hasMcpTokens } from "../../mcp/credentials";
-import { dropStaleMcpCredentials } from "../../mcp/credentials-cleanup";
-import { mcpAuthorizationFlows } from "../../mcp/oauth";
-import { getMcpManager } from "../../mcp/registry";
+import type { McpRuntime } from "../../mcp/registry";
 import {
   assertUniqueMcpAcrossGlobalAndBots,
   parseBotMcpConfig,
   selectInheritedGlobalMcpServers,
 } from "../../mcp/validate";
-import { findProjectById } from "../project/project.repository";
-import { getUserSettings } from "../settings/settings.service";
-import {
-  findBotById,
-  insertBot,
-  listActiveBots,
-  updateBotRow,
-} from "./bot.repository";
+import type { SessionHost } from "../../session/host";
+import type { SQLiteStore } from "../../storage/sqlite-store";
+import type { ProjectRepository } from "../project/project.repository";
+import type { SettingsService } from "../settings/settings.service";
+import type { BotRepository } from "./bot.repository";
 import type { CreateBotInput, UpdateBotInput } from "./bot.schema";
 
 export interface NormalizedBot {
@@ -132,14 +123,17 @@ export function normalizeBotRow(row: BotModel): NormalizedBot {
 }
 
 /** Resolve the Bot Workspace directory, respecting any reserved host override column. */
-export function resolveBotWorkspaceDir(bot: {
-  id: string;
-  workspaceDirOverride?: string | null;
-}): string {
+export function resolveBotWorkspaceDir(
+  bot: {
+    id: string;
+    workspaceDirOverride?: string | null;
+  },
+  paths: Pick<DataPaths, "getBotWorkspaceDir">
+): string {
   const override = bot.workspaceDirOverride?.trim();
   return override !== undefined && override.length > 0
     ? override
-    : getBotWorkspaceDir(bot.id);
+    : paths.getBotWorkspaceDir(bot.id);
 }
 
 /** Map a normalized Bot to its compact list representation. */
@@ -160,7 +154,7 @@ export function toBotSummary(bot: NormalizedBot): BotSummary {
 }
 
 /** Map a normalized Bot to its safe API detail view (plaintext `env` masked to `envKeys`). */
-export function toBotDetail(bot: NormalizedBot): BotDetail {
+export function toBotDetail(bot: NormalizedBot, paths: DataPaths): BotDetail {
   return {
     ...toBotSummary(bot),
     instructions: bot.instructions,
@@ -171,9 +165,9 @@ export function toBotDetail(bot: NormalizedBot): BotDetail {
     includeGlobalContext: bot.includeGlobalContext,
     compaction: bot.compaction,
     envKeys: Object.keys(bot.env).toSorted(),
-    homeDir: getBotHomeDir(bot.id),
-    workspaceDir: resolveBotWorkspaceDir(bot),
-    skillsDir: getBotSkillsDir(bot.id),
+    homeDir: paths.getBotHomeDir(bot.id),
+    workspaceDir: resolveBotWorkspaceDir(bot, paths),
+    skillsDir: paths.getBotSkillsDir(bot.id),
   };
 }
 
@@ -183,7 +177,8 @@ export function toBotDetail(bot: NormalizedBot): BotDetail {
  */
 export function resolveBotStdioServer(
   server: McpServerConfig,
-  bot: NormalizedBot
+  bot: NormalizedBot,
+  paths: Pick<DataPaths, "getBotWorkspaceDir">
 ): McpServerConfig {
   if (server.transport.type !== "stdio") {
     return server;
@@ -193,7 +188,7 @@ export function resolveBotStdioServer(
     ...server,
     transport: {
       ...server.transport,
-      cwd: server.transport.cwd ?? resolveBotWorkspaceDir(bot),
+      cwd: server.transport.cwd ?? resolveBotWorkspaceDir(bot, paths),
       env: { ...bot.env, ...server.transport.env },
     },
   };
@@ -202,24 +197,27 @@ export function resolveBotStdioServer(
 /** Compute the effective MCP server list for a Bot (inherited globals + resolved private servers). */
 export function resolveEffectiveMcpServers(
   bot: NormalizedBot,
-  globalServers: readonly McpServerConfig[]
+  globalServers: readonly McpServerConfig[],
+  paths: Pick<DataPaths, "getBotWorkspaceDir">
 ): McpServerConfig[] {
   const inherited = selectInheritedGlobalMcpServers(bot.mcp, globalServers);
 
   const privates = bot.mcp.servers.map((server) =>
-    resolveBotStdioServer(server, bot)
+    resolveBotStdioServer(server, bot, paths)
   );
   return [...inherited, ...privates];
 }
 
 /** Ensure the built-in Default Bot row exists in the database and return it. */
-export async function ensureDefaultBot(): Promise<NormalizedBot> {
-  const existing = await findBotById(DEFAULT_BOT_ID);
+export async function ensureDefaultBot(
+  bots: BotRepository
+): Promise<NormalizedBot> {
+  const existing = await bots.findById(DEFAULT_BOT_ID);
   if (existing) {
     return normalizeBotRow(existing);
   }
 
-  const inserted = await insertBot({
+  const inserted = await bots.insert({
     id: DEFAULT_BOT_ID,
     name: DEFAULT_BOT_NAME,
     defaultApprovalPolicy: DEFAULT_APPROVAL_POLICY,
@@ -236,29 +234,18 @@ export async function ensureDefaultBot(): Promise<NormalizedBot> {
 
 /** Load an active Bot for session assembly or execution, ensuring Default Bot exists. */
 export async function resolveBotForRun(
+  bots: BotRepository,
   botId: string = DEFAULT_BOT_ID
 ): Promise<NormalizedBot> {
   if (botId === DEFAULT_BOT_ID) {
-    return await ensureDefaultBot();
+    return await ensureDefaultBot(bots);
   }
 
-  const row = await findBotById(botId);
+  const row = await bots.findById(botId);
   if (!row) {
     throw new ApiError("BOT_NOT_FOUND", { data: { botId } });
   }
   return normalizeBotRow(row);
-}
-
-async function assertProjectExistsIfSet(
-  projectId: string | null | undefined
-): Promise<void> {
-  if (typeof projectId !== "string" || projectId.length === 0) {
-    return;
-  }
-  const project = await findProjectById(projectId);
-  if (!project) {
-    throw new ApiError("PROJECT_NOT_FOUND", { data: { projectId } });
-  }
 }
 
 function emptyToNull(
@@ -278,261 +265,380 @@ function mcpServersDiffer(a: McpServerConfig, b: McpServerConfig): boolean {
   return JSON.stringify(a) !== JSON.stringify(b);
 }
 
-export async function listBots(): Promise<BotSummary[]> {
-  await ensureDefaultBot();
-  const rows = await listActiveBots();
-  return rows.map((row) => toBotSummary(normalizeBotRow(row)));
+export interface BotServiceDeps {
+  readonly bots: BotRepository;
+  readonly projects: ProjectRepository;
+  readonly settings: SettingsService;
+  readonly store: Pick<SQLiteStore, "listSessionsByBotId">;
+  readonly sessionHost: Pick<SessionHost, "isSessionBusy" | "deleteSession">;
+  readonly mcp: McpRuntime;
+  readonly paths: DataPaths;
 }
 
-export async function getBot(botId: string): Promise<BotDetail> {
-  const bot = await resolveBotForRun(botId);
-  ensureBotDirs(bot.id, { isolateHome: bot.sandbox.isolateHome });
-  return toBotDetail(bot);
-}
+/** Create the Bot domain service with explicit runtime dependencies. */
+export function createBotService(deps: BotServiceDeps) {
+  const assertProjectExistsIfSet = async (
+    projectId: string | null | undefined
+  ): Promise<void> => {
+    if (typeof projectId !== "string" || projectId.length === 0) {
+      return;
+    }
+    const project = await deps.projects.findById(projectId);
+    if (!project) {
+      throw new ApiError("PROJECT_NOT_FOUND", { data: { projectId } });
+    }
+  };
 
-export async function createBot(input: CreateBotInput): Promise<BotDetail> {
-  await assertProjectExistsIfSet(input.defaultProjectId);
+  const listBots = async (): Promise<BotSummary[]> => {
+    await ensureDefaultBot(deps.bots);
+    const rows = await deps.bots.listActive();
+    return rows.map((row) => toBotSummary(normalizeBotRow(row)));
+  };
 
-  const settings = await getUserSettings();
-  const activeRows = await listActiveBots();
-  const activeBots = activeRows.map(normalizeBotRow);
+  const getBot = async (botId: string): Promise<BotDetail> => {
+    const bot = await resolveBotForRun(deps.bots, botId);
+    deps.paths.ensureBotDirs(bot.id, { isolateHome: bot.sandbox.isolateHome });
+    return toBotDetail(bot, deps.paths);
+  };
 
-  const mcp = input.mcp ?? { ...DEFAULT_BOT_MCP_CONFIG };
-  assertUniqueMcpAcrossGlobalAndBots({
-    globalServers: settings.mcpServers,
-    bots: [...activeBots, { id: "new-bot", mcp }],
-  });
-
-  const toolGroups = normalizeToolGroups(input.toolGroups);
-  const sandbox = input.sandbox ?? { ...DEFAULT_BOT_SANDBOX_CONFIG };
-  const skills = input.skills ?? { ...DEFAULT_BOT_SKILLS_CONFIG };
-  const id = randomUUID();
-
-  const row = await insertBot({
-    id,
-    name: input.name.trim(),
-    avatarPath: null,
-    description: emptyToNull(input.description) ?? null,
-    instructions: emptyToNull(input.instructions) ?? null,
-    defaultModel: input.defaultModel ?? null,
-    defaultEffort: input.defaultEffort ?? null,
-    defaultProjectId: input.defaultProjectId ?? null,
-    defaultApprovalPolicy:
-      input.defaultApprovalPolicy ?? DEFAULT_APPROVAL_POLICY,
-    includeGlobalContext: input.includeGlobalContext ?? false,
-    skills,
-    mcp,
-    toolGroups,
-    sandbox,
-    compaction: input.compaction ?? null,
-    env: input.env ?? {},
-  });
-
-  const normalized = normalizeBotRow(row);
-  ensureBotDirs(normalized.id, { isolateHome: normalized.sandbox.isolateHome });
-  return toBotDetail(normalized);
-}
-
-export async function updateBot(input: UpdateBotInput): Promise<BotDetail> {
-  const current = await resolveBotForRun(input.botId);
-
-  if (input.defaultProjectId !== undefined) {
+  const createBot = async (input: CreateBotInput): Promise<BotDetail> => {
     await assertProjectExistsIfSet(input.defaultProjectId);
-  }
 
-  let nextMcp = current.mcp;
-  if (input.mcp !== undefined) {
-    const settings = await getUserSettings();
-    const activeRows = await listActiveBots();
+    const settings = await deps.settings.getUserSettings();
+    const activeRows = await deps.bots.listActive();
     const activeBots = activeRows.map(normalizeBotRow);
-    nextMcp = input.mcp;
+
+    const mcp = input.mcp ?? { ...DEFAULT_BOT_MCP_CONFIG };
     assertUniqueMcpAcrossGlobalAndBots({
       globalServers: settings.mcpServers,
-      bots: activeBots.map((bot) =>
-        bot.id === current.id ? { id: bot.id, mcp: nextMcp } : bot
-      ),
+      bots: [...activeBots, { id: "new-bot", mcp }],
     });
-  }
 
-  let nextEnv = current.env;
-  let envChanged = false;
-  if (input.envPatch !== undefined) {
-    const envMap = new Map(Object.entries(current.env));
-    for (const [key, value] of Object.entries(input.envPatch)) {
-      if (value === null) {
-        if (envMap.delete(key)) {
+    const toolGroups = normalizeToolGroups(input.toolGroups);
+    const sandbox = input.sandbox ?? { ...DEFAULT_BOT_SANDBOX_CONFIG };
+    const skills = input.skills ?? { ...DEFAULT_BOT_SKILLS_CONFIG };
+    const id = randomUUID();
+
+    const row = await deps.bots.insert({
+      id,
+      name: input.name.trim(),
+      avatarPath: null,
+      description: emptyToNull(input.description) ?? null,
+      instructions: emptyToNull(input.instructions) ?? null,
+      defaultModel: input.defaultModel ?? null,
+      defaultEffort: input.defaultEffort ?? null,
+      defaultProjectId: input.defaultProjectId ?? null,
+      defaultApprovalPolicy:
+        input.defaultApprovalPolicy ?? DEFAULT_APPROVAL_POLICY,
+      includeGlobalContext: input.includeGlobalContext ?? false,
+      skills,
+      mcp,
+      toolGroups,
+      sandbox,
+      compaction: input.compaction ?? null,
+      env: input.env ?? {},
+    });
+
+    const normalized = normalizeBotRow(row);
+    deps.paths.ensureBotDirs(normalized.id, {
+      isolateHome: normalized.sandbox.isolateHome,
+    });
+    return toBotDetail(normalized, deps.paths);
+  };
+
+  const updateBot = async (input: UpdateBotInput): Promise<BotDetail> => {
+    const current = await resolveBotForRun(deps.bots, input.botId);
+
+    if (input.defaultProjectId !== undefined) {
+      await assertProjectExistsIfSet(input.defaultProjectId);
+    }
+
+    let nextMcp = current.mcp;
+    if (input.mcp !== undefined) {
+      const settings = await deps.settings.getUserSettings();
+      const activeRows = await deps.bots.listActive();
+      const activeBots = activeRows.map(normalizeBotRow);
+      nextMcp = input.mcp;
+      assertUniqueMcpAcrossGlobalAndBots({
+        globalServers: settings.mcpServers,
+        bots: activeBots.map((bot) =>
+          bot.id === current.id ? { id: bot.id, mcp: nextMcp } : bot
+        ),
+      });
+    }
+
+    let nextEnv = current.env;
+    let envChanged = false;
+    if (input.envPatch !== undefined) {
+      const envMap = new Map(Object.entries(current.env));
+      for (const [key, value] of Object.entries(input.envPatch)) {
+        if (value === null) {
+          if (envMap.delete(key)) {
+            envChanged = true;
+          }
+        } else if (envMap.get(key) !== value) {
+          envMap.set(key, value);
           envChanged = true;
         }
-      } else if (envMap.get(key) !== value) {
-        envMap.set(key, value);
-        envChanged = true;
+      }
+      nextEnv = Object.fromEntries(envMap);
+    }
+
+    const nextToolGroups =
+      input.toolGroups !== undefined
+        ? normalizeToolGroups(input.toolGroups)
+        : current.toolGroups;
+    const nextSandbox = input.sandbox ?? current.sandbox;
+
+    const updated = await deps.bots.updateRow(current.id, {
+      ...(input.name === undefined ? {} : { name: input.name.trim() }),
+      ...(input.description === undefined
+        ? {}
+        : { description: emptyToNull(input.description) ?? null }),
+      ...(input.instructions === undefined
+        ? {}
+        : { instructions: emptyToNull(input.instructions) ?? null }),
+      ...(input.defaultModel === undefined
+        ? {}
+        : { defaultModel: input.defaultModel }),
+      ...(input.defaultEffort === undefined
+        ? {}
+        : { defaultEffort: input.defaultEffort }),
+      ...(input.defaultProjectId === undefined
+        ? {}
+        : { defaultProjectId: input.defaultProjectId }),
+      ...(input.defaultApprovalPolicy === undefined
+        ? {}
+        : { defaultApprovalPolicy: input.defaultApprovalPolicy }),
+      ...(input.includeGlobalContext === undefined
+        ? {}
+        : { includeGlobalContext: input.includeGlobalContext }),
+      ...(input.skills === undefined ? {} : { skills: input.skills }),
+      ...(input.mcp === undefined ? {} : { mcp: nextMcp }),
+      ...(input.toolGroups === undefined ? {} : { toolGroups: nextToolGroups }),
+      ...(input.sandbox === undefined ? {} : { sandbox: nextSandbox }),
+      ...(input.compaction === undefined
+        ? {}
+        : { compaction: input.compaction }),
+      ...(input.envPatch === undefined ? {} : { env: nextEnv }),
+    });
+
+    if (!updated) {
+      throw new ApiError("BOT_NOT_FOUND", { data: { botId: input.botId } });
+    }
+
+    const normalized = normalizeBotRow(updated);
+    deps.paths.ensureBotDirs(normalized.id, {
+      isolateHome: normalized.sandbox.isolateHome,
+    });
+
+    if (input.mcp !== undefined) {
+      await deps.mcp.pruneStaleCredentials(
+        current.mcp.servers,
+        normalized.mcp.servers
+      );
+
+      const nextById = new Map(
+        normalized.mcp.servers.map((server) => [server.id, server])
+      );
+      for (const prev of current.mcp.servers) {
+        const nextServer = nextById.get(prev.id);
+        if (!nextServer) {
+          await deps.mcp.manager.removeServer(prev.id);
+        } else if (mcpServersDiffer(prev, nextServer)) {
+          deps.mcp.manager.invalidateServer(prev.id);
+        }
       }
     }
-    nextEnv = Object.fromEntries(envMap);
-  }
 
-  const nextToolGroups =
-    input.toolGroups !== undefined
-      ? normalizeToolGroups(input.toolGroups)
-      : current.toolGroups;
-  const nextSandbox = input.sandbox ?? current.sandbox;
+    if (envChanged) {
+      for (const server of normalized.mcp.servers) {
+        if (server.transport.type === "stdio") {
+          deps.mcp.manager.invalidateServer(server.id);
+        }
+      }
+    }
 
-  const updated = await updateBotRow(current.id, {
-    ...(input.name === undefined ? {} : { name: input.name.trim() }),
-    ...(input.description === undefined
-      ? {}
-      : { description: emptyToNull(input.description) ?? null }),
-    ...(input.instructions === undefined
-      ? {}
-      : { instructions: emptyToNull(input.instructions) ?? null }),
-    ...(input.defaultModel === undefined
-      ? {}
-      : { defaultModel: input.defaultModel }),
-    ...(input.defaultEffort === undefined
-      ? {}
-      : { defaultEffort: input.defaultEffort }),
-    ...(input.defaultProjectId === undefined
-      ? {}
-      : { defaultProjectId: input.defaultProjectId }),
-    ...(input.defaultApprovalPolicy === undefined
-      ? {}
-      : { defaultApprovalPolicy: input.defaultApprovalPolicy }),
-    ...(input.includeGlobalContext === undefined
-      ? {}
-      : { includeGlobalContext: input.includeGlobalContext }),
-    ...(input.skills === undefined ? {} : { skills: input.skills }),
-    ...(input.mcp === undefined ? {} : { mcp: nextMcp }),
-    ...(input.toolGroups === undefined ? {} : { toolGroups: nextToolGroups }),
-    ...(input.sandbox === undefined ? {} : { sandbox: nextSandbox }),
-    ...(input.compaction === undefined ? {} : { compaction: input.compaction }),
-    ...(input.envPatch === undefined ? {} : { env: nextEnv }),
-  });
+    return toBotDetail(normalized, deps.paths);
+  };
 
-  if (!updated) {
-    throw new ApiError("BOT_NOT_FOUND", { data: { botId: input.botId } });
-  }
+  /** Delete a custom Bot after verifying none of its non-deleted sessions are busy. */
+  const deleteBot = async (input: {
+    botId: string;
+    deleteFiles?: boolean;
+  }): Promise<{
+    botId: string;
+    deleted: boolean;
+    deletedSessionIds: string[];
+  }> => {
+    const { botId, deleteFiles } = input;
+    if (botId === DEFAULT_BOT_ID) {
+      throw new ApiError("CANNOT_DELETE_DEFAULT_BOT", { data: { botId } });
+    }
 
-  const normalized = normalizeBotRow(updated);
-  ensureBotDirs(normalized.id, { isolateHome: normalized.sandbox.isolateHome });
+    const row = await deps.bots.findById(botId);
+    if (!row) {
+      throw new ApiError("BOT_NOT_FOUND", { data: { botId } });
+    }
 
-  const mcpManager = getMcpManager();
-  if (input.mcp !== undefined) {
-    const dropped = await dropStaleMcpCredentials(
-      current.mcp.servers,
-      normalized.mcp.servers
+    const bot = normalizeBotRow(row);
+    const sessions = await deps.store.listSessionsByBotId(botId);
+
+    // Reject upfront when any session is running or waiting review (ADR 0032),
+    // before deleting any sibling row; `deleteSession` catches races started afterward.
+    for (const session of sessions) {
+      if (
+        deps.sessionHost.isSessionBusy(session.id) ||
+        session.activeStreamId !== null ||
+        session.status === "running" ||
+        session.status === "wait_review"
+      ) {
+        throw new ApiError("BOT_BUSY", {
+          data: { botId, sessionId: session.id },
+        });
+      }
+    }
+
+    const deletedSessionIds = new Set<string>();
+    const mainFirst = [
+      ...sessions.filter((session) => session.kind === "main"),
+      ...sessions.filter((session) => session.kind !== "main"),
+    ];
+
+    for (const session of mainFirst) {
+      if (deletedSessionIds.has(session.id)) {
+        continue;
+      }
+
+      try {
+        const result = await deps.sessionHost.deleteSession(session.id);
+        for (const id of result.sessionIds) {
+          deletedSessionIds.add(id);
+        }
+      } catch (error) {
+        if (error instanceof ApiError && error.code === "SESSION_BUSY") {
+          throw new ApiError("BOT_BUSY", {
+            data: { botId, sessionId: session.id },
+          });
+        }
+        throw error;
+      }
+    }
+
+    await deps.bots.softDeleteRow(botId, new Date());
+
+    for (const server of bot.mcp.servers) {
+      await deps.mcp.credentials.deleteAll(server.id);
+      deps.mcp.flows.forget(server.id);
+      await deps.mcp.manager.removeServer(server.id);
+    }
+
+    if (deleteFiles === true) {
+      const botsRoot = resolve(deps.paths.getBotsRootDir());
+      const homeDir = resolve(deps.paths.getBotHomeDir(botId));
+      if (homeDir.startsWith(`${botsRoot}${sep}`)) {
+        rmSync(homeDir, { recursive: true, force: true });
+      }
+    }
+
+    return {
+      botId,
+      deleted: true,
+      deletedSessionIds: [...deletedSessionIds],
+    };
+  };
+
+  /** List private Bot skills and host global skills for the Bot configuration screen. */
+  const listBotSkills = async (
+    botId: string
+  ): Promise<{
+    botSkills: SkillInfo[];
+    globalSkills: SkillInfo[];
+    skillsDir: string;
+    homeDir: string;
+  }> => {
+    const bot = await resolveBotForRun(deps.bots, botId);
+    const dirs = deps.paths.ensureBotDirs(bot.id, {
+      isolateHome: bot.sandbox.isolateHome,
+    });
+
+    const botManager = new SkillManager({ dirs: SKILL_DIRS });
+    const globalManager = new SkillManager({ dirs: SKILL_DIRS });
+
+    await Promise.all([
+      botManager.loadSkills({
+        projectDir: dirs.workspaceDir,
+        botSkillsDir: dirs.skillsDir,
+        scanProject: false,
+        globalMode: "none",
+      }),
+      globalManager.loadSkills({
+        projectDir: dirs.workspaceDir,
+        scanProject: false,
+        globalMode: "all",
+      }),
+    ]);
+
+    return {
+      botSkills: botManager.listUserAvailableSkills(),
+      globalSkills: globalManager.listUserAvailableSkills(),
+      skillsDir: dirs.skillsDir,
+      homeDir: dirs.homeDir,
+    };
+  };
+
+  /** Return runtime status + OAuth authorization state for global and Bot-private MCP servers. */
+  const getBotMcpStatuses = async (botId: string) => {
+    const bot = await resolveBotForRun(deps.bots, botId);
+    const settings = await deps.settings.getUserSettings();
+    const resolvedPrivate = bot.mcp.servers.map((server) =>
+      resolveBotStdioServer(server, bot, deps.paths)
     );
-    for (const id of dropped) {
-      mcpAuthorizationFlows.forget(id);
-    }
 
-    const nextById = new Map(
-      normalized.mcp.servers.map((server) => [server.id, server])
-    );
-    for (const prev of current.mcp.servers) {
-      const nextServer = nextById.get(prev.id);
-      if (!nextServer) {
-        await mcpManager.removeServer(prev.id);
-      } else if (mcpServersDiffer(prev, nextServer)) {
-        mcpManager.invalidateServer(prev.id);
+    const [privateServers, globalServers] = await Promise.all([
+      deps.mcp.statusesWithAuth(resolvedPrivate),
+      deps.mcp.statusesWithAuth(settings.mcpServers),
+    ]);
+
+    return { privateServers, globalServers };
+  };
+
+  /** Test connecting a candidate private MCP server in the Bot's runtime environment. */
+  const testBotMcp = async (botId: string, server: McpServerConfig) => {
+    const bot = await resolveBotForRun(deps.bots, botId);
+    deps.paths.ensureBotDirs(bot.id, { isolateHome: bot.sandbox.isolateHome });
+    const resolved = resolveBotStdioServer(server, bot, deps.paths);
+    return await deps.mcp.manager.test(resolved);
+  };
+
+  /** Find a Bot-private MCP server by ID across all active Bots (used by `mcp.authorize`/`revoke`). */
+  const findActiveBotMcpServer = async (
+    serverId: string
+  ): Promise<McpServerConfig | undefined> => {
+    const rows = await deps.bots.listActive();
+    for (const row of rows) {
+      const bot = normalizeBotRow(row);
+      const match = bot.mcp.servers.find((server) => server.id === serverId);
+      if (match) {
+        return resolveBotStdioServer(match, bot, deps.paths);
       }
     }
-  }
-
-  if (envChanged) {
-    for (const server of normalized.mcp.servers) {
-      if (server.transport.type === "stdio") {
-        mcpManager.invalidateServer(server.id);
-      }
-    }
-  }
-
-  return toBotDetail(normalized);
-}
-
-/** List private Bot skills and host global skills for the Bot configuration screen. */
-export async function listBotSkills(botId: string): Promise<{
-  botSkills: SkillInfo[];
-  globalSkills: SkillInfo[];
-  skillsDir: string;
-  homeDir: string;
-}> {
-  const bot = await resolveBotForRun(botId);
-  const dirs = ensureBotDirs(bot.id, { isolateHome: bot.sandbox.isolateHome });
-
-  const botManager = new SkillManager({ dirs: SKILL_DIRS });
-  const globalManager = new SkillManager({ dirs: SKILL_DIRS });
-
-  await Promise.all([
-    botManager.loadSkills({
-      projectDir: dirs.workspaceDir,
-      botSkillsDir: dirs.skillsDir,
-      scanProject: false,
-      globalMode: "none",
-    }),
-    globalManager.loadSkills({
-      projectDir: dirs.workspaceDir,
-      scanProject: false,
-      globalMode: "all",
-    }),
-  ]);
+    return undefined;
+  };
 
   return {
-    botSkills: botManager.listUserAvailableSkills(),
-    globalSkills: globalManager.listUserAvailableSkills(),
-    skillsDir: dirs.skillsDir,
-    homeDir: dirs.homeDir,
+    ensureDefaultBot: () => ensureDefaultBot(deps.bots),
+    resolveBotForRun: (botId?: string) => resolveBotForRun(deps.bots, botId),
+    listBots,
+    getBot,
+    createBot,
+    updateBot,
+    deleteBot,
+    listBotSkills,
+    getBotMcpStatuses,
+    testBotMcp,
+    findActiveBotMcpServer,
   };
 }
 
-/** Return runtime status + OAuth authorization state for global and Bot-private MCP servers. */
-export async function getBotMcpStatuses(botId: string) {
-  const bot = await resolveBotForRun(botId);
-  const settings = await getUserSettings();
-  const resolvedPrivate = bot.mcp.servers.map((server) =>
-    resolveBotStdioServer(server, bot)
-  );
-
-  const manager = getMcpManager();
-  const privateRows = manager.statuses(resolvedPrivate);
-  const globalRows = manager.statuses(settings.mcpServers);
-
-  const [privateServers, globalServers] = await Promise.all([
-    Promise.all(
-      privateRows.map(async (row) => ({
-        ...row,
-        authorized: await hasMcpTokens(row.id),
-      }))
-    ),
-    Promise.all(
-      globalRows.map(async (row) => ({
-        ...row,
-        authorized: await hasMcpTokens(row.id),
-      }))
-    ),
-  ]);
-
-  return { privateServers, globalServers };
-}
-
-/** Test connecting a candidate private MCP server in the Bot's runtime environment. */
-export async function testBotMcp(botId: string, server: McpServerConfig) {
-  const bot = await resolveBotForRun(botId);
-  ensureBotDirs(bot.id, { isolateHome: bot.sandbox.isolateHome });
-  const resolved = resolveBotStdioServer(server, bot);
-  return await getMcpManager().test(resolved);
-}
-
-/** Find a Bot-private MCP server by ID across all active Bots (used by `mcp.authorize`/`revoke`). */
-export async function findActiveBotMcpServer(
-  serverId: string
-): Promise<McpServerConfig | undefined> {
-  const rows = await listActiveBots();
-  for (const row of rows) {
-    const bot = normalizeBotRow(row);
-    const match = bot.mcp.servers.find((server) => server.id === serverId);
-    if (match) {
-      return resolveBotStdioServer(match, bot);
-    }
-  }
-  return undefined;
-}
+export type BotService = ReturnType<typeof createBotService>;

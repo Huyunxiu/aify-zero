@@ -31,11 +31,8 @@ import { logger as defaultLogger } from "@workspace/shared/logger";
 import type { ModelRef } from "@workspace/shared/model";
 
 import { ApiError } from "../errors";
-import { resolveBotForRun } from "../routers/bot/bot.service";
 import type { NormalizedBot } from "../routers/bot/bot.service";
-import { findProjectById } from "../routers/project/project.repository";
 import type { ConfiguredModel } from "../routers/settings/settings.schema";
-import { findConfiguredModel } from "../routers/settings/settings.service";
 
 export interface SessionHostRunner {
   start(): Promise<RunnerStartReport>;
@@ -84,13 +81,13 @@ export interface SessionHostDependencies {
   runner: Pick<AgentRunner, keyof SessionHostRunner>;
   store: SessionHostStore;
   sandboxes: SessionSandboxPort;
-  findConfiguredModel?: (ref: ModelRef) => Promise<ConfiguredModel | undefined>;
-  resolveBotForRun?: (
+  findConfiguredModel: (ref: ModelRef) => Promise<ConfiguredModel | undefined>;
+  resolveBotForRun: (
     botId?: string
   ) => Promise<
     Pick<NormalizedBot, "id" | "defaultProjectId" | "defaultApprovalPolicy">
   >;
-  findProjectById?: (id: string) => Promise<{ id: string } | null>;
+  findProjectById: (id: string) => Promise<{ id: string } | null>;
   logger?: { warn(message: string, error?: unknown): void };
 }
 
@@ -266,9 +263,9 @@ export function createSessionHost(deps: SessionHostDependencies): SessionHost {
     runner,
     store,
     sandboxes,
-    findConfiguredModel: lookupModel = findConfiguredModel,
-    resolveBotForRun: lookupBot = resolveBotForRun,
-    findProjectById: lookupProject = findProjectById,
+    findConfiguredModel: lookupModel,
+    resolveBotForRun: lookupBot,
+    findProjectById: lookupProject,
     logger = defaultLogger,
   } = deps;
 
