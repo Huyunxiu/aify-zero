@@ -16,9 +16,9 @@ import type {
 } from "../extensions/capabilities";
 import { resolveDeliverAt } from "../inbox/delivery";
 import type { NoticeWriter } from "../inbox/notice-writer";
+import type { RunHandle, SessionEventRegistry } from "../session-events";
 import type { AgentStore } from "../storage";
 import type { SessionEndStatus, SessionRecord } from "../storage/types";
-import type { StreamEventEntry, StreamEventRegistry } from "../stream-registry";
 import type { AgentToolSet } from "../types";
 import {
   buildPromptTurn,
@@ -35,8 +35,8 @@ import { settledStatus, subagentNoticeRequest } from "./notice";
 
 export interface SubagentSupervisorOptions {
   store: AgentStore;
-  /** The runner's stream registry; child sessions register in it like any other. */
-  registry: StreamEventRegistry<AgentToolSet>;
+  /** The runner's session event registry; child sessions register in it like any other. */
+  registry: SessionEventRegistry<AgentToolSet>;
   /** Notice writer used for settlement and recovery notices. */
   notices?: NoticeWriter;
   /** How many subagents one parent session may run at once. */
@@ -94,7 +94,7 @@ type ChildRun = {
  */
 export class SubagentSupervisor {
   readonly #store: AgentStore;
-  readonly #registry: StreamEventRegistry<AgentToolSet>;
+  readonly #registry: SessionEventRegistry<AgentToolSet>;
   readonly #notices: NoticeWriter | undefined;
   readonly #limit: number;
   readonly #timeoutMs: number;
@@ -155,7 +155,7 @@ export class SubagentSupervisor {
             toolCallId: request.toolCallId,
           });
           const replaysRunningChild =
-            existing !== null && this.#liveEntry(existing.id) !== undefined;
+            existing !== null && this.#liveRun(existing.id) !== undefined;
 
           if (!replaysRunningChild) {
             await this.#assertCapacity(parentSessionId);
@@ -206,7 +206,7 @@ export class SubagentSupervisor {
         const named = rows.filter((child) => child.subagentName !== null);
 
         const subagents = named.map((child): SubagentSummary => {
-          const live = this.#liveEntry(child.id) !== undefined;
+          const live = this.#liveRun(child.id) !== undefined;
           const started = this.#started.get(child.id);
 
           return {
@@ -246,7 +246,7 @@ export class SubagentSupervisor {
         const definition = definitionOf(child);
 
         return await this.#withLock(parentSessionId, async () => {
-          const live = this.#liveEntry(child.id) !== undefined;
+          const live = this.#liveRun(child.id) !== undefined;
 
           if (!live) {
             await this.#assertCapacity(parentSessionId);
@@ -275,10 +275,10 @@ export class SubagentSupervisor {
 
         return await this.#withLock(parentSessionId, async () => {
           const dropped = await this.#store.deleteInboxItems(child.id);
-          const entry = this.#liveEntry(child.id);
+          const run = this.#liveRun(child.id);
 
-          if (entry !== undefined) {
-            entry.agent.abort();
+          if (run !== undefined) {
+            run.agent.abort();
             return { stopped: true, dropped };
           }
 
@@ -318,7 +318,7 @@ export class SubagentSupervisor {
    */
   async stopChildren(parentSessionId: string): Promise<void> {
     const childIds: string[] = [];
-    const liveEntries: StreamEventEntry<AgentToolSet>[] = [];
+    const liveRuns: RunHandle[] = [];
 
     try {
       await this.#withLock(parentSessionId, async () => {
@@ -335,10 +335,10 @@ export class SubagentSupervisor {
           this.#silenced.add(child.id);
           childIds.push(child.id);
 
-          const entry = this.#liveEntry(child.id);
-          if (entry !== undefined) {
-            liveEntries.push(entry);
-            entry.agent.abort();
+          const run = this.#liveRun(child.id);
+          if (run !== undefined) {
+            liveRuns.push(run);
+            run.agent.abort();
           }
         }
       });
@@ -347,12 +347,12 @@ export class SubagentSupervisor {
         return;
       }
 
-      await Promise.all(liveEntries.map((entry) => entry.whenFinished()));
+      await Promise.all(liveRuns.map((run) => run.whenFinished()));
     } finally {
       if (childIds.length > 0) {
         await this.#withLock(parentSessionId, async () => {
           for (const childId of childIds) {
-            if (this.#liveEntry(childId) === undefined) {
+            if (this.#liveRun(childId) === undefined) {
               this.#silenced.delete(childId);
               this.#started.delete(childId);
             }
@@ -360,10 +360,7 @@ export class SubagentSupervisor {
 
           const children = await this.#store.listChildSessions(parentSessionId);
           for (const child of children) {
-            if (
-              child.activeStreamId &&
-              this.#liveEntry(child.id) === undefined
-            ) {
+            if (child.activeStreamId && this.#liveRun(child.id) === undefined) {
               await this.#clearStaleStream(child.id, child.activeStreamId);
             }
           }
@@ -452,7 +449,7 @@ export class SubagentSupervisor {
   async #assertCapacity(parentSessionId: string): Promise<void> {
     const rows = await this.#childrenOf(parentSessionId);
     const running = rows.filter(
-      (child) => this.#liveEntry(child.id) !== undefined
+      (child) => this.#liveRun(child.id) !== undefined
     ).length;
 
     if (running >= this.#limit) {
@@ -495,7 +492,7 @@ export class SubagentSupervisor {
       dedupeKey: string;
     }
   ) {
-    const entry = this.#liveEntry(input.child.id);
+    const run = this.#liveRun(input.child.id);
 
     return this.#store.insertInboxItem({
       sessionId: input.child.id,
@@ -503,8 +500,8 @@ export class SubagentSupervisor {
       dedupeKey: input.dedupeKey,
       deliverAt: resolveDeliverAt({
         mode: "steering",
-        running: entry !== undefined,
-        streamKind: entry?.agent.streamKind,
+        running: run !== undefined,
+        streamKind: run?.agent.streamKind,
       }),
       content: buildPromptTurn(input.text),
       payload: {
@@ -534,7 +531,10 @@ export class SubagentSupervisor {
     // turn opens.
     await this.#withLock(parentSessionId, async () => {
       try {
-        await this.#registry.unregisterStream(child.sessionId);
+        const run = this.#registry.run(child.sessionId);
+        if (run !== undefined) {
+          await this.#registry.finishRun(run);
+        }
         await this.#store.clearActiveStream(
           child.sessionId,
           child.sessionId,
@@ -652,7 +652,7 @@ export class SubagentSupervisor {
           ),
       });
 
-      this.#registry.registerStream(sessionId, childAgent, stream);
+      this.#registry.registerRun(sessionId, childAgent, stream);
       this.#started.set(sessionId, this.#now());
     } catch (error) {
       if (timer !== undefined) {
@@ -678,13 +678,8 @@ export class SubagentSupervisor {
     });
   }
 
-  #liveEntry(
-    childSessionId: string
-  ): StreamEventEntry<AgentToolSet> | undefined {
-    const entry = this.#registry.getStreamEntryBySession(childSessionId);
-    return entry !== undefined && entry !== null && !entry.isDone()
-      ? entry
-      : undefined;
+  #liveRun(childSessionId: string): RunHandle | undefined {
+    return this.#registry.liveRun(childSessionId);
   }
 
   async #withLock<T>(

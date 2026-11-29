@@ -33,11 +33,10 @@ import type { InboxClaim } from "../kernel/run-types";
 import { hasVisibleText } from "../outbox/text";
 import type { OutboxRecorder } from "../outbox/types";
 import { SessionEventRegistry } from "../session-events";
+import type { RunHandle } from "../session-events";
 import type { SessionEndStatus, TurnWrite } from "../storage";
 import { recoverInterruptedRuns } from "../storage/recovery";
 import type { RecoveryOutcome } from "../storage/recovery";
-import { StreamEventRegistry } from "../stream-registry";
-import type { StreamEventEntry } from "../stream-registry";
 import { SubagentSupervisor } from "../subagent/supervisor";
 import type { TimerStore } from "../timers/types";
 import type { AgentToolSet } from "../types";
@@ -90,8 +89,8 @@ export type StartOutcome = StartedRun | "claimed" | "busy" | "failed";
  * the runner's `SubagentSupervisor`.
  *
  * Instance-scoped rather than a process singleton: each runner holds its own
- * stream and session event registries. Hosts must route a given session to one
- * runner instance.
+ * session event registry. Hosts must route a given session to one runner
+ * instance.
  */
 export class AgentRunner {
   readonly #store: AgentRunnerStore;
@@ -102,8 +101,7 @@ export class AgentRunner {
   readonly #timers: TimerStore | undefined;
   readonly #outbox: OutboxRecorder | undefined;
   readonly #logger: AgentRunnerLogger;
-  readonly #sessionEvents: SessionEventRegistry<AgentToolSet>;
-  readonly #streams: StreamEventRegistry<AgentToolSet>;
+  readonly #events: SessionEventRegistry<AgentToolSet>;
   readonly #subagents: SubagentSupervisor;
 
   /** Sessions waiting for the next microtask batch; the inbox itself is the queue. */
@@ -134,11 +132,10 @@ export class AgentRunner {
       },
     };
 
-    this.#sessionEvents = new SessionEventRegistry<AgentToolSet>();
-    this.#streams = new StreamEventRegistry(this.#sessionEvents);
+    this.#events = new SessionEventRegistry<AgentToolSet>();
     this.#notices = createNoticeWriter({
       insert: (item) => this.#store.insertInboxItem(item),
-      isBusy: (sessionId) => this.#liveStream(sessionId) !== undefined,
+      isBusy: (sessionId) => this.#liveRun(sessionId) !== undefined,
       payloadOf: (sessionId) => this.#lastPayload.get(sessionId),
       wake: (sessionId) => {
         this.wake(sessionId);
@@ -150,7 +147,7 @@ export class AgentRunner {
     });
     this.#subagents = new SubagentSupervisor({
       store: this.#store,
-      registry: this.#streams,
+      registry: this.#events,
       notices: this.#notices,
       ...(options.subagentLimit === undefined
         ? {}
@@ -269,7 +266,7 @@ export class AgentRunner {
     }
 
     for (const id of result.sessionIds) {
-      this.#sessionEvents.forget(id);
+      this.#events.forget(id);
       this.#paused.delete(id);
       this.#steering.delete(id);
       this.#lastPayload.delete(id);
@@ -289,7 +286,7 @@ export class AgentRunner {
       });
     }
 
-    const running = this.#liveStream(input.sessionId);
+    const running = this.#liveRun(input.sessionId);
     const deliverAt = resolveDeliverAt({
       mode: input.mode ?? "followup",
       running: running !== undefined,
@@ -480,7 +477,7 @@ export class AgentRunner {
     sessionId: string,
     cursor?: SessionCursor
   ): ReadableStream<SessionStreamEvent<AgentToolSet>> {
-    return this.#sessionEvents.subscribe(sessionId, cursor);
+    return this.#events.subscribe(sessionId, cursor);
   }
 
   /** Read-only check for whether a session has an active stream or queued run loop. */
@@ -488,7 +485,7 @@ export class AgentRunner {
     if (this.#runs.has(sessionId) || this.#wakeups.has(sessionId)) {
       return true;
     }
-    return this.#liveStream(sessionId) !== undefined;
+    return this.#liveRun(sessionId) !== undefined;
   }
 
   /** Read-only snapshot of running loops, pending wakeups, and paused sessions. */
@@ -513,10 +510,10 @@ export class AgentRunner {
     sessionId: string,
     options: StopOptions = {}
   ): Promise<{ aborted: boolean }> {
-    const streamEntry = this.#liveStream(sessionId);
+    const run = this.#liveRun(sessionId);
     let aborted = false;
 
-    if (streamEntry === undefined) {
+    if (run === undefined) {
       const session = await this.#store.getSessionById(sessionId);
       if (session?.activeStreamId) {
         // Clearing a stale marker without a live stream is cleanup, not turn activity.
@@ -528,14 +525,11 @@ export class AgentRunner {
         );
       }
     } else {
-      streamEntry.agent.abort();
-      await streamEntry.whenFinished();
-      await this.#store.clearActiveStream(
-        sessionId,
-        streamEntry.streamId,
-        "canceled",
-        { recordActivity: true }
-      );
+      run.agent.abort();
+      await run.whenFinished();
+      await this.#store.clearActiveStream(sessionId, run.streamId, "canceled", {
+        recordActivity: true,
+      });
       aborted = true;
     }
 
@@ -558,7 +552,7 @@ export class AgentRunner {
 
     // Compaction also refuses a persisted `activeStreamId` marker so it never
     // overwrites an unrecovered stream from another process before `start()`.
-    if (this.#liveStream(sessionId) !== undefined || session.activeStreamId) {
+    if (this.#liveRun(sessionId) !== undefined || session.activeStreamId) {
       throw new AgentRunnerError("SESSION_BUSY", {
         sessionId,
         reason: "running",
@@ -597,6 +591,9 @@ export class AgentRunner {
       recordActivity: false,
     });
 
+    // `onFinish` can run before `agent.stream` resolves; it waits for the
+    // handle so the agent is released before the run settles either way.
+    const registration = pendingRun();
     let stream: Awaited<ReturnType<Agent["stream"]>>;
     try {
       stream = await agent.stream({
@@ -605,7 +602,10 @@ export class AgentRunner {
         streamId: activeStreamId,
         signal: { type: "compaction", trigger: "manual" },
         onFinish: async () => {
-          await this.#streams.unregisterStream(activeStreamId);
+          const run = await registration.promise;
+          if (run !== undefined) {
+            await this.#events.finishRun(run);
+          }
           await this.#store.clearActiveStream(
             sessionId,
             activeStreamId,
@@ -616,6 +616,7 @@ export class AgentRunner {
         },
       });
     } catch (error) {
+      registration.cancel();
       await this.#store.clearActiveStream(
         sessionId,
         activeStreamId,
@@ -626,7 +627,9 @@ export class AgentRunner {
       throw error;
     }
 
-    this.#streams.registerStream(activeStreamId, agent, stream);
+    registration.resolve(
+      this.#events.registerRun(activeStreamId, agent, stream)
+    );
 
     return { activeStreamId };
   }
@@ -697,15 +700,14 @@ export class AgentRunner {
     this.#runs.clear();
   }
 
-  /** Live (non-done) stream entry for a session, or undefined when idle. */
-  #liveStream(sessionId: string): StreamEventEntry<AgentToolSet> | undefined {
-    const entry = this.#streams.getStreamEntryBySession(sessionId);
-    return entry !== undefined && !entry.isDone() ? entry : undefined;
+  /** Live (non-done) run for a session, or undefined when idle. */
+  #liveRun(sessionId: string): RunHandle | undefined {
+    return this.#events.liveRun(sessionId);
   }
 
-  /** Reject when a session already has a live stream (including compaction). */
+  /** Reject when a session already has a live run (including compaction). */
   #assertIdle(sessionId: string): void {
-    if (this.#liveStream(sessionId) !== undefined) {
+    if (this.#liveRun(sessionId) !== undefined) {
       throw new AgentRunnerError("SESSION_BUSY", {
         sessionId,
         reason: "running",
@@ -839,6 +841,9 @@ export class AgentRunner {
       settleRun = resolve;
     });
 
+    // `onFinish` can run before `agent.stream` resolves; it waits for the
+    // handle so the agent is released before the run settles either way.
+    const registration = pendingRun();
     let stream: Awaited<ReturnType<Agent["stream"]>>;
     let claimedTurnIds: readonly string[] = [];
     try {
@@ -853,7 +858,10 @@ export class AgentRunner {
         },
         onFinish: async (status, turn) => {
           try {
-            await this.#streams.unregisterStream(activeStreamId);
+            const run = await registration.promise;
+            if (run !== undefined) {
+              await this.#events.finishRun(run);
+            }
             await this.#store.clearActiveStream(
               sessionId,
               activeStreamId,
@@ -867,6 +875,7 @@ export class AgentRunner {
         },
       });
     } catch (error) {
+      registration.cancel();
       await agent.dispose();
       throw error;
     }
@@ -875,18 +884,20 @@ export class AgentRunner {
     const claimed = claimedTurnIds.map((id) =>
       (claims ?? []).find((claim) => claim.turn.id === id)
     );
-    this.#streams.registerStream(
-      activeStreamId,
-      agent,
-      stream,
-      claimedTurnIds.length === 0
-        ? {}
-        : {
-            turnIds: claimedTurnIds,
-            turns: claimed
-              .map((claim) => claim?.turn)
-              .filter((turn): turn is AgentUserTurn => turn !== undefined),
-          }
+    registration.resolve(
+      this.#events.registerRun(
+        activeStreamId,
+        agent,
+        stream,
+        claimedTurnIds.length === 0
+          ? {}
+          : {
+              turnIds: claimedTurnIds,
+              turns: claimed
+                .map((claim) => claim?.turn)
+                .filter((turn): turn is AgentUserTurn => turn !== undefined),
+            }
+      )
     );
     await this.#store.setActiveStream(sessionId, activeStreamId, {
       recordActivity: true,
@@ -1045,7 +1056,7 @@ export class AgentRunner {
       return false;
     }
 
-    return this.#liveStream(sessionId) === undefined;
+    return this.#liveRun(sessionId) === undefined;
   }
 
   /** Start a batch of inbox items, pausing the session if start fails. */
@@ -1079,13 +1090,7 @@ export class AgentRunner {
       this.#paused.set(sessionId, "error");
       // Notify subscribed clients that the run failed before a stream opened so
       // they leave the submitted state and show the failure.
-      const failedStreamId = generateSessionId();
-      this.#sessionEvents.startRun(sessionId, failedStreamId);
-      this.#sessionEvents.endRun(
-        sessionId,
-        failedStreamId,
-        getErrorMessage(error)
-      );
+      this.#events.reportFailure(sessionId, getErrorMessage(error));
       return "failed";
     }
   }
@@ -1093,6 +1098,30 @@ export class AgentRunner {
 
 export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
   return new AgentRunner(options);
+}
+
+/**
+ * A promise for the run handle that settles before the handle exists.
+ *
+ * `onFinish` can run before `agent.stream` resolves. It waits on this promise
+ * so the agent is released before the run settles; `cancel` settles it when the
+ * stream never starts, so the wait cannot hang.
+ */
+function pendingRun(): {
+  cancel: () => void;
+  promise: Promise<RunHandle | undefined>;
+  resolve: (run: RunHandle) => void;
+} {
+  let settle!: (run: RunHandle | undefined) => void;
+  const promise = new Promise<RunHandle | undefined>((_resolve) => {
+    settle = _resolve;
+  });
+
+  return {
+    cancel: () => settle(undefined),
+    promise,
+    resolve: (run) => settle(run),
+  };
 }
 
 function failureOf(error: unknown): { error: string } {
