@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
 import { ApiError } from "../src/errors";
 import { SqliteMcpCredentialStore } from "../src/mcp/credentials";
+import { parseBotMcpConfig } from "../src/mcp/effective";
 import type { AppRouterClient } from "../src/routers/index";
 import type { SQLiteStore } from "../src/storage/sqlite-store";
 import { createTestServer } from "./helpers";
@@ -272,6 +273,56 @@ describe("bot router", () => {
     });
 
     await expect(credentials.hasTokens("bot-update-mcp")).resolves.toBeFalsy();
+  });
+
+  test("a failed Bot update still drops the removed server's tokens first", async () => {
+    const credentials = new SqliteMcpCredentialStore(server.db);
+    const { bot } = await client.bot.create({
+      name: "MCP Failed Update Bot",
+      mcp: {
+        globalMode: "selected",
+        globalServerIds: [],
+        servers: [
+          {
+            id: "bot-failed-mcp",
+            name: "failedmcp",
+            enabled: true,
+            autoApprove: false,
+            transport: {
+              type: "http",
+              url: "https://example.com/failed",
+              headers: {},
+            },
+          },
+        ],
+      },
+    });
+    await credentials.write("bot-failed-mcp", "tokens", {
+      access_token: "secret",
+    });
+
+    const updateRow = vi
+      .spyOn(server.runtime.botRepo, "updateRow")
+      .mockRejectedValueOnce(new Error("store failed"));
+
+    try {
+      await expect(
+        client.bot.update({
+          botId: bot.id,
+          mcp: { globalMode: "selected", globalServerIds: [], servers: [] },
+        })
+      ).rejects.toMatchObject({ code: "INTERNAL_SERVER_ERROR" });
+    } finally {
+      updateRow.mockRestore();
+    }
+
+    // The safe direction holds: no token addresses the removed server, and the
+    // stored row still names it until the next successful save.
+    await expect(credentials.hasTokens("bot-failed-mcp")).resolves.toBeFalsy();
+    const stored = await server.runtime.botRepo.findById(bot.id);
+    expect(
+      parseBotMcpConfig(stored?.mcp).servers.map((entry) => entry.id)
+    ).toStrictEqual(["bot-failed-mcp"]);
   });
 
   test("keeps a private MCP server's tokens on an unrelated Bot update", async () => {

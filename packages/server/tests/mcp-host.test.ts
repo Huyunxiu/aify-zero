@@ -9,6 +9,7 @@ import type { Database } from "@workspace/db";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { SqliteMcpCredentialStore } from "../src/mcp/credentials";
+import { resolveEffectiveMcpServers } from "../src/mcp/effective";
 import { createMcpHost } from "../src/mcp/host";
 import type { McpHost } from "../src/mcp/host";
 
@@ -124,7 +125,27 @@ describe("MCP host", () => {
       const error = captureError(() =>
         host.assertUnique({
           globalServers: [oauthServer("shared", "global")],
-          bots: [botScope([oauthServer("shared", "private")])],
+          bots: [botScope([oauthServer("shared", "private")], "selected")],
+        })
+      );
+
+      expect(error).toMatchObject({
+        code: "MCP_SERVER_DUPLICATE",
+        status: 409,
+        data: { kind: "duplicate-id", value: "shared" },
+      });
+    });
+
+    test("rejects a private id shared by two Bots", () => {
+      const { host } = createHost();
+
+      const error = captureError(() =>
+        host.assertUnique({
+          globalServers: [],
+          bots: [
+            botScope([oauthServer("shared", "one")], "selected"),
+            botScope([oauthServer("shared", "two")], "selected"),
+          ],
         })
       );
 
@@ -181,6 +202,32 @@ describe("MCP host", () => {
     });
   });
 
+  describe("cross-scope connections", () => {
+    test("shares one connection between two Bots that inherit the same global server", async () => {
+      const { host, connections } = createHost();
+      const shared = oauthServer("shared-global", "github");
+      const first = resolveEffectiveMcpServers(
+        botScope([], "all"),
+        { env: {}, workspaceDir: "/tmp/bot-a" },
+        [shared]
+      );
+      const second = resolveEffectiveMcpServers(
+        botScope([], "all"),
+        { env: {}, workspaceDir: "/tmp/bot-b" },
+        [shared]
+      );
+
+      for (const server of first) {
+        await acquire(host, server);
+      }
+      for (const server of second) {
+        await acquire(host, server);
+      }
+
+      expect(connections).toHaveLength(1);
+    });
+  });
+
   describe("reconcile", () => {
     test("removes the tokens and the connection of a deleted server", async () => {
       const { host, connections } = createHost();
@@ -214,6 +261,30 @@ describe("MCP host", () => {
       await acquire(host, first);
       await acquire(host, second);
       expect(connections).toHaveLength(2);
+    });
+
+    test("replaces only the changed connection when one of two servers changes", async () => {
+      const { host, connections } = createHost();
+      const changedBefore = oauthServer("changed");
+      const stayed = oauthServer("stayed");
+      await acquire(host, changedBefore);
+      await acquire(host, stayed);
+
+      const changedAfter = oauthServer(
+        "changed",
+        "changed",
+        "https://moved.example.com/mcp"
+      );
+      await host.reconcile([changedBefore, stayed], [changedAfter, stayed]);
+      await acquire(host, changedAfter);
+      await acquire(host, stayed);
+
+      await vi.waitFor(() => {
+        expect(connections[0]?.closed).toBeTruthy();
+      });
+      expect(connections[1]?.closed).toBeFalsy();
+      expect(connections[2]?.closed).toBeFalsy();
+      expect(connections).toHaveLength(3);
     });
 
     test("drops tokens and replaces the connection when the URL changes", async () => {
