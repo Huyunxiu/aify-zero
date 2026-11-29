@@ -16,7 +16,6 @@
     "docs/adr/0010-retry-belongs-to-the-step-loop.md",
     "docs/adr/0011-fake-provider-decouples-scenarios-from-protocols.md",
     "docs/adr/0012-a-runner-owns-every-run.md",
-    "docs/adr/0013-runner-belongs-to-agent.md",
     "docs/adr/0014-a-run-claims-a-batch-of-inbox-items.md",
     "docs/adr/0015-job-notices-live-in-the-inbox.md",
     "docs/adr/0016-timers-are-a-third-inbox-writer.md",

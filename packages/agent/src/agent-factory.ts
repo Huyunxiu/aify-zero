@@ -77,14 +77,71 @@ const defaultResolveApprovalClass: ApprovalClassResolver = (request) =>
   classifyTool(request.toolName);
 
 export interface SessionModel {
-  /** 会话起始使用的模型。 */
+  /** Initial model reference used by the session. */
   ref: ModelRef;
   effort?: ModelEffort;
 }
 
-export interface SessionAgentOptions {
+/**
+ * Host-owned environment facts for assembling one session agent.
+ *
+ * Resolved by the host on each run start; runtime-owned objects (`store`,
+ * `session`, `subagentFactory`, `notices`, `jobs`, `timers`, `steering`,
+ * `approvalPolicy`) stay inside `packages/agent`.
+ */
+export interface SessionHostConfig {
+  /** Authoritative resolved model and effort; overrides the run input when supplied. */
+  model?: SessionModel;
+  /** Resolve a model reference into provider access info. */
+  resolveModel: ModelTargetResolver;
+  /** Project directory list; the first entry is primary. */
+  projectDirs: readonly string[];
+  /** Private directory of the current session. */
+  sessionDir: string;
+  projectId?: string;
+  /** Owning Bot identifier. */
+  botId?: string;
+  /** Persistent workspace directory of the owning Bot. */
+  botWorkspaceDir?: string;
+  /** Built-in tool groups enabled for this Bot; defaults to all enabled. */
+  enabledToolGroups?: Partial<BotToolGroups>;
+  /** User-settings compaction overrides; thresholds resolve against model window. */
+  compactionOverrides?: CompactionPolicyOverrides;
+  /** Context windows for configured models, keyed by provider then model. */
+  modelContextWindows?: ModelContextWindows;
+  /** Wait limit for job tools; defaults to the tool's own limit. */
+  jobTools?: JobToolOptions;
+  /** Default IANA time zone for calendar rules; defaults to the host time zone. */
+  timeZone?: string;
+  /**
+   * Execution environment for file tools and shell commands. Must be chosen by the
+   * host: giving a default here would implicitly choose an adapter at assembly time,
+   * against explicit selection (see docs/adr/0008).
+   */
+  sandbox: Sandbox;
+  /**
+   * Host tool-approval hook: decides deny / ask / allow per call arguments.
+   *
+   * Returns undefined when it has no opinion; then the policy answers by Tool class.
+   * A Subagent inherits the composed function.
+   */
+  toolApprovalPattern?: ToolApprovalPattern;
+  /**
+   * Resolution from Tool name to Approval Class; defaults to the built-in table only.
+   *
+   * The host knows the annotations of its own Tools (MCP's readOnly / destructive), so
+   * it injects this. Without it an MCP Tool falls to unknown, and the policy has no opinion.
+   */
+  resolveApprovalClass?: ApprovalClassResolver;
+  /** The base system prompt; omitted means the main agent's identity. */
+  instructions?: string;
+  /** Host extensions registered after the built-in extensions. */
+  extensions?: readonly Extension[];
+}
+
+export interface SessionAgentOptions extends SessionHostConfig {
   sessionId: string;
-  /** 默认 `main`；子 agent 走 {@link createSubagent}，不经过这里。 */
+  /** Defaults to `main`; Subagents go through `createSubagent` instead. */
   name?: string;
   store: AgentStore;
   session: AgentSession;
@@ -95,68 +152,18 @@ export interface SessionAgentOptions {
   /** The notice writer this run may use; the runner builds it. */
   notices?: NoticeWriter;
   model: SessionModel;
-  /** 把模型引用解析成供应商的接入信息。 */
-  resolveModel: ModelTargetResolver;
-  /** 项目目录列表，第一项是主目录。 */
-  projectDirs: readonly string[];
-  /** 当前会话的私有目录。 */
-  sessionDir: string;
-  projectId?: string;
-  /** Owning Bot identifier. */
-  botId?: string;
-  /** Persistent workspace directory of the owning Bot. */
-  botWorkspaceDir?: string;
-  /** Built-in tool groups enabled for this Bot; defaults to all enabled. */
-  enabledToolGroups?: Partial<BotToolGroups>;
-  /** 用户设置里的压缩开关；阈值由压缩策略按模型窗口解析。 */
-  compactionOverrides?: CompactionPolicyOverrides;
-  /** 每个已配置模型的上下文窗口，按供应商和模型两级索引。 */
-  modelContextWindows?: ModelContextWindows;
   jobs?: JobRegistry;
-  /** 任务工具的等待上限；省略时用工具里的默认值。 */
-  jobTools?: JobToolOptions;
-  /**
-   * 定时器的存储面。省略时定时器工具不注册：这个会话排不了定时器。
-   */
+  /** Timer store surface; omitted means timer tools do not register. */
   timers?: TimerStore;
-  /**
-   * 日历规则缺省使用的 IANA 时区；省略时取宿主。
-   *
-   * 宿主应该传用户设置里的那一个：跑在 UTC 服务器上的时候，宿主时区不是用户
-   * 的时区。
-   */
-  timeZone?: string;
-  /** 用户插话信号；等待任务的工具用它提前结束阻塞。 */
+  /** User steering signal; wait tools use it to end blocking early. */
   steering?: SteeringSignal;
-  /**
-   * 工具读写文件和运行命令的环境。必须由宿主决定：这里给默认值等于在装配处
-   * 隐式选择适配器，和「选择必须是显式的」相悖（见 docs/adr/0008）。
-   */
-  sandbox: Sandbox;
-  /**
-   * 宿主自己的工具审批函数：按调用入参决定 deny / ask / allow。
-   *
-   * It returns undefined when it has no opinion; then the policy answers by Tool class. A
-   * child agent inherits the composed function.
-   */
-  toolApprovalPattern?: ToolApprovalPattern;
   /**
    * The Approval Policy of the session; the default is `edit`.
    *
-   * It decides only whether to ask: an ask for a change class, a refusal for a command. The Sandbox decides feasibility.
+   * It decides only whether to ask: an ask for a change class, a refusal for a command.
+   * The Sandbox decides feasibility.
    */
   approvalPolicy?: ApprovalPolicy;
-  /**
-   * The resolution from Tool name to Approval Class; by default it reads the built-in table only.
-   *
-   * The host knows the annotations of its own Tools (MCP's readOnly / destructive), so it
-   * injects this. Without it an MCP Tool falls to unknown, and the policy has no opinion.
-   */
-  resolveApprovalClass?: ApprovalClassResolver;
-  /** The base system prompt; omitted means the main agent's identity. */
-  instructions?: string;
-  /** 宿主扩展，在默认扩展之后注册。 */
-  extensions?: readonly Extension[];
 }
 
 /**

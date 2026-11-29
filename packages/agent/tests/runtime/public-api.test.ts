@@ -1,15 +1,18 @@
-import { createAgentRunner } from "@workspace/agent";
+import { createAgentRunner, createSessionAgent } from "@workspace/agent";
 import type {
-  Agent,
   AgentRunner,
   AgentRunnerStore,
   SessionRecord,
+  TurnWrite,
 } from "@workspace/agent";
+import type { DeliverAt } from "@workspace/agent-client";
+import { startFakeProvider } from "@workspace/agent/testing/fake-provider";
+import { createHostSandbox } from "@workspace/sandbox";
 import { describe, expect, test, vi } from "vitest";
 
 const session = (id: string): SessionRecord => ({
   id,
-  title: "",
+  title: "Public API session",
   metadata: {},
   botId: "default",
   projectId: "p1",
@@ -48,12 +51,21 @@ const turn = (id: string): Turn =>
     ],
   }) as Turn;
 
-/** 只实现这条路径会用到的方法；其余由 `AgentRunnerStore` 的断言补齐。 */
+/** Minimal in-memory store backing one full `enqueue -> stream -> settle` run. */
 class Store {
   readonly sessions = new Map<string, SessionRecord>();
   readonly cleared: string[] = [];
-  readonly items = new Map<string, unknown>();
-  readonly claimed = new Set<string>();
+  readonly inbox: {
+    seq: number;
+    id: string;
+    sessionId: string;
+    kind: "user-message";
+    dedupeKey: string;
+    deliverAt: DeliverAt;
+    content: Turn;
+    payload: { model: { providerId: string; modelId: string } };
+    createdAt: number;
+  }[] = [];
 
   constructor(entry: SessionRecord) {
     this.sessions.set(entry.id, entry);
@@ -79,45 +91,52 @@ class Store {
   insertInboxItem(input: {
     sessionId: string;
     dedupeKey: string;
-    deliverAt: "step-boundary" | "run-boundary";
+    deliverAt: DeliverAt;
     content: Turn;
-    payload: unknown;
+    payload: { model: { providerId: string; modelId: string } };
   }) {
-    return Promise.resolve({
-      seq: 0,
+    const item = {
+      seq: this.inbox.length,
       id: `${input.sessionId}-${input.dedupeKey}`,
       sessionId: input.sessionId,
       kind: "user-message" as const,
       dedupeKey: input.dedupeKey,
       deliverAt: input.deliverAt,
       content: input.content,
-      payload: input.payload as never,
+      payload: input.payload,
       createdAt: 1,
-    });
+    };
+    this.inbox.push(item);
+    return Promise.resolve(item);
   }
 
-  listInboxItems(sessionId: string) {
-    const key = `${sessionId}-item`;
-    if (this.claimed.has(key)) {
-      return Promise.resolve([]);
-    }
+  listInboxItems(sessionId: string, options?: { deliverAt?: DeliverAt }) {
+    return Promise.resolve(
+      this.inbox.filter(
+        (item) =>
+          item.sessionId === sessionId &&
+          (options?.deliverAt === undefined ||
+            item.deliverAt === options.deliverAt)
+      )
+    );
+  }
 
-    this.claimed.add(key);
-    return Promise.resolve([
-      {
-        seq: 0,
-        id: key,
-        sessionId,
-        kind: "user-message" as const,
-        dedupeKey: "dedupe",
-        deliverAt: "run-boundary" as const,
-        content: turn("turn-1"),
-        payload: {
-          model: { providerId: "test", modelId: "test-model" },
-        },
-        createdAt: 1,
-      },
-    ]);
+  saveClaimedTurns(input: {
+    sessionId: string;
+    claims: readonly { inboxId: string; turn: TurnWrite }[];
+  }) {
+    const claimedIds = new Set(input.claims.map((claim) => claim.inboxId));
+    for (let i = this.inbox.length - 1; i >= 0; i -= 1) {
+      const item = this.inbox[i];
+      if (
+        item &&
+        item.sessionId === input.sessionId &&
+        claimedIds.has(item.id)
+      ) {
+        this.inbox.splice(i, 1);
+      }
+    }
+    return Promise.resolve(input.claims.map((claim) => claim.turn.id));
   }
 
   listPendingInboxSessionIds() {
@@ -132,12 +151,22 @@ class Store {
     return Promise.resolve([]);
   }
 
-  setActiveStream() {
+  setActiveStream(sessionId: string, streamId: string) {
+    const row = this.sessions.get(sessionId);
+    if (row) {
+      row.activeStreamId = streamId;
+      row.status = "running";
+    }
     return Promise.resolve(1);
   }
 
-  clearActiveStream(_sessionId: string, streamId: string) {
+  clearActiveStream(sessionId: string, streamId: string) {
     this.cleared.push(streamId);
+    const row = this.sessions.get(sessionId);
+    if (row?.activeStreamId === streamId) {
+      row.activeStreamId = null;
+      row.status = "done";
+    }
     return Promise.resolve(1);
   }
 
@@ -145,57 +174,81 @@ class Store {
     return Promise.resolve([]);
   }
 
+  beginTurn() {
+    return Promise.resolve();
+  }
+
+  saveStep() {
+    return Promise.resolve(1);
+  }
+
+  saveTurn() {
+    return Promise.resolve(1);
+  }
+
   updateTurn() {
-    return Promise.resolve(0);
+    return Promise.resolve(1);
   }
 }
 
 describe("public API", () => {
-  test("enqueue 起一次运行并落定，只用包根入口", async () => {
+  test("enqueue runs a full real assembly and model stream using only package root exports", async () => {
+    const provider = await startFakeProvider({
+      scenario: {
+        name: "test-model",
+        rules: [{ answer: "Hello from fake provider" }],
+      },
+    });
     const store = new Store(session("s1"));
     const runner = createAgentRunner({
       store: store as unknown as AgentRunnerStore,
-      buildAgent: () =>
-        Promise.resolve({
-          stream: (options: {
-            onFinish: (status: "done") => Promise<void>;
-          }) => {
-            void options.onFinish("done");
-            return Promise.resolve(
-              new ReadableStream({
-                start(controller) {
-                  controller.close();
-                },
-              })
-            );
-          },
-          dispose: () => Promise.resolve(),
-        } as unknown as Agent),
+      resolveHost: ({ sessionId }) => ({
+        resolveModel: (ref) => ({
+          ref,
+          name: "test-provider",
+          protocol: "openai-chat",
+          baseURL: provider.baseURL,
+          apiKey: "test-key",
+        }),
+        projectDirs: ["/tmp"],
+        sessionDir: `/tmp/sessions/${sessionId}`,
+        sandbox: createHostSandbox({
+          id: sessionId,
+          projectDirs: ["/tmp"],
+          sessionDir: `/tmp/sessions/${sessionId}`,
+        }),
+      }),
     });
 
-    await runner.createSession({ sessionId: "s1" });
-    await runner.enqueue({
-      sessionId: "s1",
-      turn: turn("turn-1"),
-      model: { providerId: "test", modelId: "test-model" },
-    });
+    try {
+      await runner.createSession({ sessionId: "s1" });
+      await runner.enqueue({
+        sessionId: "s1",
+        turn: turn("turn-1"),
+        model: { providerId: "test-provider", modelId: "test-model" },
+      });
 
-    await vi.waitFor(() => {
-      expect(store.cleared).toHaveLength(1);
-      expect(runner.state().paused).toStrictEqual([]);
-    });
-
-    await runner.shutdown();
+      await vi.waitFor(() => {
+        expect(store.cleared).toHaveLength(1);
+        expect(runner.state().paused).toStrictEqual([]);
+      });
+      expect(provider.requests).toHaveLength(1);
+    } finally {
+      await runner.shutdown();
+      await provider.close();
+    }
   });
 
-  test("does not export internal subagent helpers from @workspace/agent", async () => {
+  test("keeps createSessionAgent exported and omits internal subagent helpers and BuildAgentInput", async () => {
     const pkg = await import("@workspace/agent");
 
+    expect(pkg.createSessionAgent).toBe(createSessionAgent);
     for (const internal of [
       "readSubagentResult",
       "settledStatus",
       "subagentNoticeRequest",
       "subagentTypeOf",
+      "SessionLifecycle",
     ]) {
       expect(Object.hasOwn(pkg, internal)).toBeFalsy();
     }

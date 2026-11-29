@@ -2,81 +2,60 @@ import { mkdirSync } from "node:fs";
 
 import {
   classifyTool,
-  createMcpToolApprovalPattern,
-  createSessionAgent,
   ContextExtension,
+  createMcpToolApprovalPattern,
   mcpApprovalClass,
   McpExtension,
   SkillExtension,
   timeZoneOrHost,
 } from "@workspace/agent";
 import type {
-  Agent,
   ApprovalClassResolver,
-  BuildAgentInput,
-  JobRegistry,
   McpManager,
-  SteeringSignal,
-  NoticeWriter,
+  ResolveHostInput,
+  SessionHostConfig,
 } from "@workspace/agent";
-import type { ApprovalPolicy } from "@workspace/agent-client";
-import type { ModelEffort } from "@workspace/shared/constants";
 
 import { getSessionDir } from "../config";
-import { JOB_REGISTRY } from "../jobs";
 import { getMcpManager } from "../mcp/registry";
 import { resolveEffectiveMcpServers } from "../routers/bot/bot.service";
-import type { ConfiguredModel } from "../routers/settings/settings.schema";
-import { getUserSettings } from "../routers/settings/settings.service";
+import {
+  findConfiguredModel,
+  getUserSettings,
+} from "../routers/settings/settings.service";
 import { acquireSessionSandbox } from "../sandbox/registry";
-import type { SQLiteStore } from "../storage/sqlite-store";
 import {
   createBotContextSource,
   createBotSkillSource,
   resolveSessionDirectories,
 } from "./directories";
+import { acceptedEffort } from "./model-rules";
 import {
   createModelTargetResolver,
   modelContextWindows,
 } from "./model-targets";
 
-export interface BuildSessionAgentInput {
-  sessionId: string;
-  configured: ConfiguredModel;
-  effort?: ModelEffort;
-  botId?: string;
-  projectId?: string;
-  session: BuildAgentInput["session"];
-  store: SQLiteStore;
-  /** Runner-owned subagent factory; child sessions share its supervisor. */
-  subagentFactory?: BuildAgentInput["subagentFactory"];
-  jobs?: JobRegistry;
-  steering?: SteeringSignal;
-  /** The Approval Policy of the session, which this Run uses as it is. */
-  approvalPolicy: ApprovalPolicy;
-  /** The notice writer this run was given; absent in tests that do not settle. */
-  notices?: NoticeWriter;
-}
-
 /**
- * Assemble a session's agent: Bot & Project directories, sandbox, policy, extensions, and tools.
+ * Resolve host-owned environment facts for one session run: model target,
+ * Bot & Project directories, sandbox, extensions, and MCP approval rules.
  *
- * Shared by active turns and manual compaction runs.
+ * Shared by active turns and manual compaction runs; runtime-owned objects stay
+ * inside `AgentRunner`.
  */
-export async function buildSessionAgent({
+export async function resolveSessionHost({
   sessionId,
-  configured,
+  model,
   effort,
   botId,
   projectId,
-  session,
-  store,
-  subagentFactory,
-  jobs,
-  steering,
-  approvalPolicy,
-  notices,
-}: BuildSessionAgentInput): Promise<Agent> {
+}: ResolveHostInput): Promise<SessionHostConfig> {
+  const configured = await findConfiguredModel(model);
+  if (!configured) {
+    throw new Error(
+      `model is not configured: ${model.providerId}/${model.modelId}`
+    );
+  }
+
   const sessionDir = getSessionDir(sessionId);
   mkdirSync(sessionDir, { recursive: true });
 
@@ -107,13 +86,13 @@ export async function buildSessionAgent({
   const compactionOverrides = bot.compaction
     ? { ...settings.compaction, ...bot.compaction }
     : settings.compaction;
+  const resolvedEffort = acceptedEffort(configured, effort);
 
-  return await createSessionAgent({
-    sessionId,
-    store,
-    session,
-    ...(subagentFactory === undefined ? {} : { subagentFactory }),
-    model: { ref: configured.ref, effort },
+  return {
+    model: {
+      ref: configured.ref,
+      ...(resolvedEffort === undefined ? {} : { effort: resolvedEffort }),
+    },
     resolveModel: createModelTargetResolver(settings),
     projectDirs: dirs.projectDirs,
     sessionDir,
@@ -123,17 +102,12 @@ export async function buildSessionAgent({
     enabledToolGroups: bot.toolGroups,
     compactionOverrides,
     modelContextWindows: modelContextWindows(settings),
-    jobs: jobs ?? JOB_REGISTRY,
-    timers: store,
     timeZone,
-    steering,
-    ...(notices === undefined ? {} : { notices }),
     sandbox,
     toolApprovalPattern: createMcpToolApprovalPattern(
       mcpManager,
       effectiveMcpServerIds
     ),
-    approvalPolicy,
     resolveApprovalClass: resolveApprovalClass(
       mcpManager,
       effectiveMcpServerIds
@@ -154,7 +128,7 @@ export async function buildSessionAgent({
         sources: [createBotContextSource(dirs)],
       }),
     ],
-  });
+  };
 }
 
 function resolveApprovalClass(

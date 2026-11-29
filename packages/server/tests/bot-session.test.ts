@@ -234,16 +234,10 @@ describe("bot session integration", () => {
     ]);
   });
 
-  test("buildSessionAgent applies Bot instructions, disabled tool groups, isolated HOME, and env", async () => {
-    const { AgentSession } = await import("@workspace/agent");
-    const { buildSessionAgent } = await import("../src/session/agent");
-    const { findConfiguredModel } =
-      await import("../src/routers/settings/settings.service");
-
-    const configured = await findConfiguredModel(TEST_MODEL);
-    if (!configured) {
-      throw new Error("Expected configured test model");
-    }
+  test("resolveSessionHost applies Bot instructions, disabled tool groups, isolated HOME, and env", async () => {
+    const { AgentSession, createSessionAgent } =
+      await import("@workspace/agent");
+    const { resolveSessionHost } = await import("../src/session/agent");
 
     const { bot } = await client.bot.create({
       name: "Assembly Bot",
@@ -260,12 +254,17 @@ describe("bot session integration", () => {
       env: { BOT_SECRET: "xyz" },
     });
 
-    const agent = await buildSessionAgent({
+    const host = await resolveSessionHost({
       sessionId: "assembly-s1",
-      configured,
       botId: bot.id,
-      session: new AgentSession({ turns: [] }),
+      model: TEST_MODEL,
+    });
+    const agent = await createSessionAgent({
+      ...host,
+      sessionId: "assembly-s1",
       store,
+      session: new AgentSession({ turns: [] }),
+      model: host.model ?? { ref: TEST_MODEL },
       approvalPolicy: "edit",
     });
 
