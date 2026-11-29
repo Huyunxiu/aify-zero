@@ -657,5 +657,30 @@ describe("session host", () => {
         })
       ).rejects.toMatchObject({ code: "SESSION_NOT_FOUND" });
     });
+
+    test("enqueueInboxItem accepts a client projectId and does not forward it", async () => {
+      const spy = vi
+        .spyOn(server.runtime.sessionHost, "enqueueInboxItem")
+        .mockResolvedValue({ item: fakeInboxItem("route-project") });
+
+      try {
+        await server.client.session.enqueueInboxItem({
+          sessionId: "route-project",
+          dedupeKey: "proj-wire",
+          mode: "followup",
+          turn: makeUserTurn(),
+          model: MODEL_REF,
+          projectId: "proj-from-client",
+        });
+
+        const forwarded = spy.mock.calls[0]?.[0];
+        expect(forwarded).toBeDefined();
+        // A session owns its project binding (ADR 0032). The field stays on
+        // the wire for older clients, so the route must keep it away from the host.
+        expect(forwarded).not.toHaveProperty("projectId");
+      } finally {
+        spy.mockRestore();
+      }
+    });
   });
 });
