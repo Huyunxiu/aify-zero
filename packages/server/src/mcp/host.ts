@@ -121,8 +121,8 @@ function keepsCredentials(
 /**
  * Whether two snapshots describe the same server configuration.
  *
- * `McpManager` compares a configuration the same way when it retires a connection. The
- * copies stay separate because the agent package cannot import from the server package.
+ * `McpManager` compares a configuration the same way when it retires a connection. No
+ * shared comparator is exported today, so the two copies stay separate.
  */
 function sameConfig(a: McpServerConfig, b: McpServerConfig): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
