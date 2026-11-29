@@ -3,7 +3,11 @@ import {
   createTimerScheduler,
   JobRegistry,
 } from "@workspace/agent";
-import type { RunnerStartReport } from "@workspace/agent";
+import type {
+  McpConnectionHandle,
+  McpServerConfig,
+  RunnerStartReport,
+} from "@workspace/agent";
 import type { Database } from "@workspace/db";
 import { logger } from "@workspace/shared/logger";
 
@@ -51,6 +55,10 @@ export interface CreateServerRuntimeOptions {
   readonly dataDir: string;
   /** Optional environment table used for runtime knobs and sandbox adapter selection. */
   readonly env?: NodeJS.ProcessEnv;
+  /** Internal seam for runtime tests: replace how the MCP host opens one connection. */
+  readonly createMcpConnection?: (
+    server: McpServerConfig
+  ) => McpConnectionHandle;
 }
 
 /**
@@ -71,7 +79,12 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
   const projectRepo = createProjectRepository(options.db);
   const dictRepo = createDictRepository(options.db);
   const projectService = createProjectService(projectRepo);
-  const mcpHost = createMcpHost({ db: options.db });
+  const mcpHost = createMcpHost({
+    db: options.db,
+    ...(options.createMcpConnection === undefined
+      ? {}
+      : { createConnection: options.createMcpConnection }),
+  });
   const authStore = createAuthStore({ db: options.db });
 
   const settingsService = createSettingsService({
