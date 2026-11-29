@@ -50,6 +50,10 @@ export interface McpHost {
   /**
    * Apply one change from a previous configuration snapshot to the next.
    *
+   * Both snapshots must be the resolved configuration, in the form that a session passes
+   * to `McpManager.acquire`. The environment of a stdio server is part of its identity,
+   * so an unresolved snapshot hides the change that makes a connection stale.
+   *
    * Removed servers lose their tokens and their connection; disabled servers lose
    * their connection but keep their tokens; changed servers lose their tokens when
    * the token can no longer address the same resource, and are marked for a new
@@ -86,7 +90,7 @@ export interface McpHost {
 /** Options for creating one isolated MCP host bound to an explicit database handle. */
 export interface CreateMcpHostOptions {
   readonly db: Database;
-  /** Internal seam for host tests: replace how the manager opens one connection. */
+  /** Opens one MCP connection; the default uses the real transport. */
   readonly createConnection?: (server: McpServerConfig) => McpConnectionHandle;
 }
 
@@ -114,7 +118,12 @@ function keepsCredentials(
   return previous.transport.url === next.transport.url;
 }
 
-/** Whether two snapshots describe the same server configuration. */
+/**
+ * Whether two snapshots describe the same server configuration.
+ *
+ * `McpManager` compares a configuration the same way when it retires a connection. The
+ * copies stay separate because the agent package cannot import from the server package.
+ */
 function sameConfig(a: McpServerConfig, b: McpServerConfig): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }

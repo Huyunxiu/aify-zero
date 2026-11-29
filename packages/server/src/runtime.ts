@@ -55,7 +55,7 @@ export interface CreateServerRuntimeOptions {
   readonly dataDir: string;
   /** Optional environment table used for runtime knobs and sandbox adapter selection. */
   readonly env?: NodeJS.ProcessEnv;
-  /** Internal seam for runtime tests: replace how the MCP host opens one connection. */
+  /** Opens one MCP connection; the default uses the real transport. */
   readonly createMcpConnection?: (
     server: McpServerConfig
   ) => McpConnectionHandle;

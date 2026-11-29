@@ -44,7 +44,7 @@ Callers reconcile before they store the new configuration. If the store fails, t
 connections already moved in the safe direction: no new address can use an old token, and
 the next successful save converges the rest.
 
-This decision replaces the `McpRuntime` ownership sentence in ADR-0045. The pure resolution helpers (`parseBotMcpConfig`, `selectInheritedGlobalMcpServers`,
+The pure resolution helpers (`parseBotMcpConfig`, `selectInheritedGlobalMcpServers`,
 `resolveBotPrivateServers`, `resolveEffectiveMcpServers`) move to
 `packages/server/src/mcp/effective.ts`. They take the Bot's environment and workspace
 directly, so `session/agent.ts` no longer imports from `bot.service.ts`.
@@ -68,6 +68,10 @@ directly, so `session/agent.ts` no longer imports from `bot.service.ts`.
 - A deleted global MCP Server closes its connection. An unchanged server keeps its
   connection and its generation. `McpManager.invalidate()` is removed, so no caller can mark
   every connection stale again; the only invalidation is per server.
+- This decision replaces the `McpRuntime` ownership sentence in ADR-0045.
+- `createMcpHost` accepts a caller-supplied connection factory. It is production API: the
+  default opens the real transport, and a caller that owns a different transport can pass
+  its own.
 - A Bot environment change goes through `reconcile` on the resolved stdio servers, so the
   separate stdio invalidation loop is gone.
 - The loopback callback and the redirect URL stay with the host. ADR-0003 is unchanged;

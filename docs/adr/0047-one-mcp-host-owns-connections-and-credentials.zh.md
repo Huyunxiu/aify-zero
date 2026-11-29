@@ -36,7 +36,7 @@ name 只在单个 Bot 的 effective 集合（继承的全局加私有）内唯�
 调用方先对账，再保存新配置。保存失败时，令牌与连接已经朝安全方向移动：新地址不可能用到
 旧令牌，下一次成功保存会把其余部分收敛。
 
-这个决定取代 ADR-0045 里关于 `McpRuntime` 的那句话。纯解析帮手（`parseBotMcpConfig`、`selectInheritedGlobalMcpServers`、
+纯解析帮手（`parseBotMcpConfig`、`selectInheritedGlobalMcpServers`、
 `resolveBotPrivateServers`、`resolveEffectiveMcpServers`）移到
 `packages/server/src/mcp/effective.ts`。它们直接接收 Bot 的环境变量与工作目录，
 `session/agent.ts` 于是不再 import `bot.service.ts`。
@@ -57,6 +57,9 @@ name 只在单个 Bot 的 effective 集合（继承的全局加私有）内唯�
 
 - 被删掉的全局 MCP 服务器会关掉连接。没改动的服务器保留连接与代次。`McpManager.invalidate()`
   已删除，任何调用方都不能再把所有连接标失效；失效只剩按服务器这一条路。
+- 这个决定取代 ADR-0045 里关于 `McpRuntime` 的那句话。
+- `createMcpHost` 接受调用方给的连接工厂。这是生产接口：默认实现打开真实 transport，
+  拥有别的 transport 的调用方可以传自己的实现。
 - Bot 环境变量变化走 `reconcile` 处理已解析的 stdio 服务器，原来那段 stdio 失效循环消失。
 - 回环回调与重定向地址仍归宿主。ADR-0003 不变，ADR-0001 不变。
 - 两次并发配置写入可以同时通过 `assertUnique`，因为宿主不拥有设置与 Bot 的写入，无法串行

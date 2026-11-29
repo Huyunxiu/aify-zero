@@ -56,7 +56,7 @@ export interface CreateTestServerOptions {
   readonly dataDir?: string;
   readonly env?: AuthEnv;
   readonly trustedOrigins?: ReadonlySet<string>;
-  /** Internal seam for tests: replace how the MCP host opens one connection. */
+  /** Opens one MCP connection; tests pass a fake transport. */
   readonly createMcpConnection?: (
     server: McpServerConfig
   ) => McpConnectionHandle;
