@@ -11,12 +11,12 @@ it. The English file is the authority. The Chinese copy is a translation.
   [Code comments](#code-comments))
 - log messages and the error messages that a person reads
 - commit messages, PR titles, and PR descriptions
+- the reply in a session
 
 English text follows ASD-STE100, as `AGENTS.md` requires.
 
 ## What is Chinese
 
-- the reply in a session. `AGENTS.md` asks for Chinese there.
 - every `NAME.zh.md` copy.
 
 ## The copies
