@@ -1,8 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
-  APPROVAL_POLICIES,
-  DEFAULT_APPROVAL_POLICY,
   DEFAULT_BOT_ID,
   generateSessionId,
   generateStepId,
@@ -13,12 +11,10 @@ import type {
   AgentStreamEvent,
   AgentUserPart,
   AgentUserTurn,
-  ApprovalPolicy,
 } from "@workspace/agent-client";
 import type { ForkSessionType } from "@workspace/server/routers/session/session.schema";
-import { LOCAL_STORAGE_KEYS, ModelEffort } from "@workspace/shared/constants";
+import { LOCAL_STORAGE_KEYS } from "@workspace/shared/constants";
 import { getErrorMessage } from "@workspace/shared/errors";
-import { logger } from "@workspace/shared/logger";
 import type { ModelRef } from "@workspace/shared/model";
 import { BotAvatar } from "@workspace/ui/blocks/bot-avatar";
 import type { LanguageModelUsage } from "ai";
@@ -61,10 +57,12 @@ import {
 import { toastManager } from "../components/toast";
 import { useAgentSession } from "../hooks/use-agent-session";
 import type { SubmitMode } from "../hooks/use-agent-session";
+import { useReadMark } from "../hooks/use-read-mark";
+import { useSessionConfig } from "../hooks/use-session-config";
 import { useSubagentAddress } from "../hooks/use-subagent-address";
 import { DEFAULT_LANG, isLang } from "../i18n";
-import { approvalPolicyTarget } from "../lib/approval-policy-target";
-import { flattenModels, parseModelRef, sameModel } from "../lib/models";
+import { contextUsedTokens } from "../lib/context-used-tokens";
+import { flattenModels, sameModel } from "../lib/models";
 import { client, queryClient } from "../lib/orpc";
 import {
   orpcSessionTransport,
@@ -214,34 +212,38 @@ export function Session({
     () => flattenModels(getSettingsQuery.data?.providers ?? []),
     [getSettingsQuery.data?.providers]
   );
-  const [selectedModel, setSelectedModel] = React.useState<
-    ModelRef | undefined
-  >(() => parseModelRef(localStorage.getItem(LOCAL_STORAGE_KEYS.MODEL_ID)));
-  const selectedModelOption = React.useMemo(
-    () => models.find((option) => sameModel(option.ref, selectedModel)),
-    [models, selectedModel]
+  // The desktop home route renders the session with no id. `useChat` used to
+  // mint one; keep doing that, and keep it stable across renders so the hook's
+  // store is not rebuilt under the conversation.
+  const sessionKey = React.useMemo(
+    () => sessionId ?? generateSessionId(),
+    [sessionId]
   );
-  const [selectedModelEffort, setSelectedModelEffort] = React.useState<
-    ModelEffort | undefined
-  >(() => {
-    const stored = localStorage.getItem(LOCAL_STORAGE_KEYS.MODEL_EFFORT);
-    return stored && Object.values(ModelEffort).includes(stored as ModelEffort)
-      ? (stored as ModelEffort)
-      : "default";
-  });
-  const [userPickedModel, setUserPickedModel] = React.useState(false);
-  const modelSeededRef = React.useRef(false);
 
-  const missingBotModel =
-    !userPickedModel &&
-    getSettingsQuery.isSuccess &&
-    activeBot?.defaultModel !== undefined &&
-    activeBot.defaultModel !== null &&
-    !models.some((option) =>
-      sameModel(option.ref, activeBot.defaultModel ?? undefined)
-    )
-      ? activeBot.defaultModel
-      : undefined;
+  const {
+    config,
+    markRowSaved,
+    pickEffort,
+    pickModel,
+    pickPolicy,
+    pickProject,
+  } = useSessionConfig({
+    bot: activeBot,
+    botId: effectiveBotId,
+    defaultModel: getSettingsQuery.data?.defaultModel,
+    initialProjectId,
+    models,
+    rowReady: !sessionId || getSessionQuery.isFetched,
+    session: getSessionQuery.data?.session,
+    sessionId,
+    sessionKey,
+    settingsReady: getSettingsQuery.isSuccess,
+  });
+
+  const selectedModelOption = React.useMemo(
+    () => models.find((option) => sameModel(option.ref, config.model)),
+    [config.model, models]
+  );
 
   // 运行中按 Enter 的默认投递方式；空闲时这个值不参与发送。默认 steering，
   // 与产品的选择一致。
@@ -277,61 +279,25 @@ export function Session({
     [sessionId]
   );
 
-  const handleModelChange = (next: ModelRef) => {
-    setUserPickedModel(true);
-    localStorage.setItem(LOCAL_STORAGE_KEYS.MODEL_ID, JSON.stringify(next));
-    setSelectedModel(next);
-  };
-
-  const handleModelEffortChange = (effort: ModelEffort) => {
-    setUserPickedModel(true);
-    localStorage.setItem(LOCAL_STORAGE_KEYS.MODEL_EFFORT, effort);
-    setSelectedModelEffort(effort);
-  };
-
   const projects = React.useMemo(
     () => listProjectsQuery.data?.projects ?? [],
     [listProjectsQuery.data?.projects]
   );
-
-  const [selectedProjectId, setSelectedProjectId] = React.useState<
-    string | undefined
-  >(initialProjectId);
-  const projectSeededRef = React.useRef(initialProjectId !== undefined);
-
-  const handleProjectChange = (next: string | undefined) => {
-    projectSeededRef.current = true;
-    setSelectedProjectId(next);
-  };
 
   const listSessionResourcesQuery = useQuery({
     queryKey: [
       "listSessionResources",
       sessionId,
       effectiveBotId,
-      selectedProjectId,
+      config.projectId,
     ],
     queryFn: async () =>
       await client.session.listSessionResources({
         sessionId: sessionId ?? "",
         botId: effectiveBotId,
-        ...(selectedProjectId ? { projectId: selectedProjectId } : {}),
+        ...(config.projectId ? { projectId: config.projectId } : {}),
       }),
   });
-
-  // An existing session's row is the source of truth: `session.create` writes
-  // the project on insert only, so a reloaded page has to read it back from
-  // there to keep showing the directories the session runs in. A new session
-  // has no row yet, so the project picked in the sidebar stays selected.
-  const sessionProjectId =
-    getSessionQuery.data?.session?.projectId ?? undefined;
-
-  React.useEffect(() => {
-    if (getSessionQuery.data?.session) {
-      projectSeededRef.current = true;
-      setSelectedProjectId(sessionProjectId);
-    }
-  }, [getSessionQuery.data?.session, sessionProjectId]);
 
   // The Draft outlives the Composer: a held questionnaire takes the Composer's
   // place, and the reader's text and Attachments come back when it leaves.
@@ -340,152 +306,6 @@ export function Session({
     maxFileSize: 5 * 1024 * 1024,
     onError: console.error,
   });
-
-  // The desktop home route renders the session with no id. `useChat` used to
-  // mint one; keep doing that, and keep it stable across renders so the hook's
-  // store is not rebuilt under the conversation.
-  const sessionKey = React.useMemo(
-    () => sessionId ?? generateSessionId(),
-    [sessionId]
-  );
-
-  // The policy differs from the project: a change is allowed mid-session, and it applies to
-  // the next Run. The row wins when the page opens; a new session has no row, so it keeps the default until the first message.
-  const [approvalPolicy, setApprovalPolicy] = React.useState<ApprovalPolicy>(
-    DEFAULT_APPROVAL_POLICY
-  );
-  // The home route has no session id, but the row exists after the first message is stored.
-  // Use state, not a ref: the write triggers a render, so the policy reaches that row and does not wait for a refresh.
-  const [rowSaved, setRowSaved] = React.useState(false);
-  const policySeededRef = React.useRef(false);
-  const sessionApprovalPolicy = getSessionQuery.data?.session?.approvalPolicy;
-  const sessionRowReady = !sessionId || getSessionQuery.isFetched;
-
-  React.useEffect(() => {
-    if (
-      !sessionRowReady ||
-      getSessionQuery.data?.session ||
-      !activeBot ||
-      activeBot.id !== effectiveBotId
-    ) {
-      return;
-    }
-
-    if (!projectSeededRef.current && initialProjectId === undefined) {
-      projectSeededRef.current = true;
-      setSelectedProjectId(activeBot.defaultProjectId ?? undefined);
-    }
-
-    if (!policySeededRef.current && !rowSaved) {
-      policySeededRef.current = true;
-      setApprovalPolicy(activeBot.defaultApprovalPolicy);
-    }
-
-    if (
-      !userPickedModel &&
-      !rowSaved &&
-      !modelSeededRef.current &&
-      getSettingsQuery.isSuccess
-    ) {
-      if (activeBot.defaultModel !== null) {
-        const available = models.some((option) =>
-          sameModel(option.ref, activeBot.defaultModel ?? undefined)
-        );
-        setSelectedModel(available ? activeBot.defaultModel : undefined);
-        if (available) {
-          if (activeBot.defaultEffort) {
-            setSelectedModelEffort(activeBot.defaultEffort);
-          }
-          modelSeededRef.current = true;
-        }
-      } else {
-        modelSeededRef.current = true;
-      }
-    }
-  }, [
-    activeBot,
-    effectiveBotId,
-    getSessionQuery.data?.session,
-    getSettingsQuery.isSuccess,
-    initialProjectId,
-    models,
-    rowSaved,
-    sessionRowReady,
-    userPickedModel,
-  ]);
-
-  // Fallback for active model selection once Bot model seeding has settled (unless blocked by a missing Bot defaultModel).
-  React.useEffect(() => {
-    if (
-      missingBotModel ||
-      !sessionRowReady ||
-      (!getSessionQuery.data?.session &&
-        !rowSaved &&
-        !userPickedModel &&
-        !modelSeededRef.current) ||
-      models.length === 0 ||
-      models.some((option) => sameModel(option.ref, selectedModel))
-    ) {
-      return;
-    }
-    const preferred = getSettingsQuery.data?.defaultModel;
-    const fallback = models.find((option) =>
-      sameModel(option.ref, preferred ?? undefined)
-    );
-    setSelectedModel(fallback?.ref ?? models[0]!.ref);
-  }, [
-    activeBot?.defaultModel,
-    activeBot?.id,
-    getSessionQuery.data?.session,
-    getSettingsQuery.data?.defaultModel,
-    missingBotModel,
-    models,
-    rowSaved,
-    selectedModel,
-    sessionRowReady,
-    userPickedModel,
-  ]);
-
-  React.useEffect(() => {
-    const saved = APPROVAL_POLICIES.find(
-      (policy) => policy === sessionApprovalPolicy
-    );
-    if (saved) {
-      policySeededRef.current = true;
-      setApprovalPolicy(saved);
-    }
-  }, [sessionApprovalPolicy]);
-
-  const policyTarget = approvalPolicyTarget({
-    sessionId,
-    sessionKey,
-    rowSaved,
-  });
-
-  const handleApprovalPolicyChange = React.useCallback(
-    (next: ApprovalPolicy) => {
-      policySeededRef.current = true;
-      setApprovalPolicy(next);
-      // Send no request while the row does not exist: the first message carries the policy with it.
-      if (!policyTarget) {
-        return;
-      }
-
-      void client.session
-        .setApprovalPolicy({ sessionId: policyTarget, approvalPolicy: next })
-        .then(() =>
-          // This rereads the query that the page reads: the home route does not enable it, so
-          // the local state already holds the user choice, and the next mount takes the row.
-          queryClient.invalidateQueries({
-            queryKey: ["getSession", sessionId],
-          })
-        )
-        .catch((error: unknown) => {
-          logger.warn("[approval-policy] failed to save the policy", error);
-        });
-    },
-    [policyTarget, sessionId]
-  );
 
   const onEvent = React.useCallback(
     (event: AgentStreamEvent<AgentToolSet>) => {
@@ -586,49 +406,7 @@ export function Session({
     }
   }, [namedSubagent]);
 
-  // 看得见才算读过。回合跑完会把会话留成 `done`（侧栏那个勾），打开着的
-  // 页面负责把它抹掉：到达时一次，看着的回合走回 `ready` 时再一次。
-  //
-  // 窗口收进托盘只是 hide，页面还在、状态照样走回 `ready`，但那一刻没人
-  // 看得见屏幕。这时标记已读，发件箱就会以为有人看着，本该在关窗后落定的
-  // 系统通知永远不弹。所以隐藏时不标记，回到前台再补。
-  React.useEffect(() => {
-    if (!sessionId || !hydrated) {
-      return;
-    }
-
-    const id = sessionId;
-
-    const settle = (): void => {
-      if (status !== "ready") {
-        return;
-      }
-
-      void (async () => {
-        try {
-          // A covered session is on screen but unseen: the reader looks at the
-          // route above it. Leaving it unread is what makes its notice fire.
-          if (!covered && document.visibilityState === "visible") {
-            await client.session.markSessionRead({ sessionId: id });
-          }
-
-          // The sidebar shows the last activity and the unread tick. Both change
-          // when a turn settles, whether or not this page is the one looking.
-          await queryClient.invalidateQueries({ queryKey: ["list_sessions"] });
-        } catch {
-          // 标记已读是记账，不是页面的正事：链接坏了，会话记录照样显示，只是
-          // 那个勾留着。
-        }
-      })();
-    };
-
-    settle();
-    document.addEventListener("visibilitychange", settle);
-
-    return () => {
-      document.removeEventListener("visibilitychange", settle);
-    };
-  }, [sessionId, status, covered, hydrated]);
+  useReadMark({ covered, hydrated, sessionId, status });
 
   // Invalidate `listSessionTurns` and `list_sessions` when a run settles so a
   // later session remount hydrates from fresh persisted turns instead of stale
@@ -697,41 +475,7 @@ export function Session({
   const tokenUsage =
     turns.findLast((turn) => turn.usage)?.usage || defaultTokenUsage;
 
-  // 压缩之后，最近一次 usage 描述的是一个已经不存在的 prompt；上下文环应优先
-  // 采用压缩记录里的估算，否则刚压缩完反而会显示压缩前的占用（手工 marker 的
-  // usage 甚至是零）。
-  const contextUsedTokens = React.useMemo(() => {
-    let usage: { at: number; tokens: number } | undefined;
-    let latestCompaction: { at: number; tokens: number } | undefined;
-
-    for (const turn of turns) {
-      for (const step of turn.content) {
-        if (step.type === "compaction") {
-          const record = step.content.find(
-            (part) => part.type === "compaction"
-          )?.record;
-          if (
-            record &&
-            (!latestCompaction || record.createdAt >= latestCompaction.at)
-          ) {
-            latestCompaction = {
-              at: record.createdAt,
-              tokens: record.tokensAfter,
-            };
-          }
-        } else if (step.type === "assistant" && step.usage) {
-          const tokens = step.usage.totalTokens ?? 0;
-          if (tokens > 0 && (!usage || step.createdAt >= usage.at)) {
-            usage = { at: step.createdAt, tokens };
-          }
-        }
-      }
-    }
-
-    return latestCompaction && (!usage || latestCompaction.at >= usage.at)
-      ? latestCompaction.tokens
-      : (usage?.tokens ?? 0);
-  }, [turns]);
+  const contextTokens = React.useMemo(() => contextUsedTokens(turns), [turns]);
 
   const configuredContextWindow = selectedModelOption?.context;
   const contextWindow =
@@ -804,7 +548,7 @@ export function Session({
   };
 
   const handleSubmit = async (question: ComposerQuestion) => {
-    const model = selectedModel;
+    const { model } = config;
     // The Composer sends only while a model is chosen (see canSubmit); this
     // guard narrows the type.
     if (!model) {
@@ -875,16 +619,16 @@ export function Session({
         mode: isGenerating ? busyMode : undefined,
         payload: {
           model,
-          modelEffort: selectedModelEffort,
+          modelEffort: config.modelEffort,
           botId: effectiveBotId,
           projectId:
-            projectSeededRef.current || selectedProjectId !== undefined
-              ? (selectedProjectId ?? null)
+            config.projectPicked || config.projectId !== undefined
+              ? (config.projectId ?? null)
               : undefined,
-          approvalPolicy,
+          approvalPolicy: config.approvalPolicy,
         },
       });
-      setRowSaved(true);
+      markRowSaved();
       // Refresh the sidebar once `submit` confirms the session row exists on the server.
       if (isFirstTurn) {
         void queryClient.invalidateQueries({ queryKey: ["list_sessions"] });
@@ -923,7 +667,7 @@ export function Session({
 
   const handleRespondToolApproval = React.useCallback(
     (approvalId: string, approved: boolean, answer?: ToolApprovalAnswer) => {
-      if (!selectedModel) {
+      if (!config.model) {
         return;
       }
 
@@ -936,17 +680,17 @@ export function Session({
         reason: answer?.reason,
         data: answer?.data,
         payload: {
-          model: selectedModel,
-          modelEffort: selectedModelEffort,
-          projectId: selectedProjectId,
+          model: config.model,
+          modelEffort: config.modelEffort,
+          projectId: config.projectId,
         },
       });
     },
     [
       addToolApprovalResponse,
-      selectedModel,
-      selectedModelEffort,
-      selectedProjectId,
+      config.model,
+      config.modelEffort,
+      config.projectId,
     ]
   );
 
@@ -1027,7 +771,7 @@ export function Session({
                         "gap-2 border-t-0 pt-1 pb-4"
                       )}
                     >
-                      {missingBotModel ? (
+                      {config.botMissingModel ? (
                         <div
                           className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-amber-900 text-xs dark:text-amber-200"
                           role="alert"
@@ -1036,7 +780,7 @@ export function Session({
                             <AlertTriangleIcon className="size-4 shrink-0" />
                             <span>
                               {t("bots.model.missingWarning", {
-                                model: `${missingBotModel.providerId}/${missingBotModel.modelId}`,
+                                model: `${config.botMissingModel.providerId}/${config.botMissingModel.modelId}`,
                               })}
                             </span>
                           </div>
@@ -1069,7 +813,7 @@ export function Session({
                         />
                       ) : (
                         <Composer
-                          canSubmit={Boolean(selectedModel)}
+                          canSubmit={Boolean(config.model)}
                           draft={composerDraft}
                           multiple
                           onSubmit={handleSubmit}
@@ -1107,22 +851,20 @@ export function Session({
                               </DropdownMenu>
                               <ProjectSelect
                                 locked={isProjectLocked}
-                                onProjectChange={handleProjectChange}
-                                projectId={selectedProjectId}
+                                onProjectChange={pickProject}
+                                projectId={config.projectId}
                                 projects={projects}
                               />
                               <ModelSelect
                                 models={models}
-                                model={selectedModel}
-                                modelEffort={selectedModelEffort}
-                                onModelChange={handleModelChange}
-                                onModelEffortChange={handleModelEffortChange}
+                                model={config.model}
+                                modelEffort={config.modelEffort}
+                                onModelChange={pickModel}
+                                onModelEffortChange={pickEffort}
                               />
                               <ApprovalPolicySelect
-                                approvalPolicy={approvalPolicy}
-                                onApprovalPolicyChange={
-                                  handleApprovalPolicyChange
-                                }
+                                approvalPolicy={config.approvalPolicy}
+                                onApprovalPolicyChange={pickPolicy}
                               />
                             </ComposerTools>
                             <div className="flex items-center gap-2">
@@ -1162,7 +904,7 @@ export function Session({
                                 maxTokens={contextWindow}
                                 modelId={selectedModelOption?.name}
                                 usage={tokenUsage}
-                                usedTokens={contextUsedTokens}
+                                usedTokens={contextTokens}
                               >
                                 <ContextTrigger />
                                 <ContextContent>
