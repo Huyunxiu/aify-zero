@@ -136,7 +136,7 @@ export const createApp = ({
 
   // MCP authorization loopback callback carries no bearer token; see docs/adr/0003.
   app.get("/api/mcp/oauth/callback", async (c) => {
-    const result = await runtime.mcp.handleAuthorizationCallback({
+    const result = await runtime.mcpHost.handleAuthorizationCallback({
       code: c.req.query("code"),
       state: c.req.query("state"),
       issuer: c.req.query("iss"),

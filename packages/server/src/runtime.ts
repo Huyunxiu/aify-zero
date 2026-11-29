@@ -10,7 +10,8 @@ import { logger } from "@workspace/shared/logger";
 import { createAuthStore } from "./auth-store";
 import { createDataPaths } from "./config";
 import { createJobNoticeAdapter } from "./job-notices";
-import { createMcpRuntime } from "./mcp/registry";
+import { parseBotMcpConfig } from "./mcp/effective";
+import { createMcpHost } from "./mcp/host";
 import { createOutboxChannels, createOutboxDispatcher } from "./outbox";
 import { createBotRepository } from "./routers/bot/bot.repository";
 import { createBotService } from "./routers/bot/bot.service";
@@ -64,17 +65,21 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
   const jobs = new JobRegistry();
   const sandboxes = createSandboxRegistry({ env });
   const outboxChannels = createOutboxChannels();
-  const mcp = createMcpRuntime(options.db);
-  const authStore = createAuthStore({ db: options.db });
 
   const botRepo = createBotRepository(options.db);
   const projectRepo = createProjectRepository(options.db);
   const dictRepo = createDictRepository(options.db);
   const projectService = createProjectService(projectRepo);
+  const mcpHost = createMcpHost({ db: options.db });
+  const authStore = createAuthStore({ db: options.db });
+
   const settingsService = createSettingsService({
     dict: dictRepo,
-    bots: botRepo,
-    mcp,
+    listBotMcpScopes: async () => {
+      const rows = await botRepo.listActive();
+      return rows.map((row) => parseBotMcpConfig(row.mcp));
+    },
+    mcpHost,
   });
   const resolveSessionDirectories = createSessionDirectoryResolver({
     bots: botRepo,
@@ -90,7 +95,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     settings: settingsService,
     resolveDirectories: resolveSessionDirectories,
     sandboxes,
-    mcpManager: mcp.manager,
+    mcpManager: mcpHost.manager,
     paths,
   });
 
@@ -137,7 +142,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     store,
     agentRunner,
     sandboxes,
-    mcp,
+    mcpHost,
     paths,
   });
 
@@ -209,7 +214,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
       }
       await Promise.all([timerScheduler.stop(), outboxDispatcher.stop()]);
       await agentRunner.shutdown();
-      await Promise.all([sandboxes.clear(), mcp.close()]);
+      await Promise.all([sandboxes.clear(), mcpHost.close()]);
       starting = undefined;
     })();
 
@@ -227,7 +232,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     outboxDispatcher,
     timerScheduler,
     agentRunner,
-    mcp,
+    mcpHost,
     authStore,
     botRepo,
     projectRepo,

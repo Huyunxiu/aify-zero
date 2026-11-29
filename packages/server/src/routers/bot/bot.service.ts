@@ -36,12 +36,12 @@ import type { ModelRef } from "@workspace/shared/model";
 
 import type { DataPaths } from "../../config";
 import { ApiError } from "../../errors";
-import type { McpRuntime } from "../../mcp/registry";
 import {
-  assertUniqueMcpAcrossGlobalAndBots,
   parseBotMcpConfig,
-  selectInheritedGlobalMcpServers,
-} from "../../mcp/validate";
+  resolveBotPrivateServers,
+  resolveBotStdioServer,
+} from "../../mcp/effective";
+import type { McpHost } from "../../mcp/host";
 import type { SandboxRegistry } from "../../sandbox/registry";
 import type { SQLiteStore } from "../../storage/sqlite-store";
 import type { ProjectRepository } from "../project/project.repository";
@@ -173,43 +173,6 @@ export function toBotDetail(bot: NormalizedBot, paths: DataPaths): BotDetail {
   };
 }
 
-/**
- * Resolve a Bot-private stdio MCP server with default Bot workspace cwd and
- * merged Bot environment variables (server-specific env takes precedence).
- */
-export function resolveBotStdioServer(
-  server: McpServerConfig,
-  bot: NormalizedBot,
-  paths: Pick<DataPaths, "getBotWorkspaceDir">
-): McpServerConfig {
-  if (server.transport.type !== "stdio") {
-    return server;
-  }
-
-  return {
-    ...server,
-    transport: {
-      ...server.transport,
-      cwd: server.transport.cwd ?? resolveBotWorkspaceDir(bot, paths),
-      env: { ...bot.env, ...server.transport.env },
-    },
-  };
-}
-
-/** Compute the effective MCP server list for a Bot (inherited globals + resolved private servers). */
-export function resolveEffectiveMcpServers(
-  bot: NormalizedBot,
-  globalServers: readonly McpServerConfig[],
-  paths: Pick<DataPaths, "getBotWorkspaceDir">
-): McpServerConfig[] {
-  const inherited = selectInheritedGlobalMcpServers(bot.mcp, globalServers);
-
-  const privates = bot.mcp.servers.map((server) =>
-    resolveBotStdioServer(server, bot, paths)
-  );
-  return [...inherited, ...privates];
-}
-
 /** Ensure the built-in Default Bot row exists in the database and return it. */
 export async function ensureDefaultBot(
   bots: BotRepository
@@ -263,10 +226,6 @@ function emptyToNull(
   return trimmed.length === 0 ? null : trimmed;
 }
 
-function mcpServersDiffer(a: McpServerConfig, b: McpServerConfig): boolean {
-  return JSON.stringify(a) !== JSON.stringify(b);
-}
-
 export interface BotServiceDeps {
   readonly bots: BotRepository;
   readonly projects: ProjectRepository;
@@ -274,12 +233,18 @@ export interface BotServiceDeps {
   readonly store: Pick<SQLiteStore, "listSessionsByBotId">;
   readonly agentRunner: Pick<AgentRunner, "isSessionBusy" | "delete">;
   readonly sandboxes: SandboxRegistry;
-  readonly mcp: McpRuntime;
+  readonly mcpHost: McpHost;
   readonly paths: DataPaths;
 }
 
 /** Create the Bot domain service with explicit runtime dependencies. */
 export function createBotService(deps: BotServiceDeps) {
+  /** The Bot facts that resolving a private stdio server needs. */
+  const stdioContext = (bot: NormalizedBot) => ({
+    env: bot.env,
+    workspaceDir: resolveBotWorkspaceDir(bot, deps.paths),
+  });
+
   const assertProjectExistsIfSet = async (
     projectId: string | null | undefined
   ): Promise<void> => {
@@ -312,9 +277,9 @@ export function createBotService(deps: BotServiceDeps) {
     const activeBots = activeRows.map(normalizeBotRow);
 
     const mcp = input.mcp ?? { ...DEFAULT_BOT_MCP_CONFIG };
-    assertUniqueMcpAcrossGlobalAndBots({
+    deps.mcpHost.assertUnique({
       globalServers: settings.mcpServers,
-      bots: [...activeBots, { id: "new-bot", mcp }],
+      bots: [...activeBots.map((bot) => bot.mcp), mcp],
     });
 
     const toolGroups = normalizeToolGroups(input.toolGroups);
@@ -362,10 +327,10 @@ export function createBotService(deps: BotServiceDeps) {
       const activeRows = await deps.bots.listActive();
       const activeBots = activeRows.map(normalizeBotRow);
       nextMcp = input.mcp;
-      assertUniqueMcpAcrossGlobalAndBots({
+      deps.mcpHost.assertUnique({
         globalServers: settings.mcpServers,
         bots: activeBots.map((bot) =>
-          bot.id === current.id ? { id: bot.id, mcp: nextMcp } : bot
+          bot.id === current.id ? nextMcp : bot.mcp
         ),
       });
     }
@@ -392,6 +357,16 @@ export function createBotService(deps: BotServiceDeps) {
         ? normalizeToolGroups(input.toolGroups)
         : current.toolGroups;
     const nextSandbox = input.sandbox ?? current.sandbox;
+
+    if (input.mcp !== undefined || envChanged) {
+      // Reconcile before the row is written: tokens and connections must never
+      // describe the old configuration while the new one is already stored.
+      const currentStdio = stdioContext(current);
+      await deps.mcpHost.reconcile(
+        resolveBotPrivateServers(current.mcp, currentStdio),
+        resolveBotPrivateServers(nextMcp, { ...currentStdio, env: nextEnv })
+      );
+    }
 
     const updated = await deps.bots.updateRow(current.id, {
       ...(input.name === undefined ? {} : { name: input.name.trim() }),
@@ -434,33 +409,6 @@ export function createBotService(deps: BotServiceDeps) {
     deps.paths.ensureBotDirs(normalized.id, {
       isolateHome: normalized.sandbox.isolateHome,
     });
-
-    if (input.mcp !== undefined) {
-      await deps.mcp.pruneStaleCredentials(
-        current.mcp.servers,
-        normalized.mcp.servers
-      );
-
-      const nextById = new Map(
-        normalized.mcp.servers.map((server) => [server.id, server])
-      );
-      for (const prev of current.mcp.servers) {
-        const nextServer = nextById.get(prev.id);
-        if (!nextServer) {
-          await deps.mcp.manager.removeServer(prev.id);
-        } else if (mcpServersDiffer(prev, nextServer)) {
-          deps.mcp.manager.invalidateServer(prev.id);
-        }
-      }
-    }
-
-    if (envChanged) {
-      for (const server of normalized.mcp.servers) {
-        if (server.transport.type === "stdio") {
-          deps.mcp.manager.invalidateServer(server.id);
-        }
-      }
-    }
 
     return toBotDetail(normalized, deps.paths);
   };
@@ -532,13 +480,14 @@ export function createBotService(deps: BotServiceDeps) {
       }
     }
 
-    await deps.bots.softDeleteRow(botId, new Date());
+    // Reconcile before the row is written: the Bot's private servers must be gone
+    // from the stored-token table and the connection manager together.
+    await deps.mcpHost.reconcile(
+      resolveBotPrivateServers(bot.mcp, stdioContext(bot)),
+      []
+    );
 
-    for (const server of bot.mcp.servers) {
-      await deps.mcp.credentials.deleteAll(server.id);
-      deps.mcp.flows.forget(server.id);
-      await deps.mcp.manager.removeServer(server.id);
-    }
+    await deps.bots.softDeleteRow(botId, new Date());
 
     if (deleteFiles === true) {
       const botsRoot = resolve(deps.paths.getBotsRootDir());
@@ -598,13 +547,14 @@ export function createBotService(deps: BotServiceDeps) {
   const getBotMcpStatuses = async (botId: string) => {
     const bot = await resolveBotForRun(deps.bots, botId);
     const settings = await deps.settings.getUserSettings();
-    const resolvedPrivate = bot.mcp.servers.map((server) =>
-      resolveBotStdioServer(server, bot, deps.paths)
+    const resolvedPrivate = resolveBotPrivateServers(
+      bot.mcp,
+      stdioContext(bot)
     );
 
     const [privateServers, globalServers] = await Promise.all([
-      deps.mcp.statusesWithAuth(resolvedPrivate),
-      deps.mcp.statusesWithAuth(settings.mcpServers),
+      deps.mcpHost.statusesWithAuth(resolvedPrivate),
+      deps.mcpHost.statusesWithAuth(settings.mcpServers),
     ]);
 
     return { privateServers, globalServers };
@@ -614,8 +564,8 @@ export function createBotService(deps: BotServiceDeps) {
   const testBotMcp = async (botId: string, server: McpServerConfig) => {
     const bot = await resolveBotForRun(deps.bots, botId);
     deps.paths.ensureBotDirs(bot.id, { isolateHome: bot.sandbox.isolateHome });
-    const resolved = resolveBotStdioServer(server, bot, deps.paths);
-    return await deps.mcp.manager.test(resolved);
+    const resolved = resolveBotStdioServer(server, stdioContext(bot));
+    return await deps.mcpHost.test(resolved);
   };
 
   /** Find a Bot-private MCP server by ID across all active Bots (used by `mcp.authorize`/`revoke`). */
@@ -627,7 +577,7 @@ export function createBotService(deps: BotServiceDeps) {
       const bot = normalizeBotRow(row);
       const match = bot.mcp.servers.find((server) => server.id === serverId);
       if (match) {
-        return resolveBotStdioServer(match, bot, deps.paths);
+        return resolveBotStdioServer(match, stdioContext(bot));
       }
     }
     return undefined;

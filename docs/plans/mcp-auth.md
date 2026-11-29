@@ -56,8 +56,8 @@ stores `OAuthClientInformation`. The `verifier` row stores `{ codeVerifier, stat
 | `packages/agent/src/mcp/oauth/provider.ts`         | The `OAuthClientProvider` implementation. It captures the authorization address and does not open the browser itself |
 | `packages/agent/src/mcp/oauth/flows.ts`            | The in-process pending-authorization table: `state` to a configuration snapshot, with a ten-minute expiry            |
 | `packages/agent/src/mcp/oauth/authorize.ts`        | `completeMcpAuthorization()`: it exchanges the authorization code for a token                                        |
-| `packages/server/src/mcp/credentials.ts`           | The table read and write, and the cleanup per server                                                                 |
-| `packages/server/src/mcp/credentials-cleanup.ts`   | Discards a credential that no longer matches, after a configuration change                                           |
+| `packages/server/src/mcp/credentials.ts`           | The table read and write                                                                                             |
+| `packages/server/src/mcp/host.ts`                  | Owns credentials, pending flows, the connection manager, and the reconciliation of one configuration change          |
 | `packages/server/src/mcp/oauth.ts`                 | Assembles the configuration, the store, the pending table, and the loopback address into one provider                |
 | `packages/server/src/mcp/oauth-callback.ts`        | The handler of the callback route and its page                                                                       |
 | `packages/server/src/routers/mcp/mcp.router.ts`    | The `authorize` / `revoke` routes                                                                                    |

@@ -57,16 +57,16 @@ type McpServerConfig = {
 | `packages/agent/src/mcp/manager.ts`                        | 进程级管理器：懒连接、租约式引用计数、状态表、空闲 5 分钟断开、失败缓存、配置失效 |
 | `packages/agent/src/mcp/tool.ts`                           | 把 MCP 工具包成本地工具：加前缀、读注解、规范化结果、截断                         |
 | `packages/agent/src/extensions/mcp.ts`                     | `McpExtension`：`init` 里借租约并注册工具，`dispose` 只归还引用                   |
-| `packages/server/src/mcp/registry.ts`                      | 管理器单例、从设置读取配置、保存设置后失效                                        |
+| `packages/server/src/mcp/host.ts`                          | 宿主：凭据、待完成授权流程、进程级管理器、变更对账                                |
 | `packages/server/src/session/agent.ts`                     | 把配置与单例传给 `createSessionAgent` 的 `extensions`                             |
 | `packages/server/src/serve.ts`                             | shutdown 时关闭管理器，收掉子进程                                                 |
 | `packages/server/src/routers/settings/settings.schema.ts`  | `mcpServers` 字段                                                                 |
-| `packages/server/src/routers/settings/settings.service.ts` | 保存前查重名/重 id，保存后调用 `invalidate()`                                     |
+| `packages/server/src/routers/settings/settings.service.ts` | 保存前后交给宿主做跨范围校验与对账                                                |
 
 ## 请求流
 
-**保存配置**：`setting.update` 写 `dict` 表 → 调用管理器 `invalidate()`（不主动断开，
-只标记）→ UI 刷新状态。
+**保存配置**：`setting.update` → 宿主查重名/重 id 并对账（清令牌、换代或断开）→ 写
+`dict` 表 → UI 刷新状态。
 
 **新回合**：`buildSessionAgent` 读设置 → `new McpExtension({ manager, servers })` →
 `init` 对每个 `enabled` 的服务器 `manager.acquire(server)` → 拿到租约（`{ status, tools }`

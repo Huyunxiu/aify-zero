@@ -27,6 +27,20 @@ The persistent cross-session working directory of one Bot, located by default at
 root when a project is attached.
 _Avoid_: 项目目录, 会话目录, 临时目录
 
+**MCP Host (MCP 宿主)**:
+The server module that owns the MCP Servers of the global scope and of every Bot: stored
+Authorization Tokens, pending Authorization flows, and the process-level connections. It
+checks cross-scope uniqueness and applies one rule to turn a configuration change into token
+and connection changes, so the global scope and the Bot scopes cannot drift apart.
+_Avoid_: MCP runtime, MCP registry, connection manager (the agent package owns connections)
+
+**Reconciliation (对账)**:
+The rule that turns one change between two configuration snapshots into stored-token and
+connection changes: a removed server loses both; a disabled server loses its connection and
+keeps its tokens; a changed server keeps or loses its tokens by resource identity; an
+unchanged server is left alone.
+_Avoid_: sync, cleanup, invalidation
+
 **Asset (资源)**:
 A file owned by one Bot or one session, kept under that owner's directory (`<ownerDir>/assets/`) and
 served by the byte route `/api/asset`. Its deletion follows the owner's rule; it never outlives the

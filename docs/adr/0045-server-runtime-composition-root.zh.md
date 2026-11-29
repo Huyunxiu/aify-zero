@@ -1,5 +1,7 @@
 # Server 运行时与数据库组装根
 
+> 部分被 [ADR-0046](0046-one-mcp-host-owns-connections-and-credentials.zh.md) 取代：MCP 宿主现在是 `McpHost`。
+
 > 中文副本。以 `0045-server-runtime-composition-root.md` 为准。
 
 此前，`@workspace/db` 在模块加载时就直接建库（`export const db = createDb()`），而 `packages/server` 在模块顶层保留了七处加载期单例：`runtime.ts`（`SQLiteStore`、`agentRunner`、`timerScheduler`、`outboxDispatcher`）、`jobs.ts`（`JOB_REGISTRY`）、`sandbox/registry.ts`、`outbox/channels.ts`、`mcp/registry.ts`、`mcp/oauth.ts` / `mcp/credentials.ts` 以及 `auth.ts` / `auth-store.ts`。此外，`config.ts` 中的路径辅助函数直接读取 `process.env.AIFY_DATA_DIR` 与 `homedir()`，路由层散布了 16 处 `new SQLiteStore()`，而 `bot.delete.ts` 被迫从 `bot.service.ts` 拆出，只为打断 `runtime.ts` -> `session/agent.ts` -> `bot.service.ts` -> `runtime.ts` 的模块导入环。正因为导入数据库或服务端包就会立即连库，13 套测试和进程入口不得不先改写 `process.env.DATABASE_URL` 再用动态 `import()` 加载模块。

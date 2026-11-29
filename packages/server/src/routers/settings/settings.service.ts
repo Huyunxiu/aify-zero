@@ -1,12 +1,8 @@
 import { timeZoneOrHost } from "@workspace/agent";
+import type { BotMcpConfig } from "@workspace/agent-client";
 import type z from "zod";
 
-import type { McpRuntime } from "../../mcp/registry";
-import {
-  assertUniqueMcpAcrossGlobalAndBots,
-  parseBotMcpConfig,
-} from "../../mcp/validate";
-import type { BotRepository } from "../bot/bot.repository";
+import type { McpHost } from "../../mcp/host";
 import type { DictRepository } from "../dict/dict.repository";
 import { providerKey } from "./provider-key";
 import { normalizeUserSettings } from "./settings.normalize";
@@ -23,11 +19,11 @@ const USER_SETTINGS_NAME = "User Settings";
 
 export type UpdateUserSettingsInput = z.infer<typeof updateUserSettingsSchema>;
 
-/** Create a user settings service bound to explicit repositories and MCP runtime. */
+/** Create a user settings service bound to explicit repositories and the MCP host. */
 export function createSettingsService(deps: {
   readonly dict: DictRepository;
-  readonly bots: BotRepository;
-  readonly mcp: McpRuntime;
+  readonly listBotMcpScopes: () => Promise<readonly BotMcpConfig[]>;
+  readonly mcpHost: McpHost;
 }) {
   /**
    * Ensure the user.settings dict entry exists, creating it with defaults if not.
@@ -74,31 +70,17 @@ export function createSettingsService(deps: {
     const touchedMcp = input.mcpServers !== undefined;
     if (touchedMcp) {
       // Check uniqueness across globals and every active Bot when global MCP servers change.
-      const activeRows = await deps.bots.listActive();
-      const bots = activeRows.map((row) => ({
-        id: row.id,
-        mcp: parseBotMcpConfig(row.mcp),
-      }));
-      assertUniqueMcpAcrossGlobalAndBots({
+      deps.mcpHost.assertUnique({
         globalServers: merged.mcpServers,
-        bots,
+        bots: await deps.listBotMcpScopes(),
       });
+
+      // Reconcile before the save: stored tokens and connections must never describe
+      // the old configuration while the new one is already persisted.
+      await deps.mcpHost.reconcile(current.mcpServers, merged.mcpServers);
     }
 
-    const saved = await saveUserSettings(merged);
-
-    if (touchedMcp) {
-      // Drop credentials for MCP Servers whose URL or auth mode changed.
-      await deps.mcp.pruneStaleCredentials(
-        current.mcpServers,
-        saved.mcpServers
-      );
-
-      // Mark connections invalid; active turns finish with the old snapshot and reconnect next turn.
-      deps.mcp.manager.invalidate();
-    }
-
-    return saved;
+    return await saveUserSettings(merged);
   };
 
   /** Resolve the effective IANA Time Zone: configured setting first, otherwise host time zone. */

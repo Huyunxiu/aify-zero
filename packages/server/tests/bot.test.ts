@@ -4,6 +4,7 @@ import path from "node:path";
 import { DEFAULT_BOT_ID } from "@workspace/agent-client";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
+import { SqliteMcpCredentialStore } from "../src/mcp/credentials";
 import type { AppRouterClient } from "../src/routers/index";
 import type { SQLiteStore } from "../src/storage/sqlite-store";
 import { createTestServer } from "./helpers";
@@ -285,7 +286,8 @@ describe("bot router", () => {
         ],
       },
     });
-    await server.runtime.mcp.credentials.write("keep-bot-mcp", "tokens", {
+    const credentials = new SqliteMcpCredentialStore(server.db);
+    await credentials.write("keep-bot-mcp", "tokens", {
       access_token: "secret",
     });
     await store.saveSession({
@@ -303,9 +305,7 @@ describe("bot router", () => {
     await client.bot.delete({ botId: keepFilesBot.id });
 
     expect(existsSync(keepFilesBot.homeDir)).toBeTruthy();
-    await expect(
-      server.runtime.mcp.credentials.hasTokens("keep-bot-mcp")
-    ).resolves.toBeFalsy();
+    await expect(credentials.hasTokens("keep-bot-mcp")).resolves.toBeFalsy();
     await expect(store.getSessionById("keep-bot-s1")).resolves.toBeNull();
 
     const { bot: wipeFilesBot } = await client.bot.create({

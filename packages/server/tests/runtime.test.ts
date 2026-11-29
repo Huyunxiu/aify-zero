@@ -6,6 +6,7 @@ import { DEFAULT_BOT_ID } from "@workspace/agent-client";
 import { closeDb, createDb, migrateDb } from "@workspace/db";
 import { describe, expect, test } from "vitest";
 
+import { SqliteMcpCredentialStore } from "../src/mcp/credentials";
 import { createServerRuntime } from "../src/runtime";
 import { startServer } from "../src/serve";
 
@@ -101,15 +102,11 @@ describe(createServerRuntime, () => {
       expect(pushedA).toStrictEqual([]);
       unsubscribeA();
 
-      await runtimeA.mcp.credentials.write("srv-1", "tokens", {
-        token: "secret-a",
-      });
-      await expect(
-        runtimeA.mcp.credentials.hasTokens("srv-1")
-      ).resolves.toBeTruthy();
-      await expect(
-        runtimeB.mcp.credentials.hasTokens("srv-1")
-      ).resolves.toBeFalsy();
+      const credentialsA = new SqliteMcpCredentialStore(runtimeA.db);
+      const credentialsB = new SqliteMcpCredentialStore(runtimeB.db);
+      await credentialsA.write("srv-1", "tokens", { token: "secret-a" });
+      await expect(credentialsA.hasTokens("srv-1")).resolves.toBeTruthy();
+      await expect(credentialsB.hasTokens("srv-1")).resolves.toBeFalsy();
 
       const ticketA = await runtimeA.authStore.createLoginTicket(
         await runtimeA.authStore.ensureOperator()

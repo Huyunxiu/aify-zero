@@ -294,20 +294,6 @@ export class McpManager {
   }
 
   /**
-   * 标记所有连接失效。
-   *
-   * 只打标记，不动连接和工具表：正在跑的回合手里的调用还要用它，审批也要靠
-   * 旧工具表认出注解。下一次 `acquire` 才建新的一代，旧的一代等租约归还后
-   * 关闭。失败窗口也一起清掉，让用户改完配置能马上重试。
-   */
-  invalidate(): void {
-    for (const entry of this.#entries.values()) {
-      entry.stale = true;
-      entry.failedAt = undefined;
-    }
-  }
-
-  /**
    * 从工具名找回它属于哪个服务器、带什么注解。
    *
    * 审批就靠这一眼：名字是唯一在调用时还带着的信息。旧一代的连接也要查，
