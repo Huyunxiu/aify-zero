@@ -2,8 +2,9 @@
 
 1. Avoid unnecessary secondary labels and descriptions. Let the layout do the explaining.
 2. Fix a bug at its cause, reasoning from first principles and established best practice. Do not patch over the symptom.
-3. Always talk in ASD-STE100 Simplified Technical English. Always read GLOSSARY.md files, and use their ubiquitous language.
-4. Explain at ELI5 level by default. Give more depth only when I ask.
+3. Reply in the language of the user's message.
+4. Write English text — docs, comments, commits — in ASD-STE100 Simplified Technical English. Always read GLOSSARY.md files, and use their ubiquitous language.
+5. Explain at ELI5 level by default. Give more depth only when I ask.
 
 <!--VITE PLUS START-->
 

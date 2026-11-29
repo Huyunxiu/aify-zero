@@ -4,8 +4,9 @@
 
 1. 不要多余的二级标签与说明。让排版自己说话。
 2. 修 bug 要修在成因上，从第一性原理与既有实践推理。不要盖住症状。
-3. 一律用 ASD-STE100 Simplified Technical English。先读 GLOSSARY.md，用它规定的说法。
-4. 默认按 ELI5 讲。我要更深时才展开。
+3. 回复跟随用户消息的语言。
+4. 英文文字——文档、注释、提交——按 ASD-STE100 Simplified Technical English 写。先读 GLOSSARY.md，用它规定的说法。
+5. 默认按 ELI5 讲。我要更深时才展开。
 
 <!--VITE PLUS START-->
 
