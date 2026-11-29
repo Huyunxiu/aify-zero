@@ -2,6 +2,7 @@
  * Deleting a session through the real app, real database, and real ServerRuntime.
  */
 import { createServer } from "node:http";
+import path from "node:path";
 
 import * as schema from "@workspace/db";
 import { getTableColumns, getTableName, is } from "drizzle-orm";
@@ -207,6 +208,32 @@ describe("deleting a session", () => {
     expect(child?.deletedAt).not.toBeNull();
     await expect(store.listTimers("parent-a")).resolves.toStrictEqual([]);
     await expect(store.listTimers("child-a")).resolves.toStrictEqual([]);
+  });
+
+  test("should release the sandboxes of the whole subtree", async () => {
+    await seedSession("parent-box", "父盒");
+    await seedSession("child-box", "子盒", {
+      kind: "subagent",
+      parentSessionId: "parent-box",
+      parentToolCallId: "call-box",
+    });
+
+    // Real registry: a cached handle stays until someone releases it.
+    const acquire = async (sessionId: string) =>
+      await server.runtime.sandboxes.acquire({
+        sessionId,
+        projectDirs: [server.dataDir],
+        sessionDir: path.join(server.dataDir, "sessions", sessionId),
+      });
+
+    const parentBox = await acquire("parent-box");
+    const childBox = await acquire("child-box");
+
+    await client.session.deleteSession({ sessionId: "parent-box" });
+
+    // A released handle is gone, so the next acquire builds a fresh Sandbox.
+    await expect(acquire("parent-box")).resolves.not.toBe(parentBox);
+    await expect(acquire("child-box")).resolves.not.toBe(childBox);
   });
 
   test("should leave forked sessions alone", async () => {

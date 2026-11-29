@@ -43,6 +43,12 @@ Make a session absent from every view while keeping its transcript: list and rea
 as absent, and a trash view will handle it later. A running session cannot be deleted.
 _Avoid_: 归档, 移除, 清空, 回收站
 
+**Session Host (会话宿主)**:
+The server module between the transport routes and the Runner plus Sandbox registry. It enforces
+Model Ref and Input Kind rules, maps Runner errors to transport errors, releases subtree Sandboxes
+on Delete Session, clears Sandboxes on shutdown, and guards active session writes against deleted rows.
+_Avoid_: 会话服务, 会话管理器, 生命周期网关, session service
+
 **Provider (供应商)**:
 One party that provides model invocation service; it holds the API URL, protocol, and either the key
 itself or the name of the environment variable that provides it. One provider can hold multiple
