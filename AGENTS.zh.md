@@ -35,6 +35,9 @@
 `node_modules` 时会停下等确认。检查在改动没碰过的文件里失败时，跑 `vp run doctor`：它点名
 缺的原生包或浏览器，以及修好它的命令。见 `docs/development/environment.md`。
 
+需要人在浏览器里证明的事，以及每件事要的现场：`docs/testing/subagent-acceptance.md` 和
+`docs/testing/session-client-acceptance.md`。
+
 ## Agent skills
 
 ### Issue 跟踪

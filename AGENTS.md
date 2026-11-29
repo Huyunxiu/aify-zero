@@ -30,6 +30,9 @@ stops when it must rebuild `node_modules`. When a check fails in files the chang
 touch, run `vp run doctor`: it names the missing native package or browser and the command
 that fixes it. See `docs/development/environment.md`.
 
+What a person must prove in a browser, and the scene each proof needs:
+`docs/testing/subagent-acceptance.md` and `docs/testing/session-client-acceptance.md`.
+
 ## Agent skills
 
 ### Issue tracker
