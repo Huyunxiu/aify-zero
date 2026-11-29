@@ -26,7 +26,7 @@ import {
   subscribe,
 } from "./outbox-helpers";
 
-/** 编辑框的可访问名取自它自己的占位文案（`prompt-input-tiptap.tsx`）。 */
+/** The Composer's accessible name is its own placeholder text (`composer/editor.tsx`). */
 const COMPOSER_NAME = "What would you like to know?";
 
 const MESSAGE = "Run a job that takes a moment";

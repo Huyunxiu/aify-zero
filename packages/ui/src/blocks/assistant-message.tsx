@@ -59,8 +59,8 @@ type AssistantMessageProps = {
   /**
    * Where a held questionnaire draws its form. `"inline"` — the default for a
    * transcript rendered on its own — keeps it beside the call that asked;
-   * `"composer"` leaves it to the page, which draws it in the prompt input's
-   * place and passes this back as something other than `"inline"`.
+   * `"composer"` leaves it to the page, which draws it in the Composer's place
+   * and passes this back as something other than `"inline"`.
    */
   questionnairePlacement?: QuestionnairePlacement;
 };

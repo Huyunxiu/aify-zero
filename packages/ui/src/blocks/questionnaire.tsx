@@ -49,8 +49,8 @@ type QuestionnaireQuestion = QuestionnaireToolInput["questions"][number];
 /**
  * Where the form a held questionnaire puts to the user is drawn.
  *
- * - `"composer"`: it takes the prompt input's place, and the prompt input comes
- *   back once the questionnaire has been answered or declined.
+ * - `"composer"`: it takes the Composer's place, and the Composer comes back
+ *   once the questionnaire has been answered or declined.
  * - `"inline"`: it stays in the transcript, beside the call that asked.
  *
  * Kept as a prop rather than fixed here, so the placement can be adjusted per
@@ -292,9 +292,9 @@ export const QuestionnaireCard = ({
  * The form a held questionnaire puts to the user in the composer's slot — the
  * position it takes when the placement is `"composer"`.
  *
- * It stands where the prompt input stands and reads as one: the questionnaire
- * is the next thing the turn needs from the user, and the prompt input returns
- * once the form is answered or declined.
+ * It stands where the Composer stands and reads as one: the questionnaire is
+ * the next thing the turn needs from the user, and the Composer returns once
+ * the form is answered or declined.
  */
 export const QuestionnaireComposer = ({
   part,
