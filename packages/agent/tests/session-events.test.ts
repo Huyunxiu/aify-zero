@@ -81,6 +81,20 @@ const readTypes = async (
   return types;
 };
 
+/** Assert a reader that is still open has no further event to deliver. */
+const expectNoMoreEvents = async (
+  reader: ReadableStreamDefaultReader<SessionStreamEvent<AgentToolSet>>
+): Promise<void> => {
+  const next = reader.read();
+  const idle = new Promise<"idle">((resolve) => {
+    setTimeout(() => resolve("idle"), 0);
+  });
+
+  const outcome = await Promise.race([next, idle]);
+  expect(outcome === "idle" || outcome.done).toBeTruthy();
+  await reader.cancel();
+};
+
 /** Let the registry's drain loop read what the test pushed. */
 const tick = (): Promise<void> =>
   new Promise((resolve) => {
@@ -491,13 +505,13 @@ describe("a live run", () => {
       const { value } = await reader.read();
       received.push(value!);
     }
-    await reader.cancel();
 
     expect(received.map((event) => event.type)).toStrictEqual([
       "ready",
       "run.start",
       "run.end",
     ]);
+    await expectNoMoreEvents(reader);
   });
 
   test("a superseded run disposes itself without closing the newer run", async () => {
@@ -545,7 +559,6 @@ describe("a live run", () => {
       const { value } = await reader.read();
       received.push(value!);
     }
-    await reader.cancel();
 
     // The older run is closed once as `superseded`; its own finish adds nothing.
     expect(received.map((event) => event.type)).toStrictEqual([
@@ -555,6 +568,84 @@ describe("a live run", () => {
       "run.start",
     ]);
     expect(received[2]).toMatchObject({ streamId: "run-old" });
+    await expectNoMoreEvents(reader);
+  });
+
+  // A child session uses its session id as its run id, so two child runs in a
+  // row share one. The channel must tell them apart by the run, not the id.
+  test("a superseded run with the same run id leaves the successor live", async () => {
+    const registry = new SessionEventRegistry<AgentToolSet>();
+    const first = source();
+    const oldRun = registry.registerRun(
+      "child-1",
+      agentOf("child-1"),
+      first.stream
+    );
+    await tick();
+
+    const second = source();
+    const newRun = registry.registerRun(
+      "child-1",
+      agentOf("child-1"),
+      second.stream
+    );
+    second.push(turnStart("turn-new"));
+    await tick();
+
+    first.close();
+    await oldRun.whenFinished();
+    await tick();
+
+    expect({
+      current: registry.run("child-1") === newRun,
+      live: newRun.isLive(),
+    }).toStrictEqual({ current: true, live: true });
+
+    // The successor keeps its own buffer: a late reader still gets its turn.
+    const replay = await readEvents(registry.subscribe("child-1"), 3);
+    expect(replay.map((event) => event.type)).toStrictEqual([
+      "ready",
+      "run.start",
+      "run.event",
+    ]);
+    expect(replay[2]).toMatchObject({
+      event: expect.objectContaining({ turnId: "turn-new" }),
+    });
+  });
+
+  test("does not report a settled run as live while its agent releases", async () => {
+    const registry = new SessionEventRegistry<AgentToolSet>();
+    const producer = source();
+    const run = registry.registerRun(
+      "run-1",
+      agentOf("session-1", {
+        dispose: () => new Promise<void>(() => {}),
+      }),
+      producer.stream
+    );
+
+    producer.close();
+    await run.whenFinished();
+
+    expect({
+      current: registry.run("session-1") === run,
+      live: registry.liveRun("session-1"),
+    }).toStrictEqual({ current: true, live: undefined });
+  });
+
+  test("rejects a run handle this registry did not create", async () => {
+    const registry = new SessionEventRegistry<AgentToolSet>();
+    const foreign = {
+      agent: agentOf("session-1"),
+      isLive: () => true,
+      sessionId: "session-1",
+      streamId: "run-x",
+      whenFinished: () => Promise.resolve(),
+    };
+
+    await expect(registry.finishRun(foreign)).rejects.toThrow(
+      "No run is registered"
+    );
   });
 
   test("forget drops the channel and the run without aborting it", async () => {

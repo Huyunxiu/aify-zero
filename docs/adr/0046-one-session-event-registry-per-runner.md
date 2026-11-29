@@ -49,6 +49,9 @@ This decision merges the two registries into one `SessionEventRegistry` in
   the live run from its `run.start`; a settled run is still replayed only from the
   transcript.
 - `AgentRunner` and `SubagentSupervisor` find a live run in constant time.
+- The channel identifies the run it is showing by an internal token, not the run id. A
+  child session uses its session id as its run id, so two child runs in a row share one;
+  the token stops a late end from the older run from closing the newer one.
 - `finishRun` is idempotent. The runner's `onFinish` waits for the run handle, so the agent
   is released even when the producer settles before `agent.stream` resolves; the drain
   loop repeats the call as a fallback. A run that replaces a live one is aborted, so a

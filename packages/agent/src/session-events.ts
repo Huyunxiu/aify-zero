@@ -18,6 +18,12 @@ import type { Agent } from "./agents";
  */
 type RunRecord<TOOLS extends ToolSet> = {
   streamId: string;
+  /**
+   * The run's identity inside this channel. It is not the run id: a child
+   * session uses its session id as its run id, so two child runs in a row share
+   * one. The channel compares the token, never the id.
+   */
+  token: object;
   /** The ids of the user turns the run claimed, in transcript order; absent when no inbox item started it. */
   turnIds?: readonly string[];
   /** The content of those turns, one per id; a reader may have sent none of them and seen none. */
@@ -77,7 +83,7 @@ class SessionEventChannel<TOOLS extends ToolSet> {
     return idle && this.#subscribers.size === 0;
   }
 
-  startRun(streamId: string, started: StartedTurns = {}): void {
+  startRun(streamId: string, token: object, started: StartedTurns = {}): void {
     if (this.#run && !this.#run.done) {
       // One session should run one run at a time. When it happens anyway, the
       // earlier reader can never see the end of that run; mark it ended instead
@@ -86,7 +92,7 @@ class SessionEventChannel<TOOLS extends ToolSet> {
         previous: this.#run.streamId,
         next: streamId,
       });
-      this.endRun(this.#run.streamId, "superseded");
+      this.endRun(this.#run.token, "superseded");
     }
 
     const seq = this.#next();
@@ -95,15 +101,16 @@ class SessionEventChannel<TOOLS extends ToolSet> {
       events: [],
       startSeq: seq,
       streamId,
+      token,
       ...(started.turnIds === undefined ? {} : { turnIds: started.turnIds }),
       ...(started.turns === undefined ? {} : { turns: started.turns }),
     };
     this.#broadcast(this.#runStart({ ...this.#run }));
   }
 
-  publish(streamId: string, event: AgentStreamEvent<TOOLS>): void {
+  publish(token: object, event: AgentStreamEvent<TOOLS>): void {
     const run = this.#run;
-    if (!run || run.done || run.streamId !== streamId) {
+    if (!run || run.done || run.token !== token) {
       // Not the current run: a reader wants this one, and the old one is
       // already in the transcript.
       return;
@@ -117,12 +124,12 @@ class SessionEventChannel<TOOLS extends ToolSet> {
 
     const seq = this.#next();
     run.events.push({ event, seq });
-    this.#broadcast({ event, seq, streamId, type: "run.event" });
+    this.#broadcast({ event, seq, streamId: run.streamId, type: "run.event" });
   }
 
-  endRun(streamId: string, failure?: string): void {
+  endRun(token: object, failure?: string): void {
     const run = this.#run;
-    if (!run || run.streamId !== streamId) {
+    if (!run || run.token !== token) {
       return;
     }
 
@@ -133,7 +140,7 @@ class SessionEventChannel<TOOLS extends ToolSet> {
     this.#broadcast({
       ...(failure === undefined ? {} : { failure }),
       seq,
-      streamId,
+      streamId: run.streamId,
       type: "run.end",
     });
 
@@ -417,17 +424,18 @@ export class SessionEventRegistry<TOOLS extends ToolSet = ToolSet> {
     started: StartedTurns = {}
   ): RunHandle {
     const previous = this.#runs.get(agent.sessionId);
+    const token = {};
     const run = new Run(streamId, agent, stream, {
-      end: (failure) => this.#endChannel(agent.sessionId, streamId, failure),
+      end: (failure) => this.#endChannel(agent.sessionId, token, failure),
       finish: (finished) => this.finishRun(finished),
-      publish: (event) => this.#publish(agent.sessionId, streamId, event),
+      publish: (event) => this.#publish(agent.sessionId, token, event),
     });
     this.#runs.set(agent.sessionId, run);
     this.#finishers.set(run, () => this.#finish(run));
 
     // The channel knows the run starts before any event can arrive: a reader
     // always gets `run.start` before the events that belong to it.
-    this.#channelFor(agent.sessionId).startRun(streamId, started);
+    this.#channelFor(agent.sessionId).startRun(streamId, token, started);
 
     if (previous !== undefined && previous !== run && previous.isLive()) {
       previous.agent.abort();
@@ -474,9 +482,10 @@ export class SessionEventRegistry<TOOLS extends ToolSet = ToolSet> {
    */
   reportFailure(sessionId: string, failure?: string): void {
     const streamId = generateSessionId();
+    const token = {};
 
-    this.#channelFor(sessionId).startRun(streamId);
-    this.#endChannel(sessionId, streamId, failure);
+    this.#channelFor(sessionId).startRun(streamId, token);
+    this.#endChannel(sessionId, token, failure);
   }
 
   /**
@@ -514,16 +523,16 @@ export class SessionEventRegistry<TOOLS extends ToolSet = ToolSet> {
   /** Publish one event of a run into its session channel. */
   #publish(
     sessionId: string,
-    streamId: string,
+    token: object,
     event: AgentStreamEvent<TOOLS>
   ): void {
-    this.#channels.get(sessionId)?.publish(streamId, event);
+    this.#channels.get(sessionId)?.publish(token, event);
   }
 
   /** Close a run's segment in its session channel, and drop an idle channel. */
   #endChannel(
     sessionId: string,
-    streamId: string,
+    token: object,
     failure: string | undefined
   ): void {
     const channel = this.#channels.get(sessionId);
@@ -531,7 +540,7 @@ export class SessionEventRegistry<TOOLS extends ToolSet = ToolSet> {
       return;
     }
 
-    channel.endRun(streamId, failure);
+    channel.endRun(token, failure);
 
     if (channel.isFinished) {
       this.#channels.delete(sessionId);

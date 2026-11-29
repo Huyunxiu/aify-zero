@@ -138,6 +138,23 @@ describe(createSessionAgent, () => {
     ).rejects.toThrow("subagentFactory");
   });
 
+  test("assembles without a factory when the subagent group is off", async () => {
+    const agent = await createSessionAgent({
+      sessionId: "session-1",
+      store: {} as AgentStore,
+      session: new AgentSession({ turns: [] }),
+      model: { ref: testModel() },
+      resolveModel: testResolveModel,
+      projectDirs: ["/tmp"],
+      sessionDir: "/tmp/session-1",
+      sandbox: testSandbox("/tmp", "/tmp/session-1"),
+      enabledToolGroups: { subagent: false },
+    });
+
+    expect(agent.tools["create-subagent"]).toBeUndefined();
+    await agent.dispose();
+  });
+
   test("registers the default tool extensions", async () => {
     const agent = await makeAgent();
 

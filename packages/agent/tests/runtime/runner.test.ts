@@ -439,15 +439,14 @@ describe("AgentRunner", () => {
   test("does not hang when the stream rejects before registration", async () => {
     const store = new FakeStore([session("s1")]);
     const dispose = vi.fn<() => Promise<void>>(() => Promise.resolve());
+    let finish: Promise<void> | undefined;
     captureAssembly(
       (sessionId) =>
         ({
           sessionId,
           dispose,
           stream: (options: FakeStreamOptions) => {
-            queueMicrotask(() => {
-              void options.onFinish("done");
-            });
+            finish = options.onFinish("done");
             return Promise.reject(new Error("no stream"));
           },
         }) as unknown as Agent
@@ -466,6 +465,14 @@ describe("AgentRunner", () => {
         { sessionId: "s1", reason: "error" },
       ]);
     });
+
+    // Without `registration.cancel()`, this promise waits for a handle that
+    // will never exist.
+    const pendingFinish = finish;
+    if (pendingFinish === undefined) {
+      throw new Error("the fake stream did not call onFinish");
+    }
+    await expect(pendingFinish).resolves.toBeUndefined();
 
     await runner.shutdown();
   });

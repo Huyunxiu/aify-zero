@@ -243,6 +243,7 @@ describe("public API", () => {
     const pkg = await import("@workspace/agent");
 
     expect(pkg.createSessionAgent).toBe(createSessionAgent);
+    expect(pkg.SessionEventRegistry).toBeTypeOf("function");
     for (const internal of [
       "readSubagentResult",
       "settledStatus",
