@@ -1,79 +1,47 @@
 /**
- * 工作区接口的装配级测试：走真实的 app、真实的数据库和真实的文件系统。
- *
- * 覆盖单元测试覆盖不到的部分：oRPC 路由是否挂在 `appRouter` 上、GET 查询
- * 参数是否被 schema 正确强转、文件路由是否在 oRPC 兜底之前生效、鉴权是否
- * 同样拦得住它。
- *
- * `@workspace/db` 在导入时就按 `DATABASE_URL` 建连接，所以选库必须发生在它
- * 被加载之前：先设环境变量，再在 `beforeAll` 里动态导入。
+ * Workspace route assembly tests using real app, real database, and real filesystem.
  */
-import {
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
-const dir = mkdtempSync(path.join(tmpdir(), "aify-workspace-route-"));
-process.env.DATABASE_URL = `file:${path.join(dir, "test.db")}`;
+import { authHeaders, createTestServer } from "./helpers";
+import type { TestServer } from "./helpers";
 
-const API_TOKEN = "test-api-token";
-const headers = { authorization: `Bearer ${API_TOKEN}` };
-
-/** 只用到 `request`，不必把 Hono 的环境泛型拖进来。 */
-interface TestApp {
-  request: (input: string, init?: RequestInit) => Promise<Response> | Response;
-}
-
-let app: TestApp;
+let server: TestServer;
 let root: string;
 
-/** 调一条 OpenAPI 路由，避开 RPC 的请求体编码。 */
 const openapi = async (pathAndQuery: string): Promise<Response> =>
-  await app.request(`/api/openapi${pathAndQuery}`, { headers });
+  await server.app.request(`/api/openapi${pathAndQuery}`, {
+    headers: authHeaders,
+  });
 
 describe("workspace routes", () => {
   beforeAll(async () => {
-    root = path.join(dir, "project");
+    server = await createTestServer("aify-workspace-route-");
+    root = path.join(server.dir, "project");
     mkdirSync(path.join(root, "sub"), { recursive: true });
     writeFileSync(path.join(root, "hello.txt"), "hello\nworld\n");
-    // 常见写法：CLAUDE.md 是指向 AGENTS.md 的链接。
     writeFileSync(path.join(root, "AGENTS.md"), "agents\n");
     symlinkSync(path.join(root, "AGENTS.md"), path.join(root, "CLAUDE.md"));
-    writeFileSync(path.join(dir, "outside.txt"), "outside\n");
+    writeFileSync(path.join(server.dir, "outside.txt"), "outside\n");
 
-    const { migrateDb } = await import("@workspace/db");
-    await migrateDb();
-
-    const { createProject } =
-      await import("../src/routers/project/project.repository");
-    const project = await createProject({
+    const project = await server.runtime.projectRepo.create({
       name: "Workspace",
       primaryDir: root,
       additionalDirs: [],
     });
-    const { SQLiteStore } = await import("../src/storage/sqlite-store");
-    await new SQLiteStore().saveSession({
+    await server.runtime.store.saveSession({
       id: "s1",
       title: "Workspace",
       metadata: {},
       projectId: project?.id ?? null,
     });
-
-    const { createApp } = await import("../src/app");
-    app = createApp({ apiToken: () => API_TOKEN });
   });
 
   afterAll(async () => {
-    const { closeDb } = await import("@workspace/db");
-    closeDb();
-    rmSync(dir, { recursive: true, force: true });
+    await server.close();
   });
 
   test("lists entries over the OpenAPI surface", async () => {
@@ -125,7 +93,6 @@ describe("workspace routes", () => {
     expect(response.status).toBe(200);
     expect(body.text).toBe("agents");
     expect(body.bytes).toBe("agents\n".length);
-    // 响应指向链接目标，界面按真实文件展示。
     expect(
       body.absolutePath.endsWith(path.join("project", "AGENTS.md"))
     ).toBeTruthy();
@@ -151,7 +118,7 @@ describe("workspace routes", () => {
   });
 
   test("protects the file route with the same bearer token", async () => {
-    const response = await app.request(
+    const response = await server.app.request(
       "/api/workspace/file?sessionId=s1&path=hello.txt"
     );
 
@@ -164,24 +131,24 @@ describe("workspace routes", () => {
     );
     const stat = (await statResponse.json()) as { version: string };
 
-    const redirect = await app.request(
+    const redirect = await server.app.request(
       "/api/workspace/file?sessionId=s1&path=hello.txt",
-      { headers }
+      { headers: authHeaders }
     );
     expect(redirect.status).toBe(302);
     const location = redirect.headers.get("location") ?? "";
     expect(location).toContain(`v=${encodeURIComponent(stat.version)}`);
 
-    const served = await app.request(location, { headers });
+    const served = await server.app.request(location, { headers: authHeaders });
     expect(served.status).toBe(200);
     await expect(served.text()).resolves.toBe("hello\nworld\n");
   });
 
   test("refuses a file outside the project", async () => {
-    const outside = path.join(dir, "outside.txt");
-    const response = await app.request(
+    const outside = path.join(server.dir, "outside.txt");
+    const response = await server.app.request(
       `/api/workspace/file?sessionId=s1&path=${encodeURIComponent(outside)}`,
-      { headers }
+      { headers: authHeaders }
     );
 
     expect(response.status).toBe(403);

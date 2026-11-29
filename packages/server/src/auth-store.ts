@@ -12,8 +12,8 @@ import {
   auth_login_ticket_table,
   auth_session_table,
   auth_user_table,
-  db,
 } from "@workspace/db";
+import type { Database } from "@workspace/db";
 import {
   AUTH_SESSION_REFRESH_MS,
   AUTH_SESSION_TTL_MS,
@@ -26,14 +26,6 @@ const OPERATOR_ID = "operator";
 const OPERATOR_NAME = "Operator";
 
 const TOKEN_BYTES = 32;
-
-/**
- * 本次进程运行的标识。
- *
- * 登录票据绑定在它上面：重启会换一个新值，旧链接因此失效；同一次运行里票据
- * 可以反复用。放在模块级，同一个进程里的所有存储实例共用一个值。
- */
-const PROCESS_INSTANCE = randomBytes(TOKEN_BYTES).toString("base64url");
 
 /** 一次登录态校验的结果。 */
 export interface AuthSessionRecord {
@@ -87,6 +79,8 @@ export interface AuthStore {
 }
 
 export interface AuthStoreOptions {
+  /** Explicit database handle owned by the caller or runtime. */
+  readonly db: Database;
   /** 当前时间；测试注入固定时钟。 */
   readonly now?: () => Date;
   /** 进程运行标识；测试用它模拟“上一次运行”。 */
@@ -100,17 +94,17 @@ const createToken = (): string =>
   randomBytes(TOKEN_BYTES).toString("base64url");
 
 /**
- * 建一个走全局数据库连接的存储。
+ * Create a Sign-in Session and Sign-in Ticket store backed by an explicit database handle.
  *
- * 表在 `@workspace/db` 的迁移里；没有跑迁移时这里会报“表不存在”，启动
- * 路径会把这条错误降级成一条警告。
+ * Each store instance receives its own process run identifier unless `instance` is provided.
  *
- * @param options - 时钟注入。
+ * @param options - Database handle, clock, and optional run identifier.
  */
 export function createAuthStore({
+  db,
   now = () => new Date(),
-  instance = PROCESS_INSTANCE,
-}: AuthStoreOptions = {}): AuthStore {
+  instance = randomBytes(TOKEN_BYTES).toString("base64url"),
+}: AuthStoreOptions): AuthStore {
   return {
     async ensureOperator() {
       const existing = await db

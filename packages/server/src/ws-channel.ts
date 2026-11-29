@@ -21,7 +21,7 @@ import {
 import type { ChannelMessage } from "@workspace/shared/ws-protocol";
 import type { WebSocket } from "ws";
 
-import { outboxChannels } from "./outbox/channels";
+import type { OutboxChannels } from "./outbox";
 
 /**
  * 回答一条已经校验过的消息。
@@ -46,17 +46,15 @@ const respond = (websocket: WebSocket, message: ChannelMessage): void => {
 };
 
 /**
- * 接管一条已经升级、并且已经通过鉴权的连接。
+ * Upgrade and drive one authenticated `/api/ws` channel connection.
  *
- * 协议是文本帧；收到二进制帧或解析不了的 JSON 时关掉这条连接，而不是猜它的
- * 意思。
- *
- * 只有桌面主进程会发 `outbox.subscribe`：页面自己那条连接不订阅，所以永远
- * 收不到通知，也就不会出现「窗口开着和托盘里各弹一次」。
- *
- * @param websocket - 升级完成的连接。
+ * @param websocket - Upgraded WebSocket connection.
+ * @param outboxChannels - Outbox channel registry owned by the active runtime.
  */
-export const upgradeChannel = (websocket: WebSocket): void => {
+export const upgradeChannel = (
+  websocket: WebSocket,
+  outboxChannels: OutboxChannels
+): void => {
   /** 这条连接退出时取消订阅；没订阅过就是空的。 */
   let unsubscribe: (() => void) | undefined;
 

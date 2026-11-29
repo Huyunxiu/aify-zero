@@ -5,28 +5,14 @@
  * They cover the three things the channel promises: an upload lands in the owner's
  * `assets/` directory and records the file name, the byte route versions and headers a
  * response, and malformed requests are stopped before anything is written.
- *
- * `@workspace/db` opens its connection from `DATABASE_URL` at import time, so the
- * database has to be chosen before the module loads: set the variable, then import in
- * `beforeAll`.
  */
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync } from "node:fs";
 import path from "node:path";
 
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
-const dir = mkdtempSync(path.join(tmpdir(), "aify-asset-route-"));
-process.env.DATABASE_URL = `file:${path.join(dir, "test.db")}`;
-process.env.AIFY_DATA_DIR = path.join(dir, "data");
-
-const API_TOKEN = "test-api-token";
-const headers = { authorization: `Bearer ${API_TOKEN}` };
-
-/** Only `request` is used, so Hono's environment generic stays out of the test. */
-interface TestApp {
-  request: (input: string, init?: RequestInit) => Promise<Response> | Response;
-}
+import { authHeaders, createTestServer } from "./helpers";
+import type { TestServer } from "./helpers";
 
 const BOT_ID = "bot-a";
 const SESSION_ID = "s1";
@@ -39,14 +25,13 @@ const PNG_BYTES = new Uint8Array(
   )
 );
 
-let app: TestApp;
+let server: TestServer;
 
 const assetsDirOf = (botId: string): string =>
-  path.join(dir, "data", "bots", botId, "assets");
+  path.join(server.dataDir, "bots", botId, "assets");
 
 const avatarPathOf = async (botId: string): Promise<string | null> => {
-  const { findBotById } = await import("../src/routers/bot/bot.repository");
-  const bot = await findBotById(botId);
+  const bot = await server.runtime.botRepo.findById(botId);
   return bot?.avatarPath ?? null;
 };
 
@@ -62,10 +47,10 @@ const upload = async (input: {
     form.set("file", input.file);
   }
 
-  return await app.request("/api/asset", {
+  return await server.app.request("/api/asset", {
     method: "POST",
     body: form,
-    headers,
+    headers: authHeaders,
   });
 };
 
@@ -74,24 +59,16 @@ const assetUrl = (owner: string, name = "avatar"): string =>
 
 describe("asset routes", () => {
   beforeAll(async () => {
-    const { migrateDb } = await import("@workspace/db");
-    await migrateDb();
-
-    const { insertBot } = await import("../src/routers/bot/bot.repository");
-    await insertBot({ id: BOT_ID, name: "Aify" });
-
-    const { createApp } = await import("../src/app");
-    app = createApp({ apiToken: () => API_TOKEN });
+    server = await createTestServer("aify-asset-route-");
+    await server.runtime.botRepo.insert({ id: BOT_ID, name: "Aify" });
   });
 
   afterAll(async () => {
-    const { closeDb } = await import("@workspace/db");
-    closeDb();
-    rmSync(dir, { recursive: true, force: true });
+    await server.close();
   });
 
   test("refuses a request without a token", async () => {
-    const response = await app.request(assetUrl(`bot:${BOT_ID}`));
+    const response = await server.app.request(assetUrl(`bot:${BOT_ID}`));
 
     expect(response.status).toBe(401);
   });
@@ -115,7 +92,9 @@ describe("asset routes", () => {
   });
 
   test("redirects an unversioned address to the versioned one", async () => {
-    const response = await app.request(assetUrl(`bot:${BOT_ID}`), { headers });
+    const response = await server.app.request(assetUrl(`bot:${BOT_ID}`), {
+      headers: authHeaders,
+    });
 
     expect(response.status).toBe(302);
     expect(response.headers.get("location")).toMatch(
@@ -125,10 +104,15 @@ describe("asset routes", () => {
   });
 
   test("serves a versioned address with hard cache headers", async () => {
-    const redirect = await app.request(assetUrl(`bot:${BOT_ID}`), { headers });
-    const response = await app.request(redirect.headers.get("location") ?? "", {
-      headers,
+    const redirect = await server.app.request(assetUrl(`bot:${BOT_ID}`), {
+      headers: authHeaders,
     });
+    const response = await server.app.request(
+      redirect.headers.get("location") ?? "",
+      {
+        headers: authHeaders,
+      }
+    );
 
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("image/png");
@@ -142,21 +126,31 @@ describe("asset routes", () => {
   });
 
   test("serves the bytes the upload wrote", async () => {
-    const redirect = await app.request(assetUrl(`bot:${BOT_ID}`), { headers });
-    const response = await app.request(redirect.headers.get("location") ?? "", {
-      headers,
+    const redirect = await server.app.request(assetUrl(`bot:${BOT_ID}`), {
+      headers: authHeaders,
     });
+    const response = await server.app.request(
+      redirect.headers.get("location") ?? "",
+      {
+        headers: authHeaders,
+      }
+    );
 
     const bytes = new Uint8Array(await response.arrayBuffer());
     expect(bytes).toStrictEqual(PNG_BYTES);
   });
 
   test("answers HEAD with the length and no body", async () => {
-    const redirect = await app.request(assetUrl(`bot:${BOT_ID}`), { headers });
-    const response = await app.request(redirect.headers.get("location") ?? "", {
-      method: "HEAD",
-      headers,
+    const redirect = await server.app.request(assetUrl(`bot:${BOT_ID}`), {
+      headers: authHeaders,
     });
+    const response = await server.app.request(
+      redirect.headers.get("location") ?? "",
+      {
+        method: "HEAD",
+        headers: authHeaders,
+      }
+    );
 
     expect(response.status).toBe(200);
     expect(response.headers.get("content-length")).toBe(
@@ -198,28 +192,34 @@ describe("asset routes", () => {
 
     expect(response.status).toBe(400);
     expect(
-      existsSync(path.join(dir, "data", "bots", "escape.png"))
+      existsSync(path.join(server.dataDir, "bots", "escape.png"))
     ).toBeFalsy();
   });
 
   test("rejects a malformed owner and an unknown kind", async () => {
-    const malformed = await app.request(assetUrl("bot:"), { headers });
+    const malformed = await server.app.request(assetUrl("bot:"), {
+      headers: authHeaders,
+    });
     expect(malformed.status).toBe(400);
 
-    const unknownKind = await app.request(assetUrl("project:x"), { headers });
+    const unknownKind = await server.app.request(assetUrl("project:x"), {
+      headers: authHeaders,
+    });
     expect(unknownKind.status).toBe(400);
   });
 
   test("answers an unknown Bot on every method", async () => {
-    const read = await app.request(assetUrl("bot:ghost"), { headers });
+    const read = await server.app.request(assetUrl("bot:ghost"), {
+      headers: authHeaders,
+    });
     expect(read.status).toBe(404);
     await expect(read.json()).resolves.toStrictEqual({
       error: "owner not found",
     });
 
-    const removed = await app.request(assetUrl("bot:ghost"), {
+    const removed = await server.app.request(assetUrl("bot:ghost"), {
       method: "DELETE",
-      headers,
+      headers: authHeaders,
     });
     expect(removed.status).toBe(404);
   });
@@ -233,15 +233,21 @@ describe("asset routes", () => {
     expect(response.status).toBe(200);
     expect(
       existsSync(
-        path.join(dir, "data", "sessions", SESSION_ID, "assets", "avatar.png")
+        path.join(
+          server.dataDir,
+          "sessions",
+          SESSION_ID,
+          "assets",
+          "avatar.png"
+        )
       )
     ).toBeTruthy();
   });
 
   test("removes the file and clears the recorded name", async () => {
-    const response = await app.request(assetUrl(`bot:${BOT_ID}`), {
+    const response = await server.app.request(assetUrl(`bot:${BOT_ID}`), {
       method: "DELETE",
-      headers,
+      headers: authHeaders,
     });
 
     expect(response.status).toBe(204);
@@ -251,15 +257,17 @@ describe("asset routes", () => {
     await expect(avatarPathOf(BOT_ID)).resolves.toBeNull();
 
     // Deleting is idempotent: a second request still succeeds, metadata still empty.
-    const again = await app.request(assetUrl(`bot:${BOT_ID}`), {
+    const again = await server.app.request(assetUrl(`bot:${BOT_ID}`), {
       method: "DELETE",
-      headers,
+      headers: authHeaders,
     });
     expect(again.status).toBe(204);
   });
 
   test("answers a missing asset with 404", async () => {
-    const response = await app.request(assetUrl(`bot:${BOT_ID}`), { headers });
+    const response = await server.app.request(assetUrl(`bot:${BOT_ID}`), {
+      headers: authHeaders,
+    });
 
     expect(response.status).toBe(404);
     await expect(response.json()).resolves.toStrictEqual({

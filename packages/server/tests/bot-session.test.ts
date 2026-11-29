@@ -1,22 +1,19 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { createORPCClient } from "@orpc/client";
-import { RPCLink } from "@orpc/client/fetch";
+import { AgentSession, createSessionAgent } from "@workspace/agent";
 import { DEFAULT_BOT_ID } from "@workspace/agent-client";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { startFakeProvider } from "@workspace/agent/testing";
+import type { FakeProvider } from "@workspace/agent/testing";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
 import type { AppRouterClient } from "../src/routers/index";
 import type { SQLiteStore } from "../src/storage/sqlite-store";
+import { createTestServer } from "./helpers";
+import type { TestServer } from "./helpers";
 
-const dir = mkdtempSync(path.join(tmpdir(), "aify-bot-session-"));
-process.env.DATABASE_URL = `file:${path.join(dir, "test.db")}`;
-process.env.HOME = dir;
-process.env.AIFY_DATA_DIR = path.join(dir, ".aify-zero");
-
-const API_TOKEN = "test-api-token";
-
+let server: TestServer;
+let fakeProvider: FakeProvider;
 let client: AppRouterClient;
 let store: SQLiteStore;
 let projectDir: string;
@@ -26,22 +23,16 @@ const TEST_MODEL = { providerId: "test-provider", modelId: "test-model" };
 
 describe("bot session integration", () => {
   beforeAll(async () => {
-    const { migrateDb } = await import("@workspace/db");
-    await migrateDb();
-
-    const { createApp } = await import("../src/app");
-    const app = createApp({ apiToken: () => API_TOKEN });
-
-    const storeModule = await import("../src/storage/sqlite-store");
-    store = new storeModule.SQLiteStore();
-
-    client = createORPCClient(
-      new RPCLink({
-        url: "http://aify.test/api/rpc",
-        headers: { authorization: `Bearer ${API_TOKEN}` },
-        fetch: async (request) => await app.request(request),
-      })
-    );
+    fakeProvider = await startFakeProvider({
+      scenario: {
+        name: "bot-session",
+        rules: Array.from({ length: 8 }, () => ({ answer: "ok" })),
+      },
+    });
+    server = await createTestServer("aify-bot-session-");
+    vi.stubEnv("HOME", server.dir);
+    ({ client } = server);
+    ({ store } = server.runtime);
 
     await client.setting.update({
       providers: [
@@ -49,7 +40,7 @@ describe("bot session integration", () => {
           id: TEST_MODEL.providerId,
           name: "Test",
           protocol: "openai-chat",
-          baseURL: "http://127.0.0.1:9/v1",
+          baseURL: fakeProvider.baseURL,
           apiKey: "test",
           active: true,
           models: [{ id: TEST_MODEL.modelId, name: "Test", active: true }],
@@ -57,7 +48,7 @@ describe("bot session integration", () => {
       ],
     });
 
-    projectDir = path.join(dir, "sample-project");
+    projectDir = path.join(server.dir, "sample-project");
     mkdirSync(projectDir, { recursive: true });
     writeFileSync(path.join(projectDir, "AGENTS.md"), "Project rules");
     mkdirSync(path.join(projectDir, ".agents", "skills", "proj-skill"), {
@@ -80,17 +71,15 @@ describe("bot session integration", () => {
   });
 
   afterAll(async () => {
-    const { closeDb } = await import("@workspace/db");
-    closeDb();
-    rmSync(dir, { recursive: true, force: true });
+    vi.unstubAllEnvs();
+    try {
+      await server.close();
+    } finally {
+      await fakeProvider.close();
+    }
   });
 
   test("resolves unattached session directories to Bot Workspace and attaches Bot Workspace with Project", async () => {
-    const { resolveSessionDirectories } =
-      await import("../src/session/directories");
-    const { resolveSessionWorkspace } =
-      await import("../src/routers/workspace/workspace.service");
-
     const { bot } = await client.bot.create({ name: "Dir Bot" });
     await store.saveSession({
       id: "dir-unattached",
@@ -106,13 +95,17 @@ describe("bot session integration", () => {
       metadata: {},
     });
 
-    const unattached = await resolveSessionDirectories({ botId: bot.id });
-    const unattachedWs = await resolveSessionWorkspace("dir-unattached");
-    const attached = await resolveSessionDirectories({
+    const unattached = await server.runtime.resolveSessionDirectories({
+      botId: bot.id,
+    });
+    const unattachedWs =
+      await server.runtime.resolveSessionWorkspace("dir-unattached");
+    const attached = await server.runtime.resolveSessionDirectories({
       botId: bot.id,
       projectId,
     });
-    const attachedWs = await resolveSessionWorkspace("dir-attached");
+    const attachedWs =
+      await server.runtime.resolveSessionWorkspace("dir-attached");
 
     expect(unattached.hasProject).toBeFalsy();
     expect(unattachedWs.primaryDir).toBe(bot.workspaceDir);
@@ -200,14 +193,22 @@ describe("bot session integration", () => {
   });
 
   test("listSessionResources respects Bot skills and context isolation", async () => {
-    const globalSkillDir = path.join(dir, ".agents", "skills", "global-sample");
+    const globalSkillDir = path.join(
+      server.dir,
+      ".agents",
+      "skills",
+      "global-sample"
+    );
     mkdirSync(globalSkillDir, { recursive: true });
     writeFileSync(
       path.join(globalSkillDir, "SKILL.md"),
       "---\nname: global-sample\ndescription: global sample\n---\nbody\n"
     );
-    mkdirSync(path.join(dir, ".agents"), { recursive: true });
-    writeFileSync(path.join(dir, ".agents", "AGENTS.md"), "Global agents");
+    mkdirSync(path.join(server.dir, ".agents"), { recursive: true });
+    writeFileSync(
+      path.join(server.dir, ".agents", "AGENTS.md"),
+      "Global agents"
+    );
 
     const { bot } = await client.bot.create({
       name: "Isolated Res Bot",
@@ -235,10 +236,6 @@ describe("bot session integration", () => {
   });
 
   test("resolveSessionHost applies Bot instructions, disabled tool groups, isolated HOME, and env", async () => {
-    const { AgentSession, createSessionAgent } =
-      await import("@workspace/agent");
-    const { resolveSessionHost } = await import("../src/session/agent");
-
     const { bot } = await client.bot.create({
       name: "Assembly Bot",
       instructions: "Follow Bot rules strictly.",
@@ -254,7 +251,7 @@ describe("bot session integration", () => {
       env: { BOT_SECRET: "xyz" },
     });
 
-    const host = await resolveSessionHost({
+    const host = await server.runtime.resolveSessionHost({
       sessionId: "assembly-s1",
       botId: bot.id,
       model: TEST_MODEL,
@@ -285,9 +282,6 @@ describe("bot session integration", () => {
   });
 
   test("createSession allows explicitly detaching a project when the Bot has a defaultProjectId", async () => {
-    const { resolveSessionWorkspace } =
-      await import("../src/routers/workspace/workspace.service");
-
     const { bot } = await client.bot.create({
       name: "Project Default Bot",
       defaultProjectId: projectId,
@@ -320,7 +314,8 @@ describe("bot session integration", () => {
     const { session } = await client.session.getSession({
       sessionId: "detached-s1",
     });
-    const workspace = await resolveSessionWorkspace("detached-s1");
+    const workspace =
+      await server.runtime.resolveSessionWorkspace("detached-s1");
 
     expect(session?.botId).toBe(bot.id);
     expect(session?.projectId).toBeNull();

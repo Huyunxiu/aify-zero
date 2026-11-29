@@ -6,14 +6,13 @@ import type { Client } from "@libsql/client";
 import { createClient } from "@libsql/client";
 import { drizzle } from "drizzle-orm/libsql";
 import { migrate } from "drizzle-orm/libsql/migrator";
-import Database from "libsql";
+import LibsqlDatabase from "libsql";
 
 import { findMigrationsDirectory } from "./paths";
 import * as schema from "./schema";
 import { serializeClient } from "./serialize-client";
 
-// 环境变量由进程入口加载：`dotenv.config()` 会按 cwd 找 `.env`，让同一个
-// 数据层在仓库根、`apps/server`、打包后的资源目录下连到不同的库。
+// Process entrypoints load environment variables before creating a database handle.
 
 /** drizzle 的 migrator 记录已应用迁移的表；基线脚本必须写同一个表。 */
 export const MIGRATIONS_TABLE = "__drizzle_migrations";
@@ -21,14 +20,16 @@ export const MIGRATIONS_TABLE = "__drizzle_migrations";
 /** 历史表的建表语句，与 drizzle 的 migrator 写下的完全一致。 */
 export const MIGRATIONS_TABLE_DDL = `create table if not exists "${MIGRATIONS_TABLE}" (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at numeric)`;
 
-// Ensure the data directory exists (`AIFY_DATA_DIR` or `~/.aify-zero`).
-const ensureDataDir = () => {
-  const override = process.env.AIFY_DATA_DIR?.trim();
-  const dataDir =
-    override !== undefined && override.length > 0
-      ? override
-      : path.join(homedir(), ".aify-zero");
+/** Resolve root data directory: `AIFY_DATA_DIR` override or `~/.aify-zero`. */
+export function resolveDataDir(env: NodeJS.ProcessEnv = process.env): string {
+  const override = env.AIFY_DATA_DIR?.trim();
+  return override !== undefined && override.length > 0
+    ? override
+    : path.join(homedir(), ".aify-zero");
+}
 
+// Ensure the data directory exists on disk.
+const ensureDataDir = (dataDir: string): string => {
   if (!existsSync(dataDir)) {
     mkdirSync(dataDir, { recursive: true });
   }
@@ -36,70 +37,91 @@ const ensureDataDir = () => {
   return dataDir;
 };
 
+export interface CreateDbOptions {
+  /** Explicit database URL; takes precedence over `dataDir` and `env.DATABASE_URL`. */
+  readonly url?: string;
+  /** Explicit data root; takes precedence over `env.DATABASE_URL` when `url` is omitted. */
+  readonly dataDir?: string;
+  /** Environment table to inspect when `url` or `dataDir` is omitted. */
+  readonly env?: NodeJS.ProcessEnv;
+}
+
 /**
- * 解析数据库地址：显式 `DATABASE_URL` 优先，否则落在 `~/.aify-zero/aify-zero.db`。
- *
- * 开发期的进程入口会先把 `DATABASE_URL` 指到 checkout 根部的 `local.db`，所以
- * 同一个表达式在开发态和打包态各自命中正确的文件。空字符串按「没有设置」
- * 处理：`.env` 里留一行空的 `DATABASE_URL=` 不应该变成一个空地址。
+ * Resolve database URL in priority order: explicit `url`, explicit `dataDir`,
+ * `env.DATABASE_URL`, or `<resolveDataDir(env)>/aify-zero.db`.
  */
-export function resolveDatabaseUrl(): string {
-  const url = process.env.DATABASE_URL;
+export function resolveDatabaseUrl(options?: CreateDbOptions): string {
+  const explicit = options?.url?.trim();
+  if (explicit !== undefined && explicit.length > 0) {
+    return explicit;
+  }
+
+  const explicitDataDir = options?.dataDir?.trim();
+  if (explicitDataDir !== undefined && explicitDataDir.length > 0) {
+    return `file:${path.join(ensureDataDir(explicitDataDir), "aify-zero.db")}`;
+  }
+
+  const env = options?.env ?? process.env;
+  const url = env.DATABASE_URL;
 
   if (url !== undefined && url !== "") {
     return url;
   }
 
-  return `file:${path.join(ensureDataDir(), "aify-zero.db")}`;
+  return `file:${path.join(ensureDataDir(resolveDataDir(env)), "aify-zero.db")}`;
 }
 
-export function createDb() {
-  const url = resolveDatabaseUrl();
-  // libsql 只在真正连接时才建文件；开一个句柄再立刻关掉，让 drizzle 和
-  // 迁移在首次运行时能打开一个已存在的库，而不是泄漏一个永不关闭的连接。
+export function createDb(options: CreateDbOptions = {}) {
+  const url = resolveDatabaseUrl(options);
+  // libsql only creates the database file on first connect; open and close once so
+  // drizzle and migrations see an existing file without leaking a connection.
   if (url.startsWith("file:")) {
-    const bootstrap = new Database(url);
+    const bootstrap = new LibsqlDatabase(url);
     bootstrap.close();
   }
-  // 本地文件才排队：libsql 的事务会给并发查询另开一条连接，同一个文件上两条
-  // 写连接会立刻 SQLITE_BUSY；远端服务端本来就能并发，不需要这把锁。
+  // Serialize local SQLite and in-memory clients so concurrent transactions do not collide with SQLITE_BUSY.
   const raw = createClient({ url });
-  const client = url.startsWith("file:") ? serializeClient(raw) : raw;
+  const client =
+    url.startsWith("file:") || url === ":memory:" ? serializeClient(raw) : raw;
 
-  return drizzle({ client, schema });
+  const instance = drizzle({ client, schema });
+  databaseUrls.set(instance, url);
+  return instance;
 }
 
-export const db = createDb();
+export type Database = ReturnType<typeof createDb>;
 
-/**
- * 关闭底层 libsql 连接。
- *
- * server 收到 SIGTERM 时先停监听、再关数据库，最后才退出；否则进程被
- * `process.exit()` 直接带走，WAL 文件和连接句柄都只能交给操作系统回收。
- */
-export function closeDb(): void {
+const databaseUrls = new WeakMap<Database, string>();
+
+/** Close the underlying libsql client for an explicit database handle. */
+export function closeDb(db: Database): void {
   db.$client.close();
 }
 
-/**
- * 迁移文件目录。
- *
- * 默认取本模块附近带 `meta/_journal.json` 的 `migrations/`：源码态是
- * `packages/db/src/migrations`；`apps/server` 的构建产物由
- * `scripts/stage-server-dist.ts` 复制到 `dist/migrations`，而打包器把本模块
- * 放进 `dist/assets/`，所以两个位置都要能命中。只有代码被打包搬离自己的目录
- * 时才需要覆盖——Electron 的 server 入口在 `.vite/build` 里运行，主进程会用
- * `AIFY_MIGRATIONS_DIR` 指定 `Resources/migrations`。
- */
-export function resolveMigrationsDirectory(): string {
-  const override = process.env.AIFY_MIGRATIONS_DIR;
+export interface ResolveMigrationsDirectoryOptions {
+  /** Explicit migrations directory path. */
+  readonly migrationsFolder?: string;
+  /** Environment table to inspect when `migrationsFolder` is omitted. */
+  readonly env?: NodeJS.ProcessEnv;
+}
+
+/** Resolve the migrations directory from explicit options, `AIFY_MIGRATIONS_DIR`, or nearby package layout. */
+export function resolveMigrationsDirectory(
+  options?: ResolveMigrationsDirectoryOptions
+): string {
+  const explicit = options?.migrationsFolder?.trim();
+  if (explicit !== undefined && explicit.length > 0) {
+    return explicit;
+  }
+
+  const env = options?.env ?? process.env;
+  const override = env.AIFY_MIGRATIONS_DIR;
 
   if (override !== undefined && override !== "") {
     return override;
   }
 
-  // 打包器会把本模块放进 `<out>/assets/`，所以「同级」要向上找一层；源码态
-  // 第一层就命中，循环立刻结束。
+  // Packaged builds place this module under `<out>/assets/`, so search up to 4 levels.
   return (
     findMigrationsDirectory(import.meta.dirname) ??
     path.join(import.meta.dirname, "migrations")
@@ -119,10 +141,8 @@ const cell = (value: unknown): string => {
   return typeof value === "string" ? value : JSON.stringify(value);
 };
 
-/** 业务表清单，不含 SQLite 内部表和迁移历史表。 */
-export async function listTables(
-  client: Client = db.$client
-): Promise<string[]> {
+/** Business table names, excluding SQLite internal tables and migration history. */
+export async function listTables(client: Client): Promise<string[]> {
   const result = await client.execute(
     `select name from sqlite_master where type = 'table' and name not like 'sqlite%' and name <> '${MIGRATIONS_TABLE}' order by name`
   );
@@ -130,10 +150,8 @@ export async function listTables(
   return result.rows.map((row) => cell(row.name));
 }
 
-/** 统计已应用的迁移条数；历史表不存在时算 0 条。 */
-export async function countAppliedMigrations(
-  client: Client = db.$client
-): Promise<number> {
+/** Count applied migrations; returns 0 when the history table does not exist yet. */
+export async function countAppliedMigrations(client: Client): Promise<number> {
   try {
     const result = await client.execute(
       `select count(*) as applied from ${MIGRATIONS_TABLE}`
@@ -160,9 +178,7 @@ export async function countAppliedMigrations(
  * 按列比对，不比建表语句的文本——`db:push` 与 migrator 写下的 SQL 排版不同，
  * 但结构可以完全一致。
  */
-export async function readSchema(
-  client: Client = db.$client
-): Promise<Map<string, string>> {
+export async function readSchema(client: Client): Promise<Map<string, string>> {
   const fingerprint = new Map<string, string>();
 
   for (const table of await listTables(client)) {
@@ -211,18 +227,22 @@ const migrationFailure = (error: unknown, url: string): Error => {
   return new Error(`Migration for ${url} failed: ${message}`, { cause: error });
 };
 
+export interface MigrateDbOptions extends ResolveMigrationsDirectoryOptions {
+  /** Explicit URL label for diagnostic messages when `db` was opened externally. */
+  readonly url?: string;
+}
+
 /**
- * 应用数据库的迁移入口。
+ * Apply pending migrations to the given database handle.
  *
- * 迁移文件是表结构的唯一来源：开发态和打包后的应用启动时都走这里，不再有
- * 第二条建表路径。迁移是幂等的：drizzle 用 `__drizzle_migrations` 记录已应用
- * 的版本，重复调用只会补上还没应用的部分。
- *
- * 迁移目录和数据库地址都不对时立刻抛错——表结构是启动的前置条件，在结构漂移
- * 的库上提供服务只会把错误推迟到第一个请求。
+ * Throws immediately if the migrations directory is missing or if the database
+ * already has tables without migration history.
  */
-export async function migrateDb(): Promise<void> {
-  const migrationsFolder = resolveMigrationsDirectory();
+export async function migrateDb(
+  db: Database,
+  options: MigrateDbOptions = {}
+): Promise<void> {
+  const migrationsFolder = resolveMigrationsDirectory(options);
   const journalPath = path.join(migrationsFolder, "meta", "_journal.json");
 
   if (!existsSync(journalPath)) {
@@ -231,14 +251,13 @@ export async function migrateDb(): Promise<void> {
     );
   }
 
-  const url = resolveDatabaseUrl();
+  const url = options.url ?? databaseUrls.get(db) ?? "unknown";
 
-  // 空历史 + 有表 = 这个库由 `db:push` 或更早的版本建过，重放迁移会和已有表
-  // 冲突。基线只能由人执行一次，不能在这里自动做：自动基线等于把「结构漂移」
-  // 也一起标记成「已应用」。
+  // Empty history + existing tables means the DB was created outside migrations (e.g. legacy push);
+  // require explicit baseline rather than masking schema drift.
   const [appliedMigrations, tables] = await Promise.all([
-    countAppliedMigrations(),
-    listTables(),
+    countAppliedMigrations(db.$client),
+    listTables(db.$client),
   ]);
 
   if (appliedMigrations === 0 && tables.length > 0) {

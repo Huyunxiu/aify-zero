@@ -1,27 +1,22 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 import type { AgentToolSet } from "@workspace/agent";
 import type { AgentStep, AgentTurn } from "@workspace/agent-client";
+import { closeDb, createDb, migrateDb, outbox_item_table } from "@workspace/db";
+import type { Database } from "@workspace/db";
 import { eq } from "drizzle-orm";
-import { beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { deliveryBody } from "../src/outbox/snippet.js";
-import type { SQLiteStore } from "../src/storage/sqlite-store.js";
-
-// `@workspace/db` 在导入时就按 `DATABASE_URL` 建连接，所以选库必须发生在它
-// 被加载之前；这里先设环境变量，再在 `beforeAll` 里动态导入。
-const dir = mkdtempSync(path.join(tmpdir(), "aify-outbox-"));
-process.env.DATABASE_URL = `file:${path.join(dir, "test.db")}`;
+import { SQLiteStore } from "../src/storage/sqlite-store.js";
 
 const NOW = 1_700_000_000_000;
 
-/** 动态导入的数据库模块；类型从加载函数推断，免得写 `import()` 注解。 */
-const loadDb = async () => await import("@workspace/db");
-
+let dir: string;
+let db: Database;
 let store: SQLiteStore;
-let tables: Awaited<ReturnType<typeof loadDb>>;
 
 const assistantStep = (stepId: string, text: string): AgentStep<AgentToolSet> =>
   ({
@@ -89,11 +84,15 @@ const seedTurn = async (input: {
 
 describe("outbox storage", () => {
   beforeAll(async () => {
-    tables = await loadDb();
-    await tables.migrateDb();
+    dir = mkdtempSync(path.join(tmpdir(), "aify-outbox-"));
+    db = createDb({ url: `file:${path.join(dir, "test.db")}` });
+    await migrateDb(db);
+    store = new SQLiteStore(db);
+  });
 
-    const { SQLiteStore } = await import("../src/storage/sqlite-store.js");
-    store = new SQLiteStore();
+  afterAll(() => {
+    closeDb(db);
+    rmSync(dir, { recursive: true, force: true });
   });
 
   test("reads a delivery body out of the turn it stored", async () => {
@@ -164,10 +163,10 @@ describe("outbox storage", () => {
 
     await store.markSessionRead("session-seen");
 
-    const [row] = await tables.db
+    const [row] = await db
       .select()
-      .from(tables.outbox_item_table)
-      .where(eq(tables.outbox_item_table.sessionId, "session-seen"));
+      .from(outbox_item_table)
+      .where(eq(outbox_item_table.sessionId, "session-seen"));
 
     // 人已经在会话记录里看到了：这一行不能再弹。回执与过期是两件事，这里只写过期。
     expect(row?.expiredAt).toBeInstanceOf(Date);
@@ -188,10 +187,10 @@ describe("outbox storage", () => {
 
     const updated = await store.markSessionRead("session-running");
 
-    const [row] = await tables.db
+    const [row] = await db
       .select()
-      .from(tables.outbox_item_table)
-      .where(eq(tables.outbox_item_table.sessionId, "session-running"));
+      .from(outbox_item_table)
+      .where(eq(outbox_item_table.sessionId, "session-running"));
 
     // 没从 `done` 走回 `idle`，就什么都没发生：正在跑的会话不能被读掉。
     expect(updated).toBe(0);
@@ -209,10 +208,10 @@ describe("outbox storage", () => {
       turnId: "turn-race",
     });
 
-    const [row] = await tables.db
+    const [row] = await db
       .select()
-      .from(tables.outbox_item_table)
-      .where(eq(tables.outbox_item_table.sessionId, "session-race"));
+      .from(outbox_item_table)
+      .where(eq(outbox_item_table.sessionId, "session-race"));
 
     // 到达时刻是毫秒：截止线早于它就不会被取走。
     expect(row?.createdAt).toBeInstanceOf(Date);
@@ -243,17 +242,17 @@ describe("outbox storage", () => {
     const deadline = now - 600_000;
 
     // 只有「早于截止线到达」的行才会过期：把这一行退到十分钟以前。
-    await tables.db
-      .update(tables.outbox_item_table)
+    await db
+      .update(outbox_item_table)
       .set({ createdAt: new Date(deadline - 1000) })
-      .where(eq(tables.outbox_item_table.sessionId, "session-expire"));
+      .where(eq(outbox_item_table.sessionId, "session-expire"));
 
     await store.expireOutboxBefore({ deadline, now });
 
-    const [row] = await tables.db
+    const [row] = await db
       .select()
-      .from(tables.outbox_item_table)
-      .where(eq(tables.outbox_item_table.sessionId, "session-expire"));
+      .from(outbox_item_table)
+      .where(eq(outbox_item_table.sessionId, "session-expire"));
 
     expect(row?.expiredAt?.getTime()).toBeGreaterThan(deadline);
     expect(row?.deliveredAt).toBeNull();
@@ -274,10 +273,10 @@ describe("outbox storage", () => {
       turnId: "turn-twice",
     });
 
-    const rows = await tables.db
+    const rows = await db
       .select()
-      .from(tables.outbox_item_table)
-      .where(eq(tables.outbox_item_table.sessionId, "session-twice"));
+      .from(outbox_item_table)
+      .where(eq(outbox_item_table.sessionId, "session-twice"));
 
     expect(rows).toHaveLength(1);
   });
@@ -297,10 +296,10 @@ describe("outbox storage", () => {
     });
     await expect(store.countPendingOutbox()).resolves.toBe(before + 1);
 
-    const [row] = await tables.db
+    const [row] = await db
       .select()
-      .from(tables.outbox_item_table)
-      .where(eq(tables.outbox_item_table.sessionId, "session-count"));
+      .from(outbox_item_table)
+      .where(eq(outbox_item_table.sessionId, "session-count"));
 
     if (!row) {
       throw new Error("the row was not recorded");

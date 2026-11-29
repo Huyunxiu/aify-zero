@@ -14,7 +14,7 @@ import NodeWebSocket from "ws";
 
 import { spawnShellPty } from "../src/terminal/pty";
 import { attachWebSocket } from "../src/ws";
-import { authHeaders, TEST_API_TOKEN, testApp } from "./helpers";
+import { authHeaders, TEST_API_TOKEN, testApp, testRuntime } from "./helpers";
 
 const isPtyUnavailable = (error: unknown): boolean =>
   error instanceof Error &&
@@ -66,6 +66,7 @@ describe.skipIf(process.platform === "win32")("terminal real shell", () => {
     });
     const http = server as unknown as Server;
     const closeWebSocket = attachWebSocket(http, {
+      runtime: testRuntime,
       apiToken: () => TEST_API_TOKEN,
       terminal: {
         resolveCwd: () => Promise.resolve(process.cwd()),

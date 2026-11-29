@@ -1,41 +1,20 @@
 /**
- * 删除会话：走真实的 app、真实的数据库和真实的运行器。
- *
- * 断言只落在外部行为上：HTTP 的响应、列表里还剩谁、存储自己的读接口还看得见什么。
- * oRPC 客户端和网页用的是同一个传输，所以这里测的正是界面走的那条路。
- *
- * `@workspace/db` 在导入时就按 `DATABASE_URL` 建连接，所以选库必须发生在它被加载
- * 之前：先设环境变量，再在 `beforeAll` 里动态导入。
+ * Deleting a session through the real app, real database, and real ServerRuntime.
  */
-import { mkdtempSync } from "node:fs";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
-import path from "node:path";
 
-import { createORPCClient } from "@orpc/client";
-import { RPCLink } from "@orpc/client/fetch";
-import { beforeAll, describe, expect, test } from "vitest";
+import * as schema from "@workspace/db";
+import { getTableColumns, getTableName, is } from "drizzle-orm";
+import { SQLiteTable } from "drizzle-orm/sqlite-core";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
 import type { AppRouterClient } from "../src/routers/index";
 import type { SQLiteStore } from "../src/storage/sqlite-store";
+import { createTestServer } from "./helpers";
+import type { TestServer } from "./helpers";
 import { userTurn } from "./helpers/compaction-fixtures";
 
-const dir = mkdtempSync(path.join(tmpdir(), "aify-session-delete-"));
-process.env.DATABASE_URL = `file:${path.join(dir, "test.db")}`;
-// 会话目录、项目目录都从宿主目录派生；指到临时目录，用例不往真实的家目录写。
-process.env.HOME = dir;
-
-const API_TOKEN = "test-api-token";
-
-/** 只用到 `request`，不必把 Hono 的环境泛型拖进来。 */
-interface TestApp {
-  request: (
-    input: string | Request,
-    init?: RequestInit
-  ) => Response | Promise<Response>;
-}
-
-let app: TestApp;
+let server: TestServer;
 let client: AppRouterClient;
 let store: SQLiteStore;
 
@@ -91,24 +70,24 @@ async function startHangingProvider(): Promise<{
   baseURL: string;
   close: () => Promise<void>;
 }> {
-  const server = createServer(() => {
+  const httpServer = createServer(() => {
     // 故意不写响应：请求挂在这里，直到用例结束把它关掉。
   });
 
   await new Promise<void>((resolve) => {
-    server.listen(0, "127.0.0.1", resolve);
+    httpServer.listen(0, "127.0.0.1", resolve);
   });
 
-  const address = server.address();
+  const address = httpServer.address();
   const port =
     typeof address === "object" && address !== null ? address.port : 0;
 
   return {
     baseURL: `http://127.0.0.1:${port}/v1`,
     close: async () => {
-      server.closeAllConnections();
+      httpServer.closeAllConnections();
       await new Promise<void>((resolve) => {
-        server.close(() => resolve());
+        httpServer.close(() => resolve());
       });
     },
   };
@@ -130,26 +109,19 @@ const provider = (baseURL: string) => ({
 
 describe("deleting a session", () => {
   beforeAll(async () => {
-    const { migrateDb } = await import("@workspace/db");
-    await migrateDb();
-
-    const { createApp } = await import("../src/app");
-    app = createApp({ apiToken: () => API_TOKEN });
-
-    const storeModule = await import("../src/storage/sqlite-store");
-    store = new storeModule.SQLiteStore();
-
-    client = createORPCClient(
-      new RPCLink({
-        url: "http://aify.test/api/rpc",
-        headers: { authorization: `Bearer ${API_TOKEN}` },
-        fetch: async (request) => await app.request(request),
-      })
-    );
+    server = await createTestServer("aify-session-delete-");
+    vi.stubEnv("HOME", server.dir);
+    ({ client } = server);
+    ({ store } = server.runtime);
 
     // 一个配好但没有服务在听的供应商：发消息要先过模型查找，过了之后才轮到会话
     // 自己的判断。需要真起一个不回话的服务时，用例里再改它的地址。
     await client.setting.update(provider("http://127.0.0.1:9/v1"));
+  });
+
+  afterAll(async () => {
+    vi.unstubAllEnvs();
+    await server.close();
   });
 
   test("should hide a session from the list", async () => {
@@ -319,7 +291,6 @@ describe("deleting a session", () => {
   });
 
   test("should stop the background jobs the session owns", async () => {
-    const { JOB_REGISTRY } = await import("../src/jobs");
     await seedSession("with-job", "戊");
 
     let cancelled = false;
@@ -330,7 +301,7 @@ describe("deleting a session", () => {
       }
     );
 
-    JOB_REGISTRY.start({
+    server.runtime.jobs.start({
       kind: "bash",
       label: "sleep 60",
       owner: "with-job",
@@ -343,12 +314,12 @@ describe("deleting a session", () => {
       }),
     });
 
-    expect(JOB_REGISTRY.list("with-job")).toHaveLength(1);
+    expect(server.runtime.jobs.list("with-job")).toHaveLength(1);
 
     await client.session.deleteSession({ sessionId: "with-job" });
 
     expect(cancelled).toBeTruthy();
-    expect(JOB_REGISTRY.list("with-job")).toStrictEqual([]);
+    expect(server.runtime.jobs.list("with-job")).toStrictEqual([]);
   });
 
   test("should refuse the event stream of a deleted session", async () => {
@@ -378,11 +349,7 @@ describe("deleting a session", () => {
    * 这是「以后又加了一张表」的报警器。没有外键兜底，漏一张只在库里留残行——不会
    * 报错，也没人看得见。新表要么进清扫清单，要么进保留清单并写清理由，否则这里红。
    */
-  test("should classify every table that carries a session id", async () => {
-    const { getTableColumns, getTableName, is } = await import("drizzle-orm");
-    const { SQLiteTable } = await import("drizzle-orm/sqlite-core");
-    const schema = await import("@workspace/db");
-
+  test("should classify every table that carries a session id", () => {
     const tables = Object.values(schema).filter((value) =>
       is(value, SQLiteTable)
     );

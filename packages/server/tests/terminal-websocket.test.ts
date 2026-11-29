@@ -16,7 +16,7 @@ import NodeWebSocket from "ws";
 
 import type { TerminalPty, TerminalSubscription } from "../src/terminal/pty";
 import { attachWebSocket } from "../src/ws";
-import { authHeaders, TEST_API_TOKEN, testApp } from "./helpers";
+import { authHeaders, TEST_API_TOKEN, testApp, testRuntime } from "./helpers";
 
 /** 测试用的假 PTY：记录写入和 resize，手动触发输出与退出。 */
 class FakePty implements TerminalPty {
@@ -101,6 +101,7 @@ const start = async (options?: {
   const http = server as unknown as Server;
   const fake = new FakePty();
   const closeWebSocket = attachWebSocket(http, {
+    runtime: testRuntime,
     apiToken: () => TEST_API_TOKEN,
     terminal: {
       maxSessions: options?.maxSessions,

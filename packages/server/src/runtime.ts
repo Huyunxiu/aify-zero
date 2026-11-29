@@ -1,33 +1,39 @@
-import { createAgentRunner, createTimerScheduler } from "@workspace/agent";
+import {
+  createAgentRunner,
+  createTimerScheduler,
+  JobRegistry,
+} from "@workspace/agent";
+import type { RunnerStartReport } from "@workspace/agent";
+import type { Database } from "@workspace/db";
+import { logger } from "@workspace/shared/logger";
 
+import { createAuthStore } from "./auth-store";
+import { createDataPaths } from "./config";
 import { createJobNoticeAdapter } from "./job-notices";
-import { JOB_REGISTRY } from "./jobs";
-import { createOutboxDispatcher } from "./outbox/dispatcher";
-import { resolveSessionHost } from "./session/agent";
+import { createMcpRuntime } from "./mcp/registry";
+import { createOutboxChannels, createOutboxDispatcher } from "./outbox";
+import { createBotRepository } from "./routers/bot/bot.repository";
+import { createBotService } from "./routers/bot/bot.service";
+import { createDictRepository } from "./routers/dict/dict.repository";
+import { createProjectRepository } from "./routers/project/project.repository";
+import { createProjectService } from "./routers/project/project.service";
+import { createSettingsService } from "./routers/settings/settings.service";
+import { createWorkspaceService } from "./routers/workspace/workspace.service";
+import { createSandboxRegistry } from "./sandbox/registry";
+import { createSessionHostResolver } from "./session/agent";
+import { createSessionDirectoryResolver } from "./session/directories";
 import { SQLiteStore } from "./storage/sqlite-store";
 
-/** Process-wide runner instance used by all routes, startup, and shutdown. */
-const store = new SQLiteStore();
-
-/** Process-wide outbox dispatcher started and stopped by `serve.ts`. */
-export const outboxDispatcher = createOutboxDispatcher({ store });
-
-/**
- * The knobs the agent runtime reads from the environment.
- *
- * None of them has a settings surface: a decision to put one in the database
- * waits for the second use case, as `AIFY_SANDBOX_ADAPTER` does. ADR 0042 says
- * what the two subagent knobs mean and what their defaults are; the timer scan
- * moves only so an end-to-end case can see a due timer within a minute instead
- * of two scans.
- */
 const SCAN_MS_ENV = "AIFY_TIMER_SCAN_MS";
 const SUBAGENT_LIMIT_ENV = "AIFY_SUBAGENT_LIMIT";
 const SUBAGENT_TIMEOUT_ENV = "AIFY_SUBAGENT_TIMEOUT_MS";
 
-/** A positive whole number from the environment; unset or malformed means "use the default". */
-const positiveEnv = (name: string): number | undefined => {
-  const raw = process.env[name];
+/** Positive whole number from an environment table; unset or malformed falls back to default. */
+const positiveEnv = (
+  env: NodeJS.ProcessEnv,
+  name: string
+): number | undefined => {
+  const raw = env[name];
   if (raw === undefined || raw === "") {
     return undefined;
   }
@@ -36,42 +42,204 @@ const positiveEnv = (name: string): number | undefined => {
   return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
 };
 
-/** Read once: these do not change while the process runs. */
-const subagentLimit = positiveEnv(SUBAGENT_LIMIT_ENV);
-const subagentTimeoutMs = positiveEnv(SUBAGENT_TIMEOUT_ENV);
-
-export const agentRunner = createAgentRunner({
-  store,
-  jobs: JOB_REGISTRY,
-  timers: store,
-  // The store implements the outbox recorder port directly so the runner depends only on the port.
-  outbox: store,
-  ...(subagentLimit === undefined ? {} : { subagentLimit }),
-  ...(subagentTimeoutMs === undefined ? {} : { subagentTimeoutMs }),
-  resolveHost: resolveSessionHost,
-});
-
-// Deliver job completion notices to the owner inbox and wake idle sessions.
-JOB_REGISTRY.setNoticeAdapter(
-  createJobNoticeAdapter({
-    registry: JOB_REGISTRY,
-    notices: agentRunner.notices,
-    store,
-  })
-);
+export interface CreateServerRuntimeOptions {
+  /** Caller-owned database handle; already opened and migrated when required. */
+  readonly db: Database;
+  /** Root directory for Bot Homes, Bot Workspaces, and Session directories. */
+  readonly dataDir: string;
+  /** Optional environment table used for runtime knobs and sandbox adapter selection. */
+  readonly env?: NodeJS.ProcessEnv;
+}
 
 /**
- * Process-wide timer scan loop started and stopped by `serve.ts`.
+ * Create an isolated server runtime instance owning all stateful subsystems behind `start / stop`.
  *
- * Converts due timers into inbox items while letting the runner own every start
- * via its public `wake` entry point (ADR 0012).
+ * Replaces module-level singletons so multiple runtimes and test suites can run independently
+ * in the same process without mutating `process.env` or sharing in-memory state.
  */
-const scanMs = positiveEnv(SCAN_MS_ENV);
+export function createServerRuntime(options: CreateServerRuntimeOptions) {
+  const env = options.env ?? process.env;
+  const paths = createDataPaths(options.dataDir);
+  const store = new SQLiteStore(options.db);
+  const jobs = new JobRegistry();
+  const sandboxes = createSandboxRegistry({ env });
+  const outboxChannels = createOutboxChannels();
+  const mcp = createMcpRuntime(options.db);
+  const authStore = createAuthStore({ db: options.db });
 
-export const timerScheduler = createTimerScheduler({
-  store,
-  wake: (sessionId) => {
-    agentRunner.wake(sessionId);
-  },
-  ...(scanMs === undefined ? {} : { intervalMs: scanMs }),
-});
+  const botRepo = createBotRepository(options.db);
+  const projectRepo = createProjectRepository(options.db);
+  const dictRepo = createDictRepository(options.db);
+  const projectService = createProjectService(projectRepo);
+  const settingsService = createSettingsService({
+    dict: dictRepo,
+    bots: botRepo,
+    mcp,
+  });
+  const resolveSessionDirectories = createSessionDirectoryResolver({
+    bots: botRepo,
+    projects: projectService,
+    paths,
+  });
+  const resolveSessionWorkspace = createWorkspaceService({
+    store,
+    resolveDirectories: resolveSessionDirectories,
+    paths,
+  });
+  const resolveSessionHost = createSessionHostResolver({
+    settings: settingsService,
+    resolveDirectories: resolveSessionDirectories,
+    sandboxes,
+    mcpManager: mcp.manager,
+    paths,
+  });
+
+  const subagentLimit = positiveEnv(env, SUBAGENT_LIMIT_ENV);
+  const subagentTimeoutMs = positiveEnv(env, SUBAGENT_TIMEOUT_ENV);
+
+  const agentRunner = createAgentRunner({
+    store,
+    jobs,
+    timers: store,
+    outbox: store,
+    ...(subagentLimit === undefined ? {} : { subagentLimit }),
+    ...(subagentTimeoutMs === undefined ? {} : { subagentTimeoutMs }),
+    resolveHost: resolveSessionHost,
+  });
+
+  // Deliver job completion notices to the owner inbox and wake idle sessions.
+  jobs.setNoticeAdapter(
+    createJobNoticeAdapter({
+      registry: jobs,
+      notices: agentRunner.notices,
+      store,
+    })
+  );
+
+  const scanMs = positiveEnv(env, SCAN_MS_ENV);
+  const timerScheduler = createTimerScheduler({
+    store,
+    wake: (sessionId) => {
+      agentRunner.wake(sessionId);
+    },
+    ...(scanMs === undefined ? {} : { intervalMs: scanMs }),
+  });
+
+  const outboxDispatcher = createOutboxDispatcher({
+    store,
+    channels: outboxChannels,
+  });
+
+  const botService = createBotService({
+    bots: botRepo,
+    projects: projectRepo,
+    settings: settingsService,
+    store,
+    agentRunner,
+    sandboxes,
+    mcp,
+    paths,
+  });
+
+  let starting: Promise<RunnerStartReport> | undefined;
+  let stopping: Promise<void> | undefined;
+  let stopped = false;
+
+  const start = async (): Promise<RunnerStartReport> => {
+    if (starting !== undefined) {
+      return await starting;
+    }
+
+    stopped = false;
+    stopping = undefined;
+    const run = (async () => {
+      await botService.ensureDefaultBot();
+
+      const startup = await agentRunner.start();
+      if (stopped) {
+        return startup;
+      }
+
+      if (startup.recovered.length > 0) {
+        logger.warn(
+          `[startup] settled ${startup.recovered.length} interrupted session(s)`
+        );
+      }
+      if (startup.woken.length > 0) {
+        logger.warn(
+          `[startup] resumed ${startup.woken.length} queued session(s)`
+        );
+      }
+      for (const failure of startup.failures) {
+        logger.warn("[startup] agent runner recovery failed", failure.error);
+      }
+
+      timerScheduler.start();
+      await outboxDispatcher.start();
+      if (stopped) {
+        return startup;
+      }
+
+      try {
+        await authStore.pruneExpired();
+      } catch (error) {
+        logger.warn("[auth] sign-in session cleanup failed", error);
+      }
+
+      return startup;
+    })();
+
+    starting = run;
+    try {
+      return await run;
+    } catch (error) {
+      if (starting === run) {
+        starting = undefined;
+      }
+      throw error;
+    }
+  };
+
+  const stop = (): Promise<void> => {
+    stopping ??= (async () => {
+      stopped = true;
+      // Wait for an in-flight `start()` before stopping subsystems so timers/outbox never start after stop.
+      if (starting !== undefined) {
+        await Promise.allSettled([starting]);
+      }
+      await Promise.all([timerScheduler.stop(), outboxDispatcher.stop()]);
+      await agentRunner.shutdown();
+      await Promise.all([sandboxes.clear(), mcp.close()]);
+      starting = undefined;
+    })();
+
+    return stopping;
+  };
+
+  return {
+    db: options.db,
+    dataDir: options.dataDir,
+    paths,
+    store,
+    jobs,
+    sandboxes,
+    outboxChannels,
+    outboxDispatcher,
+    timerScheduler,
+    agentRunner,
+    mcp,
+    authStore,
+    botRepo,
+    projectRepo,
+    botService,
+    projectService,
+    settingsService,
+    resolveSessionDirectories,
+    resolveSessionWorkspace,
+    resolveSessionHost,
+    start,
+    stop,
+  };
+}
+
+export type ServerRuntime = ReturnType<typeof createServerRuntime>;

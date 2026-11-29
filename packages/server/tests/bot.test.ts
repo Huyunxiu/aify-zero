@@ -1,55 +1,29 @@
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { createORPCClient } from "@orpc/client";
-import { RPCLink } from "@orpc/client/fetch";
 import { DEFAULT_BOT_ID } from "@workspace/agent-client";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
 import type { AppRouterClient } from "../src/routers/index";
 import type { SQLiteStore } from "../src/storage/sqlite-store";
+import { createTestServer } from "./helpers";
+import type { TestServer } from "./helpers";
 
-const dir = mkdtempSync(path.join(tmpdir(), "aify-bot-router-"));
-process.env.DATABASE_URL = `file:${path.join(dir, "test.db")}`;
-process.env.HOME = dir;
-process.env.AIFY_DATA_DIR = path.join(dir, ".aify-zero");
-
-const API_TOKEN = "test-api-token";
-
+let server: TestServer;
 let client: AppRouterClient;
 let store: SQLiteStore;
 
 describe("bot router", () => {
   beforeAll(async () => {
-    const { migrateDb } = await import("@workspace/db");
-    await migrateDb();
-
-    const { createApp } = await import("../src/app");
-    const app = createApp({ apiToken: () => API_TOKEN });
-
-    const storeModule = await import("../src/storage/sqlite-store");
-    store = new storeModule.SQLiteStore();
-
-    client = createORPCClient(
-      new RPCLink({
-        url: "http://aify.test/api/rpc",
-        headers: { authorization: `Bearer ${API_TOKEN}` },
-        fetch: async (request) => await app.request(request),
-      })
-    );
+    server = await createTestServer("aify-bot-router-");
+    vi.stubEnv("HOME", server.dir);
+    ({ client } = server);
+    ({ store } = server.runtime);
   });
 
   afterAll(async () => {
-    const { closeDb } = await import("@workspace/db");
-    closeDb();
-    rmSync(dir, { recursive: true, force: true });
+    vi.unstubAllEnvs();
+    await server.close();
   });
 
   test("lists Default Bot pinned first alongside created Bots", async () => {
@@ -91,8 +65,7 @@ describe("bot router", () => {
       },
     });
 
-    const { findBotById } = await import("../src/routers/bot/bot.repository");
-    const row = await findBotById(bot.id);
+    const row = await server.runtime.botRepo.findById(bot.id);
 
     expect(updated.envKeys).toStrictEqual(["ADD_ME", "KEEP_ME"]);
     expect(row?.env).toStrictEqual({ KEEP_ME: "new", ADD_ME: "added" });
@@ -292,9 +265,6 @@ describe("bot router", () => {
   });
 
   test("cascades soft-deletion, clears MCP credentials, and preserves files unless deleteFiles is true", async () => {
-    const { mcpCredentialStore, hasMcpTokens } =
-      await import("../src/mcp/credentials");
-
     const { bot: keepFilesBot } = await client.bot.create({
       name: "Keep Files Bot",
       mcp: {
@@ -315,7 +285,7 @@ describe("bot router", () => {
         ],
       },
     });
-    await mcpCredentialStore.write("keep-bot-mcp", "tokens", {
+    await server.runtime.mcp.credentials.write("keep-bot-mcp", "tokens", {
       access_token: "secret",
     });
     await store.saveSession({
@@ -333,7 +303,9 @@ describe("bot router", () => {
     await client.bot.delete({ botId: keepFilesBot.id });
 
     expect(existsSync(keepFilesBot.homeDir)).toBeTruthy();
-    await expect(hasMcpTokens("keep-bot-mcp")).resolves.toBeFalsy();
+    await expect(
+      server.runtime.mcp.credentials.hasTokens("keep-bot-mcp")
+    ).resolves.toBeFalsy();
     await expect(store.getSessionById("keep-bot-s1")).resolves.toBeNull();
 
     const { bot: wipeFilesBot } = await client.bot.create({
@@ -346,8 +318,18 @@ describe("bot router", () => {
   });
 
   test("listSkills deduplicates global skills across multiple global directories", async () => {
-    const aifySkillDir = path.join(dir, ".aify-studio", "skills", "dup-skill");
-    const agentsSkillDir = path.join(dir, ".agents", "skills", "dup-skill");
+    const aifySkillDir = path.join(
+      server.dir,
+      ".aify-studio",
+      "skills",
+      "dup-skill"
+    );
+    const agentsSkillDir = path.join(
+      server.dir,
+      ".agents",
+      "skills",
+      "dup-skill"
+    );
     mkdirSync(aifySkillDir, { recursive: true });
     mkdirSync(agentsSkillDir, { recursive: true });
     writeFileSync(
