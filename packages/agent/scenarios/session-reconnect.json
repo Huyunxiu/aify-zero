@@ -1,0 +1,12 @@
+{
+  "name": "session-reconnect",
+  "models": ["fake-fast"],
+  "rules": [
+    { "when": { "stream": false }, "answer": "A room at night" },
+    {
+      "when": { "stream": true },
+      "answer": "The library at night keeps one reading room open. The desks face the windows, and the lamps above them stay warm. A student copies a page by hand. A guard walks the aisle without a sound. The clock above the door shows eleven. Nobody speaks, and nobody leaves. The city outside is loud, but this room holds its quiet. At midnight the lights dim for a minute, then come back.",
+      "slow": { "firstChunkMs": 300, "chunkMs": 25 }
+    }
+  ]
+}
