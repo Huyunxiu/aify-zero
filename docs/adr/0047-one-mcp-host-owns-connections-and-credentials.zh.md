@@ -1,6 +1,6 @@
 # 连接、凭据与变更对账由一个 MCP 宿主拥有
 
-中文副本。以 `0046-one-mcp-host-owns-connections-and-credentials.md` 为准。
+中文副本。以 `0047-one-mcp-host-owns-connections-and-credentials.md` 为准。
 
 `mcp/` 目录过去有六个浅模块：连接运行时、凭据存储、凭据清理规则、OAuth provider 工厂、
 回调处理器、校验规则。四个调用方必须自己维持它们的顺序：用户设置、Bot 服务、Bot 删除、

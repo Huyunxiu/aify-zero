@@ -1,6 +1,6 @@
 # Server 运行时与数据库组装根
 
-> 部分被 [ADR-0046](0046-one-mcp-host-owns-connections-and-credentials.zh.md) 取代：MCP 宿主现在是 `McpHost`。
+> 部分被 [ADR-0047](0047-one-mcp-host-owns-connections-and-credentials.zh.md) 取代：MCP 宿主现在是 `McpHost`。
 
 > 中文副本。以 `0045-server-runtime-composition-root.md` 为准。
 

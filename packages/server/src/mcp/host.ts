@@ -137,7 +137,7 @@ function assertUniqueServers(servers: readonly McpServerConfig[]): void {
   }
 }
 
-/** Create an isolated MCP host bound to an explicit database handle (ADR-0001, ADR-0046). */
+/** Create an isolated MCP host bound to an explicit database handle (ADR-0001, ADR-0047). */
 export function createMcpHost(options: CreateMcpHostOptions): McpHost {
   const credentials = new SqliteMcpCredentialStore(options.db);
   const flows = new McpAuthorizationFlows();
