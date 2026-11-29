@@ -4,15 +4,14 @@ import type { AgentUserTurn } from "@workspace/agent-client";
 import type { ModelRef } from "@workspace/shared/model";
 import z from "zod";
 
-import { ApiError, ErrorMap } from "../../errors";
+import { ErrorMap } from "../../errors";
 import { publicProcedure } from "../../index";
 import type { ServerRuntime } from "../../runtime";
-import { acceptedEffort, requestedEffort } from "../../session/model-rules";
 import { inboxItemIdSchema } from "./session.schema";
 
 /** Create session Inbox procedures bound to one server runtime. */
 export function createSessionInboxProcedures(runtime: ServerRuntime) {
-  const { store, agentRunner, settingsService } = runtime;
+  const { store, sessionHost } = runtime;
 
   /** List queued Inbox Items for one session. */
   const listInboxItems = publicProcedure
@@ -23,7 +22,7 @@ export function createSessionInboxProcedures(runtime: ServerRuntime) {
     }));
 
   /**
-   * Enqueue one Inbox Item with idempotent `(sessionId, dedupeKey)` semantics.
+   * Enqueue one Inbox Item through the shared Session Host admission rules.
    */
   const enqueueInboxItem = publicProcedure
     .route({ method: "POST", path: "/sessions/{sessionId}/inbox" })
@@ -31,6 +30,7 @@ export function createSessionInboxProcedures(runtime: ServerRuntime) {
       SESSION_NOT_FOUND: ErrorMap.SESSION_NOT_FOUND,
       MODEL_NOT_FOUND: ErrorMap.MODEL_NOT_FOUND,
       PROVIDER_KEY_MISSING: ErrorMap.PROVIDER_KEY_MISSING,
+      MODEL_UNSUPPORTED_INPUT: ErrorMap.MODEL_UNSUPPORTED_INPUT,
     })
     .input(
       type<{
@@ -40,41 +40,23 @@ export function createSessionInboxProcedures(runtime: ServerRuntime) {
         turn: AgentUserTurn;
         model: ModelRef;
         modelEffort?: string;
+        /** Accepted on the wire for client compatibility; existing sessions keep their own binding. */
         projectId?: string;
       }>()
     )
-    .handler(async ({ input }) => {
-      const session = await store.getSessionById(input.sessionId);
-      if (!session) {
-        throw new ApiError("SESSION_NOT_FOUND", {
-          data: { sessionId: input.sessionId },
-        });
-      }
-
-      const configured = await settingsService.findConfiguredModel(input.model);
-      if (!configured) {
-        throw new ApiError("MODEL_NOT_FOUND", { data: input.model });
-      }
-
-      const effort = acceptedEffort(
-        configured,
-        requestedEffort(input.modelEffort)
-      );
-      const projectId = session.projectId ?? input.projectId ?? undefined;
-
-      // Enqueueing is delivery; AgentRunner starts the run when the session is idle.
-      const item = await agentRunner.enqueue({
-        sessionId: input.sessionId,
-        dedupeKey: input.dedupeKey,
-        turn: input.turn,
-        model: input.model,
-        ...(effort === undefined ? {} : { effort }),
-        mode: input.mode,
-        ...(projectId === undefined ? {} : { projectId }),
-      });
-
-      return { item };
-    });
+    .handler(
+      async ({ input }) =>
+        await sessionHost.enqueueInboxItem({
+          sessionId: input.sessionId,
+          dedupeKey: input.dedupeKey,
+          mode: input.mode,
+          turn: input.turn,
+          model: input.model,
+          ...(input.modelEffort === undefined
+            ? {}
+            : { modelEffort: input.modelEffort }),
+        })
+    );
 
   /** Remove one Inbox Item by id. */
   const cancelInboxItem = publicProcedure

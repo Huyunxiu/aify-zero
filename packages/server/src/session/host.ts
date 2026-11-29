@@ -1,0 +1,535 @@
+import {
+  acceptsInput,
+  AgentRunnerError,
+  inputKindOf,
+  NothingToCompactError,
+  TEXT_ONLY_INPUT_KINDS,
+} from "@workspace/agent";
+import type {
+  AgentRunner,
+  AgentToolSet,
+  CreateSessionInput,
+  EnqueueInput,
+  InboxMode,
+  ResumeInput,
+  RunnerStartReport,
+  RunStart,
+  StopOptions,
+} from "@workspace/agent";
+import { DEFAULT_BOT_ID } from "@workspace/agent-client";
+import type {
+  AgentTurn,
+  AgentUserTurn,
+  ApprovalPolicy,
+  InboxItem,
+  SessionCursor,
+  SessionStreamEvent,
+  TextStreamToolApprovalResponseEvent,
+} from "@workspace/agent-client";
+import { ModelEffort } from "@workspace/shared/constants";
+import { logger as defaultLogger } from "@workspace/shared/logger";
+import type { ModelRef } from "@workspace/shared/model";
+
+import { ApiError } from "../errors";
+import type { NormalizedBot } from "../routers/bot/bot.service";
+import type { ConfiguredModel } from "../routers/settings/settings.schema";
+
+export interface SessionHostRunner {
+  start(): Promise<RunnerStartReport>;
+  shutdown(): Promise<void>;
+  createSession(input: CreateSessionInput): Promise<void>;
+  enqueue(input: EnqueueInput): Promise<InboxItem>;
+  resume(input: ResumeInput): Promise<RunStart>;
+  wakeAfterPause(sessionId: string): void;
+  stop(sessionId: string, options?: StopOptions): Promise<{ aborted: boolean }>;
+  fork(sessionId: string, messageId?: string): Promise<{ sessionId: string }>;
+  compact(
+    sessionId: string,
+    input: { model: ModelRef; effort?: ModelEffort }
+  ): Promise<{ activeStreamId: string }>;
+  delete(
+    sessionId: string
+  ): Promise<{ removed: boolean; sessionIds: string[] }>;
+  subscribe(
+    sessionId: string,
+    cursor?: SessionCursor
+  ): ReadableStream<SessionStreamEvent<AgentToolSet>>;
+  isSessionBusy(sessionId: string): boolean;
+}
+
+export interface SessionHostStore {
+  getSessionById(sessionId: string): Promise<{
+    botId: string;
+    projectId: string | null;
+    approvalPolicy: ApprovalPolicy;
+  } | null>;
+  findSessionRow(sessionId: string): Promise<{ deletedAt: Date | null } | null>;
+  updateSessionById(sessionId: string, title: string): Promise<number>;
+  setSessionApprovalPolicy(
+    sessionId: string,
+    policy: ApprovalPolicy
+  ): Promise<number>;
+  markSessionRead(sessionId: string): Promise<number>;
+}
+
+export interface SessionSandboxPort {
+  release(sessionId: string): Promise<void>;
+  clear(): Promise<void>;
+}
+
+export interface SessionHostDependencies {
+  runner: Pick<AgentRunner, keyof SessionHostRunner>;
+  store: SessionHostStore;
+  sandboxes: SessionSandboxPort;
+  findConfiguredModel: (ref: ModelRef) => Promise<ConfiguredModel | undefined>;
+  resolveBotForRun: (
+    botId?: string
+  ) => Promise<
+    Pick<NormalizedBot, "id" | "defaultProjectId" | "defaultApprovalPolicy">
+  >;
+  findProjectById: (id: string) => Promise<{ id: string } | null>;
+  logger?: { warn(message: string, error?: unknown): void };
+}
+
+export interface CreateAndSendSessionInput {
+  sessionId: string;
+  turns: AgentTurn<AgentToolSet>[];
+  approvals?: TextStreamToolApprovalResponseEvent[];
+  model: ModelRef;
+  modelEffort?: string;
+  botId?: string;
+  /** `null` explicitly detaches any project; `undefined` inherits the Bot default. */
+  projectId?: string | null;
+  inboxId?: string;
+  /** Applied only when creating a new row; existing rows keep their own policy. */
+  approvalPolicy?: ApprovalPolicy;
+}
+
+export interface EnqueueSessionInboxInput {
+  sessionId: string;
+  dedupeKey: string;
+  mode: InboxMode;
+  turn: AgentUserTurn;
+  model: ModelRef;
+  modelEffort?: string;
+}
+
+export interface SessionHost {
+  start(): Promise<RunnerStartReport>;
+  shutdown(): Promise<void>;
+  createSession(input: CreateAndSendSessionInput): Promise<{ accepted: true }>;
+  enqueueInboxItem(
+    input: EnqueueSessionInboxInput
+  ): Promise<{ item: InboxItem }>;
+  resumeSession(sessionId: string): { accepted: true };
+  stopSession(
+    sessionId: string,
+    options?: { keepSubagents?: boolean }
+  ): Promise<{ aborted: boolean }>;
+  forkSession(
+    sessionId: string,
+    messageId?: string
+  ): Promise<{ sessionId: string }>;
+  compactSession(
+    sessionId: string,
+    model: ModelRef
+  ): Promise<{ activeStreamId: string }>;
+  deleteSession(sessionId: string): Promise<{
+    sessionId: string;
+    removed: boolean;
+    sessionIds: string[];
+  }>;
+  subscribeEvents(
+    sessionId: string,
+    since?: SessionCursor
+  ): Promise<ReadableStream<SessionStreamEvent<AgentToolSet>>>;
+  renameSession(
+    sessionId: string,
+    title: string
+  ): Promise<{ sessionId: string; title: string; updated: number }>;
+  setApprovalPolicy(
+    sessionId: string,
+    approvalPolicy: ApprovalPolicy
+  ): Promise<{ sessionId: string; approvalPolicy: ApprovalPolicy }>;
+  markSessionRead(
+    sessionId: string
+  ): Promise<{ sessionId: string; updated: number }>;
+  isSessionBusy(sessionId: string): boolean;
+}
+
+/**
+ * Reasoning effort accepted by a model.
+ *
+ * Effort is a preference rather than content: when the model explicitly disables
+ * reasoning, drop the value instead of failing the turn because the client may
+ * carry a prior selection. Omitted `reasoning` counts as supported.
+ */
+export function acceptedEffort(
+  configured: ConfiguredModel,
+  effort: ModelEffort | undefined
+): ModelEffort | undefined {
+  return configured.model.reasoning === false ? undefined : effort;
+}
+
+/** Accept a client effort string only when it names a known effort tier. */
+function requestedEffort(value: string | undefined): ModelEffort | undefined {
+  return Object.values(ModelEffort).includes(value as ModelEffort)
+    ? (value as ModelEffort)
+    : undefined;
+}
+
+/** First Input Kind in a user turn that the selected model refuses to accept. */
+function unsupportedInput(
+  configured: ConfiguredModel,
+  turn: AgentUserTurn
+): string | undefined {
+  const accepted = configured.model.modalities?.input ?? TEXT_ONLY_INPUT_KINDS;
+  for (const step of turn.content) {
+    for (const part of step.content) {
+      if (part.type !== "file") {
+        continue;
+      }
+      if (!acceptsInput(accepted, part.mediaType)) {
+        return inputKindOf(part.mediaType);
+      }
+    }
+  }
+  return undefined;
+}
+
+/** Translate runner domain errors into transport ApiErrors; rethrow others untouched. */
+function toApiError(error: unknown): never {
+  if (error instanceof AgentRunnerError) {
+    switch (error.code) {
+      case "SESSION_NOT_FOUND": {
+        throw new ApiError("SESSION_NOT_FOUND", {
+          data: { sessionId: error.data?.sessionId ?? "" },
+        });
+      }
+      case "SESSION_BUSY": {
+        throw new ApiError("SESSION_BUSY", {
+          data: {
+            sessionId: error.data?.sessionId ?? "",
+            reason: error.data?.reason as
+              | "running"
+              | "wait_review"
+              | "compacting"
+              | undefined,
+          },
+        });
+      }
+      case "SESSION_NOT_RUNNABLE": {
+        throw new ApiError("SESSION_NOT_RUNNABLE", {
+          data: {
+            sessionId: error.data?.sessionId ?? "",
+            kind: error.data?.kind === "subagent" ? "subagent" : "main",
+          },
+        });
+      }
+      case "MESSAGE_NOT_FOUND": {
+        throw new ApiError("MESSAGE_NOT_FOUND", {
+          data: {
+            sessionId: error.data?.sessionId ?? "",
+            ...(error.data?.messageId
+              ? { messageId: error.data.messageId }
+              : {}),
+          },
+        });
+      }
+      case "NOTHING_TO_FORK": {
+        throw new ApiError("NOTHING_TO_FORK");
+      }
+      default: {
+        throw error;
+      }
+    }
+  }
+
+  if (error instanceof NothingToCompactError) {
+    throw new ApiError("NOTHING_TO_COMPACT");
+  }
+
+  throw error;
+}
+
+/**
+ * Create the server-side Session Host between transport routers and `AgentRunner` + Sandbox registry.
+ *
+ * Centralizes Model Ref and Input Kind admission, runner error translation, subtree
+ * Sandbox release on Delete Session, shutdown cleanup, and atomic deleted-session guards.
+ */
+export function createSessionHost(deps: SessionHostDependencies): SessionHost {
+  const {
+    runner,
+    store,
+    sandboxes,
+    findConfiguredModel: lookupModel,
+    resolveBotForRun: lookupBot,
+    findProjectById: lookupProject,
+    logger = defaultLogger,
+  } = deps;
+
+  async function resolveModel(
+    model: ModelRef,
+    modelEffort?: string
+  ): Promise<{ configured: ConfiguredModel; effort: ModelEffort | undefined }> {
+    const configured = await lookupModel(model);
+    if (!configured) {
+      throw new ApiError("MODEL_NOT_FOUND", { data: model });
+    }
+    return {
+      configured,
+      effort: acceptedEffort(configured, requestedEffort(modelEffort)),
+    };
+  }
+
+  function assertSupportedInput(
+    configured: ConfiguredModel,
+    turn: AgentUserTurn
+  ): void {
+    const unsupported = unsupportedInput(configured, turn);
+    if (unsupported) {
+      throw new ApiError("MODEL_UNSUPPORTED_INPUT", {
+        data: { kind: unsupported },
+      });
+    }
+  }
+
+  return {
+    async start() {
+      return await runner.start();
+    },
+
+    async shutdown() {
+      // Drain active runs before clearing sandboxes so live turns finish cleanly.
+      await runner.shutdown();
+      await sandboxes.clear();
+    },
+
+    async createSession(input) {
+      const {
+        sessionId,
+        turns,
+        approvals,
+        model,
+        modelEffort,
+        projectId,
+        inboxId,
+      } = input;
+
+      const { configured, effort } = await resolveModel(model, modelEffort);
+
+      // Approval resumption answers held tool calls without creating a new user turn.
+      if (approvals?.length) {
+        try {
+          await runner.resume({
+            sessionId,
+            approvals,
+            model,
+            ...(effort === undefined ? {} : { effort }),
+          });
+        } catch (error) {
+          toApiError(error);
+        }
+
+        return { accepted: true };
+      }
+
+      const lastTurn = turns.at(-1);
+      if (!lastTurn) {
+        throw new Error("no message.");
+      }
+
+      assertSupportedInput(configured, lastTurn as AgentUserTurn);
+
+      const existingRow = await store.getSessionById(sessionId);
+      const hasActiveRow = existingRow !== null;
+      const bot = await lookupBot(
+        hasActiveRow ? existingRow.botId : (input.botId ?? DEFAULT_BOT_ID)
+      );
+
+      const effectiveProjectId = hasActiveRow
+        ? (existingRow.projectId ?? undefined)
+        : projectId === null
+          ? undefined
+          : (projectId ?? bot.defaultProjectId ?? undefined);
+      if (!hasActiveRow && effectiveProjectId !== undefined) {
+        const project = await lookupProject(effectiveProjectId);
+        if (!project) {
+          throw new ApiError("PROJECT_NOT_FOUND", {
+            data: { projectId: effectiveProjectId },
+          });
+        }
+      }
+      const effectiveApprovalPolicy = hasActiveRow
+        ? existingRow.approvalPolicy
+        : (input.approvalPolicy ?? bot.defaultApprovalPolicy);
+
+      // Persist the session row first (idempotent); soft-deleted rows still fail with SESSION_NOT_FOUND (ADR 0022).
+      try {
+        await runner.createSession({
+          sessionId,
+          botId: bot.id,
+          ...(effectiveProjectId === undefined
+            ? {}
+            : { projectId: effectiveProjectId }),
+          approvalPolicy: effectiveApprovalPolicy,
+        });
+      } catch (error) {
+        toApiError(error);
+      }
+
+      if (inboxId) {
+        // The item was already written to the inbox; only clear pause and wake the queue.
+        runner.wakeAfterPause(sessionId);
+      } else {
+        try {
+          await runner.enqueue({
+            sessionId,
+            // Client-generated turn id acts as dedupeKey so retries do not duplicate.
+            dedupeKey: lastTurn.id,
+            turn: lastTurn as AgentUserTurn,
+            model,
+            ...(effort === undefined ? {} : { effort }),
+            ...(effectiveProjectId === undefined
+              ? {}
+              : { projectId: effectiveProjectId }),
+            mode: "followup",
+          });
+        } catch (error) {
+          toApiError(error);
+        }
+      }
+
+      return { accepted: true };
+    },
+
+    async enqueueInboxItem(input) {
+      const { configured, effort } = await resolveModel(
+        input.model,
+        input.modelEffort
+      );
+      assertSupportedInput(configured, input.turn);
+
+      const session = await store.getSessionById(input.sessionId);
+      if (!session) {
+        throw new ApiError("SESSION_NOT_FOUND", {
+          data: { sessionId: input.sessionId },
+        });
+      }
+
+      // Existing sessions keep their own project binding rather than re-attaching from input (ADR 0032).
+      const projectId = session.projectId ?? undefined;
+
+      try {
+        const item = await runner.enqueue({
+          sessionId: input.sessionId,
+          dedupeKey: input.dedupeKey,
+          turn: input.turn,
+          model: input.model,
+          ...(effort === undefined ? {} : { effort }),
+          mode: input.mode,
+          ...(projectId === undefined ? {} : { projectId }),
+        });
+
+        return { item };
+      } catch (error) {
+        toApiError(error);
+      }
+    },
+
+    resumeSession(sessionId) {
+      runner.wakeAfterPause(sessionId);
+      return { accepted: true };
+    },
+
+    async stopSession(sessionId, options) {
+      return await runner.stop(sessionId, {
+        subagents: options?.keepSubagents === true ? "keep" : "stop",
+      });
+    },
+
+    async forkSession(sessionId, messageId) {
+      try {
+        return await runner.fork(sessionId, messageId);
+      } catch (error) {
+        toApiError(error);
+      }
+    },
+
+    async compactSession(sessionId, model) {
+      // Check model and key availability upfront before `runner.compact` opens a stream.
+      await resolveModel(model);
+
+      try {
+        return await runner.compact(sessionId, { model });
+      } catch (error) {
+        toApiError(error);
+      }
+    },
+
+    async deleteSession(sessionId) {
+      let result: { removed: boolean; sessionIds: string[] };
+      try {
+        result = await runner.delete(sessionId);
+      } catch (error) {
+        toApiError(error);
+      }
+
+      if (result.removed) {
+        for (const id of result.sessionIds) {
+          // Only the host knows about sandbox handles; log release failures so committed deletion stays intact.
+          await sandboxes.release(id).catch((error: unknown) => {
+            logger.warn("[session] failed to release the sandbox", error);
+          });
+        }
+      }
+
+      return {
+        sessionId,
+        removed: result.removed,
+        sessionIds: result.sessionIds,
+      };
+    },
+
+    async subscribeEvents(sessionId, since) {
+      // Soft-deleted sessions must not open an idle event stream; brand-new unpersisted sessions may subscribe first (ADR 0022).
+      const row = await store.findSessionRow(sessionId);
+      if (row !== null && row.deletedAt !== null) {
+        throw new ApiError("SESSION_NOT_FOUND", { data: { sessionId } });
+      }
+
+      return runner.subscribe(sessionId, since);
+    },
+
+    async renameSession(sessionId, title) {
+      const updated = await store.updateSessionById(sessionId, title);
+      if (updated === 0) {
+        throw new ApiError("SESSION_NOT_FOUND", { data: { sessionId } });
+      }
+
+      return { sessionId, title, updated };
+    },
+
+    async setApprovalPolicy(sessionId, approvalPolicy) {
+      const updated = await store.setSessionApprovalPolicy(
+        sessionId,
+        approvalPolicy
+      );
+      if (updated === 0) {
+        throw new ApiError("SESSION_NOT_FOUND", { data: { sessionId } });
+      }
+
+      return { sessionId, approvalPolicy };
+    },
+
+    async markSessionRead(sessionId) {
+      const updated = await store.markSessionRead(sessionId);
+      return { sessionId, updated };
+    },
+
+    isSessionBusy(sessionId) {
+      return runner.isSessionBusy(sessionId);
+    },
+  };
+}

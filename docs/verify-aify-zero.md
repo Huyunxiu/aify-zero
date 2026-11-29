@@ -1,0 +1,164 @@
+# Verify Aify Zero
+
+Use this page for an acceptance pass, a product regression check, or before merging a change
+to a user-facing surface.
+
+One live scene, one feature map, one place for proof. The automated suites prove parts; this
+guide proves the running app, through the surface a person touches.
+
+The primary surface is the web app: a React shell in a browser against the real API server.
+Secondary surfaces are the desktop shell (the same web build inside Electron) and the API
+(`/api/rpc/...`, `/health`). This guide drives the web app.
+
+This file is the entry point that `/setup-verify` reads. The name `docs/verify-<app>.md` is
+the detection rule; keep it.
+
+## Launch
+
+From the repository root:
+
+```bash
+CI=true vp install --frozen-lockfile
+vp run doctor                       # native packages and the Playwright browser
+vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario edit-then-answer
+```
+
+The scene helper starts, and holds, all of this:
+
+- a temporary `HOME`, database, and project under `.e2e/runs/<stamp>/`;
+- one fake provider process, chosen by `--scenario`;
+- the real API process on a free port;
+- the Vite dev server on a free port;
+- one seeded provider `Fake` with the model `fake-fast`.
+
+Wait for this line. It is the readiness signal:
+
+```
+[verify] ready
+```
+
+The helper also writes `.e2e/verify/current.json` and prints four facts:
+
+```
+[verify] scenario=<name>
+[verify] runDir=<...>/.e2e/runs/<stamp>
+[verify] login=http://127.0.0.1:<web-port>/?token=<token>
+[verify] api=http://127.0.0.1:<port>
+```
+
+Open `login` in a browser to sign in. The link sets the session cookie; the API prints the
+same link at startup as `[auth] sign in:`.
+
+The scene clears `AIFY_DATA_DIR` and overrides `HOME`, so it never reads or writes the real
+`~/.aify-zero` data. Do not point a scene at real data by exporting that variable back.
+
+### Scenarios
+
+One scene keeps one script for its whole life. Pick the script that the feature needs.
+
+| Scenario           | What the fake model does                                      | Feature that needs it |
+| ------------------ | ------------------------------------------------------------- | --------------------- |
+| `edit-then-answer` | edits `notes.md`, then answers                                | approvals, settings   |
+| `session-delete`   | titles the first two sessions `Session one` and `Session two` | session lifecycle     |
+| `slow-answer`      | waits 3 s before the first chunk                              | composer and queue    |
+| `subagent`         | starts one delegation, reports 1.5 s later                    | subagent view         |
+| `job-notice`       | runs `sleep 5; echo done` in the background                   | background jobs       |
+| `timer`            | sets a 60 s follow-up                                         | timers                |
+
+The scripts live in `packages/agent/scenarios/`. `--scenario` names a file there without
+`.json`.
+
+## Doctor
+
+```bash
+vp exec tsx docs/verify-aify-zero/scripts/doctor.ts
+```
+
+It reads `.e2e/verify/current.json` and checks, in this order:
+
+1. the recorded scene process is alive;
+2. `GET /health` with the recorded token answers `200`;
+3. `GET /health` with no token answers `401`;
+4. the web origin answers `200`;
+5. the Sign-in Link answers `200`;
+6. `.e2e/verify/evidence/` is writable.
+
+Any failure exits non-zero with the log path. Run the doctor after every failure, before
+blaming the app: a dead scene, a stale link, or a wrong port explains most red passes.
+
+## Drive
+
+Automated feature pass:
+
+```bash
+vp exec tsx docs/verify-aify-zero/scripts/drive.ts --feature session-lifecycle
+```
+
+It needs the scene that the feature names (`session-delete` for this one) and stops with the
+exact `scene.ts` command when the scene runs another script. It drives headless Chromium,
+writes one screenshot per state, and checks the persisted side effect through the API.
+
+Manual pass: open the Sign-in Link and follow the feature file. Each file holds four
+sections: sub-features, how to get there as a person, how to drive it, and gotchas.
+
+Feature files live in `docs/verify-aify-zero/features/`. Start at [features/README.md](verify-aify-zero/features/README.md).
+
+Stable selectors, shared by both passes:
+
+| Surface         | Selector                                                         |
+| --------------- | ---------------------------------------------------------------- |
+| Composer        | `getByRole("textbox", { name: "What would you like to know?" })` |
+| Send            | `getByRole("button", { name: "Send" })`                          |
+| Stop            | `getByRole("button", { name: "Stop" })` (aria-label, no text)    |
+| New Session     | `getByText("New Session", { exact: true })`                      |
+| Session row     | `getByRole("button", { name: /<title>/ })`                       |
+| Delete menu     | `getByRole("menuitem", { name: "Delete" })`                      |
+| Empty state     | `getByText("Start a session", { exact: true })`                  |
+| Settled turn    | `getByText("Finished", { exact: true })`                         |
+| Approval policy | `getByRole("button", { name: "Edit", exact: true })`             |
+
+## Evidence
+
+Proof goes to `.e2e/verify/evidence/<stamp>/`:
+
+- one PNG per named state (`01-home.png`, `03-finished.png`, `05-deleted.png`, ...);
+- `drive.log`: every step, the session id, and the API check result;
+- `console.log`: the browser console errors and page errors of the pass.
+
+A screenshot proves what a person saw. A pass also needs the side effect: the file on disk,
+the reload that keeps the row gone, the API that refuses the deleted id. Name both in the
+issue that asked for the change.
+
+Scene logs stay in `.e2e/runs/<stamp>/logs/api.log` and `web.log`. A failed scene keeps them
+automatically.
+
+## Cleanup
+
+```bash
+vp exec tsx docs/verify-aify-zero/scripts/scene.ts stop
+```
+
+The helper signals the recorded process; the scene stops its API, web, and fake provider
+children, and keeps `.e2e/runs/<stamp>` for evidence. It removes `.e2e/verify/current.json` only
+after the process is gone.
+
+- Stop the recorded pid only. Never kill by process name: the Vite child belongs to the
+  scene, and another checkout can hold a dev server too.
+- Never delete `.e2e/verify/evidence/`.
+- A stale state file with a dead pid is removed by `stop` on the next call.
+
+## Isolation
+
+Two scenes can run at once: the helper takes free ports and keeps one `HOME`, database, and
+project per scene. The helper records only the newest scene in `.e2e/verify/current.json`, so an
+automated pass drives one scene at a time. For a second scene, copy `current.json` aside and
+point the script at it, or run the two passes one after the other.
+
+## Adding a feature
+
+Add a file under `docs/verify-aify-zero/features/` with the four sections and one row in the index. Name the
+scenario and the automated check when one exists. An entry that no longer opens is a doc
+bug: fix it or delete it.
+
+When a live pass finds a broken behavior, report it as a product regression. Do not edit the
+guide to hide it, and do not edit product code from this guide.

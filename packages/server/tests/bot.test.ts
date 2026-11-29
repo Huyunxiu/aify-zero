@@ -4,6 +4,7 @@ import path from "node:path";
 import { DEFAULT_BOT_ID } from "@workspace/agent-client";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
+import { ApiError } from "../src/errors";
 import { SqliteMcpCredentialStore } from "../src/mcp/credentials";
 import type { AppRouterClient } from "../src/routers/index";
 import type { SQLiteStore } from "../src/storage/sqlite-store";
@@ -263,6 +264,35 @@ describe("bot router", () => {
     expect(fetched.bot.id).toBe(bot.id);
     const sessionRow = await store.getSessionById("busy-bot-s1");
     expect(sessionRow?.id).toBe("busy-bot-s1");
+  });
+
+  test("reports the Bot busy when a session turns busy after the pre-check", async () => {
+    const { bot } = await client.bot.create({ name: "Race Bot" });
+    await store.saveSession({
+      id: "race-bot-s1",
+      botId: bot.id,
+      title: "Idle at the pre-check",
+      metadata: {},
+      status: "done",
+    });
+
+    // The row is idle when the pre-check runs; the delete then loses the race.
+    const deleteSession = vi
+      .spyOn(server.runtime.sessionHost, "deleteSession")
+      .mockRejectedValueOnce(
+        new ApiError("SESSION_BUSY", {
+          data: { sessionId: "race-bot-s1", reason: "running" },
+        })
+      );
+
+    try {
+      await expect(client.bot.delete({ botId: bot.id })).rejects.toMatchObject({
+        code: "BOT_BUSY",
+        data: { botId: bot.id, sessionId: "race-bot-s1" },
+      });
+    } finally {
+      deleteSession.mockRestore();
+    }
   });
 
   test("cascades soft-deletion, clears MCP credentials, and preserves files unless deleteFiles is true", async () => {

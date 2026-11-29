@@ -22,7 +22,7 @@ import type { SettingsService } from "../routers/settings/settings.service";
 import type { SandboxRegistry } from "../sandbox/registry";
 import { createBotContextSource, createBotSkillSource } from "./directories";
 import type { SessionDirectoryResolver } from "./directories";
-import { acceptedEffort } from "./model-rules";
+import { acceptedEffort } from "./host";
 import {
   createModelTargetResolver,
   modelContextWindows,

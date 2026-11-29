@@ -14,7 +14,7 @@ import { parseBotMcpConfig } from "./mcp/effective";
 import { createMcpHost } from "./mcp/host";
 import { createOutboxChannels, createOutboxDispatcher } from "./outbox";
 import { createBotRepository } from "./routers/bot/bot.repository";
-import { createBotService } from "./routers/bot/bot.service";
+import { createBotService, resolveBotForRun } from "./routers/bot/bot.service";
 import { createDictRepository } from "./routers/dict/dict.repository";
 import { createProjectRepository } from "./routers/project/project.repository";
 import { createProjectService } from "./routers/project/project.service";
@@ -23,6 +23,7 @@ import { createWorkspaceService } from "./routers/workspace/workspace.service";
 import { createSandboxRegistry } from "./sandbox/registry";
 import { createSessionHostResolver } from "./session/agent";
 import { createSessionDirectoryResolver } from "./session/directories";
+import { createSessionHost } from "./session/host";
 import { SQLiteStore } from "./storage/sqlite-store";
 
 const SCAN_MS_ENV = "AIFY_TIMER_SCAN_MS";
@@ -135,13 +136,21 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     channels: outboxChannels,
   });
 
+  const sessionHost = createSessionHost({
+    runner: agentRunner,
+    store,
+    sandboxes,
+    findConfiguredModel: (ref) => settingsService.findConfiguredModel(ref),
+    resolveBotForRun: (botId) => resolveBotForRun(botRepo, botId),
+    findProjectById: (id) => projectRepo.findById(id),
+  });
+
   const botService = createBotService({
     bots: botRepo,
     projects: projectRepo,
     settings: settingsService,
     store,
-    agentRunner,
-    sandboxes,
+    sessionHost,
     mcpHost,
     paths,
   });
@@ -160,7 +169,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     const run = (async () => {
       await botService.ensureDefaultBot();
 
-      const startup = await agentRunner.start();
+      const startup = await sessionHost.start();
       if (stopped) {
         return startup;
       }
@@ -213,8 +222,13 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
         await Promise.allSettled([starting]);
       }
       await Promise.all([timerScheduler.stop(), outboxDispatcher.stop()]);
-      await agentRunner.shutdown();
-      await Promise.all([sandboxes.clear(), mcpHost.close()]);
+      // Close the MCP servers even when the drain or the sandbox clear fails.
+      // One teardown failure must not leak the other resources.
+      try {
+        await sessionHost.shutdown();
+      } finally {
+        await mcpHost.close();
+      }
       starting = undefined;
     })();
 
@@ -232,6 +246,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     outboxDispatcher,
     timerScheduler,
     agentRunner,
+    sessionHost,
     mcpHost,
     authStore,
     botRepo,

@@ -2,8 +2,7 @@ import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
 import { resolve, sep } from "node:path";
 
-import { AgentRunnerError } from "@workspace/agent";
-import type { AgentRunner, McpServerConfig } from "@workspace/agent";
+import type { McpServerConfig } from "@workspace/agent";
 import type {
   BotCompactionOverride,
   BotDetail,
@@ -31,7 +30,6 @@ import { SKILL_DIRS, SkillManager } from "@workspace/agent/skill";
 import type { SkillInfo } from "@workspace/agent/skill";
 import type { BotModel } from "@workspace/db";
 import type { ModelEffort } from "@workspace/shared/constants";
-import { logger } from "@workspace/shared/logger";
 import type { ModelRef } from "@workspace/shared/model";
 
 import type { DataPaths } from "../../config";
@@ -42,7 +40,7 @@ import {
   resolveBotStdioServer,
 } from "../../mcp/effective";
 import type { McpHost } from "../../mcp/host";
-import type { SandboxRegistry } from "../../sandbox/registry";
+import type { SessionHost } from "../../session/host";
 import type { SQLiteStore } from "../../storage/sqlite-store";
 import type { ProjectRepository } from "../project/project.repository";
 import type { SettingsService } from "../settings/settings.service";
@@ -231,8 +229,7 @@ export interface BotServiceDeps {
   readonly projects: ProjectRepository;
   readonly settings: SettingsService;
   readonly store: Pick<SQLiteStore, "listSessionsByBotId">;
-  readonly agentRunner: Pick<AgentRunner, "isSessionBusy" | "delete">;
-  readonly sandboxes: SandboxRegistry;
+  readonly sessionHost: Pick<SessionHost, "isSessionBusy" | "deleteSession">;
   readonly mcpHost: McpHost;
   readonly paths: DataPaths;
 }
@@ -435,9 +432,11 @@ export function createBotService(deps: BotServiceDeps) {
     const bot = normalizeBotRow(row);
     const sessions = await deps.store.listSessionsByBotId(botId);
 
+    // Reject upfront when any session is running or waiting review (ADR 0032),
+    // before deleting any sibling row; `deleteSession` catches races started afterward.
     for (const session of sessions) {
       if (
-        deps.agentRunner.isSessionBusy(session.id) ||
+        deps.sessionHost.isSessionBusy(session.id) ||
         session.activeStreamId !== null ||
         session.status === "running" ||
         session.status === "wait_review"
@@ -460,18 +459,12 @@ export function createBotService(deps: BotServiceDeps) {
       }
 
       try {
-        const result = await deps.agentRunner.delete(session.id);
+        const result = await deps.sessionHost.deleteSession(session.id);
         for (const id of result.sessionIds) {
           deletedSessionIds.add(id);
-          await deps.sandboxes.release(id).catch((error: unknown) => {
-            logger.warn("[bot] failed to release session sandbox", error);
-          });
         }
       } catch (error) {
-        if (
-          error instanceof AgentRunnerError &&
-          error.code === "SESSION_BUSY"
-        ) {
+        if (error instanceof ApiError && error.code === "SESSION_BUSY") {
           throw new ApiError("BOT_BUSY", {
             data: { botId, sessionId: session.id },
           });

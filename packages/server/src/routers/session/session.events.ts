@@ -2,13 +2,13 @@ import { streamToEventIterator } from "@orpc/server";
 import { parseSessionCursor } from "@workspace/agent-client";
 import z from "zod";
 
-import { ApiError, ErrorMap } from "../../errors";
+import { ErrorMap } from "../../errors";
 import { publicProcedure } from "../../index";
 import type { ServerRuntime } from "../../runtime";
 
 /** Create session event streaming procedure bound to one server runtime. */
 export function createSessionEventProcedures(runtime: ServerRuntime) {
-  const { store, agentRunner } = runtime;
+  const { sessionHost } = runtime;
 
   /**
    * Stream upcoming session events across consecutive runs on one session.
@@ -27,16 +27,8 @@ export function createSessionEventProcedures(runtime: ServerRuntime) {
     )
     .handler(async ({ input }) => {
       const since = input.since ? parseSessionCursor(input.since) : undefined;
-
-      const row = await store.findSessionRow(input.sessionId);
-      if (row !== null && row.deletedAt !== null) {
-        throw new ApiError("SESSION_NOT_FOUND", {
-          data: { sessionId: input.sessionId },
-        });
-      }
-
       return streamToEventIterator(
-        agentRunner.subscribe(input.sessionId, since)
+        await sessionHost.subscribeEvents(input.sessionId, since)
       );
     });
 

@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { DEFAULT_BOT_ID } from "@workspace/agent-client";
 import { closeDb, createDb, migrateDb } from "@workspace/db";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import { SqliteMcpCredentialStore } from "../src/mcp/credentials";
 import { createServerRuntime } from "../src/runtime";
@@ -162,6 +162,26 @@ describe(createServerRuntime, () => {
 
       const recoveredRow = await runtime.store.getSessionById("interrupted-s1");
       expect(recoveredRow?.activeStreamId).toBeNull();
+    });
+  });
+
+  test("stop() closes MCP even when the Session Host shutdown fails", async () => {
+    await withTempDb("aify-runtime-teardown-", async ({ db, dataDir }) => {
+      const runtime = createServerRuntime({ db, dataDir });
+      const drainFailed = new Error("drain failed");
+      const hostShutdown = vi
+        .spyOn(runtime.sessionHost, "shutdown")
+        .mockRejectedValueOnce(drainFailed);
+      const mcpClose = vi.spyOn(runtime.mcpHost, "close");
+
+      try {
+        // The drain error surfaces, but the MCP servers must still close.
+        await expect(runtime.stop()).rejects.toBe(drainFailed);
+        expect(mcpClose).toHaveBeenCalledOnce();
+      } finally {
+        hostShutdown.mockRestore();
+        mcpClose.mockRestore();
+      }
     });
   });
 
