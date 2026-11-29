@@ -51,17 +51,21 @@ export function createReadMarkSync({
 
     const { sessionId } = input;
 
-    try {
-      if (!input.covered && visibility.isVisible()) {
+    if (!input.covered && visibility.isVisible()) {
+      try {
         await markRead({ sessionId });
+      } catch {
+        // Marking read is bookkeeping, not the page's work: a broken link leaves
+        // the tick, and the transcript still shows.
       }
+    }
 
+    try {
       // The sidebar shows the last activity and the unread tick. Both change when
       // a Run settles, whether or not this page is the one looking.
       await refresh();
     } catch {
-      // Marking read is bookkeeping, not the page's work: a broken link leaves the
-      // tick, and the transcript still shows.
+      // A failed refresh leaves the old sidebar; the next settle asks again.
     }
   };
 
