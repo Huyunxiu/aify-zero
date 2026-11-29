@@ -3,15 +3,13 @@ import { createAgentRunner, createTimerScheduler } from "@workspace/agent";
 import { createJobNoticeAdapter } from "./job-notices";
 import { JOB_REGISTRY } from "./jobs";
 import { createOutboxDispatcher } from "./outbox/dispatcher";
-import { findConfiguredModel } from "./routers/settings/settings.service";
-import { buildSessionAgent } from "./session/agent";
-import { acceptedEffort } from "./session/model-rules";
+import { resolveSessionHost } from "./session/agent";
 import { SQLiteStore } from "./storage/sqlite-store";
 
-/** 进程里唯一的那一个运行器；所有路由和启动/关停都用它。 */
+/** Process-wide runner instance used by all routes, startup, and shutdown. */
 const store = new SQLiteStore();
 
-/** 进程里唯一的那一个投递器；`serve.ts` 启动和关停它。 */
+/** Process-wide outbox dispatcher started and stopped by `serve.ts`. */
 export const outboxDispatcher = createOutboxDispatcher({ store });
 
 /**
@@ -45,48 +43,15 @@ const subagentTimeoutMs = positiveEnv(SUBAGENT_TIMEOUT_ENV);
 export const agentRunner = createAgentRunner({
   store,
   jobs: JOB_REGISTRY,
-  // 存储层自己实现发件项的记录端口：运行器只认「记一条」，不认数据库。
+  timers: store,
+  // The store implements the outbox recorder port directly so the runner depends only on the port.
   outbox: store,
   ...(subagentLimit === undefined ? {} : { subagentLimit }),
   ...(subagentTimeoutMs === undefined ? {} : { subagentTimeoutMs }),
-  buildAgent: async ({
-    sessionId,
-    session,
-    model,
-    effort,
-    botId,
-    projectId,
-    subagentFactory,
-    jobs,
-    steering,
-    approvalPolicy,
-    notices,
-  }) => {
-    const configured = await findConfiguredModel(model);
-    if (!configured) {
-      throw new Error(
-        `model is not configured: ${model.providerId}/${model.modelId}`
-      );
-    }
-
-    return await buildSessionAgent({
-      sessionId,
-      session,
-      configured,
-      effort: acceptedEffort(configured, effort),
-      botId,
-      projectId,
-      store,
-      ...(subagentFactory === undefined ? {} : { subagentFactory }),
-      jobs,
-      steering,
-      approvalPolicy,
-      ...(notices === undefined ? {} : { notices }),
-    });
-  },
+  resolveHost: resolveSessionHost,
 });
 
-// 任务结算后，完成通知投进拥有者的收件箱；空闲会话会被唤醒。
+// Deliver job completion notices to the owner inbox and wake idle sessions.
 JOB_REGISTRY.setNoticeAdapter(
   createJobNoticeAdapter({
     registry: JOB_REGISTRY,
@@ -96,10 +61,10 @@ JOB_REGISTRY.setNoticeAdapter(
 );
 
 /**
- * 进程里唯一的那一个扫描循环；`serve.ts` 启动和关停它。
+ * Process-wide timer scan loop started and stopped by `serve.ts`.
  *
- * 它只把到点的定时器换成收件箱里的待办项，起跑仍然是运行器的事。所以唤醒
- * 走的是运行器的公开入口，而不是另开一条起跑路径（ADR 0012）。
+ * Converts due timers into inbox items while letting the runner own every start
+ * via its public `wake` entry point (ADR 0012).
  */
 const scanMs = positiveEnv(SCAN_MS_ENV);
 

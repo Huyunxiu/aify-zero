@@ -5,15 +5,35 @@ import type {
   InboxItem,
   InboxPayload,
 } from "@workspace/agent-client";
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
+import type * as AgentFactoryModule from "../src/agent-factory.js";
+import type { SessionAgentOptions } from "../src/agent-factory.js";
 import type { Agent } from "../src/agents.js";
 import type { AgentRunnerStore } from "../src/runtime/index.js";
 import { createAgentRunner } from "../src/runtime/index.js";
 import type { SessionEndStatus, SessionRecord } from "../src/storage/index.js";
 import type { TurnRecord } from "../src/storage/turn-record.js";
 import type { AgentToolSet } from "../src/types.js";
-import { testModel } from "./helpers/model-target.js";
+import { testModel, testResolveModel } from "./helpers/model-target.js";
+import { testSandbox } from "./helpers/sandbox.js";
+
+const factoryHook = vi.hoisted(() => ({
+  create: undefined as
+    | ((options: SessionAgentOptions) => Promise<Agent>)
+    | undefined,
+}));
+
+vi.mock(import("../src/agent-factory.js"), async (importOriginal) => {
+  const actual = await importOriginal<typeof AgentFactoryModule>();
+  return {
+    ...actual,
+    createSessionAgent: (options: SessionAgentOptions) =>
+      factoryHook.create
+        ? factoryHook.create(options)
+        : actual.createSessionAgent(options),
+  };
+});
 
 const session = (
   id: string,
@@ -252,9 +272,21 @@ class FakeStore {
 const asRunnerStore = (store: FakeStore): AgentRunnerStore =>
   store as unknown as AgentRunnerStore;
 
-const silentBuildAgent = () => Promise.reject(new Error("must not build"));
+const silentResolveHost = () =>
+  Promise.reject(new Error("must not resolve host"));
+
+const hostConfigFor = (sessionId: string) => ({
+  resolveModel: testResolveModel,
+  projectDirs: ["/tmp"],
+  sessionDir: `/tmp/sessions/${sessionId}`,
+  sandbox: testSandbox("/tmp", `/tmp/sessions/${sessionId}`),
+});
 
 describe("recovery notices through AgentRunner.start()", () => {
+  afterEach(() => {
+    factoryHook.create = undefined;
+  });
+
   test("announces interrupted subagent runs to the parent and wakes it", async () => {
     const store = new FakeStore([parentRow(), childRow()]);
     store.claimOnRead = true;
@@ -266,36 +298,38 @@ describe("recovery notices through AgentRunner.start()", () => {
       claims: readonly { inboxId: string; turn: AgentTurn<AgentToolSet> }[];
     }[] = [];
 
+    factoryHook.create = (input) => {
+      const agent = {
+        stream: (options: {
+          claims?: readonly {
+            inboxId: string;
+            turn: AgentTurn<AgentToolSet>;
+          }[];
+          onFinish: (status: SessionEndStatus) => Promise<void>;
+        }) => {
+          claimedCalls.push({
+            sessionId: input.sessionId,
+            model: input.model.ref,
+            effort: input.model.effort,
+            claims: options.claims ?? [],
+          });
+          void options.onFinish("done");
+          return Promise.resolve(
+            new ReadableStream({
+              start(controller) {
+                controller.close();
+              },
+            })
+          );
+        },
+        dispose: () => Promise.resolve(),
+      } as unknown as Agent;
+      return Promise.resolve(agent);
+    };
+
     const runner = createAgentRunner({
       store: asRunnerStore(store),
-      buildAgent: (input) => {
-        const agent = {
-          stream: (options: {
-            claims?: readonly {
-              inboxId: string;
-              turn: AgentTurn<AgentToolSet>;
-            }[];
-            onFinish: (status: SessionEndStatus) => Promise<void>;
-          }) => {
-            claimedCalls.push({
-              sessionId: input.sessionId,
-              model: input.model,
-              effort: input.effort,
-              claims: options.claims ?? [],
-            });
-            void options.onFinish("done");
-            return Promise.resolve(
-              new ReadableStream({
-                start(controller) {
-                  controller.close();
-                },
-              })
-            );
-          },
-          dispose: () => Promise.resolve(),
-        } as unknown as Agent;
-        return Promise.resolve(agent);
-      },
+      resolveHost: ({ sessionId }) => hostConfigFor(sessionId),
       logger: { warn: () => {} },
     });
 
@@ -325,7 +359,7 @@ describe("recovery notices through AgentRunner.start()", () => {
     ]);
     const runner = createAgentRunner({
       store: asRunnerStore(store),
-      buildAgent: silentBuildAgent,
+      resolveHost: silentResolveHost,
       logger: { warn: () => {} },
     });
 
@@ -348,7 +382,7 @@ describe("recovery notices through AgentRunner.start()", () => {
     ]);
     const runner = createAgentRunner({
       store: asRunnerStore(store),
-      buildAgent: silentBuildAgent,
+      resolveHost: silentResolveHost,
       logger: { warn: () => {} },
     });
 
@@ -386,7 +420,7 @@ describe("recovery notices through AgentRunner.start()", () => {
     );
     const runner = createAgentRunner({
       store: asRunnerStore(store),
-      buildAgent: silentBuildAgent,
+      resolveHost: silentResolveHost,
       logger: { warn: () => {} },
     });
 
@@ -437,7 +471,7 @@ describe("recovery notices through AgentRunner.start()", () => {
 
     const runner = createAgentRunner({
       store: asRunnerStore(store),
-      buildAgent: silentBuildAgent,
+      resolveHost: silentResolveHost,
       logger: { warn: () => {} },
     });
 
@@ -455,7 +489,7 @@ describe("recovery notices through AgentRunner.start()", () => {
     const store = new FakeStore([parentRow("parent-1", null), childRow()]);
     const runner = createAgentRunner({
       store: asRunnerStore(store),
-      buildAgent: silentBuildAgent,
+      resolveHost: silentResolveHost,
       logger: {
         warn: (message) => {
           warnings.push(message);
@@ -486,7 +520,7 @@ describe("recovery notices through AgentRunner.start()", () => {
     ]);
     const runner = createAgentRunner({
       store: asRunnerStore(store),
-      buildAgent: silentBuildAgent,
+      resolveHost: silentResolveHost,
       logger: { warn: () => {} },
     });
 
@@ -510,7 +544,7 @@ describe("recovery notices through AgentRunner.start()", () => {
     ]);
     const runner = createAgentRunner({
       store: asRunnerStore(store),
-      buildAgent: silentBuildAgent,
+      resolveHost: silentResolveHost,
       logger: { warn: () => {} },
     });
 
@@ -556,7 +590,7 @@ describe("recovery notices through AgentRunner.start()", () => {
 
     const runner = createAgentRunner({
       store: asRunnerStore(store),
-      buildAgent: silentBuildAgent,
+      resolveHost: silentResolveHost,
       logger: { warn: () => {} },
     });
 

@@ -2,26 +2,71 @@ import { createServer } from "node:http";
 
 import { JOB_NOTICE, SUBAGENT_NOTICE } from "@workspace/agent-client";
 import type {
+  AgentCompactionTurn,
   AgentTurn,
   AgentUserTurn,
+  CompactionRecord,
   InboxItem,
   InboxPayload,
+  SessionStreamEvent,
 } from "@workspace/agent-client";
 import type { ModelRef } from "@workspace/shared/model";
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { AgentContext } from "../../src/agent-context";
+import type * as AgentFactoryModule from "../../src/agent-factory";
+import type {
+  SessionAgentOptions,
+  SessionHostConfig,
+} from "../../src/agent-factory";
 import { AgentSession } from "../../src/agent-session";
 import { Agent } from "../../src/agents";
 import type { Subagents } from "../../src/extensions/capabilities";
+import { JobRegistry } from "../../src/jobs/registry";
 import type { AgentRunnerStore } from "../../src/runtime";
 import { createAgentRunner } from "../../src/runtime";
-import type { SessionRecord, SessionEndStatus } from "../../src/storage";
+import type {
+  SessionEndStatus,
+  SessionRecord,
+  StreamActivityOption,
+  TurnRecord,
+  TurnWrite,
+} from "../../src/storage";
 import { getSubagentDefinition } from "../../src/subagent/definitions";
-import { SubagentLimitReachedError } from "../../src/subagent/supervisor";
+import { SubagentLimitReachedError } from "../../src/subagent/factory";
+import type { TimerStore } from "../../src/timers/types";
+import type { AgentToolSet } from "../../src/types";
+import { testResolveModel } from "../helpers/model-target";
 import { testSandbox } from "../helpers/sandbox";
+import {
+  assistantStep,
+  assistantTurn,
+  userTurn as fixtureUserTurn,
+} from "./helpers/compaction-fixtures";
 
-const session = (id: string): SessionRecord => ({
+const factoryHook = vi.hoisted(() => ({
+  create: undefined as
+    | ((options: SessionAgentOptions) => Promise<Agent>)
+    | undefined,
+}));
+
+// `createSessionAgent` is the internal assembly seam owned by `AgentRunner`;
+// unit tests intercept it to drive deterministic streams without a live model.
+vi.mock(import("../../src/agent-factory.js"), async (importOriginal) => {
+  const actual = await importOriginal<typeof AgentFactoryModule>();
+  return {
+    ...actual,
+    createSessionAgent: (options: SessionAgentOptions) =>
+      factoryHook.create
+        ? factoryHook.create(options)
+        : actual.createSessionAgent(options),
+  };
+});
+
+const session = (
+  id: string,
+  overrides: Partial<SessionRecord> = {}
+): SessionRecord => ({
   id,
   title: "",
   metadata: {},
@@ -41,6 +86,7 @@ const session = (id: string): SessionRecord => ({
   deletedAt: null,
   createdAt: new Date(0),
   updatedAt: new Date(0),
+  ...overrides,
 });
 
 const userTurn = (id: string): AgentUserTurn => ({
@@ -59,21 +105,42 @@ const userTurn = (id: string): AgentUserTurn => ({
   ],
 });
 
+const hostConfig = (
+  sessionId = "s1",
+  overrides: Partial<SessionHostConfig> = {}
+): SessionHostConfig => ({
+  resolveModel: testResolveModel,
+  projectDirs: ["/tmp"],
+  sessionDir: `/tmp/sessions/${sessionId}`,
+  sandbox: testSandbox("/tmp", `/tmp/sessions/${sessionId}`),
+  ...overrides,
+});
+
 /**
- * 收件箱与会话行的最小替身。
+ * Minimal in-memory store for runner and session-operation tests.
  *
- * 真实 store 在写 turn 的事务里删掉待办项；这里没有 turn 写入，所以成功路径
- * 在读取时就把行交出去，模拟“领取之后不再排队”。
+ * When `claimOnRead` is true, `listInboxItems` deletes read rows to mimic the
+ * real store's transactional claim during `saveClaimedTurns`.
  */
 class FakeStore {
   readonly sessions = new Map<string, SessionRecord>();
   readonly items: InboxItem[] = [];
-  readonly cleared: { sessionId: string; streamId: string; status: string }[] =
-    [];
+  readonly cleared: {
+    sessionId: string;
+    streamId: string;
+    status: string;
+    recordActivity?: boolean;
+  }[] = [];
   readonly interrupted: SessionRecord[] = [];
-  /** The payload each start wrote to its session row, in order. */
   readonly lastPayloads: { sessionId: string; payload: InboxPayload }[] = [];
-  /** 成功路径在读取时就把行交出去，模拟真实 store 在写 turn 时删除。 */
+  readonly savedSessions: (Partial<SessionRecord> & { id: string })[] = [];
+  readonly savedTurns: TurnWrite[] = [];
+  readonly updatedTurns: {
+    sessionId: string;
+    id: string;
+    stepIds?: ReadonlySet<string>;
+  }[] = [];
+  branchTurns: TurnRecord[] = [];
   claimOnRead = true;
 
   constructor(sessions: SessionRecord[] = []) {
@@ -83,7 +150,11 @@ class FakeStore {
   }
 
   getSessionById(id: string) {
-    return Promise.resolve(this.sessions.get(id) ?? null);
+    const row = this.sessions.get(id);
+    if (!row || row.deletedAt !== null) {
+      return Promise.resolve(null);
+    }
+    return Promise.resolve(row);
   }
 
   findSessionRow(id: string) {
@@ -91,10 +162,16 @@ class FakeStore {
   }
 
   saveSession(write: Partial<SessionRecord> & { id: string }) {
+    this.savedSessions.push(write);
     if (!this.sessions.has(write.id)) {
-      this.sessions.set(write.id, session(write.id));
+      this.sessions.set(write.id, session(write.id, write));
     }
     return Promise.resolve(true);
+  }
+
+  saveTurns(writes: TurnWrite[]) {
+    this.savedTurns.push(...writes);
+    return Promise.resolve(writes.length);
   }
 
   insertInboxItem(input: {
@@ -132,7 +209,6 @@ class FakeStore {
   listInboxItems(sessionId: string) {
     const list = this.items.filter((entry) => entry.sessionId === sessionId);
     if (this.claimOnRead) {
-      // 成功路径模拟 upsert turn 时删掉待办项。
       this.items.splice(
         0,
         this.items.length,
@@ -167,7 +243,7 @@ class FakeStore {
   }
 
   getBranchTurns() {
-    return Promise.resolve([]);
+    return Promise.resolve(this.branchTurns);
   }
 
   setActiveStream(sessionId: string, streamId: string) {
@@ -181,18 +257,49 @@ class FakeStore {
   clearActiveStream(
     sessionId: string,
     streamId: string,
-    status: SessionEndStatus
+    status: SessionEndStatus,
+    options?: StreamActivityOption
   ) {
-    this.cleared.push({ sessionId, streamId, status });
+    this.cleared.push({
+      sessionId,
+      streamId,
+      status,
+      ...(options === undefined
+        ? {}
+        : { recordActivity: options.recordActivity }),
+    });
     const entry = this.sessions.get(sessionId);
     if (entry?.activeStreamId === streamId) {
       entry.activeStreamId = null;
+      entry.status = status;
     }
     return Promise.resolve(1);
   }
 
-  listChildSessions(_parentSessionId?: string): Promise<SessionRecord[]> {
-    return Promise.resolve([]);
+  listChildSessions(parentSessionId: string) {
+    return Promise.resolve(
+      [...this.sessions.values()].filter(
+        (entry) => entry.parentSessionId === parentSessionId
+      )
+    );
+  }
+
+  listSessionSubtreeIds(sessionId: string) {
+    const children = [...this.sessions.values()]
+      .filter((entry) => entry.parentSessionId === sessionId)
+      .map((entry) => entry.id);
+    return Promise.resolve([sessionId, ...children]);
+  }
+
+  deleteSession(sessionId: string, deletedAt: Date) {
+    const ids: string[] = [];
+    for (const row of this.sessions.values()) {
+      if (row.id === sessionId || row.parentSessionId === sessionId) {
+        row.deletedAt = deletedAt;
+        ids.push(row.id);
+      }
+    }
+    return Promise.resolve({ removed: ids.length > 0, sessionIds: ids });
   }
 
   setLastPayload(sessionId: string, payload: InboxPayload) {
@@ -200,8 +307,14 @@ class FakeStore {
     return Promise.resolve(1);
   }
 
-  updateTurn() {
-    return Promise.resolve(0);
+  updateTurn(
+    sessionId: string,
+    id: string,
+    _turn: AgentTurn,
+    options?: { stepIds?: ReadonlySet<string> }
+  ) {
+    this.updatedTurns.push({ sessionId, id, stepIds: options?.stepIds });
+    return Promise.resolve(1);
   }
 }
 
@@ -210,20 +323,24 @@ const asRunnerStore = (store: FakeStore): AgentRunnerStore =>
 
 const model: ModelRef = { providerId: "test", modelId: "test-model" };
 
+type FakeStreamOptions = {
+  claims?: readonly { inboxId: string; turn: AgentTurn<never> }[];
+  model: ModelRef;
+  turns: AgentTurn<never>[];
+  signal: { type: string; trigger?: string };
+  onClaimed?: (turnIds: readonly string[]) => void;
+  onFinish: (status: SessionEndStatus) => Promise<void>;
+};
+
 const fakeAgent = (
-  onStream: (options: {
-    claims?: readonly { inboxId: string; turn: AgentTurn<never> }[];
-    turns: AgentTurn<never>[];
-    onFinish: (status: SessionEndStatus) => Promise<void>;
-  }) => void = (options) => {
-    void options.onFinish("done");
-  }
+  onStream: (options: FakeStreamOptions) => void = (options) => {
+    queueMicrotask(() => {
+      void options.onFinish("done");
+    });
+  },
+  sessionId = "s1"
 ): Agent => {
-  const stream = (options: {
-    claims?: readonly { inboxId: string; turn: AgentTurn<never> }[];
-    turns: AgentTurn<never>[];
-    onFinish: (status: SessionEndStatus) => Promise<void>;
-  }) => {
+  const stream = (options: FakeStreamOptions) => {
     onStream(options);
     return Promise.resolve(
       new ReadableStream({
@@ -235,31 +352,35 @@ const fakeAgent = (
   };
 
   return {
+    sessionId,
     stream,
     dispose: () => Promise.resolve(),
   } as unknown as Agent;
 };
 
-const fakeBuildAgent = (agent: Agent) => {
-  const calls: { sessionId: string; session: AgentSession }[] = [];
-
-  return {
-    calls,
-    build: (input: { sessionId: string; session: AgentSession }) => {
-      calls.push(input);
-      return Promise.resolve(agent);
-    },
+const captureAssembly = (
+  agentFactory: (sessionId: string) => Agent = (sessionId) =>
+    fakeAgent(undefined, sessionId)
+) => {
+  const calls: SessionAgentOptions[] = [];
+  factoryHook.create = (options) => {
+    calls.push(options);
+    return Promise.resolve(agentFactory(options.sessionId));
   };
+  return calls;
 };
 
 describe("AgentRunner", () => {
-  test("enqueue 起一次运行，落定后队列清空", async () => {
+  afterEach(() => {
+    factoryHook.create = undefined;
+  });
+
+  test("enqueue starts a run and drains the queue", async () => {
     const store = new FakeStore([session("s1")]);
-    const agent = fakeAgent();
-    const builder = fakeBuildAgent(agent);
+    const calls = captureAssembly();
     const runner = createAgentRunner({
       store: asRunnerStore(store),
-      buildAgent: builder.build,
+      resolveHost: ({ sessionId }) => hostConfig(sessionId),
     });
 
     await runner.createSession({ sessionId: "s1" });
@@ -270,7 +391,7 @@ describe("AgentRunner", () => {
     });
 
     await vi.waitFor(() => {
-      expect(builder.calls).toHaveLength(1);
+      expect(calls).toHaveLength(1);
       expect(runner.state().running).toHaveLength(0);
     });
     expect(store.cleared).toHaveLength(1);
@@ -279,18 +400,18 @@ describe("AgentRunner", () => {
     await runner.shutdown();
   });
 
-  test("一条通知在空闲会话上开一次运行，并标成 job-notice", async () => {
+  test("a notice starts a run on an idle session and files as job-notice", async () => {
     const store = new FakeStore([session("s1")]);
-    const builder = fakeBuildAgent(fakeAgent());
+    const calls = captureAssembly();
     const runner = createAgentRunner({
       store: asRunnerStore(store),
-      buildAgent: builder.build,
+      resolveHost: ({ sessionId }) => hostConfig(sessionId),
     });
 
     await runner.createSession({ sessionId: "s1" });
     await runner.enqueue({ sessionId: "s1", turn: userTurn("turn-1"), model });
     await vi.waitFor(() => {
-      expect(builder.calls).toHaveLength(1);
+      expect(calls).toHaveLength(1);
       expect(runner.state().running).toHaveLength(0);
     });
 
@@ -305,16 +426,16 @@ describe("AgentRunner", () => {
     expect(item?.deliverAt).toBe("run-boundary");
     expect(item?.content.content[0]?.source).toBe("job-notice");
 
-    await vi.waitFor(() => expect(builder.calls).toHaveLength(2));
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
     await runner.shutdown();
   });
 
-  test("另一种通知按生产者给的那一对值归档，而不是一律记成后台任务", async () => {
+  test("another notice files under the producer form rather than job-notice", async () => {
     const store = new FakeStore([session("s1")]);
-    const builder = fakeBuildAgent(fakeAgent());
+    const calls = captureAssembly();
     const runner = createAgentRunner({
       store: asRunnerStore(store),
-      buildAgent: builder.build,
+      resolveHost: ({ sessionId }) => hostConfig(sessionId),
     });
 
     await runner.createSession({ sessionId: "s1" });
@@ -325,7 +446,7 @@ describe("AgentRunner", () => {
       effort: "high",
     });
     await vi.waitFor(() => {
-      expect(builder.calls).toHaveLength(1);
+      expect(calls).toHaveLength(1);
       expect(runner.state().running).toHaveLength(0);
     });
 
@@ -338,20 +459,19 @@ describe("AgentRunner", () => {
 
     expect(item?.kind).toBe("subagent-settled");
     expect(item?.content.content[0]?.source).toBe("subagent-settled");
-    // 通知唤醒的那次运行要靠这一行拿到模型配置；effort 的键名和读它的人一致，
-    // 否则被通知唤醒的一次运行会退回模型默认档。
+    // Woken notice runs carry the stored effort key so they do not drop to default effort.
     expect(item?.payload.modelEffort).toBe("high");
 
-    await vi.waitFor(() => expect(builder.calls).toHaveLength(2));
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
     await runner.shutdown();
   });
 
   test("writes the payload a run starts with, so the next process can wake it", async () => {
     const store = new FakeStore([session("s1")]);
-    const builder = fakeBuildAgent(fakeAgent());
+    captureAssembly();
     const runner = createAgentRunner({
       store: asRunnerStore(store),
-      buildAgent: builder.build,
+      resolveHost: ({ sessionId }) => hostConfig(sessionId),
     });
 
     await runner.createSession({ sessionId: "s1" });
@@ -373,12 +493,12 @@ describe("AgentRunner", () => {
     await runner.shutdown();
   });
 
-  test("只有会话有模型配置时才能收通知", async () => {
+  test("notices can deliver only when the session has a model payload", async () => {
     const store = new FakeStore([session("s1")]);
-    const builder = fakeBuildAgent(fakeAgent());
+    const calls = captureAssembly();
     const runner = createAgentRunner({
       store: asRunnerStore(store),
-      buildAgent: builder.build,
+      resolveHost: ({ sessionId }) => hostConfig(sessionId),
     });
 
     await runner.createSession({ sessionId: "s1" });
@@ -388,7 +508,7 @@ describe("AgentRunner", () => {
     expect(runner.notices.canDeliver("s1")).toBeTruthy();
 
     await vi.waitFor(() => {
-      expect(builder.calls).toHaveLength(1);
+      expect(calls).toHaveLength(1);
       expect(runner.state().running).toHaveLength(0);
     });
     await runner.shutdown();
@@ -396,16 +516,15 @@ describe("AgentRunner", () => {
 
   test("takes a notice that carries its own payload, and wakes on it", async () => {
     const store = new FakeStore([session("s1")]);
-    const builder = fakeBuildAgent(fakeAgent());
+    const calls = captureAssembly();
     const runner = createAgentRunner({
       store: asRunnerStore(store),
-      buildAgent: builder.build,
+      resolveHost: ({ sessionId }) => hostConfig(sessionId),
     });
 
     await runner.createSession({ sessionId: "s1" });
 
-    // Crash recovery is this caller: the parent never ran here, so the writer
-    // has no payload of its own, and the notice carries one or never arrives.
+    // Crash recovery supplies its own payload because the parent never ran here.
     const item = await runner.notices.write({
       sessionId: "s1",
       text: "subagent AGENT-1 (explore) settled: error",
@@ -415,34 +534,32 @@ describe("AgentRunner", () => {
     });
 
     expect(item?.payload).toStrictEqual({ model });
-    // The notice is not just written: the wake-up run really starts from it.
-    await vi.waitFor(() => expect(builder.calls).toHaveLength(1));
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
     await runner.shutdown();
   });
 
   test("a failed payload write does not stop the run", async () => {
     const store = new FakeStore([session("s1")]);
     store.setLastPayload = () => Promise.reject(new Error("db busy"));
-    const builder = fakeBuildAgent(fakeAgent());
+    const calls = captureAssembly();
     const runner = createAgentRunner({
       store: asRunnerStore(store),
-      buildAgent: builder.build,
+      resolveHost: ({ sessionId }) => hostConfig(sessionId),
       logger: { warn: () => {} },
     });
 
     await runner.createSession({ sessionId: "s1" });
     await runner.enqueue({ sessionId: "s1", turn: userTurn("turn-1"), model });
 
-    // Losing the snapshot costs the next process its wake-up, not this run.
-    await vi.waitFor(() => expect(builder.calls).toHaveLength(1));
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
     await runner.shutdown();
   });
 
-  test("没有模型配置时通知只被拒绝，不抛错", async () => {
+  test("returns undefined without throwing when no model payload exists", async () => {
     const store = new FakeStore([session("s1")]);
     const runner = createAgentRunner({
       store: asRunnerStore(store),
-      buildAgent: () => Promise.reject(new Error("must not build")),
+      resolveHost: () => Promise.reject(new Error("must not resolve host")),
       logger: { warn: () => {} },
     });
 
@@ -458,7 +575,7 @@ describe("AgentRunner", () => {
     await runner.shutdown();
   });
 
-  test("start 丢掉上一个进程留下的完成通知", async () => {
+  test("start drops stale completion notices from the prior process", async () => {
     const store = new FakeStore([session("s1")]);
     store.claimOnRead = false;
     store.items.push({
@@ -474,7 +591,7 @@ describe("AgentRunner", () => {
     });
     const runner = createAgentRunner({
       store: asRunnerStore(store),
-      buildAgent: () => Promise.reject(new Error("must not build")),
+      resolveHost: () => Promise.reject(new Error("must not resolve host")),
       logger: { warn: () => {} },
     });
 
@@ -484,7 +601,7 @@ describe("AgentRunner", () => {
     expect(report.woken).toStrictEqual([]);
   });
 
-  test("start 留下定时器投的待办项，并唤醒会话", async () => {
+  test("start keeps timer inbox items and wakes the session", async () => {
     const store = new FakeStore([session("s1")]);
     store.claimOnRead = false;
     store.items.push({
@@ -500,28 +617,26 @@ describe("AgentRunner", () => {
     });
     const runner = createAgentRunner({
       store: asRunnerStore(store),
-      buildAgent: () => Promise.reject(new Error("must not build")),
+      resolveHost: () => Promise.reject(new Error("must not resolve host")),
       logger: { warn: () => {} },
     });
 
     const report = await runner.start();
 
-    // 完成通知指向的任务活不过进程，定时器不是：它到点了就该被领走。
     expect(store.items.map((item) => item.id)).toStrictEqual(["timer-item-1"]);
     expect(report.woken).toStrictEqual(["s1"]);
 
     await runner.shutdown();
   });
 
-  test("start 不唤醒跑不了的子会话，它的行留给下次递话", async () => {
+  test("start does not wake subagent sessions and keeps their inbox items", async () => {
     const store = new FakeStore([
       session("s1"),
-      {
-        ...session("c1"),
+      session("c1", {
         kind: "subagent",
         parentSessionId: "s1",
         subagentName: "AGENT-1",
-      },
+      }),
     ]);
     store.claimOnRead = false;
     store.items.push({
@@ -537,61 +652,159 @@ describe("AgentRunner", () => {
     });
     const runner = createAgentRunner({
       store: asRunnerStore(store),
-      buildAgent: () => Promise.reject(new Error("must not build")),
+      resolveHost: () => Promise.reject(new Error("must not resolve host")),
       logger: { warn: () => {} },
     });
 
     const report = await runner.start();
 
-    // 子代理的运行由持有它名字的那次调用开启，不是这台运行器的活。
     expect(report.woken).toStrictEqual([]);
     expect(store.items.map((item) => item.id)).toStrictEqual(["message-1"]);
 
     await runner.shutdown();
   });
 
-  test("一次运行领走队列里的全部待办项", async () => {
+  test("one run claims every queued inbox item using the latest model and appends after branch", async () => {
     const store = new FakeStore([session("s1")]);
-    const seen: AgentTurn<never>[][] = [];
-    const agent = fakeAgent((options) => {
-      seen.push([
-        ...options.turns,
-        ...(options.claims ?? []).map((claim) => claim.turn),
-      ]);
-      void options.onFinish("done");
-    });
+    store.branchTurns = [
+      {
+        id: "turn-old-1",
+        sessionId: "s1",
+        type: "user",
+        metadata: {},
+        parentId: null,
+        status: "done",
+        detail: {},
+        completedAt: null,
+        createdAt: new Date(0),
+        updatedAt: new Date(0),
+        content: userTurn("turn-old-1"),
+      },
+      {
+        id: "turn-old-2",
+        sessionId: "s1",
+        type: "assistant",
+        metadata: {},
+        parentId: "turn-old-1",
+        status: "done",
+        detail: {},
+        completedAt: null,
+        createdAt: new Date(0),
+        updatedAt: new Date(0),
+        content: assistantTurn("turn-old-2", []),
+      },
+    ] as TurnRecord[];
+
+    const seen: {
+      turns: string[];
+      claims: string[];
+      model: ModelRef;
+    }[] = [];
+
+    captureAssembly(() =>
+      fakeAgent((options) => {
+        seen.push({
+          turns: options.turns.map((turn) => turn.id),
+          claims: (options.claims ?? []).map((claim) => claim.inboxId),
+          model: options.model,
+        });
+        void options.onFinish("done");
+      })
+    );
+
     const runner = createAgentRunner({
       store: asRunnerStore(store),
-      buildAgent: fakeBuildAgent(agent).build,
+      resolveHost: ({ sessionId }) => hostConfig(sessionId),
+      logger: { warn: () => {} },
     });
 
     await runner.createSession({ sessionId: "s1" });
-    // 三条都在运行器醒来之前到齐：一次运行应当把它们一起领走。
-    for (const id of ["t1", "t2", "t3"]) {
+    for (const [index, id] of ["t1", "t2", "t3"].entries()) {
       await store.insertInboxItem({
         sessionId: "s1",
         kind: "user-message",
         dedupeKey: id,
         deliverAt: "run-boundary",
         content: userTurn(id),
-        payload: { model },
+        payload: {
+          model: {
+            providerId: "test",
+            modelId: index === 2 ? "latest-model" : "older-model",
+          },
+        },
       });
     }
     runner.wake("s1");
 
     await vi.waitFor(() => expect(seen).toHaveLength(1));
-    expect(seen[0]?.map((turn) => turn.id)).toStrictEqual(["t1", "t2", "t3"]);
+    expect(seen[0]).toStrictEqual({
+      turns: ["turn-old-1", "turn-old-2"],
+      claims: ["s1-item-0", "s1-item-1", "s1-item-2"],
+      model: { providerId: "test", modelId: "latest-model" },
+    });
     expect(store.items).toHaveLength(0);
 
     await runner.shutdown();
   });
 
-  test("起不来时暂停，并保留待办项", async () => {
+  test("forwards claimed turnIds and turns onto the session event stream", async () => {
+    const store = new FakeStore([session("s1")]);
+    const incomingTurn = userTurn("turn-claimed");
+
+    captureAssembly((sessionId) =>
+      fakeAgent((options) => {
+        options.onClaimed?.(["turn-claimed"]);
+        queueMicrotask(() => {
+          void options.onFinish("done");
+        });
+      }, sessionId)
+    );
+
+    const runner = createAgentRunner({
+      store: asRunnerStore(store),
+      resolveHost: ({ sessionId }) => hostConfig(sessionId),
+    });
+
+    const reader = runner.subscribe("s1").getReader();
+    const events: SessionStreamEvent<AgentToolSet>[] = [];
+    const readUntilEnd = (async () => {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) {
+          break;
+        }
+        events.push(value);
+        if (value.type === "run.end") {
+          break;
+        }
+      }
+    })();
+
+    await runner.enqueue({
+      sessionId: "s1",
+      turn: incomingTurn,
+      model,
+    });
+
+    await readUntilEnd;
+    await reader.cancel();
+
+    const startEvent = events.find((event) => event.type === "run.start");
+    expect(startEvent).toMatchObject({
+      type: "run.start",
+      turnIds: ["turn-claimed"],
+      turns: [incomingTurn],
+    });
+
+    await runner.shutdown();
+  });
+
+  test("pauses and retains inbox items when resolveHost fails", async () => {
     const store = new FakeStore([session("s1")]);
     store.claimOnRead = false;
     const runner = createAgentRunner({
       store: asRunnerStore(store),
-      buildAgent: () => Promise.reject(new Error("model is not configured")),
+      resolveHost: () => Promise.reject(new Error("model is not configured")),
       logger: { warn: () => {} },
     });
 
@@ -632,38 +845,36 @@ describe("AgentRunner", () => {
     await runner.shutdown();
   });
 
-  test("start 收尾上一个进程留下的运行", async () => {
+  test("start settles interrupted runs from the prior process", async () => {
     const store = new FakeStore([session("s1")]);
-    const interrupted = session("s1");
-    interrupted.activeStreamId = "stream-1";
+    const interrupted = session("s1", { activeStreamId: "stream-1" });
     store.sessions.set("s1", interrupted);
     store.interrupted.push(interrupted);
-    store.getBranchTurns = () =>
-      Promise.resolve([
-        {
+    store.branchTurns = [
+      {
+        id: "turn-1",
+        sessionId: "s1",
+        type: "assistant",
+        metadata: {},
+        parentId: null,
+        status: "streaming",
+        detail: {},
+        completedAt: null,
+        createdAt: new Date(0),
+        updatedAt: new Date(0),
+        content: {
           id: "turn-1",
-          sessionId: "s1",
           type: "assistant",
-          metadata: {},
-          parentId: null,
+          createdAt: 1,
           status: "streaming",
-          detail: {},
-          completedAt: null,
-          createdAt: new Date(0),
-          updatedAt: new Date(0),
-          content: {
-            id: "turn-1",
-            type: "assistant",
-            createdAt: 1,
-            status: "streaming",
-            content: [],
-          },
+          content: [],
         },
-      ] as never);
+      },
+    ] as never;
 
     const runner = createAgentRunner({
       store: asRunnerStore(store),
-      buildAgent: () => Promise.reject(new Error("must not build")),
+      resolveHost: () => Promise.reject(new Error("must not resolve host")),
     });
 
     const report = await runner.start();
@@ -673,18 +884,23 @@ describe("AgentRunner", () => {
     expect(store.cleared).toHaveLength(1);
   });
 
-  test("两个实例的注册表互不干扰", async () => {
+  test("two runner instances keep their registries isolated", async () => {
     const storeA = new FakeStore([session("sa")]);
     const storeB = new FakeStore([session("sb")]);
-    const builderA = fakeBuildAgent(fakeAgent());
-    const builderB = fakeBuildAgent(fakeAgent());
+    const seenSessions: string[] = [];
+
+    factoryHook.create = (options) => {
+      seenSessions.push(options.sessionId);
+      return Promise.resolve(fakeAgent());
+    };
+
     const runnerA = createAgentRunner({
       store: asRunnerStore(storeA),
-      buildAgent: builderA.build,
+      resolveHost: ({ sessionId }) => hostConfig(sessionId),
     });
     const runnerB = createAgentRunner({
       store: asRunnerStore(storeB),
-      buildAgent: builderB.build,
+      resolveHost: ({ sessionId }) => hostConfig(sessionId),
     });
 
     await runnerA.enqueue({
@@ -693,8 +909,7 @@ describe("AgentRunner", () => {
       model,
     });
 
-    await vi.waitFor(() => expect(builderA.calls).toHaveLength(1));
-    expect(builderB.calls).toHaveLength(0);
+    await vi.waitFor(() => expect(seenSessions).toStrictEqual(["sa"]));
     expect(runnerB.state().running).toHaveLength(0);
 
     await runnerA.shutdown();
@@ -725,14 +940,6 @@ describe("AgentRunner", () => {
           }
         }
         return Promise.resolve(null);
-      }
-
-      override listChildSessions(parentSessionId: string) {
-        return Promise.resolve(
-          [...this.sessions.values()].filter(
-            (entry) => entry.parentSessionId === parentSessionId
-          )
-        );
       }
 
       saveTurn() {
@@ -771,24 +978,28 @@ describe("AgentRunner", () => {
     const seenFactories: ((agent: Agent) => Subagents)[] = [];
     const seenClaims: { inboxId: string; turn: AgentTurn<never> }[] = [];
 
+    factoryHook.create = (input) => {
+      if (input.subagentFactory) {
+        seenFactories.push(input.subagentFactory);
+      }
+      return Promise.resolve(
+        fakeAgent((options) => {
+          if (options.claims) {
+            seenClaims.push(...options.claims);
+          }
+          queueMicrotask(() => {
+            void options.onFinish("done");
+          });
+        }, input.sessionId)
+      );
+    };
+
     const runner = createAgentRunner({
       store: asRunnerStore(store),
       subagentLimit: 1,
       subagentTimeoutMs: 25,
       now: () => clock,
-      buildAgent: (input) => {
-        if (input.subagentFactory) {
-          seenFactories.push(input.subagentFactory);
-        }
-        return Promise.resolve(
-          fakeAgent((options) => {
-            if (options.claims) {
-              seenClaims.push(...options.claims);
-            }
-            void options.onFinish("done");
-          })
-        );
-      },
+      resolveHost: ({ sessionId }) => hostConfig(sessionId),
     });
 
     try {
@@ -866,16 +1077,13 @@ describe("AgentRunner", () => {
           )
         ).toBeTruthy()
       );
-      await vi.waitFor(() =>
-        expect(
-          seenClaims.some((claim) => {
-            const part = claim.turn.content[0]?.content[0];
-            return (
-              part?.type === "text" && part.text.includes("settled: timed-out")
-            );
-          })
-        ).toBeTruthy()
-      );
+      await vi.waitFor(() => expect(seenClaims).toHaveLength(2));
+
+      const noticePart = seenClaims[1]?.turn.content[0]?.content[0];
+      expect(noticePart).toMatchObject({
+        type: "text",
+        text: expect.stringContaining("settled: timed-out"),
+      });
     } finally {
       server.closeAllConnections();
       await Promise.all([
@@ -890,18 +1098,155 @@ describe("AgentRunner", () => {
   });
 });
 
+describe("AgentRunner host seam and internal wiring", () => {
+  afterEach(() => {
+    factoryHook.create = undefined;
+  });
+
+  test("keeps runtime-owned internals in runner and passes them into createSessionAgent across run sources", async () => {
+    const store = new FakeStore([
+      session("s1", { approvalPolicy: "edit", botId: "b-custom" }),
+    ]);
+    const jobs = new JobRegistry({ warn: () => true });
+    const timers: TimerStore = {
+      insertTimer: () => Promise.reject(new Error("not used")),
+      listTimers: () => Promise.resolve([]),
+      cancelTimer: () => Promise.resolve(false),
+      fireDueTimers: () => Promise.resolve([]),
+      timerCounts: () => Promise.resolve({ pending: 0, pendingSchedules: 0 }),
+    };
+
+    const assembled: SessionAgentOptions[] = [];
+    const hostInputs: unknown[] = [];
+
+    factoryHook.create = (options) => {
+      assembled.push(options);
+      return Promise.resolve(fakeAgent());
+    };
+
+    const runner = createAgentRunner({
+      store: asRunnerStore(store),
+      jobs,
+      timers,
+      resolveHost: (input) => {
+        hostInputs.push(input);
+        return hostConfig(input.sessionId);
+      },
+    });
+
+    try {
+      await runner.enqueue({
+        sessionId: "s1",
+        turn: userTurn("turn-user"),
+        model,
+      });
+      await vi.waitFor(() => expect(assembled).toHaveLength(1));
+
+      await store.insertInboxItem({
+        sessionId: "s1",
+        kind: "timer",
+        dedupeKey: "timer:1",
+        deliverAt: "run-boundary",
+        content: userTurn("turn-timer"),
+        payload: { model },
+      });
+      runner.wake("s1");
+      await vi.waitFor(() => expect(assembled).toHaveLength(2));
+
+      await runner.notices.write({
+        sessionId: "s1",
+        text: "job done",
+        dedupeKey: "job-notice:1",
+        form: JOB_NOTICE,
+      });
+      await vi.waitFor(() => expect(assembled).toHaveLength(3));
+
+      expect(hostInputs[0]).toStrictEqual({
+        sessionId: "s1",
+        model,
+        botId: "b-custom",
+        projectId: "p1",
+      });
+      expect(
+        assembled.map((options) => ({
+          hasStore: options.store === (store as unknown),
+          hasSession: options.session instanceof AgentSession,
+          approvalPolicy: options.approvalPolicy,
+          botId: options.botId,
+          hasJobs: options.jobs === jobs,
+          hasTimers: options.timers === timers,
+          hasNotices: options.notices === runner.notices,
+          hasSteering: options.steering === runner.steeringSignal("s1"),
+          hasSubagentFactory: typeof options.subagentFactory === "function",
+        }))
+      ).toStrictEqual(
+        Array.from({ length: 3 }, () => ({
+          hasStore: true,
+          hasSession: true,
+          approvalPolicy: "edit",
+          botId: "b-custom",
+          hasJobs: true,
+          hasTimers: true,
+          hasNotices: true,
+          hasSteering: true,
+          hasSubagentFactory: true,
+        }))
+      );
+    } finally {
+      await jobs.dispose();
+      await runner.shutdown();
+    }
+  });
+
+  test("honors host-clamped model effort and detached projectId without falling back to run input", async () => {
+    const store = new FakeStore([session("s1", { projectId: "p1" })]);
+    const assembled = captureAssembly();
+
+    const runner = createAgentRunner({
+      store: asRunnerStore(store),
+      resolveHost: ({ sessionId }) =>
+        hostConfig(sessionId, {
+          // Host stripped `effort` via `acceptedEffort` and cleared `projectId`.
+          model: { ref: model },
+          projectId: undefined,
+          botId: "resolved-bot",
+        }),
+    });
+
+    await runner.enqueue({
+      sessionId: "s1",
+      turn: userTurn("turn-1"),
+      model,
+      effort: "high",
+      projectId: "p1",
+    });
+
+    await vi.waitFor(() => expect(assembled).toHaveLength(1));
+    expect(assembled[0]?.model).toStrictEqual({ ref: model });
+    expect(assembled[0]?.projectId).toBeUndefined();
+    expect(assembled[0]?.botId).toBe("resolved-bot");
+
+    await runner.shutdown();
+  });
+});
+
 describe("AgentRunner pause semantics", () => {
-  test("wake 不清暂停，wakeAfterPause 才清", async () => {
+  afterEach(() => {
+    factoryHook.create = undefined;
+  });
+  test("wake does not clear pause; wakeAfterPause does", async () => {
     const store = new FakeStore([session("s1")]);
     store.claimOnRead = false;
     let attempts = 0;
+    captureAssembly();
+
     const runner = createAgentRunner({
       store: asRunnerStore(store),
-      buildAgent: () => {
+      resolveHost: ({ sessionId }) => {
         attempts += 1;
         return attempts === 1
           ? Promise.reject(new Error("model is not configured"))
-          : Promise.resolve(fakeAgent());
+          : Promise.resolve(hostConfig(sessionId));
       },
       logger: { warn: () => {} },
     });
@@ -933,34 +1278,676 @@ describe("AgentRunner pause semantics", () => {
 
     await runner.shutdown();
   });
+});
 
-  test("stop 清掉残留的 activeStreamId", async () => {
-    const store = new FakeStore([session("s1")]);
-    store.sessions.get("s1")!.activeStreamId = "old-stream";
+describe("AgentRunner.stop and AgentRunner.delete", () => {
+  afterEach(() => {
+    factoryHook.create = undefined;
+  });
+  test("stop clears stale activeStreamId on parent and child rows", async () => {
+    const store = new FakeStore([
+      session("s1", { activeStreamId: "old-stream" }),
+      session("c1", {
+        kind: "subagent",
+        parentSessionId: "s1",
+        activeStreamId: "old-child-stream",
+      }),
+    ]);
     const runner = createAgentRunner({
       store: asRunnerStore(store),
-      buildAgent: () => Promise.reject(new Error("must not build")),
+      resolveHost: () => Promise.reject(new Error("must not resolve host")),
     });
 
     await expect(runner.stop("s1")).resolves.toStrictEqual({ aborted: false });
     expect(store.cleared).toStrictEqual([
-      { sessionId: "s1", streamId: "old-stream", status: "canceled" },
+      {
+        sessionId: "s1",
+        streamId: "old-stream",
+        status: "canceled",
+        recordActivity: false,
+      },
+      {
+        sessionId: "c1",
+        streamId: "old-child-stream",
+        status: "canceled",
+        recordActivity: false,
+      },
     ]);
+  });
+
+  test("stop aborts live children by default and keeps them when subagents is keep", async () => {
+    class ChildStopStore extends FakeStore {
+      override saveSession(write: Partial<SessionRecord> & { id: string }) {
+        const current = this.sessions.get(write.id) ?? session(write.id);
+        this.sessions.set(write.id, { ...current, ...write });
+        return Promise.resolve(true);
+      }
+
+      findSessionByParentToolCall({
+        parentSessionId,
+        toolCallId,
+      }: {
+        parentSessionId: string;
+        toolCallId: string;
+      }) {
+        for (const entry of this.sessions.values()) {
+          if (
+            entry.parentSessionId === parentSessionId &&
+            entry.parentToolCallId === toolCallId
+          ) {
+            return Promise.resolve(entry);
+          }
+        }
+        return Promise.resolve(null);
+      }
+
+      saveTurn() {
+        return Promise.resolve(1);
+      }
+
+      beginTurn() {
+        return Promise.resolve();
+      }
+
+      saveStep() {
+        return Promise.resolve(1);
+      }
+    }
+
+    const server = createServer((_request, response) => {
+      response.on("close", () => {
+        response.end();
+      });
+    });
+    await new Promise<void>((resolve) => {
+      server.listen(0, "127.0.0.1", () => {
+        resolve();
+      });
+    });
+
+    const address = server.address();
+    if (!address || typeof address === "string") {
+      throw new Error("expected tcp server address");
+    }
+    const baseURL = `http://127.0.0.1:${String(address.port)}/v1`;
+
+    const store = new ChildStopStore([session("s1")]);
+    const seenFactories: ((agent: Agent) => Subagents)[] = [];
+    let finishParent: (() => void) | undefined;
+
+    factoryHook.create = (input) => {
+      if (input.subagentFactory) {
+        seenFactories.push(input.subagentFactory);
+      }
+      return Promise.resolve({
+        sessionId: input.sessionId,
+        stream: (options: FakeStreamOptions) =>
+          Promise.resolve(
+            new ReadableStream({
+              start(controller) {
+                finishParent = () => {
+                  void options.onFinish("canceled").then(() => {
+                    controller.close();
+                  });
+                };
+              },
+            })
+          ),
+        abort: () => {
+          finishParent?.();
+        },
+        dispose: () => Promise.resolve(),
+      } as unknown as Agent);
+    };
+
+    const runner = createAgentRunner({
+      store: asRunnerStore(store),
+      resolveHost: ({ sessionId }) => hostConfig(sessionId),
+    });
+
+    try {
+      await runner.enqueue({
+        sessionId: "s1",
+        turn: userTurn("turn-1"),
+        model,
+      });
+
+      await vi.waitFor(() => {
+        expect(seenFactories).toHaveLength(1);
+        expect(store.sessions.get("s1")?.activeStreamId).not.toBeNull();
+      });
+
+      const parent = new Agent({
+        name: "main",
+        sessionId: "s1",
+        approvalPolicy: "edit",
+        session: new AgentSession({ turns: [] }),
+        store: asRunnerStore(store) as never,
+        model,
+        resolveModel: (ref) => ({
+          ref,
+          name: "test-provider",
+          protocol: "openai-chat",
+          baseURL,
+          apiKey: "test-key",
+        }),
+        context: new AgentContext({
+          sessionId: "s1",
+          projectDirs: ["/tmp"],
+          sessionDir: "/tmp/sessions/s1",
+          sandbox: testSandbox("/tmp", "/tmp/sessions/s1"),
+          model,
+        }),
+      });
+
+      const subagents = seenFactories[0]!(parent);
+      const definition = getSubagentDefinition("general")!;
+
+      const child = await subagents.create({
+        toolCallId: "tc-keep",
+        definition,
+        description: "live child",
+        prompt: "wait",
+      });
+
+      // Keeping subagents ends the parent run while leaving the child running.
+      await expect(
+        runner.stop("s1", { subagents: "keep" })
+      ).resolves.toStrictEqual({ aborted: true });
+      const listedWhileKept = await subagents.list();
+      expect(listedWhileKept.running).toBe(1);
+
+      // Default stop aborts the still-running child and clears its active stream.
+      await expect(runner.stop("s1")).resolves.toStrictEqual({
+        aborted: false,
+      });
+      expect(
+        store.cleared.some(
+          (entry) =>
+            entry.sessionId === child.sessionId && entry.status === "canceled"
+        )
+      ).toBeTruthy();
+      const listedAfterStop = await subagents.list();
+      expect(listedAfterStop.running).toBe(0);
+    } finally {
+      server.closeAllConnections();
+      await Promise.all([
+        runner.shutdown(),
+        new Promise<void>((resolve) => {
+          server.close(() => {
+            resolve();
+          });
+        }),
+      ]);
+    }
+  });
+
+  test("delete stops children, removes the session row, and refuses when busy", async () => {
+    const store = new FakeStore([
+      session("s1"),
+      session("c1", {
+        kind: "subagent",
+        parentSessionId: "s1",
+        activeStreamId: "cs1",
+      }),
+    ]);
+
+    let releaseParent!: () => void;
+    const parentGate = new Promise<void>((resolve) => {
+      releaseParent = resolve;
+    });
+    let parentStarted!: () => void;
+    const parentEntered = new Promise<void>((resolve) => {
+      parentStarted = resolve;
+    });
+
+    captureAssembly(
+      (sessionId) =>
+        ({
+          sessionId,
+          stream: (options: FakeStreamOptions) => {
+            parentStarted();
+            return Promise.resolve(
+              new ReadableStream({
+                start(controller) {
+                  void parentGate.then(async () => {
+                    await options.onFinish("done");
+                    controller.close();
+                  });
+                },
+              })
+            );
+          },
+          dispose: () => Promise.resolve(),
+        }) as unknown as Agent
+    );
+
+    const runner = createAgentRunner({
+      store: asRunnerStore(store),
+      resolveHost: ({ sessionId }) => hostConfig(sessionId),
+    });
+
+    await runner.enqueue({ sessionId: "s1", turn: userTurn("turn-1"), model });
+    await parentEntered;
+    await vi.waitFor(() =>
+      expect(store.sessions.get("s1")?.activeStreamId).not.toBeNull()
+    );
+
+    await expect(runner.delete("s1")).rejects.toMatchObject({
+      name: "AgentRunnerError",
+      code: "SESSION_BUSY",
+    });
+
+    releaseParent();
+    await vi.waitFor(() => expect(runner.state().running).toHaveLength(0));
+
+    await expect(runner.delete("s1")).resolves.toStrictEqual({
+      removed: true,
+      sessionIds: ["s1", "c1"],
+    });
+    expect(
+      store.cleared.some(
+        (entry) => entry.sessionId === "c1" && entry.status === "canceled"
+      )
+    ).toBeTruthy();
+    await expect(runner.delete("s1")).resolves.toStrictEqual({
+      removed: false,
+      sessionIds: [],
+    });
+
+    await runner.shutdown();
+  });
+});
+
+describe("AgentRunner.fork", () => {
+  test("copies turns without rewriting ids and preserves approvalPolicy and botId", async () => {
+    const compactionRecord: CompactionRecord = {
+      version: 1,
+      id: "c1-part",
+      trigger: "manual",
+      summary: "summary",
+      tokensBefore: 10,
+      tokensAfter: 5,
+      shadowedTokens: 5,
+      shadowedTurns: 1,
+      shadowedSteps: 1,
+      model: "test-model",
+      retainedFromTurnId: "u1",
+      createdAt: 2,
+    };
+    const compactionTurn: AgentCompactionTurn = {
+      id: "c1",
+      type: "compaction",
+      createdAt: 2,
+      status: "done",
+      content: [
+        {
+          id: "c1-step",
+          type: "compaction",
+          createdAt: 2,
+          status: "done",
+          model: "test-model",
+          content: [
+            {
+              type: "compaction",
+              id: "c1-part",
+              state: "done",
+              createdAt: 2,
+              record: compactionRecord,
+            },
+          ],
+        },
+      ],
+    };
+
+    const turns = [
+      fixtureUserTurn("u1", "Hi."),
+      assistantTurn("a1", [assistantStep("s1", { text: "Hello." })]),
+      compactionTurn,
+    ];
+    const store = new FakeStore([
+      session("s1", { approvalPolicy: "edit", botId: "b-custom" }),
+    ]);
+    store.branchTurns = turns.map((turn, index) => ({
+      id: turn.id,
+      sessionId: "s1",
+      type: turn.type,
+      metadata: {},
+      parentId: index === 0 ? null : (turns[index - 1]?.id ?? null),
+      status: "done",
+      detail: {},
+      completedAt: null,
+      createdAt: new Date(0),
+      updatedAt: new Date(0),
+      content: turn,
+    }));
+
+    const runner = createAgentRunner({
+      store: asRunnerStore(store),
+      resolveHost: () => Promise.reject(new Error("must not resolve host")),
+    });
+
+    const result = await runner.fork("s1");
+
+    const compactionStep = store.savedTurns[2]?.content.content[0];
+    const compactionPart =
+      compactionStep?.type === "compaction"
+        ? compactionStep.content[0]
+        : undefined;
+
+    expect({
+      savedSessions: store.savedSessions.length,
+      turnIds: store.savedTurns.map((turn) => turn.id),
+      parentIds: store.savedTurns.map((turn) => turn.parentId),
+      allInNewSession: store.savedTurns.every(
+        (turn) => turn.sessionId === result.sessionId
+      ),
+      userStepId: store.savedTurns[0]?.content.content[0]?.id,
+      assistantStepId: store.savedTurns[1]?.content.content[0]?.id,
+      retainedFromTurnId: compactionPart?.record?.retainedFromTurnId,
+    }).toStrictEqual({
+      savedSessions: 1,
+      turnIds: ["u1", "a1", "c1"],
+      parentIds: [null, "u1", "a1"],
+      allInNewSession: true,
+      userStepId: "u1-step",
+      assistantStepId: "s1",
+      retainedFromTurnId: "u1",
+    });
+    expect(store.savedSessions[0]).toMatchObject({
+      approvalPolicy: "edit",
+      botId: "b-custom",
+    });
+  });
+
+  test("rejects missing session, missing message, and empty branch", async () => {
+    const store = new FakeStore([session("s1")]);
+    const runner = createAgentRunner({
+      store: asRunnerStore(store),
+      resolveHost: () => Promise.reject(new Error("must not resolve host")),
+    });
+
+    await expect(runner.fork("missing")).rejects.toMatchObject({
+      code: "SESSION_NOT_FOUND",
+    });
+    await expect(runner.fork("s1", "no-such-msg")).rejects.toMatchObject({
+      code: "MESSAGE_NOT_FOUND",
+    });
+    await expect(runner.fork("s1")).rejects.toMatchObject({
+      code: "MESSAGE_NOT_FOUND",
+    });
+  });
+});
+
+const approvalTurn = (
+  approvalIds: readonly string[],
+  stepId = "step-1"
+): TurnRecord => ({
+  id: "turn-a1",
+  sessionId: "s1",
+  type: "assistant",
+  metadata: {},
+  parentId: null,
+  status: "wait_review",
+  detail: {},
+  completedAt: null,
+  createdAt: new Date(0),
+  updatedAt: new Date(0),
+  content: {
+    id: "turn-a1",
+    type: "assistant",
+    createdAt: 1,
+    status: "wait_review",
+    content: [
+      {
+        id: stepId,
+        type: "assistant",
+        createdAt: 1,
+        status: "done",
+        model: "test-model",
+        content: approvalIds.map((approvalId, index) => ({
+          type: "tool-write-file" as const,
+          toolCallId: `call-${index}`,
+          rawInput: "{}",
+          state: "approval-requested" as const,
+          input: { path: "a.txt", content: "x" },
+          approval: {
+            id: approvalId,
+            createdAt: 1,
+          },
+        })),
+      },
+    ],
+  },
+});
+
+describe("AgentRunner.resume", () => {
+  afterEach(() => {
+    factoryHook.create = undefined;
+  });
+
+  test("rejects missing session with SESSION_NOT_FOUND", async () => {
+    const store = new FakeStore();
+    const runner = createAgentRunner({
+      store: asRunnerStore(store),
+      resolveHost: () => Promise.reject(new Error("must not resolve host")),
+    });
+
+    await expect(
+      runner.resume({
+        sessionId: "missing",
+        approvals: [
+          {
+            type: "tool.approval-response",
+            id: "call-0",
+            turnId: "turn-a1",
+            stepId: "step-1",
+            approvalId: "app-1",
+            approved: true,
+            createdAt: 1,
+          },
+        ],
+        model,
+      })
+    ).rejects.toMatchObject({
+      name: "AgentRunnerError",
+      code: "SESSION_NOT_FOUND",
+    });
+  });
+
+  test("returns held when unanswered approvals remain, and runs once all are answered", async () => {
+    const store = new FakeStore([
+      session("s1", {
+        status: "wait_review",
+        botId: "b-custom",
+        approvalPolicy: "readonly",
+      }),
+    ]);
+    store.branchTurns = [approvalTurn(["app-1", "app-2"])];
+
+    const assembled = captureAssembly();
+    const runner = createAgentRunner({
+      store: asRunnerStore(store),
+      resolveHost: ({ sessionId }) => hostConfig(sessionId),
+    });
+
+    const held = await runner.resume({
+      sessionId: "s1",
+      approvals: [
+        {
+          type: "tool.approval-response",
+          id: "call-0",
+          turnId: "turn-a1",
+          stepId: "step-1",
+          approvalId: "app-1",
+          approved: true,
+          createdAt: 1,
+        },
+      ],
+      model,
+    });
+
+    expect(held).toStrictEqual({ status: "held", awaitingToolApprovals: 1 });
+    expect(assembled).toHaveLength(0);
+    expect(store.updatedTurns[0]?.stepIds).toStrictEqual(new Set(["step-1"]));
+
+    // Queue a follow-up item to confirm the resumed run wakes the queue on `done`.
+    await store.insertInboxItem({
+      sessionId: "s1",
+      kind: "user-message",
+      dedupeKey: "queued-after-resume",
+      deliverAt: "run-boundary",
+      content: userTurn("turn-next"),
+      payload: { model },
+    });
+
+    const started = await runner.resume({
+      sessionId: "s1",
+      approvals: [
+        {
+          type: "tool.approval-response",
+          id: "call-1",
+          turnId: "turn-a1",
+          stepId: "step-1",
+          approvalId: "app-2",
+          approved: true,
+          createdAt: 1,
+        },
+      ],
+      model,
+    });
+
+    expect(started.status).toBe("running");
+    await vi.waitFor(() => expect(assembled).toHaveLength(2));
+    expect(assembled[0]).toMatchObject({
+      approvalPolicy: "readonly",
+      botId: "b-custom",
+    });
+
+    await runner.shutdown();
+  });
+});
+
+describe("AgentRunner.compact", () => {
+  afterEach(() => {
+    factoryHook.create = undefined;
+  });
+
+  test("rejects missing session, live or stale activeStreamId, and wait_review turns", async () => {
+    const store = new FakeStore([
+      session("busy-marker", { activeStreamId: "stream-old" }),
+      session("reviewing"),
+    ]);
+    const runner = createAgentRunner({
+      store: asRunnerStore(store),
+      resolveHost: () => Promise.reject(new Error("must not resolve host")),
+    });
+
+    await expect(runner.compact("missing", { model })).rejects.toMatchObject({
+      code: "SESSION_NOT_FOUND",
+    });
+
+    await expect(
+      runner.compact("busy-marker", { model })
+    ).rejects.toMatchObject({
+      code: "SESSION_BUSY",
+      data: { reason: "running" },
+    });
+
+    store.branchTurns = [approvalTurn(["app-1"])];
+
+    await expect(runner.compact("reviewing", { model })).rejects.toMatchObject({
+      code: "SESSION_BUSY",
+      data: { reason: "wait_review" },
+    });
+  });
+
+  test("runs manual compaction without recording activity and wakes queued items on finish", async () => {
+    const store = new FakeStore([session("s1", { status: "idle" })]);
+    const signals: unknown[] = [];
+    let finishCompaction!: () => Promise<void>;
+
+    captureAssembly(
+      (sessionId) =>
+        ({
+          sessionId,
+          stream: (options: FakeStreamOptions) => {
+            signals.push(options.signal);
+            if (options.signal.type !== "compaction") {
+              queueMicrotask(() => {
+                void options.onFinish("done");
+              });
+              return Promise.resolve(
+                new ReadableStream({
+                  start(controller) {
+                    controller.close();
+                  },
+                })
+              );
+            }
+            return Promise.resolve(
+              new ReadableStream({
+                start(controller) {
+                  finishCompaction = async () => {
+                    await options.onFinish("done");
+                    controller.close();
+                  };
+                },
+              })
+            );
+          },
+          dispose: () => Promise.resolve(),
+        }) as unknown as Agent
+    );
+
+    const runner = createAgentRunner({
+      store: asRunnerStore(store),
+      resolveHost: ({ sessionId }) => hostConfig(sessionId),
+    });
+
+    const { activeStreamId } = await runner.compact("s1", { model });
+    expect(activeStreamId).toBeTruthy();
+    expect(signals).toStrictEqual([{ type: "compaction", trigger: "manual" }]);
+
+    // Queue an inbox item while compacting; completion of compaction wakes the runner.
+    await store.insertInboxItem({
+      sessionId: "s1",
+      kind: "user-message",
+      dedupeKey: "after-compact",
+      deliverAt: "run-boundary",
+      content: userTurn("turn-after"),
+      payload: { model },
+    });
+
+    await finishCompaction();
+    await vi.waitFor(() => expect(signals).toHaveLength(2));
+    expect(store.cleared[0]).toStrictEqual({
+      sessionId: "s1",
+      streamId: activeStreamId,
+      status: "idle",
+      recordActivity: false,
+    });
+    expect(store.items).toHaveLength(0);
+
+    await runner.shutdown();
   });
 });
 
 describe("AgentRunner wait_review", () => {
-  test("等待审批时不暂停，也不继续取件", async () => {
+  afterEach(() => {
+    factoryHook.create = undefined;
+  });
+  test("neither pauses nor continues claiming on wait_review", async () => {
     const store = new FakeStore([session("s1")]);
     store.claimOnRead = false;
+    captureAssembly(() =>
+      fakeAgent((options) => {
+        void options.onFinish("wait_review");
+      })
+    );
     const runner = createAgentRunner({
       store: asRunnerStore(store),
-      buildAgent: () =>
-        Promise.resolve(
-          fakeAgent((options) => {
-            void options.onFinish("wait_review");
-          })
-        ),
+      resolveHost: ({ sessionId }) => hostConfig(sessionId),
     });
 
     await runner.enqueue({
