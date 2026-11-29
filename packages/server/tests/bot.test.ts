@@ -240,6 +240,71 @@ describe("bot router", () => {
     expect(second.bot.mcp.servers[0]?.name).toBe("github");
   });
 
+  test("drops a private MCP server's tokens when a Bot update removes it", async () => {
+    const credentials = new SqliteMcpCredentialStore(server.db);
+    const { bot } = await client.bot.create({
+      name: "MCP Update Bot",
+      mcp: {
+        globalMode: "selected",
+        globalServerIds: [],
+        servers: [
+          {
+            id: "bot-update-mcp",
+            name: "updatemcp",
+            enabled: true,
+            autoApprove: false,
+            transport: {
+              type: "http",
+              url: "https://example.com/update",
+              headers: {},
+            },
+          },
+        ],
+      },
+    });
+    await credentials.write("bot-update-mcp", "tokens", {
+      access_token: "secret",
+    });
+
+    await client.bot.update({
+      botId: bot.id,
+      mcp: { globalMode: "selected", globalServerIds: [], servers: [] },
+    });
+
+    await expect(credentials.hasTokens("bot-update-mcp")).resolves.toBeFalsy();
+  });
+
+  test("keeps a private MCP server's tokens on an unrelated Bot update", async () => {
+    const credentials = new SqliteMcpCredentialStore(server.db);
+    const { bot } = await client.bot.create({
+      name: "MCP Keep Bot",
+      mcp: {
+        globalMode: "selected",
+        globalServerIds: [],
+        servers: [
+          {
+            id: "bot-keep-mcp",
+            name: "keepmcp",
+            enabled: true,
+            autoApprove: false,
+            transport: {
+              type: "http",
+              url: "https://example.com/keep",
+              headers: {},
+            },
+          },
+        ],
+      },
+    });
+    await credentials.write("bot-keep-mcp", "tokens", {
+      access_token: "secret",
+    });
+
+    await client.bot.update({ botId: bot.id, name: "MCP Keep Bot Renamed" });
+
+    await expect(credentials.hasTokens("bot-keep-mcp")).resolves.toBeTruthy();
+  });
+
   test("forbids deleting Default Bot", async () => {
     await expect(
       client.bot.delete({ botId: DEFAULT_BOT_ID })

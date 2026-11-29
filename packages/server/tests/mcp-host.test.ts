@@ -47,6 +47,17 @@ function botScope(
   return { globalMode, globalServerIds: [], servers: [...servers] };
 }
 
+/** A stdio server with one environment table. */
+function stdioServer(env: Record<string, string>): McpServerConfig {
+  return {
+    id: "stdio-1",
+    name: "stdio",
+    enabled: true,
+    autoApprove: false,
+    transport: { type: "stdio", command: "node", args: [], env },
+  };
+}
+
 /** Catch the error a throwing call produced, to assert its payload. */
 function captureError(run: () => void): unknown {
   try {
@@ -183,7 +194,7 @@ describe("MCP host", () => {
       await expect(credentials.hasTokens("gone")).resolves.toBeFalsy();
     });
 
-    test("leaves an unchanged server's connection and tokens alone", async () => {
+    test("keeps one connection per unchanged server and leaves its tokens alone", async () => {
       const { host, connections } = createHost();
       const first = oauthServer("first");
       const second = oauthServer("second");
@@ -197,6 +208,12 @@ describe("MCP host", () => {
         connections.every((connection) => !connection.closed)
       ).toBeTruthy();
       await expect(credentials.hasTokens("first")).resolves.toBeTruthy();
+
+      // An unchanged server must keep its generation: the next acquire reuses
+      // the open connection instead of replacing it.
+      await acquire(host, first);
+      await acquire(host, second);
+      expect(connections).toHaveLength(2);
     });
 
     test("drops tokens and replaces the connection when the URL changes", async () => {
@@ -294,6 +311,22 @@ describe("MCP host", () => {
       expect(connections).toHaveLength(2);
     });
 
+    test("replaces a stdio connection when its environment changes", async () => {
+      const { host, connections } = createHost();
+      const before = stdioServer({});
+      const after = stdioServer({ TOKEN: "new" });
+
+      await acquire(host, before);
+
+      await host.reconcile([before], [after]);
+      await acquire(host, after);
+
+      await vi.waitFor(() => {
+        expect(connections[0]?.closed).toBeTruthy();
+      });
+      expect(connections).toHaveLength(2);
+    });
+
     test("closes the connection of a disabled server but keeps its tokens", async () => {
       const { host, connections } = createHost();
       const before = oauthServer("disabled");
@@ -346,7 +379,7 @@ describe("MCP host", () => {
       ]);
     });
 
-    test("revoke clears tokens, pending flows, and the reported status", async () => {
+    test("revoke clears tokens and resets the reported status", async () => {
       const { host } = createHost();
       const server = oauthServer("revoked");
       await credentials.write("revoked", "tokens", { token: "secret" });
