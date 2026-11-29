@@ -43,3 +43,8 @@ packages/agent/scenarios/recorded/
 
 # Skills installed by the skills CLI. See docs/agents/skills.md.
 /.agents/skills/*
+
+# A provider key and other local secrets. `.env.example` names the variables.
+.env
+.env.*
+!.env.example

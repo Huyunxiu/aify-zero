@@ -16,8 +16,12 @@ English text follows ASD-STE100, as `AGENTS.md` requires.
 
 ## What is Chinese
 
-- the reply in a session. `AGENTS.md` asks for Chinese there.
 - every `NAME.zh.md` copy.
+
+## The reply
+
+The reply follows the language of the user's message. A Chinese message gets a Chinese
+reply. The reply is the one text in a session that this repository does not fix to English.
 
 ## The copies
 

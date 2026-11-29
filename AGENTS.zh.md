@@ -2,10 +2,10 @@
 
 > 中文副本。以 [`AGENTS.md`](./AGENTS.md) 为准。
 
-1. 回复一律用中文。
-2. 不要多余的二级标签与说明。让排版自己说话。
-3. 修 bug 要修在成因上，从第一性原理与既有实践推理。不要盖住症状。
-4. 一律用 ASD-STE100 Simplified Technical English。先读 GLOSSARY.md，用它规定的说法。
+1. 不要多余的二级标签与说明。让排版自己说话。
+2. 修 bug 要修在成因上，从第一性原理与既有实践推理。不要盖住症状。
+3. 回复跟随用户消息的语言。
+4. 英文文字——文档、注释、提交——按 ASD-STE100 Simplified Technical English 写。先读 GLOSSARY.md，用它规定的说法。
 5. 默认按 ELI5 讲。我要更深时才展开。
 
 <!--VITE PLUS START-->
@@ -34,6 +34,9 @@
 `CI=true vp install --frozen-lockfile` 不需要终端就能装；直接 `vp install` 在要重建
 `node_modules` 时会停下等确认。检查在改动没碰过的文件里失败时，跑 `vp run doctor`：它点名
 缺的原生包或浏览器，以及修好它的命令。见 `docs/development/environment.md`。
+
+需要人在浏览器里证明的事，以及每件事要的现场：`docs/testing/subagent-acceptance.md` 和
+`docs/testing/session-client-acceptance.md`。
 
 ## Agent skills
 
