@@ -142,6 +142,12 @@ close it. The reader reads forward from the session cursor, so the reader alread
 when a queued inbox item is claimed.
 _Avoid_: 数据流、事件流（一次运行的）
 
+**Run Handle (运行句柄)**:
+The object the registry returns for one live run. It carries the run id, the agent to stop,
+and the promise that settles when the run ends. The package exports this type; the class
+behind it stays inside the module.
+_Avoid_: 流条目、SessionRun、运行对象
+
 **Tool (工具)**:
 One action that the model can request. A name, a description, and an input structure
 describe it. Built-in tools and MCP tools are both tools; only their source is different.

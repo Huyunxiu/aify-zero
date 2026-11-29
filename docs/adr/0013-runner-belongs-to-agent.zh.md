@@ -28,7 +28,7 @@ fork，`SessionRunner` 负责从收件箱取件、暂停和唤醒，启动恢复
 ## Consequences
 
 - 服务端不再直接起跑。HTTP 路由只写收件箱、唤醒运行器，或调用 `AgentRunner` 的 `resume` / `stop` / `compact` / `fork` / `delete`。服务端只提供返回宿主事实的 `resolveHost`（`resolveSessionHost`），不再构造 `Agent`。
-- `AgentRunner` 是实例，不是进程单例。每个实例持有自己的 `StreamEventRegistry`、`SessionEventRegistry` 和 `SubagentSupervisor`；同一个会话必须只路由到同一个实例，否则锁会分裂。
+- `AgentRunner` 是实例，不是进程单例。每个实例持有自己的 `SessionEventRegistry` 和 `SubagentSupervisor`；同一个会话必须只路由到同一个实例，否则锁会分裂。**这一句由 ADR 0046 取代**：两份注册表现在是一份。
 - 启动恢复在 `AgentRunner.start()` 内完成。它永不 reject：恢复失败写进启动报告和日志，下一次启动再试。
 - 运行时测试位于 `packages/agent/tests/runtime/runner.test.ts` 与 `packages/agent/tests/runtime/public-api.test.ts`，直接穿过 `AgentRunner` 公开接口验证，不再针对私有的 `SessionLifecycle` 接缝测试。服务端只保留 HTTP、存储适配器与宿主解析测试。
 - `运行器`（`Runner`）与 `暂停`（`Paused`）的词条保存在 `packages/agent/GLOSSARY.md`。

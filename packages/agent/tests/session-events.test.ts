@@ -3,35 +3,98 @@ import type {
   AgentUserTurn,
   SessionStreamEvent,
 } from "@workspace/agent-client";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
-import { SessionEventRegistry } from "../src/session-events";
+import type { Agent } from "../src/agents.js";
+import { SessionEventRegistry } from "../src/session-events.js";
+import type { AgentToolSet } from "../src/types.js";
 
-const turnStart = (turnId: string): AgentStreamEvent<never> =>
+type TestEvent = AgentStreamEvent<AgentToolSet>;
+
+// The registry only reads `sessionId`, `dispose`, and `abort`; the rest of the
+// agent is irrelevant here.
+const agentOf = (
+  sessionId: string,
+  overrides: Partial<Pick<Agent, "abort" | "dispose">> = {}
+): Agent =>
+  ({
+    sessionId,
+    abort: overrides.abort ?? (() => {}),
+    dispose: overrides.dispose ?? (() => Promise.resolve()),
+  }) as unknown as Agent;
+
+const turnStart = (turnId: string): TestEvent =>
   ({
     createdAt: 1,
     turnId,
     turnType: "assistant",
     type: "turn.start",
-  }) as AgentStreamEvent<never>;
+  }) as TestEvent;
 
-const textStart = (turnId: string, partId: string): AgentStreamEvent<never> =>
+const textStart = (turnId: string, partId: string): TestEvent =>
   ({
     createdAt: 1,
     id: partId,
     stepId: `${turnId}-step`,
     turnId,
     type: "text.start",
-  }) as AgentStreamEvent<never>;
+  }) as TestEvent;
 
-/** 从一条不关闭的流上读 n 条事件。 */
-const readEvents = async (
-  stream: ReadableStream<SessionStreamEvent<never>>,
+const textDelta = (text: string): TestEvent =>
+  ({
+    id: "part-1",
+    stepId: "step-1",
+    text,
+    turnId: "turn-1",
+    type: "text.delta",
+  }) as TestEvent;
+
+/** A source the test drives by hand, standing in for the agent's producer. */
+const source = () => {
+  let controller!: ReadableStreamDefaultController<TestEvent>;
+
+  const stream = new ReadableStream<TestEvent>({
+    start: (controllerArg) => {
+      controller = controllerArg;
+    },
+  });
+
+  return {
+    close: (): void => controller.close(),
+    fail: (reason: unknown): void => controller.error(reason),
+    push: (event: TestEvent): void => controller.enqueue(event),
+    stream,
+  };
+};
+
+/** Read the type of `count` events from a reader that stays open. */
+const readTypes = async (
+  reader: ReadableStreamDefaultReader<SessionStreamEvent<AgentToolSet>>,
   count: number
-): Promise<SessionStreamEvent<never>[]> => {
+): Promise<string[]> => {
+  const types: string[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const { value } = await reader.read();
+    types.push(value!.type);
+  }
+  await reader.cancel();
+  return types;
+};
+
+/** Let the registry's drain loop read what the test pushed. */
+const tick = (): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+
+/** Read `count` events from a stream that does not close, then let it go. */
+const readEvents = async (
+  stream: ReadableStream<SessionStreamEvent<AgentToolSet>>,
+  count: number
+): Promise<SessionStreamEvent<AgentToolSet>[]> => {
   const reader = stream.getReader();
-  const events: SessionStreamEvent<never>[] = [];
-  // 读满就放掉读取器，剩下的没人关心。
+  const events: SessionStreamEvent<AgentToolSet>[] = [];
+
   for (let index = 0; index < count; index += 1) {
     const { value } = await reader.read();
     events.push(value!);
@@ -41,15 +104,76 @@ const readEvents = async (
   return events;
 };
 
-describe(SessionEventRegistry, () => {
-  test("reads a run and the next one on the same connection", async () => {
-    const events = new SessionEventRegistry<never>();
-    const stream = events.subscribe("session-1");
+/** The turn envelope a reader may never have sent, such as a job notice. */
+const noticeTurn = {
+  content: [
+    {
+      content: [{ createdAt: 1, text: "job finished", type: "text" }],
+      createdAt: 1,
+      id: "step-notice",
+      source: "job-notice",
+      status: "done",
+      type: "user",
+    },
+  ],
+  createdAt: 1,
+  id: "turn-notice",
+  status: "done",
+  type: "user",
+} as unknown as AgentUserTurn;
 
-    events.startRun("session-1", "run-1");
-    events.publish("session-1", "run-1", turnStart("turn-1"));
-    events.endRun("session-1", "run-1");
-    events.startRun("session-1", "run-2");
+describe(SessionEventRegistry, () => {
+  test("finds a run by its session and misses an unknown one", () => {
+    const registry = new SessionEventRegistry<AgentToolSet>();
+    registry.registerRun("run-a", agentOf("session-1"), new ReadableStream());
+    registry.registerRun("run-b", agentOf("session-2"), new ReadableStream());
+
+    expect(registry.run("session-1")?.streamId).toBe("run-a");
+    expect(registry.run("session-2")?.streamId).toBe("run-b");
+    expect(registry.run("session-3")).toBeUndefined();
+  });
+
+  test("drops a run once it is finished", async () => {
+    const registry = new SessionEventRegistry<AgentToolSet>();
+    const run = registry.registerRun(
+      "run-a",
+      agentOf("session-1"),
+      new ReadableStream()
+    );
+
+    await registry.finishRun(run);
+
+    expect(registry.run("session-1")).toBeUndefined();
+  });
+
+  test("releases the agent that ran the stream", async () => {
+    const registry = new SessionEventRegistry<AgentToolSet>();
+    const dispose = vi.fn<() => Promise<void>>(() => Promise.resolve());
+    const run = registry.registerRun(
+      "run-a",
+      agentOf("session-1", { dispose }),
+      new ReadableStream()
+    );
+
+    await registry.finishRun(run);
+    await registry.finishRun(run);
+
+    expect(dispose).toHaveBeenCalledOnce();
+  });
+
+  test("reads a run and the next one on the same connection", async () => {
+    const registry = new SessionEventRegistry<AgentToolSet>();
+    const stream = registry.subscribe("session-1");
+
+    const first = source();
+    registry.registerRun("run-1", agentOf("session-1"), first.stream);
+    first.push(turnStart("turn-1"));
+    await tick();
+    first.close();
+    await tick();
+
+    const second = source();
+    registry.registerRun("run-2", agentOf("session-1"), second.stream);
 
     const received = await readEvents(stream, 5);
 
@@ -64,24 +188,28 @@ describe(SessionEventRegistry, () => {
   });
 
   test("a late reader gets the live run from its start", async () => {
-    const events = new SessionEventRegistry<never>();
+    const registry = new SessionEventRegistry<AgentToolSet>();
+    const producer = source();
+    registry.registerRun("run-1", agentOf("session-1"), producer.stream, {
+      turnIds: [noticeTurn.id],
+      turns: [noticeTurn],
+    });
+    producer.push(turnStart("turn-1"));
+    producer.push(textStart("turn-1", "part-1"));
+    await tick();
 
-    events.startRun("session-1", "run-1", { turnIds: ["turn-1"] });
-    events.publish("session-1", "run-1", turnStart("turn-1"));
-    events.publish("session-1", "run-1", textStart("turn-1", "part-1"));
+    const received = await readEvents(registry.subscribe("session-1"), 4);
 
-    const stream = events.subscribe("session-1");
-    const received = await readEvents(stream, 4);
-
-    // `ready` 报的是重放的下界：之后每条事件的序号都比它大。
+    // `ready` reports the replay's lower bound: every later event has a higher
+    // sequence number.
     expect(received[0]).toMatchObject({ seq: 0 });
     expect(received[1]).toStrictEqual({
       seq: 1,
       streamId: "run-1",
-      turnIds: ["turn-1"],
+      turnIds: ["turn-notice"],
+      turns: [noticeTurn],
       type: "run.start",
     });
-    // 重放的是 buffered 事件的原始序号，读者可以从这里往后接着读。
     expect(received.slice(2)).toStrictEqual([
       {
         event: expect.objectContaining({ type: "turn.start" }),
@@ -98,71 +226,35 @@ describe(SessionEventRegistry, () => {
     ]);
   });
 
-  test("a turn the reader never sent arrives with the run", async () => {
-    const events = new SessionEventRegistry<never>();
-
-    // 运行器自己发起的回合（例如后台任务的完成通知）：读者手里没有它，也不
-    // 可能来得及在收件箱里看见它，所以内容必须随 `run.start` 一起过去。
-    const turn = {
-      id: "turn-notice",
-      type: "user",
-      createdAt: 1,
-      status: "done",
-      content: [
-        {
-          id: "step-notice",
-          type: "user",
-          createdAt: 1,
-          status: "done",
-          source: "job-notice",
-          content: [{ type: "text", text: "job finished", createdAt: 1 }],
-        },
-      ],
-    } as unknown as AgentUserTurn;
-
-    events.startRun("session-1", "run-1", {
-      turnIds: [turn.id],
-      turns: [turn],
-    });
-
-    const received = await readEvents(events.subscribe("session-1"), 2);
-
-    expect(received[1]).toStrictEqual({
-      seq: 1,
-      streamId: "run-1",
-      turnIds: ["turn-notice"],
-      turns: [turn],
-      type: "run.start",
-    });
-  });
-
   test("does not replay a run that already finished", async () => {
-    const events = new SessionEventRegistry<never>();
+    const registry = new SessionEventRegistry<AgentToolSet>();
+    const producer = source();
+    registry.registerRun("run-1", agentOf("session-1"), producer.stream);
+    producer.push(turnStart("turn-1"));
+    producer.close();
+    await tick();
 
-    events.startRun("session-1", "run-1");
-    events.endRun("session-1", "run-1", "model exploded");
-
-    const stream = events.subscribe("session-1");
-    // 只有握手：跑完的运行已经在会话记录里了。
-    const received = await readEvents(stream, 1);
+    // Only the handshake: a settled run is already in the transcript.
+    const received = await readEvents(registry.subscribe("session-1"), 1);
 
     expect(received).toHaveLength(1);
     expect(received[0]?.type).toBe("ready");
   });
 
   test("continues after the reader's cursor", async () => {
-    const events = new SessionEventRegistry<never>();
+    const registry = new SessionEventRegistry<AgentToolSet>();
+    const producer = source();
+    registry.registerRun("run-1", agentOf("session-1"), producer.stream);
+    producer.push(turnStart("turn-1"));
+    producer.push(textStart("turn-1", "part-1"));
+    await tick();
 
-    events.startRun("session-1", "run-1");
-    events.publish("session-1", "run-1", turnStart("turn-1"));
-    events.publish("session-1", "run-1", textStart("turn-1", "part-1"));
-
-    const head = await readEvents(events.subscribe("session-1"), 1);
+    const head = await readEvents(registry.subscribe("session-1"), 1);
     const epoch = head[0]?.type === "ready" ? head[0].epoch : "";
 
-    // 读到第二条（`seq` 2）之后重连：从第三条接着发。
+    // Reconnect after reading the second event (`seq` 2): continue at the third.
     const received = await readEvents(
-      events.subscribe("session-1", { epoch, seq: 2 }),
+      registry.subscribe("session-1", { epoch, seq: 2 }),
       3
     );
 
@@ -179,14 +271,16 @@ describe(SessionEventRegistry, () => {
   });
 
   test("a cursor from another channel is ignored, not trusted", async () => {
-    const events = new SessionEventRegistry<never>();
+    const registry = new SessionEventRegistry<AgentToolSet>();
+    const producer = source();
+    registry.registerRun("run-1", agentOf("session-1"), producer.stream);
+    producer.push(turnStart("turn-1"));
+    await tick();
 
-    events.startRun("session-1", "run-1");
-    events.publish("session-1", "run-1", turnStart("turn-1"));
-
-    // 序号比这条通道的还大，但 `epoch` 是别人的：仍然从运行开头重放。
+    // The sequence number is higher than this channel's, but the `epoch` is not
+    // this channel's: replay from the run's start anyway.
     const received = await readEvents(
-      events.subscribe("session-1", { epoch: "other", seq: 99 }),
+      registry.subscribe("session-1", { epoch: "other", seq: 99 }),
       3
     );
 
@@ -195,19 +289,295 @@ describe(SessionEventRegistry, () => {
   });
 
   test("drops a finished session with no readers", async () => {
-    const events = new SessionEventRegistry<never>();
+    const registry = new SessionEventRegistry<AgentToolSet>();
+    const producer = source();
+    registry.registerRun("run-1", agentOf("session-1"), producer.stream);
 
-    events.startRun("session-1", "run-1");
-    const head = await readEvents(events.subscribe("session-1"), 1);
-    events.endRun("session-1", "run-1");
-    await Promise.resolve();
-    await Promise.resolve();
+    const head = await readEvents(registry.subscribe("session-1"), 1);
+    producer.close();
+    await tick();
 
-    // 通道被丢掉了，再来的人拿到一条新的：`epoch` 变了，读者据此重新读会话。
-    const again = await readEvents(events.subscribe("session-1"), 1);
+    // The channel is dropped, so the next reader gets a new one: the `epoch`
+    // changes and the reader re-reads the session from its transcript.
+    const again = await readEvents(registry.subscribe("session-1"), 1);
     expect(again[0]?.type).toBe("ready");
     expect(again[0]?.type === "ready" ? again[0].epoch : "").not.toBe(
       head[0]?.type === "ready" ? head[0].epoch : ""
     );
+  });
+
+  test("reports a failure that happened before a stream opened", async () => {
+    const registry = new SessionEventRegistry<AgentToolSet>();
+    const stream = registry.subscribe("session-1");
+
+    registry.reportFailure("session-1", "model exploded");
+
+    const received = await readEvents(stream, 3);
+
+    expect(received.map((event) => event.type)).toStrictEqual([
+      "ready",
+      "run.start",
+      "run.end",
+    ]);
+    expect(received[2]).toMatchObject({
+      failure: "model exploded",
+      type: "run.end",
+    });
+    expect(registry.run("session-1")).toBeUndefined();
+  });
+
+  test("a new turn replaces the buffered one in the replay", async () => {
+    const registry = new SessionEventRegistry<AgentToolSet>();
+    const producer = source();
+    registry.registerRun("run-1", agentOf("session-1"), producer.stream);
+
+    producer.push(turnStart("turn-1"));
+    producer.push(textStart("turn-1", "part-1"));
+    await tick();
+    producer.push(turnStart("turn-2"));
+    await tick();
+
+    const received = await readEvents(registry.subscribe("session-1"), 3);
+
+    expect(received.map((event) => event.type)).toStrictEqual([
+      "ready",
+      "run.start",
+      "run.event",
+    ]);
+    expect(received[2]).toMatchObject({
+      event: expect.objectContaining({ turnId: "turn-2" }),
+      type: "run.event",
+    });
+  });
+
+  test("feeds every reader of the session", async () => {
+    const registry = new SessionEventRegistry<AgentToolSet>();
+    const producer = source();
+    registry.registerRun("run-1", agentOf("session-1"), producer.stream);
+    await tick();
+
+    const first = registry.subscribe("session-1").getReader();
+    const second = registry.subscribe("session-1").getReader();
+
+    producer.push(textDelta("shared"));
+    await tick();
+
+    const expected = ["ready", "run.start", "run.event"];
+    await expect(readTypes(first, 3)).resolves.toStrictEqual(expected);
+    await expect(readTypes(second, 3)).resolves.toStrictEqual(expected);
+  });
+});
+
+// A reader that attaches part-way through a run is the reload case: the page
+// that started the run is gone, and this one has to see the whole run.
+describe("a live run", () => {
+  test("is not done while its source is open, and settles when it ends", async () => {
+    const registry = new SessionEventRegistry<AgentToolSet>();
+    const producer = source();
+    registry.registerRun("run-1", agentOf("session-1"), producer.stream);
+    await tick();
+
+    const run = registry.run("session-1")!;
+    const finished = run.whenFinished();
+
+    expect(run.isLive()).toBeTruthy();
+
+    producer.close();
+    await finished;
+
+    expect(run.isLive()).toBeFalsy();
+  });
+
+  test("settles even when its source fails", async () => {
+    const registry = new SessionEventRegistry<AgentToolSet>();
+    const producer = source();
+    registry.registerRun("run-1", agentOf("session-1"), producer.stream);
+    await tick();
+
+    const run = registry.run("session-1")!;
+    const finished = run.whenFinished();
+
+    producer.fail(new Error("the stream broke"));
+    await finished;
+
+    expect(run.isLive()).toBeFalsy();
+  });
+
+  test("a registered run is one run on the session's event stream", async () => {
+    const registry = new SessionEventRegistry<AgentToolSet>();
+    const reader = registry.subscribe("session-1").getReader();
+
+    const producer = source();
+    registry.registerRun("run-a", agentOf("session-1"), producer.stream, {
+      turnIds: ["turn-1"],
+    });
+
+    producer.push(turnStart("turn-1"));
+    producer.push(textDelta("hi"));
+    await tick();
+    producer.close();
+    await tick();
+
+    const received: SessionStreamEvent<AgentToolSet>[] = [];
+    for (let index = 0; index < 5; index += 1) {
+      const { value } = await reader.read();
+      received.push(value!);
+    }
+    await reader.cancel();
+
+    expect(received.map((event) => event.type)).toStrictEqual([
+      "ready",
+      "run.start",
+      "run.event",
+      "run.event",
+      "run.end",
+    ]);
+    expect(received[1]).toMatchObject({
+      streamId: "run-a",
+      turnIds: ["turn-1"],
+    });
+  });
+
+  test("a stream that fails ends its run with the reason", async () => {
+    const registry = new SessionEventRegistry<AgentToolSet>();
+    const reader = registry.subscribe("session-1").getReader();
+
+    const producer = source();
+    registry.registerRun("run-a", agentOf("session-1"), producer.stream);
+    await tick();
+    producer.fail(new Error("model exploded"));
+    await tick();
+
+    const received: SessionStreamEvent<AgentToolSet>[] = [];
+    for (let index = 0; index < 3; index += 1) {
+      const { value } = await reader.read();
+      received.push(value!);
+    }
+    await reader.cancel();
+
+    expect(received.at(-1)).toMatchObject({
+      failure: "model exploded",
+      type: "run.end",
+    });
+  });
+
+  // `onFinish` settles the conversation before the stream closes, so the agent
+  // is released first; the end of the run is still the stream's boundary.
+  test("releases the agent before the end, and announces the end once", async () => {
+    const registry = new SessionEventRegistry<AgentToolSet>();
+    const dispose = vi.fn<() => Promise<void>>(() => Promise.resolve());
+    const producer = source();
+    const run = registry.registerRun(
+      "run-a",
+      agentOf("session-1", { dispose }),
+      producer.stream
+    );
+    const reader = registry.subscribe("session-1").getReader();
+    await tick();
+
+    await registry.finishRun(run);
+
+    expect(dispose).toHaveBeenCalledOnce();
+    expect(registry.run("session-1")).toBeUndefined();
+    expect(run.isLive()).toBeTruthy();
+
+    const finished = run.whenFinished();
+    producer.close();
+    await finished;
+    await tick();
+
+    const received: SessionStreamEvent<AgentToolSet>[] = [];
+    for (let index = 0; index < 3; index += 1) {
+      const { value } = await reader.read();
+      received.push(value!);
+    }
+    await reader.cancel();
+
+    expect(received.map((event) => event.type)).toStrictEqual([
+      "ready",
+      "run.start",
+      "run.end",
+    ]);
+  });
+
+  test("a superseded run disposes itself without closing the newer run", async () => {
+    const registry = new SessionEventRegistry<AgentToolSet>();
+    const firstAbort = vi.fn<() => void>();
+    const firstDispose = vi.fn<() => Promise<void>>(() => Promise.resolve());
+    const secondDispose = vi.fn<() => Promise<void>>(() => Promise.resolve());
+    const reader = registry.subscribe("session-1").getReader();
+
+    const first = source();
+    const oldRun = registry.registerRun(
+      "run-old",
+      agentOf("session-1", { abort: firstAbort, dispose: firstDispose }),
+      first.stream
+    );
+    await tick();
+
+    const second = source();
+    const newRun = registry.registerRun(
+      "run-new",
+      agentOf("session-1", { dispose: secondDispose }),
+      second.stream
+    );
+
+    expect(registry.run("session-1")).toBe(newRun);
+
+    first.close();
+    await oldRun.whenFinished();
+    await tick();
+
+    expect({
+      aborted: firstAbort.mock.calls.length,
+      current: registry.run("session-1"),
+      disposed: firstDispose.mock.calls.length,
+      newerDisposed: secondDispose.mock.calls.length,
+    }).toStrictEqual({
+      aborted: 1,
+      current: newRun,
+      disposed: 1,
+      newerDisposed: 0,
+    });
+
+    const received: SessionStreamEvent<AgentToolSet>[] = [];
+    for (let index = 0; index < 4; index += 1) {
+      const { value } = await reader.read();
+      received.push(value!);
+    }
+    await reader.cancel();
+
+    // The older run is closed once as `superseded`; its own finish adds nothing.
+    expect(received.map((event) => event.type)).toStrictEqual([
+      "ready",
+      "run.start",
+      "run.end",
+      "run.start",
+    ]);
+    expect(received[2]).toMatchObject({ streamId: "run-old" });
+  });
+
+  test("forget drops the channel and the run without aborting it", async () => {
+    const registry = new SessionEventRegistry<AgentToolSet>();
+    const abort = vi.fn<() => void>();
+    const dispose = vi.fn<() => Promise<void>>(() => Promise.resolve());
+    const producer = source();
+    const run = registry.registerRun(
+      "run-a",
+      agentOf("session-1", { abort, dispose }),
+      producer.stream
+    );
+    const finished = run.whenFinished();
+    await tick();
+
+    registry.forget("session-1");
+
+    expect(registry.run("session-1")).toBeUndefined();
+    expect(abort).not.toHaveBeenCalled();
+
+    producer.close();
+    await finished;
+
+    expect(dispose).toHaveBeenCalledOnce();
   });
 });

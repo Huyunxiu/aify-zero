@@ -20,6 +20,7 @@ import { evaluateToolApproval } from "../src/tool-approval.js";
 import { catalogEntries } from "../src/tool-catalog/catalog.js";
 import { testModel, testResolveModel } from "./helpers/model-target.js";
 import { testSandbox } from "./helpers/sandbox.js";
+import { unusedSubagents } from "./helpers/unused-subagents.js";
 
 const makeAgent = (
   options: Partial<Parameters<typeof createSessionAgent>[0]> = {}
@@ -33,6 +34,9 @@ const makeAgent = (
     projectDirs: ["/tmp"],
     sessionDir: "/tmp/session-1",
     sandbox: testSandbox("/tmp", "/tmp/session-1"),
+    // The subagent tool group is on by default; these tests never start a
+    // child, so a factory that refuses to run keeps the assembly honest.
+    subagentFactory: unusedSubagents(),
     ...options,
   });
 
@@ -119,6 +123,21 @@ describe("the notice writer a session is assembled with", () => {
 });
 
 describe(createSessionAgent, () => {
+  test("refuses a subagent tool group with no factory", async () => {
+    await expect(
+      createSessionAgent({
+        sessionId: "session-1",
+        store: {} as AgentStore,
+        session: new AgentSession({ turns: [] }),
+        model: { ref: testModel() },
+        resolveModel: testResolveModel,
+        projectDirs: ["/tmp"],
+        sessionDir: "/tmp/session-1",
+        sandbox: testSandbox("/tmp", "/tmp/session-1"),
+      })
+    ).rejects.toThrow("subagentFactory");
+  });
+
   test("registers the default tool extensions", async () => {
     const agent = await makeAgent();
 

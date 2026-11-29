@@ -1,8 +1,8 @@
 import type { Agent } from "../agents";
 import type { Subagents } from "../extensions/capabilities";
 import type { NoticeWriter } from "../inbox/notice-writer";
+import type { SessionEventRegistry } from "../session-events";
 import type { AgentStore } from "../storage";
-import type { StreamEventRegistry } from "../stream-registry";
 import type { AgentToolSet } from "../types";
 import { SubagentSupervisor } from "./supervisor";
 
@@ -12,7 +12,7 @@ export interface SubagentFactoryOptions {
   agent: Agent;
   store: AgentStore;
   /** The runner's registry; a child session must register in it like any other. */
-  registry: StreamEventRegistry<AgentToolSet>;
+  registry: SessionEventRegistry<AgentToolSet>;
   /** Notice writer used when a child settles. */
   notices?: NoticeWriter;
   /** How many subagents one session may run at once. */

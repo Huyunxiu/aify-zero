@@ -4,22 +4,25 @@ import type {
   SessionCursor,
   SessionStreamEvent,
 } from "@workspace/agent-client";
+import { generateSessionId } from "@workspace/agent-client";
 import { logger } from "@workspace/shared/logger";
 import type { ToolSet } from "ai";
 
+import type { Agent } from "./agents";
+
 /**
- * 一次运行在通道里的记录。
+ * One run as the session channel records it.
  *
- * 只留正在跑的这一次：跑完的运行已经写进会话记录，读者要的是它开头到现在的
- * 全部内容，而不是别的运行。
+ * Only the run that is still live is kept: a settled run is already in the
+ * transcript, and a reader wants the current run from its start, not another one.
  */
 type RunRecord<TOOLS extends ToolSet> = {
   streamId: string;
-  /** 领走的那些 user 回合的 id，按记录里的顺序；运行不是由待办项发起时没有。 */
+  /** The ids of the user turns the run claimed, in transcript order; absent when no inbox item started it. */
   turnIds?: readonly string[];
-  /** 那些回合的内容，和 `turnIds` 一一对应；读者可能既没发过它们，也没见过。 */
+  /** The content of those turns, one per id; a reader may have sent none of them and seen none. */
   turns?: readonly AgentUserTurn[];
-  /** 这条运行的 `run.start` 的序号；重连时先补这一条，再补事件。 */
+  /** The sequence number of this run's `run.start`; a reconnect replays it before the events. */
   startSeq: number;
   events: { seq: number; event: AgentStreamEvent<TOOLS> }[];
   done: boolean;
@@ -27,11 +30,12 @@ type RunRecord<TOOLS extends ToolSet> = {
 };
 
 /**
- * 一次运行领走的那些 user 回合。
+ * The user turns one run claimed.
  *
- * `turnIds` 是它们的身份，按记录里的顺序；`turns` 是内容，两者一一对应。运行器
- * 自己发起的回合（例如后台任务的完成通知）读者手里没有，所以内容随
- * `run.start` 一起过去。
+ * `turnIds` is their identity, in transcript order; `turns` is their content,
+ * one per id. A turn the runner started itself (for example the completion
+ * notice of a background job) is not in the reader's hands, so its content
+ * travels with `run.start`.
  */
 export type StartedTurns = {
   turnIds?: readonly string[];
@@ -40,18 +44,19 @@ export type StartedTurns = {
 
 type Subscriber<TOOLS extends ToolSet> = {
   send: (event: SessionStreamEvent<TOOLS>) => void;
-  fail: (error: unknown) => void;
 };
 
 /**
- * 一个会话的事件通道。
+ * The event stream of one session.
  *
- * 运行本来就是一段一段的，而页面要的是「这个会话接下来会发生什么」。把两者
- * 接起来的是这一层：运行开始、事件、运行结束都在这里编号并广播，读者从自己
- * 的游标往后读，跨过运行之间的空档也不会掉线。
+ * A run is one segment, and the page asks what happens next in the session.
+ * This layer joins the two: a run start, its events, and its end are numbered
+ * and broadcast here, so a reader resumes from its own cursor across the gap
+ * between runs without dropping the connection.
  *
- * 通道自己有限的生命周期由注册表管：跑完之后没人听就丢掉，免得一个长期在跑
- * 的服务端为每个见过的会话留一份记录。
+ * The registry manages the channel's finite life: once a run is done and
+ * nobody listens, it is dropped, so a long-running server does not keep a
+ * record for every session it has seen.
  */
 class SessionEventChannel<TOOLS extends ToolSet> {
   readonly epoch = crypto.randomUUID();
@@ -63,9 +68,8 @@ class SessionEventChannel<TOOLS extends ToolSet> {
   readonly #subscribers = new Set<Subscriber<TOOLS>>();
 
   /**
-   * 这条通道已经收不了尾：没人听，也没有在跑的运行。
-   *
-   * 之外的任何组合都还可能要交代一次运行，不能丢。
+   * Whether this channel cannot end a run any more: nobody listens, and no run
+   * is live. Every other combination may still have a run to report.
    */
   get isFinished(): boolean {
     const idle = this.#run === undefined || this.#run.done;
@@ -75,8 +79,9 @@ class SessionEventChannel<TOOLS extends ToolSet> {
 
   startRun(streamId: string, started: StartedTurns = {}): void {
     if (this.#run && !this.#run.done) {
-      // 一个会话一次只该跑一次运行。真撞上了，说明前一次的读者再也等不到
-      // 它的结尾；把它标成结束，别让它在通道里悬着。
+      // One session should run one run at a time. When it happens anyway, the
+      // earlier reader can never see the end of that run; mark it ended instead
+      // of leaving it hanging in the channel.
       logger.warn("[session-events] a run started while another was running", {
         previous: this.#run.streamId,
         next: streamId,
@@ -99,13 +104,14 @@ class SessionEventChannel<TOOLS extends ToolSet> {
   publish(streamId: string, event: AgentStreamEvent<TOOLS>): void {
     const run = this.#run;
     if (!run || run.done || run.streamId !== streamId) {
-      // 不是当前运行的记录：读者要的是这一次，旧的那一次已经写进会话记录。
+      // Not the current run: a reader wants this one, and the old one is
+      // already in the transcript.
       return;
     }
 
     if (event.type === "turn.start") {
-      // 与流条目保持一致：新回合取代同一运行里先前缓冲的内容，重放时看不到
-      // 半截的旧回合。
+      // A new turn replaces what the same run buffered before it, so a replay
+      // never shows half of an old turn.
       run.events.length = 0;
     }
 
@@ -130,14 +136,21 @@ class SessionEventChannel<TOOLS extends ToolSet> {
       streamId,
       type: "run.end",
     });
+
+    // A settled run is never replayed, so its events are no longer needed. The
+    // record stays until the next run or the channel's removal so the end is
+    // still reportable.
+    run.events.length = 0;
   }
 
   /**
-   * 从 `since` 之后读到会话的后续。
+   * Read what follows the cursor on this session.
    *
-   * 没有游标、或者游标属于别的通道实例时，只补这一次仍在跑的运行——跑完的
-   * 运行已经在会话记录里，重放它等于把同一段内容说两遍。补完不关闭：下一条
-   * 运行的 `run.start` 会接着送到这条连接上。
+   * Without a cursor, or with one from another channel instance, this replays
+   * only a run that is still live: a settled run is already in the transcript,
+   * and replaying it would say the same thing twice. The stream stays open
+   * after the replay; the next run's `run.start` arrives on the same
+   * connection.
    */
   subscribe(since?: SessionCursor): ReadableStream<SessionStreamEvent<TOOLS>> {
     let subscriber: Subscriber<TOOLS> | undefined;
@@ -151,8 +164,9 @@ class SessionEventChannel<TOOLS extends ToolSet> {
       start: (controller) => {
         const live = this.#run?.done === false ? this.#run : undefined;
 
-        // 重放从哪一条之后开始。`ready` 报的就是这个下界，此后送出的每条事件
-        // 序号都比它大——把它当游标的读者既不会重复，也不会漏。
+        // Where the replay starts. `ready` reports this lower bound, and every
+        // event sent after it has a higher sequence number, so a reader that
+        // keeps it as its cursor neither repeats nor skips one.
         const after =
           since?.epoch === this.epoch
             ? since.seq
@@ -178,18 +192,11 @@ class SessionEventChannel<TOOLS extends ToolSet> {
         }
 
         const self: Subscriber<TOOLS> = {
-          fail: (error) => {
-            try {
-              controller.error(error);
-            } catch {
-              // 已经关掉了。
-            }
-          },
           send: (event) => {
             try {
               controller.enqueue(event);
             } catch {
-              // 读者走了，别再往里写。
+              // The reader is gone; stop writing to it.
               this.#subscribers.delete(self);
             }
           },
@@ -202,10 +209,10 @@ class SessionEventChannel<TOOLS extends ToolSet> {
   }
 
   /**
-   * 一次运行的开始信封。
+   * The start envelope of one run.
    *
-   * 同一条运行说两遍：开跑时广播一次，重放时再补一次。两处的字段必须一致，
-   * 所以只在这里造。
+   * The same run is announced twice: once when it starts and once on replay.
+   * Both fields must match, so the envelope is built only here.
    */
   #runStart(run: RunRecord<TOOLS>): SessionStreamEvent<TOOLS> {
     return {
@@ -230,52 +237,258 @@ class SessionEventChannel<TOOLS extends ToolSet> {
 }
 
 /**
- * 一个进程里所有会话的事件通道。
- *
- * 运行开始与结束由 {@link StreamEventRegistry} 转达：那两处正好是一次运行的
- * 边界，而事件本身也从那里流过，所以不需要第二个观察点。
+ * What one run asks of its registry: publish one event, close its segment, and
+ * release its agent. The registry builds these closures, so the run exposes no
+ * step a caller could run out of order.
  */
-export class SessionEventRegistry<TOOLS extends ToolSet = ToolSet> {
-  readonly #channels = new Map<string, SessionEventChannel<TOOLS>>();
+type RunHandlers<TOOLS extends ToolSet> = {
+  publish: (event: AgentStreamEvent<TOOLS>) => void;
+  end: (failure: string | undefined) => void;
+  finish: (run: Run<TOOLS>) => Promise<void>;
+};
 
-  startRun(
-    sessionId: string,
+/**
+ * What a caller may know about one live run.
+ *
+ * The registry creates the handle, and the runner or the subagent supervisor
+ * holds it for two facts: the agent to stop, and the promise that settles when
+ * the run ends. The handle is an interface, not the implementation; the class
+ * behind it stays inside this module.
+ */
+export type RunHandle = {
+  readonly streamId: string;
+  readonly sessionId: string;
+  readonly agent: Agent;
+  /** Whether the run has not ended yet. */
+  isLive(): boolean;
+  /** Resolves once the run has ended. */
+  whenFinished(): Promise<void>;
+};
+
+/**
+ * One live run inside its session's event stream.
+ *
+ * The run drains the stream the agent produced and publishes every event into
+ * the session channel, which owns the one buffer a reader replays from.
+ *
+ * The registry creates a run only through {@link SessionEventRegistry.registerRun}
+ * and ends it through {@link SessionEventRegistry.finishRun}, so the order of
+ * start, events, and end has one writer.
+ */
+class Run<TOOLS extends ToolSet> implements RunHandle {
+  readonly streamId: string;
+  readonly sessionId: string;
+  readonly agent: Agent;
+
+  readonly #source: ReadableStream<AgentStreamEvent<TOOLS>>;
+  readonly #handlers: RunHandlers<TOOLS>;
+  readonly #finished: Promise<void>;
+  #resolveFinished!: () => void;
+  #done = false;
+  #released = false;
+  #failure: unknown;
+
+  constructor(
     streamId: string,
-    started: StartedTurns = {}
-  ): void {
-    this.#channelFor(sessionId).startRun(streamId, started);
+    agent: Agent,
+    stream: ReadableStream<AgentStreamEvent<TOOLS>>,
+    handlers: RunHandlers<TOOLS>
+  ) {
+    this.streamId = streamId;
+    this.sessionId = agent.sessionId;
+    this.agent = agent;
+    this.#source = stream;
+    this.#handlers = handlers;
+    this.#finished = new Promise<void>((resolve) => {
+      this.#resolveFinished = resolve;
+    });
   }
 
-  publish(
-    sessionId: string,
-    streamId: string,
-    event: AgentStreamEvent<TOOLS>
-  ): void {
-    this.#channels.get(sessionId)?.publish(streamId, event);
+  isLive(): boolean {
+    return !this.#done;
   }
 
-  endRun(sessionId: string, streamId: string, failure?: string): void {
-    const channel = this.#channels.get(sessionId);
-    if (!channel) {
+  whenFinished(): Promise<void> {
+    return this.#finished;
+  }
+
+  /** Starts draining the source into the session channel. The registry calls this once. */
+  start(): void {
+    void this.#drain();
+  }
+
+  /** Releases the agent once. The registry calls this when the run settles. */
+  async release(): Promise<void> {
+    if (this.#released) {
       return;
     }
 
-    channel.endRun(streamId, failure);
+    this.#released = true;
 
-    // 没人听、也没有在跑的运行：这条通道之后只会从下一次运行重新开始，留着
-    // 它就是给每个见过的会话留一份记录。
-    if (channel.isFinished) {
-      this.#channels.delete(sessionId);
+    try {
+      await this.agent.dispose();
+    } catch (error) {
+      logger.warn("[session-events] failed to dispose the agent", error);
     }
   }
 
+  async #drain(): Promise<void> {
+    const reader = this.#source.getReader();
+
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+
+        if (done) {
+          break;
+        }
+
+        this.#handlers.publish(value);
+      }
+    } catch (error) {
+      this.#failure = error;
+    } finally {
+      reader.releaseLock();
+      this.#settle();
+      // The runner's `onFinish` usually disposes the agent before the source
+      // closes. This call is the fallback for the case where it had no handle
+      // yet; both paths run the same idempotent finish.
+      await this.#handlers.finish(this);
+    }
+  }
+
+  #settle(): void {
+    if (this.#done) {
+      return;
+    }
+
+    this.#done = true;
+    this.#handlers.end(this.#failureReason());
+    this.#resolveFinished();
+  }
+
+  /** The failure that ended the run, in the form the channel reports. */
+  #failureReason(): string | undefined {
+    const failure = this.#failure;
+
+    if (failure === undefined) {
+      return undefined;
+    }
+    if (failure instanceof Error) {
+      return failure.message;
+    }
+
+    return typeof failure === "string" ? failure : "unknown failure";
+  }
+}
+
+/**
+ * Every session's event stream in one runner.
+ *
+ * Runs start and end here, and the events themselves flow through the same
+ * seam, so there is no second observation point. The registry is an instance,
+ * not a process singleton: a host routes each session to one runner instance so
+ * the run lock and the event sequence never split.
+ *
+ * The run index is keyed by session id, because that is what a client holds;
+ * the stream id names one particular run, and the server is the only side that
+ * needs that distinction.
+ */
+export class SessionEventRegistry<TOOLS extends ToolSet = ToolSet> {
+  readonly #channels = new Map<string, SessionEventChannel<TOOLS>>();
+  readonly #runs = new Map<string, Run<TOOLS>>();
+  readonly #finishers = new WeakMap<RunHandle, () => Promise<void>>();
+
   /**
-   * 忘掉一个会话的通道。
+   * Register one run and start draining its stream.
    *
-   * 删除会话时用：会话不存在了，通道也不该留着等下一次运行。已经挂着的读者不动
-   * ——它们手里那条流会随页面卸载结束，给它一个错误只会让正在离开的页面闪一下。
+   * The handle comes back so the caller that started the turn can wait on its
+   * ending, or pass it to {@link finishRun}, rather than looking it up again by
+   * the session it came from.
+   *
+   * A run that replaces a live one is also aborted: its readers were just told
+   * the run ended as `superseded`, and a source that never closes must not keep
+   * its agent alive.
+   */
+  registerRun(
+    streamId: string,
+    agent: Agent,
+    stream: ReadableStream<AgentStreamEvent<TOOLS>>,
+    started: StartedTurns = {}
+  ): RunHandle {
+    const previous = this.#runs.get(agent.sessionId);
+    const run = new Run(streamId, agent, stream, {
+      end: (failure) => this.#endChannel(agent.sessionId, streamId, failure),
+      finish: (finished) => this.finishRun(finished),
+      publish: (event) => this.#publish(agent.sessionId, streamId, event),
+    });
+    this.#runs.set(agent.sessionId, run);
+    this.#finishers.set(run, () => this.#finish(run));
+
+    // The channel knows the run starts before any event can arrive: a reader
+    // always gets `run.start` before the events that belong to it.
+    this.#channelFor(agent.sessionId).startRun(streamId, started);
+
+    if (previous !== undefined && previous !== run && previous.isLive()) {
+      previous.agent.abort();
+    }
+
+    run.start();
+    return run;
+  }
+
+  /** The run a session holds now, or undefined when it holds none. */
+  run(sessionId: string): RunHandle | undefined {
+    return this.#runs.get(sessionId);
+  }
+
+  /** The run a session is making now, or undefined when it is idle. */
+  liveRun(sessionId: string): RunHandle | undefined {
+    const run = this.#runs.get(sessionId);
+    return run !== undefined && run.isLive() ? run : undefined;
+  }
+
+  /**
+   * Release a run's agent and drop it from the index.
+   *
+   * The agent stays in the registry after the request ends, so the registry
+   * also closes it: extensions, timers, and file watchers are released here.
+   * The call is safe twice, and it never emits `run.end`; the drain loop owns
+   * that boundary.
+   */
+  async finishRun(run: RunHandle): Promise<void> {
+    const finish = this.#finishers.get(run);
+    if (finish === undefined) {
+      throw new Error(`No run is registered for stream ${run.streamId}.`);
+    }
+
+    await finish();
+  }
+
+  /**
+   * Report a run that failed before it had a stream.
+   *
+   * The run still owns a `run.start` and a `run.end`, so subscribers see the
+   * failure on the session they watch. The registry names the run: no stream
+   * exists to carry an identity, and the caller would only invent one.
+   */
+  reportFailure(sessionId: string, failure?: string): void {
+    const streamId = generateSessionId();
+
+    this.#channelFor(sessionId).startRun(streamId);
+    this.#endChannel(sessionId, streamId, failure);
+  }
+
+  /**
+   * Forget a session's channel and run index.
+   *
+   * Used when the session is deleted: the session no longer exists, so its
+   * channel must not wait for a next run. Readers already attached are left
+   * alone; their stream ends with the page unload, and an error would only make
+   * a leaving page flicker.
    */
   forget(sessionId: string): void {
+    this.#runs.delete(sessionId);
     this.#channels.delete(sessionId);
   }
 
@@ -284,6 +497,45 @@ export class SessionEventRegistry<TOOLS extends ToolSet = ToolSet> {
     since?: SessionCursor
   ): ReadableStream<SessionStreamEvent<TOOLS>> {
     return this.#channelFor(sessionId).subscribe(since);
+  }
+
+  /** Release the agent and drop the run if it is still the current one. */
+  async #finish(run: Run<TOOLS>): Promise<void> {
+    await run.release();
+
+    // A run that a newer one replaced stays out of the index, but it still
+    // releases its own agent above. Identity, not the run id: a child session
+    // uses its session id as its run id, so two consecutive child runs share it.
+    if (this.#runs.get(run.sessionId) === run) {
+      this.#runs.delete(run.sessionId);
+    }
+  }
+
+  /** Publish one event of a run into its session channel. */
+  #publish(
+    sessionId: string,
+    streamId: string,
+    event: AgentStreamEvent<TOOLS>
+  ): void {
+    this.#channels.get(sessionId)?.publish(streamId, event);
+  }
+
+  /** Close a run's segment in its session channel, and drop an idle channel. */
+  #endChannel(
+    sessionId: string,
+    streamId: string,
+    failure: string | undefined
+  ): void {
+    const channel = this.#channels.get(sessionId);
+    if (!channel) {
+      return;
+    }
+
+    channel.endRun(streamId, failure);
+
+    if (channel.isFinished) {
+      this.#channels.delete(sessionId);
+    }
   }
 
   #channelFor(sessionId: string): SessionEventChannel<TOOLS> {
@@ -298,5 +550,3 @@ export class SessionEventRegistry<TOOLS extends ToolSet = ToolSet> {
     return channel;
   }
 }
-
-export const SESSION_EVENTS = new SessionEventRegistry();
