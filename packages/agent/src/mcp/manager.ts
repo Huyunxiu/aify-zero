@@ -95,7 +95,7 @@ type Entry = {
   tools: readonly McpToolDefinition[];
   error?: string;
   refs: number;
-  /** 配置变了或 `invalidate` 过：下一次 `acquire` 换新的一代。 */
+  /** The configuration changed or `invalidateServer` ran: the next `acquire` starts a new generation. */
   stale: boolean;
   /** 已被新的一代取代：最后一个租约归还时才断开。 */
   retired: boolean;
@@ -129,15 +129,18 @@ async function closeQuietly(
 }
 
 /**
- * 进程级的 MCP 连接管理器。
+ * The process-level MCP connection manager.
  *
- * 会话每回合都会重新装配 agent，连接放在这里才不会被反复拉起。生命周期规则：
+ * A session assembles its agent every turn, so a connection lives here instead of being
+ * started again each time. Lifecycle rules:
  *
- * - 第一次 `acquire` 时建连，之后同一份配置复用；
- * - 最后一个租约 `release` 之后留 `idleTimeoutMs` 再断开，下个回合接着用；
- * - 配置变了或 `invalidate` 之后，下一次 `acquire` 建新的一代，旧的一代等
- *   持有它的回合归还，不在中途断开；
- * - 失败结果缓一个窗口，避免坏命令拖慢每个回合。
+ * - the first `acquire` connects, and later acquires reuse the same configuration;
+ * - after the last lease `release`, wait `idleTimeoutMs` before disconnecting, so the next
+ *   turn can reuse the connection;
+ * - after the configuration changes or `invalidateServer` runs, the next `acquire` builds a
+ *   new generation; the old one waits for the turn that holds it to release, and never
+ *   disconnects mid-turn;
+ * - a failure result is cached for a window, so a bad command does not slow every turn.
  */
 export class McpManager {
   readonly #entries = new Map<string, Entry>();
