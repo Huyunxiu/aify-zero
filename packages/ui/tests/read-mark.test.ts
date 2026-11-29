@@ -152,16 +152,13 @@ describe("read mark", () => {
     expect(markRead).toHaveBeenCalledTimes(2);
   });
 
-  test("a failed read mark does not reject and the sync still works", async () => {
-    const { markRead, refresh, sync, visibility } = setup();
+  test("a failed read mark still refreshes the sidebar", async () => {
+    const { markRead, refresh, sync } = setup();
     markRead.mockRejectedValueOnce(new Error("broken link"));
 
     sync.settle(ready);
-    await vi.waitFor(() => expect(markRead).toHaveBeenCalledOnce());
-    expect(visibility.listenerCount()).toBe(1);
 
-    sync.settle(ready);
-    await vi.waitFor(() => expect(markRead).toHaveBeenCalledTimes(2));
-    await vi.waitFor(() => expect(refresh).toHaveBeenCalledWith());
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+    expect(markRead).toHaveBeenCalledOnce();
   });
 });

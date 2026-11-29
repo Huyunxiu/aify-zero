@@ -239,16 +239,21 @@ describe("public API", () => {
     }
   });
 
-  test("keeps createSessionAgent exported and omits internal subagent helpers and BuildAgentInput", async () => {
+  test("keeps createSessionAgent exported and omits internal helpers", async () => {
     const pkg = await import("@workspace/agent");
 
     expect(pkg.createSessionAgent).toBe(createSessionAgent);
+    expect(pkg.SessionEventRegistry).toBeTypeOf("function");
     for (const internal of [
       "readSubagentResult",
       "settledStatus",
       "subagentNoticeRequest",
       "subagentTypeOf",
       "SessionLifecycle",
+      "StreamEventRegistry",
+      "StreamEventEntry",
+      "STREAM_REGISTRY",
+      "SESSION_EVENTS",
     ]) {
       expect(Object.hasOwn(pkg, internal)).toBeFalsy();
     }

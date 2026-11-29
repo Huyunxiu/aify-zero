@@ -400,6 +400,83 @@ describe("AgentRunner", () => {
     await runner.shutdown();
   });
 
+  test("releases the run handle when onFinish settles before registration", async () => {
+    const store = new FakeStore([session("s1")]);
+    const dispose = vi.fn<() => Promise<void>>(() => Promise.resolve());
+    const calls = captureAssembly(
+      (sessionId) =>
+        ({
+          sessionId,
+          dispose,
+          stream: (options: FakeStreamOptions) => {
+            queueMicrotask(() => {
+              void options.onFinish("done");
+            });
+            return Promise.resolve(new ReadableStream());
+          },
+        }) as unknown as Agent
+    );
+    const runner = createAgentRunner({
+      store: asRunnerStore(store),
+      resolveHost: ({ sessionId }) => hostConfig(sessionId),
+    });
+
+    await runner.createSession({ sessionId: "s1" });
+    await runner.enqueue({ sessionId: "s1", turn: userTurn("turn-1"), model });
+    await vi.waitFor(() => {
+      expect(calls).toHaveLength(1);
+      expect(runner.state().running).toHaveLength(0);
+    });
+    expect(dispose).toHaveBeenCalledOnce();
+
+    await runner.enqueue({ sessionId: "s1", turn: userTurn("turn-2"), model });
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+    expect(dispose).toHaveBeenCalledTimes(2);
+
+    await runner.shutdown();
+  });
+
+  test("does not hang when the stream rejects before registration", async () => {
+    const store = new FakeStore([session("s1")]);
+    const dispose = vi.fn<() => Promise<void>>(() => Promise.resolve());
+    let finish: Promise<void> | undefined;
+    captureAssembly(
+      (sessionId) =>
+        ({
+          sessionId,
+          dispose,
+          stream: (options: FakeStreamOptions) => {
+            finish = options.onFinish("done");
+            return Promise.reject(new Error("no stream"));
+          },
+        }) as unknown as Agent
+    );
+    const runner = createAgentRunner({
+      store: asRunnerStore(store),
+      resolveHost: ({ sessionId }) => hostConfig(sessionId),
+    });
+
+    await runner.createSession({ sessionId: "s1" });
+    await runner.enqueue({ sessionId: "s1", turn: userTurn("turn-1"), model });
+
+    await vi.waitFor(() => {
+      expect(dispose).toHaveBeenCalledWith();
+      expect(runner.state().paused).toStrictEqual([
+        { sessionId: "s1", reason: "error" },
+      ]);
+    });
+
+    // Without `registration.cancel()`, this promise waits for a handle that
+    // will never exist.
+    const pendingFinish = finish;
+    if (pendingFinish === undefined) {
+      throw new Error("the fake stream did not call onFinish");
+    }
+    await expect(pendingFinish).resolves.toBeUndefined();
+
+    await runner.shutdown();
+  });
+
   test("a notice starts a run on an idle session and files as job-notice", async () => {
     const store = new FakeStore([session("s1")]);
     const calls = captureAssembly();

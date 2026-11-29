@@ -15,6 +15,7 @@ import { SUBAGENT_DEFINITIONS } from "../../src/subagent/definitions.js";
 import type { TimerStore } from "../../src/timers/types.js";
 import { testModel, testResolveModel } from "../helpers/model-target.js";
 import { testSandbox } from "../helpers/sandbox.js";
+import { unusedSubagents } from "../helpers/unused-subagents.js";
 
 /**
  * The most the assembled prompt may cost before a project instruction or a skill
@@ -47,6 +48,7 @@ const makeAgent = (approvalPolicy: ApprovalPolicy = "edit") => {
     jobs: registry,
     timers: idleTimerStore(),
     approvalPolicy,
+    subagentFactory: unusedSubagents(),
   });
 };
 

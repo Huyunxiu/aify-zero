@@ -39,8 +39,9 @@ all runtime internals inside `packages/agent` and calls `createSessionAgent` its
   server supplies `resolveHost` (`resolveSessionHost`) returning host facts rather than
   constructing an `Agent`.
 - `AgentRunner` is an instance, not a process singleton. Each instance holds its own
-  `StreamEventRegistry`, `SessionEventRegistry`, and `SubagentSupervisor`; one session must
-  route to one runner instance so locks do not split.
+  `SessionEventRegistry` and `SubagentSupervisor`; one session must route to one runner
+  instance so locks do not split. **This sentence is superseded by ADR 0046**: the two
+  registries are now one.
 - Startup recovery runs inside `AgentRunner.start()`. It never rejects: failures land in the
   startup report and logs so the next startup can try again.
 - Runtime tests live in `packages/agent/tests/runtime/runner.test.ts` and

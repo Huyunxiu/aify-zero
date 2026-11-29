@@ -38,16 +38,12 @@ import type { SteeringSignal } from "./inbox/steering";
 import type { JobRegistry } from "./jobs/registry";
 import type { ModelTargetResolver } from "./kernel/model-gateway";
 import type { AgentStore } from "./storage";
-import type { StreamEventRegistry } from "./stream-registry";
-import { STREAM_REGISTRY } from "./stream-registry";
-import { createSubagentFactory } from "./subagent/factory";
 import { bindSessionTimers } from "./timers/session-timers";
 import type { TimerStore } from "./timers/types";
 import type { ToolApprovalPattern } from "./tool-approval";
 import { evaluateToolApproval } from "./tool-approval";
 import { catalogEntries } from "./tool-catalog/catalog";
 import type { JobToolOptions } from "./tools/jobs";
-import type { AgentToolSet } from "./types";
 import { timeZoneOrHost } from "./utils/time-zone";
 
 /**
@@ -145,9 +141,14 @@ export interface SessionAgentOptions extends SessionHostConfig {
   name?: string;
   store: AgentStore;
   session: AgentSession;
-  /** Stream registry for the standalone fallback subagent factory when no runner supplies `subagentFactory`. */
-  streamRegistry?: StreamEventRegistry<AgentToolSet>;
-  /** Runner-owned subagent factory; defaults to a standalone factory when omitted. */
+  /**
+   * Runner-owned subagent factory.
+   *
+   * Required when the subagent tool group is enabled: a child run must register
+   * in the same session event registry as its parent, and only the caller that
+   * owns that registry can build the factory. `AgentRunner` supplies one; a
+   * standalone caller uses `createSubagentFactory` with its own registry.
+   */
   subagentFactory?: (agent: Agent) => Subagents;
   /** The notice writer this run may use; the runner builds it. */
   notices?: NoticeWriter;
@@ -181,6 +182,13 @@ export async function createSessionAgent(
     ...options.enabledToolGroups,
   };
   const jobsEnabled = toolGroups.jobs && toolGroups.shell;
+  const { subagentFactory } = options;
+
+  if (toolGroups.subagent && subagentFactory === undefined) {
+    throw new Error(
+      "createSessionAgent needs a subagentFactory when the subagent tool group is enabled; AgentRunner supplies one, or call createSubagentFactory with an explicit SessionEventRegistry."
+    );
+  }
 
   // 定时器的视图在这里绑死：会话 id 和起跑配置由装配处决定，工具拿不到它们，
   // 也就排不出属于别的会话、用别的模型的定时器。到期那次运行用的是**设定时器
@@ -232,22 +240,8 @@ export async function createSessionAgent(
     modelEffort: options.model.effort,
     resolveModel: options.resolveModel,
     ...(options.notices === undefined ? {} : { notices: options.notices }),
-    ...(toolGroups.subagent
-      ? {
-          subagentFactory:
-            options.subagentFactory ??
-            ((owner) =>
-              createSubagentFactory({
-                agent: owner,
-                store: options.store,
-                registry:
-                  options.streamRegistry ??
-                  (STREAM_REGISTRY as StreamEventRegistry<AgentToolSet>),
-                ...(options.notices === undefined
-                  ? {}
-                  : { notices: options.notices }),
-              })),
-        }
+    ...(toolGroups.subagent && subagentFactory !== undefined
+      ? { subagentFactory }
       : {}),
   });
 

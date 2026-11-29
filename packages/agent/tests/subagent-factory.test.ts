@@ -16,7 +16,6 @@ import type {
   SessionRecord,
   SessionWrite,
 } from "../src/storage/types.js";
-import { StreamEventRegistry } from "../src/stream-registry.js";
 import type * as CreateModule from "../src/subagent/create.js";
 import { SUBAGENT_DEFINITIONS } from "../src/subagent/definitions.js";
 import {
@@ -354,17 +353,14 @@ class FakeStore {
 }
 
 /**
- * The runner's stream registry.
+ * The runner's session event registry.
  *
  * One per runner, shared by its supervisor, the way the server wires it: a
  * child's run is found by session id regardless of which parent run started it.
  */
-let registry: StreamEventRegistry<AgentToolSet>;
+let registry: SessionEventRegistry<AgentToolSet>;
 
-const newRegistry = () =>
-  new StreamEventRegistry<AgentToolSet>(
-    new SessionEventRegistry<AgentToolSet>()
-  );
+const newRegistry = () => new SessionEventRegistry<AgentToolSet>();
 
 const supervisorOver = (
   store: FakeStore,
@@ -991,7 +987,7 @@ describe("a child stopped with its parent", () => {
     expect(notices.written[0]).toContain("settled: canceled");
   });
 
-  test("clears stale activeStreamId rows with no live stream entry", async () => {
+  test("clears stale activeStreamId rows with no live run", async () => {
     const { store, supervisor } = fixture();
     await store.saveSession({
       id: "stale-child",
