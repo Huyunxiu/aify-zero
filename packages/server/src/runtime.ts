@@ -217,8 +217,13 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
         await Promise.allSettled([starting]);
       }
       await Promise.all([timerScheduler.stop(), outboxDispatcher.stop()]);
-      await sessionHost.shutdown();
-      await mcp.close();
+      // Close the MCP servers even when the drain or the sandbox clear fails.
+      // One teardown failure must not leak the other resources.
+      try {
+        await sessionHost.shutdown();
+      } finally {
+        await mcp.close();
+      }
       starting = undefined;
     })();
 
