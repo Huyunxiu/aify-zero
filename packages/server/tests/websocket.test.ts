@@ -12,7 +12,7 @@ import { describe, expect, test } from "vitest";
 import NodeWebSocket from "ws";
 
 import { attachWebSocket } from "../src/ws";
-import { authHeaders, TEST_API_TOKEN, testApp } from "./helpers";
+import { authHeaders, TEST_API_TOKEN, testApp, testRuntime } from "./helpers";
 
 interface TestServer {
   readonly origin: string;
@@ -35,6 +35,7 @@ const start = async (): Promise<TestServer> => {
 
   const http = server as unknown as Server;
   const closeWebSocket = attachWebSocket(http, {
+    runtime: testRuntime,
     apiToken: () => TEST_API_TOKEN,
   });
 

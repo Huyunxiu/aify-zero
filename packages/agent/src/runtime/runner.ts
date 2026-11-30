@@ -1,10 +1,16 @@
 import {
-  JOB_NOTICE_INBOX_KIND,
-  JOB_NOTICE_STEP_SOURCE,
+  addToolApprovalResponse,
+  findToolApprovalRequests,
+  findTurnWithoutToolResult,
+  isNoticeInboxKind,
+  USER_MESSAGE_INBOX_KIND,
 } from "@workspace/agent-client";
 import type {
+  AgentTurn,
   AgentUserTurn,
+  ApprovalPolicy,
   InboxItem,
+  InboxPayload,
   SessionCursor,
   SessionStreamEvent,
 } from "@workspace/agent-client";
@@ -12,132 +18,168 @@ import type { ModelEffort } from "@workspace/shared/constants";
 import { getErrorMessage } from "@workspace/shared/errors";
 import type { ModelRef } from "@workspace/shared/model";
 
+import { createSessionAgent } from "../agent-factory";
+import type { SessionHostConfig, SessionModel } from "../agent-factory";
+import { AgentSession } from "../agent-session";
 import type { Agent } from "../agents";
 import { resolveDeliverAt } from "../inbox/delivery";
 import { InboxItemNotFoundError } from "../inbox/errors";
+import { createNoticeWriter } from "../inbox/notice-writer";
+import type { NoticeWriter } from "../inbox/notice-writer";
 import type { SteeringSignal } from "../inbox/steering";
 import { createSteeringSignal } from "../inbox/steering";
 import type { JobRegistry } from "../jobs/registry";
+import type { InboxClaim } from "../kernel/run-types";
 import type { SessionLedgerRecorder } from "../ledger/recorder";
+import { hasVisibleText } from "../outbox/text";
 import type { OutboxRecorder } from "../outbox/types";
 import { SessionEventRegistry } from "../session-events";
-import type { SessionEndStatus } from "../storage";
+import type { RunHandle } from "../session-events";
+import type { SessionEndStatus, TurnWrite } from "../storage";
 import { recoverInterruptedRuns } from "../storage/recovery";
 import type { RecoveryOutcome } from "../storage/recovery";
-import { StreamEventRegistry } from "../stream-registry";
+import { SubagentSupervisor } from "../subagent/supervisor";
+import type { TimerStore } from "../timers/types";
 import type { AgentToolSet } from "../types";
-import { generateStepId, generateTurnId } from "../utils/id-util";
+import { generateSessionId } from "../utils/id-util";
 import { AgentRunnerError } from "./errors";
-import { SessionLifecycle } from "./sessions";
 import type {
   AgentRunnerLogger,
   AgentRunnerStore,
-  BuildAgentInput,
   CreateSessionInput,
   EnqueueInput,
-  EnqueueNoticeInput,
   PauseReason,
+  ResolveHostInput,
   ResumeInput,
-  StartedRun,
   RunnerStartReport,
   RunnerState,
   RunStart,
+  StartedRun,
+  StopOptions,
 } from "./types";
 
 export type AgentRunnerOptions = {
   store: AgentRunnerStore;
-  /** 宿主组合：解析设置、建沙箱、装 MCP/skill/context 扩展。 */
-  buildAgent: (input: BuildAgentInput) => Promise<Agent>;
+  /** Host resolver returning only host-owned facts; assembly stays in the runner. */
+  resolveHost: (
+    input: ResolveHostInput
+  ) => SessionHostConfig | Promise<SessionHostConfig>;
   jobs?: JobRegistry;
-  /** 运行落定后留一条发件箱记录；宿主不关心通知时可以不给。 */
+  /** Process-wide timer store surface; omitted means timer tools do not register. */
+  timers?: TimerStore;
+  /** Records an outbox item when a run settles with visible text. */
   outbox?: OutboxRecorder;
   /**
    * Records each session's ledger. Absent in a test, and in a host that keeps no files.
    */
   ledger?: SessionLedgerRecorder;
   logger?: AgentRunnerLogger;
+  /** Maximum number of subagents one parent session may run at once. */
+  subagentLimit?: number;
+  /** Wall-clock limit in milliseconds for a single subagent run; 0 disables it. */
+  subagentTimeoutMs?: number;
+  /** Clock for measuring subagent run age; defaults to Date.now. */
+  now?: () => number;
 };
 
-/** 起跑一条待办项的结果。 */
+/** Outcome of starting a batch of inbox items. */
 export type StartOutcome = StartedRun | "claimed" | "busy" | "failed";
 
-/** 一条会话自上次用户输入以来，最多被完成通知唤醒几次。 */
-const MAX_NOTICE_WAKES = 8;
-
 /**
- * 会话的常驻运行器。
+ * Resident driver of sessions in this process.
  *
- * 它拥有三件事：会话的推进（从收件箱取一条、起跑、落定后取下一件）、运行的
- * 锁（一个会话同时只有一条运行），以及可重连的会话事件通道。主会话的运行只
- * 由它开始；子会话的运行由创建它的工具调用负责，不走这里。
+ * Owns inbox scheduling, the per-session run lock, the reconnectable session
+ * event stream, and session operations (create / resume / stop / compact /
+ * fork / delete). Main sessions start only here; subagent runs are managed by
+ * the runner's `SubagentSupervisor`.
  *
- * 它是实例，不是进程单例：每个实例有自己的流注册表和事件通道。宿主必须保证
- * 同一个会话只被一个实例处理。
+ * Instance-scoped rather than a process singleton: each runner holds its own
+ * session event registry. Hosts must route a given session to one runner
+ * instance.
  */
 export class AgentRunner {
   readonly #store: AgentRunnerStore;
-  readonly #buildAgent: (input: BuildAgentInput) => Promise<Agent>;
+  readonly #resolveHost: (
+    input: ResolveHostInput
+  ) => SessionHostConfig | Promise<SessionHostConfig>;
+  readonly #jobs: JobRegistry | undefined;
+  readonly #timers: TimerStore | undefined;
+  readonly #outbox: OutboxRecorder | undefined;
   readonly #logger: AgentRunnerLogger;
-  readonly #sessionEvents: SessionEventRegistry<AgentToolSet>;
-  readonly #streams: StreamEventRegistry<AgentToolSet>;
-  readonly #sessions: SessionLifecycle;
+  readonly #events: SessionEventRegistry<AgentToolSet>;
+  readonly #subagents: SubagentSupervisor;
   readonly #ledger: SessionLedgerRecorder | undefined;
 
-  /** 等一次微任务批量处理的会话；不是队列本身，收件箱才是。 */
+  /** Sessions waiting for the next microtask batch; the inbox itself is the queue. */
   readonly #wakeups = new Set<string>();
-  /** 每个会话一个插话信号；用户消息插进正在跑的回合时触发。 */
+  /** Per-session steering signal notified when an item lands at a step boundary. */
   readonly #steering = new Map<string, SteeringSignal>();
-  /** 每个会话最近一次起跑用的模型配置；完成通知靠它唤醒会话。 */
-  readonly #lastPayload = new Map<
-    string,
-    { model: ModelRef; effort?: ModelEffort; projectId?: string }
-  >();
+  /** Last run payload per session so completion notices know which model to wake with. */
+  readonly #lastPayload = new Map<string, InboxPayload>();
   /** The newest item seq recorded per session. A resent message is not recorded twice. */
   readonly #arrivedThrough = new Map<string, number>();
-  /** 每条会话自上次用户输入以来，被完成通知唤醒过几次。 */
-  readonly #noticeWakes = new Map<string, number>();
-  /** 正在推进的会话；有值表示这条会话的循环在跑，不是“有一条运行在跑”。 */
+  /** Notice writer shared by the runner, every assembled agent, and host producers. */
+  readonly #notices: NoticeWriter;
+  /** Active per-session pump loops (tracks active loop, not a single run stream). */
   readonly #runs = new Map<string, Promise<void>>();
-  /** 不再自动推进的会话，以及原因。不落库。 */
+  /** Sessions whose automatic queue advance is paused, with reason (in-memory only). */
   readonly #paused = new Map<string, PauseReason>();
   #scheduled = false;
-  /** 关停中：不再取新件，正在跑的让它跑完。 */
+  /** Shutting down: stop claiming new work while letting active runs finish. */
   #stopped = false;
 
   constructor(options: AgentRunnerOptions) {
     this.#store = options.store;
-    // The recorder travels with every build, so a host that keeps a ledger never has to
-    // remember to pass it: one place decides that a session is recorded.
-    this.#buildAgent =
-      options.ledger === undefined
-        ? options.buildAgent
-        : async (input) =>
-            await options.buildAgent({ ...input, ledger: options.ledger });
+    this.#resolveHost = options.resolveHost;
+    this.#jobs = options.jobs;
+    this.#timers = options.timers;
+    this.#outbox = options.outbox;
+    this.#ledger = options.ledger;
     this.#logger = options.logger ?? {
       warn: (message, error) => {
         console.warn(message, error);
       },
     };
 
-    this.#ledger = options.ledger;
-    this.#sessionEvents = new SessionEventRegistry<AgentToolSet>(
-      options.ledger
-    );
-    this.#streams = new StreamEventRegistry(this.#sessionEvents);
-    this.#sessions = new SessionLifecycle({
+    this.#events = new SessionEventRegistry<AgentToolSet>(options.ledger);
+    this.#notices = createNoticeWriter({
+      insert: async (item) => {
+        const inserted = await this.#store.insertInboxItem(item);
+        // A notice enters the queue like any other item, so it is recorded like one.
+        this.#recordArrival(inserted);
+        return inserted;
+      },
+      isBusy: (sessionId) => this.#liveRun(sessionId) !== undefined,
+      payloadOf: (sessionId) => this.#lastPayload.get(sessionId),
+      wake: (sessionId) => {
+        this.wake(sessionId);
+      },
+      isStopped: () => this.#stopped,
+      warn: (message, error) => {
+        this.#logger.warn(message, error);
+      },
+    });
+    this.#subagents = new SubagentSupervisor({
       store: this.#store,
-      registry: this.#streams,
-      buildAgent: this.#buildAgent,
-      ...(options.jobs === undefined ? {} : { jobs: options.jobs }),
-      ...(options.outbox === undefined ? {} : { outbox: options.outbox }),
-      steering: (sessionId) => this.steeringSignal(sessionId),
+      registry: this.#events,
+      notices: this.#notices,
+      ...(options.subagentLimit === undefined
+        ? {}
+        : { limit: options.subagentLimit }),
+      ...(options.subagentTimeoutMs === undefined
+        ? {}
+        : { timeoutMs: options.subagentTimeoutMs }),
+      ...(options.now === undefined ? {} : { now: options.now }),
+      warn: (message, error) => {
+        this.#logger.warn(message, error);
+      },
     });
   }
 
   /**
-   * 恢复上一个进程留下的运行，并唤醒还有待办项的会话。
+   * Recover interrupted runs from the prior process and wake sessions with queued items.
    *
-   * 恢复失败不阻塞启动：报告里带着原因，下一次启动会再试。
+   * Failures are reported without rejecting so startup is never blocked.
    */
   async start(): Promise<RunnerStartReport> {
     this.#stopped = false;
@@ -158,20 +200,35 @@ export class AgentRunner {
       failures.push(failureOf(error));
     }
 
-    for (const sessionId of pending) {
-      this.#paused.delete(sessionId);
-      this.wake(sessionId);
+    // Report recovered subagents after dropping stale notices from the prior
+    // process so freshly written recovery notices stay queued and wake parents.
+    try {
+      await this.#subagents.reportRecovered(recovered);
+    } catch (error) {
+      failures.push(failureOf(error));
     }
 
-    return { recovered, woken: pending, failures };
+    const woken: string[] = [];
+    for (const sessionId of pending) {
+      this.#paused.delete(sessionId);
+      // `#ready` is the one place that decides whether this runner may start a
+      // session. Waking one it cannot start reports a run that never happens.
+      if (!(await this.#ready(sessionId))) {
+        continue;
+      }
+      this.wake(sessionId);
+      woken.push(sessionId);
+    }
+
+    return { recovered, woken, failures };
   }
 
-  /** 建会话行；已存在时幂等。已删的会话不算「已存在」。 */
+  /** Create a session row idempotently; soft-deleted rows count as missing. */
   async createSession(input: CreateSessionInput): Promise<void> {
     const existing = await this.#store.findSessionRow(input.sessionId);
     if (existing) {
-      // 行还在、但已经删掉：再插一行会撞主键，放它过去又会让一条旧消息把会话
-      // 唤醒成一次看不见的运行。当成不存在报出去（ADR 0022）。
+      // Soft-deleted row: inserting would collide on PK and letting it pass would
+      // revive a deleted session into an invisible run (ADR 0022).
       if (existing.deletedAt !== null) {
         throw new AgentRunnerError("SESSION_NOT_FOUND", {
           sessionId: input.sessionId,
@@ -193,25 +250,41 @@ export class AgentRunner {
   }
 
   /**
-   * 删除一个会话。
+   * Delete a session and its subagent subtree.
    *
-   * 库里的事归生命周期，内存归这里：删成功之后再把按会话 id 键控的状态清掉。
-   * 顺序是先库后内存——库是事实，内存只是它的影子。
+   * Store deletion runs first; in-memory per-session state is cleared only after
+   * the store confirms removal (idempotent when absent or already deleted).
    */
   async delete(
     sessionId: string
   ): Promise<{ removed: boolean; sessionIds: string[] }> {
-    const result = await this.#sessions.delete(sessionId);
+    const existing = await this.#store.findSessionRow(sessionId);
+    if (!existing || existing.deletedAt !== null) {
+      return { removed: false, sessionIds: [] };
+    }
+
+    this.#assertIdle(sessionId);
+
+    // Stop child subagents first so none write into rows about to be removed.
+    await this.#subagents.stopChildren(sessionId);
+
+    if (this.#jobs) {
+      for (const id of await this.#store.listSessionSubtreeIds(sessionId)) {
+        await this.#jobs.disposeOwner(id);
+      }
+    }
+
+    const result = await this.#store.deleteSession(sessionId, new Date());
     if (!result.removed) {
       return { removed: false, sessionIds: [] };
     }
 
     for (const id of result.sessionIds) {
-      this.#sessionEvents.forget(id);
+      this.#events.forget(id);
       this.#paused.delete(id);
       this.#steering.delete(id);
       this.#lastPayload.delete(id);
-      this.#noticeWakes.delete(id);
+      this.#notices.resetBudget(id);
       this.#wakeups.delete(id);
     }
 
@@ -268,7 +341,7 @@ export class AgentRunner {
     });
   }
 
-  /** 写一条待办项并唤醒；交付边界由当前流决定。 */
+  /** Enqueue an inbox item and wake the session; delivery boundary follows the live stream. */
   async enqueue(input: EnqueueInput): Promise<InboxItem> {
     const session = await this.#store.getSessionById(input.sessionId);
     if (!session) {
@@ -277,39 +350,34 @@ export class AgentRunner {
       });
     }
 
-    const running = this.#streams.getStreamEntryBySession(input.sessionId);
+    const running = this.#liveRun(input.sessionId);
     const deliverAt = resolveDeliverAt({
       mode: input.mode ?? "followup",
-      running: running !== undefined && !running.isDone(),
+      running: running !== undefined,
       streamKind: running?.agent.streamKind,
     });
 
+    const payload: InboxPayload = {
+      model: input.model,
+      ...(input.effort === undefined ? {} : { modelEffort: input.effort }),
+      ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
+    };
+
     const item = await this.#store.insertInboxItem({
       sessionId: input.sessionId,
-      kind: "user-message",
+      kind: USER_MESSAGE_INBOX_KIND,
       dedupeKey: input.dedupeKey ?? input.turn.id,
       deliverAt,
       content: input.turn,
-      payload: {
-        model: input.model,
-        ...(input.effort === undefined ? {} : { modelEffort: input.effort }),
-        ...(input.projectId === undefined
-          ? {}
-          : { projectId: input.projectId }),
-      },
+      payload,
     });
 
     this.#recordArrival(item);
 
-    // 用户自己说话了：唤醒预算重新开始，通知不再按上一条链计数。
-    this.#noticeWakes.delete(input.sessionId);
-    this.#rememberPayload(input.sessionId, {
-      model: input.model,
-      ...(input.effort === undefined ? {} : { effort: input.effort }),
-      ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
-    });
+    // A user message resets the notice-driven wake budget for this session.
+    this.#notices.resetBudget(input.sessionId);
+    this.#rememberPayload(input.sessionId, payload);
 
-    // 消息能插进正在跑的回合时，等待中的工具先让路；排在下一轮的不用打断。
     if (item.deliverAt === "step-boundary") {
       this.steeringSignal(input.sessionId).notify();
     }
@@ -320,132 +388,129 @@ export class AgentRunner {
     return item;
   }
 
-  /**
-   * 记住这个会话最近一次起跑用的模型配置；项目归属没变时沿用上一次的。
-   * @param sessionId - 会话 id。
-   * @param payload - 本次起跑拿到的配置。
-   */
-  #rememberPayload(
-    sessionId: string,
-    payload: { model: ModelRef; effort?: ModelEffort; projectId?: string }
-  ): void {
+  /** Remember the latest run payload in memory; preserve projectId unless superseded. */
+  #rememberPayload(sessionId: string, payload: InboxPayload): InboxPayload {
     const projectId =
       payload.projectId ?? this.#lastPayload.get(sessionId)?.projectId;
-    this.#lastPayload.set(sessionId, {
+    const remembered: InboxPayload = {
       model: payload.model,
-      ...(payload.effort === undefined ? {} : { effort: payload.effort }),
+      ...(payload.modelEffort === undefined
+        ? {}
+        : { modelEffort: payload.modelEffort }),
       ...(projectId === undefined ? {} : { projectId }),
-    });
-  }
-
-  /**
-   * 这个会话现在能不能收完成通知：有模型配置，且运行器没有在关停。
-   * 投递方先用它判断，再决定是否消费任务的未读输出。
-   * @param sessionId - 会话 id。
-   */
-  canDeliverNotice(sessionId: string): boolean {
-    return !this.#stopped && this.#lastPayload.has(sessionId);
-  }
-
-  /**
-   * 投一条完成通知。空闲会话被唤醒，忙的会话排到下一个步边界。
-   *
-   * 通知不是用户输入：它不重置唤醒预算，也不触发插话信号。连续唤醒超过
-   * {@link MAX_NOTICE_WAKES} 次时只排队，等下一次用户输入再交给模型。
-   * @param input - 会话、正文与幂等键。
-   * @returns 排入的待办项；会话没有可用的模型配置时返回 undefined。
-   */
-  async enqueueNotice(
-    input: EnqueueNoticeInput
-  ): Promise<InboxItem | undefined> {
-    if (this.#stopped) {
-      return undefined;
-    }
-    const payload = this.#lastPayload.get(input.sessionId);
-    if (payload === undefined) {
-      this.#logger.warn(
-        "[runner] cannot deliver a job notice: the session has no model yet",
-        { sessionId: input.sessionId }
-      );
-      return undefined;
-    }
-
-    const running = this.#streams.getStreamEntryBySession(input.sessionId);
-    const busy = running !== undefined && !running.isDone();
-    const deliverAt = busy ? "step-boundary" : "run-boundary";
-    const now = Date.now();
-    const turn: AgentUserTurn = {
-      id: generateTurnId(),
-      type: "user",
-      createdAt: now,
-      status: "done",
-      content: [
-        {
-          id: generateStepId(),
-          type: "user",
-          createdAt: now,
-          status: "done",
-          source: JOB_NOTICE_STEP_SOURCE,
-          content: [{ type: "text", text: input.text, createdAt: now }],
-        },
-      ],
     };
+    this.#lastPayload.set(sessionId, remembered);
 
-    const item = await this.#store.insertInboxItem({
-      sessionId: input.sessionId,
-      kind: JOB_NOTICE_INBOX_KIND,
-      dedupeKey: input.dedupeKey,
-      deliverAt,
-      content: turn,
-      payload,
-    });
-
-    this.#recordArrival(item);
-
-    if (!busy) {
-      const spent = this.#noticeWakes.get(input.sessionId) ?? 0;
-      if (spent < MAX_NOTICE_WAKES) {
-        this.#noticeWakes.set(input.sessionId, spent + 1);
-        this.wake(input.sessionId);
-      }
-    }
-
-    return item;
+    return remembered;
   }
 
-  /** 审批恢复：答复写回 step，再起一次运行。 */
+  /**
+   * Remember the configuration a run starts with, here and in the session row.
+   *
+   * The row is for the next process: a deferred item — a timer, or the notice a
+   * crash leaves for its parent — has to wake a session this process never ran.
+   * A failed write changes nothing about this run, so it is logged and dropped.
+   */
+  async #rememberModel(
+    sessionId: string,
+    payload: InboxPayload
+  ): Promise<void> {
+    const remembered = this.#rememberPayload(sessionId, payload);
+
+    try {
+      await this.#store.setLastPayload(sessionId, remembered);
+    } catch (error) {
+      this.#logger.warn(
+        "[runner] failed to remember the payload this session ran with",
+        error
+      );
+    }
+  }
+
+  /**
+   * The notice writer this runner built.
+   *
+   * The host wires process-wide producers (the job registry, boot recovery) to
+   * this same object; nothing else may build a second one.
+   */
+  get notices(): NoticeWriter {
+    return this.#notices;
+  }
+
+  /**
+   * Resume after tool approvals: write the responses back to their steps and
+   * start a run when no unanswered approval requests remain.
+   */
   async resume(input: ResumeInput): Promise<RunStart> {
-    this.#paused.delete(input.sessionId);
-    this.#rememberPayload(input.sessionId, {
-      model: input.model,
-      ...(input.effort === undefined ? {} : { effort: input.effort }),
-    });
+    if (input.approvals.length === 0) {
+      throw new Error("no approvals.");
+    }
 
-    const result = await this.#sessions.resume({
-      sessionId: input.sessionId,
-      approvals: input.approvals,
-      model: input.model,
-      ...(input.effort === undefined ? {} : { effort: input.effort }),
-    });
-
-    // 审批恢复的那次运行也要回到循环里，并且按普通运行的规矩收尾：跑完接着
-    // 取下一件，失败就暂停。
-    if (result.status === "running") {
-      void result.settled.then((status) => {
-        if (this.#mayTakeNext(input.sessionId, status)) {
-          this.wake(input.sessionId);
-        }
+    const sessionRow = await this.#store.getSessionById(input.sessionId);
+    if (!sessionRow) {
+      throw new AgentRunnerError("SESSION_NOT_FOUND", {
+        sessionId: input.sessionId,
       });
     }
 
-    return result;
+    this.#assertIdle(input.sessionId);
+
+    const previousMessages = await this.#store.getBranchTurns(input.sessionId, {
+      activeStreamId: sessionRow.activeStreamId ?? undefined,
+    });
+    const session = new AgentSession({
+      turns: AgentSession.toAgentTurns(previousMessages),
+    });
+
+    const changedTurns = addToolApprovalResponse(
+      session.turns,
+      input.approvals
+    );
+    // Update only the steps that received answers so large tool results on
+    // untouched steps are not rewritten.
+    const stepIds = new Set(input.approvals.map((approval) => approval.stepId));
+    for (const turn of changedTurns) {
+      await this.#store.updateTurn(input.sessionId, turn.id, turn, { stepIds });
+    }
+
+    const toolParts = findToolApprovalRequests(session.turns);
+    if (toolParts.length > 0) {
+      return { status: "held", awaitingToolApprovals: toolParts.length };
+    }
+
+    this.#paused.delete(input.sessionId);
+    await this.#rememberModel(input.sessionId, {
+      model: input.model,
+      ...(input.effort === undefined ? {} : { modelEffort: input.effort }),
+    });
+
+    const started = await this.#startRun({
+      sessionId: input.sessionId,
+      turns: session.turns,
+      model: input.model,
+      // An approval answer continues the session that asked, so it keeps that session's policy.
+      approvalPolicy: sessionRow.approvalPolicy,
+      botId: sessionRow.botId,
+      ...(input.effort === undefined ? {} : { effort: input.effort }),
+      ...(sessionRow.projectId === null
+        ? {}
+        : { projectId: sessionRow.projectId }),
+    });
+
+    // Advance queued items or pause on failure once the resumed run settles.
+    void started.settled.then((status) => {
+      if (this.#mayTakeNext(input.sessionId, status)) {
+        this.wake(input.sessionId);
+      }
+    });
+
+    return started;
   }
 
   /**
-   * 登记一次唤醒；不阻塞调用方，也不保证马上有运行开始。
+   * Schedule a wakeup without blocking or clearing pause state.
    *
-   * 它不清暂停：暂停是对自动推进的刹车，只有新消息或用户明确“继续”才解除。
-   * 压缩结束、定时器到点这类推进不能替用户做这个决定。
+   * Pause is lifted only by a new user message or an explicit `wakeAfterPause`.
    */
   wake(sessionId: string): void {
     if (this.#stopped) {
@@ -456,10 +521,7 @@ export class AgentRunner {
     this.#schedule();
   }
 
-  /**
-   * 一个会话的插话信号；没有时创建。
-   * @param sessionId - 会话 id。
-   */
+  /** Return the per-session steering signal, creating one if absent. */
   steeringSignal(sessionId: string): SteeringSignal {
     const existing = this.#steering.get(sessionId);
     if (existing !== undefined) {
@@ -470,18 +532,18 @@ export class AgentRunner {
     return created;
   }
 
-  /** 清掉暂停并唤醒；用户明确要求继续时用它。 */
+  /** Clear pause state and wake the session when the user asks to continue. */
   wakeAfterPause(sessionId: string): void {
     this.#paused.delete(sessionId);
     this.wake(sessionId);
   }
 
-  /** 一条会话的长连接；跨运行，读到 `run.end` 不关闭。 */
+  /** Long-lived session event stream spanning consecutive runs. */
   subscribe(
     sessionId: string,
     cursor?: SessionCursor
   ): ReadableStream<SessionStreamEvent<AgentToolSet>> {
-    return this.#sessionEvents.subscribe(sessionId, cursor);
+    return this.#events.subscribe(sessionId, cursor);
   }
 
   /** Read-only check for whether a session has an active stream or queued run loop. */
@@ -489,11 +551,10 @@ export class AgentRunner {
     if (this.#runs.has(sessionId) || this.#wakeups.has(sessionId)) {
       return true;
     }
-    const stream = this.#streams.getStreamEntryBySession(sessionId);
-    return stream !== undefined && !stream.isDone();
+    return this.#liveRun(sessionId) !== undefined;
   }
 
-  /** 只读状态：正在推进的会话、等待中的唤醒、暂停原因。 */
+  /** Read-only snapshot of running loops, pending wakeups, and paused sessions. */
   state(): RunnerState {
     return {
       running: [...this.#runs.keys()],
@@ -506,42 +567,199 @@ export class AgentRunner {
     };
   }
 
-  /** 停掉会话正在跑的运行；没有运行时也清理残留标记。 */
-  async stop(sessionId: string): Promise<{ aborted: boolean }> {
-    return await this.#sessions.stop(sessionId);
+  /**
+   * Stop the live run of a session and clear stale `activeStreamId` markers.
+   *
+   * `options.subagents` decides whether child subagents stop with the run (`stop`,
+   * default) or continue running (`keep`).
+   */
+  async stop(
+    sessionId: string,
+    options: StopOptions = {}
+  ): Promise<{ aborted: boolean }> {
+    const run = this.#liveRun(sessionId);
+    let aborted = false;
+
+    if (run === undefined) {
+      const session = await this.#store.getSessionById(sessionId);
+      if (session?.activeStreamId) {
+        // Clearing a stale marker without a live stream is cleanup, not turn activity.
+        await this.#store.clearActiveStream(
+          sessionId,
+          session.activeStreamId,
+          "canceled",
+          { recordActivity: false }
+        );
+      }
+    } else {
+      run.agent.abort();
+      await run.whenFinished();
+      await this.#store.clearActiveStream(sessionId, run.streamId, "canceled", {
+        recordActivity: true,
+      });
+      aborted = true;
+    }
+
+    if (options.subagents !== "keep") {
+      await this.#subagents.stopChildren(sessionId);
+    }
+
+    return { aborted };
   }
 
-  /** 空闲会话按需压缩；落定后唤醒队列。 */
+  /** Manually compact an idle session and wake the queue once compaction settles. */
   async compact(
     sessionId: string,
     input: { model: ModelRef; effort?: ModelEffort }
   ): Promise<{ activeStreamId: string }> {
-    return await this.#sessions.compact({
+    const session = await this.#store.getSessionById(sessionId);
+    if (!session) {
+      throw new AgentRunnerError("SESSION_NOT_FOUND", { sessionId });
+    }
+
+    // Compaction also refuses a persisted `activeStreamId` marker so it never
+    // overwrites an unrecovered stream from another process before `start()`.
+    if (this.#liveRun(sessionId) !== undefined || session.activeStreamId) {
+      throw new AgentRunnerError("SESSION_BUSY", {
+        sessionId,
+        reason: "running",
+      });
+    }
+
+    const branch = await this.#store.getBranchTurns(sessionId);
+    const turns = AgentSession.toAgentTurns(branch);
+    if (
+      findTurnWithoutToolResult(turns) !== null ||
+      findToolApprovalRequests(turns).length > 0
+    ) {
+      throw new AgentRunnerError("SESSION_BUSY", {
+        sessionId,
+        reason: "wait_review",
+      });
+    }
+
+    const { agent, model } = await this.#assembleAgent({
       sessionId,
+      turns,
       model: input.model,
+      approvalPolicy: session.approvalPolicy,
+      botId: session.botId,
       ...(input.effort === undefined ? {} : { effort: input.effort }),
-      onSettled: () => {
-        this.wake(sessionId);
-      },
+      ...(session.projectId === null ? {} : { projectId: session.projectId }),
     });
+
+    const activeStreamId = generateSessionId();
+    // Write `activeStreamId` before starting the stream so a fast `onFinish`
+    // compare-and-clear still matches this run.
+    const previousStatus =
+      session.status === "running" ? "error" : session.status;
+    // Compaction is not a user/assistant turn, so it leaves activity and status untouched.
+    await this.#store.setActiveStream(sessionId, activeStreamId, {
+      recordActivity: false,
+    });
+
+    // `onFinish` can run before `agent.stream` resolves; it waits for the
+    // handle so the agent is released before the run settles either way.
+    const registration = pendingRun();
+    let stream: Awaited<ReturnType<Agent["stream"]>>;
+    try {
+      stream = await agent.stream({
+        turns,
+        model,
+        streamId: activeStreamId,
+        signal: { type: "compaction", trigger: "manual" },
+        onFinish: async () => {
+          const run = await registration.promise;
+          if (run !== undefined) {
+            await this.#events.finishRun(run);
+          }
+          await this.#store.clearActiveStream(
+            sessionId,
+            activeStreamId,
+            previousStatus,
+            { recordActivity: false }
+          );
+          this.wake(sessionId);
+        },
+      });
+    } catch (error) {
+      registration.cancel();
+      await this.#store.clearActiveStream(
+        sessionId,
+        activeStreamId,
+        previousStatus,
+        { recordActivity: false }
+      );
+      await agent.dispose();
+      throw error;
+    }
+
+    registration.resolve(
+      this.#events.registerRun(activeStreamId, agent, stream)
+    );
+
+    return { activeStreamId };
   }
 
-  /** 从一条 branch 复制出一个自包含的新会话。 */
+  /** Fork a self-contained session from a branch prefix. */
   async fork(
     sessionId: string,
     messageId?: string
   ): Promise<{ sessionId: string }> {
-    return await this.#sessions.fork({
-      sessionId,
-      ...(messageId === undefined ? {} : { messageId }),
+    const source = await this.#store.getSessionById(sessionId);
+    if (!source) {
+      throw new AgentRunnerError("SESSION_NOT_FOUND", { sessionId });
+    }
+
+    const branchTurns = await this.#store.getBranchTurns(source.id, {
+      activeStreamId: source.activeStreamId ?? undefined,
     });
+    const upToIndex = messageId
+      ? branchTurns.findIndex((turn) => turn.id === messageId)
+      : branchTurns.length - 1;
+    if (upToIndex < 0) {
+      throw new AgentRunnerError("MESSAGE_NOT_FOUND", {
+        sessionId,
+        ...(messageId ? { messageId } : {}),
+      });
+    }
+
+    const prefix = branchTurns.slice(0, upToIndex + 1);
+    if (prefix.length === 0) {
+      throw new AgentRunnerError("NOTHING_TO_FORK");
+    }
+
+    const newSessionId = generateSessionId();
+    // Business turn/step ids are scoped per session, so fork preserves them.
+    const copies: TurnWrite[] = prefix.map((turn, index) => ({
+      id: turn.id,
+      sessionId: newSessionId,
+      type: turn.type,
+      metadata: turn.metadata,
+      content: turn.content,
+      parentId: index === 0 ? null : turn.parentId,
+      createdAt: turn.createdAt,
+    }));
+
+    await this.#store.saveSession({
+      id: newSessionId,
+      title: `Fork: ${source.title}`,
+      metadata: {},
+      activeHeadId: copies.at(-1)?.id ?? null,
+      forkedFromSessionId: source.id,
+      forkedFromMessageId: messageId ?? prefix.at(-1)?.id,
+      // Keep the forked session under the source session's Bot and project so filtered lists stay consistent.
+      botId: source.botId,
+      projectId: source.projectId,
+      // A fork continues the same posture: what the source session lets pass must not ask again in the branch.
+      approvalPolicy: source.approvalPolicy,
+    });
+    await this.#store.saveTurns(copies);
+
+    return { sessionId: newSessionId };
   }
 
-  /**
-   * 停止取件，正在跑的运行继续跑完。
-   *
-   * 关停用它：半途掐断一条运行会把 turn 留成 streaming，重启后由恢复收尾。
-   */
+  /** Stop claiming new runs while letting in-flight runs settle cleanly. */
   async shutdown(): Promise<void> {
     this.#stopped = true;
     this.#wakeups.clear();
@@ -549,18 +767,245 @@ export class AgentRunner {
     this.#runs.clear();
   }
 
-  /**
-   * 进程重启后，任务已经不存在，指向它的完成通知也不该再投递。
-   * @param sessionIds - 有待办项的会话。
-   * @returns 仍有待办项的会话。
-   */
+  /** Live (non-done) run for a session, or undefined when idle. */
+  #liveRun(sessionId: string): RunHandle | undefined {
+    return this.#events.liveRun(sessionId);
+  }
+
+  /** Reject when a session already has a live run (including compaction). */
+  #assertIdle(sessionId: string): void {
+    if (this.#liveRun(sessionId) !== undefined) {
+      throw new AgentRunnerError("SESSION_BUSY", {
+        sessionId,
+        reason: "running",
+      });
+    }
+  }
+
+  /** Resolve host facts and assemble a session agent with runner-owned internals. */
+  async #assembleAgent(input: {
+    sessionId: string;
+    turns: AgentTurn<AgentToolSet>[];
+    model: ModelRef;
+    effort?: ModelEffort;
+    botId?: string;
+    projectId?: string;
+    approvalPolicy: ApprovalPolicy;
+  }): Promise<{ agent: Agent; model: ModelRef }> {
+    const host = await this.#resolveHost({
+      sessionId: input.sessionId,
+      model: input.model,
+      ...(input.effort === undefined ? {} : { effort: input.effort }),
+      ...(input.botId === undefined ? {} : { botId: input.botId }),
+      ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
+    });
+
+    const resolvedModel: SessionModel = host.model ?? {
+      ref: input.model,
+      ...(input.effort === undefined ? {} : { effort: input.effort }),
+    };
+    const botId = host.botId ?? input.botId;
+    // Preserve an explicit host `projectId: undefined` (e.g. when a project was detached or removed).
+    const projectId = Object.hasOwn(host, "projectId")
+      ? host.projectId
+      : input.projectId;
+
+    const agent = await createSessionAgent({
+      ...host,
+      sessionId: input.sessionId,
+      store: this.#store,
+      session: new AgentSession({ turns: input.turns }),
+      model: resolvedModel,
+      approvalPolicy: input.approvalPolicy,
+      subagentFactory: (owner) => this.#subagents.forParent(owner),
+      notices: this.#notices,
+      steering: this.steeringSignal(input.sessionId),
+      ...(this.#ledger === undefined ? {} : { ledger: this.#ledger }),
+      ...(this.#jobs === undefined ? {} : { jobs: this.#jobs }),
+      ...(this.#timers === undefined ? {} : { timers: this.#timers }),
+      ...(botId === undefined ? {} : { botId }),
+      ...(projectId === undefined ? {} : { projectId }),
+    });
+
+    return { agent, model: resolvedModel.ref };
+  }
+
+  /** Start a run from claimed inbox items for a main session. */
+  async #startFromInbox({
+    sessionId,
+    items,
+  }: {
+    sessionId: string;
+    items: readonly InboxItem[];
+  }): Promise<StartedRun> {
+    const latest = items.at(-1);
+    if (!latest) {
+      throw new Error("startFromInbox needs at least one item");
+    }
+
+    const session = await this.#store.getSessionById(sessionId);
+    if (!session) {
+      throw new AgentRunnerError("SESSION_NOT_FOUND", { sessionId });
+    }
+    if (session.kind !== "main") {
+      // Subagent runs are started by their supervising tool calls, not the inbox.
+      throw new AgentRunnerError("SESSION_NOT_RUNNABLE", {
+        sessionId,
+        kind: session.kind,
+      });
+    }
+
+    this.#assertIdle(sessionId);
+
+    const branch = await this.#store.getBranchTurns(sessionId, {
+      activeStreamId: session.activeStreamId ?? undefined,
+    });
+
+    const effort =
+      typeof latest.payload.modelEffort === "string"
+        ? (latest.payload.modelEffort as ModelEffort)
+        : undefined;
+    const projectId =
+      latest.payload.projectId ?? session.projectId ?? undefined;
+
+    return await this.#startRun({
+      sessionId,
+      turns: AgentSession.toAgentTurns(branch),
+      model: latest.payload.model,
+      approvalPolicy: session.approvalPolicy,
+      botId: session.botId,
+      ...(effort === undefined ? {} : { effort }),
+      ...(projectId === undefined ? {} : { projectId }),
+      claims: items.map((item) => ({ inboxId: item.id, turn: item.content })),
+    });
+  }
+
+  /** Start a turn run and return its stream id and settlement promise. */
+  async #startRun(input: {
+    sessionId: string;
+    turns: AgentTurn<AgentToolSet>[];
+    model: ModelRef;
+    effort?: ModelEffort;
+    botId?: string;
+    projectId?: string;
+    claims?: readonly InboxClaim[];
+    approvalPolicy: ApprovalPolicy;
+  }): Promise<StartedRun> {
+    const { sessionId, turns, claims } = input;
+    const { agent, model } = await this.#assembleAgent({
+      sessionId,
+      turns,
+      model: input.model,
+      approvalPolicy: input.approvalPolicy,
+      ...(input.effort === undefined ? {} : { effort: input.effort }),
+      ...(input.botId === undefined ? {} : { botId: input.botId }),
+      ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
+    });
+
+    const activeStreamId = generateSessionId();
+
+    let settleRun!: (status: SessionEndStatus) => void;
+    const settled = new Promise<SessionEndStatus>((resolve) => {
+      settleRun = resolve;
+    });
+
+    // `onFinish` can run before `agent.stream` resolves; it waits for the
+    // handle so the agent is released before the run settles either way.
+    const registration = pendingRun();
+    let stream: Awaited<ReturnType<Agent["stream"]>>;
+    let claimedTurnIds: readonly string[] = [];
+    try {
+      stream = await agent.stream({
+        turns,
+        model,
+        streamId: activeStreamId,
+        signal: { type: "turn" },
+        ...(claims === undefined ? {} : { claims }),
+        onClaimed: (turnIds) => {
+          claimedTurnIds = turnIds;
+        },
+        onFinish: async (status, turn) => {
+          try {
+            const run = await registration.promise;
+            if (run !== undefined) {
+              await this.#events.finishRun(run);
+            }
+            await this.#store.clearActiveStream(
+              sessionId,
+              activeStreamId,
+              status,
+              { recordActivity: true }
+            );
+            await this.#recordOutboxItem({ status, sessionId, turn });
+          } finally {
+            settleRun(status);
+          }
+        },
+      });
+    } catch (error) {
+      registration.cancel();
+      await agent.dispose();
+      throw error;
+    }
+
+    // Reorder claimed turns by `claimedTurnIds` so canceled items do not enter `run.start`.
+    const claimed = claimedTurnIds.map((id) =>
+      (claims ?? []).find((claim) => claim.turn.id === id)
+    );
+    registration.resolve(
+      this.#events.registerRun(
+        activeStreamId,
+        agent,
+        stream,
+        claimedTurnIds.length === 0
+          ? {}
+          : {
+              turnIds: claimedTurnIds,
+              turns: claimed
+                .map((claim) => claim?.turn)
+                .filter((turn): turn is AgentUserTurn => turn !== undefined),
+            }
+      )
+    );
+    await this.#store.setActiveStream(sessionId, activeStreamId, {
+      recordActivity: true,
+    });
+
+    return { status: "running", activeStreamId, settled };
+  }
+
+  /** Record an outbox item when a run finishes cleanly with visible text. */
+  async #recordOutboxItem(input: {
+    status: SessionEndStatus;
+    sessionId: string;
+    turn: AgentTurn<AgentToolSet> | undefined;
+  }): Promise<void> {
+    if (this.#outbox === undefined || input.status !== "done") {
+      return;
+    }
+
+    if (input.turn === undefined || !hasVisibleText(input.turn)) {
+      return;
+    }
+
+    try {
+      await this.#outbox.recordOutboxItem({
+        sessionId: input.sessionId,
+        turnId: input.turn.id,
+      });
+    } catch (error) {
+      this.#logger.warn("[outbox] failed to record the settled turn", error);
+    }
+  }
+
+  /** Drop completion notices left behind by a previous process. */
   async #dropStaleNotices(sessionIds: readonly string[]): Promise<string[]> {
     const remaining: string[] = [];
     for (const sessionId of sessionIds) {
       try {
         const items = await this.#store.listInboxItems(sessionId);
         const stale = items
-          .filter((item) => item.kind === JOB_NOTICE_INBOX_KIND)
+          .filter((item) => isNoticeInboxKind(item.kind))
           .map((item) => item.id);
         if (stale.length > 0) {
           await this.#store.deleteInboxItems(sessionId, stale);
@@ -576,10 +1021,7 @@ export class AgentRunner {
           remaining.push(sessionId);
         }
       } catch (error: unknown) {
-        this.#logger.warn(
-          "[runner] failed to clean up stale job notices",
-          error
-        );
+        this.#logger.warn("[runner] failed to clean up stale notices", error);
         remaining.push(sessionId);
       }
     }
@@ -597,12 +1039,7 @@ export class AgentRunner {
     });
   }
 
-  /**
-   * 把等待中的会话各推进一格。
-   *
-   * 不设并发上限：每条会话同时只有一条运行，而会话数是人开出来的。真正的
-   * 资源边界在沙箱和供应商那里。
-   */
+  /** Advance every woken session that is neither running nor paused. */
   #pump(): void {
     if (this.#stopped) {
       return;
@@ -626,10 +1063,11 @@ export class AgentRunner {
   }
 
   /**
-   * 一条会话的循环：取一批、跑完、再看一眼。
+   * One session's loop: claim a batch, run it, look again.
    *
-   * 只有 `done` 会继续；`error` 和 `canceled` 停下来并记住原因，`wait_review`
-   * 直接停——历史里有一条工具调用没有结果，结构上不该推进。
+   * Only `done` continues. `error`, `canceled`, and `timed-out` stop and keep the
+   * reason. `wait_review` stops outright: the transcript holds a tool call with
+   * no result, so the structure must not advance.
    */
   async #runSession(sessionId: string): Promise<void> {
     for (;;) {
@@ -637,7 +1075,6 @@ export class AgentRunner {
         return;
       }
 
-      // 运行起点不看交付边界：残留的 step-boundary 项也在这一次领走。
       const items = await this.#store.listInboxItems(sessionId);
       if (items.length === 0) {
         return;
@@ -652,10 +1089,7 @@ export class AgentRunner {
       if (started === "claimed") {
         continue;
       }
-      if (started === "busy") {
-        return;
-      }
-      if (started === "failed") {
+      if (started === "busy" || started === "failed") {
         return;
       }
 
@@ -665,9 +1099,7 @@ export class AgentRunner {
     }
   }
 
-  /**
-   * 一次运行落定之后能不能接着取下一条。
-   */
+  /** Decide whether the runner may claim the next item after a run settles. */
   #mayTakeNext(sessionId: string, status: SessionEndStatus): boolean {
     if (status === "wait_review") {
       return false;
@@ -677,13 +1109,15 @@ export class AgentRunner {
       return true;
     }
 
-    this.#paused.set(sessionId, status === "canceled" ? "canceled" : "error");
+    // A run stopped by its clock is still a stop, not a failure.
+    this.#paused.set(
+      sessionId,
+      status === "canceled" || status === "timed-out" ? "canceled" : "error"
+    );
     return false;
   }
 
-  /**
-   * 这个会话现在能不能起跑。
-   */
+  /** Check whether a session is eligible to start a run now. */
   async #ready(sessionId: string): Promise<boolean> {
     if (this.#paused.has(sessionId)) {
       return false;
@@ -697,47 +1131,41 @@ export class AgentRunner {
       return false;
     }
 
-    const entry = this.#streams.getStreamEntryBySession(sessionId);
-    return entry === undefined || entry.isDone();
+    return this.#liveRun(sessionId) === undefined;
   }
 
-  /**
-   * 起跑一批待办项。
-   *
-   * 起不来时停下这一轮的循环——待办项还在收件箱里，用户看得见，可以取消或
-   * 重发。继续转只会用同一个错误反复敲库。
-   */
+  /** Start a batch of inbox items, pausing the session if start fails. */
   async #start(
     sessionId: string,
     items: readonly InboxItem[]
   ): Promise<StartOutcome> {
-    // 模型配置取这一批里最新的那条：`startFromInbox` 也按它起跑。
     const latest = items.at(-1);
     if (latest !== undefined) {
-      this.#rememberPayload(sessionId, {
+      await this.#rememberModel(sessionId, {
         model: latest.payload.model,
-        ...(typeof latest.payload.modelEffort === "string"
-          ? { effort: latest.payload.modelEffort as ModelEffort }
-          : {}),
+        ...(latest.payload.modelEffort === undefined
+          ? {}
+          : { modelEffort: latest.payload.modelEffort }),
         ...(latest.payload.projectId === undefined
           ? {}
           : { projectId: latest.payload.projectId }),
       });
     }
     try {
-      return await this.#sessions.startFromInbox({ sessionId, items });
+      return await this.#startFromInbox({ sessionId, items });
     } catch (error) {
       if (isClaimedElsewhere(error)) {
         return "claimed";
       }
       if (isBusy(error)) {
-        // 压缩在两步之间抢到了锁。待办项还在队列里，等它结束时的唤醒。
         return "busy";
       }
 
       this.#logger.warn("[runner] failed to start a run", error);
-      // 起不来的会话要留下原因，否则 state() 里它既没在跑也没暂停。
       this.#paused.set(sessionId, "error");
+      // Notify subscribed clients that the run failed before a stream opened so
+      // they leave the submitted state and show the failure.
+      this.#events.reportFailure(sessionId, getErrorMessage(error));
       return "failed";
     }
   }
@@ -747,16 +1175,40 @@ export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
   return new AgentRunner(options);
 }
 
+/**
+ * A promise for the run handle that settles before the handle exists.
+ *
+ * `onFinish` can run before `agent.stream` resolves. It waits on this promise
+ * so the agent is released before the run settles; `cancel` settles it when the
+ * stream never starts, so the wait cannot hang.
+ */
+function pendingRun(): {
+  cancel: () => void;
+  promise: Promise<RunHandle | undefined>;
+  resolve: (run: RunHandle) => void;
+} {
+  let settle!: (run: RunHandle | undefined) => void;
+  const promise = new Promise<RunHandle | undefined>((_resolve) => {
+    settle = _resolve;
+  });
+
+  return {
+    cancel: () => settle(undefined),
+    promise,
+    resolve: (run) => settle(run),
+  };
+}
+
 function failureOf(error: unknown): { error: string } {
   return { error: getErrorMessage(error) ?? "unknown error" };
 }
 
-/** 会话上已经有一条运行占着锁。 */
+/** Whether a session already holds the active run lock. */
 function isBusy(error: unknown): boolean {
   return error instanceof AgentRunnerError && error.code === "SESSION_BUSY";
 }
 
-/** 这条待办项已经被另一个调用者领走。 */
+/** Whether the inbox batch was already claimed by another caller. */
 function isClaimedElsewhere(error: unknown): boolean {
   return error instanceof InboxItemNotFoundError;
 }

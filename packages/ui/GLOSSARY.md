@@ -75,6 +75,28 @@ One segment of the interface, made of components, that owns the code computing i
 content. A sidebar, one settings section, and the view of one step are blocks.
 _Avoid_: element, element component, widget
 
+**Composer**:
+The block where the reader writes one question. It holds the draft and the attachments, and it
+says when a send is possible.
+_Avoid_: Prompt input, input box, editor
+
+**Draft**:
+What the reader has written in the composer and has not sent: the text, the editor document, and
+the attachments. The composer holds it, and a send takes it away.
+_Avoid_: Prompt, message, state, buffer
+
+**Attachment**:
+One file in a draft. Its bytes stay beside an object URL, and the URL lives until a send takes
+the draft or the reader removes it.
+_Avoid_: Upload, file part, image
+
+**Session Configuration**:
+The values the session panel chooses for a session: the Model and its effort, the Approval
+Policy, and the attached Project. The Bot supplies the first values. After the first message,
+the session row owns the Approval Policy and the Project; the Model and effort stay a page
+choice.
+_Avoid_: Session settings, session defaults, run payload
+
 ## Where a session lives
 
 **Session Host**:
@@ -86,6 +108,12 @@ _Avoid_: Session page, keep-alive
 The session still runs and still reads its event stream, but another route covers it and
 the reader cannot see it.
 _Avoid_: Hidden, paused, in the background
+
+**Read Mark**:
+The act that clears a session's unread tick and expires its pending Outbox Items. A page
+marks a session read only while the page is visible and the session is not Covered
+(ADR-0020).
+_Avoid_: Mark as read, seen flag
 
 **Session Outline**:
 The table of contents on the left of the session transcript. Each entry matches one

@@ -1,55 +1,32 @@
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { createORPCClient } from "@orpc/client";
-import { RPCLink } from "@orpc/client/fetch";
 import { DEFAULT_BOT_ID } from "@workspace/agent-client";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
+import { ApiError } from "../src/errors";
+import { SqliteMcpCredentialStore } from "../src/mcp/credentials";
+import { parseBotMcpConfig } from "../src/mcp/effective";
 import type { AppRouterClient } from "../src/routers/index";
 import type { SQLiteStore } from "../src/storage/sqlite-store";
+import { createTestServer } from "./helpers";
+import type { TestServer } from "./helpers";
 
-const dir = mkdtempSync(path.join(tmpdir(), "aify-bot-router-"));
-process.env.DATABASE_URL = `file:${path.join(dir, "test.db")}`;
-process.env.HOME = dir;
-process.env.AIFY_DATA_DIR = path.join(dir, ".aify-zero");
-
-const API_TOKEN = "test-api-token";
-
+let server: TestServer;
 let client: AppRouterClient;
 let store: SQLiteStore;
 
 describe("bot router", () => {
   beforeAll(async () => {
-    const { migrateDb } = await import("@workspace/db");
-    await migrateDb();
-
-    const { createApp } = await import("../src/app");
-    const app = createApp({ apiToken: () => API_TOKEN });
-
-    const storeModule = await import("../src/storage/sqlite-store");
-    store = new storeModule.SQLiteStore();
-
-    client = createORPCClient(
-      new RPCLink({
-        url: "http://aify.test/api/rpc",
-        headers: { authorization: `Bearer ${API_TOKEN}` },
-        fetch: async (request) => await app.request(request),
-      })
-    );
+    server = await createTestServer("aify-bot-router-");
+    vi.stubEnv("HOME", server.dir);
+    ({ client } = server);
+    ({ store } = server.runtime);
   });
 
   afterAll(async () => {
-    const { closeDb } = await import("@workspace/db");
-    closeDb();
-    rmSync(dir, { recursive: true, force: true });
+    vi.unstubAllEnvs();
+    await server.close();
   });
 
   test("lists Default Bot pinned first alongside created Bots", async () => {
@@ -91,8 +68,7 @@ describe("bot router", () => {
       },
     });
 
-    const { findBotById } = await import("../src/routers/bot/bot.repository");
-    const row = await findBotById(bot.id);
+    const row = await server.runtime.botRepo.findById(bot.id);
 
     expect(updated.envKeys).toStrictEqual(["ADD_ME", "KEEP_ME"]);
     expect(row?.env).toStrictEqual({ KEEP_ME: "new", ADD_ME: "added" });
@@ -265,6 +241,121 @@ describe("bot router", () => {
     expect(second.bot.mcp.servers[0]?.name).toBe("github");
   });
 
+  test("drops a private MCP server's tokens when a Bot update removes it", async () => {
+    const credentials = new SqliteMcpCredentialStore(server.db);
+    const { bot } = await client.bot.create({
+      name: "MCP Update Bot",
+      mcp: {
+        globalMode: "selected",
+        globalServerIds: [],
+        servers: [
+          {
+            id: "bot-update-mcp",
+            name: "updatemcp",
+            enabled: true,
+            autoApprove: false,
+            transport: {
+              type: "http",
+              url: "https://example.com/update",
+              headers: {},
+            },
+          },
+        ],
+      },
+    });
+    await credentials.write("bot-update-mcp", "tokens", {
+      access_token: "secret",
+    });
+
+    await client.bot.update({
+      botId: bot.id,
+      mcp: { globalMode: "selected", globalServerIds: [], servers: [] },
+    });
+
+    await expect(credentials.hasTokens("bot-update-mcp")).resolves.toBeFalsy();
+  });
+
+  test("a failed Bot update still drops the removed server's tokens first", async () => {
+    const credentials = new SqliteMcpCredentialStore(server.db);
+    const { bot } = await client.bot.create({
+      name: "MCP Failed Update Bot",
+      mcp: {
+        globalMode: "selected",
+        globalServerIds: [],
+        servers: [
+          {
+            id: "bot-failed-mcp",
+            name: "failedmcp",
+            enabled: true,
+            autoApprove: false,
+            transport: {
+              type: "http",
+              url: "https://example.com/failed",
+              headers: {},
+            },
+          },
+        ],
+      },
+    });
+    await credentials.write("bot-failed-mcp", "tokens", {
+      access_token: "secret",
+    });
+
+    const updateRow = vi
+      .spyOn(server.runtime.botRepo, "updateRow")
+      .mockRejectedValueOnce(new Error("store failed"));
+
+    try {
+      await expect(
+        client.bot.update({
+          botId: bot.id,
+          mcp: { globalMode: "selected", globalServerIds: [], servers: [] },
+        })
+      ).rejects.toMatchObject({ code: "INTERNAL_SERVER_ERROR" });
+    } finally {
+      updateRow.mockRestore();
+    }
+
+    // The safe direction holds: no token addresses the removed server, and the
+    // stored row still names it until the next successful save.
+    await expect(credentials.hasTokens("bot-failed-mcp")).resolves.toBeFalsy();
+    const stored = await server.runtime.botRepo.findById(bot.id);
+    expect(
+      parseBotMcpConfig(stored?.mcp).servers.map((entry) => entry.id)
+    ).toStrictEqual(["bot-failed-mcp"]);
+  });
+
+  test("keeps a private MCP server's tokens on an unrelated Bot update", async () => {
+    const credentials = new SqliteMcpCredentialStore(server.db);
+    const { bot } = await client.bot.create({
+      name: "MCP Keep Bot",
+      mcp: {
+        globalMode: "selected",
+        globalServerIds: [],
+        servers: [
+          {
+            id: "bot-keep-mcp",
+            name: "keepmcp",
+            enabled: true,
+            autoApprove: false,
+            transport: {
+              type: "http",
+              url: "https://example.com/keep",
+              headers: {},
+            },
+          },
+        ],
+      },
+    });
+    await credentials.write("bot-keep-mcp", "tokens", {
+      access_token: "secret",
+    });
+
+    await client.bot.update({ botId: bot.id, name: "MCP Keep Bot Renamed" });
+
+    await expect(credentials.hasTokens("bot-keep-mcp")).resolves.toBeTruthy();
+  });
+
   test("forbids deleting Default Bot", async () => {
     await expect(
       client.bot.delete({ botId: DEFAULT_BOT_ID })
@@ -291,10 +382,36 @@ describe("bot router", () => {
     expect(sessionRow?.id).toBe("busy-bot-s1");
   });
 
-  test("cascades soft-deletion, clears MCP credentials, and preserves files unless deleteFiles is true", async () => {
-    const { mcpCredentialStore, hasMcpTokens } =
-      await import("../src/mcp/credentials");
+  test("reports the Bot busy when a session turns busy after the pre-check", async () => {
+    const { bot } = await client.bot.create({ name: "Race Bot" });
+    await store.saveSession({
+      id: "race-bot-s1",
+      botId: bot.id,
+      title: "Idle at the pre-check",
+      metadata: {},
+      status: "done",
+    });
 
+    // The row is idle when the pre-check runs; the delete then loses the race.
+    const deleteSession = vi
+      .spyOn(server.runtime.sessionHost, "deleteSession")
+      .mockRejectedValueOnce(
+        new ApiError("SESSION_BUSY", {
+          data: { sessionId: "race-bot-s1", reason: "running" },
+        })
+      );
+
+    try {
+      await expect(client.bot.delete({ botId: bot.id })).rejects.toMatchObject({
+        code: "BOT_BUSY",
+        data: { botId: bot.id, sessionId: "race-bot-s1" },
+      });
+    } finally {
+      deleteSession.mockRestore();
+    }
+  });
+
+  test("cascades soft-deletion, clears MCP credentials, and preserves files unless deleteFiles is true", async () => {
     const { bot: keepFilesBot } = await client.bot.create({
       name: "Keep Files Bot",
       mcp: {
@@ -315,7 +432,8 @@ describe("bot router", () => {
         ],
       },
     });
-    await mcpCredentialStore.write("keep-bot-mcp", "tokens", {
+    const credentials = new SqliteMcpCredentialStore(server.db);
+    await credentials.write("keep-bot-mcp", "tokens", {
       access_token: "secret",
     });
     await store.saveSession({
@@ -333,7 +451,7 @@ describe("bot router", () => {
     await client.bot.delete({ botId: keepFilesBot.id });
 
     expect(existsSync(keepFilesBot.homeDir)).toBeTruthy();
-    await expect(hasMcpTokens("keep-bot-mcp")).resolves.toBeFalsy();
+    await expect(credentials.hasTokens("keep-bot-mcp")).resolves.toBeFalsy();
     await expect(store.getSessionById("keep-bot-s1")).resolves.toBeNull();
 
     const { bot: wipeFilesBot } = await client.bot.create({
@@ -346,8 +464,18 @@ describe("bot router", () => {
   });
 
   test("listSkills deduplicates global skills across multiple global directories", async () => {
-    const aifySkillDir = path.join(dir, ".aify-studio", "skills", "dup-skill");
-    const agentsSkillDir = path.join(dir, ".agents", "skills", "dup-skill");
+    const aifySkillDir = path.join(
+      server.dir,
+      ".aify-studio",
+      "skills",
+      "dup-skill"
+    );
+    const agentsSkillDir = path.join(
+      server.dir,
+      ".agents",
+      "skills",
+      "dup-skill"
+    );
     mkdirSync(aifySkillDir, { recursive: true });
     mkdirSync(agentsSkillDir, { recursive: true });
     writeFileSync(

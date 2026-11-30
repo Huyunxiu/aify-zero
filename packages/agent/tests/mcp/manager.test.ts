@@ -230,12 +230,12 @@ describe(McpManager, () => {
     second.release();
   });
 
-  test("reconnects after invalidate, but not before the next acquire", async () => {
+  test("reconnects after invalidateServer, but not before the next acquire", async () => {
     const spies = createSpies();
     const { manager, factory } = createManager(spies);
 
     const first = await manager.acquire(server);
-    manager.invalidate();
+    manager.invalidateServer(server.id);
 
     expect(spies.close).not.toHaveBeenCalled();
 
@@ -246,12 +246,12 @@ describe(McpManager, () => {
     second.release();
   });
 
-  test("keeps a running turn working after invalidate", async () => {
+  test("keeps a running turn working after invalidateServer", async () => {
     const spies = createSpies();
     const { manager } = createManager(spies);
     const lease = await manager.acquire(server);
 
-    manager.invalidate();
+    manager.invalidateServer(server.id);
 
     await expect(lease.callTool("list_issues", {})).resolves.toMatchObject({
       content: [{ type: "text", text: "ok" }],

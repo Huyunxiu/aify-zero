@@ -1,8 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
-  APPROVAL_POLICIES,
-  DEFAULT_APPROVAL_POLICY,
   DEFAULT_BOT_ID,
   generateSessionId,
   generateStepId,
@@ -11,30 +9,25 @@ import {
 import type {
   AgentToolSet,
   AgentStreamEvent,
-  AgentTurn,
   AgentUserPart,
   AgentUserTurn,
-  ApprovalPolicy,
 } from "@workspace/agent-client";
 import type { ForkSessionType } from "@workspace/server/routers/session/session.schema";
-import { LOCAL_STORAGE_KEYS, ModelEffort } from "@workspace/shared/constants";
+import { LOCAL_STORAGE_KEYS } from "@workspace/shared/constants";
 import { getErrorMessage } from "@workspace/shared/errors";
-import { logger } from "@workspace/shared/logger";
 import type { ModelRef } from "@workspace/shared/model";
 import { BotAvatar } from "@workspace/ui/blocks/bot-avatar";
 import type { LanguageModelUsage } from "ai";
-import { AlertTriangleIcon, PanelRightIcon } from "lucide-react";
+import {
+  AlertTriangleIcon,
+  ChevronDownIcon,
+  PanelRightIcon,
+  PlusIcon,
+} from "lucide-react";
 import * as React from "react";
-import { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { usePanelRef } from "react-resizable-panels";
 
-import {
-  Attachment,
-  AttachmentPreview,
-  AttachmentRemove,
-  Attachments,
-} from "../blocks/attachments";
 import type { ToolApprovalAnswer } from "../blocks/chain-of-turn";
 import {
   Context,
@@ -51,6 +44,12 @@ import {
 import { Button } from "../components/button";
 import { ButtonGroup } from "../components/button-group";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "../components/dropdown-menu";
+import {
   ResizableHandle,
   ResizablePanel,
   ResizablePanelGroup,
@@ -58,38 +57,40 @@ import {
 import { toastManager } from "../components/toast";
 import { useAgentSession } from "../hooks/use-agent-session";
 import type { SubmitMode } from "../hooks/use-agent-session";
+import { useReadMark } from "../hooks/use-read-mark";
+import { useSessionConfig } from "../hooks/use-session-config";
 import { useSubagentAddress } from "../hooks/use-subagent-address";
 import { DEFAULT_LANG, isLang } from "../i18n";
-import { approvalPolicyTarget } from "../lib/approval-policy-target";
-import { flattenModels, parseModelRef, sameModel } from "../lib/models";
+import { contextUsedTokens } from "../lib/context-used-tokens";
+import { flattenModels, sameModel } from "../lib/models";
 import { client, queryClient } from "../lib/orpc";
-import { openSessionEvents } from "../lib/session-events";
+import {
+  orpcSessionTransport,
+  sessionTurnsQueryKey,
+} from "../lib/session-orpc-transport";
 import { buildSessionOutline } from "../lib/session-outline";
 import type { SessionOutlineSection } from "../lib/session-outline";
 import { findSubagentTitle } from "../lib/subagent-call";
 import { cn } from "../lib/utils";
 import { ApprovalPolicySelect } from "./approval-policy-select";
+import {
+  Composer,
+  ComposerAddAttachments,
+  ComposerAttachments,
+  ComposerButton,
+  ComposerEditor,
+  ComposerFooter,
+  ComposerStop,
+  ComposerSubmit,
+  ComposerTools,
+  useComposerDraft,
+} from "./composer";
+import type { AgentCommand, ComposerQuestion } from "./composer";
 import { InboxDock } from "./inbox-dock";
 import { FileLinkProvider } from "./markdown-link";
 import type { FileOpenTarget } from "./markdown-link";
 import { ModelSelect } from "./model-select";
 import { ProjectSelect } from "./project-select";
-import {
-  PromptInput,
-  PromptInputActionAddAttachments,
-  PromptInputActionMenu,
-  PromptInputActionMenuContent,
-  PromptInputActionMenuTrigger,
-  PromptInputBody,
-  PromptInputFooter,
-  PromptInputProvider,
-  PromptInputStop,
-  PromptInputSubmit,
-  PromptInputTools,
-  usePromptInputAttachments,
-} from "./prompt-input";
-import type { PromptInputMessage } from "./prompt-input";
-import { PromptInputTiptap } from "./prompt-input-tiptap";
 import { parseLeadingCommand } from "./prompt-tag";
 import {
   findPendingQuestionnaire,
@@ -123,67 +124,8 @@ const EMPTY_SESSION: TranscriptEmpty = {
   title: "Start a session",
 };
 
-interface AttachmentItemProps {
-  attachment: {
-    id: string;
-    type: "file";
-    filename?: string;
-    mediaType: string;
-    url: string;
-  };
-  onRemove: (id: string) => void;
-}
-
-const AttachmentItem = memo(({ attachment, onRemove }: AttachmentItemProps) => {
-  const handleRemove = useCallback(
-    () => onRemove(attachment.id),
-    [onRemove, attachment.id]
-  );
-  return (
-    <Attachment data={attachment} key={attachment.id} onRemove={handleRemove}>
-      <AttachmentPreview />
-      <AttachmentRemove />
-    </Attachment>
-  );
-});
-
-AttachmentItem.displayName = "AttachmentItem";
-
-const PromptInputAttachmentsDisplay = () => {
-  const attachments = usePromptInputAttachments();
-
-  const handleRemove = useCallback(
-    (id: string) => attachments.remove(id),
-    [attachments]
-  );
-
-  if (attachments.files.length === 0) {
-    return null;
-  }
-
-  return (
-    <Attachments variant="grid">
-      {attachments.files.map((attachment) => (
-        <AttachmentItem
-          attachment={attachment}
-          key={attachment.id}
-          onRemove={handleRemove}
-        />
-      ))}
-    </Attachments>
-  );
-};
-
-export type AgentCommand = {
-  id: string;
-  type: "command";
-  name: string;
-  description: string;
-};
-
 export type SessionProps = React.ComponentProps<"div"> & {
   sessionId: string | undefined;
-  initialTurns?: AgentTurn<AgentToolSet>[];
   /** Pre-selected Bot for an unsaved session; existing session row always wins. */
   initialBotId?: string;
   /**
@@ -196,10 +138,10 @@ export type SessionProps = React.ComponentProps<"div"> & {
   /**
    * Where a held questionnaire draws its form.
    *
-   * `"composer"` — the default — puts it where the prompt input stands, and the
-   * prompt input comes back once the questionnaire has been answered or
-   * declined. `"inline"` leaves it in the transcript, beside the call that
-   * asked. Either one can be chosen per surface without changing the form.
+   * `"composer"` — the default — puts it where the Composer stands, and the
+   * Composer comes back once the questionnaire has been answered or declined.
+   * `"inline"` leaves it in the transcript, beside the call that asked. Either
+   * one can be chosen per surface without changing the form.
    */
   questionnairePlacement?: QuestionnairePlacement;
   /**
@@ -214,7 +156,6 @@ export type SessionProps = React.ComponentProps<"div"> & {
 
 export function Session({
   sessionId,
-  initialTurns = [],
   initialBotId,
   initialProjectId,
   questionnairePlacement = "composer",
@@ -271,34 +212,38 @@ export function Session({
     () => flattenModels(getSettingsQuery.data?.providers ?? []),
     [getSettingsQuery.data?.providers]
   );
-  const [selectedModel, setSelectedModel] = React.useState<
-    ModelRef | undefined
-  >(() => parseModelRef(localStorage.getItem(LOCAL_STORAGE_KEYS.MODEL_ID)));
-  const selectedModelOption = React.useMemo(
-    () => models.find((option) => sameModel(option.ref, selectedModel)),
-    [models, selectedModel]
+  // The desktop home route renders the session with no id. `useChat` used to
+  // mint one; keep doing that, and keep it stable across renders so the hook's
+  // store is not rebuilt under the conversation.
+  const sessionKey = React.useMemo(
+    () => sessionId ?? generateSessionId(),
+    [sessionId]
   );
-  const [selectedModelEffort, setSelectedModelEffort] = React.useState<
-    ModelEffort | undefined
-  >(() => {
-    const stored = localStorage.getItem(LOCAL_STORAGE_KEYS.MODEL_EFFORT);
-    return stored && Object.values(ModelEffort).includes(stored as ModelEffort)
-      ? (stored as ModelEffort)
-      : "default";
-  });
-  const [userPickedModel, setUserPickedModel] = React.useState(false);
-  const modelSeededRef = React.useRef(false);
 
-  const missingBotModel =
-    !userPickedModel &&
-    getSettingsQuery.isSuccess &&
-    activeBot?.defaultModel !== undefined &&
-    activeBot.defaultModel !== null &&
-    !models.some((option) =>
-      sameModel(option.ref, activeBot.defaultModel ?? undefined)
-    )
-      ? activeBot.defaultModel
-      : undefined;
+  const {
+    config,
+    markRowSaved,
+    pickEffort,
+    pickModel,
+    pickPolicy,
+    pickProject,
+  } = useSessionConfig({
+    bot: activeBot,
+    botId: effectiveBotId,
+    defaultModel: getSettingsQuery.data?.defaultModel,
+    initialProjectId,
+    models,
+    rowReady: !sessionId || getSessionQuery.isFetched,
+    session: getSessionQuery.data?.session,
+    sessionId,
+    sessionKey,
+    settingsReady: getSettingsQuery.isSuccess,
+  });
+
+  const selectedModelOption = React.useMemo(
+    () => models.find((option) => sameModel(option.ref, config.model)),
+    [config.model, models]
+  );
 
   // 运行中按 Enter 的默认投递方式；空闲时这个值不参与发送。默认 steering，
   // 与产品的选择一致。
@@ -334,223 +279,33 @@ export function Session({
     [sessionId]
   );
 
-  // 收起用面板的折叠能力，不卸载内容：树的展开状态、终端进程都要留着。
-  // 放在 layout effect 里，首帧就不会先画出面板再收起。
-  React.useLayoutEffect(() => {
-    const panel = panelRef.current;
-    if (panel === null) {
-      return;
-    }
-    if (panelOpen) {
-      panel.expand();
-    } else {
-      panel.collapse();
-    }
-  }, [panelOpen, panelRef]);
-
-  const handleModelChange = (next: ModelRef) => {
-    setUserPickedModel(true);
-    localStorage.setItem(LOCAL_STORAGE_KEYS.MODEL_ID, JSON.stringify(next));
-    setSelectedModel(next);
-  };
-
-  const handleModelEffortChange = (effort: ModelEffort) => {
-    setUserPickedModel(true);
-    localStorage.setItem(LOCAL_STORAGE_KEYS.MODEL_EFFORT, effort);
-    setSelectedModelEffort(effort);
-  };
-
   const projects = React.useMemo(
     () => listProjectsQuery.data?.projects ?? [],
     [listProjectsQuery.data?.projects]
   );
-
-  const [selectedProjectId, setSelectedProjectId] = React.useState<
-    string | undefined
-  >(initialProjectId);
-  const projectSeededRef = React.useRef(initialProjectId !== undefined);
-
-  const handleProjectChange = (next: string | undefined) => {
-    projectSeededRef.current = true;
-    setSelectedProjectId(next);
-  };
 
   const listSessionResourcesQuery = useQuery({
     queryKey: [
       "listSessionResources",
       sessionId,
       effectiveBotId,
-      selectedProjectId,
+      config.projectId,
     ],
     queryFn: async () =>
       await client.session.listSessionResources({
         sessionId: sessionId ?? "",
         botId: effectiveBotId,
-        ...(selectedProjectId ? { projectId: selectedProjectId } : {}),
+        ...(config.projectId ? { projectId: config.projectId } : {}),
       }),
   });
 
-  // An existing session's row is the source of truth: `session.create` writes
-  // the project on insert only, so a reloaded page has to read it back from
-  // there to keep showing the directories the session runs in. A new session
-  // has no row yet, so the project picked in the sidebar stays selected.
-  const sessionProjectId =
-    getSessionQuery.data?.session?.projectId ?? undefined;
-
-  React.useEffect(() => {
-    if (getSessionQuery.data?.session) {
-      projectSeededRef.current = true;
-      setSelectedProjectId(sessionProjectId);
-    }
-  }, [getSessionQuery.data?.session, sessionProjectId]);
-
-  const [isEditorEmpty, setIsEditorEmpty] = React.useState(true);
-
-  // The desktop home route renders the session with no id. `useChat` used to
-  // mint one; keep doing that, and keep it stable across renders so the hook's
-  // store is not rebuilt under the conversation.
-  const sessionKey = React.useMemo(
-    () => sessionId ?? generateSessionId(),
-    [sessionId]
-  );
-
-  // The policy differs from the project: a change is allowed mid-session, and it applies to
-  // the next Run. The row wins when the page opens; a new session has no row, so it keeps the default until the first message.
-  const [approvalPolicy, setApprovalPolicy] = React.useState<ApprovalPolicy>(
-    DEFAULT_APPROVAL_POLICY
-  );
-  // The home route has no session id, but the row exists after the first message is stored.
-  // Use state, not a ref: the write triggers a render, so the policy reaches that row and does not wait for a refresh.
-  const [rowSaved, setRowSaved] = React.useState(false);
-  const policySeededRef = React.useRef(false);
-  const sessionApprovalPolicy = getSessionQuery.data?.session?.approvalPolicy;
-  const sessionRowReady = !sessionId || getSessionQuery.isFetched;
-
-  React.useEffect(() => {
-    if (
-      !sessionRowReady ||
-      getSessionQuery.data?.session ||
-      !activeBot ||
-      activeBot.id !== effectiveBotId
-    ) {
-      return;
-    }
-
-    if (!projectSeededRef.current && initialProjectId === undefined) {
-      projectSeededRef.current = true;
-      setSelectedProjectId(activeBot.defaultProjectId ?? undefined);
-    }
-
-    if (!policySeededRef.current && !rowSaved) {
-      policySeededRef.current = true;
-      setApprovalPolicy(activeBot.defaultApprovalPolicy);
-    }
-
-    if (
-      !userPickedModel &&
-      !rowSaved &&
-      !modelSeededRef.current &&
-      getSettingsQuery.isSuccess
-    ) {
-      if (activeBot.defaultModel !== null) {
-        const available = models.some((option) =>
-          sameModel(option.ref, activeBot.defaultModel ?? undefined)
-        );
-        setSelectedModel(available ? activeBot.defaultModel : undefined);
-        if (available) {
-          if (activeBot.defaultEffort) {
-            setSelectedModelEffort(activeBot.defaultEffort);
-          }
-          modelSeededRef.current = true;
-        }
-      } else {
-        modelSeededRef.current = true;
-      }
-    }
-  }, [
-    activeBot,
-    effectiveBotId,
-    getSessionQuery.data?.session,
-    getSettingsQuery.isSuccess,
-    initialProjectId,
-    models,
-    rowSaved,
-    sessionRowReady,
-    userPickedModel,
-  ]);
-
-  // Fallback for active model selection once Bot model seeding has settled (unless blocked by a missing Bot defaultModel).
-  React.useEffect(() => {
-    if (
-      missingBotModel ||
-      !sessionRowReady ||
-      (!getSessionQuery.data?.session &&
-        !rowSaved &&
-        !userPickedModel &&
-        !modelSeededRef.current) ||
-      models.length === 0 ||
-      models.some((option) => sameModel(option.ref, selectedModel))
-    ) {
-      return;
-    }
-    const preferred = getSettingsQuery.data?.defaultModel;
-    const fallback = models.find((option) =>
-      sameModel(option.ref, preferred ?? undefined)
-    );
-    setSelectedModel(fallback?.ref ?? models[0]!.ref);
-  }, [
-    activeBot?.defaultModel,
-    activeBot?.id,
-    getSessionQuery.data?.session,
-    getSettingsQuery.data?.defaultModel,
-    missingBotModel,
-    models,
-    rowSaved,
-    selectedModel,
-    sessionRowReady,
-    userPickedModel,
-  ]);
-
-  React.useEffect(() => {
-    const saved = APPROVAL_POLICIES.find(
-      (policy) => policy === sessionApprovalPolicy
-    );
-    if (saved) {
-      policySeededRef.current = true;
-      setApprovalPolicy(saved);
-    }
-  }, [sessionApprovalPolicy]);
-
-  const policyTarget = approvalPolicyTarget({
-    sessionId,
-    sessionKey,
-    rowSaved,
+  // The Draft outlives the Composer: a held questionnaire takes the Composer's
+  // place, and the reader's text and Attachments come back when it leaves.
+  const composerDraft = useComposerDraft({
+    accept: "image/png,image/jpeg,image/webp",
+    maxFileSize: 5 * 1024 * 1024,
+    onError: console.error,
   });
-
-  const handleApprovalPolicyChange = React.useCallback(
-    (next: ApprovalPolicy) => {
-      policySeededRef.current = true;
-      setApprovalPolicy(next);
-      // Send no request while the row does not exist: the first message carries the policy with it.
-      if (!policyTarget) {
-        return;
-      }
-
-      void client.session
-        .setApprovalPolicy({ sessionId: policyTarget, approvalPolicy: next })
-        .then(() =>
-          // This rereads the query that the page reads: the home route does not enable it, so
-          // the local state already holds the user choice, and the next mount takes the row.
-          queryClient.invalidateQueries({
-            queryKey: ["getSession", sessionId],
-          })
-        )
-        .catch((error: unknown) => {
-          logger.warn("[approval-policy] failed to save the policy", error);
-        });
-    },
-    [policyTarget, sessionId]
-  );
 
   const onEvent = React.useCallback(
     (event: AgentStreamEvent<AgentToolSet>) => {
@@ -571,6 +326,7 @@ export function Session({
   const {
     turns,
     pendingMessages,
+    hydrated,
     submit,
     sendPending,
     cancelPending,
@@ -581,82 +337,23 @@ export function Session({
     addToolApprovalResponse,
   } = useAgentSession({
     id: sessionKey,
-    // 发送和读取是两件事：发送只把消息交给服务端，读取是挂在这个会话上的
-    // 一条事件流，它跨过运行之间的空档一直读到页面离开。
-    apiSend: async (options) => {
-      if (!options.model || !options.modelEffort || !options.turns.length) {
-        return;
-      }
-
-      const botId =
-        typeof options.botId === "string" ? options.botId : effectiveBotId;
-      // 项目随消息发出，不能从 store 的闭包里读：store 在挂载时就建好了，
-      // 那时还没选项目。hook 只把 payload 当不透明数据，所以这里收窄再传。
-      const projectId =
-        options.projectId === null
-          ? null
-          : typeof options.projectId === "string"
-            ? options.projectId
-            : undefined;
-      // The policy also travels in the payload: the hook builds its store at mount, so the
-      // closure cannot read a later choice. Narrow the values here; treat anything else as absent.
-      const requestedPolicy = APPROVAL_POLICIES.find(
-        (policy) => policy === options.approvalPolicy
-      );
-      // 排队消息领取时带上 Inbox 行 id：服务端在保存 user turn 的同一事务里
-      // 删除它，重复领取会失败而不是写出重复 turn。
-      const inboxId =
-        typeof options.inboxId === "string" ? options.inboxId : undefined;
-
-      await client.session.createSession(
-        {
-          sessionId: options.sessionId,
-          turns: options.approvals?.length ? [] : [options.turns.at(-1)!],
-          model: options.model as ModelRef,
-          modelEffort: options.modelEffort as string,
-          botId,
-          // Written on first save only: null explicitly detaches any project; undefined falls back to the Bot default.
-          projectId,
-          // The policy also applies only on a new row: when the row exists, setApprovalPolicy decides.
-          approvalPolicy: requestedPolicy,
-          // An answer to a held call travels with the turn it answers. Its
-          // presence is what makes the new stream a resumption: the server runs
-          // the calls it names before asking the model anything again.
-          approvals: options.approvals,
-          inboxId,
-        },
-        { signal: options.abortSignal }
-      );
-      setRowSaved(true);
-      // 收到的只是「已落库」：这一次运行什么时候开始，由服务端的运行器决定，
-      // 页面从下面那条事件流上看到 `run.start` 就知道。
-    },
-    apiEvents: async ({ sessionId: id, abortSignal }) =>
-      await openSessionEvents(id, abortSignal),
-    apiResume: async ({ sessionId: id }) => {
-      await client.session.resumeSession({ sessionId: id });
-    },
-    // Stopping is located by session id, so nothing here has to carry the
-    // stream id the POST handed back.
-    apiStop: async ({ sessionId: id }) => {
-      await client.session.stopSession({ sessionId: id });
-    },
-    apiInbox: {
-      list: async ({ sessionId: id }) => {
-        const result = await client.session.listInboxItems({
-          sessionId: id,
-        });
-        return result.items;
-      },
-      enqueue: async (input) => await client.session.enqueueInboxItem(input),
-      cancel: async ({ sessionId: id, itemId }) =>
-        await client.session.cancelInboxItem({ sessionId: id, itemId }),
-      clear: async ({ sessionId: id }) =>
-        await client.session.clearInboxItems({ sessionId: id }),
-    },
-    turns: initialTurns,
+    transport: orpcSessionTransport,
+    hydrate: sessionId !== undefined,
     onEvent,
   });
+
+  // Sync panel collapse state once hydrated mounts the ResizablePanel.
+  React.useLayoutEffect(() => {
+    const panel = panelRef.current;
+    if (panel === null) {
+      return;
+    }
+    if (panelOpen) {
+      panel.expand();
+    } else {
+      panel.collapse();
+    }
+  }, [panelOpen, panelRef, hydrated]);
 
   // The held questionnaire whose form belongs in the composer's slot. Reading
   // it from the transcript rather than from the last event keeps the placement
@@ -709,60 +406,11 @@ export function Session({
     }
   }, [namedSubagent]);
 
-  // 看得见才算读过。回合跑完会把会话留成 `done`（侧栏那个勾），打开着的
-  // 页面负责把它抹掉：到达时一次，看着的回合走回 `ready` 时再一次。
-  //
-  // 窗口收进托盘只是 hide，页面还在、状态照样走回 `ready`，但那一刻没人
-  // 看得见屏幕。这时标记已读，发件箱就会以为有人看着，本该在关窗后落定的
-  // 系统通知永远不弹。所以隐藏时不标记，回到前台再补。
-  React.useEffect(() => {
-    if (!sessionId) {
-      return;
-    }
+  useReadMark({ covered, hydrated, sessionId, status });
 
-    const id = sessionId;
-
-    const settle = (): void => {
-      if (status !== "ready") {
-        return;
-      }
-
-      void (async () => {
-        try {
-          // A covered session is on screen but unseen: the reader looks at the
-          // route above it. Leaving it unread is what makes its notice fire.
-          if (!covered && document.visibilityState === "visible") {
-            await client.session.markSessionRead({ sessionId: id });
-          }
-
-          // The sidebar shows the last activity and the unread tick. Both change
-          // when a turn settles, whether or not this page is the one looking.
-          await queryClient.invalidateQueries({ queryKey: ["list_sessions"] });
-        } catch {
-          // 标记已读是记账，不是页面的正事：链接坏了，会话记录照样显示，只是
-          // 那个勾留着。
-        }
-      })();
-    };
-
-    settle();
-    document.addEventListener("visibilitychange", settle);
-
-    return () => {
-      document.removeEventListener("visibilitychange", settle);
-    };
-  }, [sessionId, status, covered]);
-
-  // 一次运行落定（成功、取消、出错都算）之后，记录里多了回合，侧栏的最后活动与
-  // 未读标记也变了。除上面那个 effect 刷的侧栏，这里补两件事：
-  //
-  // - 会话记录的种子要重取。`SessionContainer` 只在挂载时把这份缓存交给 store，之后
-  //   屏幕上的副本由 store 自己维护；种子不跟着记录走，切回这个会话时新建的
-  //   store 就从一个空列表开始。服务端先把回合写进记录、再结束这次运行，所以
-  //   这一刻取到的已经是新的。运行开始那一刻不失效：那时取到的是带着未落定回
-  //   合的快照，把它当种子比没有种子更糟。
-  // - 回合出错时也收尾了，但上面那个 effect 只认 `ready`：这里补上 `error`。
-  //   成功和取消都走 `ready`，侧栏已经有失效，不再重复刷。
+  // Invalidate `listSessionTurns` and `list_sessions` when a run settles so a
+  // later session remount hydrates from fresh persisted turns instead of stale
+  // cache, and failed runs update sidebar unread/last-activity state.
   const previousStatus = React.useRef(status);
 
   React.useEffect(() => {
@@ -778,7 +426,7 @@ export function Session({
 
     if (sessionId) {
       void queryClient.invalidateQueries({
-        queryKey: ["listSessionTurns", sessionId],
+        queryKey: sessionTurnsQueryKey(sessionId),
       });
     }
 
@@ -827,41 +475,7 @@ export function Session({
   const tokenUsage =
     turns.findLast((turn) => turn.usage)?.usage || defaultTokenUsage;
 
-  // 压缩之后，最近一次 usage 描述的是一个已经不存在的 prompt；上下文环应优先
-  // 采用压缩记录里的估算，否则刚压缩完反而会显示压缩前的占用（手工 marker 的
-  // usage 甚至是零）。
-  const contextUsedTokens = React.useMemo(() => {
-    let usage: { at: number; tokens: number } | undefined;
-    let latestCompaction: { at: number; tokens: number } | undefined;
-
-    for (const turn of turns) {
-      for (const step of turn.content) {
-        if (step.type === "compaction") {
-          const record = step.content.find(
-            (part) => part.type === "compaction"
-          )?.record;
-          if (
-            record &&
-            (!latestCompaction || record.createdAt >= latestCompaction.at)
-          ) {
-            latestCompaction = {
-              at: record.createdAt,
-              tokens: record.tokensAfter,
-            };
-          }
-        } else if (step.type === "assistant" && step.usage) {
-          const tokens = step.usage.totalTokens ?? 0;
-          if (tokens > 0 && (!usage || step.createdAt >= usage.at)) {
-            usage = { at: step.createdAt, tokens };
-          }
-        }
-      }
-    }
-
-    return latestCompaction && (!usage || latestCompaction.at >= usage.at)
-      ? latestCompaction.tokens
-      : (usage?.tokens ?? 0);
-  }, [turns]);
+  const contextTokens = React.useMemo(() => contextUsedTokens(turns), [turns]);
 
   const configuredContextWindow = selectedModelOption?.context;
   const contextWindow =
@@ -869,8 +483,8 @@ export function Session({
       ? configuredContextWindow
       : 128_000;
 
-  // The submit button doubles as the stop control, so an empty editor — which
-  // is exactly what submitting leaves behind — must not disable it mid-turn.
+  // Stopping is its own button, so this label only says what a send means
+  // while a turn runs.
   const isGenerating = status === "submitted" || status === "streaming";
   const submitLabel = isGenerating
     ? busyMode === "steering"
@@ -926,25 +540,27 @@ export function Session({
     // 标记已经进了 branch：刷新会话行和缓存的 branch，重新挂载时看到的就是
     // 记录里那一条。
     void queryClient.invalidateQueries({
-      queryKey: ["listSessionTurns", sessionId],
+      queryKey: sessionTurnsQueryKey(sessionId),
     });
     void queryClient.invalidateQueries({
       queryKey: ["getSession", sessionId],
     });
   };
 
-  const handleSubmit = async (message: PromptInputMessage) => {
-    const model = selectedModel;
+  const handleSubmit = async (question: ComposerQuestion) => {
+    const { model } = config;
+    // The Composer sends only while a model is chosen (see canSubmit); this
+    // guard narrows the type.
     if (!model) {
       return;
     }
 
-    const command = parseLeadingCommand(message.text);
+    const command = parseLeadingCommand(question.text);
     if (command?.id === "compact") {
-      const rest = message.text
+      const rest = question.text
         .replace(/^\[@[^\]]+\]\(command:\/\/[^)]+\)/, "")
         .trim();
-      if (rest.length > 0 || message.files.length > 0) {
+      if (rest.length > 0 || question.files.length > 0) {
         toastManager.add({
           description: t("compaction.commandOnly"),
           title: t("compaction.failed"),
@@ -960,9 +576,9 @@ export function Session({
     }
 
     const parts: AgentUserPart[] = [];
-    if (message.files.length) {
+    if (question.files.length) {
       parts.push(
-        ...message.files.map((file) => ({
+        ...question.files.map((file) => ({
           filename: file.filename,
           mediaType: file.mediaType,
           type: "file" as const,
@@ -972,7 +588,7 @@ export function Session({
     }
     parts.push({
       type: "text",
-      text: message.text,
+      text: question.text,
       createdAt: Date.now(),
     });
 
@@ -994,12 +610,7 @@ export function Session({
       ],
     };
 
-    // The server writes the session row when the first turn arrives, with an
-    // empty title; refresh now so the row shows up with its localized
-    // placeholder, and again when the title event lands.
-    if (turns.length === 0) {
-      void queryClient.invalidateQueries({ queryKey: ["list_sessions"] });
-    }
+    const isFirstTurn = turns.length === 0;
 
     try {
       // 新会话直接发送；已有会话先入队，再按顺序 drain。空闲时 mode 不参与。
@@ -1008,17 +619,23 @@ export function Session({
         mode: isGenerating ? busyMode : undefined,
         payload: {
           model,
-          modelEffort: selectedModelEffort,
+          modelEffort: config.modelEffort,
           botId: effectiveBotId,
           projectId:
-            projectSeededRef.current || selectedProjectId !== undefined
-              ? (selectedProjectId ?? null)
+            config.projectPicked || config.projectId !== undefined
+              ? (config.projectId ?? null)
               : undefined,
-          approvalPolicy,
+          approvalPolicy: config.approvalPolicy,
         },
       });
+      markRowSaved();
+      // Refresh the sidebar once `submit` confirms the session row exists on the server.
+      if (isFirstTurn) {
+        void queryClient.invalidateQueries({ queryKey: ["list_sessions"] });
+      }
     } catch (error) {
-      // 入队或发送被拒绝时，PromptInput 不会清空编辑器；这里负责让用户看到原因。
+      // A refused send throws, so the Composer puts the Draft back; this is
+      // where the reader learns why it did not go.
       toastManager.add({
         description: getErrorMessage(error),
         title: t("requestFailed"),
@@ -1050,7 +667,7 @@ export function Session({
 
   const handleRespondToolApproval = React.useCallback(
     (approvalId: string, approved: boolean, answer?: ToolApprovalAnswer) => {
-      if (!selectedModel) {
+      if (!config.model) {
         return;
       }
 
@@ -1063,19 +680,23 @@ export function Session({
         reason: answer?.reason,
         data: answer?.data,
         payload: {
-          model: selectedModel,
-          modelEffort: selectedModelEffort,
-          projectId: selectedProjectId,
+          model: config.model,
+          modelEffort: config.modelEffort,
+          projectId: config.projectId,
         },
       });
     },
     [
       addToolApprovalResponse,
-      selectedModel,
-      selectedModelEffort,
-      selectedProjectId,
+      config.model,
+      config.modelEffort,
+      config.projectId,
     ]
   );
+
+  if (!hydrated) {
+    return null;
+  }
 
   return (
     <FileLinkProvider openFile={openFileInPanel}>
@@ -1139,12 +760,7 @@ export function Session({
                 </div>
 
                 {/* session input */}
-                <div
-                  className={cn(
-                    "sticky bottom-0 z-1 w-full",
-                    hasOutline && "@min-[1100px]:ps-[104px]"
-                  )}
-                >
+                <div className="sticky bottom-0 z-1 w-full">
                   {/* The bar's width comes out of the record's box, so the
                       input box reserves the same on both sides; the two
                       blocks then center on one axis. */}
@@ -1155,7 +771,7 @@ export function Session({
                         "gap-2 border-t-0 pt-1 pb-4"
                       )}
                     >
-                      {missingBotModel ? (
+                      {config.botMissingModel ? (
                         <div
                           className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-amber-900 text-xs dark:text-amber-200"
                           role="alert"
@@ -1164,7 +780,7 @@ export function Session({
                             <AlertTriangleIcon className="size-4 shrink-0" />
                             <span>
                               {t("bots.model.missingWarning", {
-                                model: `${missingBotModel.providerId}/${missingBotModel.modelId}`,
+                                model: `${config.botMissingModel.providerId}/${config.botMissingModel.modelId}`,
                               })}
                             </span>
                           </div>
@@ -1190,136 +806,162 @@ export function Session({
                         onClear={handleQueueClear}
                         onSend={handleQueueSend}
                       />
-                      <PromptInputProvider>
-                        {pendingQuestionnaire ? (
-                          <QuestionnaireComposer
-                            part={pendingQuestionnaire}
-                            onRespond={handleRespondToolApproval}
+                      {pendingQuestionnaire ? (
+                        <QuestionnaireComposer
+                          part={pendingQuestionnaire}
+                          onRespond={handleRespondToolApproval}
+                        />
+                      ) : (
+                        <Composer
+                          canSubmit={Boolean(config.model)}
+                          draft={composerDraft}
+                          multiple
+                          onSubmit={handleSubmit}
+                        >
+                          <ComposerAttachments />
+                          <ComposerEditor
+                            skills={
+                              listSessionResourcesQuery.data?.skills.map(
+                                (e) => ({
+                                  ...e,
+                                  type: "skill",
+                                })
+                              ) || []
+                            }
+                            commands={commands}
                           />
-                        ) : (
-                          <PromptInput
-                            multiple
-                            maxFileSize={5 * 1024 * 1024}
-                            accept="image/png,image/jpeg,image/webp"
-                            onSubmit={handleSubmit}
-                            onError={console.error}
-                          >
-                            <PromptInputAttachmentsDisplay />
-                            <PromptInputBody>
-                              {/* <PromptInputTextarea /> */}
-                              <PromptInputTiptap
-                                skills={
-                                  listSessionResourcesQuery.data?.skills.map(
-                                    (e) => ({
-                                      ...e,
-                                      type: "skill",
-                                    })
-                                  ) || []
-                                }
-                                commands={commands}
-                                onEmptyChange={(isEmpty) => {
-                                  if (isEmpty !== isEditorEmpty) {
-                                    setIsEditorEmpty(isEmpty);
-                                  }
-                                }}
-                              />
-                            </PromptInputBody>
-                            <PromptInputFooter>
-                              <PromptInputTools className="flex-wrap gap-0">
-                                <PromptInputActionMenu>
-                                  <PromptInputActionMenuTrigger />
-                                  <PromptInputActionMenuContent className="min-w-max">
-                                    <PromptInputActionAddAttachments
-                                      disabled={
-                                        !selectedModelOption?.acceptsImage
-                                      }
-                                    />
-                                  </PromptInputActionMenuContent>
-                                </PromptInputActionMenu>
-                                <ProjectSelect
-                                  locked={isProjectLocked}
-                                  onProjectChange={handleProjectChange}
-                                  projectId={selectedProjectId}
-                                  projects={projects}
-                                />
-                                <ModelSelect
-                                  models={models}
-                                  model={selectedModel}
-                                  modelEffort={selectedModelEffort}
-                                  onModelChange={handleModelChange}
-                                  onModelEffortChange={handleModelEffortChange}
-                                />
-                                <ApprovalPolicySelect
-                                  approvalPolicy={approvalPolicy}
-                                  onApprovalPolicyChange={
-                                    handleApprovalPolicyChange
-                                  }
-                                />
-                              </PromptInputTools>
-                              <div className="flex items-center gap-2">
-                                {isGenerating && (
-                                  <ButtonGroup>
-                                    <Button
-                                      onClick={() =>
-                                        handleBusyModeChange("steering")
-                                      }
-                                      size="xs"
-                                      type="button"
-                                      variant={
-                                        busyMode === "steering"
-                                          ? "secondary"
-                                          : "ghost"
-                                      }
-                                    >
-                                      {t("composer.mode.steering")}
-                                    </Button>
-                                    <Button
-                                      onClick={() =>
-                                        handleBusyModeChange("followup")
-                                      }
-                                      size="xs"
-                                      type="button"
-                                      variant={
-                                        busyMode === "followup"
-                                          ? "secondary"
-                                          : "ghost"
-                                      }
-                                    >
-                                      {t("composer.mode.followup")}
-                                    </Button>
-                                  </ButtonGroup>
-                                )}
-                                <Context
-                                  maxTokens={contextWindow}
-                                  modelId={selectedModelOption?.name}
-                                  usage={tokenUsage}
-                                  usedTokens={contextUsedTokens}
+                          <ComposerFooter>
+                            <ComposerTools className="flex-wrap gap-0">
+                              <DropdownMenu>
+                                <DropdownMenuTrigger
+                                  render={<ComposerButton />}
                                 >
-                                  <ContextTrigger />
-                                  <ContextContent>
-                                    <ContextContentHeader />
-                                    <ContextContentBody>
-                                      <ContextInputUsage />
-                                      <ContextOutputUsage />
-                                      <ContextReasoningUsage />
-                                      <ContextCacheUsage />
-                                    </ContextContentBody>
-                                    <ContextContentFooter />
-                                  </ContextContent>
-                                </Context>
-                                {isGenerating && (
-                                  <PromptInputStop onStop={() => void stop()} />
-                                )}
-                                <PromptInputSubmit
-                                  disabled={isEditorEmpty || !selectedModel}
-                                  label={submitLabel}
-                                  status={status}
-                                />
-                              </div>
-                            </PromptInputFooter>
-                          </PromptInput>
-                        )}
-                      </PromptInputProvider>
+                                  <PlusIcon className="size-4" />
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent
+                                  align="start"
+                                  className="min-w-max"
+                                >
+                                  <ComposerAddAttachments
+                                    disabled={
+                                      !selectedModelOption?.acceptsImage
+                                    }
+                                  />
+                                </DropdownMenuContent>
+                              </DropdownMenu>
+                              <ProjectSelect
+                                locked={isProjectLocked}
+                                onProjectChange={pickProject}
+                                projectId={config.projectId}
+                                projects={projects}
+                              />
+                              <ModelSelect
+                                models={models}
+                                model={config.model}
+                                modelEffort={config.modelEffort}
+                                onModelChange={pickModel}
+                                onModelEffortChange={pickEffort}
+                              />
+                              <ApprovalPolicySelect
+                                approvalPolicy={config.approvalPolicy}
+                                onApprovalPolicyChange={pickPolicy}
+                              />
+                            </ComposerTools>
+                            <div className="flex items-center gap-2">
+                              {isGenerating && (
+                                <ButtonGroup>
+                                  <Button
+                                    onClick={() =>
+                                      handleBusyModeChange("steering")
+                                    }
+                                    size="xs"
+                                    type="button"
+                                    variant={
+                                      busyMode === "steering"
+                                        ? "secondary"
+                                        : "ghost"
+                                    }
+                                  >
+                                    {t("composer.mode.steering")}
+                                  </Button>
+                                  <Button
+                                    onClick={() =>
+                                      handleBusyModeChange("followup")
+                                    }
+                                    size="xs"
+                                    type="button"
+                                    variant={
+                                      busyMode === "followup"
+                                        ? "secondary"
+                                        : "ghost"
+                                    }
+                                  >
+                                    {t("composer.mode.followup")}
+                                  </Button>
+                                </ButtonGroup>
+                              )}
+                              <Context
+                                maxTokens={contextWindow}
+                                modelId={selectedModelOption?.name}
+                                usage={tokenUsage}
+                                usedTokens={contextTokens}
+                              >
+                                <ContextTrigger />
+                                <ContextContent>
+                                  <ContextContentHeader />
+                                  <ContextContentBody>
+                                    <ContextInputUsage />
+                                    <ContextOutputUsage />
+                                    <ContextReasoningUsage />
+                                    <ContextCacheUsage />
+                                  </ContextContentBody>
+                                  <ContextContentFooter />
+                                </ContextContent>
+                              </Context>
+                              {isGenerating && (
+                                <div className="flex items-center">
+                                  <ComposerStop onStop={() => void stop()} />
+                                  <DropdownMenu>
+                                    <DropdownMenuTrigger
+                                      render={
+                                        <Button
+                                          aria-label={t(
+                                            "composer.stop.options"
+                                          )}
+                                          className="-ml-px rounded-l-none"
+                                          size="icon-sm"
+                                          type="button"
+                                          variant="outline"
+                                        />
+                                      }
+                                    >
+                                      <ChevronDownIcon className="size-4" />
+                                    </DropdownMenuTrigger>
+                                    <DropdownMenuContent align="end">
+                                      <DropdownMenuItem
+                                        onClick={() => void stop()}
+                                      >
+                                        {t("composer.stop.everything")}
+                                      </DropdownMenuItem>
+                                      <DropdownMenuItem
+                                        onClick={() =>
+                                          void stop({ keepSubagents: true })
+                                        }
+                                      >
+                                        {t("composer.stop.replyOnly")}
+                                      </DropdownMenuItem>
+                                    </DropdownMenuContent>
+                                  </DropdownMenu>
+                                </div>
+                              )}
+                              <ComposerSubmit
+                                label={submitLabel}
+                                status={status}
+                              />
+                            </div>
+                          </ComposerFooter>
+                        </Composer>
+                      )}
                     </div>
                   </div>
                 </div>

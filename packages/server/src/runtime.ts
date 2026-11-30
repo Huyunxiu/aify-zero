@@ -1,117 +1,295 @@
 import {
   createAgentRunner,
   createTimerScheduler,
+  JobRegistry,
   SessionLedgerRecorder,
 } from "@workspace/agent";
+import type {
+  McpConnectionHandle,
+  McpServerConfig,
+  RunnerStartReport,
+} from "@workspace/agent";
+import type { Database } from "@workspace/db";
+import { logger } from "@workspace/shared/logger";
 
-import { getAppVersion, getSessionDir } from "./config";
+import { createAuthStore } from "./auth-store";
+import { createDataPaths, getAppVersion } from "./config";
 import { createJobNoticeAdapter } from "./job-notices";
-import { JOB_REGISTRY } from "./jobs";
-import { createOutboxDispatcher } from "./outbox/dispatcher";
-import { findConfiguredModel } from "./routers/settings/settings.service";
-import { buildSessionAgent } from "./session/agent";
-import { acceptedEffort } from "./session/model-rules";
+import { parseBotMcpConfig } from "./mcp/effective";
+import { createMcpHost } from "./mcp/host";
+import { createOutboxChannels, createOutboxDispatcher } from "./outbox";
+import { createBotRepository } from "./routers/bot/bot.repository";
+import { createBotService, resolveBotForRun } from "./routers/bot/bot.service";
+import { createDictRepository } from "./routers/dict/dict.repository";
+import { createProjectRepository } from "./routers/project/project.repository";
+import { createProjectService } from "./routers/project/project.service";
+import { createSettingsService } from "./routers/settings/settings.service";
+import { createWorkspaceService } from "./routers/workspace/workspace.service";
+import { createSandboxRegistry } from "./sandbox/registry";
+import { createSessionHostResolver } from "./session/agent";
+import { createSessionDirectoryResolver } from "./session/directories";
+import { createSessionHost } from "./session/host";
 import { SQLiteStore } from "./storage/sqlite-store";
 
-/** 进程里唯一的那一个运行器；所有路由和启动/关停都用它。 */
-const store = new SQLiteStore();
-
-/** 进程里唯一的那一个投递器；`serve.ts` 启动和关停它。 */
-export const outboxDispatcher = createOutboxDispatcher({ store });
-
-/**
- * 扫描间隔的环境变量。
- *
- * 没有设置界面：等第二个使用场景出现、知道该按全局还是按会话配置之后再进数据
- * 库，和 `AIFY_SANDBOX_ADAPTER` 同一个做法。今天只有端到端用例读它——它要在一
- * 分钟内看到一次到点，而不是等满两个周期。
- */
 const SCAN_MS_ENV = "AIFY_TIMER_SCAN_MS";
+const SUBAGENT_LIMIT_ENV = "AIFY_SUBAGENT_LIMIT";
+const SUBAGENT_TIMEOUT_ENV = "AIFY_SUBAGENT_TIMEOUT_MS";
 
-/** 环境变量给出的扫描间隔；没设或不是正数时返回 undefined，用调度器的默认值。 */
-const timerScanMs = (): number | undefined => {
-  const raw = process.env[SCAN_MS_ENV];
+/** Positive whole number from an environment table; unset or malformed falls back to default. */
+const positiveEnv = (
+  env: NodeJS.ProcessEnv,
+  name: string
+): number | undefined => {
+  const raw = env[name];
   if (raw === undefined || raw === "") {
     return undefined;
   }
 
   const parsed = Number(raw);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
 };
 
-/**
- * The one ledger recorder in this process.
- *
- * It is built beside the runner: the runner knows when a run starts and ends, and the
- * ledger only cares what happened between those two. A session directory that cannot be
- * opened is counted, not thrown, so a run is never interrupted.
- */
-export const sessionLedger = new SessionLedgerRecorder({
-  dirOf: getSessionDir,
-  pid: process.pid,
-  appVersion: getAppVersion(),
-});
+export interface CreateServerRuntimeOptions {
+  /** Caller-owned database handle; already opened and migrated when required. */
+  readonly db: Database;
+  /** Root directory for Bot Homes, Bot Workspaces, and Session directories. */
+  readonly dataDir: string;
+  /** Optional environment table used for runtime knobs and sandbox adapter selection. */
+  readonly env?: NodeJS.ProcessEnv;
+  /** Opens one MCP connection; the default uses the real transport. */
+  readonly createMcpConnection?: (
+    server: McpServerConfig
+  ) => McpConnectionHandle;
+}
 
-export const agentRunner = createAgentRunner({
-  store,
-  ledger: sessionLedger,
-  jobs: JOB_REGISTRY,
-  // 存储层自己实现发件项的记录端口：运行器只认「记一条」，不认数据库。
-  outbox: store,
-  buildAgent: async ({
-    sessionId,
-    session,
-    model,
-    effort,
-    botId,
-    projectId,
-    streams,
+/**
+ * Create an isolated server runtime instance owning all stateful subsystems behind `start / stop`.
+ *
+ * Replaces module-level singletons so multiple runtimes and test suites can run independently
+ * in the same process without mutating `process.env` or sharing in-memory state.
+ */
+export function createServerRuntime(options: CreateServerRuntimeOptions) {
+  const env = options.env ?? process.env;
+  const paths = createDataPaths(options.dataDir);
+  /**
+   * The one ledger recorder in this process.
+   *
+   * It is built beside the runner: the runner knows when a run starts and ends, and the
+   * ledger only cares what happened between those two. A session directory that cannot be
+   * opened is counted and not thrown, so a run is never interrupted.
+   */
+  const sessionLedger = new SessionLedgerRecorder({
+    dirOf: (sessionId) => paths.getSessionDir(sessionId),
+    pid: process.pid,
+    appVersion: getAppVersion(),
+  });
+  const store = new SQLiteStore(options.db);
+  const jobs = new JobRegistry();
+  const sandboxes = createSandboxRegistry({ env });
+  const outboxChannels = createOutboxChannels();
+
+  const botRepo = createBotRepository(options.db);
+  const projectRepo = createProjectRepository(options.db);
+  const dictRepo = createDictRepository(options.db);
+  const projectService = createProjectService(projectRepo);
+  const mcpHost = createMcpHost({
+    db: options.db,
+    ...(options.createMcpConnection === undefined
+      ? {}
+      : { createConnection: options.createMcpConnection }),
+  });
+  const authStore = createAuthStore({ db: options.db });
+
+  const settingsService = createSettingsService({
+    dict: dictRepo,
+    listBotMcpScopes: async () => {
+      const rows = await botRepo.listActive();
+      return rows.map((row) => parseBotMcpConfig(row.mcp));
+    },
+    mcpHost,
+  });
+  const resolveSessionDirectories = createSessionDirectoryResolver({
+    bots: botRepo,
+    projects: projectService,
+    paths,
+  });
+  const resolveSessionWorkspace = createWorkspaceService({
+    store,
+    resolveDirectories: resolveSessionDirectories,
+    paths,
+  });
+  const resolveSessionHost = createSessionHostResolver({
+    settings: settingsService,
+    resolveDirectories: resolveSessionDirectories,
+    sandboxes,
+    mcpManager: mcpHost.manager,
+    paths,
+  });
+
+  const subagentLimit = positiveEnv(env, SUBAGENT_LIMIT_ENV);
+  const subagentTimeoutMs = positiveEnv(env, SUBAGENT_TIMEOUT_ENV);
+
+  const agentRunner = createAgentRunner({
+    store,
+    ledger: sessionLedger,
     jobs,
-    steering,
-    approvalPolicy,
-    ledger,
-  }) => {
-    const configured = await findConfiguredModel(model);
-    if (!configured) {
-      throw new Error(
-        `model is not configured: ${model.providerId}/${model.modelId}`
-      );
+    timers: store,
+    outbox: store,
+    ...(subagentLimit === undefined ? {} : { subagentLimit }),
+    ...(subagentTimeoutMs === undefined ? {} : { subagentTimeoutMs }),
+    resolveHost: resolveSessionHost,
+  });
+
+  // Deliver job completion notices to the owner inbox and wake idle sessions.
+  jobs.setNoticeAdapter(
+    createJobNoticeAdapter({
+      registry: jobs,
+      notices: agentRunner.notices,
+      store,
+    })
+  );
+
+  const scanMs = positiveEnv(env, SCAN_MS_ENV);
+  const timerScheduler = createTimerScheduler({
+    store,
+    wake: (sessionId) => {
+      agentRunner.wake(sessionId);
+    },
+    ...(scanMs === undefined ? {} : { intervalMs: scanMs }),
+  });
+
+  const outboxDispatcher = createOutboxDispatcher({
+    store,
+    channels: outboxChannels,
+  });
+
+  const sessionHost = createSessionHost({
+    runner: agentRunner,
+    store,
+    sandboxes,
+    findConfiguredModel: (ref) => settingsService.findConfiguredModel(ref),
+    resolveBotForRun: (botId) => resolveBotForRun(botRepo, botId),
+    findProjectById: (id) => projectRepo.findById(id),
+  });
+
+  const botService = createBotService({
+    bots: botRepo,
+    projects: projectRepo,
+    settings: settingsService,
+    store,
+    sessionHost,
+    mcpHost,
+    paths,
+  });
+
+  let starting: Promise<RunnerStartReport> | undefined;
+  let stopping: Promise<void> | undefined;
+  let stopped = false;
+
+  const start = async (): Promise<RunnerStartReport> => {
+    if (starting !== undefined) {
+      return await starting;
     }
 
-    return await buildSessionAgent({
-      sessionId,
-      session,
-      configured,
-      effort: acceptedEffort(configured, effort),
-      botId,
-      projectId,
-      store,
-      streams,
-      jobs,
-      steering,
-      approvalPolicy,
-      ...(ledger === undefined ? {} : { ledger }),
-    });
-  },
-});
+    stopped = false;
+    stopping = undefined;
+    const run = (async () => {
+      await botService.ensureDefaultBot();
 
-// 任务结算后，完成通知投进拥有者的收件箱；空闲会话会被唤醒。
-JOB_REGISTRY.setNoticeAdapter(
-  createJobNoticeAdapter({ registry: JOB_REGISTRY, runner: agentRunner, store })
-);
+      const startup = await sessionHost.start();
+      if (stopped) {
+        return startup;
+      }
 
-/**
- * 进程里唯一的那一个扫描循环；`serve.ts` 启动和关停它。
- *
- * 它只把到点的定时器换成收件箱里的待办项，起跑仍然是运行器的事。所以唤醒
- * 走的是运行器的公开入口，而不是另开一条起跑路径（ADR 0012）。
- */
-const scanMs = timerScanMs();
+      if (startup.recovered.length > 0) {
+        logger.warn(
+          `[startup] settled ${startup.recovered.length} interrupted session(s)`
+        );
+      }
+      if (startup.woken.length > 0) {
+        logger.warn(
+          `[startup] resumed ${startup.woken.length} queued session(s)`
+        );
+      }
+      for (const failure of startup.failures) {
+        logger.warn("[startup] agent runner recovery failed", failure.error);
+      }
 
-export const timerScheduler = createTimerScheduler({
-  store,
-  wake: (sessionId) => {
-    agentRunner.wake(sessionId);
-  },
-  ...(scanMs === undefined ? {} : { intervalMs: scanMs }),
-});
+      timerScheduler.start();
+      await outboxDispatcher.start();
+      if (stopped) {
+        return startup;
+      }
+
+      try {
+        await authStore.pruneExpired();
+      } catch (error) {
+        logger.warn("[auth] sign-in session cleanup failed", error);
+      }
+
+      return startup;
+    })();
+
+    starting = run;
+    try {
+      return await run;
+    } catch (error) {
+      if (starting === run) {
+        starting = undefined;
+      }
+      throw error;
+    }
+  };
+
+  const stop = (): Promise<void> => {
+    stopping ??= (async () => {
+      stopped = true;
+      // Wait for an in-flight `start()` before stopping subsystems so timers/outbox never start after stop.
+      if (starting !== undefined) {
+        await Promise.allSettled([starting]);
+      }
+      await Promise.all([timerScheduler.stop(), outboxDispatcher.stop()]);
+      // Close the MCP servers even when the drain or the sandbox clear fails.
+      // One teardown failure must not leak the other resources.
+      try {
+        await sessionHost.shutdown();
+      } finally {
+        // The runner has stopped, so nothing appends any more: flush and close every file.
+        sessionLedger.close();
+        await mcpHost.close();
+      }
+      starting = undefined;
+    })();
+
+    return stopping;
+  };
+
+  return {
+    db: options.db,
+    dataDir: options.dataDir,
+    paths,
+    store,
+    jobs,
+    sandboxes,
+    outboxChannels,
+    outboxDispatcher,
+    timerScheduler,
+    agentRunner,
+    sessionLedger,
+    sessionHost,
+    mcpHost,
+    authStore,
+    botRepo,
+    projectRepo,
+    botService,
+    projectService,
+    settingsService,
+    resolveSessionDirectories,
+    resolveSessionWorkspace,
+    resolveSessionHost,
+    start,
+    stop,
+  };
+}
+
+export type ServerRuntime = ReturnType<typeof createServerRuntime>;

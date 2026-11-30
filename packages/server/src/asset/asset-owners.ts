@@ -8,46 +8,15 @@
 import { ASSET_OWNER_KINDS } from "@workspace/agent-client";
 import type { AssetOwnerKind } from "@workspace/agent-client";
 
-import { getBotAssetsDir, getSessionAssetsDir } from "../config";
+import type { DataPaths } from "../config";
 import { recordBotAvatarPath } from "../routers/bot/bot.avatar";
-import { findBotById } from "../routers/bot/bot.repository";
+import type { BotRepository } from "../routers/bot/bot.repository";
 
 /** The owner of one request: a kind and an id. */
 export interface AssetOwner {
   readonly kind: AssetOwnerKind;
   readonly id: string;
 }
-
-/**
- * Every owner kind, and the two things it contributes: its directory, and what has to
- * happen after a write. A kind without metadata leaves the second one empty.
- */
-const OWNERS: Record<
-  AssetOwnerKind,
-  {
-    readonly dir: (id: string) => string;
-    readonly afterWrite: (
-      id: string,
-      name: string,
-      fileName: string | null
-    ) => Promise<void>;
-  }
-> = {
-  bot: {
-    dir: getBotAssetsDir,
-    afterWrite: async (id, name, fileName) => {
-      if (name === "avatar") {
-        await recordBotAvatarPath(id, fileName);
-      }
-    },
-  },
-  session: {
-    dir: getSessionAssetsDir,
-    afterWrite: async () => {
-      // A session owns no metadata about its assets: the file tree is the record.
-    },
-  },
-};
 
 /** An id's character set; neither a Bot id nor a session id needs more. */
 const OWNER_ID = /^[a-zA-Z0-9_-]+$/u;
@@ -79,26 +48,53 @@ export function assetOwnerKey(owner: AssetOwner): string {
   return `${owner.kind}:${owner.id}`;
 }
 
-/** The asset directory of an owner. */
-export function assetOwnerDir(owner: AssetOwner): string {
-  return OWNERS[owner.kind].dir(owner.id);
+/** Create asset owner lookup and post-write hooks bound to explicit paths and Bot repository. */
+export function createAssetOwners(deps: {
+  readonly bots: BotRepository;
+  readonly paths: DataPaths;
+}) {
+  const owners: Record<
+    AssetOwnerKind,
+    {
+      readonly dir: (id: string) => string;
+      readonly afterWrite: (
+        id: string,
+        name: string,
+        fileName: string | null
+      ) => Promise<void>;
+    }
+  > = {
+    bot: {
+      dir: (id) => deps.paths.getBotAssetsDir(id),
+      afterWrite: async (id, name, fileName) => {
+        if (name === "avatar") {
+          await recordBotAvatarPath(deps.bots, id, fileName);
+        }
+      },
+    },
+    session: {
+      dir: (id) => deps.paths.getSessionAssetsDir(id),
+      afterWrite: async () => {
+        // A session owns no metadata about its assets: the file tree is the record.
+      },
+    },
+  };
+
+  return {
+    assetOwnerDir: (owner: AssetOwner): string =>
+      owners[owner.kind].dir(owner.id),
+    assetOwnerIsKnown: async (owner: AssetOwner): Promise<boolean> =>
+      owner.kind === "bot"
+        ? (await deps.bots.findById(owner.id)) !== null
+        : true,
+    afterAssetWrite: async (
+      owner: AssetOwner,
+      name: string,
+      fileName: string | null
+    ): Promise<void> => {
+      await owners[owner.kind].afterWrite(owner.id, name, fileName);
+    },
+  };
 }
 
-/**
- * Whether this owner is one the server can write for.
- *
- * A Bot is a row, so a missing row means no owner. A session is known once it has an
- * id: its file tree is created on demand and there is no row to ask.
- */
-export async function assetOwnerIsKnown(owner: AssetOwner): Promise<boolean> {
-  return owner.kind === "bot" ? (await findBotById(owner.id)) !== null : true;
-}
-
-/** After an asset is written or removed, the owner's own metadata catches up. */
-export async function afterAssetWrite(
-  owner: AssetOwner,
-  name: string,
-  fileName: string | null
-): Promise<void> {
-  await OWNERS[owner.kind].afterWrite(owner.id, name, fileName);
-}
+export type AssetOwners = ReturnType<typeof createAssetOwners>;

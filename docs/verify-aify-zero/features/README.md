@@ -1,0 +1,23 @@
+# Feature map
+
+One file per user-facing feature that a change can break. An acceptance pass walks the
+files that the change touched. The index itself is checked against the app: an entry that
+no longer opens is a doc bug, not a pass.
+
+| Feature                                         | Entry point                       | Scene scenario     | Automated check                                                     |
+| ----------------------------------------------- | --------------------------------- | ------------------ | ------------------------------------------------------------------- |
+| [Session lifecycle](session-lifecycle.md)       | `New Session` in the sidebar      | `session-delete`   | `drive.ts --feature session-lifecycle`, `e2e/session-delete.e2e.ts` |
+| [Composer and queue](composer-queue.md)         | the composer at the bottom        | `slow-answer`      | `e2e/composer.e2e.ts`, `e2e/batching.e2e.ts`                        |
+| [Approvals](approvals.md)                       | the policy button in the composer | `edit-then-answer` | `e2e/approval-policy.e2e.ts`                                        |
+| [Subagent view](subagent-view.md)               | `?subagent=<id>` on a session     | `subagent`         | `e2e/subagent-view.e2e.ts`, `e2e/subagent.e2e.ts`                   |
+| [Providers and settings](providers-settings.md) | `Settings` at the bottom left     | any                | `e2e/bots-settings.e2e.ts`, `e2e/settings-keepalive.e2e.ts`         |
+
+## Keep the map honest
+
+- Add a file when a person can reach a new surface. A new route, a new panel, or a new
+  composer control counts. A new helper function does not.
+- Delete a file when the surface is gone. Do not keep a file "for later".
+- Name the scenario that the feature needs. The scene fixes one fake provider script for
+  its whole life, so a feature that needs another script needs another scene.
+- Name the automated check when one exists. A manual path without a spec is the reason this
+  guide exists; say so instead of implying coverage.

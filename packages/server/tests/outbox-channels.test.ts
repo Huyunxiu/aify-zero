@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { outboxChannels } from "../src/outbox/channels";
+import { createOutboxChannels } from "../src/outbox/channels";
 
 describe("outbox channels", () => {
   afterEach(() => {
@@ -8,6 +8,7 @@ describe("outbox channels", () => {
   });
 
   test("reports the earliest registration and forgets it on unsubscribe", () => {
+    const outboxChannels = createOutboxChannels();
     // 投递器拿这个时刻当「从这里起的行才算」，所以它必须是最早那条连接的时刻，
     // 而且连接走了之后要跟着回退。
     expect(outboxChannels.subscribedAt()).toBeNull();
@@ -28,6 +29,7 @@ describe("outbox channels", () => {
   });
 
   test("pushes to every subscriber and forwards the ack", () => {
+    const outboxChannels = createOutboxChannels();
     const batches: string[][] = [];
     const first = outboxChannels.add((items) => {
       batches.push(items.map((item) => item.id));

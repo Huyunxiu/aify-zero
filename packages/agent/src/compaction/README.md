@@ -459,10 +459,10 @@ The interface parses `/compact` before it submits the input, and it accepts no e
 
 A manual compaction and the act of sending a message or starting a turn compete for the same branch. A compaction is now a background stream, and it continues after the preparation step returns. The serialization here therefore uses only a claim marker and a transaction:
 
-| Layer      | Mechanism                            | What it prevents                                                                      |
-| ---------- | ------------------------------------ | ------------------------------------------------------------------------------------- |
-| Turn claim | `activeStreamId` + `STREAM_REGISTRY` | A compaction that enters a running turn, and a turn that enters a running compaction. |
-| Store      | The transaction of `saveTurn`        | A partial write of the insert, the reparent, or the head.                             |
+| Layer      | Mechanism                                 | What it prevents                                                                      |
+| ---------- | ----------------------------------------- | ------------------------------------------------------------------------------------- |
+| Turn claim | `activeStreamId` + `SessionEventRegistry` | A compaction that enters a running turn, and a turn that enters a running compaction. |
+| Store      | The transaction of `saveTurn`             | A partial write of the insert, the reparent, or the head.                             |
 
 The preparation step tests the claim at its start. `createSession` returns `SESSION_BUSY` when the same session still has an open stream, and a manual compaction does the same. An entry that ended but is not yet removed from the registry does not count as a claim, so an approval resume cannot hit a cleanup race. There is no mutex between the test and the stream registration: when two calls enter the same session at the same time, both pass the test, and the later writer overwrites `activeStreamId`.
 

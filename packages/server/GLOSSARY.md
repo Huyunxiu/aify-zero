@@ -27,6 +27,20 @@ The persistent cross-session working directory of one Bot, located by default at
 root when a project is attached.
 _Avoid_: 项目目录, 会话目录, 临时目录
 
+**MCP Host (MCP 宿主)**:
+The server module that owns the MCP Servers of the global scope and of every Bot: stored
+Authorization Tokens, pending Authorization flows, and the process-level connections. It
+checks cross-scope uniqueness and applies one rule to turn a configuration change into token
+and connection changes, so the global scope and the Bot scopes cannot drift apart.
+_Avoid_: MCP runtime, MCP registry, connection manager (the agent package owns connections)
+
+**Reconciliation (对账)**:
+The rule that turns one change between two configuration snapshots into stored-token and
+connection changes: a removed server loses both; a disabled server loses its connection and
+keeps its tokens; a changed server keeps or loses its tokens by resource identity; an
+unchanged server is left alone.
+_Avoid_: sync, cleanup, invalidation
+
 **Asset (资源)**:
 A file owned by one Bot or one session, kept under that owner's directory (`<ownerDir>/assets/`) and
 served by the byte route `/api/asset`. Its deletion follows the owner's rule; it never outlives the
@@ -43,10 +57,25 @@ Make a session absent from every view while keeping its transcript: list and rea
 as absent, and a trash view will handle it later. A running session cannot be deleted.
 _Avoid_: 归档, 移除, 清空, 回收站
 
+**Session Host (会话宿主)**:
+The server module between the transport routes and the Runner plus Sandbox registry. It enforces
+Model Ref and Input Kind rules, maps Runner errors to transport errors, releases subtree Sandboxes
+on Delete Session, clears Sandboxes on shutdown, and guards active session writes against deleted rows.
+_Avoid_: 会话服务, 会话管理器, 生命周期网关, session service
+
 **Provider (供应商)**:
-One party that provides model invocation service; it holds the API URL, protocol, and key. One
-provider can hold multiple models.
+One party that provides model invocation service; it holds the API URL, protocol, and either the key
+itself or the name of the environment variable that provides it. One provider can hold multiple
+models.
 _Avoid_: 提供商, 服务商, 渠道
+
+**Provider Key (供应商密钥)**:
+The credential a model call carries to its provider. It is either stored with the provider
+(`apiKey`) or named by an environment variable (`apiKeyEnv`), and the name must sit inside the
+`AIFY_PROVIDER_KEY_` namespace. The two are mutually exclusive. What is stored is the name, so a
+settings read never returns the secret. The settings screen labels this field "API key"; this
+document calls it a provider key because "API key" also names the Access Token.
+_Avoid_: token, access token, secret key
 
 **Model (模型)**:
 One callable model offered by a provider. A model belongs to a provider and holds no access config.

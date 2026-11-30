@@ -13,7 +13,7 @@ import { expect, test } from "@playwright/test";
 import { PROJECT_NAME, startStack } from "./harness";
 import type { Stack } from "./harness";
 
-/** 编辑框的可访问名取自它自己的占位文案（`prompt-input-tiptap.tsx`）。 */
+/** The Composer's accessible name is its own placeholder text (`composer/editor.tsx`). */
 const COMPOSER_NAME = "What would you like to know?";
 
 const MESSAGE = "Remind me to check the build every morning";

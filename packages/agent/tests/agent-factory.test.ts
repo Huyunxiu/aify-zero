@@ -1,3 +1,4 @@
+import type { InboxItem } from "@workspace/agent-client";
 import { tool } from "ai";
 import type { Tool } from "ai";
 import { describe, expect, test } from "vitest";
@@ -11,6 +12,7 @@ import { renderSections } from "../src/extensions/manager.js";
 import type { ExtensionAPI } from "../src/extensions/types.js";
 import { Extension } from "../src/extensions/types.js";
 import type { ToolCallHookEvent } from "../src/hooks-manager.js";
+import type { NoticeWriter } from "../src/inbox/notice-writer.js";
 import type { CompactionStrategy } from "../src/kernel/compaction-strategy.js";
 import type { AgentStore } from "../src/storage/index.js";
 import type { TimerStore } from "../src/timers/types.js";
@@ -18,6 +20,7 @@ import { evaluateToolApproval } from "../src/tool-approval.js";
 import { catalogEntries } from "../src/tool-catalog/catalog.js";
 import { testModel, testResolveModel } from "./helpers/model-target.js";
 import { testSandbox } from "./helpers/sandbox.js";
+import { unusedSubagents } from "./helpers/unused-subagents.js";
 
 const makeAgent = (
   options: Partial<Parameters<typeof createSessionAgent>[0]> = {}
@@ -31,6 +34,9 @@ const makeAgent = (
     projectDirs: ["/tmp"],
     sessionDir: "/tmp/session-1",
     sandbox: testSandbox("/tmp", "/tmp/session-1"),
+    // The subagent tool group is on by default; these tests never start a
+    // child, so a factory that refuses to run keeps the assembly honest.
+    subagentFactory: unusedSubagents(),
     ...options,
   });
 
@@ -99,7 +105,56 @@ describe("the approval notice in the prompt", () => {
   });
 });
 
+describe("the notice writer a session is assembled with", () => {
+  test("is the one the host handed over, not a second one made here", async () => {
+    // A notice nobody can queue: this test is about which writer arrives, not
+    // what it does.
+    const nothing = undefined as InboxItem | undefined;
+    const notices: NoticeWriter = {
+      write: () => Promise.resolve(nothing),
+      canDeliver: () => false,
+      resetBudget: () => {},
+    };
+
+    const agent = await makeAgent({ notices });
+
+    expect(agent.extensions.capability(Capabilities.notices)).toBe(notices);
+  });
+});
+
 describe(createSessionAgent, () => {
+  test("refuses a subagent tool group with no factory", async () => {
+    await expect(
+      createSessionAgent({
+        sessionId: "session-1",
+        store: {} as AgentStore,
+        session: new AgentSession({ turns: [] }),
+        model: { ref: testModel() },
+        resolveModel: testResolveModel,
+        projectDirs: ["/tmp"],
+        sessionDir: "/tmp/session-1",
+        sandbox: testSandbox("/tmp", "/tmp/session-1"),
+      })
+    ).rejects.toThrow("subagentFactory");
+  });
+
+  test("assembles without a factory when the subagent group is off", async () => {
+    const agent = await createSessionAgent({
+      sessionId: "session-1",
+      store: {} as AgentStore,
+      session: new AgentSession({ turns: [] }),
+      model: { ref: testModel() },
+      resolveModel: testResolveModel,
+      projectDirs: ["/tmp"],
+      sessionDir: "/tmp/session-1",
+      sandbox: testSandbox("/tmp", "/tmp/session-1"),
+      enabledToolGroups: { subagent: false },
+    });
+
+    expect(agent.tools["create-subagent"]).toBeUndefined();
+    await agent.dispose();
+  });
+
   test("registers the default tool extensions", async () => {
     const agent = await makeAgent();
 
@@ -108,7 +163,10 @@ describe(createSessionAgent, () => {
         "read-file",
         "write-file",
         "web-fetch",
-        "task",
+        "create-subagent",
+        "list-agents",
+        "send-message",
+        "stop-agent",
         "questionnaire",
       ])
     );
@@ -308,7 +366,7 @@ describe("approval policy", () => {
   test("spawning a subagent is not an interview", async () => {
     const agent = await makeAgent();
 
-    await expect(decide(agent, "task")).resolves.toBeUndefined();
+    await expect(decide(agent, "create-subagent")).resolves.toBeUndefined();
   });
 
   test("unrestricted closes the host's ask for a destructive tool", async () => {
@@ -359,7 +417,7 @@ describe("enabledToolGroups", () => {
     expect(names).not.toContain("read-file");
     expect(names).not.toContain("web-fetch");
     expect(names).not.toContain("timer-set");
-    expect(names).not.toContain("task");
+    expect(names).not.toContain("create-subagent");
     expect(agent.instructions).toBe("Custom persona");
   });
 

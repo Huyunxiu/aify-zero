@@ -2,48 +2,43 @@ import type {
   AgentUserTurn,
   ApprovalPolicy,
   TextStreamToolApprovalResponseEvent,
+  NoticeForm,
 } from "@workspace/agent-client";
 import type { ModelEffort } from "@workspace/shared/constants";
 import type { ModelRef } from "@workspace/shared/model";
 
-import type { AgentSession } from "../agent-session";
 import type { InboxMode } from "../inbox/delivery";
-import type { SteeringSignal } from "../inbox/steering";
-import type { JobRegistry } from "../jobs/registry";
-import type { SessionLedgerRecorder } from "../ledger/recorder";
 import type { AgentStore, SessionEndStatus } from "../storage";
 import type { RecoveryOutcome, RecoveryStore } from "../storage/recovery";
-import type { StreamEventRegistry } from "../stream-registry";
-import type { AgentToolSet } from "../types";
 
-/** 运行器需要的那一面：会话、turn、step、收件箱，加上恢复。 */
+/** Store surface required by the runner: session, turns, steps, inbox, and recovery. */
 export type AgentRunnerStore = AgentStore & RecoveryStore;
 
-/** 交付一条待办项之后怎么起跑。 */
+/** Outcome of preparing a run after delivering or resuming items. */
 export type RunStart =
   | {
-      /** 答复之后还有没答完的调用：没有起跑，等下一个答复。 */
+      /** Unanswered tool approvals remain; no stream opened. */
       status: "held";
       awaitingToolApprovals: number;
     }
   | {
       status: "running";
       activeStreamId: string;
-      /** 这次运行落定时的状态；运行器靠它决定队列怎么走。 */
+      /** Resolves with the end status of the run; the runner decides whether to advance. */
       settled: Promise<SessionEndStatus>;
     };
 
-/** `start()` 的结果；恢复失败不会 reject，只进这里。 */
+/** Result of `start()`; recovery failures do not reject and land here instead. */
 export type RunnerStartReport = {
   recovered: RecoveryOutcome[];
   woken: string[];
   failures: { sessionId?: string; error: string }[];
 };
 
-/** 运行器会停下来的两个终态。 */
+/** Terminal reasons that pause the runner's queue. */
 export type PauseReason = "error" | "canceled";
 
-/** 一次已经开始的运行。`RunStart` 的 running 分支是它的来源。 */
+/** A started run; narrows `RunStart` to the `running` branch. */
 export type StartedRun = Extract<RunStart, { status: "running" }>;
 
 export type RunnerState = {
@@ -57,6 +52,18 @@ export type RunnerState = {
    * only sign that evidence is missing. It is not durable: a restart starts at zero.
    */
   ledgerFailures: number;
+};
+
+/**
+ * What a stop does to the subagents of the session it stops.
+ *
+ * `stop` (the default) takes them along, since a stop that left children
+ * writing files and spending tokens would not stop anything. `keep` ends the
+ * run only; children report when they finish, and those reports wait for the
+ * next turn instead of starting one.
+ */
+export type StopOptions = {
+  readonly subagents?: "stop" | "keep";
 };
 
 export type CreateSessionInput = {
@@ -79,18 +86,26 @@ export type EnqueueInput = {
   model: ModelRef;
   effort?: ModelEffort;
   projectId?: string;
-  /** 默认 `followup`：排到下一次运行，不插进正在跑的回合。 */
+  /** Defaults to `followup`: queues for the next run rather than steering into the active turn. */
   mode?: InboxMode;
-  /** 默认用 `turn.id`；同一条消息重试不会重复入队。 */
+  /** Defaults to `turn.id` so retries of the same message do not duplicate. */
   dedupeKey?: string;
 };
 
 export type EnqueueNoticeInput = {
   sessionId: string;
-  /** 通知正文；与用户消息同构，由任务结算处组好。 */
+  /** Notice body formatted by the producer, structured like a user turn. */
   text: string;
-  /** 幂等键；同一个任务重复结算不会投第二条。 */
+  /** Idempotency key; repeated settlement of the same unit does not queue a second notice. */
   dedupeKey: string;
+  /**
+   * Which notice this is: the inbox kind it is filed under and the step source
+   * its turn carries.
+   *
+   * The producer names it. The runner does not assume a job: two producers
+   * already share this path, and a third would not be a job either.
+   */
+  form: NoticeForm;
 };
 
 export type ResumeInput = {
@@ -100,30 +115,16 @@ export type ResumeInput = {
   effort?: ModelEffort;
 };
 
-/** 宿主组合 agent 时拿到的输入。 */
-export type BuildAgentInput = {
+/** Lookup keys handed to the host resolver to fetch host-owned facts for a run. */
+export type ResolveHostInput = {
   sessionId: string;
-  session: AgentSession;
   model: ModelRef;
   effort?: ModelEffort;
   botId?: string;
   projectId?: string;
-  /** 子会话工厂复用它，否则子会话会绕过运行器的锁。 */
-  streams: StreamEventRegistry<AgentToolSet>;
-  jobs?: JobRegistry;
-  /** 这次运行的插话信号；等待任务的工具订阅它。 */
-  steering?: SteeringSignal;
-  /** The session ledger, when the host keeps one. */
-  ledger?: SessionLedgerRecorder;
-  /**
-   * The Approval Policy that applies to this Run: the value the session stores.
-   *
-   * No part of the run changes it. A timer and a completion notice apply the same tier.
-   */
-  approvalPolicy: ApprovalPolicy;
 };
 
-/** 运行器只依赖 `warn`；测试可以塞收集器。 */
+/** Runner logger surface; tests can pass a collector. */
 export type AgentRunnerLogger = {
   warn(message: string, error?: unknown): void;
 };

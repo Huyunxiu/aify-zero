@@ -46,12 +46,12 @@ import {
   inbox_item_table,
   outbox_item_table,
   session_table,
-  db,
   step_table,
   timer_table,
   turn_table,
 } from "@workspace/db";
 import type {
+  Database,
   InboxItemModel,
   SessionInsertModel,
   SessionModel,
@@ -84,7 +84,7 @@ import { parseSessionCursor } from "./session-cursor";
 export const DEFAULT_SESSION_PAGE_SIZE = 20;
 
 /** drizzle 事务回调拿到的句柄；批量写 step 的辅助函数需要它。 */
-type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
 /**
  * step 行在冲突时可变的列。
@@ -295,6 +295,12 @@ async function deleteInboxRows(
 }
 
 export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
+  readonly #db: Database;
+
+  constructor(db: Database) {
+    this.#db = db;
+  }
+
   async listSessions({
     cursor,
     limit,
@@ -339,7 +345,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
         : []),
     ];
 
-    const sessions = await db
+    const sessions = await this.#db
       .select()
       .from(session_table)
       .where(and(...conditions))
@@ -359,7 +365,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
     parentSessionId: string;
     toolCallId: string;
   }): Promise<SessionModel | null> {
-    const [session] = await db
+    const [session] = await this.#db
       .select()
       .from(session_table)
       .where(
@@ -373,8 +379,29 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
     return session ?? null;
   }
 
+  async findSessionBySubagentName({
+    parentSessionId,
+    name,
+  }: {
+    parentSessionId: string;
+    name: string;
+  }): Promise<SessionModel | null> {
+    const [session] = await this.#db
+      .select()
+      .from(session_table)
+      .where(
+        and(
+          eq(session_table.parentSessionId, parentSessionId),
+          eq(session_table.subagentName, name)
+        )
+      )
+      .limit(1);
+
+    return session ?? null;
+  }
+
   async listChildSessions(parentSessionId: string): Promise<SessionModel[]> {
-    const sessions = await db
+    const sessions = await this.#db
       .select()
       .from(session_table)
       .where(eq(session_table.parentSessionId, parentSessionId));
@@ -384,14 +411,14 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
 
   /** 启动恢复用：所有还挂着流标记的会话（含子 agent）。 */
   async listInterruptedSessions(): Promise<SessionModel[]> {
-    return await db
+    return await this.#db
       .select()
       .from(session_table)
       .where(isNotNull(session_table.activeStreamId));
   }
 
   async saveSession(session: SessionInsertModel): Promise<boolean> {
-    const result = await db.insert(session_table).values({
+    const result = await this.#db.insert(session_table).values({
       ...session,
       botId: session.botId ?? DEFAULT_BOT_ID,
     });
@@ -400,7 +427,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
 
   /** Return all non-deleted sessions (main and subagent) belonging to a Bot. */
   async listSessionsByBotId(botId: string): Promise<SessionModel[]> {
-    return await db
+    return await this.#db
       .select()
       .from(session_table)
       .where(
@@ -409,7 +436,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
   }
 
   async getSessionById(sessionId: string): Promise<SessionModel | null> {
-    const [session] = await db
+    const [session] = await this.#db
       .select()
       .from(session_table)
       .where(
@@ -424,7 +451,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
   }
 
   async findSessionRow(sessionId: string): Promise<SessionModel | null> {
-    const [session] = await db
+    const [session] = await this.#db
       .select()
       .from(session_table)
       .where(eq(session_table.id, sessionId))
@@ -433,8 +460,22 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
     return session ?? null;
   }
 
+  async setLastPayload(
+    sessionId: string,
+    payload: InboxPayload
+  ): Promise<number> {
+    const result = await this.#db
+      .update(session_table)
+      .set({ lastPayload: payload })
+      .where(
+        and(eq(session_table.id, sessionId), isNull(session_table.deletedAt))
+      );
+
+    return result.rowsAffected;
+  }
+
   async listSessionSubtreeIds(sessionId: string): Promise<string[]> {
-    return await collectSessionSubtree(db, sessionId);
+    return await collectSessionSubtree(this.#db, sessionId);
   }
 
   /**
@@ -448,7 +489,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
     sessionId: string,
     deletedAt: Date
   ): Promise<{ removed: boolean; sessionIds: string[] }> {
-    return await db.transaction(async (tx) => {
+    return await this.#db.transaction(async (tx) => {
       const sessionIds = await collectSessionSubtree(tx, sessionId);
 
       const claimed = await tx
@@ -483,10 +524,12 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
   }
 
   async updateSessionById(sessionId: string, title: string): Promise<number> {
-    const result = await db
+    const result = await this.#db
       .update(session_table)
       .set({ title })
-      .where(eq(session_table.id, sessionId));
+      .where(
+        and(eq(session_table.id, sessionId), isNull(session_table.deletedAt))
+      );
     return result.rowsAffected;
   }
 
@@ -494,10 +537,12 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
     sessionId: string,
     policy: ApprovalPolicy
   ): Promise<number> {
-    const result = await db
+    const result = await this.#db
       .update(session_table)
       .set({ approvalPolicy: policy })
-      .where(eq(session_table.id, sessionId));
+      .where(
+        and(eq(session_table.id, sessionId), isNull(session_table.deletedAt))
+      );
     return result.rowsAffected;
   }
 
@@ -510,7 +555,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
       return [];
     }
 
-    const turns = await db
+    const turns = await this.#db
       .select()
       .from(turn_table)
       .where(eq(turn_table.sessionId, sessionId))
@@ -531,7 +576,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
 
     // 一次取这个会话的全部 step：branch 通常很短，多取几个非 branch 的行比
     // 按 turn id 拼 in 查询更简单，也不会撞上 SQLite 的参数个数上限。
-    const steps = await db
+    const steps = await this.#db
       .select()
       .from(step_table)
       .where(eq(step_table.sessionId, sessionId))
@@ -561,7 +606,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
   ): Promise<number> {
     // Upsert: client resends existing message ids on regenerate. 只改可变行字段，
     // parentId 和 createdAt 保持它原来的 branch 位置。
-    await db.transaction(async (tx) => {
+    await this.#db.transaction(async (tx) => {
       await upsertTurnRow(tx, turn);
 
       // head 和写入同成同败：失败不会留下悬空的行，也不会留下指向空处的 head。
@@ -599,7 +644,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
       byInboxId.set(claim.inboxId, claim.turn);
     }
 
-    return await db.transaction(async (tx) => {
+    return await this.#db.transaction(async (tx) => {
       // 认领和写入必须同成同败：删不到任何一行说明整批已经被别人领走，这时
       // 不能写 turn。删到一部分说明其余的被取消了，按剩下的写就好。
       const claimed = await deleteInboxRows(
@@ -643,7 +688,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
   }
 
   async saveTurns(turns: TurnWrite[]): Promise<number> {
-    await db.transaction(async (tx) => {
+    await this.#db.transaction(async (tx) => {
       for (const turn of turns) {
         await tx.insert(turn_table).values(toTurnRow(turn));
         await upsertStepRows(
@@ -665,14 +710,16 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
     streamId: string,
     { recordActivity }: StreamActivityOption
   ): Promise<number> {
-    const result = await db
+    const result = await this.#db
       .update(session_table)
       .set({
         activeStreamId: streamId,
         status: "running",
         ...(recordActivity ? { updatedAt: new Date() } : {}),
       })
-      .where(eq(session_table.id, sessionId));
+      .where(
+        and(eq(session_table.id, sessionId), isNull(session_table.deletedAt))
+      );
     return result.rowsAffected;
   }
 
@@ -684,7 +731,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
   ): Promise<number> {
     // Compare-and-clear: a stream that has already been superseded leaves the
     // newer stream's marker alone.
-    const result = await db
+    const result = await this.#db
       .update(session_table)
       .set({
         activeStreamId: null,
@@ -701,14 +748,18 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
   }
 
   async markSessionRead(sessionId: string): Promise<number> {
-    return await db.transaction(async (tx) => {
+    return await this.#db.transaction(async (tx) => {
       // 只认 `done`：已经起了新回合的会话，或落在 `canceled`/`error` 的会话，
       // 不能被一次读回退成 `idle`。
       const result = await tx
         .update(session_table)
         .set({ status: "idle" })
         .where(
-          and(eq(session_table.id, sessionId), eq(session_table.status, "done"))
+          and(
+            eq(session_table.id, sessionId),
+            eq(session_table.status, "done"),
+            isNull(session_table.deletedAt)
+          )
         );
 
       // 状态没变就什么都没发生：正在跑或已经出错的会话，即使页面调了这里，
@@ -737,7 +788,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
   async saveStep(step: StepWrite): Promise<number> {
     // upsert 不覆盖 stream_id：step 的归属永远是创建它的那次运行，后来的
     // step.metadata / tool.output-denied 只改内容。
-    const result = await db
+    const result = await this.#db
       .insert(step_table)
       .values(step)
       .onConflictDoUpdate({
@@ -757,7 +808,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
       conditions.push(eq(inbox_item_table.deliverAt, options.deliverAt));
     }
 
-    const rows = await db
+    const rows = await this.#db
       .select()
       .from(inbox_item_table)
       .where(and(...conditions))
@@ -769,7 +820,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
   async insertInboxItem(input: EnqueueInboxInput): Promise<InboxItem> {
     // 冲突时把原值写回同一行再 RETURNING：一次往返就能拿到已有行，客户端
     // 重试和并发提交都只会留下一条。
-    const [row] = await db
+    const [row] = await this.#db
       .insert(inbox_item_table)
       .values({
         sessionId: input.sessionId,
@@ -793,7 +844,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
   }
 
   async listPendingInboxSessionIds(): Promise<string[]> {
-    const rows = await db
+    const rows = await this.#db
       .selectDistinct({ sessionId: inbox_item_table.sessionId })
       .from(inbox_item_table);
 
@@ -805,7 +856,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
     sessionId: string,
     ids?: readonly string[]
   ): Promise<number> {
-    const removed = await deleteInboxRows(db, sessionId, ids);
+    const removed = await deleteInboxRows(this.#db, sessionId, ids);
     return removed.length;
   }
 
@@ -820,7 +871,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
     streamId: string;
     messageIds: string[];
   }): Promise<AgentSteeringStep[]> {
-    return await db.transaction(async (tx) => {
+    return await this.#db.transaction(async (tx) => {
       // 先删再插：只有仍然存在的行会进入 RETURNING，取消或并发领走的消息
       // 不会变成 step。
       const claimed = await deleteInboxRows(tx, sessionId, messageIds);
@@ -888,7 +939,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
       completedAt: null,
     };
 
-    await db.transaction(async (tx) => {
+    await this.#db.transaction(async (tx) => {
       await tx
         .insert(turn_table)
         .values(row)
@@ -933,11 +984,14 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
     );
 
     if (!stepIds) {
-      const header = await db.update(turn_table).set(row).where(turnWhere);
+      const header = await this.#db
+        .update(turn_table)
+        .set(row)
+        .where(turnWhere);
       return header.rowsAffected;
     }
 
-    return await db.transaction(async (tx) => {
+    return await this.#db.transaction(async (tx) => {
       const header = await tx.update(turn_table).set(row).where(turnWhere);
 
       const now = new Date();
@@ -975,7 +1029,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
     recurrence,
     payload,
   }: TimerInsert): Promise<Timer> {
-    return await db.transaction(async (tx) => {
+    return await this.#db.transaction(async (tx) => {
       // 先看这个工具调用有没有排过：重试同一步时返回原来那条，不排第二个。
       const [existing] = await tx
         .select()
@@ -1025,7 +1079,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
   }
 
   async listTimers(sessionId: string): Promise<Timer[]> {
-    const rows = await db
+    const rows = await this.#db
       .select()
       .from(timer_table)
       .where(eq(timer_table.sessionId, sessionId))
@@ -1035,7 +1089,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
   }
 
   async cancelTimer(sessionId: string, id: string): Promise<boolean> {
-    const result = await db
+    const result = await this.#db
       .delete(timer_table)
       .where(and(eq(timer_table.sessionId, sessionId), eq(timer_table.id, id)));
 
@@ -1074,7 +1128,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
    * 也是同一次提交。唤醒由扫描循环在提交之后做。
    */
   async fireDueTimers(now: number): Promise<FiredTimer[]> {
-    return await db.transaction(async (tx) => {
+    return await this.#db.transaction(async (tx) => {
       const due = await tx
         .select()
         .from(timer_table)
@@ -1132,7 +1186,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
 
   /** 挂着的定时器数；日程是其中的子集，预算按总数算。 */
   async timerCounts(): Promise<TimerCounts> {
-    const rows = await db
+    const rows = await this.#db
       .select({ id: timer_table.id, recurrence: timer_table.recurrence })
       .from(timer_table);
 
@@ -1153,7 +1207,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
     sessionId,
     turnId,
   }: OutboxRecordInput): Promise<void> {
-    await db
+    await this.#db
       .insert(outbox_item_table)
       .values({ createdAt: new Date(), sessionId, turnId })
       .onConflictDoNothing();
@@ -1175,7 +1229,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
     before: number;
     limit: number;
   }): Promise<OutboxCandidate[]> {
-    const rows = await db
+    const rows = await this.#db
       .select({
         id: outbox_item_table.id,
         sessionId: outbox_item_table.sessionId,
@@ -1211,7 +1265,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
       return 0;
     }
 
-    const result = await db
+    const result = await this.#db
       .update(outbox_item_table)
       .set({ deliveredAt: new Date(at) })
       .where(
@@ -1237,7 +1291,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
     deadline: number;
     now: number;
   }): Promise<number> {
-    const result = await db
+    const result = await this.#db
       .update(outbox_item_table)
       .set({ expiredAt: new Date(now) })
       .where(
@@ -1253,7 +1307,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
 
   /** 启动时把残留的待投行全部标过期：上一次进程没投出去的，这一次不补投。 */
   async expirePendingOutbox(at: number): Promise<number> {
-    const result = await db
+    const result = await this.#db
       .update(outbox_item_table)
       .set({ expiredAt: new Date(at) })
       .where(
@@ -1268,7 +1322,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
 
   /** 删掉早于 `deadline` 的行：送达和过期都只留一段时间的账。 */
   async pruneOutbox(deadline: number): Promise<number> {
-    const result = await db
+    const result = await this.#db
       .delete(outbox_item_table)
       .where(lt(outbox_item_table.createdAt, new Date(deadline)));
 
@@ -1277,7 +1331,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
 
   /** 还没送达、也没过期的行数；只读状态用它回答「有没有东西在等」。 */
   async countPendingOutbox(): Promise<number> {
-    const [row] = await db
+    const [row] = await this.#db
       .select({ pending: count() })
       .from(outbox_item_table)
       .where(
@@ -1295,7 +1349,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
     sessionId: string,
     turnId: string
   ): Promise<TurnRecord | null> {
-    const [row] = await db
+    const [row] = await this.#db
       .select()
       .from(turn_table)
       .where(
@@ -1307,7 +1361,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
       return null;
     }
 
-    const steps = await db
+    const steps = await this.#db
       .select()
       .from(step_table)
       .where(

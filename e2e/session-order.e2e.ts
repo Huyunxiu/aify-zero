@@ -13,7 +13,7 @@ import type { Page } from "@playwright/test";
 import { startStack } from "./harness";
 import type { Stack } from "./harness";
 
-/** 编辑框的可访问名取自它自己的占位文案（`prompt-input-tiptap.tsx`）。 */
+/** The Composer's accessible name is its own placeholder text (`composer/editor.tsx`). */
 const COMPOSER_NAME = "What would you like to know?";
 
 /** 场景给两次标题生成两个不同的回答，所以这两段文字各自只属于一个会话。 */

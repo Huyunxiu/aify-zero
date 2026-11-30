@@ -2,157 +2,136 @@ import { mkdirSync } from "node:fs";
 
 import {
   classifyTool,
-  createMcpToolApprovalPattern,
-  createSessionAgent,
   ContextExtension,
+  createMcpToolApprovalPattern,
   mcpApprovalClass,
   McpExtension,
   SkillExtension,
   timeZoneOrHost,
 } from "@workspace/agent";
 import type {
-  Agent,
   ApprovalClassResolver,
-  BuildAgentInput,
-  JobRegistry,
   McpManager,
-  SteeringSignal,
+  ResolveHostInput,
+  SessionHostConfig,
 } from "@workspace/agent";
-import type { ApprovalPolicy } from "@workspace/agent-client";
-import type { ModelEffort } from "@workspace/shared/constants";
 
-import { getSessionDir } from "../config";
-import { JOB_REGISTRY } from "../jobs";
-import { getMcpManager } from "../mcp/registry";
-import { resolveEffectiveMcpServers } from "../routers/bot/bot.service";
-import type { ConfiguredModel } from "../routers/settings/settings.schema";
-import { getUserSettings } from "../routers/settings/settings.service";
-import { acquireSessionSandbox } from "../sandbox/registry";
-import type { SQLiteStore } from "../storage/sqlite-store";
-import {
-  createBotContextSource,
-  createBotSkillSource,
-  resolveSessionDirectories,
-} from "./directories";
+import type { DataPaths } from "../config";
+import { resolveEffectiveMcpServers } from "../mcp/effective";
+import type { SettingsService } from "../routers/settings/settings.service";
+import type { SandboxRegistry } from "../sandbox/registry";
+import { createBotContextSource, createBotSkillSource } from "./directories";
+import type { SessionDirectoryResolver } from "./directories";
+import { acceptedEffort } from "./host";
 import {
   createModelTargetResolver,
   modelContextWindows,
 } from "./model-targets";
 
-export interface BuildSessionAgentInput {
-  sessionId: string;
-  configured: ConfiguredModel;
-  effort?: ModelEffort;
-  botId?: string;
-  projectId?: string;
-  session: BuildAgentInput["session"];
-  store: SQLiteStore;
-  /** Runner stream registry; child sessions share it. */
-  streams: BuildAgentInput["streams"];
-  jobs?: JobRegistry;
-  steering?: SteeringSignal;
-  /** The Approval Policy of the session, which this Run uses as it is. */
-  approvalPolicy: ApprovalPolicy;
-  /** The session ledger, when the process keeps one. */
-  ledger?: BuildAgentInput["ledger"];
+export interface SessionHostResolverDeps {
+  readonly settings: Pick<
+    SettingsService,
+    "findConfiguredModel" | "getUserSettings"
+  >;
+  readonly resolveDirectories: SessionDirectoryResolver;
+  readonly sandboxes: Pick<SandboxRegistry, "acquire">;
+  readonly mcpManager: McpManager;
+  readonly paths: Pick<DataPaths, "getSessionDir" | "getBotWorkspaceDir">;
 }
 
 /**
- * Assemble a session's agent: Bot & Project directories, sandbox, policy, extensions, and tools.
- *
- * Shared by active turns and manual compaction runs.
+ * Create a resolver that gathers host-owned environment facts for one session run:
+ * model target, Bot & Project directories, sandbox, extensions, and MCP approval rules.
  */
-export async function buildSessionAgent({
-  sessionId,
-  configured,
-  effort,
-  botId,
-  projectId,
-  session,
-  store,
-  streams,
-  jobs,
-  steering,
-  approvalPolicy,
-  ledger,
-}: BuildSessionAgentInput): Promise<Agent> {
-  const sessionDir = getSessionDir(sessionId);
-  mkdirSync(sessionDir, { recursive: true });
-
-  const dirs = await resolveSessionDirectories({ botId, projectId });
-  const { bot } = dirs;
-
-  const sandbox = await acquireSessionSandbox({
+export function createSessionHostResolver(deps: SessionHostResolverDeps) {
+  return async ({
     sessionId,
-    projectDirs: dirs.projectDirs,
-    sessionDir,
-    sandbox: bot.sandbox,
-    readOnlyDirs: [dirs.botSkillsDir],
-    env: bot.env,
-    homeDir: dirs.botIsolatedHomeDir,
-  });
+    model,
+    effort,
+    botId,
+    projectId,
+  }: ResolveHostInput): Promise<SessionHostConfig> => {
+    const configured = await deps.settings.findConfiguredModel(model);
+    if (!configured) {
+      throw new Error(
+        `model is not configured: ${model.providerId}/${model.modelId}`
+      );
+    }
 
-  const settings = await getUserSettings();
-  const timeZone = timeZoneOrHost(settings.timeZone);
-  const mcpManager = getMcpManager();
-  const effectiveMcpServers = resolveEffectiveMcpServers(
-    bot,
-    settings.mcpServers
-  );
-  const effectiveMcpServerIds = new Set(
-    effectiveMcpServers.map((server) => server.id)
-  );
-  const compactionOverrides = bot.compaction
-    ? { ...settings.compaction, ...bot.compaction }
-    : settings.compaction;
+    const sessionDir = deps.paths.getSessionDir(sessionId);
+    mkdirSync(sessionDir, { recursive: true });
 
-  return await createSessionAgent({
-    sessionId,
-    store,
-    session,
-    streamRegistry: streams,
-    model: { ref: configured.ref, effort },
-    resolveModel: createModelTargetResolver(settings),
-    projectDirs: dirs.projectDirs,
-    sessionDir,
-    projectId: dirs.hasProject ? projectId : undefined,
-    botId: bot.id,
-    botWorkspaceDir: dirs.botWorkspaceDir,
-    enabledToolGroups: bot.toolGroups,
-    compactionOverrides,
-    modelContextWindows: modelContextWindows(settings),
-    jobs: jobs ?? JOB_REGISTRY,
-    timers: store,
-    timeZone,
-    steering,
-    sandbox,
-    ...(ledger === undefined ? {} : { ledger }),
-    toolApprovalPattern: createMcpToolApprovalPattern(
-      mcpManager,
-      effectiveMcpServerIds
-    ),
-    approvalPolicy,
-    resolveApprovalClass: resolveApprovalClass(
-      mcpManager,
-      effectiveMcpServerIds
-    ),
-    instructions: bot.instructions?.trim() ? bot.instructions : undefined,
-    extensions: [
-      new McpExtension({
-        id: "mcp",
-        manager: mcpManager,
-        servers: effectiveMcpServers,
+    const dirs = await deps.resolveDirectories({ botId, projectId });
+    const { bot } = dirs;
+
+    const [sandbox, settings] = await Promise.all([
+      deps.sandboxes.acquire({
+        sessionId,
+        projectDirs: dirs.projectDirs,
+        sessionDir,
+        sandbox: bot.sandbox,
+        readOnlyDirs: [dirs.botSkillsDir],
+        env: bot.env,
+        homeDir: dirs.botIsolatedHomeDir,
       }),
-      new SkillExtension({
-        id: "filesystem-skills",
-        sources: [createBotSkillSource(dirs)],
-      }),
-      new ContextExtension({
-        id: "filesystem-context",
-        sources: [createBotContextSource(dirs)],
-      }),
-    ],
-  });
+      deps.settings.getUserSettings(),
+    ]);
+    const timeZone = timeZoneOrHost(settings.timeZone);
+    const effectiveMcpServers = resolveEffectiveMcpServers(
+      bot.mcp,
+      { env: bot.env, workspaceDir: dirs.botWorkspaceDir },
+      settings.mcpServers
+    );
+    const effectiveMcpServerIds = new Set(
+      effectiveMcpServers.map((server) => server.id)
+    );
+    const compactionOverrides = bot.compaction
+      ? { ...settings.compaction, ...bot.compaction }
+      : settings.compaction;
+    const resolvedEffort = acceptedEffort(configured, effort);
+
+    return {
+      model: {
+        ref: configured.ref,
+        ...(resolvedEffort === undefined ? {} : { effort: resolvedEffort }),
+      },
+      resolveModel: createModelTargetResolver(settings),
+      projectDirs: dirs.projectDirs,
+      sessionDir,
+      projectId: dirs.hasProject ? projectId : undefined,
+      botId: bot.id,
+      botWorkspaceDir: dirs.botWorkspaceDir,
+      enabledToolGroups: bot.toolGroups,
+      compactionOverrides,
+      modelContextWindows: modelContextWindows(settings),
+      timeZone,
+      sandbox,
+      toolApprovalPattern: createMcpToolApprovalPattern(
+        deps.mcpManager,
+        effectiveMcpServerIds
+      ),
+      resolveApprovalClass: resolveApprovalClass(
+        deps.mcpManager,
+        effectiveMcpServerIds
+      ),
+      instructions: bot.instructions?.trim() ? bot.instructions : undefined,
+      extensions: [
+        new McpExtension({
+          id: "mcp",
+          manager: deps.mcpManager,
+          servers: effectiveMcpServers,
+        }),
+        new SkillExtension({
+          id: "filesystem-skills",
+          sources: [createBotSkillSource(dirs)],
+        }),
+        new ContextExtension({
+          id: "filesystem-context",
+          sources: [createBotContextSource(dirs)],
+        }),
+      ],
+    };
+  };
 }
 
 function resolveApprovalClass(

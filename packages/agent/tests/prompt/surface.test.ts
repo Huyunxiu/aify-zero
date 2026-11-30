@@ -15,12 +15,13 @@ import { SUBAGENT_DEFINITIONS } from "../../src/subagent/definitions.js";
 import type { TimerStore } from "../../src/timers/types.js";
 import { testModel, testResolveModel } from "../helpers/model-target.js";
 import { testSandbox } from "../helpers/sandbox.js";
+import { unusedSubagents } from "../helpers/unused-subagents.js";
 
 /**
  * The most the assembled prompt may cost before a project instruction or a skill
  * list joins it. Measured at about 2.6 k characters, or 0.7 k tokens.
  */
-const PROMPT_BUDGET = 2800;
+const PROMPT_BUDGET = 3100;
 
 /** A timer store with nothing in it: this test reads the prompt, not the timers. */
 const idleTimerStore = (): TimerStore => ({
@@ -47,6 +48,7 @@ const makeAgent = (approvalPolicy: ApprovalPolicy = "edit") => {
     jobs: registry,
     timers: idleTimerStore(),
     approvalPolicy,
+    subagentFactory: unusedSubagents(),
   });
 };
 

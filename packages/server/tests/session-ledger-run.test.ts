@@ -9,30 +9,19 @@
  * what settled, and that the run both started and ended. The event payloads belong to the
  * event contract and have their own cases.
  */
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
-
-import { createORPCClient } from "@orpc/client";
-import { RPCLink } from "@orpc/client/fetch";
 import type { AgentToolSet } from "@workspace/agent";
 import type { AgentTurn } from "@workspace/agent-client";
 import { startFakeProvider } from "@workspace/agent/testing";
 import type { FakeProvider } from "@workspace/agent/testing";
-import { beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
-import type { AppRouterClient } from "../src/routers/index";
+import { createTestServer } from "./helpers";
+import type { TestServer } from "./helpers";
 
-const dir = mkdtempSync(path.join(tmpdir(), "aify-session-ledger-run-"));
-process.env.DATABASE_URL = `file:${path.join(dir, "test.db")}`;
-process.env.HOME = dir;
-process.env.AIFY_SANDBOX_ADAPTER = "host";
-
-const API_TOKEN = "test-api-token";
 const MODEL_ID = "fake-fast";
 const MODEL = { providerId: "fake", modelId: MODEL_ID };
 
-let client: AppRouterClient;
+let server: TestServer;
 let fake: FakeProvider;
 
 /** One user turn, the shape the client sends. */
@@ -56,24 +45,13 @@ const userTurn = (id: string, text: string): AgentTurn<AgentToolSet> =>
 describe("a recorded run", () => {
   beforeAll(async () => {
     fake = await startFakeProvider({ scenario: "edit-then-answer" });
-
-    const { migrateDb } = await import("@workspace/db");
-    await migrateDb();
-
-    const { createApp } = await import("../src/app");
-    const app = createApp({ apiToken: () => API_TOKEN });
-
-    client = createORPCClient(
-      new RPCLink({
-        url: "http://aify.test/api/rpc",
-        headers: { authorization: `Bearer ${API_TOKEN}` },
-        fetch: async (request) => await app.request(request),
-      })
-    );
+    // The sandbox adapter is read when the runtime is built, so it goes in first.
+    vi.stubEnv("AIFY_SANDBOX_ADAPTER", "host");
+    server = await createTestServer("aify-session-ledger-run-");
 
     // The provider goes in through the real route, so the model is configured the same way
     // a person configures it.
-    await client.setting.update({
+    await server.client.setting.update({
       providers: [
         {
           id: "fake",
@@ -95,8 +73,14 @@ describe("a recorded run", () => {
     });
   });
 
+  afterAll(async () => {
+    vi.unstubAllEnvs();
+    await server.close();
+    await fake.close();
+  });
+
   test("writes the queue, the settings, the step, and both run boundaries", async () => {
-    await client.session.createSession({
+    await server.client.session.createSession({
       sessionId: "run-1",
       turns: [userTurn("u1", "Say hello.")],
       model: MODEL,
@@ -144,7 +128,7 @@ describe("a recorded run", () => {
 async function waitForLedger(sessionId: string): Promise<{ type: string }[]> {
   const deadline = Date.now() + 45_000;
   while (Date.now() < deadline) {
-    const read = await client.session.streamSessionLedger({ sessionId });
+    const read = await server.client.session.streamSessionLedger({ sessionId });
     if (read.records.some((record) => record.type === "stream.run.end")) {
       return read.records;
     }

@@ -10,11 +10,40 @@ import type {
 import type { ToolSet } from "ai";
 import { describe, expect, test } from "vitest";
 
+import type { Agent } from "../../src/agents.js";
 import { replayLedger } from "../../src/ledger/projection.js";
 import { readLedger } from "../../src/ledger/reader.js";
 import { SessionLedgerRecorder } from "../../src/ledger/recorder.js";
 import { SessionEventRegistry } from "../../src/session-events.js";
 import type { AgentToolSet } from "../../src/types.js";
+
+// The registry only reads `sessionId`, `dispose`, and `abort`.
+const agentOf = (sessionId: string): Agent =>
+  ({
+    sessionId,
+    abort: () => {},
+    dispose: () => Promise.resolve(),
+  }) as unknown as Agent;
+
+/** A source the test drives by hand, standing in for the agent's producer. */
+const source = () => {
+  let controller!: ReadableStreamDefaultController<
+    AgentStreamEvent<AgentToolSet>
+  >;
+
+  const stream = new ReadableStream<AgentStreamEvent<AgentToolSet>>({
+    start: (controllerArg) => {
+      controller = controllerArg;
+    },
+  });
+
+  return {
+    close: (): void => controller.close(),
+    push: (event: AgentStreamEvent<AgentToolSet>): void =>
+      controller.enqueue(event),
+    stream,
+  };
+};
 
 const stepStart = (stepId: string): AgentStreamEvent<AgentToolSet> =>
   ({
@@ -65,12 +94,17 @@ describe("the timeline a replay rebuilds", () => {
       appVersion: "0.4.1",
     });
     const registry = new SessionEventRegistry<AgentToolSet>(recorder);
+    const events = source();
 
-    registry.startRun("session-1", "stream-1");
-    registry.publish("session-1", "stream-1", turnStart());
-    registry.publish("session-1", "stream-1", stepStart("p1"));
-    registry.publish("session-1", "stream-1", stepDone("p1"));
-    registry.publish("session-1", "stream-1", turnDone());
+    const run = registry.registerRun(
+      "stream-1",
+      agentOf("session-1"),
+      events.stream
+    );
+    events.push(turnStart());
+    events.push(stepStart("p1"));
+    events.push(stepDone("p1"));
+    events.push(turnDone());
     // The content arrives after the event: it settles later than the end, which is why
     // the projection takes two passes.
     recorder.note("session-1", null, {
@@ -79,7 +113,8 @@ describe("the timeline a replay rebuilds", () => {
       stepId: "p1",
       content: stepContent(),
     });
-    registry.endRun("session-1", "stream-1");
+    events.close();
+    await run.whenFinished();
 
     const read = await readLedger(join(dir, "ledger.jsonl"));
     const timeline = replayLedger(read.records);

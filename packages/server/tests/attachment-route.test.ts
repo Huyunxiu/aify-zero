@@ -5,28 +5,15 @@
  * The channel promises three things: one address per immutable object, the media type
  * from the bytes, and a cache header that never has to be invalidated. It also promises
  * that an address cannot leave the owner's directory.
- *
- * `@workspace/db` opens its connection from `DATABASE_URL` at import time, so the
- * database has to be chosen before the module loads: set the variable, then import in
- * `beforeAll`.
  */
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
-const dir = mkdtempSync(path.join(tmpdir(), "aify-attachment-route-"));
-process.env.DATABASE_URL = `file:${path.join(dir, "test.db")}`;
-process.env.AIFY_DATA_DIR = path.join(dir, "data");
-
-const API_TOKEN = "test-api-token";
-const headers = { authorization: `Bearer ${API_TOKEN}` };
-
-interface TestApp {
-  request: (input: string, init?: RequestInit) => Promise<Response> | Response;
-}
+import { authHeaders, createTestServer } from "./helpers";
+import type { TestServer } from "./helpers";
 
 const SESSION_ID = "s1";
 
@@ -46,16 +33,14 @@ const sha = digestOf(PNG_BYTES);
 const attachmentUrl = (input: { owner?: string; sha256?: string }): string =>
   `/api/attachment?owner=${encodeURIComponent(input.owner ?? `session:${SESSION_ID}`)}&sha256=${input.sha256 ?? sha}`;
 
-let app: TestApp;
+let server: TestServer;
 
 describe("attachment route", () => {
   beforeAll(async () => {
-    const { migrateDb } = await import("@workspace/db");
-    await migrateDb();
+    server = await createTestServer("aify-attachment-route-");
 
     const objectPath = path.join(
-      dir,
-      "data",
+      server.dataDir,
       "sessions",
       SESSION_ID,
       "attachments",
@@ -63,25 +48,22 @@ describe("attachment route", () => {
     );
     mkdirSync(path.dirname(objectPath), { recursive: true });
     writeFileSync(objectPath, PNG_BYTES);
-
-    const { createApp } = await import("../src/app");
-    app = createApp({ apiToken: () => API_TOKEN });
   });
 
   afterAll(async () => {
-    const { closeDb } = await import("@workspace/db");
-    closeDb();
-    rmSync(dir, { recursive: true, force: true });
+    await server.close();
   });
 
   test("refuses a request without a token", async () => {
-    const response = await app.request(attachmentUrl({}));
+    const response = await server.app.request(attachmentUrl({}));
 
     expect(response.status).toBe(401);
   });
 
   test("serves the stored bytes with an immutable cache and the sniffed type", async () => {
-    const response = await app.request(attachmentUrl({}), { headers });
+    const response = await server.app.request(attachmentUrl({}), {
+      headers: authHeaders,
+    });
 
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("image/png");
@@ -93,9 +75,9 @@ describe("attachment route", () => {
   });
 
   test("answers HEAD with the length and no body", async () => {
-    const response = await app.request(attachmentUrl({}), {
+    const response = await server.app.request(attachmentUrl({}), {
       method: "HEAD",
-      headers,
+      headers: authHeaders,
     });
 
     expect(response.status).toBe(200);
@@ -109,21 +91,27 @@ describe("attachment route", () => {
   });
 
   test("reports an unknown digest as not found", async () => {
-    const response = await app.request(
+    const response = await server.app.request(
       attachmentUrl({ sha256: "a".repeat(64) }),
-      { headers }
+      { headers: authHeaders }
     );
 
     expect(response.status).toBe(404);
   });
 
   test("refuses an address that is not a digest, before it reaches the filesystem", async () => {
-    const escaped = await app.request(attachmentUrl({ sha256: "../escape" }), {
-      headers,
-    });
-    const notASession = await app.request(attachmentUrl({ owner: "bot:b1" }), {
-      headers,
-    });
+    const escaped = await server.app.request(
+      attachmentUrl({ sha256: "../escape" }),
+      {
+        headers: authHeaders,
+      }
+    );
+    const notASession = await server.app.request(
+      attachmentUrl({ owner: "bot:b1" }),
+      {
+        headers: authHeaders,
+      }
+    );
 
     expect(escaped.status).toBe(400);
     expect(notASession.status).toBe(400);

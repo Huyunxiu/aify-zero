@@ -3,16 +3,23 @@ import type {
   McpCredentialRecord,
   McpCredentialStore,
 } from "@workspace/agent";
-import { db, mcp_credential_table } from "@workspace/db";
+import { mcp_credential_table } from "@workspace/db";
+import type { Database } from "@workspace/db";
 import { and, eq, sql } from "drizzle-orm";
 
 /** 读写 `mcp_credential`。写入方只有 server 进程，所以代次递增可以放在 SQL 里。 */
 export class SqliteMcpCredentialStore implements McpCredentialStore {
+  readonly #db: Database;
+
+  constructor(db: Database) {
+    this.#db = db;
+  }
+
   async read<T>(
     serverId: string,
     kind: McpCredentialKind
   ): Promise<McpCredentialRecord<T> | undefined> {
-    const [row] = await db
+    const [row] = await this.#db
       .select()
       .from(mcp_credential_table)
       .where(
@@ -35,7 +42,7 @@ export class SqliteMcpCredentialStore implements McpCredentialStore {
     kind: McpCredentialKind,
     value: T
   ): Promise<McpCredentialRecord<T>> {
-    const [row] = await db
+    const [row] = await this.#db
       .insert(mcp_credential_table)
       .values({
         serverId,
@@ -78,7 +85,7 @@ export class SqliteMcpCredentialStore implements McpCredentialStore {
             eq(mcp_credential_table.generation, expectedGeneration)
           );
 
-    const rows = await db
+    const rows = await this.#db
       .delete(mcp_credential_table)
       .where(condition)
       .returning({ kind: mcp_credential_table.kind });
@@ -87,21 +94,13 @@ export class SqliteMcpCredentialStore implements McpCredentialStore {
   }
 
   async deleteAll(serverId: string): Promise<void> {
-    await db
+    await this.#db
       .delete(mcp_credential_table)
       .where(eq(mcp_credential_table.serverId, serverId));
   }
-}
 
-/** 进程内唯一的一份：管理器与回调路由必须看到同一份凭据。 */
-export const mcpCredentialStore = new SqliteMcpCredentialStore();
-
-/** 这个服务器有没有存过授权令牌；设置页据此决定「撤销」能不能点。 */
-export async function hasMcpTokens(serverId: string): Promise<boolean> {
-  return (await mcpCredentialStore.read(serverId, "tokens")) !== undefined;
-}
-
-/** 清掉一个服务器的全部凭据。改地址、删除服务器、撤销授权都走这里。 */
-export async function clearMcpCredentials(serverId: string): Promise<void> {
-  await mcpCredentialStore.deleteAll(serverId);
+  /** Whether this server has stored Authorization Tokens (used to enable revoke in settings). */
+  async hasTokens(serverId: string): Promise<boolean> {
+    return (await this.read(serverId, "tokens")) !== undefined;
+  }
 }

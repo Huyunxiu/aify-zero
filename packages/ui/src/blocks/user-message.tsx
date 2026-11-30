@@ -1,3 +1,4 @@
+import { renderToReactElement } from "@tiptap/static-renderer";
 import type {
   AgentUserPart,
   AgentUserTurn,
@@ -7,6 +8,7 @@ import {
   isAgentFilePart,
   isAgentTextPart,
   JOB_NOTICE_STEP_SOURCE,
+  SUBAGENT_NOTICE_STEP_SOURCE,
   TIMER_STEP_SOURCE,
 } from "@workspace/agent-client";
 import { nanoid } from "nanoid";
@@ -29,7 +31,8 @@ import { useTouchPrimary } from "../hooks/use-touch-primary";
 import { cn } from "../lib/utils";
 import { Message, MessageActions, MessageContent } from "./message";
 import { UserAvatar } from "./message-avatar";
-import { renderTextToReactElement } from "./prompt-input-tiptap";
+import { PROMPT_TEXT_EXTENSIONS } from "./prompt-mention";
+import { textToJSONContent } from "./prompt-tag";
 
 /** 用户侧 parts 的纯文本；复制按钮和渲染都用同一份。 */
 export const getUserMessageText = (parts: AgentUserPart[]): string =>
@@ -79,6 +82,13 @@ export const UserMessageAttachments = ({
   );
 };
 
+/** Draws a question's text, with its tags rebuilt as mentions. */
+const renderPromptText = (text: string) =>
+  renderToReactElement({
+    content: textToJSONContent(text),
+    extensions: PROMPT_TEXT_EXTENSIONS,
+  });
+
 /** 用户消息的正文；空文本不渲染外壳。 */
 export const UserMessageText = ({ parts }: { parts: AgentUserPart[] }) => {
   const text = getUserMessageText(parts);
@@ -89,13 +99,16 @@ export const UserMessageText = ({ parts }: { parts: AgentUserPart[] }) => {
 
   return (
     <div className="size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
-      {renderTextToReactElement(text)}
+      {renderPromptText(text)}
     </div>
   );
 };
 
 /** 系统消息的标题键；每加一种来源，这里多一项。 */
-export type SystemNoticeLabelKey = "jobNotice.marker" | "timerNotice.marker";
+export type SystemNoticeLabelKey =
+  | "jobNotice.marker"
+  | "subagentNotice.marker"
+  | "timerNotice.marker";
 
 /**
  * 一条不是用户说的消息，按来源取标题。
@@ -110,6 +123,9 @@ export const systemNoticeLabelKey = (
 ): SystemNoticeLabelKey | undefined => {
   if (source === JOB_NOTICE_STEP_SOURCE) {
     return "jobNotice.marker";
+  }
+  if (source === SUBAGENT_NOTICE_STEP_SOURCE) {
+    return "subagentNotice.marker";
   }
   if (source === TIMER_STEP_SOURCE) {
     return "timerNotice.marker";

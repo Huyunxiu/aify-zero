@@ -21,31 +21,27 @@ import { drizzle } from "drizzle-orm/libsql";
 import { migrate } from "drizzle-orm/libsql/migrator";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 
-import { resolveDevelopmentDatabaseUrl, WORKSPACE_ROOT } from "./paths";
-
-// 先定库再加载数据层：`./index` 在导入时就按 `DATABASE_URL` 建连接。
-process.env.DATABASE_URL = resolveDevelopmentDatabaseUrl(WORKSPACE_ROOT);
-
-const {
+import {
   closeDb,
   countAppliedMigrations,
-  db,
+  createDb,
   listTables,
   migrateDb,
   MIGRATIONS_TABLE,
   MIGRATIONS_TABLE_DDL,
   readSchema,
-  resolveDatabaseUrl,
   resolveMigrationsDirectory,
-} = await import("./index");
+} from "./index";
+import { resolveDevelopmentDatabaseUrl, WORKSPACE_ROOT } from "./paths";
 
-const url = resolveDatabaseUrl();
+const url = resolveDevelopmentDatabaseUrl(WORKSPACE_ROOT);
+const db = createDb({ url });
 const migrationsFolder = resolveMigrationsDirectory();
 const migrations = readMigrationFiles({ migrationsFolder });
 
 function fail(message: string): never {
   console.error(`[db] ${message}`);
-  closeDb();
+  closeDb(db);
   process.exit(1);
 }
 
@@ -106,7 +102,7 @@ function compareSchemas(
 
 await db.$client.execute(MIGRATIONS_TABLE_DDL);
 
-const appliedCount = await countAppliedMigrations();
+const appliedCount = await countAppliedMigrations(db.$client);
 
 if (appliedCount > 0) {
   fail(
@@ -115,7 +111,7 @@ if (appliedCount > 0) {
 }
 
 // 全新库没有表：启动 server 就会迁移，基线在这里没有意义。
-const tables = await listTables();
+const tables = await listTables(db.$client);
 
 if (tables.length === 0) {
   fail(`${url} has no tables. Start the server to create and migrate it.`);
@@ -123,7 +119,7 @@ if (tables.length === 0) {
 
 const differences = compareSchemas(
   await readMigratedSchema(),
-  await readSchema()
+  await readSchema(db.$client)
 );
 
 if (differences.length > 0) {
@@ -143,10 +139,10 @@ await db.$client.batch(
 );
 
 // 用真正的入口验一遍：它应该无事可做。
-await migrateDb();
+await migrateDb(db, { migrationsFolder, url });
 
 console.log(
-  `[db] baselined ${migrations.length} migration(s) for ${url} (${await countAppliedMigrations()} recorded)`
+  `[db] baselined ${migrations.length} migration(s) for ${url} (${await countAppliedMigrations(db.$client)} recorded)`
 );
 
-closeDb();
+closeDb(db);

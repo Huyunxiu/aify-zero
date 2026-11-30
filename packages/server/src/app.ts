@@ -27,82 +27,70 @@ import {
 } from "./auth-routes";
 import type { AuthRouteOptions } from "./auth-routes";
 import type { AuthStore } from "./auth-store";
-import { createAuthStore } from "./auth-store";
 import { createContext } from "./context";
 import type { HonoEnv } from "./hono-env";
-import {
-  handleMcpAuthorizationCallback,
-  renderMcpAuthorizationPage,
-} from "./mcp/oauth-callback";
-import { appRouter } from "./routers/index";
+import { renderMcpAuthorizationPage } from "./mcp/oauth-callback";
+import { createAppRouter } from "./routers/index";
 import { serveWorkspaceFile } from "./routers/workspace/workspace.file-route";
-import { resolveSessionWorkspace } from "./routers/workspace/workspace.service";
+import type { ServerRuntime } from "./runtime";
 import { mountWebApp, resolveWebRoot } from "./web-dist";
 
-export const apiHandler = new OpenAPIHandler(appRouter, {
-  interceptors: [
-    onError((error, options) => {
-      options.context.logger.error(
-        "orpc api handler error",
-        getErrorCause(error) ?? error
-      );
-    }),
-  ],
-  plugins: [
-    new OpenAPIReferencePlugin({
-      schemaConverters: [new ZodToJsonSchemaConverter()],
-    }),
-  ],
-});
-
-export const rpcHandler = new RPCHandler(appRouter, {
-  interceptors: [
-    onError((error, options) => {
-      options.context.logger.error(
-        "orpc rpc handler error",
-        getErrorCause(error) ?? error
-      );
-    }),
-  ],
-});
-
-/** `createApp` 的选项。 */
+/** Options for constructing the HTTP API app around an explicit server runtime. */
 export interface CreateAppOptions {
-  /**
-   * 非浏览器客户端必须出示的访问令牌。默认取 `AIFY_API_TOKEN` /
-   * `~/.aify-zero/api-token`；测试传固定值，免得读写用户的 home 目录。
-   */
+  /** Server runtime owning the Runner, stores, registries, and paths. */
+  readonly runtime: ServerRuntime;
+  /** Access Token resolver for bearer auth; tests pass a fixed value. */
   readonly apiToken?: () => string;
-  /**
-   * 浏览器登录态的存储。默认用全局数据库连接；测试注入指向临时库的实例。
-   */
+  /** Sign-in Session store override; defaults to `runtime.authStore`. */
   readonly authStore?: AuthStore;
-  /** 来源白名单：允许携带登录态的浏览器源。 */
+  /** Trusted Origin Set allowed to present Sign-in Session cookies. */
   readonly trustedOrigins?: ReadonlySet<string>;
-  /**
-   * 前端产物目录。不传时按仓库布局推断；传 `null` 关闭静态托管，测试用。
-   */
+  /** Built web asset directory; `null` disables static hosting in tests. */
   readonly webRoot?: string | null;
-  /** 环境变量表；测试注入。 */
+  /** Environment table override; tests pass explicit values. */
   readonly env?: AuthEnv;
 }
 
 /**
- * 构造 API 应用。
- *
- * 工厂而不是模块级单例，测试才能注入已知令牌；生产实例由 `serve.ts` 建。
+ * Construct the Hono API application bound to one explicit server runtime.
  */
 export const createApp = ({
+  runtime,
   apiToken = resolveApiToken,
   authStore,
   trustedOrigins,
   webRoot,
   env = process.env,
-}: CreateAppOptions = {}): Hono<HonoEnv> => {
+}: CreateAppOptions): Hono<HonoEnv> => {
   const app = new Hono<HonoEnv>();
-  // 登录路由和鉴权中间件必须拿到同一个存储实例；没有注入时在这里建一次，
-  // 免得某个入口漏传、运行时才在 /login 上返回 500。
-  const resolvedStore = authStore ?? createAuthStore();
+  const appRouter = createAppRouter(runtime);
+  const apiHandler = new OpenAPIHandler(appRouter, {
+    interceptors: [
+      onError((error, options) => {
+        options.context.logger.error(
+          "orpc api handler error",
+          getErrorCause(error) ?? error
+        );
+      }),
+    ],
+    plugins: [
+      new OpenAPIReferencePlugin({
+        schemaConverters: [new ZodToJsonSchemaConverter()],
+      }),
+    ],
+  });
+  const rpcHandler = new RPCHandler(appRouter, {
+    interceptors: [
+      onError((error, options) => {
+        options.context.logger.error(
+          "orpc rpc handler error",
+          getErrorCause(error) ?? error
+        );
+      }),
+    ],
+  });
+
+  const resolvedStore = authStore ?? runtime.authStore;
   const authOptions: AuthRouteOptions = {
     apiToken,
     authStore: resolvedStore,
@@ -143,15 +131,12 @@ export const createApp = ({
     })
   );
 
-  // 公开入口：登录页、登录态查询、MCP 授权回调。它们都在鉴权之前，
-  // 各自的安全边界写在各自的注释里。
+  // Public entrypoints before auth: login, session check, and MCP OAuth loopback callback.
   registerPublicAuthRoutes(app, authOptions);
 
-  // MCP 授权的回环回调：浏览器带 `code` 回来时没有 bearer token，所以这条
-  // 路由必须在鉴权之前。它只按 `state` 找回流程，不放宽任何别的路由。
-  // 见 docs/adr/0003。
+  // MCP authorization loopback callback carries no bearer token; see docs/adr/0003.
   app.get("/api/mcp/oauth/callback", async (c) => {
-    const result = await handleMcpAuthorizationCallback({
+    const result = await runtime.mcpHost.handleAuthorizationCallback({
       code: c.req.query("code"),
       state: c.req.query("state"),
       issuer: c.req.query("iss"),
@@ -160,29 +145,26 @@ export const createApp = ({
     return c.html(renderMcpAuthorizationPage(result), result.ok ? 200 : 400);
   });
 
-  // 鉴权排在日志之后：被拒的请求也要进访问日志。排在 oRPC 之前：没有任何
-  // 路由能绕过它。只覆盖 `/api/*`：文档和静态资源必须在浏览器拿到登录态之前
-  // 就能加载，否则连登录页都打不开。
+  // Auth covers `/api/*` only so static assets and sign-in pages load unauthenticated.
   app.use("/api/*", requireAuth);
 
-  // 工作区文件的字节通道：`<img src>` 和下载都要一条普通 GET，而 RPC 只走
-  // JSON。放在 oRPC 兜底之前，这类请求不必先经过一次 handler 匹配。
+  // Workspace byte channel sits before the RPC fallback.
   app.get("/api/workspace/file", (c) =>
-    serveWorkspaceFile(c.req.raw, { resolveRoots: resolveSessionWorkspace })
+    serveWorkspaceFile(c.req.raw, {
+      resolveRoots: runtime.resolveSessionWorkspace,
+    })
   );
 
   // The owner's asset channel: bytes for `<img src>` and uploads for a form. A Bot
   // avatar is its first caller. It sits before the RPC fallback too, so neither goes
   // through a handler match first.
-  registerAssetRoutes(app);
+  registerAssetRoutes(app, { bots: runtime.botRepo, paths: runtime.paths });
   // Stored attachments: one address per immutable object, so no version redirect.
-  registerAttachmentRoutes(app);
+  registerAttachmentRoutes(app, { paths: runtime.paths });
 
   registerPrivateAuthRoutes(app, authOptions);
 
-  // 没有 CORS 中间件：页面永远和 API 同源（server 托管产物，开发期由 Vite
-  // 代理），跨源读取本来就不该被允许。登录态是 cookie，浏览器会自动带上，
-  // 所以 `authenticate` 对 cookie 请求检查 `Origin` 和 `Sec-Fetch-Site`。
+  // Same-origin serving removes the need for CORS; cookie requests enforce Origin/Sec-Fetch-Site.
   app.use("/*", async (c, next) => {
     const context = await createContext({
       requestId: c.var.requestId,
@@ -212,11 +194,7 @@ export const createApp = ({
     await next();
   });
 
-  /**
-   * 就绪探针：桌面壳在 attach 前用它确认 origin 上确实跑着一个 Aify Zero
-   * API，而不是别的进程占用了端口。探针和其他路由一样需要凭据，否则占端口
-   * 的进程可以骗桌面端 attach 并拿到转发时注入的令牌。
-   */
+  /** Authenticated readiness probe consumed by the desktop shell before attaching. */
   app.get("/health", requireAuth, (c) =>
     c.json({ ok: true, pid: process.pid, uptime: process.uptime() })
   );

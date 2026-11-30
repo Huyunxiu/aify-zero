@@ -1,72 +1,67 @@
 import { timeZoneOrHost } from "@workspace/agent";
+import type { BotMcpConfig } from "@workspace/agent-client";
+import type z from "zod";
 
-import { publicProcedure } from "../../index";
-import { dropStaleMcpCredentials } from "../../mcp/credentials-cleanup";
-import { mcpAuthorizationFlows } from "../../mcp/oauth";
-import { getMcpManager } from "../../mcp/registry";
-import {
-  assertUniqueMcpAcrossGlobalAndBots,
-  parseBotMcpConfig,
-} from "../../mcp/validate";
-import { listActiveBots } from "../bot/bot.repository";
-import {
-  createDict,
-  findDictByCode,
-  updateDict,
-} from "../dict/dict.repository";
+import type { McpHost } from "../../mcp/host";
+import type { DictRepository } from "../dict/dict.repository";
+import { providerKey } from "./provider-key";
 import { normalizeUserSettings } from "./settings.normalize";
-import {
-  updateUserSettingsSchema,
-  USER_SETTINGS_DEFAULTS,
-} from "./settings.schema";
+import { USER_SETTINGS_DEFAULTS } from "./settings.schema";
 import type {
   ConfiguredModel,
   ModelRef,
   UserSettings,
+  updateUserSettingsSchema,
 } from "./settings.schema";
 
 const USER_SETTINGS_CODE = "user.settings";
 const USER_SETTINGS_NAME = "User Settings";
 
-/**
- * Ensure the user.settings dict entry exists, creating it with defaults if not.
- *
- * 存下来的内容一律过一遍 schema：新增字段的默认值只在这里补齐，读到的设置
- * 因此总是完整的一份，调用方不用到处写 `?? []`。
- */
-async function ensureUserSettings(): Promise<UserSettings> {
-  const existing = await findDictByCode(USER_SETTINGS_CODE);
-  if (existing) {
-    // 旧版本写下的设置缺字段，用默认值补齐、再按当前形状收敛，才交给调用方。
-    return normalizeUserSettings(existing.content, USER_SETTINGS_DEFAULTS);
-  }
+export type UpdateUserSettingsInput = z.infer<typeof updateUserSettingsSchema>;
 
-  await createDict({
-    code: USER_SETTINGS_CODE,
-    name: USER_SETTINGS_NAME,
-    content: USER_SETTINGS_DEFAULTS,
-  });
-  return USER_SETTINGS_DEFAULTS;
-}
+/** Create a user settings service bound to explicit repositories and the MCP host. */
+export function createSettingsService(deps: {
+  readonly dict: DictRepository;
+  readonly listBotMcpScopes: () => Promise<readonly BotMcpConfig[]>;
+  readonly mcpHost: McpHost;
+}) {
+  /**
+   * Ensure the user.settings dict entry exists, creating it with defaults if not.
+   *
+   * Stored settings always pass through the schema so newly added defaults are
+   * populated in one place.
+   */
+  const ensureUserSettings = async (): Promise<UserSettings> => {
+    const existing = await deps.dict.findByCode(USER_SETTINGS_CODE);
+    if (existing) {
+      return normalizeUserSettings(existing.content, USER_SETTINGS_DEFAULTS);
+    }
 
-/** Persist updated settings back to the dict store. */
-async function saveUserSettings(settings: UserSettings): Promise<UserSettings> {
-  const parsed = normalizeUserSettings(settings, USER_SETTINGS_DEFAULTS);
-  await updateDict(USER_SETTINGS_CODE, { content: parsed });
-  return parsed;
-}
+    await deps.dict.create({
+      code: USER_SETTINGS_CODE,
+      name: USER_SETTINGS_NAME,
+      content: USER_SETTINGS_DEFAULTS,
+    });
+    return USER_SETTINGS_DEFAULTS;
+  };
 
-// ── User Settings routes ─────────────────────────────────────────────────────
+  /** Persist updated settings back to the dict store. */
+  const saveUserSettings = async (
+    settings: UserSettings
+  ): Promise<UserSettings> => {
+    const parsed = normalizeUserSettings(settings, USER_SETTINGS_DEFAULTS);
+    await deps.dict.update(USER_SETTINGS_CODE, { content: parsed });
+    return parsed;
+  };
 
-export const getUserSettingsRoute = publicProcedure.handler(
-  async () => await ensureUserSettings()
-);
+  const getUserSettings = async (): Promise<UserSettings> =>
+    await ensureUserSettings();
 
-export const updateUserSettingsRoute = publicProcedure
-  .input(updateUserSettingsSchema)
-  .handler(async ({ input }) => {
+  const updateUserSettings = async (
+    input: UpdateUserSettingsInput
+  ): Promise<UserSettings> => {
     const current = await ensureUserSettings();
-    // 显式的 undefined 也算「没提交」，别用它覆盖已存的值。
+    // Ignore explicit undefined fields so partial patches never clear saved values.
     const patch = Object.fromEntries(
       Object.entries(input).filter(([, value]) => value !== undefined)
     );
@@ -75,63 +70,48 @@ export const updateUserSettingsRoute = publicProcedure
     const touchedMcp = input.mcpServers !== undefined;
     if (touchedMcp) {
       // Check uniqueness across globals and every active Bot when global MCP servers change.
-      const activeRows = await listActiveBots();
-      const bots = activeRows.map((row) => ({
-        id: row.id,
-        mcp: parseBotMcpConfig(row.mcp),
-      }));
-      assertUniqueMcpAcrossGlobalAndBots({
+      deps.mcpHost.assertUnique({
         globalServers: merged.mcpServers,
-        bots,
+        bots: await deps.listBotMcpScopes(),
       });
+
+      // Reconcile before the save: stored tokens and connections must never describe
+      // the old configuration while the new one is already persisted.
+      await deps.mcpHost.reconcile(current.mcpServers, merged.mcpServers);
     }
 
-    const saved = await saveUserSettings(merged);
+    return await saveUserSettings(merged);
+  };
 
-    if (touchedMcp) {
-      // 地址或授权方式变了的服务器，旧令牌已经对不上新配置，先清掉。
-      const dropped = await dropStaleMcpCredentials(
-        current.mcpServers,
-        saved.mcpServers
-      );
-      for (const id of dropped) {
-        mcpAuthorizationFlows.forget(id);
-      }
+  /** Resolve the effective IANA Time Zone: configured setting first, otherwise host time zone. */
+  const resolveTimeZone = async (): Promise<string> => {
+    const settings = await ensureUserSettings();
+    return timeZoneOrHost(settings.timeZone);
+  };
 
-      // 只打标记：正在跑的回合还用着旧连接，下一次装配才重建。
-      getMcpManager().invalidate();
+  /** Find an active configured Model together with its active Provider. */
+  const findConfiguredModel = async (
+    ref: ModelRef
+  ): Promise<ConfiguredModel | undefined> => {
+    const settings = await ensureUserSettings();
+    const provider = settings.providers.find(
+      (entry) => entry.id === ref.providerId
+    );
+    const model = provider?.models.find((entry) => entry.id === ref.modelId);
+    if (!provider?.active || !model?.active) {
+      return undefined;
     }
+    // Validate that the Provider Key resolves now so missing env vars fail before queueing a run.
+    void providerKey(provider);
+    return { ref, provider, model };
+  };
 
-    return saved;
-  });
-
-/** The user's settings, created with defaults on first read. */
-export async function getUserSettings(): Promise<UserSettings> {
-  return await ensureUserSettings();
+  return {
+    getUserSettings,
+    updateUserSettings,
+    resolveTimeZone,
+    findConfiguredModel,
+  };
 }
 
-/**
- * 日历规则缺省使用的时区：设置里写了就用写的，没写就跟随宿主。
- *
- * 宿主时区在脑子里存着是错的：服务器可能跑在 UTC，而用户不在 UTC。
- */
-export async function resolveTimeZone(): Promise<string> {
-  const settings = await ensureUserSettings();
-  return timeZoneOrHost(settings.timeZone);
-}
-
-/** 按引用找出一个已配置的模型，连同它所属的供应商。 */
-export async function findConfiguredModel(
-  ref: ModelRef
-): Promise<ConfiguredModel | undefined> {
-  const settings = await ensureUserSettings();
-  const provider = settings.providers.find(
-    (entry) => entry.id === ref.providerId
-  );
-  const model = provider?.models.find((entry) => entry.id === ref.modelId);
-  // 关掉的供应商或模型不能被调用：界面不显示它们，服务端也要拒绝。
-  if (!provider?.active || !model?.active) {
-    return undefined;
-  }
-  return { ref, provider, model };
-}
+export type SettingsService = ReturnType<typeof createSettingsService>;

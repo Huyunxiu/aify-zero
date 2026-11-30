@@ -12,7 +12,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "../components/dropdown-menu";
-import { PromptInputButton } from "./prompt-input";
+import { ComposerButton } from "./composer";
 
 /** One mark for each posture, so the toolbar reads at a glance and each row repeats it. */
 const POLICY_ICONS: Record<ApprovalPolicy, LucideIcon> = {
@@ -45,7 +45,7 @@ export function ApprovalPolicySelect({
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<PromptInputButton />}>
+      <DropdownMenuTrigger render={<ComposerButton />}>
         <CurrentIcon className="size-4" />
         <span>{t(`approvalPolicy.values.${approvalPolicy}`)}</span>
       </DropdownMenuTrigger>
