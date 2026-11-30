@@ -9,9 +9,9 @@ import {
   ComboboxEmpty,
   ComboboxInput,
   ComboboxItem,
-  ComboboxList,
   ComboboxTrigger,
 } from "../components/combobox";
+import { ComboboxScrollArea } from "../components/combobox-scroll-area";
 import { cn } from "../lib/utils";
 import { ComposerButton } from "./composer";
 
@@ -115,15 +115,19 @@ export function ProjectSelect({
         <FolderIcon open={open} size={16} />
         <span className="min-w-0 truncate">{value.name}</span>
       </ComboboxTrigger>
-      <ComboboxContent className="w-72">
+      <ComboboxContent className="flex w-72 flex-col">
         {locked ? (
           <p className="border-b px-3 py-2 text-muted-foreground text-xs">
             {t("projects.locked")}
           </p>
         ) : null}
-        <ComboboxInput placeholder={t("projects.search")} showTrigger={false} />
+        <ComboboxInput
+          className="focus-within:border-input/30! focus-within:ring-0!"
+          placeholder={t("projects.search")}
+          showTrigger={false}
+        />
         <ComboboxEmpty>{t("projects.noResults")}</ComboboxEmpty>
-        <ComboboxList>
+        <ComboboxScrollArea>
           {(item: ProjectOption) => (
             <ComboboxItem
               disabled={locked}
@@ -137,7 +141,7 @@ export function ProjectSelect({
               </span>
             </ComboboxItem>
           )}
-        </ComboboxList>
+        </ComboboxScrollArea>
       </ComboboxContent>
     </Combobox>
   );

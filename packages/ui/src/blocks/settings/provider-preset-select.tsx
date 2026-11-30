@@ -7,9 +7,9 @@ import {
   ComboboxEmpty,
   ComboboxInput,
   ComboboxItem,
-  ComboboxList,
   ComboboxTrigger,
 } from "@workspace/ui/components/combobox";
+import { ComboboxScrollArea } from "@workspace/ui/components/combobox-scroll-area";
 import { cn } from "@workspace/ui/lib/utils";
 import { Pencil } from "lucide-react";
 import { useMemo } from "react";
@@ -97,13 +97,14 @@ export function ProviderPresetSelect(props: {
           {value.name}
         </span>
       </ComboboxTrigger>
-      <ComboboxContent className="w-(--anchor-width)">
+      <ComboboxContent className="flex w-(--anchor-width) flex-col">
         <ComboboxInput
+          className="focus-within:border-input/30! focus-within:ring-0!"
           placeholder={t("settings.provider.presetPlaceholder")}
           showTrigger={false}
         />
         <ComboboxEmpty>{t("settings.provider.noPresetMatches")}</ComboboxEmpty>
-        <ComboboxList>
+        <ComboboxScrollArea>
           {(item: PresetOption) => (
             <ComboboxItem key={item.id || "custom"} value={item}>
               <PresetMark icon={item.icon} name={item.name} />
@@ -117,7 +118,7 @@ export function ProviderPresetSelect(props: {
               </span>
             </ComboboxItem>
           )}
-        </ComboboxList>
+        </ComboboxScrollArea>
       </ComboboxContent>
     </Combobox>
   );

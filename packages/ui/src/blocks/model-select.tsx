@@ -1,21 +1,24 @@
 import { MODEL_EFFORT_LABELS, ModelEffort } from "@workspace/shared/constants";
 import type { ModelRef } from "@workspace/shared/model";
-import { ChevronLeftIcon, XIcon } from "lucide-react";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import type { ComponentRef } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Button } from "../components/button";
 import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandItem,
-  CommandList,
-  CommandSeparator,
-} from "../components/command";
-import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
-import { Slider } from "../components/slider";
+  Combobox,
+  ComboboxCollection,
+  ComboboxContent,
+  ComboboxEmpty,
+  ComboboxGroup,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxLabel,
+  ComboboxTrigger,
+} from "../components/combobox";
+import { ComboboxScrollArea } from "../components/combobox-scroll-area";
+import {
+  SegmentedControl,
+  SegmentedControlItem,
+} from "../components/segmented-control";
 import { sameModel } from "../lib/models";
 import type { ModelOption } from "../lib/models";
 import { ComposerButton } from "./composer";
@@ -30,6 +33,41 @@ export type ModelSelectProps = {
   onModelEffortChange: (effort: ModelEffort) => void;
 };
 
+/** One provider and the models it serves, in settings order. */
+type ProviderGroup = {
+  providerName: string;
+  items: ModelOption[];
+};
+
+/**
+ * Keeps a row when its name, its provider, or its model id holds the query.
+ *
+ * The id is searched too because a relay often keeps the maker's id while the
+ * display name is its own.
+ */
+function matchesQuery(option: ModelOption, query: string): boolean {
+  const needle = query.trim().toLowerCase();
+  if (needle.length === 0) {
+    return true;
+  }
+  return (
+    option.name.toLowerCase().includes(needle) ||
+    option.providerName.toLowerCase().includes(needle) ||
+    option.ref.modelId.toLowerCase().includes(needle)
+  );
+}
+
+/**
+ * The model picker of the composer.
+ *
+ * It reads as one control with two values: the model, and the effort that model
+ * takes. The search sits inside the popup, so the trigger stays a small toolbar
+ * button and a long list stays filterable by typing. The effort is the last row
+ * of that popup, so both values are one click from the open.
+ *
+ * A pick commits at once and closes the popup. There is no Apply button: the
+ * trigger already shows the result.
+ */
 export function ModelSelect({
   models,
   model,
@@ -39,165 +77,168 @@ export function ModelSelect({
 }: ModelSelectProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const [effortClose, setEffortClose] = useState(false);
-  const [effort, setEffor] = useState(modelEffort);
-  const commandRef = useRef<ComponentRef<typeof Command>>(null);
+  const [query, setQuery] = useState("");
 
-  // 选择器按供应商分组：同一家的模型排在一起。
-  const providerEntries = useMemo(() => {
-    const groups = new Map<string, ModelOption[]>();
+  // A provider's models sit together: one group per provider, in list order.
+  const groups = useMemo<ProviderGroup[]>(() => {
+    const byProvider = new Map<string, ModelOption[]>();
     for (const option of models) {
-      const group = groups.get(option.providerName);
+      const group = byProvider.get(option.providerName);
       if (group) {
         group.push(option);
       } else {
-        groups.set(option.providerName, [option]);
+        byProvider.set(option.providerName, [option]);
       }
     }
-    return [...groups.entries()];
+    return [...byProvider].map(([providerName, items]) => ({
+      providerName,
+      items,
+    }));
   }, [models]);
 
-  const selectedModel = useMemo(
+  const picked = useMemo(
     () => models.find((option) => sameModel(option.ref, model)),
     [models, model]
   );
 
-  // 不支持推理的模型没有档位可选，直接选完即关。
-  const canPickEffort = selectedModel?.reasoning ?? false;
+  // A model without reasoning has no effort to pick, so the row is not drawn.
+  const showsEffort = picked?.reasoning ?? false;
 
-  // The popover's default focus lands on its container (cmdk's root is
-  // tabIndex=-1, not tabbable), so cmdk's internal keydown handler would
-  // never see arrow/enter keys. Focus the root whenever the list is shown.
-  useEffect(() => {
-    if (open && (!selectedModel || effortClose || !canPickEffort)) {
-      commandRef.current?.focus();
+  const pickModel = (option: ModelOption) => {
+    onModelChange(option.ref);
+    setOpen(false);
+  };
+
+  const pickEffort = (next: ModelEffort) => {
+    if (next !== modelEffort) {
+      onModelEffortChange(next);
     }
-  }, [open, effortClose, selectedModel, canPickEffort]);
+    setOpen(false);
+  };
 
   return (
-    <Popover
-      open={open}
-      onOpenChange={(val) => {
-        setOpen(val);
-        if (val) {
-          setEffortClose(false);
-          setEffor(modelEffort);
+    <Combobox<ModelOption, false, ModelOption>
+      autoHighlight
+      filter={matchesQuery}
+      isItemEqualToValue={(left, right) => sameModel(left.ref, right.ref)}
+      itemToStringLabel={(option) => option.name}
+      items={groups}
+      onInputValueChange={setQuery}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) {
+          setQuery("");
         }
       }}
+      onValueChange={(option) => {
+        if (option) {
+          pickModel(option);
+        }
+      }}
+      open={open}
+      value={picked ?? null}
     >
-      <PopoverTrigger className="w-fit" render={<div />} nativeButton={false}>
-        <ComposerButton>
-          {selectedModel ? (
+      <ComboboxTrigger
+        render={<ComposerButton className="max-w-56" size="sm" />}
+        showChevron={false}
+      >
+        {picked ? (
+          <>
             <ModelLogo
-              model={selectedModel.name}
-              providerIcon={providerKeyFor(selectedModel.providerName)}
+              model={picked.name}
+              providerIcon={providerKeyFor(picked.providerName)}
             />
-          ) : (
-            <span>{t("settings.provider.selectModel")}</span>
-          )}
-          {selectedModel ? <span>{selectedModel.name}</span> : null}
-          {selectedModel && canPickEffort ? (
-            <span className="text-muted-foreground">
-              {t(`modelEffort.values.${modelEffort}`)}
-            </span>
-          ) : null}
-        </ComposerButton>
-      </PopoverTrigger>
-      <PopoverContent align="center" className="p-0">
-        {selectedModel && !effortClose && canPickEffort ? (
-          <div className="flex flex-col gap-2 p-2">
-            <div className="flex justify-between">
-              <div className="flex">
-                <ComposerButton
-                  className="px-1"
-                  onClick={() => setEffortClose(true)}
-                >
-                  <ChevronLeftIcon className="pointer-events-none size-4 text-muted-foreground" />
-                  <ModelLogo
-                    model={selectedModel.name}
-                    providerIcon={providerKeyFor(selectedModel.providerName)}
-                  />
-                  <span>{selectedModel.name}</span>
-                </ComposerButton>
-              </div>
-              <div>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  onClick={() => setOpen(false)}
-                >
-                  <XIcon />
-                </Button>
-              </div>
-            </div>
-            <Slider
-              label={t("modelEffort.effort")}
-              value={MODEL_EFFORT_LABELS.indexOf(effort) || 0}
-              onChange={(v) => {
-                if (typeof v === "number") {
-                  setEffor(MODEL_EFFORT_LABELS[v] ?? ModelEffort.Default);
-                }
-              }}
-              min={0}
-              max={MODEL_EFFORT_LABELS.length - 1}
-              formatValue={(v) =>
-                t(
-                  `modelEffort.values.${
-                    MODEL_EFFORT_LABELS[v] ?? ModelEffort.Default
-                  }`
-                )
-              }
-            />
-            <div>
-              <Button
-                className="w-full"
-                variant="secondary"
-                onClick={() => {
-                  if (effort) {
-                    onModelEffortChange(effort);
-                    setOpen(false);
-                  }
-                }}
-              >
-                {t("modelEffort.apply")}
-              </Button>
-            </div>
-          </div>
+            <span className="truncate">{picked.name}</span>
+            {showsEffort ? (
+              <span className="text-muted-foreground">
+                {t(`modelEffort.values.${modelEffort}`)}
+              </span>
+            ) : null}
+          </>
         ) : (
-          <Command ref={commandRef} className="p-0">
-            <CommandList>
-              <CommandEmpty>{t("settings.provider.noModels")}</CommandEmpty>
-              {providerEntries.map(([providerName, providerModels], index) => (
-                <Fragment key={providerName}>
-                  <CommandGroup heading={providerName}>
-                    {providerModels.map((option) => (
-                      <CommandItem
-                        key={`${option.ref.providerId}/${option.ref.modelId}`}
-                        value={`${option.ref.providerId}/${option.ref.modelId}`}
-                        onSelect={() => {
-                          setEffortClose(false);
-                          setEffor(modelEffort);
-                          onModelChange(option.ref);
-                          if (!option.reasoning) {
-                            setOpen(false);
-                          }
-                        }}
-                      >
-                        <ModelLogo
-                          model={option.name}
-                          providerIcon={providerKeyFor(providerName)}
-                        />
-                        <span>{option.name}</span>
-                      </CommandItem>
-                    ))}
-                  </CommandGroup>
-                  {index < providerEntries.length - 1 && <CommandSeparator />}
-                </Fragment>
-              ))}
-            </CommandList>
-          </Command>
+          <span>{t("settings.provider.selectModel")}</span>
         )}
-      </PopoverContent>
-    </Popover>
+      </ComboboxTrigger>
+
+      <ComboboxContent align="start" className="flex w-88 flex-col">
+        <ComboboxInput
+          className="focus-within:border-input/30! focus-within:ring-0!"
+          placeholder={t("modelSelect.search")}
+          showTrigger={false}
+        />
+        <ComboboxEmpty>
+          {query.trim().length > 0
+            ? t("settings.provider.noMatches")
+            : t("settings.provider.noModels")}
+        </ComboboxEmpty>
+        <ComboboxScrollArea maxHeight="max-h-80" stickyHeader>
+          {(group: ProviderGroup) => (
+            <ComboboxGroup items={group.items} key={group.providerName}>
+              <ComboboxLabel className="sticky top-0 z-1 bg-popover">
+                {group.providerName}
+              </ComboboxLabel>
+              <ComboboxCollection>
+                {(option: ModelOption) => (
+                  <ComboboxItem
+                    key={`${option.ref.providerId}/${option.ref.modelId}`}
+                    value={option}
+                  >
+                    <ModelLogo
+                      model={option.name}
+                      providerIcon={providerKeyFor(option.providerName)}
+                    />
+                    <span className="truncate">{option.name}</span>
+                  </ComboboxItem>
+                )}
+              </ComboboxCollection>
+            </ComboboxGroup>
+          )}
+        </ComboboxScrollArea>
+        {showsEffort ? (
+          <EffortRow effort={modelEffort} onPick={pickEffort} />
+        ) : null}
+      </ComboboxContent>
+    </Combobox>
+  );
+}
+
+/**
+ * The effort row: every value at once, one click away, under the list it
+ * belongs to.
+ *
+ * A segmented control, not a slider: six fixed values with no in-between have
+ * nothing to drag along.
+ */
+function EffortRow({
+  effort,
+  onPick,
+}: {
+  effort: ModelEffort;
+  onPick: (effort: ModelEffort) => void;
+}) {
+  const { t } = useTranslation();
+
+  return (
+    <div className="flex shrink-0 flex-col gap-1.5 border-t p-2">
+      <span className="text-muted-foreground text-xs">
+        {t("modelEffort.effort")}
+      </span>
+      <SegmentedControl
+        className="w-full [&>[data-slot=segmented-control-indicator]]:shadow-none [&>button]:min-w-0 [&>button]:flex-1"
+        size="sm"
+      >
+        {MODEL_EFFORT_LABELS.map((value) => (
+          <SegmentedControlItem
+            aria-pressed={value === effort}
+            className="min-w-0 overflow-hidden px-1! text-ellipsis text-xs sm:text-xs"
+            data-checked={value === effort ? "" : undefined}
+            key={value}
+            onClick={() => onPick(value)}
+          >
+            {t(`modelEffort.values.${value}`)}
+          </SegmentedControlItem>
+        ))}
+      </SegmentedControl>
+    </div>
   );
 }

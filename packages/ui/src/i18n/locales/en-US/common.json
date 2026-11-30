@@ -189,6 +189,10 @@
       "ultra": "Ultra"
     }
   },
+  "modelSelect": {
+    "search": "Search models...",
+    "back": "Back to models"
+  },
   "modelCapability": {
     "reasoning": "Reasoning",
     "input": "Input modalities",
