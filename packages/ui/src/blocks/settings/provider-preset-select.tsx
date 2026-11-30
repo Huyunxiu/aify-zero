@@ -10,6 +10,7 @@ import {
   ComboboxList,
   ComboboxTrigger,
 } from "@workspace/ui/components/combobox";
+import { ScrollArea } from "@workspace/ui/components/scroll-area";
 import { cn } from "@workspace/ui/lib/utils";
 import { Pencil } from "lucide-react";
 import { useMemo } from "react";
@@ -97,27 +98,33 @@ export function ProviderPresetSelect(props: {
           {value.name}
         </span>
       </ComboboxTrigger>
-      <ComboboxContent className="w-(--anchor-width)">
+      <ComboboxContent className="flex w-(--anchor-width) flex-col">
         <ComboboxInput
+          className="focus-within:border-input/30! focus-within:ring-0!"
           placeholder={t("settings.provider.presetPlaceholder")}
           showTrigger={false}
         />
         <ComboboxEmpty>{t("settings.provider.noPresetMatches")}</ComboboxEmpty>
-        <ComboboxList>
-          {(item: PresetOption) => (
-            <ComboboxItem key={item.id || "custom"} value={item}>
-              <PresetMark icon={item.icon} name={item.name} />
-              <span
-                className={cn(
-                  "truncate",
-                  item.id === CUSTOM_ID && "text-muted-foreground"
-                )}
-              >
-                {item.name}
-              </span>
-            </ComboboxItem>
-          )}
-        </ComboboxList>
+        <ScrollArea
+          className="min-h-0 flex-1"
+          viewportClassName="scroll-fade scroll-pt-10 scroll-pb-10 max-h-72"
+        >
+          <ComboboxList className="max-h-none overflow-visible">
+            {(item: PresetOption) => (
+              <ComboboxItem key={item.id || "custom"} value={item}>
+                <PresetMark icon={item.icon} name={item.name} />
+                <span
+                  className={cn(
+                    "truncate",
+                    item.id === CUSTOM_ID && "text-muted-foreground"
+                  )}
+                >
+                  {item.name}
+                </span>
+              </ComboboxItem>
+            )}
+          </ComboboxList>
+        </ScrollArea>
       </ComboboxContent>
     </Combobox>
   );
