@@ -387,7 +387,7 @@ describe("deleting a session", () => {
     // 跟着会话一起清：这些都是「将来还会发生的事」。
     const purged = new Set(["inbox_item", "outbox_item", "timer"]);
     // 留着：会话记录本身，回收站要恢复的就是它。
-    const kept = new Set(["turn", "step"]);
+    const kept = new Set(["turn", "session_event"]);
 
     expect(new Set(sessionScoped)).toStrictEqual(new Set([...purged, ...kept]));
   });

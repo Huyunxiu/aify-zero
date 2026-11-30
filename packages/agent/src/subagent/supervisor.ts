@@ -1,5 +1,6 @@
 import type { AgentTurn } from "@workspace/agent-client";
 import { USER_MESSAGE_INBOX_KIND } from "@workspace/agent-client";
+import { getErrorMessage } from "@workspace/shared/errors";
 import { logger } from "@workspace/shared/logger";
 
 import { AgentSession } from "../agent-session";
@@ -535,6 +536,21 @@ export class SubagentSupervisor {
         if (run !== undefined) {
           await this.#registry.finishRun(run);
         }
+        try {
+          await this.#store.endRun({
+            sessionId: child.sessionId,
+            runId: child.sessionId,
+            outcome:
+              status === "error"
+                ? "failed"
+                : status === "canceled" || status === "timed-out"
+                  ? "canceled"
+                  : "done",
+            at: Date.now(),
+          });
+        } catch (error) {
+          this.#warn("[subagent] failed to record the run end", error);
+        }
         await this.#store.clearActiveStream(
           child.sessionId,
           child.sessionId,
@@ -617,10 +633,20 @@ export class SubagentSupervisor {
       sessionId,
       turns: base,
       store: this.#store,
+      isCurrentRun: (streamId) => {
+        const live = this.#registry.liveRun(sessionId);
+        return live === undefined || live.streamId === streamId;
+      },
     });
 
     // Record activeStreamId before starting the stream so a fast completion
     // can find and clear its own marker on finish.
+    await this.#store.startRun({
+      sessionId,
+      runId: sessionId,
+      trigger: "subagent",
+      at: Date.now(),
+    });
     await this.#store.setActiveStream(sessionId, sessionId, {
       recordActivity: true,
     });
@@ -661,6 +687,13 @@ export class SubagentSupervisor {
       await childAgent.dispose();
 
       try {
+        await this.#store.endRun({
+          sessionId,
+          runId: sessionId,
+          outcome: "failed",
+          at: Date.now(),
+          failure: getErrorMessage(error),
+        });
         await this.#store.clearActiveStream(sessionId, sessionId, "error", {
           recordActivity: true,
         });

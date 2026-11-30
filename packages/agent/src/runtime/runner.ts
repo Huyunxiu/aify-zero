@@ -7,6 +7,8 @@ import {
 } from "@workspace/agent-client";
 import type {
   AgentTurn,
+  RunResume,
+  RunTrigger,
   AgentUserTurn,
   ApprovalPolicy,
   InboxItem,
@@ -34,7 +36,7 @@ import { hasVisibleText } from "../outbox/text";
 import type { OutboxRecorder } from "../outbox/types";
 import { SessionEventRegistry } from "../session-events";
 import type { RunHandle } from "../session-events";
-import type { SessionEndStatus, TurnWrite } from "../storage";
+import type { SessionEndStatus, TurnRecord, TurnWrite } from "../storage";
 import { recoverInterruptedRuns } from "../storage/recovery";
 import type { RecoveryOutcome } from "../storage/recovery";
 import { SubagentSupervisor } from "../subagent/supervisor";
@@ -56,6 +58,33 @@ import type {
   StartedRun,
   StopOptions,
 } from "./types";
+
+/**
+ * The tool call an approval belongs to.
+ *
+ * The approval's own id names the question; the tool call id names the thing the
+ * model asked to run, and a person's decision is recorded against that.
+ */
+function toolCallIdOfApproval(
+  turns: readonly AgentTurn<AgentToolSet>[],
+  approvalId: string
+): string | undefined {
+  for (const turn of turns) {
+    for (const step of turn.content) {
+      for (const part of step.content as readonly {
+        type?: string;
+        toolCallId?: string;
+        approval?: { id?: string };
+      }[]) {
+        if (part.approval?.id === approvalId) {
+          return part.toolCallId;
+        }
+      }
+    }
+  }
+
+  return undefined;
+}
 
 export type AgentRunnerOptions = {
   store: AgentRunnerStore;
@@ -389,9 +418,10 @@ export class AgentRunner {
 
     this.#assertIdle(input.sessionId);
 
-    const previousMessages = await this.#store.getBranchTurns(input.sessionId, {
-      activeStreamId: sessionRow.activeStreamId ?? undefined,
-    });
+    const previousMessages = await this.#modelTurns(
+      input.sessionId,
+      sessionRow.activeStreamId ?? undefined
+    );
     const session = new AgentSession({
       turns: AgentSession.toAgentTurns(previousMessages),
     });
@@ -418,6 +448,25 @@ export class AgentRunner {
       ...(input.effort === undefined ? {} : { modelEffort: input.effort }),
     });
 
+    const [firstApproval] = input.approvals;
+    const decisions = input.approvals.map((approval) => ({
+      callId:
+        toolCallIdOfApproval(session.turns, approval.approvalId) ??
+        approval.approvalId,
+      decision: approval.approved ? ("approved" as const) : ("denied" as const),
+    }));
+
+    // One click is one action, even when it answers several calls of one step.
+    if (decisions.length > 0 && firstApproval !== undefined) {
+      await this.#store.appendAction({
+        sessionId: input.sessionId,
+        action: { kind: "approve", decisions },
+        at: Date.now(),
+        turnId: firstApproval.turnId,
+        stepId: firstApproval.stepId,
+      });
+    }
+
     const started = await this.#startRun({
       sessionId: input.sessionId,
       turns: session.turns,
@@ -425,6 +474,16 @@ export class AgentRunner {
       // An approval answer continues the session that asked, so it keeps that session's policy.
       approvalPolicy: sessionRow.approvalPolicy,
       botId: sessionRow.botId,
+      trigger: "approval",
+      ...(firstApproval === undefined
+        ? {}
+        : {
+            resume: {
+              turnId: firstApproval.turnId,
+              stepId: firstApproval.stepId,
+              callIds: decisions.map((decision) => decision.callId),
+            },
+          }),
       ...(input.effort === undefined ? {} : { effort: input.effort }),
       ...(sessionRow.projectId === null
         ? {}
@@ -559,7 +618,7 @@ export class AgentRunner {
       });
     }
 
-    const branch = await this.#store.getBranchTurns(sessionId);
+    const branch = await this.#modelTurns(sessionId);
     const turns = AgentSession.toAgentTurns(branch);
     if (
       findTurnWithoutToolResult(turns) !== null ||
@@ -582,6 +641,12 @@ export class AgentRunner {
     });
 
     const activeStreamId = generateSessionId();
+    await this.#store.startRun({
+      sessionId,
+      runId: activeStreamId,
+      trigger: "compaction",
+      at: Date.now(),
+    });
     // Write `activeStreamId` before starting the stream so a fast `onFinish`
     // compare-and-clear still matches this run.
     const previousStatus =
@@ -606,6 +671,11 @@ export class AgentRunner {
           if (run !== undefined) {
             await this.#events.finishRun(run);
           }
+          await this.#recordRunEnd({
+            sessionId,
+            runId: activeStreamId,
+            outcome: "done",
+          });
           await this.#store.clearActiveStream(
             sessionId,
             activeStreamId,
@@ -617,6 +687,12 @@ export class AgentRunner {
       });
     } catch (error) {
       registration.cancel();
+      await this.#recordRunEnd({
+        sessionId,
+        runId: activeStreamId,
+        outcome: "failed",
+        failure: getErrorMessage(error),
+      });
       await this.#store.clearActiveStream(
         sessionId,
         activeStreamId,
@@ -700,6 +776,45 @@ export class AgentRunner {
     this.#runs.clear();
   }
 
+  /**
+   * Record a run's end, and keep the run's settlement from depending on it.
+   *
+   * The marker must clear even when the record cannot be written: a session
+   * stuck in `running` is worse than a missing fact, and the next start
+   * reports the unpaired run.
+   */
+  async #recordRunEnd(input: {
+    sessionId: string;
+    runId: string;
+    outcome: "done" | "failed" | "canceled" | "superseded";
+    failure?: string;
+  }): Promise<void> {
+    try {
+      await this.#store.endRun({ ...input, at: Date.now() });
+    } catch (error) {
+      this.#logger.warn("[runner] failed to record the run end", error);
+    }
+  }
+
+  /**
+   * The branch a model-history read needs.
+   *
+   * The last compaction names the earliest turn the projection keeps, so a long
+   * session does not read its whole history to answer one step. The projection
+   * still owns the checkpoint; this method only bounds the read.
+   */
+  async #modelTurns(
+    sessionId: string,
+    activeStreamId?: string
+  ): Promise<TurnRecord[]> {
+    const fromTurnId = await this.#store.modelHistoryStartTurnId(sessionId);
+
+    return await this.#store.getBranchTurns(sessionId, {
+      ...(activeStreamId === undefined ? {} : { activeStreamId }),
+      ...(fromTurnId === undefined ? {} : { fromTurnId }),
+    });
+  }
+
   /** Live (non-done) run for a session, or undefined when idle. */
   #liveRun(sessionId: string): RunHandle | undefined {
     return this.#events.liveRun(sessionId);
@@ -753,6 +868,12 @@ export class AgentRunner {
       subagentFactory: (owner) => this.#subagents.forParent(owner),
       notices: this.#notices,
       steering: this.steeringSignal(input.sessionId),
+      // The channel is the gate: a run that a newer one replaced must not write
+      // facts that no reader can see.
+      isCurrentRun: (streamId) => {
+        const live = this.#events.liveRun(input.sessionId);
+        return live === undefined || live.streamId === streamId;
+      },
       ...(this.#jobs === undefined ? {} : { jobs: this.#jobs }),
       ...(this.#timers === undefined ? {} : { timers: this.#timers }),
       ...(botId === undefined ? {} : { botId }),
@@ -789,9 +910,10 @@ export class AgentRunner {
 
     this.#assertIdle(sessionId);
 
-    const branch = await this.#store.getBranchTurns(sessionId, {
-      activeStreamId: session.activeStreamId ?? undefined,
-    });
+    const branch = await this.#modelTurns(
+      sessionId,
+      session.activeStreamId ?? undefined
+    );
 
     const effort =
       typeof latest.payload.modelEffort === "string"
@@ -822,6 +944,8 @@ export class AgentRunner {
     projectId?: string;
     claims?: readonly InboxClaim[];
     approvalPolicy: ApprovalPolicy;
+    trigger?: RunTrigger;
+    resume?: RunResume;
   }): Promise<StartedRun> {
     const { sessionId, turns, claims } = input;
     const { agent, model } = await this.#assembleAgent({
@@ -835,6 +959,17 @@ export class AgentRunner {
     });
 
     const activeStreamId = generateSessionId();
+
+    // The run's start lands before its events, so the timeline opens with it.
+    // The registry's gate keeps a superseded run out of the record; this run is
+    // the one that is current when it starts, so it records itself.
+    await this.#store.startRun({
+      sessionId,
+      runId: activeStreamId,
+      trigger: input.trigger ?? (claims === undefined ? "approval" : "inbox"),
+      at: Date.now(),
+      ...(input.resume === undefined ? {} : { resume: input.resume }),
+    });
 
     let settleRun!: (status: SessionEndStatus) => void;
     const settled = new Promise<SessionEndStatus>((resolve) => {
@@ -862,6 +997,16 @@ export class AgentRunner {
             if (run !== undefined) {
               await this.#events.finishRun(run);
             }
+            await this.#recordRunEnd({
+              sessionId,
+              runId: activeStreamId,
+              outcome:
+                status === "error"
+                  ? "failed"
+                  : status === "canceled" || status === "timed-out"
+                    ? "canceled"
+                    : "done",
+            });
             await this.#store.clearActiveStream(
               sessionId,
               activeStreamId,
@@ -876,6 +1021,12 @@ export class AgentRunner {
       });
     } catch (error) {
       registration.cancel();
+      await this.#recordRunEnd({
+        sessionId,
+        runId: activeStreamId,
+        outcome: "failed",
+        failure: getErrorMessage(error),
+      });
       await agent.dispose();
       throw error;
     }
@@ -884,6 +1035,7 @@ export class AgentRunner {
     const claimed = claimedTurnIds.map((id) =>
       (claims ?? []).find((claim) => claim.turn.id === id)
     );
+    const previous = this.#events.liveRun(sessionId);
     registration.resolve(
       this.#events.registerRun(
         activeStreamId,
@@ -899,6 +1051,16 @@ export class AgentRunner {
             }
       )
     );
+    // The run that was replaced cannot report its own end: the channel drops
+    // it at the gate. Its successor writes the end, so an unpaired start keeps
+    // exactly one meaning, a crash.
+    if (previous !== undefined && previous.streamId !== activeStreamId) {
+      await this.#recordRunEnd({
+        sessionId,
+        runId: previous.streamId,
+        outcome: "superseded",
+      });
+    }
     await this.#store.setActiveStream(sessionId, activeStreamId, {
       recordActivity: true,
     });
@@ -1090,7 +1252,29 @@ export class AgentRunner {
       this.#paused.set(sessionId, "error");
       // Notify subscribed clients that the run failed before a stream opened so
       // they leave the submitted state and show the failure.
-      this.#events.reportFailure(sessionId, getErrorMessage(error));
+      const streamId = this.#events.reportFailure(
+        sessionId,
+        getErrorMessage(error)
+      );
+      try {
+        await this.#store.startRun({
+          sessionId,
+          runId: streamId,
+          trigger: "host",
+          at: Date.now(),
+        });
+      } catch (recordError) {
+        this.#logger.warn(
+          "[runner] failed to record the failed run",
+          recordError
+        );
+      }
+      await this.#recordRunEnd({
+        sessionId,
+        runId: streamId,
+        outcome: "failed",
+        failure: getErrorMessage(error),
+      });
       return "failed";
     }
   }

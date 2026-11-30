@@ -1,4 +1,5 @@
 import type { AgentToolSet, AgentTurn } from "@workspace/agent-client";
+import { unrecordedRequestOf } from "@workspace/agent-client";
 import { describe, expect, test } from "vitest";
 
 import { findPendingQuestionnaire } from "../src/blocks/questionnaire";
@@ -20,7 +21,7 @@ const assistantTurn = (content: unknown[]): AgentTurn<AgentToolSet> =>
         content,
         createdAt: 1,
         id: "step-1",
-        model: "test-model",
+        request: unrecordedRequestOf("test-model"),
         status: "wait_review",
         type: "assistant",
       },

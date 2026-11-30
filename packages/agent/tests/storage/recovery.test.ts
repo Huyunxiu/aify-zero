@@ -8,7 +8,7 @@ import {
 } from "../../src/storage/recovery.js";
 import type { RecoveryStore } from "../../src/storage/recovery.js";
 import type { TurnRecord } from "../../src/storage/turn-record.js";
-import type { SessionRecord } from "../../src/storage/types.js";
+import type { OpenRun, SessionRecord } from "../../src/storage/types.js";
 import type { AgentToolSet } from "../../src/types.js";
 import {
   assistantStep,
@@ -51,6 +51,8 @@ const record = (
   parentId: null,
   status: content.status,
   detail: null,
+  runId: null,
+  summary: null,
   completedAt:
     content.completedAt === undefined ? null : new Date(content.completedAt),
   createdAt: new Date(content.createdAt),
@@ -72,6 +74,13 @@ const streamingTurn = (): AgentTurn<AgentToolSet> => {
 
 class FakeStore implements RecoveryStore {
   readonly updates: { id: string; turn: AgentTurn }[] = [];
+  readonly recoveries: {
+    sessionId: string;
+    runId: string;
+    reason: string;
+    settledTurnIds: string[];
+    at: number;
+  }[] = [];
   readonly clears: {
     sessionId: string;
     streamId: string;
@@ -82,6 +91,7 @@ class FakeStore implements RecoveryStore {
   private readonly options: {
     sessions: SessionRecord[];
     branch: TurnRecord[];
+    openRuns?: OpenRun[];
     failUpdate?: boolean;
     failPromote?: boolean;
   };
@@ -89,6 +99,7 @@ class FakeStore implements RecoveryStore {
   constructor(options: {
     sessions: SessionRecord[];
     branch: TurnRecord[];
+    openRuns?: OpenRun[];
     failUpdate?: boolean;
     failPromote?: boolean;
   }) {
@@ -101,6 +112,21 @@ class FakeStore implements RecoveryStore {
 
   getBranchTurns(): Promise<TurnRecord[]> {
     return Promise.resolve(this.options.branch);
+  }
+
+  listOpenRuns(): Promise<OpenRun[]> {
+    return Promise.resolve(this.options.openRuns ?? []);
+  }
+
+  appendRecovery(input: {
+    sessionId: string;
+    runId: string;
+    reason: string;
+    settledTurnIds: string[];
+    at: number;
+  }): Promise<void> {
+    this.recoveries.push(input);
+    return Promise.resolve();
   }
 
   updateTurn(_sessionId: string, id: string, turn: AgentTurn): Promise<number> {

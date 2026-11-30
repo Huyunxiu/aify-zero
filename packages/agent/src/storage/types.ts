@@ -3,6 +3,7 @@ import type {
   AgentTurn,
   ApprovalPolicy,
   InboxPayload,
+  TurnSummary,
 } from "@workspace/agent-client";
 
 import type { AgentToolSet } from "../types";
@@ -86,6 +87,22 @@ export type SessionWrite = {
   approvalPolicy?: ApprovalPolicy;
 };
 
+/** One entry of the turn list: the turn's place in the branch and its short form. */
+export type TurnSummaryEntry = {
+  id: string;
+  type: string;
+  parentId: string | null;
+  status: TurnStatus;
+  createdAt: Date;
+  summary: TurnSummary | null;
+};
+
+/** A run that started and has no recorded end. */
+export type OpenRun = {
+  runId: string;
+  startedAt: number;
+};
+
 export type TurnStatus =
   | "streaming"
   | "done"
@@ -102,6 +119,10 @@ export type TurnRow = {
   parentId: string | null;
   status: TurnStatus;
   detail: unknown;
+  /** The run that opened this turn, when a run did. */
+  runId: string | null;
+  /** The turn list's short form, reduced from this turn's own steps. */
+  summary: TurnSummary | null;
   completedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
@@ -115,6 +136,8 @@ export type TurnWrite = {
   type: string;
   metadata?: unknown;
   parentId?: string | null;
+  /** The run that opened this turn; absent when nothing ran it. */
+  runId?: string | null;
   createdAt: Date;
   content: AgentTurn<AgentToolSet>;
 };
@@ -143,6 +166,3 @@ export type StepWrite = {
   createdAt: Date;
   updatedAt: Date;
 };
-
-/** 一行 step；`rowId` 是物理自增主键。 */
-export type StepRow = StepWrite & { rowId: number };

@@ -1,5 +1,5 @@
 import { isSystemStepSource } from "@workspace/agent-client";
-import type { AgentTurn } from "@workspace/agent-client";
+import type { AgentTurn, ApprovalPolicy } from "@workspace/agent-client";
 import { logger } from "@workspace/shared/logger";
 import type { StepResultPerformance } from "ai";
 
@@ -12,6 +12,7 @@ import type {
 } from "../../hooks-manager";
 import { applyRuntimeSettingsPatches } from "../../hooks-manager";
 import type { ModelGateway } from "../../kernel/model-gateway";
+import { buildStepRequest } from "../../requests/store";
 import type { AgentStore } from "../../storage";
 import type { AgentToolSet } from "../../types";
 import { generateEventId, generateStepId } from "../../utils/id-util";
@@ -61,6 +62,10 @@ interface TitleDeps {
   readonly hooks: HooksManager;
   readonly turns: () => readonly AgentTurn<AgentToolSet>[];
   readonly abortSignal: () => AbortSignal | undefined;
+  /** The owning session's private directory, where request bodies are kept. */
+  readonly sessionDir: string;
+  /** The Approval Policy the run is acting under, read at the step. */
+  readonly approvalPolicy: () => ApprovalPolicy;
 }
 
 /**
@@ -84,6 +89,8 @@ export class TitleExtension extends Extension {
       hooks: api.use(Capabilities.hooks),
       turns: () => transcript.turns(),
       abortSignal,
+      sessionDir: api.agent.sessionDir,
+      approvalPolicy: api.use(Capabilities.approvalPolicy),
     };
 
     api.on("turn_created", (event) => {
@@ -133,12 +140,19 @@ export class TitleExtension extends Extension {
         stepStart
       );
       stepEvent.model = stepModel;
+      const request = await buildStepRequest({
+        sessionDir: deps.sessionDir,
+        model: stepModel,
+        approvalPolicy: deps.approvalPolicy(),
+        instructions: TITLE_PROMPT,
+        sections: [],
+        tools: {},
+      });
 
       await deps.events.write({
         type: "step.start",
         stepType: "session.title",
-        model: stepModel.modelId,
-        providerId: stepModel.providerId,
+        request,
         turnId,
         stepId,
         createdAt: Date.now(),

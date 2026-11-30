@@ -1,8 +1,10 @@
+import { unrecordedRequestOf } from "@workspace/agent-client";
 import type {
   AgentCompactionStep,
   AgentCompactionTurn,
   AgentStep,
   CompactionRecord,
+  StepRequest,
 } from "@workspace/agent-client";
 
 import {
@@ -17,7 +19,8 @@ import {
  * 记录是整体提交的，所以 part 直接是 `"done"`，没有需要流式拼装的内容。
  */
 export function createCompactionStep(
-  record: CompactionRecord
+  record: CompactionRecord,
+  request?: StepRequest
 ): AgentCompactionStep {
   return {
     id: generateStepId(),
@@ -25,7 +28,9 @@ export function createCompactionStep(
     createdAt: record.createdAt,
     status: "done",
     completedAt: record.createdAt,
-    model: record.model,
+    // A marker the live run builds carries the call's real facts; a marker
+    // rebuilt from a record alone has no body to point at.
+    request: request ?? unrecordedRequestOf(record.model),
     content: [
       {
         type: "compaction",

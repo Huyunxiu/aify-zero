@@ -6,6 +6,7 @@ import type {
   AgentAssistantPart,
   AgentSteeringStep,
 } from "@workspace/agent-client";
+import { unrecordedRequestOf } from "@workspace/agent-client";
 import { describe, expect, test } from "vitest";
 
 import { splitAssistantMessageSteps } from "../src/blocks/assistant-entries";
@@ -31,7 +32,7 @@ const assistantStepWith = (
 ): AgentAssistantStep<AgentToolSet> => ({
   id,
   type: "assistant",
-  model: "test-model",
+  request: unrecordedRequestOf("test-model"),
   createdAt,
   status: "done",
   content,

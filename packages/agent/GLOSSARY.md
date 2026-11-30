@@ -43,12 +43,43 @@ summaries to it, and the text of a covered turn stays there: compaction changes 
 model-side history, not the transcript.
 _Avoid_: 转录、对话记录、历史
 
+**Session Event Log (会话事件日志)**:
+The append-only record of one session: one row per fact, numbered by `seq`. It is the only
+truth of the session; a turn row is a read model over it, and a step exists only inside it.
+The word names the record, not the live stream: the stream is a screen.
+_Avoid_: 流水、日志文件、ledger、event stream
+
+**Session Event (会话事件)**:
+One fact in the Session Event Log. `turn.begin`, `turn.settle`, and `step.settle` rebuild a
+turn; `run.start`, `run.end`, `recovery`, and `action` are facts a timeline reads. A type
+this build does not know is skipped, not an error.
+_Avoid_: 消息、日志行、record
+
+**Step Request (步骤请求)**:
+The input facts of one model call: the model, its provider, the effort, the Approval Policy
+in force, and the digests of the prompt, its sections, and the tool list. The bodies are
+stored once by digest. It is not the message history; the events rebuild that.
+_Avoid_: 请求参数、prompt、入参
+
+**Turn Summary (回合摘要)**:
+The short form of one turn for the turn list: the user text and the answer's text parts, cut
+to size. It is reduced only from that turn's own steps, and it holds only what the first
+screen needs.
+_Avoid_: 预览、标题、snippet
+
+**Session Action (会话动作)**:
+A person's intervention, recorded as one fact with a `kind`: a setting change, an approval
+answer, a steering message, or a stop. It is written even when it changed nothing.
+_Avoid_: 操作、点击、用户事件
+
 **Run (运行)**:
 One model execution from start to end, identified by a run id. At its start, the run claims
 every inbox item, makes each item a user turn, and then drives the assistant turn that
 follows the last one. It also writes its payload onto the session: the next process has no
 memory of it, and a deferred item still has to wake that session. The event stream, the
 claim, and a pause all have the run as their boundary.
+A run records `run.start` and `run.end` in the Session Event Log; a start without its end
+means the process died. A run that a newer one replaced gets its end from the successor.
 _Avoid_: 任务、会话、流
 
 **Inbox (收件箱)**:

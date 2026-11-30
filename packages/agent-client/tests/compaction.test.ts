@@ -2,6 +2,7 @@ import type { ToolSet } from "ai";
 import { describe, expect, test } from "vitest";
 
 import { AgentTurnAssembler } from "../src/agent-turn-assembler";
+import { unrecordedRequestOf } from "../src/session-event.js";
 import type {
   AgentCompactionStep,
   AgentStreamEvent,
@@ -54,7 +55,7 @@ describe("AgentTurnAssembler compaction markers", () => {
       stepId: "step-1",
       turnId: "turn-1",
       stepType: "assistant",
-      model: "test-model",
+      request: unrecordedRequestOf("test-model"),
       createdAt: 2,
     });
     await push(assembler, {
@@ -62,7 +63,7 @@ describe("AgentTurnAssembler compaction markers", () => {
       stepId: "step-2",
       turnId: "turn-1",
       stepType: "compaction",
-      model: "test-model",
+      request: unrecordedRequestOf("test-model"),
       createdAt: 3,
     });
     await push(assembler, {
@@ -135,7 +136,7 @@ describe("AgentTurnAssembler compaction markers", () => {
       stepId: "step-1",
       turnId: "turn-1",
       stepType: "assistant",
-      model: "test-model",
+      request: unrecordedRequestOf("test-model"),
       createdAt: 2,
     });
     await push(assembler, {
@@ -143,7 +144,7 @@ describe("AgentTurnAssembler compaction markers", () => {
       stepId: "step-2",
       turnId: "turn-1",
       stepType: "compaction",
-      model: "test-model",
+      request: unrecordedRequestOf("test-model"),
       createdAt: 3,
     });
     await push(assembler, {
@@ -179,7 +180,7 @@ describe("AgentTurnAssembler compaction markers", () => {
       stepId: "step-1",
       turnId: "turn-1",
       stepType: "assistant",
-      model: "test-model",
+      request: unrecordedRequestOf("test-model"),
       createdAt: 2,
     });
     await push(assembler, {
@@ -187,7 +188,7 @@ describe("AgentTurnAssembler compaction markers", () => {
       stepId: "step-2",
       turnId: "turn-1",
       stepType: "compaction",
-      model: "test-model",
+      request: unrecordedRequestOf("test-model"),
       createdAt: 3,
     });
     await push(assembler, {

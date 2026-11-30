@@ -1,4 +1,8 @@
-import type { AgentStreamEvent, AgentTurn } from "@workspace/agent-client";
+import type {
+  AgentStreamEvent,
+  AgentTurn,
+  ApprovalPolicy,
+} from "@workspace/agent-client";
 import type { Sandbox } from "@workspace/sandbox";
 
 import type { HooksManager } from "../hooks-manager";
@@ -209,6 +213,8 @@ export const Capabilities = {
   hooks: capability<HooksManager>("hooks"),
   /** 当前回合的取消信号；空闲时返回 undefined。 */
   abortSignal: capability<() => AbortSignal | undefined>("abortSignal"),
+  /** The Approval Policy in force, read at the moment a step or fact needs it. */
+  approvalPolicy: capability<() => ApprovalPolicy>("approvalPolicy"),
   /** 上下文压缩策略；没有提供者时压缩不可用。 */
   compaction: capability<CompactionStrategy>("compaction"),
   /**

@@ -234,7 +234,7 @@ describe("start hook patches", () => {
     const [step] = stepStarts(events);
     expect(step).toMatchObject({
       type: "step.start",
-      model: "test-model-switched",
+      request: { model: "test-model-switched" },
     });
     expect(instructionsOf(0)).toBe("");
   });
@@ -257,8 +257,8 @@ describe("start hook patches", () => {
 
     const steps = stepStarts(events);
     expect(steps).toHaveLength(2);
-    expect(steps[0]).toMatchObject({ model: "step-model" });
-    expect(steps[1]).toMatchObject({ model: "test-model" });
+    expect(steps[0]).toMatchObject({ request: { model: "step-model" } });
+    expect(steps[1]).toMatchObject({ request: { model: "test-model" } });
   });
 
   test("merges every handler's patch in registration order", async () => {
@@ -273,7 +273,9 @@ describe("start hook patches", () => {
     script(stepResult({ text: "Done." }));
     const events = await runTurn(agent, asTurns(userTurn("u1", "Start.")));
 
-    expect(stepStarts(events)[0]).toMatchObject({ model: "second-model" });
+    expect(stepStarts(events)[0]).toMatchObject({
+      request: { model: "second-model" },
+    });
     expect(instructionsOf(0)).toBe("");
   });
 
@@ -285,7 +287,9 @@ describe("start hook patches", () => {
     script(stepResult({ text: "Done." }));
     const events = await runTurn(agent, asTurns(userTurn("u1", "Start.")));
 
-    expect(stepStarts(events)[0]).toMatchObject({ model: "test-model" });
+    expect(stepStarts(events)[0]).toMatchObject({
+      request: { model: "test-model" },
+    });
     expect(instructionsOf(0)).toBe("");
   });
 
@@ -302,7 +306,9 @@ describe("start hook patches", () => {
     const events = await runTurn(agent, asTurns(userTurn("u1", "Start.")));
 
     expect(events.some((event) => event.type === "step.finish")).toBeTruthy();
-    expect(stepStarts(events)[0]).toMatchObject({ model: "test-model" });
+    expect(stepStarts(events)[0]).toMatchObject({
+      request: { model: "test-model" },
+    });
     warn.mockRestore();
   });
 });

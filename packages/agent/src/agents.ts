@@ -104,6 +104,15 @@ export type AgentOptions = {
    * 覆盖模型网关。默认按 `resolveModel` 构造适配器；测试在这里注入替身。
    */
   gateway?: ModelGateway;
+  /**
+   * Whether this stream is still the one the session events channel shows.
+   *
+   * A run that a newer one replaced must not write to the record: its events are
+   * already dropped at the channel, and a persisted fact that no reader can see
+   * would be a second truth. An unregistered run is allowed, because a stream
+   * produces its first events before the registry holds it.
+   */
+  isCurrentRun?: (streamId: string) => boolean;
 };
 
 export class Agent {
@@ -150,6 +159,8 @@ export class Agent {
   readonly #turnRunner: TurnRunner;
   /** 一次运行的生命周期：流、锁、onFinish。 */
   readonly #runController: RunController;
+  /** The channel's gate for this run's writes. */
+  readonly #isCurrentRun?: (streamId: string) => boolean;
   /** 按调用入参决定 deny / ask / allow 的函数；子 agent 继承。 */
   #toolApprovalPattern: ToolApprovalPattern | undefined;
   /** 压缩策略与摘要器。 */
@@ -179,6 +190,7 @@ export class Agent {
     this.hooks = options.hooks ?? new HooksManager();
     this.extensionApi = options.extensionApi ?? {};
     this.resolveModel = options.resolveModel;
+    this.#isCurrentRun = options.isCurrentRun;
 
     this.context = options.context;
     this.context.model = options.model;
@@ -236,6 +248,7 @@ export class Agent {
       session: this.session,
       sessionId: this.sessionId,
       streamId: () => this.#runController.streamId,
+      isCurrentRun: (streamId) => this.#isCurrentRun?.(streamId) ?? true,
     });
 
     // transcript 是内核自己的状态；子会话工厂由组合根注入，子 agent 不传。
@@ -253,6 +266,7 @@ export class Agent {
       [Capabilities.events.id, events],
       [Capabilities.hooks.id, this.hooks],
       [Capabilities.abortSignal.id, () => this.context.abortSignal],
+      [Capabilities.approvalPolicy.id, () => this.approvalPolicy],
     ]);
 
     if (options.subagentFactory) {
@@ -294,6 +308,7 @@ export class Agent {
       strategy: () => this.extensions.capability(Capabilities.compaction),
       journal: this.#journal,
       instructions: () => this.#runController.instructions(),
+      approvalPolicy: () => this.approvalPolicy,
     });
 
     this.#stepRunner = new StepRunner({
@@ -314,6 +329,8 @@ export class Agent {
       resolveCallTarget: (toolCall) =>
         this.toolRoute.get(toolCall.toolName)?.(toolCall),
       route: () => this.route(),
+      approvalPolicy: () => this.approvalPolicy,
+      sections: () => this.extensions.listSections(),
     });
 
     this.#turnRunner = new TurnRunner({
@@ -342,6 +359,7 @@ export class Agent {
       compaction: this.#compaction,
       journal: this.#journal,
       baseInstructions: () => this.instructions,
+      approvalPolicy: () => this.approvalPolicy,
     });
   }
 

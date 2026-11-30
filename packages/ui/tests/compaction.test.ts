@@ -2,6 +2,7 @@ import type {
   AgentCompactionPart,
   AgentCompactionStep,
 } from "@workspace/agent-client";
+import { unrecordedRequestOf } from "@workspace/agent-client";
 import { describe, expect, test } from "vitest";
 
 import { formatTokens } from "../src/blocks/compaction-message";
@@ -35,7 +36,7 @@ const step: AgentCompactionStep = {
   createdAt: 1000,
   completedAt: 3400,
   status: "done",
-  model: "test-model",
+  request: unrecordedRequestOf("test-model"),
   content: [part],
 };
 

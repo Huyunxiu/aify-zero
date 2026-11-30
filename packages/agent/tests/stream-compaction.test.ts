@@ -208,10 +208,10 @@ describe("手工压缩的 stream signal", () => {
 
     // 事件和落库的 step 都报告实际使用的模型，不能还停在请求模型上。
     const stepStart = events.find((event) => event.type === "step.start");
-    expect(stepStart).toMatchObject({ model: "compaction-model" });
+    expect(stepStart).toMatchObject({ request: { model: "compaction-model" } });
     expect(store.inserted[0]?.content).toMatchObject({
       type: "compaction",
-      content: [{ type: "compaction", model: "compaction-model" }],
+      content: [{ type: "compaction", request: { model: "compaction-model" } }],
     });
   });
 

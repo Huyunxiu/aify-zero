@@ -1,5 +1,6 @@
 import type {
   AgentCompactionTurn,
+  ApprovalPolicy,
   AgentStreamEvent,
   AgentTurn,
   AgentTurnStatus,
@@ -12,6 +13,7 @@ import { logger } from "@workspace/shared/logger";
 import type { AgentContext } from "../agent-context";
 import type { AgentSession } from "../agent-session";
 import { CompactionError, compactHistory } from "../compaction/compact";
+import { SUMMARIZATION_SYSTEM_PROMPT } from "../compaction/prompt";
 import { planManualCompaction } from "../compaction/select";
 import type { ExtensionManager } from "../extensions/manager";
 import type {
@@ -21,6 +23,7 @@ import type {
   StepStartEvent,
 } from "../hooks-manager";
 import { applyRuntimeSettingsPatches } from "../hooks-manager";
+import { buildStepRequest } from "../requests/store";
 import type { AgentStore, SessionEndStatus, TurnWrite } from "../storage";
 import type { AgentToolSet } from "../types";
 import {
@@ -86,6 +89,8 @@ export interface RunControllerDeps {
   journal: TranscriptJournal;
   /** Agent 上的基础系统提示；扩展片段会追加在它后面。 */
   baseInstructions(): string | undefined;
+  /** The Approval Policy the run is acting under, read at the step. */
+  approvalPolicy(): ApprovalPolicy;
 }
 
 /**
@@ -468,13 +473,20 @@ export class RunController {
           stepStart
         );
         stepEvent.model = stepModelId;
+        const request = await buildStepRequest({
+          sessionDir: this.#deps.context.sessionDir,
+          model: stepModelId,
+          approvalPolicy: this.#deps.approvalPolicy(),
+          instructions: SUMMARIZATION_SYSTEM_PROMPT,
+          sections: [],
+          tools: {},
+        });
         await write({
           type: "step.start",
           stepId,
           turnId,
           stepType: "compaction",
-          model: stepModelId.modelId,
-          providerId: stepModelId.providerId,
+          request,
           createdAt: startedAt,
         });
         await write({
@@ -528,7 +540,7 @@ export class RunController {
               createdAt: startedAt,
               completedAt,
               status: "done",
-              model: stepModelId.modelId,
+              request,
               content: [
                 {
                   type: "compaction",

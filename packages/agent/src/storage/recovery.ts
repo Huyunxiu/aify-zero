@@ -3,6 +3,7 @@ import { logger } from "@workspace/shared/logger";
 
 import type { TurnRecord } from "./turn-record";
 import type {
+  OpenRun,
   SessionEndStatus,
   SessionRecord,
   StreamActivityOption,
@@ -20,8 +21,18 @@ export const INTERRUPTED_TURN_ERROR =
  */
 export type RecoveryStore = {
   listInterruptedSessions(): Promise<SessionRecord[]>;
+  /** The runs that started and have no `run.end`; each one is a crash. */
+  listOpenRuns(sessionId: string): Promise<OpenRun[]>;
   getBranchTurns(sessionId: string): Promise<TurnRecord[]>;
   updateTurn(sessionId: string, id: string, turn: AgentTurn): Promise<number>;
+  /** Record that the host closed the run. It does not write `run.end`. */
+  appendRecovery(input: {
+    sessionId: string;
+    runId: string;
+    reason: string;
+    settledTurnIds: string[];
+    at: number;
+  }): Promise<void>;
   clearActiveStream(
     sessionId: string,
     streamId: string,
@@ -36,18 +47,21 @@ export type RecoveryOutcome = {
 };
 
 /**
- * 收尾上一个进程留下的运行。
+ * Settle the run that the last process left behind.
  *
- * 启动时内存里的流注册表是空的，所以任何 `activeStreamId` 都属于已经退出的
- * 进程。对每个这样的会话：
+ * At startup the in-memory stream registry is empty, so every `activeStreamId`
+ * belongs to a process that exited. For each such session:
  *
- * - 有 streaming turn：把它标成 `error`，保留已经落库的 step；
- * - 没有 streaming turn：turn 已经结束或根本没开始，只按 branch 末尾推导
- *   会话状态，然后清标记。
+ * - a run that started and never ended is a crash; the host records a
+ *   `recovery` fact and deliberately writes no `run.end`, so the record keeps
+ *   the evidence;
+ * - a streaming turn becomes `error`, and its settled steps stay as they are;
+ * - without a streaming turn, the session state follows the branch's end.
  *
- * 单会话失败不抛出、也不清标记：下次启动会再试。step 行一律不改——表里只有
- * 到达过 `step.finish` 的 step，模型历史天然合法；崩溃时正在执行的 step 没有
- * 行，按设计丢弃。
+ * A failure on one session is logged, not thrown, and its marker stays for the
+ * next start. The step chain is never rewritten: it holds only snapshots that
+ * reached `step.finish` (or a named later fact), so the model history stays
+ * valid, and a step that a crash caught running has no snapshot by design.
  */
 export async function recoverInterruptedRuns(
   store: RecoveryStore
@@ -63,7 +77,7 @@ export async function recoverInterruptedRuns(
 
     try {
       const branch = await store.getBranchTurns(session.id);
-      let settledTurnId: string | undefined;
+      const settledTurnIds: string[] = [];
 
       for (const turn of branch) {
         if (turn.content.status !== "streaming") {
@@ -83,26 +97,38 @@ export async function recoverInterruptedRuns(
         } as AgentTurn;
 
         await store.updateTurn(session.id, turn.id, settled);
-        settledTurnId = turn.id;
+        settledTurnIds.push(turn.id);
       }
 
-      const status: SessionEndStatus = settledTurnId
-        ? "error"
-        : statusOfHead(branch, session.activeHeadId);
+      const openRuns = await store.listOpenRuns(session.id);
+      for (const run of openRuns) {
+        await store.appendRecovery({
+          sessionId: session.id,
+          runId: run.runId,
+          reason: INTERRUPTED_TURN_ERROR,
+          settledTurnIds,
+          at: Date.now(),
+        });
+      }
 
-      // 开机恢复结算的是上次运行留下的中断，不是现在发生了一次活动：
-      // 不能把久未使用的会话顶到列表最前。
+      const status: SessionEndStatus =
+        settledTurnIds.length > 0
+          ? "error"
+          : statusOfHead(branch, session.activeHeadId);
+
+      // Startup recovery settles the interruption of the last process, not an
+      // activity that happens now: it must not push an old session to the top.
       await store.clearActiveStream(session.id, streamId, status, {
         recordActivity: false,
       });
 
       outcomes.push({
         sessionId: session.id,
-        ...(settledTurnId ? { settledTurnId } : {}),
+        ...(settledTurnIds[0] ? { settledTurnId: settledTurnIds[0] } : {}),
       });
       logger.warn(
         `[recovery] settled interrupted session ${session.id}${
-          settledTurnId ? ` at turn ${settledTurnId}` : ""
+          settledTurnIds[0] ? ` at turn ${settledTurnIds[0]}` : ""
         }`
       );
     } catch (error) {

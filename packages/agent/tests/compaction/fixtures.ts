@@ -8,6 +8,7 @@ import type {
   AgentUserTurn,
   CompactionRecord,
 } from "@workspace/agent-client";
+import { unrecordedRequestOf } from "@workspace/agent-client";
 
 import type { AgentToolSet } from "../../src/types.js";
 
@@ -48,7 +49,7 @@ export const assistantStep = (
     type: "assistant",
     createdAt,
     status: "done",
-    model: "test-model",
+    request: unrecordedRequestOf("test-model"),
     content: options.text ? [textPart(options.text, createdAt)] : [],
     ...(options.inputTokens === undefined
       ? {}
@@ -123,7 +124,7 @@ export const compactionStep = (
   type: "compaction",
   createdAt: value.createdAt,
   status: "done",
-  model: value.model,
+  request: unrecordedRequestOf(value.model),
   content: [
     {
       type: "compaction",

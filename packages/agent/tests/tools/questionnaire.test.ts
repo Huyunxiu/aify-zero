@@ -2,6 +2,7 @@ import { asSchema } from "@ai-sdk/provider-utils";
 import {
   addToolApprovalResponse,
   createQuestionnaireApprovalData,
+  unrecordedRequestOf,
 } from "@workspace/agent-client";
 import type { AgentTurn, QuestionnaireAnswers } from "@workspace/agent-client";
 import { describe, expect, test } from "vitest";
@@ -72,7 +73,7 @@ const heldTranscript = (
         {
           id: "step-1",
           type: "assistant",
-          model: "test-model",
+          request: unrecordedRequestOf("test-model"),
           createdAt: 1,
           status: "done",
           content: [

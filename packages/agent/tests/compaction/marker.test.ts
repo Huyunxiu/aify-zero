@@ -1,3 +1,4 @@
+import { unrecordedRequestOf } from "@workspace/agent-client";
 import { describe, expect, test } from "vitest";
 
 import {
@@ -32,7 +33,7 @@ describe("compaction markers", () => {
         type: "assistant",
         createdAt: 1,
         status: "done",
-        model: "m",
+        request: unrecordedRequestOf("m"),
         content: [],
       })
     ).toBeUndefined();

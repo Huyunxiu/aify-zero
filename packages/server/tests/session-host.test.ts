@@ -124,6 +124,7 @@ function createDeps(overrides: Partial<SessionHostDependencies> = {}) {
         botId: "default",
         projectId: null,
         approvalPolicy: "edit" as const,
+        activeStreamId: null,
       })
     ),
     findSessionRow: vi.fn<SessionHostStore["findSessionRow"]>(() =>
@@ -136,6 +137,9 @@ function createDeps(overrides: Partial<SessionHostDependencies> = {}) {
       SessionHostStore["setSessionApprovalPolicy"]
     >(() => Promise.resolve(1)),
     markSessionRead: vi.fn<SessionHostStore["markSessionRead"]>(() =>
+      Promise.resolve(1)
+    ),
+    appendAction: vi.fn<SessionHostStore["appendAction"]>(() =>
       Promise.resolve(1)
     ),
   };
@@ -365,6 +369,7 @@ describe("session host", () => {
         botId: "default",
         projectId: "proj-1",
         approvalPolicy: "edit",
+        activeStreamId: null,
       });
       await host.enqueueInboxItem({
         sessionId: "s-attached",
@@ -382,6 +387,7 @@ describe("session host", () => {
         botId: "default",
         projectId: null,
         approvalPolicy: "edit",
+        activeStreamId: null,
       });
       await host.enqueueInboxItem({
         sessionId: "s-detached",

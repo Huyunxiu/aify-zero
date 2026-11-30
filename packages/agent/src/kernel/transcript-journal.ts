@@ -29,6 +29,14 @@ export interface TranscriptJournalDeps {
   sessionId: string;
   /** 当前运行的 id；step 行用它区分本次运行与历史。 */
   streamId(): string | undefined;
+  /**
+   * Whether this run may still write to the record.
+   *
+   * The session events channel drops a superseded run's events. The record must
+   * drop them too, or a fact that no reader can see would sit beside the stream
+   * as a second truth.
+   */
+  isCurrentRun?(streamId: string): boolean;
 }
 
 /** 一行 step 的写入形状，从 store 端口推导，不直接依赖数据库 schema。 */
@@ -47,6 +55,16 @@ export class TranscriptJournal {
     this.#deps = deps;
   }
 
+  /** Whether this run is still the one its session shows. */
+  #mayWrite(): boolean {
+    const streamId = this.#deps.streamId();
+    if (streamId === undefined) {
+      return true;
+    }
+
+    return this.#deps.isCurrentRun?.(streamId) ?? true;
+  }
+
   /**
    * 在 `turn.start` 之前把 turn 行写成 `streaming`。
    *
@@ -60,6 +78,10 @@ export class TranscriptJournal {
     parentId,
     startedAt,
   }: BeginTurnInput): Promise<void> {
+    if (!this.#mayWrite()) {
+      return;
+    }
+
     const resumed = this.#deps.session.turns.find((turn) => turn.id === turnId);
     if (resumed) {
       resumed.status = "streaming";
@@ -81,6 +103,7 @@ export class TranscriptJournal {
         type: content.type,
         metadata: {},
         parentId: parentId ?? null,
+        runId: this.#deps.streamId() ?? null,
         createdAt: new Date(content.createdAt),
         content,
       },
@@ -94,6 +117,10 @@ export class TranscriptJournal {
    * 不打断流——回合本身仍然可以正常收尾。
    */
   async noteStep(event: AgentStreamEvent<AgentToolSet>): Promise<void> {
+    if (!this.#mayWrite()) {
+      return;
+    }
+
     const target = journaledStepTarget(event);
     if (!target) {
       return;
@@ -144,6 +171,10 @@ export class TranscriptJournal {
     status,
     parentId,
   }: SettleTurnInput): Promise<AgentTurn<AgentToolSet> | undefined> {
+    if (!this.#mayWrite()) {
+      return undefined;
+    }
+
     // 终态先单独落一行：收尾循环还要 settle 并同步 step，进程在两者之间退出
     // 时 turn 行不应该还停在 streaming。写失败只告警，收尾循环会再写一次。
     const finishedTurn = this.#deps.session.turns.find(
@@ -206,6 +237,7 @@ export class TranscriptJournal {
             metadata: {},
             content: changed,
             parentId: parentId ?? null,
+            runId: this.#deps.streamId() ?? null,
             createdAt: new Date(changed.createdAt),
           },
           { head: true }
@@ -224,6 +256,10 @@ export class TranscriptJournal {
    * 重写会把同一 turn 里早已落库的其他 step 也带上一遍。
    */
   async persistStep(turnId: string, stepId: string): Promise<void> {
+    if (!this.#mayWrite()) {
+      return;
+    }
+
     const turn = this.#deps.session.turns.find(
       (candidate) => candidate.id === turnId
     );

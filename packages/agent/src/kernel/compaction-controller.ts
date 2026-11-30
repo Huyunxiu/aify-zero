@@ -1,3 +1,4 @@
+import type { ApprovalPolicy } from "@workspace/agent-client";
 import { findTurnWithoutToolResult } from "@workspace/agent-client";
 import { getErrorMessage } from "@workspace/shared/errors";
 import { logger } from "@workspace/shared/logger";
@@ -10,6 +11,7 @@ import { estimateMessagesTokens, estimateTokens } from "../compaction/estimate";
 import { createCompactionStep } from "../compaction/marker";
 import { isContextOverflowError } from "../compaction/overflow";
 import { shouldCompact } from "../compaction/policy";
+import { SUMMARIZATION_SYSTEM_PROMPT } from "../compaction/prompt";
 import { pruneOlderToolResults } from "../compaction/prune";
 import {
   findEndPlacement,
@@ -27,6 +29,7 @@ import type {
   StepStartEvent,
 } from "../hooks-manager";
 import { applyRuntimeSettingsPatches } from "../hooks-manager";
+import { buildStepRequest } from "../requests/store";
 import type { AgentStore } from "../storage";
 import { generateEventId, generateStepId } from "../utils/id-util";
 import type { CompactionStrategy } from "./compaction-strategy";
@@ -54,6 +57,8 @@ export interface CompactionControllerDeps {
   journal: TranscriptJournal;
   /** 当前 turn 拼好的系统提示，用于估算固定开销。 */
   instructions(): string;
+  /** The Approval Policy the run is acting under, read at the step. */
+  approvalPolicy(): ApprovalPolicy;
 }
 
 /**
@@ -236,11 +241,18 @@ export class CompactionController {
       stepStart
     );
     stepEvent.model = stepModel;
+    const request = await buildStepRequest({
+      sessionDir: context.sessionDir,
+      model: stepModel,
+      approvalPolicy: this.#deps.approvalPolicy(),
+      instructions: SUMMARIZATION_SYSTEM_PROMPT,
+      sections: [],
+      tools: {},
+    });
     await context.controller?.write({
       type: "step.start",
       stepType: "compaction",
-      model: stepModel.modelId,
-      providerId: stepModel.providerId,
+      request,
       turnId: placement.turnId,
       stepId,
       createdAt,
@@ -318,7 +330,7 @@ export class CompactionController {
         turn?.type === "assistant" &&
         !turn.content.some((step) => step.id === stepId)
       ) {
-        turn.content.push(createCompactionStep(result.record));
+        turn.content.push(createCompactionStep(result.record, request));
       }
 
       // checkpoint 替代被摘要区间，区间之后的消息原样保留。

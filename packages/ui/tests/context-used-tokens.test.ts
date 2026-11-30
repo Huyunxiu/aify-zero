@@ -7,6 +7,7 @@ import type {
   AgentTurn,
   CompactionRecord,
 } from "@workspace/agent-client";
+import { unrecordedRequestOf } from "@workspace/agent-client";
 import type { LanguageModelUsage } from "ai";
 import { describe, expect, test } from "vitest";
 
@@ -34,7 +35,7 @@ const assistantStep = (
   content: [],
   createdAt,
   id: `assistant-step-${createdAt}`,
-  model: "test-model",
+  request: unrecordedRequestOf("test-model"),
   status: "done",
   type: "assistant",
   ...(totalTokens === undefined ? {} : { usage: usage(totalTokens) }),
@@ -83,7 +84,7 @@ const compactionStep = (
   ],
   createdAt,
   id: `compaction-step-${createdAt}`,
-  model: "test-model",
+  request: unrecordedRequestOf("test-model"),
   status: "done",
   type: "compaction",
 });

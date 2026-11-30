@@ -4,6 +4,7 @@ import type {
   EnqueueInboxInput,
   InboxItem,
 } from "@workspace/agent-client";
+import { unrecordedRequestOf } from "@workspace/agent-client";
 import { describe, expect, test, vi } from "vitest";
 
 import type { Agent } from "../src/agents.js";
@@ -272,6 +273,50 @@ class FakeStore {
 
   getBranchTurns(): Promise<never[]> {
     return Promise.resolve([]);
+  }
+
+  listOpenRuns() {
+    return Promise.resolve([]);
+  }
+
+  appendRecovery() {
+    return Promise.resolve();
+  }
+
+  startRun() {
+    return Promise.resolve();
+  }
+
+  endRun() {
+    return Promise.resolve();
+  }
+
+  appendAction() {
+    return Promise.resolve(0);
+  }
+
+  appendSessionEvent() {
+    return Promise.resolve(0);
+  }
+
+  listSessionEvents() {
+    return Promise.resolve([]);
+  }
+
+  listTurnSteps() {
+    return Promise.resolve({ steps: [], hasMore: false });
+  }
+
+  listTurnSummaries() {
+    return Promise.resolve([]);
+  }
+
+  rebuildTurns() {
+    return Promise.resolve([]);
+  }
+
+  modelHistoryStartTurnId() {
+    return Promise.resolve();
   }
 
   setActiveStream(sessionId: string, streamId: string): Promise<number> {
@@ -948,7 +993,7 @@ describe("a child stopped with its parent", () => {
           type: "assistant",
           createdAt: 1,
           status: "done",
-          model: "test-model",
+          request: unrecordedRequestOf("test-model"),
           content: [
             { type: "text", text: "All done.", state: "done", createdAt: 1 },
           ],

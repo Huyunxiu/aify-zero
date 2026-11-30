@@ -2,6 +2,7 @@ import type { ToolSet } from "ai";
 import { describe, expect, test } from "vitest";
 
 import { AgentTurnAssembler } from "../src/agent-turn-assembler";
+import { unrecordedRequestOf } from "../src/session-event.js";
 import type { AgentAssistantStep, AgentStreamEvent } from "../src/types";
 
 const push = (
@@ -22,7 +23,7 @@ const startStep = async (assembler: AgentTurnAssembler<ToolSet>) => {
     stepId: "step-1",
     turnId: "turn-1",
     stepType: "assistant",
-    model: "test-model",
+    request: unrecordedRequestOf("test-model"),
     createdAt: 2,
   });
 };
@@ -131,7 +132,7 @@ describe("AgentTurnAssembler settleStep", () => {
       stepId: "step-1",
       turnId: "turn-1",
       stepType: "assistant",
-      model: "test-model",
+      request: unrecordedRequestOf("test-model"),
       createdAt: 2,
     });
     await push(assembler, {
@@ -146,7 +147,7 @@ describe("AgentTurnAssembler settleStep", () => {
       stepId: "step-2",
       turnId: "turn-1",
       stepType: "assistant",
-      model: "test-model",
+      request: unrecordedRequestOf("test-model"),
       createdAt: 4,
     });
     await push(assembler, {

@@ -3,6 +3,7 @@ import { describe, expect, test } from "vitest";
 
 import { AgentTurnAssembler } from "../src/agent-turn-assembler.js";
 import type { AssemblerModule } from "../src/agent-turn-assembler.js";
+import { unrecordedRequestOf } from "../src/session-event.js";
 
 const startTurn = {
   type: "turn.start",
@@ -16,7 +17,7 @@ const startStep = {
   stepId: "step-1",
   turnId: "turn-1",
   stepType: "assistant",
-  model: "test-model",
+  request: unrecordedRequestOf("test-model"),
   createdAt: 2,
 } as const;
 
@@ -116,7 +117,7 @@ describe("AgentTurnAssembler#registerAssembler", () => {
       stepId: "step-1",
       turnId: "turn-1",
       stepType: "assistant",
-      model: "test-model",
+      request: unrecordedRequestOf("test-model"),
       createdAt: 2,
     });
     await assembler.push({

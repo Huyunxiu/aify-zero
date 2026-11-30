@@ -1,7 +1,12 @@
 import { createServer } from "node:http";
 
-import { JOB_NOTICE, SUBAGENT_NOTICE } from "@workspace/agent-client";
+import {
+  JOB_NOTICE,
+  SUBAGENT_NOTICE,
+  unrecordedRequestOf,
+} from "@workspace/agent-client";
 import type {
+  ActionPayload,
   AgentCompactionTurn,
   AgentTurn,
   AgentUserTurn,
@@ -123,6 +128,9 @@ const hostConfig = (
  * real store's transactional claim during `saveClaimedTurns`.
  */
 class FakeStore {
+  readonly startedRuns: { runId: string; trigger: string }[] = [];
+  readonly endedRuns: { runId: string; outcome: string }[] = [];
+  readonly actions: ActionPayload[] = [];
   readonly sessions = new Map<string, SessionRecord>();
   readonly items: InboxItem[] = [];
   readonly cleared: {
@@ -316,6 +324,53 @@ class FakeStore {
     this.updatedTurns.push({ sessionId, id, stepIds: options?.stepIds });
     return Promise.resolve(1);
   }
+
+  modelHistoryStartTurnId() {
+    return Promise.resolve();
+  }
+
+  startRun(input: { runId: string; trigger: string }) {
+    this.startedRuns.push({ runId: input.runId, trigger: input.trigger });
+    return Promise.resolve();
+  }
+
+  endRun(input: { runId: string; outcome: string }) {
+    this.endedRuns.push({ runId: input.runId, outcome: input.outcome });
+    return Promise.resolve();
+  }
+
+  appendAction(input: { action: ActionPayload }) {
+    this.actions.push(input.action);
+    return Promise.resolve(0);
+  }
+
+  appendSessionEvent() {
+    return Promise.resolve(0);
+  }
+
+  listOpenRuns() {
+    return Promise.resolve([]);
+  }
+
+  appendRecovery() {
+    return Promise.resolve();
+  }
+
+  listSessionEvents() {
+    return Promise.resolve([]);
+  }
+
+  listTurnSteps() {
+    return Promise.resolve({ steps: [], hasMore: false });
+  }
+
+  listTurnSummaries() {
+    return Promise.resolve([]);
+  }
+
+  rebuildTurns() {
+    return Promise.resolve([]);
+  }
 }
 
 const asRunnerStore = (store: FakeStore): AgentRunnerStore =>
@@ -396,6 +451,90 @@ describe("AgentRunner", () => {
     });
     expect(store.cleared).toHaveLength(1);
     expect(store.cleared[0]?.status).toBe("done");
+
+    await runner.shutdown();
+  });
+
+  test("records the run's start and its end", async () => {
+    const store = new FakeStore([session("s1")]);
+    const calls = captureAssembly();
+    const runner = createAgentRunner({
+      store: asRunnerStore(store),
+      resolveHost: ({ sessionId }) => hostConfig(sessionId),
+    });
+
+    await runner.createSession({ sessionId: "s1" });
+    await runner.enqueue({
+      sessionId: "s1",
+      turn: userTurn("turn-1"),
+      model,
+    });
+
+    await vi.waitFor(() => {
+      expect(calls).toHaveLength(1);
+      expect(runner.state().running).toHaveLength(0);
+    });
+
+    // One start with its trigger, and one end that names the same run.
+    expect(store.startedRuns).toHaveLength(1);
+    expect(store.startedRuns[0]?.trigger).toBe("inbox");
+    expect(store.endedRuns).toStrictEqual([
+      { runId: store.startedRuns[0]?.runId, outcome: "done" },
+    ]);
+
+    await runner.shutdown();
+  });
+
+  test("records two approvals answered in one click as one action", async () => {
+    const store = new FakeStore([
+      session("s1", { status: "wait_review", approvalPolicy: "readonly" }),
+    ]);
+    store.branchTurns = [approvalTurn(["app-1", "app-2"])];
+
+    const assembled = captureAssembly();
+    const runner = createAgentRunner({
+      store: asRunnerStore(store),
+      resolveHost: ({ sessionId }) => hostConfig(sessionId),
+    });
+
+    const started = await runner.resume({
+      sessionId: "s1",
+      approvals: [
+        {
+          type: "tool.approval-response",
+          id: "call-event-0",
+          turnId: "turn-a1",
+          stepId: "step-1",
+          approvalId: "app-1",
+          approved: true,
+          createdAt: 1,
+        },
+        {
+          type: "tool.approval-response",
+          id: "call-event-1",
+          turnId: "turn-a1",
+          stepId: "step-1",
+          approvalId: "app-2",
+          approved: false,
+          createdAt: 1,
+        },
+      ],
+      model,
+    });
+
+    expect(started.status).toBe("running");
+    await vi.waitFor(() => expect(assembled).toHaveLength(1));
+
+    // One click, one fact; the two decisions stay in the same row.
+    expect(store.actions).toStrictEqual([
+      {
+        kind: "approve",
+        decisions: [
+          { callId: "call-0", decision: "approved" },
+          { callId: "call-1", decision: "denied" },
+        ],
+      },
+    ]);
 
     await runner.shutdown();
   });
@@ -1663,7 +1802,7 @@ describe("AgentRunner.fork", () => {
           type: "compaction",
           createdAt: 2,
           status: "done",
-          model: "test-model",
+          request: unrecordedRequestOf("test-model"),
           content: [
             {
               type: "compaction",
@@ -1693,6 +1832,8 @@ describe("AgentRunner.fork", () => {
       parentId: index === 0 ? null : (turns[index - 1]?.id ?? null),
       status: "done",
       detail: {},
+      runId: null,
+      summary: null,
       completedAt: null,
       createdAt: new Date(0),
       updatedAt: new Date(0),
@@ -1767,6 +1908,8 @@ const approvalTurn = (
   parentId: null,
   status: "wait_review",
   detail: {},
+  runId: null,
+  summary: null,
   completedAt: null,
   createdAt: new Date(0),
   updatedAt: new Date(0),
@@ -1781,7 +1924,7 @@ const approvalTurn = (
         type: "assistant",
         createdAt: 1,
         status: "done",
-        model: "test-model",
+        request: unrecordedRequestOf("test-model"),
         content: approvalIds.map((approvalId, index) => ({
           type: "tool-write-file" as const,
           toolCallId: `call-${index}`,
