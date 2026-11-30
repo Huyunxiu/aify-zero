@@ -189,6 +189,10 @@
       "ultra": "超高"
     }
   },
+  "modelSelect": {
+    "search": "搜索模型…",
+    "back": "返回模型列表"
+  },
   "modelCapability": {
     "reasoning": "推理能力",
     "input": "输入模态",
