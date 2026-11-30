@@ -26,8 +26,16 @@ import type { AgentStep, AgentTurn } from "./types";
 /** The version of one event's payload. A reader skips a version it cannot read. */
 export const SESSION_EVENT_VERSION = 1;
 
-/** The largest number of `step.settle` events one step may hold before the write path has grown a second writer. */
-export const STEP_EVENT_LIMIT = 8;
+/**
+ * The largest number of `step.settle` events one step may hold before the write
+ * path has grown a second writer.
+ *
+ * A step legitimately holds a settlement, a metadata update per approval answer,
+ * and one denial per held call. The bound sits far above that legal surface: a
+ * writer that records per delta would pass it at once, and a busy step with
+ * dozens of denials still lands.
+ */
+export const STEP_EVENT_LIMIT = 64;
 
 /** The largest text one summary field keeps. */
 export const TURN_SUMMARY_TEXT_LIMIT = 400;

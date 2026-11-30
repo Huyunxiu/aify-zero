@@ -13,8 +13,15 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import type { AgentTurn } from "@workspace/agent-client";
-import { STEP_EVENT_LIMIT, summarizeTurn } from "@workspace/agent-client";
+import type { AgentToolSet } from "@workspace/agent";
+import type { AgentStep, AgentTurn } from "@workspace/agent-client";
+import {
+  STEP_EVENT_LIMIT,
+  summarizeTurn,
+  TURN_SUMMARY_PART_LIMIT,
+  TURN_SUMMARY_TEXT_LIMIT,
+  unrecordedRequestOf,
+} from "@workspace/agent-client";
 import type { TurnRecord } from "@workspace/agent/store";
 import { closeDb, createDb, migrateDb, turn_table } from "@workspace/db";
 import type { Database } from "@workspace/db";
@@ -40,6 +47,39 @@ function comparable(turn: TurnRecord) {
   return rest;
 }
 
+const compactionStepOf = (
+  stepId: string,
+  retainedFromTurnId: string
+): AgentStep<AgentToolSet> => ({
+  id: stepId,
+  type: "compaction",
+  createdAt: 3,
+  completedAt: 3,
+  status: "done",
+  request: unrecordedRequestOf("m"),
+  content: [
+    {
+      type: "compaction",
+      id: `${stepId}-part`,
+      state: "done",
+      createdAt: 3,
+      record: {
+        version: 1,
+        id: `${stepId}-part`,
+        trigger: "pressure",
+        summary: "s",
+        tokensBefore: 10,
+        tokensAfter: 2,
+        shadowedTokens: 8,
+        shadowedTurns: 1,
+        shadowedSteps: 1,
+        model: "m",
+        createdAt: 3,
+        retainedFromTurnId,
+      },
+    },
+  ],
+});
 describe("the session record", () => {
   beforeAll(async () => {
     dir = mkdtempSync(path.join(tmpdir(), "aify-record-"));
@@ -143,6 +183,39 @@ describe("the session record", () => {
     for (const turn of [user, answer]) {
       expect(turn.summary).toStrictEqual(summarizeTurn(turn.content));
     }
+  });
+
+  test("cuts the summary to what the first screen needs", async () => {
+    const session = "session-summary";
+    await store.saveSession({
+      id: session,
+      title: "summary",
+      metadata: {},
+      projectId: null,
+    });
+    const long = "x".repeat(TURN_SUMMARY_TEXT_LIMIT + 100);
+    const steps = Array.from({ length: TURN_SUMMARY_PART_LIMIT + 2 }, (_, i) =>
+      assistantStep(`s${i}`, { text: `${i}:${long}` })
+    );
+    await store.saveTurn(
+      {
+        id: "a-summary",
+        sessionId: session,
+        type: "assistant",
+        metadata: {},
+        parentId: null,
+        createdAt: new Date(1),
+        content: assistantTurn("a-summary", steps),
+      },
+      { head: true }
+    );
+
+    const [entry] = await store.listTurnSummaries(session);
+
+    expect(entry?.summary?.answerParts).toHaveLength(TURN_SUMMARY_PART_LIMIT);
+    expect(entry?.summary?.answerParts[0]).toHaveLength(
+      TURN_SUMMARY_TEXT_LIMIT
+    );
   });
 
   test("skips a fact and an action kind this build does not know", async () => {
@@ -362,6 +435,206 @@ describe("the session record", () => {
     await expect(store.saveStep(write(STEP_EVENT_LIMIT))).rejects.toThrow(
       /new writer/u
     );
+  });
+
+  test("keeps one position per step when a steering step shares a turn", async () => {
+    const session = "session-steer";
+    await store.saveSession({
+      id: session,
+      title: "steer",
+      metadata: {},
+      projectId: null,
+    });
+    await store.saveTurn(
+      {
+        id: "a-steer",
+        sessionId: session,
+        type: "assistant",
+        metadata: {},
+        parentId: null,
+        createdAt: new Date(1),
+        content: assistantTurn("a-steer", []),
+      },
+      { head: true }
+    );
+    const item = await store.insertInboxItem({
+      sessionId: session,
+      kind: "user-message",
+      dedupeKey: "steer-1",
+      deliverAt: "step-boundary",
+      content: userTurn("steer-1", "look here"),
+      payload: { model: { providerId: "p", modelId: "m" } },
+    });
+    await store.applySteeringSteps({
+      sessionId: session,
+      turnId: "a-steer",
+      streamId: "run-1",
+      messageIds: [item.id],
+    });
+    // The step settles with content index 0 too; its position must still be free.
+    await store.saveStep({
+      stepId: "s-late",
+      turnId: "a-steer",
+      sessionId: session,
+      seq: 0,
+      streamId: "run-1",
+      type: "assistant",
+      status: "done",
+      content: assistantStep("s-late", { text: "late" }),
+      createdAt: new Date(5),
+      updatedAt: new Date(5),
+    });
+
+    const first = await store.listTurnSteps({
+      sessionId: session,
+      turnId: "a-steer",
+      limit: 1,
+    });
+    const rest = await store.listTurnSteps({
+      sessionId: session,
+      turnId: "a-steer",
+      afterStepSeq: 0,
+      limit: 10,
+    });
+
+    expect(first.steps).toHaveLength(1);
+    expect(first.hasMore).toBeTruthy();
+    expect(rest.steps.map((step) => step.id)).toStrictEqual(["s-late"]);
+  });
+
+  test("accepts a burst of denials on one step", async () => {
+    const session = "session-burst";
+    await store.saveSession({
+      id: session,
+      title: "burst",
+      metadata: {},
+      projectId: null,
+    });
+    await store.saveTurn(
+      {
+        id: "a-burst",
+        sessionId: session,
+        type: "assistant",
+        metadata: {},
+        parentId: null,
+        createdAt: new Date(1),
+        content: assistantTurn("a-burst", []),
+      },
+      { head: true }
+    );
+
+    const step = assistantStep("s-burst", { text: "held calls" });
+    const write = (index: number) => ({
+      stepId: "s-burst",
+      turnId: "a-burst",
+      sessionId: session,
+      seq: 0,
+      streamId: "run-burst",
+      type: "assistant" as const,
+      status: "done" as const,
+      content: step,
+      createdAt: new Date(index),
+      updatedAt: new Date(index),
+    });
+
+    for (let index = 0; index < 20; index += 1) {
+      await store.saveStep(write(index));
+    }
+
+    const chain = await store.listTurnSteps({
+      sessionId: session,
+      turnId: "a-burst",
+    });
+    expect(chain.steps.map((entry) => entry.id)).toStrictEqual(["s-burst"]);
+  });
+
+  test("keeps the first end of a run when it ends twice", async () => {
+    const session = "session-double-end";
+    await store.saveSession({
+      id: session,
+      title: "double end",
+      metadata: {},
+      projectId: null,
+    });
+    await store.startRun({
+      sessionId: session,
+      runId: "run-1",
+      trigger: "inbox",
+      at: 1,
+    });
+    await store.endRun({
+      sessionId: session,
+      runId: "run-1",
+      outcome: "done",
+      at: 2,
+    });
+    // A late `onFinish` from a superseded run must change nothing.
+    await store.endRun({
+      sessionId: session,
+      runId: "run-1",
+      outcome: "failed",
+      at: 3,
+    });
+
+    const events = await store.listSessionEvents({ sessionId: session });
+    const ends = events.filter((event) => event.type === "run.end");
+    expect(ends).toHaveLength(1);
+    expect(ends[0]?.payload).toStrictEqual({ outcome: "done" });
+  });
+
+  test("starts the model history at the turn the branch's last compaction kept", async () => {
+    const session = "session-boundary";
+    await store.saveSession({
+      id: session,
+      title: "boundary",
+      metadata: {},
+      projectId: null,
+    });
+    await store.saveTurn({
+      id: "u1",
+      sessionId: session,
+      type: "user",
+      metadata: {},
+      parentId: null,
+      createdAt: new Date(1),
+      content: userTurn("u1", "start"),
+    });
+    await store.saveTurn(
+      {
+        id: "a1",
+        sessionId: session,
+        type: "assistant",
+        metadata: {},
+        parentId: "u1",
+        createdAt: new Date(2),
+        content: {
+          id: "a1",
+          type: "assistant",
+          createdAt: 2,
+          status: "done",
+          content: [compactionStepOf("c-step", "u1")],
+        } as AgentTurn<AgentToolSet>,
+      },
+      { head: true }
+    );
+    // A compaction on an abandoned branch must not move the start.
+    await store.saveTurn({
+      id: "abandoned",
+      sessionId: session,
+      type: "assistant",
+      metadata: {},
+      parentId: null,
+      createdAt: new Date(4),
+      content: {
+        id: "abandoned",
+        type: "assistant",
+        createdAt: 4,
+        status: "done",
+        content: [compactionStepOf("c-step-old", "zzz")],
+      } as AgentTurn<AgentToolSet>,
+    });
+
+    await expect(store.modelHistoryStartTurnId(session)).resolves.toBe("u1");
   });
 
   test("reads an unpaired run start as a crash, and a superseded run as ended", async () => {

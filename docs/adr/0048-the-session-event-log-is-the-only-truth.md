@@ -45,6 +45,10 @@ summary. The `step` table is deleted; a step exists only inside the events.
 - **`seq` orders the record; `at` orders the timeline.** `seq` is `MAX(seq) + 1` inside
   the write transaction, and a unique index fails a second writer at once. The two clocks
   are never mixed.
+- **A step keeps one position.** `stepSeq` is assigned when the step first settles and
+  kept across rewrites; a new step appends after the last one. The turn's content index
+  is not the authority, because a steering step can enter the content in the middle and
+  the index of a later step would repeat a position that an event already holds.
 - **Reads have four ranges.** A: the turn list reads only `turn`, so a long session opens
   at once. B: the step chain is one primitive that reads `(session_id, turn_id,
 step_seq)`, reduces to the last snapshot per step, and serves both the list and an
@@ -103,3 +107,6 @@ Two rules follow from the design and apply to every future change:
 - The UI is unchanged in this release. The replay view, the timeline, export, retention,
   and the step-level compaction boundary are out of scope, and the record makes them
   possible.
+- An upgraded database keeps its turn rows and loses their step chains: the `step` table
+  is dropped, so a legacy turn reads as an empty chain with no summary. The ticket accepts
+  deleting those sessions, and the host reads them without a crash.

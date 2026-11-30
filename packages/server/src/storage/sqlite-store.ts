@@ -173,12 +173,81 @@ async function assertStepEventRoom(
   }
 }
 
+/**
+ * The position a step already holds in its turn, if any.
+ *
+ * A step keeps its place across rewrites: an approval answer or a later fact
+ * updates the same step, and the reader must not see it move.
+ */
+async function lastStepSeqIn(
+  handle: Transaction,
+  sessionId: string,
+  turnId: string,
+  stepId: string
+): Promise<number | null> {
+  const [row] = await handle
+    .select({ stepSeq: session_event_table.stepSeq })
+    .from(session_event_table)
+    .where(
+      and(
+        eq(session_event_table.sessionId, sessionId),
+        eq(session_event_table.turnId, turnId),
+        eq(session_event_table.stepId, stepId),
+        eq(session_event_table.type, "step.settle")
+      )
+    )
+    .orderBy(desc(session_event_table.seq))
+    .limit(1);
+
+  return row?.stepSeq ?? null;
+}
+
+/** The next free position in one turn: steps only append. */
+async function nextStepSeqIn(
+  handle: Transaction,
+  sessionId: string,
+  turnId: string
+): Promise<number> {
+  const [row] = await handle
+    .select({ lastSeq: max(session_event_table.stepSeq) })
+    .from(session_event_table)
+    .where(
+      and(
+        eq(session_event_table.sessionId, sessionId),
+        eq(session_event_table.turnId, turnId),
+        eq(session_event_table.type, "step.settle")
+      )
+    );
+
+  return (row?.lastSeq ?? -1) + 1;
+}
+
+/**
+ * The position one step write lands on.
+ *
+ * A step that already has a position keeps it; a step that has none appends.
+ * The turn's content index is not the authority: a steering step can enter the
+ * content in the middle, and the index of a later step then repeats a position
+ * that an event already holds.
+ */
+async function stepSeqForIn(
+  handle: Transaction,
+  sessionId: string,
+  turnId: string,
+  stepId: string
+): Promise<number> {
+  return (
+    (await lastStepSeqIn(handle, sessionId, turnId, stepId)) ??
+    (await nextStepSeqIn(handle, sessionId, turnId))
+  );
+}
+
 /** Write the `step.settle` fact of every step of a turn. */
 async function appendTurnStepsIn(
   handle: Transaction,
   turn: TurnWrite
 ): Promise<void> {
-  for (const [stepSeq, step] of turn.content.content.entries()) {
+  for (const step of turn.content.content) {
     await assertStepEventRoom(handle, turn.sessionId, step.id);
     await appendEventIn(handle, turn.sessionId, {
       type: "step.settle",
@@ -186,7 +255,7 @@ async function appendTurnStepsIn(
       turnId: turn.id,
       stepId: step.id,
       runId: turn.runId ?? null,
-      stepSeq,
+      stepSeq: await stepSeqForIn(handle, turn.sessionId, turn.id, step.id),
       payload: { step },
     });
   }
@@ -1468,7 +1537,12 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
         turnId: step.turnId,
         stepId: step.stepId,
         runId: step.streamId,
-        stepSeq: step.seq,
+        stepSeq: await stepSeqForIn(
+          tx,
+          step.sessionId,
+          step.turnId,
+          step.stepId
+        ),
         payload: { step: step.content },
       });
       await recomputeTurnSummaryIn(tx, step.sessionId, step.turnId);
@@ -1560,17 +1634,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
       }
 
       const ordered = claimed.toSorted((left, right) => left.seq - right.seq);
-      const [head] = await tx
-        .select({ lastSeq: max(session_event_table.stepSeq) })
-        .from(session_event_table)
-        .where(
-          and(
-            eq(session_event_table.sessionId, sessionId),
-            eq(session_event_table.turnId, turnId),
-            eq(session_event_table.type, "step.settle")
-          )
-        );
-      let seq = (head?.lastSeq ?? -1) + 1;
+      let seq = await nextStepSeqIn(tx, sessionId, turnId);
 
       const steps: AgentSteeringStep[] = [];
 
@@ -1695,7 +1759,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
       });
 
       if (stepIds) {
-        for (const [stepSeq, step] of turn.content.entries()) {
+        for (const step of turn.content) {
           if (!stepIds.has(step.id)) {
             continue;
           }
@@ -1707,7 +1771,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
             turnId: id,
             stepId: step.id,
             runId: await lastRunIdOfStep(tx, sessionId, step.id),
-            stepSeq,
+            stepSeq: await stepSeqForIn(tx, sessionId, id, step.id),
             payload: { step },
           });
         }
