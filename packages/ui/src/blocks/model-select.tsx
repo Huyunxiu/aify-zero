@@ -15,6 +15,7 @@ import {
   ComboboxList,
   ComboboxTrigger,
 } from "../components/combobox";
+import { ScrollArea } from "../components/scroll-area";
 import {
   SegmentedControl,
   SegmentedControlItem,
@@ -160,7 +161,7 @@ export function ModelSelect({
         )}
       </ComboboxTrigger>
 
-      <ComboboxContent align="start" className="w-88">
+      <ComboboxContent align="start" className="flex w-88 flex-col">
         <ComboboxInput
           className="focus-within:border-input/30! focus-within:ring-0!"
           placeholder={t("modelSelect.search")}
@@ -171,27 +172,34 @@ export function ModelSelect({
             ? t("settings.provider.noMatches")
             : t("settings.provider.noModels")}
         </ComboboxEmpty>
-        <ComboboxList className="pb-2">
-          {(group: ProviderGroup) => (
-            <ComboboxGroup items={group.items} key={group.providerName}>
-              <ComboboxLabel>{group.providerName}</ComboboxLabel>
-              <ComboboxCollection>
-                {(option: ModelOption) => (
-                  <ComboboxItem
-                    key={`${option.ref.providerId}/${option.ref.modelId}`}
-                    value={option}
-                  >
-                    <ModelLogo
-                      model={option.name}
-                      providerIcon={providerKeyFor(option.providerName)}
-                    />
-                    <span className="truncate">{option.name}</span>
-                  </ComboboxItem>
-                )}
-              </ComboboxCollection>
-            </ComboboxGroup>
-          )}
-        </ComboboxList>
+        <ScrollArea
+          className="min-h-0 flex-1"
+          viewportClassName="scroll-fade-b scroll-pt-7 scroll-pb-10 max-h-80"
+        >
+          <ComboboxList className="max-h-none overflow-visible">
+            {(group: ProviderGroup) => (
+              <ComboboxGroup items={group.items} key={group.providerName}>
+                <ComboboxLabel className="sticky top-0 z-1 bg-popover">
+                  {group.providerName}
+                </ComboboxLabel>
+                <ComboboxCollection>
+                  {(option: ModelOption) => (
+                    <ComboboxItem
+                      key={`${option.ref.providerId}/${option.ref.modelId}`}
+                      value={option}
+                    >
+                      <ModelLogo
+                        model={option.name}
+                        providerIcon={providerKeyFor(option.providerName)}
+                      />
+                      <span className="truncate">{option.name}</span>
+                    </ComboboxItem>
+                  )}
+                </ComboboxCollection>
+              </ComboboxGroup>
+            )}
+          </ComboboxList>
+        </ScrollArea>
         {showsEffort ? (
           <EffortRow effort={modelEffort} onPick={pickEffort} />
         ) : null}
@@ -217,7 +225,7 @@ function EffortRow({
   const { t } = useTranslation();
 
   return (
-    <div className="flex flex-col gap-1.5 border-t p-2">
+    <div className="flex shrink-0 flex-col gap-1.5 border-t p-2">
       <span className="text-muted-foreground text-xs">
         {t("modelEffort.effort")}
       </span>
