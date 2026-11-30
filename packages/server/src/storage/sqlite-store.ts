@@ -280,18 +280,48 @@ async function appendTurnBeginIn(
   });
 }
 
-/** The `turn.settle` fact of a turn, taken from its content. */
-async function appendTurnSettleIn(
+/**
+ * Append `turn.settle` unless the last settlement of this turn is the same fact.
+ *
+ * The closing path writes the terminal header early, for crash safety, and then
+ * writes the changed turns again to sync their steps. Both calls carry the same
+ * ending, and the record must hold it once: a repeated settlement is the same
+ * fact, not a new one.
+ */
+async function appendTurnSettleOnceIn(
   handle: Transaction,
-  sessionId: string,
-  turn: TurnWrite
+  input: {
+    sessionId: string;
+    turnId: string;
+    content: AgentTurn;
+    at: number;
+    runId?: string | null;
+  }
 ): Promise<void> {
-  await appendEventIn(handle, sessionId, {
+  const payload = turnSettlePayload(input.content);
+  const [last] = await handle
+    .select({ payload: session_event_table.payload })
+    .from(session_event_table)
+    .where(
+      and(
+        eq(session_event_table.sessionId, input.sessionId),
+        eq(session_event_table.turnId, input.turnId),
+        eq(session_event_table.type, "turn.settle")
+      )
+    )
+    .orderBy(desc(session_event_table.seq))
+    .limit(1);
+
+  if (last && JSON.stringify(last.payload) === JSON.stringify(payload)) {
+    return;
+  }
+
+  await appendEventIn(handle, input.sessionId, {
     type: "turn.settle",
-    at: turn.content.completedAt ?? turn.content.createdAt,
-    turnId: turn.id,
-    runId: turn.runId ?? null,
-    payload: turnSettlePayload(turn.content),
+    at: input.at,
+    turnId: input.turnId,
+    runId: input.runId ?? null,
+    payload,
   });
 }
 
@@ -624,7 +654,13 @@ async function writeWholeTurnIn(
     await appendTurnBeginIn(handle, turn);
   }
   await appendTurnStepsIn(handle, turn);
-  await appendTurnSettleIn(handle, turn.sessionId, turn);
+  await appendTurnSettleOnceIn(handle, {
+    sessionId: turn.sessionId,
+    turnId: turn.id,
+    content: turn.content,
+    at: turn.content.completedAt ?? turn.content.createdAt,
+    runId: turn.runId ?? null,
+  });
   await recomputeTurnSummaryIn(handle, turn.sessionId, turn.id);
 }
 
@@ -1751,11 +1787,18 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
     return await this.#db.transaction(async (tx) => {
       const header = await tx.update(turn_table).set(row).where(turnWhere);
 
-      await appendEventIn(tx, sessionId, {
-        type: "turn.settle",
-        at: turn.completedAt ?? Date.now(),
+      // A turn without a row has no beginning to settle. The caller writes the
+      // whole turn, and an event here would be a settlement that the reduce
+      // cannot attach to anything.
+      if (header.rowsAffected === 0) {
+        return 0;
+      }
+
+      await appendTurnSettleOnceIn(tx, {
+        sessionId,
         turnId: id,
-        payload: turnSettlePayload(turn),
+        content: turn,
+        at: turn.completedAt ?? Date.now(),
       });
 
       if (stepIds) {

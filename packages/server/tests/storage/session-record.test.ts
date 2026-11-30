@@ -218,6 +218,97 @@ describe("the session record", () => {
     );
   });
 
+  test("records one settlement for the same ending", async () => {
+    const session = "session-settle-once";
+    await store.saveSession({
+      id: session,
+      title: "settle once",
+      metadata: {},
+      projectId: null,
+    });
+    const settled = {
+      ...assistantTurn("a-once", [assistantStep("s-once", { text: "done" })]),
+      status: "done",
+      completedAt: 4,
+    } as AgentTurn<AgentToolSet>;
+    await store.saveTurn(
+      {
+        id: "a-once",
+        sessionId: session,
+        type: "assistant",
+        metadata: {},
+        parentId: null,
+        createdAt: new Date(1),
+        content: settled,
+      },
+      { head: true }
+    );
+
+    // The closing path writes the same ending twice: header first, then the
+    // changed turn with its steps.
+    await store.updateTurn(session, "a-once", settled);
+    await store.updateTurn(session, "a-once", settled);
+    const unchanged = await store.listSessionEvents({ sessionId: session });
+    expect(
+      unchanged.filter((event) => event.type === "turn.settle")
+    ).toHaveLength(1);
+
+    // A different ending is a new fact.
+    const failed = {
+      ...settled,
+      status: "error",
+      error: "boom",
+    } as AgentTurn<AgentToolSet>;
+    await store.updateTurn(session, "a-once", failed);
+    const changed = await store.listSessionEvents({ sessionId: session });
+    expect(
+      changed.filter((event) => event.type === "turn.settle")
+    ).toHaveLength(2);
+  });
+
+  test("does not settle a turn that has no row", async () => {
+    const session = "session-no-row";
+    await store.saveSession({
+      id: session,
+      title: "no row",
+      metadata: {},
+      projectId: null,
+    });
+    const changed = {
+      ...assistantTurn("a-ghost", []),
+      status: "done",
+      completedAt: 2,
+    } as AgentTurn<AgentToolSet>;
+
+    const updated = await store.updateTurn(session, "a-ghost", changed);
+    const orphaned = await store.listSessionEvents({ sessionId: session });
+    expect(updated).toBe(0);
+    expect(
+      orphaned.filter((event) => event.type === "turn.settle")
+    ).toHaveLength(0);
+
+    // The caller writes the whole turn, and its one ending follows its beginning.
+    await store.saveTurn(
+      {
+        id: "a-ghost",
+        sessionId: session,
+        type: "assistant",
+        metadata: {},
+        parentId: null,
+        createdAt: new Date(1),
+        content: changed,
+      },
+      { head: true }
+    );
+    const events = await store.listSessionEvents({ sessionId: session });
+    const settles = events.filter((event) => event.type === "turn.settle");
+    const beginning = events.find(
+      (event) => event.type === "turn.begin" && event.turnId === "a-ghost"
+    );
+    expect(settles).toHaveLength(1);
+    expect(settles[0]!.seq).toBeGreaterThan(beginning!.seq);
+  });
+
   test("skips a fact and an action kind this build does not know", async () => {
     await writeRun();
 

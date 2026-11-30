@@ -143,12 +143,25 @@ describe("a run against the fake provider", () => {
       { bytes: step.request.tools.bytes, digest: step.request.tools.sha256 },
     ]);
 
-    // The run is paired: one start, one end.
+    // The run is paired: one start, one end. Each turn settles once, even
+    // though the closing path writes the header and the changed turn.
     const events = await store.listSessionEvents({ sessionId: SESSION });
+    const settlesPerTurn = new Map<string, number>();
+    for (const event of events) {
+      if (event.type === "turn.settle" && event.turnId) {
+        settlesPerTurn.set(
+          event.turnId,
+          (settlesPerTurn.get(event.turnId) ?? 0) + 1
+        );
+      }
+    }
     expect({
       start: events.filter((event) => event.type === "run.start").length,
       end: events.filter((event) => event.type === "run.end").length,
-    }).toStrictEqual({ start: 1, end: 1 });
+      everyTurnSettledOnce: [...settlesPerTurn.values()].every(
+        (count) => count === 1
+      ),
+    }).toStrictEqual({ start: 1, end: 1, everyTurnSettledOnce: true });
 
     // The rows are a read model. Delete them; the record still rebuilds.
     await server.db.delete(turn_table).where(eq(turn_table.sessionId, SESSION));
