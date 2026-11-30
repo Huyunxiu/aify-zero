@@ -12,6 +12,7 @@ import {
   ComboboxList,
   ComboboxTrigger,
 } from "../components/combobox";
+import { ScrollArea } from "../components/scroll-area";
 import { cn } from "../lib/utils";
 import { ComposerButton } from "./composer";
 
@@ -115,29 +116,41 @@ export function ProjectSelect({
         <FolderIcon open={open} size={16} />
         <span className="min-w-0 truncate">{value.name}</span>
       </ComboboxTrigger>
-      <ComboboxContent className="w-72">
+      <ComboboxContent className="flex w-72 flex-col">
         {locked ? (
           <p className="border-b px-3 py-2 text-muted-foreground text-xs">
             {t("projects.locked")}
           </p>
         ) : null}
-        <ComboboxInput placeholder={t("projects.search")} showTrigger={false} />
+        <ComboboxInput
+          className="focus-within:border-input/30! focus-within:ring-0!"
+          placeholder={t("projects.search")}
+          showTrigger={false}
+        />
         <ComboboxEmpty>{t("projects.noResults")}</ComboboxEmpty>
-        <ComboboxList>
-          {(item: ProjectOption) => (
-            <ComboboxItem
-              disabled={locked}
-              key={item.id || "none"}
-              value={item}
-            >
-              <span
-                className={cn("truncate", !item.id && "text-muted-foreground")}
+        <ScrollArea
+          className="min-h-0 flex-1"
+          viewportClassName="scroll-fade scroll-pt-10 scroll-pb-10 max-h-72"
+        >
+          <ComboboxList className="max-h-none overflow-visible">
+            {(item: ProjectOption) => (
+              <ComboboxItem
+                disabled={locked}
+                key={item.id || "none"}
+                value={item}
               >
-                {item.name}
-              </span>
-            </ComboboxItem>
-          )}
-        </ComboboxList>
+                <span
+                  className={cn(
+                    "truncate",
+                    !item.id && "text-muted-foreground"
+                  )}
+                >
+                  {item.name}
+                </span>
+              </ComboboxItem>
+            )}
+          </ComboboxList>
+        </ScrollArea>
       </ComboboxContent>
     </Combobox>
   );
