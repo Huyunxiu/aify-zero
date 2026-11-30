@@ -160,7 +160,7 @@ export function ModelSelect({
         )}
       </ComboboxTrigger>
 
-      <ComboboxContent align="start" className="w-80">
+      <ComboboxContent align="start" className="w-88">
         <ComboboxInput
           className="focus-within:border-input/30! focus-within:ring-0!"
           placeholder={t("modelSelect.search")}
@@ -221,11 +221,14 @@ function EffortRow({
       <span className="text-muted-foreground text-xs">
         {t("modelEffort.effort")}
       </span>
-      <SegmentedControl size="sm">
+      <SegmentedControl
+        className="w-full [&>[data-slot=segmented-control-indicator]]:shadow-none [&>button]:min-w-0 [&>button]:flex-1"
+        size="sm"
+      >
         {MODEL_EFFORT_LABELS.map((value) => (
           <SegmentedControlItem
             aria-pressed={value === effort}
-            className="px-1.5 text-xs sm:text-xs"
+            className="min-w-0 overflow-hidden px-1! text-ellipsis text-xs sm:text-xs"
             data-checked={value === effort ? "" : undefined}
             key={value}
             onClick={() => onPick(value)}
