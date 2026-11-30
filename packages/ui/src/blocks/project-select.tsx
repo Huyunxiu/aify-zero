@@ -9,10 +9,9 @@ import {
   ComboboxEmpty,
   ComboboxInput,
   ComboboxItem,
-  ComboboxList,
   ComboboxTrigger,
 } from "../components/combobox";
-import { ScrollArea } from "../components/scroll-area";
+import { ComboboxScrollArea } from "../components/combobox-scroll-area";
 import { cn } from "../lib/utils";
 import { ComposerButton } from "./composer";
 
@@ -128,29 +127,21 @@ export function ProjectSelect({
           showTrigger={false}
         />
         <ComboboxEmpty>{t("projects.noResults")}</ComboboxEmpty>
-        <ScrollArea
-          className="min-h-0 flex-1"
-          viewportClassName="scroll-fade scroll-pt-10 scroll-pb-10 max-h-72"
-        >
-          <ComboboxList className="max-h-none overflow-visible">
-            {(item: ProjectOption) => (
-              <ComboboxItem
-                disabled={locked}
-                key={item.id || "none"}
-                value={item}
+        <ComboboxScrollArea>
+          {(item: ProjectOption) => (
+            <ComboboxItem
+              disabled={locked}
+              key={item.id || "none"}
+              value={item}
+            >
+              <span
+                className={cn("truncate", !item.id && "text-muted-foreground")}
               >
-                <span
-                  className={cn(
-                    "truncate",
-                    !item.id && "text-muted-foreground"
-                  )}
-                >
-                  {item.name}
-                </span>
-              </ComboboxItem>
-            )}
-          </ComboboxList>
-        </ScrollArea>
+                {item.name}
+              </span>
+            </ComboboxItem>
+          )}
+        </ComboboxScrollArea>
       </ComboboxContent>
     </Combobox>
   );

@@ -7,10 +7,9 @@ import {
   ComboboxEmpty,
   ComboboxInput,
   ComboboxItem,
-  ComboboxList,
   ComboboxTrigger,
 } from "@workspace/ui/components/combobox";
-import { ScrollArea } from "@workspace/ui/components/scroll-area";
+import { ComboboxScrollArea } from "@workspace/ui/components/combobox-scroll-area";
 import { cn } from "@workspace/ui/lib/utils";
 import { Pencil } from "lucide-react";
 import { useMemo } from "react";
@@ -105,26 +104,21 @@ export function ProviderPresetSelect(props: {
           showTrigger={false}
         />
         <ComboboxEmpty>{t("settings.provider.noPresetMatches")}</ComboboxEmpty>
-        <ScrollArea
-          className="min-h-0 flex-1"
-          viewportClassName="scroll-fade scroll-pt-10 scroll-pb-10 max-h-72"
-        >
-          <ComboboxList className="max-h-none overflow-visible">
-            {(item: PresetOption) => (
-              <ComboboxItem key={item.id || "custom"} value={item}>
-                <PresetMark icon={item.icon} name={item.name} />
-                <span
-                  className={cn(
-                    "truncate",
-                    item.id === CUSTOM_ID && "text-muted-foreground"
-                  )}
-                >
-                  {item.name}
-                </span>
-              </ComboboxItem>
-            )}
-          </ComboboxList>
-        </ScrollArea>
+        <ComboboxScrollArea>
+          {(item: PresetOption) => (
+            <ComboboxItem key={item.id || "custom"} value={item}>
+              <PresetMark icon={item.icon} name={item.name} />
+              <span
+                className={cn(
+                  "truncate",
+                  item.id === CUSTOM_ID && "text-muted-foreground"
+                )}
+              >
+                {item.name}
+              </span>
+            </ComboboxItem>
+          )}
+        </ComboboxScrollArea>
       </ComboboxContent>
     </Combobox>
   );
