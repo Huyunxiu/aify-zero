@@ -80,7 +80,6 @@ const session = (
   activeStreamId: null,
   status: "idle",
   forkedFromSessionId: null,
-  forkedFromMessageId: null,
   parentSessionId: null,
   parentToolCallId: null,
   subagentName: null,
@@ -1822,10 +1821,6 @@ describe("AgentRunner.fork", () => {
       approvalPolicy: "edit",
       botId: "b-custom",
     });
-    expect(store.savedSessions[0]).not.toHaveProperty(
-      "forkedFromMessageId",
-      "a1"
-    );
   });
 
   test("refuses a turn that has not finished", async () => {

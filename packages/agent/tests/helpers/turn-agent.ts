@@ -29,7 +29,6 @@ export class FakeStore {
     activeStreamId: null;
     status: "idle";
     forkedFromSessionId: null;
-    forkedFromMessageId: null;
     parentSessionId: null;
     parentToolCallId: null;
     createdAt: Date;
@@ -82,7 +81,6 @@ const sessionRow = {
   activeStreamId: null,
   status: "idle" as const,
   forkedFromSessionId: null,
-  forkedFromMessageId: null,
   parentSessionId: null,
   parentToolCallId: null,
   createdAt: new Date(0),

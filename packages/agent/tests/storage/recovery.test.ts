@@ -28,7 +28,6 @@ const session = (overrides: Partial<SessionRecord> = {}): SessionRecord => ({
   activeStreamId: "stream-1",
   status: "running",
   forkedFromSessionId: null,
-  forkedFromMessageId: null,
   parentSessionId: null,
   parentToolCallId: null,
   subagentName: null,

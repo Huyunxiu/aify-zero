@@ -103,7 +103,7 @@ describe(SQLiteStore, () => {
       ).resolves.toBe(0);
     });
 
-    test("fork copies share business ids but not rows", async () => {
+    test("keeps the same turn id in two sessions apart", async () => {
       const sourceId = "session-source";
       const forkId = "session-fork";
       const turnId = "turn-shared";
@@ -138,7 +138,7 @@ describe(SQLiteStore, () => {
         { head: false }
       );
 
-      // fork 复制同一组业务 id，只换会话。
+      // A turn id is unique per session, so the second session can hold it too.
       const forkTurn = assistantTurn(turnId, [
         assistantStep("step-shared", { text: "source" }),
       ]);
@@ -153,7 +153,7 @@ describe(SQLiteStore, () => {
         },
       ]);
 
-      // 只改 fork；源会话不能跟着变。
+      // A write names its session, so it cannot reach the other row.
       forkTurn.content[0]!.content = [
         { type: "text", text: "fork only", state: "done", createdAt: 1 },
       ];
@@ -167,7 +167,7 @@ describe(SQLiteStore, () => {
         "source"
       );
 
-      // 两行都在，但物理主键不同。
+      // Both rows exist, and their physical keys differ.
       const rows = await db
         .select({
           rowId: turn_table.rowId,
