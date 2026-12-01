@@ -1,0 +1,1 @@
+ALTER TABLE `session` DROP COLUMN `forked_from_message_id`;

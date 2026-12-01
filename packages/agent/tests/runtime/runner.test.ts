@@ -7,10 +7,8 @@ import {
 } from "@workspace/agent-client";
 import type {
   ActionPayload,
-  AgentCompactionTurn,
   AgentTurn,
   AgentUserTurn,
-  CompactionRecord,
   InboxItem,
   InboxPayload,
   SessionStreamEvent,
@@ -35,7 +33,6 @@ import type {
   SessionRecord,
   StreamActivityOption,
   TurnRecord,
-  TurnWrite,
 } from "../../src/storage";
 import { getSubagentDefinition } from "../../src/subagent/definitions";
 import { SubagentLimitReachedError } from "../../src/subagent/factory";
@@ -82,7 +79,6 @@ const session = (
   activeStreamId: null,
   status: "idle",
   forkedFromSessionId: null,
-  forkedFromMessageId: null,
   parentSessionId: null,
   parentToolCallId: null,
   subagentName: null,
@@ -142,7 +138,8 @@ class FakeStore {
   readonly interrupted: SessionRecord[] = [];
   readonly lastPayloads: { sessionId: string; payload: InboxPayload }[] = [];
   readonly savedSessions: (Partial<SessionRecord> & { id: string })[] = [];
-  readonly savedTurns: TurnWrite[] = [];
+  /** Every turn row a runner wrote, so a test can assert that none was. */
+  readonly turnWrites: string[] = [];
   readonly updatedTurns: {
     sessionId: string;
     id: string;
@@ -175,11 +172,6 @@ class FakeStore {
       this.sessions.set(write.id, session(write.id, write));
     }
     return Promise.resolve(true);
-  }
-
-  saveTurns(writes: TurnWrite[]) {
-    this.savedTurns.push(...writes);
-    return Promise.resolve(writes.length);
   }
 
   insertInboxItem(input: {
@@ -321,6 +313,7 @@ class FakeStore {
     _turn: AgentTurn,
     options?: { stepIds?: ReadonlySet<string> }
   ) {
+    this.turnWrites.push(id);
     this.updatedTurns.push({ sessionId, id, stepIds: options?.stepIds });
     return Promise.resolve(1);
   }
@@ -1775,111 +1768,205 @@ describe("AgentRunner.stop and AgentRunner.delete", () => {
   });
 });
 
-describe("AgentRunner.fork", () => {
-  test("copies turns without rewriting ids and preserves approvalPolicy and botId", async () => {
-    const compactionRecord: CompactionRecord = {
-      version: 1,
-      id: "c1-part",
-      trigger: "manual",
-      summary: "summary",
-      tokensBefore: 10,
-      tokensAfter: 5,
-      shadowedTokens: 5,
-      shadowedTurns: 1,
-      shadowedSteps: 1,
-      model: "test-model",
-      retainedFromTurnId: "u1",
-      createdAt: 2,
-    };
-    const compactionTurn: AgentCompactionTurn = {
-      id: "c1",
-      type: "compaction",
-      createdAt: 2,
-      status: "done",
-      content: [
-        {
-          id: "c1-step",
-          type: "compaction",
-          createdAt: 2,
-          status: "done",
-          request: unrecordedRequestOf("test-model"),
-          content: [
-            {
-              type: "compaction",
-              id: "c1-part",
-              state: "done",
-              createdAt: 2,
-              record: compactionRecord,
-            },
-          ],
-        },
-      ],
-    };
+/** Branch records for a fake store, parented in order. */
+const branchOf = (turns: AgentTurn<AgentToolSet>[]) =>
+  turns.map((turn, index) => ({
+    id: turn.id,
+    sessionId: "s1",
+    type: turn.type,
+    metadata: {},
+    parentId: index === 0 ? null : (turns[index - 1]?.id ?? null),
+    status: "done" as const,
+    detail: {},
+    runId: null,
+    summary: null,
+    completedAt: null,
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+    content: turn,
+  }));
 
+describe("AgentRunner.fork", () => {
+  test("writes one session row and no turn", async () => {
     const turns = [
       fixtureUserTurn("u1", "Hi."),
       assistantTurn("a1", [assistantStep("s1", { text: "Hello." })]),
-      compactionTurn,
     ];
     const store = new FakeStore([
       session("s1", { approvalPolicy: "edit", botId: "b-custom" }),
     ]);
-    store.branchTurns = turns.map((turn, index) => ({
-      id: turn.id,
-      sessionId: "s1",
-      type: turn.type,
-      metadata: {},
-      parentId: index === 0 ? null : (turns[index - 1]?.id ?? null),
-      status: "done",
-      detail: {},
-      runId: null,
-      summary: null,
-      completedAt: null,
-      createdAt: new Date(0),
-      updatedAt: new Date(0),
-      content: turn,
-    }));
+    store.branchTurns = branchOf(turns);
 
     const runner = createAgentRunner({
       store: asRunnerStore(store),
       resolveHost: () => Promise.reject(new Error("must not resolve host")),
     });
 
-    const result = await runner.fork("s1");
-
-    const compactionStep = store.savedTurns[2]?.content.content[0];
-    const compactionPart =
-      compactionStep?.type === "compaction"
-        ? compactionStep.content[0]
-        : undefined;
+    const result = await runner.fork("s1", "a1");
 
     expect({
       savedSessions: store.savedSessions.length,
-      turnIds: store.savedTurns.map((turn) => turn.id),
-      parentIds: store.savedTurns.map((turn) => turn.parentId),
-      allInNewSession: store.savedTurns.every(
-        (turn) => turn.sessionId === result.sessionId
-      ),
-      userStepId: store.savedTurns[0]?.content.content[0]?.id,
-      assistantStepId: store.savedTurns[1]?.content.content[0]?.id,
-      retainedFromTurnId: compactionPart?.record?.retainedFromTurnId,
-    }).toStrictEqual({
-      savedSessions: 1,
-      turnIds: ["u1", "a1", "c1"],
-      parentIds: [null, "u1", "a1"],
-      allInNewSession: true,
-      userStepId: "u1-step",
-      assistantStepId: "s1",
-      retainedFromTurnId: "u1",
-    });
+      turnWrites: store.turnWrites.length,
+    }).toStrictEqual({ savedSessions: 1, turnWrites: 0 });
     expect(store.savedSessions[0]).toMatchObject({
+      id: result.sessionId,
+      title: "Fork: ",
+      // The head is the turn the branch read follows into the source session.
+      activeHeadId: "a1",
+      forkedFromSessionId: "s1",
       approvalPolicy: "edit",
       botId: "b-custom",
     });
   });
 
-  test("rejects missing session, missing message, and empty branch", async () => {
+  test("refuses a fork that would cut a unit before its report", async () => {
+    const started = {
+      ...assistantTurn("a1", []),
+      content: [
+        {
+          id: "s1",
+          type: "assistant",
+          createdAt: 1,
+          status: "done",
+          content: [
+            {
+              type: "tool-create_subagent",
+              toolCallId: "c1",
+              input: {},
+              state: "output-available",
+              output: {
+                output: "started subagent x",
+                code: "ok",
+                metadata: { status: "running", sessionId: "child-1" },
+              },
+            },
+          ],
+        },
+      ],
+    } as unknown as AgentTurn<AgentToolSet>;
     const store = new FakeStore([session("s1")]);
+    store.branchTurns = branchOf([fixtureUserTurn("u1", "Hi."), started]);
+
+    const runner = createAgentRunner({
+      store: asRunnerStore(store),
+      resolveHost: () => Promise.reject(new Error("must not resolve host")),
+    });
+
+    await expect(runner.fork("s1", "a1")).rejects.toMatchObject({
+      code: "FORK_WOULD_CUT_PENDING_WORK",
+    });
+    expect(store.savedSessions).toHaveLength(0);
+  });
+
+  test("forks once the unit has reported", async () => {
+    const started = {
+      ...assistantTurn("a1", []),
+      content: [
+        {
+          id: "s1",
+          type: "assistant",
+          createdAt: 1,
+          status: "done",
+          content: [
+            {
+              type: "tool-create_subagent",
+              toolCallId: "c1",
+              input: {},
+              state: "output-available",
+              output: {
+                output: "started subagent x",
+                code: "ok",
+                metadata: { status: "running", sessionId: "child-1" },
+              },
+            },
+          ],
+        },
+      ],
+    } as unknown as AgentTurn<AgentToolSet>;
+    const store = new FakeStore([session("s1")]);
+    const branch = branchOf([fixtureUserTurn("u1", "Hi."), started]);
+    // The report turn carries the key of the inbox item it came from.
+    store.branchTurns = [
+      ...branch,
+      {
+        ...branch[1]!,
+        id: "n1",
+        type: "user",
+        metadata: { noticeRef: "subagent-settled:child-1:run-1" },
+        content: fixtureUserTurn("n1", "the child reported"),
+      },
+      {
+        ...branch[1]!,
+        id: "a2",
+        metadata: {},
+        content: assistantTurn("a2", [assistantStep("s2", { text: "done" })]),
+      },
+    ] as typeof branch;
+
+    const runner = createAgentRunner({
+      store: asRunnerStore(store),
+      resolveHost: () => Promise.reject(new Error("must not resolve host")),
+    });
+
+    const result = await runner.fork("s1", "a2");
+    expect(result.sessionId).toBeTruthy();
+  });
+
+  test("refuses a turn that has not finished", async () => {
+    const streaming = {
+      ...assistantTurn("a1", [assistantStep("s1", { text: "Hello." })]),
+      status: "streaming" as const,
+    };
+    const store = new FakeStore([session("s1")]);
+    store.branchTurns = branchOf([fixtureUserTurn("u1", "Hi."), streaming]);
+
+    const runner = createAgentRunner({
+      store: asRunnerStore(store),
+      resolveHost: () => Promise.reject(new Error("must not resolve host")),
+    });
+
+    await expect(runner.fork("s1", "a1")).rejects.toMatchObject({
+      code: "TURN_NOT_FORKABLE",
+    });
+    expect(store.savedSessions).toHaveLength(0);
+  });
+
+  test("refuses a turn that is not an answer", async () => {
+    const store = new FakeStore([session("s1")]);
+    store.branchTurns = branchOf([fixtureUserTurn("u1", "Hi.")]);
+
+    const runner = createAgentRunner({
+      store: asRunnerStore(store),
+      resolveHost: () => Promise.reject(new Error("must not resolve host")),
+    });
+
+    await expect(runner.fork("s1", "u1")).rejects.toMatchObject({
+      code: "TURN_NOT_FORKABLE",
+    });
+    // The default point is the last turn of the branch, and it is not an answer.
+    await expect(runner.fork("s1")).rejects.toMatchObject({
+      code: "TURN_NOT_FORKABLE",
+    });
+  });
+
+  test("refuses a branch with no turn", async () => {
+    const store = new FakeStore([session("s1")]);
+    const runner = createAgentRunner({
+      store: asRunnerStore(store),
+      resolveHost: () => Promise.reject(new Error("must not resolve host")),
+    });
+
+    await expect(runner.fork("s1")).rejects.toMatchObject({
+      code: "NOTHING_TO_FORK",
+    });
+  });
+
+  test("rejects a missing session and a turn that is not on the branch", async () => {
+    const store = new FakeStore([session("s1")]);
+    store.branchTurns = branchOf([
+      fixtureUserTurn("u1", "Hi."),
+      assistantTurn("a1", [assistantStep("s1", { text: "Hello." })]),
+    ]);
     const runner = createAgentRunner({
       store: asRunnerStore(store),
       resolveHost: () => Promise.reject(new Error("must not resolve host")),
@@ -1888,11 +1975,8 @@ describe("AgentRunner.fork", () => {
     await expect(runner.fork("missing")).rejects.toMatchObject({
       code: "SESSION_NOT_FOUND",
     });
-    await expect(runner.fork("s1", "no-such-msg")).rejects.toMatchObject({
-      code: "MESSAGE_NOT_FOUND",
-    });
-    await expect(runner.fork("s1")).rejects.toMatchObject({
-      code: "MESSAGE_NOT_FOUND",
+    await expect(runner.fork("s1", "no-such-turn")).rejects.toMatchObject({
+      code: "TURN_NOT_FOUND",
     });
   });
 });
@@ -1973,6 +2057,38 @@ describe("AgentRunner.resume", () => {
       name: "AgentRunnerError",
       code: "SESSION_NOT_FOUND",
     });
+  });
+
+  test("refuses an answer for a turn this session does not hold", async () => {
+    const store = new FakeStore([session("s1", { status: "wait_review" })]);
+    store.branchTurns = [approvalTurn(["app-1"])];
+    // The turn came from a session this one reads but does not own, so the
+    // write reaches no row.
+    store.updateTurn = () => Promise.resolve(0);
+
+    const runner = createAgentRunner({
+      store: asRunnerStore(store),
+      resolveHost: ({ sessionId }) => hostConfig(sessionId),
+    });
+
+    await expect(
+      runner.resume({
+        sessionId: "s1",
+        approvals: [
+          {
+            type: "tool.approval-response",
+            id: "call-0",
+            turnId: "turn-a1",
+            stepId: "step-1",
+            approvalId: "app-1",
+            approved: true,
+            createdAt: 1,
+          },
+        ],
+        model,
+      })
+    ).rejects.toMatchObject({ code: "TURN_NOT_FOUND" });
+    expect(store.startedRuns).toHaveLength(0);
   });
 
   test("returns held when unanswered approvals remain, and runs once all are answered", async () => {

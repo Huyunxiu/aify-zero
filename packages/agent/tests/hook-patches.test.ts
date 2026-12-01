@@ -59,7 +59,6 @@ const sessionRow: SessionRecord = {
   activeStreamId: null,
   status: "idle",
   forkedFromSessionId: null,
-  forkedFromMessageId: null,
   parentSessionId: null,
   parentToolCallId: null,
   subagentName: null,

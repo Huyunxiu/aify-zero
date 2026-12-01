@@ -240,7 +240,6 @@ describe("deleting a session", () => {
     await seedSession("parent-b", "父二");
     await seedSession("fork-b", "分支", {
       forkedFromSessionId: "parent-b",
-      forkedFromMessageId: "turn-1",
     });
     await seedTimer("fork-b", "call-4");
 

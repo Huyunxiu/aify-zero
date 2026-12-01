@@ -82,7 +82,7 @@ export type TranscriptProps = {
     answer?: ToolApprovalAnswer
   ) => void;
   /** Forks the session at one of its answers. Left out for a read-only one. */
-  readonly onFork?: (messageId: string) => void;
+  readonly onFork?: (turnId: string) => void;
   /**
    * Where a held questionnaire draws its form.
    *
@@ -265,7 +265,7 @@ type TurnProps = {
   readonly turn: AgentTurn<AgentToolSet>;
   readonly bot?: BotSummary | null;
   readonly onRespondToolApproval?: TranscriptProps["onRespondToolApproval"];
-  readonly onFork?: (messageId: string) => void;
+  readonly onFork?: (turnId: string) => void;
   readonly questionnairePlacement?: QuestionnairePlacement;
 };
 

@@ -1,7 +1,10 @@
 import type { ToolSet } from "ai";
 import { describe, expect, test } from "vitest";
 
-import { addToolApprovalResponse } from "../src/tool-approval";
+import {
+  addToolApprovalResponse,
+  heldApprovalTurn,
+} from "../src/tool-approval";
 import type {
   AgentAssistantTurn,
   AgentStaticToolPart,
@@ -96,5 +99,52 @@ describe(addToolApprovalResponse, () => {
     const part = heldPart(turns);
     expect(part.state).toBe("approval-responded");
     expect(part.approval).not.toHaveProperty("data");
+  });
+});
+
+describe(heldApprovalTurn, () => {
+  test("continues the held head turn", () => {
+    const turns = heldTurns();
+    addToolApprovalResponse(turns, [answer()]);
+
+    expect(heldApprovalTurn(turns)?.id).toBe("turn-1");
+  });
+
+  test("starts a new turn when the answered call belongs to an earlier turn", () => {
+    const answered = heldTurns();
+    addToolApprovalResponse(answered, [answer()]);
+    const turns: AgentTurn[] = [
+      ...answered.map((turn) => ({ ...turn, status: "aborted" as const })),
+      ...heldTurns().map((turn) => ({
+        ...turn,
+        id: "turn-2",
+        status: "done" as const,
+      })),
+    ];
+
+    // The answered call is history. Rewriting it would change what a session
+    // that reads that turn has already seen.
+    expect(heldApprovalTurn(turns)).toBeNull();
+  });
+
+  test("starts a new turn when only an earlier turn holds the answer", () => {
+    const answered = heldTurns();
+    addToolApprovalResponse(answered, [answer()]);
+    const turns: AgentTurn[] = [
+      ...answered.map((turn) => ({ ...turn, id: "turn-1" })),
+      ...heldTurns().map((turn) => ({ ...turn, id: "turn-2" })),
+    ];
+
+    // The head waits for review, but its own call is still unanswered. The
+    // answered call sits in a turn that ended, and that turn stays as it is.
+    expect(heldApprovalTurn(turns)).toBeNull();
+  });
+
+  test("starts a new turn when the head is not waiting for review", () => {
+    const turns = heldTurns();
+    addToolApprovalResponse(turns, [answer()]);
+    turns[0] = { ...turns[0]!, status: "done" };
+
+    expect(heldApprovalTurn(turns)).toBeNull();
   });
 });

@@ -50,7 +50,6 @@ export type SessionRecord = {
   activeStreamId: string | null;
   status: SessionStatus;
   forkedFromSessionId: string | null;
-  forkedFromMessageId: string | null;
   parentSessionId: string | null;
   parentToolCallId: string | null;
   /** The name the parent session reaches this subagent by; null for a `main` row. */
@@ -80,7 +79,6 @@ export type SessionWrite = {
   kind?: SessionKind;
   activeHeadId?: string | null;
   forkedFromSessionId?: string | null;
-  forkedFromMessageId?: string | null;
   parentSessionId?: string | null;
   parentToolCallId?: string | null;
   subagentName?: string | null;

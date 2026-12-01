@@ -98,12 +98,22 @@ export const ErrorMap = {
     status: 400,
     message: "This chat has nothing to fork.",
   },
-  MESSAGE_NOT_FOUND: {
+  TURN_NOT_FOUND: {
     status: 404,
-    message: "The requested message was not found.",
-    // `messageId` is optional because the throw site has no id to name when
-    // the client asked for the branch as a whole and there is nothing in it.
-    data: z.object({ sessionId: z.string(), messageId: z.string().optional() }),
+    message: "The requested turn was not found.",
+    // `turnId` is optional because the throw site has no id to name when the
+    // client asked for the branch as a whole and there is nothing in it.
+    data: z.object({ sessionId: z.string(), turnId: z.string().optional() }),
+  },
+  FORK_WOULD_CUT_PENDING_WORK: {
+    status: 400,
+    message: "This turn cuts a background unit whose report is not here yet.",
+    data: z.object({ sessionId: z.string(), turnId: z.string() }),
+  },
+  TURN_NOT_FORKABLE: {
+    status: 400,
+    message: "This turn cannot be forked from.",
+    data: z.object({ sessionId: z.string(), turnId: z.string() }),
   },
   INBOX_ITEM_NOT_FOUND: {
     status: 409,

@@ -202,6 +202,15 @@ export function Session({
   const forkSessionMutation = useMutation({
     mutationFn: async (options: ForkSessionType) =>
       await client.session.forkSession(options),
+    // A refusal names its own reason: the turn is not an answer, it has not
+    // finished, or the cut would strand work that reports to another session.
+    // The mutation is the only place that reason can reach the person.
+    onError: (error: unknown) => {
+      toastManager.add({
+        description: getErrorMessage(error),
+        type: "error",
+      });
+    },
     onSuccess: async ({ sessionId: forkSessionId }) => {
       await queryClient.invalidateQueries({ queryKey: ["list_sessions"] });
       await navigate({ to: `/sessions/${forkSessionId}` });
@@ -743,9 +752,9 @@ export function Session({
                     bot={activeBot}
                     empty={EMPTY_SESSION}
                     error={finalError}
-                    onFork={(messageId) => {
+                    onFork={(turnId) => {
                       if (sessionId) {
-                        forkSessionMutation.mutate({ sessionId, messageId });
+                        forkSessionMutation.mutate({ sessionId, turnId });
                       }
                     }}
                     onRespondToolApproval={handleRespondToolApproval}

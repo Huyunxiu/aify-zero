@@ -103,7 +103,7 @@ describe(SQLiteStore, () => {
       ).resolves.toBe(0);
     });
 
-    test("fork copies share business ids but not rows", async () => {
+    test("keeps the same turn id in two sessions apart", async () => {
       const sourceId = "session-source";
       const forkId = "session-fork";
       const turnId = "turn-shared";
@@ -138,11 +138,11 @@ describe(SQLiteStore, () => {
         { head: false }
       );
 
-      // fork 复制同一组业务 id，只换会话。
+      // A turn id is unique per session, so the second session can hold it too.
       const forkTurn = assistantTurn(turnId, [
         assistantStep("step-shared", { text: "source" }),
       ]);
-      await store.saveTurns([
+      await store.saveTurn(
         {
           id: turnId,
           sessionId: forkId,
@@ -151,9 +151,10 @@ describe(SQLiteStore, () => {
           content: forkTurn,
           createdAt: new Date(1),
         },
-      ]);
+        { head: false }
+      );
 
-      // 只改 fork；源会话不能跟着变。
+      // A write names its session, so it cannot reach the other row.
       forkTurn.content[0]!.content = [
         { type: "text", text: "fork only", state: "done", createdAt: 1 },
       ];
@@ -167,7 +168,7 @@ describe(SQLiteStore, () => {
         "source"
       );
 
-      // 两行都在，但物理主键不同。
+      // Both rows exist, and their physical keys differ.
       const rows = await db
         .select({
           rowId: turn_table.rowId,
@@ -181,6 +182,229 @@ describe(SQLiteStore, () => {
       expect(new Set(copies.map((row) => row.sessionId))).toStrictEqual(
         new Set([sourceId, forkId])
       );
+    });
+  });
+
+  describe("fork history", () => {
+    /**
+     * A source session of two turns: a user turn and the answer to it, headed
+     * by the answer. Ids are derived from the session id so two sources in one
+     * test never collide.
+     */
+    const seedSource = async (sessionId: string) => {
+      const userId = `${sessionId}-u`;
+      const answerId = `${sessionId}-a`;
+
+      await store.saveSession({
+        id: sessionId,
+        title: "",
+        metadata: {},
+        projectId: null,
+      });
+      await store.saveTurn(
+        {
+          id: userId,
+          sessionId,
+          type: "user",
+          metadata: {},
+          content: userTurn(userId, "hello"),
+          createdAt: new Date(1),
+        },
+        { head: true }
+      );
+      await store.saveTurn(
+        {
+          id: answerId,
+          sessionId,
+          type: "assistant",
+          metadata: {},
+          parentId: userId,
+          content: assistantTurn(answerId, [
+            assistantStep(`${sessionId}-s`, { text: "hi" }),
+          ]),
+          createdAt: new Date(2),
+        },
+        { head: true }
+      );
+
+      return { userId, answerId };
+    };
+
+    /** A session that inherits a branch from `sourceId` and owns no turn. */
+    const seedFork = async (
+      forkId: string,
+      sourceId: string,
+      headTurnId: string
+    ) => {
+      await store.saveSession({
+        id: forkId,
+        title: "",
+        metadata: {},
+        projectId: null,
+        forkedFromSessionId: sourceId,
+        activeHeadId: headTurnId,
+      });
+    };
+
+    test("reads the source branch when the fork has no turns of its own", async () => {
+      const sourceId = "fork-source";
+      const forkId = "fork-child";
+      const { userId, answerId } = await seedSource(sourceId);
+      await seedFork(forkId, sourceId, answerId);
+
+      const branch = await store.getBranchTurns(forkId);
+
+      expect(branch.map((turn) => turn.id)).toStrictEqual([userId, answerId]);
+    });
+
+    test("keeps the turns the fork writes on top of the inherited prefix", async () => {
+      const sourceId = "fork-source-2";
+      const forkId = "fork-own";
+      const ownId = "fork-own-a";
+      const { userId, answerId } = await seedSource(sourceId);
+      await seedFork(forkId, sourceId, answerId);
+      await store.saveTurn(
+        {
+          id: ownId,
+          sessionId: forkId,
+          type: "assistant",
+          metadata: {},
+          parentId: answerId,
+          content: assistantTurn(ownId, [
+            assistantStep("fork-own-s", { text: "branch" }),
+          ]),
+          createdAt: new Date(3),
+        },
+        { head: true }
+      );
+
+      const branch = await store.getBranchTurns(forkId);
+
+      expect(branch.map((turn) => turn.id)).toStrictEqual([
+        userId,
+        answerId,
+        ownId,
+      ]);
+      // The fork's own step comes from the fork's events, not the source's.
+      const ownPart = branch.at(-1)?.content.content[0]?.content[0];
+      expect(ownPart?.type === "text" ? ownPart.text : undefined).toBe(
+        "branch"
+      );
+    });
+
+    test("reads a fork of a fork through both hops", async () => {
+      const sourceId = "fork-source-3";
+      const firstId = "fork-first";
+      const secondId = "fork-second";
+      const firstOwnId = "fork-first-a";
+      const { userId, answerId } = await seedSource(sourceId);
+      await seedFork(firstId, sourceId, answerId);
+      await store.saveTurn(
+        {
+          id: firstOwnId,
+          sessionId: firstId,
+          type: "assistant",
+          metadata: {},
+          parentId: answerId,
+          content: assistantTurn(firstOwnId, [
+            assistantStep("fork-first-s", { text: "first branch" }),
+          ]),
+          createdAt: new Date(3),
+        },
+        { head: true }
+      );
+      await seedFork(secondId, firstId, firstOwnId);
+
+      const branch = await store.getBranchTurns(secondId);
+
+      expect(branch.map((turn) => turn.id)).toStrictEqual([
+        userId,
+        answerId,
+        firstOwnId,
+      ]);
+    });
+
+    test("still reads the inherited branch after the source is deleted", async () => {
+      const sourceId = "fork-source-4";
+      const forkId = "fork-orphan";
+      const { userId, answerId } = await seedSource(sourceId);
+      await seedFork(forkId, sourceId, answerId);
+
+      await store.deleteSession(sourceId, new Date(9));
+
+      const branch = await store.getBranchTurns(forkId);
+      expect(branch.map((turn) => turn.id)).toStrictEqual([userId, answerId]);
+      // The deleted session does not answer for itself any more. Only the
+      // sessions that inherit from it keep reading its turns.
+      await expect(store.getBranchTurns(sourceId)).resolves.toStrictEqual([]);
+    });
+
+    test("reads through a deleted fork in the middle of the chain", async () => {
+      const sourceId = "fork-source-7";
+      const middleId = "fork-middle";
+      const leafId = "fork-leaf";
+      const { userId, answerId } = await seedSource(sourceId);
+      await seedFork(middleId, sourceId, answerId);
+      await seedFork(leafId, middleId, answerId);
+
+      await store.deleteSession(middleId, new Date(9));
+
+      const branch = await store.getBranchTurns(leafId);
+      expect(branch.map((turn) => turn.id)).toStrictEqual([userId, answerId]);
+    });
+
+    test("does not add history to a fork that carries its own copied turns", async () => {
+      const sourceId = "fork-source-5";
+      const forkId = "fork-legacy";
+      const { userId, answerId } = await seedSource(sourceId);
+      await seedFork(forkId, sourceId, answerId);
+      // The shape an older fork has: it holds copies, and its first turn has no
+      // parent. The walk ends there instead of jumping to the source.
+      await store.saveTurn(
+        {
+          id: userId,
+          sessionId: forkId,
+          type: "user",
+          metadata: {},
+          content: userTurn(userId, "hello"),
+          createdAt: new Date(1),
+        },
+        { head: false }
+      );
+      await store.saveTurn(
+        {
+          id: answerId,
+          sessionId: forkId,
+          type: "assistant",
+          metadata: {},
+          parentId: userId,
+          content: assistantTurn(answerId, [
+            assistantStep("fork-legacy-s", { text: "copy" }),
+          ]),
+          createdAt: new Date(2),
+        },
+        { head: true }
+      );
+
+      const branch = await store.getBranchTurns(forkId);
+
+      expect(branch.map((turn) => turn.id)).toStrictEqual([userId, answerId]);
+      const part = branch.at(-1)?.content.content[0]?.content[0];
+      expect(part?.type === "text" ? part.text : undefined).toBe("copy");
+    });
+
+    test("lists the inherited turns in the summary of a fork", async () => {
+      const sourceId = "fork-source-6";
+      const forkId = "fork-summary";
+      const { userId, answerId } = await seedSource(sourceId);
+      await seedFork(forkId, sourceId, answerId);
+
+      const summaries = await store.listTurnSummaries(forkId);
+
+      expect(summaries.map((entry) => entry.id)).toStrictEqual([
+        userId,
+        answerId,
+      ]);
     });
   });
 
@@ -226,6 +450,44 @@ describe(SQLiteStore, () => {
 
       await expect(store.deleteInboxItems(sessionId)).resolves.toBe(1);
       await expect(store.listInboxItems(sessionId)).resolves.toHaveLength(0);
+    });
+
+    test("keeps the inbox key on the turn it becomes", async () => {
+      const own = "session-notice-ref";
+      await store.saveSession({
+        id: own,
+        title: "",
+        metadata: {},
+        projectId: null,
+      });
+      const notice = await store.insertInboxItem({
+        sessionId: own,
+        kind: "user-message",
+        dedupeKey: "subagent-settled:child-1:run-1",
+        deliverAt: "run-boundary",
+        content: userTurn("turn-notice", "reported"),
+        payload: {
+          model: { providerId: "test-provider", modelId: "test-model" },
+        },
+      });
+
+      await store.saveClaimedTurns({
+        sessionId: own,
+        claims: [
+          {
+            inboxId: notice.id,
+            turn: claimedTurn("turn-notice", "reported", own),
+          },
+        ],
+        head: true,
+      });
+
+      // A fork reads this key to tell a report it inherits from a unit whose
+      // report never comes.
+      const [turn] = await store.getBranchTurns(own);
+      expect(turn?.metadata).toStrictEqual({
+        noticeRef: "subagent-settled:child-1:run-1",
+      });
     });
 
     test("saveClaimedTurns 认领整批并串起父链；重复领取抛错", async () => {

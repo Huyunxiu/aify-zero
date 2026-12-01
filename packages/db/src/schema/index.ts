@@ -250,7 +250,6 @@ export const session_table = sqliteTable(
       .notNull()
       .default("edit"),
     forkedFromSessionId: text("forked_from_session_id"),
-    forkedFromMessageId: text("forked_from_message_id"),
     /**
      * 派生这行的父会话，以及父会话里派生它的那次工具调用的 id。
      *

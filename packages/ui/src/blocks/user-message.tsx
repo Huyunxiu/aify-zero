@@ -153,7 +153,7 @@ export const SystemNotice = ({
 
 type UserMessageProps = {
   turn: AgentUserTurn;
-  onFork?: (messageId: string) => void;
+  onFork?: (turnId: string) => void;
 };
 
 export const UserMessage = ({ turn }: UserMessageProps) => {

@@ -217,7 +217,6 @@ class FakeStore {
       activeStreamId: null,
       status: "idle",
       forkedFromSessionId: null,
-      forkedFromMessageId: null,
       parentSessionId: write.parentSessionId ?? null,
       parentToolCallId: write.parentToolCallId ?? null,
       subagentName: write.subagentName ?? null,

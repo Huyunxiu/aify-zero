@@ -114,13 +114,15 @@ export function createSessionRouter(runtime: ServerRuntime) {
     .route({ method: "POST", path: "/sessions/{sessionId}/fork" })
     .errors({
       SESSION_NOT_FOUND: ErrorMap.SESSION_NOT_FOUND,
-      MESSAGE_NOT_FOUND: ErrorMap.MESSAGE_NOT_FOUND,
+      TURN_NOT_FOUND: ErrorMap.TURN_NOT_FOUND,
+      TURN_NOT_FORKABLE: ErrorMap.TURN_NOT_FORKABLE,
+      FORK_WOULD_CUT_PENDING_WORK: ErrorMap.FORK_WOULD_CUT_PENDING_WORK,
       NOTHING_TO_FORK: ErrorMap.NOTHING_TO_FORK,
     })
     .input(forkSessionSchema)
     .handler(
       async ({ input }) =>
-        await sessionHost.forkSession(input.sessionId, input.messageId)
+        await sessionHost.forkSession(input.sessionId, input.turnId)
     );
 
   /** Manually compact an idle session and return the active stream id. */

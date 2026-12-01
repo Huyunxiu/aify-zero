@@ -341,9 +341,6 @@ export interface AgentStore {
    */
   saveTurn(turn: TurnWrite, options?: { head?: boolean }): Promise<number>;
 
-  /** Fork only: write a batch of copied turns, rows and facts together. */
-  saveTurns(turns: TurnWrite[]): Promise<number>;
-
   /**
    * 把一批由收件箱领取的 turn 追加进 branch。
    *
@@ -440,8 +437,8 @@ export interface AgentStore {
    * journal already wrote what it saw, so a turn's ending usually adds the one
    * step that an approval answer changed.
    *
-   * `sessionId` is required: a business id is unique only inside a session, and
-   * a fork holds a copy with the same turn id. Without it, one write hits both.
+   * `sessionId` is required: a business id is unique only inside a session, so
+   * two sessions can hold the same turn id.
    *
    * @returns the turn rows that changed; 0 means this turn has no row.
    */

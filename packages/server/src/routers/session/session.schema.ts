@@ -7,7 +7,7 @@ export const listSessionTurnsSchema = z.object({
 
 export const forkSessionSchema = z.object({
   sessionId: z.string(),
-  messageId: z.string().optional(),
+  turnId: z.string().optional(),
 });
 
 export type ForkSessionType = z.infer<typeof forkSessionSchema>;

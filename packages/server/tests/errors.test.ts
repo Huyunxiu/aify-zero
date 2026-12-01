@@ -38,9 +38,9 @@ describe("errors factory map", () => {
   });
 
   test("should name what was missing rather than fall back to the generic message", () => {
-    const error = errors.MESSAGE_NOT_FOUND({ data: { sessionId: "s1" } });
+    const error = errors.TURN_NOT_FOUND({ data: { sessionId: "s1" } });
 
-    expect(error.message).toBe("The requested message was not found.");
+    expect(error.message).toBe("The requested turn was not found.");
   });
 });
 

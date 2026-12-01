@@ -728,6 +728,131 @@ describe("the session record", () => {
     await expect(store.modelHistoryStartTurnId(session)).resolves.toBe("u1");
   });
 
+  test("starts a fork's model history at the turn the source's compaction kept", async () => {
+    const source = "session-boundary-source";
+    const fork = "session-boundary-fork";
+    await store.saveSession({
+      id: source,
+      title: "source",
+      metadata: {},
+      projectId: null,
+    });
+    await store.saveTurn({
+      id: "su1",
+      sessionId: source,
+      type: "user",
+      metadata: {},
+      parentId: null,
+      createdAt: new Date(1),
+      content: userTurn("su1", "start"),
+    });
+    await store.saveTurn(
+      {
+        id: "sa1",
+        sessionId: source,
+        type: "assistant",
+        metadata: {},
+        parentId: "su1",
+        createdAt: new Date(2),
+        content: {
+          id: "sa1",
+          type: "assistant",
+          createdAt: 2,
+          status: "done",
+          content: [compactionStepOf("sc-step", "su1")],
+        } as AgentTurn<AgentToolSet>,
+      },
+      { head: true }
+    );
+    await store.saveSession({
+      id: fork,
+      title: "fork",
+      metadata: {},
+      projectId: null,
+      forkedFromSessionId: source,
+      activeHeadId: "sa1",
+    });
+
+    // The compaction belongs to the source. The fork reads it because the fork
+    // reads the source's turns.
+    await expect(store.modelHistoryStartTurnId(fork)).resolves.toBe("su1");
+  });
+
+  test("does not fall back to an older compaction when the newest kept nothing", async () => {
+    const source = "session-full-compaction-source";
+    const fork = "session-full-compaction-fork";
+    await store.saveSession({
+      id: source,
+      title: "source",
+      metadata: {},
+      projectId: null,
+    });
+    await store.saveTurn({
+      id: "fu1",
+      sessionId: source,
+      type: "user",
+      metadata: {},
+      parentId: null,
+      createdAt: new Date(1),
+      content: userTurn("fu1", "start"),
+    });
+    await store.saveTurn(
+      {
+        id: "fa1",
+        sessionId: source,
+        type: "assistant",
+        metadata: {},
+        parentId: "fu1",
+        createdAt: new Date(2),
+        content: {
+          id: "fa1",
+          type: "assistant",
+          createdAt: 2,
+          status: "done",
+          content: [compactionStepOf("fc-source", "fu1")],
+        } as AgentTurn<AgentToolSet>,
+      },
+      { head: true }
+    );
+
+    // The fork compacts once, and its compaction kept no turn: the whole
+    // history is replaced, so the source's older boundary no longer applies.
+    const full = compactionStepOf("fc-fork", "fu1");
+    for (const part of full.content) {
+      if (part.type === "compaction" && part.record) {
+        delete part.record.retainedFromTurnId;
+      }
+    }
+    await store.saveSession({
+      id: fork,
+      title: "fork",
+      metadata: {},
+      projectId: null,
+      forkedFromSessionId: source,
+      activeHeadId: "fx1",
+    });
+    await store.saveTurn(
+      {
+        id: "fx1",
+        sessionId: fork,
+        type: "assistant",
+        metadata: {},
+        parentId: "fa1",
+        createdAt: new Date(3),
+        content: {
+          id: "fx1",
+          type: "assistant",
+          createdAt: 3,
+          status: "done",
+          content: [full],
+        } as AgentTurn<AgentToolSet>,
+      },
+      { head: true }
+    );
+
+    await expect(store.modelHistoryStartTurnId(fork)).resolves.toBeUndefined();
+  });
+
   test("reads an unpaired run start as a crash, and a superseded run as ended", async () => {
     const session = "session-runs";
     await store.saveSession({

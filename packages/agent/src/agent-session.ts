@@ -1,7 +1,4 @@
-import {
-  AgentTurnAssembler,
-  findTurnWithoutToolResult,
-} from "@workspace/agent-client";
+import { AgentTurnAssembler, heldApprovalTurn } from "@workspace/agent-client";
 import type {
   AgentTurn,
   AssemblerModule,
@@ -72,8 +69,11 @@ export class AgentSession {
       turns: this.turns,
       assemblers,
     });
-    const turn = findTurnWithoutToolResult(this.turns);
-    return turn ? turn.id : generateTurnId();
+    // A run continues the turn it holds at the head, and starts a new one
+    // otherwise. A turn that ended earlier is history: writing it again would
+    // change the past that a session reading it has already seen.
+    const held = heldApprovalTurn(this.turns);
+    return held ? held.id : generateTurnId();
   }
 
   /**
