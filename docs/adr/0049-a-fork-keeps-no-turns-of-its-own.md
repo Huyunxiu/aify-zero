@@ -34,9 +34,10 @@ head of the branch: a turn that ended is never written again.
 - A compaction in the source reaches the fork through the read, so a fork of a long session
   does not replay the history that the source had already compacted.
 - A fork of a fork is a chain of pointers, and a read walks each link.
-- A fork point must not cut a started unit whose report has not arrived. That refusal is
-  decided and not yet enforced: such a fork shows a started unit that never reports inside
-  it.
+- A fork point must not cut a started unit whose report has not arrived. The report goes to
+  the session that started the unit, so a branch that ends before it keeps a promise it
+  cannot keep. A notice turn carries the key of the inbox item it came from, and that key
+  names the unit; a start names the same unit in its tool result.
 - A run that ends while it still holds a call the user answered, which never ran, keeps the
   turn in `wait_review`, and startup recovery continues it. That rule is decided and not yet
   enforced; today such a turn ends `aborted` and the answer is lost.

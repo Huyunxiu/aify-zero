@@ -421,6 +421,18 @@ describe("session host", () => {
       );
 
       runnerMocks.fork.mockRejectedValueOnce(
+        new AgentRunnerError("FORK_WOULD_CUT_PENDING_WORK", {
+          sessionId: "s-fork",
+          turnId: "a1",
+        })
+      );
+      await expect(host.forkSession("s-fork", "a1")).rejects.toSatisfy(
+        (error: unknown) =>
+          error instanceof ApiError &&
+          error.code === "FORK_WOULD_CUT_PENDING_WORK"
+      );
+
+      runnerMocks.fork.mockRejectedValueOnce(
         new AgentRunnerError("TURN_NOT_FOUND", {
           sessionId: "s-fork",
           turnId: "a9",

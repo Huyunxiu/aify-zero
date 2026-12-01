@@ -44,6 +44,7 @@ import type { TimerStore } from "../timers/types";
 import type { AgentToolSet } from "../types";
 import { generateSessionId } from "../utils/id-util";
 import { AgentRunnerError } from "./errors";
+import { cutsPendingWork } from "./fork-window";
 import type {
   AgentRunnerLogger,
   AgentRunnerStore,
@@ -776,6 +777,16 @@ export class AgentRunner {
       !SETTLED_TURN_STATUSES.has(point.content.status)
     ) {
       throw new AgentRunnerError("TURN_NOT_FORKABLE", {
+        sessionId,
+        turnId: point.id,
+      });
+    }
+
+    // A fork hands its whole history to the new session. A unit that this
+    // branch started and never heard from keeps its report in the session that
+    // started it, so the branch must not end between the two.
+    if (cutsPendingWork(branchTurns.slice(0, pointIndex + 1))) {
+      throw new AgentRunnerError("FORK_WOULD_CUT_PENDING_WORK", {
         sessionId,
         turnId: point.id,
       });

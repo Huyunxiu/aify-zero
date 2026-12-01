@@ -5,6 +5,7 @@ export type AgentRunnerErrorCode =
   | "SESSION_NOT_RUNNABLE"
   | "TURN_NOT_FOUND"
   | "TURN_NOT_FORKABLE"
+  | "FORK_WOULD_CUT_PENDING_WORK"
   | "NOTHING_TO_FORK";
 
 /** 运行器的业务错误；传输层按 `code` 翻译，不靠文案。 */

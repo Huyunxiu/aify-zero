@@ -452,6 +452,44 @@ describe(SQLiteStore, () => {
       await expect(store.listInboxItems(sessionId)).resolves.toHaveLength(0);
     });
 
+    test("keeps the inbox key on the turn it becomes", async () => {
+      const own = "session-notice-ref";
+      await store.saveSession({
+        id: own,
+        title: "",
+        metadata: {},
+        projectId: null,
+      });
+      const notice = await store.insertInboxItem({
+        sessionId: own,
+        kind: "user-message",
+        dedupeKey: "subagent-settled:child-1:run-1",
+        deliverAt: "run-boundary",
+        content: userTurn("turn-notice", "reported"),
+        payload: {
+          model: { providerId: "test-provider", modelId: "test-model" },
+        },
+      });
+
+      await store.saveClaimedTurns({
+        sessionId: own,
+        claims: [
+          {
+            inboxId: notice.id,
+            turn: claimedTurn("turn-notice", "reported", own),
+          },
+        ],
+        head: true,
+      });
+
+      // A fork reads this key to tell a report it inherits from a unit whose
+      // report never comes.
+      const [turn] = await store.getBranchTurns(own);
+      expect(turn?.metadata).toStrictEqual({
+        noticeRef: "subagent-settled:child-1:run-1",
+      });
+    });
+
     test("saveClaimedTurns 认领整批并串起父链；重复领取抛错", async () => {
       await store.saveSession({
         id: sessionId,

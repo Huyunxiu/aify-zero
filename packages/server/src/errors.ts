@@ -105,6 +105,11 @@ export const ErrorMap = {
     // client asked for the branch as a whole and there is nothing in it.
     data: z.object({ sessionId: z.string(), turnId: z.string().optional() }),
   },
+  FORK_WOULD_CUT_PENDING_WORK: {
+    status: 400,
+    message: "This turn cuts a background unit whose report is not here yet.",
+    data: z.object({ sessionId: z.string(), turnId: z.string() }),
+  },
   TURN_NOT_FORKABLE: {
     status: 400,
     message: "This turn cannot be forked from.",

@@ -1520,7 +1520,13 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
           );
         }
 
-        const write: TurnWrite = { ...turn, parentId };
+        // The key names the unit this item reports. A fork needs it to tell a
+        // report it inherits from a unit whose report never comes.
+        const write: TurnWrite = {
+          ...turn,
+          parentId,
+          metadata: { noticeRef: inboxRow.dedupeKey },
+        };
         await writeWholeTurnIn(tx, write);
 
         parentId = write.id;

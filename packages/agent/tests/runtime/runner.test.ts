@@ -1819,6 +1819,99 @@ describe("AgentRunner.fork", () => {
     });
   });
 
+  test("refuses a fork that would cut a unit before its report", async () => {
+    const started = {
+      ...assistantTurn("a1", []),
+      content: [
+        {
+          id: "s1",
+          type: "assistant",
+          createdAt: 1,
+          status: "done",
+          content: [
+            {
+              type: "tool-create_subagent",
+              toolCallId: "c1",
+              input: {},
+              state: "output-available",
+              output: {
+                output: "started subagent x",
+                code: "ok",
+                metadata: { status: "running", sessionId: "child-1" },
+              },
+            },
+          ],
+        },
+      ],
+    } as unknown as AgentTurn<AgentToolSet>;
+    const store = new FakeStore([session("s1")]);
+    store.branchTurns = branchOf([fixtureUserTurn("u1", "Hi."), started]);
+
+    const runner = createAgentRunner({
+      store: asRunnerStore(store),
+      resolveHost: () => Promise.reject(new Error("must not resolve host")),
+    });
+
+    await expect(runner.fork("s1", "a1")).rejects.toMatchObject({
+      code: "FORK_WOULD_CUT_PENDING_WORK",
+    });
+    expect(store.savedSessions).toHaveLength(0);
+  });
+
+  test("forks once the unit has reported", async () => {
+    const started = {
+      ...assistantTurn("a1", []),
+      content: [
+        {
+          id: "s1",
+          type: "assistant",
+          createdAt: 1,
+          status: "done",
+          content: [
+            {
+              type: "tool-create_subagent",
+              toolCallId: "c1",
+              input: {},
+              state: "output-available",
+              output: {
+                output: "started subagent x",
+                code: "ok",
+                metadata: { status: "running", sessionId: "child-1" },
+              },
+            },
+          ],
+        },
+      ],
+    } as unknown as AgentTurn<AgentToolSet>;
+    const store = new FakeStore([session("s1")]);
+    const branch = branchOf([fixtureUserTurn("u1", "Hi."), started]);
+    // The report turn carries the key of the inbox item it came from.
+    store.branchTurns = [
+      ...branch,
+      {
+        ...branch[1]!,
+        id: "n1",
+        type: "user",
+        metadata: { noticeRef: "subagent-settled:child-1:run-1" },
+        content: fixtureUserTurn("n1", "the child reported"),
+      },
+      {
+        ...branch[1]!,
+        id: "a2",
+        metadata: {},
+        content: assistantTurn("a2", [assistantStep("s2", { text: "done" })]),
+      },
+    ] as typeof branch;
+
+    const runner = createAgentRunner({
+      store: asRunnerStore(store),
+      resolveHost: () => Promise.reject(new Error("must not resolve host")),
+    });
+
+    const result = await runner.fork("s1", "a2");
+    expect(result.sessionId).toBeTruthy();
+  });
+
   test("refuses a turn that has not finished", async () => {
     const streaming = {
       ...assistantTurn("a1", [assistantStep("s1", { text: "Hello." })]),

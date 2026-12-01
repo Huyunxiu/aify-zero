@@ -245,6 +245,14 @@ function toApiError(error: unknown): never {
           },
         });
       }
+      case "FORK_WOULD_CUT_PENDING_WORK": {
+        throw new ApiError("FORK_WOULD_CUT_PENDING_WORK", {
+          data: {
+            sessionId: error.data?.sessionId ?? "",
+            turnId: error.data?.turnId ?? "",
+          },
+        });
+      }
       case "TURN_NOT_FORKABLE": {
         throw new ApiError("TURN_NOT_FORKABLE", {
           data: {
