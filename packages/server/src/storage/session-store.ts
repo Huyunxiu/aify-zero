@@ -1,0 +1,434 @@
+import { DEFAULT_BOT_ID } from "@workspace/agent-client";
+import type { ApprovalPolicy, InboxPayload } from "@workspace/agent-client";
+import type {
+  AgentStore,
+  SessionEndStatus,
+  StreamActivityOption,
+} from "@workspace/agent/store";
+import type { Database, SessionInsertModel, SessionModel } from "@workspace/db";
+import {
+  inbox_item_table,
+  outbox_item_table,
+  session_table,
+  timer_table,
+} from "@workspace/db";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  or,
+} from "drizzle-orm";
+
+import { parseSessionCursor } from "./session-cursor";
+import type { Selector, Transaction } from "./types";
+
+/** The default page size of the session list. The route and the store use one number. */
+export const DEFAULT_SESSION_PAGE_SIZE = 20;
+
+/**
+ * All child session ids that one session derives, plus the session itself.
+ *
+ * A child session is not visible, and only its parent finds it. A deleted parent
+ * makes it an orphan, so it goes with the parent. `seen` stops a cycle: good data
+ * holds no cycle, but one bad row must not stop a delete.
+ */
+async function collectSessionSubtree(
+  handle: Selector,
+  rootId: string
+): Promise<string[]> {
+  const ids = [rootId];
+  const seen = new Set(ids);
+  let frontier = [rootId];
+
+  while (frontier.length > 0) {
+    const children = await handle
+      .select({ id: session_table.id })
+      .from(session_table)
+      .where(inArray(session_table.parentSessionId, frontier));
+
+    frontier = children.map((child) => child.id).filter((id) => !seen.has(id));
+
+    for (const id of frontier) {
+      seen.add(id);
+      ids.push(id);
+    }
+  }
+
+  return ids;
+}
+
+/** Set the turn as the branch head of the session. The caller owns the transaction. */
+export async function setHeadIn(
+  tx: Transaction,
+  sessionId: string,
+  turnId: string
+): Promise<void> {
+  await tx
+    .update(session_table)
+    .set({ activeHeadId: turnId })
+    .where(eq(session_table.id, sessionId));
+}
+
+export class SessionStore implements Pick<
+  AgentStore,
+  | "listSessions"
+  | "findSessionByParentToolCall"
+  | "findSessionBySubagentName"
+  | "listChildSessions"
+  | "saveSession"
+  | "getSessionById"
+  | "updateSessionById"
+  | "setSessionApprovalPolicy"
+  | "findSessionRow"
+  | "deleteSession"
+  | "listSessionSubtreeIds"
+  | "setActiveStream"
+  | "setLastPayload"
+  | "clearActiveStream"
+  | "markSessionRead"
+> {
+  readonly #db: Database;
+
+  constructor(db: Database) {
+    this.#db = db;
+  }
+
+  async listSessions({
+    cursor,
+    limit,
+    direction,
+    kind,
+    projectId,
+    botId,
+  }: {
+    cursor?: string;
+    limit?: number;
+    direction?: "asc" | "desc";
+    kind: SessionModel["kind"];
+    projectId?: string;
+    botId?: string;
+  }): Promise<SessionModel[]> {
+    const isDesc = direction === "desc";
+    const keyset =
+      cursor === undefined ? undefined : parseSessionCursor(cursor);
+    // The kind is a permanent condition and the cursor is an addition. Without the
+    // kind, rows of a subagent enter the page, and a page turn shows them. A deleted
+    // session is always excluded too: it does not exist, it is not a list state.
+    const conditions = [
+      eq(session_table.kind, kind),
+      isNull(session_table.deletedAt),
+      ...(projectId ? [eq(session_table.projectId, projectId)] : []),
+      ...(botId ? [eq(session_table.botId, botId)] : []),
+      ...(keyset
+        ? [
+            // A two-column keyset: compare updatedAt first, then cut the equal batch
+            // by id.
+            or(
+              isDesc
+                ? lt(session_table.updatedAt, keyset.updatedAt)
+                : gt(session_table.updatedAt, keyset.updatedAt),
+              and(
+                eq(session_table.updatedAt, keyset.updatedAt),
+                isDesc
+                  ? lt(session_table.id, keyset.id)
+                  : gt(session_table.id, keyset.id)
+              )
+            ),
+          ]
+        : []),
+    ];
+
+    const sessions = await this.#db
+      .select()
+      .from(session_table)
+      .where(and(...conditions))
+      .orderBy(
+        isDesc ? desc(session_table.updatedAt) : asc(session_table.updatedAt),
+        isDesc ? desc(session_table.id) : asc(session_table.id)
+      )
+      .limit(limit ?? DEFAULT_SESSION_PAGE_SIZE);
+
+    return sessions;
+  }
+  async findSessionByParentToolCall({
+    parentSessionId,
+    toolCallId,
+  }: {
+    parentSessionId: string;
+    toolCallId: string;
+  }): Promise<SessionModel | null> {
+    const [session] = await this.#db
+      .select()
+      .from(session_table)
+      .where(
+        and(
+          eq(session_table.parentSessionId, parentSessionId),
+          eq(session_table.parentToolCallId, toolCallId)
+        )
+      )
+      .limit(1);
+
+    return session ?? null;
+  }
+  async findSessionBySubagentName({
+    parentSessionId,
+    name,
+  }: {
+    parentSessionId: string;
+    name: string;
+  }): Promise<SessionModel | null> {
+    const [session] = await this.#db
+      .select()
+      .from(session_table)
+      .where(
+        and(
+          eq(session_table.parentSessionId, parentSessionId),
+          eq(session_table.subagentName, name)
+        )
+      )
+      .limit(1);
+
+    return session ?? null;
+  }
+  async listChildSessions(parentSessionId: string): Promise<SessionModel[]> {
+    const sessions = await this.#db
+      .select()
+      .from(session_table)
+      .where(eq(session_table.parentSessionId, parentSessionId));
+
+    return sessions;
+  }
+  /** For startup recovery: every session that still holds a stream marker, subagents too. */
+  async listInterruptedSessions(): Promise<SessionModel[]> {
+    return await this.#db
+      .select()
+      .from(session_table)
+      .where(isNotNull(session_table.activeStreamId));
+  }
+  /**
+   * Startup recovery: the sessions that may still hold an answer nobody has run.
+   *
+   * Both conditions are facts of the row: no stream marker, and a status of
+   * `wait_review` — or an `error` that a run wrote while the head turn kept the
+   * answer. Whether the head turn really holds one is a fact of the turn, so this
+   * layer only takes the candidates.
+   */
+  async listSessionsHoldingAnAnswer(): Promise<SessionModel[]> {
+    return await this.#db
+      .select()
+      .from(session_table)
+      .where(
+        and(
+          inArray(session_table.status, ["wait_review", "error"]),
+          isNull(session_table.activeStreamId),
+          isNull(session_table.deletedAt)
+        )
+      );
+  }
+  async saveSession(session: SessionInsertModel): Promise<boolean> {
+    const result = await this.#db.insert(session_table).values({
+      ...session,
+      botId: session.botId ?? DEFAULT_BOT_ID,
+    });
+    return result.rowsAffected > 0;
+  }
+  /** Return all non-deleted sessions (main and subagent) belonging to a Bot. */
+  async listSessionsByBotId(botId: string): Promise<SessionModel[]> {
+    return await this.#db
+      .select()
+      .from(session_table)
+      .where(
+        and(eq(session_table.botId, botId), isNull(session_table.deletedAt))
+      );
+  }
+  async getSessionById(sessionId: string): Promise<SessionModel | null> {
+    const [session] = await this.#db
+      .select()
+      .from(session_table)
+      .where(
+        and(eq(session_table.id, sessionId), isNull(session_table.deletedAt))
+      )
+      .limit(1);
+    if (!session) {
+      return null;
+    }
+
+    return session;
+  }
+  async findSessionRow(sessionId: string): Promise<SessionModel | null> {
+    const [session] = await this.#db
+      .select()
+      .from(session_table)
+      .where(eq(session_table.id, sessionId))
+      .limit(1);
+
+    return session ?? null;
+  }
+  async setLastPayload(
+    sessionId: string,
+    payload: InboxPayload
+  ): Promise<number> {
+    const result = await this.#db
+      .update(session_table)
+      .set({ lastPayload: payload })
+      .where(
+        and(eq(session_table.id, sessionId), isNull(session_table.deletedAt))
+      );
+
+    return result.rowsAffected;
+  }
+  async listSessionSubtreeIds(sessionId: string): Promise<string[]> {
+    return await collectSessionSubtree(this.#db, sessionId);
+  }
+  /**
+   * A soft delete: write `deletedAt` and clear the events that are still to come.
+   *
+   * Claim first, then sweep. The match of `UPDATE … WHERE deleted_at IS NULL` says
+   * whether this call removed the session; when two windows delete at one time, one
+   * side gets the rows. The sweep uses the ids of the subtree, so the child sessions
+   * of the parent go with it.
+   */
+  async deleteSession(
+    sessionId: string,
+    deletedAt: Date
+  ): Promise<{ removed: boolean; sessionIds: string[] }> {
+    return await this.#db.transaction(async (tx) => {
+      const sessionIds = await collectSessionSubtree(tx, sessionId);
+
+      const claimed = await tx
+        .update(session_table)
+        .set({ deletedAt })
+        .where(
+          and(
+            inArray(session_table.id, sessionIds),
+            isNull(session_table.deletedAt)
+          )
+        )
+        .returning({ id: session_table.id });
+
+      if (claimed.length === 0) {
+        return { removed: false, sessionIds: [] };
+      }
+
+      // Delete only the events that are still to come: outbox items, inbox items, and
+      // timers. The turns and the steps stay, because they are the session record that
+      // the trash restores (ADR 0022).
+      await tx
+        .delete(outbox_item_table)
+        .where(inArray(outbox_item_table.sessionId, sessionIds));
+      await tx
+        .delete(inbox_item_table)
+        .where(inArray(inbox_item_table.sessionId, sessionIds));
+      await tx
+        .delete(timer_table)
+        .where(inArray(timer_table.sessionId, sessionIds));
+
+      return { removed: true, sessionIds };
+    });
+  }
+  async updateSessionById(sessionId: string, title: string): Promise<number> {
+    const result = await this.#db
+      .update(session_table)
+      .set({ title })
+      .where(
+        and(eq(session_table.id, sessionId), isNull(session_table.deletedAt))
+      );
+    return result.rowsAffected;
+  }
+  async setSessionApprovalPolicy(
+    sessionId: string,
+    policy: ApprovalPolicy
+  ): Promise<number> {
+    const result = await this.#db
+      .update(session_table)
+      .set({ approvalPolicy: policy })
+      .where(
+        and(eq(session_table.id, sessionId), isNull(session_table.deletedAt))
+      );
+    return result.rowsAffected;
+  }
+  async setActiveStream(
+    sessionId: string,
+    streamId: string,
+    { recordActivity }: StreamActivityOption
+  ): Promise<number> {
+    const result = await this.#db
+      .update(session_table)
+      .set({
+        activeStreamId: streamId,
+        status: "running",
+        ...(recordActivity ? { updatedAt: new Date() } : {}),
+      })
+      .where(
+        and(eq(session_table.id, sessionId), isNull(session_table.deletedAt))
+      );
+    return result.rowsAffected;
+  }
+  async clearActiveStream(
+    sessionId: string,
+    streamId: string,
+    status: SessionEndStatus,
+    { recordActivity }: StreamActivityOption
+  ): Promise<number> {
+    // Compare-and-clear: a stream that has already been superseded leaves the
+    // newer stream's marker alone.
+    const result = await this.#db
+      .update(session_table)
+      .set({
+        activeStreamId: null,
+        status,
+        ...(recordActivity ? { updatedAt: new Date() } : {}),
+      })
+      .where(
+        and(
+          eq(session_table.id, sessionId),
+          eq(session_table.activeStreamId, streamId)
+        )
+      );
+    return result.rowsAffected;
+  }
+  async markSessionRead(sessionId: string): Promise<number> {
+    return await this.#db.transaction(async (tx) => {
+      // Only `done` counts. A session that already started a new turn, or that sits
+      // in `canceled`/`error`, must not go back to `idle` because of one read.
+      const result = await tx
+        .update(session_table)
+        .set({ status: "idle" })
+        .where(
+          and(
+            eq(session_table.id, sessionId),
+            eq(session_table.status, "done"),
+            isNull(session_table.deletedAt)
+          )
+        );
+
+      // No change of status means nothing happened. A session that runs or that
+      // already failed keeps its pending rows, even when the page calls this.
+      if (result.rowsAffected === 0) {
+        return 0;
+      }
+
+      // A read mark also counts as reading the system notices of this session: their
+      // rows point at turns of the session record. If they stay, a later run that
+      // writes `done` again shows the old rows together with the new ones.
+      await tx
+        .update(outbox_item_table)
+        .set({ expiredAt: new Date() })
+        .where(
+          and(
+            eq(outbox_item_table.sessionId, sessionId),
+            isNull(outbox_item_table.deliveredAt),
+            isNull(outbox_item_table.expiredAt)
+          )
+        );
+
+      return result.rowsAffected;
+    });
+  }
+}
