@@ -424,6 +424,26 @@ async function lastRunIdOfStep(
   return row?.runId ?? null;
 }
 
+/** One session's run of turns inside a branch, oldest first. */
+type BranchSegment = {
+  sessionId: string;
+  turns: TurnModel[];
+};
+
+/** The turn a settled compaction step kept, when its payload holds one. */
+function retainedFromCompaction(payload: unknown): string | undefined {
+  const step = (payload as { step?: AgentStep<AgentToolSet> } | null)?.step;
+  if (step?.type !== "compaction") {
+    return undefined;
+  }
+  for (const part of step.content) {
+    if (part.type === "compaction" && part.record?.retainedFromTurnId) {
+      return part.record.retainedFromTurnId;
+    }
+  }
+  return undefined;
+}
+
 /** Read the step chain of a set of turns, reduced to the last snapshot per step. */
 async function readStepChains(
   handle: Pick<Transaction, "select">,
@@ -980,30 +1000,75 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
     return result.rowsAffected;
   }
 
-  async getBranchTurns(
-    sessionId: string,
-    options?: { activeStreamId?: string; fromTurnId?: string }
-  ): Promise<TurnRecord[]> {
+  /**
+   * The branch as segments, oldest first. One segment is one session's run of
+   * turns.
+   *
+   * A fork keeps no turn rows of its own: its head points into the session it
+   * came from. The walk leaves a session where the parent is not one of its
+   * rows, and continues in that session's fork parent.
+   */
+  async #branchSegments(sessionId: string): Promise<BranchSegment[]> {
     const session = await this.getSessionById(sessionId);
     if (!session?.activeHeadId) {
       return [];
     }
 
-    const turns = await this.#db
-      .select()
-      .from(turn_table)
-      .where(eq(turn_table.sessionId, sessionId))
-      .orderBy(asc(turn_table.createdAt), asc(turn_table.turnId));
-    // A branch parent points at a business turn id, which is unique per session.
-    const turnsMap = new Map(turns.map((turn) => [turn.turnId, turn]));
+    const segments: BranchSegment[] = [];
+    const visited = new Set<string>();
+    let currentSessionId: string | null = sessionId;
+    let headTurnId: string = session.activeHeadId;
 
-    const branch: TurnModel[] = [];
-    let current = turnsMap.get(session.activeHeadId);
-    while (current) {
-      branch.unshift(current);
-      turnsMap.delete(current.turnId);
-      current = current.parentId ? turnsMap.get(current.parentId) : undefined;
+    while (currentSessionId !== null && !visited.has(currentSessionId)) {
+      visited.add(currentSessionId);
+
+      const turns = await this.#db
+        .select()
+        .from(turn_table)
+        .where(eq(turn_table.sessionId, currentSessionId));
+      // A branch parent points at a business turn id, which is unique per
+      // session. Deleting each turn as the walk passes it also stops a cycle.
+      const byId = new Map(turns.map((turn) => [turn.turnId, turn]));
+
+      const chain: TurnModel[] = [];
+      let current = byId.get(headTurnId);
+      while (current) {
+        chain.unshift(current);
+        byId.delete(current.turnId);
+        current = current.parentId ? byId.get(current.parentId) : undefined;
+      }
+      if (chain.length > 0) {
+        segments.unshift({ sessionId: currentSessionId, turns: chain });
+      }
+
+      // A parent this session does not own belongs to the session it forked
+      // from. That row is read with no deleted filter on purpose: a soft delete
+      // must not cut the history of the sessions that depend on it.
+      const nextTurnId =
+        chain.length > 0 ? (chain[0]?.parentId ?? null) : headTurnId;
+      if (nextTurnId === null) {
+        break;
+      }
+      const owner = await this.findSessionRow(currentSessionId);
+      const parentSessionId = owner?.forkedFromSessionId ?? null;
+      if (parentSessionId === null) {
+        break;
+      }
+      currentSessionId = parentSessionId;
+      headTurnId = nextTurnId;
     }
+
+    return segments;
+  }
+
+  async getBranchTurns(
+    sessionId: string,
+    options?: { activeStreamId?: string; fromTurnId?: string }
+  ): Promise<TurnRecord[]> {
+    const segments = await this.#branchSegments(sessionId);
+    const branch = segments.flatMap((segment) =>
+      segment.turns.map((turn) => ({ sessionId: segment.sessionId, turn }))
+    );
     if (branch.length === 0) {
       return [];
     }
@@ -1013,16 +1078,25 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
     const fromIndex =
       options?.fromTurnId === undefined
         ? -1
-        : branch.findIndex((turn) => turn.turnId === options.fromTurnId);
+        : branch.findIndex((entry) => entry.turn.turnId === options.fromTurnId);
     const loaded = fromIndex > 0 ? branch.slice(fromIndex) : branch;
 
-    const stepsByTurn = await readStepChains(
-      this.#db,
-      sessionId,
-      loaded.map((turn) => turn.turnId)
-    );
+    // Steps are read per segment: a turn's steps live in the session that owns
+    // the turn.
+    const stepsByTurn = new Map<string, RecordedStep[]>();
+    for (const ownerSessionId of new Set(
+      loaded.map((entry) => entry.sessionId)
+    )) {
+      const turnIds = loaded
+        .filter((entry) => entry.sessionId === ownerSessionId)
+        .map((entry) => entry.turn.turnId);
+      const steps = await readStepChains(this.#db, ownerSessionId, turnIds);
+      for (const [turnId, chain] of steps) {
+        stepsByTurn.set(turnId, chain);
+      }
+    }
 
-    return loaded.map((turn) =>
+    return loaded.map(({ turn }) =>
       hydrateTurn(
         turn,
         stepsByTurn.get(turn.turnId) ?? [],
@@ -1091,41 +1165,19 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
   }
 
   async listTurnSummaries(sessionId: string): Promise<TurnSummaryEntry[]> {
-    const session = await this.getSessionById(sessionId);
-    if (!session?.activeHeadId) {
-      return [];
-    }
-
     // Range A reads only turn rows: no step, and no event.
-    const turns = await this.#db
-      .select({
-        turnId: turn_table.turnId,
-        type: turn_table.type,
-        parentId: turn_table.parentId,
-        status: turn_table.status,
-        createdAt: turn_table.createdAt,
-        summary: turn_table.summary,
-      })
-      .from(turn_table)
-      .where(eq(turn_table.sessionId, sessionId));
-    const byId = new Map(turns.map((turn) => [turn.turnId, turn]));
+    const segments = await this.#branchSegments(sessionId);
 
-    const branch: TurnSummaryEntry[] = [];
-    let current = byId.get(session.activeHeadId);
-    while (current) {
-      branch.unshift({
-        id: current.turnId,
-        type: current.type,
-        parentId: current.parentId,
-        status: current.status,
-        createdAt: current.createdAt,
-        summary: current.summary,
-      });
-      byId.delete(current.turnId);
-      current = current.parentId ? byId.get(current.parentId) : undefined;
-    }
-
-    return branch;
+    return segments.flatMap((segment) =>
+      segment.turns.map((turn) => ({
+        id: turn.turnId,
+        type: turn.type,
+        parentId: turn.parentId,
+        status: turn.status,
+        createdAt: turn.createdAt,
+        summary: turn.summary,
+      }))
+    );
   }
 
   async listSessionEvents({
@@ -1317,53 +1369,33 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
   async modelHistoryStartTurnId(
     sessionId: string
   ): Promise<string | undefined> {
-    const session = await this.getSessionById(sessionId);
-    if (!session?.activeHeadId) {
-      return undefined;
-    }
+    const segments = await this.#branchSegments(sessionId);
 
     // The boundary is the last compaction on this branch, not anywhere in the
     // session: a compaction on an abandoned branch would move the start of a
-    // history that the head does not read.
-    const turns = await this.#db
-      .select({ turnId: turn_table.turnId, parentId: turn_table.parentId })
-      .from(turn_table)
-      .where(eq(turn_table.sessionId, sessionId));
-    const byId = new Map(turns.map((turn) => [turn.turnId, turn]));
-    const branch: string[] = [];
-    let current = byId.get(session.activeHeadId);
-    while (current) {
-      branch.push(current.turnId);
-      byId.delete(current.turnId);
-      current = current.parentId ? byId.get(current.parentId) : undefined;
-    }
-    if (branch.length === 0) {
-      return undefined;
-    }
-
-    const [row] = await this.#db
-      .select({ payload: session_event_table.payload })
-      .from(session_event_table)
-      .where(
-        and(
-          eq(session_event_table.sessionId, sessionId),
-          eq(session_event_table.type, "step.settle"),
-          inArray(session_event_table.turnId, branch),
-          sql`json_extract(${session_event_table.payload}, '$.step.type') = 'compaction'`
+    // history that the head does not read. A fork reads its own compaction and
+    // the one it inherited, so the walk starts at the newest segment.
+    for (const segment of segments.toReversed()) {
+      const [row] = await this.#db
+        .select({ payload: session_event_table.payload })
+        .from(session_event_table)
+        .where(
+          and(
+            eq(session_event_table.sessionId, segment.sessionId),
+            eq(session_event_table.type, "step.settle"),
+            inArray(
+              session_event_table.turnId,
+              segment.turns.map((turn) => turn.turnId)
+            ),
+            sql`json_extract(${session_event_table.payload}, '$.step.type') = 'compaction'`
+          )
         )
-      )
-      .orderBy(desc(session_event_table.seq))
-      .limit(1);
+        .orderBy(desc(session_event_table.seq))
+        .limit(1);
 
-    const step = (row?.payload as { step?: AgentStep<AgentToolSet> } | null)
-      ?.step;
-    if (step?.type !== "compaction") {
-      return undefined;
-    }
-
-    for (const part of step.content) {
-      if (part.type === "compaction" && part.record?.retainedFromTurnId) {
-        return part.record.retainedFromTurnId;
+      const retainedFromTurnId = retainedFromCompaction(row?.payload);
+      if (retainedFromTurnId !== undefined) {
+        return retainedFromTurnId;
       }
     }
 
