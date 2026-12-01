@@ -211,6 +211,7 @@ export const AssistantMessage = ({
             </TooltipProvider>
             {onFork && (
               <MessageAction
+                label="Fork"
                 onClick={() => onFork(turn.id)}
                 className="text-muted-foreground"
               >
