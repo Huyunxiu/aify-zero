@@ -22,11 +22,11 @@ import {
   assertStepEventRoom,
   lastRunIdOfStep,
   recomputeTurnSummaryIn,
+  setHeadIn,
   stepSeqForIn,
   toSessionEventRecord,
   writeWholeTurnIn,
 } from "./session-record";
-import { setHeadIn } from "./session-store";
 
 /** Map one turn rebuilt from events to the record a reader expects. */
 function toTurnRecord(

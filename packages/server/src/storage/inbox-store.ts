@@ -1,4 +1,4 @@
-import { isSystemStepSource } from "@workspace/agent-client";
+import { isSystemStepSource, TIMER_INBOX_KIND } from "@workspace/agent-client";
 import type {
   AgentSteeringStep,
   DeliverAt,
@@ -18,7 +18,7 @@ import {
   nextStepSeqIn,
   recomputeTurnSummaryIn,
 } from "./session-record";
-import type { Deleter } from "./types";
+import type { Deleter, Transaction } from "./types";
 
 /**
  * Map an inbox row to the wire type.
@@ -230,4 +230,36 @@ export class InboxStore implements Pick<
       return steps;
     });
   }
+}
+
+/**
+ * Land one due timer in the inbox.
+ *
+ * The key names the timer, so a second fire of the same timer replaces the body of
+ * one item and never adds a second. A due timer is not a user interruption: it waits
+ * for the current run and does not cut the running turn.
+ */
+export async function landTimerInboxItemIn(
+  tx: Transaction,
+  input: {
+    sessionId: string;
+    dedupeKey: string;
+    content: AgentUserTurn;
+    payload: InboxPayload;
+  }
+): Promise<void> {
+  await tx
+    .insert(inbox_item_table)
+    .values({
+      sessionId: input.sessionId,
+      kind: TIMER_INBOX_KIND,
+      dedupeKey: input.dedupeKey,
+      deliverAt: "run-boundary",
+      content: input.content,
+      payload: input.payload,
+    })
+    .onConflictDoUpdate({
+      target: [inbox_item_table.sessionId, inbox_item_table.dedupeKey],
+      set: { dedupeKey: input.dedupeKey, content: input.content },
+    });
 }

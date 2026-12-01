@@ -11,7 +11,7 @@ import type {
 } from "@workspace/agent-client";
 import { toTurnRow } from "@workspace/agent/store";
 import type { TurnWrite } from "@workspace/agent/store";
-import { session_event_table, turn_table } from "@workspace/db";
+import { session_event_table, session_table, turn_table } from "@workspace/db";
 import { and, asc, count, desc, eq, max } from "drizzle-orm";
 
 import type { Transaction } from "./types";
@@ -349,13 +349,6 @@ export function toSessionEventRecord(row: {
     payload: row.payload,
   };
 }
-/**
- * Write one turn row and all its steps.
- *
- * A conflict updates the mutable columns only. `parentId` and `createdAt` keep the
- * branch position of this turn. Two write paths share it, the single write and the
- * batch claim, so no path writes the column set a second time.
- */
 /** Write the turn row that is the result of this turn's write. */
 async function upsertTurnRow(
   handle: Transaction,
@@ -415,4 +408,16 @@ export async function writeWholeTurnIn(
     runId: turn.runId ?? null,
   });
   await recomputeTurnSummaryIn(handle, turn.sessionId, turn.id);
+}
+
+/** Set the turn as the branch head of the session. The caller owns the transaction. */
+export async function setHeadIn(
+  tx: Transaction,
+  sessionId: string,
+  turnId: string
+): Promise<void> {
+  await tx
+    .update(session_table)
+    .set({ activeHeadId: turnId })
+    .where(eq(session_table.id, sessionId));
 }

@@ -51,10 +51,10 @@ export class OutboxStore implements OutboxPort, OutboxRecorder {
   /**
    * Take a batch of outbox items that are ready for delivery.
    *
-   * Every condition is in the SQL, so the dispatcher does not decide a second time:
-   * the session is still `done` (a read mark moves it back to `idle`), the row is
-   * neither expired nor delivered, the arrival time passed the race margin, and it is
-   * not earlier than the subscribe time (a new connection gets no old item).
+   * Every condition is in the SQL, so the dispatcher does not decide a second time.
+   * The session is still `done`; a read mark moves it back to `idle`. The row is
+   * neither expired nor delivered. The arrival time passed the race margin. The row
+   * is not earlier than the subscribe time, so a new connection gets no old item.
    */
   async listOutboxCandidates({
     since,

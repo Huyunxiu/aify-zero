@@ -15,9 +15,11 @@ import type {
   TimerStore as TimerPort,
 } from "@workspace/agent/store";
 import type { Database, TimerModel } from "@workspace/db";
-import { inbox_item_table, timer_table } from "@workspace/db";
+import { timer_table } from "@workspace/db";
 import { logger } from "@workspace/shared/logger";
 import { and, asc, eq, lte } from "drizzle-orm";
+
+import { landTimerInboxItemIn } from "./inbox-store";
 
 /**
  * Map a timer row to the wire type.
@@ -182,22 +184,12 @@ export class TimerStore implements TimerPort {
         const dedupeKey = `${TIMER_INBOX_KIND}:${timer.id}`;
         const content = composeTimerTurn(fired);
 
-        await tx
-          .insert(inbox_item_table)
-          .values({
-            sessionId: timer.sessionId,
-            kind: TIMER_INBOX_KIND,
-            dedupeKey,
-            // A due timer is not a user interruption: it waits for this run and does
-            // not cut the running turn.
-            deliverAt: "run-boundary",
-            content,
-            payload: timer.payload,
-          })
-          .onConflictDoUpdate({
-            target: [inbox_item_table.sessionId, inbox_item_table.dedupeKey],
-            set: { dedupeKey, content },
-          });
+        await landTimerInboxItemIn(tx, {
+          sessionId: timer.sessionId,
+          dedupeKey,
+          content,
+          payload: timer.payload,
+        });
 
         if (fired.nextDueAt === null) {
           await tx.delete(timer_table).where(eq(timer_table.id, timer.id));

@@ -26,7 +26,7 @@ import {
 } from "drizzle-orm";
 
 import { parseSessionCursor } from "./session-cursor";
-import type { Selector, Transaction } from "./types";
+import type { Selector } from "./types";
 
 /** The default page size of the session list. The route and the store use one number. */
 export const DEFAULT_SESSION_PAGE_SIZE = 20;
@@ -61,18 +61,6 @@ async function collectSessionSubtree(
   }
 
   return ids;
-}
-
-/** Set the turn as the branch head of the session. The caller owns the transaction. */
-export async function setHeadIn(
-  tx: Transaction,
-  sessionId: string,
-  turnId: string
-): Promise<void> {
-  await tx
-    .update(session_table)
-    .set({ activeHeadId: turnId })
-    .where(eq(session_table.id, sessionId));
 }
 
 export class SessionStore implements Pick<

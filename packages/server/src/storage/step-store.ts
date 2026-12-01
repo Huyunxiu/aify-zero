@@ -20,14 +20,14 @@ import {
   stepSeqForIn,
   toSessionEventRecord,
 } from "./session-record";
-import type { Transaction } from "./types";
+import type { Selector } from "./types";
 
 /** The default number of steps one page of a step chain holds. */
 export const DEFAULT_TURN_STEP_PAGE_SIZE = 50;
 
 /** Read the step chain of a set of turns, reduced to the last snapshot per step. */
 export async function readStepChains(
-  handle: Pick<Transaction, "select">,
+  handle: Selector,
   sessionId: string,
   turnIds: readonly string[]
 ): Promise<Map<string, RecordedStep[]>> {
