@@ -169,6 +169,10 @@ class FakeStore {
     );
   }
 
+  listSessionsHoldingAnAnswer() {
+    return Promise.resolve([]);
+  }
+
   getBranchTurns(sessionId: string) {
     return Promise.resolve(this.turns.get(sessionId) ?? []);
   }

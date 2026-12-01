@@ -871,6 +871,27 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
       .where(isNotNull(session_table.activeStreamId));
   }
 
+  /**
+   * Startup recovery: the sessions that may still hold an answer nobody has run.
+   *
+   * Both conditions are facts of the row: no stream marker, and a status of
+   * `wait_review` — or an `error` that a run wrote while the head turn kept the
+   * answer. Whether the head turn really holds one is a fact of the turn, so this
+   * layer only takes the candidates.
+   */
+  async listSessionsHoldingAnAnswer(): Promise<SessionModel[]> {
+    return await this.#db
+      .select()
+      .from(session_table)
+      .where(
+        and(
+          inArray(session_table.status, ["wait_review", "error"]),
+          isNull(session_table.activeStreamId),
+          isNull(session_table.deletedAt)
+        )
+      );
+  }
+
   async saveSession(session: SessionInsertModel): Promise<boolean> {
     const result = await this.#db.insert(session_table).values({
       ...session,

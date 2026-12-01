@@ -1,3 +1,4 @@
+import { holdsApprovedPendingCall } from "@workspace/agent-client";
 import type { AgentTurn } from "@workspace/agent-client";
 import { logger } from "@workspace/shared/logger";
 
@@ -21,6 +22,14 @@ export const INTERRUPTED_TURN_ERROR =
  */
 export type RecoveryStore = {
   listInterruptedSessions(): Promise<SessionRecord[]>;
+  /**
+   * The sessions whose row can still hold an answer nobody has run.
+   *
+   * The answer sits on a step, and executing it takes the next run. A process that
+   * died between the two leaves the row at `wait_review` or `error` with no stream
+   * marker, and no crash record points at it, so startup has to look for it.
+   */
+  listSessionsHoldingAnAnswer(): Promise<SessionRecord[]>;
   /** The runs that started and have no `run.end`; each one is a crash. */
   listOpenRuns(sessionId: string): Promise<OpenRun[]>;
   getBranchTurns(sessionId: string): Promise<TurnRecord[]>;
@@ -78,6 +87,10 @@ export async function recoverInterruptedRuns(
     try {
       const branch = await store.getBranchTurns(session.id);
       const settledTurnIds: string[] = [];
+      // The turns this pass rewrote. The branch read above still holds the rows
+      // as the dead process left them, so the session status must read the
+      // decisions made here, not the stale branch.
+      const rewritten = new Map<string, AgentTurn>();
 
       for (const turn of branch) {
         if (turn.content.status !== "streaming") {
@@ -89,6 +102,25 @@ export async function recoverInterruptedRuns(
           lastStep?.completedAt ??
           lastStep?.createdAt ??
           turn.content.createdAt;
+
+        // A run the process killed between the answer and the call is not a
+        // failure of the turn: the person allowed the call, and the next run is
+        // what executes it. Settling the turn as `error` here would drop that
+        // permission, so it goes back to waiting instead — the head turn stays
+        // the one place that holds the pending call. A refusal is different: the
+        // denial is the whole decision, and the turn ends as it would have.
+        if (holdsApprovedPendingCall(turn.content)) {
+          const waiting = {
+            ...turn.content,
+            status: "wait_review",
+            completedAt,
+          } as AgentTurn;
+
+          await store.updateTurn(session.id, turn.id, waiting);
+          rewritten.set(turn.id, waiting);
+          continue;
+        }
+
         const settled = {
           ...turn.content,
           status: "error",
@@ -97,6 +129,7 @@ export async function recoverInterruptedRuns(
         } as AgentTurn;
 
         await store.updateTurn(session.id, turn.id, settled);
+        rewritten.set(turn.id, settled);
         settledTurnIds.push(turn.id);
       }
 
@@ -114,7 +147,7 @@ export async function recoverInterruptedRuns(
       const status: SessionEndStatus =
         settledTurnIds.length > 0
           ? "error"
-          : statusOfHead(branch, session.activeHeadId);
+          : statusOfHead(branch, session.activeHeadId, rewritten);
 
       // Startup recovery settles the interruption of the last process, not an
       // activity that happens now: it must not push an old session to the top.
@@ -150,7 +183,8 @@ export async function recoverInterruptedRuns(
  */
 function statusOfHead(
   branch: TurnRecord[],
-  activeHeadId: string | null
+  activeHeadId: string | null,
+  rewritten: ReadonlyMap<string, AgentTurn>
 ): SessionEndStatus {
   const head = activeHeadId
     ? branch.find((turn) => turn.id === activeHeadId)
@@ -159,14 +193,16 @@ function statusOfHead(
   if (!head) {
     return "error";
   }
-  if (head.content.type === "compaction") {
+
+  const content = rewritten.get(head.id) ?? head.content;
+  if (content.type === "compaction") {
     return "idle";
   }
-  if (head.content.type !== "assistant") {
+  if (content.type !== "assistant") {
     return "error";
   }
 
-  const { status } = head.content;
+  const { status } = content;
   if (status === "done") {
     return "done";
   }

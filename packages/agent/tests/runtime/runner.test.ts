@@ -136,6 +136,7 @@ class FakeStore {
     recordActivity?: boolean;
   }[] = [];
   readonly interrupted: SessionRecord[] = [];
+  readonly atWaitReview: SessionRecord[] = [];
   readonly lastPayloads: { sessionId: string; payload: InboxPayload }[] = [];
   readonly savedSessions: (Partial<SessionRecord> & { id: string })[] = [];
   /** Every turn row a runner wrote, so a test can assert that none was. */
@@ -240,6 +241,10 @@ class FakeStore {
 
   listInterruptedSessions() {
     return Promise.resolve(this.interrupted);
+  }
+
+  listSessionsHoldingAnAnswer() {
+    return Promise.resolve(this.atWaitReview);
   }
 
   getBranchTurns() {
