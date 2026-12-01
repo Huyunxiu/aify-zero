@@ -446,7 +446,23 @@ export class AgentRunner {
     // untouched steps are not rewritten.
     const stepIds = new Set(input.approvals.map((approval) => approval.stepId));
     for (const turn of changedTurns) {
-      await this.#store.updateTurn(input.sessionId, turn.id, turn, { stepIds });
+      const changed = await this.#store.updateTurn(
+        input.sessionId,
+        turn.id,
+        turn,
+        {
+          stepIds,
+        }
+      );
+      // The turn that holds the question must belong to this session. A fork
+      // reads the turns of the session it came from, so an answer written
+      // through the fork would never reach the row that holds the question.
+      if (changed === 0) {
+        throw new AgentRunnerError("TURN_NOT_FOUND", {
+          sessionId: input.sessionId,
+          turnId: turn.id,
+        });
+      }
     }
 
     const toolParts = findToolApprovalRequests(session.turns);

@@ -404,6 +404,36 @@ describe("session host", () => {
   });
 
   describe("runner error translation", () => {
+    test("gives each fork refusal its own code", async () => {
+      const { host, runnerMocks } = createDeps();
+
+      runnerMocks.fork.mockRejectedValueOnce(
+        new AgentRunnerError("TURN_NOT_FORKABLE", {
+          sessionId: "s-fork",
+          turnId: "a1",
+        })
+      );
+      await expect(host.forkSession("s-fork", "a1")).rejects.toSatisfy(
+        (error: unknown) =>
+          error instanceof ApiError &&
+          error.code === "TURN_NOT_FORKABLE" &&
+          (error.data as { turnId?: string } | undefined)?.turnId === "a1"
+      );
+
+      runnerMocks.fork.mockRejectedValueOnce(
+        new AgentRunnerError("TURN_NOT_FOUND", {
+          sessionId: "s-fork",
+          turnId: "a9",
+        })
+      );
+      await expect(host.forkSession("s-fork", "a9")).rejects.toSatisfy(
+        (error: unknown) =>
+          error instanceof ApiError &&
+          error.code === "TURN_NOT_FOUND" &&
+          (error.data as { turnId?: string } | undefined)?.turnId === "a9"
+      );
+    });
+
     test("maps AgentRunnerError and NothingToCompactError into ApiError across all runner entries", async () => {
       const { host, runnerMocks } = createDeps();
 

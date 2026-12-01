@@ -33,7 +33,6 @@ import type {
   SessionRecord,
   StreamActivityOption,
   TurnRecord,
-  TurnWrite,
 } from "../../src/storage";
 import { getSubagentDefinition } from "../../src/subagent/definitions";
 import { SubagentLimitReachedError } from "../../src/subagent/factory";
@@ -139,7 +138,8 @@ class FakeStore {
   readonly interrupted: SessionRecord[] = [];
   readonly lastPayloads: { sessionId: string; payload: InboxPayload }[] = [];
   readonly savedSessions: (Partial<SessionRecord> & { id: string })[] = [];
-  readonly savedTurns: TurnWrite[] = [];
+  /** Every turn row a runner wrote, so a test can assert that none was. */
+  readonly turnWrites: string[] = [];
   readonly updatedTurns: {
     sessionId: string;
     id: string;
@@ -313,6 +313,7 @@ class FakeStore {
     _turn: AgentTurn,
     options?: { stepIds?: ReadonlySet<string> }
   ) {
+    this.turnWrites.push(id);
     this.updatedTurns.push({ sessionId, id, stepIds: options?.stepIds });
     return Promise.resolve(1);
   }
@@ -1805,8 +1806,8 @@ describe("AgentRunner.fork", () => {
 
     expect({
       savedSessions: store.savedSessions.length,
-      savedTurns: store.savedTurns.length,
-    }).toStrictEqual({ savedSessions: 1, savedTurns: 0 });
+      turnWrites: store.turnWrites.length,
+    }).toStrictEqual({ savedSessions: 1, turnWrites: 0 });
     expect(store.savedSessions[0]).toMatchObject({
       id: result.sessionId,
       title: "Fork: ",
@@ -1963,6 +1964,38 @@ describe("AgentRunner.resume", () => {
       name: "AgentRunnerError",
       code: "SESSION_NOT_FOUND",
     });
+  });
+
+  test("refuses an answer for a turn this session does not hold", async () => {
+    const store = new FakeStore([session("s1", { status: "wait_review" })]);
+    store.branchTurns = [approvalTurn(["app-1"])];
+    // The turn came from a session this one reads but does not own, so the
+    // write reaches no row.
+    store.updateTurn = () => Promise.resolve(0);
+
+    const runner = createAgentRunner({
+      store: asRunnerStore(store),
+      resolveHost: ({ sessionId }) => hostConfig(sessionId),
+    });
+
+    await expect(
+      runner.resume({
+        sessionId: "s1",
+        approvals: [
+          {
+            type: "tool.approval-response",
+            id: "call-0",
+            turnId: "turn-a1",
+            stepId: "step-1",
+            approvalId: "app-1",
+            approved: true,
+            createdAt: 1,
+          },
+        ],
+        model,
+      })
+    ).rejects.toMatchObject({ code: "TURN_NOT_FOUND" });
+    expect(store.startedRuns).toHaveLength(0);
   });
 
   test("returns held when unanswered approvals remain, and runs once all are answered", async () => {

@@ -127,6 +127,19 @@ describe(heldApprovalTurn, () => {
     expect(heldApprovalTurn(turns)).toBeNull();
   });
 
+  test("starts a new turn when only an earlier turn holds the answer", () => {
+    const answered = heldTurns();
+    addToolApprovalResponse(answered, [answer()]);
+    const turns: AgentTurn[] = [
+      ...answered.map((turn) => ({ ...turn, id: "turn-1" })),
+      ...heldTurns().map((turn) => ({ ...turn, id: "turn-2" })),
+    ];
+
+    // The head waits for review, but its own call is still unanswered. The
+    // answered call sits in a turn that ended, and that turn stays as it is.
+    expect(heldApprovalTurn(turns)).toBeNull();
+  });
+
   test("starts a new turn when the head is not waiting for review", () => {
     const turns = heldTurns();
     addToolApprovalResponse(turns, [answer()]);

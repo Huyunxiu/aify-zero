@@ -339,6 +339,20 @@ describe(SQLiteStore, () => {
       await expect(store.getBranchTurns(sourceId)).resolves.toStrictEqual([]);
     });
 
+    test("reads through a deleted fork in the middle of the chain", async () => {
+      const sourceId = "fork-source-7";
+      const middleId = "fork-middle";
+      const leafId = "fork-leaf";
+      const { userId, answerId } = await seedSource(sourceId);
+      await seedFork(middleId, sourceId, answerId);
+      await seedFork(leafId, middleId, answerId);
+
+      await store.deleteSession(middleId, new Date(9));
+
+      const branch = await store.getBranchTurns(leafId);
+      expect(branch.map((turn) => turn.id)).toStrictEqual([userId, answerId]);
+    });
+
     test("does not add history to a fork that carries its own copied turns", async () => {
       const sourceId = "fork-source-5";
       const forkId = "fork-legacy";
