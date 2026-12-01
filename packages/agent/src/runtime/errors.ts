@@ -3,7 +3,8 @@ export type AgentRunnerErrorCode =
   | "SESSION_NOT_FOUND"
   | "SESSION_BUSY"
   | "SESSION_NOT_RUNNABLE"
-  | "MESSAGE_NOT_FOUND"
+  | "TURN_NOT_FOUND"
+  | "TURN_NOT_FORKABLE"
   | "NOTHING_TO_FORK";
 
 /** 运行器的业务错误；传输层按 `code` 翻译，不靠文案。 */

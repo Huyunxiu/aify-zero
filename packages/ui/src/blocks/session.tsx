@@ -743,9 +743,9 @@ export function Session({
                     bot={activeBot}
                     empty={EMPTY_SESSION}
                     error={finalError}
-                    onFork={(messageId) => {
+                    onFork={(turnId) => {
                       if (sessionId) {
-                        forkSessionMutation.mutate({ sessionId, messageId });
+                        forkSessionMutation.mutate({ sessionId, turnId });
                       }
                     }}
                     onRespondToolApproval={handleRespondToolApproval}

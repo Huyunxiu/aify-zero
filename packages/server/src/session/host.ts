@@ -43,7 +43,7 @@ export interface SessionHostRunner {
   resume(input: ResumeInput): Promise<RunStart>;
   wakeAfterPause(sessionId: string): void;
   stop(sessionId: string, options?: StopOptions): Promise<{ aborted: boolean }>;
-  fork(sessionId: string, messageId?: string): Promise<{ sessionId: string }>;
+  fork(sessionId: string, turnId?: string): Promise<{ sessionId: string }>;
   compact(
     sessionId: string,
     input: { model: ModelRef; effort?: ModelEffort }
@@ -139,7 +139,7 @@ export interface SessionHost {
   ): Promise<{ aborted: boolean }>;
   forkSession(
     sessionId: string,
-    messageId?: string
+    turnId?: string
   ): Promise<{ sessionId: string }>;
   compactSession(
     sessionId: string,
@@ -237,13 +237,19 @@ function toApiError(error: unknown): never {
           },
         });
       }
-      case "MESSAGE_NOT_FOUND": {
-        throw new ApiError("MESSAGE_NOT_FOUND", {
+      case "TURN_NOT_FOUND": {
+        throw new ApiError("TURN_NOT_FOUND", {
           data: {
             sessionId: error.data?.sessionId ?? "",
-            ...(error.data?.messageId
-              ? { messageId: error.data.messageId }
-              : {}),
+            ...(error.data?.turnId ? { turnId: error.data.turnId } : {}),
+          },
+        });
+      }
+      case "TURN_NOT_FORKABLE": {
+        throw new ApiError("TURN_NOT_FORKABLE", {
+          data: {
+            sessionId: error.data?.sessionId ?? "",
+            turnId: error.data?.turnId ?? "",
           },
         });
       }
@@ -474,9 +480,9 @@ export function createSessionHost(deps: SessionHostDependencies): SessionHost {
       return result;
     },
 
-    async forkSession(sessionId, messageId) {
+    async forkSession(sessionId, turnId) {
       try {
-        return await runner.fork(sessionId, messageId);
+        return await runner.fork(sessionId, turnId);
       } catch (error) {
         toApiError(error);
       }

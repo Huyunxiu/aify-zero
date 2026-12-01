@@ -36,7 +36,7 @@ import { hasVisibleText } from "../outbox/text";
 import type { OutboxRecorder } from "../outbox/types";
 import { SessionEventRegistry } from "../session-events";
 import type { RunHandle } from "../session-events";
-import type { SessionEndStatus, TurnRecord, TurnWrite } from "../storage";
+import type { SessionEndStatus, TurnRecord } from "../storage";
 import { recoverInterruptedRuns } from "../storage/recovery";
 import type { RecoveryOutcome } from "../storage/recovery";
 import { SubagentSupervisor } from "../subagent/supervisor";
@@ -58,6 +58,18 @@ import type {
   StartedRun,
   StopOptions,
 } from "./types";
+
+/**
+ * Turn endings that no run writes again.
+ *
+ * A fork hangs its whole history on one turn, so that turn must stay as it is.
+ * Only these endings promise that.
+ */
+const SETTLED_TURN_STATUSES: ReadonlySet<string> = new Set([
+  "done",
+  "aborted",
+  "error",
+]);
 
 /**
  * The tool call an approval belongs to.
@@ -710,10 +722,15 @@ export class AgentRunner {
     return { activeStreamId };
   }
 
-  /** Fork a self-contained session from a branch prefix. */
+  /**
+   * Fork a session from one settled assistant turn.
+   *
+   * The fork writes one session row and no turn. It points at the turn it came
+   * from, and a read follows that pointer into the session that owns the turn.
+   */
   async fork(
     sessionId: string,
-    messageId?: string
+    turnId?: string
   ): Promise<{ sessionId: string }> {
     const source = await this.#store.getSessionById(sessionId);
     if (!source) {
@@ -723,47 +740,47 @@ export class AgentRunner {
     const branchTurns = await this.#store.getBranchTurns(source.id, {
       activeStreamId: source.activeStreamId ?? undefined,
     });
-    const upToIndex = messageId
-      ? branchTurns.findIndex((turn) => turn.id === messageId)
+    const pointIndex = turnId
+      ? branchTurns.findIndex((turn) => turn.id === turnId)
       : branchTurns.length - 1;
-    if (upToIndex < 0) {
-      throw new AgentRunnerError("MESSAGE_NOT_FOUND", {
+    if (pointIndex < 0) {
+      throw new AgentRunnerError("TURN_NOT_FOUND", {
         sessionId,
-        ...(messageId ? { messageId } : {}),
+        ...(turnId === undefined ? {} : { turnId }),
       });
     }
 
-    const prefix = branchTurns.slice(0, upToIndex + 1);
-    if (prefix.length === 0) {
+    const point = branchTurns[pointIndex];
+    if (!point) {
       throw new AgentRunnerError("NOTHING_TO_FORK");
+    }
+    // The fork hands its whole history to the new session. A turn that is still
+    // moving would move that history too, so only a settled answer can be one.
+    if (
+      point.content.type !== "assistant" ||
+      !SETTLED_TURN_STATUSES.has(point.content.status)
+    ) {
+      throw new AgentRunnerError("TURN_NOT_FORKABLE", {
+        sessionId,
+        turnId: point.id,
+      });
     }
 
     const newSessionId = generateSessionId();
-    // Business turn/step ids are scoped per session, so fork preserves them.
-    const copies: TurnWrite[] = prefix.map((turn, index) => ({
-      id: turn.id,
-      sessionId: newSessionId,
-      type: turn.type,
-      metadata: turn.metadata,
-      content: turn.content,
-      parentId: index === 0 ? null : turn.parentId,
-      createdAt: turn.createdAt,
-    }));
-
     await this.#store.saveSession({
       id: newSessionId,
       title: `Fork: ${source.title}`,
       metadata: {},
-      activeHeadId: copies.at(-1)?.id ?? null,
+      // The head is the fork point. It lives in the source session, and the
+      // branch read follows it there.
+      activeHeadId: point.id,
       forkedFromSessionId: source.id,
-      forkedFromMessageId: messageId ?? prefix.at(-1)?.id,
       // Keep the forked session under the source session's Bot and project so filtered lists stay consistent.
       botId: source.botId,
       projectId: source.projectId,
       // A fork continues the same posture: what the source session lets pass must not ask again in the branch.
       approvalPolicy: source.approvalPolicy,
     });
-    await this.#store.saveTurns(copies);
 
     return { sessionId: newSessionId };
   }
