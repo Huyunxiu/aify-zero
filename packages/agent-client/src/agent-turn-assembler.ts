@@ -1377,8 +1377,7 @@ function createStep<TOOLS extends ToolSet>(
         createdAt: event.createdAt,
         status: "streaming",
         content: [],
-        model: event.model,
-        ...(event.providerId ? { providerId: event.providerId } : {}),
+        request: event.request,
       };
       return step;
     }
@@ -1389,8 +1388,7 @@ function createStep<TOOLS extends ToolSet>(
         createdAt: event.createdAt,
         status: "streaming",
         content: [],
-        model: event.model,
-        ...(event.providerId ? { providerId: event.providerId } : {}),
+        request: event.request,
       };
       return step;
     }
@@ -1401,8 +1399,7 @@ function createStep<TOOLS extends ToolSet>(
         createdAt: event.createdAt,
         status: "streaming",
         content: [],
-        model: event.model,
-        ...(event.providerId ? { providerId: event.providerId } : {}),
+        request: event.request,
       };
       return step;
     }

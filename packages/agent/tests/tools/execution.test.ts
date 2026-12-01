@@ -1,4 +1,7 @@
-import { AgentTurnAssembler } from "@workspace/agent-client";
+import {
+  AgentTurnAssembler,
+  unrecordedRequestOf,
+} from "@workspace/agent-client";
 import type { AgentStreamEvent } from "@workspace/agent-client";
 import { jsonSchema, tool } from "ai";
 import type { ToolSet } from "ai";
@@ -1017,7 +1020,7 @@ describe("the synthesized events", () => {
       type: "step.start",
       stepId,
       stepType: "assistant",
-      model: "test-model",
+      request: unrecordedRequestOf("test-model"),
       turnId,
       createdAt: 0,
     });
@@ -1121,7 +1124,7 @@ describe("the timing on text and reasoning parts", () => {
       type: "step.start",
       stepId,
       stepType: "assistant",
-      model: "test-model",
+      request: unrecordedRequestOf("test-model"),
       turnId,
       createdAt: 0,
     });

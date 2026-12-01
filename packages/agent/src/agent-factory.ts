@@ -165,6 +165,8 @@ export interface SessionAgentOptions extends SessionHostConfig {
    * The Sandbox decides feasibility.
    */
   approvalPolicy?: ApprovalPolicy;
+  /** The channel's gate for this run's writes; see `AgentOptions.isCurrentRun`. */
+  isCurrentRun?: (streamId: string) => boolean;
 }
 
 /**
@@ -239,6 +241,9 @@ export async function createSessionAgent(
     model: options.model.ref,
     modelEffort: options.model.effort,
     resolveModel: options.resolveModel,
+    ...(options.isCurrentRun === undefined
+      ? {}
+      : { isCurrentRun: options.isCurrentRun }),
     ...(options.notices === undefined ? {} : { notices: options.notices }),
     ...(toolGroups.subagent && subagentFactory !== undefined
       ? { subagentFactory }

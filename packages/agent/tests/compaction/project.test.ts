@@ -1,5 +1,6 @@
 /* oxlint-disable vitest/max-expects */
 import type { AgentAssistantStep } from "@workspace/agent-client";
+import { unrecordedRequestOf } from "@workspace/agent-client";
 import { describe, expect, test } from "vitest";
 
 import { projectHistory } from "../../src/compaction/project.js";
@@ -39,7 +40,7 @@ const toolStep: AgentAssistantStep<AgentToolSet> = {
   type: "assistant",
   createdAt: 1,
   status: "done",
-  model: "test-model",
+  request: unrecordedRequestOf("test-model"),
   content: [
     {
       type: "dynamic-tool",
@@ -274,7 +275,7 @@ describe(projectHistory, () => {
             type: "compaction",
             createdAt: 10,
             status: "done",
-            model: "test-model",
+            request: unrecordedRequestOf("test-model"),
             content: [],
           },
         ])

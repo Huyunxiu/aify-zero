@@ -13,6 +13,7 @@ import type {
 import {
   JOB_NOTICE_STEP_SOURCE,
   TIMER_STEP_SOURCE,
+  unrecordedRequestOf,
 } from "@workspace/agent-client";
 import { describe, expect, test } from "vitest";
 
@@ -64,7 +65,7 @@ const textStep = (
 ): AgentAssistantStep<AgentToolSet> => ({
   id,
   type: "assistant",
-  model: "test-model",
+  request: unrecordedRequestOf("test-model"),
   createdAt: 1,
   status: "done",
   content: [{ type: "text", text, createdAt: 1 }],
@@ -73,7 +74,7 @@ const textStep = (
 const emptyStep = (id: string): AgentAssistantStep<AgentToolSet> => ({
   id,
   type: "assistant",
-  model: "test-model",
+  request: unrecordedRequestOf("test-model"),
   createdAt: 1,
   status: "done",
   content: [],

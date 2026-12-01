@@ -151,6 +151,50 @@ class Store {
     return Promise.resolve([]);
   }
 
+  modelHistoryStartTurnId() {
+    return Promise.resolve();
+  }
+
+  startRun() {
+    return Promise.resolve();
+  }
+
+  endRun() {
+    return Promise.resolve();
+  }
+
+  appendAction() {
+    return Promise.resolve(0);
+  }
+
+  appendSessionEvent() {
+    return Promise.resolve(0);
+  }
+
+  listOpenRuns() {
+    return Promise.resolve([]);
+  }
+
+  appendRecovery() {
+    return Promise.resolve();
+  }
+
+  listSessionEvents() {
+    return Promise.resolve([]);
+  }
+
+  listTurnSteps() {
+    return Promise.resolve({ steps: [], hasMore: false });
+  }
+
+  listTurnSummaries() {
+    return Promise.resolve([]);
+  }
+
+  rebuildTurns() {
+    return Promise.resolve([]);
+  }
+
   setActiveStream(sessionId: string, streamId: string) {
     const row = this.sessions.get(sessionId);
     if (row) {

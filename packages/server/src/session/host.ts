@@ -18,6 +18,7 @@ import type {
 } from "@workspace/agent";
 import { DEFAULT_BOT_ID } from "@workspace/agent-client";
 import type {
+  ActionPayload,
   AgentTurn,
   AgentUserTurn,
   ApprovalPolicy,
@@ -62,6 +63,7 @@ export interface SessionHostStore {
     botId: string;
     projectId: string | null;
     approvalPolicy: ApprovalPolicy;
+    activeStreamId: string | null;
   } | null>;
   findSessionRow(sessionId: string): Promise<{ deletedAt: Date | null } | null>;
   updateSessionById(sessionId: string, title: string): Promise<number>;
@@ -70,6 +72,15 @@ export interface SessionHostStore {
     policy: ApprovalPolicy
   ): Promise<number>;
   markSessionRead(sessionId: string): Promise<number>;
+  /** Record what a person did, so the session keeps the moment of the change. */
+  appendAction(input: {
+    sessionId: string;
+    action: ActionPayload;
+    at: number;
+    turnId?: string;
+    stepId?: string;
+    runId?: string;
+  }): Promise<number>;
 }
 
 export interface SessionSandboxPort {
@@ -444,9 +455,23 @@ export function createSessionHost(deps: SessionHostDependencies): SessionHost {
     },
 
     async stopSession(sessionId, options) {
-      return await runner.stop(sessionId, {
+      const before = await store.getSessionById(sessionId);
+      const result = await runner.stop(sessionId, {
         subagents: options?.keepSubagents === true ? "keep" : "stop",
       });
+
+      // A stop names the run it stopped. A click with no run names nothing and
+      // wrote nothing, so there is no fact to keep.
+      if (before?.activeStreamId) {
+        await store.appendAction({
+          sessionId,
+          action: { kind: "stop", runId: before.activeStreamId },
+          at: Date.now(),
+          runId: before.activeStreamId,
+        });
+      }
+
+      return result;
     },
 
     async forkSession(sessionId, messageId) {
@@ -512,6 +537,7 @@ export function createSessionHost(deps: SessionHostDependencies): SessionHost {
     },
 
     async setApprovalPolicy(sessionId, approvalPolicy) {
+      const before = await store.getSessionById(sessionId);
       const updated = await store.setSessionApprovalPolicy(
         sessionId,
         approvalPolicy
@@ -519,6 +545,19 @@ export function createSessionHost(deps: SessionHostDependencies): SessionHost {
       if (updated === 0) {
         throw new ApiError("SESSION_NOT_FOUND", { data: { sessionId } });
       }
+
+      // Record the moment of the change, even when the value did not change:
+      // "I changed it and it still asked me" is what this fact explains.
+      await store.appendAction({
+        sessionId,
+        action: {
+          kind: "setting",
+          key: "approvalPolicy",
+          previous: before?.approvalPolicy ?? null,
+          next: approvalPolicy,
+        },
+        at: Date.now(),
+      });
 
       return { sessionId, approvalPolicy };
     },

@@ -1,4 +1,5 @@
 import type { AgentTurn } from "@workspace/agent-client";
+import { unrecordedRequestOf } from "@workspace/agent-client";
 import { describe, expect, test, vi } from "vitest";
 
 import type { AgentToolSet } from "../../src/types.js";
@@ -29,7 +30,7 @@ const turnWithCall = (
         {
           id: "step-1",
           type: "assistant",
-          model: "test-model",
+          request: unrecordedRequestOf("test-model"),
           createdAt: 1000,
           status: "done",
           content: [
@@ -201,7 +202,7 @@ describe(convertAgentTurnToModalMessage, () => {
         {
           id: "step-1",
           type: "assistant",
-          model: "test-model",
+          request: unrecordedRequestOf("test-model"),
           createdAt: 1,
           status: "done",
           content: [

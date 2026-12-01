@@ -8,7 +8,11 @@ export {
 } from "./estimate";
 export { PRUNE_MARKER, pruneOlderToolResults } from "./prune";
 export type { PruneOptions } from "./prune";
-export { createSummarizationPrompt, frameCheckpoint } from "./prompt";
+export {
+  createSummarizationPrompt,
+  frameCheckpoint,
+  SUMMARIZATION_SYSTEM_PROMPT,
+} from "./prompt";
 export type { SummarizationPrompt } from "./prompt";
 export { createSummarizer } from "./summarizer";
 export { isContextOverflowError } from "./overflow";

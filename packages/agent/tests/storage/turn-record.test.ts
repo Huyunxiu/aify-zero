@@ -6,11 +6,8 @@ import {
   toStepRows,
   toTurnRow,
 } from "../../src/storage/turn-record.js";
-import type {
-  StepRow,
-  TurnTableRow,
-  TurnWrite,
-} from "../../src/storage/types.js";
+import type { RecordedStep } from "../../src/storage/turn-record.js";
+import type { TurnTableRow, TurnWrite } from "../../src/storage/types.js";
 import type { AgentToolSet } from "../../src/types.js";
 import { assistantStep, assistantTurn } from "../compaction/fixtures.js";
 
@@ -26,22 +23,12 @@ const write = (turn: AgentTurn<AgentToolSet>): TurnWrite => ({
   content: turn,
 });
 
-const stepRow = (
+const recordedStep = (
   id: string,
-  seq: number,
-  options: { streamId?: string | null; status?: StepRow["status"] } = {}
-): StepRow => ({
-  rowId: seq + 1,
-  stepId: id,
-  turnId: "a1",
-  sessionId: "session-1",
-  seq,
-  streamId: options.streamId ?? null,
-  type: "assistant",
-  status: options.status ?? "done",
-  content: assistantStep(id, { text: id }),
-  createdAt: new Date(1),
-  updatedAt: new Date(2),
+  options: { streamId?: string | null } = {}
+): RecordedStep => ({
+  step: assistantStep(id, { text: id }),
+  runId: options.streamId ?? null,
 });
 
 const turnRow = (overrides: Partial<TurnTableRow> = {}): TurnTableRow => ({
@@ -53,6 +40,8 @@ const turnRow = (overrides: Partial<TurnTableRow> = {}): TurnTableRow => ({
   parentId: null,
   status: "done",
   detail: { usage },
+  runId: null,
+  summary: null,
   completedAt: new Date(200),
   createdAt: new Date(100),
   updatedAt: new Date(300),
@@ -127,7 +116,10 @@ describe(toStepRows, () => {
 
 describe(hydrateTurn, () => {
   test("orders steps by seq and maps turn-level fields", () => {
-    const record = hydrateTurn(turnRow(), [stepRow("s1", 1), stepRow("s0", 0)]);
+    const record = hydrateTurn(turnRow(), [
+      recordedStep("s0"),
+      recordedStep("s1"),
+    ]);
 
     expect(record.content.status).toBe("done");
     expect(record.content.createdAt).toBe(100);
@@ -143,8 +135,8 @@ describe(hydrateTurn, () => {
     const record = hydrateTurn(
       turnRow({ status: "streaming" }),
       [
-        stepRow("old", 0, { streamId: "stream-1" }),
-        stepRow("current", 1, { streamId: "stream-2" }),
+        recordedStep("old", { streamId: "stream-1" }),
+        recordedStep("current", { streamId: "stream-2" }),
       ],
       "stream-2"
     );
@@ -158,8 +150,8 @@ describe(hydrateTurn, () => {
     const record = hydrateTurn(
       turnRow({ status: "done" }),
       [
-        stepRow("old", 0, { streamId: "stream-1" }),
-        stepRow("current", 1, { streamId: "stream-2" }),
+        recordedStep("old", { streamId: "stream-1" }),
+        recordedStep("current", { streamId: "stream-2" }),
       ],
       "stream-2"
     );

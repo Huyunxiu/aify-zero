@@ -1,4 +1,6 @@
 import type {
+  ActionPayload,
+  AgentStep,
   AgentSteeringStep,
   AgentTurn,
   ApprovalPolicy,
@@ -6,9 +8,16 @@ import type {
   EnqueueInboxInput,
   InboxItem,
   InboxPayload,
+  RunOutcome,
+  RunResume,
+  RunTrigger,
+  SessionEventInput,
+  SessionEventRecord,
 } from "@workspace/agent-client";
 
+import type { AgentToolSet } from "../types";
 import type {
+  OpenRun,
   SessionEndStatus,
   SessionKind,
   SessionRecord,
@@ -16,24 +25,27 @@ import type {
   StepWrite,
   StreamActivityOption,
   TurnRecord,
+  TurnSummaryEntry,
   TurnWrite,
 } from "./types";
 
 export type {
+  OpenRun,
   SessionEndStatus,
   SessionKind,
   SessionRecord,
   SessionStatus,
   SessionWrite,
-  StepRow,
   StepWrite,
   StreamActivityOption,
   TurnRecord,
   TurnRow,
   TurnStatus,
+  TurnSummaryEntry,
   TurnTableRow,
   TurnWrite,
 } from "./types";
+export type { RecordedStep } from "./turn-record";
 export type { TurnDetail } from "./turn-record";
 
 export interface AgentStore {
@@ -138,16 +150,133 @@ export interface AgentStore {
   listSessionSubtreeIds(sessionId: string): Promise<string[]>;
 
   /**
-   * 一条 branch 的完整 turn：turn 行 + step 行拼出的 content。
+   * The whole branch: turn rows plus the step chain that the record holds.
    *
-   * `activeStreamId` 是会话当前正在跑的那次运行。传入后，streaming turn 里
-   * 属于这次运行的 step 会被隐藏：客户端会用流的重放重建它们，提前返回会
-   * 造成文本和工具调用重复。上一次运行留下的 step 仍然返回。
+   * `activeStreamId` is the run a reader is watching. With it, the steps of that
+   * run are hidden on a streaming turn: the client rebuilds them from the
+   * stream's replay, and returning them too would draw the same text twice. The
+   * steps of an earlier run stay.
+   *
+   * `fromTurnId` bounds the read to that turn and later. A model-history read
+   * passes the turn the last compaction kept, so a long session does not read
+   * its whole past for one step.
    */
   getBranchTurns(
     sessionId: string,
-    options?: { activeStreamId?: string }
+    options?: { activeStreamId?: string; fromTurnId?: string }
   ): Promise<TurnRecord[]>;
+
+  /**
+   * Range B: one page of one turn's step chain.
+   *
+   * The store reduces the chain to the last snapshot of each step, so a step
+   * that was rewritten keeps its older versions in the record and the reader
+   * sees the newest. The turn list and an expanded turn use this one primitive.
+   */
+  listTurnSteps(input: {
+    sessionId: string;
+    turnId: string;
+    afterStepSeq?: number;
+    limit?: number;
+  }): Promise<{ steps: AgentStep<AgentToolSet>[]; hasMore: boolean }>;
+
+  /**
+   * Range A: the turn list, which reads only the turn rows.
+   *
+   * It never reads a step, so a long session opens at once. A turn that a reader
+   * opens asks {@link listTurnSteps} for its chain.
+   */
+  listTurnSummaries(sessionId: string): Promise<TurnSummaryEntry[]>;
+
+  /**
+   * Range D: the timeline of one session, in `seq` order.
+   *
+   * It includes step events and the facts around them: a run's start and end, a
+   * recovery, and what a person did. A reader that does not know an event type
+   * skips it.
+   */
+  listSessionEvents(input: {
+    sessionId: string;
+    afterSeq?: number;
+    limit?: number;
+  }): Promise<SessionEventRecord[]>;
+
+  /** Append one fact to the record and return its `seq`. */
+  appendSessionEvent(input: {
+    sessionId: string;
+    event: SessionEventInput;
+  }): Promise<number>;
+
+  /**
+   * Record what a person did: a setting change, an approval answer, a steering
+   * message, or a stop.
+   *
+   * It is written even when the value did not change: "I clicked and nothing
+   * happened" is the bug this record is for.
+   */
+  appendAction(input: {
+    sessionId: string;
+    action: ActionPayload;
+    at: number;
+    turnId?: string;
+    stepId?: string;
+    runId?: string;
+  }): Promise<number>;
+
+  /** Record that a run began. */
+  startRun(input: {
+    sessionId: string;
+    runId: string;
+    trigger: RunTrigger;
+    at: number;
+    resume?: RunResume;
+  }): Promise<void>;
+
+  /**
+   * Record that a run ended. Safe to call twice: a run that already ended is
+   * left alone, so a late `onFinish` from a superseded run changes nothing.
+   */
+  endRun(input: {
+    sessionId: string;
+    runId: string;
+    outcome: RunOutcome;
+    at: number;
+    failure?: string;
+  }): Promise<void>;
+
+  /**
+   * The runs of one session that started and have no `run.end`.
+   *
+   * By construction, an unpaired start means a crash: a superseded run gets its
+   * end from the run that replaced it.
+   */
+  listOpenRuns(sessionId: string): Promise<OpenRun[]>;
+
+  /** Record that the host closed a run left open by a crash. It does not write `run.end`. */
+  appendRecovery(input: {
+    sessionId: string;
+    runId: string;
+    reason: string;
+    settledTurnIds: string[];
+    at: number;
+  }): Promise<void>;
+
+  /**
+   * The earliest turn a model-history read needs.
+   *
+   * The last compaction on the branch decides it: the record names the turn the
+   * projection keeps, and everything before it is already a checkpoint. A full
+   * compaction keeps no turn, so the whole branch is loaded.
+   */
+  modelHistoryStartTurnId(sessionId: string): Promise<string | undefined>;
+
+  /**
+   * Rebuild the branch from the record.
+   *
+   * The rows are a read model of the events, so this is the invariant a test
+   * checks and the repair path a broken row takes. It writes nothing.
+   */
+  rebuildTurns(sessionId: string): Promise<TurnRecord[]>;
 
   /**
    * Records the stream currently running for the session and moves it to
@@ -212,7 +341,7 @@ export interface AgentStore {
    */
   saveTurn(turn: TurnWrite, options?: { head?: boolean }): Promise<number>;
 
-  /** fork 专用：批量写入 turn 行和 step 行。 */
+  /** Fork only: write a batch of copied turns, rows and facts together. */
   saveTurns(turns: TurnWrite[]): Promise<number>;
 
   /**
@@ -237,11 +366,12 @@ export interface AgentStore {
   }): Promise<readonly string[]>;
 
   /**
-   * 写一个已经到达 `step.finish` 的 step。
+   * Append one step snapshot.
    *
-   * 冲突时只更新可变列，不覆盖 `stream_id`：一个 step 可能在上一次运行里创建、
-   * 在这次运行里被 `step.metadata` 或 `tool.output-denied` 更新，它的归属仍是
-   * 创建它的那次运行。
+   * A later snapshot is another fact: a step can be created in one run and
+   * updated in the next by `step.metadata` or `tool.output-denied`, and it keeps
+   * the run that created it. The record keeps every version; the read model
+   * keeps the last one.
    */
   saveStep(step: StepWrite): Promise<number>;
 
@@ -273,11 +403,12 @@ export interface AgentStore {
   deleteInboxItems(sessionId: string, ids?: readonly string[]): Promise<number>;
 
   /**
-   * 原子领取 step-boundary 的待办项，并把它们写进指定 assistant turn 的 step 表。
+   * Claim the step-boundary inbox items and append them as steering steps.
    *
-   * 删除收件箱行和插入 steering step 在同一个事务里完成；只插入仍在表中的
-   * id，因此被取消或被并发领走的行不会变成 step。step id 就是收件箱行 id，
-   * 前端据此把排队项和 transcript 里的 step 对上。
+   * Deleting the inbox rows and appending the step facts share one transaction.
+   * Only rows that still exist become facts, so a canceled or already-claimed
+   * message never turns into a step. A step id is the inbox row id, so the client
+   * matches a queued item with its step in the transcript.
    */
   applySteeringSteps(input: {
     sessionId: string;
@@ -289,30 +420,30 @@ export interface AgentStore {
   /**
    * 回合开始时先把 turn 行写成 `streaming`，并把它设为 branch head。
    *
-   * 这一步不写 step：新回合还没有 step，审批恢复的 step 已经在表里。它的价值
-   * 是留一个可靠的崩溃标记——进程在回合中途退出时，这一行仍然是
-   * `streaming`，启动恢复据此知道该收尾哪条 turn。
-   *
-   * upsert 只改 status/detail/completedAt 和 type；parentId 与 createdAt
-   * 保持原值，审批恢复因此复用同一个 turn 节点。
+   * It appends `turn.begin` and writes the row it implies, so the crash marker is
+   * one fact: a process that exits mid-turn leaves the row `streaming`, and
+   * startup recovery settles that turn. An approval answer re-opens the same
+   * turn: the reduce applies the new `turn.begin` and the two agree again.
    */
   beginTurn({ turn }: { turn: TurnWrite }): Promise<void>;
 
   /**
-   * 更新 turn 行，并按 `stepIds` 指名回写 step 行。
+   * Write a turn's ending, and the steps a caller names.
    *
-   * `stepIds` 省略时只写 status/detail/completedAt：`turn.finish` 之后、收尾循环
-   * 之前先落终态，进程在两者之间退出了也不会让一条已经跑完的 turn 被恢复成
-   * `error`。
+   * `stepIds` omitted writes only status/detail/completedAt: the terminal status
+   * lands after `turn.finish` and before the closing loop, so a process that
+   * exits between the two does not let recovery turn a finished turn into an
+   * error.
    *
-   * 传集合时只回写集合里的 step。step 的 `seq` 来自它在 content 里的下标；
-   * turn 内的 step 只追加，所以下标稳定。已经由 journal 写过的 step 不必再写
-   * 一遍，回合结束通常只需要补写审批恢复时改动的那一条。
+   * With a set, only those steps get a new snapshot. A step's position is its
+   * index in content; a turn's steps only append, so the index is stable. The
+   * journal already wrote what it saw, so a turn's ending usually adds the one
+   * step that an approval answer changed.
    *
-   * `sessionId` 是必填的：业务 id 只在会话内唯一，fork 之后两个会话会有相同
-   * 的 turn id。少了它，一次写入会同时命中两份副本。
+   * `sessionId` is required: a business id is unique only inside a session, and
+   * a fork holds a copy with the same turn id. Without it, one write hits both.
    *
-   * @returns 更新到的 turn 行数；0 表示这条 turn 还没有行。
+   * @returns the turn rows that changed; 0 means this turn has no row.
    */
   updateTurn(
     sessionId: string,

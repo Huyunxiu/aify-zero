@@ -4,6 +4,7 @@ export * from "./attachment";
 export * from "./bot";
 export * from "./types";
 export * from "./session-stream";
+export * from "./session-event";
 export * from "./agent-turn-assembler";
 export * from "./inbox";
 export * from "./questionnaire";

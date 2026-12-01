@@ -6,6 +6,7 @@ import type {
   AgentTurn,
   AgentUserTurn,
 } from "@workspace/agent-client";
+import { unrecordedRequestOf } from "@workspace/agent-client";
 
 export const textPart = (text: string, createdAt = 1) => ({
   type: "text" as const,
@@ -40,7 +41,7 @@ export const assistantStep = (
     type: "assistant",
     createdAt,
     status: "done",
-    model: "test-model",
+    request: unrecordedRequestOf("test-model"),
     content: options.text ? [textPart(options.text, createdAt)] : [],
   };
 };

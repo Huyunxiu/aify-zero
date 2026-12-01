@@ -1,18 +1,33 @@
-import type {
-  AgentSteeringStep,
-  AgentTurn,
-  AgentUserTurn,
-  ApprovalPolicy,
-  EnqueueInboxInput,
-  DeliverAt,
-  InboxItem,
-  InboxPayload,
-  StepSource,
-} from "@workspace/agent-client";
+import type { AgentToolSet } from "@workspace/agent";
 import {
   DEFAULT_BOT_ID,
   isSystemStepSource,
+  reduceSessionEvents,
+  reduceStepSnapshots,
+  SESSION_EVENT_VERSION,
+  STEP_EVENT_LIMIT,
+  summarizeSteps,
+  summarizeTurn,
   TIMER_INBOX_KIND,
+} from "@workspace/agent-client";
+import type {
+  ActionPayload,
+  AgentSteeringStep,
+  AgentStep,
+  AgentTurn,
+  AgentUserTurn,
+  ApprovalPolicy,
+  DeliverAt,
+  EnqueueInboxInput,
+  InboxItem,
+  InboxPayload,
+  RebuiltTurn,
+  RunOutcome,
+  RunResume,
+  RunTrigger,
+  SessionEventInput,
+  SessionEventRecord,
+  StepSource,
 } from "@workspace/agent-client";
 import {
   composeTimerTurn,
@@ -21,16 +36,16 @@ import {
   nextOccurrence,
   TIMER_LIMIT_PER_SESSION,
   TimerError,
-  toStepRows,
   toTurnRow,
   turnDetailOf,
 } from "@workspace/agent/store";
 import type {
   AgentStore,
   FiredTimer,
+  OpenRun,
+  RecordedStep,
   RecurrenceRule,
   SessionEndStatus,
-  StepRow,
   StepWrite,
   StreamActivityOption,
   Timer,
@@ -40,13 +55,14 @@ import type {
   OutboxRecorder,
   TimerStore,
   TurnRecord,
+  TurnSummaryEntry,
   TurnWrite,
 } from "@workspace/agent/store";
 import {
   inbox_item_table,
   outbox_item_table,
+  session_event_table,
   session_table,
-  step_table,
   timer_table,
   turn_table,
 } from "@workspace/db";
@@ -55,7 +71,6 @@ import type {
   InboxItemModel,
   SessionInsertModel,
   SessionModel,
-  StepModel,
   TimerModel,
   TurnModel,
 } from "@workspace/db";
@@ -75,6 +90,7 @@ import {
   lte,
   max,
   or,
+  sql,
 } from "drizzle-orm";
 
 import type { OutboxCandidate } from "../outbox/types";
@@ -83,40 +99,425 @@ import { parseSessionCursor } from "./session-cursor";
 /** 会话列表一页的默认条数。翻页的路由和 store 用同一个数。 */
 export const DEFAULT_SESSION_PAGE_SIZE = 20;
 
+/** The default number of steps one page of a step chain holds. */
+export const DEFAULT_TURN_STEP_PAGE_SIZE = 50;
+
+/** The default number of events one page of the timeline holds. */
+export const DEFAULT_SESSION_EVENT_PAGE_SIZE = 200;
+
 /** drizzle 事务回调拿到的句柄；批量写 step 的辅助函数需要它。 */
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
 /**
- * step 行在冲突时可变的列。
+ * Append one fact to a session's record and return its `seq`.
  *
- * 不含 `step_id` / `session_id` / `turn_id`：业务身份和所属 turn 在创建时就固定。
- * 也不含 `stream_id`：一个 step 可能在上一次运行里创建、在这次运行里被
- * `step.metadata` 或 `tool.output-denied` 更新，它的归属仍是创建它的那次运行。
+ * `seq` is allocated inside the caller's transaction with `MAX(seq) + 1`; the
+ * unique index on `(session_id, seq)` is what makes a second writer fail at
+ * once instead of reusing a number.
  */
-function stepRowPatch(step: StepWrite) {
+async function appendEventIn(
+  handle: Transaction,
+  sessionId: string,
+  input: SessionEventInput
+): Promise<number> {
+  const [head] = await handle
+    .select({ last: max(session_event_table.seq) })
+    .from(session_event_table)
+    .where(eq(session_event_table.sessionId, sessionId));
+  const seq = (head?.last ?? 0) + 1;
+
+  await handle.insert(session_event_table).values({
+    sessionId,
+    seq,
+    type: input.type,
+    v: input.v ?? SESSION_EVENT_VERSION,
+    at: new Date(input.at),
+    turnId: input.turnId ?? null,
+    stepId: input.stepId ?? null,
+    runId: input.runId ?? null,
+    stepSeq: input.stepSeq ?? null,
+    payload: input.payload,
+  });
+
+  return seq;
+}
+
+/**
+ * Refuse a step that already has too many events.
+ *
+ * A step is settled once and updated by a named few events. A count above the
+ * limit means a new writer grew beside the journal, and the record would grow
+ * per delta. The write fails instead of hiding that.
+ */
+async function assertStepEventRoom(
+  handle: Transaction,
+  sessionId: string,
+  stepId: string
+): Promise<void> {
+  const [head] = await handle
+    .select({ total: count() })
+    .from(session_event_table)
+    .where(
+      and(
+        eq(session_event_table.sessionId, sessionId),
+        eq(session_event_table.stepId, stepId),
+        eq(session_event_table.type, "step.settle")
+      )
+    );
+
+  const total = head?.total ?? 0;
+  if (total >= STEP_EVENT_LIMIT) {
+    throw new Error(
+      `step ${stepId} already has ${total} step.settle events; the write path has a new writer`
+    );
+  }
+}
+
+/**
+ * The position a step already holds in its turn, if any.
+ *
+ * A step keeps its place across rewrites: an approval answer or a later fact
+ * updates the same step, and the reader must not see it move.
+ */
+async function lastStepSeqIn(
+  handle: Transaction,
+  sessionId: string,
+  turnId: string,
+  stepId: string
+): Promise<number | null> {
+  const [row] = await handle
+    .select({ stepSeq: session_event_table.stepSeq })
+    .from(session_event_table)
+    .where(
+      and(
+        eq(session_event_table.sessionId, sessionId),
+        eq(session_event_table.turnId, turnId),
+        eq(session_event_table.stepId, stepId),
+        eq(session_event_table.type, "step.settle")
+      )
+    )
+    .orderBy(desc(session_event_table.seq))
+    .limit(1);
+
+  return row?.stepSeq ?? null;
+}
+
+/** The next free position in one turn: steps only append. */
+async function nextStepSeqIn(
+  handle: Transaction,
+  sessionId: string,
+  turnId: string
+): Promise<number> {
+  const [row] = await handle
+    .select({ lastSeq: max(session_event_table.stepSeq) })
+    .from(session_event_table)
+    .where(
+      and(
+        eq(session_event_table.sessionId, sessionId),
+        eq(session_event_table.turnId, turnId),
+        eq(session_event_table.type, "step.settle")
+      )
+    );
+
+  return (row?.lastSeq ?? -1) + 1;
+}
+
+/**
+ * The position one step write lands on.
+ *
+ * A step that already has a position keeps it; a step that has none appends.
+ * The turn's content index is not the authority: a steering step can enter the
+ * content in the middle, and the index of a later step then repeats a position
+ * that an event already holds.
+ */
+async function stepSeqForIn(
+  handle: Transaction,
+  sessionId: string,
+  turnId: string,
+  stepId: string
+): Promise<number> {
+  return (
+    (await lastStepSeqIn(handle, sessionId, turnId, stepId)) ??
+    (await nextStepSeqIn(handle, sessionId, turnId))
+  );
+}
+
+/** Write the `step.settle` fact of every step of a turn. */
+async function appendTurnStepsIn(
+  handle: Transaction,
+  turn: TurnWrite
+): Promise<void> {
+  for (const step of turn.content.content) {
+    await assertStepEventRoom(handle, turn.sessionId, step.id);
+    await appendEventIn(handle, turn.sessionId, {
+      type: "step.settle",
+      at: step.createdAt,
+      turnId: turn.id,
+      stepId: step.id,
+      runId: turn.runId ?? null,
+      stepSeq: await stepSeqForIn(handle, turn.sessionId, turn.id, step.id),
+      payload: { step },
+    });
+  }
+}
+
+/** The `turn.begin` fact of a turn, taken from its write. */
+async function appendTurnBeginIn(
+  handle: Transaction,
+  turn: TurnWrite
+): Promise<void> {
+  await appendEventIn(handle, turn.sessionId, {
+    type: "turn.begin",
+    at: turn.createdAt.getTime(),
+    turnId: turn.id,
+    runId: turn.runId ?? null,
+    payload: {
+      type: turn.type,
+      parentId: turn.parentId ?? null,
+      createdAt: turn.createdAt.getTime(),
+      metadata: turn.metadata ?? {},
+    },
+  });
+}
+
+/**
+ * Append `turn.settle` unless the last settlement of this turn is the same fact.
+ *
+ * The closing path writes the terminal header early, for crash safety, and then
+ * writes the changed turns again to sync their steps. Both calls carry the same
+ * ending, and the record must hold it once: a repeated settlement is the same
+ * fact, not a new one.
+ */
+async function appendTurnSettleOnceIn(
+  handle: Transaction,
+  input: {
+    sessionId: string;
+    turnId: string;
+    content: AgentTurn;
+    at: number;
+    runId?: string | null;
+  }
+): Promise<void> {
+  const payload = turnSettlePayload(input.content);
+  const [last] = await handle
+    .select({ payload: session_event_table.payload })
+    .from(session_event_table)
+    .where(
+      and(
+        eq(session_event_table.sessionId, input.sessionId),
+        eq(session_event_table.turnId, input.turnId),
+        eq(session_event_table.type, "turn.settle")
+      )
+    )
+    .orderBy(desc(session_event_table.seq))
+    .limit(1);
+
+  if (last && JSON.stringify(last.payload) === JSON.stringify(payload)) {
+    return;
+  }
+
+  await appendEventIn(handle, input.sessionId, {
+    type: "turn.settle",
+    at: input.at,
+    turnId: input.turnId,
+    runId: input.runId ?? null,
+    payload,
+  });
+}
+
+/** The header facts of a settled turn. */
+function turnSettlePayload(content: AgentTurn) {
   return {
-    seq: step.seq,
-    type: step.type,
-    status: step.status,
-    content: step.content,
-    updatedAt: step.updatedAt,
+    status: content.status,
+    ...(content.completedAt === undefined
+      ? {}
+      : { completedAt: content.completedAt }),
+    ...(content.usage === undefined ? {} : { usage: content.usage }),
+    ...(content.performance === undefined
+      ? {}
+      : { performance: content.performance }),
+    ...(content.finishReason === undefined
+      ? {}
+      : { finishReason: content.finishReason }),
+    ...(content.rawFinishReason === undefined
+      ? {}
+      : { rawFinishReason: content.rawFinishReason }),
+    ...(content.providerMetadata === undefined
+      ? {}
+      : { providerMetadata: content.providerMetadata }),
+    ...(content.status === "error" ? { error: content.error } : {}),
+    ...(content.status === "aborted" && content.abortReason !== undefined
+      ? { abortReason: content.abortReason }
+      : {}),
   };
 }
 
-/** 按会话内业务 id upsert 一组 step 行。 */
-async function upsertStepRows(
-  tx: Transaction,
-  steps: StepWrite[]
+/**
+ * Recompute one turn's summary from its own events.
+ *
+ * The read model must never drift from the record, so the summary is reduced
+ * from the `step.settle` chain, not from the object that was just written.
+ */
+async function recomputeTurnSummaryIn(
+  handle: Transaction,
+  sessionId: string,
+  turnId: string
 ): Promise<void> {
-  for (const step of steps) {
-    await tx
-      .insert(step_table)
-      .values(step)
-      .onConflictDoUpdate({
-        target: [step_table.sessionId, step_table.stepId],
-        set: stepRowPatch(step),
-      });
+  const [row] = await handle
+    .select({ type: turn_table.type })
+    .from(turn_table)
+    .where(
+      and(eq(turn_table.sessionId, sessionId), eq(turn_table.turnId, turnId))
+    );
+  if (!row) {
+    return;
   }
+
+  const events = await handle
+    .select()
+    .from(session_event_table)
+    .where(
+      and(
+        eq(session_event_table.sessionId, sessionId),
+        eq(session_event_table.turnId, turnId),
+        eq(session_event_table.type, "step.settle")
+      )
+    )
+    .orderBy(asc(session_event_table.seq));
+
+  const steps = reduceStepSnapshots(
+    events.map((event) => toSessionEventRecord(event))
+  ).map((entry) => entry.step);
+
+  await handle
+    .update(turn_table)
+    .set({ summary: summarizeSteps(steps) })
+    .where(
+      and(eq(turn_table.sessionId, sessionId), eq(turn_table.turnId, turnId))
+    );
+}
+
+/**
+ * The run that wrote a step's last snapshot.
+ *
+ * An approval answer rewrites a step that an earlier run produced; the step
+ * keeps that run, so a reader watching a newer run still sees it.
+ */
+async function lastRunIdOfStep(
+  handle: Transaction,
+  sessionId: string,
+  stepId: string
+): Promise<string | null> {
+  const [row] = await handle
+    .select({ runId: session_event_table.runId })
+    .from(session_event_table)
+    .where(
+      and(
+        eq(session_event_table.sessionId, sessionId),
+        eq(session_event_table.stepId, stepId),
+        eq(session_event_table.type, "step.settle")
+      )
+    )
+    .orderBy(desc(session_event_table.seq))
+    .limit(1);
+
+  return row?.runId ?? null;
+}
+
+/** Read the step chain of a set of turns, reduced to the last snapshot per step. */
+async function readStepChains(
+  handle: Pick<Transaction, "select">,
+  sessionId: string,
+  turnIds: readonly string[]
+): Promise<Map<string, RecordedStep[]>> {
+  const result = new Map<string, RecordedStep[]>();
+  if (turnIds.length === 0) {
+    return result;
+  }
+
+  const events = await handle
+    .select()
+    .from(session_event_table)
+    .where(
+      and(
+        eq(session_event_table.sessionId, sessionId),
+        eq(session_event_table.type, "step.settle"),
+        inArray(session_event_table.turnId, [...turnIds])
+      )
+    )
+    .orderBy(asc(session_event_table.turnId), asc(session_event_table.seq));
+
+  const byTurn = new Map<string, SessionEventRecord[]>();
+  for (const event of events) {
+    const { turnId } = event;
+    if (!turnId) {
+      continue;
+    }
+    const chain = byTurn.get(turnId) ?? [];
+    byTurn.set(turnId, chain);
+    chain.push(toSessionEventRecord(event));
+  }
+
+  for (const [turnId, chain] of byTurn) {
+    result.set(turnId, reduceStepSnapshots(chain));
+  }
+
+  return result;
+}
+
+/** Map one stored row to the protocol record. */
+function toSessionEventRecord(row: {
+  id: number;
+  sessionId: string;
+  seq: number;
+  type: string;
+  v: number;
+  at: Date;
+  turnId: string | null;
+  stepId: string | null;
+  runId: string | null;
+  stepSeq: number | null;
+  payload: unknown;
+}): SessionEventRecord {
+  return {
+    id: row.id,
+    sessionId: row.sessionId,
+    seq: row.seq,
+    type: row.type,
+    v: row.v,
+    at: row.at.getTime(),
+    ...(row.turnId === null ? {} : { turnId: row.turnId }),
+    ...(row.stepId === null ? {} : { stepId: row.stepId }),
+    ...(row.runId === null ? {} : { runId: row.runId }),
+    ...(row.stepSeq === null ? {} : { stepSeq: row.stepSeq }),
+    payload: row.payload,
+  };
+}
+
+/** Map one turn rebuilt from events to the record a reader expects. */
+function toTurnRecord(
+  turn: RebuiltTurn<AgentToolSet>,
+  sessionId: string
+): TurnRecord {
+  const createdAt = new Date(turn.createdAt);
+  return {
+    id: turn.id,
+    sessionId,
+    type: turn.type,
+    metadata: turn.metadata,
+    parentId: turn.parentId,
+    status: turn.content.status,
+    detail: turnDetailOf(turn.content),
+    runId: turn.runId,
+    summary: summarizeTurn(turn.content),
+    completedAt:
+      turn.content.completedAt === undefined
+        ? null
+        : new Date(turn.content.completedAt),
+    createdAt,
+    updatedAt: createdAt,
+    content: turn.content,
+  };
 }
 
 /** 把 turn 设为会话的 branch head；调用方负责事务。 */
@@ -201,6 +602,7 @@ function toTimer(row: TimerModel): Timer {
  * 冲突时只更新可变列：`parentId` 和 `createdAt` 保持这条 turn 原来的 branch
  * 位置。两条写入路径（单条与批量领取）共用它，免得列集各写一遍。
  */
+/** Write the turn row that is the result of this turn's write. */
 async function upsertTurnRow(
   handle: Transaction,
   turn: TurnWrite
@@ -216,18 +618,50 @@ async function upsertTurnRow(
         metadata: row.metadata,
         status: row.status,
         detail: row.detail,
+        runId: row.runId,
         completedAt: row.completedAt,
         updatedAt: row.updatedAt,
       },
     });
-  await upsertStepRows(
-    handle,
-    toStepRows({
-      turnId: turn.id,
-      sessionId: turn.sessionId,
-      content: turn.content,
-    })
-  );
+}
+
+/**
+ * Write one whole turn: its row, its `turn.begin` when it is new, its step
+ * chain, and its settlement.
+ *
+ * The row and the facts share one transaction, so a reader never sees a row
+ * that its record does not explain. A regenerate writes the new step snapshots
+ * beside the old ones; the reducer keeps the newest.
+ */
+async function writeWholeTurnIn(
+  handle: Transaction,
+  turn: TurnWrite,
+  options: { begin?: boolean } = {}
+): Promise<void> {
+  const [existing] = await handle
+    .select({ turnId: turn_table.turnId })
+    .from(turn_table)
+    .where(
+      and(
+        eq(turn_table.sessionId, turn.sessionId),
+        eq(turn_table.turnId, turn.id)
+      )
+    )
+    .limit(1);
+
+  await upsertTurnRow(handle, turn);
+  if (!existing || options.begin) {
+    await appendTurnBeginIn(handle, turn);
+  }
+  await appendTurnStepsIn(handle, turn);
+  await appendTurnSettleOnceIn(handle, {
+    sessionId: turn.sessionId,
+    turnId: turn.id,
+    content: turn.content,
+    at: turn.content.completedAt ?? turn.content.createdAt,
+    runId: turn.runId ?? null,
+  });
+  await recomputeTurnSummaryIn(handle, turn.sessionId, turn.id);
 }
 
 /** 能执行 delete 的句柄：`db` 和事务句柄都满足它。 */
@@ -548,7 +982,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
 
   async getBranchTurns(
     sessionId: string,
-    options?: { activeStreamId?: string }
+    options?: { activeStreamId?: string; fromTurnId?: string }
   ): Promise<TurnRecord[]> {
     const session = await this.getSessionById(sessionId);
     if (!session?.activeHeadId) {
@@ -560,7 +994,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
       .from(turn_table)
       .where(eq(turn_table.sessionId, sessionId))
       .orderBy(asc(turn_table.createdAt), asc(turn_table.turnId));
-    // branch 的父指针指向业务 turn id，只在会话内唯一。
+    // A branch parent points at a business turn id, which is unique per session.
     const turnsMap = new Map(turns.map((turn) => [turn.turnId, turn]));
 
     const branch: TurnModel[] = [];
@@ -574,29 +1008,377 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
       return [];
     }
 
-    // 一次取这个会话的全部 step：branch 通常很短，多取几个非 branch 的行比
-    // 按 turn id 拼 in 查询更简单，也不会撞上 SQLite 的参数个数上限。
-    const steps = await this.#db
+    // Range C: load from the turn a compaction kept, not the whole branch. The
+    // projection still decides what the model reads; this only bounds the read.
+    const fromIndex =
+      options?.fromTurnId === undefined
+        ? -1
+        : branch.findIndex((turn) => turn.turnId === options.fromTurnId);
+    const loaded = fromIndex > 0 ? branch.slice(fromIndex) : branch;
+
+    const stepsByTurn = await readStepChains(
+      this.#db,
+      sessionId,
+      loaded.map((turn) => turn.turnId)
+    );
+
+    return loaded.map((turn) =>
+      hydrateTurn(
+        turn,
+        stepsByTurn.get(turn.turnId) ?? [],
+        options?.activeStreamId
+      )
+    );
+  }
+
+  async listTurnSteps({
+    sessionId,
+    turnId,
+    afterStepSeq,
+    limit,
+  }: {
+    sessionId: string;
+    turnId: string;
+    afterStepSeq?: number;
+    limit?: number;
+  }): Promise<{ steps: AgentStep<AgentToolSet>[]; hasMore: boolean }> {
+    const pageSize = limit ?? DEFAULT_TURN_STEP_PAGE_SIZE;
+    const conditions = [
+      eq(session_event_table.sessionId, sessionId),
+      eq(session_event_table.turnId, turnId),
+      eq(session_event_table.type, "step.settle"),
+      ...(afterStepSeq === undefined
+        ? []
+        : [gt(session_event_table.stepSeq, afterStepSeq)]),
+    ];
+
+    // One row per step position, so a page is a page of steps and not of events.
+    const positions = await this.#db
+      .selectDistinct({ stepSeq: session_event_table.stepSeq })
+      .from(session_event_table)
+      .where(and(...conditions))
+      .orderBy(asc(session_event_table.stepSeq))
+      .limit(pageSize + 1);
+
+    const hasMore = positions.length > pageSize;
+    const page = positions.slice(0, pageSize);
+    const stepSeqs = page
+      .map((position) => position.stepSeq)
+      .filter((value): value is number => value !== null);
+    if (stepSeqs.length === 0) {
+      return { steps: [], hasMore };
+    }
+
+    const events = await this.#db
       .select()
-      .from(step_table)
-      .where(eq(step_table.sessionId, sessionId))
-      .orderBy(asc(step_table.turnId), asc(step_table.seq));
-    const stepsByTurn = new Map<string, StepModel[]>();
-    for (const step of steps) {
-      const list = stepsByTurn.get(step.turnId);
-      if (list) {
-        list.push(step);
+      .from(session_event_table)
+      .where(
+        and(
+          eq(session_event_table.sessionId, sessionId),
+          eq(session_event_table.turnId, turnId),
+          eq(session_event_table.type, "step.settle"),
+          inArray(session_event_table.stepSeq, stepSeqs)
+        )
+      )
+      .orderBy(asc(session_event_table.stepSeq), asc(session_event_table.seq));
+
+    return {
+      steps: reduceStepSnapshots<AgentToolSet>(
+        events.map((event) => toSessionEventRecord(event))
+      ).map((entry) => entry.step),
+      hasMore,
+    };
+  }
+
+  async listTurnSummaries(sessionId: string): Promise<TurnSummaryEntry[]> {
+    const session = await this.getSessionById(sessionId);
+    if (!session?.activeHeadId) {
+      return [];
+    }
+
+    // Range A reads only turn rows: no step, and no event.
+    const turns = await this.#db
+      .select({
+        turnId: turn_table.turnId,
+        type: turn_table.type,
+        parentId: turn_table.parentId,
+        status: turn_table.status,
+        createdAt: turn_table.createdAt,
+        summary: turn_table.summary,
+      })
+      .from(turn_table)
+      .where(eq(turn_table.sessionId, sessionId));
+    const byId = new Map(turns.map((turn) => [turn.turnId, turn]));
+
+    const branch: TurnSummaryEntry[] = [];
+    let current = byId.get(session.activeHeadId);
+    while (current) {
+      branch.unshift({
+        id: current.turnId,
+        type: current.type,
+        parentId: current.parentId,
+        status: current.status,
+        createdAt: current.createdAt,
+        summary: current.summary,
+      });
+      byId.delete(current.turnId);
+      current = current.parentId ? byId.get(current.parentId) : undefined;
+    }
+
+    return branch;
+  }
+
+  async listSessionEvents({
+    sessionId,
+    afterSeq,
+    limit,
+  }: {
+    sessionId: string;
+    afterSeq?: number;
+    limit?: number;
+  }): Promise<SessionEventRecord[]> {
+    const rows = await this.#db
+      .select()
+      .from(session_event_table)
+      .where(
+        and(
+          eq(session_event_table.sessionId, sessionId),
+          ...(afterSeq === undefined
+            ? []
+            : [gt(session_event_table.seq, afterSeq)])
+        )
+      )
+      .orderBy(asc(session_event_table.seq))
+      .limit(limit ?? DEFAULT_SESSION_EVENT_PAGE_SIZE);
+
+    return rows.map(toSessionEventRecord);
+  }
+
+  async appendSessionEvent({
+    sessionId,
+    event,
+  }: {
+    sessionId: string;
+    event: SessionEventInput;
+  }): Promise<number> {
+    return await this.#db.transaction(
+      async (tx) => await appendEventIn(tx, sessionId, event)
+    );
+  }
+
+  async appendAction({
+    sessionId,
+    action,
+    at,
+    turnId,
+    stepId,
+    runId,
+  }: {
+    sessionId: string;
+    action: ActionPayload;
+    at: number;
+    turnId?: string;
+    stepId?: string;
+    runId?: string;
+  }): Promise<number> {
+    return await this.#db.transaction(
+      async (tx) =>
+        await appendEventIn(tx, sessionId, {
+          type: "action",
+          at,
+          payload: action,
+          ...(turnId === undefined ? {} : { turnId }),
+          ...(stepId === undefined ? {} : { stepId }),
+          ...(runId === undefined ? {} : { runId }),
+        })
+    );
+  }
+
+  async startRun({
+    sessionId,
+    runId,
+    trigger,
+    at,
+    resume,
+  }: {
+    sessionId: string;
+    runId: string;
+    trigger: RunTrigger;
+    at: number;
+    resume?: RunResume;
+  }): Promise<void> {
+    await this.#db.transaction(
+      async (tx) =>
+        await appendEventIn(tx, sessionId, {
+          type: "run.start",
+          at,
+          runId,
+          payload: { trigger, ...(resume === undefined ? {} : { resume }) },
+        })
+    );
+  }
+
+  async endRun({
+    sessionId,
+    runId,
+    outcome,
+    at,
+    failure,
+  }: {
+    sessionId: string;
+    runId: string;
+    outcome: RunOutcome;
+    at: number;
+    failure?: string;
+  }): Promise<void> {
+    await this.#db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select({ id: session_event_table.id })
+        .from(session_event_table)
+        .where(
+          and(
+            eq(session_event_table.sessionId, sessionId),
+            eq(session_event_table.runId, runId),
+            eq(session_event_table.type, "run.end")
+          )
+        )
+        .limit(1);
+
+      // A superseded run's own `onFinish` may arrive after its successor wrote
+      // the end; the first end is the fact.
+      if (existing) {
+        return;
+      }
+
+      await appendEventIn(tx, sessionId, {
+        type: "run.end",
+        at,
+        runId,
+        payload: { outcome, ...(failure === undefined ? {} : { failure }) },
+      });
+    });
+  }
+
+  async listOpenRuns(sessionId: string): Promise<OpenRun[]> {
+    const rows = await this.#db
+      .select({
+        type: session_event_table.type,
+        runId: session_event_table.runId,
+        at: session_event_table.at,
+      })
+      .from(session_event_table)
+      .where(
+        and(
+          eq(session_event_table.sessionId, sessionId),
+          inArray(session_event_table.type, ["run.start", "run.end"])
+        )
+      )
+      .orderBy(asc(session_event_table.seq));
+
+    const open = new Map<string, number>();
+    for (const row of rows) {
+      if (!row.runId) {
+        continue;
+      }
+      if (row.type === "run.start") {
+        open.set(row.runId, row.at.getTime());
       } else {
-        stepsByTurn.set(step.turnId, [step]);
+        open.delete(row.runId);
       }
     }
 
-    return branch.map((turn) =>
-      hydrateTurn(
-        turn,
-        (stepsByTurn.get(turn.turnId) ?? []) as StepRow[],
-        options?.activeStreamId
+    return [...open].map(([runId, startedAt]) => ({ runId, startedAt }));
+  }
+
+  async appendRecovery({
+    sessionId,
+    runId,
+    reason,
+    settledTurnIds,
+    at,
+  }: {
+    sessionId: string;
+    runId: string;
+    reason: string;
+    settledTurnIds: string[];
+    at: number;
+  }): Promise<void> {
+    await this.#db.transaction(
+      async (tx) =>
+        await appendEventIn(tx, sessionId, {
+          type: "recovery",
+          at,
+          runId,
+          payload: { runId, reason, settledTurnIds },
+        })
+    );
+  }
+
+  async modelHistoryStartTurnId(
+    sessionId: string
+  ): Promise<string | undefined> {
+    const session = await this.getSessionById(sessionId);
+    if (!session?.activeHeadId) {
+      return undefined;
+    }
+
+    // The boundary is the last compaction on this branch, not anywhere in the
+    // session: a compaction on an abandoned branch would move the start of a
+    // history that the head does not read.
+    const turns = await this.#db
+      .select({ turnId: turn_table.turnId, parentId: turn_table.parentId })
+      .from(turn_table)
+      .where(eq(turn_table.sessionId, sessionId));
+    const byId = new Map(turns.map((turn) => [turn.turnId, turn]));
+    const branch: string[] = [];
+    let current = byId.get(session.activeHeadId);
+    while (current) {
+      branch.push(current.turnId);
+      byId.delete(current.turnId);
+      current = current.parentId ? byId.get(current.parentId) : undefined;
+    }
+    if (branch.length === 0) {
+      return undefined;
+    }
+
+    const [row] = await this.#db
+      .select({ payload: session_event_table.payload })
+      .from(session_event_table)
+      .where(
+        and(
+          eq(session_event_table.sessionId, sessionId),
+          eq(session_event_table.type, "step.settle"),
+          inArray(session_event_table.turnId, branch),
+          sql`json_extract(${session_event_table.payload}, '$.step.type') = 'compaction'`
+        )
       )
+      .orderBy(desc(session_event_table.seq))
+      .limit(1);
+
+    const step = (row?.payload as { step?: AgentStep<AgentToolSet> } | null)
+      ?.step;
+    if (step?.type !== "compaction") {
+      return undefined;
+    }
+
+    for (const part of step.content) {
+      if (part.type === "compaction" && part.record?.retainedFromTurnId) {
+        return part.record.retainedFromTurnId;
+      }
+    }
+
+    return undefined;
+  }
+
+  async rebuildTurns(sessionId: string): Promise<TurnRecord[]> {
+    const rows = await this.#db
+      .select()
+      .from(session_event_table)
+      .where(eq(session_event_table.sessionId, sessionId))
+      .orderBy(asc(session_event_table.seq));
+
+    return reduceSessionEvents(rows.map(toSessionEventRecord)).map((turn) =>
+      toTurnRecord(turn as RebuiltTurn<AgentToolSet>, sessionId)
     );
   }
 
@@ -604,12 +1386,13 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
     turn: TurnWrite,
     options?: { head?: boolean }
   ): Promise<number> {
-    // Upsert: client resends existing message ids on regenerate. 只改可变行字段，
-    // parentId 和 createdAt 保持它原来的 branch 位置。
+    // Upsert: a client resends existing message ids on regenerate. Only the
+    // mutable row fields change; parentId and createdAt keep their place.
     await this.#db.transaction(async (tx) => {
-      await upsertTurnRow(tx, turn);
+      await writeWholeTurnIn(tx, turn);
 
-      // head 和写入同成同败：失败不会留下悬空的行，也不会留下指向空处的 head。
+      // The head and the write succeed or fail together: a failed write leaves
+      // neither a dangling row nor a head that points at nothing.
       if (options?.head) {
         await setHeadIn(tx, turn.sessionId, turn.id);
       }
@@ -645,8 +1428,8 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
     }
 
     return await this.#db.transaction(async (tx) => {
-      // 认领和写入必须同成同败：删不到任何一行说明整批已经被别人领走，这时
-      // 不能写 turn。删到一部分说明其余的被取消了，按剩下的写就好。
+      // The claim and the write share one transaction: deleting no row means
+      // another party claimed the whole batch, and no turn may be written then.
       const claimed = await deleteInboxRows(
         tx,
         sessionId,
@@ -657,7 +1440,8 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
         throw new InboxItemNotFoundError(firstClaim.inboxId);
       }
 
-      // 父链按真正领到的那几条重算：没领到的行不占位置，链也不会指向它。
+      // Recompute the parent chain from the rows that were claimed: a missing
+      // row takes no place, so the chain never points at it.
       let parentId = parentTurnId ?? null;
       const written: string[] = [];
 
@@ -672,7 +1456,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
         }
 
         const write: TurnWrite = { ...turn, parentId };
-        await upsertTurnRow(tx, write);
+        await writeWholeTurnIn(tx, write);
 
         parentId = write.id;
         written.push(write.id);
@@ -690,15 +1474,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
   async saveTurns(turns: TurnWrite[]): Promise<number> {
     await this.#db.transaction(async (tx) => {
       for (const turn of turns) {
-        await tx.insert(turn_table).values(toTurnRow(turn));
-        await upsertStepRows(
-          tx,
-          toStepRows({
-            turnId: turn.id,
-            sessionId: turn.sessionId,
-            content: turn.content,
-          })
-        );
+        await writeWholeTurnIn(tx, turn);
       }
     });
 
@@ -786,16 +1562,29 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
   }
 
   async saveStep(step: StepWrite): Promise<number> {
-    // upsert 不覆盖 stream_id：step 的归属永远是创建它的那次运行，后来的
-    // step.metadata / tool.output-denied 只改内容。
-    const result = await this.#db
-      .insert(step_table)
-      .values(step)
-      .onConflictDoUpdate({
-        target: [step_table.sessionId, step_table.stepId],
-        set: stepRowPatch(step),
+    // One step snapshot is one fact. A later `step.metadata` or
+    // `tool.output-denied` writes another snapshot; the reader keeps the newest,
+    // and the record keeps both.
+    await this.#db.transaction(async (tx) => {
+      await assertStepEventRoom(tx, step.sessionId, step.stepId);
+      await appendEventIn(tx, step.sessionId, {
+        type: "step.settle",
+        at: step.updatedAt.getTime(),
+        turnId: step.turnId,
+        stepId: step.stepId,
+        runId: step.streamId,
+        stepSeq: await stepSeqForIn(
+          tx,
+          step.sessionId,
+          step.turnId,
+          step.stepId
+        ),
+        payload: { step: step.content },
       });
-    return result.rowsAffected;
+      await recomputeTurnSummaryIn(tx, step.sessionId, step.turnId);
+    });
+
+    return 1;
   }
 
   async listInboxItems(
@@ -872,8 +1661,8 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
     messageIds: string[];
   }): Promise<AgentSteeringStep[]> {
     return await this.#db.transaction(async (tx) => {
-      // 先删再插：只有仍然存在的行会进入 RETURNING，取消或并发领走的消息
-      // 不会变成 step。
+      // Delete first, then insert: only rows that still exist reach RETURNING,
+      // so a canceled or already-claimed message never becomes a step.
       const claimed = await deleteInboxRows(tx, sessionId, messageIds);
 
       if (claimed.length === 0) {
@@ -881,16 +1670,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
       }
 
       const ordered = claimed.toSorted((left, right) => left.seq - right.seq);
-      const [head] = await tx
-        .select({ lastSeq: max(step_table.seq) })
-        .from(step_table)
-        .where(
-          and(
-            eq(step_table.sessionId, sessionId),
-            eq(step_table.turnId, turnId)
-          )
-        );
-      let seq = (head?.lastSeq ?? -1) + 1;
+      let seq = await nextStepSeqIn(tx, sessionId, turnId);
 
       const steps: AgentSteeringStep[] = [];
 
@@ -903,36 +1683,53 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
           createdAt,
           completedAt: createdAt,
           status: "done",
-          // 系统写进来的行仍然是系统消息，不是用户说的话。来源从行内容里取，
-          // 不按 kind 再列一遍：多一种来源时这里不必改。
+          // A system row is still a system message, not something the user
+          // said. The source comes from the row's content so a new source needs
+          // no change here.
           ...systemSourceOf(turn),
           content: turn.content.flatMap((userStep) => userStep.content),
         };
 
-        await tx.insert(step_table).values({
-          stepId: step.id,
+        await appendEventIn(tx, sessionId, {
+          type: "step.settle",
+          at: createdAt,
           turnId,
-          sessionId,
-          seq,
-          streamId,
-          type: step.type,
-          status: step.status,
-          content: step,
-          createdAt: new Date(createdAt),
-          updatedAt: new Date(),
+          stepId: step.id,
+          runId: streamId,
+          stepSeq: seq,
+          payload: { step },
+        });
+
+        // The person wrote this while the turn ran; the turn it entered is
+        // known only here, so the fact is written with the step.
+        await appendEventIn(tx, sessionId, {
+          type: "action",
+          at: createdAt,
+          turnId,
+          stepId: step.id,
+          runId: streamId,
+          payload: {
+            kind: "steer",
+            turnId,
+            text: step.content
+              .map((part) => (part.type === "text" ? part.text : ""))
+              .join(""),
+          },
         });
 
         steps.push(step);
         seq += 1;
       }
 
+      await recomputeTurnSummaryIn(tx, sessionId, turnId);
+
       return steps;
     });
   }
 
   async beginTurn({ turn }: { turn: TurnWrite }): Promise<void> {
-    // 强制成 streaming：恢复一条 wait_review turn 时，内存里的 status 可能还是
-    // 旧值；这一行是崩溃标记，必须从回合开始就写明正在运行。
+    // Force `streaming`: a resumed wait-review turn may still carry its old
+    // status in memory, and this row is the crash marker that says it runs now.
     const row = {
       ...toTurnRow(turn),
       status: "streaming" as const,
@@ -949,27 +1746,31 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
             type: row.type,
             status: row.status,
             detail: row.detail,
+            runId: row.runId,
             completedAt: row.completedAt,
             updatedAt: row.updatedAt,
           },
         });
 
+      await appendTurnBeginIn(tx, turn);
+      await recomputeTurnSummaryIn(tx, turn.sessionId, turn.id);
       await setHeadIn(tx, turn.sessionId, turn.id);
     });
   }
 
   /**
-   * 更新 turn 行，并按 `stepIds` 指名回写 step 行。
+   * Write a turn's ending, and the steps a caller names.
    *
-   * `stepIds` 省略时只写行字段。终态在 `turn.finish` 之后、收尾循环之前先单独
-   * 落一行：即使进程在两者之间退出，turn 的终态也已经落库，不会让一条已经跑
-   * 完的 turn 被恢复成 `error`。
+   * Without `stepIds` it writes only the header: the terminal status lands
+   * after `turn.finish` and before the closing loop, so a process that exits
+   * between the two does not let recovery turn a finished turn into an error.
    *
-   * 传集合时只更新集合里已经存在的 step 行。新 step 由 `step.finish` 插入；
-   * 崩溃时正在执行的 step 没有行，也不应该在这里被补造成历史。已经由 journal
-   * 写过的 step 不必再写一次，回合结束通常只需要补写审批恢复时改动的那一条。
+   * With a set it writes only those steps. A step that is still running has no
+   * snapshot, and a crash must not invent one; a step the journal already wrote
+   * needs no second copy, so a turn's ending usually writes the one step that an
+   * approval answer changed.
    *
-   * @returns 更新到的 turn 行数；0 表示这条 turn 还没有行。
+   * @returns rows of the turn that changed; 0 means this turn has no row.
    */
   async updateTurn(
     sessionId: string,
@@ -983,39 +1784,43 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
       eq(turn_table.turnId, id)
     );
 
-    if (!stepIds) {
-      const header = await this.#db
-        .update(turn_table)
-        .set(row)
-        .where(turnWhere);
-      return header.rowsAffected;
-    }
-
     return await this.#db.transaction(async (tx) => {
       const header = await tx.update(turn_table).set(row).where(turnWhere);
 
-      const now = new Date();
-      for (const [seq, step] of turn.content.entries()) {
-        if (!stepIds.has(step.id)) {
-          continue;
-        }
-
-        await tx
-          .update(step_table)
-          .set({
-            seq,
-            type: step.type,
-            status: step.status,
-            content: step,
-            updatedAt: now,
-          })
-          .where(
-            and(
-              eq(step_table.sessionId, sessionId),
-              eq(step_table.stepId, step.id)
-            )
-          );
+      // A turn without a row has no beginning to settle. The caller writes the
+      // whole turn, and an event here would be a settlement that the reduce
+      // cannot attach to anything.
+      if (header.rowsAffected === 0) {
+        return 0;
       }
+
+      await appendTurnSettleOnceIn(tx, {
+        sessionId,
+        turnId: id,
+        content: turn,
+        at: turn.completedAt ?? Date.now(),
+      });
+
+      if (stepIds) {
+        for (const step of turn.content) {
+          if (!stepIds.has(step.id)) {
+            continue;
+          }
+
+          await assertStepEventRoom(tx, sessionId, step.id);
+          await appendEventIn(tx, sessionId, {
+            type: "step.settle",
+            at: step.completedAt ?? step.createdAt,
+            turnId: id,
+            stepId: step.id,
+            runId: await lastRunIdOfStep(tx, sessionId, step.id),
+            stepSeq: await stepSeqForIn(tx, sessionId, id, step.id),
+            payload: { step },
+          });
+        }
+      }
+
+      await recomputeTurnSummaryIn(tx, sessionId, id);
 
       return header.rowsAffected;
     });
@@ -1344,7 +2149,7 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
     return row?.pending ?? 0;
   }
 
-  /** 读一个回合连同它的 step；发件项的正文从这里取。 */
+  /** Read one turn with its step chain; the outbox takes a body from here. */
   async getTurnRecord(
     sessionId: string,
     turnId: string
@@ -1361,14 +2166,8 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
       return null;
     }
 
-    const steps = await this.#db
-      .select()
-      .from(step_table)
-      .where(
-        and(eq(step_table.sessionId, sessionId), eq(step_table.turnId, turnId))
-      )
-      .orderBy(asc(step_table.seq));
+    const stepsByTurn = await readStepChains(this.#db, sessionId, [turnId]);
 
-    return hydrateTurn(row, steps as StepRow[]);
+    return hydrateTurn(row, stepsByTurn.get(turnId) ?? []);
   }
 }

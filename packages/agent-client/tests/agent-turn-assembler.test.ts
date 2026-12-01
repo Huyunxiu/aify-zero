@@ -1,3 +1,4 @@
+import { unrecordedRequestOf } from "@workspace/agent-client";
 import type { ToolSet } from "ai";
 import { describe, expect, test } from "vitest";
 
@@ -11,7 +12,7 @@ import type {
 const assistantStep: AgentAssistantStep<ToolSet> = {
   id: "old-step",
   type: "assistant",
-  model: "test-model",
+  request: unrecordedRequestOf("test-model"),
   createdAt: 1,
   status: "done",
   content: [],
@@ -40,7 +41,7 @@ describe("AgentTurnAssembler#getStep", () => {
       stepId: "step-1",
       turnId: "turn-1",
       stepType: "assistant",
-      model: "test-model",
+      request: unrecordedRequestOf("test-model"),
       createdAt: 2,
     });
 
@@ -69,7 +70,7 @@ describe("AgentTurnAssembler#settle", () => {
       stepId: "new-step",
       turnId: "new-turn",
       stepType: "assistant",
-      model: "test-model",
+      request: unrecordedRequestOf("test-model"),
       createdAt: 3,
     });
 
@@ -172,7 +173,7 @@ const startTurnAndStep = async (assembler: AgentTurnAssembler<ToolSet>) => {
     stepId: "step-1",
     turnId: "turn-1",
     stepType: "assistant",
-    model: "test-model",
+    request: unrecordedRequestOf("test-model"),
     createdAt: 2,
   });
 };

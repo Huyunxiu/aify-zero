@@ -1,4 +1,5 @@
 import type { AgentTurn } from "@workspace/agent-client";
+import { unrecordedRequestOf } from "@workspace/agent-client";
 import type { ToolSet } from "ai";
 import { describe, expect, test } from "vitest";
 
@@ -126,7 +127,7 @@ const assistantTurn = (
         type: "assistant",
         createdAt: 0,
         status: "done",
-        model: "test",
+        request: unrecordedRequestOf("test"),
         content: [{ type: "text", text, state: "done", createdAt: 0 }],
       },
     ],

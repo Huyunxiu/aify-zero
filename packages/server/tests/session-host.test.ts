@@ -124,6 +124,7 @@ function createDeps(overrides: Partial<SessionHostDependencies> = {}) {
         botId: "default",
         projectId: null,
         approvalPolicy: "edit" as const,
+        activeStreamId: null,
       })
     ),
     findSessionRow: vi.fn<SessionHostStore["findSessionRow"]>(() =>
@@ -136,6 +137,9 @@ function createDeps(overrides: Partial<SessionHostDependencies> = {}) {
       SessionHostStore["setSessionApprovalPolicy"]
     >(() => Promise.resolve(1)),
     markSessionRead: vi.fn<SessionHostStore["markSessionRead"]>(() =>
+      Promise.resolve(1)
+    ),
+    appendAction: vi.fn<SessionHostStore["appendAction"]>(() =>
       Promise.resolve(1)
     ),
   };
@@ -365,6 +369,7 @@ describe("session host", () => {
         botId: "default",
         projectId: "proj-1",
         approvalPolicy: "edit",
+        activeStreamId: null,
       });
       await host.enqueueInboxItem({
         sessionId: "s-attached",
@@ -382,6 +387,7 @@ describe("session host", () => {
         botId: "default",
         projectId: null,
         approvalPolicy: "edit",
+        activeStreamId: null,
       });
       await host.enqueueInboxItem({
         sessionId: "s-detached",
@@ -574,6 +580,45 @@ describe("session host", () => {
       await expect(
         host.setApprovalPolicy("deleted-s", "readonly")
       ).rejects.toMatchObject({ code: "SESSION_NOT_FOUND" });
+    });
+
+    test("records an approval policy change as a setting action", async () => {
+      const { host, storeMocks } = createDeps();
+
+      await host.setApprovalPolicy("s-policy", "readonly");
+
+      expect(storeMocks.appendAction).toHaveBeenCalledWith({
+        sessionId: "s-policy",
+        action: {
+          kind: "setting",
+          key: "approvalPolicy",
+          previous: "edit",
+          next: "readonly",
+        },
+        at: expect.any(Number),
+      });
+    });
+
+    test("records a stop that names a run, and nothing when no run is live", async () => {
+      const { host, storeMocks } = createDeps();
+      storeMocks.getSessionById.mockResolvedValueOnce({
+        botId: "default",
+        projectId: null,
+        approvalPolicy: "edit",
+        activeStreamId: "run-1",
+      });
+
+      await host.stopSession("s-stop");
+      expect(storeMocks.appendAction).toHaveBeenCalledWith({
+        sessionId: "s-stop",
+        action: { kind: "stop", runId: "run-1" },
+        at: expect.any(Number),
+        runId: "run-1",
+      });
+
+      storeMocks.appendAction.mockClear();
+      await host.stopSession("s-idle");
+      expect(storeMocks.appendAction).not.toHaveBeenCalled();
     });
 
     test("subscribeEvents rejects soft-deleted rows and allows unpersisted sessions", async () => {

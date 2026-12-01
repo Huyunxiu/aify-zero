@@ -480,12 +480,16 @@ export class SessionEventRegistry<TOOLS extends ToolSet = ToolSet> {
    * failure on the session they watch. The registry names the run: no stream
    * exists to carry an identity, and the caller would only invent one.
    */
-  reportFailure(sessionId: string, failure?: string): void {
+  reportFailure(sessionId: string, failure?: string): string {
     const streamId = generateSessionId();
     const token = {};
 
     this.#channelFor(sessionId).startRun(streamId, token);
     this.#endChannel(sessionId, token, failure);
+
+    // The caller records the run's start and end; the stream id is the only
+    // identity it has, and the registry would otherwise keep it private.
+    return streamId;
   }
 
   /**

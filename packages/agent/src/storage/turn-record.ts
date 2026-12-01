@@ -1,4 +1,8 @@
-import type { AgentStep, AgentTurn } from "@workspace/agent-client";
+import type {
+  AgentStep,
+  AgentTurn,
+  RecordedStep,
+} from "@workspace/agent-client";
 import type {
   FinishReason,
   LanguageModelUsage,
@@ -8,7 +12,6 @@ import type {
 
 import type { AgentToolSet } from "../types";
 import type {
-  StepRow,
   StepWrite,
   TurnRecord,
   TurnRow,
@@ -73,6 +76,9 @@ export function toTurnRow(turn: TurnWrite): TurnRow {
     parentId: turn.parentId ?? null,
     status: turn.content.status,
     detail: turnDetailOf(turn.content),
+    runId: turn.runId ?? null,
+    // The store derives the summary from this turn's own events, not here.
+    summary: null,
     completedAt:
       turn.content.completedAt === undefined
         ? null
@@ -115,21 +121,27 @@ export function toStepRows({
   );
 }
 
+export type { RecordedStep };
+
 /**
- * 把 turn 行和 step 行拼回 `AgentTurn`。
+ * Build one turn's content from its row and its recorded steps.
  *
- * streaming turn 只隐藏“当前运行”的 step：客户端会用流的重放重建这些 step，
- * 提前返回会让文本和工具调用重复。上一次运行留下的 step（例如审批恢复前的那
- * 一段）必须保留，否则页面刷新会丢掉已经显示过的内容。
+ * A streaming turn hides the steps of the active run: the client rebuilds those
+ * from the stream's replay, and returning them too would draw the same text
+ * twice. Steps of an earlier run stay, so a reload keeps what was already shown.
+ * @param row - the turn row.
+ * @param steps - the recorded steps of this turn, in transcript order.
+ * @param activeStreamId - the run a reader is watching, when there is one.
+ * @returns the turn with its content assembled.
  */
 export function hydrateTurn(
   row: TurnTableRow,
-  steps: StepRow[],
+  steps: readonly RecordedStep[],
   activeStreamId?: string
 ): TurnRecord {
   const visibleSteps =
     row.status === "streaming" && activeStreamId !== undefined
-      ? steps.filter((step) => step.streamId !== activeStreamId)
+      ? steps.filter((step) => step.runId !== activeStreamId)
       : steps;
 
   const content = {
@@ -141,12 +153,11 @@ export function hydrateTurn(
       ? {}
       : { completedAt: row.completedAt.getTime() }),
     ...compactDetail(row.detail),
-    content: [...visibleSteps]
-      .toSorted((left, right) => left.seq - right.seq)
-      .map((step) => step.content),
+    content: visibleSteps.map((entry) => entry.step),
   } as AgentTurn<AgentToolSet>;
 
-  // rowId 与 turnId 都是存储身份：前者是物理主键，后者已经映射成领域 id。
+  // `rowId` and `turnId` are both storage identities: the first is the physical
+  // key, the second is already mapped to the domain id.
   const record: Omit<TurnTableRow, "rowId" | "turnId"> = {
     sessionId: row.sessionId,
     type: row.type,
@@ -154,6 +165,8 @@ export function hydrateTurn(
     parentId: row.parentId,
     status: row.status,
     detail: row.detail,
+    runId: row.runId,
+    summary: row.summary,
     completedAt: row.completedAt,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -163,10 +176,11 @@ export function hydrateTurn(
 }
 
 /**
- * 剔除 `detail` 里的 null。
+ * Drop `null` from `detail`.
  *
- * SQL 迁移用 `json_object` 生成 detail 时会把缺失字段写成 null；内存里的
- * `AgentTurn` 期望的是“字段不存在”，所以读取时统一去掉。
+ * A SQL migration that built `detail` with `json_object` wrote missing fields as
+ * null; an in-memory `AgentTurn` expects the field to be absent, so the read
+ * removes them.
  */
 function compactDetail(detail: unknown): TurnDetail {
   if (detail === null || typeof detail !== "object") {

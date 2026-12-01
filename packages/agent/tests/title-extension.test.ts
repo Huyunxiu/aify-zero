@@ -65,7 +65,11 @@ const install = async (
 ) => {
   const handlers = new Map<string, (event: unknown, api: unknown) => unknown>();
   const api = {
-    use: (token: { id: string }) => deps.get(token.id),
+    agent: { sessionDir: "/tmp/aify-title-test" },
+    use: (token: { id: string }) =>
+      token.id === Capabilities.approvalPolicy.id
+        ? () => "edit"
+        : deps.get(token.id),
     on: (name: string, handler: (event: unknown, api: unknown) => unknown) => {
       handlers.set(name, handler);
     },

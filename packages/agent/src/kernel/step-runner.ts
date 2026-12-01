@@ -1,6 +1,7 @@
 import { findToolPartByToolCallId } from "@workspace/agent-client";
 import type {
   AgentRetryAttempt,
+  ApprovalPolicy,
   AgentRuntimeContext,
   AgentStep,
   AgentStreamEvent,
@@ -20,6 +21,7 @@ import { collectToolApprovals } from "ai/internal";
 
 import type { AgentContext } from "../agent-context";
 import type { AgentSession } from "../agent-session";
+import type { InstructionsSection } from "../extensions/types";
 import type {
   HookContext,
   HooksManager,
@@ -32,6 +34,7 @@ import { applyRuntimeSettingsPatches } from "../hooks-manager";
 import { hideUnsupportedImages } from "../model/input-kinds";
 import type { ModelRoute } from "../model/route";
 import { liftToolResultFiles } from "../model/tool-result-media";
+import { buildStepRequest } from "../requests/store";
 import type { CallTargetResolver } from "../tools/execution";
 import {
   declaredTools,
@@ -130,6 +133,10 @@ export interface StepRunnerDeps {
   ): Promise<ToolStartDecision | undefined>;
   /** 模型报告上下文溢出时，交给压缩策略处理；返回是否已恢复。 */
   handleOverflow(error: unknown, turnId: string): Promise<boolean>;
+  /** The Approval Policy in force for this step. It is read here, at the step. */
+  approvalPolicy(): ApprovalPolicy;
+  /** The prompt sections registered at assembly, in render order. */
+  sections(): readonly InstructionsSection[];
   /**
    * 把一次调用解析成真正要跑的那次；没有转调入口时返回 undefined。
    *
@@ -240,12 +247,25 @@ export class StepRunner {
     const { turnId, stepId } = input;
     const model = gateway.languageModel(runtime.model);
     const messages = session.modelMessages;
+    const declared = declaredTools(tools, toolExposure);
+    // The input facts land with the step, before the model is asked anything:
+    // a crash during the call must still leave what the call was given.
+    const stepRequest = await buildStepRequest({
+      sessionDir: context.sessionDir,
+      model: runtime.model,
+      ...(context.modelEffort === undefined
+        ? {}
+        : { effort: context.modelEffort }),
+      approvalPolicy: this.#deps.approvalPolicy(),
+      instructions: runtime.instructions,
+      sections: this.#deps.sections(),
+      tools: declared,
+    });
 
     await context.controller?.write({
       type: "step.start",
       stepType: "assistant",
-      model: runtime.model.modelId,
-      providerId: runtime.model.providerId,
+      request: stepRequest,
       turnId,
       stepId,
       createdAt: Date.now(),
@@ -420,7 +440,7 @@ export class StepRunner {
         // would have it run the calls itself, out of `pre_tool_call`'s reach.
         // Deferred tools are left out altogether — the model has to search for
         // them first, so they are not declared on every step.
-        tools: stripToolExecution(declaredTools(tools, toolExposure)),
+        tools: stripToolExecution(declared),
         stopWhen: isStepCount(1),
         // 重试只在这一层发生：关掉 SDK 自己的两处重试，否则一次失败会被暗中
         // 重试，请求次数和记录都对不上。判定、退避和预算都在回合循环里。

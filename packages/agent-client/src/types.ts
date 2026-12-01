@@ -15,6 +15,8 @@ import type {
   UITool,
 } from "ai";
 
+import type { StepRequest } from "./session-event";
+
 /**
  * A JSON value can be a string, number, boolean, object, array, or null.
  * JSON values can be serialized and deserialized by the JSON.stringify and JSON.parse methods.
@@ -214,13 +216,11 @@ export type TextStreamStartStepEvent = TextStreamEventBase & {
   type: "step.start";
   stepType: AgentStep<any>["type"];
   /**
-   * The model the step is about to be produced with. No other part of the
-   * stream reports it, and `AgentAssistantStep.model` is needed as soon as the
-   * step object is — while it is still streaming.
+   * The input facts of this call: the model, the policy, and the digests of the
+   * prompt and the tools. A step that calls no model has none, and the assembler
+   * draws no step for it without one.
    */
-  model: string;
-  /** 提供这个模型的供应商。模型 id 相同的模型可能来自不同的供应商。 */
-  providerId?: string;
+  request: StepRequest;
 };
 export type TextStreamFinishStepEvent = AgentStepStatus &
   TextStreamEventBase & {
@@ -1035,12 +1035,8 @@ export type AgentSessionTitleStep = AgentStepBase & {
 
   content: AgentSessionTitlePart[];
 
-  /**
-   * The model that produced this step. Steps of one turn can disagree here
-   * when the runtime falls back to another model mid-turn.
-   */
-  model: string;
-  providerId?: string;
+  /** The input facts of the model call that produced this step. */
+  request: StepRequest;
 };
 
 /**
@@ -1056,9 +1052,8 @@ export type AgentCompactionStep = AgentStepBase & {
 
   content: AgentCompactionPart[];
 
-  /** 生成摘要的模型。 */
-  model: string;
-  providerId?: string;
+  /** The input facts of the model call that produced this step. */
+  request: StepRequest;
 };
 
 export type AgentAssistantStep<TOOLS extends ToolSet> = AgentStepBase & {
@@ -1070,11 +1065,11 @@ export type AgentAssistantStep<TOOLS extends ToolSet> = AgentStepBase & {
   content: AgentAssistantPart<TOOLS>[];
 
   /**
-   * The model that produced this step. Steps of one turn can disagree here
-   * when the runtime falls back to another model mid-turn.
+   * The input facts of the model call that produced this step. Steps of one
+   * turn can disagree here when the runtime falls back to another model
+   * mid-turn or a patch changes the prompt.
    */
-  model: string;
-  providerId?: string;
+  request: StepRequest;
 };
 
 /**

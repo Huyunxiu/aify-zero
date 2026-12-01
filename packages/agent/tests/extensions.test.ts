@@ -1,4 +1,7 @@
-import { AgentTurnAssembler } from "@workspace/agent-client";
+import {
+  AgentTurnAssembler,
+  unrecordedRequestOf,
+} from "@workspace/agent-client";
 import type { AssemblerContext } from "@workspace/agent-client";
 import { logger } from "@workspace/shared/logger";
 import type { Tool, ToolSet } from "ai";
@@ -670,7 +673,7 @@ describe("ExtensionManager#assembler", () => {
       stepId: "step-1",
       turnId: "turn-1",
       stepType: "assistant",
-      model: "test-model",
+      request: unrecordedRequestOf("test-model"),
       createdAt: 2,
     });
     await assembler.push(customEvent("plan.updated"));

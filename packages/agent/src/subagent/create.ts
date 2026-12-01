@@ -421,6 +421,7 @@ export function buildSubagent(
     tools,
     model,
     store,
+    isCurrentRun,
   }: {
     definition: SubagentDefinition;
     sessionId: string;
@@ -428,6 +429,8 @@ export function buildSubagent(
     tools?: ToolSet;
     model?: ModelRef;
     store: AgentStore;
+    /** The channel's gate for this child's writes; see {@link AgentOptions.isCurrentRun}. */
+    isCurrentRun?: (streamId: string) => boolean;
   }
 ): Agent {
   const session = new AgentSession({ turns });
@@ -478,6 +481,7 @@ export function buildSubagent(
     model: resolvedModel,
     resolveModel: parent.resolveModel,
     modelEffort: parent.context.modelEffort,
+    ...(isCurrentRun === undefined ? {} : { isCurrentRun }),
     // No inherited abort scope. A parent's stop has two answers — take the
     // children with it, or leave them running — and a signal fixed at
     // construction could only ever give the first one. The session layer now

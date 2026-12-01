@@ -1,4 +1,5 @@
 import type { AgentAssistantStep, AgentToolSet } from "@workspace/agent-client";
+import { unrecordedRequestOf } from "@workspace/agent-client";
 import { describe, expect, test } from "vitest";
 
 import type { StepPart } from "../src/blocks/steps/types";
@@ -26,7 +27,7 @@ const step = (fields: Record<string, unknown> = {}): StepRow["step"] =>
   ({
     type: "assistant",
     id: "step-1",
-    model: "test-model",
+    request: unrecordedRequestOf("test-model"),
     status: "done",
     createdAt: 1000,
     content: [],

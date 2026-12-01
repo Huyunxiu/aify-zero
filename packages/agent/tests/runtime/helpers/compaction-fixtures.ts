@@ -5,6 +5,7 @@ import type {
   AgentTurn,
   AgentUserTurn,
 } from "@workspace/agent-client";
+import { unrecordedRequestOf } from "@workspace/agent-client";
 
 import type { AgentToolSet } from "../../../src/types";
 
@@ -41,7 +42,7 @@ export const assistantStep = (
     type: "assistant",
     createdAt,
     status: "done",
-    model: "test-model",
+    request: unrecordedRequestOf("test-model"),
     content: options.text ? [textPart(options.text, createdAt)] : [],
   };
 };

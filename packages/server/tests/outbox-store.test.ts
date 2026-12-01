@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import type { AgentToolSet } from "@workspace/agent";
+import { unrecordedRequestOf } from "@workspace/agent-client";
 import type { AgentStep, AgentTurn } from "@workspace/agent-client";
 import { closeDb, createDb, migrateDb, outbox_item_table } from "@workspace/db";
 import type { Database } from "@workspace/db";
@@ -23,7 +24,7 @@ const assistantStep = (stepId: string, text: string): AgentStep<AgentToolSet> =>
     content: [{ createdAt: NOW, text, type: "text" }],
     createdAt: NOW,
     id: stepId,
-    model: "fake",
+    request: unrecordedRequestOf("fake"),
     status: "done",
     type: "assistant",
   }) as AgentStep<AgentToolSet>;

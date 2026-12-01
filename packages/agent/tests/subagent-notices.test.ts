@@ -5,6 +5,7 @@ import type {
   InboxItem,
   InboxPayload,
 } from "@workspace/agent-client";
+import { unrecordedRequestOf } from "@workspace/agent-client";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import type * as AgentFactoryModule from "../src/agent-factory.js";
@@ -116,6 +117,8 @@ const assistantTurnRecord = (
   parentId: null,
   status,
   detail: null,
+  runId: null,
+  summary: null,
   completedAt: null,
   createdAt: new Date(1),
   updatedAt: new Date(1),
@@ -130,7 +133,7 @@ const assistantTurnRecord = (
         type: "assistant",
         createdAt: 1,
         status: "done",
-        model: "test-model",
+        request: unrecordedRequestOf("test-model"),
         content: [{ type: "text", text, createdAt: 1, state: "done" }],
       },
     ],
@@ -169,6 +172,50 @@ class FakeStore {
 
   getBranchTurns(sessionId: string) {
     return Promise.resolve(this.turns.get(sessionId) ?? []);
+  }
+
+  listOpenRuns() {
+    return Promise.resolve([]);
+  }
+
+  appendRecovery() {
+    return Promise.resolve();
+  }
+
+  startRun() {
+    return Promise.resolve();
+  }
+
+  endRun() {
+    return Promise.resolve();
+  }
+
+  appendAction() {
+    return Promise.resolve(0);
+  }
+
+  appendSessionEvent() {
+    return Promise.resolve(0);
+  }
+
+  listSessionEvents() {
+    return Promise.resolve([]);
+  }
+
+  listTurnSteps() {
+    return Promise.resolve({ steps: [], hasMore: false });
+  }
+
+  listTurnSummaries() {
+    return Promise.resolve([]);
+  }
+
+  rebuildTurns() {
+    return Promise.resolve([]);
+  }
+
+  modelHistoryStartTurnId() {
+    return Promise.resolve();
   }
 
   updateTurn(sessionId: string, id: string, turn: AgentTurn<AgentToolSet>) {
