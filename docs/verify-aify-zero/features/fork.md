@@ -80,7 +80,8 @@ The automated checks:
 - `packages/server/tests/session-fork-composition.test.ts` runs one real fork through the
   runner and the real store.
 - `packages/ui/tests/assistant-message-fork.test.tsx` holds the accessible name, so
-  `getByRole("button", { name: /fork/iu })` finds the control.
+  `getByRole("button", { name: "Fork", exact: true })` finds the control. A loose `/fork/iu`
+  matches the sidebar row of a fork too, because the title starts with `Fork:`.
 
 ## Two rules with no live drive
 
@@ -108,5 +109,8 @@ Two rules have server code and unit tests and no scene that drives them. This is
 - The title is always `Fork: <source title>`, so two forks of one session share a title.
 - Do not look for copied turns in the fork. The fork writes no turn, and a branch read walks
   the pointer.
+- A press that comes before a unit's report stays refused after the report arrives. The press
+  cuts the branch at the answer, and the notice comes after it. Fork the answer that follows
+  the notice.
 - The job branch is the only live proof of the cut rule. Do not read the subagent gap as a
   pass.
