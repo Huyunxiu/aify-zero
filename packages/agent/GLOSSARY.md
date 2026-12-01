@@ -72,6 +72,12 @@ A person's intervention, recorded as one fact with a `kind`: a setting change, a
 answer, a steering message, or a stop. It is written even when it changed nothing.
 _Avoid_: 操作、点击、用户事件
 
+**Fork (分叉)**:
+A session that starts from one turn of another session. The turn stays in the session that
+owns it, and the source keeps its own record. After the fork, neither session changes the
+other.
+_Avoid_: 分支、副本、克隆
+
 **Run (运行)**:
 One model execution from start to end, identified by a run id. At its start, the run claims
 every inbox item, makes each item a user turn, and then drives the assistant turn that
