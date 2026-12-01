@@ -146,6 +146,10 @@ class Store {
     return Promise.resolve([]);
   }
 
+  listSessionsHoldingAnAnswer() {
+    return Promise.resolve([]);
+  }
+
   getBranchTurns() {
     return Promise.resolve([]);
   }

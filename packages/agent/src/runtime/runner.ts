@@ -1,7 +1,9 @@
 import {
   addToolApprovalResponse,
+  answeredPendingCalls,
   findToolApprovalRequests,
   findTurnWithoutToolResult,
+  heldApprovalTurn,
   isNoticeInboxKind,
   USER_MESSAGE_INBOX_KIND,
 } from "@workspace/agent-client";
@@ -37,7 +39,10 @@ import type { OutboxRecorder } from "../outbox/types";
 import { SessionEventRegistry } from "../session-events";
 import type { RunHandle } from "../session-events";
 import type { SessionEndStatus, TurnRecord, TurnStatus } from "../storage";
-import { recoverInterruptedRuns } from "../storage/recovery";
+import {
+  INTERRUPTED_TURN_ERROR,
+  recoverInterruptedRuns,
+} from "../storage/recovery";
 import type { RecoveryOutcome } from "../storage/recovery";
 import { SubagentSupervisor } from "../subagent/supervisor";
 import type { TimerStore } from "../timers/types";
@@ -220,6 +225,15 @@ export class AgentRunner {
       failures.push(failureOf(error));
     }
 
+    // An answered call whose run never started has no crash record to point at
+    // it: the row is left at `wait_review` and the process that would have run it
+    // is gone. Boot is the only thing left that can take the decision up.
+    try {
+      await this.#resumeAnsweredTurns(failures);
+    } catch (error) {
+      failures.push(failureOf(error));
+    }
+
     let pending: string[] = [];
     try {
       pending = await this.#store.listPendingInboxSessionIds();
@@ -249,6 +263,110 @@ export class AgentRunner {
     }
 
     return { recovered, woken, failures };
+  }
+
+  /**
+   * Resume the turns a dead process left waiting on an answer.
+   *
+   * The answer is on a step of the head turn, and the run that resumes that turn
+   * is what executes it: the turn is not opened again, so the call keeps its place
+   * in the history. A head turn that holds no answer is still waiting for a
+   * person, and stays untouched.
+   */
+  async #resumeAnsweredTurns(
+    failures: RunnerStartReport["failures"]
+  ): Promise<void> {
+    for (const session of await this.#store.listSessionsHoldingAnAnswer()) {
+      if (session.kind !== "main") {
+        continue;
+      }
+
+      // The payload is what a run needs to start. Without it nothing here can
+      // rebuild one, and the row keeps the answer for the person's next message.
+      const payload = session.lastPayload;
+      if (!payload) {
+        continue;
+      }
+
+      try {
+        const branch = await this.#modelTurns(session.id);
+        // The same rule the run uses to decide which turn it continues: the
+        // head turn waits for review and holds an answered call.
+        const head = heldApprovalTurn(branch.map((turn) => turn.content));
+        if (!head) {
+          continue;
+        }
+
+        const answers = answeredPendingCalls(head);
+        if (answers.length === 0) {
+          continue;
+        }
+
+        // The runs the dead process left open cannot report their own end, and
+        // this run is not their successor: close the record before opening one.
+        for (const run of await this.#store.listOpenRuns(session.id)) {
+          await this.#store.appendRecovery({
+            sessionId: session.id,
+            runId: run.runId,
+            reason: INTERRUPTED_TURN_ERROR,
+            settledTurnIds: [],
+            at: Date.now(),
+          });
+        }
+
+        const effort =
+          typeof payload.modelEffort === "string"
+            ? (payload.modelEffort as ModelEffort)
+            : undefined;
+        const [firstAnswer] = answers;
+        const started = await this.#startRun({
+          sessionId: session.id,
+          turns: AgentSession.toAgentTurns(branch),
+          model: payload.model,
+          approvalPolicy: session.approvalPolicy,
+          botId: session.botId,
+          trigger: "approval",
+          ...(firstAnswer === undefined
+            ? {}
+            : {
+                resume: {
+                  turnId: head.id,
+                  stepId: firstAnswer.stepId,
+                  callIds: answers.map(({ part }) => part.toolCallId),
+                },
+              }),
+          ...(effort === undefined ? {} : { effort }),
+          ...(session.projectId === null
+            ? {}
+            : { projectId: session.projectId }),
+        });
+
+        await this.#rememberModel(session.id, {
+          model: payload.model,
+          ...(effort === undefined ? {} : { modelEffort: effort }),
+          ...(session.projectId === null
+            ? {}
+            : { projectId: session.projectId }),
+        });
+
+        // Advance queued items once the resumed run settles, the same way an
+        // answered approval does.
+        void started.settled.then((status) => {
+          if (this.#mayTakeNext(session.id, status)) {
+            this.wake(session.id);
+          }
+        });
+
+        this.#logger.warn(
+          `[runner] resumed the answered call of ${session.id}`
+        );
+      } catch (error) {
+        failures.push({
+          sessionId: session.id,
+          error: getErrorMessage(error) ?? "unknown error",
+        });
+      }
+    }
   }
 
   /** Create a session row idempotently; soft-deleted rows count as missing. */

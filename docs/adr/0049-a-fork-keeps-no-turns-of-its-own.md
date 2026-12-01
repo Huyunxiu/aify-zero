@@ -39,5 +39,8 @@ head of the branch: a turn that ended is never written again.
   cannot keep. A notice turn carries the key of the inbox item it came from, and that key
   names the unit; a start names the same unit in its tool result.
 - A run that ends while it still holds a call the user answered, which never ran, keeps the
-  turn in `wait_review`, and startup recovery continues it. That rule is decided and not yet
-  enforced; today such a turn ends `aborted` and the answer is lost.
+  turn in `wait_review`, and startup recovery continues it. Recovery keeps the turn at
+  `wait_review` instead of settling it as `error`; boot then finds a session that holds an
+  answer — the row says `wait_review` or `error`, and the head turn still holds the answered
+  call — and starts the run that resumes it. An answer the person refused is not held: the
+  refusal is the whole decision, and the turn ends as it would have.

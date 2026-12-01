@@ -71,6 +71,32 @@ const streamingTurn = (): AgentTurn<AgentToolSet> => {
   } as AgentTurn<AgentToolSet>;
 };
 
+/** A streaming turn that holds an answered call. */
+const answeringTurn = (approved = true): AgentTurn<AgentToolSet> => {
+  const step = {
+    ...assistantStep("s1", { text: "I need to write a file." }),
+    completedAt: 500,
+  };
+  return {
+    ...assistantTurn("a1", [
+      {
+        ...step,
+        content: [
+          ...step.content,
+          {
+            type: "tool-write-file",
+            toolCallId: "call-1",
+            state: "approval-responded",
+            input: { path: "written.txt", content: "hi" },
+            approval: { id: "app-1", approved, createdAt: 1, approvedAt: 2 },
+          } as never,
+        ],
+      },
+    ]),
+    status: "streaming",
+  } as AgentTurn<AgentToolSet>;
+};
+
 class FakeStore implements RecoveryStore {
   readonly updates: { id: string; turn: AgentTurn }[] = [];
   readonly recoveries: {
@@ -91,6 +117,7 @@ class FakeStore implements RecoveryStore {
     sessions: SessionRecord[];
     branch: TurnRecord[];
     openRuns?: OpenRun[];
+    atWaitReview?: SessionRecord[];
     failUpdate?: boolean;
     failPromote?: boolean;
   };
@@ -99,6 +126,7 @@ class FakeStore implements RecoveryStore {
     sessions: SessionRecord[];
     branch: TurnRecord[];
     openRuns?: OpenRun[];
+    atWaitReview?: SessionRecord[];
     failUpdate?: boolean;
     failPromote?: boolean;
   }) {
@@ -107,6 +135,10 @@ class FakeStore implements RecoveryStore {
 
   listInterruptedSessions(): Promise<SessionRecord[]> {
     return Promise.resolve(this.options.sessions);
+  }
+
+  listSessionsHoldingAnAnswer(): Promise<SessionRecord[]> {
+    return Promise.resolve(this.options.atWaitReview ?? []);
   }
 
   getBranchTurns(): Promise<TurnRecord[]> {
@@ -230,6 +262,33 @@ describe(recoverInterruptedRuns, () => {
         recordActivity: false,
       },
     ]);
+  });
+
+  test("a turn that holds an answered call goes back to waiting", async () => {
+    const store = new FakeStore({
+      sessions: [session()],
+      branch: [record(answeringTurn())],
+    });
+
+    const outcomes = await recoverInterruptedRuns(store);
+
+    // The answer is a person's decision, not a crash: the turn goes back to
+    // `wait_review`, and the next run executes it.
+    expect(store.updates).toHaveLength(1);
+    expect(store.updates[0]?.turn).toMatchObject({ status: "wait_review" });
+    expect(store.updates[0]?.turn).not.toMatchObject({
+      error: INTERRUPTED_TURN_ERROR,
+    });
+    // The session follows its head: it waits for a person, and it did not fail.
+    expect(store.clears).toStrictEqual([
+      {
+        sessionId: "session-1",
+        streamId: "stream-1",
+        status: "wait_review",
+        recordActivity: false,
+      },
+    ]);
+    expect(outcomes).toStrictEqual([{ sessionId: "session-1" }]);
   });
 
   test("keeps the marker when the header write fails", async () => {
