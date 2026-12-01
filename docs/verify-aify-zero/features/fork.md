@@ -1,0 +1,112 @@
+# Fork
+
+A fork is a session that starts from one turn of another session. The turn must be a finished
+answer, and it stays in the session that owns it. The fork holds one row and one pointer to
+that turn (ADR 0049).
+
+## Sub-features
+
+- The control is the split icon in the action row of an answer, beside `Copy`.
+- A fork writes one session row and no turn. The row names the source session and the turn it
+  starts at.
+- A branch read follows the pointer into the session that owns each turn. A compaction in the
+  source reaches the fork through the read, so a fork of a long session does not replay
+  history that the source already compacted.
+- The fork takes the Bot, the project and the approval policy of the source, so a project or
+  Bot filter shows it beside the source.
+- A fork does not write into the source, and the source does not write into the fork. The
+  source keeps its own record.
+- A soft-deleted source keeps its turns, so the fork stays readable (ADR 0022).
+- A fork of a fork is a chain of pointers, and a read walks each link.
+
+## How to get to it (user POV)
+
+Open a session with a finished answer. Put the pointer on the answer: the action row appears
+beside the text. Press the split icon. The app opens a new session titled
+`Fork: <source title>`, and its history ends at the answer you pressed.
+
+The fork is a normal session from that point: send a message, rename it, or delete it. The
+source does not change.
+
+Delete the source session after the fork. The fork still reads, because a delete removes the
+inbox items, the timers and the outbox items, and it keeps the turns.
+
+Press the split icon of the new fork. A chain of two pointers reads back to the first answer.
+
+## The refusals
+
+The fork has four refusals of its own. A session that does not exist answers
+`SESSION_NOT_FOUND` before them. The app shows each sentence in the language of the app, in a
+toast:
+
+| Code                          | Sentence                                                       | A person meets it when                                                                                                                                 |
+| ----------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `NOTHING_TO_FORK`             | There is nothing to fork in this chat yet.                     | The chat holds no turn. The control needs an answer, so an API call meets this, not the app.                                                           |
+| `TURN_NOT_FOUND`              | The requested turn was not found in this chat.                 | The named turn is not on the branch. A compaction between the draw and the press can do it.                                                            |
+| `TURN_NOT_FORKABLE`           | This turn cannot start a fork. Only a finished answer can.     | The answer still streams, or the turn waits in `wait_review`. The control draws as soon as the answer has text, so a press during a stream meets this. |
+| `FORK_WOULD_CUT_PENDING_WORK` | This turn cuts a background unit whose report is not here yet. | You started a subagent or a background job before the answer you pressed, and its report has not come back yet.                                        |
+
+The table quotes the sentence a person sees, from the language catalog. The error map in the
+server holds a shorter wording for the same code.
+
+A finished answer ends `done`, `aborted` or `error`. A turn that is `streaming` or
+`wait_review` is not a fork point.
+
+## Driving it by hand
+
+No scene drives a successful fork: every scene that reaches a finished answer can start one,
+so the `Scene scenario` column of the map says by hand. Two refusals need a particular
+script, and the recipes below name them. The path:
+
+```bash
+vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario slow-answer
+```
+
+Send any message. The fake provider answers `Got the first message.` after three seconds,
+then the stream closes. Wait for the end of the answer, then press the split icon. Right: a
+session titled `Fork: <source title>` opens, and it holds the turns up to that answer.
+
+For `FORK_WOULD_CUT_PENDING_WORK`, use a scene that starts a background job, such as
+`job-notice`: it runs `sleep 5` in the background. Press the split icon of the answer that
+came after the job started. The job sleeps five seconds, so press at once. The toast names
+the cut.
+
+For `TURN_NOT_FORKABLE`, press the split icon while the answer still streams. The window is
+the time between the first text and the end of the stream. This is a timing check, not a
+stable scene: press at once, and start again if the turn has already finished.
+
+The automated checks:
+
+- `packages/server/tests/session-fork-composition.test.ts` runs one real fork through the
+  runner and the real store.
+- `packages/ui/tests/assistant-message-fork.test.tsx` holds the accessible name, so
+  `getByRole("button", { name: /fork/iu })` finds the control.
+
+## Two rules with no live drive
+
+Two rules have server code and unit tests and no scene that drives them. This is why.
+
+- **A fork while the turn waits in `wait_review`.** The rule is live and drivable: it is the
+  same `TURN_NOT_FORKABLE` check that a streaming answer meets. The trigger is what a scene
+  cannot hold. No approval policy asks before a built-in tool (ADR 0024), so a scene that
+  waits for `Approve` waits for ever. A questionnaire does ask, and it is the other way into
+  `wait_review`: `interact` has no row in the policy table, so the question always reaches
+  the person. The repository has no questionnaire scene.
+- **A fork that cuts a subagent report.** `cutsPendingWork` reads the start and the report of
+  a unit as one predicate, and it does not read the kind of unit. The live pass drove the job
+  branch only, because a subagent reports about 1.5 s after it starts and that window is too
+  narrow to press the icon. The job branch proves the predicate for both.
+
+## Gotchas
+
+- The control draws as soon as the answer has text, not when the turn ends. A press during
+  the stream is a refusal, not a broken button.
+- A turn that waits in `wait_review` draws the same control, and a press there is a refusal
+  too. No scene holds a turn in that state.
+- The fork keeps the approval policy of the source: what the source lets pass does not ask
+  again in the fork.
+- The title is always `Fork: <source title>`, so two forks of one session share a title.
+- Do not look for copied turns in the fork. The fork writes no turn, and a branch read walks
+  the pointer.
+- The job branch is the only live proof of the cut rule. Do not read the subagent gap as a
+  pass.
