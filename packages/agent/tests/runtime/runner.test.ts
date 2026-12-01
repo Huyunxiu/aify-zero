@@ -174,11 +174,6 @@ class FakeStore {
     return Promise.resolve(true);
   }
 
-  saveTurns(writes: TurnWrite[]) {
-    this.savedTurns.push(...writes);
-    return Promise.resolve(writes.length);
-  }
-
   insertInboxItem(input: {
     sessionId: string;
     kind: InboxItem["kind"];
@@ -1857,6 +1852,18 @@ describe("AgentRunner.fork", () => {
     // The default point is the last turn of the branch, and it is not an answer.
     await expect(runner.fork("s1")).rejects.toMatchObject({
       code: "TURN_NOT_FORKABLE",
+    });
+  });
+
+  test("refuses a branch with no turn", async () => {
+    const store = new FakeStore([session("s1")]);
+    const runner = createAgentRunner({
+      store: asRunnerStore(store),
+      resolveHost: () => Promise.reject(new Error("must not resolve host")),
+    });
+
+    await expect(runner.fork("s1")).rejects.toMatchObject({
+      code: "NOTHING_TO_FORK",
     });
   });
 

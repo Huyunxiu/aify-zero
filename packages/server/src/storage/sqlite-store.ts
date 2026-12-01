@@ -424,10 +424,10 @@ async function lastRunIdOfStep(
   return row?.runId ?? null;
 }
 
-/** One session's run of turns inside a branch, oldest first. */
-type BranchSegment = {
+/** One turn of a branch, and the session that owns it. */
+type BranchEntry = {
   sessionId: string;
-  turns: TurnModel[];
+  turn: TurnModel;
 };
 
 /** The turn a settled compaction step kept, when its payload holds one. */
@@ -1007,14 +1007,20 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
    * A fork keeps no turn rows of its own: its head points into the session it
    * came from. The walk leaves a session where the parent is not one of its
    * rows, and continues in that session's fork parent.
+   *
+   * `load` reads one session's rows. A reader that needs less than the whole
+   * turn asks for less, and the walk stays the same.
    */
-  async #branchSegments(sessionId: string): Promise<BranchSegment[]> {
+  async #walkBranch<T extends { turnId: string; parentId: string | null }>(
+    sessionId: string,
+    load: (sessionId: string) => Promise<T[]>
+  ): Promise<{ sessionId: string; turns: T[] }[]> {
     const session = await this.getSessionById(sessionId);
     if (!session?.activeHeadId) {
       return [];
     }
 
-    const segments: BranchSegment[] = [];
+    const segments: { sessionId: string; turns: T[] }[] = [];
     const visited = new Set<string>();
     let currentSessionId: string | null = sessionId;
     let headTurnId: string = session.activeHeadId;
@@ -1022,15 +1028,12 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
     while (currentSessionId !== null && !visited.has(currentSessionId)) {
       visited.add(currentSessionId);
 
-      const turns = await this.#db
-        .select()
-        .from(turn_table)
-        .where(eq(turn_table.sessionId, currentSessionId));
+      const turns = await load(currentSessionId);
       // A branch parent points at a business turn id, which is unique per
       // session. Deleting each turn as the walk passes it also stops a cycle.
       const byId = new Map(turns.map((turn) => [turn.turnId, turn]));
 
-      const chain: TurnModel[] = [];
+      const chain: T[] = [];
       let current = byId.get(headTurnId);
       while (current) {
         chain.unshift(current);
@@ -1065,8 +1068,15 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
     sessionId: string,
     options?: { activeStreamId?: string; fromTurnId?: string }
   ): Promise<TurnRecord[]> {
-    const segments = await this.#branchSegments(sessionId);
-    const branch = segments.flatMap((segment) =>
+    const segments = await this.#walkBranch<TurnModel>(
+      sessionId,
+      async (ownerSessionId) =>
+        await this.#db
+          .select()
+          .from(turn_table)
+          .where(eq(turn_table.sessionId, ownerSessionId))
+    );
+    const branch: BranchEntry[] = segments.flatMap((segment) =>
       segment.turns.map((turn) => ({ sessionId: segment.sessionId, turn }))
     );
     if (branch.length === 0) {
@@ -1081,25 +1091,25 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
         : branch.findIndex((entry) => entry.turn.turnId === options.fromTurnId);
     const loaded = fromIndex > 0 ? branch.slice(fromIndex) : branch;
 
-    // Steps are read per segment: a turn's steps live in the session that owns
-    // the turn.
-    const stepsByTurn = new Map<string, RecordedStep[]>();
+    // Steps are read per session, and a turn id is unique only inside one. Two
+    // sessions can hold the same turn id, so the map is keyed by both.
+    const stepsBySession = new Map<string, Map<string, RecordedStep[]>>();
     for (const ownerSessionId of new Set(
       loaded.map((entry) => entry.sessionId)
     )) {
       const turnIds = loaded
         .filter((entry) => entry.sessionId === ownerSessionId)
         .map((entry) => entry.turn.turnId);
-      const steps = await readStepChains(this.#db, ownerSessionId, turnIds);
-      for (const [turnId, chain] of steps) {
-        stepsByTurn.set(turnId, chain);
-      }
+      stepsBySession.set(
+        ownerSessionId,
+        await readStepChains(this.#db, ownerSessionId, turnIds)
+      );
     }
 
-    return loaded.map(({ turn }) =>
+    return loaded.map((entry) =>
       hydrateTurn(
-        turn,
-        stepsByTurn.get(turn.turnId) ?? [],
+        entry.turn,
+        stepsBySession.get(entry.sessionId)?.get(entry.turn.turnId) ?? [],
         options?.activeStreamId
       )
     );
@@ -1165,8 +1175,23 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
   }
 
   async listTurnSummaries(sessionId: string): Promise<TurnSummaryEntry[]> {
-    // Range A reads only turn rows: no step, and no event.
-    const segments = await this.#branchSegments(sessionId);
+    // Range A reads only turn rows: no step, no event, and none of the content
+    // or detail a summary does not show.
+    const segments = await this.#walkBranch(
+      sessionId,
+      async (ownerSessionId) =>
+        await this.#db
+          .select({
+            turnId: turn_table.turnId,
+            type: turn_table.type,
+            parentId: turn_table.parentId,
+            status: turn_table.status,
+            createdAt: turn_table.createdAt,
+            summary: turn_table.summary,
+          })
+          .from(turn_table)
+          .where(eq(turn_table.sessionId, ownerSessionId))
+    );
 
     return segments.flatMap((segment) =>
       segment.turns.map((turn) => ({
@@ -1369,7 +1394,14 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
   async modelHistoryStartTurnId(
     sessionId: string
   ): Promise<string | undefined> {
-    const segments = await this.#branchSegments(sessionId);
+    const segments = await this.#walkBranch(
+      sessionId,
+      async (ownerSessionId) =>
+        await this.#db
+          .select({ turnId: turn_table.turnId, parentId: turn_table.parentId })
+          .from(turn_table)
+          .where(eq(turn_table.sessionId, ownerSessionId))
+    );
 
     // The boundary is the last compaction on this branch, not anywhere in the
     // session: a compaction on an abandoned branch would move the start of a
@@ -1393,9 +1425,10 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
         .orderBy(desc(session_event_table.seq))
         .limit(1);
 
-      const retainedFromTurnId = retainedFromCompaction(row?.payload);
-      if (retainedFromTurnId !== undefined) {
-        return retainedFromTurnId;
+      // The newest compaction decides. One that kept no turn replaces the whole
+      // history, and an older boundary must not come back through it.
+      if (row !== undefined) {
+        return retainedFromCompaction(row.payload);
       }
     }
 
@@ -1501,16 +1534,6 @@ export class SQLiteStore implements AgentStore, OutboxRecorder, TimerStore {
 
       return written;
     });
-  }
-
-  async saveTurns(turns: TurnWrite[]): Promise<number> {
-    await this.#db.transaction(async (tx) => {
-      for (const turn of turns) {
-        await writeWholeTurnIn(tx, turn);
-      }
-    });
-
-    return turns.length;
   }
 
   async setActiveStream(

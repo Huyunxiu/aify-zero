@@ -59,11 +59,6 @@ export function findTurnWithoutToolResult(turns: AgentTurn[]) {
   return null;
 }
 
-/** Whether this turn holds a call the user answered that has not run. */
-export function holdsUnrunApproval(turn: AgentTurn | undefined): boolean {
-  return turn !== undefined && findTurnWithoutToolResult([turn]) !== null;
-}
-
 /**
  * The turn a run continues, when the head of the branch is still waiting for
  * review and holds an answered call that has not run.
@@ -77,7 +72,15 @@ export function heldApprovalTurn(turns: AgentTurn[]): AgentTurn | null {
     return null;
   }
 
-  return holdsUnrunApproval(head) ? head : null;
+  for (const step of head.content) {
+    for (const part of step.content) {
+      if (isAgentToolPart(part) && part.state === "approval-responded") {
+        return head;
+      }
+    }
+  }
+
+  return null;
 }
 
 export function addToolApprovalResponse(

@@ -142,7 +142,7 @@ describe(SQLiteStore, () => {
       const forkTurn = assistantTurn(turnId, [
         assistantStep("step-shared", { text: "source" }),
       ]);
-      await store.saveTurns([
+      await store.saveTurn(
         {
           id: turnId,
           sessionId: forkId,
@@ -151,7 +151,8 @@ describe(SQLiteStore, () => {
           content: forkTurn,
           createdAt: new Date(1),
         },
-      ]);
+        { head: false }
+      );
 
       // A write names its session, so it cannot reach the other row.
       forkTurn.content[0]!.content = [

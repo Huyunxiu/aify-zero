@@ -36,7 +36,7 @@ import { hasVisibleText } from "../outbox/text";
 import type { OutboxRecorder } from "../outbox/types";
 import { SessionEventRegistry } from "../session-events";
 import type { RunHandle } from "../session-events";
-import type { SessionEndStatus, TurnRecord } from "../storage";
+import type { SessionEndStatus, TurnRecord, TurnStatus } from "../storage";
 import { recoverInterruptedRuns } from "../storage/recovery";
 import type { RecoveryOutcome } from "../storage/recovery";
 import { SubagentSupervisor } from "../subagent/supervisor";
@@ -65,7 +65,7 @@ import type {
  * A fork hangs its whole history on one turn, so that turn must stay as it is.
  * Only these endings promise that.
  */
-const SETTLED_TURN_STATUSES: ReadonlySet<string> = new Set([
+const SETTLED_TURN_STATUSES: ReadonlySet<TurnStatus> = new Set([
   "done",
   "aborted",
   "error",
@@ -744,16 +744,15 @@ export class AgentRunner {
       ? branchTurns.findIndex((turn) => turn.id === turnId)
       : branchTurns.length - 1;
     if (pointIndex < 0) {
-      throw new AgentRunnerError("TURN_NOT_FOUND", {
-        sessionId,
-        ...(turnId === undefined ? {} : { turnId }),
-      });
+      // A branch with no turn has nothing to fork. A turn the caller named and
+      // this branch does not hold is a different answer.
+      if (turnId === undefined) {
+        throw new AgentRunnerError("NOTHING_TO_FORK");
+      }
+      throw new AgentRunnerError("TURN_NOT_FOUND", { sessionId, turnId });
     }
 
-    const point = branchTurns[pointIndex];
-    if (!point) {
-      throw new AgentRunnerError("NOTHING_TO_FORK");
-    }
+    const point = branchTurns[pointIndex]!;
     // The fork hands its whole history to the new session. A turn that is still
     // moving would move that history too, so only a settled answer can be one.
     if (

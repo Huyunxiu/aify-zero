@@ -37,3 +37,6 @@ head of the branch: a turn that ended is never written again.
 - A fork point must not cut a started unit whose report has not arrived. That refusal is
   decided and not yet enforced: such a fork shows a started unit that never reports inside
   it.
+- A run that ends while it still holds a call the user answered, which never ran, keeps the
+  turn in `wait_review`, and startup recovery continues it. That rule is decided and not yet
+  enforced; today such a turn ends `aborted` and the answer is lost.

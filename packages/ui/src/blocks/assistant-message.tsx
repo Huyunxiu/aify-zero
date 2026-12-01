@@ -44,7 +44,7 @@ type AssistantMessageProps = {
   turn: AgentAssistantTurn<AgentToolSet>;
   /** The Bot that owns the session; its face stands beside every answer. */
   bot?: BotSummary | null;
-  onFork?: (messageId: string) => void;
+  onFork?: (turnId: string) => void;
   /**
    * Answers a call the turn was held on. The turn is not re-run here: the caller
    * resumes it with the answer, and the resumed stream is what moves the step

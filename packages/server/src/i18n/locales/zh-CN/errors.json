@@ -32,7 +32,7 @@
   "MCP_SERVER_NOT_FOUND": "未找到该 MCP 服务器，可能已被删除。",
   "NOTHING_TO_FORK": "该会话暂无可分叉的内容。",
   "TURN_NOT_FOUND": "该会话中未找到这个回合。",
-  "TURN_NOT_FORKABLE": "这个回合不能开分支，只有已经结束的回答才可以。",
+  "TURN_NOT_FORKABLE": "这个回合不能分叉，只有已经结束的回答才可以。",
   "INBOX_ITEM_NOT_FOUND": "这条待办项已经被领取或移除。",
   "SESSION_NOT_RUNNABLE": "该会话不由运行器推进，不能从收件箱起跑。",
   "SESSION_BUSY": "会话正在运行或等待审批，请等当前回合结束后再压缩。",
