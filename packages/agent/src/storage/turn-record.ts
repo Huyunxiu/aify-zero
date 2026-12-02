@@ -1,3 +1,4 @@
+import { emptyTurnSummary } from "@workspace/agent-client";
 import type {
   AgentStep,
   AgentTurn,
@@ -77,8 +78,8 @@ export function toTurnRow(turn: TurnWrite): TurnRow {
     status: turn.content.status,
     detail: turnDetailOf(turn.content),
     runId: turn.runId ?? null,
-    // The store derives the summary from this turn's own events, not here.
-    summary: null,
+    // The store updates the summary incrementally as steps settle.
+    summary: emptyTurnSummary(),
     completedAt:
       turn.content.completedAt === undefined
         ? null
@@ -182,7 +183,7 @@ export function hydrateTurn(
  * null; an in-memory `AgentTurn` expects the field to be absent, so the read
  * removes them.
  */
-function compactDetail(detail: unknown): TurnDetail {
+export function compactDetail(detail: unknown): TurnDetail {
   if (detail === null || typeof detail !== "object") {
     return {};
   }

@@ -1,5 +1,6 @@
 export type * from "./storage";
 export {
+  compactDetail,
   hydrateTurn,
   toStepRows,
   toTurnRow,

@@ -21,7 +21,12 @@ import type { ModelEffort } from "@workspace/shared/constants";
 import type { ToolSet } from "ai";
 
 import type { ApprovalPolicy } from "./approval-policy";
-import type { AgentStep, AgentTurn } from "./types";
+import {
+  isAgentStaticToolPart,
+  isAgentTextPart,
+  isAgentToolPart,
+} from "./types";
+import type { AgentPart, AgentStep, AgentTurn } from "./types";
 
 /** The version of one event's payload. A reader skips a version it cannot read. */
 export const SESSION_EVENT_VERSION = 1;
@@ -36,12 +41,6 @@ export const SESSION_EVENT_VERSION = 1;
  * dozens of denials still lands.
  */
 export const STEP_EVENT_LIMIT = 64;
-
-/** The largest text one summary field keeps. */
-export const TURN_SUMMARY_TEXT_LIMIT = 400;
-
-/** The largest number of answer parts one summary keeps. */
-export const TURN_SUMMARY_PART_LIMIT = 8;
 
 /**
  * The input facts of one model call.
@@ -217,84 +216,317 @@ export type SessionEventInput = {
 };
 
 /**
- * The short form of one turn, for the session view that lists turns.
+ * The lightweight index of one turn for the first screen of a transcript.
  *
- * It holds only what the first screen of a turn needs: the user text, and the
- * answer's text parts. Anything else about the turn is a reference to read when
- * the turn is opened.
+ * It updates incrementally as each step settles, keeps metadata and `stepSeq`
+ * pointers into `session_event`, and never copies a step body.
  */
 export type TurnSummary = {
-  userText: string;
-  answerParts: string[];
+  stepCount: number;
+  hasChain: boolean;
+  toolCount: number;
+  failedToolCount: number;
+  awaitingApprovalCount: number;
+  changedFiles: string[];
+  textPartCount: number;
+  chainPartCount: number;
+  answerStepSeq?: number;
+  subagentStepSeqs: number[];
+  pendingStepSeqs: number[];
+  startedSubagentIds: string[];
+  startedJobIds: string[];
 };
 
-/** The text of one user step, without the system markers a notice can carry. */
-function textOfUserStep(step: AgentStep<ToolSet>): string {
-  if (step.type !== "user" && step.type !== "steering") {
-    return "";
-  }
+const EMPTY_TURN_SUMMARY: TurnSummary = {
+  stepCount: 0,
+  hasChain: false,
+  toolCount: 0,
+  failedToolCount: 0,
+  awaitingApprovalCount: 0,
+  changedFiles: [],
+  textPartCount: 0,
+  chainPartCount: 0,
+  subagentStepSeqs: [],
+  pendingStepSeqs: [],
+  startedSubagentIds: [],
+  startedJobIds: [],
+};
 
-  return step.content
-    .map((part) => (part.type === "text" ? part.text : ""))
-    .join("");
+/** Create an empty `TurnSummary` index for a newly opened turn. */
+export function emptyTurnSummary(): TurnSummary {
+  return {
+    ...EMPTY_TURN_SUMMARY,
+    changedFiles: [],
+    subagentStepSeqs: [],
+    pendingStepSeqs: [],
+    startedSubagentIds: [],
+    startedJobIds: [],
+  };
 }
 
-/** The text of one assistant step. */
-function textOfAssistantStep(step: AgentStep<ToolSet>): string {
-  if (step.type !== "assistant") {
-    return "";
-  }
+type StepSummaryContribution = {
+  toolCount: number;
+  failedToolCount: number;
+  awaitingApprovalCount: number;
+  textPartCount: number;
+  chainPartCount: number;
+  editedFiles: string[];
+  hasSubagent: boolean;
+  hasPending: boolean;
+  startedSubagentIds: string[];
+  startedJobIds: string[];
+};
 
-  return step.content
-    .map((part) => (part.type === "text" ? part.text : ""))
-    .join("");
+const FILE_EDITING_TOOL_TYPES = new Set([
+  "tool-edit-file",
+  "tool-write-file",
+  "tool-delete-file",
+]);
+
+function isFailedToolPart(
+  part: Extract<AgentPart<ToolSet>, { toolCallId: string }>
+): boolean {
+  if (part.state === "output-denied" || part.state === "output-error") {
+    return true;
+  }
+  if (part.state !== "output-available" || !isAgentStaticToolPart(part)) {
+    return false;
+  }
+  const output = part.output as
+    | { code?: unknown; metadata?: { status?: unknown } }
+    | undefined;
+  if (part.type === "tool-task" && output?.metadata?.status === "aborted") {
+    return false;
+  }
+  return output?.code === "error";
 }
 
-/** Cut a text field to the limit the first screen can use. */
-function truncateText(text: string): string {
-  const trimmed = text.trim();
-  return trimmed.length > TURN_SUMMARY_TEXT_LIMIT
-    ? trimmed.slice(0, TURN_SUMMARY_TEXT_LIMIT)
-    : trimmed;
+function stepContributionOf(
+  step: AgentStep<ToolSet> | undefined
+): StepSummaryContribution {
+  if (!step) {
+    return {
+      toolCount: 0,
+      failedToolCount: 0,
+      awaitingApprovalCount: 0,
+      textPartCount: 0,
+      chainPartCount: 0,
+      editedFiles: [],
+      hasSubagent: false,
+      hasPending: false,
+      startedSubagentIds: [],
+      startedJobIds: [],
+    };
+  }
+
+  let toolCount = 0;
+  let failedToolCount = 0;
+  let awaitingApprovalCount = 0;
+  let textPartCount = 0;
+  let chainPartCount = 0;
+  const editedFiles = new Set<string>();
+  let hasSubagent = false;
+  const startedSubagentIds = new Set<string>();
+  const startedJobIds = new Set<string>();
+
+  for (const part of step.content as AgentPart<ToolSet>[]) {
+    if (step.type === "assistant" && isAgentTextPart(part)) {
+      if (part.text.trim().length > 0) {
+        textPartCount += 1;
+      }
+      continue;
+    }
+
+    if (
+      part.type === "reasoning" ||
+      part.type === "retry" ||
+      part.type === "compaction"
+    ) {
+      chainPartCount += 1;
+      continue;
+    }
+
+    if (!isAgentToolPart(part)) {
+      continue;
+    }
+
+    toolCount += 1;
+    chainPartCount += 1;
+
+    if (isFailedToolPart(part)) {
+      failedToolCount += 1;
+    }
+
+    if (part.state === "approval-requested" && !part.approval?.isAutomatic) {
+      awaitingApprovalCount += 1;
+    }
+
+    if (isAgentStaticToolPart(part) && FILE_EDITING_TOOL_TYPES.has(part.type)) {
+      const path = (part.input as { path?: unknown } | undefined)?.path;
+      if (typeof path === "string" && path.length > 0) {
+        editedFiles.add(path);
+      }
+    }
+
+    if (part.state === "output-available") {
+      const metadata = (
+        part.output as
+          | { metadata?: { sessionId?: unknown; jobId?: unknown } }
+          | undefined
+      )?.metadata;
+      if (
+        typeof metadata?.sessionId === "string" &&
+        metadata.sessionId.length > 0
+      ) {
+        startedSubagentIds.add(metadata.sessionId);
+        if (part.type === "tool-create-subagent") {
+          hasSubagent = true;
+        }
+      }
+      if (typeof metadata?.jobId === "string" && metadata.jobId.length > 0) {
+        startedJobIds.add(metadata.jobId);
+      }
+    }
+  }
+
+  return {
+    toolCount,
+    failedToolCount,
+    awaitingApprovalCount,
+    textPartCount,
+    chainPartCount,
+    editedFiles: [...editedFiles],
+    hasSubagent,
+    hasPending: awaitingApprovalCount > 0,
+    startedSubagentIds: [...startedSubagentIds],
+    startedJobIds: [...startedJobIds],
+  };
+}
+
+function mergeStrings(
+  base: readonly string[],
+  additions: readonly string[]
+): string[] {
+  if (additions.length === 0) {
+    return [...base];
+  }
+  return [...new Set([...base, ...additions])].toSorted();
+}
+
+function toggleSeq(
+  seqs: readonly number[],
+  seq: number,
+  present: boolean
+): number[] {
+  const next = new Set(seqs);
+  if (present) {
+    next.add(seq);
+  } else {
+    next.delete(seq);
+  }
+  return [...next].toSorted((a, b) => a - b);
 }
 
 /**
- * The summary of one turn, reduced only from that turn's own steps.
+ * Update a `TurnSummary` incrementally when one step settles or is rewritten.
  *
- * The invariant is `turn.summary = summarize(turn)`: it never reads a neighbor,
- * and it keeps only what the turn list draws.
- * @param steps - the turn's steps, in transcript order.
- * @returns the user text and the answer's text parts, each cut to size.
+ * Reads only the previous snapshot of the same step (if any) and the new step,
+ * so per-step maintenance stays $O(1)$ regardless of how many steps a turn holds.
+ */
+export function applyStepSummaryDelta(
+  current: TurnSummary | null,
+  stepSeq: number,
+  prevStep: AgentStep<ToolSet> | undefined,
+  nextStep: AgentStep<ToolSet>
+): TurnSummary {
+  const base = current ?? emptyTurnSummary();
+  const prev = stepContributionOf(prevStep);
+  const next = stepContributionOf(nextStep);
+
+  const stepCount =
+    prevStep === undefined ? base.stepCount + 1 : base.stepCount;
+  const toolCount = Math.max(
+    0,
+    base.toolCount - prev.toolCount + next.toolCount
+  );
+  const failedToolCount = Math.max(
+    0,
+    base.failedToolCount - prev.failedToolCount + next.failedToolCount
+  );
+  const awaitingApprovalCount = Math.max(
+    0,
+    base.awaitingApprovalCount -
+      prev.awaitingApprovalCount +
+      next.awaitingApprovalCount
+  );
+  const textPartCount = Math.max(
+    0,
+    base.textPartCount - prev.textPartCount + next.textPartCount
+  );
+  const chainPartCount = Math.max(
+    0,
+    base.chainPartCount - prev.chainPartCount + next.chainPartCount
+  );
+  const hasChain = chainPartCount > 0 || textPartCount > 1;
+  const answerStepSeq =
+    nextStep.type === "assistant" && next.textPartCount > 0
+      ? Math.max(base.answerStepSeq ?? -1, stepSeq)
+      : base.answerStepSeq;
+
+  return {
+    stepCount,
+    hasChain,
+    toolCount,
+    failedToolCount,
+    awaitingApprovalCount,
+    changedFiles: mergeStrings(base.changedFiles, next.editedFiles),
+    textPartCount,
+    chainPartCount,
+    ...(answerStepSeq === undefined ? {} : { answerStepSeq }),
+    subagentStepSeqs: toggleSeq(
+      base.subagentStepSeqs,
+      stepSeq,
+      next.hasSubagent
+    ),
+    pendingStepSeqs: toggleSeq(base.pendingStepSeqs, stepSeq, next.hasPending),
+    startedSubagentIds: mergeStrings(
+      base.startedSubagentIds,
+      next.startedSubagentIds
+    ),
+    startedJobIds: mergeStrings(base.startedJobIds, next.startedJobIds),
+  };
+}
+
+/**
+ * Reduce a turn's summary from its full step list.
+ *
+ * Uses the same delta rule as incremental writes so `summarizeSteps(steps)` and
+ * live `TurnSummary` updates stay identical.
  */
 export function summarizeSteps(
   steps: readonly AgentStep<ToolSet>[]
 ): TurnSummary {
-  const userText = steps
-    .filter((step) => step.type === "user")
-    .map(textOfUserStep)
-    .join("\n");
-  const answerParts = steps
-    .map(textOfAssistantStep)
-    .filter((text) => text.trim().length > 0)
-    .slice(0, TURN_SUMMARY_PART_LIMIT)
-    .map(truncateText);
-
-  return { userText: truncateText(userText), answerParts };
+  let summary = emptyTurnSummary();
+  for (const [stepSeq, step] of steps.entries()) {
+    summary = applyStepSummaryDelta(summary, stepSeq, undefined, step);
+  }
+  return summary;
 }
 
 /**
  * The summary of one turn.
  * @param turn - the turn to summarize.
- * @returns the user text and the answer's text parts, each cut to size.
+ * @returns the turn summary index.
  */
 export function summarizeTurn(turn: AgentTurn): TurnSummary {
   return summarizeSteps(turn.content as AgentStep<ToolSet>[]);
 }
 
-/** One step read from the record, with the run that wrote its last snapshot. */
+/** One step read from the record, with its position and the run that wrote its last snapshot. */
 export type RecordedStep<TOOLS extends ToolSet = ToolSet> = {
   step: AgentStep<TOOLS>;
   runId: string | null;
+  stepSeq?: number;
 };
 
 /**
@@ -332,7 +564,11 @@ export function reduceStepSnapshots<TOOLS extends ToolSet = ToolSet>(
 
   return [...byStep.values()]
     .toSorted((left, right) => left.stepSeq - right.stepSeq)
-    .map((entry) => ({ step: entry.step, runId: entry.runId }));
+    .map((entry) => ({
+      step: entry.step,
+      runId: entry.runId,
+      stepSeq: entry.stepSeq,
+    }));
 }
 
 /** A turn rebuilt from its events, before the store maps it to a row. */

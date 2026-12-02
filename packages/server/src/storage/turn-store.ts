@@ -1,5 +1,6 @@
 import { reduceSessionEvents, summarizeTurn } from "@workspace/agent-client";
 import type {
+  AgentStep,
   AgentToolSet,
   AgentTurn,
   RebuiltTurn,
@@ -16,15 +17,12 @@ import { and, asc, eq } from "drizzle-orm";
 
 import { deleteInboxRows } from "./inbox-store";
 import {
-  appendEventIn,
   appendTurnBeginIn,
   appendTurnSettleOnceIn,
-  assertStepEventRoom,
   lastRunIdOfStep,
-  recomputeTurnSummaryIn,
   setHeadIn,
-  stepSeqForIn,
   toSessionEventRecord,
+  writeStepAndUpdateSummaryIn,
   writeWholeTurnIn,
 } from "./session-record";
 
@@ -204,7 +202,6 @@ export class TurnStore implements Pick<
         });
 
       await appendTurnBeginIn(tx, turn);
-      await recomputeTurnSummaryIn(tx, turn.sessionId, turn.id);
       await setHeadIn(tx, turn.sessionId, turn.id);
     });
   }
@@ -257,20 +254,15 @@ export class TurnStore implements Pick<
             continue;
           }
 
-          await assertStepEventRoom(tx, sessionId, step.id);
-          await appendEventIn(tx, sessionId, {
-            type: "step.settle",
-            at: step.completedAt ?? step.createdAt,
+          await writeStepAndUpdateSummaryIn(tx, {
+            sessionId,
             turnId: id,
-            stepId: step.id,
+            step: step as AgentStep<AgentToolSet>,
+            at: step.completedAt ?? step.createdAt,
             runId: await lastRunIdOfStep(tx, sessionId, step.id),
-            stepSeq: await stepSeqForIn(tx, sessionId, id, step.id),
-            payload: { step },
           });
         }
       }
-
-      await recomputeTurnSummaryIn(tx, sessionId, id);
 
       return header.rowsAffected;
     });
