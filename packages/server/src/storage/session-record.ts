@@ -264,10 +264,11 @@ async function appendTurnStepsWithSummaryIn(
       stepSeq,
     });
 
+    // When starting from a null summary row, recompute cleanly from each written step.
     summary = applyStepSummaryDelta(
       summary,
       stepSeq,
-      prev?.step,
+      initialSummary === null ? undefined : prev?.step,
       step as AgentStep<AgentToolSet>
     );
   }

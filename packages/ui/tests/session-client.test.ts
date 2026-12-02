@@ -623,6 +623,104 @@ describe("createSessionClient queue", () => {
     events.close();
   });
 
+  test("cursor reconnect delivers a mid-run steering split without dropping turns", async () => {
+    const cursors: (string | undefined)[] = [];
+    const first = sessionEvents();
+    const second = sessionEvents();
+    const inbox = createInbox();
+
+    const client = createSessionClient({
+      id: "session-1",
+      hydrate: false,
+      throttleMs: 0,
+      transport: createTestTransport({
+        openEvents: (options) => {
+          cursors.push(options.since);
+          return Promise.resolve(
+            cursors.length === 1 ? first.stream : second.stream
+          );
+        },
+        write: { inbox: inbox.inbox },
+      }),
+    });
+    client.start();
+
+    await client.submit({
+      turn: userTurn("u1", "Start"),
+      payload: { model: TEST_MODEL },
+    });
+    await flush();
+
+    first.send({ type: "ready", epoch: "epoch-1", seq: 0 });
+    first.runStart("run-1", 1, ["u1"]);
+    first.runEvent("run-1", 2, {
+      type: "turn.start",
+      turnId: "turn-1",
+      turnType: "assistant",
+      createdAt: 1,
+    });
+    await vi.waitFor(() => expect(client.getStatus()).toBe("streaming"));
+
+    await client.submit({
+      turn: userTurn("u2", "Steer"),
+      mode: "steering",
+      payload: { model: TEST_MODEL },
+    });
+    const [pending] = client.getInbox();
+
+    // Simulate network drop right before steering split settles on server.
+    first.close();
+    await vi.waitFor(() => expect(cursors).toHaveLength(2), { timeout: 5000 });
+    expect(cursors[1]).toBe("epoch-1:2");
+
+    // Server claims the steering item atomically before emitting `turn.steer`.
+    await inbox.inbox.cancel({ sessionId: "session-1", itemId: pending!.id });
+    second.send({ type: "ready", epoch: "epoch-1", seq: 2 });
+    second.runStart("run-1", 1, ["u1"]);
+    second.runEvent("run-1", 3, {
+      type: "turn.finish",
+      turnId: "turn-1",
+      status: "done",
+      createdAt: 2,
+    });
+    second.runEvent("run-1", 4, {
+      type: "turn.steer",
+      turnId: "u2",
+      inboxItemId: pending!.id,
+      turn: userTurn("u2", "Steer"),
+      createdAt: 3,
+    });
+    second.runEvent("run-1", 5, {
+      type: "turn.start",
+      turnId: "turn-2",
+      turnType: "assistant",
+      createdAt: 4,
+    });
+    second.runEvent("run-1", 6, {
+      type: "turn.finish",
+      turnId: "turn-2",
+      status: "done",
+      createdAt: 5,
+    });
+    second.runEnd("run-1", 7);
+
+    await vi.waitFor(() =>
+      expect(
+        client.getTurns().map((turn) => [turn.id, turn.status])
+      ).toStrictEqual([
+        ["u1", "done"],
+        ["turn-1", "done"],
+        ["u2", "done"],
+        ["turn-2", "done"],
+      ])
+    );
+    expect(client.getInbox()).toHaveLength(0);
+    expect(client.getStatus()).toBe("ready");
+
+    client.destroy();
+    second.close();
+  });
+
   test("stopping settles the run; sending again asks the server to continue", async () => {
     const events = sessionEvents();
     const resumes: { sessionId: string }[] = [];

@@ -7,8 +7,8 @@ import type {
   TurnStepPage,
 } from "@workspace/agent/store";
 import type { Database } from "@workspace/db";
-import { session_event_table, turn_table } from "@workspace/db";
-import { and, asc, desc, eq, gt, inArray, lt, or } from "drizzle-orm";
+import { session_event_table } from "@workspace/db";
+import { and, asc, desc, eq, gt, inArray, lt } from "drizzle-orm";
 
 import {
   toSessionEventRecord,
@@ -79,37 +79,27 @@ export async function readTargetedStepChains(
     return result;
   }
 
-  const turnClauses = nonEmpty.map((target) =>
-    and(
-      eq(session_event_table.turnId, target.turnId),
-      inArray(session_event_table.stepSeq, [...target.stepSeqs])
-    )
-  );
-  const events = await handle
-    .select()
-    .from(session_event_table)
-    .where(
-      and(
-        eq(session_event_table.sessionId, sessionId),
-        eq(session_event_table.type, "step.settle"),
-        or(...turnClauses)
-      )
-    )
-    .orderBy(asc(session_event_table.turnId), asc(session_event_table.seq));
-
-  const byTurn = new Map<string, SessionEventRecord[]>();
-  for (const event of events) {
-    const { turnId } = event;
-    if (!turnId) {
+  // Query each turn separately so SQLite uses `idx_event_page (session_id, turn_id, step_seq)`.
+  for (const target of nonEmpty) {
+    const events = await handle
+      .select()
+      .from(session_event_table)
+      .where(
+        and(
+          eq(session_event_table.sessionId, sessionId),
+          eq(session_event_table.turnId, target.turnId),
+          eq(session_event_table.type, "step.settle"),
+          inArray(session_event_table.stepSeq, [...target.stepSeqs])
+        )
+      );
+    if (events.length === 0) {
       continue;
     }
-    const chain = byTurn.get(turnId) ?? [];
-    byTurn.set(turnId, chain);
-    chain.push(toSessionEventRecord(event));
-  }
 
-  for (const [turnId, chain] of byTurn) {
-    result.set(turnId, reduceStepSnapshots<AgentToolSet>(chain));
+    const ordered = events
+      .toSorted((left, right) => left.seq - right.seq)
+      .map((event) => toSessionEventRecord(event));
+    result.set(target.turnId, reduceStepSnapshots<AgentToolSet>(ordered));
   }
 
   return result;
@@ -120,7 +110,7 @@ export class StepStore implements Pick<
   "listTurnSteps" | "saveStep"
 > {
   readonly #db: Database;
-  readonly #resolveForkOwner?: (
+  readonly #resolveTurnOwner?: (
     sessionId: string,
     turnId: string
   ) => Promise<string | null>;
@@ -128,32 +118,21 @@ export class StepStore implements Pick<
   constructor(
     db: Database,
     options?: {
-      resolveForkOwner?: (
+      resolveTurnOwner?: (
         sessionId: string,
         turnId: string
       ) => Promise<string | null>;
     }
   ) {
     this.#db = db;
-    this.#resolveForkOwner = options?.resolveForkOwner;
+    this.#resolveTurnOwner = options?.resolveTurnOwner;
   }
 
   async #resolveTurnOwnerSessionId(
     sessionId: string,
     turnId: string
   ): Promise<string | null> {
-    const [direct] = await this.#db
-      .select({ turnId: turn_table.turnId })
-      .from(turn_table)
-      .where(
-        and(eq(turn_table.sessionId, sessionId), eq(turn_table.turnId, turnId))
-      )
-      .limit(1);
-    if (direct) {
-      return sessionId;
-    }
-
-    return (await this.#resolveForkOwner?.(sessionId, turnId)) ?? null;
+    return (await this.#resolveTurnOwner?.(sessionId, turnId)) ?? null;
   }
 
   async listTurnSteps({

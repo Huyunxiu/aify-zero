@@ -138,16 +138,20 @@ export function createSessionQueryProcedures(runtime: ServerRuntime) {
       path: "/sessions/{sessionId}/turns/{turnId}/steps",
     })
     .input(listTurnStepsSchema)
-    .handler(
-      async ({ input }) =>
-        await store.listTurnSteps({
-          sessionId: input.sessionId,
-          turnId: input.turnId,
-          beforeStepSeq: input.beforeStepSeq,
-          afterStepSeq: input.afterStepSeq,
-          limit: input.limit,
-        })
-    );
+    .handler(async ({ input }) => {
+      const session = await store.getSessionById(input.sessionId);
+      if (!session) {
+        return { steps: [], hasMore: false };
+      }
+
+      return await store.listTurnSteps({
+        sessionId: session.id,
+        turnId: input.turnId,
+        beforeStepSeq: input.beforeStepSeq,
+        afterStepSeq: input.afterStepSeq,
+        limit: input.limit,
+      });
+    });
 
   const listSessionResources = publicProcedure
     .route({ method: "GET", path: "/sessions/{sessionId}/resources" })

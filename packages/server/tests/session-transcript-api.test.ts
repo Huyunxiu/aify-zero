@@ -3,7 +3,7 @@ import type { AgentAssistantStep, AgentTurn } from "@workspace/agent-client";
 import { unrecordedRequestOf } from "@workspace/agent-client";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
-import { createTestServer } from "./helpers";
+import { authHeaders, createTestServer } from "./helpers";
 import type { TestServer } from "./helpers";
 import {
   assistantStep,
@@ -276,5 +276,256 @@ describe("session transcript and step pagination endpoints", () => {
       first: 110,
       last: 119,
     });
+  });
+
+  test("coerces OpenAPI GET query parameters and rejects invalid cursor combinations", async () => {
+    const transcriptRes = await server.app.request(
+      `/api/openapi/sessions/${SESSION_ID}/transcript?limit=2`,
+      { headers: authHeaders }
+    );
+    const stepsRes = await server.app.request(
+      `/api/openapi/sessions/${SESSION_ID}/turns/a1/steps?limit=10&beforeStepSeq=70`,
+      { headers: authHeaders }
+    );
+    const conflictRes = await server.app.request(
+      `/api/openapi/sessions/${SESSION_ID}/turns/a1/steps?beforeStepSeq=70&afterStepSeq=10`,
+      { headers: authHeaders }
+    );
+    const badLimitRes = await server.app.request(
+      `/api/openapi/sessions/${SESSION_ID}/transcript?limit=101`,
+      { headers: authHeaders }
+    );
+
+    const transcriptBody = (await transcriptRes.json()) as {
+      items: { id: string }[];
+    };
+    const stepsBody = (await stepsRes.json()) as {
+      steps: { stepSeq: number }[];
+    };
+
+    expect(transcriptRes.status).toBe(200);
+    expect(transcriptBody.items.map((item) => item.id)).toStrictEqual([
+      "a1",
+      "u2",
+    ]);
+    expect(stepsRes.status).toBe(200);
+    expect([
+      stepsBody.steps[0]?.stepSeq,
+      stepsBody.steps.at(-1)?.stepSeq,
+    ]).toStrictEqual([60, 69]);
+    expect([conflictRes.status, badLimitRes.status]).toStrictEqual([400, 400]);
+  });
+
+  test("blocks listTurnSteps on abandoned branch turns and soft-deleted sessions", async () => {
+    const { store } = server.runtime;
+    const isolatedId = "s-isolated";
+    await store.saveSession({
+      id: isolatedId,
+      title: "isolated",
+      metadata: {},
+      projectId: null,
+    });
+    await store.saveTurn(
+      {
+        id: "u-iso",
+        sessionId: isolatedId,
+        type: "user",
+        metadata: {},
+        parentId: null,
+        createdAt: new Date(1),
+        content: userTurn("u-iso", "start"),
+      },
+      { head: true }
+    );
+    await store.saveTurn(
+      {
+        id: "a-active",
+        sessionId: isolatedId,
+        type: "assistant",
+        metadata: {},
+        parentId: "u-iso",
+        createdAt: new Date(2),
+        content: assistantTurn("a-active", [
+          assistantStep("s-act", { text: "active answer" }),
+        ]),
+      },
+      { head: true }
+    );
+    await store.saveTurn(
+      {
+        id: "a-abandoned",
+        sessionId: isolatedId,
+        type: "assistant",
+        metadata: {},
+        parentId: "u-iso",
+        createdAt: new Date(3),
+        content: assistantTurn("a-abandoned", [
+          assistantStep("s-ab", { text: "abandoned answer" }),
+        ]),
+      },
+      { head: false }
+    );
+
+    const abandoned = await server.client.session.listTurnSteps({
+      sessionId: isolatedId,
+      turnId: "a-abandoned",
+    });
+    expect(abandoned).toStrictEqual({ steps: [], hasMore: false });
+
+    await store.deleteSession(isolatedId, new Date(10));
+
+    await expect(
+      server.client.session.listTurnSteps({
+        sessionId: isolatedId,
+        turnId: "a-active",
+      })
+    ).resolves.toStrictEqual({ steps: [], hasMore: false });
+    await expect(
+      server.client.session.listSessionTranscript({ sessionId: isolatedId })
+    ).resolves.toStrictEqual({
+      items: [],
+      subagentStatuses: {},
+      hasMore: false,
+    });
+  });
+
+  test("pages forked transcript across ancestor turns and handles unknown cursors", async () => {
+    const { store } = server.runtime;
+    const forkId = "s-forked-page";
+    await store.saveSession({
+      id: forkId,
+      title: "forked page",
+      metadata: {},
+      forkedFromSessionId: SESSION_ID,
+      activeHeadId: "a1",
+      projectId: null,
+    });
+    await store.saveTurn(
+      {
+        id: "u-child",
+        sessionId: forkId,
+        type: "user",
+        metadata: {},
+        parentId: "a1",
+        createdAt: new Date(400),
+        content: userTurn("u-child", "fork prompt"),
+      },
+      { head: true }
+    );
+
+    const first = await server.client.session.listSessionTranscript({
+      sessionId: forkId,
+      limit: 2,
+    });
+    const second = await server.client.session.listSessionTranscript({
+      sessionId: forkId,
+      beforeTurnId: first.nextBeforeTurnId,
+      limit: 2,
+    });
+    const unknown = await server.client.session.listSessionTranscript({
+      sessionId: forkId,
+      beforeTurnId: "missing-turn",
+    });
+
+    expect(first.items.map((item) => item.id)).toStrictEqual(["a1", "u-child"]);
+    expect(second.items.map((item) => item.id)).toStrictEqual(["u1"]);
+    expect(second.hasMore).toBeFalsy();
+    expect(unknown).toStrictEqual({
+      items: [],
+      subagentStatuses: {},
+      hasMore: false,
+    });
+  });
+
+  test("hides activeStreamId steps while preserving prior-run surfaced steps on streaming turns", async () => {
+    const { store } = server.runtime;
+    const streamSessionId = "s-streaming-page";
+    await store.saveSession({
+      id: streamSessionId,
+      title: "streaming",
+      metadata: {},
+      projectId: null,
+    });
+    await store.setActiveStream(streamSessionId, "run-active", {
+      recordActivity: false,
+    });
+
+    await store.beginTurn({
+      turn: {
+        id: "a-live",
+        sessionId: streamSessionId,
+        type: "assistant",
+        metadata: {},
+        parentId: null,
+        runId: "run-prior",
+        createdAt: new Date(1),
+        content: {
+          ...assistantTurn("a-live", []),
+          status: "streaming",
+        },
+      },
+    });
+    await store.saveStep({
+      stepId: "s-prior",
+      turnId: "a-live",
+      sessionId: streamSessionId,
+      seq: 0,
+      streamId: "run-prior",
+      type: "assistant",
+      status: "done",
+      content: {
+        id: "s-prior",
+        type: "assistant",
+        createdAt: 2,
+        completedAt: 2,
+        status: "done",
+        request: unrecordedRequestOf("test-model"),
+        content: [
+          {
+            type: "tool-create-subagent",
+            toolCallId: "tc-live-sub",
+            rawInput: "{}",
+            state: "output-available",
+            input: {
+              subagent_type: "research",
+              description: "Prior step",
+              prompt: "inspect",
+            },
+            output: {
+              output: "started",
+              code: "ok",
+              metadata: {
+                status: "started",
+                name: "AGENT-PRIOR",
+                sessionId: SUBAGENT_ID,
+              },
+            },
+          },
+        ],
+      } as AgentAssistantStep<AgentToolSet>,
+      createdAt: new Date(2),
+      updatedAt: new Date(2),
+    });
+    await store.saveStep({
+      stepId: "s-active",
+      turnId: "a-live",
+      sessionId: streamSessionId,
+      seq: 1,
+      streamId: "run-active",
+      type: "assistant",
+      status: "done",
+      content: assistantStep("s-active", { text: "from active run" }),
+      createdAt: new Date(3),
+      updatedAt: new Date(3),
+    });
+
+    const page = await server.client.session.listSessionTranscript({
+      sessionId: streamSessionId,
+    });
+
+    expect(page.items).toHaveLength(1);
+    expect(
+      page.items[0]?.surfacedSteps.map((entry) => entry.step.id)
+    ).toStrictEqual(["s-prior"]);
   });
 });

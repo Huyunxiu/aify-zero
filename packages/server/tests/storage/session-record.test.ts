@@ -27,7 +27,7 @@ import {
 import type { TurnRecord } from "@workspace/agent/store";
 import { closeDb, createDb, migrateDb, turn_table } from "@workspace/db";
 import type { Database } from "@workspace/db";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { SQLiteStore } from "../../src/storage/sqlite-store.js";
@@ -1132,5 +1132,169 @@ describe("the session record", () => {
       ],
     });
     expect(actions[0]).toMatchObject({ turnId: "t1", stepId: "s1" });
+  });
+
+  test("claimSteeringTurns leaves streaming turn untouched when nothing is claimed, links multi-item chains, and matches rebuildTurns", async () => {
+    const session = "session-steer-multi";
+    await store.saveSession({
+      id: session,
+      title: "steer multi",
+      metadata: {},
+      projectId: null,
+    });
+
+    const streamingTurn: AgentTurn<AgentToolSet> = {
+      ...assistantTurn("a-live", [assistantStep("s-live", { text: "step" })]),
+      status: "streaming",
+    };
+    await store.beginTurn({
+      turn: {
+        id: "a-live",
+        sessionId: session,
+        type: "assistant",
+        metadata: {},
+        parentId: null,
+        runId: "run-m",
+        createdAt: new Date(1),
+        content: { ...streamingTurn, content: [] },
+      },
+    });
+    await store.saveStep({
+      stepId: "s-live",
+      turnId: "a-live",
+      sessionId: session,
+      seq: 0,
+      streamId: "run-m",
+      type: "assistant",
+      status: "done",
+      content: streamingTurn.content[0]!,
+      createdAt: new Date(2),
+      updatedAt: new Date(2),
+    });
+
+    // Empty claim on a streaming turn must keep it streaming.
+    const emptyClaim = await store.claimSteeringTurns({
+      sessionId: session,
+      assistantTurn: streamingTurn,
+      streamId: "run-m",
+      messageIds: ["missing-inbox-id"],
+      settledAt: 3,
+    });
+    expect(emptyClaim).toStrictEqual([]);
+    const beforeClaim = await store.getBranchTurns(session);
+    expect(beforeClaim[0]?.status).toBe("streaming");
+
+    const first = await store.insertInboxItem({
+      sessionId: session,
+      kind: "user-message",
+      dedupeKey: "steer-m-1",
+      deliverAt: "step-boundary",
+      content: userTurn("u-m1", "first steer"),
+      payload: { model: { providerId: "p", modelId: "m" } },
+    });
+    const second = await store.insertInboxItem({
+      sessionId: session,
+      kind: "user-message",
+      dedupeKey: "steer-m-2",
+      deliverAt: "step-boundary",
+      content: userTurn("u-m2", "second steer"),
+      payload: { model: { providerId: "p", modelId: "m" } },
+    });
+
+    await store.claimSteeringTurns({
+      sessionId: session,
+      assistantTurn: streamingTurn,
+      streamId: "run-m",
+      messageIds: [second.id, first.id],
+      settledAt: 5,
+    });
+
+    const branch = await store.getBranchTurns(session);
+    const rebuilt = await store.rebuildTurns(session);
+    expect(
+      branch.map((turn) => [turn.id, turn.parentId, turn.status])
+    ).toStrictEqual([
+      ["a-live", null, "done"],
+      ["u-m1", "a-live", "done"],
+      ["u-m2", "u-m1", "done"],
+    ]);
+    expect(
+      rebuilt.map((turn) => [turn.id, turn.parentId, turn.status])
+    ).toStrictEqual([
+      ["a-live", null, "done"],
+      ["u-m1", "a-live", "done"],
+      ["u-m2", "u-m1", "done"],
+    ]);
+    const events = await store.listSessionEvents({ sessionId: session });
+    expect(
+      events.filter(
+        (event) =>
+          event.type === "action" &&
+          (event.payload as { kind?: string }).kind === "steer"
+      )
+    ).toHaveLength(2);
+  });
+
+  test("recomputes accurate summary when saveTurn rewrites an existing turn with null summary", async () => {
+    const session = "session-null-summary";
+    await store.saveSession({
+      id: session,
+      title: "null summary",
+      metadata: {},
+      projectId: null,
+    });
+    const turnContent = assistantTurn("a-null", [
+      assistantStep("s-null-0", { text: "hello" }),
+      assistantStep("s-null-1", { text: "world" }),
+    ]);
+    await store.saveTurn(
+      {
+        id: "a-null",
+        sessionId: session,
+        type: "assistant",
+        metadata: {},
+        parentId: null,
+        createdAt: new Date(1),
+        content: turnContent,
+      },
+      { head: true }
+    );
+
+    await db
+      .update(turn_table)
+      .set({ summary: null })
+      .where(eq(turn_table.sessionId, session));
+
+    await store.saveTurn({
+      id: "a-null",
+      sessionId: session,
+      type: "assistant",
+      metadata: {},
+      parentId: null,
+      createdAt: new Date(1),
+      content: turnContent,
+    });
+
+    const [entry] = await store.listTurnSummaries(session);
+    expect(entry?.summary).toStrictEqual(summarizeTurn(turnContent));
+  });
+
+  test("targets idx_event_page for per-turn stepSeq lookups", async () => {
+    const plan = await db.all<{ detail: string }>(sql`
+      EXPLAIN QUERY PLAN
+      SELECT * FROM session_event
+      WHERE session_id = 's-eqp'
+        AND turn_id = 't-eqp'
+        AND type = 'step.settle'
+        AND step_seq IN (1, 5)
+    `);
+
+    expect(
+      plan.some((row) =>
+        row.detail.includes(
+          "idx_event_page (session_id=? AND turn_id=? AND step_seq=?)"
+        )
+      )
+    ).toBeTruthy();
   });
 });

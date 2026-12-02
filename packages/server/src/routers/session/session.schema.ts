@@ -13,16 +13,26 @@ export const listSessionTurnsSchema = z.object({
 export const listSessionTranscriptSchema = z.object({
   sessionId: z.string(),
   beforeTurnId: z.string().optional(),
-  limit: z.number().int().min(1).max(MAX_TRANSCRIPT_PAGE_SIZE).optional(),
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_TRANSCRIPT_PAGE_SIZE)
+    .optional(),
 });
 
 export const listTurnStepsSchema = z
   .object({
     sessionId: z.string(),
     turnId: z.string(),
-    beforeStepSeq: z.number().int().min(0).optional(),
-    afterStepSeq: z.number().int().min(0).optional(),
-    limit: z.number().int().min(1).max(MAX_TURN_STEP_PAGE_SIZE).optional(),
+    beforeStepSeq: z.coerce.number().int().min(0).optional(),
+    afterStepSeq: z.coerce.number().int().min(0).optional(),
+    limit: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(MAX_TURN_STEP_PAGE_SIZE)
+      .optional(),
   })
   .refine(
     (value) =>

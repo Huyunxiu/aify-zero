@@ -82,7 +82,7 @@ export class SQLiteStore
     this.#turns = new TurnStore(db);
     this.#branch = new TurnBranch(db);
     this.#steps = new StepStore(db, {
-      resolveForkOwner: (sessionId, turnId) =>
+      resolveTurnOwner: (sessionId, turnId) =>
         this.#branch.findTurnOwnerSessionId(sessionId, turnId),
     });
     this.#events = new SessionEventStore(db);
