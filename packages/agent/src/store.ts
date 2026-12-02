@@ -1,9 +1,11 @@
 export type * from "./storage";
 export {
+  compactDetail,
   hydrateTurn,
   toStepRows,
   toTurnRow,
   turnDetailOf,
+  visibleStepsForTurn,
 } from "./storage/turn-record";
 export {
   INTERRUPTED_TURN_ERROR,

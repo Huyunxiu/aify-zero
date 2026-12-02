@@ -109,7 +109,7 @@ class FakeInbox {
     return Promise.resolve([]);
   }
 
-  applySteeringSteps(): Promise<never[]> {
+  claimSteeringTurns(): Promise<never[]> {
     return Promise.resolve([]);
   }
 }

@@ -1,3 +1,4 @@
+import { emptyTurnSummary } from "@workspace/agent-client";
 import type {
   AgentStep,
   AgentTurn,
@@ -77,8 +78,8 @@ export function toTurnRow(turn: TurnWrite): TurnRow {
     status: turn.content.status,
     detail: turnDetailOf(turn.content),
     runId: turn.runId ?? null,
-    // The store derives the summary from this turn's own events, not here.
-    summary: null,
+    // The store updates the summary incrementally as steps settle.
+    summary: emptyTurnSummary(),
     completedAt:
       turn.content.completedAt === undefined
         ? null
@@ -124,6 +125,21 @@ export function toStepRows({
 export type { RecordedStep };
 
 /**
+ * Filter out steps of the active streaming run so a reader does not render them twice.
+ *
+ * Steps of earlier runs stay so reloads keep previously settled output.
+ */
+export function visibleStepsForTurn<T extends RecordedStep>(
+  status: TurnTableRow["status"],
+  steps: readonly T[],
+  activeStreamId?: string
+): readonly T[] {
+  return status === "streaming" && activeStreamId !== undefined
+    ? steps.filter((step) => step.runId !== activeStreamId)
+    : steps;
+}
+
+/**
  * Build one turn's content from its row and its recorded steps.
  *
  * A streaming turn hides the steps of the active run: the client rebuilds those
@@ -139,10 +155,7 @@ export function hydrateTurn(
   steps: readonly RecordedStep[],
   activeStreamId?: string
 ): TurnRecord {
-  const visibleSteps =
-    row.status === "streaming" && activeStreamId !== undefined
-      ? steps.filter((step) => step.runId !== activeStreamId)
-      : steps;
+  const visibleSteps = visibleStepsForTurn(row.status, steps, activeStreamId);
 
   const content = {
     id: row.turnId,
@@ -182,7 +195,7 @@ export function hydrateTurn(
  * null; an in-memory `AgentTurn` expects the field to be absent, so the read
  * removes them.
  */
-function compactDetail(detail: unknown): TurnDetail {
+export function compactDetail(detail: unknown): TurnDetail {
   if (detail === null || typeof detail !== "object") {
     return {};
   }

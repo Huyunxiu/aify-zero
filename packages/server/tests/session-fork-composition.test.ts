@@ -3,7 +3,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { createAgentRunner } from "@workspace/agent";
-import type { AgentRunnerStore } from "@workspace/agent";
+import type { AgentRunnerStore, AgentToolSet } from "@workspace/agent";
+import { unrecordedRequestOf } from "@workspace/agent-client";
+import type { AgentAssistantStep, AgentTurn } from "@workspace/agent-client";
 import { closeDb, createDb, migrateDb, turn_table } from "@workspace/db";
 import type { Database } from "@workspace/db";
 import { eq } from "drizzle-orm";
@@ -99,5 +101,128 @@ describe("fork through the runner and the real store", () => {
     expect(summaries.map((entry) => entry.id)).toStrictEqual(["cu1", "ca1"]);
     const part = branch.at(-1)?.content.content[0]?.content[0];
     expect(part?.type === "text" ? part.text : undefined).toBe("hi there");
+  });
+
+  test("enforces pending subagent fork guard from SQLite summary and unblocks after steering notice", async () => {
+    const sourceId = "compose-subagent-source";
+    await store.saveSession({
+      id: sourceId,
+      title: "subagent guard",
+      metadata: {},
+      projectId: null,
+    });
+
+    const subagentStartStep: AgentAssistantStep<AgentToolSet> = {
+      id: "cs-sub",
+      type: "assistant",
+      createdAt: 2,
+      completedAt: 3,
+      status: "done",
+      request: unrecordedRequestOf("test-model"),
+      content: [
+        {
+          type: "tool-create-subagent",
+          toolCallId: "tc-sub-compose",
+          rawInput: "{}",
+          state: "output-available",
+          input: {
+            subagent_type: "research",
+            description: "Inspect module",
+            prompt: "inspect",
+          },
+          output: {
+            output: "started",
+            code: "ok",
+            metadata: {
+              status: "started",
+              name: "AGENT-1",
+              sessionId: "sub-compose-1",
+            },
+          },
+        },
+      ],
+    } as AgentAssistantStep<AgentToolSet>;
+
+    await store.saveTurn(
+      {
+        id: "ca-sub",
+        sessionId: sourceId,
+        type: "assistant",
+        metadata: {},
+        parentId: null,
+        createdAt: new Date(2),
+        content: assistantTurn("ca-sub", [
+          subagentStartStep,
+          assistantStep("cs-reply", { text: "waiting on worker" }),
+        ]),
+      },
+      { head: true }
+    );
+
+    const runner = createAgentRunner({
+      store: store as unknown as AgentRunnerStore,
+      resolveHost: () => Promise.reject(new Error("a fork starts no run")),
+    });
+
+    await expect(runner.fork(sourceId, "ca-sub")).rejects.toMatchObject({
+      code: "FORK_WOULD_CUT_PENDING_WORK",
+    });
+
+    // Claim a mid-run subagent completion notice via claimSteeringTurns and settle follow-up turn.
+    const notice = await store.insertInboxItem({
+      sessionId: sourceId,
+      kind: "subagent-settled",
+      dedupeKey: "subagent-settled:sub-compose-1",
+      deliverAt: "step-boundary",
+      content: {
+        ...userTurn("cu-notice", "subagent completed"),
+        content: [
+          {
+            id: "cu-notice-step",
+            type: "user",
+            source: "subagent-settled",
+            createdAt: 4,
+            status: "done",
+            content: [
+              { type: "text", text: "subagent completed", createdAt: 4 },
+            ],
+          },
+        ],
+      },
+      payload: { model: { providerId: "p", modelId: "m" } },
+    });
+    await store.claimSteeringTurns({
+      sessionId: sourceId,
+      assistantTurn: {
+        ...assistantTurn("ca-sub", [
+          subagentStartStep,
+          assistantStep("cs-reply", { text: "waiting on worker" }),
+        ]),
+        status: "streaming",
+      } as AgentTurn<AgentToolSet>,
+      streamId: "run-compose",
+      messageIds: [notice.id],
+      settledAt: 5,
+    });
+    await store.saveTurn(
+      {
+        id: "ca-after-notice",
+        sessionId: sourceId,
+        type: "assistant",
+        metadata: {},
+        parentId: "cu-notice",
+        createdAt: new Date(6),
+        content: assistantTurn("ca-after-notice", [
+          assistantStep("cs-final", { text: "worker report summarized" }),
+        ]),
+      },
+      { head: true }
+    );
+
+    const { sessionId } = await runner.fork(sourceId, "ca-after-notice");
+    await expect(store.getSessionById(sessionId)).resolves.toMatchObject({
+      activeHeadId: "ca-after-notice",
+      forkedFromSessionId: sourceId,
+    });
   });
 });

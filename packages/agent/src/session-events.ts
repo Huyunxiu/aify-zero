@@ -30,6 +30,8 @@ type RunRecord<TOOLS extends ToolSet> = {
   turns?: readonly AgentUserTurn[];
   /** The sequence number of this run's `run.start`; a reconnect replays it before the events. */
   startSeq: number;
+  /** Index in `events` where a cursorless late subscriber starts replay. */
+  replayStartIndex: number;
   events: { seq: number; event: AgentStreamEvent<TOOLS> }[];
   done: boolean;
   failure?: string;
@@ -99,6 +101,7 @@ class SessionEventChannel<TOOLS extends ToolSet> {
     this.#run = {
       done: false,
       events: [],
+      replayStartIndex: 0,
       startSeq: seq,
       streamId,
       token,
@@ -117,13 +120,16 @@ class SessionEventChannel<TOOLS extends ToolSet> {
     }
 
     if (event.type === "turn.start") {
-      // A new turn replaces what the same run buffered before it, so a replay
-      // never shows half of an old turn.
-      run.events.length = 0;
+      // Fresh cursorless subscribers already read settled turns from DB, while
+      // reconnecting cursor subscribers still need earlier split events.
+      run.replayStartIndex = run.events.length;
     }
 
     const seq = this.#next();
     run.events.push({ event, seq });
+    if (event.type === "turn.finish" || event.type === "turn.steer") {
+      run.replayStartIndex = run.events.length;
+    }
     this.#broadcast({ event, seq, streamId: run.streamId, type: "run.event" });
   }
 
@@ -174,19 +180,21 @@ class SessionEventChannel<TOOLS extends ToolSet> {
         // Where the replay starts. `ready` reports this lower bound, and every
         // event sent after it has a higher sequence number, so a reader that
         // keeps it as its cursor neither repeats nor skips one.
-        const after =
-          since?.epoch === this.epoch
-            ? since.seq
-            : live === undefined
-              ? this.#seq
-              : live.startSeq - 1;
+        const hasCursor = since?.epoch === this.epoch;
+        const after = hasCursor
+          ? since.seq
+          : live === undefined
+            ? this.#seq
+            : live.startSeq - 1;
 
         controller.enqueue({ epoch: this.epoch, seq: after, type: "ready" });
 
         if (live) {
           controller.enqueue(this.#runStart(live));
 
-          for (const buffered of live.events) {
+          const startIndex = hasCursor ? 0 : live.replayStartIndex;
+          for (let index = startIndex; index < live.events.length; index += 1) {
+            const buffered = live.events[index]!;
             if (buffered.seq > after) {
               controller.enqueue({
                 event: buffered.event,

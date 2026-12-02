@@ -6,7 +6,7 @@ import { AgentTurnAssembler } from "../src/agent-turn-assembler.js";
 import type {
   AgentAssistantStep,
   AgentAssistantTurn,
-  AgentSteeringStep,
+  AgentUserTurn,
 } from "../src/types.js";
 
 const assistantStep: AgentAssistantStep<ToolSet> = {
@@ -85,17 +85,26 @@ describe("AgentTurnAssembler#settle", () => {
   });
 });
 
-const steeringStep: AgentSteeringStep = {
-  id: "steer-1",
-  type: "steering",
+const steeringTurn: AgentUserTurn = {
+  id: "steer-turn-1",
+  type: "user",
   createdAt: 5,
   completedAt: 5,
   status: "done",
-  content: [{ type: "text", text: "Try the other path.", createdAt: 5 }],
+  content: [
+    {
+      id: "steer-step-1",
+      type: "user",
+      createdAt: 5,
+      completedAt: 5,
+      status: "done",
+      content: [{ type: "text", text: "Try the other path.", createdAt: 5 }],
+    },
+  ],
 };
 
 describe("AgentTurnAssembler#turn.steer", () => {
-  test("appends a steering step to the running assistant turn", async () => {
+  test("inserts a top-level user turn without marking it as dirty", async () => {
     const assembler = new AgentTurnAssembler<ToolSet>({ turns: [] });
 
     await assembler.push({
@@ -106,58 +115,45 @@ describe("AgentTurnAssembler#turn.steer", () => {
     });
     await assembler.push({
       type: "turn.steer",
-      turnId: "turn-1",
-      step: steeringStep,
-      createdAt: 2,
+      turnId: "steer-turn-1",
+      inboxItemId: "inbox-1",
+      turn: steeringTurn,
+      createdAt: 5,
     });
 
-    const turn = assembler.turns.find((candidate) => candidate.id === "turn-1");
-
-    expect(turn?.content.map((step) => step.id)).toStrictEqual(["steer-1"]);
-    expect(assembler.getStep("steer-1")?.type).toBe("steering");
-    expect(assembler.changedTurns.map((changed) => changed.id)).toContain(
-      "turn-1"
+    const turn = assembler.turns.find(
+      (candidate) => candidate.id === "steer-turn-1"
     );
+
+    expect(turn?.type).toBe("user");
+    expect(assembler.getStep("steer-step-1")?.type).toBe("user");
+    expect(assembler.changedTurns.map((changed) => changed.id)).not.toContain(
+      "steer-turn-1"
+    );
+    expect(assembler.changedSteps).toStrictEqual([]);
   });
 
-  test("does not append the same step twice when the stream is replayed", async () => {
-    const assembler = new AgentTurnAssembler<ToolSet>({ turns: [] });
-
-    await assembler.push({
-      type: "turn.start",
-      turnId: "turn-1",
-      turnType: "assistant",
-      createdAt: 1,
-    });
-    await assembler.push({
-      type: "turn.steer",
-      turnId: "turn-1",
-      step: steeringStep,
-      createdAt: 2,
-    });
-    await assembler.push({
-      type: "turn.steer",
-      turnId: "turn-1",
-      step: steeringStep,
-      createdAt: 3,
-    });
-
-    const turn = assembler.turns.find((candidate) => candidate.id === "turn-1");
-
-    expect(turn?.content).toHaveLength(1);
-  });
-
-  test("ignores a steering step for an unknown turn", async () => {
+  test("does not insert the same steering turn twice when the stream is replayed", async () => {
     const assembler = new AgentTurnAssembler<ToolSet>({ turns: [] });
 
     await assembler.push({
       type: "turn.steer",
-      turnId: "missing",
-      step: steeringStep,
-      createdAt: 2,
+      turnId: "steer-turn-1",
+      inboxItemId: "inbox-1",
+      turn: steeringTurn,
+      createdAt: 5,
+    });
+    await assembler.push({
+      type: "turn.steer",
+      turnId: "steer-turn-1",
+      inboxItemId: "inbox-1",
+      turn: steeringTurn,
+      createdAt: 6,
     });
 
-    expect(assembler.getStep("steer-1")).toBeUndefined();
+    expect(
+      assembler.turns.filter((candidate) => candidate.id === "steer-turn-1")
+    ).toHaveLength(1);
   });
 });
 

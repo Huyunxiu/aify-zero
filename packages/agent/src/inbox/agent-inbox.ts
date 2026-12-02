@@ -1,18 +1,18 @@
 import type {
-  AgentSteeringStep,
+  AgentTurn,
   EnqueueInboxInput,
   InboxItem,
 } from "@workspace/agent-client";
 
-import type { AgentStore } from "../storage";
+import type { AgentStore, ClaimedSteeringTurn } from "../storage";
+import type { AgentToolSet } from "../types";
 
-export type ApplySteeringInput = {
+export type ClaimSteeringInput = {
   sessionId: string;
-  turnId: string;
-  /** 当前运行的 id：写进 step 行，读取时用来隐藏尚未结束的 step。 */
+  assistantTurn: AgentTurn<AgentToolSet>;
   streamId: string;
-  /** 本次准备领取的待办项 id；只有仍然存在的行会被写入。 */
   messageIds: string[];
+  settledAt: number;
 };
 
 /**
@@ -52,12 +52,14 @@ export class AgentInbox {
   }
 
   /**
-   * 原子领取 step-boundary 的待办项，并把它们写成当前 assistant turn 的
-   * steering step。
+   * Atomically claim step-boundary inbox items, settle the running assistant
+   * turn, and persist each item as a separate user turn.
    *
-   * 返回真正领取到的 step；空数组表示这些项已被取消或被另一个调用者领走。
+   * Returns an empty array when all candidate items were canceled or claimed.
    */
-  applySteeringSteps(input: ApplySteeringInput): Promise<AgentSteeringStep[]> {
-    return this.#store.applySteeringSteps(input);
+  claimSteeringTurns(
+    input: ClaimSteeringInput
+  ): Promise<ClaimedSteeringTurn[]> {
+    return this.#store.claimSteeringTurns(input);
   }
 }

@@ -371,14 +371,24 @@ export const turn_table = sqliteTable(
      */
     runId: text("run_id"),
     /**
-     * The turn list's short form: the user text and the answer's text parts.
+     * The lightweight index of one turn for the first screen of a transcript.
      *
-     * It is a read model of this turn's own steps. Its shape mirrors
-     * `TurnSummary` in `@workspace/agent-client`; change both together.
+     * Its shape mirrors `TurnSummary` in `@workspace/agent-client`; change both together.
      */
     summary: text("summary", { mode: "json" }).$type<{
-      userText: string;
-      answerParts: string[];
+      stepCount: number;
+      hasChain: boolean;
+      toolCount: number;
+      failedToolCount: number;
+      awaitingApprovalCount: number;
+      changedFiles: string[];
+      textPartCount: number;
+      chainPartCount: number;
+      answerStepSeq?: number;
+      subagentStepSeqs: number[];
+      pendingStepSeqs: number[];
+      startedSubagentIds: string[];
+      startedJobIds: string[];
     }>(),
     completedAt: integer("completed_at", { mode: "timestamp_ms" }),
     createdAt: integer("created_at", { mode: "timestamp_ms" })

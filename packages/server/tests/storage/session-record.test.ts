@@ -14,18 +14,20 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import type { AgentToolSet } from "@workspace/agent";
-import type { AgentStep, AgentTurn } from "@workspace/agent-client";
+import type {
+  AgentAssistantStep,
+  AgentStep,
+  AgentTurn,
+} from "@workspace/agent-client";
 import {
   STEP_EVENT_LIMIT,
   summarizeTurn,
-  TURN_SUMMARY_PART_LIMIT,
-  TURN_SUMMARY_TEXT_LIMIT,
   unrecordedRequestOf,
 } from "@workspace/agent-client";
 import type { TurnRecord } from "@workspace/agent/store";
 import { closeDb, createDb, migrateDb, turn_table } from "@workspace/db";
 import type { Database } from "@workspace/db";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { SQLiteStore } from "../../src/storage/sqlite-store.js";
@@ -100,11 +102,13 @@ describe("the session record", () => {
   });
 
   /** One user turn and one settled assistant turn, as a run writes them. */
-  async function writeRun(): Promise<{ user: TurnRecord; answer: TurnRecord }> {
+  async function writeRun(
+    sessionId = SESSION
+  ): Promise<{ user: TurnRecord; answer: TurnRecord }> {
     await store.saveTurn(
       {
         id: "u1",
-        sessionId: SESSION,
+        sessionId,
         type: "user",
         metadata: {},
         parentId: null,
@@ -118,7 +122,7 @@ describe("the session record", () => {
     await store.beginTurn({
       turn: {
         id: "a1",
-        sessionId: SESSION,
+        sessionId,
         type: "assistant",
         parentId: "u1",
         runId: "run-1",
@@ -137,7 +141,7 @@ describe("the session record", () => {
     await store.saveStep({
       stepId: "s1",
       turnId: "a1",
-      sessionId: SESSION,
+      sessionId,
       seq: 0,
       streamId: "run-1",
       type: "assistant",
@@ -152,9 +156,9 @@ describe("the session record", () => {
       status: "done",
       completedAt: 4,
     } as AgentTurn;
-    await store.updateTurn(SESSION, "a1", settled);
+    await store.updateTurn(sessionId, "a1", settled);
 
-    const branch = await store.getBranchTurns(SESSION);
+    const branch = await store.getBranchTurns(sessionId);
     const user = branch.find((turn) => turn.id === "u1");
     const answer = branch.find((turn) => turn.id === "a1");
     if (!user || !answer) {
@@ -165,12 +169,19 @@ describe("the session record", () => {
   }
 
   test("rebuilds every turn of a run after the rows are gone", async () => {
-    const { user, answer } = await writeRun();
+    const rebuildSession = "session-rebuild";
+    await store.saveSession({
+      id: rebuildSession,
+      title: "rebuild",
+      metadata: {},
+      projectId: null,
+    });
+    const { user, answer } = await writeRun(rebuildSession);
 
     // The rows are a read model. Delete them: only the record remains.
-    await db.delete(turn_table).where(eq(turn_table.sessionId, SESSION));
+    await db.delete(turn_table).where(eq(turn_table.sessionId, rebuildSession));
 
-    const rebuilt = await store.rebuildTurns(SESSION);
+    const rebuilt = await store.rebuildTurns(rebuildSession);
 
     expect(rebuilt.map(comparable)).toStrictEqual(
       [user, answer].map(comparable)
@@ -185,7 +196,7 @@ describe("the session record", () => {
     }
   });
 
-  test("cuts the summary to what the first screen needs", async () => {
+  test("updates the summary incrementally across new steps and step rewrites", async () => {
     const session = "session-summary";
     await store.saveSession({
       id: session,
@@ -193,29 +204,125 @@ describe("the session record", () => {
       metadata: {},
       projectId: null,
     });
-    const long = "x".repeat(TURN_SUMMARY_TEXT_LIMIT + 100);
-    const steps = Array.from({ length: TURN_SUMMARY_PART_LIMIT + 2 }, (_, i) =>
-      assistantStep(`s${i}`, { text: `${i}:${long}` })
-    );
-    await store.saveTurn(
-      {
+    await store.beginTurn({
+      turn: {
         id: "a-summary",
         sessionId: session,
         type: "assistant",
         metadata: {},
         parentId: null,
+        runId: "run-1",
         createdAt: new Date(1),
-        content: assistantTurn("a-summary", steps),
+        content: assistantTurn("a-summary", []),
       },
-      { head: true }
+    });
+
+    const pendingStep: AgentAssistantStep<AgentToolSet> = {
+      id: "s-0",
+      type: "assistant",
+      createdAt: 2,
+      completedAt: 2,
+      status: "wait_review",
+      request: unrecordedRequestOf("m"),
+      content: [
+        {
+          type: "tool-edit-file",
+          toolCallId: "tc-1",
+          rawInput: "{}",
+          state: "approval-requested",
+          input: {
+            path: "src/index.ts",
+            edits: [{ oldText: "a", newText: "b" }],
+          },
+          approval: { id: "apr-1", createdAt: 2 },
+        },
+      ],
+    };
+    await store.saveStep({
+      stepId: "s-0",
+      turnId: "a-summary",
+      sessionId: session,
+      seq: 0,
+      streamId: "run-1",
+      type: "assistant",
+      status: "wait_review",
+      content: pendingStep,
+      createdAt: new Date(2),
+      updatedAt: new Date(2),
+    });
+
+    let [entry] = await store.listTurnSummaries(session);
+    expect(entry?.summary).toStrictEqual({
+      stepCount: 1,
+      hasChain: true,
+      toolCount: 1,
+      failedToolCount: 0,
+      awaitingApprovalCount: 1,
+      changedFiles: ["src/index.ts"],
+      textPartCount: 0,
+      chainPartCount: 1,
+      subagentStepSeqs: [],
+      pendingStepSeqs: [0],
+      startedSubagentIds: [],
+      startedJobIds: [],
+    });
+
+    const resolvedStep: AgentAssistantStep<AgentToolSet> = {
+      id: "s-0",
+      type: "assistant",
+      createdAt: 2,
+      completedAt: 3,
+      status: "done",
+      request: unrecordedRequestOf("m"),
+      content: [
+        {
+          type: "tool-edit-file",
+          toolCallId: "tc-1",
+          rawInput: "{}",
+          state: "output-available",
+          input: {
+            path: "src/index.ts",
+            edits: [{ oldText: "a", newText: "b" }],
+          },
+          output: { output: "ok", code: "ok" },
+          approval: {
+            id: "apr-1",
+            approved: true,
+            createdAt: 2,
+            approvedAt: 3,
+          },
+        },
+      ],
+    };
+    const answerStep = assistantStep("s-1", { text: "Updated src/index.ts." });
+
+    await store.updateTurn(
+      session,
+      "a-summary",
+      {
+        ...assistantTurn("a-summary", [resolvedStep, answerStep]),
+        status: "done",
+        completedAt: 4,
+      } as AgentTurn<AgentToolSet>,
+      { stepIds: new Set(["s-0", "s-1"]) }
     );
 
-    const [entry] = await store.listTurnSummaries(session);
-
-    expect(entry?.summary?.answerParts).toHaveLength(TURN_SUMMARY_PART_LIMIT);
-    expect(entry?.summary?.answerParts[0]).toHaveLength(
-      TURN_SUMMARY_TEXT_LIMIT
-    );
+    [entry] = await store.listTurnSummaries(session);
+    expect(entry?.summary).toStrictEqual({
+      stepCount: 2,
+      hasChain: true,
+      toolCount: 1,
+      failedToolCount: 0,
+      awaitingApprovalCount: 0,
+      changedFiles: ["src/index.ts"],
+      textPartCount: 1,
+      chainPartCount: 1,
+      answerStepSeq: 1,
+      subagentStepSeqs: [],
+      pendingStepSeqs: [],
+      startedSubagentIds: [],
+      startedJobIds: [],
+    });
   });
 
   test("records one settlement for the same ending", async () => {
@@ -387,11 +494,11 @@ describe("the session record", () => {
     const summaries = await store.listTurnSummaries(SESSION);
 
     expect(summaries.map((entry) => entry.id)).toStrictEqual(["u1", "a1"]);
-    expect(summaries.map((entry) => entry.summary?.userText)).toStrictEqual([
-      "hello",
-      "",
+    expect(summaries.map((entry) => entry.summary?.stepCount)).toStrictEqual([
+      1, 1,
     ]);
-    expect(summaries.at(-1)?.summary?.answerParts).toStrictEqual(["hi there"]);
+    expect(summaries.at(-1)?.summary?.hasChain).toBeFalsy();
+    expect(summaries.at(-1)?.summary?.answerStepSeq).toBe(0);
   });
 
   test("joins the pages of a step chain into the whole chain", async () => {
@@ -418,26 +525,44 @@ describe("the session record", () => {
       { head: true }
     );
 
-    const first = await store.listTurnSteps({
+    const latest = await store.listTurnSteps({
       sessionId: session,
       turnId: "a-page",
       limit: 2,
     });
-    const second = await store.listTurnSteps({
+    const older = await store.listTurnSteps({
       sessionId: session,
       turnId: "a-page",
-      afterStepSeq: 1,
+      beforeStepSeq: latest.nextBeforeStepSeq,
+      limit: 2,
+    });
+    const forward = await store.listTurnSteps({
+      sessionId: session,
+      turnId: "a-page",
+      afterStepSeq: 0,
       limit: 2,
     });
     const whole = await store.getTurnRecord(session, "a-page");
 
-    expect(first.steps.map((step) => step.id)).toStrictEqual(["p0", "p1"]);
-    expect(first.hasMore).toBeTruthy();
-    expect(second.steps.map((step) => step.id)).toStrictEqual(["p2"]);
-    expect(second.hasMore).toBeFalsy();
-    expect([...first.steps, ...second.steps]).toStrictEqual(
-      whole?.content.content
-    );
+    expect({
+      latestIds: latest.steps.map((entry) => entry.step.id),
+      latestHasMore: latest.hasMore,
+      latestNextBefore: latest.nextBeforeStepSeq,
+      olderIds: older.steps.map((entry) => entry.step.id),
+      olderHasMore: older.hasMore,
+      olderNextBefore: older.nextBeforeStepSeq,
+      forwardIds: forward.steps.map((entry) => entry.step.id),
+      joined: [...older.steps, ...latest.steps].map((entry) => entry.step),
+    }).toStrictEqual({
+      latestIds: ["p1", "p2"],
+      latestHasMore: true,
+      latestNextBefore: 1,
+      olderIds: ["p0"],
+      olderHasMore: false,
+      olderNextBefore: undefined,
+      forwardIds: ["p1", "p2"],
+      joined: whole?.content.content,
+    });
   });
 
   test("skips an unknown key inside a known payload", async () => {
@@ -536,61 +661,122 @@ describe("the session record", () => {
       metadata: {},
       projectId: null,
     });
-    await store.saveTurn(
-      {
+    const firstTurn: AgentTurn<AgentToolSet> = {
+      ...assistantTurn("a-steer", [
+        assistantStep("s-early", { text: "early" }),
+      ]),
+      status: "streaming",
+    };
+    await store.beginTurn({
+      turn: {
         id: "a-steer",
         sessionId: session,
         type: "assistant",
         metadata: {},
         parentId: null,
+        runId: "run-1",
         createdAt: new Date(1),
-        content: assistantTurn("a-steer", []),
+        content: { ...firstTurn, content: [] },
       },
-      { head: true }
-    );
-    const item = await store.insertInboxItem({
-      sessionId: session,
-      kind: "user-message",
-      dedupeKey: "steer-1",
-      deliverAt: "step-boundary",
-      content: userTurn("steer-1", "look here"),
-      payload: { model: { providerId: "p", modelId: "m" } },
     });
-    await store.applySteeringSteps({
-      sessionId: session,
-      turnId: "a-steer",
-      streamId: "run-1",
-      messageIds: [item.id],
-    });
-    // The step settles with content index 0 too; its position must still be free.
     await store.saveStep({
-      stepId: "s-late",
+      stepId: "s-early",
       turnId: "a-steer",
       sessionId: session,
       seq: 0,
       streamId: "run-1",
       type: "assistant",
       status: "done",
-      content: assistantStep("s-late", { text: "late" }),
-      createdAt: new Date(5),
-      updatedAt: new Date(5),
+      content: firstTurn.content[0]!,
+      createdAt: new Date(2),
+      updatedAt: new Date(2),
     });
 
-    const first = await store.listTurnSteps({
+    const item = await store.insertInboxItem({
       sessionId: session,
-      turnId: "a-steer",
-      limit: 1,
+      kind: "user-message",
+      dedupeKey: "steer-1",
+      deliverAt: "step-boundary",
+      content: userTurn("u-steer-1", "look here"),
+      payload: { model: { providerId: "p", modelId: "m" } },
     });
-    const rest = await store.listTurnSteps({
+    const claimed = await store.claimSteeringTurns({
       sessionId: session,
-      turnId: "a-steer",
-      afterStepSeq: 0,
-      limit: 10,
+      assistantTurn: firstTurn,
+      streamId: "run-1",
+      messageIds: [item.id],
+      settledAt: 5,
     });
 
-    expect(first.steps).toHaveLength(1);
-    expect(first.hasMore).toBeTruthy();
-    expect(rest.steps.map((step) => step.id)).toStrictEqual(["s-late"]);
+    expect(claimed.map((entry) => entry.turn.id)).toStrictEqual(["u-steer-1"]);
+
+    // A second claim on the same canceled/claimed id returns empty and leaves turns intact.
+    await expect(
+      store.claimSteeringTurns({
+        sessionId: session,
+        assistantTurn: firstTurn,
+        streamId: "run-1",
+        messageIds: [item.id],
+        settledAt: 6,
+      })
+    ).resolves.toStrictEqual([]);
+
+    const branch = await store.getBranchTurns(session);
+    expect(
+      branch.map((turn) => [turn.id, turn.parentId, turn.status])
+    ).toStrictEqual([
+      ["a-steer", null, "done"],
+      ["u-steer-1", "a-steer", "done"],
+    ]);
+    expect(branch[1]?.metadata).toStrictEqual({
+      steering: true,
+    });
+
+    // Mid-run completion notice carries noticeRef and does not set steering: true.
+    const noticeItem = await store.insertInboxItem({
+      sessionId: session,
+      kind: "subagent-settled",
+      dedupeKey: "subagent-settled:sub-1",
+      deliverAt: "step-boundary",
+      content: {
+        ...userTurn("u-notice-1", "subagent done"),
+        content: [
+          {
+            id: "u-notice-1-step",
+            type: "user",
+            source: "subagent-settled",
+            createdAt: 7,
+            status: "done",
+            content: [{ type: "text", text: "subagent done", createdAt: 7 }],
+          },
+        ],
+      },
+      payload: { model: { providerId: "p", modelId: "m" } },
+    });
+    await store.beginTurn({
+      turn: {
+        id: "a-steer-2",
+        sessionId: session,
+        type: "assistant",
+        metadata: {},
+        parentId: "u-steer-1",
+        runId: "run-1",
+        createdAt: new Date(6),
+        content: { ...assistantTurn("a-steer-2", []), status: "streaming" },
+      },
+    });
+    await store.claimSteeringTurns({
+      sessionId: session,
+      assistantTurn: { ...assistantTurn("a-steer-2", []), status: "streaming" },
+      streamId: "run-1",
+      messageIds: [noticeItem.id],
+      settledAt: 8,
+    });
+    const afterNotice = await store.getBranchTurns(session);
+    expect(afterNotice.at(-1)).toMatchObject({
+      id: "u-notice-1",
+      metadata: { noticeRef: "subagent-settled:sub-1" },
+    });
   });
 
   test("accepts a burst of denials on one step", async () => {
@@ -636,7 +822,9 @@ describe("the session record", () => {
       sessionId: session,
       turnId: "a-burst",
     });
-    expect(chain.steps.map((entry) => entry.id)).toStrictEqual(["s-burst"]);
+    expect(chain.steps.map((entry) => entry.step.id)).toStrictEqual([
+      "s-burst",
+    ]);
   });
 
   test("keeps the first end of a run when it ends twice", async () => {
@@ -944,5 +1132,169 @@ describe("the session record", () => {
       ],
     });
     expect(actions[0]).toMatchObject({ turnId: "t1", stepId: "s1" });
+  });
+
+  test("claimSteeringTurns leaves streaming turn untouched when nothing is claimed, links multi-item chains, and matches rebuildTurns", async () => {
+    const session = "session-steer-multi";
+    await store.saveSession({
+      id: session,
+      title: "steer multi",
+      metadata: {},
+      projectId: null,
+    });
+
+    const streamingTurn: AgentTurn<AgentToolSet> = {
+      ...assistantTurn("a-live", [assistantStep("s-live", { text: "step" })]),
+      status: "streaming",
+    };
+    await store.beginTurn({
+      turn: {
+        id: "a-live",
+        sessionId: session,
+        type: "assistant",
+        metadata: {},
+        parentId: null,
+        runId: "run-m",
+        createdAt: new Date(1),
+        content: { ...streamingTurn, content: [] },
+      },
+    });
+    await store.saveStep({
+      stepId: "s-live",
+      turnId: "a-live",
+      sessionId: session,
+      seq: 0,
+      streamId: "run-m",
+      type: "assistant",
+      status: "done",
+      content: streamingTurn.content[0]!,
+      createdAt: new Date(2),
+      updatedAt: new Date(2),
+    });
+
+    // Empty claim on a streaming turn must keep it streaming.
+    const emptyClaim = await store.claimSteeringTurns({
+      sessionId: session,
+      assistantTurn: streamingTurn,
+      streamId: "run-m",
+      messageIds: ["missing-inbox-id"],
+      settledAt: 3,
+    });
+    expect(emptyClaim).toStrictEqual([]);
+    const beforeClaim = await store.getBranchTurns(session);
+    expect(beforeClaim[0]?.status).toBe("streaming");
+
+    const first = await store.insertInboxItem({
+      sessionId: session,
+      kind: "user-message",
+      dedupeKey: "steer-m-1",
+      deliverAt: "step-boundary",
+      content: userTurn("u-m1", "first steer"),
+      payload: { model: { providerId: "p", modelId: "m" } },
+    });
+    const second = await store.insertInboxItem({
+      sessionId: session,
+      kind: "user-message",
+      dedupeKey: "steer-m-2",
+      deliverAt: "step-boundary",
+      content: userTurn("u-m2", "second steer"),
+      payload: { model: { providerId: "p", modelId: "m" } },
+    });
+
+    await store.claimSteeringTurns({
+      sessionId: session,
+      assistantTurn: streamingTurn,
+      streamId: "run-m",
+      messageIds: [second.id, first.id],
+      settledAt: 5,
+    });
+
+    const branch = await store.getBranchTurns(session);
+    const rebuilt = await store.rebuildTurns(session);
+    expect(
+      branch.map((turn) => [turn.id, turn.parentId, turn.status])
+    ).toStrictEqual([
+      ["a-live", null, "done"],
+      ["u-m1", "a-live", "done"],
+      ["u-m2", "u-m1", "done"],
+    ]);
+    expect(
+      rebuilt.map((turn) => [turn.id, turn.parentId, turn.status])
+    ).toStrictEqual([
+      ["a-live", null, "done"],
+      ["u-m1", "a-live", "done"],
+      ["u-m2", "u-m1", "done"],
+    ]);
+    const events = await store.listSessionEvents({ sessionId: session });
+    expect(
+      events.filter(
+        (event) =>
+          event.type === "action" &&
+          (event.payload as { kind?: string }).kind === "steer"
+      )
+    ).toHaveLength(2);
+  });
+
+  test("recomputes accurate summary when saveTurn rewrites an existing turn with null summary", async () => {
+    const session = "session-null-summary";
+    await store.saveSession({
+      id: session,
+      title: "null summary",
+      metadata: {},
+      projectId: null,
+    });
+    const turnContent = assistantTurn("a-null", [
+      assistantStep("s-null-0", { text: "hello" }),
+      assistantStep("s-null-1", { text: "world" }),
+    ]);
+    await store.saveTurn(
+      {
+        id: "a-null",
+        sessionId: session,
+        type: "assistant",
+        metadata: {},
+        parentId: null,
+        createdAt: new Date(1),
+        content: turnContent,
+      },
+      { head: true }
+    );
+
+    await db
+      .update(turn_table)
+      .set({ summary: null })
+      .where(eq(turn_table.sessionId, session));
+
+    await store.saveTurn({
+      id: "a-null",
+      sessionId: session,
+      type: "assistant",
+      metadata: {},
+      parentId: null,
+      createdAt: new Date(1),
+      content: turnContent,
+    });
+
+    const [entry] = await store.listTurnSummaries(session);
+    expect(entry?.summary).toStrictEqual(summarizeTurn(turnContent));
+  });
+
+  test("targets idx_event_page for per-turn stepSeq lookups", async () => {
+    const plan = await db.all<{ detail: string }>(sql`
+      EXPLAIN QUERY PLAN
+      SELECT * FROM session_event
+      WHERE session_id = 's-eqp'
+        AND turn_id = 't-eqp'
+        AND type = 'step.settle'
+        AND step_seq IN (1, 5)
+    `);
+
+    expect(
+      plan.some((row) =>
+        row.detail.includes(
+          "idx_event_page (session_id=? AND turn_id=? AND step_seq=?)"
+        )
+      )
+    ).toBeTruthy();
   });
 });

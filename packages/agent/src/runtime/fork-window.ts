@@ -4,19 +4,32 @@ import {
   SUBAGENT_NOTICE_INBOX_KIND,
 } from "@workspace/agent-client";
 
-import type { TurnRecord } from "../storage";
+import type { TurnRecord, TurnSummaryEntry } from "../storage";
 
 /** The ref of one async unit, as its start and its report both name it. */
 const subagentRef = (sessionId: string) => `subagent:${sessionId}`;
 const jobRef = (jobId: string) => `job:${jobId}`;
 
+type BranchTurnLike = TurnRecord | TurnSummaryEntry;
+
 /**
  * The units a turn starts.
  *
- * A start names the unit in its tool result: a subagent by the session it runs
- * in, a background job by its id.
+ * Reads `TurnSummary` pointers when present so fork checks do not load step
+ * bodies; falls back to scanning step content when `summary` is null.
  */
-function startsIn(turn: TurnRecord): string[] {
+function startsIn(turn: BranchTurnLike): string[] {
+  if (turn.summary) {
+    return [
+      ...turn.summary.startedSubagentIds.map(subagentRef),
+      ...turn.summary.startedJobIds.map(jobRef),
+    ];
+  }
+
+  if (!("content" in turn)) {
+    return [];
+  }
+
   const refs: string[] = [];
   for (const step of turn.content.content) {
     for (const part of step.content) {
@@ -45,7 +58,7 @@ function startsIn(turn: TurnRecord): string[] {
  * A report is an inbox item that a run took into the branch. The store copies
  * the item's key onto the turn, and the key names the unit.
  */
-function reportsIn(turn: TurnRecord): string[] {
+function reportsIn(turn: BranchTurnLike): string[] {
   const key = (turn.metadata as { noticeRef?: unknown } | null)?.noticeRef;
   if (typeof key !== "string") {
     return [];
@@ -71,7 +84,7 @@ function reportsIn(turn: TurnRecord): string[] {
  * A fork that ends here keeps a promise it cannot keep: the report goes to the
  * session that started the unit, and this branch never sees it.
  */
-export function cutsPendingWork(turns: readonly TurnRecord[]): boolean {
+export function cutsPendingWork(turns: readonly BranchTurnLike[]): boolean {
   const started = new Set<string>();
   const reported = new Set<string>();
   for (const turn of turns) {

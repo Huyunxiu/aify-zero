@@ -1,7 +1,5 @@
 import type {
   ActionPayload,
-  AgentSteeringStep,
-  AgentStep,
   AgentToolSet,
   AgentTurn,
   ApprovalPolicy,
@@ -17,6 +15,7 @@ import type {
 } from "@workspace/agent-client";
 import type {
   AgentStore,
+  ClaimedSteeringTurn,
   FiredTimer,
   OpenRun,
   OutboxRecordInput,
@@ -29,7 +28,9 @@ import type {
   TimerCounts,
   TimerInsert,
   TimerStore as TimerPort,
+  TranscriptPage,
   TurnRecord,
+  TurnStepPage,
   TurnSummaryEntry,
   TurnWrite,
 } from "@workspace/agent/store";
@@ -51,7 +52,11 @@ import { TurnStore } from "./turn-store";
 
 export { DEFAULT_SESSION_PAGE_SIZE } from "./session-store";
 export { DEFAULT_SESSION_EVENT_PAGE_SIZE } from "./session-event-store";
-export { DEFAULT_TURN_STEP_PAGE_SIZE } from "./step-store";
+export {
+  DEFAULT_TURN_STEP_PAGE_SIZE,
+  MAX_TURN_STEP_PAGE_SIZE,
+} from "./step-store";
+export { MAX_TRANSCRIPT_PAGE_SIZE } from "./turn-branch";
 
 /**
  * The SQLite adapter of every port the server uses.
@@ -76,7 +81,10 @@ export class SQLiteStore
     this.#sessions = new SessionStore(db);
     this.#turns = new TurnStore(db);
     this.#branch = new TurnBranch(db);
-    this.#steps = new StepStore(db);
+    this.#steps = new StepStore(db, {
+      resolveTurnOwner: (sessionId, turnId) =>
+        this.#branch.findTurnOwnerSessionId(sessionId, turnId),
+    });
     this.#events = new SessionEventStore(db);
     this.#inbox = new InboxStore(db);
     this.#outbox = new OutboxStore(db);
@@ -176,10 +184,20 @@ export class SQLiteStore
   async listTurnSteps(input: {
     sessionId: string;
     turnId: string;
+    beforeStepSeq?: number;
     afterStepSeq?: number;
     limit?: number;
-  }): Promise<{ steps: AgentStep<AgentToolSet>[]; hasMore: boolean }> {
+  }): Promise<TurnStepPage> {
     return await this.#steps.listTurnSteps(input);
+  }
+
+  async listTranscriptPage(input: {
+    sessionId: string;
+    beforeTurnId?: string;
+    limit?: number;
+    activeStreamId?: string;
+  }): Promise<TranscriptPage> {
+    return await this.#branch.listTranscriptPage(input);
   }
 
   async listTurnSummaries(sessionId: string): Promise<TurnSummaryEntry[]> {
@@ -324,13 +342,14 @@ export class SQLiteStore
     return await this.#inbox.deleteInboxItems(sessionId, ids);
   }
 
-  async applySteeringSteps(input: {
+  async claimSteeringTurns(input: {
     sessionId: string;
-    turnId: string;
+    assistantTurn: AgentTurn<AgentToolSet>;
     streamId: string;
     messageIds: string[];
-  }): Promise<AgentSteeringStep[]> {
-    return await this.#inbox.applySteeringSteps(input);
+    settledAt: number;
+  }): Promise<ClaimedSteeringTurn[]> {
+    return await this.#inbox.claimSteeringTurns(input);
   }
 
   async beginTurn(input: { turn: TurnWrite }): Promise<void> {

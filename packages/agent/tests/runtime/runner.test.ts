@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import {
   JOB_NOTICE,
   SUBAGENT_NOTICE,
+  summarizeTurn,
   unrecordedRequestOf,
 } from "@workspace/agent-client";
 import type {
@@ -363,7 +364,17 @@ class FakeStore {
   }
 
   listTurnSummaries() {
-    return Promise.resolve([]);
+    return Promise.resolve(
+      this.branchTurns.map((turn) => ({
+        id: turn.id,
+        type: turn.type,
+        parentId: turn.parentId,
+        status: turn.status,
+        createdAt: turn.createdAt,
+        metadata: turn.metadata,
+        summary: turn.summary ?? summarizeTurn(turn.content),
+      }))
+    );
   }
 
   rebuildTurns() {
@@ -1781,7 +1792,7 @@ const branchOf = (turns: AgentTurn<AgentToolSet>[]) =>
     type: turn.type,
     metadata: {},
     parentId: index === 0 ? null : (turns[index - 1]?.id ?? null),
-    status: "done" as const,
+    status: turn.status,
     detail: {},
     runId: null,
     summary: null,

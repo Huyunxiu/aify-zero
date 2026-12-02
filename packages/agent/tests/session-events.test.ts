@@ -31,6 +31,37 @@ const turnStart = (turnId: string): TestEvent =>
     type: "turn.start",
   }) as TestEvent;
 
+const turnFinish = (turnId: string): TestEvent =>
+  ({
+    createdAt: 1,
+    status: "done",
+    turnId,
+    type: "turn.finish",
+  }) as TestEvent;
+
+const turnSteer = (turnId: string, text = "redirect"): TestEvent =>
+  ({
+    createdAt: 1,
+    inboxItemId: `inbox-${turnId}`,
+    turn: {
+      content: [
+        {
+          content: [{ createdAt: 1, text, type: "text" }],
+          createdAt: 1,
+          id: `${turnId}-step`,
+          status: "done",
+          type: "user",
+        },
+      ],
+      createdAt: 1,
+      id: turnId,
+      status: "done",
+      type: "user",
+    } as AgentUserTurn,
+    turnId,
+    type: "turn.steer",
+  }) as TestEvent;
+
 const textStart = (turnId: string, partId: string): TestEvent =>
   ({
     createdAt: 1,
@@ -361,6 +392,68 @@ describe(SessionEventRegistry, () => {
     expect(received[2]).toMatchObject({
       event: expect.objectContaining({ turnId: "turn-2" }),
       type: "run.event",
+    });
+  });
+
+  test("cursor reconnect across a steering turn split delivers turn.finish, turn.steer, and next turn.start", async () => {
+    const registry = new SessionEventRegistry<AgentToolSet>();
+    const producer = source();
+    registry.registerRun("run-1", agentOf("session-1"), producer.stream);
+
+    producer.push(turnStart("turn-1"));
+    await tick();
+
+    const head = await readEvents(registry.subscribe("session-1"), 3);
+    const epoch = head[0]?.type === "ready" ? head[0].epoch : "";
+    const cursorSeq = head[2]?.seq ?? 0;
+
+    // While disconnected, steering splits the turn inside the same run.
+    producer.push(turnFinish("turn-1"));
+    producer.push(turnSteer("u-steer"));
+    producer.push(turnStart("turn-2"));
+    await tick();
+
+    const replayed = await readEvents(
+      registry.subscribe("session-1", { epoch, seq: cursorSeq }),
+      5
+    );
+
+    expect(
+      replayed.map((entry) =>
+        entry.type === "run.event" ? entry.event.type : entry.type
+      )
+    ).toStrictEqual([
+      "ready",
+      "run.start",
+      "turn.finish",
+      "turn.steer",
+      "turn.start",
+    ]);
+  });
+
+  test("fresh subscriber after turn.finish and turn.steer skips settled turns", async () => {
+    const registry = new SessionEventRegistry<AgentToolSet>();
+    const producer = source();
+    registry.registerRun("run-1", agentOf("session-1"), producer.stream);
+
+    producer.push(turnStart("turn-1"));
+    producer.push(textStart("turn-1", "part-1"));
+    producer.push(turnFinish("turn-1"));
+    producer.push(turnSteer("u-steer"));
+    await tick();
+
+    // A fresh subscriber reloads settled turns from DB and must not replay turn-1.
+    const reader = registry.subscribe("session-1").getReader();
+    const initial = await readTypes(reader, 2);
+    expect(initial).toStrictEqual(["ready", "run.start"]);
+
+    producer.push(turnStart("turn-2"));
+    await tick();
+
+    const next = await readEvents(registry.subscribe("session-1"), 3);
+    expect(next[2]).toMatchObject({
+      type: "run.event",
+      event: expect.objectContaining({ type: "turn.start", turnId: "turn-2" }),
     });
   });
 

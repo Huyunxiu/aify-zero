@@ -1,22 +1,23 @@
+import type { AgentToolSet } from "@workspace/agent";
 import { isSystemStepSource, TIMER_INBOX_KIND } from "@workspace/agent-client";
 import type {
-  AgentSteeringStep,
+  AgentTurn,
   DeliverAt,
   AgentUserTurn,
   EnqueueInboxInput,
   InboxItem,
   InboxPayload,
-  StepSource,
 } from "@workspace/agent-client";
-import type { AgentStore } from "@workspace/agent/store";
+import type { AgentStore, ClaimedSteeringTurn } from "@workspace/agent/store";
 import type { Database, InboxItemModel } from "@workspace/db";
 import { inbox_item_table } from "@workspace/db";
 import { and, asc, eq, inArray } from "drizzle-orm";
 
 import {
   appendEventIn,
-  nextStepSeqIn,
-  recomputeTurnSummaryIn,
+  setHeadIn,
+  settleTurnHeaderIn,
+  writeWholeTurnIn,
 } from "./session-record";
 import type { Deleter, Transaction } from "./types";
 
@@ -40,23 +41,10 @@ function toInboxItem(row: InboxItemModel): InboxItem {
   };
 }
 /**
- * The system source that the content of one inbox item carries.
- *
- * The inbox row holds the complete turn, so the source is on a step of that turn. A
- * user message has no source, and this returns an empty object. It does not invent
- * `"user"`.
- * @param turn - the turn in the inbox row.
- * @returns the source fields that a steering step spreads.
- */
-function systemSourceOf(turn: AgentUserTurn): { source?: StepSource } {
-  const source = turn.content[0]?.source;
-  return isSystemStepSource(source) ? { source } : {};
-}
-/**
  * Delete the inbox rows of a session, or all rows when `ids` is absent.
  *
  * It returns the deleted rows. The claim paths (`saveClaimedTurns` and
- * `applySteeringSteps`) use them to learn whether an item is still unclaimed: a
+ * `claimSteeringTurns`) use them to learn whether an item is still unclaimed: a
  * canceled row, or a row that a concurrent claim took, is not among them.
  */
 export async function deleteInboxRows(
@@ -86,7 +74,7 @@ export class InboxStore implements Pick<
   | "insertInboxItem"
   | "listPendingInboxSessionIds"
   | "deleteInboxItems"
-  | "applySteeringSteps"
+  | "claimSteeringTurns"
 > {
   readonly #db: Database;
 
@@ -153,81 +141,93 @@ export class InboxStore implements Pick<
     const removed = await deleteInboxRows(this.#db, sessionId, ids);
     return removed.length;
   }
-  async applySteeringSteps({
+  async claimSteeringTurns({
     sessionId,
-    turnId,
+    assistantTurn,
     streamId,
     messageIds,
+    settledAt,
   }: {
     sessionId: string;
-    turnId: string;
+    assistantTurn: AgentTurn<AgentToolSet>;
     streamId: string;
     messageIds: string[];
-  }): Promise<AgentSteeringStep[]> {
+    settledAt: number;
+  }): Promise<ClaimedSteeringTurn[]> {
     return await this.#db.transaction(async (tx) => {
-      // Delete first, then insert: only rows that still exist reach RETURNING,
-      // so a canceled or already-claimed message never becomes a step.
+      // Claim first: if no rows remain (canceled or claimed concurrently),
+      // return empty without settling the running assistant turn.
       const claimed = await deleteInboxRows(tx, sessionId, messageIds);
-
       if (claimed.length === 0) {
         return [];
       }
 
-      const ordered = claimed.toSorted((left, right) => left.seq - right.seq);
-      let seq = await nextStepSeqIn(tx, sessionId, turnId);
+      const settledAssistant: AgentTurn = {
+        ...assistantTurn,
+        status: "done",
+        completedAt: settledAt,
+      };
+      await settleTurnHeaderIn(tx, {
+        sessionId,
+        turnId: assistantTurn.id,
+        content: settledAssistant,
+        at: settledAt,
+        runId: streamId,
+      });
 
-      const steps: AgentSteeringStep[] = [];
+      const ordered = claimed.toSorted((left, right) => left.seq - right.seq);
+      let parentId = assistantTurn.id;
+      const claimedTurns: ClaimedSteeringTurn[] = [];
 
       for (const row of ordered) {
-        const turn = row.content as AgentUserTurn;
-        const createdAt = row.createdAt.getTime();
-        const step: AgentSteeringStep = {
-          id: row.id,
-          type: "steering",
-          createdAt,
-          completedAt: createdAt,
+        const rawTurn = row.content as AgentUserTurn;
+        const createdAtMs = row.createdAt.getTime();
+        const userTurn: AgentUserTurn = {
+          ...rawTurn,
+          createdAt: rawTurn.createdAt || createdAtMs,
+          completedAt: rawTurn.completedAt ?? createdAtMs,
           status: "done",
-          // A system row is still a system message, not something the user
-          // said. The source comes from the row's content so a new source needs
-          // no change here.
-          ...systemSourceOf(turn),
-          content: turn.content.flatMap((userStep) => userStep.content),
         };
+        const isSystem = isSystemStepSource(userTurn.content[0]?.source);
+        const metadata = isSystem
+          ? { noticeRef: row.dedupeKey }
+          : { steering: true };
 
-        await appendEventIn(tx, sessionId, {
-          type: "step.settle",
-          at: createdAt,
-          turnId,
-          stepId: step.id,
+        await writeWholeTurnIn(tx, {
+          id: userTurn.id,
+          sessionId,
+          type: "user",
+          metadata,
+          parentId,
           runId: streamId,
-          stepSeq: seq,
-          payload: { step },
+          createdAt: row.createdAt,
+          content: userTurn,
         });
 
-        // The person wrote this while the turn ran; the turn it entered is
-        // known only here, so the fact is written with the step.
-        await appendEventIn(tx, sessionId, {
-          type: "action",
-          at: createdAt,
-          turnId,
-          stepId: step.id,
-          runId: streamId,
-          payload: {
-            kind: "steer",
-            turnId,
-            text: step.content
-              .map((part) => (part.type === "text" ? part.text : ""))
-              .join(""),
-          },
-        });
+        if (!isSystem) {
+          const text = userTurn.content
+            .flatMap((step) => step.content)
+            .map((part) => (part.type === "text" ? part.text : ""))
+            .join("");
+          await appendEventIn(tx, sessionId, {
+            type: "action",
+            at: createdAtMs,
+            turnId: userTurn.id,
+            runId: streamId,
+            payload: {
+              kind: "steer",
+              turnId: assistantTurn.id,
+              text,
+            },
+          });
+        }
 
-        steps.push(step);
-        seq += 1;
+        parentId = userTurn.id;
+        claimedTurns.push({ inboxItemId: row.id, turn: userTurn });
       }
 
-      await recomputeTurnSummaryIn(tx, sessionId, turnId);
-
-      return steps;
+      await setHeadIn(tx, sessionId, parentId);
+      return claimedTurns;
     });
   }
 }

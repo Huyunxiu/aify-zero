@@ -1,9 +1,22 @@
-import type { AgentStep, AgentToolSet } from "@workspace/agent-client";
-import { hydrateTurn } from "@workspace/agent/store";
+import { emptyTurnSummary } from "@workspace/agent-client";
+import type {
+  AgentStep,
+  AgentToolSet,
+  AgentTurn,
+  TurnSummary,
+} from "@workspace/agent-client";
+import {
+  compactDetail,
+  hydrateTurn,
+  visibleStepsForTurn,
+} from "@workspace/agent/store";
 import type {
   AgentStore,
+  NumberedStep,
   RecordedStep,
   TurnRecord,
+  TranscriptPage,
+  TranscriptTurnItem,
   TurnSummaryEntry,
 } from "@workspace/agent/store";
 import type { Database, TurnModel } from "@workspace/db";
@@ -11,7 +24,29 @@ import { session_event_table, turn_table } from "@workspace/db";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 
 import { SessionStore } from "./session-store";
-import { readStepChains } from "./step-store";
+import { readStepChains, readTargetedStepChains } from "./step-store";
+
+const DEFAULT_TRANSCRIPT_PAGE_SIZE = 50;
+/** Maximum turns returned per IM transcript page. */
+export const MAX_TRANSCRIPT_PAGE_SIZE = 100;
+
+function surfacedStepSeqsOf(turn: TurnModel): number[] {
+  if (turn.type === "user" || turn.type === "compaction") {
+    return [0];
+  }
+  const summary = (turn.summary as TurnSummary | null) ?? emptyTurnSummary();
+  const seqs = new Set<number>();
+  if (summary.answerStepSeq !== undefined) {
+    seqs.add(summary.answerStepSeq);
+  }
+  for (const seq of summary.subagentStepSeqs) {
+    seqs.add(seq);
+  }
+  for (const seq of summary.pendingStepSeqs) {
+    seqs.add(seq);
+  }
+  return [...seqs].toSorted((a, b) => a - b);
+}
 
 /** One turn of a branch, and the session that owns it. */
 type BranchEntry = {
@@ -34,7 +69,10 @@ function retainedFromCompaction(payload: unknown): string | undefined {
 
 export class TurnBranch implements Pick<
   AgentStore,
-  "getBranchTurns" | "listTurnSummaries" | "modelHistoryStartTurnId"
+  | "getBranchTurns"
+  | "listTranscriptPage"
+  | "listTurnSummaries"
+  | "modelHistoryStartTurnId"
 > {
   readonly #db: Database;
 
@@ -106,10 +144,7 @@ export class TurnBranch implements Pick<
 
     return segments;
   }
-  async getBranchTurns(
-    sessionId: string,
-    options?: { activeStreamId?: string; fromTurnId?: string }
-  ): Promise<TurnRecord[]> {
+  async #loadBranchEntries(sessionId: string): Promise<BranchEntry[]> {
     const segments = await this.#walkBranch<TurnModel>(
       sessionId,
       async (ownerSessionId) =>
@@ -118,9 +153,16 @@ export class TurnBranch implements Pick<
           .from(turn_table)
           .where(eq(turn_table.sessionId, ownerSessionId))
     );
-    const branch: BranchEntry[] = segments.flatMap((segment) =>
+    return segments.flatMap((segment) =>
       segment.turns.map((turn) => ({ sessionId: segment.sessionId, turn }))
     );
+  }
+
+  async getBranchTurns(
+    sessionId: string,
+    options?: { activeStreamId?: string; fromTurnId?: string }
+  ): Promise<TurnRecord[]> {
+    const branch = await this.#loadBranchEntries(sessionId);
     if (branch.length === 0) {
       return [];
     }
@@ -156,6 +198,135 @@ export class TurnBranch implements Pick<
       )
     );
   }
+  async findTurnOwnerSessionId(
+    sessionId: string,
+    turnId: string
+  ): Promise<string | null> {
+    const segments = await this.#walkBranch(
+      sessionId,
+      async (ownerSessionId) =>
+        await this.#db
+          .select({ turnId: turn_table.turnId, parentId: turn_table.parentId })
+          .from(turn_table)
+          .where(eq(turn_table.sessionId, ownerSessionId))
+    );
+
+    for (const segment of segments) {
+      if (segment.turns.some((turn) => turn.turnId === turnId)) {
+        return segment.sessionId;
+      }
+    }
+    return null;
+  }
+
+  async listTranscriptPage({
+    sessionId,
+    beforeTurnId,
+    limit,
+    activeStreamId,
+  }: {
+    sessionId: string;
+    beforeTurnId?: string;
+    limit?: number;
+    activeStreamId?: string;
+  }): Promise<TranscriptPage> {
+    const branch = await this.#loadBranchEntries(sessionId);
+    if (branch.length === 0) {
+      return { items: [], subagentStatuses: {}, hasMore: false };
+    }
+
+    const pageSize = Math.min(
+      Math.max(limit ?? DEFAULT_TRANSCRIPT_PAGE_SIZE, 1),
+      MAX_TRANSCRIPT_PAGE_SIZE
+    );
+    let end = branch.length;
+    if (beforeTurnId !== undefined) {
+      const idx = branch.findIndex(
+        (entry) => entry.turn.turnId === beforeTurnId
+      );
+      if (idx === -1) {
+        return { items: [], subagentStatuses: {}, hasMore: false };
+      }
+      end = idx;
+    }
+
+    const start = Math.max(0, end - pageSize);
+    const pageEntries = branch.slice(start, end);
+    const hasMore = start > 0;
+    const nextBeforeTurnId = hasMore ? pageEntries[0]?.turn.turnId : undefined;
+
+    const stepsBySession = new Map<
+      string,
+      Map<string, RecordedStep<AgentToolSet>[]>
+    >();
+    const targetsBySession = new Map<
+      string,
+      { turnId: string; stepSeqs: number[] }[]
+    >();
+    for (const entry of pageEntries) {
+      const list = targetsBySession.get(entry.sessionId) ?? [];
+      list.push({
+        turnId: entry.turn.turnId,
+        stepSeqs: surfacedStepSeqsOf(entry.turn),
+      });
+      targetsBySession.set(entry.sessionId, list);
+    }
+
+    for (const [ownerSessionId, targets] of targetsBySession) {
+      stepsBySession.set(
+        ownerSessionId,
+        await readTargetedStepChains(this.#db, ownerSessionId, targets)
+      );
+    }
+
+    const subagentIds = new Set<string>();
+    const items: TranscriptTurnItem[] = pageEntries.map((entry) => {
+      const summary =
+        (entry.turn.summary as TurnSummary | null) ?? emptyTurnSummary();
+      for (const id of summary.startedSubagentIds) {
+        subagentIds.add(id);
+      }
+
+      const rawSteps =
+        stepsBySession.get(entry.sessionId)?.get(entry.turn.turnId) ?? [];
+      const visibleSteps = visibleStepsForTurn(
+        entry.turn.status,
+        rawSteps,
+        activeStreamId
+      );
+      const surfacedSteps: NumberedStep[] = visibleSteps.map((step, index) => ({
+        stepSeq: step.stepSeq ?? index,
+        step: step.step,
+      }));
+
+      return {
+        id: entry.turn.turnId,
+        type: entry.turn.type as AgentTurn["type"],
+        parentId: entry.turn.parentId,
+        status: entry.turn.status,
+        createdAt: entry.turn.createdAt.getTime(),
+        ...(entry.turn.completedAt === null
+          ? {}
+          : { completedAt: entry.turn.completedAt.getTime() }),
+        metadata: entry.turn.metadata,
+        detail: compactDetail(entry.turn.detail),
+        summary,
+        surfacedSteps,
+      };
+    });
+
+    const subagentStatuses = await new SessionStore(
+      this.#db
+    ).listSessionStatuses([...subagentIds]);
+
+    return {
+      items,
+      subagentStatuses,
+      hasMore,
+      ...(nextBeforeTurnId === undefined ? {} : { nextBeforeTurnId }),
+    };
+  }
+
   async listTurnSummaries(sessionId: string): Promise<TurnSummaryEntry[]> {
     // Range A reads only turn rows: no step, no event, and none of the content
     // or detail a summary does not show.
@@ -169,6 +340,7 @@ export class TurnBranch implements Pick<
             parentId: turn_table.parentId,
             status: turn_table.status,
             createdAt: turn_table.createdAt,
+            metadata: turn_table.metadata,
             summary: turn_table.summary,
           })
           .from(turn_table)
@@ -182,6 +354,7 @@ export class TurnBranch implements Pick<
         parentId: turn.parentId,
         status: turn.status,
         createdAt: turn.createdAt,
+        metadata: turn.metadata,
         summary: turn.summary,
       }))
     );

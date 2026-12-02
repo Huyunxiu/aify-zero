@@ -1,7 +1,7 @@
 # Agent
 
 The Assistant of one session: the model loop. A session holds turns. A turn holds steps. One run
-drives one assistant turn. Tools, hooks, and instructions sections enter this loop at assembly.
+drives one or more assistant turns. Tools, hooks, and instructions sections enter this loop at assembly.
 
 ## Language
 
@@ -31,9 +31,11 @@ crashed child runs at startup.
 _Avoid_: 子代理工厂、监管服务、全局锁
 
 **Turn (回合)**:
-One exchange between the user and the model, in the order of a session. A user turn holds
-one input. An assistant turn holds the answer to it. One run can make many user turns and
-one assistant turn.
+One message unit in the order of a session. A user turn holds one input (a user message, a
+steering message, a completion notice, or a timer firing). An assistant turn holds the model
+work and answer that follow. One run can make many user turns and many assistant turns: when
+steering or a mid-run notice enters at a step boundary, the current assistant turn settles and
+the run opens a new user turn and a new assistant turn.
 _Avoid_: 轮、对话轮、用户回合
 
 **Transcript (会话记录)**:
@@ -62,9 +64,10 @@ stored once by digest. It is not the message history; the events rebuild that.
 _Avoid_: 请求参数、prompt、入参
 
 **Turn Summary (回合摘要)**:
-The short form of one turn for the turn list: the user text and the answer's text parts, cut
-to size. It is reduced only from that turn's own steps, and it holds only what the first
-screen needs.
+The lightweight index of one turn for the first screen of a transcript. It updates
+incrementally as each step settles, holds metadata (step counts and action summary) and
+`stepSeq` pointers into the Session Event Log for the final answer, started subagents, and
+pending approvals or questionnaires, and never copies a step body.
 _Avoid_: 预览、标题、snippet
 
 **Session Action (会话动作)**:
@@ -81,7 +84,9 @@ _Avoid_: 分支、副本、克隆
 **Run (运行)**:
 One model execution from start to end, identified by a run id. At its start, the run claims
 every inbox item, makes each item a user turn, and then drives the assistant turn that
-follows the last one. It also writes its payload onto the session: the next process has no
+follows the last one. When steering or a mid-run notice enters at a step boundary, the same
+run settles the current assistant turn, writes a new user turn, and opens a new assistant turn.
+It also writes its payload onto the session: the next process has no
 memory of it, and a deferred item still has to wake that session. The event stream, the
 claim, and a pause all have the run as their boundary.
 A run records `run.start` and `run.end` in the Session Event Log; a start without its end
@@ -96,8 +101,9 @@ _Avoid_: 待发箱、发送队列
 **Inbox Item (待办项)**:
 One row in the inbox. It holds the content, the arrival order, and the earliest boundary
 where the item can enter: in the middle of the current run, or at the next run. A run can
-claim many items. Each item is still a separate user turn. Only one reply exists, and it
-follows the last turn.
+claim many items at start; each item is a separate user turn, and an assistant turn follows
+the last one. An item that enters at a step boundary settles the running assistant turn,
+becomes a new user turn, and opens the next assistant turn in the same run.
 _Avoid_: 消息、事件、任务、合并
 
 **Payload (载荷)**:
@@ -168,8 +174,9 @@ two count local wall-clock time. The third counts absolute milliseconds.
 _Avoid_: cron 表达式、RRULE、重复规则
 
 **Steering (插话)**:
-One sentence that a person or another agent adds during a run. It enters the current turn as
-a steering message at the next step boundary. It does not become a separate user turn.
+One message that a person or another agent adds during a run. It enters at the next step
+boundary, settles the current assistant turn as `done`, becomes a separate user turn, and
+continues in a new assistant turn within the same run.
 _Avoid_: steer、中途消息
 
 **Session Event Stream (会话事件流)**:
