@@ -64,6 +64,13 @@ The way one step is drawn in the chain: what the row says, and what a click show
 unit is the kind of part, not the tool name — one view can serve several tools.
 _Avoid_: Tool component, tool panel, renderer
 
+**Step Chain**:
+The collapsible list of steps inside one assistant turn. It starts collapsed for both running
+and finished turns, and loads its steps in pages from the newest steps backward when opened.
+While collapsed, it surfaces started subagent cards and pending approvals or questionnaires;
+when opened, it hides the duplicate subagent cards so each subagent appears once in step order.
+_Avoid_: Activity fold, chain of turn, tool log
+
 **Subagent View**:
 A view in the session panel. It draws the transcript of a subagent that one `task` call of
 this session started. It takes no input: the turns of a subagent belong to the call that
@@ -122,8 +129,9 @@ one. A click on an entry moves the transcript to that question.
 _Avoid_: Minimap, timeline, directory tree
 
 **Question**:
-One user turn that the reader wrote. Completion notices and timers also arrive as user
-turns, but they are not questions and do not become entries of the session outline.
+One user turn that the reader wrote, including a steering message sent during a run. Completion
+notices and timers also arrive as user turns, but they are not questions and do not become
+entries of the session outline.
 _Avoid_: Message, prompt, input
 
 **Settings Section**:
