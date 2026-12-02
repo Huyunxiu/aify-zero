@@ -872,9 +872,7 @@ export class AgentRunner {
       throw new AgentRunnerError("SESSION_NOT_FOUND", { sessionId });
     }
 
-    const branchTurns = await this.#store.getBranchTurns(source.id, {
-      activeStreamId: source.activeStreamId ?? undefined,
-    });
+    const branchTurns = await this.#store.listTurnSummaries(source.id);
     const pointIndex = turnId
       ? branchTurns.findIndex((turn) => turn.id === turnId)
       : branchTurns.length - 1;
@@ -891,8 +889,8 @@ export class AgentRunner {
     // The fork hands its whole history to the new session. A turn that is still
     // moving would move that history too, so only a settled answer can be one.
     if (
-      point.content.type !== "assistant" ||
-      !SETTLED_TURN_STATUSES.has(point.content.status)
+      point.type !== "assistant" ||
+      !SETTLED_TURN_STATUSES.has(point.status)
     ) {
       throw new AgentRunnerError("TURN_NOT_FORKABLE", {
         sessionId,

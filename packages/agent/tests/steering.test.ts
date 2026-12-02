@@ -1,7 +1,7 @@
 import type {
-  AgentSteeringStep,
   AgentStreamEvent,
   AgentTurn,
+  AgentUserTurn,
   InboxItem,
 } from "@workspace/agent-client";
 import { APICallError } from "ai";
@@ -79,7 +79,7 @@ const sessionRow: SessionRecord = {
   updatedAt: new Date(0),
 };
 
-/** 只实现回合循环会碰到的方法。 */
+/** FakeStore tracking begun, settled, and updated turns. */
 class FakeStore {
   readonly savedSteps: unknown[] = [];
   readonly begun: unknown[] = [];
@@ -114,9 +114,10 @@ class FakeStore {
   }
 }
 
-/** Inbox 替身：消息只被领取一次。 */
+/** FakeInbox claiming step-boundary items into standalone user turns. */
 class FakeInbox {
   messages: InboxItem[] = [];
+  readonly settledAssistants: AgentTurn<AgentToolSet>[] = [];
 
   listSteering(): Promise<InboxItem[]> {
     return Promise.resolve(
@@ -124,14 +125,17 @@ class FakeInbox {
     );
   }
 
-  applySteeringSteps({
+  claimSteeringTurns({
+    assistantTurn,
     messageIds,
+    settledAt,
   }: {
     sessionId: string;
-    turnId: string;
+    assistantTurn: AgentTurn<AgentToolSet>;
     streamId: string;
     messageIds: string[];
-  }): Promise<AgentSteeringStep[]> {
+    settledAt: number;
+  }): Promise<{ inboxItemId: string; turn: AgentUserTurn }[]> {
     const claimed = this.messages.filter((message) =>
       messageIds.includes(message.id)
     );
@@ -139,14 +143,25 @@ class FakeInbox {
       (message) => !messageIds.includes(message.id)
     );
 
+    if (claimed.length === 0) {
+      return Promise.resolve([]);
+    }
+
+    this.settledAssistants.push({
+      ...assistantTurn,
+      status: "done",
+      completedAt: settledAt,
+    });
+
     return Promise.resolve(
       claimed.map((message) => ({
-        id: message.id,
-        type: "steering" as const,
-        createdAt: message.createdAt,
-        completedAt: message.createdAt,
-        status: "done" as const,
-        content: message.content.content.flatMap((step) => step.content),
+        inboxItemId: message.id,
+        turn: {
+          ...message.content,
+          createdAt: message.createdAt,
+          completedAt: message.createdAt,
+          status: "done" as const,
+        },
       }))
     );
   }
@@ -191,13 +206,20 @@ const makeAgent = (inbox: FakeInbox) => {
   return { agent, store, session };
 };
 
-const runTurn = async (agent: Agent, turns: AgentTurn<AgentToolSet>[]) => {
+const runTurn = async (
+  agent: Agent,
+  turns: AgentTurn<AgentToolSet>[],
+  onFinish: (
+    outcome: unknown,
+    turn?: AgentTurn<AgentToolSet>
+  ) => Promise<void> = () => Promise.resolve()
+) => {
   const stream = await agent.stream({
     turns,
     model: testModel(),
     streamId: "stream-1",
     signal: { type: "turn" },
-    onFinish: () => Promise.resolve(),
+    onFinish,
   });
 
   const events: AgentStreamEvent<AgentToolSet>[] = [];
@@ -244,10 +266,10 @@ describe("agent steering", () => {
     } as never);
   });
 
-  test("applies a step-boundary item after a text-only step and continues the turn", async () => {
+  test("splits into a new user turn and assistant turn on step-boundary steering", async () => {
     const inbox = new FakeInbox();
     inbox.messages = [steeringMessage("steer-1", "Try the other path.")];
-    const { agent, session } = makeAgent(inbox);
+    const { agent, session, store } = makeAgent(inbox);
 
     script(
       stepResult({ text: "First answer." }),
@@ -256,17 +278,74 @@ describe("agent steering", () => {
 
     const events = await runTurn(agent, asTurns(userTurn("u1", "Start.")));
 
-    expect(streamTextMock).toHaveBeenCalledTimes(2);
-    expect(lastUserMessageText(1)).toBe("Try the other path.");
-    expect(events.some((event) => event.type === "turn.steer")).toBeTruthy();
-    // 引导消息属于同一个 assistant turn，不会开启第二个 turn。
+    expect({
+      calls: streamTextMock.mock.calls.length,
+      lastUser: lastUserMessageText(1),
+      hasSteer: events.some((event) => event.type === "turn.steer"),
+      starts: events.filter((event) => event.type === "turn.start").length,
+      finishes: events.filter((event) => event.type === "turn.finish").length,
+      settledCount: inbox.settledAssistants.length,
+      begunCount: store.begun.length,
+      turnTypes: session.turns.map((turn) => turn.type),
+    }).toStrictEqual({
+      calls: 2,
+      lastUser: "Try the other path.",
+      hasSteer: true,
+      starts: 2,
+      finishes: 2,
+      settledCount: 1,
+      begunCount: 2,
+      turnTypes: ["user", "assistant", "user", "assistant"],
+    });
+  });
+
+  test("delivers the final assistant turn after a steering split to onFinish", async () => {
+    const inbox = new FakeInbox();
+    inbox.messages = [steeringMessage("steer-1", "Try the other path.")];
+    const { agent, session } = makeAgent(inbox);
+
+    script(
+      stepResult({ text: "First answer." }),
+      stepResult({ text: "Final answer." })
+    );
+
+    let finishedTurn: AgentTurn<AgentToolSet> | undefined;
+    await runTurn(agent, asTurns(userTurn("u1", "Start.")), (_o, turn) => {
+      finishedTurn = turn;
+      return Promise.resolve();
+    });
+
+    expect(finishedTurn?.id).toBe(session.turns.at(-1)?.id);
+    expect(finishedTurn?.id).not.toBe(inbox.settledAssistants[0]?.id);
+    expect(finishedTurn?.status).toBe("done");
+  });
+
+  test("keeps the running assistant turn open when steering was canceled before claim", async () => {
+    const inbox = new FakeInbox();
+    inbox.messages = [steeringMessage("steer-1", "Canceled.")];
+    // Simulate a concurrent cancel between listSteering and claimSteeringTurns.
+    inbox.claimSteeringTurns = () => {
+      inbox.messages = [];
+      return Promise.resolve([]);
+    };
+    const { agent, session } = makeAgent(inbox);
+
+    script(stepResult({ text: "Only answer." }));
+
+    const events = await runTurn(agent, asTurns(userTurn("u1", "Start.")));
+
+    expect(streamTextMock).toHaveBeenCalledOnce();
+    expect(events.some((event) => event.type === "turn.steer")).toBeFalsy();
     expect(events.filter((event) => event.type === "turn.start")).toHaveLength(
       1
     );
-    expect(session.turns).toHaveLength(2);
+    expect(session.turns.map((turn) => turn.type)).toStrictEqual([
+      "user",
+      "assistant",
+    ]);
   });
 
-  test("does not rewrite a steering step the inbox already persisted", async () => {
+  test("does not rewrite already-settled steering or split turns at run end", async () => {
     const inbox = new FakeInbox();
     inbox.messages = [steeringMessage("steer-1", "Try the other path.")];
     const { agent, store } = makeAgent(inbox);
@@ -278,11 +357,15 @@ describe("agent steering", () => {
 
     await runTurn(agent, asTurns(userTurn("u1", "Start.")));
 
-    // 引导 step 在领取消息时已经写库，assistant step 在 step.finish 时写库；
-    // 回合结束只剩 turn 头部，没有 step 需要补写。
+    // Only the final assistant turn header is updated at run end, with zero unpersisted steps.
     expect(store.updated.length).toBeGreaterThan(0);
     expect(
       store.updated.every((entry) => entry.stepIds.size === 0)
+    ).toBeTruthy();
+    expect(
+      store.updated.every(
+        (entry) => entry.id !== inbox.settledAssistants[0]?.id
+      )
     ).toBeTruthy();
   });
 

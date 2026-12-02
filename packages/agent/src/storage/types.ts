@@ -1,12 +1,14 @@
 import type {
   AgentStep,
   AgentTurn,
+  AgentUserTurn,
   ApprovalPolicy,
   InboxPayload,
   TurnSummary,
 } from "@workspace/agent-client";
 
 import type { AgentToolSet } from "../types";
+import type { TurnDetail } from "./turn-record";
 
 export type SessionKind = "main" | "subagent";
 
@@ -92,7 +94,43 @@ export type TurnSummaryEntry = {
   parentId: string | null;
   status: TurnStatus;
   createdAt: Date;
+  metadata?: unknown;
   summary: TurnSummary | null;
+};
+
+/** One settled step paired with its monotonic position in the turn. */
+export type NumberedStep = {
+  stepSeq: number;
+  step: AgentStep<AgentToolSet>;
+};
+
+/** One turn item returned by the paginated IM transcript query. */
+export type TranscriptTurnItem = {
+  id: string;
+  type: AgentTurn["type"];
+  parentId: string | null;
+  status: TurnStatus;
+  createdAt: number;
+  completedAt?: number;
+  metadata: unknown;
+  detail: TurnDetail;
+  summary: TurnSummary;
+  surfacedSteps: NumberedStep[];
+};
+
+/** One page of an IM-style transcript with live child subagent statuses. */
+export type TranscriptPage = {
+  items: TranscriptTurnItem[];
+  subagentStatuses: Record<string, SessionStatus>;
+  hasMore: boolean;
+  nextBeforeTurnId?: string;
+};
+
+/** One page of a turn's step chain, ordered oldest-first within the page. */
+export type TurnStepPage = {
+  steps: NumberedStep[];
+  hasMore: boolean;
+  nextBeforeStepSeq?: number;
 };
 
 /** A run that started and has no recorded end. */
@@ -148,6 +186,12 @@ export type TurnRecord = Omit<TurnTableRow, "rowId" | "turnId"> & {
   /** 业务 turn id，与 `content.id` 相同。 */
   id: string;
   content: AgentTurn<AgentToolSet>;
+};
+
+/** A step-boundary inbox item claimed and persisted as a user turn. */
+export type ClaimedSteeringTurn = {
+  inboxItemId: string;
+  turn: AgentUserTurn;
 };
 
 /** 写一条 step 行；物理 `rowId` 由存储适配器生成，不在这里。 */

@@ -1,5 +1,5 @@
 import type {
-  AgentSteeringStep,
+  AgentTurn,
   AgentUserTurn,
   EnqueueInboxInput,
   InboxItem,
@@ -8,7 +8,11 @@ import type {
 import { describe, expect, test } from "vitest";
 
 import { AgentInbox } from "../../src/inbox/agent-inbox.js";
-import type { AgentStore } from "../../src/storage/index.js";
+import type {
+  AgentStore,
+  ClaimedSteeringTurn,
+} from "../../src/storage/index.js";
+import type { AgentToolSet } from "../../src/types.js";
 
 const userTurn = (id: string, text: string): AgentUserTurn => ({
   id,
@@ -109,17 +113,16 @@ class FakeStore {
     return Promise.resolve(before - this.messages.length);
   }
 
-  applySteeringSteps({
+  claimSteeringTurns({
     sessionId,
-    turnId: _turnId,
-    streamId: _streamId,
     messageIds,
   }: {
     sessionId: string;
-    turnId: string;
+    assistantTurn: AgentTurn;
     streamId: string;
     messageIds: string[];
-  }): Promise<AgentSteeringStep[]> {
+    settledAt: number;
+  }): Promise<ClaimedSteeringTurn[]> {
     const claimed = this.messages.filter(
       (message) =>
         message.sessionId === sessionId && messageIds.includes(message.id)
@@ -133,12 +136,13 @@ class FakeStore {
       claimed
         .toSorted((left, right) => left.seq - right.seq)
         .map((message) => ({
-          id: message.id,
-          type: "steering" as const,
-          createdAt: message.createdAt,
-          completedAt: message.createdAt,
-          status: "done" as const,
-          content: message.content.content.flatMap((step) => step.content),
+          inboxItemId: message.id,
+          turn: {
+            ...message.content,
+            createdAt: message.createdAt,
+            completedAt: message.createdAt,
+            status: "done" as const,
+          },
         }))
     );
   }
@@ -204,7 +208,7 @@ describe(AgentInbox, () => {
     await expect(inbox.list("session-1")).resolves.toStrictEqual([]);
   });
 
-  test("applies steering once and removes the claimed messages", async () => {
+  test("claims steering once into user turns and removes the claimed messages", async () => {
     const store = new FakeStore();
     const inbox = inboxOf(store);
 
@@ -214,27 +218,41 @@ describe(AgentInbox, () => {
     const second = await inbox.enqueue(
       inboxInput("request-2", "step-boundary", "two")
     );
+    const assistantTurn: AgentTurn<AgentToolSet> = {
+      id: "turn-1",
+      type: "assistant",
+      createdAt: 1,
+      status: "streaming",
+      content: [],
+    };
 
-    const steps = await inbox.applySteeringSteps({
+    const claimed = await inbox.claimSteeringTurns({
       sessionId: "session-1",
-      turnId: "turn-1",
+      assistantTurn,
       streamId: "stream-1",
       messageIds: [second.id, first.id],
+      settledAt: 10,
     });
 
-    expect(steps.map((step) => step.id)).toStrictEqual([first.id, second.id]);
-    expect(steps.map((step) => step.content)).toMatchObject([
+    expect(claimed.map((entry) => entry.inboxItemId)).toStrictEqual([
+      first.id,
+      second.id,
+    ]);
+    expect(
+      claimed.map((entry) => entry.turn.content[0]?.content)
+    ).toMatchObject([
       [{ type: "text", text: "one" }],
       [{ type: "text", text: "two" }],
     ]);
     await expect(inbox.list("session-1")).resolves.toStrictEqual([]);
 
     await expect(
-      inbox.applySteeringSteps({
+      inbox.claimSteeringTurns({
         sessionId: "session-1",
-        turnId: "turn-1",
+        assistantTurn,
         streamId: "stream-1",
         messageIds: [first.id],
+        settledAt: 11,
       })
     ).resolves.toStrictEqual([]);
   });

@@ -29,6 +29,8 @@ export function createSessionRouter(runtime: ServerRuntime) {
     getSession,
     updateSession,
     listSessionTurns,
+    listSessionTranscript,
+    listTurnSteps,
     listSessionResources,
     setApprovalPolicy,
   } = createSessionQueryProcedures(runtime);
@@ -160,6 +162,8 @@ export function createSessionRouter(runtime: ServerRuntime) {
     updateSession,
     markSessionRead,
     listSessionTurns,
+    listSessionTranscript,
+    listTurnSteps,
     listSessionResources,
     compactSession,
     forkSession,

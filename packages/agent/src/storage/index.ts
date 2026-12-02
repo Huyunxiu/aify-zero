@@ -1,7 +1,5 @@
 import type {
   ActionPayload,
-  AgentStep,
-  AgentSteeringStep,
   AgentTurn,
   ApprovalPolicy,
   DeliverAt,
@@ -17,6 +15,7 @@ import type {
 
 import type { AgentToolSet } from "../types";
 import type {
+  ClaimedSteeringTurn,
   OpenRun,
   SessionEndStatus,
   SessionKind,
@@ -24,12 +23,16 @@ import type {
   SessionWrite,
   StepWrite,
   StreamActivityOption,
+  TranscriptPage,
   TurnRecord,
+  TurnStepPage,
   TurnSummaryEntry,
   TurnWrite,
 } from "./types";
 
 export type {
+  ClaimedSteeringTurn,
+  NumberedStep,
   OpenRun,
   SessionEndStatus,
   SessionKind,
@@ -38,13 +41,17 @@ export type {
   SessionWrite,
   StepWrite,
   StreamActivityOption,
+  TranscriptPage,
+  TranscriptTurnItem,
   TurnRecord,
   TurnRow,
   TurnStatus,
+  TurnStepPage,
   TurnSummaryEntry,
   TurnTableRow,
   TurnWrite,
 } from "./types";
+export { compactDetail } from "./turn-record";
 export type { RecordedStep } from "./turn-record";
 export type { TurnDetail } from "./turn-record";
 
@@ -169,16 +176,29 @@ export interface AgentStore {
   /**
    * Range B: one page of one turn's step chain.
    *
-   * The store reduces the chain to the last snapshot of each step, so a step
-   * that was rewritten keeps its older versions in the record and the reader
-   * sees the newest. The turn list and an expanded turn use this one primitive.
+   * Defaults to backward paging from the newest steps (returned oldest-first
+   * within the page) when `afterStepSeq` is absent. Resolves ancestor turns on
+   * forked sessions and reduces each step to its newest snapshot.
    */
   listTurnSteps(input: {
     sessionId: string;
     turnId: string;
+    beforeStepSeq?: number;
     afterStepSeq?: number;
     limit?: number;
-  }): Promise<{ steps: AgentStep<AgentToolSet>[]; hasMore: boolean }>;
+  }): Promise<TurnStepPage>;
+
+  /**
+   * One page of the IM transcript: latest turns (or turns before `beforeTurnId`),
+   * only the targeted `surfacedSteps` pointed to by `TurnSummary`, and live
+   * statuses for surfaced subagents.
+   */
+  listTranscriptPage(input: {
+    sessionId: string;
+    beforeTurnId?: string;
+    limit?: number;
+    activeStreamId?: string;
+  }): Promise<TranscriptPage>;
 
   /**
    * Range A: the turn list, which reads only the turn rows.
@@ -400,19 +420,20 @@ export interface AgentStore {
   deleteInboxItems(sessionId: string, ids?: readonly string[]): Promise<number>;
 
   /**
-   * Claim the step-boundary inbox items and append them as steering steps.
+   * Atomically claim step-boundary inbox items, settle the running assistant
+   * turn, and write one user turn per claimed item.
    *
-   * Deleting the inbox rows and appending the step facts share one transaction.
-   * Only rows that still exist become facts, so a canceled or already-claimed
-   * message never turns into a step. A step id is the inbox row id, so the client
-   * matches a queued item with its step in the transcript.
+   * Deleting the inbox rows, settling the assistant turn, writing the user
+   * turns, and updating `activeHeadId` share one transaction. If no rows remain
+   * to claim, the assistant turn is left untouched and an empty array returns.
    */
-  applySteeringSteps(input: {
+  claimSteeringTurns(input: {
     sessionId: string;
-    turnId: string;
+    assistantTurn: AgentTurn<AgentToolSet>;
     streamId: string;
     messageIds: string[];
-  }): Promise<AgentSteeringStep[]>;
+    settledAt: number;
+  }): Promise<ClaimedSteeringTurn[]>;
 
   /**
    * 回合开始时先把 turn 行写成 `streaming`，并把它设为 branch head。

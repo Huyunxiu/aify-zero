@@ -8,7 +8,7 @@ import type { HookContext, HooksManager } from "../hooks-manager";
 import type { AgentInbox } from "../inbox/agent-inbox";
 import type { AgentToolSet } from "../types";
 import { convertStepToModelMessages } from "../utils/convert-to-model-message";
-import { generateStepId } from "../utils/id-util";
+import { generateStepId, generateTurnId } from "../utils/id-util";
 import type { CompactionController } from "./compaction-controller";
 import {
   delayForRetry,
@@ -57,7 +57,6 @@ export class TurnRunner {
 
   async run(input: TurnInput): Promise<AgentTurn<AgentToolSet> | undefined> {
     const { session, context, compaction, journal, stepRunner } = this.#deps;
-    const { turnId } = input;
 
     compaction.resetTurn();
 
@@ -70,62 +69,48 @@ export class TurnRunner {
       });
     }
 
-    // 先把 turn 行写成 streaming 再发 turn.start：这一行是崩溃标记，必须在
-    // 任何 step 事件之前就存在。
-    const startedAt = Date.now();
-    await journal.beginTurn({
-      turnId,
+    let currentTurnId = input.turnId;
+    let currentParentId = input.parentId;
+    const settledTurnIds = new Set<string>();
+
+    await this.#openAssistantTurn({
+      turnId: currentTurnId,
       type: input.turnType,
-      parentId: input.parentId,
-      startedAt,
+      parentId: currentParentId,
     });
-
-    await context.controller?.write({
-      type: "turn.start",
-      turnId,
-      turnType: "assistant",
-      createdAt: startedAt,
-    });
-
-    // turn 行已经存在：后台任务（标题生成）从这里开始，它们的协议事件挂在这个
-    // turn 上。处理器自己决定是否真的启动，这里只报告事实。
-    await this.#deps.hooks.emit(
-      "turn_created",
-      { sessionId: this.#deps.sessionId, turnId, model: context.model },
-      this.#deps.extensionApi
-    );
 
     let status: AgentTurnStatus = { status: "done" };
     let ending: AgentTurnStatus | undefined;
-    // 上一步是否留下了可以继续的完整历史。只有这种边界才允许把引导消息
-    // 插进当前 turn。
+    // Whether the previous step left a complete history that can accept steering.
     let steeringAllowed = false;
     let firstStep = true;
-    /** 这个回合已经用掉的重试次数。预算是回合级的，溢出也共用它。 */
+    /** Retries used in the current assistant turn; resets after a steering split. */
     let retriesUsed = 0;
-    /** 下一步是重试时就带着退避信息；没有它就是普通一步。 */
+    /** Backoff info when the next step is a retry. */
     let retry: StepRetryInput | undefined;
     while (true) {
-      // 重试是把同一份历史重新请求一次：不压缩、不领引导消息。两者都会改掉要
-      // 发出去的东西，那样就不再是同一个请求了。
+      // A retry re-sends the exact same request: never compact or claim steering before it.
       if (!firstStep && !retry) {
         await compaction.maybeCompact({
           trigger: "pressure",
           mode: "end",
-          turnId,
+          turnId: currentTurnId,
         });
       }
 
-      // 先把 next-step 消息插进当前 turn，再开下一步。纯文本步默认要结束，
-      // 但如果这里领到了引导消息，ending 被清掉，循环继续跑下一步。
-      if (
-        !firstStep &&
-        !retry &&
-        steeringAllowed &&
-        (await this.#applySteering(turnId))
-      ) {
-        ending = undefined;
-        steeringAllowed = false;
+      if (!firstStep && !retry && steeringAllowed) {
+        const next = await this.#applySteering(currentTurnId, settledTurnIds);
+        if (next) {
+          currentTurnId = next.nextTurnId;
+          currentParentId = next.nextParentId;
+          ending = undefined;
+          steeringAllowed = false;
+          retriesUsed = 0;
+          compaction.resetTurn();
+        } else if (ending) {
+          status = ending;
+          break;
+        }
       } else if (ending) {
         status = ending;
         break;
@@ -138,7 +123,7 @@ export class TurnRunner {
       retry = undefined;
 
       const outcome = await stepRunner.run({
-        turnId,
+        turnId: currentTurnId,
         stepId,
         stepType: "assistant",
         ...(pendingRetry ? { retry: pendingRetry } : {}),
@@ -150,8 +135,7 @@ export class TurnRunner {
           break;
         }
 
-        // 失败先过一遍预算和判定。还要再试就留在同一个回合里开下一步，让
-        // 那一步去等、去重试；回合状态不翻成 error。
+        // Check retry budget before failing the turn.
         if (
           shouldRetry({
             error: outcome.error,
@@ -159,9 +143,8 @@ export class TurnRunner {
             retriesUsed,
           })
         ) {
-          // 失败的那一步不落行，但它的 part 已经画出来了：就地收尾，别让
-          // 旧行永远停在 streaming。
-          session.assembler?.settleStep(turnId, stepId);
+          // Settle the failed step's open parts in place so it does not stay streaming.
+          session.assembler?.settleStep(currentTurnId, stepId);
 
           retriesUsed += 1;
           retry = {
@@ -192,94 +175,154 @@ export class TurnRunner {
         continue;
       }
 
-      // 非法/没有结果的工具调用让历史不完整，不能在上面追加 user 消息；
-      // 回合在这里结束，残留的 next-step 由收尾逻辑提升为 next-turn。
+      // Incomplete tool call history cannot be followed by a user message.
       if (outcome.result.unresolvedToolCalls) {
         ending = { status: "done" };
         steeringAllowed = false;
         continue;
       }
 
-      // 工具调用全部完成：照旧让模型读结果，下一步前会检查引导消息。
+      // All tool calls resolved; check steering at the next step boundary.
       if (outcome.result.toolCallsResolved) {
         steeringAllowed = true;
         continue;
       }
 
-      // 纯文本步：默认收尾；若引导消息在下一轮顶部被领到，就继续。
+      // Text-only step finishes unless a steering item opens the next turn.
       ending = { status: "done" };
       steeringAllowed = true;
     }
 
     await context.controller?.write({
-      turnId,
+      turnId: currentTurnId,
       type: "turn.finish",
       createdAt: Date.now(),
       usage: session.usage,
       ...status,
     });
 
-    // 终态 header 与本次运行改动过的 turn 由 journal 统一回写；返回本次运行
-    // 驱动的 turn，会话据此报告结束状态。
+    // Settle the final assistant turn header and return it as the run's outcome turn.
     return await journal.settleTurn({
-      turnId,
+      turnId: currentTurnId,
       status,
-      parentId: input.parentId,
+      parentId: currentParentId,
+      settledTurnIds,
     });
   }
 
+  /** Persist a streaming turn row, emit `turn.start`, and fire `turn_created`. */
+  async #openAssistantTurn({
+    turnId,
+    type,
+    parentId,
+  }: {
+    turnId: string;
+    type: AgentTurn<AgentToolSet>["type"];
+    parentId?: string;
+  }): Promise<void> {
+    const { context, journal } = this.#deps;
+    const startedAt = Date.now();
+
+    // Write the streaming turn row before `turn.start` so the crash marker exists first.
+    await journal.beginTurn({
+      turnId,
+      type,
+      parentId,
+      startedAt,
+    });
+
+    await context.controller?.write({
+      type: "turn.start",
+      turnId,
+      turnType: "assistant",
+      createdAt: startedAt,
+    });
+
+    await this.#deps.hooks.emit(
+      "turn_created",
+      { sessionId: this.#deps.sessionId, turnId, model: context.model },
+      this.#deps.extensionApi
+    );
+  }
+
   /**
-   * 把 Inbox 里待应用的引导消息插进当前 assistant turn。
+   * Claim step-boundary inbox items, settle the current assistant turn, write
+   * new user turns, and open the next assistant turn in the same run.
    *
-   * 只在步边界调用，而且调用方必须先确认上一步留下了完整历史。事务里删除
-   * Inbox 行并写入 steering step；随后发 `turn.steer` 事件，再把对应的 user
-   * 消息追加到模型历史。它不开启新的 turn。
-   *
-   * @returns 是否应用了至少一条消息。
+   * @returns Next turn coordinates when at least one item was claimed.
    */
-  async #applySteering(turnId: string): Promise<boolean> {
+  async #applySteering(
+    turnId: string,
+    settledTurnIds: Set<string>
+  ): Promise<{ nextTurnId: string; nextParentId: string } | undefined> {
     const { session, context, inbox, sessionId } = this.#deps;
     if (context.abortSignal?.aborted) {
-      return false;
+      return undefined;
     }
 
     const streamId = this.#deps.streamId();
     if (!streamId) {
-      return false;
+      return undefined;
     }
 
     const pending = await inbox.listSteering(sessionId);
     if (pending.length === 0) {
-      return false;
+      return undefined;
     }
 
-    // 只有仍然存在于表里的 id 会被领取；被取消或并发领走的行不会变成 step。
-    const steps = await inbox.applySteeringSteps({
+    const currentTurn = session.turns.find(
+      (candidate) => candidate.id === turnId
+    );
+    if (!currentTurn) {
+      return undefined;
+    }
+
+    const settledAt = Date.now();
+    // Claim atomically: if all pending rows were canceled or claimed elsewhere,
+    // `claimed` is empty and the current assistant turn stays open.
+    const claimed = await inbox.claimSteeringTurns({
       sessionId,
-      turnId,
+      assistantTurn: { ...currentTurn, usage: session.usage },
       streamId,
       messageIds: pending.map((message) => message.id),
+      settledAt,
     });
-    if (steps.length === 0) {
-      return false;
+    if (claimed.length === 0) {
+      return undefined;
     }
 
-    for (const step of steps) {
+    settledTurnIds.add(turnId);
+
+    await context.controller?.write({
+      turnId,
+      type: "turn.finish",
+      createdAt: settledAt,
+      usage: session.usage,
+      status: "done",
+    });
+
+    for (const { inboxItemId, turn } of claimed) {
       await context.controller?.write({
         type: "turn.steer",
-        turnId,
-        step,
-        createdAt: Date.now(),
+        turnId: turn.id,
+        inboxItemId,
+        turn,
+        createdAt: turn.createdAt,
       });
 
-      // `applySteeringSteps` 在领取消息的同一个事务里写好了这条 step 行，
-      // 事件只是把它带进内存；回合结束不必再写一次。
-      session.assembler?.markStepPersisted(step.id);
-
-      // 模型在下一步读到的就是这条 user 消息，位置在上一 step 的工具结果之后。
-      session.modelMessages.push(...(await convertStepToModelMessages(step)));
+      for (const step of turn.content) {
+        session.modelMessages.push(...(await convertStepToModelMessages(step)));
+      }
     }
 
-    return true;
+    const nextParentId = claimed.at(-1)!.turn.id;
+    const nextTurnId = generateTurnId();
+    await this.#openAssistantTurn({
+      turnId: nextTurnId,
+      type: "assistant",
+      parentId: nextParentId,
+    });
+
+    return { nextTurnId, nextParentId };
   }
 }

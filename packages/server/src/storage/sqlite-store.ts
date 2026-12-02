@@ -1,7 +1,5 @@
 import type {
   ActionPayload,
-  AgentSteeringStep,
-  AgentStep,
   AgentToolSet,
   AgentTurn,
   ApprovalPolicy,
@@ -17,6 +15,7 @@ import type {
 } from "@workspace/agent-client";
 import type {
   AgentStore,
+  ClaimedSteeringTurn,
   FiredTimer,
   OpenRun,
   OutboxRecordInput,
@@ -29,7 +28,9 @@ import type {
   TimerCounts,
   TimerInsert,
   TimerStore as TimerPort,
+  TranscriptPage,
   TurnRecord,
+  TurnStepPage,
   TurnSummaryEntry,
   TurnWrite,
 } from "@workspace/agent/store";
@@ -76,7 +77,10 @@ export class SQLiteStore
     this.#sessions = new SessionStore(db);
     this.#turns = new TurnStore(db);
     this.#branch = new TurnBranch(db);
-    this.#steps = new StepStore(db);
+    this.#steps = new StepStore(db, {
+      resolveForkOwner: (sessionId, turnId) =>
+        this.#branch.findTurnOwnerSessionId(sessionId, turnId),
+    });
     this.#events = new SessionEventStore(db);
     this.#inbox = new InboxStore(db);
     this.#outbox = new OutboxStore(db);
@@ -176,10 +180,20 @@ export class SQLiteStore
   async listTurnSteps(input: {
     sessionId: string;
     turnId: string;
+    beforeStepSeq?: number;
     afterStepSeq?: number;
     limit?: number;
-  }): Promise<{ steps: AgentStep<AgentToolSet>[]; hasMore: boolean }> {
+  }): Promise<TurnStepPage> {
     return await this.#steps.listTurnSteps(input);
+  }
+
+  async listTranscriptPage(input: {
+    sessionId: string;
+    beforeTurnId?: string;
+    limit?: number;
+    activeStreamId?: string;
+  }): Promise<TranscriptPage> {
+    return await this.#branch.listTranscriptPage(input);
   }
 
   async listTurnSummaries(sessionId: string): Promise<TurnSummaryEntry[]> {
@@ -324,13 +338,14 @@ export class SQLiteStore
     return await this.#inbox.deleteInboxItems(sessionId, ids);
   }
 
-  async applySteeringSteps(input: {
+  async claimSteeringTurns(input: {
     sessionId: string;
-    turnId: string;
+    assistantTurn: AgentTurn<AgentToolSet>;
     streamId: string;
     messageIds: string[];
-  }): Promise<AgentSteeringStep[]> {
-    return await this.#inbox.applySteeringSteps(input);
+    settledAt: number;
+  }): Promise<ClaimedSteeringTurn[]> {
+    return await this.#inbox.claimSteeringTurns(input);
   }
 
   async beginTurn(input: { turn: TurnWrite }): Promise<void> {

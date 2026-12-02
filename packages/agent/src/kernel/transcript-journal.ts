@@ -21,6 +21,7 @@ export type SettleTurnInput = {
   turnId: string;
   status: AgentTurnStatus;
   parentId?: string;
+  settledTurnIds?: ReadonlySet<string>;
 };
 
 export interface TranscriptJournalDeps {
@@ -170,6 +171,7 @@ export class TranscriptJournal {
     turnId,
     status,
     parentId,
+    settledTurnIds,
   }: SettleTurnInput): Promise<AgentTurn<AgentToolSet> | undefined> {
     if (!this.#mayWrite()) {
       return undefined;
@@ -220,6 +222,17 @@ export class TranscriptJournal {
     );
 
     for (const changed of changedTurns) {
+      const hasUnpersistedStep = changed.content.some((step) =>
+        changedStepIds.has(step.id)
+      );
+      if (
+        settledTurnIds?.has(changed.id) &&
+        changed.id !== turnId &&
+        !hasUnpersistedStep
+      ) {
+        continue;
+      }
+
       // `rowsAffected` doubles as the existence check: 0 means the turn row was
       // never written, which is the one case that needs an insert.
       const updated = await this.#deps.store.updateTurn(

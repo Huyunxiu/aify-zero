@@ -611,15 +611,9 @@ describe("createSessionClient queue", () => {
 
     events.runEvent("run-1", 3, {
       type: "turn.steer",
-      turnId: "turn-1",
-      step: {
-        id: pending!.id,
-        type: "steering",
-        createdAt: 2,
-        completedAt: 2,
-        status: "done",
-        content: [{ type: "text", text: "Steer", createdAt: 2 }],
-      },
+      turnId: "u2",
+      inboxItemId: pending!.id,
+      turn: userTurn("u2", "Steer"),
       createdAt: 2,
     } satisfies AgentStreamEvent<AgentToolSet>);
 

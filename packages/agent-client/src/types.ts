@@ -253,19 +253,16 @@ type TextStreamTurnEventBase = {
   createdAt: number;
 };
 /**
- * 一条引导消息已插入当前 assistant turn。
+ * A steering or mid-run notice turn inserted at a step boundary.
  *
- * `step` 是完整的 steering step：客户端按 id upsert 到 turn 的步骤列表，
- * 同时按同一个 id 从待发送队列里移除它。它不开启新的 turn，所以没有
- * `step.start` / `step.finish` 配对。
+ * `inboxItemId` identifies the claimed inbox row so the client removes it from
+ * the pending dock. `turn` is the already-persisted user turn that sits after
+ * the settled assistant turn.
  */
 export type TextStreamSteerEvent = TextStreamTurnEventBase & {
   type: "turn.steer";
-  /**
-   * 整条 step 随事件送达，它的 id 就是 `step.id`；不再另带 `stepId`，免得
-   * 同一个值在消息里出现两次。
-   */
-  step: AgentSteeringStep;
+  inboxItemId: string;
+  turn: AgentUserTurn;
 };
 export type TextStreamStartTurnEvent = TextStreamTurnEventBase & {
   type: "turn.start";

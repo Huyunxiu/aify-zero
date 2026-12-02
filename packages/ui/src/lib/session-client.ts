@@ -475,7 +475,7 @@ export function createSessionClient({
     emit?.(event.event);
 
     if (event.event.type === "turn.steer") {
-      removeInboxItem(event.event.step.id);
+      removeInboxItem(event.event.inboxItemId);
     }
 
     publish();

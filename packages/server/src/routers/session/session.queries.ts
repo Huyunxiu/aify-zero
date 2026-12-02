@@ -13,7 +13,12 @@ import {
 } from "../../session/directories";
 import { encodeSessionCursor } from "../../storage/session-cursor";
 import { DEFAULT_SESSION_PAGE_SIZE } from "../../storage/sqlite-store";
-import { approvalPolicySchema, listSessionTurnsSchema } from "./session.schema";
+import {
+  approvalPolicySchema,
+  listSessionTranscriptSchema,
+  listSessionTurnsSchema,
+  listTurnStepsSchema,
+} from "./session.schema";
 
 /** Create session query and metadata mutation procedures bound to one server runtime. */
 export function createSessionQueryProcedures(runtime: ServerRuntime) {
@@ -108,6 +113,42 @@ export function createSessionQueryProcedures(runtime: ServerRuntime) {
       return activeBranchTurns.map((message) => message.content);
     });
 
+  /** Load one page of the IM transcript with surfaced steps and child subagent statuses. */
+  const listSessionTranscript = publicProcedure
+    .route({ method: "GET", path: "/sessions/{sessionId}/transcript" })
+    .input(listSessionTranscriptSchema)
+    .handler(async ({ input }) => {
+      const session = await store.getSessionById(input.sessionId);
+      if (!session) {
+        return { items: [], subagentStatuses: {}, hasMore: false };
+      }
+
+      return await store.listTranscriptPage({
+        sessionId: session.id,
+        beforeTurnId: input.beforeTurnId,
+        limit: input.limit,
+        activeStreamId: session.activeStreamId ?? undefined,
+      });
+    });
+
+  /** Load one page of steps for a turn, defaulting to newest steps first. */
+  const listTurnSteps = publicProcedure
+    .route({
+      method: "GET",
+      path: "/sessions/{sessionId}/turns/{turnId}/steps",
+    })
+    .input(listTurnStepsSchema)
+    .handler(
+      async ({ input }) =>
+        await store.listTurnSteps({
+          sessionId: input.sessionId,
+          turnId: input.turnId,
+          beforeStepSeq: input.beforeStepSeq,
+          afterStepSeq: input.afterStepSeq,
+          limit: input.limit,
+        })
+    );
+
   const listSessionResources = publicProcedure
     .route({ method: "GET", path: "/sessions/{sessionId}/resources" })
     .input(
@@ -163,6 +204,8 @@ export function createSessionQueryProcedures(runtime: ServerRuntime) {
     getSession,
     updateSession,
     listSessionTurns,
+    listSessionTranscript,
+    listTurnSteps,
     listSessionResources,
     setApprovalPolicy,
   };

@@ -295,6 +295,9 @@ export class AgentTurnAssembler<TOOLS extends ToolSet> {
           this.turns.push(turn);
         }
         this.turnsMap.set(turn.id, turn);
+        for (const step of turn.content) {
+          this.stepsMap.set(step.id, step);
+        }
       },
       insertStep: (turnId, step) => {
         const turn = this.turnsMap.get(turnId);
@@ -523,16 +526,17 @@ export class AgentTurnAssembler<TOOLS extends ToolSet> {
   }
 
   /**
-   * 事件属于哪条 turn。
+   * Which turn an event mutates for persistence tracking.
    *
-   * 每个事件都用 `turnId` 指它。`abort` / `error` / `compaction.error` 也带
-   * 一个，但不会改动它，所以返回 `undefined`。
+   * `turn.steer` delivers a user turn already persisted in the claim
+   * transaction, so it does not enter `changedTurns`.
    */
   private eventTurnId(event: AgentStreamEvent<TOOLS>): string | undefined {
     if (
       event.type === "abort" ||
       event.type === "error" ||
-      event.type === "compaction.error"
+      event.type === "compaction.error" ||
+      event.type === "turn.steer"
     ) {
       return undefined;
     }
@@ -541,25 +545,21 @@ export class AgentTurnAssembler<TOOLS extends ToolSet> {
   }
 
   /**
-   * 事件改的是哪个 step。
+   * Which step an event mutates for persistence tracking.
    *
-   * `turn.*` 只动 turn，`abort` / `error` 什么都不改，`compaction.error` 按
-   * 压缩 id 撤回 part，所以它们都不指向 step。`turn.steer` 把整条 step 带在
-   * 事件里，其余事件用 `stepId`。
+   * `turn.*` events only affect turn headers or already-persisted steering
+   * turns, so they do not enter `changedSteps`.
    */
   private eventStepId(event: AgentStreamEvent<TOOLS>): string | undefined {
     if (
       event.type === "turn.start" ||
       event.type === "turn.finish" ||
+      event.type === "turn.steer" ||
       event.type === "abort" ||
       event.type === "error" ||
       event.type === "compaction.error"
     ) {
       return undefined;
-    }
-
-    if (event.type === "turn.steer") {
-      return event.step.id;
     }
 
     return event.stepId;
@@ -754,19 +754,14 @@ function turnModule<TOOLS extends ToolSet>() {
       },
 
       "turn.steer": (ctx, event) => {
-        const turn = ctx.findTurn(event.turnId);
-        if (!turn || turn.type !== "assistant") {
-          return;
-        }
-
-        // 重放时同一个 step 可能已经存在：覆盖内容，不重复追加。
-        const existing = ctx.findStep(event.step.id);
+        const existing = ctx.findTurn(event.turn.id);
         if (existing) {
-          Object.assign(existing, event.step);
+          Object.assign(existing, event.turn);
+          ctx.insertTurn(existing);
           return;
         }
 
-        ctx.insertStep(event.turnId, event.step);
+        ctx.insertTurn(event.turn);
       },
     },
   } satisfies AssemblerModule<TOOLS>;
