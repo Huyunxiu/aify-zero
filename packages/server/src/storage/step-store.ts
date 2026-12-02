@@ -18,7 +18,8 @@ import type { Selector } from "./types";
 
 /** The default number of steps one page of a step chain holds. */
 export const DEFAULT_TURN_STEP_PAGE_SIZE = 50;
-const MAX_TURN_STEP_PAGE_SIZE = 100;
+/** Maximum steps returned per step-chain page. */
+export const MAX_TURN_STEP_PAGE_SIZE = 100;
 
 /** Read the step chain of a set of turns, reduced to the last snapshot per step. */
 export async function readStepChains(

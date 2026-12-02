@@ -730,7 +730,6 @@ describe("the session record", () => {
     ]);
     expect(branch[1]?.metadata).toStrictEqual({
       steering: true,
-      noticeRef: "steer-1",
     });
 
     // Mid-run completion notice carries noticeRef and does not set steering: true.

@@ -13,14 +13,14 @@ import {
 import type { AgentStore, TurnRecord, TurnWrite } from "@workspace/agent/store";
 import type { Database } from "@workspace/db";
 import { session_event_table, turn_table } from "@workspace/db";
-import { and, asc, eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 
 import { deleteInboxRows } from "./inbox-store";
 import {
   appendTurnBeginIn,
-  appendTurnSettleOnceIn,
   lastRunIdOfStep,
   setHeadIn,
+  settleTurnHeaderIn,
   toSessionEventRecord,
   writeStepAndUpdateSummaryIn,
   writeWholeTurnIn,
@@ -51,17 +51,6 @@ function toTurnRecord(
     content: turn.content,
   };
 }
-/** The mutable columns of the turn row that come from the in-memory turn. */
-function turnRowPatch(turn: AgentTurn) {
-  return {
-    status: turn.status,
-    detail: turnDetailOf(turn),
-    completedAt:
-      turn.completedAt === undefined ? null : new Date(turn.completedAt),
-    updatedAt: new Date(),
-  };
-}
-
 export class TurnStore implements Pick<
   AgentStore,
   "saveTurn" | "saveClaimedTurns" | "beginTurn" | "updateTurn" | "rebuildTurns"
@@ -225,28 +214,20 @@ export class TurnStore implements Pick<
     turn: AgentTurn,
     { stepIds }: { stepIds?: ReadonlySet<string> } = {}
   ): Promise<number> {
-    const row = turnRowPatch(turn);
-    const turnWhere = and(
-      eq(turn_table.sessionId, sessionId),
-      eq(turn_table.turnId, id)
-    );
-
     return await this.#db.transaction(async (tx) => {
-      const header = await tx.update(turn_table).set(row).where(turnWhere);
-
-      // A turn without a row has no beginning to settle. The caller writes the
-      // whole turn, and an event here would be a settlement that the reduce
-      // cannot attach to anything.
-      if (header.rowsAffected === 0) {
-        return 0;
-      }
-
-      await appendTurnSettleOnceIn(tx, {
+      const updated = await settleTurnHeaderIn(tx, {
         sessionId,
         turnId: id,
         content: turn,
         at: turn.completedAt ?? Date.now(),
       });
+
+      // A turn without a row has no beginning to settle. The caller writes the
+      // whole turn, and an event here would be a settlement that the reduce
+      // cannot attach to anything.
+      if (updated === 0) {
+        return 0;
+      }
 
       if (stepIds) {
         for (const step of turn.content) {
@@ -264,7 +245,7 @@ export class TurnStore implements Pick<
         }
       }
 
-      return header.rowsAffected;
+      return updated;
     });
   }
 }

@@ -1,6 +1,6 @@
 # 插话按步边界拆分回合，以支撑 IM 样式会话记录
 
-中文副本。以 `0051-steering-splits-the-turn.md` 为准。
+> 中文副本。以 `0051-steering-splits-the-turn.md` 为准。
 
 此前一次 `Run` 只产出一个 `Assistant Turn`，`Steering（插话）` 与运行中的完成通知都作为内嵌步骤写进它的 `Step Chain` 里。当会话面板改成默认折叠步骤链的 IM 样式记录时，这些内嵌的插话消息和已启动的子代理都会被藏进折叠块里。同时，连续运行 24 小时的超长任务暴露了两个性能瓶颈：首屏加载会一次性读出整场会话的全部 `step.settle` 事件，而 `recomputeTurnSummaryIn` 每落定一步都会重扫该回合此前的全部步骤（$O(N^2)$）。
 

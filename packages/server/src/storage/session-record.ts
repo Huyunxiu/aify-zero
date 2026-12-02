@@ -12,7 +12,7 @@ import type {
   SessionEventRecord,
   TurnSummary,
 } from "@workspace/agent-client";
-import { toTurnRow } from "@workspace/agent/store";
+import { toTurnRow, turnDetailOf } from "@workspace/agent/store";
 import type { TurnWrite } from "@workspace/agent/store";
 import { session_event_table, session_table, turn_table } from "@workspace/db";
 import { and, count, desc, eq, max } from "drizzle-orm";
@@ -173,6 +173,29 @@ export async function applyStepToTurnSummaryIn(
       and(eq(turn_table.sessionId, sessionId), eq(turn_table.turnId, turnId))
     );
 }
+/** Append one validated `step.settle` snapshot event. */
+async function appendStepSettleEventIn(
+  handle: Transaction,
+  input: {
+    sessionId: string;
+    turnId: string;
+    step: AgentStep<AgentToolSet>;
+    at: number;
+    runId: string | null;
+    stepSeq: number;
+  }
+): Promise<void> {
+  await assertStepEventRoom(handle, input.sessionId, input.step.id);
+  await appendEventIn(handle, input.sessionId, {
+    type: "step.settle",
+    at: input.at,
+    turnId: input.turnId,
+    stepId: input.step.id,
+    runId: input.runId,
+    stepSeq: input.stepSeq,
+    payload: { step: input.step },
+  });
+}
 /**
  * Record one settled step snapshot and update the turn's summary index in O(1).
  */
@@ -186,7 +209,6 @@ export async function writeStepAndUpdateSummaryIn(
     runId: string | null;
   }
 ): Promise<void> {
-  await assertStepEventRoom(handle, input.sessionId, input.step.id);
   const prev = await lastStepSnapshotIn(
     handle,
     input.sessionId,
@@ -197,14 +219,13 @@ export async function writeStepAndUpdateSummaryIn(
     prev?.stepSeq ??
     (await nextStepSeqIn(handle, input.sessionId, input.turnId));
 
-  await appendEventIn(handle, input.sessionId, {
-    type: "step.settle",
-    at: input.at,
+  await appendStepSettleEventIn(handle, {
+    sessionId: input.sessionId,
     turnId: input.turnId,
-    stepId: input.step.id,
+    step: input.step,
+    at: input.at,
     runId: input.runId,
     stepSeq,
-    payload: { step: input.step },
   });
 
   await applyStepToTurnSummaryIn(
@@ -229,20 +250,18 @@ async function appendTurnStepsWithSummaryIn(
     : 0;
 
   for (const step of turn.content.content) {
-    await assertStepEventRoom(handle, turn.sessionId, step.id);
     const prev = isExistingTurn
       ? await lastStepSnapshotIn(handle, turn.sessionId, turn.id, step.id)
       : null;
     const stepSeq = prev?.stepSeq ?? nextSeq++;
 
-    await appendEventIn(handle, turn.sessionId, {
-      type: "step.settle",
-      at: step.createdAt,
+    await appendStepSettleEventIn(handle, {
+      sessionId: turn.sessionId,
       turnId: turn.id,
-      stepId: step.id,
+      step: step as AgentStep<AgentToolSet>,
+      at: step.createdAt,
       runId: turn.runId ?? null,
       stepSeq,
-      payload: { step },
     });
 
     summary = applyStepSummaryDelta(
@@ -254,6 +273,42 @@ async function appendTurnStepsWithSummaryIn(
   }
 
   return summary;
+}
+/** Settle a turn's header row and append its `turn.settle` event if not already recorded. */
+export async function settleTurnHeaderIn(
+  handle: Transaction,
+  input: {
+    sessionId: string;
+    turnId: string;
+    content: AgentTurn;
+    at: number;
+    runId?: string | null;
+  }
+): Promise<number> {
+  const header = await handle
+    .update(turn_table)
+    .set({
+      status: input.content.status,
+      detail: turnDetailOf(input.content),
+      completedAt:
+        input.content.completedAt === undefined
+          ? null
+          : new Date(input.content.completedAt),
+      updatedAt: new Date(input.at),
+    })
+    .where(
+      and(
+        eq(turn_table.sessionId, input.sessionId),
+        eq(turn_table.turnId, input.turnId)
+      )
+    );
+
+  if (header.rowsAffected === 0) {
+    return 0;
+  }
+
+  await appendTurnSettleOnceIn(handle, input);
+  return header.rowsAffected;
 }
 /** The `turn.begin` fact of a turn, taken from its write. */
 export async function appendTurnBeginIn(

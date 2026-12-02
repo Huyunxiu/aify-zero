@@ -5,6 +5,7 @@ export {
   toStepRows,
   toTurnRow,
   turnDetailOf,
+  visibleStepsForTurn,
 } from "./storage/turn-record";
 export {
   INTERRUPTED_TURN_ERROR,

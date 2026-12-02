@@ -8,16 +8,15 @@ import type {
   InboxItem,
   InboxPayload,
 } from "@workspace/agent-client";
-import { turnDetailOf } from "@workspace/agent/store";
 import type { AgentStore, ClaimedSteeringTurn } from "@workspace/agent/store";
 import type { Database, InboxItemModel } from "@workspace/db";
-import { inbox_item_table, turn_table } from "@workspace/db";
+import { inbox_item_table } from "@workspace/db";
 import { and, asc, eq, inArray } from "drizzle-orm";
 
 import {
   appendEventIn,
-  appendTurnSettleOnceIn,
   setHeadIn,
+  settleTurnHeaderIn,
   writeWholeTurnIn,
 } from "./session-record";
 import type { Deleter, Transaction } from "./types";
@@ -168,21 +167,7 @@ export class InboxStore implements Pick<
         status: "done",
         completedAt: settledAt,
       };
-      await tx
-        .update(turn_table)
-        .set({
-          status: "done",
-          detail: turnDetailOf(settledAssistant),
-          completedAt: new Date(settledAt),
-          updatedAt: new Date(settledAt),
-        })
-        .where(
-          and(
-            eq(turn_table.sessionId, sessionId),
-            eq(turn_table.turnId, assistantTurn.id)
-          )
-        );
-      await appendTurnSettleOnceIn(tx, {
+      await settleTurnHeaderIn(tx, {
         sessionId,
         turnId: assistantTurn.id,
         content: settledAssistant,
@@ -204,10 +189,9 @@ export class InboxStore implements Pick<
           status: "done",
         };
         const isSystem = isSystemStepSource(userTurn.content[0]?.source);
-        const metadata = {
-          ...(isSystem ? {} : { steering: true }),
-          noticeRef: row.dedupeKey,
-        };
+        const metadata = isSystem
+          ? { noticeRef: row.dedupeKey }
+          : { steering: true };
 
         await writeWholeTurnIn(tx, {
           id: userTurn.id,

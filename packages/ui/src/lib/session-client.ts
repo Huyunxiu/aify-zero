@@ -334,14 +334,7 @@ export function createSessionClient({
 
   const addInboxItem = (item: InboxItem): void => {
     const adopted = currentTurns.some((turn) => turn.id === item.content.id);
-    const steered = currentTurns.some(
-      (turn) =>
-        turn.type === "assistant" &&
-        turn.content.some(
-          (step) => step.type === "steering" && step.id === item.id
-        )
-    );
-    if (adopted || steered || inbox.some((entry) => entry.id === item.id)) {
+    if (adopted || inbox.some((entry) => entry.id === item.id)) {
       return;
     }
 

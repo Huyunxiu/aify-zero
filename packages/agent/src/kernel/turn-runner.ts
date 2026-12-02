@@ -300,6 +300,8 @@ export class TurnRunner {
       usage: session.usage,
       status: "done",
     });
+    // Clear previous turn's usage so the next assistant turn does not inherit it on abort or early error.
+    session.usage = undefined;
 
     for (const { inboxItemId, turn } of claimed) {
       await context.controller?.write({

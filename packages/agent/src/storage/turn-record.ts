@@ -125,6 +125,21 @@ export function toStepRows({
 export type { RecordedStep };
 
 /**
+ * Filter out steps of the active streaming run so a reader does not render them twice.
+ *
+ * Steps of earlier runs stay so reloads keep previously settled output.
+ */
+export function visibleStepsForTurn<T extends RecordedStep>(
+  status: TurnTableRow["status"],
+  steps: readonly T[],
+  activeStreamId?: string
+): readonly T[] {
+  return status === "streaming" && activeStreamId !== undefined
+    ? steps.filter((step) => step.runId !== activeStreamId)
+    : steps;
+}
+
+/**
  * Build one turn's content from its row and its recorded steps.
  *
  * A streaming turn hides the steps of the active run: the client rebuilds those
@@ -140,10 +155,7 @@ export function hydrateTurn(
   steps: readonly RecordedStep[],
   activeStreamId?: string
 ): TurnRecord {
-  const visibleSteps =
-    row.status === "streaming" && activeStreamId !== undefined
-      ? steps.filter((step) => step.runId !== activeStreamId)
-      : steps;
+  const visibleSteps = visibleStepsForTurn(row.status, steps, activeStreamId);
 
   const content = {
     id: row.turnId,

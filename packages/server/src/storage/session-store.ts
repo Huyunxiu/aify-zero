@@ -3,6 +3,7 @@ import type { ApprovalPolicy, InboxPayload } from "@workspace/agent-client";
 import type {
   AgentStore,
   SessionEndStatus,
+  SessionStatus,
   StreamActivityOption,
 } from "@workspace/agent/store";
 import type { Database, SessionInsertModel, SessionModel } from "@workspace/db";
@@ -418,5 +419,25 @@ export class SessionStore implements Pick<
 
       return result.rowsAffected;
     });
+  }
+
+  /** Batch-read `status` values for a list of session ids (e.g. child subagents). */
+  async listSessionStatuses(
+    ids: readonly string[]
+  ): Promise<Record<string, SessionStatus>> {
+    if (ids.length === 0) {
+      return {};
+    }
+
+    const rows = await this.#db
+      .select({ id: session_table.id, status: session_table.status })
+      .from(session_table)
+      .where(inArray(session_table.id, [...ids]));
+
+    const statuses: Record<string, SessionStatus> = {};
+    for (const row of rows) {
+      statuses[row.id] = row.status;
+    }
+    return statuses;
   }
 }

@@ -527,6 +527,25 @@ describe("agent steering", () => {
     expect(lastUserMessageText(1)).toBe("Try the other path.");
   });
 
+  test("does not leak previous turn usage when a post-steering turn fails early", async () => {
+    const inbox = new FakeInbox();
+    inbox.messages = [steeringMessage("steer-1", "Try the other path.")];
+    const { agent } = makeAgent(inbox);
+
+    script(
+      stepResult({ text: "First answer." }),
+      stepResult({ error: new Error("upstream failed") })
+    );
+
+    const events = await runTurn(agent, asTurns(userTurn("u1", "Start.")));
+    const finishes = events.filter((event) => event.type === "turn.finish");
+
+    expect(finishes).toHaveLength(2);
+    expect(finishes[0]?.usage?.totalTokens).toBe(15);
+    expect(finishes[1]?.status).toBe("error");
+    expect(finishes[1]?.usage).toBeUndefined();
+  });
+
   test("does not append a turn the assembler already holds", () => {
     const session = new AgentSession({ turns: [] });
     const turn = userTurn("u1", "Hello.");

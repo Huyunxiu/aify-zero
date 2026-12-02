@@ -357,6 +357,7 @@ function stepContributionOf(
       failedToolCount += 1;
     }
 
+    // Both tool approvals and questionnaires enter `approval-requested`, so this covers both.
     if (part.state === "approval-requested" && !part.approval?.isAutomatic) {
       awaitingApprovalCount += 1;
     }

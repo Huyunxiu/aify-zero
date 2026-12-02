@@ -5,26 +5,30 @@ import type {
   AgentTurn,
   TurnSummary,
 } from "@workspace/agent-client";
-import { compactDetail, hydrateTurn } from "@workspace/agent/store";
+import {
+  compactDetail,
+  hydrateTurn,
+  visibleStepsForTurn,
+} from "@workspace/agent/store";
 import type {
   AgentStore,
   NumberedStep,
   RecordedStep,
-  SessionStatus,
   TurnRecord,
   TranscriptPage,
   TranscriptTurnItem,
   TurnSummaryEntry,
 } from "@workspace/agent/store";
 import type { Database, TurnModel } from "@workspace/db";
-import { session_event_table, session_table, turn_table } from "@workspace/db";
+import { session_event_table, turn_table } from "@workspace/db";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 
 import { SessionStore } from "./session-store";
 import { readStepChains, readTargetedStepChains } from "./step-store";
 
 const DEFAULT_TRANSCRIPT_PAGE_SIZE = 50;
-const MAX_TRANSCRIPT_PAGE_SIZE = 100;
+/** Maximum turns returned per IM transcript page. */
+export const MAX_TRANSCRIPT_PAGE_SIZE = 100;
 
 function surfacedStepSeqsOf(turn: TurnModel): number[] {
   if (turn.type === "user" || turn.type === "compaction") {
@@ -140,10 +144,7 @@ export class TurnBranch implements Pick<
 
     return segments;
   }
-  async getBranchTurns(
-    sessionId: string,
-    options?: { activeStreamId?: string; fromTurnId?: string }
-  ): Promise<TurnRecord[]> {
+  async #loadBranchEntries(sessionId: string): Promise<BranchEntry[]> {
     const segments = await this.#walkBranch<TurnModel>(
       sessionId,
       async (ownerSessionId) =>
@@ -152,9 +153,16 @@ export class TurnBranch implements Pick<
           .from(turn_table)
           .where(eq(turn_table.sessionId, ownerSessionId))
     );
-    const branch: BranchEntry[] = segments.flatMap((segment) =>
+    return segments.flatMap((segment) =>
       segment.turns.map((turn) => ({ sessionId: segment.sessionId, turn }))
     );
+  }
+
+  async getBranchTurns(
+    sessionId: string,
+    options?: { activeStreamId?: string; fromTurnId?: string }
+  ): Promise<TurnRecord[]> {
+    const branch = await this.#loadBranchEntries(sessionId);
     if (branch.length === 0) {
       return [];
     }
@@ -222,17 +230,7 @@ export class TurnBranch implements Pick<
     limit?: number;
     activeStreamId?: string;
   }): Promise<TranscriptPage> {
-    const segments = await this.#walkBranch<TurnModel>(
-      sessionId,
-      async (ownerSessionId) =>
-        await this.#db
-          .select()
-          .from(turn_table)
-          .where(eq(turn_table.sessionId, ownerSessionId))
-    );
-    const branch: BranchEntry[] = segments.flatMap((segment) =>
-      segment.turns.map((turn) => ({ sessionId: segment.sessionId, turn }))
-    );
+    const branch = await this.#loadBranchEntries(sessionId);
     if (branch.length === 0) {
       return { items: [], subagentStatuses: {}, hasMore: false };
     }
@@ -291,10 +289,11 @@ export class TurnBranch implements Pick<
 
       const rawSteps =
         stepsBySession.get(entry.sessionId)?.get(entry.turn.turnId) ?? [];
-      const visibleSteps =
-        entry.turn.status === "streaming" && activeStreamId !== undefined
-          ? rawSteps.filter((step) => step.runId !== activeStreamId)
-          : rawSteps;
+      const visibleSteps = visibleStepsForTurn(
+        entry.turn.status,
+        rawSteps,
+        activeStreamId
+      );
       const surfacedSteps: NumberedStep[] = visibleSteps.map((step, index) => ({
         stepSeq: step.stepSeq ?? index,
         step: step.step,
@@ -316,16 +315,9 @@ export class TurnBranch implements Pick<
       };
     });
 
-    const subagentStatuses: Record<string, SessionStatus> = {};
-    if (subagentIds.size > 0) {
-      const rows = await this.#db
-        .select({ id: session_table.id, status: session_table.status })
-        .from(session_table)
-        .where(inArray(session_table.id, [...subagentIds]));
-      for (const row of rows) {
-        subagentStatuses[row.id] = row.status;
-      }
-    }
+    const subagentStatuses = await new SessionStore(
+      this.#db
+    ).listSessionStatuses([...subagentIds]);
 
     return {
       items,
