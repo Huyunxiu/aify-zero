@@ -121,10 +121,11 @@ export const DEFAULT_WEB_PORT = 3000;
 export const WEB_PORT_ENV = "AIFY_WEB_PORT";
 
 /**
- * The query parameter of the sign-in link.
+ * The query parameter an older sign-in link carried.
  *
- * The link lands on the web origin (`/?token=...`). The page stores the token and
- * then removes the parameter from the address bar.
+ * A link carries a Sign-in Ticket in {@link SIGN_IN_TICKET_PARAM} now. A link
+ * minted before that change still works: the page adopts the token and removes
+ * the parameter from the address bar.
  */
 export const SIGN_IN_TOKEN_PARAM = "token";
 

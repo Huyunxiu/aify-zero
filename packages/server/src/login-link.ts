@@ -1,10 +1,10 @@
 /**
- * The sign-in link: where a device opens the app, and what makes that open a
- * sign-in.
+ * The origin a Sign-in Link lands on.
  *
- * The link carries an Access Token in its query string. The page stores the token
- * and removes the parameter from the address bar. That token is the same one the
- * device then sends on every request, so one open is the whole sign-in.
+ * The link carries a Sign-in Ticket in its query string, and the page exchanges
+ * that ticket for an Access Token. A device that opens the link must reach the
+ * app, not the API, so this answers the origin of the web document — which is a
+ * development server, an explicit setting, or the API server itself.
  */
 import {
   resolveDevWebOrigin,

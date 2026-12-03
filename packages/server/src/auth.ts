@@ -53,7 +53,12 @@ const OPERATOR_NAME = "Operator";
 
 const SECRET_BYTES = 32;
 
-/** The longest Access Token name the settings screen accepts. */
+/**
+ * The longest name a credential may carry.
+ *
+ * A name labels a device or a Sign-in Ticket, and a standalone server names its
+ * ticket after `os.hostname()`. The limit must not be shorter than a host name.
+ */
 export const ACCESS_TOKEN_NAME_MAX_LENGTH = 60;
 
 /**
@@ -258,10 +263,9 @@ const createInstance = (db: Database, secret: string) =>
         references: "user",
         // Nobody reads metadata: the token IS the identity here.
         enableMetadata: false,
-        // The name is a label the settings screen shows. The plugin caps it at 32
-        // characters of its own accord, which is shorter than a host name — and a
-        // standalone server names its ticket after `os.hostname()`. One cap, so
-        // the schema and the plugin cannot disagree.
+        // The plugin caps a name at 32 characters of its own accord, which is
+        // shorter than a host name — and a standalone server names its ticket
+        // after `os.hostname()`. One cap, so the schema and the plugin agree.
         maximumNameLength: ACCESS_TOKEN_NAME_MAX_LENGTH,
         // An Access Token never expires; the owner revokes it instead. A
         // Sign-in Ticket always does, and ten minutes is below the one-day

@@ -20,14 +20,17 @@ import ReconnectingWebSocket from "partysocket/ws";
 import { readAccessToken } from "./access-token";
 
 /**
- * 把一条逻辑路径解析成当前文档所属的 WebSocket 地址。
+ * Resolve one logical path to the WebSocket address of this document's origin.
  *
- * WebSocket 的凭据由同源代理注入，所以地址必须落在文档自己的 origin 上：
- * 浏览器打到 Vite 代理，桌面由壳决定文档源。页面不需要知道 API 在哪个端口。
+ * The address must sit on the document's own origin: the browser reaches the
+ * Vite proxy there, and the desktop shell decides the document origin. The page
+ * offers its own Access Token as a subprotocol, so it never needs to know which
+ * port the API listens on.
  *
- * @param path - 相对文档根的逻辑路径，例如 `api/ws`。
- * @returns 可以交给 `new WebSocket()` 的绝对地址。
- * @throws {Error} 文档源不是 http(s) 时——桌面壳必须先告诉页面 API 的 origin。
+ * @param path - The logical path under the document root, for example `api/ws`.
+ * @returns An absolute address that `new WebSocket()` accepts.
+ * @throws {Error} When the document origin is not http(s); the desktop shell must
+ * name the API origin first.
  */
 export const resolveWebSocketUrl = (path: string): string => {
   const url = new URL(path, document.baseURI);

@@ -30,8 +30,11 @@ const MIME: Record<string, string> = {
 const API_PREFIX = "/api";
 
 /**
- * 转发前统一删掉的请求头：连接级、来源级和凭据都不能穿过协议边界。
- * 上游需要的凭据由主进程在代理层注入。
+ * Headers removed before a request crosses the protocol boundary: connection
+ * and origin headers never travel through it.
+ *
+ * The main process adds no credential of its own. The renderer sends its own
+ * Access Token, and this list leaves the `Authorization` header alone.
  */
 const STRIPPED_REQUEST_HEADERS = [
   "host",

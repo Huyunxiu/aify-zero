@@ -13,12 +13,15 @@ import { useTranslation } from "react-i18next";
 /**
  * Check for an Access Token before the app mounts.
  *
- * Three entry points:
+ * Five entry points, in the order `ensureAccessToken` tries them:
  *
- * - The address carries `?token=...`: this device adopts it and the parameter goes
- *   away, so the user lands on the app itself.
  * - This device already holds one: one authenticated probe is enough.
- * - Neither: the page says where to get a link.
+ * - The address carries `?token=...`, which an older link used: this device adopts
+ *   it and the parameter goes away.
+ * - The address carries `?ticket=...`: this device exchanges it for its own token.
+ *   One exchange spends the ticket, so a retry reuses what the exchange returned.
+ * - The desktop shell holds one for this run and hands it over the bridge.
+ * - None of those: the page says where to get a link.
  */
 type SignInStatus =
   | "anonymous"
