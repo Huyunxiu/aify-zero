@@ -76,7 +76,7 @@ export const createApp = ({
   env = process.env,
 }: CreateAppOptions): Hono<HonoEnv> => {
   const app = new Hono<HonoEnv>();
-  const appRouter = createAppRouter(runtime, env);
+  const appRouter = createAppRouter(runtime);
   const apiHandler = new OpenAPIHandler(appRouter, {
     interceptors: [
       onError((error, options) => {

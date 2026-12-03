@@ -1,5 +1,4 @@
 import { buildSignInUrl } from "@workspace/shared/web-origin";
-import type { EnvTable } from "@workspace/shared/web-origin";
 import { z } from "zod";
 
 import { ACCESS_TOKEN_NAME_MAX_LENGTH } from "../../auth";
@@ -22,9 +21,8 @@ const revokeSchema = z.object({
  * needs no identity check of its own: the only Operator is the caller.
  *
  * @param runtime - The runtime that owns the identity service.
- * @param env - The environment table that names the web origin.
  */
-export function createAuthRouter(runtime: ServerRuntime, env: EnvTable) {
+export function createAuthRouter(runtime: ServerRuntime) {
   /** The device this request came from; the settings screen marks it as "this one". */
   const whoami = publicProcedure
     .route({ method: "GET", path: "/auth/whoami" })
@@ -57,7 +55,7 @@ export function createAuthRouter(runtime: ServerRuntime, env: EnvTable) {
     .input(mintSchema)
     .handler(async ({ context, input }) => {
       const minted = await runtime.auth.mintSignInTicket(input.name);
-      const webOrigin = await resolveWebAppOrigin(context.origin, env);
+      const webOrigin = await resolveWebAppOrigin(context.origin, runtime.env);
 
       return {
         id: minted.id,

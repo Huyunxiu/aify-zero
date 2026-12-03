@@ -252,6 +252,9 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
   return {
     db: options.db,
     dataDir: options.dataDir,
+    // The environment this runtime was built from. A route that answers with an
+    // address needs it, and ADR-0045 keeps `createAppRouter` at one argument.
+    env,
     paths,
     store,
     jobs,

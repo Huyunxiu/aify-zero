@@ -1,5 +1,4 @@
 import type { RouterClient } from "@orpc/server";
-import type { EnvTable } from "@workspace/shared/web-origin";
 
 import { t } from "../i18n";
 import { publicProcedure } from "../index";
@@ -18,9 +17,9 @@ import { createTimerRouter } from "./timer/timer.router";
 import { createWorkspaceRouter } from "./workspace/workspace.router";
 
 /** Assemble the full oRPC router tree bound to one server runtime instance. */
-export function createAppRouter(runtime: ServerRuntime, env: EnvTable) {
+export function createAppRouter(runtime: ServerRuntime) {
   return {
-    auth: createAuthRouter(runtime, env),
+    auth: createAuthRouter(runtime),
     bot: createBotRouter(runtime),
     mcp: createMcpRouter(runtime),
     outbox: createOutboxRouter(runtime),
