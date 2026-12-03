@@ -96,6 +96,27 @@ describe(redeemSignInTicket, () => {
     await expect(redeemSignInTicket("ticket-6")).resolves.toBe("exchanged-2");
   });
 
+  test("spends the ticket once when two callers ask at the same time", async () => {
+    install();
+
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(Response.json({ token: "exchanged-3" }));
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    // React runs an effect twice on mount, so the gate asks twice at once. A
+    // second exchange would spend a ticket the first already spent, and the page
+    // would report a working link as expired.
+    const answers = await Promise.all([
+      redeemSignInTicket("ticket-8"),
+      redeemSignInTicket("ticket-8"),
+    ]);
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(answers).toStrictEqual(["exchanged-3", "exchanged-3"]);
+  });
+
   test("answers nothing when the server never replied", async () => {
     install();
 

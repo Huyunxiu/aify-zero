@@ -134,9 +134,8 @@ export const stripSignInTicketFromUrl = (): void => {
  * @param ticket - The ticket the address carried.
  * @returns The Access Token, or `undefined` when the exchange refused it.
  */
-export const redeemSignInTicket = async (
-  ticket: string
-): Promise<string | undefined> => {
+/** One exchange, with no sharing. `redeemSignInTicket` is the seam callers use. */
+const exchangeTicket = async (ticket: string): Promise<string | undefined> => {
   let response: Response;
 
   try {
@@ -164,6 +163,47 @@ export const redeemSignInTicket = async (
   return typeof payload?.token === "string" && payload.token !== ""
     ? payload.token
     : undefined;
+};
+
+/**
+ * Exchanges already started, keyed by the ticket they spend.
+ *
+ * A ticket buys one exchange, so two callers that ask at the same time must share
+ * one request. React runs a mount effect twice, and the second exchange would spend
+ * a ticket the first already spent — then report a working link as expired.
+ */
+const exchanges = new Map<string, Promise<string | undefined>>();
+
+/**
+ * Exchange a Sign-in Ticket for this device's Access Token.
+ *
+ * The ticket rides in the header, exactly as a token does, so the server needs no
+ * second credential path. Callers that ask for the same ticket share one request.
+ *
+ * @param ticket - The ticket the address carried.
+ * @returns The Access Token, or `undefined` when the exchange refused it.
+ */
+export const redeemSignInTicket = async (
+  ticket: string
+): Promise<string | undefined> => {
+  const started = exchanges.get(ticket);
+
+  if (started !== undefined) {
+    return await started;
+  }
+
+  const exchange = exchangeTicket(ticket);
+
+  exchanges.set(ticket, exchange);
+
+  const token = await exchange;
+
+  // A refused exchange is worth another try: the server may have been starting.
+  if (token === undefined) {
+    exchanges.delete(ticket);
+  }
+
+  return token;
 };
 
 /**
