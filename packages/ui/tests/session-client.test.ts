@@ -208,6 +208,18 @@ const transcriptPageOf = (
     : { nextBeforeTurnId: options.nextBeforeTurnId }),
 });
 
+const stepOf = (
+  id: string,
+  createdAt: number
+): AgentAssistantStep<AgentToolSet> => ({
+  id,
+  type: "assistant",
+  request: unrecordedRequestOf("test-model"),
+  createdAt,
+  status: "done",
+  content: [{ type: "text", text: id, createdAt, state: "done" }],
+});
+
 const createTestTransport = (input: {
   loadTurns?: () => Promise<AgentTurn<AgentToolSet>[]>;
   loadTranscript?: SessionTransport["loadTranscript"];
@@ -1627,7 +1639,6 @@ describe("IM transcript pagination and summary tracking", () => {
     await vi.waitFor(() => expect(client.getStatus()).toBe("streaming"));
 
     await client.loadOlderTurns();
-    expect(client.hasMoreTurns()).toBeFalsy();
 
     events.runEvent("run-1", 3, {
       type: "text.start",
@@ -1643,6 +1654,21 @@ describe("IM transcript pagination and summary tracking", () => {
         "a-live",
       ])
     );
+
+    events.runEnd("run-1", 4);
+    await vi.waitFor(() => expect(client.getStatus()).toBe("ready"));
+
+    // The second read must name the oldest loaded turn, and settling the run
+    // must keep the older turns where they were.
+    expect({
+      olderPageRequest: loadTranscript.mock.calls[1]?.[0],
+      hasMoreTurns: client.hasMoreTurns(),
+      turnIdsAfterSettle: client.getTurns().map((turn) => turn.id),
+    }).toStrictEqual({
+      olderPageRequest: { sessionId: "session-1", beforeTurnId: "u1" },
+      hasMoreTurns: false,
+      turnIdsAfterSettle: ["u0", "u1", "a-live"],
+    });
 
     client.destroy();
     events.close();
@@ -1744,10 +1770,83 @@ describe("IM transcript pagination and summary tracking", () => {
     ).toStrictEqual([1]);
 
     await client.loadTurnSteps("turn-big");
+    expect({
+      seqs: client.getTurnSteps()["turn-big"]?.steps.map((s) => s.stepSeq),
+      hasMore: client.getTurnSteps()["turn-big"]?.hasMore,
+      olderPageRequest: loadTurnSteps.mock.calls[2]?.[0],
+    }).toStrictEqual({
+      seqs: [0, 1],
+      hasMore: false,
+      olderPageRequest: {
+        sessionId: "session-1",
+        turnId: "turn-big",
+        beforeStepSeq: 1,
+      },
+    });
+
+    client.destroy();
+    events.close();
+  });
+
+  test("merges a step page in order and drops a step the reader already has", async () => {
+    const events = sessionEvents();
+    const [s0, s1, s2, s3] = [
+      stepOf("step-0", 0),
+      stepOf("step-1", 1),
+      stepOf("step-2", 2),
+      stepOf("step-3", 3),
+    ] as const;
+    const page: TranscriptPage = {
+      items: [
+        {
+          id: "turn-many",
+          type: "assistant",
+          parentId: null,
+          status: "done",
+          createdAt: 1,
+          metadata: {},
+          detail: {},
+          summary: summarizeSteps([s0, s1, s2, s3]),
+          surfacedSteps: [{ stepSeq: 0, step: s0 }],
+        },
+      ],
+      subagentStatuses: {},
+      hasMore: false,
+    };
+    const loadTurnSteps = vi
+      .fn<SessionTransport["loadTurnSteps"]>()
+      .mockResolvedValueOnce({
+        steps: [{ stepSeq: 1, step: s1 }],
+        hasMore: true,
+        nextBeforeStepSeq: 1,
+      } satisfies TurnStepPage)
+      .mockResolvedValueOnce({
+        // A page that arrives newest-first and repeats the step already shown.
+        steps: [
+          { stepSeq: 3, step: s3 },
+          { stepSeq: 2, step: s2 },
+          { stepSeq: 1, step: s1 },
+        ],
+        hasMore: false,
+      } satisfies TurnStepPage);
+
+    const client = createSessionClient({
+      id: "session-1",
+      transport: createTestTransport({
+        loadTranscript: () => Promise.resolve(page),
+        loadTurnSteps,
+        openEvents: () => Promise.resolve(events.stream),
+      }),
+    });
+    client.start();
+    await vi.waitFor(() => expect(client.isHydrated()).toBeTruthy());
+
+    await client.loadTurnSteps("turn-many");
+    await client.loadTurnSteps("turn-many");
+
     expect(
-      client.getTurnSteps()["turn-big"]?.steps.map((s) => s.stepSeq)
-    ).toStrictEqual([0, 1]);
-    expect(client.getTurnSteps()["turn-big"]?.hasMore).toBeFalsy();
+      client.getTurnSteps()["turn-many"]?.steps.map((entry) => entry.stepSeq)
+    ).toStrictEqual([1, 2, 3]);
 
     client.destroy();
     events.close();
@@ -1929,6 +2028,113 @@ describe("IM transcript pagination and summary tracking", () => {
       type: "text",
       text: "收到",
     });
+
+    client.destroy();
+    events.close();
+  });
+
+  test("reports older turns as loading while the page is in flight", async () => {
+    const events = sessionEvents();
+    let resolveOlder!: (page: TranscriptPage) => void;
+    const olderPage = new Promise<TranscriptPage>((resolve) => {
+      resolveOlder = resolve;
+    });
+    const loadTranscript = vi
+      .fn<SessionTransport["loadTranscript"]>()
+      .mockResolvedValueOnce(
+        transcriptPageOf([userTurn("u1", "Latest question")], {
+          hasMore: true,
+          nextBeforeTurnId: "u1",
+        })
+      )
+      .mockReturnValueOnce(olderPage);
+
+    const client = createSessionClient({
+      id: "session-1",
+      transport: createTestTransport({
+        loadTranscript,
+        openEvents: () => Promise.resolve(events.stream),
+      }),
+    });
+    client.start();
+    await vi.waitFor(() => expect(client.isHydrated()).toBeTruthy());
+
+    const pending = client.loadOlderTurns();
+    expect({
+      hasMoreTurns: client.hasMoreTurns(),
+      loadingOlderTurns: client.isLoadingOlderTurns(),
+    }).toStrictEqual({ hasMoreTurns: true, loadingOlderTurns: true });
+
+    resolveOlder(transcriptPageOf([userTurn("u0", "Earlier question")]));
+    await pending;
+
+    expect({
+      hasMoreTurns: client.hasMoreTurns(),
+      loadingOlderTurns: client.isLoadingOlderTurns(),
+      turnIds: client.getTurns().map((turn) => turn.id),
+    }).toStrictEqual({
+      hasMoreTurns: false,
+      loadingOlderTurns: false,
+      turnIds: ["u0", "u1"],
+    });
+
+    client.destroy();
+    events.close();
+  });
+
+  test("keeps the last known child status when the status read fails", async () => {
+    const events = sessionEvents();
+    const getSessionStatus = vi.fn<
+      NonNullable<SessionTransport["getSessionStatus"]>
+    >(() => Promise.reject(new Error("status offline")));
+    const client = createSessionClient({
+      id: "session-1",
+      throttleMs: 0,
+      transport: createTestTransport({
+        getSessionStatus,
+        loadTranscript: () =>
+          Promise.resolve({
+            items: [],
+            subagentStatuses: { "child-1": "running" },
+            hasMore: false,
+          }),
+        openEvents: () => Promise.resolve(events.stream),
+      }),
+    });
+    client.start();
+    await vi.waitFor(() => expect(client.isHydrated()).toBeTruthy());
+
+    events.send({
+      seq: 1,
+      streamId: "run-2",
+      type: "run.start",
+      turnIds: ["u-notice"],
+      turns: [
+        {
+          id: "u-notice",
+          type: "user",
+          createdAt: 2,
+          status: "done",
+          content: [
+            {
+              id: "step-notice",
+              type: "user",
+              createdAt: 2,
+              status: "done",
+              source: SUBAGENT_NOTICE_STEP_SOURCE,
+              content: [
+                { type: "text", text: "Subagent finished", createdAt: 2 },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    await vi.waitFor(() =>
+      expect(getSessionStatus).toHaveBeenCalledWith({ sessionId: "child-1" })
+    );
+    expect(client.getSubagentStatuses()["child-1"]).toBe("running");
 
     client.destroy();
     events.close();

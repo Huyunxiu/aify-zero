@@ -12,14 +12,26 @@ import {
   describeActiveStep,
   extractPendingApprovals,
   extractSurfacedSubagents,
+  shouldLoadStepsOnExpand,
   splitAssistantSteps,
 } from "../src/blocks/assistant-entries";
+import type { TurnStepsState } from "../src/lib/session-client";
 
 const textPart = (text: string, createdAt = 1) => ({
   type: "text" as const,
   text,
   createdAt,
   state: "done" as const,
+});
+
+const streamingTurn = (
+  content: AgentAssistantTurn<AgentToolSet>["content"]
+): AgentAssistantTurn<AgentToolSet> => ({
+  id: "t1",
+  type: "assistant",
+  createdAt: 1,
+  status: "streaming",
+  content,
 });
 
 const assistantStepWith = (
@@ -181,6 +193,39 @@ describe(describeActiveStep, () => {
     expect(describeActiveStep(readTurn)).toBe("Read session.tsx");
     expect(describeActiveStep(thinkingTurn)).toBe("Thinking");
   });
+
+  test("describes writing, retry, and compaction while a turn runs", () => {
+    const writing = streamingTurn([
+      assistantStepWith("s1", [textPart("drafting the answer")]),
+    ]);
+    const retrying = streamingTurn([
+      assistantStepWith("s1", [
+        {
+          type: "retry",
+          index: 1,
+          maxRetries: 3,
+          reason: "rate limited",
+          createdAt: 1,
+        },
+      ]),
+    ]);
+    const compacting = streamingTurn([
+      {
+        id: "c1",
+        type: "compaction",
+        createdAt: 1,
+        status: "streaming",
+        request: unrecordedRequestOf("test-model"),
+        content: [
+          { type: "compaction", id: "p1", state: "streaming", createdAt: 1 },
+        ],
+      },
+    ]);
+
+    expect(describeActiveStep(writing)).toBe("Writing");
+    expect(describeActiveStep(retrying)).toBe("Retrying");
+    expect(describeActiveStep(compacting)).toBe("Compacting");
+  });
 });
 
 describe(buildChainEntries, () => {
@@ -197,5 +242,30 @@ describe(buildChainEntries, () => {
       "text",
       "tool-bash",
     ]);
+  });
+});
+
+describe(shouldLoadStepsOnExpand, () => {
+  test("asks for a first page only when an unloaded chain opens", () => {
+    const unloaded: TurnStepsState = {
+      steps: [],
+      loaded: false,
+      hasMore: true,
+      loading: false,
+    };
+
+    expect(shouldLoadStepsOnExpand(true, unloaded)).toBeTruthy();
+    expect(shouldLoadStepsOnExpand(false, unloaded)).toBeFalsy();
+    expect(
+      shouldLoadStepsOnExpand(true, { ...unloaded, loading: true })
+    ).toBeFalsy();
+    expect(
+      shouldLoadStepsOnExpand(true, {
+        ...unloaded,
+        loaded: true,
+        hasMore: false,
+      })
+    ).toBeFalsy();
+    expect(shouldLoadStepsOnExpand(true)).toBeFalsy();
   });
 });

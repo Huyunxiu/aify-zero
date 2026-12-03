@@ -108,6 +108,7 @@ const toolOnlySettledTurn = (): AgentAssistantTurn<AgentToolSet> => ({
   id: "turn-steered",
   type: "assistant",
   createdAt: 1,
+  completedAt: 6001,
   status: "done",
   content: [
     {
@@ -197,10 +198,12 @@ describe("IM transcript rules in AssistantMessage", () => {
     const html = renderToStaticMarkup(
       <AssistantMessage onFork={() => {}} turn={toolOnlySettledTurn()} />
     );
+    // The duration sits in its own span, so read the markup as text.
+    const text = html.replaceAll(/<[^>]*>/gu, "");
 
-    expect(html).toContain("Worked for ");
-    expect(html).not.toContain("Finished");
-    expect(html).not.toContain("1 tool");
+    expect(text).toContain("Worked for 6s");
+    expect(text).not.toContain("Finished");
+    expect(text).not.toContain("1 tool");
     expect(buttonNames(html)).toStrictEqual([]);
   });
 
@@ -234,7 +237,11 @@ describe("IM transcript rules in AssistantMessage", () => {
     expect(html).toContain("Working");
     expect(html).toContain("Read notes.md");
     expect(html).not.toContain("ml-auto");
-    expect(html.indexOf("Working")).toBeLessThan(html.indexOf("Read notes.md"));
+    // Markup read as text: the heading, then a duration, then the active step
+    // summary. A missing timer leaves no digits between the heading and the
+    // summary.
+    const text = html.replaceAll(/<[^>]*>/gu, "");
+    expect(text).toMatch(/^Working\d[^]*Read notes\.md$/u);
   });
 
   test("aligns plain-text reply column with the avatar only when no chain header renders", () => {
