@@ -1,5 +1,6 @@
 import type { ToolSet } from "ai";
 
+import type { BackgroundActivityEvent } from "./background-activity";
 import type { AgentStreamEvent, AgentUserTurn } from "./types";
 
 /**
@@ -53,6 +54,12 @@ export type SessionStreamEvent<TOOLS extends ToolSet> =
       streamId: string;
       /** 运行以失败收尾时的原因；正常结束没有这个字段。 */
       failure?: string;
+    }
+  | {
+      type: "activity";
+      seq: number;
+      /** Transient background activity update for online subscribers. */
+      activity: BackgroundActivityEvent;
     };
 
 /** 断线重连的游标：通道实例加序号。 */

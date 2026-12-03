@@ -1,6 +1,7 @@
 export * from "./approval-policy";
 export * from "./asset";
 export * from "./attachment";
+export type * from "./background-activity";
 export * from "./bot";
 export * from "./types";
 export type * from "./transcript";
