@@ -1,6 +1,8 @@
 import type { AgentToolSet } from "@workspace/agent";
 import type { AgentAssistantStep, AgentTurn } from "@workspace/agent-client";
 import { unrecordedRequestOf } from "@workspace/agent-client";
+import { turn_table } from "@workspace/db";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { createTestServer } from "./helpers";
@@ -212,6 +214,53 @@ describe("session transcript and step pagination endpoints", () => {
       olderIds: ["u1"],
       olderHasMore: false,
       olderNextBefore: undefined,
+    });
+  });
+
+  test("surfaces the whole chain of a turn written before the summary index existed", async () => {
+    const { store } = server.runtime;
+    const legacyId = "s-legacy";
+    await store.saveSession({
+      id: legacyId,
+      title: "legacy",
+      metadata: {},
+      projectId: null,
+    });
+    await store.saveTurn(
+      {
+        id: "a-legacy",
+        sessionId: legacyId,
+        type: "assistant",
+        metadata: {},
+        parentId: null,
+        createdAt: new Date(1),
+        content: assistantTurn("a-legacy", [
+          assistantStep("s-legacy-0", { text: "first note" }),
+          assistantStep("s-legacy-1", { text: "final answer" }),
+        ]),
+      },
+      { head: true }
+    );
+    // The summary column arrived in migration 0023; the writer that fills it
+    // arrived later. A turn written between the two has step rows and a NULL
+    // summary. The reader must still find the answer.
+    await server.db
+      .update(turn_table)
+      .set({ summary: null })
+      .where(eq(turn_table.sessionId, legacyId));
+
+    const page = await server.client.session.listSessionTranscript({
+      sessionId: legacyId,
+    });
+
+    expect({
+      stepCount: page.items[0]?.summary.stepCount,
+      answerStepSeq: page.items[0]?.summary.answerStepSeq,
+      surfacedSeqs: page.items[0]?.surfacedSteps.map((entry) => entry.stepSeq),
+    }).toStrictEqual({
+      stepCount: 2,
+      answerStepSeq: 1,
+      surfacedSeqs: [0, 1],
     });
   });
 

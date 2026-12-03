@@ -39,7 +39,9 @@ two scaling limits: first-screen loading reads every `step.settle` event in the 
   - `Session Outline` derives from the loaded turns and treats user steering turns as `Question`
     entries. `Subagent View` shares the same transcript renderer (ADR-0035).
 - **Clean break for old sessions.** Legacy sessions with inline `steering` steps are not
-  migrated and may be deleted.
+  migrated and may be deleted. A turn written before the summary writer filled the column has a
+  `NULL` summary and no `stepSeq` pointers; the reader loads its whole chain, so its answer stays
+  visible.
 
 ## Considered Options
 
@@ -51,6 +53,9 @@ two scaling limits: first-screen loading reads every `step.settle` event in the 
   single-body rule and risks drift across updates.
 - **Load the full 24-hour `Session Outline` upfront.** Deferred. It keeps first-screen queries
   bounded and avoids cross-page scroll gaps; the outline grows as the reader loads older pages.
+- **Backfill `turn.summary` on the first read of an unindexed turn.** Rejected. A read must not
+  write: a page served to one reader would rewrite shared rows. The reader falls back to the
+  whole chain instead, and the fallback disappears when no `NULL` summary remains.
 
 ## Consequences
 
@@ -59,5 +64,6 @@ two scaling limits: first-screen loading reads every `step.settle` event in the 
 - Mid-run completion notices now land as `User Turn`s carrying `noticeRef`, making
   `cutsPendingWork` consistent for both queued and mid-run notices.
 - First-screen open cost depends only on page size, not on total 24-hour step count, and
-  per-step summary maintenance drops from $O(N^2)$ to $O(1)$.
+  per-step summary maintenance drops from $O(N^2)$ to $O(1)$. One exception: a turn with a `NULL`
+  summary costs one whole-chain read on every page that holds it, until such rows are gone.
 - Legacy sessions written before this change are not migrated and may be deleted.

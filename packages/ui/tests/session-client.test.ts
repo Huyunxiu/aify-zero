@@ -1,4 +1,12 @@
+import {
+  applyStepSummaryDelta,
+  emptyTurnSummary,
+  SUBAGENT_NOTICE_STEP_SOURCE,
+  summarizeSteps,
+  unrecordedRequestOf,
+} from "@workspace/agent-client";
 import type {
+  AgentAssistantStep,
   AgentAssistantTurn,
   AgentStaticToolPart,
   AgentStreamEvent,
@@ -6,7 +14,11 @@ import type {
   AgentTurn,
   AgentUserTurn,
   InboxItem,
+  SessionStatus,
   SessionStreamEvent,
+  TranscriptPage,
+  TranscriptTurnItem,
+  TurnStepPage,
 } from "@workspace/agent-client";
 import { describe, expect, test, vi } from "vitest";
 
@@ -162,15 +174,75 @@ const flush = (): Promise<void> =>
 const noEvents = (): ReturnType<SessionTransport["openEvents"]> =>
   Promise.resolve(undefined as never);
 
+const transcriptPageOf = (
+  turns: readonly AgentTurn<AgentToolSet>[],
+  options?: {
+    subagentStatuses?: Record<string, SessionStatus>;
+    hasMore?: boolean;
+    nextBeforeTurnId?: string;
+  }
+): TranscriptPage => ({
+  items: turns.map(
+    (turn): TranscriptTurnItem => ({
+      id: turn.id,
+      type: turn.type,
+      parentId: null,
+      status: turn.status,
+      createdAt: turn.createdAt,
+      ...(turn.completedAt === undefined
+        ? {}
+        : { completedAt: turn.completedAt }),
+      metadata: {},
+      detail: {},
+      summary:
+        turn.type === "assistant"
+          ? summarizeSteps(turn.content)
+          : emptyTurnSummary(),
+      surfacedSteps: turn.content.map((step, stepSeq) => ({ stepSeq, step })),
+    })
+  ),
+  subagentStatuses: options?.subagentStatuses ?? {},
+  hasMore: options?.hasMore ?? false,
+  ...(options?.nextBeforeTurnId === undefined
+    ? {}
+    : { nextBeforeTurnId: options.nextBeforeTurnId }),
+});
+
+const stepOf = (
+  id: string,
+  createdAt: number
+): AgentAssistantStep<AgentToolSet> => ({
+  id,
+  type: "assistant",
+  request: unrecordedRequestOf("test-model"),
+  createdAt,
+  status: "done",
+  content: [{ type: "text", text: id, createdAt, state: "done" }],
+});
+
 const createTestTransport = (input: {
-  loadTurns?: SessionTransport["loadTurns"];
+  loadTurns?: () => Promise<AgentTurn<AgentToolSet>[]>;
+  loadTranscript?: SessionTransport["loadTranscript"];
+  loadTurnSteps?: SessionTransport["loadTurnSteps"];
+  getSessionStatus?: SessionTransport["getSessionStatus"];
   openEvents?: SessionTransport["openEvents"];
   write?: Partial<SessionWriteTransport> & { inbox?: InboxTransport };
   readOnly?: boolean;
 }): SessionTransport => {
   const defaultEvents = sessionEvents();
+  const loadTranscript: SessionTransport["loadTranscript"] =
+    input.loadTranscript ??
+    (async () =>
+      transcriptPageOf(input.loadTurns ? await input.loadTurns() : []));
+
   return {
-    loadTurns: input.loadTurns ?? (() => Promise.resolve([])),
+    loadTranscript,
+    loadTurnSteps:
+      input.loadTurnSteps ??
+      (() => Promise.resolve({ steps: [], hasMore: false })),
+    ...(input.getSessionStatus === undefined
+      ? {}
+      : { getSessionStatus: input.getSessionStatus }),
     openEvents:
       input.openEvents ?? (() => Promise.resolve(defaultEvents.stream)),
     ...(input.readOnly
@@ -188,8 +260,8 @@ const createTestTransport = (input: {
 
 describe("createSessionClient lifecycle and hydration", () => {
   test("construction performs zero I/O until start() is called", () => {
-    const loadTurns = vi.fn<SessionTransport["loadTurns"]>(() =>
-      Promise.resolve([])
+    const loadTranscript = vi.fn<SessionTransport["loadTranscript"]>(() =>
+      Promise.resolve(transcriptPageOf([]))
     );
     const openEvents = vi.fn<SessionTransport["openEvents"]>(noEvents);
     const inbox = createInbox();
@@ -197,14 +269,14 @@ describe("createSessionClient lifecycle and hydration", () => {
     const client = createSessionClient({
       id: "session-1",
       transport: createTestTransport({
-        loadTurns,
+        loadTranscript,
         openEvents,
         write: { inbox: inbox.inbox },
       }),
     });
 
     expect(client.isHydrated()).toBeFalsy();
-    expect(loadTurns).not.toHaveBeenCalled();
+    expect(loadTranscript).not.toHaveBeenCalled();
     expect(openEvents).not.toHaveBeenCalled();
     expect(inbox.inbox.list).not.toHaveBeenCalled();
   });
@@ -225,11 +297,11 @@ describe("createSessionClient lifecycle and hydration", () => {
     const client = createSessionClient({
       id: "session-1",
       transport: createTestTransport({
-        loadTurns: async () => {
-          order.push("loadTurns:start");
+        loadTranscript: async () => {
+          order.push("loadTranscript:start");
           await flush();
-          order.push("loadTurns:end");
-          return [seededTurn];
+          order.push("loadTranscript:end");
+          return transcriptPageOf([seededTurn]);
         },
         openEvents: () => {
           order.push("openEvents");
@@ -241,14 +313,14 @@ describe("createSessionClient lifecycle and hydration", () => {
 
     client.start();
     expect(client.isHydrated()).toBeFalsy();
-    expect(order).toStrictEqual(["loadTurns:start"]);
+    expect(order).toStrictEqual(["loadTranscript:start"]);
 
     await vi.waitFor(() => expect(client.isHydrated()).toBeTruthy());
     expect(client.getTurns()).toStrictEqual([seededTurn]);
     await vi.waitFor(() => expect(order).toHaveLength(4));
     expect(order).toStrictEqual([
-      "loadTurns:start",
-      "loadTurns:end",
+      "loadTranscript:start",
+      "loadTranscript:end",
       "openEvents",
       "inbox.list",
     ]);
@@ -258,10 +330,10 @@ describe("createSessionClient lifecycle and hydration", () => {
     events.close();
   });
 
-  test("draft session skips loadTurns and is hydrated immediately", async () => {
+  test("draft session skips loadTranscript and is hydrated immediately", async () => {
     const events = sessionEvents();
-    const loadTurns = vi.fn<SessionTransport["loadTurns"]>(() =>
-      Promise.resolve([])
+    const loadTranscript = vi.fn<SessionTransport["loadTranscript"]>(() =>
+      Promise.resolve(transcriptPageOf([]))
     );
     const openEvents = vi.fn<SessionTransport["openEvents"]>(() =>
       Promise.resolve(events.stream)
@@ -270,14 +342,14 @@ describe("createSessionClient lifecycle and hydration", () => {
     const client = createSessionClient({
       id: "session-draft",
       hydrate: false,
-      transport: createTestTransport({ loadTurns, openEvents }),
+      transport: createTestTransport({ loadTranscript, openEvents }),
     });
 
     expect(client.isHydrated()).toBeTruthy();
     client.start();
 
     await vi.waitFor(() => expect(openEvents).toHaveBeenCalledOnce());
-    expect(loadTurns).not.toHaveBeenCalled();
+    expect(loadTranscript).not.toHaveBeenCalled();
 
     client.destroy();
     events.close();
@@ -302,14 +374,14 @@ describe("createSessionClient lifecycle and hydration", () => {
     expect(openEvents).not.toHaveBeenCalled();
   });
 
-  test("destroy() during pending loadTurns ignores stale result and skips openEvents", async () => {
-    let resolveLoad!: (turns: AgentTurn<AgentToolSet>[]) => void;
+  test("destroy() during pending loadTranscript ignores stale result and skips openEvents", async () => {
+    let resolveLoad!: (page: TranscriptPage) => void;
     const openEvents = vi.fn<SessionTransport["openEvents"]>(noEvents);
 
     const client = createSessionClient({
       id: "session-1",
       transport: createTestTransport({
-        loadTurns: () =>
+        loadTranscript: () =>
           new Promise((resolve) => {
             resolveLoad = resolve;
           }),
@@ -320,7 +392,7 @@ describe("createSessionClient lifecycle and hydration", () => {
     client.start();
     client.destroy();
 
-    resolveLoad([userTurn("u0", "Stale")]);
+    resolveLoad(transcriptPageOf([userTurn("u0", "Stale")]));
     await flush();
 
     expect(client.isHydrated()).toBeFalsy();
@@ -817,14 +889,14 @@ describe("createSessionClient queue", () => {
 
   test("reads the session again after destroy without re-hydrating already loaded turns", async () => {
     const opened: ReturnType<typeof sessionEvents>[] = [];
-    const loadTurns = vi.fn<SessionTransport["loadTurns"]>(() =>
-      Promise.resolve([])
+    const loadTranscript = vi.fn<SessionTransport["loadTranscript"]>(() =>
+      Promise.resolve(transcriptPageOf([]))
     );
 
     const client = createSessionClient({
       id: "session-1",
       transport: createTestTransport({
-        loadTurns,
+        loadTranscript,
         openEvents: () => {
           const events = sessionEvents();
           opened.push(events);
@@ -835,12 +907,12 @@ describe("createSessionClient queue", () => {
     client.start();
 
     await vi.waitFor(() => expect(opened).toHaveLength(1));
-    expect(loadTurns).toHaveBeenCalledOnce();
+    expect(loadTranscript).toHaveBeenCalledOnce();
 
     client.destroy();
     client.start();
     await vi.waitFor(() => expect(opened).toHaveLength(2));
-    expect(loadTurns).toHaveBeenCalledOnce();
+    expect(loadTranscript).toHaveBeenCalledOnce();
 
     opened[1]!.runStart("run-1", 1);
     opened[1]!.runEvent("run-1", 2, {
@@ -1527,5 +1599,544 @@ describe("stop", () => {
     expect(stops).toStrictEqual([
       { sessionId: "session-1", keepSubagents: true },
     ]);
+  });
+});
+
+describe("IM transcript pagination and summary tracking", () => {
+  test("prepends older turns without losing them while a live run streams", async () => {
+    const events = sessionEvents();
+    const olderTurn = userTurn("u0", "Earlier question");
+    const latestTurn = userTurn("u1", "Latest question");
+    const loadTranscript = vi
+      .fn<SessionTransport["loadTranscript"]>()
+      .mockResolvedValueOnce(
+        transcriptPageOf([latestTurn], {
+          subagentStatuses: { "sub-1": "done" },
+          hasMore: true,
+          nextBeforeTurnId: "u1",
+        })
+      )
+      .mockResolvedValueOnce(transcriptPageOf([olderTurn], { hasMore: false }));
+
+    const client = createSessionClient({
+      id: "session-1",
+      throttleMs: 0,
+      transport: createTestTransport({
+        loadTranscript,
+        openEvents: () => Promise.resolve(events.stream),
+      }),
+    });
+    client.start();
+    await vi.waitFor(() => expect(client.isHydrated()).toBeTruthy());
+
+    events.runStart("run-1", 1);
+    events.runEvent("run-1", 2, {
+      type: "turn.start",
+      turnId: "a-live",
+      turnType: "assistant",
+      createdAt: 2,
+    });
+    await vi.waitFor(() => expect(client.getStatus()).toBe("streaming"));
+
+    await client.loadOlderTurns();
+
+    events.runEvent("run-1", 3, {
+      type: "text.start",
+      id: "p1",
+      turnId: "a-live",
+      stepId: "s1",
+      createdAt: 3,
+    });
+    await vi.waitFor(() =>
+      expect(client.getTurns().map((t) => t.id)).toStrictEqual([
+        "u0",
+        "u1",
+        "a-live",
+      ])
+    );
+
+    events.runEnd("run-1", 4);
+    await vi.waitFor(() => expect(client.getStatus()).toBe("ready"));
+
+    // The second read must name the oldest loaded turn, and settling the run
+    // must keep the older turns where they were.
+    expect({
+      olderPageRequest: loadTranscript.mock.calls[1]?.[0],
+      hasMoreTurns: client.hasMoreTurns(),
+      turnIdsAfterSettle: client.getTurns().map((turn) => turn.id),
+    }).toStrictEqual({
+      olderPageRequest: { sessionId: "session-1", beforeTurnId: "u1" },
+      hasMoreTurns: false,
+      turnIdsAfterSettle: ["u0", "u1", "a-live"],
+    });
+
+    client.destroy();
+    events.close();
+  });
+
+  test("pages backward turn steps on demand and recovers from step-load errors", async () => {
+    const events = sessionEvents();
+    const s0: AgentAssistantStep<AgentToolSet> = {
+      id: "step-0",
+      type: "assistant",
+      request: unrecordedRequestOf("test-model"),
+      createdAt: 1,
+      status: "done",
+      content: [
+        {
+          type: "tool-glob",
+          toolCallId: "c0",
+          rawInput: "",
+          state: "output-available",
+          input: { pattern: "*.ts", limit: 50 },
+          output: {
+            code: "ok",
+            output: "a.ts",
+            metadata: {
+              count: 1,
+              path: ".",
+              truncatedByBytes: false,
+              truncatedByLines: false,
+              exitCode: 0,
+            },
+          },
+        },
+      ],
+    };
+    const s1: AgentAssistantStep<AgentToolSet> = {
+      id: "step-1",
+      type: "assistant",
+      request: unrecordedRequestOf("test-model"),
+      createdAt: 2,
+      status: "done",
+      content: [{ type: "text", text: "Done", createdAt: 2, state: "done" }],
+    };
+    const partialSummary = applyStepSummaryDelta(
+      applyStepSummaryDelta(emptyTurnSummary(), 0, undefined, s0),
+      1,
+      undefined,
+      s1
+    );
+    const partialPage: TranscriptPage = {
+      items: [
+        {
+          id: "turn-big",
+          type: "assistant",
+          parentId: null,
+          status: "done",
+          createdAt: 1,
+          metadata: {},
+          detail: {},
+          summary: partialSummary,
+          surfacedSteps: [{ stepSeq: 1, step: s1 }],
+        },
+      ],
+      subagentStatuses: {},
+      hasMore: false,
+    };
+
+    const loadTurnSteps = vi
+      .fn<SessionTransport["loadTurnSteps"]>()
+      .mockRejectedValueOnce(new Error("steps offline"))
+      .mockResolvedValueOnce({
+        steps: [{ stepSeq: 1, step: s1 }],
+        hasMore: true,
+        nextBeforeStepSeq: 1,
+      } satisfies TurnStepPage)
+      .mockResolvedValueOnce({
+        steps: [{ stepSeq: 0, step: s0 }],
+        hasMore: false,
+      } satisfies TurnStepPage);
+
+    const client = createSessionClient({
+      id: "session-1",
+      transport: createTestTransport({
+        loadTranscript: () => Promise.resolve(partialPage),
+        loadTurnSteps,
+        openEvents: () => Promise.resolve(events.stream),
+      }),
+    });
+    client.start();
+    await vi.waitFor(() => expect(client.isHydrated()).toBeTruthy());
+
+    await client.loadTurnSteps("turn-big");
+    expect(client.getTurnSteps()["turn-big"]?.error?.message).toBe(
+      "steps offline"
+    );
+
+    await client.loadTurnSteps("turn-big");
+    expect(
+      client.getTurnSteps()["turn-big"]?.steps.map((s) => s.stepSeq)
+    ).toStrictEqual([1]);
+
+    await client.loadTurnSteps("turn-big");
+    expect({
+      seqs: client.getTurnSteps()["turn-big"]?.steps.map((s) => s.stepSeq),
+      hasMore: client.getTurnSteps()["turn-big"]?.hasMore,
+      olderPageRequest: loadTurnSteps.mock.calls[2]?.[0],
+    }).toStrictEqual({
+      seqs: [0, 1],
+      hasMore: false,
+      olderPageRequest: {
+        sessionId: "session-1",
+        turnId: "turn-big",
+        beforeStepSeq: 1,
+      },
+    });
+
+    client.destroy();
+    events.close();
+  });
+
+  test("merges a step page in order and drops a step the reader already has", async () => {
+    const events = sessionEvents();
+    const [s0, s1, s2, s3] = [
+      stepOf("step-0", 0),
+      stepOf("step-1", 1),
+      stepOf("step-2", 2),
+      stepOf("step-3", 3),
+    ] as const;
+    const page: TranscriptPage = {
+      items: [
+        {
+          id: "turn-many",
+          type: "assistant",
+          parentId: null,
+          status: "done",
+          createdAt: 1,
+          metadata: {},
+          detail: {},
+          summary: summarizeSteps([s0, s1, s2, s3]),
+          surfacedSteps: [{ stepSeq: 0, step: s0 }],
+        },
+      ],
+      subagentStatuses: {},
+      hasMore: false,
+    };
+    const loadTurnSteps = vi
+      .fn<SessionTransport["loadTurnSteps"]>()
+      .mockResolvedValueOnce({
+        steps: [{ stepSeq: 1, step: s1 }],
+        hasMore: true,
+        nextBeforeStepSeq: 1,
+      } satisfies TurnStepPage)
+      .mockResolvedValueOnce({
+        // A page that arrives newest-first and repeats the step already shown.
+        steps: [
+          { stepSeq: 3, step: s3 },
+          { stepSeq: 2, step: s2 },
+          { stepSeq: 1, step: s1 },
+        ],
+        hasMore: false,
+      } satisfies TurnStepPage);
+
+    const client = createSessionClient({
+      id: "session-1",
+      transport: createTestTransport({
+        loadTranscript: () => Promise.resolve(page),
+        loadTurnSteps,
+        openEvents: () => Promise.resolve(events.stream),
+      }),
+    });
+    client.start();
+    await vi.waitFor(() => expect(client.isHydrated()).toBeTruthy());
+
+    await client.loadTurnSteps("turn-many");
+    await client.loadTurnSteps("turn-many");
+
+    expect(
+      client.getTurnSteps()["turn-many"]?.steps.map((entry) => entry.stepSeq)
+    ).toStrictEqual([1, 2, 3]);
+
+    client.destroy();
+    events.close();
+  });
+
+  test("updates TurnSummary awaiting count and refreshes child status on settlement notice", async () => {
+    const events = sessionEvents();
+    const priorToolStep: AgentAssistantStep<AgentToolSet> = {
+      id: "step-0",
+      type: "assistant",
+      request: unrecordedRequestOf("test-model"),
+      createdAt: 1,
+      status: "done",
+      content: [
+        {
+          type: "tool-glob",
+          toolCallId: "c0",
+          rawInput: "",
+          state: "output-available",
+          input: { pattern: "*.ts", limit: 50 },
+          output: {
+            code: "ok",
+            output: "a.ts",
+            metadata: {
+              count: 1,
+              path: ".",
+              truncatedByBytes: false,
+              truncatedByLines: false,
+              exitCode: 0,
+            },
+          },
+        },
+      ],
+    };
+    const heldStep = heldTurns(["ap-1", "ap-2"])[0]!
+      .content[0]! as AgentAssistantStep<AgentToolSet>;
+    const summary = applyStepSummaryDelta(
+      applyStepSummaryDelta(emptyTurnSummary(), 0, undefined, priorToolStep),
+      1,
+      undefined,
+      heldStep
+    );
+
+    const getSessionStatus = vi.fn<
+      NonNullable<SessionTransport["getSessionStatus"]>
+    >(() => Promise.resolve("done"));
+    const client = createSessionClient({
+      id: "session-1",
+      throttleMs: 0,
+      transport: createTestTransport({
+        loadTranscript: () =>
+          Promise.resolve({
+            items: [
+              {
+                id: "turn-1",
+                type: "assistant",
+                parentId: null,
+                status: "wait_review",
+                createdAt: 1,
+                metadata: {},
+                detail: {},
+                summary,
+                surfacedSteps: [{ stepSeq: 1, step: heldStep }],
+              },
+            ],
+            subagentStatuses: { "child-1": "running" },
+            hasMore: false,
+          }),
+        getSessionStatus,
+        openEvents: () => Promise.resolve(events.stream),
+      }),
+    });
+    client.start();
+    await vi.waitFor(() => expect(client.isHydrated()).toBeTruthy());
+
+    await client.addToolApprovalResponse({
+      approvalId: "ap-1",
+      approved: true,
+      payload: { model: TEST_MODEL },
+    });
+    expect(client.getTurnSummaries()["turn-1"]).toMatchObject({
+      awaitingApprovalCount: 1,
+      toolCount: 3,
+    });
+
+    const noticeTurn: AgentUserTurn = {
+      id: "u-notice",
+      type: "user",
+      createdAt: 2,
+      status: "done",
+      content: [
+        {
+          id: "step-notice",
+          type: "user",
+          createdAt: 2,
+          status: "done",
+          source: SUBAGENT_NOTICE_STEP_SOURCE,
+          content: [{ type: "text", text: "Subagent finished", createdAt: 2 }],
+        },
+      ],
+    };
+    events.send({
+      seq: 1,
+      streamId: "run-2",
+      type: "run.start",
+      turnIds: ["u-notice"],
+      turns: [noticeTurn],
+    });
+
+    await vi.waitFor(() =>
+      expect(client.getSubagentStatuses()["child-1"]).toBe("done")
+    );
+    expect(getSessionStatus).toHaveBeenCalledWith({ sessionId: "child-1" });
+
+    client.destroy();
+    events.close();
+  });
+
+  test("snapshots mutated streaming turns so references update across deltas", async () => {
+    const events = sessionEvents();
+    const client = createSessionClient({
+      id: "session-1",
+      hydrate: false,
+      throttleMs: 0,
+      transport: createTestTransport({
+        openEvents: () => Promise.resolve(events.stream),
+      }),
+    });
+    client.start();
+    await flush();
+
+    events.send({ type: "ready", epoch: "epoch-1", seq: 0 });
+    events.runStart("run-1", 1);
+    events.runEvent("run-1", 2, {
+      type: "turn.start",
+      turnId: "turn-1",
+      turnType: "assistant",
+      createdAt: 1,
+    });
+    events.runEvent("run-1", 3, {
+      type: "step.start",
+      stepId: "step-1",
+      turnId: "turn-1",
+      stepType: "assistant",
+      request: unrecordedRequestOf("test-model"),
+      createdAt: 1,
+    });
+
+    await vi.waitFor(() => expect(client.getTurns()).toHaveLength(1));
+    const firstTurn = client.getTurns()[0] as AgentAssistantTurn<AgentToolSet>;
+    const firstContent = firstTurn.content;
+
+    events.runEvent("run-1", 4, {
+      type: "text.start",
+      id: "part-1",
+      turnId: "turn-1",
+      stepId: "step-1",
+      createdAt: 1,
+    });
+    events.runEvent("run-1", 5, {
+      type: "text.delta",
+      id: "part-1",
+      turnId: "turn-1",
+      stepId: "step-1",
+      text: "收到",
+      createdAt: 1,
+    });
+
+    await vi.waitFor(() => {
+      const latest = client.getTurns()[0] as
+        | AgentAssistantTurn<AgentToolSet>
+        | undefined;
+      expect(latest).not.toBe(firstTurn);
+    });
+    const updatedTurn =
+      client.getTurns()[0] as AgentAssistantTurn<AgentToolSet>;
+    expect(updatedTurn.content).not.toBe(firstContent);
+    expect(updatedTurn.content[0]?.content[0]).toMatchObject({
+      type: "text",
+      text: "收到",
+    });
+
+    client.destroy();
+    events.close();
+  });
+
+  test("reports older turns as loading while the page is in flight", async () => {
+    const events = sessionEvents();
+    let resolveOlder!: (page: TranscriptPage) => void;
+    const olderPage = new Promise<TranscriptPage>((resolve) => {
+      resolveOlder = resolve;
+    });
+    const loadTranscript = vi
+      .fn<SessionTransport["loadTranscript"]>()
+      .mockResolvedValueOnce(
+        transcriptPageOf([userTurn("u1", "Latest question")], {
+          hasMore: true,
+          nextBeforeTurnId: "u1",
+        })
+      )
+      .mockReturnValueOnce(olderPage);
+
+    const client = createSessionClient({
+      id: "session-1",
+      transport: createTestTransport({
+        loadTranscript,
+        openEvents: () => Promise.resolve(events.stream),
+      }),
+    });
+    client.start();
+    await vi.waitFor(() => expect(client.isHydrated()).toBeTruthy());
+
+    const pending = client.loadOlderTurns();
+    expect({
+      hasMoreTurns: client.hasMoreTurns(),
+      loadingOlderTurns: client.isLoadingOlderTurns(),
+    }).toStrictEqual({ hasMoreTurns: true, loadingOlderTurns: true });
+
+    resolveOlder(transcriptPageOf([userTurn("u0", "Earlier question")]));
+    await pending;
+
+    expect({
+      hasMoreTurns: client.hasMoreTurns(),
+      loadingOlderTurns: client.isLoadingOlderTurns(),
+      turnIds: client.getTurns().map((turn) => turn.id),
+    }).toStrictEqual({
+      hasMoreTurns: false,
+      loadingOlderTurns: false,
+      turnIds: ["u0", "u1"],
+    });
+
+    client.destroy();
+    events.close();
+  });
+
+  test("keeps the last known child status when the status read fails", async () => {
+    const events = sessionEvents();
+    const getSessionStatus = vi.fn<
+      NonNullable<SessionTransport["getSessionStatus"]>
+    >(() => Promise.reject(new Error("status offline")));
+    const client = createSessionClient({
+      id: "session-1",
+      throttleMs: 0,
+      transport: createTestTransport({
+        getSessionStatus,
+        loadTranscript: () =>
+          Promise.resolve({
+            items: [],
+            subagentStatuses: { "child-1": "running" },
+            hasMore: false,
+          }),
+        openEvents: () => Promise.resolve(events.stream),
+      }),
+    });
+    client.start();
+    await vi.waitFor(() => expect(client.isHydrated()).toBeTruthy());
+
+    events.send({
+      seq: 1,
+      streamId: "run-2",
+      type: "run.start",
+      turnIds: ["u-notice"],
+      turns: [
+        {
+          id: "u-notice",
+          type: "user",
+          createdAt: 2,
+          status: "done",
+          content: [
+            {
+              id: "step-notice",
+              type: "user",
+              createdAt: 2,
+              status: "done",
+              source: SUBAGENT_NOTICE_STEP_SOURCE,
+              content: [
+                { type: "text", text: "Subagent finished", createdAt: 2 },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    await vi.waitFor(() =>
+      expect(getSessionStatus).toHaveBeenCalledWith({ sessionId: "child-1" })
+    );
+    expect(client.getSubagentStatuses()["child-1"]).toBe("running");
+
+    client.destroy();
+    events.close();
   });
 });

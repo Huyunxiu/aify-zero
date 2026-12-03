@@ -2,6 +2,7 @@ import type {
   AgentAssistantPart,
   AgentCompactionPart,
   AgentToolSet,
+  SessionStatus,
 } from "@workspace/agent-client";
 
 import type {
@@ -52,6 +53,8 @@ export type StepViewProps<TYPE extends StepPart["type"] = StepPart["type"]> = {
    * props type for the one view that differs.
    */
   questionnairePlacement?: QuestionnairePlacement;
+  /** Live child status when this step represents a started subagent. */
+  subagentStatus?: SessionStatus;
 };
 
 /**

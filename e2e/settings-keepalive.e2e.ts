@@ -99,7 +99,9 @@ test("Settings covers the session without unmounting it", async ({ page }) => {
 
     // Same instance: the draft survived, and the turn was not replayed.
     await expect(composer).toContainText(DRAFT);
-    await expect(page.getByText("Finished", { exact: true })).toHaveCount(1);
+    await expect(
+      page.locator('[data-slot="assistant-message"][data-turn-status="done"]')
+    ).toHaveCount(1);
     await expect(page.getByText(ANSWER).first()).toBeVisible();
 
     // Seen at last: the tick goes away.

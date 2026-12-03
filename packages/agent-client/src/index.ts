@@ -3,6 +3,7 @@ export * from "./asset";
 export * from "./attachment";
 export * from "./bot";
 export * from "./types";
+export type * from "./transcript";
 export * from "./session-stream";
 export * from "./session-event";
 export * from "./agent-turn-assembler";

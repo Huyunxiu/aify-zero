@@ -1,4 +1,7 @@
-import { emptyTurnSummary } from "@workspace/agent-client";
+import {
+  emptyTurnSummary,
+  summarizeNumberedSteps,
+} from "@workspace/agent-client";
 import type {
   AgentStep,
   AgentToolSet,
@@ -263,6 +266,7 @@ export class TurnBranch implements Pick<
       string,
       { turnId: string; stepSeqs: number[] }[]
     >();
+    const unindexedTurnIdsBySession = new Map<string, Set<string>>();
     for (const entry of pageEntries) {
       const list = targetsBySession.get(entry.sessionId) ?? [];
       list.push({
@@ -270,6 +274,13 @@ export class TurnBranch implements Pick<
         stepSeqs: surfacedStepSeqsOf(entry.turn),
       });
       targetsBySession.set(entry.sessionId, list);
+
+      if (entry.turn.type === "assistant" && entry.turn.summary === null) {
+        const unindexed =
+          unindexedTurnIdsBySession.get(entry.sessionId) ?? new Set<string>();
+        unindexed.add(entry.turn.turnId);
+        unindexedTurnIdsBySession.set(entry.sessionId, unindexed);
+      }
     }
 
     for (const [ownerSessionId, targets] of targetsBySession) {
@@ -279,25 +290,51 @@ export class TurnBranch implements Pick<
       );
     }
 
+    // A turn written before the summary writer filled the column has no
+    // `stepSeq` pointers. Read its whole chain: an unindexed turn must still
+    // show its answer, and a turn with no surfaced step would show nothing.
+    const wholeChainsByTurn = new Map<string, RecordedStep<AgentToolSet>[]>();
+    for (const [ownerSessionId, turnIds] of unindexedTurnIdsBySession) {
+      const chains = await readStepChains(this.#db, ownerSessionId, [
+        ...turnIds,
+      ]);
+      for (const [turnId, chain] of chains) {
+        wholeChainsByTurn.set(turnId, chain);
+      }
+    }
+
     const subagentIds = new Set<string>();
     const items: TranscriptTurnItem[] = pageEntries.map((entry) => {
-      const summary =
-        (entry.turn.summary as TurnSummary | null) ?? emptyTurnSummary();
-      for (const id of summary.startedSubagentIds) {
-        subagentIds.add(id);
-      }
-
       const rawSteps =
-        stepsBySession.get(entry.sessionId)?.get(entry.turn.turnId) ?? [];
+        wholeChainsByTurn.get(entry.turn.turnId) ??
+        stepsBySession.get(entry.sessionId)?.get(entry.turn.turnId) ??
+        [];
       const visibleSteps = visibleStepsForTurn(
         entry.turn.status,
         rawSteps,
         activeStreamId
       );
-      const surfacedSteps: NumberedStep[] = visibleSteps.map((step, index) => ({
-        stepSeq: step.stepSeq ?? index,
-        step: step.step,
-      }));
+      const surfacedSteps: NumberedStep[] = visibleSteps.map(
+        (step, position) => ({
+          stepSeq: step.stepSeq ?? position,
+          step: step.step,
+        })
+      );
+
+      // Recompute the index from the chain when the row has none, so the
+      // counts and pointers match the steps the reader gets. The pointers use
+      // the recorded positions, the same ones `surfacedSteps` carries.
+      const unindexed =
+        unindexedTurnIdsBySession
+          .get(entry.sessionId)
+          ?.has(entry.turn.turnId) ?? false;
+      const summary = unindexed
+        ? summarizeNumberedSteps(surfacedSteps)
+        : ((entry.turn.summary as TurnSummary | null) ?? emptyTurnSummary());
+
+      for (const id of summary.startedSubagentIds) {
+        subagentIds.add(id);
+      }
 
       return {
         id: entry.turn.turnId,

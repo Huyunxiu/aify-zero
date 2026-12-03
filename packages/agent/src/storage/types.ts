@@ -4,29 +4,29 @@ import type {
   AgentUserTurn,
   ApprovalPolicy,
   InboxPayload,
+  NumberedStep,
+  SessionStatus,
+  TranscriptPage,
+  TranscriptTurnItem,
+  TurnDetail,
+  TurnStatus,
+  TurnStepPage,
   TurnSummary,
 } from "@workspace/agent-client";
 
 import type { AgentToolSet } from "../types";
-import type { TurnDetail } from "./turn-record";
+
+export type {
+  NumberedStep,
+  SessionStatus,
+  TranscriptPage,
+  TranscriptTurnItem,
+  TurnDetail,
+  TurnStatus,
+  TurnStepPage,
+};
 
 export type SessionKind = "main" | "subagent";
-
-/**
- * How a session ended, or that it has not run yet.
- *
- * `canceled` means someone stopped the run. `timed-out` means the wall clock
- * stopped it: nobody decided, the limit ran out. The parent reads that word in
- * the notice and acts on it, so the two cannot share one status.
- */
-export type SessionStatus =
-  | "idle"
-  | "running"
-  | "wait_review"
-  | "done"
-  | "canceled"
-  | "timed-out"
-  | "error";
 
 export type SessionEndStatus = Exclude<SessionStatus, "running">;
 
@@ -98,53 +98,11 @@ export type TurnSummaryEntry = {
   summary: TurnSummary | null;
 };
 
-/** One settled step paired with its monotonic position in the turn. */
-export type NumberedStep = {
-  stepSeq: number;
-  step: AgentStep<AgentToolSet>;
-};
-
-/** One turn item returned by the paginated IM transcript query. */
-export type TranscriptTurnItem = {
-  id: string;
-  type: AgentTurn["type"];
-  parentId: string | null;
-  status: TurnStatus;
-  createdAt: number;
-  completedAt?: number;
-  metadata: unknown;
-  detail: TurnDetail;
-  summary: TurnSummary;
-  surfacedSteps: NumberedStep[];
-};
-
-/** One page of an IM-style transcript with live child subagent statuses. */
-export type TranscriptPage = {
-  items: TranscriptTurnItem[];
-  subagentStatuses: Record<string, SessionStatus>;
-  hasMore: boolean;
-  nextBeforeTurnId?: string;
-};
-
-/** One page of a turn's step chain, ordered oldest-first within the page. */
-export type TurnStepPage = {
-  steps: NumberedStep[];
-  hasMore: boolean;
-  nextBeforeStepSeq?: number;
-};
-
 /** A run that started and has no recorded end. */
 export type OpenRun = {
   runId: string;
   startedAt: number;
 };
-
-export type TurnStatus =
-  | "streaming"
-  | "done"
-  | "wait_review"
-  | "aborted"
-  | "error";
 
 /** 一条 turn 行的领域字段；物理 `rowId` 由存储适配器生成，不在这里。 */
 export type TurnRow = {

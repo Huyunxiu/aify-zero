@@ -114,7 +114,9 @@ test("Session list: the session used last comes first and shows when it was used
  * 空会话记录开始的，有的是回访后才取到历史的，各自渲染出来的份数不同。
  */
 async function sendAndSettle(page: Page, message: string) {
-  const finished = page.getByText("Finished", { exact: true });
+  const finished = page.locator(
+    '[data-slot="assistant-message"][data-turn-status="done"]'
+  );
   const before = await finished.count();
 
   const composer = page.getByRole("textbox", { name: COMPOSER_NAME });

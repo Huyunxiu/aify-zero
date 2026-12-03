@@ -23,7 +23,7 @@ vp run fake:provider -- --scenario subagent-stop --port 4030
 **Terminal 2 — the application:**
 
 ```bash
-vp dev
+vp run dev
 ```
 
 Open the login link that the application prints, add a provider whose base URL is

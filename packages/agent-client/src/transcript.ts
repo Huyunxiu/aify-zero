@@ -1,0 +1,81 @@
+import type {
+  FinishReason,
+  LanguageModelUsage,
+  ProviderMetadata,
+  StepResultPerformance,
+  ToolSet,
+} from "ai";
+
+import type { TurnSummary } from "./session-event";
+import type { AgentToolSet } from "./tool-contracts";
+import type { AgentStep, AgentTurn } from "./types";
+
+/**
+ * How a session ended, or that it has not run yet.
+ *
+ * `canceled` means someone stopped the run. `timed-out` means the wall clock
+ * stopped it: nobody decided, the limit ran out.
+ */
+export type SessionStatus =
+  | "idle"
+  | "running"
+  | "wait_review"
+  | "done"
+  | "canceled"
+  | "timed-out"
+  | "error";
+
+export type TurnStatus =
+  | "streaming"
+  | "done"
+  | "wait_review"
+  | "aborted"
+  | "error";
+
+/**
+ * Turn-level fields stored beside step rows and restored onto hydrated turns.
+ */
+export type TurnDetail = {
+  usage?: LanguageModelUsage;
+  performance?: StepResultPerformance;
+  finishReason?: FinishReason;
+  rawFinishReason?: string;
+  providerMetadata?: ProviderMetadata;
+  error?: unknown;
+  abortReason?: string;
+};
+
+/** One settled step paired with its monotonic position in the turn. */
+export type NumberedStep<TOOLS extends ToolSet = AgentToolSet> = {
+  stepSeq: number;
+  step: AgentStep<TOOLS>;
+};
+
+/** One turn item returned by the paginated IM transcript query. */
+export type TranscriptTurnItem<TOOLS extends ToolSet = AgentToolSet> = {
+  id: string;
+  type: AgentTurn["type"];
+  parentId: string | null;
+  status: TurnStatus;
+  createdAt: number;
+  completedAt?: number;
+  metadata: unknown;
+  detail: TurnDetail;
+  summary: TurnSummary;
+  surfacedSteps: NumberedStep<TOOLS>[];
+};
+
+/** One page of an IM-style transcript with live child subagent statuses. */
+export type TranscriptPage<TOOLS extends ToolSet = AgentToolSet> = {
+  items: TranscriptTurnItem<TOOLS>[];
+  subagentStatuses: Record<string, SessionStatus>;
+  hasMore: boolean;
+  nextBeforeTurnId?: string;
+};
+
+/** One page of a turn's step chain, ordered oldest-first within the page. */
+export type TurnStepPage<TOOLS extends ToolSet = AgentToolSet> = {
+  steps: NumberedStep<TOOLS>[];
+  hasMore: boolean;
+  nextBeforeStepSeq?: number;
+};

@@ -1,24 +1,7 @@
+import type { SessionStatus as SessionStatusValue } from "@workspace/agent-client";
 import { cn } from "@workspace/ui/lib/utils";
 import type { ComponentProps, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-
-/**
- * The session lifecycle states the server stores.
- *
- * Spelled out rather than imported from `@workspace/db`: the renderer has no
- * dependency on the schema package, and reaching into it for one union would
- * tie the two together. The duplication checks itself — callers pass the
- * server's own `status`, so a state added there stops type-checking at every
- * call site until it is added here too.
- */
-export type SessionStatus =
-  | "idle"
-  | "running"
-  | "wait_review"
-  | "done"
-  | "canceled"
-  | "timed-out"
-  | "error";
 
 const DISC_RADIUS = 10;
 
@@ -87,7 +70,7 @@ const ERROR = (
  * added here would be lost without an error — which is how `wait_review` used
  * to render without its amber.
  */
-const STATUS_STYLES: Record<SessionStatus, string> = {
+const STATUS_STYLES: Record<SessionStatusValue, string> = {
   idle: "",
   // Spun, not merely tinted: in a list where nothing else moves, the motion is
   // what makes a running turn findable without reading it.
@@ -99,7 +82,7 @@ const STATUS_STYLES: Record<SessionStatus, string> = {
   error: "fill-destructive stroke-white",
 };
 
-const STATUS_MARKS: Record<SessionStatus, ReactNode> = {
+const STATUS_MARKS: Record<SessionStatusValue, ReactNode> = {
   idle: null,
   running: RUNNING,
   wait_review: WAIT_REVIEW,
@@ -117,10 +100,10 @@ const STATUS_LABEL_KEYS = {
   canceled: "sessions.status.canceled",
   "timed-out": "sessions.status.timedOut",
   error: "sessions.status.error",
-} as const satisfies Record<SessionStatus, string>;
+} as const satisfies Record<SessionStatusValue, string>;
 
 export type SessionStatusProps = Omit<ComponentProps<"svg">, "children"> & {
-  status: SessionStatus;
+  status: SessionStatusValue;
 };
 
 /**

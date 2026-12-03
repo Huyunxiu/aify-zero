@@ -3,6 +3,8 @@ import type {
   AgentToolSet,
   AgentTurn,
   InboxItem,
+  SessionStatus,
+  TurnSummary,
 } from "@workspace/agent-client";
 import * as React from "react";
 
@@ -16,6 +18,7 @@ import type {
   SubmitMode,
   SubmitOptions,
   SubmitPayload,
+  TurnStepsState,
 } from "../lib/session-client";
 
 export type {
@@ -26,6 +29,7 @@ export type {
   SubmitMode,
   SubmitOptions,
   SubmitPayload,
+  TurnStepsState,
 };
 
 export type UseAgentSessionOptions = {
@@ -40,8 +44,15 @@ export type UseAgentSessionOptions = {
 
 export type UseAgentSessionResponse = {
   turns: AgentTurn<AgentToolSet>[];
+  turnSummaries: Readonly<Record<string, TurnSummary>>;
+  subagentStatuses: Readonly<Record<string, SessionStatus>>;
+  turnSteps: Readonly<Record<string, TurnStepsState>>;
+  hasMoreTurns: boolean;
+  loadingOlderTurns: boolean;
   pendingMessages: InboxItem[];
   hydrated: boolean;
+  loadOlderTurns: () => Promise<void>;
+  loadTurnSteps: (turnId: string) => Promise<void>;
   submit: (options: SubmitOptions) => Promise<void>;
   sendPending: () => Promise<void>;
   cancelPending: (itemId: string) => Promise<void>;
@@ -99,6 +110,31 @@ export function useAgentSession({
     sessionClient.getTurns,
     sessionClient.getTurns
   );
+  const turnSummaries = React.useSyncExternalStore(
+    sessionClient.subscribe,
+    sessionClient.getTurnSummaries,
+    sessionClient.getTurnSummaries
+  );
+  const subagentStatuses = React.useSyncExternalStore(
+    sessionClient.subscribe,
+    sessionClient.getSubagentStatuses,
+    sessionClient.getSubagentStatuses
+  );
+  const turnSteps = React.useSyncExternalStore(
+    sessionClient.subscribe,
+    sessionClient.getTurnSteps,
+    sessionClient.getTurnSteps
+  );
+  const hasMoreTurns = React.useSyncExternalStore(
+    sessionClient.subscribe,
+    sessionClient.hasMoreTurns,
+    sessionClient.hasMoreTurns
+  );
+  const loadingOlderTurns = React.useSyncExternalStore(
+    sessionClient.subscribe,
+    sessionClient.isLoadingOlderTurns,
+    sessionClient.isLoadingOlderTurns
+  );
   const status = React.useSyncExternalStore(
     sessionClient.subscribe,
     sessionClient.getStatus,
@@ -122,8 +158,15 @@ export function useAgentSession({
 
   return {
     turns,
+    turnSummaries,
+    subagentStatuses,
+    turnSteps,
+    hasMoreTurns,
+    loadingOlderTurns,
     pendingMessages,
     hydrated,
+    loadOlderTurns: sessionClient.loadOlderTurns,
+    loadTurnSteps: sessionClient.loadTurnSteps,
     submit: sessionClient.submit,
     sendPending: sessionClient.sendPending,
     cancelPending: sessionClient.cancelPending,

@@ -8,7 +8,10 @@
  * session is still at work.
  */
 import type { BotSummary } from "@workspace/agent-client";
+import * as React from "react";
+import { useTranslation } from "react-i18next";
 
+import { toastManager } from "../../components/toast";
 import { useAgentSession } from "../../hooks/use-agent-session";
 import { orpcReadOnlySessionTransport } from "../../lib/session-orpc-transport";
 import { Transcript } from "../transcript/transcript";
@@ -34,16 +37,50 @@ export type SubagentViewProps = {
  * the id changes.
  */
 export function SubagentView({ bot, sessionId }: SubagentViewProps) {
-  const { error, hydrated, turns } = useAgentSession({
+  const { t } = useTranslation();
+  const {
+    error: sessionError,
+    hasMoreTurns,
+    hydrated,
+    loadOlderTurns,
+    loadTurnSteps,
+    loadingOlderTurns,
+    subagentStatuses,
+    turnSteps,
+    turnSummaries,
+    turns,
+  } = useAgentSession({
     id: sessionId,
     transport: orpcReadOnlySessionTransport,
   });
+
+  const handleLoadOlderTurns = React.useCallback(() => {
+    void loadOlderTurns().catch((error: unknown) => {
+      toastManager.add({
+        description: error instanceof Error ? error.message : String(error),
+        title: t("requestFailed"),
+        type: "error",
+      });
+    });
+  }, [loadOlderTurns, t]);
 
   if (!hydrated) {
     return null;
   }
 
   return (
-    <Transcript bot={bot} empty={EMPTY_SUBAGENT} error={error} turns={turns} />
+    <Transcript
+      bot={bot}
+      empty={EMPTY_SUBAGENT}
+      error={sessionError}
+      hasMoreTurns={hasMoreTurns}
+      loadingOlderTurns={loadingOlderTurns}
+      onLoadOlderTurns={handleLoadOlderTurns}
+      onLoadTurnSteps={loadTurnSteps}
+      subagentStatuses={subagentStatuses}
+      turnSteps={turnSteps}
+      turnSummaries={turnSummaries}
+      turns={turns}
+    />
   );
 }

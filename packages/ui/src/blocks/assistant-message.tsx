@@ -1,9 +1,14 @@
+import { isAgentTextPart, summarizeSteps } from "@workspace/agent-client";
 import type {
   AgentAssistantTurn,
   AgentToolSet,
   BotSummary,
+  SessionStatus,
+  TurnSummary,
 } from "@workspace/agent-client";
 import { SplitIcon } from "lucide-react";
+import * as React from "react";
+import { useTranslation } from "react-i18next";
 
 import {
   AgentActivity,
@@ -11,7 +16,9 @@ import {
   AgentActivityHeader,
 } from "../blocks/chain-of-turn";
 import type { ToolApprovalAnswer } from "../blocks/chain-of-turn";
+import { Button } from "../components/button";
 import { CopyButton } from "../components/copy-button";
+import { Spinner } from "../components/spinner";
 import {
   Tooltip,
   TooltipContent,
@@ -20,8 +27,17 @@ import {
 } from "../components/tooltip";
 import { useElapsedMs } from "../hooks/use-elapsed-ms";
 import { useTouchPrimary } from "../hooks/use-touch-primary";
+import type { TurnStepsState } from "../lib/session-client";
+import { subagentSessionIdOf } from "../lib/subagent-call";
 import { cn } from "../lib/utils";
-import { splitAssistantMessageSteps } from "./assistant-entries";
+import {
+  buildChainEntries,
+  describeActiveStep,
+  extractPendingApprovals,
+  extractSurfacedSubagents,
+  shouldLoadStepsOnExpand,
+  splitAssistantSteps,
+} from "./assistant-entries";
 import {
   Message,
   MessageAction,
@@ -31,17 +47,20 @@ import {
 } from "./message";
 import { AssistantAvatar } from "./message-avatar";
 import type { QuestionnairePlacement } from "./questionnaire";
-import { SteeringStep } from "./steering-step";
+import { SurfacedSubagentCard } from "./steps/create-subagent";
 import { StepView } from "./steps/registry";
-import {
-  formatDuration,
-  getPartDurationMs,
-  getPartStatus,
-  summarizeTurn,
-} from "./tool-step";
+import { formatDuration, getPartDurationMs, getPartStatus } from "./tool-step";
 
 type AssistantMessageProps = {
   turn: AgentAssistantTurn<AgentToolSet>;
+  /** Lightweight turn index supplied by the transcript page or live delta tracker. */
+  summary?: TurnSummary;
+  /** Live child session statuses keyed by child session id. */
+  subagentStatuses?: Readonly<Record<string, SessionStatus>>;
+  /** On-demand paginated steps for this turn, when hydrated from the transcript API. */
+  turnStepState?: TurnStepsState;
+  /** Requests an older or initial page of steps when expanding this turn's chain. */
+  onLoadTurnSteps?: (turnId: string) => void;
   /** The Bot that owns the session; its face stands beside every answer. */
   bot?: BotSummary | null;
   onFork?: (turnId: string) => void;
@@ -82,7 +101,7 @@ const TurnElapsed = ({ turn }: { turn: AgentAssistantTurn<AgentToolSet> }) => {
   // reading `3.4s` and then `4.4s` looks broken next to one that counts
   // seconds.
   return (
-    <span>
+    <span className="tabular-nums">
       {formatDuration(
         running ? Math.floor(elapsedMs / 1000) * 1000 : elapsedMs
       )}
@@ -92,7 +111,6 @@ const TurnElapsed = ({ turn }: { turn: AgentAssistantTurn<AgentToolSet> }) => {
 
 const TURN_HEADING = {
   streaming: "Working",
-  done: "Finished",
   // A turn whose calls were held for approval: the model is not working, and
   // it is not finished either — the user is what it is waiting on.
   wait_review: "Awaiting review",
@@ -100,17 +118,73 @@ const TURN_HEADING = {
   error: "Failed",
 } as const;
 
+function resolveSubagentStatus(
+  subagentSessionId: string,
+  subagentStatuses: Readonly<Record<string, SessionStatus>> | undefined,
+  part: ReturnType<typeof extractSurfacedSubagents>[number]["part"],
+  turnStatus: AgentAssistantTurn<AgentToolSet>["status"]
+): SessionStatus {
+  const live = subagentStatuses?.[subagentSessionId];
+  if (live !== undefined) {
+    return live;
+  }
+  const outputStatus = (
+    part.output as { metadata?: { status?: unknown } } | undefined
+  )?.metadata?.status;
+  if (outputStatus === "error") {
+    return "error";
+  }
+  if (outputStatus === "aborted") {
+    return "canceled";
+  }
+  if (turnStatus === "aborted") {
+    return "canceled";
+  }
+  return "running";
+}
+
+function hasTurnChain(
+  turn: AgentAssistantTurn<AgentToolSet>,
+  summary: TurnSummary
+): boolean {
+  if (summary.hasChain) {
+    return true;
+  }
+  // Streaming turns carry live steps in `turn.content` before `TurnSummary` catches up.
+  for (const step of turn.content) {
+    if (step.type === "compaction") {
+      return true;
+    }
+    for (const part of step.content) {
+      if (part.type === "reasoning" || part.type === "retry") {
+        return true;
+      }
+      if (
+        !isAgentTextPart(part) &&
+        part.type !== "custom" &&
+        part.type !== "session.title"
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 /**
- * One assistant turn: the chain of steps that led to its answer, and the answer.
+ * One assistant turn rendered as an IM transcript entry.
  *
- * It composes and nothing more. Each step is drawn by the view its part names,
- * so this component never learns what a tool looks like — see `steps/registry`.
- * The status and the duration are read here because both are answers about the
- * record itself rather than about one tool.
+ * The Step Chain starts collapsed for both running and finished turns, omits its
+ * header on plain-text replies, surfaces started subagents and pending
+ * approvals below the collapsed header, and pages steps on demand when opened.
  */
 export const AssistantMessage = ({
   bot,
   turn,
+  summary,
+  subagentStatuses,
+  turnStepState,
+  onLoadTurnSteps,
   onFork,
   onRespondToolApproval,
   questionnairePlacement = "inline",
@@ -119,44 +193,191 @@ export const AssistantMessage = ({
     return null;
   }
 
+  const { t } = useTranslation();
   const isTouch = useTouchPrimary();
+  const [expandedPaths, setExpandedPaths] = React.useState<Set<string>>(
+    () => new Set()
+  );
+
   const isRunning = turn.status === "streaming";
-  const { answerPart, entries, parts } = splitAssistantMessageSteps(turn);
+  const isExpanded = expandedPaths.has("root");
+  // Compute derived views directly per render because streaming mutates steps and parts in place.
+  const effectiveSummary = summary ?? summarizeSteps(turn.content);
+  const { answerPart, answerKey } = splitAssistantSteps(turn.content);
+  const surfacedSubagents = extractSurfacedSubagents(turn.content);
+  const pendingApprovals = extractPendingApprovals(turn.content);
+  const chainEntries = isExpanded
+    ? buildChainEntries(
+        turnStepState?.loaded ? turnStepState.steps : undefined,
+        turn.content,
+        answerKey
+      )
+    : [];
+
+  const showChain =
+    hasTurnChain(turn, effectiveSummary) ||
+    (isRunning && answerPart === undefined) ||
+    (answerPart === undefined &&
+      (turn.status === "aborted" || turn.status === "error")) ||
+    surfacedSubagents.length > 0 ||
+    pendingApprovals.length > 0;
+
+  const headerSummary =
+    isRunning && !isExpanded ? describeActiveStep(turn) : undefined;
+
+  const handleExpandedChange = React.useCallback(
+    (next: Set<string>) => {
+      setExpandedPaths(next);
+      if (shouldLoadStepsOnExpand(next.has("root"), turnStepState)) {
+        onLoadTurnSteps?.(turn.id);
+      }
+    },
+    [onLoadTurnSteps, turn.id, turnStepState]
+  );
+
+  const loadStepsForTurn = React.useCallback(() => {
+    onLoadTurnSteps?.(turn.id);
+  }, [onLoadTurnSteps, turn.id]);
 
   return (
-    <div className="group flex w-full items-start gap-3 pr-8">
+    <div
+      className="group flex w-full items-start gap-3 pr-8"
+      data-slot="assistant-message"
+      data-turn-status={turn.status}
+    >
       {/* A narrow pane does not draw the face: the title bar already names the
           Bot, and a 36px column would be taken from every line of the turn. */}
       <div className="hidden shrink-0 @min-[420px]:block">
         <AssistantAvatar bot={bot} />
       </div>
-      <div className="flex min-w-0 flex-1 flex-col gap-4">
-        <AgentActivity defaultExpanded={new Set(["root"])}>
-          <AgentActivityHeader
-            path="root"
-            loading={isRunning}
-            summary={summarizeTurn(parts)}
-            duration={<TurnElapsed turn={turn} />}
+      <div
+        className={cn(
+          "flex min-w-0 flex-1 flex-col gap-3",
+          !showChain && "pt-1"
+        )}
+      >
+        {showChain && (
+          <AgentActivity
+            expanded={expandedPaths}
+            onExpandedChange={handleExpandedChange}
           >
-            {TURN_HEADING[turn.status]}
-          </AgentActivityHeader>
-          <AgentActivityContent path="root">
-            {entries.map((entry, index) => {
-              if (entry.kind === "steering") {
-                return <SteeringStep key={entry.step.id} step={entry.step} />;
+            <AgentActivityHeader
+              duration={
+                turn.status === "done" ? undefined : <TurnElapsed turn={turn} />
               }
+              loading={isRunning}
+              path="root"
+              summary={headerSummary}
+            >
+              {turn.status === "done" ? (
+                <>
+                  Worked for <TurnElapsed turn={turn} />
+                </>
+              ) : (
+                TURN_HEADING[turn.status]
+              )}
+            </AgentActivityHeader>
+            <AgentActivityContent path="root">
+              {turnStepState?.loading && turnStepState.steps.length === 0 ? (
+                <div className="flex items-center gap-2 py-1.5 text-muted-foreground text-xs">
+                  <Spinner className="size-3.5" />
+                  <span>{t("sessions.loadingSteps")}</span>
+                </div>
+              ) : turnStepState?.error && turnStepState.steps.length === 0 ? (
+                <div className="flex items-center gap-2 py-1.5 text-destructive text-xs">
+                  <span>{t("sessions.loadStepsFailed")}</span>
+                  <Button
+                    className="h-6 px-2 text-xs transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] motion-reduce:transition-none motion-reduce:transform-none"
+                    onClick={loadStepsForTurn}
+                    size="xs"
+                    type="button"
+                    variant="outline"
+                  >
+                    {t("sessions.retry")}
+                  </Button>
+                </div>
+              ) : (
+                <>
+                  {turnStepState?.hasMore && (
+                    <div className="pb-1">
+                      <Button
+                        className="h-6 gap-1.5 px-2 text-muted-foreground text-xs transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] motion-reduce:transition-none motion-reduce:transform-none"
+                        disabled={turnStepState.loading}
+                        onClick={loadStepsForTurn}
+                        size="xs"
+                        type="button"
+                        variant="ghost"
+                      >
+                        {turnStepState.loading ? (
+                          <Spinner className="size-3" />
+                        ) : null}
+                        <span>{t("sessions.loadEarlierSteps")}</span>
+                      </Button>
+                    </div>
+                  )}
+                  {chainEntries.map(({ part, step }, index) => {
+                    const durationMs = getPartDurationMs(part, step);
+                    const subId =
+                      part.type === "tool-create-subagent"
+                        ? subagentSessionIdOf(part)
+                        : undefined;
+                    const childStatus = subId
+                      ? subagentStatuses?.[subId]
+                      : undefined;
 
-              const { part, step } = entry;
+                    return (
+                      <StepView
+                        duration={
+                          durationMs === undefined
+                            ? undefined
+                            : formatDuration(durationMs)
+                        }
+                        key={`${step.id}-${index}`}
+                        onRespond={onRespondToolApproval}
+                        part={part}
+                        questionnairePlacement={questionnairePlacement}
+                        status={getPartStatus(part, turn.status)}
+                        subagentStatus={childStatus}
+                      />
+                    );
+                  })}
+                </>
+              )}
+            </AgentActivityContent>
+          </AgentActivity>
+        )}
+
+        {!isExpanded && surfacedSubagents.length > 0 && (
+          <div className="flex flex-col gap-1.5">
+            {surfacedSubagents.map((item) => (
+              <SurfacedSubagentCard
+                key={item.subagentSessionId}
+                status={resolveSubagentStatus(
+                  item.subagentSessionId,
+                  subagentStatuses,
+                  item.part,
+                  turn.status
+                )}
+                subagentSessionId={item.subagentSessionId}
+                subagentType={item.subagentType}
+                title={item.title}
+              />
+            ))}
+          </div>
+        )}
+
+        {!isExpanded && pendingApprovals.length > 0 && (
+          <div className="flex flex-col gap-2">
+            {pendingApprovals.map(({ part, step }, index) => {
               const durationMs = getPartDurationMs(part, step);
-
               return (
                 <StepView
-                  key={index}
                   duration={
                     durationMs === undefined
                       ? undefined
                       : formatDuration(durationMs)
                   }
+                  key={`${step.id}-pending-${index}`}
                   onRespond={onRespondToolApproval}
                   part={part}
                   questionnairePlacement={questionnairePlacement}
@@ -164,8 +385,9 @@ export const AssistantMessage = ({
                 />
               );
             })}
-          </AgentActivityContent>
-        </AgentActivity>
+          </div>
+        )}
+
         {answerPart && (
           <Message from="assistant">
             <MessageContent>
@@ -183,6 +405,7 @@ export const AssistantMessage = ({
             </MessageContent>
           </Message>
         )}
+
         {answerPart && (
           <MessageActions
             className={cn(
@@ -198,10 +421,10 @@ export const AssistantMessage = ({
                 <TooltipTrigger render={<div />}>
                   <CopyButton
                     className="text-muted-foreground"
-                    size="icon-sm"
-                    variant="ghost"
                     label="Copy"
                     message={answerPart.text}
+                    size="icon-sm"
+                    variant="ghost"
                   />
                 </TooltipTrigger>
                 <TooltipContent>
@@ -211,9 +434,9 @@ export const AssistantMessage = ({
             </TooltipProvider>
             {onFork && (
               <MessageAction
+                className="text-muted-foreground"
                 label="Fork"
                 onClick={() => onFork(turn.id)}
-                className="text-muted-foreground"
               >
                 <SplitIcon />
               </MessageAction>

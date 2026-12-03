@@ -3,13 +3,8 @@ import type {
   AgentStep,
   AgentTurn,
   RecordedStep,
+  TurnDetail,
 } from "@workspace/agent-client";
-import type {
-  FinishReason,
-  LanguageModelUsage,
-  ProviderMetadata,
-  StepResultPerformance,
-} from "ai";
 
 import type { AgentToolSet } from "../types";
 import type {
@@ -20,23 +15,8 @@ import type {
   TurnWrite,
 } from "./types";
 
+export type { TurnDetail } from "@workspace/agent-client";
 export type { TurnRecord, TurnWrite } from "./types";
-
-/**
- * turn 行上除 step 之外的字段。
- *
- * 这些字段属于 turn 本身，不属于任何 step；它们以 JSON 存在 `turn.detail`
- * 里，读取时再展开回 `AgentTurn`。
- */
-export type TurnDetail = {
-  usage?: LanguageModelUsage;
-  performance?: StepResultPerformance;
-  finishReason?: FinishReason;
-  rawFinishReason?: string;
-  providerMetadata?: ProviderMetadata;
-  error?: unknown;
-  abortReason?: string;
-};
 
 /** 从完整 turn 中取出要落进 `turn.detail` 的字段；只保留有值的。 */
 export function turnDetailOf(turn: AgentTurn): TurnDetail {

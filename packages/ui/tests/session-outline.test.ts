@@ -2,7 +2,6 @@ import type {
   AgentAssistantStep,
   AgentAssistantTurn,
   AgentCompactionStep,
-  AgentSteeringStep,
   AgentToolSet,
   AgentTurn,
   AgentUserPart,
@@ -82,11 +81,7 @@ const emptyStep = (id: string): AgentAssistantStep<AgentToolSet> => ({
 
 const assistantTurn = (
   id: string,
-  content: (
-    | AgentAssistantStep<AgentToolSet>
-    | AgentCompactionStep
-    | AgentSteeringStep
-  )[]
+  content: (AgentAssistantStep<AgentToolSet> | AgentCompactionStep)[]
 ): AgentAssistantTurn<AgentToolSet> => ({
   id,
   type: "assistant",
@@ -120,6 +115,23 @@ describe(buildSessionOutline, () => {
     expect(sections.map((section) => section.description)).toStrictEqual([
       "第一答",
       "第二答",
+    ]);
+  });
+
+  test("user steering turns become outline questions between split assistant turns", () => {
+    const turns: AgentTurn<AgentToolSet>[] = [
+      userTurn("q1", [textPart("First question")]),
+      assistantTurn("a1", [textStep("s1", "Partial reply")]),
+      userTurn("q2", [textPart("Steer direction")], 2),
+      assistantTurn("a2", [textStep("s2", "Updated reply")]),
+    ];
+
+    const sections = buildSessionOutline(turns, NOW, "en-US");
+
+    expect(sections.map((section) => section.id)).toStrictEqual(["q1", "q2"]);
+    expect(sections.map((section) => section.description)).toStrictEqual([
+      "Partial reply",
+      "Updated reply",
     ]);
   });
 

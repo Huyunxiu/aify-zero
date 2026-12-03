@@ -93,12 +93,15 @@ test("Edit: a change lands without a card", async ({ page }) => {
     await choosePolicy(page, "Edit");
     await send(page, composer, "Update the second line in notes.md");
 
-    // The tool row appears because the call ran; the turn ends without a
-    // question, and the file on disk shows the edit.
+    // Wait for the chain to finish, expand it to inspect the Edit step, and confirm the file on disk.
+    const finishedHeader = page
+      .getByRole("button", { name: /^Worked for /u })
+      .first();
+    await expect(finishedHeader).toBeVisible();
+    await finishedHeader.click();
     await expect(
       page.getByRole("button", { name: /^Edit/u }).first()
     ).toBeVisible();
-    await expect(page.getByText("Finished", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Approve" })).toHaveCount(0);
     expect(notesFile(stack)).toContain(EDITED_LINE);
   } catch (error) {
@@ -127,12 +130,15 @@ test("Read-only: the change is refused and the file stays as it was", async ({
 
     // A refusal is an answer, not a question: the turn ends, no card asks for
     // anything, and the file keeps the text it had.
-    await expect(page.getByText("Finished", { exact: true })).toBeVisible();
+    const finishedHeader = page
+      .getByRole("button", { name: /^Worked for /u })
+      .first();
+    await expect(finishedHeader).toBeVisible();
     await expect(page.getByRole("button", { name: "Approve" })).toHaveCount(0);
     expect(notesFile(stack)).toBe(before);
 
-    // The reason reaches the person too, under the refused call: the sentence the
-    // policy gave the model, not an empty panel.
+    // Expand the collapsed chain to inspect the refused call's reason.
+    await finishedHeader.click();
     await page.getByRole("button", { name: /^Edit/u }).first().click();
     await expect(
       page.getByText("This session's approval policy refuses writes to disk.", {

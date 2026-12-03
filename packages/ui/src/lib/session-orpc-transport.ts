@@ -7,7 +7,9 @@ import type { SessionTransport } from "./session-client";
 /** Slice of the oRPC session client required by {@link createOrpcSessionTransport}. */
 export type OrpcSessionRpc = Pick<
   typeof client.session,
-  | "listSessionTurns"
+  | "listSessionTranscript"
+  | "listTurnSteps"
+  | "getSession"
   | "streamSessionEvents"
   | "createSession"
   | "resumeSession"
@@ -25,15 +27,15 @@ export type CreateOrpcSessionTransportOptions = {
   readOnly?: boolean;
 };
 
-export const sessionTurnsQueryKey = (sessionId: string) =>
-  ["listSessionTurns", sessionId] as const;
+export const sessionTranscriptQueryKey = (sessionId: string) =>
+  ["listSessionTranscript", sessionId] as const;
 
 /**
  * Production oRPC adapter implementing {@link SessionTransport}.
  *
- * Centralizes QueryClient caching for `listSessionTurns`, cursor forwarding
- * (`since`) for `streamSessionEvents`, and typed `createSession` / `stopSession`
- * / inbox requests.
+ * Centralizes QueryClient caching for initial `listSessionTranscript` pages,
+ * cursor forwarding (`since`) for `streamSessionEvents`, per-turn step page
+ * reads, and typed `createSession` / `stopSession` / inbox requests.
  */
 export function createOrpcSessionTransport(
   options?: CreateOrpcSessionTransportOptions
@@ -42,12 +44,39 @@ export function createOrpcSessionTransport(
   const qc = options?.queryClient ?? queryClient;
 
   const base: SessionTransport = {
-    loadTurns: async ({ sessionId }) =>
-      await qc.fetchQuery({
-        queryKey: sessionTurnsQueryKey(sessionId),
-        queryFn: async ({ signal }) =>
-          await rpcClient.listSessionTurns({ sessionId }, { signal }),
+    loadTranscript: async ({ sessionId, beforeTurnId, limit }) => {
+      if (beforeTurnId === undefined && limit === undefined) {
+        return await qc.fetchQuery({
+          queryKey: sessionTranscriptQueryKey(sessionId),
+          queryFn: async ({ signal }) =>
+            await rpcClient.listSessionTranscript({ sessionId }, { signal }),
+        });
+      }
+
+      return await rpcClient.listSessionTranscript({
+        sessionId,
+        ...(beforeTurnId === undefined ? {} : { beforeTurnId }),
+        ...(limit === undefined ? {} : { limit }),
+      });
+    },
+    loadTurnSteps: async ({
+      sessionId,
+      turnId,
+      beforeStepSeq,
+      afterStepSeq,
+      limit,
+    }) =>
+      await rpcClient.listTurnSteps({
+        sessionId,
+        turnId,
+        ...(beforeStepSeq === undefined ? {} : { beforeStepSeq }),
+        ...(afterStepSeq === undefined ? {} : { afterStepSeq }),
+        ...(limit === undefined ? {} : { limit }),
       }),
+    getSessionStatus: async ({ sessionId }) => {
+      const result = await rpcClient.getSession({ sessionId });
+      return result.session?.status;
+    },
     openEvents: async ({ sessionId, since, abortSignal }) => {
       const stream = await rpcClient.streamSessionEvents(
         {
