@@ -26,8 +26,8 @@ export async function readStepChains(
   handle: Selector,
   sessionId: string,
   turnIds: readonly string[]
-): Promise<Map<string, RecordedStep[]>> {
-  const result = new Map<string, RecordedStep[]>();
+): Promise<Map<string, RecordedStep<AgentToolSet>[]>> {
+  const result = new Map<string, RecordedStep<AgentToolSet>[]>();
   if (turnIds.length === 0) {
     return result;
   }

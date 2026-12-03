@@ -1,15 +1,18 @@
 import { QueryClient } from "@tanstack/react-query";
+import { emptyTurnSummary } from "@workspace/agent-client";
 import type {
   AgentToolSet,
   AgentUserTurn,
   InboxItem,
   SessionStreamEvent,
+  TranscriptPage,
+  TurnStepPage,
 } from "@workspace/agent-client";
 import { describe, expect, test, vi } from "vitest";
 
 import {
   createOrpcSessionTransport,
-  sessionTurnsQueryKey,
+  sessionTranscriptQueryKey,
 } from "../src/lib/session-orpc-transport";
 import type { OrpcSessionRpc } from "../src/lib/session-orpc-transport";
 
@@ -31,6 +34,17 @@ const userTurn = (id: string, text: string): AgentUserTurn => ({
   ],
 });
 
+const emptyTranscriptPage = (): TranscriptPage => ({
+  items: [],
+  subagentStatuses: {},
+  hasMore: false,
+});
+
+const emptyStepPage = (): TurnStepPage => ({
+  steps: [],
+  hasMore: false,
+});
+
 async function* emptyEventStream() {
   yield* [];
 }
@@ -38,8 +52,14 @@ async function* emptyEventStream() {
 const createFakeRpc = (
   overrides?: Partial<OrpcSessionRpc>
 ): OrpcSessionRpc => ({
-  listSessionTurns: vi.fn<OrpcSessionRpc["listSessionTurns"]>(() =>
-    Promise.resolve([])
+  listSessionTranscript: vi.fn<OrpcSessionRpc["listSessionTranscript"]>(() =>
+    Promise.resolve(emptyTranscriptPage())
+  ),
+  listTurnSteps: vi.fn<OrpcSessionRpc["listTurnSteps"]>(() =>
+    Promise.resolve(emptyStepPage())
+  ),
+  getSession: vi.fn<OrpcSessionRpc["getSession"]>(() =>
+    Promise.resolve({ session: null })
   ),
   streamSessionEvents: vi.fn<OrpcSessionRpc["streamSessionEvents"]>(
     emptyEventStream as unknown as OrpcSessionRpc["streamSessionEvents"]
@@ -115,12 +135,33 @@ describe(createOrpcSessionTransport, () => {
     );
   });
 
-  test("loadTurns caches via QueryClient under listSessionTurns", async () => {
-    const turn = userTurn("u1", "Saved turn");
-    const listSessionTurns = vi.fn<OrpcSessionRpc["listSessionTurns"]>(() =>
-      Promise.resolve([turn])
-    );
-    const rpcClient = createFakeRpc({ listSessionTurns });
+  test("loadTranscript caches initial page via QueryClient and fetches older pages directly", async () => {
+    const initialPage: TranscriptPage = {
+      items: [
+        {
+          id: "u1",
+          type: "user",
+          parentId: null,
+          status: "done",
+          createdAt: 1,
+          metadata: {},
+          detail: {},
+          summary: emptyTurnSummary(),
+          surfacedSteps: [
+            { stepSeq: 0, step: userTurn("u1", "Saved turn").content[0]! },
+          ],
+        },
+      ],
+      subagentStatuses: {},
+      hasMore: true,
+      nextBeforeTurnId: "u1",
+    };
+    const olderPage = emptyTranscriptPage();
+    const listSessionTranscript = vi
+      .fn<OrpcSessionRpc["listSessionTranscript"]>()
+      .mockResolvedValueOnce(initialPage)
+      .mockResolvedValueOnce(olderPage);
+    const rpcClient = createFakeRpc({ listSessionTranscript });
     const qc = new QueryClient({
       defaultOptions: { queries: { staleTime: 60_000 } },
     });
@@ -130,19 +171,63 @@ describe(createOrpcSessionTransport, () => {
     });
 
     await expect(
-      transport.loadTurns({ sessionId: "session-1" })
-    ).resolves.toStrictEqual([turn]);
+      transport.loadTranscript({ sessionId: "session-1" })
+    ).resolves.toStrictEqual(initialPage);
     await expect(
-      transport.loadTurns({ sessionId: "session-1" })
-    ).resolves.toStrictEqual([turn]);
+      transport.loadTranscript({ sessionId: "session-1" })
+    ).resolves.toStrictEqual(initialPage);
+    await expect(
+      transport.loadTranscript({
+        sessionId: "session-1",
+        beforeTurnId: "u1",
+        limit: 20,
+      })
+    ).resolves.toStrictEqual(olderPage);
 
-    expect(listSessionTurns).toHaveBeenCalledExactlyOnceWith(
-      { sessionId: "session-1" },
-      { signal: expect.any(AbortSignal) }
+    expect(listSessionTranscript).toHaveBeenCalledTimes(2);
+    expect(
+      qc.getQueryData(sessionTranscriptQueryKey("session-1"))
+    ).toStrictEqual(initialPage);
+  });
+
+  test("loadTurnSteps and getSessionStatus delegate to the RPC client", async () => {
+    const page: TurnStepPage = {
+      steps: [],
+      hasMore: true,
+      nextBeforeStepSeq: 4,
+    };
+    const listTurnSteps = vi.fn<OrpcSessionRpc["listTurnSteps"]>(() =>
+      Promise.resolve(page)
     );
-    expect(qc.getQueryData(sessionTurnsQueryKey("session-1"))).toStrictEqual([
-      turn,
-    ]);
+    const getSession = vi.fn<OrpcSessionRpc["getSession"]>(() =>
+      Promise.resolve({
+        session: { status: "done" } as Awaited<
+          ReturnType<OrpcSessionRpc["getSession"]>
+        >["session"],
+      })
+    );
+    const transport = createOrpcSessionTransport({
+      rpcClient: createFakeRpc({ listTurnSteps, getSession }),
+      queryClient: new QueryClient(),
+    });
+
+    await expect(
+      transport.loadTurnSteps({
+        sessionId: "session-1",
+        turnId: "turn-1",
+        beforeStepSeq: 10,
+        limit: 50,
+      })
+    ).resolves.toStrictEqual(page);
+    await expect(
+      transport.getSessionStatus?.({ sessionId: "sub-1" })
+    ).resolves.toBe("done");
+    expect(listTurnSteps).toHaveBeenCalledWith({
+      sessionId: "session-1",
+      turnId: "turn-1",
+      beforeStepSeq: 10,
+      limit: 50,
+    });
   });
 
   test("write.send forwards typed payload, last turn or empty turns on approvals", async () => {
@@ -257,7 +342,7 @@ describe(createOrpcSessionTransport, () => {
     ).resolves.toStrictEqual([item]);
   });
 
-  test("readOnly omits write capabilities while keeping loadTurns and openEvents", () => {
+  test("readOnly omits write capabilities while keeping transcript, steps, and openEvents", () => {
     const transport = createOrpcSessionTransport({
       rpcClient: createFakeRpc(),
       queryClient: new QueryClient(),
@@ -265,7 +350,8 @@ describe(createOrpcSessionTransport, () => {
     });
 
     expect(transport.write).toBeUndefined();
-    expect(transport.loadTurns).toBeTypeOf("function");
+    expect(transport.loadTranscript).toBeTypeOf("function");
+    expect(transport.loadTurnSteps).toBeTypeOf("function");
     expect(transport.openEvents).toBeTypeOf("function");
   });
 });

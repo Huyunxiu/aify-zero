@@ -15,12 +15,16 @@ change.
 **Terminal 1 — the application:**
 
 ```bash
-AIFY_DATA_DIR="$PWD/.data" vp dev
+AIFY_DATA_DIR="$PWD/.data" vp run dev
 ```
+
+`vp run dev` starts the API and the web app. `vp dev` on its own starts only Vite: the page
+loads, but no API answers it.
 
 Keep `AIFY_DATA_DIR` inside the repository. The default is `~/.aify-zero`, and a sandboxed
 shell cannot create a directory there: every run then fails with `EPERM`, and the page
-shows a session that never starts.
+shows a session that never starts. If another process holds the default ports, set
+`AIFY_API_PORT` and `AIFY_WEB_PORT`.
 
 **Terminal 2 — the fake provider, when you have no key:**
 
@@ -65,7 +69,7 @@ Right, for each of the four opens:
 
 - the right panel stays collapsed; the conversation keeps the full width;
 - the words `Start a session` never appear, not even for a frame;
-- `listSessionTurns` finishes before `streamSessionEvents` starts and before
+- `listSessionTranscript` finishes before `streamSessionEvents` starts and before
   `listInboxItems` starts;
 - `listInboxItems` is requested once.
 
@@ -76,7 +80,7 @@ enough to catch a flash; the eye misses one frame.
 
 Open `/sessions` with no session in the address.
 
-Right: `listSessionTurns` is not requested. The page waits for the first message.
+Right: `listSessionTranscript` is not requested. The page waits for the first message.
 
 Send a message. Right: it appears in the record at once, and the session appears in the
 sidebar.
@@ -119,6 +123,17 @@ and the page does not sit on `Working` or show a stop button. The run is waiting
 sending.
 
 Answer the second card. Right: the turn resumes, and the answer cites both tool results.
+
+## Pass 6 — IM transcript collapse, surfacing, and pagination
+
+1. Send a plain-text question that uses no tools.
+   Right: the reply has no `Step Chain` header (`Working` / `Worked for …`); only the answer and its action buttons render.
+2. Start a task that runs tools and spawns a subagent.
+   Right: while running, the `Step Chain` stays collapsed and shows `Working`, the elapsed time on the left, and the active step summary; once finished, the header shows only `Worked for <duration>` without tool counts, and started subagent cards surface between the chain header and the reply area.
+3. Expand the `Step Chain`.
+   Right: `listTurnSteps` loads the step history, the surfaced subagent card hides so the subagent renders once in step order, and `Load earlier steps` loads older steps when more than one page exists.
+4. Open a session with more than 50 turns.
+   Right: `Load earlier messages` sits at the top of the transcript, prepends older turns without losing scroll position, and appends those questions to the `Session Outline`.
 
 ## Record the result
 

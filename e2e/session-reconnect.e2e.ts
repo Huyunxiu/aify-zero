@@ -163,7 +163,9 @@ test("A dropped stream reconnects with the since cursor", async ({ page }) => {
     expect(resumed).toMatch(CURSOR);
 
     await expect(page.getByText(LAST_SENTENCE)).toBeVisible();
-    await expect(page.getByText("Finished", { exact: true })).toBeVisible();
+    await expect(
+      page.locator('[data-slot="assistant-message"][data-turn-status="done"]')
+    ).toBeVisible();
 
     // A stream that ignored the cursor would draw the answer from the start again.
     const transcript = (await page.locator("body").textContent()) ?? "";

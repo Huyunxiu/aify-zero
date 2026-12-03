@@ -66,7 +66,7 @@ import { flattenModels, sameModel } from "../lib/models";
 import { client, queryClient } from "../lib/orpc";
 import {
   orpcSessionTransport,
-  sessionTurnsQueryKey,
+  sessionTranscriptQueryKey,
 } from "../lib/session-orpc-transport";
 import { buildSessionOutline } from "../lib/session-outline";
 import type { SessionOutlineSection } from "../lib/session-outline";
@@ -334,8 +334,15 @@ export function Session({
 
   const {
     turns,
+    turnSummaries,
+    subagentStatuses,
+    turnSteps,
+    hasMoreTurns,
+    loadingOlderTurns,
     pendingMessages,
     hydrated,
+    loadOlderTurns,
+    loadTurnSteps,
     submit,
     sendPending,
     cancelPending,
@@ -417,9 +424,9 @@ export function Session({
 
   useReadMark({ covered, hydrated, sessionId, status });
 
-  // Invalidate `listSessionTurns` and `list_sessions` when a run settles so a
-  // later session remount hydrates from fresh persisted turns instead of stale
-  // cache, and failed runs update sidebar unread/last-activity state.
+  // Invalidate `listSessionTranscript` and `list_sessions` when a run settles so
+  // a later session remount hydrates from fresh persisted turns instead of
+  // stale cache, and failed runs update sidebar unread/last-activity state.
   const previousStatus = React.useRef(status);
 
   React.useEffect(() => {
@@ -435,7 +442,7 @@ export function Session({
 
     if (sessionId) {
       void queryClient.invalidateQueries({
-        queryKey: sessionTurnsQueryKey(sessionId),
+        queryKey: sessionTranscriptQueryKey(sessionId),
       });
     }
 
@@ -549,7 +556,7 @@ export function Session({
     // 标记已经进了 branch：刷新会话行和缓存的 branch，重新挂载时看到的就是
     // 记录里那一条。
     void queryClient.invalidateQueries({
-      queryKey: sessionTurnsQueryKey(sessionId),
+      queryKey: sessionTranscriptQueryKey(sessionId),
     });
     void queryClient.invalidateQueries({
       queryKey: ["getSession", sessionId],
@@ -703,6 +710,16 @@ export function Session({
     ]
   );
 
+  const handleLoadOlderTurns = React.useCallback(() => {
+    void loadOlderTurns().catch((error: unknown) => {
+      toastManager.add({
+        description: getErrorMessage(error),
+        title: t("requestFailed"),
+        type: "error",
+      });
+    });
+  }, [loadOlderTurns, t]);
+
   if (!hydrated) {
     return null;
   }
@@ -752,11 +769,15 @@ export function Session({
                     bot={activeBot}
                     empty={EMPTY_SESSION}
                     error={finalError}
+                    hasMoreTurns={hasMoreTurns}
+                    loadingOlderTurns={loadingOlderTurns}
                     onFork={(turnId) => {
                       if (sessionId) {
                         forkSessionMutation.mutate({ sessionId, turnId });
                       }
                     }}
+                    onLoadOlderTurns={handleLoadOlderTurns}
+                    onLoadTurnSteps={loadTurnSteps}
                     onRespondToolApproval={handleRespondToolApproval}
                     outline={
                       hasOutline
@@ -764,6 +785,9 @@ export function Session({
                         : undefined
                     }
                     questionnairePlacement={questionnairePlacement}
+                    subagentStatuses={subagentStatuses}
+                    turnSteps={turnSteps}
+                    turnSummaries={turnSummaries}
                     turns={turns}
                   />
                 </div>

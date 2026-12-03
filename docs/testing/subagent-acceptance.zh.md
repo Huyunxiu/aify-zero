@@ -19,7 +19,7 @@ vp run fake:provider -- --scenario subagent-stop --port 4030
 **终端 2——应用：**
 
 ```bash
-vp dev
+vp run dev
 ```
 
 打开应用打印的登录链接，加一个供应商，baseURL 填 `http://127.0.0.1:4030/v1`（密钥随便

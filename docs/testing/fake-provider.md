@@ -15,7 +15,7 @@
 | 格式与静态检查 | `vp check`                                                               | 类型、lint、格式                                                             |
 | 内核判定       | `vp test run packages/agent/tests/kernel`                                | 预算、判定、编号、状态流转；`streamText` 被换掉，快                          |
 | 协议与 HTTP    | `vp test run packages/agent/tests/testing packages/agent/tests/protocol` | 真发几次请求、`Retry-After` 怎么读、流块怎么映射、Agent 发出的请求体长什么样 |
-| 人的眼睛       | 假供应商 + `vp dev`                                                      | 屏幕上的样子、等待的手感                                                     |
+| 人的眼睛       | 假供应商 + `vp run dev`                                                  | 屏幕上的样子、等待的手感                                                     |
 
 前两层改一次跑几秒；第三层也是秒级；第四层才是「手感」。
 
@@ -32,7 +32,7 @@ vp run fake:provider -- --scenario retry-then-succeed --port 4030
 **终端 2，起应用：**
 
 ```bash
-vp dev
+vp run dev
 ```
 
 打开它打印的登录链接。

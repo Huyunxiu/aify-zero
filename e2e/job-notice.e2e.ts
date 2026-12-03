@@ -71,14 +71,16 @@ test("Job notice: a background job finishes → the notice wakes the idle sessio
     await expect(send).toBeEnabled();
     await send.click();
 
-    // 5. 后台调用的行出现：工具真的跑过，才可能有这一行。
+    // 5. Turn 1 settles with a collapsed chain header; expand it to verify the Bash step ran.
+    await expect(page.getByText(FIRST_ANSWER)).toBeVisible();
+    const finishedHeader = page
+      .getByRole("button", { name: /^Worked for /u })
+      .first();
+    await expect(finishedHeader).toBeVisible();
+    await finishedHeader.click();
     await expect(
       page.getByRole("button", { name: /^Bash/u }).first()
     ).toBeVisible();
-
-    // 6. 第一个回合结束在「任务已经起来了」这一步，任务本身还在跑。
-    await expect(page.getByText(FIRST_ANSWER)).toBeVisible();
-    await expect(page.getByText("Finished", { exact: true })).toHaveCount(1);
 
     // 7. 任务结算后通知出现。它是独立的一块，不是用户气泡。
     const notice = page.getByRole("note", { name: NOTICE_MARKER });
@@ -93,9 +95,11 @@ test("Job notice: a background job finishes → the notice wakes the idle sessio
     // 9. 通知里没有任何动作按钮：不能复制、不能重新生成，也不进输入框。
     await expect(notice.getByRole("button")).toHaveCount(0);
 
-    // 10. 空闲会话被唤醒，第二个回合自己跑起来并收尾。
+    // 10. Wakeup plain-text turn finishes.
     await expect(page.getByText(SECOND_ANSWER)).toBeVisible();
-    await expect(page.getByText("Finished", { exact: true })).toHaveCount(2);
+    await expect(
+      page.locator('[data-slot="assistant-message"][data-turn-status="done"]')
+    ).toHaveCount(2);
 
     // 请求序列是这一层唯一的硬证据：3 次流式请求——第一个回合要后台命令、
     // 第一个回合作答、被通知唤醒的那个回合作答。非流式请求只数「有」：完成

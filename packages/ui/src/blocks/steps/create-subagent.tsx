@@ -1,4 +1,5 @@
-import { BotIcon } from "lucide-react";
+import type { SessionStatus as ChildSessionStatus } from "@workspace/agent-client";
+import { ArrowUpRightIcon, BotIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import {
@@ -8,13 +9,26 @@ import {
   AgentStepRow,
   AgentStepTitle,
 } from "../../blocks/chain-of-turn";
+import type { AgentStepStatus } from "../../blocks/chain-of-turn";
 import { useSubagentAddress } from "../../hooks/use-subagent-address";
 import { subagentSessionIdOf } from "../../lib/subagent-call";
+import { cn } from "../../lib/utils";
+import { SessionStatus } from "../session-status";
 import { ToolPanels } from "../tool-panels";
 import { MarkdownBody } from "./markdown-body";
 import { StepFrame, StepLabel, StepShell } from "./shell";
 import { summarizeTool } from "./summary";
 import type { StepPartOf, StepViewProps } from "./types";
+
+const SUBAGENT_STEP_STATUS: Record<ChildSessionStatus, AgentStepStatus> = {
+  idle: "complete",
+  running: "running",
+  wait_review: "running",
+  done: "complete",
+  canceled: "aborted",
+  "timed-out": "aborted",
+  error: "failed",
+};
 
 // Which subagent ran. A subagent that ended badly comes back as
 // `code: "error"`, and the shared wrapper has already left the row to say that
@@ -24,6 +38,58 @@ export const createSubagentSummary = (
 ): ReactNode | undefined =>
   summarizeTool(part, () => part.input?.subagent_type);
 
+export type SurfacedSubagentCardProps = {
+  readonly subagentSessionId: string;
+  readonly title: string;
+  readonly subagentType?: string;
+  readonly status: ChildSessionStatus;
+};
+
+/**
+ * Compact clickable card surfaced beneath a collapsed Step Chain header so
+ * started subagents remain discoverable without expanding the chain.
+ */
+export const SurfacedSubagentCard = ({
+  subagentSessionId,
+  title,
+  subagentType,
+  status,
+}: SurfacedSubagentCardProps) => {
+  const { select, selectedSubagentSessionId } = useSubagentAddress();
+  const selected = selectedSubagentSessionId === subagentSessionId;
+
+  return (
+    <button
+      aria-current={selected ? "true" : undefined}
+      className={cn(
+        "group/subagent-card flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg border px-3 py-2 text-left text-sm outline-none",
+        "transition-[transform,background-color,border-color,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]",
+        "active:scale-[0.98] motion-reduce:transition-none motion-reduce:transform-none",
+        selected
+          ? "border-border bg-muted text-foreground"
+          : "border-border/80 bg-card/60 text-foreground [@media(hover:hover)_and_(pointer:fine)]:hover:bg-muted/60"
+      )}
+      data-slot="surfaced-subagent"
+      onClick={() => {
+        select(subagentSessionId);
+      }}
+      type="button"
+    >
+      <span className="sr-only">Subagent </span>
+      <div className="flex min-w-0 items-center gap-2.5">
+        <SessionStatus status={status} />
+        <span className="min-w-0 truncate font-medium">{title}</span>
+        {subagentType ? (
+          <span className="shrink-0 text-muted-foreground/70 text-xs">
+            {subagentType}
+          </span>
+        ) : null}
+      </div>
+      <ArrowUpRightIcon className="size-4 shrink-0 text-muted-foreground transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] [@media(hover:hover)_and_(pointer:fine)]:group-hover/subagent-card:translate-x-0.5 [@media(hover:hover)_and_(pointer:fine)]:group-hover/subagent-card:-translate-y-0.5 motion-reduce:transition-none motion-reduce:transform-none" />
+    </button>
+  );
+};
+
 /**
  * A subagent the model started.
  *
@@ -31,18 +97,13 @@ export const createSubagentSummary = (
  * dialog over it: the transcript is the thing to see, and it is far too long to
  * sit in a dialog. A call that never got that far has only its own answer to
  * show, and the dialog is where that answer is readable.
- *
- * The two arrangements are why this view takes the whole row back from the
- * shell: one row opens a dialog, the other points the panel at the child. It
- * reads and writes the address itself rather than taking a callback: the
- * selection is ambient, and a chain of props down to here would be a second
- * place that knows about it.
  */
 export const CreateSubagentStep = ({
   part,
   status,
   duration,
   onRespond,
+  subagentStatus,
 }: StepViewProps<"tool-create-subagent">) => {
   const { select, selectedSubagentSessionId } = useSubagentAddress();
 
@@ -53,6 +114,10 @@ export const CreateSubagentStep = ({
   // panel under INPUT is worse than none.
   const showResult = result.length > 0;
   const summary = createSubagentSummary(part);
+  const resolvedStatus =
+    subagentSessionId && subagentStatus !== undefined
+      ? SUBAGENT_STEP_STATUS[subagentStatus]
+      : status;
   const label = (
     <StepLabel action="Subagent" detail={part.input?.description} />
   );
@@ -65,7 +130,7 @@ export const CreateSubagentStep = ({
         }}
         selected={selectedSubagentSessionId === subagentSessionId}
       >
-        <AgentStepRow duration={duration} status={status}>
+        <AgentStepRow duration={duration} status={resolvedStatus}>
           <AgentStepIcon>
             <BotIcon />
           </AgentStepIcon>

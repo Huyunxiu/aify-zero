@@ -94,7 +94,9 @@ test("Session delete: the removed session leaves the list and the page", async (
  * 按「现在有几个 `Finished`」加一等，而不是等一个绝对数。
  */
 async function sendAndSettle(page: Page, message: string) {
-  const finished = page.getByText("Finished", { exact: true });
+  const finished = page.locator(
+    '[data-slot="assistant-message"][data-turn-status="done"]'
+  );
   const before = await finished.count();
 
   const composer = page.getByRole("textbox", { name: COMPOSER_NAME });

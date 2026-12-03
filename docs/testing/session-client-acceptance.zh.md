@@ -15,11 +15,13 @@
 **终端 1 —— 应用：**
 
 ```bash
-AIFY_DATA_DIR="$PWD/.data" vp dev
+AIFY_DATA_DIR="$PWD/.data" vp run dev
 ```
 
+`vp run dev` 会同时起 API 和 Web 应用。单独跑 `vp dev` 只会起 Vite：页面能打开，但背后没有 API 应答。
+
 把 `AIFY_DATA_DIR` 留在仓库里面。默认是 `~/.aify-zero`，而受沙箱约束的 shell
-在那儿建不了目录：每个回合金都会以 `EPERM` 失败，页面上就是一个永远起不动的会话。
+在那儿建不了目录：每个回合都会以 `EPERM` 失败，页面上就是一个永远起不动的会话。默认端口被别的进程占用时，用 `AIFY_API_PORT` 和 `AIFY_WEB_PORT` 换端口。
 
 **终端 2 —— 没有 key 时用假供应商：**
 
@@ -59,7 +61,7 @@ Network 面板里，`streamSessionEvents` 会出现第二次。它的 body 带�
 
 - 右侧面板保持收起；对话区仍然是整宽；
 - `Start a session` 这几个字一次都不出现，哪怕一帧都没有；
-- `listSessionTurns` 先完成，`streamSessionEvents` 和 `listInboxItems` 之后才开始；
+- `listSessionTranscript` 先完成，`streamSessionEvents` 和 `listInboxItems` 之后才开始；
 - `listInboxItems` 只请求一次。
 
 那句欢迎语是写死的英文。每 25 毫秒读一次的采样器足够抓到闪烁；肉眼会漏掉一帧。
@@ -68,7 +70,7 @@ Network 面板里，`streamSessionEvents` 会出现第二次。它的 body 带�
 
 打开 `/sessions`，地址里没有会话。
 
-对的样子：不请求 `listSessionTurns`。页面在等第一条消息。
+对的样子：不请求 `listSessionTranscript`。页面在等第一条消息。
 
 发一条消息。对的样子：它立刻出现在记录里，侧边栏出现这个会话。
 
@@ -106,6 +108,17 @@ Network 面板里，`listInboxItems` 的 `sessionId` 是父会话的。它从不
 `Working`，也没有停止按钮。运行在等待，不是在发送。
 
 回答第二张卡片。对的样子：回合继续，答案同时引用两个工具的结果。
+
+## 回合 6 —— IM 会话视图的折叠、浮出与分页
+
+1. 发一个不需要调工具的纯文本问题。
+   对的样子：回复没有 `Working` / `Worked for …` 步骤链头，只显示正文与操作按钮。
+2. 发起一个调工具并启动子代理的任务。
+   对的样子：运行期间步骤链保持收起，标题显示 `Working`、紧跟在左侧的计时和当前活动步骤；结束后仅显示 `Worked for <时长>`（无工具计数摘要），子代理卡片浮出在链头与回复之间。
+3. 展开步骤链。
+   对的样子：触发 `listTurnSteps` 加载步骤历史，外部浮出的子代理卡片隐藏以免重复渲染；若步骤超过一页，顶部出现「加载更早步骤」。
+4. 打开一个超过 50 个回合的会话。
+   对的样子：列表顶部显示「加载更早消息」，点击后向上拼接历史而不跳动视口，且这些历史提问并入左侧会话大纲。
 
 ## 记录结果
 
