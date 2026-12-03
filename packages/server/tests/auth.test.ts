@@ -91,7 +91,7 @@ describe("Access Token auth", () => {
       server.app.request("/api/rpc/auth/tokens", { method: "GET" })
     ).resolves.toHaveProperty("status", 401);
     await expect(
-      server.app.request("/api/rpc/auth/tokens", {
+      server.app.request("/api/rpc/auth/tickets", {
         body: JSON.stringify({ name: "stranger" }),
         headers: { "content-type": "application/json" },
         method: "POST",
@@ -132,8 +132,8 @@ describe("Access Tokens", () => {
     const own = await createTestServer("aify-auth-revoke-");
 
     try {
-      const laptop = await own.client.auth.mintToken({ name: "laptop" });
-      const phone = await own.client.auth.mintToken({ name: "phone" });
+      const laptop = await own.runtime.auth.mintAccessToken("laptop");
+      const phone = await own.runtime.auth.mintAccessToken("phone");
 
       const laptopHeaders = { authorization: `Bearer ${laptop.token}` };
       const phoneHeaders = { authorization: `Bearer ${phone.token}` };
@@ -153,7 +153,7 @@ describe("Access Tokens", () => {
     const own = await createTestServer("aify-auth-list-");
 
     try {
-      const minted = await own.client.auth.mintToken({ name: "phone" });
+      const minted = await own.runtime.auth.mintAccessToken("phone");
       const listed = await own.client.auth.listTokens();
       const values = listed.tokens.map((token) => JSON.stringify(token));
 

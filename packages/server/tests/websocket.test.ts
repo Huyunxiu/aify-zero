@@ -217,9 +217,8 @@ describe("websocket channel", () => {
     const { origin, stop } = await start();
 
     try {
-      const device = await testServer.client.auth.mintToken({
-        name: "revoked-phone",
-      });
+      const device =
+        await testServer.runtime.auth.mintAccessToken("revoked-phone");
 
       const socket = await connect(origin, "/api/ws", device.token);
 

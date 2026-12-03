@@ -38,19 +38,6 @@ export function createAuthRouter(runtime: ServerRuntime) {
     }));
 
   /**
-   * Mint one Access Token.
-   *
-   * The clear value appears in this response and nowhere else: the row stores a
-   * hash. The caller must show it once and let the user copy it or scan it.
-   */
-  const mintToken = publicProcedure
-    .route({ method: "POST", path: "/auth/tokens" })
-    .input(mintSchema)
-    .handler(
-      async ({ input }) => await runtime.auth.mintAccessToken(input.name)
-    );
-
-  /**
    * Mint one Sign-in Ticket.
    *
    * The clear ticket appears in this response and nowhere else. It expires in ten
@@ -76,5 +63,5 @@ export function createAuthRouter(runtime: ServerRuntime) {
       return { ok: true as const };
     });
 
-  return { listTokens, mintTicket, mintToken, revokeToken, whoami };
+  return { listTokens, mintTicket, revokeToken, whoami };
 }
