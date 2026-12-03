@@ -198,7 +198,7 @@ describe("session background activity API", () => {
 
       const stoppedSub = await server.client.session.stopSessionSubagent({
         sessionId: SESSION_ID,
-        subagentId: "sub-child-1",
+        subagentSessionId: "sub-child-1",
       });
       expect(stoppedSub).toStrictEqual({ stopped: true });
 
@@ -310,10 +310,36 @@ describe("session background activity API", () => {
     await expect(
       server.client.session.stopSessionSubagent({
         sessionId: FOREIGN_SESSION_ID,
-        subagentId: "sub-child-1",
+        subagentSessionId: "sub-child-1",
       })
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
 
+    const unownedJobId = jobs.start({
+      kind: "bash",
+      label: "unowned",
+      run: () => ({
+        cancel: () => {},
+        done: Promise.resolve({ status: "completed" }),
+      }),
+    });
+
+    await expect(
+      server.client.session.killSessionJob({
+        sessionId: SESSION_ID,
+        jobId: unownedJobId,
+      })
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+    await expect(
+      server.client.session.streamJobOutput({
+        sessionId: SESSION_ID,
+        jobId: unownedJobId,
+        fromByte: Number.MAX_SAFE_INTEGER + 1,
+      })
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+
+  test("rejects soft-deleted sessions across activity endpoints", async () => {
     await server.client.session.deleteSession({
       sessionId: FOREIGN_SESSION_ID,
     });

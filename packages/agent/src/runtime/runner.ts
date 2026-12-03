@@ -16,7 +16,6 @@ import type {
   InboxItem,
   InboxPayload,
   JobOutputStreamEvent,
-  JobStatus,
   RunResume,
   RunTrigger,
   SessionBackgroundActivities,
@@ -38,8 +37,9 @@ import type { NoticeWriter } from "../inbox/notice-writer";
 import type { SteeringSignal } from "../inbox/steering";
 import { createSteeringSignal } from "../inbox/steering";
 import { JobError } from "../jobs/error";
-import { toBackgroundJobItem } from "../jobs/registry";
+import { isTerminalJobStatus, toBackgroundJobItem } from "../jobs/registry";
 import type { JobRegistry } from "../jobs/registry";
+import { streamJobOutput as openJobOutputStream } from "../jobs/stream";
 import type { InboxClaim } from "../kernel/run-types";
 import { hasVisibleText } from "../outbox/text";
 import type { OutboxRecorder } from "../outbox/types";
@@ -750,9 +750,9 @@ export class AgentRunner {
   /** Silently stop one running child subagent of this session without waking the parent. */
   async stopSubagent(
     sessionId: string,
-    subagentId: string
+    subagentSessionId: string
   ): Promise<{ stopped: boolean }> {
-    return await this.#subagents.stopOneByUser(sessionId, subagentId);
+    return await this.#subagents.stopOneByUser(sessionId, subagentSessionId);
   }
 
   /** Silently request cancellation of one running background job owned by this session. */
@@ -762,6 +762,10 @@ export class AgentRunner {
   ): { outcome: "requested" | "already-finished" } {
     if (this.#jobs === undefined) {
       throw new JobError(`No job with id "${jobId}".`, "JOB_NOT_FOUND");
+    }
+    const view = this.#jobs.get(jobId, sessionId);
+    if (view.owner !== sessionId) {
+      throw new JobError(`No job with id "${jobId}".`, "JOB_FOREIGN_SESSION");
     }
     const outcome = this.#jobs.kill(
       jobId,
@@ -778,131 +782,10 @@ export class AgentRunner {
     jobId: string,
     fromByte = 0
   ): ReadableStream<JobOutputStreamEvent> {
-    const jobs = this.#jobs;
-    if (jobs === undefined) {
+    if (this.#jobs === undefined) {
       throw new JobError(`No job with id "${jobId}".`, "JOB_NOT_FOUND");
     }
-    if (!Number.isSafeInteger(fromByte) || fromByte < 0) {
-      throw new Error(
-        `invalid output read offset: expected a non-negative safe integer, got ${JSON.stringify(fromByte)}`
-      );
-    }
-
-    const initialView = jobs.get(jobId, sessionId);
-    let offset = fromByte;
-    let closed = false;
-    let unsubscribe: (() => void) | undefined;
-
-    const closeStream = (
-      controller: ReadableStreamDefaultController<JobOutputStreamEvent>
-    ): void => {
-      if (closed) {
-        return;
-      }
-      closed = true;
-      unsubscribe?.();
-      unsubscribe = undefined;
-      try {
-        controller.close();
-      } catch {
-        // Stream is already closed or canceled by the reader.
-      }
-    };
-
-    const enqueue = (
-      controller: ReadableStreamDefaultController<JobOutputStreamEvent>,
-      event: JobOutputStreamEvent
-    ): boolean => {
-      if (closed) {
-        return false;
-      }
-      try {
-        controller.enqueue(event);
-        return true;
-      } catch {
-        closed = true;
-        unsubscribe?.();
-        unsubscribe = undefined;
-        return false;
-      }
-    };
-
-    const flushChunks = (
-      controller: ReadableStreamDefaultController<JobOutputStreamEvent>
-    ): void => {
-      const read = jobs.readAt(jobId, offset, sessionId);
-      const view = jobs.get(jobId, sessionId);
-      if (read.chunks.length === 0 && !read.lossy) {
-        offset = read.next;
-        return;
-      }
-      offset = read.next;
-      enqueue(controller, {
-        type: "chunks",
-        chunks: [...read.chunks],
-        nextOffset: read.next,
-        lossy: read.lossy,
-        spillPaths: [...(view.output.spillPaths ?? [])],
-      });
-    };
-
-    const finishStream = (
-      controller: ReadableStreamDefaultController<JobOutputStreamEvent>,
-      settledView: ReturnType<JobRegistry["get"]>
-    ): void => {
-      flushChunks(controller);
-      const result = jobs.peekResult(jobId, sessionId);
-      enqueue(controller, {
-        type: "done",
-        job: toBackgroundJobItem(settledView),
-        ...(result === undefined ? {} : { result }),
-        spillPaths: [...(settledView.output.spillPaths ?? [])],
-      });
-      closeStream(controller);
-    };
-
-    return new ReadableStream<JobOutputStreamEvent>({
-      start: (controller) => {
-        unsubscribe = jobs.events.subscribe({ owner: sessionId }, (event) => {
-          if (closed) {
-            return;
-          }
-          if (event.type === "output") {
-            if (event.id === jobId) {
-              flushChunks(controller);
-            }
-            return;
-          }
-          if (event.job.id !== jobId) {
-            return;
-          }
-          if (event.type === "progress" || event.type === "stopping") {
-            enqueue(controller, {
-              type: "status",
-              job: toBackgroundJobItem(event.job),
-            });
-            return;
-          }
-          if (event.type === "settled") {
-            finishStream(controller, event.job);
-            return;
-          }
-          if (event.type === "removed") {
-            closeStream(controller);
-          }
-        });
-
-        flushChunks(controller);
-        if (isTerminalJobStatus(initialView.status)) {
-          finishStream(controller, initialView);
-        }
-      },
-      cancel: () => {
-        closed = true;
-        unsubscribe?.();
-        unsubscribe = undefined;
-      },
-    });
+    return openJobOutputStream(this.#jobs, sessionId, jobId, fromByte);
   }
 
   /** Silently delete one pending timer owned by this session without waking the session. */
@@ -1731,8 +1614,8 @@ function compareBackgroundJobs(
   left: BackgroundJobItem,
   right: BackgroundJobItem
 ): number {
-  const leftActive = isActiveJobStatus(left.status) ? 0 : 1;
-  const rightActive = isActiveJobStatus(right.status) ? 0 : 1;
+  const leftActive = isTerminalJobStatus(left.status) ? 1 : 0;
+  const rightActive = isTerminalJobStatus(right.status) ? 1 : 0;
   if (leftActive !== rightActive) {
     return leftActive - rightActive;
   }
@@ -1740,14 +1623,6 @@ function compareBackgroundJobs(
     return right.startedAt - left.startedAt;
   }
   return left.id.localeCompare(right.id);
-}
-
-function isActiveJobStatus(status: JobStatus): boolean {
-  return status === "running" || status === "stopping";
-}
-
-function isTerminalJobStatus(status: JobStatus): boolean {
-  return status === "completed" || status === "killed" || status === "failed";
 }
 
 export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {

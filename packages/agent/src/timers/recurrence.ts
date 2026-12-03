@@ -1,3 +1,4 @@
+import type { RecurrenceRule } from "@workspace/agent-client";
 import { Temporal } from "temporal-polyfill";
 import { z } from "zod";
 
@@ -63,13 +64,13 @@ const intervalRuleSchema = z
  * 日历规则一定带时区：写入时把解析后的值固化下来，之后这一行的含义不再随设置
  * 漂移（ADR 0018）。
  */
-const recurrenceRuleSchema = z.discriminatedUnion("type", [
+export const recurrenceRuleSchema = z.discriminatedUnion("type", [
   dailyRuleSchema,
   weeklyRuleSchema,
   intervalRuleSchema,
-]);
+]) satisfies z.ZodType<RecurrenceRule>;
 
-export type RecurrenceRule = z.infer<typeof recurrenceRuleSchema>;
+export type { RecurrenceRule };
 
 /**
  * 模型写下的周期规则。

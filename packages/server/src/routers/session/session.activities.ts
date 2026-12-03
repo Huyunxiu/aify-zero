@@ -23,16 +23,16 @@ export function createSessionActivityProcedures(runtime: ServerRuntime) {
   const stopSessionSubagent = publicProcedure
     .route({
       method: "POST",
-      path: "/sessions/{sessionId}/subagents/{subagentId}/stop",
+      path: "/sessions/{sessionId}/subagents/{subagentSessionId}/stop",
     })
     .errors({
       SESSION_NOT_FOUND: ErrorMap.SESSION_NOT_FOUND,
       NOT_FOUND: ErrorMap.NOT_FOUND,
     })
-    .input(z.object({ sessionId: z.string(), subagentId: z.string() }))
+    .input(z.object({ sessionId: z.string(), subagentSessionId: z.string() }))
     .handler(
       async ({ input }) =>
-        await sessionHost.stopSubagent(input.sessionId, input.subagentId)
+        await sessionHost.stopSubagent(input.sessionId, input.subagentSessionId)
     );
 
   /** Silently kill one running background job without notifying the owner session. */
@@ -65,7 +65,12 @@ export function createSessionActivityProcedures(runtime: ServerRuntime) {
       z.object({
         sessionId: z.string(),
         jobId: z.string(),
-        fromByte: z.coerce.number().int().min(0).optional(),
+        fromByte: z.coerce
+          .number()
+          .int()
+          .min(0)
+          .max(Number.MAX_SAFE_INTEGER)
+          .optional(),
       })
     )
     .handler(async ({ input }) =>

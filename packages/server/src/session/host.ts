@@ -64,7 +64,7 @@ export interface SessionHostRunner {
   ): Promise<SessionBackgroundActivities>;
   stopSubagent(
     sessionId: string,
-    subagentId: string
+    subagentSessionId: string
   ): Promise<{ stopped: boolean }>;
   killJob(
     sessionId: string,
@@ -183,7 +183,7 @@ export interface SessionHost {
   ): Promise<SessionBackgroundActivities>;
   stopSubagent(
     sessionId: string,
-    subagentId: string
+    subagentSessionId: string
   ): Promise<{ stopped: boolean }>;
   killJob(
     sessionId: string,
@@ -609,10 +609,10 @@ export function createSessionHost(deps: SessionHostDependencies): SessionHost {
       return await runner.listBackgroundActivities(sessionId);
     },
 
-    async stopSubagent(sessionId, subagentId) {
+    async stopSubagent(sessionId, subagentSessionId) {
       await assertActiveSession(sessionId);
       try {
-        return await runner.stopSubagent(sessionId, subagentId);
+        return await runner.stopSubagent(sessionId, subagentSessionId);
       } catch (error) {
         toApiError(error);
       }

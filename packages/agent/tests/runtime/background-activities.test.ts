@@ -765,6 +765,64 @@ describe("AgentRunner background activities", () => {
     }
   });
 
+  test("streamJobOutput does not rewind offset when fromByte exceeds current total and rejects unowned jobs", async () => {
+    const store = new InMemoryRunnerStore([sessionRow("s1")]);
+    const jobs = new JobRegistry();
+    const runner = createAgentRunner({
+      store: store as unknown as AgentRunnerStore,
+      resolveHost: (input) => hostConfig(input.sessionId),
+      jobs,
+    });
+
+    try {
+      const unownedId = jobs.start({
+        kind: "bash",
+        label: "unowned cmd",
+        run: () => ({
+          cancel: () => {},
+          done: Promise.resolve({ status: "completed" }),
+        }),
+      });
+      expect(() => runner.killJob("s1", unownedId)).toThrow(/No job/);
+      expect(() => runner.streamJobOutput("s1", unownedId)).toThrow(/No job/);
+
+      let handle!: JobHandle;
+      let finishJob!: (outcome: JobOutcome) => void;
+      const ownedId = jobs.start({
+        kind: "bash",
+        label: "ahead offset cmd",
+        owner: "s1",
+        run: (h) => {
+          handle = h;
+          return {
+            cancel: () => finishJob({ status: "killed" }),
+            done: new Promise<JobOutcome>((resolve) => {
+              finishJob = resolve;
+            }),
+          };
+        },
+      });
+      handle.append("abc", { channel: "stdout" });
+
+      const streamPromise = readAllJobOutput(
+        runner.streamJobOutput("s1", ownedId, 5)
+      );
+      handle.append("de", { channel: "stdout" });
+      handle.append("fg", { channel: "stdout" });
+      finishJob({ status: "completed" });
+
+      const frames = await streamPromise;
+      const texts = frames
+        .filter((frame) => frame.type === "chunks")
+        .flatMap((frame) => frame.chunks.map((chunk) => chunk.text));
+      expect(texts).toStrictEqual(["fg"]);
+      expect(frames.at(-1)).toMatchObject({ type: "done" });
+    } finally {
+      await jobs.dispose();
+      await runner.shutdown();
+    }
+  });
+
   test("timer insert, fire, and cancel broadcast activity updates silently on cancel", async () => {
     const store = new InMemoryRunnerStore([
       sessionRow("s1", { lastPayload: { model } }),

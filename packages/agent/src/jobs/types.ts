@@ -208,8 +208,8 @@ export type JobEvent =
        */
       awaited: boolean;
       /**
-       * 终止来自模型自己的 `job-kill`。那个工具结果就是它的交付，通知只会
-       * 重复一遍。
+       * Whether cancellation came from the model's `job-kill` tool rather than a
+       * human stop or teardown (explicit kills always suppress notices per ADR 0052).
        */
       killedByModel: boolean;
     }

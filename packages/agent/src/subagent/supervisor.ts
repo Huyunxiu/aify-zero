@@ -70,10 +70,14 @@ export class SubagentLimitReachedError extends Error {
   }
 }
 
-/** The caller named a subagent this session does not hold. */
+/** The caller named a subagent name or child session that this session does not hold. */
 export class SubagentNotFoundError extends Error {
-  constructor(name: string) {
-    super(`No subagent named "${name}".`);
+  constructor(target: string, parentSessionId?: string) {
+    super(
+      parentSessionId === undefined
+        ? `No subagent named "${target}".`
+        : `No subagent session "${target}" in session "${parentSessionId}".`
+    );
     this.name = "SubagentNotFoundError";
   }
 }
@@ -344,16 +348,16 @@ export class SubagentSupervisor {
    */
   async stopOneByUser(
     parentSessionId: string,
-    subagentId: string
+    subagentSessionId: string
   ): Promise<{ stopped: boolean }> {
-    const child = await this.#store.getSessionById(subagentId);
+    const child = await this.#store.getSessionById(subagentSessionId);
     if (
       child === null ||
       child.kind !== "subagent" ||
       child.parentSessionId !== parentSessionId ||
       child.deletedAt !== null
     ) {
-      throw new SubagentNotFoundError(subagentId);
+      throw new SubagentNotFoundError(subagentSessionId, parentSessionId);
     }
 
     let live: RunHandle | undefined;
@@ -387,11 +391,7 @@ export class SubagentSupervisor {
         ) {
           await this.#clearStaleStream(latest.id, latest.activeStreamId);
           hadStaleStream = true;
-        }
-
-        const settledRow = await this.#store.getSessionById(child.id);
-        if (settledRow !== null && settledRow.deletedAt === null) {
-          this.#broadcastActivity(parentSessionId, settledRow);
+          await this.#broadcastIfPresent(parentSessionId, child.id);
         }
       });
     }
@@ -455,10 +455,7 @@ export class SubagentSupervisor {
           for (const child of children) {
             if (child.activeStreamId && this.#liveRun(child.id) === undefined) {
               await this.#clearStaleStream(child.id, child.activeStreamId);
-              const updated = await this.#store.getSessionById(child.id);
-              if (updated !== null && updated.deletedAt === null) {
-                this.#broadcastActivity(parentSessionId, updated);
-              }
+              await this.#broadcastIfPresent(parentSessionId, child.id);
             }
           }
         });
@@ -685,10 +682,7 @@ export class SubagentSupervisor {
         );
       }
 
-      const settledRow = await this.#store.getSessionById(child.sessionId);
-      if (settledRow !== null && settledRow.deletedAt === null) {
-        this.#broadcastActivity(parentSessionId, settledRow);
-      }
+      await this.#broadcastIfPresent(parentSessionId, child.sessionId);
 
       if (status !== "done") {
         return;
@@ -781,10 +775,7 @@ export class SubagentSupervisor {
 
       this.#registry.registerRun(sessionId, childAgent, stream);
       this.#started.set(sessionId, this.#now());
-      const activeRow = await this.#store.getSessionById(sessionId);
-      if (activeRow !== null && activeRow.deletedAt === null) {
-        this.#broadcastActivity(parentAgent.sessionId, activeRow);
-      }
+      await this.#broadcastIfPresent(parentAgent.sessionId, sessionId);
     } catch (error) {
       if (timer !== undefined) {
         clearTimeout(timer);
@@ -802,10 +793,7 @@ export class SubagentSupervisor {
         await this.#store.clearActiveStream(sessionId, sessionId, "error", {
           recordActivity: true,
         });
-        const failedRow = await this.#store.getSessionById(sessionId);
-        if (failedRow !== null && failedRow.deletedAt === null) {
-          this.#broadcastActivity(parentAgent.sessionId, failedRow);
-        }
+        await this.#broadcastIfPresent(parentAgent.sessionId, sessionId);
       } catch (clearError) {
         this.#warn("[subagent] failed to clear the active stream", clearError);
       }
@@ -885,6 +873,16 @@ export class SubagentSupervisor {
       action: "upsert",
       item: this.#toActivityItem(child),
     });
+  }
+
+  async #broadcastIfPresent(
+    parentSessionId: string,
+    childSessionId: string
+  ): Promise<void> {
+    const row = await this.#store.getSessionById(childSessionId);
+    if (row !== null && row.deletedAt === null) {
+      this.#broadcastActivity(parentSessionId, row);
+    }
   }
 }
 
