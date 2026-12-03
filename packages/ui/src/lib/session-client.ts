@@ -1,10 +1,14 @@
 import {
   AgentTurnAssembler,
+  applyStepSummaryDelta,
   findToolApprovalRequests,
   formatSessionCursor,
   isAgentToolPart,
+  SUBAGENT_NOTICE_STEP_SOURCE,
+  summarizeSteps,
 } from "@workspace/agent-client";
 import type {
+  AgentStep,
   AgentStreamEvent,
   AgentToolSet,
   AgentTurn,
@@ -12,9 +16,15 @@ import type {
   ApprovalPolicy,
   InboxItem,
   JSONObject,
+  NumberedStep,
   SessionCursor,
+  SessionStatus,
   SessionStreamEvent,
   TextStreamToolApprovalResponseEvent,
+  TranscriptPage,
+  TranscriptTurnItem,
+  TurnStepPage,
+  TurnSummary,
 } from "@workspace/agent-client";
 import type { ModelRef } from "@workspace/shared/model";
 import { nanoid } from "nanoid";
@@ -102,15 +112,28 @@ export type SessionWriteTransport = {
 /**
  * Transport port for a session client.
  *
- * Read capabilities (`loadTurns`, `openEvents`) are always required so the
- * client enforces hydration before opening the Session Event Stream. Write
- * capabilities are grouped as an optional bundle; omitting `write` makes the
- * client read-only (for Subagent View).
+ * Read capabilities (`loadTranscript`, `loadTurnSteps`, `openEvents`) enforce
+ * initial transcript hydration before opening the Session Event Stream and
+ * on-demand pagination of older turns or step chains. Write capabilities are
+ * grouped as an optional bundle; omitting `write` makes the client read-only
+ * (for Subagent View).
  */
 export type SessionTransport = {
-  loadTurns: (input: {
+  loadTranscript: (input: {
     sessionId: string;
-  }) => Promise<AgentTurn<AgentToolSet>[]>;
+    beforeTurnId?: string;
+    limit?: number;
+  }) => Promise<TranscriptPage>;
+  loadTurnSteps: (input: {
+    sessionId: string;
+    turnId: string;
+    beforeStepSeq?: number;
+    afterStepSeq?: number;
+    limit?: number;
+  }) => Promise<TurnStepPage>;
+  getSessionStatus?: (input: {
+    sessionId: string;
+  }) => Promise<SessionStatus | undefined>;
   openEvents: (input: {
     sessionId: string;
     since?: string;
@@ -119,13 +142,22 @@ export type SessionTransport = {
   write?: SessionWriteTransport;
 };
 
+export type TurnStepsState = {
+  readonly steps: readonly NumberedStep[];
+  readonly loaded: boolean;
+  readonly hasMore: boolean;
+  readonly nextBeforeStepSeq?: number;
+  readonly loading: boolean;
+  readonly error?: Error;
+};
+
 export type SessionClientStatus = "submitted" | "streaming" | "ready" | "error";
 
 export type CreateSessionClientOptions = {
   id: string;
   transport: SessionTransport;
   /**
-   * Whether to hydrate initial turns via `transport.loadTurns` on `start()`.
+   * Whether to hydrate initial turns via `transport.loadTranscript` on `start()`.
    * Defaults to `true`; pass `false` for an unsaved draft session.
    */
   hydrate?: boolean;
@@ -141,10 +173,17 @@ export type CreateSessionClientOptions = {
 export type SessionClient = {
   subscribe: (onStoreChange: () => void) => () => void;
   getTurns: () => AgentTurn<AgentToolSet>[];
+  getTurnSummaries: () => Readonly<Record<string, TurnSummary>>;
+  getSubagentStatuses: () => Readonly<Record<string, SessionStatus>>;
+  getTurnSteps: () => Readonly<Record<string, TurnStepsState>>;
+  hasMoreTurns: () => boolean;
+  isLoadingOlderTurns: () => boolean;
   getStatus: () => SessionClientStatus;
   getError: () => Error | undefined;
   getInbox: () => InboxItem[];
   isHydrated: () => boolean;
+  loadOlderTurns: () => Promise<void>;
+  loadTurnSteps: (turnId: string) => Promise<void>;
   submit: (options: SubmitOptions) => Promise<void>;
   sendPending: () => Promise<void>;
   cancelPending: (itemId: string) => Promise<void>;
@@ -172,6 +211,13 @@ type SendTurnsOptions = {
   onRejected?: (error: unknown) => void;
 };
 
+type HydratedTurnTracker = {
+  summary: TurnSummary;
+  stepSeqById: Map<string, number>;
+  snapshotsById: Map<string, AgentStep<AgentToolSet>>;
+  nextStepSeq: number;
+};
+
 const RECONNECT_DELAYS_MS = [1000, 2000, 4000];
 
 const toError = (cause: unknown): Error =>
@@ -182,6 +228,90 @@ const isSessionNotFound = (error: unknown): boolean =>
   error !== null &&
   "code" in error &&
   (error as { code?: unknown }).code === "SESSION_NOT_FOUND";
+
+/** Hydrate one wire `TranscriptTurnItem` into an `AgentTurn` shell with surfaced steps. */
+export function hydrateTranscriptTurn(
+  item: TranscriptTurnItem
+): AgentTurn<AgentToolSet> {
+  const { detail } = item;
+
+  return {
+    id: item.id,
+    type: item.type,
+    createdAt: item.createdAt,
+    status: item.status,
+    ...(item.completedAt === undefined
+      ? {}
+      : { completedAt: item.completedAt }),
+    ...(detail.usage === undefined ? {} : { usage: detail.usage }),
+    ...(detail.performance === undefined
+      ? {}
+      : { performance: detail.performance }),
+    ...(detail.finishReason === undefined
+      ? {}
+      : { finishReason: detail.finishReason }),
+    ...(detail.rawFinishReason === undefined
+      ? {}
+      : { rawFinishReason: detail.rawFinishReason }),
+    ...(detail.providerMetadata === undefined
+      ? {}
+      : { providerMetadata: detail.providerMetadata }),
+    ...(item.status === "error" && detail.error !== undefined
+      ? { error: detail.error }
+      : {}),
+    ...(item.status === "aborted" && detail.abortReason !== undefined
+      ? { abortReason: detail.abortReason }
+      : {}),
+    content: item.surfacedSteps.map((entry) => entry.step),
+  } as AgentTurn<AgentToolSet>;
+}
+
+/** Whether a hydrated turn already contains every step and needs no step-page fetch. */
+function isHydratedTurnComplete(item: TranscriptTurnItem): boolean {
+  if (item.type !== "assistant") {
+    return true;
+  }
+  if (item.status === "streaming" && item.surfacedSteps.length === 0) {
+    return true;
+  }
+  return item.summary.stepCount <= item.surfacedSteps.length;
+}
+
+/** Collect every started subagent session id visible on a list of turns. */
+function collectStartedSubagentIds(
+  turns: readonly AgentTurn<AgentToolSet>[]
+): string[] {
+  const ids: string[] = [];
+  for (const turn of turns) {
+    if (turn.type !== "assistant") {
+      continue;
+    }
+    for (const step of turn.content) {
+      for (const part of step.content) {
+        if (
+          part.type === "tool-create-subagent" &&
+          part.state === "output-available"
+        ) {
+          const subId = (
+            part.output as { metadata?: { sessionId?: unknown } } | undefined
+          )?.metadata?.sessionId;
+          if (typeof subId === "string" && subId.length > 0) {
+            ids.push(subId);
+          }
+        }
+      }
+    }
+  }
+  return ids;
+}
+
+/** Check whether a user turn carries a settled subagent notice. */
+function hasSubagentNotice(turn: AgentUserTurn | undefined): boolean {
+  return (
+    turn?.content.some((step) => step.source === SUBAGENT_NOTICE_STEP_SOURCE) ??
+    false
+  );
+}
 
 /**
  * Finds the held tool call an approval answer addresses.
@@ -216,8 +346,9 @@ const findToolApprovalTarget = (
 };
 
 /**
- * React-free session client managing initial transcript hydration, Session Event
- * Stream reconnects, turn assembly, inbox queueing, and tool approval replies.
+ * React-free session client managing paginated transcript hydration, per-turn
+ * step-chain pagination, Session Event Stream reconnects, turn assembly, inbox
+ * queueing, live subagent statuses, and tool approval replies.
  *
  * Construction performs zero I/O; callers begin network activity via `start()`
  * and tear it down via `destroy()`.
@@ -232,6 +363,16 @@ export function createSessionClient({
   const listeners = new Set<() => void>();
 
   let currentTurns: AgentTurn<AgentToolSet>[] = [];
+  let prependedTurns: AgentTurn<AgentToolSet>[] = [];
+  let turnSummaries: Record<string, TurnSummary> = {};
+  let subagentStatuses: Record<string, SessionStatus> = {};
+  let turnSteps: Record<string, TurnStepsState> = {};
+  const hydratedTrackers = new Map<string, HydratedTurnTracker>();
+
+  let hasMoreTurns = false;
+  let nextBeforeTurnId: string | undefined;
+  let loadingOlderTurns = false;
+
   let hydrated = !hydrate;
   let status: SessionClientStatus = "ready";
   let currentError: Error | undefined;
@@ -264,6 +405,14 @@ export function createSessionClient({
   };
 
   const getTurns = (): AgentTurn<AgentToolSet>[] => currentTurns;
+  const getTurnSummaries = (): Readonly<Record<string, TurnSummary>> =>
+    turnSummaries;
+  const getSubagentStatuses = (): Readonly<Record<string, SessionStatus>> =>
+    subagentStatuses;
+  const getTurnSteps = (): Readonly<Record<string, TurnStepsState>> =>
+    turnSteps;
+  const getHasMoreTurns = (): boolean => hasMoreTurns;
+  const getIsLoadingOlderTurns = (): boolean => loadingOlderTurns;
   const getStatus = (): SessionClientStatus => status;
   const getError = (): Error | undefined => currentError;
   const getInbox = (): InboxItem[] => inbox;
@@ -272,9 +421,214 @@ export function createSessionClient({
   const isBusy = (): boolean =>
     status === "submitted" || status === "streaming";
 
+  const registerHydratedItems = (
+    items: readonly TranscriptTurnItem[],
+    incomingStatuses: Readonly<Record<string, SessionStatus>>
+  ): void => {
+    const nextSummaries = { ...turnSummaries };
+    const nextTurnSteps = { ...turnSteps };
+
+    for (const item of items) {
+      if (item.type !== "assistant") {
+        continue;
+      }
+
+      nextSummaries[item.id] = item.summary;
+
+      if (isHydratedTurnComplete(item)) {
+        continue;
+      }
+
+      const stepSeqById = new Map<string, number>();
+      const snapshotsById = new Map<string, AgentStep<AgentToolSet>>();
+      let maxSeq = -1;
+      for (const entry of item.surfacedSteps) {
+        stepSeqById.set(entry.step.id, entry.stepSeq);
+        snapshotsById.set(entry.step.id, structuredClone(entry.step));
+        maxSeq = Math.max(maxSeq, entry.stepSeq);
+      }
+
+      hydratedTrackers.set(item.id, {
+        summary: item.summary,
+        stepSeqById,
+        snapshotsById,
+        nextStepSeq: Math.max(item.summary.stepCount, maxSeq + 1),
+      });
+
+      if (nextTurnSteps[item.id] === undefined) {
+        nextTurnSteps[item.id] = {
+          steps: [],
+          loaded: false,
+          hasMore: true,
+          loading: false,
+        };
+      }
+    }
+
+    turnSummaries = nextSummaries;
+    turnSteps = nextTurnSteps;
+
+    if (Object.keys(incomingStatuses).length > 0) {
+      subagentStatuses = { ...subagentStatuses, ...incomingStatuses };
+    }
+  };
+
+  /**
+   * Recompute turn summaries for live turns and merge newly started subagent
+   * statuses without discarding collapsed history on partial hydrated turns.
+   */
+  const syncLiveSummariesAndSubagents = (
+    turns: readonly AgentTurn<AgentToolSet>[]
+  ): void => {
+    let summariesChanged = false;
+    const nextSummaries = { ...turnSummaries };
+
+    for (const turn of turns) {
+      if (turn.type !== "assistant") {
+        continue;
+      }
+
+      const tracker = hydratedTrackers.get(turn.id);
+      if (!tracker) {
+        const nextSummary = summarizeSteps(turn.content);
+        if (nextSummaries[turn.id] !== nextSummary) {
+          nextSummaries[turn.id] = nextSummary;
+          summariesChanged = true;
+        }
+        continue;
+      }
+
+      let updated = tracker.summary;
+      for (const step of turn.content) {
+        const prev = tracker.snapshotsById.get(step.id);
+        let seq = tracker.stepSeqById.get(step.id);
+        if (seq === undefined) {
+          seq = tracker.nextStepSeq;
+          tracker.nextStepSeq += 1;
+          tracker.stepSeqById.set(step.id, seq);
+        }
+        updated = applyStepSummaryDelta(updated, seq, prev, step);
+        tracker.snapshotsById.set(step.id, structuredClone(step));
+      }
+
+      if (updated !== tracker.summary) {
+        tracker.summary = updated;
+        nextSummaries[turn.id] = updated;
+        summariesChanged = true;
+      }
+    }
+
+    if (summariesChanged) {
+      turnSummaries = nextSummaries;
+    }
+
+    const startedIds = collectStartedSubagentIds(turns);
+    if (startedIds.length > 0) {
+      let statusesChanged = false;
+      const nextStatuses = { ...subagentStatuses };
+      for (const subId of startedIds) {
+        if (nextStatuses[subId] === undefined) {
+          nextStatuses[subId] = "running";
+          statusesChanged = true;
+        }
+      }
+      if (statusesChanged) {
+        subagentStatuses = nextStatuses;
+      }
+    }
+  };
+
+  const syncLoadedTurnSteps = (
+    turnId: string,
+    updatedSteps: readonly AgentStep<AgentToolSet>[]
+  ): void => {
+    const existing = turnSteps[turnId];
+    if (!existing || existing.steps.length === 0) {
+      return;
+    }
+    const byId = new Map(updatedSteps.map((step) => [step.id, step]));
+    let changed = false;
+    const nextSteps = existing.steps.map((entry) => {
+      const replacement = byId.get(entry.step.id);
+      if (replacement !== undefined) {
+        changed = true;
+        return { ...entry, step: structuredClone(replacement) };
+      }
+      return entry;
+    });
+    if (changed) {
+      turnSteps = {
+        ...turnSteps,
+        [turnId]: { ...existing, steps: nextSteps },
+      };
+    }
+  };
+
+  const refreshSubagentStatuses = async (): Promise<void> => {
+    const getStatusFn = transport.getSessionStatus;
+    if (!getStatusFn || disposed) {
+      return;
+    }
+
+    const activeIds = Object.entries(subagentStatuses)
+      .filter(([, value]) => value === "running" || value === "wait_review")
+      .map(([subId]) => subId);
+
+    if (activeIds.length === 0) {
+      return;
+    }
+
+    const updates = await Promise.all(
+      activeIds.map(async (subId) => {
+        try {
+          const next = await getStatusFn({ sessionId: subId });
+          return next === undefined ? null : ([subId, next] as const);
+        } catch {
+          return null;
+        }
+      })
+    );
+
+    if (disposed) {
+      return;
+    }
+
+    let changed = false;
+    const nextStatuses = { ...subagentStatuses };
+    for (const pair of updates) {
+      if (!pair) {
+        continue;
+      }
+      const [subId, nextStatus] = pair;
+      if (nextStatuses[subId] !== nextStatus) {
+        nextStatuses[subId] = nextStatus;
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      subagentStatuses = nextStatuses;
+      notify();
+    }
+  };
+
+  const buildCombinedTurns = (
+    assemblerTurns: readonly AgentTurn<AgentToolSet>[]
+  ): AgentTurn<AgentToolSet>[] => {
+    if (prependedTurns.length === 0) {
+      return [...assemblerTurns];
+    }
+    const assemblerIds = new Set(assemblerTurns.map((turn) => turn.id));
+    const uniquePrepended = prependedTurns.filter(
+      (turn) => !assemblerIds.has(turn.id)
+    );
+    return [...uniquePrepended, ...assemblerTurns];
+  };
+
   const commit = (): void => {
     if (assembler) {
-      currentTurns = [...assembler.turns];
+      currentTurns = buildCombinedTurns(assembler.turns);
+      syncLiveSummariesAndSubagents(currentTurns);
     }
     notify();
   };
@@ -363,9 +717,11 @@ export function createSessionClient({
     if (hadStream) {
       assembler?.settle(failure ? "error" : "aborted");
       if (assembler) {
-        currentTurns = [...assembler.turns];
+        currentTurns = buildCombinedTurns(assembler.turns);
+        syncLiveSummariesAndSubagents(currentTurns);
       }
     }
+    prependedTurns = [];
     if (failure !== undefined && optimisticTurnIds.size > 0) {
       currentTurns = currentTurns.filter(
         (turn) => !optimisticTurnIds.has(turn.id)
@@ -378,6 +734,7 @@ export function createSessionClient({
     notify();
 
     void refreshInbox();
+    void refreshSubagentStatuses();
   };
 
   const adoptTurn = (
@@ -404,6 +761,7 @@ export function createSessionClient({
       return;
     }
 
+    let noticeArrived = false;
     const adopted: AgentUserTurn[] = [];
     for (const turnId of event.turnIds ?? []) {
       optimisticTurnIds.delete(turnId);
@@ -411,6 +769,9 @@ export function createSessionClient({
         turnId,
         event.turns?.find((entry) => entry.id === turnId)
       );
+      if (hasSubagentNotice(turn)) {
+        noticeArrived = true;
+      }
       if (
         turn !== undefined &&
         !currentTurns.some((existing) => existing.id === turn.id)
@@ -419,6 +780,7 @@ export function createSessionClient({
       }
     }
 
+    prependedTurns = [];
     assembler = new AgentTurnAssembler<AgentToolSet>({
       turns: [...currentTurns, ...adopted],
     });
@@ -427,6 +789,10 @@ export function createSessionClient({
     currentError = undefined;
     status = "streaming";
     commit();
+
+    if (noticeArrived) {
+      void refreshSubagentStatuses();
+    }
   };
 
   const handleStreamEvent = async (
@@ -469,6 +835,9 @@ export function createSessionClient({
 
     if (event.event.type === "turn.steer") {
       removeInboxItem(event.event.inboxItemId);
+      if (hasSubagentNotice(event.event.turn)) {
+        void refreshSubagentStatuses();
+      }
     }
 
     publish();
@@ -558,14 +927,17 @@ export function createSessionClient({
     activeHydration = token;
 
     try {
-      const loaded = await transport.loadTurns({ sessionId: id });
+      const page = await transport.loadTranscript({ sessionId: id });
 
       if (disposed || activeHydration !== token) {
         return;
       }
 
       activeHydration = null;
-      currentTurns = loaded;
+      currentTurns = page.items.map(hydrateTranscriptTurn);
+      registerHydratedItems(page.items, page.subagentStatuses);
+      hasMoreTurns = page.hasMore;
+      ({ nextBeforeTurnId } = page);
       hydrated = true;
       notify();
 
@@ -580,6 +952,134 @@ export function createSessionClient({
       currentError = toError(error);
       status = "error";
       hydrated = true;
+      notify();
+    }
+  };
+
+  const loadOlderTurns = async (): Promise<void> => {
+    if (disposed || loadingOlderTurns || !hasMoreTurns || !nextBeforeTurnId) {
+      return;
+    }
+
+    loadingOlderTurns = true;
+    notify();
+
+    try {
+      const page = await transport.loadTranscript({
+        sessionId: id,
+        beforeTurnId: nextBeforeTurnId,
+      });
+
+      if (disposed) {
+        return;
+      }
+
+      const existingIds = new Set(currentTurns.map((turn) => turn.id));
+      const olderTurns = page.items
+        .map(hydrateTranscriptTurn)
+        .filter((turn) => !existingIds.has(turn.id));
+
+      registerHydratedItems(page.items, page.subagentStatuses);
+      if (olderTurns.length > 0) {
+        if (assembler !== null) {
+          prependedTurns = [...olderTurns, ...prependedTurns];
+          currentTurns = buildCombinedTurns(assembler.turns);
+        } else {
+          currentTurns = [...olderTurns, ...currentTurns];
+        }
+      }
+
+      hasMoreTurns = page.hasMore;
+      ({ nextBeforeTurnId } = page);
+      loadingOlderTurns = false;
+      notify();
+    } catch (error) {
+      if (disposed) {
+        return;
+      }
+
+      loadingOlderTurns = false;
+      notify();
+      throw toError(error);
+    }
+  };
+
+  const loadTurnSteps = async (turnId: string): Promise<void> => {
+    if (disposed) {
+      return;
+    }
+
+    const currentState = turnSteps[turnId];
+    if (currentState?.loading) {
+      return;
+    }
+    if (currentState?.loaded && !currentState.hasMore) {
+      return;
+    }
+
+    const prevSteps = currentState?.steps ?? [];
+    const beforeStepSeq = currentState?.loaded
+      ? currentState.nextBeforeStepSeq
+      : undefined;
+
+    turnSteps = {
+      ...turnSteps,
+      [turnId]: {
+        steps: prevSteps,
+        loaded: currentState?.loaded ?? false,
+        hasMore: currentState?.hasMore ?? true,
+        nextBeforeStepSeq: currentState?.nextBeforeStepSeq,
+        loading: true,
+      },
+    };
+    notify();
+
+    try {
+      const page = await transport.loadTurnSteps({
+        sessionId: id,
+        turnId,
+        ...(beforeStepSeq === undefined ? {} : { beforeStepSeq }),
+      });
+
+      if (disposed) {
+        return;
+      }
+
+      const seenSeqs = new Set(prevSteps.map((entry) => entry.stepSeq));
+      const freshSteps = page.steps.filter(
+        (entry) => !seenSeqs.has(entry.stepSeq)
+      );
+      const mergedSteps = [...freshSteps, ...prevSteps].toSorted(
+        (left, right) => left.stepSeq - right.stepSeq
+      );
+
+      turnSteps = {
+        ...turnSteps,
+        [turnId]: {
+          steps: mergedSteps,
+          loaded: true,
+          hasMore: page.hasMore,
+          nextBeforeStepSeq: page.nextBeforeStepSeq,
+          loading: false,
+        },
+      };
+      notify();
+    } catch (error) {
+      if (disposed) {
+        return;
+      }
+
+      turnSteps = {
+        ...turnSteps,
+        [turnId]: {
+          steps: prevSteps,
+          loaded: currentState?.loaded ?? false,
+          hasMore: currentState?.hasMore ?? true,
+          nextBeforeStepSeq: currentState?.nextBeforeStepSeq,
+          loading: false,
+          error: toError(error),
+        },
+      };
       notify();
     }
   };
@@ -841,6 +1341,13 @@ export function createSessionClient({
     await answerAssembler.push(answer);
 
     currentTurns = [...answerAssembler.turns];
+    const updatedTurn = currentTurns.find(
+      (entry) => entry.id === target.turnId
+    );
+    if (updatedTurn?.type === "assistant") {
+      syncLoadedTurnSteps(target.turnId, updatedTurn.content);
+    }
+    syncLiveSummariesAndSubagents(currentTurns);
     notify();
 
     await sendTurns({
@@ -873,10 +1380,17 @@ export function createSessionClient({
   return {
     subscribe,
     getTurns,
+    getTurnSummaries,
+    getSubagentStatuses,
+    getTurnSteps,
+    hasMoreTurns: getHasMoreTurns,
+    isLoadingOlderTurns: getIsLoadingOlderTurns,
     getStatus,
     getError,
     getInbox,
     isHydrated,
+    loadOlderTurns,
+    loadTurnSteps,
     submit,
     sendPending,
     cancelPending,
