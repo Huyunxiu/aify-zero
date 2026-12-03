@@ -1,6 +1,7 @@
 import type {
   AgentStreamEvent,
   AgentUserTurn,
+  BackgroundActivityEvent,
   SessionCursor,
   SessionStreamEvent,
 } from "@workspace/agent-client";
@@ -154,6 +155,21 @@ class SessionEventChannel<TOOLS extends ToolSet> {
     // record stays until the next run or the channel's removal so the end is
     // still reportable.
     run.events.length = 0;
+  }
+
+  /**
+   * Push one transient background activity snapshot to online subscribers.
+   *
+   * Never writes to `run.events` so reconnect replay stays limited to the live
+   * run; clients reconcile activity state via the aggregate read endpoint.
+   */
+  broadcastActivity(activity: BackgroundActivityEvent): void {
+    if (this.#subscribers.size === 0) {
+      return;
+    }
+
+    const seq = this.#next();
+    this.#broadcast({ type: "activity", seq, activity });
   }
 
   /**
@@ -518,6 +534,18 @@ export class SessionEventRegistry<TOOLS extends ToolSet = ToolSet> {
     since?: SessionCursor
   ): ReadableStream<SessionStreamEvent<TOOLS>> {
     return this.#channelFor(sessionId).subscribe(since);
+  }
+
+  /**
+   * Broadcast one transient background activity update when subscribers exist.
+   *
+   * Skips creating a channel when no client watches this session.
+   */
+  broadcastActivity(
+    sessionId: string,
+    activity: BackgroundActivityEvent
+  ): void {
+    this.#channels.get(sessionId)?.broadcastActivity(activity);
   }
 
   /** Release the agent and drop the run if it is still the current one. */

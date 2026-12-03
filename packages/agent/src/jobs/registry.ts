@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import type { BackgroundJobItem } from "@workspace/agent-client";
 import { logger } from "@workspace/shared/logger";
 
 import { JobError } from "./error";
@@ -291,6 +292,17 @@ export class JobRegistry {
    */
   get(id: JobId, caller?: string): JobView {
     return this.#view(this.#expect(id, caller));
+  }
+
+  /**
+   * Read the terminal structured result of a job without touching `resultDelivered`.
+   *
+   * Used by human observers so watching settled output does not consume the
+   * model's single delivery of `result`.
+   */
+  peekResult(id: JobId, caller?: string): string | undefined {
+    const job = this.#expect(id, caller);
+    return isTerminal(job.status) ? job.result : undefined;
   }
 
   /**
@@ -712,17 +724,17 @@ export class JobRegistry {
     };
   }
 
-  /** 只在结算确实需要通知时投递；失败只记日志。 */
+  /** Only deliver a notice for unexpected settlement; suppress awaited reads, explicit kills, and teardowns. */
   #deliverNotice(
     job: TrackedJob,
     cause: JobSettleCause,
     awaited: boolean,
-    killedByModel: boolean
+    _killedByModel: boolean
   ): void {
     if (this.#notice === undefined) {
       return;
     }
-    if (awaited || killedByModel || cause === "teardown") {
+    if (awaited || cause === "kill" || cause === "teardown") {
       return;
     }
     if (this.#collecting.has(job.id)) {
@@ -800,3 +812,17 @@ export class JobRegistry {
     };
   }
 }
+
+/** Map a `JobView` snapshot into the public `BackgroundJobItem` wire shape. */
+export const toBackgroundJobItem = (job: JobView): BackgroundJobItem => ({
+  id: job.id,
+  kind: job.kind,
+  label: job.label,
+  status: job.status,
+  ...(job.progress === undefined ? {} : { progress: job.progress }),
+  ...(job.detail === undefined ? {} : { detail: job.detail }),
+  startedAt: job.startedAt,
+  ...(job.finishedAt === undefined ? {} : { finishedAt: job.finishedAt }),
+  outputBytes: job.output.total,
+  spillPaths: [...(job.output.spillPaths ?? [])],
+});

@@ -19,4 +19,5 @@ export type {
   SubagentResult,
 } from "./create";
 export { composeSubagentNotice, waitingItems } from "./notice";
+export { SubagentNotFoundError } from "./supervisor";
 export * from "./factory";
