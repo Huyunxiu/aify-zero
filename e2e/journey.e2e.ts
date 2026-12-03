@@ -17,6 +17,9 @@ const COMPOSER_NAME = "What would you like to know?";
 
 const MESSAGE = "Update the second line in notes.md";
 
+/** oRPC path that serves one turn's step-chain page. */
+const STEP_PAGE_PATH = "/api/rpc/session/listTurnSteps";
+
 test("Main journey: create project → send message → tool edits file → Changes view shows the edited line", async ({
   page,
 }) => {
@@ -57,16 +60,33 @@ test("Main journey: create project → send message → tool edits file → Chan
     // 5. 用户消息出现在会话里。
     await expect(page.getByRole("log").getByText(MESSAGE)).toBeVisible();
 
-    // 6. Wait for the turn to settle, verify the reply, then expand the collapsed Step Chain to inspect the Edit step.
+    // 6. Wait for the turn to settle and verify the reply.
+    await expect(page.getByText("The second line is updated.")).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /^Worked for /u })
+    ).toHaveCount(1);
+
+    // 7. Reload so the record comes from the paginated read. The Edit step is
+    //    not one of the surfaced steps, so its row can only come from a step
+    //    page requested when the chain opens.
+    const stepPageRequests: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().includes(STEP_PAGE_PATH)) {
+        stepPageRequests.push(request.url());
+      }
+    });
+
+    await page.reload();
+    await expect(page.getByText("The second line is updated.")).toBeVisible();
     const finishedHeader = page
       .getByRole("button", { name: /^Worked for /u })
       .first();
     await expect(finishedHeader).toBeVisible();
-    await expect(page.getByText("The second line is updated.")).toBeVisible();
     await finishedHeader.click();
     await expect(
       page.getByRole("button", { name: /^Edit/u }).first()
     ).toBeVisible();
+    expect(stepPageRequests).toHaveLength(1);
 
     // 8. 右侧会话面板默认收起，收起时里面的内容是 `inert`，点不动。先点右上角的
     //    入口把它展开，再选「改动」。侧栏状态不参与断言：一个回合结束后它回到

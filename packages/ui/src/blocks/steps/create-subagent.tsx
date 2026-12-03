@@ -69,6 +69,7 @@ export const SurfacedSubagentCard = ({
           ? "border-border bg-muted text-foreground"
           : "border-border/80 bg-card/60 text-foreground [@media(hover:hover)_and_(pointer:fine)]:hover:bg-muted/60"
       )}
+      data-slot="surfaced-subagent"
       onClick={() => {
         select(subagentSessionId);
       }}

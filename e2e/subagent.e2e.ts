@@ -76,10 +76,11 @@ test("Subagent: the call returns while it works → the settlement wakes the par
     await expect(send).toBeEnabled();
     await send.click();
 
-    // 5. 派活那一行出现：它记的是子代理的类型和 description。
-    await expect(
-      page.getByRole("button", { name: /^Subagent/u }).first()
-    ).toBeVisible();
+    // 5. The started subagent surfaces under the collapsed chain, and its name
+    //    says `Subagent` before the title for a reader who cannot see the card.
+    const surfacedCard = page.locator('[data-slot="surfaced-subagent"]');
+    await expect(surfacedCard).toBeVisible();
+    await expect(surfacedCard).toHaveAccessibleName(/^Subagent /u);
 
     // 6. 父会话的第一轮已经结束，而子代理还在跑（场景里它要等 1.5 秒才开口）：
     //    这一句结束时，报告还没有出现在任何地方。这就是「没有等待」。
@@ -89,28 +90,41 @@ test("Subagent: the call returns while it works → the settlement wakes the par
     ).toHaveCount(1);
     await expect(page.getByText(REPORT)).toHaveCount(0);
 
-    // 7. 子代理落定，通知出现。它是独立的一块，不是用户气泡。
+    // 7. Opening the chain moves the subagent back into the steps: the card is
+    //    gone, and the same call renders once in step order.
+    await page
+      .getByRole("button", { name: /^Worked for /u })
+      .first()
+      .click();
+    await expect(surfacedCard).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: /^Subagent.*Find the router/u }).first()
+    ).toBeVisible();
+
+    // 8. The child settles and the notice appears. It is a block of its own,
+    //    not a user bubble.
     const notice = page.getByRole("note", { name: NOTICE_MARKER });
     await expect(notice).toBeVisible();
 
-    // 8. 通知里带着名字和报告原文：报告是通知带回来的，不是另一次工具调用的
-    //    结果，所以父会话不必再取一次。
+    // 9. The notice carries the name and the report itself: the report comes
+    //    back with the notice, not from another tool call.
     await expect(notice).toContainText("AGENT-1");
     await expect(notice).toContainText(REPORT);
 
-    // 9. 通知里没有任何动作按钮：不能复制、不能重新生成，也不进输入框。
+    // 10. The notice has no action buttons: no copy, no regenerate, and no
+    //     composer entry.
     await expect(notice.getByRole("button")).toHaveCount(0);
 
-    // 10. Wakeup plain-text turn finishes.
+    // 11. Wakeup plain-text turn finishes.
     await expect(page.getByText(SECOND_ANSWER)).toBeVisible();
     await expect(
       page.locator('[data-slot="assistant-message"][data-turn-status="done"]')
     ).toHaveCount(2);
 
-    // 11. 请求序列是这一层唯一的硬证据。流式请求 4 次：派活、父会话第一轮
-    //     作答、子代理作答、被通知唤醒的那一轮。子代理的请求只有 1 次，而且它
-    //     的请求体里带着只有子代理才有的那句提示——一个独立运行，不是同一轮
-    //     里的第二次调用。
+    // 12. The request sequence is the only hard evidence at this layer. Four
+    //     streamed requests: the spawn, the parent's first answer, the child's
+    //     answer, and the wakeup answer. The child requested once, and its body
+    //     carries the line only a child has, so it ran on its own.
     const streams = stack.fake.requests.filter((request) => request.stream);
     const childRequests = stack.fake.requests.filter((request) =>
       JSON.stringify(request.body).includes(SUBAGENT_PROMPT)
