@@ -15,11 +15,13 @@
 **终端 1 —— 应用：**
 
 ```bash
-AIFY_DATA_DIR="$PWD/.data" vp dev
+AIFY_DATA_DIR="$PWD/.data" vp run dev
 ```
 
+`vp run dev` 会同时起 API 和 Web 应用。单独跑 `vp dev` 只会起 Vite：页面能打开，但背后没有 API 应答。
+
 把 `AIFY_DATA_DIR` 留在仓库里面。默认是 `~/.aify-zero`，而受沙箱约束的 shell
-在那儿建不了目录：每个回合金都会以 `EPERM` 失败，页面上就是一个永远起不动的会话。
+在那儿建不了目录：每个回合都会以 `EPERM` 失败，页面上就是一个永远起不动的会话。默认端口被别的进程占用时，用 `AIFY_API_PORT` 和 `AIFY_WEB_PORT` 换端口。
 
 **终端 2 —— 没有 key 时用假供应商：**
 

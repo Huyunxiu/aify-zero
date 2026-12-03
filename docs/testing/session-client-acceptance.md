@@ -15,12 +15,16 @@ change.
 **Terminal 1 — the application:**
 
 ```bash
-AIFY_DATA_DIR="$PWD/.data" vp dev
+AIFY_DATA_DIR="$PWD/.data" vp run dev
 ```
+
+`vp run dev` starts the API and the web app. `vp dev` on its own starts only Vite: the page
+loads, but no API answers it.
 
 Keep `AIFY_DATA_DIR` inside the repository. The default is `~/.aify-zero`, and a sandboxed
 shell cannot create a directory there: every run then fails with `EPERM`, and the page
-shows a session that never starts.
+shows a session that never starts. If another process holds the default ports, set
+`AIFY_API_PORT` and `AIFY_WEB_PORT`.
 
 **Terminal 2 — the fake provider, when you have no key:**
 
