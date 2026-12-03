@@ -103,11 +103,15 @@ export const openChannel = ({
   onClose,
 }: ChannelHandlers): Channel => {
   // Read once: a rotated token closes this channel and the gate opens a new one.
-  const token = readAccessToken() ?? "";
-  const socket = new ReconnectingWebSocket(resolveChannelUrl, [
-    WS_AUTH_SUBPROTOCOL,
-    token,
-  ]);
+  // With no token there is nothing to offer, and an empty subprotocol is invalid.
+  const token = readAccessToken();
+  const socket =
+    token === undefined
+      ? new ReconnectingWebSocket(resolveChannelUrl)
+      : new ReconnectingWebSocket(resolveChannelUrl, [
+          WS_AUTH_SUBPROTOCOL,
+          token,
+        ]);
 
   socket.addEventListener("open", () => {
     socket.send(encodeChannelMessage({ type: HELLO_MESSAGE_TYPE }));

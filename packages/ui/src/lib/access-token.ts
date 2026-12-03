@@ -78,7 +78,14 @@ export const stripAccessTokenFromUrl = (): void => {
   }
 
   url.searchParams.delete(SIGN_IN_TOKEN_PARAM);
-  globalThis.history.replaceState(globalThis.history.state, "", url);
+
+  try {
+    globalThis.history.replaceState(globalThis.history.state, "", url);
+  } catch {
+    // A document that refuses the rewrite keeps the token in its address. The
+    // gate has already stored it, so the session works; only the address is
+    // untidy, and staying signed in matters more than that.
+  }
 };
 
 /**

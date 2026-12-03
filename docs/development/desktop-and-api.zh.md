@@ -77,6 +77,8 @@ WebSocket 升级走子协议 `Sec-WebSocket-Protocol: bearer, <token>`——浏�
 桌面壳是设备之一：它订阅发件箱，所以自己持有一枚令牌，存在 Electron 的 userData 目录的
 `access-token` 里。首次启动时这枚令牌随就绪消息一起交给主进程并写下来，之后从文件读。
 主进程转发 `aify-app://` 请求时不加任何凭据，渲染端自己带。
+渲染端自己签不出令牌。首次启动时它向主进程要：主进程等服务就绪，把这轮签发的令牌交出去，
+同时写进上面那个文件。这一轮没签发就交出文件里那枚，所以清掉页面存储不会把窗口锁在门外。
 
 `/api/asset` 和 `/api/attachment` 是 `<img src>` 地址，注册在鉴权之前，因此不要求凭据。
 `POST` / `DELETE /api/asset` 仍然要鉴权。`/health` 也不要求凭据：桌面在挂接一个自己没

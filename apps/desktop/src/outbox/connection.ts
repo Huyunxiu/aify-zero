@@ -37,8 +37,8 @@ const NOTIFICATION_CONFIRM_MS = 5000;
 export type OutboxConnectionOptions = {
   /** 当前 API server 的 origin；还没起来时是 `undefined`，那就等下一轮重试。 */
   origin: () => string | undefined;
-  /** Reads this shell's Access Token. */
-  token: () => string;
+  /** Reads this shell's Access Token, or `undefined` when it has none yet. */
+  token: () => string | undefined;
   /** 用户点了系统通知，要把那个会话打开。 */
   onOpenSession: (sessionId: string) => void;
   log: (message: string) => void;
@@ -63,10 +63,18 @@ type SocketConstructor = new (
  * reconnect.
  * @returns A constructor that partysocket can use.
  */
-const authorizedSocket = (token: () => string): SocketConstructor =>
+const authorizedSocket = (token: () => string | undefined): SocketConstructor =>
   class AuthorizedWebSocket extends WebSocket {
-    constructor(address: string | URL) {
-      super(address, [WS_AUTH_SUBPROTOCOL, token()]);
+    constructor(address: string | URL, protocols?: string | string[]) {
+      const accessToken = token();
+
+      // An empty subprotocol is invalid, so a shell with no token offers none.
+      super(
+        address,
+        accessToken === undefined
+          ? protocols
+          : [WS_AUTH_SUBPROTOCOL, accessToken]
+      );
     }
   };
 

@@ -87,6 +87,11 @@ in `access-token` under the Electron user data directory. On the first run that 
 the Ready Message and the main process writes it down; later runs read the file. The main process
 adds no credential when it forwards an `aify-app://` request: the renderer sends its own.
 
+The renderer cannot mint a token of its own. On a first run it asks the main process, which waits for
+the server to report ready and hands over the token that run minted, and keeps it in the file above.
+A run that minted nothing hands over the stored token instead, so clearing page storage does not lock
+the window out.
+
 `/api/asset` and `/api/attachment` are `<img src>` addresses and register before authentication, so
 they answer without one. `POST` and `DELETE /api/asset` still require a credential. `/health` answers
 without one too: the desktop probes an origin before it attaches, and at that moment it has no token

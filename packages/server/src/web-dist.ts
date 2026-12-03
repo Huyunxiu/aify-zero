@@ -1,8 +1,9 @@
 /**
- * 把前端产物挂在 `<server>/` 下。
+ * Serve the web build under `<server>/`.
  *
- * 远程访问时页面必须和 API 同源：cookie 的 `SameSite`、预检和来源白名单都靠
- * 这一点才不用再补一套 CORS。开发期页面由 Vite 提供，这里不挂。
+ * The page and the API must share one origin: a request then needs no CORS
+ * preflight, and the Access Token header reaches the same host the page came
+ * from. During development Vite serves the page, so nothing is mounted here.
  */
 import { existsSync } from "node:fs";
 import path from "node:path";

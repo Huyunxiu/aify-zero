@@ -217,6 +217,7 @@ const create = (
     logs?: string[];
     opened?: string[];
     confirmMs?: number;
+    token?: () => string | undefined;
   } = {}
 ): { connection: { stop(): void }; logs: string[]; opened: string[] } => {
   const logs = options.logs ?? [];
@@ -225,7 +226,7 @@ const create = (
     log: (message) => logs.push(message),
     onOpenSession: (sessionId) => opened.push(sessionId),
     origin: options.origin ?? (() => "http://127.0.0.1:18086"),
-    token: () => "token-1",
+    token: options.token ?? (() => "token-1"),
     ...(options.confirmMs === undefined
       ? {}
       : { confirmMs: options.confirmMs }),
@@ -247,6 +248,15 @@ describe(OutboxConnection, () => {
     for (const connection of connections.splice(0)) {
       connection.stop();
     }
+  });
+
+  it("offers no credential while the shell has no token", async () => {
+    create({ token: () => {} });
+
+    const socket = await waitForSocket(0);
+
+    // An empty subprotocol makes the constructor throw, so it must be absent.
+    expect(socket.protocols).toBeUndefined();
   });
 
   it("offers the token as a subprotocol and subscribes once open", async () => {

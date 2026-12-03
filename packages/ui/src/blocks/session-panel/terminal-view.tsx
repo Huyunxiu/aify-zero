@@ -216,7 +216,7 @@ function TerminalRuntime({
         return;
       }
 
-      const token = readAccessToken() ?? "";
+      const token = readAccessToken();
       const transport = new TerminalTransport({
         onClose: () => {
           if (!exitedRef.current) {

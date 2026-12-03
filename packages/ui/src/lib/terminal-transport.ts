@@ -13,7 +13,8 @@ import { WS_AUTH_SUBPROTOCOL } from "@workspace/shared/constants";
 
 export interface TerminalTransportOptions {
   readonly url: string;
-  readonly token: string;
+  /** The Access Token to offer; absent when this device holds none. */
+  readonly token?: string;
   readonly onData?: (data: Uint8Array | string) => void;
   readonly onOpen?: () => void;
   readonly onClose?: () => void;
@@ -34,10 +35,12 @@ export class TerminalTransport {
 
   /** Open the socket. Safe to call once. */
   public connect(): void {
-    const socket = new WebSocket(this.#options.url, [
-      WS_AUTH_SUBPROTOCOL,
-      this.#options.token,
-    ]);
+    const { token, url } = this.#options;
+    // An empty subprotocol is invalid, so a device with no token offers none.
+    const socket =
+      token === undefined
+        ? new WebSocket(url)
+        : new WebSocket(url, [WS_AUTH_SUBPROTOCOL, token]);
 
     socket.binaryType = "arraybuffer";
 

@@ -25,6 +25,7 @@ import { ipcContext } from "@/ipc/context";
 import { resolveDesktopLanguage, setDesktopLanguage } from "./i18n";
 import { OutboxConnection } from "./outbox/connection";
 import { createAppProtocolHandler, registerAppScheme } from "./protocol";
+import { resolveRendererToken } from "./renderer-token";
 import { DesktopServer } from "./server-manager";
 import { isLoopbackOrigin, normalizeServerOrigin } from "./server-origin";
 import { readShellToken, rememberShellToken } from "./shell-token";
@@ -514,7 +515,7 @@ const installChannelIpc = (
 
   // The renderer holds its own Access Token; that is why this bridge exists at
   // all — a fresh install would otherwise have no way to get the first one.
-  ipcMain.handle(IPC_CHANNELS.ACCESS_TOKEN, (event) => {
+  ipcMain.handle(IPC_CHANNELS.ACCESS_TOKEN, async (event) => {
     const frame = event.senderFrame;
 
     if (
@@ -525,7 +526,15 @@ const installChannelIpc = (
       throw new Error("Rejected token request from an untrusted renderer");
     }
 
-    return server.accessToken;
+    // The window shows before the server starts, so the renderer usually asks
+    // while this run has minted nothing yet. Waiting is the difference between
+    // signing in and showing the sign-in wall on a first launch.
+    return await resolveRendererToken({
+      accessToken: () => server.accessToken,
+      rememberToken: rememberShellToken,
+      storedToken: readShellToken,
+      waitForServer: waitForOrigin,
+    });
   });
 };
 
@@ -731,7 +740,7 @@ const onElectronReady = async () => {
         rememberShellToken(minted);
       }
 
-      return minted ?? "";
+      return minted;
     },
   });
   notifier.start();
