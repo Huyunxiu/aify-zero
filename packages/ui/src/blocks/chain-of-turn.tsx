@@ -109,7 +109,7 @@ export const AgentActivity = memo(
   }
 );
 
-export type AgentActivityHeaderProps = ComponentProps<"div"> & {
+export type AgentActivityHeaderProps = ComponentProps<"button"> & {
   path: string;
   loading?: boolean;
   /** A note on what the turn as a whole did, after the title. */
@@ -126,22 +126,29 @@ export const AgentActivityHeader = memo(
     duration,
     className,
     children,
+    onClick,
     ...props
   }: AgentActivityHeaderProps) => {
     const { expandedPaths, togglePath } = useAgentActivity();
     const isExpanded = expandedPaths.has(path);
 
-    const handleOpenChange = useCallback(() => {
-      togglePath(path);
-    }, [togglePath, path]);
+    const handleOpenChange = useCallback(
+      (event: React.MouseEvent<HTMLButtonElement>) => {
+        onClick?.(event);
+        togglePath(path);
+      },
+      [onClick, togglePath, path]
+    );
 
     return (
-      <div
+      <button
+        aria-expanded={isExpanded}
         className={cn(
-          "group/chain-header flex h-7 w-full items-center gap-2 text-muted-foreground text-sm transition-colors hover:text-foreground cursor-pointer",
+          "group/chain-header flex h-7 w-full items-center gap-2 text-muted-foreground text-sm transition-colors duration-150 ease-out hover:text-foreground cursor-pointer select-none outline-none",
           className
         )}
         onClick={handleOpenChange}
+        type="button"
         {...props}
       >
         {loading ? (
@@ -151,7 +158,7 @@ export const AgentActivityHeader = memo(
             </div>
             <ChevronDownIcon
               className={cn(
-                "size-4 transition-transform hidden group-hover/chain-header:block",
+                "size-4 transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none hidden group-hover/chain-header:block",
                 isExpanded ? "rotate-0" : "-rotate-90"
               )}
             />
@@ -159,7 +166,7 @@ export const AgentActivityHeader = memo(
         ) : (
           <ChevronDownIcon
             className={cn(
-              "size-4 transition-transform",
+              "size-4 transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
               isExpanded ? "rotate-0" : "-rotate-90"
             )}
           />
@@ -177,7 +184,7 @@ export const AgentActivityHeader = memo(
             {duration}
           </span>
         )}
-      </div>
+      </button>
     );
   }
 );
@@ -620,7 +627,7 @@ export const AgentActivityContent = memo(
         <CollapsibleContent
           className={cn(
             "mt-1 space-y-1",
-            "data-[state=closed]:fade-out-0 data-[state=closed]:slide-out-to-top-2 data-[state=open]:slide-in-from-top-2 text-popover-foreground outline-none data-[state=closed]:animate-out data-[state=open]:animate-in",
+            "data-[state=closed]:fade-out-0 data-[state=closed]:slide-out-to-top-2 data-[state=open]:slide-in-from-top-2 text-popover-foreground outline-none data-[state=closed]:animate-out data-[state=open]:animate-in motion-reduce:animate-none",
             className
           )}
           {...props}

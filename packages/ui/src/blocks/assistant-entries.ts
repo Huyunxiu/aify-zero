@@ -1,84 +1,325 @@
-import { isAgentTextPart } from "@workspace/agent-client";
+import { isAgentToolPart } from "@workspace/agent-client";
 import type {
-  AgentToolSet,
   AgentAssistantStep,
   AgentAssistantTurn,
   AgentCompactionStep,
-  AgentSteeringStep,
   AgentTextPart,
+  AgentToolPart,
+  AgentToolSet,
+  AgentTurn,
+  NumberedStep,
 } from "@workspace/agent-client";
 
+import { subagentSessionIdOf } from "../lib/subagent-call";
 import type { StepPart } from "./steps/types";
 import type { StepRow } from "./tool-step";
 
+/** A step belonging to an assistant turn. */
+export type AssistantStepItem =
+  | AgentAssistantStep<AgentToolSet>
+  | AgentCompactionStep;
+
+/** Any step stored in `AgentAssistantTurn["content"]`. */
+export type TurnContentStep =
+  AgentAssistantTurn<AgentToolSet>["content"][number];
+
+/** Uniquely identifies one text part inside one step so it renders outside the chain only. */
+export type AnswerPartKey = {
+  readonly stepId: string;
+  readonly partIndex: number;
+};
+
+/** One started child subagent surfaced under a collapsed chain header. */
+export type SurfacedSubagentItem = {
+  readonly part: Extract<
+    AgentAssistantStep<AgentToolSet>["content"][number],
+    { type: "tool-create-subagent" }
+  >;
+  readonly step: AgentAssistantStep<AgentToolSet>;
+  readonly subagentSessionId: string;
+  readonly title: string;
+  readonly subagentType?: string;
+};
+
+const isNonEmptyTextPart = (
+  part: { type: string } & Record<string, unknown>
+): part is AgentTextPart =>
+  part.type === "text" &&
+  typeof part.text === "string" &&
+  part.text.trim().length > 0;
+
 /**
- * 一行 assistant turn：普通 part，或一条 steering step。
+ * Splits assistant steps into intermediate chain entries and the final answer text.
  *
- * A part is one a step view can draw. A user step's attachments and text never
- * reach this list: a steering step is the one place a user step appears inside
- * an assistant turn, and it is an entry of its own.
+ * Only the last non-empty text part across the turn renders outside the chain as
+ * the reply; earlier text parts stay inside the chain as notes.
  */
-export type AssistantEntry =
-  | {
-      kind: "part";
-      part: StepPart;
-      step: AgentAssistantStep<AgentToolSet> | AgentCompactionStep;
+export function splitAssistantSteps(steps: readonly TurnContentStep[]): {
+  entries: StepRow[];
+  answerPart: AgentTextPart | undefined;
+  answerKey: AnswerPartKey | undefined;
+} {
+  let answerPart: AgentTextPart | undefined;
+  let answerKey: AnswerPartKey | undefined;
+
+  for (const step of steps) {
+    if (step.type !== "assistant") {
+      continue;
     }
-  | { kind: "steering"; step: AgentSteeringStep };
-
-const isPartEntry = (
-  entry: AssistantEntry
-): entry is Extract<AssistantEntry, { kind: "part" }> => entry.kind === "part";
-
-/** 一行文本 part：只有它可能承担“答案”。 */
-const isTextEntry = (
-  entry: AssistantEntry
-): entry is Extract<AssistantEntry, { kind: "part" }> & {
-  part: AgentTextPart;
-} => entry.kind === "part" && isAgentTextPart(entry.part);
-
-/**
- * Splits a turn into the steps that led to its answer and the answer itself.
- *
- * Each step's parts are kept paired with the step that holds them: the step is
- * where the timing lives, so a row flattened away from its owner could not say
- * how long it took.
- *
- * A steering step stays an entry of its own. It is a user message in the model
- * history, but in the transcript it is a step inside this assistant turn; the
- * renderer decides how to draw it without turning it into a second turn.
- */
-export const splitAssistantMessageSteps = (
-  turn: AgentAssistantTurn<AgentToolSet>
-) => {
-  const entries: AssistantEntry[] = turn.content.flatMap(
-    (step): AssistantEntry[] => {
-      if (step.type === "steering") {
-        return [{ kind: "steering", step }];
+    for (const [partIndex, part] of step.content.entries()) {
+      if (isNonEmptyTextPart(part)) {
+        answerPart = part;
+        answerKey = { stepId: step.id, partIndex };
       }
-
-      return step.content.map((part) => ({
-        kind: "part",
-        part,
-        step,
-      }));
     }
+  }
+
+  const entries: StepRow[] = [];
+  for (const step of steps) {
+    if (step.type === "steering") {
+      continue;
+    }
+    for (const [partIndex, part] of step.content.entries()) {
+      if (
+        answerKey !== undefined &&
+        step.id === answerKey.stepId &&
+        partIndex === answerKey.partIndex
+      ) {
+        continue;
+      }
+      entries.push({ part, step });
+    }
+  }
+
+  return { entries, answerPart, answerKey };
+}
+
+/**
+ * Merges paginated step-chain rows with any newer or updated live steps on the
+ * turn, keeping chronological order and removing the surfaced answer text part.
+ */
+export function buildChainEntries(
+  paginatedSteps: readonly NumberedStep[] | undefined,
+  stepsOnTurn: readonly TurnContentStep[],
+  answerKey: AnswerPartKey | undefined
+): StepRow[] {
+  let orderedSteps: AssistantStepItem[];
+  const assistantStepsOnTurn = stepsOnTurn.filter(
+    (step): step is AssistantStepItem => step.type !== "steering"
   );
 
-  // 答案取最后一条 assistant 文本：它后面可能还跟着工具调用或 steering，
-  // 那些行留在链里，文本本身提到链外单独渲染。
-  const lastEntry = entries.findLast(isTextEntry);
-  const answerPart = lastEntry?.part;
-  const chainEntries = lastEntry
-    ? entries.filter((entry) => entry !== lastEntry)
-    : entries;
+  if (paginatedSteps === undefined) {
+    orderedSteps = [...assistantStepsOnTurn];
+  } else {
+    const liveById = new Map(
+      assistantStepsOnTurn.map((step) => [step.id, step])
+    );
+    const seenIds = new Set<string>();
+    orderedSteps = [];
 
-  return {
-    entries: chainEntries,
-    answerPart,
-    // `summarizeTurn` 只统计 assistant part，steering 不参与。
-    parts: chainEntries
-      .filter(isPartEntry)
-      .map(({ part, step }): StepRow => ({ part, step })),
-  };
+    for (const entry of paginatedSteps) {
+      if (entry.step.type === "steering") {
+        continue;
+      }
+      const candidate =
+        liveById.get(entry.step.id) ?? (entry.step as AssistantStepItem);
+      if (seenIds.has(candidate.id)) {
+        continue;
+      }
+      seenIds.add(candidate.id);
+      orderedSteps.push(candidate);
+    }
+
+    for (const step of assistantStepsOnTurn) {
+      if (!seenIds.has(step.id)) {
+        seenIds.add(step.id);
+        orderedSteps.push(step);
+      }
+    }
+  }
+
+  const entries: StepRow[] = [];
+  for (const step of orderedSteps) {
+    for (const [partIndex, part] of step.content.entries()) {
+      if (
+        answerKey !== undefined &&
+        step.id === answerKey.stepId &&
+        partIndex === answerKey.partIndex
+      ) {
+        continue;
+      }
+      entries.push({ part, step });
+    }
+  }
+
+  return entries;
+}
+
+/** Collects started subagent calls in step order, deduplicated by child session id. */
+export function extractSurfacedSubagents(
+  steps: readonly TurnContentStep[]
+): SurfacedSubagentItem[] {
+  const seen = new Set<string>();
+  const surfaced: SurfacedSubagentItem[] = [];
+
+  for (const step of steps) {
+    if (step.type !== "assistant") {
+      continue;
+    }
+    for (const part of step.content) {
+      if (part.type !== "tool-create-subagent") {
+        continue;
+      }
+      const subagentSessionId = subagentSessionIdOf(part);
+      if (!subagentSessionId || seen.has(subagentSessionId)) {
+        continue;
+      }
+      seen.add(subagentSessionId);
+      surfaced.push({
+        part,
+        step,
+        subagentSessionId,
+        title:
+          part.input?.description ?? part.input?.subagent_type ?? "Subagent",
+        subagentType: part.input?.subagent_type,
+      });
+    }
+  }
+
+  return surfaced;
+}
+
+/** Collects pending user approvals and questionnaires to surface outside collapsed chains. */
+export function extractPendingApprovals(
+  steps: readonly TurnContentStep[]
+): StepRow[] {
+  const pending: StepRow[] = [];
+
+  for (const step of steps) {
+    if (step.type !== "assistant") {
+      continue;
+    }
+    for (const part of step.content) {
+      if (
+        isAgentToolPart(part) &&
+        part.state === "approval-requested" &&
+        !part.approval.isAutomatic
+      ) {
+        pending.push({ part: part as StepPart, step });
+      }
+    }
+  }
+
+  return pending;
+}
+
+function fileBasename(filePath: unknown): string | undefined {
+  if (typeof filePath !== "string" || filePath.length === 0) {
+    return undefined;
+  }
+  const normalized = filePath.replaceAll("\\", "/");
+  const segments = normalized.split("/").filter(Boolean);
+  return segments.at(-1);
+}
+
+const TOOL_PART_LABEL: Record<
+  AgentToolPart<AgentToolSet>["type"],
+  string | ((part: AgentToolPart<AgentToolSet>) => string)
+> = {
+  "tool-read-file": (part) => {
+    const name = fileBasename(
+      (part as { input?: { path?: unknown } }).input?.path
+    );
+    return name ? `Read ${name}` : "Read file";
+  },
+  "tool-edit-file": (part) => {
+    const name = fileBasename(
+      (part as { input?: { path?: unknown } }).input?.path
+    );
+    return name ? `Edit ${name}` : "Edit file";
+  },
+  "tool-write-file": (part) => {
+    const name = fileBasename(
+      (part as { input?: { path?: unknown } }).input?.path
+    );
+    return name ? `Write ${name}` : "Write file";
+  },
+  "tool-delete-file": (part) => {
+    const name = fileBasename(
+      (part as { input?: { path?: unknown } }).input?.path
+    );
+    return name ? `Delete ${name}` : "Delete file";
+  },
+  "tool-bash": "Shell",
+  "tool-powershell": "Shell",
+  "tool-glob": "Glob",
+  "tool-grep": "Grep",
+  "tool-web-fetch": "Web fetch",
+  "tool-create-subagent": (part) => {
+    const desc = (part as { input?: { description?: unknown } }).input
+      ?.description;
+    return typeof desc === "string" && desc.length > 0
+      ? `Subagent ${desc}`
+      : "Subagent";
+  },
+  "tool-questionnaire": "Questionnaire",
+  "tool-load-skill": "Load skill",
+  "tool-job-kill": "Background jobs",
+  "tool-job-list": "Background jobs",
+  "tool-job-output": "Background jobs",
+  "dynamic-tool": (part) =>
+    part.type === "dynamic-tool" ? part.toolName : "Tool",
+  "tool-call-tool": "call-tool",
+  "tool-list-agents": "list-agents",
+  "tool-search-tools": "search-tools",
+  "tool-send-message": "send-message",
+  "tool-stop-agent": "stop-agent",
+  "tool-task": "task",
 };
+
+function describeToolPart(part: AgentToolPart<AgentToolSet>): string {
+  const formatter = TOOL_PART_LABEL[part.type];
+  if (typeof formatter === "function") {
+    return formatter(part);
+  }
+  return formatter;
+}
+
+/**
+ * Produces a concise active-step label for a running collapsed chain header.
+ */
+export function describeActiveStep(
+  turn: Extract<AgentTurn<AgentToolSet>, { type: "assistant" }>
+): string | undefined {
+  for (let stepIdx = turn.content.length - 1; stepIdx >= 0; stepIdx -= 1) {
+    const step = turn.content[stepIdx];
+    if (!step || step.type === "steering") {
+      continue;
+    }
+
+    for (let partIdx = step.content.length - 1; partIdx >= 0; partIdx -= 1) {
+      const part = step.content[partIdx];
+      if (!part) {
+        continue;
+      }
+
+      if (part.type === "compaction") {
+        return "Compacting";
+      }
+      if (part.type === "reasoning") {
+        return "Thinking";
+      }
+      if (part.type === "retry") {
+        return "Retrying";
+      }
+      if (isAgentToolPart(part)) {
+        return describeToolPart(part);
+      }
+      if (isNonEmptyTextPart(part)) {
+        return "Writing";
+      }
+    }
+  }
+
+  return undefined;
+}

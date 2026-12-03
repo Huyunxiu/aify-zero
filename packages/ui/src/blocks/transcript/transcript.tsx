@@ -10,12 +10,15 @@ import type {
   AgentToolSet,
   AgentTurn,
   BotSummary,
+  SessionStatus,
+  TurnSummary,
 } from "@workspace/agent-client";
 import { getErrorMessage } from "@workspace/shared/errors";
 import { MessageSquareIcon } from "lucide-react";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
+import { Button } from "../../components/button";
 import {
   Empty,
   EmptyDescription,
@@ -33,7 +36,9 @@ import {
   useMessageScroller,
   useMessageScrollerVisibility,
 } from "../../components/message-scroller";
+import { Spinner } from "../../components/spinner";
 import ProximitySidebar from "../../components/ui/proximity-sidebar";
+import type { TurnStepsState } from "../../lib/session-client";
 import type { SessionOutlineSection } from "../../lib/session-outline";
 import { cn } from "../../lib/utils";
 import { AssistantMessage } from "../assistant-message";
@@ -64,6 +69,13 @@ export type TranscriptEmpty = {
 
 export type TranscriptProps = {
   readonly turns: AgentTurn<AgentToolSet>[];
+  readonly turnSummaries?: Readonly<Record<string, TurnSummary>>;
+  readonly subagentStatuses?: Readonly<Record<string, SessionStatus>>;
+  readonly turnSteps?: Readonly<Record<string, TurnStepsState>>;
+  readonly hasMoreTurns?: boolean;
+  readonly loadingOlderTurns?: boolean;
+  readonly onLoadOlderTurns?: () => void;
+  readonly onLoadTurnSteps?: (turnId: string) => void;
   /** The Bot that owns the session; its face stands beside every answer. */
   readonly bot?: BotSummary | null;
   /** The failure that ended the last run, if any. */
@@ -145,7 +157,7 @@ function SessionOutline({ anchors, sections }: SessionOutlineProps) {
 }
 
 /**
- * Draws a record from its turns.
+ * Draws a record from its turns as an IM transcript.
  *
  * @param props.outline - The outline beside it; leave it out and none is drawn,
  * and no room is kept for one.
@@ -155,12 +167,20 @@ export function Transcript({
   bot,
   empty,
   error,
+  hasMoreTurns,
+  loadingOlderTurns,
   onFork,
+  onLoadOlderTurns,
+  onLoadTurnSteps,
   onRespondToolApproval,
   outline,
   questionnairePlacement,
+  subagentStatuses,
+  turnSteps,
+  turnSummaries,
   turns,
 }: TranscriptProps) {
+  const { t } = useTranslation();
   // The outline and the scrolling box sit side by side. A wheel event over the
   // outline must go back to the record when the outline cannot scroll further.
   const contentRef = React.useRef<HTMLDivElement>(null);
@@ -169,7 +189,7 @@ export function Transcript({
     <div className="relative h-full" ref={contentRef}>
       <MessageScrollerProvider
         autoScroll
-        defaultScrollPosition="start"
+        defaultScrollPosition="end"
         scrollPreviousItemPeek={64}
       >
         <div className="absolute inset-0 touch-pan-y overflow-y-auto bg-transparent">
@@ -189,6 +209,23 @@ export function Transcript({
                     </Empty>
                   ) : (
                     <>
+                      {hasMoreTurns && onLoadOlderTurns && (
+                        <div className="flex justify-center pb-2">
+                          <Button
+                            className="h-7 gap-1.5 text-muted-foreground text-xs transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] motion-reduce:transition-none motion-reduce:transform-none"
+                            disabled={loadingOlderTurns}
+                            onClick={onLoadOlderTurns}
+                            size="xs"
+                            type="button"
+                            variant="ghost"
+                          >
+                            {loadingOlderTurns ? (
+                              <Spinner className="size-3.5" />
+                            ) : null}
+                            <span>{t("sessions.loadEarlierMessages")}</span>
+                          </Button>
+                        </div>
+                      )}
                       {turns.map((turn) => (
                         <MessageScrollerItem
                           key={turn.id}
@@ -198,9 +235,13 @@ export function Transcript({
                           <Turn
                             bot={bot}
                             onFork={onFork}
+                            onLoadTurnSteps={onLoadTurnSteps}
                             onRespondToolApproval={onRespondToolApproval}
                             questionnairePlacement={questionnairePlacement}
+                            subagentStatuses={subagentStatuses}
+                            summary={turnSummaries?.[turn.id]}
                             turn={turn}
+                            turnStepState={turnSteps?.[turn.id]}
                           />
                         </MessageScrollerItem>
                       ))}
@@ -263,6 +304,10 @@ export function Transcript({
 
 type TurnProps = {
   readonly turn: AgentTurn<AgentToolSet>;
+  readonly summary?: TurnSummary;
+  readonly subagentStatuses?: Readonly<Record<string, SessionStatus>>;
+  readonly turnStepState?: TurnStepsState;
+  readonly onLoadTurnSteps?: (turnId: string) => void;
   readonly bot?: BotSummary | null;
   readonly onRespondToolApproval?: TranscriptProps["onRespondToolApproval"];
   readonly onFork?: (turnId: string) => void;
@@ -273,9 +318,13 @@ type TurnProps = {
 function Turn({
   bot,
   onFork,
+  onLoadTurnSteps,
   onRespondToolApproval,
   questionnairePlacement,
+  subagentStatuses,
+  summary,
   turn,
+  turnStepState,
 }: TurnProps) {
   if (turn.type === "user") {
     return <UserMessage turn={turn} />;
@@ -294,9 +343,13 @@ function Turn({
       <AssistantMessage
         bot={bot}
         onFork={onFork}
+        onLoadTurnSteps={onLoadTurnSteps}
         onRespondToolApproval={onRespondToolApproval}
         questionnairePlacement={questionnairePlacement}
+        subagentStatuses={subagentStatuses}
+        summary={summary}
         turn={turn}
+        turnStepState={turnStepState}
       />
     );
   }

@@ -12,6 +12,7 @@ import type {
   AgentStaticToolPart,
   AgentToolPart,
   AgentTurnStatus,
+  TurnSummary,
 } from "@workspace/agent-client";
 
 import type { AgentStepStatus } from "../blocks/chain-of-turn";
@@ -239,6 +240,50 @@ export const formatDuration = (ms: number): string => {
   return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
 };
 
+function formatTurnSummaryParts({
+  toolCount,
+  changedFileCount,
+  awaitingApprovalCount,
+  failedToolCount,
+}: {
+  toolCount: number;
+  changedFileCount: number;
+  awaitingApprovalCount: number;
+  failedToolCount: number;
+}): string | undefined {
+  if (toolCount === 0) {
+    return undefined;
+  }
+
+  const summary = [`${toolCount} ${toolCount === 1 ? "tool" : "tools"}`];
+  if (changedFileCount > 0) {
+    summary.push(
+      `${changedFileCount} ${changedFileCount === 1 ? "file" : "files"} changed`
+    );
+  }
+  if (awaitingApprovalCount > 0) {
+    summary.push(`${awaitingApprovalCount} awaiting approval`);
+  }
+  if (failedToolCount > 0) {
+    summary.push(`${failedToolCount} failed`);
+  }
+
+  return summary.join(" · ");
+}
+
+/**
+ * Formats a persisted `TurnSummary` into the collapsed chain summary line.
+ */
+export const summarizeTurnSummary = (
+  summary: TurnSummary
+): string | undefined =>
+  formatTurnSummaryParts({
+    toolCount: summary.toolCount,
+    changedFileCount: summary.changedFiles.length,
+    awaitingApprovalCount: summary.awaitingApprovalCount,
+    failedToolCount: summary.failedToolCount,
+  });
+
 /**
  * What a whole turn did, in the form `5 tools · 3 files changed · 1 failed`,
  * or undefined for a turn that called no tools.
@@ -274,20 +319,10 @@ export const summarizeTurn = (rows: StepRow[]): string | undefined => {
     (row) => getPartStatus(row.part) === "approval"
   ).length;
 
-  const summary = [
-    `${toolParts.length} ${toolParts.length === 1 ? "tool" : "tools"}`,
-  ];
-  if (changedFiles.size > 0) {
-    summary.push(
-      `${changedFiles.size} ${changedFiles.size === 1 ? "file" : "files"} changed`
-    );
-  }
-  if (awaiting > 0) {
-    summary.push(`${awaiting} awaiting approval`);
-  }
-  if (failed > 0) {
-    summary.push(`${failed} failed`);
-  }
-
-  return summary.join(" · ");
+  return formatTurnSummaryParts({
+    toolCount: toolParts.length,
+    changedFileCount: changedFiles.size,
+    awaitingApprovalCount: awaiting,
+    failedToolCount: failed,
+  });
 };
