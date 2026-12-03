@@ -50,7 +50,6 @@ const createServer = (
   const server = new DesktopServer({
     log,
     onStatus: (status) => statuses.push(status),
-    token: () => "test-token",
   });
 
   servers.push(server);

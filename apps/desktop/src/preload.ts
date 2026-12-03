@@ -74,6 +74,12 @@ contextBridge.exposeInMainWorld("aifyDesktop", {
   // 终端通道和通道走同一套鉴权与注入逻辑，只是路径不同。
   terminalUrl: (): Promise<string> =>
     ipcRenderer.invoke(IPC_CHANNELS.TERMINAL_URL) as Promise<string>,
+  // A fresh install has no credential and no terminal to read one from, so the
+  // main process hands over the token the server minted on this run.
+  accessToken: (): Promise<string | undefined> =>
+    ipcRenderer.invoke(IPC_CHANNELS.ACCESS_TOKEN) as Promise<
+      string | undefined
+    >,
   /** Open a local directory or file in the OS file manager; returns "" on success. */
   openPath: (targetPath: string): Promise<string> =>
     ipcRenderer.invoke(IPC_CHANNELS.OPEN_PATH, targetPath) as Promise<string>,

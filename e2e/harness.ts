@@ -235,7 +235,6 @@ export async function startStack(
   createProjectRepository(projectDir);
 
   const [apiPort, webPort] = await Promise.all([freePort(), freePort()]);
-  const token = "e2e-token";
   const apiUrl = `http://127.0.0.1:${apiPort}`;
   const webUrl = `http://127.0.0.1:${webPort}`;
   const baseEnv: NodeJS.ProcessEnv = {
@@ -244,7 +243,6 @@ export async function startStack(
     AIFY_API_HOST: "127.0.0.1",
     AIFY_API_PORT: String(apiPort),
     AIFY_WEB_PORT: String(webPort),
-    AIFY_API_TOKEN: token,
     AIFY_SANDBOX_ADAPTER: "host",
     DATABASE_URL: `file:${join(runDir, "db", "app.db")}`,
     // 空串按「没有设置」处理：开发机上导出过的 API 源不能盖掉这次挑的端口，
@@ -301,7 +299,14 @@ export async function startStack(
     });
     api = apiChild;
 
-    // server 打印的登录链接是唯一能直接拿去开页面的入口。
+    // A fresh database makes the API mint the first Access Token and print it.
+    // Both the page and the seeding calls then use that one credential.
+    const token = await waitFor(
+      () => /\[auth\] access token: (\S+)/u.exec(apiChild.output())?.[1],
+      "the Access Token printed by the API"
+    );
+
+    // The sign-in link is the only address that opens the page directly.
     const loginUrl = await waitFor(
       () => /\[auth\] sign in: (\S+)/u.exec(apiChild.output())?.[1],
       "the sign-in link printed by the API"

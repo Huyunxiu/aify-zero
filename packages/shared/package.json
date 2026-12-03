@@ -23,9 +23,7 @@
     ".": "./src/index.ts",
     "./api-endpoint": "./src/api-endpoint.ts",
     "./api-status": "./src/api-status.ts",
-    "./api-token": "./src/api-token.ts",
     "./app-url": "./src/app-url.ts",
-    "./auth-session": "./src/auth-session.ts",
     "./constants": "./src/constants/index.ts",
     "./errors": "./src/errors.ts",
     "./logger": "./src/logger/index.ts",
@@ -33,6 +31,7 @@
     "./provider-key": "./src/provider-key.ts",
     "./server-ready": "./src/server-ready.ts",
     "./terminal-protocol": "./src/terminal-protocol.ts",
+    "./web-origin": "./src/web-origin.ts",
     "./ws-frame": "./src/ws-frame.ts",
     "./ws-protocol": "./src/ws-protocol.ts"
   },

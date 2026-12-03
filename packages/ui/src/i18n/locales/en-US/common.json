@@ -26,8 +26,8 @@
       },
       "signIn": {
         "title": "Sign-in link",
-        "description": "Open this link on another device to sign in. It stays valid until the server restarts.",
-        "create": "Create link",
+        "description": "Open this link on another device to sign it in. Each device keeps its own token, and the token stays valid until you revoke it.",
+        "create": "New link",
         "creating": "Creating…"
       }
     },
@@ -420,11 +420,11 @@
   "signIn": {
     "checking": "Checking sign-in…",
     "requiredTitle": "Sign in required",
-    "requiredHint": "Open the link printed by the server when it started.",
+    "requiredHint": "Open the link the server printed when it started, or make one in the settings of a device that is already signed in.",
     "unreachableTitle": "Cannot reach the server",
     "unreachableHint": "The server did not answer. Check that it is running.",
-    "expiredTitle": "Sign-in link expired",
-    "expiredHint": "This link belongs to a previous run of the server. Use the link printed at the latest start."
+    "expiredTitle": "This token is not valid",
+    "expiredHint": "The token was revoked or belongs to another install. Open a new sign-in link from a device that is still signed in."
   },
   "bots": {
     "title": "Bots",

@@ -1,3 +1,4 @@
+import { WS_AUTH_SUBPROTOCOL } from "@workspace/shared/constants";
 import { frameText } from "@workspace/shared/ws-frame";
 import {
   encodeChannelMessage,
@@ -36,7 +37,7 @@ const NOTIFICATION_CONFIRM_MS = 5000;
 export type OutboxConnectionOptions = {
   /** 当前 API server 的 origin；还没起来时是 `undefined`，那就等下一轮重试。 */
   origin: () => string | undefined;
-  /** 机器级访问令牌。 */
+  /** Reads this shell's Access Token. */
   token: () => string;
   /** 用户点了系统通知，要把那个会话打开。 */
   onOpenSession: (sessionId: string) => void;
@@ -52,21 +53,20 @@ type SocketConstructor = new (
 ) => WebSocket;
 
 /**
- * 把访问令牌塞进升级请求。
+ * Offer the Access Token as the authentication subprotocol.
  *
- * partysocket 只接受一个 WebSocket 构造器，不接受请求头；Node 的全局
- * `WebSocket` 又改不了请求头。所以给它一个 `ws` 的子类，令牌在构造时现取——
- * 令牌文件换了，下一次重连就跟上。
+ * The server accepts a credential only that way, for browsers and for this
+ * process alike, so one rule covers both. partysocket passes no protocols of its
+ * own, so this subclass supplies the pair.
  *
- * @param token - 取令牌的函数。
- * @returns 可以直接交给 partysocket 的构造器。
+ * @param token - Reads the token at connect time, so a rotation reaches the next
+ * reconnect.
+ * @returns A constructor that partysocket can use.
  */
 const authorizedSocket = (token: () => string): SocketConstructor =>
   class AuthorizedWebSocket extends WebSocket {
-    constructor(address: string | URL, protocols?: string | string[]) {
-      super(address, protocols, {
-        headers: { authorization: `Bearer ${token()}` },
-      });
+    constructor(address: string | URL) {
+      super(address, [WS_AUTH_SUBPROTOCOL, token()]);
     }
   };
 

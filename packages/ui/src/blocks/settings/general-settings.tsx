@@ -1,3 +1,4 @@
+import { SIGN_IN_TOKEN_PARAM } from "@workspace/shared/constants";
 import { useLang } from "@workspace/ui/blocks/lang-provider";
 import { Button } from "@workspace/ui/components/button";
 import { Input } from "@workspace/ui/components/input";
@@ -10,6 +11,7 @@ import {
   SelectValue,
 } from "@workspace/ui/components/select";
 import { toastManager } from "@workspace/ui/components/toast";
+import { client } from "@workspace/ui/lib/orpc";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -26,12 +28,14 @@ import {
 } from "./setting-frame";
 
 /**
- * 给另一台设备签发登录链接。
+ * Sign another device in.
  *
- * 链接里的票据绑定在本次进程运行上，重启后失效；页面上只显示最近拿到的
- * 一条，不做持久化。
+ * Every device holds its own Access Token: the server hands one over, the page
+ * shows the address that carries it, and the other device opens it. The clear token
+ * appears once and is never shown again, so the row here is the only chance to copy
+ * it. Nothing is persisted.
  *
- * @returns 设置页里的一行，以及生成后的链接。
+ * @returns One row to mint a link, and the link that was minted.
  */
 export function GeneralSettings() {
   const { t } = useTranslation();
@@ -48,27 +52,11 @@ export function GeneralSettings() {
     setCreating(true);
 
     try {
-      const response = await fetch(
-        new URL("api/auth/login-link", document.baseURI),
-        { credentials: "same-origin", method: "POST" }
-      );
+      const minted = await client.auth.mintToken({ name: "device" });
+      const url = new URL("/", document.baseURI);
 
-      if (!response.ok) {
-        throw new Error(`login link failed: ${String(response.status)}`);
-      }
-
-      const body: unknown = await response.json();
-
-      if (
-        typeof body !== "object" ||
-        body === null ||
-        !("url" in body) ||
-        typeof body.url !== "string"
-      ) {
-        throw new Error("login link response has no url");
-      }
-
-      setLink(body.url);
+      url.searchParams.set(SIGN_IN_TOKEN_PARAM, minted.token);
+      setLink(url.href);
     } catch {
       toastManager.add({ title: t("requestFailed"), type: "error" });
     } finally {

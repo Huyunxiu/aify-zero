@@ -56,26 +56,33 @@ codesign --force --deep --sign - node_modules/electron/dist/Electron.app
 
 ## 登录与凭据
 
-浏览器用链接登录。server 每次启动都会打印
-`[auth] sign in: http://…/?token=…`。地址就是应用本身：页面把 token 交给
-`/api/auth/login`，拿到 HttpOnly 的 `aify_session` cookie，然后把 token 从
-地址栏抹掉。之后的请求、`<img src>` 和 WebSocket 握手都会自动带上这个 cookie。
-token 不按时间过期：重启 server 之前一直可用，也可以给多台设备用；登录态三十天
-有效，使用中续期。已登录页面的「设置 → 通用」可以再生成一条链接，对应
-`POST /api/auth/login-link`。
+一台设备一枚访问令牌（Access Token）。令牌走 `Authorization: Bearer <token>`，
+WebSocket 升级走子协议 `Sec-WebSocket-Protocol: bearer, <token>`——浏览器不能给
+升级请求加头，子协议是它唯一能带的凭据载体。没有 cookie，所以也没有 CSRF。
 
-机器客户端用 `Authorization: Bearer <token>`：桌面主进程在转发
-`aify-app://` 请求时注入，渲染端永远看不到令牌；CLI 同理。令牌优先取
-`AIFY_API_TOKEN`，未设置时读取 `~/.aify-zero/api-token`（首次启动 server 时
-以 `0600` 创建）。`dev:web` 的 Vite 代理只做转发，不再注入令牌。
+首次启动时数据库里没有令牌，server 会签发一枚并打印：
 
-## 远程访问
+```
+[auth] access token: <token>
+[auth] sign in: http://…/?token=<token>
+```
 
-前端产物存在时（`apps/web/dist` 或 `AIFY_WEB_ROOT`），server 从 `/` 托管它，
-远程访问因此同源，不需要 CORS。远程部署要设置 `AIFY_PUBLIC_ORIGIN`：它决定
-打印链接的主机名，也决定 cookie 是否加 `Secure`。页面由单独的开发服务器提供
-时，设置 `AIFY_WEB_ORIGIN`。局域网明文 http 可用，但票据和 cookie 会明文
-过网；不可信网络请上 HTTPS。
+页面把地址里的 token 存进 `localStorage` 并从地址栏抹掉；之后的请求自己带这个
+头。要再登录一台设备，在已登录页面的「设置 → 通用」点「生成链接」，在那台设备
+上打开。令牌不按时间过期，只能吊销；`AIFY_NEW_ACCESS_TOKEN=1` 让下一次启动再
+签发一枚（令牌丢了时用）。
+
+服务端只存令牌的 SHA-256。签名密钥在 `~/.aify-zero/auth-secret`（`0600`），可
+用 `AIFY_AUTH_SECRET` 覆盖；密钥缺失而库里有令牌时启动直接失败——重新生成会
+让所有设备同时失效。
+
+桌面壳是设备之一：它订阅发件箱，所以自己持有一枚令牌，存在 Electron 的
+userData 目录的 `access-token` 里。首次启动时这枚令牌随就绪消息一起交给主进程，
+之后从文件读。主进程转发 `aify-app://` 请求时不加任何凭据，渲染端自己带。
+
+`/api/asset` 和 `/api/attachment` 是 `<img src>` 地址，注册在鉴权之前，因此公开。
+`POST` / `DELETE /api/asset` 仍然要鉴权。`/health` 也是公开的：桌面在挂接一个
+自己没启动过的 server 之前要探活，那时它还没有对方的令牌。
 
 ## 单实例与切换 server
 
@@ -84,7 +91,7 @@ token 不按时间过期：重启 server 之前一直可用，也可以给多台
 DevTools 中调用 `aifyDesktop.useServer("http://127.0.0.1:18086")`：主进程会
 校验 `/health`、停止归自己所有的子进程、切换 `aify-app://` 转发器并重新加载
 页面。运行期切换只接受回环地址；远程 server 必须在启动前通过
-`AIFY_API_ORIGIN` + `AIFY_API_TOKEN` 配置。
+`AIFY_API_ORIGIN` 配好，那台 server 的令牌在它自己的页面上登录。
 
 ## 迁移
 

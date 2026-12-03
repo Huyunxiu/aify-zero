@@ -1,168 +1,365 @@
+import { randomBytes } from "node:crypto";
 /**
- * 鉴权：访问令牌（机器级）或登录态（浏览器）都从这里进。
+ * Identity: one Operator, one Access Token per device.
  *
- * 两条路互不影响：
+ * Better Auth owns the credential. It is never mounted as HTTP routes: this app
+ * has no sign-up, no password, no OAuth callback and no cookie, so every Better
+ * Auth call happens in-process through `auth.api`. That removes the public route
+ * surface an auth library normally adds.
  *
- * - `Authorization: Bearer <访问令牌>` —— 桌面主进程、CLI、脚本。令牌由
- *   `AIFY_API_TOKEN` 或 `~/.aify-zero/api-token` 提供。
- * - `Cookie: aify_session=<登录态令牌>` —— 浏览器。cookie 是 HttpOnly 的，
- *   页面脚本读不到；它由 `/api/auth/login` 用票据换成。
+ * A request proves who it is with `Authorization: Bearer <Access Token>`. The key
+ * plugin resolves the token to the Operator and mocks a session for it, so the
+ * session id in the result is the Access Token id: a request can tell which
+ * device it came from.
  *
- * 登录态是 cookie，浏览器会在跨站请求里自动带上它，所以走 cookie 时必须
- * 同时检查 `Origin` 和 `Sec-Fetch-Site`。访问令牌是自定义头，浏览器不会
- * 自动带，不需要这层检查。
+ * The token is stored hashed. A copy of the database file does not yield a
+ * working credential.
  */
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+
+import { apiKey } from "@better-auth/api-key";
 import {
-  extractBearerToken,
-  resolveApiToken,
-  tokensEqual,
-} from "@workspace/shared/api-token";
-import {
-  isTrustedSessionRequest,
-  readSessionToken,
-  resolveTrustedOrigins,
-  SESSION_COOKIE_NAME,
-  sessionCookieOptions,
-  withRequestOrigin,
-} from "@workspace/shared/auth-session";
-import type { AuthEnv } from "@workspace/shared/auth-session";
-import type { Context, Env, MiddlewareHandler } from "hono";
-import { setCookie } from "hono/cookie";
+  auth_account_table,
+  auth_api_key_table,
+  auth_session_table,
+  auth_user_table,
+  auth_verification_table,
+} from "@workspace/db";
+import type { Database } from "@workspace/db";
+import { betterAuth } from "better-auth";
+import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { APIError } from "better-auth/api";
+import { eq } from "drizzle-orm";
 
-import type { AuthStore } from "./auth-store";
+/** Environment variable that supplies the signing secret instead of the file. */
+export const AUTH_SECRET_ENV = "AIFY_AUTH_SECRET";
 
-/** 一次请求证明的身份。 */
-export type AuthIdentity =
-  | { readonly kind: "access-token" }
-  | {
-      readonly kind: "session";
-      readonly userId: string;
-      /** 登录态令牌；退出登录要把它删掉。 */
-      readonly sessionToken: string;
-    };
+/** File under the data directory that holds the signing secret. */
+export const AUTH_SECRET_FILE = "auth-secret";
 
-/** Dependencies for auth verification; tests and runtime pass explicit values. */
-export interface AuthOptions {
-  /** 访问令牌解析器；默认读 `AIFY_API_TOKEN` / 令牌文件。 */
-  readonly apiToken?: () => string;
-  /** Sign-in Session store; required when authenticating browser cookies. */
-  readonly authStore?: AuthStore;
-  /** 来源白名单；默认从环境推导。 */
-  readonly trustedOrigins?: ReadonlySet<string>;
-  /** 环境变量表；测试注入。 */
-  readonly env?: AuthEnv;
+/** The one Operator. A device token always resolves to this subject. */
+export const OPERATOR_ID = "operator";
+
+/**
+ * Better Auth requires an email and this product has no mailbox.
+ *
+ * The value is a placeholder. Nothing sends to it and nothing verifies it; it
+ * exists because the `user` model demands a unique address.
+ */
+export const OPERATOR_EMAIL = "operator@aify.local";
+
+const OPERATOR_NAME = "Operator";
+
+const SECRET_BYTES = 32;
+
+const KEY_NAME_MAX_LENGTH = 60;
+
+/** One credential that proves a request comes from the Operator. */
+export interface AuthIdentity {
+  readonly kind: "access-token";
+  /** The Access Token that proved it. The settings screen names devices by it. */
+  readonly tokenId: string;
+  readonly userId: string;
 }
 
-/**
- * 解析一次请求的凭据。
- *
- * HTTP 中间件和 WebSocket 升级共用这一个函数：两条路径的验证规则必须相同，
- * 否则“能调接口但不能开通道”这种差异会很难查。
- *
- * @param headers - 请求头。
- * @param options - 依赖注入。
- * @returns 身份；两条路都不通时为 undefined。
- */
-export async function resolveAuth(
-  headers: { get(name: string): string | null },
-  options: AuthOptions = {}
-): Promise<AuthIdentity | undefined> {
-  const apiToken = options.apiToken ?? resolveApiToken;
-  const provided = extractBearerToken(
-    headers.get("authorization") ?? undefined
-  );
-
-  if (tokensEqual(apiToken(), provided)) {
-    return { kind: "access-token" };
-  }
-
-  const sessionToken = readSessionToken(headers.get("cookie") ?? undefined);
-
-  if (sessionToken === undefined || options.authStore === undefined) {
-    return undefined;
-  }
-
-  const session = await options.authStore.findSession(sessionToken);
-
-  return session === undefined
-    ? undefined
-    : { kind: "session", sessionToken, userId: session.userId };
+/** What the settings screen shows for one device token. */
+export interface AccessTokenSummary {
+  readonly createdAt: Date;
+  readonly id: string;
+  readonly lastRequest: Date | null;
+  readonly name: string | null;
+  /** The first characters of the token, kept in clear so devices differ by eye. */
+  readonly start: string | null;
 }
 
-/**
- * 这次请求可信的来源集合：配置的名单，加上请求自身的源。
- *
- * @param requestUrl - 请求的绝对地址。
- * @param options - 依赖注入。
- */
-export const sessionOrigins = (
-  requestUrl: string,
-  options: AuthOptions
-): ReadonlySet<string> =>
-  withRequestOrigin(
-    options.trustedOrigins ?? resolveTrustedOrigins(options.env),
-    requestUrl
-  );
+/** A freshly minted token. The clear value appears once and is never stored. */
+export interface MintedAccessToken {
+  readonly id: string;
+  readonly token: string;
+}
 
-/**
- * 重发登录态 cookie。
- *
- * cookie 的寿命在签发时就定了，只滑动数据库行不会让浏览器跟着续期。每个
- * 带登录态的 HTTP 响应都重发一次，浏览器手里那份才一直是“从现在起 30 天”。
- * WebSocket 升级没有响应头，跳过。
- *
- * @param c - 请求上下文。
- * @param identity - 这次请求的身份。
- * @param options - 依赖注入。
- */
-export const refreshSessionCookie = <E extends Env>(
-  c: Context<E>,
-  identity: AuthIdentity,
-  options: AuthOptions
-): void => {
-  if (identity.kind !== "session") {
-    return;
+export interface AuthServiceOptions {
+  /** Root directory that holds the secret file. */
+  readonly dataDir: string;
+  /** Caller-owned database handle, already migrated. */
+  readonly db: Database;
+  /** Environment table override; tests pass explicit values. */
+  readonly env?: Readonly<Record<string, string | undefined>>;
+}
+
+/** Identity for this machine: the Operator, their tokens, and token resolution. */
+export interface AuthService {
+  /** Resolve the identity of a request, or `undefined` when it carries none. */
+  resolve(headers: Headers): Promise<AuthIdentity | undefined>;
+  /** Create the Operator row when it is absent and return its id. */
+  ensureOperator(): Promise<string>;
+  /** Mint one device token. When the table is empty this is the bootstrap one. */
+  mintAccessToken(name: string): Promise<MintedAccessToken>;
+  /** List device tokens, oldest first. */
+  listAccessTokens(): Promise<AccessTokenSummary[]>;
+  /** Revoke one device token. Revocation applies to the next request. */
+  revokeAccessToken(id: string): Promise<void>;
+  /** True when any device token exists; the caller decides whether to mint. */
+  hasAccessTokens(): Promise<boolean>;
+  /**
+   * Resolve the signing secret, creating the file when needed.
+   *
+   * Call it once during startup. The secret signs what Better Auth signs; it does
+   * not key the stored token hash, so replacing it leaves every device token
+   * working.
+   */
+  ready(): Promise<void>;
+}
+
+const secretPath = (dataDir: string): string =>
+  path.join(dataDir, AUTH_SECRET_FILE);
+
+const createSecret = (): string =>
+  randomBytes(SECRET_BYTES).toString("base64url");
+
+const readSecretFile = (file: string): string | undefined => {
+  try {
+    const value = readFileSync(file, "utf-8").trim();
+
+    return value === "" ? undefined : value;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return undefined;
+    }
+
+    throw error;
   }
-
-  setCookie(
-    c,
-    SESSION_COOKIE_NAME,
-    identity.sessionToken,
-    sessionCookieOptions(options.env ?? process.env, c.req.url)
-  );
 };
 
 /**
- * 把登录态绑到请求上下文的 `auth` 变量上。
+ * Read the signing secret, or mint one when the file is absent.
  *
- * 401 和 403 分开：前者是没有凭据，后者是凭据有效但来源不可信。客户端据此
- * 决定是去登录还是报错。
- *
- * @param options - 依赖注入。
+ * @param options - Data directory and environment table.
  */
-export const authenticate =
-  (options: AuthOptions = {}): MiddlewareHandler =>
-  async (c, next) => {
-    const identity = await resolveAuth(c.req.raw.headers, options);
+const resolveSecret = ({
+  dataDir,
+  env,
+}: {
+  readonly dataDir: string;
+  readonly env: Readonly<Record<string, string | undefined>>;
+}): string => {
+  const configured = env[AUTH_SECRET_ENV]?.trim();
 
-    if (identity === undefined) {
-      c.header("www-authenticate", 'Bearer realm="aify"');
+  if (configured !== undefined && configured !== "") {
+    return configured;
+  }
 
-      return c.json({ error: "unauthorized" }, 401);
+  const file = secretPath(dataDir);
+  const existing = readSecretFile(file);
+
+  if (existing !== undefined) {
+    return existing;
+  }
+
+  mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+
+  const created = createSecret();
+
+  try {
+    writeFileSync(file, `${created}\n`, {
+      encoding: "utf-8",
+      flag: "wx",
+      mode: 0o600,
+    });
+
+    return created;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+      throw error;
     }
 
-    if (
-      identity.kind === "session" &&
-      !isTrustedSessionRequest(
-        c.req.raw.headers,
-        sessionOrigins(c.req.url, options)
-      )
-    ) {
-      return c.json({ error: "forbidden" }, 403);
+    // Another process won the race; the secret on disk is the one in force.
+    const raced = readSecretFile(file);
+
+    if (raced === undefined) {
+      throw error;
     }
 
-    refreshSessionCookie(c, identity, options);
-    c.set("auth", identity);
+    return raced;
+  }
+};
 
-    await next();
+/**
+ * Strip the `Bearer ` prefix and return the token, or `null`.
+ *
+ * The header is the only carrier: one spelling for the desktop, the browser and
+ * the phone, and no cookie anywhere.
+ */
+const readBearer = (headers: Headers | undefined): string | null => {
+  const match = /^Bearer\s+(.+)$/i.exec(headers?.get("authorization") ?? "");
+  const token = match?.[1]?.trim();
+
+  return token === undefined || token === "" ? null : token;
+};
+
+/** The table map Better Auth reads. Model names stay Better Auth's own. */
+const drizzleSchema = {
+  account: auth_account_table,
+  apikey: auth_api_key_table,
+  session: auth_session_table,
+  user: auth_user_table,
+  verification: auth_verification_table,
+} as const;
+
+const createInstance = (db: Database, secret: string) =>
+  betterAuth({
+    baseURL: "http://localhost",
+    database: drizzleAdapter(db, {
+      provider: "sqlite",
+      schema: drizzleSchema,
+    }),
+    emailAndPassword: { enabled: false },
+    secret,
+    plugins: [
+      apiKey({
+        references: "user",
+        // Nobody reads metadata: the token IS the identity here.
+        enableMetadata: false,
+        // A device token never expires. The owner revokes it instead.
+        keyExpiration: { defaultExpiresIn: null },
+        // Counting every request would write to SQLite on every call.
+        rateLimit: { enabled: false },
+        // The key mocks a session so key management works without a cookie.
+        // That is the whole reason this option exists here.
+        enableSessionForAPIKeys: true,
+        customAPIKeyGetter: (ctx) => readBearer(ctx.headers ?? undefined),
+      }),
+    ],
+  });
+
+type AuthInstance = ReturnType<typeof createInstance>;
+
+/**
+ * Create the identity service for one explicit database and data directory.
+ *
+ * Construction is cheap; `ready()` does the secret work that can fail.
+ */
+export const createAuthService = ({
+  db,
+  dataDir,
+  env = process.env,
+}: AuthServiceOptions): AuthService => {
+  let instance: AuthInstance | undefined;
+  let secret: string | undefined;
+  let readyPromise: Promise<void> | undefined;
+
+  const hasAccessTokens = async (): Promise<boolean> => {
+    const rows = await db
+      .select({ id: auth_api_key_table.id })
+      .from(auth_api_key_table)
+      .where(eq(auth_api_key_table.referenceId, OPERATOR_ID))
+      .limit(1);
+
+    return rows[0] !== undefined;
   };
+
+  const ensureOperator = async (): Promise<string> => {
+    const existing = await db
+      .select({ id: auth_user_table.id })
+      .from(auth_user_table)
+      .where(eq(auth_user_table.id, OPERATOR_ID))
+      .limit(1);
+
+    if (existing[0] !== undefined) {
+      return OPERATOR_ID;
+    }
+
+    const now = new Date();
+
+    await db
+      .insert(auth_user_table)
+      .values({
+        createdAt: now,
+        email: OPERATOR_EMAIL,
+        emailVerified: true,
+        id: OPERATOR_ID,
+        name: OPERATOR_NAME,
+        updatedAt: now,
+      })
+      .onConflictDoNothing();
+
+    return OPERATOR_ID;
+  };
+
+  const ready = async (): Promise<void> => {
+    readyPromise ??= Promise.resolve().then(() => {
+      secret = resolveSecret({ dataDir, env });
+    });
+
+    await readyPromise;
+  };
+
+  const authOf = async (): Promise<AuthInstance> => {
+    await ready();
+    instance ??= createInstance(db, secret ?? "");
+
+    return instance;
+  };
+
+  return {
+    ready,
+    ensureOperator,
+    hasAccessTokens,
+
+    async resolve(headers) {
+      const auth = await authOf();
+
+      try {
+        const session = await auth.api.getSession({ headers });
+
+        return session === null
+          ? undefined
+          : {
+              kind: "access-token",
+              tokenId: session.session.id,
+              userId: session.session.userId,
+            };
+      } catch (error) {
+        // A token that does not resolve is a failed credential, not a server
+        // error. The plugin throws; the middleware answers 401.
+        if (error instanceof APIError) {
+          return;
+        }
+
+        throw error;
+      }
+    },
+
+    async mintAccessToken(name) {
+      const auth = await authOf();
+      const userId = await ensureOperator();
+      const label = name.trim().slice(0, KEY_NAME_MAX_LENGTH);
+      const created = await auth.api.createApiKey({
+        body: { name: label === "" ? "device" : label, userId },
+      });
+
+      return { id: created.id, token: created.key };
+    },
+
+    async listAccessTokens() {
+      const rows = await db
+        .select({
+          createdAt: auth_api_key_table.createdAt,
+          id: auth_api_key_table.id,
+          lastRequest: auth_api_key_table.lastRequest,
+          name: auth_api_key_table.name,
+          start: auth_api_key_table.start,
+        })
+        .from(auth_api_key_table)
+        .where(eq(auth_api_key_table.referenceId, OPERATOR_ID))
+        .orderBy(auth_api_key_table.createdAt);
+
+      return rows;
+    },
+
+    async revokeAccessToken(id) {
+      await db.delete(auth_api_key_table).where(eq(auth_api_key_table.id, id));
+    },
+  };
+};

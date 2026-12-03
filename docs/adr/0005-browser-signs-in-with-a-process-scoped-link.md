@@ -1,5 +1,7 @@
 # 浏览器用进程级链接换登录态
 
+> 已被 [ADR-0052](./0052-a-device-holds-its-own-access-token.zh.md) 取代：一台设备持有一枚自己的访问令牌，不再有 cookie、票据和来源白名单。
+
 浏览器不再依赖代理注入访问令牌：server 每次启动打印一条登录链接
 （`/?token=…`，落在 web 源上），页面把票据 POST 给 `/api/auth/login`，换到
 HttpOnly、SameSite=Lax 的 `aify_session` cookie，再把参数从地址栏抹掉。之后

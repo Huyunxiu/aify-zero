@@ -108,14 +108,18 @@ describe(createServerRuntime, () => {
       await expect(credentialsA.hasTokens("srv-1")).resolves.toBeTruthy();
       await expect(credentialsB.hasTokens("srv-1")).resolves.toBeFalsy();
 
-      const ticketA = await runtimeA.authStore.createLoginTicket(
-        await runtimeA.authStore.ensureOperator()
-      );
+      // Two runtimes own separate databases, so a token minted in one is not a
+      // credential in the other.
+      const mintedA = await runtimeA.auth.mintAccessToken("a");
       await expect(
-        runtimeA.authStore.findLoginTicket(ticketA.token)
-      ).resolves.toBe("operator");
+        runtimeA.auth.resolve(
+          new Headers({ authorization: `Bearer ${mintedA.token}` })
+        )
+      ).resolves.toMatchObject({ userId: "operator" });
       await expect(
-        runtimeB.authStore.findLoginTicket(ticketA.token)
+        runtimeB.auth.resolve(
+          new Headers({ authorization: `Bearer ${mintedA.token}` })
+        )
       ).resolves.toBeUndefined();
     });
   });
@@ -203,7 +207,6 @@ describe(startServer, () => {
         db,
         dataDir,
         migrate: false,
-        apiToken: () => "test-token",
         webRoot: null,
         env: { AIFY_API_PORT: "0" },
       });
@@ -211,7 +214,7 @@ describe(startServer, () => {
       try {
         expect(handle.port).toBeGreaterThan(0);
         const res = await fetch(`${handle.origin}/health`, {
-          headers: { authorization: "Bearer test-token" },
+          headers: { authorization: `Bearer ${handle.accessToken ?? ""}` },
         });
         expect(res.status).toBe(200);
         await expect(res.json()).resolves.toMatchObject({ ok: true });

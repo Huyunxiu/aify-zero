@@ -12,7 +12,7 @@ import path from "node:path";
 
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
-import { authHeaders, createTestServer } from "./helpers";
+import { createTestServer } from "./helpers";
 import type { TestServer } from "./helpers";
 
 const SESSION_ID = "s1";
@@ -33,11 +33,14 @@ const sha = digestOf(PNG_BYTES);
 const attachmentUrl = (input: { owner?: string; sha256?: string }): string =>
   `/api/attachment?owner=${encodeURIComponent(input.owner ?? `session:${SESSION_ID}`)}&sha256=${input.sha256 ?? sha}`;
 
+let authHeaders: { readonly authorization: string };
+
 let server: TestServer;
 
 describe("attachment route", () => {
   beforeAll(async () => {
     server = await createTestServer("aify-attachment-route-");
+    ({ authHeaders } = server);
 
     const objectPath = path.join(
       server.dataDir,
@@ -54,10 +57,11 @@ describe("attachment route", () => {
     await server.close();
   });
 
-  test("refuses a request without a token", async () => {
+  test("serves bytes without a token", async () => {
+    // The address is an `<img src>`: a browser cannot attach a header to it.
     const response = await server.app.request(attachmentUrl({}));
 
-    expect(response.status).toBe(401);
+    expect(response.status).toBe(200);
   });
 
   test("serves the stored bytes with an immutable cache and the sniffed type", async () => {

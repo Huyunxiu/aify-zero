@@ -37,7 +37,6 @@ const STRIPPED_REQUEST_HEADERS = [
   "host",
   "origin",
   "cookie",
-  "authorization",
   "proxy-authorization",
   "sec-fetch-site",
   "sec-fetch-mode",
@@ -78,11 +77,6 @@ export interface AppProtocolOptions {
      * requests wait here instead of failing with a 503.
      */
     readonly waitForOrigin?: () => Promise<string | undefined>;
-    /**
-     * Bearer token injected into every forwarded request. The renderer never
-     * sees it: any `Authorization` the page sends is discarded first.
-     */
-    readonly token?: string;
     /** 测试注入点；默认用全局 `fetch`。 */
     readonly fetch?: typeof fetch;
   };
@@ -196,10 +190,7 @@ const forwardToApi = async (
   url.pathname = source.pathname;
   url.search = source.search;
 
-  return await proxyRequest(request, url, {
-    fetch: api.fetch,
-    token: api.token,
-  });
+  return await proxyRequest(request, url, { fetch: api.fetch });
 };
 
 /**
@@ -216,29 +207,26 @@ const proxyToDevServer = async (
   return await proxyRequest(request, target);
 };
 
-/** 代理一次请求的共用实现：API 转发和开发期 Vite 反代只差一个 token。 */
+/** The proxy both the API forwarder and the development Vite reverse proxy use. */
 interface ProxyRequestOptions {
   readonly fetch?: typeof fetch;
-  readonly token?: string;
 }
 
 const proxyRequest = async (
   request: Request,
   target: URL,
-  { fetch: fetchImpl = fetch, token }: ProxyRequestOptions = {}
+  { fetch: fetchImpl = fetch }: ProxyRequestOptions = {}
 ): Promise<Response> => {
   const headers = new Headers(request.headers);
 
-  // Host 必须让 undici 按目标地址重写（Vite 的 allowedHosts 会校验它）；
-  // 其余是来源/凭据/连接头，不该穿过协议边界。
+  // Host must stay so that undici rewrites it for the target address (Vite
+  // checks it); the rest are origin, cookie, and connection headers that must
+  // not cross the protocol boundary.
+  //
+  // `Authorization` is not stripped: the renderer holds its own Access Token and
+  // this handler is a plain proxy. The main process holds no credential.
   for (const name of STRIPPED_REQUEST_HEADERS) {
     headers.delete(name);
-  }
-
-  // The only credential the upstream should see is the one the main process
-  // holds; a renderer-supplied Authorization header is dropped above.
-  if (token !== undefined && token !== "") {
-    headers.set("authorization", `Bearer ${token}`);
   }
 
   const hasBody = request.method !== "GET" && request.method !== "HEAD";

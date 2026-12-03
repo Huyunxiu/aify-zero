@@ -1,7 +1,8 @@
+import type { Server } from "node:http";
 /**
  * HTTP entrypoint: bind the Hono app and WebSocket channels to a listening port.
  */
-import type { Server } from "node:http";
+import os from "node:os";
 
 import { serve } from "@hono/node-server";
 import type { ServerType } from "@hono/node-server";
@@ -11,22 +12,21 @@ import {
   formatOrigin,
   resolveApiEndpoint,
 } from "@workspace/shared/api-endpoint";
-import { resolveApiToken } from "@workspace/shared/api-token";
-import {
-  PUBLIC_ORIGIN_ENV,
-  resolvePublicOrigin,
-  resolveTrustedOrigins,
-} from "@workspace/shared/auth-session";
 import {
   DEFAULT_API_HOST,
   DEFAULT_API_PORT,
 } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
 import { postServerReadyMessage } from "@workspace/shared/server-ready";
+import {
+  PUBLIC_ORIGIN_ENV,
+  resolvePublicOrigin,
+} from "@workspace/shared/web-origin";
+import type { EnvTable } from "@workspace/shared/web-origin";
 
 import { createApp } from "./app";
 import { resolveDataDir } from "./config";
-import { issueLoginLink, resolveLoginWebOrigin } from "./login-link";
+import { buildSignInUrl, resolveWebAppOrigin } from "./login-link";
 import { createServerRuntime } from "./runtime";
 import type { ServerRuntime } from "./runtime";
 import { attachWebSocket } from "./ws";
@@ -51,10 +51,8 @@ export interface ServerOptions {
   readonly dataDir?: string;
   /** Optional migrations directory override. */
   readonly migrationsFolder?: string;
-  /** Optional Access Token resolver; defaults to `resolveApiToken`. */
-  readonly apiToken?: () => string;
-  /** Optional Trusted Origin Set override. */
-  readonly trustedOrigins?: ReadonlySet<string>;
+  /** Mint a fresh Access Token even when this instance already has one. */
+  readonly newAccessToken?: boolean;
   /** Optional web bundle directory; `null` disables static hosting. */
   readonly webRoot?: string | null;
   /** Optional environment table override. */
@@ -70,8 +68,14 @@ export interface ServerHandle {
   readonly port: number;
   /** Stop listeners, runtime subsystems, and owned database handle. Idempotent. */
   close(): Promise<void>;
-  /** Issue a Sign-in Link bound to this runtime instance. */
-  loginUrl(): Promise<string>;
+  /**
+   * The Access Token this run minted, when it minted one.
+   *
+   * `undefined` means the instance already had device tokens, so startup adds none.
+   */
+  readonly accessToken: string | undefined;
+  /** The address that signs a device in with {@link accessToken}, when minted. */
+  signInUrl(): Promise<string | undefined>;
 }
 
 const isWildcardHost = (host: string): boolean =>
@@ -86,6 +90,37 @@ export function resolveListenAddress(): ListenAddress {
 
   return { host, port };
 }
+
+/** Asking for a fresh token is how a lost device gets replaced. */
+const NEW_ACCESS_TOKEN_ENV = "AIFY_NEW_ACCESS_TOKEN";
+
+/**
+ * Mint the Access Token a fresh install needs.
+ *
+ * Naming the token after the host makes the device list readable: the first row
+ * says which machine it belongs to instead of "device 1".
+ *
+ * @param runtime - The runtime that owns the identity service.
+ * @param env - The environment table.
+ * @param force - Mint even when device tokens already exist.
+ * @returns The clear token, or `undefined` when this run mints none.
+ */
+const mintStartupAccessToken = async (
+  runtime: ServerRuntime,
+  env: EnvTable,
+  force: boolean
+): Promise<string | undefined> => {
+  const hasAny = await runtime.auth.hasAccessTokens();
+  const asked = env[NEW_ACCESS_TOKEN_ENV]?.trim() === "1";
+
+  if (hasAny && !(force || asked)) {
+    return undefined;
+  }
+
+  const minted = await runtime.auth.mintAccessToken(os.hostname());
+
+  return minted.token;
+};
 
 /**
  * Start the HTTP/WebSocket API server and its runtime subsystems.
@@ -105,11 +140,6 @@ export async function startServer(
       : undefined;
   const host = options.host ?? resolved?.host ?? DEFAULT_API_HOST;
   const port = options.port ?? resolved?.port ?? DEFAULT_API_PORT;
-
-  // Validate or initialize the Access Token before touching the database or binding a port.
-  if (options.apiToken === undefined) {
-    resolveApiToken();
-  }
 
   const dataDir = options.dataDir ?? resolveDataDir(env);
   const ownsDb = options.db === undefined;
@@ -138,11 +168,8 @@ export async function startServer(
     await runtime.start();
     startedRuntime = true;
 
-    const trustedOrigins = options.trustedOrigins ?? resolveTrustedOrigins(env);
     const app = createApp({
       runtime,
-      ...(options.apiToken === undefined ? {} : { apiToken: options.apiToken }),
-      trustedOrigins,
       ...(options.webRoot === undefined ? {} : { webRoot: options.webRoot }),
       env,
     });
@@ -165,9 +192,6 @@ export async function startServer(
 
     const closeWebSocket = attachWebSocket(server as unknown as Server, {
       runtime,
-      ...(options.apiToken === undefined ? {} : { apiToken: options.apiToken }),
-      trustedOrigins,
-      env,
     });
 
     const address = server.address();
@@ -180,6 +204,14 @@ export async function startServer(
     // Bind the MCP OAuth loopback URL only after the actual TCP port is known.
     runtime.mcpHost.setRedirectUrl(
       `http://127.0.0.1:${address.port}/api/mcp/oauth/callback`
+    );
+
+    // A fresh install has no credential at all, so the first run mints one and
+    // prints it. A run that already has device tokens mints none.
+    const accessToken = await mintStartupAccessToken(
+      runtime,
+      env,
+      options.newAccessToken === true
     );
 
     const activeRuntime = runtime;
@@ -218,7 +250,7 @@ export async function startServer(
 
     if (publicOrigin === undefined && !isLoopbackHost(host)) {
       logger.warn(
-        `[auth] set ${PUBLIC_ORIGIN_ENV} so login links work outside this machine`
+        `[auth] set ${PUBLIC_ORIGIN_ENV} so the sign-in link works outside this machine`
       );
     }
 
@@ -229,16 +261,14 @@ export async function startServer(
         return closing;
       },
       host,
-      loginUrl: async () => {
-        const userId = await activeRuntime.authStore.ensureOperator();
-        const link = await issueLoginLink({
-          authStore: activeRuntime.authStore,
-          userId,
-          webOrigin: await resolveLoginWebOrigin(printableOrigin, env),
-        });
-
-        return link.url;
-      },
+      accessToken,
+      signInUrl: async () =>
+        accessToken === undefined
+          ? undefined
+          : buildSignInUrl({
+              token: accessToken,
+              webOrigin: await resolveWebAppOrigin(printableOrigin, env),
+            }),
       origin: formatOrigin(host, address.port),
       port: address.port,
     };
@@ -262,16 +292,25 @@ export async function runServerProcess(): Promise<void> {
   const handle = await startServer();
 
   // Emit Ready Message before logging so Electron can forward requests immediately.
-  postServerReadyMessage(handle.origin);
+  postServerReadyMessage(handle.origin, handle.accessToken);
   process.stdout.write(`[api] listening on ${handle.origin}\n`);
 
-  // Print the Sign-in Link on its own line; failure here must not block startup.
-  try {
-    const loginUrl = await handle.loginUrl();
+  // Print the new token and the address that carries it; failure here must not
+  // block startup.
+  if (handle.accessToken !== undefined) {
+    process.stdout.write(`[auth] access token: ${handle.accessToken}\n`);
+  }
 
-    process.stdout.write(`[auth] sign in: ${loginUrl}\n`);
+  try {
+    const signInUrl = await handle.signInUrl();
+
+    process.stdout.write(
+      signInUrl === undefined
+        ? "[auth] this install already has device tokens; mint another from settings\n"
+        : `[auth] sign in: ${signInUrl}\n`
+    );
   } catch (error) {
-    logger.warn("[auth] failed to create a login link", error);
+    logger.warn("[auth] failed to build the sign-in link", error);
   }
 
   let closing: Promise<void> | undefined;

@@ -53,15 +53,13 @@ export const isLoopbackOrigin = (value: string): boolean => {
   );
 };
 
-/** 探针：确认 origin 上跑的是 Aify Zero API，而不是恰好占端口的别的服务。 */
+/** Probe: is an Aify Zero API server answering here, and not some other process? */
 export const isServerHealthy = async (
   origin: string,
-  token: string,
   timeoutMs: number = HEALTH_TIMEOUT_MS
 ): Promise<boolean> => {
   try {
     const response = await fetch(new URL("/health", origin), {
-      headers: { authorization: `Bearer ${token}` },
       // A redirect from a local squatter must not turn into a probe against
       // whatever origin it points at.
       redirect: "manual",

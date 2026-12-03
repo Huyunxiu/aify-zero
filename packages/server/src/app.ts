@@ -4,8 +4,6 @@ import { OpenAPIReferencePlugin } from "@orpc/openapi/plugins";
 import { onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import { ZodToJsonSchemaConverter } from "@orpc/zod/zod4";
-import { resolveApiToken } from "@workspace/shared/api-token";
-import type { AuthEnv } from "@workspace/shared/auth-session";
 import {
   DEFAULT_LANGUAGE,
   LANGUAGE_HEADER,
@@ -14,19 +12,18 @@ import {
 import { getErrorCause } from "@workspace/shared/errors";
 import type { Logger } from "@workspace/shared/logger";
 import { logger } from "@workspace/shared/logger";
+import type { EnvTable } from "@workspace/shared/web-origin";
 import { Hono } from "hono";
+import type { MiddlewareHandler } from "hono";
 import { languageDetector } from "hono/language";
 import { requestId } from "hono/request-id";
 
-import { registerAssetRoutes } from "./asset/asset.route";
-import { registerAttachmentRoutes } from "./attachment/attachment.route";
-import { authenticate } from "./auth";
 import {
-  registerPrivateAuthRoutes,
-  registerPublicAuthRoutes,
-} from "./auth-routes";
-import type { AuthRouteOptions } from "./auth-routes";
-import type { AuthStore } from "./auth-store";
+  registerAssetRoutes,
+  registerPublicAssetRoutes,
+} from "./asset/asset.route";
+import { registerAttachmentRoutes } from "./attachment/attachment.route";
+import type { AuthService } from "./auth";
 import { createContext } from "./context";
 import type { HonoEnv } from "./hono-env";
 import { renderMcpAuthorizationPage } from "./mcp/oauth-callback";
@@ -39,26 +36,41 @@ import { mountWebApp, resolveWebRoot } from "./web-dist";
 export interface CreateAppOptions {
   /** Server runtime owning the Runner, stores, registries, and paths. */
   readonly runtime: ServerRuntime;
-  /** Access Token resolver for bearer auth; tests pass a fixed value. */
-  readonly apiToken?: () => string;
-  /** Sign-in Session store override; defaults to `runtime.authStore`. */
-  readonly authStore?: AuthStore;
-  /** Trusted Origin Set allowed to present Sign-in Session cookies. */
-  readonly trustedOrigins?: ReadonlySet<string>;
   /** Built web asset directory; `null` disables static hosting in tests. */
   readonly webRoot?: string | null;
   /** Environment table override; tests pass explicit values. */
-  readonly env?: AuthEnv;
+  readonly env?: EnvTable;
 }
+
+/**
+ * Answer one request with the identity its Access Token proves.
+ *
+ * 401 means "no working credential". There is no 403: that code existed to reject
+ * a cookie sent from an untrusted origin, and there is no cookie any more.
+ *
+ * @param auth - The identity service.
+ */
+const authenticate =
+  (auth: AuthService): MiddlewareHandler<HonoEnv> =>
+  async (c, next) => {
+    const identity = await auth.resolve(c.req.raw.headers);
+
+    if (identity === undefined) {
+      c.header("www-authenticate", 'Bearer realm="aify"');
+
+      return c.json({ error: "unauthorized" }, 401);
+    }
+
+    c.set("auth", identity);
+
+    await next();
+  };
 
 /**
  * Construct the Hono API application bound to one explicit server runtime.
  */
 export const createApp = ({
   runtime,
-  apiToken = resolveApiToken,
-  authStore,
-  trustedOrigins,
   webRoot,
   env = process.env,
 }: CreateAppOptions): Hono<HonoEnv> => {
@@ -90,14 +102,7 @@ export const createApp = ({
     ],
   });
 
-  const resolvedStore = authStore ?? runtime.authStore;
-  const authOptions: AuthRouteOptions = {
-    apiToken,
-    authStore: resolvedStore,
-    env,
-    trustedOrigins,
-  };
-  const requireAuth = authenticate(authOptions);
+  const requireAuth = authenticate(runtime.auth);
 
   app.use(requestId());
   app.use(
@@ -131,10 +136,11 @@ export const createApp = ({
     })
   );
 
-  // Public entrypoints before auth: login, session check, and MCP OAuth loopback callback.
-  registerPublicAuthRoutes(app, authOptions);
-
-  // MCP authorization loopback callback carries no bearer token; see docs/adr/0003.
+  // Public entrypoints, before authentication.
+  //
+  // The MCP authorization loopback callback carries no token; see docs/adr/0003.
+  // The two byte channels are `<img src>` addresses: a browser cannot attach a
+  // header to an image request, so they answer without one.
   app.get("/api/mcp/oauth/callback", async (c) => {
     const result = await runtime.mcpHost.handleAuthorizationCallback({
       code: c.req.query("code"),
@@ -145,7 +151,14 @@ export const createApp = ({
     return c.html(renderMcpAuthorizationPage(result), result.ok ? 200 : 400);
   });
 
-  // Auth covers `/api/*` only so static assets and sign-in pages load unauthenticated.
+  registerPublicAssetRoutes(app, {
+    bots: runtime.botRepo,
+    paths: runtime.paths,
+  });
+  // Stored attachments: one address per immutable object, so no version redirect.
+  registerAttachmentRoutes(app, { paths: runtime.paths });
+
+  // An Access Token covers `/api/*` only, so the app shell loads unauthenticated.
   app.use("/api/*", requireAuth);
 
   // Workspace byte channel sits before the RPC fallback.
@@ -155,18 +168,19 @@ export const createApp = ({
     })
   );
 
-  // The owner's asset channel: bytes for `<img src>` and uploads for a form. A Bot
-  // avatar is its first caller. It sits before the RPC fallback too, so neither goes
-  // through a handler match first.
-  registerAssetRoutes(app, { bots: runtime.botRepo, paths: runtime.paths });
-  // Stored attachments: one address per immutable object, so no version redirect.
-  registerAttachmentRoutes(app, { paths: runtime.paths });
+  // The owner's write channel: uploads for a form. A Bot avatar is its first
+  // caller. It sits before the RPC fallback too, so neither goes through a
+  // handler match first.
+  registerAssetRoutes(app, {
+    bots: runtime.botRepo,
+    paths: runtime.paths,
+  });
 
-  registerPrivateAuthRoutes(app, authOptions);
-
-  // Same-origin serving removes the need for CORS; cookie requests enforce Origin/Sec-Fetch-Site.
+  // Same-origin serving removes the need for CORS. A token request carries no
+  // cross-site risk, because a browser never attaches one by itself.
   app.use("/*", async (c, next) => {
     const context = await createContext({
+      auth: c.var.auth,
       requestId: c.var.requestId,
       logger: c.var.logger,
       language: c.var.language,
@@ -194,8 +208,14 @@ export const createApp = ({
     await next();
   });
 
-  /** Authenticated readiness probe consumed by the desktop shell before attaching. */
-  app.get("/health", requireAuth, (c) =>
+  /**
+   * Readiness probe.
+   *
+   * It answers without a credential: the desktop shell probes an origin before it
+   * attaches, and it cannot know the token of a server it did not start. The body
+   * names no session and reveals nothing a `GET /` would not.
+   */
+  app.get("/health", (c) =>
     c.json({ ok: true, pid: process.pid, uptime: process.uptime() })
   );
 

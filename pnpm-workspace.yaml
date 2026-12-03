@@ -29,6 +29,7 @@ catalog:
   "@ai-sdk/openai-compatible": ^3.0.68
   "@ai-sdk/react": 4.0.142
   "@base-ui/react": ^1.9.0
+  "@better-auth/api-key": ^1.7.29
   "@commitlint/cli": ^21.2.4
   "@commitlint/config-conventional": ^21.2.4
   "@electron-forge/cli": ^8.0.1
@@ -79,6 +80,7 @@ catalog:
   "@wterm/ghostty": 0.5.9
   "@wterm/react": 0.5.9
   ai: ^7.0.138
+  better-auth: ^1.7.29
   bumpp: ^11.0.1
   cmdk: ^1.1.1
   cn: ^0.2.4

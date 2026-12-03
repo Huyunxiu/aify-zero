@@ -1,3 +1,4 @@
+import { WS_AUTH_SUBPROTOCOL } from "@workspace/shared/constants";
 /**
  * 应用通道的客户端。
  *
@@ -15,6 +16,8 @@ import {
 } from "@workspace/shared/ws-protocol";
 import type { ChannelMessage } from "@workspace/shared/ws-protocol";
 import ReconnectingWebSocket from "partysocket/ws";
+
+import { readAccessToken } from "./access-token";
 
 /**
  * 把一条逻辑路径解析成当前文档所属的 WebSocket 地址。
@@ -65,14 +68,15 @@ interface DesktopBridge {
 }
 
 /**
- * 通道地址。
+ * The channel address.
  *
- * 浏览器：同源相对路径，令牌由代理在升级请求上注入。
- * 桌面：文档源是 `aify-app://`，没有 WebSocket scheme，地址由主进程给出；
- * 令牌同样由主进程在升级请求上注入，地址里不含凭据。
+ * The browser uses a same-origin path. The desktop document origin is
+ * `aify-app://`, which has no WebSocket scheme, so the main process names a real
+ * `ws://` address. Neither address carries a credential: the token travels as a
+ * subprotocol instead.
  *
- * partysocket 每次重连都会重新解析一次，所以主进程换了 origin 之后，下一次
- * 重连自动跟上。
+ * partysocket resolves the address again on every reconnect, so a changed server
+ * origin reaches the next attempt.
  */
 const resolveChannelUrl = async (): Promise<string> => {
   const bridge = (globalThis as { aifyDesktop?: DesktopBridge }).aifyDesktop;
@@ -98,7 +102,12 @@ export const openChannel = ({
   onOpen,
   onClose,
 }: ChannelHandlers): Channel => {
-  const socket = new ReconnectingWebSocket(resolveChannelUrl);
+  // Read once: a rotated token closes this channel and the gate opens a new one.
+  const token = readAccessToken() ?? "";
+  const socket = new ReconnectingWebSocket(resolveChannelUrl, [
+    WS_AUTH_SUBPROTOCOL,
+    token,
+  ]);
 
   socket.addEventListener("open", () => {
     socket.send(encodeChannelMessage({ type: HELLO_MESSAGE_TYPE }));

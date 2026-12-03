@@ -11,7 +11,7 @@ import path from "node:path";
 
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
-import { authHeaders, createTestServer } from "./helpers";
+import { createTestServer } from "./helpers";
 import type { TestServer } from "./helpers";
 
 const BOT_ID = "bot-a";
@@ -24,6 +24,8 @@ const PNG_BYTES = new Uint8Array(
     "base64"
   )
 );
+
+let authHeaders: { readonly authorization: string };
 
 let server: TestServer;
 
@@ -60,6 +62,7 @@ const assetUrl = (owner: string, name = "avatar"): string =>
 describe("asset routes", () => {
   beforeAll(async () => {
     server = await createTestServer("aify-asset-route-");
+    ({ authHeaders } = server);
     await server.runtime.botRepo.insert({ id: BOT_ID, name: "Aify" });
   });
 
@@ -67,10 +70,29 @@ describe("asset routes", () => {
     await server.close();
   });
 
-  test("refuses a request without a token", async () => {
+  test("serves bytes without a token", async () => {
+    // The address is an `<img src>`: a browser cannot attach a header to it.
     const response = await server.app.request(assetUrl(`bot:${BOT_ID}`));
 
-    expect(response.status).toBe(401);
+    expect(response.status).toBe(404);
+  });
+
+  test("refuses a write without a token", async () => {
+    const form = new FormData();
+
+    form.set("owner", `bot:${BOT_ID}`);
+    form.set("name", "avatar");
+
+    const written = await server.app.request("/api/asset", {
+      body: form,
+      method: "POST",
+    });
+    expect(written.status).toBe(401);
+
+    const remove = await server.app.request(assetUrl(`bot:${BOT_ID}`), {
+      method: "DELETE",
+    });
+    expect(remove.status).toBe(401);
   });
 
   test("stores an uploaded image and records the file name", async () => {

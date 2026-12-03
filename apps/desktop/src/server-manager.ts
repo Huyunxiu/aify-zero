@@ -12,14 +12,12 @@
 import { existsSync } from "node:fs";
 
 import type { ApiServerStatus } from "@workspace/shared/api-status";
-import { API_TOKEN_ENV } from "@workspace/shared/api-token";
 import { isServerReadyMessage } from "@workspace/shared/server-ready";
 import { utilityProcess } from "electron";
 import type { UtilityProcess } from "electron";
 
 import {
   defaultServerOrigin,
-  isLoopbackOrigin,
   isServerHealthy,
   normalizeServerOrigin,
 } from "./server-origin";
@@ -47,11 +45,6 @@ export type ServerLogger = (message: string) => void;
 /** `DesktopServer` 的依赖。 */
 export interface DesktopServerOptions {
   readonly log: ServerLogger;
-  /**
-   * 每次需要时解析 per-install bearer token。用函数而不是字符串：模块加载
-   * 阶段不应该读写用户目录，失败也要等到 `whenReady` 里统一弹窗。
-   */
-  readonly token: () => string;
   /**
    * `auto` 模式探测固定 origin 的次数。开发期多试几次，避免 `dev:server`
    * 还在 `tsx` 启动时被误判为“没有 server”；打包后保持 1 次，不拖慢启动。
@@ -148,10 +141,8 @@ const readLines = (
 export class DesktopServer {
   readonly #log: ServerLogger;
   readonly #onStatus: ((status: ApiServerStatus) => void) | undefined;
-  readonly #resolveToken: () => string;
   readonly #probeAttempts: number;
   readonly #probeDelayMs: number;
-  #token: string | undefined;
   #owned: OwnedChild | undefined;
   /** 正在进行的终止流程；并发的 stop() 要一起等它，而不是提前返回。 */
   #stopTask: Promise<void> | undefined;
@@ -159,6 +150,18 @@ export class DesktopServer {
   #lastSpawnOptions: ServerProcessOptions | undefined;
   #restartTimer: NodeJS.Timeout | undefined;
   #restartAttempts = 0;
+  /**
+   * The Access Token the owned server minted on this run, when it minted one.
+   *
+   * The renderer asks for it once, on a fresh install, and stores it. An attached
+   * server mints nothing here: its operator signs in with a link.
+   */
+  get accessToken(): string | undefined {
+    return this.#accessToken;
+  }
+
+  #accessToken: string | undefined;
+
   #readyAt: number | undefined;
   /** `stop()` / `attach()` 之后禁止任何在途的自动重启。 */
   #restartEnabled = true;
@@ -169,11 +172,9 @@ export class DesktopServer {
     onStatus,
     probeAttempts = DEFAULT_PROBE_ATTEMPTS,
     probeDelayMs = DEFAULT_PROBE_DELAY_MS,
-    token,
   }: DesktopServerOptions) {
     this.#log = log;
     this.#onStatus = onStatus;
-    this.#resolveToken = token;
     this.#probeAttempts = Math.max(1, probeAttempts);
     this.#probeDelayMs = Math.max(0, probeDelayMs);
   }
@@ -245,8 +246,6 @@ export class DesktopServer {
   async attach(origin: string): Promise<string> {
     const normalized = normalizeServerOrigin(origin);
 
-    this.#assertRemoteTokenAllowed(normalized);
-
     if (!(await this.#isHealthy(normalized))) {
       throw new Error(
         `No Aify Zero API server is listening on ${normalized} (GET /health failed)`
@@ -280,7 +279,7 @@ export class DesktopServer {
   }
 
   #isHealthy(origin: string): Promise<boolean> {
-    return isServerHealthy(origin, this.#apiToken);
+    return isServerHealthy(origin);
   }
 
   /**
@@ -294,7 +293,7 @@ export class DesktopServer {
     for (let attempt = 0; attempt < this.#probeAttempts; attempt++) {
       // A local server answers in milliseconds; a short timeout keeps the
       // retry loop bounded when something is squatting on the port.
-      if (await isServerHealthy(origin, this.#apiToken, PROBE_TIMEOUT_MS)) {
+      if (await isServerHealthy(origin, PROBE_TIMEOUT_MS)) {
         return true;
       }
 
@@ -370,32 +369,6 @@ export class DesktopServer {
       });
     }, waitMs);
     this.#restartTimer.unref();
-  }
-
-  /**
-   * 远程 origin 必须显式提供 `AIFY_API_TOKEN`。
-   *
-   * 本机的 `/health` 也需要同一个令牌，所以不能拿一个自动生成的本机令牌
-   * 去试远程 server——那只会得到 401，顺便把令牌发给对方。
-   */
-  #assertRemoteTokenAllowed(origin: string): void {
-    if (isLoopbackOrigin(origin)) {
-      return;
-    }
-
-    const configured = process.env[API_TOKEN_ENV]?.trim();
-
-    if (configured === undefined || configured === "") {
-      throw new Error(
-        `Remote API server ${origin} requires AIFY_API_TOKEN to be set`
-      );
-    }
-  }
-
-  get #apiToken(): string {
-    this.#token ??= this.#resolveToken();
-
-    return this.#token;
   }
 
   async #stopOwned(): Promise<void> {
@@ -482,12 +455,7 @@ export class DesktopServer {
     });
     this.#log(`Starting the bundled API server (${options.entry})`);
 
-    const environment: NodeJS.ProcessEnv = {
-      ...options.env,
-      // The child must use the same token the main process will send, even when
-      // the caller forgot to put it in `options.env`.
-      [API_TOKEN_ENV]: this.#apiToken,
-    };
+    const environment: NodeJS.ProcessEnv = { ...options.env };
 
     if (options.port !== undefined) {
       // 0 = OS-assigned. The ready message reports the real port, which is what
@@ -596,6 +564,7 @@ export class DesktopServer {
 
         settled = true;
         clearTimeout(timer);
+        this.#accessToken = message.accessToken;
         resolve(message.origin);
       });
 

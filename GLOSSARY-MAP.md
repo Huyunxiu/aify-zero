@@ -36,8 +36,8 @@ and the other contexts use the same word.
   `packages/db` does not depend on the protocol package: that column keeps the same literals,
   and its comment names the object that it aligns with.
 - **packages/agent ↔ packages/server**: the "authorization token" of MCP belongs to a
-  third-party server. The "access token" of the local API and the "login state" of the
-  browser are different things. Do not mix these words.
+  third-party server. The Access Token of the local API belongs to this machine, and every
+  device holds one. Do not mix these words.
 - **packages/server ↔ packages/agent**: the runner starts a run, and the run executes in a
   session. Turn, transcript, run, inbox, inbox item, outbox, delivery, runner, and paused all
   follow `packages/agent/GLOSSARY.md`. The inbox is the inbound side; do not mix it with the

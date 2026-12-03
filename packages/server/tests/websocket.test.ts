@@ -1,18 +1,19 @@
 /**
- * 应用通道的端到端验证。
+ * The application channel, end to end.
  *
- * 这里起一个真的 HTTP server，用真的 `ws` 客户端连上去——鉴权、升级、帧往
- * 返都在同一条路径上，没有任何替身。
+ * It starts a real HTTP server and connects a real `ws` client, so
+ * authentication, upgrade, and frame traffic all share one path with no double.
  */
 import type { Server } from "node:http";
 
 import { serve } from "@hono/node-server";
+import { WS_AUTH_SUBPROTOCOL } from "@workspace/shared/constants";
 import { frameText } from "@workspace/shared/ws-frame";
 import { describe, expect, test } from "vitest";
 import NodeWebSocket from "ws";
 
 import { attachWebSocket } from "../src/ws";
-import { authHeaders, TEST_API_TOKEN, testApp, testRuntime } from "./helpers";
+import { TEST_API_TOKEN, testApp, testRuntime } from "./helpers";
 
 interface TestServer {
   readonly origin: string;
@@ -34,10 +35,7 @@ const start = async (): Promise<TestServer> => {
   });
 
   const http = server as unknown as Server;
-  const closeWebSocket = attachWebSocket(http, {
-    runtime: testRuntime,
-    apiToken: () => TEST_API_TOKEN,
-  });
+  const closeWebSocket = attachWebSocket(http, { runtime: testRuntime });
 
   return {
     origin: `http://127.0.0.1:${String(port)}`,
@@ -58,17 +56,23 @@ const start = async (): Promise<TestServer> => {
   };
 };
 
-/** 升级一条连接；不带令牌时就是一次裸升级。 */
+/**
+ * Upgrade one connection.
+ *
+ * A token rides as the Access Token subprotocol, the only carrier a browser
+ * offers. No token means a bare upgrade.
+ */
 const connect = (
   origin: string,
   path: string,
-  authorization?: string
+  token?: string
 ): Promise<NodeWebSocket> =>
   new Promise((resolve, reject) => {
-    const websocket = new NodeWebSocket(
-      `${origin.replace("http", "ws")}${path}`,
-      { headers: authorization === undefined ? {} : { authorization } }
-    );
+    const url = `${origin.replace("http", "ws")}${path}`;
+    const websocket =
+      token === undefined
+        ? new NodeWebSocket(url)
+        : new NodeWebSocket(url, [WS_AUTH_SUBPROTOCOL, token]);
 
     websocket.once("open", () => {
       resolve(websocket);
@@ -102,11 +106,7 @@ describe("websocket channel", () => {
     const { origin, stop } = await start();
 
     try {
-      const websocket = await connect(
-        origin,
-        "/api/ws",
-        authHeaders.authorization
-      );
+      const websocket = await connect(origin, "/api/ws", TEST_API_TOKEN);
 
       websocket.send(JSON.stringify({ type: "hello" }));
 
@@ -124,11 +124,7 @@ describe("websocket channel", () => {
     const { origin, stop } = await start();
 
     try {
-      const websocket = await connect(
-        origin,
-        "/api/ws",
-        authHeaders.authorization
-      );
+      const websocket = await connect(origin, "/api/ws", TEST_API_TOKEN);
 
       websocket.send(JSON.stringify({ type: "nope" }));
 
@@ -146,11 +142,7 @@ describe("websocket channel", () => {
     const { origin, stop } = await start();
 
     try {
-      const websocket = await connect(
-        origin,
-        "/api/ws",
-        authHeaders.authorization
-      );
+      const websocket = await connect(origin, "/api/ws", TEST_API_TOKEN);
       const closed = nextClose(websocket);
 
       websocket.send("not json");
@@ -171,12 +163,25 @@ describe("websocket channel", () => {
     }
   });
 
+  test("accepts a token carried as a subprotocol", async () => {
+    const { origin, stop } = await start();
+
+    try {
+      const websocket = await connect(origin, "/api/ws", TEST_API_TOKEN);
+      // The browser aborts the handshake unless the server echoes one of the
+      // offered protocols, so the echo is part of the contract.
+      expect(websocket.protocol).toBe(WS_AUTH_SUBPROTOCOL);
+      websocket.close();
+    } finally {
+      await stop();
+    }
+  });
+
   test("refuses a token carried in the query string", async () => {
     const { origin, stop } = await start();
 
     try {
-      // 凭据只认 `Authorization` 头：地址会进日志和历史记录，不能拿它带令牌。
-      // 桌面壳的做法是在升级请求发出前注入这个头。
+      // The address reaches logs and history, so it never carries a credential.
       await expect(
         connect(origin, `/api/ws?token=${TEST_API_TOKEN}`)
       ).rejects.toThrow(/401/);
@@ -185,12 +190,12 @@ describe("websocket channel", () => {
     }
   });
 
-  test("refuses a wrong token", async () => {
+  test("refuses a token that was never minted", async () => {
     const { origin, stop } = await start();
 
     try {
       await expect(
-        connect(origin, "/api/ws", "Bearer not-the-token")
+        connect(origin, "/api/ws", "not-the-token-not-the-token")
       ).rejects.toThrow(/401/);
     } finally {
       await stop();
@@ -202,11 +207,11 @@ describe("websocket channel", () => {
 
     try {
       await expect(
-        connect(origin, "/api/unknown", authHeaders.authorization)
+        connect(origin, "/api/unknown", TEST_API_TOKEN)
       ).rejects.toThrow(/404/);
-      // RPC 走 HTTP，不在这条通道上。
+      // RPC runs over HTTP, not on this channel.
       await expect(
-        connect(origin, "/api/rpc/ws", authHeaders.authorization)
+        connect(origin, "/api/rpc/ws", TEST_API_TOKEN)
       ).rejects.toThrow(/404/);
     } finally {
       await stop();

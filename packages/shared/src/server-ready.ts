@@ -9,6 +9,14 @@
  * 也就没有这条消息；那里的消费者是人，看的是打印出来的监听行。
  */
 export interface ServerReadyMessage {
+  /**
+   * The Access Token this run minted, when it minted one.
+   *
+   * A fresh install has no credential, and the desktop has no terminal to read
+   * one from, so the first token rides along with the address. Later runs mint
+   * none and this stays absent.
+   */
+  readonly accessToken?: string;
   /** 实际监听地址，例如 `http://127.0.0.1:54321`。 */
   readonly origin: string;
   readonly type: typeof SERVER_READY_TYPE;
@@ -29,8 +37,10 @@ interface ParentPort {
  * @returns 可以交给 `parentPort.postMessage` 的值。
  */
 export const createServerReadyMessage = (
-  origin: string
+  origin: string,
+  accessToken?: string
 ): ServerReadyMessage => ({
+  ...(accessToken === undefined ? {} : { accessToken }),
   origin,
   type: SERVER_READY_TYPE,
 });
@@ -43,12 +53,15 @@ export const createServerReadyMessage = (
  *
  * @param origin - 实际监听地址。
  */
-export const postServerReadyMessage = (origin: string): void => {
+export const postServerReadyMessage = (
+  origin: string,
+  accessToken?: string
+): void => {
   const host = process as unknown as { parentPort?: ParentPort };
 
   // `parentPort.postMessage` 不是 `window.postMessage`：没有 targetOrigin。
   // oxlint-disable-next-line unicorn/require-post-message-target-origin
-  host.parentPort?.postMessage(createServerReadyMessage(origin));
+  host.parentPort?.postMessage(createServerReadyMessage(origin, accessToken));
 };
 
 /**
@@ -64,13 +77,19 @@ export const isServerReadyMessage = (
     return false;
   }
 
-  const candidate = value as { origin?: unknown; type?: unknown };
+  const candidate = value as {
+    accessToken?: unknown;
+    origin?: unknown;
+    type?: unknown;
+  };
 
   // 空 origin 在这里就挡掉：放过去只会在 `normalizeServerOrigin` 里更晚地
   // 报一个更难读的错。
   return (
     candidate.type === SERVER_READY_TYPE &&
     typeof candidate.origin === "string" &&
-    candidate.origin !== ""
+    candidate.origin !== "" &&
+    (candidate.accessToken === undefined ||
+      typeof candidate.accessToken === "string")
   );
 };

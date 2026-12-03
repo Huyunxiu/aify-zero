@@ -3,13 +3,15 @@ import type { AgentAssistantStep, AgentTurn } from "@workspace/agent-client";
 import { unrecordedRequestOf } from "@workspace/agent-client";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
-import { authHeaders, createTestServer } from "./helpers";
+import { createTestServer } from "./helpers";
 import type { TestServer } from "./helpers";
 import {
   assistantStep,
   assistantTurn,
   userTurn,
 } from "./helpers/compaction-fixtures";
+
+let authHeaders: { readonly authorization: string };
 
 let server: TestServer;
 const SESSION_ID = "s-long";
@@ -165,6 +167,7 @@ async function seedLongSession(): Promise<void> {
 describe("session transcript and step pagination endpoints", () => {
   beforeAll(async () => {
     server = await createTestServer("aify-transcript-api-");
+    ({ authHeaders } = server);
     await seedLongSession();
   });
 

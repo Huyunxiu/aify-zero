@@ -3,6 +3,7 @@ import type { RouterClient } from "@orpc/server";
 import { t } from "../i18n";
 import { publicProcedure } from "../index";
 import type { ServerRuntime } from "../runtime";
+import { createAuthRouter } from "./auth/auth.router";
 import { createBotRouter } from "./bot/bot.router";
 import { createMcpRouter } from "./mcp/mcp.router";
 import { createOutboxRouter } from "./outbox/outbox.router";
@@ -18,6 +19,7 @@ import { createWorkspaceRouter } from "./workspace/workspace.router";
 /** Assemble the full oRPC router tree bound to one server runtime instance. */
 export function createAppRouter(runtime: ServerRuntime) {
   return {
+    auth: createAuthRouter(runtime),
     bot: createBotRouter(runtime),
     mcp: createMcpRouter(runtime),
     outbox: createOutboxRouter(runtime),

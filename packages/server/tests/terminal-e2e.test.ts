@@ -8,13 +8,14 @@
 import type { Server } from "node:http";
 
 import { serve } from "@hono/node-server";
+import { WS_AUTH_SUBPROTOCOL } from "@workspace/shared/constants";
 import { encodeTerminalInput } from "@workspace/shared/terminal-protocol";
 import { describe, expect, test } from "vitest";
 import NodeWebSocket from "ws";
 
 import { spawnShellPty } from "../src/terminal/pty";
 import { attachWebSocket } from "../src/ws";
-import { authHeaders, TEST_API_TOKEN, testApp, testRuntime } from "./helpers";
+import { TEST_API_TOKEN, testApp, testRuntime } from "./helpers";
 
 const isPtyUnavailable = (error: unknown): boolean =>
   error instanceof Error &&
@@ -67,7 +68,6 @@ describe.skipIf(process.platform === "win32")("terminal real shell", () => {
     const http = server as unknown as Server;
     const closeWebSocket = attachWebSocket(http, {
       runtime: testRuntime,
-      apiToken: () => TEST_API_TOKEN,
       terminal: {
         resolveCwd: () => Promise.resolve(process.cwd()),
         spawn: (options) =>
@@ -81,12 +81,8 @@ describe.skipIf(process.platform === "win32")("terminal real shell", () => {
 
     const socket = new NodeWebSocket(
       `ws://127.0.0.1:${String(port)}/api/terminal?sessionId=e2e&cols=80&rows=24`,
-      {
-        headers: {
-          authorization: authHeaders.authorization,
-          origin: "http://127.0.0.1:3000",
-        },
-      }
+      [WS_AUTH_SUBPROTOCOL, TEST_API_TOKEN],
+      { headers: { origin: "http://127.0.0.1:3000" } }
     );
 
     try {

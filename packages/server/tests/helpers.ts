@@ -7,7 +7,7 @@ import { RPCLink } from "@orpc/client/fetch";
 import type { McpConnectionHandle, McpServerConfig } from "@workspace/agent";
 import { closeDb, createDb, migrateDb } from "@workspace/db";
 import type { Database } from "@workspace/db";
-import type { AuthEnv } from "@workspace/shared/auth-session";
+import type { EnvTable } from "@workspace/shared/web-origin";
 import type { Hono } from "hono";
 
 import { createApp } from "../src/app";
@@ -16,32 +16,7 @@ import type { AppRouterClient } from "../src/routers/index";
 import { createServerRuntime } from "../src/runtime";
 import type { ServerRuntime } from "../src/runtime";
 
-export const TEST_API_TOKEN = "test-api-token";
-
-export const authHeaders = {
-  authorization: `Bearer ${TEST_API_TOKEN}`,
-} as const;
-
-const noopDb = createDb({ url: ":memory:" });
-
-/**
- * Lightweight in-memory runtime for HTTP/WebSocket tests that never hit SQLite.
- */
-export const testRuntime: ServerRuntime = createServerRuntime({
-  db: noopDb,
-  dataDir: path.join(tmpdir(), "aify-test-noop"),
-});
-
-/**
- * Lightweight test app with fixed Access Token and disabled static web hosting.
- */
-export const testApp = createApp({
-  runtime: testRuntime,
-  apiToken: () => TEST_API_TOKEN,
-  env: {},
-  webRoot: null,
-});
-
+/** A migrated database, a runtime, and one Access Token to drive both. */
 export interface TestServer {
   readonly dir: string;
   readonly dataDir: string;
@@ -49,13 +24,16 @@ export interface TestServer {
   readonly runtime: ServerRuntime;
   readonly app: Hono<HonoEnv>;
   readonly client: AppRouterClient;
+  /** The clear token minted for this server. */
+  readonly token: string;
+  /** The header that presents {@link token}. */
+  readonly authHeaders: { readonly authorization: string };
   close(): Promise<void>;
 }
 
 export interface CreateTestServerOptions {
   readonly dataDir?: string;
-  readonly env?: AuthEnv;
-  readonly trustedOrigins?: ReadonlySet<string>;
+  readonly env?: EnvTable;
   /** Opens one MCP connection; tests pass a fake transport. */
   readonly createMcpConnection?: (
     server: McpServerConfig
@@ -65,6 +43,9 @@ export interface CreateTestServerOptions {
 /**
  * Create an isolated, migrated database, ServerRuntime, Hono app, and oRPC client
  * rooted in a fresh temporary directory.
+ *
+ * It mints one Access Token, so the tests exercise the same credential path a real
+ * device does. Nothing is stubbed on the authentication side.
  */
 export async function createTestServer(
   prefix: string,
@@ -78,14 +59,15 @@ export async function createTestServer(
   const runtime = createServerRuntime({
     db,
     dataDir,
+    ...(options.env === undefined ? {} : { env: { ...options.env } }),
     ...(options.createMcpConnection === undefined
       ? {}
       : { createMcpConnection: options.createMcpConnection }),
   });
+  const { token } = await runtime.auth.mintAccessToken("test-server");
+  const authHeaders = { authorization: `Bearer ${token}` };
   const app = createApp({
     runtime,
-    apiToken: () => TEST_API_TOKEN,
-    trustedOrigins: options.trustedOrigins,
     env: options.env ?? {},
     webRoot: null,
   });
@@ -98,16 +80,26 @@ export async function createTestServer(
   );
 
   return {
-    dir,
-    dataDir,
-    db,
-    runtime,
     app,
+    authHeaders,
     client,
     close: async () => {
       await runtime.stop();
       closeDb(db);
       rmSync(dir, { recursive: true, force: true });
     },
+    dataDir,
+    db,
+    dir,
+    runtime,
+    token,
   };
 }
+
+/** One shared server for the tests that only need a working credential. */
+const shared = await createTestServer("aify-shared-");
+
+export const testRuntime: ServerRuntime = shared.runtime;
+export const testApp: Hono<HonoEnv> = shared.app;
+export const TEST_API_TOKEN: string = shared.token;
+export const { authHeaders } = shared;
