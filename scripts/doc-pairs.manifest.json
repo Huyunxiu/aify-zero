@@ -26,7 +26,6 @@
     "docs/adr/0022-session-delete-is-soft.md",
     "docs/plans/fake-provider.md",
     "docs/plans/tool-catalog.md",
-    "docs/development/desktop-and-api.md",
     "docs/development/packaging.md",
     "docs/testing/fake-provider.md",
     "packages/agent-client/README.md",

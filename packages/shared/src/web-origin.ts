@@ -9,7 +9,11 @@
  * Nothing here reads a database or a file, so a browser bundle can import it.
  */
 import { formatOrigin } from "./api-endpoint";
-import { DEFAULT_WEB_PORT, WEB_PORT_ENV } from "./constants";
+import {
+  DEFAULT_WEB_PORT,
+  SIGN_IN_TOKEN_PARAM,
+  WEB_PORT_ENV,
+} from "./constants";
 
 /** The origin a device reaches from outside, for example `https://aify.example.com`. */
 export const PUBLIC_ORIGIN_ENV = "AIFY_PUBLIC_ORIGIN";
@@ -96,3 +100,23 @@ export function resolveDevWebOrigin(env: EnvTable = process.env): string {
     Number.isInteger(port) && port > 0 ? port : DEFAULT_WEB_PORT
   );
 }
+
+/**
+ * Build the address that signs one device in.
+ *
+ * The server prints it and the settings screen shows it, so both spell it here.
+ *
+ * @param options - The web origin, and the Access Token to carry.
+ */
+export const buildSignInUrl = ({
+  webOrigin,
+  token,
+}: {
+  readonly webOrigin: string;
+  readonly token: string;
+}): string => {
+  const url = new URL("/", webOrigin);
+  url.searchParams.set(SIGN_IN_TOKEN_PARAM, token);
+
+  return url.href;
+};

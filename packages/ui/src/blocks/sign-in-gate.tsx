@@ -33,8 +33,8 @@ const MAX_ATTEMPTS = 20;
 /**
  * Ask the server whether a token works.
  *
- * `/health` answers without a credential, but a request that carries a revoked
- * token is still refused, which is exactly the question here.
+ * The probe must be an authenticated route: `/health` answers a liveness question
+ * and never looks at the credential, so a revoked token would pass it.
  *
  * @param token - The token to present.
  * @returns `true` when it is good, `false` when it is refused, `undefined` when the
@@ -44,9 +44,14 @@ const probe = async (token: string): Promise<boolean | undefined> => {
   let response: Response;
 
   try {
-    response = await fetch(new URL("health", document.baseURI), {
+    response = await fetch(new URL("api/rpc/lang", document.baseURI), {
+      body: "{}",
       cache: "no-store",
-      headers: { authorization: `Bearer ${token}` },
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      method: "POST",
     });
   } catch {
     return undefined;

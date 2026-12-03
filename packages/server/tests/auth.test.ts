@@ -87,7 +87,7 @@ describe("access token auth", () => {
   });
 });
 
-describe("device tokens", () => {
+describe("Access Tokens", () => {
   test("names the device the request came from", async () => {
     const server = await createTestServer("aify-auth-whoami-");
 

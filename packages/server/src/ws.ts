@@ -72,13 +72,6 @@ type UpgradeAuth =
   | { readonly ok: false; readonly status: 401 };
 
 /**
- * 把 Node 的请求头转成 fetch 的 `Headers`。
- *
- * `resolveAuth` 只认 `Headers`——HTTP 和升级两条路必须走同一个判断。
- *
- * @param request - 升级请求。
- */
-/**
  * Read the Access Token the client offered as a subprotocol.
  *
  * The client sends `Sec-WebSocket-Protocol: bearer, <token>`. Only the `bearer`

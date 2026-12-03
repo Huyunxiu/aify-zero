@@ -1,7 +1,7 @@
-import type { Server } from "node:http";
 /**
  * HTTP entrypoint: bind the Hono app and WebSocket channels to a listening port.
  */
+import type { Server } from "node:http";
 import os from "node:os";
 
 import { serve } from "@hono/node-server";
@@ -19,6 +19,7 @@ import {
 import { logger } from "@workspace/shared/logger";
 import { postServerReadyMessage } from "@workspace/shared/server-ready";
 import {
+  buildSignInUrl,
   PUBLIC_ORIGIN_ENV,
   resolvePublicOrigin,
 } from "@workspace/shared/web-origin";
@@ -26,7 +27,7 @@ import type { EnvTable } from "@workspace/shared/web-origin";
 
 import { createApp } from "./app";
 import { resolveDataDir } from "./config";
-import { buildSignInUrl, resolveWebAppOrigin } from "./login-link";
+import { resolveWebAppOrigin } from "./login-link";
 import { createServerRuntime } from "./runtime";
 import type { ServerRuntime } from "./runtime";
 import { attachWebSocket } from "./ws";
@@ -71,7 +72,7 @@ export interface ServerHandle {
   /**
    * The Access Token this run minted, when it minted one.
    *
-   * `undefined` means the instance already had device tokens, so startup adds none.
+   * `undefined` means the instance already had Access Tokens, so startup adds none.
    */
   readonly accessToken: string | undefined;
   /** The address that signs a device in with {@link accessToken}, when minted. */
@@ -102,7 +103,7 @@ const NEW_ACCESS_TOKEN_ENV = "AIFY_NEW_ACCESS_TOKEN";
  *
  * @param runtime - The runtime that owns the identity service.
  * @param env - The environment table.
- * @param force - Mint even when device tokens already exist.
+ * @param force - Mint even when Access Tokens already exist.
  * @returns The clear token, or `undefined` when this run mints none.
  */
 const mintStartupAccessToken = async (
@@ -207,7 +208,7 @@ export async function startServer(
     );
 
     // A fresh install has no credential at all, so the first run mints one and
-    // prints it. A run that already has device tokens mints none.
+    // prints it. A run that already has Access Tokens mints none.
     const accessToken = await mintStartupAccessToken(
       runtime,
       env,
@@ -306,7 +307,7 @@ export async function runServerProcess(): Promise<void> {
 
     process.stdout.write(
       signInUrl === undefined
-        ? "[auth] this install already has device tokens; mint another from settings\n"
+        ? "[auth] this install already has Access Tokens; mint another from settings\n"
         : `[auth] sign in: ${signInUrl}\n`
     );
   } catch (error) {

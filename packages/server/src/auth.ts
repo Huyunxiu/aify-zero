@@ -38,7 +38,7 @@ export const AUTH_SECRET_ENV = "AIFY_AUTH_SECRET";
 /** File under the data directory that holds the signing secret. */
 export const AUTH_SECRET_FILE = "auth-secret";
 
-/** The one Operator. A device token always resolves to this subject. */
+/** The one Operator. An Access Token always resolves to this subject. */
 export const OPERATOR_ID = "operator";
 
 /**
@@ -53,7 +53,8 @@ const OPERATOR_NAME = "Operator";
 
 const SECRET_BYTES = 32;
 
-const KEY_NAME_MAX_LENGTH = 60;
+/** The longest Access Token name the settings screen accepts. */
+export const ACCESS_TOKEN_NAME_MAX_LENGTH = 60;
 
 /** One credential that proves a request comes from the Operator. */
 export interface AuthIdentity {
@@ -63,7 +64,7 @@ export interface AuthIdentity {
   readonly userId: string;
 }
 
-/** What the settings screen shows for one device token. */
+/** What the settings screen shows for one Access Token. */
 export interface AccessTokenSummary {
   readonly createdAt: Date;
   readonly id: string;
@@ -94,19 +95,19 @@ export interface AuthService {
   resolve(headers: Headers): Promise<AuthIdentity | undefined>;
   /** Create the Operator row when it is absent and return its id. */
   ensureOperator(): Promise<string>;
-  /** Mint one device token. When the table is empty this is the bootstrap one. */
+  /** Mint one Access Token. When the table is empty this is the bootstrap one. */
   mintAccessToken(name: string): Promise<MintedAccessToken>;
-  /** List device tokens, oldest first. */
+  /** List Access Tokens, oldest first. */
   listAccessTokens(): Promise<AccessTokenSummary[]>;
-  /** Revoke one device token. Revocation applies to the next request. */
+  /** Revoke one Access Token. Revocation applies to the next request. */
   revokeAccessToken(id: string): Promise<void>;
-  /** True when any device token exists; the caller decides whether to mint. */
+  /** True when any Access Token exists; the caller decides whether to mint. */
   hasAccessTokens(): Promise<boolean>;
   /**
    * Resolve the signing secret, creating the file when needed.
    *
    * Call it once during startup. The secret signs what Better Auth signs; it does
-   * not key the stored token hash, so replacing it leaves every device token
+   * not key the stored token hash, so replacing it leaves every Access Token
    * working.
    */
   ready(): Promise<void>;
@@ -221,7 +222,7 @@ const createInstance = (db: Database, secret: string) =>
         references: "user",
         // Nobody reads metadata: the token IS the identity here.
         enableMetadata: false,
-        // A device token never expires. The owner revokes it instead.
+        // An Access Token never expires. The owner revokes it instead.
         keyExpiration: { defaultExpiresIn: null },
         // Counting every request would write to SQLite on every call.
         rateLimit: { enabled: false },
@@ -334,7 +335,7 @@ export const createAuthService = ({
     async mintAccessToken(name) {
       const auth = await authOf();
       const userId = await ensureOperator();
-      const label = name.trim().slice(0, KEY_NAME_MAX_LENGTH);
+      const label = name.trim().slice(0, ACCESS_TOKEN_NAME_MAX_LENGTH);
       const created = await auth.api.createApiKey({
         body: { name: label === "" ? "device" : label, userId },
       });

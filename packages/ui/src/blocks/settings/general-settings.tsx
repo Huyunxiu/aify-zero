@@ -1,4 +1,4 @@
-import { SIGN_IN_TOKEN_PARAM } from "@workspace/shared/constants";
+import { buildSignInUrl } from "@workspace/shared/web-origin";
 import { useLang } from "@workspace/ui/blocks/lang-provider";
 import { Button } from "@workspace/ui/components/button";
 import { Input } from "@workspace/ui/components/input";
@@ -53,10 +53,9 @@ export function GeneralSettings() {
 
     try {
       const minted = await client.auth.mintToken({ name: "device" });
-      const url = new URL("/", document.baseURI);
+      const webOrigin = new URL("/", document.baseURI).origin;
 
-      url.searchParams.set(SIGN_IN_TOKEN_PARAM, minted.token);
-      setLink(url.href);
+      setLink(buildSignInUrl({ token: minted.token, webOrigin }));
     } catch {
       toastManager.add({ title: t("requestFailed"), type: "error" });
     } finally {

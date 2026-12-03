@@ -6,7 +6,6 @@
  * and removes the parameter from the address bar. That token is the same one the
  * device then sends on every request, so one open is the whole sign-in.
  */
-import { SIGN_IN_TOKEN_PARAM } from "@workspace/shared/constants";
 import {
   resolveDevWebOrigin,
   resolvePublicOrigin,
@@ -67,22 +66,4 @@ export const resolveWebAppOrigin = async (
   const devOrigin = resolveDevWebOrigin(env);
 
   return (await hasDevServer(devOrigin)) ? devOrigin : apiOrigin;
-};
-
-/**
- * Build the address that signs one device in.
- *
- * @param options - The web origin, and the token to carry.
- */
-export const buildSignInUrl = ({
-  webOrigin,
-  token,
-}: {
-  readonly webOrigin: string;
-  readonly token: string;
-}): string => {
-  const url = new URL("/", webOrigin);
-  url.searchParams.set(SIGN_IN_TOKEN_PARAM, token);
-
-  return url.href;
 };

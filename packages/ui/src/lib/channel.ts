@@ -1,4 +1,3 @@
-import { WS_AUTH_SUBPROTOCOL } from "@workspace/shared/constants";
 /**
  * 应用通道的客户端。
  *
@@ -9,6 +8,7 @@ import { WS_AUTH_SUBPROTOCOL } from "@workspace/shared/constants";
  * 连接用 partysocket 的重连 WebSocket：断线后它自己按退避重连，`open` 会再
  * 来一次，所以握手写在 `open` 监听里，每次重连都会重新握手。
  */
+import { WS_AUTH_SUBPROTOCOL } from "@workspace/shared/constants";
 import {
   encodeChannelMessage,
   HELLO_MESSAGE_TYPE,

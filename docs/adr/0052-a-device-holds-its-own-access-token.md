@@ -28,10 +28,9 @@ device, no cookie. This supersedes ADR-0005.
 - **The desktop shell is a device.** It subscribes to the outbox while the window is hidden, so it
   holds its own token in the Electron user data directory. The main process adds no credential when
   it forwards `aify-app://` requests: the renderer sends its own header.
-- **The signing secret is a file, not a keychain.** A missing secret next to existing tokens stops
-  startup instead of minting a new one, because a new secret invalidates every device at once and
-  looks like a sudden 401 everywhere. There is no rotation: an attacker who can read the file can
-  read the database too.
+- **The signing secret is a file, not a keychain.** It signs what Better Auth signs; it does not key
+  the stored token hash, so replacing it leaves every Access Token working. There is no rotation: an
+  attacker who can read the file can read the database too.
 - **`/health` is public.** The shell probes an origin before it attaches, and it has no token for a
   server it did not start.
 
@@ -58,6 +57,8 @@ device, no cookie. This supersedes ADR-0005.
   rich-text renderers rather than the app itself.
 - A revoked token stops working on the next request, but nothing pushes the client a reason. The page
   reads 401 and asks for a new link.
+- A new signing secret does not invalidate existing tokens, because Better Auth hashes a token with a
+  plain SHA-256 and never with the secret. The secret only matters if a cookie session is added back.
 - `enableSessionForAPIKeys` treats the long-lived token as the identity. That is right for one
   Operator on one machine: anyone who can read this machine's files can read the database anyway.
   It stops being right the moment a second Operator appears, and then the token must be exchanged

@@ -1,10 +1,11 @@
 import { z } from "zod";
 
+import { ACCESS_TOKEN_NAME_MAX_LENGTH } from "../../auth";
 import { publicProcedure } from "../../index";
 import type { ServerRuntime } from "../../runtime";
 
 const mintSchema = z.object({
-  name: z.string().trim().max(60),
+  name: z.string().trim().max(ACCESS_TOKEN_NAME_MAX_LENGTH),
 });
 
 const revokeSchema = z.object({
@@ -28,7 +29,7 @@ export function createAuthRouter(runtime: ServerRuntime) {
       userId: context.auth.userId,
     }));
 
-  /** Every device token, oldest first. The clear token is never returned here. */
+  /** Every Access Token, oldest first. The clear token is never returned here. */
   const listTokens = publicProcedure
     .route({ method: "GET", path: "/auth/tokens" })
     .handler(async ({ context }) => ({
@@ -37,7 +38,7 @@ export function createAuthRouter(runtime: ServerRuntime) {
     }));
 
   /**
-   * Mint one device token.
+   * Mint one Access Token.
    *
    * The clear value appears in this response and nowhere else: the row stores a
    * hash. The caller must show it once and let the user copy it or scan it.
@@ -49,7 +50,7 @@ export function createAuthRouter(runtime: ServerRuntime) {
       async ({ input }) => await runtime.auth.mintAccessToken(input.name)
     );
 
-  /** Revoke one device token. The next request from that device answers 401. */
+  /** Revoke one Access Token. The next request from that device answers 401. */
   const revokeToken = publicProcedure
     .route({ method: "POST", path: "/auth/tokens/revoke" })
     .input(revokeSchema)

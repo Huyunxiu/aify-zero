@@ -639,7 +639,7 @@ export type McpCredentialInsertModel = InferInsertModel<
  * The Operator: the one person who uses this machine.
  *
  * Better Auth owns the columns; the table keeps the name this repository already
- * used. There is one row and its id is the literal `operator`, so a device token
+ * used. There is one row and its id is the literal `operator`, so a Access Token
  * always resolves to the same subject. `email` is a placeholder, not a mailbox:
  * Better Auth requires one and this product has no password or mail flow.
  */
