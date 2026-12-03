@@ -15,6 +15,7 @@ import {
 import {
   DEFAULT_API_HOST,
   DEFAULT_API_PORT,
+  NEW_ACCESS_TOKEN_ENV,
 } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
 import { postServerReadyMessage } from "@workspace/shared/server-ready";
@@ -91,9 +92,6 @@ export function resolveListenAddress(): ListenAddress {
 
   return { host, port };
 }
-
-/** Asking for a fresh token is how a lost device gets replaced. */
-const NEW_ACCESS_TOKEN_ENV = "AIFY_NEW_ACCESS_TOKEN";
 
 /**
  * Mint the Access Token a fresh install needs.

@@ -29,6 +29,7 @@ import { resolveRendererToken } from "./renderer-token";
 import { DesktopServer } from "./server-manager";
 import { isLoopbackOrigin, normalizeServerOrigin } from "./server-origin";
 import { readShellToken, rememberShellToken } from "./shell-token";
+import { startupTokenEnvironment } from "./startup-token";
 import { createTray, updateTrayMenu } from "./tray";
 import type { TrayActions } from "./tray";
 
@@ -130,6 +131,10 @@ const server = new DesktopServer({
 const serverEnvironment = (): NodeJS.ProcessEnv => {
   const env: NodeJS.ProcessEnv = {
     ...process.env,
+    // A shell with no token of its own is the device that needs one: without this
+    // request the server mints nothing, so the window has no credential to
+    // present and the outbox upgrade answers 401.
+    ...startupTokenEnvironment(readShellToken()),
     AIFY_MIGRATIONS_DIR: migrationsDirectory,
   };
 

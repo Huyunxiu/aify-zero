@@ -129,6 +129,14 @@ export const WEB_PORT_ENV = "AIFY_WEB_PORT";
 export const SIGN_IN_TOKEN_PARAM = "token";
 
 /**
+ * The environment variable that asks the API server to mint an Access Token.
+ *
+ * The server mints one only while its database holds none, so this is how a
+ * device that lost its token asks for another.
+ */
+export const NEW_ACCESS_TOKEN_ENV = "AIFY_NEW_ACCESS_TOKEN";
+
+/**
  * The WebSocket subprotocol that carries an Access Token.
  *
  * A browser cannot set a header on a WebSocket upgrade, so the token travels as a

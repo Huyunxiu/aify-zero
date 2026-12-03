@@ -75,8 +75,14 @@ On the first run the database holds no token, so the server mints one and prints
 The page stores the token from the address in `localStorage` and removes it from the address bar;
 later requests carry the header themselves. To sign another device in, press "New link" in
 **Settings → General** on a device that is already signed in, and open that address on the other
-device. A token never expires on its own and can only be revoked. `AIFY_NEW_ACCESS_TOKEN=1` mints
-another one on the next start, which is how a lost token is replaced.
+device. A token never expires on its own and can only be revoked. `AIFY_NEW_ACCESS_TOKEN=1` makes
+the next start mint one too, which is how a lost token is replaced.
+
+The desktop shell takes care of itself. The server mints a token only while its database holds none,
+so a shell that lost its copy — a new profile, a deleted file — would have nothing to present: the
+window shows the sign-in wall and the outbox answers 401. A shell with no token therefore asks for
+one at startup, because it runs on the same machine and can read the same database. A browser or a
+phone has no such standing and still needs a sign-in link.
 
 The server stores only the SHA-256 of a token. The signing secret is at `~/.aify-zero/auth-secret`
 (`0600`) and `AIFY_AUTH_SECRET` overrides it. The secret signs what Better Auth signs; it does not
