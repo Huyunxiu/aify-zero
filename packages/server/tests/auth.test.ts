@@ -1,22 +1,23 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { describe, expect, test } from "vitest";
+import type { Hono } from "hono";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { AUTH_SECRET_FILE, createAuthService } from "../src/auth";
-import {
-  authHeaders,
-  createTestServer,
-  TEST_API_TOKEN,
-  testApp,
-} from "./helpers";
+import type { HonoEnv } from "../src/hono-env";
+import { createTestServer } from "./helpers";
+import type { TestServer } from "./helpers";
 
 /** One protected route, so the answer is about the credential and nothing else. */
-const probe = (
-  app: { request: typeof testApp.request },
-  headers: Record<string, string>
-) =>
+const probe = (app: Hono<HonoEnv>, headers: Record<string, string> = {}) =>
   app.request("/api/rpc/lang", {
     body: "{}",
     headers: { "content-type": "application/json", ...headers },
@@ -24,25 +25,31 @@ const probe = (
   });
 
 /** Status of one authenticated call on an arbitrary test server. */
-const fetchProbe = async (
-  server: { readonly app: typeof testApp },
-  headers: Record<string, string>
+const statusOf = async (
+  server: TestServer,
+  headers: Record<string, string> = {}
 ): Promise<number> => {
   const response = await probe(server.app, headers);
 
   return response.status;
 };
 
-const protectedProbe = (headers?: Record<string, string>) =>
-  testApp.request("/api/rpc/lang", {
-    body: "{}",
-    headers: { "content-type": "application/json", ...headers },
-    method: "POST",
+const secretPathOf = (dataDir: string): string =>
+  path.join(dataDir, AUTH_SECRET_FILE);
+
+/** One server for the cases that only need a working credential. */
+let server: TestServer;
+
+describe("Access Token auth", () => {
+  beforeAll(async () => {
+    server = await createTestServer("aify-auth-");
   });
 
-describe("access token auth", () => {
+  afterAll(async () => {
+    await server.close();
+  });
   test("rejects a request without a token", async () => {
-    const response = await protectedProbe();
+    const response = await probe(server.app);
 
     expect(response.status).toBe(401);
     expect(response.headers.get("www-authenticate")).toContain("Bearer");
@@ -52,15 +59,15 @@ describe("access token auth", () => {
   });
 
   test("rejects a token that was never minted", async () => {
-    const response = await protectedProbe({
-      authorization: `Bearer ${TEST_API_TOKEN}-wrong`,
+    const response = await probe(server.app, {
+      authorization: `Bearer ${server.token}-wrong`,
     });
 
     expect(response.status).toBe(401);
   });
 
   test("accepts a minted token", async () => {
-    const response = await protectedProbe(authHeaders);
+    const response = await probe(server.app, server.authHeaders);
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({
@@ -71,112 +78,140 @@ describe("access token auth", () => {
   test("answers a health probe without a credential", async () => {
     // The desktop shell probes an origin before it attaches, and it has no token
     // for a server it did not start.
-    const response = await testApp.request("/health");
+    const response = await server.app.request("/health");
 
     expect(response.status).toBe(200);
   });
 
-  test("protects RPC routes too", async () => {
-    const response = await testApp.request("/api/rpc/lang", {
-      body: "{}",
-      headers: { "content-type": "application/json" },
-      method: "POST",
-    });
-
-    expect(response.status).toBe(401);
+  test("protects the token management routes too", async () => {
+    // These routes can mint and revoke, so none of them may answer a stranger.
+    await expect(
+      server.app.request("/api/rpc/auth/tokens", { method: "GET" })
+    ).resolves.toHaveProperty("status", 401);
+    await expect(
+      server.app.request("/api/rpc/auth/tokens", {
+        body: JSON.stringify({ name: "stranger" }),
+        headers: { "content-type": "application/json" },
+        method: "POST",
+      })
+    ).resolves.toHaveProperty("status", 401);
+    await expect(
+      server.app.request("/api/rpc/auth/tokens/revoke", {
+        body: JSON.stringify({ id: server.tokenId }),
+        headers: { "content-type": "application/json" },
+        method: "POST",
+      })
+    ).resolves.toHaveProperty("status", 401);
   });
 });
 
 describe("Access Tokens", () => {
   test("names the device the request came from", async () => {
-    const server = await createTestServer("aify-auth-whoami-");
+    const own = await createTestServer("aify-auth-whoami-");
 
     try {
-      const whoami = await server.client.auth.whoami();
+      const whoami = await own.client.auth.whoami();
 
-      const listed = await server.client.auth.listTokens();
+      const listed = await own.client.auth.listTokens();
 
-      expect(listed.currentTokenId).toBe(whoami.tokenId);
+      // Both sides must name the row the mint returned. Comparing the two
+      // answers to each other would hold even if both named the Operator.
+      expect(whoami.tokenId).toBe(own.tokenId);
+      expect(listed.currentTokenId).toBe(own.tokenId);
       expect(listed.tokens).toHaveLength(1);
+      expect(listed.tokens[0]?.id).toBe(own.tokenId);
       expect(listed.tokens[0]?.name).toBe("test-server");
     } finally {
-      await server.close();
+      await own.close();
     }
   });
 
   test("revoking one device leaves the other device working", async () => {
-    const server = await createTestServer("aify-auth-revoke-");
+    const own = await createTestServer("aify-auth-revoke-");
 
     try {
-      const laptop = await server.client.auth.mintToken({ name: "laptop" });
-      const phone = await server.client.auth.mintToken({ name: "phone" });
+      const laptop = await own.client.auth.mintToken({ name: "laptop" });
+      const phone = await own.client.auth.mintToken({ name: "phone" });
 
       const laptopHeaders = { authorization: `Bearer ${laptop.token}` };
       const phoneHeaders = { authorization: `Bearer ${phone.token}` };
 
-      const beforeRevoke = await server.client.auth.whoami();
-      expect(beforeRevoke.tokenId).toBeTruthy();
+      await expect(statusOf(own, laptopHeaders)).resolves.toBe(200);
 
-      await server.client.auth.revokeToken({ id: laptop.id });
+      await own.client.auth.revokeToken({ id: laptop.id });
 
-      const afterRevoke = await fetchProbe(server, laptopHeaders);
-      expect(afterRevoke).toBe(401);
-
-      const stillWorks = await fetchProbe(server, phoneHeaders);
-      expect(stillWorks).toBe(200);
+      await expect(statusOf(own, laptopHeaders)).resolves.toBe(401);
+      await expect(statusOf(own, phoneHeaders)).resolves.toBe(200);
     } finally {
-      await server.close();
+      await own.close();
     }
   });
 
   test("never returns the clear token from the list", async () => {
-    const server = await createTestServer("aify-auth-list-");
+    const own = await createTestServer("aify-auth-list-");
 
     try {
-      const minted = await server.client.auth.mintToken({ name: "phone" });
-      const listed = await server.client.auth.listTokens();
+      const minted = await own.client.auth.mintToken({ name: "phone" });
+      const listed = await own.client.auth.listTokens();
       const values = listed.tokens.map((token) => JSON.stringify(token));
 
       expect(values.some((value) => value.includes(minted.token))).toBeFalsy();
       expect(listed.tokens.map((token) => token.name)).toContain("phone");
     } finally {
-      await server.close();
+      await own.close();
     }
   });
 });
 
 describe("signing secret", () => {
-  test("creates the secret file once and reuses it", async () => {
-    const server = await createTestServer("aify-auth-secret-reuse-");
+  test("creates one secret file, readable only by its owner", async () => {
+    const own = await createTestServer("aify-auth-secret-file-");
 
     try {
-      const first = createAuthService({
-        dataDir: server.dataDir,
-        db: server.db,
-        env: {},
-      });
-      await first.ready();
+      const file = secretPathOf(own.dataDir);
 
-      // A second service on the same directory must accept the token the first
-      // one minted: the secret is the same one.
-      const second = createAuthService({
-        dataDir: server.dataDir,
-        db: server.db,
-        env: {},
-      });
+      // Minting a token is the first call that needs the secret.
+      expect(existsSync(file)).toBeTruthy();
 
-      const identity = await second.resolve(
-        new Headers({ authorization: `Bearer ${server.token}` })
-      );
+      const written = readFileSync(file, "utf-8").trim();
 
-      expect(identity?.userId).toBe("operator");
+      expect(written).not.toBe("");
+      expect(statSync(file).mode & 0o777).toBe(0o600);
     } finally {
-      await server.close();
+      await own.close();
     }
   });
 
-  test("an environment secret is used instead of the file", async () => {
-    const server = await createTestServer("aify-auth-secret-env-");
+  test("keeps the secret it already has", async () => {
+    const own = await createTestServer("aify-auth-secret-reuse-");
+
+    try {
+      const file = secretPathOf(own.dataDir);
+
+      const before = readFileSync(file, "utf-8");
+
+      // A restart reads the file; it must not replace it, or every token a
+      // previous run printed would belong to a secret nobody has.
+      const second = createAuthService({
+        dataDir: own.dataDir,
+        db: own.db,
+        env: {},
+      });
+
+      await second.ready();
+
+      expect(readFileSync(file, "utf-8")).toBe(before);
+
+      await expect(
+        second.resolve(new Headers({ authorization: `Bearer ${own.token}` }))
+      ).resolves.toMatchObject({ userId: "operator" });
+    } finally {
+      await own.close();
+    }
+  });
+
+  test("an environment secret replaces the file", async () => {
+    const own = await createTestServer("aify-auth-secret-env-");
 
     try {
       const fresh = mkdtempSync(path.join(tmpdir(), "aify-auth-env-"));
@@ -184,26 +219,24 @@ describe("signing secret", () => {
       try {
         const fromEnv = createAuthService({
           dataDir: fresh,
-          db: server.db,
+          db: own.db,
           env: { AIFY_AUTH_SECRET: "e".repeat(40) },
         });
 
         await fromEnv.ready();
 
         // The file is only written when the environment says nothing.
-        expect(existsSync(path.join(fresh, AUTH_SECRET_FILE))).toBeFalsy();
+        expect(existsSync(secretPathOf(fresh))).toBeFalsy();
 
         // The token still resolves: the stored hash never sees the secret.
         await expect(
-          fromEnv.resolve(
-            new Headers({ authorization: `Bearer ${server.token}` })
-          )
+          fromEnv.resolve(new Headers({ authorization: `Bearer ${own.token}` }))
         ).resolves.toMatchObject({ userId: "operator" });
       } finally {
         rmSync(fresh, { force: true, recursive: true });
       }
     } finally {
-      await server.close();
+      await own.close();
     }
   });
 });

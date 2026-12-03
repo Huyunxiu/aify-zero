@@ -26,6 +26,8 @@ export interface TestServer {
   readonly client: AppRouterClient;
   /** The clear token minted for this server. */
   readonly token: string;
+  /** The id of the row behind {@link token}; the device list marks it "this one". */
+  readonly tokenId: string;
   /** The header that presents {@link token}. */
   readonly authHeaders: { readonly authorization: string };
   close(): Promise<void>;
@@ -64,7 +66,8 @@ export async function createTestServer(
       ? {}
       : { createMcpConnection: options.createMcpConnection }),
   });
-  const { token } = await runtime.auth.mintAccessToken("test-server");
+  const { id: tokenId, token } =
+    await runtime.auth.mintAccessToken("test-server");
   const authHeaders = { authorization: `Bearer ${token}` };
   const app = createApp({
     runtime,
@@ -93,13 +96,6 @@ export async function createTestServer(
     dir,
     runtime,
     token,
+    tokenId,
   };
 }
-
-/** One shared server for the tests that only need a working credential. */
-const shared = await createTestServer("aify-shared-");
-
-export const testRuntime: ServerRuntime = shared.runtime;
-export const testApp: Hono<HonoEnv> = shared.app;
-export const TEST_API_TOKEN: string = shared.token;
-export const { authHeaders } = shared;

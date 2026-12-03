@@ -9,25 +9,29 @@ import type { Server } from "node:http";
 import { serve } from "@hono/node-server";
 import { WS_AUTH_SUBPROTOCOL } from "@workspace/shared/constants";
 import { frameText } from "@workspace/shared/ws-frame";
-import { describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import NodeWebSocket from "ws";
 
 import { attachWebSocket } from "../src/ws";
-import { TEST_API_TOKEN, testApp, testRuntime } from "./helpers";
+import { createTestServer } from "./helpers";
+import type { TestServer } from "./helpers";
 
-interface TestServer {
+interface Running {
   readonly origin: string;
   stop: () => Promise<void>;
 }
 
+/** One migrated database and one credential, shared by the cases below. */
+let testServer: TestServer;
+
 /** 起一个只服务测试 app 的进程内 server，避开数据库和迁移。 */
-const start = async (): Promise<TestServer> => {
+const start = async (): Promise<Running> => {
   const { server, port } = await new Promise<{
     server: ReturnType<typeof serve>;
     port: number;
   }>((resolve) => {
     const created = serve(
-      { fetch: testApp.fetch, hostname: "127.0.0.1", port: 0 },
+      { fetch: testServer.app.fetch, hostname: "127.0.0.1", port: 0 },
       (info) => {
         resolve({ port: info.port, server: created });
       }
@@ -35,7 +39,7 @@ const start = async (): Promise<TestServer> => {
   });
 
   const http = server as unknown as Server;
-  const closeWebSocket = attachWebSocket(http, { runtime: testRuntime });
+  const closeWebSocket = attachWebSocket(http, { runtime: testServer.runtime });
 
   return {
     origin: `http://127.0.0.1:${String(port)}`,
@@ -102,11 +106,18 @@ const nextClose = (websocket: NodeWebSocket): Promise<number> =>
   });
 
 describe("websocket channel", () => {
+  beforeAll(async () => {
+    testServer = await createTestServer("aify-websocket-");
+  });
+
+  afterAll(async () => {
+    await testServer.close();
+  });
   test("the channel answers world to hello", async () => {
     const { origin, stop } = await start();
 
     try {
-      const websocket = await connect(origin, "/api/ws", TEST_API_TOKEN);
+      const websocket = await connect(origin, "/api/ws", testServer.token);
 
       websocket.send(JSON.stringify({ type: "hello" }));
 
@@ -124,7 +135,7 @@ describe("websocket channel", () => {
     const { origin, stop } = await start();
 
     try {
-      const websocket = await connect(origin, "/api/ws", TEST_API_TOKEN);
+      const websocket = await connect(origin, "/api/ws", testServer.token);
 
       websocket.send(JSON.stringify({ type: "nope" }));
 
@@ -142,7 +153,7 @@ describe("websocket channel", () => {
     const { origin, stop } = await start();
 
     try {
-      const websocket = await connect(origin, "/api/ws", TEST_API_TOKEN);
+      const websocket = await connect(origin, "/api/ws", testServer.token);
       const closed = nextClose(websocket);
 
       websocket.send("not json");
@@ -167,7 +178,7 @@ describe("websocket channel", () => {
     const { origin, stop } = await start();
 
     try {
-      const websocket = await connect(origin, "/api/ws", TEST_API_TOKEN);
+      const websocket = await connect(origin, "/api/ws", testServer.token);
       // The browser aborts the handshake unless the server echoes one of the
       // offered protocols, so the echo is part of the contract.
       expect(websocket.protocol).toBe(WS_AUTH_SUBPROTOCOL);
@@ -183,7 +194,7 @@ describe("websocket channel", () => {
     try {
       // The address reaches logs and history, so it never carries a credential.
       await expect(
-        connect(origin, `/api/ws?token=${TEST_API_TOKEN}`)
+        connect(origin, `/api/ws?token=${testServer.token}`)
       ).rejects.toThrow(/401/);
     } finally {
       await stop();
@@ -202,16 +213,39 @@ describe("websocket channel", () => {
     }
   });
 
+  test("refuses a token the Operator revoked", async () => {
+    const { origin, stop } = await start();
+
+    try {
+      const device = await testServer.client.auth.mintToken({
+        name: "revoked-phone",
+      });
+
+      const socket = await connect(origin, "/api/ws", device.token);
+
+      socket.close();
+
+      await testServer.client.auth.revokeToken({ id: device.id });
+
+      // The same rule as HTTP: revocation takes effect on the next upgrade.
+      await expect(connect(origin, "/api/ws", device.token)).rejects.toThrow(
+        /401/
+      );
+    } finally {
+      await stop();
+    }
+  });
+
   test("refuses a path without a protocol", async () => {
     const { origin, stop } = await start();
 
     try {
       await expect(
-        connect(origin, "/api/unknown", TEST_API_TOKEN)
+        connect(origin, "/api/unknown", testServer.token)
       ).rejects.toThrow(/404/);
       // RPC runs over HTTP, not on this channel.
       await expect(
-        connect(origin, "/api/rpc/ws", TEST_API_TOKEN)
+        connect(origin, "/api/rpc/ws", testServer.token)
       ).rejects.toThrow(/404/);
     } finally {
       await stop();

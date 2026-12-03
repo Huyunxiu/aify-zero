@@ -12,12 +12,13 @@ import {
   encodeTerminalControl,
   encodeTerminalInput,
 } from "@workspace/shared/terminal-protocol";
-import { describe, expect, test, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import NodeWebSocket from "ws";
 
 import type { TerminalPty, TerminalSubscription } from "../src/terminal/pty";
 import { attachWebSocket } from "../src/ws";
-import { TEST_API_TOKEN, testApp, testRuntime } from "./helpers";
+import { createTestServer } from "./helpers";
+import type { TestServer } from "./helpers";
 
 /** 测试用的假 PTY：记录写入和 resize，手动触发输出与退出。 */
 class FakePty implements TerminalPty {
@@ -92,7 +93,7 @@ const start = async (options?: {
     port: number;
   }>((resolve) => {
     const created = serve(
-      { fetch: testApp.fetch, hostname: "127.0.0.1", port: 0 },
+      { fetch: testServer.app.fetch, hostname: "127.0.0.1", port: 0 },
       (info) => {
         resolve({ port: info.port, server: created });
       }
@@ -102,7 +103,7 @@ const start = async (options?: {
   const http = server as unknown as Server;
   const fake = new FakePty();
   const closeWebSocket = attachWebSocket(http, {
-    runtime: testRuntime,
+    runtime: testServer.runtime,
     terminal: {
       maxSessions: options?.maxSessions,
       resolveCwd: options?.resolveCwd ?? (() => Promise.resolve(process.cwd())),
@@ -161,7 +162,8 @@ const connect = (
 ): Promise<TerminalClient> =>
   new Promise((resolve, reject) => {
     const url = `${origin.replace("http", "ws")}/api/terminal?${options.query ?? "sessionId=session-1"}`;
-    const token = options.token === undefined ? TEST_API_TOKEN : options.token;
+    const token =
+      options.token === undefined ? testServer.token : options.token;
     const socket =
       token === null
         ? new NodeWebSocket(url, {
@@ -226,7 +228,17 @@ const bytesOf = (frame: Frame): Buffer =>
     ? Buffer.concat(frame.data)
     : Buffer.from(frame.data as ArrayBuffer);
 
+/** One migrated database and one credential, shared by the cases below. */
+let testServer: TestServer;
+
 describe("terminal websocket", () => {
+  beforeAll(async () => {
+    testServer = await createTestServer("aify-terminal-websocket-");
+  });
+
+  afterAll(async () => {
+    await testServer.close();
+  });
   test("refuses an upgrade without a token", async () => {
     const { origin, stop } = await start();
 

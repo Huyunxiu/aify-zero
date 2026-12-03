@@ -10,12 +10,13 @@ import type { Server } from "node:http";
 import { serve } from "@hono/node-server";
 import { WS_AUTH_SUBPROTOCOL } from "@workspace/shared/constants";
 import { encodeTerminalInput } from "@workspace/shared/terminal-protocol";
-import { describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import NodeWebSocket from "ws";
 
 import { spawnShellPty } from "../src/terminal/pty";
 import { attachWebSocket } from "../src/ws";
-import { TEST_API_TOKEN, testApp, testRuntime } from "./helpers";
+import { createTestServer } from "./helpers";
+import type { TestServer } from "./helpers";
 
 const isPtyUnavailable = (error: unknown): boolean =>
   error instanceof Error &&
@@ -32,7 +33,18 @@ const frameText = (frame: Frame): string =>
     ? Buffer.concat(frame.data).toString("utf-8")
     : Buffer.from(frame.data as ArrayBuffer).toString("utf-8");
 
+/** One migrated database and one credential; the PTY is the only real part. */
+let testServer: TestServer;
+
 describe.skipIf(process.platform === "win32")("terminal real shell", () => {
+  beforeAll(async () => {
+    testServer = await createTestServer("aify-terminal-e2e-");
+  });
+
+  afterAll(async () => {
+    await testServer.close();
+  });
+
   test("runs a command and returns its bytes", async (context) => {
     // 先探测一次 PTY，避免把沙箱限制当成协议失败。
     try {
@@ -59,7 +71,7 @@ describe.skipIf(process.platform === "win32")("terminal real shell", () => {
       port: number;
     }>((resolve) => {
       const created = serve(
-        { fetch: testApp.fetch, hostname: "127.0.0.1", port: 0 },
+        { fetch: testServer.app.fetch, hostname: "127.0.0.1", port: 0 },
         (info) => {
           resolve({ port: info.port, server: created });
         }
@@ -67,7 +79,7 @@ describe.skipIf(process.platform === "win32")("terminal real shell", () => {
     });
     const http = server as unknown as Server;
     const closeWebSocket = attachWebSocket(http, {
-      runtime: testRuntime,
+      runtime: testServer.runtime,
       terminal: {
         resolveCwd: () => Promise.resolve(process.cwd()),
         spawn: (options) =>
@@ -81,7 +93,7 @@ describe.skipIf(process.platform === "win32")("terminal real shell", () => {
 
     const socket = new NodeWebSocket(
       `ws://127.0.0.1:${String(port)}/api/terminal?sessionId=e2e&cols=80&rows=24`,
-      [WS_AUTH_SUBPROTOCOL, TEST_API_TOKEN],
+      [WS_AUTH_SUBPROTOCOL, testServer.token],
       { headers: { origin: "http://127.0.0.1:3000" } }
     );
 

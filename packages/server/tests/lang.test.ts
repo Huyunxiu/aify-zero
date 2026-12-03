@@ -1,7 +1,10 @@
 import { LANGUAGE_HEADER } from "@workspace/shared/constants";
-import { describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
-import { authHeaders, testApp } from "./helpers";
+import { createTestServer } from "./helpers";
+import type { TestServer } from "./helpers";
+
+let server: TestServer;
 
 /**
  * The whole ride in one place: the header the client sends, the language the
@@ -10,10 +13,10 @@ import { authHeaders, testApp } from "./helpers";
  * unwrapping below.
  */
 const ask = (language?: string) =>
-  testApp.request("/api/rpc/lang", {
+  server.app.request("/api/rpc/lang", {
     method: "POST",
     headers: {
-      ...authHeaders,
+      ...server.authHeaders,
       "content-type": "application/json",
       ...(language === undefined ? {} : { [LANGUAGE_HEADER]: language }),
     },
@@ -21,6 +24,13 @@ const ask = (language?: string) =>
   });
 
 describe("lang", () => {
+  beforeAll(async () => {
+    server = await createTestServer("aify-lang-");
+  });
+
+  afterAll(async () => {
+    await server.close();
+  });
   test("should name the language it was asked in, in that language", async () => {
     const chinese = await ask("zh-CN");
 
