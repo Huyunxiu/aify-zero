@@ -96,7 +96,7 @@ describe("Access Token auth", () => {
     // `/api/openapi` is the REST contract anything else calls.
     //
     // Each row asks twice. A refusal alone would also be the answer to an address
-    // that does not exist, so the owner asks too: a route that answers 404 to its
+    // that does not exist, so the owner asks too: a route that cannot answer its
     // own token was never there.
     const calls: readonly (readonly [string, string, unknown])[] = [
       ["GET", "/api/rpc/auth/listTokens", undefined],
@@ -123,9 +123,7 @@ describe("Access Token auth", () => {
       expect(stranger.status, `${method} ${route} refused a stranger`).toBe(
         401
       );
-      expect(owner.status, `${method} ${route} reached its handler`).not.toBe(
-        404
-      );
+      expect(owner.status, `${method} ${route} reached its handler`).toBe(200);
     }
   });
 });
@@ -406,12 +404,12 @@ describe("Sign-in Tickets", () => {
     }
   });
 
-  test("takes a host name longer than the key plugin allows by default", async () => {
+  test("takes a host name longer than thirty-two characters", async () => {
     const own = await createTestServer("aify-ticket-host-name-");
 
     try {
-      // A server names its ticket after `os.hostname()`, and the key plugin caps
-      // a name at 32 characters unless the cap is raised here.
+      // A server names its ticket after `os.hostname()`, so the credential must
+      // accept a name that long.
       const hostName = "workstation-with-a-long-host-name";
 
       expect(hostName.length).toBeGreaterThan(32);
@@ -427,7 +425,7 @@ describe("Sign-in Tickets", () => {
     }
   });
 
-  test("takes a name as long as the settings screen allows, and no longer", async () => {
+  test("takes a name of sixty characters and refuses sixty-one", async () => {
     const own = await createTestServer("aify-ticket-name-length-");
 
     try {

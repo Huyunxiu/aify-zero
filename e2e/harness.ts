@@ -348,14 +348,8 @@ export async function startStack(
       throw new Error(`the API refused the mint: ${String(minted.status)}`);
     }
 
-    const { ticket } = (await minted.json()) as { ticket: string };
-    const loginUrl = (() => {
-      const url = new URL(printedUrl);
-
-      url.searchParams.set(SIGN_IN_TICKET_PARAM, ticket);
-
-      return url.href;
-    })();
+    const { url } = (await minted.json()) as { url: string };
+    const loginUrl = url;
 
     await seedProvider({ apiUrl, baseURL: fake.baseURL, token });
 
