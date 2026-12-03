@@ -46,7 +46,10 @@ vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario edit-then-answer
 ```
 
 在浏览器打开 `login` 就登进去了。那条链接用票据换到该设备的访问令牌；票据十分钟后
-过期，只能用一次。API 启动时打印的 `[auth] sign in:` 是同一个链接。
+过期，只能用一次。
+
+API 启动时打印的 `[auth] sign in:` 是同一个形状，但现场在播种时会把它花掉。那行只用来
+看服务端打印的格式；入口是 `login`。独立启动的服务器打印同样的行，没有人先花掉它。
 
 现场会清掉 `AIFY_DATA_DIR`、覆盖 `HOME`，所以它读写不到真正的 `~/.aify-zero` 数据。别把
 那个变量导回去指真数据。

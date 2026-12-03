@@ -47,8 +47,11 @@ The helper also writes `.e2e/verify/current.json` and prints four facts:
 ```
 
 Open `login` in a browser to sign in. The link exchanges its ticket for the device's Access Token;
-the ticket expires after ten minutes and works once. The API prints its own link at startup as
-`[auth] sign in:`.
+the ticket expires after ten minutes and works once.
+
+The API prints its own link at startup as `[auth] sign in:`, and the scene spends that ticket while
+it seeds. Read the printed line as a record of the shape the server prints; `login` is the entry
+point. A standalone server prints the same shape and nobody spends it first.
 
 The scene clears `AIFY_DATA_DIR` and overrides `HOME`, so it never reads or writes the real
 `~/.aify-zero` data. Do not point a scene at real data by exporting that variable back.
