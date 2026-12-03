@@ -79,7 +79,8 @@ It reads `.e2e/verify/current.json` and checks, in this order:
 
 1. the recorded scene process is alive;
 2. `GET /health` with the recorded token answers `200`;
-3. `GET /health` with no token answers `401`;
+3. `POST /api/rpc/lang` with no token answers `401` (`/health` answers anyone, because the
+   shell probes an origin before it holds a token);
 4. the web origin answers `200`;
 5. the Sign-in Link answers `200`;
 6. `.e2e/verify/evidence/` is writable.

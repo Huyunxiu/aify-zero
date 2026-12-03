@@ -76,7 +76,7 @@ vp exec tsx docs/verify-aify-zero/scripts/doctor.ts
 
 1. 记录里的现场进程还活着；
 2. 带记录令牌的 `GET /health` 返回 `200`；
-3. 不带令牌的 `GET /health` 返回 `401`；
+3. 不带令牌的 `POST /api/rpc/lang` 返回 `401`（`/health` 对所有人开放，因为壳在拿到令牌之前要先探一次 origin）；
 4. 网页源返回 `200`；
 5. 登录链接返回 `200`；
 6. `.e2e/verify/evidence/` 可写。
