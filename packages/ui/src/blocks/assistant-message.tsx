@@ -35,6 +35,7 @@ import {
   describeActiveStep,
   extractPendingApprovals,
   extractSurfacedSubagents,
+  shouldLoadStepsOnExpand,
   splitAssistantSteps,
 } from "./assistant-entries";
 import {
@@ -227,12 +228,7 @@ export const AssistantMessage = ({
   const handleExpandedChange = React.useCallback(
     (next: Set<string>) => {
       setExpandedPaths(next);
-      if (
-        next.has("root") &&
-        turnStepState !== undefined &&
-        !turnStepState.loaded &&
-        !turnStepState.loading
-      ) {
+      if (shouldLoadStepsOnExpand(next.has("root"), turnStepState)) {
         onLoadTurnSteps?.(turn.id);
       }
     },

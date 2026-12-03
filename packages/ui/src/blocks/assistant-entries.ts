@@ -10,6 +10,7 @@ import type {
   NumberedStep,
 } from "@workspace/agent-client";
 
+import type { TurnStepsState } from "../lib/session-client";
 import { subagentSessionIdOf } from "../lib/subagent-call";
 import type { StepPart } from "./steps/types";
 import type { StepRow } from "./tool-step";
@@ -92,6 +93,23 @@ export function splitAssistantSteps(steps: readonly TurnContentStep[]): {
   }
 
   return { entries, answerPart, answerKey };
+}
+
+/**
+ * Whether opening a chain must ask the session client for its first step page.
+ *
+ * A missing state means the turn needs no page: its whole chain came with the
+ * turn. A loaded chain and a page already in flight need nothing either.
+ *
+ * @param isExpanded - whether the chain is now open.
+ * @param state - the paged steps of this turn, when the transcript paginates them.
+ * @returns true when the caller must request the first page.
+ */
+export function shouldLoadStepsOnExpand(
+  isExpanded: boolean,
+  state?: TurnStepsState
+): boolean {
+  return isExpanded && state !== undefined && !state.loaded && !state.loading;
 }
 
 /**
