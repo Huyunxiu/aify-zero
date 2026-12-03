@@ -42,12 +42,13 @@ The helper also writes `.e2e/verify/current.json` and prints four facts:
 ```
 [verify] scenario=<name>
 [verify] runDir=<...>/.e2e/runs/<stamp>
-[verify] login=http://127.0.0.1:<web-port>/?token=<token>
+[verify] login=http://127.0.0.1:<web-port>/?ticket=<ticket>
 [verify] api=http://127.0.0.1:<port>
 ```
 
-Open `login` in a browser to sign in. The link sets the session cookie; the API prints the
-same link at startup as `[auth] sign in:`.
+Open `login` in a browser to sign in. The link exchanges its ticket for the device's Access Token;
+the ticket expires after ten minutes and works once. The API prints its own link at startup as
+`[auth] sign in:`.
 
 The scene clears `AIFY_DATA_DIR` and overrides `HOME`, so it never reads or writes the real
 `~/.aify-zero` data. Do not point a scene at real data by exporting that variable back.

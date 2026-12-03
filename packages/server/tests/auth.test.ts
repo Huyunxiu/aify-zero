@@ -8,6 +8,8 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { auth_api_key_table } from "@workspace/db";
+import { eq } from "drizzle-orm";
 import type { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
@@ -235,6 +237,91 @@ describe("signing secret", () => {
       } finally {
         rmSync(fresh, { force: true, recursive: true });
       }
+    } finally {
+      await own.close();
+    }
+  });
+});
+
+/** One exchange attempt, with the ticket in the header a browser would use. */
+const redeem = (own: TestServer, ticket: string, name?: string) =>
+  own.app.request("/api/auth/redeem", {
+    body: JSON.stringify(name === undefined ? {} : { name }),
+    headers: {
+      authorization: `Bearer ${ticket}`,
+      "content-type": "application/json",
+    },
+    method: "POST",
+  });
+
+describe("Sign-in Tickets", () => {
+  test("signs one device in and is spent by that exchange", async () => {
+    const own = await createTestServer("aify-ticket-");
+
+    try {
+      const ticket = await own.runtime.auth.mintSignInTicket("phone");
+
+      const first = await redeem(own, ticket.token, "phone");
+
+      expect(first.status).toBe(200);
+
+      const exchanged = (await first.json()) as { token: string };
+
+      await expect(
+        statusOf(own, { authorization: `Bearer ${exchanged.token}` })
+      ).resolves.toBe(200);
+
+      // The same ticket cannot sign a second device in.
+      const second = await redeem(own, ticket.token, "phone");
+
+      expect(second.status).toBe(401);
+    } finally {
+      await own.close();
+    }
+  });
+
+  test("refuses a device token at the exchange", async () => {
+    const own = await createTestServer("aify-ticket-device-");
+
+    try {
+      const response = await redeem(own, own.token);
+
+      expect(response.status).toBe(403);
+    } finally {
+      await own.close();
+    }
+  });
+
+  test("refuses a ticket whose ten minutes have passed", async () => {
+    const own = await createTestServer("aify-ticket-expired-");
+
+    try {
+      const ticket = await own.runtime.auth.mintSignInTicket("phone");
+
+      // Arrange the clock instead of faking it: the row now expired a second ago.
+      await own.db
+        .update(auth_api_key_table)
+        .set({ expiresAt: new Date(Date.now() - 1000) })
+        .where(eq(auth_api_key_table.id, ticket.id));
+
+      const response = await redeem(own, ticket.token);
+
+      expect(response.status).toBe(401);
+    } finally {
+      await own.close();
+    }
+  });
+
+  test("never appears in the device list", async () => {
+    const own = await createTestServer("aify-ticket-list-");
+
+    try {
+      await own.runtime.auth.mintSignInTicket("phone");
+
+      const listed = await own.client.auth.listTokens();
+
+      expect(listed.tokens).toHaveLength(1);
+      expect(listed.tokens[0]?.name).toBe("test-server");
     } finally {
       await own.close();
     }

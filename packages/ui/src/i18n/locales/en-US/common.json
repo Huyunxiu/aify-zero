@@ -26,7 +26,7 @@
       },
       "signIn": {
         "title": "Sign-in link",
-        "description": "Open this link on another device to sign it in. Each device keeps its own token, and the token stays valid until you revoke it.",
+        "description": "Open this link on another device within ten minutes. The link works once; the device then keeps its own token until you revoke it.",
         "create": "New link",
         "creating": "Creating…"
       }
@@ -423,8 +423,8 @@
     "requiredHint": "Open the link the server printed when it started, or make one in the settings of a device that is already signed in.",
     "unreachableTitle": "Cannot reach the server",
     "unreachableHint": "The server did not answer. Check that it is running.",
-    "expiredTitle": "This token is not valid",
-    "expiredHint": "The token was revoked or belongs to another install. Open a new sign-in link from a device that is still signed in."
+    "expiredTitle": "This sign-in link no longer works",
+    "expiredHint": "The link was already used, or its ten minutes passed. Open a new one from a device that is still signed in, or restart the server."
   },
   "bots": {
     "title": "Bots",

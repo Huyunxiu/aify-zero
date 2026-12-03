@@ -46,22 +46,41 @@ export const createServerReadyMessage = (
 });
 
 /**
- * 把就绪消息交给父进程。没有通道时什么也不做。
+ * The channel a parent process uses, when one exists.
  *
- * 判据是通道本身在不在，不是环境变量：独立启动的进程天然没有它，不需要
- * 任何开关。`parentPort` 不在 Node 的类型里，所以只在这里收窄一次。
+ * The judgement is whether the channel is there, not an environment variable: a
+ * process started from a terminal never has one. `parentPort` is not in Node's
+ * types, so this is the only place that narrows it.
  *
- * @param origin - 实际监听地址。
+ * @returns The channel, or `undefined` when nothing owns this process.
+ */
+const parentPort = (): ParentPort | undefined =>
+  (process as unknown as { parentPort?: ParentPort }).parentPort;
+
+/**
+ * True when a parent process owns this server.
+ *
+ * Electron spawns the API as a utility process and takes the credential over the
+ * channel. A server started from a terminal has no parent, so it must print what
+ * a human needs instead.
+ *
+ * @returns `true` when a parent process is waiting for the Ready Message.
+ */
+export const hasParentPort = (): boolean => parentPort() !== undefined;
+
+/**
+ * Hand the Ready Message to the parent process. Do nothing when there is none.
+ *
+ * @param origin - The bound listen address.
+ * @param accessToken - The Access Token this run minted for the parent.
  */
 export const postServerReadyMessage = (
   origin: string,
   accessToken?: string
 ): void => {
-  const host = process as unknown as { parentPort?: ParentPort };
-
   // `parentPort.postMessage` 不是 `window.postMessage`：没有 targetOrigin。
   // oxlint-disable-next-line unicorn/require-post-message-target-origin
-  host.parentPort?.postMessage(createServerReadyMessage(origin, accessToken));
+  parentPort()?.postMessage(createServerReadyMessage(origin, accessToken));
 };
 
 /**

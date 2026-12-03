@@ -59,21 +59,22 @@ codesign --force --deep --sign - node_modules/electron/dist/Electron.app
 WebSocket 升级走子协议 `Sec-WebSocket-Protocol: bearer, <token>`——浏览器不能给升级请求
 加头，子协议是它唯一能带的凭据载体。没有 cookie，所以也没有 CSRF。
 
-首次启动时数据库里没有令牌，server 会签发一枚并打印：
+从终端启动的 server 每次启动都签一张**登录票据**（Sign-in Ticket），并打印承载它的地址：
 
 ```
-[auth] access token: <token>
-[auth] sign in: http://…/?token=<token>
+[auth] sign in: http://…/?ticket=<ticket>
 ```
 
-页面把地址里的 token 存进 `localStorage` 并从地址栏抹掉；之后的请求自己带这个头。要再
-登录一台设备，在已登录页面的「设置 → 通用」点「生成链接」，在那台设备上打开。令牌不按
-时间过期，只能吊销；`AIFY_NEW_ACCESS_TOKEN=1` 让下一次启动再签发一枚（令牌丢了时用）。
+票据不是令牌。它签发十分钟后过期，一次兑换就用掉，所以复制走那一行的人很快就发现它不管用。
+页面在 `POST /api/auth/redeem` 用票据换到访问令牌，把令牌存进 `localStorage`，再把参数从
+地址栏抹掉。之后的请求自己带这个头。
 
-桌面壳自己照顾自己。server 只在数据库里一枚令牌都没有时才签发，所以丢了副本的桌面壳（换了
-profile、文件被删）就没有凭据可出示：窗口显示登录墙，发件箱回 401。因此没有令牌的桌面壳会在
-启动时替自己要一枚——它跑在同一台机器上，读得到同一个数据库。浏览器和手机没有这个身份，仍然
-需要登录链接。
+要再登录一台设备，在已登录页面的「设置 → 通用」点「生成链接」，在那台设备上打开。访问令牌
+不按时间过期，只能吊销。
+
+被父进程拉起的 server 属于桌面壳自己：它给壳签一枚访问令牌，经就绪消息交出去，什么都不打印
+——日志里的凭据就是日志里的凭据。`AIFY_MINT_ACCESS_TOKEN=1` 用来告诉它壳手上还没有令牌（换了
+profile、文件被删），于是它签一枚。浏览器和手机没有这个身份，仍然需要登录链接。
 
 服务端只存令牌的 SHA-256。签名密钥在 `~/.aify-zero/auth-secret`（`0600`），可用
 `AIFY_AUTH_SECRET` 覆盖。它只签 Better Auth 自己签的东西，不参与令牌哈希的计算，所以

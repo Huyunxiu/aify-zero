@@ -26,7 +26,7 @@
       },
       "signIn": {
         "title": "登录链接",
-        "description": "在另一台设备上打开这条链接即可登录。每台设备各持一枚令牌，令牌在你吊销之前一直有效。",
+        "description": "在十分钟内到另一台设备上打开这条链接。链接只能用一次；之后那台设备各持一枚令牌，在你吊销之前一直有效。",
         "create": "生成链接",
         "creating": "生成中…"
       }
@@ -423,8 +423,8 @@
     "requiredHint": "请用 server 启动时打印的链接打开，或在已经登录的设备上到设置里生成一条。",
     "unreachableTitle": "无法连接 server",
     "unreachableHint": "server 没有响应，请确认它正在运行。",
-    "expiredTitle": "令牌无效",
-    "expiredHint": "这枚令牌已被吊销，或属于另一个安装。请在仍然登录的设备上生成一条新链接。"
+    "expiredTitle": "这条登录链接已失效",
+    "expiredHint": "链接已经被用过，或十分钟已过。请在仍然登录的设备上重新生成，或重启 server。"
   },
   "bots": {
     "title": "Bot",

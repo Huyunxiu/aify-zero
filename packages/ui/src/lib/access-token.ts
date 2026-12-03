@@ -10,7 +10,10 @@
  * `?token=...`, or — inside the desktop shell — the token the main process kept
  * from the run that minted it.
  */
-import { SIGN_IN_TOKEN_PARAM } from "@workspace/shared/constants";
+import {
+  SIGN_IN_TICKET_PARAM,
+  SIGN_IN_TOKEN_PARAM,
+} from "@workspace/shared/constants";
 
 /** Where this device keeps its token. One key, so a reset is one call. */
 const STORAGE_KEY = "aify.access-token";
@@ -89,6 +92,81 @@ export const stripAccessTokenFromUrl = (): void => {
 };
 
 /**
+ * Read the Sign-in Ticket this address carries.
+ *
+ * A ticket is not an Access Token: it expires in ten minutes and buys one
+ * exchange. It has its own parameter so it can never be mistaken for a token.
+ *
+ * @returns The ticket, or `undefined` when the address carries none.
+ */
+export const readSignInTicketFromUrl = (): string | undefined => {
+  const value = new URL(globalThis.location.href).searchParams
+    .get(SIGN_IN_TICKET_PARAM)
+    ?.trim();
+
+  return value === undefined || value === "" ? undefined : value;
+};
+
+/** Remove the ticket parameter from the address bar and from history. */
+export const stripSignInTicketFromUrl = (): void => {
+  const url = new URL(globalThis.location.href);
+
+  if (!url.searchParams.has(SIGN_IN_TICKET_PARAM)) {
+    return;
+  }
+
+  url.searchParams.delete(SIGN_IN_TICKET_PARAM);
+
+  try {
+    globalThis.history.replaceState(globalThis.history.state, "", url);
+  } catch {
+    // A document that refuses the rewrite keeps the ticket in its address. The
+    // exchange has spent it by now, so the copy is worthless.
+  }
+};
+
+/**
+ * Exchange a Sign-in Ticket for this device's Access Token.
+ *
+ * The ticket rides in the header, exactly as a token does, so the server needs no
+ * second credential path.
+ *
+ * @param ticket - The ticket the address carried.
+ * @returns The Access Token, or `undefined` when the exchange refused it.
+ */
+export const redeemSignInTicket = async (
+  ticket: string
+): Promise<string | undefined> => {
+  let response: Response;
+
+  try {
+    response = await fetch(new URL("api/auth/redeem", document.baseURI), {
+      body: "{}",
+      cache: "no-store",
+      headers: {
+        authorization: `Bearer ${ticket}`,
+        "content-type": "application/json",
+      },
+      method: "POST",
+    });
+  } catch {
+    return undefined;
+  }
+
+  if (!response.ok) {
+    return undefined;
+  }
+
+  const payload = (await response.json().catch(() => null)) as {
+    token?: unknown;
+  } | null;
+
+  return typeof payload?.token === "string" && payload.token !== ""
+    ? payload.token
+    : undefined;
+};
+
+/**
  * The token to send, taking the first one from the address bar or the shell.
  *
  * It is synchronous about what it already has, and only awaits the desktop bridge
@@ -107,6 +185,23 @@ export const ensureAccessToken = async (): Promise<string | undefined> => {
 
   if (fromUrl !== undefined) {
     return fromUrl;
+  }
+
+  const ticket = readSignInTicketFromUrl();
+
+  if (ticket !== undefined) {
+    // A ticket is not a token, so it must be exchanged. A refused exchange
+    // answers nothing: falling through to another credential would hide why the
+    // link did not work.
+    const exchanged = await redeemSignInTicket(ticket);
+
+    if (exchanged !== undefined) {
+      // The exchange spent it. Leaving it in the address would spend it again on
+      // the next attempt and report a working link as expired.
+      stripSignInTicketFromUrl();
+    }
+
+    return exchanged;
   }
 
   const accessToken = bridge()?.accessToken;

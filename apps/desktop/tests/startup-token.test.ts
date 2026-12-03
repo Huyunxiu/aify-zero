@@ -11,7 +11,7 @@ import path from "node:path";
 
 import { closeDb, createDb, migrateDb } from "@workspace/db";
 import { startServer } from "@workspace/server/serve";
-import { NEW_ACCESS_TOKEN_ENV } from "@workspace/shared/constants";
+import { MINT_ACCESS_TOKEN_ENV } from "@workspace/shared/constants";
 import { describe, expect, test } from "vitest";
 import NodeWebSocket from "ws";
 
@@ -40,7 +40,7 @@ const upgradeStatus = (origin: string, token?: string): Promise<number> =>
 describe(startupTokenEnvironment, () => {
   test("asks for a token while the shell holds none", () => {
     expect(startupTokenEnvironment()).toStrictEqual({
-      [NEW_ACCESS_TOKEN_ENV]: "1",
+      [MINT_ACCESS_TOKEN_ENV]: "1",
     });
   });
 
@@ -48,6 +48,25 @@ describe(startupTokenEnvironment, () => {
     expect(startupTokenEnvironment("kept")).toStrictEqual({});
   });
 });
+
+/**
+ * Run one start with a parent process present.
+ *
+ * Only a server a parent owns mints an Access Token; a standalone one prints a
+ * Sign-in Ticket instead.
+ */
+const withParentPort = async <T>(run: () => Promise<T>): Promise<T> => {
+  Object.defineProperty(process, "parentPort", {
+    configurable: true,
+    value: { postMessage: () => {} },
+  });
+
+  try {
+    return await run();
+  } finally {
+    Reflect.deleteProperty(process, "parentPort");
+  }
+};
 
 describe("a shell that lost its token", () => {
   test("gets one on a database that already holds tokens", async () => {
@@ -57,15 +76,21 @@ describe("a shell that lost its token", () => {
 
     await migrateDb(db);
 
-    const start = (storedToken?: string) =>
-      startServer({
-        db,
-        dataDir,
-        host: "127.0.0.1",
-        migrate: false,
-        webRoot: null,
-        env: { AIFY_API_PORT: "0", ...startupTokenEnvironment(storedToken) },
-      });
+    const start = async (storedToken?: string) =>
+      await withParentPort(
+        async () =>
+          await startServer({
+            db,
+            dataDir,
+            host: "127.0.0.1",
+            migrate: false,
+            webRoot: null,
+            env: {
+              AIFY_API_PORT: "0",
+              ...startupTokenEnvironment(storedToken),
+            },
+          })
+      );
 
     const first = await start();
 

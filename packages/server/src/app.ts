@@ -30,6 +30,7 @@ import { renderMcpAuthorizationPage } from "./mcp/oauth-callback";
 import { createAppRouter } from "./routers/index";
 import { serveWorkspaceFile } from "./routers/workspace/workspace.file-route";
 import type { ServerRuntime } from "./runtime";
+import { registerSignInRoutes } from "./sign-in/sign-in.route";
 import { mountWebApp, resolveWebRoot } from "./web-dist";
 
 /** Options for constructing the HTTP API app around an explicit server runtime. */
@@ -160,6 +161,10 @@ export const createApp = ({
 
   // An Access Token covers `/api/*` only, so the app shell loads unauthenticated.
   app.use("/api/*", requireAuth);
+
+  // The one route a Sign-in Ticket opens: the middleware checks and spends the
+  // ticket, so the exchange needs no public surface of its own.
+  registerSignInRoutes(app, runtime);
 
   // Workspace byte channel sits before the RPC fallback.
   app.get("/api/workspace/file", (c) =>

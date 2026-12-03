@@ -52,10 +52,12 @@ export function GeneralSettings() {
     setCreating(true);
 
     try {
-      const minted = await client.auth.mintToken({ name: "device" });
+      // A ticket names no device: it only buys one exchange.
+      const minted = await client.auth.mintTicket({ name: "" });
       const webOrigin = new URL("/", document.baseURI).origin;
 
-      setLink(buildSignInUrl({ token: minted.token, webOrigin }));
+      // The address carries a ticket, not a token: ten minutes and one exchange.
+      setLink(buildSignInUrl({ ticket: minted.ticket, webOrigin }));
     } catch {
       toastManager.add({ title: t("requestFailed"), type: "error" });
     } finally {

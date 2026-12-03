@@ -13,11 +13,11 @@
  * sign-in link.
  */
 
-import { NEW_ACCESS_TOKEN_ENV } from "@workspace/shared/constants";
+import { MINT_ACCESS_TOKEN_ENV } from "@workspace/shared/constants";
 
 /** The environment addition that makes the child server mint one token. */
 export const startupTokenEnvironment = (
   storedToken?: string
 ): Record<string, string> =>
   // The first run keeps its token, so later runs ask for nothing.
-  storedToken === undefined ? { [NEW_ACCESS_TOKEN_ENV]: "1" } : {};
+  storedToken === undefined ? { [MINT_ACCESS_TOKEN_ENV]: "1" } : {};

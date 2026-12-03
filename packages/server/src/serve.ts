@@ -15,10 +15,13 @@ import {
 import {
   DEFAULT_API_HOST,
   DEFAULT_API_PORT,
-  NEW_ACCESS_TOKEN_ENV,
+  MINT_ACCESS_TOKEN_ENV,
 } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
-import { postServerReadyMessage } from "@workspace/shared/server-ready";
+import {
+  hasParentPort,
+  postServerReadyMessage,
+} from "@workspace/shared/server-ready";
 import {
   buildSignInUrl,
   PUBLIC_ORIGIN_ENV,
@@ -71,12 +74,13 @@ export interface ServerHandle {
   /** Stop listeners, runtime subsystems, and owned database handle. Idempotent. */
   close(): Promise<void>;
   /**
-   * The Access Token this run minted, when it minted one.
+   * The Access Token this run minted for its parent process, when it minted one.
    *
-   * `undefined` means the instance already had Access Tokens, so startup adds none.
+   * A standalone server keeps no token of its own and answers `undefined`: it
+   * prints a Sign-in Ticket instead, and the device exchanges it.
    */
   readonly accessToken: string | undefined;
-  /** The address that signs a device in with {@link accessToken}, when minted. */
+  /** The address that carries this run's Sign-in Ticket, when it minted one. */
   signInUrl(): Promise<string | undefined>;
 }
 
@@ -101,18 +105,16 @@ export function resolveListenAddress(): ListenAddress {
  *
  * @param runtime - The runtime that owns the identity service.
  * @param env - The environment table.
- * @param force - Mint even when Access Tokens already exist.
  * @returns The clear token, or `undefined` when this run mints none.
  */
 const mintStartupAccessToken = async (
   runtime: ServerRuntime,
-  env: EnvTable,
-  force: boolean
+  env: EnvTable
 ): Promise<string | undefined> => {
   const hasAny = await runtime.auth.hasAccessTokens();
-  const asked = env[NEW_ACCESS_TOKEN_ENV]?.trim() === "1";
+  const asked = env[MINT_ACCESS_TOKEN_ENV]?.trim() === "1";
 
-  if (hasAny && !(force || asked)) {
+  if (hasAny && !asked) {
     return undefined;
   }
 
@@ -205,13 +207,18 @@ export async function startServer(
       `http://127.0.0.1:${address.port}/api/mcp/oauth/callback`
     );
 
-    // A fresh install has no credential at all, so the first run mints one and
-    // prints it. A run that already has Access Tokens mints none.
-    const accessToken = await mintStartupAccessToken(
-      runtime,
-      env,
-      options.newAccessToken === true
-    );
+    // Two shapes, decided by who started this process. A parent process is the
+    // desktop shell: it takes an Access Token over the Ready Message and needs no
+    // link. A standalone server serves a human, so it mints a Sign-in Ticket that
+    // expires in ten minutes and buys one exchange.
+    const embedded = hasParentPort();
+    const accessToken = embedded
+      ? await mintStartupAccessToken(runtime, env)
+      : undefined;
+    const mintedTicket = embedded
+      ? undefined
+      : await runtime.auth.mintSignInTicket(os.hostname());
+    const signInTicket = mintedTicket?.token;
 
     const activeRuntime = runtime;
     let closing: Promise<void> | undefined;
@@ -262,10 +269,10 @@ export async function startServer(
       host,
       accessToken,
       signInUrl: async () =>
-        accessToken === undefined
+        signInTicket === undefined
           ? undefined
           : buildSignInUrl({
-              token: accessToken,
+              ticket: signInTicket,
               webOrigin: await resolveWebAppOrigin(printableOrigin, env),
             }),
       origin: formatOrigin(host, address.port),
@@ -294,22 +301,20 @@ export async function runServerProcess(): Promise<void> {
   postServerReadyMessage(handle.origin, handle.accessToken);
   process.stdout.write(`[api] listening on ${handle.origin}\n`);
 
-  // Print the new token and the address that carries it; failure here must not
-  // block startup.
-  if (handle.accessToken !== undefined) {
-    process.stdout.write(`[auth] access token: ${handle.accessToken}\n`);
-  }
+  // A parent process takes the credential over IPC, so printing it would put a
+  // live credential in a log for no reason. Only a human-facing server prints.
+  if (!hasParentPort()) {
+    try {
+      const signInUrl = await handle.signInUrl();
 
-  try {
-    const signInUrl = await handle.signInUrl();
-
-    process.stdout.write(
-      signInUrl === undefined
-        ? "[auth] this install already has Access Tokens; mint another from settings\n"
-        : `[auth] sign in: ${signInUrl}\n`
-    );
-  } catch (error) {
-    logger.warn("[auth] failed to build the sign-in link", error);
+      process.stdout.write(
+        signInUrl === undefined
+          ? "[auth] this run minted no sign-in ticket\n"
+          : `[auth] sign in: ${signInUrl}\n`
+      );
+    } catch (error) {
+      logger.warn("[auth] failed to build the sign-in link", error);
+    }
   }
 
   let closing: Promise<void> | undefined;

@@ -215,6 +215,24 @@ const probe = (origin: string, authorization?: string): Promise<Response> =>
     method: "POST",
   });
 
+/**
+ * Run one start with a parent process present, the way Electron spawns it.
+ *
+ * `postServerReadyMessage` writes to `process.parentPort`; a stub is enough.
+ */
+const withParentPort = async <T>(run: () => Promise<T>): Promise<T> => {
+  Object.defineProperty(process, "parentPort", {
+    configurable: true,
+    value: { postMessage: () => {} },
+  });
+
+  try {
+    return await run();
+  } finally {
+    Reflect.deleteProperty(process, "parentPort");
+  }
+};
+
 /** Start on a temp database with the port left to the operating system. */
 const startOn = (
   db: ReturnType<typeof createDb>,
@@ -251,88 +269,116 @@ describe(startServer, () => {
     });
   });
 
-  test("mints a token on a fresh database and opens a protected route with it", async () => {
-    await withTempDb("aify-start-server-token-", async ({ db, dataDir }) => {
+  test("mints a Sign-in Ticket on a fresh database, and the exchange opens a route", async () => {
+    await withTempDb("aify-start-server-ticket-", async ({ db, dataDir }) => {
       const handle = await startOn(db, dataDir);
 
       try {
-        // A fresh install has no credential, so this is the only way in.
-        expect(handle.accessToken).toBeTypeOf("string");
+        // A standalone server serves a human, so it prints a ticket and keeps no
+        // Access Token of its own.
+        expect(handle.accessToken).toBeUndefined();
 
-        const token = handle.accessToken;
+        const link = await handle.signInUrl();
 
-        if (token === undefined) {
-          throw new Error("the first start minted no Access Token");
-        }
+        expect(link).toContain("ticket=");
 
-        const authenticated = await probe(handle.origin, `Bearer ${token}`);
-        expect(authenticated.status).toBe(200);
+        const ticket = new URL(String(link)).searchParams.get("ticket");
 
-        const anonymous = await probe(handle.origin);
-        expect(anonymous.status).toBe(401);
+        const exchanged = await fetch(`${handle.origin}/api/auth/redeem`, {
+          body: "{}",
+          headers: {
+            authorization: `Bearer ${String(ticket)}`,
+            "content-type": "application/json",
+          },
+          method: "POST",
+        });
+
+        expect(exchanged.status).toBe(200);
+
+        const body = (await exchanged.json()) as { token: string };
+        const { token } = body;
+
+        await expect(
+          probe(handle.origin, `Bearer ${token}`)
+        ).resolves.toHaveProperty("status", 200);
+
+        // The ticket bought exactly one exchange.
+        const again = await fetch(`${handle.origin}/api/auth/redeem`, {
+          body: "{}",
+          headers: {
+            authorization: `Bearer ${String(ticket)}`,
+            "content-type": "application/json",
+          },
+          method: "POST",
+        });
+
+        expect(again.status).toBe(401);
       } finally {
         await handle.close();
       }
     });
   });
 
-  test("mints nothing on a later start and keeps the first token working", async () => {
+  test("every standalone start mints another ticket and keeps the old token", async () => {
     await withTempDb("aify-start-server-reuse-", async ({ db, dataDir }) => {
       const first = await startOn(db, dataDir);
-      const token = first.accessToken;
+      const firstLink = await first.signInUrl();
 
       await first.close();
 
-      if (token === undefined) {
-        throw new Error("the first start minted no Access Token");
-      }
-
       const second = await startOn(db, dataDir);
+      const secondLink = await second.signInUrl();
 
       try {
-        // The device already has its token, so this run prints none.
-        expect(second.accessToken).toBeUndefined();
+        const firstTicket = new URL(String(firstLink)).searchParams.get(
+          "ticket"
+        );
+        const secondTicket = new URL(String(secondLink)).searchParams.get(
+          "ticket"
+        );
 
-        // The row and the signing secret outlive the process.
-        const res = await probe(second.origin, `Bearer ${token}`);
-        expect(res.status).toBe(200);
+        // A new ticket does not replace the one issued before it.
+        expect(firstTicket).not.toBe(secondTicket);
+
+        const exchanged = await fetch(`${second.origin}/api/auth/redeem`, {
+          body: "{}",
+          headers: {
+            authorization: `Bearer ${String(firstTicket)}`,
+            "content-type": "application/json",
+          },
+          method: "POST",
+        });
+
+        // The first run's ticket expired only with its ten minutes, not with the
+        // restart.
+        expect(exchanged.status).toBe(200);
       } finally {
         await second.close();
       }
     });
   });
 
-  test("mints another token when the environment asks for one", async () => {
-    await withTempDb("aify-start-server-new-", async ({ db, dataDir }) => {
-      const first = await startOn(db, dataDir);
-      const token = first.accessToken;
-
-      await first.close();
-
-      if (token === undefined) {
-        throw new Error("the first start minted no Access Token");
-      }
-
-      const second = await startOn(db, dataDir, { AIFY_NEW_ACCESS_TOKEN: "1" });
+  test("a server a parent process started mints a token when asked", async () => {
+    await withTempDb("aify-start-server-embedded-", async ({ db, dataDir }) => {
+      const handle = await withParentPort(
+        async () => await startOn(db, dataDir, { AIFY_MINT_ACCESS_TOKEN: "1" })
+      );
 
       try {
-        const replacement = second.accessToken;
+        expect(handle.accessToken).toBeTypeOf("string");
 
-        expect(replacement).toBeTypeOf("string");
+        // A shell that already holds a token is not a device that needs one.
+        const silent = await withParentPort(
+          async () => await startOn(db, dataDir, {})
+        );
 
-        if (replacement === undefined) {
-          throw new Error("AIFY_NEW_ACCESS_TOKEN minted no Access Token");
+        try {
+          expect(silent.accessToken).toBeUndefined();
+        } finally {
+          await silent.close();
         }
-
-        // A replacement adds a device; it does not revoke the older one.
-        await expect(
-          probe(second.origin, `Bearer ${replacement}`)
-        ).resolves.toHaveProperty("status", 200);
-        await expect(
-          probe(second.origin, `Bearer ${token}`)
-        ).resolves.toHaveProperty("status", 200);
       } finally {
-        await second.close();
+        await handle.close();
       }
     });
   });

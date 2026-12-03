@@ -1,5 +1,7 @@
 # 一台设备持有自己的访问令牌
 
+由 [ADR-0053](0053-a-ticket-buys-one-device-once.zh.md) 扩展：设备通过一枚登录票据加入，一张票据换一枚访问令牌。
+
 > 中文副本。以 `0052-a-device-holds-its-own-access-token.md` 为准。
 
 ADR-0005 选的是"每次进程运行签一张登录票据、换一个 HttpOnly cookie"。这对"从链接打开的单个浏览器"成立。它不支撑"操作者拿着一枚令牌去手机、浏览器和桌面壳"——cookie 属于某一个浏览器，搬不走。

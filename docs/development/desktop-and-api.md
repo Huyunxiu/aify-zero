@@ -65,24 +65,27 @@ WebSocket upgrade carries it as the subprotocol `Sec-WebSocket-Protocol: bearer,
 browser cannot set a header on an upgrade and the subprotocol is the only carrier it has. There is no
 cookie, so there is no CSRF.
 
-On the first run the database holds no token, so the server mints one and prints it:
+A server started from a terminal mints one **Sign-in Ticket** on every start and prints the address
+that carries it:
 
 ```
-[auth] access token: <token>
-[auth] sign in: http://…/?token=<token>
+[auth] sign in: http://…/?ticket=<ticket>
 ```
 
-The page stores the token from the address in `localStorage` and removes it from the address bar;
-later requests carry the header themselves. To sign another device in, press "New link" in
-**Settings → General** on a device that is already signed in, and open that address on the other
-device. A token never expires on its own and can only be revoked. `AIFY_NEW_ACCESS_TOKEN=1` makes
-the next start mint one too, which is how a lost token is replaced.
+The ticket is not a token. It expires ten minutes after it is minted and one exchange spends it, so a
+copy of that line stops working soon after it is read. The page exchanges the ticket at
+`POST /api/auth/redeem`, stores the Access Token that comes back in `localStorage`, and removes the
+parameter from the address bar. Later requests carry the header themselves.
 
-The desktop shell takes care of itself. The server mints a token only while its database holds none,
-so a shell that lost its copy — a new profile, a deleted file — would have nothing to present: the
-window shows the sign-in wall and the outbox answers 401. A shell with no token therefore asks for
-one at startup, because it runs on the same machine and can read the same database. A browser or a
-phone has no such standing and still needs a sign-in link.
+To sign another device in, press "New link" in **Settings → General** on a device that is already
+signed in, and open that address on the other device. An Access Token never expires on its own and
+can only be revoked.
+
+A server that a parent process started is the desktop shell's own: it mints an Access Token for the
+shell, hands it over the Ready Message, and prints nothing, because a credential in a log is a
+credential in a log. `AIFY_MINT_ACCESS_TOKEN=1` tells that server the shell holds no token yet — a
+new profile, a deleted file — so it mints one. A browser or a phone has no such standing and still
+needs a Sign-in Link.
 
 The server stores only the SHA-256 of a token. The signing secret is at `~/.aify-zero/auth-secret`
 (`0600`) and `AIFY_AUTH_SECRET` overrides it. The secret signs what Better Auth signs; it does not

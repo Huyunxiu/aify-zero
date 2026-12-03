@@ -1,7 +1,9 @@
 import {
   ensureAccessToken,
   forgetAccessToken,
+  readSignInTicketFromUrl,
   stripAccessTokenFromUrl,
+  stripSignInTicketFromUrl,
   storeAccessToken,
 } from "@workspace/ui/lib/access-token";
 import type { ReactNode } from "react";
@@ -83,11 +85,21 @@ export const SignInGate = ({ children }: SignInGateProps) => {
       }
     };
 
+    // A ticket buys one exchange, so a retry must reuse the token it produced
+    // rather than exchange again.
+    let exchanged: string | undefined;
+
     const run = async (): Promise<void> => {
-      const adopted = await ensureAccessToken();
+      // The address carried a ticket, so a dead credential means the link
+      // expired rather than that this device never had one.
+      const hadTicket = readSignInTicketFromUrl() !== undefined;
+
+      exchanged ??= await ensureAccessToken();
+
+      const adopted = exchanged;
 
       if (adopted === undefined) {
-        settle("anonymous");
+        settle(hadTicket ? "expired" : "anonymous");
 
         return;
       }
@@ -97,6 +109,7 @@ export const SignInGate = ({ children }: SignInGateProps) => {
       if (outcome === true) {
         storeAccessToken(adopted);
         stripAccessTokenFromUrl();
+        stripSignInTicketFromUrl();
         settle("authenticated");
 
         return;
@@ -107,6 +120,7 @@ export const SignInGate = ({ children }: SignInGateProps) => {
         // present it and read 401. Drop it and ask for a new link.
         forgetAccessToken();
         stripAccessTokenFromUrl();
+        stripSignInTicketFromUrl();
         settle("expired");
 
         return;

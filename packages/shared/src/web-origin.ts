@@ -11,7 +11,7 @@
 import { formatOrigin } from "./api-endpoint";
 import {
   DEFAULT_WEB_PORT,
-  SIGN_IN_TOKEN_PARAM,
+  SIGN_IN_TICKET_PARAM,
   WEB_PORT_ENV,
 } from "./constants";
 
@@ -106,17 +106,17 @@ export function resolveDevWebOrigin(env: EnvTable = process.env): string {
  *
  * The server prints it and the settings screen shows it, so both spell it here.
  *
- * @param options - The web origin, and the Access Token to carry.
+ * @param options - The web origin, and the Sign-in Ticket to carry.
  */
 export const buildSignInUrl = ({
   webOrigin,
-  token,
+  ticket,
 }: {
   readonly webOrigin: string;
-  readonly token: string;
+  readonly ticket: string;
 }): string => {
   const url = new URL("/", webOrigin);
-  url.searchParams.set(SIGN_IN_TOKEN_PARAM, token);
+  url.searchParams.set(SIGN_IN_TICKET_PARAM, ticket);
 
   return url.href;
 };

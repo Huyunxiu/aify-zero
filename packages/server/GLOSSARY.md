@@ -119,9 +119,16 @@ its own. The server keeps only its hash, so a copy of the database file yields n
 credential.
 _Avoid_: API key, 密钥, token, session
 
+**Sign-in Ticket (登录票据)**:
+A credential that buys one Access Token. It expires ten minutes after it is minted and one exchange
+spends it, so a copy of the address that carries it is worth nothing soon after it is read. It is
+not an Access Token: it names no device and appears in no device list.
+_Avoid_: 一次性令牌, one-time token, ticket code
+
 **Sign-in Link (登录链接)**:
-The address that signs one device in. It carries its Access Token as a query parameter, and the page
-stores the token and removes the parameter. Any device that opens it is signed in as that device.
+The address that signs one device in. It carries a Sign-in Ticket as a query parameter; the page
+exchanges the ticket for an Access Token, stores that, and removes the parameter. Any device that
+opens it is signed in as that device, once.
 _Avoid_: 登录地址, magic link, 邀请链接
 
 **Ready Message (就绪消息)**:

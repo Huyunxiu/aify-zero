@@ -30,7 +30,7 @@ import type { Database } from "@workspace/db";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError } from "better-auth/api";
-import { eq } from "drizzle-orm";
+import { and, eq, isNotNull, isNull } from "drizzle-orm";
 
 /** Environment variable that supplies the signing secret instead of the file. */
 export const AUTH_SECRET_ENV = "AIFY_AUTH_SECRET";
@@ -55,6 +55,16 @@ const SECRET_BYTES = 32;
 
 /** The longest Access Token name the settings screen accepts. */
 export const ACCESS_TOKEN_NAME_MAX_LENGTH = 60;
+
+/**
+ * How long a Sign-in Ticket lives, in seconds.
+ *
+ * Ten minutes is long enough to carry the address to a phone and short enough
+ * that a credential left in a log stops working while nobody is looking.
+ */
+export const SIGN_IN_TICKET_TTL_SECONDS = 600;
+
+const SECONDS_PER_DAY = 86_400;
 
 /** One credential that proves a request comes from the Operator. */
 export interface AuthIdentity {
@@ -95,13 +105,25 @@ export interface AuthService {
   resolve(headers: Headers): Promise<AuthIdentity | undefined>;
   /** Create the Operator row when it is absent and return its id. */
   ensureOperator(): Promise<string>;
-  /** Mint one Access Token. When the table is empty this is the bootstrap one. */
+  /** Mint one Access Token. It never expires; the owner revokes it instead. */
   mintAccessToken(name: string): Promise<MintedAccessToken>;
+  /** Mint one Sign-in Ticket: replaces a device in ten minutes, once. */
+  mintSignInTicket(name: string): Promise<MintedAccessToken>;
+  /**
+   * Exchange a ticket this request just spent for one Access Token.
+   *
+   * @param input - The credential id the request proved, and the device name.
+   * @returns The new token, or `undefined` when the credential is not a ticket.
+   */
+  redeemSignInTicket(input: {
+    readonly name?: string;
+    readonly tokenId: string;
+  }): Promise<MintedAccessToken | undefined>;
   /** List Access Tokens, oldest first. */
   listAccessTokens(): Promise<AccessTokenSummary[]>;
   /** Revoke one Access Token. Revocation applies to the next request. */
   revokeAccessToken(id: string): Promise<void>;
-  /** True when any Access Token exists; the caller decides whether to mint. */
+  /** True when any Access Token exists; a ticket does not count as one. */
   hasAccessTokens(): Promise<boolean>;
   /**
    * Resolve the signing secret, creating the file when needed.
@@ -112,6 +134,20 @@ export interface AuthService {
    */
   ready(): Promise<void>;
 }
+
+/**
+ * A row is a Sign-in Ticket when it expires, and an Access Token when it does
+ * not. This is the only place that decides, so the two can never drift apart.
+ */
+const accessTokenOnly = isNull(auth_api_key_table.expiresAt);
+const signInTicketOnly = isNotNull(auth_api_key_table.expiresAt);
+
+/** One device name: trimmed, and no longer than the settings screen accepts. */
+const normaliseName = (name: string, fallback: string): string => {
+  const label = name.trim().slice(0, ACCESS_TOKEN_NAME_MAX_LENGTH);
+
+  return label === "" ? fallback : label;
+};
 
 const secretPath = (dataDir: string): string =>
   path.join(dataDir, AUTH_SECRET_FILE);
@@ -222,8 +258,15 @@ const createInstance = (db: Database, secret: string) =>
         references: "user",
         // Nobody reads metadata: the token IS the identity here.
         enableMetadata: false,
-        // An Access Token never expires. The owner revokes it instead.
-        keyExpiration: { defaultExpiresIn: null },
+        // An Access Token never expires; the owner revokes it instead. A
+        // Sign-in Ticket always does, and ten minutes is below the one-day
+        // floor this option sets unless it is lowered here. The floor only
+        // applies to a key that asks for an expiry, so long-lived tokens are
+        // untouched.
+        keyExpiration: {
+          defaultExpiresIn: null,
+          minExpiresIn: SIGN_IN_TICKET_TTL_SECONDS / SECONDS_PER_DAY,
+        },
         // Counting every request would write to SQLite on every call.
         rateLimit: { enabled: false },
         // The key mocks a session so key management works without a cookie.
@@ -254,7 +297,9 @@ export const createAuthService = ({
     const rows = await db
       .select({ id: auth_api_key_table.id })
       .from(auth_api_key_table)
-      .where(eq(auth_api_key_table.referenceId, OPERATOR_ID))
+      .where(
+        and(eq(auth_api_key_table.referenceId, OPERATOR_ID), accessTokenOnly)
+      )
       .limit(1);
 
     return rows[0] !== undefined;
@@ -303,10 +348,61 @@ export const createAuthService = ({
     return instance;
   };
 
+  const mintAccessToken = async (name: string): Promise<MintedAccessToken> => {
+    const auth = await authOf();
+    const userId = await ensureOperator();
+    const created = await auth.api.createApiKey({
+      body: { name: normaliseName(name, "device"), userId },
+    });
+
+    return { id: created.id, token: created.key };
+  };
+
+  const mintSignInTicket = async (name: string): Promise<MintedAccessToken> => {
+    const auth = await authOf();
+    const userId = await ensureOperator();
+    const created = await auth.api.createApiKey({
+      body: {
+        // The expiry is what makes it a ticket, and one request is all it buys.
+        expiresIn: SIGN_IN_TICKET_TTL_SECONDS,
+        name: normaliseName(name, "sign-in ticket"),
+        remaining: 1,
+        userId,
+      },
+    });
+
+    return { id: created.id, token: created.key };
+  };
+
+  const redeemSignInTicket = async ({
+    name,
+    tokenId,
+  }: {
+    readonly name?: string;
+    readonly tokenId: string;
+  }): Promise<MintedAccessToken | undefined> => {
+    // Only a credential with an expiry is a ticket. A device token cannot mint
+    // another one here; that is a deliberate act, not a side effect of asking.
+    const rows = await db
+      .select({ id: auth_api_key_table.id })
+      .from(auth_api_key_table)
+      .where(and(eq(auth_api_key_table.id, tokenId), signInTicketOnly))
+      .limit(1);
+
+    if (rows[0] === undefined) {
+      return undefined;
+    }
+
+    return await mintAccessToken(name ?? "");
+  };
+
   return {
     ready,
     ensureOperator,
     hasAccessTokens,
+    mintAccessToken,
+    mintSignInTicket,
+    redeemSignInTicket,
 
     async resolve(headers) {
       const auth = await authOf();
@@ -332,17 +428,6 @@ export const createAuthService = ({
       }
     },
 
-    async mintAccessToken(name) {
-      const auth = await authOf();
-      const userId = await ensureOperator();
-      const label = name.trim().slice(0, ACCESS_TOKEN_NAME_MAX_LENGTH);
-      const created = await auth.api.createApiKey({
-        body: { name: label === "" ? "device" : label, userId },
-      });
-
-      return { id: created.id, token: created.key };
-    },
-
     async listAccessTokens() {
       const rows = await db
         .select({
@@ -353,7 +438,9 @@ export const createAuthService = ({
           start: auth_api_key_table.start,
         })
         .from(auth_api_key_table)
-        .where(eq(auth_api_key_table.referenceId, OPERATOR_ID))
+        .where(
+          and(eq(auth_api_key_table.referenceId, OPERATOR_ID), accessTokenOnly)
+        )
         .orderBy(auth_api_key_table.createdAt);
 
       return rows;

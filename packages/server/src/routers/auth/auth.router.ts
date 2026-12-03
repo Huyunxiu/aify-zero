@@ -50,6 +50,22 @@ export function createAuthRouter(runtime: ServerRuntime) {
       async ({ input }) => await runtime.auth.mintAccessToken(input.name)
     );
 
+  /**
+   * Mint one Sign-in Ticket.
+   *
+   * The clear ticket appears in this response and nowhere else. It expires in ten
+   * minutes and buys one exchange, so a copy of the sign-in link stops working on
+   * its own.
+   */
+  const mintTicket = publicProcedure
+    .route({ method: "POST", path: "/auth/tickets" })
+    .input(mintSchema)
+    .handler(async ({ input }) => {
+      const minted = await runtime.auth.mintSignInTicket(input.name);
+
+      return { id: minted.id, ticket: minted.token };
+    });
+
   /** Revoke one Access Token. The next request from that device answers 401. */
   const revokeToken = publicProcedure
     .route({ method: "POST", path: "/auth/tokens/revoke" })
@@ -60,5 +76,5 @@ export function createAuthRouter(runtime: ServerRuntime) {
       return { ok: true as const };
     });
 
-  return { listTokens, mintToken, revokeToken, whoami };
+  return { listTokens, mintTicket, mintToken, revokeToken, whoami };
 }

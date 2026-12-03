@@ -12,6 +12,8 @@ import { fileURLToPath } from "node:url";
 
 import { startFakeProvider } from "@workspace/agent/testing";
 import type { FakeProvider, Scenario } from "@workspace/agent/testing";
+import { SIGN_IN_REDEEM_PATH } from "@workspace/server/sign-in/sign-in.route";
+import { SIGN_IN_TICKET_PARAM } from "@workspace/shared/constants";
 
 /** 仓库根：本文件在 `e2e/` 下。 */
 const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -299,18 +301,56 @@ export async function startStack(
     });
     api = apiChild;
 
-    // A fresh database makes the API mint the first Access Token and print it.
-    // Both the page and the seeding calls then use that one credential.
-    const token = await waitFor(
-      () => /\[auth\] access token: (\S+)/u.exec(apiChild.output())?.[1],
-      "the Access Token printed by the API"
-    );
-
-    // The sign-in link is the only address that opens the page directly.
-    const loginUrl = await waitFor(
+    // A standalone server prints one Sign-in Ticket on every start. It buys one
+    // exchange, so the seeding calls spend it and the page gets a fresh one.
+    const printedUrl = await waitFor(
       () => /\[auth\] sign in: (\S+)/u.exec(apiChild.output())?.[1],
       "the sign-in link printed by the API"
     );
+
+    const redeemTicket = async (ticket: string): Promise<string> => {
+      const response = await fetch(`${apiUrl}${SIGN_IN_REDEEM_PATH}`, {
+        body: JSON.stringify({ name: "e2e" }),
+        headers: {
+          authorization: `Bearer ${ticket}`,
+          "content-type": "application/json",
+        },
+        method: "POST",
+      });
+
+      if (!response.ok) {
+        throw new Error(
+          `the API refused the ticket: ${String(response.status)}`
+        );
+      }
+
+      const body = (await response.json()) as { token: string };
+
+      return body.token;
+    };
+
+    const token = await redeemTicket(
+      new URL(printedUrl).searchParams.get(SIGN_IN_TICKET_PARAM) ?? ""
+    );
+
+    // One more ticket for the page, from the device the exchange just signed in.
+    const minted = await fetch(`${apiUrl}/api/rpc/auth/tickets`, {
+      body: JSON.stringify({ name: "e2e page" }),
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      method: "POST",
+    });
+
+    const { json } = (await minted.json()) as { json: { ticket: string } };
+    const loginUrl = (() => {
+      const url = new URL(printedUrl);
+
+      url.searchParams.set(SIGN_IN_TICKET_PARAM, json.ticket);
+
+      return url.href;
+    })();
 
     await seedProvider({ apiUrl, baseURL: fake.baseURL, token });
 

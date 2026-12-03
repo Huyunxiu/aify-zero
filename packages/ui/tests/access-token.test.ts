@@ -15,8 +15,11 @@ import {
   forgetAccessToken,
   readAccessToken,
   readAccessTokenFromUrl,
+  readSignInTicketFromUrl,
+  redeemSignInTicket,
   storeAccessToken,
   stripAccessTokenFromUrl,
+  stripSignInTicketFromUrl,
 } from "../src/lib/access-token";
 import { installStorage, memoryStorage } from "./support/memory-storage";
 import type { MemoryStorage } from "./support/memory-storage";
@@ -46,6 +49,7 @@ const replaceState =
 
 const original = {
   desktop: (globalThis as { aifyDesktop?: unknown }).aifyDesktop,
+  document: (globalThis as { document?: unknown }).document,
   history: (globalThis as { history?: unknown }).history,
   localStorage: (globalThis as { localStorage?: unknown }).localStorage,
   location: (globalThis as { location?: unknown }).location,
@@ -63,6 +67,7 @@ const install = ({
 }: BrowserOptions = {}): MemoryStorage => {
   replaceState.mockClear();
   define("location", { href });
+  define("document", { baseURI: href });
   define("history", { replaceState, state: { index: 3 } });
   installStorage(storage);
 
@@ -77,10 +82,38 @@ const install = ({
   return storage;
 };
 
+describe(redeemSignInTicket, () => {
+  test("answers the token the exchange returned", async () => {
+    install();
+
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(Response.json({ token: "exchanged-2" }))
+    );
+
+    await expect(redeemSignInTicket("ticket-6")).resolves.toBe("exchanged-2");
+  });
+
+  test("answers nothing when the server never replied", async () => {
+    install();
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockRejectedValue(new Error("offline"))
+    );
+
+    await expect(redeemSignInTicket("ticket-7")).resolves.toBeUndefined();
+  });
+});
+
 describe("this device's Access Token", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     define("aifyDesktop", original.desktop);
+    define("document", original.document);
     define("history", original.history);
     define("localStorage", original.localStorage);
     define("location", original.location);
@@ -185,6 +218,32 @@ describe("this device's Access Token", () => {
     });
   });
 
+  describe("the ticket in the sign-in address", () => {
+    test("reads the parameter under its own name", () => {
+      install({ href: "http://127.0.0.1:3000/?ticket=ticket-1" });
+
+      expect(readSignInTicketFromUrl()).toBe("ticket-1");
+    });
+
+    test("strips only the ticket and keeps the rest of the address", () => {
+      install({ href: "http://127.0.0.1:3000/sessions?ticket=ticket-2&tab=2" });
+
+      stripSignInTicketFromUrl();
+
+      const written = replaceState.mock.calls.at(0)?.at(2);
+
+      expect(String(written)).toBe("http://127.0.0.1:3000/sessions?tab=2");
+    });
+
+    test("does not touch history when the address carries no ticket", () => {
+      install({ href: "http://127.0.0.1:3000/?token=token-3" });
+
+      stripSignInTicketFromUrl();
+
+      expect(replaceState).not.toHaveBeenCalled();
+    });
+  });
+
   describe("the token this device presents", () => {
     test("prefers the stored one", async () => {
       install({
@@ -204,6 +263,56 @@ describe("this device's Access Token", () => {
       });
 
       await expect(ensureAccessToken()).resolves.toBe("from-url");
+    });
+
+    test("exchanges a ticket for a token it does not store", async () => {
+      const storage = install({
+        href: "http://127.0.0.1:3000/?ticket=ticket-4",
+      });
+      const fetchMock = vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(Response.json({ token: "exchanged" }));
+
+      vi.stubGlobal("fetch", fetchMock);
+
+      await expect(ensureAccessToken()).resolves.toBe("exchanged");
+
+      const [address, init] = fetchMock.mock.calls[0] ?? [];
+
+      // The ticket rides in the header, and the address names the exchange.
+      expect(address).toHaveProperty(
+        "href",
+        "http://127.0.0.1:3000/api/auth/redeem"
+      );
+      expect(
+        (init?.headers as Record<string, string> | undefined)?.authorization
+      ).toBe("Bearer ticket-4");
+
+      // Storing is the gate's decision, after the exchange answered.
+      expect(storage.entries()).toStrictEqual({});
+
+      // The exchange spent the ticket, so the address must not offer it again.
+      const stripped = replaceState.mock.calls.at(0)?.at(2);
+
+      expect(String(stripped)).toBe("http://127.0.0.1:3000/");
+    });
+
+    test("reports nothing when the exchange refuses the ticket", async () => {
+      install({
+        href: "http://127.0.0.1:3000/?ticket=ticket-5",
+        shellToken: "from-shell",
+      });
+
+      vi.stubGlobal(
+        "fetch",
+        vi
+          .fn<typeof fetch>()
+          .mockResolvedValue(Response.json({}, { status: 401 }))
+      );
+
+      // A refused ticket must not fall through to another credential: that would
+      // make the sign-in wall say "anonymous" while the link is why we are here.
+      await expect(ensureAccessToken()).resolves.toBeUndefined();
     });
 
     test("asks the desktop shell on a fresh install", async () => {

@@ -1,5 +1,7 @@
 # A device holds its own Access Token
 
+Extended by [ADR-0053](0053-a-ticket-buys-one-device-once.md): a device joins through a Sign-in Ticket, which buys one Access Token.
+
 ADR-0005 chose one Sign-in Ticket per process, exchanged for an HttpOnly cookie. That served a
 single browser that arrives through a link. It does not serve a token the Operator carries to a
 phone, a browser and the desktop shell: a cookie belongs to one browser and cannot be moved.
