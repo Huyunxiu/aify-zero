@@ -12,7 +12,6 @@
  */
 import type { Hono } from "hono";
 
-import { ACCESS_TOKEN_NAME_MAX_LENGTH } from "../auth";
 import type { HonoEnv } from "../hono-env";
 import type { ServerRuntime } from "../runtime";
 
@@ -32,10 +31,7 @@ const readName = (body: unknown): string | undefined => {
 
   const candidate = (body as { name?: unknown }).name;
 
-  return typeof candidate === "string" &&
-    candidate.length <= ACCESS_TOKEN_NAME_MAX_LENGTH
-    ? candidate
-    : undefined;
+  return typeof candidate === "string" ? candidate : undefined;
 };
 
 /**
