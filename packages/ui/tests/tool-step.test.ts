@@ -1,9 +1,5 @@
-import type {
-  AgentAssistantStep,
-  AgentToolSet,
-  TurnSummary,
-} from "@workspace/agent-client";
-import { emptyTurnSummary, unrecordedRequestOf } from "@workspace/agent-client";
+import type { AgentAssistantStep, AgentToolSet } from "@workspace/agent-client";
+import { unrecordedRequestOf } from "@workspace/agent-client";
 import { describe, expect, test } from "vitest";
 
 import type { StepPart } from "../src/blocks/steps/types";
@@ -12,8 +8,6 @@ import {
   formatDuration,
   getPartDurationMs,
   getPartStatus,
-  summarizeTurn,
-  summarizeTurnSummary,
 } from "../src/blocks/tool-step";
 
 /**
@@ -342,104 +336,5 @@ describe(formatDuration, () => {
 
   test("should switch to hours past an hour", () => {
     expect(formatDuration(4_320_000)).toBe("1h 12m");
-  });
-});
-
-describe(summarizeTurn, () => {
-  test("should say nothing for a turn that called no tools", () => {
-    expect(
-      summarizeTurn([
-        { part: part({ type: "text", text: "hi" }), step: step() },
-      ])
-    ).toBeUndefined();
-  });
-
-  test("should count the tools a turn called", () => {
-    const rows: StepRow[] = [
-      { part: doneTool("tool-read-file", {}), step: step() },
-      { part: doneTool("tool-glob", {}), step: step() },
-    ];
-    expect(summarizeTurn(rows)).toBe("2 tools");
-  });
-
-  test("should count distinct files, not edit calls", () => {
-    const rows: StepRow[] = [
-      {
-        part: doneTool("tool-edit-file", {}, { input: { path: "src/a.ts" } }),
-        step: step(),
-      },
-      {
-        part: doneTool("tool-edit-file", {}, { input: { path: "src/a.ts" } }),
-        step: step(),
-      },
-      {
-        part: doneTool("tool-write-file", {}, { input: { path: "src/b.ts" } }),
-        step: step(),
-      },
-    ];
-    expect(summarizeTurn(rows)).toBe("3 tools · 2 files changed");
-  });
-
-  test("should not count a read as a changed file", () => {
-    const rows: StepRow[] = [
-      {
-        part: doneTool("tool-read-file", {}, { input: { path: "src/a.ts" } }),
-        step: step(),
-      },
-    ];
-    expect(summarizeTurn(rows)).toBe("1 tool");
-  });
-
-  test("should count failures and denials", () => {
-    const rows: StepRow[] = [
-      {
-        part: part({
-          type: "tool-glob",
-          state: "output-available",
-          output: { code: "error", output: "bad" },
-        }),
-        step: step(),
-      },
-      {
-        part: part({ type: "tool-bash", state: "output-denied" }),
-        step: step(),
-      },
-      { part: doneTool("tool-read-file", {}), step: step() },
-    ];
-    expect(summarizeTurn(rows)).toBe("3 tools · 2 failed");
-  });
-
-  test("should say how much of the turn is waiting on the user", () => {
-    const rows: StepRow[] = [
-      {
-        part: part({
-          type: "tool-bash",
-          state: "approval-requested",
-          approval: { id: "ap-1", createdAt: 1000 },
-        }),
-        step: step(),
-      },
-      { part: doneTool("tool-read-file", {}), step: step() },
-    ];
-    expect(summarizeTurn(rows)).toBe("2 tools · 1 awaiting approval");
-  });
-});
-
-describe(summarizeTurnSummary, () => {
-  test("formats persisted TurnSummary counts cleanly", () => {
-    const empty = emptyTurnSummary();
-    const populated: TurnSummary = {
-      ...empty,
-      hasChain: true,
-      toolCount: 3,
-      changedFiles: ["a.ts", "b.ts"],
-      awaitingApprovalCount: 1,
-      failedToolCount: 1,
-    };
-
-    expect(summarizeTurnSummary(empty)).toBeUndefined();
-    expect(summarizeTurnSummary(populated)).toBe(
-      "3 tools · 2 files changed · 1 awaiting approval · 1 failed"
-    );
   });
 });

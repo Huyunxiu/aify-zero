@@ -9,10 +9,8 @@ import type {
   AgentAssistantStep,
   AgentCompactionStep,
   AgentPart,
-  AgentStaticToolPart,
   AgentToolPart,
   AgentTurnStatus,
-  TurnSummary,
 } from "@workspace/agent-client";
 
 import type { AgentStepStatus } from "../blocks/chain-of-turn";
@@ -150,25 +148,6 @@ export const getPartError = (
   return undefined;
 };
 
-/** The three tools whose input names a file they changed. */
-type FileEditingPart = Extract<
-  AgentStaticToolPart<AgentToolSet>,
-  { type: "tool-edit-file" | "tool-write-file" | "tool-delete-file" }
->;
-
-const isFileEditingPart = (
-  part: AgentStaticToolPart<AgentToolSet>
-): part is FileEditingPart =>
-  part.type === "tool-edit-file" ||
-  part.type === "tool-write-file" ||
-  part.type === "tool-delete-file";
-
-/** The path a file-editing tool acted on, or undefined for every other tool. */
-const editedPath = (
-  part: AgentStaticToolPart<AgentToolSet>
-): string | undefined =>
-  isFileEditingPart(part) ? part.input?.path : undefined;
-
 /**
  * How long a row took, in milliseconds, or undefined when that is not known.
  *
@@ -238,91 +217,4 @@ export const formatDuration = (ms: number): string => {
   }
 
   return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
-};
-
-function formatTurnSummaryParts({
-  toolCount,
-  changedFileCount,
-  awaitingApprovalCount,
-  failedToolCount,
-}: {
-  toolCount: number;
-  changedFileCount: number;
-  awaitingApprovalCount: number;
-  failedToolCount: number;
-}): string | undefined {
-  if (toolCount === 0) {
-    return undefined;
-  }
-
-  const summary = [`${toolCount} ${toolCount === 1 ? "tool" : "tools"}`];
-  if (changedFileCount > 0) {
-    summary.push(
-      `${changedFileCount} ${changedFileCount === 1 ? "file" : "files"} changed`
-    );
-  }
-  if (awaitingApprovalCount > 0) {
-    summary.push(`${awaitingApprovalCount} awaiting approval`);
-  }
-  if (failedToolCount > 0) {
-    summary.push(`${failedToolCount} failed`);
-  }
-
-  return summary.join(" · ");
-}
-
-/**
- * Formats a persisted `TurnSummary` into the collapsed chain summary line.
- */
-export const summarizeTurnSummary = (
-  summary: TurnSummary
-): string | undefined =>
-  formatTurnSummaryParts({
-    toolCount: summary.toolCount,
-    changedFileCount: summary.changedFiles.length,
-    awaitingApprovalCount: summary.awaitingApprovalCount,
-    failedToolCount: summary.failedToolCount,
-  });
-
-/**
- * What a whole turn did, in the form `5 tools · 3 files changed · 1 failed`,
- * or undefined for a turn that called no tools.
- *
- * Files are counted by distinct path, so editing one file five times reads as
- * one file changed.
- */
-export const summarizeTurn = (rows: StepRow[]): string | undefined => {
-  const toolParts = rows
-    .map((row) => row.part)
-    .filter((part) => isAgentToolPart(part));
-  if (toolParts.length === 0) {
-    return undefined;
-  }
-
-  const changedFiles = new Set<string>();
-  for (const part of toolParts) {
-    if (!isAgentStaticToolPart(part)) {
-      continue;
-    }
-    const path = editedPath(part);
-    if (path !== undefined) {
-      changedFiles.add(path);
-    }
-  }
-
-  const failed = rows.filter((row) => {
-    const status = getPartStatus(row.part);
-    return status === "failed" || status === "denied";
-  }).length;
-
-  const awaiting = rows.filter(
-    (row) => getPartStatus(row.part) === "approval"
-  ).length;
-
-  return formatTurnSummaryParts({
-    toolCount: toolParts.length,
-    changedFileCount: changedFiles.size,
-    awaitingApprovalCount: awaiting,
-    failedToolCount: failed,
-  });
 };
