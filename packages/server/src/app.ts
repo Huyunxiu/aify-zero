@@ -76,7 +76,7 @@ export const createApp = ({
   env = process.env,
 }: CreateAppOptions): Hono<HonoEnv> => {
   const app = new Hono<HonoEnv>();
-  const appRouter = createAppRouter(runtime);
+  const appRouter = createAppRouter(runtime, env);
   const apiHandler = new OpenAPIHandler(appRouter, {
     interceptors: [
       onError((error, options) => {
@@ -189,6 +189,7 @@ export const createApp = ({
       requestId: c.var.requestId,
       logger: c.var.logger,
       language: c.var.language,
+      origin: new URL(c.req.url).origin,
       signal: c.req.raw.signal,
     });
 

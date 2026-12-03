@@ -9,11 +9,16 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { auth_api_key_table } from "@workspace/db";
+import { SIGN_IN_TICKET_PARAM } from "@workspace/shared/constants";
 import { eq } from "drizzle-orm";
 import type { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
-import { AUTH_SECRET_FILE, createAuthService } from "../src/auth";
+import {
+  ACCESS_TOKEN_NAME_MAX_LENGTH,
+  AUTH_SECRET_FILE,
+  createAuthService,
+} from "../src/auth";
 import type { HonoEnv } from "../src/hono-env";
 import { createTestServer } from "./helpers";
 import type { TestServer } from "./helpers";
@@ -87,23 +92,41 @@ describe("Access Token auth", () => {
 
   test("protects the token management routes too", async () => {
     // These routes can mint and revoke, so none of them may answer a stranger.
-    await expect(
-      server.app.request("/api/rpc/auth/tokens", { method: "GET" })
-    ).resolves.toHaveProperty("status", 401);
-    await expect(
-      server.app.request("/api/rpc/auth/tickets", {
-        body: JSON.stringify({ name: "stranger" }),
+    // Both surfaces carry them: `/api/rpc` is what the app calls, and
+    // `/api/openapi` is the REST contract anything else calls.
+    //
+    // Each row asks twice. A refusal alone would also be the answer to an address
+    // that does not exist, so the owner asks too: a route that answers 404 to its
+    // own token was never there.
+    const calls: readonly (readonly [string, string, unknown])[] = [
+      ["GET", "/api/rpc/auth/listTokens", undefined],
+      ["POST", "/api/rpc/auth/mintTicket", { json: { name: "phone" } }],
+      ["POST", "/api/rpc/auth/revokeToken", { json: { id: "no-such-token" } }],
+      ["GET", "/api/openapi/auth/tokens", undefined],
+      ["POST", "/api/openapi/auth/tickets", { name: "phone" }],
+      ["POST", "/api/openapi/auth/tokens/revoke", { id: "no-such-token" }],
+    ];
+
+    for (const [method, route, body] of calls) {
+      const anonymous = {
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         headers: { "content-type": "application/json" },
-        method: "POST",
-      })
-    ).resolves.toHaveProperty("status", 401);
-    await expect(
-      server.app.request("/api/rpc/auth/tokens/revoke", {
-        body: JSON.stringify({ id: server.tokenId }),
-        headers: { "content-type": "application/json" },
-        method: "POST",
-      })
-    ).resolves.toHaveProperty("status", 401);
+        method,
+      };
+
+      const stranger = await server.app.request(route, anonymous);
+      const owner = await server.app.request(route, {
+        ...anonymous,
+        headers: { ...anonymous.headers, ...server.authHeaders },
+      });
+
+      expect(stranger.status, `${method} ${route} refused a stranger`).toBe(
+        401
+      );
+      expect(owner.status, `${method} ${route} reached its handler`).not.toBe(
+        404
+      );
+    }
   });
 });
 
@@ -322,6 +345,141 @@ describe("Sign-in Tickets", () => {
 
       expect(listed.tokens).toHaveLength(1);
       expect(listed.tokens[0]?.name).toBe("test-server");
+    } finally {
+      await own.close();
+    }
+  });
+
+  test("mints one over the RPC surface the settings screen uses", async () => {
+    const own = await createTestServer("aify-ticket-rpc-");
+
+    try {
+      const minted = await own.client.auth.mintTicket({ name: "phone" });
+
+      expect(minted.ticket).not.toBe("");
+
+      await expect(redeem(own, minted.ticket)).resolves.toHaveProperty(
+        "status",
+        200
+      );
+    } finally {
+      await own.close();
+    }
+  });
+
+  test("mints one over the REST surface, and that one signs a device in", async () => {
+    const own = await createTestServer("aify-ticket-rest-");
+
+    try {
+      const response = await own.app.request("/api/openapi/auth/tickets", {
+        body: JSON.stringify({ name: "phone" }),
+        headers: { ...own.authHeaders, "content-type": "application/json" },
+        method: "POST",
+      });
+
+      expect(response.status).toBe(200);
+
+      const minted = (await response.json()) as { ticket: string };
+
+      await expect(redeem(own, minted.ticket)).resolves.toHaveProperty(
+        "status",
+        200
+      );
+    } finally {
+      await own.close();
+    }
+  });
+
+  test("answers with a link another device can open", async () => {
+    const own = await createTestServer("aify-ticket-link-", {
+      env: { AIFY_WEB_ORIGIN: "https://aify.example.com" },
+    });
+
+    try {
+      const minted = await own.client.auth.mintTicket({ name: "phone" });
+      const url = new URL(minted.url);
+
+      expect(url.origin).toBe("https://aify.example.com");
+      expect(url.searchParams.get(SIGN_IN_TICKET_PARAM)).toBe(minted.ticket);
+    } finally {
+      await own.close();
+    }
+  });
+
+  test("takes a host name longer than the key plugin allows by default", async () => {
+    const own = await createTestServer("aify-ticket-host-name-");
+
+    try {
+      // A server names its ticket after `os.hostname()`, and the key plugin caps
+      // a name at 32 characters unless the cap is raised here.
+      const hostName = "workstation-with-a-long-host-name";
+
+      expect(hostName.length).toBeGreaterThan(32);
+
+      const ticket = await own.runtime.auth.mintSignInTicket(hostName);
+
+      await expect(redeem(own, ticket.token)).resolves.toHaveProperty(
+        "status",
+        200
+      );
+    } finally {
+      await own.close();
+    }
+  });
+
+  test("takes a name as long as the settings screen allows, and no longer", async () => {
+    const own = await createTestServer("aify-ticket-name-length-");
+
+    try {
+      const longest = "n".repeat(ACCESS_TOKEN_NAME_MAX_LENGTH);
+
+      await expect(
+        own.client.auth.mintTicket({ name: longest })
+      ).resolves.toHaveProperty("ticket", expect.any(String));
+
+      await expect(
+        own.client.auth.mintTicket({
+          name: "n".repeat(ACCESS_TOKEN_NAME_MAX_LENGTH + 1),
+        })
+      ).rejects.toThrow(/Input validation failed/u);
+    } finally {
+      await own.close();
+    }
+  });
+
+  test("lives ten minutes, while an Access Token never expires", async () => {
+    const own = await createTestServer("aify-ticket-ttl-");
+
+    try {
+      const ticket = await own.runtime.auth.mintSignInTicket("phone");
+      const device = await own.runtime.auth.mintAccessToken("phone");
+
+      const ticketRows = await own.db
+        .select()
+        .from(auth_api_key_table)
+        .where(eq(auth_api_key_table.id, ticket.id));
+      const deviceRows = await own.db
+        .select()
+        .from(auth_api_key_table)
+        .where(eq(auth_api_key_table.id, device.id));
+      const [ticketRow] = ticketRows;
+      const [deviceRow] = deviceRows;
+
+      expect(ticketRow?.expiresAt).toBeInstanceOf(Date);
+      expect(deviceRow?.expiresAt).toBeNull();
+
+      const lifetimeMs =
+        (ticketRow?.expiresAt?.getTime() ?? 0) -
+        (ticketRow?.createdAt?.getTime() ?? 0);
+
+      // Ten minutes, written out. Reading the constant under test would assert it
+      // against itself and pass for any value.
+      const tenMinutesMs = 10 * 60 * 1000;
+
+      // Both stamps come from the same mint, so a second of slack covers the
+      // clock without hiding a lifetime that is wrong by a factor of ten.
+      expect(lifetimeMs).toBeGreaterThan(tenMinutesMs - 1000);
+      expect(lifetimeMs).toBeLessThan(tenMinutesMs + 1000);
     } finally {
       await own.close();
     }

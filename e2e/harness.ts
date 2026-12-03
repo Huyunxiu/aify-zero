@@ -334,7 +334,8 @@ export async function startStack(
     );
 
     // One more ticket for the page, from the device the exchange just signed in.
-    const minted = await fetch(`${apiUrl}/api/rpc/auth/tickets`, {
+    // This is the REST surface: the plain input, no oRPC envelope.
+    const minted = await fetch(`${apiUrl}/api/openapi/auth/tickets`, {
       body: JSON.stringify({ name: "e2e page" }),
       headers: {
         authorization: `Bearer ${token}`,
@@ -343,11 +344,15 @@ export async function startStack(
       method: "POST",
     });
 
-    const { json } = (await minted.json()) as { json: { ticket: string } };
+    if (!minted.ok) {
+      throw new Error(`the API refused the mint: ${String(minted.status)}`);
+    }
+
+    const { ticket } = (await minted.json()) as { ticket: string };
     const loginUrl = (() => {
       const url = new URL(printedUrl);
 
-      url.searchParams.set(SIGN_IN_TICKET_PARAM, json.ticket);
+      url.searchParams.set(SIGN_IN_TICKET_PARAM, ticket);
 
       return url.href;
     })();

@@ -16,6 +16,7 @@ const contextFor = (language: Language) => ({
   requestId: "req-test",
   logger,
   language,
+  origin: "http://aify.test",
   signal: new AbortController().signal,
 });
 

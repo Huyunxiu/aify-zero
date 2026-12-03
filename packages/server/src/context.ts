@@ -24,6 +24,12 @@ export type CreateContextOptions = {
    */
   language: Language;
   /**
+   * The origin this request reached. A handler that answers with an address — the
+   * Sign-in Link — needs it, because the document that asked may not be served
+   * from an origin another device can open.
+   */
+  origin: string;
+  /**
    * The request's own signal: it aborts when the client hangs up, so a handler
    * that keeps working after it has answered — the agent turn in
    * `session.create` outlives the response it is streaming into — has
@@ -37,6 +43,7 @@ export async function createContext({
   requestId,
   logger,
   language,
+  origin,
   signal,
 }: CreateContextOptions) {
   return {
@@ -44,6 +51,7 @@ export async function createContext({
     requestId,
     logger,
     language,
+    origin,
     signal,
   };
 }

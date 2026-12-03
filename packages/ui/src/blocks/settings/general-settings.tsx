@@ -1,4 +1,3 @@
-import { buildSignInUrl } from "@workspace/shared/web-origin";
 import { useLang } from "@workspace/ui/blocks/lang-provider";
 import { Button } from "@workspace/ui/components/button";
 import { Input } from "@workspace/ui/components/input";
@@ -30,10 +29,10 @@ import {
 /**
  * Sign another device in.
  *
- * Every device holds its own Access Token: the server hands one over, the page
- * shows the address that carries it, and the other device opens it. The clear token
- * appears once and is never shown again, so the row here is the only chance to copy
- * it. Nothing is persisted.
+ * Every device holds its own Access Token. The server mints a Sign-in Ticket and
+ * answers with the whole Sign-in Link; this row shows that link. The ticket appears
+ * once and is never shown again, and it buys one exchange in ten minutes. Nothing
+ * is persisted.
  *
  * @returns One row to mint a link, and the link that was minted.
  */
@@ -52,12 +51,11 @@ export function GeneralSettings() {
     setCreating(true);
 
     try {
-      // A ticket names no device: it only buys one exchange.
+      // The answer carries the whole Sign-in Link: the server knows which origin
+      // another device opens, and this document's origin is not it.
       const minted = await client.auth.mintTicket({ name: "" });
-      const webOrigin = new URL("/", document.baseURI).origin;
 
-      // The address carries a ticket, not a token: ten minutes and one exchange.
-      setLink(buildSignInUrl({ ticket: minted.ticket, webOrigin }));
+      setLink(minted.url);
     } catch {
       toastManager.add({ title: t("requestFailed"), type: "error" });
     } finally {
