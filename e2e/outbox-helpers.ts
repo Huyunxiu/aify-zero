@@ -8,6 +8,7 @@
 import { createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import type { AppRouterClient } from "@workspace/server/routers/index";
+import { WS_AUTH_SUBPROTOCOL } from "@workspace/shared/constants";
 import { frameText } from "@workspace/shared/ws-frame";
 import {
   encodeChannelMessage,
@@ -51,9 +52,11 @@ export const rpcClient = (stack: Stack): AppRouterClient =>
 
 /** 连上应用通道并订阅；用例扮演的就是桌面主进程那一条连接。 */
 export const subscribe = async (stack: Stack): Promise<NodeWebSocket> => {
+  // The upgrade carries the token as a subprotocol: a header on an upgrade is
+  // not a thing a browser can send, so the server reads the subprotocol.
   const websocket = new NodeWebSocket(
     `${stack.apiUrl.replace("http", "ws")}/api/ws`,
-    { headers: { authorization: `Bearer ${stack.token}` } }
+    [WS_AUTH_SUBPROTOCOL, stack.token]
   );
 
   await new Promise<void>((resolve, reject) => {

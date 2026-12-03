@@ -32,7 +32,7 @@ const NOTES = "# Notes\n\nfirst line\nsecond line\n";
 
 export type Stack = {
   readonly fake: FakeProvider;
-  /** server 启动时打印的那条登录链接，带 `?token=`。 */
+  /** The Sign-in Link the page opens: a fresh ticket, not the printed one. */
   readonly loginUrl: string;
   /** API 的基地址；用例要读 `/timer/state` 这类只读状态时用。 */
   readonly apiUrl: string;
