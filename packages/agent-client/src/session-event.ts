@@ -499,19 +499,38 @@ export function applyStepSummaryDelta(
 }
 
 /**
- * Reduce a turn's summary from its full step list.
+ * Reduce a turn's summary from steps and the positions they hold.
  *
- * Uses the same delta rule as incremental writes so `summarizeSteps(steps)` and
- * live `TurnSummary` updates stay identical.
+ * Use this form when the positions are known: a reader that rebuilds an index
+ * from stored steps keeps the pointers it finds there. Uses the same delta rule
+ * as incremental writes, so a rebuilt summary and a live one stay identical.
+ */
+export function summarizeNumberedSteps(
+  steps: readonly { stepSeq: number; step: AgentStep<ToolSet> }[]
+): TurnSummary {
+  let summary = emptyTurnSummary();
+  for (const entry of steps) {
+    summary = applyStepSummaryDelta(
+      summary,
+      entry.stepSeq,
+      undefined,
+      entry.step
+    );
+  }
+  return summary;
+}
+
+/**
+ * Reduce a turn's summary from its full step list, in list order.
+ *
+ * A list position is the step's position.
  */
 export function summarizeSteps(
   steps: readonly AgentStep<ToolSet>[]
 ): TurnSummary {
-  let summary = emptyTurnSummary();
-  for (const [stepSeq, step] of steps.entries()) {
-    summary = applyStepSummaryDelta(summary, stepSeq, undefined, step);
-  }
-  return summary;
+  return summarizeNumberedSteps(
+    steps.map((step, stepSeq) => ({ step, stepSeq }))
+  );
 }
 
 /**
