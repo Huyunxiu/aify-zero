@@ -5,9 +5,18 @@ import type {
 } from "@workspace/agent-client";
 import { unrecordedRequestOf } from "@workspace/agent-client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import { AssistantMessage } from "../src/blocks/assistant-message";
+import "../src/i18n";
+
+vi.mock(import("../src/hooks/use-subagent-address"), () => ({
+  useSubagentAddress: () => ({
+    selectedSubagentSessionId: undefined,
+    select: () => {},
+    clear: () => {},
+  }),
+}));
 
 /** One finished answer: the only turn that draws the fork control. */
 const answerTurn = (): AgentAssistantTurn<AgentToolSet> => ({
@@ -29,6 +38,108 @@ const answerTurn = (): AgentAssistantTurn<AgentToolSet> => ({
   ],
 });
 
+const toolWithSubagentTurn = (): AgentAssistantTurn<AgentToolSet> => ({
+  id: "turn-sub",
+  type: "assistant",
+  createdAt: 1,
+  status: "done",
+  content: [
+    {
+      id: "step-1",
+      type: "assistant",
+      request: unrecordedRequestOf("test-model"),
+      createdAt: 1,
+      status: "done",
+      content: [
+        {
+          type: "tool-create-subagent",
+          toolCallId: "call-sub",
+          rawInput: "",
+          state: "output-available",
+          input: {
+            subagent_type: "explore",
+            description: "Inspect UI blocks",
+            prompt: "Inspect UI blocks",
+          },
+          output: {
+            code: "ok",
+            output: "started",
+            metadata: { sessionId: "child-1", status: "running" },
+          },
+        },
+        {
+          type: "text",
+          text: "Subagent launched.",
+          createdAt: 2,
+          state: "done",
+        },
+      ],
+    } as AgentAssistantStep<AgentToolSet>,
+  ],
+});
+
+const heldToolTurn = (): AgentAssistantTurn<AgentToolSet> => ({
+  id: "turn-held",
+  type: "assistant",
+  createdAt: 1,
+  status: "wait_review",
+  content: [
+    {
+      id: "step-1",
+      type: "assistant",
+      request: unrecordedRequestOf("test-model"),
+      createdAt: 1,
+      status: "done",
+      content: [
+        {
+          type: "tool-bash",
+          toolCallId: "call-bash",
+          rawInput: "",
+          state: "approval-requested",
+          input: { command: "ls" },
+          approval: { id: "ap-1", createdAt: 1 },
+        },
+      ],
+    } as AgentAssistantStep<AgentToolSet>,
+  ],
+});
+
+const toolOnlySettledTurn = (): AgentAssistantTurn<AgentToolSet> => ({
+  id: "turn-steered",
+  type: "assistant",
+  createdAt: 1,
+  status: "done",
+  content: [
+    {
+      id: "step-1",
+      type: "assistant",
+      request: unrecordedRequestOf("test-model"),
+      createdAt: 1,
+      status: "done",
+      content: [
+        {
+          type: "tool-glob",
+          toolCallId: "call-glob",
+          rawInput: "",
+          state: "output-available",
+          input: { pattern: "*.ts", limit: 50 },
+          output: {
+            code: "ok",
+            output: "a.ts",
+            metadata: {
+              count: 1,
+              path: ".",
+              truncatedByBytes: false,
+              truncatedByLines: false,
+              exitCode: 0,
+            },
+          },
+        },
+      ],
+    } satisfies AgentAssistantStep<AgentToolSet>,
+  ],
+});
+
 /**
  * The accessible names of the buttons, in the order the turn draws them.
  *
@@ -42,11 +153,52 @@ const buttonNames = (html: string): string[] =>
   );
 
 describe("the action row of an answer", () => {
-  test("names the fork control, so a role query can find it", () => {
+  test("names the fork control and omits chain header on a plain-text reply", () => {
     const html = renderToStaticMarkup(
       <AssistantMessage onFork={() => {}} turn={answerTurn()} />
     );
 
     expect(buttonNames(html)).toStrictEqual(["Copy to clipboard", "Fork"]);
+    expect(html).not.toContain("aria-expanded=");
+    expect(html).toContain("The answer.");
+  });
+});
+
+describe("IM transcript rules in AssistantMessage", () => {
+  test("starts tool chain collapsed and surfaces started subagent card with live status", () => {
+    const html = renderToStaticMarkup(
+      <AssistantMessage
+        subagentStatuses={{ "child-1": "done" }}
+        turn={toolWithSubagentTurn()}
+      />
+    );
+
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain("Inspect UI blocks");
+    expect(html).toContain('aria-label="Done"');
+    expect(html).toContain("Subagent launched.");
+  });
+
+  test("surfaces pending approval outside collapsed chain", () => {
+    const html = renderToStaticMarkup(
+      <AssistantMessage
+        onRespondToolApproval={() => {}}
+        turn={heldToolTurn()}
+      />
+    );
+
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain("Awaiting review");
+    expect(html).toContain("Approve");
+    expect(html).toContain("Deny");
+  });
+
+  test("omits answer and copy/fork actions on a tool-only turn settled by steering", () => {
+    const html = renderToStaticMarkup(
+      <AssistantMessage onFork={() => {}} turn={toolOnlySettledTurn()} />
+    );
+
+    expect(html).toContain("Finished");
+    expect(buttonNames(html)).toStrictEqual([]);
   });
 });

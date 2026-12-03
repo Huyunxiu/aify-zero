@@ -87,9 +87,11 @@ test("Timer: a follow-up fires → the notice wakes the idle session → the mod
     // 8. 通知里没有任何动作按钮：不能复制、不能重新生成，也不进输入框。
     await expect(notice.getByRole("button")).toHaveCount(0);
 
-    // 9. 空闲会话被唤醒，第二个回合自己跑起来并收尾。
+    // 9. Wakeup plain-text turn finishes.
     await expect(page.getByText(SECOND_ANSWER)).toBeVisible();
-    await expect(page.getByText("Finished", { exact: true })).toHaveCount(2);
+    await expect(
+      page.locator('[data-slot="assistant-message"][data-turn-status="done"]')
+    ).toHaveCount(2);
 
     // 请求序列是这一层唯一的硬证据：3 次流式请求——排定时器、第一个回合作答、
     // 到点被唤醒后的作答。非流式只数「有」：标题生成走同一个供应商，问几次

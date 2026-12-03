@@ -57,15 +57,16 @@ test("Main journey: create project → send message → tool edits file → Chan
     // 5. 用户消息出现在会话里。
     await expect(page.getByRole("log").getByText(MESSAGE)).toBeVisible();
 
-    // 6. 工具步骤出现：名字是 `Edit` 加细节。默认策略是「编辑」，改动类直接放行，
-    //    所以这一行不会停在「等待批准」上。
+    // 6. Wait for the turn to settle, verify the reply, then expand the collapsed Step Chain to inspect the Edit step.
+    const finishedHeader = page
+      .getByRole("button", { name: /^Finished/u })
+      .first();
+    await expect(finishedHeader).toBeVisible();
+    await expect(page.getByText("The second line is updated.")).toBeVisible();
+    await finishedHeader.click();
     await expect(
       page.getByRole("button", { name: /^Edit/u }).first()
     ).toBeVisible();
-
-    // 7. 回合的终态由页面自己说：`Finished`，回答文字也在。
-    await expect(page.getByText("Finished", { exact: true })).toBeVisible();
-    await expect(page.getByText("The second line is updated.")).toBeVisible();
 
     // 8. 右侧会话面板默认收起，收起时里面的内容是 `inert`，点不动。先点右上角的
     //    入口把它展开，再选「改动」。侧栏状态不参与断言：一个回合结束后它回到

@@ -65,7 +65,7 @@ Right, for each of the four opens:
 
 - the right panel stays collapsed; the conversation keeps the full width;
 - the words `Start a session` never appear, not even for a frame;
-- `listSessionTurns` finishes before `streamSessionEvents` starts and before
+- `listSessionTranscript` finishes before `streamSessionEvents` starts and before
   `listInboxItems` starts;
 - `listInboxItems` is requested once.
 
@@ -76,7 +76,7 @@ enough to catch a flash; the eye misses one frame.
 
 Open `/sessions` with no session in the address.
 
-Right: `listSessionTurns` is not requested. The page waits for the first message.
+Right: `listSessionTranscript` is not requested. The page waits for the first message.
 
 Send a message. Right: it appears in the record at once, and the session appears in the
 sidebar.
@@ -119,6 +119,17 @@ and the page does not sit on `Working` or show a stop button. The run is waiting
 sending.
 
 Answer the second card. Right: the turn resumes, and the answer cites both tool results.
+
+## Pass 6 — IM transcript collapse, surfacing, and pagination
+
+1. Send a plain-text question that uses no tools.
+   Right: the reply has no `Step Chain` header (`Working` / `Finished`); only the answer and its action buttons render.
+2. Start a task that runs tools and spawns a subagent.
+   Right: while running, the `Step Chain` stays collapsed and shows the active step summary plus elapsed time; once the subagent starts, its card surfaces between the chain header and the reply area.
+3. Expand the `Step Chain`.
+   Right: `listTurnSteps` loads the step history, the surfaced subagent card hides so the subagent renders once in step order, and `Load earlier steps` loads older steps when more than one page exists.
+4. Open a session with more than 50 turns.
+   Right: `Load earlier messages` sits at the top of the transcript, prepends older turns without losing scroll position, and appends those questions to the `Session Outline`.
 
 ## Record the result
 

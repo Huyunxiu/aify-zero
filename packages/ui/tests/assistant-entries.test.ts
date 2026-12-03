@@ -1,15 +1,19 @@
 import type {
-  AgentToolSet,
+  AgentAssistantPart,
   AgentAssistantStep,
   AgentAssistantTurn,
-  AgentCompactionStep,
-  AgentAssistantPart,
-  AgentSteeringStep,
+  AgentToolSet,
 } from "@workspace/agent-client";
 import { unrecordedRequestOf } from "@workspace/agent-client";
 import { describe, expect, test } from "vitest";
 
-import { splitAssistantMessageSteps } from "../src/blocks/assistant-entries";
+import {
+  buildChainEntries,
+  describeActiveStep,
+  extractPendingApprovals,
+  extractSurfacedSubagents,
+  splitAssistantSteps,
+} from "../src/blocks/assistant-entries";
 
 const textPart = (text: string, createdAt = 1) => ({
   type: "text" as const,
@@ -17,13 +21,6 @@ const textPart = (text: string, createdAt = 1) => ({
   createdAt,
   state: "done" as const,
 });
-
-const assistantStep = (
-  id: string,
-  text: string,
-  createdAt = 1
-): AgentAssistantStep<AgentToolSet> =>
-  assistantStepWith(id, [textPart(text, createdAt)], createdAt);
 
 const assistantStepWith = (
   id: string,
@@ -38,96 +35,167 @@ const assistantStepWith = (
   content,
 });
 
-/** 一个已经排队的工具调用：它不承担答案，但会占住链的尾部。 */
-const toolPart = (): AgentAssistantPart<AgentToolSet> =>
+const toolPart = (overrides?: Record<string, unknown>) =>
   ({
     type: "tool-bash",
     toolCallId: "call-1",
     rawInput: "",
     state: "input-available",
     input: {},
+    ...overrides,
   }) as AgentAssistantPart<AgentToolSet>;
 
-const steeringStep = (
-  id: string,
-  text: string,
-  createdAt = 1
-): AgentSteeringStep => ({
-  id,
-  type: "steering",
-  createdAt,
-  completedAt: createdAt,
-  status: "done",
-  content: [textPart(text, createdAt)],
-});
-
-const assistantTurn = (
-  content: (
-    | AgentAssistantStep<AgentToolSet>
-    | AgentCompactionStep
-    | AgentSteeringStep
-  )[]
-): AgentAssistantTurn<AgentToolSet> => ({
-  id: "turn-1",
-  type: "assistant",
-  createdAt: 1,
-  status: "done",
-  content,
-});
-
-describe(splitAssistantMessageSteps, () => {
-  test("keeps a steering step in the chain and leaves the final text as the answer", () => {
-    const split = splitAssistantMessageSteps(
-      assistantTurn([
-        assistantStep("s1", "before"),
-        steeringStep("steer-1", "Try the other path."),
-        assistantStep("s2", "after"),
-      ])
-    );
-
-    expect(
-      split.entries.map((entry) =>
-        entry.kind === "steering" ? `steer:${entry.step.id}` : entry.part.type
-      )
-    ).toStrictEqual(["text", "steer:steer-1"]);
-    expect(split.answerPart).toMatchObject({ type: "text", text: "after" });
-    // steering 不参与工具统计。
-    expect(split.parts.map((row) => row.part.type)).toStrictEqual(["text"]);
-  });
-
-  test("keeps the last text as the answer when the turn ends with steering", () => {
-    const split = splitAssistantMessageSteps(
-      assistantTurn([
-        assistantStep("s1", "before"),
-        steeringStep("steer-1", "And then?"),
-      ])
-    );
-
-    expect(split.answerPart).toMatchObject({ type: "text", text: "before" });
-    expect(split.entries.map((entry) => entry.kind)).toStrictEqual([
-      "steering",
+describe(splitAssistantSteps, () => {
+  test("keeps earlier text as notes and puts only the last non-empty text in answerPart", () => {
+    const split = splitAssistantSteps([
+      assistantStepWith("s1", [textPart("first note")]),
+      assistantStepWith("s2", [toolPart(), textPart("final answer")]),
     ]);
-  });
 
-  test("takes the text as the answer when a tool call follows it", () => {
-    const split = splitAssistantMessageSteps(
-      assistantTurn([assistantStepWith("s1", [textPart("answer"), toolPart()])])
-    );
-
-    expect(split.answerPart).toMatchObject({ type: "text", text: "answer" });
-    expect(split.entries.map((entry) => entry.kind)).toStrictEqual(["part"]);
-    expect(split.parts.map((row) => row.part.type)).toStrictEqual([
+    expect(split.answerPart).toMatchObject({
+      type: "text",
+      text: "final answer",
+    });
+    expect(split.entries.map((entry) => entry.part.type)).toStrictEqual([
+      "text",
       "tool-bash",
     ]);
   });
 
-  test("renders a turn that only holds steering as steps", () => {
-    const split = splitAssistantMessageSteps(
-      assistantTurn([steeringStep("steer-1", "Go left.")])
-    );
+  test("keeps the text as the answer when a tool call follows it", () => {
+    const split = splitAssistantSteps([
+      assistantStepWith("s1", [textPart("answer"), toolPart()]),
+    ]);
 
-    expect(split.entries).toHaveLength(1);
+    expect(split.answerPart).toMatchObject({ type: "text", text: "answer" });
+    expect(split.entries.map((entry) => entry.part.type)).toStrictEqual([
+      "tool-bash",
+    ]);
+  });
+
+  test("ignores whitespace-only text parts when selecting the answer", () => {
+    const split = splitAssistantSteps([
+      assistantStepWith("s1", [toolPart(), textPart("   \n  ")]),
+    ]);
+
     expect(split.answerPart).toBeUndefined();
-    expect(split.parts).toStrictEqual([]);
+    expect(split.entries).toHaveLength(2);
+  });
+});
+
+describe(extractSurfacedSubagents, () => {
+  test("collects started subagents in step order and deduplicates by child sessionId", () => {
+    const sub1 = {
+      type: "tool-create-subagent",
+      toolCallId: "c1",
+      rawInput: "",
+      state: "output-available",
+      input: { subagent_type: "explore", description: "Inspect files" },
+      output: {
+        code: "ok",
+        output: "started",
+        metadata: { sessionId: "child-1", status: "running" },
+      },
+    } as AgentAssistantPart<AgentToolSet>;
+    const pendingSub = {
+      type: "tool-create-subagent",
+      toolCallId: "c2",
+      rawInput: "",
+      state: "input-available",
+      input: { subagent_type: "explore", description: "No id yet" },
+    } as AgentAssistantPart<AgentToolSet>;
+
+    const surfaced = extractSurfacedSubagents([
+      assistantStepWith("s1", [sub1, pendingSub]),
+      assistantStepWith("s2", [sub1]),
+    ]);
+
+    expect(surfaced).toHaveLength(1);
+    expect(surfaced[0]).toMatchObject({
+      subagentSessionId: "child-1",
+      title: "Inspect files",
+      subagentType: "explore",
+    });
+  });
+});
+
+describe(extractPendingApprovals, () => {
+  test("surfaces only non-automatic approval-requested parts", () => {
+    const userApproval = toolPart({
+      toolCallId: "c-ask",
+      state: "approval-requested",
+      approval: { id: "ap-1", createdAt: 1 },
+    });
+    const autoApproval = toolPart({
+      toolCallId: "c-auto",
+      state: "approval-requested",
+      approval: { id: "ap-2", createdAt: 1, isAutomatic: true },
+    });
+
+    const pending = extractPendingApprovals([
+      assistantStepWith("s1", [userApproval, autoApproval]),
+    ]);
+
+    expect(pending).toHaveLength(1);
+    expect(pending[0]?.part).toBe(userApproval);
+  });
+});
+
+describe(describeActiveStep, () => {
+  test("describes active tool target or reasoning in the running collapsed header", () => {
+    const readTurn: AgentAssistantTurn<AgentToolSet> = {
+      id: "t1",
+      type: "assistant",
+      createdAt: 1,
+      status: "streaming",
+      content: [
+        assistantStepWith("s1", [
+          {
+            type: "tool-read-file",
+            toolCallId: "c1",
+            rawInput: "",
+            state: "input-available",
+            input: { path: "packages/ui/src/blocks/session.tsx" },
+          } as AgentAssistantPart<AgentToolSet>,
+        ]),
+      ],
+    };
+
+    const thinkingTurn: AgentAssistantTurn<AgentToolSet> = {
+      id: "t2",
+      type: "assistant",
+      createdAt: 1,
+      status: "streaming",
+      content: [
+        assistantStepWith("s1", [
+          {
+            type: "reasoning",
+            text: "pondering",
+            createdAt: 1,
+            state: "streaming",
+          },
+        ]),
+      ],
+    };
+
+    expect(describeActiveStep(readTurn)).toBe("Read session.tsx");
+    expect(describeActiveStep(thinkingTurn)).toBe("Thinking");
+  });
+});
+
+describe(buildChainEntries, () => {
+  test("merges paginated history with newer live steps and excludes answerKey", () => {
+    const s0 = assistantStepWith("s0", [textPart("earlier note")]);
+    const s1 = assistantStepWith("s1", [toolPart(), textPart("final")]);
+
+    const entries = buildChainEntries([{ stepSeq: 0, step: s0 }], [s1], {
+      stepId: "s1",
+      partIndex: 1,
+    });
+
+    expect(entries.map((entry) => entry.part.type)).toStrictEqual([
+      "text",
+      "tool-bash",
+    ]);
   });
 });

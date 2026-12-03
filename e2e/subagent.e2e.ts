@@ -99,9 +99,11 @@ test("Subagent: the call returns while it works → the settlement wakes the par
     // 9. 通知里没有任何动作按钮：不能复制、不能重新生成，也不进输入框。
     await expect(notice.getByRole("button")).toHaveCount(0);
 
-    // 10. 空闲的父会话被唤醒，第二个回合自己跑起来并收尾。
+    // 10. Wakeup plain-text turn finishes.
     await expect(page.getByText(SECOND_ANSWER)).toBeVisible();
-    await expect(page.getByText("Finished", { exact: true })).toHaveCount(2);
+    await expect(
+      page.locator('[data-slot="assistant-message"][data-turn-status="done"]')
+    ).toHaveCount(2);
 
     // 11. 请求序列是这一层唯一的硬证据。流式请求 4 次：派活、父会话第一轮
     //     作答、子代理作答、被通知唤醒的那一轮。子代理的请求只有 1 次，而且它

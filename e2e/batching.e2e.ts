@@ -76,8 +76,10 @@ test("Queued messages are answered by one run", async ({ page }) => {
     // 第二次运行领走两条，只回答一条。
     await expect(page.getByText(SECOND_ANSWER)).toBeVisible();
 
-    // 两个回合：一条一条地跑会是三个。
-    await expect(page.getByText("Finished", { exact: true })).toHaveCount(2);
+    // Two finished turns in the transcript (one-by-one execution would be three).
+    await expect(
+      page.locator('[data-slot="assistant-message"][data-turn-status="done"]')
+    ).toHaveCount(2);
 
     // 三条用户消息都在正文里，顺序就是发送顺序。
     const log = page.getByRole("log");

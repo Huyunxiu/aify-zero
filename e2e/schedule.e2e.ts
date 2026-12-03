@@ -138,9 +138,11 @@ test("Schedule: a daily rule fires → the notice wakes the idle session → the
 
     expect("pendingSchedules" in state && state.pendingSchedules).toBe(1);
 
-    // 8. 空闲会话被唤醒，第二个回合自己跑起来并收尾。
+    // 8. Wakeup plain-text turn settles cleanly.
     await expect(page.getByText(SECOND_ANSWER)).toBeVisible();
-    await expect(page.getByText("Finished", { exact: true })).toHaveCount(2);
+    await expect(
+      page.locator('[data-slot="assistant-message"][data-turn-status="done"]')
+    ).toHaveCount(2);
   } catch (error) {
     failed = true;
     throw error;

@@ -96,7 +96,9 @@ test("Bot settings are addresses and cover the session", async ({ page }) => {
 
     // Same instance: the draft survived, and the turn was not replayed.
     await expect(composer).toContainText(DRAFT);
-    await expect(page.getByText("Finished", { exact: true })).toHaveCount(1);
+    await expect(
+      page.locator('[data-slot="assistant-message"][data-turn-status="done"]')
+    ).toHaveCount(1);
     await expect(page.getByText(ANSWER).first()).toBeVisible();
 
     // The bare Bot address names no section, so it hands the reader to the first

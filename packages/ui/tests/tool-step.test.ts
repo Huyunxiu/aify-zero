@@ -1,5 +1,9 @@
-import type { AgentAssistantStep, AgentToolSet } from "@workspace/agent-client";
-import { unrecordedRequestOf } from "@workspace/agent-client";
+import type {
+  AgentAssistantStep,
+  AgentToolSet,
+  TurnSummary,
+} from "@workspace/agent-client";
+import { emptyTurnSummary, unrecordedRequestOf } from "@workspace/agent-client";
 import { describe, expect, test } from "vitest";
 
 import type { StepPart } from "../src/blocks/steps/types";
@@ -9,6 +13,7 @@ import {
   getPartDurationMs,
   getPartStatus,
   summarizeTurn,
+  summarizeTurnSummary,
 } from "../src/blocks/tool-step";
 
 /**
@@ -417,5 +422,24 @@ describe(summarizeTurn, () => {
       { part: doneTool("tool-read-file", {}), step: step() },
     ];
     expect(summarizeTurn(rows)).toBe("2 tools · 1 awaiting approval");
+  });
+});
+
+describe(summarizeTurnSummary, () => {
+  test("formats persisted TurnSummary counts cleanly", () => {
+    const empty = emptyTurnSummary();
+    const populated: TurnSummary = {
+      ...empty,
+      hasChain: true,
+      toolCount: 3,
+      changedFiles: ["a.ts", "b.ts"],
+      awaitingApprovalCount: 1,
+      failedToolCount: 1,
+    };
+
+    expect(summarizeTurnSummary(empty)).toBeUndefined();
+    expect(summarizeTurnSummary(populated)).toBe(
+      "3 tools · 2 files changed · 1 awaiting approval · 1 failed"
+    );
   });
 });
