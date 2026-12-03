@@ -75,7 +75,9 @@ test("Timer: a follow-up fires → the notice wakes the idle session → the mod
 
     // 5. 第一个回合结束在「定时器排好了」这一步，会话回到空闲。
     await expect(page.getByText(FIRST_ANSWER)).toBeVisible();
-    await expect(page.getByText("Finished", { exact: true })).toHaveCount(1);
+    await expect(
+      page.getByRole("button", { name: /^Worked for /u })
+    ).toHaveCount(1);
 
     // 6. 一分钟之后，到点的定时器出现在会话里。它是独立的一块，不是用户气泡。
     const notice = page.getByRole("note", { name: NOTICE_MARKER });

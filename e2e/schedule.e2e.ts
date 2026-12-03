@@ -117,7 +117,9 @@ test("Schedule: a daily rule fires → the notice wakes the idle session → the
 
     // 5. 第一个回合收尾，会话回到空闲，那一行已经落库。
     await expect(page.getByText(FIRST_ANSWER)).toBeVisible();
-    await expect(page.getByText("Finished", { exact: true })).toHaveCount(1);
+    await expect(
+      page.getByRole("button", { name: /^Worked for /u })
+    ).toHaveCount(1);
 
     // 6. 到点之后通知出现在会话里，正文说得出规则和下一次。
     const notice = page.getByRole("note", { name: NOTICE_MARKER });

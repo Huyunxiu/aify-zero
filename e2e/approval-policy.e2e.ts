@@ -95,7 +95,7 @@ test("Edit: a change lands without a card", async ({ page }) => {
 
     // Wait for the chain to finish, expand it to inspect the Edit step, and confirm the file on disk.
     const finishedHeader = page
-      .getByRole("button", { name: /^Finished/u })
+      .getByRole("button", { name: /^Worked for /u })
       .first();
     await expect(finishedHeader).toBeVisible();
     await finishedHeader.click();
@@ -131,7 +131,7 @@ test("Read-only: the change is refused and the file stays as it was", async ({
     // A refusal is an answer, not a question: the turn ends, no card asks for
     // anything, and the file keeps the text it had.
     const finishedHeader = page
-      .getByRole("button", { name: /^Finished/u })
+      .getByRole("button", { name: /^Worked for /u })
       .first();
     await expect(finishedHeader).toBeVisible();
     await expect(page.getByRole("button", { name: "Approve" })).toHaveCount(0);

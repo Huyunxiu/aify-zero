@@ -74,7 +74,7 @@ test("Job notice: a background job finishes → the notice wakes the idle sessio
     // 5. Turn 1 settles with a collapsed chain header; expand it to verify the Bash step ran.
     await expect(page.getByText(FIRST_ANSWER)).toBeVisible();
     const finishedHeader = page
-      .getByRole("button", { name: /^Finished/u })
+      .getByRole("button", { name: /^Worked for /u })
       .first();
     await expect(finishedHeader).toBeVisible();
     await finishedHeader.click();

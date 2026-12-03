@@ -1865,4 +1865,72 @@ describe("IM transcript pagination and summary tracking", () => {
     client.destroy();
     events.close();
   });
+
+  test("snapshots mutated streaming turns so references update across deltas", async () => {
+    const events = sessionEvents();
+    const client = createSessionClient({
+      id: "session-1",
+      hydrate: false,
+      throttleMs: 0,
+      transport: createTestTransport({
+        openEvents: () => Promise.resolve(events.stream),
+      }),
+    });
+    client.start();
+    await flush();
+
+    events.send({ type: "ready", epoch: "epoch-1", seq: 0 });
+    events.runStart("run-1", 1);
+    events.runEvent("run-1", 2, {
+      type: "turn.start",
+      turnId: "turn-1",
+      turnType: "assistant",
+      createdAt: 1,
+    });
+    events.runEvent("run-1", 3, {
+      type: "step.start",
+      stepId: "step-1",
+      turnId: "turn-1",
+      stepType: "assistant",
+      request: unrecordedRequestOf("test-model"),
+      createdAt: 1,
+    });
+
+    await vi.waitFor(() => expect(client.getTurns()).toHaveLength(1));
+    const firstTurn = client.getTurns()[0] as AgentAssistantTurn<AgentToolSet>;
+    const firstContent = firstTurn.content;
+
+    events.runEvent("run-1", 4, {
+      type: "text.start",
+      id: "part-1",
+      turnId: "turn-1",
+      stepId: "step-1",
+      createdAt: 1,
+    });
+    events.runEvent("run-1", 5, {
+      type: "text.delta",
+      id: "part-1",
+      turnId: "turn-1",
+      stepId: "step-1",
+      text: "收到",
+      createdAt: 1,
+    });
+
+    await vi.waitFor(() => {
+      const latest = client.getTurns()[0] as
+        | AgentAssistantTurn<AgentToolSet>
+        | undefined;
+      expect(latest).not.toBe(firstTurn);
+    });
+    const updatedTurn =
+      client.getTurns()[0] as AgentAssistantTurn<AgentToolSet>;
+    expect(updatedTurn.content).not.toBe(firstContent);
+    expect(updatedTurn.content[0]?.content[0]).toMatchObject({
+      type: "text",
+      text: "收到",
+    });
+
+    client.destroy();
+    events.close();
+  });
 });

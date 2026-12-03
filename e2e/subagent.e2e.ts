@@ -84,7 +84,9 @@ test("Subagent: the call returns while it works → the settlement wakes the par
     // 6. 父会话的第一轮已经结束，而子代理还在跑（场景里它要等 1.5 秒才开口）：
     //    这一句结束时，报告还没有出现在任何地方。这就是「没有等待」。
     await expect(page.getByText(FIRST_ANSWER)).toBeVisible();
-    await expect(page.getByText("Finished", { exact: true })).toHaveCount(1);
+    await expect(
+      page.getByRole("button", { name: /^Worked for /u })
+    ).toHaveCount(1);
     await expect(page.getByText(REPORT)).toHaveCount(0);
 
     // 7. 子代理落定，通知出现。它是独立的一块，不是用户气泡。

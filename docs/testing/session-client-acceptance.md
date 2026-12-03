@@ -123,9 +123,9 @@ Answer the second card. Right: the turn resumes, and the answer cites both tool 
 ## Pass 6 — IM transcript collapse, surfacing, and pagination
 
 1. Send a plain-text question that uses no tools.
-   Right: the reply has no `Step Chain` header (`Working` / `Finished`); only the answer and its action buttons render.
+   Right: the reply has no `Step Chain` header (`Working` / `Worked for …`); only the answer and its action buttons render.
 2. Start a task that runs tools and spawns a subagent.
-   Right: while running, the `Step Chain` stays collapsed and shows the active step summary plus elapsed time; once the subagent starts, its card surfaces between the chain header and the reply area.
+   Right: while running, the `Step Chain` stays collapsed and shows `Working`, the elapsed time on the left, and the active step summary; once finished, the header shows only `Worked for <duration>` without tool counts, and started subagent cards surface between the chain header and the reply area.
 3. Expand the `Step Chain`.
    Right: `listTurnSteps` loads the step history, the surfaced subagent card hides so the subagent renders once in step order, and `Load earlier steps` loads older steps when more than one page exists.
 4. Open a session with more than 50 turns.

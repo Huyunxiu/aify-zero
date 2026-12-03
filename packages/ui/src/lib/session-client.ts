@@ -612,17 +612,35 @@ export function createSessionClient({
     }
   };
 
+  const snapshotChangedTurns = (
+    turns: readonly AgentTurn<AgentToolSet>[]
+  ): AgentTurn<AgentToolSet>[] => {
+    const changed = assembler?.changedTurns;
+    if (!changed || changed.length === 0) {
+      return [...turns];
+    }
+    // `AgentTurnAssembler` mutates active turns and their `content` arrays in place.
+    // Returning shallow copies ensures React sees fresh references on each commit.
+    const changedIds = new Set(changed.map((turn) => turn.id));
+    return turns.map((turn) =>
+      changedIds.has(turn.id)
+        ? ({ ...turn, content: [...turn.content] } as AgentTurn<AgentToolSet>)
+        : turn
+    );
+  };
+
   const buildCombinedTurns = (
     assemblerTurns: readonly AgentTurn<AgentToolSet>[]
   ): AgentTurn<AgentToolSet>[] => {
+    const snapshotted = snapshotChangedTurns(assemblerTurns);
     if (prependedTurns.length === 0) {
-      return [...assemblerTurns];
+      return snapshotted;
     }
-    const assemblerIds = new Set(assemblerTurns.map((turn) => turn.id));
+    const assemblerIds = new Set(snapshotted.map((turn) => turn.id));
     const uniquePrepended = prependedTurns.filter(
       (turn) => !assemblerIds.has(turn.id)
     );
-    return [...uniquePrepended, ...assemblerTurns];
+    return [...uniquePrepended, ...snapshotted];
   };
 
   const commit = (): void => {

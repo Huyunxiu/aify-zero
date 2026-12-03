@@ -198,7 +198,54 @@ describe("IM transcript rules in AssistantMessage", () => {
       <AssistantMessage onFork={() => {}} turn={toolOnlySettledTurn()} />
     );
 
-    expect(html).toContain("Finished");
+    expect(html).toContain("Worked for ");
+    expect(html).not.toContain("Finished");
+    expect(html).not.toContain("1 tool");
     expect(buttonNames(html)).toStrictEqual([]);
+  });
+
+  test("places elapsed duration on the left next to Working while keeping active step summary", () => {
+    const runningTurn: AgentAssistantTurn<AgentToolSet> = {
+      id: "turn-running",
+      type: "assistant",
+      createdAt: 1000,
+      status: "streaming",
+      content: [
+        {
+          id: "step-running",
+          type: "assistant",
+          request: unrecordedRequestOf("test-model"),
+          createdAt: 1000,
+          status: "streaming",
+          content: [
+            {
+              type: "tool-read-file",
+              toolCallId: "call-read",
+              rawInput: "",
+              state: "input-available",
+              input: { path: "docs/notes.md" },
+            },
+          ],
+        } as AgentAssistantStep<AgentToolSet>,
+      ],
+    };
+    const html = renderToStaticMarkup(<AssistantMessage turn={runningTurn} />);
+
+    expect(html).toContain("Working");
+    expect(html).toContain("Read notes.md");
+    expect(html).not.toContain("ml-auto");
+    expect(html.indexOf("Working")).toBeLessThan(html.indexOf("Read notes.md"));
+  });
+
+  test("aligns plain-text reply column with the avatar only when no chain header renders", () => {
+    const plainHtml = renderToStaticMarkup(
+      <AssistantMessage turn={answerTurn()} />
+    );
+    const toolHtml = renderToStaticMarkup(
+      <AssistantMessage turn={toolOnlySettledTurn()} />
+    );
+
+    expect(plainHtml).toContain("flex-col gap-3 pt-1");
+    expect(toolHtml).not.toContain("flex-col gap-3 pt-1");
   });
 });

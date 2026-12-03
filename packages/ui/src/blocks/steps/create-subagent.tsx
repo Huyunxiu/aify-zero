@@ -74,9 +74,9 @@ export const SurfacedSubagentCard = ({
       }}
       type="button"
     >
+      <span className="sr-only">Subagent </span>
       <div className="flex min-w-0 items-center gap-2.5">
         <SessionStatus status={status} />
-        <span className="sr-only">Subagent </span>
         <span className="min-w-0 truncate font-medium">{title}</span>
         {subagentType ? (
           <span className="shrink-0 text-muted-foreground/70 text-xs">

@@ -48,12 +48,7 @@ import { AssistantAvatar } from "./message-avatar";
 import type { QuestionnairePlacement } from "./questionnaire";
 import { SurfacedSubagentCard } from "./steps/create-subagent";
 import { StepView } from "./steps/registry";
-import {
-  formatDuration,
-  getPartDurationMs,
-  getPartStatus,
-  summarizeTurnSummary,
-} from "./tool-step";
+import { formatDuration, getPartDurationMs, getPartStatus } from "./tool-step";
 
 type AssistantMessageProps = {
   turn: AgentAssistantTurn<AgentToolSet>;
@@ -105,7 +100,7 @@ const TurnElapsed = ({ turn }: { turn: AgentAssistantTurn<AgentToolSet> }) => {
   // reading `3.4s` and then `4.4s` looks broken next to one that counts
   // seconds.
   return (
-    <span>
+    <span className="tabular-nums">
       {formatDuration(
         running ? Math.floor(elapsedMs / 1000) * 1000 : elapsedMs
       )}
@@ -115,7 +110,6 @@ const TurnElapsed = ({ turn }: { turn: AgentAssistantTurn<AgentToolSet> }) => {
 
 const TURN_HEADING = {
   streaming: "Working",
-  done: "Finished",
   // A turn whose calls were held for approval: the model is not working, and
   // it is not finished either — the user is what it is waiting on.
   wait_review: "Awaiting review",
@@ -206,41 +200,18 @@ export const AssistantMessage = ({
 
   const isRunning = turn.status === "streaming";
   const isExpanded = expandedPaths.has("root");
-  const effectiveSummary = React.useMemo(
-    () => summary ?? summarizeSteps(turn.content),
-    [summary, turn.content]
-  );
-
-  const { answerPart, answerKey } = React.useMemo(
-    () => splitAssistantSteps(turn.content),
-    [turn.content]
-  );
-  const surfacedSubagents = React.useMemo(
-    () => extractSurfacedSubagents(turn.content),
-    [turn.content]
-  );
-  const pendingApprovals = React.useMemo(
-    () => extractPendingApprovals(turn.content),
-    [turn.content]
-  );
-
-  const chainEntries = React.useMemo(
-    () =>
-      isExpanded
-        ? buildChainEntries(
-            turnStepState?.loaded ? turnStepState.steps : undefined,
-            turn.content,
-            answerKey
-          )
-        : [],
-    [
-      isExpanded,
-      turnStepState?.loaded,
-      turnStepState?.steps,
-      turn.content,
-      answerKey,
-    ]
-  );
+  // Compute derived views directly per render because streaming mutates steps and parts in place.
+  const effectiveSummary = summary ?? summarizeSteps(turn.content);
+  const { answerPart, answerKey } = splitAssistantSteps(turn.content);
+  const surfacedSubagents = extractSurfacedSubagents(turn.content);
+  const pendingApprovals = extractPendingApprovals(turn.content);
+  const chainEntries = isExpanded
+    ? buildChainEntries(
+        turnStepState?.loaded ? turnStepState.steps : undefined,
+        turn.content,
+        answerKey
+      )
+    : [];
 
   const showChain =
     hasTurnChain(turn, effectiveSummary) ||
@@ -251,9 +222,7 @@ export const AssistantMessage = ({
     pendingApprovals.length > 0;
 
   const headerSummary =
-    isRunning && !isExpanded
-      ? (describeActiveStep(turn) ?? summarizeTurnSummary(effectiveSummary))
-      : summarizeTurnSummary(effectiveSummary);
+    isRunning && !isExpanded ? describeActiveStep(turn) : undefined;
 
   const handleExpandedChange = React.useCallback(
     (next: Set<string>) => {
@@ -285,19 +254,32 @@ export const AssistantMessage = ({
       <div className="hidden shrink-0 @min-[420px]:block">
         <AssistantAvatar bot={bot} />
       </div>
-      <div className="flex min-w-0 flex-1 flex-col gap-3">
+      <div
+        className={cn(
+          "flex min-w-0 flex-1 flex-col gap-3",
+          !showChain && "pt-1"
+        )}
+      >
         {showChain && (
           <AgentActivity
             expanded={expandedPaths}
             onExpandedChange={handleExpandedChange}
           >
             <AgentActivityHeader
-              duration={<TurnElapsed turn={turn} />}
+              duration={
+                turn.status === "done" ? undefined : <TurnElapsed turn={turn} />
+              }
               loading={isRunning}
               path="root"
               summary={headerSummary}
             >
-              {TURN_HEADING[turn.status]}
+              {turn.status === "done" ? (
+                <>
+                  Worked for <TurnElapsed turn={turn} />
+                </>
+              ) : (
+                TURN_HEADING[turn.status]
+              )}
             </AgentActivityHeader>
             <AgentActivityContent path="root">
               {turnStepState?.loading && turnStepState.steps.length === 0 ? (

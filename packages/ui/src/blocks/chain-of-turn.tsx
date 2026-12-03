@@ -114,7 +114,7 @@ export type AgentActivityHeaderProps = ComponentProps<"button"> & {
   loading?: boolean;
   /** A note on what the turn as a whole did, after the title. */
   summary?: ReactNode;
-  /** How long the turn took, right-aligned and set in tabular figures. */
+  /** How long the turn took, shown next to the heading in tabular figures. */
   duration?: ReactNode;
 };
 
@@ -171,17 +171,17 @@ export const AgentActivityHeader = memo(
             )}
           />
         )}
-        <span className={cn("text-left", { shimmer: loading })}>
+        <span className={cn("shrink-0 text-left", { shimmer: loading })}>
           {children ?? "Chain of Turn"}
         </span>
+        {duration && (
+          <span className="shrink-0 font-mono text-muted-foreground/70 text-xs tabular-nums">
+            {duration}
+          </span>
+        )}
         {summary && (
           <span className="min-w-0 truncate text-muted-foreground/70 text-xs">
             {summary}
-          </span>
-        )}
-        {duration && (
-          <span className="ml-auto shrink-0 font-mono text-muted-foreground/70 text-xs tabular-nums">
-            {duration}
           </span>
         )}
       </button>

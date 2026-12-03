@@ -59,7 +59,7 @@ test("Main journey: create project → send message → tool edits file → Chan
 
     // 6. Wait for the turn to settle, verify the reply, then expand the collapsed Step Chain to inspect the Edit step.
     const finishedHeader = page
-      .getByRole("button", { name: /^Finished/u })
+      .getByRole("button", { name: /^Worked for /u })
       .first();
     await expect(finishedHeader).toBeVisible();
     await expect(page.getByText("The second line is updated.")).toBeVisible();
