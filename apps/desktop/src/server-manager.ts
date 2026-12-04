@@ -513,6 +513,9 @@ export class DesktopServer {
       const wasReady = owned.ready;
       this.#owned = undefined;
       this.#origin = undefined;
+      // The token belongs to the child that died, as it does in `#stopOwned`.
+      // The replacement server mints its own.
+      this.#accessToken = undefined;
       this.#log(`API server exited with code ${String(code)}`);
 
       if (!wasReady) {

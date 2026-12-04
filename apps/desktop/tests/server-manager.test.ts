@@ -207,6 +207,44 @@ describe("DesktopServer lifecycle", () => {
     expect(server.accessToken).toBeUndefined();
   });
 
+  it("forgets the token of a server that crashed", async () => {
+    const server = createServer([]);
+    const started = server.start(spawnOptions);
+
+    await vi.waitFor(() => {
+      expect(fork).toHaveBeenCalledOnce();
+    });
+    children[0].sendReady(
+      "http://127.0.0.1:12345",
+      "token-of-the-crashed-server"
+    );
+    await started;
+
+    expect(server.accessToken).toBe("token-of-the-crashed-server");
+
+    children[0].crash(1);
+
+    // The replacement server mints its own token. Until it does, a request must
+    // not receive the token of the server that died.
+    expect(server.accessToken).toBeUndefined();
+
+    await vi.waitFor(
+      () => {
+        expect(fork).toHaveBeenCalledTimes(2);
+      },
+      { timeout: 2000 }
+    );
+
+    children[1].sendReady(
+      "http://127.0.0.1:23456",
+      "token-of-the-replacement-server"
+    );
+
+    await vi.waitFor(() => {
+      expect(server.accessToken).toBe("token-of-the-replacement-server");
+    });
+  });
+
   it("forwards child stdout lines to the main process log", async () => {
     const logs: string[] = [];
     const server = createServer([], (message) => logs.push(message));
