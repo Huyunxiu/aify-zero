@@ -22,8 +22,8 @@ class FakeChild extends EventEmitter {
     return true;
   }
 
-  sendReady(origin: string): void {
-    this.emit("message", createServerReadyMessage(origin));
+  sendReady(origin: string, accessToken?: string): void {
+    this.emit("message", createServerReadyMessage(origin, accessToken));
   }
 
   crash(code = 1): void {
@@ -175,6 +175,36 @@ describe("DesktopServer lifecycle", () => {
       state: "ready",
     });
     expect(fork).not.toHaveBeenCalled();
+  });
+
+  it("forgets the token of the server it left behind", async () => {
+    const server = createServer([]);
+    const started = server.start(spawnOptions);
+
+    await vi.waitFor(() => {
+      expect(fork).toHaveBeenCalledOnce();
+    });
+
+    const [child] = children;
+    child.sendReady("http://127.0.0.1:12345", "token-of-the-owned-server");
+    await started;
+
+    expect(server.accessToken).toBe("token-of-the-owned-server");
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockResolvedValue(Response.json({ ok: true }))
+    );
+
+    try {
+      await server.attach("http://127.0.0.1:18086");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    // That token was minted by the server this shell no longer talks to. Handing
+    // it to the renderer presents it to a server that refuses it.
+    expect(server.accessToken).toBeUndefined();
   });
 
   it("forwards child stdout lines to the main process log", async () => {

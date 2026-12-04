@@ -384,6 +384,10 @@ export class DesktopServer {
     // 先断开引用，再等退出：迟到的 exit 事件看到 `#owned !== owned` 就不会
     // 去清空可能已经属于新 server 的 origin。
     this.#owned = undefined;
+    // The token belongs to the child that is going away. An attached server or a
+    // restart mints its own, so keeping this one would present a credential the
+    // next server refuses.
+    this.#accessToken = undefined;
 
     const stopping = this.#terminate(owned);
     this.#stopTask = stopping;
