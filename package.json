@@ -19,6 +19,7 @@
     "db:generate": "vp run db#db:generate",
     "db:migrate": "vp run db#db:migrate",
     "db:query": "tsx packages/db/src/query.ts",
+    "db:bench": "tsx scripts/bench-db-reads.ts",
     "package:desktop": "vp run desktop#package",
     "package:server": "vp run @workspace/server-app#package",
     "check:docs": "tsx scripts/check-doc-pairs.ts",
