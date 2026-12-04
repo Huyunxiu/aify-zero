@@ -101,6 +101,15 @@ DevTools 中调用 `aifyDesktop.useServer("http://127.0.0.1:18086")`：主进程
 过程重建。drizzle 的几个命令（`db:baseline`、`db:migrate`、`db:studio`）默认
 操作 checkout 的 `local.db`；要操作别的库用 `DATABASE_URL` 指过去。
 
+## 库文件
+
+`migrateDb` 在应用迁移之前把文件库切到 WAL（ADR-0054）。读写因此可以并行：一条回合
+在事务里写 step 时，UI 的轮询和鉴权查询不再排在它后面。
+
+代价是数据目录里多出 `<库名>.db-wal` 和 `<库名>.db-shm`。**只拷 `.db` 不再是完整的
+备份**；要副本就用 `VACUUM INTO`。WAL 也不能放在网络盘上——数据目录是本地的。同一个
+库仍然只由一个服务端进程持有。
+
 ## 环境变量
 
 环境变量由进程入口加载，而不是由库模块加载：`apps/server` 依次读取
