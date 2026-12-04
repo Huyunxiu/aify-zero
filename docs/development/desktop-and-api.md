@@ -81,6 +81,12 @@ To sign another device in, press "New link" in **Settings → General** on a dev
 signed in, and open that address on the other device. An Access Token never expires on its own and
 can only be revoked.
 
+The desktop window has no address bar — its document origin is `aify-app://` — so it cannot open a
+Sign-in Link. The wall it shows has a field for one instead: paste the address the server printed and
+press Sign in. The page reads the ticket out of the paste and exchanges it there. That is how a
+desktop attached to another server signs in, and how one recovers when the server refuses the token
+it kept.
+
 A server that a parent process started is the desktop shell's own: it mints an Access Token for the
 shell, hands it over the Ready Message, and prints nothing, because a credential in a log is a
 credential in a log. The shell tells that server which token it holds — `AIFY_SHELL_ACCESS_TOKEN`,
