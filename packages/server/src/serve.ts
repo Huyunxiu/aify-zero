@@ -16,6 +16,7 @@ import {
   DEFAULT_API_HOST,
   DEFAULT_API_PORT,
   MINT_ACCESS_TOKEN_ENV,
+  SHELL_ACCESS_TOKEN_ENV,
 } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
 import {
@@ -98,10 +99,16 @@ export function resolveListenAddress(): ListenAddress {
 }
 
 /**
- * Mint the Access Token a fresh install needs.
+ * Mint the Access Token the owning process needs, when it needs one.
  *
  * Naming the token after the host makes the device list readable: the first row
  * says which machine it belongs to instead of "device 1".
+ *
+ * A parent that carries a token gets a replacement only while this server refuses
+ * that token. A file can outlive the database it was minted from, and a device can
+ * be revoked, and either leaves the parent holding a credential that answers 401.
+ * Asking the identity service is the only way to know: the parent cannot read the
+ * hash rule, and it must not decide alone.
  *
  * @param runtime - The runtime that owns the identity service.
  * @param env - The environment table.
@@ -111,6 +118,22 @@ const mintStartupAccessToken = async (
   runtime: ServerRuntime,
   env: EnvTable
 ): Promise<string | undefined> => {
+  const carried = env[SHELL_ACCESS_TOKEN_ENV]?.trim();
+
+  if (carried !== undefined && carried !== "") {
+    const identity = await runtime.auth.resolve(
+      new Headers({ authorization: `Bearer ${carried}` })
+    );
+
+    if (identity !== undefined) {
+      return undefined;
+    }
+
+    const replacement = await runtime.auth.mintAccessToken(os.hostname());
+
+    return replacement.token;
+  }
+
   const hasAny = await runtime.auth.hasAccessTokens();
   const asked = env[MINT_ACCESS_TOKEN_ENV]?.trim() === "1";
 

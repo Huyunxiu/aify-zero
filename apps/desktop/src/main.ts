@@ -732,20 +732,18 @@ const onElectronReady = async () => {
     onOpenSession: openSession,
     origin: () => server.origin,
     token: () => {
-      const stored = readShellToken();
-
-      if (stored !== undefined) {
-        return stored;
-      }
-
-      // A fresh install: keep the token the server minted for this run.
+      // A token this run minted is the one the server accepted: on a first run it
+      // is the only one, and on a recovery run it replaces a refused token that
+      // the file still carried.
       const minted = server.accessToken;
 
       if (minted !== undefined) {
         rememberShellToken(minted);
+
+        return minted;
       }
 
-      return minted;
+      return readShellToken();
     },
   });
   notifier.start();

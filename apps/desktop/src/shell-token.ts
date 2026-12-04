@@ -30,18 +30,15 @@ export const readShellToken = (): string | undefined => {
 };
 
 /**
- * Store the token, unless one is already stored.
+ * Store the token this run holds.
  *
- * The first run wins: a token minted later belongs to another device and must not
- * replace this one.
+ * The file follows the token the server accepted. A run that minted one minted it
+ * for this shell, so it replaces whatever the file kept — including a token the
+ * server just refused, which is the case a fresh run recovers from.
  *
- * @param token - The token the server minted for this run.
+ * @param token - The token this shell presents from now on.
  */
 export const rememberShellToken = (token: string): void => {
-  if (readShellToken() !== undefined) {
-    return;
-  }
-
   const file = tokenPath();
 
   mkdirSync(path.dirname(file), { recursive: true });

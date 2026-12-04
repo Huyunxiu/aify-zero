@@ -146,6 +146,16 @@ export const SIGN_IN_TICKET_PARAM = "ticket";
 export const MINT_ACCESS_TOKEN_ENV = "AIFY_MINT_ACCESS_TOKEN";
 
 /**
+ * The environment variable that carries the Access Token a parent process holds.
+ *
+ * The server mints a replacement only when this token no longer resolves: a file
+ * that outlived the database, or a device the Operator revoked, leaves a shell
+ * with a credential the server refuses. Passing the token is how the server
+ * checks that, and it is the same trust as the `0600` file the token came from.
+ */
+export const SHELL_ACCESS_TOKEN_ENV = "AIFY_SHELL_ACCESS_TOKEN";
+
+/**
  * The WebSocket subprotocol that carries an Access Token.
  *
  * A browser cannot set a header on a WebSocket upgrade, so the token travels as a

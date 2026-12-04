@@ -9,9 +9,18 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { closeDb, createDb, migrateDb } from "@workspace/db";
+import {
+  auth_api_key_table,
+  closeDb,
+  createDb,
+  migrateDb,
+} from "@workspace/db";
+import { createServerRuntime } from "@workspace/server/runtime";
 import { startServer } from "@workspace/server/serve";
-import { MINT_ACCESS_TOKEN_ENV } from "@workspace/shared/constants";
+import {
+  MINT_ACCESS_TOKEN_ENV,
+  SHELL_ACCESS_TOKEN_ENV,
+} from "@workspace/shared/constants";
 import { describe, expect, test } from "vitest";
 import NodeWebSocket from "ws";
 
@@ -37,6 +46,20 @@ const upgradeStatus = (origin: string, token?: string): Promise<number> =>
     socket.on("error", reject);
   });
 
+/** Status of one authenticated call against a running server. */
+const probeStatus = async (origin: string, token: string): Promise<number> => {
+  const response = await fetch(`${origin}/api/rpc/lang`, {
+    body: "{}",
+    headers: {
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+    },
+    method: "POST",
+  });
+
+  return response.status;
+};
+
 describe(startupTokenEnvironment, () => {
   test("asks for a token while the shell holds none", () => {
     expect(startupTokenEnvironment()).toStrictEqual({
@@ -44,8 +67,10 @@ describe(startupTokenEnvironment, () => {
     });
   });
 
-  test("asks for nothing once the shell keeps one", () => {
-    expect(startupTokenEnvironment("kept")).toStrictEqual({});
+  test("carries the token the shell keeps, so the server can check it", () => {
+    expect(startupTokenEnvironment("kept")).toStrictEqual({
+      [SHELL_ACCESS_TOKEN_ENV]: "kept",
+    });
   });
 });
 
@@ -120,6 +145,137 @@ describe("a shell that lost its token", () => {
       }
 
       await expect(upgradeStatus(second.origin, token)).resolves.toBe(200);
+    } finally {
+      await second.close();
+      closeDb(db);
+      rmSync(dir, { force: true, recursive: true });
+    }
+  });
+});
+
+describe("a shell whose stored token the server refuses", () => {
+  test("comes up with a credential it can use", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "aify-startup-refused-"));
+    const dataDir = path.join(dir, "data");
+    const db = createDb({ url: `file:${path.join(dir, "app.db")}` });
+
+    await migrateDb(db);
+
+    const start = async (storedToken?: string) =>
+      await withParentPort(
+        async () =>
+          await startServer({
+            db,
+            dataDir,
+            env: {
+              AIFY_API_PORT: "0",
+              ...startupTokenEnvironment(storedToken),
+            },
+            host: "127.0.0.1",
+            migrate: false,
+            webRoot: null,
+          })
+      );
+
+    // The first run asks, and this is the token the shell keeps on disk.
+    const first = await start();
+    const storedToken = first.accessToken;
+
+    await first.close();
+
+    if (storedToken === undefined) {
+      throw new Error("the first run minted nothing");
+    }
+
+    // That device is revoked, and another device still holds a token: the
+    // database is not empty, so the server has no reason of its own to mint.
+    const [row] = await db
+      .select({ id: auth_api_key_table.id })
+      .from(auth_api_key_table);
+    const runtime = createServerRuntime({ dataDir, db, env: {} });
+
+    await runtime.auth.revokeAccessToken(row.id);
+    await runtime.auth.mintAccessToken("phone");
+    await runtime.stop();
+
+    // The next run finds a token on disk, so it asks for nothing.
+    const second = await start(storedToken);
+
+    try {
+      const token = await resolveRendererToken({
+        accessToken: () => second.accessToken,
+        rememberToken: () => {},
+        storedToken: () => storedToken,
+        waitForServer: () => Promise.resolve(),
+      });
+
+      expect(token).toBeTypeOf("string");
+
+      // The symptom: the window presents a credential the server refuses, so it
+      // shows the sign-in wall and the outbox upgrade answers 401.
+      await expect(probeStatus(second.origin, String(token))).resolves.toBe(
+        200
+      );
+      await expect(upgradeStatus(second.origin, String(token))).resolves.toBe(
+        200
+      );
+    } finally {
+      await second.close();
+      closeDb(db);
+      rmSync(dir, { force: true, recursive: true });
+    }
+  });
+});
+
+describe("a shell whose stored token still works", () => {
+  test("asks for nothing, so a launch adds no device", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "aify-startup-live-"));
+    const dataDir = path.join(dir, "data");
+    const db = createDb({ url: `file:${path.join(dir, "app.db")}` });
+
+    await migrateDb(db);
+
+    const start = async (storedToken?: string) =>
+      await withParentPort(
+        async () =>
+          await startServer({
+            db,
+            dataDir,
+            env: {
+              AIFY_API_PORT: "0",
+              ...startupTokenEnvironment(storedToken),
+            },
+            host: "127.0.0.1",
+            migrate: false,
+            webRoot: null,
+          })
+      );
+
+    const first = await start();
+    const storedToken = first.accessToken;
+
+    await first.close();
+
+    if (storedToken === undefined) {
+      throw new Error("the first run minted nothing");
+    }
+
+    const rowsBefore = await db.select().from(auth_api_key_table);
+    const second = await start(storedToken);
+
+    try {
+      // The server accepted the carried token, so it minted nothing.
+      expect(second.accessToken).toBeUndefined();
+      await expect(probeStatus(second.origin, storedToken)).resolves.toBe(200);
+      await expect(upgradeStatus(second.origin, storedToken)).resolves.toBe(
+        200
+      );
+
+      // One launch, one row: a launch that mints every time would grow the list
+      // by a device nobody can name.
+      const rowsAfter = await db.select().from(auth_api_key_table);
+
+      expect(rowsAfter).toHaveLength(rowsBefore.length);
     } finally {
       await second.close();
       closeDb(db);

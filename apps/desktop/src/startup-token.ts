@@ -1,23 +1,28 @@
 /**
- * Ask the embedded server for an Access Token when this shell holds none.
+ * Tell the embedded server which Access Token this shell holds.
  *
- * The server mints one only while its database holds no token at all, so a shell
- * that lost its copy — a new profile, a deleted file, a database that outlived
- * the profile — is locked out: the window has nothing to present, so it shows the
- * sign-in wall, and the outbox upgrade answers 401. No run prints a sign-in link
- * either, because a link carries a token and this run minted none.
+ * The server mints a replacement only when that token no longer resolves. A shell
+ * that holds none — a new profile, a deleted file — asks outright. A shell whose
+ * token the server refuses — the device was revoked, or the database moved on
+ * without the file — is the case the old rule missed: the flag then said "this
+ * shell has a token", so nothing was minted, and the window presented a credential
+ * that answered 401.
  *
- * The shell runs on the same machine and can read the same database, so it is the
- * device the first mint was for. It asks again instead of waiting for a flag that
- * nobody can see. A browser or a phone has no such standing and still needs a
- * sign-in link.
+ * The shell runs on the same machine as the server and keeps its token in a `0600`
+ * file, so carrying the token to the child crosses no boundary the file did not
+ * already cross. A browser or a phone has no such standing and still needs a
+ * Sign-in Link.
  */
 
-import { MINT_ACCESS_TOKEN_ENV } from "@workspace/shared/constants";
+import {
+  MINT_ACCESS_TOKEN_ENV,
+  SHELL_ACCESS_TOKEN_ENV,
+} from "@workspace/shared/constants";
 
-/** The environment addition that makes the child server mint one token. */
+/** The environment addition that lets the child server decide whether to mint. */
 export const startupTokenEnvironment = (
   storedToken?: string
 ): Record<string, string> =>
-  // The first run keeps its token, so later runs ask for nothing.
-  storedToken === undefined ? { [MINT_ACCESS_TOKEN_ENV]: "1" } : {};
+  storedToken === undefined
+    ? { [MINT_ACCESS_TOKEN_ENV]: "1" }
+    : { [SHELL_ACCESS_TOKEN_ENV]: storedToken };

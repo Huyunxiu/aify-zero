@@ -73,8 +73,10 @@ WebSocket 升级走子协议 `Sec-WebSocket-Protocol: bearer, <token>`——浏�
 不按时间过期，只能吊销。
 
 被父进程拉起的 server 属于桌面壳自己：它给壳签一枚访问令牌，经就绪消息交出去，什么都不打印
-——日志里的凭据就是日志里的凭据。`AIFY_MINT_ACCESS_TOKEN=1` 用来告诉它壳手上还没有令牌（换了
-profile、文件被删），于是它签一枚。浏览器和手机没有这个身份，仍然需要登录链接。
+——日志里的凭据就是日志里的凭据。壳会告诉它自己手上是哪一枚令牌（`AIFY_SHELL_ACCESS_TOKEN`；
+一枚都没有时用 `AIFY_MINT_ACCESS_TOKEN=1`），而 server 只在收到的那枚已经解析不出来时才补签。
+这样四种情况都能自愈：换了 profile、文件被删、文件比库活得久、设备被吊销——否则窗口会拿一枚
+服务端拒绝的凭据去请求。浏览器和手机没有这个身份，仍然需要登录链接。
 
 服务端只存令牌的 SHA-256。签名密钥在 `~/.aify-zero/auth-secret`（`0600`），可用
 `AIFY_AUTH_SECRET` 覆盖。它只签 Better Auth 自己签的东西，不参与令牌哈希的计算，所以

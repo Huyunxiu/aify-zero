@@ -83,9 +83,12 @@ can only be revoked.
 
 A server that a parent process started is the desktop shell's own: it mints an Access Token for the
 shell, hands it over the Ready Message, and prints nothing, because a credential in a log is a
-credential in a log. `AIFY_MINT_ACCESS_TOKEN=1` tells that server the shell holds no token yet — a
-new profile, a deleted file — so it mints one. A browser or a phone has no such standing and still
-needs a Sign-in Link.
+credential in a log. The shell tells that server which token it holds — `AIFY_SHELL_ACCESS_TOKEN`,
+or `AIFY_MINT_ACCESS_TOKEN=1` when it holds none — and the server mints a replacement only when the
+token it was given no longer resolves. That covers a new profile, a deleted file, a database that
+moved on without the file, and a device the Operator revoked: in each case the window would otherwise
+present a credential that answers 401. A browser or a phone has no such standing and still needs a
+Sign-in Link.
 
 The server stores only the SHA-256 of a token. The signing secret is at `~/.aify-zero/auth-secret`
 (`0600`) and `AIFY_AUTH_SECRET` overrides it. The secret signs what Better Auth signs; it does not
