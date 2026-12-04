@@ -66,16 +66,18 @@ contextBridge.exposeInMainWorld("aifyDesktop", {
   setLanguage: (language: string): void => {
     ipcRenderer.send(IPC_CHANNELS.LANGUAGE, language);
   },
-  // 应用通道的地址。桌面文档源是 aify-app://，WebSocket 没有对应的 scheme，
-  // 所以地址由主进程拼好。地址里不带令牌：升级请求的凭据由主进程在发出前
-  // 注入，渲染端拿不到它。
+  // The application channel's address. The desktop document origin is
+  // `aify-app://`, and WebSocket has no such scheme, so the main process builds
+  // the address. It carries no token: the page offers its own Access Token as a
+  // subprotocol, and the main process adds no credential of its own.
   channelUrl: (): Promise<string> =>
     ipcRenderer.invoke(IPC_CHANNELS.CHANNEL_URL) as Promise<string>,
-  // 终端通道和通道走同一套鉴权与注入逻辑，只是路径不同。
+  // The terminal channel works the same way: same origin rule, same subprotocol.
   terminalUrl: (): Promise<string> =>
     ipcRenderer.invoke(IPC_CHANNELS.TERMINAL_URL) as Promise<string>,
-  // A fresh install has no credential and no terminal to read one from, so the
-  // main process hands over the token the server minted on this run.
+  // A fresh install has no credential, and a shell whose stored token the server
+  // refuses has a dead one: in both cases the main process hands over a token this
+  // run minted, because nothing else on the machine can produce one.
   accessToken: (): Promise<string | undefined> =>
     ipcRenderer.invoke(IPC_CHANNELS.ACCESS_TOKEN) as Promise<
       string | undefined
