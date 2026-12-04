@@ -8,9 +8,15 @@ import { ApiError } from "../src/errors";
 import { apiErrorMiddleware, o, publicProcedure } from "../src/index";
 
 const contextFor = (language: Language) => ({
+  auth: {
+    kind: "access-token",
+    tokenId: "test-token",
+    userId: "operator",
+  } as const,
   requestId: "req-test",
   logger,
   language,
+  origin: "http://aify.test",
   signal: new AbortController().signal,
 });
 

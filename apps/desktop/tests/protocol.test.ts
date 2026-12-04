@@ -249,7 +249,7 @@ describe("aify-app protocol handler", () => {
     });
   });
 
-  it("injects the server token and drops a renderer Authorization header", async () => {
+  it("forwards the renderer Authorization header unchanged", async () => {
     let authorization: string | null = null;
     const handler = createAppProtocolHandler({
       api: {
@@ -258,7 +258,6 @@ describe("aify-app protocol handler", () => {
           return Promise.resolve(new Response("ok"));
         },
         origin: () => "http://127.0.0.1:18086",
-        token: "server-token",
       },
       webRoot: root,
     });
@@ -272,7 +271,7 @@ describe("aify-app protocol handler", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(authorization).toBe("Bearer server-token");
+    expect(authorization).toBe("Bearer renderer-token");
   });
 
   it("answers 503 while no API server is attached", async () => {

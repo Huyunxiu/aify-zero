@@ -1,17 +1,54 @@
 /**
- * oRPC 客户端的模块级副作用。
+ * The oRPC client's module-level side effects and the headers each call carries.
  *
- * 请求地址要在真正发请求时才读 `document`。写在模块顶层的话，任何 import
- * 它的模块（包括各个视图）在 node 里一加载就抛 `ReferenceError`，纯函数也
- * 就没法单独测试。这条锁住这一点。
+ * The request address is read when a request runs. At module top level it would
+ * throw `ReferenceError` in node the moment anything imports this file, so pure
+ * functions here could not be tested apart from it. The import test below locks
+ * that down; the header tests lock down the credential the server reads.
  */
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test } from "vitest";
 
-import { client, link } from "../src/lib/orpc";
+import { storeAccessToken } from "../src/lib/access-token";
+import { client, link, requestHeaders } from "../src/lib/orpc";
+import { installStorage, memoryStorage } from "./support/memory-storage";
+
+const originalLocalStorage = (globalThis as { localStorage?: unknown })
+  .localStorage;
+
+/** Present one stored Access Token, or none when `token` is undefined. */
+const storeToken = (token?: string): void => {
+  installStorage(memoryStorage());
+
+  if (token !== undefined) {
+    storeAccessToken(token);
+  }
+};
 
 describe("orpc client", () => {
+  afterEach(() => {
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: originalLocalStorage,
+    });
+  });
+
   test("imports without a DOM", () => {
     expect(client).toBeDefined();
     expect(link).toBeDefined();
+  });
+
+  test("presents this device's Access Token on every call", () => {
+    storeToken("token-1");
+
+    expect(requestHeaders()).toMatchObject({
+      authorization: "Bearer token-1",
+    });
+  });
+
+  test("sends no credential while this device holds no token", () => {
+    storeToken();
+
+    // An honest 401 beats a request that pretends to be signed in.
+    expect(requestHeaders()).not.toHaveProperty("authorization");
   });
 });

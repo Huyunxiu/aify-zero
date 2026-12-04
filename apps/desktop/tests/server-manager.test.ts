@@ -22,8 +22,8 @@ class FakeChild extends EventEmitter {
     return true;
   }
 
-  sendReady(origin: string): void {
-    this.emit("message", createServerReadyMessage(origin));
+  sendReady(origin: string, accessToken?: string): void {
+    this.emit("message", createServerReadyMessage(origin, accessToken));
   }
 
   crash(code = 1): void {
@@ -50,7 +50,6 @@ const createServer = (
   const server = new DesktopServer({
     log,
     onStatus: (status) => statuses.push(status),
-    token: () => "test-token",
   });
 
   servers.push(server);
@@ -176,6 +175,74 @@ describe("DesktopServer lifecycle", () => {
       state: "ready",
     });
     expect(fork).not.toHaveBeenCalled();
+  });
+
+  it("forgets the token of the server it left behind", async () => {
+    const server = createServer([]);
+    const started = server.start(spawnOptions);
+
+    await vi.waitFor(() => {
+      expect(fork).toHaveBeenCalledOnce();
+    });
+
+    const [child] = children;
+    child.sendReady("http://127.0.0.1:12345", "token-of-the-owned-server");
+    await started;
+
+    expect(server.accessToken).toBe("token-of-the-owned-server");
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockResolvedValue(Response.json({ ok: true }))
+    );
+
+    try {
+      await server.attach("http://127.0.0.1:18086");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    // That token was minted by the server this shell no longer talks to. Handing
+    // it to the renderer presents it to a server that refuses it.
+    expect(server.accessToken).toBeUndefined();
+  });
+
+  it("forgets the token of a server that crashed", async () => {
+    const server = createServer([]);
+    const started = server.start(spawnOptions);
+
+    await vi.waitFor(() => {
+      expect(fork).toHaveBeenCalledOnce();
+    });
+    children[0].sendReady(
+      "http://127.0.0.1:12345",
+      "token-of-the-crashed-server"
+    );
+    await started;
+
+    expect(server.accessToken).toBe("token-of-the-crashed-server");
+
+    children[0].crash(1);
+
+    // The replacement server mints its own token. Until it does, a request must
+    // not receive the token of the server that died.
+    expect(server.accessToken).toBeUndefined();
+
+    await vi.waitFor(
+      () => {
+        expect(fork).toHaveBeenCalledTimes(2);
+      },
+      { timeout: 2000 }
+    );
+
+    children[1].sendReady(
+      "http://127.0.0.1:23456",
+      "token-of-the-replacement-server"
+    );
+
+    await vi.waitFor(() => {
+      expect(server.accessToken).toBe("token-of-the-replacement-server");
+    });
   });
 
   it("forwards child stdout lines to the main process log", async () => {

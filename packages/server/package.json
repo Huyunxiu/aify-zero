@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "catalog:",
+    "@better-auth/api-key": "catalog:",
     "@hono/node-server": "catalog:",
     "@hono/structured-logger": "catalog:",
     "@lydell/node-pty": "catalog:",
@@ -23,6 +24,7 @@
     "@workspace/db": "workspace:*",
     "@workspace/sandbox": "workspace:*",
     "@workspace/shared": "workspace:*",
+    "better-auth": "catalog:",
     "hono": "catalog:",
     "nanoid": "catalog:",
     "ws": "catalog:",

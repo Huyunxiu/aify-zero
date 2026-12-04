@@ -1,9 +1,10 @@
 /**
  * 会话面板里的终端视图。
  *
- * 终端不是浏览器里的模拟器：它通过 `/api/terminal` 连接服务端的真实 PTY。
- * 核心用 Ghostty WASM，渲染和输入交给 `@wterm/react`；传输用
- * `WebSocketTransport`，这样发送队列、背压和关闭行为都由它统一处理。
+ * The terminal is not an emulator in the browser: it reaches a real PTY through
+ * `/api/terminal`. Ghostty WASM does the work and `@wterm/react` renders and takes
+ * input. `TerminalTransport` carries the upgrade, because the Access Token must
+ * travel as a subprotocol and `@wterm/core`'s transport offers no way to send one.
  *
  * 面板切换标签和收起面板时，这个组件不会卸载。隐藏期间必须关掉 WTerm 的
  * 自动 fit：`ResizeObserver` 在 `display: none` 时上报 0 尺寸，否则会把 PTY
@@ -16,7 +17,6 @@ import {
 } from "@workspace/shared/terminal-protocol";
 import type { TerminalClientControl } from "@workspace/shared/terminal-protocol";
 import { Button } from "@workspace/ui/components/button";
-import { WebSocketTransport } from "@wterm/core";
 import type { WTerm } from "@wterm/dom";
 import { GhosttyCore } from "@wterm/ghostty";
 import ghosttyWasmUrl from "@wterm/ghostty/ghostty-vt.wasm?url";
@@ -25,7 +25,9 @@ import { RotateCcwIcon } from "lucide-react";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
+import { readAccessToken } from "../../lib/access-token";
 import { resolveTerminalUrl } from "../../lib/terminal-socket";
+import { TerminalTransport } from "../../lib/terminal-transport";
 
 import "@wterm/dom/css";
 
@@ -87,7 +89,7 @@ function TerminalRuntime({
   const [detail, setDetail] = React.useState<string | null>(null);
   const [exitCode, setExitCode] = React.useState<number | null>(null);
 
-  const transportRef = React.useRef<WebSocketTransport | null>(null);
+  const transportRef = React.useRef<TerminalTransport | null>(null);
   const wtermRef = React.useRef<WTerm | null>(null);
   const coreRef = React.useRef<GhosttyCore | null>(null);
   const pendingFramesRef = React.useRef<Uint8Array[]>([]);
@@ -214,7 +216,8 @@ function TerminalRuntime({
         return;
       }
 
-      const transport = new WebSocketTransport({
+      const token = readAccessToken();
+      const transport = new TerminalTransport({
         onClose: () => {
           if (!exitedRef.current) {
             setStatus((current) => (current === "error" ? current : "closed"));
@@ -230,7 +233,7 @@ function TerminalRuntime({
             setStatus((current) => (current === "error" ? current : "open"));
           }
         },
-        reconnect: false,
+        token,
         url,
       });
 

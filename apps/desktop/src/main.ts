@@ -4,20 +4,14 @@ import util from "node:util";
 
 import { resolveApiEndpoint } from "@workspace/shared/api-endpoint";
 import type { ApiServerStatus } from "@workspace/shared/api-status";
-import { resolveApiToken } from "@workspace/shared/api-token";
-import {
-  APP_ORIGIN,
-  APP_SCHEME,
-  APP_URL,
-  isAppUrl,
-} from "@workspace/shared/app-url";
+import { APP_SCHEME, APP_URL, isAppUrl } from "@workspace/shared/app-url";
 import {
   IPC_CHANNELS,
   inDevelopment,
   RIPGREP_PATH_ENV,
 } from "@workspace/shared/constants";
 import { logger as Logger } from "@workspace/shared/logger";
-import { app, BrowserWindow, dialog, protocol, session, shell } from "electron";
+import { app, BrowserWindow, dialog, protocol, shell } from "electron";
 import {
   installExtension,
   REACT_DEVELOPER_TOOLS,
@@ -31,8 +25,11 @@ import { ipcContext } from "@/ipc/context";
 import { resolveDesktopLanguage, setDesktopLanguage } from "./i18n";
 import { OutboxConnection } from "./outbox/connection";
 import { createAppProtocolHandler, registerAppScheme } from "./protocol";
+import { resolveRendererToken } from "./renderer-token";
 import { DesktopServer } from "./server-manager";
 import { isLoopbackOrigin, normalizeServerOrigin } from "./server-origin";
+import { readShellToken, rememberShellToken } from "./shell-token";
+import { startupTokenEnvironment } from "./startup-token";
 import { createTray, updateTrayMenu } from "./tray";
 import type { TrayActions } from "./tray";
 
@@ -122,7 +119,6 @@ const server = new DesktopServer({
   onStatus: publishServerStatus,
   // 延迟到真正需要时解析：模块加载阶段不碰用户目录，失败会走 whenReady
   // 里的统一错误弹窗。
-  token: resolveApiToken,
 });
 
 /**
@@ -135,6 +131,10 @@ const server = new DesktopServer({
 const serverEnvironment = (): NodeJS.ProcessEnv => {
   const env: NodeJS.ProcessEnv = {
     ...process.env,
+    // A shell with no token of its own is the device that needs one: without this
+    // request the server mints nothing, so the window has no credential to
+    // present and the outbox upgrade answers 401.
+    ...startupTokenEnvironment(readShellToken()),
     AIFY_MIGRATIONS_DIR: migrationsDirectory,
   };
 
@@ -471,111 +471,18 @@ const setupBundledRipgrep = () => {
 };
 
 /**
- * 这个文档源能不能借主进程的凭据发一次升级。
+ * Hand the renderer the WebSocket addresses.
  *
- * 自己的 `aify-app://` 文档当然可以；开发期把 `AIFY_APP_PROTOCOL` 关掉时
- * 文档来自 Vite，回环地址也算自己的。别的来源一律不发。
+ * The desktop document origin is `aify-app://`, which has no matching WebSocket
+ * scheme, so the renderer needs a real `ws://` address. The main process adds no
+ * credential to the upgrade: the renderer offers its own Access Token as a
+ * subprotocol, exactly as a browser does.
  *
- * @param documentOrigin - 升级请求带的 `Origin`。
- * @returns 可以注入凭据时为 true。
- */
-const borrowsCredential = (documentOrigin: string | undefined): boolean => {
-  if (documentOrigin === undefined) {
-    return false;
-  }
-
-  if (documentOrigin === APP_ORIGIN) {
-    return true;
-  }
-
-  try {
-    return isLoopbackOrigin(documentOrigin);
-  } catch {
-    // 不是合法 URL 的 Origin 没有资格。
-    return false;
-  }
-};
-
-/**
- * 把应用通道的地址交给渲染端，并给这条通道配上凭据。
- *
- * 桌面的文档源是 `aify-app://`，WebSocket 没有对应的 scheme，所以渲染端需要
- * 一个真实的 `ws://` 地址。但地址里**不带**令牌：升级请求的凭据由
- * `onBeforeSendHeaders` 在发出前注入，和 HTTP 转发注入的是同一个 bearer
- * token。渲染端既不持有令牌，也不会把它写进 URL。
- *
- * @param apiToken - 当前进程持有的 bearer token。
- * @param window - 唯一持有这份凭据的窗口。
- * @param waitForOrigin - 等 server 就绪；应用启动时渲染端会比 server 先问到。
+ * @param waitForOrigin - Waits for the server; the renderer asks before it is up.
  */
 const installChannelIpc = (
-  apiToken: string,
-  window: BrowserWindow,
   waitForOrigin: () => Promise<string | undefined>
 ): void => {
-  const senderId = window.webContents.id;
-
-  session.defaultSession.webRequest.onBeforeSendHeaders(
-    {
-      // 只拦回环地址上的 WebSocket：远程 server 由 AIFY_API_ORIGIN 配置，
-      // 这里不给它注入凭据。
-      urls: [
-        "ws://127.0.0.1/*",
-        "wss://127.0.0.1/*",
-        "ws://localhost/*",
-        "wss://localhost/*",
-      ],
-    },
-    (details, callback) => {
-      const { origin } = server;
-
-      if (origin === undefined || details.webContentsId !== senderId) {
-        callback({});
-
-        return;
-      }
-
-      const target = new URL(origin);
-      const requested = new URL(details.url);
-      const expectedProtocol = target.protocol === "https:" ? "wss:" : "ws:";
-
-      // 只处理指向当前 API server 的升级；其余（例如开发期 Vite 的 HMR）
-      // 原样放行。
-      if (
-        requested.host !== target.host ||
-        requested.protocol !== expectedProtocol
-      ) {
-        callback({});
-
-        return;
-      }
-
-      const headers = Object.fromEntries(
-        Object.entries(details.requestHeaders).map(([name, value]) => [
-          name.toLowerCase(),
-          value,
-        ])
-      );
-
-      // 只有我们自己的文档源能借这份凭据。开发期 `AIFY_APP_PROTOCOL=0` 时
-      // 文档来自 Vite，也放行。
-      if (!borrowsCredential(headers.origin)) {
-        callback({});
-
-        return;
-      }
-
-      callback({
-        requestHeaders: {
-          ...headers,
-          authorization: `Bearer ${apiToken}`,
-          origin: target.origin,
-          "sec-fetch-site": "same-origin",
-        },
-      });
-    }
-  );
-
   const registerSocketUrl = (channel: string, pathname: string): void => {
     ipcMain.handle(channel, async (event) => {
       const frame = event.senderFrame;
@@ -610,6 +517,30 @@ const installChannelIpc = (
 
   registerSocketUrl(IPC_CHANNELS.CHANNEL_URL, "/api/ws");
   registerSocketUrl(IPC_CHANNELS.TERMINAL_URL, "/api/terminal");
+
+  // The renderer holds its own Access Token; that is why this bridge exists at
+  // all — a fresh install would otherwise have no way to get the first one.
+  ipcMain.handle(IPC_CHANNELS.ACCESS_TOKEN, async (event) => {
+    const frame = event.senderFrame;
+
+    if (
+      frame === null ||
+      frame !== event.sender.mainFrame ||
+      !isTrustedDocument(frame.url)
+    ) {
+      throw new Error("Rejected token request from an untrusted renderer");
+    }
+
+    // The window shows before the server starts, so the renderer usually asks
+    // while this run has minted nothing yet. Waiting is the difference between
+    // signing in and showing the sign-in wall on a first launch.
+    return await resolveRendererToken({
+      accessToken: () => server.accessToken,
+      rememberToken: rememberShellToken,
+      storedToken: readShellToken,
+      waitForServer: waitForOrigin,
+    });
+  });
 };
 
 /**
@@ -720,9 +651,6 @@ const onElectronReady = async () => {
     ownedPort = endpoint.portExplicit || !useProtocol ? endpoint.port : 0;
   }
 
-  // `start()` 已经解析过令牌（并写进子进程环境），这里拿到的就是同一个值。
-  const apiToken = resolveApiToken();
-
   // 窗口先出来，server 在后台继续启动。协议 handler 在 origin 还是
   // undefined 时会等这个 promise，而不是让首屏请求直接吃 503。
   const waitForOrigin = async (): Promise<string | undefined> => {
@@ -748,7 +676,6 @@ const onElectronReady = async () => {
       createAppProtocolHandler({
         api: {
           origin: () => server.origin,
-          token: apiToken,
           waitForOrigin,
         },
         devServerUrl,
@@ -781,7 +708,7 @@ const onElectronReady = async () => {
   await setupIpcServer();
   installServerSelectionIpc();
   installShellOpenPathIpc();
-  installChannelIpc(apiToken, mainWindow, waitForOrigin);
+  installChannelIpc(waitForOrigin);
   showWindow(mainWindow);
 
   // 托盘是「壳开着就算在线」的落点：没有它，Windows 和 Linux 上关窗就等于退出。
@@ -804,7 +731,20 @@ const onElectronReady = async () => {
     },
     onOpenSession: openSession,
     origin: () => server.origin,
-    token: () => apiToken,
+    token: () => {
+      // A token this run minted is the one the server accepted: on a first run it
+      // is the only one, and on a recovery run it replaces a refused token that
+      // the file still carried.
+      const minted = server.accessToken;
+
+      if (minted !== undefined) {
+        rememberShellToken(minted);
+
+        return minted;
+      }
+
+      return readShellToken();
+    },
   });
   notifier.start();
 

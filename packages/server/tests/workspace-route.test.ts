@@ -6,8 +6,10 @@ import path from "node:path";
 
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
-import { authHeaders, createTestServer } from "./helpers";
+import { createTestServer } from "./helpers";
 import type { TestServer } from "./helpers";
+
+let authHeaders: { readonly authorization: string };
 
 let server: TestServer;
 let root: string;
@@ -20,6 +22,7 @@ const openapi = async (pathAndQuery: string): Promise<Response> =>
 describe("workspace routes", () => {
   beforeAll(async () => {
     server = await createTestServer("aify-workspace-route-");
+    ({ authHeaders } = server);
     root = path.join(server.dir, "project");
     mkdirSync(path.join(root, "sub"), { recursive: true });
     writeFileSync(path.join(root, "hello.txt"), "hello\nworld\n");

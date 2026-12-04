@@ -1,15 +1,16 @@
 /**
- * 把前端产物挂在 `<server>/` 下。
+ * Serve the web build under `<server>/`.
  *
- * 远程访问时页面必须和 API 同源：cookie 的 `SameSite`、预检和来源白名单都靠
- * 这一点才不用再补一套 CORS。开发期页面由 Vite 提供，这里不挂。
+ * The page and the API must share one origin: a request then needs no CORS
+ * preflight, and the Access Token header reaches the same host the page came
+ * from. During development Vite serves the page, so nothing is mounted here.
  */
 import { existsSync } from "node:fs";
 import path from "node:path";
 
 import { serveStatic } from "@hono/node-server/serve-static";
-import { WEB_ROOT_ENV } from "@workspace/shared/auth-session";
-import type { AuthEnv } from "@workspace/shared/auth-session";
+import { WEB_ROOT_ENV } from "@workspace/shared/web-origin";
+import type { EnvTable } from "@workspace/shared/web-origin";
 import type { Hono } from "hono";
 
 import type { HonoEnv } from "./hono-env";
@@ -32,7 +33,9 @@ const isApiPath = (pathname: string): boolean =>
  * @param env - 环境变量。
  * @returns 可用的目录，或 undefined。
  */
-export function resolveWebRoot(env: AuthEnv = process.env): string | undefined {
+export function resolveWebRoot(
+  env: EnvTable = process.env
+): string | undefined {
   const configured = env[WEB_ROOT_ENV]?.trim();
 
   if (configured !== undefined && configured !== "") {

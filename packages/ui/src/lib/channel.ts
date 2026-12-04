@@ -8,6 +8,7 @@
  * 连接用 partysocket 的重连 WebSocket：断线后它自己按退避重连，`open` 会再
  * 来一次，所以握手写在 `open` 监听里，每次重连都会重新握手。
  */
+import { WS_AUTH_SUBPROTOCOL } from "@workspace/shared/constants";
 import {
   encodeChannelMessage,
   HELLO_MESSAGE_TYPE,
@@ -16,15 +17,20 @@ import {
 import type { ChannelMessage } from "@workspace/shared/ws-protocol";
 import ReconnectingWebSocket from "partysocket/ws";
 
+import { readAccessToken } from "./access-token";
+
 /**
- * 把一条逻辑路径解析成当前文档所属的 WebSocket 地址。
+ * Resolve one logical path to the WebSocket address of this document's origin.
  *
- * WebSocket 的凭据由同源代理注入，所以地址必须落在文档自己的 origin 上：
- * 浏览器打到 Vite 代理，桌面由壳决定文档源。页面不需要知道 API 在哪个端口。
+ * The address must sit on the document's own origin: the browser reaches the
+ * Vite proxy there, and the desktop shell decides the document origin. The page
+ * offers its own Access Token as a subprotocol, so it never needs to know which
+ * port the API listens on.
  *
- * @param path - 相对文档根的逻辑路径，例如 `api/ws`。
- * @returns 可以交给 `new WebSocket()` 的绝对地址。
- * @throws {Error} 文档源不是 http(s) 时——桌面壳必须先告诉页面 API 的 origin。
+ * @param path - The logical path under the document root, for example `api/ws`.
+ * @returns An absolute address that `new WebSocket()` accepts.
+ * @throws {Error} When the document origin is not http(s); the desktop shell must
+ * name the API origin first.
  */
 export const resolveWebSocketUrl = (path: string): string => {
   const url = new URL(path, document.baseURI);
@@ -65,14 +71,15 @@ interface DesktopBridge {
 }
 
 /**
- * 通道地址。
+ * The channel address.
  *
- * 浏览器：同源相对路径，令牌由代理在升级请求上注入。
- * 桌面：文档源是 `aify-app://`，没有 WebSocket scheme，地址由主进程给出；
- * 令牌同样由主进程在升级请求上注入，地址里不含凭据。
+ * The browser uses a same-origin path. The desktop document origin is
+ * `aify-app://`, which has no WebSocket scheme, so the main process names a real
+ * `ws://` address. Neither address carries a credential: the token travels as a
+ * subprotocol instead.
  *
- * partysocket 每次重连都会重新解析一次，所以主进程换了 origin 之后，下一次
- * 重连自动跟上。
+ * partysocket resolves the address again on every reconnect, so a changed server
+ * origin reaches the next attempt.
  */
 const resolveChannelUrl = async (): Promise<string> => {
   const bridge = (globalThis as { aifyDesktop?: DesktopBridge }).aifyDesktop;
@@ -98,7 +105,16 @@ export const openChannel = ({
   onOpen,
   onClose,
 }: ChannelHandlers): Channel => {
-  const socket = new ReconnectingWebSocket(resolveChannelUrl);
+  // Read once: a rotated token closes this channel and the gate opens a new one.
+  // With no token there is nothing to offer, and an empty subprotocol is invalid.
+  const token = readAccessToken();
+  const socket =
+    token === undefined
+      ? new ReconnectingWebSocket(resolveChannelUrl)
+      : new ReconnectingWebSocket(resolveChannelUrl, [
+          WS_AUTH_SUBPROTOCOL,
+          token,
+        ]);
 
   socket.addEventListener("open", () => {
     socket.send(encodeChannelMessage({ type: HELLO_MESSAGE_TYPE }));

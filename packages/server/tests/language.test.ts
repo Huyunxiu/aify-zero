@@ -1,9 +1,20 @@
 import { DEFAULT_LANGUAGE, LANGUAGE_HEADER } from "@workspace/shared/constants";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+  vi,
+} from "vitest";
 
 import type { Context, CreateContextOptions } from "../src/context";
 import { createContext } from "../src/context";
-import { authHeaders, testApp } from "./helpers";
+import { createTestServer } from "./helpers";
+import type { TestServer } from "./helpers";
+
+let server: TestServer;
 
 // The language never reaches the response — it is there for the handlers to
 // read — so it can only be asserted where the app hands it over: the argument
@@ -17,11 +28,19 @@ const createContextMock = vi.mocked(createContext);
 const askedFor = () => createContextMock.mock.calls.at(-1)?.[0].language;
 
 const request = (headers?: Record<string, string>) =>
-  testApp.request("/", { headers: { ...authHeaders, ...headers } });
+  server.app.request("/", { headers: { ...server.authHeaders, ...headers } });
 
 describe("request language", () => {
+  beforeAll(async () => {
+    server = await createTestServer("aify-language-");
+  });
+
   beforeEach(() => {
     createContextMock.mockClear();
+  });
+
+  afterAll(async () => {
+    await server.close();
   });
 
   test("should take the language the header asks for", async () => {

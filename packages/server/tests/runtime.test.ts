@@ -108,14 +108,18 @@ describe(createServerRuntime, () => {
       await expect(credentialsA.hasTokens("srv-1")).resolves.toBeTruthy();
       await expect(credentialsB.hasTokens("srv-1")).resolves.toBeFalsy();
 
-      const ticketA = await runtimeA.authStore.createLoginTicket(
-        await runtimeA.authStore.ensureOperator()
-      );
+      // Two runtimes own separate databases, so a token minted in one is not a
+      // credential in the other.
+      const mintedA = await runtimeA.auth.mintAccessToken("a");
       await expect(
-        runtimeA.authStore.findLoginTicket(ticketA.token)
-      ).resolves.toBe("operator");
+        runtimeA.auth.resolve(
+          new Headers({ authorization: `Bearer ${mintedA.token}` })
+        )
+      ).resolves.toMatchObject({ userId: "operator" });
       await expect(
-        runtimeB.authStore.findLoginTicket(ticketA.token)
+        runtimeB.auth.resolve(
+          new Headers({ authorization: `Bearer ${mintedA.token}` })
+        )
       ).resolves.toBeUndefined();
     });
   });
@@ -195,24 +199,63 @@ describe(createServerRuntime, () => {
   });
 });
 
+/**
+ * One call on a protected route.
+ *
+ * `/health` answers anyone, so a credential is proven on a route that refuses
+ * without one.
+ */
+const probe = (origin: string, authorization?: string): Promise<Response> =>
+  fetch(`${origin}/api/rpc/lang`, {
+    body: "{}",
+    headers: {
+      "content-type": "application/json",
+      ...(authorization === undefined ? {} : { authorization }),
+    },
+    method: "POST",
+  });
+
+/**
+ * Run one start with a parent process present, the way Electron spawns it.
+ *
+ * `postServerReadyMessage` writes to `process.parentPort`; a stub is enough.
+ */
+const withParentPort = async <T>(run: () => Promise<T>): Promise<T> => {
+  Object.defineProperty(process, "parentPort", {
+    configurable: true,
+    value: { postMessage: () => {} },
+  });
+
+  try {
+    return await run();
+  } finally {
+    Reflect.deleteProperty(process, "parentPort");
+  }
+};
+
+/** Start on a temp database with the port left to the operating system. */
+const startOn = (
+  db: ReturnType<typeof createDb>,
+  dataDir: string,
+  env: Record<string, string> = {}
+) =>
+  startServer({
+    host: "127.0.0.1",
+    db,
+    dataDir,
+    migrate: false,
+    webRoot: null,
+    env: { AIFY_API_PORT: "0", ...env },
+  });
+
 describe(startServer, () => {
   test("serves /health with caller-owned db and leaves it open after close()", async () => {
     await withTempDb("aify-start-server-", async ({ db, dataDir }) => {
-      const handle = await startServer({
-        host: "127.0.0.1",
-        db,
-        dataDir,
-        migrate: false,
-        apiToken: () => "test-token",
-        webRoot: null,
-        env: { AIFY_API_PORT: "0" },
-      });
+      const handle = await startOn(db, dataDir);
 
       try {
         expect(handle.port).toBeGreaterThan(0);
-        const res = await fetch(`${handle.origin}/health`, {
-          headers: { authorization: "Bearer test-token" },
-        });
+        const res = await fetch(`${handle.origin}/health`);
         expect(res.status).toBe(200);
         await expect(res.json()).resolves.toMatchObject({ ok: true });
       } finally {
@@ -223,6 +266,120 @@ describe(startServer, () => {
       // Caller-owned db remains usable after handle.close().
       const rows = await db.$client.execute("select 1 as ok");
       expect(rows.rows).toHaveLength(1);
+    });
+  });
+
+  test("mints a Sign-in Ticket on a fresh database, and the exchange opens a route", async () => {
+    await withTempDb("aify-start-server-ticket-", async ({ db, dataDir }) => {
+      const handle = await startOn(db, dataDir);
+
+      try {
+        // A standalone server serves a human, so it prints a ticket and keeps no
+        // Access Token of its own.
+        expect(handle.accessToken).toBeUndefined();
+
+        const link = await handle.signInUrl();
+
+        expect(link).toContain("ticket=");
+
+        const ticket = new URL(String(link)).searchParams.get("ticket");
+
+        const exchanged = await fetch(`${handle.origin}/api/auth/redeem`, {
+          body: "{}",
+          headers: {
+            authorization: `Bearer ${String(ticket)}`,
+            "content-type": "application/json",
+          },
+          method: "POST",
+        });
+
+        expect(exchanged.status).toBe(200);
+
+        const body = (await exchanged.json()) as { token: string };
+        const { token } = body;
+
+        await expect(
+          probe(handle.origin, `Bearer ${token}`)
+        ).resolves.toHaveProperty("status", 200);
+
+        // The ticket bought exactly one exchange.
+        const again = await fetch(`${handle.origin}/api/auth/redeem`, {
+          body: "{}",
+          headers: {
+            authorization: `Bearer ${String(ticket)}`,
+            "content-type": "application/json",
+          },
+          method: "POST",
+        });
+
+        expect(again.status).toBe(401);
+      } finally {
+        await handle.close();
+      }
+    });
+  });
+
+  test("every standalone start mints another ticket and keeps the old token", async () => {
+    await withTempDb("aify-start-server-reuse-", async ({ db, dataDir }) => {
+      const first = await startOn(db, dataDir);
+      const firstLink = await first.signInUrl();
+
+      await first.close();
+
+      const second = await startOn(db, dataDir);
+      const secondLink = await second.signInUrl();
+
+      try {
+        const firstTicket = new URL(String(firstLink)).searchParams.get(
+          "ticket"
+        );
+        const secondTicket = new URL(String(secondLink)).searchParams.get(
+          "ticket"
+        );
+
+        // A new ticket does not replace the one issued before it.
+        expect(firstTicket).not.toBe(secondTicket);
+
+        const exchanged = await fetch(`${second.origin}/api/auth/redeem`, {
+          body: "{}",
+          headers: {
+            authorization: `Bearer ${String(firstTicket)}`,
+            "content-type": "application/json",
+          },
+          method: "POST",
+        });
+
+        // The first run's ticket expired only with its ten minutes, not with the
+        // restart.
+        expect(exchanged.status).toBe(200);
+      } finally {
+        await second.close();
+      }
+    });
+  });
+
+  test("a server a parent process started mints a token when asked", async () => {
+    await withTempDb("aify-start-server-embedded-", async ({ db, dataDir }) => {
+      const handle = await withParentPort(
+        async () => await startOn(db, dataDir, { AIFY_MINT_ACCESS_TOKEN: "1" })
+      );
+
+      try {
+        expect(handle.accessToken).toBeTypeOf("string");
+
+        // A shell that already holds a token is not a device that needs one.
+        const silent = await withParentPort(
+          async () => await startOn(db, dataDir, {})
+        );
+
+        try {
+          expect(silent.accessToken).toBeUndefined();
+        } finally {
+          await silent.close();
+        }
+      } finally {
+        await handle.close();
+      }
     });
   });
 });

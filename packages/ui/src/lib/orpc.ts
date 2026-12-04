@@ -6,6 +6,7 @@ import type { AppRouterClient } from "@workspace/server/routers/index";
 import { LANGUAGE_HEADER } from "@workspace/shared/constants";
 import { getErrorMessage } from "@workspace/shared/errors";
 import { toastManager } from "@workspace/ui/components/toast";
+import { accessTokenHeaders } from "@workspace/ui/lib/access-token";
 
 import { i18n } from "../i18n";
 
@@ -49,10 +50,22 @@ export const queryClient = new QueryClient({
   }),
 });
 
+/**
+ * The headers every call carries.
+ *
+ * This device's Access Token names who is asking; the UI's current language
+ * names how to answer. Both are read per call, so a token stored after the gate
+ * signs in reaches the next request.
+ *
+ * @returns The headers for one request.
+ */
+export const requestHeaders = (): Record<string, string> => ({
+  ...accessTokenHeaders(),
+  [LANGUAGE_HEADER]: i18n.language,
+});
+
 export const link = new RPCLink({
-  // The UI's current language rides along on every call; the server's
-  // languageDetector reads this header (see LANGUAGE_HEADER).
-  headers: () => ({ [LANGUAGE_HEADER]: i18n.language }),
+  headers: requestHeaders,
   // 文档相对地址：浏览器打到同源 /api/rpc，桌面打到 aify-app://app/api/rpc，
   // 由各自的文档所有者转发，渲染端不需要知道自己在哪。
   // 每次请求现算，不在模块加载时算：读 `document` 是浏览器才有的能力，写在

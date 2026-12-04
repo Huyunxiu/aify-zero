@@ -1,118 +1,161 @@
-# 桌面外壳与 API
+# The desktop shell and the API
 
-应用怎么跑起来：谁监听端口、桌面什么时候自己起 server、浏览器怎么登录、迁移在
-哪应用。日常的启动命令见根目录 [README](../../README.md)。
+How the application runs: who listens on a port, when the desktop starts a server itself, how a
+device signs in, and where migrations are applied. The everyday commands are in the root
+[README](../../README.md).
 
-## 文档源
+## Document source
 
-打包后的应用加载 `aify-app://app/`。Electron 的 `protocol.handle` 处理器从
-磁盘提供构建后的渲染器文件，并把 `/api` 命名空间转发到 API server（一个真实的
-HTTP 源）。开发模式下它把文档请求代理到 Vite，HMR 继续工作。
-`AIFY_APP_PROTOCOL=0` 直接加载 Vite URL，这是排障用的口子。
+The packaged application loads `aify-app://app/`. The Electron `protocol.handle` handler serves the
+built renderer files from disk and forwards the `/api` namespace to the API server, which is a real
+HTTP origin. In development it proxies document requests to Vite, so HMR keeps working.
+`AIFY_APP_PROTOCOL=0` loads the Vite URL directly; that is the way out when something is wrong.
 
-## API server 模式
+## API server modes
 
-API 位于 `apps/server`（`@workspace/server-app`），是唯一的监听者。桌面端通过
-`AIFY_SERVER_MODE` 在三种模式中选择一种：
+The API lives in `apps/server` (`@workspace/server-app`) and is the only listener. The desktop picks
+one of three modes with `AIFY_SERVER_MODE`:
 
-| 模式           | 行为                                                                                                                                                                          |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `auto`（默认） | 设了 `AIFY_API_ORIGIN` 就用它；否则探测 `AIFY_API_HOST:AIFY_API_PORT`（默认 `127.0.0.1:18086`，开发期短暂重试），有 server 应答 `GET /health` 就接上去；否则启动内置 server。 |
-| `owned`        | 始终在 `utilityProcess` 里启动内置 server（`.vite/build/server-entry.js`）；该模式下 `AIFY_API_ORIGIN` 被忽略。                                                               |
-| `attach`       | 从不启动内置 server；要求 `AIFY_API_ORIGIN` 或默认源上存在外部 server。                                                                                                       |
+| Mode             | Behaviour                                                                                                                                                                                                                              |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `auto` (default) | Use `AIFY_API_ORIGIN` when it is set; otherwise probe `AIFY_API_HOST:AIFY_API_PORT` (default `127.0.0.1:18086`, with a short retry in development) and attach when a server answers `GET /health`; otherwise start the bundled server. |
+| `owned`          | Always start the bundled server in a `utilityProcess` (`.vite/build/server-entry.js`). `AIFY_API_ORIGIN` is ignored in this mode.                                                                                                      |
+| `attach`         | Never start a bundled server; require an external server at `AIFY_API_ORIGIN` or at the default origin.                                                                                                                                |
 
-内置 server 默认用系统分配的端口，因为渲染端始终经主进程转发；主进程从子进程
-经 `process.parentPort` 发来的就绪消息里拿到实际端口。设 `AIFY_API_PORT` 才会
-强制固定端口。`AIFY_APP_PROTOCOL=0` 需要固定的 `AIFY_API_PORT`（或
-`AIFY_API_ORIGIN`），因为 Vite 代理在 server 启动前就配好了。
+The bundled server uses an operating-system-assigned port by default, because the renderer always
+goes through the main process. The main process learns the real port from the Ready Message the
+child sends over `process.parentPort`. Setting `AIFY_API_PORT` forces a fixed port.
+`AIFY_APP_PROTOCOL=0` needs a fixed `AIFY_API_PORT` (or `AIFY_API_ORIGIN`), because the Vite proxy is
+configured before the server starts.
 
-渲染窗口会在内置 server 还在启动时显示。`aify-app://` handler 把这段时间的
-API 请求挂起，等 server ready 后再转发；确实不可用时才返回带 `retry-after` 的
-`503`。ready 之后意外退出的内置 server 会按退避最多重启 3 次；这段窗口期里的
-瞬时 503 会被 query client 重试几秒。主进程还向渲染端推送 `server-status`，
-启动/重连期间显示一个小状态条。
+The window appears while the bundled server is still starting. The `aify-app://` handler holds API
+requests for that window and forwards them once the server is ready; only when it really is not
+available does it answer `503` with `retry-after`. A bundled server that exits unexpectedly after
+`ready` restarts up to three times with a backoff; a transient `503` during that window is retried by
+the query client for a few seconds. The main process also pushes `server-status` to the renderer,
+which shows a small bar while the server starts or reconnects.
 
-## 系统通知（macOS 开发期）
+## System notifications (macOS, during development)
 
-开发期用的是 `node_modules/electron/dist/Electron.app`。有些镜像给出的这个
-bundle 没有有效的签名（`_CodeSignature` 缺失，`Info.plist` 未绑定）；macOS 会
-拒收它的系统通知，`Notification` 给 `failed`，错误是
-`UNErrorDomain error 1`，屏幕上什么都不会出现。桌面只在系统确认 `show` 之后
-回执，所以这种行会留在发件箱里，不会被记成送达。
+Development uses `node_modules/electron/dist/Electron.app`. Some mirrors ship that bundle with an
+invalid signature (a missing `_CodeSignature`, an `Info.plist` with no binding), and macOS refuses
+its notifications: `Notification` reports `failed` with `UNErrorDomain error 1`, and nothing appears
+on screen. The desktop acknowledges only after the system confirms `show`, so those rows stay in the
+outbox and are not counted as delivered.
 
-Forge 的 `preStart` 钩子（`apps/desktop/forge.config.ts`）会在每次
-`electron-forge start` 之前调用 `scripts/ensure-electron-signature.ts`：校验失败
-就自动重签成 ad-hoc，macOS 之外直接跳过。要手动检查或修复，还是同样的两条命令：
+The Forge `preStart` hook (`apps/desktop/forge.config.ts`) runs
+`scripts/ensure-electron-signature.ts` before every `electron-forge start`: it verifies the signature
+and re-signs ad-hoc when the check fails, and skips everything outside macOS. To check or repair by
+hand, the two commands are the same:
 
 ```bash
 codesign --verify --deep --strict node_modules/electron/dist/Electron.app
 codesign --force --deep --sign - node_modules/electron/dist/Electron.app
 ```
 
-重装依赖会把签名覆盖掉；下一次 `vp run dev:desktop` 会自动再签一次。签名修好
-之后，先在 **系统设置 → 通知** 里确认 **Electron** 被允许，再重新触发一次运行：
-被拒收的行不会补弹，启动时会被标成过期。打包后的应用用的是自己的 bundle 与
-签名，不走这条路。
+Reinstalling dependencies overwrites the signature; the next `vp run dev:desktop` signs it again.
+Once the signature is good, confirm that **Electron** is allowed in **System Settings →
+Notifications**, then trigger a run again: a refused row is not shown later, it is marked expired at
+startup. A packaged application uses its own bundle and signature and does not take this path.
 
-## 登录与凭据
+## Sign-in and credentials
 
-浏览器用链接登录。server 每次启动都会打印
-`[auth] sign in: http://…/?token=…`。地址就是应用本身：页面把 token 交给
-`/api/auth/login`，拿到 HttpOnly 的 `aify_session` cookie，然后把 token 从
-地址栏抹掉。之后的请求、`<img src>` 和 WebSocket 握手都会自动带上这个 cookie。
-token 不按时间过期：重启 server 之前一直可用，也可以给多台设备用；登录态三十天
-有效，使用中续期。已登录页面的「设置 → 通用」可以再生成一条链接，对应
-`POST /api/auth/login-link`。
+A device holds its own Access Token. A request carries it as `Authorization: Bearer <token>`; a
+WebSocket upgrade carries it as the subprotocol `Sec-WebSocket-Protocol: bearer, <token>`, because a
+browser cannot set a header on an upgrade and the subprotocol is the only carrier it has. There is no
+cookie, so there is no CSRF.
 
-机器客户端用 `Authorization: Bearer <token>`：桌面主进程在转发
-`aify-app://` 请求时注入，渲染端永远看不到令牌；CLI 同理。令牌优先取
-`AIFY_API_TOKEN`，未设置时读取 `~/.aify-zero/api-token`（首次启动 server 时
-以 `0600` 创建）。`dev:web` 的 Vite 代理只做转发，不再注入令牌。
+A server started from a terminal mints one **Sign-in Ticket** on every start and prints the address
+that carries it:
 
-## 远程访问
+```
+[auth] sign in: http://…/?ticket=<ticket>
+```
 
-前端产物存在时（`apps/web/dist` 或 `AIFY_WEB_ROOT`），server 从 `/` 托管它，
-远程访问因此同源，不需要 CORS。远程部署要设置 `AIFY_PUBLIC_ORIGIN`：它决定
-打印链接的主机名，也决定 cookie 是否加 `Secure`。页面由单独的开发服务器提供
-时，设置 `AIFY_WEB_ORIGIN`。局域网明文 http 可用，但票据和 cookie 会明文
-过网；不可信网络请上 HTTPS。
+The ticket is not a token. It expires ten minutes after it is minted and one exchange spends it, so a
+copy of that line stops working soon after it is read. The page exchanges the ticket at
+`POST /api/auth/redeem`, stores the Access Token that comes back in `localStorage`, and removes the
+parameter from the address bar. Later requests carry the header themselves.
 
-## 单实例与切换 server
+To sign another device in, press "New link" in **Settings → General** on a device that is already
+signed in, and open that address on the other device. An Access Token never expires on its own and
+can only be revoked.
 
-桌面端同时只允许一个实例：再次启动只会聚焦已有窗口，不会另起一套 server，也
-不会打开同一个数据库。要把正在运行的桌面端从内置服务器迁移走，可在渲染器或
-DevTools 中调用 `aifyDesktop.useServer("http://127.0.0.1:18086")`：主进程会
-校验 `/health`、停止归自己所有的子进程、切换 `aify-app://` 转发器并重新加载
-页面。运行期切换只接受回环地址；远程 server 必须在启动前通过
-`AIFY_API_ORIGIN` + `AIFY_API_TOKEN` 配置。
+The desktop window has no address bar — its document origin is `aify-app://` — so it cannot open a
+Sign-in Link. The wall it shows has a field for one instead: paste the address the server printed and
+press Sign in. The page reads the ticket out of the paste and exchanges it there. That is how a
+desktop attached to another server signs in, and how one recovers when the server refuses the token
+it kept.
 
-## 迁移
+A server that a parent process started is the desktop shell's own: it mints an Access Token for the
+shell, hands it over the Ready Message, and prints nothing, because a credential in a log is a
+credential in a log. The shell tells that server which token it holds — `AIFY_SHELL_ACCESS_TOKEN`,
+or `AIFY_MINT_ACCESS_TOKEN=1` when it holds none — and the server mints a replacement only when the
+token it was given no longer resolves. That covers a new profile, a deleted file, a database that
+moved on without the file, and a device the Operator revoked: in each case the window would otherwise
+present a credential that answers 401. A browser or a phone has no such standing and still needs a
+Sign-in Link.
 
-迁移文件是表结构的唯一来源，每次启动 server 都会应用它们。打包后的应用基于
-`Resources/migrations` 中随包携带的迁移（见 `packagerConfig.extraResource`）
-迁移 `~/.aify-zero/aify-zero.db`；`dev:server`、`dev:desktop` 和独立打包的
-`apps/server` 迁移当前 checkout 的 `local.db`，每个 worktree 各有一份。迁移
-失败会中止启动，不会在结构漂移的库上提供服务。
+The server stores only the SHA-256 of a token. The signing secret is at `~/.aify-zero/auth-secret`
+(`0600`) and `AIFY_AUTH_SECRET` overrides it. The secret signs what Better Auth signs; it does not
+key the stored hash, so replacing it leaves every device working.
 
-因此改 schema 就要有迁移：运行 `vp run db:generate`，检查生成的 SQL 并提交。
-`vp run ready` 会跑 `db:check`，schema 改了却没生成迁移时它会失败。有表但没有
-迁移历史的库无法启动——它是这条规则之前建的：运行一次
-`vp run db:baseline`，把已有结构标记为已应用而不重放 SQL，或者删掉文件让启动
-过程重建。drizzle 的几个命令（`db:baseline`、`db:migrate`、`db:studio`）默认
-操作 checkout 的 `local.db`；要操作别的库用 `DATABASE_URL` 指过去。
+The desktop shell is one of the devices. It subscribes to the outbox, so it holds a token of its own,
+in `access-token` under the Electron user data directory. On the first run that token arrives with
+the Ready Message and the main process writes it down; later runs read the file. The main process
+adds no credential when it forwards an `aify-app://` request: the renderer sends its own.
 
-## 库文件
+The token a child process minted stays in memory only while that process runs. A restarted or
+attached server mints its own, so the shell drops the old token when the child stops or exits.
 
-`migrateDb` 在应用迁移之前把文件库切到 WAL（ADR-0054）。读写因此可以并行：一条回合
-在事务里写 step 时，UI 的轮询和鉴权查询不再排在它后面。
+The renderer cannot mint a token of its own. On a first run it asks the main process, which waits for
+the server to report ready and hands over the token that run minted, and keeps it in the file above.
+A run that minted nothing hands over the stored token instead, so clearing page storage does not lock
+the window out.
 
-代价是数据目录里多出 `<库名>.db-wal` 和 `<库名>.db-shm`。**只拷 `.db` 不再是完整的
-备份**；要副本就用 `VACUUM INTO`。WAL 也不能放在网络盘上——数据目录是本地的。同一个
-库仍然只由一个服务端进程持有。
+`/api/asset` and `/api/attachment` are `<img src>` addresses and register before authentication, so
+they answer without one. `POST` and `DELETE /api/asset` still require a credential. `/health` answers
+without one too: the desktop probes an origin before it attaches, and at that moment it has no token
+for that server.
 
-## 环境变量
+## Single instance and switching servers
 
-环境变量由进程入口加载，而不是由库模块加载：`apps/server` 依次读取
-`apps/server/.env` 和仓库根目录的 `.env`，桌面端则把自己的环境变量传给内置
-子进程。因此 `.env` 中的相对路径 `DATABASE_URL` 会相对于进程的工作目录解析
-——建议使用绝对路径或默认值。
+Only one desktop instance runs at a time: a second launch focuses the existing window instead of
+starting another server or opening the same database again. To move a running desktop off the bundled
+server, call `aifyDesktop.useServer("http://127.0.0.1:18086")` in the renderer or in DevTools: the
+main process checks `/health`, stops the child it owns, switches the `aify-app://` forwarder and
+reloads the page. A runtime switch accepts loopback addresses only; a remote server must be
+configured through `AIFY_API_ORIGIN` before startup, and its devices sign in on its own pages.
+
+## Migrations
+
+The migration files are the only source of the table structure, and every server start applies them.
+A packaged application migrates `~/.aify-zero/aify-zero.db` from the migrations shipped in
+`Resources/migrations` (see `packagerConfig.extraResource`). `dev:server`, `dev:desktop` and a
+standalone packaged `apps/server` migrate `local.db` in the current checkout, one per worktree. A
+failed migration stops startup; the server never serves a database whose structure has drifted.
+
+So a schema change needs a migration: run `vp run db:generate`, read the generated SQL, and commit
+it. `vp run ready` runs `db:check`, which fails when the schema changed and no migration was
+generated. A database that has tables but no migration history cannot start; it predates this rule.
+Run `vp run db:baseline` once to mark the existing structure as applied without replaying SQL, or
+delete the file and let startup build it again. The drizzle commands (`db:baseline`, `db:migrate`,
+`db:studio`) act on the checkout's `local.db` by default; point `DATABASE_URL` elsewhere to work on
+another database.
+
+## Database file
+
+`migrateDb` puts a file database in WAL before it applies any migration (ADR-0054). Reads and writes
+then run side by side: while a turn writes its steps in a transaction, the UI polls and the auth
+checks no longer queue behind it.
+
+The cost is two extra files in the data directory, `<name>.db-wal` and `<name>.db-shm`. **A copy of
+the `.db` file alone is no longer a backup**; use `VACUUM INTO` for a copy. WAL does not work on a
+network share either: the data directory is local. One server process still owns one file.
+
+## Environment variables
+
+The process entry points load the environment variables, not the library modules: `apps/server` reads
+`apps/server/.env` and then the repository root `.env`, and the desktop passes its own environment to
+the bundled child. A relative `DATABASE_URL` in `.env` therefore resolves against the process working
+directory — prefer an absolute path or the default.

@@ -1,14 +1,18 @@
 /**
  * The owner's asset channel: `GET`, `POST`, and `DELETE /api/asset`.
  *
- * All three know an owner and a base name, and nothing else. A Bot avatar is one case
- * of that (`bot:<id>` with the name `avatar`), not a branch: how bytes travel is in
- * `file-response.ts`, how files land is in `asset-file.ts`, and what an owner records
- * after a write is in `asset-owners.ts`.
+ * `GET` registers before authentication, because its callers are `<img src>`
+ * addresses that cannot carry an `Authorization` header. `POST` and `DELETE`
+ * write and remove files, so they stay behind authentication.
+ *
+ * All three know an owner and a base name, and nothing else. A Bot avatar is one
+ * case of that (`bot:<id>` with the name `avatar`), not a branch: how bytes travel
+ * is in `file-response.ts`, how files land is in `asset-file.ts`, and what an
+ * owner records after a write is in `asset-owners.ts`.
  *
  * Uploads take multipart. The repository had no upload path, and this route has to
- * serve more than one caller (a browser form, a script, a future screen), so the shape
- * is the one every caller already has without encoding base64 first.
+ * serve more than one caller (a browser form, a script, a future screen), so the
+ * shape is the one every caller already has without encoding base64 first.
  */
 import { ASSET_MAX_BYTES } from "@workspace/agent-client";
 import type { Hono } from "hono";
@@ -46,17 +50,16 @@ type AssetTarget = {
   readonly dir: string;
 };
 
-/** Register the asset channel. It hangs after authentication, before the RPC fallback. */
-export function registerAssetRoutes(
-  app: Hono<HonoEnv>,
-  deps: { readonly bots: BotRepository; readonly paths: DataPaths }
-): void {
-  const owners = createAssetOwners(deps);
+/** What both channels need: the owners of bytes, and the paths they live under. */
+export interface AssetRouteDeps {
+  readonly bots: BotRepository;
+  readonly paths: DataPaths;
+}
 
-  const parseTarget = (
-    rawOwner: string,
-    rawName: string
-  ): AssetTarget | null => {
+/** Read an owner and a base name, or reject the pair. */
+const createParseTarget =
+  (owners: ReturnType<typeof createAssetOwners>) =>
+  (rawOwner: string, rawName: string): AssetTarget | null => {
     const owner = parseAssetOwner(rawOwner);
     if (owner === null || !isAssetName(rawName)) {
       return null;
@@ -64,6 +67,19 @@ export function registerAssetRoutes(
 
     return { owner, name: rawName, dir: owners.assetOwnerDir(owner) };
   };
+
+/**
+ * Register the byte channel: the address an `<img src>` points at.
+ *
+ * Call it before the authentication middleware. The browser cannot attach a
+ * header to an image request, so this channel cannot ask for one.
+ */
+export function registerPublicAssetRoutes(
+  app: Hono<HonoEnv>,
+  deps: AssetRouteDeps
+): void {
+  const owners = createAssetOwners(deps);
+  const parseTarget = createParseTarget(owners);
 
   app.get("/api/asset", async (c) => {
     const query = new URL(c.req.url).searchParams;
@@ -89,6 +105,15 @@ export function registerAssetRoutes(
       fileName
     );
   });
+}
+
+/** Register the write channel. It hangs after authentication, before the RPC fallback. */
+export function registerAssetRoutes(
+  app: Hono<HonoEnv>,
+  deps: AssetRouteDeps
+): void {
+  const owners = createAssetOwners(deps);
+  const parseTarget = createParseTarget(owners);
 
   app.post(
     "/api/asset",

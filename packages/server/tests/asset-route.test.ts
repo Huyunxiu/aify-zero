@@ -11,7 +11,7 @@ import path from "node:path";
 
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
-import { authHeaders, createTestServer } from "./helpers";
+import { createTestServer } from "./helpers";
 import type { TestServer } from "./helpers";
 
 const BOT_ID = "bot-a";
@@ -24,6 +24,8 @@ const PNG_BYTES = new Uint8Array(
     "base64"
   )
 );
+
+let authHeaders: { readonly authorization: string };
 
 let server: TestServer;
 
@@ -60,6 +62,7 @@ const assetUrl = (owner: string, name = "avatar"): string =>
 describe("asset routes", () => {
   beforeAll(async () => {
     server = await createTestServer("aify-asset-route-");
+    ({ authHeaders } = server);
     await server.runtime.botRepo.insert({ id: BOT_ID, name: "Aify" });
   });
 
@@ -67,10 +70,29 @@ describe("asset routes", () => {
     await server.close();
   });
 
-  test("refuses a request without a token", async () => {
+  test("answers a missing image without a token", async () => {
+    // Public, so the answer is 404 rather than 401: the file is not there.
     const response = await server.app.request(assetUrl(`bot:${BOT_ID}`));
 
-    expect(response.status).toBe(401);
+    expect(response.status).toBe(404);
+  });
+
+  test("refuses a write without a token", async () => {
+    const form = new FormData();
+
+    form.set("owner", `bot:${BOT_ID}`);
+    form.set("name", "avatar");
+
+    const written = await server.app.request("/api/asset", {
+      body: form,
+      method: "POST",
+    });
+    expect(written.status).toBe(401);
+
+    const remove = await server.app.request(assetUrl(`bot:${BOT_ID}`), {
+      method: "DELETE",
+    });
+    expect(remove.status).toBe(401);
   });
 
   test("stores an uploaded image and records the file name", async () => {
@@ -89,6 +111,31 @@ describe("asset routes", () => {
       existsSync(path.join(assetsDirOf(BOT_ID), "avatar.png"))
     ).toBeTruthy();
     await expect(avatarPathOf(BOT_ID)).resolves.toBe("avatar.png");
+  });
+
+  test("serves an existing image without a token", async () => {
+    // This is the request an `<img src>` makes: no header is possible, so the
+    // bytes must arrive without a credential.
+    const redirect = await server.app.request(assetUrl(`bot:${BOT_ID}`));
+
+    expect(redirect.status).toBe(302);
+
+    const address = redirect.headers.get("location");
+
+    expect(address).not.toBeNull();
+
+    if (address === null) {
+      throw new Error("the redirect named no address");
+    }
+
+    const response = await server.app.request(address);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("image/png");
+
+    const bytes = new Uint8Array(await response.arrayBuffer());
+
+    expect(bytes).toStrictEqual(PNG_BYTES);
   });
 
   test("redirects an unversioned address to the versioned one", async () => {

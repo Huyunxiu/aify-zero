@@ -28,11 +28,12 @@ const workspaceRoot = path.resolve(webRoot, "../..");
 const devPort = Number(process.env[WEB_PORT_ENV] ?? DEFAULT_WEB_PORT);
 
 /**
- * 代理只做转发，不再注入凭据。
+ * The proxy only forwards; it adds no credential.
  *
- * 浏览器自己带 `aify_session` cookie：普通请求、`<img src>` 和 WebSocket
- * 握手都会自动带上它，代理不需要知道令牌的存在。这也意味着开发期和
- * 生产期的鉴权走同一条路——生产期页面由 server 同源托管。
+ * The page carries its own Access Token: an `Authorization` header on a request
+ * and a subprotocol on a WebSocket upgrade. The proxy never learns the token, so
+ * development and production take the same authentication path — in production
+ * the server hosts the page from the same origin.
  */
 const createApiProxy = (target: string): Record<string, ProxyOptions> => ({
   "/api": {

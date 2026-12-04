@@ -7,16 +7,18 @@
 import type { Server } from "node:http";
 
 import { serve } from "@hono/node-server";
+import { WS_AUTH_SUBPROTOCOL } from "@workspace/shared/constants";
 import {
   encodeTerminalControl,
   encodeTerminalInput,
 } from "@workspace/shared/terminal-protocol";
-import { describe, expect, test, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import NodeWebSocket from "ws";
 
 import type { TerminalPty, TerminalSubscription } from "../src/terminal/pty";
 import { attachWebSocket } from "../src/ws";
-import { authHeaders, TEST_API_TOKEN, testApp, testRuntime } from "./helpers";
+import { createTestServer } from "./helpers";
+import type { TestServer } from "./helpers";
 
 /** 测试用的假 PTY：记录写入和 resize，手动触发输出与退出。 */
 class FakePty implements TerminalPty {
@@ -91,7 +93,7 @@ const start = async (options?: {
     port: number;
   }>((resolve) => {
     const created = serve(
-      { fetch: testApp.fetch, hostname: "127.0.0.1", port: 0 },
+      { fetch: testServer.app.fetch, hostname: "127.0.0.1", port: 0 },
       (info) => {
         resolve({ port: info.port, server: created });
       }
@@ -101,8 +103,7 @@ const start = async (options?: {
   const http = server as unknown as Server;
   const fake = new FakePty();
   const closeWebSocket = attachWebSocket(http, {
-    runtime: testRuntime,
-    apiToken: () => TEST_API_TOKEN,
+    runtime: testServer.runtime,
     terminal: {
       maxSessions: options?.maxSessions,
       resolveCwd: options?.resolveCwd ?? (() => Promise.resolve(process.cwd())),
@@ -131,9 +132,10 @@ const start = async (options?: {
 };
 
 interface ConnectOptions {
-  readonly authorization?: string;
   readonly origin?: string;
   readonly query?: string;
+  /** The Access Token to offer as a subprotocol; `null` offers none. */
+  readonly token?: string | null;
 }
 
 interface Frame {
@@ -149,28 +151,27 @@ interface TerminalClient {
 }
 
 /**
- * 升级一条连接；默认带上 token 和本机页面来源。
+ * Upgrade one connection, with the token as a subprotocol by default.
  *
- * 消息可能在 `open` 之后立刻到达，测试还没开始 `nextFrame` 就已经错过。这里
- * 在构造时就开始排队，`nextFrame` 先取队列。
+ * A message can arrive right after `open`, before the test starts waiting. The
+ * queue below starts at construction, and `nextFrame` reads from it first.
  */
 const connect = (
   origin: string,
   options: ConnectOptions = {}
 ): Promise<TerminalClient> =>
   new Promise((resolve, reject) => {
-    const headers: Record<string, string> = {
-      origin: options.origin ?? "http://127.0.0.1:3000",
-    };
-
-    if (options.authorization !== undefined) {
-      headers.authorization = options.authorization;
-    }
-
-    const socket = new NodeWebSocket(
-      `${origin.replace("http", "ws")}/api/terminal?${options.query ?? "sessionId=session-1"}`,
-      { headers }
-    );
+    const url = `${origin.replace("http", "ws")}/api/terminal?${options.query ?? "sessionId=session-1"}`;
+    const token =
+      options.token === undefined ? testServer.token : options.token;
+    const socket =
+      token === null
+        ? new NodeWebSocket(url, {
+            headers: { origin: options.origin ?? "http://127.0.0.1:3000" },
+          })
+        : new NodeWebSocket(url, [WS_AUTH_SUBPROTOCOL, token], {
+            headers: { origin: options.origin ?? "http://127.0.0.1:3000" },
+          });
     const frames: Frame[] = [];
     const waiters: ((frame: Frame) => void)[] = [];
     const closed = new Promise<number>((_resolve) => {
@@ -227,27 +228,34 @@ const bytesOf = (frame: Frame): Buffer =>
     ? Buffer.concat(frame.data)
     : Buffer.from(frame.data as ArrayBuffer);
 
+/** One migrated database and one credential, shared by the cases below. */
+let testServer: TestServer;
+
 describe("terminal websocket", () => {
+  beforeAll(async () => {
+    testServer = await createTestServer("aify-terminal-websocket-");
+  });
+
+  afterAll(async () => {
+    await testServer.close();
+  });
   test("refuses an upgrade without a token", async () => {
     const { origin, stop } = await start();
 
     try {
-      await expect(connect(origin)).rejects.toThrow(/401/);
+      await expect(connect(origin, { token: null })).rejects.toThrow(/401/);
     } finally {
       await stop();
     }
   });
 
-  test("refuses a foreign browser origin", async () => {
+  test("refuses a token that was never minted", async () => {
     const { origin, stop } = await start();
 
     try {
       await expect(
-        connect(origin, {
-          authorization: authHeaders.authorization,
-          origin: "https://evil.example",
-        })
-      ).rejects.toThrow(/403/);
+        connect(origin, { token: "not-the-token-not-the-token" })
+      ).rejects.toThrow(/401/);
     } finally {
       await stop();
     }
@@ -259,7 +267,6 @@ describe("terminal websocket", () => {
     try {
       await expect(
         connect(origin, {
-          authorization: authHeaders.authorization,
           query: "",
         })
       ).rejects.toThrow(/400/);
@@ -270,9 +277,7 @@ describe("terminal websocket", () => {
 
   test("writes input bytes to the PTY and sends output as binary", async () => {
     const { fake, origin, stop } = await start();
-    const client = await connect(origin, {
-      authorization: authHeaders.authorization,
-    });
+    const client = await connect(origin);
 
     try {
       const ready = await client.nextFrame();
@@ -306,7 +311,6 @@ describe("terminal websocket", () => {
   test("applies resize control frames", async () => {
     const { fake, origin, stop } = await start();
     const client = await connect(origin, {
-      authorization: authHeaders.authorization,
       query: "sessionId=session-1&cols=80&rows=24",
     });
 
@@ -330,9 +334,7 @@ describe("terminal websocket", () => {
 
   test("reports the exit code and closes the connection", async () => {
     const { fake, origin, stop } = await start();
-    const client = await connect(origin, {
-      authorization: authHeaders.authorization,
-    });
+    const client = await connect(origin);
 
     try {
       await client.nextFrame();
@@ -353,9 +355,7 @@ describe("terminal websocket", () => {
 
   test("kills the PTY when the client closes", async () => {
     const { fake, origin, stop } = await start();
-    const client = await connect(origin, {
-      authorization: authHeaders.authorization,
-    });
+    const client = await connect(origin);
 
     try {
       await client.nextFrame();
@@ -373,16 +373,12 @@ describe("terminal websocket", () => {
 
   test("rejects a second session when the limit is reached", async () => {
     const { origin, stop } = await start({ maxSessions: 1 });
-    const client = await connect(origin, {
-      authorization: authHeaders.authorization,
-    });
+    const client = await connect(origin);
 
     try {
       await client.nextFrame();
 
-      await expect(
-        connect(origin, { authorization: authHeaders.authorization })
-      ).rejects.toThrow(/429/);
+      await expect(connect(origin)).rejects.toThrow(/429/);
     } finally {
       client.close();
       await stop();

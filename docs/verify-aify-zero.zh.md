@@ -41,12 +41,15 @@ vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario edit-then-answer
 ```
 [verify] scenario=<名字>
 [verify] runDir=<...>/.e2e/runs/<时间戳>
-[verify] login=http://127.0.0.1:<网页端口>/?token=<令牌>
+[verify] login=http://127.0.0.1:<网页端口>/?ticket=<票据>
 [verify] api=http://127.0.0.1:<端口>
 ```
 
-在浏览器打开 `login` 就登进去了。那条链接会写下会话 cookie；API 启动时打印的
-`[auth] sign in:` 是同一个链接。
+在浏览器打开 `login` 就登进去了。那条链接用票据换到该设备的访问令牌；票据十分钟后
+过期，只能用一次。
+
+API 启动时打印的 `[auth] sign in:` 是同一个形状，但现场在播种时会把它花掉。那行只用来
+看服务端打印的格式；入口是 `login`。独立启动的服务器打印同样的行，没有人先花掉它。
 
 现场会清掉 `AIFY_DATA_DIR`、覆盖 `HOME`，所以它读写不到真正的 `~/.aify-zero` 数据。别把
 那个变量导回去指真数据。
@@ -76,7 +79,7 @@ vp exec tsx docs/verify-aify-zero/scripts/doctor.ts
 
 1. 记录里的现场进程还活着；
 2. 带记录令牌的 `GET /health` 返回 `200`；
-3. 不带令牌的 `GET /health` 返回 `401`；
+3. 不带令牌的 `POST /api/rpc/lang` 返回 `401`（`/health` 对所有人开放，因为壳在拿到令牌之前要先探一次 origin）；
 4. 网页源返回 `200`；
 5. 登录链接返回 `200`；
 6. `.e2e/verify/evidence/` 可写。

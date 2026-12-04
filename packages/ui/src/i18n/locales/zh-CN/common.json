@@ -26,7 +26,7 @@
       },
       "signIn": {
         "title": "登录链接",
-        "description": "在另一台设备上打开这条链接即可登录。重启 server 后失效。",
+        "description": "在十分钟内到另一台设备上打开这条链接。链接只能用一次；之后那台设备各持一枚令牌，在你吊销之前一直有效。",
         "create": "生成链接",
         "creating": "生成中…"
       }
@@ -425,11 +425,15 @@
   "signIn": {
     "checking": "正在检查登录态…",
     "requiredTitle": "需要登录",
-    "requiredHint": "请用 server 启动时打印的链接打开。",
+    "requiredHint": "请用 server 启动时打印的链接打开，或把它粘贴到下面。已经登录的设备可以去设置里生成一条。",
     "unreachableTitle": "无法连接 server",
     "unreachableHint": "server 没有响应，请确认它正在运行。",
-    "expiredTitle": "登录链接已失效",
-    "expiredHint": "这条链接属于上一次 server 运行。请用最近一次启动打印的链接。"
+    "expiredTitle": "这条登录链接已失效",
+    "expiredHint": "链接已经被用过，或十分钟已过。请在仍然登录的设备上重新生成，或重启 server。",
+    "linkLabel": "登录链接",
+    "linkPlaceholder": "粘贴 server 打印的链接",
+    "linkSubmit": "登录",
+    "linkRefused": "这条链接用不了。它可能已经被用过，或者已经超过十分钟。"
   },
   "bots": {
     "title": "Bot",
