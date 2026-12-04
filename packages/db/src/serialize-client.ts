@@ -39,30 +39,69 @@ class Mutex {
   }
 }
 
+/** A statement that only reads. The queue lets it through. */
+const READ_STATEMENT = /^\s*select\b/iu;
+
 /**
- * 让一个 libsql 客户端一次只跑一条语句。
+ * True when the statement cannot write.
  *
- * libsql 的 `transaction()` 会把当前连接交给事务，并为之后到达的查询**另开
- * 一条连接**。两条连接同时写同一个文件时，SQLite 立刻返回
- * `SQLITE_BUSY: database is locked`——本地库的 `busy_timeout` 默认是 0，不会等。
- * 这个进程里同时有流式写 step、UI 轮询、子会话注册，撞上事务的窗口很常见。
- *
- * 排队之后，事务从 BEGIN 到 COMMIT 期间独占客户端，其他语句按到达顺序排在后
- * 面；进程内因此不再有二条写连接。跨进程争用不在这个范围内：同一个库文件
- * 只应该有一个服务端进程持有。
+ * The test is a prefix, so it is deliberately narrow: `with` may end in an
+ * `insert`, and a write that ran next to a transaction would fail with
+ * `SQLITE_BUSY`. A read this misses only waits its turn.
  */
-export function serializeClient(client: Client): Client {
+const isReadStatement = (statement: InStatement | string): boolean =>
+  READ_STATEMENT.test(
+    typeof statement === "string" ? statement : statement.sql
+  );
+
+export interface SerializeClientOptions {
+  /**
+   * Let a read run while a transaction holds the queue.
+   *
+   * Only a file database may do this. A second connection to `:memory:` is a
+   * different, empty database, so a read there has to wait for the queue.
+   */
+  readonly concurrentReads?: boolean;
+}
+
+/**
+ * Keep one writer at a time, and let reads pass while a transaction writes.
+ *
+ * `transaction()` gives the open transaction its own connection, and opens another
+ * one for the statements that follow. Two connections that write the same file at
+ * the same time get `SQLITE_BUSY` at once, because a local database starts with
+ * `busy_timeout` at zero. This process writes steps while it streams, answers UI
+ * polls, and registers sub-sessions, so that collision is common.
+ *
+ * So a write waits for the queue. A read does not: with WAL it sees the last commit
+ * on its own connection and never blocks. `concurrentReads` turns that off for a
+ * database whose second connection would be a different database.
+ *
+ * Cross-process contention is out of scope: one server process owns one file.
+ *
+ * @param client - The client to wrap.
+ * @param options - Whether reads may bypass the queue.
+ */
+export function serializeClient(
+  client: Client,
+  options: SerializeClientOptions = {}
+): Client {
   const mutex = new Mutex();
+  const concurrentReads = options.concurrentReads === true;
 
   const execute = (
     statement: InStatement | string,
     args?: InArgs
-  ): Promise<ResultSet> =>
-    mutex.run(() =>
+  ): Promise<ResultSet> => {
+    const run = (): Promise<ResultSet> =>
       typeof statement === "string"
         ? client.execute(statement, args)
-        : client.execute(statement)
-    );
+        : client.execute(statement);
+
+    return concurrentReads && isReadStatement(statement)
+      ? run()
+      : mutex.run(run);
+  };
   const batch: Client["batch"] = (statements, mode) =>
     mutex.run(() => client.batch(statements, mode));
   const executeMultiple: Client["executeMultiple"] = (sql) =>

@@ -143,6 +143,16 @@ delete the file and let startup build it again. The drizzle commands (`db:baseli
 `db:studio`) act on the checkout's `local.db` by default; point `DATABASE_URL` elsewhere to work on
 another database.
 
+## Database file
+
+`migrateDb` puts a file database in WAL before it applies any migration (ADR-0054). Reads and writes
+then run side by side: while a turn writes its steps in a transaction, the UI polls and the auth
+checks no longer queue behind it.
+
+The cost is two extra files in the data directory, `<name>.db-wal` and `<name>.db-shm`. **A copy of
+the `.db` file alone is no longer a backup**; use `VACUUM INTO` for a copy. WAL does not work on a
+network share either: the data directory is local. One server process still owns one file.
+
 ## Environment variables
 
 The process entry points load the environment variables, not the library modules: `apps/server` reads
