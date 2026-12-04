@@ -125,15 +125,6 @@ export const stripSignInTicketFromUrl = (): void => {
   }
 };
 
-/**
- * Exchange a Sign-in Ticket for this device's Access Token.
- *
- * The ticket rides in the header, exactly as a token does, so the server needs no
- * second credential path.
- *
- * @param ticket - The ticket the address carried.
- * @returns The Access Token, or `undefined` when the exchange refused it.
- */
 /** One exchange, with no sharing. `redeemSignInTicket` is the seam callers use. */
 const exchangeTicket = async (ticket: string): Promise<string | undefined> => {
   let response: Response;
@@ -173,6 +164,47 @@ const exchangeTicket = async (ticket: string): Promise<string | undefined> => {
  * a ticket the first already spent — then report a working link as expired.
  */
 const exchanges = new Map<string, Promise<string | undefined>>();
+
+/** The credential an address carried, from either parameter. */
+export interface PastedCredential {
+  readonly ticket?: string;
+  readonly token?: string;
+}
+
+/**
+ * Read the credential out of an address a person pasted.
+ *
+ * The desktop window has no address bar: its document origin is `aify-app://`, so
+ * the link cannot be opened there. A person copies the address from the server's
+ * terminal instead, and this is where it lands. Only the credential matters — the
+ * origin in the address belongs to the machine that printed it, and this page
+ * already talks to its own server.
+ *
+ * @param pasted - The whole address, as pasted.
+ * @returns The ticket or the token it carried, or `undefined` when it carried
+ * neither.
+ */
+export const readPastedCredential = (
+  pasted: string
+): PastedCredential | undefined => {
+  let url: URL;
+
+  try {
+    url = new URL(pasted.trim());
+  } catch {
+    return undefined;
+  }
+
+  const ticket = url.searchParams.get(SIGN_IN_TICKET_PARAM)?.trim();
+
+  if (ticket !== undefined && ticket !== "") {
+    return { ticket };
+  }
+
+  const token = url.searchParams.get(SIGN_IN_TOKEN_PARAM)?.trim();
+
+  return token === undefined || token === "" ? undefined : { token };
+};
 
 /**
  * Exchange a Sign-in Ticket for this device's Access Token.

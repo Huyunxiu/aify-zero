@@ -425,11 +425,15 @@
   "signIn": {
     "checking": "正在检查登录态…",
     "requiredTitle": "需要登录",
-    "requiredHint": "请用 server 启动时打印的链接打开，或在已经登录的设备上到设置里生成一条。",
+    "requiredHint": "请用 server 启动时打印的链接打开，或把它粘贴到下面。已经登录的设备可以去设置里生成一条。",
     "unreachableTitle": "无法连接 server",
     "unreachableHint": "server 没有响应，请确认它正在运行。",
     "expiredTitle": "这条登录链接已失效",
-    "expiredHint": "链接已经被用过，或十分钟已过。请在仍然登录的设备上重新生成，或重启 server。"
+    "expiredHint": "链接已经被用过，或十分钟已过。请在仍然登录的设备上重新生成，或重启 server。",
+    "linkLabel": "登录链接",
+    "linkPlaceholder": "粘贴 server 打印的链接",
+    "linkSubmit": "登录",
+    "linkRefused": "这条链接用不了。它可能已经被用过，或者已经超过十分钟。"
   },
   "bots": {
     "title": "Bot",

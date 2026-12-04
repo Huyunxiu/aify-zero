@@ -15,6 +15,7 @@ import {
   forgetAccessToken,
   readAccessToken,
   readAccessTokenFromUrl,
+  readPastedCredential,
   readSignInTicketFromUrl,
   redeemSignInTicket,
   storeAccessToken,
@@ -374,5 +375,42 @@ describe("this device's Access Token", () => {
 
       expect(accessTokenHeaders()).toStrictEqual({});
     });
+  });
+});
+
+describe(readPastedCredential, () => {
+  test("reads the ticket out of a pasted Sign-in Link", () => {
+    expect(
+      readPastedCredential("http://127.0.0.1:3000/?ticket=ticket-9")
+    ).toStrictEqual({ ticket: "ticket-9" });
+  });
+
+  test("reads a token out of a legacy link", () => {
+    expect(
+      readPastedCredential("http://127.0.0.1:3000/?token=token-9")
+    ).toStrictEqual({ token: "token-9" });
+  });
+
+  test("prefers the ticket when the address carries both", () => {
+    expect(
+      readPastedCredential(
+        "http://127.0.0.1:3000/?token=token-9&ticket=ticket-9"
+      )
+    ).toStrictEqual({ ticket: "ticket-9" });
+  });
+
+  test("answers nothing for an address that carries neither", () => {
+    expect(readPastedCredential("http://127.0.0.1:3000/")).toBeUndefined();
+  });
+
+  test("answers nothing for something that is not an address", () => {
+    expect(readPastedCredential("ticket-9")).toBeUndefined();
+    expect(readPastedCredential("   ")).toBeUndefined();
+  });
+
+  test("ignores a parameter with an empty value", () => {
+    expect(
+      readPastedCredential("http://127.0.0.1:3000/?ticket=")
+    ).toBeUndefined();
   });
 });

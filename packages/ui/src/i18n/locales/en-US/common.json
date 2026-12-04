@@ -425,11 +425,15 @@
   "signIn": {
     "checking": "Checking sign-in…",
     "requiredTitle": "Sign in required",
-    "requiredHint": "Open the link the server printed when it started, or make one in the settings of a device that is already signed in.",
+    "requiredHint": "Open the link the server printed when it started, or paste it below. A device that is already signed in can make one in its settings.",
     "unreachableTitle": "Cannot reach the server",
     "unreachableHint": "The server did not answer. Check that it is running.",
     "expiredTitle": "This sign-in link no longer works",
-    "expiredHint": "The link was already used, or its ten minutes passed. Open a new one from a device that is still signed in, or restart the server."
+    "expiredHint": "The link was already used, or its ten minutes passed. Open a new one from a device that is still signed in, or restart the server.",
+    "linkLabel": "Sign-in link",
+    "linkPlaceholder": "Paste the link the server printed",
+    "linkSubmit": "Sign in",
+    "linkRefused": "That link did not work. It may already be used, or older than ten minutes."
   },
   "bots": {
     "title": "Bots",

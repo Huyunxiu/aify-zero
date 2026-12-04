@@ -1,12 +1,16 @@
+import { Button } from "@workspace/ui/components/button";
+import { Input } from "@workspace/ui/components/input";
 import {
   ensureAccessToken,
   forgetAccessToken,
+  readPastedCredential,
   readSignInTicketFromUrl,
+  redeemSignInTicket,
   stripAccessTokenFromUrl,
   stripSignInTicketFromUrl,
   storeAccessToken,
 } from "@workspace/ui/lib/access-token";
-import type { ReactNode } from "react";
+import type { ReactNode, SyntheticEvent } from "react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -76,6 +80,12 @@ interface SignInGateProps {
 export const SignInGate = ({ children }: SignInGateProps) => {
   const { t } = useTranslation();
   const [status, setStatus] = useState<SignInStatus>("checking");
+  const [pasted, setPasted] = useState("");
+  const [pasting, setPasting] = useState(false);
+  const [refused, setRefused] = useState(false);
+  // A pasted link that works sends the check round again, so the token it bought
+  // goes through the same probe as one from the address bar.
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -151,7 +161,53 @@ export const SignInGate = ({ children }: SignInGateProps) => {
         clearTimeout(timer);
       }
     };
-  }, []);
+  }, [attempt]);
+
+  /**
+   * Take the credential out of a pasted Sign-in Link.
+   *
+   * A ticket has to be exchanged here, because nothing else can tell a spent link
+   * from a working one. A token that came with the link is already the credential.
+   *
+   * @param event - The form submission.
+   */
+  const acceptPastedLink = async (
+    event: SyntheticEvent<HTMLFormElement>
+  ): Promise<void> => {
+    event.preventDefault();
+
+    const credential = readPastedCredential(pasted);
+
+    if (credential === undefined) {
+      setRefused(true);
+
+      return;
+    }
+
+    setPasting(true);
+    setRefused(false);
+
+    try {
+      let { token } = credential;
+
+      if (token === undefined && credential.ticket !== undefined) {
+        token = await redeemSignInTicket(credential.ticket);
+      }
+
+      if (token === undefined) {
+        setRefused(true);
+
+        return;
+      }
+
+      storeAccessToken(token);
+      setPasted("");
+      setStatus("checking");
+      setAttempt((count) => count + 1);
+    } finally {
+      setPasting(false);
+    }
+  };
 
   if (status === "authenticated") {
     return children;
@@ -172,11 +228,39 @@ export const SignInGate = ({ children }: SignInGateProps) => {
 
   return (
     <div className="grid min-h-dvh place-items-center bg-background px-6 text-center text-foreground">
-      <div className="max-w-md space-y-2">
+      <div className="flex w-full max-w-md flex-col items-center gap-2">
         {text.title === undefined ? null : (
           <p className="text-sm font-medium">{text.title}</p>
         )}
         <p className="text-sm text-muted-foreground">{text.hint}</p>
+        {status === "checking" ? null : (
+          <form
+            className="flex w-full flex-col gap-1 pt-2"
+            onSubmit={acceptPastedLink}
+          >
+            <div className="flex gap-2">
+              <Input
+                aria-label={t("signIn.linkLabel")}
+                autoComplete="off"
+                onChange={(event) => {
+                  setPasted(event.target.value);
+                  setRefused(false);
+                }}
+                placeholder={t("signIn.linkPlaceholder")}
+                spellCheck={false}
+                value={pasted}
+              />
+              <Button disabled={pasting} type="submit">
+                {t("signIn.linkSubmit")}
+              </Button>
+            </div>
+            {refused ? (
+              <p className="text-start text-xs text-destructive">
+                {t("signIn.linkRefused")}
+              </p>
+            ) : null}
+          </form>
+        )}
       </div>
     </div>
   );
