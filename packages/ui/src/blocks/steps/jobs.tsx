@@ -13,7 +13,7 @@ type JobPart = StepPartOf<
 /** What the row calls this call: the list, or the job it names. */
 const jobLabel = (part: JobPart): string => {
   if (part.type === "tool-job-list") {
-    return "Background jobs";
+    return "Jobs";
   }
 
   const action = part.type === "tool-job-kill" ? "Kill job" : "Read job";

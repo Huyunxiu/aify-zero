@@ -10,6 +10,7 @@ import { FolderIcon } from "@workspace/ui/blocks/folder-icon";
 import { fileNameOf } from "@workspace/ui/lib/workspace-path";
 import type { TFunction } from "i18next";
 import {
+  ActivityIcon,
   BotIcon,
   FileDiffIcon,
   PlusIcon,
@@ -21,6 +22,7 @@ import type { PanelTab, SessionPanelView } from "./tabs";
 
 /** The icon of each view. A new view adds one line here. */
 export const TAB_ICONS: Record<SessionPanelView, ReactNode> = {
+  activity: <ActivityIcon className="size-3.5" />,
   files: <FolderIcon size={14} />,
   review: <FileDiffIcon size={14} />,
   subagent: <BotIcon className="size-3.5" />,
@@ -34,6 +36,7 @@ export const TAB_ICONS: Record<SessionPanelView, ReactNode> = {
  * the fallback: a tab that has lost its state still has a word.
  */
 export const TAB_LABEL_KEYS = {
+  activity: "panel.tabs.activity",
   files: "panel.tabs.files",
   review: "panel.tabs.review",
   subagent: "panel.tabs.subagent",
@@ -48,6 +51,7 @@ export const TAB_LABEL_KEYS = {
  * that started it.
  */
 export const PICKABLE_VIEWS = [
+  "activity",
   "files",
   "review",
   "terminal",

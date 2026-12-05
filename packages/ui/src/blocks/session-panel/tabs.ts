@@ -10,7 +10,12 @@ import type { FileOpenTarget } from "../markdown-link";
 import { targetAfterSelect } from "./target";
 
 /** 面板能打开的视图类型。 */
-export type SessionPanelView = "files" | "review" | "subagent" | "terminal";
+export type SessionPanelView =
+  | "activity"
+  | "files"
+  | "review"
+  | "subagent"
+  | "terminal";
 
 /** 文件标签自己的状态。 */
 export type FilesTabState = {
@@ -73,6 +78,17 @@ export type PanelAction =
   | {
       readonly id: string;
       readonly type: "openView";
+      readonly view: SessionPanelView;
+    }
+  | {
+      /**
+       * Show a view that already has a tab, or open its first tab.
+       *
+       * A caller outside the panel asks for a view, not for a tab, so asking
+       * twice must not collect two tabs of the same kind.
+       */
+      readonly id: string;
+      readonly type: "showView";
       readonly view: SessionPanelView;
     }
   | {
@@ -188,6 +204,19 @@ export function panelReducer(
           view: action.view,
         }),
       };
+    }
+    case "showView": {
+      const open = state.tabs.find((tab) => tab.view === action.view);
+
+      if (open !== undefined) {
+        return { ...state, activeId: open.id };
+      }
+
+      return panelReducer(state, {
+        id: action.id,
+        type: "openView",
+        view: action.view,
+      });
     }
     case "openFile": {
       const active = state.tabs.find((tab) => tab.id === state.activeId);

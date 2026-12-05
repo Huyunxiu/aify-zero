@@ -364,7 +364,7 @@
     "empty": "（空消息）"
   },
   "jobNotice": {
-    "marker": "后台任务完成"
+    "marker": "任务完成"
   },
   "subagentNotice": {
     "marker": "子代理落定"
@@ -385,7 +385,8 @@
       "new": "新标签页",
       "terminal": "终端",
       "review": "改动",
-      "subagent": "子会话"
+      "subagent": "子会话",
+      "activity": "活动"
     }
   },
   "files": {
@@ -543,7 +544,7 @@
         "files": "文件读写",
         "shell": "Shell 命令",
         "web": "网络检索",
-        "jobs": "后台任务",
+        "jobs": "任务",
         "timers": "定时器",
         "subagent": "子会话"
       },
@@ -571,5 +572,60 @@
       "uploadFailed": "这张图片没有被接受。",
       "removeFailed": "头像没有被移除。"
     }
+  },
+  "backgroundActivity": {
+    "openInPanel": "在面板中打开",
+    "empty": "没有活动",
+    "emptyHint": "子代理、任务和定时器运行时出现在这里。",
+    "refresh": "刷新",
+    "counts": {
+      "subagent_one": "{{count}} 个子代理",
+      "subagent_other": "{{count}} 个子代理",
+      "job_one": "{{count}} 个任务",
+      "job_other": "{{count}} 个任务",
+      "timer_one": "{{count}} 个定时器",
+      "timer_other": "{{count}} 个定时器"
+    },
+    "groups": {
+      "subagents": "子代理",
+      "jobs": "任务",
+      "timers": "定时器"
+    },
+    "jobStatus": {
+      "running": "运行中",
+      "stopping": "正在停止",
+      "completed": "已完成",
+      "killed": "已停止",
+      "failed": "失败"
+    },
+    "timerKind": {
+      "followUp": "跟进",
+      "schedule": "日程"
+    },
+    "job": {
+      "output": "任务输出",
+      "waiting": "等待输出",
+      "noOutput": "没有输出。",
+      "lostSource": "更早的输出已被丢弃。",
+      "lostChunk": "[输出已丢失]",
+      "result": "结果",
+      "spill": "完整日志",
+      "failedToRead": "无法读取输出。",
+      "retry": "重新读取",
+      "size": "输出 {{size}}"
+    },
+    "actions": {
+      "stopSubagent": "停止",
+      "stopSubagentConfirm": "停止？",
+      "killJob": "停止",
+      "killJobConfirm": "停止？",
+      "cancelTimer": "取消",
+      "cancelTimerConfirm": "取消？"
+    },
+    "timer": {
+      "dueIn": "{{time}} 后",
+      "dueNow": "即将到期"
+    },
+    "activeCount": "{{count}} 个进行中"
   }
 }
