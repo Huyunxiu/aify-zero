@@ -490,7 +490,7 @@ const AgentStepStatusIcon = ({ status }: { status: AgentStepStatus }) => {
   }
 
   if (status === "failed") {
-    return <CircleXIcon className="size-3.5 text-destructive-foreground" />;
+    return <CircleXIcon className="size-3.5 text-destructive" />;
   }
 
   // A step that was stopped is not a step that went wrong, so it gets the quiet

@@ -11,6 +11,7 @@
     "./hooks/*": "./src/hooks/*.ts",
     "./i18n": "./src/i18n/index.ts",
     "./lib/*": "./src/lib/*.ts",
+    "./theme": "./src/theme/index.ts",
     "./pages/*": "./src/pages/*.ts",
     "./styles/*": "./src/styles/*.css"
   },

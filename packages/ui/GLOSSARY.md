@@ -138,3 +138,35 @@ _Avoid_: Message, prompt, input
 One partition of settings on an address. One section is one route, and it opens on its
 own.
 _Avoid_: Settings page, settings tab, tab
+
+**Ramp**:
+An ordered set of color steps that runs from one end to the other. A step is named by
+its number, and the same number means the same place on every ramp. A ramp is a color,
+not a use.
+_Avoid_: Scale, palette, swatches
+
+**Palette**:
+The ramps a theme draws from. It holds the neutral ramp and one ramp for each color the
+interface can name.
+_Avoid_: Theme, colors, color scheme
+
+**Recipe**:
+The rules that turn a palette into the tokens and the depth that an interface uses: which
+step becomes a border, which one a surface takes, how a shadow behaves in a mode. Two
+palettes share a recipe and still look related.
+_Avoid_: Theme, mapping, tokens
+
+**Theme**:
+A palette and a recipe, seen in one mode. It is the answer to "what does this interface
+draw with", not a preference the reader picked.
+_Avoid_: Skin, look, color scheme
+
+**Elevation**:
+How far a surface sits above the background. Elevation decides a surface's own color, not
+only its shadow.
+_Avoid_: Depth, z-index, layer
+
+**Surface**:
+A panel with its own background color: the page, a card, a popover, the sidebar. Two
+surfaces at the same elevation share a color.
+_Avoid_: Background, panel, container
