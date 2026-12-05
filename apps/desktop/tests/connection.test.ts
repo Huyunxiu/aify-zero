@@ -111,6 +111,7 @@ const ws = vi.hoisted(() => {
 
   class FakeWebSocket extends EventTarget {
     readonly address: string;
+    readonly protocols: unknown;
     readonly headers: Record<string, string> | undefined;
     readonly sent: string[] = [];
     binaryType = "blob";
@@ -118,11 +119,12 @@ const ws = vi.hoisted(() => {
 
     constructor(
       address: string | URL,
-      _protocols?: unknown,
+      protocols?: unknown,
       options?: { headers?: Record<string, string> }
     ) {
       super();
       this.address = String(address);
+      this.protocols = protocols;
       this.headers = options?.headers;
       created.push(this);
     }
@@ -215,6 +217,7 @@ const create = (
     logs?: string[];
     opened?: string[];
     confirmMs?: number;
+    token?: () => string | undefined;
   } = {}
 ): { connection: { stop(): void }; logs: string[]; opened: string[] } => {
   const logs = options.logs ?? [];
@@ -223,7 +226,7 @@ const create = (
     log: (message) => logs.push(message),
     onOpenSession: (sessionId) => opened.push(sessionId),
     origin: options.origin ?? (() => "http://127.0.0.1:18086"),
-    token: () => "token-1",
+    token: options.token ?? (() => "token-1"),
     ...(options.confirmMs === undefined
       ? {}
       : { confirmMs: options.confirmMs }),
@@ -247,13 +250,24 @@ describe(OutboxConnection, () => {
     }
   });
 
-  it("puts the token on the upgrade request and subscribes once open", async () => {
+  it("offers no credential while the shell has no token", async () => {
+    create({ token: () => {} });
+
+    const socket = await waitForSocket(0);
+
+    // An empty subprotocol makes the constructor throw, so it must be absent.
+    expect(socket.protocols).toBeUndefined();
+  });
+
+  it("offers the token as a subprotocol and subscribes once open", async () => {
     create();
 
     const socket = await waitForSocket(0);
 
     expect(socket.address).toBe("ws://127.0.0.1:18086/api/ws");
-    expect(socket.headers).toStrictEqual({ authorization: "Bearer token-1" });
+    // A browser cannot set a header on an upgrade, so the token is a subprotocol.
+    expect(socket.protocols).toStrictEqual(["bearer", "token-1"]);
+    expect(socket.headers).toBeUndefined();
 
     socket.accept();
     await vi.waitFor(() => {

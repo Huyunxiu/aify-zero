@@ -12,6 +12,8 @@ import { fileURLToPath } from "node:url";
 
 import { startFakeProvider } from "@workspace/agent/testing";
 import type { FakeProvider, Scenario } from "@workspace/agent/testing";
+import { SIGN_IN_REDEEM_PATH } from "@workspace/server/sign-in/sign-in.route";
+import { SIGN_IN_TICKET_PARAM } from "@workspace/shared/constants";
 
 /** 仓库根：本文件在 `e2e/` 下。 */
 const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -30,7 +32,7 @@ const NOTES = "# Notes\n\nfirst line\nsecond line\n";
 
 export type Stack = {
   readonly fake: FakeProvider;
-  /** server 启动时打印的那条登录链接，带 `?token=`。 */
+  /** The Sign-in Link the page opens: a fresh ticket, not the printed one. */
   readonly loginUrl: string;
   /** API 的基地址；用例要读 `/timer/state` 这类只读状态时用。 */
   readonly apiUrl: string;
@@ -235,7 +237,6 @@ export async function startStack(
   createProjectRepository(projectDir);
 
   const [apiPort, webPort] = await Promise.all([freePort(), freePort()]);
-  const token = "e2e-token";
   const apiUrl = `http://127.0.0.1:${apiPort}`;
   const webUrl = `http://127.0.0.1:${webPort}`;
   const baseEnv: NodeJS.ProcessEnv = {
@@ -244,7 +245,6 @@ export async function startStack(
     AIFY_API_HOST: "127.0.0.1",
     AIFY_API_PORT: String(apiPort),
     AIFY_WEB_PORT: String(webPort),
-    AIFY_API_TOKEN: token,
     AIFY_SANDBOX_ADAPTER: "host",
     DATABASE_URL: `file:${join(runDir, "db", "app.db")}`,
     // 空串按「没有设置」处理：开发机上导出过的 API 源不能盖掉这次挑的端口，
@@ -301,11 +301,55 @@ export async function startStack(
     });
     api = apiChild;
 
-    // server 打印的登录链接是唯一能直接拿去开页面的入口。
-    const loginUrl = await waitFor(
+    // A standalone server prints one Sign-in Ticket on every start. It buys one
+    // exchange, so the seeding calls spend it and the page gets a fresh one.
+    const printedUrl = await waitFor(
       () => /\[auth\] sign in: (\S+)/u.exec(apiChild.output())?.[1],
       "the sign-in link printed by the API"
     );
+
+    const redeemTicket = async (ticket: string): Promise<string> => {
+      const response = await fetch(`${apiUrl}${SIGN_IN_REDEEM_PATH}`, {
+        body: JSON.stringify({ name: "e2e" }),
+        headers: {
+          authorization: `Bearer ${ticket}`,
+          "content-type": "application/json",
+        },
+        method: "POST",
+      });
+
+      if (!response.ok) {
+        throw new Error(
+          `the API refused the ticket: ${String(response.status)}`
+        );
+      }
+
+      const body = (await response.json()) as { token: string };
+
+      return body.token;
+    };
+
+    const token = await redeemTicket(
+      new URL(printedUrl).searchParams.get(SIGN_IN_TICKET_PARAM) ?? ""
+    );
+
+    // One more ticket for the page, from the device the exchange just signed in.
+    // This is the REST surface: the plain input, no oRPC envelope.
+    const minted = await fetch(`${apiUrl}/api/openapi/auth/tickets`, {
+      body: JSON.stringify({ name: "e2e page" }),
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      method: "POST",
+    });
+
+    if (!minted.ok) {
+      throw new Error(`the API refused the mint: ${String(minted.status)}`);
+    }
+
+    const { url } = (await minted.json()) as { url: string };
+    const loginUrl = url;
 
     await seedProvider({ apiUrl, baseURL: fake.baseURL, token });
 

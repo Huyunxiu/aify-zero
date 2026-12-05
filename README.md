@@ -41,9 +41,9 @@ Run it after you pull changes.
 - `dev:web` and `dev:desktop` both bind `127.0.0.1:3000` and stop on a busy
   port. Run one at a time.
 - The browser signs in with a link. The server prints it at start:
-  `[auth] sign in: http://…/?token=…`. Open the link once. The session cookie
-  lasts 30 days. The desktop window needs no link: the main process holds the
-  token.
+  `[auth] sign in: http://…/?ticket=…`. The ticket expires after ten minutes and
+  works once; the device then keeps its own Access Token until you revoke it. The
+  desktop window needs no link: the main process holds the token.
 - The first start has no provider. Add one in Settings → Providers, or point it
   at the fake provider described in [Debug](#agent-and-provider).
 - Ports come from `AIFY_API_PORT` (default `18086`) and `AIFY_WEB_PORT` (default

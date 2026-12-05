@@ -16,6 +16,7 @@ import {
   SelectValue,
 } from "@workspace/ui/components/select";
 import { toastManager } from "@workspace/ui/components/toast";
+import { accessTokenHeaders } from "@workspace/ui/lib/access-token";
 import { assetEndpoint, assetUrl } from "@workspace/ui/lib/asset-url";
 import { openLocalPath } from "@workspace/ui/lib/desktop";
 import { client } from "@workspace/ui/lib/orpc";
@@ -68,9 +69,11 @@ export function BotGeneralSection() {
       form.set("name", "avatar");
       form.set("file", file);
 
+      // The upload is not an oRPC call, so it presents the token itself.
       const response = await fetch(assetEndpoint(), {
-        method: "POST",
         body: form,
+        headers: accessTokenHeaders(),
+        method: "POST",
       });
       if (!response.ok) {
         throw new Error(`${response.status} ${await response.text()}`);
@@ -90,7 +93,7 @@ export function BotGeneralSection() {
     mutationFn: async () => {
       const response = await fetch(
         assetUrl({ kind: "bot", id: bot.id }, "avatar"),
-        { method: "DELETE" }
+        { headers: accessTokenHeaders(), method: "DELETE" }
       );
       if (!response.ok) {
         throw new Error(`${response.status} ${await response.text()}`);

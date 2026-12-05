@@ -49,10 +49,16 @@ const isAlive = (pid: number): boolean => {
 
 const status = async (
   url: string,
-  headers: Record<string, string> = {}
+  headers: Record<string, string> = {},
+  method = "GET"
 ): Promise<number> => {
   try {
-    const response = await fetch(url, { headers, redirect: "follow" });
+    const response = await fetch(url, {
+      ...(method === "GET" ? {} : { body: "{}" }),
+      headers: { "content-type": "application/json", ...headers },
+      method,
+      redirect: "follow",
+    });
     return response.status;
   } catch {
     return 0;
@@ -97,10 +103,12 @@ const main = async (): Promise<void> => {
   }
   console.log(`ok    API health with the recorded token (${apiStatus})`);
 
-  const unauthStatus = await status(`${state.apiUrl}/health`);
+  // `/health` answers anyone: the shell probes an origin before it holds a
+  // token. A protected route is the one that proves the check is on.
+  const unauthStatus = await status(`${state.apiUrl}/api/rpc/lang`, {}, "POST");
   if (unauthStatus !== 401) {
     throw new CheckFailedError(
-      `API health without a token returned ${unauthStatus}; the token check is off`
+      `a protected route without a token returned ${unauthStatus}; the token check is off`
     );
   }
   console.log(`ok    API refuses a request without a token (${unauthStatus})`);

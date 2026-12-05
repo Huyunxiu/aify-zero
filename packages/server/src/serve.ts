@@ -2,6 +2,7 @@
  * HTTP entrypoint: bind the Hono app and WebSocket channels to a listening port.
  */
 import type { Server } from "node:http";
+import os from "node:os";
 
 import { serve } from "@hono/node-server";
 import type { ServerType } from "@hono/node-server";
@@ -11,22 +12,27 @@ import {
   formatOrigin,
   resolveApiEndpoint,
 } from "@workspace/shared/api-endpoint";
-import { resolveApiToken } from "@workspace/shared/api-token";
-import {
-  PUBLIC_ORIGIN_ENV,
-  resolvePublicOrigin,
-  resolveTrustedOrigins,
-} from "@workspace/shared/auth-session";
 import {
   DEFAULT_API_HOST,
   DEFAULT_API_PORT,
+  MINT_ACCESS_TOKEN_ENV,
+  SHELL_ACCESS_TOKEN_ENV,
 } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
-import { postServerReadyMessage } from "@workspace/shared/server-ready";
+import {
+  hasParentPort,
+  postServerReadyMessage,
+} from "@workspace/shared/server-ready";
+import {
+  buildSignInUrl,
+  PUBLIC_ORIGIN_ENV,
+  resolvePublicOrigin,
+} from "@workspace/shared/web-origin";
+import type { EnvTable } from "@workspace/shared/web-origin";
 
 import { createApp } from "./app";
 import { resolveDataDir } from "./config";
-import { issueLoginLink, resolveLoginWebOrigin } from "./login-link";
+import { resolveWebAppOrigin } from "./login-link";
 import { createServerRuntime } from "./runtime";
 import type { ServerRuntime } from "./runtime";
 import { attachWebSocket } from "./ws";
@@ -51,10 +57,8 @@ export interface ServerOptions {
   readonly dataDir?: string;
   /** Optional migrations directory override. */
   readonly migrationsFolder?: string;
-  /** Optional Access Token resolver; defaults to `resolveApiToken`. */
-  readonly apiToken?: () => string;
-  /** Optional Trusted Origin Set override. */
-  readonly trustedOrigins?: ReadonlySet<string>;
+  /** Mint a fresh Access Token even when this instance already has one. */
+  readonly newAccessToken?: boolean;
   /** Optional web bundle directory; `null` disables static hosting. */
   readonly webRoot?: string | null;
   /** Optional environment table override. */
@@ -70,8 +74,15 @@ export interface ServerHandle {
   readonly port: number;
   /** Stop listeners, runtime subsystems, and owned database handle. Idempotent. */
   close(): Promise<void>;
-  /** Issue a Sign-in Link bound to this runtime instance. */
-  loginUrl(): Promise<string>;
+  /**
+   * The Access Token this run minted for its parent process, when it minted one.
+   *
+   * A standalone server keeps no token of its own and answers `undefined`: it
+   * prints a Sign-in Ticket instead, and the device exchanges it.
+   */
+  readonly accessToken: string | undefined;
+  /** The address that carries this run's Sign-in Ticket, when it minted one. */
+  signInUrl(): Promise<string | undefined>;
 }
 
 const isWildcardHost = (host: string): boolean =>
@@ -86,6 +97,54 @@ export function resolveListenAddress(): ListenAddress {
 
   return { host, port };
 }
+
+/**
+ * Mint the Access Token the owning process needs, when it needs one.
+ *
+ * Naming the token after the host makes the device list readable: the first row
+ * says which machine it belongs to instead of "device 1".
+ *
+ * A parent that carries a token gets a replacement only while this server refuses
+ * that token. A file can outlive the database it was minted from, and a device can
+ * be revoked, and either leaves the parent holding a credential that answers 401.
+ * Asking the identity service is the only way to know: the parent cannot read the
+ * hash rule, and it must not decide alone.
+ *
+ * @param runtime - The runtime that owns the identity service.
+ * @param env - The environment table.
+ * @returns The clear token, or `undefined` when this run mints none.
+ */
+const mintStartupAccessToken = async (
+  runtime: ServerRuntime,
+  env: EnvTable
+): Promise<string | undefined> => {
+  const carried = env[SHELL_ACCESS_TOKEN_ENV]?.trim();
+
+  if (carried !== undefined && carried !== "") {
+    const identity = await runtime.auth.resolve(
+      new Headers({ authorization: `Bearer ${carried}` })
+    );
+
+    if (identity !== undefined) {
+      return undefined;
+    }
+
+    const replacement = await runtime.auth.mintAccessToken(os.hostname());
+
+    return replacement.token;
+  }
+
+  const hasAny = await runtime.auth.hasAccessTokens();
+  const asked = env[MINT_ACCESS_TOKEN_ENV]?.trim() === "1";
+
+  if (hasAny && !asked) {
+    return undefined;
+  }
+
+  const minted = await runtime.auth.mintAccessToken(os.hostname());
+
+  return minted.token;
+};
 
 /**
  * Start the HTTP/WebSocket API server and its runtime subsystems.
@@ -105,11 +164,6 @@ export async function startServer(
       : undefined;
   const host = options.host ?? resolved?.host ?? DEFAULT_API_HOST;
   const port = options.port ?? resolved?.port ?? DEFAULT_API_PORT;
-
-  // Validate or initialize the Access Token before touching the database or binding a port.
-  if (options.apiToken === undefined) {
-    resolveApiToken();
-  }
 
   const dataDir = options.dataDir ?? resolveDataDir(env);
   const ownsDb = options.db === undefined;
@@ -138,11 +192,8 @@ export async function startServer(
     await runtime.start();
     startedRuntime = true;
 
-    const trustedOrigins = options.trustedOrigins ?? resolveTrustedOrigins(env);
     const app = createApp({
       runtime,
-      ...(options.apiToken === undefined ? {} : { apiToken: options.apiToken }),
-      trustedOrigins,
       ...(options.webRoot === undefined ? {} : { webRoot: options.webRoot }),
       env,
     });
@@ -165,9 +216,6 @@ export async function startServer(
 
     const closeWebSocket = attachWebSocket(server as unknown as Server, {
       runtime,
-      ...(options.apiToken === undefined ? {} : { apiToken: options.apiToken }),
-      trustedOrigins,
-      env,
     });
 
     const address = server.address();
@@ -181,6 +229,19 @@ export async function startServer(
     runtime.mcpHost.setRedirectUrl(
       `http://127.0.0.1:${address.port}/api/mcp/oauth/callback`
     );
+
+    // Two shapes, decided by who started this process. A parent process is the
+    // desktop shell: it takes an Access Token over the Ready Message and needs no
+    // link. A standalone server serves a human, so it mints a Sign-in Ticket that
+    // expires in ten minutes and buys one exchange.
+    const embedded = hasParentPort();
+    const accessToken = embedded
+      ? await mintStartupAccessToken(runtime, env)
+      : undefined;
+    const mintedTicket = embedded
+      ? undefined
+      : await runtime.auth.mintSignInTicket(os.hostname());
+    const signInTicket = mintedTicket?.token;
 
     const activeRuntime = runtime;
     let closing: Promise<void> | undefined;
@@ -218,7 +279,7 @@ export async function startServer(
 
     if (publicOrigin === undefined && !isLoopbackHost(host)) {
       logger.warn(
-        `[auth] set ${PUBLIC_ORIGIN_ENV} so login links work outside this machine`
+        `[auth] set ${PUBLIC_ORIGIN_ENV} so the sign-in link works outside this machine`
       );
     }
 
@@ -229,16 +290,14 @@ export async function startServer(
         return closing;
       },
       host,
-      loginUrl: async () => {
-        const userId = await activeRuntime.authStore.ensureOperator();
-        const link = await issueLoginLink({
-          authStore: activeRuntime.authStore,
-          userId,
-          webOrigin: await resolveLoginWebOrigin(printableOrigin, env),
-        });
-
-        return link.url;
-      },
+      accessToken,
+      signInUrl: async () =>
+        signInTicket === undefined
+          ? undefined
+          : buildSignInUrl({
+              ticket: signInTicket,
+              webOrigin: await resolveWebAppOrigin(printableOrigin, env),
+            }),
       origin: formatOrigin(host, address.port),
       port: address.port,
     };
@@ -262,16 +321,23 @@ export async function runServerProcess(): Promise<void> {
   const handle = await startServer();
 
   // Emit Ready Message before logging so Electron can forward requests immediately.
-  postServerReadyMessage(handle.origin);
+  postServerReadyMessage(handle.origin, handle.accessToken);
   process.stdout.write(`[api] listening on ${handle.origin}\n`);
 
-  // Print the Sign-in Link on its own line; failure here must not block startup.
-  try {
-    const loginUrl = await handle.loginUrl();
+  // A parent process takes the credential over IPC, so printing it would put a
+  // live credential in a log for no reason. Only a human-facing server prints.
+  if (!hasParentPort()) {
+    try {
+      const signInUrl = await handle.signInUrl();
 
-    process.stdout.write(`[auth] sign in: ${loginUrl}\n`);
-  } catch (error) {
-    logger.warn("[auth] failed to create a login link", error);
+      process.stdout.write(
+        signInUrl === undefined
+          ? "[auth] this run minted no sign-in ticket\n"
+          : `[auth] sign in: ${signInUrl}\n`
+      );
+    } catch (error) {
+      logger.warn("[auth] failed to build the sign-in link", error);
+    }
   }
 
   let closing: Promise<void> | undefined;

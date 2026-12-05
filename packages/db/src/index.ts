@@ -8,6 +8,7 @@ import { drizzle } from "drizzle-orm/libsql";
 import { migrate } from "drizzle-orm/libsql/migrator";
 import LibsqlDatabase from "libsql";
 
+import { applyJournalMode } from "./journal-mode";
 import { findMigrationsDirectory } from "./paths";
 import * as schema from "./schema";
 import { serializeClient } from "./serialize-client";
@@ -73,16 +74,21 @@ export function resolveDatabaseUrl(options?: CreateDbOptions): string {
 
 export function createDb(options: CreateDbOptions = {}) {
   const url = resolveDatabaseUrl(options);
+  const isFile = url.startsWith("file:");
   // libsql only creates the database file on first connect; open and close once so
   // drizzle and migrations see an existing file without leaking a connection.
-  if (url.startsWith("file:")) {
+  if (isFile) {
     const bootstrap = new LibsqlDatabase(url);
     bootstrap.close();
   }
-  // Serialize local SQLite and in-memory clients so concurrent transactions do not collide with SQLITE_BUSY.
+  // Serialize local clients so concurrent transactions do not collide with SQLITE_BUSY.
+  // Only a file database may hand its reads to a second connection; see
+  // `SerializeClientOptions`.
   const raw = createClient({ url });
   const client =
-    url.startsWith("file:") || url === ":memory:" ? serializeClient(raw) : raw;
+    isFile || url === ":memory:"
+      ? serializeClient(raw, { concurrentReads: isFile })
+      : raw;
 
   const instance = drizzle({ client, schema });
   databaseUrls.set(instance, url);
@@ -252,6 +258,9 @@ export async function migrateDb(
   }
 
   const url = options.url ?? databaseUrls.get(db) ?? "unknown";
+
+  // Storage first: a file database serves reads next to a writer only in WAL.
+  await applyJournalMode(db.$client);
 
   // Empty history + existing tables means the DB was created outside migrations (e.g. legacy push);
   // require explicit baseline rather than masking schema drift.

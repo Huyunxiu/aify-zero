@@ -84,6 +84,8 @@ export const IPC_CHANNELS = {
   CHANNEL_URL: "channel-url",
   /** 渲染端取终端通道的 WebSocket 地址。 */
   TERMINAL_URL: "terminal-url",
+  /** Renderer -> main: the Access Token the owned server minted on a fresh install. */
+  ACCESS_TOKEN: "access-token",
   /** 主进程 -> 渲染端：用户点了通知，把界面切到那个会话。 */
   OPEN_SESSION: "open-session",
   /** 渲染端 -> 主进程：界面语言变了，原生界面跟着换。 */
@@ -116,17 +118,53 @@ export const DEFAULT_API_PORT = 18_086;
 export const DEFAULT_WEB_PORT = 3000;
 
 /**
- * web 开发服务器端口的变量名。
+ * The web development server port variable.
  *
- * Vite 配置和 server 的来源白名单都要读它：前者据此监听，后者据此放行
- * `http://127.0.0.1:<port>` 的登录态请求。
+ * The Vite configuration and the server read the same value: the first listens on
+ * it, the second builds the sign-in origin from it.
  */
 export const WEB_PORT_ENV = "AIFY_WEB_PORT";
 
 /**
- * 登录链接上的票据参数名。
+ * The query parameter an older sign-in link carried.
  *
- * 链接落在 web 源上（`/?token=…`），页面读到后调 `/api/auth/login` 换
- * cookie，然后立刻把参数从地址栏抹掉。
+ * A link carries a Sign-in Ticket in {@link SIGN_IN_TICKET_PARAM} now. A link
+ * minted before that change still works: the page adopts the token and removes
+ * the parameter from the address bar.
  */
 export const SIGN_IN_TOKEN_PARAM = "token";
+
+/**
+ * The query parameter of a Sign-in Ticket.
+ *
+ * A ticket is not an Access Token: it expires in ten minutes and buys one
+ * exchange. The page must not store it, which is why it has its own name.
+ */
+export const SIGN_IN_TICKET_PARAM = "ticket";
+
+/**
+ * The environment variable that asks the API server to mint an Access Token.
+ *
+ * A parent process (the desktop shell) sets it when it holds no token of its
+ * own. A standalone server mints a Sign-in Ticket instead and prints it.
+ */
+export const MINT_ACCESS_TOKEN_ENV = "AIFY_MINT_ACCESS_TOKEN";
+
+/**
+ * The environment variable that carries the Access Token a parent process holds.
+ *
+ * The server mints a replacement only when this token no longer resolves: a file
+ * that outlived the database, or a device the Operator revoked, leaves a shell
+ * with a credential the server refuses. Passing the token is how the server
+ * checks that, and it is the same trust as the `0600` file the token came from.
+ */
+export const SHELL_ACCESS_TOKEN_ENV = "AIFY_SHELL_ACCESS_TOKEN";
+
+/**
+ * The WebSocket subprotocol that carries an Access Token.
+ *
+ * A browser cannot set a header on a WebSocket upgrade, so the token travels as a
+ * subprotocol: the client offers `["bearer", token]` and the server answers with
+ * `bearer`. Both sides spell the scheme from this constant.
+ */
+export const WS_AUTH_SUBPROTOCOL = "bearer";

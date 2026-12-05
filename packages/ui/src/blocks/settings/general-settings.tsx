@@ -10,6 +10,7 @@ import {
   SelectValue,
 } from "@workspace/ui/components/select";
 import { toastManager } from "@workspace/ui/components/toast";
+import { client } from "@workspace/ui/lib/orpc";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -26,12 +27,14 @@ import {
 } from "./setting-frame";
 
 /**
- * 给另一台设备签发登录链接。
+ * Sign another device in.
  *
- * 链接里的票据绑定在本次进程运行上，重启后失效；页面上只显示最近拿到的
- * 一条，不做持久化。
+ * Every device holds its own Access Token. The server mints a Sign-in Ticket and
+ * answers with the whole Sign-in Link; this row shows that link. The ticket appears
+ * once and is never shown again, and it buys one exchange in ten minutes. Nothing
+ * is persisted.
  *
- * @returns 设置页里的一行，以及生成后的链接。
+ * @returns One row to mint a link, and the link that was minted.
  */
 export function GeneralSettings() {
   const { t } = useTranslation();
@@ -48,27 +51,11 @@ export function GeneralSettings() {
     setCreating(true);
 
     try {
-      const response = await fetch(
-        new URL("api/auth/login-link", document.baseURI),
-        { credentials: "same-origin", method: "POST" }
-      );
+      // The answer carries the whole Sign-in Link: the server knows which origin
+      // another device opens, and this document's origin is not it.
+      const minted = await client.auth.mintTicket({ name: "" });
 
-      if (!response.ok) {
-        throw new Error(`login link failed: ${String(response.status)}`);
-      }
-
-      const body: unknown = await response.json();
-
-      if (
-        typeof body !== "object" ||
-        body === null ||
-        !("url" in body) ||
-        typeof body.url !== "string"
-      ) {
-        throw new Error("login link response has no url");
-      }
-
-      setLink(body.url);
+      setLink(minted.url);
     } catch {
       toastManager.add({ title: t("requestFailed"), type: "error" });
     } finally {

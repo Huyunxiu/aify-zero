@@ -107,25 +107,29 @@ calendar rule of a schedule freezes this value on itself at write time and does 
 changes after that.
 _Avoid_: 地区, 本地时间, UTC 偏移
 
-**Access Token (访问令牌)**:
-Machine-level credential that proves a request comes from the owner of this machine. The desktop
-main process, CLI, and scripts use it.
-_Avoid_: API key, 密钥, token
+**Operator (操作者)**:
+The person who uses this machine. There is one, with no password and no mailbox; every Access Token
+names them.
+_Avoid_: 用户, user, account, 管理员
 
-**Sign-in Session (登录态)**:
-One credential that proves a browser's identity, stored in an HttpOnly cookie. It applies by host
-name and page scripts cannot read it.
-_Avoid_: 会话, session (confuses with agent sessions)
+**Access Token (访问令牌)**:
+A credential that proves a request comes from the Operator. The Operator carries one per device — a
+browser, a phone, the desktop shell — and each is named and revoked on its own. It never expires on
+its own. The server keeps only its hash, so a copy of the database file yields no working
+credential.
+_Avoid_: API key, 密钥, token, session
 
 **Sign-in Ticket (登录票据)**:
-One credential exchanged for a sign-in session; it appears only in the sign-in link. It binds to the
-process run that issued it: it expires on restart and can be reused during that same run.
-_Avoid_: 临时令牌, 验证码, magic link
+A credential that buys one Access Token. It expires ten minutes after it is minted and one exchange
+spends it, so a copy of the address that carries it is worth nothing soon after it is read. It is
+not an Access Token: it names no device and appears in no device list.
+_Avoid_: 一次性令牌, one-time token, ticket code
 
-**Trusted Origin Set (来源白名单)**:
-Browser origins allowed to send a sign-in session. Browsers send cookies automatically, so a server
-must check `Origin` to know which page sent a request.
-_Avoid_: CORS 名单, 允许域名
+**Sign-in Link (登录链接)**:
+The address that signs one device in. It carries a Sign-in Ticket as a query parameter; the page
+exchanges the ticket for an Access Token, stores that, and removes the parameter. Any device that
+opens it is signed in as that device, once.
+_Avoid_: 登录地址, magic link, 邀请链接
 
 **Ready Message (就绪消息)**:
 The signal from the local API server reporting that it can serve requests, carrying the bound

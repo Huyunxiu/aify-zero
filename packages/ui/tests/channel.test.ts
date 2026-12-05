@@ -1,15 +1,20 @@
+import { WS_AUTH_SUBPROTOCOL } from "@workspace/shared/constants";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
+import { storeAccessToken } from "../src/lib/access-token";
 import { openChannel } from "../src/lib/channel";
 import type { Channel } from "../src/lib/channel";
 import { useChannelStore } from "../src/stores/channel";
+import { installStorage, memoryStorage } from "./support/memory-storage";
 
 /**
- * 客户端这一半的协议行为：地址从文档 origin 推出、每次 `open` 都发 hello、
- * 收到 world 交给回调、`send` 走同一条连接、遇到解析不了的帧就关掉。
+ * The client half of the protocol: the address comes from the document origin,
+ * the Access Token rides as a subprotocol, every `open` sends hello, a parsed
+ * world reaches the caller, `send` uses the same connection, and a frame that
+ * does not parse closes it.
  *
- * 浏览器环境用一个假 socket 替身；这里验证的是协议动作，不是网络。真实
- * 重连由 partysocket 负责，不在这里重复测。
+ * A fake socket stands in for the browser; these cases verify protocol actions,
+ * not the network. partysocket owns reconnection and is not retested here.
  */
 
 type Listener = (event: {
@@ -22,13 +27,15 @@ class FakeSocket {
 
   readonly sent: string[] = [];
   readonly closed: (number | undefined)[] = [];
+  readonly protocols: readonly string[] | undefined;
   readonly url: string;
   readonly #listeners = new Map<string, Set<Listener>>();
   readyState = 0;
   binaryType = "blob";
 
-  constructor(url: string) {
+  constructor(url: string, protocols?: readonly string[]) {
     this.url = url;
+    this.protocols = protocols;
     FakeSocket.instances.push(this);
   }
 
@@ -77,8 +84,10 @@ class FakeSocket {
 const originalDocument = globalThis.document;
 const originalWebSocket = globalThis.WebSocket;
 const originalDesktop = (globalThis as { aifyDesktop?: unknown }).aifyDesktop;
+const originalLocalStorage = (globalThis as { localStorage?: unknown })
+  .localStorage;
 
-const installBrowser = (): void => {
+const installBrowser = (token?: string): void => {
   FakeSocket.instances.length = 0;
   Reflect.deleteProperty(globalThis, "aifyDesktop");
   Object.defineProperty(globalThis, "document", {
@@ -89,6 +98,11 @@ const installBrowser = (): void => {
     configurable: true,
     value: FakeSocket,
   });
+  installStorage(memoryStorage());
+
+  if (token !== undefined) {
+    storeAccessToken(token);
+  }
 };
 
 const restoreBrowser = (): void => {
@@ -103,6 +117,10 @@ const restoreBrowser = (): void => {
   Object.defineProperty(globalThis, "aifyDesktop", {
     configurable: true,
     value: originalDesktop,
+  });
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: originalLocalStorage,
   });
 };
 
@@ -144,6 +162,29 @@ const cleanup = (): void => {
 
 describe("channel client", () => {
   afterEach(cleanup);
+  test("offers no credential before this device has a token", async () => {
+    installBrowser();
+
+    open({ onMessage: () => {} });
+
+    const socket = await nextSocket();
+
+    // An empty subprotocol makes the constructor throw, so it must be absent.
+    expect(socket.protocols).toBeUndefined();
+  });
+
+  test("offers this device's token as a subprotocol", async () => {
+    installBrowser("token-1");
+
+    open({ onMessage: () => {} });
+
+    const socket = await nextSocket();
+
+    // A browser cannot set a header on an upgrade, so the token is the second
+    // offered protocol. The first names the scheme.
+    expect(socket.protocols).toStrictEqual([WS_AUTH_SUBPROTOCOL, "token-1"]);
+  });
+
   test("dials the channel on the document origin", async () => {
     installBrowser();
 
@@ -167,7 +208,7 @@ describe("channel client", () => {
 
     const socket = await nextSocket();
 
-    // 地址里没有凭据：升级请求的令牌由桌面壳在发出前注入。
+    // Neither address carries a credential: the token travels as a subprotocol.
     expect(socket.url).toBe("ws://127.0.0.1:18086/api/ws");
   });
 

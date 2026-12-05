@@ -124,9 +124,11 @@ describe("server origin", () => {
 
       try {
         await expect(
-          isServerHealthy(`http://127.0.0.1:${port}`, "secret")
+          isServerHealthy(`http://127.0.0.1:${port}`)
         ).resolves.toBeTruthy();
-        expect(authorization).toBe("Bearer secret");
+        // The probe carries no credential: an origin is checked before anyone
+        // knows which token it accepts.
+        expect(authorization).toBeUndefined();
       } finally {
         await new Promise<void>((resolve, reject) => {
           server.close((error) => {

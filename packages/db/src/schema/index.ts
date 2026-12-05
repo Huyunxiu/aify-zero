@@ -636,16 +636,21 @@ export type McpCredentialInsertModel = InferInsertModel<
 >;
 
 /**
- * 操作者。
+ * The Operator: the one person who uses this machine.
  *
- * 单操作者时只有一行，登录态都挂在它下面。现在只存名字：以后真的要加第二个
- * 人，补上 email、密码哈希之类的列即可，登录态表不用改。
+ * Better Auth owns the columns; the table keeps the name this repository already
+ * used. There is one row and its id is the literal `operator`, so a Access Token
+ * always resolves to the same subject. `email` is a placeholder, not a mailbox:
+ * Better Auth requires one and this product has no password or mail flow.
  */
 export const auth_user_table = sqliteTable("auth_user", {
-  id: text("id", { length: 36 })
-    .primaryKey()
-    .$defaultFn(() => randomUUID()),
+  id: text("id").primaryKey(),
   name: text("name").notNull(),
+  email: text("email").notNull().unique(),
+  emailVerified: integer("email_verified", { mode: "boolean" })
+    .notNull()
+    .default(false),
+  image: text("image"),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .default(sql`(unixepoch() * 1000)`),
@@ -657,56 +662,135 @@ export const auth_user_table = sqliteTable("auth_user", {
 export type AuthUserModel = InferSelectModel<typeof auth_user_table>;
 
 /**
- * 登录态。
+ * A Better Auth session row.
  *
- * `id` 是令牌的 SHA-256，令牌本身不落库：拿到数据库文件也换不来一次登录。
- * 过期时间在写入时就固定，使用中才按 `last_used_at` 滑动续期。
+ * This product authenticates with Access Tokens only, so no browser writes here.
+ * The table stays because Better Auth requires the model and mocks a session for
+ * every API key; see `enableSessionForAPIKeys` in `packages/server/src/auth.ts`.
  */
 export const auth_session_table = sqliteTable(
   "auth_session",
   {
     id: text("id").primaryKey(),
-    userId: text("user_id", { length: 36 })
+    expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+    token: text("token").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+    ipAddress: text("ip_address"),
+    userAgent: text("user_agent"),
+    userId: text("user_id")
       .notNull()
       .references(() => auth_user_table.id, { onDelete: "cascade" }),
-    createdAt: integer("created_at", { mode: "timestamp_ms" })
-      .notNull()
-      .default(sql`(unixepoch() * 1000)`),
-    lastUsedAt: integer("last_used_at", { mode: "timestamp_ms" })
-      .notNull()
-      .default(sql`(unixepoch() * 1000)`),
-    expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
   },
   (table) => [
+    uniqueIndex("idx_auth_session_token").on(table.token),
     index("idx_auth_session_user").on(table.userId),
-    index("idx_auth_session_expires").on(table.expiresAt),
   ]
 );
 
 export type AuthSessionModel = InferSelectModel<typeof auth_session_table>;
 
 /**
- * 登录票据。
+ * A Better Auth account row.
  *
- * 不按时间过期，只属于签发它的那次进程运行：`instance` 是进程启动时生成的
- * 随机值，server 重启后旧链接查不到匹配的 instance，立即失效；同一次运行里
- * 可以反复使用。`id` 同样是令牌的 SHA-256。
+ * Always empty: this product has no OAuth sign-in and no password. Better Auth
+ * requires the model to exist, so the table is created and never written.
  */
-export const auth_login_ticket_table = sqliteTable(
-  "auth_login_ticket",
+export const auth_account_table = sqliteTable(
+  "auth_account",
   {
     id: text("id").primaryKey(),
-    userId: text("user_id", { length: 36 })
+    accountId: text("account_id").notNull(),
+    providerId: text("provider_id").notNull(),
+    userId: text("user_id")
       .notNull()
       .references(() => auth_user_table.id, { onDelete: "cascade" }),
-    instance: text("instance").notNull(),
+    accessToken: text("access_token"),
+    refreshToken: text("refresh_token"),
+    idToken: text("id_token"),
+    accessTokenExpiresAt: integer("access_token_expires_at", {
+      mode: "timestamp_ms",
+    }),
+    refreshTokenExpiresAt: integer("refresh_token_expires_at", {
+      mode: "timestamp_ms",
+    }),
+    scope: text("scope"),
+    password: text("password"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [index("idx_auth_account_user").on(table.userId)]
+);
+
+export type AuthAccountModel = InferSelectModel<typeof auth_account_table>;
+
+/**
+ * A Better Auth verification row.
+ *
+ * Always empty: no email verification, no password reset, no one-time token.
+ */
+export const auth_verification_table = sqliteTable(
+  "auth_verification",
+  {
+    id: text("id").primaryKey(),
+    identifier: text("identifier").notNull(),
+    value: text("value").notNull(),
+    expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
     createdAt: integer("created_at", { mode: "timestamp_ms" })
       .notNull()
       .default(sql`(unixepoch() * 1000)`),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
   },
-  (table) => [index("idx_auth_login_ticket_instance").on(table.instance)]
+  (table) => [index("idx_auth_verification_identifier").on(table.identifier)]
 );
 
-export type AuthLoginTicketModel = InferSelectModel<
-  typeof auth_login_ticket_table
+export type AuthVerificationModel = InferSelectModel<
+  typeof auth_verification_table
 >;
+
+/**
+ * One Access Token, one device.
+ *
+ * `key` holds the SHA-256 of the token, never the token itself, so a copy of the
+ * database file cannot be traded for a session. `start` keeps the first six
+ * characters in clear so the owner can tell devices apart in a list.
+ */
+export const auth_api_key_table = sqliteTable(
+  "auth_api_key",
+  {
+    id: text("id").primaryKey(),
+    configId: text("config_id").notNull().default("default"),
+    name: text("name"),
+    start: text("start"),
+    referenceId: text("reference_id").notNull(),
+    prefix: text("prefix"),
+    key: text("key").notNull(),
+    refillInterval: integer("refill_interval"),
+    refillAmount: integer("refill_amount"),
+    lastRefillAt: integer("last_refill_at", { mode: "timestamp_ms" }),
+    enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
+    rateLimitEnabled: integer("rate_limit_enabled", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    rateLimitTimeWindow: integer("rate_limit_time_window")
+      .notNull()
+      .default(86_400_000),
+    rateLimitMax: integer("rate_limit_max").notNull().default(10),
+    requestCount: integer("request_count").notNull().default(0),
+    remaining: integer("remaining"),
+    lastRequest: integer("last_request", { mode: "timestamp_ms" }),
+    expiresAt: integer("expires_at", { mode: "timestamp_ms" }),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+    permissions: text("permissions"),
+    metadata: text("metadata"),
+  },
+  (table) => [
+    index("idx_auth_api_key_reference").on(table.referenceId),
+    index("idx_auth_api_key_key").on(table.key),
+  ]
+);
+
+export type AuthApiKeyModel = InferSelectModel<typeof auth_api_key_table>;

@@ -11,7 +11,7 @@ import type {
 import type { Database } from "@workspace/db";
 import { logger } from "@workspace/shared/logger";
 
-import { createAuthStore } from "./auth-store";
+import { createAuthService } from "./auth";
 import { createDataPaths } from "./config";
 import { createJobNoticeAdapter } from "./job-notices";
 import { parseBotMcpConfig } from "./mcp/effective";
@@ -85,7 +85,11 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
       ? {}
       : { createConnection: options.createMcpConnection }),
   });
-  const authStore = createAuthStore({ db: options.db });
+  const auth = createAuthService({
+    dataDir: options.dataDir,
+    db: options.db,
+    env,
+  });
 
   const settingsService = createSettingsService({
     dict: dictRepo,
@@ -207,11 +211,8 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
         return startup;
       }
 
-      try {
-        await authStore.pruneExpired();
-      } catch (error) {
-        logger.warn("[auth] sign-in session cleanup failed", error);
-      }
+      // Resolve the signing secret once, before the first request needs it.
+      await auth.ready();
 
       return startup;
     })();
@@ -251,6 +252,9 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
   return {
     db: options.db,
     dataDir: options.dataDir,
+    // The environment this runtime was built from. A route that answers with an
+    // address needs it, and ADR-0045 keeps `createAppRouter` at one argument.
+    env,
     paths,
     store,
     jobs,
@@ -261,7 +265,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     agentRunner,
     sessionHost,
     mcpHost,
-    authStore,
+    auth,
     botRepo,
     projectRepo,
     botService,

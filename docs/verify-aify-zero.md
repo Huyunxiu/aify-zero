@@ -42,12 +42,16 @@ The helper also writes `.e2e/verify/current.json` and prints four facts:
 ```
 [verify] scenario=<name>
 [verify] runDir=<...>/.e2e/runs/<stamp>
-[verify] login=http://127.0.0.1:<web-port>/?token=<token>
+[verify] login=http://127.0.0.1:<web-port>/?ticket=<ticket>
 [verify] api=http://127.0.0.1:<port>
 ```
 
-Open `login` in a browser to sign in. The link sets the session cookie; the API prints the
-same link at startup as `[auth] sign in:`.
+Open `login` in a browser to sign in. The link exchanges its ticket for the device's Access Token;
+the ticket expires after ten minutes and works once.
+
+The API prints its own link at startup as `[auth] sign in:`, and the scene spends that ticket while
+it seeds. Read the printed line as a record of the shape the server prints; `login` is the entry
+point. A standalone server prints the same shape and nobody spends it first.
 
 The scene clears `AIFY_DATA_DIR` and overrides `HOME`, so it never reads or writes the real
 `~/.aify-zero` data. Do not point a scene at real data by exporting that variable back.
@@ -78,7 +82,8 @@ It reads `.e2e/verify/current.json` and checks, in this order:
 
 1. the recorded scene process is alive;
 2. `GET /health` with the recorded token answers `200`;
-3. `GET /health` with no token answers `401`;
+3. `POST /api/rpc/lang` with no token answers `401` (`/health` answers anyone, because the
+   shell probes an origin before it holds a token);
 4. the web origin answers `200`;
 5. the Sign-in Link answers `200`;
 6. `.e2e/verify/evidence/` is writable.

@@ -1,33 +1,30 @@
 /**
- * WebSocket 接入层：升级、鉴权、移交。
+ * The WebSocket layer: upgrade, authenticate, and hand over.
  *
- * 有两条路径：
+ * Two paths:
  *
- * - `/api/ws`：应用通道的 `{ type, data }` 文本消息（见 `ws-channel.ts`）。
- * - `/api/terminal`：终端会话，二进制输入/输出加文本控制消息（见
- *   `terminal/session.ts`）。终端会启动真实 shell，所以两条通道都检查
- *   浏览器给的 `Origin`；访问令牌本身已经能启动 shell，回环限制不再多加
- *   一层安全感。
+ * - `/api/ws`: the application channel of `{ type, data }` text messages.
+ * - `/api/terminal`: a terminal session, binary input and output plus text control
+ *   messages. It starts a real shell.
  *
- * 凭据和 HTTP 请求逐字相同：桌面、CLI 用 `Authorization: Bearer
- * <访问令牌>`；浏览器带 `aify_session` cookie。升级请求里的 cookie 由浏览器
- * 自动带上，不需要代理注入。
+ * A browser cannot set a header on a WebSocket upgrade, so the Access Token
+ * travels as a subprotocol: the client offers `["bearer", <token>]` and the server
+ * answers with `bearer`. The upgrade is refused before it becomes a socket, so a
+ * request without a working token never reaches a handler.
  *
- * `@hono/node-server` 的 `serve()` 返回的就是 node 的 `http.Server`，但它只
- * 为普通请求注册了监听器；升级事件由这里接管。
+ * `serve()` from `@hono/node-server` returns the node `http.Server`, but it only
+ * registers a listener for ordinary requests. The upgrade event is taken over
+ * here.
  */
 import type { IncomingMessage, Server } from "node:http";
 import type { Duplex } from "node:stream";
 
-import { isTrustedSessionRequest } from "@workspace/shared/auth-session";
-import type { AuthEnv } from "@workspace/shared/auth-session";
+import { WS_AUTH_SUBPROTOCOL } from "@workspace/shared/constants";
 import { logger } from "@workspace/shared/logger";
 import { TERMINAL_MAX_DIMENSION } from "@workspace/shared/terminal-protocol";
 import { WebSocketServer } from "ws";
 import type { RawData, WebSocket } from "ws";
 
-import { resolveAuth, sessionOrigins } from "./auth";
-import type { AuthStore } from "./auth-store";
 import { ApiError } from "./errors";
 import type { ServerRuntime } from "./runtime";
 import { spawnShellPty } from "./terminal/pty";
@@ -61,105 +58,86 @@ export interface TerminalWebSocketOptions {
   readonly spawn?: SpawnShellPty;
 }
 
-/** 通道选项。 */
+/** Options for both channels. */
 export interface WebSocketOptions {
-  /** Server runtime owning outbox channels, auth store, and workspace resolution. */
+  /** Server runtime owning outbox channels, identity, and workspace resolution. */
   readonly runtime: ServerRuntime;
-  /**
-   * 每次升级解析一次访问令牌。默认走 `AIFY_API_TOKEN` / 令牌文件，和 HTTP
-   * 中间件是同一个函数；测试注入固定值。
-   */
-  readonly apiToken?: () => string;
-  /** Sign-in Session store override; defaults to `runtime.authStore`. */
-  readonly authStore?: AuthStore;
-  /** 来源白名单；默认从环境推导。 */
-  readonly trustedOrigins?: ReadonlySet<string>;
-  /** 环境变量表；测试注入。 */
-  readonly env?: AuthEnv;
-  /** 终端通道的注入点。 */
+  /** Terminal channel injection points. */
   readonly terminal?: TerminalWebSocketOptions;
 }
 
-/** 一次升级鉴权的结果：通过，或者要回给客户端的 401 / 403。 */
+/** The result of one upgrade authentication: allowed, or the status to answer. */
 type UpgradeAuth =
   | { readonly ok: true }
-  | { readonly ok: false; readonly status: 401 | 403 };
+  | { readonly ok: false; readonly status: 401 };
 
 /**
- * 把 Node 的请求头转成 fetch 的 `Headers`。
+ * Read the Access Token the client offered as a subprotocol.
  *
- * `resolveAuth` 只认 `Headers`——HTTP 和升级两条路必须走同一个判断。
+ * The client sends `Sec-WebSocket-Protocol: bearer, <token>`. Only the `bearer`
+ * scheme is accepted; anything else is no credential at all.
  *
- * @param request - 升级请求。
+ * @param request - The upgrade request.
+ */
+const readSubprotocolToken = (request: IncomingMessage): string | undefined => {
+  const raw = request.headers["sec-websocket-protocol"];
+  const offered = (Array.isArray(raw) ? raw.join(",") : (raw ?? ""))
+    .split(",")
+    .map((part) => part.trim())
+    .filter((part) => part !== "");
+
+  const [scheme, token] = offered;
+
+  return scheme === WS_AUTH_SUBPROTOCOL && token !== undefined
+    ? token
+    : undefined;
+};
+
+/**
+ * Build the headers the identity service reads.
+ *
+ * The token arrives as a subprotocol, so it is moved into `Authorization` before
+ * the check. HTTP and upgrade then run the same rule, and a client that can call
+ * the API can always open a channel.
+ *
+ * @param request - The upgrade request.
  */
 const toWebHeaders = (request: IncomingMessage): Headers => {
   const headers = new Headers();
-  const entries = [
-    ["authorization", request.headers.authorization],
-    ["cookie", request.headers.cookie],
-    ["origin", request.headers.origin],
-    ["sec-fetch-site", request.headers["sec-fetch-site"]],
-  ] as const;
+  const token = readSubprotocolToken(request);
 
-  for (const [name, value] of entries) {
-    if (value === undefined) {
-      continue;
-    }
-
-    headers.set(name, Array.isArray(value) ? value.join(", ") : value);
+  if (token !== undefined) {
+    headers.set("authorization", `Bearer ${token}`);
   }
 
   return headers;
 };
 
 /**
- * 升级请求自身的源，用于把同源连接并入白名单。
+ * Choose the subprotocol to answer with.
  *
- * TLS 直连时协议是 https；反代后面拿到的是 http，这时靠
- * `AIFY_PUBLIC_ORIGIN` 兜住。
+ * The browser aborts the handshake unless the server echoes one of the protocols
+ * it offered, so the scheme name goes back and the token does not.
  *
- * @param request - 升级请求。
+ * @param protocols - The protocols the client offered.
  */
-const requestOrigin = (request: IncomingMessage): string => {
-  const { encrypted } = request.socket as Duplex & { encrypted?: boolean };
-  const scheme = encrypted === true ? "https" : "http";
-
-  return `${scheme}://${request.headers.host ?? "127.0.0.1"}${request.url ?? "/"}`;
-};
+const selectSubprotocol = (protocols: Set<string>): string | false =>
+  protocols.has(WS_AUTH_SUBPROTOCOL) ? WS_AUTH_SUBPROTOCOL : false;
 
 /**
- * 鉴权一次升级。
+ * Authenticate one upgrade.
  *
- * 和 HTTP 中间件共用 `resolveAuth`：访问令牌给桌面、CLI 和脚本，登录态
- * cookie 给浏览器。两条路的规则必须一样，否则“能调接口但开不了通道”这种
- * 差异极难排查。
- *
- * @param request - 升级请求。
- * @param options - 依赖注入。
- * @returns 通过，或要回给客户端的状态码。
+ * @param request - The upgrade request.
+ * @param options - The runtime that owns the identity service.
+ * @returns Allowed, or the status to answer.
  */
 const authorizeUpgrade = async (
   request: IncomingMessage,
   options: WebSocketOptions
 ): Promise<UpgradeAuth> => {
-  const headers = toWebHeaders(request);
-  const identity = await resolveAuth(headers, {
-    apiToken: options.apiToken,
-    authStore: options.authStore ?? options.runtime.authStore,
-    env: options.env,
-    trustedOrigins: options.trustedOrigins,
-  });
+  const identity = await options.runtime.auth.resolve(toWebHeaders(request));
 
-  if (identity === undefined) {
-    return { ok: false, status: 401 };
-  }
-
-  return isTrustedSessionRequest(
-    headers,
-    sessionOrigins(requestOrigin(request), options)
-  )
-    ? { ok: true }
-    : { ok: false, status: 403 };
+  return identity === undefined ? { ok: false, status: 401 } : { ok: true };
 };
 
 /**
@@ -295,8 +273,12 @@ export const attachWebSocket = (
   options: WebSocketOptions
 ): (() => Promise<void>) => {
   const { runtime, terminal = {} } = options;
-  const channelServer = new WebSocketServer({ noServer: true });
+  const channelServer = new WebSocketServer({
+    handleProtocols: selectSubprotocol,
+    noServer: true,
+  });
   const terminalServer = new WebSocketServer({
+    handleProtocols: selectSubprotocol,
     maxPayload: TERMINAL_FRAME_LIMIT,
     noServer: true,
   });
