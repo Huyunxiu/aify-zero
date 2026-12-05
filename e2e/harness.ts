@@ -108,11 +108,20 @@ const startChild = (input: {
   child.stdout?.on("data", record);
   child.stderr?.on("data", record);
 
+  // A grandchild of the group keeps the inherited pipe, so it can still emit
+  // after the direct child exits. Stop recording before the run directory goes
+  // away, or that last chunk appends to a file that no longer exists.
+  const detach = (): void => {
+    child.stdout?.off("data", record);
+    child.stderr?.off("data", record);
+  };
+
   return {
     output: () => log.join(""),
     stop: async () => {
       const { pid } = child;
       if (pid === undefined || child.exitCode !== null) {
+        detach();
         return;
       }
 
@@ -146,6 +155,8 @@ const startChild = (input: {
           finish();
         });
       });
+
+      detach();
     },
   };
 };
