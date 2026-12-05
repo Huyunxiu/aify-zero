@@ -482,11 +482,12 @@ describe("session transcript and step pagination endpoints", () => {
     expect(first.items.map((item) => item.id)).toStrictEqual(["a1", "u-child"]);
     expect(second.items.map((item) => item.id)).toStrictEqual(["u1"]);
     expect(second.hasMore).toBeFalsy();
-    expect(unknown).toStrictEqual({
-      items: [],
-      subagentStatuses: {},
-      hasMore: false,
-    });
+    expect(unknown.items.map((item) => item.id)).toStrictEqual([
+      "u1",
+      "a1",
+      "u-child",
+    ]);
+    expect(unknown.hasMore).toBeFalsy();
   });
 
   test("hides activeStreamId steps while preserving prior-run surfaced steps on streaming turns", async () => {

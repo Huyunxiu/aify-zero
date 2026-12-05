@@ -300,10 +300,9 @@ export class TurnBranch implements Pick<
       const idx = branch.findIndex(
         (entry) => entry.turn.turnId === beforeTurnId
       );
-      if (idx === -1) {
-        return { items: [], subagentStatuses: {}, hasMore: false };
+      if (idx !== -1) {
+        end = idx;
       }
-      end = idx;
     }
 
     const start = Math.max(0, end - pageSize);

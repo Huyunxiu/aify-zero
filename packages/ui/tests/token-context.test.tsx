@@ -71,6 +71,18 @@ describe("the Composer context gauge", () => {
     expect(html).toBe("");
   });
 
+  test("is absent when the session reported no footprint", () => {
+    const html = renderToStaticMarkup(
+      <ContextUsage
+        maxTokens={100_000}
+        metrics={metrics({ stepCount: 3, turnCount: 3, usage: undefined })}
+        usedTokens={0}
+      />
+    );
+
+    expect(html).toBe("");
+  });
+
   test("shows the occupancy percentage beside the ring", () => {
     const html = renderToStaticMarkup(
       <ContextUsage

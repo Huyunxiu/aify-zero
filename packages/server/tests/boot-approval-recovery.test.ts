@@ -296,6 +296,48 @@ describe("an answered approval at boot", () => {
     }
   });
 
+  test("a resumed turn's duration covers the wait for the approval", async () => {
+    await seedWaitingTurn();
+
+    const waitedFrom = Date.now();
+    await new Promise((resolve) => {
+      setTimeout(resolve, 400);
+    });
+
+    const client = runner();
+    try {
+      await client.resume({
+        sessionId: SESSION,
+        approvals: [approval()],
+        model: MODEL,
+      });
+
+      await theCallRan();
+      await vi.waitFor(async () => {
+        const turns = await store.getBranchTurns(SESSION);
+        const answer = turns.find((turn) => turn.id === TURN)?.content;
+        if (answer?.usage === undefined) {
+          throw new Error("the resumed turn is not settled yet");
+        }
+      });
+
+      const turns = await store.getBranchTurns(SESSION);
+      const performance = turns.find((turn) => turn.id === TURN)?.content
+        ?.performance;
+      if (performance === undefined) {
+        throw new Error("the resumed turn states no performance");
+      }
+
+      const waited = Date.now() - waitedFrom;
+
+      expect(performance.durationMs).toBeGreaterThanOrEqual(
+        (performance.modelTimeMs ?? 0) + (performance.toolTimeMs ?? 0) + waited
+      );
+    } finally {
+      await client.shutdown();
+    }
+  });
+
   test("control: a denied approval settles the turn, and writes nothing", async () => {
     await seedWaitingTurn();
     const client = runner();

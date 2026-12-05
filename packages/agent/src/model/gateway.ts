@@ -58,7 +58,13 @@ export function createModelGateway(options: ModelGatewayOptions): ModelGateway {
 
     return target.protocol === "openai-responses"
       ? createOpenAI(settings).responses(ref.modelId)
-      : createOpenAICompatible(settings).chatModel(ref.modelId);
+      : createOpenAICompatible({
+          ...settings,
+          // A chat completion stream states its counts only when the request
+          // asks for them. Without this flag a strict endpoint sends no usage,
+          // and the turn settles with no numbers to show.
+          includeUsage: true,
+        }).chatModel(ref.modelId);
   };
 
   return {

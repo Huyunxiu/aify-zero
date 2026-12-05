@@ -117,8 +117,13 @@ export async function writeChatCompletions(options: {
   replay: ReplayBook;
   /** 这次请求是不是流式的；工具调用只在流上表达得出来。 */
   stream: boolean;
+  /**
+   * Whether the request asked for the counts of the stream, which a strict
+   * endpoint sends only when it carries `stream_options.include_usage`.
+   */
+  streamUsage: boolean;
 }): Promise<void> {
-  const { response, rule, model, replay, stream } = options;
+  const { response, rule, model, replay, stream, streamUsage } = options;
 
   if (!rule) {
     response.writeHead(500, { "content-type": "application/json" });
@@ -275,7 +280,7 @@ export async function writeChatCompletions(options: {
         })
       );
     }
-    if (rule.usage) {
+    if (rule.usage !== undefined && streamUsage) {
       response.write(usageChunk(model, rule.usage));
     }
     response.write(chunk(model, {}, "tool_calls"));
@@ -287,7 +292,7 @@ export async function writeChatCompletions(options: {
     await wait(rule.slow?.chunkMs);
     response.write(chunk(model, { content: piece }));
   }
-  if (rule.usage) {
+  if (rule.usage !== undefined && streamUsage) {
     response.write(usageChunk(model, rule.usage));
   }
   response.write(chunk(model, {}, "stop"));

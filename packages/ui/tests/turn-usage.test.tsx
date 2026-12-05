@@ -2,6 +2,7 @@ import type {
   AgentAssistantStep,
   AgentAssistantTurn,
   AgentToolSet,
+  TurnPerformance,
 } from "@workspace/agent-client";
 import { unrecordedRequestOf } from "@workspace/agent-client";
 import type { LanguageModelUsage } from "ai";
@@ -38,22 +39,27 @@ const step = (
   usage: usage(input, output),
 });
 
+const performance = (
+  overrides: Partial<TurnPerformance> = {}
+): TurnPerformance => ({
+  durationMs: 2000,
+  effort: "high",
+  model: "deepseek-v4",
+  modelTimeMs: 1700,
+  outputStreamMs: 2000,
+  outputTokensPerSecond: 650,
+  stepCount: 2,
+  timeToFirstOutputMs: 250,
+  toolTimeMs: 300,
+  ...overrides,
+});
+
 const turn = (): AgentAssistantTurn<AgentToolSet> => ({
   completedAt: 2000,
   content: [step("step-1", 1, 1000, 500), step("step-2", 1001, 1200, 800)],
   createdAt: 0,
   id: "turn-1",
-  performance: {
-    durationMs: 2000,
-    effort: "high",
-    model: "deepseek-v4",
-    modelTimeMs: 1700,
-    outputStreamMs: 2000,
-    outputTokensPerSecond: 650,
-    stepCount: 2,
-    timeToFirstOutputMs: 250,
-    toolTimeMs: 300,
-  },
+  performance: performance(),
   status: "done",
   type: "assistant",
   usage: usage(2200, 1300),
@@ -89,6 +95,19 @@ describe("the Turn Popover body", () => {
     ).toStrictEqual([]);
   });
 
+  test("reads the step count and the model of the header, not of the steps", () => {
+    const reloaded: AgentAssistantTurn<AgentToolSet> = {
+      ...turn(),
+      content: [],
+      performance: performance({ model: "other-model", stepCount: 5 }),
+    };
+    const panel = text(
+      renderToStaticMarkup(<TurnUsagePanel turn={reloaded} />)
+    );
+
+    expect(missingFrom(panel, ["other-model", "5 steps"])).toStrictEqual([]);
+  });
+
   test("draws the time of the turn", () => {
     const panel = text(renderToStaticMarkup(<TurnUsagePanel turn={turn()} />));
 
@@ -106,7 +125,7 @@ describe("the Turn Popover body", () => {
   test("hides a zero or unreported sub-row", () => {
     const withoutTools: AgentAssistantTurn<AgentToolSet> = {
       ...turn(),
-      performance: { ...turn().performance!, toolTimeMs: 0 },
+      performance: performance({ toolTimeMs: 0 }),
     };
     const panel = text(
       renderToStaticMarkup(<TurnUsagePanel turn={withoutTools} />)

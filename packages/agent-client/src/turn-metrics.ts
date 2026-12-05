@@ -297,6 +297,10 @@ export function turnMetricsOf<TOOLS extends ToolSet = AgentToolSet>(
     ({ effort } = step.request);
   }
 
+  if (totalTokensOf(usage) === undefined) {
+    usage = undefined;
+  }
+
   // The first step is the first output of the turn: its wait is the one the
   // reader waited through. A later step starts after text is already on screen.
   const firstTiming = steps[0]?.metadata?.performance;
@@ -458,4 +462,25 @@ export function branchMetricsOf(turns: readonly AgentTurn[]): BranchMetrics {
   }
 
   return metrics;
+}
+
+/**
+ * The totals of a whole branch from the two parts a reader holds.
+ *
+ * A transcript arrives one page at a time, and the server states the totals of
+ * the turns older than the page it returns. The reader adds those totals to the
+ * turns it holds, so the sum covers the branch without reading a turn twice.
+ * @param unloaded - the totals of the turns older than the loaded page, when the
+ * server states them.
+ * @param turns - the turns the reader holds, oldest first.
+ * @returns the cumulative usage and performance of the branch.
+ */
+export function sessionMetricsOf(
+  unloaded: BranchMetrics | undefined,
+  turns: readonly AgentTurn[]
+): BranchMetrics {
+  return mergeBranchMetrics(
+    unloaded ?? emptyBranchMetrics(),
+    branchMetricsOf(turns)
+  );
 }

@@ -8,6 +8,7 @@ import {
   completedAssistantSteps,
   emptyBranchMetrics,
   mergeBranchMetrics,
+  sessionMetricsOf,
   totalTokensOf,
   turnMetricsOf,
 } from "../src/turn-metrics.js";
@@ -521,6 +522,23 @@ describe("branch metrics", () => {
 
     expect(merged).toStrictEqual(branchMetricsOf([first, second]));
     expect(merged.outputTokensPerSecond).toBeCloseTo(15 / 2.5);
+  });
+
+  test("a session total joins the unloaded page to the turns in hand", () => {
+    const older = Array.from({ length: 6 }, (_, index) =>
+      headers(`old-${index}`, { usage: usage(60, 40) })
+    );
+    const newer = Array.from({ length: 3 }, (_, index) =>
+      headers(`new-${index}`, { usage: usage(60, 40) })
+    );
+
+    const total = sessionMetricsOf(branchMetricsOf(older), newer);
+
+    expect(total).toStrictEqual(branchMetricsOf([...older, ...newer]));
+    expect({
+      total: totalTokensOf(total.usage),
+      turnCount: total.turnCount,
+    }).toStrictEqual({ total: 900, turnCount: 9 });
   });
 
   test("an empty segment changes nothing", () => {

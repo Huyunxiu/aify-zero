@@ -219,15 +219,14 @@ export type ContextUsageProps = ContextUsagePanelProps;
  */
 export const ContextUsage = (props: ContextUsageProps) => {
   const { t } = useTranslation();
-  const { metrics, maxTokens, usedTokens } = props;
+  const { maxTokens, usedTokens } = props;
   const {
     label: percentLabel,
     tone,
     usedPercent,
   } = useOccupancy(usedTokens, maxTokens);
 
-  // An empty session has nothing to report, and a `0%` badge is noise.
-  if (usedTokens === 0 && metrics.turnCount === 0) {
+  if (usedTokens === 0) {
     return null;
   }
 

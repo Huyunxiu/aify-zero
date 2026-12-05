@@ -336,6 +336,33 @@ describe("turn metrics in the record", () => {
     });
   });
 
+  test("a cursor whose turn is gone still states the oldest page and its totals", async () => {
+    const page = await server.client.session.listSessionTranscript({
+      beforeTurnId: "a-turn-a-compaction-replaced",
+      limit: 5,
+      sessionId: PAGE_SESSION,
+    });
+
+    const visible = page.items.filter((item) => item.type === "assistant");
+    expect(visible.map((item) => item.id)).toStrictEqual([
+      "a56",
+      "a57",
+      "a58",
+      "a59",
+      "a60",
+    ]);
+
+    const total = mergeBranchMetrics(
+      page.unloadedMetrics ?? emptyBranchMetrics(),
+      pageTotals(visible)
+    );
+    expect({
+      hasMore: page.hasMore,
+      total: total.usage?.totalTokens,
+      turnCount: total.turnCount,
+    }).toStrictEqual({ hasMore: true, total: 6000, turnCount: 60 });
+  });
+
   test("a fork's totals cover its inherited turns and nothing after the fork", async () => {
     const { sessionId } = await server.runtime.agentRunner.fork(
       PAGE_SESSION,
@@ -359,4 +386,110 @@ describe("turn metrics in the record", () => {
     expect(total.turnCount).toBe(9);
     expect(total.usage?.totalTokens).toBe(900);
   });
+});
+
+describe("a provider that states no counts", () => {
+  let bare: TestServer;
+  let bareProvider: FakeProvider;
+
+  beforeAll(async () => {
+    bareProvider = await startFakeProvider({
+      scenario: {
+        name: "no-counts",
+        rules: [
+          { when: { stream: false }, answer: "A title" },
+          { answer: "The answer states no counts." },
+        ],
+      },
+    });
+    bare = await createTestServer("aify-turn-metrics-none-");
+    vi.stubEnv("HOME", bare.dir);
+
+    await bare.client.setting.update({
+      providers: [
+        {
+          active: true,
+          apiKey: "test",
+          baseURL: bareProvider.baseURL,
+          id: TEST_MODEL.providerId,
+          models: [{ active: true, id: TEST_MODEL.modelId, name: "Test" }],
+          name: "Test",
+          protocol: "openai-chat",
+        },
+      ],
+    });
+  });
+
+  afterAll(async () => {
+    try {
+      await bare.close();
+    } finally {
+      await bareProvider.close();
+    }
+  });
+
+  test("the turn settles without a usage", async () => {
+    const projectDir = path.join(bare.dir, "project");
+    mkdirSync(projectDir, { recursive: true });
+
+    const project = await bare.client.project.create({
+      additionalDirs: [],
+      name: "bare project",
+      primaryDir: projectDir,
+    });
+    if (project === null) {
+      throw new Error("the project was not created");
+    }
+
+    const now = Date.now();
+    await bare.client.session.createSession({
+      approvalPolicy: "unrestricted",
+      model: TEST_MODEL,
+      projectId: project.id,
+      sessionId: RUN_SESSION,
+      turns: [
+        {
+          content: [
+            {
+              content: [{ createdAt: now, text: "Answer me", type: "text" }],
+              createdAt: now,
+              id: "u1-step",
+              status: "done",
+              type: "user",
+            },
+          ],
+          createdAt: now,
+          id: "u1",
+          status: "done",
+          type: "user",
+        },
+      ],
+    });
+
+    await vi.waitFor(
+      async () => {
+        const session = await bare.runtime.store.getSessionById(RUN_SESSION);
+        if (session?.status !== "done") {
+          throw new Error(`the run is not settled yet: ${session?.status}`);
+        }
+      },
+      { interval: 50, timeout: 20_000 }
+    );
+
+    const rows = await bare.runtime.store.getBranchTurns(RUN_SESSION);
+    const answer = rows.at(-1)?.content;
+    if (answer?.type !== "assistant") {
+      throw new Error("the run wrote no assistant turn");
+    }
+
+    expect({
+      contextTokens: answer.contextTokens,
+      stepCount: answer.performance?.stepCount,
+      usage: answer.usage,
+    }).toStrictEqual({
+      contextTokens: undefined,
+      stepCount: 1,
+      usage: undefined,
+    });
+  }, 40_000);
 });

@@ -1,13 +1,11 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
-  branchMetricsOf,
   DEFAULT_BOT_ID,
-  emptyBranchMetrics,
   generateSessionId,
   generateStepId,
   generateTurnId,
-  mergeBranchMetrics,
+  sessionMetricsOf,
 } from "@workspace/agent-client";
 import type {
   AgentToolSet,
@@ -471,11 +469,7 @@ export function Session({
   // loaded turn. The server states the prefix, so paging never counts a turn
   // twice and a Fork's inherited turns are already in it.
   const sessionMetrics = React.useMemo(
-    () =>
-      mergeBranchMetrics(
-        unloadedMetrics ?? emptyBranchMetrics(),
-        branchMetricsOf(turns)
-      ),
+    () => sessionMetricsOf(unloadedMetrics, turns),
     [turns, unloadedMetrics]
   );
 

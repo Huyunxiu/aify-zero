@@ -64,6 +64,9 @@ working.
   and treats a missing count as "not reported", never as zero.
 - A turn whose provider reports no timing settles no performance, and the Popover leaves the
   section out instead of showing zeros.
+- A chat completion stream states its counts only when the request asks for them, so the gateway
+  sets `include_usage`. An endpoint that answers without counts settles no usage: the reader
+  shows no token button, and the Composer shows no gauge instead of `0%`.
 - A turn resumed after an answered call keeps its first start time, so its duration covers the
   wait. The model and tool shares then explain the work, not the whole total: the total is what
   the reader waited.
