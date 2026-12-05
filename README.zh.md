@@ -151,5 +151,6 @@ vp run db:check    # schema 改了却没有迁移时报错
 - [技能](docs/development/skills.md)：装进来的技能不进 git，一条命令装回来。
 - [沙箱](packages/sandbox/README.md)：工具在哪跑，能写哪些文件。
 - [假供应商](docs/testing/fake-provider.md)：供应商场景与录制回放。
+- [设计](DESIGN.zh.md)：界面的词汇、已经定下来的决定，以及它拒绝的模式。
 - [ADR](docs/adr)：每个决定的原因。
 - [术语表](GLOSSARY-MAP.md)：各包自己的说法。

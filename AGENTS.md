@@ -58,3 +58,7 @@ Every document is English and has a Chinese copy. A new or changed code comment 
 ### Review
 
 Judgement calls only: naming from the glossary, one concept per directory, one authoritative rule, tests against their seam. See `CODING_STANDARDS.md`.
+
+### Design
+
+The interface is generated from a palette, so a component names a role and never a colour. Read `DESIGN.md` before writing or changing a component, choosing a shadow, or adding a palette.

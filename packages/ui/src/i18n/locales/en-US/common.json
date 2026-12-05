@@ -38,7 +38,23 @@
         "description": "Change the application theme",
         "light": "Light",
         "dark": "Dark",
-        "system": "System"
+        "system": "System",
+        "customNote": "Controlled by the custom background color.",
+        "lockedModeNote": "{{palette}} supports {{mode}} mode only."
+      },
+      "palette": {
+        "title": "Palette",
+        "description": "The colours the theme is drawn from",
+        "system": "System",
+        "catppuccin": "Catppuccin",
+        "dracula": "Dracula",
+        "custom": "Custom"
+      },
+      "custom": {
+        "background": "Background",
+        "accent": "Accent",
+        "contrast": "Contrast",
+        "reset": "Reset"
       }
     },
     "provider": {

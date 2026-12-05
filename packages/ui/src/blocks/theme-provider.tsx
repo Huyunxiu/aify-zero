@@ -1,14 +1,30 @@
 import { LOCAL_STORAGE_KEYS } from "@workspace/shared/constants";
+import type { CustomPaletteInput, PaletteChoice } from "@workspace/ui/theme";
+import {
+  CUSTOM_PALETTE,
+  CUSTOM_STYLE_ID,
+  customPaletteDefaults,
+  customPaletteMode,
+  isPaletteChoice,
+  lockedPaletteMode,
+  normalizeCustomPalette,
+  PALETTE_CLASS_PREFIX,
+  paletteChoiceClass,
+  paletteChoiceNames,
+  parseCustomPalette,
+  renderCustomThemeSheet,
+  serializeCustomPalette,
+  SHIPPING_PALETTE,
+} from "@workspace/ui/theme";
 import {
   createContext,
-  useState,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
-  useContext,
+  useRef,
+  useState,
 } from "react";
-
-// import { isEditableTarget } from "@/utils/html-utils";
 
 type Theme = "dark" | "light" | "system";
 type ResolvedTheme = "dark" | "light";
@@ -24,8 +40,16 @@ type ThemeProviderState = {
   theme: Theme;
   themes: readonly Theme[];
   setTheme: (theme: Theme) => void;
-  /** `theme` 解析后的结果：选「跟随系统」时，它跟着系统偏好变。 */
+  /** Resolved light or dark mode written onto `html`. */
   resolvedTheme: ResolvedTheme;
+  /** Active palette choice; names a `.palette-<name>` block or runtime `custom`. */
+  palette: PaletteChoice;
+  palettes: readonly PaletteChoice[];
+  setPalette: (palette: PaletteChoice) => void;
+  /** Active custom palette inputs; effective while `palette === "custom"`. */
+  customPalette: CustomPaletteInput;
+  setCustomPalette: (next: CustomPaletteInput) => void;
+  resetCustomPalette: () => void;
 };
 
 const COLOR_SCHEME_QUERY = "(prefers-color-scheme: dark)";
@@ -51,6 +75,40 @@ function getSystemTheme(): ResolvedTheme {
   return "light";
 }
 
+function resolveMode(
+  nextPalette: PaletteChoice,
+  nextTheme: Theme,
+  nextCustom: CustomPaletteInput
+): ResolvedTheme {
+  if (nextPalette === CUSTOM_PALETTE) {
+    return customPaletteMode(nextCustom);
+  }
+  const locked = lockedPaletteMode(nextPalette);
+  if (locked !== null) {
+    return locked;
+  }
+
+  return nextTheme === "system" ? getSystemTheme() : nextTheme;
+}
+
+function writeCustomStylesheet(input: CustomPaletteInput): string {
+  const css = renderCustomThemeSheet(input);
+  let style = document.querySelector(`#${CUSTOM_STYLE_ID}`);
+  if (style === null) {
+    style = document.createElement("style");
+    style.id = CUSTOM_STYLE_ID;
+    document.head.append(style);
+  }
+  if (style.textContent !== css) {
+    style.textContent = css;
+  }
+  return css;
+}
+
+function removeCustomStylesheet() {
+  document.querySelector(`#${CUSTOM_STYLE_ID}`)?.remove();
+}
+
 function disableTransitionsTemporarily() {
   const style = document.createElement("style");
   style.append(
@@ -70,6 +128,17 @@ function disableTransitionsTemporarily() {
   };
 }
 
+function themeSignature(
+  nextPalette: PaletteChoice,
+  nextResolved: ResolvedTheme,
+  nextCustom: CustomPaletteInput
+): string {
+  if (nextPalette !== CUSTOM_PALETTE) {
+    return `${nextPalette}:${nextResolved}`;
+  }
+  return `${nextPalette}:${nextResolved}:${nextCustom.background}:${nextCustom.accent}:${nextCustom.contrast}`;
+}
+
 export function ThemeProvider({
   children,
   defaultTheme = "system",
@@ -86,34 +155,74 @@ export function ThemeProvider({
     return defaultTheme;
   });
 
-  // 解析后的深浅色就是写在 `html` 上的那一个；消费方不必再去读 DOM。
-  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() => {
-    const storedTheme = localStorage.getItem(storageKey);
-    const initialTheme = isTheme(storedTheme) ? storedTheme : defaultTheme;
+  const [palette, setPaletteState] = useState<PaletteChoice>(() => {
+    const storedPalette = localStorage.getItem(LOCAL_STORAGE_KEYS.PALETTE);
 
-    return initialTheme === "system" ? getSystemTheme() : initialTheme;
+    return isPaletteChoice(storedPalette) ? storedPalette : SHIPPING_PALETTE;
   });
 
-  const setTheme = useCallback(
-    (nextTheme: Theme) => {
-      localStorage.setItem(storageKey, nextTheme);
-      setThemeState(nextTheme);
-    },
-    [storageKey]
+  const [customPalette, setCustomPaletteState] = useState<CustomPaletteInput>(
+    () => {
+      const storedCustom = parseCustomPalette(
+        localStorage.getItem(LOCAL_STORAGE_KEYS.CUSTOM_PALETTE)
+      );
+      if (storedCustom !== null) {
+        return storedCustom;
+      }
+      const storedTheme = localStorage.getItem(storageKey);
+      const initialTheme = isTheme(storedTheme) ? storedTheme : defaultTheme;
+      const initialMode =
+        initialTheme === "system" ? getSystemTheme() : initialTheme;
+      return customPaletteDefaults(initialMode);
+    }
   );
 
-  const applyTheme = useCallback(
-    (nextTheme: Theme) => {
-      const root = document.documentElement;
-      const nextResolvedTheme =
-        nextTheme === "system" ? getSystemTheme() : nextTheme;
-      const restoreTransitions = disableTransitionOnChange
-        ? disableTransitionsTemporarily()
-        : null;
+  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() =>
+    resolveMode(palette, theme, customPalette)
+  );
 
-      root.classList.remove("light", "dark");
-      root.classList.add(nextResolvedTheme);
-      setResolvedTheme(nextResolvedTheme);
+  const lastAppliedRef = useRef<string | null>(null);
+
+  const applyDocumentTheme = useCallback(
+    (
+      nextPalette: PaletteChoice,
+      nextTheme: Theme,
+      nextCustom: CustomPaletteInput,
+      suppressTransitions: boolean
+    ) => {
+      const nextResolved = resolveMode(nextPalette, nextTheme, nextCustom);
+      const signature = themeSignature(nextPalette, nextResolved, nextCustom);
+      if (lastAppliedRef.current === signature) {
+        return;
+      }
+      lastAppliedRef.current = signature;
+
+      const restoreTransitions =
+        suppressTransitions && disableTransitionOnChange
+          ? disableTransitionsTemporarily()
+          : null;
+      const root = document.documentElement;
+
+      // Clear by prefix so a removed palette name cannot leave a stale class behind.
+      const stale = root.className
+        .split(" ")
+        .filter((name) => name.startsWith(PALETTE_CLASS_PREFIX));
+      root.classList.remove(...stale, "light", "dark");
+
+      const nextClass = paletteChoiceClass(nextPalette);
+      if (nextClass !== null) {
+        root.classList.add(nextClass);
+      }
+      root.classList.add(nextResolved);
+
+      if (nextPalette === CUSTOM_PALETTE) {
+        const css = writeCustomStylesheet(nextCustom);
+        localStorage.setItem(LOCAL_STORAGE_KEYS.CUSTOM_PALETTE_CSS, css);
+      } else {
+        removeCustomStylesheet();
+      }
+
+      setResolvedTheme(nextResolved);
 
       if (restoreTransitions) {
         restoreTransitions();
@@ -122,16 +231,84 @@ export function ThemeProvider({
     [disableTransitionOnChange]
   );
 
-  useEffect(() => {
-    applyTheme(theme);
+  const setPalette = useCallback(
+    (nextPalette: PaletteChoice) => {
+      let effectiveCustom = customPalette;
+      if (nextPalette === CUSTOM_PALETTE) {
+        const storedCustom = parseCustomPalette(
+          localStorage.getItem(LOCAL_STORAGE_KEYS.CUSTOM_PALETTE)
+        );
+        if (storedCustom === null) {
+          effectiveCustom = customPaletteDefaults(
+            resolveMode(palette, theme, customPalette)
+          );
+          localStorage.setItem(
+            LOCAL_STORAGE_KEYS.CUSTOM_PALETTE,
+            serializeCustomPalette(effectiveCustom)
+          );
+          setCustomPaletteState(effectiveCustom);
+        } else {
+          effectiveCustom = storedCustom;
+        }
+      }
 
-    if (theme !== "system") {
+      // Apply before painting and before the state update so mode/palette switch atomically.
+      applyDocumentTheme(nextPalette, theme, effectiveCustom, true);
+      localStorage.setItem(LOCAL_STORAGE_KEYS.PALETTE, nextPalette);
+      setPaletteState(nextPalette);
+    },
+    [applyDocumentTheme, customPalette, palette, theme]
+  );
+
+  const setTheme = useCallback(
+    (nextTheme: Theme) => {
+      localStorage.setItem(storageKey, nextTheme);
+      if (lockedPaletteMode(palette) === null && palette !== CUSTOM_PALETTE) {
+        applyDocumentTheme(palette, nextTheme, customPalette, true);
+      }
+      setThemeState(nextTheme);
+    },
+    [applyDocumentTheme, customPalette, palette, storageKey]
+  );
+
+  const setCustomPalette = useCallback(
+    (nextInput: CustomPaletteInput) => {
+      const next = normalizeCustomPalette(nextInput, customPalette);
+      const modeFlipped =
+        customPaletteMode(next) !== customPaletteMode(customPalette);
+
+      localStorage.setItem(
+        LOCAL_STORAGE_KEYS.CUSTOM_PALETTE,
+        serializeCustomPalette(next)
+      );
+      if (palette === CUSTOM_PALETTE) {
+        applyDocumentTheme(CUSTOM_PALETTE, theme, next, modeFlipped);
+      }
+      setCustomPaletteState(next);
+    },
+    [applyDocumentTheme, customPalette, palette, theme]
+  );
+
+  const resetCustomPalette = useCallback(() => {
+    setCustomPalette(customPaletteDefaults(customPaletteMode(customPalette)));
+  }, [customPalette, setCustomPalette]);
+
+  useEffect(() => {
+    applyDocumentTheme(palette, theme, customPalette, false);
+
+    if (
+      palette === CUSTOM_PALETTE ||
+      lockedPaletteMode(palette) !== null ||
+      theme !== "system"
+    ) {
       return;
     }
 
     const mediaQuery = window.matchMedia(COLOR_SCHEME_QUERY);
     const handleChange = () => {
-      applyTheme("system");
+      // Force re-application when OS color scheme flips while theme is "system".
+      lastAppliedRef.current = null;
+      applyDocumentTheme(palette, "system", customPalette, true);
     };
 
     mediaQuery.addEventListener("change", handleChange);
@@ -140,47 +317,7 @@ export function ThemeProvider({
     return () => {
       mediaQuery.removeEventListener("change", handleChange);
     };
-  }, [theme, applyTheme]);
-
-  // useEffect(() => {
-  //   const handleKeyDown = (event: KeyboardEvent) => {
-  //     if (event.repeat) {
-  //       return;
-  //     }
-
-  //     if (event.metaKey || event.ctrlKey || event.altKey) {
-  //       return;
-  //     }
-
-  //     if (isEditableTarget(event.target)) {
-  //       return;
-  //     }
-
-  //     if (event.key.toLowerCase() !== "d") {
-  //       return;
-  //     }
-
-  //     setThemeState((currentTheme) => {
-  //       let nextTheme: Theme;
-  //       if (currentTheme === "dark") {
-  //         nextTheme = "light";
-  //       } else if (currentTheme === "light") {
-  //         nextTheme = "dark";
-  //       } else {
-  //         nextTheme = getSystemTheme() === "dark" ? "light" : "dark";
-  //       }
-
-  //       localStorage.setItem(storageKey, nextTheme);
-  //       return nextTheme;
-  //     });
-  //   };
-
-  //   window.addEventListener("keydown", handleKeyDown);
-
-  //   return () => {
-  //     window.removeEventListener("keydown", handleKeyDown);
-  //   };
-  // }, [storageKey]);
+  }, [applyDocumentTheme, customPalette, palette, theme]);
 
   useEffect(() => {
     const handleStorageChange = (event: StorageEvent) => {
@@ -188,16 +325,24 @@ export function ThemeProvider({
         return;
       }
 
-      if (event.key !== storageKey) {
+      if (event.key === storageKey) {
+        setThemeState(isTheme(event.newValue) ? event.newValue : defaultTheme);
         return;
       }
 
-      if (isTheme(event.newValue)) {
-        setThemeState(event.newValue);
+      if (event.key === LOCAL_STORAGE_KEYS.PALETTE) {
+        setPaletteState(
+          isPaletteChoice(event.newValue) ? event.newValue : SHIPPING_PALETTE
+        );
         return;
       }
 
-      setThemeState(defaultTheme);
+      if (event.key === LOCAL_STORAGE_KEYS.CUSTOM_PALETTE) {
+        const nextCustom = parseCustomPalette(event.newValue);
+        if (nextCustom !== null) {
+          setCustomPaletteState(nextCustom);
+        }
+      }
     };
 
     window.addEventListener("storage", handleStorageChange);
@@ -207,14 +352,32 @@ export function ThemeProvider({
     };
   }, [defaultTheme, storageKey]);
 
+  const palettes = useMemo(() => paletteChoiceNames(), []);
+
   const value = useMemo(
     () => ({
+      customPalette,
+      palette,
+      palettes,
+      resetCustomPalette,
       resolvedTheme,
+      setCustomPalette,
+      setPalette,
       setTheme,
-      themes: THEME_VALUES,
       theme,
+      themes: THEME_VALUES,
     }),
-    [resolvedTheme, theme, setTheme]
+    [
+      customPalette,
+      palette,
+      palettes,
+      resetCustomPalette,
+      resolvedTheme,
+      setCustomPalette,
+      setPalette,
+      setTheme,
+      theme,
+    ]
   );
 
   return (
@@ -223,6 +386,8 @@ export function ThemeProvider({
     </ThemeProviderContext.Provider>
   );
 }
+
+export const useOptionalTheme = () => useContext(ThemeProviderContext);
 
 export const useTheme = () => {
   const context = useContext(ThemeProviderContext);

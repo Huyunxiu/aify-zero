@@ -1030,7 +1030,7 @@ const CompactSlider = forwardRef<HTMLDivElement, SliderEngineProps>(
               {!hideFill && (
                 <motion.div
                   className={cn(
-                    "absolute h-full bg-selected/50 dark:bg-accent/40",
+                    "absolute h-full bg-foreground/12",
                     fillClassName
                   )}
                   style={{
@@ -1059,7 +1059,7 @@ const CompactSlider = forwardRef<HTMLDivElement, SliderEngineProps>(
                       ? "0 9999px 9999px 0"
                       : "9999px 0 0 9999px",
                   backgroundColor:
-                    "color-mix(in srgb, var(--color-accent) 40%, transparent)",
+                    "color-mix(in srgb, var(--foreground) 12%, transparent)",
                 }}
               />
             </motion.div>
@@ -1578,7 +1578,7 @@ const ComfortableSlider = forwardRef<HTMLDivElement, SliderComfortableProps>(
               left: hoverPreview ? hoverPreview.left : 0,
               width: hoverPreview ? hoverPreview.width : 0,
               backgroundColor:
-                "color-mix(in srgb, var(--color-accent) 40%, transparent)",
+                "color-mix(in srgb, var(--foreground) 12%, transparent)",
             }}
           />
 

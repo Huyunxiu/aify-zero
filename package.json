@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "ready": "vp run db#db:check && vp run check:docs && vp check && vp test && vp run -r build",
+    "ready": "vp run db#db:check && vp run check:docs && vp run theme:check && vp check && vp test && vp run -r build",
     "dev": "vp run --filter @workspace/server-app --filter web --parallel dev",
     "dev:server": "vp run @workspace/server-app#dev",
     "dev:api": "vp run @workspace/server-app#dev",
@@ -24,6 +24,8 @@
     "package:server": "vp run @workspace/server-app#package",
     "check:docs": "tsx scripts/check-doc-pairs.ts",
     "check:comments": "tsx scripts/check-comment-language.ts",
+    "theme": "tsx scripts/generate-theme.ts",
+    "theme:check": "tsx scripts/generate-theme.ts --check",
     "icons": "tsx scripts/generate-icons.ts",
     "skills:install": "npx --yes skills@1.9.0 install --frozen-lockfile --agent universal",
     "prepare": "vp config"

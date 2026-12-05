@@ -156,5 +156,7 @@ Set `DATABASE_URL` to target another database.
 - [Sandbox](packages/sandbox/README.md): where tools run and what they write.
 - [Fake provider](docs/testing/fake-provider.md): provider scenarios and
   recordings.
+- [Design](DESIGN.md): the interface vocabulary, the decisions already made, and the
+  patterns it rejects.
 - [ADRs](docs/adr): why the system works this way.
 - [Glossaries](GLOSSARY-MAP.md): the terms each package uses.

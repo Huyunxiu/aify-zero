@@ -116,9 +116,7 @@ export const StepFrame = ({
   <div className="relative flex flex-col overflow-hidden rounded-[calc(var(--radius-xl)-2px)]">
     {title === undefined ? null : (
       <div className="mb-2 flex h-10 shrink-0 items-center gap-2.5 rounded-lg bg-muted px-3">
-        <div className="font-medium text-sm text-accent-foreground">
-          {title}
-        </div>
+        <div className="font-medium text-sm text-foreground">{title}</div>
       </div>
     )}
     {children}

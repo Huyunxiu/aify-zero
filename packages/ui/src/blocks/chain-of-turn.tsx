@@ -242,14 +242,14 @@ export const AgentActivityApproval = ({
         )}
       >
         <div
-          className={cn("font-medium text-sm text-accent-foreground p-3", {
+          className={cn("font-medium text-sm text-foreground p-3", {
             "pb-0": description,
           })}
         >
           {title || "Do you want proceed?"}
         </div>
         {description && (
-          <div className="mt-1.5 text-sm leading-relaxed text-ink-2 p-3 pt-0">
+          <div className="mt-1.5 text-sm leading-relaxed text-muted-foreground p-3 pt-0">
             <div className="whitespace-pre">{description}</div>
           </div>
         )}
@@ -486,11 +486,11 @@ const AgentStepStatusIcon = ({ status }: { status: AgentStepStatus }) => {
   }
 
   if (status === "denied") {
-    return <CircleXIcon className="size-3.5 text-warning-foreground" />;
+    return <CircleXIcon className="size-3.5 text-warning" />;
   }
 
   if (status === "failed") {
-    return <CircleXIcon className="size-3.5 text-destructive-foreground" />;
+    return <CircleXIcon className="size-3.5 text-destructive" />;
   }
 
   // A step that was stopped is not a step that went wrong, so it gets the quiet
@@ -502,13 +502,11 @@ const AgentStepStatusIcon = ({ status }: { status: AgentStepStatus }) => {
   }
 
   if (status === "approval") {
-    return (
-      <ShieldQuestionIcon className="size-3.5 shrink-0 text-warning-foreground" />
-    );
+    return <ShieldQuestionIcon className="size-3.5 shrink-0 text-warning" />;
   }
 
   if (status === "complete") {
-    return <CircleCheckIcon className="size-3.5 text-success-foreground" />;
+    return <CircleCheckIcon className="size-3.5 text-success" />;
   }
 
   // Not reachable through the type, which names all six states. It keeps the
@@ -598,7 +596,7 @@ export const AgentStepButton = ({
     className={cn(
       "-mx-1.5 flex w-[calc(100%+0.75rem)] flex-col gap-2 rounded-md px-1.5 text-left text-sm outline-none",
       "fade-in-0 slide-in-from-top-2 animate-in",
-      selected ? "bg-muted" : "hover:bg-muted",
+      selected ? "bg-muted" : "hover:bg-accent",
       className
     )}
     {...props}

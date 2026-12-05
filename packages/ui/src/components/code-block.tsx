@@ -59,7 +59,7 @@ function CodeBlockTitle({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="code-block-title"
       className={cn(
-        "min-w-0 truncate font-mono text-[11px] tracking-[0.12em] text-accent-foreground uppercase group-data-[variant=destructive]/code-block:text-destructive",
+        "min-w-0 truncate font-mono text-[11px] tracking-[0.12em] text-muted-foreground uppercase group-data-[variant=destructive]/code-block:text-destructive",
         className
       )}
       {...props}

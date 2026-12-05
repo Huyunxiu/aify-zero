@@ -50,13 +50,22 @@ function SettingGroupDescription({
   );
 }
 
+/**
+ * A group of settings rows, drawn on a card.
+ *
+ * The surface is `--card`, not ramp step 0. The ramp inverts between modes: `neutral-0` is
+ * white in light and pure black in dark, so a card on it sits below the page in dark, and
+ * the controls drawn on it vanish -- the select fills itself with `dark:bg-input/30` and
+ * `shadow-xs` draws a white ring, and neither shows on black. `--card` is the rung the
+ * recipe gives a card: white in light, two steps above the page in dark, below the controls.
+ */
 function SettingGroup({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       role="list"
       data-slot="item-group"
       className={cn(
-        "group/item-group flex w-full flex-col rounded-lg bg-neutral-0 shadow-xs",
+        "group/item-group flex w-full flex-col rounded-lg bg-card shadow-xs",
         className
       )}
       {...props}
@@ -91,7 +100,7 @@ function SettingSeparator({
 
 const itemVariants = cva(
   cn(
-    "group/item flex w-full flex-wrap items-center border text-sm transition-colors duration-100 outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 [a]:transition-colors [a]:hover:bg-muted",
+    "group/item flex w-full flex-wrap items-center border text-sm transition-colors duration-100 outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 [a]:transition-colors [a]:hover:bg-accent",
     // 悬停底色贴到分组上下边框时，跟着分组自己的圆角走，不让直角顶穿卡片的圆角。
     "[a]:hover:first:rounded-t-[inherit] [a]:hover:last:rounded-b-[inherit]",
     // 悬停行下方的分隔线由这一行让位。CSS 选不到前面的兄弟，所以只能由被悬停

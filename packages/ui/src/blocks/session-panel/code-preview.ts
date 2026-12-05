@@ -5,6 +5,8 @@
  * 主题、底色和滚动方式必须一致，否则切标签页时背景和高亮会跳。
  */
 import type { CodeViewReactOptions } from "@pierre/diffs/react";
+import type { PaletteChoice } from "@workspace/ui/theme";
+import { paletteSyntaxThemes, SHIPPING_PALETTE } from "@workspace/ui/theme";
 
 /** 内容区自己滚动，撑满面板剩下的高度。 */
 export const CODE_VIEW_STYLE = { height: "100%", overflow: "auto" } as const;
@@ -26,21 +28,23 @@ export function diffLayoutOf(stored: string | null): DiffLayout {
 }
 
 /**
- * 两个视图共用的代码视图选项。
+ * Shared options for file and diff code previews.
  *
- * 上方已经画出路径，这里不再重复一条文件头；内容区跟面板同底色，主题的底色
- * 只服务高亮，不要盖住工作区的背景。
- *
- * @param isDark - `html` 上是否有 `dark` 类。
- * @param layout - 差异怎么排；文件没有差异，用不上这个。
- * @returns 传给 `CodeView` 的选项。
+ * Keeps the background transparent so syntax tokens follow the active surface while
+ * drawing the palette's matching syntax theme.
  */
-export function codeViewOptions(
-  isDark: boolean,
-  layout: DiffLayout = DEFAULT_DIFF_LAYOUT
-): CodeViewReactOptions<undefined, undefined> {
+export function codeViewOptions({
+  isDark,
+  layout = DEFAULT_DIFF_LAYOUT,
+  palette = SHIPPING_PALETTE,
+}: {
+  readonly isDark: boolean;
+  readonly layout?: DiffLayout;
+  readonly palette?: PaletteChoice;
+}): CodeViewReactOptions<undefined, undefined> {
+  const syntax = paletteSyntaxThemes(palette);
   return {
-    theme: { dark: "pierre-dark", light: "pierre-light" },
+    theme: { dark: syntax.dark.diff, light: syntax.light.diff },
     themeType: isDark ? "dark" : "light",
     diffStyle: layout,
     overflow: "wrap",

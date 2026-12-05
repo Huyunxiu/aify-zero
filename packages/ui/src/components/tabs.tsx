@@ -118,23 +118,23 @@ function TabStripTrigger({
       nativeButton={false}
       render={<div />}
       className={cn(
-        "group/tab relative isolate flex h-7 max-w-[200px] shrink-0 cursor-pointer select-none items-center overflow-hidden rounded-sm text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground data-active:bg-accent data-active:text-foreground focus-visible:outline-1 focus-visible:outline-ring",
+        "group/tab relative isolate flex h-7 max-w-[200px] shrink-0 cursor-pointer select-none items-center overflow-hidden rounded-sm text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground data-active:bg-accent data-active:text-accent-foreground focus-visible:outline-1 focus-visible:outline-ring",
         className
       )}
       {...props}
     >
-      <span className="relative z-0 flex h-full min-w-0 flex-1 items-center gap-1.5 pr-3 pl-2">
+      <span
+        className={cn(
+          "relative z-0 flex h-full min-w-0 flex-1 items-center gap-1.5 pr-3 pl-2",
+          onClose !== undefined &&
+            "group-hover/tab:[mask-image:linear-gradient(to_left,transparent_0,transparent_1.5rem,#000_3rem)]"
+        )}
+      >
         {icon}
         <span className="min-w-0 truncate">{children}</span>
       </span>
       {onClose === undefined ? null : (
-        <>
-          {/* 遮罩把标题尾部压进底色：关闭按钮悬在上面，标题就淡出去了。 */}
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-y-0 right-0 z-10 w-12 bg-linear-to-l from-accent via-accent to-transparent opacity-0 transition-opacity group-hover/tab:opacity-100"
-          />
-          <button
+        <button
             aria-label={label}
             className="absolute top-1/2 right-1 z-20 flex size-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-sm bg-foreground/10 text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus:opacity-100 group-hover/tab:opacity-100"
             onClick={(event) => {
@@ -148,7 +148,6 @@ function TabStripTrigger({
           >
             <XIcon className="size-3" />
           </button>
-        </>
       )}
     </TabsPrimitive.Tab>
   )

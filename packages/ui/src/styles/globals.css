@@ -2,6 +2,7 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
+@import "./theme.generated.css";
 
 @custom-variant dark (&:is(.dark *));
 @source "../../../../apps/**/*.{ts,tsx}";
@@ -45,6 +46,7 @@
   --color-card: var(--card);
   --color-foreground: var(--foreground);
   --color-background: var(--background);
+  --color-extreme: var(--extreme);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -110,6 +112,7 @@
   --color-neutral-80: var(--neutral-80);
   --color-neutral-90: var(--neutral-90);
   --color-neutral-95: var(--neutral-95);
+  --color-neutral-100: var(--neutral-100);
 
   --color-warning: var(--warning);
   --color-warning-foreground: var(--warning-foreground);
@@ -124,29 +127,6 @@
     cubic-bezier(0.5, 1, 0.89, 1);
   --color-destructive-foreground: var(--destructive-foreground);
 
-  --shadow-color: rgb(0 0 0 / 0.06);
-  --shadow-2xs: 0 0 0 1px var(--shadow-color);
-  --shadow-xs:
-    0 0 0 1px var(--shadow-color), 0 1px 1px -0.5px var(--shadow-color);
-  --shadow-sm:
-    0 0 0 1px var(--shadow-color), 0 1px 1px -0.5px var(--shadow-color),
-    0 3px 3px -1.5px var(--shadow-color);
-  --shadow-md:
-    0 0 0 1px var(--shadow-color), 0 1px 1px -0.5px var(--shadow-color),
-    0 3px 3px -1.5px var(--shadow-color), 0 6px 6px -3px var(--shadow-color);
-  --shadow-lg:
-    0 0 0 1px var(--shadow-color), 0 1px 1px -0.5px var(--shadow-color),
-    0 3px 3px -1.5px var(--shadow-color), 0 6px 6px -3px var(--shadow-color),
-    0 12px 12px -6px var(--shadow-color);
-  --shadow-xl:
-    0 0 0 1px var(--shadow-color), 0 1px 1px -0.5px var(--shadow-color),
-    0 3px 3px -1.5px var(--shadow-color), 0 6px 6px -3px var(--shadow-color),
-    0 12px 12px -6px var(--shadow-color), 0 24px 24px -12px var(--shadow-color);
-  --shadow-2xl:
-    0 0 0 1px var(--shadow-color), 0 1px 1px -0.5px var(--shadow-color),
-    0 3px 3px -1.5px var(--shadow-color), 0 6px 6px -3px var(--shadow-color),
-    0 12px 12px -6px var(--shadow-color), 0 24px 24px -12px var(--shadow-color),
-    0 48px 48px -24px var(--shadow-color);
   --color-success-foreground: var(--success-foreground);
   --color-success: var(--success);
   --color-info-foreground: var(--info-foreground);
@@ -215,300 +195,20 @@
     }
   }
 }
-
-:root {
-  --extreme: oklch(1 0 0);
-  --background: oklch(0.9823 0.0013 282.73);
-  --foreground: oklch(0.2223 0 0);
-
-  --neutral-0: var(--extreme);
-  --neutral-1: color-mix(in oklch, var(--background) 10%, var(--extreme) 90%);
-  --neutral-2: color-mix(in oklch, var(--background) 11%, var(--extreme) 89%);
-  --neutral-3: color-mix(in oklch, var(--background) 22%, var(--extreme) 78%);
-  --neutral-4: color-mix(in oklch, var(--background) 33%, var(--extreme) 67%);
-  --neutral-5: color-mix(in oklch, var(--background) 44%, var(--extreme) 56%);
-  --neutral-6: color-mix(in oklch, var(--background) 55%, var(--extreme) 45%);
-  --neutral-7: color-mix(in oklch, var(--background) 66%, var(--extreme) 34%);
-  --neutral-8: color-mix(in oklch, var(--background) 77%, var(--extreme) 23%);
-  --neutral-9: color-mix(in oklch, var(--background) 88%, var(--extreme) 12%);
-  --neutral-10: var(--background); /* 固定为背景色 */
-  --neutral-11: color-mix(
-    in oklch,
-    var(--foreground) 1.1%,
-    var(--background) 98.9%
-  );
-  --neutral-12: color-mix(
-    in oklch,
-    var(--foreground) 2.2%,
-    var(--background) 97.8%
-  );
-  --neutral-13: color-mix(
-    in oklch,
-    var(--foreground) 3.3%,
-    var(--background) 96.7%
-  );
-  --neutral-14: color-mix(
-    in oklch,
-    var(--foreground) 4.4%,
-    var(--background) 95.6%
-  );
-  --neutral-15: color-mix(
-    in oklch,
-    var(--foreground) 5.5%,
-    var(--background) 94.5%
-  );
-  --neutral-16: color-mix(
-    in oklch,
-    var(--foreground) 6.6%,
-    var(--background) 93.4%
-  );
-  --neutral-17: color-mix(
-    in oklch,
-    var(--foreground) 7.7%,
-    var(--background) 92.3%
-  );
-  --neutral-18: color-mix(
-    in oklch,
-    var(--foreground) 8.8%,
-    var(--background) 91.2%
-  );
-  --neutral-19: color-mix(
-    in oklch,
-    var(--foreground) 9.9%,
-    var(--background) 90.1%
-  );
-  --neutral-20: color-mix(
-    in oklch,
-    var(--foreground) 11%,
-    var(--background) 89%
-  );
-  --neutral-30: color-mix(
-    in oklch,
-    var(--foreground) 22%,
-    var(--background) 78%
-  );
-  --neutral-40: color-mix(
-    in oklch,
-    var(--foreground) 33%,
-    var(--background) 67%
-  );
-  --neutral-50: color-mix(
-    in oklch,
-    var(--foreground) 44%,
-    var(--background) 56%
-  );
-  --neutral-60: color-mix(
-    in oklch,
-    var(--foreground) 55%,
-    var(--background) 45%
-  );
-  --neutral-70: color-mix(
-    in oklch,
-    var(--foreground) 66%,
-    var(--background) 34%
-  );
-  --neutral-80: color-mix(
-    in oklch,
-    var(--foreground) 77%,
-    var(--background) 23%
-  );
-  --neutral-90: color-mix(
-    in oklch,
-    var(--foreground) 88%,
-    var(--background) 12%
-  );
-  --neutral-95: color-mix(
-    in oklch,
-    var(--foreground) 93.5%,
-    var(--background) 6.5%
-  );
-  --neutral-100: var(--foreground); /* 终点为前景色 */
-
-  --card: var(--neutral-10);
-  --card-foreground: var(--neutral-95);
-  --popover: var(--neutral-10);
-  --popover-foreground: var(--neutral-95);
-  --primary: oklch(0.488 0.243 264.376);
-  --primary-foreground: var(--neutral-10);
-  --secondary: var(--neutral-14);
-  --secondary-foreground: var(--neutral-90);
-  --muted: var(--neutral-14);
-  --muted-foreground: var(--neutral-70);
-  --accent: var(--neutral-14);
-  --accent-foreground: var(--neutral-80);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: var(--neutral-18);
-  --input: var(--neutral-18);
-  --ring: var(--neutral-40);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --radius: 0.625rem;
-  --sidebar: var(--neutral-12);
-  --sidebar-foreground: var(--neutral-95);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: var(--neutral-10);
-  --sidebar-accent: var(--neutral-16);
-  --sidebar-accent-foreground: var(--neutral-95);
-  --sidebar-border: var(--neutral-18);
-  --sidebar-ring: var(--neutral-40);
-
-  --destructive-foreground: var(--color-red-700);
-  --warning: var(--color-amber-500);
-  --warning-foreground: var(--color-amber-700);
-  --info: var(--color-blue-500);
-  --info-foreground: var(--color-blue-700);
-  --success: var(--color-emerald-500);
-  --success-foreground: var(--color-emerald-700);
+/* The shadow names stay where shadcn expects them; their values are per mode, so they
+   point at a variable the generated stylesheet fills in for :root and .dark. */
+@theme {
+  --shadow-2xs: var(--elevation-2xs);
+  --shadow-xs: var(--elevation-xs);
+  --shadow-sm: var(--elevation-sm);
+  --shadow-md: var(--elevation-md);
+  --shadow-lg: var(--elevation-lg);
+  --shadow-xl: var(--elevation-xl);
+  --shadow-2xl: var(--elevation-2xl);
 }
 
-.dark {
-  --extreme: oklch(0 0 0);
-  --background: oklch(0.2438 0.0059 271.17);
-  --foreground: oklch(1 0 0);
-
-  --neutral-0: var(--extreme);
-  --neutral-1: color-mix(in oklch, var(--background) 10%, var(--extreme) 90%);
-  --neutral-2: color-mix(in oklch, var(--background) 11%, var(--extreme) 89%);
-  --neutral-3: color-mix(in oklch, var(--background) 22%, var(--extreme) 78%);
-  --neutral-4: color-mix(in oklch, var(--background) 33%, var(--extreme) 67%);
-  --neutral-5: color-mix(in oklch, var(--background) 44%, var(--extreme) 56%);
-  --neutral-6: color-mix(in oklch, var(--background) 55%, var(--extreme) 45%);
-  --neutral-7: color-mix(in oklch, var(--background) 66%, var(--extreme) 34%);
-  --neutral-8: color-mix(in oklch, var(--background) 77%, var(--extreme) 23%);
-  --neutral-9: color-mix(in oklch, var(--background) 88%, var(--extreme) 12%);
-  --neutral-10: var(--background); /* 固定为背景色 */
-  --neutral-11: color-mix(
-    in oklch,
-    var(--foreground) 1.1%,
-    var(--background) 98.9%
-  );
-  --neutral-12: color-mix(
-    in oklch,
-    var(--foreground) 2.2%,
-    var(--background) 97.8%
-  );
-  --neutral-13: color-mix(
-    in oklch,
-    var(--foreground) 3.3%,
-    var(--background) 96.7%
-  );
-  --neutral-14: color-mix(
-    in oklch,
-    var(--foreground) 4.4%,
-    var(--background) 95.6%
-  );
-  --neutral-15: color-mix(
-    in oklch,
-    var(--foreground) 5.5%,
-    var(--background) 94.5%
-  );
-  --neutral-16: color-mix(
-    in oklch,
-    var(--foreground) 6.6%,
-    var(--background) 93.4%
-  );
-  --neutral-17: color-mix(
-    in oklch,
-    var(--foreground) 7.7%,
-    var(--background) 92.3%
-  );
-  --neutral-18: color-mix(
-    in oklch,
-    var(--foreground) 8.8%,
-    var(--background) 91.2%
-  );
-  --neutral-19: color-mix(
-    in oklch,
-    var(--foreground) 9.9%,
-    var(--background) 90.1%
-  );
-  --neutral-20: color-mix(
-    in oklch,
-    var(--foreground) 11%,
-    var(--background) 89%
-  );
-  --neutral-30: color-mix(
-    in oklch,
-    var(--foreground) 22%,
-    var(--background) 78%
-  );
-  --neutral-40: color-mix(
-    in oklch,
-    var(--foreground) 33%,
-    var(--background) 67%
-  );
-  --neutral-50: color-mix(
-    in oklch,
-    var(--foreground) 44%,
-    var(--background) 56%
-  );
-  --neutral-60: color-mix(
-    in oklch,
-    var(--foreground) 55%,
-    var(--background) 45%
-  );
-  --neutral-70: color-mix(
-    in oklch,
-    var(--foreground) 66%,
-    var(--background) 34%
-  );
-  --neutral-80: color-mix(
-    in oklch,
-    var(--foreground) 77%,
-    var(--background) 23%
-  );
-  --neutral-90: color-mix(
-    in oklch,
-    var(--foreground) 88%,
-    var(--background) 12%
-  );
-  --neutral-95: color-mix(
-    in oklch,
-    var(--foreground) 93.5%,
-    var(--background) 6.5%
-  );
-  --neutral-100: var(--foreground); /* 终点为前景色 */
-
-  --card: var(--neutral-10);
-  --card-foreground: var(--neutral-95);
-  --popover: var(--neutral-10);
-  --popover-foreground: var(--neutral-95);
-  --primary: oklch(0.488 0.243 264.376);
-  --primary-foreground: var(--neutral-95);
-  --secondary: var(--neutral-14);
-  --secondary-foreground: var(--neutral-90);
-  --muted: var(--neutral-14);
-  --muted-foreground: var(--neutral-70);
-  --accent: var(--neutral-14);
-  --accent-foreground: var(--neutral-80);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: var(--neutral-18);
-  --input: var(--neutral-18);
-  --ring: var(--neutral-40);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: var(--neutral-9);
-  --sidebar-foreground: var(--neutral-95);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: var(--neutral-10);
-  --sidebar-accent: var(--neutral-16);
-  --sidebar-accent-foreground: var(--neutral-95);
-  --sidebar-border: var(--neutral-18);
-  --sidebar-ring: var(--neutral-40);
-
-  --destructive-foreground: var(--color-red-400);
-  --warning: var(--color-amber-500);
-  --warning-foreground: var(--color-amber-400);
-  --info: var(--color-blue-500);
-  --info-foreground: var(--color-blue-400);
-  --success: var(--color-emerald-500);
-  --success-foreground: var(--color-emerald-400);
+:root {
+  --radius: 0.625rem;
 }
 
 /* shadcn ships one scroll-fade utility per axis. A table capped in height

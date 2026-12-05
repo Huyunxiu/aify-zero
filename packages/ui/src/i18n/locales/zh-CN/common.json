@@ -38,7 +38,23 @@
         "description": "更改应用程序主题",
         "light": "浅色",
         "dark": "深色",
-        "system": "跟随系统"
+        "system": "跟随系统",
+        "customNote": "由自定义背景色的明暗决定。",
+        "lockedModeNote": "{{palette}} 仅提供{{mode}}模式。"
+      },
+      "palette": {
+        "title": "配色",
+        "description": "主题取色的那一套色板",
+        "system": "系统",
+        "catppuccin": "Catppuccin",
+        "dracula": "Dracula",
+        "custom": "自定义"
+      },
+      "custom": {
+        "background": "背景色",
+        "accent": "强调色",
+        "contrast": "对比度",
+        "reset": "重置"
       }
     },
     "provider": {
