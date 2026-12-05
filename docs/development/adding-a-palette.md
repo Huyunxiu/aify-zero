@@ -1,9 +1,8 @@
 # Add a palette
 
 A palette is the ramps a theme draws from. The recipe is shared, so one palette gives two
-themes, one for each mode. The split is
-[ADR-0054](../adr/0054-a-palette-and-a-recipe-stay-apart.md); how a palette reaches the
-page is [ADR-0055](../adr/0055-a-palette-is-a-class.md).
+themes, one for each mode. The pipeline — how palette and recipe split, and how a palette
+reaches the page — is [ADR-0052](../adr/0052-generated-theme-pipeline.md).
 
 ## 1. Write the spec
 
@@ -41,13 +40,13 @@ authored spacing. The neutral ramp, the semantic colors, the borders, and the de
 come from the recipe.
 
 A palette that publishes its own steps does not generate them. It passes the values in
-`overrides`, one list per mode, and the recipe supplies only the depth: see
-`packages/ui/src/theme/themes/paper.ts`. The optional `shadowIntensity` lowers the shadow
-ladder when the palette draws nearly invisible shadows.
+`overrides`, one list per mode, and the recipe supplies only the depth. The optional
+`shadowIntensity` lowers the shadow ladder when the palette draws nearly invisible
+shadows.
 
 Both modes are required. When the author publishes one mode, derive the other in the same
-file and list it in `derivedModes`, as `paper.ts` does. The settings screen then says the
-mode is derived instead of presenting those colours as the author's.
+file and list it in `derivedModes`. The settings screen then says the mode is derived
+instead of presenting those colours as the author's.
 
 ## 2. Register it
 
@@ -63,8 +62,8 @@ without a label stops the build.
 ## 4. Regenerate the stylesheet
 
 ```sh
-npm run theme
-npm run theme:check
+vp run theme
+vp run theme:check
 ```
 
 The first writes `packages/ui/src/styles/theme.generated.css`. The second proves that the
@@ -74,8 +73,8 @@ file matches the registry. A palette costs about four kilobytes before gzip in t
 
 The registry and contract tests pick the name up without an edit. They cover the class
 prefix, the first-paint script, and the token mapping. They do not check that the palette
-looks like the author meant, because only you hold the published numbers. Add a value test
-beside `packages/ui/tests/theme-paper.test.ts` and assert one token per section.
+looks like the author meant, because only you hold the published numbers. Add a value test `packages/ui/tests/theme-<name>.test.ts` and assert one token per
+section.
 
 ## What needs no edit
 

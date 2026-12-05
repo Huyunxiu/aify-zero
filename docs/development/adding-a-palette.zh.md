@@ -1,8 +1,7 @@
 # 加一套配色
 
-配色是一套主题取色的色阶。配方是共用的，所以一套配色给出两个主题，每个模式一个。这个分工见
-[ADR-0054](../adr/0054-a-palette-and-a-recipe-stay-apart.md)；配色怎么到达页面见
-[ADR-0055](../adr/0055-a-palette-is-a-class.md)。
+配色是一套主题取色的色阶。配方是共用的，所以一套配色给出两个主题，每个模式一个。这套生成管线——包括配色与配方的分工以及配色如何到达页面——见
+[ADR-0052](../adr/0052-generated-theme-pipeline.zh.md)。
 
 ## 1. 写 spec
 
@@ -37,12 +36,11 @@ export default ayuTheme;
 `accent` 在两个模式里保持同一个色相。`contrast` 是色阶的疏密，30 是设计时的间距。中性色阶、
 语义色、边框和层次，全都来自配方。
 
-自带色阶的配色不生成色阶。它把值写进 `overrides`，每个模式一组，只向配方要层次：见
-`packages/ui/src/theme/themes/paper.ts`。可选的 `shadowIntensity` 在配色自己的阴影几乎看不见时
-压低阴影阶梯。
+自带色阶的配色不生成色阶。它把值写进 `overrides`，每个模式一组，只向配方要层次。
+可选的 `shadowIntensity` 在配色自己的阴影几乎看不见时压低阴影阶梯。
 
-两个模式都必须有。作者只发布了一个模式时，在同一个文件里推出另一个，并写进 `derivedModes`，
-`paper.ts` 就是这么做的。设置页据此说明这个模式是推导出来的，而不会把那些颜色当成作者的本意。
+两个模式都必须有。作者只发布了一个模式时，在同一个文件里推出另一个，并写进 `derivedModes`。
+设置页据此说明这个模式是推导出来的，而不会把那些颜色当成作者的本意。
 
 ## 2. 注册
 
@@ -58,8 +56,8 @@ export default ayuTheme;
 ## 4. 重新生成样式表
 
 ```sh
-npm run theme
-npm run theme:check
+vp run theme
+vp run theme:check
 ```
 
 第一条写 `packages/ui/src/styles/theme.generated.css`；第二条证明这个文件与注册表一致。一套配色
@@ -68,8 +66,7 @@ npm run theme:check
 ## 5. 测值
 
 registry 和 contract 那两组测试会自动带上新名字，不用改。它们覆盖类前缀、首帧脚本和 token
-映射。它们不检查这套配色是否符合作者本意，因为发布的数字只有你手里有。照着
-`packages/ui/tests/theme-paper.test.ts` 加一组值测试，每个区块断言一个 token。
+映射。它们不检查这套配色是否符合作者本意，因为发布的数字只有你手里有。新增值测试文件 `packages/ui/tests/theme-<name>.test.ts`，每个区块断言一个 token。
 
 ## 不用改的地方
 

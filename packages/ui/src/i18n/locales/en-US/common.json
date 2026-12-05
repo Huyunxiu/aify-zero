@@ -38,14 +38,21 @@
         "description": "Change the application theme",
         "light": "Light",
         "dark": "Dark",
-        "system": "System"
+        "system": "System",
+        "customNote": "Controlled by the custom background color."
       },
       "palette": {
         "title": "Palette",
         "description": "The colours the theme is drawn from",
-        "linear": "Linear",
-        "paper": "Paper",
+        "linear": "System",
+        "custom": "Custom",
         "derivedMode": "{{palette}} publishes one mode. This one is derived from it."
+      },
+      "custom": {
+        "background": "Background",
+        "accent": "Accent",
+        "contrast": "Contrast",
+        "reset": "Reset"
       }
     },
     "provider": {

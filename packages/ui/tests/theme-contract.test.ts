@@ -142,30 +142,25 @@ describe("the file the build writes", () => {
   });
 
   test("keeps the shipping theme first, so a scoped theme can win the tie", () => {
-    // `.theme-x` and `:root` have the same specificity; only source order decides which
-    // one paints, so the scoped block has to come after the shipping block.
-    const shipping = generated.indexOf(":root {");
-    for (const name of Object.keys(THEMES)) {
-      const className = paletteClass(name as keyof typeof THEMES);
-      if (className === null) {
-        continue;
-      }
-      expect(
-        generated.indexOf(`.${className} {`),
-        `${name} must follow the shipping palette`
-      ).toBeGreaterThan(shipping);
-    }
+    // `.palette-x` and `:root` have the same specificity; only source order decides which
+    // one paints, so any scoped block has to come after the shipping block.
+    const shipping = THEMES[SHIPPING_PALETTE];
+    const rendered = renderThemeFile<string>(
+      { [SHIPPING_PALETTE]: shipping, scoped: shipping },
+      SHIPPING_PALETTE
+    );
+    expect(rendered.indexOf(".palette-scoped {")).toBeGreaterThan(
+      rendered.indexOf(":root {")
+    );
   });
 
   test("scopes a themed palette with a dark rule on the same element", () => {
-    const { paper } = THEMES;
-    if (paper === undefined) {
-      throw new Error("the registry should name paper");
-    }
-    const sheet = renderThemeSheet(paper, { selector: ".palette-paper" });
-    expect(sheet).toContain(".palette-paper {");
+    const sheet = renderThemeSheet(THEMES[SHIPPING_PALETTE], {
+      selector: ".palette-scoped",
+    });
+    expect(sheet).toContain(".palette-scoped {");
     // Both rules land on the same element, so the dark one wins on specificity alone.
-    expect(sheet).toContain(".palette-paper.dark {");
+    expect(sheet).toContain(".palette-scoped.dark {");
   });
 });
 

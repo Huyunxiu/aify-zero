@@ -2,7 +2,7 @@
  * The palettes the generator can name.
  *
  * Each entry is the ramps a theme draws from; the recipe that turns them into tokens is
- * shared (ADR-0054). An entry here makes `scripts/generate-theme.ts --theme <name>` write
+ * shared (ADR-0052). An entry here makes `scripts/generate-theme.ts --theme <name>` write
  * it and the settings screen offer it; the label and the regenerated stylesheet are the
  * rest of the job, in `docs/development/adding-a-palette.md`.
  *
@@ -12,11 +12,9 @@
 
 import type { Mode, ThemeSpec } from "../palette";
 import { linearTheme } from "./linear";
-import { paperTheme } from "./paper";
 
 const SPECS = {
   linear: linearTheme,
-  paper: paperTheme,
 } as const satisfies Record<string, ThemeSpec>;
 
 /** The name of a palette the build ships. */
@@ -41,4 +39,4 @@ export const SHIPPING_PALETTE: PaletteName = "linear";
 export const isDerivedMode = (name: PaletteName, mode: Mode): boolean =>
   (THEMES[name].derivedModes ?? []).includes(mode);
 
-export { linearTheme, paperTheme };
+export { linearTheme };

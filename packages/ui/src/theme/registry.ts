@@ -22,5 +22,7 @@ export const isPaletteName = (value: string | null): value is PaletteName =>
   value !== null && Object.hasOwn(THEMES, value);
 
 /** The class that selects a palette, or null for the one `:root` already holds. */
-export const paletteClass = (name: PaletteName): string | null =>
-  name === SHIPPING_PALETTE ? null : `${PALETTE_CLASS_PREFIX}${name}`;
+export const paletteClass = (name: PaletteName): string | null => {
+  const label: string = name;
+  return label === SHIPPING_PALETTE ? null : `${PALETTE_CLASS_PREFIX}${label}`;
+};

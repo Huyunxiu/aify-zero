@@ -12,14 +12,14 @@
 import type { Theme } from "./build";
 import { buildTheme } from "./build";
 import { lchToCss } from "./lch";
-import type { ThemeSpec } from "./palette";
+import type { Mode, ThemeSpec } from "./palette";
 import { RAMP_STEPS } from "./ramp";
 import { COLOR_TOKEN_NAMES, SHADOW_NAMES } from "./recipe";
 import { PALETTE_CLASS_PREFIX } from "./registry";
 
 export type SheetOptions = {
   /**
-   * A selector that scopes the theme, such as `.theme-paper`.
+   * A selector that scopes the theme, such as `.palette-custom`.
    *
    * Empty writes `:root` and `.dark`, which is what the shipping theme takes. A scoped
    * theme writes that selector and then `<selector>.dark`, so the dark rule outranks the
@@ -48,6 +48,16 @@ const declarations = (theme: Theme, mode: "light" | "dark"): string[] => {
   }
 
   return lines;
+};
+
+/** One mode of a theme, scoped to a single selector (for runtime custom themes). */
+export const renderModeSheet = (
+  spec: ThemeSpec,
+  mode: Mode,
+  selector: string
+): string => {
+  const theme = buildTheme(spec);
+  return [`${selector} {`, ...declarations(theme, mode), "}"].join("\n");
 };
 
 /** One theme, as two blocks: the light mode and the dark mode under it. */

@@ -4,6 +4,13 @@ import { LOCAL_STORAGE_KEYS } from "@workspace/shared/constants";
 import { describe, expect, test } from "vitest";
 
 import {
+  CUSTOM_PALETTE,
+  CUSTOM_STYLE_ID,
+  isPaletteChoice,
+  paletteChoiceClass,
+  paletteChoiceNames,
+} from "../src/theme/custom";
+import {
   isPaletteName,
   PALETTE_CLASS_PREFIX,
   paletteClass,
@@ -22,37 +29,44 @@ import { SHIPPING_PALETTE, isDerivedMode } from "../src/theme/themes";
 describe("a palette name", () => {
   test("names every palette the stylesheet carries a block for", () => {
     expect(paletteNames()).toContain(SHIPPING_PALETTE);
-    expect(paletteNames()).toContain("paper");
+    expect(paletteNames()).not.toContain(CUSTOM_PALETTE);
   });
 
   test("accepts a name the registry holds and nothing else", () => {
-    expect(isPaletteName("paper")).toBeTruthy();
+    expect(isPaletteName(SHIPPING_PALETTE)).toBeTruthy();
     expect(isPaletteName("nope")).toBeFalsy();
     expect(isPaletteName(null)).toBeFalsy();
   });
 
   test("gives the shipping palette no class, because :root already holds it", () => {
     expect(paletteClass(SHIPPING_PALETTE)).toBeNull();
-    expect(paletteClass("paper")).toBe("palette-paper");
   });
 
   test("puts every palette class under one prefix, so a stale one can be cleared", () => {
     expect(
-      paletteClass("paper")?.startsWith(PALETTE_CLASS_PREFIX)
+      paletteChoiceClass(CUSTOM_PALETTE)?.startsWith(PALETTE_CLASS_PREFIX)
     ).toBeTruthy();
     expect(PALETTE_CLASS_PREFIX).toBe("palette-");
+  });
+
+  test("includes runtime custom in selectable choices but not built-in registry", () => {
+    expect(paletteNames()).not.toContain(CUSTOM_PALETTE);
+    expect(paletteChoiceNames()).toContain(CUSTOM_PALETTE);
+    expect(isPaletteChoice(CUSTOM_PALETTE)).toBeTruthy();
+    expect(isPaletteChoice(SHIPPING_PALETTE)).toBeTruthy();
+    expect(isPaletteChoice("nope")).toBeFalsy();
+  });
+
+  test("maps selectable palette choices to their class names", () => {
+    expect(paletteChoiceClass(SHIPPING_PALETTE)).toBeNull();
+    expect(paletteChoiceClass(CUSTOM_PALETTE)).toBe(
+      `${PALETTE_CLASS_PREFIX}${CUSTOM_PALETTE}`
+    );
   });
 });
 
 describe("a derived mode", () => {
-  // A palette that publishes one mode has the other written for it, and the settings
-  // screen has to say so. The declaration lives on the spec, so a second palette that
-  // arrives with one mode needs no edit here.
-  test("is the mode the palette did not publish", () => {
-    expect(isDerivedMode("paper", "dark")).toBeTruthy();
-    expect(isDerivedMode("paper", "light")).toBeFalsy();
-  });
-
+  // A palette that publishes both modes has neither marked as derived.
   test("is no mode at all for a palette that publishes both", () => {
     expect(isDerivedMode("linear", "light")).toBeFalsy();
     expect(isDerivedMode("linear", "dark")).toBeFalsy();
@@ -80,5 +94,16 @@ describe("the first-paint script", () => {
   test("uses the same class prefix and the same shipping palette", () => {
     expect(html).toContain(`"${PALETTE_CLASS_PREFIX}" + palette`);
     expect(html).toContain(`palette !== "${SHIPPING_PALETTE}"`);
+  });
+
+  test("restores the cached custom palette mode and stylesheet before paint", () => {
+    expect(html).toContain(`palette === "${CUSTOM_PALETTE}"`);
+    expect(html).toContain(
+      `localStorage.getItem("${LOCAL_STORAGE_KEYS.CUSTOM_PALETTE}")`
+    );
+    expect(html).toContain(
+      `localStorage.getItem("${LOCAL_STORAGE_KEYS.CUSTOM_PALETTE_CSS}")`
+    );
+    expect(html).toContain(`"${CUSTOM_STYLE_ID}"`);
   });
 });

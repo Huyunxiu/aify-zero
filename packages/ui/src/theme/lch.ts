@@ -250,12 +250,12 @@ export const lchToCss = (color: Lch): string => {
   const alpha = color[3] ?? 1;
   const alphaPart =
     alpha === undefined || alpha === 1 ? "" : ` / ${round(alpha, 3)}`;
-  // The two ends are exact: at L* 100 or 0 the colour is white or black whatever the
+  // The two ends are exact: at L* 100 or 0 the color is white or black whatever the
   // chroma says, and the matrix leaves a residue there that would tint them.
-  if (lightness >= 99.999) {
+  if (color[0] >= 99.999) {
     return `oklch(1 0 0${alphaPart})`;
   }
-  if (lightness <= 0.001) {
+  if (color[0] <= 0.001) {
     return `oklch(0 0 0${alphaPart})`;
   }
   const rounded = round(chroma, 4);

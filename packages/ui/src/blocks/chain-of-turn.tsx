@@ -486,7 +486,7 @@ const AgentStepStatusIcon = ({ status }: { status: AgentStepStatus }) => {
   }
 
   if (status === "denied") {
-    return <CircleXIcon className="size-3.5 text-warning-foreground" />;
+    return <CircleXIcon className="size-3.5 text-warning" />;
   }
 
   if (status === "failed") {
@@ -502,13 +502,11 @@ const AgentStepStatusIcon = ({ status }: { status: AgentStepStatus }) => {
   }
 
   if (status === "approval") {
-    return (
-      <ShieldQuestionIcon className="size-3.5 shrink-0 text-warning-foreground" />
-    );
+    return <ShieldQuestionIcon className="size-3.5 shrink-0 text-warning" />;
   }
 
   if (status === "complete") {
-    return <CircleCheckIcon className="size-3.5 text-success-foreground" />;
+    return <CircleCheckIcon className="size-3.5 text-success" />;
   }
 
   // Not reachable through the type, which names all six states. It keeps the
@@ -598,7 +596,7 @@ export const AgentStepButton = ({
     className={cn(
       "-mx-1.5 flex w-[calc(100%+0.75rem)] flex-col gap-2 rounded-md px-1.5 text-left text-sm outline-none",
       "fade-in-0 slide-in-from-top-2 animate-in",
-      selected ? "bg-muted" : "hover:bg-muted",
+      selected ? "bg-muted" : "hover:bg-accent",
       className
     )}
     {...props}

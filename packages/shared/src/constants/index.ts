@@ -3,6 +3,10 @@ export const LOCAL_STORAGE_KEYS = {
   LANGUAGE: "lang",
   THEME: "theme",
   PALETTE: "palette",
+  /** User-authored custom palette inputs (`{ background, accent, contrast, mode }`). */
+  CUSTOM_PALETTE: "custom-palette",
+  /** Cached CSS block for the custom palette, read before the first paint. */
+  CUSTOM_PALETTE_CSS: "custom-palette-css",
   MODEL_ID: "model-id",
   MODEL_EFFORT: "model-effort",
   /** 运行中按 Enter 的默认投递方式：steering 或 followup。 */

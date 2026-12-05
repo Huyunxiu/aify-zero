@@ -68,3 +68,8 @@ footer，不放在 subject。不要用 `git commit --no-verify`。见 `docs/agen
 
 只留判断题：名字按 glossary、一个目录一个概念、一个判断只有一个权威、测试对着接缝写。见
 `CODING_STANDARDS.md`。
+
+### 设计
+
+界面由配色生成，所以组件说的是角色，永远不是颜色。写或改组件、选阴影、加配色之前，读
+`DESIGN.md`。

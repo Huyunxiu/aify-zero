@@ -56,7 +56,7 @@ export type SemanticName = (typeof SEMANTIC_NAMES)[number];
 export const SEMANTIC_COLORS: Readonly<
   Record<SemanticName, { hue: number; chroma: number }>
 > = {
-  red: { hue: 27.325, chroma: 106 },
+  red: { hue: 29, chroma: 73 },
   orange: { hue: 48, chroma: 80 },
   amber: { hue: 85, chroma: 90 },
   green: { hue: 141.95, chroma: 64.37 },

@@ -1,4 +1,6 @@
 import { useTheme } from "@workspace/ui/blocks/theme-provider";
+import { Button } from "@workspace/ui/components/button";
+import { Input } from "@workspace/ui/components/input";
 import {
   Select,
   SelectContent,
@@ -7,7 +9,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@workspace/ui/components/select";
-import { isDerivedMode } from "@workspace/ui/theme";
+import { Slider } from "@workspace/ui/components/slider";
+import {
+  CUSTOM_PALETTE,
+  isDerivedMode,
+  isHexColor,
+  normalizeHex,
+} from "@workspace/ui/theme";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -32,6 +41,8 @@ function SettingSelectRow<Value extends string>({
   title,
   description,
   note,
+  disabled = false,
+  extraAction,
   items,
   value,
   onChange,
@@ -39,6 +50,8 @@ function SettingSelectRow<Value extends string>({
   title: string;
   description: string;
   note?: string;
+  disabled?: boolean;
+  extraAction?: React.ReactNode;
   items: readonly Option<Value>[];
   value: Value;
   onChange: (value: Value) => void;
@@ -55,7 +68,9 @@ function SettingSelectRow<Value extends string>({
       {/* The control goes in `actions`: the description's line clamp carries
           `overflow: hidden`, which would cut off its outer shadow. */}
       <SettingItemActions>
+        {extraAction}
         <Select
+          disabled={disabled}
           items={items}
           onValueChange={(next) => {
             if (next !== null) {
@@ -82,10 +97,66 @@ function SettingSelectRow<Value extends string>({
   );
 }
 
+/** Color swatch picker paired with an editable `#rrggbb` hex input. */
+function ColorControl({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (hex: string) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+
+  useEffect(() => {
+    setDraft(value);
+  }, [value]);
+
+  return (
+    <div className="flex items-center gap-2">
+      <div
+        className="relative size-7 shrink-0 overflow-hidden rounded-md border border-border shadow-2xs focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50"
+        style={{ backgroundColor: value }}
+      >
+        <input
+          type="color"
+          aria-label={label}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          className="absolute inset-0 size-full cursor-pointer opacity-0"
+        />
+      </div>
+      <Input
+        aria-label={label}
+        value={draft}
+        onChange={(event) => {
+          const next = event.target.value;
+          setDraft(next);
+          if (isHexColor(next)) {
+            onChange(next.trim().toLowerCase());
+          }
+        }}
+        onBlur={() => {
+          const normalized = normalizeHex(draft);
+          if (normalized !== null) {
+            setDraft(normalized);
+            onChange(normalized);
+          } else {
+            setDraft(value);
+          }
+        }}
+        className="h-8 w-24 font-mono text-xs tabular-nums uppercase"
+      />
+    </div>
+  );
+}
+
 export function AppearanceSettings() {
   const { t } = useTranslation();
 
   const themeContext = useTheme();
+  const isCustom = themeContext.palette === CUSTOM_PALETTE;
 
   const themes = themeContext.themes.map((theme) => ({
     label: t(`settings.appearance.theme.${theme}`),
@@ -104,14 +175,13 @@ export function AppearanceSettings() {
    * A palette that publishes one mode has the other written for it. Say so rather than
    * present the derived colours as the author's.
    */
-  const paletteNote = isDerivedMode(
-    themeContext.palette,
-    themeContext.resolvedTheme
-  )
-    ? t("settings.appearance.palette.derivedMode", {
-        palette: t(`settings.appearance.palette.${themeContext.palette}`),
-      })
-    : undefined;
+  const paletteNote =
+    themeContext.palette !== CUSTOM_PALETTE &&
+    isDerivedMode(themeContext.palette, themeContext.resolvedTheme)
+      ? t("settings.appearance.palette.derivedMode", {
+          palette: t(`settings.appearance.palette.${themeContext.palette}`),
+        })
+      : undefined;
 
   return (
     <div className="mx-auto flex w-2xl flex-col">
@@ -122,6 +192,10 @@ export function AppearanceSettings() {
         <SettingSelectRow
           title={t("settings.appearance.theme.title")}
           description={t("settings.appearance.theme.description")}
+          note={
+            isCustom ? t("settings.appearance.theme.customNote") : undefined
+          }
+          disabled={isCustom}
           items={themes}
           value={themeContext.theme}
           onChange={themeContext.setTheme}
@@ -131,10 +205,94 @@ export function AppearanceSettings() {
           title={t("settings.appearance.palette.title")}
           description={t("settings.appearance.palette.description")}
           note={paletteNote}
+          extraAction={
+            isCustom ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={themeContext.resetCustomPalette}
+              >
+                {t("settings.appearance.custom.reset")}
+              </Button>
+            ) : undefined
+          }
           items={palettes}
           value={themeContext.palette}
           onChange={themeContext.setPalette}
         />
+        {isCustom ? (
+          <>
+            <SettingSeparator />
+            <SettingItem variant="muted">
+              <SettingItemContent>
+                <SettingItemTitle>
+                  {t("settings.appearance.custom.background")}
+                </SettingItemTitle>
+              </SettingItemContent>
+              <SettingItemActions>
+                <ColorControl
+                  label={t("settings.appearance.custom.background")}
+                  value={themeContext.customPalette.background}
+                  onChange={(background) =>
+                    themeContext.setCustomPalette({
+                      ...themeContext.customPalette,
+                      background,
+                    })
+                  }
+                />
+              </SettingItemActions>
+            </SettingItem>
+            <SettingSeparator />
+            <SettingItem variant="muted">
+              <SettingItemContent>
+                <SettingItemTitle>
+                  {t("settings.appearance.custom.accent")}
+                </SettingItemTitle>
+              </SettingItemContent>
+              <SettingItemActions>
+                <ColorControl
+                  label={t("settings.appearance.custom.accent")}
+                  value={themeContext.customPalette.accent}
+                  onChange={(accent) =>
+                    themeContext.setCustomPalette({
+                      ...themeContext.customPalette,
+                      accent,
+                    })
+                  }
+                />
+              </SettingItemActions>
+            </SettingItem>
+            <SettingSeparator />
+            <SettingItem variant="muted">
+              <SettingItemContent>
+                <SettingItemTitle>
+                  {t("settings.appearance.custom.contrast")}
+                </SettingItemTitle>
+              </SettingItemContent>
+              <SettingItemActions>
+                <Slider
+                  size="compact"
+                  value={themeContext.customPalette.contrast}
+                  onChange={(next) => {
+                    if (typeof next === "number") {
+                      themeContext.setCustomPalette({
+                        ...themeContext.customPalette,
+                        contrast: next,
+                      });
+                    }
+                  }}
+                  min={0}
+                  max={100}
+                  step={1}
+                  showValue
+                  valuePosition="right"
+                  label={t("settings.appearance.custom.contrast")}
+                  className="mb-0 w-44"
+                />
+              </SettingItemActions>
+            </SettingItem>
+          </>
+        ) : null}
       </SettingGroup>
     </div>
   );

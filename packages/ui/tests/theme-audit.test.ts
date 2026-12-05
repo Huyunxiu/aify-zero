@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import { buildTheme } from "../src/theme/index";
+import type { Lch } from "../src/theme/lch";
 import {
   apcaContrast,
   isInGamut,
@@ -27,6 +28,19 @@ import type { PaletteName } from "../src/theme/themes";
 
 const PALETTES = Object.entries(THEMES) as [PaletteName, ThemeSpec][];
 const MODES: Mode[] = ["light", "dark"];
+
+/** Composite a translucent wash over an opaque surface. */
+const composite = (veil: Lch, surface: Lch): Lch => {
+  const alpha = veil[3] ?? 1;
+  return alpha >= 1
+    ? veil
+    : [
+        veil[0] * alpha + surface[0] * (1 - alpha),
+        veil[1] * alpha + surface[1] * (1 - alpha),
+        veil[2] * alpha + surface[2] * (1 - alpha),
+        1,
+      ];
+};
 
 describe("a ramp", () => {
   test("runs from one end to the other without turning around", () => {
@@ -103,6 +117,19 @@ describe("a ramp", () => {
         );
       }
     }
+  });
+
+  test("snaps L* 100 and L* 0 to pure white and pure black", () => {
+    expect(lchToCss([100, 15, 280, 1])).toBe("oklch(1 0 0)");
+    expect(lchToCss([0, 15, 280, 1])).toBe("oklch(0 0 0)");
+  });
+
+  test("collapses surface steps at contrast 0 while keeping text readable", () => {
+    const flat = buildPalette({ ...linearTheme, contrast: 0 }, "dark");
+    expect(flat.neutral[18][0]).toBeCloseTo(flat.neutral[10][0], 5);
+    expect(
+      apcaContrast(flat.neutral[70], flat.neutral[10])
+    ).toBeGreaterThanOrEqual(20);
   });
 });
 
@@ -184,12 +211,10 @@ describe("the surfaces", () => {
   });
 
   test("keep the controls off every surface they are drawn on", () => {
-    // A control surface is drawn on the page, on a card and inside a popup, so it cannot
-    // share a step with any of them. It did: in dark, `--muted`, `--secondary` and
-    // `--accent` all took the step `--popover` had, and a muted chip inside a popup
-    // measured no distance from it at all.
+    // Opaque control surfaces are drawn on the page, on a card and inside a popup, so
+    // they cannot share a step with any of them.
     const surfaces = ["background", "card", "popover"] as const;
-    const controls = ["muted", "secondary", "accent"] as const;
+    const controls = ["muted", "secondary"] as const;
 
     for (const [name, spec] of PALETTES) {
       const theme = buildTheme(spec);
@@ -206,6 +231,33 @@ describe("the surfaces", () => {
       }
     }
   });
+
+  test("draw accent as a wash, so hover lifts on every surface", () => {
+    const surfaces = ["background", "card", "popover"] as const;
+    for (const [name, spec] of PALETTES) {
+      const theme = buildTheme(spec);
+      for (const mode of MODES) {
+        const { colors } = theme.modes[mode];
+        expect(
+          colors.accent[3],
+          `${name} ${mode}: accent must be a translucent veil`
+        ).toBeGreaterThan(0);
+        expect(colors.accent[3]).toBeLessThan(1);
+
+        for (const surface of surfaces) {
+          const seen = composite(colors.accent, colors[surface]);
+          const lift =
+            mode === "light"
+              ? colors[surface][0] - seen[0]
+              : seen[0] - colors[surface][0];
+          expect(
+            lift,
+            `${name} ${mode}: accent on ${surface} must lift away from background`
+          ).toBeGreaterThan(1);
+        }
+      }
+    }
+  });
 });
 
 describe("reading contrast", () => {
@@ -213,12 +265,21 @@ describe("reading contrast", () => {
     [
       ["foreground", "background", 60],
       ["muted-foreground", "background", 20],
+      ["card-foreground", "card", 38],
       ["primary-foreground", "primary", 38],
       ["secondary-foreground", "secondary", 38],
-      ["accent-foreground", "accent", 38],
       ["destructive-foreground", "destructive", 38],
+      ["warning-foreground", "warning", 38],
+      ["info-foreground", "info", 38],
+      ["success-foreground", "success", 38],
       ["sidebar-foreground", "sidebar", 20],
+      ["sidebar-primary-foreground", "sidebar-primary", 38],
+      ["sidebar-accent-foreground", "sidebar-accent", 38],
       ["popover-foreground", "popover", 38],
+      ["destructive", "background", 38],
+      ["warning", "background", 38],
+      ["info", "background", 38],
+      ["success", "background", 38],
     ];
 
   test("clears the floor on every pair, in both modes", () => {
@@ -232,6 +293,24 @@ describe("reading contrast", () => {
             score,
             `${name} ${mode}: ${foreground} on ${background} scores ${score.toFixed(1)}`
           ).toBeGreaterThanOrEqual(floor);
+        }
+      }
+    }
+  });
+
+  test("keeps accent-foreground readable over the accent wash on every surface", () => {
+    const surfaces = ["background", "card", "popover"] as const;
+    for (const [name, spec] of PALETTES) {
+      const theme = buildTheme(spec);
+      for (const mode of MODES) {
+        const { colors } = theme.modes[mode];
+        for (const surface of surfaces) {
+          const seen = composite(colors.accent, colors[surface]);
+          const score = apcaContrast(colors["accent-foreground"], seen);
+          expect(
+            score,
+            `${name} ${mode}: accent-foreground on accent/${surface} scores ${score.toFixed(1)}`
+          ).toBeGreaterThanOrEqual(38);
         }
       }
     }
@@ -281,6 +360,12 @@ describe("the shadows", () => {
     );
     expect(shadowOpacity("light", 0)).toBe(shadowOpacity("light", 30));
   });
+
+  test("amplifies dark shadows faster than light ones when contrast rises", () => {
+    const darkRatio = shadowOpacity("dark", 60) / shadowOpacity("dark", 30);
+    const lightRatio = shadowOpacity("light", 60) / shadowOpacity("light", 30);
+    expect(darkRatio).toBeGreaterThan(lightRatio);
+  });
 });
 
 /**
@@ -314,6 +399,13 @@ describe("the shipping palette, in particular", () => {
         `${mode} popover does not separate from the page`
       ).toBeGreaterThan(1.5);
     }
+  });
+
+  test("matches Linear neutral anchors while keeping aify-zero blue", () => {
+    expect(theme.modes.light.colors.background[0]).toBeCloseTo(97.94, 2);
+    expect(theme.modes.dark.colors.background[0]).toBeCloseTo(5.52, 2);
+    const brand = parseOklch("oklch(0.488 0.243 264.376)");
+    expect(theme.modes.light.colors.primary[2]).toBeCloseTo(brand[2], 1);
   });
 
   test("keeps the ring quieter than the button", () => {

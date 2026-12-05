@@ -11,7 +11,13 @@
  */
 
 import type { Lch } from "./lch";
-import { apcaContrast, clamp, getTextColor, lchToOklch } from "./lch";
+import {
+  apcaContrast,
+  clamp,
+  getTextColor,
+  lchToOklch,
+  maxChromaInGamut,
+} from "./lch";
 import type { Mode, Palette } from "./palette";
 import type { RampStep } from "./ramp";
 
@@ -88,13 +94,11 @@ export type ShadowTokens = Readonly<Record<ShadowName, string>>;
  * darker than the page. A light one lifts with white, because the page already sits
  * near the top.
  *
- * A card and a popup are separate rungs, not one rung with two names. `--muted`,
- * `--secondary` and `--accent` take step 14 in both modes, so a surface they are drawn on
- * has to sit somewhere else. In dark, a card that took step 14 landed on the same value as
- * the controls, and a muted chip inside a card or a popup measured no distance from it at
- * all. The card drops two steps below the controls and the popup rises two steps above, so
- * every pair of the four is apart. Light has one rung for both, because it has no room
- * above white and does not need one.
+ * A card and a popup are separate rungs, not one rung with two names. `--muted` and
+ * `--secondary` take step 14 in both modes, so a surface they are drawn on has to sit
+ * somewhere else. In dark, the card drops two steps below the controls (step 12) and the
+ * popup rises two steps above (step 16), so every pair is apart. Light has one rung for
+ * both, because it has no room above white and does not need one.
  */
 const SURFACE_STEPS: Readonly<
   Record<
@@ -103,22 +107,20 @@ const SURFACE_STEPS: Readonly<
   >
 > = {
   light: { sub: 12, base: 10, raised: 0, overlay: 0 },
-  dark: { sub: 9, base: 10, raised: 12, overlay: 16 },
+  dark: { sub: 6, base: 10, raised: 12, overlay: 16 },
 };
 
 /**
- * Which ramp step each control and line takes.
+ * Which ramp step each opaque control and line takes.
  *
- * The order is deliberate: `muted` is quieter than `secondary`, and the border sits one
- * step above the hover surface so a bordered control still shows its edge on hover.
+ * `--accent` is omitted here because it is drawn as a translucent wash over any surface
+ * rather than an opaque step.
  */
 const CONTROL_STEPS = {
   secondary: 14,
   muted: 14,
-  accent: 14,
   secondaryForeground: 90,
   mutedForeground: 70,
-  accentForeground: 80,
   border: 18,
   selectedSurface: 16,
 } as const satisfies Readonly<Record<string, RampStep>>;
@@ -134,6 +136,54 @@ const ON_COLOR_FLOOR = 38;
 
 /** A ring louder than this would read as a highlight rather than a focus cue. */
 const MAX_RING_CHROMA = 0.12;
+
+/** Hue used for focus rings when an accent is too neutral to read clearly. */
+const FALLBACK_RING_HUE = 292.26;
+
+/** Opacity of the translucent hover/highlight wash (`--accent`). */
+const ACCENT_WASH_ALPHA = 0.06;
+
+/**
+ * Express the hover/highlight fill (`--accent`) as a translucent veil over whatever
+ * surface sits behind it, so standard shadcn classes (`hover:bg-accent`,
+ * `focus:bg-accent`) lift on the page, on a card, and inside a popover without a
+ * custom utility.
+ */
+const accentVeil = (background: Lch): Lch => {
+  const isLight = background[0] > 50;
+  return [isLight ? 0 : 100, 0, 0, ACCENT_WASH_ALPHA];
+};
+
+/**
+ * Find the closest lightness to `color` that meets `floor` APCA contrast against
+ * `background`, keeping chroma inside sRGB.
+ */
+const readableOn = (
+  color: Lch,
+  background: Lch,
+  floor = ON_COLOR_FLOOR
+): Lch => {
+  if (apcaContrast(color, background) >= floor) {
+    return color;
+  }
+  const [startLightness, chroma, hue, alpha] = color;
+  const target = background[0] > 50 ? 0 : 100;
+  let low = startLightness;
+  let high = target;
+  let best = target;
+  for (let pass = 0; pass < 24; pass += 1) {
+    const middle = (low + high) / 2;
+    const capped = Math.min(chroma, maxChromaInGamut(middle, hue, chroma));
+    if (apcaContrast([middle, capped, hue, alpha], background) >= floor) {
+      best = middle;
+      high = middle;
+    } else {
+      low = middle;
+    }
+  }
+  const finalChroma = Math.min(chroma, maxChromaInGamut(best, hue, chroma));
+  return [best, finalChroma, hue, alpha];
+};
 
 /**
  * Text that reads on a filled control: white or black, never in between.
@@ -185,7 +235,7 @@ const withCappedChroma = (color: Lch, ceiling: number): Lch => {
 const borderVeil = (border: Lch, background: Lch): Lch => {
   const isLight = background[0] > 50;
   const amount = isLight
-    ? (background[0] - border[0]) / Math.max(background[0], 1)
+    ? ((background[0] - border[0]) / Math.max(background[0], 1)) * 1.09
     : (border[0] - background[0]) / Math.max(100 - background[0], 1);
   return [isLight ? 0 : 100, 0, 0, clamp(amount, 0, 1)];
 };
@@ -202,8 +252,24 @@ export const buildColorTokens = (palette: Palette, mode: Mode): ColorTokens => {
   const foreground = neutral(100);
   const primary = accent(ACCENT_STEP);
   const border = borderVeil(neutral(CONTROL_STEPS.border), background);
-  const ring = withCappedChroma(accent(ACCENT_STEP), MAX_RING_CHROMA);
+  const ring =
+    primary[1] < 20
+      ? withCappedChroma(
+          [
+            primary[0],
+            maxChromaInGamut(primary[0], FALLBACK_RING_HUE, 60),
+            FALLBACK_RING_HUE,
+            primary[3],
+          ],
+          MAX_RING_CHROMA
+        )
+      : withCappedChroma(primary, MAX_RING_CHROMA);
   const chartStep = CHART_STEPS[mode];
+
+  const destructive = readableOn(color("red", ACCENT_STEP), background);
+  const warning = readableOn(color("amber", ACCENT_STEP), background);
+  const info = readableOn(color("blue", ACCENT_STEP), background);
+  const success = readableOn(color("green", ACCENT_STEP), background);
 
   return {
     extreme: neutral(0),
@@ -222,11 +288,11 @@ export const buildColorTokens = (palette: Palette, mode: Mode): ColorTokens => {
     "secondary-foreground": neutral(CONTROL_STEPS.secondaryForeground),
     muted: neutral(CONTROL_STEPS.muted),
     "muted-foreground": neutral(CONTROL_STEPS.mutedForeground),
-    accent: neutral(CONTROL_STEPS.accent),
-    "accent-foreground": neutral(CONTROL_STEPS.accentForeground),
+    accent: accentVeil(background),
+    "accent-foreground": foreground,
 
-    destructive: color("red", ACCENT_STEP),
-    "destructive-foreground": onColor(color("red", ACCENT_STEP)),
+    destructive,
+    "destructive-foreground": onColor(destructive),
 
     border,
     input: border,
@@ -247,12 +313,12 @@ export const buildColorTokens = (palette: Palette, mode: Mode): ColorTokens => {
     "sidebar-border": border,
     "sidebar-ring": ring,
 
-    warning: color("amber", ACCENT_STEP),
-    "warning-foreground": onColor(color("amber", ACCENT_STEP)),
-    info: color("blue", ACCENT_STEP),
-    "info-foreground": onColor(color("blue", ACCENT_STEP)),
-    success: color("green", ACCENT_STEP),
-    "success-foreground": onColor(color("green", ACCENT_STEP)),
+    warning,
+    "warning-foreground": onColor(warning),
+    info,
+    "info-foreground": onColor(info),
+    success,
+    "success-foreground": onColor(success),
   };
 };
 
@@ -301,8 +367,8 @@ const RING_ALPHA: Readonly<Record<Mode, number>> = { light: 0.06, dark: 0.08 };
  * more contrast is asking for more separation, and a shadow that does not move is a
  * shadow that disappears for them.
  */
-const shadowFactor = (contrast: number): number =>
-  Math.max(1, 1 + Math.max(contrast - 30, 0) / 50);
+const shadowFactor = (mode: Mode, contrast: number): number =>
+  Math.max(1, 1 + Math.max(contrast - 30, 0) / (mode === "light" ? 50 : 10));
 
 const shadowColor = (mode: Mode): string =>
   mode === "light" ? "oklch(0 0 0" : "oklch(1 0 0";
@@ -317,7 +383,7 @@ export const buildShadowTokens = (
   contrast: number,
   intensity = 1
 ): ShadowTokens => {
-  const factor = shadowFactor(contrast) * intensity;
+  const factor = shadowFactor(mode, contrast) * intensity;
   const layers = SHADOW_LAYERS[mode];
   const ring = `${shadowColor(mode)} / ${clamp(RING_ALPHA[mode] * factor, 0, 1)})`;
   const stack: string[] = [`0 0 0 1px ${ring}`];
@@ -327,11 +393,7 @@ export const buildShadowTokens = (
     const layer = layers[Math.min(index - 1, layers.length - 1)];
     if (index > 0 && layer) {
       stack.push(
-        `${layer.x}px ${layer.y}px ${layer.blur}px ${layer.spread}px rgba(0 0 0 / ${clamp(
-          layer.alpha * factor,
-          0,
-          1
-        )})`
+        layerToCss({ ...layer, alpha: clamp(layer.alpha * factor, 0, 1) })
       );
     }
     shadows[name] = stack.join(", ");
@@ -342,6 +404,10 @@ export const buildShadowTokens = (
 
 /** The opacity a shadow carries, for the tests that check the contrast response. */
 export const shadowOpacity = (mode: Mode, contrast: number): number =>
-  clamp((SHADOW_LAYERS[mode][0]?.alpha ?? 0) * shadowFactor(contrast), 0, 1);
+  clamp(
+    (SHADOW_LAYERS[mode][0]?.alpha ?? 0) * shadowFactor(mode, contrast),
+    0,
+    1
+  );
 
 export { layerToCss };

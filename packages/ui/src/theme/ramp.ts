@@ -109,18 +109,28 @@ const CHROMA_PROFILE: Readonly<Record<number, number>> = {
 };
 
 /**
- * How much a contrast setting stretches the steps.
+ * How much a contrast setting stretches surface and border steps (`step <= 20`).
  *
- * 30 is the value the interface ships with and leaves the ramps exactly on their
- * authored density. Below it the steps pull toward the background; above it they push
- * away. The two ends — step 0 and step 100 — never move, so "white" and "foreground"
- * stay true.
+ * Follows Linear's `o` curve normalized at 30: linear from 0 to 30 (collapsing onto
+ * background at 0), then compressed to 25% above 30. The ends — step 0 and step 100 —
+ * never move.
  */
 export const contrastFactor = (contrast: number): number => {
   const value = clamp(contrast, 0, 100);
+  return (Math.min(value, 30) + Math.max(value - 30, 0) * 0.25) / 30;
+};
+
+/**
+ * How much a contrast setting stretches text steps (`step >= 30`).
+ *
+ * Text keeps readable separation even when surface contrast drops to 0, while still
+ * moving gently with the slider and staying 1.0 at the default contrast 30.
+ */
+export const textContrastFactor = (contrast: number): number => {
+  const value = clamp(contrast, 0, 100);
   return value <= 30
-    ? 0.82 + (value / 30) * 0.18
-    : 1 + ((value - 30) / 70) * 0.45;
+    ? 0.92 + (value / 30) * 0.08
+    : 1 + ((value - 30) / 70) * 0.12;
 };
 
 const scaleAmount = (amount: number, factor: number): number =>
@@ -163,25 +173,26 @@ export const buildNeutralRamp = ({
   extreme: Lch;
   contrast?: number;
 }): Ramp => {
-  const factor = contrastFactor(contrast);
+  const surfaceFactor = contrastFactor(contrast);
+  const textFactor = textContrastFactor(contrast);
   const [, belowChroma, hue] = background;
   const [, foregroundChroma] = foreground;
-  const aboveChroma = belowChroma + (foregroundChroma - belowChroma);
 
   const steps = RAMP_STEPS.map((step): Lch => {
     const below = BELOW_BACKGROUND[step];
     if (below !== undefined) {
-      const amount = scaleAmount(below, factor);
+      const amount = scaleAmount(below, surfaceFactor);
       const lightness = background[0] * (1 - amount) + extreme[0] * amount;
       const chroma = belowChroma * (1 - amount);
       return [lightness, chroma, hue, 1];
     }
+    const factor = step <= 20 ? surfaceFactor : textFactor;
     const amount = scaleAmount(
       at(ABOVE_BACKGROUND, step, "ABOVE_BACKGROUND"),
       factor
     );
     const lightness = background[0] + (foreground[0] - background[0]) * amount;
-    const chroma = belowChroma + (aboveChroma - belowChroma) * amount;
+    const chroma = belowChroma + (foregroundChroma - belowChroma) * amount;
     return [lightness, chroma, hue, 1];
   });
 

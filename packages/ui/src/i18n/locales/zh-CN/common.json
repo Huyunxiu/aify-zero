@@ -38,14 +38,21 @@
         "description": "更改应用程序主题",
         "light": "浅色",
         "dark": "深色",
-        "system": "跟随系统"
+        "system": "跟随系统",
+        "customNote": "由自定义背景色的明暗决定。"
       },
       "palette": {
         "title": "配色",
         "description": "主题取色的那一套色板",
-        "linear": "Linear",
-        "paper": "纸",
+        "linear": "系统",
+        "custom": "自定义",
         "derivedMode": "{{palette}}只发布了一个模式，这个是推导出来的。"
+      },
+      "custom": {
+        "background": "背景色",
+        "accent": "强调色",
+        "contrast": "对比度",
+        "reset": "重置"
       }
     },
     "provider": {

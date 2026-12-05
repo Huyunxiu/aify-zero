@@ -16,8 +16,28 @@ import type { Palette } from "./palette";
 
 export { buildTheme } from "./build";
 export type { ModeTheme, Theme } from "./build";
-export { renderThemeFile, renderThemeSheet } from "./sheet";
+export { renderModeSheet, renderThemeFile, renderThemeSheet } from "./sheet";
 export type { SheetOptions } from "./sheet";
+export {
+  buildCustomThemeSpec,
+  CUSTOM_PALETTE,
+  CUSTOM_PALETTE_CLASS,
+  CUSTOM_PALETTE_SELECTOR,
+  CUSTOM_STYLE_ID,
+  customPaletteDefaults,
+  customPaletteMode,
+  DEFAULT_CUSTOM_PALETTE,
+  isHexColor,
+  isPaletteChoice,
+  normalizeCustomPalette,
+  normalizeHex,
+  paletteChoiceClass,
+  paletteChoiceNames,
+  parseCustomPalette,
+  renderCustomThemeSheet,
+  serializeCustomPalette,
+} from "./custom";
+export type { CustomPaletteInput, PaletteChoice } from "./custom";
 
 /** One ramp step as the stylesheet writes it. */
 export const stepToCss = (
@@ -46,7 +66,7 @@ export {
   parseColor,
   parseOklch,
 } from "./lch";
-export { linearTheme, paperTheme, SHIPPING_PALETTE, THEMES } from "./themes";
+export { linearTheme, SHIPPING_PALETTE, THEMES } from "./themes";
 export { isDerivedMode } from "./themes";
 export {
   isPaletteName,

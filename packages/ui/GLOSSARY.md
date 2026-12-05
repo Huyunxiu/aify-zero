@@ -170,3 +170,8 @@ _Avoid_: Depth, z-index, layer
 A panel with its own background color: the page, a card, a popover, the sidebar. Two
 surfaces at the same elevation share a color.
 _Avoid_: Background, panel, container
+
+**Wash**:
+A hint painted with the foreground color over whatever surface is under it, so a hover or
+a selected state works on a page, a card, and a popover without knowing which one it is.
+_Avoid_: Hover color, overlay, tint

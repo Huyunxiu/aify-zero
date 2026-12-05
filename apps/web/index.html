@@ -27,6 +27,32 @@
           // provider reads a stored value it does not recognise.
           var dark = mode === "dark" || (mode !== "light" && prefersDark);
           var palette = localStorage.getItem("palette");
+          if (palette === "custom") {
+            var customRaw = localStorage.getItem("custom-palette");
+            if (customRaw !== null) {
+              try {
+                var customData = JSON.parse(customRaw);
+                if (
+                  customData &&
+                  (customData.mode === "dark" || customData.mode === "light")
+                ) {
+                  dark = customData.mode === "dark";
+                }
+              } catch (ignore) {
+                // Fall back to the stored mode when custom data is invalid.
+              }
+            }
+            var customCss = localStorage.getItem("custom-palette-css");
+            if (customCss) {
+              var style = document.getElementById("aify-custom-palette");
+              if (style === null) {
+                style = document.createElement("style");
+                style.id = "aify-custom-palette";
+                document.head.appendChild(style);
+              }
+              style.textContent = customCss;
+            }
+          }
           var root = document.documentElement;
           var classes = root.className.split(" ").filter(function (name) {
             return (

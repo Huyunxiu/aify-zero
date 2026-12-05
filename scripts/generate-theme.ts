@@ -345,8 +345,9 @@ const main = (): void => {
   // replace the shipping block in place without touching the interface's markup. The
   // file the stylesheet imports is only ever written whole.
   const target = valueOf("--out");
-  if (target === undefined && name !== SHIPPING_PALETTE) {
-    console.error(`--theme ${name} needs --out <path>`);
+  const paletteName: string = name;
+  if (target === undefined && paletteName !== SHIPPING_PALETTE) {
+    console.error(`--theme ${paletteName} needs --out <path>`);
     process.exitCode = 1;
     return;
   }

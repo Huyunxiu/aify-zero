@@ -209,11 +209,11 @@ export const Attachment = ({
             "flex h-8 cursor-pointer select-none items-center gap-1.5",
             "rounded-md border border-border px-1.5",
             "font-medium text-sm transition-all",
-            "hover:surface-wash hover:text-foreground",
+            "hover:bg-accent hover:text-accent-foreground",
           ],
           variant === "list" && [
             "flex w-full items-center gap-3 rounded-lg border p-3",
-            "hover:surface-wash",
+            "hover:bg-accent",
           ],
           className
         )}
