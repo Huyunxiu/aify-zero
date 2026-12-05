@@ -19,7 +19,7 @@ export type TurnPerformance = {
   modelTimeMs: number;
   /** Time the tools spent running, summed over the counted steps. */
   toolTimeMs: number;
-  /** Time to the first output of the first counted step that streamed. */
+  /** Time to the first output of the first counted step. */
   timeToFirstOutputMs?: number;
   /**
    * The sum of each step's output duration.
@@ -353,10 +353,17 @@ function contributionOf(turn: TurnMetrics): BranchMetrics {
     turnCount: 1,
     ttftSumMs: timeToFirstOutputMs ?? 0,
     ttftCount: timeToFirstOutputMs === undefined ? 0 : 1,
-    ...(outputRateOf(usage, outputStreamMs) === undefined
-      ? {}
-      : { outputTokensPerSecond: outputRateOf(usage, outputStreamMs) }),
+    ...outputRateField(usage, outputStreamMs),
   };
+}
+
+function outputRateField(
+  usage: LanguageModelUsage | undefined,
+  outputStreamMs: number
+): { outputTokensPerSecond?: number } {
+  const rate = outputRateOf(usage, outputStreamMs);
+
+  return rate === undefined ? {} : { outputTokensPerSecond: rate };
 }
 
 /** Add two usage objects, keeping "not reported" apart from a real zero. */
@@ -421,9 +428,7 @@ export function mergeBranchMetrics(
     turnCount: left.turnCount + right.turnCount,
     ttftSumMs: left.ttftSumMs + right.ttftSumMs,
     ttftCount: left.ttftCount + right.ttftCount,
-    ...(outputRateOf(usage, outputStreamMs) === undefined
-      ? {}
-      : { outputTokensPerSecond: outputRateOf(usage, outputStreamMs) }),
+    ...outputRateField(usage, outputStreamMs),
   };
 }
 

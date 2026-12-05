@@ -112,7 +112,7 @@ const ContextIcon = ({ usedPercent }: { usedPercent: number }) => {
   );
 };
 
-export type ContextUsagePanelProps = {
+export type ContextOccupancyPanelProps = {
   /** The footprint of the prompt the next call will read. */
   usedTokens: number;
   /** The window of the selected model. */
@@ -133,13 +133,13 @@ export type ContextUsagePanelProps = {
  * section is left out when no turn reported time, so a legacy record draws no
  * zeros.
  */
-export const ContextUsagePanel = ({
+export const ContextOccupancyPanel = ({
   compactDisabled = false,
   metrics,
   maxTokens,
   onCompact,
   usedTokens,
-}: ContextUsagePanelProps) => {
+}: ContextOccupancyPanelProps) => {
   const { t } = useTranslation();
   const locale = useMetricsLocale();
   const {
@@ -208,7 +208,7 @@ export const ContextUsagePanel = ({
   );
 };
 
-export type ContextUsageProps = ContextUsagePanelProps;
+export type ContextOccupancyProps = ContextOccupancyPanelProps;
 
 /**
  * The Composer's context gauge and its Popover.
@@ -217,7 +217,7 @@ export type ContextUsageProps = ContextUsagePanelProps;
  * questions behind it. It opens on click, so a touch reader can use it and a
  * pointer cannot dismiss it by accident.
  */
-export const ContextUsage = (props: ContextUsageProps) => {
+export const ContextOccupancy = (props: ContextOccupancyProps) => {
   const { t } = useTranslation();
   const { maxTokens, usedTokens } = props;
   const {
@@ -250,7 +250,7 @@ export const ContextUsage = (props: ContextUsageProps) => {
         <PopoverTitle className="sr-only">
           {t("metrics.context.title")}
         </PopoverTitle>
-        <ContextUsagePanel {...props} />
+        <ContextOccupancyPanel {...props} />
       </PopoverContent>
     </Popover>
   );

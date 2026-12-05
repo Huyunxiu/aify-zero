@@ -2,7 +2,10 @@ import type { BranchMetrics } from "@workspace/agent-client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, test } from "vitest";
 
-import { ContextUsage, ContextUsagePanel } from "../src/blocks/token-context";
+import {
+  ContextOccupancy,
+  ContextOccupancyPanel,
+} from "../src/blocks/token-context";
 import { i18n } from "../src/i18n";
 
 const usage = {
@@ -41,7 +44,7 @@ const renderPanel = (input: {
   compactDisabled?: boolean;
 }): string =>
   renderToStaticMarkup(
-    <ContextUsagePanel
+    <ContextOccupancyPanel
       compactDisabled={input.compactDisabled ?? false}
       maxTokens={input.maxTokens ?? 100_000}
       metrics={input.metrics ?? metrics()}
@@ -61,7 +64,7 @@ describe("the Composer context gauge", () => {
 
   test("is absent on an empty session", () => {
     const html = renderToStaticMarkup(
-      <ContextUsage
+      <ContextOccupancy
         maxTokens={100_000}
         metrics={metrics({ turnCount: 0, usage: undefined, stepCount: 0 })}
         usedTokens={0}
@@ -73,7 +76,7 @@ describe("the Composer context gauge", () => {
 
   test("is absent when the session reported no footprint", () => {
     const html = renderToStaticMarkup(
-      <ContextUsage
+      <ContextOccupancy
         maxTokens={100_000}
         metrics={metrics({ stepCount: 3, turnCount: 3, usage: undefined })}
         usedTokens={0}
@@ -85,7 +88,7 @@ describe("the Composer context gauge", () => {
 
   test("shows the occupancy percentage beside the ring", () => {
     const html = renderToStaticMarkup(
-      <ContextUsage
+      <ContextOccupancy
         maxTokens={100_000}
         metrics={metrics()}
         usedTokens={40_000}
@@ -98,21 +101,21 @@ describe("the Composer context gauge", () => {
 
   test("warns at 80% and turns destructive at 95%", () => {
     const normal = renderToStaticMarkup(
-      <ContextUsage
+      <ContextOccupancy
         maxTokens={100_000}
         metrics={metrics()}
         usedTokens={40_000}
       />
     );
     const warning = renderToStaticMarkup(
-      <ContextUsage
+      <ContextOccupancy
         maxTokens={100_000}
         metrics={metrics()}
         usedTokens={85_000}
       />
     );
     const danger = renderToStaticMarkup(
-      <ContextUsage
+      <ContextOccupancy
         maxTokens={100_000}
         metrics={metrics()}
         usedTokens={96_000}
@@ -161,7 +164,7 @@ describe("the Composer context Popover body", () => {
     expect(text(renderPanel({}))).not.toContain("Compact");
 
     const enabled = renderToStaticMarkup(
-      <ContextUsagePanel
+      <ContextOccupancyPanel
         maxTokens={100_000}
         metrics={metrics()}
         onCompact={() => {}}

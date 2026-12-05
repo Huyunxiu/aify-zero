@@ -29,7 +29,7 @@ import { useTranslation } from "react-i18next";
 import { usePanelRef } from "react-resizable-panels";
 
 import type { ToolApprovalAnswer } from "../blocks/chain-of-turn";
-import { ContextUsage } from "../blocks/token-context";
+import { ContextOccupancy } from "../blocks/token-context";
 import { Button } from "../components/button";
 import { ButtonGroup } from "../components/button-group";
 import {
@@ -914,7 +914,7 @@ export function Session({
                                   </Button>
                                 </ButtonGroup>
                               )}
-                              <ContextUsage
+                              <ContextOccupancy
                                 compactDisabled={
                                   isGenerating ||
                                   sessionId === undefined ||
