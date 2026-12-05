@@ -118,7 +118,7 @@ export const createShellTool = ({
     description,
     inputSchema: createShellToolSchema(agentContext),
     execute: async (
-      { command, timeout, workdir, run_in_background },
+      { command, description: summary, timeout, workdir, run_in_background },
       { abortSignal }
     ) => {
       const { sandbox } = agentContext;
@@ -135,6 +135,7 @@ export const createShellTool = ({
           env,
           command,
           cwd,
+          summary,
         });
       }
 
@@ -198,6 +199,8 @@ type BackgroundCommandProps = {
   env: NodeJS.ProcessEnv;
   command: string;
   cwd: string;
+  /** The model's one-line description; a reader sees this, not the command. */
+  summary: string;
 };
 
 /**
@@ -214,6 +217,7 @@ function startBackgroundCommand({
   env,
   command,
   cwd,
+  summary,
 }: BackgroundCommandProps): ShellToolOutput {
   const { jobs, sessionId } = agentContext;
   if (jobs === undefined) {
@@ -225,7 +229,8 @@ function startBackgroundCommand({
   const controller = new AbortController();
   const jobId = jobs.start({
     kind: shell,
-    label: command,
+    label: summary,
+    command,
     owner: sessionId,
     outputLimitBytes: DEFAULT_OUTPUT_LIMIT_BYTES,
     output: buffer.sources,

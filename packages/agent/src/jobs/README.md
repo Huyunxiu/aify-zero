@@ -152,7 +152,7 @@ JobOutcome = { status: "completed" | "killed" | "failed", detail?, result? }
 
 本仓库里只有 shell 一家：
 
-- `kind` 是 `bash` 或 `powershell`，`label` 是命令本身，`owner` 是当前会话。
+- `kind` 是 `bash` 或 `powershell`，`label` 是模型给这次调用的说明（`description`），`owner` 是当前会话。
 - `output` 是后台缓冲的两条流。
 - `cancel` 触发任务自己的 `AbortController`，`runShell` 收到后终止整个进程组。
 - `done` 在进程退出并排空输出后 resolve；被取消结算为 `killed`，其余一律 `completed`，`detail` 是 `exit code: N`——非零退出是普通结果，不是失败，和前台一致。

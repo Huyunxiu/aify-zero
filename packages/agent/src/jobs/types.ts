@@ -116,6 +116,8 @@ export type JobSpec = {
   kind: string;
   /** 一行给模型看的标签（命令本身、派发描述）。 */
   label: string;
+  /** The command this job runs; a producer that runs no command omits it. */
+  command?: string;
   /** 拥有者会话 id；归属校验以它为界，省略则创建无主任务。 */
   owner?: string;
   /**
@@ -151,6 +153,8 @@ export type JobView = {
   id: JobId;
   kind: string;
   label: string;
+  /** The command this job runs, for a reader who wants to see the input. */
+  command?: string;
   /** 拥有者会话；无主任务省略。 */
   owner?: string;
   status: JobStatus;

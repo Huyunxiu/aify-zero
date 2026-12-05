@@ -860,6 +860,7 @@ export class SubagentSupervisor {
       sessionId: child.id,
       name: child.subagentName ?? child.id,
       subagentType: subagentTypeOf(child.metadata),
+      description: child.title,
       status,
       createdAt: child.createdAt.getTime(),
       updatedAt: child.updatedAt.getTime(),

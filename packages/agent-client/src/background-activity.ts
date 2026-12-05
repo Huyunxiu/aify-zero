@@ -34,6 +34,8 @@ export type BackgroundSubagentItem = {
   sessionId: string;
   name: string;
   subagentType: string;
+  /** The one line the parent asked for, for a reader who forgot the brief. */
+  description: string;
   status: SessionStatus;
   createdAt: number;
   updatedAt: number;
@@ -46,6 +48,8 @@ export type BackgroundJobItem = {
   id: string;
   kind: string;
   label: string;
+  /** The command the job runs; a kind that runs no command omits it. */
+  command?: string;
   status: JobStatus;
   progress?: string;
   detail?: string;
