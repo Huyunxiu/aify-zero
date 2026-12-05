@@ -1,4 +1,9 @@
-import type { AgentTurn, AgentTurnStatus } from "@workspace/agent-client";
+import type {
+  AgentTurn,
+  AgentTurnStatus,
+  TurnMetrics,
+} from "@workspace/agent-client";
+import { turnMetricsOf } from "@workspace/agent-client";
 import { getErrorMessage } from "@workspace/shared/errors";
 import { APICallError } from "ai";
 
@@ -56,7 +61,7 @@ export class TurnRunner {
   }
 
   async run(input: TurnInput): Promise<AgentTurn<AgentToolSet> | undefined> {
-    const { session, context, compaction, journal, stepRunner } = this.#deps;
+    const { session, compaction, journal, stepRunner } = this.#deps;
 
     compaction.resetTurn();
 
@@ -193,13 +198,7 @@ export class TurnRunner {
       steeringAllowed = true;
     }
 
-    await context.controller?.write({
-      turnId: currentTurnId,
-      type: "turn.finish",
-      createdAt: Date.now(),
-      usage: session.usage,
-      ...status,
-    });
+    await this.#finishTurn(currentTurnId, status, Date.now());
 
     // Settle the final assistant turn header and return it as the run's outcome turn.
     return await journal.settleTurn({
@@ -207,6 +206,58 @@ export class TurnRunner {
       status,
       parentId: currentParentId,
       settledTurnIds,
+    });
+  }
+
+  /**
+   * Put a turn's settled numbers on its header.
+   *
+   * The numbers come from the steps the turn holds now, not from a counter that
+   * only remembers the last one: a turn of five calls reports five, and a turn
+   * resumed after an answered call reports the calls on both sides of the wait.
+   * @param turnId - the turn that is ending.
+   * @param at - the moment it ended.
+   * @returns the facts it landed on, or none when the turn is not in memory.
+   */
+  #stampHeader(turnId: string, at: number): TurnMetrics {
+    const turn = this.#deps.session.turns.find(
+      (candidate) => candidate.id === turnId
+    );
+    if (turn === undefined) {
+      return {};
+    }
+
+    turn.completedAt = at;
+    const metrics = turnMetricsOf(turn);
+    turn.usage = metrics.usage;
+    turn.performance = metrics.performance;
+    turn.contextTokens = metrics.contextTokens;
+
+    return metrics;
+  }
+
+  /**
+   * Write a turn's ending with the numbers it settled on.
+   *
+   * The same facts go to the record at `turn.settle`, so a reader that watched
+   * the run and one that reloads the transcript draw the same numbers.
+   * @param turnId - the turn that is ending.
+   * @param status - how it ended.
+   * @param at - the moment it ended.
+   */
+  async #finishTurn(
+    turnId: string,
+    status: AgentTurnStatus,
+    at: number
+  ): Promise<void> {
+    const metrics = this.#stampHeader(turnId, at);
+
+    await this.#deps.context.controller?.write({
+      turnId,
+      type: "turn.finish",
+      createdAt: at,
+      ...metrics,
+      ...status,
     });
   }
 
@@ -278,11 +329,19 @@ export class TurnRunner {
     }
 
     const settledAt = Date.now();
+    // The numbers are computed on a copy: the claim may find nothing, and a turn
+    // that stays open must not wear the ending of one that did not.
+    const settlement: AgentTurn<AgentToolSet> = {
+      ...currentTurn,
+      completedAt: settledAt,
+    };
+    const metrics = turnMetricsOf(settlement);
+
     // Claim atomically: if all pending rows were canceled or claimed elsewhere,
     // `claimed` is empty and the current assistant turn stays open.
     const claimed = await inbox.claimSteeringTurns({
       sessionId,
-      assistantTurn: { ...currentTurn, usage: session.usage },
+      assistantTurn: { ...settlement, ...metrics },
       streamId,
       messageIds: pending.map((message) => message.id),
       settledAt,
@@ -293,15 +352,7 @@ export class TurnRunner {
 
     settledTurnIds.add(turnId);
 
-    await context.controller?.write({
-      turnId,
-      type: "turn.finish",
-      createdAt: settledAt,
-      usage: session.usage,
-      status: "done",
-    });
-    // Clear previous turn's usage so the next assistant turn does not inherit it on abort or early error.
-    session.usage = undefined;
+    await this.#finishTurn(turnId, { status: "done" }, settledAt);
 
     for (const { inboxItemId, turn } of claimed) {
       await context.controller?.write({

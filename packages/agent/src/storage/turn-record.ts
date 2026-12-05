@@ -28,6 +28,9 @@ export function turnDetailOf(turn: AgentTurn): TurnDetail {
   if (turn.performance !== undefined) {
     detail.performance = turn.performance;
   }
+  if (turn.contextTokens !== undefined) {
+    detail.contextTokens = turn.contextTokens;
+  }
   if (turn.finishReason !== undefined) {
     detail.finishReason = turn.finishReason;
   }

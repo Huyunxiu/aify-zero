@@ -1,76 +1,88 @@
-"use client";
+import type { BranchMetrics } from "@workspace/agent-client";
+import { useTranslation } from "react-i18next";
 
-import { Button } from "@workspace/ui/components/button";
+import { Button } from "../components/button";
 import {
-  HoverCard,
-  HoverCardContent,
-  HoverCardTrigger,
-} from "@workspace/ui/components/hover-card";
-import { Progress } from "@workspace/ui/components/progress";
-import { cn } from "@workspace/ui/lib/utils";
-import type { LanguageModelUsage } from "ai";
-import type { ComponentProps } from "react";
-import { createContext, useContext, useMemo } from "react";
+  Popover,
+  PopoverContent,
+  PopoverTitle,
+  PopoverTrigger,
+} from "../components/popover";
+import { Progress } from "../components/progress";
+import { cn } from "../lib/utils";
+import {
+  formatCompactTokenCount,
+  MetricsSection,
+  PerformanceRows,
+  TokenUsageRows,
+  useMetricsLocale,
+} from "./metrics-breakdown";
 
-const PERCENT_MAX = 100;
 const ICON_RADIUS = 10;
 const ICON_VIEWBOX = 24;
 const ICON_CENTER = 12;
 const ICON_STROKE_WIDTH = 2;
 
-type ModelId = string;
-
-interface ContextSchema {
-  usedTokens: number;
-  maxTokens: number;
-  usage?: LanguageModelUsage;
-  modelId?: ModelId;
-}
-
-const ContextContext = createContext<ContextSchema | null>(null);
-
-const useContextValue = () => {
-  const context = useContext(ContextContext);
-
-  if (!context) {
-    throw new Error("Context components must be used within Context");
+/**
+ * How full the window is, as a colour role.
+ *
+ * The ring stays quiet while there is room, warns while the next few turns
+ * still fit, and turns destructive when a compaction is due.
+ * @param usedPercent - the share of the window in use, from 0 to 1.
+ * @returns the palette role for the count and the bar.
+ */
+function occupancyTone(
+  usedPercent: number
+): "muted" | "warning" | "destructive" {
+  if (usedPercent >= 0.95) {
+    return "destructive";
+  }
+  if (usedPercent >= 0.8) {
+    return "warning";
   }
 
-  return context;
-};
+  return "muted";
+}
 
-export type ContextProps = ComponentProps<typeof HoverCard> & ContextSchema;
+/**
+ * The occupancy of one window, as a share, a colour role, and a label.
+ *
+ * The trigger and the Popover must agree on the number and the role, so they
+ * read them from one place.
+ * @param usedTokens - the footprint of the next prompt.
+ * @param maxTokens - the window of the selected model.
+ * @returns the share from 0 to 1, its role, and the localized percentage.
+ */
+function useOccupancy(usedTokens: number, maxTokens: number) {
+  const locale = useMetricsLocale();
+  const usedPercent = maxTokens > 0 ? usedTokens / maxTokens : 0;
 
-export const Context = ({
-  usedTokens,
-  maxTokens,
-  usage,
-  modelId,
-  ...props
-}: ContextProps) => {
-  const contextValue = useMemo(
-    () => ({ maxTokens, modelId, usage, usedTokens }),
-    [maxTokens, modelId, usage, usedTokens]
-  );
+  return {
+    label: new Intl.NumberFormat(locale, {
+      maximumFractionDigits: 1,
+      style: "percent",
+    }).format(usedPercent),
+    tone: occupancyTone(usedPercent),
+    usedPercent,
+  };
+}
 
-  return (
-    <ContextContext.Provider value={contextValue}>
-      <HoverCard {...props} />
-    </ContextContext.Provider>
-  );
-};
+const TONE_TEXT = {
+  destructive: "text-destructive",
+  warning: "text-warning",
+  muted: "text-muted-foreground",
+} as const;
 
-const ContextIcon = () => {
-  const { usedTokens, maxTokens } = useContextValue();
+/** The ring: a quiet gauge that reads the same on every surface. */
+const ContextIcon = ({ usedPercent }: { usedPercent: number }) => {
   const circumference = 2 * Math.PI * ICON_RADIUS;
-  const usedPercent = usedTokens / maxTokens;
-  const dashOffset = circumference * (1 - usedPercent);
+  const dashOffset =
+    circumference * (1 - Math.min(1, Math.max(0, usedPercent)));
 
   return (
     <svg
-      aria-label="Model context usage"
+      aria-hidden="true"
       height="20"
-      style={{ color: "currentcolor" }}
       viewBox={`0 0 ${ICON_VIEWBOX} ${ICON_VIEWBOX}`}
       width="20"
     >
@@ -100,241 +112,147 @@ const ContextIcon = () => {
   );
 };
 
-export type ContextTriggerProps = ComponentProps<typeof Button>;
+export type ContextUsagePanelProps = {
+  /** The footprint of the prompt the next call will read. */
+  usedTokens: number;
+  /** The window of the selected model. */
+  maxTokens: number;
+  /** The cumulative facts of the branch, inherited turns included. */
+  metrics: BranchMetrics;
+  /** Starts a compaction; absent when this view cannot compact. */
+  onCompact?: () => void;
+  /** Whether the Compact action may run now. */
+  compactDisabled?: boolean;
+};
 
-export const ContextTrigger = ({ children, ...props }: ContextTriggerProps) => {
-  const { usedTokens, maxTokens } = useContextValue();
-  const usedPercent = usedTokens / maxTokens;
-  const renderedPercent = new Intl.NumberFormat("en-US", {
-    maximumFractionDigits: 1,
-    style: "percent",
-  }).format(usedPercent);
+/**
+ * The body of the Composer's context Popover.
+ *
+ * It answers three questions in the order a reader asks them: what fills the
+ * window now, what the whole branch has spent, and how fast it ran. The last
+ * section is left out when no turn reported time, so a legacy record draws no
+ * zeros.
+ */
+export const ContextUsagePanel = ({
+  compactDisabled = false,
+  metrics,
+  maxTokens,
+  onCompact,
+  usedTokens,
+}: ContextUsagePanelProps) => {
+  const { t } = useTranslation();
+  const locale = useMetricsLocale();
+  const {
+    label: percentLabel,
+    tone,
+    usedPercent,
+  } = useOccupancy(usedTokens, maxTokens);
+  const used = formatCompactTokenCount(usedTokens, locale);
+  const limit = formatCompactTokenCount(maxTokens, locale);
+  const hasPerformance = metrics.stepCount > 0;
+  const averageTtftMs =
+    metrics.ttftCount > 0 ? metrics.ttftSumMs / metrics.ttftCount : undefined;
 
   return (
-    <HoverCardTrigger delay={0} closeDelay={0}>
-      {children ?? (
-        <Button type="button" variant="ghost" {...props}>
-          <span className="font-medium text-muted-foreground">
-            {renderedPercent}
+    <>
+      <MetricsSection
+        action={
+          onCompact === undefined ? undefined : (
+            <Button
+              className="h-6 px-1.5 text-xs"
+              disabled={compactDisabled}
+              onClick={onCompact}
+              size="xs"
+              type="button"
+              variant="ghost"
+            >
+              {t("metrics.context.compact")}
+            </Button>
+          )
+        }
+        title={t("metrics.context.title")}
+      >
+        <div className="flex items-center justify-between gap-3 text-xs tabular-nums">
+          <span className={cn("font-medium", TONE_TEXT[tone])}>
+            {percentLabel}
           </span>
-          <ContextIcon />
-        </Button>
-      )}
-    </HoverCardTrigger>
-  );
-};
-
-export type ContextContentProps = ComponentProps<typeof HoverCardContent>;
-
-export const ContextContent = ({
-  className,
-  ...props
-}: ContextContentProps) => (
-  <HoverCardContent
-    className={cn("min-w-60 divide-y overflow-hidden p-0", className)}
-    {...props}
-  />
-);
-
-export type ContextContentHeaderProps = ComponentProps<"div">;
-
-export const ContextContentHeader = ({
-  children,
-  className,
-  ...props
-}: ContextContentHeaderProps) => {
-  const { usedTokens, maxTokens } = useContextValue();
-  const usedPercent = usedTokens / maxTokens;
-  const displayPct = new Intl.NumberFormat("en-US", {
-    maximumFractionDigits: 1,
-    style: "percent",
-  }).format(usedPercent);
-  const used = new Intl.NumberFormat("en-US", {
-    notation: "compact",
-  }).format(usedTokens);
-  const total = new Intl.NumberFormat("en-US", {
-    notation: "compact",
-  }).format(maxTokens);
-
-  return (
-    <div className={cn("w-full space-y-2 p-3", className)} {...props}>
-      {children ?? (
+          <span className="text-muted-foreground">
+            {t("metrics.context.used", { limit, used })}
+          </span>
+        </div>
+        <Progress
+          className="h-2 w-full"
+          value={Math.min(100, Math.max(0, usedPercent * 100))}
+        />
+      </MetricsSection>
+      <div className="border-t" />
+      <MetricsSection title={t("metrics.session.usage")}>
+        <TokenUsageRows usage={metrics.usage} />
+      </MetricsSection>
+      {hasPerformance && (
         <>
-          <div className="flex items-center justify-between gap-3 text-xs">
-            <p>{displayPct}</p>
-            <p className="font-mono text-muted-foreground">
-              {used} / {total}
-            </p>
-          </div>
-          <div className="space-y-2">
-            <Progress
-              className="relative h-2 w-full bg-muted overflow-hidden rounded-full"
-              value={usedPercent * PERCENT_MAX}
+          <div className="border-t" />
+          <MetricsSection title={t("metrics.session.performance")}>
+            <PerformanceRows
+              average
+              durationMs={metrics.durationMs}
+              modelTimeMs={metrics.modelTimeMs}
+              outputTokensPerSecond={metrics.outputTokensPerSecond}
+              timeToFirstOutputMs={averageTtftMs}
+              toolTimeMs={metrics.toolTimeMs}
             />
-          </div>
+          </MetricsSection>
         </>
       )}
-    </div>
+    </>
   );
 };
 
-export type ContextContentBodyProps = ComponentProps<"div">;
+export type ContextUsageProps = ContextUsagePanelProps;
 
-export const ContextContentBody = ({
-  children,
-  className,
-  ...props
-}: ContextContentBodyProps) => (
-  <div className={cn("flex flex-col w-full p-3 gap-2", className)} {...props}>
-    {children}
-  </div>
-);
+/**
+ * The Composer's context gauge and its Popover.
+ *
+ * The trigger answers "how full is the window"; the Popover answers the three
+ * questions behind it. It opens on click, so a touch reader can use it and a
+ * pointer cannot dismiss it by accident.
+ */
+export const ContextUsage = (props: ContextUsageProps) => {
+  const { t } = useTranslation();
+  const { metrics, maxTokens, usedTokens } = props;
+  const {
+    label: percentLabel,
+    tone,
+    usedPercent,
+  } = useOccupancy(usedTokens, maxTokens);
 
-export type ContextContentFooterProps = ComponentProps<"div">;
-
-export const ContextContentFooter = ({
-  children,
-  className,
-  ...props
-}: ContextContentFooterProps) => {
-  const { usage } = useContextValue();
-  const totalTokens =
-    usage?.totalTokens === undefined
-      ? "—"
-      : new Intl.NumberFormat("en-US", {
-          notation: "compact",
-        }).format(usage.totalTokens);
-
-  return (
-    <div
-      className={cn(
-        "flex w-full items-center justify-between gap-3 bg-secondary p-3 text-xs",
-        className
-      )}
-      {...props}
-    >
-      {children ?? (
-        <>
-          <span className="text-muted-foreground">Total</span>
-          <span>{totalTokens}</span>
-        </>
-      )}
-    </div>
-  );
-};
-
-const TokensWithCost = ({ tokens }: { tokens?: number }) => (
-  <span>
-    {tokens === undefined
-      ? "—"
-      : new Intl.NumberFormat("en-US", {
-          notation: "compact",
-        }).format(tokens)}
-    {/*{costText ? (
-      <span className="ml-2 text-muted-foreground">• {costText}</span>
-    ) : null}*/}
-  </span>
-);
-
-export type ContextInputUsageProps = ComponentProps<"div">;
-
-export const ContextInputUsage = ({
-  className,
-  children,
-  ...props
-}: ContextInputUsageProps) => {
-  const { usage } = useContextValue();
-  const inputTokens = usage?.inputTokens ?? 0;
-
-  if (children) {
-    return children;
+  // An empty session has nothing to report, and a `0%` badge is noise.
+  if (usedTokens === 0 && metrics.turnCount === 0) {
+    return null;
   }
 
   return (
-    <div
-      className={cn("flex items-center justify-between text-xs", className)}
-      {...props}
-    >
-      <span className="text-muted-foreground">Input</span>
-      <TokensWithCost tokens={inputTokens} />
-    </div>
-  );
-};
-
-export type ContextOutputUsageProps = ComponentProps<"div">;
-
-export const ContextOutputUsage = ({
-  className,
-  children,
-  ...props
-}: ContextOutputUsageProps) => {
-  const { usage } = useContextValue();
-  const outputTokens = usage?.outputTokens ?? 0;
-
-  if (children) {
-    return children;
-  }
-
-  return (
-    <div
-      className={cn("flex items-center justify-between text-xs", className)}
-      {...props}
-    >
-      <span className="text-muted-foreground">Output</span>
-      <TokensWithCost tokens={outputTokens} />
-    </div>
-  );
-};
-
-export type ContextReasoningUsageProps = ComponentProps<"div">;
-
-export const ContextReasoningUsage = ({
-  className,
-  children,
-  ...props
-}: ContextReasoningUsageProps) => {
-  const { usage } = useContextValue();
-  const reasoningTokens = usage?.outputTokenDetails?.reasoningTokens ?? 0;
-
-  if (children) {
-    return children;
-  }
-
-  return (
-    <div
-      className={cn("flex items-center justify-between text-xs", className)}
-      {...props}
-    >
-      <span className="text-muted-foreground">Reasoning</span>
-      <TokensWithCost tokens={reasoningTokens} />
-    </div>
-  );
-};
-
-export type ContextCacheUsageProps = ComponentProps<"div">;
-
-export const ContextCacheUsage = ({
-  className,
-  children,
-  ...props
-}: ContextCacheUsageProps) => {
-  const { usage } = useContextValue();
-
-  const cacheTokens =
-    (usage?.inputTokenDetails.cacheReadTokens ?? 0) +
-    (usage?.inputTokenDetails.cacheWriteTokens ?? 0);
-
-  if (children) {
-    return children;
-  }
-
-  return (
-    <div
-      className={cn("flex items-center justify-between text-xs", className)}
-      {...props}
-    >
-      <span className="text-muted-foreground">Cache</span>
-      <TokensWithCost tokens={cacheTokens} />
-    </div>
+    <Popover>
+      <PopoverTrigger
+        render={
+          <Button
+            aria-label={t("metrics.context.label")}
+            className={cn("gap-1.5 px-1.5", TONE_TEXT[tone])}
+            size="sm"
+            type="button"
+            variant="ghost"
+          />
+        }
+      >
+        <span className="font-medium text-xs tabular-nums">{percentLabel}</span>
+        <ContextIcon usedPercent={usedPercent} />
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-72">
+        <PopoverTitle className="sr-only">
+          {t("metrics.context.title")}
+        </PopoverTitle>
+        <ContextUsagePanel {...props} />
+      </PopoverContent>
+    </Popover>
   );
 };

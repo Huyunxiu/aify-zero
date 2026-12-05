@@ -72,6 +72,29 @@ const waitingTurn = (): AgentTurn<AgentToolSet> =>
           providerId: MODEL.providerId,
           approvalPolicy: "edit",
         },
+        usage: {
+          inputTokens: 60,
+          inputTokenDetails: {
+            cacheReadTokens: 0,
+            cacheWriteTokens: 0,
+            noCacheTokens: 60,
+          },
+          outputTokens: 40,
+          outputTokenDetails: { reasoningTokens: 0, textTokens: 40 },
+          totalTokens: 100,
+        },
+        metadata: {
+          performance: {
+            effectiveOutputTokensPerSecond: 40,
+            outputTokensPerSecond: 40,
+            inputTokensPerSecond: undefined,
+            effectiveTotalTokensPerSecond: 40,
+            stepTimeMs: 1000,
+            responseTimeMs: 900,
+            toolExecutionMs: {},
+            timeToFirstOutputMs: 100,
+          },
+        },
         content: [
           {
             type: "text",
@@ -206,7 +229,12 @@ describe("an answered approval at boot", () => {
     provider = await startFakeProvider({
       scenario: {
         name: "approval-recovery",
-        rules: [{ answer: "The file is written." }],
+        rules: [
+          {
+            answer: "The file is written.",
+            usage: { inputTokens: 200, outputTokens: 50 },
+          },
+        ],
       },
     });
   });
@@ -229,6 +257,40 @@ describe("an answered approval at boot", () => {
 
       await theCallRan();
       expect(readFileSync(written(), "utf-8")).toBe(CONTENT);
+    } finally {
+      await client.shutdown();
+    }
+  });
+
+  test("a resumed turn adds the calls on both sides of the wait", async () => {
+    await seedWaitingTurn();
+    const client = runner();
+    try {
+      await client.resume({
+        sessionId: SESSION,
+        approvals: [approval()],
+        model: MODEL,
+      });
+
+      await theCallRan();
+      await vi.waitFor(async () => {
+        const turns = await store.getBranchTurns(SESSION);
+        const answer = turns.find((turn) => turn.id === TURN)?.content;
+        if (answer?.usage === undefined) {
+          throw new Error("the resumed turn is not settled yet");
+        }
+      });
+
+      const turns = await store.getBranchTurns(SESSION);
+      const answer = turns.find((turn) => turn.id === TURN)?.content;
+
+      // The held step spent 100 tokens before the wait; the answer after it
+      // spent 250. The turn reports both, and its footprint is the last call.
+      expect({
+        contextTokens: answer?.contextTokens,
+        stepCount: answer?.performance?.stepCount,
+        usage: answer?.usage?.totalTokens,
+      }).toStrictEqual({ contextTokens: 250, stepCount: 2, usage: 350 });
     } finally {
       await client.shutdown();
     }

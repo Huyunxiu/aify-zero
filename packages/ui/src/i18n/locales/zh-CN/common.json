@@ -259,6 +259,42 @@
     "commandOnly": "/compact 命令必须单独发送。",
     "noSession": "请先发送一条消息，当前还没有可压缩的历史。"
   },
+  "metrics": {
+    "turn": {
+      "label": "本轮 Token 用量",
+      "steps_one": "{{count}} 步",
+      "steps_other": "{{count}} 步"
+    },
+    "context": {
+      "label": "上下文窗口占用",
+      "title": "上下文窗口",
+      "compact": "压缩",
+      "used": "{{used}} / {{limit}}"
+    },
+    "session": {
+      "usage": "会话用量",
+      "performance": "会话性能"
+    },
+    "usage": {
+      "input": "输入",
+      "noCache": "未缓存",
+      "cacheRead": "缓存读取",
+      "cacheWrite": "缓存写入",
+      "output": "输出",
+      "text": "文本",
+      "reasoning": "推理",
+      "total": "合计"
+    },
+    "performance": {
+      "duration": "总耗时",
+      "model": "模型",
+      "tools": "工具",
+      "firstOutput": "首次输出",
+      "averageFirstOutput": "平均首次输出",
+      "outputSpeed": "输出速度",
+      "tokensPerSecond": "{{rate}} token/秒"
+    }
+  },
   "sessions": {
     "title": "会话",
     "create": "新建会话",

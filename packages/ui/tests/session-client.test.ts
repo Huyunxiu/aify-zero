@@ -1602,6 +1602,102 @@ describe("stop", () => {
   });
 });
 
+describe("turn metrics hydration", () => {
+  const headerUsage = {
+    inputTokenDetails: {
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      noCacheTokens: 60,
+    },
+    inputTokens: 60,
+    outputTokenDetails: { reasoningTokens: 0, textTokens: 40 },
+    outputTokens: 40,
+    totalTokens: 100,
+  };
+  const headerPerformance = {
+    durationMs: 1000,
+    modelTimeMs: 900,
+    stepCount: 1,
+    toolTimeMs: 0,
+  };
+  const item = (id: string, createdAt: number): TranscriptTurnItem => ({
+    detail: {
+      contextTokens: 100,
+      performance: headerPerformance,
+      usage: headerUsage,
+    },
+    id,
+    metadata: {},
+    parentId: null,
+    status: "done",
+    createdAt,
+    summary: emptyTurnSummary(),
+    surfacedSteps: [],
+    type: "assistant",
+  });
+
+  test("hydrates the turn header and the totals of older turns, then replaces the prefix", async () => {
+    const events = sessionEvents();
+    const loadTranscript = vi
+      .fn<SessionTransport["loadTranscript"]>()
+      .mockResolvedValueOnce({
+        hasMore: true,
+        items: [item("a3", 3)],
+        nextBeforeTurnId: "a3",
+        subagentStatuses: {},
+        unloadedMetrics: {
+          durationMs: 2000,
+          modelTimeMs: 1800,
+          outputStreamMs: 2000,
+          stepCount: 2,
+          ttftCount: 2,
+          ttftSumMs: 200,
+          toolTimeMs: 200,
+          turnCount: 2,
+          usage: headerUsage,
+        },
+      } satisfies TranscriptPage)
+      .mockResolvedValueOnce({
+        hasMore: false,
+        items: [item("a1", 1), item("a2", 2)],
+        subagentStatuses: {},
+      } satisfies TranscriptPage);
+
+    const client = createSessionClient({
+      id: "session-1",
+      transport: createTestTransport({
+        loadTranscript,
+        openEvents: () => Promise.resolve(events.stream),
+      }),
+    });
+    client.start();
+    await vi.waitFor(() => expect(client.isHydrated()).toBeTruthy());
+
+    expect({
+      contextTokens: client.getTurns()[0]?.contextTokens,
+      performance: client.getTurns()[0]?.performance,
+      unloaded: client.getUnloadedMetrics()?.turnCount,
+    }).toStrictEqual({
+      contextTokens: 100,
+      performance: headerPerformance,
+      unloaded: 2,
+    });
+
+    await client.loadOlderTurns();
+
+    expect({
+      ids: client.getTurns().map((turn) => turn.id),
+      unloaded: client.getUnloadedMetrics(),
+    }).toStrictEqual({
+      ids: ["a1", "a2", "a3"],
+      unloaded: undefined,
+    });
+
+    client.destroy();
+    events.close();
+  });
+});
+
 describe("IM transcript pagination and summary tracking", () => {
   test("prepends older turns without losing them while a live run streams", async () => {
     const events = sessionEvents();

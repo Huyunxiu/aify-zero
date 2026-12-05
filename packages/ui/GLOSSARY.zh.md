@@ -72,6 +72,21 @@ _Avoid_: element、element 组件、widget
 读者写下一次提问的那块 Block。它持有草稿与附件，并决定什么时候可以发出。
 _Avoid_: prompt input、输入框、输入组件
 
+**回合用量 (Turn Usage)**：
+一条 assistant 回合花掉的 token。词义以 `packages/agent/GLOSSARY.md` 为准；回答下面显示
+一个安静的数字，它的浮层把这个总数拆开。
+_Avoid_：token 总量、消耗、上下文用量
+
+**回合性能 (Turn Performance)**：
+一条 assistant 回合的时间。词义以 `packages/agent/GLOSSARY.md` 为准；同一个浮层把它
+放在数字下面；没报时间的回合没有这一段。
+_Avoid_：耗时、速度、benchmark
+
+**上下文占用 (Context Occupancy)**：
+下一次提示词要读的 token 足迹。词义以 `packages/agent/GLOSSARY.md` 为准；编辑框的圆环
+画它，浮层把它展开。「上下文窗口」说的是上限，不是占用。
+_Avoid_：上下文用量、token 数、上下文大小
+
 **草稿 (Draft)**:
 读者写进编辑框、还没有发出的东西：文本、编辑器文档、附件。草稿归持有它的编辑框，
 发出时被取走。

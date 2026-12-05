@@ -138,6 +138,7 @@ export type TurnSettlePayload = {
   completedAt?: number;
   usage?: unknown;
   performance?: unknown;
+  contextTokens?: unknown;
   finishReason?: unknown;
   rawFinishReason?: string;
   providerMetadata?: unknown;
@@ -764,6 +765,9 @@ function applyTurnSettle<TOOLS extends ToolSet>(
     ...(payload.performance === undefined
       ? {}
       : { performance: payload.performance }),
+    ...(typeof payload.contextTokens === "number"
+      ? { contextTokens: payload.contextTokens }
+      : {}),
     ...(payload.finishReason === undefined
       ? {}
       : { finishReason: payload.finishReason }),

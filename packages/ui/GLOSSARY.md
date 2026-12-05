@@ -87,6 +87,22 @@ The block where the reader writes one question. It holds the draft and the attac
 says when a send is possible.
 _Avoid_: Prompt input, input box, editor
 
+**Turn Usage**:
+The tokens one Assistant Turn spent. The word is defined in `packages/agent/GLOSSARY.md`; the
+answer shows a quiet count, and its Popover breaks the total down.
+_Avoid_: Token total, cost, context usage
+
+**Turn Performance**:
+The time of one Assistant Turn. The word is defined in `packages/agent/GLOSSARY.md`; the same
+Popover shows it below the count, and a turn that reported no time has no section.
+_Avoid_: Latency, speed, benchmark
+
+**Context Occupancy**:
+The token footprint the next prompt reads. The word is defined in
+`packages/agent/GLOSSARY.md`; the Composer ring draws it, and the Popover expands it. "Context
+Window" names the limit, not the occupancy.
+_Avoid_: Context usage, token count, context size
+
 **Draft**:
 What the reader has written in the composer and has not sent: the text, the editor document, and
 the attachments. The composer holds it, and a send takes it away.

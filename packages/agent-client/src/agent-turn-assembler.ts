@@ -750,6 +750,8 @@ function turnModule<TOOLS extends ToolSet>() {
           turn.abortReason = event.abortReason;
         }
         turn.usage = event.usage;
+        turn.performance = event.performance;
+        turn.contextTokens = event.contextTokens;
         turn.completedAt = event.createdAt;
       },
 

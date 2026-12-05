@@ -259,6 +259,42 @@
     "commandOnly": "The /compact command must be sent on its own.",
     "noSession": "Send a message first; there is no history to compact yet."
   },
+  "metrics": {
+    "turn": {
+      "label": "Token usage of this turn",
+      "steps_one": "{{count}} step",
+      "steps_other": "{{count}} steps"
+    },
+    "context": {
+      "label": "Context window usage",
+      "title": "Context Window",
+      "compact": "Compact",
+      "used": "{{used}} / {{limit}}"
+    },
+    "session": {
+      "usage": "Session Usage",
+      "performance": "Session Performance"
+    },
+    "usage": {
+      "input": "Input",
+      "noCache": "Non-cached",
+      "cacheRead": "Cache read",
+      "cacheWrite": "Cache write",
+      "output": "Output",
+      "text": "Text",
+      "reasoning": "Reasoning",
+      "total": "Total"
+    },
+    "performance": {
+      "duration": "Duration",
+      "model": "Model",
+      "tools": "Tools",
+      "firstOutput": "First output",
+      "averageFirstOutput": "Avg first output",
+      "outputSpeed": "Output speed",
+      "tokensPerSecond": "{{rate}} tok/s"
+    }
+  },
   "sessions": {
     "title": "Sessions",
     "create": "New Session",
