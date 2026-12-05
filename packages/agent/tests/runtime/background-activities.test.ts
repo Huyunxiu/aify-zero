@@ -364,6 +364,16 @@ const collectActivityEvents = (
   };
 };
 
+type ActivityEvent = Extract<
+  SessionStreamEvent<AgentToolSet>,
+  { type: "activity" }
+>;
+
+const activityEvents = (
+  events: readonly SessionStreamEvent<AgentToolSet>[]
+): ActivityEvent[] =>
+  events.filter((event): event is ActivityEvent => event.type === "activity");
+
 const readAllJobOutput = async (
   stream: ReadableStream<JobOutputStreamEvent>
 ): Promise<JobOutputStreamEvent[]> => {
@@ -642,7 +652,7 @@ describe("AgentRunner background activities", () => {
     }
   });
 
-  test("killJob suppresses notices, broadcasts status, and skips raw output on session stream", async () => {
+  test("killJob broadcasts its status and keeps raw output off the session stream", async () => {
     const store = new InMemoryRunnerStore([
       sessionRow("s1", { lastPayload: { model } }),
     ]);
@@ -688,12 +698,32 @@ describe("AgentRunner background activities", () => {
           )
         ).toBeTruthy()
       );
-      expect(store.items).toStrictEqual([]);
+      const jobEvents = (): ActivityEvent[] =>
+        activityEvents(collector.events).filter(
+          (event) => event.activity.kind === "job"
+        );
+
+      await vi.waitFor(() => expect(jobEvents()).toHaveLength(3));
+      expect(jobEvents().map(({ activity }) => activity)).toStrictEqual([
+        {
+          kind: "job",
+          action: "upsert",
+          item: expect.objectContaining({ status: "running" }),
+        },
+        {
+          kind: "job",
+          action: "upsert",
+          item: expect.objectContaining({ status: "stopping" }),
+        },
+        {
+          kind: "job",
+          action: "upsert",
+          item: expect.objectContaining({ status: "killed" }),
+        },
+      ]);
       expect(
-        collector.events.some(
-          (event) =>
-            event.type === "activity" &&
-            JSON.stringify(event).includes("hello world")
+        collector.events.some((event) =>
+          JSON.stringify(event).includes("hello world")
         )
       ).toBeFalsy();
     } finally {
@@ -760,6 +790,100 @@ describe("AgentRunner background activities", () => {
       ]);
       expect(modelRead.result).toBe("structured result");
     } finally {
+      await jobs.dispose();
+      await runner.shutdown();
+    }
+  });
+
+  test("streamJobOutput closes an already-settled job with its retained chunks and result", async () => {
+    const store = new InMemoryRunnerStore([sessionRow("s1")]);
+    const jobs = new JobRegistry();
+    const runner = createAgentRunner({
+      store: store as unknown as AgentRunnerStore,
+      resolveHost: (input) => hostConfig(input.sessionId),
+      jobs,
+    });
+
+    try {
+      const jobId = jobs.start({
+        kind: "bash",
+        label: "finished before anyone watched",
+        owner: "s1",
+        run: (handle) => {
+          handle.append("already done\n", { channel: "stdout" });
+          return {
+            cancel: () => {},
+            done: Promise.resolve({ status: "completed", result: "finished" }),
+          };
+        },
+      });
+      await vi.waitFor(() =>
+        expect(jobs.get(jobId, "s1").status).toBe("completed")
+      );
+
+      const frames = await readAllJobOutput(
+        runner.streamJobOutput("s1", jobId)
+      );
+      expect(
+        frames
+          .filter((frame) => frame.type === "chunks")
+          .flatMap((frame) => frame.chunks.map((chunk) => chunk.text))
+      ).toStrictEqual(["already done\n"]);
+      expect(frames.at(-1)).toMatchObject({
+        type: "done",
+        result: "finished",
+        job: { id: jobId, status: "completed" },
+      });
+
+      expect(jobs.read(jobId, "s1").result).toBe("finished");
+    } finally {
+      await jobs.dispose();
+      await runner.shutdown();
+    }
+  });
+
+  test("canceling a job output reader stops pulling output from the registry", async () => {
+    const store = new InMemoryRunnerStore([sessionRow("s1")]);
+    const jobs = new JobRegistry();
+    const runner = createAgentRunner({
+      store: store as unknown as AgentRunnerStore,
+      resolveHost: (input) => hostConfig(input.sessionId),
+      jobs,
+    });
+    const readAtSpy = vi.spyOn(jobs, "readAt");
+
+    try {
+      let handle!: JobHandle;
+      let finishJob!: (outcome: JobOutcome) => void;
+      const jobId = jobs.start({
+        kind: "bash",
+        label: "reader leaves",
+        owner: "s1",
+        run: (h) => {
+          handle = h;
+          return {
+            cancel: () => finishJob({ status: "killed" }),
+            done: new Promise<JobOutcome>((resolve) => {
+              finishJob = resolve;
+            }),
+          };
+        },
+      });
+      handle.append("one\n", { channel: "stdout" });
+
+      const reader = runner.streamJobOutput("s1", jobId).getReader();
+      await reader.read();
+      expect(readAtSpy).toHaveBeenCalledWith(jobId, 0, "s1");
+
+      await reader.cancel();
+      readAtSpy.mockClear();
+
+      handle.append("two\n", { channel: "stdout" });
+      expect(readAtSpy).not.toHaveBeenCalled();
+
+      finishJob({ status: "killed" });
+    } finally {
+      readAtSpy.mockRestore();
       await jobs.dispose();
       await runner.shutdown();
     }
@@ -909,6 +1033,49 @@ describe("AgentRunner background activities", () => {
           );
         expect(timerActions).toStrictEqual(["upsert", "upsert", "removed"]);
       });
+    } finally {
+      await collector.stop();
+      await runner.shutdown();
+    }
+  });
+
+  test("a fired follow-up timer is broadcast as removed, not as an updated item", async () => {
+    const store = new InMemoryRunnerStore([sessionRow("s1")]);
+    const timers = new InMemoryTimerStore();
+    const runner = createAgentRunner({
+      store: store as unknown as AgentRunnerStore,
+      resolveHost: (input) => hostConfig(input.sessionId),
+      timers,
+    });
+    const collector = collectActivityEvents(runner.subscribe("s1"));
+
+    try {
+      // Insert through the raw store so the only timer activity comes from the fire.
+      const created = await timers.insertTimer({
+        sessionId: "s1",
+        toolCallId: "tc-once",
+        note: "follow up",
+        dueAt: 1000,
+        recurrence: null,
+        payload: { model },
+      });
+
+      const fired: FiredTimer = { ...created, firedAt: 1000, nextDueAt: null };
+      runner.notifyTimersFired([fired]);
+
+      await vi.waitFor(() =>
+        expect(
+          activityEvents(collector.events).filter(
+            (event) => event.activity.kind === "timer"
+          )
+        ).toStrictEqual([
+          {
+            type: "activity",
+            seq: expect.any(Number),
+            activity: { kind: "timer", action: "removed", id: created.id },
+          },
+        ])
+      );
     } finally {
       await collector.stop();
       await runner.shutdown();

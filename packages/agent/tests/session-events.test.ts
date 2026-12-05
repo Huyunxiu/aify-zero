@@ -791,11 +791,15 @@ describe("a live run", () => {
       "activity",
     ]);
 
-    const replay = await readEvents(registry.subscribe("session-1"), 2);
-    expect(replay.map((event) => event.type)).toStrictEqual([
+    const replayReader = registry.subscribe("session-1").getReader();
+    const ready = await replayReader.read();
+    const runStart = await replayReader.read();
+
+    expect([ready.value?.type, runStart.value?.type]).toStrictEqual([
       "ready",
       "run.start",
     ]);
+    await expectNoMoreEvents(replayReader);
   });
 
   test("broadcastActivity is a no-op when nobody subscribes", () => {

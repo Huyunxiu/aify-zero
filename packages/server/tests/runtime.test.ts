@@ -10,6 +10,27 @@ import { SqliteMcpCredentialStore } from "../src/mcp/credentials";
 import { createServerRuntime } from "../src/runtime";
 import { startServer } from "../src/serve";
 
+/** Read one frame, or give up after `ms` so a missing event fails the test. */
+const readWithDeadline = async <T>(
+  reader: ReadableStreamDefaultReader<T>,
+  ms: number
+): Promise<T | null> => {
+  let handle: ReturnType<typeof setTimeout> | undefined;
+
+  try {
+    return await Promise.race([
+      reader.read().then(({ value }) => value ?? null),
+      new Promise<null>((resolve) => {
+        handle = setTimeout(() => resolve(null), ms);
+      }),
+    ]);
+  } finally {
+    if (handle !== undefined) {
+      clearTimeout(handle);
+    }
+  }
+};
+
 async function withTempDb(
   prefix: string,
   run: (ctx: {
@@ -191,6 +212,40 @@ describe(createServerRuntime, () => {
       const starting = runtime.start();
       await runtime.stop();
       await expect(starting).resolves.toBeDefined();
+    });
+  });
+
+  test("forwards a fired timer's removal to the session activity stream", async () => {
+    await withTempDb("aify-runtime-timer-", async ({ db, dataDir }) => {
+      const runtime = createServerRuntime({
+        db,
+        dataDir,
+        env: { AIFY_TIMER_SCAN_MS: "5" },
+      });
+      await runtime.start();
+      const reader = runtime.agentRunner.subscribe("s-timer").getReader();
+
+      try {
+        const timer = await runtime.store.insertTimer({
+          sessionId: "s-timer",
+          toolCallId: "tc-timer-fire",
+          note: "fire me",
+          dueAt: Date.now() - 1,
+          recurrence: null,
+          payload: { model: { providerId: "p", modelId: "m" } },
+        });
+
+        const ready = await reader.read();
+        expect(ready.value?.type).toBe("ready");
+        // A missing broadcast leaves this read open forever, so it has a deadline.
+        await expect(readWithDeadline(reader, 2000)).resolves.toMatchObject({
+          type: "activity",
+          activity: { kind: "timer", action: "removed", id: timer.id },
+        });
+      } finally {
+        await reader.cancel();
+        await runtime.stop();
+      }
     });
   });
 });

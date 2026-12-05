@@ -1,6 +1,7 @@
 import type { AgentToolSet, JobHandle, JobOutcome } from "@workspace/agent";
+import { JOB_NOTICE_INBOX_KIND } from "@workspace/agent-client";
 import type { SessionStreamEvent } from "@workspace/agent-client";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
 import { createTestServer } from "./helpers";
 import type { TestServer } from "./helpers";
@@ -13,6 +14,28 @@ import {
 let server: TestServer;
 const SESSION_ID = "s-activities-main";
 const FOREIGN_SESSION_ID = "s-activities-other";
+const NOTICE_SESSION_ID = "s-activities-notice";
+
+// A notice needs the payload the session last ran with; this enqueue records it.
+const armNoticeDelivery = async (sessionId: string): Promise<void> => {
+  await server.runtime.agentRunner.enqueue({
+    sessionId,
+    turn: userTurn(`u-arm-${sessionId}`, "arm the notice path"),
+    model: { providerId: "p", modelId: "m" },
+  });
+};
+
+// Bounds are not ownership: an owned job means a rejection can only come from validation.
+const startOwnedCompletedJob = (jobs: TestServer["runtime"]["jobs"]): string =>
+  jobs.start({
+    kind: "bash",
+    label: "owned",
+    owner: SESSION_ID,
+    run: () => ({
+      cancel: () => {},
+      done: Promise.resolve({ status: "completed" }),
+    }),
+  });
 
 async function collectNextActivity(
   iterator: AsyncIterator<SessionStreamEvent<AgentToolSet>>,
@@ -48,6 +71,12 @@ describe("session background activity API", () => {
       metadata: {},
       projectId: null,
     });
+    await store.saveSession({
+      id: NOTICE_SESSION_ID,
+      title: "notice session",
+      metadata: {},
+      projectId: null,
+    });
     await store.saveTurn(
       {
         id: "u1",
@@ -72,6 +101,8 @@ describe("session background activity API", () => {
       },
       { head: true }
     );
+
+    await armNoticeDelivery(NOTICE_SESSION_ID);
   });
 
   afterAll(async () => {
@@ -146,7 +177,10 @@ describe("session background activity API", () => {
   });
 
   test("silently stops stale subagents, kills running jobs, and cancels timers while emitting live events", async () => {
-    const { store, jobs } = server.runtime;
+    const { store, jobs, agentRunner } = server.runtime;
+    await armNoticeDelivery(SESSION_ID);
+    expect(agentRunner.notices.canDeliver(SESSION_ID)).toBeTruthy();
+
     const events = await server.client.session.streamSessionEvents({
       sessionId: SESSION_ID,
     });
@@ -224,11 +258,35 @@ describe("session background activity API", () => {
       expect(cancelResult).toStrictEqual({ canceled: true });
       await timerRemovedPromise;
 
-      const inboxItems = await store.listInboxItems(SESSION_ID);
-      expect(inboxItems).toStrictEqual([]);
+      const inboxAfterKill = await store.listInboxItems(SESSION_ID);
+      expect(
+        inboxAfterKill.filter((item) => item.kind === JOB_NOTICE_INBOX_KIND)
+      ).toStrictEqual([]);
     } finally {
       await iterator.return?.();
     }
+  });
+
+  test("a job that settles on its own queues a completion notice", async () => {
+    const { store, jobs, agentRunner } = server.runtime;
+    expect(agentRunner.notices.canDeliver(NOTICE_SESSION_ID)).toBeTruthy();
+
+    jobs.start({
+      kind: "bash",
+      label: "finishes on its own",
+      owner: NOTICE_SESSION_ID,
+      run: () => ({
+        cancel: () => {},
+        done: Promise.resolve({ status: "completed", result: "ok" }),
+      }),
+    });
+
+    await vi.waitFor(async () => {
+      const inbox = await store.listInboxItems(NOTICE_SESSION_ID);
+      expect(
+        inbox.filter((item) => item.kind === JOB_NOTICE_INBOX_KIND)
+      ).toHaveLength(1);
+    });
   });
 
   test("streams job output via SSE with fromByte offset and terminal result", async () => {
@@ -334,7 +392,39 @@ describe("session background activity API", () => {
       server.client.session.streamJobOutput({
         sessionId: SESSION_ID,
         jobId: unownedJobId,
+      })
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  test("rejects a job output offset past the safe integer range", async () => {
+    const { jobs } = server.runtime;
+    const ownedJobId = startOwnedCompletedJob(jobs);
+
+    await expect(
+      server.client.session.streamJobOutput({
+        sessionId: SESSION_ID,
+        jobId: ownedJobId,
         fromByte: Number.MAX_SAFE_INTEGER + 1,
+      })
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+
+  test("rejects a negative or fractional job output offset", async () => {
+    const { jobs } = server.runtime;
+    const ownedJobId = startOwnedCompletedJob(jobs);
+
+    await expect(
+      server.client.session.streamJobOutput({
+        sessionId: SESSION_ID,
+        jobId: ownedJobId,
+        fromByte: -1,
+      })
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(
+      server.client.session.streamJobOutput({
+        sessionId: SESSION_ID,
+        jobId: ownedJobId,
+        fromByte: 1.5,
       })
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
