@@ -347,11 +347,12 @@ function ReviewDiff({
   readonly layout: DiffLayout;
 }) {
   const { t } = useTranslation();
-  const isDark = useTheme().resolvedTheme === "dark";
+  const { resolvedTheme, palette } = useTheme();
+  const isDark = resolvedTheme === "dark";
   const items = React.useMemo(() => (item === null ? [] : [item]), [item]);
   const options = React.useMemo(
-    () => codeViewOptions(isDark, layout),
-    [isDark, layout]
+    () => codeViewOptions({ isDark, layout, palette }),
+    [isDark, layout, palette]
   );
 
   if (item === null) {

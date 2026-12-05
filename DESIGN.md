@@ -53,7 +53,7 @@ dark mode, and every registered palette with zero hand-mapping or custom hover u
 - **Palette**: the ramps a theme draws from. It holds colors, not decisions.
 - **Recipe**: the decisions. Which step is a border, which step a surface takes, how far a
   popover lifts. One recipe serves every palette.
-- **Theme**: a palette and the recipe in one mode. `linear` (shown as System) and
+- **Theme**: a palette and the recipe in one mode. `system` and
   `custom` are palettes; light and dark themes are built from them.
 - **Ramp**: the ordered steps of one color. **Step** is one position in it.
 - **Elevation**: how far a surface sits above the background. It decides a surface's own

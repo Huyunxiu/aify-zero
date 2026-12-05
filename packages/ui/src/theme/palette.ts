@@ -5,7 +5,7 @@
  * border or a button — that is the recipe's job — so two palettes can share one recipe
  * and still look like the same product.
  *
- * Two producers fill it: `linear` builds the ramps from a background, a foreground and
+ * Two producers fill it: `system` builds the ramps from a background, a foreground and
  * an accent; a palette that arrives with its own steps goes through `rampThrough`
  * instead. Both hand back the same shape.
  */
@@ -71,24 +71,73 @@ export type Palette = Readonly<Record<SemanticName, Ramp>> & {
   accent: Ramp;
 };
 
+/** ANSI terminal color indices (0 through 15). */
+export const TERMINAL_COLOR_INDICES = [
+  0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+] as const;
+
+/** One ANSI terminal color index. */
+export type TerminalColorIndex = (typeof TERMINAL_COLOR_INDICES)[number];
+
+/** Sixteen ANSI colors (0 through 15) supplied to the terminal for one mode. */
+export type TerminalPalette = readonly [
+  Lch,
+  Lch,
+  Lch,
+  Lch,
+  Lch,
+  Lch,
+  Lch,
+  Lch,
+  Lch,
+  Lch,
+  Lch,
+  Lch,
+  Lch,
+  Lch,
+  Lch,
+  Lch,
+];
+
+/** Supported syntax theme names for chat and tool code blocks. */
+export type CodeSyntaxTheme =
+  | "github-light"
+  | "github-dark"
+  | "catppuccin-latte"
+  | "catppuccin-mocha"
+  | "dracula";
+
+/** Supported syntax theme names for file and diff views. */
+export type DiffSyntaxTheme =
+  | "pierre-light"
+  | "pierre-dark"
+  | "catppuccin-latte"
+  | "catppuccin-mocha"
+  | "dracula";
+
+/** Code and diff syntax theme names for a palette in one mode. */
+export type SyntaxThemeSpec = {
+  readonly code: CodeSyntaxTheme;
+  readonly diff: DiffSyntaxTheme;
+};
+
 /** What a theme file declares. */
 export type ThemeSpec = {
   name: string;
-  modes: Readonly<Record<Mode, ModeSurface>>;
+  modes: Partial<Readonly<Record<Mode, ModeSurface>>>;
   /** The accent the product was designed around. Its hue never changes per mode. */
   accent: Lch;
   /** 30 leaves the ramps on their authored density. */
   contrast: number;
   /**
-   * Modes this palette does not publish. The values in `modes` for them were derived
-   * here, so the settings screen says so rather than present them as the author's.
-   */
-  derivedModes?: readonly Mode[];
-  /**
    * How heavy the shadow ladder feels. 1 is the reference weight; a palette whose own
    * spec draws a nearly invisible shadow asks for less.
    */
   shadowIntensity?: number;
+  /** Optional code and diff syntax themes per mode. */
+  syntax?: Partial<Readonly<Record<Mode, SyntaxThemeSpec>>>;
+  /** Optional ANSI 16-color terminal palettes per mode. */
+  terminal?: Partial<Readonly<Record<Mode, TerminalPalette>>>;
   /**
    * Ramps that arrive as colors rather than as a hue: a palette that was not generated
    * hands over its own steps here.
@@ -101,6 +150,17 @@ export type ThemeSpec = {
   >;
 };
 
+const MODES_ORDER: readonly Mode[] = ["light", "dark"];
+
+/** The modes a palette spec declares, in canonical light-then-dark order. */
+export const supportedModesOf = (spec: ThemeSpec): readonly Mode[] => {
+  const modes = MODES_ORDER.filter((mode) => spec.modes[mode] !== undefined);
+  if (modes.length === 0) {
+    throw new Error(`${spec.name} declares no modes`);
+  }
+  return modes;
+};
+
 /**
  * Build a palette for one mode.
  *
@@ -111,6 +171,9 @@ export type ThemeSpec = {
  */
 export const buildPalette = (spec: ThemeSpec, mode: Mode): Palette => {
   const surface = spec.modes[mode];
+  if (surface === undefined) {
+    throw new Error(`${spec.name} does not support ${mode} mode`);
+  }
   const overrides = spec.overrides?.[mode] ?? {};
 
   const neutral = overrides.neutral
@@ -122,13 +185,13 @@ export const buildPalette = (spec: ThemeSpec, mode: Mode): Palette => {
   /**
    * The accent takes the neutral ramp's shape, shifted so that its own step 60 is the
    * accent the product was designed around. The shift is measured once, in the light
-   * mode, and reused: that keeps the light button exactly on the brand color while the
-   * dark one lifts with the rest of the interface.
+   * mode (or the active mode for a single-mode palette), and reused across modes.
    */
+  const accentAnchor = spec.modes.light ?? surface;
   const accentOffset =
     spec.accent[0] -
     lightnessOf(
-      buildNeutralRamp({ ...spec.modes.light, contrast: spec.contrast })
+      buildNeutralRamp({ ...accentAnchor, contrast: spec.contrast })
     )[60];
   const accentLightness = Object.fromEntries(
     RAMP_STEPS.map((step) => [step, lightness[step] + accentOffset])

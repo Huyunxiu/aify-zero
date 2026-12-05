@@ -18,7 +18,7 @@ import {
   lchToOklch,
   maxChromaInGamut,
 } from "./lch";
-import type { Mode, Palette } from "./palette";
+import type { Mode, Palette, TerminalPalette } from "./palette";
 import type { RampStep } from "./ramp";
 
 /** Every color token the stylesheet defines. */
@@ -186,23 +186,34 @@ const readableOn = (
 };
 
 /**
- * Text that reads on a filled control: white or black, never in between.
+ * Text that reads on a filled control: prefer the theme's own light or dark ink
+ * when readable, falling back to pure white or pure black so contrast never drops.
  *
  * Every `*-foreground` is the colour of text *on* its fill, which is what a shadcn
  * component assumes when it pairs `bg-destructive` with `text-destructive-foreground`.
  * Text that belongs on the page uses the plain token — `text-destructive` — and this
  * palette answers that with the fill colour itself.
  */
-const onColor = (fill: Lch): Lch => {
+const onColor = (fill: Lch, palette: Palette, mode: Mode): Lch => {
   const white: Lch = [100, 0, 0, 1];
   const black: Lch = [0, 0, 0, 1];
-  // The convention first: light text on a dark fill, dark text on a light one.
-  const preferred = getTextColor(fill)[0] >= 50 ? white : black;
-  if (apcaContrast(preferred, fill) >= ON_COLOR_FLOOR) {
-    return preferred;
+  const lightInk = mode === "light" ? palette.neutral[0] : palette.neutral[100];
+  const darkInk = mode === "dark" ? palette.neutral[10] : palette.neutral[100];
+  const preferLight = getTextColor(fill)[0] >= 50;
+  const preferredInk = preferLight ? lightInk : darkInk;
+  if (apcaContrast(preferredInk, fill) >= ON_COLOR_FLOOR) {
+    return preferredInk;
   }
-  // A mid-tone fill can fail both, and a button that cannot be read is worse than a
-  // button that breaks the convention.
+  const preferredFallback = preferLight ? white : black;
+  if (apcaContrast(preferredFallback, fill) >= ON_COLOR_FLOOR) {
+    return preferredFallback;
+  }
+  // A mid-tone fill can fail the convention, and a button that cannot be read is
+  // worse than one that swaps ink brightness.
+  const alternateInk = preferLight ? darkInk : lightInk;
+  if (apcaContrast(alternateInk, fill) >= ON_COLOR_FLOOR) {
+    return alternateInk;
+  }
   return apcaContrast(white, fill) >= apcaContrast(black, fill) ? white : black;
 };
 
@@ -271,6 +282,8 @@ export const buildColorTokens = (palette: Palette, mode: Mode): ColorTokens => {
   const info = readableOn(color("blue", ACCENT_STEP), background);
   const success = readableOn(color("green", ACCENT_STEP), background);
 
+  const primaryForeground = onColor(primary, palette, mode);
+
   return {
     extreme: neutral(0),
     background,
@@ -282,7 +295,7 @@ export const buildColorTokens = (palette: Palette, mode: Mode): ColorTokens => {
     "popover-foreground": neutral(95),
 
     primary,
-    "primary-foreground": onColor(primary),
+    "primary-foreground": primaryForeground,
 
     secondary: neutral(CONTROL_STEPS.secondary),
     "secondary-foreground": neutral(CONTROL_STEPS.secondaryForeground),
@@ -292,7 +305,7 @@ export const buildColorTokens = (palette: Palette, mode: Mode): ColorTokens => {
     "accent-foreground": foreground,
 
     destructive,
-    "destructive-foreground": onColor(destructive),
+    "destructive-foreground": onColor(destructive, palette, mode),
 
     border,
     input: border,
@@ -307,19 +320,87 @@ export const buildColorTokens = (palette: Palette, mode: Mode): ColorTokens => {
     sidebar: neutral(surface.sub),
     "sidebar-foreground": neutral(95),
     "sidebar-primary": primary,
-    "sidebar-primary-foreground": onColor(primary),
+    "sidebar-primary-foreground": primaryForeground,
     "sidebar-accent": neutral(CONTROL_STEPS.selectedSurface),
     "sidebar-accent-foreground": neutral(95),
     "sidebar-border": border,
     "sidebar-ring": ring,
 
     warning,
-    "warning-foreground": onColor(warning),
+    "warning-foreground": onColor(warning, palette, mode),
     info,
-    "info-foreground": onColor(info),
+    "info-foreground": onColor(info, palette, mode),
     success,
-    "success-foreground": onColor(success),
+    "success-foreground": onColor(success, palette, mode),
   };
+};
+
+const BRIGHT_BLACK_FLOOR = 25;
+
+const TERMINAL_SLOTS: Readonly<
+  Record<
+    Mode,
+    {
+      black: RampStep;
+      brightBlack: RampStep;
+      brightHue: RampStep;
+      brightWhite: RampStep;
+      white: RampStep;
+    }
+  >
+> = {
+  dark: {
+    black: 18,
+    brightBlack: 60,
+    brightHue: 70,
+    brightWhite: 100,
+    white: 90,
+  },
+  light: {
+    black: 90,
+    brightBlack: 70,
+    brightHue: 50,
+    brightWhite: 14,
+    white: 20,
+  },
+};
+
+/**
+ * Derive sixteen readable ANSI terminal colors (0 through 15) from a palette, or
+ * return the palette's authored terminal palette untouched.
+ */
+export const buildTerminalPalette = (
+  palette: Palette,
+  mode: Mode,
+  override?: TerminalPalette
+): TerminalPalette => {
+  if (override !== undefined) {
+    return override;
+  }
+  const { 10: background } = palette.neutral;
+  const slot = TERMINAL_SLOTS[mode];
+  return [
+    palette.neutral[slot.black],
+    readableOn(palette.red[60], background),
+    readableOn(palette.green[60], background),
+    readableOn(palette.amber[60], background),
+    readableOn(palette.blue[60], background),
+    readableOn(palette.purple[60], background),
+    readableOn(palette.teal[60], background),
+    palette.neutral[slot.white],
+    readableOn(
+      palette.neutral[slot.brightBlack],
+      background,
+      BRIGHT_BLACK_FLOOR
+    ),
+    readableOn(palette.red[slot.brightHue], background),
+    readableOn(palette.green[slot.brightHue], background),
+    readableOn(palette.amber[slot.brightHue], background),
+    readableOn(palette.blue[slot.brightHue], background),
+    readableOn(palette.purple[slot.brightHue], background),
+    readableOn(palette.teal[slot.brightHue], background),
+    palette.neutral[slot.brightWhite],
+  ];
 };
 
 /** One layer of a stacked shadow. */

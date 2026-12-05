@@ -39,14 +39,16 @@
         "light": "浅色",
         "dark": "深色",
         "system": "跟随系统",
-        "customNote": "由自定义背景色的明暗决定。"
+        "customNote": "由自定义背景色的明暗决定。",
+        "lockedModeNote": "{{palette}} 仅提供{{mode}}模式。"
       },
       "palette": {
         "title": "配色",
         "description": "主题取色的那一套色板",
-        "linear": "系统",
-        "custom": "自定义",
-        "derivedMode": "{{palette}}只发布了一个模式，这个是推导出来的。"
+        "system": "系统",
+        "catppuccin": "Catppuccin",
+        "dracula": "Dracula",
+        "custom": "自定义"
       },
       "custom": {
         "background": "背景色",

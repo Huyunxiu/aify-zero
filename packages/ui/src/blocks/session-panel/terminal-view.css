@@ -2,6 +2,22 @@
   --term-bg: var(--background);
   --term-fg: var(--foreground);
   --term-cursor: var(--foreground);
+  --term-color-0: var(--terminal-0);
+  --term-color-1: var(--terminal-1);
+  --term-color-2: var(--terminal-2);
+  --term-color-3: var(--terminal-3);
+  --term-color-4: var(--terminal-4);
+  --term-color-5: var(--terminal-5);
+  --term-color-6: var(--terminal-6);
+  --term-color-7: var(--terminal-7);
+  --term-color-8: var(--terminal-8);
+  --term-color-9: var(--terminal-9);
+  --term-color-10: var(--terminal-10);
+  --term-color-11: var(--terminal-11);
+  --term-color-12: var(--terminal-12);
+  --term-color-13: var(--terminal-13);
+  --term-color-14: var(--terminal-14);
+  --term-color-15: var(--terminal-15);
   --term-font-family:
     ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono",
     monospace;

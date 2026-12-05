@@ -10,9 +10,10 @@
  */
 
 import type { Theme } from "./build";
-import { buildTheme } from "./build";
+import { buildTheme, modeThemeOf } from "./build";
 import { lchToCss } from "./lch";
 import type { Mode, ThemeSpec } from "./palette";
+import { supportedModesOf, TERMINAL_COLOR_INDICES } from "./palette";
 import { RAMP_STEPS } from "./ramp";
 import { COLOR_TOKEN_NAMES, SHADOW_NAMES } from "./recipe";
 import { PALETTE_CLASS_PREFIX } from "./registry";
@@ -30,21 +31,26 @@ export type SheetOptions = {
 };
 
 /** The declarations of one mode, as the stylesheet writes them. */
-const declarations = (theme: Theme, mode: "light" | "dark"): string[] => {
+const declarations = (theme: Theme, mode: Mode): string[] => {
+  const { modeTheme, palette } = modeThemeOf(theme, mode);
   const lines: string[] = [];
 
   for (const token of COLOR_TOKEN_NAMES) {
-    lines.push(`  --${token}: ${lchToCss(theme.modes[mode].colors[token])};`);
+    lines.push(`  --${token}: ${lchToCss(modeTheme.colors[token])};`);
   }
   lines.push("");
   for (const step of RAMP_STEPS) {
-    lines.push(
-      `  --neutral-${step}: ${lchToCss(theme.palettes[mode].neutral[step])};`
-    );
+    lines.push(`  --neutral-${step}: ${lchToCss(palette.neutral[step])};`);
   }
   lines.push("");
   for (const name of SHADOW_NAMES) {
-    lines.push(`  --elevation-${name}: ${theme.modes[mode].shadows[name]};`);
+    lines.push(`  --elevation-${name}: ${modeTheme.shadows[name]};`);
+  }
+  lines.push("");
+  for (const index of TERMINAL_COLOR_INDICES) {
+    lines.push(
+      `  --terminal-${index}: ${lchToCss(modeTheme.terminal[index])};`
+    );
   }
 
   return lines;
@@ -60,23 +66,23 @@ export const renderModeSheet = (
   return [`${selector} {`, ...declarations(theme, mode), "}"].join("\n");
 };
 
-/** One theme, as two blocks: the light mode and the dark mode under it. */
+const scopeForMode = (selector: string, mode: Mode): string => {
+  if (selector === "") {
+    return mode === "light" ? ":root" : ".dark";
+  }
+  return mode === "light" ? selector : `${selector}.dark`;
+};
+
+/** One theme, emitting blocks only for the modes the spec declares. */
 export const renderThemeSheet = (
   spec: ThemeSpec,
   options: SheetOptions = {}
 ): string => {
   const { selector = "" } = options;
   const theme = buildTheme(spec);
-  const scopes: readonly (readonly [string, "light" | "dark"])[] =
-    selector === ""
-      ? [
-          [":root", "light"],
-          [".dark", "dark"],
-        ]
-      : [
-          [selector, "light"],
-          [`${selector}.dark`, "dark"],
-        ];
+  const scopes = supportedModesOf(spec).map(
+    (mode) => [scopeForMode(selector, mode), mode] as const
+  );
 
   return scopes
     .map(([scope, mode]) =>

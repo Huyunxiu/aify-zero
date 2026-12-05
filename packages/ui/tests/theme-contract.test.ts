@@ -2,7 +2,14 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, test } from "vitest";
 
-import { paletteClass, SHIPPING_PALETTE, THEMES } from "../src/theme";
+import {
+  draculaTheme,
+  paletteClass,
+  SHIPPING_PALETTE,
+  supportedModesOf,
+  TERMINAL_COLOR_INDICES,
+  THEMES,
+} from "../src/theme";
 import { RAMP_STEPS } from "../src/theme/ramp";
 import { COLOR_TOKEN_NAMES, SHADOW_NAMES } from "../src/theme/recipe";
 import { renderThemeFile, renderThemeSheet } from "../src/theme/sheet";
@@ -90,6 +97,19 @@ describe("the generated stylesheet", () => {
     }
   });
 
+  test("declares all 16 terminal colors in both modes", () => {
+    for (const index of TERMINAL_COLOR_INDICES) {
+      expect(
+        light.has(`terminal-${index}`),
+        `:root is missing --terminal-${index}`
+      ).toBeTruthy();
+      expect(
+        dark.has(`terminal-${index}`),
+        `.dark is missing --terminal-${index}`
+      ).toBeTruthy();
+    }
+  });
+
   test("holds resolved colours, not a recipe to run at runtime", () => {
     expect(generated).not.toContain("color-mix(");
   });
@@ -133,12 +153,29 @@ describe("the file the build writes", () => {
     );
   });
 
-  test("gives every theme the registry names a block", () => {
-    for (const name of Object.keys(THEMES)) {
+  test("gives every theme the registry names a block per supported mode", () => {
+    for (const [name, spec] of Object.entries(THEMES)) {
       const className = paletteClass(name as keyof typeof THEMES);
-      const scope = className === null ? ":root" : `.${className}`;
-      expect(generated, `${name} has no block`).toContain(`${scope} {`);
+      for (const mode of supportedModesOf(spec)) {
+        const scope =
+          className === null
+            ? mode === "light"
+              ? ":root"
+              : ".dark"
+            : mode === "light"
+              ? `.${className}`
+              : `.${className}.dark`;
+        expect(generated, `${name} ${mode} has no ${scope} block`).toContain(
+          `${scope} {`
+        );
+      }
     }
+  });
+
+  test("omits light block for dark-only palettes", () => {
+    expect(generated).not.toContain(".palette-dracula {");
+    expect(generated).toContain(".palette-dracula.dark {");
+    expect(supportedModesOf(draculaTheme)).toStrictEqual(["dark"]);
   });
 
   test("keeps the shipping theme first, so a scoped theme can win the tie", () => {

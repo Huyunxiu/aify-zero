@@ -6,6 +6,7 @@ import {
   customPaletteDefaults,
   customPaletteMode,
   isPaletteChoice,
+  lockedPaletteMode,
   normalizeCustomPalette,
   PALETTE_CLASS_PREFIX,
   paletteChoiceClass,
@@ -81,6 +82,10 @@ function resolveMode(
 ): ResolvedTheme {
   if (nextPalette === CUSTOM_PALETTE) {
     return customPaletteMode(nextCustom);
+  }
+  const locked = lockedPaletteMode(nextPalette);
+  if (locked !== null) {
+    return locked;
   }
 
   return nextTheme === "system" ? getSystemTheme() : nextTheme;
@@ -258,7 +263,7 @@ export function ThemeProvider({
   const setTheme = useCallback(
     (nextTheme: Theme) => {
       localStorage.setItem(storageKey, nextTheme);
-      if (palette !== CUSTOM_PALETTE) {
+      if (lockedPaletteMode(palette) === null && palette !== CUSTOM_PALETTE) {
         applyDocumentTheme(palette, nextTheme, customPalette, true);
       }
       setThemeState(nextTheme);
@@ -291,7 +296,11 @@ export function ThemeProvider({
   useEffect(() => {
     applyDocumentTheme(palette, theme, customPalette, false);
 
-    if (palette === CUSTOM_PALETTE || theme !== "system") {
+    if (
+      palette === CUSTOM_PALETTE ||
+      lockedPaletteMode(palette) !== null ||
+      theme !== "system"
+    ) {
       return;
     }
 
@@ -377,6 +386,8 @@ export function ThemeProvider({
     </ThemeProviderContext.Provider>
   );
 }
+
+export const useOptionalTheme = () => useContext(ThemeProviderContext);
 
 export const useTheme = () => {
   const context = useContext(ThemeProviderContext);

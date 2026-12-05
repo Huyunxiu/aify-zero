@@ -27,6 +27,7 @@
           // provider reads a stored value it does not recognise.
           var dark = mode === "dark" || (mode !== "light" && prefersDark);
           var palette = localStorage.getItem("palette");
+          var lockedModes = { dracula: "dark" };
           if (palette === "custom") {
             var customRaw = localStorage.getItem("custom-palette");
             if (customRaw !== null) {
@@ -52,6 +53,11 @@
               }
               style.textContent = customCss;
             }
+          } else if (
+            palette !== null &&
+            Object.prototype.hasOwnProperty.call(lockedModes, palette)
+          ) {
+            dark = lockedModes[palette] === "dark";
           }
           var root = document.documentElement;
           var classes = root.className.split(" ").filter(function (name) {
@@ -63,7 +69,7 @@
             );
           });
           classes.push(dark ? "dark" : "light");
-          if (palette !== null && palette !== "linear") {
+          if (palette !== null && palette !== "system") {
             classes.push("palette-" + palette);
           }
           root.className = classes.join(" ");

@@ -21,8 +21,10 @@ import {
   SHIPPING_PALETTE,
   THEMES,
   buildTheme,
+  modeThemeOf,
   renderThemeFile,
   renderThemeSheet,
+  supportedModesOf,
 } from "../packages/ui/src/theme";
 import type { ThemeSpec } from "../packages/ui/src/theme";
 import type { Lch } from "../packages/ui/src/theme/lch";
@@ -34,8 +36,6 @@ const ROOT = path.resolve(import.meta.dirname, "..");
 const STYLESHEET_REL = "packages/ui/src/styles/globals.css";
 const GENERATED_REL = "packages/ui/src/styles/theme.generated.css";
 const OUTPUT = path.join(ROOT, GENERATED_REL);
-
-const MODES: readonly Mode[] = ["light", "dark"];
 
 /** A capture group that the pattern guarantees, named so it cannot be undefined. */
 const group = (match: RegExpExecArray, index: number): string => {
@@ -229,10 +229,11 @@ const diff = (ref: string, spec: ThemeSpec): number => {
   const rows: Row[] = [];
   let worst = 0;
 
-  for (const mode of MODES) {
+  for (const mode of supportedModesOf(spec)) {
+    const { modeTheme, palette } = modeThemeOf(theme, mode);
     for (const step of RAMP_STEPS) {
       const before = resolve(current[mode], `neutral-${step}`);
-      const after = theme.palettes[mode].neutral[step];
+      const after = palette.neutral[step];
       worst = Math.max(worst, Math.abs(after[0] - before[0]));
       rows.push({
         mode,
@@ -248,15 +249,12 @@ const diff = (ref: string, spec: ThemeSpec): number => {
 
     for (const token of COLOR_TOKEN_NAMES) {
       const after = flatten(
-        theme.modes[mode].colors[token],
-        theme.modes[mode].colors.background
+        modeTheme.colors[token],
+        modeTheme.colors.background
       );
       let before: Lch | null;
       try {
-        before = flatten(
-          resolve(current[mode], token),
-          theme.palettes[mode].neutral[10]
-        );
+        before = flatten(resolve(current[mode], token), palette.neutral[10]);
       } catch {
         before = null;
       }

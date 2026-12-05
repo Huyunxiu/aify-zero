@@ -6,34 +6,46 @@
  * without a rebuild.
  */
 
-import type { Mode, Palette, ThemeSpec } from "./palette";
-import { buildPalette } from "./palette";
+import type { Mode, Palette, TerminalPalette, ThemeSpec } from "./palette";
+import { buildPalette, supportedModesOf } from "./palette";
 import type { ColorTokens, ShadowTokens } from "./recipe";
-import { buildColorTokens, buildShadowTokens } from "./recipe";
+import {
+  buildColorTokens,
+  buildShadowTokens,
+  buildTerminalPalette,
+} from "./recipe";
 
 export type ModeTheme = {
   colors: ColorTokens;
   shadows: ShadowTokens;
+  terminal: TerminalPalette;
 };
 
 export type Theme = {
   spec: ThemeSpec;
-  modes: Readonly<Record<Mode, ModeTheme>>;
-  palettes: Readonly<Record<Mode, Palette>>;
+  modes: Partial<Readonly<Record<Mode, ModeTheme>>>;
+  palettes: Partial<Readonly<Record<Mode, Palette>>>;
 };
 
-/** Build every token of a theme, for both modes. */
-export const buildTheme = (spec: ThemeSpec): Theme => {
-  const modes = { light: null, dark: null } as unknown as Record<
-    Mode,
-    ModeTheme
-  >;
-  const palettes = { light: null, dark: null } as unknown as Record<
-    Mode,
-    Palette
-  >;
+/** Read one mode's built theme and palette, throwing if that mode is unsupported. */
+export const modeThemeOf = (
+  theme: Theme,
+  mode: Mode
+): { readonly modeTheme: ModeTheme; readonly palette: Palette } => {
+  const modeTheme = theme.modes[mode];
+  const palette = theme.palettes[mode];
+  if (modeTheme === undefined || palette === undefined) {
+    throw new Error(`${theme.spec.name} does not support ${mode} mode`);
+  }
+  return { modeTheme, palette };
+};
 
-  for (const mode of ["light", "dark"] as const) {
+/** Build every token of a theme, for each mode the spec declares. */
+export const buildTheme = (spec: ThemeSpec): Theme => {
+  const modes: Partial<Record<Mode, ModeTheme>> = {};
+  const palettes: Partial<Record<Mode, Palette>> = {};
+
+  for (const mode of supportedModesOf(spec)) {
     const palette = buildPalette(spec, mode);
     palettes[mode] = palette;
     modes[mode] = {
@@ -44,6 +56,7 @@ export const buildTheme = (spec: ThemeSpec): Theme => {
         spec.contrast,
         spec.shadowIntensity ?? 1
       ),
+      terminal: buildTerminalPalette(palette, mode, spec.terminal?.[mode]),
     };
   }
 

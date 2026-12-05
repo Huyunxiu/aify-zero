@@ -1,12 +1,13 @@
 # Add a palette
 
-A palette is the ramps a theme draws from. The recipe is shared, so one palette gives two
-themes, one for each mode. The pipeline — how palette and recipe split, and how a palette
-reaches the page — is [ADR-0052](../adr/0052-generated-theme-pipeline.md).
+A palette is the ramps a theme draws from. The recipe is shared, so one palette gives up to
+two themes, one for each supported mode. The pipeline — how palette and recipe split, and how
+a palette reaches the page — is [ADR-0052](../adr/0052-generated-theme-pipeline.md) and
+[ADR-0053](../adr/0053-single-mode-palettes-and-surface-linkage.md).
 
 ## 1. Write the spec
 
-A palette that is generated from its anchors takes about fifteen lines. `linear` is the
+A palette that is generated from its anchors takes about fifteen lines. `system` is the
 reference:
 
 ```ts
@@ -44,9 +45,16 @@ A palette that publishes its own steps does not generate them. It passes the val
 `shadowIntensity` lowers the shadow ladder when the palette draws nearly invisible
 shadows.
 
-Both modes are required. When the author publishes one mode, derive the other in the same
-file and list it in `derivedModes`. The settings screen then says the mode is derived
-instead of presenting those colours as the author's.
+A palette can declare both `light` and `dark` in `modes`, or only one mode when the author
+ships a single mode (such as a dark-only palette). Selecting a single-mode palette locks
+the active mode in settings while keeping the reader's stored preference intact. List any
+single-mode shipped palette in `lockedModes` inside `apps/web/index.html` so first paint
+sets `.dark` or `.light` without a flash.
+
+A palette can also declare optional `syntax` (`code` and `diff` syntax theme names per mode)
+and `terminal` (sixteen ANSI colors per mode). When omitted, the shared recipe falls back to
+the default syntax themes and generates sixteen contrast-checked ANSI colors from the
+palette's ramps.
 
 ## 2. Register it
 
@@ -80,7 +88,7 @@ section.
 
 The first-paint script in `apps/web/index.html` and the settings screen both read the
 registry. The exception is the shipping palette: a palette that takes `:root` changes
-`SHIPPING_PALETTE`, and the script spells `linear` out by hand while
+`SHIPPING_PALETTE`, and the script spells `system` out by hand while
 `packages/ui/tests/theme-registry.test.ts` compares the two.
 
 ## Where the audit stops

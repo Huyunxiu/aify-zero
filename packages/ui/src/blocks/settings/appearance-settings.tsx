@@ -12,8 +12,8 @@ import {
 import { Slider } from "@workspace/ui/components/slider";
 import {
   CUSTOM_PALETTE,
-  isDerivedMode,
   isHexColor,
+  lockedPaletteMode,
   normalizeHex,
 } from "@workspace/ui/theme";
 import { useEffect, useState } from "react";
@@ -171,17 +171,18 @@ export function AppearanceSettings() {
     value: palette,
   }));
 
-  /**
-   * A palette that publishes one mode has the other written for it. Say so rather than
-   * present the derived colours as the author's.
-   */
-  const paletteNote =
-    themeContext.palette !== CUSTOM_PALETTE &&
-    isDerivedMode(themeContext.palette, themeContext.resolvedTheme)
-      ? t("settings.appearance.palette.derivedMode", {
-          palette: t(`settings.appearance.palette.${themeContext.palette}`),
-        })
-      : undefined;
+  const lockedMode = lockedPaletteMode(themeContext.palette);
+  const themeLocked = isCustom || lockedMode !== null;
+
+  let themeNote: string | undefined;
+  if (isCustom) {
+    themeNote = t("settings.appearance.theme.customNote");
+  } else if (lockedMode !== null) {
+    themeNote = t("settings.appearance.theme.lockedModeNote", {
+      mode: t(`settings.appearance.theme.${lockedMode}`),
+      palette: t(`settings.appearance.palette.${themeContext.palette}`),
+    });
+  }
 
   return (
     <div className="mx-auto flex w-2xl flex-col">
@@ -192,10 +193,8 @@ export function AppearanceSettings() {
         <SettingSelectRow
           title={t("settings.appearance.theme.title")}
           description={t("settings.appearance.theme.description")}
-          note={
-            isCustom ? t("settings.appearance.theme.customNote") : undefined
-          }
-          disabled={isCustom}
+          note={themeNote}
+          disabled={themeLocked}
           items={themes}
           value={themeContext.theme}
           onChange={themeContext.setTheme}
@@ -204,7 +203,6 @@ export function AppearanceSettings() {
         <SettingSelectRow
           title={t("settings.appearance.palette.title")}
           description={t("settings.appearance.palette.description")}
-          note={paletteNote}
           extraAction={
             isCustom ? (
               <Button

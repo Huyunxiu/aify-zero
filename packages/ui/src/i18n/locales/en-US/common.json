@@ -39,14 +39,16 @@
         "light": "Light",
         "dark": "Dark",
         "system": "System",
-        "customNote": "Controlled by the custom background color."
+        "customNote": "Controlled by the custom background color.",
+        "lockedModeNote": "{{palette}} supports {{mode}} mode only."
       },
       "palette": {
         "title": "Palette",
         "description": "The colours the theme is drawn from",
-        "linear": "System",
-        "custom": "Custom",
-        "derivedMode": "{{palette}} publishes one mode. This one is derived from it."
+        "system": "System",
+        "catppuccin": "Catppuccin",
+        "dracula": "Dracula",
+        "custom": "Custom"
       },
       "custom": {
         "background": "Background",

@@ -9,8 +9,8 @@
 import { parseOklch } from "../lch";
 import type { ThemeSpec } from "../palette";
 
-export const linearTheme: ThemeSpec = {
-  name: "linear",
+export const systemTheme: ThemeSpec = {
+  name: "system",
 
   /** 30 is the authored density: every step keeps the spacing it was designed with. */
   contrast: 30,
@@ -32,4 +32,4 @@ export const linearTheme: ThemeSpec = {
   },
 };
 
-export default linearTheme;
+export default systemTheme;

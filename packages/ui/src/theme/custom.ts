@@ -17,7 +17,7 @@ import {
 } from "./registry";
 import { renderModeSheet } from "./sheet";
 import type { PaletteName } from "./themes";
-import { linearTheme } from "./themes";
+import { systemTheme } from "./themes";
 
 /** Palette choice identifier for the runtime custom palette. */
 export const CUSTOM_PALETTE = "custom" as const;
@@ -67,17 +67,23 @@ export const normalizeHex = (value: string): string | null => {
 /** Default custom palette seeded from Linear's presets in the given mode. */
 export const customPaletteDefaults = (
   mode: Mode = "dark"
-): CustomPaletteInput => ({
-  background: lchToHex(linearTheme.modes[mode].background),
-  accent: lchToHex(linearTheme.accent),
-  contrast: linearTheme.contrast,
-});
+): CustomPaletteInput => {
+  const surface = systemTheme.modes[mode];
+  if (surface === undefined) {
+    throw new Error(`system theme missing ${mode} mode`);
+  }
+  return {
+    background: lchToHex(surface.background),
+    accent: lchToHex(systemTheme.accent),
+    contrast: systemTheme.contrast,
+  };
+};
 
 /** Fallback custom palette used when no stored mode or color exists. */
 export const DEFAULT_CUSTOM_PALETTE: CustomPaletteInput =
   customPaletteDefaults("dark");
 
-/** Decide light or dark polarity from background lightness (`L* > 50` is light). */
+/** Decide light or dark mode from background lightness (`L* > 50` is light). */
 export const customPaletteMode = (
   input: Pick<CustomPaletteInput, "background">
 ): Mode => (hexToLch(input.background)[0] > 50 ? "light" : "dark");
@@ -94,7 +100,7 @@ export const normalizeCustomPalette = (
     : fallback.contrast,
 });
 
-/** Build a single-polarity `ThemeSpec` from the three custom inputs. */
+/** Build a single-mode `ThemeSpec` from the three custom inputs. */
 export const buildCustomThemeSpec = (input: CustomPaletteInput): ThemeSpec => {
   const normalized = normalizeCustomPalette(input);
   const base = hexToLch(normalized.background);
@@ -119,7 +125,7 @@ export const buildCustomThemeSpec = (input: CustomPaletteInput): ThemeSpec => {
     name: CUSTOM_PALETTE,
     accent,
     contrast,
-    modes: { light: surface, dark: surface },
+    modes: { [mode]: surface },
   };
 };
 

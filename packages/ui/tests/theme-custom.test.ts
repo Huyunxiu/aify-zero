@@ -11,7 +11,11 @@ import {
   renderCustomThemeSheet,
   serializeCustomPalette,
 } from "../src/theme/custom";
-import { buildTheme } from "../src/theme/index";
+import {
+  buildTheme,
+  modeThemeOf,
+  TERMINAL_COLOR_INDICES,
+} from "../src/theme/index";
 import type { Lch } from "../src/theme/lch";
 import { apcaContrast, hexToLch } from "../src/theme/lch";
 import { RAMP_STEPS } from "../src/theme/ramp";
@@ -30,7 +34,7 @@ const composite = (veil: Lch, surface: Lch): Lch => {
       ];
 };
 
-describe("custom palette polarity", () => {
+describe("custom palette mode", () => {
   test("chooses light when background lightness exceeds 50", () => {
     expect(customPaletteMode({ background: "#ffffff" })).toBe("light");
     expect(customPaletteMode({ background: "#f9f9fb" })).toBe("light");
@@ -62,6 +66,15 @@ describe("custom theme rendering", () => {
     }
   });
 
+  test("emits all 16 terminal variables in the custom stylesheet", () => {
+    const css = renderCustomThemeSheet(DEFAULT_CUSTOM_PALETTE);
+    for (const index of TERMINAL_COLOR_INDICES) {
+      expect(css, `missing --terminal-${index}`).toContain(
+        `--terminal-${index}:`
+      );
+    }
+  });
+
   test("preserves the chosen accent lightness and hue in both light and dark modes", () => {
     const accentHex = "#1447e6";
     const expectedAccent = hexToLch(accentHex);
@@ -70,7 +83,7 @@ describe("custom theme rendering", () => {
       const input = { background, accent: accentHex, contrast: 30 };
       const mode = customPaletteMode(input);
       const theme = buildTheme(buildCustomThemeSpec(input));
-      const { primary } = theme.modes[mode].colors;
+      const { primary } = modeThemeOf(theme, mode).modeTheme.colors;
 
       expect(Math.abs(primary[0] - expectedAccent[0])).toBeLessThan(1);
       expect(Math.abs(primary[2] - expectedAccent[2])).toBeLessThan(1);
@@ -87,14 +100,24 @@ describe("custom theme rendering", () => {
         for (const contrast of contrasts) {
           const input = { background, accent, contrast };
           const mode = customPaletteMode(input);
-          const { colors } = buildTheme(buildCustomThemeSpec(input)).modes[
+          const { colors, terminal } = modeThemeOf(
+            buildTheme(buildCustomThemeSpec(input)),
             mode
-          ];
+          ).modeTheme;
 
           expect(
             apcaContrast(colors.foreground, colors.background),
             `${background}/${accent}/${contrast}: foreground contrast`
           ).toBeGreaterThanOrEqual(38);
+
+          for (const slot of [
+            1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14,
+          ] as const) {
+            expect(
+              apcaContrast(terminal[slot], colors.background),
+              `${background}/${accent}/${contrast}: terminal-${slot} contrast`
+            ).toBeGreaterThanOrEqual(38);
+          }
 
           expect(
             apcaContrast(colors["primary-foreground"], colors.primary),

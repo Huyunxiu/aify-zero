@@ -16,7 +16,14 @@ import {
   paletteClass,
   paletteNames,
 } from "../src/theme/registry";
-import { SHIPPING_PALETTE, isDerivedMode } from "../src/theme/themes";
+import {
+  lockedPaletteMode,
+  paletteModes,
+  paletteSyntaxThemes,
+  SHIPPING_PALETTE,
+  THEMES,
+} from "../src/theme/themes";
+import type { PaletteName } from "../src/theme/themes";
 
 /**
  * A palette reaches the document as a class, and the class is the only thing tying a
@@ -65,11 +72,32 @@ describe("a palette name", () => {
   });
 });
 
-describe("a derived mode", () => {
-  // A palette that publishes both modes has neither marked as derived.
-  test("is no mode at all for a palette that publishes both", () => {
-    expect(isDerivedMode("linear", "light")).toBeFalsy();
-    expect(isDerivedMode("linear", "dark")).toBeFalsy();
+describe("palette modes and syntax mapping", () => {
+  test("reports supported modes and locked mode accurately", () => {
+    expect(paletteModes("system")).toStrictEqual(["light", "dark"]);
+    expect(paletteModes("catppuccin")).toStrictEqual(["light", "dark"]);
+    expect(paletteModes("dracula")).toStrictEqual(["dark"]);
+    expect(lockedPaletteMode("system")).toBeNull();
+    expect(lockedPaletteMode("dracula")).toBe("dark");
+  });
+
+  test("maps code and diff syntax themes for each palette choice", () => {
+    expect(paletteSyntaxThemes("system").dark).toStrictEqual({
+      code: "github-dark",
+      diff: "pierre-dark",
+    });
+    expect(paletteSyntaxThemes("custom").light).toStrictEqual({
+      code: "github-light",
+      diff: "pierre-light",
+    });
+    expect(paletteSyntaxThemes("catppuccin")).toStrictEqual({
+      dark: { code: "catppuccin-mocha", diff: "catppuccin-mocha" },
+      light: { code: "catppuccin-latte", diff: "catppuccin-latte" },
+    });
+    expect(paletteSyntaxThemes("dracula").dark).toStrictEqual({
+      code: "dracula",
+      diff: "dracula",
+    });
   });
 });
 
@@ -105,5 +133,17 @@ describe("the first-paint script", () => {
       `localStorage.getItem("${LOCAL_STORAGE_KEYS.CUSTOM_PALETTE_CSS}")`
     );
     expect(html).toContain(`"${CUSTOM_STYLE_ID}"`);
+  });
+
+  test("locks single-mode palettes before first paint", () => {
+    const lockedEntries = (Object.keys(THEMES) as PaletteName[])
+      .map((name) => [name, lockedPaletteMode(name)] as const)
+      .filter(
+        (entry): entry is readonly [PaletteName, "light" | "dark"] =>
+          entry[1] !== null
+      );
+    for (const [name, locked] of lockedEntries) {
+      expect(html).toContain(`${name}: "${locked}"`);
+    }
   });
 });

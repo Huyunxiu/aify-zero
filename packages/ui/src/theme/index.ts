@@ -1,7 +1,7 @@
 /**
  * The theme pipeline.
  *
- * `linearTheme` is the spec the interface ships with. `buildTheme` turns it into one
+ * `systemTheme` is the spec the interface ships with. `buildTheme` turns it into one
  * palette and one set of tokens per mode; `renderThemeSheet` turns that into the CSS.
  * `scripts/generate-theme.ts` writes the result to `theme.generated.css`, so the build
  * ships resolved values, not a recipe to run.
@@ -14,7 +14,7 @@
 import { lchToCss } from "./lch";
 import type { Palette } from "./palette";
 
-export { buildTheme } from "./build";
+export { buildTheme, modeThemeOf } from "./build";
 export type { ModeTheme, Theme } from "./build";
 export { renderModeSheet, renderThemeFile, renderThemeSheet } from "./sheet";
 export type { SheetOptions } from "./sheet";
@@ -50,11 +50,28 @@ export { RAMP_STEPS } from "./ramp";
 export type { ColorTokenName, ShadowName } from "./recipe";
 export { COLOR_TOKEN_NAMES, SHADOW_NAMES } from "./recipe";
 export type { PaletteName } from "./themes";
-export type { Mode, Palette, ThemeSpec, SemanticName } from "./palette";
-export { SEMANTIC_NAMES, SEMANTIC_COLORS, buildPalette } from "./palette";
+export type {
+  CodeSyntaxTheme,
+  DiffSyntaxTheme,
+  Mode,
+  Palette,
+  SemanticName,
+  SyntaxThemeSpec,
+  TerminalColorIndex,
+  TerminalPalette,
+  ThemeSpec,
+} from "./palette";
+export {
+  buildPalette,
+  SEMANTIC_COLORS,
+  SEMANTIC_NAMES,
+  supportedModesOf,
+  TERMINAL_COLOR_INDICES,
+} from "./palette";
 export type { Ramp, RampStep } from "./ramp";
 export { RAMP_STEPS as RAMPS } from "./ramp";
 export type { ColorTokens, ShadowTokens } from "./recipe";
+export { buildTerminalPalette } from "./recipe";
 export {
   apcaContrast,
   getTextColor,
@@ -66,8 +83,17 @@ export {
   parseColor,
   parseOklch,
 } from "./lch";
-export { linearTheme, SHIPPING_PALETTE, THEMES } from "./themes";
-export { isDerivedMode } from "./themes";
+export {
+  catppuccinTheme,
+  DEFAULT_SYNTAX_THEMES,
+  draculaTheme,
+  systemTheme,
+  lockedPaletteMode,
+  paletteModes,
+  paletteSyntaxThemes,
+  SHIPPING_PALETTE,
+  THEMES,
+} from "./themes";
 export {
   isPaletteName,
   PALETTE_CLASS_PREFIX,

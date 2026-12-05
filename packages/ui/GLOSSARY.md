@@ -175,3 +175,17 @@ _Avoid_: Background, panel, container
 A hint painted with the foreground color over whatever surface is under it, so a hover or
 a selected state works on a page, a card, and a popover without knowing which one it is.
 _Avoid_: Hover color, overlay, tint
+
+**Mode**:
+One side of a theme — light or dark. A palette supports one mode or both; a single-mode
+palette locks the interface to that mode while active without discarding the reader's stored
+preference.
+_Avoid_: Polarity, appearance, variant
+
+**Syntax Theme**:
+The color assignment used to highlight source code and diffs for a palette in one mode.
+_Avoid_: Highlight theme, Shiki theme, code skin
+
+**Terminal Palette**:
+The sixteen ANSI colors (0 through 15) supplied to the terminal for a palette in one mode.
+_Avoid_: ANSI table, console colors, term colors

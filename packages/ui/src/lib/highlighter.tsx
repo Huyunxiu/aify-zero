@@ -1,9 +1,11 @@
+import type { CodeSyntaxTheme } from "@workspace/ui/theme";
+import { DEFAULT_SYNTAX_THEMES } from "@workspace/ui/theme";
 import * as React from "react";
-import type { GrammarState, HighlighterCore } from "shiki/core";
+import type { GrammarState, HighlighterCore, ThemeInput } from "shiki/core";
 import { createHighlighterCore } from "shiki/core";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
 
-// 每种语言在首次使用时才加载，避免把全部语法打进初始包。
+// Load each language only on first use so the initial bundle stays small.
 const languages = {
   bash: () => import("shiki/langs/shellscript.mjs"),
   c: () => import("shiki/langs/c.mjs"),
@@ -55,6 +57,20 @@ const aliases: Record<string, keyof typeof languages> = {
   zsh: "bash",
 };
 
+// Exhaustive map for every non-default syntax theme so additions cannot miss a loader.
+type ExtraCodeSyntaxTheme = Exclude<
+  CodeSyntaxTheme,
+  "github-light" | "github-dark"
+>;
+
+const extraThemes: Readonly<
+  Record<ExtraCodeSyntaxTheme, () => Promise<ThemeInput>>
+> = {
+  "catppuccin-latte": () => import("shiki/themes/catppuccin-latte.mjs"),
+  "catppuccin-mocha": () => import("shiki/themes/catppuccin-mocha.mjs"),
+  dracula: () => import("shiki/themes/dracula.mjs"),
+};
+
 let highlighter: Promise<HighlighterCore> | undefined;
 
 function getHighlighter() {
@@ -70,6 +86,33 @@ function getHighlighter() {
   return highlighter;
 }
 
+const themeLoads = new Map<CodeSyntaxTheme, Promise<void>>();
+
+const isExtraSyntaxTheme = (
+  theme: CodeSyntaxTheme
+): theme is ExtraCodeSyntaxTheme => theme in extraThemes;
+
+async function ensureThemeLoaded(
+  shiki: HighlighterCore,
+  theme: CodeSyntaxTheme
+): Promise<void> {
+  if (shiki.getLoadedThemes().includes(theme) || !isExtraSyntaxTheme(theme)) {
+    return;
+  }
+  const loader = extraThemes[theme];
+  let pending = themeLoads.get(theme);
+  if (pending === undefined) {
+    pending = loader()
+      .then((loaded) => shiki.loadTheme(loaded))
+      .catch((error: unknown) => {
+        themeLoads.delete(theme);
+        throw error;
+      });
+    themeLoads.set(theme, pending);
+  }
+  await pending;
+}
+
 function getLanguage(language: string) {
   const name = language.toLowerCase();
 
@@ -80,8 +123,19 @@ function getLanguage(language: string) {
   return aliases[name] ?? null;
 }
 
-// 加载一种语言并返回对应的高亮器；不在列表中的语言返回 null。
-export async function loadHighlighter(language: string) {
+const DEFAULT_CODE_THEMES: { light: CodeSyntaxTheme; dark: CodeSyntaxTheme } = {
+  light: DEFAULT_SYNTAX_THEMES.light.code,
+  dark: DEFAULT_SYNTAX_THEMES.dark.code,
+};
+
+// Load one language and the requested light/dark syntax themes; returns null for unknown languages.
+export async function loadHighlighter(
+  language: string,
+  themes: {
+    light: CodeSyntaxTheme;
+    dark: CodeSyntaxTheme;
+  } = DEFAULT_CODE_THEMES
+) {
   const lang = getLanguage(language);
 
   if (!lang) {
@@ -90,17 +144,21 @@ export async function loadHighlighter(language: string) {
 
   const shiki = await getHighlighter();
 
+  const tasks: Promise<void>[] = [
+    ensureThemeLoaded(shiki, themes.light),
+    ensureThemeLoaded(shiki, themes.dark),
+  ];
   if (!shiki.getLoadedLanguages().includes(lang)) {
-    await shiki.loadLanguage(languages[lang]);
+    tasks.push(shiki.loadLanguage(languages[lang]));
   }
+  await Promise.all(tasks);
 
   return {
-    // 返回每行对应的 React 节点，以及最后一行的语法状态。
-    // 把状态传回来即可从断点继续高亮。
+    // Return React nodes per line plus the final grammar state for incremental streaming.
     highlight(code: string, state?: GrammarState) {
       const { tokens } = shiki.codeToTokens(code, {
         lang,
-        themes: { light: "github-light", dark: "github-dark" },
+        themes,
         defaultColor: false,
         grammarState: state,
       });
