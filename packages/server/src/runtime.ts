@@ -145,6 +145,9 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     wake: (sessionId) => {
       agentRunner.wake(sessionId);
     },
+    onFired: (fired) => {
+      agentRunner.notifyTimersFired(fired);
+    },
     ...(scanMs === undefined ? {} : { intervalMs: scanMs }),
   });
 

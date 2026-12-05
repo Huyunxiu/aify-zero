@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import type { BackgroundJobItem } from "@workspace/agent-client";
 import { logger } from "@workspace/shared/logger";
 
 import { JobError } from "./error";
@@ -87,8 +88,8 @@ type TrackedJob = {
   readonly spillPaths: (string | undefined)[];
 };
 
-/** 三个终态之一。 */
-const isTerminal = (status: JobStatus): boolean =>
+/** Three terminal lifecycle states of a job. */
+export const isTerminalJobStatus = (status: JobStatus): boolean =>
   status === "completed" || status === "killed" || status === "failed";
 
 const positiveInteger = (name: string, value: number): number => {
@@ -294,6 +295,17 @@ export class JobRegistry {
   }
 
   /**
+   * Read the terminal structured result of a job without touching `resultDelivered`.
+   *
+   * Used by human observers so watching settled output does not consume the
+   * model's single delivery of `result`.
+   */
+  peekResult(id: JobId, caller?: string): string | undefined {
+    const job = this.#expect(id, caller);
+    return isTerminalJobStatus(job.status) ? job.result : undefined;
+  }
+
+  /**
    * 从模型游标消费输出环，并把游标推到当前总量。结算后的第一次读取还会
    * 带上生产方的结果。
    * @param id - 要读的任务。
@@ -346,7 +358,7 @@ export class JobRegistry {
     origin: JobKillOrigin = "human"
   ): "requested" | "already-finished" {
     const job = this.#expect(id, caller);
-    if (isTerminal(job.status)) {
+    if (isTerminalJobStatus(job.status)) {
       return "already-finished";
     }
     // 先取消：抛错时生命周期状态保持原样。
@@ -382,7 +394,7 @@ export class JobRegistry {
         `invalid wait timeout: expected a positive number of milliseconds, got ${JSON.stringify(timeoutMs)}`
       );
     }
-    if (!isTerminal(job.status)) {
+    if (!isTerminalJobStatus(job.status)) {
       if (signal?.aborted === true) {
         throw new Error("wait aborted");
       }
@@ -426,7 +438,7 @@ export class JobRegistry {
    */
   remove(id: JobId, caller?: string): void {
     const job = this.#expect(id, caller);
-    if (!isTerminal(job.status)) {
+    if (!isTerminalJobStatus(job.status)) {
       throw new Error(
         `job ${id} is still ${job.status}; kill it and wait for settlement before removing it`
       );
@@ -547,7 +559,7 @@ export class JobRegistry {
     if (read.result !== undefined) {
       job.resultDelivered = true;
     }
-    if (isTerminal(job.status)) {
+    if (isTerminalJobStatus(job.status)) {
       job.ring.trim(this.#settledRetainBytes);
     }
     return read;
@@ -562,7 +574,9 @@ export class JobRegistry {
   #preview(job: TrackedJob): JobRead {
     const read = job.ring.readFrom(job.modelCursor);
     const result =
-      isTerminal(job.status) && !job.resultDelivered ? job.result : undefined;
+      isTerminalJobStatus(job.status) && !job.resultDelivered
+        ? job.result
+        : undefined;
     return {
       chunks: read.chunks,
       lossy: read.lossy,
@@ -584,7 +598,7 @@ export class JobRegistry {
     writer: "producer" | "pump"
   ): void {
     const { job } = state;
-    if (job !== undefined && isTerminal(job.status)) {
+    if (job !== undefined && isTerminalJobStatus(job.status)) {
       if (writer === "producer") {
         this.#warn(`jobs: append to settled job ${job.id} dropped`);
       }
@@ -604,7 +618,7 @@ export class JobRegistry {
    */
   #updateProgress(state: ProducerState, line: string): void {
     const { job } = state;
-    if (job !== undefined && isTerminal(job.status)) {
+    if (job !== undefined && isTerminalJobStatus(job.status)) {
       this.#warn(`jobs: progress update on settled job ${job.id} dropped`);
       return;
     }
@@ -621,7 +635,7 @@ export class JobRegistry {
    * 的等待才算数。
    */
   #settle(job: TrackedJob, outcome: JobOutcome, cause: JobSettleCause): void {
-    if (isTerminal(job.status)) {
+    if (isTerminalJobStatus(job.status)) {
       return;
     }
     job.status = outcome.status;
@@ -665,7 +679,7 @@ export class JobRegistry {
     // 环的流随结算结束；信号排在已提交的结算之后，被它唤醒的观察者读到的
     // 是终态。
     this.#emitOutput(job);
-    this.#deliverNotice(job, cause, waitResolvers.length > 0, killedByModel);
+    this.#deliverNotice(job, cause, waitResolvers.length > 0);
   }
 
   /** 公告一个任务的环前进了（追加或结算）。 */
@@ -712,17 +726,16 @@ export class JobRegistry {
     };
   }
 
-  /** 只在结算确实需要通知时投递；失败只记日志。 */
+  /** Only deliver a notice for unexpected settlement; suppress awaited reads, explicit kills, and teardowns. */
   #deliverNotice(
     job: TrackedJob,
     cause: JobSettleCause,
-    awaited: boolean,
-    killedByModel: boolean
+    awaited: boolean
   ): void {
     if (this.#notice === undefined) {
       return;
     }
-    if (awaited || killedByModel || cause === "teardown") {
+    if (awaited || cause === "kill" || cause === "teardown") {
       return;
     }
     if (this.#collecting.has(job.id)) {
@@ -755,7 +768,7 @@ export class JobRegistry {
    */
   #cancelForTeardown(jobs: readonly TrackedJob[], reason: string): void {
     for (const job of jobs) {
-      if (isTerminal(job.status)) {
+      if (isTerminalJobStatus(job.status)) {
         continue;
       }
       // 从这里开始无论谁结算，它的拥有者或服务都已经在销毁：结算公告
@@ -800,3 +813,17 @@ export class JobRegistry {
     };
   }
 }
+
+/** Map a `JobView` snapshot into the public `BackgroundJobItem` wire shape. */
+export const toBackgroundJobItem = (job: JobView): BackgroundJobItem => ({
+  id: job.id,
+  kind: job.kind,
+  label: job.label,
+  status: job.status,
+  ...(job.progress === undefined ? {} : { progress: job.progress }),
+  ...(job.detail === undefined ? {} : { detail: job.detail }),
+  startedAt: job.startedAt,
+  ...(job.finishedAt === undefined ? {} : { finishedAt: job.finishedAt }),
+  outputBytes: job.output.total,
+  spillPaths: [...(job.output.spillPaths ?? [])],
+});

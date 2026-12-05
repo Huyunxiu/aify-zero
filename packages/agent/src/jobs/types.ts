@@ -1,3 +1,7 @@
+import type { JobChannel, JobChunk, JobStatus } from "@workspace/agent-client";
+
+export type { JobChannel, JobChunk, JobStatus };
+
 /**
  * 后台任务（job）的公共词汇。生产方、注册表和后续的模型侧工具共用这一份
  * 类型：注册表拥有身份、归属与生命周期，生产方只拥有自己占用的执行资源。
@@ -7,14 +11,6 @@
 
 /** 注册表签发的任务 id，形如 `<kind>-<16 位小写十六进制>`。 */
 export type JobId = string;
-
-/** 任务生命周期：运行中，可选的停止中，然后恰好一个终态。 */
-export type JobStatus =
-  | "running"
-  | "stopping"
-  | "completed"
-  | "killed"
-  | "failed";
 
 /** 结算的触发方：生产方自己结束、外部 kill、或者所有权/服务销毁。 */
 export type JobSettleCause = "producer" | "kill" | "teardown";
@@ -33,30 +29,12 @@ export type JobNoticeAdapter = {
   withdraw(jobId: JobId): void;
 };
 
-/**
- * 输出块的流标签。`stdout` 和 `stderr` 会进模型的消费式读取；`log` 是生产
- * 方的旁白，只给观察者看。
- */
-export type JobChannel = "stdout" | "stderr" | "log";
-
-/** 追加输出时的可选项。 */
+/** Append options for a job output chunk. */
 export type JobAppendOptions = {
   /** 该块所属的流。 */
   channel?: JobChannel;
   /** 标记生产方在这块之前丢了字节，让观察者看到断点而不是静默拼接。 */
   gapBefore?: true;
-};
-
-/** 输出环里的一块：绝对偏移、原文、流标签和丢失标记。 */
-export type JobChunk = {
-  /** 这一块首字节的绝对偏移；一旦分配就不再移动。 */
-  readonly at: number;
-  /** 该块的原文。 */
-  readonly text: string;
-  /** 流标签，生产方没有区分流时省略。 */
-  readonly channel?: JobChannel;
-  /** 这一块之前的字节已丢失，可能是生产方丢的，也可能是保留上限裁掉的。 */
-  readonly gapBefore?: true;
 };
 
 /** 一次非消耗式源读取的结果。 */
@@ -230,8 +208,8 @@ export type JobEvent =
        */
       awaited: boolean;
       /**
-       * 终止来自模型自己的 `job-kill`。那个工具结果就是它的交付，通知只会
-       * 重复一遍。
+       * Whether cancellation came from the model's `job-kill` tool rather than a
+       * human stop or teardown (explicit kills always suppress notices per ADR 0052).
        */
       killedByModel: boolean;
     }

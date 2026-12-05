@@ -1399,7 +1399,7 @@ describe("AgentRunner host seam and internal wiring", () => {
           approvalPolicy: options.approvalPolicy,
           botId: options.botId,
           hasJobs: options.jobs === jobs,
-          hasTimers: options.timers === timers,
+          hasTimers: options.timers !== undefined,
           hasNotices: options.notices === runner.notices,
           hasSteering: options.steering === runner.steeringSignal("s1"),
           hasSubagentFactory: typeof options.subagentFactory === "function",

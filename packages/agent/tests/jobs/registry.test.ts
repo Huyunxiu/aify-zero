@@ -692,7 +692,7 @@ describe("JobRegistry 完成通知", () => {
     expect(delivered).toStrictEqual([]);
   });
 
-  test("notifies for a human kill", async () => {
+  test("stays silent for a human kill", async () => {
     const { registry } = createRegistry();
     const { adapter, delivered } = notices();
     registry.setNoticeAdapter(adapter);
@@ -701,8 +701,25 @@ describe("JobRegistry 完成通知", () => {
     registry.kill(id, undefined, "stop");
     await flush();
 
-    expect(delivered.map((job) => job.id)).toStrictEqual([id]);
-    expect(delivered[0]?.status).toBe("killed");
+    expect(delivered).toStrictEqual([]);
+    expect(registry.get(id)).toMatchObject({
+      status: "killed",
+      detail: "stop; stop",
+    });
+  });
+
+  test("peekResult reads settled result without consuming model delivery", () => {
+    const { registry } = createRegistry();
+    const produced = producer();
+    const id = registry.start(produced.spec);
+
+    produced.settle({ status: "completed", result: "final output" });
+
+    return flush().then(() => {
+      expect(registry.peekResult(id)).toBe("final output");
+      expect(registry.read(id).result).toBe("final output");
+      expect(registry.peekResult(id)).toBe("final output");
+    });
   });
 
   test("stays silent while a call is collecting the job", async () => {

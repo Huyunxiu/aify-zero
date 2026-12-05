@@ -11,6 +11,7 @@ import { ErrorMap } from "../../errors";
 import { publicProcedure } from "../../index";
 import type { ServerRuntime } from "../../runtime";
 import { modelRefSchema } from "../settings/settings.schema";
+import { createSessionActivityProcedures } from "./session.activities";
 import { createSessionEventProcedures } from "./session.events";
 import { createSessionInboxProcedures } from "./session.inbox";
 import { createSessionQueryProcedures } from "./session.queries";
@@ -20,6 +21,13 @@ import { approvalPolicySchema, forkSessionSchema } from "./session.schema";
 export function createSessionRouter(runtime: ServerRuntime) {
   const { sessionHost } = runtime;
 
+  const {
+    listSessionActivities,
+    stopSessionSubagent,
+    killSessionJob,
+    streamJobOutput,
+    cancelSessionTimer,
+  } = createSessionActivityProcedures(runtime);
   const { streamSessionEvents } = createSessionEventProcedures(runtime);
   const { listInboxItems, enqueueInboxItem, cancelInboxItem, clearInboxItems } =
     createSessionInboxProcedures(runtime);
@@ -168,6 +176,11 @@ export function createSessionRouter(runtime: ServerRuntime) {
     compactSession,
     forkSession,
     streamSessionEvents,
+    listSessionActivities,
+    stopSessionSubagent,
+    killSessionJob,
+    streamJobOutput,
+    cancelSessionTimer,
     resumeSession,
     stopSession,
     listInboxItems,

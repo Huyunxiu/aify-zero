@@ -844,6 +844,10 @@ export function createSessionClient({
       return;
     }
 
+    if (event.type === "activity") {
+      return;
+    }
+
     if (event.streamId !== runStreamId || !assembler) {
       return;
     }

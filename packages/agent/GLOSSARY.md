@@ -151,6 +151,12 @@ One message that a background unit of work sends to its owner after it settles. 
 is a job or a subagent. It is not user input. It does not end a run.
 _Avoid_: 完成消息、回调、完成事件
 
+**Background Activity (后台活动)**:
+One of the three session-owned units that can exist or run outside a single request: a `Subagent`,
+a `Job`, or a `Timer`. A session owns only the background activities that it started; a `Fork`
+does not get the background activities of its source session.
+_Avoid_: 任务、Tasks、后台任务合集
+
 **Timer (定时器)**:
 An object on a session that has a next fire time. At that time, it writes one inbox item,
 and the session can wake for that item. A timer does not run the model itself, and it does

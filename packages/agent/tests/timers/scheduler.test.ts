@@ -221,4 +221,34 @@ describe("TimerScheduler", () => {
 
     await scheduler.stop();
   });
+
+  test("invokes onFired after committing due timers and isolates observer errors", async () => {
+    const store = createStore([timer("a")]);
+    const woken: string[] = [];
+    const seen: string[] = [];
+    const warnings: string[] = [];
+
+    const scheduler = createTimerScheduler({
+      store,
+      wake: (sessionId) => woken.push(sessionId),
+      onFired: (fired) => {
+        for (const item of fired) {
+          seen.push(item.id);
+        }
+        throw new Error("observer failure");
+      },
+      warn: (message) => warnings.push(message),
+    });
+
+    scheduler.start();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(seen).toStrictEqual(["a"]);
+    expect(woken).toStrictEqual(["session-1"]);
+    expect(
+      warnings.some((entry) => entry.includes("fired observer threw"))
+    ).toBeTruthy();
+
+    await scheduler.stop();
+  });
 });

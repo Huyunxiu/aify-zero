@@ -1,4 +1,8 @@
-import type { AgentTurn } from "@workspace/agent-client";
+import type {
+  AgentTurn,
+  BackgroundSubagentItem,
+  SessionStatus,
+} from "@workspace/agent-client";
 import { USER_MESSAGE_INBOX_KIND } from "@workspace/agent-client";
 import { getErrorMessage } from "@workspace/shared/errors";
 import { logger } from "@workspace/shared/logger";
@@ -66,10 +70,14 @@ export class SubagentLimitReachedError extends Error {
   }
 }
 
-/** The caller named a subagent this session does not hold. */
+/** The caller named a subagent name or child session that this session does not hold. */
 export class SubagentNotFoundError extends Error {
-  constructor(name: string) {
-    super(`No subagent named "${name}".`);
+  constructor(target: string, parentSessionId?: string) {
+    super(
+      parentSessionId === undefined
+        ? `No subagent named "${target}".`
+        : `No subagent session "${target}" in session "${parentSessionId}".`
+    );
     this.name = "SubagentNotFoundError";
   }
 }
@@ -207,21 +215,16 @@ export class SubagentSupervisor {
         const named = rows.filter((child) => child.subagentName !== null);
 
         const subagents = named.map((child): SubagentSummary => {
-          const live = this.#liveRun(child.id) !== undefined;
-          const started = this.#started.get(child.id);
+          const { status, runningSince } = this.#activityStatus(child);
 
           return {
             name: child.subagentName!,
             sessionId: child.id,
             kind: "subagent",
             subagentType: subagentTypeOf(child.metadata),
-            status: live
-              ? "running"
-              : child.status === "running"
-                ? "idle"
-                : child.status,
-            ...(live && started !== undefined
-              ? { runningMs: Math.max(0, this.#now() - started) }
+            status,
+            ...(runningSince !== undefined
+              ? { runningMs: Math.max(0, this.#now() - runningSince) }
               : {}),
           };
         });
@@ -308,6 +311,95 @@ export class SubagentSupervisor {
   }
 
   /**
+   * List every non-deleted child subagent owned by one session, active first.
+   *
+   * Strictly follows `parentSessionId` so forked sessions never surface the
+   * source session's subagents.
+   */
+  async listForSession(
+    parentSessionId: string
+  ): Promise<BackgroundSubagentItem[]> {
+    const rows = await this.#childrenOf(parentSessionId);
+    const items = rows
+      .filter((child) => child.deletedAt === null)
+      .map((child) => this.#toActivityItem(child));
+
+    return items.toSorted((left, right) => {
+      const leftActive = isActiveSubagentStatus(left.status) ? 0 : 1;
+      const rightActive = isActiveSubagentStatus(right.status) ? 0 : 1;
+      if (leftActive !== rightActive) {
+        return leftActive - rightActive;
+      }
+      if (left.updatedAt !== right.updatedAt) {
+        return right.updatedAt - left.updatedAt;
+      }
+      if (left.createdAt !== right.createdAt) {
+        return right.createdAt - left.createdAt;
+      }
+      return left.sessionId.localeCompare(right.sessionId);
+    });
+  }
+
+  /**
+   * Silently stop one running child subagent when requested by a person.
+   *
+   * Silences completion notice delivery and clears unread child inbox items so
+   * an explicit user stop never wakes the parent session unexpectedly.
+   */
+  async stopOneByUser(
+    parentSessionId: string,
+    subagentSessionId: string
+  ): Promise<{ stopped: boolean }> {
+    const child = await this.#store.getSessionById(subagentSessionId);
+    if (
+      child === null ||
+      child.kind !== "subagent" ||
+      child.parentSessionId !== parentSessionId ||
+      child.deletedAt !== null
+    ) {
+      throw new SubagentNotFoundError(subagentSessionId, parentSessionId);
+    }
+
+    let live: RunHandle | undefined;
+    let hadStaleStream = false;
+
+    try {
+      await this.#withLock(parentSessionId, async () => {
+        await this.#store.deleteInboxItems(child.id);
+        this.#silenced.add(child.id);
+        live = this.#liveRun(child.id);
+        if (live !== undefined) {
+          live.agent.abort();
+        }
+      });
+
+      if (live !== undefined) {
+        await live.whenFinished();
+      }
+    } finally {
+      await this.#withLock(parentSessionId, async () => {
+        if (this.#liveRun(child.id) === undefined) {
+          this.#silenced.delete(child.id);
+          this.#started.delete(child.id);
+        }
+
+        const latest = await this.#store.getSessionById(child.id);
+        if (
+          latest !== null &&
+          latest.activeStreamId !== null &&
+          this.#liveRun(child.id) === undefined
+        ) {
+          await this.#clearStaleStream(latest.id, latest.activeStreamId);
+          hadStaleStream = true;
+          await this.#broadcastIfPresent(parentSessionId, child.id);
+        }
+      });
+    }
+
+    return { stopped: live !== undefined || hadStaleStream };
+  }
+
+  /**
    * Stop every child subagent of a parent session and clear stale child stream
    * markers using a deadlock-free 3-phase protocol:
    * (a) under the per-parent lock, discard unread child inbox items, silence
@@ -363,6 +455,7 @@ export class SubagentSupervisor {
           for (const child of children) {
             if (child.activeStreamId && this.#liveRun(child.id) === undefined) {
               await this.#clearStaleStream(child.id, child.activeStreamId);
+              await this.#broadcastIfPresent(parentSessionId, child.id);
             }
           }
         });
@@ -589,6 +682,8 @@ export class SubagentSupervisor {
         );
       }
 
+      await this.#broadcastIfPresent(parentSessionId, child.sessionId);
+
       if (status !== "done") {
         return;
       }
@@ -680,6 +775,7 @@ export class SubagentSupervisor {
 
       this.#registry.registerRun(sessionId, childAgent, stream);
       this.#started.set(sessionId, this.#now());
+      await this.#broadcastIfPresent(parentAgent.sessionId, sessionId);
     } catch (error) {
       if (timer !== undefined) {
         clearTimeout(timer);
@@ -697,6 +793,7 @@ export class SubagentSupervisor {
         await this.#store.clearActiveStream(sessionId, sessionId, "error", {
           recordActivity: true,
         });
+        await this.#broadcastIfPresent(parentAgent.sessionId, sessionId);
       } catch (clearError) {
         this.#warn("[subagent] failed to clear the active stream", clearError);
       }
@@ -738,4 +835,56 @@ export class SubagentSupervisor {
       }
     }
   }
+
+  #activityStatus(child: SessionRecord): {
+    status: SessionStatus;
+    runningSince?: number;
+  } {
+    const live = this.#liveRun(child.id) !== undefined;
+    const started = this.#started.get(child.id);
+    const status: SessionStatus = live
+      ? "running"
+      : child.status === "running"
+        ? "idle"
+        : child.status;
+
+    return {
+      status,
+      ...(live && started !== undefined ? { runningSince: started } : {}),
+    };
+  }
+
+  #toActivityItem(child: SessionRecord): BackgroundSubagentItem {
+    const { status, runningSince } = this.#activityStatus(child);
+    return {
+      sessionId: child.id,
+      name: child.subagentName ?? child.id,
+      subagentType: subagentTypeOf(child.metadata),
+      status,
+      createdAt: child.createdAt.getTime(),
+      updatedAt: child.updatedAt.getTime(),
+      ...(runningSince === undefined ? {} : { runningSince }),
+    };
+  }
+
+  #broadcastActivity(parentSessionId: string, child: SessionRecord): void {
+    this.#registry.broadcastActivity(parentSessionId, {
+      kind: "subagent",
+      action: "upsert",
+      item: this.#toActivityItem(child),
+    });
+  }
+
+  async #broadcastIfPresent(
+    parentSessionId: string,
+    childSessionId: string
+  ): Promise<void> {
+    const row = await this.#store.getSessionById(childSessionId);
+    if (row !== null && row.deletedAt === null) {
+      this.#broadcastActivity(parentSessionId, row);
+    }
+  }
 }
+
+const isActiveSubagentStatus = (status: SessionStatus): boolean =>
+  status === "running" || status === "wait_review";

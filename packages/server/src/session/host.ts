@@ -2,7 +2,9 @@ import {
   acceptsInput,
   AgentRunnerError,
   inputKindOf,
+  JobError,
   NothingToCompactError,
+  SubagentNotFoundError,
   TEXT_ONLY_INPUT_KINDS,
 } from "@workspace/agent";
 import type {
@@ -23,6 +25,8 @@ import type {
   AgentUserTurn,
   ApprovalPolicy,
   InboxItem,
+  JobOutputStreamEvent,
+  SessionBackgroundActivities,
   SessionCursor,
   SessionStreamEvent,
   TextStreamToolApprovalResponseEvent,
@@ -55,6 +59,26 @@ export interface SessionHostRunner {
     sessionId: string,
     cursor?: SessionCursor
   ): ReadableStream<SessionStreamEvent<AgentToolSet>>;
+  listBackgroundActivities(
+    sessionId: string
+  ): Promise<SessionBackgroundActivities>;
+  stopSubagent(
+    sessionId: string,
+    subagentSessionId: string
+  ): Promise<{ stopped: boolean }>;
+  killJob(
+    sessionId: string,
+    jobId: string
+  ): { outcome: "requested" | "already-finished" };
+  streamJobOutput(
+    sessionId: string,
+    jobId: string,
+    fromByte?: number
+  ): ReadableStream<JobOutputStreamEvent>;
+  cancelTimer(
+    sessionId: string,
+    timerId: string
+  ): Promise<{ canceled: boolean }>;
   isSessionBusy(sessionId: string): boolean;
 }
 
@@ -154,6 +178,26 @@ export interface SessionHost {
     sessionId: string,
     since?: SessionCursor
   ): Promise<ReadableStream<SessionStreamEvent<AgentToolSet>>>;
+  listBackgroundActivities(
+    sessionId: string
+  ): Promise<SessionBackgroundActivities>;
+  stopSubagent(
+    sessionId: string,
+    subagentSessionId: string
+  ): Promise<{ stopped: boolean }>;
+  killJob(
+    sessionId: string,
+    jobId: string
+  ): Promise<{ outcome: "requested" | "already-finished" }>;
+  streamJobOutput(
+    sessionId: string,
+    jobId: string,
+    fromByte?: number
+  ): Promise<ReadableStream<JobOutputStreamEvent>>;
+  cancelTimer(
+    sessionId: string,
+    timerId: string
+  ): Promise<{ canceled: boolean }>;
   renameSession(
     sessionId: string,
     title: string
@@ -274,6 +318,14 @@ function toApiError(error: unknown): never {
     throw new ApiError("NOTHING_TO_COMPACT");
   }
 
+  if (
+    error instanceof SubagentNotFoundError ||
+    (error instanceof JobError &&
+      (error.code === "JOB_NOT_FOUND" || error.code === "JOB_FOREIGN_SESSION"))
+  ) {
+    throw new ApiError("NOT_FOUND");
+  }
+
   throw error;
 }
 
@@ -306,6 +358,20 @@ export function createSessionHost(deps: SessionHostDependencies): SessionHost {
       configured,
       effort: acceptedEffort(configured, requestedEffort(modelEffort)),
     };
+  }
+
+  async function assertNotDeletedSession(sessionId: string): Promise<void> {
+    const row = await store.findSessionRow(sessionId);
+    if (row !== null && row.deletedAt !== null) {
+      throw new ApiError("SESSION_NOT_FOUND", { data: { sessionId } });
+    }
+  }
+
+  async function assertActiveSession(sessionId: string): Promise<void> {
+    const row = await store.findSessionRow(sessionId);
+    if (row === null || row.deletedAt !== null) {
+      throw new ApiError("SESSION_NOT_FOUND", { data: { sessionId } });
+    }
   }
 
   function assertSupportedInput(
@@ -533,12 +599,46 @@ export function createSessionHost(deps: SessionHostDependencies): SessionHost {
 
     async subscribeEvents(sessionId, since) {
       // Soft-deleted sessions must not open an idle event stream; brand-new unpersisted sessions may subscribe first (ADR 0022).
-      const row = await store.findSessionRow(sessionId);
-      if (row !== null && row.deletedAt !== null) {
-        throw new ApiError("SESSION_NOT_FOUND", { data: { sessionId } });
-      }
+      await assertNotDeletedSession(sessionId);
 
       return runner.subscribe(sessionId, since);
+    },
+
+    async listBackgroundActivities(sessionId) {
+      await assertNotDeletedSession(sessionId);
+      return await runner.listBackgroundActivities(sessionId);
+    },
+
+    async stopSubagent(sessionId, subagentSessionId) {
+      await assertActiveSession(sessionId);
+      try {
+        return await runner.stopSubagent(sessionId, subagentSessionId);
+      } catch (error) {
+        toApiError(error);
+      }
+    },
+
+    async killJob(sessionId, jobId) {
+      await assertActiveSession(sessionId);
+      try {
+        return runner.killJob(sessionId, jobId);
+      } catch (error) {
+        toApiError(error);
+      }
+    },
+
+    async streamJobOutput(sessionId, jobId, fromByte) {
+      await assertActiveSession(sessionId);
+      try {
+        return runner.streamJobOutput(sessionId, jobId, fromByte);
+      } catch (error) {
+        toApiError(error);
+      }
+    },
+
+    async cancelTimer(sessionId, timerId) {
+      await assertActiveSession(sessionId);
+      return await runner.cancelTimer(sessionId, timerId);
     },
 
     async renameSession(sessionId, title) {
