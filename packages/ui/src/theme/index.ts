@@ -29,6 +29,7 @@ export const stepToCss = (
 export { RAMP_STEPS } from "./ramp";
 export type { ColorTokenName, ShadowName } from "./recipe";
 export { COLOR_TOKEN_NAMES, SHADOW_NAMES } from "./recipe";
+export type { PaletteName } from "./themes";
 export type { Mode, Palette, ThemeSpec, SemanticName } from "./palette";
 export { SEMANTIC_NAMES, SEMANTIC_COLORS, buildPalette } from "./palette";
 export type { Ramp, RampStep } from "./ramp";
@@ -45,4 +46,10 @@ export {
   parseColor,
   parseOklch,
 } from "./lch";
-export { linearTheme, paperTheme, THEMES } from "./themes";
+export { linearTheme, paperTheme, SHIPPING_PALETTE, THEMES } from "./themes";
+export {
+  isPaletteName,
+  PALETTE_CLASS_PREFIX,
+  paletteClass,
+  paletteNames,
+} from "./registry";

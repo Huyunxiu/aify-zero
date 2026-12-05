@@ -15,6 +15,7 @@ import { lchToCss } from "./lch";
 import type { ThemeSpec } from "./palette";
 import { RAMP_STEPS } from "./ramp";
 import { COLOR_TOKEN_NAMES, SHADOW_NAMES } from "./recipe";
+import { PALETTE_CLASS_PREFIX } from "./registry";
 
 export type SheetOptions = {
   /**
@@ -74,25 +75,27 @@ export const renderThemeSheet = (
     .join("\n\n");
 };
 
-/** The file the stylesheet imports, with a block for every theme it can switch to. */
-export const renderThemeFile = (
-  themes: Readonly<Record<string, ThemeSpec>>,
-  shipping: string
+/** The file the stylesheet imports, with a block for every palette it can switch to. */
+export const renderThemeFile = <Name extends string>(
+  palettes: Readonly<Record<Name, ThemeSpec>>,
+  shipping: Name
 ): string => {
-  const shippingSpec = themes[shipping];
+  const shippingSpec = palettes[shipping];
   if (shippingSpec === undefined) {
-    throw new Error(`no theme named ${shipping}`);
+    throw new Error(`no palette named ${shipping}`);
   }
 
-  // The shipping theme owns `:root` and `.dark`. Every other theme follows it, because
-  // `.theme-x` and `:root` have the same specificity and the later rule is the one that
-  // wins while that theme is selected.
+  // The shipping palette owns `:root` and `.dark`. Every other palette follows it,
+  // because `.palette-x` and `:root` have the same specificity and the later rule is the
+  // one that wins while that palette is selected.
   const blocks = [renderThemeSheet(shippingSpec)];
-  for (const [name, spec] of Object.entries(themes)) {
+  for (const [name, spec] of Object.entries(palettes) as [Name, ThemeSpec][]) {
     if (name === shipping) {
       continue;
     }
-    blocks.push(renderThemeSheet(spec, { selector: `.theme-${name}` }));
+    blocks.push(
+      renderThemeSheet(spec, { selector: `.${PALETTE_CLASS_PREFIX}${name}` })
+    );
   }
 
   return [

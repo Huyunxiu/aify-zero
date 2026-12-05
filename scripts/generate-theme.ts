@@ -17,6 +17,8 @@ import path from "node:path";
 
 import {
   COLOR_TOKEN_NAMES,
+  isPaletteName,
+  SHIPPING_PALETTE,
   THEMES,
   buildTheme,
   renderThemeFile,
@@ -32,9 +34,6 @@ const ROOT = path.resolve(import.meta.dirname, "..");
 const STYLESHEET_REL = "packages/ui/src/styles/globals.css";
 const GENERATED_REL = "packages/ui/src/styles/theme.generated.css";
 const OUTPUT = path.join(ROOT, GENERATED_REL);
-
-/** The theme the stylesheet imports by default; the others are scoped classes. */
-const SHIPPING = "linear";
 
 const MODES: readonly Mode[] = ["light", "dark"];
 
@@ -313,15 +312,15 @@ const main = (): void => {
     return at && !at.startsWith("--") ? at : undefined;
   };
 
-  const name = valueOf("--theme") ?? SHIPPING;
-  const spec = THEMES[name];
-  if (spec === undefined) {
+  const name = valueOf("--theme") ?? SHIPPING_PALETTE;
+  if (!isPaletteName(name)) {
     console.error(
-      `no theme named ${name}; known: ${Object.keys(THEMES).join(", ")}`
+      `no palette named ${name}; known: ${Object.keys(THEMES).join(", ")}`
     );
     process.exitCode = 1;
     return;
   }
+  const spec = THEMES[name];
 
   if (args.has("--diff")) {
     if (diff(valueOf("--diff") ?? "HEAD", spec) >= 0.5) {
@@ -334,7 +333,7 @@ const main = (): void => {
   if (args.has("--check")) {
     // The file holds the shipping theme unscoped and every other theme under
     // `.theme-<name>`, so the check covers all of them at once.
-    const expected = renderThemeFile(THEMES, SHIPPING);
+    const expected = renderThemeFile(THEMES, SHIPPING_PALETTE);
     if (normalize(readFileSync(OUTPUT, "utf-8")) !== normalize(expected)) {
       console.error("theme.generated.css is stale; run without --check");
       process.exitCode = 1;
@@ -346,13 +345,13 @@ const main = (): void => {
   // replace the shipping block in place without touching the interface's markup. The
   // file the stylesheet imports is only ever written whole.
   const target = valueOf("--out");
-  if (target === undefined && name !== SHIPPING) {
+  if (target === undefined && name !== SHIPPING_PALETTE) {
     console.error(`--theme ${name} needs --out <path>`);
     process.exitCode = 1;
     return;
   }
   if (target === undefined) {
-    writeFileSync(OUTPUT, renderThemeFile(THEMES, SHIPPING));
+    writeFileSync(OUTPUT, renderThemeFile(THEMES, SHIPPING_PALETTE));
     console.log(`wrote ${path.relative(ROOT, OUTPUT)}`);
     return;
   }

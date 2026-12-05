@@ -39,6 +39,13 @@
         "light": "浅色",
         "dark": "深色",
         "system": "跟随系统"
+      },
+      "palette": {
+        "title": "配色",
+        "description": "主题取色的那一套色板",
+        "linear": "Linear",
+        "paper": "纸",
+        "derivedDark": "Paper 只发布了浅色版本，这里的深色是由它推导出来的。"
       }
     },
     "provider": {

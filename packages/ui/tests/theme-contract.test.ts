@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, test } from "vitest";
 
-import { THEMES } from "../src/theme";
+import { paletteClass, SHIPPING_PALETTE, THEMES } from "../src/theme";
 import { RAMP_STEPS } from "../src/theme/ramp";
 import { COLOR_TOKEN_NAMES, SHADOW_NAMES } from "../src/theme/recipe";
 import { renderThemeFile, renderThemeSheet } from "../src/theme/sheet";
@@ -102,16 +102,41 @@ describe("the generated stylesheet", () => {
 
 const normalize = (css: string): string => css.replaceAll(/\s+/g, "");
 
+describe("the theme mapping", () => {
+  /**
+   * A token the recipe emits but `globals.css` does not map is a utility that does not
+   * exist: Tailwind compiles `bg-<token>` to `var(--<token>)` only when `@theme inline`
+   * declares `--color-<token>`. Nothing warns -- the class renders as nothing at all,
+   * which is how `bg-selected` survived for months.
+   */
+  test("maps every colour token the recipe declares", () => {
+    for (const token of COLOR_TOKEN_NAMES) {
+      expect(globals, `globals.css has no --color-${token}`).toContain(
+        `--color-${token}: var(--${token});`
+      );
+    }
+  });
+
+  test("maps every ramp step the stylesheet declares", () => {
+    for (const step of RAMP_STEPS) {
+      expect(globals, `globals.css has no --color-neutral-${step}`).toContain(
+        `--color-neutral-${step}: var(--neutral-${step});`
+      );
+    }
+  });
+});
+
 describe("the file the build writes", () => {
   test("is what the renderer produces, so the committed file cannot drift", () => {
     expect(normalize(generated)).toBe(
-      normalize(renderThemeFile(THEMES, "linear"))
+      normalize(renderThemeFile(THEMES, SHIPPING_PALETTE))
     );
   });
 
   test("gives every theme the registry names a block", () => {
     for (const name of Object.keys(THEMES)) {
-      const scope = name === "linear" ? ":root" : `.theme-${name}`;
+      const className = paletteClass(name as keyof typeof THEMES);
+      const scope = className === null ? ":root" : `.${className}`;
       expect(generated, `${name} has no block`).toContain(`${scope} {`);
     }
   });
@@ -121,12 +146,13 @@ describe("the file the build writes", () => {
     // one paints, so the scoped block has to come after the shipping block.
     const shipping = generated.indexOf(":root {");
     for (const name of Object.keys(THEMES)) {
-      if (name === "linear") {
+      const className = paletteClass(name as keyof typeof THEMES);
+      if (className === null) {
         continue;
       }
       expect(
-        generated.indexOf(`.theme-${name} {`),
-        `${name} must follow the shipping theme`
+        generated.indexOf(`.${className} {`),
+        `${name} must follow the shipping palette`
       ).toBeGreaterThan(shipping);
     }
   });
@@ -136,10 +162,10 @@ describe("the file the build writes", () => {
     if (paper === undefined) {
       throw new Error("the registry should name paper");
     }
-    const sheet = renderThemeSheet(paper, { selector: ".theme-paper" });
-    expect(sheet).toContain(".theme-paper {");
+    const sheet = renderThemeSheet(paper, { selector: ".palette-paper" });
+    expect(sheet).toContain(".palette-paper {");
     // Both rules land on the same element, so the dark one wins on specificity alone.
-    expect(sheet).toContain(".theme-paper.dark {");
+    expect(sheet).toContain(".palette-paper.dark {");
   });
 });
 

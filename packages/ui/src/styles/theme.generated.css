@@ -194,7 +194,7 @@
     0px 16px 32px -8px rgba(0 0 0 / 0.5);
 }
 
-.theme-paper {
+.palette-paper {
   --extreme: oklch(1 0 0);
   --background: oklch(0.9883 0.0027 84.77);
   --foreground: oklch(0.2178 0 0);
@@ -292,7 +292,7 @@
     0px 48px 48px -24px rgba(0 0 0 / 0.07);
 }
 
-.theme-paper.dark {
+.palette-paper.dark {
   --extreme: oklch(0 0 0);
   --background: oklch(0.2584 0.0077 85.84);
   --foreground: oklch(0.9396 0.0025 84.78);

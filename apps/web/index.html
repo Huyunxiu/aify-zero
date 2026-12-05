@@ -11,6 +11,41 @@
     <link href="favicon.ico" rel="icon" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Aify Zero</title>
+    <!--
+      Put the mode and the palette on `html` before the first paint. ThemeProvider runs
+      after React mounts, and one frame of the default palette is a flash. The keys and
+      the defaults here must match `theme-provider.tsx`.
+    -->
+    <script>
+      (function () {
+        try {
+          var mode = localStorage.getItem("theme");
+          var prefersDark = window.matchMedia(
+            "(prefers-color-scheme: dark)"
+          ).matches;
+          // Anything that is not an explicit choice follows the system, which is how the
+          // provider reads a stored value it does not recognise.
+          var dark = mode === "dark" || (mode !== "light" && prefersDark);
+          var palette = localStorage.getItem("palette");
+          var root = document.documentElement;
+          var classes = root.className.split(" ").filter(function (name) {
+            return (
+              name &&
+              name !== "light" &&
+              name !== "dark" &&
+              name.indexOf("palette-") !== 0
+            );
+          });
+          classes.push(dark ? "dark" : "light");
+          if (palette !== null && palette !== "linear") {
+            classes.push("palette-" + palette);
+          }
+          root.className = classes.join(" ");
+        } catch (error) {
+          // localStorage throws in private mode; the provider's defaults take over.
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

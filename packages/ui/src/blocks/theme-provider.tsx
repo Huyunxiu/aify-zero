@@ -1,4 +1,12 @@
 import { LOCAL_STORAGE_KEYS } from "@workspace/shared/constants";
+import type { PaletteName } from "@workspace/ui/theme";
+import {
+  isPaletteName,
+  PALETTE_CLASS_PREFIX,
+  paletteClass,
+  paletteNames,
+  SHIPPING_PALETTE,
+} from "@workspace/ui/theme";
 import {
   createContext,
   useState,
@@ -26,6 +34,10 @@ type ThemeProviderState = {
   setTheme: (theme: Theme) => void;
   /** `theme` 解析后的结果：选「跟随系统」时，它跟着系统偏好变。 */
   resolvedTheme: ResolvedTheme;
+  /** The palette in use; it names a `.palette-<name>` block in the stylesheet. */
+  palette: PaletteName;
+  palettes: readonly PaletteName[];
+  setPalette: (palette: PaletteName) => void;
 };
 
 const COLOR_SCHEME_QUERY = "(prefers-color-scheme: dark)";
@@ -93,6 +105,51 @@ export function ThemeProvider({
 
     return initialTheme === "system" ? getSystemTheme() : initialTheme;
   });
+
+  const [palette, setPaletteState] = useState<PaletteName>(() => {
+    const storedPalette = localStorage.getItem(LOCAL_STORAGE_KEYS.PALETTE);
+
+    return isPaletteName(storedPalette) ? storedPalette : SHIPPING_PALETTE;
+  });
+
+  // A palette is one class on `html`. Light and dark are the other axis; both land on
+  // the same element, so neither overwrites the other.
+  const applyPalette = useCallback(
+    (nextPalette: PaletteName) => {
+      const restoreTransitions = disableTransitionOnChange
+        ? disableTransitionsTemporarily()
+        : null;
+      const root = document.documentElement;
+
+      // Clear by prefix, not by a known list: a stored name may have left the registry by
+      // now, and it must not leave behind a class that points at no block.
+      const stale = root.className
+        .split(" ")
+        .filter((name) => name.startsWith(PALETTE_CLASS_PREFIX));
+      root.classList.remove(...stale);
+
+      const nextClass = paletteClass(nextPalette);
+      if (nextClass !== null) {
+        root.classList.add(nextClass);
+      }
+
+      if (restoreTransitions) {
+        restoreTransitions();
+      }
+    },
+    [disableTransitionOnChange]
+  );
+
+  const setPalette = useCallback(
+    (nextPalette: PaletteName) => {
+      // Apply before painting and before the state update: waiting for the effect would
+      // show one frame of the old palette.
+      applyPalette(nextPalette);
+      localStorage.setItem(LOCAL_STORAGE_KEYS.PALETTE, nextPalette);
+      setPaletteState(nextPalette);
+    },
+    [applyPalette]
+  );
 
   const setTheme = useCallback(
     (nextTheme: Theme) => {
@@ -183,6 +240,10 @@ export function ThemeProvider({
   // }, [storageKey]);
 
   useEffect(() => {
+    applyPalette(palette);
+  }, [palette, applyPalette]);
+
+  useEffect(() => {
     const handleStorageChange = (event: StorageEvent) => {
       if (event.storageArea !== localStorage) {
         return;
@@ -207,14 +268,39 @@ export function ThemeProvider({
     };
   }, [defaultTheme, storageKey]);
 
+  useEffect(() => {
+    const handlePaletteStorageChange = (event: StorageEvent) => {
+      if (event.storageArea !== localStorage) {
+        return;
+      }
+
+      if (event.key !== LOCAL_STORAGE_KEYS.PALETTE) {
+        return;
+      }
+
+      setPaletteState(
+        isPaletteName(event.newValue) ? event.newValue : SHIPPING_PALETTE
+      );
+    };
+
+    window.addEventListener("storage", handlePaletteStorageChange);
+
+    return () => {
+      window.removeEventListener("storage", handlePaletteStorageChange);
+    };
+  }, []);
+
   const value = useMemo(
     () => ({
+      palette,
+      palettes: paletteNames(),
       resolvedTheme,
+      setPalette,
       setTheme,
-      themes: THEME_VALUES,
       theme,
+      themes: THEME_VALUES,
     }),
-    [resolvedTheme, theme, setTheme]
+    [palette, resolvedTheme, setPalette, theme, setTheme]
   );
 
   return (

@@ -2,6 +2,7 @@
 export const LOCAL_STORAGE_KEYS = {
   LANGUAGE: "lang",
   THEME: "theme",
+  PALETTE: "palette",
   MODEL_ID: "model-id",
   MODEL_EFFORT: "model-effort",
   /** 运行中按 Enter 的默认投递方式：steering 或 followup。 */
