@@ -1,0 +1,158 @@
+{
+  "name": "background-activity",
+  "models": ["fake-fast"],
+  "rules": [
+    {
+      "when": {
+        "stream": false
+      },
+      "answer": "Activity"
+    },
+    {
+      "when": {
+        "stream": true,
+        "bodyContains": "launched by a parent agent"
+      },
+      "slow": {
+        "firstChunkMs": 900000
+      },
+      "answer": "The router is in apps/server/src/router.ts."
+    },
+    {
+      "when": {
+        "stream": true,
+        "bodyContains": "launched by a parent agent"
+      },
+      "slow": {
+        "firstChunkMs": 900000
+      },
+      "answer": "The session store is in packages/agent/src/storage."
+    },
+    {
+      "when": {
+        "stream": true,
+        "bodyContains": "launched by a parent agent"
+      },
+      "slow": {
+        "firstChunkMs": 900000
+      },
+      "answer": "The dock lives in packages/ui/src/blocks/background-activity."
+    },
+    {
+      "when": {
+        "stream": true
+      },
+      "toolCall": {
+        "id": "call_job_1",
+        "name": "bash",
+        "args": {
+          "command": "for i in {1..240}; do echo \"build step $i\"; sleep 5; done",
+          "description": "Print a build step every five seconds",
+          "run_in_background": true
+        }
+      }
+    },
+    {
+      "when": {
+        "stream": true
+      },
+      "toolCall": {
+        "id": "call_job_2",
+        "name": "bash",
+        "args": {
+          "command": "for i in {1..400}; do echo \"suite $i passed\"; sleep 3; done",
+          "description": "Print a test suite result every three seconds",
+          "run_in_background": true
+        }
+      }
+    },
+    {
+      "when": {
+        "stream": true
+      },
+      "toolCall": {
+        "id": "call_job_3",
+        "name": "bash",
+        "args": {
+          "command": "for i in {1..600}; do echo \"GET /v1/sessions 200 ($i)\"; sleep 2; done",
+          "description": "Print a served request every two seconds",
+          "run_in_background": true
+        }
+      }
+    },
+    {
+      "when": {
+        "stream": true
+      },
+      "toolCall": {
+        "id": "call_subagent_1",
+        "name": "create-subagent",
+        "args": {
+          "subagent_type": "explore",
+          "description": "Find the router",
+          "prompt": "Find where the HTTP router is defined."
+        }
+      }
+    },
+    {
+      "when": {
+        "stream": true
+      },
+      "toolCall": {
+        "id": "call_subagent_2",
+        "name": "create-subagent",
+        "args": {
+          "subagent_type": "general",
+          "description": "Trace the storage layer",
+          "prompt": "Trace how a session record is stored and read back."
+        }
+      }
+    },
+    {
+      "when": {
+        "stream": true
+      },
+      "toolCall": {
+        "id": "call_subagent_3",
+        "name": "create-subagent",
+        "args": {
+          "subagent_type": "plan",
+          "description": "Plan the dock tests",
+          "prompt": "Plan the tests the dock needs before it ships."
+        }
+      }
+    },
+    {
+      "when": {
+        "stream": true
+      },
+      "toolCall": {
+        "id": "call_timer_1",
+        "name": "timer-set",
+        "args": {
+          "note": "Check that the background job finished.",
+          "afterSeconds": 600
+        }
+      }
+    },
+    {
+      "when": {
+        "stream": true
+      },
+      "toolCall": {
+        "id": "call_timer_2",
+        "name": "timer-set",
+        "args": {
+          "note": "Ask the reader which subagent report to keep.",
+          "afterSeconds": 1800
+        }
+      }
+    },
+    {
+      "when": {
+        "stream": true
+      },
+      "answer": "Three jobs, three subagents, and two timers are running. I will report when they finish."
+    }
+  ]
+}

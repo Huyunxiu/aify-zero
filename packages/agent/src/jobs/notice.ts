@@ -26,9 +26,14 @@ const noticeLabel = (label: string): string => {
     : `${first.slice(0, MAX_LABEL_CHARS - 1)}…`;
 };
 
-/** 通知的抬头：任务身份、标签和终态。 */
+/**
+ * The head of a notice: the job, the command it ran, and how it settled.
+ *
+ * The command identifies the job to the model that asked for it; a job without
+ * one falls back to its label.
+ */
 const noticeHead = (job: JobView): string =>
-  `background job ${job.id} (${job.kind}: ${noticeLabel(job.label)}) finished ${statusLine(publicJob(job))}`;
+  `background job ${job.id} (${job.kind}: ${noticeLabel(job.command ?? job.label)}) finished ${statusLine(publicJob(job))}`;
 
 /** 不含输出的兜底通知；放不下时退到最省的写法。 */
 const pointerNotice = (job: JobView, limitBytes: number): string => {

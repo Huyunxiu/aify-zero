@@ -2,7 +2,10 @@ import { eventIteratorToUnproxiedDataStream } from "@orpc/client";
 import type { QueryClient } from "@tanstack/react-query";
 
 import { client, queryClient } from "./orpc";
-import type { SessionTransport } from "./session-client";
+import type {
+  BackgroundActivityTransport,
+  SessionTransport,
+} from "./session-client";
 
 /** Slice of the oRPC session client required by {@link createOrpcSessionTransport}. */
 export type OrpcSessionRpc = Pick<
@@ -18,6 +21,11 @@ export type OrpcSessionRpc = Pick<
   | "enqueueInboxItem"
   | "cancelInboxItem"
   | "clearInboxItems"
+  | "listSessionActivities"
+  | "stopSessionSubagent"
+  | "killSessionJob"
+  | "streamJobOutput"
+  | "cancelSessionTimer"
 >;
 
 export type CreateOrpcSessionTransportOptions = {
@@ -43,7 +51,32 @@ export function createOrpcSessionTransport(
   const rpcClient = options?.rpcClient ?? client.session;
   const qc = options?.queryClient ?? queryClient;
 
+  /** One aggregate read, five silent controls, and one raw output stream. */
+  const activities: BackgroundActivityTransport = {
+    list: async ({ sessionId }) =>
+      await rpcClient.listSessionActivities({ sessionId }),
+    stopSubagent: async ({ sessionId, subagentSessionId }) =>
+      await rpcClient.stopSessionSubagent({ sessionId, subagentSessionId }),
+    killJob: async ({ sessionId, jobId }) =>
+      await rpcClient.killSessionJob({ sessionId, jobId }),
+    cancelTimer: async ({ sessionId, timerId }) =>
+      await rpcClient.cancelSessionTimer({ sessionId, timerId }),
+    openJobOutput: async ({ sessionId, jobId, fromByte, abortSignal }) => {
+      const stream = await rpcClient.streamJobOutput(
+        {
+          sessionId,
+          jobId,
+          ...(fromByte === undefined ? {} : { fromByte }),
+        },
+        { signal: abortSignal }
+      );
+
+      return eventIteratorToUnproxiedDataStream(stream);
+    },
+  };
+
   const base: SessionTransport = {
+    activities,
     loadTranscript: async ({ sessionId, beforeTurnId, limit }) => {
       if (beforeTurnId === undefined && limit === undefined) {
         return await qc.fetchQuery({
@@ -90,7 +123,9 @@ export function createOrpcSessionTransport(
   };
 
   if (options?.readOnly === true) {
-    return base;
+    // A read-only record cannot control another session's work, and its output
+    // stream belongs to the session that owns it.
+    return { ...base, activities: undefined };
   }
 
   return {

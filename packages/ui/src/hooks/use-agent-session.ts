@@ -3,6 +3,8 @@ import type {
   AgentToolSet,
   AgentTurn,
   InboxItem,
+  JobOutputStreamEvent,
+  SessionBackgroundActivities,
   SessionStatus,
   TurnSummary,
 } from "@workspace/agent-client";
@@ -50,9 +52,24 @@ export type UseAgentSessionResponse = {
   hasMoreTurns: boolean;
   loadingOlderTurns: boolean;
   pendingMessages: InboxItem[];
+  /** The background activities of the session, or `undefined` before the first read. */
+  activities: SessionBackgroundActivities | undefined;
+  /** Whether the aggregate read finished; an empty snapshot then means "nothing runs". */
+  hasLoadedActivities: boolean;
   hydrated: boolean;
   loadOlderTurns: () => Promise<void>;
   loadTurnSteps: (turnId: string) => Promise<void>;
+  refreshActivities: () => Promise<void>;
+  stopSubagent: (subagentSessionId: string) => Promise<{ stopped: boolean }>;
+  killJob: (jobId: string) => Promise<{
+    outcome: "requested" | "already-finished";
+  }>;
+  cancelTimer: (timerId: string) => Promise<{ canceled: boolean }>;
+  openJobOutput: (input: {
+    jobId: string;
+    fromByte?: number;
+    abortSignal: AbortSignal;
+  }) => Promise<ReadableStream<JobOutputStreamEvent> | undefined>;
   submit: (options: SubmitOptions) => Promise<void>;
   sendPending: () => Promise<void>;
   cancelPending: (itemId: string) => Promise<void>;
@@ -150,6 +167,16 @@ export function useAgentSession({
     sessionClient.getInbox,
     sessionClient.getInbox
   );
+  const activities = React.useSyncExternalStore(
+    sessionClient.subscribe,
+    sessionClient.getActivities,
+    sessionClient.getActivities
+  );
+  const hasLoadedActivities = React.useSyncExternalStore(
+    sessionClient.subscribe,
+    sessionClient.hasLoadedActivities,
+    sessionClient.hasLoadedActivities
+  );
   const hydrated = React.useSyncExternalStore(
     sessionClient.subscribe,
     sessionClient.isHydrated,
@@ -164,9 +191,16 @@ export function useAgentSession({
     hasMoreTurns,
     loadingOlderTurns,
     pendingMessages,
+    activities,
+    hasLoadedActivities,
     hydrated,
     loadOlderTurns: sessionClient.loadOlderTurns,
     loadTurnSteps: sessionClient.loadTurnSteps,
+    refreshActivities: sessionClient.refreshActivities,
+    stopSubagent: sessionClient.stopSubagent,
+    killJob: sessionClient.killJob,
+    cancelTimer: sessionClient.cancelTimer,
+    openJobOutput: sessionClient.openJobOutput,
     submit: sessionClient.submit,
     sendPending: sessionClient.sendPending,
     cancelPending: sessionClient.cancelPending,

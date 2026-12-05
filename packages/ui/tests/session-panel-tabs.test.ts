@@ -46,6 +46,31 @@ describe("panel tabs", () => {
     ]);
   });
 
+  test("showing a view selects the open tab instead of opening a second one", () => {
+    const state = run(
+      initialPanelState("new"),
+      { id: "activity", type: "openView", view: "activity" },
+      { id: "files", type: "openView", view: "files" },
+      { id: "ask", type: "showView", view: "activity" }
+    );
+
+    expect(state.activeId).toBe("activity");
+    expect(idsOf(state)).toStrictEqual(["activity", "files"]);
+  });
+
+  test("showing a view with no tab opens its first one", () => {
+    const state = panelReducer(initialPanelState("new"), {
+      id: "activity",
+      type: "showView",
+      view: "activity",
+    });
+
+    expect(state.activeId).toBe("activity");
+    expect(state.tabs).toStrictEqual([
+      { files: null, id: "activity", subagent: null, view: "activity" },
+    ]);
+  });
+
   test("choosing a view turns the new-tab page into that view", () => {
     const state = panelReducer(initialPanelState("new"), {
       id: "new",

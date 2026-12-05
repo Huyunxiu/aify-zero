@@ -62,6 +62,7 @@ type TrackedJob = {
   readonly id: JobId;
   readonly kind: string;
   readonly label: string;
+  readonly command: string | undefined;
   readonly outputLimitBytes: number | undefined;
   readonly owner: string | undefined;
   status: JobStatus;
@@ -206,6 +207,7 @@ export class JobRegistry {
       id,
       kind: spec.kind,
       label: spec.label,
+      command: spec.command,
       outputLimitBytes: spec.outputLimitBytes,
       owner: spec.owner,
       status: "running",
@@ -483,6 +485,7 @@ export class JobRegistry {
       id: job.id,
       kind: job.kind,
       label: job.label,
+      ...(job.command === undefined ? {} : { command: job.command }),
       ...(job.outputLimitBytes === undefined
         ? {}
         : { outputLimitBytes: job.outputLimitBytes }),
@@ -819,6 +822,7 @@ export const toBackgroundJobItem = (job: JobView): BackgroundJobItem => ({
   id: job.id,
   kind: job.kind,
   label: job.label,
+  ...(job.command === undefined ? {} : { command: job.command }),
   status: job.status,
   ...(job.progress === undefined ? {} : { progress: job.progress }),
   ...(job.detail === undefined ? {} : { detail: job.detail }),
