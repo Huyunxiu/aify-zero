@@ -45,7 +45,7 @@
         "description": "The colours the theme is drawn from",
         "linear": "Linear",
         "paper": "Paper",
-        "derivedDark": "Paper publishes a light theme only. This dark one is derived from it."
+        "derivedMode": "{{palette}} publishes one mode. This one is derived from it."
       }
     },
     "provider": {

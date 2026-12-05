@@ -45,7 +45,7 @@
         "description": "主题取色的那一套色板",
         "linear": "Linear",
         "paper": "纸",
-        "derivedDark": "Paper 只发布了浅色版本，这里的深色是由它推导出来的。"
+        "derivedMode": "{{palette}}只发布了一个模式，这个是推导出来的。"
       }
     },
     "provider": {

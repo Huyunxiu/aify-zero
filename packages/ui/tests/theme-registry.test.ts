@@ -9,7 +9,7 @@ import {
   paletteClass,
   paletteNames,
 } from "../src/theme/registry";
-import { SHIPPING_PALETTE } from "../src/theme/themes";
+import { SHIPPING_PALETTE, isDerivedMode } from "../src/theme/themes";
 
 /**
  * A palette reaches the document as a class, and the class is the only thing tying a
@@ -41,6 +41,21 @@ describe("a palette name", () => {
       paletteClass("paper")?.startsWith(PALETTE_CLASS_PREFIX)
     ).toBeTruthy();
     expect(PALETTE_CLASS_PREFIX).toBe("palette-");
+  });
+});
+
+describe("a derived mode", () => {
+  // A palette that publishes one mode has the other written for it, and the settings
+  // screen has to say so. The declaration lives on the spec, so a second palette that
+  // arrives with one mode needs no edit here.
+  test("is the mode the palette did not publish", () => {
+    expect(isDerivedMode("paper", "dark")).toBeTruthy();
+    expect(isDerivedMode("paper", "light")).toBeFalsy();
+  });
+
+  test("is no mode at all for a palette that publishes both", () => {
+    expect(isDerivedMode("linear", "light")).toBeFalsy();
+    expect(isDerivedMode("linear", "dark")).toBeFalsy();
   });
 });
 

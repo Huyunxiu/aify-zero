@@ -47,6 +47,7 @@ export {
   parseOklch,
 } from "./lch";
 export { linearTheme, paperTheme, SHIPPING_PALETTE, THEMES } from "./themes";
+export { isDerivedMode } from "./themes";
 export {
   isPaletteName,
   PALETTE_CLASS_PREFIX,

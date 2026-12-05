@@ -7,6 +7,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@workspace/ui/components/select";
+import { isDerivedMode } from "@workspace/ui/theme";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -100,13 +101,17 @@ export function AppearanceSettings() {
   }));
 
   /**
-   * Paper publishes a light mode only; the dark one is derived from it. Say so rather
-   * than present the derived colours as the author's.
+   * A palette that publishes one mode has the other written for it. Say so rather than
+   * present the derived colours as the author's.
    */
-  const paletteNote =
-    themeContext.palette === "paper" && themeContext.resolvedTheme === "dark"
-      ? t("settings.appearance.palette.derivedDark")
-      : undefined;
+  const paletteNote = isDerivedMode(
+    themeContext.palette,
+    themeContext.resolvedTheme
+  )
+    ? t("settings.appearance.palette.derivedMode", {
+        palette: t(`settings.appearance.palette.${themeContext.palette}`),
+      })
+    : undefined;
 
   return (
     <div className="mx-auto flex w-2xl flex-col">

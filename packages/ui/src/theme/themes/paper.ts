@@ -4,12 +4,12 @@
  * Unlike `linear`, nothing here is generated from three colours. The author published
  * the surface, the border, the two text weights, the accent and a sixteen-colour
  * terminal palette, so the theme hands those to the ramp and only asks the recipe for
- * the depth. That is the point of splitting the two (ADR-0052): the same steps land on
+ * the depth. That is the point of splitting the two (ADR-0054): the same steps land on
  * the same tokens, and the result looks like Paper rather than like Linear in green.
  *
  * The published spec carries a light mode only. The dark mode below is derived from it —
- * the same hue, the page and the text swapped — and is marked as derived so nobody reads
- * it as the author's intent.
+ * the same hue, the page and the text swapped — and `derivedModes` says so, so nobody
+ * reads it as the author's intent.
  */
 
 import type { Lch } from "../lch";
@@ -53,6 +53,9 @@ export const paperTheme: ThemeSpec = {
   name: "paper",
 
   contrast: 30,
+
+  /** The author published a light mode only; the dark values below are derived. */
+  derivedModes: ["dark"],
 
   /** The published shadow is `0 1px 2px rgba(0,0,0,0.02)`, softer than the reference. */
   shadowIntensity: 0.5,

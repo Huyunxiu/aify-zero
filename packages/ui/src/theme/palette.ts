@@ -80,6 +80,11 @@ export type ThemeSpec = {
   /** 30 leaves the ramps on their authored density. */
   contrast: number;
   /**
+   * Modes this palette does not publish. The values in `modes` for them were derived
+   * here, so the settings screen says so rather than present them as the author's.
+   */
+  derivedModes?: readonly Mode[];
+  /**
    * How heavy the shadow ladder feels. 1 is the reference weight; a palette whose own
    * spec draws a nearly invisible shadow asks for less.
    */
