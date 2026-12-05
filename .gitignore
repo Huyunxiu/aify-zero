@@ -28,6 +28,7 @@ dist-ssr
 
 local.db
 local.db.*
+local.db-*
 
 .workbuddy
 .devtools
