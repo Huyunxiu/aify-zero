@@ -118,7 +118,7 @@ function TabStripTrigger({
       nativeButton={false}
       render={<div />}
       className={cn(
-        "group/tab relative isolate flex h-7 max-w-[200px] shrink-0 cursor-pointer select-none items-center overflow-hidden rounded-sm text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground data-active:bg-accent data-active:text-foreground focus-visible:outline-1 focus-visible:outline-ring",
+        "group/tab relative isolate flex h-7 max-w-[200px] shrink-0 cursor-pointer select-none items-center overflow-hidden rounded-sm text-xs font-medium text-muted-foreground transition-colors hover:surface-wash hover:text-foreground data-active:surface-wash data-active:text-foreground focus-visible:outline-1 focus-visible:outline-ring",
         className
       )}
       {...props}

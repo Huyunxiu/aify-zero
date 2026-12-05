@@ -242,14 +242,14 @@ export const AgentActivityApproval = ({
         )}
       >
         <div
-          className={cn("font-medium text-sm text-accent-foreground p-3", {
+          className={cn("font-medium text-sm text-foreground p-3", {
             "pb-0": description,
           })}
         >
           {title || "Do you want proceed?"}
         </div>
         {description && (
-          <div className="mt-1.5 text-sm leading-relaxed text-ink-2 p-3 pt-0">
+          <div className="mt-1.5 text-sm leading-relaxed text-muted-foreground p-3 pt-0">
             <div className="whitespace-pre">{description}</div>
           </div>
         )}

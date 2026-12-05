@@ -209,6 +209,20 @@
   --radius: 0.625rem;
 }
 
+/* The fill that a hover, a focus, a highlight or a selected row takes.
+   It is a wash of the text colour, not a ramp step, because the same state is drawn on
+   different surfaces: the page, a raised card, a popup. A wash moves away from whichever
+   one is underneath — it darkens a light surface and lightens a dark one — so one value
+   holds everywhere. A ramp step cannot: in dark, `--muted`, `--accent` and `--secondary`
+   all take the step `--popover` already has, so a hover drawn on a popup showed nothing,
+   and `--accent-foreground` made the highlighted row read dimmer than its neighbours.
+   Six per cent is the value that lands near the `--muted` step it replaces in light — the
+   page hover goes from 3.9 to 4.5 L* of separation — while still giving dark a hover it can
+   show: 6.1 L* on a popup, where `--muted` gave 0.0. */
+@utility surface-wash {
+  background-color: color-mix(in oklab, var(--foreground) 6%, transparent);
+}
+
 /* shadcn ships one scroll-fade utility per axis. A table capped in height
    scrolls both ways, so it needs all four edges faded: two masks intersect,
    each driven by its own scroll timeline. */

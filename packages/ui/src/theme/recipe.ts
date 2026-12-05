@@ -87,12 +87,23 @@ export type ShadowTokens = Readonly<Record<ShadowName, string>>;
  * A dark interface lifts a raised surface with light, because there is no room to go
  * darker than the page. A light one lifts with white, because the page already sits
  * near the top.
+ *
+ * A card and a popup are separate rungs, not one rung with two names. `--muted`,
+ * `--secondary` and `--accent` take step 14 in both modes, so a surface they are drawn on
+ * has to sit somewhere else. In dark, a card that took step 14 landed on the same value as
+ * the controls, and a muted chip inside a card or a popup measured no distance from it at
+ * all. The card drops two steps below the controls and the popup rises two steps above, so
+ * every pair of the four is apart. Light has one rung for both, because it has no room
+ * above white and does not need one.
  */
 const SURFACE_STEPS: Readonly<
-  Record<Mode, { sub: RampStep; base: RampStep; raised: RampStep }>
+  Record<
+    Mode,
+    { sub: RampStep; base: RampStep; raised: RampStep; overlay: RampStep }
+  >
 > = {
-  light: { sub: 12, base: 10, raised: 0 },
-  dark: { sub: 9, base: 10, raised: 14 },
+  light: { sub: 12, base: 10, raised: 0, overlay: 0 },
+  dark: { sub: 9, base: 10, raised: 12, overlay: 16 },
 };
 
 /**
@@ -199,9 +210,9 @@ export const buildColorTokens = (palette: Palette, mode: Mode): ColorTokens => {
     background,
     foreground,
 
-    card: neutral(surface.base),
+    card: neutral(surface.raised),
     "card-foreground": neutral(95),
-    popover: neutral(surface.raised),
+    popover: neutral(surface.overlay),
     "popover-foreground": neutral(95),
 
     primary,

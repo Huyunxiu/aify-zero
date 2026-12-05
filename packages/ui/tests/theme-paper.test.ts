@@ -33,7 +33,8 @@ const hex = (color: Lch): string => lchToHex(color);
 describe("the published values", () => {
   test("survive as the surfaces they name", () => {
     expect(hex(light.background)).toBe("#fcfbf9");
-    expect(hex(light.card)).toBe("#fcfbf9");
+    // A card takes the raised rung, which is the top of this palette's own ladder.
+    expect(hex(light.card)).toBe("#ffffff");
     expect(hex(light.sidebar)).toBe("#f5f4f0");
     expect(hex(light.secondary)).toBe("#f5f4f0");
   });

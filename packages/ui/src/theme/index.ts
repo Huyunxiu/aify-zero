@@ -2,55 +2,22 @@
  * The theme pipeline.
  *
  * `linearTheme` is the spec the interface ships with. `buildTheme` turns it into one
- * palette and one set of tokens per mode. The stylesheet is generated from that output
- * by `scripts/generate-theme.ts`; nothing at runtime recomputes a color.
+ * palette and one set of tokens per mode; `renderThemeSheet` turns that into the CSS.
+ * `scripts/generate-theme.ts` writes the result to `theme.generated.css`, so the build
+ * ships resolved values, not a recipe to run.
+ *
+ * The same two functions are what a browser would call to apply a palette nobody built:
+ * `buildTheme` is pure, and `renderThemeSheet` returns text for `CSSStyleSheet`. That is
+ * the seam runtime theming uses -- nothing here recomputes a colour on the way to paint.
  */
 
 import { lchToCss } from "./lch";
-import type { Mode, Palette, ThemeSpec } from "./palette";
-import { buildPalette } from "./palette";
-import { RAMP_STEPS } from "./ramp";
-import type { ColorTokens, ShadowTokens } from "./recipe";
-import { buildColorTokens, buildShadowTokens } from "./recipe";
+import type { Palette } from "./palette";
 
-export type ModeTheme = {
-  colors: ColorTokens;
-  shadows: ShadowTokens;
-};
-
-export type Theme = {
-  spec: ThemeSpec;
-  modes: Readonly<Record<Mode, ModeTheme>>;
-  palettes: Readonly<Record<Mode, Palette>>;
-};
-
-/** Build every token of a theme, for both modes. */
-export const buildTheme = (spec: ThemeSpec): Theme => {
-  const modes = { light: null, dark: null } as unknown as Record<
-    Mode,
-    ModeTheme
-  >;
-  const palettes = { light: null, dark: null } as unknown as Record<
-    Mode,
-    Palette
-  >;
-
-  for (const mode of ["light", "dark"] as const) {
-    const palette = buildPalette(spec, mode);
-    palettes[mode] = palette;
-    modes[mode] = {
-      colors: buildColorTokens(palette, mode),
-      shadows: buildShadowTokens(
-        palette,
-        mode,
-        spec.contrast,
-        spec.shadowIntensity ?? 1
-      ),
-    };
-  }
-
-  return { spec, modes, palettes };
-};
+export { buildTheme } from "./build";
+export type { ModeTheme, Theme } from "./build";
+export { renderThemeFile, renderThemeSheet } from "./sheet";
+export type { SheetOptions } from "./sheet";
 
 /** One ramp step as the stylesheet writes it. */
 export const stepToCss = (
@@ -59,7 +26,7 @@ export const stepToCss = (
   step: number
 ) => lchToCss(palette[name][step as keyof typeof palette.neutral]);
 
-export { RAMP_STEPS };
+export { RAMP_STEPS } from "./ramp";
 export type { ColorTokenName, ShadowName } from "./recipe";
 export { COLOR_TOKEN_NAMES, SHADOW_NAMES } from "./recipe";
 export type { Mode, Palette, ThemeSpec, SemanticName } from "./palette";

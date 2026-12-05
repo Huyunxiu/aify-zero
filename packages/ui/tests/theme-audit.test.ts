@@ -149,6 +149,27 @@ describe("the surfaces", () => {
       expect(border[3]).toBeGreaterThan(0);
     }
   });
+
+  test("keep the controls off every surface they are drawn on", () => {
+    // A control surface is drawn on the page, on a card and inside a popup, so it cannot
+    // share a step with any of them. It did: in dark, `--muted`, `--secondary` and
+    // `--accent` all took the step `--popover` had, and a muted chip inside a popup
+    // measured no distance from it at all.
+    const surfaces = ["background", "card", "popover"] as const;
+    const controls = ["muted", "secondary", "accent"] as const;
+
+    for (const mode of MODES) {
+      const { colors } = theme.modes[mode];
+      for (const control of controls) {
+        for (const surface of surfaces) {
+          expect(
+            Math.abs(colors[control][0] - colors[surface][0]),
+            `${mode}: ${control} and ${surface} take the same step`
+          ).toBeGreaterThan(1);
+        }
+      }
+    }
+  });
 });
 
 describe("reading contrast", () => {

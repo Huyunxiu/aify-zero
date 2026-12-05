@@ -2,8 +2,10 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, test } from "vitest";
 
+import { THEMES } from "../src/theme";
 import { RAMP_STEPS } from "../src/theme/ramp";
 import { COLOR_TOKEN_NAMES, SHADOW_NAMES } from "../src/theme/recipe";
+import { renderThemeFile, renderThemeSheet } from "../src/theme/sheet";
 
 /**
  * The stylesheet generated from the palette is the only authority for colour values.
@@ -95,6 +97,49 @@ describe("the generated stylesheet", () => {
   test("differs between modes, so dark is not light with another name", () => {
     expect(light.get("background")).not.toBe(dark.get("background"));
     expect(light.get("elevation-lg")).not.toBe(dark.get("elevation-lg"));
+  });
+});
+
+const normalize = (css: string): string => css.replaceAll(/\s+/g, "");
+
+describe("the file the build writes", () => {
+  test("is what the renderer produces, so the committed file cannot drift", () => {
+    expect(normalize(generated)).toBe(
+      normalize(renderThemeFile(THEMES, "linear"))
+    );
+  });
+
+  test("gives every theme the registry names a block", () => {
+    for (const name of Object.keys(THEMES)) {
+      const scope = name === "linear" ? ":root" : `.theme-${name}`;
+      expect(generated, `${name} has no block`).toContain(`${scope} {`);
+    }
+  });
+
+  test("keeps the shipping theme first, so a scoped theme can win the tie", () => {
+    // `.theme-x` and `:root` have the same specificity; only source order decides which
+    // one paints, so the scoped block has to come after the shipping block.
+    const shipping = generated.indexOf(":root {");
+    for (const name of Object.keys(THEMES)) {
+      if (name === "linear") {
+        continue;
+      }
+      expect(
+        generated.indexOf(`.theme-${name} {`),
+        `${name} must follow the shipping theme`
+      ).toBeGreaterThan(shipping);
+    }
+  });
+
+  test("scopes a themed palette with a dark rule on the same element", () => {
+    const { paper } = THEMES;
+    if (paper === undefined) {
+      throw new Error("the registry should name paper");
+    }
+    const sheet = renderThemeSheet(paper, { selector: ".theme-paper" });
+    expect(sheet).toContain(".theme-paper {");
+    // Both rules land on the same element, so the dark one wins on specificity alone.
+    expect(sheet).toContain(".theme-paper.dark {");
   });
 });
 
