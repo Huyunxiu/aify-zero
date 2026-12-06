@@ -4,7 +4,6 @@ import {
   DEFAULT_SHORTCUT_OVERRIDES,
   findResolvedConflict,
   formatShortcut,
-  formatShortcutParts,
   normalizeShortcutOverrides,
   recordShortcut,
   resetShortcut,
@@ -39,8 +38,8 @@ const binding = (
   modifiers: ShortcutBinding["modifiers"]
 ): ShortcutBinding => ({ key, modifiers });
 
-describe("平台修饰键", () => {
-  test("⌘N 在 macOS 上新建会话，Ctrl+N 在 Windows 和 Linux 上新建会话", () => {
+describe("Platform modifiers", () => {
+  test("Command+N starts a Session on macOS, and Control+N does on Windows and Linux", () => {
     expect(
       shortcutIdForEvent(
         press("KeyN", { metaKey: true }),
@@ -64,7 +63,7 @@ describe("平台修饰键", () => {
     ).toBeNull();
   });
 
-  test("⌘, 和 Ctrl+, 打开设置", () => {
+  test("Command+, and Control+, open Settings", () => {
     expect(
       shortcutIdForEvent(
         press("Comma", { metaKey: true }),
@@ -81,7 +80,7 @@ describe("平台修饰键", () => {
     ).toBe("open-settings");
   });
 
-  test("macOS 的 ⌃ 与 ⌘ 是不同的修饰键", () => {
+  test("Control and Command are different modifiers on macOS", () => {
     const overrides: ShortcutOverrides = {
       "new-session": binding("KeyN", ["ctrl"]),
     };
@@ -94,7 +93,7 @@ describe("平台修饰键", () => {
     ).toBeNull();
   });
 
-  test("macOS 录的 ⌃ 在 Windows 和 Linux 上是 Ctrl", () => {
+  test("Control recorded on macOS is still Control on Windows and Linux", () => {
     const overrides: ShortcutOverrides = {
       "new-session": binding("KeyN", ["ctrl"]),
     };
@@ -104,7 +103,7 @@ describe("平台修饰键", () => {
     ).toBe("new-session");
   });
 
-  test("输入法正在组字时不触发", () => {
+  test("A key does not act while the input method composes", () => {
     expect(
       shortcutIdForEvent(
         press("KeyN", { isComposing: true, metaKey: true }),
@@ -114,7 +113,7 @@ describe("平台修饰键", () => {
     ).toBeNull();
   });
 
-  test("按住不放产生的重复事件不触发", () => {
+  test("A repeated key does not act", () => {
     expect(
       shortcutIdForEvent(
         press("KeyN", { metaKey: true, repeat: true }),
@@ -125,14 +124,14 @@ describe("平台修饰键", () => {
   });
 });
 
-describe("稀疏覆盖", () => {
-  test("没有覆盖时用内置默认值", () => {
+describe("Sparse overrides", () => {
+  test("No override uses the built-in default", () => {
     expect(resolveShortcut("new-session", {})).toStrictEqual(
       binding("KeyN", ["mod"])
     );
   });
 
-  test("清空的快捷键不再监听", () => {
+  test("A cleared Shortcut no longer listens", () => {
     const overrides: ShortcutOverrides = { "new-session": null };
 
     expect(resolveShortcut("new-session", overrides)).toBeNull();
@@ -141,7 +140,7 @@ describe("稀疏覆盖", () => {
     ).toBeNull();
   });
 
-  test("重置一个快捷键只丢掉这一条自定义", () => {
+  test("A reset drops only its own customization", () => {
     const overrides: ShortcutOverrides = {
       "new-session": binding("KeyK", ["alt"]),
       "open-settings": null,
@@ -155,11 +154,11 @@ describe("稀疏覆盖", () => {
     });
   });
 
-  test("重置没有自定义的快捷键时结果不变", () => {
+  test("A reset of a Shortcut without a customization leaves the map unchanged", () => {
     expect(resetShortcut("new-session", {})).toStrictEqual({});
   });
 
-  test("自定义绑定替换默认值，另一个快捷键保持默认", () => {
+  test("A custom binding replaces its default, and the other Shortcut keeps its own", () => {
     const overrides: ShortcutOverrides = {
       "new-session": binding("KeyK", ["alt", "shift"]),
     };
@@ -180,13 +179,13 @@ describe("稀疏覆盖", () => {
   });
 });
 
-describe("录制", () => {
+describe("Recording", () => {
   const context = {
     id: "new-session",
     overrides: DEFAULT_SHORTCUT_OVERRIDES,
   } as const;
 
-  test("⌘N 录成逻辑修饰键 mod，和平台无关", () => {
+  test("Command+N records the logical modifier mod, whatever the platform", () => {
     expect(
       recordShortcut(press("KeyN", { metaKey: true }), "mac", context)
     ).toStrictEqual({
@@ -195,13 +194,13 @@ describe("录制", () => {
     });
   });
 
-  test("只按修饰键时继续等待", () => {
+  test("A modifier key alone keeps waiting", () => {
     expect(
       recordShortcut(press("MetaLeft", { metaKey: true }), "mac", context)
     ).toStrictEqual({ status: "pending" });
   });
 
-  test("没有 Mod、Alt 或 Ctrl 的组合被拒绝", () => {
+  test("A combination without Mod, Alt, or Ctrl is refused", () => {
     expect(recordShortcut(press("KeyN"), "mac", context)).toStrictEqual({
       problem: "modifier-required",
       status: "rejected",
@@ -211,7 +210,7 @@ describe("录制", () => {
     ).toStrictEqual({ problem: "modifier-required", status: "rejected" });
   });
 
-  test("⌘ 和 ⌃ 不能同时使用", () => {
+  test("Command and Control cannot be used together", () => {
     expect(
       recordShortcut(
         press("KeyN", { ctrlKey: true, metaKey: true }),
@@ -221,7 +220,7 @@ describe("录制", () => {
     ).toStrictEqual({ problem: "mod-and-ctrl", status: "rejected" });
   });
 
-  test("系统、编辑器和侧边栏的组合是保留的", () => {
+  test("The system, editor, and sidebar combinations are reserved", () => {
     for (const [code, options] of [
       ["KeyC", { metaKey: true }],
       ["KeyV", { metaKey: true }],
@@ -242,19 +241,19 @@ describe("录制", () => {
     }
   });
 
-  test("Windows 和 Linux 上会变成 Ctrl+C 的 ⌃C 也是保留的", () => {
+  test("Control+C, which is Control+C on Windows and Linux, is reserved too", () => {
     expect(
       recordShortcut(press("KeyC", { ctrlKey: true }), "mac", context)
     ).toStrictEqual({ problem: "reserved", status: "rejected" });
   });
 
-  test("不能使用的键被拒绝", () => {
+  test("A key that cannot hold a Shortcut is refused", () => {
     expect(
       recordShortcut(press("ArrowUp", { metaKey: true }), "mac", context)
     ).toStrictEqual({ problem: "unsupported-key", status: "rejected" });
   });
 
-  test("与另一个快捷键冲突时说出是哪一个", () => {
+  test("A conflict names the other Shortcut", () => {
     expect(
       recordShortcut(press("KeyN", { ctrlKey: true }), "mac", {
         id: "open-settings",
@@ -267,7 +266,17 @@ describe("录制", () => {
     });
   });
 
-  test("重新录制同一个快捷键不算冲突", () => {
+  test("A composing key keeps waiting", () => {
+    expect(
+      recordShortcut(
+        press("KeyN", { isComposing: true, metaKey: true }),
+        "mac",
+        context
+      )
+    ).toStrictEqual({ status: "pending" });
+  });
+
+  test("Recording the same Shortcut again is not a conflict", () => {
     expect(
       recordShortcut(press("KeyK", { metaKey: true }), "mac", {
         id: "new-session",
@@ -280,14 +289,14 @@ describe("录制", () => {
   });
 });
 
-describe("冲突", () => {
-  test("不同平台的换算后相同就是冲突", () => {
+describe("Conflicts", () => {
+  test("A platform translation that lands on the same keys is a conflict", () => {
     expect(
       shortcutsConflict(binding("KeyN", ["mod"]), binding("KeyN", ["ctrl"]))
     ).toBeTruthy();
   });
 
-  test("不同键或不同修饰键不是冲突", () => {
+  test("A different key or modifier is not a conflict", () => {
     expect(
       shortcutsConflict(binding("KeyN", ["mod"]), binding("KeyN", ["alt"]))
     ).toBeFalsy();
@@ -296,7 +305,7 @@ describe("冲突", () => {
     ).toBeFalsy();
   });
 
-  test("两个快捷键都落到同一个键时指出这一对", () => {
+  test("Two Shortcuts on one key report the pair", () => {
     const overrides: ShortcutOverrides = {
       "new-session": binding("KeyJ", ["mod"]),
       "open-settings": binding("KeyJ", ["mod"]),
@@ -312,13 +321,13 @@ describe("冲突", () => {
   });
 });
 
-describe("归一化", () => {
-  test("不是对象时得到空覆盖", () => {
+describe("Normalization", () => {
+  test("A value that is not an object gives empty overrides", () => {
     expect(normalizeShortcutOverrides()).toStrictEqual({});
     expect(normalizeShortcutOverrides("nope")).toStrictEqual({});
   });
 
-  test("丢掉未知的快捷键 id", () => {
+  test("An unknown Shortcut id is dropped", () => {
     expect(
       normalizeShortcutOverrides({
         "unknown-action": binding("KeyN", ["mod"]),
@@ -326,7 +335,7 @@ describe("归一化", () => {
     ).toStrictEqual({});
   });
 
-  test("丢掉形状错误的条目，保留可用的条目", () => {
+  test("A malformed entry is dropped, and a usable one is kept", () => {
     expect(
       normalizeShortcutOverrides({
         "new-session": { key: 7, modifiers: ["mod"] },
@@ -335,19 +344,19 @@ describe("归一化", () => {
     ).toStrictEqual({ "open-settings": binding("KeyK", ["alt"]) });
   });
 
-  test("丢掉保留的组合", () => {
+  test("A reserved combination is dropped", () => {
     expect(
       normalizeShortcutOverrides({ "new-session": binding("KeyC", ["mod"]) })
     ).toStrictEqual({});
   });
 
-  test("清空的条目保留为 null", () => {
+  test("A cleared entry stays null", () => {
     expect(normalizeShortcutOverrides({ "new-session": null })).toStrictEqual({
       "new-session": null,
     });
   });
 
-  test("冲突时先留下的赢，后一条退回默认值", () => {
+  test("A conflict keeps the first entry, and the later one falls back", () => {
     expect(
       normalizeShortcutOverrides({
         "new-session": binding("KeyJ", ["mod"]),
@@ -356,7 +365,13 @@ describe("归一化", () => {
     ).toStrictEqual({ "new-session": binding("KeyJ", ["mod"]) });
   });
 
-  test("修饰键按固定顺序存放，读法幂等", () => {
+  test("A binding that presses the default keys is not stored", () => {
+    expect(
+      normalizeShortcutOverrides({ "new-session": binding("KeyN", ["mod"]) })
+    ).toStrictEqual({});
+  });
+
+  test("Modifiers are stored in canonical order, and a read is idempotent", () => {
     const normalized = normalizeShortcutOverrides({
       "new-session": { key: "KeyK", modifiers: ["shift", "alt", "mod"] },
     });
@@ -368,35 +383,30 @@ describe("归一化", () => {
   });
 });
 
-describe("显示", () => {
-  test("macOS 用符号，Windows 和 Linux 用文字", () => {
-    expect(formatShortcutParts(binding("KeyN", ["mod"]), "mac")).toStrictEqual([
-      "⌘",
-      "N",
-    ]);
-    expect(
-      formatShortcutParts(binding("KeyN", ["mod"]), "other")
-    ).toStrictEqual(["Ctrl", "N"]);
+describe("Display", () => {
+  test("macOS uses symbols, and Windows and Linux use words", () => {
+    expect(formatShortcut(binding("KeyN", ["mod"]), "mac")).toBe("⌘ N");
+    expect(formatShortcut(binding("KeyN", ["mod"]), "other")).toBe("Ctrl N");
   });
 
-  test("逗号键显示成逗号", () => {
+  test("The comma key shows a comma", () => {
     expect(formatShortcut(binding("Comma", ["mod"]), "mac")).toBe("⌘ ,");
     expect(formatShortcut(binding("Comma", ["mod"]), "other")).toBe("Ctrl ,");
   });
 
-  test("多个修饰键按平台顺序排列", () => {
+  test("Several modifiers follow the platform order", () => {
     expect(
-      formatShortcutParts(binding("KeyK", ["alt", "shift", "mod"]), "mac")
-    ).toStrictEqual(["⌥", "⇧", "⌘", "K"]);
+      formatShortcut(binding("KeyK", ["alt", "shift", "mod"]), "mac")
+    ).toBe("⌥ ⇧ ⌘ K");
   });
 });
 
-describe("存储形状", () => {
-  test("默认值通过校验", () => {
+describe("Stored shape", () => {
+  test("The default value passes the check", () => {
     expect(shortcutOverridesSchema.parse({})).toStrictEqual({});
   });
 
-  test("未知 id、保留组合和冲突的写入被拒绝", () => {
+  test("An unknown id, a reserved combination, and a conflict are refused on write", () => {
     expect(
       shortcutOverridesSchema.safeParse({
         "unknown-action": binding("KeyN", ["mod"]),

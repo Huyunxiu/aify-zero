@@ -31,21 +31,19 @@ export const SHORTCUT_IDS = ["new-session", "open-settings"] as const;
 export type ShortcutId = (typeof SHORTCUT_IDS)[number];
 
 export type ShortcutDefinition = {
-  readonly id: ShortcutId;
   readonly defaultBinding: ShortcutBinding;
 };
 
-/** The built-in binding of every Shortcut. A saved record overrides one of these. */
-export const SHORTCUTS: readonly ShortcutDefinition[] = [
-  {
-    id: "new-session",
-    defaultBinding: { key: "KeyN", modifiers: ["mod"] },
-  },
-  {
-    id: "open-settings",
-    defaultBinding: { key: "Comma", modifiers: ["mod"] },
-  },
-];
+/**
+ * The built-in binding of every Shortcut, keyed by its id.
+ *
+ * `SHORTCUT_IDS` is the one list of ids: it gives the order, the type, and the
+ * stored shape. A new Shortcut is one entry here.
+ */
+export const SHORTCUTS: Readonly<Record<ShortcutId, ShortcutDefinition>> = {
+  "new-session": { defaultBinding: { key: "KeyN", modifiers: ["mod"] } },
+  "open-settings": { defaultBinding: { key: "Comma", modifiers: ["mod"] } },
+};
 
 /**
  * Saved Shortcut customizations.
@@ -279,7 +277,7 @@ function eventModifiers(
  * Two combinations with the same signature press the same keys, so the second
  * cannot be recorded without taking the first one away.
  */
-export function shortcutSignature(
+function shortcutSignature(
   binding: ShortcutBinding,
   platform: ShortcutPlatform
 ): string {
@@ -337,7 +335,7 @@ export function shortcutBindingProblem(
 }
 
 function definitionOf(id: ShortcutId): ShortcutDefinition {
-  const definition = SHORTCUTS.find((entry) => entry.id === id);
+  const definition = SHORTCUTS[id];
   if (definition === undefined) {
     throw new Error(`Unknown Shortcut: ${id}`);
   }
@@ -369,10 +367,10 @@ export function resetShortcut(
   overrides: ShortcutOverrides
 ): ShortcutOverrides {
   const next: ShortcutOverrides = {};
-  for (const definition of SHORTCUTS) {
-    const binding = overrides[definition.id];
-    if (definition.id !== id && binding !== undefined) {
-      next[definition.id] = binding;
+  for (const other of SHORTCUT_IDS) {
+    const binding = overrides[other];
+    if (other !== id && binding !== undefined) {
+      next[other] = binding;
     }
   }
   return next;
@@ -383,13 +381,22 @@ export function resolveShortcuts(
   overrides: ShortcutOverrides
 ): { readonly binding: ShortcutBinding; readonly id: ShortcutId }[] {
   const resolved: { binding: ShortcutBinding; id: ShortcutId }[] = [];
-  for (const definition of SHORTCUTS) {
-    const binding = resolveShortcut(definition.id, overrides);
+  for (const id of SHORTCUT_IDS) {
+    const binding = resolveShortcut(id, overrides);
     if (binding !== null) {
-      resolved.push({ binding, id: definition.id });
+      resolved.push({ binding, id });
     }
   }
   return resolved;
+}
+
+/** Whether two bindings press the same keys. */
+function sameShortcutBinding(a: ShortcutBinding, b: ShortcutBinding): boolean {
+  return (
+    a.key === b.key &&
+    a.modifiers.length === b.modifiers.length &&
+    a.modifiers.every((modifier) => b.modifiers.includes(modifier))
+  );
 }
 
 /** The first pair of acting Shortcuts that want the same keys, if any. */
@@ -420,13 +427,13 @@ export function findShortcutConflict(
   binding: ShortcutBinding,
   overrides: ShortcutOverrides
 ): ShortcutId | null {
-  for (const definition of SHORTCUTS) {
-    if (definition.id === id) {
+  for (const other of SHORTCUT_IDS) {
+    if (other === id) {
       continue;
     }
-    const other = resolveShortcut(definition.id, overrides);
-    if (other !== null && shortcutsConflict(binding, other)) {
-      return definition.id;
+    const otherBinding = resolveShortcut(other, overrides);
+    if (otherBinding !== null && shortcutsConflict(binding, otherBinding)) {
+      return other;
     }
   }
   return null;
@@ -450,8 +457,8 @@ export function shortcutIdForEvent(
     return null;
   }
   const pressed = effectiveModifiers(eventModifiers(event, platform), platform);
-  for (const definition of SHORTCUTS) {
-    const binding = resolveShortcut(definition.id, overrides);
+  for (const id of SHORTCUT_IDS) {
+    const binding = resolveShortcut(id, overrides);
     if (binding === null || binding.key !== event.code) {
       continue;
     }
@@ -460,7 +467,7 @@ export function shortcutIdForEvent(
       wanted.size === pressed.size &&
       [...wanted].every((modifier) => pressed.has(modifier))
     ) {
-      return definition.id;
+      return id;
     }
   }
   return null;
@@ -477,7 +484,11 @@ export function recordShortcut(
   platform: ShortcutPlatform,
   context: { readonly id: ShortcutId; readonly overrides: ShortcutOverrides }
 ): ShortcutRecording {
-  if (isShortcutModifierKeyCode(event.code) || event.code === "Unknown") {
+  if (
+    event.isComposing === true ||
+    isShortcutModifierKeyCode(event.code) ||
+    event.code === "Unknown"
+  ) {
     return { status: "pending" };
   }
   if (!isShortcutKeyCode(event.code)) {
@@ -504,7 +515,7 @@ export function recordShortcut(
 }
 
 /** The parts a badge draws, in the order the platform writes them. */
-export function formatShortcutParts(
+function formatShortcutParts(
   binding: ShortcutBinding,
   platform: ShortcutPlatform
 ): string[] {
@@ -566,39 +577,42 @@ export function normalizeShortcutOverrides(input?: unknown): ShortcutOverrides {
   }
 
   const valid: ShortcutOverrides = {};
-  for (const definition of SHORTCUTS) {
-    if (!Object.hasOwn(input, definition.id)) {
+  for (const id of SHORTCUT_IDS) {
+    if (!Object.hasOwn(input, id)) {
       continue;
     }
-    const raw = input[definition.id];
+    const raw = input[id];
     if (raw === null) {
-      valid[definition.id] = null;
+      valid[id] = null;
       continue;
     }
     const binding = parseShortcutBinding(raw);
     if (binding === null || shortcutBindingProblem(binding) !== null) {
       continue;
     }
-    valid[definition.id] = binding;
+    // A binding that presses the default keys is not a customization. Dropping
+    // it keeps the stored map sparse, and the screen then has nothing to reset.
+    if (sameShortcutBinding(binding, definitionOf(id).defaultBinding)) {
+      continue;
+    }
+    valid[id] = binding;
   }
 
   const kept: ShortcutOverrides = {};
-  for (const definition of SHORTCUTS) {
-    if (!Object.hasOwn(valid, definition.id)) {
+  for (const id of SHORTCUT_IDS) {
+    if (!Object.hasOwn(valid, id)) {
       continue;
     }
-    if (
-      findResolvedConflict({ ...kept, [definition.id]: valid[definition.id] })
-    ) {
+    if (findResolvedConflict({ ...kept, [id]: valid[id] })) {
       continue;
     }
-    kept[definition.id] = valid[definition.id];
+    kept[id] = valid[id];
   }
   return kept;
 }
 
 const PROBLEM_MESSAGES: Readonly<Record<ShortcutProblem, string>> = {
-  conflict: "This key combination belongs to another Shortcut.",
+  conflict: "This key combination is used by another Shortcut.",
   "mod-and-ctrl": "A Shortcut cannot use Mod and Ctrl together.",
   "modifier-required": "A Shortcut needs Mod, Alt, or Ctrl.",
   reserved: "This key combination is reserved.",
@@ -634,7 +648,7 @@ export const shortcutOverridesSchema = z
     if (conflict !== null) {
       context.addIssue({
         code: "custom",
-        message: `${PROBLEM_MESSAGES.conflict} It is used by ${conflict.second}.`,
+        message: PROBLEM_MESSAGES.conflict,
       });
     }
   });
