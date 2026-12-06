@@ -11,6 +11,7 @@ import type {
 import type { InstructionsSection } from "./extensions/types";
 import type { SteeringSignal } from "./inbox/steering";
 import type { JobRegistry } from "./jobs/registry";
+import type { DelegatableBot } from "./subagent/delegation";
 import type { SessionTimers } from "./timers/types";
 import type { AgentToolSet } from "./types";
 
@@ -59,6 +60,19 @@ export type AgentContextOptions = AgentStateOptions & {
   botId?: string;
   /** Persistent workspace directory of the owning Bot. */
   botWorkspaceDir?: string;
+  /**
+   * The Bot's own instructions, when it has custom ones.
+   *
+   * A built-in Subagent reads them after its own instructions, so a helper that
+   * a specialized Bot starts follows the rules of the Bot that started it.
+   */
+  botInstructions?: string;
+  /**
+   * The custom Bots this session may start as Delegated Bots.
+   *
+   * A Delegated Bot child carries none: nested delegation is impossible.
+   */
+  delegatableBots?: readonly DelegatableBot[];
   /**
    * The instructions sections registered at assembly. A subagent inherits them,
    * so the main session and the child read the same set.
@@ -112,6 +126,8 @@ export class AgentContext extends AgentState {
   projectId?: string;
   botId?: string;
   botWorkspaceDir?: string;
+  botInstructions?: string;
+  delegatableBots: readonly DelegatableBot[];
   instructionsSections: readonly InstructionsSection[];
   compaction?: ResolvedCompactionPolicy;
   compactionOverrides?: CompactionPolicyOverrides;
@@ -142,6 +158,8 @@ export class AgentContext extends AgentState {
     this.projectId = options.projectId;
     this.botId = options.botId;
     this.botWorkspaceDir = options.botWorkspaceDir;
+    this.botInstructions = options.botInstructions;
+    this.delegatableBots = options.delegatableBots ?? [];
     this.instructionsSections = options.instructionsSections ?? [];
     this.compaction = options.compaction;
     this.compactionOverrides = options.compactionOverrides;

@@ -57,6 +57,11 @@ import {
 } from "../storage/recovery";
 import type { RecoveryOutcome } from "../storage/recovery";
 import { subagentHostOf } from "../subagent/create";
+import type {
+  DelegatedAgentInput,
+  SubagentHostRequest,
+  SubagentHostResolution,
+} from "../subagent/delegation";
 import { SubagentSupervisor } from "../subagent/supervisor";
 import type { ContinuationHost } from "../subagent/supervisor";
 import { toBackgroundTimerItem } from "../timers/types";
@@ -137,6 +142,19 @@ export type AgentRunnerOptions = {
   subagentTimeoutMs?: number;
   /** Clock for measuring subagent run age; defaults to Date.now. */
   now?: () => number;
+  /**
+   * Resolve a custom Bot into everything a Delegated Bot run needs.
+   *
+   * The composition root supplies it: only the host can read Bot rows, resolve
+   * directories, and acquire a child sandbox. Without it no Delegated Bot starts.
+   */
+  resolveSubagentHost?: (
+    request: SubagentHostRequest
+  ) => Promise<SubagentHostResolution>;
+  /** Read a Bot's display name and avatar for Activity rows and notices. */
+  resolveDelegatedBotLabel?: (
+    botId: string
+  ) => Promise<{ name: string; avatarPath: string | null } | null>;
 };
 
 /** Outcome of starting a batch of inbox items. */
@@ -224,6 +242,15 @@ export class AgentRunner {
       store: this.#store,
       registry: this.#events,
       notices: this.#notices,
+      steering: (sessionId) => this.steeringSignal(sessionId),
+      ...(options.resolveSubagentHost === undefined
+        ? {}
+        : { resolveSubagentHost: options.resolveSubagentHost }),
+      createDelegatedAgent: async (input: DelegatedAgentInput) =>
+        await this.#buildDelegatedAgent(input),
+      ...(options.resolveDelegatedBotLabel === undefined
+        ? {}
+        : { resolveDelegatedBotLabel: options.resolveDelegatedBotLabel }),
       ...(options.subagentLimit === undefined
         ? {}
         : { limit: options.subagentLimit }),
@@ -235,6 +262,7 @@ export class AgentRunner {
       // latest configuration, so a child turn picks up a removed MCP server.
       resolveContinuationHost: async (input) =>
         await this.#resolveContinuationHost(input),
+      ...(options.jobs === undefined ? {} : { jobs: options.jobs }),
       warn: (message, error) => {
         this.#logger.warn(message, error);
       },
@@ -1222,6 +1250,30 @@ export class AgentRunner {
         reason: "running",
       });
     }
+  }
+
+  /**
+   * Build one Delegated Bot run through the single composition root.
+   *
+   * The supervisor gathers the child's facts and never imports this root: the
+   * root imports the built-in extensions, and the delegation tools sit behind
+   * them, so that import would close a cycle.
+   */
+  async #buildDelegatedAgent(input: DelegatedAgentInput): Promise<Agent> {
+    return await createSessionAgent({
+      ...input.host,
+      sessionId: input.sessionId,
+      name: input.name,
+      role: "subagent",
+      store: input.store,
+      session: new AgentSession({ turns: input.turns }),
+      model: input.model,
+      approvalPolicy: input.approvalPolicy,
+      isCurrentRun: input.isCurrentRun,
+      ...(input.jobs === undefined ? {} : { jobs: input.jobs }),
+      ...(input.steering === undefined ? {} : { steering: input.steering }),
+      ...(input.notices === undefined ? {} : { notices: input.notices }),
+    });
   }
 
   /** Resolve host facts and assemble a session agent with runner-owned internals. */

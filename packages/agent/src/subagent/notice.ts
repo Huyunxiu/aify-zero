@@ -30,7 +30,14 @@ export function settledStatus(status: string, report: string): string {
 }
 
 export function composeSubagentNotice(settlement: SubagentSettlement): string {
-  const head = `subagent ${settlement.name} (${settlement.subagentType}) settled: ${settlement.status}`;
+  // A Delegated Bot is named as one: the parent must know whether a built-in
+  // role or a specialist Bot answered, because the two are followed up the same
+  // way but trusted differently.
+  const role =
+    settlement.delegateBot === undefined
+      ? settlement.subagentType
+      : `delegated Bot ${settlement.delegateBot.name}`;
+  const head = `subagent ${settlement.name} (${role}) settled: ${settlement.status}`;
   const report = settlement.report.trim();
   const dropped = droppedLine(settlement.dropped);
 

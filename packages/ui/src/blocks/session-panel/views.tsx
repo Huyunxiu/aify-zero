@@ -80,7 +80,16 @@ function tabLabel(tab: PanelTab, t: TFunction): string {
   }
 
   if (tab.view === "subagent") {
-    return tab.subagent?.title ?? t(TAB_LABEL_KEYS.subagent);
+    const title = tab.subagent?.title;
+    const bot = tab.subagent?.delegateBot;
+
+    // A Delegated Bot is named in its own tab: the record is the Bot's work,
+    // and the description alone does not say who did it.
+    if (bot !== undefined) {
+      return title === undefined ? bot.name : `${bot.name} · ${title}`;
+    }
+
+    return title ?? t(TAB_LABEL_KEYS.subagent);
   }
 
   if (tab.view !== "files") {

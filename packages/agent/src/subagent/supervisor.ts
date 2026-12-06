@@ -2,6 +2,7 @@ import type {
   AgentTurn,
   BackgroundSubagentItem,
   SessionStatus,
+  SubagentDelegateBot,
 } from "@workspace/agent-client";
 import { USER_MESSAGE_INBOX_KIND } from "@workspace/agent-client";
 import { getErrorMessage } from "@workspace/shared/errors";
@@ -21,6 +22,8 @@ import type {
 import { retainAgentLease } from "../extensions/lifecycle";
 import { resolveDeliverAt } from "../inbox/delivery";
 import type { NoticeWriter } from "../inbox/notice-writer";
+import type { SteeringSignal } from "../inbox/steering";
+import type { JobRegistry } from "../jobs/registry";
 import type { RunHandle, SessionEventRegistry } from "../session-events";
 import type { AgentStore } from "../storage";
 import type { SessionEndStatus, SessionRecord } from "../storage/types";
@@ -36,6 +39,12 @@ import {
 import type { SubagentHost } from "./create";
 import { DEFAULT_SUBAGENT_TYPE, getSubagentDefinition } from "./definitions";
 import type { SubagentDefinition } from "./definitions";
+import { DELEGATED_BOT_SUBAGENT_TYPE } from "./delegation";
+import type {
+  DelegatedAgentBuilder,
+  SubagentHostRequest,
+  SubagentHostResolution,
+} from "./delegation";
 import { normalizeSubagentName } from "./names";
 import { settledStatus, subagentNoticeRequest } from "./notice";
 
@@ -66,6 +75,25 @@ export interface SubagentSupervisorOptions {
     parentSessionId: string;
     childSessionId: string;
   }) => Promise<ContinuationHost | undefined>;
+   * Resolve a custom Bot into everything a Delegated Bot run needs.
+   *
+   * The agent package cannot read Bot rows or acquire sandboxes, so the host
+   * supplies this. Without it no Delegated Bot can start; the built-in
+   * Subagents keep working.
+   */
+  resolveSubagentHost?: (
+    request: SubagentHostRequest
+  ) => Promise<SubagentHostResolution>;
+  /** Build a Delegated Bot through the single composition root. */
+  createDelegatedAgent?: DelegatedAgentBuilder;
+  /** Read a Bot's display name and avatar; absent leaves the row unnamed. */
+  resolveDelegatedBotLabel?: (
+    botId: string
+  ) => Promise<{ name: string; avatarPath: string | null } | null>;
+  /** Process-wide job registry, so a Delegated Bot's job tools work. */
+  jobs?: JobRegistry;
+  /** The steering signal a Delegated Bot's waits listen to. */
+  steering?: (sessionId: string) => SteeringSignal;
 }
 
 /** A host a continuation run uses, and the hold that keeps it alive. */
@@ -102,16 +130,33 @@ export class SubagentNotFoundError extends Error {
   }
 }
 
+/**
+ * The caller named a custom Bot that this session may not start any more.
+ *
+ * A Bot is revoked when a person removes it from the policy or deletes it. A
+ * finished transcript keeps its rows; only the next message is refused.
+ */
+export class SubagentUnavailableError extends Error {
+  constructor(botId: string) {
+    super(
+      `The custom Bot "${botId}" is not available to this session: it was deleted, or the Bot's delegation policy no longer allows it.`
+    );
+    this.name = "SubagentUnavailableError";
+  }
+}
+
 /** The definition a child was started as; a row written before types reads as general. */
 const definitionOf = (child: SessionRecord): SubagentDefinition =>
   getSubagentDefinition(subagentTypeOf(child.metadata)) ??
   getSubagentDefinition(DEFAULT_SUBAGENT_TYPE)!;
 
-/** The three things every decision about one child needs. */
+/** What every decision about one child needs. */
 type ChildRun = {
   sessionId: string;
   name: string | null;
   definition: SubagentDefinition;
+  /** The custom Bot it runs as; null for a built-in Subagent. */
+  delegateBotId: string | null;
 };
 
 /**
@@ -132,6 +177,18 @@ export class SubagentSupervisor {
   readonly #resolveContinuationHost:
     | SubagentSupervisorOptions["resolveContinuationHost"]
     | undefined;
+  readonly #resolveSubagentHost:
+    | ((request: SubagentHostRequest) => Promise<SubagentHostResolution>)
+    | undefined;
+  readonly #createDelegatedAgent: DelegatedAgentBuilder | undefined;
+  readonly #resolveDelegatedBotLabel:
+    | ((botId: string) => Promise<{
+        name: string;
+        avatarPath: string | null;
+      } | null>)
+    | undefined;
+  readonly #jobs: JobRegistry | undefined;
+  readonly #steering: ((sessionId: string) => SteeringSignal) | undefined;
 
   /** When each live child run started, so `list-agents` can report its age. */
   readonly #started = new Map<string, number>();
@@ -195,6 +252,11 @@ export class SubagentSupervisor {
       ((message, error) => {
         logger.warn(message, error);
       });
+    this.#resolveSubagentHost = options.resolveSubagentHost;
+    this.#createDelegatedAgent = options.createDelegatedAgent;
+    this.#resolveDelegatedBotLabel = options.resolveDelegatedBotLabel;
+    this.#jobs = options.jobs;
+    this.#steering = options.steering;
   }
 
   /**
@@ -211,6 +273,13 @@ export class SubagentSupervisor {
         request: SubagentCreateRequest
       ): Promise<SubagentCreated> =>
         await this.#withLock(parentSessionId, async () => {
+          const definition =
+            request.definition ?? getSubagentDefinition(DEFAULT_SUBAGENT_TYPE)!;
+          const delegateBotId = request.botId ?? null;
+          if (delegateBotId !== null) {
+            this.#assertDelegatable(agent, delegateBotId);
+          }
+
           const existing = await this.#store.findSessionByParentToolCall({
             parentSessionId,
             toolCallId: request.toolCallId,
@@ -230,56 +299,75 @@ export class SubagentSupervisor {
               description: request.description,
               prompt: request.prompt,
               botId: agent.context.botId,
+              delegateBotId,
               projectId: agent.context.projectId,
               approvalPolicy: agent.approvalPolicy,
-              subagentType: request.definition.name,
+              subagentType:
+                delegateBotId === null
+                  ? definition.name
+                  : DELEGATED_BOT_SUBAGENT_TYPE,
             }
           );
+          const delegateBot =
+            delegateBotId === null
+              ? undefined
+              : await this.#delegateBotOf(delegateBotId);
 
           if (replaysRunningChild) {
             const row = await this.#store.getSessionById(sessionId);
             if (row !== null) {
               await this.#hold(agent, {
                 child: row,
-                definition: request.definition,
+                definition,
                 text: request.prompt,
                 dedupeKey: `create:${request.toolCallId}`,
               });
             }
 
-            return { name, sessionId };
+            return {
+              name,
+              sessionId,
+              ...(delegateBot === undefined ? {} : { delegateBot }),
+            };
           }
 
           await this.#runChild(agent, {
-            child: {
-              sessionId,
-              name,
-              definition: request.definition,
-            },
+            child: { sessionId, name, definition, delegateBotId },
             turns,
           });
 
-          return { name, sessionId };
+          return {
+            name,
+            sessionId,
+            ...(delegateBot === undefined ? {} : { delegateBot }),
+          };
         }),
 
       list: async (): Promise<SubagentListResult> => {
         const rows = await this.#childrenOf(parentSessionId);
         const named = rows.filter((child) => child.subagentName !== null);
 
-        const subagents = named.map((child): SubagentSummary => {
-          const { status, runningSince } = this.#activityStatus(child);
+        const subagents = await Promise.all(
+          named.map(async (child): Promise<SubagentSummary> => {
+            const { status, runningSince } = this.#activityStatus(child);
+            const delegateBot =
+              child.delegateBotId === null
+                ? undefined
+                : await this.#delegateBotOf(child.delegateBotId);
 
-          return {
-            name: child.subagentName!,
-            sessionId: child.id,
-            kind: "subagent",
-            subagentType: subagentTypeOf(child.metadata),
-            status,
-            ...(runningSince !== undefined
-              ? { runningMs: Math.max(0, this.#now() - runningSince) }
-              : {}),
-          };
-        });
+            return {
+              name: child.subagentName!,
+              sessionId: child.id,
+              kind: "subagent",
+              subagentType: subagentTypeOf(child.metadata),
+              status,
+              ...(runningSince !== undefined
+                ? { runningMs: Math.max(0, this.#now() - runningSince) }
+                : {}),
+              ...(delegateBot === undefined ? {} : { delegateBot }),
+            };
+          })
+        );
 
         return {
           running: subagents.filter((child) => child.status === "running")
@@ -300,6 +388,11 @@ export class SubagentSupervisor {
       }): Promise<SubagentHandoff> => {
         const child = await this.#resolveByName(parentSessionId, name);
         const definition = definitionOf(child);
+        // A finished transcript keeps its rows when its Bot is deleted or
+        // revoked; the next sentence to it is what the policy refuses.
+        if (child.delegateBotId !== null) {
+          this.#assertDelegatable(agent, child.delegateBotId);
+        }
 
         return await this.#withLock(parentSessionId, async () => {
           const live = this.#liveRun(child.id) !== undefined;
@@ -319,6 +412,7 @@ export class SubagentSupervisor {
               sessionId: child.id,
               name: child.subagentName,
               definition,
+              delegateBotId: child.delegateBotId,
             },
           });
 
@@ -347,11 +441,12 @@ export class SubagentSupervisor {
                 parentSessionId,
                 sessionId: latest.id,
                 name: latest.subagentName ?? latest.id,
-                subagentType: definitionOf(latest).name,
+                subagentType: subagentTypeOf(latest.metadata),
                 status: "canceled",
                 report: "",
                 dropped,
                 runKey: latest.activeStreamId,
+                ...(await this.#settlementOf(latest.delegateBotId)),
               })
             );
           }
@@ -372,9 +467,11 @@ export class SubagentSupervisor {
     parentSessionId: string
   ): Promise<BackgroundSubagentItem[]> {
     const rows = await this.#childrenOf(parentSessionId);
-    const items = rows
-      .filter((child) => child.deletedAt === null)
-      .map((child) => this.#toActivityItem(child));
+    const items = await Promise.all(
+      rows
+        .filter((child) => child.deletedAt === null)
+        .map((child) => this.#toActivityItem(child))
+    );
 
     return items.toSorted((left, right) => {
       const leftActive = isActiveSubagentStatus(left.status) ? 0 : 1;
@@ -586,11 +683,33 @@ export class SubagentSupervisor {
           status: settledStatus(status, report),
           report,
           dropped: 0,
+          ...(await this.#settlementOf(row.delegateBotId)),
         }),
         payload: parent.lastPayload,
       });
     }
   }
+
+  // Read the parent's approval pattern at child start time because the
+  // composition root registers it after `Agent` constructs `subagents`.
+  #hostOf(agent: Agent): SubagentHost {
+    return {
+      context: agent.context,
+      tools: agent.tools,
+      toolExposure: agent.toolExposure,
+      toolRoute: agent.toolRoute,
+      resolveModel: agent.resolveModel,
+      sessionId: agent.sessionId,
+      toolApprovalPattern: agent.toolApprovalPattern,
+      compaction: agent.extensions.capability(Capabilities.compaction),
+      approvalPolicy: agent.approvalPolicy,
+      ...(agent.context.botInstructions === undefined
+        ? {}
+        : { botInstructions: agent.context.botInstructions }),
+      delegatableBots: agent.context.delegatableBots,
+    };
+  }
+
   async #childrenOf(parentSessionId: string): Promise<SessionRecord[]> {
     const rows = await this.#store.listChildSessions(parentSessionId);
     return rows.filter((child) => child.kind === "subagent");
@@ -736,6 +855,7 @@ export class SubagentSupervisor {
               report,
               dropped,
               runKey: childAgent.session.turns.at(-1)?.id,
+            ...(await this.#settlementOf(child.delegateBotId)),
             })
           );
         }
@@ -823,7 +943,7 @@ export class SubagentSupervisor {
       continuation?: ContinuationHost;
     }
   ): Promise<void> {
-    const { sessionId, name, definition } = input.child;
+    const { sessionId, name, definition, delegateBotId } = input.child;
     const base = input.turns ?? (await this.#baseTurns(sessionId));
     const items = await this.#store.listInboxItems(sessionId);
     const claims = items.map((item) => ({
@@ -847,18 +967,27 @@ export class SubagentSupervisor {
       });
     const host = continuation?.host ?? subagentHostOf(parentAgent);
 
+    const isCurrentRun = (streamId: string): boolean => {
+      const live = this.#registry.liveRun(sessionId);
+      return live === undefined || live.streamId === streamId;
+    };
+
     let childAgent: Agent;
     try {
-      childAgent = buildSubagent(host, {
-        definition,
-        sessionId,
-        turns: base,
-        store: this.#store,
-        isCurrentRun: (streamId) => {
-          const live = this.#registry.liveRun(sessionId);
-          return live === undefined || live.streamId === streamId;
-        },
-      });
+      childAgent =
+        delegateBotId === null
+          ? buildSubagent(host, {
+              definition,
+              sessionId,
+              turns: base,
+              store: this.#store,
+              isCurrentRun,
+            })
+          : await this.#buildDelegatedBot(parentAgent, {
+              child: input.child,
+              turns: base,
+              isCurrentRun,
+            });
     } catch (error) {
       await releaseLease();
       throw error;
@@ -952,6 +1081,102 @@ export class SubagentSupervisor {
     }
   }
 
+  /**
+   * Build the runnable Agent of one Delegated Bot child.
+   *
+   * It assembles through the same composition root as a main session, in the
+   * `subagent` role: the target Bot's instructions, model, skills, MCP servers,
+   * tool groups, environment, and workspace, under the parent's safety floors.
+   */
+  async #buildDelegatedBot(
+    parentAgent: Agent,
+    input: {
+      child: ChildRun;
+      turns: AgentTurn<AgentToolSet>[];
+      isCurrentRun: (streamId: string) => boolean;
+    }
+  ): Promise<Agent> {
+    const { child, turns } = input;
+    if (
+      this.#resolveSubagentHost === undefined ||
+      this.#createDelegatedAgent === undefined ||
+      child.delegateBotId === null
+    ) {
+      throw new SubagentUnavailableError(
+        child.delegateBotId ?? child.sessionId
+      );
+    }
+
+    const parent = parentAgent.context;
+    const resolution = await this.#resolveSubagentHost({
+      childSessionId: child.sessionId,
+      botId: child.delegateBotId,
+      fallbackModel: parent.model,
+      ...(parent.modelEffort === undefined
+        ? {}
+        : { fallbackEffort: parent.modelEffort }),
+      ...(parent.botId === undefined ? {} : { parentBotId: parent.botId }),
+      ...(parent.projectId === undefined
+        ? {}
+        : { projectId: parent.projectId }),
+      parentApprovalPolicy: parentAgent.approvalPolicy,
+    });
+
+    return await this.#createDelegatedAgent({
+      host: resolution.host,
+      model: resolution.model,
+      approvalPolicy: resolution.approvalPolicy,
+      sessionId: child.sessionId,
+      name: `delegated-bot:${child.name ?? child.sessionId}`,
+      turns,
+      store: this.#store,
+      isCurrentRun: input.isCurrentRun,
+      ...(this.#jobs === undefined ? {} : { jobs: this.#jobs }),
+      ...(this.#steering === undefined
+        ? {}
+        : { steering: this.#steering(child.sessionId) }),
+      ...(this.#notices === undefined ? {} : { notices: this.#notices }),
+    });
+  }
+
+  /** The Bot a Delegated Bot row ran, in the shape one activity row shows. */
+  async #delegateBotOf(
+    botId: string
+  ): Promise<SubagentDelegateBot | undefined> {
+    const label = await this.#resolveDelegatedBotLabel?.(botId);
+    if (label === null || label === undefined) {
+      return undefined;
+    }
+
+    return { id: botId, name: label.name, avatarPath: label.avatarPath };
+  }
+
+  /**
+   * The Bot field a row or a notice carries, or nothing for a built-in helper.
+   *
+   * One helper, because a delegated row names its Bot in nine places and each
+   * one must fall back to the id when the Bot is gone.
+   */
+  async #settlementOf(
+    delegateBotId: string | null
+  ): Promise<{ delegateBot?: { id: string; name: string } }> {
+    if (delegateBotId === null) {
+      return {};
+    }
+
+    const bot = await this.#delegateBotOf(delegateBotId);
+    return {
+      delegateBot: { id: delegateBotId, name: bot?.name ?? delegateBotId },
+    };
+  }
+
+  /** Refuse a Bot that this session's policy does not allow. */
+  #assertDelegatable(agent: Agent, botId: string): void {
+    if (!agent.context.delegatableBots.some((bot) => bot.id === botId)) {
+      throw new SubagentUnavailableError(botId);
+    }
+  }
+
   #clearStaleStream(sessionId: string, streamId: string): Promise<number> {
     return this.#store.clearActiveStream(sessionId, streamId, "canceled", {
       recordActivity: false,
@@ -1004,8 +1229,13 @@ export class SubagentSupervisor {
     };
   }
 
-  #toActivityItem(child: SessionRecord): BackgroundSubagentItem {
+  async #toActivityItem(child: SessionRecord): Promise<BackgroundSubagentItem> {
     const { status, runningSince } = this.#activityStatus(child);
+    const delegateBot =
+      child.delegateBotId === null
+        ? undefined
+        : await this.#delegateBotOf(child.delegateBotId);
+
     return {
       sessionId: child.id,
       name: child.subagentName ?? child.id,
@@ -1015,14 +1245,18 @@ export class SubagentSupervisor {
       createdAt: child.createdAt.getTime(),
       updatedAt: child.updatedAt.getTime(),
       ...(runningSince === undefined ? {} : { runningSince }),
+      ...(delegateBot === undefined ? {} : { delegateBot }),
     };
   }
 
-  #broadcastActivity(parentSessionId: string, child: SessionRecord): void {
+  async #broadcastActivity(
+    parentSessionId: string,
+    child: SessionRecord
+  ): Promise<void> {
     this.#registry.broadcastActivity(parentSessionId, {
       kind: "subagent",
       action: "upsert",
-      item: this.#toActivityItem(child),
+      item: await this.#toActivityItem(child),
     });
   }
 
@@ -1032,7 +1266,7 @@ export class SubagentSupervisor {
   ): Promise<void> {
     const row = await this.#store.getSessionById(childSessionId);
     if (row !== null && row.deletedAt === null) {
-      this.#broadcastActivity(parentSessionId, row);
+      await this.#broadcastActivity(parentSessionId, row);
     }
   }
 }

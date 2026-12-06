@@ -24,7 +24,11 @@ const capability = (overrides: Partial<Subagents> = {}): Subagents => ({
 });
 
 const createTool = (subagents: Subagents) =>
-  createCreateSubagentTool({ subagents, definitions: SUBAGENT_DEFINITIONS });
+  createCreateSubagentTool({
+    subagents,
+    definitions: SUBAGENT_DEFINITIONS,
+    delegatableBots: [],
+  });
 
 /** What every one of these tools answers with. */
 type Answer = {

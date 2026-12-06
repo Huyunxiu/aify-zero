@@ -11,7 +11,7 @@ import type {
 } from "@workspace/agent-client";
 
 import type { TurnStepsState } from "../lib/session-client";
-import { subagentSessionIdOf } from "../lib/subagent-call";
+import { delegateBotOf, subagentSessionIdOf } from "../lib/subagent-call";
 import type { StepPart } from "./steps/types";
 import type { StepRow } from "./tool-step";
 
@@ -40,6 +40,12 @@ export type SurfacedSubagentItem = {
   readonly subagentSessionId: string;
   readonly title: string;
   readonly subagentType?: string;
+  /** The custom Bot that ran it, when the call started one. */
+  readonly delegateBot?: {
+    id: string;
+    name: string;
+    avatarPath: string | null;
+  };
 };
 
 const isNonEmptyTextPart = (
@@ -193,13 +199,16 @@ export function extractSurfacedSubagents(
         continue;
       }
       seen.add(subagentSessionId);
+      const delegateBot = delegateBotOf(part);
       surfaced.push({
         part,
         step,
         subagentSessionId,
-        title:
-          part.input?.description ?? part.input?.subagent_type ?? "Subagent",
-        subagentType: part.input?.subagent_type,
+        title: part.input?.description ?? part.input?.bot_id ?? "Subagent",
+        ...(part.input?.subagent_type === undefined
+          ? {}
+          : { subagentType: part.input.subagent_type }),
+        ...(delegateBot === undefined ? {} : { delegateBot }),
       });
     }
   }

@@ -1,0 +1,251 @@
+import { mkdirSync } from "node:fs";
+
+import {
+  classifyTool,
+  ContextExtension,
+  createMcpToolApprovalPattern,
+  mcpApprovalClass,
+  McpExtension,
+  SkillExtension,
+  strictestApprovalPolicy,
+  timeZoneOrHost,
+} from "@workspace/agent";
+import type {
+  ApprovalClassResolver,
+  McpManager,
+  SessionHostConfig,
+  SessionModel,
+  SubagentHostRequest,
+  SubagentHostResolution,
+} from "@workspace/agent";
+import type { BotSandboxConfig } from "@workspace/agent-client";
+
+import type { DataPaths } from "../config";
+import { resolveEffectiveMcpServers } from "../mcp/effective";
+import type { BotRepository } from "../routers/bot/bot.repository";
+import {
+  resolveBotForRun,
+  resolveBotWorkspaceDir,
+} from "../routers/bot/bot.service";
+import type { SettingsService } from "../routers/settings/settings.service";
+import type { SandboxRegistry } from "../sandbox/registry";
+import { createBotContextSource, createBotSkillSource } from "./directories";
+import type { SessionDirectoryResolver } from "./directories";
+import { acceptedEffort } from "./host";
+import {
+  createModelTargetResolver,
+  modelContextWindows,
+} from "./model-targets";
+
+/** The adapter names the registry knows, from the most to the least isolated. */
+const ADAPTER_RANK = {
+  host: 0,
+  isolated: 1,
+  "apple-container": 2,
+} as const;
+
+type EffectiveAdapter = keyof typeof ADAPTER_RANK;
+
+const ADAPTER_ENV = "AIFY_SANDBOX_ADAPTER";
+const DEFAULT_ADAPTER = "host";
+
+/**
+ * The adapter a Bot runs under once `inherit` is resolved.
+ *
+ * The registry resolves `inherit` the same way; this is the read-only twin that
+ * lets the clamp compare two Bots without acquiring anything.
+ */
+function effectiveAdapter(
+  sandbox: BotSandboxConfig,
+  env: NodeJS.ProcessEnv
+): EffectiveAdapter {
+  const name =
+    sandbox.adapter === "inherit"
+      ? (env[ADAPTER_ENV] ?? DEFAULT_ADAPTER).trim() || DEFAULT_ADAPTER
+      : sandbox.adapter;
+
+  return name === "apple-container" || name === "isolated" ? name : "host";
+}
+
+/**
+ * The stricter of two isolation levels, with the target Bot's container facts.
+ *
+ * Delegating can keep the parent's isolation or tighten it, never loosen it.
+ */
+export function clampSandbox(
+  parent: BotSandboxConfig,
+  target: BotSandboxConfig,
+  env: NodeJS.ProcessEnv
+): BotSandboxConfig {
+  const parentAdapter = effectiveAdapter(parent, env);
+  const targetAdapter = effectiveAdapter(target, env);
+  const adapter =
+    ADAPTER_RANK[parentAdapter] >= ADAPTER_RANK[targetAdapter]
+      ? parentAdapter
+      : targetAdapter;
+
+  return {
+    adapter,
+    // The image only matters for a container, and the target Bot brought it.
+    ...(adapter === "apple-container" && target.image !== undefined
+      ? { image: target.image }
+      : {}),
+    isolateHome: target.isolateHome,
+  };
+}
+
+export interface SubagentHostResolverDeps {
+  readonly bots: BotRepository;
+  readonly settings: Pick<
+    SettingsService,
+    "findConfiguredModel" | "getUserSettings"
+  >;
+  readonly resolveDirectories: SessionDirectoryResolver;
+  readonly sandboxes: Pick<SandboxRegistry, "acquire">;
+  readonly mcpManager: McpManager;
+  readonly paths: Pick<DataPaths, "getSessionDir" | "getBotWorkspaceDir">;
+  readonly env: NodeJS.ProcessEnv;
+}
+
+/**
+ * Create the resolver that assembles one Delegated Bot run.
+ *
+ * It answers the same facts the main-session resolver answers, for a different
+ * Bot: directories, model, sandbox, MCP servers, skills, context files, and the
+ * approval classes those servers carry. Two facts come from the parent instead
+ * of the target: the Project that becomes the primary directory, and the safety
+ * floors the child must not go under.
+ */
+export function createSubagentHostResolver(deps: SubagentHostResolverDeps) {
+  return async (
+    request: SubagentHostRequest
+  ): Promise<SubagentHostResolution> => {
+    const target = await resolveBotForRun(deps.bots, request.botId);
+    const parentBot =
+      request.parentBotId === undefined
+        ? undefined
+        : await resolveBotForRun(deps.bots, request.parentBotId);
+
+    const projectId = request.projectId ?? target.defaultProjectId ?? undefined;
+    const dirs = await deps.resolveDirectories({
+      botId: target.id,
+      ...(projectId === undefined ? {} : { projectId }),
+    });
+
+    const sessionDir = deps.paths.getSessionDir(request.childSessionId);
+    mkdirSync(sessionDir, { recursive: true });
+
+    const modelRef = target.defaultModel ?? request.fallbackModel;
+    const configured = await deps.settings.findConfiguredModel(modelRef);
+    if (!configured) {
+      throw new Error(
+        `model is not configured: ${modelRef.providerId}/${modelRef.modelId}`
+      );
+    }
+
+    const settings = await deps.settings.getUserSettings();
+    const requestedEffort = target.defaultEffort ?? request.fallbackEffort;
+    const effort = acceptedEffort(configured, requestedEffort);
+    const model: SessionModel = {
+      ref: configured.ref,
+      ...(effort === undefined ? {} : { effort }),
+    };
+
+    const sandboxConfig = clampSandbox(
+      parentBot?.sandbox ?? { adapter: "inherit", isolateHome: false },
+      target.sandbox,
+      deps.env
+    );
+    const sandbox = await deps.sandboxes.acquire({
+      sessionId: request.childSessionId,
+      projectDirs: dirs.projectDirs,
+      sessionDir,
+      sandbox: sandboxConfig,
+      readOnlyDirs: [dirs.botSkillsDir],
+      env: target.env,
+      ...(dirs.botIsolatedHomeDir === undefined
+        ? {}
+        : { homeDir: dirs.botIsolatedHomeDir }),
+    });
+
+    const effectiveMcpServers = resolveEffectiveMcpServers(
+      target.mcp,
+      {
+        env: target.env,
+        workspaceDir: resolveBotWorkspaceDir(target, deps.paths),
+      },
+      settings.mcpServers
+    );
+    const effectiveMcpServerIds = new Set(
+      effectiveMcpServers.map((server) => server.id)
+    );
+    const compactionOverrides = target.compaction
+      ? { ...settings.compaction, ...target.compaction }
+      : settings.compaction;
+
+    const host: SessionHostConfig = {
+      model,
+      resolveModel: createModelTargetResolver(settings),
+      projectDirs: dirs.projectDirs,
+      sessionDir,
+      ...(dirs.hasProject && projectId !== undefined ? { projectId } : {}),
+      // The owning Bot stays the parent's one: the transcript belongs to that
+      // Bot (ADR 0032), and `delegate_bot_id` names the specialist.
+      ...(request.parentBotId === undefined
+        ? {}
+        : { botId: request.parentBotId }),
+      botWorkspaceDir: dirs.botWorkspaceDir,
+      enabledToolGroups: target.toolGroups,
+      compactionOverrides,
+      modelContextWindows: modelContextWindows(settings),
+      timeZone: timeZoneOrHost(settings.timeZone),
+      sandbox,
+      toolApprovalPattern: createMcpToolApprovalPattern(
+        deps.mcpManager,
+        effectiveMcpServerIds
+      ),
+      resolveApprovalClass: resolveApprovalClass(
+        deps.mcpManager,
+        effectiveMcpServerIds
+      ),
+      ...(target.instructions?.trim()
+        ? { instructions: target.instructions }
+        : {}),
+      extensions: [
+        new McpExtension({
+          id: "mcp",
+          manager: deps.mcpManager,
+          servers: effectiveMcpServers,
+        }),
+        new SkillExtension({
+          id: "filesystem-skills",
+          sources: [createBotSkillSource(dirs)],
+        }),
+        new ContextExtension({
+          id: "filesystem-context",
+          sources: [createBotContextSource(dirs)],
+        }),
+      ],
+    };
+
+    return {
+      host,
+      model,
+      approvalPolicy: strictestApprovalPolicy(
+        request.parentApprovalPolicy,
+        target.defaultApprovalPolicy
+      ),
+      botName: target.name,
+      botAvatarPath: target.avatarPath,
+    };
+  };
+}
+
+function resolveApprovalClass(
+  mcpManager: McpManager,
+  serverIds: ReadonlySet<string>
+): ApprovalClassResolver {
+  return (request) =>
+    mcpApprovalClass(mcpManager, request.toolName, serverIds) ??
+    classifyTool(request.toolName);
+}

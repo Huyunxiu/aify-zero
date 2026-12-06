@@ -1,0 +1,413 @@
+import { startFakeProvider } from "@workspace/agent/testing";
+import type { FakeProvider, Scenario } from "@workspace/agent/testing";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+
+import type { AppRouterClient } from "../src/routers/index";
+import type { SQLiteStore } from "../src/storage/sqlite-store";
+import { createTestServer } from "./helpers";
+import type { TestServer } from "./helpers";
+
+let server: TestServer;
+let client: AppRouterClient;
+let store: SQLiteStore;
+
+const PARENT_MODEL = { providerId: "test-provider", modelId: "parent-model" };
+const SPECIALIST_MODEL = {
+  providerId: "test-provider",
+  modelId: "specialist-model",
+};
+
+const TARGET_RULES = "You are the documentation specialist.";
+
+/** Every provider this file started; the runs behind them stop at teardown. */
+const providers: FakeProvider[] = [];
+
+/** Wait until the fake provider saw a request whose body holds `text`. */
+async function waitForRequest(
+  provider: FakeProvider,
+  text: string,
+  timeoutMs = 10_000
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (
+      provider.requests.some((request) =>
+        JSON.stringify(request.body ?? {}).includes(text)
+      )
+    ) {
+      return;
+    }
+    await new Promise((resolve) => {
+      setTimeout(resolve, 25);
+    });
+  }
+  throw new Error(`the provider never received a request with "${text}"`);
+}
+
+/** The JSON body of the first request that held `text`. */
+function bodyWith(
+  provider: FakeProvider,
+  text: string
+): Record<string, unknown> {
+  const request = provider.requests.find((candidate) =>
+    JSON.stringify(candidate.body ?? {}).includes(text)
+  );
+  if (request === undefined) {
+    throw new Error(`no request held "${text}"`);
+  }
+  return request.body as Record<string, unknown>;
+}
+
+/** The names of the tools one chat completion request declared. */
+function toolNames(body: Record<string, unknown>): string[] {
+  const { tools } = body;
+  if (!Array.isArray(tools)) {
+    return [];
+  }
+  return tools.map((entry) => {
+    const tool = entry as { function?: { name?: string } };
+    return tool.function?.name ?? "";
+  });
+}
+
+/** The system prompt of one chat completion request. */
+function systemPrompt(body: Record<string, unknown>): string {
+  const { messages } = body;
+  if (!Array.isArray(messages)) {
+    return "";
+  }
+  return messages
+    .filter((message) => (message as { role?: string }).role === "system")
+    .map((message) => {
+      const { content } = message as { content?: unknown };
+      return typeof content === "string" ? content : "";
+    })
+    .join("\n");
+}
+
+/** Start a provider and point the test model configuration at it. */
+async function useProvider(scenario: Scenario): Promise<FakeProvider> {
+  const provider = await startFakeProvider({ scenario });
+  providers.push(provider);
+  await client.setting.update({
+    providers: [
+      {
+        id: PARENT_MODEL.providerId,
+        name: "Test",
+        protocol: "openai-chat",
+        baseURL: provider.baseURL,
+        apiKey: "test",
+        active: true,
+        models: [
+          { id: PARENT_MODEL.modelId, name: "Parent", active: true },
+          { id: SPECIALIST_MODEL.modelId, name: "Specialist", active: true },
+        ],
+      },
+    ],
+  });
+  return provider;
+}
+
+/** The user turn a session starts from. */
+function greeting(text: string) {
+  const now = Date.now();
+  return {
+    id: `t-${now}`,
+    type: "user" as const,
+    createdAt: now,
+    status: "done" as const,
+    content: [
+      {
+        id: `st-${now}`,
+        type: "user" as const,
+        createdAt: now,
+        status: "done" as const,
+        content: [{ type: "text" as const, text, createdAt: now }],
+      },
+    ],
+  };
+}
+
+describe("Bot delegation CRUD", () => {
+  beforeAll(async () => {
+    server = await createTestServer("aify-bot-delegation-");
+    vi.stubEnv("HOME", server.dir);
+    ({ client } = server);
+    ({ store } = server.runtime);
+  });
+
+  afterAll(async () => {
+    vi.unstubAllEnvs();
+    await server.close();
+    await Promise.all(
+      providers.map(async (provider) => await provider.close())
+    );
+  });
+
+  test("a new Bot delegates to nothing and a write drops its own id", async () => {
+    const { bot } = await client.bot.create({ name: "Parent Bot" });
+    const { bot: target } = await client.bot.create({ name: "Target Bot" });
+    const { bot: updated } = await client.bot.update({
+      botId: bot.id,
+      delegation: { mode: "selected", botIds: [bot.id, target.id] },
+    });
+
+    expect(bot.delegation).toStrictEqual({ mode: "none", botIds: [] });
+    expect(updated.delegation).toStrictEqual({
+      mode: "selected",
+      botIds: [target.id],
+    });
+  });
+});
+
+describe("a delegated Bot run", () => {
+  let parentBotId: string;
+  let targetBotId: string;
+  let targetBotName: string;
+  let runProvider: FakeProvider;
+
+  beforeAll(async () => {
+    server = await createTestServer("aify-bot-delegation-run-");
+    vi.stubEnv("HOME", server.dir);
+    ({ client } = server);
+    ({ store } = server.runtime);
+
+    const { bot: parent } = await client.bot.create({
+      name: "Coordinator",
+      instructions: "You coordinate the documentation work.",
+      defaultModel: PARENT_MODEL,
+    });
+    const { bot: target } = await client.bot.create({
+      name: "Specialist",
+      description: "Answers documentation questions",
+      instructions: TARGET_RULES,
+      defaultModel: SPECIALIST_MODEL,
+    });
+    parentBotId = parent.id;
+    targetBotId = target.id;
+    targetBotName = target.name;
+    await client.bot.update({
+      botId: parent.id,
+      delegation: { mode: "selected", botIds: [target.id] },
+    });
+
+    runProvider = await useProvider({
+      name: "bot-delegation",
+      rules: [
+        { when: { stream: false }, answer: "Title" },
+        {
+          when: { stream: true, bodyContains: "### Delegatable Bots" },
+          toolCall: {
+            name: "create-subagent",
+            args: {
+              bot_id: target.id,
+              description: "Ask the specialist",
+              prompt: "Which file holds the answer?",
+            },
+          },
+        },
+        {
+          when: { stream: true, bodyContains: TARGET_RULES },
+          answer: "The answer is in README.md.",
+        },
+        { when: { stream: true }, answer: "Delegated." },
+        { when: { stream: true }, answer: "Delegated." },
+      ],
+    });
+
+    await client.session.createSession({
+      sessionId: "s-delegation-parent",
+      botId: parent.id,
+      model: PARENT_MODEL,
+      turns: [greeting("Ask the specialist.")],
+    });
+
+    await waitForRequest(runProvider, TARGET_RULES);
+  });
+
+  afterAll(async () => {
+    vi.unstubAllEnvs();
+    await server.close();
+    await Promise.all(
+      providers.map(async (provider) => await provider.close())
+    );
+  });
+
+  test("the parent's catalog names the Bot it may start", () => {
+    const parentBody = bodyWith(runProvider, "### Delegatable Bots");
+    const prompt = systemPrompt(parentBody);
+
+    expect(prompt).toContain(targetBotName);
+    expect(prompt).toContain(targetBotId);
+    expect(toolNames(parentBody)).toContain("create-subagent");
+  });
+
+  test("the child runs the target Bot's prompt and model", () => {
+    const childBody = bodyWith(runProvider, TARGET_RULES);
+    const prompt = systemPrompt(childBody);
+
+    expect(childBody.model).toBe(SPECIALIST_MODEL.modelId);
+    expect(prompt).toContain("You are a subagent launched by a parent agent");
+    expect(prompt).toContain(TARGET_RULES);
+  });
+
+  test("the child cannot delegate or ask the user", () => {
+    const names = toolNames(bodyWith(runProvider, TARGET_RULES));
+
+    expect(names).not.toContain("create-subagent");
+    expect(names).not.toContain("send-message");
+    expect(names).not.toContain("questionnaire");
+    expect(names).not.toContain("stop-agent");
+  });
+
+  test("the child session belongs to the parent's Bot and names its target", async () => {
+    const child = await store.findSessionByParentToolCall({
+      parentSessionId: "s-delegation-parent",
+      toolCallId: "call_fake_1",
+    });
+
+    expect(child?.kind).toBe("subagent");
+    expect(child?.botId).toBe(parentBotId);
+    expect(child?.delegateBotId).toBe(targetBotId);
+    expect(child?.projectId).toBeNull();
+  });
+
+  test("the parent's activity row names the Bot that did the work", async () => {
+    const activities =
+      await server.runtime.agentRunner.listBackgroundActivities(
+        "s-delegation-parent"
+      );
+
+    expect(activities.subagents).toHaveLength(1);
+    expect(activities.subagents[0]?.delegateBot).toStrictEqual({
+      id: targetBotId,
+      name: targetBotName,
+      avatarPath: null,
+    });
+  });
+});
+
+describe("a built-in Subagent under a custom Bot", () => {
+  beforeAll(async () => {
+    server = await createTestServer("aify-bot-delegation-builtin-");
+    vi.stubEnv("HOME", server.dir);
+    ({ client } = server);
+    ({ store } = server.runtime);
+  });
+
+  afterAll(async () => {
+    vi.unstubAllEnvs();
+    await server.close();
+    await Promise.all(
+      providers.map(async (provider) => await provider.close())
+    );
+  });
+
+  test("inherits the parent Bot's instructions", async () => {
+    const { bot: parent } = await client.bot.create({
+      name: "Rule Keeper",
+      instructions: "Always cite a file path.",
+      defaultModel: PARENT_MODEL,
+    });
+
+    const provider = await useProvider({
+      name: "builtin-subagent-inheritance",
+      rules: [
+        { when: { stream: false }, answer: "Title" },
+        {
+          when: { stream: true, bodyContains: "## Available Subagents" },
+          toolCall: {
+            name: "create-subagent",
+            args: {
+              subagent_type: "explore",
+              description: "Find the entry point",
+              prompt: "Where does the server start?",
+            },
+          },
+        },
+        {
+          when: {
+            stream: true,
+            bodyContains: "You are the exploration subagent",
+          },
+          answer: "In src/index.ts.",
+        },
+        { when: { stream: true }, answer: "Found it." },
+        { when: { stream: true }, answer: "Found it." },
+      ],
+    });
+
+    await client.session.createSession({
+      sessionId: "s-builtin-parent",
+      botId: parent.id,
+      model: PARENT_MODEL,
+      turns: [greeting("Find the entry point.")],
+    });
+
+    await waitForRequest(provider, "You are the exploration subagent");
+    const childBody = bodyWith(provider, "You are the exploration subagent");
+    expect(systemPrompt(childBody)).toContain("Always cite a file path.");
+  });
+});
+
+describe("deleting a Bot that a Delegated Bot ran", () => {
+  beforeAll(async () => {
+    server = await createTestServer("aify-bot-delegation-delete-");
+    vi.stubEnv("HOME", server.dir);
+    ({ client } = server);
+    ({ store } = server.runtime);
+  });
+
+  afterAll(async () => {
+    vi.unstubAllEnvs();
+    await server.close();
+    await Promise.all(
+      providers.map(async (provider) => await provider.close())
+    );
+  });
+
+  test("stops on a running child and keeps a settled one", async () => {
+    const { bot: parent } = await client.bot.create({
+      name: "Owner Bot",
+      defaultModel: PARENT_MODEL,
+    });
+    const { bot: target } = await client.bot.create({ name: "Retiring Bot" });
+
+    await store.saveSession({
+      id: "s-owned",
+      title: "owned",
+      botId: parent.id,
+      metadata: {},
+    });
+    await store.saveSession({
+      id: "s-delegated-child",
+      title: "delegated",
+      botId: parent.id,
+      delegateBotId: target.id,
+      kind: "subagent",
+      parentSessionId: "s-owned",
+      parentToolCallId: "call-1",
+      subagentName: "AGENT-1",
+      metadata: { subagentType: "bot" },
+    });
+    await store.setActiveStream("s-delegated-child", "stream-1", {
+      recordActivity: false,
+    });
+
+    await expect(client.bot.delete({ botId: target.id })).rejects.toMatchObject(
+      { code: "BOT_BUSY" }
+    );
+
+    await store.clearActiveStream("s-delegated-child", "stream-1", "done", {
+      recordActivity: false,
+    });
+
+    const deleted = await client.bot.delete({ botId: target.id });
+    expect(deleted.deleted).toBeTruthy();
+
+    // The parent's history keeps the child row and the name of the deleted Bot.
+    const child = await store.getSessionById("s-delegated-child");
+    expect(child?.delegateBotId).toBe(target.id);
+    expect(child?.deletedAt).toBeNull();
+  });
+});

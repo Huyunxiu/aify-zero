@@ -22,6 +22,7 @@ const session = (overrides: Partial<SessionRecord> = {}): SessionRecord => ({
   title: "test",
   metadata: {},
   botId: "default",
+  delegateBotId: null,
   projectId: null,
   kind: "main",
   activeHeadId: "a1",

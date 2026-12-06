@@ -64,7 +64,7 @@ import {
 } from "../lib/session-orpc-transport";
 import { buildSessionOutline } from "../lib/session-outline";
 import type { SessionOutlineSection } from "../lib/session-outline";
-import { findSubagentTitle } from "../lib/subagent-call";
+import { findSubagentIdentity } from "../lib/subagent-call";
 import { cn } from "../lib/utils";
 import { ApprovalPolicySelect } from "./approval-policy-select";
 import { ActivityDock } from "./background-activity/activity-dock";
@@ -427,11 +427,11 @@ export function Session({
   // session, so naming the tab costs no request. It is only a name: the choice
   // stands without it, because the address holds the choice and the record may
   // arrive after it.
-  const namedSubagentTitle = React.useMemo(
+  const namedSubagentIdentity = React.useMemo(
     () =>
       namedSubagentSessionId === undefined
         ? undefined
-        : findSubagentTitle(turns, namedSubagentSessionId),
+        : findSubagentIdentity(turns, namedSubagentSessionId),
     [namedSubagentSessionId, turns]
   );
 
@@ -441,11 +441,14 @@ export function Session({
         ? undefined
         : {
             sessionId: namedSubagentSessionId,
-            ...(namedSubagentTitle === undefined
+            ...(namedSubagentIdentity?.title === undefined
               ? {}
-              : { title: namedSubagentTitle }),
+              : { title: namedSubagentIdentity.title }),
+            ...(namedSubagentIdentity?.delegateBot === undefined
+              ? {}
+              : { delegateBot: namedSubagentIdentity.delegateBot }),
           },
-    [namedSubagentSessionId, namedSubagentTitle]
+    [namedSubagentSessionId, namedSubagentIdentity]
   );
 
   // A selection the panel cannot show is a dead one: the address names a

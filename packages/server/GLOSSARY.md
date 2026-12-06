@@ -21,6 +21,12 @@ The private directory of one Bot under the data root (`~/.aify-zero/bots/<botId>
 file-based resources of that Bot.
 _Avoid_: 系统目录, 配置目录, 操作系统目录
 
+**Bot Delegation (Bot 委派)**:
+The policy of one Bot that names which other custom Bots its sessions may start as Delegated Bots:
+`none`, `all`, or `selected` Bot ids. It defaults to `none`, it never names the Bot itself, and the
+Assistant reads the allowed Bots in its Subagent catalog.
+_Avoid_: Bot 授权、跨 Bot 权限、子代理白名单
+
 **Bot Workspace (Bot 工作目录)**:
 The persistent cross-session working directory of one Bot, located by default at
 `<botHome>/workspace`. It is the default `cwd` when no project is attached, and an extra read/write

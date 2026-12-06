@@ -9,7 +9,6 @@
 import type {
   AgentToolSet,
   AgentTurn,
-  BotSummary,
   SessionStatus,
   TurnSummary,
 } from "@workspace/agent-client";
@@ -45,6 +44,7 @@ import { AssistantMessage } from "../assistant-message";
 import type { ToolApprovalAnswer } from "../chain-of-turn";
 import { CompactionMessage } from "../compaction-message";
 import { Message, MessageContent, MessageResponse } from "../message";
+import type { BotFace } from "../message-avatar";
 import type { QuestionnairePlacement } from "../questionnaire";
 import { SESSION_COLUMN } from "../session-column";
 import { UserMessage } from "../user-message";
@@ -77,7 +77,7 @@ export type TranscriptProps = {
   readonly onLoadOlderTurns?: () => void;
   readonly onLoadTurnSteps?: (turnId: string) => void;
   /** The Bot that owns the session; its face stands beside every answer. */
-  readonly bot?: BotSummary | null;
+  readonly bot?: BotFace | null;
   /** The failure that ended the last run, if any. */
   readonly error?: unknown;
   /** What to say when no turn has landed yet. */
@@ -308,7 +308,7 @@ type TurnProps = {
   readonly subagentStatuses?: Readonly<Record<string, SessionStatus>>;
   readonly turnStepState?: TurnStepsState;
   readonly onLoadTurnSteps?: (turnId: string) => void;
-  readonly bot?: BotSummary | null;
+  readonly bot?: BotFace | null;
   readonly onRespondToolApproval?: TranscriptProps["onRespondToolApproval"];
   readonly onFork?: (turnId: string) => void;
   readonly questionnairePlacement?: QuestionnairePlacement;

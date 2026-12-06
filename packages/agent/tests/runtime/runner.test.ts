@@ -74,6 +74,7 @@ const session = (
   title: "",
   metadata: {},
   botId: "default",
+  delegateBotId: null,
   projectId: "p1",
   kind: "main",
   activeHeadId: null,

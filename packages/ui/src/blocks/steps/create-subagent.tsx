@@ -13,6 +13,7 @@ import type { AgentStepStatus } from "../../blocks/chain-of-turn";
 import { useSubagentAddress } from "../../hooks/use-subagent-address";
 import { subagentSessionIdOf } from "../../lib/subagent-call";
 import { cn } from "../../lib/utils";
+import { BotAvatar } from "../bot-avatar";
 import { SessionStatus } from "../session-status";
 import { ToolPanels } from "../tool-panels";
 import { MarkdownBody } from "./markdown-body";
@@ -42,6 +43,12 @@ export type SurfacedSubagentCardProps = {
   readonly subagentSessionId: string;
   readonly title: string;
   readonly subagentType?: string;
+  /** The custom Bot that ran it; it stands in for the built-in type when present. */
+  readonly delegateBot?: {
+    id: string;
+    name: string;
+    avatarPath: string | null;
+  };
   readonly status: ChildSessionStatus;
 };
 
@@ -50,6 +57,7 @@ export type SurfacedSubagentCardProps = {
  * started subagents remain discoverable without expanding the chain.
  */
 export const SurfacedSubagentCard = ({
+  delegateBot,
   subagentSessionId,
   title,
   subagentType,
@@ -78,8 +86,20 @@ export const SurfacedSubagentCard = ({
       <span className="sr-only">Subagent </span>
       <div className="flex min-w-0 items-center gap-2.5">
         <SessionStatus status={status} />
+        {delegateBot ? (
+          <BotAvatar
+            avatarPath={delegateBot.avatarPath}
+            botId={delegateBot.id}
+            name={delegateBot.name}
+            size="xs"
+          />
+        ) : null}
         <span className="min-w-0 truncate font-medium">{title}</span>
-        {subagentType ? (
+        {delegateBot ? (
+          <span className="shrink-0 text-muted-foreground/70 text-xs">
+            {delegateBot.name}
+          </span>
+        ) : subagentType ? (
           <span className="shrink-0 text-muted-foreground/70 text-xs">
             {subagentType}
           </span>

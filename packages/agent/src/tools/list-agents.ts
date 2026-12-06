@@ -24,8 +24,14 @@ const describeAgent = (agent: SubagentSummary): string => {
     agent.runningMs === undefined
       ? ""
       : ` for ${String(Math.max(1, Math.round(agent.runningMs / 60_000)))}m`;
+  // A Delegated Bot is named as one, so the parent can tell which specialist
+  // answered without opening a transcript.
+  const role =
+    agent.delegateBot === undefined
+      ? agent.subagentType
+      : `delegated Bot ${agent.delegateBot.name}`;
 
-  return `- ${agent.name} (${agent.subagentType}) ${agent.status}${age}`;
+  return `- ${agent.name} (${role}) ${agent.status}${age}`;
 };
 
 /**

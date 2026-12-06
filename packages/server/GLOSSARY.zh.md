@@ -19,6 +19,10 @@ _Avoid_：系统 Bot、全局 Bot、兜底 Bot
 单个 Bot 在数据根下的私有目录（`~/.aify-zero/bots/<botId>/`），存放该 Bot 的文件型资源。
 _Avoid_：系统目录、配置目录、操作系统目录
 
+**Bot 委派 (Bot Delegation)**：
+单个 Bot 的策略，用来指定它的会话可以启动哪些其他自定义 Bot 作为委派 Bot：`none`、`all` 或选定的 Bot id 列表。默认 `none`，永不包含自身；助理从子代理目录读取被允许的 Bot。
+_Avoid_：Bot 授权、跨 Bot 权限、子代理白名单
+
 **Bot 工作目录 (Bot Workspace)**：
 单个 Bot 跨会话使用的持久工作区，默认位于 Bot 主目录的 `workspace` 子目录；未挂项目时作为默认 `cwd`，挂项目时作为附加可读写根。
 _Avoid_：项目目录、会话目录、临时目录

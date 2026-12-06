@@ -29,6 +29,13 @@ export type RecurrenceRule =
   | { type: "weekly"; at: string; weekdays: number[]; timeZone: string }
   | { type: "interval"; everySeconds: number };
 
+/** The custom Bot a Subagent ran as; absent for a built-in Subagent type. */
+export type SubagentDelegateBot = {
+  id: string;
+  name: string;
+  avatarPath: string | null;
+};
+
 /** Summary of one `Subagent` owned by a session. */
 export type BackgroundSubagentItem = {
   sessionId: string;
@@ -41,6 +48,8 @@ export type BackgroundSubagentItem = {
   updatedAt: number;
   /** Timestamp when the active child run started, when running. */
   runningSince?: number;
+  /** The custom Bot that ran this Subagent, so the row can show who did the work. */
+  delegateBot?: SubagentDelegateBot;
 };
 
 /** Summary of one `Job` owned by a session. */

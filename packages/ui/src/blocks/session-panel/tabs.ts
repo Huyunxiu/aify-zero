@@ -42,6 +42,12 @@ export type SubagentTabState = {
    * the tab falls back to the name of the view.
    */
   readonly title?: string;
+  /** The custom Bot that ran it, so the record keeps its face and name. */
+  readonly delegateBot?: {
+    readonly id: string;
+    readonly name: string;
+    readonly avatarPath: string | null;
+  };
 };
 
 /** 标签栏里的一个标签；`view` 为 null 时是新标签页。 */

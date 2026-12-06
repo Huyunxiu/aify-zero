@@ -279,7 +279,11 @@ function TabContent({
     return (
       <TabsContent className={className} keepMounted value={tab.id}>
         {tab.subagent && (
-          <SubagentView bot={bot} sessionId={tab.subagent.sessionId} />
+          <SubagentView
+            bot={bot}
+            delegateBot={tab.subagent.delegateBot}
+            sessionId={tab.subagent.sessionId}
+          />
         )}
       </TabsContent>
     );

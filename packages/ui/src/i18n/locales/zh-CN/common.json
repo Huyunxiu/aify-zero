@@ -545,6 +545,7 @@
       "general": "通用",
       "model": "模型与提示词",
       "skills": "Skills",
+      "delegation": "委派",
       "mcp": "MCP 服务器",
       "runtime": "工具与运行环境"
     },
@@ -601,6 +602,15 @@
         "all": "全部继承",
         "selected": "按需勾选"
       }
+    },
+    "delegation": {
+      "title": "可委派的 Bot",
+      "modes": {
+        "none": "无",
+        "all": "全部",
+        "selected": "指定"
+      },
+      "noBots": "没有其他 Bot。"
     },
     "mcp": {
       "globalTitle": "全局 MCP 服务器",
