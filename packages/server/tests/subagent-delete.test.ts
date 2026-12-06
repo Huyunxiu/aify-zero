@@ -57,8 +57,9 @@ const RULES = [
   },
   {
     when: { stream: true, bodyContains: SUBAGENT_PROMPT },
-    // Long enough that the delete lands while this run is still open.
-    slow: { firstChunkMs: 5000 },
+    // Long enough that the delete lands while this run is still open, and
+    // short enough that a leaked run would settle inside the test's wait.
+    slow: { firstChunkMs: 1200 },
     answer: "child too late",
   },
   {
@@ -143,14 +144,39 @@ describe("deleting a session with a live subagent", () => {
       { interval: 20, timeout: 10_000 }
     );
 
+    expect(server.runtime.agentRunner.isSessionBusy(childId!)).toBeTruthy();
+
+    // A deleted run drops out of the registry, so liveness after the delete
+    // proves nothing. What proves the stop is that the child writes no row
+    // after the delete returns.
+    const writes: number[] = [];
+    const endRun = store.endRun.bind(store);
+    store.endRun = async (input) => {
+      if (input.sessionId === childId) {
+        writes.push(Date.now());
+      }
+      return await endRun(input);
+    };
+    const clearActiveStream = store.clearActiveStream.bind(store);
+    store.clearActiveStream = async (sessionId, streamId, status, options) => {
+      if (sessionId === childId) {
+        writes.push(Date.now());
+      }
+      return await clearActiveStream(sessionId, streamId, status, options);
+    };
+
     const deleted = await client.session.deleteSession({ sessionId: SESSION });
+    const deletedAt = Date.now();
 
     expect(deleted.removed).toBeTruthy();
-
-    // The row is gone and no run of the subtree is still live.
     await expect(store.getSessionById(childId!)).resolves.toBeNull();
-    await vi.waitFor(() => {
-      expect(server.runtime.agentRunner.state().running).toStrictEqual([]);
+
+    // The child's slow answer would arrive inside this window if its run
+    // survived the delete.
+    await new Promise((resolve) => {
+      setTimeout(resolve, 1600);
     });
+
+    expect(writes.filter((at) => at > deletedAt)).toStrictEqual([]);
   }, 20_000);
 });

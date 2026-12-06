@@ -2286,6 +2286,64 @@ describe("AgentRunner.compact", () => {
 
     await runner.shutdown();
   });
+
+  test("shutdown waits for a live compaction run", async () => {
+    const store = new FakeStore([session("s1", { status: "idle" })]);
+    let finishCompaction!: () => Promise<void>;
+
+    captureAssembly(
+      (sessionId) =>
+        ({
+          sessionId,
+          stream: (options: FakeStreamOptions) => {
+            if (options.signal.type !== "compaction") {
+              queueMicrotask(() => {
+                void options.onFinish("done");
+              });
+              return Promise.resolve(
+                new ReadableStream({
+                  start(controller) {
+                    controller.close();
+                  },
+                })
+              );
+            }
+            return Promise.resolve(
+              new ReadableStream({
+                start(controller) {
+                  finishCompaction = async () => {
+                    await options.onFinish("done");
+                    controller.close();
+                  };
+                },
+              })
+            );
+          },
+          dispose: () => Promise.resolve(),
+        }) as unknown as Agent
+    );
+
+    const runner = createAgentRunner({
+      store: asRunnerStore(store),
+      resolveHost: ({ sessionId }) => hostConfig(sessionId),
+    });
+    await runner.compact("s1", { model });
+
+    let shutdownDone = false;
+    const stopping = runner.shutdown().then(() => {
+      shutdownDone = true;
+    });
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20);
+    });
+
+    // The compaction run is outside the pump; shutdown must not resolve first.
+    expect(shutdownDone).toBeFalsy();
+
+    await finishCompaction();
+    await stopping;
+    expect(shutdownDone).toBeTruthy();
+  });
 });
 
 describe("AgentRunner wait_review", () => {

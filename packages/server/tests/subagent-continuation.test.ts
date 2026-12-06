@@ -29,6 +29,9 @@ let client: AppRouterClient;
 let store: SQLiteStore;
 
 const TEST_MODEL = { providerId: "test-provider", modelId: "test-model" };
+// The parent's configuration changes between its run and the child's
+// continuation; the next run must use this model, not the one the run held.
+const SECOND_MODEL = { providerId: "test-provider", modelId: "test-model-2" };
 const SESSION = "subagent-continuation-parent";
 
 const PARENT_PROMPT = "You are the assistant in this session.";
@@ -122,7 +125,10 @@ describe("a subagent continuation after the parent run ended", () => {
           baseURL: fakeProvider.baseURL,
           apiKey: "test",
           active: true,
-          models: [{ id: TEST_MODEL.modelId, name: "Test", active: true }],
+          models: [
+            { id: TEST_MODEL.modelId, name: "Test", active: true },
+            { id: SECOND_MODEL.modelId, name: "Test 2", active: true },
+          ],
         },
       ],
     });
@@ -162,8 +168,6 @@ describe("a subagent continuation after the parent run ended", () => {
 
     const childSessionId = childId!;
     const childBefore = await store.getSessionById(childSessionId);
-    // The child copies the parent's policy when it is created.
-    expect(childBefore?.approvalPolicy).toBe("edit");
 
     // The parent run ends first; its row keeps its own policy at the new value.
     await vi.waitFor(
@@ -179,6 +183,8 @@ describe("a subagent continuation after the parent run ended", () => {
       sessionId: SESSION,
       approvalPolicy: "readonly",
     });
+    // The payload a continuation resolves is the parent's latest one.
+    await store.setLastPayload(SESSION, { model: SECOND_MODEL });
 
     // One sentence waits for the child's next run. It is a run-boundary item,
     // so the stream that is open does not claim it.
@@ -222,6 +228,7 @@ describe("a subagent continuation after the parent run ended", () => {
       return {
         text: text?.type === "text" ? text.text : "",
         approvalPolicy: step.request.approvalPolicy,
+        model: step.request.model,
         tools: step.request.tools,
       };
     });
@@ -234,6 +241,8 @@ describe("a subagent continuation after the parent run ended", () => {
 
     // The continuation used the child's frozen policy, not the parent's new row.
     expect(answers[1]?.approvalPolicy).toBe("edit");
+    // It also used the parent's latest model, not the one its first run held.
+    expect(answers[1]?.model).toBe(SECOND_MODEL.modelId);
 
     // It assembled a real tool set, not the empty shell of a disposed parent.
     const toolsBody = readFileSync(
@@ -250,7 +259,12 @@ describe("a subagent continuation after the parent run ended", () => {
     expect(toolsBody).toContain("read-file");
 
     // The child's row never took the parent's later policy.
+    // The child copied the parent's policy at its creation, and its row never
+    // took the later one.
     const childAfter = await store.getSessionById(childSessionId);
-    expect(childAfter?.approvalPolicy).toBe("edit");
+    expect({
+      before: childBefore?.approvalPolicy,
+      after: childAfter?.approvalPolicy,
+    }).toStrictEqual({ before: "edit", after: "edit" });
   });
 });

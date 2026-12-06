@@ -442,4 +442,60 @@ describe("the title task outliving its run", () => {
 
     expect(titles).toStrictEqual([]);
   });
+
+  test("aborts with the run signal, through its tracked task", async () => {
+    const { store, titles } = makeStore("");
+    const tracker = new TaskTracker();
+    const controller = new AbortController();
+    const answer = gate();
+    const events: AgentStreamEvent<AgentToolSet>[] = [];
+    const model: ModelGateway = {
+      languageModel: () => {
+        throw new Error("the title task does not stream");
+      },
+      generateText: async () => {
+        await answer.promise;
+        return generated("Late title");
+      },
+    };
+
+    const handlers = await install(
+      new TitleExtension({ id: "title" }),
+      new Map<string, unknown>([
+        [Capabilities.model.id, model],
+        [Capabilities.store.id, store],
+        [
+          Capabilities.events.id,
+          {
+            write: (event: AgentStreamEvent<AgentToolSet>) => {
+              events.push(event);
+              return Promise.resolve();
+            },
+          },
+        ],
+        [Capabilities.hooks.id, new HooksManager()],
+        [Capabilities.transcript.id, { turns: userTurns }],
+        [Capabilities.abortSignal.id, () => controller.signal],
+        [Capabilities.tasks.id, tracker.bindLease(() => noLease())],
+      ])
+    );
+
+    handlers.get("turn_created")?.(turnCreatedEvent, {});
+    await vi.waitFor(() => {
+      expect(tracker.activeCount).toBe(1);
+    });
+
+    // The run stops while the title model call is in flight; the answer still
+    // arrives after it.
+    controller.abort();
+    answer.open();
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20);
+    });
+
+    expect(titles).toStrictEqual([]);
+    expect(events.map((event) => event.type)).not.toContain(
+      "session.title.end"
+    );
+  });
 });
