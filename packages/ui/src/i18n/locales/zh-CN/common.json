@@ -445,6 +445,22 @@
   "timerNotice": {
     "marker": "定时器到点"
   },
+  "noticeDemo": {
+    "title": "完成通知",
+    "variant": {
+      "compact": "紧凑",
+      "header": "表头",
+      "separator": "分隔"
+    },
+    "state": {
+      "completed": "已完成",
+      "failed": "失败",
+      "fired": "已触发"
+    },
+    "viewOutput": "查看输出",
+    "useLightTheme": "使用浅色主题",
+    "useDarkTheme": "使用深色主题"
+  },
   "steering": {
     "marker": "引导消息"
   },

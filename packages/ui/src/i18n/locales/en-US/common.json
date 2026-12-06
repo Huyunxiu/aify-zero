@@ -445,6 +445,22 @@
   "timerNotice": {
     "marker": "Timer fired"
   },
+  "noticeDemo": {
+    "title": "Completion notice",
+    "variant": {
+      "compact": "Compact",
+      "header": "Header",
+      "separator": "Separator"
+    },
+    "state": {
+      "completed": "Completed",
+      "failed": "Failed",
+      "fired": "Fired"
+    },
+    "viewOutput": "View output",
+    "useLightTheme": "Use light theme",
+    "useDarkTheme": "Use dark theme"
+  },
   "steering": {
     "marker": "Steering message"
   },
