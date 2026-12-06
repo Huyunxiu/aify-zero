@@ -1,3 +1,5 @@
+import { isDesktopShell } from "./desktop";
+
 /**
  * One keyboard shortcut and the text that tells the reader about it.
  *
@@ -56,6 +58,25 @@ function platformName(): string {
 
 /** Start a new session. */
 export const NEW_SESSION_SHORTCUT = createShortcut("n", platformName());
+
+/**
+ * Whether the environment gives the shortcut to the page.
+ *
+ * A browser keeps Control+N for a new window on a non-Apple platform. The
+ * desktop shell and every Apple platform give the key to the page.
+ */
+export function isShortcutAvailable(
+  shortcut: Shortcut,
+  desktop: boolean
+): boolean {
+  return desktop || shortcut.modifier === "meta";
+}
+
+/** Whether the new session shortcut works in this environment. */
+export const NEW_SESSION_SHORTCUT_AVAILABLE = isShortcutAvailable(
+  NEW_SESSION_SHORTCUT,
+  isDesktopShell
+);
 
 /** Whether one key event invokes one shortcut. */
 export function matchesShortcut(

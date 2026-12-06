@@ -1,6 +1,10 @@
 import { describe, expect, test } from "vitest";
 
-import { createShortcut, matchesShortcut } from "../src/lib/shortcut";
+import {
+  createShortcut,
+  isShortcutAvailable,
+  matchesShortcut,
+} from "../src/lib/shortcut";
 import type { ShortcutEvent } from "../src/lib/shortcut";
 
 /** One key event, with every modifier released unless a test presses it. */
@@ -62,5 +66,31 @@ describe("new session shortcut", () => {
     expect(
       matchesShortcut(press({ ctrlKey: true, key: "m" }), shortcut)
     ).toBeFalsy();
+  });
+});
+
+describe("shortcut availability", () => {
+  test("an Apple browser gives the page the key", () => {
+    expect(
+      isShortcutAvailable(createShortcut("n", "MacIntel"), false)
+    ).toBeTruthy();
+  });
+
+  test("a non-Apple browser keeps the key for a new window", () => {
+    expect(
+      isShortcutAvailable(createShortcut("n", "Win32"), false)
+    ).toBeFalsy();
+    expect(
+      isShortcutAvailable(createShortcut("n", "Linux x86_64"), false)
+    ).toBeFalsy();
+  });
+
+  test("the desktop shell gives the page the key on every platform", () => {
+    expect(
+      isShortcutAvailable(createShortcut("n", "Win32"), true)
+    ).toBeTruthy();
+    expect(
+      isShortcutAvailable(createShortcut("n", "Linux x86_64"), true)
+    ).toBeTruthy();
   });
 });

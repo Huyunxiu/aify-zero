@@ -1,45 +1,21 @@
 import { useNavigate } from "@tanstack/react-router";
 import { DEFAULT_BOT_ID, generateSessionId } from "@workspace/agent-client";
-import { useCallback, useEffect } from "react";
-
-import { matchesShortcut, NEW_SESSION_SHORTCUT } from "../lib/shortcut";
+import { useCallback } from "react";
 
 /**
- * Start a new session, from a click or from the keyboard.
+ * Start a new session.
  *
- * The returned function is the one action. The hook also listens on the window
- * for `NEW_SESSION_SHORTCUT`, so the badge and the listener use one definition.
+ * This hook returns the action only. A caller that wants the keyboard shortcut
+ * also calls `useNewSessionShortcut`, so the listener is registered once.
  */
 export function useNewSession(): () => void {
   const navigate = useNavigate();
 
-  const createSession = useCallback(() => {
+  return useCallback(() => {
     void navigate({
       to: "/sessions/$sessionId",
       params: { sessionId: generateSessionId() },
       search: { botId: DEFAULT_BOT_ID },
     });
   }, [navigate]);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (
-        event.defaultPrevented ||
-        !matchesShortcut(event, NEW_SESSION_SHORTCUT)
-      ) {
-        return;
-      }
-
-      event.preventDefault();
-      createSession();
-    };
-
-    window.addEventListener("keydown", onKeyDown);
-
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [createSession]);
-
-  return createSession;
 }

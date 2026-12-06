@@ -10,16 +10,22 @@ import {
   SidebarMenu,
 } from "@workspace/ui/components/sidebar";
 import { useNewSession } from "@workspace/ui/hooks/use-new-session";
+import { useNewSessionShortcut } from "@workspace/ui/hooks/use-new-session-shortcut";
+import { NEW_SESSION_SHORTCUT_AVAILABLE } from "@workspace/ui/lib/shortcut";
 import * as React from "react";
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const createSession = useNewSession();
+  useNewSessionShortcut(createSession, NEW_SESSION_SHORTCUT_AVAILABLE);
 
   return (
     <Sidebar variant="sidebar" {...props}>
       <SidebarHeader className="select-none py-0 mb-4">
         <SidebarMenu>
-          <NewSessionRow onCreate={createSession} />
+          <NewSessionRow
+            onCreate={createSession}
+            shortcutAvailable={NEW_SESSION_SHORTCUT_AVAILABLE}
+          />
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent className="select-none">
