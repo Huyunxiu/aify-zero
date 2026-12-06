@@ -39,36 +39,25 @@ const SECTION_LABEL_KEYS = {
   "tool-catalog": "toolCatalog",
 } as const;
 
-/**
- * The tenths of a percent each row prints.
- *
- * A row that rounds its own share can leave the column at 99.9 or 100.1
- * percent. The largest-remainder method moves the leftover tenths to the rows
- * that lost the most to rounding, so the printed column adds to 100 percent.
- * @param shares - the share of each row, in the order it shows.
- * @returns tenths of a percent, one per row, that add to one thousand.
- */
+/** Splits the printed shares in tenths, so the column adds to 100 percent. */
 function displayShareTenths(shares: readonly number[]): number[] {
   const total = shares.reduce((sum, share) => sum + share, 0);
-  if (total <= 0) {
+  if (total === 0) {
     return shares.map(() => 0);
   }
 
   const exact = shares.map((share) => (share / total) * 1000);
-  const tenths = exact.map((value) => Math.floor(value));
-  let remaining = 1000 - tenths.reduce((sum, value) => sum + value, 0);
+  const floors = exact.map((value) => Math.floor(value));
+  const tenths = [...floors];
+  const remaining = 1000 - floors.reduce((sum, value) => sum + value, 0);
   const order = exact
-    .map((value, index) => ({ index, rest: value - Math.floor(value) }))
+    .map((value, index) => ({ index, rest: value - (floors[index] ?? 0) }))
     .toSorted(
       (left, right) => right.rest - left.rest || left.index - right.index
     );
 
-  for (const slot of order) {
-    if (remaining <= 0) {
-      break;
-    }
+  for (const slot of order.slice(0, remaining)) {
     tenths[slot.index] = (tenths[slot.index] ?? 0) + 1;
-    remaining -= 1;
   }
 
   return tenths;
@@ -170,6 +159,7 @@ function showsCount(item: ContextBreakdownItem): boolean {
  * A category stays collapsed until the reader asks. Opening one does not close
  * another, so two parts of the window compare side by side.
  * @param props.category - one category of the breakdown.
+ * @param props.shareTenths - the tenths of a percent this row prints.
  */
 const CategoryRows = ({
   category,

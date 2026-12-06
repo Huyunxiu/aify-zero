@@ -6,14 +6,12 @@ import {
   contextBreakdownQueryOptions,
 } from "../src/lib/context-breakdown-query";
 
-/** A fetch that records the revision it served, so the cache shows which key ran. */
 const recordingFetch = (fetches: string[], revisionKey: string) => () => {
   fetches.push(revisionKey);
 
   return Promise.resolve({ breakdown: null });
 };
 
-/** The options of one read, for the enabled check. */
 const buildOptions = (sessionId: string | undefined, usedTokens: number) =>
   contextBreakdownQueryOptions({
     fetch: () => Promise.resolve({ breakdown: null }),
@@ -24,24 +22,26 @@ const buildOptions = (sessionId: string | undefined, usedTokens: number) =>
 
 describe("the Context Breakdown query", () => {
   test("keeps the session, the occupancy, and the revision in its key", () => {
-    expect(contextBreakdownQueryKey("s1", 300, "turn-1")).toStrictEqual([
-      "contextBreakdown",
-      "s1",
-      300,
-      "turn-1",
-    ]);
-    expect(contextBreakdownQueryKey(undefined, 300, "turn-1")).toStrictEqual([
-      "contextBreakdown",
-      "",
-      300,
-      "turn-1",
-    ]);
+    const key = contextBreakdownQueryKey("s1", 300, "turn-1");
+
+    expect(contextBreakdownQueryKey("s2", 300, "turn-1")).not.toStrictEqual(
+      key
+    );
+    expect(contextBreakdownQueryKey("s1", 301, "turn-1")).not.toStrictEqual(
+      key
+    );
+    expect(contextBreakdownQueryKey("s1", 300, "turn-2")).not.toStrictEqual(
+      key
+    );
+    expect(contextBreakdownQueryKey(undefined, 300, "turn-1")).toStrictEqual(
+      contextBreakdownQueryKey("", 300, "turn-1")
+    );
   });
 
   test("asks again when a turn settles", async () => {
     const fetches: string[] = [];
     const queryClient = new QueryClient();
-    const read = async (revisionKey: string) => {
+    const read = (revisionKey: string) => {
       const { queryFn, queryKey } = contextBreakdownQueryOptions({
         fetch: recordingFetch(fetches, revisionKey),
         revisionKey,
@@ -49,7 +49,7 @@ describe("the Context Breakdown query", () => {
         usedTokens: 300,
       });
 
-      return await queryClient.fetchQuery({ queryFn, queryKey });
+      return queryClient.fetchQuery({ queryFn, queryKey });
     };
 
     await read("turn-1");

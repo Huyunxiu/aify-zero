@@ -295,10 +295,6 @@ export const ContextOccupancy = ({
 
 /**
  * The Popover body with its breakdown.
- *
- * The body mounts only while the Popover is open, so the request runs when the
- * reader asks for it. A settled turn changes the revision key, which refetches
- * at that seam and keeps the old reading on screen until the new one lands.
  * @param props - the panel facts, the session, and the revision key.
  */
 const ContextBreakdownBody = ({

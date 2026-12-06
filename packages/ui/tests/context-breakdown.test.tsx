@@ -146,6 +146,9 @@ const assistantTurn = (
 
 const text = (html: string): string => html.replaceAll(/<[^>]*>/gu, "");
 
+const printedShares = (html: string): number[] =>
+  [...html.matchAll(/>(\d+(?:\.\d+)?)%</gu)].map((match) => Number(match[1]));
+
 const renderPanel = (input: {
   breakdown?: ContextBreakdown | null;
   turns?: readonly AgentAssistantTurn<AgentToolSet>[];
@@ -230,9 +233,6 @@ describe("the Context Breakdown rows", () => {
   });
 
   test("prints shares that add to 100 percent", () => {
-    // Each row rounds on its own here, which would print 20.3% four times and
-    // 18.7% once: 99.9 percent. The largest-remainder step must move the
-    // leftover tenths, so the column adds to the whole.
     const tokens = [61, 61, 61, 61, 56];
     const uneven: ContextBreakdown = {
       categories: CONTEXT_BREAKDOWN_CATEGORY_KEYS.map((key, index) => ({
@@ -243,13 +243,8 @@ describe("the Context Breakdown rows", () => {
       })),
       totalTokens: 300,
     };
-    const html = renderToStaticMarkup(
-      <ContextBreakdownRows breakdown={uneven} />
-    );
-    // The share sits alone in its span; the token count beside it has no
-    // separator in the stripped text.
-    const shares = [...html.matchAll(/>(\d+(?:\.\d+)?)%</gu)].map((match) =>
-      Number(match[1])
+    const shares = printedShares(
+      renderToStaticMarkup(<ContextBreakdownRows breakdown={uneven} />)
     );
 
     expect(shares).toHaveLength(5);
