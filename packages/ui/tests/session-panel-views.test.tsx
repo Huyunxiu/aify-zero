@@ -28,6 +28,8 @@ const subagentTab = (
   view: "subagent",
 });
 
+const delegatedTab = (title?: string): PanelTab => subagentTab(title, reviewer);
+
 describe("a subagent tab", () => {
   test("is named after the call that started the subagent", () => {
     expect(describeTab(subagentTab("Explore the parser"), i18n.t).label).toBe(
@@ -47,15 +49,13 @@ describe("a subagent tab", () => {
     );
   });
 
-  test("names the Delegated Bot that did the work before the call", () => {
-    expect(
-      describeTab(subagentTab("Explore the parser", reviewer), i18n.t).label
-    ).toBe("Reviewer · Explore the parser");
+  test("puts the Delegated Bot's name before the call", () => {
+    expect(describeTab(delegatedTab("Explore the parser"), i18n.t).label).toBe(
+      "Reviewer · Explore the parser"
+    );
   });
 
-  test("is named after the Delegated Bot alone when no record names the call", () => {
-    expect(describeTab(subagentTab(undefined, reviewer), i18n.t).label).toBe(
-      "Reviewer"
-    );
+  test("is named after the Delegated Bot when no record names the call", () => {
+    expect(describeTab(delegatedTab(), i18n.t).label).toBe("Reviewer");
   });
 });

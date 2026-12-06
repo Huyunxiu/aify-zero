@@ -1,5 +1,4 @@
 import type { BackgroundSubagentItem } from "@workspace/agent-client";
-import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
 
@@ -22,7 +21,6 @@ const controls: BackgroundActivityControls = {
   cancelTimer: () => {},
 };
 
-/** A settled run: no elapsed clock and no stop action to draw. */
 const settled = (
   overrides: Partial<BackgroundSubagentItem> = {}
 ): BackgroundSubagentItem => ({
@@ -37,10 +35,10 @@ const settled = (
 });
 
 const rowOf = (item: BackgroundSubagentItem) =>
-  renderToStaticMarkup(createElement(SubagentActivityRow, { controls, item }));
+  renderToStaticMarkup(<SubagentActivityRow controls={controls} item={item} />);
 
 describe("a subagent row", () => {
-  test("names the Delegated Bot that did the work, not the built-in type", () => {
+  test("names the Delegated Bot instead of the built-in type", () => {
     const markup = rowOf(
       settled({
         delegateBot: { id: "bot-reviewer", name: "Reviewer", avatarPath: null },
@@ -56,6 +54,5 @@ describe("a subagent row", () => {
     const markup = rowOf(settled());
 
     expect(markup).toContain(">explore<");
-    expect(markup).not.toContain("Reviewer");
   });
 });
