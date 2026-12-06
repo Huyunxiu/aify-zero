@@ -34,6 +34,13 @@ const FACEHASH_COLOR_CLASSES = [
  */
 const FACEHASH_FACE_CLASS = "size-full text-background";
 
+/**
+ * Light Mode presets are pastel, and the palest of them (`Moon Pearl` is `#edf0ff`) is
+ * paler than the page. The face steps this far down in lightness there, so the disc
+ * reads against a light background. Dark Mode keeps the library's own anchors.
+ */
+const OREO_LIGHT_TONE = { lightness: -0.08 } as const;
+
 /** A face with no name is a decoration: it says nothing to a screen reader. */
 function nameProps(name: string | undefined): {
   "aria-hidden"?: true;
@@ -105,6 +112,7 @@ function OreoBotAvatar({
       appearance: mode,
       palette,
       shape: "flare",
+      tone: mode === "light" ? OREO_LIGHT_TONE : undefined,
       variantId: botId,
     }).svg;
   }, [botId, mode]);
