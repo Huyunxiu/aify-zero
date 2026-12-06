@@ -88,6 +88,12 @@ call reads. It is not cumulative spend: a compaction can make it fall while the 
 rising. The turn header field keeps the name `contextTokens`, which the wire contract fixes.
 _Avoid_: 上下文用量、context tokens、context usage、prompt size
 
+**Context Breakdown (上下文构成)**:
+The parts that fill the Context Occupancy: System Prompt, Context Files, Skills, Tools, and
+Messages. Each part is an estimate reduced to the authoritative total, so the parts add to the
+occupancy and not to a second count. Each read derives it again; nothing stores it.
+_Avoid_: Context usage detail, token breakdown, context composition
+
 **Session Action (会话动作)**:
 A person's intervention, recorded as one fact with a `kind`: a setting change, an approval
 answer, a steering message, or a stop. It is written even when it changed nothing.

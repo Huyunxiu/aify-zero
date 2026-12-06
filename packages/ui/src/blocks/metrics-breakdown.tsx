@@ -20,10 +20,10 @@ export function useMetricsLocale(): string {
   return isLang(i18n.language) ? i18n.language : DEFAULT_LANG;
 }
 
-/** A count inside a panel, where the exact value is what the reader came for. */
-export function formatTokenCount(tokens: number, locale: string): string {
+/** An exact count in the active locale. */
+export function formatCount(value: number, locale: string): string {
   return new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(
-    tokens
+    value
   );
 }
 
@@ -138,7 +138,7 @@ export const TokenUsageRows = ({ usage }: { usage?: LanguageModelUsage }) => {
       <MetricRow
         detail
         label={label}
-        value={`${formatTokenCount(tokens, locale)}${suffix}`}
+        value={`${formatCount(tokens, locale)}${suffix}`}
       />
     );
 
@@ -148,7 +148,7 @@ export const TokenUsageRows = ({ usage }: { usage?: LanguageModelUsage }) => {
         <>
           <MetricRow
             label={t("metrics.usage.input")}
-            value={formatTokenCount(inputTokens, locale)}
+            value={formatCount(inputTokens, locale)}
           />
           {detailRow(t("metrics.usage.noCache"), noCacheTokens)}
           {detailRow(
@@ -163,7 +163,7 @@ export const TokenUsageRows = ({ usage }: { usage?: LanguageModelUsage }) => {
         <>
           <MetricRow
             label={t("metrics.usage.output")}
-            value={formatTokenCount(outputTokens, locale)}
+            value={formatCount(outputTokens, locale)}
           />
           {detailRow(t("metrics.usage.text"), textTokens)}
           {detailRow(t("metrics.usage.reasoning"), reasoningTokens)}
@@ -172,7 +172,7 @@ export const TokenUsageRows = ({ usage }: { usage?: LanguageModelUsage }) => {
       {totalTokens === undefined || totalTokens === 0 ? null : (
         <MetricRow
           label={t("metrics.usage.total")}
-          value={formatTokenCount(totalTokens, locale)}
+          value={formatCount(totalTokens, locale)}
         />
       )}
     </div>

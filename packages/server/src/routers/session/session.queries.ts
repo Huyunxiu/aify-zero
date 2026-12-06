@@ -7,6 +7,7 @@ import z from "zod";
 import { ErrorMap } from "../../errors";
 import { publicProcedure } from "../../index";
 import type { ServerRuntime } from "../../runtime";
+import { readSessionContextBreakdown } from "../../session/context-breakdown";
 import {
   buildBotSkillLoadOptions,
   createBotContextSource,
@@ -181,6 +182,24 @@ export function createSessionQueryProcedures(runtime: ServerRuntime) {
     });
 
   /**
+   * The parts that fill the Context Occupancy of one session.
+   *
+   * The answer is derived on read from the newest readable Step Request and
+   * the projected active history. An empty session, a zero footprint, or a
+   * legacy record whose bodies are gone answers `null`, and the Composer draws
+   * its plain occupancy bar.
+   */
+  const getContextBreakdown = publicProcedure
+    .route({
+      method: "GET",
+      path: "/sessions/{sessionId}/context-breakdown",
+    })
+    .input(z.object({ sessionId: z.string() }))
+    .handler(async ({ input }) => ({
+      breakdown: await readSessionContextBreakdown(runtime, input.sessionId),
+    }));
+
+  /**
    * Change the Approval Policy of a session.
    *
    * Updates only the persisted column; the next Run assembles with the new value.
@@ -211,6 +230,7 @@ export function createSessionQueryProcedures(runtime: ServerRuntime) {
     listSessionTranscript,
     listTurnSteps,
     listSessionResources,
+    getContextBreakdown,
     setApprovalPolicy,
   };
 }

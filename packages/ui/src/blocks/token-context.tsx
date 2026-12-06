@@ -1,4 +1,10 @@
-import type { BranchMetrics } from "@workspace/agent-client";
+import { useQuery } from "@tanstack/react-query";
+import type {
+  AgentToolSet,
+  AgentTurn,
+  BranchMetrics,
+  ContextBreakdown,
+} from "@workspace/agent-client";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "../components/button";
@@ -8,8 +14,11 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "../components/popover";
-import { Progress } from "../components/progress";
+import { contextBreakdownQueryOptions } from "../lib/context-breakdown-query";
+import { client } from "../lib/orpc";
+import { outputThroughputPoints } from "../lib/output-throughput";
 import { cn } from "../lib/utils";
+import { ContextBreakdownRows, ContextUsageBar } from "./context-breakdown";
 import {
   formatCompactTokenCount,
   MetricsSection,
@@ -17,6 +26,7 @@ import {
   TokenUsageRows,
   useMetricsLocale,
 } from "./metrics-breakdown";
+import { OutputThroughputSparkline } from "./output-throughput";
 
 const ICON_RADIUS = 10;
 const ICON_VIEWBOX = 24;
@@ -123,6 +133,12 @@ export type ContextOccupancyPanelProps = {
   onCompact?: () => void;
   /** Whether the Compact action may run now. */
   compactDisabled?: boolean;
+  /** What fills the window, or none while it is absent or unreadable. */
+  breakdown?: ContextBreakdown | null;
+  /** The loaded branch, for the recent output speeds. */
+  turns?: readonly AgentTurn<AgentToolSet>[];
+  /** The settled Assistant Turns older than the loaded page. */
+  unloadedTurnCount?: number;
 };
 
 /**
@@ -134,10 +150,13 @@ export type ContextOccupancyPanelProps = {
  * zeros.
  */
 export const ContextOccupancyPanel = ({
+  breakdown,
   compactDisabled = false,
   metrics,
   maxTokens,
   onCompact,
+  turns,
+  unloadedTurnCount = 0,
   usedTokens,
 }: ContextOccupancyPanelProps) => {
   const { t } = useTranslation();
@@ -152,6 +171,10 @@ export const ContextOccupancyPanel = ({
   const hasPerformance = metrics.stepCount > 0;
   const averageTtftMs =
     metrics.ttftCount > 0 ? metrics.ttftSumMs / metrics.ttftCount : undefined;
+  const throughputPoints =
+    turns === undefined
+      ? []
+      : outputThroughputPoints(turns, { unloadedTurnCount });
 
   return (
     <>
@@ -180,10 +203,10 @@ export const ContextOccupancyPanel = ({
             {t("metrics.context.used", { limit, used })}
           </span>
         </div>
-        <Progress
-          className="h-2 w-full"
-          value={Math.min(100, Math.max(0, usedPercent * 100))}
-        />
+        <ContextUsageBar breakdown={breakdown} usedPercent={usedPercent} />
+        {breakdown === null || breakdown === undefined ? null : (
+          <ContextBreakdownRows breakdown={breakdown} />
+        )}
       </MetricsSection>
       <div className="border-t" />
       <MetricsSection title={t("metrics.session.usage")}>
@@ -201,6 +224,7 @@ export const ContextOccupancyPanel = ({
               timeToFirstOutputMs={averageTtftMs}
               toolTimeMs={metrics.toolTimeMs}
             />
+            <OutputThroughputSparkline points={throughputPoints} />
           </MetricsSection>
         </>
       )}
@@ -208,7 +232,12 @@ export const ContextOccupancyPanel = ({
   );
 };
 
-export type ContextOccupancyProps = ContextOccupancyPanelProps;
+export type ContextOccupancyProps = ContextOccupancyPanelProps & {
+  /** The session whose breakdown is read; absent before the session exists. */
+  sessionId?: string;
+  /** Changes when a turn settles, so the breakdown refreshes at the seam. */
+  revisionKey?: string;
+};
 
 /**
  * The Composer's context gauge and its Popover.
@@ -217,7 +246,11 @@ export type ContextOccupancyProps = ContextOccupancyPanelProps;
  * questions behind it. It opens on click, so a touch reader can use it and a
  * pointer cannot dismiss it by accident.
  */
-export const ContextOccupancy = (props: ContextOccupancyProps) => {
+export const ContextOccupancy = ({
+  revisionKey = "",
+  sessionId,
+  ...props
+}: ContextOccupancyProps) => {
   const { t } = useTranslation();
   const { maxTokens, usedTokens } = props;
   const {
@@ -246,12 +279,43 @@ export const ContextOccupancy = (props: ContextOccupancyProps) => {
         <span className="font-medium text-xs tabular-nums">{percentLabel}</span>
         <ContextIcon usedPercent={usedPercent} />
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-72">
+      <PopoverContent align="end" className="max-h-[70vh] w-80 overflow-y-auto">
         <PopoverTitle className="sr-only">
           {t("metrics.context.title")}
         </PopoverTitle>
-        <ContextOccupancyPanel {...props} />
+        <ContextBreakdownBody
+          {...props}
+          revisionKey={revisionKey}
+          sessionId={sessionId}
+        />
       </PopoverContent>
     </Popover>
+  );
+};
+
+/**
+ * The Popover body with its breakdown.
+ * @param props - the panel facts, the session, and the revision key.
+ */
+const ContextBreakdownBody = ({
+  revisionKey,
+  sessionId,
+  ...panel
+}: ContextOccupancyPanelProps & {
+  sessionId?: string;
+  revisionKey: string;
+}) => {
+  const { data } = useQuery(
+    contextBreakdownQueryOptions({
+      fetch: () =>
+        client.session.getContextBreakdown({ sessionId: sessionId ?? "" }),
+      revisionKey,
+      sessionId,
+      usedTokens: panel.usedTokens,
+    })
+  );
+
+  return (
+    <ContextOccupancyPanel {...panel} breakdown={data?.breakdown ?? null} />
   );
 };

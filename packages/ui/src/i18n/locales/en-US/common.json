@@ -269,7 +269,42 @@
       "label": "Context window usage",
       "title": "Context Window",
       "compact": "Compact",
-      "used": "{{used}} / {{limit}}"
+      "used": "{{used}} / {{limit}}",
+      "breakdown": {
+        "estimated": "Estimated",
+        "turn": "Turn {{number}}",
+        "categories": {
+          "systemPrompt": "System Prompt",
+          "contextFiles": "Context Files",
+          "skills": "Skills",
+          "tools": "Tools",
+          "messages": "Messages"
+        },
+        "kinds": {
+          "baseInstructions": "Base instructions",
+          "instructionsSection": "Instructions",
+          "contextFile": "Context file",
+          "skillsIndex": "Available skills",
+          "loadedSkill": "Loaded skill",
+          "builtinTools": "Built-in tools",
+          "mcpServer": "MCP server",
+          "compactionSummary": "Compaction summary",
+          "userMessages": "User messages",
+          "assistantReplies": "Assistant replies",
+          "toolCalls": "Tool calls & results",
+          "attachments": "Attachments & media"
+        },
+        "sections": {
+          "coreRules": "Core rules",
+          "environment": "Environment",
+          "sessionMetadata": "Session metadata",
+          "approvalPolicy": "Approval policy",
+          "backgroundJobs": "Background jobs",
+          "timers": "Timers",
+          "toolCatalog": "Tool catalog",
+          "subagentCatalogue": "Subagent catalogue"
+        }
+      }
     },
     "session": {
       "usage": "Session Usage",
@@ -292,7 +327,9 @@
       "firstOutput": "First output",
       "averageFirstOutput": "Avg first output",
       "outputSpeed": "Output speed",
-      "tokensPerSecond": "{{rate}} tok/s"
+      "tokensPerSecond": "{{rate}} tok/s",
+      "outputTokens": "Output {{tokens}}",
+      "sparkline": "Output speed of the recent turns"
     }
   },
   "sessions": {
