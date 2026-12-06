@@ -1,11 +1,7 @@
 import { keepPreviousData } from "@tanstack/react-query";
 import type { ContextBreakdown } from "@workspace/agent-client";
 
-/**
- * The TanStack Query key of one session's Context Breakdown.
- *
- * The occupancy and the revision are in the key, so a settled turn asks again.
- */
+/** The TanStack Query key of one session's Context Breakdown. */
 export const contextBreakdownQueryKey = (
   sessionId: string | undefined,
   usedTokens: number,

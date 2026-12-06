@@ -42,22 +42,26 @@ const SECTION_LABEL_KEYS = {
 /** Splits the printed shares in tenths, so the column adds to 100 percent. */
 function displayShareTenths(shares: readonly number[]): number[] {
   const total = shares.reduce((sum, share) => sum + share, 0);
-  if (total === 0) {
+  if (total <= 0) {
     return shares.map(() => 0);
   }
 
   const exact = shares.map((share) => (share / total) * 1000);
   const floors = exact.map((value) => Math.floor(value));
   const tenths = [...floors];
-  const remaining = 1000 - floors.reduce((sum, value) => sum + value, 0);
+  let remaining = 1000 - floors.reduce((sum, value) => sum + value, 0);
   const order = exact
     .map((value, index) => ({ index, rest: value - (floors[index] ?? 0) }))
     .toSorted(
       (left, right) => right.rest - left.rest || left.index - right.index
     );
 
-  for (const slot of order.slice(0, remaining)) {
+  for (const slot of order) {
+    if (remaining <= 0) {
+      break;
+    }
     tenths[slot.index] = (tenths[slot.index] ?? 0) + 1;
+    remaining -= 1;
   }
 
   return tenths;

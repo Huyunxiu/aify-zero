@@ -24,6 +24,7 @@ describe("the Context Breakdown query", () => {
   test("keeps the session, the occupancy, and the revision in its key", () => {
     const key = contextBreakdownQueryKey("s1", 300, "turn-1");
 
+    expect(key).toStrictEqual(["contextBreakdown", "s1", 300, "turn-1"]);
     expect(contextBreakdownQueryKey("s2", 300, "turn-1")).not.toStrictEqual(
       key
     );
@@ -33,9 +34,12 @@ describe("the Context Breakdown query", () => {
     expect(contextBreakdownQueryKey("s1", 300, "turn-2")).not.toStrictEqual(
       key
     );
-    expect(contextBreakdownQueryKey(undefined, 300, "turn-1")).toStrictEqual(
-      contextBreakdownQueryKey("", 300, "turn-1")
-    );
+    expect(contextBreakdownQueryKey(undefined, 300, "turn-1")).toStrictEqual([
+      "contextBreakdown",
+      "",
+      300,
+      "turn-1",
+    ]);
   });
 
   test("asks again when a turn settles", async () => {
