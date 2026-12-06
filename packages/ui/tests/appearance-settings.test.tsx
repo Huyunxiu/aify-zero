@@ -1,10 +1,12 @@
-import "@workspace/ui/i18n";
+import { i18n } from "@workspace/ui/i18n";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
 
+import type { BotAvatarStyle } from "../src/lib/bot-avatar-style";
+
 const { themeState } = vi.hoisted(() => ({
   themeState: {
-    botAvatarStyle: "facehash" as "facehash" | "oreo",
+    botAvatarStyle: "facehash" as BotAvatarStyle,
     botAvatarStyles: ["facehash", "oreo"] as const,
     customPalette: {
       accent: "#000000",
@@ -45,6 +47,14 @@ describe("外观设置", () => {
     expect(html).toContain("Bot Avatar Style");
     expect(avatarCount(html)).toBe(3);
     expect(html).toContain("data-facehash");
+    expect(html).not.toContain('aria-label=""');
+  });
+
+  test("两种样式都有标签，名字本身不翻译", () => {
+    expect(i18n.t("settings.appearance.botAvatarStyle.facehash")).toBe(
+      "Facehash"
+    );
+    expect(i18n.t("settings.appearance.botAvatarStyle.oreo")).toBe("Oreo");
   });
 
   test("换成 Oreo 时预览立刻换成 Oreo 的脸", () => {

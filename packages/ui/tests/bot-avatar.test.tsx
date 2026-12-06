@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
 
 import { BotAvatar, GeneratedBotAvatar } from "../src/blocks/bot-avatar";
+import { AssistantAvatar, UserAvatar } from "../src/blocks/message-avatar";
 import { botAvatarStyleFrom } from "../src/lib/bot-avatar-style";
 
 const { assetUrl } = vi.hoisted(() => ({
@@ -51,8 +52,26 @@ describe("Bot 头像", () => {
 
     expect(html).toContain("data-facehash");
     expect(html).toMatch(/bg-chart-[1-5]/);
+    expect(html).toMatch(/data-slot="avatar"[^>]*aria-label="Writer"/);
     expect(html).not.toContain("data-facehash-initial");
     expect(html).not.toContain("facehash-blink");
+  });
+
+  test("生成的脸裁在圆形里", () => {
+    const html = renderToStaticMarkup(
+      <BotAvatar botId="bot-1" name="Writer" />
+    );
+
+    expect(html).toMatch(
+      /data-slot="avatar-fallback"[^>]*overflow-hidden rounded-full/
+    );
+  });
+
+  test("没有名字的头像只是装饰", () => {
+    const html = renderToStaticMarkup(<BotAvatar botId="bot-1" />);
+
+    expect(html).toMatch(/data-slot="avatar"[^>]*aria-hidden="true"/);
+    expect(html).not.toContain("aria-label");
   });
 
   test("改名不改脸", () => {
@@ -64,6 +83,22 @@ describe("Bot 头像", () => {
     );
 
     expect(withoutLabel(reviewer)).toBe(withoutLabel(writer));
+  });
+});
+
+describe("消息头像", () => {
+  test("读者自己的头像仍然是一个字母", () => {
+    const html = renderToStaticMarkup(<UserAvatar />);
+
+    expect(html).toContain(">U<");
+    expect(html).toContain('aria-label="User"');
+  });
+
+  test("Bot 元数据到达之前仍是图标", () => {
+    const html = renderToStaticMarkup(<AssistantAvatar bot={null} />);
+
+    expect(html).toContain("lucide-bot");
+    expect(html).not.toContain("data-facehash");
   });
 });
 

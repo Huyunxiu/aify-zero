@@ -34,6 +34,16 @@ const FACEHASH_COLOR_CLASSES = [
  */
 const FACEHASH_FACE_CLASS = "size-full text-background";
 
+/** A face with no name is a decoration: it says nothing to a screen reader. */
+function nameProps(name: string | undefined): {
+  "aria-hidden"?: true;
+  "aria-label"?: string;
+} {
+  return name === undefined || name === ""
+    ? { "aria-hidden": true }
+    : { "aria-label": name };
+}
+
 /** One generated face per Bot; the seed is the `botId`, never the name. */
 export interface GeneratedBotAvatarProps {
   readonly botId: string;
@@ -59,6 +69,7 @@ export function GeneratedBotAvatar({
 
   return (
     <Facehash
+      aria-hidden="true"
       className={FACEHASH_FACE_CLASS}
       colorClasses={FACEHASH_COLOR_CLASSES}
       enableBlink={false}
@@ -109,7 +120,8 @@ function OreoBotAvatar({
 
 export interface BotAvatarProps {
   readonly botId: string;
-  readonly name: string;
+  /** The Bot's name, said by a screen reader. Without it the face is a decoration. */
+  readonly name?: string;
   /** The file name under the Bot's asset directory; without it the generated face shows. */
   readonly avatarPath?: string | null;
   /** A value that changes when the Bot does, so a replaced image is fetched again. */
@@ -121,8 +133,8 @@ export interface BotAvatarProps {
 /**
  * A Bot's face: the image it uploaded, else the face its `botId` generates.
  *
- * The root keeps `aria-label`: the sidebar locates a row by it, and a screen reader
- * uses it to say which Bot this is.
+ * The root carries the Bot's name: the sidebar locates a row by it, and a screen reader
+ * says which Bot this is. Without a name the face is a decoration.
  */
 export function BotAvatar({
   botId,
@@ -138,17 +150,18 @@ export function BotAvatar({
 
   return (
     <Avatar
-      aria-label={name}
+      {...nameProps(name)}
       className={cn("shrink-0", className)}
       size={AVATAR_SIZE[size]}
     >
       {hasImage ? (
         <AvatarImage
-          alt={name}
+          alt={name ?? ""}
           src={assetUrl({ kind: "bot", id: botId }, "avatar", version)}
         />
       ) : null}
-      <AvatarFallback className="bg-transparent p-0">
+      {/* The generated face fills the slot, so the fallback clips it to the circle. */}
+      <AvatarFallback className="overflow-hidden rounded-full bg-transparent p-0">
         <GeneratedBotAvatar
           botId={botId}
           mode={theme?.resolvedTheme ?? "light"}

@@ -73,7 +73,7 @@ test("a Bot's uploaded avatar reaches every face of that Bot", async ({
     await page.getByRole("menuitem", { name: "Configure" }).click();
     await expect(page).toHaveURL(/\/bots\/[^/]+\/settings\/general$/u);
 
-    // Before the upload, the avatar has no image at all: the generated face is the face.
+    // Before the upload, the avatar has no image at all: it draws a generated face.
     await expect(page.locator(`img[alt="${BOT_NAME}"]`)).toHaveCount(0);
 
     await page.getByLabel("Upload image").setInputFiles(avatarFile);

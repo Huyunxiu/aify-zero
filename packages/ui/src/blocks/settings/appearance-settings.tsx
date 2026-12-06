@@ -232,9 +232,9 @@ export function AppearanceSettings() {
           title={t("settings.appearance.botAvatarStyle.title")}
           description={t("settings.appearance.botAvatarStyle.description")}
           extraAction={
-            <div aria-hidden="true" className="flex items-center gap-1 pr-1">
+            <div className="flex items-center gap-1 pr-1">
               {PREVIEW_BOT_IDS.map((botId) => (
-                <BotAvatar botId={botId} key={botId} name="" size="xs" />
+                <BotAvatar botId={botId} key={botId} size="xs" />
               ))}
             </div>
           }
