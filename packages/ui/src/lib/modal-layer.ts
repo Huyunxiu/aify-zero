@@ -20,8 +20,3 @@ export function hasBlockingModal(): boolean {
     ) !== null
   );
 }
-
-/** Whether the focused element is inside the embedded terminal. */
-export function isInsideTerminal(target: EventTarget | null): boolean {
-  return target instanceof Element && target.closest(".terminal-view") !== null;
-}

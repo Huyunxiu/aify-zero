@@ -1,4 +1,4 @@
-import { formatShortcut, SHORTCUTS } from "@workspace/shared/shortcut";
+import { formatShortcut, SHORTCUT_IDS } from "@workspace/shared/shortcut";
 import type { ShortcutId, ShortcutProblem } from "@workspace/shared/shortcut";
 import { Button } from "@workspace/ui/components/button";
 import { Kbd } from "@workspace/ui/components/kbd";
@@ -41,7 +41,7 @@ function ShortcutRow({ id }: { readonly id: ShortcutId }) {
     clear,
     isCustomized,
     platform,
-    recording,
+    refusal,
     recordingId,
     reset,
     startRecording,
@@ -49,7 +49,7 @@ function ShortcutRow({ id }: { readonly id: ShortcutId }) {
 
   const binding = bindingOf(id);
   const isRecording = recordingId === id;
-  const problem = recording?.id === id ? recording : null;
+  const problem = refusal?.id === id ? refusal : null;
   const customized = isCustomized(id);
 
   let problemText: string | null = null;
@@ -161,10 +161,10 @@ export function ShortcutsSettings() {
         ) : null}
       </SettingGroupHeader>
       <SettingGroup>
-        {SHORTCUTS.map((definition, index) => (
-          <Fragment key={definition.id}>
+        {SHORTCUT_IDS.map((id, index) => (
+          <Fragment key={id}>
             {index === 0 ? null : <SettingSeparator />}
-            <ShortcutRow id={definition.id} />
+            <ShortcutRow id={id} />
           </Fragment>
         ))}
       </SettingGroup>

@@ -71,4 +71,7 @@ still refused.
   and read normalization drops an unknown or malformed entry instead of failing.
 - A web browser owns some combinations: `Cmd+N` in each browser, and `Cmd+,` in Safari. A
   web reader changes those Shortcuts in the Shortcuts Settings Section.
+- Inside the terminal, a combination that presses Control stays with the shell, on every
+  platform. A combination without Control stays global, so `⌘N` acts from the terminal on
+  macOS.
 - No extension and no Subagent can add a Shortcut. The registry is code.

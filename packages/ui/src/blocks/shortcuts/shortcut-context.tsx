@@ -7,7 +7,6 @@ import {
   recordShortcut,
   resetShortcut,
   resolveShortcut,
-  shortcutIdForEvent,
 } from "@workspace/shared/shortcut";
 import type {
   ShortcutBinding,
@@ -18,15 +17,12 @@ import type {
 } from "@workspace/shared/shortcut";
 import { toastManager } from "@workspace/ui/components/toast";
 import { requestComposerFocus } from "@workspace/ui/lib/composer-focus";
-import {
-  hasBlockingModal,
-  isInsideTerminal,
-} from "@workspace/ui/lib/modal-layer";
 import { client } from "@workspace/ui/lib/orpc";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
 import { detectShortcutPlatform } from "./platform";
+import { useGlobalShortcuts } from "./use-global-shortcuts";
 
 /** One refused keystroke, shown under the Shortcut it was recorded for. */
 export type ShortcutRefusal = {
@@ -48,7 +44,7 @@ type ShortcutContextValue = {
   readonly openSettings: () => void;
   readonly isCustomized: (id: ShortcutId) => boolean;
   readonly platform: ShortcutPlatform;
-  readonly recording: ShortcutRefusal | null;
+  readonly refusal: ShortcutRefusal | null;
   readonly recordingId: ShortcutId | null;
   readonly reset: (id: ShortcutId) => void;
   readonly resetAll: () => void;
@@ -68,6 +64,11 @@ export function useShortcut(): ShortcutContextValue {
   }
 
   return value;
+}
+
+/** Whether an address is inside Settings, sections included. */
+function isSettingsPath(pathname: string): boolean {
+  return pathname === "/settings" || pathname.startsWith("/settings/");
 }
 
 /**
@@ -101,9 +102,7 @@ export function ShortcutProvider({
   );
 
   const [recordingId, setRecordingId] = React.useState<ShortcutId | null>(null);
-  const [recording, setRecording] = React.useState<ShortcutRefusal | null>(
-    null
-  );
+  const [refusal, setRefusal] = React.useState<ShortcutRefusal | null>(null);
 
   const saveMutation = useMutation({
     mutationFn: async (next: ShortcutOverrides) =>
@@ -150,19 +149,19 @@ export function ShortcutProvider({
   }, [save]);
 
   const startRecording = React.useCallback((id: ShortcutId) => {
-    setRecording(null);
+    setRefusal(null);
     setRecordingId(id);
   }, []);
 
   const cancelRecording = React.useCallback(() => {
-    setRecording(null);
+    setRefusal(null);
     setRecordingId(null);
   }, []);
 
   // A recorder belongs to the Settings Section that started it. Leaving the
   // section, or closing Settings, stops it, so it cannot hold the keys unseen.
   React.useEffect(() => {
-    if (recordingId !== null && !pathname.startsWith("/settings")) {
+    if (recordingId !== null && !isSettingsPath(pathname)) {
       cancelRecording();
     }
   }, [cancelRecording, pathname, recordingId]);
@@ -178,46 +177,19 @@ export function ShortcutProvider({
 
   const openSettings = React.useCallback(() => {
     // Already open: pressing the Shortcut again must not close settings.
-    if (pathname === "/settings" || pathname.startsWith("/settings/")) {
+    if (isSettingsPath(pathname)) {
       return;
     }
     void navigate({ to: "/settings" });
   }, [navigate, pathname]);
 
-  // The Shortcuts that act. A modal dialog or an active recorder pauses them.
-  React.useEffect(() => {
-    if (recordingId !== null) {
-      return;
-    }
-
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (hasBlockingModal()) {
-        return;
-      }
-      // The terminal owns its Control combinations. Command combinations stay
-      // global, because no shell uses them.
-      if (platform === "other" && isInsideTerminal(event.target)) {
-        return;
-      }
-      const id = shortcutIdForEvent(event, overrides, platform);
-      if (id === null) {
-        return;
-      }
-      event.preventDefault();
-      event.stopPropagation();
-      if (id === "new-session") {
-        openNewSession();
-      } else {
-        openSettings();
-      }
-    };
-
-    window.addEventListener("keydown", onKeyDown, true);
-
-    return () => {
-      window.removeEventListener("keydown", onKeyDown, true);
-    };
-  }, [openNewSession, openSettings, overrides, platform, recordingId]);
+  useGlobalShortcuts({
+    enabled: recordingId === null,
+    newSession: openNewSession,
+    openSettings,
+    overrides,
+    platform,
+  });
 
   // The recorder owns the keyboard while it is open.
   React.useEffect(() => {
@@ -236,9 +208,9 @@ export function ShortcutProvider({
         return;
       }
       if (event.key === "Backspace" || event.key === "Delete") {
-        setRecording(null);
+        setRefusal(null);
         setRecordingId(null);
-        save({ ...overrides, [recordingId]: null });
+        clear(recordingId);
         return;
       }
 
@@ -250,14 +222,14 @@ export function ShortcutProvider({
         return;
       }
       if (result.status === "rejected") {
-        setRecording({
+        setRefusal({
           conflictId: result.conflictId,
           id: recordingId,
           problem: result.problem,
         });
         return;
       }
-      setRecording(null);
+      setRefusal(null);
       setRecordingId(null);
       save({ ...overrides, [recordingId]: result.binding });
     };
@@ -267,7 +239,7 @@ export function ShortcutProvider({
     return () => {
       window.removeEventListener("keydown", onKeyDown, true);
     };
-  }, [cancelRecording, overrides, platform, recordingId, save]);
+  }, [cancelRecording, clear, overrides, platform, recordingId, save]);
 
   const value = React.useMemo<ShortcutContextValue>(
     () => ({
@@ -279,7 +251,7 @@ export function ShortcutProvider({
       newSession: openNewSession,
       openSettings,
       platform,
-      recording,
+      refusal,
       recordingId,
       reset,
       resetAll,
@@ -294,7 +266,7 @@ export function ShortcutProvider({
       openSettings,
       overrides,
       platform,
-      recording,
+      refusal,
       recordingId,
       reset,
       resetAll,

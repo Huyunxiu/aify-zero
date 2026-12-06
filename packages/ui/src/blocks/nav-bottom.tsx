@@ -1,6 +1,6 @@
 import { useMatchRoute } from "@tanstack/react-router";
-import { formatShortcut } from "@workspace/shared/shortcut";
 import { useShortcut } from "@workspace/ui/blocks/shortcuts/shortcut-context";
+import { ShortcutHint } from "@workspace/ui/blocks/shortcuts/shortcut-hint";
 import {
   SidebarMenu,
   SidebarMenuButton,
@@ -9,13 +9,10 @@ import {
 import { Bolt } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { Kbd } from "../components/kbd";
-
 export function NavBottom() {
   const matchRoute = useMatchRoute();
   const { t } = useTranslation();
-  const { bindingOf, openSettings, platform } = useShortcut();
-  const binding = bindingOf("open-settings");
+  const { openSettings } = useShortcut();
 
   return (
     <SidebarMenu>
@@ -26,14 +23,10 @@ export function NavBottom() {
         >
           <Bolt strokeWidth={1.5} />
           <span>{t("settings.title")}</span>
-          {binding === null ? null : (
-            <Kbd
-              aria-hidden
-              className="ml-auto bg-neutral-0 opacity-0 shadow-2xs transition-opacity group-hover/menu-button:opacity-100"
-            >
-              {formatShortcut(binding, platform)}
-            </Kbd>
-          )}
+          <ShortcutHint
+            className="ml-auto bg-neutral-0 opacity-0 shadow-2xs transition-opacity group-hover/menu-button:opacity-100"
+            id="open-settings"
+          />
         </SidebarMenuButton>
       </SidebarMenuItem>
     </SidebarMenu>
