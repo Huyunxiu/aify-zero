@@ -5,14 +5,15 @@
 每个用户能碰到、又可能被改动弄坏的特性一个文件。验收时只走这次改动碰到的那些文件。
 索引本身要对着应用核一遍：打不开的条目是文档 bug，不是通过。
 
-| 特性                                     | 入口                          | 现场剧本           | 自动化检查                                                                                                    |
-| ---------------------------------------- | ----------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------- |
-| [会话生命周期](session-lifecycle.zh.md)  | 侧栏的 `New Session`          | `session-delete`   | `drive.ts --feature session-lifecycle`、`e2e/session-delete.e2e.ts`                                           |
-| [输入框与队列](composer-queue.zh.md)     | 页面底部的输入框              | `slow-answer`      | `e2e/composer.e2e.ts`、`e2e/batching.e2e.ts`                                                                  |
-| [审批](approvals.zh.md)                  | 输入框工具栏的档位按钮        | `edit-then-answer` | `e2e/approval-policy.e2e.ts`                                                                                  |
-| [子代理视图](subagent-view.zh.md)        | 会话地址上的 `?subagent=<id>` | `subagent`         | `e2e/subagent-view.e2e.ts`、`e2e/subagent.e2e.ts`                                                             |
-| [供应商与设置](providers-settings.zh.md) | 左下角的 `Settings`           | 任意               | `e2e/bots-settings.e2e.ts`、`e2e/settings-keepalive.e2e.ts`                                                   |
-| [分叉](fork.zh.md)                       | 回答动作行里的分叉图标        | 手工               | `packages/ui/tests/assistant-message-fork.test.tsx`、`packages/server/tests/session-fork-composition.test.ts` |
+| 特性                                      | 入口                          | 现场剧本                | 自动化检查                                                                                                    |
+| ----------------------------------------- | ----------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------- |
+| [会话生命周期](session-lifecycle.zh.md)   | 侧栏的 `New Session`          | `session-delete`        | `drive.ts --feature session-lifecycle`、`e2e/session-delete.e2e.ts`                                           |
+| [输入框与队列](composer-queue.zh.md)      | 页面底部的输入框              | `slow-answer`           | `e2e/composer.e2e.ts`、`e2e/batching.e2e.ts`                                                                  |
+| [审批](approvals.zh.md)                   | 输入框工具栏的档位按钮        | `edit-then-answer`      | `e2e/approval-policy.e2e.ts`                                                                                  |
+| [子代理视图](subagent-view.zh.md)         | 会话地址上的 `?subagent=<id>` | `subagent`              | `e2e/subagent-view.e2e.ts`、`e2e/subagent.e2e.ts`                                                             |
+| [子代理续跑](subagent-continuation.zh.md) | 输入框，再加一条排队待办项    | `subagent-continuation` | `drive.ts --feature subagent-continuation`、`e2e/subagent-continuation.e2e.ts`                                |
+| [供应商与设置](providers-settings.zh.md)  | 左下角的 `Settings`           | 任意                    | `e2e/bots-settings.e2e.ts`、`e2e/settings-keepalive.e2e.ts`                                                   |
+| [分叉](fork.zh.md)                        | 回答动作行里的分叉图标        | 手工                    | `packages/ui/tests/assistant-message-fork.test.tsx`、`packages/server/tests/session-fork-composition.test.ts` |
 
 ## 让地图保持诚实
 

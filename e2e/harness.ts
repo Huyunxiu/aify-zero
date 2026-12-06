@@ -10,7 +10,7 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { startFakeProvider } from "@workspace/agent/testing";
+import { loadScenario, startFakeProvider } from "@workspace/agent/testing";
 import type { FakeProvider, Scenario } from "@workspace/agent/testing";
 import { SIGN_IN_REDEEM_PATH } from "@workspace/server/sign-in/sign-in.route";
 import { SIGN_IN_TICKET_PARAM } from "@workspace/shared/constants";
@@ -21,7 +21,7 @@ const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
 /** `vp` 统一管运行：脚本从它走，不直接拼 `node_modules/.bin`。 */
 const VP_BIN = join(REPO_ROOT, "node_modules", ".bin", "vp");
 
-/** 供应商设置里的那条记录用的模型 id；场景对外也声明这个名字。 */
+/** The model id the seeded provider gets when its scenario names no model. */
 const FAKE_MODEL_ID = "fake-fast";
 
 /** 端到端用例里的项目名；断言的文字就是它。 */
@@ -39,6 +39,14 @@ export type Stack = {
   /** 请求 API 用的机器凭据。 */
   readonly token: string;
   readonly projectDir: string;
+  /**
+   * The data directory this scene owns.
+   *
+   * It holds the recorded provider request bodies under
+   * `sessions/<session id>/requests/<sha256>`, which is where a case reads the
+   * body a step really sent when the transcript only carries its digest.
+   */
+  readonly dataDir: string;
   /** 拆现场。`keep` 为真时留下目录当证据。 */
   stop(options?: { readonly keep?: boolean }): Promise<void>;
 };
@@ -82,6 +90,36 @@ export const waitFor = async <T>(
 type Child = {
   readonly output: () => string;
   readonly stop: () => Promise<void>;
+};
+
+/** A scene the caller can send one RPC to. */
+export type RpcScene = {
+  readonly apiUrl: string;
+  readonly token: string;
+};
+
+/**
+ * Call one oRPC RPC route with the scene's machine token.
+ *
+ * The RPC transport puts the input in a `json` field and wraps the result the
+ * same way. A case uses it for the facts the screen does not show: a child
+ * session id, the request facts of a step, or an Inbox Item a person cannot
+ * write from the browser.
+ */
+export const postRpc = async (
+  scene: RpcScene,
+  route: string,
+  body: unknown
+): Promise<{ status: number; json: unknown }> => {
+  const response = await fetch(`${scene.apiUrl}/api/rpc/${route}`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${scene.token}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ json: body }),
+  });
+  return { status: response.status, json: await response.json() };
 };
 
 const startChild = (input: {
@@ -179,10 +217,31 @@ const createProjectRepository = (projectDir: string): void => {
   git(["commit", "--quiet", "-m", "notes"]);
 };
 
+/**
+ * The models the settings offer for one scene.
+ *
+ * A scenario that names several models gets one settings entry for each, in its
+ * order, so a case can move a session from one to another. A scenario that
+ * names none keeps the single model the older scenes assume.
+ */
+const modelsOf = async (
+  scenario: string | Scenario | undefined
+): Promise<string[]> => {
+  if (scenario === undefined) {
+    return [FAKE_MODEL_ID];
+  }
+
+  const script =
+    typeof scenario === "string" ? await loadScenario(scenario) : scenario;
+
+  return script.models ?? [FAKE_MODEL_ID];
+};
+
 /** 把假供应商写进设置；走真实鉴权和输入校验。 */
 const seedProvider = async (input: {
   readonly apiUrl: string;
   readonly baseURL: string;
+  readonly models: readonly string[];
   readonly token: string;
 }): Promise<void> => {
   const response = await fetch(`${input.apiUrl}/api/rpc/setting/update`, {
@@ -206,14 +265,12 @@ const seedProvider = async (input: {
             // declares that it reads images. Without it, a case that reads an image would
             // have the image replaced by a sentence in request assembly: the right
             // failure, but it would never reach the protocol.
-            models: [
-              {
-                id: FAKE_MODEL_ID,
-                name: FAKE_MODEL_ID,
-                active: true,
-                modalities: { input: ["text", "image"], output: ["text"] },
-              },
-            ],
+            models: input.models.map((id) => ({
+              id,
+              name: id,
+              active: true,
+              modalities: { input: ["text", "image"], output: ["text"] },
+            })),
           },
         ],
       },
@@ -241,10 +298,12 @@ export async function startStack(
   const runDir = join(REPO_ROOT, ".e2e", "runs", stamp);
   const projectDir = join(runDir, "project");
   const logsDir = join(runDir, "logs");
+  const dataDir = join(runDir, "data");
 
   mkdirSync(logsDir, { recursive: true });
   mkdirSync(join(runDir, "home"), { recursive: true });
   mkdirSync(join(runDir, "db"), { recursive: true });
+  mkdirSync(dataDir, { recursive: true });
   createProjectRepository(projectDir);
 
   const [apiPort, webPort] = await Promise.all([freePort(), freePort()]);
@@ -258,6 +317,9 @@ export async function startStack(
     AIFY_WEB_PORT: String(webPort),
     AIFY_SANDBOX_ADAPTER: "host",
     DATABASE_URL: `file:${join(runDir, "db", "app.db")}`,
+    // The data directory sits inside this run: a case reads the recorded request
+    // bodies from it, while HOME is only what the tools see.
+    AIFY_DATA_DIR: dataDir,
     // 空串按「没有设置」处理：开发机上导出过的 API 源不能盖掉这次挑的端口，
     // 否则 Vite 会把请求代理到另一个 API，而断言还在看测试进程里的假供应商。
     AIFY_API_ORIGIN: "",
@@ -362,9 +424,14 @@ export async function startStack(
     const { url } = (await minted.json()) as { url: string };
     const loginUrl = url;
 
-    await seedProvider({ apiUrl, baseURL: fake.baseURL, token });
+    await seedProvider({
+      apiUrl,
+      baseURL: fake.baseURL,
+      models: await modelsOf(input.scenario),
+      token,
+    });
 
-    return { fake, loginUrl, apiUrl, token, projectDir, stop };
+    return { fake, loginUrl, apiUrl, token, projectDir, dataDir, stop };
   } catch (error) {
     await stop({ keep: true });
     throw new Error(`the stack did not come up; logs are in ${runDir}`, {

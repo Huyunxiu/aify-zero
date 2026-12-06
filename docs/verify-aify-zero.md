@@ -29,7 +29,8 @@ The scene helper starts, and holds, all of this:
 - one fake provider process, chosen by `--scenario`;
 - the real API process on a free port;
 - the Vite dev server on a free port;
-- one seeded provider `Fake` with the model `fake-fast`.
+- one seeded provider `Fake` with the models the scenario names (`fake-fast` unless the
+  scenario names another).
 
 Wait for this line. It is the readiness signal:
 
@@ -68,14 +69,15 @@ The scene clears `AIFY_DATA_DIR` and overrides `HOME`, so it never reads or writ
 
 One scene keeps one script for its whole life. Pick the script that the feature needs.
 
-| Scenario           | What the fake model does                                      | Feature that needs it |
-| ------------------ | ------------------------------------------------------------- | --------------------- |
-| `edit-then-answer` | edits `notes.md`, then answers                                | approvals, settings   |
-| `session-delete`   | titles the first two sessions `Session one` and `Session two` | session lifecycle     |
-| `slow-answer`      | waits 3 s before the first chunk                              | composer and queue    |
-| `subagent`         | starts one delegation, reports 1.5 s later                    | subagent view         |
-| `job-notice`       | runs `sleep 5; echo done` in the background                   | background jobs       |
-| `timer`            | sets a 60 s follow-up                                         | timers                |
+| Scenario                | What the fake model does                                      | Feature that needs it |
+| ----------------------- | ------------------------------------------------------------- | --------------------- |
+| `edit-then-answer`      | edits `notes.md`, then answers                                | approvals, settings   |
+| `session-delete`        | titles the first two sessions `Session one` and `Session two` | session lifecycle     |
+| `slow-answer`           | waits 3 s before the first chunk                              | composer and queue    |
+| `subagent`              | starts one delegation, reports 1.5 s later                    | subagent view         |
+| `subagent-continuation` | delegates, then answers a queued sentence in a second run     | subagent continuation |
+| `job-notice`            | runs `sleep 5; echo done` in the background                   | background jobs       |
+| `timer`                 | sets a 60 s follow-up                                         | timers                |
 
 The scripts live in `packages/agent/scenarios/`. `--scenario` names one there without
 `.json`. A value that is an absolute path, holds `/`, or ends in `.json` is read from disk as
@@ -127,19 +129,20 @@ Feature files live in `docs/verify-aify-zero/features/`. Start at [features/READ
 
 Stable selectors, shared by both passes:
 
-| Surface           | Selector                                                                           |
-| ----------------- | ---------------------------------------------------------------------------------- |
-| Composer          | `getByRole("textbox", { name: "What would you like to know?" })`                   |
-| Send              | `getByRole("button", { name: "Send", exact: true })`; queue mode renames it        |
-| Stop              | `getByRole("button", { name: "Stop", exact: true })` (`Stop options` is beside it) |
-| New Session       | `getByText("New Session", { exact: true })`                                        |
-| Session row       | `getByRole("button", { name: /<title>/ })`                                         |
-| Delete menu       | `getByRole("menuitem", { name: "Delete" })`                                        |
-| Empty state       | `getByText("Start a session", { exact: true })`                                    |
-| Settled turn      | `[data-slot="assistant-message"][data-turn-status="done"]`                         |
-| Step-chain header | `getByRole("button", { name: /^Worked for / })`; only when the turn ran steps      |
-| Surfaced subagent | `[data-slot="surfaced-subagent"]`                                                  |
-| Approval policy   | `getByRole("button", { name: "Edit", exact: true })`                               |
+| Surface           | Selector                                                                             |
+| ----------------- | ------------------------------------------------------------------------------------ |
+| Composer          | `getByRole("textbox", { name: "What would you like to know?" })`                     |
+| Send              | `getByRole("button", { name: "Send", exact: true })`; queue mode renames it          |
+| Stop              | `getByRole("button", { name: "Stop", exact: true })` (`Stop options` is beside it)   |
+| New Session       | `getByText("New Session", { exact: true })`                                          |
+| Session row       | `getByRole("button", { name: /<title>/ })`                                           |
+| Delete menu       | `getByRole("menuitem", { name: "Delete" })`                                          |
+| Empty state       | `getByText("Start a session", { exact: true })`                                      |
+| Settled turn      | `[data-slot="assistant-message"][data-turn-status="done"]`                           |
+| Step-chain header | `getByRole("button", { name: /^Worked for / })`; only when the turn ran steps        |
+| Surfaced subagent | `[data-slot="surfaced-subagent"]`                                                    |
+| Approval policy   | `getByRole("button", { name: "Edit", exact: true })`                                 |
+| Model picker      | `getByRole("combobox").filter({ hasText: "<model id>" })`; it has no name of its own |
 
 ## Evidence
 
@@ -157,7 +160,8 @@ A proof must also be able to fail: name the observation that changes when the be
 disappears. A probe whose pass and fail look the same proves nothing.
 
 Scene logs stay in `.e2e/runs/<stamp>/logs/api.log` and `web.log`. A failed scene keeps them
-automatically.
+automatically. The scene's data directory is `.e2e/runs/<stamp>/data`; it holds the request
+bodies behind the digests a step records, under `sessions/<id>/requests/<sha256>`.
 
 ## Cleanup
 

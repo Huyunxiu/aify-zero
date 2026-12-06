@@ -1,0 +1,68 @@
+{
+  "name": "subagent-continuation",
+  "models": ["fake-fast", "fake-deep"],
+  "rules": [
+    { "when": { "stream": false }, "answer": "Queued continuation" },
+    {
+      "when": {
+        "stream": true,
+        "bodyContains": "You are the assistant in this session."
+      },
+      "toolCall": {
+        "id": "call_subagent_continuation_1",
+        "name": "create-subagent",
+        "args": {
+          "subagent_type": "general",
+          "description": "Wait for a second sentence",
+          "prompt": "Read the notes and report what they hold."
+        }
+      }
+    },
+    {
+      "when": {
+        "stream": true,
+        "model": "fake-fast",
+        "bodyContains": "You are the assistant in this session."
+      },
+      "answer": "Started AGENT-1. It will report when it is done."
+    },
+    {
+      "when": {
+        "stream": true,
+        "model": "fake-deep",
+        "bodyContains": "You are the assistant in this session."
+      },
+      "answer": "Answered on the second model."
+    },
+    {
+      "when": { "stream": true, "bodyContains": "launched by a parent agent" },
+      "slow": { "firstChunkMs": 25000 },
+      "answer": "The notes hold two lines."
+    },
+    {
+      "when": { "stream": true, "bodyContains": "launched by a parent agent" },
+      "answer": "The second line says: second line."
+    },
+    {
+      "when": {
+        "stream": true,
+        "bodyContains": "You are the assistant in this session."
+      },
+      "answer": "Noted."
+    },
+    {
+      "when": {
+        "stream": true,
+        "bodyContains": "You are the assistant in this session."
+      },
+      "answer": "Noted."
+    },
+    {
+      "when": {
+        "stream": true,
+        "bodyContains": "You are the assistant in this session."
+      },
+      "answer": "Noted."
+    }
+  ]
+}
