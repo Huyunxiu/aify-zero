@@ -123,7 +123,7 @@ vp exec tsx docs/verify-aify-zero/scripts/drive.ts --feature session-lifecycle
 | 位置         | 选择器                                                                          |
 | ------------ | ------------------------------------------------------------------------------- |
 | 输入框       | `getByRole("textbox", { name: "What would you like to know?" })`                |
-| 发送         | `getByRole("button", { name: "Send" })`                                         |
+| 发送         | `getByRole("button", { name: "Send", exact: true })`；队列模式会改名            |
 | 停止         | `getByRole("button", { name: "Stop", exact: true })`（旁边还有 `Stop options`） |
 | 新建会话     | `getByText("New Session", { exact: true })`                                     |
 | 会话行       | `getByRole("button", { name: /<标题>/ })`                                       |

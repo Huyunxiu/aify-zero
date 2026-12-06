@@ -191,7 +191,7 @@ const driveSessionLifecycle = async (context: DriveContext): Promise<void> => {
 
   await composer.click();
   await page.keyboard.type("First message");
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
 
   const settled = page.locator(
     '[data-slot="assistant-message"][data-turn-status="done"]'
