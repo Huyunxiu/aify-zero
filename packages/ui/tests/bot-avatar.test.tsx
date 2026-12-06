@@ -1,7 +1,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
 
-import { BotAvatar, GeneratedBotAvatar } from "../src/blocks/bot-avatar";
+import {
+  BotAvatar,
+  GeneratedBotAvatar,
+  oreoPaletteFor,
+} from "../src/blocks/bot-avatar";
 import { AssistantAvatar, UserAvatar } from "../src/blocks/message-avatar";
 import { botAvatarStyleFrom } from "../src/lib/bot-avatar-style";
 
@@ -141,6 +145,20 @@ describe("生成头像", () => {
     );
 
     expect(other).not.toBe(first);
+  });
+});
+
+describe("Oreo 色板", () => {
+  test("默认 Bot 用 blueberry-milk", () => {
+    expect(oreoPaletteFor("default").id).toBe("blueberry-milk");
+  });
+
+  test("其他 Bot 的色板由 botId 决定", () => {
+    const first = oreoPaletteFor("bot-1");
+    const again = oreoPaletteFor("bot-1");
+
+    expect(again).toBe(first);
+    expect(first.id).not.toBe("");
   });
 });
 

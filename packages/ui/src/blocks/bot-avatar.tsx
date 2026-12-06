@@ -1,4 +1,5 @@
-import { createAvatar, palettes } from "@oreo-design/avatar";
+import { createAvatar, getPalette, palettes } from "@oreo-design/avatar";
+import { DEFAULT_BOT_ID } from "@workspace/agent-client";
 import {
   Avatar,
   AvatarFallback,
@@ -40,6 +41,21 @@ const FACEHASH_FACE_CLASS = "size-full text-background";
  * reads against a light background. Dark Mode keeps the library's own anchors.
  */
 const OREO_LIGHT_TONE = { lightness: -0.08 } as const;
+
+/**
+ * The Default Bot is the face a new workspace sees first, so it names its palette. The
+ * hash would give it `Moon Pearl`, which is almost the page colour.
+ */
+const OREO_DEFAULT_BOT_PALETTE = "blueberry-milk";
+
+/** The preset palette an Oreo face draws with: named for the Default Bot, hashed else. */
+export function oreoPaletteFor(botId: string) {
+  if (botId === DEFAULT_BOT_ID) {
+    return getPalette(OREO_DEFAULT_BOT_PALETTE);
+  }
+
+  return palettes[stringHash(botId) % palettes.length] ?? palettes[0];
+}
 
 /** A face with no name is a decoration: it says nothing to a screen reader. */
 function nameProps(name: string | undefined): {
@@ -103,19 +119,17 @@ function OreoBotAvatar({
   readonly botId: string;
   readonly mode: Mode;
 }) {
-  const svg = useMemo(() => {
-    // The palette is a preset, picked by the same hash that seeds the face.
-    const palette =
-      palettes[stringHash(botId) % palettes.length] ?? palettes[0];
-
-    return createAvatar({
-      appearance: mode,
-      palette,
-      shape: "flare",
-      tone: mode === "light" ? OREO_LIGHT_TONE : undefined,
-      variantId: botId,
-    }).svg;
-  }, [botId, mode]);
+  const svg = useMemo(
+    () =>
+      createAvatar({
+        appearance: mode,
+        palette: oreoPaletteFor(botId),
+        shape: "flare",
+        tone: mode === "light" ? OREO_LIGHT_TONE : undefined,
+        variantId: botId,
+      }).svg,
+    [botId, mode]
+  );
 
   return (
     <span
