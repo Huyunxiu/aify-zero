@@ -39,11 +39,46 @@ const SECTION_LABEL_KEYS = {
   "tool-catalog": "toolCatalog",
 } as const;
 
-const formatShare = (locale: string, share: number): string =>
+/**
+ * The tenths of a percent each row prints.
+ *
+ * A row that rounds its own share can leave the column at 99.9 or 100.1
+ * percent. The largest-remainder method moves the leftover tenths to the rows
+ * that lost the most to rounding, so the printed column adds to 100 percent.
+ * @param shares - the share of each row, in the order it shows.
+ * @returns tenths of a percent, one per row, that add to one thousand.
+ */
+function displayShareTenths(shares: readonly number[]): number[] {
+  const total = shares.reduce((sum, share) => sum + share, 0);
+  if (total <= 0) {
+    return shares.map(() => 0);
+  }
+
+  const exact = shares.map((share) => (share / total) * 1000);
+  const tenths = exact.map((value) => Math.floor(value));
+  let remaining = 1000 - tenths.reduce((sum, value) => sum + value, 0);
+  const order = exact
+    .map((value, index) => ({ index, rest: value - Math.floor(value) }))
+    .toSorted(
+      (left, right) => right.rest - left.rest || left.index - right.index
+    );
+
+  for (const slot of order) {
+    if (remaining <= 0) {
+      break;
+    }
+    tenths[slot.index] = (tenths[slot.index] ?? 0) + 1;
+    remaining -= 1;
+  }
+
+  return tenths;
+}
+
+const formatShare = (locale: string, tenths: number): string =>
   new Intl.NumberFormat(locale, {
     maximumFractionDigits: 1,
     style: "percent",
-  }).format(share);
+  }).format(tenths / 1000);
 
 /**
  * The window bar: one segment per present category, or the plain track.
@@ -136,7 +171,13 @@ function showsCount(item: ContextBreakdownItem): boolean {
  * another, so two parts of the window compare side by side.
  * @param props.category - one category of the breakdown.
  */
-const CategoryRows = ({ category }: { category: ContextBreakdownCategory }) => {
+const CategoryRows = ({
+  category,
+  shareTenths,
+}: {
+  category: ContextBreakdownCategory;
+  shareTenths: number;
+}) => {
   const { t } = useTranslation();
   const locale = useMetricsLocale();
   const [open, setOpen] = React.useState(false);
@@ -161,7 +202,7 @@ const CategoryRows = ({ category }: { category: ContextBreakdownCategory }) => {
           {formatCompactTokenCount(category.tokens, locale)}
         </span>
         <span className="w-9 shrink-0 text-right text-muted-foreground">
-          {formatShare(locale, category.share)}
+          {formatShare(locale, shareTenths)}
         </span>
       </button>
       {open && (
@@ -224,10 +265,18 @@ export const ContextBreakdownRows = ({
     return null;
   }
 
+  const tenths = displayShareTenths(
+    categories.map((category) => category.share)
+  );
+
   return (
     <div className="flex flex-col gap-0.5">
-      {categories.map((category) => (
-        <CategoryRows category={category} key={category.key} />
+      {categories.map((category, index) => (
+        <CategoryRows
+          category={category}
+          key={category.key}
+          shareTenths={tenths[index] ?? 0}
+        />
       ))}
       <span className="px-1 text-muted-foreground text-xs">
         {t("metrics.context.breakdown.estimated")}

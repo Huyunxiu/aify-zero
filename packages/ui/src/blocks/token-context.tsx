@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import type {
   AgentToolSet,
   AgentTurn,
@@ -14,6 +14,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "../components/popover";
+import { contextBreakdownQueryOptions } from "../lib/context-breakdown-query";
 import { client } from "../lib/orpc";
 import { outputThroughputPoints } from "../lib/output-throughput";
 import { cn } from "../lib/utils";
@@ -308,18 +309,15 @@ const ContextBreakdownBody = ({
   sessionId?: string;
   revisionKey: string;
 }) => {
-  const { data } = useQuery({
-    enabled: sessionId !== undefined && panel.usedTokens > 0,
-    placeholderData: keepPreviousData,
-    queryFn: async () =>
-      await client.session.getContextBreakdown({ sessionId: sessionId ?? "" }),
-    queryKey: [
-      "contextBreakdown",
-      sessionId ?? "",
-      panel.usedTokens,
+  const { data } = useQuery(
+    contextBreakdownQueryOptions({
+      fetch: () =>
+        client.session.getContextBreakdown({ sessionId: sessionId ?? "" }),
       revisionKey,
-    ],
-  });
+      sessionId,
+      usedTokens: panel.usedTokens,
+    })
+  );
 
   return (
     <ContextOccupancyPanel {...panel} breakdown={data?.breakdown ?? null} />

@@ -4,9 +4,11 @@ import type {
   BranchMetrics,
   ContextBreakdown,
 } from "@workspace/agent-client";
+import { CONTEXT_BREAKDOWN_CATEGORY_KEYS } from "@workspace/agent-client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, test } from "vitest";
 
+import { ContextBreakdownRows } from "../src/blocks/context-breakdown";
 import { ContextOccupancyPanel } from "../src/blocks/token-context";
 import { i18n } from "../src/i18n";
 
@@ -227,6 +229,33 @@ describe("the Context Breakdown rows", () => {
     expect(panel).not.toContain("Messages");
   });
 
+  test("prints shares that add to 100 percent", () => {
+    // Each row rounds on its own here, which would print 20.3% four times and
+    // 18.7% once: 99.9 percent. The largest-remainder step must move the
+    // leftover tenths, so the column adds to the whole.
+    const tokens = [61, 61, 61, 61, 56];
+    const uneven: ContextBreakdown = {
+      categories: CONTEXT_BREAKDOWN_CATEGORY_KEYS.map((key, index) => ({
+        items: [],
+        key,
+        share: (tokens[index] ?? 0) / 300,
+        tokens: tokens[index] ?? 0,
+      })),
+      totalTokens: 300,
+    };
+    const html = renderToStaticMarkup(
+      <ContextBreakdownRows breakdown={uneven} />
+    );
+    // The share sits alone in its span; the token count beside it has no
+    // separator in the stripped text.
+    const shares = [...html.matchAll(/>(\d+(?:\.\d+)?)%</gu)].map((match) =>
+      Number(match[1])
+    );
+
+    expect(shares).toHaveLength(5);
+    expect(shares.reduce((sum, share) => sum + share, 0)).toBeCloseTo(100, 10);
+  });
+
   test("follows the active locale", async () => {
     await i18n.changeLanguage("zh-CN");
     const panel = text(renderPanel({ breakdown }));
@@ -325,6 +354,8 @@ describe("the output throughput sparkline", () => {
     expect(html).toContain("var(--chart-1)");
     expect(html).toContain("var(--border)");
     expect(html).toContain("var(--popover)");
+    // The average line is the only dashed stroke; the crosshair is solid.
+    expect(html).toContain('stroke-dasharray="3 3"');
     expect(html).not.toMatch(/#[0-9a-f]{3,8}/iu);
   });
 });
