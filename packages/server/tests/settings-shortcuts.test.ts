@@ -125,7 +125,7 @@ describe("settings Shortcuts", () => {
       updateUserSettingsSchema.parse({
         shortcuts: { "open-settings": { key: "KeyN", modifiers: ["ctrl"] } },
       })
-    ).toThrow(/belongs to another Shortcut/u);
+    ).toThrow(/is used by another Shortcut/u);
   });
 
   test("the API refuses a binding without Mod, Alt, or Ctrl", () => {
