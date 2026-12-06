@@ -18,31 +18,40 @@ code holds ready.
 
 ## How to get to it (user POV)
 
-Open a session. The policy button sits in the composer's toolbar and shows the current text
-(`Edit` by default). Press it, then choose a posture from the menu.
+First create a project: `New project`, name it, and point its path at the `projectDir` that
+`.e2e/verify/current.json` names. Then open a session in that project (hover the project and
+press `New session in this project`). Without the project the session has no working
+directory, and the edit cannot land.
 
-Send a message that changes a file. Under `Edit` the change lands; the right panel's
-`Changes` view lists it. Switch to `Read-only`, send the same message, and the call is
-refused with `This session's approval policy refuses writes to disk.` The file does not
-change.
+The policy button sits in the composer's toolbar and shows the current text (`Edit` by
+default). Press it, then choose a posture from the menu.
+
+Send `Update the second line in notes.md`. Under `Edit` the change lands; the right panel's
+`Changes` view lists it. For `Read-only`, use a new scene, because the fake provider spends
+each rule once and a second send in the same scene never reaches the tool.
 
 ## Driving it with the scene
 
-The file-change pass runs on the `edit-then-answer` scene:
+One posture needs one scene. The fake provider spends each rule once, so a second send in the
+same scene meets an exhausted script: the turn stays `Working` and retries, no tool call runs,
+and no refusal sentence appears.
 
 ```bash
 vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario edit-then-answer
 ```
 
-Send `Update the second line in notes.md`. Open the right panel with the button at the top
-right and choose `Changes`: it says `1 files changed`, and the tree holds `notes.md`.
+Open the scene, create the project that points at `projectDir`, start a session in it, then:
 
-Policy switch: `getByRole("button", { name: "Edit", exact: true })`, then the radio item
-`getByRole("menuitemradio", { name: /^Read-only/u })`. Send the same message again. Right:
-the refusal sentence appears, and `notes.md` inside the `projectDir` that
-`.e2e/verify/current.json` names still holds `second line`.
+- Policy button: `getByRole("button", { name: "Edit", exact: true })`, then a radio item such
+  as `getByRole("menuitemradio", { name: /^Read-only/u })`.
+- Send `Update the second line in notes.md`.
+- Right panel: the button at the top right opens it; choose `Changes`. It says
+  `1 files changed`, and the tree holds `notes.md`.
+- Under `Edit`, `notes.md` in `projectDir` holds `second line edited`.
+- Under `Read-only`, the refusal sentence appears and the file still holds `second line`.
 
-Then set `Full access` and send again: the change lands, and no card appears.
+For the next posture, run `scene.ts stop`, start a new scene, and create the project again.
+`Full access` lets the change land and draws no card, like `Edit`.
 
 The same path as a headless case:
 
@@ -58,6 +67,8 @@ vp exec playwright test --config e2e/playwright.config.ts e2e/approval-policy.e2
   Match the `menuitemradio`, not a loose text.
 - `Read-only` refuses with a sentence, not a card. The automated suite asserts the absence of
   `Approve` for exactly this reason.
+- A second send in one scene cannot reach the tool: the fake provider's rules are spent. The
+  turn stays `Working` and retries. Restart the scene per posture.
 - A run that nobody started (a timer, a schedule) uses the stored policy. The tier answers
   how often to ask, not whether a run may happen.
 - The timer case in the automated suite waits a full minute: the timer minimum is a

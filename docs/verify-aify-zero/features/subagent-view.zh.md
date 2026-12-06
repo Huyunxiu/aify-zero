@@ -4,13 +4,13 @@
 
 ## 子特性
 
-- 子代理跑的时候，父对话里出现一行委派。
+- 子代理跑的时候，收起的步骤链下面浮出一张 `Subagent` 卡。展开步骤链，它变回一行步骤。
 - 父回合可以在子代理之前收尾。
 - 子代理落定时写一条待办通知。通知是一个 note 块，标签 `Subagent finished`，带名字和
   报告。它没有按钮。
 - 闲下来的父会话被唤醒，从通知回答，而不是再调一次工具。
-- 子记录的只读视图在 `/sessions/<id>?subagent=<id>`。它是父对话旁边的 `Subagent`
-  面板，只读。
+- 子记录的只读视图在 `/sessions/<id>?subagent=<子 id>`。它是父对话旁边的标签面板，
+  只读。标签用委派的描述（`Find the router`）；没有调用点名子代理时，回退成 `Subagent`。
 
 ## 人以什么路径到达（用户视角）
 
@@ -19,7 +19,9 @@
 `Subagent finished` 块，带报告 `The router is in apps/server/src/router.ts.`，父会话接着
 回答 `AGENT-1 says the router is in apps/server/src/router.ts.`。
 
-只读视图就是一个地址：拿会话地址，加上 `?subagent=<sessionId>`。
+按一下收起的步骤链下面那张 `Subagent` 卡。地址多出 `&subagent=<子 id>`，面板用委派
+命名（`Find the router`）。`?subagent=<自己的 id>` 这种地址打开的是这个会话自己的记录，
+面板叫 `Subagent`；无头视图用例用的就是这个形状。
 
 ## 怎么驱动
 
@@ -31,11 +33,12 @@ vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario subagent
 
 选择器：
 
-- 通知块：`getByText("Subagent finished")`，以及它下面的报告文字。
+- 通知块：`getByRole("note", { name: "Subagent finished" })`，报告文字就在里面。
+- 浮出的卡：`[data-slot="surfaced-subagent"]`，名字是 `Subagent` 加任务描述。
 - 父对话是页面上第一个 `getByRole("log")`。
-- 只读视图：`getByRole("tabpanel", { name: "Subagent" })`。它必须有宽度；收起来的面板
-  里面装着文字，但什么也看不见。面板里 `[data-slot="message-scroller-viewport"]` 必须有
-  高度，文字里有子代理的回答。
+- 只读视图：卡打开的那条用 `getByRole("tabpanel", { name: "Find the router" })`。它必须
+  有宽度；收起来的面板里面装着文字，但什么也看不见。面板里
+  `[data-slot="message-scroller-viewport"]` 必须有高度，文字里有子代理的回答。
 - 父日志仍然有父消息，而且仍然排在第一个。
 
 一趟完整验收算对的样子：一个 `Subagent finished` 块、块上没有按钮、报告文字只出现一次、

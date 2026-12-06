@@ -1,10 +1,11 @@
 /**
  * Drive one mapped feature against the recorded scene and save proof.
  *
- * The scene must already run (`scene.ts start`). This script opens the Sign-in
- * Link in a headless Chromium, walks the feature path, writes one screenshot per
- * state into `.e2e/verify/evidence/<stamp>/`, and checks the persisted side effect
- * through the API.
+ * The scene must already run (`scene.ts start`). This script mints its own
+ * Sign-in Link, opens it in a headless Chromium, walks the feature path, writes one
+ * screenshot per state into `.e2e/verify/evidence/<stamp>/`, and checks the
+ * persisted side effect through the API. A ticket buys one exchange and expires in
+ * ten minutes, so the recorded link goes stale during a long pass.
  *
  * Usage:
  *   vp exec tsx docs/verify-aify-zero/scripts/drive.ts --feature session-lifecycle
@@ -80,6 +81,33 @@ const readState = (): SceneState => {
   return parsed as SceneState;
 };
 
+/**
+ * Mint a fresh Sign-in Link for this pass.
+ *
+ * A ticket buys one exchange and expires after ten minutes, so a pass must not
+ * depend on the link the scene recorded.
+ */
+const mintLoginUrl = async (state: SceneState): Promise<string> => {
+  const response = await fetch(`${state.apiUrl}/api/openapi/auth/tickets`, {
+    body: JSON.stringify({ name: "verify drive" }),
+    headers: {
+      authorization: `Bearer ${state.token}`,
+      "content-type": "application/json",
+    },
+    method: "POST",
+  });
+
+  if (!response.ok) {
+    throw new DriveFailedError(
+      `the API refused to mint a Sign-in Link: ${response.status} ${await response.text()}`
+    );
+  }
+
+  const { url } = (await response.json()) as { url: string };
+
+  return url;
+};
+
 /** Call one oRPC RPC route with the scene's machine token. */
 const callRpc = async (
   state: SceneState,
@@ -138,7 +166,20 @@ const driveSessionLifecycle = async (context: DriveContext): Promise<void> => {
     );
   }
 
-  await page.goto(state.loginUrl);
+  // A scene serves one pass: a failed pass leaves its session behind, and the
+  // next run would then delete the wrong row and never reach the empty state.
+  const before = await callRpc(state, "session/listSessions", {
+    direction: "desc",
+  });
+  const leftover =
+    (before.json as { json?: { sessions?: unknown[] } }).json?.sessions ?? [];
+  if (leftover.length > 0) {
+    throw new DriveFailedError(
+      `the scene holds ${leftover.length} session(s); a pass needs a fresh scene: scene.ts stop, then scene.ts --scenario session-delete`
+    );
+  }
+
+  await page.goto(await mintLoginUrl(state));
   const newSession = page.getByText("New Session", { exact: true });
   await expect(newSession).toBeVisible({ timeout: 20_000 });
   await screenshot(context, "01-home");
@@ -152,11 +193,13 @@ const driveSessionLifecycle = async (context: DriveContext): Promise<void> => {
   await page.keyboard.type("First message");
   await page.getByRole("button", { name: "Send" }).click();
 
-  const finished = page.getByText("Finished", { exact: true });
-  await expect(finished).toHaveCount(1, { timeout: 60_000 });
+  const settled = page.locator(
+    '[data-slot="assistant-message"][data-turn-status="done"]'
+  );
+  await expect(settled).toHaveCount(1, { timeout: 60_000 });
   const row = page.getByRole("button", { name: /Session one/u });
   await expect(row).toBeVisible({ timeout: 20_000 });
-  await screenshot(context, "03-finished");
+  await screenshot(context, "03-settled");
 
   // The API names the session id; the UI only shows the title.
   const listed = await callRpc(state, "session/listSessions", {
