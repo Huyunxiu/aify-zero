@@ -235,16 +235,22 @@ describe("the session Context Breakdown API", () => {
     });
 
     // One context file in the Project and one in the Bot Home: two sources that
-    // the prompt renders as two `<project_instructions>` blocks.
+    // the prompt renders as two `<project_instructions>` blocks. The files are
+    // long enough that both keep a token after the integer reduction. The
+    // weights also include the machine's absolute paths, so short files can
+    // lose the last token to a path-length change and drop one row.
     const projectDir = path.join(server.dir, "project");
     mkdirSync(projectDir, { recursive: true });
     writeFileSync(
       path.join(projectDir, "AGENTS.md"),
-      "Read the project guide first.\n"
+      "Read the project guide first. ".repeat(8)
     );
     const botHome = server.runtime.paths.getBotHomeDir(bot.id);
     mkdirSync(botHome, { recursive: true });
-    writeFileSync(path.join(botHome, "AGENTS.md"), "Prefer small files.\n");
+    writeFileSync(
+      path.join(botHome, "AGENTS.md"),
+      "Prefer small files. ".repeat(12)
+    );
 
     // One Bot skill so the Available Skills index and the load-skill call have
     // something real to name.
