@@ -50,12 +50,6 @@
         "dracula": "Dracula",
         "custom": "自定义"
       },
-      "botAvatarStyle": {
-        "title": "Bot 头像样式",
-        "description": "Bot 未上传图片时显示的生成头像",
-        "facehash": "Facehash",
-        "oreo": "Oreo"
-      },
       "custom": {
         "background": "背景色",
         "accent": "强调色",

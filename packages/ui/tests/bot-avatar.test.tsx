@@ -1,14 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
 
-import {
-  BotAvatar,
-  GeneratedBotAvatar,
-  oreoPaletteFor,
-  oreoShapeFor,
-} from "../src/blocks/bot-avatar";
+import { BotAvatar, GeneratedBotAvatar } from "../src/blocks/bot-avatar";
 import { AssistantAvatar, UserAvatar } from "../src/blocks/message-avatar";
-import { botAvatarStyleFrom } from "../src/lib/bot-avatar-style";
+import { botFaceFor } from "../src/lib/bot-avatar-face";
 
 const { assetUrl } = vi.hoisted(() => ({
   assetUrl: vi.fn<
@@ -20,6 +15,13 @@ vi.mock(import("../src/lib/asset-url"), () => ({ assetUrl }));
 
 /** Renders the markup without the name, which only the root label carries. */
 const withoutLabel = (html: string) => html.replace(/aria-label="[^"]*"/g, "");
+
+/** The title the library gives a shape family, which the markup carries. */
+const shapeTitle = (botId: string) => {
+  const { shape } = botFaceFor(botId);
+
+  return `${shape.charAt(0).toUpperCase()}${shape.slice(1)} avatar`;
+};
 
 describe("Bot 头像", () => {
   test("有上传图片时取的就是那张图片", () => {
@@ -50,16 +52,14 @@ describe("Bot 头像", () => {
     expect(assetUrl).not.toHaveBeenCalled();
   });
 
-  test("没有图片时画 Facehash 的脸", () => {
+  test("没有图片时画生成的脸", () => {
     const html = renderToStaticMarkup(
       <BotAvatar botId="bot-1" name="Writer" />
     );
 
-    expect(html).toContain("data-facehash");
-    expect(html).toMatch(/bg-chart-[1-5]/);
+    expect(html).toContain("<svg");
+    expect(html).toContain(shapeTitle("bot-1"));
     expect(html).toMatch(/data-slot="avatar"[^>]*aria-label="Writer"/);
-    expect(html).not.toContain("data-facehash-initial");
-    expect(html).not.toContain("facehash-blink");
   });
 
   test("生成的脸裁在圆形里", () => {
@@ -103,95 +103,67 @@ describe("消息头像", () => {
     const html = renderToStaticMarkup(<AssistantAvatar bot={null} />);
 
     expect(html).toContain("lucide-bot");
-    expect(html).not.toContain("data-facehash");
+    expect(html).toContain('aria-label="Assistant"');
   });
 });
 
 describe("生成头像", () => {
   test("同一个 botId 画出同一张脸", () => {
     const first = renderToStaticMarkup(
-      <GeneratedBotAvatar botId="bot-1" mode="light" style="facehash" />
+      <GeneratedBotAvatar botId="bot-1" mode="light" />
     );
     const again = renderToStaticMarkup(
-      <GeneratedBotAvatar botId="bot-1" mode="light" style="facehash" />
-    );
-    const other = renderToStaticMarkup(
-      <GeneratedBotAvatar botId="bot-2" mode="light" style="facehash" />
+      <GeneratedBotAvatar botId="bot-1" mode="light" />
     );
 
     expect(again).toBe(first);
-    expect(other).not.toBe(first);
   });
 
-  test("Oreo 按 botId 选形状，并跟着明暗换色", () => {
-    const light = renderToStaticMarkup(
-      <GeneratedBotAvatar botId="bot-1" mode="light" style="oreo" />
-    );
-    const dark = renderToStaticMarkup(
-      <GeneratedBotAvatar botId="bot-1" mode="dark" style="oreo" />
-    );
-    const shape = oreoShapeFor("bot-1");
-    const title = `${shape.charAt(0).toUpperCase()}${shape.slice(1)} avatar`;
-
-    expect(light).toContain("<svg");
-    expect(light).toContain(title);
-    expect(dark).toContain(title);
-    expect(dark).not.toBe(light);
-  });
-
-  test("Oreo 也按 botId 选色板", () => {
+  test("不同 botId 画出不同的脸", () => {
     const first = renderToStaticMarkup(
-      <GeneratedBotAvatar botId="bot-1" mode="light" style="oreo" />
+      <GeneratedBotAvatar botId="bot-1" mode="light" />
     );
     const other = renderToStaticMarkup(
-      <GeneratedBotAvatar botId="bot-2" mode="light" style="oreo" />
+      <GeneratedBotAvatar botId="bot-2" mode="light" />
     );
 
     expect(other).not.toBe(first);
+  });
+
+  test("明暗两种模式用同一张脸、两种配色", () => {
+    const light = renderToStaticMarkup(
+      <GeneratedBotAvatar botId="bot-1" mode="light" />
+    );
+    const dark = renderToStaticMarkup(
+      <GeneratedBotAvatar botId="bot-1" mode="dark" />
+    );
+
+    expect(light).toContain(shapeTitle("bot-1"));
+    expect(dark).toContain(shapeTitle("bot-1"));
+    expect(dark).not.toBe(light);
   });
 });
 
-describe("Oreo 形状", () => {
-  test("由 botId 在 flare、nova、jade 里选", () => {
-    const picked = ["default", "bot-1", "bot-2", "bot-3", "bot-4"].map(
-      oreoShapeFor
+describe("Bot 的脸", () => {
+  test("形状取自 flare、nova、jade", () => {
+    const shapes = ["default", "bot-1", "bot-2", "bot-3", "bot-4"].map(
+      (botId) => botFaceFor(botId).shape
     );
 
     expect(
-      picked.every((shape) => ["flare", "nova", "jade"].includes(shape))
+      shapes.every((shape) => ["flare", "nova", "jade"].includes(shape))
     ).toBeTruthy();
-    expect(new Set(picked).size).toBeGreaterThan(1);
+    expect(new Set(shapes).size).toBeGreaterThan(1);
   });
 
-  test("同一个 botId 永远是同一个形状", () => {
-    expect(oreoShapeFor("bot-9")).toBe(oreoShapeFor("bot-9"));
-  });
-});
-
-describe("Oreo 色板", () => {
   test("默认 Bot 用 blueberry-milk", () => {
-    expect(oreoPaletteFor("default").id).toBe("blueberry-milk");
+    expect(botFaceFor("default").palette.id).toBe("blueberry-milk");
   });
 
-  test("其他 Bot 的色板由 botId 决定", () => {
-    const first = oreoPaletteFor("bot-1");
-    const again = oreoPaletteFor("bot-1");
+  test("同一个 botId 的色板不变", () => {
+    const first = botFaceFor("bot-9");
+    const again = botFaceFor("bot-9");
 
-    expect(again).toBe(first);
-    expect(first.id).not.toBe("");
-  });
-});
-
-describe("Bot 头像样式", () => {
-  test("没有存过时用 Facehash", () => {
-    expect(botAvatarStyleFrom(null)).toBe("facehash");
-  });
-
-  test("存的值坏掉时也回落到 Facehash", () => {
-    expect(botAvatarStyleFrom("oreo-ish")).toBe("facehash");
-  });
-
-  test("存过的 Oreo 照用", () => {
-    expect(botAvatarStyleFrom("oreo")).toBe("oreo");
+    expect(again.palette.id).toBe(first.palette.id);
   });
 });

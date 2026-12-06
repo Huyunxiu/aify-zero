@@ -215,11 +215,6 @@ palette locks the interface to that mode while active without discarding the rea
 preference.
 _Avoid_: Polarity, appearance, variant
 
-**Bot Avatar Style**:
-The generated face a Bot shows when it has no uploaded image: `Facehash` or `Oreo`. One
-preference applies to every Bot, and the Bot's `botId` decides the face, not its name.
-_Avoid_: Avatar engine, avatar generator
-
 **Syntax Theme**:
 The color assignment used to highlight source code and diffs for a palette in one mode.
 _Avoid_: Highlight theme, Shiki theme, code skin

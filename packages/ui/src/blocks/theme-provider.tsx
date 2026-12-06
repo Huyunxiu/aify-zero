@@ -1,9 +1,4 @@
 import { LOCAL_STORAGE_KEYS } from "@workspace/shared/constants";
-import {
-  BOT_AVATAR_STYLES,
-  botAvatarStyleFrom,
-} from "@workspace/ui/lib/bot-avatar-style";
-import type { BotAvatarStyle } from "@workspace/ui/lib/bot-avatar-style";
 import type { CustomPaletteInput, PaletteChoice } from "@workspace/ui/theme";
 import {
   CUSTOM_PALETTE,
@@ -55,10 +50,6 @@ type ThemeProviderState = {
   customPalette: CustomPaletteInput;
   setCustomPalette: (next: CustomPaletteInput) => void;
   resetCustomPalette: () => void;
-  /** The generated face a Bot without an uploaded image shows. */
-  botAvatarStyle: BotAvatarStyle;
-  botAvatarStyles: readonly BotAvatarStyle[];
-  setBotAvatarStyle: (style: BotAvatarStyle) => void;
 };
 
 const COLOR_SCHEME_QUERY = "(prefers-color-scheme: dark)";
@@ -190,13 +181,6 @@ export function ThemeProvider({
     resolveMode(palette, theme, customPalette)
   );
 
-  const [botAvatarStyle, setBotAvatarStyleState] = useState<BotAvatarStyle>(
-    () =>
-      botAvatarStyleFrom(
-        localStorage.getItem(LOCAL_STORAGE_KEYS.BOT_AVATAR_STYLE)
-      )
-  );
-
   const lastAppliedRef = useRef<string | null>(null);
 
   const applyDocumentTheme = useCallback(
@@ -309,11 +293,6 @@ export function ThemeProvider({
     setCustomPalette(customPaletteDefaults(customPaletteMode(customPalette)));
   }, [customPalette, setCustomPalette]);
 
-  const setBotAvatarStyle = useCallback((next: BotAvatarStyle) => {
-    localStorage.setItem(LOCAL_STORAGE_KEYS.BOT_AVATAR_STYLE, next);
-    setBotAvatarStyleState(next);
-  }, []);
-
   useEffect(() => {
     applyDocumentTheme(palette, theme, customPalette, false);
 
@@ -363,11 +342,6 @@ export function ThemeProvider({
         if (nextCustom !== null) {
           setCustomPaletteState(nextCustom);
         }
-        return;
-      }
-
-      if (event.key === LOCAL_STORAGE_KEYS.BOT_AVATAR_STYLE) {
-        setBotAvatarStyleState(botAvatarStyleFrom(event.newValue));
       }
     };
 
@@ -382,14 +356,11 @@ export function ThemeProvider({
 
   const value = useMemo(
     () => ({
-      botAvatarStyle,
-      botAvatarStyles: BOT_AVATAR_STYLES,
       customPalette,
       palette,
       palettes,
       resetCustomPalette,
       resolvedTheme,
-      setBotAvatarStyle,
       setCustomPalette,
       setPalette,
       setTheme,
@@ -397,13 +368,11 @@ export function ThemeProvider({
       themes: THEME_VALUES,
     }),
     [
-      botAvatarStyle,
       customPalette,
       palette,
       palettes,
       resetCustomPalette,
       resolvedTheme,
-      setBotAvatarStyle,
       setCustomPalette,
       setPalette,
       setTheme,

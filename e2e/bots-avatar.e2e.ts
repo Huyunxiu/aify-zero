@@ -78,7 +78,7 @@ test("a Bot's uploaded avatar reaches every face of that Bot", async ({
       .getByRole("button", { name: "Upload image" })
       .locator("xpath=ancestor::*[@data-slot='item'][1]");
     await expect(page.locator(`img[alt="${BOT_NAME}"]`)).toHaveCount(0);
-    await expect(avatarRow.locator("[data-facehash]")).toHaveCount(1);
+    await expect(avatarRow.locator('svg[role="img"]')).toHaveCount(1);
 
     await page.getByLabel("Upload image").setInputFiles(avatarFile);
 
@@ -114,51 +114,6 @@ test("a Bot's uploaded avatar reaches every face of that Bot", async ({
     throw error;
   } finally {
     rmSync(uploadDir, { recursive: true, force: true });
-    await stack?.stop({
-      keep: failed || process.env.E2E_KEEP_ARTIFACTS === "1",
-    });
-  }
-});
-
-test("the Bot avatar style follows Appearance and survives a reload", async ({
-  page,
-}) => {
-  let stack: Stack | undefined;
-  let failed = false;
-
-  try {
-    stack = await startStack();
-    await page.goto(stack.loginUrl);
-    await expect(page.getByText("No projects", { exact: true })).toBeVisible();
-
-    await page.goto(new URL("/settings/appearance", stack.loginUrl).href);
-    await expect(page).toHaveURL(/\/settings\/appearance$/u);
-
-    const row = page
-      .getByText("Bot Avatar Style")
-      .locator("xpath=ancestor::*[@data-slot='item'][1]");
-    const faces = row.locator('[data-slot="avatar"]');
-
-    // Facehash is the default: three generated faces and no image.
-    await expect(faces).toHaveCount(3);
-    await expect(row.locator("[data-facehash]")).toHaveCount(3);
-
-    await row.getByRole("combobox").click();
-    await page.getByRole("option", { name: "Oreo" }).click();
-
-    // The preview switches at once: Oreo draws its own SVG, not a Facehash face.
-    await expect(row.locator("[data-facehash]")).toHaveCount(0);
-    await expect(row.locator('svg[role="img"]')).toHaveCount(3);
-    await expect(row.getByRole("combobox")).toContainText("Oreo");
-
-    // The choice is stored, not held by this page.
-    await page.reload();
-    await expect(row.getByRole("combobox")).toContainText("Oreo");
-    await expect(row.locator("[data-facehash]")).toHaveCount(0);
-  } catch (error) {
-    failed = true;
-    throw error;
-  } finally {
     await stack?.stop({
       keep: failed || process.env.E2E_KEEP_ARTIFACTS === "1",
     });

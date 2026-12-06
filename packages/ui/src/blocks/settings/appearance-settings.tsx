@@ -1,4 +1,3 @@
-import { BotAvatar } from "@workspace/ui/blocks/bot-avatar";
 import { useTheme } from "@workspace/ui/blocks/theme-provider";
 import { Button } from "@workspace/ui/components/button";
 import { Input } from "@workspace/ui/components/input";
@@ -36,9 +35,6 @@ type Option<Value extends string> = {
   label: string;
   value: Value;
 };
-
-/** Three faces that show the active Bot Avatar Style beside its selector. */
-const PREVIEW_BOT_IDS = ["preview-1", "preview-2", "preview-3"] as const;
 
 /** One setting: a label and a description on the left, a select on the right. */
 function SettingSelectRow<Value extends string>({
@@ -175,11 +171,6 @@ export function AppearanceSettings() {
     value: palette,
   }));
 
-  const botAvatarStyles = themeContext.botAvatarStyles.map((style) => ({
-    label: t(`settings.appearance.botAvatarStyle.${style}`),
-    value: style,
-  }));
-
   const lockedMode = lockedPaletteMode(themeContext.palette);
   const themeLocked = isCustom || lockedMode !== null;
 
@@ -226,21 +217,6 @@ export function AppearanceSettings() {
           items={palettes}
           value={themeContext.palette}
           onChange={themeContext.setPalette}
-        />
-        <SettingSeparator />
-        <SettingSelectRow
-          title={t("settings.appearance.botAvatarStyle.title")}
-          description={t("settings.appearance.botAvatarStyle.description")}
-          extraAction={
-            <div className="flex items-center gap-1 pr-1">
-              {PREVIEW_BOT_IDS.map((botId) => (
-                <BotAvatar botId={botId} key={botId} size="xs" />
-              ))}
-            </div>
-          }
-          items={botAvatarStyles}
-          value={themeContext.botAvatarStyle}
-          onChange={themeContext.setBotAvatarStyle}
         />
         {isCustom ? (
           <>
