@@ -25,16 +25,24 @@ test("Sidebar new session: the row and its shortcut start one session", async ({
     await expect(row.locator("kbd")).toHaveText(KEYCAP);
     await expect(row).toHaveAttribute("aria-keyshortcuts", ARIA_SHORTCUT);
 
-    // The row is the selected item on the new-session screen.
-    await expect(row).toHaveAttribute("data-active", "");
+    // The row is an action, not a location; it rests without a fill.
+    const resting = await row.evaluate(
+      (element) => getComputedStyle(element).backgroundColor
+    );
+    expect(resting).toBe("rgba(0, 0, 0, 0)");
+
+    // A fine pointer gives the row a wash, and only while it hovers.
+    await row.hover();
+    await page.waitForTimeout(250);
+    const hovered = await row.evaluate(
+      (element) => getComputedStyle(element).backgroundColor
+    );
+    expect(hovered).not.toBe(resting);
 
     const before = page.url();
     await page.keyboard.press(PRESS);
     await page.waitForURL(/\/sessions\/[^/?]+/u);
     expect(page.url()).not.toBe(before);
-
-    // A saved session is not the new-session screen.
-    await expect(row).not.toHaveAttribute("data-active", "");
   } finally {
     await stack?.stop();
   }

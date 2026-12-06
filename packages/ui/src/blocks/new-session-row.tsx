@@ -5,7 +5,6 @@ import { useTranslation } from "react-i18next";
 import { NEW_SESSION_SHORTCUT } from "../lib/shortcut";
 
 type NewSessionRowProps = {
-  isActive: boolean;
   onCreate: () => void;
 };
 
@@ -15,19 +14,20 @@ type NewSessionRowProps = {
  * The row uses the geometry of `SidebarMenuButton` — 32px high, 8px padding,
  * 16px icon, 13px text — so the rows below it form one column. It does not use
  * that primitive because its hover paint must sit inside a fine-pointer media
- * query, and its selected paint must be stronger than its hover paint.
+ * query.
+ *
+ * The row starts a session; it does not mark a location. It therefore has no
+ * selected state, and it rests without a fill.
  */
-export function NewSessionRow({ isActive, onCreate }: NewSessionRowProps) {
+export function NewSessionRow({ onCreate }: NewSessionRowProps) {
   const { t } = useTranslation();
 
   return (
     <SidebarMenuItem>
       <button
-        aria-current={isActive ? "page" : undefined}
         aria-keyshortcuts={NEW_SESSION_SHORTCUT.ariaLabel}
         aria-label={t("sessions.create")}
-        className="flex h-8 w-full min-w-0 cursor-pointer items-center gap-2 overflow-hidden rounded-md p-2 text-left text-sidebar-foreground text-sm outline-hidden transition-[transform,background-color,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] [@media(hover:hover)_and_(pointer:fine)]:[&:not([data-active])]:hover:bg-sidebar-accent/60 [@media(hover:hover)_and_(pointer:fine)]:hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring active:[transform:scale(0.97)] data-active:bg-sidebar-accent data-active:font-medium data-active:text-sidebar-accent-foreground motion-reduce:transition-[background-color,color] motion-reduce:active:transform-none group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! [&_svg]:size-4 [&_svg]:shrink-0"
-        data-active={isActive ? "" : undefined}
+        className="flex h-8 w-full min-w-0 cursor-pointer items-center gap-2 overflow-hidden rounded-md p-2 text-left text-sidebar-foreground text-sm outline-hidden transition-[transform,background-color,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-sidebar-accent/60 [@media(hover:hover)_and_(pointer:fine)]:hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring active:[transform:scale(0.97)] motion-reduce:transition-[background-color,color] motion-reduce:active:transform-none group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! [&_svg]:size-4 [&_svg]:shrink-0"
         onClick={onCreate}
         type="button"
       >
