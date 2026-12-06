@@ -165,7 +165,7 @@ describe("Bot delegation CRUD", () => {
 
   test("all mode stores, and the candidates name every other active Bot", async () => {
     const { bot: first } = await client.bot.create({ name: "First" });
-    const { bot: second } = await client.bot.create({ name: "Second" });
+    await client.bot.create({ name: "Second" });
     const { bot: updated } = await client.bot.update({
       botId: first.id,
       delegation: { mode: "all", botIds: [] },
@@ -173,11 +173,12 @@ describe("Bot delegation CRUD", () => {
     const { bots } = await client.bot.delegationCandidates({
       botId: first.id,
     });
-    const ids = bots.map((candidate) => candidate.id);
+    const { bots: all } = await client.bot.list();
 
     expect(updated.delegation).toStrictEqual({ mode: "all", botIds: [] });
-    expect(ids).not.toContain(first.id);
-    expect(ids).toContain(second.id);
+    expect(new Set(bots.map((candidate) => candidate.id))).toStrictEqual(
+      new Set(all.map((bot) => bot.id).filter((id) => id !== first.id))
+    );
   });
 });
 

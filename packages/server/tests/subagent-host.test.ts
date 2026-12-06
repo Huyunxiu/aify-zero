@@ -2,17 +2,20 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import type { McpManager } from "@workspace/agent";
+import { McpManager } from "@workspace/agent";
 import { DEFAULT_BOT_TOOL_GROUPS } from "@workspace/agent-client";
 import type { BotModel } from "@workspace/db";
-import { describe, expect, test, vi } from "vitest";
+import type { Sandbox } from "@workspace/sandbox";
+import { describe, expect, test } from "vitest";
 
+import type { BotRepository } from "../src/routers/bot/bot.repository";
 import { normalizeBotRow } from "../src/routers/bot/bot.service";
 import type {
   ConfiguredModel,
   UserSettings,
 } from "../src/routers/settings/settings.schema";
 import { USER_SETTINGS_DEFAULTS } from "../src/routers/settings/settings.schema";
+import type { AcquireSessionSandboxInput } from "../src/sandbox/registry";
 import type { SessionDirectoryResolution } from "../src/session/directories";
 import {
   clampSandbox,
@@ -67,7 +70,6 @@ describe(clampSandbox, () => {
 
 const MODEL_REF = { providerId: "test-provider", modelId: "test-model" };
 
-/** A stored Bot row with the fields this test does not set. */
 const botRow = (overrides: Partial<BotModel> & { id: string }): BotModel => ({
   name: overrides.id,
   avatarPath: null,
@@ -92,7 +94,6 @@ const botRow = (overrides: Partial<BotModel> & { id: string }): BotModel => ({
   ...overrides,
 });
 
-/** The Bot and Project directories the resolver would read for one run. */
 function directoryOf(
   botId: string,
   projectId: string | undefined
@@ -111,12 +112,8 @@ function directoryOf(
   };
 }
 
-/**
- * Run the real resolver over stubbed dependencies.
- *
- * The clamp and the model choice are what this test proves, so the resolver
- * itself is real and only the outside world is a stub.
- */
+const unusedSandbox = {} as Sandbox;
+
 async function resolveFor(input: {
   parent: Partial<BotModel>;
   target: Partial<BotModel>;
@@ -132,7 +129,7 @@ async function resolveFor(input: {
       }),
     ],
   ]);
-  const dirs = path.join(mkdtempSync(path.join(tmpdir(), "subagent-host-")));
+  const tempDir = mkdtempSync(path.join(tmpdir(), "subagent-host-"));
 
   const settings: UserSettings = {
     ...USER_SETTINGS_DEFAULTS,
@@ -149,15 +146,12 @@ async function resolveFor(input: {
     ],
   };
 
-  const acquire = vi.fn<
-    (request: { sessionId: string; sandbox?: unknown }) => Promise<never>
-  >((request) => Promise.resolve({ ...request } as never));
+  const acquired: AcquireSessionSandboxInput[] = [];
 
   const resolve = createSubagentHostResolver({
     bots: {
       findById: (id: string) => Promise.resolve(rows.get(id) ?? null),
-      insert: () => Promise.reject(new Error("not used")),
-    } as never,
+    } as unknown as BotRepository,
     settings: {
       findConfiguredModel: (ref) =>
         Promise.resolve({
@@ -171,10 +165,15 @@ async function resolveFor(input: {
       Promise.resolve(
         directoryOf(request.botId ?? "target-bot", request.projectId)
       ),
-    sandboxes: { acquire },
-    mcpManager: {} as unknown as McpManager,
+    sandboxes: {
+      acquire: (request) => {
+        acquired.push(request);
+        return Promise.resolve(unusedSandbox);
+      },
+    },
+    mcpManager: new McpManager(),
     paths: {
-      getSessionDir: (id) => path.join(dirs, "sessions", id),
+      getSessionDir: (id) => path.join(tempDir, "sessions", id),
       getBotWorkspaceDir: (id) => `/bots/${id}/workspace`,
     },
     env: {},
@@ -189,12 +188,12 @@ async function resolveFor(input: {
     parentApprovalPolicy: input.parent.defaultApprovalPolicy ?? "edit",
   });
 
-  return { acquire, resolution };
+  return { acquired, resolution };
 }
 
 describe("the Delegated Bot host", () => {
   test("takes the stricter policy and the stricter sandbox from the two Bots", async () => {
-    const { acquire, resolution } = await resolveFor({
+    const { acquired, resolution } = await resolveFor({
       parent: {
         defaultApprovalPolicy: "edit",
         sandbox: sandbox("isolated"),
@@ -206,7 +205,7 @@ describe("the Delegated Bot host", () => {
     });
 
     expect(resolution.approvalPolicy).toBe("readonly");
-    expect(acquire.mock.calls[0]?.[0]).toMatchObject({
+    expect(acquired[0]).toMatchObject({
       sessionId: "child-1",
       sandbox: sandbox("isolated"),
     });

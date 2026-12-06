@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import type { Subagents } from "../src/extensions/capabilities.js";
 import { SUBAGENT_DEFINITIONS } from "../src/subagent/definitions.js";
+import type { DelegatableBot } from "../src/subagent/delegation.js";
 import {
   SubagentLimitReachedError,
   SubagentNotFoundError,
@@ -24,11 +25,14 @@ const capability = (overrides: Partial<Subagents> = {}): Subagents => ({
   ...overrides,
 });
 
-const createTool = (subagents: Subagents) =>
+const createTool = (
+  subagents: Subagents,
+  delegatableBots: readonly DelegatableBot[] = []
+) =>
   createCreateSubagentTool({
     subagents,
     definitions: SUBAGENT_DEFINITIONS,
-    delegatableBots: [],
+    delegatableBots,
   });
 
 /** What every one of these tools answers with. */
@@ -85,18 +89,21 @@ describe("create-subagent", () => {
       name: "Reviewer",
       description: "Reviews a diff",
     };
-    const tool = createCreateSubagentTool({
-      subagents: capability({
+    const tool = createTool(
+      capability({
         create: () =>
           Promise.resolve({
             name: "AGENT-1",
             sessionId: "child-1",
-            delegateBot: { ...reviewer, avatarPath: null },
+            delegateBot: {
+              id: reviewer.id,
+              name: reviewer.name,
+              avatarPath: null,
+            },
           }),
       }),
-      definitions: SUBAGENT_DEFINITIONS,
-      delegatableBots: [reviewer],
-    });
+      [reviewer]
+    );
     const result = await runTool(tool, {
       bot_id: reviewer.id,
       description: "Review the change",

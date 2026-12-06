@@ -1,4 +1,8 @@
-import type { ApprovalPolicy, InboxItem } from "@workspace/agent-client";
+import type {
+  ApprovalPolicy,
+  EnqueueInboxInput,
+  InboxItem,
+} from "@workspace/agent-client";
 import { describe, expect, test } from "vitest";
 
 import { createSessionAgent } from "../src/agent-factory.js";
@@ -288,7 +292,6 @@ const supervisorFor = (store: AgentStore) =>
     registry: new SessionEventRegistry<AgentToolSet>(),
   });
 
-/** A store holding one settled Delegated Bot child with one earlier turn. */
 const settledDelegatedStore = () => {
   const earlier = buildPromptTurn("Earlier brief.");
   const row: SessionRecord = {
@@ -316,7 +319,6 @@ const settledDelegatedStore = () => {
   let seq = 0;
 
   return {
-    row,
     findSessionBySubagentName: () => Promise.resolve(row),
     getSessionById: (id: string) => Promise.resolve(id === row.id ? row : null),
     listChildSessions: () => Promise.resolve([row]),
@@ -338,25 +340,14 @@ const settledDelegatedStore = () => {
           content: earlier,
         },
       ]),
-    insertInboxItem: (input: {
-      sessionId: string;
-      kind: string;
-      dedupeKey?: string;
-      deliverAt?: unknown;
-      content: unknown;
-      payload: unknown;
-    }) => {
+    insertInboxItem: (input: EnqueueInboxInput) => {
       seq += 1;
-      const item = {
+      const item: InboxItem = {
+        ...input,
+        seq,
         id: `item-${seq}`,
-        sessionId: input.sessionId,
-        kind: input.kind,
-        dedupeKey: input.dedupeKey ?? `item-${seq}`,
-        deliverAt: input.deliverAt ?? "turn-boundary",
-        content: input.content,
-        payload: input.payload,
         createdAt: seq,
-      } as unknown as InboxItem;
+      };
       items.push(item);
       return Promise.resolve(item);
     },
