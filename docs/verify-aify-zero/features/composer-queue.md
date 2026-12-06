@@ -5,12 +5,13 @@ states a change to the send path can break.
 
 ## Sub-features
 
-- Send one message. The Send button is disabled only when the draft is empty, meaning no text
-  and no attachment.
+- Send one message. The Send button is disabled when the draft is empty (no text and no
+  attachment) or when the session has no model.
 - Attach an image with `Upload files`. The attachment shows as a thumbnail; `Remove` takes
   it back before send.
 - While a turn is submitted or streaming, a `Steer` | `Queue` pair appears beside Send.
-  `Steer` is the default; `Queue` turns the send button into `Send as queued message`.
+  `Steer` is the default unless that session stored `Queue` as its followup choice; `Queue`
+  turns the send button into `Send as queued message`.
 - The Inbox dock sits above the composer and lists what waits under a `<n> pending` title.
   It offers `Send now` and `Remove`, and `Clear all` once two items wait.
 - `Stop` ends the reply. A queued item stays queued.
@@ -49,8 +50,9 @@ Manual path:
 - Questionnaire: `getByRole("button", { name: "Submit answers" })`.
 
 Right for a queue pass: two rows labelled `Waiting` under `2 pending` while the stream runs;
-after `Stop` the pending rows stay and the first turn's header reads `Stopped`; after
-`Send now` exactly one turn is settled (`data-turn-status="done"`) with
+after `Stop` the pending rows stay and the stopped turn carries
+`data-turn-status="aborted"`, showing the header `Stopped` only if no answer text arrived;
+after `Send now` exactly one turn is settled (`data-turn-status="done"`) with
 `Got both messages.` (a plain answer draws no step-chain header); the queue is empty; the
 transcript holds each user message once.
 
@@ -67,8 +69,11 @@ vp exec playwright test --config e2e/playwright.config.ts e2e/batching.e2e.ts
   `slow-answer`.
 - The `Steer` | `Queue` pair appears while the turn is submitted or streaming. Type the first
   message, send it, and wait for the pair before reaching for `Queue`.
-- Queue mode changes the send button's name. A selector that holds `Send` fails while the
-  mode is on.
+- Queue mode changes the send button's name. A name match is a case-insensitive substring, so
+  `Send` also finds `Send as queued message` and `Send now`; add `exact: true` when the mode
+  matters.
 - The browser is fresh for each Playwright launch, so the interface language is the i18n
-  default `en-US`. A signed-in human browser can be Chinese, and then every text selector in
-  this file fails.
+  default `en-US`. A signed-in human browser can be Chinese, and then the selectors that come
+  from i18n fail: `Send`, `Queue`, `2 pending`, `Send now`, `Clear all`, `Waiting`. The
+  composer's name, `Upload files`, `Remove`, `Stop`, and `Submit answers` are hardcoded English
+  and still match.

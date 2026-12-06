@@ -12,8 +12,10 @@ code holds ready.
 - `Read-only` refuses writes and commands. The refusal travels back to the model as a
   sentence, and the file does not change.
 - `Full access` answers allow for every class, except a questionnaire.
-- The approval card renders `Approve` and `Deny`, and `Approved` after approval. No posture
-  asks for a built-in tool today, so a person cannot reach the card by picking one.
+- The approval card renders `Approve` and `Deny`. It leaves the page as soon as it is
+  answered, so a person never sees it in an answered state. No posture asks before a change,
+  and the questionnaire is the one built-in call that every posture stops at; it draws its
+  own body, not the card.
 - The policy belongs to the session: it is copied at creation, then independent of the Bot.
 
 ## How to get to it (user POV)
@@ -33,8 +35,8 @@ each rule once and a second send in the same scene never reaches the tool.
 ## Driving it with the scene
 
 One posture needs one scene. The fake provider spends each rule once, so a second send in the
-same scene meets an exhausted script: the turn stays `Working` and retries, no tool call runs,
-and no refusal sentence appears.
+same scene meets an exhausted script: the turn ends in an error, no tool call runs, and no
+refusal sentence appears.
 
 ```bash
 vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario edit-then-answer
@@ -61,8 +63,9 @@ vp exec playwright test --config e2e/playwright.config.ts e2e/approval-policy.e2
 
 ## Gotchas
 
-- No posture asks before a built-in tool (ADR 0024). A pass that waits for `Approve` waits
-  for ever; the card is surface for the day a tier asks again.
+- No posture asks before a change (ADR 0024). The questionnaire is the exception: every
+  posture stops there, and it draws its own body. A pass that waits for `Approve` waits for
+  ever; the card is surface for the day a tier asks again.
 - The selector item text starts with the posture name, and the menu also holds a heading.
   Match the `menuitemradio`, not a loose text.
 - `Read-only` refuses with a sentence, not a card. The automated suite asserts the absence of

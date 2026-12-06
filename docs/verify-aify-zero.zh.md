@@ -75,7 +75,10 @@ API 启动时打印的 `[auth] sign in:` 是同一个形状，但现场在播种
 | `job-notice`       | 后台跑 `sleep 5; echo done`                       | 后台任务     |
 | `timer`            | 排一个 60 秒后的跟进                              | 定时器       |
 
-剧本在 `packages/agent/scenarios/`。`--scenario` 填那里的文件名，不带 `.json`。
+剧本在 `packages/agent/scenarios/`。`--scenario` 填那里的文件名，不带 `.json`。若取值是绝对路径、含 `/`
+或以 `.json` 结尾，则按当前目录解析成路径读取，因此一次性脚本可以放在 `/tmp`。
+
+表里列的是已登记特性需要的剧本；目录里还有更多。
 
 ## 体检
 
@@ -141,6 +144,9 @@ vp exec tsx docs/verify-aify-zero/scripts/drive.ts --feature session-lifecycle
 
 截图证明人看到了什么。一趟验收还要有副作用：磁盘上的文件、刷新之后那一行仍然不在、
 API 拒绝那个已删的 id。两样都写进提出改动的那个单子。
+
+证据还必须能反向成立：说出行为消失时会改变的那个观察。通过与失败看起来一样的探针
+什么也证明不了。
 
 现场日志留在 `.e2e/runs/<时间戳>/logs/api.log` 和 `web.log`。现场失败时会自动保留。
 

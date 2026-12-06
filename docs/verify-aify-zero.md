@@ -77,8 +77,11 @@ One scene keeps one script for its whole life. Pick the script that the feature 
 | `job-notice`       | runs `sleep 5; echo done` in the background                   | background jobs       |
 | `timer`            | sets a 60 s follow-up                                         | timers                |
 
-The scripts live in `packages/agent/scenarios/`. `--scenario` names a file there without
-`.json`.
+The scripts live in `packages/agent/scenarios/`. `--scenario` names one there without
+`.json`. A value that is an absolute path, holds `/`, or ends in `.json` is read from disk as
+a path, from the current directory, so a one-off script can live in `/tmp`.
+
+The table names the scripts the mapped features need; the directory holds more.
 
 ## Doctor
 
@@ -149,6 +152,9 @@ Proof goes to `.e2e/verify/evidence/<stamp>/`:
 A screenshot proves what a person saw. A pass also needs the side effect: the file on disk,
 the reload that keeps the row gone, the API that refuses the deleted id. Name both in the
 issue that asked for the change.
+
+A proof must also be able to fail: name the observation that changes when the behavior
+disappears. A probe whose pass and fail look the same proves nothing.
 
 Scene logs stay in `.e2e/runs/<stamp>/logs/api.log` and `web.log`. A failed scene keeps them
 automatically.

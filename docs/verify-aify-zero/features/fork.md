@@ -22,7 +22,7 @@ that turn (ADR 0049).
 ## How to get to it (user POV)
 
 Open a session with a finished answer. Put the pointer on the answer: the action row appears
-beside the text. Press the split icon. The app opens a new session titled
+under the answer. Press the split icon. The app opens a new session titled
 `Fork: <source title>`, and its history ends at the answer you pressed.
 
 The fork is a normal session from that point: send a message, rename it, or delete it. The
@@ -42,7 +42,7 @@ toast:
 | Code                          | Sentence                                                       | A person meets it when                                                                                                                                 |
 | ----------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `NOTHING_TO_FORK`             | There is nothing to fork in this chat yet.                     | The chat holds no turn. The control needs an answer, so an API call meets this, not the app.                                                           |
-| `TURN_NOT_FOUND`              | The requested turn was not found in this chat.                 | The named turn is not on the branch. A compaction between the draw and the press can do it.                                                            |
+| `TURN_NOT_FOUND`              | The requested turn was not found in this chat.                 | The named turn is not on the branch. An API call with a turn id that the branch does not hold meets it.                                                |
 | `TURN_NOT_FORKABLE`           | This turn cannot start a fork. Only a finished answer can.     | The answer still streams, or the turn waits in `wait_review`. The control draws as soon as the answer has text, so a press during a stream meets this. |
 | `FORK_WOULD_CUT_PENDING_WORK` | This turn cuts a background unit whose report is not here yet. | You started a subagent or a background job before the answer you pressed, and its report has not come back yet.                                        |
 
@@ -93,18 +93,21 @@ Two rules have server code and unit tests and no scene that drives them. This is
   cannot hold. No approval policy asks before a built-in tool (ADR 0024), so a scene that
   waits for `Approve` waits for ever. A questionnaire does ask, and it is the other way into
   `wait_review`: `interact` has no row in the policy table, so the question always reaches
-  the person. The repository has no questionnaire scene.
+  the person. The repository has one questionnaire script, inline in `e2e/composer.e2e.ts`;
+  its question comes before any answer text, so no scene draws a pressable control there.
 - **A fork that cuts a subagent report.** `cutsPendingWork` reads the start and the report of
-  a unit as one predicate, and it does not read the kind of unit. The live pass drove the job
-  branch only, because a subagent reports about 1.5 s after it starts and that window is too
-  narrow to press the icon. The job branch proves the predicate for both.
+  a unit as one predicate, and it does not read the kind of unit. A background job reports
+  seconds after it starts, so a pass can press the icon in that window; the job branch proves
+  the predicate for both. A subagent reports about 1.5 s after it starts, and that window is
+  too narrow to press.
 
 ## Gotchas
 
 - The control draws as soon as the answer has text, not when the turn ends. A press during
   the stream is a refusal, not a broken button.
 - A turn that waits in `wait_review` draws the same control, and a press there is a refusal
-  too. No scene holds a turn in that state.
+  too. The one questionnaire script keeps its question before any answer text, so no scene
+  draws a pressable control in that state.
 - The fork keeps the approval policy of the source: what the source lets pass does not ask
   again in the fork.
 - The title is always `Fork: <source title>`, so two forks of one session share a title.
