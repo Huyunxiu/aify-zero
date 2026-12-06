@@ -27,6 +27,8 @@ dist-ssr
 .claude/worktrees/
 
 local.db
+local.db-shm
+local.db-wal
 local.db.*
 
 .workbuddy
