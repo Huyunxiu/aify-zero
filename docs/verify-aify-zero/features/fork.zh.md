@@ -71,9 +71,9 @@ vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario slow-answer
   `getByRole("button", { name: "Fork", exact: true })` 能找到这个控件。松的 `/fork/iu`
   连侧栏里那条分叉也一起命中，因为标题以 `Fork:` 开头。
 
-## 两条没有活体验证的规则
+## 两条需要小心搭现场的规则
 
-两条规则有服务端代码和单元测试，没有剧本驱动它们。原因在这里。
+两条规则有服务端代码和单元测试。一条要剧本先把回合停住；另一条要在报告到达之前按下。
 
 - **回合停在 `wait_review` 时的分叉。** 规则本身是活的、也可驱动：它就是流中回答碰上的
   同一个 `TURN_NOT_FORKABLE` 判断。驱动不了的是触发条件。没有档位会让内置工具先问
@@ -82,8 +82,9 @@ vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario slow-answer
   剧本，写死在 `e2e/composer.e2e.ts` 里；它的问题出现在任何回答文字之前，所以没有剧本
   能在那个状态下画出可按的分叉控件。
 - **切断子代理报告的分叉。** `cutsPendingWork` 把单元的启动和报告当成一个判断，它不看单元
-  的种类。后台任务在启动几秒后回报，那一趟能在窗口里按下图标，所以后台任务这一支为两支
-  共用的判断作证。子代理在启动约 1.5 秒后就报告，窗口太窄按不中。
+  的种类。两个剧本都能走到这里。`subagent-stop` 把子代理的首块拖到 25 秒，父回合立刻
+  结算，所以那一趟能在窗口里按下图标，碰上 `FORK_WOULD_CUT_PENDING_WORK`。`job-notice`
+  用后台任务碰上同一个拒绝，它的报告同样在按下之后才到。
 
 ## 坑
 
@@ -95,4 +96,4 @@ vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario slow-answer
 - 不要在分叉里找复制过来的回合。分叉不写回合，读分支时顺着指针走。
 - 在单元的报告到之前按下，报告到了之后仍然是拒绝。按下是在那条回答处切断分支，而通知在它
   后面。要分叉通知之后的那条回答。
-- 切断规则的证明来自后台任务这一支；子代理那一格仍是空白，不要把它读成通过。
+- 两支都能驱动：后台任务用 `job-notice`，子代理用 `subagent-stop`。两者都还没有自动化用例。

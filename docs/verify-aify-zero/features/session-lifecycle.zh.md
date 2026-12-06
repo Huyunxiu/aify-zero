@@ -40,7 +40,7 @@ vp exec tsx docs/verify-aify-zero/scripts/drive.ts --feature session-lifecycle
 打开浏览器手工走：
 
 - 输入框：`getByRole("textbox", { name: "What would you like to know?" })`。
-- 发送：`getByRole("button", { name: "Send" })`。
+- 发送：`getByRole("button", { name: "Send", exact: true })`。
 - 会话行：`getByRole("button", { name: /<标题>/ })`。同一个标题也在对话头部，所以
   `getByText(标题)` 先命中头部，右键就落在一个没有菜单的元素上。
 - 右键菜单：`getByRole("menuitem", { name: "Delete" })`。

@@ -130,7 +130,7 @@ Stable selectors, shared by both passes:
 | Surface           | Selector                                                                           |
 | ----------------- | ---------------------------------------------------------------------------------- |
 | Composer          | `getByRole("textbox", { name: "What would you like to know?" })`                   |
-| Send              | `getByRole("button", { name: "Send" })`                                            |
+| Send              | `getByRole("button", { name: "Send", exact: true })`; queue mode renames it        |
 | Stop              | `getByRole("button", { name: "Stop", exact: true })` (`Stop options` is beside it) |
 | New Session       | `getByText("New Session", { exact: true })`                                        |
 | Session row       | `getByRole("button", { name: /<title>/ })`                                         |

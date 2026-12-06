@@ -7,8 +7,8 @@
 - 发一条消息。草稿为空（没有文字也没有附件）时，或会话没有模型时，`Send` 禁用。
 - 用 `Upload files` 挂图片。附件显示成缩略图，发送前 `Remove` 可以拿掉。
 - 回合已提交或正在流式输出时，发送旁边出现 `Steer` | `Queue` 两个按钮。默认是
-  `Steer`，除非该会话把 `Queue` 存成了后续选择；选 `Queue` 后发送按钮变成
-  `Send as queued message`。
+  `Steer`，除非这个浏览器把 `Queue` 存下来了；这个偏好是一个 `localStorage` 键，覆盖该
+  浏览器里的每个会话。选 `Queue` 后发送按钮变成 `Send as queued message`。
 - 待办浮层在输入框上方，用 `<n> pending` 作标题列出等着的东西。它提供 `Send now` 和
   `Remove`；有两条以上等待时出现 `Clear all`。
 - `Stop` 结束这次回复。已经排队的项仍然排在队列里。
@@ -33,7 +33,7 @@ vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario slow-answer
 手工路径：
 
 - 输入框：`getByRole("textbox", { name: "What would you like to know?" })`。
-- 发送：`getByRole("button", { name: "Send" })`。
+- 发送：`getByRole("button", { name: "Send", exact: true })`。
 - 队列模式：`getByRole("button", { name: "Queue", exact: true })`，然后
   `getByRole("button", { name: "Send as queued message" })`。
 - 停止：`getByRole("button", { name: "Stop", exact: true })`。这个按钮只有
