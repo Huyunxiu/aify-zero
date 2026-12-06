@@ -17,7 +17,7 @@ const COMPOSER_NAME = "What would you like to know?";
 const MESSAGE = "Run a command in the background";
 
 /** 通知块的标签（`jobNotice.marker`）。界面语言走 i18n 默认值 en-US。 */
-const NOTICE_MARKER = "Background job finished";
+const NOTICE_MARKER = "Job finished";
 
 /** 通知正文里那段内联输出；场景里后台命令打印的就是它。 */
 const JOB_OUTPUT = "done";

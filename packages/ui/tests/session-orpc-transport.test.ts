@@ -85,6 +85,21 @@ const createFakeRpc = (
   clearInboxItems: vi.fn<OrpcSessionRpc["clearInboxItems"]>(() =>
     Promise.resolve({ removed: 0 })
   ),
+  listSessionActivities: vi.fn<OrpcSessionRpc["listSessionActivities"]>(() =>
+    Promise.resolve({ jobs: [], subagents: [], timers: [] })
+  ),
+  stopSessionSubagent: vi.fn<OrpcSessionRpc["stopSessionSubagent"]>(() =>
+    Promise.resolve({ stopped: true })
+  ),
+  killSessionJob: vi.fn<OrpcSessionRpc["killSessionJob"]>(() =>
+    Promise.resolve({ outcome: "requested" })
+  ),
+  streamJobOutput: vi.fn<OrpcSessionRpc["streamJobOutput"]>(
+    emptyEventStream as unknown as OrpcSessionRpc["streamJobOutput"]
+  ),
+  cancelSessionTimer: vi.fn<OrpcSessionRpc["cancelSessionTimer"]>(() =>
+    Promise.resolve({ canceled: true })
+  ),
   ...overrides,
 });
 

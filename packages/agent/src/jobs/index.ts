@@ -5,3 +5,4 @@ export * from "./notice";
 export * from "./ring";
 export * from "./registry";
 export * from "./render";
+export * from "./stream";

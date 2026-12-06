@@ -5,13 +5,15 @@ completion notice, and the read-only view of the child record.
 
 ## Sub-features
 
-- A delegation row appears in the parent transcript while the child runs.
+- A surfaced `Subagent` card appears under the collapsed step chain while the child runs.
+  Opening the chain turns it into a step row.
 - The parent turn can finish before the child does.
 - The child settlement writes an Inbox notice. The notice is a note block with the label
   `Subagent finished`, the name, and the report. It has no buttons.
 - The idle parent wakes and answers from the notice, not from a second tool call.
-- The read-only child record opens at `/sessions/<id>?subagent=<id>`. It is a `Subagent`
-  tab panel beside the parent transcript, and it only reads.
+- The read-only child record opens at `/sessions/<id>?subagent=<child id>`. It is a tab panel
+  beside the parent transcript, and it only reads. The tab takes the delegation's description
+  (`Find the router`); `Subagent` is the fallback when no call names the child.
 
 ## How to get to it (user POV)
 
@@ -21,7 +23,10 @@ child settles, a `Subagent finished` block appears with the report
 `The router is in apps/server/src/router.ts.`, and the parent answers
 `AGENT-1 says the router is in apps/server/src/router.ts.`
 
-The read-only view is a URL: take the session address and add `?subagent=<sessionId>`.
+Press the surfaced `Subagent` card under the collapsed chain. The address gains
+`&subagent=<child id>`, and the panel is named for the delegation (`Find the router`). A
+`?subagent=<own id>` address opens the same session's own record and names the panel
+`Subagent`; that is the shape the headless view case uses.
 
 ## Driving it with the scene
 
@@ -33,10 +38,11 @@ vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario subagent
 
 Selectors:
 
-- Notice block: `getByText("Subagent finished")` and the report text below it.
+- Notice block: `getByRole("note", { name: "Subagent finished" })` and the report text in it.
+- Surfaced card: `[data-slot="surfaced-subagent"]`, name `Subagent` followed by the task.
 - The parent transcript is the first `getByRole("log")` on the page.
-- Read-only view: `getByRole("tabpanel", { name: "Subagent" })`. It must have width; a
-  collapsed panel holds the text and shows nothing. Inside it,
+- Read-only view: `getByRole("tabpanel", { name: "Find the router" })` for the card's link.
+  It must have width; a collapsed panel holds the text and shows nothing. Inside it,
   `[data-slot="message-scroller-viewport"]` must have height, and its text holds the child
   answer.
 - The parent log still holds the parent message, and it stays first.

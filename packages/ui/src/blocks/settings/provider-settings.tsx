@@ -331,9 +331,9 @@ export function ProviderSettings() {
             <Fragment key={provider.id}>
               {index > 0 ? <SettingSeparator /> : null}
               <SettingItem
-                className="pr-2"
+                className="pr-2 text-left hover:bg-accent"
                 variant="muted"
-                render={<a href="#" />}
+                render={<button aria-label={provider.name} type="button" />}
                 onClick={() =>
                   setEditor({ mode: "edit", providerId: provider.id })
                 }

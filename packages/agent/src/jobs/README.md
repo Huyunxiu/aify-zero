@@ -152,7 +152,7 @@ JobOutcome = { status: "completed" | "killed" | "failed", detail?, result? }
 
 本仓库里只有 shell 一家：
 
-- `kind` 是 `bash` 或 `powershell`，`label` 是命令本身，`owner` 是当前会话。
+- `kind` 是 `bash` 或 `powershell`，`label` 是模型给这次调用的说明（`description`），`owner` 是当前会话。
 - `output` 是后台缓冲的两条流。
 - `cancel` 触发任务自己的 `AbortController`，`runShell` 收到后终止整个进程组。
 - `done` 在进程退出并排空输出后 resolve；被取消结算为 `killed`，其余一律 `completed`，`detail` 是 `exit code: N`——非零退出是普通结果，不是失败，和前台一致。
@@ -215,7 +215,7 @@ const jobId = jobs.start({
 
 ## 完成通知
 
-任务结算后，注册表把通知交给宿主装上的投递口（`setNoticeAdapter`）。只要不是被等待收走、不是模型自己 `job_kill`、也不是销毁结算，通知就投进拥有者的收件箱：
+任务结算后，注册表把通知交给宿主装上的投递口（`setNoticeAdapter`）。只要不是被等待收走、不是显式 `kill`（模型 `job-kill` 或人工终止，ADR 0052）、也不是销毁结算，通知就投进拥有者的收件箱：
 
 - 空闲会话被唤醒，开一次运行；忙的会话排到下一个步边界注入。
 - 未读输出不超过 2048 字节（且不超过任务的 `outputLimitBytes`）时，通知直接带上输出与终态结果；否则只给摘要，让模型调 `job-output`。

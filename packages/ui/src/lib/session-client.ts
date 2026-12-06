@@ -14,10 +14,13 @@ import type {
   AgentTurn,
   AgentUserTurn,
   ApprovalPolicy,
+  BackgroundActivityEvent,
   BranchMetrics,
   InboxItem,
+  JobOutputStreamEvent,
   JSONObject,
   NumberedStep,
+  SessionBackgroundActivities,
   SessionCursor,
   SessionStatus,
   SessionStreamEvent,
@@ -30,6 +33,11 @@ import type {
 import type { ModelRef } from "@workspace/shared/model";
 import { nanoid } from "nanoid";
 import throttle from "throttleit";
+
+import {
+  applyBackgroundActivityEvent,
+  emptyBackgroundActivities,
+} from "./background-activity";
 
 /** Handoff mode when submitting a turn during an active Run. */
 export type SubmitMode = "steering" | "followup";
@@ -111,6 +119,34 @@ export type SessionWriteTransport = {
 };
 
 /**
+ * Client port for the background activities of one session.
+ *
+ * The aggregate read is one call; the live updates arrive on the session event
+ * stream. A control is silent: it stops, kills, or cancels one unit without
+ * writing a completion notice into the session.
+ */
+export type BackgroundActivityTransport = {
+  list: (input: { sessionId: string }) => Promise<SessionBackgroundActivities>;
+  stopSubagent: (input: {
+    sessionId: string;
+    subagentSessionId: string;
+  }) => Promise<{ stopped: boolean }>;
+  killJob: (input: { sessionId: string; jobId: string }) => Promise<{
+    outcome: "requested" | "already-finished";
+  }>;
+  cancelTimer: (input: {
+    sessionId: string;
+    timerId: string;
+  }) => Promise<{ canceled: boolean }>;
+  openJobOutput: (input: {
+    sessionId: string;
+    jobId: string;
+    fromByte?: number;
+    abortSignal: AbortSignal;
+  }) => Promise<ReadableStream<JobOutputStreamEvent> | undefined>;
+};
+
+/**
  * Transport port for a session client.
  *
  * Read capabilities (`loadTranscript`, `loadTurnSteps`, `openEvents`) enforce
@@ -140,6 +176,8 @@ export type SessionTransport = {
     since?: string;
     abortSignal: AbortSignal;
   }) => Promise<ReadableStream<SessionStreamEvent<AgentToolSet>> | undefined>;
+  /** The background activities of the session; omitted where the view cannot reach them. */
+  activities?: BackgroundActivityTransport;
   write?: SessionWriteTransport;
 };
 
@@ -189,6 +227,21 @@ export type SessionClient = {
   getStatus: () => SessionClientStatus;
   getError: () => Error | undefined;
   getInbox: () => InboxItem[];
+  /** The last background activity snapshot, or `undefined` before the first read. */
+  getActivities: () => SessionBackgroundActivities | undefined;
+  /** Whether the aggregate read finished, so an empty panel means "nothing is running". */
+  hasLoadedActivities: () => boolean;
+  refreshActivities: () => Promise<void>;
+  stopSubagent: (subagentSessionId: string) => Promise<{ stopped: boolean }>;
+  killJob: (jobId: string) => Promise<{
+    outcome: "requested" | "already-finished";
+  }>;
+  cancelTimer: (timerId: string) => Promise<{ canceled: boolean }>;
+  openJobOutput: (input: {
+    jobId: string;
+    fromByte?: number;
+    abortSignal: AbortSignal;
+  }) => Promise<ReadableStream<JobOutputStreamEvent> | undefined>;
   isHydrated: () => boolean;
   loadOlderTurns: () => Promise<void>;
   loadTurnSteps: (turnId: string) => Promise<void>;
@@ -227,6 +280,14 @@ type HydratedTurnTracker = {
 };
 
 const RECONNECT_DELAYS_MS = [1000, 2000, 4000];
+
+/**
+ * How many live activity events to hold while the aggregate read is in flight.
+ *
+ * A lost event is repaired by the next read, so the bound only protects memory
+ * against a flood: 100 updates are far more than one second of real work.
+ */
+const MAX_QUEUED_ACTIVITY_EVENTS = 100;
 
 const toError = (cause: unknown): Error =>
   cause instanceof Error ? cause : new Error(String(cause));
@@ -402,6 +463,17 @@ export function createSessionClient({
   let inboxRevision = 0;
   let enqueueChain: Promise<void> = Promise.resolve();
 
+  // Background activities are read once, then kept current by transient
+  // `activity` events. An event that arrives while the read is in flight is
+  // queued and folded into the answer, because the read may have started
+  // before that change landed on the server.
+  let activities: SessionBackgroundActivities | undefined;
+  let activitiesLoaded = false;
+  let sessionEstablished = hydrate;
+  let activityRefreshSeq = 0;
+  let activityRefreshInFlight: Promise<void> | undefined;
+  const queuedActivityEvents: BackgroundActivityEvent[] = [];
+
   const notify = (): void => {
     for (const listener of listeners) {
       listener();
@@ -433,6 +505,166 @@ export function createSessionClient({
 
   const isBusy = (): boolean =>
     status === "submitted" || status === "streaming";
+
+  const getActivities = (): SessionBackgroundActivities | undefined =>
+    activities;
+  const hasLoadedActivities = (): boolean => activitiesLoaded;
+
+  /** A queued event applies on top of the answer of the read in flight. */
+  const drainQueuedActivityEvents = (
+    snapshot: SessionBackgroundActivities
+  ): SessionBackgroundActivities => {
+    let next = snapshot;
+
+    for (const event of queuedActivityEvents.splice(0)) {
+      next = applyBackgroundActivityEvent(next, event);
+    }
+
+    return next;
+  };
+
+  const applyActivity = (event: BackgroundActivityEvent): void => {
+    if (activityRefreshInFlight !== undefined) {
+      if (queuedActivityEvents.length === MAX_QUEUED_ACTIVITY_EVENTS) {
+        queuedActivityEvents.shift();
+      }
+
+      queuedActivityEvents.push(event);
+      return;
+    }
+
+    // A failed read leaves no snapshot. The first live event still paints what
+    // is happening now, instead of waiting for the next connection.
+    activities ??= emptyBackgroundActivities();
+    activitiesLoaded = true;
+    activities = applyBackgroundActivityEvent(activities, event);
+    notify();
+  };
+
+  /**
+   * Read the aggregate snapshot and fold in the events that arrived meanwhile.
+   *
+   * The client runs this once per new stream connection, because `activity`
+   * events are transient: a reconnect, or a server restart, has no replay for
+   * them and the read is the reconciliation. A concurrent call joins the read
+   * in flight instead of starting a second one.
+   */
+  const refreshActivities = async (): Promise<void> => {
+    const api = transport.activities;
+
+    if (api === undefined || !sessionEstablished) {
+      return;
+    }
+
+    if (activityRefreshInFlight !== undefined) {
+      await activityRefreshInFlight;
+      return;
+    }
+
+    const seq = ++activityRefreshSeq;
+    const task = (async () => {
+      try {
+        const snapshot = await api.list({ sessionId: id });
+
+        if (disposed || seq !== activityRefreshSeq) {
+          return;
+        }
+
+        activities = drainQueuedActivityEvents(snapshot);
+        activitiesLoaded = true;
+      } catch {
+        // A draft session has no row to read, and a read that raced a restart
+        // is not worth a toast. Keep what is on screen, apply what arrived
+        // meanwhile, and let the next connection read again.
+        if (disposed || seq !== activityRefreshSeq) {
+          return;
+        }
+
+        if (activities === undefined) {
+          queuedActivityEvents.length = 0;
+        } else {
+          activities = drainQueuedActivityEvents(activities);
+        }
+
+        activitiesLoaded = true;
+      } finally {
+        if (seq === activityRefreshSeq) {
+          activityRefreshInFlight = undefined;
+        }
+
+        if (!disposed) {
+          notify();
+        }
+      }
+    })();
+
+    activityRefreshInFlight = task;
+    await task;
+  };
+
+  const activitiesTransport = (): BackgroundActivityTransport => {
+    const api = transport.activities;
+
+    if (api === undefined) {
+      throw new Error("This session has no background activity.");
+    }
+
+    return api;
+  };
+
+  // A control is an ordinary request; the snapshot it wakes is the answer. The
+  // read after it keeps the panel right even if the broadcast is lost.
+  const stopSubagent = async (
+    subagentSessionId: string
+  ): Promise<{ stopped: boolean }> => {
+    const result = await activitiesTransport().stopSubagent({
+      sessionId: id,
+      subagentSessionId,
+    });
+
+    await refreshActivities();
+    return result;
+  };
+
+  const killJob = async (
+    jobId: string
+  ): Promise<{ outcome: "requested" | "already-finished" }> => {
+    const result = await activitiesTransport().killJob({
+      sessionId: id,
+      jobId,
+    });
+
+    await refreshActivities();
+    return result;
+  };
+
+  const cancelTimer = async (
+    timerId: string
+  ): Promise<{ canceled: boolean }> => {
+    const result = await activitiesTransport().cancelTimer({
+      sessionId: id,
+      timerId,
+    });
+
+    await refreshActivities();
+    return result;
+  };
+
+  const openJobOutput = async ({
+    jobId,
+    fromByte,
+    abortSignal,
+  }: {
+    jobId: string;
+    fromByte?: number;
+    abortSignal: AbortSignal;
+  }): Promise<ReadableStream<JobOutputStreamEvent> | undefined> =>
+    await activitiesTransport().openJobOutput({
+      sessionId: id,
+      jobId,
+      ...(fromByte === undefined ? {} : { fromByte }),
+      abortSignal,
+    });
 
   const registerHydratedItems = (
     items: readonly TranscriptTurnItem[],
@@ -835,6 +1067,9 @@ export function createSessionClient({
       }
 
       cursor = { epoch: event.epoch, seq: event.seq };
+      // `activity` events are transient: this connection is the moment to
+      // reconcile them with the aggregate read.
+      void refreshActivities();
       return;
     }
 
@@ -854,6 +1089,11 @@ export function createSessionClient({
           event.failure === undefined ? undefined : new Error(event.failure)
         );
       }
+      return;
+    }
+
+    if (event.type === "activity") {
+      applyActivity(event.activity);
       return;
     }
 
@@ -1122,6 +1362,10 @@ export function createSessionClient({
     activeHydration = null;
     connection?.abort();
     connection = null;
+    // A read in flight belongs to the connection that is going away.
+    activityRefreshSeq += 1;
+    activityRefreshInFlight = undefined;
+    queuedActivityEvents.length = 0;
 
     if (retryTimer !== undefined) {
       clearTimeout(retryTimer);
@@ -1186,6 +1430,13 @@ export function createSessionClient({
         notify();
       }
       throw error;
+    }
+
+    // The first accepted send is what gives a draft session a row to read
+    // background activity from.
+    if (!sessionEstablished) {
+      sessionEstablished = true;
+      void refreshActivities();
     }
 
     // Stay in `"submitted"` while expecting `run.start`; return to `"ready"` when
@@ -1422,6 +1673,13 @@ export function createSessionClient({
     getStatus,
     getError,
     getInbox,
+    getActivities,
+    hasLoadedActivities,
+    refreshActivities,
+    stopSubagent,
+    killJob,
+    cancelTimer,
+    openJobOutput,
     isHydrated,
     loadOlderTurns,
     loadTurnSteps,

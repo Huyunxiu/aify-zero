@@ -115,6 +115,21 @@ function createDeps(overrides: Partial<SessionHostDependencies> = {}) {
     subscribe: vi.fn<SessionHostRunner["subscribe"]>(
       () => new ReadableStream()
     ),
+    listBackgroundActivities: vi.fn<
+      SessionHostRunner["listBackgroundActivities"]
+    >(() => Promise.resolve({ subagents: [], jobs: [], timers: [] })),
+    stopSubagent: vi.fn<SessionHostRunner["stopSubagent"]>(() =>
+      Promise.resolve({ stopped: false })
+    ),
+    killJob: vi.fn<SessionHostRunner["killJob"]>(() => ({
+      outcome: "already-finished",
+    })),
+    streamJobOutput: vi.fn<SessionHostRunner["streamJobOutput"]>(
+      () => new ReadableStream()
+    ),
+    cancelTimer: vi.fn<SessionHostRunner["cancelTimer"]>(() =>
+      Promise.resolve({ canceled: false })
+    ),
     isSessionBusy: vi.fn<SessionHostRunner["isSessionBusy"]>(() => false),
   };
 

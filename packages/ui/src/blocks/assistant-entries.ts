@@ -282,9 +282,9 @@ const TOOL_PART_LABEL: Record<
   },
   "tool-questionnaire": "Questionnaire",
   "tool-load-skill": "Load skill",
-  "tool-job-kill": "Background jobs",
-  "tool-job-list": "Background jobs",
-  "tool-job-output": "Background jobs",
+  "tool-job-kill": "Jobs",
+  "tool-job-list": "Jobs",
+  "tool-job-output": "Jobs",
   "dynamic-tool": (part) =>
     part.type === "dynamic-tool" ? part.toolName : "Tool",
   "tool-call-tool": "call-tool",

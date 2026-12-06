@@ -1,6 +1,6 @@
 import { logger } from "@workspace/shared/logger";
 
-import type { TimerSchedulerState, TimerStore } from "./types";
+import type { FiredTimer, TimerSchedulerState, TimerStore } from "./types";
 
 /**
  * 默认扫描间隔。
@@ -20,6 +20,8 @@ export type TimerSchedulerOptions = {
   wake: (sessionId: string) => void;
   /** 扫描间隔，毫秒；省略时 {@link DEFAULT_SCAN_INTERVAL_MS}。 */
   intervalMs?: number;
+  /** Optional observer called after due timers commit, used to broadcast state changes. */
+  onFired?: (fired: readonly FiredTimer[]) => void;
   /** 取当前时刻；测试用它推进时钟。 */
   now?: () => number;
   /** 内部告警的落点；测试可以换成收集器。 */
@@ -37,6 +39,7 @@ export class TimerScheduler {
   readonly #store: TimerStore;
   readonly #wake: (sessionId: string) => void;
   readonly #intervalMs: number;
+  readonly #onFired: ((fired: readonly FiredTimer[]) => void) | undefined;
   readonly #now: () => number;
   readonly #warn: (message: string, error?: unknown) => void;
 
@@ -51,6 +54,7 @@ export class TimerScheduler {
     this.#store = options.store;
     this.#wake = options.wake;
     this.#intervalMs = options.intervalMs ?? DEFAULT_SCAN_INTERVAL_MS;
+    this.#onFired = options.onFired;
     this.#now = options.now ?? Date.now;
     this.#warn =
       options.warn ??
@@ -147,6 +151,14 @@ export class TimerScheduler {
 
       if (fired.length === 0) {
         return;
+      }
+
+      if (this.#onFired !== undefined) {
+        try {
+          this.#onFired(fired);
+        } catch (error) {
+          this.#warn("[timers] fired observer threw", error);
+        }
       }
 
       // 一个会话可能同时到点好几条；唤醒一次就够，运行器会一次领走整批。

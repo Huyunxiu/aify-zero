@@ -400,7 +400,7 @@
     "empty": "(empty message)"
   },
   "jobNotice": {
-    "marker": "Background job finished"
+    "marker": "Job finished"
   },
   "subagentNotice": {
     "marker": "Subagent finished"
@@ -421,7 +421,8 @@
       "new": "New tab",
       "terminal": "Terminal",
       "review": "Changes",
-      "subagent": "Subagent"
+      "subagent": "Subagent",
+      "activity": "Activity"
     }
   },
   "files": {
@@ -579,7 +580,7 @@
         "files": "Files",
         "shell": "Shell",
         "web": "Web",
-        "jobs": "Background jobs",
+        "jobs": "Jobs",
         "timers": "Timers",
         "subagent": "Subagent"
       },
@@ -607,5 +608,60 @@
       "uploadFailed": "The image was not accepted.",
       "removeFailed": "The avatar was not removed."
     }
+  },
+  "backgroundActivity": {
+    "openInPanel": "Open in panel",
+    "empty": "No activity",
+    "emptyHint": "Subagents, jobs, and timers appear here while they run.",
+    "refresh": "Refresh",
+    "counts": {
+      "subagent_one": "{{count}} subagent",
+      "subagent_other": "{{count}} subagents",
+      "job_one": "{{count}} job",
+      "job_other": "{{count}} jobs",
+      "timer_one": "{{count}} timer",
+      "timer_other": "{{count}} timers"
+    },
+    "groups": {
+      "subagents": "Subagents",
+      "jobs": "Jobs",
+      "timers": "Timers"
+    },
+    "jobStatus": {
+      "running": "Running",
+      "stopping": "Stopping",
+      "completed": "Completed",
+      "killed": "Stopped",
+      "failed": "Failed"
+    },
+    "timerKind": {
+      "followUp": "Follow-up",
+      "schedule": "Schedule"
+    },
+    "job": {
+      "output": "Job output",
+      "waiting": "Waiting for output",
+      "noOutput": "No output.",
+      "lostSource": "Earlier output was dropped.",
+      "lostChunk": "[output lost]",
+      "result": "Result",
+      "spill": "Full log",
+      "failedToRead": "The output could not be read.",
+      "retry": "Read again",
+      "size": "{{size}} of output"
+    },
+    "actions": {
+      "stopSubagent": "Stop",
+      "stopSubagentConfirm": "Stop?",
+      "killJob": "Stop",
+      "killJobConfirm": "Stop?",
+      "cancelTimer": "Cancel",
+      "cancelTimerConfirm": "Cancel?"
+    },
+    "timer": {
+      "dueIn": "in {{time}}",
+      "dueNow": "due now"
+    },
+    "activeCount": "{{count}} active"
   }
 }

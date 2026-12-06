@@ -22,6 +22,7 @@ import { PanelRightIcon, PlusIcon } from "lucide-react";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
+import { ActivityView } from "../background-activity/activity-view";
 import type { FileOpenTarget } from "../markdown-link";
 import { FilesView } from "./files-view";
 import { NewTabView } from "./new-tab-view";
@@ -33,6 +34,12 @@ import { TerminalView } from "./terminal-view";
 import { describeTab } from "./views";
 
 export type SessionPanelProps = {
+  /**
+   * A request to show the background activity view.
+   *
+   * Every new number is one request, so asking again activates that tab again.
+   */
+  readonly activityRequest?: number;
   /** 面板是否展开；收起时终端只暂停绘制，不卸载。 */
   readonly open: boolean;
   readonly sessionId: string;
@@ -68,6 +75,7 @@ export type SessionPanelProps = {
 };
 
 export function SessionPanel({
+  activityRequest,
   bot,
   onClose,
   onSubagentDropped,
@@ -96,6 +104,16 @@ export function SessionPanel({
 
     dispatch({ id: nextId(), request: openRequest, type: "openFile" });
   }, [openRequest, nextId]);
+
+  // A caller asks for the background activity view, not for a tab: show the
+  // open one, or open its first tab.
+  React.useEffect(() => {
+    if (activityRequest === undefined) {
+      return;
+    }
+
+    dispatch({ id: nextId(), type: "showView", view: "activity" });
+  }, [activityRequest, nextId]);
 
   // The address names a subagent: build its tab and activate it. When its tab is
   // already open this only selects it, which is the reducer's rule of one tab per
@@ -227,6 +245,14 @@ function TabContent({
             dispatch({ id: tab.id, type: "openView", view });
           }}
         />
+      </TabsContent>
+    );
+  }
+
+  if (tab.view === "activity") {
+    return (
+      <TabsContent className={className} keepMounted value={tab.id}>
+        <ActivityView />
       </TabsContent>
     );
   }

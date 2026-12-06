@@ -1501,6 +1501,48 @@ describe("session events", () => {
     client.destroy();
     events.close();
   });
+
+  test("a transient activity event is ignored but still advances the cursor", async () => {
+    const cursors: (string | undefined)[] = [];
+    const first = sessionEvents();
+    const second = sessionEvents();
+    const client = createSessionClient({
+      id: "session-1",
+      hydrate: false,
+      throttleMs: 0,
+      transport: createTestTransport({
+        openEvents: (options) => {
+          cursors.push(options.since);
+          return Promise.resolve(
+            cursors.length === 1 ? first.stream : second.stream
+          );
+        },
+        readOnly: true,
+      }),
+    });
+    client.start();
+
+    await flush();
+
+    first.send({ type: "ready", epoch: "epoch-1", seq: 0 });
+    first.send({
+      type: "activity",
+      seq: 5,
+      activity: { kind: "timer", action: "removed", id: "timer-1" },
+    });
+    await flush();
+
+    expect(client.getTurns()).toStrictEqual([]);
+    expect(client.getError()).toBeUndefined();
+
+    first.close();
+
+    await vi.waitFor(() => expect(cursors).toHaveLength(2), { timeout: 5000 });
+    expect(cursors).toStrictEqual([undefined, "epoch-1:5"]);
+
+    client.destroy();
+    second.close();
+  });
 });
 
 describe("stop", () => {

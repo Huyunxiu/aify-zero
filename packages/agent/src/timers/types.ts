@@ -1,4 +1,7 @@
-import type { InboxPayload } from "@workspace/agent-client";
+import type {
+  BackgroundTimerItem,
+  InboxPayload,
+} from "@workspace/agent-client";
 
 import type { RecurrenceDraft, RecurrenceRule } from "./recurrence";
 
@@ -117,6 +120,16 @@ export interface SessionTimers {
   /** 撤掉一个；返回是否真的删掉了一行。 */
   cancel(id: string): Promise<boolean>;
 }
+
+/** Map a pending `Timer` row into the public `BackgroundTimerItem` wire shape. */
+export const toBackgroundTimerItem = (timer: Timer): BackgroundTimerItem => ({
+  id: timer.id,
+  kind: timer.recurrence === null ? "follow-up" : "schedule",
+  note: timer.note,
+  dueAt: timer.dueAt,
+  recurrence: timer.recurrence,
+  createdAt: timer.createdAt,
+});
 
 /** 扫描循环的只读状态。 */
 export type TimerSchedulerState = {

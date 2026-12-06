@@ -1,0 +1,58 @@
+/**
+ * The background activity of one session, shared by the dock and the panel.
+ *
+ * Both surfaces read one snapshot and one set of controls from here. The
+ * provider sits in the session, so a surface added later reads the same value
+ * without a new prop chain.
+ */
+import type { SessionBackgroundActivities } from "@workspace/agent-client";
+import * as React from "react";
+
+import type {
+  BackgroundActivityCounts,
+  BackgroundActivityKindGroups,
+} from "../../lib/background-activity";
+import type { BackgroundActivityControls } from "./use-activity-actions";
+import type { OpenJobOutput } from "./use-job-output";
+
+export type BackgroundActivityValue = {
+  readonly activities: SessionBackgroundActivities | undefined;
+  /** Whether the first aggregate read finished. */
+  readonly loaded: boolean;
+  readonly counts: BackgroundActivityCounts;
+  readonly groups: BackgroundActivityKindGroups;
+  readonly controls: BackgroundActivityControls;
+  readonly openJobOutput: OpenJobOutput;
+  readonly refresh: () => void;
+  /** Open the session panel on the background activity view. */
+  readonly openPanel: () => void;
+};
+
+const BackgroundActivityContext =
+  React.createContext<BackgroundActivityValue | null>(null);
+
+export function BackgroundActivityProvider({
+  children,
+  value,
+}: {
+  readonly children: React.ReactNode;
+  readonly value: BackgroundActivityValue;
+}) {
+  return (
+    <BackgroundActivityContext.Provider value={value}>
+      {children}
+    </BackgroundActivityContext.Provider>
+  );
+}
+
+export function useBackgroundActivity(): BackgroundActivityValue {
+  const value = React.useContext(BackgroundActivityContext);
+
+  if (value === null) {
+    throw new Error(
+      "Background activity is not available in this part of the session."
+    );
+  }
+
+  return value;
+}

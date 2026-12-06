@@ -50,6 +50,11 @@ import { useReadMark } from "../hooks/use-read-mark";
 import { useSessionConfig } from "../hooks/use-session-config";
 import { useSubagentAddress } from "../hooks/use-subagent-address";
 import { DEFAULT_LANG, isLang } from "../i18n";
+import {
+  backgroundActivityCounts,
+  emptyBackgroundActivities,
+  groupBackgroundActivitiesByKind,
+} from "../lib/background-activity";
 import { contextUsedTokens } from "../lib/context-used-tokens";
 import { flattenModels, sameModel } from "../lib/models";
 import { client, queryClient } from "../lib/orpc";
@@ -62,6 +67,10 @@ import type { SessionOutlineSection } from "../lib/session-outline";
 import { findSubagentTitle } from "../lib/subagent-call";
 import { cn } from "../lib/utils";
 import { ApprovalPolicySelect } from "./approval-policy-select";
+import { ActivityDock } from "./background-activity/activity-dock";
+import { BackgroundActivityProvider } from "./background-activity/context";
+import type { BackgroundActivityValue } from "./background-activity/context";
+import { useBackgroundActivityControls } from "./background-activity/use-activity-actions";
 import {
   Composer,
   ComposerAddAttachments,
@@ -243,6 +252,15 @@ export function Session({
 
   // 面板默认收起：它是辅助视图，不该一直挤占会话宽度。
   const [panelOpen, setPanelOpen] = React.useState(false);
+
+  const [activityRequest, setActivityRequest] = React.useState<number>();
+
+  /** Ask the panel for the background activity view, and show the panel. */
+  const openActivityPanel = React.useCallback(() => {
+    setActivityRequest((current) => (current ?? 0) + 1);
+    setPanelOpen(true);
+  }, []);
+
   // 聊天里文件链接要打开的目标；每点一次换一个新对象，重复点同一个也会重放。
   const [fileOpenRequest, setFileOpenRequest] =
     React.useState<FileOpenTarget>();
@@ -315,9 +333,16 @@ export function Session({
     hasMoreTurns,
     loadingOlderTurns,
     pendingMessages,
+    activities,
+    hasLoadedActivities,
     hydrated,
     loadOlderTurns,
     loadTurnSteps,
+    refreshActivities,
+    stopSubagent,
+    killJob,
+    cancelTimer,
+    openJobOutput,
     submit,
     sendPending,
     cancelPending,
@@ -332,6 +357,40 @@ export function Session({
     hydrate: sessionId !== undefined,
     onEvent,
   });
+
+  const activityControls = useBackgroundActivityControls({
+    cancelTimer,
+    killJob,
+    stopSubagent,
+  });
+  const activitySnapshot = React.useMemo(
+    () => activities ?? emptyBackgroundActivities(),
+    [activities]
+  );
+  const refreshActivity = React.useCallback(() => {
+    void refreshActivities();
+  }, [refreshActivities]);
+  const activityValue = React.useMemo<BackgroundActivityValue>(
+    () => ({
+      activities,
+      controls: activityControls,
+      counts: backgroundActivityCounts(activitySnapshot),
+      groups: groupBackgroundActivitiesByKind(activitySnapshot),
+      loaded: hasLoadedActivities,
+      openJobOutput,
+      openPanel: openActivityPanel,
+      refresh: refreshActivity,
+    }),
+    [
+      activities,
+      activityControls,
+      activitySnapshot,
+      hasLoadedActivities,
+      openActivityPanel,
+      openJobOutput,
+      refreshActivity,
+    ]
+  );
 
   // Sync panel collapse state once hydrated mounts the ResizablePanel.
   React.useLayoutEffect(() => {
@@ -707,333 +766,344 @@ export function Session({
 
   return (
     <FileLinkProvider openFile={openFileInPanel}>
-      <div className="relative h-full">
-        <ResizablePanelGroup
-          className="overflow-hidden"
-          orientation="horizontal"
-        >
-          <ResizablePanel>
-            <div className="@container flex h-full min-w-0 flex-col">
-              {/* session header */}
-              <TitleBar className="sticky top-0 flex h-12 items-center gap-2 px-4">
-                {activeBot ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void navigate({
-                        to: "/bots/$botId",
-                        params: { botId: activeBot.id },
-                      });
-                    }}
-                    className="[-webkit-app-region:no-drag] inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground active:scale-[0.97] transition-[transform,background-color,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none motion-reduce:transform-none"
-                  >
-                    <BotAvatar
-                      avatarPath={activeBot.avatarPath}
-                      botId={activeBot.id}
-                      name={activeBot.name}
-                      version={activeBot.updatedAt}
-                      size="sm"
-                    />
-                    <span className="max-w-32 truncate">{activeBot.name}</span>
-                  </button>
-                ) : null}
-                {sessionId && (
-                  <div className="min-w-0 truncate text-foreground text-sm max-w-md">
-                    {sessionTitle || t("sessions.untitled")}
-                  </div>
-                )}
-              </TitleBar>
-              {/* session container */}
-              <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-                <div className="min-h-0 flex-1">
-                  <Transcript
-                    bot={activeBot}
-                    empty={EMPTY_SESSION}
-                    error={finalError}
-                    hasMoreTurns={hasMoreTurns}
-                    loadingOlderTurns={loadingOlderTurns}
-                    onFork={(turnId) => {
-                      if (sessionId) {
-                        forkSessionMutation.mutate({ sessionId, turnId });
+      <BackgroundActivityProvider value={activityValue}>
+        <div className="relative h-full">
+          <ResizablePanelGroup
+            className="overflow-hidden"
+            orientation="horizontal"
+          >
+            <ResizablePanel>
+              <div className="@container flex h-full min-w-0 flex-col">
+                {/* session header */}
+                <TitleBar className="sticky top-0 flex h-12 items-center gap-2 px-4">
+                  {activeBot ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigate({
+                          to: "/bots/$botId",
+                          params: { botId: activeBot.id },
+                        });
+                      }}
+                      className="[-webkit-app-region:no-drag] inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground active:scale-[0.97] transition-[transform,background-color,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none motion-reduce:transform-none"
+                    >
+                      <BotAvatar
+                        avatarPath={activeBot.avatarPath}
+                        botId={activeBot.id}
+                        name={activeBot.name}
+                        version={activeBot.updatedAt}
+                        size="sm"
+                      />
+                      <span className="max-w-32 truncate">
+                        {activeBot.name}
+                      </span>
+                    </button>
+                  ) : null}
+                  {sessionId && (
+                    <div className="min-w-0 truncate text-foreground text-sm max-w-md">
+                      {sessionTitle || t("sessions.untitled")}
+                    </div>
+                  )}
+                </TitleBar>
+                {/* session container */}
+                <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+                  <div className="min-h-0 flex-1">
+                    <Transcript
+                      bot={activeBot}
+                      empty={EMPTY_SESSION}
+                      error={finalError}
+                      hasMoreTurns={hasMoreTurns}
+                      loadingOlderTurns={loadingOlderTurns}
+                      onFork={(turnId) => {
+                        if (sessionId) {
+                          forkSessionMutation.mutate({ sessionId, turnId });
+                        }
+                      }}
+                      onLoadOlderTurns={handleLoadOlderTurns}
+                      onLoadTurnSteps={loadTurnSteps}
+                      onRespondToolApproval={handleRespondToolApproval}
+                      outline={
+                        hasOutline
+                          ? {
+                              anchors: outlineAnchors,
+                              sections: outlineSections,
+                            }
+                          : undefined
                       }
-                    }}
-                    onLoadOlderTurns={handleLoadOlderTurns}
-                    onLoadTurnSteps={loadTurnSteps}
-                    onRespondToolApproval={handleRespondToolApproval}
-                    outline={
-                      hasOutline
-                        ? { anchors: outlineAnchors, sections: outlineSections }
-                        : undefined
-                    }
-                    questionnairePlacement={questionnairePlacement}
-                    subagentStatuses={subagentStatuses}
-                    turnSteps={turnSteps}
-                    turnSummaries={turnSummaries}
-                    turns={turns}
-                  />
-                </div>
+                      questionnairePlacement={questionnairePlacement}
+                      subagentStatuses={subagentStatuses}
+                      turnSteps={turnSteps}
+                      turnSummaries={turnSummaries}
+                      turns={turns}
+                    />
+                  </div>
 
-                {/* session input */}
-                <div className="sticky bottom-0 z-1 w-full">
-                  {/* The bar's width comes out of the record's box, so the
+                  {/* session input */}
+                  <div className="sticky bottom-0 z-1 w-full">
+                    {/* The bar's width comes out of the record's box, so the
                       input box reserves the same on both sides; the two
                       blocks then center on one axis. */}
-                  <div className="px-[var(--scrollbar-size)]">
-                    <div
-                      className={cn(
-                        SESSION_COLUMN,
-                        "gap-2 border-t-0 pt-1 pb-4"
-                      )}
-                    >
-                      {config.botMissingModel ? (
-                        <div
-                          className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-amber-900 text-xs dark:text-amber-200"
-                          role="alert"
-                        >
-                          <div className="flex items-center gap-2">
-                            <AlertTriangleIcon className="size-4 shrink-0" />
-                            <span>
-                              {t("bots.model.missingWarning", {
-                                model: `${config.botMissingModel.providerId}/${config.botMissingModel.modelId}`,
-                              })}
-                            </span>
-                          </div>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="xs"
-                            onClick={() => {
-                              void navigate({
-                                to: "/bots/$botId",
-                                params: { botId: effectiveBotId },
-                              });
-                            }}
+                    <div className="px-[var(--scrollbar-size)]">
+                      <div
+                        className={cn(
+                          SESSION_COLUMN,
+                          "gap-2 border-t-0 pt-1 pb-4"
+                        )}
+                      >
+                        {config.botMissingModel ? (
+                          <div
+                            className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-amber-900 text-xs dark:text-amber-200"
+                            role="alert"
                           >
-                            {t("bots.actions.configure")}
-                          </Button>
-                        </div>
-                      ) : null}
-                      <InboxDock
-                        busy={isGenerating}
-                        messages={pendingMessages}
-                        onCancel={handleQueueCancel}
-                        onClear={handleQueueClear}
-                        onSend={handleQueueSend}
-                      />
-                      {pendingQuestionnaire ? (
-                        <QuestionnaireComposer
-                          part={pendingQuestionnaire}
-                          onRespond={handleRespondToolApproval}
-                        />
-                      ) : (
-                        <Composer
-                          canSubmit={Boolean(config.model)}
-                          draft={composerDraft}
-                          multiple
-                          onSubmit={handleSubmit}
-                        >
-                          <ComposerAttachments />
-                          <ComposerEditor
-                            skills={
-                              listSessionResourcesQuery.data?.skills.map(
-                                (e) => ({
-                                  ...e,
-                                  type: "skill",
-                                })
-                              ) || []
-                            }
-                            commands={commands}
-                          />
-                          <ComposerFooter>
-                            <ComposerTools className="flex-wrap gap-0">
-                              <DropdownMenu>
-                                <DropdownMenuTrigger
-                                  render={<ComposerButton />}
-                                >
-                                  <PlusIcon className="size-4" />
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent
-                                  align="start"
-                                  className="min-w-max"
-                                >
-                                  <ComposerAddAttachments
-                                    disabled={
-                                      !selectedModelOption?.acceptsImage
-                                    }
-                                  />
-                                </DropdownMenuContent>
-                              </DropdownMenu>
-                              <ProjectSelect
-                                locked={isProjectLocked}
-                                onProjectChange={pickProject}
-                                projectId={config.projectId}
-                                projects={projects}
-                              />
-                              <ModelSelect
-                                models={models}
-                                model={config.model}
-                                modelEffort={config.modelEffort}
-                                onModelChange={pickModel}
-                                onModelEffortChange={pickEffort}
-                              />
-                              <ApprovalPolicySelect
-                                approvalPolicy={config.approvalPolicy}
-                                onApprovalPolicyChange={pickPolicy}
-                              />
-                            </ComposerTools>
                             <div className="flex items-center gap-2">
-                              {isGenerating && (
-                                <ButtonGroup>
-                                  <Button
-                                    onClick={() =>
-                                      handleBusyModeChange("steering")
-                                    }
-                                    size="xs"
-                                    type="button"
-                                    variant={
-                                      busyMode === "steering"
-                                        ? "secondary"
-                                        : "ghost"
-                                    }
+                              <AlertTriangleIcon className="size-4 shrink-0" />
+                              <span>
+                                {t("bots.model.missingWarning", {
+                                  model: `${config.botMissingModel.providerId}/${config.botMissingModel.modelId}`,
+                                })}
+                              </span>
+                            </div>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="xs"
+                              onClick={() => {
+                                void navigate({
+                                  to: "/bots/$botId",
+                                  params: { botId: effectiveBotId },
+                                });
+                              }}
+                            >
+                              {t("bots.actions.configure")}
+                            </Button>
+                          </div>
+                        ) : null}
+                        <InboxDock
+                          busy={isGenerating}
+                          messages={pendingMessages}
+                          onCancel={handleQueueCancel}
+                          onClear={handleQueueClear}
+                          onSend={handleQueueSend}
+                        />
+                        <ActivityDock />
+                        {pendingQuestionnaire ? (
+                          <QuestionnaireComposer
+                            part={pendingQuestionnaire}
+                            onRespond={handleRespondToolApproval}
+                          />
+                        ) : (
+                          <Composer
+                            canSubmit={Boolean(config.model)}
+                            draft={composerDraft}
+                            multiple
+                            onSubmit={handleSubmit}
+                          >
+                            <ComposerAttachments />
+                            <ComposerEditor
+                              skills={
+                                listSessionResourcesQuery.data?.skills.map(
+                                  (e) => ({
+                                    ...e,
+                                    type: "skill",
+                                  })
+                                ) || []
+                              }
+                              commands={commands}
+                            />
+                            <ComposerFooter>
+                              <ComposerTools className="flex-wrap gap-0">
+                                <DropdownMenu>
+                                  <DropdownMenuTrigger
+                                    render={<ComposerButton />}
                                   >
-                                    {t("composer.mode.steering")}
-                                  </Button>
-                                  <Button
-                                    onClick={() =>
-                                      handleBusyModeChange("followup")
-                                    }
-                                    size="xs"
-                                    type="button"
-                                    variant={
-                                      busyMode === "followup"
-                                        ? "secondary"
-                                        : "ghost"
-                                    }
+                                    <PlusIcon className="size-4" />
+                                  </DropdownMenuTrigger>
+                                  <DropdownMenuContent
+                                    align="start"
+                                    className="min-w-max"
                                   >
-                                    {t("composer.mode.followup")}
-                                  </Button>
-                                </ButtonGroup>
-                              )}
-                              <ContextOccupancy
-                                compactDisabled={
-                                  isGenerating ||
-                                  sessionId === undefined ||
-                                  turns.length === 0
-                                }
-                                maxTokens={contextWindow}
-                                metrics={sessionMetrics}
-                                {...(compactModel === undefined
-                                  ? {}
-                                  : {
-                                      onCompact: () => {
-                                        void handleCompact(compactModel);
-                                      },
-                                    })}
-                                usedTokens={contextTokens}
-                              />
-                              {isGenerating && (
-                                <div className="flex items-center">
-                                  <ComposerStop onStop={() => void stop()} />
-                                  <DropdownMenu>
-                                    <DropdownMenuTrigger
-                                      render={
-                                        <Button
-                                          aria-label={t(
-                                            "composer.stop.options"
-                                          )}
-                                          className="-ml-px rounded-l-none"
-                                          size="icon-sm"
-                                          type="button"
-                                          variant="outline"
-                                        />
+                                    <ComposerAddAttachments
+                                      disabled={
+                                        !selectedModelOption?.acceptsImage
+                                      }
+                                    />
+                                  </DropdownMenuContent>
+                                </DropdownMenu>
+                                <ProjectSelect
+                                  locked={isProjectLocked}
+                                  onProjectChange={pickProject}
+                                  projectId={config.projectId}
+                                  projects={projects}
+                                />
+                                <ModelSelect
+                                  models={models}
+                                  model={config.model}
+                                  modelEffort={config.modelEffort}
+                                  onModelChange={pickModel}
+                                  onModelEffortChange={pickEffort}
+                                />
+                                <ApprovalPolicySelect
+                                  approvalPolicy={config.approvalPolicy}
+                                  onApprovalPolicyChange={pickPolicy}
+                                />
+                              </ComposerTools>
+                              <div className="flex items-center gap-2">
+                                {isGenerating && (
+                                  <ButtonGroup>
+                                    <Button
+                                      onClick={() =>
+                                        handleBusyModeChange("steering")
+                                      }
+                                      size="xs"
+                                      type="button"
+                                      variant={
+                                        busyMode === "steering"
+                                          ? "secondary"
+                                          : "ghost"
                                       }
                                     >
-                                      <ChevronDownIcon className="size-4" />
-                                    </DropdownMenuTrigger>
-                                    <DropdownMenuContent align="end">
-                                      <DropdownMenuItem
-                                        onClick={() => void stop()}
-                                      >
-                                        {t("composer.stop.everything")}
-                                      </DropdownMenuItem>
-                                      <DropdownMenuItem
-                                        onClick={() =>
-                                          void stop({ keepSubagents: true })
+                                      {t("composer.mode.steering")}
+                                    </Button>
+                                    <Button
+                                      onClick={() =>
+                                        handleBusyModeChange("followup")
+                                      }
+                                      size="xs"
+                                      type="button"
+                                      variant={
+                                        busyMode === "followup"
+                                          ? "secondary"
+                                          : "ghost"
+                                      }
+                                    >
+                                      {t("composer.mode.followup")}
+                                    </Button>
+                                  </ButtonGroup>
+                                )}
+                                <ContextOccupancy
+                                  compactDisabled={
+                                    isGenerating ||
+                                    sessionId === undefined ||
+                                    turns.length === 0
+                                  }
+                                  maxTokens={contextWindow}
+                                  metrics={sessionMetrics}
+                                  {...(compactModel === undefined
+                                    ? {}
+                                    : {
+                                        onCompact: () => {
+                                          void handleCompact(compactModel);
+                                        },
+                                      })}
+                                  usedTokens={contextTokens}
+                                />
+                                {isGenerating && (
+                                  <div className="flex items-center">
+                                    <ComposerStop onStop={() => void stop()} />
+                                    <DropdownMenu>
+                                      <DropdownMenuTrigger
+                                        render={
+                                          <Button
+                                            aria-label={t(
+                                              "composer.stop.options"
+                                            )}
+                                            className="-ml-px rounded-l-none"
+                                            size="icon-sm"
+                                            type="button"
+                                            variant="outline"
+                                          />
                                         }
                                       >
-                                        {t("composer.stop.replyOnly")}
-                                      </DropdownMenuItem>
-                                    </DropdownMenuContent>
-                                  </DropdownMenu>
-                                </div>
-                              )}
-                              <ComposerSubmit
-                                label={submitLabel}
-                                status={status}
-                              />
-                            </div>
-                          </ComposerFooter>
-                        </Composer>
-                      )}
+                                        <ChevronDownIcon className="size-4" />
+                                      </DropdownMenuTrigger>
+                                      <DropdownMenuContent align="end">
+                                        <DropdownMenuItem
+                                          onClick={() => void stop()}
+                                        >
+                                          {t("composer.stop.everything")}
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem
+                                          onClick={() =>
+                                            void stop({ keepSubagents: true })
+                                          }
+                                        >
+                                          {t("composer.stop.replyOnly")}
+                                        </DropdownMenuItem>
+                                      </DropdownMenuContent>
+                                    </DropdownMenu>
+                                  </div>
+                                )}
+                                <ComposerSubmit
+                                  label={submitLabel}
+                                  status={status}
+                                />
+                              </div>
+                            </ComposerFooter>
+                          </Composer>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>
               </div>
-            </div>
-          </ResizablePanel>
-          {sessionId && (
-            <>
-              <ResizableHandle
-                className={panelOpen ? undefined : "hidden"}
-                variant="gutter"
-              />
-              <ResizablePanel
-                collapsedSize={0}
-                collapsible
-                defaultSize="50%"
-                id="session-panel"
-                maxSize="80%"
-                minSize="50%"
-                panelRef={panelRef}
+            </ResizablePanel>
+            {sessionId && (
+              <>
+                <ResizableHandle
+                  className={panelOpen ? undefined : "hidden"}
+                  variant="gutter"
+                />
+                <ResizablePanel
+                  collapsedSize={0}
+                  collapsible
+                  defaultSize="50%"
+                  id="session-panel"
+                  maxSize="80%"
+                  minSize="50%"
+                  panelRef={panelRef}
+                >
+                  {/* Collapse only; do not unmount. The state inside must
+                    survive until the panel opens again. */}
+                  <div className="h-full" inert={!panelOpen}>
+                    <SessionPanel
+                      activityRequest={activityRequest}
+                      bot={activeBot}
+                      key={sessionId}
+                      onClose={() => setPanelOpen(false)}
+                      onSubagentDropped={(droppedSessionId) => {
+                        // The tab is gone, so the address must stop naming it;
+                        // otherwise a reload brings back a tab just closed.
+                        if (droppedSessionId === namedSubagentSessionId) {
+                          subagentAddress.clear();
+                        }
+                      }}
+                      open={panelOpen}
+                      openRequest={fileOpenRequest}
+                      sessionId={sessionId}
+                      subagentRequest={namedSubagent}
+                    />
+                  </div>
+                </ResizablePanel>
+              </>
+            )}
+          </ResizablePanelGroup>
+          {/* The entry button stays at the top right of the session, outside the
+          animating area: the chat column changes width when the panel opens and
+          closes, so a button inside it would slide. This one keeps its place. */}
+          {sessionId && !panelOpen && (
+            <div className="absolute top-0 right-4 z-10 flex h-12 items-center [-webkit-app-region:no-drag]">
+              <Button
+                aria-label={t("panel.tabs.files")}
+                onClick={() => setPanelOpen(true)}
+                size="icon-sm"
+                variant="ghost"
               >
-                {/* 收起时只折叠，不卸载：里面的状态要留到下次打开。 */}
-                <div className="h-full" inert={!panelOpen}>
-                  <SessionPanel
-                    bot={activeBot}
-                    key={sessionId}
-                    onClose={() => setPanelOpen(false)}
-                    onSubagentDropped={(droppedSessionId) => {
-                      // The tab is gone, so the address must stop naming it;
-                      // otherwise a reload brings back a tab just closed.
-                      if (droppedSessionId === namedSubagentSessionId) {
-                        subagentAddress.clear();
-                      }
-                    }}
-                    open={panelOpen}
-                    openRequest={fileOpenRequest}
-                    sessionId={sessionId}
-                    subagentRequest={namedSubagent}
-                  />
-                </div>
-              </ResizablePanel>
-            </>
+                <PanelRightIcon className="size-4" />
+              </Button>
+            </div>
           )}
-        </ResizablePanelGroup>
-        {/* 入口按钮钉在会话框右上角，放在动画区外：聊天栏宽度随面板展开/收起
-          变化，按钮在栏内会跟着滑动；这里任何状态下位置都不变。 */}
-        {sessionId && !panelOpen && (
-          <div className="absolute top-0 right-4 z-10 flex h-12 items-center [-webkit-app-region:no-drag]">
-            <Button
-              aria-label={t("panel.tabs.files")}
-              onClick={() => setPanelOpen(true)}
-              size="icon-sm"
-              variant="ghost"
-            >
-              <PanelRightIcon className="size-4" />
-            </Button>
-          </div>
-        )}
-      </div>
+        </div>
+      </BackgroundActivityProvider>
     </FileLinkProvider>
   );
 }

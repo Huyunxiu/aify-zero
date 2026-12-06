@@ -1,6 +1,6 @@
 # 回合用量不是上下文占用
 
-中文副本。以 `0055-turn-usage-is-not-context-occupancy.md` 为准。
+中文副本。以 `0056-turn-usage-is-not-context-occupancy.md` 为准。
 
 读者对同一条回答问两个问题：「它花了多少 token？」和「现在上下文有多满？」界面用一个
 数字回答了两个。回合只存最后一步的用量，五次调用的回合报的是一次的花费。编辑框把这个

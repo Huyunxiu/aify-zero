@@ -9,12 +9,16 @@ import {
 } from "@workspace/agent-client";
 import type {
   AgentTurn,
-  RunResume,
-  RunTrigger,
   AgentUserTurn,
   ApprovalPolicy,
+  BackgroundJobItem,
+  BackgroundTimerItem,
   InboxItem,
   InboxPayload,
+  JobOutputStreamEvent,
+  RunResume,
+  RunTrigger,
+  SessionBackgroundActivities,
   SessionCursor,
   SessionStreamEvent,
 } from "@workspace/agent-client";
@@ -32,7 +36,10 @@ import { createNoticeWriter } from "../inbox/notice-writer";
 import type { NoticeWriter } from "../inbox/notice-writer";
 import type { SteeringSignal } from "../inbox/steering";
 import { createSteeringSignal } from "../inbox/steering";
+import { JobError } from "../jobs/error";
+import { isTerminalJobStatus, toBackgroundJobItem } from "../jobs/registry";
 import type { JobRegistry } from "../jobs/registry";
+import { streamJobOutput as openJobOutputStream } from "../jobs/stream";
 import type { InboxClaim } from "../kernel/run-types";
 import { hasVisibleText } from "../outbox/text";
 import type { OutboxRecorder } from "../outbox/types";
@@ -45,7 +52,8 @@ import {
 } from "../storage/recovery";
 import type { RecoveryOutcome } from "../storage/recovery";
 import { SubagentSupervisor } from "../subagent/supervisor";
-import type { TimerStore } from "../timers/types";
+import { toBackgroundTimerItem } from "../timers/types";
+import type { FiredTimer, TimerStore } from "../timers/types";
 import type { AgentToolSet } from "../types";
 import { generateSessionId } from "../utils/id-util";
 import { AgentRunnerError } from "./errors";
@@ -146,10 +154,12 @@ export class AgentRunner {
   ) => SessionHostConfig | Promise<SessionHostConfig>;
   readonly #jobs: JobRegistry | undefined;
   readonly #timers: TimerStore | undefined;
+  readonly #notifyingTimers: TimerStore | undefined;
   readonly #outbox: OutboxRecorder | undefined;
   readonly #logger: AgentRunnerLogger;
   readonly #events: SessionEventRegistry<AgentToolSet>;
   readonly #subagents: SubagentSupervisor;
+  readonly #unsubscribeJobs: (() => void) | undefined;
 
   /** Sessions waiting for the next microtask batch; the inbox itself is the queue. */
   readonly #wakeups = new Set<string>();
@@ -180,6 +190,10 @@ export class AgentRunner {
     };
 
     this.#events = new SessionEventRegistry<AgentToolSet>();
+    this.#notifyingTimers =
+      options.timers === undefined
+        ? undefined
+        : this.#wrapTimerStore(options.timers);
     this.#notices = createNoticeWriter({
       insert: (item) => this.#store.insertInboxItem(item),
       isBusy: (sessionId) => this.#liveRun(sessionId) !== undefined,
@@ -207,6 +221,31 @@ export class AgentRunner {
         this.#logger.warn(message, error);
       },
     });
+    this.#unsubscribeJobs =
+      options.jobs === undefined
+        ? undefined
+        : options.jobs.events.subscribe({ owners: "all" }, (event) => {
+            if (event.type === "output") {
+              return;
+            }
+            const { owner } = event.job;
+            if (owner === undefined) {
+              return;
+            }
+            if (event.type === "removed") {
+              this.#events.broadcastActivity(owner, {
+                kind: "job",
+                action: "removed",
+                id: event.job.id,
+              });
+              return;
+            }
+            this.#events.broadcastActivity(owner, {
+              kind: "job",
+              action: "upsert",
+              item: toBackgroundJobItem(event.job),
+            });
+          });
   }
 
   /**
@@ -686,6 +725,106 @@ export class AgentRunner {
     return this.#events.subscribe(sessionId, cursor);
   }
 
+  /** Return all subagents, in-memory jobs, and pending timers owned by one session. */
+  async listBackgroundActivities(
+    sessionId: string
+  ): Promise<SessionBackgroundActivities> {
+    const subagents = await this.#subagents.listForSession(sessionId);
+    const jobs: BackgroundJobItem[] =
+      this.#jobs === undefined
+        ? []
+        : this.#jobs
+            .list(sessionId)
+            .filter((job) => job.owner === sessionId)
+            .map((job) => toBackgroundJobItem(job))
+            .toSorted(compareBackgroundJobs);
+    let timers: BackgroundTimerItem[] = [];
+    if (this.#timers !== undefined) {
+      const pendingTimers = await this.#timers.listTimers(sessionId);
+      timers = pendingTimers.map(toBackgroundTimerItem);
+    }
+
+    return { subagents, jobs, timers };
+  }
+
+  /** Silently stop one running child subagent of this session without waking the parent. */
+  async stopSubagent(
+    sessionId: string,
+    subagentSessionId: string
+  ): Promise<{ stopped: boolean }> {
+    return await this.#subagents.stopOneByUser(sessionId, subagentSessionId);
+  }
+
+  /** Silently request cancellation of one running background job owned by this session. */
+  killJob(
+    sessionId: string,
+    jobId: string
+  ): { outcome: "requested" | "already-finished" } {
+    if (this.#jobs === undefined) {
+      throw new JobError(`No job with id "${jobId}".`, "JOB_NOT_FOUND");
+    }
+    const view = this.#jobs.get(jobId, sessionId);
+    if (view.owner !== sessionId) {
+      throw new JobError(`No job with id "${jobId}".`, "JOB_FOREIGN_SESSION");
+    }
+    const outcome = this.#jobs.kill(
+      jobId,
+      sessionId,
+      "stopped by user",
+      "human"
+    );
+    return { outcome };
+  }
+
+  /** Stream chronological observer output for one job starting from `fromByte`. */
+  streamJobOutput(
+    sessionId: string,
+    jobId: string,
+    fromByte = 0
+  ): ReadableStream<JobOutputStreamEvent> {
+    if (this.#jobs === undefined) {
+      throw new JobError(`No job with id "${jobId}".`, "JOB_NOT_FOUND");
+    }
+    return openJobOutputStream(this.#jobs, sessionId, jobId, fromByte);
+  }
+
+  /** Silently delete one pending timer owned by this session without waking the session. */
+  async cancelTimer(
+    sessionId: string,
+    timerId: string
+  ): Promise<{ canceled: boolean }> {
+    if (this.#notifyingTimers === undefined) {
+      return { canceled: false };
+    }
+    const canceled = await this.#notifyingTimers.cancelTimer(
+      sessionId,
+      timerId
+    );
+    return { canceled };
+  }
+
+  /** Broadcast live updates after scheduled timers fire and advance or delete. */
+  notifyTimersFired(fired: readonly FiredTimer[]): void {
+    for (const timer of fired) {
+      if (timer.nextDueAt === null) {
+        this.#events.broadcastActivity(timer.sessionId, {
+          kind: "timer",
+          action: "removed",
+          id: timer.id,
+        });
+      } else {
+        this.#events.broadcastActivity(timer.sessionId, {
+          kind: "timer",
+          action: "upsert",
+          item: toBackgroundTimerItem({
+            ...timer,
+            dueAt: timer.nextDueAt,
+          }),
+        });
+      }
+    }
+  }
+
   /** Read-only check for whether a session has an active stream or queued run loop. */
   isSessionBusy(sessionId: string): boolean {
     if (this.#runs.has(sessionId) || this.#wakeups.has(sessionId)) {
@@ -931,6 +1070,7 @@ export class AgentRunner {
   async shutdown(): Promise<void> {
     this.#stopped = true;
     this.#wakeups.clear();
+    this.#unsubscribeJobs?.();
     await Promise.allSettled(this.#runs.values());
     this.#runs.clear();
   }
@@ -1034,7 +1174,9 @@ export class AgentRunner {
         return live === undefined || live.streamId === streamId;
       },
       ...(this.#jobs === undefined ? {} : { jobs: this.#jobs }),
-      ...(this.#timers === undefined ? {} : { timers: this.#timers }),
+      ...(this.#notifyingTimers === undefined
+        ? {}
+        : { timers: this.#notifyingTimers }),
       ...(botId === undefined ? {} : { botId }),
       ...(projectId === undefined ? {} : { projectId }),
     });
@@ -1437,6 +1579,50 @@ export class AgentRunner {
       return "failed";
     }
   }
+
+  #wrapTimerStore(raw: TimerStore): TimerStore {
+    return {
+      insertTimer: async (input) => {
+        const timer = await raw.insertTimer(input);
+        this.#events.broadcastActivity(timer.sessionId, {
+          kind: "timer",
+          action: "upsert",
+          item: toBackgroundTimerItem(timer),
+        });
+        return timer;
+      },
+      listTimers: async (sessionId) => await raw.listTimers(sessionId),
+      cancelTimer: async (sessionId, id) => {
+        const canceled = await raw.cancelTimer(sessionId, id);
+        if (canceled) {
+          this.#events.broadcastActivity(sessionId, {
+            kind: "timer",
+            action: "removed",
+            id,
+          });
+        }
+        return canceled;
+      },
+      fireDueTimers: async (now) => await raw.fireDueTimers(now),
+      timerCounts: async () => await raw.timerCounts(),
+    };
+  }
+}
+
+/** Order running/stopping jobs first, then newest startedAt first. */
+function compareBackgroundJobs(
+  left: BackgroundJobItem,
+  right: BackgroundJobItem
+): number {
+  const leftActive = isTerminalJobStatus(left.status) ? 1 : 0;
+  const rightActive = isTerminalJobStatus(right.status) ? 1 : 0;
+  if (leftActive !== rightActive) {
+    return leftActive - rightActive;
+  }
+  if (left.startedAt !== right.startedAt) {
+    return right.startedAt - left.startedAt;
+  }
+  return left.id.localeCompare(right.id);
 }
 
 export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {

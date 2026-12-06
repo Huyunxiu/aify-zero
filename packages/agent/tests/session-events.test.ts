@@ -764,4 +764,51 @@ describe("a live run", () => {
 
     expect(dispose).toHaveBeenCalledOnce();
   });
+
+  test("delivers transient activity events to online subscribers without buffering into run replay", async () => {
+    const registry = new SessionEventRegistry<AgentToolSet>();
+    const stream = registry.subscribe("session-1");
+    const producer = source();
+
+    registry.broadcastActivity("session-1", {
+      kind: "timer",
+      action: "removed",
+      id: "timer-idle",
+    });
+
+    registry.registerRun("run-1", agentOf("session-1"), producer.stream);
+    registry.broadcastActivity("session-1", {
+      kind: "job",
+      action: "removed",
+      id: "job-live",
+    });
+
+    const received = await readEvents(stream, 4);
+    expect(received.map((event) => event.type)).toStrictEqual([
+      "ready",
+      "activity",
+      "run.start",
+      "activity",
+    ]);
+
+    const replayReader = registry.subscribe("session-1").getReader();
+    const ready = await replayReader.read();
+    const runStart = await replayReader.read();
+
+    expect([ready.value?.type, runStart.value?.type]).toStrictEqual([
+      "ready",
+      "run.start",
+    ]);
+    await expectNoMoreEvents(replayReader);
+  });
+
+  test("broadcastActivity is a no-op when nobody subscribes", () => {
+    const registry = new SessionEventRegistry<AgentToolSet>();
+    registry.broadcastActivity("session-empty", {
+      kind: "timer",
+      action: "removed",
+      id: "timer-1",
+    });
+    expect(registry.liveRun("session-empty")).toBeUndefined();
+  });
 });

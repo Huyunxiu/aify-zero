@@ -1,8 +1,8 @@
 # UI
 
-The session panel and its views: files, changes, terminal, and a subagent's record. It
-draws the external state a session can reach — workspace files and git changes — as areas
-a reader can click and read.
+The session panel and its views: files, changes, terminal, background activity, and a
+subagent's record. It draws the external state a session can reach — workspace files, git
+changes, and background work — as areas a reader can click and read.
 
 ## Language
 
@@ -76,6 +76,17 @@ A view in the session panel. It draws the transcript of a subagent that one `tas
 this session started. It takes no input: the turns of a subagent belong to the call that
 made it, and nothing outside that call can answer a call it was held on.
 _Avoid_: Subagent page, subagent pane, mini transcript
+
+**Activity View**:
+A view in the session panel. It lists the background activity of the session — subagents,
+jobs, and timers — keeps the active units apart from the finished ones, and draws the live
+output of a job. A subagent row opens its `Subagent View`.
+_Avoid_: Jobs panel, activity page, background tab
+
+**Background Dock**:
+The row above the Composer that says what the session runs behind itself. A chip opens the
+units of its kind in a popover, and the row's action opens the `Activity View`.
+_Avoid_: Activity bar, status bar, jobs bar
 
 **Block**:
 One segment of the interface, made of components, that owns the code computing its own
