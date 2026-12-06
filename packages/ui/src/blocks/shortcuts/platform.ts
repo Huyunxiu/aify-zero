@@ -1,6 +1,18 @@
 import type { ShortcutPlatform } from "@workspace/shared/shortcut";
 
-const MAC_PLATFORM = /mac|iphone|ipad|ipod/iu;
+/**
+ * The names that mean macOS.
+ *
+ * The desktop bridge reports Node's `process.platform`, which is `darwin`. A
+ * browser reports `navigator.platform`, which is `MacIntel`. Both are checked:
+ * a name that matches neither is not a mac.
+ */
+const MAC_PLATFORM = /^(?:darwin|mac|ipad|iphone|ipod)/iu;
+
+/** Whether one platform name from the shell or the navigator is macOS. */
+export function isMacPlatformName(name: string): boolean {
+  return MAC_PLATFORM.test(name);
+}
 
 /**
  * Which modifier family this window belongs to.
@@ -16,5 +28,5 @@ export function detectShortcutPlatform(): ShortcutPlatform {
   const platform =
     window.aifyDesktop?.platform ?? navigator.platform ?? navigator.userAgent;
 
-  return MAC_PLATFORM.test(platform) ? "mac" : "other";
+  return isMacPlatformName(platform) ? "mac" : "other";
 }
