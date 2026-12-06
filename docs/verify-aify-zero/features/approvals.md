@@ -35,8 +35,9 @@ each rule once and a second send in the same scene never reaches the tool.
 ## Driving it with the scene
 
 One posture needs one scene. The fake provider spends each rule once, so a second send in the
-same scene meets an exhausted script: the turn ends in an error, no tool call runs, and no
-refusal sentence appears.
+same scene meets an exhausted script: the turn shows `Working` while it retries five times,
+about thirty seconds of backoff, then ends in an error. No tool call runs, and no refusal
+sentence appears.
 
 ```bash
 vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario edit-then-answer
@@ -71,7 +72,8 @@ vp exec playwright test --config e2e/playwright.config.ts e2e/approval-policy.e2
 - `Read-only` refuses with a sentence, not a card. The automated suite asserts the absence of
   `Approve` for exactly this reason.
 - A second send in one scene cannot reach the tool: the fake provider's rules are spent. The
-  turn stays `Working` and retries. Restart the scene per posture.
+  turn retries five times, about thirty seconds of backoff, then ends in an error. Restart
+  the scene per posture.
 - A run that nobody started (a timer, a schedule) uses the stored policy. The tier answers
   how often to ask, not whether a run may happen.
 - The timer case in the automated suite waits a full minute: the timer minimum is a

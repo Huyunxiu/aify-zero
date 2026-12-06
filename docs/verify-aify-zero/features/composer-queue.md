@@ -10,8 +10,9 @@ states a change to the send path can break.
 - Attach an image with `Upload files`. The attachment shows as a thumbnail; `Remove` takes
   it back before send.
 - While a turn is submitted or streaming, a `Steer` | `Queue` pair appears beside Send.
-  `Steer` is the default unless that session stored `Queue` as its followup choice; `Queue`
-  turns the send button into `Send as queued message`.
+  `Steer` is the default unless this browser stored `Queue`; the choice is one `localStorage`
+  key, so it covers every session in that browser. `Queue` turns the send button into
+  `Send as queued message`.
 - The Inbox dock sits above the composer and lists what waits under a `<n> pending` title.
   It offers `Send now` and `Remove`, and `Clear all` once two items wait.
 - `Stop` ends the reply. A queued item stays queued.
@@ -38,7 +39,7 @@ vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario slow-answer
 Manual path:
 
 - Composer: `getByRole("textbox", { name: "What would you like to know?" })`.
-- Send: `getByRole("button", { name: "Send" })`.
+- Send: `getByRole("button", { name: "Send", exact: true })`.
 - Queue mode: `getByRole("button", { name: "Queue", exact: true })`, then
   `getByRole("button", { name: "Send as queued message" })`.
 - Stop: `getByRole("button", { name: "Stop", exact: true })`. The button carries
