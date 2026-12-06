@@ -5,7 +5,6 @@ import type {
   CompactionRecord,
 } from "@workspace/agent-client";
 import type { LanguageModelUsage, ModelMessage } from "ai";
-import { addLanguageModelUsage } from "ai/internal";
 
 import { projectHistory } from "./compaction/project";
 import type { ProjectedHistory, UsageAnchor } from "./compaction/types";
@@ -30,8 +29,6 @@ export class AgentSession {
   turns: AgentTurn<AgentToolSet>[];
   modelMessages: ModelMessage[];
   assembler?: AgentTurnAssembler<AgentToolSet>;
-  usage?: LanguageModelUsage;
-  totalUsage?: LanguageModelUsage;
   /** 当前 turn 开始时模型侧的历史视图。 */
   projected: ProjectedHistory;
   /** 模型最近一次真正看到的 prompt，用于压力测量。 */
@@ -109,11 +106,6 @@ export class AgentSession {
 
   finishStep(stepResult: AgentStepResult) {
     this.modelMessages = stepResult.messages;
-    this.usage = stepResult.usage;
-    this.totalUsage =
-      this.totalUsage === undefined
-        ? this.usage
-        : addLanguageModelUsage(this.totalUsage, this.usage);
   }
 
   finishTurn({ turn }: { turn: AgentTurn<AgentToolSet> | undefined }) {

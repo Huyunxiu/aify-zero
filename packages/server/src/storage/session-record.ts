@@ -384,6 +384,9 @@ function turnSettlePayload(content: AgentTurn) {
     ...(content.performance === undefined
       ? {}
       : { performance: content.performance }),
+    ...(content.contextTokens === undefined
+      ? {}
+      : { contextTokens: content.contextTokens }),
     ...(content.finishReason === undefined
       ? {}
       : { finishReason: content.finishReason }),

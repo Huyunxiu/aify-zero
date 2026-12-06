@@ -185,6 +185,9 @@ export async function startFakeProvider(
       model: seen.model ?? fallbackModel,
       replay,
       stream: seen.stream,
+      streamUsage:
+        (parsed.stream_options as { include_usage?: unknown } | undefined)
+          ?.include_usage === true,
     });
   };
 

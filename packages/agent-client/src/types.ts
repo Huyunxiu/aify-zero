@@ -16,6 +16,7 @@ import type {
 } from "ai";
 
 import type { StepRequest } from "./session-event";
+import type { TurnPerformance } from "./turn-metrics";
 
 /**
  * A JSON value can be a string, number, boolean, object, array, or null.
@@ -272,6 +273,15 @@ export type TextStreamFinishTurnEvent = AgentTurnStatus &
   TextStreamTurnEventBase & {
     type: "turn.finish";
     usage?: LanguageModelUsage;
+    /**
+     * The turn's work in time.
+     *
+     * It travels with the ending so a reader that watched the run draws the
+     * same numbers as one that reloads the record. The record stays the truth:
+     * the same facts are written to `turn.settle`.
+     */
+    performance?: TurnPerformance;
+    contextTokens?: number;
   };
 
 export type TextStreamTitleStartEvent = TextStreamEventBase & {
@@ -953,9 +963,20 @@ export type AgentTurnBase = AgentTurnStatus & {
   usage?: LanguageModelUsage;
 
   /**
+   * The work of the turn in time, summed over its completed steps.
+   *
    * Unknown while the step is streaming, for the same reason as `usage`.
    */
-  performance?: StepResultPerformance;
+  performance?: TurnPerformance;
+
+  /**
+   * The token footprint the turn left in the context window.
+   *
+   * It is not `usage.totalTokens`: that one is cumulative spend over every call
+   * the turn made, and this one is the size of the latest prompt. A compaction
+   * inside the turn makes the footprint the summary size.
+   */
+  contextTokens?: number;
 
   /**
    * Unknown while the step is streaming, which is why they are optional: the

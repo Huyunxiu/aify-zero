@@ -50,6 +50,7 @@ import type { QuestionnairePlacement } from "./questionnaire";
 import { SurfacedSubagentCard } from "./steps/create-subagent";
 import { StepView } from "./steps/registry";
 import { formatDuration, getPartDurationMs, getPartStatus } from "./tool-step";
+import { TurnUsagePopover } from "./turn-usage";
 
 type AssistantMessageProps = {
   turn: AgentAssistantTurn<AgentToolSet>;
@@ -198,6 +199,9 @@ export const AssistantMessage = ({
   const [expandedPaths, setExpandedPaths] = React.useState<Set<string>>(
     () => new Set()
   );
+  // The action row stays visible while its Popover is open, or moving the
+  // pointer into the Popover would hide the button that opened it.
+  const [usageOpen, setUsageOpen] = React.useState(false);
 
   const isRunning = turn.status === "streaming";
   const isExpanded = expandedPaths.has("root");
@@ -224,6 +228,17 @@ export const AssistantMessage = ({
 
   const headerSummary =
     isRunning && !isExpanded ? describeActiveStep(turn) : undefined;
+
+  // Usage is a settled fact: a streaming turn has not spent its total yet.
+  const showUsage = !isRunning && turn.usage !== undefined;
+
+  // A turn can settle, open the Popover, and then resume for an answered call.
+  // The row goes away with it; the open state must not come back with it.
+  React.useEffect(() => {
+    if (isRunning) {
+      setUsageOpen(false);
+    }
+  }, [isRunning]);
 
   const handleExpandedChange = React.useCallback(
     (next: Set<string>) => {
@@ -406,33 +421,38 @@ export const AssistantMessage = ({
           </Message>
         )}
 
-        {answerPart && (
+        {/* A settled turn that spent tokens keeps its action row even with no
+            answer text: a tool-only or stopped turn still has a spend to report. */}
+        {(answerPart !== undefined || showUsage) && (
           <MessageActions
             className={cn(
-              !isTouch && [
-                "opacity-0 pointer-events-none transition-opacity duration-150",
-                "group-hover:opacity-100 group-hover:pointer-events-auto",
-                "group-focus-within:opacity-100 group-focus-within:pointer-events-auto",
-              ]
+              !isTouch &&
+                !usageOpen && [
+                  "opacity-0 pointer-events-none transition-opacity duration-150",
+                  "group-hover:opacity-100 group-hover:pointer-events-auto",
+                  "group-focus-within:opacity-100 group-focus-within:pointer-events-auto",
+                ]
             )}
           >
-            <TooltipProvider>
-              <Tooltip>
-                <TooltipTrigger render={<div />}>
-                  <CopyButton
-                    className="text-muted-foreground"
-                    label="Copy"
-                    message={answerPart.text}
-                    size="icon-sm"
-                    variant="ghost"
-                  />
-                </TooltipTrigger>
-                <TooltipContent>
-                  <p>Copy to clipboard</p>
-                </TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
-            {onFork && (
+            {answerPart !== undefined && (
+              <TooltipProvider>
+                <Tooltip>
+                  <TooltipTrigger render={<div />}>
+                    <CopyButton
+                      className="text-muted-foreground"
+                      label="Copy"
+                      message={answerPart.text}
+                      size="icon-sm"
+                      variant="ghost"
+                    />
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    <p>Copy to clipboard</p>
+                  </TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
+            )}
+            {answerPart !== undefined && onFork && (
               <MessageAction
                 className="text-muted-foreground"
                 label="Fork"
@@ -440,6 +460,13 @@ export const AssistantMessage = ({
               >
                 <SplitIcon />
               </MessageAction>
+            )}
+            {showUsage && (
+              <TurnUsagePopover
+                onOpenChange={setUsageOpen}
+                open={usageOpen}
+                turn={turn}
+              />
             )}
           </MessageActions>
         )}

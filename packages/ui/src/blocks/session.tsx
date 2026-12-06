@@ -5,6 +5,7 @@ import {
   generateSessionId,
   generateStepId,
   generateTurnId,
+  sessionMetricsOf,
 } from "@workspace/agent-client";
 import type {
   AgentToolSet,
@@ -17,7 +18,6 @@ import { LOCAL_STORAGE_KEYS } from "@workspace/shared/constants";
 import { getErrorMessage } from "@workspace/shared/errors";
 import type { ModelRef } from "@workspace/shared/model";
 import { BotAvatar } from "@workspace/ui/blocks/bot-avatar";
-import type { LanguageModelUsage } from "ai";
 import {
   AlertTriangleIcon,
   ChevronDownIcon,
@@ -29,18 +29,7 @@ import { useTranslation } from "react-i18next";
 import { usePanelRef } from "react-resizable-panels";
 
 import type { ToolApprovalAnswer } from "../blocks/chain-of-turn";
-import {
-  Context,
-  ContextCacheUsage,
-  ContextContent,
-  ContextContentBody,
-  ContextContentFooter,
-  ContextContentHeader,
-  ContextInputUsage,
-  ContextOutputUsage,
-  ContextReasoningUsage,
-  ContextTrigger,
-} from "../blocks/token-context";
+import { ContextOccupancy } from "../blocks/token-context";
 import { Button } from "../components/button";
 import { ButtonGroup } from "../components/button-group";
 import {
@@ -111,21 +100,6 @@ import { SessionPanel } from "./session-panel/session-panel";
 import { TitleBar } from "./title-bar";
 import { Transcript } from "./transcript/transcript";
 import type { TranscriptEmpty } from "./transcript/transcript";
-
-const defaultTokenUsage: LanguageModelUsage = {
-  inputTokens: 0,
-  inputTokenDetails: {
-    noCacheTokens: 0,
-    cacheReadTokens: 0,
-    cacheWriteTokens: 0,
-  },
-  outputTokens: 0,
-  outputTokenDetails: {
-    textTokens: 0,
-    reasoningTokens: 0,
-  },
-  totalTokens: 0,
-};
 
 /** What a session with no turn yet says. */
 const EMPTY_SESSION: TranscriptEmpty = {
@@ -353,6 +327,7 @@ export function Session({
   const {
     turns,
     turnSummaries,
+    unloadedMetrics,
     subagentStatuses,
     turnSteps,
     hasMoreTurns,
@@ -547,11 +522,17 @@ export function Session({
   // 只有一个提问也显示：长答复里可以从底部一下跳回提问。
   const hasOutline = outlineSections.length > 0;
 
-  const tokenUsage =
-    turns.findLast((turn) => turn.usage)?.usage || defaultTokenUsage;
-
   const contextTokens = React.useMemo(() => contextUsedTokens(turns), [turns]);
 
+  // The session totals are the prefix the reader has not loaded plus every
+  // loaded turn. The server states the prefix, so paging never counts a turn
+  // twice and a Fork's inherited turns are already in it.
+  const sessionMetrics = React.useMemo(
+    () => sessionMetricsOf(unloadedMetrics, turns),
+    [turns, unloadedMetrics]
+  );
+
+  const compactModel = config.model;
   const configuredContextWindow = selectedModelOption?.context;
   const contextWindow =
     configuredContextWindow !== undefined && configuredContextWindow > 0
@@ -999,24 +980,23 @@ export function Session({
                                     </Button>
                                   </ButtonGroup>
                                 )}
-                                <Context
+                                <ContextOccupancy
+                                  compactDisabled={
+                                    isGenerating ||
+                                    sessionId === undefined ||
+                                    turns.length === 0
+                                  }
                                   maxTokens={contextWindow}
-                                  modelId={selectedModelOption?.name}
-                                  usage={tokenUsage}
+                                  metrics={sessionMetrics}
+                                  {...(compactModel === undefined
+                                    ? {}
+                                    : {
+                                        onCompact: () => {
+                                          void handleCompact(compactModel);
+                                        },
+                                      })}
                                   usedTokens={contextTokens}
-                                >
-                                  <ContextTrigger />
-                                  <ContextContent>
-                                    <ContextContentHeader />
-                                    <ContextContentBody>
-                                      <ContextInputUsage />
-                                      <ContextOutputUsage />
-                                      <ContextReasoningUsage />
-                                      <ContextCacheUsage />
-                                    </ContextContentBody>
-                                    <ContextContentFooter />
-                                  </ContextContent>
-                                </Context>
+                                />
                                 {isGenerating && (
                                   <div className="flex items-center">
                                     <ComposerStop onStop={() => void stop()} />

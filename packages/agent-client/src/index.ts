@@ -7,6 +7,7 @@ export * from "./types";
 export type * from "./transcript";
 export * from "./session-stream";
 export * from "./session-event";
+export * from "./turn-metrics";
 export * from "./agent-turn-assembler";
 export * from "./inbox";
 export * from "./questionnaire";

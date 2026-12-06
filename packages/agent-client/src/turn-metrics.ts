@@ -1,0 +1,491 @@
+import type { ModelEffort } from "@workspace/shared/constants";
+import type { LanguageModelUsage, ToolSet } from "ai";
+import { addLanguageModelUsage } from "ai/internal";
+
+import type { AgentToolSet } from "./tool-contracts";
+import type { AgentAssistantStep, AgentStep, AgentTurn } from "./types";
+
+/**
+ * The work of one Assistant Turn in time.
+ *
+ * It describes the model calls that the turn kept, not the turn's wall time
+ * alone: the total sits beside the model and tool shares so a reader can tell
+ * which one carried the latency. A build that cannot time a turn writes none.
+ */
+export type TurnPerformance = {
+  /** End-to-end wall time of the turn. */
+  durationMs: number;
+  /** Time the model spent answering, summed over the counted steps. */
+  modelTimeMs: number;
+  /** Time the tools spent running, summed over the counted steps. */
+  toolTimeMs: number;
+  /** Time to the first output of the first counted step. */
+  timeToFirstOutputMs?: number;
+  /**
+   * The sum of each step's output duration.
+   *
+   * It is the denominator of `outputTokensPerSecond`, so a multi-step turn
+   * weights each step by the time it streamed, not by the number of steps.
+   */
+  outputStreamMs?: number;
+  /** Weighted output rate over `outputStreamMs`. */
+  outputTokensPerSecond?: number;
+  /** The number of completed assistant steps, the model calls the turn kept. */
+  stepCount: number;
+  /** The model of the last counted step. */
+  model?: string;
+  /** The effort the last counted step asked for, when it asked for one. */
+  effort?: ModelEffort;
+};
+
+/** The header facts of one turn that the record stores. */
+export type TurnMetrics = {
+  usage?: LanguageModelUsage;
+  performance?: TurnPerformance;
+  contextTokens?: number;
+};
+
+/**
+ * The token footprint one turn left, and when it became true.
+ *
+ * The time is part of the fact: a footprint from an older moment must not
+ * replace a newer one, and two readers that pick the newest need the same
+ * clock. A compaction states its own time, because the summary replaces the
+ * history when it finishes, not when its step began.
+ */
+export type ContextFootprint = {
+  at: number;
+  tokens: number;
+};
+
+/**
+ * The cumulative facts of one branch: the whole session, or its older pages.
+ *
+ * The sums stay raw so a merge is exact: a paginated reader adds an older
+ * segment to a newer one and the result is the same as one pass over the whole
+ * branch. A derived value — the weighted output rate — is recomputed after
+ * every merge.
+ */
+export type BranchMetrics = {
+  usage?: LanguageModelUsage;
+  durationMs: number;
+  modelTimeMs: number;
+  toolTimeMs: number;
+  outputStreamMs: number;
+  outputTokensPerSecond?: number;
+  stepCount: number;
+  turnCount: number;
+  ttftSumMs: number;
+  ttftCount: number;
+};
+
+/** A branch that holds no counted turn yet. */
+export function emptyBranchMetrics(): BranchMetrics {
+  return {
+    durationMs: 0,
+    modelTimeMs: 0,
+    toolTimeMs: 0,
+    outputStreamMs: 0,
+    stepCount: 0,
+    turnCount: 0,
+    ttftSumMs: 0,
+    ttftCount: 0,
+  };
+}
+
+/**
+ * The token count one usage object reports, in the reading the interface uses.
+ *
+ * A provider may report input and output without a total, so the two are added
+ * when the total is absent. No count at all is not zero: it says the provider
+ * reported nothing.
+ * @param usage - one usage object, or none.
+ * @returns the count, or `undefined` when the object reported no token count.
+ */
+export function totalTokensOf(usage?: LanguageModelUsage): number | undefined {
+  if (usage === undefined) {
+    return undefined;
+  }
+  if (usage.totalTokens !== undefined) {
+    return usage.totalTokens;
+  }
+  if (usage.inputTokens === undefined && usage.outputTokens === undefined) {
+    return undefined;
+  }
+  return (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0);
+}
+
+/**
+ * The completed assistant steps of a turn.
+ *
+ * Only a completed model call counts. A `session.title` or `compaction` step is
+ * another job in the same turn, a step that still streams has spent nothing
+ * final yet, and a failed attempt belongs to the retry that replaced it.
+ * @param turn - one turn, of any type.
+ * @returns its completed assistant steps, in order.
+ */
+export function completedAssistantSteps<TOOLS extends ToolSet = AgentToolSet>(
+  turn: AgentTurn<TOOLS>
+): AgentAssistantStep<TOOLS>[] {
+  const steps: AgentStep<TOOLS>[] = [...turn.content];
+
+  return steps.filter(
+    (step): step is AgentAssistantStep<TOOLS> =>
+      step.type === "assistant" && step.status === "done"
+  );
+}
+
+/**
+ * The time one step spent streaming its output.
+ *
+ * The provider library reports the rate and the token count, not the duration,
+ * so the duration is read back from them. A step that did not stream has no
+ * start point to measure, and its model request time is the effective
+ * denominator: the tool time of that step is not output time.
+ * @param step - one completed assistant step.
+ * @returns the output duration, or `undefined` when the step reported no output.
+ */
+function stepOutputStreamMs(
+  step: AgentAssistantStep<ToolSet>
+): number | undefined {
+  const performance = step.metadata?.performance;
+  if (performance === undefined) {
+    return undefined;
+  }
+
+  const outputTokens = step.usage?.outputTokens ?? 0;
+  if (outputTokens <= 0) {
+    return undefined;
+  }
+
+  const streamRate = performance.outputTokensPerSecond;
+  if (isFiniteNumber(streamRate) && streamRate > 0) {
+    return (outputTokens / streamRate) * 1000;
+  }
+
+  return isFiniteNumber(performance.responseTimeMs)
+    ? performance.responseTimeMs
+    : undefined;
+}
+
+/** Whether a reported value is a number this build can add. */
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+/** A reported value, or zero when the provider did not report one. */
+function finiteOrZero(value: unknown): number {
+  return isFiniteNumber(value) ? value : 0;
+}
+
+/** The output rate of one aggregate, or `undefined` when it has no output. */
+function outputRateOf(
+  usage: LanguageModelUsage | undefined,
+  outputStreamMs: number
+): number | undefined {
+  const outputTokens = usage?.outputTokens ?? 0;
+  if (outputTokens <= 0 || outputStreamMs <= 0) {
+    return undefined;
+  }
+
+  return outputTokens / (outputStreamMs / 1000);
+}
+
+/** The sum of every tool call duration a step reported. */
+function toolTimeOf(step: AgentAssistantStep<ToolSet>): number {
+  const performance = step.metadata?.performance;
+  if (performance === undefined) {
+    return 0;
+  }
+
+  let total = 0;
+  for (const duration of Object.values(performance.toolExecutionMs ?? {})) {
+    total += finiteOrZero(duration);
+  }
+
+  return total;
+}
+
+/**
+ * The token footprint one turn left in the context window.
+ *
+ * The newest of two facts wins: the last completed model call states the prompt
+ * it read plus the answer it wrote, and a compaction states the size of the
+ * summary that replaced the history. The marker may not be on the first screen,
+ * so the turn settles the number and a reader trusts the header.
+ * @param turn - one turn, of any type.
+ * @returns the footprint and when it became true, or `undefined`.
+ */
+export function contextFootprintOf<TOOLS extends ToolSet = AgentToolSet>(
+  turn: AgentTurn<TOOLS>
+): ContextFootprint | undefined {
+  let footprint: ContextFootprint | undefined;
+
+  for (const step of completedAssistantSteps(turn)) {
+    const tokens = totalTokensOf(step.usage);
+    if (
+      tokens !== undefined &&
+      (footprint === undefined || step.createdAt >= footprint.at)
+    ) {
+      footprint = { at: step.createdAt, tokens };
+    }
+  }
+
+  for (const step of turn.content) {
+    if (step.type !== "compaction") {
+      continue;
+    }
+    const record = step.content.find(
+      (part) => part.type === "compaction"
+    )?.record;
+    if (
+      record &&
+      (footprint === undefined || record.createdAt >= footprint.at)
+    ) {
+      footprint = { at: record.createdAt, tokens: record.tokensAfter };
+    }
+  }
+
+  return footprint;
+}
+
+/**
+ * Reduce one turn to its Turn Usage, Turn Performance, and Context Occupancy.
+ *
+ * It reads the steps the turn already holds, so a turn resumed after an answer
+ * adds its earlier steps to the same total, and a rebuild from the Session Event
+ * Log reaches the same result. The Context Occupancy is the footprint of the
+ * newer of the last model call and the last compaction: after a compaction the
+ * next call reads the summary, and the marker may not be on the first screen.
+ * @param turn - one turn, of any type.
+ * @returns the cumulative usage, the performance, and the footprint.
+ */
+export function turnMetricsOf<TOOLS extends ToolSet = AgentToolSet>(
+  turn: AgentTurn<TOOLS>
+): TurnMetrics {
+  const steps = completedAssistantSteps(turn);
+
+  let usage: LanguageModelUsage | undefined;
+  let durationMs = 0;
+  let modelTimeMs = 0;
+  let toolTimeMs = 0;
+  let outputStreamMs = 0;
+  let model: string | undefined;
+  let effort: ModelEffort | undefined;
+  let timedSteps = 0;
+
+  for (const step of steps) {
+    const performance = step.metadata?.performance;
+    // A provider that does not time a step reports no numbers to split, and the
+    // section is left out rather than drawn from zeros.
+    if (performance !== undefined && isFiniteNumber(performance.stepTimeMs)) {
+      timedSteps += 1;
+      durationMs += performance.stepTimeMs;
+      modelTimeMs += finiteOrZero(performance.responseTimeMs);
+      toolTimeMs += toolTimeOf(step);
+      outputStreamMs += stepOutputStreamMs(step) ?? 0;
+    }
+
+    if (step.usage !== undefined) {
+      usage =
+        usage === undefined
+          ? step.usage
+          : addLanguageModelUsage(usage, step.usage);
+    }
+
+    ({ model } = step.request);
+    ({ effort } = step.request);
+  }
+
+  if (totalTokensOf(usage) === undefined) {
+    usage = undefined;
+  }
+
+  // The first step is the first output of the turn: its wait is the one the
+  // reader waited through. A later step starts after text is already on screen.
+  const firstTiming = steps[0]?.metadata?.performance;
+  const timeToFirstOutputMs =
+    firstTiming !== undefined && isFiniteNumber(firstTiming.timeToFirstOutputMs)
+      ? firstTiming.timeToFirstOutputMs
+      : undefined;
+  const footprint = contextFootprintOf(turn);
+  const outputRate = outputRateOf(usage, outputStreamMs);
+  const performance: TurnPerformance | undefined =
+    steps.length === 0 || timedSteps === 0
+      ? undefined
+      : {
+          durationMs:
+            turn.completedAt === undefined
+              ? durationMs
+              : Math.max(0, turn.completedAt - turn.createdAt),
+          modelTimeMs,
+          toolTimeMs,
+          ...(timeToFirstOutputMs === undefined ? {} : { timeToFirstOutputMs }),
+          ...(outputStreamMs > 0 ? { outputStreamMs } : {}),
+          ...(outputRate === undefined
+            ? {}
+            : { outputTokensPerSecond: outputRate }),
+          stepCount: steps.length,
+          ...(model === undefined ? {} : { model }),
+          ...(effort === undefined ? {} : { effort }),
+        };
+
+  return {
+    ...(usage === undefined ? {} : { usage }),
+    ...(performance === undefined ? {} : { performance }),
+    ...(footprint === undefined ? {} : { contextTokens: footprint.tokens }),
+  };
+}
+
+/** The contribution of one turn's header facts to a branch accumulator. */
+function contributionOf(turn: TurnMetrics): BranchMetrics {
+  const { usage, performance } = turn;
+  const outputStreamMs = performance?.outputStreamMs ?? 0;
+  const timeToFirstOutputMs = performance?.timeToFirstOutputMs;
+
+  return {
+    ...(usage === undefined ? {} : { usage }),
+    durationMs: performance?.durationMs ?? 0,
+    modelTimeMs: performance?.modelTimeMs ?? 0,
+    toolTimeMs: performance?.toolTimeMs ?? 0,
+    outputStreamMs,
+    stepCount: performance?.stepCount ?? 0,
+    turnCount: 1,
+    ttftSumMs: timeToFirstOutputMs ?? 0,
+    ttftCount: timeToFirstOutputMs === undefined ? 0 : 1,
+    ...outputRateField(usage, outputStreamMs),
+  };
+}
+
+function outputRateField(
+  usage: LanguageModelUsage | undefined,
+  outputStreamMs: number
+): { outputTokensPerSecond?: number } {
+  const rate = outputRateOf(usage, outputStreamMs);
+
+  return rate === undefined ? {} : { outputTokensPerSecond: rate };
+}
+
+/** Add two usage objects, keeping "not reported" apart from a real zero. */
+function addUsage(
+  left: LanguageModelUsage | undefined,
+  right: LanguageModelUsage | undefined
+): LanguageModelUsage | undefined {
+  if (left === undefined) {
+    return right;
+  }
+  if (right === undefined) {
+    return left;
+  }
+
+  return addLanguageModelUsage(left, right);
+}
+
+/**
+ * Add one turn's header facts to a branch accumulator.
+ *
+ * The caller decides whether the turn counts: a settled assistant turn adds,
+ * and a user or compaction turn does not.
+ * @param metrics - the accumulator so far.
+ * @param turn - the header facts of one turn.
+ * @returns a new accumulator.
+ */
+export function addTurnToBranchMetrics(
+  metrics: BranchMetrics,
+  turn: TurnMetrics
+): BranchMetrics {
+  if (turn.usage === undefined && turn.performance === undefined) {
+    return metrics;
+  }
+
+  return mergeBranchMetrics(metrics, contributionOf(turn));
+}
+
+/**
+ * Merge two branch segments.
+ *
+ * The sums add, and the output rate is recomputed from the merged output and
+ * duration, so the result is the same as one pass over both segments. This is
+ * what keeps a paginated session total exact.
+ * @param left - one segment.
+ * @param right - the other segment.
+ * @returns the merged accumulator.
+ */
+export function mergeBranchMetrics(
+  left: BranchMetrics,
+  right: BranchMetrics
+): BranchMetrics {
+  const usage = addUsage(left.usage, right.usage);
+  const outputStreamMs = left.outputStreamMs + right.outputStreamMs;
+
+  return {
+    ...(usage === undefined ? {} : { usage }),
+    durationMs: left.durationMs + right.durationMs,
+    modelTimeMs: left.modelTimeMs + right.modelTimeMs,
+    toolTimeMs: left.toolTimeMs + right.toolTimeMs,
+    outputStreamMs,
+    stepCount: left.stepCount + right.stepCount,
+    turnCount: left.turnCount + right.turnCount,
+    ttftSumMs: left.ttftSumMs + right.ttftSumMs,
+    ttftCount: left.ttftCount + right.ttftCount,
+    ...outputRateField(usage, outputStreamMs),
+  };
+}
+
+/**
+ * Whether one turn counts toward a branch total.
+ *
+ * Only a settled assistant turn counts: a user or compaction turn holds no
+ * spend of its own, and a turn that still streams would change under the reader.
+ * @param turn - one turn, or a row that names its type and status.
+ * @returns true when the turn adds to the totals.
+ */
+export function countsTowardBranch(turn: {
+  type: string;
+  status: string;
+}): boolean {
+  return turn.type === "assistant" && turn.status !== "streaming";
+}
+
+/**
+ * Reduce every settled assistant turn of a branch.
+ *
+ * A turn that still streams is not settled: its numbers would change under the
+ * reader, and the sum of the screen would not match the record.
+ * @param turns - the branch, oldest first.
+ * @returns the cumulative usage and performance of the branch.
+ */
+export function branchMetricsOf(turns: readonly AgentTurn[]): BranchMetrics {
+  let metrics = emptyBranchMetrics();
+
+  for (const turn of turns) {
+    if (!countsTowardBranch(turn)) {
+      continue;
+    }
+
+    metrics = addTurnToBranchMetrics(metrics, turn);
+  }
+
+  return metrics;
+}
+
+/**
+ * The totals of a whole branch from the two parts a reader holds.
+ *
+ * A transcript arrives one page at a time, and the server states the totals of
+ * the turns older than the page it returns. The reader adds those totals to the
+ * turns it holds, so the sum covers the branch without reading a turn twice.
+ * @param unloaded - the totals of the turns older than the loaded page, when the
+ * server states them.
+ * @param turns - the turns the reader holds, oldest first.
+ * @returns the cumulative usage and performance of the branch.
+ */
+export function sessionMetricsOf(
+  unloaded: BranchMetrics | undefined,
+  turns: readonly AgentTurn[]
+): BranchMetrics {
+  return mergeBranchMetrics(
+    unloaded ?? emptyBranchMetrics(),
+    branchMetricsOf(turns)
+  );
+}

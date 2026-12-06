@@ -28,8 +28,25 @@ const chunk = (
     choices: [{ index: 0, delta, finish_reason: finishReason }],
   })}\n\n`;
 
+/** The counts a rule reports, in the provider's own field names. */
+const usageOf = (
+  usage: Rule["usage"]
+): {
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+} => ({
+  completion_tokens: usage?.outputTokens ?? 0,
+  prompt_tokens: usage?.inputTokens ?? 0,
+  total_tokens: (usage?.inputTokens ?? 0) + (usage?.outputTokens ?? 0),
+});
+
 /** 一条非流式 chat completion，形状按真供应商。 */
-const completion = (model: string, content: string): string =>
+const completion = (
+  model: string,
+  content: string,
+  usage: Rule["usage"]
+): string =>
   JSON.stringify({
     id: "chatcmpl-fake",
     object: "chat.completion",
@@ -43,8 +60,24 @@ const completion = (model: string, content: string): string =>
       },
     ],
     // 真供应商都带这个字段；客户端不强制要它，但形状要对得上。
-    usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+    usage: usageOf(usage),
   });
+
+/**
+ * The trailing chunk that states the counts of a stream.
+ *
+ * OpenAI sends it with no choices, so the reader must not treat it as output.
+ * The client keeps any usage it meets on the stream.
+ */
+const usageChunk = (model: string, usage: Rule["usage"]): string =>
+  `data: ${JSON.stringify({
+    id: "chatcmpl-fake",
+    object: "chat.completion.chunk",
+    created: Math.floor(Date.now() / 1000),
+    model,
+    choices: [],
+    usage: usageOf(usage),
+  })}\n\n`;
 
 const startStream = (response: ServerResponse): void => {
   response.writeHead(200, {
@@ -84,8 +117,13 @@ export async function writeChatCompletions(options: {
   replay: ReplayBook;
   /** 这次请求是不是流式的；工具调用只在流上表达得出来。 */
   stream: boolean;
+  /**
+   * Whether the request asked for the counts of the stream, which a strict
+   * endpoint sends only when it carries `stream_options.include_usage`.
+   */
+  streamUsage: boolean;
 }): Promise<void> {
-  const { response, rule, model, replay, stream } = options;
+  const { response, rule, model, replay, stream, streamUsage } = options;
 
   if (!rule) {
     response.writeHead(500, { "content-type": "application/json" });
@@ -196,7 +234,7 @@ export async function writeChatCompletions(options: {
 
     response.writeHead(200, { "content-type": "application/json" });
     await wait(rule.slow?.firstChunkMs);
-    response.end(completion(model, rule.answer ?? ""));
+    response.end(completion(model, rule.answer ?? "", rule.usage));
     return;
   }
 
@@ -242,6 +280,9 @@ export async function writeChatCompletions(options: {
         })
       );
     }
+    if (rule.usage !== undefined && streamUsage) {
+      response.write(usageChunk(model, rule.usage));
+    }
     response.write(chunk(model, {}, "tool_calls"));
     response.end("data: [DONE]\n\n");
     return;
@@ -250,6 +291,9 @@ export async function writeChatCompletions(options: {
   for (const piece of rule.answer ?? "") {
     await wait(rule.slow?.chunkMs);
     response.write(chunk(model, { content: piece }));
+  }
+  if (rule.usage !== undefined && streamUsage) {
+    response.write(usageChunk(model, rule.usage));
   }
   response.write(chunk(model, {}, "stop"));
   response.end("data: [DONE]\n\n");

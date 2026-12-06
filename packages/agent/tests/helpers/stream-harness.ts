@@ -1,3 +1,4 @@
+import type { LanguageModelUsage, StepResultPerformance } from "ai";
 import { streamText } from "ai";
 import { vi } from "vitest";
 
@@ -30,6 +31,10 @@ export const stepResult = (options: {
   toolCalls?: unknown[];
   responseMessages?: unknown[];
   error?: unknown;
+  /** Overrides the default usage, so a case can state its own counts. */
+  usage?: LanguageModelUsage;
+  /** Adds timing to the step; a step without it reports no performance. */
+  performance?: Partial<StepResultPerformance>;
 }) => {
   const failed = options.error !== undefined;
 
@@ -51,10 +56,10 @@ export const stepResult = (options: {
     finalStep: Promise.resolve({
       finishReason: failed ? "error" : "stop",
       rawFinishReason: failed ? "error" : "stop",
-      usage: usage(),
+      usage: options.usage ?? usage(),
       toolCalls: options.toolCalls ?? [],
       providerMetadata: undefined,
-      performance: { toolExecutionMs: {} },
+      performance: { toolExecutionMs: {}, ...options.performance },
     }),
     responseMessages: Promise.resolve(
       failed

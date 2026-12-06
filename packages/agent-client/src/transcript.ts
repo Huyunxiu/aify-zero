@@ -2,12 +2,12 @@ import type {
   FinishReason,
   LanguageModelUsage,
   ProviderMetadata,
-  StepResultPerformance,
   ToolSet,
 } from "ai";
 
 import type { TurnSummary } from "./session-event";
 import type { AgentToolSet } from "./tool-contracts";
+import type { BranchMetrics, TurnPerformance } from "./turn-metrics";
 import type { AgentStep, AgentTurn } from "./types";
 
 /**
@@ -37,7 +37,8 @@ export type TurnStatus =
  */
 export type TurnDetail = {
   usage?: LanguageModelUsage;
-  performance?: StepResultPerformance;
+  performance?: TurnPerformance;
+  contextTokens?: number;
   finishReason?: FinishReason;
   rawFinishReason?: string;
   providerMetadata?: ProviderMetadata;
@@ -71,6 +72,13 @@ export type TranscriptPage<TOOLS extends ToolSet = AgentToolSet> = {
   subagentStatuses: Record<string, SessionStatus>;
   hasMore: boolean;
   nextBeforeTurnId?: string;
+  /**
+   * The totals of the turns older than this page.
+   *
+   * A reader adds this prefix to the page it holds, so the session total stays
+   * exact without reading every older turn.
+   */
+  unloadedMetrics?: BranchMetrics;
 };
 
 /** One page of a turn's step chain, ordered oldest-first within the page. */

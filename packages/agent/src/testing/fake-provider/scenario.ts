@@ -46,9 +46,23 @@ const slowSchema = z.object({
   chunkMs: z.number().nonnegative().optional(),
 });
 
+/**
+ * The token counts one response reports.
+ *
+ * A provider that reports none sends no numbers, which is a different fact from
+ * a reported zero: the reader hides a turn with no counts and shows a reported
+ * one. A scenario states its own so a test can tell the steps of a turn apart.
+ */
+export const usageSchema = z.object({
+  inputTokens: z.number().int().nonnegative(),
+  outputTokens: z.number().int().nonnegative(),
+});
+
 export const ruleSchema = z
   .object({
     when: whenSchema.optional(),
+    /** The token counts this response reports. */
+    usage: usageSchema.optional(),
     /** `Retry-After`，单位秒。 */
     retryAfter: z.number().nonnegative().optional(),
     /** `retry-after-ms`，单位毫秒；比 `retryAfter` 优先。 */

@@ -1,0 +1,29 @@
+{
+  "name": "usage-edit-then-answer",
+  "models": ["fake-fast"],
+  "rules": [
+    {
+      "when": { "stream": false },
+      "answer": "Edit one line",
+      "usage": { "inputTokens": 1000, "outputTokens": 10 }
+    },
+    {
+      "when": { "stream": true },
+      "toolCall": {
+        "name": "edit-file",
+        "args": {
+          "path": "notes.md",
+          "edits": [
+            { "oldText": "second line", "newText": "second line edited" }
+          ]
+        }
+      },
+      "usage": { "inputTokens": 200, "outputTokens": 30 }
+    },
+    {
+      "when": { "stream": true },
+      "answer": "The second line is updated.",
+      "usage": { "inputTokens": 260, "outputTokens": 40 }
+    }
+  ]
+}

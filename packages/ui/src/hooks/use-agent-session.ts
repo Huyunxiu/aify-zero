@@ -2,6 +2,7 @@ import type {
   AgentStreamEvent,
   AgentToolSet,
   AgentTurn,
+  BranchMetrics,
   InboxItem,
   JobOutputStreamEvent,
   SessionBackgroundActivities,
@@ -47,6 +48,7 @@ export type UseAgentSessionOptions = {
 export type UseAgentSessionResponse = {
   turns: AgentTurn<AgentToolSet>[];
   turnSummaries: Readonly<Record<string, TurnSummary>>;
+  unloadedMetrics: BranchMetrics | undefined;
   subagentStatuses: Readonly<Record<string, SessionStatus>>;
   turnSteps: Readonly<Record<string, TurnStepsState>>;
   hasMoreTurns: boolean;
@@ -132,6 +134,11 @@ export function useAgentSession({
     sessionClient.getTurnSummaries,
     sessionClient.getTurnSummaries
   );
+  const unloadedMetrics = React.useSyncExternalStore(
+    sessionClient.subscribe,
+    sessionClient.getUnloadedMetrics,
+    sessionClient.getUnloadedMetrics
+  );
   const subagentStatuses = React.useSyncExternalStore(
     sessionClient.subscribe,
     sessionClient.getSubagentStatuses,
@@ -186,6 +193,7 @@ export function useAgentSession({
   return {
     turns,
     turnSummaries,
+    unloadedMetrics,
     subagentStatuses,
     turnSteps,
     hasMoreTurns,

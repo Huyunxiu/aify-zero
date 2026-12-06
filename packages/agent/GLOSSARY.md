@@ -70,6 +70,24 @@ incrementally as each step settles, holds metadata (step counts and action summa
 pending approvals or questionnaires, and never copies a step body.
 _Avoid_: 预览、标题、snippet
 
+**Turn Usage (回合用量)**:
+The tokens one Assistant Turn spent, summed over every model step it kept. It is spending,
+not the size of the prompt: a turn of five calls reports all five. A turn that still runs
+has none.
+_Avoid_: token 总量、消耗、cost、context
+
+**Turn Performance (回合性能)**:
+The work of one Assistant Turn in time: how long it took, how much of that was the model and
+how much was tools, when the first output came, and how fast the output arrived. A turn
+whose provider reports no timing has none.
+_Avoid_: 耗时、性能指标、latency、benchmark
+
+**Context Occupancy (上下文占用)**:
+The token footprint the latest prompt holds in the model's window, which is what the next
+call reads. It is not cumulative spend: a compaction can make it fall while the spend keeps
+rising. The turn header field keeps the name `contextTokens`, which the wire contract fixes.
+_Avoid_: 上下文用量、context tokens、context usage、prompt size
+
 **Session Action (会话动作)**:
 A person's intervention, recorded as one fact with a `kind`: a setting change, an approval
 answer, a steering message, or a stop. It is written even when it changed nothing.

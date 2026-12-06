@@ -62,6 +62,22 @@ _Avoid_: 请求参数、prompt、入参
 从不复制步骤正文。
 _Avoid_: 预览、标题、snippet
 
+**回合用量 (Turn Usage)**：
+一条 assistant 回合花掉的 token，按它保留的每一次模型调用累加。它说的是花了多少，不是
+提示词有多大：五次调用的回合报五次。还在跑的回合没有这个数。
+_Avoid_：token 总量、消耗、cost、context
+
+**回合性能 (Turn Performance)**：
+一条 assistant 回合在时间上的工作量：一共多久，其中模型占多少、工具占多少，第一段输出
+什么时候到，输出来得有多快。供应商不报时间的回合没有这个数。
+_Avoid_：耗时、性能指标、latency、benchmark
+
+**上下文占用 (Context Occupancy)**：
+最新一条提示词在模型窗口里占的 token 足迹，也就是下一次调用要读的量。它不是累计花费：
+压缩会让它下降，而花费可能还在涨。回合表头里这个值的字段名沿用 `contextTokens`，由 wire
+契约固定。
+_Avoid_：上下文用量、context tokens、context usage、prompt size
+
 **会话动作 (Session Action)**:
 人的一次介入，用 `kind` 记成一条事实：改设置、答审批、插话、停止。值没变也写。
 _Avoid_: 操作、点击、用户事件

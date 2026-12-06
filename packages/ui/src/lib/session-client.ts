@@ -15,6 +15,7 @@ import type {
   AgentUserTurn,
   ApprovalPolicy,
   BackgroundActivityEvent,
+  BranchMetrics,
   InboxItem,
   JobOutputStreamEvent,
   JSONObject,
@@ -212,6 +213,13 @@ export type SessionClient = {
   subscribe: (onStoreChange: () => void) => () => void;
   getTurns: () => AgentTurn<AgentToolSet>[];
   getTurnSummaries: () => Readonly<Record<string, TurnSummary>>;
+  /**
+   * The totals of the turns that sit older than the loaded ones.
+   *
+   * `undefined` means every turn is loaded. A reader adds this prefix to what
+   * it holds, so a session total stays exact across pages and forks.
+   */
+  getUnloadedMetrics: () => BranchMetrics | undefined;
   getSubagentStatuses: () => Readonly<Record<string, SessionStatus>>;
   getTurnSteps: () => Readonly<Record<string, TurnStepsState>>;
   hasMoreTurns: () => boolean;
@@ -308,6 +316,9 @@ export function hydrateTranscriptTurn(
     ...(detail.performance === undefined
       ? {}
       : { performance: detail.performance }),
+    ...(detail.contextTokens === undefined
+      ? {}
+      : { contextTokens: detail.contextTokens }),
     ...(detail.finishReason === undefined
       ? {}
       : { finishReason: detail.finishReason }),
@@ -432,6 +443,7 @@ export function createSessionClient({
 
   let hasMoreTurns = false;
   let nextBeforeTurnId: string | undefined;
+  let unloadedMetrics: BranchMetrics | undefined;
   let loadingOlderTurns = false;
 
   let hydrated = !hydrate;
@@ -479,6 +491,7 @@ export function createSessionClient({
   const getTurns = (): AgentTurn<AgentToolSet>[] => currentTurns;
   const getTurnSummaries = (): Readonly<Record<string, TurnSummary>> =>
     turnSummaries;
+  const getUnloadedMetrics = (): BranchMetrics | undefined => unloadedMetrics;
   const getSubagentStatuses = (): Readonly<Record<string, SessionStatus>> =>
     subagentStatuses;
   const getTurnSteps = (): Readonly<Record<string, TurnStepsState>> =>
@@ -1195,7 +1208,7 @@ export function createSessionClient({
       currentTurns = page.items.map(hydrateTranscriptTurn);
       registerHydratedItems(page.items, page.subagentStatuses);
       hasMoreTurns = page.hasMore;
-      ({ nextBeforeTurnId } = page);
+      ({ nextBeforeTurnId, unloadedMetrics } = page);
       hydrated = true;
       notify();
 
@@ -1248,7 +1261,9 @@ export function createSessionClient({
       }
 
       hasMoreTurns = page.hasMore;
-      ({ nextBeforeTurnId } = page);
+      // The server states the totals of what is still older, so replacing the
+      // prefix is enough: nothing is added twice and no turn is read again.
+      ({ nextBeforeTurnId, unloadedMetrics } = page);
       loadingOlderTurns = false;
       notify();
     } catch (error) {
@@ -1650,6 +1665,7 @@ export function createSessionClient({
     subscribe,
     getTurns,
     getTurnSummaries,
+    getUnloadedMetrics,
     getSubagentStatuses,
     getTurnSteps,
     hasMoreTurns: getHasMoreTurns,

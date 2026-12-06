@@ -1,4 +1,7 @@
 import {
+  addTurnToBranchMetrics,
+  countsTowardBranch,
+  emptyBranchMetrics,
   emptyTurnSummary,
   summarizeNumberedSteps,
 } from "@workspace/agent-client";
@@ -6,6 +9,8 @@ import type {
   AgentStep,
   AgentToolSet,
   AgentTurn,
+  BranchMetrics,
+  TurnMetrics,
   TurnSummary,
 } from "@workspace/agent-client";
 import {
@@ -56,6 +61,54 @@ type BranchEntry = {
   sessionId: string;
   turn: TurnModel;
 };
+
+/**
+ * The settled numbers one stored turn carries.
+ *
+ * A turn saved before the header held `TurnPerformance` could name another
+ * shape there, and that shape has no turn duration to add. The reader keeps
+ * such a turn's usage and drops the value it cannot read.
+ * @param turn - one stored turn row.
+ * @returns the header facts this build can add up.
+ */
+function storedTurnMetrics(turn: TurnModel): TurnMetrics {
+  const detail = compactDetail(turn.detail);
+  const performance = detail.performance as
+    | { durationMs?: unknown }
+    | undefined;
+
+  return {
+    ...(detail.usage === undefined ? {} : { usage: detail.usage }),
+    ...(typeof performance?.durationMs === "number"
+      ? { performance: detail.performance }
+      : {}),
+  };
+}
+
+/**
+ * The cumulative facts of a slice of a branch.
+ *
+ * It reads the stored turn headers, not their step chains: the numbers were
+ * settled when each turn ended, so a page of the transcript needs no extra
+ * query to state the totals of the turns a reader has not loaded.
+ * @param entries - one slice of the branch, in transcript order.
+ * @returns the cumulative usage and performance of those turns.
+ */
+function branchMetricsOfEntries(
+  entries: readonly BranchEntry[]
+): BranchMetrics {
+  let metrics = emptyBranchMetrics();
+
+  for (const { turn } of entries) {
+    if (!countsTowardBranch(turn)) {
+      continue;
+    }
+
+    metrics = addTurnToBranchMetrics(metrics, storedTurnMetrics(turn));
+  }
+
+  return metrics;
+}
 /** The turn a settled compaction step kept, when its payload holds one. */
 function retainedFromCompaction(payload: unknown): string | undefined {
   const step = (payload as { step?: AgentStep<AgentToolSet> } | null)?.step;
@@ -247,16 +300,20 @@ export class TurnBranch implements Pick<
       const idx = branch.findIndex(
         (entry) => entry.turn.turnId === beforeTurnId
       );
-      if (idx === -1) {
-        return { items: [], subagentStatuses: {}, hasMore: false };
+      if (idx !== -1) {
+        end = idx;
       }
-      end = idx;
     }
 
     const start = Math.max(0, end - pageSize);
     const pageEntries = branch.slice(start, end);
     const hasMore = start > 0;
     const nextBeforeTurnId = hasMore ? pageEntries[0]?.turn.turnId : undefined;
+    // The turns older than this page are exactly what the reader still has to
+    // fetch, so their totals can go with it and a session total stays exact.
+    const unloadedMetrics = hasMore
+      ? branchMetricsOfEntries(branch.slice(0, start))
+      : undefined;
 
     const stepsBySession = new Map<
       string,
@@ -361,6 +418,7 @@ export class TurnBranch implements Pick<
       subagentStatuses,
       hasMore,
       ...(nextBeforeTurnId === undefined ? {} : { nextBeforeTurnId }),
+      ...(unloadedMetrics === undefined ? {} : { unloadedMetrics }),
     };
   }
 

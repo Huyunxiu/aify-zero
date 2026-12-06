@@ -141,6 +141,47 @@ const toolOnlySettledTurn = (): AgentAssistantTurn<AgentToolSet> => ({
   ],
 });
 
+const turnUsage = {
+  inputTokenDetails: {
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    noCacheTokens: 60,
+  },
+  inputTokens: 60,
+  outputTokenDetails: { reasoningTokens: 0, textTokens: 40 },
+  outputTokens: 40,
+  totalTokens: 100,
+};
+
+const turnPerformance = {
+  durationMs: 1000,
+  modelTimeMs: 900,
+  stepCount: 1,
+  toolTimeMs: 0,
+};
+
+/** A settled answer that reports what it spent. */
+const settledUsageTurn = (): AgentAssistantTurn<AgentToolSet> => ({
+  ...answerTurn(),
+  completedAt: 1000,
+  performance: turnPerformance,
+  usage: turnUsage,
+});
+
+/** A settled turn that called a tool and wrote no answer. */
+const toolOnlyUsageTurn = (): AgentAssistantTurn<AgentToolSet> => ({
+  ...toolOnlySettledTurn(),
+  performance: turnPerformance,
+  usage: turnUsage,
+});
+
+/** A turn that is still streaming, with a running total no reader may see. */
+const streamingUsageTurn = (): AgentAssistantTurn<AgentToolSet> => ({
+  ...answerTurn(),
+  status: "streaming",
+  usage: turnUsage,
+});
+
 /**
  * The accessible names of the buttons, in the order the turn draws them.
  *
@@ -162,6 +203,44 @@ describe("the action row of an answer", () => {
     expect(buttonNames(html)).toStrictEqual(["Copy to clipboard", "Fork"]);
     expect(html).not.toContain("aria-expanded=");
     expect(html).toContain("The answer.");
+  });
+});
+
+describe("the token button of a settled turn", () => {
+  test("sits to the right of Copy and Fork", () => {
+    const html = renderToStaticMarkup(
+      <AssistantMessage onFork={() => {}} turn={settledUsageTurn()} />
+    );
+
+    expect(buttonNames(html)).toStrictEqual([
+      "Copy to clipboard",
+      "Fork",
+      "Token usage of this turn",
+    ]);
+  });
+
+  test("is the only action on a settled tool-only turn", () => {
+    const html = renderToStaticMarkup(
+      <AssistantMessage onFork={() => {}} turn={toolOnlyUsageTurn()} />
+    );
+
+    expect(buttonNames(html)).toStrictEqual(["Token usage of this turn"]);
+  });
+
+  test("is absent while the turn still streams", () => {
+    const html = renderToStaticMarkup(
+      <AssistantMessage onFork={() => {}} turn={streamingUsageTurn()} />
+    );
+
+    expect(buttonNames(html)).not.toContain("Token usage of this turn");
+  });
+
+  test("is absent when the turn reports no usage", () => {
+    const html = renderToStaticMarkup(
+      <AssistantMessage onFork={() => {}} turn={answerTurn()} />
+    );
+
+    expect(buttonNames(html)).toStrictEqual(["Copy to clipboard", "Fork"]);
   });
 });
 
