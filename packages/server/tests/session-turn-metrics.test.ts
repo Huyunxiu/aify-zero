@@ -336,7 +336,7 @@ describe("turn metrics in the record", () => {
     });
   });
 
-  test("a cursor whose turn is gone still states the oldest page and its totals", async () => {
+  test("a cursor whose turn is gone starts again at the newest page", async () => {
     const page = await server.client.session.listSessionTranscript({
       beforeTurnId: "a-turn-a-compaction-replaced",
       limit: 5,
