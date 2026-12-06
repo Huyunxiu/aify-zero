@@ -40,9 +40,13 @@ test("Session list: the session used last comes first and shows when it was used
     stack = await startStack({ scenario: "session-order" });
     await page.goto(stack.loginUrl);
 
-    // 顶部那颗「新建会话」按钮是唯一带文字的：会话分组标题上的同名入口只有一个
-    // 图标，字在 `aria-label` 里，`getByText` 取不到它。
-    const newSession = page.getByText("New Session", { exact: true });
+    // The new-session row is the only one with a text label: the Bot group heading holds
+    // the same name in an `aria-label`. Its name is exactly `New Session`, because the
+    // shortcut hint is decoration and stays out of the accessibility tree.
+    const newSession = page.getByRole("button", {
+      name: "New Session",
+      exact: true,
+    });
 
     // 1. 会话甲的第一个回合。标题在回合开始后由后台生成，落库后侧栏与页面头部各
     //    显示一处，所以这里等到它出现即可。
