@@ -116,8 +116,6 @@ export function createSessionHostResolver(deps: SessionHostResolverDeps) {
         effectiveMcpServerIds
       ),
       instructions: bot.instructions?.trim() ? bot.instructions : undefined,
-      // A manual compaction reads the transcript and writes a summary. It must
-      // not cold-start MCP servers or scan project directories to do that.
       extensions:
         purpose === "compaction"
           ? []

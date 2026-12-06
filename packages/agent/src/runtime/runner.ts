@@ -371,10 +371,7 @@ export class AgentRunner {
           });
         }
 
-        const effort =
-          typeof payload.modelEffort === "string"
-            ? (payload.modelEffort as ModelEffort)
-            : undefined;
+        const effort = modelEffortOf(payload);
         const [firstAnswer] = answers;
         const started = await this.#startRun({
           sessionId: session.id,
@@ -1095,13 +1092,8 @@ export class AgentRunner {
   }
 
   /**
-   * Stop claiming new runs and drain everything that is still live.
-   *
-   * A main loop is not the only thing that runs: a child subagent outlives its
-   * parent run, a resumed approval or a manual compaction runs outside the pump,
-   * and an extension task outlives the turn that started it. Each one is
-   * stopped and awaited before this returns, so the caller can close the store
-   * without a write landing after it.
+   * Stop claiming runs, then drain subagents, live runs, and extension tasks, so
+   * the caller can close the store without a write landing after it.
    */
   async shutdown(): Promise<void> {
     this.#stopped = true;
@@ -1178,13 +1170,10 @@ export class AgentRunner {
   }
 
   /**
-   * Assemble the parent session again for a queued subagent continuation.
+   * Assemble the parent session again for a queued continuation.
    *
-   * The child session keeps its own Approval Policy and its subagent type, but
-   * the tools, MCP servers, skills, and context come from the parent's latest
-   * configuration: a server the user removed must not answer the child's next
-   * turn. The assembly is held by one lease and its primary hold is retired at
-   * once, so it disposes when the continuation settles.
+   * The child keeps its Approval Policy; the tools, MCP servers, skills, and
+   * context come from the parent's latest configuration.
    */
   async #resolveContinuationHost(input: {
     parentSessionId: string;
@@ -1199,10 +1188,7 @@ export class AgentRunner {
       return undefined;
     }
 
-    const effort =
-      typeof payload.modelEffort === "string"
-        ? (payload.modelEffort as ModelEffort)
-        : undefined;
+    const effort = modelEffortOf(payload);
     const projectId = payload.projectId ?? parent.projectId ?? undefined;
     const { agent } = await this.#assembleAgent({
       sessionId: parent.id,
@@ -1331,10 +1317,7 @@ export class AgentRunner {
       session.activeStreamId ?? undefined
     );
 
-    const effort =
-      typeof latest.payload.modelEffort === "string"
-        ? (latest.payload.modelEffort as ModelEffort)
-        : undefined;
+    const effort = modelEffortOf(latest.payload);
     const projectId =
       latest.payload.projectId ?? session.projectId ?? undefined;
 
@@ -1738,6 +1721,13 @@ function compareBackgroundJobs(
     return right.startedAt - left.startedAt;
   }
   return left.id.localeCompare(right.id);
+}
+
+/** The effort an inbox payload carries, or undefined when it names none. */
+function modelEffortOf(payload: InboxPayload): ModelEffort | undefined {
+  return typeof payload.modelEffort === "string"
+    ? (payload.modelEffort as ModelEffort)
+    : undefined;
 }
 
 export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {

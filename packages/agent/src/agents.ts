@@ -268,8 +268,6 @@ export class Agent {
       isCurrentRun: (streamId) => this.#isCurrentRun?.(streamId) ?? true,
     });
 
-    // The generation owns the extension teardown, so mounts and holds agree on
-    // one point where the resources go.
     this.#generation = new AssemblyGeneration({
       dispose: async () => {
         await this.extensions.disposeAll();
@@ -307,8 +305,6 @@ export class Agent {
     }
 
     if (options.tasks) {
-      // The scope holds this generation for as long as a task runs, so a title
-      // task keeps its hooks and its model port after the run ends.
       capabilities.set(
         Capabilities.tasks.id,
         options.tasks.bindLease(() => this.retain())
@@ -466,8 +462,7 @@ export class Agent {
   /**
    * Takes one hold on this assembly.
    *
-   * The caller releases it when its work ends. The lease is idempotent, so a
-   * path that releases twice cannot pull the count below zero.
+   * The caller releases it when its work ends.
    */
   retain(): ResourceLease {
     return this.#generation.retain();

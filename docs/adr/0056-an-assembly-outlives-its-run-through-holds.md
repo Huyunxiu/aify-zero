@@ -49,8 +49,10 @@ every tool, MCP, skill, and context extension.
   `Capabilities.tasks`, links the run's abort signal, and checks the signal before and after
   the model call and before its writes. The main run ends with no added latency, and the task
   keeps its hooks and its model port until it settles. A delete or a shutdown aborts every
-  task and awaits it. Two steps with the same request body in the same millisecond must also
-  stop colliding on one temporary file, so the atomic write appends a `randomUUID()` suffix.
+  task and awaits it. The capability is optional: a minimal test stub has no tracker, and the
+  task still starts in the background with no scope to track it. Two steps with the same
+  request body in the same millisecond must also stop colliding on one temporary file, so the
+  atomic write appends a `randomUUID()` suffix.
 - **A run controller separates "settle the record" from "tell the reader".** After the stream
   closes, a write still reaches the session assembler and `TranscriptJournal.noteStep`, so an
   in-flight `session.title` step settles in storage, but no event is enqueued to a closed
@@ -73,8 +75,8 @@ every tool, MCP, skill, and context extension.
   skills and context files from disk. Eager release at zero holds is simpler and cannot be stale.
 - **A subagent holding the parent `Agent` itself.** Rejected. The parent's tool map, exposure
   map, and capability map are mutable, and its extensions dispose. A snapshot is the only shape
-  that stays correct, and rebinding `search-tools` is what keeps a restricted child inside its
-  own boundary.
+  that stays correct, and rebinding `search-tools` keeps a restricted child inside its
+  boundary.
 - **Keeping the run's extensions alive after every run.** Rejected. An idle session would hold
   assembly memory and stale configuration, and the next run could not pick up a hot-reloaded
   server without a second path.

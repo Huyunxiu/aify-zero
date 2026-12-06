@@ -242,7 +242,8 @@ _Avoid_: 密钥、apiKey
 **Extension (扩展)**:
 One piece of code that registers tools, hooks, or instructions sections at session assembly. An
 extension can register more than one tool. An MCP server is not an extension. The Assembly
-Generation owns the instance: it disposes when the last holder of that generation releases.
+Generation owns the extension and disposes it when the generation retires and the last
+holder releases the hold.
 _Avoid_: 插件、模块、集成
 
 **Assembly Generation (装配代际)**:
@@ -256,7 +257,7 @@ _Avoid_: 装配快照、实例、版本、generation（中文行文）
 **Resource Lease (资源租约)**:
 One hold on an Assembly Generation. The holder releases it when its work ends, and a second
 release changes nothing. It is not a copy of the resources: they stay in one place, and the
-count decides when they go.
+count decides when the resources are released.
 _Avoid_: 引用计数、锁、句柄、租期
 
 **Extension Task (扩展任务)**:

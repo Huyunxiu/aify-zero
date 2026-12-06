@@ -97,9 +97,6 @@ export class TitleExtension extends Extension {
     api.on("turn_created", (event) => {
       const runSignal = deps.abortSignal();
 
-      // The task holds this assembly while it runs, so the hooks and the model
-      // port stay alive after the run that started it ends. A minimal test stub
-      // has no tracker, and the work still starts in the background.
       if (tasks === undefined) {
         void this.#generate(
           deps,
@@ -196,11 +193,9 @@ export class TitleExtension extends Extension {
       const generated = await deps.model.generateText(stepModel, {
         system: TITLE_PROMPT,
         prompt: textOfUserTurn(userTurn),
-        // 标题是后台任务；回合被停时它没有理由继续跑。
+        // The title is background work; a stopped run has no reason to finish it.
         abortSignal: signal,
       });
-      // A run that was stopped, or a session that was deleted, must not get a
-      // title after the fact.
       if (signal.aborted) {
         return;
       }
@@ -246,14 +241,10 @@ export class TitleExtension extends Extension {
         NO_HOOK_CONTEXT
       );
     } catch (error) {
-      // A cancelled task is not a failed title: the run or the session was
-      // told to stop, and the abort is the answer.
       if (!signal.aborted) {
         logger.warn("[agent] failed to generate session title", error);
       }
     } finally {
-      // After a cancellation no store or event write may land, so the step
-      // hook stays quiet too.
       if (status !== "done" && !signal.aborted) {
         await deps.hooks.emit(
           "step_end",

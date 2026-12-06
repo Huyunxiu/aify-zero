@@ -675,8 +675,6 @@ export class SubagentSupervisor {
     const parentSessionId = parentAgent.sessionId;
     const { report } = readSubagentResult(childAgent.session.turns);
     const settled = settledStatus(status, report) as SessionEndStatus;
-    // The lease this run took. A continuation replaces the entry before this
-    // method releases it, so the identity check keeps the new hold.
     const held = this.#active.get(child.sessionId);
 
     try {
@@ -758,8 +756,6 @@ export class SubagentSupervisor {
         }
 
         try {
-          // The host is resolved before the previous lease is released, so the
-          // next run never sees a generation with no holder.
           const continuation = await this.#continuationFor(
             parentAgent,
             child.sessionId
@@ -864,13 +860,10 @@ export class SubagentSupervisor {
         },
       });
     } catch (error) {
-      // A build that throws must not leave the hold on the parent assembly.
       await releaseLease();
       throw error;
     }
 
-    // The hold is in the map before the stream starts, so a settlement that
-    // arrives at once still finds the lease to release.
     let resolveSettled!: () => void;
     const settled = new Promise<void>((resolve) => {
       resolveSettled = resolve;

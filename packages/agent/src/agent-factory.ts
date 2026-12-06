@@ -283,8 +283,6 @@ export async function createSessionAgent(
     );
 
     if (purpose === "compaction") {
-      // A manual compaction needs the strategy and the summarizer, and nothing
-      // that would open a connection or read a directory to answer a summary.
       await agent.registerExtension(
         new CompactionExtension({ id: "compaction" })
       );

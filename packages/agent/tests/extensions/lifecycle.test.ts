@@ -228,7 +228,6 @@ describe(TaskTracker, () => {
     await tracker.cancelAll({ close: true });
     await tracker.spawn("late", work);
 
-    expect(tracker.closed).toBeTruthy();
     expect(work).not.toHaveBeenCalled();
   });
 

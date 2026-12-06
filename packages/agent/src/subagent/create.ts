@@ -547,9 +547,9 @@ export function buildSubagent(
 /**
  * The host facts of one agent, copied for a child session.
  *
- * The copies are the point: the parent's tool map and exposure map are mutable
- * and the parent's extensions go away when its last hold is released. A child
- * that reads them live would lose its catalog and its MCP tools mid-run.
+ * The parent's tool map and exposure map are mutable, and the parent's
+ * extensions go away when its last hold is released. A child that reads them
+ * live would lose its catalog and its MCP tools mid-run.
  *
  * The approval function is read when the child starts, because the composition
  * root registers it after the Agent constructs its `subagents` capability.

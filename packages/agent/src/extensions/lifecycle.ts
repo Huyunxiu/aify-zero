@@ -1,12 +1,6 @@
 /**
  * The lifetime of one assembled Agent, and the work that outlives one run.
  *
- * Assembly builds the extensions of a session. A run uses that assembly for its
- * own turn, but a subagent, a background job, or an extension task can still
- * need it after the turn ends. This module gives each assembly a generation
- * with a hold count, so the resources live while somebody holds them and go as
- * soon as the last hold is released.
- *
  * @module
  */
 
@@ -131,8 +125,6 @@ export class AssemblyGeneration {
    * lease that holds nothing, because there is nothing left to hold.
    */
   retain(): ResourceLease {
-    // A generation that is gone, or that is already disposing, cannot accept a
-    // holder: the resources are on their way out and would not serve it.
     if (this.#disposed || this.#disposing !== undefined) {
       return noLease();
     }
@@ -236,11 +228,6 @@ export class TaskTracker {
     return this.#tasks.size;
   }
 
-  /** Whether the tracker refuses new tasks. */
-  get closed(): boolean {
-    return this.#closed;
-  }
-
   /**
    * The scope one generation offers to its extensions.
    *
@@ -254,8 +241,7 @@ export class TaskTracker {
   /**
    * Starts one task and returns the promise of its settlement.
    *
-   * `lease` is what a bound scope passes: the held generation. A caller that
-   * holds nothing spawns a task that only the tracker knows about.
+   * `lease` is what a bound scope passes: the held generation.
    */
   spawn(
     name: string,
