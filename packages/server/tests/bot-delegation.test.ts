@@ -62,6 +62,40 @@ function bodyWith(
   return request.body as Record<string, unknown>;
 }
 
+/** The body of a child request that held `text`; the parent's copy does not count. */
+function childRequestBody(
+  provider: FakeProvider,
+  text: string
+): Record<string, unknown> | undefined {
+  const request = provider.requests.find((candidate) => {
+    const body = candidate.body as Record<string, unknown>;
+    return (
+      JSON.stringify(body).includes(text) &&
+      systemPrompt(body).includes(TARGET_RULES)
+    );
+  });
+  return request?.body as Record<string, unknown> | undefined;
+}
+
+/** Wait until the child received `text`. */
+async function waitForChildRequest(
+  provider: FakeProvider,
+  text: string,
+  timeoutMs = 10_000
+): Promise<Record<string, unknown>> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const body = childRequestBody(provider, text);
+    if (body !== undefined) {
+      return body;
+    }
+    await new Promise((resolve) => {
+      setTimeout(resolve, 25);
+    });
+  }
+  throw new Error(`the child never received "${text}"`);
+}
+
 /** The names of the tools one chat completion request declared. */
 function toolNames(body: Record<string, unknown>): string[] {
   const { tools } = body;
@@ -326,6 +360,122 @@ describe("a delegated Bot run", () => {
       name: targetBotName,
       avatarPath: null,
     });
+  });
+});
+
+describe("a Delegated Bot that asks a question", () => {
+  const PARENT_SESSION = "s-two-way-parent";
+  const CHILD_PROMPT = "Which file holds the answer?";
+  const CHILD_QUESTION = "Which section do you mean?";
+  const FOLLOW_UP = "Sections 1 to 3.";
+  let twoWayProvider: FakeProvider;
+
+  beforeAll(async () => {
+    server = await createTestServer("aify-bot-delegation-two-way-");
+    vi.stubEnv("HOME", server.dir);
+    ({ client } = server);
+    ({ store } = server.runtime);
+
+    const { bot: parent } = await client.bot.create({
+      name: "Coordinator",
+      defaultModel: PARENT_MODEL,
+    });
+    const { bot: target } = await client.bot.create({
+      name: "Specialist",
+      description: "Answers documentation questions",
+      instructions: TARGET_RULES,
+      defaultModel: SPECIALIST_MODEL,
+    });
+    await client.bot.update({
+      botId: parent.id,
+      delegation: { mode: "selected", botIds: [target.id] },
+    });
+
+    twoWayProvider = await useProvider({
+      name: "delegated-two-way",
+      rules: [
+        { when: { stream: false }, answer: "Title" },
+        {
+          when: { stream: true, bodyContains: "### Delegatable Bots" },
+          toolCall: {
+            name: "create-subagent",
+            args: {
+              bot_id: target.id,
+              description: "Ask the specialist",
+              prompt: CHILD_PROMPT,
+            },
+          },
+        },
+        {
+          when: { stream: true, bodyContains: TARGET_RULES },
+          answer: CHILD_QUESTION,
+        },
+        {
+          when: { stream: true, bodyContains: "settled: done" },
+          toolCall: {
+            name: "send-message",
+            args: { name: "AGENT-1", text: FOLLOW_UP },
+          },
+        },
+        {
+          when: { stream: true, bodyContains: "handed to AGENT-1" },
+          answer: "Delegated.",
+        },
+        {
+          when: { stream: true, bodyContains: FOLLOW_UP },
+          answer: "Read section 3.",
+        },
+        { when: { stream: true }, answer: "Delegated." },
+        { when: { stream: true }, answer: "Delegated." },
+        { when: { stream: true }, answer: "Delegated." },
+      ],
+    });
+
+    await client.session.createSession({
+      sessionId: PARENT_SESSION,
+      botId: parent.id,
+      model: PARENT_MODEL,
+      turns: [greeting("Ask the specialist.")],
+    });
+
+    await waitForRequest(twoWayProvider, "settled: done");
+    await waitForChildRequest(twoWayProvider, FOLLOW_UP);
+  });
+
+  afterAll(async () => {
+    vi.unstubAllEnvs();
+    await server.close();
+    await Promise.all(
+      providers.map(async (provider) => await provider.close())
+    );
+  });
+
+  test("the notice carries the question the child asked", () => {
+    const wake = JSON.stringify(bodyWith(twoWayProvider, "settled: done"));
+
+    expect(wake).toContain("delegated Bot Specialist");
+    expect(wake).toContain(CHILD_QUESTION);
+  });
+
+  test("the parent's reply resumes the same child with its history", async () => {
+    const resumed = await waitForChildRequest(twoWayProvider, FOLLOW_UP);
+    const child = await store.findSessionByParentToolCall({
+      parentSessionId: PARENT_SESSION,
+      toolCallId: "call_fake_1",
+    });
+
+    if (child === null) {
+      throw new Error("the parent never started the child");
+    }
+
+    const turns = JSON.stringify(await store.getBranchTurns(child.id, {}));
+
+    expect(JSON.stringify(resumed)).toContain(CHILD_QUESTION);
+    await expect(store.listChildSessions(PARENT_SESSION)).resolves.toHaveLength(
+      1
+    );
+    expect(turns).toContain(CHILD_PROMPT);
+    expect(turns).toContain(FOLLOW_UP);
   });
 });
 

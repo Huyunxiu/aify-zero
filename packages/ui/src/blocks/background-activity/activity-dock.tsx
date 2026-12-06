@@ -235,7 +235,7 @@ export function ActivityDock() {
   );
 }
 
-function SubagentRow({
+export function SubagentRow({
   controls,
   item,
   onOpened,
