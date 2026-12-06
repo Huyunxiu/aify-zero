@@ -22,29 +22,41 @@ const TARGET_RULES = "You are the documentation specialist.";
 /** Every provider this file started; the runs behind them stop at teardown. */
 const providers: FakeProvider[] = [];
 
+/** Poll `found` until it answers; `fail` says what was missing when time runs out. */
+async function waitFor<T>(
+  found: () => T | undefined,
+  fail: () => string,
+  timeoutMs = 10_000
+): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const value = found();
+    if (value !== undefined) {
+      return value;
+    }
+    await new Promise((resolve) => {
+      setTimeout(resolve, 25);
+    });
+  }
+  throw new Error(fail());
+}
+
 /** Wait until the fake provider saw a request whose body holds `text`. */
 async function waitForRequest(
   provider: FakeProvider,
   text: string,
   timeoutMs = 10_000
 ): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (
-      provider.requests.some((request) =>
+  await waitFor(
+    () =>
+      provider.requests.find((request) =>
         JSON.stringify(request.body ?? {}).includes(text)
-      )
-    ) {
-      return;
-    }
-    await new Promise((resolve) => {
-      setTimeout(resolve, 25);
-    });
-  }
-  throw new Error(
-    `the provider never received a request with "${text}"; saw: ${provider.requests
-      .map((request) => JSON.stringify(request.body ?? {}).slice(0, 120))
-      .join(" | ")}`
+      ),
+    () =>
+      `the provider never received a request with "${text}"; saw: ${provider.requests
+        .map((request) => JSON.stringify(request.body ?? {}).slice(0, 120))
+        .join(" | ")}`,
+    timeoutMs
   );
 }
 
@@ -62,38 +74,26 @@ function bodyWith(
   return request.body as Record<string, unknown>;
 }
 
-/** The body of a child request that held `text`; the parent's copy does not count. */
-function childRequestBody(
-  provider: FakeProvider,
-  text: string
-): Record<string, unknown> | undefined {
-  const request = provider.requests.find((candidate) => {
-    const body = candidate.body as Record<string, unknown>;
-    return (
-      JSON.stringify(body).includes(text) &&
-      systemPrompt(body).includes(TARGET_RULES)
-    );
-  });
-  return request?.body as Record<string, unknown> | undefined;
-}
-
-/** Wait until the child received `text`. */
+/** Wait until the child got `text`; only the child's system prompt holds TARGET_RULES. */
 async function waitForChildRequest(
   provider: FakeProvider,
   text: string,
   timeoutMs = 10_000
 ): Promise<Record<string, unknown>> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const body = childRequestBody(provider, text);
-    if (body !== undefined) {
-      return body;
-    }
-    await new Promise((resolve) => {
-      setTimeout(resolve, 25);
-    });
-  }
-  throw new Error(`the child never received "${text}"`);
+  const request = await waitFor(
+    () =>
+      provider.requests.find((candidate) => {
+        const body = (candidate.body ?? {}) as Record<string, unknown>;
+        return (
+          JSON.stringify(body).includes(text) &&
+          systemPrompt(body).includes(TARGET_RULES)
+        );
+      }),
+    () => `the child never got "${text}"`,
+    timeoutMs
+  );
+
+  return request.body as Record<string, unknown>;
 }
 
 /** The names of the tools one chat completion request declared. */
@@ -418,11 +418,7 @@ describe("a Delegated Bot that asks a question", () => {
           },
         },
         {
-          when: { stream: true, bodyContains: "handed to AGENT-1" },
-          answer: "Delegated.",
-        },
-        {
-          when: { stream: true, bodyContains: FOLLOW_UP },
+          when: { stream: true, bodyContains: TARGET_RULES },
           answer: "Read section 3.",
         },
         { when: { stream: true }, answer: "Delegated." },
@@ -439,7 +435,6 @@ describe("a Delegated Bot that asks a question", () => {
     });
 
     await waitForRequest(twoWayProvider, "settled: done");
-    await waitForChildRequest(twoWayProvider, FOLLOW_UP);
   });
 
   afterAll(async () => {
@@ -453,7 +448,9 @@ describe("a Delegated Bot that asks a question", () => {
   test("the notice carries the question the child asked", () => {
     const wake = JSON.stringify(bodyWith(twoWayProvider, "settled: done"));
 
-    expect(wake).toContain("delegated Bot Specialist");
+    expect(wake).toContain(
+      "subagent AGENT-1 (delegated Bot Specialist) settled: done"
+    );
     expect(wake).toContain(CHILD_QUESTION);
   });
 
@@ -468,7 +465,7 @@ describe("a Delegated Bot that asks a question", () => {
       throw new Error("the parent never started the child");
     }
 
-    const turns = JSON.stringify(await store.getBranchTurns(child.id, {}));
+    const turns = JSON.stringify(await store.getBranchTurns(child.id));
 
     expect(JSON.stringify(resumed)).toContain(CHILD_QUESTION);
     await expect(store.listChildSessions(PARENT_SESSION)).resolves.toHaveLength(
