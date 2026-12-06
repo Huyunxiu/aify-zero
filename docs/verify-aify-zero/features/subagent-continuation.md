@@ -89,8 +89,8 @@ each one:
 - `the continuation kept the child's subagent type and prompt` — the prompt digest is the one
   the first run sent, and it carries `You are the general-purpose subagent.`
 - `continuation tools: <names>` and `the continuation kept the child's own <n> tools` — the
-  declared tool list is the first run's list, it holds `read-file`, and it holds none of
-  `create-subagent`, `list-agents`, `send-message`, `stop-agent`, `questionnaire`.
+  declared tool list is the first run's list, it holds `read-file`, and it holds none of the
+  tools `FORBIDDEN_SUBAGENT_TOOLS` bars a child from calling.
 
 A pass ends with `PASS subagent-continuation`. Screenshots go to
 `.e2e/verify/evidence/<stamp>/`.

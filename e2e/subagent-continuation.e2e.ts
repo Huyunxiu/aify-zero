@@ -1,3 +1,4 @@
+import { expect, test } from "@playwright/test";
 /**
  * A queued subagent continuation assembles from the parent's latest configuration.
  *
@@ -12,7 +13,7 @@
  * list as the child's first run, is a continuation built from the parent's
  * latest configuration rather than from the assembly its first run held.
  */
-import { expect, test } from "@playwright/test";
+import { FORBIDDEN_SUBAGENT_TOOLS } from "@workspace/agent";
 
 import { postRpc, startStack } from "./harness";
 import type { Stack } from "./harness";
@@ -58,8 +59,8 @@ const userTurn = (id: string, text: string) => ({
   ],
 });
 
-/** The tools of one recorded provider request body. */
-const toolNamesOf = (body: unknown): string[] => {
+/** The tool names of one provider request body, in the order it declares them. */
+const declaredToolNamesOf = (body: unknown): string[] => {
   const { tools } = body as { tools?: { function?: { name?: string } }[] };
 
   return (tools ?? []).map((entry) => entry.function?.name ?? "");
@@ -92,7 +93,7 @@ test("a queued continuation runs on the parent's latest model and the child's ow
     await expect(modelTile(FIRST_MODEL)).toBeVisible();
 
     // 2. The parent delegates. Its turn ends while the child still works: the
-    //    child waits 15 seconds, which is the window the next steps need.
+    //    child waits 25 seconds, which is the window the next steps need.
     await composer.click();
     await page.keyboard.type(FIRST_MESSAGE);
     await page.getByRole("button", { name: "Send" }).click();
@@ -170,7 +171,7 @@ test("a queued continuation runs on the parent's latest model and the child's ow
       );
 
     await expect
-      .poll(() => childRequests().length, { timeout: 60_000 })
+      .poll(() => childRequests().length, { timeout: 45_000 })
       .toBe(2);
 
     // The first run used the model the session held, the continuation the next.
@@ -184,16 +185,19 @@ test("a queued continuation runs on the parent's latest model and the child's ow
     // The continuation carries a real tool set, and it is the child's own: the
     // same list as its first run, without the tools only a parent may call.
     const [firstChild, secondChild] = childRequests();
-    const continuationTools = toolNamesOf(secondChild?.body);
+    const continuationTools = declaredToolNamesOf(secondChild?.body);
     expect(continuationTools.length).toBeGreaterThan(0);
     expect(continuationTools).toContain("read-file");
-    expect(continuationTools).toStrictEqual(toolNamesOf(firstChild?.body));
-    expect(continuationTools).not.toContain("create-subagent");
-    expect(continuationTools).not.toContain("send-message");
+    expect(continuationTools).toStrictEqual(
+      declaredToolNamesOf(firstChild?.body)
+    );
+    expect(
+      continuationTools.filter((name) => FORBIDDEN_SUBAGENT_TOOLS.has(name))
+    ).toStrictEqual([]);
 
     // The child settles twice, so the parent reads two notices and answers each.
     const notices = page.getByRole("note", { name: NOTICE_MARKER });
-    await expect(notices).toHaveCount(2, { timeout: 60_000 });
+    await expect(notices).toHaveCount(2, { timeout: 30_000 });
   } catch (error) {
     failed = true;
     throw error;

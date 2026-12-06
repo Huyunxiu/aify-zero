@@ -83,8 +83,7 @@ vp exec tsx docs/verify-aify-zero/scripts/drive.ts --feature subagent-continuati
 - `the continuation kept the child's subagent type and prompt` —— 提示词摘要与第一轮相同，且
   带着 `You are the general-purpose subagent.`。
 - `continuation tools: <名字>` 与 `the continuation kept the child's own <n> tools` —— 声明的
-  工具表就是第一轮那张：有 `read-file`，没有 `create-subagent`、`list-agents`、
-  `send-message`、`stop-agent`、`questionnaire`。
+  工具表就是第一轮那张：有 `read-file`，也没有 `FORBIDDEN_SUBAGENT_TOOLS` 挡住的那几个。
 
 通过时最后一行是 `PASS subagent-continuation`。截图落在 `.e2e/verify/evidence/<时间戳>/`。
 

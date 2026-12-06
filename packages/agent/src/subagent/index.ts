@@ -3,6 +3,7 @@ export {
   buildPromptTurn,
   buildSubagent,
   createSubagent,
+  FORBIDDEN_SUBAGENT_TOOLS,
   refuseAskingApproval,
   renderSubagentInstructions,
   resolveSubagentSession,

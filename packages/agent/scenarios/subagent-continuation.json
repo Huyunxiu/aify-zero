@@ -56,13 +56,6 @@
         "bodyContains": "You are the assistant in this session."
       },
       "answer": "Noted."
-    },
-    {
-      "when": {
-        "stream": true,
-        "bodyContains": "You are the assistant in this session."
-      },
-      "answer": "Noted."
     }
   ]
 }

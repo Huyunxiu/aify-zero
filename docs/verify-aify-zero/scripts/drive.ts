@@ -20,6 +20,7 @@ import { fileURLToPath } from "node:url";
 
 import { chromium, expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { FORBIDDEN_SUBAGENT_TOOLS } from "@workspace/agent";
 
 import { waitFor, postRpc } from "../../../e2e/harness";
 
@@ -112,14 +113,6 @@ const mintLoginUrl = async (state: SceneState): Promise<string> => {
   return url;
 };
 
-/** Call one oRPC RPC route with the scene's machine token. */
-const callRpc = async (
-  state: SceneState,
-  route: string,
-  body: unknown
-): Promise<{ status: number; json: unknown }> =>
-  await postRpc({ apiUrl: state.apiUrl, token: state.token }, route, body);
-
 /** One user turn, in the shape the transport expects. */
 const userTurn = (id: string, text: string) => ({
   id,
@@ -163,7 +156,7 @@ const driveSessionLifecycle = async (context: DriveContext): Promise<void> => {
 
   // A scene serves one pass: a failed pass leaves its session behind, and the
   // next run would then delete the wrong row and never reach the empty state.
-  const before = await callRpc(state, "session/listSessions", {
+  const before = await postRpc(state, "session/listSessions", {
     direction: "desc",
   });
   const leftover =
@@ -197,7 +190,7 @@ const driveSessionLifecycle = async (context: DriveContext): Promise<void> => {
   await screenshot(context, "03-settled");
 
   // The API names the session id; the UI only shows the title.
-  const listed = await callRpc(state, "session/listSessions", {
+  const listed = await postRpc(state, "session/listSessions", {
     direction: "desc",
   });
   const sessions = (
@@ -233,7 +226,7 @@ const driveSessionLifecycle = async (context: DriveContext): Promise<void> => {
   await screenshot(context, "06-after-reload");
 
   // Persisted side effect: the API refuses a new Inbox Item for the deleted id.
-  const refused = await callRpc(state, "session/enqueueInboxItem", {
+  const refused = await postRpc(state, "session/enqueueInboxItem", {
     sessionId: target.id,
     dedupeKey: "verify-after-delete",
     mode: "followup",
@@ -250,7 +243,7 @@ const driveSessionLifecycle = async (context: DriveContext): Promise<void> => {
     "API refuses an Inbox Item for the deleted session (404 SESSION_NOT_FOUND)"
   );
 
-  const after = await callRpc(state, "session/listSessions", {
+  const after = await postRpc(state, "session/listSessions", {
     direction: "desc",
   });
   const afterSessions = (
@@ -286,20 +279,6 @@ const CONTINUATION_ANSWER = "The second line says: second line.";
 /** The marker of a completion notice (`subagentNotice.marker`). */
 const NOTICE_MARKER = "Subagent finished";
 
-/**
- * The tools a subagent may never call (`FORBIDDEN_SUBAGENT_TOOLS`).
- *
- * A continuation that assembled the parent's own tool set would offer them, so
- * their absence is what makes the tool list the child's.
- */
-const PARENT_ONLY_TOOLS = [
-  "create-subagent",
-  "list-agents",
-  "send-message",
-  "stop-agent",
-  "questionnaire",
-];
-
 /** The line the `general` definition puts in a child's prompt. */
 const SUBAGENT_TYPE_LINE = "You are the general-purpose subagent.";
 
@@ -334,7 +313,7 @@ const turnsOf = async (
   state: SceneState,
   sessionId: string
 ): Promise<StoredTurn[]> => {
-  const answer = await callRpc(state, "session/listSessionTurns", {
+  const answer = await postRpc(state, "session/listSessionTurns", {
     sessionId,
   });
 
@@ -345,8 +324,8 @@ const turnsOf = async (
 const assistantStepsOf = (turns: readonly StoredTurn[]): StoredStep[] =>
   turns
     .filter((turn) => turn.type === "assistant" && turn.status === "done")
-    .flatMap((step) =>
-      step.content.filter((content) => content.type === "assistant")
+    .flatMap((turn) =>
+      turn.content.filter((step) => step.type === "assistant")
     );
 
 /**
@@ -366,7 +345,7 @@ const recordedBody = (
   );
 
 /** The tool names of one recorded tool list, in the order it stores them. */
-const toolNamesOf = (body: string): string[] =>
+const recordedToolNamesOf = (body: string): string[] =>
   (JSON.parse(body) as { name: string }[]).map((entry) => entry.name);
 
 /**
@@ -388,7 +367,7 @@ const driveSubagentContinuation = async (
 
   // A scene serves one pass: a failed pass leaves its session behind, and the
   // next run would then read the wrong child.
-  const before = await callRpc(state, "session/listSessions", {
+  const before = await postRpc(state, "session/listSessions", {
     direction: "desc",
   });
   const leftover =
@@ -418,7 +397,7 @@ const driveSubagentContinuation = async (
   // 1. The parent delegates. Its turn ends while the child still works.
   await composer.click();
   await page.keyboard.type(FIRST_MESSAGE);
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
 
   await expect(page.getByText(FIRST_ANSWER)).toBeVisible({ timeout: 60_000 });
   await expect(page.locator('[data-slot="surfaced-subagent"]')).toBeVisible({
@@ -427,7 +406,7 @@ const driveSubagentContinuation = async (
   await screenshot(context, "03-parent-run-ended");
 
   // The API names the session and the child the parent started.
-  const listed = await callRpc(state, "session/listSessions", {
+  const listed = await postRpc(state, "session/listSessions", {
     direction: "desc",
   });
   const parentId = (listed.json as { json?: { sessions?: { id: string }[] } })
@@ -440,7 +419,7 @@ const driveSubagentContinuation = async (
   record(`session ${parentId}`);
 
   const child = await waitFor(async () => {
-    const transcript = await callRpc(state, "session/listSessionTranscript", {
+    const transcript = await postRpc(state, "session/listSessionTranscript", {
       sessionId: parentId,
       limit: 20,
     });
@@ -462,7 +441,7 @@ const driveSubagentContinuation = async (
 
   // 2. Queue one sentence for the child while it runs. A running turn leaves a
   //    run-boundary row alone, so it waits for the run the settlement opens.
-  const queued = await callRpc(state, "session/enqueueInboxItem", {
+  const queued = await postRpc(state, "session/enqueueInboxItem", {
     sessionId: child.id,
     dedupeKey: "verify-continuation",
     mode: "followup",
@@ -496,7 +475,7 @@ const driveSubagentContinuation = async (
   await expect(modelTile(SECOND_MODEL)).toBeVisible({ timeout: 20_000 });
   await composer.click();
   await page.keyboard.type(SECOND_MESSAGE);
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByText(SECOND_ANSWER)).toBeVisible({ timeout: 60_000 });
   record(`the session ran one turn on ${SECOND_MODEL}`);
   await screenshot(context, "05-latest-model-and-posture");
@@ -546,7 +525,7 @@ const driveSubagentContinuation = async (
       `the continuation ran with ${continuation.request.approvalPolicy}; the child froze edit`
     );
   }
-  const session = await callRpc(state, "session/getSession", {
+  const session = await postRpc(state, "session/getSession", {
     sessionId: parentId,
   });
   const rowPolicy = (
@@ -582,7 +561,7 @@ const driveSubagentContinuation = async (
 
   // 5. The rebuild assembled the child's own tools, not the parent's and not an
   //    empty set: a disposed parent would have sent no tool at all.
-  const tools = toolNamesOf(
+  const tools = recordedToolNamesOf(
     recordedBody(state, parentId, continuation.request.tools.sha256)
   );
   record(`continuation tools: ${tools.join(", ")}`);
@@ -591,12 +570,11 @@ const driveSubagentContinuation = async (
       `the continuation declared ${tools.length} tool(s); a live child declares its own set`
     );
   }
-  for (const forbidden of PARENT_ONLY_TOOLS) {
-    if (tools.includes(forbidden)) {
-      throw new DriveFailedError(
-        `the continuation declared ${forbidden}, which only a parent may call`
-      );
-    }
+  const parentOnly = tools.filter((name) => FORBIDDEN_SUBAGENT_TOOLS.has(name));
+  if (parentOnly.length > 0) {
+    throw new DriveFailedError(
+      `the continuation declared ${parentOnly.join(", ")}, which only a parent may call`
+    );
   }
   if (continuation.request.tools.sha256 !== firstRun.request.tools.sha256) {
     throw new DriveFailedError(
