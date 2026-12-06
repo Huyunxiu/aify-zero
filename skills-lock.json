@@ -287,6 +287,13 @@
       "source": "emilkowalski/skills",
       "sourceType": "github"
     },
+    "modern-web-guidance": {
+      "commit": "9eb7c2884b645e85d6da1731fcaa96f5146f01a6",
+      "computedHash": "3bbe99737af239ef4acf33763f7cdf2c9695a0f9a46d07597908a264708d7002",
+      "skillPath": "skills/modern-web-guidance/SKILL.md",
+      "source": "GoogleChrome/modern-web-guidance",
+      "sourceType": "github"
+    },
     "pick-ui-library": {
       "commit": "f2a50de0df80919bea4a498af1c7d2b38bce5ebf",
       "computedHash": "088bfc6aea9057892a308b2a1d28daa91086afafbf59e60c73932c4bc6852d61",
@@ -319,6 +326,13 @@
       "commit": "9ca4343e8cf3d04a746d5eed6020bb4cd5ac1718",
       "computedHash": "a0ef0b743534c0a3fadf437d24885cca8847629e16891d08d43dc73b05aef297",
       "skillPath": "skills/reframe/SKILL.md",
+      "source": "Huyunxiu/hstack",
+      "sourceType": "github"
+    },
+    "remediate": {
+      "commit": "9ca4343e8cf3d04a746d5eed6020bb4cd5ac1718",
+      "computedHash": "bad27093b5e697f04d7cdb08237d7bbb03a7275a2e2daa3e45fee98b2cb17613",
+      "skillPath": "skills/remediate/SKILL.md",
       "source": "Huyunxiu/hstack",
       "sourceType": "github"
     },
