@@ -32,6 +32,7 @@ import {
 import { Spinner } from "@workspace/ui/components/spinner";
 import { toastManager } from "@workspace/ui/components/toast";
 import { isDesktopShell } from "@workspace/ui/lib/desktop";
+import { ROUTE_OVERLAY_PROPS } from "@workspace/ui/lib/modal-layer";
 import { client } from "@workspace/ui/lib/orpc";
 import { ChevronLeft } from "lucide-react";
 import * as React from "react";
@@ -153,6 +154,7 @@ export const BotSettingsLayout = () => {
       <DialogContent
         className="h-screen max-h-none w-screen overflow-hidden rounded-none bg-sidebar p-0 sm:max-w-none"
         showCloseButton={false}
+        {...ROUTE_OVERLAY_PROPS}
       >
         <SidebarProvider className="items-start">
           <Sidebar>

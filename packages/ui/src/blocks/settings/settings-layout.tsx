@@ -23,6 +23,7 @@ import {
   SidebarProvider,
 } from "@workspace/ui/components/sidebar";
 import { isDesktopShell } from "@workspace/ui/lib/desktop";
+import { ROUTE_OVERLAY_PROPS } from "@workspace/ui/lib/modal-layer";
 import { ChevronLeft } from "lucide-react";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
@@ -74,6 +75,7 @@ export const SettingsLayout = () => {
       <DialogContent
         className="h-screen max-h-none w-screen overflow-hidden rounded-none bg-sidebar p-0 sm:max-w-none"
         showCloseButton={false}
+        {...ROUTE_OVERLAY_PROPS}
       >
         <SidebarProvider className="items-start">
           <Sidebar>

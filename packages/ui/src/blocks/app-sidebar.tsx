@@ -1,8 +1,8 @@
-import { useNavigate } from "@tanstack/react-router";
-import { DEFAULT_BOT_ID, generateSessionId } from "@workspace/agent-client";
+import { formatShortcut } from "@workspace/shared/shortcut";
 import { NavBots } from "@workspace/ui/blocks/nav-bots";
 import { NavBottom } from "@workspace/ui/blocks/nav-bottom";
 import { NavProjects } from "@workspace/ui/blocks/nav-projects";
+import { useShortcut } from "@workspace/ui/blocks/shortcuts/shortcut-context";
 import {
   Sidebar,
   SidebarContent,
@@ -19,33 +19,23 @@ import { useTranslation } from "react-i18next";
 import { Kbd } from "../components/kbd";
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
-  const navigate = useNavigate();
   const { t } = useTranslation();
+  const { bindingOf, newSession, platform } = useShortcut();
+  const binding = bindingOf("new-session");
 
   return (
     <Sidebar variant="sidebar" {...props}>
       <SidebarHeader className="select-none py-0 mb-4">
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton
-              onClick={() => {
-                void navigate({
-                  to: "/sessions/$sessionId",
-                  params: { sessionId: generateSessionId() },
-                  search: { botId: DEFAULT_BOT_ID },
-                });
-              }}
-            >
+            <SidebarMenuButton onClick={newSession}>
               <PlusIcon />
               <span>{t("sessions.create")}</span>
-              {/* The hint is decoration: hidden from the accessibility tree, so the row's name
-                  stays `New Session`. */}
-              <Kbd
-                aria-hidden="true"
-                className="ml-auto bg-neutral-0 opacity-0 shadow-2xs transition-opacity group-hover/menu-button:opacity-100"
-              >
-                ⌘ N
-              </Kbd>
+              {binding === null ? null : (
+                <Kbd className="ml-auto bg-neutral-0 opacity-0 shadow-2xs transition-opacity group-hover/menu-button:opacity-100">
+                  {formatShortcut(binding, platform)}
+                </Kbd>
+              )}
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>

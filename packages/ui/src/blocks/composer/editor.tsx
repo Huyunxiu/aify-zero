@@ -179,6 +179,13 @@ const searchPromptResources = (
 
 export type ComposerEditorProps = {
   commands: AgentCommand[];
+  /**
+   * A number that changes when the reader asked for the Composer.
+   *
+   * The Session counts the requests. The editor moves the caret to the end of
+   * the text, so typing can start at once.
+   */
+  focusRequest?: number;
   placeholder?: string;
   skills: AgentSkill[];
 };
@@ -192,6 +199,7 @@ export type ComposerEditorProps = {
  */
 export const ComposerEditor = ({
   commands,
+  focusRequest = 0,
   placeholder = "What would you like to know?",
   skills,
 }: ComposerEditorProps) => {
@@ -377,6 +385,22 @@ export const ComposerEditor = ({
   const handleCompositionEnd = useCallback(() => {
     composingRef.current = false;
   }, []);
+
+  // A focus request runs one frame late. The request waits for the covering
+  // dialog to be gone, and its focus restore would otherwise take the caret.
+  useEffect(() => {
+    if (focusRequest === 0 || editor === null) {
+      return;
+    }
+
+    const frame = requestAnimationFrame(() => {
+      editor.commands.focus();
+    });
+
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [editor, focusRequest]);
 
   return (
     <EditorContent

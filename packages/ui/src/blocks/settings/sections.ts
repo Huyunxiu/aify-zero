@@ -1,16 +1,18 @@
 import type { LucideIcon } from "lucide-react";
-import { Package, Palette, Plug, UserCog } from "lucide-react";
+import { Keyboard, Package, Palette, Plug, UserCog } from "lucide-react";
 
 export type SettingsSection = {
   readonly icon: LucideIcon;
   readonly titleKey:
     | "settings.general.title"
     | "settings.appearance.title"
+    | "settings.shortcuts.title"
     | "settings.provider.title"
     | "settings.mcp.title";
   readonly to:
     | "/settings/general"
     | "/settings/appearance"
+    | "/settings/shortcuts"
     | "/settings/provider"
     | "/settings/mcp";
 };
@@ -31,6 +33,11 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     icon: Palette,
     titleKey: "settings.appearance.title",
     to: "/settings/appearance",
+  },
+  {
+    icon: Keyboard,
+    titleKey: "settings.shortcuts.title",
+    to: "/settings/shortcuts",
   },
   {
     icon: Package,

@@ -172,6 +172,12 @@ One partition of settings on an address. One section is one route, and it opens 
 own.
 _Avoid_: Settings page, settings tab, tab
 
+**Shortcut**:
+A key combination that triggers one action from anywhere in the interface, also while a
+text editor has the focus. Its modifiers are logical, so one saved binding gives Command on
+macOS and Control on Windows and Linux.
+_Avoid_: Hotkey, keybinding, accelerator
+
 **Ramp**:
 An ordered set of color steps that runs from one end to the other. A step is named by
 its number, and the same number means the same place on every ramp. A ramp is a color,
