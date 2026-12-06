@@ -134,6 +134,16 @@ test("Shortcuts act, pause, and can be recorded", async ({ page }) => {
     await expect(settings.getByText("Ctrl N", { exact: true })).toBeVisible();
     await expect(settings.getByText("Ctrl ,", { exact: true })).toBeVisible();
 
+    // One Shortcut goes back to its default on its own.
+    await recorders.first().click();
+    await page.keyboard.press("Alt+k");
+    await expect(settings.getByText("Alt K", { exact: true })).toBeVisible();
+    await settings.getByRole("button", { name: "Reset", exact: true }).click();
+    await expect(settings.getByText("Ctrl N", { exact: true })).toBeVisible();
+    await expect(
+      settings.getByRole("button", { name: "Reset all" })
+    ).toHaveCount(0);
+
     // The default New Session binding acts again.
     await settings.getByRole("button", { name: "Back to app" }).click();
     await expect(page).toHaveURL(/\/sessions\/[^/?]+/u);

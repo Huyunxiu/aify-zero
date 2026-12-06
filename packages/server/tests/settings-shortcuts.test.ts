@@ -73,6 +73,7 @@ describe("settings Shortcuts", () => {
       "new-session": { key: "KeyK", modifiers: ["alt"] },
     });
     expect(stored.providers).toHaveLength(1);
+    expect(stored.mcpServers).toStrictEqual([]);
   });
 
   test("a cleared binding survives a read", async () => {
