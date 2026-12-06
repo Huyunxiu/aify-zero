@@ -162,6 +162,23 @@ describe("Bot delegation CRUD", () => {
       botIds: [target.id],
     });
   });
+
+  test("all mode stores, and the candidates name every other active Bot", async () => {
+    const { bot: first } = await client.bot.create({ name: "First" });
+    const { bot: second } = await client.bot.create({ name: "Second" });
+    const { bot: updated } = await client.bot.update({
+      botId: first.id,
+      delegation: { mode: "all", botIds: [] },
+    });
+    const { bots } = await client.bot.delegationCandidates({
+      botId: first.id,
+    });
+    const ids = bots.map((candidate) => candidate.id);
+
+    expect(updated.delegation).toStrictEqual({ mode: "all", botIds: [] });
+    expect(ids).not.toContain(first.id);
+    expect(ids).toContain(second.id);
+  });
 });
 
 describe("a delegated Bot run", () => {
@@ -433,6 +450,42 @@ describe("deleting a Bot that a Delegated Bot ran", () => {
     const child = await store.getSessionById("s-delegated-child");
     expect(child?.delegateBotId).toBe(target.id);
     expect(child?.deletedAt).toBeNull();
+  });
+
+  test("a deleted target leaves the candidates and the Subagent catalog", async () => {
+    const { bot: parent } = await client.bot.create({
+      name: "Catalog Owner",
+      defaultModel: PARENT_MODEL,
+    });
+    const { bot: target } = await client.bot.create({ name: "Soon Gone" });
+    await client.bot.update({
+      botId: parent.id,
+      delegation: { mode: "selected", botIds: [target.id] },
+    });
+    await client.bot.delete({ botId: target.id });
+
+    const { bots } = await client.bot.delegationCandidates({
+      botId: parent.id,
+    });
+    expect(bots.map((candidate) => candidate.id)).not.toContain(target.id);
+
+    const provider = await useProvider({
+      name: "deleted-target-catalog",
+      rules: [
+        { when: { stream: false }, answer: "Title" },
+        { when: { stream: true }, answer: "Ready." },
+      ],
+    });
+    await client.session.createSession({
+      sessionId: "s-deleted-target",
+      botId: parent.id,
+      model: PARENT_MODEL,
+      turns: [greeting("Hello.")],
+    });
+
+    await waitForRequest(provider, "## Available Subagents");
+    const body = bodyWith(provider, "## Available Subagents");
+    expect(systemPrompt(body)).not.toContain("### Delegatable Bots");
   });
 
   test("deleting the parent session releases the child's sandbox", async () => {

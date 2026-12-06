@@ -5,6 +5,7 @@ import { SUBAGENT_DEFINITIONS } from "../src/subagent/definitions.js";
 import {
   SubagentLimitReachedError,
   SubagentNotFoundError,
+  SubagentUnavailableError,
 } from "../src/subagent/factory.js";
 import { createCreateSubagentTool } from "../src/tools/create-subagent.js";
 import { createListAgentsTool } from "../src/tools/list-agents.js";
@@ -75,6 +76,38 @@ describe("create-subagent", () => {
       output: "started subagent AGENT-1 (explore)",
       code: "ok",
       metadata: { status: "running", name: "AGENT-1", sessionId: "child-1" },
+    });
+  });
+
+  test("names the Bot that ran when the call starts a Delegated Bot", async () => {
+    const reviewer = {
+      id: "bot-reviewer",
+      name: "Reviewer",
+      description: "Reviews a diff",
+    };
+    const tool = createCreateSubagentTool({
+      subagents: capability({
+        create: () =>
+          Promise.resolve({
+            name: "AGENT-1",
+            sessionId: "child-1",
+            delegateBot: { ...reviewer, avatarPath: null },
+          }),
+      }),
+      definitions: SUBAGENT_DEFINITIONS,
+      delegatableBots: [reviewer],
+    });
+    const result = await runTool(tool, {
+      bot_id: reviewer.id,
+      description: "Review the change",
+      prompt: "Review it.",
+    });
+
+    expect(result.output).toBe(
+      "started subagent AGENT-1 (delegated Bot Reviewer)"
+    );
+    expect(result.metadata).toMatchObject({
+      delegateBot: { id: reviewer.id, name: reviewer.name },
     });
   });
 
@@ -222,6 +255,21 @@ describe("send-message", () => {
 
     expect(result.code).toBe("error");
     expect(result.output).toBe('No subagent named "AGENT-9".');
+  });
+
+  test("says when the Bot that ran it is gone, instead of throwing", async () => {
+    const unavailable = new SubagentUnavailableError("bot-reviewer");
+    const result = await runTool(
+      createSendMessageTool({
+        subagents: capability({
+          handoff: () => Promise.reject(unavailable),
+        }),
+      }),
+      { name: "AGENT-1", text: "One more thing." }
+    );
+
+    expect(result.code).toBe("error");
+    expect(result.output).toBe(unavailable.message);
   });
 });
 

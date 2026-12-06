@@ -1,4 +1,4 @@
-import type { ApprovalPolicy } from "@workspace/agent-client";
+import type { ApprovalPolicy, InboxItem } from "@workspace/agent-client";
 import { describe, expect, test } from "vitest";
 
 import { createSessionAgent } from "../src/agent-factory.js";
@@ -7,6 +7,7 @@ import type { Agent } from "../src/agents.js";
 import { SessionEventRegistry } from "../src/session-events.js";
 import type { AgentStore } from "../src/storage/index.js";
 import type { SessionRecord, SessionWrite } from "../src/storage/types.js";
+import { buildPromptTurn } from "../src/subagent/create.js";
 import {
   renderSubagentCatalogue,
   SUBAGENT_DEFINITIONS,
@@ -287,6 +288,82 @@ const supervisorFor = (store: AgentStore) =>
     registry: new SessionEventRegistry<AgentToolSet>(),
   });
 
+/** A store holding one settled Delegated Bot child with one earlier turn. */
+const settledDelegatedStore = () => {
+  const earlier = buildPromptTurn("Earlier brief.");
+  const row: SessionRecord = {
+    id: "child-1",
+    title: "child",
+    metadata: { subagentType: "bot" },
+    botId: "parent-bot",
+    delegateBotId: "bot-reviewer",
+    projectId: "project-1",
+    kind: "subagent",
+    activeHeadId: earlier.id,
+    activeStreamId: null,
+    status: "done",
+    forkedFromSessionId: null,
+    parentSessionId: "parent-1",
+    parentToolCallId: "call-1",
+    subagentName: "AGENT-1",
+    lastPayload: null,
+    approvalPolicy: "edit",
+    deletedAt: null,
+    createdAt: new Date(1),
+    updatedAt: new Date(1),
+  };
+  const items: InboxItem[] = [];
+  let seq = 0;
+
+  return {
+    row,
+    findSessionBySubagentName: () => Promise.resolve(row),
+    getSessionById: (id: string) => Promise.resolve(id === row.id ? row : null),
+    listChildSessions: () => Promise.resolve([row]),
+    getBranchTurns: () =>
+      Promise.resolve([
+        {
+          id: earlier.id,
+          sessionId: row.id,
+          type: "user",
+          metadata: {},
+          parentId: null,
+          status: "done" as const,
+          detail: null,
+          summary: null,
+          runId: null,
+          completedAt: null,
+          createdAt: new Date(1),
+          updatedAt: new Date(1),
+          content: earlier,
+        },
+      ]),
+    insertInboxItem: (input: {
+      sessionId: string;
+      kind: string;
+      dedupeKey?: string;
+      deliverAt?: unknown;
+      content: unknown;
+      payload: unknown;
+    }) => {
+      seq += 1;
+      const item = {
+        id: `item-${seq}`,
+        sessionId: input.sessionId,
+        kind: input.kind,
+        dedupeKey: input.dedupeKey ?? `item-${seq}`,
+        deliverAt: input.deliverAt ?? "turn-boundary",
+        content: input.content,
+        payload: input.payload,
+        createdAt: seq,
+      } as unknown as InboxItem;
+      items.push(item);
+      return Promise.resolve(item);
+    },
+    listInboxItems: () => Promise.resolve([...items]),
+  } as unknown as AgentStore;
+};
+
 describe("Bot Delegation authority", () => {
   test("refuses to start a Bot the policy does not allow", async () => {
     const subagents = supervisorFor(storeWith()).forParent(parentAgent([]));
@@ -299,6 +376,48 @@ describe("Bot Delegation authority", () => {
         toolCallId: "call-1",
       })
     ).rejects.toBeInstanceOf(SubagentUnavailableError);
+  });
+
+  test("a message to a settled Delegated Bot resumes the same child with its history", async () => {
+    const hosts: SubagentHostRequest[] = [];
+    const builds: DelegatedAgentInput[] = [];
+    const supervisor = new SubagentSupervisor({
+      store: settledDelegatedStore(),
+      registry: new SessionEventRegistry<AgentToolSet>(),
+      resolveSubagentHost: (request) => {
+        hosts.push(request);
+        return Promise.resolve({
+          host: {
+            projectDirs: ["/tmp"],
+            sessionDir: "/tmp/child",
+            sandbox: testSandbox("/tmp", "/tmp/child"),
+            resolveModel: testResolveModel,
+            botId: "parent-bot",
+          },
+          model: { ref: testModel("specialist") },
+          approvalPolicy: "edit",
+          botName: "Reviewer",
+          botAvatarPath: null,
+        });
+      },
+      createDelegatedAgent: (input) => {
+        builds.push(input);
+        return Promise.reject(new Error("assembled"));
+      },
+    });
+
+    await expect(
+      supervisor
+        .forParent(parentAgent(delegateBots))
+        .handoff({ name: "AGENT-1", text: "One more thing.", dedupeKey: "k" })
+    ).rejects.toThrow("assembled");
+
+    expect(hosts[0]).toMatchObject({
+      childSessionId: "child-1",
+      botId: "bot-reviewer",
+    });
+    expect(builds[0]?.sessionId).toBe("child-1");
+    expect(builds[0]?.turns).toHaveLength(1);
   });
 
   test("refuses a message to a Delegated Bot that the policy dropped", async () => {
