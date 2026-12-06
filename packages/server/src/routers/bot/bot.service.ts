@@ -21,7 +21,6 @@ import {
   botSkillsConfigSchema,
   botToolGroupsSchema,
   DEFAULT_APPROVAL_POLICY,
-  DEFAULT_BOT_DELEGATION_CONFIG,
   DEFAULT_BOT_ID,
   DEFAULT_BOT_MCP_CONFIG,
   DEFAULT_BOT_NAME,
@@ -47,7 +46,11 @@ import type { SessionHost } from "../../session/host";
 import type { SQLiteStore } from "../../storage/sqlite-store";
 import type { ProjectRepository } from "../project/project.repository";
 import type { SettingsService } from "../settings/settings.service";
-import { delegatableBotsOf, normalizeDelegation } from "./bot-delegation";
+import {
+  delegatableBotsOf,
+  noneDelegation,
+  normalizeDelegation,
+} from "./bot-delegation";
 import type { BotRepository } from "./bot.repository";
 import type { CreateBotInput, UpdateBotInput } from "./bot.schema";
 
@@ -123,7 +126,7 @@ export function normalizeBotRow(row: BotModel): NormalizedBot {
     mcp: parseBotMcpConfig(row.mcp),
     delegation: parsedDelegation.success
       ? parsedDelegation.data
-      : { ...DEFAULT_BOT_DELEGATION_CONFIG, botIds: [] },
+      : noneDelegation(),
     includeGlobalContext: row.includeGlobalContext,
     compaction: parsedCompaction?.success ? parsedCompaction.data : null,
     createdAt: row.createdAt.getTime(),
@@ -199,7 +202,7 @@ export async function ensureDefaultBot(
     env: {},
     skills: { globalMode: "all", globalNames: [] },
     mcp: { globalMode: "all", globalServerIds: [], servers: [] },
-    delegation: { ...DEFAULT_BOT_DELEGATION_CONFIG, botIds: [] },
+    delegation: noneDelegation(),
     includeGlobalContext: true,
   });
 
@@ -290,6 +293,24 @@ export function createBotService(deps: BotServiceDeps) {
     await ensureDefaultBot(deps.bots);
     const rows = await deps.bots.listActive();
     return rows.map((row) => toBotSummary(normalizeBotRow(row)));
+  };
+
+  /**
+   * The Bots a person may put on this Bot's Delegation list.
+   *
+   * Every Bot but itself, in the order the Bot list shows them. The UI reads
+   * this instead of filtering the roster itself, so the exclusion rule has one
+   * home.
+   */
+  const listDelegationCandidates = async (
+    botId: string
+  ): Promise<BotSummary[]> => {
+    const parent = await resolveBotForRun(deps.bots, botId);
+    const rows = await deps.bots.listActive();
+    return rows
+      .map((row) => normalizeBotRow(row))
+      .filter((bot) => bot.id !== parent.id)
+      .map((bot) => toBotSummary(bot));
   };
 
   const getBot = async (botId: string): Promise<BotDetail> => {
@@ -620,6 +641,7 @@ export function createBotService(deps: BotServiceDeps) {
     resolveBotForRun: (botId?: string) => resolveBotForRun(deps.bots, botId),
     listBots,
     getBot,
+    listDelegationCandidates,
     createBot,
     updateBot,
     deleteBot,

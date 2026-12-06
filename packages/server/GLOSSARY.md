@@ -33,6 +33,13 @@ The persistent cross-session working directory of one Bot, located by default at
 root when a project is attached.
 _Avoid_: 项目目录, 会话目录, 临时目录
 
+**Subagent Host (子代理宿主)**:
+The server resolver that gathers one Delegated Bot run's host facts: the target Bot's directories,
+model and effort, skills, MCP servers, tool groups, and environment, plus the second sandbox
+acquired for the child session. It clamps that run's Approval Policy and sandbox adapter to the
+parent's floors. The word names this one resolver, not the runner's session host.
+_Avoid_: 子代理运行器、子代理工厂、委派服务
+
 **MCP Host (MCP 宿主)**:
 The server module that owns the MCP Servers of the global scope and of every Bot: stored
 Authorization Tokens, pending Authorization flows, and the process-level connections. It

@@ -7,7 +7,7 @@
  * workspace twice. It reads its own stream, so it keeps growing while the parent
  * session is still at work.
  */
-import type { BotSummary } from "@workspace/agent-client";
+import type { BotSummary, SubagentDelegateBot } from "@workspace/agent-client";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
@@ -29,11 +29,7 @@ export type SubagentViewProps = {
   /** The Bot that owns it; a subagent row follows its parent. */
   readonly bot?: BotSummary | null;
   /** The custom Bot that ran it; its face and name stand in for the owner's. */
-  readonly delegateBot?: {
-    readonly id: string;
-    readonly name: string;
-    readonly avatarPath: string | null;
-  };
+  readonly delegateBot?: SubagentDelegateBot;
 };
 
 /**

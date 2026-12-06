@@ -27,6 +27,11 @@ _Avoid_：子 agent、子代理进程、worker、后台代理
 也不能注册定时器。
 _Avoid_：子 Bot、机器人子代理、远程代理
 
+**可委派 Bot (Delegatable Bot)**：
+被某个 Bot 的委派策略允许、可由其会话启动的自定义 Bot。只有在策略允许时它才出现在子代理
+目录里，也正是 `create-subagent` 接受的 `bot_id`。一个 Bot 永远不是它自己的可委派 Bot。
+_Avoid_：可用 Bot、允许的 Bot、白名单 Bot
+
 **子代理名 (Subagent Name)**：
 一个会话用来找到自己某个子代理的句柄。它在该会话的子代理之间唯一，且不改变。两个会话可以
 各有一个同名的子代理。

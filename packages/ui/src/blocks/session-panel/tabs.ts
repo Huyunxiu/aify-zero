@@ -6,6 +6,8 @@
  * tab carries the session it reads, so that state follows the tab and two tabs
  * never share it. Only what a unit test can reach belongs here.
  */
+import type { SubagentDelegateBot } from "@workspace/agent-client";
+
 import type { FileOpenTarget } from "../markdown-link";
 import { targetAfterSelect } from "./target";
 
@@ -43,11 +45,7 @@ export type SubagentTabState = {
    */
   readonly title?: string;
   /** The custom Bot that ran it, so the record keeps its face and name. */
-  readonly delegateBot?: {
-    readonly id: string;
-    readonly name: string;
-    readonly avatarPath: string | null;
-  };
+  readonly delegateBot?: SubagentDelegateBot;
 };
 
 /** 标签栏里的一个标签；`view` 为 null 时是新标签页。 */

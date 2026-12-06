@@ -32,14 +32,15 @@ export function BotDelegationSection() {
   const { bot, isSaving, onUpdate } = useBotSettings();
   const { t } = useTranslation();
 
-  const botsQuery = useQuery({
-    queryKey: ["bots"],
-    queryFn: async () => await client.bot.list(),
+  // The server answers which Bots may be chosen: active Bots, never this one.
+  // The section does not filter the roster itself.
+  const candidatesQuery = useQuery({
+    queryKey: ["bot-delegation-candidates", bot.id],
+    queryFn: async () =>
+      await client.bot.delegationCandidates({ botId: bot.id }),
   });
 
-  const others = (botsQuery.data?.bots ?? []).filter(
-    (candidate) => candidate.id !== bot.id
-  );
+  const others = candidatesQuery.data?.bots ?? [];
   const selected = new Set(bot.delegation.botIds);
 
   const setMode = (mode: BotDelegationMode) => {

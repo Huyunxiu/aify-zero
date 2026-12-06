@@ -8,6 +8,7 @@ import type {
   AgentToolSet,
   AgentTurn,
   NumberedStep,
+  SubagentDelegateBot,
 } from "@workspace/agent-client";
 
 import type { TurnStepsState } from "../lib/session-client";
@@ -41,11 +42,7 @@ export type SurfacedSubagentItem = {
   readonly title: string;
   readonly subagentType?: string;
   /** The custom Bot that ran it, when the call started one. */
-  readonly delegateBot?: {
-    id: string;
-    name: string;
-    avatarPath: string | null;
-  };
+  readonly delegateBot?: SubagentDelegateBot;
 };
 
 const isNonEmptyTextPart = (

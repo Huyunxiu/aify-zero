@@ -132,11 +132,16 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     paths,
     env,
   });
-  /** A Delegated Bot's display facts, for Activity rows and Completion Notices. */
+  /**
+   * A Delegated Bot's display facts, for Activity rows and Completion Notices.
+   *
+   * A soft-deleted Bot still answers: its finished Subagent transcripts keep the
+   * name and the face of the Bot that did the work.
+   */
   const resolveDelegatedBotLabel = async (
     botId: string
   ): Promise<{ name: string; avatarPath: string | null } | null> => {
-    const row = await botRepo.findById(botId);
+    const row = await botRepo.findRowById(botId);
     if (row === null) {
       return null;
     }

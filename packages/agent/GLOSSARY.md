@@ -29,6 +29,12 @@ Approval Policy and sandbox adapter are never weaker than the parent's. It canno
 ask the user, name its own session, or register a timer.
 _Avoid_: 子 Bot、机器人子代理、远程代理
 
+**Delegatable Bot (可委派 Bot)**:
+A custom Bot that one Bot's Delegation policy allows its sessions to start. It appears in the
+Subagent catalog only while the policy allows it, and it is the `bot_id` that `create-subagent`
+accepts. A Bot is never a Delegatable Bot to itself.
+_Avoid_: 可用 Bot、允许的 Bot、白名单 Bot
+
 **Subagent Name (子代理名)**:
 The handle one session uses to reach one of its subagents. It is unique among that session's
 subagents, and it does not change. Two sessions can each hold a subagent of the same name.

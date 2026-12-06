@@ -82,3 +82,21 @@ export type DelegatedAgentInput = {
 export type DelegatedAgentBuilder = (
   input: DelegatedAgentInput
 ) => Promise<Agent>;
+
+/**
+ * The word a reader sees for the kind of helper that ran.
+ *
+ * One renderer, because the completion notice, `list-agents`, and the result of
+ * `create-subagent` all name the same thing: a built-in type, or the Bot that
+ * ran.
+ */
+export function describeSubagentRole(input: {
+  subagentType?: string | undefined;
+  delegateBot?: { name: string } | undefined;
+}): string {
+  if (input.delegateBot !== undefined) {
+    return `delegated Bot ${input.delegateBot.name}`;
+  }
+
+  return input.subagentType ?? "subagent";
+}

@@ -45,7 +45,7 @@ import {
   MessageResponse,
 } from "./message";
 import { AssistantAvatar } from "./message-avatar";
-import type { BotFace } from "./message-avatar";
+import type { BotIdentity } from "./message-avatar";
 import type { QuestionnairePlacement } from "./questionnaire";
 import { SurfacedSubagentCard } from "./steps/create-subagent";
 import { StepView } from "./steps/registry";
@@ -63,7 +63,7 @@ type AssistantMessageProps = {
   /** Requests an older or initial page of steps when expanding this turn's chain. */
   onLoadTurnSteps?: (turnId: string) => void;
   /** The Bot that owns the session; its face stands beside every answer. */
-  bot?: BotFace | null;
+  bot?: BotIdentity | null;
   onFork?: (turnId: string) => void;
   /**
    * Answers a call the turn was held on. The turn is not re-run here: the caller

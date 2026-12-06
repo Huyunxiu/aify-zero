@@ -14,6 +14,7 @@ import {
 
 import type { SubagentSettlement } from "../extensions/capabilities";
 import type { NoticeRequest } from "../inbox/notice-writer";
+import { describeSubagentRole } from "./delegation";
 
 /** The longest report a notice carries before it says it was cut. */
 const REPORT_BUDGET = 4000;
@@ -33,10 +34,7 @@ export function composeSubagentNotice(settlement: SubagentSettlement): string {
   // A Delegated Bot is named as one: the parent must know whether a built-in
   // role or a specialist Bot answered, because the two are followed up the same
   // way but trusted differently.
-  const role =
-    settlement.delegateBot === undefined
-      ? settlement.subagentType
-      : `delegated Bot ${settlement.delegateBot.name}`;
+  const role = describeSubagentRole(settlement);
   const head = `subagent ${settlement.name} (${role}) settled: ${settlement.status}`;
   const report = settlement.report.trim();
   const dropped = droppedLine(settlement.dropped);

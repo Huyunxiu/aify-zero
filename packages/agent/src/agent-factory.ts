@@ -147,13 +147,12 @@ export interface SessionHostConfig {
    * it injects this. Without it an MCP Tool falls to unknown, and the policy has no opinion.
    */
   resolveApprovalClass?: ApprovalClassResolver;
-  /** The base system prompt; omitted means the main agent's identity. */
-  instructions?: string;
   /**
    * The Bot's own instructions, when it has custom ones.
    *
-   * A built-in Subagent that this session starts reads them after its own
-   * instructions, so the helper follows the rules of the Bot that started it.
+   * It is the base system prompt of a main session, and a built-in Subagent that
+   * this session starts reads it after its own instructions, so the helper
+   * follows the rules of the Bot that started it.
    */
   botInstructions?: string;
   /**
@@ -181,6 +180,13 @@ export interface SessionAgentOptions extends SessionHostConfig {
   sessionId: string;
   /** Defaults to `main`; Subagents go through `createSubagent` instead. */
   name?: string;
+  /**
+   * A base prompt that replaces the Bot's instructions.
+   *
+   * Only a caller that assembles a session outside a Bot uses it; the host
+   * passes the Bot's own instructions through `botInstructions` instead.
+   */
+  instructions?: string;
   /** Defaults to `main`. See {@link SessionAgentRole}. */
   role?: SessionAgentRole;
   store: AgentStore;

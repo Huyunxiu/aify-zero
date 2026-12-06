@@ -2,6 +2,7 @@ import type {
   AgentAssistantPart,
   AgentToolSet,
   AgentTurn,
+  SubagentDelegateBot,
 } from "@workspace/agent-client";
 
 /** The one call that starts a subagent, as the protocol spells it. */
@@ -29,8 +30,7 @@ export const subagentSessionIdOf = (
 /** The custom Bot that a `create-subagent` call started, when it started one. */
 export const delegateBotOf = (
   part: SubagentCallPart
-): { id: string; name: string; avatarPath: string | null } | undefined =>
-  part.output?.metadata?.delegateBot;
+): SubagentDelegateBot | undefined => part.output?.metadata?.delegateBot;
 
 /**
  * Names the subagent that the `create-subagent` call which started it wrote.
@@ -52,7 +52,7 @@ export function findSubagentIdentity(
   subagentSessionId: string
 ): {
   title?: string;
-  delegateBot?: { id: string; name: string; avatarPath: string | null };
+  delegateBot?: SubagentDelegateBot;
 } {
   for (const turn of turns) {
     if (turn.type !== "assistant") {
@@ -79,19 +79,4 @@ export function findSubagentIdentity(
   }
 
   return {};
-}
-
-/**
- * Finds the description that the `create-subagent` call which started this
- * subagent wrote.
- *
- * @param turns - The turns of the parent session, in order.
- * @param subagentSessionId - The session id of the subagent.
- * @returns The description; undefined when no call in this record started it.
- */
-export function findSubagentTitle(
-  turns: readonly AgentTurn<AgentToolSet>[],
-  subagentSessionId: string
-): string | undefined {
-  return findSubagentIdentity(turns, subagentSessionId).title;
 }

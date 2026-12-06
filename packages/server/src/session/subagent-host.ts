@@ -37,7 +37,7 @@ import {
   modelContextWindows,
 } from "./model-targets";
 
-/** The adapter names the registry knows, from the most to the least isolated. */
+/** The adapter names the registry knows, ranked by how much they isolate. */
 const ADAPTER_RANK = {
   host: 0,
   isolated: 1,
@@ -209,7 +209,7 @@ export function createSubagentHostResolver(deps: SubagentHostResolverDeps) {
         effectiveMcpServerIds
       ),
       ...(target.instructions?.trim()
-        ? { instructions: target.instructions }
+        ? { botInstructions: target.instructions }
         : {}),
       extensions: [
         new McpExtension({

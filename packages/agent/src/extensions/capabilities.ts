@@ -2,6 +2,7 @@ import type {
   AgentStreamEvent,
   AgentTurn,
   ApprovalPolicy,
+  SubagentDelegateBot,
 } from "@workspace/agent-client";
 import type { Sandbox } from "@workspace/sandbox";
 
@@ -64,7 +65,7 @@ export interface SubagentSummary {
   readonly name: string;
   readonly sessionId: string;
   /** The custom Bot that ran it, when it ran as a Delegated Bot. */
-  readonly delegateBot?: { readonly id: string; readonly name: string };
+  readonly delegateBot?: SubagentDelegateBot;
   /**
    * What kind of thing the name reaches.
    *
@@ -138,7 +139,7 @@ export interface SubagentSettlement {
   readonly name: string;
   readonly subagentType: string;
   /** The custom Bot that ran it; a built-in Subagent leaves it out. */
-  readonly delegateBot?: { id: string; name: string };
+  readonly delegateBot?: Pick<SubagentDelegateBot, "id" | "name">;
   readonly status: string;
   readonly report: string;
   /** Items the run never read; they were thrown away with it. Zero means none. */

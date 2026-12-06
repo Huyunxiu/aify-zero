@@ -4,6 +4,11 @@ import { DEFAULT_BOT_DELEGATION_CONFIG } from "@workspace/agent-client";
 
 import type { NormalizedBot } from "./bot.service";
 
+/** A policy that delegates to nothing: the default of every Bot. */
+export function noneDelegation(): BotDelegationConfig {
+  return { ...DEFAULT_BOT_DELEGATION_CONFIG, botIds: [] };
+}
+
 /**
  * The Bot Delegation policy to store: no Bot may name itself.
  *
@@ -16,7 +21,7 @@ export function normalizeDelegation(
   botId: string
 ): BotDelegationConfig {
   if (input === undefined) {
-    return { ...DEFAULT_BOT_DELEGATION_CONFIG, botIds: [] };
+    return noneDelegation();
   }
 
   return {

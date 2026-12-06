@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { AgentContext } from "../agent-context";
 import type { Subagents } from "../extensions/capabilities";
 import type { SubagentDefinition } from "../subagent/definitions";
+import { describeSubagentRole } from "../subagent/delegation";
 import type { DelegatableBot } from "../subagent/delegation";
 import {
   SubagentLimitReachedError,
@@ -78,30 +79,38 @@ Delegatable Bots, by bot_id: ${botIds}.`
 - The subagent's intermediate steps stay out of this conversation; only its final report comes back.
 - A built-in subagent reads the same project instructions and skills that this session has.`;
 
-  const inputSchema = z.object({
-    subagent_type: z
-      .string()
-      .optional()
-      .describe(`Which built-in subagent to run. One of: ${names}.`),
-    bot_id: z
-      .string()
-      .optional()
-      .describe(
-        delegatableBots.length === 0
-          ? "Not available: no Bot is delegated to this one."
-          : `The custom Bot to run. One of: ${botIds}.`
-      ),
-    description: z
-      .string()
-      .describe(
-        "A short (5-10 words) description of the task, shown to the user."
-      ),
-    prompt: z
-      .string()
-      .describe(
-        "The task for the subagent to carry out, written as a self-contained brief."
-      ),
-  });
+  const inputSchema = z
+    .object({
+      subagent_type: z
+        .string()
+        .optional()
+        .describe(`Which built-in subagent to run. One of: ${names}.`),
+      bot_id: z
+        .string()
+        .optional()
+        .describe(
+          delegatableBots.length === 0
+            ? "Not available: no Bot is delegated to this one."
+            : `The custom Bot to run. One of: ${botIds}.`
+        ),
+      description: z
+        .string()
+        .describe(
+          "A short (5-10 words) description of the task, shown to the user."
+        ),
+      prompt: z
+        .string()
+        .describe(
+          "The task for the subagent to carry out, written as a self-contained brief."
+        ),
+    })
+    // The two parameters start different things. A Bot named `plan` must never
+    // be reachable through the parameter that names the built-in `plan`.
+    .refine(
+      (input) =>
+        (input.subagent_type === undefined) !== (input.bot_id === undefined),
+      { message: "Pass exactly one of subagent_type and bot_id." }
+    );
 
   return tool<CreateSubagentInput, CreateSubagentOutput, AgentContext>({
     description,
@@ -110,26 +119,6 @@ Delegatable Bots, by bot_id: ${botIds}.`
       { subagent_type, bot_id: botId, description: label, prompt },
       { toolCallId }
     ) {
-      if (subagent_type !== undefined && botId !== undefined) {
-        return {
-          output:
-            "Pass either subagent_type or bot_id, not both: they start different kinds of helper.",
-          code: "error",
-          metadata: { status: "error" },
-        };
-      }
-
-      if (subagent_type === undefined && botId === undefined) {
-        return {
-          output:
-            delegatableBots.length === 0
-              ? `No subagent named. Pass one of: ${names}.`
-              : `No subagent named. Pass one of: ${names}, or a bot_id from: ${botIds}.`,
-          code: "error",
-          metadata: { status: "error" },
-        };
-      }
-
       const definition =
         subagent_type === undefined
           ? undefined
@@ -167,10 +156,10 @@ Delegatable Bots, by bot_id: ${botIds}.`
         });
 
         return {
-          output:
-            created.delegateBot === undefined
-              ? `started subagent ${created.name} (${definition?.name})`
-              : `started subagent ${created.name} (Bot ${created.delegateBot.name})`,
+          output: `started subagent ${created.name} (${describeSubagentRole({
+            subagentType: definition?.name,
+            delegateBot: created.delegateBot,
+          })})`,
           code: "ok",
           metadata: {
             status: "running",

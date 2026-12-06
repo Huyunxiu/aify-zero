@@ -41,7 +41,11 @@ async function waitForRequest(
       setTimeout(resolve, 25);
     });
   }
-  throw new Error(`the provider never received a request with "${text}"`);
+  throw new Error(
+    `the provider never received a request with "${text}"; saw: ${provider.requests
+      .map((request) => JSON.stringify(request.body ?? {}).slice(0, 120))
+      .join(" | ")}`
+  );
 }
 
 /** The JSON body of the first request that held `text`. */
@@ -182,6 +186,15 @@ describe("a delegated Bot run", () => {
       description: "Answers documentation questions",
       instructions: TARGET_RULES,
       defaultModel: SPECIALIST_MODEL,
+      // A read-heavy specialist: it needs no shell and no files of its own.
+      toolGroups: {
+        files: false,
+        shell: false,
+        web: false,
+        jobs: false,
+        timers: false,
+        subagent: false,
+      },
     });
     parentBotId = parent.id;
     targetBotId = target.id;
@@ -210,6 +223,8 @@ describe("a delegated Bot run", () => {
           when: { stream: true, bodyContains: TARGET_RULES },
           answer: "The answer is in README.md.",
         },
+        { when: { stream: true }, answer: "Delegated." },
+        { when: { stream: true }, answer: "Delegated." },
         { when: { stream: true }, answer: "Delegated." },
         { when: { stream: true }, answer: "Delegated." },
       ],
@@ -249,6 +264,13 @@ describe("a delegated Bot run", () => {
     expect(childBody.model).toBe(SPECIALIST_MODEL.modelId);
     expect(prompt).toContain("You are a subagent launched by a parent agent");
     expect(prompt).toContain(TARGET_RULES);
+  });
+
+  test("the child runs the target Bot's tool groups", () => {
+    const names = toolNames(bodyWith(runProvider, TARGET_RULES));
+
+    expect(names).not.toContain("read-file");
+    expect(names).not.toContain("bash");
   });
 
   test("the child cannot delegate or ask the user", () => {
@@ -334,6 +356,8 @@ describe("a built-in Subagent under a custom Bot", () => {
         },
         { when: { stream: true }, answer: "Found it." },
         { when: { stream: true }, answer: "Found it." },
+        { when: { stream: true }, answer: "Found it." },
+        { when: { stream: true }, answer: "Found it." },
       ],
     });
 
@@ -409,5 +433,17 @@ describe("deleting a Bot that a Delegated Bot ran", () => {
     const child = await store.getSessionById("s-delegated-child");
     expect(child?.delegateBotId).toBe(target.id);
     expect(child?.deletedAt).toBeNull();
+  });
+
+  test("deleting the parent session releases the child's sandbox", async () => {
+    const release = vi.spyOn(server.runtime.sandboxes, "release");
+
+    try {
+      await client.session.deleteSession({ sessionId: "s-owned" });
+
+      expect(release).toHaveBeenCalledWith("s-delegated-child");
+    } finally {
+      release.mockRestore();
+    }
   });
 });

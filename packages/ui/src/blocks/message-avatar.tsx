@@ -21,7 +21,7 @@ export const UserAvatar = () => (
  * The transcript draws a Bot's face, not its settings; a session read and a
  * Delegated Bot's record can both answer with this and nothing else.
  */
-export type BotFace = {
+export type BotIdentity = {
   readonly id: string;
   readonly name: string;
   readonly avatarPath: string | null;
@@ -38,7 +38,7 @@ export type BotFace = {
 export const AssistantAvatar = ({
   bot,
 }: {
-  readonly bot: BotFace | null | undefined;
+  readonly bot: BotIdentity | null | undefined;
 }) => {
   if (!bot) {
     return (

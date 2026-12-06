@@ -1,4 +1,7 @@
-import type { SessionStatus as ChildSessionStatus } from "@workspace/agent-client";
+import type {
+  SessionStatus as ChildSessionStatus,
+  SubagentDelegateBot,
+} from "@workspace/agent-client";
 import { ArrowUpRightIcon, BotIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -44,11 +47,7 @@ export type SurfacedSubagentCardProps = {
   readonly title: string;
   readonly subagentType?: string;
   /** The custom Bot that ran it; it stands in for the built-in type when present. */
-  readonly delegateBot?: {
-    id: string;
-    name: string;
-    avatarPath: string | null;
-  };
+  readonly delegateBot?: SubagentDelegateBot;
   readonly status: ChildSessionStatus;
 };
 

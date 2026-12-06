@@ -1,7 +1,7 @@
 import type { AgentToolSet, AgentTurn } from "@workspace/agent-client";
 import { describe, expect, test } from "vitest";
 
-import { findSubagentTitle } from "../src/lib/subagent-call";
+import { findSubagentIdentity } from "../src/lib/subagent-call";
 
 /**
  * A turn shaped the way the server writes one: a turn holds steps, a step holds
@@ -39,13 +39,15 @@ describe("subagent calls", () => {
   test("finds the description of the call that made the child", () => {
     const turns = [turnWithTask("Explore the parser", "child-1")];
 
-    expect(findSubagentTitle(turns, "child-1")).toBe("Explore the parser");
+    expect(findSubagentIdentity(turns, "child-1").title).toBe(
+      "Explore the parser"
+    );
   });
 
   test("a child no call in this record names has no title", () => {
     const turns = [turnWithTask("Explore the parser", "child-1")];
 
-    expect(findSubagentTitle(turns, "child-2")).toBeUndefined();
-    expect(findSubagentTitle([], "child-1")).toBeUndefined();
+    expect(findSubagentIdentity(turns, "child-2").title).toBeUndefined();
+    expect(findSubagentIdentity([], "child-1").title).toBeUndefined();
   });
 });
