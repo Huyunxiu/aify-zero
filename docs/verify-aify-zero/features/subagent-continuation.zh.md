@@ -71,19 +71,26 @@ vp exec tsx docs/verify-aify-zero/scripts/drive.ts --feature subagent-continuati
 
 驱动脚本做上面五步，并通过 API 核持久化的事实。日志逐条点名：
 
-- `subagent <孩子 id> is running while the parent run is done` —— 父会话的回合先结束，孩子
-  那行仍然写着 `running`。
-- `the session ran one turn on fake-deep` —— 会话最新的 payload 换了。
-- `the session posture is now readonly` —— 父会话的档位换了，孩子的没换。
+- `[drive] scene=<现场目录>` —— 这一趟的日志、数据库、请求体在哪。
+- `session <父会话 id>` 与 `subagent <孩子 id> is running while the parent run is done` ——
+  父会话的回合先收尾（`assistant-message` 上是 `done`），孩子那行仍然写着 `running`。
 - `queued the sentence for <孩子 id>` —— 这一行在等。
+- `the session posture is now readonly` —— 父会话的档位换了，孩子的没换。
+- `the session ran one turn on fake-deep` —— 会话最新的 payload 换了。
+- `the child holds the queued sentence as a turn of its own` —— 孩子读到了那一行。
 - `child run 1: model=fake-fast policy=edit` 与
   `child run 2: model=fake-deep policy=edit` —— 重建拿到的是父会话的模型、孩子自己的档位。
-- `the continuation read the queued sentence: The second line says: second line.` —— 第二轮读
-  的就是那一行。
+- `the continuation read the queued sentence: The second line says: second line.` —— 第二轮答
+  的就是那一句。
 - `the continuation kept the child's subagent type and prompt` —— 提示词摘要与第一轮相同，且
   带着 `You are the general-purpose subagent.`。
 - `continuation tools: <名字>` 与 `the continuation kept the child's own <n> tools` —— 声明的
   工具表就是第一轮那张：有 `read-file`，也没有 `FORBIDDEN_SUBAGENT_TOOLS` 挡住的那几个。
+
+- `the continuation used the parent's latest model (fake-deep)` 与
+  `the child kept its frozen edit policy while the session moved to readonly` —— 第二轮的两个
+  请求事实，读自 `session/listSessionTurns` 返回的那一步。无头用例改从供应商请求体里读同一
+  个模型。
 
 通过时最后一行是 `PASS subagent-continuation`。截图落在 `.e2e/verify/evidence/<时间戳>/`。
 

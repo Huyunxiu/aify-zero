@@ -38,6 +38,8 @@ type SceneState = {
   readonly token: string;
   /** Where the scene keeps the recorded request bodies this pass reads. */
   readonly dataDir: string;
+  /** The scene's own directory: its logs, its database, and its data. */
+  readonly runDir: string;
 };
 
 type DriveContext = {
@@ -288,18 +290,23 @@ type StoredPart = {
   readonly text?: string;
 };
 
-/** One stored step. Only the assistant step carries the request facts. */
+/** The facts one model call recorded: its model, its policy, and its bodies. */
+type StoredRequest = {
+  readonly model: string;
+  readonly approvalPolicy: string;
+  readonly prompt: { readonly sha256: string };
+  readonly tools: { readonly sha256: string };
+};
+
+/** One step of a stored turn. Only a model step carries the request facts. */
 type StoredStep = {
   readonly type: string;
-  readonly status?: string;
   readonly content: readonly StoredPart[];
-  readonly request: {
-    readonly model: string;
-    readonly approvalPolicy: string;
-    readonly prompt: { readonly sha256: string };
-    readonly tools: { readonly sha256: string };
-  };
+  readonly request?: StoredRequest;
 };
+
+/** A model step, whose request facts the caller may read. */
+type RequestedStep = StoredStep & { readonly request: StoredRequest };
 
 /** One stored turn of a session, in the shape the turns route returns. */
 type StoredTurn = {
@@ -320,12 +327,14 @@ const turnsOf = async (
   return (answer.json as { json?: StoredTurn[] }).json ?? [];
 };
 
-/** The settled assistant steps of one session, in order. */
-const assistantStepsOf = (turns: readonly StoredTurn[]): StoredStep[] =>
+/** The settled model steps of one session, in order. */
+const assistantStepsOf = (turns: readonly StoredTurn[]): RequestedStep[] =>
   turns
     .filter((turn) => turn.type === "assistant" && turn.status === "done")
-    .flatMap((turn) =>
-      turn.content.filter((step) => step.type === "assistant")
+    .flatMap((turn) => turn.content)
+    .filter(
+      (step): step is RequestedStep =>
+        step.type === "assistant" && step.request !== undefined
     );
 
 /**
@@ -400,6 +409,9 @@ const driveSubagentContinuation = async (
   await page.getByRole("button", { name: "Send", exact: true }).click();
 
   await expect(page.getByText(FIRST_ANSWER)).toBeVisible({ timeout: 60_000 });
+  await expect(
+    page.locator('[data-slot="assistant-message"][data-turn-status="done"]')
+  ).toHaveCount(1, { timeout: 20_000 });
   await expect(page.locator('[data-slot="surfaced-subagent"]')).toBeVisible({
     timeout: 20_000,
   });
@@ -489,7 +501,22 @@ const driveSubagentContinuation = async (
     "the subagent's continuation",
     90_000
   );
-  const [firstRun, continuation] = steps as [StoredStep, StoredStep];
+  const childTurns = await turnsOf(state, child.id);
+  const queuedTurn = childTurns.find(
+    (turn) =>
+      turn.type === "user" &&
+      turn.content.some((step) =>
+        step.content.some((part) => part.text === QUEUED_SENTENCE)
+      )
+  );
+  if (queuedTurn === undefined) {
+    throw new DriveFailedError(
+      `the child's transcript holds no turn for the queued sentence: ${QUEUED_SENTENCE}`
+    );
+  }
+  record("the child holds the queued sentence as a turn of its own");
+
+  const [firstRun, continuation] = steps as [RequestedStep, RequestedStep];
   record(
     `child run 1: model=${firstRun.request.model} policy=${firstRun.request.approvalPolicy}`
   );
@@ -626,6 +653,7 @@ const main = async (): Promise<void> => {
   mkdirSync(dir, { recursive: true });
 
   record(`[drive] feature=${feature} scenario=${state.scenario}`);
+  record(`[drive] scene=${state.runDir}`);
   record(`[drive] evidence=${dir}`);
 
   const browser = await chromium.launch();

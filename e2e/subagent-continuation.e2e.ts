@@ -1,4 +1,3 @@
-import { expect, test } from "@playwright/test";
 /**
  * A queued subagent continuation assembles from the parent's latest configuration.
  *
@@ -13,6 +12,7 @@ import { expect, test } from "@playwright/test";
  * list as the child's first run, is a continuation built from the parent's
  * latest configuration rather than from the assembly its first run held.
  */
+import { expect, test } from "@playwright/test";
 import { FORBIDDEN_SUBAGENT_TOOLS } from "@workspace/agent";
 
 import { postRpc, startStack } from "./harness";
@@ -58,6 +58,15 @@ const userTurn = (id: string, text: string) => ({
     },
   ],
 });
+
+/** One stored step. Only a model step carries the request facts. */
+type StoredStep = {
+  readonly type: string;
+  readonly request?: {
+    readonly model: string;
+    readonly approvalPolicy: string;
+  };
+};
 
 /** The tool names of one provider request body, in the order it declares them. */
 const declaredToolNamesOf = (body: unknown): string[] => {
@@ -194,6 +203,30 @@ test("a queued continuation runs on the parent's latest model and the child's ow
     expect(
       continuationTools.filter((name) => FORBIDDEN_SUBAGENT_TOOLS.has(name))
     ).toStrictEqual([]);
+
+    // The child's own step records what the run assembled. It kept the posture
+    // it froze at creation, not the readonly the session moved to.
+    const turns = await postRpc(scene, "session/listSessionTurns", {
+      sessionId: childId,
+    });
+    const storedTurns =
+      (
+        turns.json as {
+          json?: readonly { readonly content: readonly StoredStep[] }[];
+        }
+      ).json ?? [];
+    const childRequestsSeen = storedTurns
+      .flatMap((turn) => turn.content)
+      .filter(
+        (step) => step.type === "assistant" && step.request !== undefined
+      );
+    expect(childRequestsSeen.map((step) => step.request?.model)).toStrictEqual([
+      FIRST_MODEL,
+      SECOND_MODEL,
+    ]);
+    expect(
+      childRequestsSeen.map((step) => step.request?.approvalPolicy)
+    ).toStrictEqual(["edit", "edit"]);
 
     // The child settles twice, so the parent reads two notices and answers each.
     const notices = page.getByRole("note", { name: NOTICE_MARKER });

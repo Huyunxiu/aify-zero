@@ -76,21 +76,30 @@ vp exec tsx docs/verify-aify-zero/scripts/drive.ts --feature subagent-continuati
 The driver does the five steps and checks the persisted facts through the API. Its log names
 each one:
 
-- `subagent <child id> is running while the parent run is done` — the parent's turn ended
-  first, and the child's row still reads `running`.
-- `the session ran one turn on fake-deep` — the session's latest payload moved.
-- `the session posture is now readonly` — the parent's posture moved; the child's did not.
+- `[drive] scene=<run dir>` — where the logs, the database, and the request bodies of this
+  pass are.
+- `session <parent id>` and `subagent <child id> is running while the parent run is done` —
+  the parent's turn settled first, its `assistant-message` reads `done`, and the child's row
+  still reads `running`.
 - `queued the sentence for <child id>` — the row waited.
+- `the session posture is now readonly` — the parent's posture moved; the child's did not.
+- `the session ran one turn on fake-deep` — the session's latest payload moved.
+- `the child holds the queued sentence as a turn of its own` — the child read that row.
 - `child run 1: model=fake-fast policy=edit` and
   `child run 2: model=fake-deep policy=edit` — the rebuild took the parent's model and the
   child's policy.
 - `the continuation read the queued sentence: The second line says: second line.` — the
-  second run read that row.
+  second run answered it.
 - `the continuation kept the child's subagent type and prompt` — the prompt digest is the one
   the first run sent, and it carries `You are the general-purpose subagent.`
 - `continuation tools: <names>` and `the continuation kept the child's own <n> tools` — the
   declared tool list is the first run's list, it holds `read-file`, and it holds none of the
   tools `FORBIDDEN_SUBAGENT_TOOLS` bars a child from calling.
+
+- `the continuation used the parent's latest model (fake-deep)` and
+  `the child kept its frozen edit policy while the session moved to readonly` — the two
+  request facts of the second run, read from the step that `session/listSessionTurns`
+  returns. The headless case reads the same model from the provider request body instead.
 
 A pass ends with `PASS subagent-continuation`. Screenshots go to
 `.e2e/verify/evidence/<stamp>/`.
