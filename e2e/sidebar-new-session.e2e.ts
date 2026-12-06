@@ -30,6 +30,7 @@ test("Sidebar new session: an Apple browser gives the key to the page", async ({
     const kbd = row.locator("kbd");
 
     await expect(row).toBeVisible();
+    await expect(row).toHaveAttribute("data-active", "");
     await expect(kbd).toHaveText("⌘N");
     await expect(row).toHaveAttribute("aria-keyshortcuts", "Meta+N");
 
@@ -55,6 +56,7 @@ test("Sidebar new session: an Apple browser gives the key to the page", async ({
     await page.keyboard.press("Meta+n");
     await page.waitForURL(/\/sessions\/[^/?]+/u);
     expect(page.url()).not.toBe(before);
+    await expect(row).not.toHaveAttribute("data-active");
   } finally {
     await stack?.stop();
   }
@@ -76,6 +78,7 @@ test("Sidebar new session: a non-Apple browser keeps the key and shows no keycap
     });
 
     await expect(row).toBeVisible();
+    await expect(row).toHaveAttribute("data-active", "");
     await expect(row.locator("kbd")).toHaveCount(0);
     await expect(row).not.toHaveAttribute("aria-keyshortcuts");
 
@@ -89,6 +92,7 @@ test("Sidebar new session: a non-Apple browser keeps the key and shows no keycap
     await row.click();
     await page.waitForURL(/\/sessions\/[^/?]+/u);
     expect(page.url()).not.toBe(before);
+    await expect(row).not.toHaveAttribute("data-active");
   } finally {
     await stack?.stop();
   }

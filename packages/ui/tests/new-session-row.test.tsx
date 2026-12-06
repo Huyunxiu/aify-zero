@@ -4,9 +4,13 @@ import { describe, expect, test } from "vitest";
 import { NewSessionRow } from "../src/blocks/new-session-row";
 import "../src/i18n";
 
-function render(shortcutAvailable: boolean): string {
+function render(shortcutAvailable: boolean, isActive = false): string {
   return renderToStaticMarkup(
-    <NewSessionRow onCreate={() => {}} shortcutAvailable={shortcutAvailable} />
+    <NewSessionRow
+      isActive={isActive}
+      onCreate={() => {}}
+      shortcutAvailable={shortcutAvailable}
+    />
   );
 }
 
@@ -24,5 +28,16 @@ describe("new session row", () => {
     expect(html).toContain("New Session");
     expect(html).not.toContain("<kbd");
     expect(html).not.toContain("aria-keyshortcuts");
+  });
+
+  test("the new session screen marks the row active without a fill", () => {
+    const html = render(true, true);
+
+    expect(html).toContain("data-active");
+    expect(html).not.toContain("data-active:bg-sidebar-accent");
+  });
+
+  test("another screen leaves the row inactive", () => {
+    expect(render(true)).not.toContain("data-active");
   });
 });
