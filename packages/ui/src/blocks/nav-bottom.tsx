@@ -27,7 +27,10 @@ export function NavBottom() {
           <Bolt strokeWidth={1.5} />
           <span>{t("settings.title")}</span>
           {binding === null ? null : (
-            <Kbd className="ml-auto bg-neutral-0 opacity-0 shadow-2xs transition-opacity group-hover/menu-button:opacity-100">
+            <Kbd
+              aria-hidden
+              className="ml-auto bg-neutral-0 opacity-0 shadow-2xs transition-opacity group-hover/menu-button:opacity-100"
+            >
               {formatShortcut(binding, platform)}
             </Kbd>
           )}
