@@ -85,7 +85,7 @@ _Avoid_: 耗时、性能指标、latency、benchmark
 **Context Occupancy (上下文占用)**:
 The token footprint the latest prompt holds in the model's window, which is what the next
 call reads. It is not cumulative spend: a compaction can make it fall while the spend keeps
-rising.
+rising. The turn header field keeps the name `contextTokens`, which the wire contract fixes.
 _Avoid_: 上下文用量、context tokens、context usage、prompt size
 
 **Session Action (会话动作)**:

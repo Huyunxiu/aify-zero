@@ -74,7 +74,8 @@ _Avoid_：耗时、性能指标、latency、benchmark
 
 **上下文占用 (Context Occupancy)**：
 最新一条提示词在模型窗口里占的 token 足迹，也就是下一次调用要读的量。它不是累计花费：
-压缩会让它下降，而花费可能还在涨。
+压缩会让它下降，而花费可能还在涨。回合表头里这个值的字段名沿用 `contextTokens`，由 wire
+契约固定。
 _Avoid_：上下文用量、context tokens、context usage、prompt size
 
 **会话动作 (Session Action)**:
