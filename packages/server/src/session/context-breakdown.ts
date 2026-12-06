@@ -32,11 +32,13 @@ type LocatedStep = {
 };
 
 /**
- * The newest assistant step of the branch that recorded a request.
+ * The newest assistant step of the branch that reached the model.
  *
  * A compaction or title step is another job in the same turn, and an error
- * step bought no prompt. The walk skips both, and a step without a body digest
- * is not a recorded request.
+ * step bought no prompt. The walk skips both. It does not skip a step whose
+ * bodies are gone: that step is the one the occupancy describes, so the caller
+ * answers null instead of describing an older prompt that no longer fills the
+ * window.
  * @param turns - the active branch, oldest first.
  * @returns the step, or undefined when the branch holds none.
  */
@@ -57,8 +59,7 @@ function latestRequestedStep(
       if (
         step === undefined ||
         step.type !== "assistant" ||
-        step.status === "error" ||
-        step.request.prompt.sha256.length === 0
+        step.status === "error"
       ) {
         continue;
       }

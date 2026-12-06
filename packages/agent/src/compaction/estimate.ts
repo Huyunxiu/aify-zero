@@ -140,6 +140,16 @@ function estimateToolOutputTokens(output: ToolResultPart["output"]): number {
   return total;
 }
 
+/**
+ * The token overhead of one tool part.
+ *
+ * A call, a result, and an approval answer each carry the framing of a tool
+ * part, which the provider counts beside the payload. The Context Breakdown
+ * reuses this number, so one tool part costs the same in the compaction
+ * decision and in the list of what fills the window.
+ */
+export const TOOL_PART_OVERHEAD = 8;
+
 function estimatePartTokens(part: ContentPart): number {
   switch (part.type) {
     case "text":
@@ -150,14 +160,14 @@ function estimatePartTokens(part: ContentPart): number {
       return estimateFilePartTokens(part);
     }
     case "tool-call": {
-      return estimateTokens(part.input) + 8;
+      return estimateTokens(part.input) + TOOL_PART_OVERHEAD;
     }
     case "tool-result": {
-      return estimateToolOutputTokens(part.output) + 8;
+      return estimateToolOutputTokens(part.output) + TOOL_PART_OVERHEAD;
     }
     case "tool-approval-request":
     case "tool-approval-response": {
-      return 8;
+      return TOOL_PART_OVERHEAD;
     }
     case "custom":
     case "image":

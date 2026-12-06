@@ -20,7 +20,10 @@ import type {
 import { CONTEXT_BREAKDOWN_CATEGORY_KEYS } from "@workspace/agent-client";
 import type { ModelMessage } from "ai";
 
-import { estimateFilePartTokens } from "../compaction/estimate";
+import {
+  estimateFilePartTokens,
+  TOOL_PART_OVERHEAD,
+} from "../compaction/estimate";
 import {
   estimateBreakdownTextTokens,
   estimateBreakdownValueTokens,
@@ -85,9 +88,6 @@ function aggregateLeaves(leaves: readonly Leaf[]): Leaf[] {
 
   return [...joined.values()].filter((leaf) => leaf.tokens > 0);
 }
-
-/** The overhead of one tool part, as the compaction estimate counts it. */
-const TOOL_PART_OVERHEAD = 8;
 
 /** The id suffix of the section that lists the Available Skills. */
 const SKILLS_SECTION = /(?:^|:)skills$/u;
@@ -216,6 +216,18 @@ function partText(part: unknown): string {
   const text = (part as { text?: unknown } | null)?.text;
 
   return typeof text === "string" ? text : JSON.stringify(part);
+}
+
+/** The Messages leaf a role belongs to, when the part carries no kind. */
+function kindOfRole(role: ModelMessage["role"]): ContextBreakdownItemKind {
+  if (role === "assistant") {
+    return "assistantReplies";
+  }
+  if (role === "tool") {
+    return "toolCalls";
+  }
+
+  return "userMessages";
 }
 
 /** The content parts of one model message, as an array. */
@@ -347,15 +359,10 @@ function addMessageLeaves(
     const isCheckpoint = index === 0 && hasCompactionSummary;
 
     if (typeof message.content === "string") {
-      if (isCheckpoint) {
-        add("compactionSummary", estimateBreakdownTextTokens(message.content));
-      } else if (message.role === "user" || message.role === "system") {
-        add("userMessages", estimateBreakdownTextTokens(message.content));
-      } else if (message.role === "assistant") {
-        add("assistantReplies", estimateBreakdownTextTokens(message.content));
-      } else {
-        add("toolCalls", estimateBreakdownTextTokens(message.content));
-      }
+      add(
+        isCheckpoint ? "compactionSummary" : kindOfRole(message.role),
+        estimateBreakdownTextTokens(message.content)
+      );
       continue;
     }
 
@@ -416,25 +423,16 @@ function addMessageLeaves(
         type === "reasoning-file" ||
         type === "custom"
       ) {
-        if (isCheckpoint) {
-          add("compactionSummary", estimateBreakdownTextTokens(partText(part)));
-        } else if (message.role === "user" || message.role === "system") {
-          add("userMessages", estimateBreakdownTextTokens(partText(part)));
-        } else {
-          add("assistantReplies", estimateBreakdownTextTokens(partText(part)));
-        }
+        add(
+          isCheckpoint ? "compactionSummary" : kindOfRole(message.role),
+          estimateBreakdownTextTokens(partText(part))
+        );
         continue;
       }
 
       // A part this build does not know still occupies the prompt. It belongs
       // to the side of the conversation that owns the message.
-      if (message.role === "assistant") {
-        add("assistantReplies", estimateBreakdownValueTokens(part));
-      } else if (message.role === "user" || message.role === "system") {
-        add("userMessages", estimateBreakdownValueTokens(part));
-      } else {
-        add("toolCalls", estimateBreakdownValueTokens(part));
-      }
+      add(kindOfRole(message.role), estimateBreakdownValueTokens(part));
     }
   }
 }

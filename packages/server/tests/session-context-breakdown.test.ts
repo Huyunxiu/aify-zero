@@ -452,6 +452,65 @@ describe("the session Context Breakdown API", () => {
     expect(breakdown).toBeNull();
   });
 
+  test("a newest step without bodies answers null, not an older prompt", async () => {
+    const mixedId = "breakdown-mixed-session";
+    await server.runtime.store.saveSession({
+      id: mixedId,
+      metadata: {},
+      projectId: null,
+      title: "mixed",
+    });
+    const sessionDir = server.runtime.paths.getSessionDir(mixedId);
+    const at = Date.now();
+
+    // An older step keeps its bodies, so a walk that skips the newest step
+    // would describe a prompt that no longer fills the window.
+    const recorded = assistantStep("recorded-step", at, [
+      text("Recorded.", at),
+    ]);
+    recorded.request = seededRequest(sessionDir, {
+      prompt: "Old prompt.",
+      sections: [],
+      tools: "[]",
+    });
+    const older = assistantTurn("recorded-turn", at, [recorded], 100);
+    await server.runtime.store.saveTurn(
+      {
+        content: older,
+        createdAt: new Date(at),
+        id: older.id,
+        metadata: {},
+        parentId: null,
+        sessionId: mixedId,
+        type: "assistant",
+      },
+      { head: true }
+    );
+
+    const newest = assistantStep("newest-step", at + 1000, [
+      text("Newest.", at + 1000),
+    ]);
+    const current = assistantTurn("newest-turn", at + 1000, [newest], 120);
+    await server.runtime.store.saveTurn(
+      {
+        content: current,
+        createdAt: new Date(at + 1000),
+        id: current.id,
+        metadata: {},
+        parentId: older.id,
+        sessionId: mixedId,
+        type: "assistant",
+      },
+      { head: true }
+    );
+
+    const { breakdown } = await server.client.session.getContextBreakdown({
+      sessionId: mixedId,
+    });
+
+    expect(breakdown).toBeNull();
+  });
+
   test("a compacted history reads the new checkpoint and drops a compressed skill", async () => {
     const compactedId = "breakdown-compacted-session";
     await server.runtime.store.saveSession({
@@ -554,6 +613,8 @@ describe("the session Context Breakdown API", () => {
     });
 
     expectExactSums(breakdown);
+    // The occupancy follows the compaction record, not the compressed steps.
+    expect(breakdown?.totalTokens).toBe(60);
     expect(
       itemsOf(breakdown, "messages").find(
         (item) => item.kind === "compactionSummary"
