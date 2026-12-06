@@ -181,6 +181,19 @@ export class SQLiteStore
     return await this.#branch.getBranchTurns(sessionId, options);
   }
 
+  /**
+   * The session that owns one turn of the branch.
+   *
+   * A Fork keeps no turns of its own, so a reader that needs the turn's bodies
+   * asks this before it derives a path.
+   */
+  async findTurnOwnerSessionId(
+    sessionId: string,
+    turnId: string
+  ): Promise<string | null> {
+    return await this.#branch.findTurnOwnerSessionId(sessionId, turnId);
+  }
+
   async listTurnSteps(input: {
     sessionId: string;
     turnId: string;

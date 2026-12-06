@@ -114,6 +114,12 @@ The token footprint the next prompt reads. The word is defined in
 Window" names the limit, not the occupancy.
 _Avoid_: Context usage, token count, context size
 
+**Context Breakdown**:
+The parts of the Context Occupancy in the Composer Popover: five categories, each with a share
+of the window and its details on demand. The word is defined in `packages/agent/GLOSSARY.md`;
+the Popover lists the parts and draws them as a segmented bar.
+_Avoid_: Context usage detail, token chart, context composition
+
 **Draft**:
 What the reader has written in the composer and has not sent: the text, the editor document, and
 the attachments. The composer holds it, and a send takes it away.

@@ -78,6 +78,12 @@ _Avoid_：耗时、性能指标、latency、benchmark
 契约固定。
 _Avoid_：上下文用量、context tokens、context usage、prompt size
 
+**上下文构成 (Context Breakdown)**：
+填满上下文占用的几个部分：系统提示、上下文文件、技能、工具、消息。每一部分都是估算值，
+再按比例归约到权威总数，所以各部分加起来等于占用，不是另一个计数。每次读都重新派生，
+不落盘。
+_Avoid_：上下文用量明细、token 构成、上下文组成
+
 **会话动作 (Session Action)**:
 人的一次介入，用 `kind` 记成一条事实：改设置、答审批、插话、停止。值没变也写。
 _Avoid_: 操作、点击、用户事件

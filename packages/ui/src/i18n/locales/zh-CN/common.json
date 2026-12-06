@@ -269,7 +269,42 @@
       "label": "上下文窗口占用",
       "title": "上下文窗口",
       "compact": "压缩",
-      "used": "{{used}} / {{limit}}"
+      "used": "{{used}} / {{limit}}",
+      "breakdown": {
+        "estimated": "估算值",
+        "turn": "第 {{number}} 回合",
+        "categories": {
+          "systemPrompt": "系统提示",
+          "contextFiles": "上下文文件",
+          "skills": "技能",
+          "tools": "工具",
+          "messages": "消息"
+        },
+        "kinds": {
+          "baseInstructions": "基础指令",
+          "instructionsSection": "指令段",
+          "contextFile": "上下文文件",
+          "skillsIndex": "可用技能",
+          "loadedSkill": "已加载技能",
+          "builtinTools": "内置工具",
+          "mcpServer": "MCP 服务器",
+          "compactionSummary": "压缩摘要",
+          "userMessages": "用户消息",
+          "assistantReplies": "助理回复",
+          "toolCalls": "工具调用与结果",
+          "attachments": "附件与媒体"
+        },
+        "sections": {
+          "coreRules": "核心规则",
+          "environment": "环境",
+          "sessionMetadata": "会话信息",
+          "approvalPolicy": "审批策略",
+          "backgroundJobs": "后台任务",
+          "timers": "定时器",
+          "toolCatalog": "工具目录",
+          "subagentCatalogue": "子代理目录"
+        }
+      }
     },
     "session": {
       "usage": "会话用量",
@@ -292,7 +327,9 @@
       "firstOutput": "首次输出",
       "averageFirstOutput": "平均首次输出",
       "outputSpeed": "输出速度",
-      "tokensPerSecond": "{{rate}} token/秒"
+      "tokensPerSecond": "{{rate}} token/秒",
+      "outputTokens": "输出 {{tokens}}",
+      "sparkline": "近期回合的输出速度"
     }
   },
   "sessions": {

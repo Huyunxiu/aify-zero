@@ -92,10 +92,13 @@ function estimateImageTokens(base64: string | undefined): number {
  * An image is priced by its pixels. A part that names a URL, a provider reference, or
  * a head with no readable size takes the ceiling: the estimate may be too high,
  * because a request that overflows costs more than an early compaction.
+ *
+ * The Context Breakdown reuses this rule, so one image costs the same in the
+ * compaction decision and in the list of what fills the window.
  * @param part - the content part to price.
  * @returns the tokens.
  */
-function estimateFilePartTokens(part: unknown): number {
+export function estimateFilePartTokens(part: unknown): number {
   // A tool result and a user message spell a file the same way, and the SDK names
   // their part unions differently enough that neither accepts the other.
   const file = part as { mediaType?: string; data?: unknown };

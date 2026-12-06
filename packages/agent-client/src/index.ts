@@ -3,6 +3,7 @@ export * from "./asset";
 export * from "./attachment";
 export type * from "./background-activity";
 export * from "./bot";
+export * from "./context-breakdown";
 export * from "./types";
 export type * from "./transcript";
 export * from "./session-stream";

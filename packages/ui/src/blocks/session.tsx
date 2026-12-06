@@ -524,6 +524,17 @@ export function Session({
 
   const contextTokens = React.useMemo(() => contextUsedTokens(turns), [turns]);
 
+  // The breakdown is derived from the record, so it is refetched when the last
+  // turn settles rather than on every streamed part.
+  const breakdownRevision = React.useMemo(() => {
+    const last = turns.at(-1);
+    if (last === undefined) {
+      return "empty";
+    }
+
+    return `${last.id}:${last.status}:${last.content.length}`;
+  }, [turns]);
+
   // The session totals are the prefix the reader has not loaded plus every
   // loaded turn. The server states the prefix, so paging never counts a turn
   // twice and a Fork's inherited turns are already in it.
@@ -995,6 +1006,12 @@ export function Session({
                                           void handleCompact(compactModel);
                                         },
                                       })}
+                                  revisionKey={breakdownRevision}
+                                  sessionId={sessionId}
+                                  turns={turns}
+                                  unloadedTurnCount={
+                                    unloadedMetrics?.turnCount ?? 0
+                                  }
                                   usedTokens={contextTokens}
                                 />
                                 {isGenerating && (

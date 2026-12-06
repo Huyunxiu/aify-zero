@@ -3,6 +3,7 @@ export * from "./agent-context";
 export * from "./agent-factory";
 export * from "./agent-session";
 export * from "./compaction";
+export * from "./context-breakdown";
 export * from "./context-files";
 export * from "./extensions";
 export * from "./inbox";
