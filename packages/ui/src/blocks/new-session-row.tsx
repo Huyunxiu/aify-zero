@@ -27,7 +27,7 @@ export function NewSessionRow({ onCreate }: NewSessionRowProps) {
       <button
         aria-keyshortcuts={NEW_SESSION_SHORTCUT.ariaLabel}
         aria-label={t("sessions.create")}
-        className="flex h-8 w-full min-w-0 cursor-pointer items-center gap-2 overflow-hidden rounded-md p-2 text-left text-sidebar-foreground text-sm outline-hidden transition-[transform,background-color,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-sidebar-accent/60 [@media(hover:hover)_and_(pointer:fine)]:hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring active:[transform:scale(0.97)] motion-reduce:transition-[background-color,color] motion-reduce:active:transform-none group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! [&_svg]:size-4 [&_svg]:shrink-0"
+        className="group/new-session flex h-8 w-full min-w-0 cursor-pointer items-center gap-2 overflow-hidden rounded-md p-2 text-left text-sidebar-foreground text-sm outline-hidden transition-[transform,background-color,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-sidebar-accent/60 [@media(hover:hover)_and_(pointer:fine)]:hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring active:[transform:scale(0.97)] motion-reduce:transition-[background-color,color] motion-reduce:active:transform-none group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! [&_svg]:size-4 [&_svg]:shrink-0"
         onClick={onCreate}
         type="button"
       >
@@ -35,7 +35,7 @@ export function NewSessionRow({ onCreate }: NewSessionRowProps) {
         <span className="min-w-0 flex-1 truncate">{t("sessions.create")}</span>
         <kbd
           aria-hidden="true"
-          className="pointer-events-none inline-flex h-5 min-w-5 shrink-0 select-none items-center justify-center rounded-sm border border-sidebar-border bg-sidebar px-1 font-mono text-sidebar-foreground/60 text-xs leading-none group-data-[collapsible=icon]:hidden"
+          className="pointer-events-none inline-flex h-5 min-w-5 shrink-0 select-none items-center justify-center rounded-sm border border-sidebar-border bg-sidebar px-1 font-mono text-sidebar-foreground/60 text-xs leading-none opacity-0 transition-opacity duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] [@media(hover:hover)_and_(pointer:fine)]:group-hover/new-session:opacity-100 group-focus-visible/new-session:opacity-100 group-data-[collapsible=icon]:hidden"
         >
           {NEW_SESSION_SHORTCUT.label}
         </kbd>
