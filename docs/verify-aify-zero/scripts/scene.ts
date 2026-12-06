@@ -8,6 +8,7 @@
  *
  * Usage:
  *   vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario edit-then-answer
+ *   vp exec tsx docs/verify-aify-zero/scripts/scene.ts link
  *   vp exec tsx docs/verify-aify-zero/scripts/scene.ts stop
  */
 import {
@@ -99,8 +100,47 @@ const stopRecordedScene = async (): Promise<void> => {
   console.log(`[verify] stopped; logs stay in ${state.runDir}`);
 };
 
+/**
+ * Mint a fresh Sign-in Link for the recorded scene.
+ *
+ * A ticket expires after ten minutes and buys one exchange, so the link that
+ * `start` printed goes stale during a long pass. This command writes a new link
+ * into the state file.
+ */
+const refreshLink = async (): Promise<void> => {
+  const state = readState();
+
+  if (!isAlive(state.pid)) {
+    throw new Error(
+      `scene process ${state.pid} is gone; start a new scene with scene.ts --scenario <name>`
+    );
+  }
+
+  const response = await fetch(`${state.apiUrl}/api/openapi/auth/tickets`, {
+    body: JSON.stringify({ name: "verify pass" }),
+    headers: {
+      authorization: `Bearer ${state.token}`,
+      "content-type": "application/json",
+    },
+    method: "POST",
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      `the API refused to mint a link: ${response.status} ${await response.text()}`
+    );
+  }
+
+  const { url } = (await response.json()) as { url: string };
+
+  writeState({ ...state, loginUrl: url });
+  console.log(`[verify] login=${url}`);
+};
+
 if (argv[0] === "stop") {
   await stopRecordedScene();
+} else if (argv[0] === "link") {
+  await refreshLink();
 } else {
   const scenario = valueOf("scenario") ?? "edit-then-answer";
 

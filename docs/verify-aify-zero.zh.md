@@ -45,8 +45,16 @@ vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario edit-then-answer
 [verify] api=http://127.0.0.1:<端口>
 ```
 
-在浏览器打开 `login` 就登进去了。那条链接用票据换到该设备的访问令牌；票据十分钟后
-过期，只能用一次。
+在浏览器打开 `login` 就登进去了。那条链接用票据换到该设备的访问令牌；票据换一次就作废，
+十分钟后也过期，所以终端里的旧链接、`current.json` 里的旧链接通常已经花掉了。给记录里的
+现场补一条新的：
+
+```bash
+vp exec tsx docs/verify-aify-zero/scripts/scene.ts link
+```
+
+它会打印新链接，并写回 `current.json`。`drive.ts` 自己签发链接，自动验收不依赖记录里
+那一条。
 
 API 启动时打印的 `[auth] sign in:` 是同一个形状，但现场在播种时会把它花掉。那行只用来
 看服务端打印的格式；入口是 `login`。独立启动的服务器打印同样的行，没有人先花掉它。
@@ -99,6 +107,9 @@ vp exec tsx docs/verify-aify-zero/scripts/drive.ts --feature session-lifecycle
 给出正确的 `scene.ts` 命令。它用无头 Chromium 走一遍，每个状态写一张截图，并通过 API
 核对持久化的副作用。
 
+一个现场只够走一趟。驱动器自己签发登录链接，所以十分钟的票据限制不到它。失败的那趟会
+留下它建的会话，于是驱动器会拒绝这个现场并给出重启命令：停掉现场，再起一个新的。
+
 手工走：打开登录链接，照特性文件走。每个文件四节：子特性、人以什么路径到达、怎么驱动、
 坑。
 
@@ -106,23 +117,25 @@ vp exec tsx docs/verify-aify-zero/scripts/drive.ts --feature session-lifecycle
 
 两种走法共用的稳定选择器：
 
-| 位置     | 选择器                                                               |
-| -------- | -------------------------------------------------------------------- |
-| 输入框   | `getByRole("textbox", { name: "What would you like to know?" })`     |
-| 发送     | `getByRole("button", { name: "Send" })`                              |
-| 停止     | `getByRole("button", { name: "Stop" })`（只有 aria-label，没有文字） |
-| 新建会话 | `getByText("New Session", { exact: true })`                          |
-| 会话行   | `getByRole("button", { name: /<标题>/ })`                            |
-| 删除菜单 | `getByRole("menuitem", { name: "Delete" })`                          |
-| 空白态   | `getByText("Start a session", { exact: true })`                      |
-| 回合收尾 | `getByText("Finished", { exact: true })`                             |
-| 审批档位 | `getByRole("button", { name: "Edit", exact: true })`                 |
+| 位置         | 选择器                                                                          |
+| ------------ | ------------------------------------------------------------------------------- |
+| 输入框       | `getByRole("textbox", { name: "What would you like to know?" })`                |
+| 发送         | `getByRole("button", { name: "Send" })`                                         |
+| 停止         | `getByRole("button", { name: "Stop", exact: true })`（旁边还有 `Stop options`） |
+| 新建会话     | `getByText("New Session", { exact: true })`                                     |
+| 会话行       | `getByRole("button", { name: /<标题>/ })`                                       |
+| 删除菜单     | `getByRole("menuitem", { name: "Delete" })`                                     |
+| 空白态       | `getByText("Start a session", { exact: true })`                                 |
+| 回合收尾     | `[data-slot="assistant-message"][data-turn-status="done"]`                      |
+| 步骤链标题   | `getByRole("button", { name: /^Worked for / })`；只有跑过步骤的回合才有         |
+| 浮出的子代理 | `[data-slot="surfaced-subagent"]`                                               |
+| 审批档位     | `getByRole("button", { name: "Edit", exact: true })`                            |
 
 ## 取证
 
 证据放在 `.e2e/verify/evidence/<时间戳>/`：
 
-- 每个命名状态一张 PNG（`01-home.png`、`03-finished.png`、`05-deleted.png`……）；
+- 每个命名状态一张 PNG（`01-home.png`、`03-settled.png`、`05-deleted.png`……）；
 - `drive.log`：每一步、会话 id、API 核对结果；
 - `console.log`：这一趟的浏览器控制台错误和页面错误。
 

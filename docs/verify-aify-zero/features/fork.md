@@ -6,7 +6,7 @@ that turn (ADR 0049).
 
 ## Sub-features
 
-- The control is the split icon in the action row of an answer, beside `Copy`.
+- The control is the split icon in the action row of an answer, beside `Copy to clipboard`.
 - A fork writes one session row and no turn. The row names the source session and the turn it
   starts at.
 - A branch read follows the pointer into the session that owns each turn. A compaction in the
@@ -46,8 +46,9 @@ toast:
 | `TURN_NOT_FORKABLE`           | This turn cannot start a fork. Only a finished answer can.     | The answer still streams, or the turn waits in `wait_review`. The control draws as soon as the answer has text, so a press during a stream meets this. |
 | `FORK_WOULD_CUT_PENDING_WORK` | This turn cuts a background unit whose report is not here yet. | You started a subagent or a background job before the answer you pressed, and its report has not come back yet.                                        |
 
-The table quotes the sentence a person sees, from the language catalog. The error map in the
-server holds a shorter wording for the same code.
+The table quotes the sentence a person sees, from the language catalog. Three of the four
+server error-map sentences are shorter; `FORK_WOULD_CUT_PENDING_WORK` is word for word the
+same.
 
 A finished answer ends `done`, `aborted` or `error`. A turn that is `streaming` or
 `wait_review` is not a fork point.

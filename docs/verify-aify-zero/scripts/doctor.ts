@@ -125,10 +125,12 @@ const main = async (): Promise<void> => {
   const loginStatus = await status(state.loginUrl);
   if (loginStatus !== 200) {
     throw new CheckFailedError(
-      `Sign-in Link returned ${loginStatus}; the link may have expired`
+      `Sign-in Link page returned ${loginStatus}; logs: ${state.runDir}/logs/web.log`
     );
   }
-  console.log(`ok    Sign-in Link answers (${loginStatus})`);
+  console.log(
+    `ok    Sign-in Link page answers (${loginStatus}); a spent ticket answers too`
+  );
 
   try {
     mkdirSync(EVIDENCE_ROOT, { recursive: true });

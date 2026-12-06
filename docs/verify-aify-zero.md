@@ -47,7 +47,15 @@ The helper also writes `.e2e/verify/current.json` and prints four facts:
 ```
 
 Open `login` in a browser to sign in. The link exchanges its ticket for the device's Access Token;
-the ticket expires after ten minutes and works once.
+a ticket buys one exchange and expires after ten minutes, so an old link from a terminal or from
+`current.json` is usually spent. Mint a fresh one for the recorded scene:
+
+```bash
+vp exec tsx docs/verify-aify-zero/scripts/scene.ts link
+```
+
+It prints the new link and writes it into `current.json`. `drive.ts` mints its own link, so an
+automated pass never depends on the recorded one.
 
 The API prints its own link at startup as `[auth] sign in:`, and the scene spends that ticket while
 it seeds. Read the printed line as a record of the shape the server prints; `login` is the entry
@@ -85,11 +93,13 @@ It reads `.e2e/verify/current.json` and checks, in this order:
 3. `POST /api/rpc/lang` with no token answers `401` (`/health` answers anyone, because the
    shell probes an origin before it holds a token);
 4. the web origin answers `200`;
-5. the Sign-in Link answers `200`;
+5. the Sign-in Link's page answers `200`. A spent or expired ticket answers `200` too, so this
+   proves the page, not the ticket. Open a new link from `scene.ts link` when a pass runs long;
 6. `.e2e/verify/evidence/` is writable.
 
 Any failure exits non-zero with the log path. Run the doctor after every failure, before
-blaming the app: a dead scene, a stale link, or a wrong port explains most red passes.
+blaming the app: a dead scene, a spent link, or a wrong port explains most red passes. The
+doctor is read-only, so it cannot tell a live ticket from a spent one.
 
 ## Drive
 
@@ -103,6 +113,10 @@ It needs the scene that the feature names (`session-delete` for this one) and st
 exact `scene.ts` command when the scene runs another script. It drives headless Chromium,
 writes one screenshot per state, and checks the persisted side effect through the API.
 
+A scene serves one pass. The driver mints its own Sign-in Link, so the ten-minute ticket does
+not limit it. A failed pass leaves the session it made behind, and the driver then refuses the
+scene with the restart command: stop the scene and start a new one.
+
 Manual pass: open the Sign-in Link and follow the feature file. Each file holds four
 sections: sub-features, how to get there as a person, how to drive it, and gotchas.
 
@@ -110,23 +124,25 @@ Feature files live in `docs/verify-aify-zero/features/`. Start at [features/READ
 
 Stable selectors, shared by both passes:
 
-| Surface         | Selector                                                         |
-| --------------- | ---------------------------------------------------------------- |
-| Composer        | `getByRole("textbox", { name: "What would you like to know?" })` |
-| Send            | `getByRole("button", { name: "Send" })`                          |
-| Stop            | `getByRole("button", { name: "Stop" })` (aria-label, no text)    |
-| New Session     | `getByText("New Session", { exact: true })`                      |
-| Session row     | `getByRole("button", { name: /<title>/ })`                       |
-| Delete menu     | `getByRole("menuitem", { name: "Delete" })`                      |
-| Empty state     | `getByText("Start a session", { exact: true })`                  |
-| Settled turn    | `getByText("Finished", { exact: true })`                         |
-| Approval policy | `getByRole("button", { name: "Edit", exact: true })`             |
+| Surface           | Selector                                                                           |
+| ----------------- | ---------------------------------------------------------------------------------- |
+| Composer          | `getByRole("textbox", { name: "What would you like to know?" })`                   |
+| Send              | `getByRole("button", { name: "Send" })`                                            |
+| Stop              | `getByRole("button", { name: "Stop", exact: true })` (`Stop options` is beside it) |
+| New Session       | `getByText("New Session", { exact: true })`                                        |
+| Session row       | `getByRole("button", { name: /<title>/ })`                                         |
+| Delete menu       | `getByRole("menuitem", { name: "Delete" })`                                        |
+| Empty state       | `getByText("Start a session", { exact: true })`                                    |
+| Settled turn      | `[data-slot="assistant-message"][data-turn-status="done"]`                         |
+| Step-chain header | `getByRole("button", { name: /^Worked for / })`; only when the turn ran steps      |
+| Surfaced subagent | `[data-slot="surfaced-subagent"]`                                                  |
+| Approval policy   | `getByRole("button", { name: "Edit", exact: true })`                               |
 
 ## Evidence
 
 Proof goes to `.e2e/verify/evidence/<stamp>/`:
 
-- one PNG per named state (`01-home.png`, `03-finished.png`, `05-deleted.png`, ...);
+- one PNG per named state (`01-home.png`, `03-settled.png`, `05-deleted.png`, ...);
 - `drive.log`: every step, the session id, and the API check result;
 - `console.log`: the browser console errors and page errors of the pass.
 
