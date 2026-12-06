@@ -15,6 +15,7 @@ import type { AgentStore } from "../storage";
 import type { SubagentDefinition } from "../subagent/definitions";
 import type { SessionTimers } from "../timers/types";
 import type { AgentToolSet } from "../types";
+import type { ExtensionTaskScope } from "./lifecycle";
 
 /**
  * 工具构造时需要知道的环境。
@@ -211,6 +212,14 @@ export const Capabilities = {
   events: capability<EventWriter>("events"),
   /** hook 总线；扩展既能监听，也能发出自己的事件。 */
   hooks: capability<HooksManager>("hooks"),
+  /**
+   * The tracker for work an extension starts in the background.
+   *
+   * A task the scope spawns holds the assembly generation open, so the
+   * extensions and their hooks live until the task settles. It is absent only
+   * in a minimal test stub that builds an agent without a runner.
+   */
+  tasks: capability<ExtensionTaskScope>("tasks"),
   /** 当前回合的取消信号；空闲时返回 undefined。 */
   abortSignal: capability<() => AbortSignal | undefined>("abortSignal"),
   /** The Approval Policy in force, read at the moment a step or fact needs it. */

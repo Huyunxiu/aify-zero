@@ -281,6 +281,26 @@ describe("bot session integration", () => {
     expect(envOut).toBe(`xyz|${path.join(bot.homeDir, "home")}`);
   });
 
+  test("resolveSessionHost mounts no MCP, skill, or context extension for compaction", async () => {
+    const turnHost = await server.runtime.resolveSessionHost({
+      sessionId: "assembly-turn-s1",
+      model: TEST_MODEL,
+      purpose: "turn",
+    });
+    const compactionHost = await server.runtime.resolveSessionHost({
+      sessionId: "assembly-compaction-s1",
+      model: TEST_MODEL,
+      purpose: "compaction",
+    });
+
+    expect(turnHost.extensions?.map((extension) => extension.id)).toStrictEqual(
+      ["mcp", "filesystem-skills", "filesystem-context"]
+    );
+    // A summary reads the transcript; it must not open a server or scan a
+    // directory to answer.
+    expect(compactionHost.extensions).toStrictEqual([]);
+  });
+
   test("createSession allows explicitly detaching a project when the Bot has a defaultProjectId", async () => {
     const { bot } = await client.bot.create({
       name: "Project Default Bot",

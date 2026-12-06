@@ -14,6 +14,8 @@ import type {
   ToolEnvironment,
   TranscriptReader,
 } from "./extensions/capabilities";
+import type { ResourceLease, TaskTracker } from "./extensions/lifecycle";
+import { AssemblyGeneration } from "./extensions/lifecycle";
 import { ExtensionManager } from "./extensions/manager";
 import type { Extension } from "./extensions/types";
 import type { HookContext } from "./hooks-manager";
@@ -105,6 +107,14 @@ export type AgentOptions = {
    */
   gateway?: ModelGateway;
   /**
+   * The session-level tracker for background extension work.
+   *
+   * The runner owns one per session so a delete or a shutdown reaches every
+   * task of the subtree. A task spawned through this agent holds its assembly
+   * generation, and so keeps the extensions alive until it settles.
+   */
+  tasks?: TaskTracker;
+  /**
    * Whether this stream is still the one the session events channel shows.
    *
    * A run that a newer one replaced must not write to the record: its events are
@@ -165,6 +175,13 @@ export class Agent {
   #toolApprovalPattern: ToolApprovalPattern | undefined;
   /** 压缩策略与摘要器。 */
   readonly #compaction: CompactionController;
+  /**
+   * The lifetime of this assembly.
+   *
+   * The run owns the primary hold. `dispose()` retires it; the extensions go
+   * when the last subagent or extension task also releases its hold.
+   */
+  readonly #generation: AssemblyGeneration;
 
   /**
    * The route the current model call goes to: the media its model reads, and the
@@ -251,6 +268,13 @@ export class Agent {
       isCurrentRun: (streamId) => this.#isCurrentRun?.(streamId) ?? true,
     });
 
+    this.#generation = new AssemblyGeneration({
+      dispose: async () => {
+        await this.extensions.disposeAll();
+        this.#syncPromptSections();
+      },
+    });
+
     // transcript 是内核自己的状态；子会话工厂由组合根注入，子 agent 不传。
     const transcript: TranscriptReader = { turns: () => this.session.turns };
     // 后台任务可能在流关闭后才写事件，那时没有读者，写入被丢弃。
@@ -278,6 +302,13 @@ export class Agent {
 
     if (options.notices) {
       capabilities.set(Capabilities.notices.id, options.notices);
+    }
+
+    if (options.tasks) {
+      capabilities.set(
+        Capabilities.tasks.id,
+        options.tasks.bindLease(() => this.retain())
+      );
     }
 
     this.extensions = new ExtensionManager({
@@ -417,10 +448,39 @@ export class Agent {
     return disposed;
   }
 
-  /** 按注册的逆序卸载全部扩展。 */
+  /**
+   * Ends the run's hold on this assembly.
+   *
+   * The extensions dispose now only when no subagent or extension task holds
+   * the generation. A retired assembly that still has a holder stays usable,
+   * and its hooks keep answering.
+   */
   async dispose(): Promise<void> {
-    await this.extensions.disposeAll();
-    this.#syncPromptSections();
+    await this.#generation.retire();
+  }
+
+  /**
+   * Takes one hold on this assembly.
+   *
+   * The caller releases it when its work ends.
+   */
+  retain(): ResourceLease {
+    return this.#generation.retain();
+  }
+
+  /** Whether the run's primary hold is gone. */
+  get isRetired(): boolean {
+    return this.#generation.isRetired;
+  }
+
+  /** Whether the extensions are disposed. */
+  get isDisposed(): boolean {
+    return this.#generation.isDisposed;
+  }
+
+  /** Resolves when the extensions are disposed. */
+  whenDisposed(): Promise<void> {
+    return this.#generation.whenDisposed();
   }
 
   /**

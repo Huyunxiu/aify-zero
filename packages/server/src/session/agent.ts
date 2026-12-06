@@ -50,6 +50,7 @@ export function createSessionHostResolver(deps: SessionHostResolverDeps) {
     effort,
     botId,
     projectId,
+    purpose,
   }: ResolveHostInput): Promise<SessionHostConfig> => {
     const configured = await deps.settings.findConfiguredModel(model);
     if (!configured) {
@@ -115,21 +116,24 @@ export function createSessionHostResolver(deps: SessionHostResolverDeps) {
         effectiveMcpServerIds
       ),
       instructions: bot.instructions?.trim() ? bot.instructions : undefined,
-      extensions: [
-        new McpExtension({
-          id: "mcp",
-          manager: deps.mcpManager,
-          servers: effectiveMcpServers,
-        }),
-        new SkillExtension({
-          id: "filesystem-skills",
-          sources: [createBotSkillSource(dirs)],
-        }),
-        new ContextExtension({
-          id: "filesystem-context",
-          sources: [createBotContextSource(dirs)],
-        }),
-      ],
+      extensions:
+        purpose === "compaction"
+          ? []
+          : [
+              new McpExtension({
+                id: "mcp",
+                manager: deps.mcpManager,
+                servers: effectiveMcpServers,
+              }),
+              new SkillExtension({
+                id: "filesystem-skills",
+                sources: [createBotSkillSource(dirs)],
+              }),
+              new ContextExtension({
+                id: "filesystem-context",
+                sources: [createBotContextSource(dirs)],
+              }),
+            ],
     };
   };
 }

@@ -1,7 +1,11 @@
 import { AgentContext } from "../../src/agent-context.js";
 import { AgentSession } from "../../src/agent-session.js";
 import { Agent } from "../../src/agents.js";
-import type { ModelTargetResolver } from "../../src/kernel/model-gateway.js";
+import type { TaskTracker } from "../../src/extensions/lifecycle.js";
+import type {
+  ModelGateway,
+  ModelTargetResolver,
+} from "../../src/kernel/model-gateway.js";
 import type { AgentStore } from "../../src/storage/index.js";
 import { asTurns, userTurn } from "../compaction/fixtures.js";
 import { testModel, testResolveModel } from "./model-target.js";
@@ -103,6 +107,8 @@ export const makeAgent = (
     projectDir?: string;
     sessionDir?: string;
     resolveModel?: ModelTargetResolver;
+    gateway?: ModelGateway;
+    tasks?: TaskTracker;
   } = {}
 ): { agent: Agent; session: AgentSession } => {
   const session = options.session ?? new AgentSession({ turns: [] });
@@ -124,6 +130,8 @@ export const makeAgent = (
     }),
     model: testModel(),
     resolveModel: options.resolveModel ?? testResolveModel,
+    ...(options.gateway === undefined ? {} : { gateway: options.gateway }),
+    ...(options.tasks === undefined ? {} : { tasks: options.tasks }),
   });
 
   return { agent, session };

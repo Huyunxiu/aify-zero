@@ -32,6 +32,7 @@ import {
 import { MAIN_INSTRUCTIONS } from "./extensions/builtin/core-instructions";
 import type { Subagents } from "./extensions/capabilities";
 import { EnvironmentExtension } from "./extensions/environment";
+import type { TaskTracker } from "./extensions/lifecycle";
 import type { Extension } from "./extensions/types";
 import type { NoticeWriter } from "./inbox/notice-writer";
 import type { SteeringSignal } from "./inbox/steering";
@@ -77,6 +78,16 @@ export interface SessionModel {
   ref: ModelRef;
   effort?: ModelEffort;
 }
+
+/**
+ * What one assembly is for.
+ *
+ * A `turn` assembly is the full agent: tools, MCP, skills, context, and the
+ * title task. A `compaction` assembly runs one manual compaction, which needs
+ * the compaction extension and nothing else: mounting MCP would cold-start
+ * servers that the summary never calls.
+ */
+export type SessionAssemblyPurpose = "turn" | "compaction";
 
 /**
  * Host-owned environment facts for assembling one session agent.
@@ -152,6 +163,10 @@ export interface SessionAgentOptions extends SessionHostConfig {
   subagentFactory?: (agent: Agent) => Subagents;
   /** The notice writer this run may use; the runner builds it. */
   notices?: NoticeWriter;
+  /** The session-level tracker for background extension work. */
+  tasks?: TaskTracker;
+  /** What this assembly is for; defaults to a full turn. */
+  purpose?: SessionAssemblyPurpose;
   model: SessionModel;
   jobs?: JobRegistry;
   /** Timer store surface; omitted means timer tools do not register. */
@@ -185,8 +200,13 @@ export async function createSessionAgent(
   };
   const jobsEnabled = toolGroups.jobs && toolGroups.shell;
   const { subagentFactory } = options;
+  const purpose = options.purpose ?? "turn";
 
-  if (toolGroups.subagent && subagentFactory === undefined) {
+  if (
+    purpose === "turn" &&
+    toolGroups.subagent &&
+    subagentFactory === undefined
+  ) {
     throw new Error(
       "createSessionAgent needs a subagentFactory when the subagent tool group is enabled; AgentRunner supplies one, or call createSubagentFactory with an explicit SessionEventRegistry."
     );
@@ -245,6 +265,7 @@ export async function createSessionAgent(
       ? {}
       : { isCurrentRun: options.isCurrentRun }),
     ...(options.notices === undefined ? {} : { notices: options.notices }),
+    ...(options.tasks === undefined ? {} : { tasks: options.tasks }),
     ...(toolGroups.subagent && subagentFactory !== undefined
       ? { subagentFactory }
       : {}),
@@ -261,56 +282,62 @@ export async function createSessionAgent(
       })
     );
 
-    await agent.registerExtension(
-      new EnvironmentExtension({ id: "environment" })
-    );
-    // The rules come before the environment facts: how to work, then where.
-    await agent.registerExtension(
-      new CoreInstructionsExtension({ id: "core-instructions" })
-    );
-    await agent.registerExtension(
-      new ApprovalPolicyExtension({ id: "approval", policy: approvalPolicy })
-    );
-    await agent.registerExtension(
-      new CompactionExtension({ id: "compaction" })
-    );
-    await agent.registerExtension(new TitleExtension({ id: "title" }));
-    if (toolGroups.files) {
-      await agent.registerExtension(new FileToolsExtension());
-    }
-    if (toolGroups.shell) {
-      await agent.registerExtension(new ShellToolsExtension());
-    }
-    if (toolGroups.web) {
-      await agent.registerExtension(new WebToolsExtension());
-    }
-    if (jobsEnabled) {
+    if (purpose === "compaction") {
       await agent.registerExtension(
-        new JobsToolsExtension({
-          id: "jobs-tools",
-          ...(options.jobTools === undefined
-            ? {}
-            : { toolOptions: options.jobTools }),
+        new CompactionExtension({ id: "compaction" })
+      );
+    } else {
+      await agent.registerExtension(
+        new EnvironmentExtension({ id: "environment" })
+      );
+      // The rules come before the environment facts: how to work, then where.
+      await agent.registerExtension(
+        new CoreInstructionsExtension({ id: "core-instructions" })
+      );
+      await agent.registerExtension(
+        new ApprovalPolicyExtension({ id: "approval", policy: approvalPolicy })
+      );
+      await agent.registerExtension(
+        new CompactionExtension({ id: "compaction" })
+      );
+      await agent.registerExtension(new TitleExtension({ id: "title" }));
+      if (toolGroups.files) {
+        await agent.registerExtension(new FileToolsExtension());
+      }
+      if (toolGroups.shell) {
+        await agent.registerExtension(new ShellToolsExtension());
+      }
+      if (toolGroups.web) {
+        await agent.registerExtension(new WebToolsExtension());
+      }
+      if (jobsEnabled) {
+        await agent.registerExtension(
+          new JobsToolsExtension({
+            id: "jobs-tools",
+            ...(options.jobTools === undefined
+              ? {}
+              : { toolOptions: options.jobTools }),
+          })
+        );
+      }
+      if (toolGroups.timers) {
+        await agent.registerExtension(
+          new TimersToolsExtension({ id: "timers-tools" })
+        );
+      }
+      await agent.registerExtension(new QuestionnaireExtension());
+      if (toolGroups.subagent) {
+        await agent.registerExtension(new SubagentExtension());
+      }
+      // Host extensions (MCP and others) register after this call, so
+      // `entries` must read the live tool set, not a snapshot taken here.
+      await agent.registerExtension(
+        new ToolCatalogExtension({
+          id: "tool-catalog",
+          entries: () => catalogEntries(agent.tools, agent.toolExposure),
         })
       );
     }
-    if (toolGroups.timers) {
-      await agent.registerExtension(
-        new TimersToolsExtension({ id: "timers-tools" })
-      );
-    }
-    await agent.registerExtension(new QuestionnaireExtension());
-    if (toolGroups.subagent) {
-      await agent.registerExtension(new SubagentExtension());
-    }
-    // 宿主扩展（MCP 等）在这一句之后注册，所以 `entries` 读的必须是活的工具集，
-    // 而不是此刻的条目快照。
-    await agent.registerExtension(
-      new ToolCatalogExtension({
-        id: "tool-catalog",
-        entries: () => catalogEntries(agent.tools, agent.toolExposure),
-      })
-    );
 
     for (const extension of options.extensions ?? []) {
       await agent.registerExtension(extension);

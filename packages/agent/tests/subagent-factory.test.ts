@@ -8,6 +8,7 @@ import { unrecordedRequestOf } from "@workspace/agent-client";
 import { describe, expect, test, vi } from "vitest";
 
 import type { Agent } from "../src/agents.js";
+import { AssemblyGeneration } from "../src/extensions/lifecycle.js";
 import { AgentInbox } from "../src/inbox/agent-inbox.js";
 import type { NoticeWriter } from "../src/inbox/notice-writer.js";
 import { SessionEventRegistry } from "../src/session-events.js";
@@ -18,6 +19,7 @@ import type {
   SessionWrite,
 } from "../src/storage/types.js";
 import type * as CreateModule from "../src/subagent/create.js";
+import type { SubagentHost } from "../src/subagent/create.js";
 import { SUBAGENT_DEFINITIONS } from "../src/subagent/definitions.js";
 import {
   createSubagentFactory,
@@ -98,7 +100,7 @@ function fakeChild(sessionId: string): FakeChild {
   let settle: ((status: SessionEndStatus) => Promise<void>) | undefined;
   let close: (() => void) | undefined;
 
-  const state = { finishOnAbort: false };
+  const state = { finishOnAbort: false, aborted: false };
 
   return {
     sessionId,
@@ -113,6 +115,7 @@ function fakeChild(sessionId: string): FakeChild {
       state.finishOnAbort = next;
     },
     abort: () => {
+      state.aborted = true;
       if (state.finishOnAbort) {
         void settle?.("canceled");
       }
@@ -143,6 +146,10 @@ function fakeChild(sessionId: string): FakeChild {
         await input.onFinish(status);
         close?.();
       };
+      // An abort that arrived before the stream existed still stops this run.
+      if (state.aborted) {
+        void settle("canceled");
+      }
 
       return Promise.resolve(body);
     },
@@ -156,13 +163,13 @@ const asStore = (store: FakeStore): AgentStore =>
   store as unknown as AgentStore;
 
 /** A parent agent with only the fields the supervisor reads; the child is faked. */
-const parentAgent = (): Agent =>
+const parentAgent = (generation?: AssemblyGeneration): Agent =>
   ({
     sessionId: "parent-1",
-    context: { model: testModel() },
+    context: { model: testModel(), instructionsSections: [] },
     tools: {},
-    toolExposure: {},
-    toolRoute: {},
+    toolExposure: new Map(),
+    toolRoute: new Map(),
     resolveModel: () => {
       throw new Error("the child build is faked; the resolver is not reached");
     },
@@ -171,6 +178,7 @@ const parentAgent = (): Agent =>
     extensions: {
       capability: () => {},
     },
+    ...(generation === undefined ? {} : { retain: () => generation.retain() }),
   }) as unknown as Agent;
 
 /**
@@ -1084,5 +1092,247 @@ describe("a child stopped with its parent", () => {
 
     await first.finish("canceled");
     expect(notices.written).toStrictEqual([]);
+  });
+});
+
+/** A fixture where the parent assembly is real enough to count holds. */
+const heldFixture = (
+  resolveContinuationHost?: (input: {
+    parentSessionId: string;
+    childSessionId: string;
+  }) => Promise<
+    { host: SubagentHost; release: () => Promise<void> } | undefined
+  >
+) => {
+  active = new FakeStore();
+  registry = newRegistry();
+  children.made.length = 0;
+  notices.written.length = 0;
+
+  const dispose = vi.fn<() => Promise<void>>(() => Promise.resolve());
+  const generation = new AssemblyGeneration({ dispose });
+  const supervisor = new SubagentSupervisor({
+    store: asStore(active),
+    registry,
+    notices: noticeWriter(),
+    limit: 4,
+    timeoutMs: 0,
+    now: () => 1000,
+    ...(resolveContinuationHost === undefined
+      ? {}
+      : { resolveContinuationHost }),
+  });
+
+  return {
+    dispose,
+    generation,
+    store: active,
+    supervisor,
+    subagents: supervisor.forParent(parentAgent(generation)),
+  };
+};
+
+describe("the assembly a child holds", () => {
+  test("lives until the last child settles, then disposes", async () => {
+    const { dispose, generation, subagents } = heldFixture();
+    await start(subagents);
+
+    expect(generation.refs).toBe(2);
+
+    // The parent run ends while the child still works.
+    await generation.retire();
+    expect(generation.isDisposed).toBeFalsy();
+    expect(dispose).not.toHaveBeenCalled();
+
+    await children.made[0]?.finish("done");
+
+    expect(generation.isDisposed).toBeTruthy();
+    expect(dispose).toHaveBeenCalledOnce();
+  });
+
+  test("a queued continuation takes its hold before the previous run releases", async () => {
+    const { dispose, generation, subagents } = heldFixture();
+    await start(subagents);
+    await subagents.handoff({
+      name: "AGENT-1",
+      text: "Also check the parser.",
+      dedupeKey: "call-2",
+    });
+
+    await generation.retire();
+    await children.made[0]?.finish("done");
+
+    // The next run holds the same generation, so the extensions of the parent
+    // are still there for it.
+    expect(children.made).toHaveLength(2);
+    expect(generation.isDisposed).toBeFalsy();
+    expect(dispose).not.toHaveBeenCalled();
+
+    await children.made[1]?.finish("done");
+
+    expect(generation.isDisposed).toBeTruthy();
+    expect(dispose).toHaveBeenCalledOnce();
+  });
+
+  test("a resolver supplies a fresh host and releases it after the run", async () => {
+    const release = vi.fn<() => Promise<void>>(() => Promise.resolve());
+    const resolve = vi.fn<
+      (input: {
+        parentSessionId: string;
+        childSessionId: string;
+      }) => Promise<{ host: SubagentHost; release: () => Promise<void> }>
+    >(() =>
+      Promise.resolve({
+        host: {} as SubagentHost,
+        release,
+      })
+    );
+    const { subagents } = heldFixture(resolve);
+    await start(subagents);
+    await subagents.handoff({
+      name: "AGENT-1",
+      text: "Also check the parser.",
+      dedupeKey: "call-2",
+    });
+
+    await children.made[0]?.finish("done");
+
+    expect(resolve).toHaveBeenCalledWith({
+      parentSessionId: "parent-1",
+      childSessionId: children.made[0]?.sessionId,
+    });
+    expect(release).not.toHaveBeenCalled();
+
+    await children.made[1]?.finish("done");
+    expect(release).toHaveBeenCalledOnce();
+  });
+
+  test("skips a continuation whose parent session is gone", async () => {
+    const { dispose, generation, subagents } = heldFixture(async () => {});
+    await start(subagents);
+    await subagents.handoff({
+      name: "AGENT-1",
+      text: "Also check the parser.",
+      dedupeKey: "call-2",
+    });
+
+    await generation.retire();
+    await children.made[0]?.finish("done");
+
+    expect(children.made).toHaveLength(1);
+    expect(generation.isDisposed).toBeTruthy();
+    expect(dispose).toHaveBeenCalledOnce();
+  });
+
+  test("releases the hold when the run fails to start", async () => {
+    const failing = new (class extends FakeStore {
+      override startRun() {
+        return Promise.reject(new Error("the store is closed"));
+      }
+    })();
+    active = failing;
+    registry = newRegistry();
+    children.made.length = 0;
+
+    const dispose = vi.fn<() => Promise<void>>(() => Promise.resolve());
+    const generation = new AssemblyGeneration({ dispose });
+    const supervisor = new SubagentSupervisor({
+      store: asStore(failing),
+      registry,
+      notices: noticeWriter(),
+      limit: 4,
+      timeoutMs: 0,
+    });
+    const subagents = supervisor.forParent(parentAgent(generation));
+
+    await expect(start(subagents)).rejects.toThrow("the store is closed");
+    await generation.retire();
+
+    expect(generation.isDisposed).toBeTruthy();
+    expect(dispose).toHaveBeenCalledOnce();
+  });
+});
+
+/** A promise and its resolver, so a test decides when a store call returns. */
+const gate = () => {
+  let open!: () => void;
+  const promise = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { open, promise };
+};
+
+describe("stopping every child", () => {
+  test("stops a child whose stream is still starting", async () => {
+    const store = new FakeStore();
+    active = store;
+    registry = newRegistry();
+    children.made.length = 0;
+
+    // Hold `startRun`, so the child has a lease entry but no registry handle.
+    const started = gate();
+    const originalStart = store.startRun.bind(store);
+    store.startRun = async () => {
+      await started.promise;
+      await originalStart();
+    };
+
+    const supervisor = supervisorOver(store);
+    const subagents = supervisor.forParent(parentAgent());
+    const created = start(subagents);
+    await vi.waitFor(() => expect(children.made).toHaveLength(1));
+    const child = children.made[0]!;
+    child.finishOnAbort = true;
+
+    const stopping = supervisor.stopAll();
+    started.open();
+
+    await created;
+    await stopping;
+
+    expect(store.sessions.get(child.sessionId)?.status).toBe("canceled");
+  });
+
+  test("does not open a continuation after a done child", async () => {
+    const { store, supervisor, subagents } = fixture();
+    await start(subagents);
+    await subagents.handoff({
+      name: "AGENT-1",
+      text: "Also check the parser.",
+      dedupeKey: "call-2",
+    });
+
+    // The child ends well while the shutdown drains, so a continuation would
+    // normally open here.
+    const stopping = supervisor.stopAll();
+    await children.made[0]?.finish("done");
+    await stopping;
+
+    expect(children.made).toHaveLength(1);
+    // The words stay for a later process; no run read them.
+    expect(store.items).toHaveLength(1);
+  });
+
+  test("aborts and awaits the runs of every parent", async () => {
+    const { store, supervisor, subagents } = fixture();
+    await start(subagents);
+    await subagents.create({
+      definition,
+      prompt: "Second task.",
+      description: "Second task",
+      toolCallId: "call-2",
+    });
+
+    const first = children.made[0]!;
+    const second = children.made[1]!;
+    first.finishOnAbort = true;
+    second.finishOnAbort = true;
+
+    await supervisor.stopAll();
+
+    expect(store.sessions.get(first.sessionId)?.activeStreamId).toBeNull();
+    expect(store.sessions.get(second.sessionId)?.activeStreamId).toBeNull();
+    expect(store.sessions.get(first.sessionId)?.status).toBe("canceled");
+    expect(store.sessions.get(second.sessionId)?.status).toBe("canceled");
   });
 });

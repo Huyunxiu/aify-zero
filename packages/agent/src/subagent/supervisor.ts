@@ -9,7 +9,6 @@ import { logger } from "@workspace/shared/logger";
 
 import { AgentSession } from "../agent-session";
 import type { Agent } from "../agents";
-import { Capabilities } from "../extensions/capabilities";
 import type {
   SubagentCreateRequest,
   SubagentCreated,
@@ -19,6 +18,7 @@ import type {
   SubagentSummary,
   Subagents,
 } from "../extensions/capabilities";
+import { retainAgentLease } from "../extensions/lifecycle";
 import { resolveDeliverAt } from "../inbox/delivery";
 import type { NoticeWriter } from "../inbox/notice-writer";
 import type { RunHandle, SessionEventRegistry } from "../session-events";
@@ -30,6 +30,7 @@ import {
   buildSubagent,
   readSubagentResult,
   resolveSubagentSession,
+  subagentHostOf,
   subagentTypeOf,
 } from "./create";
 import type { SubagentHost } from "./create";
@@ -52,7 +53,26 @@ export interface SubagentSupervisorOptions {
   now?: () => number;
   /** Warning sink; defaults to the shared logger. */
   warn?: (message: string, error?: unknown) => void;
+  /**
+   * Resolves a fresh host for a queued continuation.
+   *
+   * A child can settle after the run that started it ended. The runner then
+   * assembles the parent session again from its latest configuration, keeps one
+   * hold on that assembly, and hands the child the host plus the release. When
+   * the resolver is absent, the supervisor keeps its own hold on the still-live
+   * parent generation instead.
+   */
+  resolveContinuationHost?: (input: {
+    parentSessionId: string;
+    childSessionId: string;
+  }) => Promise<ContinuationHost | undefined>;
 }
+
+/** A host a continuation run uses, and the hold that keeps it alive. */
+export type ContinuationHost = {
+  readonly host: SubagentHost;
+  readonly release: () => Promise<void>;
+};
 
 const DEFAULT_LIMIT = 8;
 const DEFAULT_TIMEOUT_MS = 60 * 60 * 1000;
@@ -109,9 +129,40 @@ export class SubagentSupervisor {
   readonly #timeoutMs: number;
   readonly #now: () => number;
   readonly #warn: (message: string, error?: unknown) => void;
+  readonly #resolveContinuationHost:
+    | SubagentSupervisorOptions["resolveContinuationHost"]
+    | undefined;
 
   /** When each live child run started, so `list-agents` can report its age. */
   readonly #started = new Map<string, number>();
+
+  /**
+   * Child runs in flight, with the hold each one keeps on its host assembly.
+   *
+   * The hold lives from the start of a run to its settlement, so the parent
+   * assembly stays alive for a child that outlives the parent run.
+   */
+  readonly #active = new Map<
+    string,
+    {
+      parentSessionId: string;
+      release: () => Promise<void>;
+      /** Stops the run, including a run whose stream is still starting. */
+      abort: () => void;
+      /** Resolves when the run, or the start that failed, is over. */
+      settled: Promise<void>;
+      resolveSettled: () => void;
+    }
+  >();
+
+  /**
+   * Whether the supervisor is draining for a shutdown.
+   *
+   * A child that settles while it drains must not open its next turn: nothing
+   * would wait for that run, and it would write after the caller closes its
+   * store.
+   */
+  #stopping = false;
 
   /**
    * The one decision at a time about a session's subagents, per parent session.
@@ -138,6 +189,7 @@ export class SubagentSupervisor {
     this.#limit = options.limit ?? DEFAULT_LIMIT;
     this.#timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.#now = options.now ?? Date.now;
+    this.#resolveContinuationHost = options.resolveContinuationHost;
     this.#warn =
       options.warn ??
       ((message, error) => {
@@ -464,6 +516,27 @@ export class SubagentSupervisor {
   }
 
   /**
+   * Stop every live child run of every parent, and wait for each to settle.
+   *
+   * The runner calls this during shutdown: a child outlives its parent run, so
+   * draining the main loops alone would leave it writing rows after the process
+   * closes its store.
+   */
+  async stopAll(): Promise<void> {
+    this.#stopping = true;
+
+    // A child can appear while this drains: one settles and would open its next
+    // turn. `#stopping` refuses that turn, so the loop ends.
+    while (this.#active.size > 0) {
+      const entries = [...this.#active.values()];
+      for (const entry of entries) {
+        entry.abort();
+      }
+      await Promise.all(entries.map((entry) => entry.settled));
+    }
+  }
+
+  /**
    * Announce the subagent runs a previous process left behind.
    *
    * Must run after stale notices from the prior process are dropped, so the
@@ -518,23 +591,6 @@ export class SubagentSupervisor {
       });
     }
   }
-
-  // Read the parent's approval pattern at child start time because the
-  // composition root registers it after `Agent` constructs `subagents`.
-  #hostOf(agent: Agent): SubagentHost {
-    return {
-      context: agent.context,
-      tools: agent.tools,
-      toolExposure: agent.toolExposure,
-      toolRoute: agent.toolRoute,
-      resolveModel: agent.resolveModel,
-      sessionId: agent.sessionId,
-      toolApprovalPattern: agent.toolApprovalPattern,
-      compaction: agent.extensions.capability(Capabilities.compaction),
-      approvalPolicy: agent.approvalPolicy,
-    };
-  }
-
   async #childrenOf(parentSessionId: string): Promise<SessionRecord[]> {
     const rows = await this.#store.listChildSessions(parentSessionId);
     return rows.filter((child) => child.kind === "subagent");
@@ -619,89 +675,143 @@ export class SubagentSupervisor {
     const parentSessionId = parentAgent.sessionId;
     const { report } = readSubagentResult(childAgent.session.turns);
     const settled = settledStatus(status, report) as SessionEndStatus;
+    const held = this.#active.get(child.sessionId);
 
-    // Settling and deciding who reads what next are one locked step so a
-    // concurrent delegation does not count an evicted slot before the next
-    // turn opens.
-    await this.#withLock(parentSessionId, async () => {
-      try {
-        const run = this.#registry.run(child.sessionId);
-        if (run !== undefined) {
-          await this.#registry.finishRun(run);
-        }
+    try {
+      // Settling and deciding who reads what next are one locked step so a
+      // concurrent delegation does not count an evicted slot before the next
+      // turn opens.
+      await this.#withLock(parentSessionId, async () => {
         try {
-          await this.#store.endRun({
-            sessionId: child.sessionId,
-            runId: child.sessionId,
-            outcome:
-              status === "error"
-                ? "failed"
-                : status === "canceled" || status === "timed-out"
-                  ? "canceled"
-                  : "done",
-            at: Date.now(),
-          });
+          const run = this.#registry.run(child.sessionId);
+          if (run !== undefined) {
+            await this.#registry.finishRun(run);
+          }
+          try {
+            await this.#store.endRun({
+              sessionId: child.sessionId,
+              runId: child.sessionId,
+              outcome:
+                status === "error"
+                  ? "failed"
+                  : status === "canceled" || status === "timed-out"
+                    ? "canceled"
+                    : "done",
+              at: Date.now(),
+            });
+          } catch (error) {
+            this.#warn("[subagent] failed to record the run end", error);
+          }
+          await this.#store.clearActiveStream(
+            child.sessionId,
+            child.sessionId,
+            status,
+            { recordActivity: true }
+          );
         } catch (error) {
-          this.#warn("[subagent] failed to record the run end", error);
+          this.#warn("[subagent] failed to settle the child row", error);
         }
-        await this.#store.clearActiveStream(
-          child.sessionId,
-          child.sessionId,
-          status,
-          { recordActivity: true }
-        );
-      } catch (error) {
-        this.#warn("[subagent] failed to settle the child row", error);
+
+        // A stopped or failed run drops unread items and reports how many went;
+        // `wait_review` is parked rather than finished, and `done` opens the next
+        // turn for them below.
+        const dropped =
+          status === "done" || status === "wait_review"
+            ? 0
+            : await this.#store.deleteInboxItems(child.sessionId);
+
+        // Consume the silence mark regardless of status; a run that still finished
+        // cleanly before abort took effect still reports to its parent.
+        const silent =
+          this.#silenced.delete(child.sessionId) && status !== "done";
+
+        if (!silent) {
+          void this.#notices?.write(
+            subagentNoticeRequest({
+              parentSessionId,
+              sessionId: child.sessionId,
+              name: child.name ?? child.sessionId,
+              subagentType: child.definition.name,
+              status: settled,
+              report,
+              dropped,
+              runKey: childAgent.session.turns.at(-1)?.id,
+            })
+          );
+        }
+
+        await this.#broadcastIfPresent(parentSessionId, child.sessionId);
+
+        if (status !== "done") {
+          return;
+        }
+
+        if (this.#stopping) {
+          return;
+        }
+
+        const stillWaiting = await this.#store.listInboxItems(child.sessionId);
+        if (stillWaiting.length === 0) {
+          return;
+        }
+
+        try {
+          const continuation = await this.#continuationFor(
+            parentAgent,
+            child.sessionId
+          );
+          if (continuation === undefined) {
+            return;
+          }
+          // A shutdown that started while the host was assembled wins: the
+          // lease goes back and no run opens.
+          if (this.#stopping) {
+            await continuation.release();
+            return;
+          }
+          await this.#runChild(parentAgent, { child, continuation });
+        } catch (error) {
+          this.#warn(
+            "[subagent] failed to start the run behind a waiting item",
+            error
+          );
+        }
+      });
+    } finally {
+      if (this.#active.get(child.sessionId) === held) {
+        this.#active.delete(child.sessionId);
       }
+      await held?.release();
+      held?.resolveSettled();
+    }
+  }
 
-      // A stopped or failed run drops unread items and reports how many went;
-      // `wait_review` is parked rather than finished, and `done` opens the next
-      // turn for them below.
-      const dropped =
-        status === "done" || status === "wait_review"
-          ? 0
-          : await this.#store.deleteInboxItems(child.sessionId);
+  /**
+   * The host a queued continuation runs on.
+   *
+   * With a runner-supplied resolver the child moves to the parent session's
+   * latest configuration. Without one, the parent generation is still alive,
+   * because the caller has not released this run's lease yet, so the child
+   * keeps it.
+   */
+  async #continuationFor(
+    parentAgent: Agent,
+    childSessionId: string
+  ): Promise<ContinuationHost | undefined> {
+    if (this.#resolveContinuationHost !== undefined) {
+      return await this.#resolveContinuationHost({
+        parentSessionId: parentAgent.sessionId,
+        childSessionId,
+      });
+    }
 
-      // Consume the silence mark regardless of status; a run that still finished
-      // cleanly before abort took effect still reports to its parent.
-      const silent =
-        this.#silenced.delete(child.sessionId) && status !== "done";
-
-      if (!silent) {
-        void this.#notices?.write(
-          subagentNoticeRequest({
-            parentSessionId,
-            sessionId: child.sessionId,
-            name: child.name ?? child.sessionId,
-            subagentType: child.definition.name,
-            status: settled,
-            report,
-            dropped,
-            runKey: childAgent.session.turns.at(-1)?.id,
-          })
-        );
-      }
-
-      await this.#broadcastIfPresent(parentSessionId, child.sessionId);
-
-      if (status !== "done") {
-        return;
-      }
-
-      const stillWaiting = await this.#store.listInboxItems(child.sessionId);
-      if (stillWaiting.length === 0) {
-        return;
-      }
-
-      try {
-        await this.#runChild(parentAgent, { child });
-      } catch (error) {
-        this.#warn(
-          "[subagent] failed to start the run behind a waiting item",
-          error
-        );
-      }
-    });
+    const lease = retainAgentLease(parentAgent);
+    return {
+      host: subagentHostOf(parentAgent),
+      release: async () => {
+        await lease.release();
+      },
+    };
   }
 
   async #runChild(
@@ -709,6 +819,8 @@ export class SubagentSupervisor {
     input: {
       child: ChildRun;
       turns?: AgentTurn<AgentToolSet>[];
+      /** A host and its hold, already resolved for a continuation. */
+      continuation?: ContinuationHost;
     }
   ): Promise<void> {
     const { sessionId, name, definition } = input.child;
@@ -720,31 +832,52 @@ export class SubagentSupervisor {
     }));
 
     if (base.length === 0 && claims.length === 0) {
+      // A continuation host holds a lease; nothing runs, so drop it.
+      await input.continuation?.release();
       return;
     }
 
-    const childAgent = buildSubagent(this.#hostOf(parentAgent), {
-      definition,
-      sessionId,
-      turns: base,
-      store: this.#store,
-      isCurrentRun: (streamId) => {
-        const live = this.#registry.liveRun(sessionId);
-        return live === undefined || live.streamId === streamId;
-      },
-    });
+    const { continuation } = input;
+    const lease =
+      continuation === undefined ? retainAgentLease(parentAgent) : undefined;
+    const releaseLease =
+      continuation?.release ??
+      (async () => {
+        await lease?.release();
+      });
+    const host = continuation?.host ?? subagentHostOf(parentAgent);
 
-    // Record activeStreamId before starting the stream so a fast completion
-    // can find and clear its own marker on finish.
-    await this.#store.startRun({
-      sessionId,
-      runId: sessionId,
-      trigger: "subagent",
-      at: Date.now(),
+    let childAgent: Agent;
+    try {
+      childAgent = buildSubagent(host, {
+        definition,
+        sessionId,
+        turns: base,
+        store: this.#store,
+        isCurrentRun: (streamId) => {
+          const live = this.#registry.liveRun(sessionId);
+          return live === undefined || live.streamId === streamId;
+        },
+      });
+    } catch (error) {
+      await releaseLease();
+      throw error;
+    }
+
+    let resolveSettled!: () => void;
+    const settled = new Promise<void>((resolve) => {
+      resolveSettled = resolve;
     });
-    await this.#store.setActiveStream(sessionId, sessionId, {
-      recordActivity: true,
-    });
+    const active = {
+      parentSessionId: parentAgent.sessionId,
+      release: releaseLease,
+      abort: () => {
+        childAgent.abort();
+      },
+      settled,
+      resolveSettled,
+    };
+    this.#active.set(sessionId, active);
 
     let timedOut = false;
     const timer =
@@ -757,6 +890,18 @@ export class SubagentSupervisor {
         : undefined;
 
     try {
+      // Record activeStreamId before starting the stream so a fast completion
+      // can find and clear its own marker on finish.
+      await this.#store.startRun({
+        sessionId,
+        runId: sessionId,
+        trigger: "subagent",
+        at: Date.now(),
+      });
+      await this.#store.setActiveStream(sessionId, sessionId, {
+        recordActivity: true,
+      });
+
       const stream = await childAgent.stream({
         turns: base,
         ...(claims.length === 0 ? {} : { claims }),
@@ -780,7 +925,12 @@ export class SubagentSupervisor {
       if (timer !== undefined) {
         clearTimeout(timer);
       }
+      if (this.#active.get(sessionId) === active) {
+        this.#active.delete(sessionId);
+      }
       await childAgent.dispose();
+      await releaseLease();
+      active.resolveSettled();
 
       try {
         await this.#store.endRun({

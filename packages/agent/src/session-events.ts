@@ -481,6 +481,16 @@ export class SessionEventRegistry<TOOLS extends ToolSet = ToolSet> {
   }
 
   /**
+   * Every run that has not ended yet.
+   *
+   * A main turn, a resumed approval run, a manual compaction, and a subagent
+   * run all register here, so a shutdown has one list to drain.
+   */
+  liveRuns(): RunHandle[] {
+    return [...this.#runs.values()].filter((run) => run.isLive());
+  }
+
+  /**
    * Release a run's agent and drop it from the index.
    *
    * The agent stays in the registry after the request ends, so the registry

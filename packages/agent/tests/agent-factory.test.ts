@@ -138,6 +138,35 @@ describe(createSessionAgent, () => {
     ).rejects.toThrow("subagentFactory");
   });
 
+  test("mounts only the compaction extension for a compaction assembly", async () => {
+    const agent = await makeAgent({
+      purpose: "compaction",
+      enabledToolGroups: { subagent: false },
+    });
+
+    // No turn tools, no catalog, no title: a summary needs none of them.
+    expect(Object.keys(agent.tools)).toStrictEqual([]);
+    expect(agent.extensions.capability(Capabilities.compaction)).toBeDefined();
+    expect(
+      agent.extensions.capability(Capabilities.catalogUnavailable)
+    ).toBeUndefined();
+    expect(agent.context.instructionsSections).toStrictEqual([]);
+
+    await agent.dispose();
+  });
+
+  test("keeps the host extensions in a compaction assembly", async () => {
+    const agent = await makeAgent({
+      purpose: "compaction",
+      enabledToolGroups: { subagent: false },
+      extensions: [new HostExtension({ id: "host" })],
+    });
+
+    expect(Object.keys(agent.tools)).toStrictEqual(["host-tool"]);
+
+    await agent.dispose();
+  });
+
   test("assembles without a factory when the subagent group is off", async () => {
     const agent = await createSessionAgent({
       sessionId: "session-1",

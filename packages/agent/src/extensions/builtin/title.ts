@@ -82,6 +82,7 @@ export class TitleExtension extends Extension {
   init(api: ExtensionAPI): void {
     const transcript = api.use(Capabilities.transcript);
     const abortSignal = api.use(Capabilities.abortSignal);
+    const tasks = api.optional(Capabilities.tasks);
     const deps: TitleDeps = {
       model: api.use(Capabilities.model),
       store: api.use(Capabilities.store),
@@ -94,16 +95,34 @@ export class TitleExtension extends Extension {
     };
 
     api.on("turn_created", (event) => {
-      // 后台任务：处理器立即返回，标题在后台落库。
-      void this.#generate(deps, event);
+      const runSignal = deps.abortSignal();
+
+      if (tasks === undefined) {
+        void this.#generate(
+          deps,
+          event,
+          runSignal ?? new AbortController().signal
+        );
+        return;
+      }
+
+      void tasks.spawn(
+        "session-title",
+        (signal) => this.#generate(deps, event, signal),
+        runSignal === undefined ? undefined : { signal: runSignal }
+      );
     });
   }
 
-  async #generate(deps: TitleDeps, event: TurnCreatedEvent): Promise<void> {
+  async #generate(
+    deps: TitleDeps,
+    event: TurnCreatedEvent,
+    signal: AbortSignal
+  ): Promise<void> {
     const { sessionId, turnId, model } = event;
 
     const session = await deps.store.getSessionById(sessionId);
-    if (session?.title) {
+    if (signal.aborted || session?.title) {
       return;
     }
 
@@ -167,13 +186,20 @@ export class TitleExtension extends Extension {
         createdAt: Date.now(),
       });
 
-      const signal = deps.abortSignal();
+      if (signal.aborted) {
+        return;
+      }
+
       const generated = await deps.model.generateText(stepModel, {
         system: TITLE_PROMPT,
         prompt: textOfUserTurn(userTurn),
-        // 标题是后台任务；回合被停时它没有理由继续跑。
-        ...(signal ? { abortSignal: signal } : {}),
+        // The title is background work; a stopped run has no reason to finish it.
+        abortSignal: signal,
       });
+      if (signal.aborted) {
+        return;
+      }
+
       const title = sessionTitle(generated.text);
 
       await deps.store.updateSessionById(sessionId, title);
@@ -215,15 +241,14 @@ export class TitleExtension extends Extension {
         NO_HOOK_CONTEXT
       );
     } catch (error) {
-      logger.warn("[agent] failed to generate session title", error);
+      if (!signal.aborted) {
+        logger.warn("[agent] failed to generate session title", error);
+      }
     } finally {
-      if (status !== "done") {
+      if (status !== "done" && !signal.aborted) {
         await deps.hooks.emit(
           "step_end",
-          {
-            ...stepEvent,
-            status: deps.abortSignal()?.aborted ? "aborted" : "error",
-          },
+          { ...stepEvent, status: "error" },
           NO_HOOK_CONTEXT
         );
       }

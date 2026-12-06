@@ -7,6 +7,7 @@ import type {
 import type { ModelEffort } from "@workspace/shared/constants";
 import type { ModelRef } from "@workspace/shared/model";
 
+import type { SessionAssemblyPurpose } from "../agent-factory";
 import type { InboxMode } from "../inbox/delivery";
 import type { AgentStore, SessionEndStatus } from "../storage";
 import type { RecoveryOutcome, RecoveryStore } from "../storage/recovery";
@@ -115,6 +116,13 @@ export type ResolveHostInput = {
   effort?: ModelEffort;
   botId?: string;
   projectId?: string;
+  /**
+   * What the assembly is for.
+   *
+   * A `compaction` assembly needs the summary inputs only, so the host leaves
+   * out the MCP, skill, and context extensions. Omitted means a full turn.
+   */
+  purpose?: SessionAssemblyPurpose;
 };
 
 /** Runner logger surface; tests can pass a collector. */
