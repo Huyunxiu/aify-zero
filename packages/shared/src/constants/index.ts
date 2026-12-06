@@ -7,6 +7,8 @@ export const LOCAL_STORAGE_KEYS = {
   CUSTOM_PALETTE: "custom-palette",
   /** Cached CSS block for the custom palette, read before the first paint. */
   CUSTOM_PALETTE_CSS: "custom-palette-css",
+  /** The generated face a Bot without an uploaded image shows. */
+  BOT_AVATAR_STYLE: "bot-avatar-style",
   MODEL_ID: "model-id",
   MODEL_EFFORT: "model-effort",
   /** 运行中按 Enter 的默认投递方式：steering 或 followup。 */

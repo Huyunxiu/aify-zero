@@ -50,6 +50,12 @@
         "dracula": "Dracula",
         "custom": "Custom"
       },
+      "botAvatarStyle": {
+        "title": "Bot Avatar Style",
+        "description": "The generated face a Bot without an uploaded image shows",
+        "facehash": "Facehash",
+        "oreo": "Oreo"
+      },
       "custom": {
         "background": "Background",
         "accent": "Accent",

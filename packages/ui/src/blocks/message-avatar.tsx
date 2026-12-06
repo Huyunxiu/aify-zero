@@ -7,8 +7,8 @@ import { Avatar, AvatarFallback } from "../components/avatar";
 /**
  * The user's face: one letter.
  *
- * It uses the same fallback a Bot without an image uses, so the two read as two
- * identities rather than as two different drawings.
+ * It stays a plain letter while a Bot turns its `botId` into a face, so a reader's own
+ * turn never reads as a Bot turn.
  */
 export const UserAvatar = () => (
   <Avatar className="mt-0.5" size="sm">

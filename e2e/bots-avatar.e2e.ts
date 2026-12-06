@@ -3,7 +3,7 @@
  *
  * The image lives beside the Bot it belongs to and is served by the asset route, so
  * the sidebar row, the settings header, and the assistant's message row all draw the
- * same bytes. Removing it brings the initial back.
+ * same bytes. Removing it brings the generated face back.
  */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -73,7 +73,7 @@ test("a Bot's uploaded avatar reaches every face of that Bot", async ({
     await page.getByRole("menuitem", { name: "Configure" }).click();
     await expect(page).toHaveURL(/\/bots\/[^/]+\/settings\/general$/u);
 
-    // Before the upload, the avatar has no image at all: the initial is the face.
+    // Before the upload, the avatar has no image at all: the generated face is the face.
     await expect(page.locator(`img[alt="${BOT_NAME}"]`)).toHaveCount(0);
 
     await page.getByLabel("Upload image").setInputFiles(avatarFile);
@@ -91,7 +91,7 @@ test("a Bot's uploaded avatar reaches every face of that Bot", async ({
     await page.reload();
     await expect(faces).toHaveCount(3);
 
-    // Removing the image brings the initial back.
+    // Removing the image brings the generated face back.
     const reopenedRow = page
       .getByRole("button", { name: "Bot actions" })
       .first()
