@@ -38,7 +38,12 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
             >
               <PlusIcon />
               <span>{t("sessions.create")}</span>
-              <Kbd className="ml-auto bg-neutral-0 opacity-0 shadow-2xs transition-opacity group-hover/menu-button:opacity-100">
+              {/* The hint is decoration: hidden from the accessibility tree, so the row's name
+                  stays `New Session`. */}
+              <Kbd
+                aria-hidden="true"
+                className="ml-auto bg-neutral-0 opacity-0 shadow-2xs transition-opacity group-hover/menu-button:opacity-100"
+              >
                 ⌘ N
               </Kbd>
             </SidebarMenuButton>
