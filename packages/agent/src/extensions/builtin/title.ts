@@ -82,6 +82,7 @@ export class TitleExtension extends Extension {
   init(api: ExtensionAPI): void {
     const transcript = api.use(Capabilities.transcript);
     const abortSignal = api.use(Capabilities.abortSignal);
+    const tasks = api.optional(Capabilities.tasks);
     const deps: TitleDeps = {
       model: api.use(Capabilities.model),
       store: api.use(Capabilities.store),
@@ -94,16 +95,37 @@ export class TitleExtension extends Extension {
     };
 
     api.on("turn_created", (event) => {
-      // 后台任务：处理器立即返回，标题在后台落库。
-      void this.#generate(deps, event);
+      const runSignal = deps.abortSignal();
+
+      // The task holds this assembly while it runs, so the hooks and the model
+      // port stay alive after the run that started it ends. A minimal test stub
+      // has no tracker, and the work still starts in the background.
+      if (tasks === undefined) {
+        void this.#generate(
+          deps,
+          event,
+          runSignal ?? new AbortController().signal
+        );
+        return;
+      }
+
+      void tasks.spawn(
+        "session-title",
+        (signal) => this.#generate(deps, event, signal),
+        runSignal === undefined ? undefined : { signal: runSignal }
+      );
     });
   }
 
-  async #generate(deps: TitleDeps, event: TurnCreatedEvent): Promise<void> {
+  async #generate(
+    deps: TitleDeps,
+    event: TurnCreatedEvent,
+    signal: AbortSignal
+  ): Promise<void> {
     const { sessionId, turnId, model } = event;
 
     const session = await deps.store.getSessionById(sessionId);
-    if (session?.title) {
+    if (signal.aborted || session?.title) {
       return;
     }
 
@@ -167,13 +189,22 @@ export class TitleExtension extends Extension {
         createdAt: Date.now(),
       });
 
-      const signal = deps.abortSignal();
+      if (signal.aborted) {
+        return;
+      }
+
       const generated = await deps.model.generateText(stepModel, {
         system: TITLE_PROMPT,
         prompt: textOfUserTurn(userTurn),
         // 标题是后台任务；回合被停时它没有理由继续跑。
-        ...(signal ? { abortSignal: signal } : {}),
+        abortSignal: signal,
       });
+      // A run that was stopped, or a session that was deleted, must not get a
+      // title after the fact.
+      if (signal.aborted) {
+        return;
+      }
+
       const title = sessionTitle(generated.text);
 
       await deps.store.updateSessionById(sessionId, title);
@@ -215,15 +246,18 @@ export class TitleExtension extends Extension {
         NO_HOOK_CONTEXT
       );
     } catch (error) {
-      logger.warn("[agent] failed to generate session title", error);
+      // A cancelled task is not a failed title: the run or the session was
+      // told to stop, and the abort is the answer.
+      if (!signal.aborted) {
+        logger.warn("[agent] failed to generate session title", error);
+      }
     } finally {
-      if (status !== "done") {
+      // After a cancellation no store or event write may land, so the step
+      // hook stays quiet too.
+      if (status !== "done" && !signal.aborted) {
         await deps.hooks.emit(
           "step_end",
-          {
-            ...stepEvent,
-            status: deps.abortSignal()?.aborted ? "aborted" : "error",
-          },
+          { ...stepEvent, status: "error" },
           NO_HOOK_CONTEXT
         );
       }

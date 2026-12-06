@@ -178,6 +178,29 @@ describe(SessionEventRegistry, () => {
     expect(registry.run("session-3")).toBeUndefined();
   });
 
+  test("lists every run that has not ended", async () => {
+    const registry = new SessionEventRegistry<AgentToolSet>();
+    const first = registry.registerRun(
+      "run-a",
+      agentOf("session-1"),
+      new ReadableStream()
+    );
+    registry.registerRun("run-b", agentOf("session-2"), new ReadableStream());
+
+    expect(
+      registry
+        .liveRuns()
+        .map((run) => run.streamId)
+        .toSorted()
+    ).toStrictEqual(["run-a", "run-b"]);
+
+    await registry.finishRun(first);
+
+    expect(registry.liveRuns().map((run) => run.streamId)).toStrictEqual([
+      "run-b",
+    ]);
+  });
+
   test("drops a run once it is finished", async () => {
     const registry = new SessionEventRegistry<AgentToolSet>();
     const run = registry.registerRun(

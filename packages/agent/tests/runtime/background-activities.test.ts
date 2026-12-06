@@ -564,7 +564,12 @@ describe("AgentRunner background activities", () => {
       }
       subagentsCap = options.subagentFactory({
         sessionId: "s1",
-        context: { botId: "default", projectId: "p1", model },
+        context: {
+          botId: "default",
+          projectId: "p1",
+          model,
+          instructionsSections: [],
+        },
         approvalPolicy: "edit",
         tools: {},
         toolExposure: new Map(),
@@ -575,7 +580,12 @@ describe("AgentRunner background activities", () => {
       return Promise.resolve({
         sessionId: "s1",
         streamKind: "turn",
-        context: { botId: "default", projectId: "p1", model },
+        context: {
+          botId: "default",
+          projectId: "p1",
+          model,
+          instructionsSections: [],
+        },
         approvalPolicy: "edit",
         tools: {},
         toolExposure: new Map(),

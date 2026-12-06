@@ -1389,6 +1389,7 @@ describe("AgentRunner host seam and internal wiring", () => {
       expect(hostInputs[0]).toStrictEqual({
         sessionId: "s1",
         model,
+        purpose: "turn",
         botId: "b-custom",
         projectId: "p1",
       });
@@ -2219,7 +2220,7 @@ describe("AgentRunner.compact", () => {
     const signals: unknown[] = [];
     let finishCompaction!: () => Promise<void>;
 
-    captureAssembly(
+    const calls = captureAssembly(
       (sessionId) =>
         ({
           sessionId,
@@ -2260,6 +2261,8 @@ describe("AgentRunner.compact", () => {
     const { activeStreamId } = await runner.compact("s1", { model });
     expect(activeStreamId).toBeTruthy();
     expect(signals).toStrictEqual([{ type: "compaction", trigger: "manual" }]);
+    // Manual compaction asks the host for a compaction-only assembly.
+    expect(calls[0]?.purpose).toBe("compaction");
 
     // Queue an inbox item while compacting; completion of compaction wakes the runner.
     await store.insertInboxItem({
@@ -2315,5 +2318,102 @@ describe("AgentRunner wait_review", () => {
     expect(store.items).toHaveLength(1);
 
     await runner.shutdown();
+  });
+});
+
+/** Start one task that settles only when its signal aborts. */
+const spawnWaitingTask = (
+  tasks: NonNullable<SessionAgentOptions["tasks"]>,
+  settled: () => void
+) =>
+  tasks.spawn(
+    "slow task",
+    (signal) =>
+      new Promise<void>((resolve) => {
+        signal.addEventListener(
+          "abort",
+          () => {
+            settled();
+            resolve();
+          },
+          { once: true }
+        );
+      })
+  );
+
+describe("AgentRunner tracked extension tasks", () => {
+  afterEach(() => {
+    factoryHook.create = undefined;
+  });
+
+  /** A store that remembers whether a task settled before the rows went. */
+  class TaskStore extends FakeStore {
+    settled = false;
+    settledAtDelete: boolean | undefined;
+
+    override deleteSession(sessionId: string, deletedAt: Date) {
+      this.settledAtDelete = this.settled;
+      return super.deleteSession(sessionId, deletedAt);
+    }
+  }
+
+  const started = async () => {
+    const store = new TaskStore([session("s1")]);
+    const calls = captureAssembly();
+    const runner = createAgentRunner({
+      store: asRunnerStore(store),
+      resolveHost: ({ sessionId }) => hostConfig(sessionId),
+    });
+
+    await runner.createSession({ sessionId: "s1" });
+    await runner.enqueue({
+      sessionId: "s1",
+      turn: userTurn("turn-1"),
+      model,
+    });
+    await vi.waitFor(() => expect(store.cleared).toHaveLength(1));
+
+    const tasks = calls.at(-1)?.tasks;
+    expect(tasks).toBeDefined();
+
+    return { store, runner, tasks: tasks! };
+  };
+
+  test("delete stops and awaits them before the rows go", async () => {
+    const { store, runner, tasks } = await started();
+    let settled = false;
+    void spawnWaitingTask(tasks, () => {
+      settled = true;
+      store.settled = true;
+    });
+
+    await runner.delete("s1");
+
+    expect(settled).toBeTruthy();
+    expect(store.settledAtDelete).toBeTruthy();
+  });
+
+  test("shutdown cancels them and waits", async () => {
+    const { runner, tasks } = await started();
+    let settled = false;
+    void spawnWaitingTask(tasks, () => {
+      settled = true;
+    });
+
+    await runner.shutdown();
+
+    expect(settled).toBeTruthy();
+  });
+
+  test("delete closes the tracker to later work", async () => {
+    const { runner, tasks } = await started();
+    await runner.delete("s1");
+
+    let ran = false;
+    await tasks.spawn("late task", () => {
+      ran = true;
+    });
+
+    expect(ran).toBeFalsy();
   });
 });

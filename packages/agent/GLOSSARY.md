@@ -241,8 +241,30 @@ _Avoid_: 密钥、apiKey
 
 **Extension (扩展)**:
 One piece of code that registers tools, hooks, or instructions sections at session assembly. An
-extension can register more than one tool. An MCP server is not an extension.
+extension can register more than one tool. An MCP server is not an extension. The Assembly
+Generation owns the instance: it disposes when the last holder of that generation releases.
 _Avoid_: 插件、模块、集成
+
+**Assembly Generation (装配代际)**:
+One assembled `Agent` and everything it mounted: its tools, MCP leases, prompt sections, and
+hooks. It starts with one primary hold, which the run owns. A subagent or an Extension Task
+takes a second hold while it works. Ending the run retires the primary hold; the generation
+disposes when the count reaches zero. A configuration change between runs builds the next
+generation at once, and a retired one lives only while a holder still needs it.
+_Avoid_: 装配快照、实例、版本、generation（中文行文）
+
+**Resource Lease (资源租约)**:
+One hold on an Assembly Generation. The holder releases it when its work ends, and a second
+release changes nothing. It is not a copy of the resources: they stay in one place, and the
+count decides when they go.
+_Avoid_: 引用计数、锁、句柄、租期
+
+**Extension Task (扩展任务)**:
+Background work that an extension starts and that can outlive the turn that started it, such
+as session title generation. The session tracks it, it holds a Resource Lease while it runs,
+and a delete or a runner shutdown cancels it and waits for it. It is not a Job: the model
+controls a Job, and an extension controls an Extension Task.
+_Avoid_: 后台任务、Job、异步任务
 
 **System Prompt (系统提示)**:
 The text a session sends as the model's instructions with every step request. It starts with an

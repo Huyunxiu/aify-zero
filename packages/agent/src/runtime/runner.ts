@@ -27,9 +27,14 @@ import { getErrorMessage } from "@workspace/shared/errors";
 import type { ModelRef } from "@workspace/shared/model";
 
 import { createSessionAgent } from "../agent-factory";
-import type { SessionHostConfig, SessionModel } from "../agent-factory";
+import type {
+  SessionAssemblyPurpose,
+  SessionHostConfig,
+  SessionModel,
+} from "../agent-factory";
 import { AgentSession } from "../agent-session";
 import type { Agent } from "../agents";
+import { TaskTracker } from "../extensions/lifecycle";
 import { resolveDeliverAt } from "../inbox/delivery";
 import { InboxItemNotFoundError } from "../inbox/errors";
 import { createNoticeWriter } from "../inbox/notice-writer";
@@ -51,7 +56,9 @@ import {
   recoverInterruptedRuns,
 } from "../storage/recovery";
 import type { RecoveryOutcome } from "../storage/recovery";
+import { subagentHostOf } from "../subagent/create";
 import { SubagentSupervisor } from "../subagent/supervisor";
+import type { ContinuationHost } from "../subagent/supervisor";
 import { toBackgroundTimerItem } from "../timers/types";
 import type { FiredTimer, TimerStore } from "../timers/types";
 import type { AgentToolSet } from "../types";
@@ -171,6 +178,13 @@ export class AgentRunner {
   readonly #notices: NoticeWriter;
   /** Active per-session pump loops (tracks active loop, not a single run stream). */
   readonly #runs = new Map<string, Promise<void>>();
+  /**
+   * Background extension tasks of each session.
+   *
+   * A title generation outlives its run, so the runner keeps the tracker: a
+   * delete or a shutdown must reach every task in the session subtree.
+   */
+  readonly #tasks = new Map<string, TaskTracker>();
   /** Sessions whose automatic queue advance is paused, with reason (in-memory only). */
   readonly #paused = new Map<string, PauseReason>();
   #scheduled = false;
@@ -217,6 +231,10 @@ export class AgentRunner {
         ? {}
         : { timeoutMs: options.subagentTimeoutMs }),
       ...(options.now === undefined ? {} : { now: options.now }),
+      // A queued continuation assembles the parent session again from its
+      // latest configuration, so a child turn picks up a removed MCP server.
+      resolveContinuationHost: async (input) =>
+        await this.#resolveContinuationHost(input),
       warn: (message, error) => {
         this.#logger.warn(message, error);
       },
@@ -453,8 +471,16 @@ export class AgentRunner {
     // Stop child subagents first so none write into rows about to be removed.
     await this.#subagents.stopChildren(sessionId);
 
+    const subtree = await this.#store.listSessionSubtreeIds(sessionId);
+
+    // A background task can still write a row after its run ended. Stop and
+    // wait for every one of them before the delete, so nothing lands after it.
+    for (const id of subtree) {
+      await this.#tasks.get(id)?.cancelAll({ close: true });
+    }
+
     if (this.#jobs) {
-      for (const id of await this.#store.listSessionSubtreeIds(sessionId)) {
+      for (const id of subtree) {
         await this.#jobs.disposeOwner(id);
       }
     }
@@ -471,6 +497,7 @@ export class AgentRunner {
       this.#lastPayload.delete(id);
       this.#notices.resetBudget(id);
       this.#wakeups.delete(id);
+      this.#tasks.delete(id);
     }
 
     return result;
@@ -921,6 +948,7 @@ export class AgentRunner {
       turns,
       model: input.model,
       approvalPolicy: session.approvalPolicy,
+      purpose: "compaction",
       botId: session.botId,
       ...(input.effort === undefined ? {} : { effort: input.effort }),
       ...(session.projectId === null ? {} : { projectId: session.projectId }),
@@ -1066,13 +1094,31 @@ export class AgentRunner {
     return { sessionId: newSessionId };
   }
 
-  /** Stop claiming new runs while letting in-flight runs settle cleanly. */
+  /**
+   * Stop claiming new runs and drain everything that is still live.
+   *
+   * A main loop is not the only thing that runs: a child subagent outlives its
+   * parent run, a resumed approval or a manual compaction runs outside the pump,
+   * and an extension task outlives the turn that started it. Each one is
+   * stopped and awaited before this returns, so the caller can close the store
+   * without a write landing after it.
+   */
   async shutdown(): Promise<void> {
     this.#stopped = true;
     this.#wakeups.clear();
     this.#unsubscribeJobs?.();
     await Promise.allSettled(this.#runs.values());
     this.#runs.clear();
+
+    await this.#subagents.stopAll();
+    await Promise.allSettled(
+      this.#events.liveRuns().map((run) => run.whenFinished())
+    );
+
+    for (const tracker of this.#tasks.values()) {
+      await tracker.cancelAll({ close: true });
+    }
+    this.#tasks.clear();
   }
 
   /**
@@ -1119,6 +1165,69 @@ export class AgentRunner {
     return this.#events.liveRun(sessionId);
   }
 
+  /** The tracker of one session; the first use creates it. */
+  #taskTracker(sessionId: string): TaskTracker {
+    const existing = this.#tasks.get(sessionId);
+    if (existing !== undefined) {
+      return existing;
+    }
+
+    const created = new TaskTracker();
+    this.#tasks.set(sessionId, created);
+    return created;
+  }
+
+  /**
+   * Assemble the parent session again for a queued subagent continuation.
+   *
+   * The child session keeps its own Approval Policy and its subagent type, but
+   * the tools, MCP servers, skills, and context come from the parent's latest
+   * configuration: a server the user removed must not answer the child's next
+   * turn. The assembly is held by one lease and its primary hold is retired at
+   * once, so it disposes when the continuation settles.
+   */
+  async #resolveContinuationHost(input: {
+    parentSessionId: string;
+    childSessionId: string;
+  }): Promise<ContinuationHost | undefined> {
+    const parent = await this.#store.getSessionById(input.parentSessionId);
+    const child = await this.#store.getSessionById(input.childSessionId);
+    const payload =
+      parent?.lastPayload ?? this.#lastPayload.get(input.parentSessionId);
+
+    if (parent === null || child === null || payload === undefined) {
+      return undefined;
+    }
+
+    const effort =
+      typeof payload.modelEffort === "string"
+        ? (payload.modelEffort as ModelEffort)
+        : undefined;
+    const projectId = payload.projectId ?? parent.projectId ?? undefined;
+    const { agent } = await this.#assembleAgent({
+      sessionId: parent.id,
+      // The host needs no turns; the child reads its own transcript.
+      turns: [],
+      model: payload.model,
+      approvalPolicy: child.approvalPolicy,
+      ...(effort === undefined ? {} : { effort }),
+      ...(parent.botId === null ? {} : { botId: parent.botId }),
+      ...(projectId === undefined ? {} : { projectId }),
+    });
+
+    const host = subagentHostOf(agent);
+    const lease = agent.retain();
+    // No run will ever use this agent, so the child is its only holder.
+    await agent.dispose();
+
+    return {
+      host,
+      release: async () => {
+        await lease.release();
+      },
+    };
+  }
+
   /** Reject when a session already has a live run (including compaction). */
   #assertIdle(sessionId: string): void {
     if (this.#liveRun(sessionId) !== undefined) {
@@ -1138,10 +1247,14 @@ export class AgentRunner {
     botId?: string;
     projectId?: string;
     approvalPolicy: ApprovalPolicy;
+    /** Defaults to a full turn; a compaction mounts only what a summary needs. */
+    purpose?: SessionAssemblyPurpose;
   }): Promise<{ agent: Agent; model: ModelRef }> {
+    const purpose = input.purpose ?? "turn";
     const host = await this.#resolveHost({
       sessionId: input.sessionId,
       model: input.model,
+      purpose,
       ...(input.effort === undefined ? {} : { effort: input.effort }),
       ...(input.botId === undefined ? {} : { botId: input.botId }),
       ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
@@ -1164,6 +1277,8 @@ export class AgentRunner {
       session: new AgentSession({ turns: input.turns }),
       model: resolvedModel,
       approvalPolicy: input.approvalPolicy,
+      purpose,
+      tasks: this.#taskTracker(input.sessionId),
       subagentFactory: (owner) => this.#subagents.forParent(owner),
       notices: this.#notices,
       steering: this.steeringSignal(input.sessionId),

@@ -211,6 +211,10 @@ export class RunController {
       },
     });
 
+    // A background task can still report after the run ended. Its facts must
+    // settle in storage, but a closed stream has no reader to enqueue to.
+    let streamClosed = false;
+
     return {
       stream,
       write: async (event) => {
@@ -219,12 +223,23 @@ export class RunController {
           if (persistSteps) {
             await this.#deps.journal.noteStep(event);
           }
+        } catch {
+          // suppress errors when the assembler or the journal rejects a fact
+          return;
+        }
+
+        if (streamClosed) {
+          return;
+        }
+
+        try {
           controller.enqueue(event);
         } catch {
           // suppress errors when the stream has been closed
         }
       },
       close: () => {
+        streamClosed = true;
         try {
           controller.close();
         } catch {
@@ -232,6 +247,7 @@ export class RunController {
         }
       },
       fail: (error) => {
+        streamClosed = true;
         try {
           controller.error(error);
         } catch {

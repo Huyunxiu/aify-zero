@@ -13,7 +13,7 @@
  * @module
  */
 
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   mkdir,
   readFile,
@@ -79,7 +79,10 @@ export async function saveRequestObject(
     return { sha256, bytes };
   }
 
-  const temporary = `${target}.${process.pid}.${Date.now()}.tmp`;
+  // The digest names the body, so two steps in one millisecond with the same
+  // text ask for the same target. The suffix keeps their temporary files apart;
+  // without it the second write fails with EEXIST.
+  const temporary = `${target}.${process.pid}.${randomUUID()}.tmp`;
   try {
     await writeFile(temporary, text, { flag: "wx" });
     await rename(temporary, target);

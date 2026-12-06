@@ -13,12 +13,17 @@ import { AgentContext } from "../agent-context";
 import { AgentSession } from "../agent-session";
 import { Agent } from "../agents";
 import { joinBlocks } from "../extensions/block";
+import type { CatalogUnavailable } from "../extensions/capabilities";
+import { Capabilities } from "../extensions/capabilities";
 import type { InstructionsSection } from "../extensions/types";
 import type { CompactionStrategy } from "../kernel/compaction-strategy";
 import type { ModelTargetResolver } from "../kernel/model-gateway";
 import type { AgentStore } from "../storage";
 import type { ToolApprovalPattern } from "../tool-approval";
+import type { CatalogEntry } from "../tool-catalog/catalog";
+import { catalogEntries } from "../tool-catalog/catalog";
 import type { CallTargetResolver } from "../tools/execution";
+import { createSearchToolsTool } from "../tools/search-tools";
 import type { AgentToolSet, ToolExposure } from "../types";
 import {
   generateSessionId,
@@ -146,7 +151,14 @@ export type ProviderResolver = ModelTargetResolver;
 export type SubagentHost = {
   /** The parent's environment: its project/session directories, skills, and model. */
   context: AgentContext;
-  /** The pool the subagent's own tool set is drawn from. */
+  /**
+   * The pool the subagent's own tool set is drawn from, copied when the child
+   * starts.
+   *
+   * The child must not read the parent's live map: the parent run can end and
+   * dispose its extensions while the child still works, and a live map would
+   * then empty under it.
+   */
   tools: ToolSet;
   /**
    * 父的工具暴露方式。
@@ -183,6 +195,21 @@ export type SubagentHost = {
    * with no error. When the parent tightens to Standard, the child must not be looser.
    */
   approvalPolicy: ApprovalPolicy;
+  /**
+   * The prompt sections of the parent at the time the child starts.
+   *
+   * They are a snapshot, so a parent that disposes its extensions does not
+   * change the prompt of a child that already runs. Omitted means the current
+   * sections of `context`.
+   */
+  instructionsSections?: readonly InstructionsSection[];
+  /**
+   * The servers the parent's MCP extension could not reach.
+   *
+   * A child rebinds `search-tools` to its own catalog and keeps this reader, so
+   * a search still says which servers were not searched.
+   */
+  catalogUnavailable?: () => readonly CatalogUnavailable[];
 };
 
 /**
@@ -436,6 +463,8 @@ export function buildSubagent(
   const session = new AgentSession({ turns });
   const resolvedModel = model ?? definition.model ?? parent.context.model;
 
+  const sections =
+    parent.instructionsSections ?? parent.context.instructionsSections;
   const context = new AgentContext({
     sessionId: childSessionId,
     projectDirs: parent.context.projectDirs,
@@ -448,7 +477,7 @@ export function buildSubagent(
     modelEffort: parent.context.modelEffort,
     // 提示片段跟着父上下文走：子 agent 不重新加载资源，看到的就是父所用的
     // 那一套，只是以子 agent 自己的 instructions 作为起点重新渲染。
-    instructionsSections: parent.context.instructionsSections,
+    instructionsSections: sections,
     ...subagentCompaction(parent, resolvedModel),
     modelContextWindows: parent.context.modelContextWindows,
     // 子 agent 继承父会话的工具集，工具闭包里绑定的是父上下文，所以后台
@@ -459,10 +488,24 @@ export function buildSubagent(
   });
 
   const subagentTools = selectSubagentTools(tools ?? parent.tools, definition);
+  const toolExposure = restrictToTools(parent.toolExposure, subagentTools);
+  const toolRoute = restrictToTools(parent.toolRoute, subagentTools);
+
+  // The parent's search tool reads the parent's live tool map. A child must
+  // read its own set, or it could discover a tool its definition does not
+  // allow, and it would lose the catalog the moment the parent run ends.
+  if (Object.hasOwn(subagentTools, "search-tools")) {
+    const entries = (): CatalogEntry[] =>
+      catalogEntries(subagentTools, toolExposure);
+    subagentTools["search-tools"] = createSearchToolsTool({
+      entries,
+      unavailable: parent.catalogUnavailable ?? (() => []),
+    });
+  }
 
   let { instructions } = definition;
   instructions = renderSubagentInstructions(
-    parent.context.instructionsSections,
+    sections,
     instructions,
     Object.keys(subagentTools)
   );
@@ -475,8 +518,8 @@ export function buildSubagent(
     context,
     session,
     tools: subagentTools,
-    toolExposure: restrictToTools(parent.toolExposure, subagentTools),
-    toolRoute: restrictToTools(parent.toolRoute, subagentTools),
+    toolExposure,
+    toolRoute,
     store,
     model: resolvedModel,
     resolveModel: parent.resolveModel,
@@ -499,6 +542,39 @@ export function buildSubagent(
   }
 
   return agent;
+}
+
+/**
+ * The host facts of one agent, copied for a child session.
+ *
+ * The copies are the point: the parent's tool map and exposure map are mutable
+ * and the parent's extensions go away when its last hold is released. A child
+ * that reads them live would lose its catalog and its MCP tools mid-run.
+ *
+ * The approval function is read when the child starts, because the composition
+ * root registers it after the Agent constructs its `subagents` capability.
+ */
+export function subagentHostOf(agent: Agent): SubagentHost {
+  const compaction = agent.extensions.capability(Capabilities.compaction);
+  const catalogUnavailable = agent.extensions.capability(
+    Capabilities.catalogUnavailable
+  );
+
+  return {
+    context: agent.context,
+    tools: { ...agent.tools },
+    toolExposure: new Map(agent.toolExposure),
+    toolRoute: new Map(agent.toolRoute),
+    resolveModel: agent.resolveModel,
+    sessionId: agent.sessionId,
+    instructionsSections: [...agent.context.instructionsSections],
+    approvalPolicy: agent.approvalPolicy,
+    ...(agent.toolApprovalPattern === undefined
+      ? {}
+      : { toolApprovalPattern: agent.toolApprovalPattern }),
+    ...(compaction === undefined ? {} : { compaction }),
+    ...(catalogUnavailable === undefined ? {} : { catalogUnavailable }),
+  };
 }
 
 /**
