@@ -1,4 +1,5 @@
 import { createAvatar, getPalette, palettes } from "@oreo-design/avatar";
+import type { ShapeId } from "@oreo-design/avatar";
 import { DEFAULT_BOT_ID } from "@workspace/agent-client";
 import {
   Avatar,
@@ -47,6 +48,14 @@ const OREO_LIGHT_TONE = { lightness: -0.08 } as const;
  * hash would give it `Moon Pearl`, which is almost the page colour.
  */
 const OREO_DEFAULT_BOT_PALETTE = "blueberry-milk";
+
+/** The three shape families an Oreo face draws with, in hash order. */
+const OREO_SHAPES: readonly ShapeId[] = ["flare", "nova", "jade"];
+
+/** The shape family an Oreo face draws with, from `botId` alone. */
+export function oreoShapeFor(botId: string): ShapeId {
+  return OREO_SHAPES[stringHash(botId) % OREO_SHAPES.length] ?? "flare";
+}
 
 /** The preset palette an Oreo face draws with: named for the Default Bot, hashed else. */
 export function oreoPaletteFor(botId: string) {
@@ -107,7 +116,7 @@ export function GeneratedBotAvatar({
 }
 
 /**
- * `Oreo` on the fixed `flare` shape, with the preset palette that `botId` picks.
+ * `Oreo` on the shape family and the preset palette that `botId` picks.
  *
  * The wrapper hides the drawing from a screen reader: the avatar's root states the Bot
  * name, and the SVG carries its own title.
@@ -124,7 +133,7 @@ function OreoBotAvatar({
       createAvatar({
         appearance: mode,
         palette: oreoPaletteFor(botId),
-        shape: "flare",
+        shape: oreoShapeFor(botId),
         tone: mode === "light" ? OREO_LIGHT_TONE : undefined,
         variantId: botId,
       }).svg,

@@ -5,6 +5,7 @@ import {
   BotAvatar,
   GeneratedBotAvatar,
   oreoPaletteFor,
+  oreoShapeFor,
 } from "../src/blocks/bot-avatar";
 import { AssistantAvatar, UserAvatar } from "../src/blocks/message-avatar";
 import { botAvatarStyleFrom } from "../src/lib/bot-avatar-style";
@@ -122,17 +123,19 @@ describe("生成头像", () => {
     expect(other).not.toBe(first);
   });
 
-  test("Oreo 用 flare 形状，并跟着明暗换色", () => {
+  test("Oreo 按 botId 选形状，并跟着明暗换色", () => {
     const light = renderToStaticMarkup(
       <GeneratedBotAvatar botId="bot-1" mode="light" style="oreo" />
     );
     const dark = renderToStaticMarkup(
       <GeneratedBotAvatar botId="bot-1" mode="dark" style="oreo" />
     );
+    const shape = oreoShapeFor("bot-1");
+    const title = `${shape.charAt(0).toUpperCase()}${shape.slice(1)} avatar`;
 
     expect(light).toContain("<svg");
-    expect(light).toContain("Flare avatar");
-    expect(dark).toContain("Flare avatar");
+    expect(light).toContain(title);
+    expect(dark).toContain(title);
     expect(dark).not.toBe(light);
   });
 
@@ -145,6 +148,23 @@ describe("生成头像", () => {
     );
 
     expect(other).not.toBe(first);
+  });
+});
+
+describe("Oreo 形状", () => {
+  test("由 botId 在 flare、nova、jade 里选", () => {
+    const picked = ["default", "bot-1", "bot-2", "bot-3", "bot-4"].map(
+      oreoShapeFor
+    );
+
+    expect(
+      picked.every((shape) => ["flare", "nova", "jade"].includes(shape))
+    ).toBeTruthy();
+    expect(new Set(picked).size).toBeGreaterThan(1);
+  });
+
+  test("同一个 botId 永远是同一个形状", () => {
+    expect(oreoShapeFor("bot-9")).toBe(oreoShapeFor("bot-9"));
   });
 });
 
