@@ -1,6 +1,7 @@
 import { isTimeZone } from "@workspace/agent";
 import { slugifyProviderId } from "@workspace/shared/model";
 import type { ModelProtocol } from "@workspace/shared/model";
+import { normalizeShortcutOverrides } from "@workspace/shared/shortcut";
 import z from "zod";
 
 import type { ModelRef, Provider, UserSettings } from "./settings.schema";
@@ -241,5 +242,6 @@ export function normalizeUserSettings(
     providers,
     defaultModel: normalizeDefaultModel(merged.defaultModel, providers),
     timeZone: normalizeTimeZone(merged.timeZone),
+    shortcuts: normalizeShortcutOverrides(merged.shortcuts),
   });
 }

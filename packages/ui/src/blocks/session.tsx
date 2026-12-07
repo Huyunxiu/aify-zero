@@ -55,6 +55,7 @@ import {
   emptyBackgroundActivities,
   groupBackgroundActivitiesByKind,
 } from "../lib/background-activity";
+import { takeComposerFocusRequest } from "../lib/composer-focus";
 import { contextUsedTokens } from "../lib/context-used-tokens";
 import { flattenModels, sameModel } from "../lib/models";
 import { client, queryClient } from "../lib/orpc";
@@ -147,6 +148,18 @@ export function Session({
   const navigate = useNavigate();
   const { t, i18n } = useTranslation();
   const lang = isLang(i18n.language) ? i18n.language : DEFAULT_LANG;
+
+  // A Shortcut that starts a new Session asks this session for the Composer.
+  // The ask is taken only while the session is visible: a covering dialog
+  // restores its own focus while it goes away.
+  const [composerFocusRequest, setComposerFocusRequest] = React.useState(0);
+  React.useEffect(() => {
+    if (covered || !takeComposerFocusRequest()) {
+      return;
+    }
+
+    setComposerFocusRequest((request) => request + 1);
+  }, [covered]);
 
   const getSettingsQuery = useQuery({
     queryKey: ["settings"],
@@ -911,6 +924,7 @@ export function Session({
                           >
                             <ComposerAttachments />
                             <ComposerEditor
+                              focusRequest={composerFocusRequest}
                               skills={
                                 listSessionResourcesQuery.data?.skills.map(
                                   (e) => ({

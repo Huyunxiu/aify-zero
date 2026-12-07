@@ -20,6 +20,7 @@ import { Route as ShellSettingsAppearanceRouteImport } from "./routes/_shell/set
 import { Route as ShellSettingsGeneralRouteImport } from "./routes/_shell/settings/general"
 import { Route as ShellSettingsMcpRouteImport } from "./routes/_shell/settings/mcp"
 import { Route as ShellSettingsProviderRouteImport } from "./routes/_shell/settings/provider"
+import { Route as ShellSettingsShortcutsRouteImport } from "./routes/_shell/settings/shortcuts"
 import { Route as ShellBotsBotIdIndexRouteImport } from "./routes/_shell/bots/$botId/index"
 import { Route as ShellBotsBotIdSettingsIndexRouteImport } from "./routes/_shell/bots/$botId/settings/index"
 import { Route as ShellBotsBotIdSettingsGeneralRouteImport } from "./routes/_shell/bots/$botId/settings/general"
@@ -82,6 +83,11 @@ const ShellSettingsProviderRoute = ShellSettingsProviderRouteImport.update({
   path: "/provider",
   getParentRoute: () => ShellSettingsRoute,
 } as any)
+const ShellSettingsShortcutsRoute = ShellSettingsShortcutsRouteImport.update({
+  id: "/shortcuts",
+  path: "/shortcuts",
+  getParentRoute: () => ShellSettingsRoute,
+} as any)
 const ShellBotsBotIdIndexRoute = ShellBotsBotIdIndexRouteImport.update({
   id: "/",
   path: "/",
@@ -133,6 +139,7 @@ export interface FileRoutesByFullPath {
   "/settings/general": typeof ShellSettingsGeneralRoute
   "/settings/mcp": typeof ShellSettingsMcpRoute
   "/settings/provider": typeof ShellSettingsProviderRoute
+  "/settings/shortcuts": typeof ShellSettingsShortcutsRoute
   "/sessions/": typeof ShellSessionsIndexRoute
   "/settings/": typeof ShellSettingsIndexRoute
   "/bots/$botId/": typeof ShellBotsBotIdIndexRoute
@@ -150,6 +157,7 @@ export interface FileRoutesByTo {
   "/settings/general": typeof ShellSettingsGeneralRoute
   "/settings/mcp": typeof ShellSettingsMcpRoute
   "/settings/provider": typeof ShellSettingsProviderRoute
+  "/settings/shortcuts": typeof ShellSettingsShortcutsRoute
   "/sessions": typeof ShellSessionsIndexRoute
   "/settings": typeof ShellSettingsIndexRoute
   "/bots/$botId": typeof ShellBotsBotIdIndexRoute
@@ -171,6 +179,7 @@ export interface FileRoutesById {
   "/_shell/settings/general": typeof ShellSettingsGeneralRoute
   "/_shell/settings/mcp": typeof ShellSettingsMcpRoute
   "/_shell/settings/provider": typeof ShellSettingsProviderRoute
+  "/_shell/settings/shortcuts": typeof ShellSettingsShortcutsRoute
   "/_shell/sessions/": typeof ShellSessionsIndexRoute
   "/_shell/settings/": typeof ShellSettingsIndexRoute
   "/_shell/bots/$botId/": typeof ShellBotsBotIdIndexRoute
@@ -192,6 +201,7 @@ export interface FileRouteTypes {
     | "/settings/general"
     | "/settings/mcp"
     | "/settings/provider"
+    | "/settings/shortcuts"
     | "/sessions/"
     | "/settings/"
     | "/bots/$botId/"
@@ -209,6 +219,7 @@ export interface FileRouteTypes {
     | "/settings/general"
     | "/settings/mcp"
     | "/settings/provider"
+    | "/settings/shortcuts"
     | "/sessions"
     | "/settings"
     | "/bots/$botId"
@@ -229,6 +240,7 @@ export interface FileRouteTypes {
     | "/_shell/settings/general"
     | "/_shell/settings/mcp"
     | "/_shell/settings/provider"
+    | "/_shell/settings/shortcuts"
     | "/_shell/sessions/"
     | "/_shell/settings/"
     | "/_shell/bots/$botId/"
@@ -324,6 +336,13 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof ShellSettingsProviderRouteImport
       parentRoute: typeof ShellSettingsRoute
     }
+    "/_shell/settings/shortcuts": {
+      id: "/_shell/settings/shortcuts"
+      path: "/shortcuts"
+      fullPath: "/settings/shortcuts"
+      preLoaderRoute: typeof ShellSettingsShortcutsRouteImport
+      parentRoute: typeof ShellSettingsRoute
+    }
     "/_shell/bots/$botId/": {
       id: "/_shell/bots/$botId/"
       path: "/"
@@ -381,6 +400,7 @@ interface ShellSettingsRouteChildren {
   ShellSettingsGeneralRoute: typeof ShellSettingsGeneralRoute
   ShellSettingsMcpRoute: typeof ShellSettingsMcpRoute
   ShellSettingsProviderRoute: typeof ShellSettingsProviderRoute
+  ShellSettingsShortcutsRoute: typeof ShellSettingsShortcutsRoute
   ShellSettingsIndexRoute: typeof ShellSettingsIndexRoute
 }
 
@@ -389,6 +409,7 @@ const ShellSettingsRouteChildren: ShellSettingsRouteChildren = {
   ShellSettingsGeneralRoute: ShellSettingsGeneralRoute,
   ShellSettingsMcpRoute: ShellSettingsMcpRoute,
   ShellSettingsProviderRoute: ShellSettingsProviderRoute,
+  ShellSettingsShortcutsRoute: ShellSettingsShortcutsRoute,
   ShellSettingsIndexRoute: ShellSettingsIndexRoute,
 }
 
