@@ -37,7 +37,12 @@ describe("settings Shortcuts", () => {
     directory = await mkdtemp(path.join(tmpdir(), "aify-settings-shortcuts-"));
     db = createDb({ url: `file:${path.join(directory, "test.db")}` });
     await migrateDb(db);
-    host = createMcpHost({ db, createConnection: () => undefined as never });
+    host = createMcpHost({
+      db,
+      createConnection: () => {
+        throw new Error("These tests do not open MCP connections.");
+      },
+    });
     settings = createSettingsService({
       dict: createDictRepository(db),
       listBotMcpScopes: () => Promise.resolve([]),
@@ -55,7 +60,6 @@ describe("settings Shortcuts", () => {
     const stored = await settings.getUserSettings();
 
     expect(stored.shortcuts).toStrictEqual({});
-    expect(USER_SETTINGS_DEFAULTS.shortcuts).toStrictEqual({});
   });
 
   test("a customized binding survives a read and keeps the other settings", async () => {

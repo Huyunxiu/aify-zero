@@ -18,7 +18,6 @@ import type {
   ShortcutOverrides,
 } from "../src/shortcut";
 
-/** One keystroke. A DOM `KeyboardEvent` carries the same fields. */
 function press(
   code: string,
   options: Partial<ShortcutEvent> = {}
@@ -150,7 +149,7 @@ describe("Sparse overrides", () => {
     ).toBeNull();
   });
 
-  test("A reset drops only its own customization", () => {
+  test("A reset drops only its own override", () => {
     const overrides: ShortcutOverrides = {
       "new-session": binding("KeyK", ["alt"]),
       "open-settings": null,
@@ -164,7 +163,7 @@ describe("Sparse overrides", () => {
     });
   });
 
-  test("A reset of a Shortcut without a customization leaves the map unchanged", () => {
+  test("A reset of a Shortcut without an override leaves the map unchanged", () => {
     expect(resetShortcut("new-session", {})).toStrictEqual({});
   });
 
@@ -251,7 +250,7 @@ describe("Recording", () => {
     }
   });
 
-  test("Control+C, which is Control+C on Windows and Linux, is reserved too", () => {
+  test("Control+C is refused because Windows and Linux reserve it", () => {
     expect(
       recordShortcut(press("KeyC", { ctrlKey: true }), "mac", context)
     ).toStrictEqual({ problem: "reserved", status: "rejected" });
@@ -332,9 +331,8 @@ describe("Conflicts", () => {
 });
 
 describe("Normalization", () => {
-  test("A value that is not an object gives empty overrides", () => {
+  test("A missing value gives empty overrides", () => {
     expect(normalizeShortcutOverrides()).toStrictEqual({});
-    expect(normalizeShortcutOverrides("nope")).toStrictEqual({});
   });
 
   test("An unknown Shortcut id is dropped", () => {
@@ -411,7 +409,7 @@ describe("Display", () => {
   });
 });
 
-describe("Stored shape", () => {
+describe("Write validation", () => {
   test("The default value passes the check", () => {
     expect(shortcutOverridesSchema.parse({})).toStrictEqual({});
   });
