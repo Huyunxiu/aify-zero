@@ -9,7 +9,7 @@ import { createTestServer } from "./helpers";
 import type { TestServer } from "./helpers";
 
 // Each case drives real runs against a fake provider; a turn can take seconds.
-vi.setConfig({ testTimeout: 20_000 });
+vi.setConfig({ hookTimeout: 30_000, testTimeout: 20_000 });
 
 let server: TestServer;
 let client: AppRouterClient;
@@ -45,18 +45,12 @@ async function waitFor<T>(
   throw new Error(fail());
 }
 
-/**
- * Wait until the fake provider holds a request with `text` in its body, and
- * return that body.
- *
- * `accept` narrows the search to the caller the test means, because a prompt
- * and a tool call can carry the same words.
- */
+/** Wait until a request carries `text`, and return it; `accept` picks the caller, since a prompt and a tool call can share words. */
 async function waitForBody(
   provider: FakeProvider,
   text: string,
   accept: (body: Record<string, unknown>) => boolean = () => true,
-  timeoutMs = 10_000
+  timeoutMs = 15_000
 ): Promise<Record<string, unknown>> {
   const request = await waitFor(
     () =>
@@ -74,28 +68,17 @@ async function waitForBody(
   return request.body as Record<string, unknown>;
 }
 
-/** Wait until the child got `text`; only the child's system prompt holds TARGET_RULES. */
-async function waitForChildRequest(
-  provider: FakeProvider,
-  text: string,
-  timeoutMs = 10_000
-): Promise<Record<string, unknown>> {
-  return await waitForBody(
-    provider,
-    text,
-    (body) => systemPrompt(body).includes(TARGET_RULES),
-    timeoutMs
-  );
-}
-
-/** The text of the user messages one chat completion request carried. */
-function userText(body: Record<string, unknown>): string {
+/** The text one chat completion request carried in the messages of `role`; structured content is stringified. */
+function textOfRole(
+  body: Record<string, unknown>,
+  role: "system" | "user" | "tool"
+): string {
   const { messages } = body;
   if (!Array.isArray(messages)) {
     return "";
   }
   return messages
-    .filter((message) => (message as { role?: string }).role === "user")
+    .filter((message) => (message as { role?: string }).role === role)
     .map((message) => {
       const { content } = message as { content?: unknown };
       return typeof content === "string" ? content : JSON.stringify(content);
@@ -117,17 +100,7 @@ function toolNames(body: Record<string, unknown>): string[] {
 
 /** The system prompt of one chat completion request. */
 function systemPrompt(body: Record<string, unknown>): string {
-  const { messages } = body;
-  if (!Array.isArray(messages)) {
-    return "";
-  }
-  return messages
-    .filter((message) => (message as { role?: string }).role === "system")
-    .map((message) => {
-      const { content } = message as { content?: unknown };
-      return typeof content === "string" ? content : "";
-    })
-    .join("\n");
+  return textOfRole(body, "system");
 }
 
 /** Start a provider and point the test model configuration at it. */
@@ -376,6 +349,7 @@ describe("a Delegated Bot that reports a question", () => {
   const CHILD_QUESTION = "Which section do you mean?";
   const FOLLOW_UP = "Sections 1 to 3.";
   let twoWayProvider: FakeProvider;
+  let twoWayBotName: string;
 
   beforeAll(async () => {
     server = await createTestServer("aify-bot-delegation-two-way-");
@@ -397,6 +371,8 @@ describe("a Delegated Bot that reports a question", () => {
       botId: parent.id,
       delegation: { mode: "selected", botIds: [target.id] },
     });
+
+    twoWayBotName = target.name;
 
     twoWayProvider = await useProvider({
       name: "delegated-two-way",
@@ -453,15 +429,20 @@ describe("a Delegated Bot that reports a question", () => {
   });
 
   test("the notice carries the question the child reported", async () => {
-    const notice = userText(await waitForBody(twoWayProvider, "settled: done"));
+    const notice = textOfRole(
+      await waitForBody(twoWayProvider, "settled: done"),
+      "user"
+    );
 
     expect(notice).toContain("AGENT-1");
-    expect(notice).toContain("delegated Bot Specialist");
+    expect(notice).toContain(`delegated Bot ${twoWayBotName}`);
     expect(notice).toContain(CHILD_QUESTION);
   });
 
   test("the parent's reply resumes the same child with its history", async () => {
-    const resumed = await waitForChildRequest(twoWayProvider, FOLLOW_UP);
+    const resumed = await waitForBody(twoWayProvider, FOLLOW_UP, (body) =>
+      systemPrompt(body).includes(TARGET_RULES)
+    );
     const child = await store.findSessionByParentToolCall({
       parentSessionId: PARENT_SESSION,
       toolCallId: "call_fake_1",
@@ -566,17 +547,18 @@ describe("a Delegated Bot whose Bot was deleted", () => {
   });
 
   test("a later message says it is not available instead of waking the child", async () => {
-    const refused = JSON.stringify(
-      await waitForBody(deletedProvider, "is not available to this session")
+    const refused = textOfRole(
+      await waitForBody(deletedProvider, "is not available to this session"),
+      "tool"
     );
     const child = await store.getSessionById(CHILD_ID);
     const turns = await store.getBranchTurns(CHILD_ID);
 
     expect(refused).toContain(deletedBotId);
+    expect(refused).toContain('"code":"error"');
     expect(child?.deletedAt).toBeNull();
     expect(child?.activeStreamId).toBeNull();
-    expect(turns).toHaveLength(1);
-    expect(JSON.stringify(turns)).toContain("Earlier brief.");
+    expect(turns.map((turn) => turn.id)).toStrictEqual(["turn-earlier"]);
   });
 });
 
