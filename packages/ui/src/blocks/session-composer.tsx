@@ -68,7 +68,7 @@ export type SessionComposerProps = {
   /** What Enter means while a turn runs. */
   busyMode: SubmitMode;
   /** The Context Breakdown a caller already holds; absent reads it on open. */
-  breakdown?: ContextBreakdown | null;
+  breakdown?: ContextBreakdown;
   /** The commands the editor offers after `@`. */
   commands: AgentCommand[];
   /** Whether the Compact action may run now. */

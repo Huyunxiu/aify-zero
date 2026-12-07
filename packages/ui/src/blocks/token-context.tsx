@@ -134,8 +134,8 @@ export type ContextOccupancyPanelProps = {
   /** Whether the Compact action may run now. */
   compactDisabled?: boolean;
   /**
-   * What fills the window. `undefined` asks the body to read it; `null` says
-   * the caller read it and the answer was none.
+   * What fills the window. `null` says the read found no breakdown; the panel
+   * then draws the rows it can without one.
    */
   breakdown?: ContextBreakdown | null;
   /** The loaded branch, for the recent output speeds. */
@@ -235,7 +235,12 @@ export const ContextOccupancyPanel = ({
   );
 };
 
-export type ContextOccupancyProps = ContextOccupancyPanelProps & {
+export type ContextOccupancyProps = Omit<
+  ContextOccupancyPanelProps,
+  "breakdown"
+> & {
+  /** A breakdown the caller holds; absent reads it when the Popover opens. */
+  breakdown?: ContextBreakdown;
   /** The session whose breakdown is read; absent before the session exists. */
   sessionId?: string;
   /** Changes when a turn settles, so the breakdown refreshes at the seam. */
@@ -309,7 +314,9 @@ export const ContextBreakdownBody = ({
   revisionKey,
   sessionId,
   ...panel
-}: ContextOccupancyPanelProps & {
+}: Omit<ContextOccupancyPanelProps, "breakdown"> & {
+  /** A breakdown the caller holds; absent reads it from the session. */
+  breakdown?: ContextBreakdown;
   sessionId?: string;
   revisionKey: string;
 }) => {
