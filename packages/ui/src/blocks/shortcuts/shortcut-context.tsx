@@ -18,10 +18,12 @@ import type {
 } from "@workspace/shared/shortcut";
 import { toastManager } from "@workspace/ui/components/toast";
 import { requestComposerFocus } from "@workspace/ui/lib/composer-focus";
+import { isDesktopShell } from "@workspace/ui/lib/desktop";
 import { client } from "@workspace/ui/lib/orpc";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
+import { actingShortcutOverrides } from "./availability";
 import { detectShortcutPlatform } from "./platform";
 import { useGlobalShortcuts } from "./use-global-shortcuts";
 
@@ -102,6 +104,15 @@ export function ShortcutProvider({
     [settingsQuery.data?.shortcuts]
   );
 
+  // The bindings that this environment can deliver. A browser keeps some
+  // combinations for itself; such a binding shows no keys and adds no listener
+  // there. The desktop shell delivers every binding. The stored value is not
+  // changed.
+  const actingOverrides = React.useMemo(
+    () => actingShortcutOverrides(overrides, platform, isDesktopShell),
+    [overrides, platform]
+  );
+
   const [recordingId, setRecordingId] = React.useState<ShortcutId | null>(null);
   const [refusal, setRefusal] = React.useState<ShortcutRefusal | null>(null);
 
@@ -123,8 +134,8 @@ export function ShortcutProvider({
   const { mutate: save } = saveMutation;
 
   const bindingOf = React.useCallback(
-    (id: ShortcutId) => resolveShortcut(id, overrides),
-    [overrides]
+    (id: ShortcutId) => resolveShortcut(id, actingOverrides),
+    [actingOverrides]
   );
 
   const isCustomized = React.useCallback(
@@ -196,7 +207,7 @@ export function ShortcutProvider({
     enabled: recordingId === null,
     newSession: openNewSession,
     openSettings,
-    overrides,
+    overrides: actingOverrides,
     platform,
   });
 

@@ -41,8 +41,12 @@ export type ShortcutDefinition = {
  * stored shape. A new Shortcut is one entry here.
  */
 export const SHORTCUTS: Readonly<Record<ShortcutId, ShortcutDefinition>> = {
-  "new-session": { defaultBinding: { key: "KeyN", modifiers: ["mod"] } },
-  "open-settings": { defaultBinding: { key: "Comma", modifiers: ["mod"] } },
+  "new-session": {
+    defaultBinding: { key: "KeyN", modifiers: ["mod", "alt"] },
+  },
+  "open-settings": {
+    defaultBinding: { key: "Comma", modifiers: ["mod", "alt"] },
+  },
 };
 
 /**
@@ -139,6 +143,12 @@ const DISPLAY_ORDER: Readonly<
 > = {
   mac: ["ctrl", "alt", "shift", "mod"],
   other: ["mod", "ctrl", "alt", "shift"],
+};
+
+/** The text between the parts of one binding, per platform. */
+const DISPLAY_SEPARATOR: Readonly<Record<ShortcutPlatform, string>> = {
+  mac: "",
+  other: "+",
 };
 
 /**
@@ -532,7 +542,9 @@ export function formatShortcut(
   binding: ShortcutBinding,
   platform: ShortcutPlatform
 ): string {
-  return formatShortcutParts(binding, platform).join(" ");
+  return formatShortcutParts(binding, platform).join(
+    DISPLAY_SEPARATOR[platform]
+  );
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

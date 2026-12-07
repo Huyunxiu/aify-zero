@@ -2,7 +2,8 @@
 
 The sidebar shows a Shortcut on the New Session button, but the keys do nothing, and
 Settings has no address that lists key combinations. This change adds managed Shortcuts:
-New Session (`Mod+N`) and Open Settings (`Mod+,`), with a Shortcuts Settings Section.
+New Session (`Mod+Alt+N`) and Open Settings (`Mod+Alt+,`), with a Shortcuts Settings
+Section.
 
 ## Where the listener runs
 
@@ -63,8 +64,8 @@ still refused.
 - **Store platform-specific accelerators.** One server serves a macOS device and a Windows
   device. One of them would read the accelerators of the other.
 - **Pause every Shortcut inside the terminal.** That keeps the shell's Control keys away
-  from the listener, but it also takes `⌘N` from the Operator who is in the terminal on
-  macOS.
+  from the listener, but it also takes `⌥⌘N` from the Operator who is in the terminal
+  on macOS.
 - **Let a customization keep the keys of another Shortcut's default.** One combination would
   then reach two actions, and no screen would say which one acts.
 - **Let the later Shortcut keep the keys.** The last Shortcut in registry order would then
@@ -75,10 +76,14 @@ still refused.
 - The interface has one listener and one rule. The server checks the same rule on write. Read
   normalization drops an unknown or malformed entry, or a customization that would take the
   keys of another Shortcut's default, and returns the rest.
-- A web browser owns some combinations: `Cmd+N` in each browser, and `Cmd+,` in Safari. The
-  Operator changes those Shortcuts in the Shortcuts Settings Section.
+- A web browser keeps some combinations: `Cmd+N` in every browser, and `Cmd+,` in a browser
+  on macOS. A Shortcut that resolves to one of them does not show and does not listen in a
+  browser. The desktop shell gives it to the page.
+- The built-in defaults press `Alt` with `Mod`, so every browser gives them to the page. The
+  Operator changes a Shortcut in the Shortcuts Settings Section when a saved binding collides
+  with a browser command.
 - Inside the terminal, a combination that presses Control stays with the shell, on every
-  platform. A combination without Control stays global, so `⌘N` acts from the terminal on
+  platform. A combination without Control stays global, so `⌥⌘N` acts from the terminal on
   macOS.
 - A Composer focus request is a single flag. A navigation that mounts no Session leaves it
   set, so the first Session that mounts while it is not covered takes the caret. Both the
