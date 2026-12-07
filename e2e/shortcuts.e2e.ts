@@ -30,10 +30,30 @@ test("Shortcuts start a Session, open Settings, and follow the recorded binding"
       name: "New Session",
       exact: true,
     });
-    await newSessionButton.hover();
-    await expect(newSessionButton.getByText("Ctrl N")).toBeVisible();
+    const settings = page.locator('[data-slot="dialog-content"]');
 
-    await page.keyboard.press("Control+n");
+    // A browser keeps Ctrl N for a new window, so the default offers no keys.
+    await newSessionButton.hover();
+    await expect(newSessionButton.locator("kbd")).toHaveCount(0);
+
+    // A combination that the browser gives to the page acts.
+    await page.keyboard.press("Control+,");
+    await expect(page).toHaveURL(settingsGeneral);
+    await settings.getByRole("button", { name: "Shortcuts" }).click();
+    await expect(page).toHaveURL(/\/settings\/shortcuts$/u);
+    await settings
+      .getByRole("button", { name: "Record Shortcut" })
+      .first()
+      .click();
+    await page.keyboard.press("Alt+k");
+    await expect(settings.getByText("Alt K", { exact: true })).toBeVisible();
+    await settings.getByRole("button", { name: "Back to app" }).click();
+    await expect(page).toHaveURL(/\/sessions$/u);
+
+    await newSessionButton.hover();
+    await expect(newSessionButton.getByText("Alt K")).toBeVisible();
+
+    await page.keyboard.press("Alt+k");
     await expect(page).toHaveURL(/\/sessions\/[^/?]+/u);
     const composer = page.getByRole("textbox", { name: COMPOSER_NAME });
     await expect(composer).toBeFocused();
@@ -53,7 +73,6 @@ test("Shortcuts start a Session, open Settings, and follow the recorded binding"
     await page.keyboard.press("Control+,");
     await expect(page).toHaveURL(settingsGeneral);
 
-    const settings = page.locator('[data-slot="dialog-content"]');
     await expect(
       settings.getByRole("button", { name: "Back to app" })
     ).toBeVisible();
@@ -124,14 +143,15 @@ test("Shortcuts start a Session, open Settings, and follow the recorded binding"
     await settingsButton.click();
     await settings.getByRole("button", { name: "Shortcuts" }).click();
     await settings.getByRole("button", { name: "Reset all" }).click();
-    await expect(settings.getByText("Ctrl N", { exact: true })).toBeVisible();
+    // A browser keeps Ctrl N, so the default has no keys here.
+    await expect(settings.getByText("Not set", { exact: true })).toBeVisible();
     await expect(settings.getByText("Ctrl ,", { exact: true })).toBeVisible();
 
     await recorders.first().click();
     await page.keyboard.press("Alt+k");
     await expect(settings.getByText("Alt K", { exact: true })).toBeVisible();
     await settings.getByRole("button", { name: "Reset", exact: true }).click();
-    await expect(settings.getByText("Ctrl N", { exact: true })).toBeVisible();
+    await expect(settings.getByText("Not set", { exact: true })).toBeVisible();
     await expect(
       settings.getByRole("button", { name: "Reset all" })
     ).toHaveCount(0);
@@ -140,7 +160,7 @@ test("Shortcuts start a Session, open Settings, and follow the recorded binding"
     await expect(page).toHaveURL(/\/sessions\/[^/?]+/u);
     const before = page.url();
     await page.keyboard.press("Control+n");
-    await expect(page).not.toHaveURL(before);
+    await expect(page).toHaveURL(before);
   } catch (error) {
     failed = true;
     throw error;
@@ -161,14 +181,18 @@ test("A cleared Shortcut frees its keys, a reset that would take them is refused
     await expect(page.getByText("No projects", { exact: true })).toBeVisible();
 
     const settings = page.locator('[data-slot="dialog-content"]');
+    /** One Shortcut row, named by its action. */
+    const row = (action: string) =>
+      settings.locator('[data-slot="item"]').filter({ hasText: action });
     await page.getByRole("button", { name: "Settings" }).click();
     await settings.getByRole("button", { name: "Shortcuts" }).click();
 
-    await settings
+    await row("Open Settings")
       .getByRole("button", { name: "Clear Shortcut", exact: true })
-      .nth(1)
       .click();
-    await expect(settings.getByText("Not set", { exact: true })).toBeVisible();
+    await expect(
+      row("Open Settings").getByText("Not set", { exact: true })
+    ).toBeVisible();
 
     await settings
       .getByRole("button", { name: "Record Shortcut" })
@@ -185,20 +209,22 @@ test("A cleared Shortcut frees its keys, a reset that would take them is refused
 
     await page.getByRole("button", { name: "Settings" }).click();
     await settings.getByRole("button", { name: "Shortcuts" }).click();
-    await settings
+    await row("Open Settings")
       .getByRole("button", { name: "Reset", exact: true })
-      .nth(1)
       .click();
     await expect(
       settings.getByText("This key combination is used by New Session.", {
         exact: true,
       })
     ).toBeVisible();
-    await expect(settings.getByText("Not set", { exact: true })).toBeVisible();
+    await expect(
+      row("Open Settings").getByText("Not set", { exact: true })
+    ).toBeVisible();
 
     await settings.getByRole("button", { name: "Reset all" }).click();
-    await expect(settings.getByText("Ctrl N", { exact: true })).toBeVisible();
-    await expect(settings.getByText("Not set", { exact: true })).toHaveCount(0);
+    // A browser keeps Ctrl N, so the default has no keys here.
+    await expect(settings.getByText("Not set", { exact: true })).toBeVisible();
+    await expect(settings.getByText("Ctrl ,", { exact: true })).toBeVisible();
     await expect(
       settings.getByText("This key combination is used by New Session.", {
         exact: true,
