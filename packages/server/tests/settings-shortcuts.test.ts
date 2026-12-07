@@ -129,7 +129,7 @@ describe("settings Shortcuts", () => {
     });
   });
 
-  test("a cleared Shortcut frees its keys for another Shortcut", async () => {
+  test("a cleared Shortcut reads back with its freed keys", async () => {
     await settings.updateUserSettings(
       updateUserSettingsSchema.parse({
         shortcuts: {
@@ -144,6 +144,24 @@ describe("settings Shortcuts", () => {
       "new-session": { key: "Comma", modifiers: ["mod"] },
       "open-settings": null,
     });
+  });
+
+  test("a stored conflicting map reads back as a map without the loser", async () => {
+    const dict = createDictRepository(db);
+    await dict.create({
+      code: "user.settings",
+      name: "User Settings",
+      content: {
+        ...USER_SETTINGS_DEFAULTS,
+        shortcuts: {
+          "new-session": { key: "Comma", modifiers: ["mod"] },
+          "open-settings": { key: "Comma", modifiers: ["mod"] },
+        },
+      },
+    });
+
+    const stored = await settings.getUserSettings();
+    expect(stored.shortcuts).toStrictEqual({});
   });
 
   test("the API refuses a reserved combination", () => {
