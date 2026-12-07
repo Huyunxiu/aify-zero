@@ -23,16 +23,13 @@ const SPECIALIST_MODEL = {
 
 const TARGET_RULES = "You are the documentation specialist.";
 
-/** Every provider this file started; the runs behind them stop at teardown. */
 const providers: FakeProvider[] = [];
 
-/** Poll `found` until it answers; `fail` says what was missing when time runs out. */
 async function waitFor<T>(
   found: () => T | undefined,
-  fail: () => string,
-  timeoutMs = 10_000
+  fail: () => string
 ): Promise<T> {
-  const deadline = Date.now() + timeoutMs;
+  const deadline = Date.now() + 15_000;
   while (Date.now() < deadline) {
     const value = found();
     if (value !== undefined) {
@@ -45,12 +42,11 @@ async function waitFor<T>(
   throw new Error(fail());
 }
 
-/** Wait until a request carries `text`, and return it; `accept` picks the caller, since a prompt and a tool call can share words. */
+/** `accept` picks the caller: a prompt and a tool call can share words. */
 async function waitForBody(
   provider: FakeProvider,
   text: string,
-  accept: (body: Record<string, unknown>) => boolean = () => true,
-  timeoutMs = 15_000
+  accept: (body: Record<string, unknown>) => boolean = () => true
 ): Promise<Record<string, unknown>> {
   const request = await waitFor(
     () =>
@@ -61,46 +57,35 @@ async function waitForBody(
     () =>
       `the provider never received a request with "${text}"; saw: ${provider.requests
         .map((candidate) => JSON.stringify(candidate.body ?? {}).slice(0, 120))
-        .join(" | ")}`,
-    timeoutMs
+        .join(" | ")}`
   );
 
   return request.body as Record<string, unknown>;
 }
 
-/** The text one chat completion request carried in the messages of `role`; structured content is stringified. */
+/** Structured content is stringified, so a tool result matches as JSON text. */
 function textOfRole(
   body: Record<string, unknown>,
   role: "system" | "user" | "tool"
 ): string {
-  const { messages } = body;
-  if (!Array.isArray(messages)) {
-    return "";
-  }
+  const messages = body.messages as {
+    role?: string;
+    content?: unknown;
+  }[];
   return messages
-    .filter((message) => (message as { role?: string }).role === role)
-    .map((message) => {
-      const { content } = message as { content?: unknown };
-      return typeof content === "string" ? content : JSON.stringify(content);
-    })
+    .filter((message) => message.role === role)
+    .map((message) =>
+      typeof message.content === "string"
+        ? message.content
+        : JSON.stringify(message.content)
+    )
     .join("\n");
 }
 
-/** The names of the tools one chat completion request declared. */
 function toolNames(body: Record<string, unknown>): string[] {
-  const { tools } = body;
-  if (!Array.isArray(tools)) {
-    return [];
-  }
-  return tools.map((entry) => {
-    const tool = entry as { function?: { name?: string } };
-    return tool.function?.name ?? "";
-  });
-}
+  const tools = body.tools as { function?: { name?: string } }[];
 
-/** The system prompt of one chat completion request. */
-function systemPrompt(body: Record<string, unknown>): string {
-  return textOfRole(body, "system");
+  return tools.map((tool) => tool.function?.name ?? "");
 }
 
 /** Start a provider and point the test model configuration at it. */
@@ -124,26 +109,6 @@ async function useProvider(scenario: Scenario): Promise<FakeProvider> {
     ],
   });
   return provider;
-}
-
-/** The user turn a session starts from. */
-function greeting(text: string) {
-  const now = Date.now();
-  return {
-    id: `t-${now}`,
-    type: "user" as const,
-    createdAt: now,
-    status: "done" as const,
-    content: [
-      {
-        id: `st-${now}`,
-        type: "user" as const,
-        createdAt: now,
-        status: "done" as const,
-        content: [{ type: "text" as const, text, createdAt: now }],
-      },
-    ],
-  };
 }
 
 describe("Bot delegation CRUD", () => {
@@ -220,7 +185,6 @@ describe("a delegated Bot run", () => {
       description: "Answers documentation questions",
       instructions: TARGET_RULES,
       defaultModel: SPECIALIST_MODEL,
-      // A read-heavy specialist: it needs no shell and no files of its own.
       toolGroups: {
         files: false,
         shell: false,
@@ -268,7 +232,7 @@ describe("a delegated Bot run", () => {
       sessionId: "s-delegation-parent",
       botId: parent.id,
       model: PARENT_MODEL,
-      turns: [greeting("Ask the specialist.")],
+      turns: [buildPromptTurn("Ask the specialist.")],
     });
 
     await waitForBody(runProvider, TARGET_RULES);
@@ -284,7 +248,7 @@ describe("a delegated Bot run", () => {
 
   test("the parent's catalog names the Bot it may start", async () => {
     const parentBody = await waitForBody(runProvider, "### Delegatable Bots");
-    const prompt = systemPrompt(parentBody);
+    const prompt = textOfRole(parentBody, "system");
 
     expect(prompt).toContain(targetBotName);
     expect(prompt).toContain(targetBotId);
@@ -293,7 +257,7 @@ describe("a delegated Bot run", () => {
 
   test("the child runs the target Bot's prompt and model", async () => {
     const childBody = await waitForBody(runProvider, TARGET_RULES);
-    const prompt = systemPrompt(childBody);
+    const prompt = textOfRole(childBody, "system");
 
     expect(childBody.model).toBe(SPECIALIST_MODEL.modelId);
     expect(prompt).toContain("You are a subagent launched by a parent agent");
@@ -414,7 +378,7 @@ describe("a Delegated Bot that reports a question", () => {
       sessionId: PARENT_SESSION,
       botId: parent.id,
       model: PARENT_MODEL,
-      turns: [greeting("Ask the specialist.")],
+      turns: [buildPromptTurn("Ask the specialist.")],
     });
 
     await waitForBody(twoWayProvider, "settled: done");
@@ -441,18 +405,14 @@ describe("a Delegated Bot that reports a question", () => {
 
   test("the parent's reply resumes the same child with its history", async () => {
     const resumed = await waitForBody(twoWayProvider, FOLLOW_UP, (body) =>
-      systemPrompt(body).includes(TARGET_RULES)
+      textOfRole(body, "system").includes(TARGET_RULES)
     );
     const child = await store.findSessionByParentToolCall({
       parentSessionId: PARENT_SESSION,
       toolCallId: "call_fake_1",
     });
 
-    if (child === null) {
-      throw new Error("the parent never started the child");
-    }
-
-    const turns = JSON.stringify(await store.getBranchTurns(child.id));
+    const turns = JSON.stringify(await store.getBranchTurns(child!.id));
 
     expect(JSON.stringify(resumed)).toContain(CHILD_QUESTION);
     await expect(store.listChildSessions(PARENT_SESSION)).resolves.toHaveLength(
@@ -534,7 +494,7 @@ describe("a Delegated Bot whose Bot was deleted", () => {
       sessionId: PARENT_SESSION,
       botId: parent.id,
       model: PARENT_MODEL,
-      turns: [greeting("Ask about the old answer.")],
+      turns: [buildPromptTurn("Ask about the old answer.")],
     });
   });
 
@@ -618,14 +578,16 @@ describe("a built-in Subagent under a custom Bot", () => {
       sessionId: "s-builtin-parent",
       botId: parent.id,
       model: PARENT_MODEL,
-      turns: [greeting("Find the entry point.")],
+      turns: [buildPromptTurn("Find the entry point.")],
     });
 
     const childBody = await waitForBody(
       provider,
       "You are the exploration subagent"
     );
-    expect(systemPrompt(childBody)).toContain("Always cite a file path.");
+    expect(textOfRole(childBody, "system")).toContain(
+      "Always cite a file path."
+    );
   });
 });
 
@@ -684,7 +646,6 @@ describe("deleting a Bot that a Delegated Bot ran", () => {
     const deleted = await client.bot.delete({ botId: target.id });
     expect(deleted.deleted).toBeTruthy();
 
-    // The parent's history keeps the child row and the name of the deleted Bot.
     const child = await store.getSessionById("s-delegated-child");
     expect(child?.delegateBotId).toBe(target.id);
     expect(child?.deletedAt).toBeNull();
@@ -718,11 +679,11 @@ describe("deleting a Bot that a Delegated Bot ran", () => {
       sessionId: "s-deleted-target",
       botId: parent.id,
       model: PARENT_MODEL,
-      turns: [greeting("Hello.")],
+      turns: [buildPromptTurn("Hello.")],
     });
 
     const body = await waitForBody(provider, "## Available Subagents");
-    expect(systemPrompt(body)).not.toContain("### Delegatable Bots");
+    expect(textOfRole(body, "system")).not.toContain("### Delegatable Bots");
   });
 
   test("deleting the parent session releases the child's sandbox", async () => {
