@@ -84,6 +84,11 @@ The scripts live in `packages/agent/scenarios/`. `--scenario` names one there wi
 `.json`. A value that is an absolute path, holds `/`, or ends in `.json` is read from disk as
 a path, from the current directory, so a one-off script can live in `/tmp`.
 
+A feature whose scene needs a different shape from the shared scripts keeps its own file
+under `docs/verify-aify-zero/scenes/` and passes that path, for example
+`--scenario docs/verify-aify-zero/scenes/side-session.json`. The feature map names the path
+it needs.
+
 The table names the scripts the mapped features need; the directory holds more.
 
 ## Doctor

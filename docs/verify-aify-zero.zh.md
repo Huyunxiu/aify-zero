@@ -79,6 +79,10 @@ API 启动时打印的 `[auth] sign in:` 是同一个形状，但现场在播种
 剧本在 `packages/agent/scenarios/`。`--scenario` 填那里的文件名，不带 `.json`。若取值是绝对路径、含 `/`
 或以 `.json` 结尾，则按当前目录解析成路径读取，因此一次性脚本可以放在 `/tmp`。
 
+某个特性需要的剧本形状和共用脚本不同时，把剧本放在 `docs/verify-aify-zero/scenes/` 下，
+把路径交给 `--scenario`，例如
+`--scenario docs/verify-aify-zero/scenes/side-session.json`。特性地图里写明它需要的路径。
+
 表里列的是已登记特性需要的剧本；目录里还有更多。
 
 ## 体检
