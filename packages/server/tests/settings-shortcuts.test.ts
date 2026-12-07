@@ -129,7 +129,7 @@ describe("settings Shortcuts", () => {
     });
   });
 
-  test("a cleared Shortcut reads back with its freed keys", async () => {
+  test("a cleared Shortcut frees its keys for another Shortcut", async () => {
     await settings.updateUserSettings(
       updateUserSettingsSchema.parse({
         shortcuts: {
@@ -146,7 +146,7 @@ describe("settings Shortcuts", () => {
     });
   });
 
-  test("a stored conflicting map reads back as a map without the loser", async () => {
+  test("a stored conflicting map drops the later Shortcut", async () => {
     const dict = createDictRepository(db);
     await dict.create({
       code: "user.settings",
@@ -154,14 +154,16 @@ describe("settings Shortcuts", () => {
       content: {
         ...USER_SETTINGS_DEFAULTS,
         shortcuts: {
-          "new-session": { key: "Comma", modifiers: ["mod", "alt"] },
-          "open-settings": { key: "Comma", modifiers: ["mod", "alt"] },
+          "new-session": { key: "KeyJ", modifiers: ["mod", "shift"] },
+          "open-settings": { key: "KeyJ", modifiers: ["mod", "shift"] },
         },
       },
     });
 
     const stored = await settings.getUserSettings();
-    expect(stored.shortcuts).toStrictEqual({});
+    expect(stored.shortcuts).toStrictEqual({
+      "new-session": { key: "KeyJ", modifiers: ["mod", "shift"] },
+    });
   });
 
   test("the API refuses a reserved combination", () => {
