@@ -2,6 +2,7 @@ import type {
   AgentStreamEvent,
   AgentTurn,
   ApprovalPolicy,
+  SubagentDelegateBot,
 } from "@workspace/agent-client";
 import type { Sandbox } from "@workspace/sandbox";
 
@@ -63,6 +64,8 @@ export interface TranscriptReader {
 export interface SubagentSummary {
   readonly name: string;
   readonly sessionId: string;
+  /** The custom Bot that ran it, when it ran as a Delegated Bot. */
+  readonly delegateBot?: SubagentDelegateBot;
   /**
    * What kind of thing the name reaches.
    *
@@ -85,7 +88,10 @@ export interface SubagentListResult {
 }
 
 export interface SubagentCreateRequest {
-  readonly definition: SubagentDefinition;
+  /** A built-in Subagent type; absent when the call names a Bot instead. */
+  readonly definition?: SubagentDefinition;
+  /** An authorized custom Bot to run as a Delegated Bot. */
+  readonly botId?: string;
   readonly prompt: string;
   readonly description: string;
   /** The parent tool call that made it; the same call re-run finds the same child. */
@@ -96,6 +102,12 @@ export interface SubagentCreated {
   /** The name the parent session reaches it by; null only for a row older than names. */
   readonly name: string | null;
   readonly sessionId: string;
+  /** The custom Bot that ran it, when the call named one. */
+  readonly delegateBot?: {
+    id: string;
+    name: string;
+    avatarPath: string | null;
+  };
 }
 
 /**
@@ -126,6 +138,8 @@ export interface SubagentSettlement {
   readonly sessionId: string;
   readonly name: string;
   readonly subagentType: string;
+  /** The custom Bot that ran it; a built-in Subagent leaves it out. */
+  readonly delegateBot?: Pick<SubagentDelegateBot, "id" | "name">;
   readonly status: string;
   readonly report: string;
   /** Items the run never read; they were thrown away with it. Zero means none. */

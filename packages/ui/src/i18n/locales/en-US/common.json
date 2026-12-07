@@ -565,6 +565,7 @@
       "general": "General",
       "model": "Model & Prompt",
       "skills": "Skills",
+      "delegation": "Delegation",
       "mcp": "MCP servers",
       "runtime": "Tools & Runtime"
     },
@@ -621,6 +622,15 @@
         "all": "All",
         "selected": "Selected"
       }
+    },
+    "delegation": {
+      "title": "Delegatable Bots",
+      "modes": {
+        "none": "None",
+        "all": "All",
+        "selected": "Selected"
+      },
+      "noBots": "No other Bots."
     },
     "mcp": {
       "globalTitle": "Global MCP servers",

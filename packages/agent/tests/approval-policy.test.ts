@@ -4,6 +4,7 @@ import { describe, expect, test } from "vitest";
 import {
   policyAnswer,
   resolveServiceDecision,
+  strictestApprovalPolicy,
 } from "../src/approval-policy.js";
 
 describe(policyAnswer, () => {
@@ -74,5 +75,21 @@ describe(resolveServiceDecision, () => {
       resolveServiceDecision(undefined, { decision: "ask" })
     ).toStrictEqual({ decision: "ask" });
     expect(resolveServiceDecision()).toBeUndefined();
+  });
+});
+
+describe(strictestApprovalPolicy, () => {
+  test("readonly is stricter than edit, and edit is stricter than unrestricted", () => {
+    expect(strictestApprovalPolicy("unrestricted", "edit")).toBe("edit");
+    expect(strictestApprovalPolicy("edit", "readonly")).toBe("readonly");
+    expect(strictestApprovalPolicy("unrestricted", "readonly")).toBe(
+      "readonly"
+    );
+  });
+
+  test("the same policy on both sides is that policy", () => {
+    for (const policy of APPROVAL_POLICIES) {
+      expect(strictestApprovalPolicy(policy, policy)).toBe(policy);
+    }
   });
 });

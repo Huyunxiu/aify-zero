@@ -46,6 +46,15 @@ export type SessionRecord = {
   title: string;
   metadata: unknown;
   botId: string;
+  /**
+   * The custom Bot this child session ran as a Delegated Bot; null for a
+   * built-in Subagent and for a `main` row.
+   *
+   * `botId` stays the parent session's Bot (ADR 0032), so a Delegated Bot's
+   * transcript belongs to the Bot whose session started it. This column names
+   * the target Bot, and it keeps the history readable after that Bot is deleted.
+   */
+  delegateBotId: string | null;
   projectId: string | null;
   kind: SessionKind;
   activeHeadId: string | null;
@@ -77,6 +86,8 @@ export type SessionWrite = {
   title: string;
   metadata?: unknown;
   botId?: string;
+  /** The target Bot of a Delegated Bot child; null for a built-in Subagent. */
+  delegateBotId?: string | null;
   projectId?: string | null;
   kind?: SessionKind;
   activeHeadId?: string | null;

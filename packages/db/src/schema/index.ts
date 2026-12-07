@@ -47,6 +47,12 @@ export type BotMcpColumn = {
   servers: unknown[];
 };
 
+/** Aligns with `BotDelegationConfig` in `@workspace/agent-client`. */
+export type BotDelegationColumn = {
+  mode: "none" | "all" | "selected";
+  botIds: string[];
+};
+
 /** Aligns with `BotCompactionOverride` in `@workspace/agent-client`. */
 export type BotCompactionColumn = {
   auto?: boolean;
@@ -112,6 +118,11 @@ export const bot_table = sqliteTable(
       .default(
         sql`'{"globalMode":"selected","globalServerIds":[],"servers":[]}'`
       ),
+    /** The Bot Delegation policy: which custom Bots this Bot's sessions may start. */
+    delegation: text("delegation", { mode: "json" })
+      .$type<BotDelegationColumn>()
+      .notNull()
+      .default(sql`'{"mode":"none","botIds":[]}'`),
     includeGlobalContext: integer("include_global_context", { mode: "boolean" })
       .notNull()
       .default(false),
@@ -202,6 +213,16 @@ export const session_table = sqliteTable(
      * subagents without an explicit override always belong to a valid Bot.
      */
     botId: text("bot_id").notNull().default("default"),
+    /**
+     * The custom Bot this child session ran as a Delegated Bot.
+     *
+     * `bot_id` stays the owning Bot of the parent session (ADR 0032), so a
+     * Delegated Bot's transcript belongs to the Bot whose session started it.
+     * This column names the specialist Bot that did the work, and it keeps
+     * naming it after that Bot is deleted, so the history stays readable. It
+     * cascades nothing: deleting the target Bot leaves these rows in place.
+     */
+    delegateBotId: text("delegate_bot_id"),
     /**
      * 会话所属的项目。
      *
@@ -308,6 +329,9 @@ export const session_table = sqliteTable(
       table.kind,
       table.updatedAt
     ),
+    // Deleting a Bot must find the child sessions that ran it, not only the
+    // sessions it owns.
+    index("idx_session_delegate_bot").on(table.delegateBotId),
     uniqueIndex("idx_session_parent_tool_call").on(
       table.parentSessionId,
       table.parentToolCallId

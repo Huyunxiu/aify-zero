@@ -2,6 +2,7 @@ import type {
   AgentAssistantPart,
   AgentToolSet,
   AgentTurn,
+  SubagentDelegateBot,
 } from "@workspace/agent-client";
 
 /** The one call that starts a subagent, as the protocol spells it. */
@@ -26,11 +27,17 @@ export const subagentSessionIdOf = (
   part: SubagentCallPart
 ): string | undefined => part.output?.metadata?.sessionId;
 
+/** The custom Bot that a `create-subagent` call started, when it started one. */
+export const delegateBotOf = (
+  part: SubagentCallPart
+): SubagentDelegateBot | undefined => part.output?.metadata?.delegateBot;
+
 /**
- * Finds the description that the `create-subagent` call which started this subagent wrote.
+ * Names the subagent that the `create-subagent` call which started it wrote.
  *
  * The row of that session carries the same text as its title, so the record
- * already names it. A name for a tab costs no request.
+ * already names it. A name for a tab costs no request. The call also says which
+ * custom Bot ran, when it ran one.
  *
  * A missing result has two causes: the address names a subagent that this
  * record never started, or the call is no longer in it. Both mean "this session
@@ -38,12 +45,15 @@ export const subagentSessionIdOf = (
  *
  * @param turns - The turns of the parent session, in order.
  * @param subagentSessionId - The session id of the subagent.
- * @returns The description; undefined when no call in this record started it.
+ * @returns The identity; empty when no call in this record started it.
  */
-export function findSubagentTitle(
+export function findSubagentIdentity(
   turns: readonly AgentTurn<AgentToolSet>[],
   subagentSessionId: string
-): string | undefined {
+): {
+  title?: string;
+  delegateBot?: SubagentDelegateBot;
+} {
   for (const turn of turns) {
     if (turn.type !== "assistant") {
       continue;
@@ -55,11 +65,18 @@ export function findSubagentTitle(
           part.type === SUBAGENT_CALL &&
           subagentSessionIdOf(part) === subagentSessionId
         ) {
-          return part.input?.description;
+          const delegateBot = delegateBotOf(part);
+
+          return {
+            ...(part.input?.description === undefined
+              ? {}
+              : { title: part.input.description }),
+            ...(delegateBot === undefined ? {} : { delegateBot }),
+          };
         }
       }
     }
   }
 
-  return undefined;
+  return {};
 }

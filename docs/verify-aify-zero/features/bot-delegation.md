@@ -1,0 +1,59 @@
+# Bot Delegation
+
+A Bot decides which other custom Bots its sessions may start as Delegated Bots. This file
+covers the setting, not the run: the run has its own page.
+
+## Sub-features
+
+- The Delegation section is its own address: `/bots/<bot id>/settings/delegation`, reached
+  from the Bot row menu (`Configure`) and the `Delegation` item in the settings list.
+- The control is a three-way choice: `None`, `All`, `Selected`. A new Bot, and every Bot
+  that existed before this feature, starts at `None`.
+- The Bot itself is never offered. The list comes from the server, which answers the active
+  Bots minus this one, so a Bot that delegates to nothing shows `No other Bots.`
+- The choice is written on click and survives a reload. `Selected` keeps the checked ids in
+  `bot.delegation.botIds`.
+
+## How to get to it (user POV)
+
+Right-click (or use the row menu of) a Bot in the sidebar and choose `Configure`. The
+settings dialog opens on `General`. Choose `Delegation`.
+
+Right: the section shows `None` pressed for a fresh Bot. Press `All`: the control shows
+`All` pressed, and a reload still shows `All`. Press `Selected` on a roster with a single
+Bot: `No other Bots.` appears, because the scene's Bot is the only one there.
+
+## Driving it with the scene
+
+The setting needs no model, so any script works; the headless case uses `slow-answer` only
+because it opens the dialog over a live run:
+
+```bash
+vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario slow-answer
+```
+
+Selectors:
+
+- Section entry: `getByRole("button", { name: "Delegation" })`.
+- The chosen mode: `getByRole("button", { name: "None", pressed: true })` (likewise `All`,
+  `Selected`).
+- Empty roster: `getByText("No other Bots.")`.
+
+Right for a full pass: `None` pressed on arrival, `All` pressed after the click, `All`
+pressed again after the reload, and `No other Bots.` on `Selected`.
+
+The same path as a headless case:
+
+```bash
+vp exec playwright test --config e2e/playwright.config.ts e2e/bot-delegation.e2e.ts
+```
+
+## Gotchas
+
+- The settings dialog is modal and covers the transcript. A run behind it keeps going, but
+  its text is not in the page until the dialog closes, so an assertion that the stream
+  survived must read the session address, not the covered transcript.
+- The control answers before the server does. A reload immediately after a click can read
+  the old mode; wait for the `bot/update` response first.
+- A Bot cannot delegate to itself, and the section has no row that says so. The absence is
+  the fact: a single-Bot scene has an empty roster.

@@ -6,7 +6,11 @@ import type { AgentStore } from "../storage";
 import type { AgentToolSet } from "../types";
 import { SubagentSupervisor } from "./supervisor";
 
-export { SubagentLimitReachedError, SubagentNotFoundError } from "./supervisor";
+export {
+  SubagentLimitReachedError,
+  SubagentNotFoundError,
+  SubagentUnavailableError,
+} from "./supervisor";
 
 export interface SubagentFactoryOptions {
   agent: Agent;

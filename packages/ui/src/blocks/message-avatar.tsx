@@ -1,4 +1,3 @@
-import type { BotSummary } from "@workspace/agent-client";
 import { BotAvatar } from "@workspace/ui/blocks/bot-avatar";
 import { BotIcon } from "lucide-react";
 
@@ -17,6 +16,20 @@ export const UserAvatar = () => (
 );
 
 /**
+ * The least a face needs: which Bot, its name, and the file name of its image.
+ *
+ * The transcript draws a Bot's face, not its settings; a session read and a
+ * Delegated Bot's record can both answer with this and nothing else.
+ */
+export type BotIdentity = {
+  readonly id: string;
+  readonly name: string;
+  readonly avatarPath: string | null;
+  /** A value that changes when the Bot does, so a replaced image is fetched again. */
+  readonly updatedAt?: number;
+};
+
+/**
  * The assistant's face is the face of the Bot that said it.
  *
  * Until the Bot query answers, the row keeps a neutral glyph instead of dropping the
@@ -25,7 +38,7 @@ export const UserAvatar = () => (
 export const AssistantAvatar = ({
   bot,
 }: {
-  readonly bot: BotSummary | null | undefined;
+  readonly bot: BotIdentity | null | undefined;
 }) => {
   if (!bot) {
     return (

@@ -182,6 +182,13 @@ export type SubagentHost = {
   /** The parent session's id. */
   sessionId: string;
   /**
+   * The owning Bot's own instructions, when the Bot has custom ones.
+   *
+   * A built-in Subagent reads them after its own instructions: a helper that a
+   * specialized Bot starts must follow the rules of the Bot that started it.
+   */
+  botInstructions?: string;
+  /**
    * 父的工具审批函数。
    *
    * 子 agent 不重新注册扩展，但工具集是从父继承的；函数一起继承，危险工具
@@ -264,6 +271,7 @@ export async function resolveSubagentSession(
     description,
     prompt,
     botId,
+    delegateBotId,
     projectId,
     approvalPolicy,
     subagentType = DEFAULT_SUBAGENT_TYPE,
@@ -274,6 +282,13 @@ export async function resolveSubagentSession(
     prompt: string;
     /** Owning Bot of the parent session. */
     botId?: string;
+    /**
+     * The custom Bot this child runs as.
+     *
+     * It is stored beside the owning Bot, not instead of it: the transcript
+     * belongs to the parent session's Bot, and this column names the specialist.
+     */
+    delegateBotId?: string | null;
     /** 父会话的项目归属；子会话跟着父走，列表按项目过滤时才不会漏掉它。 */
     projectId?: string;
     /** The effective policy of the parent. The child row copies it, or it falls back to Standard. */
@@ -342,6 +357,7 @@ export async function resolveSubagentSession(
         parentToolCallId: toolCallId,
         subagentName: name,
         ...(botId === undefined ? {} : { botId }),
+        delegateBotId: delegateBotId ?? null,
         projectId,
         approvalPolicy,
       });
@@ -506,10 +522,9 @@ export function buildSubagent(
     });
   }
 
-  let { instructions } = definition;
-  instructions = renderSubagentInstructions(
+  const instructions = renderSubagentInstructions(
     sections,
-    instructions,
+    joinBlocks([definition.instructions, parent.botInstructions ?? ""]),
     Object.keys(subagentTools)
   );
 
@@ -571,6 +586,9 @@ export function subagentHostOf(agent: Agent): SubagentHost {
     resolveModel: agent.resolveModel,
     sessionId: agent.sessionId,
     instructionsSections: [...agent.context.instructionsSections],
+    ...(agent.context.botInstructions === undefined
+      ? {}
+      : { botInstructions: agent.context.botInstructions }),
     approvalPolicy: agent.approvalPolicy,
     ...(agent.toolApprovalPattern === undefined
       ? {}

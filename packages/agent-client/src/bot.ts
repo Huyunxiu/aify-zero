@@ -98,6 +98,31 @@ export const botSkillsConfigSchema = z
   })
   .strict();
 
+/** How a Bot chooses the custom Bots its sessions may start as Subagents. */
+export const BOT_DELEGATION_MODES = ["none", "all", "selected"] as const;
+
+export type BotDelegationMode = (typeof BOT_DELEGATION_MODES)[number];
+
+/** The Bot Delegation policy of one Bot; a Bot never delegates to itself. */
+export type BotDelegationConfig = {
+  mode: BotDelegationMode;
+  /** The Bots that `selected` allows; empty for the other two modes. */
+  botIds: string[];
+};
+
+/** A new or upgraded Bot delegates to nothing until a person says otherwise. */
+export const DEFAULT_BOT_DELEGATION_CONFIG: BotDelegationConfig = {
+  mode: "none",
+  botIds: [],
+};
+
+export const botDelegationConfigSchema = z
+  .object({
+    mode: z.enum(BOT_DELEGATION_MODES),
+    botIds: z.array(z.string().min(1)),
+  })
+  .strict();
+
 /** How a Bot inherits global MCP servers from `user.settings`. */
 export const BOT_GLOBAL_MCP_MODES = ["all", "selected"] as const;
 
@@ -176,6 +201,7 @@ export type BotConfig = {
   sandbox: BotSandboxConfig;
   skills: BotSkillsConfig;
   mcp: BotMcpConfig;
+  delegation: BotDelegationConfig;
   includeGlobalContext: boolean;
   compaction: BotCompactionOverride | null;
 };

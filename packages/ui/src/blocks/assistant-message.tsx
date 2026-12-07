@@ -2,7 +2,6 @@ import { isAgentTextPart, summarizeSteps } from "@workspace/agent-client";
 import type {
   AgentAssistantTurn,
   AgentToolSet,
-  BotSummary,
   SessionStatus,
   TurnSummary,
 } from "@workspace/agent-client";
@@ -46,6 +45,7 @@ import {
   MessageResponse,
 } from "./message";
 import { AssistantAvatar } from "./message-avatar";
+import type { BotIdentity } from "./message-avatar";
 import type { QuestionnairePlacement } from "./questionnaire";
 import { SurfacedSubagentCard } from "./steps/create-subagent";
 import { StepView } from "./steps/registry";
@@ -63,7 +63,7 @@ type AssistantMessageProps = {
   /** Requests an older or initial page of steps when expanding this turn's chain. */
   onLoadTurnSteps?: (turnId: string) => void;
   /** The Bot that owns the session; its face stands beside every answer. */
-  bot?: BotSummary | null;
+  bot?: BotIdentity | null;
   onFork?: (turnId: string) => void;
   /**
    * Answers a call the turn was held on. The turn is not re-run here: the caller
@@ -373,6 +373,7 @@ export const AssistantMessage = ({
                   item.part,
                   turn.status
                 )}
+                delegateBot={item.delegateBot}
                 subagentSessionId={item.subagentSessionId}
                 subagentType={item.subagentType}
                 title={item.title}

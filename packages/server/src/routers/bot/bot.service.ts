@@ -2,9 +2,10 @@ import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
 import { resolve, sep } from "node:path";
 
-import type { McpServerConfig } from "@workspace/agent";
+import type { DelegatableBot, McpServerConfig } from "@workspace/agent";
 import type {
   BotCompactionOverride,
+  BotDelegationConfig,
   BotDetail,
   BotMcpConfig,
   BotSandboxConfig,
@@ -14,6 +15,7 @@ import type {
 } from "@workspace/agent-client";
 import {
   botCompactionOverrideSchema,
+  botDelegationConfigSchema,
   botEffortSchema,
   botSandboxConfigSchema,
   botSkillsConfigSchema,
@@ -44,6 +46,11 @@ import type { SessionHost } from "../../session/host";
 import type { SQLiteStore } from "../../storage/sqlite-store";
 import type { ProjectRepository } from "../project/project.repository";
 import type { SettingsService } from "../settings/settings.service";
+import {
+  delegatableBotsOf,
+  noneDelegation,
+  normalizeDelegation,
+} from "./bot-delegation";
 import type { BotRepository } from "./bot.repository";
 import type { CreateBotInput, UpdateBotInput } from "./bot.schema";
 
@@ -64,6 +71,7 @@ export interface NormalizedBot {
   env: Record<string, string>;
   skills: BotSkillsConfig;
   mcp: BotMcpConfig;
+  delegation: BotDelegationConfig;
   includeGlobalContext: boolean;
   compaction: BotCompactionOverride | null;
   createdAt: number;
@@ -90,6 +98,7 @@ export function normalizeBotRow(row: BotModel): NormalizedBot {
   const parsedEffort = botEffortSchema.safeParse(row.defaultEffort);
   const parsedSandbox = botSandboxConfigSchema.safeParse(row.sandbox);
   const parsedSkills = botSkillsConfigSchema.safeParse(row.skills);
+  const parsedDelegation = botDelegationConfigSchema.safeParse(row.delegation);
   const parsedCompaction = row.compaction
     ? botCompactionOverrideSchema.safeParse(row.compaction)
     : undefined;
@@ -115,6 +124,9 @@ export function normalizeBotRow(row: BotModel): NormalizedBot {
       ? parsedSkills.data
       : { ...DEFAULT_BOT_SKILLS_CONFIG },
     mcp: parseBotMcpConfig(row.mcp),
+    delegation: parsedDelegation.success
+      ? parsedDelegation.data
+      : noneDelegation(),
     includeGlobalContext: row.includeGlobalContext,
     compaction: parsedCompaction?.success ? parsedCompaction.data : null,
     createdAt: row.createdAt.getTime(),
@@ -162,6 +174,7 @@ export function toBotDetail(bot: NormalizedBot, paths: DataPaths): BotDetail {
     sandbox: bot.sandbox,
     skills: bot.skills,
     mcp: bot.mcp,
+    delegation: bot.delegation,
     includeGlobalContext: bot.includeGlobalContext,
     compaction: bot.compaction,
     envKeys: Object.keys(bot.env).toSorted(),
@@ -189,6 +202,7 @@ export async function ensureDefaultBot(
     env: {},
     skills: { globalMode: "all", globalNames: [] },
     mcp: { globalMode: "all", globalServerIds: [], servers: [] },
+    delegation: noneDelegation(),
     includeGlobalContext: true,
   });
 
@@ -228,10 +242,31 @@ export interface BotServiceDeps {
   readonly bots: BotRepository;
   readonly projects: ProjectRepository;
   readonly settings: SettingsService;
-  readonly store: Pick<SQLiteStore, "listSessionsByBotId">;
+  readonly store: Pick<SQLiteStore, "listSessionsByBotOrDelegateBotId">;
   readonly sessionHost: Pick<SessionHost, "isSessionBusy" | "deleteSession">;
   readonly mcpHost: McpHost;
   readonly paths: DataPaths;
+}
+
+/**
+ * The Bots one Bot may delegate to, from the stored rows.
+ *
+ * The Bot Delegation policy decides it. Every reader of the authority calls this:
+ * the prompt catalog, the `create-subagent` check, and the send-message
+ * revocation check.
+ */
+export async function resolveDelegatableBots(
+  bots: BotRepository,
+  botId: string
+): Promise<DelegatableBot[]> {
+  const rows = await bots.listActive();
+  const activeBots = rows.map((row) => normalizeBotRow(row));
+  const parent = activeBots.find((bot) => bot.id === botId);
+  if (parent === undefined) {
+    return [];
+  }
+
+  return delegatableBotsOf(parent, activeBots);
 }
 
 /** Create the Bot domain service with explicit runtime dependencies. */
@@ -258,6 +293,24 @@ export function createBotService(deps: BotServiceDeps) {
     await ensureDefaultBot(deps.bots);
     const rows = await deps.bots.listActive();
     return rows.map((row) => toBotSummary(normalizeBotRow(row)));
+  };
+
+  /**
+   * The Bots a person may put on this Bot's Delegation list.
+   *
+   * Every Bot but itself, in the order the Bot list shows them. The UI reads
+   * this instead of filtering the roster itself, so the exclusion rule has one
+   * home.
+   */
+  const listDelegationCandidates = async (
+    botId: string
+  ): Promise<BotSummary[]> => {
+    const parent = await resolveBotForRun(deps.bots, botId);
+    const rows = await deps.bots.listActive();
+    return rows
+      .map((row) => normalizeBotRow(row))
+      .filter((bot) => bot.id !== parent.id)
+      .map((bot) => toBotSummary(bot));
   };
 
   const getBot = async (botId: string): Promise<BotDetail> => {
@@ -298,6 +351,7 @@ export function createBotService(deps: BotServiceDeps) {
       includeGlobalContext: input.includeGlobalContext ?? false,
       skills,
       mcp,
+      delegation: normalizeDelegation(input.delegation, id),
       toolGroups,
       sandbox,
       compaction: input.compaction ?? null,
@@ -390,6 +444,9 @@ export function createBotService(deps: BotServiceDeps) {
         : { includeGlobalContext: input.includeGlobalContext }),
       ...(input.skills === undefined ? {} : { skills: input.skills }),
       ...(input.mcp === undefined ? {} : { mcp: nextMcp }),
+      ...(input.delegation === undefined
+        ? {}
+        : { delegation: normalizeDelegation(input.delegation, current.id) }),
       ...(input.toolGroups === undefined ? {} : { toolGroups: nextToolGroups }),
       ...(input.sandbox === undefined ? {} : { sandbox: nextSandbox }),
       ...(input.compaction === undefined
@@ -430,7 +487,8 @@ export function createBotService(deps: BotServiceDeps) {
     }
 
     const bot = normalizeBotRow(row);
-    const sessions = await deps.store.listSessionsByBotId(botId);
+    const sessions = await deps.store.listSessionsByBotOrDelegateBotId(botId);
+    const owned = sessions.filter((session) => session.botId === botId);
 
     // Reject upfront when any session is running or waiting review (ADR 0032),
     // before deleting any sibling row; `deleteSession` catches races started afterward.
@@ -448,9 +506,11 @@ export function createBotService(deps: BotServiceDeps) {
     }
 
     const deletedSessionIds = new Set<string>();
+    // A child session that ran this Bot belongs to the parent session's Bot: only
+    // the sessions this Bot owns go with it (ADR 0032, Delegated Bot history).
     const mainFirst = [
-      ...sessions.filter((session) => session.kind === "main"),
-      ...sessions.filter((session) => session.kind !== "main"),
+      ...owned.filter((session) => session.kind === "main"),
+      ...owned.filter((session) => session.kind !== "main"),
     ];
 
     for (const session of mainFirst) {
@@ -581,6 +641,7 @@ export function createBotService(deps: BotServiceDeps) {
     resolveBotForRun: (botId?: string) => resolveBotForRun(deps.bots, botId),
     listBots,
     getBot,
+    listDelegationCandidates,
     createBot,
     updateBot,
     deleteBot,

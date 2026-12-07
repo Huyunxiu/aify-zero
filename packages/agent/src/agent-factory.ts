@@ -15,6 +15,7 @@ import { classifyTool } from "./approval-classes";
 import type { ApprovalClassResolver } from "./approval-policy";
 import { policyAnswer, resolveServiceDecision } from "./approval-policy";
 import type { CompactionPolicyOverrides } from "./compaction/types";
+import { joinBlocks } from "./extensions/block";
 import {
   ApprovalPolicyExtension,
   CompactionExtension,
@@ -39,6 +40,12 @@ import type { SteeringSignal } from "./inbox/steering";
 import type { JobRegistry } from "./jobs/registry";
 import type { ModelTargetResolver } from "./kernel/model-gateway";
 import type { AgentStore } from "./storage";
+import {
+  refuseAskingApproval,
+  renderSubagentInstructions,
+} from "./subagent/create";
+import { SUBAGENT_PREAMBLE_TEXT } from "./subagent/definitions";
+import type { DelegatableBot } from "./subagent/delegation";
 import { bindSessionTimers } from "./timers/session-timers";
 import type { TimerStore } from "./timers/types";
 import type { ToolApprovalPattern } from "./tool-approval";
@@ -140,16 +147,48 @@ export interface SessionHostConfig {
    * it injects this. Without it an MCP Tool falls to unknown, and the policy has no opinion.
    */
   resolveApprovalClass?: ApprovalClassResolver;
-  /** The base system prompt; omitted means the main agent's identity. */
-  instructions?: string;
+  /**
+   * The Bot's own instructions, when it has custom ones.
+   *
+   * It is the base system prompt of a main session, and a built-in Subagent that
+   * this session starts reads it after its own instructions, so the helper
+   * follows the rules of the Bot that started it.
+   */
+  botInstructions?: string;
+  /**
+   * The custom Bots this session may start as Delegated Bots.
+   *
+   * The host resolves it from the Bot Delegation policy at run start, so the
+   * prompt catalog, the `create-subagent` check, and the send-message revocation
+   * check all read one list.
+   */
+  delegatableBots?: readonly DelegatableBot[];
   /** Host extensions registered after the built-in extensions. */
   extensions?: readonly Extension[];
 }
+
+/**
+ * What kind of session an agent is assembled for.
+ *
+ * `subagent` is a Delegated Bot: the same composition, under a background
+ * child's limits. It cannot delegate further, cannot ask the user anything, and
+ * cannot name its own session.
+ */
+export type SessionAgentRole = "main" | "subagent";
 
 export interface SessionAgentOptions extends SessionHostConfig {
   sessionId: string;
   /** Defaults to `main`; Subagents go through `createSubagent` instead. */
   name?: string;
+  /**
+   * A base prompt that replaces the Bot's instructions.
+   *
+   * Only a caller that assembles a session outside a Bot uses it; the host
+   * passes the Bot's own instructions through `botInstructions` instead.
+   */
+  instructions?: string;
+  /** Defaults to `main`. See {@link SessionAgentRole}. */
+  role?: SessionAgentRole;
   store: AgentStore;
   session: AgentSession;
   /**
@@ -194,10 +233,18 @@ export interface SessionAgentOptions extends SessionHostConfig {
 export async function createSessionAgent(
   options: SessionAgentOptions
 ): Promise<Agent> {
+  const role = options.role ?? "main";
+  const isSubagent = role === "subagent";
   const toolGroups: BotToolGroups = {
     ...DEFAULT_BOT_TOOL_GROUPS,
     ...options.enabledToolGroups,
   };
+  if (isSubagent) {
+    // A background child cannot delegate again, and it has no queue that could
+    // wake a timer: a timer here would fire into a session nothing may start.
+    toolGroups.subagent = false;
+    toolGroups.timers = false;
+  }
   const jobsEnabled = toolGroups.jobs && toolGroups.shell;
   const { subagentFactory } = options;
   const purpose = options.purpose ?? "turn";
@@ -239,6 +286,10 @@ export async function createSessionAgent(
     projectId: options.projectId,
     botId: options.botId,
     botWorkspaceDir: options.botWorkspaceDir,
+    ...(options.botInstructions === undefined
+      ? {}
+      : { botInstructions: options.botInstructions }),
+    delegatableBots: isSubagent ? [] : (options.delegatableBots ?? []),
     model: options.model.ref,
     modelEffort: options.model.effort,
     compactionOverrides: options.compactionOverrides,
@@ -273,13 +324,15 @@ export async function createSessionAgent(
 
   try {
     // The host rules and the policy combine into one approval function. An Extension no longer states approval.
+    const approvalPattern = createToolApprovalPattern({
+      host: options.toolApprovalPattern,
+      policy: approvalPolicy,
+      resolveClass: options.resolveApprovalClass ?? defaultResolveApprovalClass,
+    });
+    // Nobody answers for a background child: an `ask` becomes a refusal that the
+    // child reports, instead of a question that parks the run for ever.
     agent.registerToolApprovalPattern(
-      createToolApprovalPattern({
-        host: options.toolApprovalPattern,
-        policy: approvalPolicy,
-        resolveClass:
-          options.resolveApprovalClass ?? defaultResolveApprovalClass,
-      })
+      isSubagent ? refuseAskingApproval(approvalPattern) : approvalPattern
     );
 
     if (purpose === "compaction") {
@@ -300,7 +353,9 @@ export async function createSessionAgent(
       await agent.registerExtension(
         new CompactionExtension({ id: "compaction" })
       );
-      await agent.registerExtension(new TitleExtension({ id: "title" }));
+      if (!isSubagent) {
+        await agent.registerExtension(new TitleExtension({ id: "title" }));
+      }
       if (toolGroups.files) {
         await agent.registerExtension(new FileToolsExtension());
       }
@@ -325,9 +380,16 @@ export async function createSessionAgent(
           new TimersToolsExtension({ id: "timers-tools" })
         );
       }
-      await agent.registerExtension(new QuestionnaireExtension());
+      if (!isSubagent) {
+        await agent.registerExtension(new QuestionnaireExtension());
+      }
       if (toolGroups.subagent) {
-        await agent.registerExtension(new SubagentExtension());
+        await agent.registerExtension(
+          new SubagentExtension({
+            id: "subagent",
+            delegatableBots: options.delegatableBots ?? [],
+          })
+        );
       }
       // Host extensions (MCP and others) register after this call, so
       // `entries` must read the live tool set, not a snapshot taken here.
@@ -348,7 +410,25 @@ export async function createSessionAgent(
     throw error;
   }
 
-  agent.instructions = options.instructions ?? MAIN_INSTRUCTIONS;
+  if (isSubagent) {
+    // The child reads the Subagent preamble, then the target Bot's own
+    // instructions, then every extension section in its Subagent form. Composing
+    // it here keeps the sections out of the child's inherited context: it starts
+    // no children of its own.
+    const base = joinBlocks([
+      SUBAGENT_PREAMBLE_TEXT,
+      options.instructions ?? options.botInstructions ?? "",
+    ]);
+    agent.instructions = renderSubagentInstructions(
+      agent.context.instructionsSections,
+      base,
+      Object.keys(agent.tools)
+    );
+    agent.context.instructionsSections = [];
+  } else {
+    agent.instructions =
+      options.instructions ?? options.botInstructions ?? MAIN_INSTRUCTIONS;
+  }
 
   return agent;
 }

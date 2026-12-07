@@ -13,7 +13,7 @@
   `Add <n>` 加入。模型带自己的输入种类；会话会拒绝模型不接受的输入种类。
 - 密钥可以来自环境变量。编辑器会在 `API key` 下写 `Key from environment: <名字>`，库里
   不存密钥。
-- Bot 设置：Bot 的行菜单提供 `Configure`，里面有头像、MCP servers 和 Skills。
+- Bot 设置：Bot 的行菜单提供 `Configure`，里面有头像、Delegation、MCP servers 和 Skills。
 
 ## 人以什么路径到达（用户视角）
 

@@ -11,6 +11,7 @@ import {
 } from "@workspace/agent";
 import type {
   ApprovalClassResolver,
+  DelegatableBot,
   McpManager,
   ResolveHostInput,
   SessionHostConfig,
@@ -37,6 +38,8 @@ export interface SessionHostResolverDeps {
   readonly sandboxes: Pick<SandboxRegistry, "acquire">;
   readonly mcpManager: McpManager;
   readonly paths: Pick<DataPaths, "getSessionDir" | "getBotWorkspaceDir">;
+  /** The custom Bots this session's Bot may start, from the Delegation policy. */
+  readonly resolveDelegatableBots: (botId: string) => Promise<DelegatableBot[]>;
 }
 
 /**
@@ -65,7 +68,8 @@ export function createSessionHostResolver(deps: SessionHostResolverDeps) {
     const dirs = await deps.resolveDirectories({ botId, projectId });
     const { bot } = dirs;
 
-    const [sandbox, settings] = await Promise.all([
+    const [delegatableBots, sandbox, settings] = await Promise.all([
+      deps.resolveDelegatableBots(bot.id),
       deps.sandboxes.acquire({
         sessionId,
         projectDirs: dirs.projectDirs,
@@ -115,7 +119,10 @@ export function createSessionHostResolver(deps: SessionHostResolverDeps) {
         deps.mcpManager,
         effectiveMcpServerIds
       ),
-      instructions: bot.instructions?.trim() ? bot.instructions : undefined,
+      ...(bot.instructions?.trim()
+        ? { botInstructions: bot.instructions }
+        : {}),
+      delegatableBots,
       extensions:
         purpose === "compaction"
           ? []

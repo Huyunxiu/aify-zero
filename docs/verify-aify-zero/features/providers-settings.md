@@ -15,7 +15,7 @@ the provider list, the model list under a provider, and the two ways a person re
   an input kind the model does not accept.
 - A key can come from the environment. The editor then says
   `Key from environment: <NAME>` under `API key`, and no key is stored.
-- Bot settings: a Bot's row menu offers `Configure` with avatar, MCP servers, and Skills.
+- Bot settings: a Bot's row menu offers `Configure` with avatar, Delegation, MCP servers, and Skills.
 
 ## How to get to it (user POV)
 
