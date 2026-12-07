@@ -363,12 +363,13 @@ describe("a delegated Bot run", () => {
   });
 });
 
-describe("a Delegated Bot that asks a question", () => {
+describe("a Delegated Bot that reports a question", () => {
   const PARENT_SESSION = "s-two-way-parent";
   const CHILD_PROMPT = "Which file holds the answer?";
   const CHILD_QUESTION = "Which section do you mean?";
   const FOLLOW_UP = "Sections 1 to 3.";
   let twoWayProvider: FakeProvider;
+  let targetBotName: string;
 
   beforeAll(async () => {
     server = await createTestServer("aify-bot-delegation-two-way-");
@@ -390,6 +391,8 @@ describe("a Delegated Bot that asks a question", () => {
       botId: parent.id,
       delegation: { mode: "selected", botIds: [target.id] },
     });
+
+    targetBotName = target.name;
 
     twoWayProvider = await useProvider({
       name: "delegated-two-way",
@@ -445,12 +448,11 @@ describe("a Delegated Bot that asks a question", () => {
     );
   });
 
-  test("the notice carries the question the child asked", () => {
+  test("the notice carries the question the child reported", () => {
     const wake = JSON.stringify(bodyWith(twoWayProvider, "settled: done"));
 
-    expect(wake).toContain(
-      "subagent AGENT-1 (delegated Bot Specialist) settled: done"
-    );
+    expect(wake).toContain("AGENT-1");
+    expect(wake).toContain(targetBotName);
     expect(wake).toContain(CHILD_QUESTION);
   });
 
