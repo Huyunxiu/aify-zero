@@ -128,8 +128,9 @@ describe("settings Shortcuts", () => {
       })
     );
 
-    await expect(settings.getUserSettings()).resolves.toMatchObject({
-      shortcuts: { "open-settings": { key: "KeyP", modifiers: ["alt"] } },
+    const stored = await settings.getUserSettings();
+    expect(stored.shortcuts).toStrictEqual({
+      "open-settings": { key: "KeyP", modifiers: ["alt"] },
     });
   });
 
