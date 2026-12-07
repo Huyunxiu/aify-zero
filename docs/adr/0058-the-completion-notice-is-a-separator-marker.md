@@ -17,16 +17,16 @@ Three marker candidates were built and compared in the development page
 
 ## Decision
 
-- The separator marker is the notice. A short notice is a static `note`. A long notice
+- **The separator marker is the notice.** A short notice is a static `note`. A long notice
   is a button that opens a dialog with the full text and the terminal state.
-- The row shows a human summary. A job shows its command, a subagent shows the first
+- **The row shows a human summary.** A job shows its command, a subagent shows the first
   line of its report, and a timer shows the sentence it was written as. The machine head
   stays in the dialog.
-- A job output is its own block. The dialog keeps the output in a monospace block with
+- **A job output is its own block.** The dialog keeps the output in a monospace block with
   its line breaks, and the block scrolls on its own.
-- The dialog follows the input. A pointer open may animate. A keyboard open and a
+- **The dialog follows the input.** A pointer open may animate. A keyboard open and a
   reader who asks for less motion get the dialog at once.
-- The text format has one home. `packages/agent-client/src/notice.ts` builds and reads
+- **The text format has one home.** `packages/agent-client/src/notice.ts` builds and reads
   the notice heads. The producer and the interface call it, so a status word in a report or
   a note cannot replace the real status.
 
