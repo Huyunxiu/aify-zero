@@ -1,22 +1,80 @@
+import { createAvatar } from "@oreo-design/avatar";
 import {
   Avatar,
   AvatarFallback,
   AvatarImage,
 } from "@workspace/ui/components/avatar";
+import type { Mode } from "@workspace/ui/theme";
+import { useMemo } from "react";
 
 import { assetUrl } from "../lib/asset-url";
-import { initialOf } from "../lib/initial";
+import { botFaceFor } from "../lib/bot-avatar-face";
 import { cn } from "../lib/utils";
+import { useOptionalTheme } from "./theme-provider";
 
 export type BotAvatarSize = "xs" | "sm" | "md" | "lg";
 
 /** One Bot size per avatar size. */
 const AVATAR_SIZE = { xs: "xs", sm: "sm", md: "default", lg: "lg" } as const;
 
+/**
+ * Light Mode presets are pastel, and the palest of them (`Moon Pearl` is `#edf0ff`) is
+ * paler than the page. The face steps this far down in lightness there, so the disc
+ * reads against a light background. Dark Mode keeps the library's own anchors.
+ */
+const LIGHT_TONE = { lightness: -0.08 } as const;
+
+/** One generated face per Bot; the seed is the `botId`, never the name. */
+export interface GeneratedBotAvatarProps {
+  readonly botId: string;
+  /** The resolved Mode. Oreo paints a separate light and dark token set. */
+  readonly mode: Mode;
+}
+
+/**
+ * The face a Bot shows when it has no uploaded image.
+ *
+ * It is local SVG: no network request, and the same input always draws the same face.
+ * The wrapper hides the drawing from a screen reader: the avatar's root states the Bot
+ * name, and the SVG carries its own title.
+ */
+export function GeneratedBotAvatar({ botId, mode }: GeneratedBotAvatarProps) {
+  const svg = useMemo(() => {
+    const face = botFaceFor(botId);
+
+    return createAvatar({
+      appearance: mode,
+      palette: face.palette,
+      shape: face.shape,
+      tone: mode === "light" ? LIGHT_TONE : undefined,
+      variantId: botId,
+    }).svg;
+  }, [botId, mode]);
+
+  return (
+    <span
+      aria-hidden="true"
+      className="block size-full [&>svg]:block [&>svg]:size-full"
+      dangerouslySetInnerHTML={{ __html: svg }}
+    />
+  );
+}
+
+/** A face with no name is a decoration: it says nothing to a screen reader. */
+function nameProps(name: string | undefined): {
+  "aria-hidden"?: true;
+  "aria-label"?: string;
+} {
+  return name === undefined || name === ""
+    ? { "aria-hidden": true }
+    : { "aria-label": name };
+}
+
 export interface BotAvatarProps {
   readonly botId: string;
-  readonly name: string;
-  /** The file name under the Bot's asset directory; without it the initial shows. */
+  /** The Bot's name, said by a screen reader. Without it the face is a decoration. */
+  readonly name?: string;
+  /** The file name under the Bot's asset directory; without it the generated face shows. */
   readonly avatarPath?: string | null;
   /** A value that changes when the Bot does, so a replaced image is fetched again. */
   readonly version?: number | string;
@@ -25,10 +83,10 @@ export interface BotAvatarProps {
 }
 
 /**
- * A Bot's face: the image it uploaded, else the first letter of its name.
+ * A Bot's face: the image it uploaded, else the face its `botId` generates.
  *
- * The root keeps `aria-label`: the sidebar locates a row by it, and a screen reader
- * uses it to say which Bot this is.
+ * The root carries the Bot's name: the sidebar locates a row by it, and a screen reader
+ * says which Bot this is. Without a name the face is a decoration.
  */
 export function BotAvatar({
   botId,
@@ -40,20 +98,27 @@ export function BotAvatar({
 }: BotAvatarProps) {
   const hasImage =
     avatarPath !== undefined && avatarPath !== null && avatarPath !== "";
+  const theme = useOptionalTheme();
 
   return (
     <Avatar
-      aria-label={name}
+      {...nameProps(name)}
       className={cn("shrink-0", className)}
       size={AVATAR_SIZE[size]}
     >
       {hasImage ? (
         <AvatarImage
-          alt={name}
+          alt={name ?? ""}
           src={assetUrl({ kind: "bot", id: botId }, "avatar", version)}
         />
       ) : null}
-      <AvatarFallback>{initialOf(name)}</AvatarFallback>
+      {/* The generated face fills the slot, so the fallback clips it to the circle. */}
+      <AvatarFallback className="overflow-hidden rounded-full bg-transparent p-0">
+        <GeneratedBotAvatar
+          botId={botId}
+          mode={theme?.resolvedTheme ?? "light"}
+        />
+      </AvatarFallback>
     </Avatar>
   );
 }
