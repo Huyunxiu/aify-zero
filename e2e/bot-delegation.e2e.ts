@@ -50,6 +50,7 @@ test("Bot Delegation is a persisted Bot section", async ({ page }) => {
     await page.keyboard.type(MESSAGE);
     await page.getByRole("button", { name: "Send" }).click();
 
+    const sessionUrl = page.url();
     const botRow = page
       .getByRole("button", { name: "Bot actions" })
       .first()
@@ -70,8 +71,14 @@ test("Bot Delegation is a persisted Bot section", async ({ page }) => {
       page.getByRole("button", { name: "None", pressed: true })
     ).toBeVisible();
 
-    // Choosing `all` writes the policy, and a reload reads it back.
+    // Choosing `all` writes the policy, and a reload reads it back. The reload
+    // waits for the write: the control answers before the server does.
+    const saved = page.waitForResponse(
+      (response) =>
+        response.url().includes("/api/rpc/bot/update") && response.ok()
+    );
     await page.getByRole("button", { name: "All" }).click();
+    await saved;
     await page.reload();
     await expect(
       page.getByRole("button", { name: "All", pressed: true })
@@ -81,7 +88,9 @@ test("Bot Delegation is a persisted Bot section", async ({ page }) => {
     await page.getByRole("button", { name: "Selected" }).click();
     await expect(page.getByText("No other Bots.")).toBeVisible();
 
-    // The run finished behind the dialog: the section did not stop the stream.
+    // The dialog covers the transcript, so the stream behind it is read from the
+    // session address: the section did not stop the run.
+    await page.goto(sessionUrl);
     await expect(page.getByText(ANSWER).first()).toBeVisible();
 
     // An address opened on its own keeps the choice that was written.
