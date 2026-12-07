@@ -19,6 +19,7 @@ export type {
 } from "./kernel/model-gateway";
 export * from "./jobs";
 export * from "./mcp";
+export * from "./memory";
 export * from "./model/input-kinds";
 export type * from "./types";
 export { SessionEventRegistry } from "./session-events";

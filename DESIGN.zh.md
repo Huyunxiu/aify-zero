@@ -72,7 +72,7 @@ aify-zero 自己的蓝色，所以组件不挑颜色。组件说出一个角色�
 | 线条与边框             | `border-border`、`border-input`、`ring-ring`                                                               |
 | 状态文字或图标         | `text-warning`、`text-info`、`text-success`、`text-destructive`                                            |
 | 填充的状态表面         | `bg-warning text-warning-foreground`、`bg-info text-info-foreground`、`bg-success text-success-foreground` |
-| 数据系列               | `fill-chart-1` … `fill-chart-5`                                                                            |
+| 数据系列               | `fill-chart-1` … `fill-chart-6`                                                                            |
 | 页面之外               | `bg-extreme`                                                                                               |
 
 `muted-foreground` 是 `*-foreground` 规则的唯一例外：它是页面上的安静文字，不是 muted 填充上的

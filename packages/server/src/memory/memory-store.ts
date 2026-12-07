@@ -1,0 +1,425 @@
+/**
+ * The Markdown files of one Bot's Memory Directory.
+ *
+ * The store is the only writer of these files. Every path is relative, ends in
+ * `.md`, and resolves inside the Bot's Memory Directory after symlinks are
+ * followed, so a malformed tool call cannot read or write another file. A write
+ * lands through a temporary file in the same directory, so a reader sees the old
+ * body or the new one and never half of each. Mutating calls are serialized per
+ * Bot, so two sessions of the same Bot cannot interleave their edits.
+ *
+ * @module
+ */
+
+import { randomUUID } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+
+import {
+  MEMORY_INDEX_FILE,
+  MEMORY_INDEX_MAX_BYTES,
+  MEMORY_INDEX_MAX_LINES,
+  MEMORY_READ_DEFAULT_LIMIT,
+  MEMORY_READ_MAX_LIMIT,
+} from "@workspace/agent-client";
+
+/** One file of the Memory Directory. */
+export type MemoryFileEntry = {
+  path: string;
+  kind: "index" | "note";
+  bytes: number;
+  updatedAt: number;
+};
+
+/** The bounded body of one memory file. */
+export type MemoryFileView = {
+  path: string;
+  content: string;
+  truncated: boolean;
+  totalLines: number;
+  bytes: number;
+};
+
+/** The result of one write. */
+export type MemoryWriteResult = {
+  path: string;
+  created: boolean;
+  bytes: number;
+  lines: number;
+};
+
+/** The notice that follows a truncated `MEMORY.md` snapshot. */
+const TRUNCATION_NOTICE =
+  "[The Memory Index reached its size budget. Move details into Memory Notes and keep MEMORY.md a short map.]";
+
+/** A serial queue of one Bot's mutating calls. */
+const mutexes = new Map<string, Promise<unknown>>();
+
+/** Run one mutating call after the previous mutating call of the same Bot. */
+async function serialized<T>(
+  botId: string,
+  run: () => T | Promise<T>
+): Promise<T> {
+  const previous = mutexes.get(botId) ?? Promise.resolve();
+  const next = previous.then(run, run);
+
+  mutexes.set(
+    botId,
+    next.catch(() => null)
+  );
+
+  return await next;
+}
+
+/** Throw when a relative path is not a memory note path. */
+function assertMemoryPath(relPath: string): string {
+  if (typeof relPath !== "string" || relPath.trim().length === 0) {
+    throw new Error("A memory path is required.");
+  }
+  if (relPath.includes("\u0000") || relPath.includes("\\")) {
+    throw new Error(
+      "A memory path uses forward slashes and no control characters."
+    );
+  }
+  if (isAbsolute(relPath)) {
+    throw new Error("A memory path is relative to the Memory Directory.");
+  }
+
+  const normalized = relPath.replace(/\/+/gu, "/").replace(/^\.\//u, "");
+
+  if (!normalized.toLowerCase().endsWith(".md")) {
+    throw new Error("A memory file name ends in .md.");
+  }
+  if (
+    normalized.split("/").some((segment) => segment === ".." || segment === ".")
+  ) {
+    throw new Error("A memory path stays inside the Memory Directory.");
+  }
+
+  return normalized;
+}
+
+/** The real path of the nearest existing ancestor of `target`, or the root. */
+function existingAncestor(target: string, root: string): string {
+  let current = target;
+
+  while (current !== root && current.length > root.length) {
+    if (existsSync(current)) {
+      return current;
+    }
+    current = dirname(current);
+  }
+
+  return root;
+}
+
+/**
+ * One Bot's Memory Directory.
+ *
+ * Create one instance per Bot and keep it: the instance owns the Bot's write
+ * queue, so a second instance would open a second queue.
+ */
+export class MemoryStore {
+  readonly #botId: string;
+  readonly #root: string;
+  readonly #realRoot: string;
+
+  constructor(input: { botId: string; dir: string }) {
+    this.#botId = input.botId;
+    this.#root = resolve(input.dir);
+    // A store is cheap to build: the Bot directory setup creates the Memory
+    // Directory, and a read of a directory that does not exist yet is empty.
+    this.#realRoot = existsSync(this.#root)
+      ? realpathSync(this.#root)
+      : this.#root;
+  }
+
+  /** The absolute directory this store owns. */
+  get dir(): string {
+    return this.#root;
+  }
+
+  /**
+   * Resolve one relative path to the absolute file inside the directory.
+   *
+   * It rejects traversal, a non-Markdown name, and a symlink that leaves the
+   * directory. It does not create anything.
+   */
+  resolveFile(relPath: string): { absolute: string; path: string } {
+    const path = assertMemoryPath(relPath);
+    const absolute = resolve(this.#realRoot, path);
+    const inside = (candidate: string): boolean =>
+      candidate === this.#realRoot ||
+      candidate.startsWith(`${this.#realRoot}${sep}`);
+
+    if (!inside(absolute)) {
+      throw new Error("A memory path stays inside the Memory Directory.");
+    }
+
+    const ancestor = existingAncestor(absolute, this.#realRoot);
+    const realAncestor = existsSync(ancestor)
+      ? realpathSync(ancestor)
+      : ancestor;
+    if (!inside(realAncestor)) {
+      throw new Error(
+        "A memory path leaves the Memory Directory through a link."
+      );
+    }
+
+    if (existsSync(absolute)) {
+      const real = realpathSync(absolute);
+      if (!inside(real)) {
+        throw new Error(
+          "A memory path leaves the Memory Directory through a link."
+        );
+      }
+    }
+
+    return { absolute, path };
+  }
+
+  /** List every memory file, with the index first. */
+  list(): MemoryFileEntry[] {
+    if (!existsSync(this.#realRoot)) {
+      return [];
+    }
+
+    const files: MemoryFileEntry[] = [];
+    const walk = (directory: string): void => {
+      for (const entry of readdirSync(directory, { withFileTypes: true })) {
+        if (entry.name.startsWith(".")) {
+          continue;
+        }
+        const absolute = join(directory, entry.name);
+        if (entry.isDirectory()) {
+          walk(absolute);
+          continue;
+        }
+        if (!entry.isFile() || !entry.name.toLowerCase().endsWith(".md")) {
+          continue;
+        }
+        const stat = statSync(absolute);
+        const relativePath = relative(this.#realRoot, realpathSync(absolute));
+        if (relativePath.startsWith("..") || isAbsolute(relativePath)) {
+          continue;
+        }
+        const path = relativePath.split(sep).join("/");
+        files.push({
+          path,
+          kind: path === MEMORY_INDEX_FILE ? "index" : "note",
+          bytes: stat.size,
+          updatedAt: stat.mtimeMs,
+        });
+      }
+    };
+
+    walk(this.#realRoot);
+
+    return files.toSorted((left, right) => {
+      if (left.kind !== right.kind) {
+        return left.kind === "index" ? -1 : 1;
+      }
+      return left.path.localeCompare(right.path);
+    });
+  }
+
+  /** Read one file from a 1-based line offset, for at most `limit` lines. */
+  read(input: {
+    path: string;
+    offset?: number;
+    limit?: number;
+  }): MemoryFileView {
+    const { absolute, path } = this.resolveFile(input.path);
+    if (!existsSync(absolute)) {
+      throw new Error(`Memory file not found: ${path}`);
+    }
+
+    const body = readFileSync(absolute, "utf-8");
+    const lines = body.split("\n");
+    const offset = Math.max(1, input.offset ?? 1);
+    const limit = Math.min(
+      MEMORY_READ_MAX_LIMIT,
+      Math.max(1, input.limit ?? MEMORY_READ_DEFAULT_LIMIT)
+    );
+    const start = Math.min(offset - 1, lines.length);
+    const page = lines.slice(start, start + limit);
+
+    return {
+      path,
+      content: page.join("\n"),
+      truncated: start + page.length < lines.length,
+      totalLines: lines.length,
+      bytes: Buffer.byteLength(body, "utf-8"),
+    };
+  }
+
+  /**
+   * The `MEMORY.md` snapshot for one Run, cut to the size budget.
+   *
+   * The cut keeps whole lines. A file over either budget ends with one line
+   * that tells the reader how to reduce it.
+   */
+  snapshotIndex(): string | null {
+    const absolute = join(this.#realRoot, MEMORY_INDEX_FILE);
+    if (!existsSync(absolute)) {
+      return null;
+    }
+
+    const body = readFileSync(absolute, "utf-8");
+    const lines = body.split("\n");
+    const kept: string[] = [];
+    let bytes = 0;
+
+    for (const line of lines.slice(0, MEMORY_INDEX_MAX_LINES)) {
+      const lineBytes = Buffer.byteLength(`${line}\n`, "utf-8");
+      if (bytes + lineBytes > MEMORY_INDEX_MAX_BYTES) {
+        kept.push(TRUNCATION_NOTICE);
+        return kept.join("\n");
+      }
+      kept.push(line);
+      bytes += lineBytes;
+    }
+
+    if (lines.length > MEMORY_INDEX_MAX_LINES) {
+      kept.push(TRUNCATION_NOTICE);
+    }
+
+    return kept.join("\n");
+  }
+
+  /** Create or replace one file, atomically. */
+  async write(input: {
+    path: string;
+    content: string;
+  }): Promise<MemoryWriteResult> {
+    return await serialized(this.#botId, () =>
+      this.#write(input.path, input.content, true)
+    );
+  }
+
+  /** Replace one exact string in one file. */
+  async edit(input: {
+    path: string;
+    oldText: string;
+    newText: string;
+  }): Promise<{ replacements: number; bytes: number }> {
+    return await serialized(this.#botId, () => {
+      const { absolute, path } = this.resolveFile(input.path);
+      if (!existsSync(absolute)) {
+        throw new Error(`Memory file not found: ${path}`);
+      }
+
+      const body = readFileSync(absolute, "utf-8");
+      const occurrences = body.split(input.oldText).length - 1;
+      if (occurrences === 0) {
+        throw new Error(`The old text does not appear in ${path}.`);
+      }
+      if (occurrences > 1) {
+        throw new Error(
+          `The old text appears ${occurrences} times in ${path}. Add more context so it appears once.`
+        );
+      }
+
+      const next = body.replace(input.oldText, input.newText);
+      const result = this.#write(path, next, false);
+
+      return { replacements: 1, bytes: result.bytes };
+    });
+  }
+
+  /** Remove one file. */
+  async remove(input: { path: string }): Promise<{ removed: boolean }> {
+    return await serialized(this.#botId, () => {
+      const { absolute } = this.resolveFile(input.path);
+      if (!existsSync(absolute)) {
+        return { removed: false };
+      }
+
+      rmSync(absolute, { force: true });
+
+      return { removed: true };
+    });
+  }
+
+  /**
+   * A content hash of every memory file, keyed by relative path.
+   *
+   * A consolidation pass takes one snapshot before it runs and one after, and
+   * the difference is the list of changed files.
+   */
+  snapshotHashes(): Map<string, string> {
+    const hashes = new Map<string, string>();
+
+    for (const file of this.list()) {
+      const { absolute } = this.resolveFile(file.path);
+      hashes.set(file.path, hashText(readFileSync(absolute, "utf-8")));
+    }
+
+    return hashes;
+  }
+
+  /** The write of one file; the caller either holds the queue or is the queue. */
+  #write(path: string, content: string, create: boolean): MemoryWriteResult {
+    const { absolute } = this.resolveFile(path);
+    const existed = existsSync(absolute);
+
+    if (!existed && !create) {
+      throw new Error(`Memory file not found: ${path}`);
+    }
+
+    mkdirSync(dirname(absolute), { recursive: true });
+
+    const directory = dirname(absolute);
+    const temporary = join(directory, `.${randomUUID()}.memory.tmp`);
+    writeFileSync(temporary, content, "utf-8");
+    renameSync(temporary, absolute);
+
+    return {
+      path,
+      created: !existed,
+      bytes: Buffer.byteLength(content, "utf-8"),
+      lines: content.split("\n").length,
+    };
+  }
+}
+
+/** A short, stable hash of one text; it only compares two snapshots. */
+function hashText(text: string): string {
+  let hash = 2_166_136_261;
+
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.codePointAt(index) ?? 0;
+    hash = Math.imul(hash, 16_777_619);
+  }
+
+  return Math.abs(hash).toString(16);
+}
+
+/** One store per Bot, so every caller shares the Bot's write queue. */
+const stores = new Map<string, MemoryStore>();
+
+/** Get the store of one Bot's Memory Directory. */
+export function getMemoryStore(input: {
+  botId: string;
+  dir: string;
+}): MemoryStore {
+  const held = stores.get(input.botId);
+  if (held !== undefined && held.dir === resolve(input.dir)) {
+    return held;
+  }
+
+  const created = new MemoryStore(input);
+  stores.set(input.botId, created);
+
+  return created;
+}

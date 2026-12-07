@@ -830,3 +830,63 @@ export const auth_api_key_table = sqliteTable(
 );
 
 export type AuthApiKeyModel = InferSelectModel<typeof auth_api_key_table>;
+
+/**
+ * One Memory Consolidation pass of one Bot.
+ *
+ * The row records what the pass read, what it changed, and what it cost. The
+ * watermark is the Session `Last Activity` cutoff: the next pass reads only main
+ * Sessions that changed after it, so repeated passes do not read old history
+ * again. A failed pass keeps the previous watermark and records the reason.
+ *
+ * The shapes of `status`, `trigger`, `changed_files`, and `usage` align with
+ * `@workspace/agent-client` (`memory.ts`); this package does not depend on the
+ * protocol package, so the literals stay here. Change both together.
+ */
+export const bot_memory_consolidation_table = sqliteTable(
+  "bot_memory_consolidation",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    botId: text("bot_id").notNull(),
+    /** `manual` today; `auto` is reserved for v2 automatic consolidation. */
+    trigger: text("trigger", { enum: ["manual", "auto"] })
+      .notNull()
+      .default("manual"),
+    status: text("status", { enum: ["running", "done", "failed"] })
+      .notNull()
+      .default("running"),
+    /** The cutoff of the last successful pass; null on the first pass. */
+    watermarkBefore: integer("watermark_before", { mode: "timestamp_ms" }),
+    /** The cutoff this pass read up to; written only when the pass is `done`. */
+    watermarkAfter: integer("watermark_after", { mode: "timestamp_ms" }),
+    /** Relative paths of the memory files this pass added, changed, or removed. */
+    changedFiles: text("changed_files", { mode: "json" })
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'`),
+    summary: text("summary"),
+    usage: text("usage", {
+      mode: "json",
+    }).$type<{
+      inputTokens: number;
+      outputTokens: number;
+      totalTokens: number;
+    } | null>(),
+    error: text("error"),
+    startedAt: integer("started_at", { mode: "timestamp_ms" }).notNull(),
+    finishedAt: integer("finished_at", { mode: "timestamp_ms" }),
+  },
+  (table) => [
+    // The history list reads one Bot newest first; the watermark lookup does too.
+    index("idx_bot_memory_consolidation_bot_started").on(
+      table.botId,
+      table.startedAt
+    ),
+  ]
+);
+
+export type BotMemoryConsolidationModel = InferSelectModel<
+  typeof bot_memory_consolidation_table
+>;

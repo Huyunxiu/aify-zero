@@ -21,6 +21,7 @@ import {
   clampSandbox,
   createSubagentHostResolver,
 } from "../src/session/subagent-host";
+import type { SQLiteStore } from "../src/storage/sqlite-store";
 
 /** A Bot sandbox choice with the defaults this test does not care about. */
 const sandbox = (
@@ -175,7 +176,12 @@ async function resolveFor(input: {
     paths: {
       getSessionDir: (id) => path.join(tempDir, "sessions", id),
       getBotWorkspaceDir: (id) => `/bots/${id}/workspace`,
+      getBotMemoryDir: (id) => path.join(tempDir, "memory", id),
     },
+    transcripts: {
+      search: () => Promise.resolve({ hits: [], total: 0 }),
+      read: () => Promise.resolve(null),
+    } as unknown as SQLiteStore["transcripts"],
     env: {},
   });
 

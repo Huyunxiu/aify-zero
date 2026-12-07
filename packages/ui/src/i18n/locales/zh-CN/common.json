@@ -303,7 +303,8 @@
           "contextFiles": "上下文文件",
           "skills": "技能",
           "tools": "工具",
-          "messages": "消息"
+          "messages": "消息",
+          "memory": "记忆"
         },
         "kinds": {
           "baseInstructions": "基础指令",
@@ -317,7 +318,8 @@
           "userMessages": "用户消息",
           "assistantReplies": "助理回复",
           "toolCalls": "工具调用与结果",
-          "attachments": "附件与媒体"
+          "attachments": "附件与媒体",
+          "memoryIndex": "Bot 记忆索引"
         },
         "sections": {
           "coreRules": "核心规则",
@@ -327,7 +329,8 @@
           "backgroundJobs": "后台任务",
           "timers": "定时器",
           "toolCatalog": "工具目录",
-          "subagentCatalogue": "子代理目录"
+          "subagentCatalogue": "子代理目录",
+          "botMemory": "Bot 记忆"
         }
       }
     },
@@ -584,7 +587,8 @@
       "skills": "Skills",
       "delegation": "委派",
       "mcp": "MCP 服务器",
-      "runtime": "工具与运行环境"
+      "runtime": "工具与运行环境",
+      "memory": "记忆"
     },
     "fields": {
       "avatar": "头像",
@@ -691,6 +695,30 @@
       "remove": "移除",
       "uploadFailed": "这张图片没有被接受。",
       "removeFailed": "头像没有被移除。"
+    },
+    "memory": {
+      "title": "Bot 记忆",
+      "description": "这些 Markdown 文件存放在该 Bot 的记忆目录中，跨会话保留，并且可以直接在磁盘上查看和编辑。",
+      "filesTitle": "记忆文件",
+      "empty": "该 Bot 还没有记忆文件。",
+      "open": "打开",
+      "newPath": "新文件路径",
+      "newPathPlaceholder": "topics/note.md",
+      "create": "新建",
+      "save": "保存",
+      "delete": "删除文件",
+      "pathLabel": "路径：{{path}}",
+      "consolidateTitle": "记忆整理",
+      "consolidateDescription": "回顾最近的会话并修正记忆。",
+      "consolidateHint": "整理在会话列表之外运行。Bot 需要空闲，并且已配置模型。",
+      "consolidate": "整理记忆",
+      "latestTitle": "最近一次整理",
+      "latestSummary": "改动 {{files}} 个文件 · {{tokens}} tokens",
+      "status": {
+        "running": "进行中",
+        "done": "完成",
+        "failed": "失败"
+      }
     }
   },
   "backgroundActivity": {

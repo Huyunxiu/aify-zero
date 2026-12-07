@@ -35,6 +35,8 @@ import type {
   TurnWrite,
 } from "@workspace/agent/store";
 import type { Database, SessionInsertModel, SessionModel } from "@workspace/db";
+import { session_table } from "@workspace/db";
+import { and, eq, isNull } from "drizzle-orm";
 
 import type {
   OutboxCandidate,
@@ -47,6 +49,7 @@ import { SessionEventStore } from "./session-event-store";
 import { SessionStore } from "./session-store";
 import { StepStore } from "./step-store";
 import { TimerStore } from "./timer-store";
+import { TranscriptIndex } from "./transcript-index";
 import { TurnBranch } from "./turn-branch";
 import { TurnStore } from "./turn-store";
 
@@ -76,10 +79,18 @@ export class SQLiteStore
   readonly #outbox: OutboxStore;
   readonly #timers: TimerStore;
   readonly #runs: RunStore;
+  readonly #transcripts: TranscriptIndex;
+  readonly #db: Database;
 
   constructor(db: Database) {
+    this.#db = db;
+    this.#transcripts = new TranscriptIndex(db);
     this.#sessions = new SessionStore(db);
-    this.#turns = new TurnStore(db);
+    this.#turns = new TurnStore(db, {
+      onSettled: async (settled) => {
+        await this.#transcripts.indexSettledTurn(settled);
+      },
+    });
     this.#branch = new TurnBranch(db);
     this.#steps = new StepStore(db, {
       resolveTurnOwner: (sessionId, turnId) =>
@@ -90,6 +101,42 @@ export class SQLiteStore
     this.#outbox = new OutboxStore(db);
     this.#timers = new TimerStore(db);
     this.#runs = new RunStore(db);
+  }
+
+  /** The recall index, for the Bot Memory tools. */
+  get transcripts(): TranscriptIndex {
+    return this.#transcripts;
+  }
+
+  /**
+   * Index the main sessions that the recall index does not hold yet.
+   *
+   * A session with no indexed row predates this feature, or a rebuild removed
+   * its rows. The Session Event Log is the source of truth, so the turns are
+   * rebuilt from it. A second run finds the rows and does nothing.
+   */
+  async backfillTranscriptIndex(): Promise<number> {
+    const sessions = await this.#db
+      .select({ id: session_table.id })
+      .from(session_table)
+      .where(
+        and(eq(session_table.kind, "main"), isNull(session_table.deletedAt))
+      );
+
+    let indexed = 0;
+    for (const session of sessions) {
+      if (await this.#transcripts.hasSessionRows(session.id)) {
+        continue;
+      }
+      const turns: TurnRecord[] = await this.rebuildTurns(session.id);
+      if (turns.length === 0) {
+        continue;
+      }
+      await this.#transcripts.indexSessionTurns(session.id, turns);
+      indexed += 1;
+    }
+
+    return indexed;
   }
 
   async listSessions(input: {

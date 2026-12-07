@@ -288,6 +288,34 @@ const TOOL_PART_LABEL: Record<
   },
   "tool-questionnaire": "Questionnaire",
   "tool-load-skill": "Load skill",
+  "tool-memory-list": "Memory list",
+  "tool-memory-read": (part) => {
+    const path = (part as { input?: { path?: unknown } }).input?.path;
+    const name = fileBasename(path);
+    return name ? `Read memory ${name}` : "Read memory";
+  },
+  "tool-memory-write": (part) => {
+    const path = (part as { input?: { path?: unknown } }).input?.path;
+    const name = fileBasename(path);
+    return name ? `Write memory ${name}` : "Write memory";
+  },
+  "tool-memory-edit": (part) => {
+    const path = (part as { input?: { path?: unknown } }).input?.path;
+    const name = fileBasename(path);
+    return name ? `Edit memory ${name}` : "Edit memory";
+  },
+  "tool-memory-delete": (part) => {
+    const path = (part as { input?: { path?: unknown } }).input?.path;
+    const name = fileBasename(path);
+    return name ? `Delete memory ${name}` : "Delete memory";
+  },
+  "tool-search-transcripts": (part) => {
+    const query = (part as { input?: { query?: unknown } }).input?.query;
+    return typeof query === "string" && query.length > 0
+      ? `Search transcripts: ${query}`
+      : "Search transcripts";
+  },
+  "tool-read-transcript": "Read transcript",
   "tool-job-kill": "Jobs",
   "tool-job-list": "Jobs",
   "tool-job-output": "Jobs",

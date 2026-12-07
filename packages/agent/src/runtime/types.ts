@@ -129,3 +129,30 @@ export type ResolveHostInput = {
 export type AgentRunnerLogger = {
   warn(message: string, error?: unknown): void;
 };
+
+/** One Memory Consolidation pass, as the runner runs it. */
+export type ConsolidateMemoryInput = {
+  /** The Bot whose memory the pass reads and changes. */
+  botId: string;
+  model: ModelRef;
+  effort?: ModelEffort;
+  /** The task the pass reads: the sessions to review and the rules to follow. */
+  prompt: string;
+  /** Stops the pass; the caller records it as canceled. */
+  signal?: AbortSignal;
+};
+
+/** What one Memory Consolidation pass did. */
+export type MemoryConsolidationOutcome = {
+  /** The hidden session that held the pass; it is removed before this returns. */
+  sessionId: string;
+  status: "done" | "failed" | "canceled";
+  /** The assistant's closing text, when the pass produced one. */
+  text: string;
+  usage: {
+    inputTokens: number;
+    outputTokens: number;
+    totalTokens: number;
+  } | null;
+  error?: string;
+};

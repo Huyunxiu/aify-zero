@@ -48,6 +48,7 @@ export const COLOR_TOKEN_NAMES = [
   "chart-3",
   "chart-4",
   "chart-5",
+  "chart-6",
   "sidebar",
   "sidebar-foreground",
   "sidebar-primary",
@@ -128,7 +129,7 @@ const CONTROL_STEPS = {
 /** The step a mode's accent takes for its button and ring. */
 const ACCENT_STEP: RampStep = 60;
 
-/** The step each chart series takes, so the five stay distinguishable. */
+/** The step each chart series takes, so the six stay distinguishable. */
 const CHART_STEPS: Readonly<Record<Mode, RampStep>> = { light: 60, dark: 50 };
 
 /** The floor APCA sets for body text; a label on a filled control is held to it. */
@@ -316,6 +317,7 @@ export const buildColorTokens = (palette: Palette, mode: Mode): ColorTokens => {
     "chart-3": color("orange", chartStep),
     "chart-4": color("purple", chartStep),
     "chart-5": color("green", chartStep),
+    "chart-6": color("red", chartStep),
 
     sidebar: neutral(surface.sub),
     "sidebar-foreground": neutral(95),

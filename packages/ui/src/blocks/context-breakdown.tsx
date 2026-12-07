@@ -21,6 +21,7 @@ import {
 /** One colour role per category, in the fixed order of the contract. */
 const CATEGORY_FILLS: Record<ContextBreakdownCategoryKey, string> = {
   contextFiles: "bg-chart-2",
+  memory: "bg-chart-6",
   messages: "bg-chart-5",
   skills: "bg-chart-3",
   systemPrompt: "bg-chart-1",
@@ -34,6 +35,7 @@ const SECTION_LABEL_KEYS = {
   "environment:environment": "environment",
   "environment:session": "sessionMetadata",
   "jobs-tools:guidance": "backgroundJobs",
+  "memory:index": "botMemory",
   "subagent:catalogue": "subagentCatalogue",
   "timers-tools:guidance": "timers",
   "tool-catalog": "toolCatalog",

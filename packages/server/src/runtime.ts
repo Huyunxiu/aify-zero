@@ -16,6 +16,9 @@ import { createDataPaths } from "./config";
 import { createJobNoticeAdapter } from "./job-notices";
 import { parseBotMcpConfig } from "./mcp/effective";
 import { createMcpHost } from "./mcp/host";
+import { createBotMemoryService } from "./memory/bot-memory.service";
+import { createConsolidationRepository } from "./memory/consolidation.repository";
+import { createMemoryConsolidationService } from "./memory/consolidation.service";
 import { createOutboxChannels, createOutboxDispatcher } from "./outbox";
 import { createBotRepository } from "./routers/bot/bot.repository";
 import {
@@ -121,6 +124,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     sandboxes,
     mcpManager: mcpHost.manager,
     paths,
+    transcripts: store.transcripts,
     resolveDelegatableBots: (botId) => resolveDelegatableBots(botRepo, botId),
   });
   const resolveSubagentHost = createSubagentHostResolver({
@@ -130,6 +134,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     sandboxes,
     mcpManager: mcpHost.manager,
     paths,
+    transcripts: store.transcripts,
     env,
   });
   /**
@@ -162,6 +167,20 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     resolveHost: resolveSessionHost,
     resolveSubagentHost,
     resolveDelegatedBotLabel,
+  });
+
+  const memoryConsolidation = createMemoryConsolidationService({
+    bots: botRepo,
+    settings: settingsService,
+    store,
+    paths,
+    runner: agentRunner,
+    repo: createConsolidationRepository(options.db),
+  });
+  const botMemoryService = createBotMemoryService({
+    bots: botRepo,
+    paths,
+    consolidation: memoryConsolidation,
   });
 
   // Deliver job completion notices to the owner inbox and wake idle sessions.
@@ -223,6 +242,13 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     const run = (async () => {
       await botService.ensureDefaultBot();
 
+      const backfilled = await store.backfillTranscriptIndex();
+      if (backfilled > 0) {
+        logger.info(
+          `[startup] indexed ${backfilled} transcript session(s) for recall`
+        );
+      }
+
       const startup = await sessionHost.start();
       if (stopped) {
         return startup;
@@ -272,7 +298,11 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
       if (starting !== undefined) {
         await Promise.allSettled([starting]);
       }
-      await Promise.all([timerScheduler.stop(), outboxDispatcher.stop()]);
+      await Promise.all([
+        timerScheduler.stop(),
+        outboxDispatcher.stop(),
+        memoryConsolidation.stop(),
+      ]);
       // Close the MCP servers even when the drain or the sandbox clear fails.
       // One teardown failure must not leak the other resources.
       try {
@@ -306,6 +336,8 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     botRepo,
     projectRepo,
     botService,
+    botMemoryService,
+    memoryConsolidation,
     projectService,
     settingsService,
     resolveSessionDirectories,

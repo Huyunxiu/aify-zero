@@ -16,5 +16,6 @@ export * from "./tool-approval";
 export * from "./id";
 export type * from "./tool-contracts";
 export * from "./mcp-config";
+export * from "./memory";
 export type * from "./skill";
 export * from "./notice";

@@ -20,6 +20,7 @@ export const CONTEXT_BREAKDOWN_CATEGORY_KEYS = [
   "skills",
   "tools",
   "messages",
+  "memory",
 ] as const;
 
 /** A source of the context that fills the window. */
@@ -46,6 +47,7 @@ export const CONTEXT_BREAKDOWN_ITEM_KINDS = [
   "assistantReplies",
   "toolCalls",
   "attachments",
+  "memoryIndex",
 ] as const;
 
 /** A leaf of the Context Breakdown. */
