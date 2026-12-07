@@ -6,8 +6,8 @@
 ## 子特性
 
 - `New Session`（默认 `Ctrl N`，macOS 上 `⌘ N`）：用默认 Bot 新建会话，输入框拿到焦点。
-- `Open Settings`（默认 `Ctrl ,`，macOS 上 `⌘ ,`）：打开设置浮层并停在上次的小节；再按一次
-  保持打开。
+- `Open Settings`（默认 `Ctrl ,`，macOS 上 `⌘ ,`）：打开设置浮层，关着时停在 `General` 小节；
+  再按一次保持打开。
 - 「快捷键」设置小节每个快捷键一行，带 `Record Shortcut`、`Clear Shortcut` 和 `Reset`；只要
   有快捷键与默认值不同，顶部还有 `Reset all`。
 - 被清空的快捷键显示 `Not set`，存的是 `null`。另一个快捷键可以拿走它的键。

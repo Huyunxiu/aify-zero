@@ -7,8 +7,8 @@ Section records a combination, clears one, or resets one or all of them.
 
 - `New Session` (default `Ctrl N`, `⌘ N` on macOS): a new Session under the Default Bot, with
   the Composer focused.
-- `Open Settings` (default `Ctrl ,`, `⌘ ,` on macOS): opens the Settings overlay on its last
-  Section; pressing it again keeps it open.
+- `Open Settings` (default `Ctrl ,`, `⌘ ,` on macOS): opens the Settings overlay, on the
+  `General` Section when it is closed; pressing it again keeps it open.
 - The Shortcuts Settings Section holds one row per Shortcut with `Record Shortcut`,
   `Clear Shortcut`, and `Reset`, plus `Reset all` at the top while some Shortcut differs from
   its default.
