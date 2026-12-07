@@ -63,8 +63,8 @@ Resetting a Shortcut restores its default keys. If another customization holds t
 the Settings Section refuses the reset before it writes, and the row names the holder. It
 does not send a map the server would reject, and it does not drop the other customization.
 
-This narrows story 23: a single reset succeeds unless it would put two Shortcuts on one key.
-The Operator can reset the holder first, or use Reset all.
+A single reset succeeds unless it would put two Shortcuts on one key. The Operator then
+resets the holder first, or uses Reset all.
 
 Read normalization resolves the same tie the other way, because a read has no Operator to
 ask: a stored customization that presses another Shortcut's default keys is dropped.
