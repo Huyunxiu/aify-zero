@@ -121,7 +121,7 @@ export interface AgentStore {
    * The Side Sessions of one host session, newest activity first.
    *
    * A Side Session is `kind: "side"` with `parentSessionId` naming its host
-   * (ADR 0058). The list is the switcher's order and the delete guard's input:
+   * (ADR 0059). The list is the switcher's order and the delete guard's input:
    * a promoted row is `main` and is not here.
    */
   listSideSessions(hostSessionId: string): Promise<SessionRecord[]>;

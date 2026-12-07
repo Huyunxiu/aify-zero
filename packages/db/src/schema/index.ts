@@ -239,7 +239,7 @@ export const session_table = sqliteTable(
      * condition; a missing one does not fail, it only fills the sidebar.
      *
      * A `side` row is a Side Session: a full session whose host is a `main` row,
-     * named by `parent_session_id` (ADR 0058). It stays out of the session list
+     * named by `parent_session_id` (ADR 0059). It stays out of the session list
      * and it becomes `main` when a person promotes it.
      */
     kind: text("kind", { enum: ["main", "subagent", "side"] })

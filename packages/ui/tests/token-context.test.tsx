@@ -1,8 +1,9 @@
-import type { BranchMetrics } from "@workspace/agent-client";
+import type { BranchMetrics, ContextBreakdown } from "@workspace/agent-client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, test } from "vitest";
 
 import {
+  ContextBreakdownBody,
   ContextOccupancy,
   ContextOccupancyPanel,
 } from "../src/blocks/token-context";
@@ -52,6 +53,27 @@ const renderPanel = (input: {
       usedTokens={input.usedTokens ?? 40_000}
     />
   );
+
+/** A breakdown with one category, so an offline render shows a labelled row. */
+const breakdown: ContextBreakdown = {
+  categories: [
+    {
+      items: [
+        { kind: "baseInstructions", share: 0.8333, tokens: 10_000 },
+        {
+          kind: "instructionsSection",
+          name: "core-instructions:rules",
+          share: 0.1667,
+          tokens: 2000,
+        },
+      ],
+      key: "systemPrompt",
+      share: 1,
+      tokens: 12_000,
+    },
+  ],
+  totalTokens: 12_000,
+};
 
 /** Every snippet the panel must show, as one readable failure. */
 const missingFrom = (html: string, snippets: readonly string[]): string[] =>
@@ -129,6 +151,61 @@ describe("the Composer context gauge", () => {
 });
 
 describe("the Composer context Popover body", () => {
+  test("draws a breakdown the caller holds with no query client", () => {
+    // No QueryClientProvider stands above this tree: a body that read the
+    // breakdown would throw here.
+    const body = text(
+      renderToStaticMarkup(
+        <ContextBreakdownBody
+          breakdown={breakdown}
+          maxTokens={100_000}
+          metrics={metrics()}
+          revisionKey=""
+          usedTokens={12_000}
+        />
+      )
+    );
+
+    expect(
+      missingFrom(body, ["Context Window", "System Prompt", "12K", "Estimated"])
+    ).toStrictEqual([]);
+  });
+
+  test("reads the breakdown only when the caller holds none", () => {
+    const renderBody = (held: ContextBreakdown | undefined) => () =>
+      renderToStaticMarkup(
+        <ContextBreakdownBody
+          breakdown={held}
+          maxTokens={100_000}
+          metrics={metrics()}
+          revisionKey=""
+          sessionId="session-1"
+          usedTokens={12_000}
+        />
+      );
+
+    const held: ContextBreakdown | undefined = breakdown;
+    const none: ContextBreakdown | undefined = undefined;
+
+    expect(renderBody(held)).not.toThrow();
+    // A caller that holds no breakdown makes the body read the session, which
+    // needs a QueryClient: no client here, so it must throw.
+    expect(renderBody(none)).toThrow(/No QueryClient/u);
+  });
+
+  test("draws the gauge trigger of a caller that holds the breakdown", () => {
+    const html = renderToStaticMarkup(
+      <ContextOccupancy
+        breakdown={breakdown}
+        maxTokens={100_000}
+        metrics={metrics()}
+        usedTokens={12_000}
+      />
+    );
+
+    expect(html).toContain('aria-label="Context window usage"');
+  });
+
   test("draws the window, the branch usage, and the branch performance", () => {
     const panel = text(renderPanel({}));
 

@@ -26,24 +26,15 @@ import { LOCAL_STORAGE_KEYS } from "@workspace/shared/constants";
 import type { ModelEffort } from "@workspace/shared/constants";
 import { getErrorMessage } from "@workspace/shared/errors";
 import type { ModelRef } from "@workspace/shared/model";
-import { ChevronDownIcon, PlusIcon } from "lucide-react";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
 import type { ToolApprovalAnswer } from "../blocks/chain-of-turn";
-import { ContextOccupancy } from "../blocks/token-context";
-import { Button } from "../components/button";
-import { ButtonGroup } from "../components/button-group";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "../components/dropdown-menu";
 import { toastManager } from "../components/toast";
 import { useAgentSession } from "../hooks/use-agent-session";
 import type { SubmitMode } from "../hooks/use-agent-session";
 import { useReadMark } from "../hooks/use-read-mark";
+import { useSubagentOpener } from "./subagent-open";
 import { DEFAULT_LANG, isLang } from "../i18n";
 import {
   backgroundActivityCounts,
@@ -59,41 +50,62 @@ import {
 } from "../lib/session-orpc-transport";
 import { buildSessionOutline } from "../lib/session-outline";
 import type { SessionOutlineSection } from "../lib/session-outline";
-import { cn } from "../lib/utils";
-import { ActivityDock } from "./background-activity/activity-dock";
-import { BackgroundActivityProvider } from "./background-activity/context";
+import type { ModelOption } from "../lib/models";
+import type { ProjectSummary } from "./project-dialog";
 import type { BackgroundActivityValue } from "./background-activity/context";
 import { useBackgroundActivityControls } from "./background-activity/use-activity-actions";
-import {
-  Composer,
-  ComposerAddAttachments,
-  ComposerAttachments,
-  ComposerButton,
-  ComposerEditor,
-  ComposerFooter,
-  ComposerStop,
-  ComposerSubmit,
-  ComposerTools,
-  useComposerDraft,
-} from "./composer";
+import { useComposerDraft } from "./composer";
 import type { AgentCommand, ComposerQuestion } from "./composer";
 import { findSubagentIdentity } from "../lib/subagent-call";
-import { InboxDock } from "./inbox-dock";
 import { FileLinkProvider } from "./markdown-link";
 import type { FileOpenTarget } from "./markdown-link";
 import { parseBtwPrompt, parseLeadingCommand } from "./prompt-tag";
-import {
-  findPendingQuestionnaire,
-  QuestionnaireComposer,
-} from "./questionnaire";
+import { findPendingQuestionnaire } from "./questionnaire";
 import type { QuestionnairePlacement } from "./questionnaire";
-import { SESSION_COLUMN } from "./session-column";
+import { SessionComposer } from "./session-composer";
 import { TitleBar } from "./title-bar";
 import { Transcript } from "./transcript/transcript";
 import type { TranscriptEmpty } from "./transcript/transcript";
 
 /** Which page owns the body around this conversation. */
 export type ConversationMode = "main" | "side";
+
+/** The Composer controls that only a top-level session carries. */
+export type ConversationConfiguration = {
+  /** The Approval Policy a new turn runs with. */
+  readonly approvalPolicy: ApprovalPolicy;
+  /** The Bot's Model that settings no longer resolve, when there is one. */
+  readonly missingModel?: ModelRef;
+  /** Every Model the reader can pick. */
+  readonly models: ModelOption[];
+  readonly onApprovalPolicyChange: (policy: ApprovalPolicy) => void;
+  readonly onConfigureModel: () => void;
+  readonly onModelChange: (model: ModelRef) => void;
+  readonly onModelEffortChange: (effort: ModelEffort) => void;
+  readonly onProjectChange: (projectId: string | undefined) => void;
+  /** The project a new turn writes to. */
+  readonly projectId?: string;
+  /** A session keeps the project it was created in. */
+  readonly projectLocked: boolean;
+  /** Every project the reader can pick. */
+  readonly projects: ProjectSummary[];
+};
+
+/**
+ * What a Side Session's Composer carries: no selections, because it follows its
+ * host.
+ */
+const SIDE_CONFIGURATION: ConversationConfiguration = {
+  approvalPolicy: "edit",
+  models: [],
+  onApprovalPolicyChange: () => undefined,
+  onConfigureModel: () => undefined,
+  onModelChange: () => undefined,
+  onModelEffortChange: () => undefined,
+  onProjectChange: () => undefined,
+  projectLocked: true,
+  projects: [],
+};
 
 export type ConversationProps = {
   /** The persisted session; absent while the session list shows a draft. */
@@ -110,15 +122,18 @@ export type ConversationProps = {
   /** The model a new turn uses; absent until one is chosen. */
   model: ModelRef | undefined;
   modelEffort?: ModelEffort | undefined;
-  /** The project a new turn writes to; absent means the row's own value. */
-  projectId?: string | null;
   /**
-   * The Approval Policy a first turn creates the row with.
+   * The Composer controls the page supplies.
    *
-   * An existing row keeps its own policy; this matters only for a draft, where
-   * the choice has not reached a row yet.
+   * Absent means a Side Session, which follows its host and has nothing to
+   * pick.
    */
-  approvalPolicy?: ApprovalPolicy;
+  configuration?: ConversationConfiguration;
+  /**
+   * The project a new turn writes to; absent means the row's own value, and
+   * `null` detaches it.
+   */
+  projectId?: string | null;
   /** Whether an opaque layer stands between the reader and this record. */
   covered: boolean;
   mode: ConversationMode;
@@ -126,11 +141,9 @@ export type ConversationProps = {
   empty: TranscriptEmpty;
   /** The title bar of the page that owns this body. */
   header: React.ReactNode;
-  /** The Composer tools the page supplies, such as the model and project selects. */
-  composerTools?: React.ReactNode;
   /** The context window of the chosen model, for the occupancy meter. */
   contextWindow: number;
-  /** Whether the chosen model takes an image. */
+  /** Whether the chosen Model takes an image. */
   acceptsImage: boolean;
   /** Extra prompt commands; `/compact` is always one of them. */
   commands?: readonly AgentCommand[];
@@ -160,6 +173,14 @@ export type ConversationProps = {
   onOpenFile?: (target: FileOpenTarget) => void;
   /** Opens the background activity view of the page. */
   onOpenActivity?: () => void;
+  /**
+   * Reports the background activity this body holds.
+   *
+   * A page that draws the panel keeps one provider around both surfaces, and
+   * the panel is outside this body; the report is what lets it read the same
+   * snapshot.
+   */
+  onActivity?: (value: BackgroundActivityValue) => void;
   /** Called when a run settles, so lists outside this body can refresh. */
   onSettled?: () => void;
   /** Called the first time a turn is written, so the page can refresh a list. */
@@ -172,12 +193,11 @@ export type ConversationProps = {
 
 export function Conversation({
   acceptsImage,
-  approvalPolicy,
   bot,
   botId,
   btwBlocked,
   commands = [],
-  composerTools,
+  configuration: suppliedConfiguration,
   contextWindow,
   covered,
   empty,
@@ -189,6 +209,7 @@ export function Conversation({
   namedSubagentSessionId,
   onBtw,
   onNamedSubagent,
+  onActivity,
   onFirstSend,
   onFork,
   onOpenActivity,
@@ -203,6 +224,7 @@ export function Conversation({
 }: ConversationProps) {
   const { t, i18n } = useTranslation();
   const lang = isLang(i18n.language) ? i18n.language : DEFAULT_LANG;
+  const configuration = suppliedConfiguration ?? SIDE_CONFIGURATION;
 
   const listSessionResourcesQuery = useQuery({
     queryKey: ["listSessionResources", sessionId, botId, projectId],
@@ -295,6 +317,7 @@ export function Conversation({
     onEvent,
   });
 
+  const subagentOpener = useSubagentOpener();
   const activityControls = useBackgroundActivityControls({
     cancelTimer,
     killJob,
@@ -317,6 +340,7 @@ export function Conversation({
       openJobOutput,
       openPanel: onOpenActivity ?? (() => undefined),
       refresh: refreshActivity,
+      selectSubagent: subagentOpener.select,
     }),
     [
       activities,
@@ -326,8 +350,13 @@ export function Conversation({
       onOpenActivity,
       openJobOutput,
       refreshActivity,
+      subagentOpener.select,
     ]
   );
+
+  React.useEffect(() => {
+    onActivity?.(activityValue);
+  }, [activityValue, onActivity]);
 
   // A held questionnaire whose form belongs in the Composer's slot. Reading it
   // from the transcript rather than from the last event keeps the placement
@@ -460,11 +489,6 @@ export function Conversation({
   );
 
   const isGenerating = status === "submitted" || status === "streaming";
-  const submitLabel = isGenerating
-    ? busyMode === "steering"
-      ? t("composer.send.steering")
-      : t("composer.send.followup")
-    : t("composer.send.default");
 
   const promptCommands: AgentCommand[] = [
     {
@@ -636,7 +660,7 @@ export function Conversation({
           modelEffort,
           botId,
           projectId,
-          approvalPolicy,
+          approvalPolicy: configuration.approvalPolicy,
         },
       });
       onRowSaved?.();
@@ -710,8 +734,7 @@ export function Conversation({
 
   return (
     <FileLinkProvider openFile={onOpenFile ?? (() => undefined)}>
-      <BackgroundActivityProvider value={activityValue}>
-        <div className="relative h-full">
+      <div className="relative h-full">
           <div className="@container flex h-full min-w-0 flex-col">
             <TitleBar className="sticky top-0 flex h-12 items-center gap-2 px-4">
               {header}
@@ -747,159 +770,66 @@ export function Conversation({
               </div>
 
               <div className="sticky bottom-0 z-1 w-full">
-                <div className="px-[var(--scrollbar-size)]">
-                  <div
-                    className={cn(SESSION_COLUMN, "gap-2 border-t-0 pt-1 pb-4")}
-                  >
-                    <InboxDock
-                      busy={isGenerating}
-                      messages={pendingMessages}
-                      onCancel={handleQueueCancel}
-                      onClear={handleQueueClear}
-                      onSend={handleQueueSend}
-                    />
-                    <ActivityDock />
-                    {pendingQuestionnaire ? (
-                      <QuestionnaireComposer
-                        onRespond={handleRespondToolApproval}
-                        part={pendingQuestionnaire}
-                      />
-                    ) : (
-                      <Composer
-                        canSubmit={Boolean(model)}
-                        draft={composerDraft}
-                        multiple
-                        onSubmit={handleSubmit}
-                      >
-                        <ComposerAttachments />
-                        <ComposerEditor
-                          commands={promptCommands}
-                          focusRequest={focusRequest ?? fallbackFocusRequest}
-                          skills={
-                            listSessionResourcesQuery.data?.skills.map((e) => ({
-                              ...e,
-                              type: "skill",
-                            })) || []
-                          }
-                        />
-                        <ComposerFooter>
-                          <ComposerTools className="flex-wrap gap-0">
-                            <DropdownMenu>
-                              <DropdownMenuTrigger render={<ComposerButton />}>
-                                <PlusIcon className="size-4" />
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent
-                                align="start"
-                                className="min-w-max"
-                              >
-                                <ComposerAddAttachments
-                                  disabled={!acceptsImage}
-                                />
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                            {composerTools}
-                          </ComposerTools>
-                          <div className="flex items-center gap-2">
-                            {isGenerating && (
-                              <ButtonGroup>
-                                <Button
-                                  onClick={() => setBusyMode("steering")}
-                                  size="xs"
-                                  type="button"
-                                  variant={
-                                    busyMode === "steering"
-                                      ? "secondary"
-                                      : "ghost"
-                                  }
-                                >
-                                  {t("composer.mode.steering")}
-                                </Button>
-                                <Button
-                                  onClick={() => setBusyMode("followup")}
-                                  size="xs"
-                                  type="button"
-                                  variant={
-                                    busyMode === "followup"
-                                      ? "secondary"
-                                      : "ghost"
-                                  }
-                                >
-                                  {t("composer.mode.followup")}
-                                </Button>
-                              </ButtonGroup>
-                            )}
-                            <ContextOccupancy
-                              compactDisabled={
-                                isGenerating ||
-                                sessionId === undefined ||
-                                turns.length === 0
-                              }
-                              maxTokens={contextWindow}
-                              metrics={sessionMetrics}
-                              {...(model === undefined
-                                ? {}
-                                : {
-                                    onCompact: () => {
-                                      void handleCompact(model);
-                                    },
-                                  })}
-                              revisionKey={breakdownRevision}
-                              sessionId={sessionId}
-                              turns={turns}
-                              unloadedTurnCount={
-                                unloadedMetrics?.turnCount ?? 0
-                              }
-                              usedTokens={contextTokens}
-                            />
-                            {isGenerating && (
-                              <div className="flex items-center">
-                                <ComposerStop onStop={() => void stop()} />
-                                <DropdownMenu>
-                                  <DropdownMenuTrigger
-                                    render={
-                                      <Button
-                                        aria-label={t("composer.stop.options")}
-                                        className="-ml-px rounded-l-none"
-                                        size="icon-sm"
-                                        type="button"
-                                        variant="outline"
-                                      />
-                                    }
-                                  >
-                                    <ChevronDownIcon className="size-4" />
-                                  </DropdownMenuTrigger>
-                                  <DropdownMenuContent align="end">
-                                    <DropdownMenuItem
-                                      onClick={() => void stop()}
-                                    >
-                                      {t("composer.stop.everything")}
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem
-                                      onClick={() =>
-                                        void stop({ keepSubagents: true })
-                                      }
-                                    >
-                                      {t("composer.stop.replyOnly")}
-                                    </DropdownMenuItem>
-                                  </DropdownMenuContent>
-                                </DropdownMenu>
-                              </div>
-                            )}
-                            <ComposerSubmit
-                              label={submitLabel}
-                              status={status}
-                            />
-                          </div>
-                        </ComposerFooter>
-                      </Composer>
-                    )}
-                  </div>
-                </div>
+                <SessionComposer
+                  acceptsImage={acceptsImage}
+                  activity={activityValue}
+                  approvalPolicy={configuration.approvalPolicy}
+                  busyMode={busyMode}
+                  commands={promptCommands}
+                  compactDisabled={
+                    isGenerating || sessionId === undefined || turns.length === 0
+                  }
+                  draft={composerDraft}
+                  focusRequest={focusRequest ?? fallbackFocusRequest}
+                  maxTokens={contextWindow}
+                  metrics={sessionMetrics}
+                  missingModel={configuration.missingModel}
+                  model={model}
+                  modelEffort={modelEffort}
+                  models={configuration.models}
+                  onApprovalPolicyChange={configuration.onApprovalPolicyChange}
+                  onBusyModeChange={setBusyMode}
+                  {...(model === undefined
+                    ? {}
+                    : {
+                        onCompact: () => {
+                          void handleCompact(model);
+                        },
+                      })}
+                  onConfigureModel={configuration.onConfigureModel}
+                  onModelChange={configuration.onModelChange}
+                  onModelEffortChange={configuration.onModelEffortChange}
+                  onProjectChange={configuration.onProjectChange}
+                  onQueueCancel={handleQueueCancel}
+                  onQueueClear={handleQueueClear}
+                  onQueueSend={handleQueueSend}
+                  onRespond={handleRespondToolApproval}
+                  onSubmit={handleSubmit}
+                  onStop={() => void stop()}
+                  onStopReplyOnly={() => void stop({ keepSubagents: true })}
+                  pendingMessages={pendingMessages}
+                  pendingQuestionnaire={pendingQuestionnaire}
+                  projectId={configuration.projectId}
+                  projectLocked={configuration.projectLocked}
+                  projects={configuration.projects}
+                  revisionKey={breakdownRevision}
+                  sessionId={sessionId}
+                  showConfiguration={mode === "main"}
+                  skills={
+                    listSessionResourcesQuery.data?.skills.map((entry) => ({
+                      ...entry,
+                      type: "skill" as const,
+                    })) ?? []
+                  }
+                  status={status}
+                  turns={turns}
+                  unloadedTurnCount={unloadedMetrics?.turnCount ?? 0}
+                  usedTokens={contextTokens}
+                />
               </div>
             </div>
           </div>
         </div>
-      </BackgroundActivityProvider>
     </FileLinkProvider>
   );
 }

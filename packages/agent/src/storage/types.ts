@@ -31,7 +31,7 @@ export type {
  *
  * `main` and `side` both run from their own inbox and hold a full transcript. A
  * `side` row belongs to one `main` row through `parentSessionId` until a person
- * promotes it (ADR 0058). A `subagent` row runs only under its supervising call.
+ * promotes it (ADR 0059). A `subagent` row runs only under its supervising call.
  */
 export type SessionKind = "main" | "subagent" | "side";
 

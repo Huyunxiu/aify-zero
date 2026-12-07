@@ -497,7 +497,7 @@ export class AgentRunner {
     this.#assertIdle(sessionId);
     // A Side Session is a full session with its own run. A host delete takes its
     // unpromoted Side Sessions with it, so none of them may be running now
-    // (ADR 0058).
+    // (ADR 0059).
     await this.#assertSideSessionsIdle(sessionId);
 
     // Stop child subagents first so none write into rows about to be removed.
@@ -1131,7 +1131,7 @@ export class AgentRunner {
    *
    * The new row is a full session: its own inbox, its own run, its own sandbox
    * key, and its own title. It inherits the host's settled transcript through a
-   * fork pointer, so the copy costs one row (ADR 0049, ADR 0058). The host may be
+   * fork pointer, so the copy costs one row (ADR 0049, ADR 0059). The host may be
    * running or hold background work: neither blocks the start, because the Side
    * Session reads settled history and does not wait on the host's run lock.
    *

@@ -567,7 +567,7 @@ export class SubagentSupervisor {
       await this.#withLock(parentSessionId, async () => {
         // A host session also owns Side Sessions, and those are not children of
         // this supervisor: a stop of the host must leave a running Side Session
-        // and its queued items alone (ADR 0058).
+        // and its queued items alone (ADR 0059).
         const children = await this.#childrenOf(parentSessionId);
 
         // Discard unread items before silencing and aborting so a child that
