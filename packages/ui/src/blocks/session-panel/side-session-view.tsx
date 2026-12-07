@@ -185,11 +185,17 @@ export function SideSessionView({
   const promote = useMutation({
     mutationFn: async (sessionId: string) =>
       await client.session.promoteSideSession({ sessionId }),
-    onSuccess: async ({ sessionId }) => {
+    onSuccess: async ({ session, sessionId }) => {
+      // The page for this id decides whether it is a Side Session from this
+      // row. Seed the promoted row before the address moves, or the old
+      // `kind: "side"` answer bounces the reader back to the host.
+      if (session !== null) {
+        queryClient.setQueryData(["getSession", sessionId], { session });
+      }
+
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["list_sessions"] }),
         refreshList(),
-        queryClient.invalidateQueries({ queryKey: ["getSession", sessionId] }),
       ]);
       sideAddress.clear();
       onCloseTab();
