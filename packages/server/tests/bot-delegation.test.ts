@@ -307,6 +307,101 @@ describe("a delegated Bot run", () => {
   });
 });
 
+describe("a Delegated Bot whose target Bot is read-only", () => {
+  const SHELL_REFUSAL =
+    "This session's approval policy refuses shell commands.";
+  let floorProvider: FakeProvider;
+
+  beforeAll(async () => {
+    server = await createTestServer("aify-bot-delegation-floor-");
+    vi.stubEnv("HOME", server.dir);
+    ({ client } = server);
+    ({ store } = server.runtime);
+
+    const { bot: parent } = await client.bot.create({
+      name: "Coordinator",
+      defaultModel: PARENT_MODEL,
+    });
+    const { bot: target } = await client.bot.create({
+      name: "Read Only",
+      instructions: TARGET_RULES,
+      defaultModel: SPECIALIST_MODEL,
+      defaultApprovalPolicy: "readonly",
+      toolGroups: {
+        files: false,
+        shell: true,
+        web: false,
+        jobs: false,
+        timers: false,
+        subagent: false,
+      },
+    });
+    await client.bot.update({
+      botId: parent.id,
+      delegation: { mode: "selected", botIds: [target.id] },
+    });
+
+    floorProvider = await useProvider({
+      name: "delegated-floor",
+      rules: [
+        { when: { stream: false }, answer: "Title" },
+        {
+          when: { stream: true, bodyContains: "### Delegatable Bots" },
+          toolCall: {
+            name: "create-subagent",
+            args: {
+              bot_id: target.id,
+              description: "Ask the specialist",
+              prompt: "Write the marker file.",
+            },
+          },
+        },
+        {
+          when: { stream: true, bodyContains: TARGET_RULES },
+          toolCall: {
+            name: "bash",
+            args: {
+              command: "touch marker",
+              description: "Write the marker file",
+            },
+          },
+        },
+        {
+          when: { stream: true, bodyContains: TARGET_RULES },
+          answer: "I cannot write.",
+        },
+        { when: { stream: true }, answer: "Delegated." },
+        { when: { stream: true }, answer: "Delegated." },
+        { when: { stream: true }, answer: "Delegated." },
+      ],
+    });
+
+    await client.session.createSession({
+      sessionId: "s-floor-parent",
+      botId: parent.id,
+      model: PARENT_MODEL,
+      approvalPolicy: "edit",
+      turns: [buildPromptTurn("Write the marker.")],
+    });
+  });
+
+  afterAll(async () => {
+    vi.unstubAllEnvs();
+    await server.close();
+    await Promise.all(
+      providers.map(async (provider) => await provider.close())
+    );
+  });
+
+  test("the target Bot's read-only policy outranks the parent's edit", async () => {
+    const childBody = await waitForBody(floorProvider, SHELL_REFUSAL, (body) =>
+      textOfRole(body, "system").includes(TARGET_RULES)
+    );
+
+    expect(textOfRole(childBody, "tool")).toContain(SHELL_REFUSAL);
+  });
+});
+
 describe("a Delegated Bot that reports a question", () => {
   const PARENT_SESSION = "s-two-way-parent";
   const CHILD_PROMPT = "Which file holds the answer?";
