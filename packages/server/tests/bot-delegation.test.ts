@@ -1,3 +1,4 @@
+import { buildPromptTurn } from "@workspace/agent";
 import { startFakeProvider } from "@workspace/agent/testing";
 import type { FakeProvider, Scenario } from "@workspace/agent/testing";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
@@ -475,6 +476,98 @@ describe("a Delegated Bot that reports a question", () => {
     );
     expect(turns).toContain(CHILD_PROMPT);
     expect(turns).toContain(FOLLOW_UP);
+  });
+});
+
+describe("a Delegated Bot whose Bot was deleted", () => {
+  const PARENT_SESSION = "s-deleted-bot-parent";
+  const CHILD_ID = "s-deleted-bot-child";
+  let deletedProvider: FakeProvider;
+
+  beforeAll(async () => {
+    server = await createTestServer("aify-bot-delegation-refusal-");
+    vi.stubEnv("HOME", server.dir);
+    ({ client } = server);
+    ({ store } = server.runtime);
+
+    const { bot: parent } = await client.bot.create({
+      name: "Coordinator",
+      defaultModel: PARENT_MODEL,
+    });
+    const { bot: target } = await client.bot.create({
+      name: "Specialist",
+      instructions: TARGET_RULES,
+      defaultModel: SPECIALIST_MODEL,
+    });
+    await client.bot.update({
+      botId: parent.id,
+      delegation: { mode: "selected", botIds: [target.id] },
+    });
+
+    await store.saveSession({
+      id: CHILD_ID,
+      title: "deleted child",
+      metadata: { subagentType: "bot" },
+      botId: parent.id,
+      delegateBotId: target.id,
+      kind: "subagent",
+      parentSessionId: PARENT_SESSION,
+      parentToolCallId: "call-1",
+      subagentName: "AGENT-1",
+    });
+    await store.saveTurn(
+      {
+        id: "turn-earlier",
+        sessionId: CHILD_ID,
+        type: "user",
+        createdAt: new Date(1),
+        content: buildPromptTurn("Earlier brief."),
+      },
+      { head: true }
+    );
+    await client.bot.delete({ botId: target.id });
+
+    deletedProvider = await useProvider({
+      name: "delegated-target-deleted",
+      rules: [
+        { when: { stream: false }, answer: "Title" },
+        {
+          when: { stream: true, bodyContains: "## Available Subagents" },
+          toolCall: {
+            name: "send-message",
+            args: { name: "AGENT-1", text: "One more thing." },
+          },
+        },
+        { when: { stream: true }, answer: "Noted." },
+      ],
+    });
+
+    await client.session.createSession({
+      sessionId: PARENT_SESSION,
+      botId: parent.id,
+      model: PARENT_MODEL,
+      turns: [greeting("Ask about the old answer.")],
+    });
+  });
+
+  afterAll(async () => {
+    vi.unstubAllEnvs();
+    await server.close();
+    await Promise.all(
+      providers.map(async (provider) => await provider.close())
+    );
+  });
+
+  test("a later message says it is not available instead of waking the child", async () => {
+    await waitForRequest(deletedProvider, "is not available to this session");
+    const child = await store.getSessionById(CHILD_ID);
+
+    const turns = await store.getBranchTurns(CHILD_ID);
+
+    expect(child?.deletedAt).toBeNull();
+    expect(child?.activeStreamId).toBeNull();
+    expect(turns).toHaveLength(1);
+    expect(JSON.stringify(turns)).toContain("Earlier brief.");
   });
 });
 
