@@ -39,11 +39,11 @@ vp exec tsx docs/verify-aify-zero/scripts/doctor.ts
 2. 按 `Control+Alt+n`：打开新会话，输入框拿到光标。
 3. 按 `Control+Alt+,`：设置打开在 `/settings/general`；再按一次，地址不变。
 4. 按 `Shortcuts`：两行，`Ctrl+Alt+N` 和 `Ctrl+Alt+,`。
-5. 在 New Session 行按 `Record Shortcut`，再按 `Alt+k`：行显示 `Alt K`。
-6. 在会话里按 `Alt+k`：新会话打开、输入框拿到光标、侧边栏徽章变 `Alt K`。
-7. 刷新：行还是 `Alt K`。
+5. 在 New Session 行按 `Record Shortcut`，再按 `Alt+k`：行显示 `Alt+K`。
+6. 在会话里按 `Alt+k`：新会话打开、输入框拿到光标、侧边栏徽章变 `Alt+K`。
+7. 刷新：行还是 `Alt+K`。
 8. 再按 `Record Shortcut`，按 `Control+c`：行内写 `This key combination is reserved.`，仍停在
-   `Press keys…`。按 `Escape`：又回到 `Alt K`。
+   `Press keys…`。按 `Escape`：又回到 `Alt+K`。
 9. 给 Open Settings 录 `Alt+k`：行内写 `This key combination is used by New Session.`。
 10. 在 Open Settings 行按 `Clear Shortcut`：显示 `Not set`，徽章消失，`Control+Alt+,` 不再生效。
 11. 在 Open Settings 已清空时，给 New Session 录 `Control+Alt+,`：行显示 `Ctrl+Alt+,`，刷新后

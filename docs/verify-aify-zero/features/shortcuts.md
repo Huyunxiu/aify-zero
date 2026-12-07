@@ -46,13 +46,13 @@ Manual path:
 3. Press `Control+Alt+,`: Settings opens at `/settings/general`; press it again and the URL
    stays.
 4. Press `Shortcuts`: two rows read `Ctrl+Alt+N` and `Ctrl+Alt+,`.
-5. Press `Record Shortcut` on New Session, then `Alt+k`: the row reads `Alt K`.
+5. Press `Record Shortcut` on New Session, then `Alt+k`: the row reads `Alt+K`.
 6. Press `Alt+k` in a Session: a new Session opens, the Composer takes the caret, and the
-   sidebar badge reads `Alt K`.
-7. Reload: the row still reads `Alt K`.
+   sidebar badge reads `Alt+K`.
+7. Reload: the row still reads `Alt+K`.
 8. Press `Record Shortcut` again, then `Control+c`: the row says
    `This key combination is reserved.` and stays in `Press keys…`. Press `Escape`: it reads
-   `Alt K` again.
+   `Alt+K` again.
 9. Record `Alt+k` for Open Settings: the row says
    `This key combination is used by New Session.`
 10. Press `Clear Shortcut` on Open Settings: the row reads `Not set`, the badge disappears,
