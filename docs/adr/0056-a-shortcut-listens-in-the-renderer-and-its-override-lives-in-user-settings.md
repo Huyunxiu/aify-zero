@@ -4,9 +4,6 @@ The sidebar shows a Shortcut on the New Session button, but the keys do nothing,
 Settings has no address that lists key combinations. This change adds managed Shortcuts:
 New Session (`Mod+N`) and Open Settings (`Mod+,`), with a Shortcuts Settings Section.
 
-Two decisions have more than one candidate: where the listener runs, and where a
-customization lives.
-
 ## Where the listener runs
 
 The application runs in two places: as a web page, and inside the desktop shell. A Shortcut
@@ -20,7 +17,7 @@ must act in both.
   custom binding must also travel to the main process and arrive in the menu. That menu is
   a native surface that this interface does not show.
 
-## Decision
+## Decision: the listener runs in the renderer
 
 The renderer listens. One listener in the shared renderer reads the saved overrides and
 acts for both surfaces. The desktop shell does not build a menu or a custom accelerator.
@@ -33,12 +30,12 @@ A Shortcut is a preference of the Operator, not of one browser.
 
 - **`localStorage` in the page.** It is one line of code, and it needs no schema. It is
   also one browser profile: a second device on the same server starts with the defaults,
-  and a reader who clears site data deletes the bindings.
+  and clearing site data deletes the bindings.
 - **User settings in the local server.** The server already keeps the Operator's
   preferences in the `user.settings` row, and every device reads that row. A Shortcut is
   the same kind of value as the theme or the language.
 
-## Decision
+## Decision: the overrides live in user settings
 
 The overrides live in user settings. The stored map is sparse: a missing key follows the
 built-in default, `null` clears the Shortcut, and an object is a custom binding. The
@@ -60,21 +57,20 @@ still refused.
   and an old row holds a stale copy of a default.
 - **Store platform-specific accelerators.** One server serves a macOS device and a Windows
   device. One of them would read the accelerators of the other.
-- **Let the terminal keep every Control combination.** The shell uses Control combinations,
-  so a global listener would take the keys of the shell. Only Command combinations stay
-  global. On Windows and Linux, the terminal keeps `Ctrl`, and the reader changes the
-  Shortcut if they want it there.
+- **Pause every Shortcut inside the terminal.** That keeps the shell's Control keys away
+  from the listener, but it also takes `⌘N` from the Operator who is in the terminal on
+  macOS.
 
 ## Consequences
 
-- The interface reads one listener and one rule. The server checks the same rule on write,
+- The interface has one listener and one rule. The server checks the same rule on write,
   and read normalization drops an unknown or malformed entry instead of failing.
-- A web browser owns some combinations: `Cmd+N` in each browser, and `Cmd+,` in Safari. A
-  web reader changes those Shortcuts in the Shortcuts Settings Section.
+- A web browser owns some combinations: `Cmd+N` in each browser, and `Cmd+,` in Safari. The
+  Operator changes those Shortcuts in the Shortcuts Settings Section.
 - Inside the terminal, a combination that presses Control stays with the shell, on every
   platform. A combination without Control stays global, so `⌘N` acts from the terminal on
   macOS.
-- A Composer focus request is one flag, not a queue. A navigation that mounts no Session
-  leaves the flag set, so the next Session that mounts takes the caret. The request is set
-  only immediately before a navigation.
+- A Composer focus request is a single flag. A navigation that mounts no Session leaves it
+  set, so the first Session that mounts while it is not covered takes the caret. The New
+  Session Shortcut sets it just before it navigates, and a taker spends it.
 - No extension and no Subagent can add a Shortcut. The registry is code.
