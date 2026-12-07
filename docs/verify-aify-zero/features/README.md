@@ -13,6 +13,7 @@ no longer opens is a doc bug, not a pass.
 | [Subagent continuation](subagent-continuation.md) | a queued Inbox Item on a subagent (API)   | `subagent-continuation` | `drive.ts --feature subagent-continuation`, `e2e/subagent-continuation.e2e.ts`                                |
 | [Bot Delegation](bot-delegation.md)               | `Configure` on a Bot row → `Delegation`   | any                     | `e2e/bot-delegation.e2e.ts`                                                                                   |
 | [Delegated Bot run](delegated-bot.md)             | `Delegation` → `Selected`, then a message | `delegated-bot`         | `e2e/delegation-run.e2e.ts`                                                                                   |
+| [Shortcuts](shortcuts.md)                           | `Settings` → `Shortcuts`, or the badges     | any                       | `vp run e2e --grep "Shortcuts start a Session\|A cleared Shortcut frees"`                                       |
 | [Providers and settings](providers-settings.md)   | `Settings` at the bottom left             | any                     | `e2e/bots-settings.e2e.ts`, `e2e/settings-keepalive.e2e.ts`                                                   |
 | [Fork](fork.md)                                   | the split icon in an answer's action row  | by hand                 | `packages/ui/tests/assistant-message-fork.test.tsx`, `packages/server/tests/session-fork-composition.test.ts` |
 

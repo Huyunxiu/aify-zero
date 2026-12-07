@@ -30,7 +30,7 @@ vp exec tsx docs/verify-aify-zero/scripts/doctor.ts
 vp exec tsx docs/verify-aify-zero/scripts/drive.ts --feature session-lifecycle
 ```
 
-驱动脚本按这个顺序断言：现场里没有会话、会话行出现、一个回合收尾、删除框点名该会话、
+驱动脚本按这个顺序断言：现场里没有会话、一个回合收尾、会话行出现、删除框点名该会话、
 页面回到 `Start a session`、刷新之后行还在不在（要不在）、对已删的 id 调
 `session/enqueueInboxItem` 返回 `404 SESSION_NOT_FOUND`、API 列表不再有这个 id。
 
