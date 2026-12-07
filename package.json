@@ -28,7 +28,8 @@
     "theme:check": "tsx scripts/generate-theme.ts --check",
     "icons": "tsx scripts/generate-icons.ts",
     "skills:install": "npx --yes skills@1.9.0 install --frozen-lockfile --agent universal",
-    "prepare": "vp config"
+    "prepare": "vp config",
+    "storybook": "vp run @workspace/ui#storybook"
   },
   "dependencies": {
     "dotenv": "catalog:"

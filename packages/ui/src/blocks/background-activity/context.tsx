@@ -26,6 +26,8 @@ export type BackgroundActivityValue = {
   readonly refresh: () => void;
   /** Open the session panel on the background activity view. */
   readonly openPanel: () => void;
+  /** Name one subagent in the address, so the panel draws its `Subagent View`. */
+  readonly selectSubagent: (subagentSessionId: string) => void;
 };
 
 const BackgroundActivityContext =

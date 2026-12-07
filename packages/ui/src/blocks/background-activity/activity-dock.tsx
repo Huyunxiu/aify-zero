@@ -22,7 +22,6 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "../../components/popover";
-import { useSubagentAddress } from "../../hooks/use-subagent-address";
 import {
   backgroundActivityCounts,
   isActiveJobStatus,
@@ -65,7 +64,7 @@ const ROW_BUTTON_CLASS =
 
 export function ActivityDock() {
   const { t } = useTranslation();
-  const { activities, controls, openJobOutput, openPanel } =
+  const { activities, controls, openJobOutput, openPanel, selectSubagent } =
     useBackgroundActivity();
   const [subagentsOpen, setSubagentsOpen] = React.useState(false);
   const counts =
@@ -127,6 +126,7 @@ export function ActivityDock() {
                     item={item}
                     key={item.sessionId}
                     onOpened={() => setSubagentsOpen(false)}
+                    onSelect={selectSubagent}
                   />
                 ))}
               </ul>
@@ -239,13 +239,15 @@ export function SubagentRow({
   controls,
   item,
   onOpened,
+  onSelect,
 }: {
   readonly controls: BackgroundActivityControls;
   readonly item: BackgroundSubagentItem;
   readonly onOpened: () => void;
+  /** Names the subagent in the address, so the panel draws its view. */
+  readonly onSelect: (subagentSessionId: string) => void;
 }) {
   const { t } = useTranslation();
-  const { select } = useSubagentAddress();
 
   return (
     <li className={ROW_CLASS}>
@@ -253,7 +255,7 @@ export function SubagentRow({
         className={ROW_BUTTON_CLASS}
         onClick={() => {
           onOpened();
-          select(item.sessionId);
+          onSelect(item.sessionId);
         }}
         type="button"
       >

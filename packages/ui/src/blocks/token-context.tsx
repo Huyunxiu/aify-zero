@@ -295,13 +295,35 @@ export const ContextOccupancy = ({
 
 /**
  * The Popover body with its breakdown.
- * @param props - the panel facts, the session, and the revision key.
+ *
+ * A caller that already holds the breakdown passes it, and the body draws it
+ * without a query. A caller that does not passes a session, and the body reads
+ * the breakdown when the Popover opens.
+ * @param props - the panel facts, the session, the breakdown, and the revision key.
  */
 const ContextBreakdownBody = ({
+  breakdown,
+  ...props
+}: ContextOccupancyPanelProps & {
+  sessionId?: string;
+  revisionKey: string;
+}) => {
+  if (breakdown !== undefined) {
+    return <ContextOccupancyPanel {...props} breakdown={breakdown} />;
+  }
+
+  return <ContextBreakdownQueryBody {...props} />;
+};
+
+/**
+ * The Popover body for a caller with no breakdown of its own.
+ * @param props - the panel facts, the session, and the revision key.
+ */
+const ContextBreakdownQueryBody = ({
   revisionKey,
   sessionId,
   ...panel
-}: ContextOccupancyPanelProps & {
+}: Omit<ContextOccupancyPanelProps, "breakdown"> & {
   sessionId?: string;
   revisionKey: string;
 }) => {

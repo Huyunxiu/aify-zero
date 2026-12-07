@@ -1,4 +1,4 @@
-import type { BranchMetrics } from "@workspace/agent-client";
+import type { BranchMetrics, ContextBreakdown } from "@workspace/agent-client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, test } from "vitest";
 
@@ -52,6 +52,27 @@ const renderPanel = (input: {
       usedTokens={input.usedTokens ?? 40_000}
     />
   );
+
+/** A breakdown with one category, so an offline render shows a labelled row. */
+const breakdown: ContextBreakdown = {
+  categories: [
+    {
+      items: [
+        { kind: "baseInstructions", share: 0.25, tokens: 10_000 },
+        {
+          kind: "instructionsSection",
+          name: "core-instructions:rules",
+          share: 0.05,
+          tokens: 2000,
+        },
+      ],
+      key: "systemPrompt",
+      share: 0.3,
+      tokens: 12_000,
+    },
+  ],
+  totalTokens: 40_000,
+};
 
 /** Every snippet the panel must show, as one readable failure. */
 const missingFrom = (html: string, snippets: readonly string[]): string[] =>
@@ -129,6 +150,38 @@ describe("the Composer context gauge", () => {
 });
 
 describe("the Composer context Popover body", () => {
+  test("draws a breakdown the caller holds with no query client", () => {
+    // No QueryClientProvider stands above this tree: a body that read the
+    // breakdown would fail here.
+    const html = renderToStaticMarkup(
+      <ContextOccupancy
+        breakdown={breakdown}
+        maxTokens={100_000}
+        metrics={metrics()}
+        usedTokens={40_000}
+      />
+    );
+
+    expect(html).toContain('aria-label="Context window usage"');
+  });
+
+  test("draws the breakdown rows a caller hands to the panel", () => {
+    const panel = text(
+      renderToStaticMarkup(
+        <ContextOccupancyPanel
+          breakdown={breakdown}
+          maxTokens={100_000}
+          metrics={metrics()}
+          usedTokens={40_000}
+        />
+      )
+    );
+
+    expect(
+      missingFrom(panel, ["System Prompt", "12K", "Estimated"])
+    ).toStrictEqual([]);
+  });
+
   test("draws the window, the branch usage, and the branch performance", () => {
     const panel = text(renderPanel({}));
 
