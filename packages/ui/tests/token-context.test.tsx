@@ -59,20 +59,20 @@ const breakdown: ContextBreakdown = {
   categories: [
     {
       items: [
-        { kind: "baseInstructions", share: 0.25, tokens: 10_000 },
+        { kind: "baseInstructions", share: 0.8333, tokens: 10_000 },
         {
           kind: "instructionsSection",
           name: "core-instructions:rules",
-          share: 0.05,
+          share: 0.1667,
           tokens: 2000,
         },
       ],
       key: "systemPrompt",
-      share: 0.3,
+      share: 1,
       tokens: 12_000,
     },
   ],
-  totalTokens: 40_000,
+  totalTokens: 12_000,
 };
 
 /** Every snippet the panel must show, as one readable failure. */
