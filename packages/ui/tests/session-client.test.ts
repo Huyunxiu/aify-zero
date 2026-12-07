@@ -1269,6 +1269,51 @@ describe("addToolApprovalResponse", () => {
     events.close();
   });
 
+  test("reads the record again when another surface changed it", async () => {
+    let turns = heldTurns(["ap-1"]);
+    const events = sessionEvents();
+    const client = createSessionClient({
+      id: "session-1",
+      throttleMs: 0,
+      transport: createTestTransport({
+        loadTurns: () => Promise.resolve(turns),
+        openEvents: () => Promise.resolve(events.stream),
+        readOnly: true,
+      }),
+    });
+
+    client.start();
+    await vi.waitFor(() => expect(client.isHydrated()).toBeTruthy());
+    expect(heldPart(client.getTurns()).state).toBe("approval-requested");
+
+    // The server holds the answer now: the next read is the truth.
+    turns = [
+      {
+        ...heldTurns(["ap-1"])[0]!,
+        content: [
+          {
+            ...(heldTurns(["ap-1"])[0] as AgentAssistantTurn<AgentToolSet>)
+              .content[0]!,
+            content: [
+              {
+                ...heldPart(heldTurns(["ap-1"])),
+                approval: { approved: true, createdAt: 1, id: "ap-1" },
+                state: "approval-responded",
+              },
+            ],
+          },
+        ],
+      } as AgentTurn<AgentToolSet>,
+    ];
+
+    await client.reloadTranscript();
+
+    expect(heldPart(client.getTurns()).state).toBe("approval-responded");
+
+    client.destroy();
+    events.close();
+  });
+
   test("writes an answer another surface already sent into the loaded turns", async () => {
     // The Subagent View is read-only: its own client cannot send an answer, so
     // it folds the one the parent surface sent and draws the rest of the Step.

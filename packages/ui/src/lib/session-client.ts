@@ -121,6 +121,21 @@ export type SessionWriteTransport = {
 };
 
 /**
+ * One held Tool call of one Subagent, as a surface asks for it to be answered.
+ *
+ * Every approval surface names the same three facts, so a surface passes this
+ * value and no layer repeats its fields.
+ */
+export type SubagentApprovalRequest = {
+  subagentSessionId: string;
+  /** The question's own id, as the pending list gave it. */
+  approvalId: string;
+  approved: boolean;
+  /** The note a refusal carries; it reaches the child model. */
+  reason?: string;
+};
+
+/**
  * Client port for the background activities of one session.
  *
  * The aggregate read is one call; the live updates arrive on the session event
@@ -247,12 +262,17 @@ export type SessionClient = {
    * The child keeps its own run; this call only carries the decision and reads
    * the activity snapshot again, so both approval surfaces converge.
    */
-  respondSubagentApproval: (input: {
-    subagentSessionId: string;
-    approvalId: string;
-    approved: boolean;
-    reason?: string;
-  }) => Promise<SubagentApprovalOutcome>;
+  respondSubagentApproval: (
+    input: SubagentApprovalRequest
+  ) => Promise<SubagentApprovalOutcome>;
+  /**
+   * Read the first page of the record again and replace the loaded turns.
+   *
+   * A read-only record has no write of its own. When another surface answers a
+   * held call, or a step that closed, this is how the record catches up without
+   * waiting for a new Run stream.
+   */
+  reloadTranscript: () => Promise<void>;
   /**
    * Write an answer another surface already sent into this session's turns.
    *
@@ -670,12 +690,7 @@ export function createSessionClient({
     approvalId,
     approved,
     reason,
-  }: {
-    subagentSessionId: string;
-    approvalId: string;
-    approved: boolean;
-    reason?: string;
-  }): Promise<SubagentApprovalOutcome> => {
+  }: SubagentApprovalRequest): Promise<SubagentApprovalOutcome> => {
     const result = await activitiesTransport().respondSubagentApproval({
       approvals: [
         {
@@ -1293,6 +1308,46 @@ export function createSessionClient({
     }
   };
 
+  /**
+   * Read the first page again, keeping the stream open.
+   *
+   * The connection is not reopened: the events of a run that is already
+   * streaming stay on the same reader.
+   */
+  const reloadTranscript = async (): Promise<void> => {
+    // A live run owns the loaded turns: its stream is the authority, and a page
+    // read now would leave out the steps it has already streamed.
+    if (disposed || assembler !== null) {
+      return;
+    }
+
+    hydrationSeq += 1;
+    const token = hydrationSeq;
+    activeHydration = token;
+
+    try {
+      const page = await transport.loadTranscript({ sessionId: id });
+
+      if (disposed || activeHydration !== token) {
+        return;
+      }
+
+      activeHydration = null;
+      currentTurns = page.items.map(hydrateTranscriptTurn);
+      hydratedTrackers.clear();
+      registerHydratedItems(page.items, page.subagentStatuses);
+      hasMoreTurns = page.hasMore;
+      ({ nextBeforeTurnId, unloadedMetrics } = page);
+      notify();
+    } catch (error) {
+      if (!disposed && activeHydration === token) {
+        activeHydration = null;
+        currentError = toError(error);
+        notify();
+      }
+    }
+  };
+
   const loadOlderTurns = async (): Promise<void> => {
     if (disposed || loadingOlderTurns || !hasMoreTurns || !nextBeforeTurnId) {
       return;
@@ -1782,6 +1837,7 @@ export function createSessionClient({
     refreshActivities,
     stopSubagent,
     respondSubagentApproval,
+    reloadTranscript,
     applyToolApprovalAnswer,
     killJob,
     cancelTimer,

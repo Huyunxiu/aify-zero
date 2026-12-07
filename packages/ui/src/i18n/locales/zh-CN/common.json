@@ -710,7 +710,8 @@
       "title": "子代理待审批",
       "approve": "允许",
       "deny": "拒绝",
-      "input": "入参"
+      "input": "入参",
+      "waiting": "待审批"
     },
     "groups": {
       "subagents": "子代理",

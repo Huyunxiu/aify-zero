@@ -17,17 +17,15 @@ import * as React from "react";
 import { useTranslation } from "react-i18next";
 
 import { toastManager } from "../../components/toast";
+import type { SubagentApprovalRequest } from "../../lib/session-client";
 
 export type BackgroundActivityControlPorts = {
   readonly stopSubagent: (
     subagentSessionId: string
   ) => Promise<{ stopped: boolean }>;
-  readonly respondSubagentApproval: (input: {
-    subagentSessionId: string;
-    approvalId: string;
-    approved: boolean;
-    reason?: string;
-  }) => Promise<SubagentApprovalOutcome>;
+  readonly respondSubagentApproval: (
+    input: SubagentApprovalRequest
+  ) => Promise<SubagentApprovalOutcome>;
   readonly killJob: (jobId: string) => Promise<unknown>;
   readonly cancelTimer: (timerId: string) => Promise<unknown>;
 };
@@ -42,11 +40,9 @@ export type BackgroundActivityControls = {
    * Resolves `true` when the server recorded the answer, so a surface that
    * draws the same decision can move with it at once.
    */
-  readonly respondSubagentApproval: (input: {
-    subagentSessionId: string;
-    approvalId: string;
-    approved: boolean;
-  }) => Promise<boolean>;
+  readonly respondSubagentApproval: (
+    input: Omit<SubagentApprovalRequest, "reason">
+  ) => Promise<boolean>;
   readonly killJob: (item: BackgroundJobItem) => void;
   readonly cancelTimer: (item: BackgroundTimerItem) => void;
 };
@@ -99,10 +95,6 @@ export function useBackgroundActivityControls({
         subagentSessionId,
         approvalId,
         approved,
-      }: {
-        subagentSessionId: string;
-        approvalId: string;
-        approved: boolean;
       }): Promise<boolean> =>
         await run(`approval:${approvalId}`, () =>
           respondSubagentApproval({

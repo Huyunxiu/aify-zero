@@ -1,5 +1,5 @@
 /**
- * The approval bar above the Background Dock.
+ * The `Subagent Approval Bar`: the approval strip above the Background Dock.
  *
  * A Subagent that waits on a Tool decision writes no message and sends no
  * notice, so nothing in the conversation says it is blocked. This bar puts each
@@ -64,7 +64,7 @@ function listWaitingApprovals(
   );
 }
 
-export function SubagentApprovalDock() {
+export function SubagentApprovalBar() {
   const { t } = useTranslation();
   const { activities, controls, selectSubagent } = useBackgroundActivity();
   const waiting = listWaitingApprovals(activities?.subagents ?? []);
@@ -179,6 +179,7 @@ function SubagentApprovalRow({
         <CollapsibleTrigger
           render={
             <button
+              aria-label={t("backgroundActivity.approval.input")}
               className="flex cursor-pointer items-center gap-1 rounded-md ps-5 text-muted-foreground text-xs outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
               type="button"
             />

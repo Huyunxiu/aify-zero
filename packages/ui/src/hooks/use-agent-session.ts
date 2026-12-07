@@ -19,6 +19,7 @@ import type {
   SessionClientStatus,
   SessionTransport,
   StopOptions,
+  SubagentApprovalRequest,
   SubmitMode,
   SubmitOptions,
   SubmitPayload,
@@ -30,6 +31,7 @@ export type {
   SessionClientStatus,
   SessionTransport,
   StopOptions,
+  SubagentApprovalRequest,
   SubmitMode,
   SubmitOptions,
   SubmitPayload,
@@ -65,12 +67,11 @@ export type UseAgentSessionResponse = {
   refreshActivities: () => Promise<void>;
   stopSubagent: (subagentSessionId: string) => Promise<{ stopped: boolean }>;
   /** Answers one held Tool call of a Subagent and reads the activities again. */
-  respondSubagentApproval: (input: {
-    subagentSessionId: string;
-    approvalId: string;
-    approved: boolean;
-    reason?: string;
-  }) => Promise<SubagentApprovalOutcome>;
+  respondSubagentApproval: (
+    input: SubagentApprovalRequest
+  ) => Promise<SubagentApprovalOutcome>;
+  /** Reads the first page of the record again, keeping the stream open. */
+  reloadTranscript: () => Promise<void>;
   /** Writes an answer this view sent from another surface into the turns. */
   applyToolApprovalAnswer: (input: {
     approvalId: string;
@@ -221,6 +222,7 @@ export function useAgentSession({
     refreshActivities: sessionClient.refreshActivities,
     stopSubagent: sessionClient.stopSubagent,
     respondSubagentApproval: sessionClient.respondSubagentApproval,
+    reloadTranscript: sessionClient.reloadTranscript,
     applyToolApprovalAnswer: sessionClient.applyToolApprovalAnswer,
     killJob: sessionClient.killJob,
     cancelTimer: sessionClient.cancelTimer,

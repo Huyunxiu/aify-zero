@@ -159,6 +159,16 @@ export class SubagentUnavailableError extends Error {
   }
 }
 
+/** The caller named a held call that this child no longer waits on. */
+export class SubagentApprovalNotFoundError extends Error {
+  constructor(approvalId: string, childSessionId: string) {
+    super(
+      `No held call "${approvalId}" waits in subagent session "${childSessionId}".`
+    );
+    this.name = "SubagentApprovalNotFoundError";
+  }
+}
+
 /**
  * A child run cannot continue because its parent session gives no host.
  *
@@ -176,6 +186,9 @@ export class SubagentHostUnavailableError extends Error {
 }
 
 export type { SubagentApprovalAnswer, SubagentApprovalOutcome };
+
+/** Whether a child waits for a person's decision rather than work. */
+const isParked = (status: SessionStatus): boolean => status === "wait_review";
 
 /** The definition a child was started as; a row written before types reads as general. */
 const definitionOf = (child: SessionRecord): SubagentDefinition =>
@@ -216,34 +229,50 @@ type ChildRunOwner = {
   readonly approvalPolicy: ApprovalPolicy;
 };
 
-const ownerOfAgent = (agent: Agent): ChildRunOwner => ({
-  parentSessionId: agent.sessionId,
-  model: agent.context.model,
-  ...(agent.context.modelEffort === undefined
+/**
+ * The parent facts one child run reads.
+ *
+ * The live parent `Agent` and a resumed `SubagentHost` both carry a context and
+ * an Approval Policy, so one builder answers for the two.
+ */
+const ownerOf = (input: {
+  parentSessionId: string;
+  context: {
+    readonly model: ModelRef;
+    readonly modelEffort?: ModelEffort;
+    readonly botId?: string;
+    readonly projectId?: string;
+  };
+  approvalPolicy: ApprovalPolicy;
+}): ChildRunOwner => ({
+  parentSessionId: input.parentSessionId,
+  model: input.context.model,
+  ...(input.context.modelEffort === undefined
     ? {}
-    : { modelEffort: agent.context.modelEffort }),
-  ...(agent.context.botId === undefined ? {} : { botId: agent.context.botId }),
-  ...(agent.context.projectId === undefined
+    : { modelEffort: input.context.modelEffort }),
+  ...(input.context.botId === undefined ? {} : { botId: input.context.botId }),
+  ...(input.context.projectId === undefined
     ? {}
-    : { projectId: agent.context.projectId }),
-  approvalPolicy: agent.approvalPolicy,
+    : { projectId: input.context.projectId }),
+  approvalPolicy: input.approvalPolicy,
 });
+
+const ownerOfAgent = (agent: Agent): ChildRunOwner =>
+  ownerOf({
+    approvalPolicy: agent.approvalPolicy,
+    context: agent.context,
+    parentSessionId: agent.sessionId,
+  });
 
 const ownerOfHost = (
   parentSessionId: string,
   host: SubagentHost
-): ChildRunOwner => ({
-  parentSessionId,
-  model: host.context.model,
-  ...(host.context.modelEffort === undefined
-    ? {}
-    : { modelEffort: host.context.modelEffort }),
-  ...(host.context.botId === undefined ? {} : { botId: host.context.botId }),
-  ...(host.context.projectId === undefined
-    ? {}
-    : { projectId: host.context.projectId }),
-  approvalPolicy: host.approvalPolicy,
-});
+): ChildRunOwner =>
+  ownerOf({
+    approvalPolicy: host.approvalPolicy,
+    context: host.context,
+    parentSessionId,
+  });
 
 /**
  * Instance-scoped supervisor of subagent lifecycles for one runner.
@@ -486,7 +515,7 @@ export class SubagentSupervisor {
           const live = this.#liveRun(child.id) !== undefined;
           // A parked child waits on a decision, so a message cannot start a run:
           // it queues, and the run that the answer starts reads it afterwards.
-          const parked = !live && child.status === "wait_review";
+          const parked = !live && isParked(child.status);
 
           if (!live && !parked) {
             await this.#assertCapacity(parentSessionId);
@@ -524,6 +553,7 @@ export class SubagentSupervisor {
         return await this.#withLock(parentSessionId, async () => {
           const dropped = await this.#store.deleteInboxItems(child.id);
           const run = this.#liveRun(child.id);
+          let stopped = false;
 
           if (run !== undefined) {
             run.agent.abort();
@@ -547,10 +577,12 @@ export class SubagentSupervisor {
                 ...(await this.#settlementOf(latest.delegateBotId)),
               })
             );
-          } else if (latest.status === "wait_review") {
+          } else if (isParked(latest.status)) {
             // The parent model asked for this stop, so it hears the answer: a
-            // parked child that is taken down is over, not still waiting.
+            // parked child that is taken down is over, not still waiting. It
+            // reports `stopped`, because the request changed its state.
             await this.#cancelParkedChild(latest.id);
+            stopped = true;
 
             void this.#notices?.write(
               subagentNoticeRequest({
@@ -566,7 +598,7 @@ export class SubagentSupervisor {
             );
           }
 
-          return { stopped: false, dropped };
+          return { stopped, dropped };
         });
       },
     };
@@ -655,7 +687,11 @@ export class SubagentSupervisor {
       }
 
       if (events.length === 0) {
-        throw new SubagentNotFoundError(child.id, parentSessionId);
+        // The child exists; the call the caller named does not wait on it.
+        throw new SubagentApprovalNotFoundError(
+          answers[0]?.approvalId ?? "",
+          child.id
+        );
       }
 
       // The answers land on the turns in memory first, so the decision whether
@@ -703,6 +739,7 @@ export class SubagentSupervisor {
       // as `done`, settlement drains whatever waited in the Inbox.
       await this.#runChild({
         child: childRunOf(child),
+        claimInbox: false,
         continuation: resumed?.continuation,
         owner: resumed!.owner,
         trigger: "approval",
@@ -745,6 +782,7 @@ export class SubagentSupervisor {
       const resumed = await this.#resumeRun(row);
       await this.#runChild({
         child: childRunOf(row),
+        claimInbox: false,
         continuation: resumed.continuation,
         owner: resumed.owner,
         trigger: "approval",
@@ -783,7 +821,7 @@ export class SubagentSupervisor {
         live = this.#liveRun(child.id);
         if (live !== undefined) {
           live.agent.abort();
-        } else if (child.status === "wait_review") {
+        } else if (isParked(child.status)) {
           // A parked child holds no stream the stop can abort, and its held turn
           // must not stay waiting for a decision nobody will give.
           await this.#cancelParkedChild(child.id);
@@ -856,7 +894,7 @@ export class SubagentSupervisor {
           if (run !== undefined) {
             liveRuns.push(run);
             run.agent.abort();
-          } else if (child.status === "wait_review") {
+          } else if (isParked(child.status)) {
             // A parked child has no run to abort, so its held turn is closed here.
             await this.#cancelParkedChild(child.id);
             parkedIds.push(child.id);
@@ -952,7 +990,7 @@ export class SubagentSupervisor {
       // A row that recovery settled as `wait_review` is parked on a decision, not
       // crashed: the person still has not answered, or the answer waits for the
       // boot resume. A crash notice would tell the parent it finished.
-      if (row.status === "wait_review") {
+      if (isParked(row.status)) {
         continue;
       }
 
@@ -1211,7 +1249,7 @@ export class SubagentSupervisor {
     const { report } = readSubagentResult(childAgent.session.turns);
     const settled = settledStatus(status, report) as SessionEndStatus;
     const held = this.#active.get(child.sessionId);
-    const parked = status === "wait_review";
+    const parked = isParked(status);
 
     try {
       // Settling and deciding who reads what next are one locked step so a
@@ -1377,12 +1415,22 @@ export class SubagentSupervisor {
     parentAgent?: Agent;
     /** What opened this run; a run behind an answer opens as `approval`. */
     trigger?: "subagent" | "approval";
+    /**
+     * Whether this run reads the queued items of the child.
+     *
+     * The run behind an answer reads none: its answered Step runs first, and the
+     * items that wait are read by the run that settlement opens after it.
+     */
+    claimInbox?: boolean;
   }): Promise<void> {
     const { child, owner, parentAgent, continuation } = input;
     const { sessionId, name, definition, delegateBotId } = child;
 
     const base = input.turns ?? (await this.#baseTurns(sessionId));
-    const items = await this.#store.listInboxItems(sessionId);
+    const items =
+      input.claimInbox === false
+        ? []
+        : await this.#store.listInboxItems(sessionId);
     const claims = items.map((item) => ({
       inboxId: item.id,
       turn: item.content,
@@ -1692,10 +1740,9 @@ export class SubagentSupervisor {
         : await this.#delegateBotOf(child.delegateBotId);
     // Only a parked child holds questions, so no other row reads a transcript
     // here: the list stays one read per child.
-    const pendingApprovals =
-      status === "wait_review"
-        ? await this.#pendingApprovalsOf(child.id)
-        : undefined;
+    const pendingApprovals = isParked(status)
+      ? await this.#pendingApprovalsOf(child.id)
+      : undefined;
 
     return {
       sessionId: child.id,

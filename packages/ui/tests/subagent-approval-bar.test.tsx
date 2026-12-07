@@ -9,8 +9,8 @@ import { BackgroundActivityProvider } from "../src/blocks/background-activity/co
 import type { BackgroundActivityValue } from "../src/blocks/background-activity/context";
 import {
   formatApprovalToolName,
-  SubagentApprovalDock,
-} from "../src/blocks/background-activity/subagent-approval-dock";
+  SubagentApprovalBar,
+} from "../src/blocks/background-activity/subagent-approval-bar";
 import "../src/i18n";
 import { rowControls } from "./support/activity-row";
 import { delegatedBot } from "./support/delegated-bot";
@@ -65,7 +65,7 @@ const activityValue = (
 const dockOf = (subagents: BackgroundSubagentItem[]) =>
   renderToStaticMarkup(
     <BackgroundActivityProvider value={activityValue(subagents)}>
-      <SubagentApprovalDock />
+      <SubagentApprovalBar />
     </BackgroundActivityProvider>
   );
 
@@ -100,7 +100,7 @@ describe("the Subagent approval bar", () => {
   test("keeps the Tool input behind the one control that opens it", () => {
     const markup = dockOf([waitingSubagent()]);
 
-    expect(markup).toContain(">Input<");
+    expect(markup).toContain('aria-label="Input"');
     // The preview is rendered closed: a decided call hides its body until asked.
     expect(markup).not.toContain("record-1");
   });
@@ -116,7 +116,7 @@ describe("the Subagent approval bar", () => {
           },
         }}
       >
-        <SubagentApprovalDock />
+        <SubagentApprovalBar />
       </BackgroundActivityProvider>
     );
 

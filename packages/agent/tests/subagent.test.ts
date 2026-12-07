@@ -441,11 +441,11 @@ describe("subagent 继承审批函数", () => {
     // The parent's function follows the tool set with its full answer: a call
     // that needs approval parks the child, and a person answers it from the
     // parent session.
+    // The pattern may answer at once, so the value is what is resolved: the
+    // point of the case is the answer, not whether it arrived in a promise.
     await expect(
-      child.toolApprovalPattern?.({} as never)
-    ).resolves.toStrictEqual({
-      decision: "ask",
-    });
+      Promise.resolve(child.toolApprovalPattern?.({} as never))
+    ).resolves.toStrictEqual({ decision: "ask" });
   });
 });
 

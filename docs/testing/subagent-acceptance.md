@@ -30,8 +30,7 @@ Open the login link that the application prints, add a provider whose base URL i
 `http://127.0.0.1:4030/v1` (any key works, the fake provider does not check it), and add
 the model it lists: `fake-fast`.
 
-The scene starts over when you restart the fake provider. Do that between the two passes
-below.
+The scene starts over when you restart the fake provider. Do that between every pass below.
 
 If the API restarted while a subagent was still running, its startup recovery opens a turn.
 Wait for that turn to end before you restart the fake provider: the turn answers through the
@@ -95,9 +94,45 @@ Right:
 Write down what you saw in one sentence per point. Pass 2 cannot fail deterministically:
 the model is what it tests.
 
+## Pass 3 — a child that waits for approval
+
+This pass needs an MCP server. Add one whose Tools carry no annotation and whose
+`autoApprove` is off: the host asks before it runs one of them. Point the fake provider's
+child rule at one of those Tools by name, for example `toolCall: { "name": "svc__remove" }`.
+
+Do the whole pass twice: once in light mode and once in dark mode. The bar, its warning
+mark, and its buttons must read in each.
+
+### 5. A parked child is answered from the conversation
+
+Send a message that delegates that call.
+
+Right, in this order:
+
+- The parent's turn ends. A card appears above the `Background Dock` with the child's
+  name, the Tool as `server · tool`, and `Approve` and `Deny`.
+- The Subagent chip in the row carries a warning mark and, for a reader who cannot see it,
+  the words "waiting for approval".
+- The child's row says `Awaiting review`. No `Subagent finished` block appears.
+- The card's `Input` control opens the Tool input as formatted JSON. The body is closed
+  before you click it.
+
+### 6. The panel and the conversation agree
+
+Click the child's name in the card. Right: the panel opens on the child's record, the held
+step shows the same decision, and the record has no Composer and no fork action.
+
+Press `Approve` in the panel. Right: both surfaces lose that decision at once; the child
+runs the Tool, reports, and the `Subagent finished` block appears in the conversation.
+Press `Deny` in the card on a fresh scene instead. Right: the child reports the refusal.
+
+A step that holds two calls shows one card row for each. Answer one there: the row leaves
+the card, the other stays, and the child runs only after the second answer.
+
 ## What each pass proves
 
 | Pass | Proves                                                                      | Does not prove            |
 | ---- | --------------------------------------------------------------------------- | ------------------------- |
 | 1    | The wiring of the whole stack, both answers of `Stop`, and the restart path | Anything about the prompt |
 | 2    | That the prompt makes the model delegate and stop                           | Anything about the code   |
+| 3    | That a parked child is answerable from both surfaces, in both themes        | The model's own behaviour |

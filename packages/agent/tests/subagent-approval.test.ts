@@ -38,7 +38,10 @@ type FakeChild = {
   streamKind: "turn";
   context: { model: ReturnType<typeof testModel> };
   session: { turns: AgentTurn<AgentToolSet>[] };
-  readonly runs: { turns: readonly AgentTurn<AgentToolSet>[] }[];
+  readonly runs: {
+    claims?: readonly { inboxId: string }[];
+    turns: readonly AgentTurn<AgentToolSet>[];
+  }[];
   abort(): void;
   dispose(): Promise<void>;
   stream(options: unknown): Promise<ReadableStream<never>>;
@@ -59,7 +62,7 @@ vi.mock(import("../src/subagent/create.js"), async (importOriginal) => {
 });
 
 function fakeChild(sessionId: string): FakeChild {
-  const runs: { turns: readonly AgentTurn<AgentToolSet>[] }[] = [];
+  const runs: FakeChild["runs"][number][] = [];
   let settle: ((status: SessionEndStatus) => Promise<void>) | undefined;
   let close: (() => void) | undefined;
 
@@ -75,10 +78,18 @@ function fakeChild(sessionId: string): FakeChild {
     dispose: () => Promise.resolve(),
     stream: (options: unknown) => {
       const input = options as {
+        claims?: readonly { inboxId: string }[];
         turns: readonly AgentTurn<AgentToolSet>[];
         onFinish: (status: SessionEndStatus) => Promise<void>;
       };
-      runs.push({ turns: input.turns });
+      runs.push({
+        ...(input.claims === undefined ? {} : { claims: input.claims }),
+        turns: input.turns,
+      });
+      // A claim consumes its row, the way the kernel's claim write does.
+      for (const claim of input.claims ?? []) {
+        void active.deleteInboxItems(sessionId, [claim.inboxId]);
+      }
 
       const body = new ReadableStream<never>({
         start(controller) {
@@ -689,6 +700,66 @@ describe("a Subagent that asks for approval", () => {
         { approvalId: APPROVAL, approved: true },
       ])
     ).rejects.toMatchObject({ name: "SubagentNotFoundError" });
+  });
+
+  test("the run behind an answer claims no queued message", async () => {
+    const { subagents, store, supervisor } = fixture();
+    await parkedChild(store);
+    await subagents.create({
+      definition,
+      description: "guarded child",
+      prompt: "Act on the record.",
+      toolCallId: CALL,
+    });
+    await children.made[0]!.finish("wait_review");
+    await subagents.handoff({
+      dedupeKey: "call-next",
+      name: "AGENT-1",
+      text: "Also check the header.",
+    });
+    children.made.length = 0;
+
+    await supervisor.respondApproval("parent-1", "child-1", [
+      { approvalId: APPROVAL, approved: true },
+    ]);
+
+    // The answered Step runs alone; the waiting sentence is read by the run that
+    // settlement opens after this one.
+    expect(children.made[0]?.runs[0]).toStrictEqual({
+      turns: expect.any(Array),
+    });
+    expect(children.made[0]?.runs[0]?.claims).toBeUndefined();
+    expect(store.items).toHaveLength(1);
+  });
+
+  test("settlement reads the queued message once the answered run is done", async () => {
+    const { subagents, store, supervisor } = fixture();
+    await parkedChild(store);
+    await subagents.create({
+      definition,
+      description: "guarded child",
+      prompt: "Act on the record.",
+      toolCallId: CALL,
+    });
+    await children.made[0]!.finish("wait_review");
+    await subagents.handoff({
+      dedupeKey: "call-next",
+      name: "AGENT-1",
+      text: "Also check the header.",
+    });
+    children.made.length = 0;
+
+    await supervisor.respondApproval("parent-1", "child-1", [
+      { approvalId: APPROVAL, approved: true },
+    ]);
+    await children.made[0]!.finish("done");
+
+    // A second run reads the sentence that waited for the first one to end.
+    expect(children.made).toHaveLength(2);
+    expect(children.made[1]?.runs[0]?.claims).toStrictEqual([
+      expect.objectContaining({ inboxId: expect.any(String) }),
+    ]);
+    expect(store.items).toStrictEqual([]);
   });
 
   test("queues a message from the parent instead of opening a conflicting run", async () => {

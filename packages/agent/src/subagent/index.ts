@@ -19,6 +19,7 @@ export type {
 } from "./create";
 export { composeSubagentNotice, waitingItems } from "./notice";
 export {
+  SubagentApprovalNotFoundError,
   SubagentHostUnavailableError,
   SubagentNotFoundError,
   SubagentUnavailableError,

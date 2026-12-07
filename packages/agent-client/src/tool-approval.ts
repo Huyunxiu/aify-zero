@@ -6,23 +6,43 @@ import type {
   TextStreamToolApprovalResponseEvent,
 } from "./types";
 
-export function findToolApprovalRequests(turns: AgentTurn[]) {
-  const turn = turns.findLast((e) => e.type === "assistant");
+/** A Tool part that waits for a person, with the rows that hold it. */
+type HeldToolPart = Extract<AgentToolPart, { state: "approval-requested" }>;
+
+/** One held call, with the Turn and Step rows that hold it. */
+type HeldPart = {
+  readonly turnId: string;
+  readonly stepId: string;
+  readonly part: HeldToolPart;
+};
+
+/**
+ * Every call of the head assistant Turn that waits for a person.
+ *
+ * One walk feeds both readers below: the question itself, and the rows an
+ * answer must land on. Two walks would be two chances to disagree.
+ */
+function heldParts(turns: AgentTurn[]): HeldPart[] {
+  const turn = turns.findLast((candidate) => candidate.type === "assistant");
   if (!turn) {
     return [];
   }
 
-  const parts: AgentToolPart[] = [];
+  const held: HeldPart[] = [];
 
   for (const step of turn.content) {
     for (const part of step.content) {
       if (isAgentToolPart(part) && part.state === "approval-requested") {
-        parts.push(part);
+        held.push({ part, stepId: step.id, turnId: turn.id });
       }
     }
   }
 
-  return parts;
+  return held;
+}
+
+export function findToolApprovalRequests(turns: AgentTurn[]) {
+  return heldParts(turns).map((held) => held.part);
 }
 
 /**
@@ -66,33 +86,19 @@ function targetOf(part: AgentToolPart): { toolName: string; input: unknown } {
 export function findPendingApprovals(
   turns: AgentTurn[]
 ): SubagentPendingApproval[] {
-  const turn = turns.findLast((candidate) => candidate.type === "assistant");
-  if (!turn) {
-    return [];
-  }
+  return heldParts(turns).map(({ part, stepId, turnId }) => {
+    const target = targetOf(part);
 
-  const pending: SubagentPendingApproval[] = [];
-
-  for (const step of turn.content) {
-    for (const part of step.content) {
-      if (!isAgentToolPart(part) || part.state !== "approval-requested") {
-        continue;
-      }
-
-      const target = targetOf(part);
-      pending.push({
-        approvalId: part.approval.id,
-        turnId: turn.id,
-        stepId: step.id,
-        toolCallId: part.toolCallId,
-        toolName: target.toolName,
-        input: target.input,
-        createdAt: part.approval.createdAt,
-      });
-    }
-  }
-
-  return pending;
+    return {
+      approvalId: part.approval.id,
+      createdAt: part.approval.createdAt,
+      input: target.input,
+      stepId,
+      toolCallId: part.toolCallId,
+      toolName: target.toolName,
+      turnId,
+    };
+  });
 }
 
 export function findToolPartByToolCallId(

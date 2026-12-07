@@ -78,15 +78,16 @@ const dockOf = (subagents: BackgroundSubagentItem[]) => {
 };
 
 describe("the dock subagent chip", () => {
-  test("marks a child that waits for a decision", () => {
+  test("marks a child that waits for a decision, in words as well as colour", () => {
     const markup = dockOf([subagentItem({ status: "wait_review" })]);
 
-    expect(markup).toContain("text-warning");
+    // The claim is that a reader who cannot see the colour still learns it.
+    expect(markup).toContain("waiting for approval");
   });
 
   test("stays quiet while every child runs on its own", () => {
     const markup = dockOf([subagentItem({ status: "running" })]);
 
-    expect(markup).not.toContain("text-warning");
+    expect(markup).not.toContain("waiting for approval");
   });
 });

@@ -123,10 +123,17 @@ export function ActivityDock() {
                 })}
               </span>
               {waiting === 0 ? null : (
-                <AlertTriangleIcon
-                  aria-hidden
-                  className="size-3.5 text-warning"
-                />
+                <>
+                  <AlertTriangleIcon
+                    aria-hidden
+                    className="size-3.5 text-warning"
+                  />
+                  {/* The shape says "blocked"; the word is what a reader who
+                      cannot see the colour or the shape still gets. */}
+                  <span className="sr-only">
+                    {t("backgroundActivity.approval.waiting")}
+                  </span>
+                </>
               )}
             </PopoverTrigger>
             <PopoverContent align="start" className={POPOVER_CLASS} side="top">

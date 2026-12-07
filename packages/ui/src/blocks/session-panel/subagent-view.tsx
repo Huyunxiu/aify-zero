@@ -58,6 +58,7 @@ export function SubagentView({
     loadOlderTurns,
     loadTurnSteps,
     loadingOlderTurns,
+    reloadTranscript,
     subagentStatuses,
     turnSteps,
     turnSummaries,
@@ -78,6 +79,27 @@ export function SubagentView({
   }, [loadOlderTurns, t]);
 
   const controls = activity?.controls;
+
+  // The parent session holds the list of open decisions. A decision given in the
+  // parent's approval bar leaves that list, and a step that closes changes it
+  // too: either way this record is read again, so both surfaces show one answer.
+  const openApprovals = (
+    activity?.activities?.subagents.find(
+      (subagent) => subagent.sessionId === sessionId
+    )?.pendingApprovals ?? []
+  )
+    .map((approval) => approval.approvalId)
+    .join(",");
+  const seenApprovals = React.useRef(openApprovals);
+
+  React.useEffect(() => {
+    if (seenApprovals.current === openApprovals) {
+      return;
+    }
+
+    seenApprovals.current = openApprovals;
+    void reloadTranscript();
+  }, [openApprovals, reloadTranscript]);
 
   const handleRespondToolApproval = React.useCallback(
     (approvalId: string, approved: boolean) => {

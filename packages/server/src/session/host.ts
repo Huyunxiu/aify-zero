@@ -4,6 +4,7 @@ import {
   inputKindOf,
   JobError,
   NothingToCompactError,
+  SubagentApprovalNotFoundError,
   SubagentHostUnavailableError,
   SubagentNotFoundError,
   SubagentUnavailableError,
@@ -400,6 +401,7 @@ function toApiError(error: unknown): never {
 
   if (
     error instanceof SubagentNotFoundError ||
+    error instanceof SubagentApprovalNotFoundError ||
     error instanceof SubagentHostUnavailableError ||
     (error instanceof JobError &&
       (error.code === "JOB_NOT_FOUND" || error.code === "JOB_FOREIGN_SESSION"))
