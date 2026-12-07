@@ -357,6 +357,7 @@ describe("Conflicts", () => {
     const conflict = findResolvedConflict(
       resetShortcut("open-settings", {
         "new-session": binding("Comma", ["mod", "alt"]),
+        "open-settings": binding("KeyK", ["alt"]),
       })
     );
 
