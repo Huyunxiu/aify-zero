@@ -30,7 +30,7 @@ import { useGlobalShortcuts } from "./use-global-shortcuts";
 
 /** One refused Shortcut change, shown under the Shortcut it applies to. */
 export type ShortcutRefusal = {
-  /** What the Operator asked for, so the screen can name the refusal. */
+  /** The change the Operator asked for. */
   readonly action: "record" | "reset";
   readonly conflictId?: ShortcutId;
   readonly id: ShortcutId;
