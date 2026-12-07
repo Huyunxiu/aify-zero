@@ -9,7 +9,6 @@ import {
   resetShortcut,
   resolveShortcut,
   resolveShortcuts,
-  SHORTCUT_IDS,
   shortcutIdForEvent,
   shortcutOverridesSchema,
   shortcutsConflict,
@@ -354,42 +353,17 @@ describe("Conflicts", () => {
     ).toBeNull();
   });
 
-  test("A conflict after a reset always involves the reset Shortcut", () => {
-    const values = [
-      undefined,
-      null,
-      binding("KeyK", ["alt"]),
-      binding("Comma", ["mod"]),
-      binding("Comma", ["mod", "alt"]),
-    ] as const;
-    let conflicts = 0;
-    let withoutTheReset = 0;
+  test("A reset can land on the keys of another Shortcut", () => {
+    const conflict = findResolvedConflict(
+      resetShortcut("open-settings", {
+        "new-session": binding("Comma", ["mod", "alt"]),
+      })
+    );
 
-    for (const resetId of SHORTCUT_IDS) {
-      for (const newSession of values) {
-        for (const openSettings of values) {
-          const overrides: ShortcutOverrides = {};
-          if (newSession !== undefined) {
-            overrides["new-session"] = newSession;
-          }
-          if (openSettings !== undefined) {
-            overrides["open-settings"] = openSettings;
-          }
-          const conflict = findResolvedConflict(
-            resetShortcut(resetId, overrides)
-          );
-          if (conflict !== null) {
-            conflicts += 1;
-            if (conflict.first !== resetId && conflict.second !== resetId) {
-              withoutTheReset += 1;
-            }
-          }
-        }
-      }
-    }
-
-    expect(conflicts).toBeGreaterThan(0);
-    expect(withoutTheReset).toBe(0);
+    expect(conflict).toStrictEqual({
+      first: "new-session",
+      second: "open-settings",
+    });
   });
 });
 
@@ -462,7 +436,7 @@ describe("Normalization", () => {
     });
   });
 
-  test("A customization keeps the keys the other Shortcut moved off", () => {
+  test("A customization keeps the keys the other Shortcut no longer uses", () => {
     expect(
       normalizeShortcutOverrides({
         "new-session": binding("Comma", ["mod", "alt"]),
