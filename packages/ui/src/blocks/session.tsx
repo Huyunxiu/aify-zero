@@ -18,26 +18,13 @@ import { LOCAL_STORAGE_KEYS } from "@workspace/shared/constants";
 import { getErrorMessage } from "@workspace/shared/errors";
 import type { ModelRef } from "@workspace/shared/model";
 import { BotAvatar } from "@workspace/ui/blocks/bot-avatar";
-import {
-  AlertTriangleIcon,
-  ChevronDownIcon,
-  PanelRightIcon,
-  PlusIcon,
-} from "lucide-react";
+import { PanelRightIcon } from "lucide-react";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 import { usePanelRef } from "react-resizable-panels";
 
 import type { ToolApprovalAnswer } from "../blocks/chain-of-turn";
-import { ContextOccupancy } from "../blocks/token-context";
 import { Button } from "../components/button";
-import { ButtonGroup } from "../components/button-group";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "../components/dropdown-menu";
 import {
   ResizableHandle,
   ResizablePanel,
@@ -66,37 +53,17 @@ import {
 import { buildSessionOutline } from "../lib/session-outline";
 import type { SessionOutlineSection } from "../lib/session-outline";
 import { findSubagentIdentity } from "../lib/subagent-call";
-import { cn } from "../lib/utils";
-import { ApprovalPolicySelect } from "./approval-policy-select";
-import { ActivityDock } from "./background-activity/activity-dock";
 import { BackgroundActivityProvider } from "./background-activity/context";
 import type { BackgroundActivityValue } from "./background-activity/context";
 import { useBackgroundActivityControls } from "./background-activity/use-activity-actions";
-import {
-  Composer,
-  ComposerAddAttachments,
-  ComposerAttachments,
-  ComposerButton,
-  ComposerEditor,
-  ComposerFooter,
-  ComposerStop,
-  ComposerSubmit,
-  ComposerTools,
-  useComposerDraft,
-} from "./composer";
+import { useComposerDraft } from "./composer";
 import type { AgentCommand, ComposerQuestion } from "./composer";
-import { InboxDock } from "./inbox-dock";
 import { FileLinkProvider } from "./markdown-link";
 import type { FileOpenTarget } from "./markdown-link";
-import { ModelSelect } from "./model-select";
-import { ProjectSelect } from "./project-select";
 import { parseLeadingCommand } from "./prompt-tag";
-import {
-  findPendingQuestionnaire,
-  QuestionnaireComposer,
-} from "./questionnaire";
+import { findPendingQuestionnaire } from "./questionnaire";
 import type { QuestionnairePlacement } from "./questionnaire";
-import { SESSION_COLUMN } from "./session-column";
+import { SessionComposer } from "./session-composer";
 import { SessionPanel } from "./session-panel/session-panel";
 import { TitleBar } from "./title-bar";
 import { Transcript } from "./transcript/transcript";
@@ -371,6 +338,11 @@ export function Session({
     onEvent,
   });
 
+  // The subagent the address names. It is the reader's standing choice, not the
+  // active tab, so the panel builds that tab when it mounts.
+  const subagentAddress = useSubagentAddress();
+  const { select: selectSubagent } = subagentAddress;
+
   const activityControls = useBackgroundActivityControls({
     cancelTimer,
     killJob,
@@ -393,6 +365,7 @@ export function Session({
       openJobOutput,
       openPanel: openActivityPanel,
       refresh: refreshActivity,
+      selectSubagent,
     }),
     [
       activities,
@@ -402,6 +375,7 @@ export function Session({
       openActivityPanel,
       openJobOutput,
       refreshActivity,
+      selectSubagent,
     ]
   );
 
@@ -431,9 +405,6 @@ export function Session({
     [turns, questionnairePlacement]
   );
 
-  // The subagent the address names. It is the reader's standing choice, not the
-  // active tab, so the panel builds that tab when it mounts.
-  const subagentAddress = useSubagentAddress();
   const namedSubagentSessionId = subagentAddress.selectedSubagentSessionId;
 
   // The description that the `task` call wrote is also the title of that
@@ -566,14 +537,7 @@ export function Session({
       ? configuredContextWindow
       : 128_000;
 
-  // Stopping is its own button, so this label only says what a send means
-  // while a turn runs.
   const isGenerating = status === "submitted" || status === "streaming";
-  const submitLabel = isGenerating
-    ? busyMode === "steering"
-      ? t("composer.send.steering")
-      : t("composer.send.followup")
-    : t("composer.send.default");
 
   // A project is fixed once the session exists: later turns have to keep
   // running in the directories its first turn was started with.
@@ -867,216 +831,67 @@ export function Session({
 
                   {/* session input */}
                   <div className="sticky bottom-0 z-1 w-full">
-                    {/* The bar's width comes out of the record's box, so the
-                      input box reserves the same on both sides; the two
-                      blocks then center on one axis. */}
-                    <div className="px-[var(--scrollbar-size)]">
-                      <div
-                        className={cn(
-                          SESSION_COLUMN,
-                          "gap-2 border-t-0 pt-1 pb-4"
-                        )}
-                      >
-                        {config.botMissingModel ? (
-                          <div
-                            className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-amber-900 text-xs dark:text-amber-200"
-                            role="alert"
-                          >
-                            <div className="flex items-center gap-2">
-                              <AlertTriangleIcon className="size-4 shrink-0" />
-                              <span>
-                                {t("bots.model.missingWarning", {
-                                  model: `${config.botMissingModel.providerId}/${config.botMissingModel.modelId}`,
-                                })}
-                              </span>
-                            </div>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="xs"
-                              onClick={() => {
-                                void navigate({
-                                  to: "/bots/$botId",
-                                  params: { botId: effectiveBotId },
-                                });
-                              }}
-                            >
-                              {t("bots.actions.configure")}
-                            </Button>
-                          </div>
-                        ) : null}
-                        <InboxDock
-                          busy={isGenerating}
-                          messages={pendingMessages}
-                          onCancel={handleQueueCancel}
-                          onClear={handleQueueClear}
-                          onSend={handleQueueSend}
-                        />
-                        <ActivityDock />
-                        {pendingQuestionnaire ? (
-                          <QuestionnaireComposer
-                            part={pendingQuestionnaire}
-                            onRespond={handleRespondToolApproval}
-                          />
-                        ) : (
-                          <Composer
-                            canSubmit={Boolean(config.model)}
-                            draft={composerDraft}
-                            multiple
-                            onSubmit={handleSubmit}
-                          >
-                            <ComposerAttachments />
-                            <ComposerEditor
-                              focusRequest={composerFocusRequest}
-                              skills={
-                                listSessionResourcesQuery.data?.skills.map(
-                                  (e) => ({
-                                    ...e,
-                                    type: "skill",
-                                  })
-                                ) || []
-                              }
-                              commands={commands}
-                            />
-                            <ComposerFooter>
-                              <ComposerTools className="flex-wrap gap-0">
-                                <DropdownMenu>
-                                  <DropdownMenuTrigger
-                                    render={<ComposerButton />}
-                                  >
-                                    <PlusIcon className="size-4" />
-                                  </DropdownMenuTrigger>
-                                  <DropdownMenuContent
-                                    align="start"
-                                    className="min-w-max"
-                                  >
-                                    <ComposerAddAttachments
-                                      disabled={
-                                        !selectedModelOption?.acceptsImage
-                                      }
-                                    />
-                                  </DropdownMenuContent>
-                                </DropdownMenu>
-                                <ProjectSelect
-                                  locked={isProjectLocked}
-                                  onProjectChange={pickProject}
-                                  projectId={config.projectId}
-                                  projects={projects}
-                                />
-                                <ModelSelect
-                                  models={models}
-                                  model={config.model}
-                                  modelEffort={config.modelEffort}
-                                  onModelChange={pickModel}
-                                  onModelEffortChange={pickEffort}
-                                />
-                                <ApprovalPolicySelect
-                                  approvalPolicy={config.approvalPolicy}
-                                  onApprovalPolicyChange={pickPolicy}
-                                />
-                              </ComposerTools>
-                              <div className="flex items-center gap-2">
-                                {isGenerating && (
-                                  <ButtonGroup>
-                                    <Button
-                                      onClick={() =>
-                                        handleBusyModeChange("steering")
-                                      }
-                                      size="xs"
-                                      type="button"
-                                      variant={
-                                        busyMode === "steering"
-                                          ? "secondary"
-                                          : "ghost"
-                                      }
-                                    >
-                                      {t("composer.mode.steering")}
-                                    </Button>
-                                    <Button
-                                      onClick={() =>
-                                        handleBusyModeChange("followup")
-                                      }
-                                      size="xs"
-                                      type="button"
-                                      variant={
-                                        busyMode === "followup"
-                                          ? "secondary"
-                                          : "ghost"
-                                      }
-                                    >
-                                      {t("composer.mode.followup")}
-                                    </Button>
-                                  </ButtonGroup>
-                                )}
-                                <ContextOccupancy
-                                  compactDisabled={
-                                    isGenerating ||
-                                    sessionId === undefined ||
-                                    turns.length === 0
-                                  }
-                                  maxTokens={contextWindow}
-                                  metrics={sessionMetrics}
-                                  {...(compactModel === undefined
-                                    ? {}
-                                    : {
-                                        onCompact: () => {
-                                          void handleCompact(compactModel);
-                                        },
-                                      })}
-                                  revisionKey={breakdownRevision}
-                                  sessionId={sessionId}
-                                  turns={turns}
-                                  unloadedTurnCount={
-                                    unloadedMetrics?.turnCount ?? 0
-                                  }
-                                  usedTokens={contextTokens}
-                                />
-                                {isGenerating && (
-                                  <div className="flex items-center">
-                                    <ComposerStop onStop={() => void stop()} />
-                                    <DropdownMenu>
-                                      <DropdownMenuTrigger
-                                        render={
-                                          <Button
-                                            aria-label={t(
-                                              "composer.stop.options"
-                                            )}
-                                            className="-ml-px rounded-l-none"
-                                            size="icon-sm"
-                                            type="button"
-                                            variant="outline"
-                                          />
-                                        }
-                                      >
-                                        <ChevronDownIcon className="size-4" />
-                                      </DropdownMenuTrigger>
-                                      <DropdownMenuContent align="end">
-                                        <DropdownMenuItem
-                                          onClick={() => void stop()}
-                                        >
-                                          {t("composer.stop.everything")}
-                                        </DropdownMenuItem>
-                                        <DropdownMenuItem
-                                          onClick={() =>
-                                            void stop({ keepSubagents: true })
-                                          }
-                                        >
-                                          {t("composer.stop.replyOnly")}
-                                        </DropdownMenuItem>
-                                      </DropdownMenuContent>
-                                    </DropdownMenu>
-                                  </div>
-                                )}
-                                <ComposerSubmit
-                                  label={submitLabel}
-                                  status={status}
-                                />
-                              </div>
-                            </ComposerFooter>
-                          </Composer>
-                        )}
-                      </div>
-                    </div>
+                    <SessionComposer
+                      activity={activityValue}
+                      approvalPolicy={config.approvalPolicy}
+                      busyMode={busyMode}
+                      commands={commands}
+                      compactDisabled={
+                        isGenerating ||
+                        sessionId === undefined ||
+                        turns.length === 0
+                      }
+                      draft={composerDraft}
+                      focusRequest={composerFocusRequest}
+                      maxTokens={contextWindow}
+                      metrics={sessionMetrics}
+                      missingModel={config.botMissingModel}
+                      model={config.model}
+                      modelEffort={config.modelEffort}
+                      models={models}
+                      onApprovalPolicyChange={pickPolicy}
+                      onBusyModeChange={handleBusyModeChange}
+                      {...(compactModel === undefined
+                        ? {}
+                        : {
+                            onCompact: () => {
+                              void handleCompact(compactModel);
+                            },
+                          })}
+                      onConfigureModel={() => {
+                        void navigate({
+                          to: "/bots/$botId",
+                          params: { botId: effectiveBotId },
+                        });
+                      }}
+                      onModelChange={pickModel}
+                      onModelEffortChange={pickEffort}
+                      onProjectChange={pickProject}
+                      onQueueCancel={handleQueueCancel}
+                      onQueueClear={handleQueueClear}
+                      onQueueSend={handleQueueSend}
+                      onRespond={handleRespondToolApproval}
+                      onSubmit={handleSubmit}
+                      onStop={() => void stop()}
+                      onStopReplyOnly={() => void stop({ keepSubagents: true })}
+                      pendingMessages={pendingMessages}
+                      pendingQuestionnaire={pendingQuestionnaire}
+                      projectId={config.projectId}
+                      projectLocked={isProjectLocked}
+                      projects={projects}
+                      revisionKey={breakdownRevision}
+                      sessionId={sessionId}
+                      skills={
+                        listSessionResourcesQuery.data?.skills.map((skill) => ({
+                          ...skill,
+                          type: "skill" as const,
+                        })) || []
+                      }
+                      status={status}
+                      turns={turns}
+                      unloadedTurnCount={unloadedMetrics?.turnCount ?? 0}
+                      usedTokens={contextTokens}
+                    />
                   </div>
                 </div>
               </div>
