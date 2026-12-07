@@ -173,7 +173,7 @@ export const NOTICE_GROUPS: readonly NoticeGroup[] = [
       summary: "Check the build",
       state: "fired",
       time: "14:44",
-      text: 'timer "Check the build" fired at 14:44.',
+      text: "timer timer-1 fired. You set it 15 minutes ago: check the build. Continue the work it was set for.",
     },
     after: "The timer fired. I will check the build result now.",
   },

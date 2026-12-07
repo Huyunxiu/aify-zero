@@ -10,7 +10,7 @@
 import {
   SUBAGENT_NOTICE,
   SUBAGENT_NOTICE_INBOX_KIND,
-  SUBAGENT_NOTICE_SETTLED_PREFIX,
+  subagentNoticeHead,
 } from "@workspace/agent-client";
 
 import type { SubagentSettlement } from "../extensions/capabilities";
@@ -31,7 +31,11 @@ export function settledStatus(status: string, report: string): string {
 }
 
 export function composeSubagentNotice(settlement: SubagentSettlement): string {
-  const head = `subagent ${settlement.name} (${settlement.subagentType}) ${SUBAGENT_NOTICE_SETTLED_PREFIX}${settlement.status}`;
+  const head = subagentNoticeHead({
+    name: settlement.name,
+    status: settlement.status,
+    subagentType: settlement.subagentType,
+  });
   const report = settlement.report.trim();
   const dropped = droppedLine(settlement.dropped);
 

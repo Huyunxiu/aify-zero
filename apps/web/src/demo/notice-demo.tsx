@@ -4,6 +4,7 @@ import { SESSION_COLUMN } from "@workspace/ui/blocks/session-column";
 import { useTheme } from "@workspace/ui/blocks/theme-provider";
 import {
   NOTICE_INLINE_MAX_CHARS,
+  NoticeIcon,
   SystemNotice,
 } from "@workspace/ui/blocks/user-message";
 import { Button } from "@workspace/ui/components/button";
@@ -15,109 +16,47 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@workspace/ui/components/dialog";
-import {
-  Marker,
-  MarkerContent,
-  MarkerIcon,
-} from "@workspace/ui/components/marker";
+import { Marker, MarkerContent } from "@workspace/ui/components/marker";
 import {
   SegmentedControl,
   SegmentedControlItem,
 } from "@workspace/ui/components/segmented-control";
+import { useInstantDialog } from "@workspace/ui/hooks/use-instant-dialog";
+import { useReducedMotion } from "@workspace/ui/hooks/use-reduced-motion";
 import { cn } from "@workspace/ui/lib/utils";
-import {
-  ChevronRightIcon,
-  CircleCheckIcon,
-  CircleXIcon,
-  ClockIcon,
-  MoonIcon,
-  SunIcon,
-} from "lucide-react";
-import { useEffect, useState } from "react";
+import { ChevronRightIcon, MoonIcon, SunIcon } from "lucide-react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useNoticeDemoCopy } from "./notice-demo-copy";
 import { NOTICE_GROUPS } from "./notice-samples";
-import type { NoticeSample, NoticeState } from "./notice-samples";
-import { useReducedMotion } from "./use-reduced-motion";
+import type { NoticeSample } from "./notice-samples";
+import { NOTICE_VARIANTS, noticeVariant } from "./notice-variants";
+import type { NoticeVariant } from "./notice-variants";
 
-type Variant = "compact" | "header" | "separator";
+type Variant = NoticeVariant;
 
 /** The input that opened a dialog. A keyboard open gets no entrance. */
 type Input = "pointer" | "keyboard";
-
-const VARIANTS = [
-  { key: "compact", param: "1" },
-  { key: "header", param: "2" },
-  { key: "separator", param: "3" },
-] as const satisfies readonly {
-  key: Variant;
-  param: string;
-}[];
 
 /** Reads the variant from the address; a missing or unknown value is the first one. */
 const readVariant = (): Variant => {
   const value = new URLSearchParams(window.location.search).get("noticeDemo");
 
-  if (value === "2") {
-    return "header";
-  }
-
-  if (value === "3") {
-    return "separator";
-  }
-
-  return "compact";
-};
-
-const MARKER_VARIANT: Record<Variant, "border" | "default" | "separator"> = {
-  compact: "default",
-  header: "border",
-  separator: "separator",
-};
-
-/** The space each variant adds around the shared row. */
-const MARKER_SHAPE: Record<Variant, string> = {
-  compact: "rounded-md px-2 py-1.5",
-  header: "px-2",
-  separator: "rounded-md py-1",
-};
-
-const STATE_ICON = {
-  completed: CircleCheckIcon,
-  failed: CircleXIcon,
-  fired: ClockIcon,
-} as const;
-
-const STATE_COLOR: Record<NoticeState, string> = {
-  completed: "text-success",
-  failed: "text-destructive",
-  fired: "text-muted-foreground",
+  return NOTICE_VARIANTS.find((item) => item.param === value)?.key ?? "compact";
 };
 
 /**
  * The press feedback belongs to the pointer. A key press must not move the row.
  */
 const TRIGGER_MOTION =
-  "cursor-pointer select-none outline-none transition-[color,background-color,transform] duration-100 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] data-[input=keyboard]:active:scale-100 motion-reduce:transition-none motion-reduce:transform-none";
+  "cursor-pointer select-none outline-none transition-[color,background-color,transform] duration-100 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:ring-3 focus-visible:ring-ring/50 active:scale-[0.97] data-[input=keyboard]:active:scale-100 motion-reduce:transition-none motion-reduce:transform-none";
 
 /** Hover is a fine-pointer affordance. A touch screen gets no hover state. */
 const HOVER_WASH =
   "[@media(hover:hover)_and_(pointer:fine)]:hover:bg-accent [@media(hover:hover)_and_(pointer:fine)]:hover:text-foreground";
 const HOVER_UNDERLINE =
   "[@media(hover:hover)_and_(pointer:fine)]:group-hover/marker:underline";
-
-/**
- * A keyboard open and a reduced-motion request show the dialog without an
- * entrance. The selector wins over the primitive's own animation classes, and it
- * also covers the backdrop, which sits in the portal.
- */
-const INSTANT_STYLE = `
-body[data-notice-instant] [data-slot="dialog-overlay"],
-body[data-notice-instant] [data-slot="dialog-content"] {
-  animation: none;
-}
-`;
 
 /** One notice in the record, drawn as the selected variant. */
 const NoticeMarker = ({
@@ -131,9 +70,10 @@ const NoticeMarker = ({
   const copy = useNoticeDemoCopy();
   const [open, setOpen] = useState(false);
   const [openedBy, setOpenedBy] = useState<Input>("pointer");
+  const reducedMotion = useReducedMotion();
+  useInstantDialog(open, reducedMotion || openedBy === "keyboard");
   const label = t(sample.labelKey);
   const state = copy.state[sample.state];
-  const Icon = STATE_ICON[sample.state];
   // A short notice has nothing more to show, so it is not a control. A long
   // notice keeps the dialog.
   const hasDetail =
@@ -152,14 +92,10 @@ const NoticeMarker = ({
 
   const content = (
     <>
-      <MarkerIcon className={STATE_COLOR[sample.state]}>
-        <Icon />
-      </MarkerIcon>
+      <NoticeIcon status={sample.state} />
       {variant === "compact" ? (
         <MarkerContent className={cn("min-w-0", hasDetail && "truncate")}>
-          <span className="font-medium text-foreground">
-            {hasDetail ? sample.summary : sample.text}
-          </span>
+          <span className="font-medium text-foreground">{sample.summary}</span>
           <span className="ml-2 text-xs">{state}</span>
         </MarkerContent>
       ) : null}
@@ -192,9 +128,9 @@ const NoticeMarker = ({
     return (
       <Marker
         aria-label={`${label}: ${sample.summary}, ${state}`}
-        className={MARKER_SHAPE[variant]}
+        className={noticeVariant(variant).shape}
         role="note"
-        variant={MARKER_VARIANT[variant]}
+        variant={noticeVariant(variant).marker}
       >
         {content}
       </Marker>
@@ -204,7 +140,7 @@ const NoticeMarker = ({
   return (
     <Dialog onOpenChange={setOpen} open={open}>
       <Marker
-        className={cn(MARKER_SHAPE[variant], TRIGGER_MOTION, HOVER_WASH)}
+        className={cn(noticeVariant(variant).shape, TRIGGER_MOTION, HOVER_WASH)}
         onClick={(event) => {
           // A native button reports a keyboard activation as a click with no count.
           setOpenedBy(event.detail === 0 ? "keyboard" : "pointer");
@@ -218,14 +154,12 @@ const NoticeMarker = ({
           event.currentTarget.dataset.input = "pointer";
         }}
         render={<DialogTrigger />}
-        variant={MARKER_VARIANT[variant]}
+        variant={noticeVariant(variant).marker}
       >
         {content}
       </Marker>
       <NoticeDialog
         label={label}
-        open={open}
-        openedBy={openedBy}
         sample={sample}
         state={state}
         variant={variant}
@@ -237,34 +171,15 @@ const NoticeMarker = ({
 /** The full notice: a plain text block, or a header with its output below it. */
 const NoticeDialog = ({
   label,
-  open,
-  openedBy,
   sample,
   state,
   variant,
 }: {
   readonly label: string;
-  readonly open: boolean;
-  readonly openedBy: Input;
   readonly sample: NoticeSample;
   readonly state: string;
   readonly variant: Variant;
 }) => {
-  const reducedMotion = useReducedMotion();
-  const instant = reducedMotion || openedBy === "keyboard";
-
-  useEffect(() => {
-    if (!(open && instant)) {
-      return;
-    }
-
-    document.body.dataset.noticeInstant = "";
-
-    return () => {
-      delete document.body.dataset.noticeInstant;
-    };
-  }, [instant, open]);
-
   const header = sample.text.split("\n")[0] ?? sample.text;
 
   return (
@@ -322,13 +237,12 @@ export const NoticeDemo = () => {
 
   return (
     <div className="min-h-dvh bg-background text-foreground">
-      <style>{INSTANT_STYLE}</style>
       <header className="sticky top-0 z-10 border-b border-border bg-background">
         <div className="mx-auto flex min-h-14 max-w-4xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2">
           <h1 className="font-medium text-sm">{copy.title}</h1>
           <div className="flex items-center gap-2">
             <SegmentedControl size="sm">
-              {VARIANTS.map((item) => (
+              {NOTICE_VARIANTS.map((item) => (
                 <SegmentedControlItem
                   aria-current={item.key === variant ? "page" : undefined}
                   key={item.key}

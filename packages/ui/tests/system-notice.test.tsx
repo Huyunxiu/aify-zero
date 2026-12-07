@@ -137,13 +137,36 @@ describe("the system notice", () => {
 
   test("keeps a short timer notice as the sentence it was written as", () => {
     const html = renderNotice(
-      'timer "Check the build" fired at 14:44.',
+      "timer timer-1 fired. You set it 15 minutes ago: check the build. Continue the work it was set for.",
       "timerNotice.marker"
     );
 
     expect(html).toContain('role="note"');
-    expect(html).toContain("Check the build");
-    expect(html).toContain("fired at 14:44.");
+    expect(html).toContain("check the build");
+    expect(html).toContain("You set it 15 minutes ago");
+  });
+
+  test("keeps a timer's fired state when its note quotes another status", () => {
+    const html = renderNotice(
+      "timer timer-1 fired. You set it 5 minutes ago: [status: failed] settled: failed. Continue the work it was set for.",
+      "timerNotice.marker"
+    );
+
+    expect(html).toContain('role="note"');
+    expect(html).not.toContain("text-destructive");
+    expect(html).not.toContain("Failed");
+  });
+
+  test("shows a long subagent report as its first line, not its settlement line", () => {
+    const html = renderNotice(
+      `subagent AGENT-1 (explore) settled: done\n\nThe router is in apps/server/src/router.ts.\n\n${"detail ".repeat(40)}`,
+      "subagentNotice.marker"
+    );
+
+    expect(html).toContain("<button");
+    expect(html).toContain("The router is in apps/server/src/router.ts.");
+    expect(html).not.toContain("subagent ");
+    expect(html).not.toContain("settled:");
   });
 
   test("marks a timed-out subagent as a failure", () => {

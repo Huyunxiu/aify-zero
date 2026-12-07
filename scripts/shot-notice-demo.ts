@@ -19,15 +19,11 @@ import { fileURLToPath } from "node:url";
 import { chromium, expect } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
+import { NOTICE_VARIANTS } from "../apps/web/src/demo/notice-variants";
+
 const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
 const VP_BIN = join(REPO_ROOT, "node_modules", ".bin", "vp");
 const OUT_DIR = join(REPO_ROOT, ".e2e", "notice-demo-shots");
-
-const VARIANTS = [
-  { name: "compact", param: "1" },
-  { name: "header", param: "2" },
-  { name: "separator", param: "3" },
-] as const;
 
 const THEMES = ["light", "dark"] as const;
 
@@ -134,6 +130,10 @@ const proveKeyboard = async (page: Page, trigger: Locator): Promise<void> => {
   await expect(
     page.getByRole("heading", { name: NOTICE_DIALOG_TITLE })
   ).toBeVisible();
+  const animation = await page
+    .locator('[data-slot="dialog-content"]')
+    .evaluate((element) => getComputedStyle(element).animationName);
+  expect(animation).toBe("none");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toBeHidden();
   await expect(trigger).toBeFocused();
@@ -148,6 +148,16 @@ const proveShortIsStatic = async (page: Page): Promise<void> => {
 const capture = async (page: Page, name: string): Promise<string> => {
   const path = join(OUT_DIR, name);
   await page.screenshot({ path });
+  return path;
+};
+
+/** Capture one element, which gives the short row a proof of its own. */
+const captureLocator = async (
+  locator: Locator,
+  name: string
+): Promise<string> => {
+  const path = join(OUT_DIR, name);
+  await locator.screenshot({ path });
   return path;
 };
 
@@ -183,7 +193,7 @@ const main = async (): Promise<void> => {
 
     const shots: string[] = [];
 
-    for (const variant of VARIANTS) {
+    for (const variant of NOTICE_VARIANTS) {
       for (const theme of THEMES) {
         const context = await browser.newContext({
           deviceScaleFactor: 2,
@@ -197,14 +207,27 @@ const main = async (): Promise<void> => {
 
         await openVariant(page, baseUrl, variant.param, theme);
         await proveShortIsStatic(page);
+        shots.push(
+          await captureLocator(
+            page.getByRole("note").first(),
+            `variant-${variant.param}-${variant.key}-${theme}-short.png`
+          )
+        );
 
         const trigger = page.getByRole("button", { name: /pnpm build/u });
         await proveKeyboard(page, trigger);
+        // The proof leaves the trigger focused. The resting page does not need
+        // the focus ring in its screenshot.
+        await page.evaluate(() => {
+          if (document.activeElement instanceof HTMLElement) {
+            document.activeElement.blur();
+          }
+        });
 
         shots.push(
           await capture(
             page,
-            `variant-${variant.param}-${variant.name}-${theme}-page.png`
+            `variant-${variant.param}-${variant.key}-${theme}-page.png`
           )
         );
 
@@ -218,7 +241,7 @@ const main = async (): Promise<void> => {
         shots.push(
           await capture(
             page,
-            `variant-${variant.param}-${variant.name}-${theme}-dialog.png`
+            `variant-${variant.param}-${variant.key}-${theme}-dialog.png`
           )
         );
 
@@ -227,7 +250,7 @@ const main = async (): Promise<void> => {
         await expect(trigger).toBeFocused();
 
         if (errors.length > 0) {
-          throw new Error(`${variant.name} ${theme}: ${errors.join("; ")}`);
+          throw new Error(`${variant.key} ${theme}: ${errors.join("; ")}`);
         }
 
         await context.close();

@@ -1,4 +1,7 @@
-import { JOB_NOTICE_OUTPUT_HEADER } from "@workspace/agent-client";
+import {
+  JOB_NOTICE_OUTPUT_HEADER,
+  jobNoticeHead,
+} from "@workspace/agent-client";
 
 import { utf8Bytes } from "./limit";
 import { publicJob, renderJobBody, statusLine } from "./render";
@@ -35,7 +38,11 @@ const noticeLabel = (label: string): string => {
  * one falls back to its label.
  */
 const noticeHead = (job: JobView): string =>
-  `background job ${job.id} (${job.kind}: ${noticeLabel(job.command ?? job.label)}) finished ${statusLine(publicJob(job))}`;
+  `${jobNoticeHead({
+    command: noticeLabel(job.command ?? job.label),
+    id: job.id,
+    kind: job.kind,
+  })} ${statusLine(publicJob(job))}`;
 
 /** 不含输出的兜底通知；放不下时退到最省的写法。 */
 const pointerNotice = (job: JobView, limitBytes: number): string => {

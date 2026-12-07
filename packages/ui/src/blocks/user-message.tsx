@@ -10,7 +10,9 @@ import {
   isJobNoticeText,
   JOB_NOTICE_OUTPUT_HEADER,
   JOB_NOTICE_STEP_SOURCE,
+  readJobNoticeCommand,
   readNoticeStatus,
+  readSubagentNoticeReport,
   SUBAGENT_NOTICE_STEP_SOURCE,
   TIMER_STEP_SOURCE,
 } from "@workspace/agent-client";
@@ -46,6 +48,8 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "../components/tooltip";
+import { useInstantDialog } from "../hooks/use-instant-dialog";
+import { useReducedMotion } from "../hooks/use-reduced-motion";
 import { useTouchPrimary } from "../hooks/use-touch-primary";
 import { cn } from "../lib/utils";
 import { Message, MessageActions, MessageContent } from "./message";
@@ -215,11 +219,30 @@ const isFailureStatus = (
 ): status is NoticeFailureStatus =>
   status !== undefined && status in NOTICE_FAILURE_LABEL_KEYS;
 
-/** The one-line summary a long notice shows: its command, or its first sentence. */
-const noticeSummary = (head: string): string =>
-  /\([a-z0-9_-]+: (.*?)\) finished/u.exec(head)?.[1] ??
-  head.split(". ")[0] ??
-  head;
+/** The first line of a report. */
+const firstLine = (text: string): string => text.split("\n")[0] ?? text;
+
+/**
+ * The one-line summary a notice shows.
+ *
+ * A job shows its command, a subagent shows the first line of its report, and a
+ * timer shows the sentence it was written as.
+ */
+const noticeSummary = (
+  labelKey: SystemNoticeLabelKey,
+  view: NoticeView
+): string => {
+  if (labelKey === "jobNotice.marker") {
+    return readJobNoticeCommand(view.head) ?? view.head;
+  }
+
+  if (labelKey === "subagentNotice.marker") {
+    const report = readSubagentNoticeReport(view.text);
+    return report === undefined ? view.head : firstLine(report);
+  }
+
+  return view.text;
+};
 
 /**
  * The inline content of a short notice.
@@ -232,21 +255,18 @@ const noticePreview = (
   view: NoticeView
 ): string => {
   if (labelKey === "jobNotice.marker") {
-    return noticeSummary(view.head);
+    return noticeSummary(labelKey, view);
   }
 
   if (labelKey === "subagentNotice.marker") {
-    const blank = view.text.indexOf("\n\n");
-    const report = blank === -1 ? "" : view.text.slice(blank + 2).trim();
-
-    return report.length > 0 ? report : noticeSummary(view.head);
+    return readSubagentNoticeReport(view.text) ?? noticeSummary(labelKey, view);
   }
 
   return view.text;
 };
 
 /** The icon and the tone that a status earns. */
-const NoticeIcon = ({ status }: { readonly status?: string }) => {
+export const NoticeIcon = ({ status }: { readonly status?: string }) => {
   if (status !== undefined && NOTICE_SUCCESS_STATUSES.has(status)) {
     return (
       <MarkerIcon className="text-success">
@@ -281,9 +301,11 @@ const NoticeIcon = ({ status }: { readonly status?: string }) => {
 /** The dialog shows the full text, and a job output scrolls on its own. */
 const NoticeDialog = ({
   label,
+  labelKey,
   view,
 }: {
   readonly label: string;
+  readonly labelKey: SystemNoticeLabelKey;
   readonly view: NoticeView;
 }) => (
   <DialogContent
@@ -295,7 +317,7 @@ const NoticeDialog = ({
     <DialogHeader className="pr-8">
       <DialogTitle>{label}</DialogTitle>
       <DialogDescription className="break-words font-mono text-xs">
-        {view.output === undefined ? noticeSummary(view.head) : view.head}
+        {view.output === undefined ? noticeSummary(labelKey, view) : view.head}
       </DialogDescription>
     </DialogHeader>
     {view.output === undefined ? (
@@ -309,6 +331,9 @@ const NoticeDialog = ({
     )}
   </DialogContent>
 );
+
+/** The input that opened a notice dialog. A keyboard open gets no entrance. */
+type NoticeInput = "pointer" | "keyboard";
 
 /**
  * One system notice: a static note when the text fits one row, or a button that
@@ -326,6 +351,9 @@ export const SystemNotice = ({
 }) => {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const [openedBy, setOpenedBy] = useState<NoticeInput>("pointer");
+  const reducedMotion = useReducedMotion();
+  useInstantDialog(open, reducedMotion || openedBy === "keyboard");
   const text = getUserMessageText(parts);
   const view = noticeView(text);
   const label = t(labelKey);
@@ -360,7 +388,7 @@ export const SystemNotice = ({
   return (
     <Dialog onOpenChange={setOpen} open={open}>
       <Marker
-        aria-label={`${label}: ${view.head}`}
+        aria-label={`${label}: ${noticeSummary(labelKey, view)}`}
         className={cn(
           "cursor-pointer select-none py-1 outline-none",
           "transition-colors duration-100 ease-[cubic-bezier(0.23,1,0.32,1)]",
@@ -368,6 +396,10 @@ export const SystemNotice = ({
           "motion-reduce:transition-none",
           "[@media(hover:hover)_and_(pointer:fine)]:hover:text-foreground"
         )}
+        onClick={(event) => {
+          // A native button reports a keyboard activation as a click with no count.
+          setOpenedBy(event.detail === 0 ? "keyboard" : "pointer");
+        }}
         render={<DialogTrigger />}
         variant="separator"
       >
@@ -377,14 +409,14 @@ export const SystemNotice = ({
             {label}
           </span>
           <span className="min-w-0 truncate text-xs">
-            {noticeSummary(view.head)}
+            {noticeSummary(labelKey, view)}
           </span>
           {failure === undefined ? null : (
             <span className="shrink-0 text-xs text-destructive">{failure}</span>
           )}
         </MarkerContent>
       </Marker>
-      <NoticeDialog label={label} view={view} />
+      <NoticeDialog label={label} labelKey={labelKey} view={view} />
     </Dialog>
   );
 };
