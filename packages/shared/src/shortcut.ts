@@ -645,10 +645,7 @@ export function normalizeShortcutOverrides(input?: unknown): ShortcutOverrides {
   let kept: ShortcutOverrides = valid;
   let conflict = findResolvedConflict(kept);
   let remaining: number = SHORTCUT_IDS.length;
-  while (conflict !== null) {
-    if (remaining === 0) {
-      throw new Error("Two built-in bindings press the same keys.");
-    }
+  while (conflict !== null && remaining > 0) {
     kept = resetShortcut(conflictLoser(conflict, kept), kept);
     conflict = findResolvedConflict(kept);
     remaining -= 1;
