@@ -8,7 +8,8 @@
  */
 import path from "node:path";
 
-import type { AgentUserTurn } from "@workspace/agent-client";
+import type { AgentToolSet } from "@workspace/agent";
+import type { AgentTurn, AgentUserTurn } from "@workspace/agent-client";
 import { startFakeProvider } from "@workspace/agent/testing";
 import type { FakeProvider, Scenario } from "@workspace/agent/testing";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
@@ -17,6 +18,11 @@ import type { AppRouterClient } from "../src/routers/index";
 import type { SQLiteStore } from "../src/storage/sqlite-store";
 import { createTestServer } from "./helpers";
 import type { TestServer } from "./helpers";
+import {
+  assistantStep,
+  assistantTurn,
+  userTurn,
+} from "./helpers/compaction-fixtures";
 
 let server: TestServer;
 let fakeProvider: FakeProvider;
@@ -41,7 +47,10 @@ const SCENARIO: Scenario = {
       answer: "A side answer.",
       when: { stream: true },
     })),
-    { answer: "Side", when: { stream: false } },
+    ...Array.from({ length: 40 }, () => ({
+      answer: "Side",
+      when: { stream: false },
+    })),
   ],
 };
 
@@ -92,6 +101,28 @@ async function createSettledHost(
     turns: [userTurnOf(`${sessionId}-u1`, text)],
   });
   await waitForStatus(sessionId, "done");
+}
+
+/** Seed a branch of turns under one session; the last turn becomes the head. */
+async function seedBranch(
+  sessionId: string,
+  turns: readonly AgentTurn<AgentToolSet>[]
+): Promise<void> {
+  await store.saveSession({ id: sessionId, metadata: {}, title: "seeded" });
+  for (const [index, turn] of turns.entries()) {
+    await store.saveTurn(
+      {
+        content: turn,
+        createdAt: new Date(index + 1),
+        id: turn.id,
+        metadata: {},
+        parentId: index === 0 ? null : turns[index - 1]!.id,
+        sessionId,
+        type: turn.type,
+      },
+      index === turns.length - 1 ? { head: true } : undefined
+    );
+  }
 }
 
 /** Mark a row as running without a real stream: the scene setup of a busy row. */
@@ -176,6 +207,52 @@ describe("a Side Session", () => {
     ]);
   });
 
+  test("anchors on the latest settled answer, not the head turn", async () => {
+    const hostId = "host-anchor";
+    await seedBranch(hostId, [
+      userTurn("anchor-u1", "first question"),
+      assistantTurn("anchor-a1", [
+        assistantStep("anchor-s1", { text: "the answer" }),
+      ]),
+      userTurn("anchor-u2", "a question still open"),
+    ]);
+
+    const { sessionId } = await client.session.createSideSession({
+      sessionId: hostId,
+    });
+
+    await expect(store.getSessionById(sessionId)).resolves.toMatchObject({
+      activeHeadId: "anchor-a1",
+      forkedFromSessionId: hostId,
+      kind: "side",
+    });
+  });
+
+  test("skips an assistant turn that has not settled", async () => {
+    const hostId = "host-anchor-running";
+    const running = {
+      ...assistantTurn("anchor-a2", [
+        assistantStep("anchor-s2", { text: "still moving" }),
+      ]),
+      status: "running" as const,
+    } as unknown as AgentTurn<AgentToolSet>;
+    await seedBranch(hostId, [
+      userTurn("running-u1", "first question"),
+      assistantTurn("anchor-a1", [
+        assistantStep("anchor-s1", { text: "the answer" }),
+      ]),
+      running,
+    ]);
+
+    const { sessionId } = await client.session.createSideSession({
+      sessionId: hostId,
+    });
+
+    await expect(store.getSessionById(sessionId)).resolves.toMatchObject({
+      activeHeadId: "anchor-a1",
+    });
+  });
+
   test("starts clean when the host has no settled answer yet", async () => {
     const hostId = "host-empty";
     await store.saveSession({ id: hostId, metadata: {}, title: "empty" });
@@ -242,6 +319,18 @@ describe("a Side Session", () => {
     expect(asks).toContain("what is the side question");
     const hostTurns = await store.listTurnSummaries(hostId);
     expect(branch.length).toBeGreaterThan(hostTurns.length);
+
+    // The Title Extension names the Side Session after its first user turn, so
+    // tabs, the switcher, and a promoted session all show a real name.
+    await vi.waitFor(
+      async () => {
+        const { session } = await client.session.getSession({ sessionId });
+        if (session?.title === undefined || session.title === "") {
+          throw new Error("the side session has no title yet");
+        }
+      },
+      { interval: 50, timeout: 15_000 }
+    );
   });
 
   test("keeps several side sessions and orders them by last activity", async () => {
@@ -402,6 +491,42 @@ describe("a Side Session", () => {
     await expect(
       client.session.promoteSideSession({ sessionId: hostId })
     ).rejects.toMatchObject({ code: "SESSION_NOT_SIDE" });
+  });
+
+  test("refuses to start under a session that is not a host", async () => {
+    const hostId = "host-nested";
+    await store.saveSession({ id: hostId, metadata: {}, title: "host" });
+    const { sessionId: sideId } = await client.session.createSideSession({
+      sessionId: hostId,
+    });
+    await store.saveSession({
+      id: "subagent-host",
+      kind: "subagent",
+      metadata: {},
+      parentSessionId: hostId,
+      parentToolCallId: "call-host",
+      title: "child",
+    });
+
+    await expect(
+      client.session.createSideSession({ sessionId: sideId })
+    ).rejects.toMatchObject({ code: "SESSION_NOT_RUNNABLE" });
+    await expect(
+      client.session.createSideSession({ sessionId: "subagent-host" })
+    ).rejects.toMatchObject({ code: "SESSION_NOT_RUNNABLE" });
+  });
+
+  test("refuses to start under a host that is gone", async () => {
+    const hostId = "host-gone";
+    await store.saveSession({ id: hostId, metadata: {}, title: "host" });
+    await client.session.deleteSession({ sessionId: hostId });
+
+    await expect(
+      client.session.createSideSession({ sessionId: hostId })
+    ).rejects.toMatchObject({ code: "SESSION_NOT_FOUND" });
+    await expect(
+      client.session.createSideSession({ sessionId: "never-existed" })
+    ).rejects.toMatchObject({ code: "SESSION_NOT_FOUND" });
   });
 
   test("can be promoted while it is running", async () => {

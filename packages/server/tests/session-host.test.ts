@@ -556,6 +556,23 @@ describe("session host", () => {
             "s-send-race"
       );
     });
+    test("removes the new side session when its first prompt cannot be queued", async () => {
+      const { host, runnerMocks } = createDeps();
+      runnerMocks.enqueue.mockRejectedValueOnce(
+        new Error("the queue is closed")
+      );
+
+      await expect(
+        host.createSideSession({
+          hostSessionId: "host-1",
+          prompt: { model: MODEL_REF, text: "a side question" },
+        })
+      ).rejects.toThrow("the queue is closed");
+
+      // The request asked for a row and a prompt as one thing, so a refused
+      // prompt must not leave an empty Side Session behind.
+      expect(runnerMocks.delete).toHaveBeenCalledWith("side-1");
+    });
   });
 
   describe("sandbox lifecycle and deleted guards", () => {
