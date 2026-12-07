@@ -325,6 +325,16 @@ function toApiError(error: unknown): never {
           },
         });
       }
+      case "SESSION_NOT_SIDE": {
+        const kind = error.data?.kind;
+        throw new ApiError("SESSION_NOT_SIDE", {
+          data: {
+            sessionId: error.data?.sessionId ?? "",
+            kind:
+              kind === "subagent" || kind === "side" ? kind : ("main" as const),
+          },
+        });
+      }
       case "TURN_NOT_FOUND": {
         throw new ApiError("TURN_NOT_FOUND", {
           data: {

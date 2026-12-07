@@ -297,10 +297,14 @@ describe("a Side Session", () => {
     await client.session.stopSession({ sessionId: hostId });
 
     // The side session keeps its run marker and its queued work.
-    await expect(store.getSessionById(sideId)).resolves.toMatchObject({
-      activeStreamId: "side-run-1",
+    const { session: side } = await client.session.getSession({
+      sessionId: sideId,
     });
-    await expect(store.listInboxItems(sideId)).resolves.toHaveLength(1);
+    expect(side?.activeStreamId).toBe("side-run-1");
+    const { items } = await client.session.listInboxItems({
+      sessionId: sideId,
+    });
+    expect(items).toHaveLength(1);
   });
 
   test("blocks a host delete while it runs", async () => {
@@ -320,9 +324,10 @@ describe("a Side Session", () => {
       client.session.deleteSession({ sessionId: hostId })
     ).rejects.toMatchObject({ code: "SESSION_BUSY" });
 
-    await expect(store.getSessionById(hostId)).resolves.toMatchObject({
-      deletedAt: null,
+    const { sessions } = await client.session.listSessions({
+      direction: "desc",
     });
+    expect(sessions.map((session) => session.id)).toContain(hostId);
   });
 
   test("goes with its host when both are idle, and releases both Sandboxes", async () => {
@@ -388,6 +393,15 @@ describe("a Side Session", () => {
     await client.session.deleteSession({ sessionId: hostId });
     const branchAfter = await store.getBranchTurns(sideId);
     expect(branchAfter.map((turn) => turn.id)).toStrictEqual(before);
+  });
+
+  test("refuses to promote a session that is not one", async () => {
+    const hostId = "host-not-side";
+    await createSettledHost(hostId);
+
+    await expect(
+      client.session.promoteSideSession({ sessionId: hostId })
+    ).rejects.toMatchObject({ code: "SESSION_NOT_SIDE" });
   });
 
   test("can be promoted while it is running", async () => {

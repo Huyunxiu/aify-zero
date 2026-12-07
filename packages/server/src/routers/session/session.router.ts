@@ -217,7 +217,7 @@ export function createSessionRouter(runtime: ServerRuntime) {
     .route({ method: "POST", path: "/sessions/{sessionId}/promote" })
     .errors({
       SESSION_NOT_FOUND: ErrorMap.SESSION_NOT_FOUND,
-      SESSION_NOT_RUNNABLE: ErrorMap.SESSION_NOT_RUNNABLE,
+      SESSION_NOT_SIDE: ErrorMap.SESSION_NOT_SIDE,
     })
     .input(sideSessionHostSchema)
     .handler(async ({ input }) => {

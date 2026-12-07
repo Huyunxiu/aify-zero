@@ -29,6 +29,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@workspace/ui/components/alert-dialog";
+import type { TFunction } from "i18next";
 import {
   ArrowUpRightIcon,
   ChevronsUpDownIcon,
@@ -51,6 +52,7 @@ import { useSideAddress } from "../../hooks/use-side-address";
 import { client, queryClient } from "../../lib/orpc";
 import { sessionTranscriptQueryKey } from "../../lib/session-orpc-transport";
 import { Conversation } from "../conversation";
+import type { FileOpenTarget } from "../markdown-link";
 import { SessionStatus } from "../session-status";
 import { TitleBar } from "../title-bar";
 
@@ -76,6 +78,10 @@ export type SideSessionViewProps = {
   readonly acceptsImage: boolean;
   readonly bot?: BotSummary | null;
   readonly botId: string;
+  /** Opens a file the record links to, in this panel. */
+  readonly onOpenFile: (target: FileOpenTarget) => void;
+  /** Opens the background activity view of this panel. */
+  readonly onOpenActivity: () => void;
   /** What the tab is called now; absent until a list or a creation names it. */
   readonly tabTitle?: string;
   /** Reports a title the host's list learned, so the tab can show it too. */
@@ -86,6 +92,15 @@ export type SideSessionViewProps = {
 
 const sideSessionsQueryKey = (hostSessionId: string) =>
   ["listSideSessions", hostSessionId] as const;
+
+/** What the switcher calls one Side Session, and the chooser when there is none. */
+function sideLabel(side: SideSessionRow | undefined, t: TFunction): string {
+  if (side === undefined) {
+    return t("sideSession.chooser.title");
+  }
+
+  return side.title.trim() ? side.title : t("sideSession.untitled");
+}
 
 export function SideSessionView({
   acceptsImage,
@@ -98,6 +113,8 @@ export function SideSessionView({
   hostModelEffort,
   hostSessionId,
   onCloseTab,
+  onOpenActivity,
+  onOpenFile,
   onTitle,
   sideSessionId,
   tabTitle,
@@ -113,6 +130,16 @@ export function SideSessionView({
     queryKey: sideSessionsQueryKey(hostSessionId),
     queryFn: async () =>
       await client.session.listSideSessions({ sessionId: hostSessionId }),
+    // The switcher states what each Side Session is doing now. A run that
+    // starts or waits for review is not a title event, so the list asks again
+    // while something is live, and stops as soon as every row is at rest.
+    refetchInterval: (query) =>
+      active &&
+      (query.state.data?.sessions ?? []).some(
+        (side) => side.status === "running" || side.status === "wait_review"
+      )
+        ? 5000
+        : false,
   });
 
   const sides: SideSessionRow[] = listQuery.data?.sessions ?? [];
@@ -195,11 +222,11 @@ export function SideSessionView({
       // its place, and an empty list returns to the chooser.
       const next = sides.find((side) => side.id !== sessionId);
       setConfirmingDelete(false);
+      // The deleted session's tab must go before another is selected, or it
+      // stays mounted on a row that no longer exists.
+      onCloseTab();
       if (next) {
         sideAddress.select(next.id);
-      } else {
-        sideAddress.clear();
-        onCloseTab();
       }
     },
     onError: (error: unknown) => {
@@ -226,13 +253,7 @@ export function SideSessionView({
         }
       >
         <ChevronsUpDownIcon className="size-3.5 shrink-0" />
-        <span className="truncate">
-          {current?.title.trim()
-            ? current.title
-            : current?.id === undefined
-              ? t("sideSession.chooser.title")
-              : t("sideSession.untitled")}
-        </span>
+        <span className="truncate">{sideLabel(current, t)}</span>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-80">
         {sides.length === 0 ? (
@@ -247,7 +268,7 @@ export function SideSessionView({
             >
               <SessionStatus status={side.status} />
               <span className="min-w-0 flex-1 truncate">
-                {side.title.trim() ? side.title : t("sideSession.untitled")}
+                {sideLabel(side, t)}
               </span>
             </DropdownMenuItem>
           ))
@@ -330,6 +351,7 @@ export function SideSessionView({
           acceptsImage={acceptsImage}
           bot={bot}
           botId={botId}
+          btwBlocked="nested"
           commands={[]}
           contextWindow={contextWindow}
           covered={hostCovered || !active}
@@ -342,6 +364,8 @@ export function SideSessionView({
           mode="side"
           model={hostModel}
           modelEffort={hostModelEffort}
+          onOpenActivity={onOpenActivity}
+          onOpenFile={onOpenFile}
           onSettled={() => {
             void refreshList();
           }}

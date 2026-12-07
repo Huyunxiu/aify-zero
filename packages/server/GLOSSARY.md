@@ -65,8 +65,13 @@ One row in the list: a title, its owning Bot, an optional attached project, turn
 the last activity; it is also where a run executes.
 _Avoid_: 对话, 线程, chat, thread
 
+**Host Session (宿主会话)**:
+The top-level session that owns a Side Session. The Side Session reads its settled turns and
+follows its Bot, project, and Approval Policy. It is not the server module that owns a run.
+_Avoid_: 主会话, 父会话, parent session
+
 **Side Session (侧边会话)**:
-A full session that one top-level session owns, started to work on a side question beside it. It
+A full session that one Host Session owns, started to work on a side question beside it. It
 has its own inbox, run, Sandbox, and transcript, and it reads the host's settled history through a
 fork pointer. It stays out of the session list and appears only in the host's Session Panel until a
 person promotes it.

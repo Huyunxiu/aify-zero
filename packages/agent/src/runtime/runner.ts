@@ -50,6 +50,7 @@ import { hasVisibleText } from "../outbox/text";
 import type { OutboxRecorder } from "../outbox/types";
 import { SessionEventRegistry } from "../session-events";
 import type { RunHandle } from "../session-events";
+import { isDirectlyRunnableKind } from "../storage";
 import type {
   SessionEndStatus,
   TurnRecord,
@@ -364,7 +365,7 @@ export class AgentRunner {
     for (const session of await this.#store.listSessionsHoldingAnAnswer()) {
       // A Side Session holds its own approvals, so boot recovers it exactly like
       // a `main` one. Only a Subagent is advanced by its supervising call.
-      if (session.kind === "subagent") {
+      if (!isDirectlyRunnableKind(session.kind)) {
         continue;
       }
 
@@ -1210,17 +1211,13 @@ export class AgentRunner {
       throw new AgentRunnerError("SESSION_NOT_FOUND", { sessionId });
     }
 
-    if (session.kind === "subagent") {
-      throw new AgentRunnerError("SESSION_NOT_RUNNABLE", {
+    // Only a Side Session has a host to leave. A `main` row is already what the
+    // caller asked for, and a `subagent` row never becomes one.
+    if (session.kind !== "side") {
+      throw new AgentRunnerError("SESSION_NOT_SIDE", {
         sessionId,
         kind: session.kind,
       });
-    }
-
-    // A promotion that already happened is the state the caller asked for, and a
-    // second click must not fail.
-    if (session.kind === "main") {
-      return { sessionId };
     }
 
     const promoted = await this.#store.promoteSession(sessionId);
@@ -1495,9 +1492,8 @@ export class AgentRunner {
     if (!session) {
       throw new AgentRunnerError("SESSION_NOT_FOUND", { sessionId });
     }
-    if (session.kind === "subagent") {
-      // Subagent runs are started by their supervising tool calls, not the inbox.
-      // A Side Session runs from its own inbox like a `main` one (ADR 0058).
+    if (!isDirectlyRunnableKind(session.kind)) {
+      // A Subagent run is started by the call that supervises it, not the inbox.
       throw new AgentRunnerError("SESSION_NOT_RUNNABLE", {
         sessionId,
         kind: session.kind,
@@ -1804,7 +1800,7 @@ export class AgentRunner {
     }
 
     const session = await this.#store.getSessionById(sessionId);
-    if (!session || session.kind === "subagent") {
+    if (!session || !isDirectlyRunnableKind(session.kind)) {
       return false;
     }
     if (session.status === "wait_review") {

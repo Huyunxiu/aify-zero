@@ -137,6 +137,14 @@ export const ErrorMap = {
       kind: z.enum(["main", "subagent", "side"]),
     }),
   },
+  SESSION_NOT_SIDE: {
+    status: 409,
+    message: "This chat is not a side session.",
+    data: z.object({
+      sessionId: z.string(),
+      kind: z.enum(["main", "subagent", "side"]),
+    }),
+  },
   NOTHING_TO_COMPACT: {
     status: 400,
     message: "There is not enough history to compact yet.",

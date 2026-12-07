@@ -749,7 +749,11 @@
     },
     "command": {
       "description": "开始一个侧边会话",
-      "empty": "在 /btw 后面写下侧边问题。"
+      "empty": "在 /btw 后面写下侧边问题。",
+      "blocked": {
+        "nested": "侧边会话里不能再开侧边会话。",
+        "noHost": "先发一条消息；还没有可以挂靠的会话。"
+      }
     },
     "delete": "删除",
     "deleteDescription": "这个侧边会话及其记录会从切换列表里移除。",

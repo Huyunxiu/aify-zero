@@ -36,6 +36,7 @@
   "FORK_WOULD_CUT_PENDING_WORK": "这个回合会切断一个后台单元，它的报告还没到。",
   "INBOX_ITEM_NOT_FOUND": "这条待办项已经被领取或移除。",
   "SESSION_NOT_RUNNABLE": "该会话不由运行器推进，不能从收件箱起跑。",
+  "SESSION_NOT_SIDE": "该会话不是侧边会话。",
   "SESSION_BUSY": "会话正在运行或等待审批，请等当前回合结束后再压缩。",
   "NOTHING_TO_COMPACT": "当前没有足够的历史可以压缩。",
   "COMPACTION_FAILED": "上下文压缩失败，历史未发生变化。",

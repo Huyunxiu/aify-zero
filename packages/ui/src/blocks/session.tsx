@@ -46,10 +46,11 @@ export type SessionProps = React.ComponentProps<"div"> & {
   /** Pre-selected Bot for an unsaved session; existing session row always wins. */
   initialBotId?: string;
   /**
-   * 新建会话时预选的项目。
+   * The project pre-selected for a new session.
    *
-   * 只作为初始值。会话行一旦存在，行上的项目就是唯一事实源；首次落库后
-   * 不能再改，否则后续回合会跑到别的目录。
+   * It is only an initial value. Once the row exists, the row's project is the
+   * only truth: it cannot change after the first save, or later turns would run
+   * in another directory.
    */
   initialProjectId?: string;
   /**
@@ -125,8 +126,9 @@ export function Session({
     queryFn: () => client.project.list(),
   });
 
-  // 会话标题：顶层会话是生成标题，子会话是 `task` 调用交给它的任务简述。
-  // 侧边栏收起后，标题栏是唯一还能看到它的地方。
+  // The title: a top-level session has a generated one, and a subagent has the
+  // brief its `task` call handed it. With the sidebar collapsed, the title bar
+  // is the only place the title stays visible.
   const sessionTitle = loadedSession?.title;
 
   const forkSessionMutation = useMutation({
@@ -183,7 +185,8 @@ export function Session({
     [config.model, models]
   );
 
-  // 面板默认收起：它是辅助视图，不该一直挤占会话宽度。
+  // The panel starts collapsed: it is an auxiliary view, and it must not take
+  // width from the conversation all the time.
   const [panelOpen, setPanelOpen] = React.useState(false);
 
   const [activityRequest, setActivityRequest] = React.useState<number>();
@@ -194,13 +197,14 @@ export function Session({
     setPanelOpen(true);
   }, []);
 
-  // 聊天里文件链接要打开的目标；每点一次换一个新对象，重复点同一个也会重放。
+  // The target a file link in the chat opens. Every click makes a new object, so
+  // clicking the same file again replays the request too.
   const [fileOpenRequest, setFileOpenRequest] =
     React.useState<FileOpenTarget>();
   const panelRef = usePanelRef();
 
-  // 文件链接：展开面板，再把请求交给面板。会话还没有 id 时面板不存在，
-  // 链接点不动就好。
+  // A file link expands the panel and hands the request to it. A session with no
+  // id has no panel, so the link does nothing.
   const openFileInPanel = React.useCallback(
     (target: FileOpenTarget) => {
       if (!sessionId) {
@@ -395,13 +399,6 @@ export function Session({
     </>
   );
 
-  // A saved session is drawn only once its row is read: the redirect below
-  // depends on that row, and a Side Session must not open a stream under its own
-  // address before it leaves for the host. A draft has no row to wait for.
-  if (sessionId && !getSessionQuery.isSuccess) {
-    return null;
-  }
-
   // The session list screen shows a draft, and its row does not exist yet. The
   // effects below read a row that only a saved session has.
   if (sessionId && isSideUnderHost) {
@@ -430,7 +427,9 @@ export function Session({
             model={config.model}
             modelEffort={config.modelEffort}
             namedSubagentSessionId={namedSubagentSessionId}
-            {...(sessionId === undefined ? {} : { onBtw: handleBtw })}
+            {...(sessionId === undefined
+              ? { btwBlocked: "no-host" as const }
+              : { onBtw: handleBtw })}
             onFirstSend={() => {
               void queryClient.invalidateQueries({
                 queryKey: ["list_sessions"],

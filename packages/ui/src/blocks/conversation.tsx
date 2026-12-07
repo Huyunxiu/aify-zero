@@ -154,6 +154,8 @@ export type ConversationProps = {
   }) => void;
   /** Starts a Side Session with this prompt. Left out where `/btw` is not allowed. */
   onBtw?: (prompt: { files: ComposerQuestion["files"]; text: string }) => Promise<void>;
+  /** Why `/btw` is not available here, when it is not. */
+  btwBlocked?: "nested" | "no-host";
   /** Opens a file the record links to. */
   onOpenFile?: (target: FileOpenTarget) => void;
   /** Opens the background activity view of the page. */
@@ -173,6 +175,7 @@ export function Conversation({
   approvalPolicy,
   bot,
   botId,
+  btwBlocked,
   commands = [],
   composerTools,
   contextWindow,
@@ -465,7 +468,7 @@ export function Conversation({
 
   const promptCommands: AgentCommand[] = [
     {
-      description: t("compaction.commandDescription"),
+      description: t("compaction.command.description"),
       id: "compact",
       name: "compact",
       type: "command",
@@ -546,7 +549,24 @@ export function Conversation({
 
     // `/btw` starts a Side Session and sends the rest as its first prompt. The
     // prompt may come from the command menu or from raw leading text.
-    const btwText = onBtw === undefined ? undefined : parseBtwPrompt(question.text);
+    const btwText = parseBtwPrompt(question.text);
+    if (btwText !== undefined && onBtw === undefined) {
+      // A Side Session is already one level beside a real session, and a draft
+      // has no session to sit beside. The command is not available here, and
+      // sending it as text would only give the model an instruction nobody
+      // wrote.
+      toastManager.add({
+        description: t(
+          btwBlocked === "no-host"
+            ? "sideSession.command.blocked.noHost"
+            : "sideSession.command.blocked.nested"
+        ),
+        title: t("sideSession.failed"),
+        type: "error",
+      });
+      return;
+    }
+
     if (btwText !== undefined && onBtw !== undefined) {
       if (btwText.length === 0 && question.files.length === 0) {
         toastManager.add({

@@ -383,6 +383,12 @@ function TabContent({
               }
               dispatch({ id: tab.id, type: "close" });
             }}
+            onOpenActivity={() => {
+              dispatch({ id: nextId(), type: "showView", view: "activity" });
+            }}
+            onOpenFile={(target) => {
+              dispatch({ id: nextId(), request: target, type: "openFile" });
+            }}
             onTitle={(title) => {
               dispatch({
                 id: tab.id,

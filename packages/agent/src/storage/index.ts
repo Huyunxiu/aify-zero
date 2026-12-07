@@ -51,6 +51,7 @@ export type {
   TurnTableRow,
   TurnWrite,
 } from "./types";
+export { isDirectlyRunnableKind } from "./types";
 export { compactDetail } from "./turn-record";
 export type { RecordedStep } from "./turn-record";
 export type { TurnDetail } from "./turn-record";

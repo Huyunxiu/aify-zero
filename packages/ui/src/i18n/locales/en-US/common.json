@@ -749,7 +749,11 @@
     },
     "command": {
       "description": "Start a side session",
-      "empty": "Write a side question after /btw."
+      "empty": "Write a side question after /btw.",
+      "blocked": {
+        "nested": "A side session cannot start another side session.",
+        "noHost": "Send a message first; there is no session for a side session yet."
+      }
     },
     "delete": "Delete",
     "deleteDescription": "This side session and its history leave the switcher.",

@@ -35,6 +35,16 @@ export type {
  */
 export type SessionKind = "main" | "subagent" | "side";
 
+/**
+ * Whether a run of this kind starts from the session's own inbox.
+ *
+ * A `main` and a `side` session both run from their own inbox. A `subagent` run
+ * is started by the call that supervises it, so the inbox never starts one.
+ * One predicate, so the runner gates cannot disagree about a new kind.
+ */
+export const isDirectlyRunnableKind = (kind: SessionKind): boolean =>
+  kind !== "subagent";
+
 export type SessionEndStatus = Exclude<SessionStatus, "running">;
 
 /**
