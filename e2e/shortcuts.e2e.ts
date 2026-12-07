@@ -149,7 +149,7 @@ test("Shortcuts start a Session, open Settings, and follow the recorded binding"
   }
 });
 
-test("A cleared Shortcut frees its keys, and a reset that would take them is refused", async ({
+test("A cleared Shortcut frees its keys, a reset that would take them is refused, and Reset all clears the refusal", async ({
   page,
 }) => {
   let stack: Stack | undefined;
@@ -195,6 +195,15 @@ test("A cleared Shortcut frees its keys, and a reset that would take them is ref
       })
     ).toBeVisible();
     await expect(settings.getByText("Not set", { exact: true })).toBeVisible();
+
+    await settings.getByRole("button", { name: "Reset all" }).click();
+    await expect(settings.getByText("Ctrl N", { exact: true })).toBeVisible();
+    await expect(settings.getByText("Not set", { exact: true })).toHaveCount(0);
+    await expect(
+      settings.getByText("This key combination is used by New Session.", {
+        exact: true,
+      })
+    ).toHaveCount(0);
   } catch (error) {
     failed = true;
     throw error;

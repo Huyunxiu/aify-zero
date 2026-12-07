@@ -25,7 +25,7 @@ import { useTranslation } from "react-i18next";
 import { detectShortcutPlatform } from "./platform";
 import { useGlobalShortcuts } from "./use-global-shortcuts";
 
-/** One refused keystroke, shown under the Shortcut it was recorded for. */
+/** One refused Shortcut change, shown under the Shortcut it applies to. */
 export type ShortcutRefusal = {
   readonly conflictId?: ShortcutId;
   readonly id: ShortcutId;
@@ -116,6 +116,7 @@ export function ShortcutProvider({
       });
     },
     onSuccess: (saved) => {
+      setRefusal(null);
       queryClient.setQueryData(["settings"], saved);
     },
   });
