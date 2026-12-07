@@ -9,6 +9,7 @@ import {
   resetShortcut,
   resolveShortcut,
   resolveShortcuts,
+  SHORTCUT_IDS,
   shortcutIdForEvent,
   shortcutOverridesSchema,
   shortcutsConflict,
@@ -352,6 +353,43 @@ describe("Conflicts", () => {
       findResolvedConflict({ "new-session": binding("KeyJ", ["mod"]) })
     ).toBeNull();
   });
+
+  test("A conflict after a reset always involves the reset Shortcut", () => {
+    const values = [
+      undefined,
+      null,
+      binding("KeyK", ["alt"]),
+      binding("Comma", ["mod"]),
+    ] as const;
+    let conflicts = 0;
+    let withoutTheReset = 0;
+
+    for (const resetId of SHORTCUT_IDS) {
+      for (const newSession of values) {
+        for (const openSettings of values) {
+          const overrides: ShortcutOverrides = {};
+          if (newSession !== undefined) {
+            overrides["new-session"] = newSession;
+          }
+          if (openSettings !== undefined) {
+            overrides["open-settings"] = openSettings;
+          }
+          const conflict = findResolvedConflict(
+            resetShortcut(resetId, overrides)
+          );
+          if (conflict !== null) {
+            conflicts += 1;
+            if (conflict.first !== resetId && conflict.second !== resetId) {
+              withoutTheReset += 1;
+            }
+          }
+        }
+      }
+    }
+
+    expect(conflicts).toBeGreaterThan(0);
+    expect(withoutTheReset).toBe(0);
+  });
 });
 
 describe("Registry", () => {
@@ -423,7 +461,7 @@ describe("Normalization", () => {
     });
   });
 
-  test("A customization keeps its keys when the other Shortcut is customized to a different key", () => {
+  test("A customization keeps the keys the other Shortcut moved off", () => {
     expect(
       normalizeShortcutOverrides({
         "new-session": binding("Comma", ["mod"]),
