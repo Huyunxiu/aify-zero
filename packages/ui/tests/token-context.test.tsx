@@ -171,6 +171,28 @@ describe("the Composer context Popover body", () => {
     ).toStrictEqual([]);
   });
 
+  test("reads the breakdown only when the caller holds none", () => {
+    const renderBody = (held: ContextBreakdown | undefined) => () =>
+      renderToStaticMarkup(
+        <ContextBreakdownBody
+          breakdown={held}
+          maxTokens={100_000}
+          metrics={metrics()}
+          revisionKey=""
+          sessionId="session-1"
+          usedTokens={12_000}
+        />
+      );
+
+    const held: ContextBreakdown | undefined = breakdown;
+    const none: ContextBreakdown | undefined = undefined;
+
+    expect(renderBody(held)).not.toThrow();
+    // A caller that holds no breakdown makes the body read the session, which
+    // needs a QueryClient: no client here, so it must throw.
+    expect(renderBody(none)).toThrow(/No QueryClient/u);
+  });
+
   test("draws the gauge trigger of a caller that holds the breakdown", () => {
     const html = renderToStaticMarkup(
       <ContextOccupancy

@@ -255,6 +255,7 @@ export type ContextOccupancyProps = Omit<
  * pointer cannot dismiss it by accident.
  */
 export const ContextOccupancy = ({
+  breakdown,
   revisionKey = "",
   sessionId,
   ...props
@@ -293,6 +294,7 @@ export const ContextOccupancy = ({
         </PopoverTitle>
         <ContextBreakdownBody
           {...props}
+          breakdown={breakdown}
           revisionKey={revisionKey}
           sessionId={sessionId}
         />
@@ -315,8 +317,14 @@ export const ContextBreakdownBody = ({
   sessionId,
   ...panel
 }: Omit<ContextOccupancyPanelProps, "breakdown"> & {
-  /** A breakdown the caller holds; absent reads it from the session. */
-  breakdown?: ContextBreakdown;
+  /**
+   * A breakdown the caller holds, or `undefined` to read it from the session.
+   *
+   * The prop is required on purpose: a caller that forgets to hand its held
+   * value down would then read the session instead, and nothing on screen
+   * would say so.
+   */
+  breakdown: ContextBreakdown | undefined;
   sessionId?: string;
   revisionKey: string;
 }) => {
