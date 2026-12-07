@@ -360,6 +360,7 @@ describe("Conflicts", () => {
       null,
       binding("KeyK", ["alt"]),
       binding("Comma", ["mod"]),
+      binding("Comma", ["mod", "alt"]),
     ] as const;
     let conflicts = 0;
     let withoutTheReset = 0;
@@ -452,11 +453,11 @@ describe("Normalization", () => {
   test("A cleared Shortcut frees its keys for another Shortcut", () => {
     expect(
       normalizeShortcutOverrides({
-        "new-session": binding("Comma", ["mod"]),
+        "new-session": binding("Comma", ["mod", "alt"]),
         "open-settings": null,
       })
     ).toStrictEqual({
-      "new-session": binding("Comma", ["mod"]),
+      "new-session": binding("Comma", ["mod", "alt"]),
       "open-settings": null,
     });
   });
@@ -464,11 +465,11 @@ describe("Normalization", () => {
   test("A customization keeps the keys the other Shortcut moved off", () => {
     expect(
       normalizeShortcutOverrides({
-        "new-session": binding("Comma", ["mod"]),
+        "new-session": binding("Comma", ["mod", "alt"]),
         "open-settings": binding("KeyK", ["alt"]),
       })
     ).toStrictEqual({
-      "new-session": binding("Comma", ["mod"]),
+      "new-session": binding("Comma", ["mod", "alt"]),
       "open-settings": binding("KeyK", ["alt"]),
     });
   });

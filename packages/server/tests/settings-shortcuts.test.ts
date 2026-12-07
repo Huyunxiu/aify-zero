@@ -133,7 +133,7 @@ describe("settings Shortcuts", () => {
     await settings.updateUserSettings(
       updateUserSettingsSchema.parse({
         shortcuts: {
-          "new-session": { key: "Comma", modifiers: ["mod"] },
+          "new-session": { key: "Comma", modifiers: ["mod", "alt"] },
           "open-settings": null,
         },
       })
@@ -141,7 +141,7 @@ describe("settings Shortcuts", () => {
 
     const stored = await settings.getUserSettings();
     expect(stored.shortcuts).toStrictEqual({
-      "new-session": { key: "Comma", modifiers: ["mod"] },
+      "new-session": { key: "Comma", modifiers: ["mod", "alt"] },
       "open-settings": null,
     });
   });
@@ -154,8 +154,8 @@ describe("settings Shortcuts", () => {
       content: {
         ...USER_SETTINGS_DEFAULTS,
         shortcuts: {
-          "new-session": { key: "Comma", modifiers: ["mod"] },
-          "open-settings": { key: "Comma", modifiers: ["mod"] },
+          "new-session": { key: "Comma", modifiers: ["mod", "alt"] },
+          "open-settings": { key: "Comma", modifiers: ["mod", "alt"] },
         },
       },
     });
