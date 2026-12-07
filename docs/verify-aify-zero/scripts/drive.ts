@@ -283,6 +283,9 @@ const QUEUED_SENTENCE = "Now report the second line.";
 /** The child's answer to the queued sentence, in its second run. */
 const CONTINUATION_ANSWER = "The second line says: second line.";
 
+/** The script's answer to a completion notice; one turn per settlement. */
+const WAKE_ANSWER = "Noted.";
+
 /** The marker of a completion notice (`subagentNotice.marker`). */
 const NOTICE_MARKER = "Subagent finished";
 
@@ -628,10 +631,26 @@ const driveSubagentContinuation = async (
   }
   record(`the continuation kept the child's own ${tools.length} tools`);
 
-  // The two settlements each reach the parent as a notice.
+  // Each settlement reaches the parent as one notice, and each notice opens a
+  // turn. A pass that stopped at "two notices" would miss a wake that never ran.
   await expect(page.getByRole("note", { name: NOTICE_MARKER })).toHaveCount(2, {
     timeout: 60_000,
   });
+  const replies = await waitFor(async () => {
+    const turns = await turnsOf(state, parentId);
+    const answered = assistantStepsOf(turns).filter(
+      (step) =>
+        step.content
+          .filter((part) => part.type === "text")
+          .map((part) => part.text ?? "")
+          .join("") === WAKE_ANSWER
+    );
+
+    return answered.length >= 2 ? answered : undefined;
+  }, "the parent's answer to each settlement");
+  record(
+    `the parent answered ${replies.length} settlements with ${WAKE_ANSWER}`
+  );
   await screenshot(context, "06-continuation-settled");
 };
 

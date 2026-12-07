@@ -88,6 +88,7 @@ vp exec tsx docs/verify-aify-zero/scripts/drive.ts --feature subagent-continuati
   带着 `You are the exploration subagent.`。
 - `continuation tools: <名字>` 与 `the continuation kept the child's own <n> tools` —— 声明的
   工具表就是第一轮那张：有 `read-file`，也没有 `FORBIDDEN_SUBAGENT_TOOLS` 挡住的那几个。
+- `the parent answered 2 settlements with Noted.` —— 每条通知各开了一轮。
 
 - `the continuation used the parent's latest model (fake-deep)` 与
   `the child kept its frozen edit policy while the session moved to readonly` —— 第二轮的两个

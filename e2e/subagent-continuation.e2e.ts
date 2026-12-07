@@ -32,6 +32,9 @@ const SECOND_ANSWER = "Answered on the second model.";
 /** The sentence that waits for the child's next run. */
 const QUEUED_SENTENCE = "Now report the second line.";
 
+/** The script's answer to a completion notice; one turn per settlement. */
+const WAKE_ANSWER = "Noted.";
+
 /** The marker of a completion notice (`subagentNotice.marker`); the UI reads en-US. */
 const NOTICE_MARKER = "Subagent finished";
 
@@ -251,6 +254,7 @@ test("a queued continuation runs on the parent's latest model and the child's ow
     // The child settles twice, so the parent reads two notices and answers each.
     const notices = page.getByRole("note", { name: NOTICE_MARKER });
     await expect(notices).toHaveCount(2, { timeout: 30_000 });
+    await expect(page.getByText(WAKE_ANSWER, { exact: true })).toHaveCount(2);
   } catch (error) {
     failed = true;
     throw error;

@@ -96,6 +96,7 @@ starts with `+<seconds>s`, so the log reads as a timeline. It names each fact:
 - `continuation tools: <names>` and `the continuation kept the child's own <n> tools` — the
   declared tool list is the first run's list, it holds `read-file`, and it holds none of the
   tools `FORBIDDEN_SUBAGENT_TOOLS` bars a child from calling.
+- `the parent answered 2 settlements with Noted.` — each notice opened a turn of its own.
 
 - `the continuation used the parent's latest model (fake-deep)` and
   `the child kept its frozen edit policy while the session moved to readonly` — the two
