@@ -567,9 +567,12 @@ function parseShortcutBinding(raw: unknown): ShortcutBinding | null {
 /**
  * Turn stored data into overrides this build can act on.
  *
- * Unknown Shortcut ids, malformed entries, and entries that would collide with
- * a kept binding are dropped. A dropped override follows the default, so a bad
- * record never breaks settings and never leaves two Shortcuts on one key.
+ * Unknown Shortcut ids, malformed entries, and entries that would press the
+ * keys of another Shortcut are dropped. A dropped override follows the default,
+ * so a bad record never breaks settings and never leaves two Shortcuts on one
+ * key. A cleared Shortcut holds no keys, so another Shortcut can take them. A
+ * default wins against a customization. Between two customizations, the earlier
+ * Shortcut in `SHORTCUT_IDS` keeps the keys.
  */
 export function normalizeShortcutOverrides(input?: unknown): ShortcutOverrides {
   if (!isRecord(input)) {
@@ -598,17 +601,17 @@ export function normalizeShortcutOverrides(input?: unknown): ShortcutOverrides {
     valid[id] = binding;
   }
 
-  const kept: ShortcutOverrides = {};
-  for (const id of SHORTCUT_IDS) {
-    if (!Object.hasOwn(valid, id)) {
-      continue;
+  let kept: ShortcutOverrides = valid;
+  for (;;) {
+    const conflict = findResolvedConflict(kept);
+    if (conflict === null) {
+      return kept;
     }
-    if (findResolvedConflict({ ...kept, [id]: valid[id] })) {
-      continue;
-    }
-    kept[id] = valid[id];
+    kept = resetShortcut(
+      Object.hasOwn(kept, conflict.second) ? conflict.second : conflict.first,
+      kept
+    );
   }
-  return kept;
 }
 
 const PROBLEM_MESSAGES: Readonly<Record<ShortcutProblem, string>> = {

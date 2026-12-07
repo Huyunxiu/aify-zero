@@ -148,3 +148,41 @@ test("Shortcuts start a Session, open Settings, and follow the recorded binding"
     await stack?.stop({ keep: failed });
   }
 });
+
+test("A cleared Shortcut frees its keys for another Shortcut", async ({
+  page,
+}) => {
+  let stack: Stack | undefined;
+  let failed = false;
+
+  try {
+    stack = await startStack({ scenario: "slow-answer" });
+    await page.goto(stack.loginUrl);
+    await expect(page.getByText("No projects", { exact: true })).toBeVisible();
+
+    const settings = page.locator('[data-slot="dialog-content"]');
+    await page.getByRole("button", { name: "Settings" }).click();
+    await settings.getByRole("button", { name: "Shortcuts" }).click();
+
+    await settings
+      .getByRole("button", { name: "Clear Shortcut", exact: true })
+      .nth(1)
+      .click();
+    await expect(settings.getByText("Not set", { exact: true })).toBeVisible();
+
+    await settings
+      .getByRole("button", { name: "Record Shortcut" })
+      .first()
+      .click();
+    await page.keyboard.press("Control+,");
+    await expect(settings.getByText("Ctrl ,", { exact: true })).toBeVisible();
+
+    await page.reload();
+    await expect(settings.getByText("Ctrl ,", { exact: true })).toBeVisible();
+  } catch (error) {
+    failed = true;
+    throw error;
+  } finally {
+    await stack?.stop({ keep: failed });
+  }
+});

@@ -8,6 +8,8 @@ import {
   recordShortcut,
   resetShortcut,
   resolveShortcut,
+  SHORTCUT_IDS,
+  SHORTCUTS,
   shortcutIdForEvent,
   shortcutOverridesSchema,
   shortcutsConflict,
@@ -371,6 +373,48 @@ describe("Normalization", () => {
         "open-settings": binding("KeyJ", ["mod"]),
       })
     ).toStrictEqual({ "new-session": binding("KeyJ", ["mod"]) });
+  });
+
+  test("A cleared Shortcut frees its keys for another Shortcut", () => {
+    expect(
+      normalizeShortcutOverrides({
+        "new-session": binding("Comma", ["mod"]),
+        "open-settings": null,
+      })
+    ).toStrictEqual({
+      "new-session": binding("Comma", ["mod"]),
+      "open-settings": null,
+    });
+  });
+
+  test("A customization can take the default keys of a customized Shortcut", () => {
+    expect(
+      normalizeShortcutOverrides({
+        "new-session": binding("Comma", ["mod"]),
+        "open-settings": binding("KeyK", ["alt"]),
+      })
+    ).toStrictEqual({
+      "new-session": binding("Comma", ["mod"]),
+      "open-settings": binding("KeyK", ["alt"]),
+    });
+  });
+
+  test("A customization that presses another Shortcut's default keys falls back", () => {
+    expect(
+      normalizeShortcutOverrides({ "new-session": binding("Comma", ["mod"]) })
+    ).toStrictEqual({});
+  });
+
+  test("No two built-in bindings use the same keys", () => {
+    const defaults = SHORTCUT_IDS.map((id) => SHORTCUTS[id].defaultBinding);
+
+    expect(
+      defaults.some((defaultBinding, index) =>
+        defaults
+          .slice(index + 1)
+          .some((other) => shortcutsConflict(defaultBinding, other))
+      )
+    ).toBeFalsy();
   });
 
   test("A binding that presses the default keys is not stored", () => {
