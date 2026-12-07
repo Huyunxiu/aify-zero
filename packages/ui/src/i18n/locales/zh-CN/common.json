@@ -466,6 +466,13 @@
   "timerNotice": {
     "marker": "定时器到点"
   },
+  "noticeState": {
+    "aborted": "已中止",
+    "error": "出错",
+    "failed": "失败",
+    "killed": "已停止",
+    "timedOut": "已超时"
+  },
   "steering": {
     "marker": "引导消息"
   },

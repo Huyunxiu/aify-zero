@@ -8,8 +8,10 @@ completion notice, and the read-only view of the child record.
 - A surfaced `Subagent` card appears under the collapsed step chain while the child runs.
   Opening the chain turns it into a step row.
 - The parent turn can finish before the child does.
-- The child settlement writes an Inbox notice. The notice is a note block with the label
-  `Subagent finished`, the name, and the report. It has no buttons.
+- The child settlement writes an Inbox notice. A short notice is a note block with the
+  label `Subagent finished` and the report. The settlement head stays in the long form.
+  It has no buttons. A notice longer than one row is a button that opens the full text in
+  a dialog.
 - The idle parent wakes and answers from the notice, not from a second tool call.
 - The read-only child record opens at `/sessions/<id>?subagent=<child id>`. It is a tab panel
   beside the parent transcript, and it only reads. The tab takes the delegation's description
@@ -63,7 +65,8 @@ vp exec playwright test --config e2e/playwright.config.ts e2e/subagent-view.e2e.
 - The child answer streams slowly on purpose (1.5 s first chunk). A pass that checks the
   parent answer first can still be inside that window; that is the correct state, not a
   stall.
-- The notice block has no buttons. Do not look for a copy or regenerate control on it.
+- A short notice block has no buttons. Do not look for a copy or regenerate control on
+  it. A report that does not fit one row opens in a dialog.
 - The parent and the child ask the same fake provider with the same model. They differ only
   by the system prompt sentence `launched by a parent agent`; the automated case tells them
   apart by the request body.

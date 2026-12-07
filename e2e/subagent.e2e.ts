@@ -106,10 +106,12 @@ test("Subagent: the call returns while it works → the settlement wakes the par
     const notice = page.getByRole("note", { name: NOTICE_MARKER });
     await expect(notice).toBeVisible();
 
-    // 9. The notice carries the name and the report itself: the report comes
-    //    back with the notice, not from another tool call.
-    await expect(notice).toContainText("AGENT-1");
+    // 9. The notice carries the report itself: the report comes back with the
+    //    notice, not from another tool call. The settlement head stays out of
+    //    the short row.
     await expect(notice).toContainText(REPORT);
+    await expect(notice).not.toContainText("AGENT-1");
+    await expect(notice).not.toContainText("settled:");
 
     // 10. The notice has no action buttons: no copy, no regenerate, and no
     //     composer entry.

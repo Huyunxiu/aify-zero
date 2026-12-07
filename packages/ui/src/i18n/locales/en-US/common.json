@@ -466,6 +466,13 @@
   "timerNotice": {
     "marker": "Timer fired"
   },
+  "noticeState": {
+    "aborted": "Aborted",
+    "error": "Error",
+    "failed": "Failed",
+    "killed": "Killed",
+    "timedOut": "Timed out"
+  },
   "steering": {
     "marker": "Steering message"
   },

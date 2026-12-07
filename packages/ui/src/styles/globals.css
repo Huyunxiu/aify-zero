@@ -395,3 +395,11 @@
     opacity: 0.15;
   }
 }
+
+/* A keyboard open and a reader who asks for less motion get no dialog entrance.
+   Only the notice dialog sets this. The backdrop is in the portal, so the body
+   reaches it. */
+body[data-notice-instant] [data-slot="dialog-overlay"],
+body[data-notice-instant] [data-slot="dialog-content"] {
+  animation: none;
+}

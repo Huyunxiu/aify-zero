@@ -1,3 +1,4 @@
+import { DELEGATED_BOT_ROLE_PREFIX } from "@workspace/agent-client";
 import type { AgentTurn, ApprovalPolicy } from "@workspace/agent-client";
 import type { ModelEffort } from "@workspace/shared/constants";
 import type { ModelRef } from "@workspace/shared/model";
@@ -95,7 +96,7 @@ export function describeSubagentRole(input: {
   delegateBot?: { name: string } | undefined;
 }): string {
   if (input.delegateBot !== undefined) {
-    return `delegated Bot ${input.delegateBot.name}`;
+    return `${DELEGATED_BOT_ROLE_PREFIX}${input.delegateBot.name}`;
   }
 
   return input.subagentType ?? "subagent";

@@ -18,7 +18,7 @@ const COMPOSER_NAME = "What would you like to know?";
 
 const MESSAGE = "Remind me to check the build every morning";
 
-/** 通知块的标签（`timerNotice.marker`）；日程和跟进共用同一块。 */
+/** The notice label (`timerNotice.marker`); a schedule and a follow-up share it. */
 const NOTICE_MARKER = "Timer fired";
 
 /** 场景里模型写下的备注；它到点原样回到正文里。 */
@@ -121,12 +121,20 @@ test("Schedule: a daily rule fires → the notice wakes the idle session → the
       page.getByRole("button", { name: /^Worked for /u })
     ).toHaveCount(1);
 
-    // 6. 到点之后通知出现在会话里，正文说得出规则和下一次。
-    const notice = page.getByRole("note", { name: NOTICE_MARKER });
+    // 6. The notice appears when the schedule fires. It carries a time zone and
+    //    a next due time, so it is longer than one row: it is a button, and the
+    //    rule and the next due time are in the dialog.
+    const notice = page.getByRole("button", { name: NOTICE_MARKER });
     await expect(notice).toBeVisible({ timeout: NOTICE_TIMEOUT_MS });
-    await expect(notice).toContainText(NOTE);
-    await expect(notice).toContainText(`daily ${at}`);
-    await expect(notice).toContainText("Next:");
+    await notice.click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText(NOTE);
+    await expect(dialog).toContainText(`daily ${at}`);
+    await expect(dialog).toContainText("Next:");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(notice).toBeFocused();
 
     // 7. 那一行还在：日程推进了到期时刻，没有像跟进那样删掉。
     const response = await fetch(`${stack.apiUrl}/api/openapi/timer/state`, {

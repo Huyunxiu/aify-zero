@@ -10,6 +10,7 @@
 import {
   SUBAGENT_NOTICE,
   SUBAGENT_NOTICE_INBOX_KIND,
+  subagentNoticeHead,
 } from "@workspace/agent-client";
 
 import type { SubagentSettlement } from "../extensions/capabilities";
@@ -35,7 +36,11 @@ export function composeSubagentNotice(settlement: SubagentSettlement): string {
   // role or a specialist Bot answered, because the two are followed up the same
   // way but trusted differently.
   const role = describeSubagentRole(settlement);
-  const head = `subagent ${settlement.name} (${role}) settled: ${settlement.status}`;
+  const head = subagentNoticeHead({
+    name: settlement.name,
+    role,
+    status: settlement.status,
+  });
   const report = settlement.report.trim();
   const dropped = droppedLine(settlement.dropped);
 

@@ -74,9 +74,8 @@ Restart the fake provider and open a new session. Send the same message, then ki
 process in terminal 2 while the child still runs. Start it again.
 
 Right: within a few seconds the session wakes by itself, a `Subagent finished` block appears
-with the terminal state, and a turn answers it. This is the recovery path: the child's run
-was settled by the new process, and the notice carried the payload that let the session
-wake.
+with the report, and a turn answers it. This is the recovery path: the child's run was
+settled by the new process, and the notice carried the payload that let the session wake.
 
 ## Pass 2 — the prompt
 

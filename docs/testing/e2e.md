@@ -169,11 +169,11 @@ The scene `job-notice` makes the model ask for one background command. The comma
 1. A `Bash` line appears. The background job really starts.
 2. The first turn completes and is still `Finished`.
 3. The job settles. The notice lands in the inbox. The idle session wakes up.
-4. A notice block appears in the transcript. It has `role="note"` and the label
-   `Background job finished`. Its header carries the command and the final state
-   `[status: completed, exit code: 0]`. The body is the inline `done`.
-5. The notice block has no buttons. It is not a user bubble, so it gives no copy and no
-   regenerate.
+4. The notice appears as a button with the label `Job finished`. Its dialog states the
+   command and the final state `[status: completed, exit code: 0]`, and shows the inline
+   `done` in a scrollable block.
+5. The notice is not a user bubble: it gives no copy and no regenerate. Escape closes the
+   dialog and returns focus to the notice.
 6. The woken turn completes by itself. `Finished` becomes 2.
 
 The case makes 3 streaming requests: the background command, the answer of the first turn,
@@ -192,8 +192,9 @@ carries a sentence the parent's never does (`when.bodyContains`).
 2. The first turn completes — `Finished` is 1 — and the report is nowhere on the page:
    the call returned while the child still worked.
 3. The child settles. A notice block appears with `role="note"` and the label
-   `Subagent finished`. It carries the name and the report text.
-4. The notice block has no buttons, like a job's notice.
+   `Subagent finished`. It carries the report text; the settlement head stays out of the
+   short row.
+4. The short notice block has no buttons, like a job's short notice.
 5. The idle session wakes and answers. `Finished` becomes 2, and the answer quotes the
    report, which came from the notice rather than from a second tool call.
 
@@ -235,8 +236,8 @@ minute, and the 300-second interval minimum need not change.
 It uses the same chain as the timer case. Only the end differs:
 
 1. The first turn completes. `Finished` is 1. The session returns to idle.
-2. When the time comes, the notice block appears (its label is also `Timer fired`). The
-   body can state the rule and `Next:`.
+2. When the time comes, the notice appears as a button (its label is also `Timer fired`).
+   Its dialog states the rule, `Next:`, and the note.
 3. The case reads `pendingSchedules` back from `/api/openapi/timer/state`: **it is 1**. That
    row is still there, and only its due time advanced. This is the assertion that the
    follow-up case cannot give.
