@@ -3,6 +3,7 @@ import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { DEFAULT_BOT_ID, generateSessionId } from "@workspace/agent-client";
 import { getErrorMessage } from "@workspace/shared/errors";
 import {
+  findResolvedConflict,
   normalizeShortcutOverrides,
   recordShortcut,
   resetShortcut,
@@ -139,7 +140,14 @@ export function ShortcutProvider({
 
   const reset = React.useCallback(
     (id: ShortcutId) => {
-      save(resetShortcut(id, overrides));
+      const next = resetShortcut(id, overrides);
+      const conflict = findResolvedConflict(next);
+      if (conflict !== null) {
+        const other = conflict.first === id ? conflict.second : conflict.first;
+        setRefusal({ conflictId: other, id, problem: "conflict" });
+        return;
+      }
+      save(next);
     },
     [overrides, save]
   );

@@ -156,7 +156,7 @@ test("A cleared Shortcut frees its keys for another Shortcut", async ({
   let failed = false;
 
   try {
-    stack = await startStack({ scenario: "slow-answer" });
+    stack = await startStack();
     await page.goto(stack.loginUrl);
     await expect(page.getByText("No projects", { exact: true })).toBeVisible();
 
@@ -179,6 +179,22 @@ test("A cleared Shortcut frees its keys for another Shortcut", async ({
 
     await page.reload();
     await expect(settings.getByText("Ctrl ,", { exact: true })).toBeVisible();
+
+    await page.keyboard.press("Control+,");
+    await expect(page).toHaveURL(/\/sessions\/[^/?]+/u);
+
+    await page.getByRole("button", { name: "Settings" }).click();
+    await settings.getByRole("button", { name: "Shortcuts" }).click();
+    await settings
+      .getByRole("button", { name: "Reset", exact: true })
+      .nth(1)
+      .click();
+    await expect(
+      settings.getByText("This key combination is used by New Session.", {
+        exact: true,
+      })
+    ).toBeVisible();
+    await expect(settings.getByText("Not set", { exact: true })).toBeVisible();
   } catch (error) {
     failed = true;
     throw error;
