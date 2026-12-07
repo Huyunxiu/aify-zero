@@ -151,7 +151,6 @@ const capture = async (page: Page, name: string): Promise<string> => {
   return path;
 };
 
-/** Capture one element, which gives the short row a proof of its own. */
 const captureLocator = async (
   locator: Locator,
   name: string
@@ -216,8 +215,6 @@ const main = async (): Promise<void> => {
 
         const trigger = page.getByRole("button", { name: /pnpm build/u });
         await proveKeyboard(page, trigger);
-        // The proof leaves the trigger focused. The resting page does not need
-        // the focus ring in its screenshot.
         await page.evaluate(() => {
           if (document.activeElement instanceof HTMLElement) {
             document.activeElement.blur();

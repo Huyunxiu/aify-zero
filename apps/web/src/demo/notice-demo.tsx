@@ -7,6 +7,7 @@ import {
   NoticeIcon,
   SystemNotice,
 } from "@workspace/ui/blocks/user-message";
+import type { NoticeInput } from "@workspace/ui/blocks/user-message";
 import { Button } from "@workspace/ui/components/button";
 import {
   Dialog,
@@ -31,13 +32,10 @@ import { useTranslation } from "react-i18next";
 import { useNoticeDemoCopy } from "./notice-demo-copy";
 import { NOTICE_GROUPS } from "./notice-samples";
 import type { NoticeSample } from "./notice-samples";
-import { NOTICE_VARIANTS, noticeVariant } from "./notice-variants";
+import { NOTICE_VARIANT_ROWS, NOTICE_VARIANTS } from "./notice-variants";
 import type { NoticeVariant } from "./notice-variants";
 
 type Variant = NoticeVariant;
-
-/** The input that opened a dialog. A keyboard open gets no entrance. */
-type Input = "pointer" | "keyboard";
 
 /** Reads the variant from the address; a missing or unknown value is the first one. */
 const readVariant = (): Variant => {
@@ -69,13 +67,11 @@ const NoticeMarker = ({
   const { t } = useTranslation();
   const copy = useNoticeDemoCopy();
   const [open, setOpen] = useState(false);
-  const [openedBy, setOpenedBy] = useState<Input>("pointer");
+  const [openedBy, setOpenedBy] = useState<NoticeInput>("pointer");
   const reducedMotion = useReducedMotion();
   useInstantDialog(open, reducedMotion || openedBy === "keyboard");
   const label = t(sample.labelKey);
   const state = copy.state[sample.state];
-  // A short notice has nothing more to show, so it is not a control. A long
-  // notice keeps the dialog.
   const hasDetail =
     sample.output !== undefined || sample.text.length > NOTICE_INLINE_MAX_CHARS;
 
@@ -128,9 +124,9 @@ const NoticeMarker = ({
     return (
       <Marker
         aria-label={`${label}: ${sample.summary}, ${state}`}
-        className={noticeVariant(variant).shape}
+        className={NOTICE_VARIANT_ROWS[variant].shape}
         role="note"
-        variant={noticeVariant(variant).marker}
+        variant={NOTICE_VARIANT_ROWS[variant].marker}
       >
         {content}
       </Marker>
@@ -140,7 +136,11 @@ const NoticeMarker = ({
   return (
     <Dialog onOpenChange={setOpen} open={open}>
       <Marker
-        className={cn(noticeVariant(variant).shape, TRIGGER_MOTION, HOVER_WASH)}
+        className={cn(
+          NOTICE_VARIANT_ROWS[variant].shape,
+          TRIGGER_MOTION,
+          HOVER_WASH
+        )}
         onClick={(event) => {
           // A native button reports a keyboard activation as a click with no count.
           setOpenedBy(event.detail === 0 ? "keyboard" : "pointer");
@@ -154,7 +154,7 @@ const NoticeMarker = ({
           event.currentTarget.dataset.input = "pointer";
         }}
         render={<DialogTrigger />}
-        variant={noticeVariant(variant).marker}
+        variant={NOTICE_VARIANT_ROWS[variant].marker}
       >
         {content}
       </Marker>

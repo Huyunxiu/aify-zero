@@ -219,9 +219,6 @@ const isFailureStatus = (
 ): status is NoticeFailureStatus =>
   status !== undefined && status in NOTICE_FAILURE_LABEL_KEYS;
 
-/** The first line of a report. */
-const firstLine = (text: string): string => text.split("\n")[0] ?? text;
-
 /**
  * The one-line summary a notice shows.
  *
@@ -238,32 +235,25 @@ const noticeSummary = (
 
   if (labelKey === "subagentNotice.marker") {
     const report = readSubagentNoticeReport(view.text);
-    return report === undefined ? view.head : firstLine(report);
+    if (report === undefined) {
+      return view.head;
+    }
+
+    const end = report.indexOf("\n");
+    return end === -1 ? report : report.slice(0, end);
   }
 
   return view.text;
 };
 
-/**
- * The inline content of a short notice.
- *
- * A job shows its command, and a subagent shows its report. A timer already
- * writes a human sentence, so it keeps its full text.
- */
+/** A short subagent notice shows its whole report; every other source uses the summary. */
 const noticePreview = (
   labelKey: SystemNoticeLabelKey,
   view: NoticeView
-): string => {
-  if (labelKey === "jobNotice.marker") {
-    return noticeSummary(labelKey, view);
-  }
-
-  if (labelKey === "subagentNotice.marker") {
-    return readSubagentNoticeReport(view.text) ?? noticeSummary(labelKey, view);
-  }
-
-  return view.text;
-};
+): string =>
+  labelKey === "subagentNotice.marker"
+    ? (readSubagentNoticeReport(view.text) ?? noticeSummary(labelKey, view))
+    : noticeSummary(labelKey, view);
 
 /** The icon and the tone that a status earns. */
 export const NoticeIcon = ({ status }: { readonly status?: string }) => {
@@ -333,7 +323,7 @@ const NoticeDialog = ({
 );
 
 /** The input that opened a notice dialog. A keyboard open gets no entrance. */
-type NoticeInput = "pointer" | "keyboard";
+export type NoticeInput = "pointer" | "keyboard";
 
 /**
  * One system notice: a static note when the text fits one row, or a button that
