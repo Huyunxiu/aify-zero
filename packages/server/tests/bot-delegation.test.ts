@@ -42,36 +42,24 @@ async function waitFor<T>(
   throw new Error(fail());
 }
 
-/** Wait until the fake provider saw a request whose body holds `text`. */
-async function waitForRequest(
+/** Wait until the fake provider held a request whose body holds `text`. */
+async function waitForBody(
   provider: FakeProvider,
   text: string,
   timeoutMs = 10_000
-): Promise<void> {
-  await waitFor(
+): Promise<Record<string, unknown>> {
+  const request = await waitFor(
     () =>
-      provider.requests.find((request) =>
-        JSON.stringify(request.body ?? {}).includes(text)
+      provider.requests.find((candidate) =>
+        JSON.stringify(candidate.body ?? {}).includes(text)
       ),
     () =>
       `the provider never received a request with "${text}"; saw: ${provider.requests
-        .map((request) => JSON.stringify(request.body ?? {}).slice(0, 120))
+        .map((candidate) => JSON.stringify(candidate.body ?? {}).slice(0, 120))
         .join(" | ")}`,
     timeoutMs
   );
-}
 
-/** The JSON body of the first request that held `text`. */
-function bodyWith(
-  provider: FakeProvider,
-  text: string
-): Record<string, unknown> {
-  const request = provider.requests.find((candidate) =>
-    JSON.stringify(candidate.body ?? {}).includes(text)
-  );
-  if (request === undefined) {
-    throw new Error(`no request held "${text}"`);
-  }
   return request.body as Record<string, unknown>;
 }
 
@@ -292,7 +280,7 @@ describe("a delegated Bot run", () => {
       turns: [greeting("Ask the specialist.")],
     });
 
-    await waitForRequest(runProvider, TARGET_RULES);
+    await waitForBody(runProvider, TARGET_RULES);
   });
 
   afterAll(async () => {
@@ -303,8 +291,8 @@ describe("a delegated Bot run", () => {
     );
   });
 
-  test("the parent's catalog names the Bot it may start", () => {
-    const parentBody = bodyWith(runProvider, "### Delegatable Bots");
+  test("the parent's catalog names the Bot it may start", async () => {
+    const parentBody = await waitForBody(runProvider, "### Delegatable Bots");
     const prompt = systemPrompt(parentBody);
 
     expect(prompt).toContain(targetBotName);
@@ -312,8 +300,8 @@ describe("a delegated Bot run", () => {
     expect(toolNames(parentBody)).toContain("create-subagent");
   });
 
-  test("the child runs the target Bot's prompt and model", () => {
-    const childBody = bodyWith(runProvider, TARGET_RULES);
+  test("the child runs the target Bot's prompt and model", async () => {
+    const childBody = await waitForBody(runProvider, TARGET_RULES);
     const prompt = systemPrompt(childBody);
 
     expect(childBody.model).toBe(SPECIALIST_MODEL.modelId);
@@ -321,15 +309,15 @@ describe("a delegated Bot run", () => {
     expect(prompt).toContain(TARGET_RULES);
   });
 
-  test("the child runs the target Bot's tool groups", () => {
-    const names = toolNames(bodyWith(runProvider, TARGET_RULES));
+  test("the child runs the target Bot's tool groups", async () => {
+    const names = toolNames(await waitForBody(runProvider, TARGET_RULES));
 
     expect(names).not.toContain("read-file");
     expect(names).not.toContain("bash");
   });
 
-  test("the child cannot delegate or ask the user", () => {
-    const names = toolNames(bodyWith(runProvider, TARGET_RULES));
+  test("the child cannot delegate or ask the user", async () => {
+    const names = toolNames(await waitForBody(runProvider, TARGET_RULES));
 
     expect(names).not.toContain("create-subagent");
     expect(names).not.toContain("send-message");
@@ -438,7 +426,7 @@ describe("a Delegated Bot that reports a question", () => {
       turns: [greeting("Ask the specialist.")],
     });
 
-    await waitForRequest(twoWayProvider, "settled: done");
+    await waitForBody(twoWayProvider, "settled: done");
   });
 
   afterAll(async () => {
@@ -449,8 +437,10 @@ describe("a Delegated Bot that reports a question", () => {
     );
   });
 
-  test("the notice carries the question the child reported", () => {
-    const wake = JSON.stringify(bodyWith(twoWayProvider, "settled: done"));
+  test("the notice carries the question the child reported", async () => {
+    const wake = JSON.stringify(
+      await waitForBody(twoWayProvider, "settled: done")
+    );
 
     expect(wake).toContain("AGENT-1");
     expect(wake).toContain(targetBotName);
@@ -559,7 +549,7 @@ describe("a Delegated Bot whose Bot was deleted", () => {
   });
 
   test("a later message says it is not available instead of waking the child", async () => {
-    await waitForRequest(deletedProvider, "is not available to this session");
+    await waitForBody(deletedProvider, "is not available to this session");
     const child = await store.getSessionById(CHILD_ID);
 
     const turns = await store.getBranchTurns(CHILD_ID);
@@ -630,8 +620,10 @@ describe("a built-in Subagent under a custom Bot", () => {
       turns: [greeting("Find the entry point.")],
     });
 
-    await waitForRequest(provider, "You are the exploration subagent");
-    const childBody = bodyWith(provider, "You are the exploration subagent");
+    const childBody = await waitForBody(
+      provider,
+      "You are the exploration subagent"
+    );
     expect(systemPrompt(childBody)).toContain("Always cite a file path.");
   });
 });
@@ -728,8 +720,7 @@ describe("deleting a Bot that a Delegated Bot ran", () => {
       turns: [greeting("Hello.")],
     });
 
-    await waitForRequest(provider, "## Available Subagents");
-    const body = bodyWith(provider, "## Available Subagents");
+    const body = await waitForBody(provider, "## Available Subagents");
     expect(systemPrompt(body)).not.toContain("### Delegatable Bots");
   });
 
