@@ -42,9 +42,10 @@ built-in default, `null` clears the Shortcut, and an object is a custom binding.
 default value is an empty object, so a Shortcut added in a later release gets its default
 without a migration.
 
-Read normalization applies one rule to the whole map. A cleared Shortcut holds no keys, so
-another Shortcut can take them. A default wins against a customization, and between two
-customizations the earlier Shortcut in the registry keeps the keys.
+Read normalization resolves the whole map at once. No two acting Shortcuts may press the
+same keys. A cleared Shortcut holds no keys, so another Shortcut can take them. A default
+takes the keys from a customization. Between two customizations, the earlier Shortcut in the
+registry keeps the keys.
 
 A binding stores logical modifiers (`mod`, `ctrl`, `alt`, `shift`) and one `event.code`
 token. It stores no `⌘` and no character, so one saved set acts as Command on macOS and as
@@ -66,14 +67,14 @@ still refused.
   macOS.
 - **Let a customization keep the keys of another Shortcut's default.** One combination would
   then reach two actions, and no screen would say which one acts.
-- **Let the later Shortcut keep the keys.** The registry order would then work in reverse,
-  and the first Shortcut on the Settings page would lose its customization.
+- **Let the later Shortcut keep the keys.** The last Shortcut in registry order would then
+  win, and the first Shortcut in the Shortcuts Settings Section would lose its customization.
 
 ## Consequences
 
-- The interface has one listener and one rule. The server checks the same rule on write, and
-  read normalization drops an unknown or malformed entry, or a customization that would take
-  the keys of another Shortcut's default, instead of failing.
+- The interface has one listener and one rule. The server checks the same rule on write. Read
+  normalization drops an unknown or malformed entry, or a customization that would take the
+  keys of another Shortcut's default, and returns the rest.
 - A web browser owns some combinations: `Cmd+N` in each browser, and `Cmd+,` in Safari. The
   Operator changes those Shortcuts in the Shortcuts Settings Section.
 - Inside the terminal, a combination that presses Control stays with the shell, on every

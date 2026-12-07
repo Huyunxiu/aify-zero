@@ -571,8 +571,8 @@ function parseShortcutBinding(raw: unknown): ShortcutBinding | null {
  * keys of another Shortcut are dropped. A dropped override follows the default,
  * so a bad record never breaks settings and never leaves two Shortcuts on one
  * key. A cleared Shortcut holds no keys, so another Shortcut can take them. A
- * default wins against a customization. Between two customizations, the earlier
- * Shortcut in `SHORTCUT_IDS` keeps the keys.
+ * default takes the keys from a customization. Between two customizations, the
+ * earlier Shortcut in `SHORTCUT_IDS` keeps the keys.
  */
 export function normalizeShortcutOverrides(input?: unknown): ShortcutOverrides {
   if (!isRecord(input)) {
