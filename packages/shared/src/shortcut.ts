@@ -438,7 +438,7 @@ export function findResolvedConflict(
  * A customization loses against a default. Between two customizations, the
  * later one loses.
  */
-export function conflictLoser(
+function conflictLoser(
   conflict: ShortcutConflict,
   overrides: ShortcutOverrides
 ): ShortcutId {
@@ -447,7 +447,11 @@ export function conflictLoser(
     : conflict.first;
 }
 
-/** The Shortcut on the other side of `conflict` from `id`. */
+/**
+ * The Shortcut on the other side of `conflict` from `id`.
+ *
+ * `id` is one side of the pair.
+ */
 export function conflictOther(
   conflict: ShortcutConflict,
   id: ShortcutId
@@ -610,10 +614,9 @@ function parseShortcutBinding(raw: unknown): ShortcutBinding | null {
  *
  * Unknown Shortcut ids, malformed entries, and entries that would press the
  * keys of another Shortcut are dropped. A dropped customization follows the
- * default, so a bad record never breaks settings and never leaves two
+ * default. A bad record therefore never breaks settings and never leaves two
  * Shortcuts on one key. A cleared Shortcut holds no keys, so another Shortcut
- * can take them. Of a conflicting pair, `conflictLoser` names the side that
- * gives up its binding.
+ * can take them.
  */
 export function normalizeShortcutOverrides(input?: unknown): ShortcutOverrides {
   if (!isRecord(input)) {
@@ -644,11 +647,9 @@ export function normalizeShortcutOverrides(input?: unknown): ShortcutOverrides {
 
   let kept: ShortcutOverrides = valid;
   let conflict = findResolvedConflict(kept);
-  let remaining: number = SHORTCUT_IDS.length;
-  while (conflict !== null && remaining > 0) {
+  while (conflict !== null) {
     kept = resetShortcut(conflictLoser(conflict, kept), kept);
     conflict = findResolvedConflict(kept);
-    remaining -= 1;
   }
   return kept;
 }
