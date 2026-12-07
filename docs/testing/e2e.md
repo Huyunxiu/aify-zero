@@ -68,6 +68,18 @@ whole suite runs:
 vp exec playwright test --config e2e/playwright.config.ts e2e/outbox.e2e.ts
 ```
 
+### A scratch probe
+
+A one-off script can import `e2e/harness.ts` and drive the stack without a spec file. Write it
+with `async function main()` and `void main()`: `vp exec tsx` compiles to CommonJS, which
+rejects a top-level `await`.
+
+```bash
+PLAYWRIGHT_BROWSERS_PATH=$PWD/.e2e/browsers \
+LD_LIBRARY_PATH=$PWD/.e2e/sysroot/usr/lib/x86_64-linux-gnu \
+vp exec tsx /tmp/probe.ts
+```
+
 ### The browser is installed elsewhere
 
 Set `PLAYWRIGHT_BROWSERS_PATH` to that installation. On Linux, also point `LD_LIBRARY_PATH`
