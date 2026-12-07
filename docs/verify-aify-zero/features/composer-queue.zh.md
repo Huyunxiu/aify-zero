@@ -5,7 +5,8 @@
 ## 子特性
 
 - 发一条消息。草稿为空（没有文字也没有附件）时，或会话没有模型时，`Send` 禁用。
-- 用 `Upload files` 挂图片。附件显示成缩略图，发送前 `Remove` 可以拿掉。
+- 用 `+` → `Add photos or files` 挂图片；隐藏输入框的名字是 `Upload files`。附件显示成缩略图，
+  发送前 `Remove` 可以拿掉。
 - 回合已提交或正在流式输出时，发送旁边出现 `Steer` | `Queue` 两个按钮。默认是
   `Steer`，除非这个浏览器把 `Queue` 存下来了；这个偏好是一个 `localStorage` 键，覆盖该
   浏览器里的每个会话。选 `Queue` 后发送按钮变成 `Send as queued message`。

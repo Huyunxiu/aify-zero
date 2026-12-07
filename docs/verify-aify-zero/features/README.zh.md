@@ -14,6 +14,7 @@
 | [子代理续跑](subagent-continuation.zh.md) | 子代理跑着时留下的轮边界待办项（API）     | `subagent-continuation` | `drive.ts --feature subagent-continuation`、`e2e/subagent-continuation.e2e.ts`                                |
 | [Bot 委派](bot-delegation.zh.md)          | Bot 行菜单的 `Configure` → `Delegation`   | 任意                    | `e2e/bot-delegation.e2e.ts`                                                                                   |
 | [委派 Bot 运行](delegated-bot.zh.md)      | `Delegation` → `Selected`，然后发一条消息 | `delegated-bot`         | `e2e/delegation-run.e2e.ts`                                                                                   |
+| [快捷键](shortcuts.zh.md)                 | `Settings` → `Shortcuts`，或侧栏徽章      | 任意                    | `vp run e2e --grep "Shortcuts start a Session\|A cleared Shortcut frees"`                                     |
 | [供应商与设置](providers-settings.zh.md)  | 左下角的 `Settings`                       | 任意                    | `e2e/bots-settings.e2e.ts`、`e2e/settings-keepalive.e2e.ts`                                                   |
 | [分叉](fork.zh.md)                        | 回答动作行里的分叉图标                    | 手工                    | `packages/ui/tests/assistant-message-fork.test.tsx`、`packages/server/tests/session-fork-composition.test.ts` |
 

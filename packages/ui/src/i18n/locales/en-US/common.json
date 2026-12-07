@@ -74,6 +74,7 @@
         "modAndCtrl": "Mod and Ctrl cannot be used together.",
         "modifierRequired": "Use Mod, Alt, or Ctrl.",
         "reserved": "This key combination is reserved.",
+        "resetConflict": "Reset would take the keys of {{shortcut}}.",
         "unsupportedKey": "This key cannot be used."
       }
     },

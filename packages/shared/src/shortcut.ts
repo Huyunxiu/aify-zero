@@ -409,10 +409,16 @@ function sameShortcutBinding(a: ShortcutBinding, b: ShortcutBinding): boolean {
   );
 }
 
+/** Two acting Shortcuts that want the same keys. */
+export type ShortcutConflict = {
+  readonly first: ShortcutId;
+  readonly second: ShortcutId;
+};
+
 /** The first pair of acting Shortcuts that want the same keys, if any. */
 export function findResolvedConflict(
   overrides: ShortcutOverrides
-): { readonly first: ShortcutId; readonly second: ShortcutId } | null {
+): ShortcutConflict | null {
   const resolved = resolveShortcuts(overrides);
   for (let index = 0; index < resolved.length; index += 1) {
     for (let other = index + 1; other < resolved.length; other += 1) {
@@ -424,6 +430,29 @@ export function findResolvedConflict(
     }
   }
   return null;
+}
+
+/**
+ * The Shortcut that gives up its binding.
+ *
+ * A customization loses against a default. Between two customizations, the
+ * Shortcut later in `SHORTCUT_IDS` loses.
+ */
+function conflictLoser(
+  conflict: ShortcutConflict,
+  overrides: ShortcutOverrides
+): ShortcutId {
+  return Object.hasOwn(overrides, conflict.second)
+    ? conflict.second
+    : conflict.first;
+}
+
+/** The Shortcut on the other side of `conflict` from `id`. */
+export function conflictOther(
+  conflict: ShortcutConflict,
+  id: ShortcutId
+): ShortcutId {
+  return conflict.first === id ? conflict.second : conflict.first;
 }
 
 /**
@@ -580,11 +609,10 @@ function parseShortcutBinding(raw: unknown): ShortcutBinding | null {
  * Turn stored data into overrides this build can act on.
  *
  * Unknown Shortcut ids, malformed entries, and entries that would press the
- * keys of another Shortcut are dropped. A dropped override follows the default,
- * so a bad record never breaks settings and never leaves two Shortcuts on one
- * key. A cleared Shortcut holds no keys, so another Shortcut can take them. A
- * default takes the keys from a customization. Between two customizations, the
- * earlier Shortcut in `SHORTCUT_IDS` keeps the keys.
+ * keys of another Shortcut are dropped. A dropped customization follows the
+ * default. A bad record never breaks settings and never leaves two Shortcuts
+ * on one key. A cleared Shortcut holds no keys, so another Shortcut can take
+ * them.
  */
 export function normalizeShortcutOverrides(input?: unknown): ShortcutOverrides {
   if (!isRecord(input)) {
@@ -615,14 +643,9 @@ export function normalizeShortcutOverrides(input?: unknown): ShortcutOverrides {
 
   let kept: ShortcutOverrides = valid;
   let conflict = findResolvedConflict(kept);
-  let passes = SHORTCUT_IDS.length;
-  while (conflict !== null && passes > 0) {
-    kept = resetShortcut(
-      Object.hasOwn(kept, conflict.second) ? conflict.second : conflict.first,
-      kept
-    );
+  while (conflict !== null) {
+    kept = resetShortcut(conflictLoser(conflict, kept), kept);
     conflict = findResolvedConflict(kept);
-    passes -= 1;
   }
   return kept;
 }

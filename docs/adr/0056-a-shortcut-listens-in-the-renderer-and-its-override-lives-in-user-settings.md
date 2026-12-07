@@ -57,6 +57,18 @@ and the two modifiers would become one. Conflict detection compares the physical
 each binding presses on both platforms, so a pair that collides on only one platform is
 still refused.
 
+## Decision: a Reset that would take another Shortcut's keys is refused
+
+Resetting a Shortcut restores its default keys. If another customization holds those keys,
+the Settings Section refuses the reset before it writes, and the row names the holder. It
+does not send a map the server would reject, and it does not drop the other customization.
+
+A single reset succeeds unless it would put two Shortcuts on one key. The Operator then
+resets the holder first, or uses Reset all.
+
+Read normalization resolves the same tie the other way, because a read has no Operator to
+ask: a stored customization that presses another Shortcut's default keys is dropped.
+
 ## Considered options
 
 - **Store the full registry with its defaults.** Each new Shortcut then needs a migration,
@@ -70,12 +82,17 @@ still refused.
   then reach two actions, and no screen would say which one acts.
 - **Let the later Shortcut keep the keys.** The last Shortcut in registry order would then
   win, and the first Shortcut in the Shortcuts Settings Section would lose its customization.
+- **Send the reset and let the server reject it.** The row would show a request error, not
+  the Shortcut that holds the keys.
+- **Drop the other customization.** The Operator would lose a Shortcut they did not touch.
 
 ## Consequences
 
-- The interface has one listener and one rule. The server checks the same rule on write. Read
-  normalization drops an unknown or malformed entry, or a customization that would take the
-  keys of another Shortcut's default, and returns the rest.
+- The interface has one listener and one rule. The server checks the same rule on write.
+- Read normalization drops an unknown or malformed entry, or a customization that would take
+  the keys of another Shortcut's default, and returns the rest.
+- A Reset is refused in the Settings Section when its default keys are held by another
+  customization. The row names the holder.
 - A web browser keeps some combinations: `Cmd+N` in every browser, and `Cmd+,` in a browser
   on macOS. A Shortcut that resolves to one of them does not show and does not listen in a
   browser. The desktop shell gives it to the page.

@@ -74,6 +74,7 @@
         "modAndCtrl": "Mod 和 Ctrl 不能同时使用。",
         "modifierRequired": "请使用 Mod、Alt 或 Ctrl。",
         "reserved": "这个组合已被保留。",
+        "resetConflict": "重置会占用 {{shortcut}} 的组合。",
         "unsupportedKey": "这个键不能使用。"
       }
     },

@@ -3,6 +3,7 @@ import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { DEFAULT_BOT_ID, generateSessionId } from "@workspace/agent-client";
 import { getErrorMessage } from "@workspace/shared/errors";
 import {
+  conflictOther,
   findResolvedConflict,
   normalizeShortcutOverrides,
   recordShortcut,
@@ -29,6 +30,8 @@ import { useGlobalShortcuts } from "./use-global-shortcuts";
 
 /** One refused Shortcut change, shown under the Shortcut it applies to. */
 export type ShortcutRefusal = {
+  /** The change the Operator asked for. */
+  readonly action: "record" | "reset";
   readonly conflictId?: ShortcutId;
   readonly id: ShortcutId;
   readonly problem: ShortcutProblem;
@@ -155,8 +158,12 @@ export function ShortcutProvider({
       const next = resetShortcut(id, overrides);
       const conflict = findResolvedConflict(next);
       if (conflict !== null) {
-        const other = conflict.first === id ? conflict.second : conflict.first;
-        setRefusal({ conflictId: other, id, problem: "conflict" });
+        setRefusal({
+          action: "reset",
+          conflictId: conflictOther(conflict, id),
+          id,
+          problem: "conflict",
+        });
         return;
       }
       save(next);
@@ -243,6 +250,7 @@ export function ShortcutProvider({
       }
       if (result.status === "rejected") {
         setRefusal({
+          action: "record",
           conflictId: result.conflictId,
           id: recordingId,
           problem: result.problem,

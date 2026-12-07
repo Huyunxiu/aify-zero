@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import {
+  conflictOther,
   DEFAULT_SHORTCUT_OVERRIDES,
   findResolvedConflict,
   formatShortcut,
@@ -352,6 +353,27 @@ describe("Conflicts", () => {
       findResolvedConflict({ "new-session": binding("KeyJ", ["mod"]) })
     ).toBeNull();
   });
+
+  test("The other side of a conflict returns the other Shortcut", () => {
+    const conflict = { first: "new-session", second: "open-settings" } as const;
+
+    expect(conflictOther(conflict, "new-session")).toBe("open-settings");
+    expect(conflictOther(conflict, "open-settings")).toBe("new-session");
+  });
+
+  test("A reset can land on the keys of another Shortcut", () => {
+    const conflict = findResolvedConflict(
+      resetShortcut("open-settings", {
+        "new-session": binding("Comma", ["mod", "alt"]),
+        "open-settings": binding("KeyK", ["alt"]),
+      })
+    );
+
+    expect(conflict).toStrictEqual({
+      first: "new-session",
+      second: "open-settings",
+    });
+  });
 });
 
 describe("Registry", () => {
@@ -414,23 +436,23 @@ describe("Normalization", () => {
   test("A cleared Shortcut frees its keys for another Shortcut", () => {
     expect(
       normalizeShortcutOverrides({
-        "new-session": binding("Comma", ["mod"]),
+        "new-session": binding("Comma", ["mod", "alt"]),
         "open-settings": null,
       })
     ).toStrictEqual({
-      "new-session": binding("Comma", ["mod"]),
+      "new-session": binding("Comma", ["mod", "alt"]),
       "open-settings": null,
     });
   });
 
-  test("A customization keeps its keys when the other Shortcut is customized to a different key", () => {
+  test("A customization keeps the keys the other Shortcut no longer uses", () => {
     expect(
       normalizeShortcutOverrides({
-        "new-session": binding("Comma", ["mod"]),
+        "new-session": binding("Comma", ["mod", "alt"]),
         "open-settings": binding("KeyK", ["alt"]),
       })
     ).toStrictEqual({
-      "new-session": binding("Comma", ["mod"]),
+      "new-session": binding("Comma", ["mod", "alt"]),
       "open-settings": binding("KeyK", ["alt"]),
     });
   });
