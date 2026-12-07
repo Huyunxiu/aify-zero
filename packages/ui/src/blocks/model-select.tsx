@@ -22,6 +22,7 @@ import {
 import { sameModel } from "../lib/models";
 import type { ModelOption } from "../lib/models";
 import { ComposerButton } from "./composer";
+import { TypeCaseIllustration } from "./hairline/type-case-illustration";
 import { ModelLogo } from "./model-logo";
 import { providerKeyFor } from "./provider-logo";
 
@@ -166,10 +167,8 @@ export function ModelSelect({
           placeholder={t("modelSelect.search")}
           showTrigger={false}
         />
-        <ComboboxEmpty>
-          {query.trim().length > 0
-            ? t("settings.provider.noMatches")
-            : t("settings.provider.noModels")}
+        <ComboboxEmpty className="flex-col items-center gap-2">
+          <ModelSelectEmpty models={models} query={query} />
         </ComboboxEmpty>
         <ComboboxScrollArea maxHeight="max-h-80" stickyHeader>
           {(group: ProviderGroup) => (
@@ -199,6 +198,36 @@ export function ModelSelect({
         ) : null}
       </ComboboxContent>
     </Combobox>
+  );
+}
+
+/**
+ * What the popup says when it holds nothing.
+ *
+ * With no models at all, the type-case figure says it with the drawing. With
+ * models that the query filtered out, one line says it.
+ */
+export function ModelSelectEmpty({
+  models,
+  query,
+}: {
+  models: readonly ModelOption[];
+  query: string;
+}) {
+  const { t } = useTranslation();
+  const filter = query.trim();
+
+  return (
+    <>
+      {models.length === 0 && filter.length === 0 ? (
+        <TypeCaseIllustration />
+      ) : null}
+      <span>
+        {filter.length > 0
+          ? t("settings.provider.noMatches")
+          : t("settings.provider.noModels")}
+      </span>
+    </>
   );
 }
 

@@ -13,6 +13,11 @@ declare module "*?url" {
   export default url;
 }
 
+declare module "*?raw" {
+  const source: string;
+  export default source;
+}
+
 /**
  * The bulk asset import of Vite. Only one form is in use: it evaluates at once and
  * returns the URL of each file, as `{ file path: URL }`. See `blocks/brand-icon.tsx`.
