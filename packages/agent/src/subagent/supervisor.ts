@@ -565,7 +565,10 @@ export class SubagentSupervisor {
 
     try {
       await this.#withLock(parentSessionId, async () => {
-        const children = await this.#store.listChildSessions(parentSessionId);
+        // A host session also owns Side Sessions, and those are not children of
+        // this supervisor: a stop of the host must leave a running Side Session
+        // and its queued items alone (ADR 0058).
+        const children = await this.#childrenOf(parentSessionId);
 
         // Discard unread items before silencing and aborting so a child that
         // finishes cleanly right at stop time cannot start a follow-up run.
@@ -601,7 +604,7 @@ export class SubagentSupervisor {
             }
           }
 
-          const children = await this.#store.listChildSessions(parentSessionId);
+          const children = await this.#childrenOf(parentSessionId);
           for (const child of children) {
             if (child.activeStreamId && this.#liveRun(child.id) === undefined) {
               await this.#clearStaleStream(child.id, child.activeStreamId);

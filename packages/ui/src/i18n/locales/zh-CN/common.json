@@ -249,7 +249,8 @@
     "command": "命令"
   },
   "promptCommand": {
-    "compact": "压缩"
+    "compact": "压缩",
+    "btw": "btw"
   },
   "approvalPolicy": {
     "label": "审批",
@@ -277,7 +278,10 @@
     "manualFullResult": "已压缩到最小上下文（{{before}} → {{after}} tokens）。",
     "failed": "上下文压缩失败。",
     "commandOnly": "/compact 命令必须单独发送。",
-    "noSession": "请先发送一条消息，当前还没有可压缩的历史。"
+    "noSession": "请先发送一条消息，当前还没有可压缩的历史。",
+    "command": {
+      "description": "压缩此聊天的上下文"
+    }
   },
   "metrics": {
     "turn": {
@@ -382,6 +386,10 @@
       "canceled": "已取消",
       "timedOut": "超时",
       "error": "出错"
+    },
+    "emptySession": {
+      "description": "会话开始后，消息会显示在这里。",
+      "title": "开始新会话"
     }
   },
   "relativeTime": {
@@ -479,7 +487,8 @@
       "terminal": "终端",
       "review": "改动",
       "subagent": "子会话",
-      "activity": "活动"
+      "activity": "活动",
+      "side": "侧边会话"
     }
   },
   "files": {
@@ -730,5 +739,31 @@
       "dueNow": "即将到期"
     },
     "activeCount": "{{count}} 个进行中"
+  },
+  "sideSession": {
+    "chooser": {
+      "description": "侧边会话在这里探讨一个问题，工具能力与主会话相同。",
+      "empty": "还没有侧边会话。",
+      "hint": "在输入框里用 /btw 开始，或者点上面的操作。",
+      "title": "侧边会话"
+    },
+    "command": {
+      "description": "开始一个侧边会话",
+      "empty": "在 /btw 后面写下侧边问题。"
+    },
+    "delete": "删除",
+    "deleteDescription": "这个侧边会话及其记录会从切换列表里移除。",
+    "deleteFailed": "无法删除侧边会话。",
+    "deleteTitle": "删除侧边会话",
+    "empty": {
+      "description": "在这里提一个侧边问题，主会话继续运行。",
+      "title": "侧边会话"
+    },
+    "failed": "无法开始侧边会话。",
+    "new": "新建侧边会话",
+    "promote": "转正",
+    "promoteFailed": "无法转正这个侧边会话。",
+    "switcher": "侧边会话",
+    "untitled": "未命名"
   }
 }

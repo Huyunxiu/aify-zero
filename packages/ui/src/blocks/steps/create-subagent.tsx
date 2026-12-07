@@ -13,11 +13,11 @@ import {
   AgentStepTitle,
 } from "../../blocks/chain-of-turn";
 import type { AgentStepStatus } from "../../blocks/chain-of-turn";
-import { useSubagentAddress } from "../../hooks/use-subagent-address";
 import { subagentSessionIdOf } from "../../lib/subagent-call";
 import { cn } from "../../lib/utils";
 import { BotAvatar } from "../bot-avatar";
 import { SessionStatus } from "../session-status";
+import { useSubagentOpener } from "../subagent-open";
 import { ToolPanels } from "../tool-panels";
 import { MarkdownBody } from "./markdown-body";
 import { StepFrame, StepLabel, StepShell } from "./shell";
@@ -62,7 +62,7 @@ export const SurfacedSubagentCard = ({
   subagentType,
   status,
 }: SurfacedSubagentCardProps) => {
-  const { select, selectedSubagentSessionId } = useSubagentAddress();
+  const { select, selectedSubagentSessionId } = useSubagentOpener();
   const selected = selectedSubagentSessionId === subagentSessionId;
 
   return (
@@ -124,7 +124,7 @@ export const CreateSubagentStep = ({
   onRespond,
   subagentStatus,
 }: StepViewProps<"tool-create-subagent">) => {
-  const { select, selectedSubagentSessionId } = useSubagentAddress();
+  const { select, selectedSubagentSessionId } = useSubagentOpener();
 
   const result = part.output?.output ?? "";
   const subagentSessionId = subagentSessionIdOf(part);

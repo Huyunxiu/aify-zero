@@ -65,6 +65,18 @@ One row in the list: a title, its owning Bot, an optional attached project, turn
 the last activity; it is also where a run executes.
 _Avoid_: 对话, 线程, chat, thread
 
+**Side Session (侧边会话)**:
+A full session that one top-level session owns, started to work on a side question beside it. It
+has its own inbox, run, Sandbox, and transcript, and it reads the host's settled history through a
+fork pointer. It stays out of the session list and appears only in the host's Session Panel until a
+person promotes it.
+_Avoid_: side chat, 侧边对话, 旁白会话, btw 会话
+
+**Promote (转正)**:
+Turn a Side Session into a top-level session in place: the row becomes `main` and leaves its host,
+and no turn is copied. A promoted session keeps its inherited transcript after the host is deleted.
+_Avoid_: 提升, 升级, 独立, graduate
+
 **Delete Session (删除会话)**:
 Make a session absent from every view while keeping its transcript: list and read endpoints treat it
 as absent, and a trash view will handle it later. A running session cannot be deleted.

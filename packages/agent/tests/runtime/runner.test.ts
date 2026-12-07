@@ -291,6 +291,27 @@ class FakeStore {
     );
   }
 
+  listSideSessions(hostSessionId: string) {
+    return Promise.resolve(
+      [...this.sessions.values()].filter(
+        (entry) =>
+          entry.parentSessionId === hostSessionId &&
+          entry.kind === "side" &&
+          entry.deletedAt === null
+      )
+    );
+  }
+
+  promoteSession(sessionId: string) {
+    const row = this.sessions.get(sessionId);
+    if (row === undefined || row.kind !== "side" || row.deletedAt !== null) {
+      return Promise.resolve(0);
+    }
+    row.kind = "main";
+    row.parentSessionId = null;
+    return Promise.resolve(1);
+  }
+
   listSessionSubtreeIds(sessionId: string) {
     const children = [...this.sessions.values()]
       .filter((entry) => entry.parentSessionId === sessionId)

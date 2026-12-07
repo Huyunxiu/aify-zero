@@ -14,7 +14,6 @@ import type {
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
-import { useSubagentAddress } from "../../hooks/use-subagent-address";
 import {
   isActiveJobStatus,
   isActiveSubagentStatus,
@@ -22,6 +21,7 @@ import {
 import { cn } from "../../lib/utils";
 import { BotAvatar } from "../bot-avatar";
 import { SessionStatus } from "../session-status";
+import { useSubagentOpener } from "../subagent-open";
 import {
   DueText,
   ElapsedText,
@@ -56,7 +56,7 @@ export function SubagentActivityRow({
   readonly item: BackgroundSubagentItem;
 }) {
   const { t } = useTranslation();
-  const { select } = useSubagentAddress();
+  const { select } = useSubagentOpener();
   const active = isActiveSubagentStatus(item.status);
 
   return (

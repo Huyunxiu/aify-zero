@@ -106,6 +106,12 @@ function createDeps(overrides: Partial<SessionHostDependencies> = {}) {
     fork: vi.fn<SessionHostRunner["fork"]>(() =>
       Promise.resolve({ sessionId: "forked-1" })
     ),
+    createSideSession: vi.fn<SessionHostRunner["createSideSession"]>(() =>
+      Promise.resolve({ sessionId: "side-1" })
+    ),
+    promoteSideSession: vi.fn<SessionHostRunner["promoteSideSession"]>(
+      (sessionId) => Promise.resolve({ sessionId })
+    ),
     compact: vi.fn<SessionHostRunner["compact"]>(() =>
       Promise.resolve({ activeStreamId: "stream-1" })
     ),

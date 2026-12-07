@@ -231,13 +231,18 @@ export const session_table = sqliteTable(
      */
     projectId: text("project_id"),
     /**
-     * 这行是谁的会话。
+     * Which kind of session this row is.
      *
-     * `subagent` 行由一次 `task` 调用派生，是子 agent 自己的 transcript 的宿主：
-     * 它有完整的 turns、branch 和状态，但从不进入用户可见的会话列表。所以
-     * 列表类查询必须显式带上这个条件，漏带不会报错，只会让侧边栏被塞满。
+     * A `subagent` row comes from one `task` call. It is the host of that child
+     * agent's transcript: it holds turns, a branch, and a status, but it never
+     * enters the session list that a person sees. So a list query must name this
+     * condition; a missing one does not fail, it only fills the sidebar.
+     *
+     * A `side` row is a Side Session: a full session whose host is a `main` row,
+     * named by `parent_session_id` (ADR 0058). It stays out of the session list
+     * and it becomes `main` when a person promotes it.
      */
-    kind: text("kind", { enum: ["main", "subagent"] })
+    kind: text("kind", { enum: ["main", "subagent", "side"] })
       .notNull()
       .default("main"),
     activeHeadId: text("active_head_id"),
@@ -332,6 +337,13 @@ export const session_table = sqliteTable(
     // Deleting a Bot must find the child sessions that ran it, not only the
     // sessions it owns.
     index("idx_session_delegate_bot").on(table.delegateBotId),
+    // The Side Session switcher lists one host's Side Sessions in reverse
+    // activity order, so the host, the kind, and the order are one key.
+    index("idx_session_parent_kind_updated").on(
+      table.parentSessionId,
+      table.kind,
+      table.updatedAt
+    ),
     uniqueIndex("idx_session_parent_tool_call").on(
       table.parentSessionId,
       table.parentToolCallId

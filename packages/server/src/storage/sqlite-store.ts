@@ -121,6 +121,14 @@ export class SQLiteStore
     return await this.#sessions.listChildSessions(parentSessionId);
   }
 
+  async listSideSessions(hostSessionId: string): Promise<SessionModel[]> {
+    return await this.#sessions.listSideSessions(hostSessionId);
+  }
+
+  async promoteSession(sessionId: string): Promise<number> {
+    return await this.#sessions.promoteSession(sessionId);
+  }
+
   async listInterruptedSessions(): Promise<SessionModel[]> {
     return await this.#sessions.listInterruptedSessions();
   }

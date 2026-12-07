@@ -1,0 +1,378 @@
+/**
+ * The Side Session View of the session panel.
+ *
+ * It holds one Side Session of the host session: its switcher, its actions, and
+ * the conversation body. The switcher lists every persisted Side Session of the
+ * host, so a reader moves between side topics without leaving the panel, and the
+ * Promote action turns the current one into a top-level session in place.
+ *
+ * A tab with no side session shows the chooser instead: the same list, plus the
+ * action that starts a new one. Closing the tab only hides it; the Delete action
+ * is what removes the work.
+ */
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import type {
+  BotSummary,
+  SessionStatus as SessionStatusValue,
+} from "@workspace/agent-client";
+import type { ModelEffort } from "@workspace/shared/constants";
+import { getErrorMessage } from "@workspace/shared/errors";
+import type { ModelRef } from "@workspace/shared/model";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@workspace/ui/components/alert-dialog";
+import {
+  ArrowUpRightIcon,
+  ChevronsUpDownIcon,
+  PlusIcon,
+  TrashIcon,
+} from "lucide-react";
+import * as React from "react";
+import { useTranslation } from "react-i18next";
+
+import { Button } from "../../components/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "../../components/dropdown-menu";
+import { toastManager } from "../../components/toast";
+import { useSideAddress } from "../../hooks/use-side-address";
+import { client, queryClient } from "../../lib/orpc";
+import { sessionTranscriptQueryKey } from "../../lib/session-orpc-transport";
+import { Conversation } from "../conversation";
+import { SessionStatus } from "../session-status";
+import { TitleBar } from "../title-bar";
+
+/** What a Side Session list row needs: the row itself states the rest. */
+type SideSessionRow = {
+  id: string;
+  title: string;
+  status: SessionStatusValue;
+};
+
+export type SideSessionViewProps = {
+  /** The session that owns every Side Session in this view. */
+  readonly hostSessionId: string;
+  /** The side session this tab shows; `null` on the chooser page. */
+  readonly sideSessionId: string | null;
+  /** Whether an opaque layer stands over the host session. */
+  readonly hostCovered: boolean;
+  /** Whether this tab is the active one and the panel is open. */
+  readonly active: boolean;
+  readonly hostModel: ModelRef | undefined;
+  readonly hostModelEffort: ModelEffort | undefined;
+  readonly contextWindow: number;
+  readonly acceptsImage: boolean;
+  readonly bot?: BotSummary | null;
+  readonly botId: string;
+  /** What the tab is called now; absent until a list or a creation names it. */
+  readonly tabTitle?: string;
+  /** Reports a title the host's list learned, so the tab can show it too. */
+  readonly onTitle: (title: string) => void;
+  /** This tab leaves the panel: the side session was promoted or deleted. */
+  readonly onCloseTab: () => void;
+};
+
+const sideSessionsQueryKey = (hostSessionId: string) =>
+  ["listSideSessions", hostSessionId] as const;
+
+export function SideSessionView({
+  acceptsImage,
+  active,
+  bot,
+  botId,
+  contextWindow,
+  hostCovered,
+  hostModel,
+  hostModelEffort,
+  hostSessionId,
+  onCloseTab,
+  onTitle,
+  sideSessionId,
+  tabTitle,
+}: SideSessionViewProps) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  // The address is the standing choice, so the switcher writes it and the panel
+  // opens the tab from it. A reload then lands on the same Side Session.
+  const sideAddress = useSideAddress();
+  const [confirmingDelete, setConfirmingDelete] = React.useState(false);
+
+  const listQuery = useQuery({
+    queryKey: sideSessionsQueryKey(hostSessionId),
+    queryFn: async () =>
+      await client.session.listSideSessions({ sessionId: hostSessionId }),
+  });
+
+  const sides: SideSessionRow[] = listQuery.data?.sessions ?? [];
+  const current = sides.find((side) => side.id === sideSessionId);
+
+  // The Title Extension names a Side Session after its first turn. The tab
+  // follows the name the host's list learned, so tabs and the switcher agree.
+  const currentTitle = current?.title.trim();
+  React.useEffect(() => {
+    if (
+      currentTitle === undefined ||
+      currentTitle === "" ||
+      currentTitle === tabTitle
+    ) {
+      return;
+    }
+
+    onTitle(currentTitle);
+  }, [currentTitle, onTitle, tabTitle]);
+
+  const refreshList = React.useCallback(async () => {
+    await queryClient.invalidateQueries({
+      queryKey: sideSessionsQueryKey(hostSessionId),
+    });
+  }, [hostSessionId]);
+
+  const create = useMutation({
+    mutationFn: async () =>
+      await client.session.createSideSession({ sessionId: hostSessionId }),
+    onSuccess: async ({ sessionId }) => {
+      await refreshList();
+      sideAddress.select(sessionId);
+    },
+    onError: (error: unknown) => {
+      toastManager.add({
+        description: getErrorMessage(error),
+        title: t("sideSession.failed"),
+        type: "error",
+      });
+    },
+  });
+
+  const promote = useMutation({
+    mutationFn: async (sessionId: string) =>
+      await client.session.promoteSideSession({ sessionId }),
+    onSuccess: async ({ sessionId }) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["list_sessions"] }),
+        refreshList(),
+        queryClient.invalidateQueries({ queryKey: ["getSession", sessionId] }),
+      ]);
+      sideAddress.clear();
+      onCloseTab();
+      await navigate({
+        params: { sessionId },
+        search: {},
+        to: "/sessions/$sessionId",
+      });
+    },
+    onError: (error: unknown) => {
+      toastManager.add({
+        description: getErrorMessage(error),
+        title: t("sideSession.promoteFailed"),
+        type: "error",
+      });
+    },
+  });
+
+  const remove = useMutation({
+    mutationFn: async (sessionId: string) =>
+      await client.session.deleteSession({ sessionId }),
+    onSuccess: async (_result, sessionId) => {
+      await refreshList();
+      queryClient.removeQueries({ queryKey: ["getSession", sessionId] });
+      queryClient.removeQueries({
+        queryKey: sessionTranscriptQueryKey(sessionId),
+      });
+
+      // The view cannot stay on a row that is gone: the next side session takes
+      // its place, and an empty list returns to the chooser.
+      const next = sides.find((side) => side.id !== sessionId);
+      setConfirmingDelete(false);
+      if (next) {
+        sideAddress.select(next.id);
+      } else {
+        sideAddress.clear();
+        onCloseTab();
+      }
+    },
+    onError: (error: unknown) => {
+      setConfirmingDelete(false);
+      toastManager.add({
+        description: getErrorMessage(error),
+        title: t("sideSession.deleteFailed"),
+        type: "error",
+      });
+    },
+  });
+
+  const switcher = (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            aria-label={t("sideSession.switcher")}
+            className="[-webkit-app-region:no-drag] min-w-0 max-w-64 justify-start gap-1.5"
+            size="sm"
+            type="button"
+            variant="ghost"
+          />
+        }
+      >
+        <ChevronsUpDownIcon className="size-3.5 shrink-0" />
+        <span className="truncate">
+          {current?.title.trim()
+            ? current.title
+            : current?.id === undefined
+              ? t("sideSession.chooser.title")
+              : t("sideSession.untitled")}
+        </span>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-80">
+        {sides.length === 0 ? (
+          <div className="px-2 py-1.5 text-muted-foreground text-xs">
+            {t("sideSession.chooser.empty")}
+          </div>
+        ) : (
+          sides.map((side) => (
+            <DropdownMenuItem
+              key={side.id}
+              onClick={() => sideAddress.select(side.id)}
+            >
+              <SessionStatus status={side.status} />
+              <span className="min-w-0 flex-1 truncate">
+                {side.title.trim() ? side.title : t("sideSession.untitled")}
+              </span>
+            </DropdownMenuItem>
+          ))
+        )}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          disabled={create.isPending}
+          onClick={() => create.mutate()}
+        >
+          <PlusIcon className="size-3.5" />
+          {t("sideSession.new")}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+
+  const actions = current ? (
+    <div className="ml-auto flex items-center gap-1">
+      <Button
+        disabled={promote.isPending}
+        onClick={() => promote.mutate(current.id)}
+        size="sm"
+        type="button"
+        variant="ghost"
+      >
+        <ArrowUpRightIcon className="size-3.5" />
+        {t("sideSession.promote")}
+      </Button>
+      <Button
+        aria-label={t("sideSession.delete")}
+        className="[-webkit-app-region:no-drag]"
+        onClick={() => setConfirmingDelete(true)}
+        size="icon-sm"
+        type="button"
+        variant="ghost"
+      >
+        <TrashIcon className="size-3.5" />
+      </Button>
+    </div>
+  ) : (
+    <div className="ml-auto flex items-center gap-1">
+      <Button
+        disabled={create.isPending}
+        onClick={() => create.mutate()}
+        size="sm"
+        type="button"
+        variant="ghost"
+      >
+        <PlusIcon className="size-3.5" />
+        {t("sideSession.new")}
+      </Button>
+    </div>
+  );
+
+  const header = (
+    <>
+      {switcher}
+      {actions}
+    </>
+  );
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      {sideSessionId === null ? (
+        <div className="flex h-full min-h-0 flex-col">
+          <TitleBar className="sticky top-0 flex h-12 shrink-0 items-center gap-2 px-4">
+            {header}
+          </TitleBar>
+          <div className="flex flex-1 items-center justify-center p-6">
+            <div className="flex max-w-md flex-col items-center gap-2 text-center">
+              <p className="text-sm">{t("sideSession.chooser.description")}</p>
+              <p className="text-muted-foreground text-xs">
+                {t("sideSession.chooser.hint")}
+              </p>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <Conversation
+          acceptsImage={acceptsImage}
+          bot={bot}
+          botId={botId}
+          commands={[]}
+          contextWindow={contextWindow}
+          covered={hostCovered || !active}
+          empty={{
+            description: t("sideSession.empty.description"),
+            title: t("sideSession.empty.title"),
+          }}
+          header={header}
+          key={sideSessionId}
+          mode="side"
+          model={hostModel}
+          modelEffort={hostModelEffort}
+          onSettled={() => {
+            void refreshList();
+          }}
+          readMarkRefresh={refreshList}
+          sessionId={sideSessionId}
+          sessionKey={sideSessionId}
+        />
+      )}
+      <AlertDialog onOpenChange={setConfirmingDelete} open={confirmingDelete}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("sideSession.deleteTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("sideSession.deleteDescription")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("sessions.deleteCancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={remove.isPending || current === undefined}
+              onClick={() => {
+                if (current) {
+                  remove.mutate(current.id);
+                }
+              }}
+            >
+              {t("sessions.deleteConfirm")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}

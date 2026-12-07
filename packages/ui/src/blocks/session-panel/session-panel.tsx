@@ -10,6 +10,8 @@
  * 文案各加一行，区域写成同级目录下的视图组件。
  */
 import type { BotSummary } from "@workspace/agent-client";
+import type { ModelEffort } from "@workspace/shared/constants";
+import type { ModelRef } from "@workspace/shared/model";
 import { TitleBar } from "@workspace/ui/blocks/title-bar";
 import { Button } from "@workspace/ui/components/button";
 import {
@@ -24,12 +26,19 @@ import { useTranslation } from "react-i18next";
 
 import { ActivityView } from "../background-activity/activity-view";
 import type { FileOpenTarget } from "../markdown-link";
+import { SubagentOpenerProvider } from "../subagent-open";
 import { FilesView } from "./files-view";
 import { NewTabView } from "./new-tab-view";
 import { ReviewView } from "./review-view";
+import { SideSessionView } from "./side-session-view";
 import { SubagentView } from "./subagent-view";
 import { initialPanelState, panelReducer } from "./tabs";
-import type { PanelAction, PanelTab, SubagentTabState } from "./tabs";
+import type {
+  PanelAction,
+  PanelTab,
+  SideTabState,
+  SubagentTabState,
+} from "./tabs";
 import { TerminalView } from "./terminal-view";
 import { describeTab } from "./views";
 
@@ -43,6 +52,17 @@ export type SessionPanelProps = {
   /** 面板是否展开；收起时终端只暂停绘制，不卸载。 */
   readonly open: boolean;
   readonly sessionId: string;
+  /** The Bot that owns the session; a Side Session works under it. */
+  readonly botId: string;
+  /** The host session's Model and effort, which every Side Session follows. */
+  readonly hostModel: ModelRef | undefined;
+  readonly hostModelEffort: ModelEffort | undefined;
+  /** Whether the host session is covered by an opaque route. */
+  readonly hostCovered: boolean;
+  /** The context window of the host model, for the Side Session meter. */
+  readonly contextWindow: number;
+  /** Whether the host model takes an image. */
+  readonly acceptsImage: boolean;
   /** 收起面板。入口按钮在会话头部，面板打开时它不再画。 */
   readonly onClose: () => void;
   /**
@@ -72,16 +92,33 @@ export type SessionPanelProps = {
    * which tab went away.
    */
   readonly onSubagentDropped?: (sessionId: string) => void;
+  /**
+   * The Side Session the address names.
+   *
+   * Every naming is a new object, so naming the same one again activates its tab
+   * again instead of doing nothing.
+   */
+  readonly sideRequest?: SideTabState;
+  /** A Side Session's tab was closed. */
+  readonly onSideDropped?: (sessionId: string) => void;
 };
 
 export function SessionPanel({
+  acceptsImage,
   activityRequest,
   bot,
+  botId,
+  contextWindow,
+  hostCovered,
+  hostModel,
+  hostModelEffort,
   onClose,
+  onSideDropped,
   onSubagentDropped,
   open,
   openRequest,
   sessionId,
+  sideRequest,
   subagentRequest,
 }: SessionPanelProps) {
   const { t } = useTranslation();
@@ -115,6 +152,16 @@ export function SessionPanel({
     dispatch({ id: nextId(), type: "showView", view: "activity" });
   }, [activityRequest, nextId]);
 
+  // The address names a Side Session: build its tab and activate it. A tab that
+  // already shows it is only selected, the reducer's rule of one tab each.
+  React.useEffect(() => {
+    if (sideRequest === undefined) {
+      return;
+    }
+
+    dispatch({ id: nextId(), side: sideRequest, type: "openSide" });
+  }, [sideRequest, nextId]);
+
   // The address names a subagent: build its tab and activate it. When its tab is
   // already open this only selects it, which is the reducer's rule of one tab per
   // subagent.
@@ -147,6 +194,10 @@ export function SessionPanel({
 
     if (closing?.subagent) {
       onSubagentDropped?.(closing.subagent.sessionId);
+    }
+
+    if (closing?.side?.sessionId) {
+      onSideDropped?.(closing.side.sessionId);
     }
   };
 
@@ -205,10 +256,18 @@ export function SessionPanel({
       </TitleBar>
       {panel.tabs.map((tab) => (
         <TabContent
+          acceptsImage={acceptsImage}
           active={open && panel.activeId === tab.id}
           bot={bot}
+          botId={botId}
+          contextWindow={contextWindow}
           dispatch={dispatch}
+          hostCovered={hostCovered}
+          hostModel={hostModel}
+          hostModelEffort={hostModelEffort}
           key={tab.id}
+          nextId={nextId}
+          onSideDropped={onSideDropped}
           sessionId={sessionId}
           tab={tab}
         />
@@ -218,19 +277,35 @@ export function SessionPanel({
 }
 
 type TabContentProps = {
+  readonly acceptsImage: boolean;
   /** 这个标签是不是当前标签，并且面板没有收起。 */
   readonly active: boolean;
   readonly bot?: BotSummary | null;
+  readonly botId: string;
+  readonly contextWindow: number;
   readonly dispatch: React.Dispatch<PanelAction>;
+  readonly hostCovered: boolean;
+  readonly hostModel: ModelRef | undefined;
+  readonly hostModelEffort: ModelEffort | undefined;
+  readonly nextId: () => string;
+  readonly onSideDropped?: (sessionId: string) => void;
   readonly sessionId: string;
   readonly tab: PanelTab;
 };
 
 /** 一个标签的区域；内容按视图类型挂载。 */
 function TabContent({
+  acceptsImage,
   active,
   bot,
+  botId,
+  contextWindow,
   dispatch,
+  hostCovered,
+  hostModel,
+  hostModelEffort,
+  nextId,
+  onSideDropped,
   sessionId,
   tab,
 }: TabContentProps) {
@@ -269,6 +344,58 @@ function TabContent({
     return (
       <TabsContent className={className} keepMounted value={tab.id}>
         <ReviewView active={active} sessionId={sessionId} />
+      </TabsContent>
+    );
+  }
+
+  if (tab.view === "side") {
+    // A Side Session reads its own stream and owns its own panel-less body. The
+    // opener keeps a nested subagent click inside this panel: it must not point
+    // the host's address at a subagent that belongs to a side record.
+    return (
+      <TabsContent className={className} keepMounted value={tab.id}>
+        <SubagentOpenerProvider
+          value={{
+            select: (subagentSessionId) => {
+              dispatch({
+                id: nextId(),
+                subagent: { sessionId: subagentSessionId },
+                type: "openSubagent",
+              });
+            },
+            selectedSubagentSessionId: undefined,
+          }}
+        >
+          <SideSessionView
+            acceptsImage={acceptsImage}
+            active={active}
+            bot={bot}
+            botId={botId}
+            contextWindow={contextWindow}
+            hostCovered={hostCovered}
+            hostModel={hostModel}
+            hostModelEffort={hostModelEffort}
+            hostSessionId={sessionId}
+            onCloseTab={() => {
+              // The address must stop naming a tab the reader no longer sees.
+              if (tab.side?.sessionId) {
+                onSideDropped?.(tab.side.sessionId);
+              }
+              dispatch({ id: tab.id, type: "close" });
+            }}
+            onTitle={(title) => {
+              dispatch({
+                id: tab.id,
+                side: { sessionId: tab.side?.sessionId ?? null, title },
+                type: "openSide",
+              });
+            }}
+            sideSessionId={tab.side?.sessionId ?? null}
+            {...(tab.side?.title === undefined
+              ? {}
+              : { tabTitle: tab.side.title })}
+          />
+        </SubagentOpenerProvider>
       </TabsContent>
     );
   }

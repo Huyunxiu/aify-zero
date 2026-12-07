@@ -22,7 +22,6 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "../../components/popover";
-import { useSubagentAddress } from "../../hooks/use-subagent-address";
 import {
   backgroundActivityCounts,
   isActiveJobStatus,
@@ -30,6 +29,7 @@ import {
 } from "../../lib/background-activity";
 import { BotAvatar } from "../bot-avatar";
 import { SessionStatus } from "../session-status";
+import { useSubagentOpener } from "../subagent-open";
 import {
   DueText,
   ElapsedText,
@@ -245,7 +245,7 @@ export function SubagentRow({
   readonly onOpened: () => void;
 }) {
   const { t } = useTranslation();
-  const { select } = useSubagentAddress();
+  const { select } = useSubagentOpener();
 
   return (
     <li className={ROW_CLASS}>

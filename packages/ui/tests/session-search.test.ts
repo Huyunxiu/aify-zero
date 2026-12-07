@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import {
+  readSideSessionId,
   readSubagentId,
   validateSessionSearch,
 } from "../src/lib/session-search";
@@ -14,25 +15,36 @@ describe("session search", () => {
     expect(readSubagentId({})).toBeUndefined();
   });
 
-  test("a session address carries exactly three keys", () => {
+  test("reads the Side Session the panel is showing", () => {
+    expect(readSideSessionId({ side: "side-1" })).toBe("side-1");
+  });
+
+  test("no side key means none is selected", () => {
+    expect(readSideSessionId({})).toBeUndefined();
+  });
+
+  test("a session address carries exactly four keys", () => {
     expect(
       validateSessionSearch({
         botId: "bot-1",
         projectId: "project-1",
+        side: "side-1",
         subagent: "child-1",
         unrelated: "dropped",
       })
     ).toStrictEqual({
       botId: "bot-1",
       projectId: "project-1",
+      side: "side-1",
       subagent: "child-1",
     });
   });
 
-  test("an empty address carries three absent keys", () => {
+  test("an empty address carries four absent keys", () => {
     expect(validateSessionSearch({})).toStrictEqual({
       botId: undefined,
       projectId: undefined,
+      side: undefined,
       subagent: undefined,
     });
   });

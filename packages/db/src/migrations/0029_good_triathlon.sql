@@ -1,0 +1,1 @@
+CREATE INDEX `idx_session_parent_kind_updated` ON `session` (`parent_session_id`,`kind`,`updated_at`);

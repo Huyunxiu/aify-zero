@@ -193,6 +193,46 @@ export class SessionStore implements Pick<
 
     return sessions;
   }
+  /**
+   * The Side Sessions of one host session, newest activity first.
+   *
+   * The order is the one the switcher draws, so the index on the three columns
+   * answers it: a side session sorts by the same last-activity value as a main one.
+   */
+  async listSideSessions(hostSessionId: string): Promise<SessionModel[]> {
+    return await this.#db
+      .select()
+      .from(session_table)
+      .where(
+        and(
+          eq(session_table.parentSessionId, hostSessionId),
+          eq(session_table.kind, "side"),
+          isNull(session_table.deletedAt)
+        )
+      )
+      .orderBy(desc(session_table.updatedAt), desc(session_table.id));
+  }
+  /**
+   * Promote a Side Session to a top-level session.
+   *
+   * The row keeps its head, the session it forked from, and its last-activity
+   * time: the inherited transcript stays readable and the list order does not
+   * jump. The claim writes only a row that is still an undeleted side session.
+   */
+  async promoteSession(sessionId: string): Promise<number> {
+    const result = await this.#db
+      .update(session_table)
+      .set({ kind: "main", parentSessionId: null })
+      .where(
+        and(
+          eq(session_table.id, sessionId),
+          eq(session_table.kind, "side"),
+          isNull(session_table.deletedAt)
+        )
+      );
+
+    return result.rowsAffected;
+  }
   /** For startup recovery: every session that still holds a stream marker, subagents too. */
   async listInterruptedSessions(): Promise<SessionModel[]> {
     return await this.#db

@@ -15,6 +15,8 @@
 
 ## Relationships
 
+- **packages/server → packages/ui**：「侧边会话」与「转正」定义在
+  `packages/server/GLOSSARY.md`。面板在「侧边会话视图」里显示一个，不另立说法。
 - **packages/ui ↔ packages/server**：服务端计算改动与基线，用的是同一套词；词表只写在
   `packages/ui/GLOSSARY.md`，服务端不另立说法。
   （注意：这里的「基线」指改动对比的基线，和 `packages/db` 里数据库的「基线」不是一回事。）

@@ -10,6 +10,13 @@ export type UseReadMarkOptions = {
   hydrated: boolean;
   sessionId: string | undefined;
   status: SessionClientStatus;
+  /**
+   * What to refresh once the mark lands.
+   *
+   * A top-level session refreshes the sidebar. A Side Session is not in that
+   * list, so its page refreshes the host's side-session query instead.
+   */
+  refresh?: () => Promise<unknown>;
 };
 
 /**
@@ -21,6 +28,7 @@ export type UseReadMarkOptions = {
 export function useReadMark({
   covered,
   hydrated,
+  refresh,
   sessionId,
   status,
 }: UseReadMarkOptions): void {
@@ -28,8 +36,10 @@ export function useReadMark({
     createReadMarkSync({
       markRead: async ({ sessionId: id }) =>
         await client.session.markSessionRead({ sessionId: id }),
-      refresh: async () =>
-        await queryClient.invalidateQueries({ queryKey: ["list_sessions"] }),
+      refresh:
+        refresh ??
+        (async () =>
+          await queryClient.invalidateQueries({ queryKey: ["list_sessions"] })),
       visibility: documentVisibility,
     })
   );

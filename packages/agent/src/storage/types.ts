@@ -26,7 +26,14 @@ export type {
   TurnStepPage,
 };
 
-export type SessionKind = "main" | "subagent";
+/**
+ * Which kind of session a row is.
+ *
+ * `main` and `side` both run from their own inbox and hold a full transcript. A
+ * `side` row belongs to one `main` row through `parentSessionId` until a person
+ * promotes it (ADR 0058). A `subagent` row runs only under its supervising call.
+ */
+export type SessionKind = "main" | "subagent" | "side";
 
 export type SessionEndStatus = Exclude<SessionStatus, "running">;
 
@@ -56,6 +63,12 @@ export type SessionRecord = {
    */
   delegateBotId: string | null;
   projectId: string | null;
+  /**
+   * `main`, `side`, or `subagent`.
+   *
+   * A `side` row follows a `main` row through {@link parentSessionId} until it is
+   * promoted; `subagent` names a background child.
+   */
   kind: SessionKind;
   activeHeadId: string | null;
   activeStreamId: string | null;
