@@ -8,6 +8,9 @@ import type { SQLiteStore } from "../src/storage/sqlite-store";
 import { createTestServer } from "./helpers";
 import type { TestServer } from "./helpers";
 
+// Each case drives real runs against a fake provider; a turn can take seconds.
+vi.setConfig({ testTimeout: 20_000 });
+
 let server: TestServer;
 let client: AppRouterClient;
 let store: SQLiteStore;
