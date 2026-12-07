@@ -1,8 +1,8 @@
 {
   "skills": {
     "accept": {
-      "commit": "9ca4343e8cf3d04a746d5eed6020bb4cd5ac1718",
-      "computedHash": "9f47c9c65dd3db1088472d29955ee2f46a4ec23328f95b38d93944b12c501382",
+      "commit": "b8e56e7ca03bc65e0030c9281868add44ab6db43",
+      "computedHash": "a1378a8e041dbc2f8a8345d18895fd69e74f8b18603ee525e66ffabb9380fce9",
       "skillPath": "skills/accept/SKILL.md",
       "source": "Huyunxiu/hstack",
       "sourceType": "github"
@@ -330,8 +330,8 @@
       "sourceType": "github"
     },
     "remediate": {
-      "commit": "9ca4343e8cf3d04a746d5eed6020bb4cd5ac1718",
-      "computedHash": "bad27093b5e697f04d7cdb08237d7bbb03a7275a2e2daa3e45fee98b2cb17613",
+      "commit": "b8e56e7ca03bc65e0030c9281868add44ab6db43",
+      "computedHash": "579a6e7da3b427346f1e16c0bd6a7eb03d6bde6f094ad179374cfbb06d8a1441",
       "skillPath": "skills/remediate/SKILL.md",
       "source": "Huyunxiu/hstack",
       "sourceType": "github"
@@ -393,8 +393,8 @@
       "sourceType": "github"
     },
     "setup-verify": {
-      "commit": "9ca4343e8cf3d04a746d5eed6020bb4cd5ac1718",
-      "computedHash": "0019e1d1c7b26535b205993503b014315b122efc0dba4bbc8d6719536b950e8a",
+      "commit": "b8e56e7ca03bc65e0030c9281868add44ab6db43",
+      "computedHash": "1783980fad8726fe0d377635800b0ca22c0437d3ae811bf84c614c8a864b93e0",
       "skillPath": "skills/setup-verify/SKILL.md",
       "source": "Huyunxiu/hstack",
       "sourceType": "github"
@@ -428,8 +428,8 @@
       "sourceType": "github"
     },
     "teach": {
-      "commit": "abeeaf95660ba9e8b7c753eb38f441ca707a8823",
-      "computedHash": "31bb3eed09dd2787e290e933def99fbf7d65044a29119c224af47c01404ab228",
+      "commit": "3e16bfae7f8810fc16e49adce5e7fe0773c79762",
+      "computedHash": "e890d5ada762a45cace2d5027809195e20c9df8f8e64db86835d1b913706478b",
       "skillPath": "skills/productivity/teach/SKILL.md",
       "source": "mattpocock/skills",
       "sourceType": "github"
