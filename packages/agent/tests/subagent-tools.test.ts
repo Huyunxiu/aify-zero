@@ -196,6 +196,44 @@ describe("list-agents", () => {
       ].join("\n")
     );
   });
+
+  test("names a Delegated Bot as one", async () => {
+    const result = await runTool(
+      createListAgentsTool({
+        subagents: capability({
+          list: () =>
+            Promise.resolve({
+              running: 1,
+              limit: 8,
+              subagents: [
+                {
+                  name: "AGENT-1",
+                  sessionId: "child-1",
+                  kind: "subagent",
+                  subagentType: "bot",
+                  delegateBot: {
+                    id: "bot-reviewer",
+                    name: "Reviewer",
+                    avatarPath: null,
+                  },
+                  status: "running",
+                  runningMs: 12 * 60_000,
+                },
+              ],
+            }),
+        }),
+      }),
+      {}
+    );
+
+    expect(result.output).toBe(
+      [
+        "1 of 8 running.",
+        "",
+        "- AGENT-1 (delegated Bot Reviewer) running for 12m",
+      ].join("\n")
+    );
+  });
 });
 
 describe("send-message", () => {
