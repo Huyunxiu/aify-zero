@@ -142,3 +142,6 @@ vp exec playwright test --config e2e/playwright.config.ts e2e/subagent-continuat
   lists deferred tools. The scene has no MCP server, so its catalog is empty in both runs.
   This file proves the declared tool list, not a search result.
 - Two notices arrive, one per child run. A pass that expects one notice ends early.
+- This scene needs a quiet machine. The child's 25-second window is wall clock, so a pass that
+  shares the box with heavy work stretches it and can reach the child after it settled. Do not
+  run `vp test` beside a browser pass; the failure names `the subagent is <status>, not running`.

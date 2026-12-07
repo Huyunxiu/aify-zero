@@ -126,3 +126,5 @@ vp exec playwright test --config e2e/playwright.config.ts e2e/subagent-continuat
 - `search-tools` 的目录要有 MCP 服务器：只有 MCP 工具是 `deferred`，目录列的就是这些。现场
   里没有 MCP 服务器，所以两轮目录都是空的。这个文件证的是声明的工具表，不是一次搜索的结果。
 - 通知有两条，孩子每一轮一条。只等一条的通过会提前收工。
+- 这个现场需要一台闲机器。孩子的 25 秒窗口是墙上时间，跟重活并发跑就会被拉长，可能到孩子已经
+  落定了才动手。别把 `vp test` 和浏览器那趟并着跑；失败会写 `the subagent is <状态>, not running`。

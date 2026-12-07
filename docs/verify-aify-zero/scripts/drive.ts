@@ -652,13 +652,16 @@ const driveSubagentContinuation = async (
     // Only the four turns this pass is about: the notice a settlement wrote,
     // and the reply turn it opened. A step count would pass a retry inside one
     // turn, so the check is on turns, and on their alternation.
+    // A turn that opened and never settled must not count: the reader shows
+    // partial text while a turn runs, so text alone proves nothing.
     const wanted = turns.filter(
       (turn) =>
-        (turn.type === "user" &&
+        turn.status === "done" &&
+        ((turn.type === "user" &&
           turn.content.some(
             (step) => step.source === SUBAGENT_NOTICE_STEP_SOURCE
           )) ||
-        (turn.type === "assistant" && textOf(turn) === WAKE_ANSWER)
+          (turn.type === "assistant" && textOf(turn) === WAKE_ANSWER))
     );
 
     return wanted.length === 4 ? wanted : undefined;
