@@ -1269,6 +1269,34 @@ describe("addToolApprovalResponse", () => {
     events.close();
   });
 
+  test("writes an answer another surface already sent into the loaded turns", async () => {
+    // The Subagent View is read-only: its own client cannot send an answer, so
+    // it folds the one the parent surface sent and draws the rest of the Step.
+    const client = createSessionClient({
+      id: "session-1",
+      throttleMs: 0,
+      transport: createTestTransport({
+        loadTurns: () => Promise.resolve(heldTurns(["ap-1", "ap-2"])),
+        readOnly: true,
+      }),
+    });
+
+    client.start();
+    await vi.waitFor(() => expect(client.isHydrated()).toBeTruthy());
+
+    client.applyToolApprovalAnswer({ approvalId: "ap-1", approved: true });
+
+    expect([
+      heldPart(client.getTurns(), 0).state,
+      heldPart(client.getTurns(), 1).state,
+    ]).toStrictEqual(["approval-responded", "approval-requested"]);
+    expect(heldPart(client.getTurns(), 0).approval).toMatchObject({
+      approved: true,
+    });
+
+    client.destroy();
+  });
+
   test("returns to ready while another approval remains held, then stays submitted on the final answer", async () => {
     const calls: SendSessionInput[] = [];
     const events = sessionEvents();

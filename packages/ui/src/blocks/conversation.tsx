@@ -299,6 +299,7 @@ export function Conversation({
     loadTurnSteps,
     refreshActivities,
     stopSubagent,
+    respondSubagentApproval,
     killJob,
     cancelTimer,
     openJobOutput,
@@ -321,6 +322,7 @@ export function Conversation({
   const activityControls = useBackgroundActivityControls({
     cancelTimer,
     killJob,
+    respondSubagentApproval,
     stopSubagent,
   });
   const activitySnapshot = React.useMemo(

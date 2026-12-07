@@ -7,6 +7,7 @@ import type {
   JobOutputStreamEvent,
   SessionBackgroundActivities,
   SessionStatus,
+  SubagentApprovalOutcome,
   TurnSummary,
 } from "@workspace/agent-client";
 import * as React from "react";
@@ -63,6 +64,19 @@ export type UseAgentSessionResponse = {
   loadTurnSteps: (turnId: string) => Promise<void>;
   refreshActivities: () => Promise<void>;
   stopSubagent: (subagentSessionId: string) => Promise<{ stopped: boolean }>;
+  /** Answers one held Tool call of a Subagent and reads the activities again. */
+  respondSubagentApproval: (input: {
+    subagentSessionId: string;
+    approvalId: string;
+    approved: boolean;
+    reason?: string;
+  }) => Promise<SubagentApprovalOutcome>;
+  /** Writes an answer this view sent from another surface into the turns. */
+  applyToolApprovalAnswer: (input: {
+    approvalId: string;
+    approved: boolean;
+    reason?: string;
+  }) => void;
   killJob: (jobId: string) => Promise<{
     outcome: "requested" | "already-finished";
   }>;
@@ -206,6 +220,8 @@ export function useAgentSession({
     loadTurnSteps: sessionClient.loadTurnSteps,
     refreshActivities: sessionClient.refreshActivities,
     stopSubagent: sessionClient.stopSubagent,
+    respondSubagentApproval: sessionClient.respondSubagentApproval,
+    applyToolApprovalAnswer: sessionClient.applyToolApprovalAnswer,
     killJob: sessionClient.killJob,
     cancelTimer: sessionClient.cancelTimer,
     openJobOutput: sessionClient.openJobOutput,

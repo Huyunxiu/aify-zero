@@ -85,9 +85,16 @@ _Avoid_: Activity fold, chain of turn, tool log
 
 **Subagent View**:
 A view in the session panel. It draws the transcript of a subagent that one `task` call of
-this session started. It takes no input: the turns of a subagent belong to the call that
-made it, and nothing outside that call can answer a call it was held on.
+this session started. It has no Composer and no fork action. It answers a held Tool call,
+because its reader is the person who owns the parent session and the same decision is
+offered in the `Subagent Approval Bar`.
 _Avoid_: Subagent page, subagent pane, mini transcript
+
+**Subagent Approval Bar**:
+The strip above the `Background Dock`. It lists the held Tool calls of every subagent of
+this session: which subagent asked, the real Tool, its input, and the Approve and Deny
+actions. It is drawn only while a decision is open.
+_Avoid_: Approval dock, pending banner, review strip
 
 **Activity View**:
 A view in the session panel. It lists the background activity of the session — subagents,

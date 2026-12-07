@@ -29,6 +29,7 @@ export function createSessionRouter(runtime: ServerRuntime) {
   const {
     listSessionActivities,
     stopSessionSubagent,
+    respondSessionSubagentApproval,
     killSessionJob,
     streamJobOutput,
     cancelSessionTimer,
@@ -249,6 +250,7 @@ export function createSessionRouter(runtime: ServerRuntime) {
     streamSessionEvents,
     listSessionActivities,
     stopSessionSubagent,
+    respondSessionSubagentApproval,
     killSessionJob,
     streamJobOutput,
     cancelSessionTimer,

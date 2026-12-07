@@ -157,7 +157,7 @@ describe("the agent a Delegated Bot runs as", () => {
     expect(Object.hasOwn(agent.tools, "questionnaire")).toBeFalsy();
   });
 
-  test("folds an ask into a refusal", async () => {
+  test("passes an ask through, so a person can answer it", async () => {
     const agent = await build({
       approvalPolicy: "edit",
       toolApprovalPattern: () => Promise.resolve({ decision: "ask" }),
@@ -173,8 +173,7 @@ describe("the agent a Delegated Bot runs as", () => {
       messages: [],
     });
 
-    expect(decision).toMatchObject({ decision: "deny" });
-    expect(decision).toHaveProperty("reason");
+    expect(decision).toStrictEqual({ decision: "ask" });
   });
 });
 

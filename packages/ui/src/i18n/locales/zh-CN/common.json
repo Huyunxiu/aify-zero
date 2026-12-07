@@ -706,6 +706,12 @@
       "timer_one": "{{count}} 个定时器",
       "timer_other": "{{count}} 个定时器"
     },
+    "approval": {
+      "title": "子代理待审批",
+      "approve": "允许",
+      "deny": "拒绝",
+      "input": "入参"
+    },
     "groups": {
       "subagents": "子代理",
       "jobs": "任务",

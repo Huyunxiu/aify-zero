@@ -8,6 +8,7 @@ const idle = vi.fn();
 export const rowControls: BackgroundActivityControls = {
   pending: new Set(),
   stopSubagent: idle,
+  respondSubagentApproval: () => Promise.resolve(false),
   killJob: idle,
   cancelTimer: idle,
 };

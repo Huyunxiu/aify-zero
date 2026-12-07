@@ -1,4 +1,5 @@
-import { isAgentToolPart } from "./types";
+import type { SubagentPendingApproval } from "./background-activity";
+import { getToolName, isAgentToolPart } from "./types";
 import type {
   AgentToolPart,
   AgentTurn,
@@ -22,6 +23,76 @@ export function findToolApprovalRequests(turns: AgentTurn[]) {
   }
 
   return parts;
+}
+
+/**
+ * The name of the Tool that routes a call to a Tool the model cannot see.
+ *
+ * The routing Tool's input names the real Tool and that Tool's input, so a
+ * question about the routing Tool would hide what a person is deciding.
+ */
+const CATALOG_CALL_TOOL = "call-tool";
+
+/** The real Tool a routed call reaches, or the call itself when it is not routed. */
+function targetOf(part: AgentToolPart): { toolName: string; input: unknown } {
+  const toolName = getToolName(part);
+  const { input } = part;
+
+  if (toolName !== CATALOG_CALL_TOOL) {
+    return { toolName, input };
+  }
+
+  if (
+    typeof input === "object" &&
+    input !== null &&
+    typeof (input as { name?: unknown }).name === "string"
+  ) {
+    const routed = input as { name: string; input?: unknown };
+
+    return { toolName: routed.name, input: routed.input ?? {} };
+  }
+
+  return { toolName, input };
+}
+
+/**
+ * The Tool calls a `Subagent` waits on, in the order its head Turn asked them.
+ *
+ * A child parks with one request for each call of the step that a person has not
+ * answered, so this is what every approval surface draws. The Turn and Step ids
+ * travel with each item: an answer names the approval, and the writer needs the
+ * two rows it lands on.
+ */
+export function findPendingApprovals(
+  turns: AgentTurn[]
+): SubagentPendingApproval[] {
+  const turn = turns.findLast((candidate) => candidate.type === "assistant");
+  if (!turn) {
+    return [];
+  }
+
+  const pending: SubagentPendingApproval[] = [];
+
+  for (const step of turn.content) {
+    for (const part of step.content) {
+      if (!isAgentToolPart(part) || part.state !== "approval-requested") {
+        continue;
+      }
+
+      const target = targetOf(part);
+      pending.push({
+        approvalId: part.approval.id,
+        turnId: turn.id,
+        stepId: step.id,
+        toolCallId: part.toolCallId,
+        toolName: target.toolName,
+        input: target.input,
+        createdAt: part.approval.createdAt,
+      });
+    }
+  }
+
+  return pending;
 }
 
 export function findToolPartByToolCallId(

@@ -3,6 +3,7 @@ import { describe, expect, test } from "vitest";
 
 import {
   addToolApprovalResponse,
+  findPendingApprovals,
   heldApprovalTurn,
 } from "../src/tool-approval";
 import type {
@@ -146,5 +147,47 @@ describe(heldApprovalTurn, () => {
     turns[0] = { ...turns[0]!, status: "done" };
 
     expect(heldApprovalTurn(turns)).toBeNull();
+  });
+});
+
+describe(findPendingApprovals, () => {
+  test("names the held Turn and Step of every open call", () => {
+    expect(findPendingApprovals(heldTurns())).toStrictEqual([
+      {
+        approvalId: "ap-1",
+        createdAt: 1,
+        input: {},
+        stepId: "step-1",
+        toolCallId: "call-1",
+        toolName: "echo",
+        turnId: "turn-1",
+      },
+    ]);
+  });
+
+  test("unwraps a routed call, so the reader sees the real Tool and input", () => {
+    const turns = heldTurns();
+    const part = heldPart(turns) as unknown as Record<string, unknown>;
+    part.type = "tool-call-tool";
+    part.input = { name: "svc__destroy", input: { id: "record-1" } };
+
+    expect(findPendingApprovals(turns)).toStrictEqual([
+      {
+        approvalId: "ap-1",
+        createdAt: 1,
+        input: { id: "record-1" },
+        stepId: "step-1",
+        toolCallId: "call-1",
+        toolName: "svc__destroy",
+        turnId: "turn-1",
+      },
+    ]);
+  });
+
+  test("reports nothing when every call is answered", () => {
+    const turns = heldTurns();
+    addToolApprovalResponse(turns, [answer()]);
+
+    expect(findPendingApprovals(turns)).toStrictEqual([]);
   });
 });

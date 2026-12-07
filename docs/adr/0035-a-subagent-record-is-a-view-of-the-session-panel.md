@@ -39,8 +39,11 @@ selects nothing there.
   fails to compile instead of drawing another view.
 - The session is always the reader's own: the read-only shape it needed for the second
   column is gone.
-- A read-only record draws no answer: the approval strip and the fork action are
-  left out, not drawn and left inert. The row still says the call is held.
+- A read-only record draws no fork action: it is left out, not drawn and left inert.
+- A read-only record does answer a held Tool call. Its reader is the person who owns the
+  parent session, and the decision is the same one the `Subagent Approval Bar` offers: one
+  value carries both, so an answer given in one surface locks the other. The record keeps no
+  Composer and no fork action, so its role stays observing and deciding.
 - A record is read from a session that has an address. The session list screen has no
   panel, so a `task` row there opens nothing: that screen is the one place where the old
   column worked and this view cannot.
