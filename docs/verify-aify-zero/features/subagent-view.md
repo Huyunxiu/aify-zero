@@ -9,8 +9,9 @@ completion notice, and the read-only view of the child record.
   Opening the chain turns it into a step row.
 - The parent turn can finish before the child does.
 - The child settlement writes an Inbox notice. A short notice is a note block with the
-  label `Subagent finished`, the name, and the report. It has no buttons. A notice longer
-  than one row is a button that opens the full text in a dialog.
+  label `Subagent finished` and the report. The settlement head stays in the long form.
+  It has no buttons. A notice longer than one row is a button that opens the full text in
+  a dialog.
 - The idle parent wakes and answers from the notice, not from a second tool call.
 - The read-only child record opens at `/sessions/<id>?subagent=<child id>`. It is a tab panel
   beside the parent transcript, and it only reads. The tab takes the delegation's description

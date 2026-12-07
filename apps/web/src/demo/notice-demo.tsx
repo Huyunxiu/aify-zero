@@ -144,7 +144,7 @@ const NoticeMarker = ({
   if (variant === "separator") {
     return (
       <SystemNotice
-        label={label}
+        labelKey={sample.labelKey}
         parts={[{ createdAt: 0, text: sample.text, type: "text" }]}
       />
     );

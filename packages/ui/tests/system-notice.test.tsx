@@ -16,6 +16,7 @@ import {
   SystemNotice,
   UserMessage,
 } from "../src/blocks/user-message";
+import type { SystemNoticeLabelKey } from "../src/blocks/user-message";
 import { i18n } from "../src/i18n";
 
 const textPart = (text: string): AgentUserPart => ({
@@ -43,8 +44,13 @@ const noticeTurn = (text: string, source?: StepSource): AgentUserTurn => {
   };
 };
 
-const renderNotice = (text: string, label = "Job finished"): string =>
-  renderToStaticMarkup(<SystemNotice label={label} parts={[textPart(text)]} />);
+const renderNotice = (
+  text: string,
+  labelKey: SystemNoticeLabelKey = "jobNotice.marker"
+): string =>
+  renderToStaticMarkup(
+    <SystemNotice labelKey={labelKey} parts={[textPart(text)]} />
+  );
 
 const SHORT_NOTICE =
   "background job bash-6f1c2a9d4e07 (bash: pnpm test) finished [status: completed, exit code: 0].";
@@ -59,13 +65,14 @@ describe("the system notice", () => {
     void i18n.changeLanguage("en-US");
   });
 
-  test("draws a short notice as a static note with no control", () => {
+  test("draws a short job notice as a command, not a machine head", () => {
     const html = renderNotice(SHORT_NOTICE);
 
     expect(html).toContain('role="note"');
     expect(html).not.toContain("<button");
     expect(html).toContain("Job finished");
-    expect(html).toContain(SHORT_NOTICE);
+    expect(html).toContain("pnpm test");
+    expect(html).not.toContain("background job");
   });
 
   test("draws a notice with output as a button that keeps the output in the dialog", () => {
@@ -92,6 +99,8 @@ describe("the system notice", () => {
     expect(html).toContain('role="note"');
     expect(html).toContain("text-destructive");
     expect(html).toContain("Failed");
+    expect(html).toContain("pnpm lint");
+    expect(html).not.toContain("background job");
   });
 
   test("keeps the failure word on the long button", () => {
@@ -105,7 +114,7 @@ describe("the system notice", () => {
   test("reads the status from the head, not from the report", () => {
     const html = renderNotice(
       `subagent AGENT-1 (explore) settled: done\n\n${"[status: failed] ".repeat(10)}`,
-      "Subagent finished"
+      "subagentNotice.marker"
     );
 
     expect(html).toContain("<button");
@@ -113,21 +122,34 @@ describe("the system notice", () => {
     expect(html).not.toContain("Failed");
   });
 
-  test("keeps a real short subagent notice as a note with its report", () => {
+  test("shows a short subagent notice as its report, not its settlement line", () => {
     const html = renderNotice(
       "subagent AGENT-1 (explore) settled: done\n\nThe router is in apps/server/src/router.ts.",
-      "Subagent finished"
+      "subagentNotice.marker"
     );
 
     expect(html).toContain('role="note"');
     expect(html).not.toContain("<button");
     expect(html).toContain("The router is in apps/server/src/router.ts.");
+    expect(html).not.toContain("subagent ");
+    expect(html).not.toContain("settled:");
+  });
+
+  test("keeps a short timer notice as the sentence it was written as", () => {
+    const html = renderNotice(
+      'timer "Check the build" fired at 14:44.',
+      "timerNotice.marker"
+    );
+
+    expect(html).toContain('role="note"');
+    expect(html).toContain("Check the build");
+    expect(html).toContain("fired at 14:44.");
   });
 
   test("marks a timed-out subagent as a failure", () => {
     const html = renderNotice(
       "subagent AGENT-1 (explore) settled: timed-out",
-      "Subagent finished"
+      "subagentNotice.marker"
     );
 
     expect(html).toContain("text-destructive");
@@ -137,7 +159,7 @@ describe("the system notice", () => {
   test("gives a canceled subagent its own icon", () => {
     const html = renderNotice(
       "subagent AGENT-1 (explore) settled: canceled",
-      "Subagent finished"
+      "subagentNotice.marker"
     );
 
     expect(html).toContain("circle-slash");

@@ -158,7 +158,7 @@ export const NOTICE_GROUPS: readonly NoticeGroup[] = [
       summary: "Survey notice components",
       state: "completed",
       time: "14:41",
-      text: 'subagent "Survey notice components" finished [status: completed].',
+      text: 'subagent "Survey notice components" (explore) settled: done\n\nIt found three components that draw a notice. The separator matches this one best.',
     },
     after:
       "The subagent found three places that draw a notice. I will compare them with this marker.",

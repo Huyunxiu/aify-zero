@@ -221,6 +221,30 @@ const noticeSummary = (head: string): string =>
   head.split(". ")[0] ??
   head;
 
+/**
+ * The inline content of a short notice.
+ *
+ * A job shows its command, and a subagent shows its report. A timer already
+ * writes a human sentence, so it keeps its full text.
+ */
+const noticePreview = (
+  labelKey: SystemNoticeLabelKey,
+  view: NoticeView
+): string => {
+  if (labelKey === "jobNotice.marker") {
+    return noticeSummary(view.head);
+  }
+
+  if (labelKey === "subagentNotice.marker") {
+    const blank = view.text.indexOf("\n\n");
+    const report = blank === -1 ? "" : view.text.slice(blank + 2).trim();
+
+    return report.length > 0 ? report : noticeSummary(view.head);
+  }
+
+  return view.text;
+};
+
 /** The icon and the tone that a status earns. */
 const NoticeIcon = ({ status }: { readonly status?: string }) => {
   if (status !== undefined && NOTICE_SUCCESS_STATUSES.has(status)) {
@@ -290,20 +314,21 @@ const NoticeDialog = ({
  * One system notice: a static note when the text fits one row, or a button that
  * opens the full text when it does not.
  *
- * Every source shares this component. The text carries its own status, so the
- * component does not need to know whether a job, a subagent, or a timer wrote it.
+ * Every source shares this component. The label key selects the inline summary,
+ * and the text carries its own status.
  */
 export const SystemNotice = ({
-  label,
+  labelKey,
   parts,
 }: {
-  label: string;
+  labelKey: SystemNoticeLabelKey;
   parts: AgentUserPart[];
 }) => {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const text = getUserMessageText(parts);
   const view = noticeView(text);
+  const label = t(labelKey);
   const failure = isFailureStatus(view.status)
     ? t(NOTICE_FAILURE_LABEL_KEYS[view.status])
     : undefined;
@@ -311,9 +336,11 @@ export const SystemNotice = ({
     view.output !== undefined || view.text.length > NOTICE_INLINE_MAX_CHARS;
 
   if (!isLong) {
+    const preview = noticePreview(labelKey, view);
+
     return (
       <Marker
-        aria-label={`${label}: ${view.head}`}
+        aria-label={`${label}: ${preview}`}
         className="py-1"
         role="note"
         variant="separator"
@@ -321,7 +348,7 @@ export const SystemNotice = ({
         <NoticeIcon status={view.status} />
         <MarkerContent>
           <span className="font-medium text-foreground">{label}</span>
-          <span className="ml-1.5 text-xs">{view.text}</span>
+          <span className="ml-1.5 text-xs">{preview}</span>
           {failure === undefined ? null : (
             <span className="ml-1.5 text-xs text-destructive">{failure}</span>
           )}
@@ -368,7 +395,6 @@ type UserMessageProps = {
 };
 
 export const UserMessage = ({ turn }: UserMessageProps) => {
-  const { t } = useTranslation();
   const isTouch = useTouchPrimary();
   // A user turn wraps exactly one user step, so flattening gives back the flat
   // part list the rendering below was written against.
@@ -381,7 +407,7 @@ export const UserMessage = ({ turn }: UserMessageProps) => {
   // 完成通知和定时器到点都不是用户说的话：不画用户气泡，也不给复制与重新生成
   // 的动作。
   if (noticeKey !== undefined) {
-    return <SystemNotice label={t(noticeKey)} parts={parts} />;
+    return <SystemNotice labelKey={noticeKey} parts={parts} />;
   }
 
   return (
