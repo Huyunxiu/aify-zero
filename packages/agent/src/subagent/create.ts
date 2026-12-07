@@ -594,6 +594,10 @@ export function subagentHostOf(agent: Agent): SubagentHost {
     resolveModel: agent.resolveModel,
     sessionId: agent.sessionId,
     instructionsSections: [...agent.context.instructionsSections],
+    ...(agent.context.botInstructions === undefined
+      ? {}
+      : { botInstructions: agent.context.botInstructions }),
+    delegatableBots: agent.context.delegatableBots,
     approvalPolicy: agent.approvalPolicy,
     ...(agent.toolApprovalPattern === undefined
       ? {}

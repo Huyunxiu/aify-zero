@@ -75,6 +75,7 @@ export interface SubagentSupervisorOptions {
     parentSessionId: string;
     childSessionId: string;
   }) => Promise<ContinuationHost | undefined>;
+  /**
    * Resolve a custom Bot into everything a Delegated Bot run needs.
    *
    * The agent package cannot read Bot rows or acquire sandboxes, so the host
@@ -690,26 +691,6 @@ export class SubagentSupervisor {
     }
   }
 
-  // Read the parent's approval pattern at child start time because the
-  // composition root registers it after `Agent` constructs `subagents`.
-  #hostOf(agent: Agent): SubagentHost {
-    return {
-      context: agent.context,
-      tools: agent.tools,
-      toolExposure: agent.toolExposure,
-      toolRoute: agent.toolRoute,
-      resolveModel: agent.resolveModel,
-      sessionId: agent.sessionId,
-      toolApprovalPattern: agent.toolApprovalPattern,
-      compaction: agent.extensions.capability(Capabilities.compaction),
-      approvalPolicy: agent.approvalPolicy,
-      ...(agent.context.botInstructions === undefined
-        ? {}
-        : { botInstructions: agent.context.botInstructions }),
-      delegatableBots: agent.context.delegatableBots,
-    };
-  }
-
   async #childrenOf(parentSessionId: string): Promise<SessionRecord[]> {
     const rows = await this.#store.listChildSessions(parentSessionId);
     return rows.filter((child) => child.kind === "subagent");
@@ -855,7 +836,7 @@ export class SubagentSupervisor {
               report,
               dropped,
               runKey: childAgent.session.turns.at(-1)?.id,
-            ...(await this.#settlementOf(child.delegateBotId)),
+              ...(await this.#settlementOf(child.delegateBotId)),
             })
           );
         }

@@ -68,6 +68,7 @@ const sessionRow: SessionRecord = {
   parentSessionId: null,
   parentToolCallId: null,
   subagentName: null,
+  delegateBotId: null,
   lastPayload: null,
   approvalPolicy: "edit",
   deletedAt: null,

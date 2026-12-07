@@ -277,7 +277,11 @@ const parentAgent = (
 ): Agent =>
   ({
     sessionId: "parent-1",
-    context: { model: testModel(), delegatableBots: delegatable },
+    context: {
+      model: testModel(),
+      delegatableBots: delegatable,
+      instructionsSections: [],
+    },
     tools: {},
     toolExposure: new Map(),
     toolRoute: new Map(),
@@ -458,6 +462,7 @@ describe("Bot Delegation authority", () => {
         botId: "parent-bot",
         projectId: "project-1",
         delegatableBots: delegateBots,
+        instructionsSections: [],
       },
       tools: {},
       toolExposure: new Map(),
