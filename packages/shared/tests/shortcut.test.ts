@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import {
+  conflictOther,
   DEFAULT_SHORTCUT_OVERRIDES,
   findResolvedConflict,
   formatShortcut,
@@ -351,6 +352,13 @@ describe("Conflicts", () => {
     expect(
       findResolvedConflict({ "new-session": binding("KeyJ", ["mod"]) })
     ).toBeNull();
+  });
+
+  test("The other side of a conflict returns the other Shortcut", () => {
+    const conflict = { first: "new-session", second: "open-settings" } as const;
+
+    expect(conflictOther(conflict, "new-session")).toBe("open-settings");
+    expect(conflictOther(conflict, "open-settings")).toBe("new-session");
   });
 
   test("A reset can land on the keys of another Shortcut", () => {
