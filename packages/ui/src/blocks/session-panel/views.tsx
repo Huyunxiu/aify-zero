@@ -13,6 +13,7 @@ import {
   ActivityIcon,
   BotIcon,
   FileDiffIcon,
+  MessagesSquareIcon,
   PlusIcon,
   SquareTerminalIcon,
 } from "lucide-react";
@@ -25,6 +26,7 @@ export const TAB_ICONS: Record<SessionPanelView, ReactNode> = {
   activity: <ActivityIcon className="size-3.5" />,
   files: <FolderIcon size={14} />,
   review: <FileDiffIcon size={14} />,
+  side: <MessagesSquareIcon className="size-3.5" />,
   subagent: <BotIcon className="size-3.5" />,
   terminal: <SquareTerminalIcon size={14} />,
 };
@@ -39,6 +41,7 @@ export const TAB_LABEL_KEYS = {
   activity: "panel.tabs.activity",
   files: "panel.tabs.files",
   review: "panel.tabs.review",
+  side: "panel.tabs.side",
   subagent: "panel.tabs.subagent",
   terminal: "panel.tabs.terminal",
 } as const satisfies Record<SessionPanelView, string>;
@@ -54,6 +57,7 @@ export const PICKABLE_VIEWS = [
   "activity",
   "files",
   "review",
+  "side",
   "terminal",
 ] as const satisfies readonly SessionPanelView[];
 
@@ -77,6 +81,10 @@ type TabDescription = {
 function tabLabel(tab: PanelTab, t: TFunction): string {
   if (tab.view === null) {
     return t("panel.tabs.new");
+  }
+
+  if (tab.view === "side") {
+    return tab.side?.title ?? t(TAB_LABEL_KEYS.side);
   }
 
   if (tab.view === "subagent") {

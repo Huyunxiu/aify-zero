@@ -5,18 +5,19 @@
 每个用户能碰到、又可能被改动弄坏的特性一个文件。验收时只走这次改动碰到的那些文件。
 索引本身要对着应用核一遍：打不开的条目是文档 bug，不是通过。
 
-| 特性                                      | 入口                                      | 现场剧本                | 自动化检查                                                                                                    |
-| ----------------------------------------- | ----------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------- |
-| [会话生命周期](session-lifecycle.zh.md)   | 侧栏的 `New Session`                      | `session-delete`        | `drive.ts --feature session-lifecycle`、`e2e/session-delete.e2e.ts`                                           |
-| [输入框与队列](composer-queue.zh.md)      | 页面底部的输入框                          | `slow-answer`           | `e2e/composer.e2e.ts`、`e2e/batching.e2e.ts`                                                                  |
-| [审批](approvals.zh.md)                   | 输入框工具栏的档位按钮                    | `edit-then-answer`      | `e2e/approval-policy.e2e.ts`                                                                                  |
-| [子代理视图](subagent-view.zh.md)         | 会话地址上的 `?subagent=<id>`             | `subagent`              | `e2e/subagent-view.e2e.ts`、`e2e/subagent.e2e.ts`                                                             |
-| [子代理续跑](subagent-continuation.zh.md) | 子代理跑着时留下的轮边界待办项（API）     | `subagent-continuation` | `drive.ts --feature subagent-continuation`、`e2e/subagent-continuation.e2e.ts`                                |
-| [Bot 委派](bot-delegation.zh.md)          | Bot 行菜单的 `Configure` → `Delegation`   | 任意                    | `e2e/bot-delegation.e2e.ts`                                                                                   |
-| [委派 Bot 运行](delegated-bot.zh.md)      | `Delegation` → `Selected`，然后发一条消息 | `delegated-bot`         | `e2e/delegation-run.e2e.ts`                                                                                   |
-| [快捷键](shortcuts.zh.md)                 | `Settings` → `Shortcuts`，或侧栏徽章      | 任意                    | `vp run e2e --grep "Shortcuts start a Session\|A cleared Shortcut frees"`                                     |
-| [供应商与设置](providers-settings.zh.md)  | 左下角的 `Settings`                       | 任意                    | `e2e/bots-settings.e2e.ts`、`e2e/settings-keepalive.e2e.ts`                                                   |
-| [分叉](fork.zh.md)                        | 回答动作行里的分叉图标                    | 手工                    | `packages/ui/tests/assistant-message-fork.test.tsx`、`packages/server/tests/session-fork-composition.test.ts` |
+| 特性                                      | 入口                                      | 现场剧本                                         | 自动化检查                                                                                                    |
+| ----------------------------------------- | ----------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| [会话生命周期](session-lifecycle.zh.md)   | 侧栏的 `New Session`                      | `session-delete`                                 | `drive.ts --feature session-lifecycle`、`e2e/session-delete.e2e.ts`                                           |
+| [输入框与队列](composer-queue.zh.md)      | 页面底部的输入框                          | `slow-answer`                                    | `e2e/composer.e2e.ts`、`e2e/batching.e2e.ts`                                                                  |
+| [审批](approvals.zh.md)                   | 输入框工具栏的档位按钮                    | `edit-then-answer`                               | `e2e/approval-policy.e2e.ts`                                                                                  |
+| [子代理视图](subagent-view.zh.md)         | 会话地址上的 `?subagent=<id>`             | `subagent`                                       | `e2e/subagent-view.e2e.ts`、`e2e/subagent.e2e.ts`                                                             |
+| [子代理续跑](subagent-continuation.zh.md) | 子代理跑着时留下的轮边界待办项（API）     | `subagent-continuation`                          | `drive.ts --feature subagent-continuation`、`e2e/subagent-continuation.e2e.ts`                                |
+| [Bot 委派](bot-delegation.zh.md)          | Bot 行菜单的 `Configure` → `Delegation`   | 任意                                             | `e2e/bot-delegation.e2e.ts`                                                                                   |
+| [委派 Bot 运行](delegated-bot.zh.md)      | `Delegation` → `Selected`，然后发一条消息 | `delegated-bot`                                  | `e2e/delegation-run.e2e.ts`                                                                                   |
+| [快捷键](shortcuts.zh.md)                 | `Settings` → `Shortcuts`，或侧栏徽章      | 任意                                             | `vp run e2e --grep "Shortcuts start a Session\|A cleared Shortcut frees"`                                     |
+| [供应商与设置](providers-settings.zh.md)  | 左下角的 `Settings`                       | 任意                                             | `e2e/bots-settings.e2e.ts`、`e2e/settings-keepalive.e2e.ts`                                                   |
+| [分叉](fork.zh.md)                        | 回答动作行里的分叉图标                    | 手工                                             | `packages/ui/tests/assistant-message-fork.test.tsx`、`packages/server/tests/session-fork-composition.test.ts` |
+| [侧边会话](side-session.zh.md)            | 输入框里的 `/btw`、面板标签或 `?side=`    | `docs/verify-aify-zero/scenes/side-session.json` | `drive.ts --feature side-session`、`e2e/side-session.e2e.ts`                                                  |
 
 ## 让地图保持诚实
 

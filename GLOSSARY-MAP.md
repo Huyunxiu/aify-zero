@@ -22,6 +22,9 @@ and the other contexts use the same word.
 
 ## Relationships
 
+- **packages/server → packages/ui**: `Side Session` and `Promote` are defined in
+  `packages/server/GLOSSARY.md`. The panel shows one in its `Side Session View`, and it
+  does not make a second word for it.
 - **packages/ui ↔ packages/server**: the server counts changes and baselines with the same
   words. The vocabulary is only in `packages/ui/GLOSSARY.md`, and the server does not make
   its own word. (Note: "baseline" here means the baseline of a change comparison. It is not

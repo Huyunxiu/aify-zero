@@ -27,11 +27,18 @@ export const readBotId = (
  * What a session address can say.
  *
  * The session list and one session are two forms of the same address, so both
- * routes declare this shape. These three keys are all an address carries.
+ * routes declare this shape. These four keys are all an address carries.
  */
 export type SessionSearch = {
   botId?: string;
   projectId?: string;
+  /**
+   * The Side Session the session panel shows.
+   *
+   * A notification for a Side Session points at the host and names the side
+   * here, so a click opens the host and focuses that Side Session tab.
+   */
+  side?: string;
   subagent?: string;
 };
 
@@ -46,6 +53,7 @@ export const validateSessionSearch = (
 ): SessionSearch => ({
   botId: readBotId(search),
   projectId: readProjectId(search),
+  side: readSideSessionId(search),
   subagent: readSubagentId(search),
 });
 
@@ -59,3 +67,14 @@ export const validateSessionSearch = (
 export const readSubagentId = (
   search: Record<string, unknown>
 ): string | undefined => readId(search, "subagent");
+
+/**
+ * Reads the Side Session that the session panel shows.
+ *
+ * Like the subagent id, it is a selection rather than a visibility: the tab
+ * stays selected whether or not the panel is open, and a panel that mounts with
+ * it builds that tab.
+ */
+export const readSideSessionId = (
+  search: Record<string, unknown>
+): string | undefined => readId(search, "side");

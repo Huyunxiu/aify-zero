@@ -84,6 +84,11 @@ The scripts live in `packages/agent/scenarios/`. `--scenario` names one there wi
 `.json`. A value that is an absolute path, holds `/`, or ends in `.json` is read from disk as
 a path, from the current directory, so a one-off script can live in `/tmp`.
 
+A feature whose scene needs a different shape from the shared scripts keeps its own file
+under `docs/verify-aify-zero/scenes/` and passes that path, for example
+`--scenario docs/verify-aify-zero/scenes/side-session.json`. The feature map names the path
+it needs.
+
 The table names the scripts the mapped features need; the directory holds more.
 
 ## Doctor
@@ -119,9 +124,12 @@ It needs the scene that the feature names (`session-delete` for this one) and st
 exact `scene.ts` command when the scene runs another script. It drives headless Chromium,
 writes one screenshot per state, and checks the persisted side effect through the API.
 
-A scene serves one pass. The driver mints its own Sign-in Link, so the ten-minute ticket does
-not limit it. A failed pass leaves the session it made behind, and the driver then refuses the
-scene with the restart command: stop the scene and start a new one.
+A scene serves one pass. A passed pass spends the scene too: the fake provider consumes each
+rule in its script once, so a second drive against the same scene answers
+`fake provider: the scenario ran out of rules`. The driver mints its own Sign-in Link, so the
+ten-minute ticket does not limit it; the script does. Start a new scene for every drive. A
+failed pass also leaves the session it made behind, and the driver then refuses the scene:
+stop it and start a new one.
 
 Manual pass: open the Sign-in Link and follow the feature file. Each file holds four
 sections: sub-features, how to get there as a person, how to drive it, and gotchas.

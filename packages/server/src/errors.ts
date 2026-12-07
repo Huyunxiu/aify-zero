@@ -134,7 +134,15 @@ export const ErrorMap = {
     message: "This chat cannot be advanced by the runner.",
     data: z.object({
       sessionId: z.string(),
-      kind: z.enum(["main", "subagent"]),
+      kind: z.enum(["main", "subagent", "side"]),
+    }),
+  },
+  SESSION_NOT_SIDE: {
+    status: 409,
+    message: "This chat is not a side session.",
+    data: z.object({
+      sessionId: z.string(),
+      kind: z.enum(["main", "subagent", "side"]),
     }),
   },
   NOTHING_TO_COMPACT: {

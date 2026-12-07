@@ -40,6 +40,7 @@ describe("panel tabs", () => {
       {
         files: null,
         id: "agent",
+        side: null,
         subagent: { sessionId: "child-1", title: "Explore the parser" },
         view: "subagent",
       },
@@ -67,7 +68,13 @@ describe("panel tabs", () => {
 
     expect(state.activeId).toBe("activity");
     expect(state.tabs).toStrictEqual([
-      { files: null, id: "activity", subagent: null, view: "activity" },
+      {
+        files: null,
+        id: "activity",
+        side: null,
+        subagent: null,
+        view: "activity",
+      },
     ]);
   });
 
@@ -80,7 +87,7 @@ describe("panel tabs", () => {
 
     expect(state.activeId).toBe("new");
     expect(state.tabs).toStrictEqual([
-      { files: null, id: "new", subagent: null, view: "files" },
+      { files: null, id: "new", side: null, subagent: null, view: "files" },
     ]);
   });
 
@@ -137,6 +144,49 @@ describe("panel tabs", () => {
     expect(state.tabs[0]?.subagent?.title).toBe("Explore the parser");
   });
 
+  test("a Side Session opens its own tab", () => {
+    const state = panelReducer(initialPanelState("new"), {
+      id: "a",
+      side: { sessionId: "side-1" },
+      type: "openSide",
+    });
+
+    expect(state.activeId).toBe("a");
+    expect(state.tabs).toStrictEqual([
+      {
+        files: null,
+        id: "a",
+        side: { sessionId: "side-1" },
+        subagent: null,
+        view: "side",
+      },
+    ]);
+  });
+
+  test("the chooser page becomes the chosen Side Session", () => {
+    const state = run(
+      initialPanelState("new"),
+      { id: "new", type: "openView", view: "side" },
+      { id: "a", side: { sessionId: "side-1" }, type: "openSide" }
+    );
+
+    expect(idsOf(state)).toStrictEqual(["new"]);
+    expect(state.activeId).toBe("new");
+    expect(state.tabs[0]?.side).toStrictEqual({ sessionId: "side-1" });
+  });
+
+  test("clicking the same Side Session returns to its own tab", () => {
+    const state = run(
+      initialPanelState("new"),
+      { id: "a", side: { sessionId: "side-1" }, type: "openSide" },
+      { id: "b", side: { sessionId: "side-2" }, type: "openSide" },
+      { id: "c", side: { sessionId: "side-1" }, type: "openSide" }
+    );
+
+    expect(idsOf(state)).toStrictEqual(["a", "b"]);
+    expect(state.activeId).toBe("a");
+  });
+
   test("addTab keeps a single empty page", () => {
     const state = run(initialPanelState("new"), { id: "next", type: "addTab" });
 
@@ -166,7 +216,7 @@ describe("panel tabs", () => {
     );
 
     expect(state.tabs).toStrictEqual([
-      { files: null, id: "a", subagent: null, view: null },
+      { files: null, id: "a", side: null, subagent: null, view: null },
     ]);
     expect(state.activeId).toBe("a");
   });

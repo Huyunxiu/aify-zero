@@ -51,6 +51,7 @@ export type {
   TurnTableRow,
   TurnWrite,
 } from "./types";
+export { isDirectlyRunnableKind } from "./types";
 export { compactDetail } from "./turn-record";
 export type { RecordedStep } from "./turn-record";
 export type { TurnDetail } from "./turn-record";
@@ -115,6 +116,24 @@ export interface AgentStore {
    * 这里能把它们找回来清干净。
    */
   listChildSessions(parentSessionId: string): Promise<SessionRecord[]>;
+
+  /**
+   * The Side Sessions of one host session, newest activity first.
+   *
+   * A Side Session is `kind: "side"` with `parentSessionId` naming its host
+   * (ADR 0059). The list is the switcher's order and the delete guard's input:
+   * a promoted row is `main` and is not here.
+   */
+  listSideSessions(hostSessionId: string): Promise<SessionRecord[]>;
+
+  /**
+   * Promote a Side Session: `kind: "main"` and no host.
+   *
+   * `forkedFromSessionId`, `activeHeadId`, and `updatedAt` stay as they are, so
+   * the new top-level session keeps its inherited transcript and its place in
+   * the order. A row that is not a live Side Session reports zero.
+   */
+  promoteSession(sessionId: string): Promise<number>;
 
   saveSession(session: SessionWrite): Promise<boolean>;
 

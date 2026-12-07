@@ -250,7 +250,8 @@
     "command": "command"
   },
   "promptCommand": {
-    "compact": "compact"
+    "compact": "compact",
+    "btw": "btw"
   },
   "approvalPolicy": {
     "label": "Approvals",
@@ -278,7 +279,10 @@
     "manualFullResult": "Compacted to the minimum context ({{before}} → {{after}} tokens).",
     "failed": "Could not compact the context.",
     "commandOnly": "The /compact command must be sent on its own.",
-    "noSession": "Send a message first; there is no history to compact yet."
+    "noSession": "Send a message first; there is no history to compact yet.",
+    "command": {
+      "description": "Compact this chat's context"
+    }
   },
   "metrics": {
     "turn": {
@@ -383,6 +387,10 @@
       "canceled": "Canceled",
       "timedOut": "Timed out",
       "error": "Error"
+    },
+    "emptySession": {
+      "description": "Messages will appear here as the session progresses.",
+      "title": "Start a session"
     }
   },
   "relativeTime": {
@@ -487,7 +495,8 @@
       "terminal": "Terminal",
       "review": "Changes",
       "subagent": "Subagent",
-      "activity": "Activity"
+      "activity": "Activity",
+      "side": "Side session"
     }
   },
   "files": {
@@ -738,5 +747,35 @@
       "dueNow": "due now"
     },
     "activeCount": "{{count}} active"
+  },
+  "sideSession": {
+    "chooser": {
+      "description": "A side session explores one question beside this session, with the same tools.",
+      "empty": "No side sessions yet.",
+      "hint": "Start one with /btw in the composer, or with the action above.",
+      "title": "Side sessions"
+    },
+    "command": {
+      "description": "Start a side session",
+      "empty": "Write a side question after /btw.",
+      "blocked": {
+        "nested": "A side session cannot start another side session.",
+        "noHost": "Send a message first; there is no session for a side session yet."
+      }
+    },
+    "delete": "Delete",
+    "deleteDescription": "This side session and its history leave the switcher.",
+    "deleteFailed": "Could not delete the side session.",
+    "deleteTitle": "Delete side session",
+    "empty": {
+      "description": "Ask a side question here. The host session keeps running.",
+      "title": "Side session"
+    },
+    "failed": "Could not start the side session.",
+    "new": "New side session",
+    "promote": "Promote",
+    "promoteFailed": "Could not promote the side session.",
+    "switcher": "Side sessions",
+    "untitled": "Untitled"
   }
 }

@@ -63,6 +63,13 @@ import { ContextOccupancy } from "./token-context";
 export type SessionComposerProps = {
   /** The background activity the `Background Dock` draws. */
   activity: BackgroundActivityValue;
+  /**
+   * Whether the selected Model takes an image.
+   *
+   * A surface that follows another session's Model has no Model list of its
+   * own, so it states the fact instead of leaving the attachments disabled.
+   */
+  acceptsImage?: boolean;
   /** The Approval Policy a new turn runs with. */
   approvalPolicy: ApprovalPolicy;
   /** What Enter means while a turn runs. */
@@ -131,6 +138,12 @@ export type SessionComposerProps = {
   revisionKey: string;
   /** The session whose breakdown is read; absent before the session exists. */
   sessionId?: string;
+  /**
+   * Whether the Composer draws the project, Model, and Approval Policy selects.
+   *
+   * A Side Session follows its host, so it has nothing to pick here.
+   */
+  showConfiguration?: boolean;
   /** The skills the editor offers after `@`. */
   skills: AgentSkill[];
   /** The state of the current turn. */
@@ -165,6 +178,7 @@ function Column({ children }: { readonly children: ReactNode }) {
  * provider for that surface.
  */
 export function SessionComposer({
+  acceptsImage,
   activity,
   approvalPolicy,
   breakdown,
@@ -200,6 +214,7 @@ export function SessionComposer({
   projects,
   revisionKey,
   sessionId,
+  showConfiguration = true,
   skills,
   status,
   turns,
@@ -272,27 +287,31 @@ export function SessionComposer({
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="start" className="min-w-max">
                     <ComposerAddAttachments
-                      disabled={!selectedModel?.acceptsImage}
+                      disabled={!(acceptsImage ?? selectedModel?.acceptsImage)}
                     />
                   </DropdownMenuContent>
                 </DropdownMenu>
-                <ProjectSelect
-                  locked={projectLocked}
-                  onProjectChange={onProjectChange}
-                  projectId={projectId}
-                  projects={projects}
-                />
-                <ModelSelect
-                  models={models}
-                  model={model}
-                  modelEffort={modelEffort}
-                  onModelChange={onModelChange}
-                  onModelEffortChange={onModelEffortChange}
-                />
-                <ApprovalPolicySelect
-                  approvalPolicy={approvalPolicy}
-                  onApprovalPolicyChange={onApprovalPolicyChange}
-                />
+                {showConfiguration ? (
+                  <>
+                    <ProjectSelect
+                      locked={projectLocked}
+                      onProjectChange={onProjectChange}
+                      projectId={projectId}
+                      projects={projects}
+                    />
+                    <ModelSelect
+                      models={models}
+                      model={model}
+                      modelEffort={modelEffort}
+                      onModelChange={onModelChange}
+                      onModelEffortChange={onModelEffortChange}
+                    />
+                    <ApprovalPolicySelect
+                      approvalPolicy={approvalPolicy}
+                      onApprovalPolicyChange={onApprovalPolicyChange}
+                    />
+                  </>
+                ) : null}
               </ComposerTools>
               <div className="flex items-center gap-2">
                 {isGenerating ? (

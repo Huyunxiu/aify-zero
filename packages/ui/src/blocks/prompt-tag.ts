@@ -40,12 +40,17 @@ export type PromptCompactCommand = {
   id: string;
 };
 
+/** The command that starts a Side Session. */
+export type PromptBtwCommand = {
+  id: "btw";
+};
+
 /**
  * Union of commands parsed from a `[@id](command://id)` link. Each id maps
  * to its own variant, e.g. compact -> PromptCompactCommand. Add a new
  * variant here (and a case in PromptCommandTag.extract) for new commands.
  */
-export type PromptCommand = PromptCompactCommand;
+export type PromptCommand = PromptCompactCommand | PromptBtwCommand;
 
 /**
  * Split a serialized mention link into its sigil-stripped value and its
@@ -93,6 +98,9 @@ export const PromptCommandTag: PromptTag<PromptCommand> = {
       case "compact": {
         return { id } satisfies PromptCompactCommand;
       }
+      case "btw": {
+        return { id } satisfies PromptBtwCommand;
+      }
       default: {
         // Unknown ids fall back to the base shape so the command still
         // round-trips through serialization.
@@ -120,6 +128,26 @@ export const PromptCommandTag: PromptTag<PromptCommand> = {
  * types live on the individual tag exports.
  */
 export const PROMPT_TAGS: PromptTag<any>[] = [PromptSkillTag, PromptCommandTag];
+
+/**
+ * Read the prompt of a `/btw` submit, from either way the reader can write it.
+ *
+ * The command menu writes a mention link; a reader who types the command gets
+ * plain text. Both count only at the start of the message, because a command
+ * works only there.
+ *
+ * @param text - The serialized Composer text.
+ * @returns The prompt after the command, or undefined when the text is not one.
+ */
+export const parseBtwPrompt = (text: string): string | undefined => {
+  // The raw form needs a boundary: `/btwx` is a different word, not this
+  // command. The menu form is already fenced by its link.
+  const match = /^(?:\[@btw\]\(command:\/\/btw\)\s*|\/btw(?:\s+|$))/u.exec(
+    text
+  );
+
+  return match === null ? undefined : text.slice(match[0].length);
+};
 
 /**
  * Parse a command link at the very start of serialized text, e.g.

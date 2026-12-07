@@ -15,7 +15,12 @@ import { createSessionActivityProcedures } from "./session.activities";
 import { createSessionEventProcedures } from "./session.events";
 import { createSessionInboxProcedures } from "./session.inbox";
 import { createSessionQueryProcedures } from "./session.queries";
-import { approvalPolicySchema, forkSessionSchema } from "./session.schema";
+import {
+  approvalPolicySchema,
+  createSideSessionSchema,
+  forkSessionSchema,
+  sideSessionHostSchema,
+} from "./session.schema";
 
 /** Create session lifecycle and query procedures bound to one server runtime. */
 export function createSessionRouter(runtime: ServerRuntime) {
@@ -162,6 +167,67 @@ export function createSessionRouter(runtime: ServerRuntime) {
       return { sessionId: input.sessionId, removed };
     });
 
+  /**
+   * Create a Side Session under one host session.
+   *
+   * The body may carry the first prompt. The row and that item are one request:
+   * a prompt the queue refuses removes the row again.
+   */
+  const createSideSession = publicProcedure
+    .route({ method: "POST", path: "/sessions/{sessionId}/side-sessions" })
+    .errors({
+      MODEL_NOT_FOUND: ErrorMap.MODEL_NOT_FOUND,
+      MODEL_UNSUPPORTED_INPUT: ErrorMap.MODEL_UNSUPPORTED_INPUT,
+      PROVIDER_KEY_MISSING: ErrorMap.PROVIDER_KEY_MISSING,
+      SESSION_NOT_FOUND: ErrorMap.SESSION_NOT_FOUND,
+      SESSION_NOT_RUNNABLE: ErrorMap.SESSION_NOT_RUNNABLE,
+    })
+    .input(createSideSessionSchema)
+    .handler(async ({ input }) => {
+      const hasPrompt =
+        input.text !== undefined || (input.files?.length ?? 0) > 0;
+
+      return await sessionHost.createSideSession({
+        hostSessionId: input.sessionId,
+        ...(hasPrompt && input.model !== undefined
+          ? {
+              prompt: {
+                text: input.text ?? "",
+                ...(input.files === undefined ? {} : { files: input.files }),
+                model: input.model,
+                ...(input.modelEffort === undefined
+                  ? {}
+                  : { modelEffort: input.modelEffort }),
+              },
+            }
+          : {}),
+      });
+    });
+
+  /** List the Side Sessions of one host session, newest activity first. */
+  const listSideSessions = publicProcedure
+    .route({ method: "GET", path: "/sessions/{sessionId}/side-sessions" })
+    .input(sideSessionHostSchema)
+    .handler(async ({ input }) => ({
+      sessions: await runtime.store.listSideSessions(input.sessionId),
+    }));
+
+  /** Detach a Side Session from its host and return the promoted row. */
+  const promoteSideSession = publicProcedure
+    .route({ method: "POST", path: "/sessions/{sessionId}/promote" })
+    .errors({
+      SESSION_NOT_FOUND: ErrorMap.SESSION_NOT_FOUND,
+      SESSION_NOT_SIDE: ErrorMap.SESSION_NOT_SIDE,
+    })
+    .input(sideSessionHostSchema)
+    .handler(async ({ input }) => {
+      const { sessionId } = await sessionHost.promoteSideSession(
+        input.sessionId
+      );
+      const session = await runtime.store.getSessionById(sessionId);
+      return { session, sessionId };
+    });
+
   return {
     createSession,
     setApprovalPolicy,
@@ -177,6 +243,9 @@ export function createSessionRouter(runtime: ServerRuntime) {
     getContextBreakdown,
     compactSession,
     forkSession,
+    createSideSession,
+    listSideSessions,
+    promoteSideSession,
     streamSessionEvents,
     listSessionActivities,
     stopSessionSubagent,

@@ -50,7 +50,13 @@ import { hasVisibleText } from "../outbox/text";
 import type { OutboxRecorder } from "../outbox/types";
 import { SessionEventRegistry } from "../session-events";
 import type { RunHandle } from "../session-events";
-import type { SessionEndStatus, TurnRecord, TurnStatus } from "../storage";
+import { isDirectlyRunnableKind } from "../storage";
+import type {
+  SessionEndStatus,
+  TurnRecord,
+  TurnStatus,
+  TurnSummaryEntry,
+} from "../storage";
 import {
   INTERRUPTED_TURN_ERROR,
   recoverInterruptedRuns,
@@ -357,7 +363,9 @@ export class AgentRunner {
     failures: RunnerStartReport["failures"]
   ): Promise<void> {
     for (const session of await this.#store.listSessionsHoldingAnAnswer()) {
-      if (session.kind !== "main") {
+      // A Side Session holds its own approvals, so boot recovers it exactly like
+      // a `main` one. Only a Subagent is advanced by its supervising call.
+      if (!isDirectlyRunnableKind(session.kind)) {
         continue;
       }
 
@@ -487,6 +495,10 @@ export class AgentRunner {
     }
 
     this.#assertIdle(sessionId);
+    // A Side Session is a full session with its own run. A host delete takes its
+    // unpromoted Side Sessions with it, so none of them may be running now
+    // (ADR 0059).
+    await this.#assertSideSessionsIdle(sessionId);
 
     // Stop child subagents first so none write into rows about to be removed.
     await this.#subagents.stopChildren(sessionId);
@@ -1115,6 +1127,113 @@ export class AgentRunner {
   }
 
   /**
+   * Start a Side Session under one host session.
+   *
+   * The new row is a full session: its own inbox, its own run, its own sandbox
+   * key, and its own title. It inherits the host's settled transcript through a
+   * fork pointer, so the copy costs one row (ADR 0049, ADR 0059). The host may be
+   * running or hold background work: neither blocks the start, because the Side
+   * Session reads settled history and does not wait on the host's run lock.
+   *
+   * A host with no settled assistant turn still starts one, with an empty
+   * history, so the first Run never fails just because it has not settled.
+   */
+  async createSideSession(
+    hostSessionId: string
+  ): Promise<{ sessionId: string }> {
+    const host = await this.#store.getSessionById(hostSessionId);
+    if (!host) {
+      throw new AgentRunnerError("SESSION_NOT_FOUND", {
+        sessionId: hostSessionId,
+      });
+    }
+
+    if (host.kind !== "main") {
+      throw new AgentRunnerError("SESSION_NOT_RUNNABLE", {
+        sessionId: hostSessionId,
+        kind: host.kind,
+      });
+    }
+
+    // The latest settled answer is the point that the side session continues
+    // from. A turn that is still moving would move the history with it, so only
+    // a settled answer counts. Work that the host started and has not heard from
+    // does not block this: the side session reads the transcript, not the host's
+    // activity.
+    const summaries = await this.#store.listTurnSummaries(hostSessionId);
+    let point: TurnSummaryEntry | undefined;
+    for (let index = summaries.length - 1; index >= 0; index -= 1) {
+      const turn = summaries[index]!;
+      if (turn.type === "assistant" && SETTLED_TURN_STATUSES.has(turn.status)) {
+        point = turn;
+        break;
+      }
+    }
+
+    const sessionId = generateSessionId();
+    await this.#store.saveSession({
+      id: sessionId,
+      // The Title Extension writes the title after the first user turn. An empty
+      // title is the state that asks for one.
+      title: "",
+      metadata: {},
+      kind: "side",
+      parentSessionId: host.id,
+      // The head is the inherited answer. It lives in the host, and the branch
+      // read follows the pointer there.
+      ...(point === undefined
+        ? {}
+        : {
+            activeHeadId: point.id,
+            forkedFromSessionId: host.id,
+          }),
+      // A Side Session works with the host's Bot, project, and posture, so the
+      // host's limits and directories apply without a second picker.
+      botId: host.botId,
+      projectId: host.projectId,
+      approvalPolicy: host.approvalPolicy,
+    });
+
+    return { sessionId };
+  }
+
+  /**
+   * Promote a Side Session to a top-level session, in place.
+   *
+   * No turn is copied: the row keeps its head and the session it forked from, so
+   * the inherited transcript stays readable and the promoted session has an
+   * independent life. A running Side Session may be promoted; the run is in no
+   * way attached to its host.
+   */
+  async promoteSideSession(sessionId: string): Promise<{ sessionId: string }> {
+    const session = await this.#store.getSessionById(sessionId);
+    if (!session) {
+      throw new AgentRunnerError("SESSION_NOT_FOUND", { sessionId });
+    }
+
+    // Only a Side Session has a host to leave. A `main` row is already what the
+    // caller asked for, and a `subagent` row never becomes one.
+    if (session.kind !== "side") {
+      throw new AgentRunnerError("SESSION_NOT_SIDE", {
+        sessionId,
+        kind: session.kind,
+      });
+    }
+
+    const promoted = await this.#store.promoteSession(sessionId);
+    if (promoted === 0) {
+      // Another window promoted or deleted the row between the read and the
+      // write; the row now answers for itself.
+      const current = await this.#store.getSessionById(sessionId);
+      if (!current) {
+        throw new AgentRunnerError("SESSION_NOT_FOUND", { sessionId });
+      }
+    }
+
+    return { sessionId };
+  }
+
+  /**
    * Stop claiming runs, then drain subagents, live runs, and extension tasks, so
    * the caller can close the store without a write landing after it.
    */
@@ -1248,6 +1367,30 @@ export class AgentRunner {
   }
 
   /**
+   * Refuse a host delete while one of its unpromoted Side Sessions is running.
+   *
+   * A row keeps `running` or `wait_review` in this process and in any other one,
+   * so the check reads the row as well as the live registry: a Side Session that
+   * another window holds must not be deleted under it.
+   */
+  async #assertSideSessionsIdle(hostSessionId: string): Promise<void> {
+    for (const side of await this.#store.listSideSessions(hostSessionId)) {
+      const busy =
+        this.#liveRun(side.id) !== undefined ||
+        side.activeStreamId !== null ||
+        side.status === "running" ||
+        side.status === "wait_review";
+
+      if (busy) {
+        throw new AgentRunnerError("SESSION_BUSY", {
+          sessionId: side.id,
+          reason: "running",
+        });
+      }
+    }
+  }
+
+  /**
    * Build one Delegated Bot run through the single composition root.
    *
    * The supervisor gathers the child's facts and never imports this root: the
@@ -1349,8 +1492,8 @@ export class AgentRunner {
     if (!session) {
       throw new AgentRunnerError("SESSION_NOT_FOUND", { sessionId });
     }
-    if (session.kind !== "main") {
-      // Subagent runs are started by their supervising tool calls, not the inbox.
+    if (!isDirectlyRunnableKind(session.kind)) {
+      // A Subagent run is started by the call that supervises it, not the inbox.
       throw new AgentRunnerError("SESSION_NOT_RUNNABLE", {
         sessionId,
         kind: session.kind,
@@ -1657,7 +1800,7 @@ export class AgentRunner {
     }
 
     const session = await this.#store.getSessionById(sessionId);
-    if (!session || session.kind === "subagent") {
+    if (!session || !isDirectlyRunnableKind(session.kind)) {
       return false;
     }
     if (session.status === "wait_review") {

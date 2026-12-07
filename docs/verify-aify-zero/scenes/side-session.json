@@ -1,0 +1,19 @@
+{
+  "name": "side-session",
+  "models": ["fake-fast"],
+  "rules": [
+    { "when": { "stream": false }, "answer": "Release notes" },
+    {
+      "when": { "stream": true },
+      "answer": "Host answer.",
+      "slow": { "firstChunkMs": 6000, "chunkMs": 300 }
+    },
+    { "when": { "stream": false }, "answer": "Changelog" },
+    {
+      "when": { "stream": true },
+      "answer": "Side answer.",
+      "slow": { "firstChunkMs": 400, "chunkMs": 100 }
+    },
+    { "answer": "Spare answer." }
+  ]
+}

@@ -36,6 +36,7 @@
   "FORK_WOULD_CUT_PENDING_WORK": "This turn cuts a background unit whose report is not here yet.",
   "INBOX_ITEM_NOT_FOUND": "This queued item was already claimed or removed.",
   "SESSION_NOT_RUNNABLE": "This chat is not advanced by the runner and cannot start from the inbox.",
+  "SESSION_NOT_SIDE": "This chat is not a side session.",
   "SESSION_BUSY": "This chat is busy. Wait for the current turn to finish and try again.",
   "NOTHING_TO_COMPACT": "There is not enough history to compact yet.",
   "COMPACTION_FAILED": "The context could not be compacted. The history is unchanged.",

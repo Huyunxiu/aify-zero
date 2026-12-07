@@ -678,6 +678,239 @@ const driveSubagentContinuation = async (
   await screenshot(context, "06-continuation-settled");
 };
 
+/** The scenario file this pass needs, relative to the repository root. */
+const SIDE_SCENARIO = "docs/verify-aify-zero/scenes/side-session.json";
+
+const HOST_QUESTION = "Explain the release process";
+const SIDE_QUESTION = "What does the changelog say?";
+const HOST_ANSWER = "Host answer.";
+const SIDE_ANSWER = "Side answer.";
+
+type SessionRow = {
+  readonly id: string;
+  readonly title: string;
+  readonly kind: string;
+  readonly parentSessionId: string | null;
+};
+
+const sessionsOf = (response: { json: unknown }): SessionRow[] =>
+  (
+    response.json as {
+      json?: { sessions?: SessionRow[] };
+    }
+  ).json?.sessions ?? [];
+
+const transcriptIdsOf = (response: { json: unknown }): string[] =>
+  (
+    response.json as {
+      json?: { items?: { id: string }[] };
+    }
+  ).json?.items?.map((item) => item.id) ?? [];
+
+/**
+ * Side Session: ask `/btw` beside a streaming host, then promote the result.
+ *
+ * Needs the `side-session` scene: its host answer waits six seconds before the
+ * first chunk, so the pass can type while the host is still running.
+ */
+const driveSideSession = async (context: DriveContext): Promise<void> => {
+  const { page, state } = context;
+
+  const before = sessionsOf(
+    await postRpc(state, "session/listSessions", { direction: "desc" })
+  );
+  if (before.length > 0) {
+    throw new DriveFailedError(
+      `the scene holds ${before.length} session(s); a pass needs a fresh scene: scene.ts stop, then scene.ts --scenario ${SIDE_SCENARIO}`
+    );
+  }
+
+  await page.goto(await mintLoginUrl(state));
+  const newSession = page.getByText("New Session", { exact: true });
+  await expect(newSession).toBeVisible({ timeout: 20_000 });
+  await newSession.click();
+
+  const composer = page.getByRole("textbox", { name: COMPOSER_NAME });
+  await expect(composer).toBeVisible({ timeout: 20_000 });
+  await screenshot(context, "01-draft");
+
+  // The host run starts, and the side question goes in while it streams.
+  await composer.click();
+  await page.keyboard.type(HOST_QUESTION);
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+
+  // The command menu writes the mention the Composer parses; raw `/btw` works
+  // too, and the menu is the path a person takes from the `/` list.
+  await composer.click();
+  await page.keyboard.type("/");
+  await page.keyboard.type("btw");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type(SIDE_QUESTION);
+  await page.keyboard.press("Enter");
+
+  const promote = page.getByRole("button", { name: "Promote", exact: true });
+  await expect(promote).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText(SIDE_QUESTION)).toBeVisible();
+  await screenshot(context, "02-side-beside-host");
+
+  await expect(page.getByText(SIDE_ANSWER)).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText(HOST_ANSWER)).toBeVisible({ timeout: 60_000 });
+  await screenshot(context, "03-both-answers");
+
+  const listed = sessionsOf(
+    await postRpc(state, "session/listSessions", { direction: "desc" })
+  );
+  const host =
+    listed.find((item) => item.title === "Release notes") ?? listed[0];
+  if (host === undefined) {
+    throw new DriveFailedError(
+      `the API list has no host session: ${JSON.stringify(listed)}`
+    );
+  }
+  record(`host ${host.id}`);
+
+  const sides = sessionsOf(
+    await postRpc(state, "session/listSideSessions", { sessionId: host.id })
+  );
+  const side = sides.find((item) => item.title === "Changelog") ?? sides[0];
+  if (side === undefined) {
+    throw new DriveFailedError(
+      `the host has no Side Session: ${JSON.stringify(sides)}`
+    );
+  }
+  if (side.kind !== "side" || side.parentSessionId !== host.id) {
+    throw new DriveFailedError(
+      `the side row is kind=${side.kind} parent=${side.parentSessionId}; expected side under ${host.id}`
+    );
+  }
+  if (listed.some((item) => item.id === side.id)) {
+    throw new DriveFailedError(
+      `the main list holds the Side Session ${side.id}`
+    );
+  }
+  record(
+    `side ${side.id} kind=side parent=${host.id}; hidden from the main list`
+  );
+
+  // The first side started while the host was still streaming, so it inherited
+  // nothing: the only settled answer did not exist yet. Its own two turns must
+  // not borrow the host's ids.
+  const hostTurns = transcriptIdsOf(
+    await postRpc(state, "session/listSessionTranscript", {
+      sessionId: host.id,
+    })
+  );
+  const earlyTurns = transcriptIdsOf(
+    await postRpc(state, "session/listSessionTranscript", {
+      sessionId: side.id,
+    })
+  );
+  if (earlyTurns.some((id) => hostTurns.includes(id))) {
+    throw new DriveFailedError(
+      `a side started before the host settled still holds host turns: ${JSON.stringify({ hostTurns, earlyTurns })}`
+    );
+  }
+  record(
+    `a side started mid-run owns ${earlyTurns.length} turn(s) and inherits nothing`
+  );
+
+  // A second side, started after the host settled, inherits the host's branch
+  // through the pointer: the same turn ids in the same order, not a copy.
+  await page.getByRole("button", { name: "Side sessions" }).click();
+  await page
+    .getByRole("menuitem", { name: "New side session", exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Promote", exact: true })
+  ).toBeVisible({
+    timeout: 20_000,
+  });
+
+  const sidesAfterSecond = sessionsOf(
+    await postRpc(state, "session/listSideSessions", { sessionId: host.id })
+  );
+  const inheritedSide = sidesAfterSecond.find((item) => item.id !== side.id);
+  if (inheritedSide === undefined) {
+    throw new DriveFailedError(
+      `the switcher started no second side: ${JSON.stringify(sidesAfterSecond)}`
+    );
+  }
+  const inheritedTurns = transcriptIdsOf(
+    await postRpc(state, "session/listSessionTranscript", {
+      sessionId: inheritedSide.id,
+    })
+  );
+  if (JSON.stringify(inheritedTurns) !== JSON.stringify(hostTurns)) {
+    throw new DriveFailedError(
+      `the settled side did not inherit the host's turns: ${JSON.stringify({ hostTurns, inheritedTurns })}`
+    );
+  }
+  record(
+    `a side started after the host settled inherits ${hostTurns.length} host turn(s)`
+  );
+
+  // Back to the first side, which holds the question this pass will promote.
+  await page.getByRole("button", { name: "Side sessions" }).click();
+  await page.getByRole("menuitem").nth(1).click();
+  await expect(page.getByText(SIDE_QUESTION)).toBeVisible({ timeout: 20_000 });
+
+  // A settled side session on screen is read, so its notice would not fire.
+  const settled = await waitFor(
+    async () => {
+      const response = await postRpc(state, "session/getSession", {
+        sessionId: side.id,
+      });
+      const session = (
+        response.json as { json?: { session?: { status?: string } } }
+      ).json?.session;
+      return session?.status === "idle" ? session : undefined;
+    },
+    "the side session to be marked read",
+    60_000
+  );
+  record(`side status ${settled.status ?? "unknown"} after the read mark`);
+
+  // Promote moves the row in place and opens it as a top-level session.
+  await promote.click();
+  await expect(page).toHaveURL(new RegExp(`/sessions/${side.id}$`, "u"), {
+    timeout: 20_000,
+  });
+  await expect(page.getByText(SIDE_QUESTION)).toBeVisible();
+  await screenshot(context, "04-promoted");
+
+  const promotedResponse = await postRpc(state, "session/getSession", {
+    sessionId: side.id,
+  });
+  const promoted = (
+    promotedResponse.json as {
+      json?: { session?: { kind?: string; parentSessionId?: string | null } };
+    }
+  ).json?.session;
+  if (promoted?.kind !== "main" || promoted.parentSessionId !== null) {
+    throw new DriveFailedError(
+      `the promoted row is kind=${promoted?.kind} parent=${promoted?.parentSessionId}; expected main with no host`
+    );
+  }
+
+  const after = sessionsOf(
+    await postRpc(state, "session/listSessions", { direction: "desc" })
+  );
+  if (!after.some((item) => item.id === side.id)) {
+    throw new DriveFailedError(`the main list does not hold ${side.id}`);
+  }
+  const sidesAfter = sessionsOf(
+    await postRpc(state, "session/listSideSessions", { sessionId: host.id })
+  );
+  if (sidesAfter.some((item) => item.id === side.id)) {
+    throw new DriveFailedError(
+      `the host still lists the promoted Side Session ${side.id}`
+    );
+  }
+  record(
+    `promoted row is main with no host, in the session list, out of the side list (${sidesAfter.length} other side(s) stay)`
+  );
+};
+
 const FEATURES: Record<
   string,
   { scenario: string; drive: (context: DriveContext) => Promise<void> }
@@ -689,6 +922,10 @@ const FEATURES: Record<
   "session-lifecycle": {
     scenario: "session-delete",
     drive: driveSessionLifecycle,
+  },
+  "side-session": {
+    scenario: SIDE_SCENARIO,
+    drive: driveSideSession,
   },
 };
 

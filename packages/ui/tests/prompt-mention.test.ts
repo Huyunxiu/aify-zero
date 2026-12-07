@@ -3,6 +3,7 @@ import { describe, expect, test } from "vitest";
 
 import { PROMPT_TEXT_EXTENSIONS } from "../src/blocks/prompt-mention";
 import {
+  parseBtwPrompt,
   parseLeadingCommand,
   textToJSONContent,
 } from "../src/blocks/prompt-tag";
@@ -33,5 +34,31 @@ describe("the text of a question", () => {
 
   test("draws no tag from plain text", () => {
     expect(textOf("just a question")).toBe("just a question");
+  });
+
+  test("reads a side question from the command menu", () => {
+    expect(
+      parseBtwPrompt(textOf("[@btw](command://btw) why does it fail?"))
+    ).toBe("why does it fail?");
+  });
+
+  test("reads a side question typed as raw text", () => {
+    expect(parseBtwPrompt("/btw why does it fail?")).toBe("why does it fail?");
+  });
+
+  test("a command only counts at the start of the text", () => {
+    expect(parseBtwPrompt("why /btw does it fail?")).toBeUndefined();
+  });
+
+  test("text that is not a side command is left alone", () => {
+    expect(parseBtwPrompt("just a question")).toBeUndefined();
+  });
+
+  test("a word that only starts like the command is not one", () => {
+    expect(parseBtwPrompt("/btwx question")).toBeUndefined();
+  });
+
+  test("the bare command carries an empty prompt", () => {
+    expect(parseBtwPrompt("/btw")).toBe("");
   });
 });

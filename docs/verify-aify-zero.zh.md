@@ -79,6 +79,10 @@ API 启动时打印的 `[auth] sign in:` 是同一个形状，但现场在播种
 剧本在 `packages/agent/scenarios/`。`--scenario` 填那里的文件名，不带 `.json`。若取值是绝对路径、含 `/`
 或以 `.json` 结尾，则按当前目录解析成路径读取，因此一次性脚本可以放在 `/tmp`。
 
+某个特性需要的剧本形状和共用脚本不同时，把剧本放在 `docs/verify-aify-zero/scenes/` 下，
+把路径交给 `--scenario`，例如
+`--scenario docs/verify-aify-zero/scenes/side-session.json`。特性地图里写明它需要的路径。
+
 表里列的是已登记特性需要的剧本；目录里还有更多。
 
 ## 体检
@@ -111,8 +115,10 @@ vp exec tsx docs/verify-aify-zero/scripts/drive.ts --feature session-lifecycle
 给出正确的 `scene.ts` 命令。它用无头 Chromium 走一遍，每个状态写一张截图，并通过 API
 核对持久化的副作用。
 
-一个现场只够走一趟。驱动器自己签发登录链接，所以十分钟的票据限制不到它。失败的那趟会
-留下它建的会话，于是驱动器会拒绝这个现场并给出重启命令：停掉现场，再起一个新的。
+一个现场只够走一趟，走成功也一样：假供应商会把剧本里的每条规则消费一次，所以对同一个
+现场再跑一次驱动会得到 `fake provider: the scenario ran out of rules`。驱动器自己签发登录
+链接，十分钟的票据限制不到它，限制它的是剧本。每跑一次驱动就起一个新现场。失败的那趟还会
+留下它建的会话，于是驱动器会拒绝这个现场：停掉现场，再起一个新的。
 
 手工走：打开登录链接，照特性文件走。每个文件四节：子特性、人以什么路径到达、怎么驱动、
 坑。

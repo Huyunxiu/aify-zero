@@ -1,8 +1,8 @@
 # UI
 
-The session panel and its views: files, changes, terminal, background activity, and a
-subagent's record. It draws the external state a session can reach — workspace files, git
-changes, and background work — as areas a reader can click and read.
+The session panel and its views: files, changes, terminal, background activity, a
+subagent's record, and a Side Session. It draws the external state a session can reach —
+workspace files, git changes, and background work — as areas a reader can click and read.
 
 ## Language
 
@@ -10,6 +10,12 @@ changes, and background work — as areas a reader can click and read.
 A view in the session panel. It lists the changes on the right and draws the content
 diff of the selected change on the left.
 _Avoid_: Changes page, diff panel
+
+**Side Session View**:
+A view in the session panel. It holds one Side Session: the switcher of the host's Side
+Sessions on the left of its header, the Promote and Delete actions on the right, and the
+conversation body under them. A tab with no Side Session shows the chooser instead.
+_Avoid_: Side chat view, side panel, btw panel
 
 **Change**:
 A file path in the workspace that differs from the baseline. One path is one change,

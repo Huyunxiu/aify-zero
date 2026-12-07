@@ -16,6 +16,7 @@ export type SessionPanelView =
   | "activity"
   | "files"
   | "review"
+  | "side"
   | "subagent"
   | "terminal";
 
@@ -48,11 +49,26 @@ export type SubagentTabState = {
   readonly delegateBot?: SubagentDelegateBot;
 };
 
+/**
+ * The state of one Side Session tab.
+ *
+ * `sessionId` is null on the chooser page, which the new-tab menu opens: that
+ * page lists the host's Side Sessions and starts a new one. A tab moves from the
+ * chooser to one Side Session as soon as the reader picks one.
+ */
+export type SideTabState = {
+  readonly sessionId: string | null;
+  /** What the tab is called; absent until a list or a creation names it. */
+  readonly title?: string;
+};
+
 /** 标签栏里的一个标签；`view` 为 null 时是新标签页。 */
 export type PanelTab = {
   /** 文件标签的状态；其他标签为 null。 */
   readonly files: FilesTabState | null;
   readonly id: string;
+  /** The state of a Side Session tab; null for every other tab. */
+  readonly side: SideTabState | null;
   /** The state of a subagent tab; null for every other tab. */
   readonly subagent: SubagentTabState | null;
   readonly view: SessionPanelView | null;
@@ -78,6 +94,11 @@ export type PanelAction =
       readonly id: string;
       readonly subagent: SubagentTabState;
       readonly type: "openSubagent";
+    }
+  | {
+      readonly id: string;
+      readonly side: SideTabState;
+      readonly type: "openSide";
     }
   | {
       readonly id: string;
@@ -108,7 +129,7 @@ export type PanelAction =
 
 /** 一个空的新标签页。 */
 function newTab(id: string): PanelTab {
-  return { files: null, id, subagent: null, view: null };
+  return { files: null, id, side: null, subagent: null, view: null };
 }
 
 /**
@@ -204,6 +225,9 @@ export function panelReducer(
         tabs: placeTab(state.tabs, {
           files: null,
           id: action.id,
+          // A Side Session view needs a session to read; the chooser page is
+          // what the new-tab menu opens, and it asks for one.
+          side: action.view === "side" ? { sessionId: null } : null,
           subagent: null,
           view: action.view,
         }),
@@ -231,6 +255,7 @@ export function panelReducer(
       const tab: PanelTab = existing ?? {
         files: null,
         id: action.id,
+        side: null,
         subagent: null,
         view: "files",
       };
@@ -274,8 +299,47 @@ export function panelReducer(
         tabs: placeTab(state.tabs, {
           files: null,
           id: action.id,
+          side: null,
           subagent: action.subagent,
           view: "subagent",
+        }),
+      };
+    }
+    case "openSide": {
+      // One tab per Side Session, the same rule a subagent follows. A chooser
+      // tab becomes the chosen session instead of collecting a second tab, so
+      // picking from the new-tab page leaves nothing behind.
+      const open = state.tabs.find(
+        (tab) =>
+          tab.view === "side" && tab.side?.sessionId === action.side.sessionId
+      );
+
+      if (open !== undefined) {
+        return {
+          activeId: open.id,
+          tabs: replaceTab(state.tabs, { ...open, side: action.side }),
+        };
+      }
+
+      const chooser = state.tabs.find(
+        (tab) => tab.view === "side" && tab.side?.sessionId === null
+      );
+
+      if (chooser !== undefined) {
+        return {
+          activeId: chooser.id,
+          tabs: replaceTab(state.tabs, { ...chooser, side: action.side }),
+        };
+      }
+
+      return {
+        activeId: action.id,
+        tabs: placeTab(state.tabs, {
+          files: null,
+          id: action.id,
+          side: action.side,
+          subagent: null,
+          view: "side",
         }),
       };
     }

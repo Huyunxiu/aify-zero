@@ -18,10 +18,15 @@ import type {
   RunStart,
   StopOptions,
 } from "@workspace/agent";
-import { DEFAULT_BOT_ID } from "@workspace/agent-client";
+import {
+  DEFAULT_BOT_ID,
+  generateStepId,
+  generateTurnId,
+} from "@workspace/agent-client";
 import type {
   ActionPayload,
   AgentTurn,
+  AgentUserPart,
   AgentUserTurn,
   ApprovalPolicy,
   InboxItem,
@@ -48,6 +53,8 @@ export interface SessionHostRunner {
   wakeAfterPause(sessionId: string): void;
   stop(sessionId: string, options?: StopOptions): Promise<{ aborted: boolean }>;
   fork(sessionId: string, turnId?: string): Promise<{ sessionId: string }>;
+  createSideSession(hostSessionId: string): Promise<{ sessionId: string }>;
+  promoteSideSession(sessionId: string): Promise<{ sessionId: string }>;
   compact(
     sessionId: string,
     input: { model: ModelRef; effort?: ModelEffort }
@@ -149,6 +156,24 @@ export interface EnqueueSessionInboxInput {
   modelEffort?: string;
 }
 
+/** The file an initial Side Session prompt carries; the same shape a Composer sends. */
+export interface SideSessionPromptFile {
+  filename?: string;
+  mediaType: string;
+  url: string;
+}
+
+/** The first message of a Side Session, in the shape `/btw` submits. */
+export interface CreateSideSessionInput {
+  hostSessionId: string;
+  prompt?: {
+    text: string;
+    files?: readonly SideSessionPromptFile[];
+    model: ModelRef;
+    modelEffort?: string;
+  };
+}
+
 export interface SessionHost {
   start(): Promise<RunnerStartReport>;
   shutdown(): Promise<void>;
@@ -165,6 +190,23 @@ export interface SessionHost {
     sessionId: string,
     turnId?: string
   ): Promise<{ sessionId: string }>;
+  /**
+   * Create a Side Session under one host session, and queue its first prompt
+   * when the request carries one.
+   *
+   * The row and the first item are one request: a prompt that the queue refuses
+   * removes the new row again, so a failed `/btw` leaves nothing behind.
+   */
+  createSideSession(
+    input: CreateSideSessionInput
+  ): Promise<{ sessionId: string }>;
+  /**
+   * Detach a Side Session from its host and make it a top-level session.
+   *
+   * The row moves in place; no turn is copied. A session that is already top
+   * level is the state the caller asked for.
+   */
+  promoteSideSession(sessionId: string): Promise<{ sessionId: string }>;
   compactSession(
     sessionId: string,
     model: ModelRef
@@ -274,10 +316,22 @@ function toApiError(error: unknown): never {
         });
       }
       case "SESSION_NOT_RUNNABLE": {
+        const kind = error.data?.kind;
         throw new ApiError("SESSION_NOT_RUNNABLE", {
           data: {
             sessionId: error.data?.sessionId ?? "",
-            kind: error.data?.kind === "subagent" ? "subagent" : "main",
+            kind:
+              kind === "subagent" || kind === "side" ? kind : ("main" as const),
+          },
+        });
+      }
+      case "SESSION_NOT_SIDE": {
+        const kind = error.data?.kind;
+        throw new ApiError("SESSION_NOT_SIDE", {
+          data: {
+            sessionId: error.data?.sessionId ?? "",
+            kind:
+              kind === "subagent" || kind === "side" ? kind : ("main" as const),
           },
         });
       }
@@ -327,6 +381,44 @@ function toApiError(error: unknown): never {
   }
 
   throw error;
+}
+
+/**
+ * Wrap the first Side Session prompt in the turn shape a Composer sends.
+ *
+ * A user turn holds exactly one user step, and the two levels have separate
+ * ids. Files come first and the text follows, the same order the Composer
+ * builds.
+ */
+function buildSideSessionTurn(
+  prompt: NonNullable<CreateSideSessionInput["prompt"]>
+): AgentUserTurn {
+  const now = Date.now();
+  const parts: AgentUserPart[] = [
+    ...(prompt.files ?? []).map((file) => ({
+      type: "file" as const,
+      mediaType: file.mediaType,
+      url: file.url,
+      ...(file.filename === undefined ? {} : { filename: file.filename }),
+    })),
+    { type: "text", text: prompt.text, createdAt: now },
+  ];
+
+  return {
+    id: generateTurnId(),
+    type: "user",
+    createdAt: now,
+    status: "done",
+    content: [
+      {
+        id: generateStepId(),
+        type: "user",
+        createdAt: now,
+        status: "done",
+        content: parts,
+      },
+    ],
+  };
 }
 
 /**
@@ -557,6 +649,69 @@ export function createSessionHost(deps: SessionHostDependencies): SessionHost {
     async forkSession(sessionId, turnId) {
       try {
         return await runner.fork(sessionId, turnId);
+      } catch (error) {
+        toApiError(error);
+      }
+    },
+
+    async createSideSession({ hostSessionId, prompt }) {
+      // The model and the input kind are checked before the row exists, so a
+      // refused prompt does not leave an empty Side Session behind.
+      let prepared:
+        | { effort: ModelEffort | undefined; turn: AgentUserTurn }
+        | undefined;
+      if (prompt) {
+        const { configured, effort } = await resolveModel(
+          prompt.model,
+          prompt.modelEffort
+        );
+        const turn = buildSideSessionTurn(prompt);
+        assertSupportedInput(configured, turn);
+        prepared = { effort, turn };
+      }
+
+      let sessionId: string;
+      try {
+        ({ sessionId } = await runner.createSideSession(hostSessionId));
+      } catch (error) {
+        toApiError(error);
+      }
+
+      if (!prompt || prepared === undefined) {
+        return { sessionId };
+      }
+
+      const created = await store.getSessionById(sessionId);
+      try {
+        await runner.enqueue({
+          sessionId,
+          dedupeKey: prepared.turn.id,
+          turn: prepared.turn,
+          model: prompt.model,
+          ...(prepared.effort === undefined ? {} : { effort: prepared.effort }),
+          mode: "followup",
+          ...(created?.projectId === null || created?.projectId === undefined
+            ? {}
+            : { projectId: created.projectId }),
+        });
+      } catch (error) {
+        // The request asked for a row and a prompt as one thing. A prompt that
+        // the queue refuses takes the new row with it, so the caller can retry
+        // from a clean state.
+        try {
+          await runner.delete(sessionId);
+        } catch {
+          // The cause is the refused prompt, which the next line reports.
+        }
+        toApiError(error);
+      }
+
+      return { sessionId };
+    },
+
+    async promoteSideSession(sessionId) {
+      try {
+        return await runner.promoteSideSession(sessionId);
       } catch (error) {
         toApiError(error);
       }

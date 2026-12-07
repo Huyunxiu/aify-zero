@@ -1,29 +1,25 @@
+/**
+ * A top-level session on screen: its header, the Composer's own controls, the
+ * body it shares with a Side Session, and the panel beside it.
+ *
+ * The body — the record, the docks, and the Composer — lives in `Conversation`,
+ * because a Side Session draws the same thing under the host's Model. This file
+ * owns what is only true of a top-level session: the session row's
+ * configuration, the panel state, and the address that names a subagent or a
+ * Side Session.
+ */
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
-import {
-  DEFAULT_BOT_ID,
-  generateSessionId,
-  generateStepId,
-  generateTurnId,
-  sessionMetricsOf,
-} from "@workspace/agent-client";
-import type {
-  AgentToolSet,
-  AgentStreamEvent,
-  AgentUserPart,
-  AgentUserTurn,
-} from "@workspace/agent-client";
+import { useNavigate, useSearch } from "@tanstack/react-router";
+import { DEFAULT_BOT_ID, generateSessionId } from "@workspace/agent-client";
+import type { SubagentDelegateBot } from "@workspace/agent-client";
 import type { ForkSessionType } from "@workspace/server/routers/session/session.schema";
-import { LOCAL_STORAGE_KEYS } from "@workspace/shared/constants";
 import { getErrorMessage } from "@workspace/shared/errors";
-import type { ModelRef } from "@workspace/shared/model";
 import { BotAvatar } from "@workspace/ui/blocks/bot-avatar";
 import { PanelRightIcon } from "lucide-react";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 import { usePanelRef } from "react-resizable-panels";
 
-import type { ToolApprovalAnswer } from "../blocks/chain-of-turn";
 import { Button } from "../components/button";
 import {
   ResizableHandle,
@@ -31,48 +27,48 @@ import {
   ResizablePanelGroup,
 } from "../components/resizable";
 import { toastManager } from "../components/toast";
-import { useAgentSession } from "../hooks/use-agent-session";
-import type { SubmitMode } from "../hooks/use-agent-session";
-import { useReadMark } from "../hooks/use-read-mark";
 import { useSessionConfig } from "../hooks/use-session-config";
+import { useSideAddress } from "../hooks/use-side-address";
 import { useSubagentAddress } from "../hooks/use-subagent-address";
-import { DEFAULT_LANG, isLang } from "../i18n";
 import {
   backgroundActivityCounts,
   emptyBackgroundActivities,
   groupBackgroundActivitiesByKind,
 } from "../lib/background-activity";
-import { takeComposerFocusRequest } from "../lib/composer-focus";
-import { contextUsedTokens } from "../lib/context-used-tokens";
 import { flattenModels, sameModel } from "../lib/models";
 import { client, queryClient } from "../lib/orpc";
-import {
-  orpcSessionTransport,
-  sessionTranscriptQueryKey,
-} from "../lib/session-orpc-transport";
-import { buildSessionOutline } from "../lib/session-outline";
-import type { SessionOutlineSection } from "../lib/session-outline";
-import { findSubagentIdentity } from "../lib/subagent-call";
+import { validateSessionSearch } from "../lib/session-search";
 import { BackgroundActivityProvider } from "./background-activity/context";
 import type { BackgroundActivityValue } from "./background-activity/context";
-import { useBackgroundActivityControls } from "./background-activity/use-activity-actions";
-import { useComposerDraft } from "./composer";
-import type { AgentCommand, ComposerQuestion } from "./composer";
-import { FileLinkProvider } from "./markdown-link";
+import { Conversation } from "./conversation";
+import type { ConversationConfiguration } from "./conversation";
 import type { FileOpenTarget } from "./markdown-link";
-import { parseLeadingCommand } from "./prompt-tag";
-import { findPendingQuestionnaire } from "./questionnaire";
 import type { QuestionnairePlacement } from "./questionnaire";
-import { SessionComposer } from "./session-composer";
 import { SessionPanel } from "./session-panel/session-panel";
-import { TitleBar } from "./title-bar";
-import { Transcript } from "./transcript/transcript";
-import type { TranscriptEmpty } from "./transcript/transcript";
+import type { SideTabState } from "./session-panel/tabs";
 
-/** What a session with no turn yet says. */
-const EMPTY_SESSION: TranscriptEmpty = {
-  description: "Messages will appear here as the session progresses.",
-  title: "Start a session",
+/** A placeholder for an action that nobody can take before the first report. */
+const noAction = (): void => void 0;
+
+/** The activity a page holds until the conversation reports its own. */
+const EMPTY_ACTIVITY: BackgroundActivityValue = {
+  activities: undefined,
+  counts: backgroundActivityCounts(emptyBackgroundActivities()),
+  controls: {
+    cancelTimer: noAction,
+    killJob: noAction,
+    pending: new Set(),
+    stopSubagent: noAction,
+  },
+  groups: groupBackgroundActivitiesByKind(emptyBackgroundActivities()),
+  loaded: false,
+  // A page asks for a job output only from a row of the real snapshot, so this
+  // placeholder is never the one that answers.
+  openJobOutput: () =>
+    Promise.reject(new Error("the background activity has not loaded yet")),
+  openPanel: noAction,
+  refresh: noAction,
+  selectSubagent: noAction,
 };
 
 export type SessionProps = React.ComponentProps<"div"> & {
@@ -80,10 +76,11 @@ export type SessionProps = React.ComponentProps<"div"> & {
   /** Pre-selected Bot for an unsaved session; existing session row always wins. */
   initialBotId?: string;
   /**
-   * 新建会话时预选的项目。
+   * The project pre-selected for a new session.
    *
-   * 只作为初始值。会话行一旦存在，行上的项目就是唯一事实源；首次落库后
-   * 不能再改，否则后续回合会跑到别的目录。
+   * It is only an initial value. Once the row exists, the row's project is the
+   * only truth: it cannot change after the first save, or later turns would run
+   * in another directory.
    */
   initialProjectId?: string;
   /**
@@ -113,20 +110,8 @@ export function Session({
   covered,
 }: SessionProps) {
   const navigate = useNavigate();
-  const { t, i18n } = useTranslation();
-  const lang = isLang(i18n.language) ? i18n.language : DEFAULT_LANG;
-
-  // A Shortcut that starts a new Session asks this session for the Composer.
-  // The ask is taken only while the session is visible: a covering dialog
-  // restores its own focus while it goes away.
-  const [composerFocusRequest, setComposerFocusRequest] = React.useState(0);
-  React.useEffect(() => {
-    if (covered || !takeComposerFocusRequest()) {
-      return;
-    }
-
-    setComposerFocusRequest((request) => request + 1);
-  }, [covered]);
+  const search: Record<string, unknown> = useSearch({ strict: false });
+  const { t } = useTranslation();
 
   const getSettingsQuery = useQuery({
     queryKey: ["settings"],
@@ -142,8 +127,31 @@ export function Session({
     enabled: Boolean(sessionId),
   });
 
-  const effectiveBotId =
-    getSessionQuery.data?.session?.botId ?? initialBotId ?? DEFAULT_BOT_ID;
+  const loadedSession = getSessionQuery.data?.session;
+  // A Side Session has no page of its own: its host owns the address.
+  const isSideUnderHost =
+    loadedSession?.kind === "side" && loadedSession.parentSessionId !== null;
+
+  // A Side Session has no page of its own. A notification click lands on its
+  // address, and the host is where it belongs: send the reader there and name
+  // the side session, so the panel opens on that tab (ADR 0059).
+  React.useEffect(() => {
+    if (!isSideUnderHost) {
+      return;
+    }
+
+    void navigate({
+      params: { sessionId: loadedSession.parentSessionId },
+      replace: true,
+      search: {
+        ...validateSessionSearch(search),
+        side: loadedSession.id,
+      },
+      to: "/sessions/$sessionId",
+    });
+  }, [isSideUnderHost, loadedSession, navigate, search]);
+
+  const effectiveBotId = loadedSession?.botId ?? initialBotId ?? DEFAULT_BOT_ID;
 
   const getBotQuery = useQuery({
     queryKey: ["bot", effectiveBotId],
@@ -158,16 +166,16 @@ export function Session({
     queryFn: () => client.project.list(),
   });
 
-  // 会话标题：顶层会话是生成标题，子会话是 `task` 调用交给它的任务简述。
-  // 侧边栏收起后，标题栏是唯一还能看到它的地方。
-  const sessionTitle = getSessionQuery.data?.session?.title;
+  // The title: a top-level session has a generated one, and a subagent has the
+  // brief its `task` call handed it. With the sidebar collapsed, the title bar
+  // is the only place the title stays visible.
+  const sessionTitle = loadedSession?.title;
 
   const forkSessionMutation = useMutation({
     mutationFn: async (options: ForkSessionType) =>
       await client.session.forkSession(options),
     // A refusal names its own reason: the turn is not an answer, it has not
     // finished, or the cut would strand work that reports to another session.
-    // The mutation is the only place that reason can reach the person.
     onError: (error: unknown) => {
       toastManager.add({
         description: getErrorMessage(error),
@@ -206,7 +214,7 @@ export function Session({
     initialProjectId,
     models,
     rowReady: !sessionId || getSessionQuery.isFetched,
-    session: getSessionQuery.data?.session,
+    session: loadedSession,
     sessionId,
     sessionKey,
     settingsReady: getSettingsQuery.isSuccess,
@@ -217,21 +225,14 @@ export function Session({
     [config.model, models]
   );
 
-  // 运行中按 Enter 的默认投递方式；空闲时这个值不参与发送。默认 steering，
-  // 与产品的选择一致。
-  const [busyMode, setBusyMode] = React.useState<SubmitMode>(() =>
-    localStorage.getItem(LOCAL_STORAGE_KEYS.COMPOSER_BUSY_MODE) === "followup"
-      ? "followup"
-      : "steering"
-  );
-
-  const handleBusyModeChange = (mode: SubmitMode) => {
-    localStorage.setItem(LOCAL_STORAGE_KEYS.COMPOSER_BUSY_MODE, mode);
-    setBusyMode(mode);
-  };
-
-  // 面板默认收起：它是辅助视图，不该一直挤占会话宽度。
+  // The panel starts collapsed: it is an auxiliary view, and it must not take
+  // width from the conversation all the time.
   const [panelOpen, setPanelOpen] = React.useState(false);
+  // The panel draws the background activity too, and it sits outside the
+  // conversation's body. One provider around both surfaces keeps them on one
+  // snapshot; the body reports the value it holds.
+  const [activity, setActivity] =
+    React.useState<BackgroundActivityValue>(EMPTY_ACTIVITY);
 
   const [activityRequest, setActivityRequest] = React.useState<number>();
 
@@ -241,13 +242,14 @@ export function Session({
     setPanelOpen(true);
   }, []);
 
-  // 聊天里文件链接要打开的目标；每点一次换一个新对象，重复点同一个也会重放。
+  // The target a file link in the chat opens. Every click makes a new object, so
+  // clicking the same file again replays the request too.
   const [fileOpenRequest, setFileOpenRequest] =
     React.useState<FileOpenTarget>();
   const panelRef = usePanelRef();
 
-  // 文件链接：展开面板，再把请求交给面板。会话还没有 id 时面板不存在，
-  // 链接点不动就好。
+  // A file link expands the panel and hands the request to it. A session with no
+  // id has no panel, so the link does nothing.
   const openFileInPanel = React.useCallback(
     (target: FileOpenTarget) => {
       if (!sessionId) {
@@ -265,158 +267,35 @@ export function Session({
     [listProjectsQuery.data?.projects]
   );
 
-  const listSessionResourcesQuery = useQuery({
-    queryKey: [
-      "listSessionResources",
-      sessionId,
-      effectiveBotId,
-      config.projectId,
-    ],
-    queryFn: async () =>
-      await client.session.listSessionResources({
-        sessionId: sessionId ?? "",
-        botId: effectiveBotId,
-        ...(config.projectId ? { projectId: config.projectId } : {}),
-      }),
-  });
-
-  // The Draft outlives the Composer: a held questionnaire takes the Composer's
-  // place, and the reader's text and Attachments come back when it leaves.
-  const composerDraft = useComposerDraft({
-    accept: "image/png,image/jpeg,image/webp",
-    maxFileSize: 5 * 1024 * 1024,
-    onError: console.error,
-  });
-
-  const onEvent = React.useCallback(
-    (event: AgentStreamEvent<AgentToolSet>) => {
-      if (event.type === "session.title.end") {
-        // 生成的标题替换侧边栏里的占位标题；标题栏读的是同一个会话行，
-        // 所以两处一起失效。
-        void queryClient.invalidateQueries({ queryKey: ["list_sessions"] });
-        if (sessionId) {
-          void queryClient.invalidateQueries({
-            queryKey: ["getSession", sessionId],
-          });
-        }
-      }
-    },
-    [sessionId]
-  );
-
-  const {
-    turns,
-    turnSummaries,
-    unloadedMetrics,
-    subagentStatuses,
-    turnSteps,
-    hasMoreTurns,
-    loadingOlderTurns,
-    pendingMessages,
-    activities,
-    hasLoadedActivities,
-    hydrated,
-    loadOlderTurns,
-    loadTurnSteps,
-    refreshActivities,
-    stopSubagent,
-    killJob,
-    cancelTimer,
-    openJobOutput,
-    submit,
-    sendPending,
-    cancelPending,
-    clearPending,
-    error: sessionError,
-    status,
-    stop,
-    addToolApprovalResponse,
-  } = useAgentSession({
-    id: sessionKey,
-    transport: orpcSessionTransport,
-    hydrate: sessionId !== undefined,
-    onEvent,
-  });
-
   // The subagent the address names. It is the reader's standing choice, not the
   // active tab, so the panel builds that tab when it mounts.
   const subagentAddress = useSubagentAddress();
-  const { select: selectSubagent } = subagentAddress;
-
-  const activityControls = useBackgroundActivityControls({
-    cancelTimer,
-    killJob,
-    stopSubagent,
-  });
-  const activitySnapshot = React.useMemo(
-    () => activities ?? emptyBackgroundActivities(),
-    [activities]
-  );
-  const refreshActivity = React.useCallback(() => {
-    void refreshActivities();
-  }, [refreshActivities]);
-  const activityValue = React.useMemo<BackgroundActivityValue>(
-    () => ({
-      activities,
-      controls: activityControls,
-      counts: backgroundActivityCounts(activitySnapshot),
-      groups: groupBackgroundActivitiesByKind(activitySnapshot),
-      loaded: hasLoadedActivities,
-      openJobOutput,
-      openPanel: openActivityPanel,
-      refresh: refreshActivity,
-      selectSubagent,
-    }),
-    [
-      activities,
-      activityControls,
-      activitySnapshot,
-      hasLoadedActivities,
-      openActivityPanel,
-      openJobOutput,
-      refreshActivity,
-      selectSubagent,
-    ]
-  );
-
-  // Sync panel collapse state once hydrated mounts the ResizablePanel.
-  React.useLayoutEffect(() => {
-    const panel = panelRef.current;
-    if (panel === null) {
-      return;
-    }
-    if (panelOpen) {
-      panel.expand();
-    } else {
-      panel.collapse();
-    }
-  }, [panelOpen, panelRef, hydrated]);
-
-  // The held questionnaire whose form belongs in the composer's slot. Reading
-  // it from the transcript rather than from the last event keeps the placement
-  // honest across reloads and resumptions: a page that attaches to a held turn
-  // still offers the form, and one that attaches after it was answered does
-  // not. Inline placement leaves the form to the transcript.
-  const pendingQuestionnaire = React.useMemo(
-    () =>
-      questionnairePlacement !== "composer"
-        ? undefined
-        : findPendingQuestionnaire(turns),
-    [turns, questionnairePlacement]
-  );
-
   const namedSubagentSessionId = subagentAddress.selectedSubagentSessionId;
 
+  const sideAddress = useSideAddress();
+  const namedSideSessionId = sideAddress.selectedSideSessionId;
+
   // The description that the `task` call wrote is also the title of that
-  // session, so naming the tab costs no request. It is only a name: the choice
-  // stands without it, because the address holds the choice and the record may
-  // arrive after it.
-  const namedSubagentIdentity = React.useMemo(
-    () =>
-      namedSubagentSessionId === undefined
-        ? undefined
-        : findSubagentIdentity(turns, namedSubagentSessionId),
-    [namedSubagentSessionId, turns]
+  // session, and its Bot's face is the one the tab shows. The record supplies
+  // both, so the panel does not make a second request for them.
+  const [namedSubagentIdentity, setNamedSubagentIdentity] = React.useState<
+    { title?: string; delegateBot?: SubagentDelegateBot } | undefined
+  >();
+
+  const handleNamedSubagent = React.useCallback(
+    (identity: {
+      sessionId: string;
+      title?: string;
+      delegateBot?: SubagentDelegateBot;
+    }) => {
+      setNamedSubagentIdentity({
+        ...(identity.title === undefined ? {} : { title: identity.title }),
+        ...(identity.delegateBot === undefined
+          ? {}
+          : { delegateBot: identity.delegateBot }),
+      });
+    },
+    []
   );
 
   const namedSubagent = React.useMemo(
@@ -432,527 +311,276 @@ export function Session({
               ? {}
               : { delegateBot: namedSubagentIdentity.delegateBot }),
           },
-    [namedSubagentSessionId, namedSubagentIdentity]
+    [namedSubagentIdentity, namedSubagentSessionId]
   );
 
   // A selection the panel cannot show is a dead one: the address names a
-  // subagent, so the panel opens. Closing that tab is what takes the choice back.
+  // subagent or a Side Session, so the panel opens. Closing that tab is what
+  // takes the choice back.
   React.useEffect(() => {
-    if (namedSubagent !== undefined) {
+    if (namedSubagent !== undefined || namedSideSessionId !== undefined) {
       setPanelOpen(true);
     }
-  }, [namedSubagent]);
+  }, [namedSideSessionId, namedSubagent]);
 
-  useReadMark({ covered, hydrated, sessionId, status });
-
-  // Invalidate `listSessionTranscript` and `list_sessions` when a run settles so
-  // a later session remount hydrates from fresh persisted turns instead of
-  // stale cache, and failed runs update sidebar unread/last-activity state.
-  const previousStatus = React.useRef(status);
-
-  React.useEffect(() => {
-    const previous = previousStatus.current;
-    previousStatus.current = status;
-
-    const wasRunning = previous === "submitted" || previous === "streaming";
-
-    // 只认收尾：`submitted → streaming` 是运行开始，不是落定。
-    if (!wasRunning || status === "streaming") {
-      return;
-    }
-
-    if (sessionId) {
-      void queryClient.invalidateQueries({
-        queryKey: sessionTranscriptQueryKey(sessionId),
-      });
-    }
-
-    if (status === "error") {
-      void queryClient.invalidateQueries({ queryKey: ["list_sessions"] });
-    }
-  }, [sessionId, status]);
-
-  const finalError =
-    sessionError ?? turns.findLast((turn) => turn.status === "error")?.error;
-
-  // 大纲把会话记录压成「一问一节」。答复在流式输出时文字一直在变；按轮次 id、
-  // 状态和语言命中缓存，只在答复落定时重取一次，侧边栏不跟着每个 token 重建。
-  //
-  // 滚动锚点仍然只给用户轮次：MessageScroller 用锚点决定新内容的落点，
-  // 把答复也标成锚点会让每段答复都往视口顶上跳。
-  const outlineCacheRef = React.useRef<{
-    key: string;
-    sections: SessionOutlineSection[];
-  }>({ key: "", sections: [] });
-
-  const outlineSections = React.useMemo(() => {
-    const key = `${lang}|${turns
-      .map((turn) => `${turn.id}:${turn.type}:${turn.status}`)
-      .join("|")}`;
-
-    if (outlineCacheRef.current.key === key) {
-      return outlineCacheRef.current.sections;
-    }
-
-    const sections = buildSessionOutline(turns, Date.now(), lang);
-
-    outlineCacheRef.current = { key, sections };
-    return sections;
-  }, [turns, lang]);
-
-  // 每个用户轮次都是一个滚动锚点；节只是其中一部分，活动标记靠锚点序号对齐。
-  const outlineAnchors = React.useMemo(
-    () => turns.filter((turn) => turn.type === "user").map((turn) => turn.id),
-    [turns]
+  const sideRequest = React.useMemo<SideTabState | undefined>(
+    () =>
+      namedSideSessionId === undefined
+        ? undefined
+        : { sessionId: namedSideSessionId },
+    [namedSideSessionId]
   );
-
-  // 只有一个提问也显示：长答复里可以从底部一下跳回提问。
-  const hasOutline = outlineSections.length > 0;
-
-  const contextTokens = React.useMemo(() => contextUsedTokens(turns), [turns]);
-
-  // The breakdown is derived from the record, so it is refetched when the last
-  // turn settles rather than on every streamed part.
-  const breakdownRevision = React.useMemo(() => {
-    const last = turns.at(-1);
-    if (last === undefined) {
-      return "empty";
-    }
-
-    return `${last.id}:${last.status}:${last.content.length}`;
-  }, [turns]);
-
-  // The session totals are the prefix the reader has not loaded plus every
-  // loaded turn. The server states the prefix, so paging never counts a turn
-  // twice and a Fork's inherited turns are already in it.
-  const sessionMetrics = React.useMemo(
-    () => sessionMetricsOf(unloadedMetrics, turns),
-    [turns, unloadedMetrics]
-  );
-
-  const compactModel = config.model;
-  const configuredContextWindow = selectedModelOption?.context;
-  const contextWindow =
-    configuredContextWindow !== undefined && configuredContextWindow > 0
-      ? configuredContextWindow
-      : 128_000;
-
-  const isGenerating = status === "submitted" || status === "streaming";
 
   // A project is fixed once the session exists: later turns have to keep
   // running in the directories its first turn was started with.
-  const isProjectLocked =
-    Boolean(getSessionQuery.data?.session) || turns.length > 0;
+  const isProjectLocked = Boolean(loadedSession);
 
-  const commands: AgentCommand[] = [
-    {
-      id: "compact",
-      type: "command",
-      name: "compact",
-      description: "压缩此聊天的上下文",
-    },
-  ];
+  const contextWindow =
+    selectedModelOption?.context !== undefined &&
+    selectedModelOption.context > 0
+      ? selectedModelOption.context
+      : 128_000;
 
   /**
-   * 触发一次压缩。
+   * Start a Side Session with the `/btw` prompt.
    *
-   * 服务端只负责开始：摘要本身在后台跑，压缩事件从本页已经挂着的事件流上
-   * 过来，压缩 turn 也照常落进会话记录。这里说完就结束。
+   * The host is the page's own session, and the new Side Session opens in the
+   * panel: the address names it, so the tab and a reload agree.
    */
-  const handleCompact = async (model: ModelRef): Promise<void> => {
-    if (!sessionId) {
-      toastManager.add({
-        description: t("compaction.noSession"),
-        title: t("compaction.failed"),
-        type: "error",
-      });
-      return;
-    }
+  const handleBtw = React.useCallback(
+    async ({
+      files,
+      text,
+    }: {
+      files: readonly {
+        filename?: string;
+        mediaType: string;
+        url: string;
+      }[];
+      text: string;
+    }): Promise<void> => {
+      if (!sessionId || !config.model) {
+        return;
+      }
 
-    try {
-      await client.session.compactSession({
-        model,
+      const { sessionId: created } = await client.session.createSideSession({
         sessionId,
+        text,
+        ...(files.length === 0
+          ? {}
+          : {
+              files: files.map((file) => ({
+                mediaType: file.mediaType,
+                url: file.url,
+                ...(file.filename === undefined
+                  ? {}
+                  : { filename: file.filename }),
+              })),
+            }),
+        model: config.model,
+        ...(config.modelEffort === undefined
+          ? {}
+          : { modelEffort: config.modelEffort }),
       });
-    } catch (error) {
-      // Refused synchronously — busy session, or nothing to compact.
-      toastManager.add({
-        description: getErrorMessage(error),
-        title: t("compaction.failed"),
-        type: "error",
+
+      await queryClient.invalidateQueries({
+        queryKey: ["listSideSessions", sessionId],
       });
-      return;
-    }
-
-    // 标记已经进了 branch：刷新会话行和缓存的 branch，重新挂载时看到的就是
-    // 记录里那一条。
-    void queryClient.invalidateQueries({
-      queryKey: sessionTranscriptQueryKey(sessionId),
-    });
-    void queryClient.invalidateQueries({
-      queryKey: ["getSession", sessionId],
-    });
-  };
-
-  const handleSubmit = async (question: ComposerQuestion) => {
-    const { model } = config;
-    // The Composer sends only while a model is chosen (see canSubmit); this
-    // guard narrows the type.
-    if (!model) {
-      return;
-    }
-
-    const command = parseLeadingCommand(question.text);
-    if (command?.id === "compact") {
-      const rest = question.text
-        .replace(/^\[@[^\]]+\]\(command:\/\/[^)]+\)/, "")
-        .trim();
-      if (rest.length > 0 || question.files.length > 0) {
-        toastManager.add({
-          description: t("compaction.commandOnly"),
-          title: t("compaction.failed"),
-          type: "error",
-        });
-        return;
-      }
-
-      // The editor empties once this returns; the run continues on screen as
-      // the compaction turn the stream writes.
-      void handleCompact(model);
-      return;
-    }
-
-    const parts: AgentUserPart[] = [];
-    if (question.files.length) {
-      parts.push(
-        ...question.files.map((file) => ({
-          filename: file.filename,
-          mediaType: file.mediaType,
-          type: "file" as const,
-          url: file.url,
-        }))
-      );
-    }
-    parts.push({
-      type: "text",
-      text: question.text,
-      createdAt: Date.now(),
-    });
-
-    // A user turn wraps exactly one user step, and the two are separate levels
-    // with separate ids — a step's id is never the id of the turn around it.
-    const turn: AgentUserTurn = {
-      id: generateTurnId(),
-      type: "user",
-      createdAt: Date.now(),
-      status: "done",
-      content: [
-        {
-          id: generateStepId(),
-          type: "user",
-          createdAt: Date.now(),
-          status: "done",
-          content: parts,
-        },
-      ],
-    };
-
-    const isFirstTurn = turns.length === 0;
-
-    try {
-      // 新会话直接发送；已有会话先入队，再按顺序 drain。空闲时 mode 不参与。
-      await submit({
-        turn,
-        mode: isGenerating ? busyMode : undefined,
-        payload: {
-          model,
-          modelEffort: config.modelEffort,
-          botId: effectiveBotId,
-          projectId:
-            config.projectPicked || config.projectId !== undefined
-              ? (config.projectId ?? null)
-              : undefined,
-          approvalPolicy: config.approvalPolicy,
-        },
-      });
-      markRowSaved();
-      // Refresh the sidebar once `submit` confirms the session row exists on the server.
-      if (isFirstTurn) {
-        void queryClient.invalidateQueries({ queryKey: ["list_sessions"] });
-      }
-    } catch (error) {
-      // A refused send throws, so the Composer puts the Draft back; this is
-      // where the reader learns why it did not go.
-      toastManager.add({
-        description: getErrorMessage(error),
-        title: t("requestFailed"),
-        type: "error",
-      });
-      throw error;
-    }
-  };
-
-  const reportQueueError = (error: unknown) => {
-    toastManager.add({
-      description: getErrorMessage(error),
-      title: t("requestFailed"),
-      type: "error",
-    });
-  };
-
-  const handleQueueSend = () => {
-    void sendPending().catch(reportQueueError);
-  };
-
-  const handleQueueCancel = (itemId: string) => {
-    void cancelPending(itemId).catch(reportQueueError);
-  };
-
-  const handleQueueClear = () => {
-    void clearPending().catch(reportQueueError);
-  };
-
-  const handleRespondToolApproval = React.useCallback(
-    (approvalId: string, approved: boolean, answer?: ToolApprovalAnswer) => {
-      if (!config.model) {
-        return;
-      }
-
-      // The transcript goes back exactly as it stands, with the answer beside
-      // it: no user turn is added, because the held turn is already the last
-      // one and the answer belongs to it.
-      void addToolApprovalResponse({
-        approvalId,
-        approved,
-        reason: answer?.reason,
-        data: answer?.data,
-        payload: {
-          model: config.model,
-          modelEffort: config.modelEffort,
-          projectId: config.projectId,
-        },
-      });
+      sideAddress.select(created);
     },
-    [
-      addToolApprovalResponse,
-      config.model,
-      config.modelEffort,
-      config.projectId,
-    ]
+    [config.model, config.modelEffort, sessionId, sideAddress]
   );
 
-  const handleLoadOlderTurns = React.useCallback(() => {
-    void loadOlderTurns().catch((error: unknown) => {
-      toastManager.add({
-        description: getErrorMessage(error),
-        title: t("requestFailed"),
-        type: "error",
-      });
-    });
-  }, [loadOlderTurns, t]);
+  const header = (
+    <>
+      {activeBot ? (
+        <button
+          type="button"
+          onClick={() => {
+            void navigate({
+              to: "/bots/$botId",
+              params: { botId: activeBot.id },
+            });
+          }}
+          className="[-webkit-app-region:no-drag] inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground active:scale-[0.97] transition-[transform,background-color,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none motion-reduce:transform-none"
+        >
+          <BotAvatar
+            avatarPath={activeBot.avatarPath}
+            botId={activeBot.id}
+            name={activeBot.name}
+            version={activeBot.updatedAt}
+            size="sm"
+          />
+          <span className="max-w-32 truncate">{activeBot.name}</span>
+        </button>
+      ) : null}
+      {sessionId && (
+        <div className="min-w-0 truncate text-foreground text-sm max-w-md">
+          {sessionTitle || t("sessions.untitled")}
+        </div>
+      )}
+    </>
+  );
 
-  if (!hydrated) {
+  const configuration: ConversationConfiguration = {
+    approvalPolicy: config.approvalPolicy,
+    ...(config.botMissingModel === undefined
+      ? {}
+      : { missingModel: config.botMissingModel }),
+    models,
+    onApprovalPolicyChange: pickPolicy,
+    onConfigureModel: () => {
+      void navigate({
+        params: { botId: effectiveBotId },
+        to: "/bots/$botId",
+      });
+    },
+    onModelChange: pickModel,
+    onModelEffortChange: pickEffort,
+    onProjectChange: pickProject,
+    ...(config.projectId === undefined ? {} : { projectId: config.projectId }),
+    projectLocked: isProjectLocked,
+    projects,
+  };
+
+  // The session list screen shows a draft, and its row does not exist yet. The
+  // effects below read a row that only a saved session has.
+  if (sessionId && isSideUnderHost) {
+    // The redirect above owns this address; nothing else may draw it.
     return null;
   }
 
   return (
-    <FileLinkProvider openFile={openFileInPanel}>
-      <BackgroundActivityProvider value={activityValue}>
-        <div className="relative h-full">
-          <ResizablePanelGroup
-            className="overflow-hidden"
-            orientation="horizontal"
-          >
-            <ResizablePanel>
-              <div className="@container flex h-full min-w-0 flex-col">
-                {/* session header */}
-                <TitleBar className="sticky top-0 flex h-12 items-center gap-2 px-4">
-                  {activeBot ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void navigate({
-                          to: "/bots/$botId",
-                          params: { botId: activeBot.id },
-                        });
-                      }}
-                      className="[-webkit-app-region:no-drag] inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground active:scale-[0.97] transition-[transform,background-color,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none motion-reduce:transform-none"
-                    >
-                      <BotAvatar
-                        avatarPath={activeBot.avatarPath}
-                        botId={activeBot.id}
-                        name={activeBot.name}
-                        version={activeBot.updatedAt}
-                        size="sm"
-                      />
-                      <span className="max-w-32 truncate">
-                        {activeBot.name}
-                      </span>
-                    </button>
-                  ) : null}
-                  {sessionId && (
-                    <div className="min-w-0 truncate text-foreground text-sm max-w-md">
-                      {sessionTitle || t("sessions.untitled")}
-                    </div>
-                  )}
-                </TitleBar>
-                {/* session container */}
-                <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-                  <div className="min-h-0 flex-1">
-                    <Transcript
-                      bot={activeBot}
-                      empty={EMPTY_SESSION}
-                      error={finalError}
-                      hasMoreTurns={hasMoreTurns}
-                      loadingOlderTurns={loadingOlderTurns}
-                      onFork={(turnId) => {
-                        if (sessionId) {
-                          forkSessionMutation.mutate({ sessionId, turnId });
-                        }
-                      }}
-                      onLoadOlderTurns={handleLoadOlderTurns}
-                      onLoadTurnSteps={loadTurnSteps}
-                      onRespondToolApproval={handleRespondToolApproval}
-                      outline={
-                        hasOutline
-                          ? {
-                              anchors: outlineAnchors,
-                              sections: outlineSections,
-                            }
-                          : undefined
-                      }
-                      questionnairePlacement={questionnairePlacement}
-                      subagentStatuses={subagentStatuses}
-                      turnSteps={turnSteps}
-                      turnSummaries={turnSummaries}
-                      turns={turns}
-                    />
-                  </div>
-
-                  {/* session input */}
-                  <div className="sticky bottom-0 z-1 w-full">
-                    <SessionComposer
-                      activity={activityValue}
-                      approvalPolicy={config.approvalPolicy}
-                      busyMode={busyMode}
-                      commands={commands}
-                      compactDisabled={
-                        isGenerating ||
-                        sessionId === undefined ||
-                        turns.length === 0
-                      }
-                      draft={composerDraft}
-                      focusRequest={composerFocusRequest}
-                      maxTokens={contextWindow}
-                      metrics={sessionMetrics}
-                      missingModel={config.botMissingModel}
-                      model={config.model}
-                      modelEffort={config.modelEffort}
-                      models={models}
-                      onApprovalPolicyChange={pickPolicy}
-                      onBusyModeChange={handleBusyModeChange}
-                      {...(compactModel === undefined
-                        ? {}
-                        : {
-                            onCompact: () => {
-                              void handleCompact(compactModel);
-                            },
-                          })}
-                      onConfigureModel={() => {
-                        void navigate({
-                          to: "/bots/$botId",
-                          params: { botId: effectiveBotId },
-                        });
-                      }}
-                      onModelChange={pickModel}
-                      onModelEffortChange={pickEffort}
-                      onProjectChange={pickProject}
-                      onQueueCancel={handleQueueCancel}
-                      onQueueClear={handleQueueClear}
-                      onQueueSend={handleQueueSend}
-                      onRespond={handleRespondToolApproval}
-                      onSubmit={handleSubmit}
-                      onStop={() => void stop()}
-                      onStopReplyOnly={() => void stop({ keepSubagents: true })}
-                      pendingMessages={pendingMessages}
-                      pendingQuestionnaire={pendingQuestionnaire}
-                      projectId={config.projectId}
-                      projectLocked={isProjectLocked}
-                      projects={projects}
-                      revisionKey={breakdownRevision}
-                      sessionId={sessionId}
-                      skills={
-                        listSessionResourcesQuery.data?.skills.map((skill) => ({
-                          ...skill,
-                          type: "skill" as const,
-                        })) || []
-                      }
-                      status={status}
-                      turns={turns}
-                      unloadedTurnCount={unloadedMetrics?.turnCount ?? 0}
-                      usedTokens={contextTokens}
-                    />
-                  </div>
-                </div>
-              </div>
-            </ResizablePanel>
-            {sessionId && (
-              <>
-                <ResizableHandle
-                  className={panelOpen ? undefined : "hidden"}
-                  variant="gutter"
-                />
-                <ResizablePanel
-                  collapsedSize={0}
-                  collapsible
-                  defaultSize="50%"
-                  id="session-panel"
-                  maxSize="80%"
-                  minSize="50%"
-                  panelRef={panelRef}
-                >
-                  {/* Collapse only; do not unmount. The state inside must
-                    survive until the panel opens again. */}
-                  <div className="h-full" inert={!panelOpen}>
-                    <SessionPanel
-                      activityRequest={activityRequest}
-                      bot={activeBot}
-                      key={sessionId}
-                      onClose={() => setPanelOpen(false)}
-                      onSubagentDropped={(droppedSessionId) => {
-                        // The tab is gone, so the address must stop naming it;
-                        // otherwise a reload brings back a tab just closed.
-                        if (droppedSessionId === namedSubagentSessionId) {
-                          subagentAddress.clear();
-                        }
-                      }}
-                      open={panelOpen}
-                      openRequest={fileOpenRequest}
-                      sessionId={sessionId}
-                      subagentRequest={namedSubagent}
-                    />
-                  </div>
-                </ResizablePanel>
-              </>
-            )}
-          </ResizablePanelGroup>
-          {/* The entry button stays at the top right of the session, outside the
-          animating area: the chat column changes width when the panel opens and
-          closes, so a button inside it would slide. This one keeps its place. */}
-          {sessionId && !panelOpen && (
-            <div className="absolute top-0 right-4 z-10 flex h-12 items-center [-webkit-app-region:no-drag]">
-              <Button
-                aria-label={t("panel.tabs.files")}
-                onClick={() => setPanelOpen(true)}
-                size="icon-sm"
-                variant="ghost"
+    <BackgroundActivityProvider value={activity}>
+      <div className="relative h-full">
+        <ResizablePanelGroup
+          className="overflow-hidden"
+          orientation="horizontal"
+        >
+          <ResizablePanel>
+            <Conversation
+              acceptsImage={Boolean(selectedModelOption?.acceptsImage)}
+              bot={activeBot}
+              botId={effectiveBotId}
+              configuration={configuration}
+              contextWindow={contextWindow}
+              covered={covered}
+              empty={{
+                description: t("sessions.emptySession.description"),
+                title: t("sessions.emptySession.title"),
+              }}
+              header={header}
+              mode="main"
+              model={config.model}
+              modelEffort={config.modelEffort}
+              namedSubagentSessionId={namedSubagentSessionId}
+              {...(sessionId === undefined
+                ? { btwBlocked: "no-host" as const }
+                : { onBtw: handleBtw })}
+              onFirstSend={() => {
+                void queryClient.invalidateQueries({
+                  queryKey: ["list_sessions"],
+                });
+              }}
+              {...(sessionId === undefined
+                ? {}
+                : {
+                    onFork: (turnId: string) =>
+                      forkSessionMutation.mutate({ sessionId, turnId }),
+                  })}
+              onNamedSubagent={handleNamedSubagent}
+              onActivity={setActivity}
+              onOpenActivity={openActivityPanel}
+              onOpenFile={openFileInPanel}
+              onRowSaved={markRowSaved}
+              onSettled={() => {
+                void queryClient.invalidateQueries({
+                  queryKey: ["list_sessions"],
+                });
+                if (sessionId) {
+                  void queryClient.invalidateQueries({
+                    queryKey: ["listSideSessions", sessionId],
+                  });
+                }
+              }}
+              projectId={
+                config.projectPicked || config.projectId !== undefined
+                  ? (config.projectId ?? null)
+                  : undefined
+              }
+              questionnairePlacement={questionnairePlacement}
+              sessionId={sessionId}
+              sessionKey={sessionKey}
+            />
+          </ResizablePanel>
+          {sessionId && (
+            <>
+              <ResizableHandle
+                className={panelOpen ? undefined : "hidden"}
+                variant="gutter"
+              />
+              <ResizablePanel
+                collapsedSize={0}
+                collapsible
+                defaultSize="50%"
+                id="session-panel"
+                maxSize="80%"
+                minSize="50%"
+                panelRef={panelRef}
               >
-                <PanelRightIcon className="size-4" />
-              </Button>
-            </div>
+                {/* Collapse only; do not unmount. The state inside must
+                  survive until the panel opens again. */}
+                <div className="h-full" inert={!panelOpen}>
+                  <SessionPanel
+                    acceptsImage={Boolean(selectedModelOption?.acceptsImage)}
+                    activityRequest={activityRequest}
+                    bot={activeBot}
+                    botId={effectiveBotId}
+                    contextWindow={contextWindow}
+                    hostCovered={covered}
+                    hostModel={config.model}
+                    hostModelEffort={config.modelEffort}
+                    key={sessionId}
+                    onClose={() => setPanelOpen(false)}
+                    onSideDropped={(droppedSessionId) => {
+                      if (droppedSessionId === namedSideSessionId) {
+                        sideAddress.clear();
+                      }
+                    }}
+                    onSubagentDropped={(droppedSessionId) => {
+                      // The tab is gone, so the address must stop naming it;
+                      // otherwise a reload brings back a tab just closed.
+                      if (droppedSessionId === namedSubagentSessionId) {
+                        subagentAddress.clear();
+                      }
+                    }}
+                    open={panelOpen}
+                    openRequest={fileOpenRequest}
+                    sessionId={sessionId}
+                    sideRequest={sideRequest}
+                    subagentRequest={namedSubagent}
+                  />
+                </div>
+              </ResizablePanel>
+            </>
           )}
-        </div>
-      </BackgroundActivityProvider>
-    </FileLinkProvider>
+        </ResizablePanelGroup>
+        {/* The entry button stays at the top right of the session, outside the
+      animating area: the chat column changes width when the panel opens and
+      closes, so a button inside it would slide. This one keeps its place. */}
+        {sessionId && !panelOpen && (
+          <div className="absolute top-0 right-4 z-10 flex h-12 items-center [-webkit-app-region:no-drag]">
+            <Button
+              aria-label={t("panel.tabs.files")}
+              onClick={() => setPanelOpen(true)}
+              size="icon-sm"
+              variant="ghost"
+            >
+              <PanelRightIcon className="size-4" />
+            </Button>
+          </div>
+        )}
+      </div>
+    </BackgroundActivityProvider>
   );
 }
