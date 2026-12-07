@@ -66,8 +66,11 @@ export function renderSubagentInstructions(
  * A subagent may not delegate again, may not list or message its siblings, and
  * has no user to answer a questionnaire: all of these are barred whatever the
  * definition asks for.
+ *
+ * A reader that asserts what a child may call reads this set, so the rule has
+ * one definition.
  */
-const FORBIDDEN_SUBAGENT_TOOLS = new Set([
+export const FORBIDDEN_SUBAGENT_TOOLS: ReadonlySet<string> = new Set([
   "create-subagent",
   "list-agents",
   "send-message",

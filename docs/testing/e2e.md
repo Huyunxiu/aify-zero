@@ -334,8 +334,8 @@ names and the DOM structure of the page are outside the assertions.
 
 ## Add a case
 
-There are ten files now: approval policy, main flow, batch claim, completion notice, timer,
-schedule, outbox, hidden window, session delete, and session order. To add an approval path (`write-file`, an MCP tool):
+The `e2e/` directory holds one file per case; this page describes the seams, not the list.
+To add an approval path (`write-file`, an MCP tool):
 
 1. Add a scene in `packages/agent/scenarios/`. Use `toolCall` to request the tool that asks
    for approval.

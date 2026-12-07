@@ -11,6 +11,14 @@ import { writeChatCompletions } from "./writers/chat-completions.js";
 /** 一次进来的请求里，场景与断言关心的部分。 */
 export type { Rule, Scenario } from "./scenario.js";
 
+/**
+ * Read one scenario by name or path.
+ *
+ * A caller that starts a scene needs the models before the provider answers,
+ * because the provider settings name them.
+ */
+export { loadScenario } from "./scenario.js";
+
 export type FakeProviderRequest = {
   readonly method: string;
   readonly path: string;
