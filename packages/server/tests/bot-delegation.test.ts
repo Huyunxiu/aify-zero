@@ -383,6 +383,8 @@ describe("a Delegated Bot whose target Bot is read-only", () => {
       approvalPolicy: "edit",
       turns: [buildPromptTurn("Write the marker.")],
     });
+
+    await waitForBody(floorProvider, TARGET_RULES);
   });
 
   afterAll(async () => {
