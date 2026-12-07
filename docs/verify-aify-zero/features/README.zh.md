@@ -16,7 +16,7 @@
 | [委派 Bot 运行](delegated-bot.zh.md)      | `Delegation` → `Selected`，然后发一条消息 | `delegated-bot`                                  | `e2e/delegation-run.e2e.ts`                                                                                   |
 | [供应商与设置](providers-settings.zh.md)  | 左下角的 `Settings`                       | 任意                                             | `e2e/bots-settings.e2e.ts`、`e2e/settings-keepalive.e2e.ts`                                                   |
 | [分叉](fork.zh.md)                        | 回答动作行里的分叉图标                    | 手工                                             | `packages/ui/tests/assistant-message-fork.test.tsx`、`packages/server/tests/session-fork-composition.test.ts` |
-| [侧边会话](side-session.zh.md)            | 输入框里的 `/btw`，或面板里的标签         | `docs/verify-aify-zero/scenes/side-session.json` | `drive.ts --feature side-session`、`e2e/side-session.e2e.ts`                                                  |
+| [侧边会话](side-session.zh.md)            | 输入框里的 `/btw`、面板标签或 `?side=`    | `docs/verify-aify-zero/scenes/side-session.json` | `drive.ts --feature side-session`、`e2e/side-session.e2e.ts`                                                  |
 
 ## 让地图保持诚实
 
