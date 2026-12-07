@@ -71,6 +71,7 @@ still refused.
   platform. A combination without Control stays global, so `⌘N` acts from the terminal on
   macOS.
 - A Composer focus request is a single flag. A navigation that mounts no Session leaves it
-  set, so the first Session that mounts while it is not covered takes the caret. The New
-  Session Shortcut sets it just before it navigates, and a taker spends it.
+  set, so the first Session that mounts while it is not covered takes the caret. Both the
+  New Session Shortcut and the sidebar button set it just before they navigate, and a taker
+  spends it.
 - No extension and no Subagent can add a Shortcut. The registry is code.
