@@ -74,4 +74,7 @@ still refused.
 - Inside the terminal, a combination that presses Control stays with the shell, on every
   platform. A combination without Control stays global, so `⌘N` acts from the terminal on
   macOS.
+- A Composer focus request is one flag, not a queue. A navigation that mounts no Session
+  leaves the flag set, so the next Session that mounts takes the caret. The request is set
+  only immediately before a navigation.
 - No extension and no Subagent can add a Shortcut. The registry is code.
