@@ -3,11 +3,16 @@
   "models": ["fake-fast"],
   "rules": [
     {
-      "when": { "stream": false },
+      "when": {
+        "stream": false
+      },
       "answer": "Review the notes"
     },
     {
-      "when": { "stream": true, "bodyContains": "### Delegatable Bots" },
+      "when": {
+        "stream": true,
+        "bodyContains": "### Delegatable Bots"
+      },
       "toolCall": {
         "id": "call_delegated_bot_1",
         "name": "create-subagent",
@@ -23,7 +28,10 @@
         "stream": true,
         "bodyContains": "You are the documentation specialist."
       },
-      "answer": "The answer is in notes.md."
+      "answer": "The answer is in notes.md.",
+      "slow": {
+        "firstChunkMs": 3000
+      }
     },
     {
       "when": {
@@ -32,8 +40,23 @@
       },
       "answer": "Reviewer answered in notes.md."
     },
-    { "when": { "stream": true }, "answer": "Noted." },
-    { "when": { "stream": true }, "answer": "Noted." },
-    { "when": { "stream": true }, "answer": "Noted." }
+    {
+      "when": {
+        "stream": true
+      },
+      "answer": "Noted."
+    },
+    {
+      "when": {
+        "stream": true
+      },
+      "answer": "Noted."
+    },
+    {
+      "when": {
+        "stream": true
+      },
+      "answer": "Noted."
+    }
   ]
 }

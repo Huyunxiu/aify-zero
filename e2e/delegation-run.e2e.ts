@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -40,6 +40,12 @@ const NOTICE_MARKER = "Subagent finished";
 /** What the notice and `list-agents` call a Delegated Bot. */
 const ROLE = `delegated Bot ${TARGET_NAME}`;
 
+/** A 1×1 transparent PNG: enough for the magic-byte check, small enough to inline. */
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==",
+  "base64"
+);
+
 /** The RPC transport wraps every result in a `json` field. */
 const resultOf = (response: { json: unknown }): unknown =>
   (response.json as { json?: unknown }).json;
@@ -50,6 +56,8 @@ test("a Delegated Bot runs under the parent Bot and keeps out of the sidebar", a
   let stack: Stack | undefined;
   let failed = false;
   const avatarDir = mkdtempSync(path.join(tmpdir(), "aify-delegated-"));
+  const avatarFile = path.join(avatarDir, "avatar.png");
+  writeFileSync(avatarFile, PNG);
 
   try {
     const script = await loadScenario("delegated-bot");
@@ -101,8 +109,19 @@ test("a Delegated Bot runs under the parent Bot and keeps out of the sidebar", a
     });
     expect(updated.status, "the delegation policy was not saved").toBe(200);
 
-    // 3. A session in a project, the way a reader starts one.
+    // 3. The Bot wears an avatar: every surface that names it draws the image.
     await page.goto(scene.loginUrl);
+    await page.goto(
+      new URL(`/bots/${String(targetId)}/settings/general`, scene.loginUrl).href
+    );
+    await page.getByLabel("Upload image").setInputFiles(avatarFile);
+    await expect(
+      page.locator(`img[alt="${TARGET_NAME}"]`).first()
+    ).toBeVisible();
+
+    // 4. A session in a project, the way a reader starts one. The settings page
+    //    is a route of its own, so the scene returns to the app first.
+    await page.goto(new URL("/", scene.loginUrl).href);
     await expect(page.getByText("No projects", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "New project" }).click();
     await page.getByPlaceholder("My project").fill(PROJECT_NAME);
@@ -116,7 +135,7 @@ test("a Delegated Bot runs under the parent Bot and keeps out of the sidebar", a
       .getByRole("button", { name: "New session in this project" })
       .click();
 
-    // 4. Send the message. The parent delegates, the child answers, the parent
+    // 5. Send the message. The parent delegates, the child answers, the parent
     //    reports back: the card names the Bot that ran.
     const composer = page.getByRole("textbox", { name: COMPOSER_NAME });
     await composer.click();
@@ -129,9 +148,10 @@ test("a Delegated Bot runs under the parent Bot and keeps out of the sidebar", a
     await expect(surfaced).toBeVisible();
     await expect(surfaced).toContainText(TARGET_NAME);
     await expect(surfaced).toHaveAccessibleName(new RegExp(TARGET_NAME, "u"));
+    await expect(surfaced.locator(`img[alt="${TARGET_NAME}"]`)).toHaveCount(1);
     await expect(page.getByText(FIRST_ANSWER)).toBeVisible();
 
-    // 5. The child exists (the dock counts it) and the session list does not
+    // 6. The child exists (the dock counts it) and the session list does not
     //    hold it: every row is a main session, and there is exactly one.
     const dockChip = page.getByRole("button", { name: "1 subagent" });
     await expect(dockChip).toBeVisible();
@@ -145,25 +165,25 @@ test("a Delegated Bot runs under the parent Bot and keeps out of the sidebar", a
     expect(rows.every((row) => row.kind === "main")).toBe(true);
     expect(rows.some((row) => row.id === targetId)).toBe(false);
 
-    // 6. The dock row names the Bot.
+    // 7. The dock row names the Bot.
     await dockChip.click();
     const dockRows = page.locator('[data-slot="popover-content"]');
     await expect(dockRows).toContainText(TARGET_NAME);
 
-    // 7. The Activity view names the Bot in its subagent group.
+    // 8. The Activity view names the Bot in its subagent group.
     await page.getByRole("button", { name: "Open in panel" }).click();
     const activity = page.getByRole("tabpanel", { name: "Activity" });
     await expect(activity).toBeVisible();
     await expect(activity).toContainText(TARGET_NAME);
 
-    // 8. The Subagent view is named for the Bot, not for a built-in type.
+    // 9. The Subagent view is named for the Bot, not for a built-in type.
     await surfaced.click();
     const subagentTab = page.getByRole("tab", {
       name: new RegExp(TARGET_NAME, "u"),
     });
     await expect(subagentTab).toBeVisible();
 
-    // 9. The Completion Notice names the Bot as one.
+    // 10. The Completion Notice names the Bot as one.
     const notice = page.getByRole("note", { name: NOTICE_MARKER });
     await expect(notice).toBeVisible();
     await expect(notice).toContainText(ROLE);
