@@ -7,8 +7,8 @@ states a change to the send path can break.
 
 - Send one message. The Send button is disabled when the draft is empty (no text and no
   attachment) or when the session has no model.
-- Attach an image with `Upload files`. The attachment shows as a thumbnail; `Remove` takes
-  it back before send.
+- Attach an image with `+` → `Add photos or files`; the hidden input's name is `Upload files`.
+  The attachment shows as a thumbnail; `Remove` takes it back before send.
 - While a turn is submitted or streaming, a `Steer` | `Queue` pair appears beside Send.
   `Steer` is the default unless this browser stored `Queue`; the choice is one `localStorage`
   key, so it covers every session in that browser. `Queue` turns the send button into

@@ -35,8 +35,8 @@ vp exec tsx docs/verify-aify-zero/scripts/doctor.ts
 vp exec tsx docs/verify-aify-zero/scripts/drive.ts --feature session-lifecycle
 ```
 
-The driver asserts, in this order: the scene holds no session, the session row appears, one
-turn settles, the delete dialog names the session, the page returns to `Start a session`, the
+The driver asserts, in this order: the scene holds no session, one turn settles, the session
+row appears, the delete dialog names the session, the page returns to `Start a session`, the
 row is gone after a reload, `session/enqueueInboxItem` answers `404 SESSION_NOT_FOUND` for the
 deleted id, and the API list no longer holds it.
 

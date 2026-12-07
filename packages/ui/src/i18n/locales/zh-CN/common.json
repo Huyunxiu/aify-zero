@@ -74,6 +74,7 @@
         "modAndCtrl": "Mod 和 Ctrl 不能同时使用。",
         "modifierRequired": "请使用 Mod、Alt 或 Ctrl。",
         "reserved": "这个组合已被保留。",
+        "resetConflict": "重置会占用 {{shortcut}} 的组合。",
         "unsupportedKey": "这个键不能使用。"
       }
     },
@@ -472,6 +473,13 @@
   },
   "timerNotice": {
     "marker": "定时器到点"
+  },
+  "noticeState": {
+    "aborted": "已中止",
+    "error": "出错",
+    "failed": "失败",
+    "killed": "已停止",
+    "timedOut": "已超时"
   },
   "steering": {
     "marker": "引导消息"

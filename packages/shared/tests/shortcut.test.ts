@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import {
+  conflictOther,
   DEFAULT_SHORTCUT_OVERRIDES,
   findResolvedConflict,
   formatShortcut,
@@ -39,17 +40,17 @@ const binding = (
 ): ShortcutBinding => ({ key, modifiers });
 
 describe("Platform modifiers", () => {
-  test("Command+N starts a Session on macOS, and Control+N does on Windows and Linux", () => {
+  test("Option+Command+N starts a Session on macOS, and Ctrl+Alt+N does on Windows and Linux", () => {
     expect(
       shortcutIdForEvent(
-        press("KeyN", { metaKey: true }),
+        press("KeyN", { altKey: true, metaKey: true }),
         DEFAULT_SHORTCUT_OVERRIDES,
         "mac"
       )
     ).toBe("new-session");
     expect(
       shortcutIdForEvent(
-        press("KeyN", { ctrlKey: true }),
+        press("KeyN", { altKey: true, ctrlKey: true }),
         DEFAULT_SHORTCUT_OVERRIDES,
         "other"
       )
@@ -57,23 +58,30 @@ describe("Platform modifiers", () => {
     expect(
       shortcutIdForEvent(
         press("KeyN", { metaKey: true }),
+        DEFAULT_SHORTCUT_OVERRIDES,
+        "mac"
+      )
+    ).toBeNull();
+    expect(
+      shortcutIdForEvent(
+        press("KeyN", { altKey: true, metaKey: true }),
         DEFAULT_SHORTCUT_OVERRIDES,
         "other"
       )
     ).toBeNull();
   });
 
-  test("Command+, and Control+, open Settings", () => {
+  test("Option+Command+, and Ctrl+Alt+, open Settings", () => {
     expect(
       shortcutIdForEvent(
-        press("Comma", { metaKey: true }),
+        press("Comma", { altKey: true, metaKey: true }),
         DEFAULT_SHORTCUT_OVERRIDES,
         "mac"
       )
     ).toBe("open-settings");
     expect(
       shortcutIdForEvent(
-        press("Comma", { ctrlKey: true }),
+        press("Comma", { altKey: true, ctrlKey: true }),
         DEFAULT_SHORTCUT_OVERRIDES,
         "other"
       )
@@ -106,7 +114,7 @@ describe("Platform modifiers", () => {
   test("A key does not act while the input method composes", () => {
     expect(
       shortcutIdForEvent(
-        press("KeyN", { isComposing: true, metaKey: true }),
+        press("KeyN", { altKey: true, isComposing: true, metaKey: true }),
         DEFAULT_SHORTCUT_OVERRIDES,
         "mac"
       )
@@ -116,7 +124,11 @@ describe("Platform modifiers", () => {
   test("An extra modifier does not match a Shortcut", () => {
     expect(
       shortcutIdForEvent(
-        press("KeyN", { metaKey: true, shiftKey: true }),
+        press("KeyN", {
+          altKey: true,
+          metaKey: true,
+          shiftKey: true,
+        }),
         DEFAULT_SHORTCUT_OVERRIDES,
         "mac"
       )
@@ -126,7 +138,7 @@ describe("Platform modifiers", () => {
   test("A repeated key does not act", () => {
     expect(
       shortcutIdForEvent(
-        press("KeyN", { metaKey: true, repeat: true }),
+        press("KeyN", { altKey: true, metaKey: true, repeat: true }),
         DEFAULT_SHORTCUT_OVERRIDES,
         "mac"
       )
@@ -137,7 +149,7 @@ describe("Platform modifiers", () => {
 describe("Sparse overrides", () => {
   test("No override uses the built-in default", () => {
     expect(resolveShortcut("new-session", {})).toStrictEqual(
-      binding("KeyN", ["mod"])
+      binding("KeyN", ["mod", "alt"])
     );
   });
 
@@ -146,7 +158,11 @@ describe("Sparse overrides", () => {
 
     expect(resolveShortcut("new-session", overrides)).toBeNull();
     expect(
-      shortcutIdForEvent(press("KeyN", { ctrlKey: true }), overrides, "other")
+      shortcutIdForEvent(
+        press("KeyN", { altKey: true, ctrlKey: true }),
+        overrides,
+        "other"
+      )
     ).toBeNull();
   });
 
@@ -181,10 +197,18 @@ describe("Sparse overrides", () => {
       )
     ).toBe("new-session");
     expect(
-      shortcutIdForEvent(press("KeyN", { metaKey: true }), overrides, "mac")
+      shortcutIdForEvent(
+        press("KeyN", { altKey: true, metaKey: true }),
+        overrides,
+        "mac"
+      )
     ).toBeNull();
     expect(
-      shortcutIdForEvent(press("Comma", { metaKey: true }), overrides, "mac")
+      shortcutIdForEvent(
+        press("Comma", { altKey: true, metaKey: true }),
+        overrides,
+        "mac"
+      )
     ).toBe("open-settings");
   });
 });
@@ -265,7 +289,7 @@ describe("Recording", () => {
 
   test("A conflict names the other Shortcut", () => {
     expect(
-      recordShortcut(press("KeyN", { ctrlKey: true }), "mac", {
+      recordShortcut(press("KeyN", { altKey: true, ctrlKey: true }), "mac", {
         id: "open-settings",
         overrides: DEFAULT_SHORTCUT_OVERRIDES,
       })
@@ -329,6 +353,27 @@ describe("Conflicts", () => {
       findResolvedConflict({ "new-session": binding("KeyJ", ["mod"]) })
     ).toBeNull();
   });
+
+  test("The other side of a conflict returns the other Shortcut", () => {
+    const conflict = { first: "new-session", second: "open-settings" } as const;
+
+    expect(conflictOther(conflict, "new-session")).toBe("open-settings");
+    expect(conflictOther(conflict, "open-settings")).toBe("new-session");
+  });
+
+  test("A reset can land on the keys of another Shortcut", () => {
+    const conflict = findResolvedConflict(
+      resetShortcut("open-settings", {
+        "new-session": binding("Comma", ["mod", "alt"]),
+        "open-settings": binding("KeyK", ["alt"]),
+      })
+    );
+
+    expect(conflict).toStrictEqual({
+      first: "new-session",
+      second: "open-settings",
+    });
+  });
 });
 
 describe("Registry", () => {
@@ -391,36 +436,40 @@ describe("Normalization", () => {
   test("A cleared Shortcut frees its keys for another Shortcut", () => {
     expect(
       normalizeShortcutOverrides({
-        "new-session": binding("Comma", ["mod"]),
+        "new-session": binding("Comma", ["mod", "alt"]),
         "open-settings": null,
       })
     ).toStrictEqual({
-      "new-session": binding("Comma", ["mod"]),
+      "new-session": binding("Comma", ["mod", "alt"]),
       "open-settings": null,
     });
   });
 
-  test("A customization keeps its keys when the other Shortcut is customized to a different key", () => {
+  test("A customization keeps the keys the other Shortcut no longer uses", () => {
     expect(
       normalizeShortcutOverrides({
-        "new-session": binding("Comma", ["mod"]),
+        "new-session": binding("Comma", ["mod", "alt"]),
         "open-settings": binding("KeyK", ["alt"]),
       })
     ).toStrictEqual({
-      "new-session": binding("Comma", ["mod"]),
+      "new-session": binding("Comma", ["mod", "alt"]),
       "open-settings": binding("KeyK", ["alt"]),
     });
   });
 
   test("A customization that presses another Shortcut's default keys is dropped", () => {
     expect(
-      normalizeShortcutOverrides({ "new-session": binding("Comma", ["mod"]) })
+      normalizeShortcutOverrides({
+        "new-session": binding("Comma", ["mod", "alt"]),
+      })
     ).toStrictEqual({});
   });
 
   test("A binding that presses the default keys is not stored", () => {
     expect(
-      normalizeShortcutOverrides({ "new-session": binding("KeyN", ["mod"]) })
+      normalizeShortcutOverrides({
+        "new-session": binding("KeyN", ["mod", "alt"]),
+      })
     ).toStrictEqual({});
   });
 
@@ -438,19 +487,30 @@ describe("Normalization", () => {
 
 describe("Display", () => {
   test("macOS uses symbols, and Windows and Linux use words", () => {
-    expect(formatShortcut(binding("KeyN", ["mod"]), "mac")).toBe("⌘ N");
-    expect(formatShortcut(binding("KeyN", ["mod"]), "other")).toBe("Ctrl N");
+    expect(formatShortcut(binding("KeyN", ["mod"]), "mac")).toBe("⌘N");
+    expect(formatShortcut(binding("KeyN", ["mod"]), "other")).toBe("Ctrl+N");
   });
 
   test("The comma key shows a comma", () => {
-    expect(formatShortcut(binding("Comma", ["mod"]), "mac")).toBe("⌘ ,");
-    expect(formatShortcut(binding("Comma", ["mod"]), "other")).toBe("Ctrl ,");
+    expect(formatShortcut(binding("Comma", ["mod"]), "mac")).toBe("⌘,");
+    expect(formatShortcut(binding("Comma", ["mod"]), "other")).toBe("Ctrl+,");
+  });
+
+  test("The defaults show Alt and Mod together", () => {
+    expect(formatShortcut(binding("KeyN", ["mod", "alt"]), "mac")).toBe("⌥⌘N");
+    expect(formatShortcut(binding("KeyN", ["mod", "alt"]), "other")).toBe(
+      "Ctrl+Alt+N"
+    );
+    expect(formatShortcut(binding("Comma", ["mod", "alt"]), "mac")).toBe("⌥⌘,");
+    expect(formatShortcut(binding("Comma", ["mod", "alt"]), "other")).toBe(
+      "Ctrl+Alt+,"
+    );
   });
 
   test("Several modifiers follow the platform order", () => {
     expect(
       formatShortcut(binding("KeyK", ["alt", "shift", "mod"]), "mac")
-    ).toBe("⌥ ⇧ ⌘ K");
+    ).toBe("⌥⇧⌘K");
   });
 });
 
@@ -472,7 +532,7 @@ describe("Write validation", () => {
     ).toBeFalsy();
     expect(
       shortcutOverridesSchema.safeParse({
-        "open-settings": binding("KeyN", ["ctrl"]),
+        "open-settings": binding("KeyN", ["mod", "alt"]),
       }).success
     ).toBeFalsy();
   });

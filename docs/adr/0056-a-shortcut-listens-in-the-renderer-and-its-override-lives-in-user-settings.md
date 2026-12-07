@@ -2,7 +2,8 @@
 
 The sidebar shows a Shortcut on the New Session button, but the keys do nothing, and
 Settings has no address that lists key combinations. This change adds managed Shortcuts:
-New Session (`Mod+N`) and Open Settings (`Mod+,`), with a Shortcuts Settings Section.
+New Session (`Mod+Alt+N`) and Open Settings (`Mod+Alt+,`), with a Shortcuts Settings
+Section.
 
 ## Where the listener runs
 
@@ -56,6 +57,18 @@ and the two modifiers would become one. Conflict detection compares the physical
 each binding presses on both platforms, so a pair that collides on only one platform is
 still refused.
 
+## Decision: a Reset that would take another Shortcut's keys is refused
+
+Resetting a Shortcut restores its default keys. If another customization holds those keys,
+the Settings Section refuses the reset before it writes, and the row names the holder. It
+does not send a map the server would reject, and it does not drop the other customization.
+
+A single reset succeeds unless it would put two Shortcuts on one key. The Operator then
+resets the holder first, or uses Reset all.
+
+Read normalization resolves the same tie the other way, because a read has no Operator to
+ask: a stored customization that presses another Shortcut's default keys is dropped.
+
 ## Considered options
 
 - **Store the full registry with its defaults.** Each new Shortcut then needs a migration,
@@ -63,22 +76,31 @@ still refused.
 - **Store platform-specific accelerators.** One server serves a macOS device and a Windows
   device. One of them would read the accelerators of the other.
 - **Pause every Shortcut inside the terminal.** That keeps the shell's Control keys away
-  from the listener, but it also takes `⌘N` from the Operator who is in the terminal on
-  macOS.
+  from the listener, but it also takes `⌥⌘N` from the Operator who is in the terminal
+  on macOS.
 - **Let a customization keep the keys of another Shortcut's default.** One combination would
   then reach two actions, and no screen would say which one acts.
 - **Let the later Shortcut keep the keys.** The last Shortcut in registry order would then
   win, and the first Shortcut in the Shortcuts Settings Section would lose its customization.
+- **Send the reset and let the server reject it.** The row would show a request error, not
+  the Shortcut that holds the keys.
+- **Drop the other customization.** The Operator would lose a Shortcut they did not touch.
 
 ## Consequences
 
-- The interface has one listener and one rule. The server checks the same rule on write. Read
-  normalization drops an unknown or malformed entry, or a customization that would take the
-  keys of another Shortcut's default, and returns the rest.
-- A web browser owns some combinations: `Cmd+N` in each browser, and `Cmd+,` in Safari. The
-  Operator changes those Shortcuts in the Shortcuts Settings Section.
+- The interface has one listener and one rule. The server checks the same rule on write.
+- Read normalization drops an unknown or malformed entry, or a customization that would take
+  the keys of another Shortcut's default, and returns the rest.
+- A Reset is refused in the Settings Section when its default keys are held by another
+  customization. The row names the holder.
+- A web browser keeps some combinations: `Cmd+N` in every browser, and `Cmd+,` in a browser
+  on macOS. A Shortcut that resolves to one of them does not show and does not listen in a
+  browser. The desktop shell gives it to the page.
+- The built-in defaults press `Alt` with `Mod`, so every browser gives them to the page. The
+  Operator changes a Shortcut in the Shortcuts Settings Section when a saved binding collides
+  with a browser command.
 - Inside the terminal, a combination that presses Control stays with the shell, on every
-  platform. A combination without Control stays global, so `⌘N` acts from the terminal on
+  platform. A combination without Control stays global, so `⌥⌘N` acts from the terminal on
   macOS.
 - A Composer focus request is a single flag. A navigation that mounts no Session leaves it
   set, so the first Session that mounts while it is not covered takes the caret. Both the

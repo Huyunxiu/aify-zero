@@ -3,6 +3,7 @@ import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { DEFAULT_BOT_ID, generateSessionId } from "@workspace/agent-client";
 import { getErrorMessage } from "@workspace/shared/errors";
 import {
+  conflictOther,
   findResolvedConflict,
   normalizeShortcutOverrides,
   recordShortcut,
@@ -18,15 +19,19 @@ import type {
 } from "@workspace/shared/shortcut";
 import { toastManager } from "@workspace/ui/components/toast";
 import { requestComposerFocus } from "@workspace/ui/lib/composer-focus";
+import { isDesktopShell } from "@workspace/ui/lib/desktop";
 import { client } from "@workspace/ui/lib/orpc";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
+import { actingShortcutOverrides } from "./availability";
 import { detectShortcutPlatform } from "./platform";
 import { useGlobalShortcuts } from "./use-global-shortcuts";
 
 /** One refused Shortcut change, shown under the Shortcut it applies to. */
 export type ShortcutRefusal = {
+  /** The change the Operator asked for. */
+  readonly action: "record" | "reset";
   readonly conflictId?: ShortcutId;
   readonly id: ShortcutId;
   readonly problem: ShortcutProblem;
@@ -102,6 +107,15 @@ export function ShortcutProvider({
     [settingsQuery.data?.shortcuts]
   );
 
+  // The bindings that this environment can deliver. A browser keeps some
+  // combinations for itself; such a binding shows no keys and adds no listener
+  // there. The desktop shell delivers every binding. The stored value is not
+  // changed.
+  const actingOverrides = React.useMemo(
+    () => actingShortcutOverrides(overrides, platform, isDesktopShell),
+    [overrides, platform]
+  );
+
   const [recordingId, setRecordingId] = React.useState<ShortcutId | null>(null);
   const [refusal, setRefusal] = React.useState<ShortcutRefusal | null>(null);
 
@@ -123,8 +137,8 @@ export function ShortcutProvider({
   const { mutate: save } = saveMutation;
 
   const bindingOf = React.useCallback(
-    (id: ShortcutId) => resolveShortcut(id, overrides),
-    [overrides]
+    (id: ShortcutId) => resolveShortcut(id, actingOverrides),
+    [actingOverrides]
   );
 
   const isCustomized = React.useCallback(
@@ -144,8 +158,12 @@ export function ShortcutProvider({
       const next = resetShortcut(id, overrides);
       const conflict = findResolvedConflict(next);
       if (conflict !== null) {
-        const other = conflict.first === id ? conflict.second : conflict.first;
-        setRefusal({ conflictId: other, id, problem: "conflict" });
+        setRefusal({
+          action: "reset",
+          conflictId: conflictOther(conflict, id),
+          id,
+          problem: "conflict",
+        });
         return;
       }
       save(next);
@@ -196,7 +214,7 @@ export function ShortcutProvider({
     enabled: recordingId === null,
     newSession: openNewSession,
     openSettings,
-    overrides,
+    overrides: actingOverrides,
     platform,
   });
 
@@ -232,6 +250,7 @@ export function ShortcutProvider({
       }
       if (result.status === "rejected") {
         setRefusal({
+          action: "record",
           conflictId: result.conflictId,
           id: recordingId,
           problem: result.problem,

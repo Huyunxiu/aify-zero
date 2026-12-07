@@ -5,7 +5,7 @@
 
 ## 子特性
 
-- 全局设置分四节：`General`、`Appearance`、`Providers`、`MCP servers`。每节是
+- 全局设置分五节：`General`、`Appearance`、`Shortcuts`、`Providers`、`MCP servers`。每节是
   `/settings/` 下的一个路由。
 - 供应商：`Add provider` 打开对话框，有预设选择、`Protocol`、`API URL` 和 `API key`。
   供应商行点开就在原地编辑；启用和删除都在那个编辑器里。
@@ -17,7 +17,7 @@
 
 ## 人以什么路径到达（用户视角）
 
-按左下角的 `Settings`。设置侧栏显示四节，按 `Providers`。现场已经写好一条供应商，行上
+按左下角的 `Settings`。设置侧栏显示五节，按 `Providers`。现场已经写好一条供应商，行上
 写着 `Fake` 和 `1 model`，两个都是启用状态。点开这一行才看得到 `fake-fast`。
 
 `Add provider` 打开对话框。挑一个预设，或者留在 `Custom`，填 `Name`、`API URL` 和

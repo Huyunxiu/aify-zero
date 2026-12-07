@@ -133,7 +133,7 @@ describe("settings Shortcuts", () => {
     await settings.updateUserSettings(
       updateUserSettingsSchema.parse({
         shortcuts: {
-          "new-session": { key: "Comma", modifiers: ["mod"] },
+          "new-session": { key: "Comma", modifiers: ["mod", "alt"] },
           "open-settings": null,
         },
       })
@@ -141,8 +141,28 @@ describe("settings Shortcuts", () => {
 
     const stored = await settings.getUserSettings();
     expect(stored.shortcuts).toStrictEqual({
-      "new-session": { key: "Comma", modifiers: ["mod"] },
+      "new-session": { key: "Comma", modifiers: ["mod", "alt"] },
       "open-settings": null,
+    });
+  });
+
+  test("a stored conflicting map drops the later Shortcut", async () => {
+    const dict = createDictRepository(db);
+    await dict.create({
+      code: "user.settings",
+      name: "User Settings",
+      content: {
+        ...USER_SETTINGS_DEFAULTS,
+        shortcuts: {
+          "new-session": { key: "KeyJ", modifiers: ["mod", "shift"] },
+          "open-settings": { key: "KeyJ", modifiers: ["mod", "shift"] },
+        },
+      },
+    });
+
+    const stored = await settings.getUserSettings();
+    expect(stored.shortcuts).toStrictEqual({
+      "new-session": { key: "KeyJ", modifiers: ["mod", "shift"] },
     });
   });
 
@@ -157,7 +177,9 @@ describe("settings Shortcuts", () => {
   test("the API refuses a combination that another Shortcut uses", () => {
     expect(() =>
       updateUserSettingsSchema.parse({
-        shortcuts: { "open-settings": { key: "KeyN", modifiers: ["ctrl"] } },
+        shortcuts: {
+          "open-settings": { key: "KeyN", modifiers: ["ctrl", "alt"] },
+        },
       })
     ).toThrow(/is used by another Shortcut/u);
   });

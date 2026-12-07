@@ -5,8 +5,8 @@ the provider list, the model list under a provider, and the two ways a person re
 
 ## Sub-features
 
-- Global Settings has four sections: `General`, `Appearance`, `Providers`, `MCP servers`.
-  Each is a route under `/settings/`.
+- Global Settings has five sections: `General`, `Appearance`, `Shortcuts`, `Providers`,
+  `MCP servers`. Each is a route under `/settings/`.
 - Providers: `Add provider` opens a dialog with a preset picker, `Protocol`, `API URL`, and
   `API key`. A provider row opens its editor in place; that editor switches the provider
   active and deletes it.
@@ -19,7 +19,7 @@ the provider list, the model list under a provider, and the two ways a person re
 
 ## How to get to it (user POV)
 
-Press `Settings` at the bottom left. The settings sidebar shows the four sections; press
+Press `Settings` at the bottom left. The settings sidebar shows the five sections; press
 `Providers`. The scene's seeded provider is already there: the row says `Fake` and
 `1 model`, and both are active. Open the row to see `fake-fast`.
 

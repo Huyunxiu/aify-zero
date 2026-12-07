@@ -1,3 +1,8 @@
+import {
+  JOB_NOTICE_OUTPUT_HEADER,
+  jobNoticeHead,
+} from "@workspace/agent-client";
+
 import { utf8Bytes } from "./limit";
 import { publicJob, renderJobBody, statusLine } from "./render";
 import type { JobRead, JobView } from "./types";
@@ -33,7 +38,11 @@ const noticeLabel = (label: string): string => {
  * one falls back to its label.
  */
 const noticeHead = (job: JobView): string =>
-  `background job ${job.id} (${job.kind}: ${noticeLabel(job.command ?? job.label)}) finished ${statusLine(publicJob(job))}`;
+  `${jobNoticeHead({
+    command: noticeLabel(job.command ?? job.label),
+    id: job.id,
+    kind: job.kind,
+  })} ${statusLine(publicJob(job))}`;
 
 /** 不含输出的兜底通知；放不下时退到最省的写法。 */
 const pointerNotice = (job: JobView, limitBytes: number): string => {
@@ -82,7 +91,7 @@ export const composeJobNotice = ({
 
   const read = readOutput();
   const body = renderJobBody(read);
-  const text = `${head}.\nOutput:\n${body}`;
+  const text = `${head}.${JOB_NOTICE_OUTPUT_HEADER}${body}`;
   if (utf8Bytes(text) > limitBytes) {
     // 极端情况下放弃内联；游标已经消费，但任务的状态与摘要仍可读。
     return { text: pointerNotice(job, limitBytes), inline: false };

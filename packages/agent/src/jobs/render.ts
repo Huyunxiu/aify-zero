@@ -1,3 +1,5 @@
+import { JOB_NOTICE_STATUS_PREFIX } from "@workspace/agent-client";
+
 import type { JobChunk, JobRead, JobStatus, JobView } from "./types";
 
 /** 给模型看的任务投影：去掉归属、偏移和输出水位。 */
@@ -43,8 +45,8 @@ export const statusLine = (
     .filter((part): part is string => part !== undefined && part.length > 0)
     .join("; ");
   return qualifier.length === 0
-    ? `[status: ${job.status}]`
-    : `[status: ${job.status}, ${qualifier}]`;
+    ? `${JOB_NOTICE_STATUS_PREFIX}${job.status}]`
+    : `${JOB_NOTICE_STATUS_PREFIX}${job.status}, ${qualifier}]`;
 };
 
 /** 丢失输出的提示；有完整输出文件时把路径也交出去。 */

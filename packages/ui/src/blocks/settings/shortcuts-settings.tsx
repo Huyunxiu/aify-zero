@@ -54,12 +54,16 @@ function ShortcutRow({ id }: { readonly id: ShortcutId }) {
 
   let problemText: string | null = null;
   if (problem !== null) {
-    problemText =
-      problem.problem === "conflict" && problem.conflictId !== undefined
-        ? t(PROBLEM_KEYS.conflict, {
-            shortcut: t(ACTION_KEYS[problem.conflictId]),
-          })
-        : t(PROBLEM_KEYS[problem.problem]);
+    if (problem.problem === "conflict" && problem.conflictId !== undefined) {
+      problemText = t(
+        problem.action === "reset"
+          ? "settings.shortcuts.problem.resetConflict"
+          : PROBLEM_KEYS.conflict,
+        { shortcut: t(ACTION_KEYS[problem.conflictId]) }
+      );
+    } else {
+      problemText = t(PROBLEM_KEYS[problem.problem]);
+    }
   }
 
   let control: ReactNode;

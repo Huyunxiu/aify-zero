@@ -1,9 +1,10 @@
 /**
- * apps/web 是唯一的前端入口：
- * - 浏览器：`vite dev` / `vite build` 独立运行；
- * - 桌面：Forge 的 renderer 构建复用同一份源码，窗口通过 aify-app:// 加载。
+ * apps/web is the only frontend entry:
+ * - Browser: `vite dev` and `vite build` run it alone.
+ * - Desktop: the Forge renderer build reuses the same source, and the window loads it
+ *   through `aify-app://`.
  *
- * 应用本体在 @workspace/ui/app.tsx，它自己挂载到 #root。
+ * The product app is `@workspace/ui/app.tsx`, and it mounts itself on `#root`.
  */
 import "@workspace/ui/app.tsx";
 import { initDesktopIpc } from "./platform/desktop";
