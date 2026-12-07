@@ -129,6 +129,23 @@ describe("settings Shortcuts", () => {
     });
   });
 
+  test("a cleared Shortcut frees its keys for another Shortcut", async () => {
+    await settings.updateUserSettings(
+      updateUserSettingsSchema.parse({
+        shortcuts: {
+          "new-session": { key: "Comma", modifiers: ["mod"] },
+          "open-settings": null,
+        },
+      })
+    );
+
+    const stored = await settings.getUserSettings();
+    expect(stored.shortcuts).toStrictEqual({
+      "new-session": { key: "Comma", modifiers: ["mod"] },
+      "open-settings": null,
+    });
+  });
+
   test("the API refuses a reserved combination", () => {
     expect(() =>
       updateUserSettingsSchema.parse({
