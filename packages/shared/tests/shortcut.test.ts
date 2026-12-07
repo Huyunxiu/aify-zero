@@ -8,8 +8,7 @@ import {
   recordShortcut,
   resetShortcut,
   resolveShortcut,
-  SHORTCUT_IDS,
-  SHORTCUTS,
+  resolveShortcuts,
   shortcutIdForEvent,
   shortcutOverridesSchema,
   shortcutsConflict,
@@ -332,6 +331,20 @@ describe("Conflicts", () => {
   });
 });
 
+describe("Registry", () => {
+  test("No two built-in bindings use the same keys", () => {
+    const defaults = resolveShortcuts({});
+
+    expect(
+      defaults.some((entry, index) =>
+        defaults
+          .slice(index + 1)
+          .some((other) => shortcutsConflict(entry.binding, other.binding))
+      )
+    ).toBeFalsy();
+  });
+});
+
 describe("Normalization", () => {
   test("A missing value gives empty overrides", () => {
     expect(normalizeShortcutOverrides()).toStrictEqual({});
@@ -366,7 +379,7 @@ describe("Normalization", () => {
     });
   });
 
-  test("A conflict keeps the first entry, and the later one falls back", () => {
+  test("A conflict keeps the first entry, and the later one is dropped", () => {
     expect(
       normalizeShortcutOverrides({
         "new-session": binding("KeyJ", ["mod"]),
@@ -387,7 +400,7 @@ describe("Normalization", () => {
     });
   });
 
-  test("A customization can take the default keys of a customized Shortcut", () => {
+  test("A customization stays when the other Shortcut is customized too", () => {
     expect(
       normalizeShortcutOverrides({
         "new-session": binding("Comma", ["mod"]),
@@ -399,22 +412,10 @@ describe("Normalization", () => {
     });
   });
 
-  test("A customization that presses another Shortcut's default keys falls back", () => {
+  test("A customization that presses another Shortcut's default keys is dropped", () => {
     expect(
       normalizeShortcutOverrides({ "new-session": binding("Comma", ["mod"]) })
     ).toStrictEqual({});
-  });
-
-  test("No two built-in bindings use the same keys", () => {
-    const defaults = SHORTCUT_IDS.map((id) => SHORTCUTS[id].defaultBinding);
-
-    expect(
-      defaults.some((defaultBinding, index) =>
-        defaults
-          .slice(index + 1)
-          .some((other) => shortcutsConflict(defaultBinding, other))
-      )
-    ).toBeFalsy();
   });
 
   test("A binding that presses the default keys is not stored", () => {

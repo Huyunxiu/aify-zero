@@ -602,16 +602,17 @@ export function normalizeShortcutOverrides(input?: unknown): ShortcutOverrides {
   }
 
   let kept: ShortcutOverrides = valid;
-  for (;;) {
-    const conflict = findResolvedConflict(kept);
-    if (conflict === null) {
-      return kept;
-    }
+  let conflict = findResolvedConflict(kept);
+  let passes = SHORTCUT_IDS.length;
+  while (conflict !== null && passes > 0) {
     kept = resetShortcut(
       Object.hasOwn(kept, conflict.second) ? conflict.second : conflict.first,
       kept
     );
+    conflict = findResolvedConflict(kept);
+    passes -= 1;
   }
+  return kept;
 }
 
 const PROBLEM_MESSAGES: Readonly<Record<ShortcutProblem, string>> = {
