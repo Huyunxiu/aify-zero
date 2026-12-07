@@ -149,7 +149,7 @@ test("Shortcuts start a Session, open Settings, and follow the recorded binding"
   }
 });
 
-test("A cleared Shortcut frees its keys for another Shortcut", async ({
+test("A cleared Shortcut frees its keys, and a reset that would take them is refused", async ({
   page,
 }) => {
   let stack: Stack | undefined;

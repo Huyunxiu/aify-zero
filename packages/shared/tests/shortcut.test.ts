@@ -400,7 +400,7 @@ describe("Normalization", () => {
     });
   });
 
-  test("A customization stays when the other Shortcut is customized too", () => {
+  test("A customization keeps its keys when the other Shortcut is customized to a different key", () => {
     expect(
       normalizeShortcutOverrides({
         "new-session": binding("Comma", ["mod"]),
