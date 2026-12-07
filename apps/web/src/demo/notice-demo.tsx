@@ -2,6 +2,10 @@ import { Message, MessageContent } from "@workspace/ui/blocks/message";
 import { AssistantAvatar } from "@workspace/ui/blocks/message-avatar";
 import { SESSION_COLUMN } from "@workspace/ui/blocks/session-column";
 import { useTheme } from "@workspace/ui/blocks/theme-provider";
+import {
+  NOTICE_INLINE_MAX_CHARS,
+  SystemNotice,
+} from "@workspace/ui/blocks/user-message";
 import { Button } from "@workspace/ui/components/button";
 import {
   Dialog,
@@ -32,6 +36,7 @@ import {
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { useNoticeDemoCopy } from "./notice-demo-copy";
 import { NOTICE_GROUPS } from "./notice-samples";
 import type { NoticeSample, NoticeState } from "./notice-samples";
 import { useReducedMotion } from "./use-reduced-motion";
@@ -42,12 +47,11 @@ type Variant = "compact" | "header" | "separator";
 type Input = "pointer" | "keyboard";
 
 const VARIANTS = [
-  { key: "compact", labelKey: "noticeDemo.variant.compact", param: "1" },
-  { key: "header", labelKey: "noticeDemo.variant.header", param: "2" },
-  { key: "separator", labelKey: "noticeDemo.variant.separator", param: "3" },
+  { key: "compact", param: "1" },
+  { key: "header", param: "2" },
+  { key: "separator", param: "3" },
 ] as const satisfies readonly {
   key: Variant;
-  labelKey: string;
   param: string;
 }[];
 
@@ -98,15 +102,10 @@ const TRIGGER_MOTION =
   "cursor-pointer select-none outline-none transition-[color,background-color,transform] duration-100 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] data-[input=keyboard]:active:scale-100 motion-reduce:transition-none motion-reduce:transform-none";
 
 /** Hover is a fine-pointer affordance. A touch screen gets no hover state. */
-const HOVER_TEXT =
-  "[@media(hover:hover)_and_(pointer:fine)]:hover:text-foreground";
 const HOVER_WASH =
   "[@media(hover:hover)_and_(pointer:fine)]:hover:bg-accent [@media(hover:hover)_and_(pointer:fine)]:hover:text-foreground";
 const HOVER_UNDERLINE =
   "[@media(hover:hover)_and_(pointer:fine)]:group-hover/marker:underline";
-
-/** A notice longer than this does not fit one row. */
-const DETAIL_TEXT_LENGTH = 160;
 
 /**
  * A keyboard open and a reduced-motion request show the dialog without an
@@ -129,15 +128,27 @@ const NoticeMarker = ({
   readonly variant: Variant;
 }) => {
   const { t } = useTranslation();
+  const copy = useNoticeDemoCopy();
   const [open, setOpen] = useState(false);
   const [openedBy, setOpenedBy] = useState<Input>("pointer");
   const label = t(sample.labelKey);
-  const state = t(`noticeDemo.state.${sample.state}`);
+  const state = copy.state[sample.state];
   const Icon = STATE_ICON[sample.state];
   // A short notice has nothing more to show, so it is not a control. A long
   // notice keeps the dialog.
   const hasDetail =
-    sample.output !== undefined || sample.text.length > DETAIL_TEXT_LENGTH;
+    sample.output !== undefined || sample.text.length > NOTICE_INLINE_MAX_CHARS;
+
+  // The selected production design: the page draws the real component, so the
+  // demo cannot drift from the product.
+  if (variant === "separator") {
+    return (
+      <SystemNotice
+        label={label}
+        parts={[{ createdAt: 0, text: sample.text, type: "text" }]}
+      />
+    );
+  }
 
   const content = (
     <>
@@ -163,31 +174,13 @@ const NoticeMarker = ({
           <span className="shrink-0 text-xs tabular-nums">
             {hasDetail ? (
               <span className={cn("underline-offset-2", HOVER_UNDERLINE)}>
-                {t("noticeDemo.viewOutput")}
+                {copy.viewOutput}
               </span>
             ) : (
               sample.time
             )}
           </span>
         </>
-      ) : null}
-      {variant === "separator" ? (
-        <MarkerContent>
-          <span
-            className={cn(
-              "font-medium text-foreground underline-offset-2",
-              hasDetail && HOVER_UNDERLINE
-            )}
-          >
-            {label}
-          </span>
-          <span className="ml-1.5 text-xs">
-            {sample.command ?? sample.summary}
-          </span>
-          {sample.state === "failed" ? (
-            <span className="ml-1.5 text-xs text-destructive">{state}</span>
-          ) : null}
-        </MarkerContent>
       ) : null}
       {variant === "compact" && hasDetail ? (
         <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0" />
@@ -211,11 +204,7 @@ const NoticeMarker = ({
   return (
     <Dialog onOpenChange={setOpen} open={open}>
       <Marker
-        className={cn(
-          MARKER_SHAPE[variant],
-          TRIGGER_MOTION,
-          variant === "separator" ? HOVER_TEXT : HOVER_WASH
-        )}
+        className={cn(MARKER_SHAPE[variant], TRIGGER_MOTION, HOVER_WASH)}
         onClick={(event) => {
           // A native button reports a keyboard activation as a click with no count.
           setOpenedBy(event.detail === 0 ? "keyboard" : "pointer");
@@ -326,7 +315,7 @@ const AssistantLine = ({ text }: { readonly text: string }) => (
  * address selects the variant: `?noticeDemo=1`, `2`, or `3`.
  */
 export const NoticeDemo = () => {
-  const { t } = useTranslation();
+  const copy = useNoticeDemoCopy();
   const { resolvedTheme, setTheme } = useTheme();
   const variant = readVariant();
   const isDark = resolvedTheme === "dark";
@@ -336,7 +325,7 @@ export const NoticeDemo = () => {
       <style>{INSTANT_STYLE}</style>
       <header className="sticky top-0 z-10 border-b border-border bg-background">
         <div className="mx-auto flex min-h-14 max-w-4xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2">
-          <h1 className="font-medium text-sm">{t("noticeDemo.title")}</h1>
+          <h1 className="font-medium text-sm">{copy.title}</h1>
           <div className="flex items-center gap-2">
             <SegmentedControl size="sm">
               {VARIANTS.map((item) => (
@@ -344,17 +333,15 @@ export const NoticeDemo = () => {
                   aria-current={item.key === variant ? "page" : undefined}
                   key={item.key}
                   render={
-                    <a href={`?noticeDemo=${item.param}`}>{t(item.labelKey)}</a>
+                    <a href={`?noticeDemo=${item.param}`}>
+                      {copy.variant[item.key]}
+                    </a>
                   }
                 />
               ))}
             </SegmentedControl>
             <Button
-              aria-label={
-                isDark
-                  ? t("noticeDemo.useLightTheme")
-                  : t("noticeDemo.useDarkTheme")
-              }
+              aria-label={isDark ? copy.useLightTheme : copy.useDarkTheme}
               onClick={() => {
                 setTheme(isDark ? "light" : "dark");
               }}

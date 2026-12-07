@@ -445,21 +445,12 @@
   "timerNotice": {
     "marker": "Timer fired"
   },
-  "noticeDemo": {
-    "title": "Completion notice",
-    "variant": {
-      "compact": "Compact",
-      "header": "Header",
-      "separator": "Separator"
-    },
-    "state": {
-      "completed": "Completed",
-      "failed": "Failed",
-      "fired": "Fired"
-    },
-    "viewOutput": "View output",
-    "useLightTheme": "Use light theme",
-    "useDarkTheme": "Use dark theme"
+  "noticeState": {
+    "aborted": "Aborted",
+    "error": "Error",
+    "failed": "Failed",
+    "killed": "Killed",
+    "timedOut": "Timed out"
   },
   "steering": {
     "marker": "Steering message"

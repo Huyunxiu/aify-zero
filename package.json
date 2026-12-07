@@ -13,6 +13,7 @@
     "fake:provider": "tsx packages/agent/src/testing/fake-provider/cli.ts",
     "e2e": "playwright test --config e2e/playwright.config.ts",
     "shots:notice-demo": "tsx scripts/shot-notice-demo.ts",
+    "shots:job-notice": "tsx scripts/shot-job-notice.ts",
     "doctor": "tsx scripts/check-native-deps.ts",
     "db:baseline": "vp run db#db:baseline",
     "db:check": "vp run db#db:check",

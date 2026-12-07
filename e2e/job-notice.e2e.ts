@@ -82,18 +82,24 @@ test("Job notice: a background job finishes → the notice wakes the idle sessio
       page.getByRole("button", { name: /^Bash/u }).first()
     ).toBeVisible();
 
-    // 7. 任务结算后通知出现。它是独立的一块，不是用户气泡。
-    const notice = page.getByRole("note", { name: NOTICE_MARKER });
+    // 7. The notice appears after the job settles. It is a block of its own,
+    //    not a user bubble. Its output makes it long, so it is a button and the
+    //    full text is in the dialog.
+    const notice = page.getByRole("button", { name: NOTICE_MARKER });
     await expect(notice).toBeVisible();
 
-    // 8. 通知带上了这个任务的输出、终态和命令本身：未读输出没超过内联上限，
-    //    所以游标在这里被消费，模型不必再调 `job-output`。
-    await expect(notice).toContainText(JOB_COMMAND);
-    await expect(notice).toContainText(JOB_OUTPUT);
-    await expect(notice).toContainText(JOB_STATUS);
+    // 8. The dialog holds the command, the terminal state, and the output.
+    await notice.click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText(JOB_COMMAND);
+    await expect(dialog).toContainText(JOB_OUTPUT);
+    await expect(dialog).toContainText(JOB_STATUS);
 
-    // 9. 通知里没有任何动作按钮：不能复制、不能重新生成，也不进输入框。
-    await expect(notice.getByRole("button")).toHaveCount(0);
+    // 9. Escape closes the dialog and returns focus to the notice.
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(notice).toBeFocused();
 
     // 10. Wakeup plain-text turn finishes.
     await expect(page.getByText(SECOND_ANSWER)).toBeVisible();

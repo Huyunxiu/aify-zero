@@ -235,27 +235,29 @@ const main = async (): Promise<void> => {
     }
 
     // With reduced motion, a pointer open must not animate either the popup or
-    // the backdrop.
-    const reducedContext = await browser.newContext({
-      reducedMotion: "reduce",
-      viewport: { height: 900, width: 1280 },
-    });
-    const reducedPage = await reducedContext.newPage();
-    await openVariant(reducedPage, baseUrl, "1", "light");
-    await reducedPage.getByRole("button", { name: /pnpm build/u }).click();
-    await expect(reducedPage.getByRole("dialog")).toBeVisible();
-    const contentAnimation = await reducedPage
-      .locator('[data-slot="dialog-content"]')
-      .evaluate((element) => getComputedStyle(element).animationName);
-    const overlayAnimation = await reducedPage
-      .locator('[data-slot="dialog-overlay"]')
-      .evaluate((element) => getComputedStyle(element).animationName);
-    await reducedContext.close();
+    // the backdrop. Check the demo dialog and the production one.
+    for (const param of ["1", "3"] as const) {
+      const reducedContext = await browser.newContext({
+        reducedMotion: "reduce",
+        viewport: { height: 900, width: 1280 },
+      });
+      const reducedPage = await reducedContext.newPage();
+      await openVariant(reducedPage, baseUrl, param, "light");
+      await reducedPage.getByRole("button", { name: /pnpm build/u }).click();
+      await expect(reducedPage.getByRole("dialog")).toBeVisible();
+      const contentAnimation = await reducedPage
+        .locator('[data-slot="dialog-content"]')
+        .evaluate((element) => getComputedStyle(element).animationName);
+      const overlayAnimation = await reducedPage
+        .locator('[data-slot="dialog-overlay"]')
+        .evaluate((element) => getComputedStyle(element).animationName);
+      await reducedContext.close();
 
-    if (contentAnimation !== "none" || overlayAnimation !== "none") {
-      throw new Error(
-        `Reduced motion still animates: content ${contentAnimation}, overlay ${overlayAnimation}`
-      );
+      if (contentAnimation !== "none" || overlayAnimation !== "none") {
+        throw new Error(
+          `Variant ${param} still animates with reduced motion: content ${contentAnimation}, overlay ${overlayAnimation}`
+        );
+      }
     }
 
     console.log(`Saved ${String(shots.length)} screenshots in ${OUT_DIR}`);

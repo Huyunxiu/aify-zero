@@ -1,3 +1,5 @@
+import { JOB_NOTICE_OUTPUT_HEADER } from "@workspace/agent-client";
+
 import { utf8Bytes } from "./limit";
 import { publicJob, renderJobBody, statusLine } from "./render";
 import type { JobRead, JobView } from "./types";
@@ -82,7 +84,7 @@ export const composeJobNotice = ({
 
   const read = readOutput();
   const body = renderJobBody(read);
-  const text = `${head}.\nOutput:\n${body}`;
+  const text = `${head}.${JOB_NOTICE_OUTPUT_HEADER}${body}`;
   if (utf8Bytes(text) > limitBytes) {
     // 极端情况下放弃内联；游标已经消费，但任务的状态与摘要仍可读。
     return { text: pointerNotice(job, limitBytes), inline: false };
