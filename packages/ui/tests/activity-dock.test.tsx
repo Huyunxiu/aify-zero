@@ -1,23 +1,27 @@
 import type { BackgroundSubagentItem } from "@workspace/agent-client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 
 import { SubagentRow } from "../src/blocks/background-activity/activity-dock";
 import "../src/i18n";
 import { rowControls, subagentItem } from "./support/activity-row";
 import { delegatedBot } from "./support/delegated-bot";
 
-vi.mock(import("../src/hooks/use-subagent-address"), () => ({
-  useSubagentAddress: () => ({
-    selectedSubagentSessionId: undefined,
-    select: () => {},
-    clear: () => {},
-  }),
-}));
-
+/**
+ * A row on its own.
+ *
+ * The row takes its selection callback as a prop and reads no router, so this
+ * render needs no mock: a router read would fail here instead of passing
+ * behind a mock.
+ */
 const rowOf = (item: BackgroundSubagentItem) =>
   renderToStaticMarkup(
-    <SubagentRow controls={rowControls} item={item} onOpened={() => {}} />
+    <SubagentRow
+      controls={rowControls}
+      item={item}
+      onOpened={() => {}}
+      onSelect={() => {}}
+    />
   );
 
 describe("a dock subagent row", () => {
