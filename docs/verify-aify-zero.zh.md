@@ -59,8 +59,8 @@ vp exec tsx docs/verify-aify-zero/scripts/scene.ts link
 API 启动时打印的 `[auth] sign in:` 是同一个形状，但现场在播种时会把它花掉。那行只用来
 看服务端打印的格式；入口是 `login`。独立启动的服务器打印同样的行，没有人先花掉它。
 
-现场会清掉 `AIFY_DATA_DIR`、覆盖 `HOME`，所以它读写不到真正的 `~/.aify-zero` 数据。别把
-那个变量导回去指真数据。
+现场给它启动的进程设好 `AIFY_DATA_DIR` 和 `HOME`，所以它读写不到真正的 `~/.aify-zero` 数据。
+在 shell 里导出这个变量改变不了这一点：现场会覆盖它，一趟验收要用的值在 `current.json` 里。
 
 ### 剧本
 

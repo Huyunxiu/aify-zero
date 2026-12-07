@@ -62,8 +62,9 @@ The API prints its own link at startup as `[auth] sign in:`, and the scene spend
 it seeds. Read the printed line as a record of the shape the server prints; `login` is the entry
 point. A standalone server prints the same shape and nobody spends it first.
 
-The scene clears `AIFY_DATA_DIR` and overrides `HOME`, so it never reads or writes the real
-`~/.aify-zero` data. Do not point a scene at real data by exporting that variable back.
+The scene sets `AIFY_DATA_DIR` and `HOME` for the processes it starts, so it never reads or
+writes the real `~/.aify-zero` data. Exporting the variable in the shell does not change that:
+the scene overwrites it, and the value a pass needs is in `current.json`.
 
 ### Scenarios
 
