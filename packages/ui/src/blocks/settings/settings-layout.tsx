@@ -7,9 +7,9 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { Island, IslandGroup } from "@workspace/ui/blocks/island";
+import { RouteOverlayDialog } from "@workspace/ui/blocks/route-overlay-dialog";
 import { SETTINGS_SECTIONS } from "@workspace/ui/blocks/settings/sections";
 import { DesktopTitleBar } from "@workspace/ui/blocks/title-bar";
-import { Dialog, DialogContent } from "@workspace/ui/components/dialog";
 import {
   Sidebar,
   SidebarContent,
@@ -23,7 +23,6 @@ import {
   SidebarProvider,
 } from "@workspace/ui/components/sidebar";
 import { isDesktopShell } from "@workspace/ui/lib/desktop";
-import { ROUTE_OVERLAY_PROPS } from "@workspace/ui/lib/modal-layer";
 import { ChevronLeft } from "lucide-react";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
@@ -64,66 +63,56 @@ export const SettingsLayout = () => {
   };
 
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) {
-          close();
-        }
-      }}
+    <RouteOverlayDialog
+      className="h-screen max-h-none w-screen overflow-hidden rounded-none bg-sidebar p-0 sm:max-w-none"
+      onClose={close}
     >
-      <DialogContent
-        className="h-screen max-h-none w-screen overflow-hidden rounded-none bg-sidebar p-0 sm:max-w-none"
-        showCloseButton={false}
-        {...ROUTE_OVERLAY_PROPS}
-      >
-        <SidebarProvider className="items-start">
-          <Sidebar>
-            <SidebarHeader className="py-0">
-              <SidebarMenu>
-                <SidebarMenuItem>
-                  <SidebarMenuButton onClick={close}>
-                    <ChevronLeft />
-                    <span>{t("settings.backToApp")}</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              </SidebarMenu>
-            </SidebarHeader>
-            <SidebarContent>
-              <SidebarGroup>
-                <SidebarGroupContent>
-                  <SidebarMenu>
-                    {SETTINGS_SECTIONS.map((item) => (
-                      <SidebarMenuItem key={item.to}>
-                        <SidebarMenuButton
-                          isActive={Boolean(matchRoute({ to: item.to }))}
-                          onClick={() => {
-                            void navigate({ to: item.to });
-                          }}
-                        >
-                          <item.icon />
-                          <span>{t(item.titleKey)}</span>
-                        </SidebarMenuButton>
-                      </SidebarMenuItem>
-                    ))}
-                  </SidebarMenu>
-                </SidebarGroupContent>
-              </SidebarGroup>
-            </SidebarContent>
-          </Sidebar>
-          <SidebarInset className="h-full bg-transparent">
-            <IslandGroup orientation="horizontal">
-              <Island
-                className={isDesktopShell ? undefined : "pt-4"}
-                defaultSize="100%"
-              >
-                <DesktopTitleBar className="sticky top-0 flex h-14 items-center gap-2 px-3" />
-                <Outlet />
-              </Island>
-            </IslandGroup>
-          </SidebarInset>
-        </SidebarProvider>
-      </DialogContent>
-    </Dialog>
+      <SidebarProvider className="items-start">
+        <Sidebar>
+          <SidebarHeader className="py-0">
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton onClick={close}>
+                  <ChevronLeft />
+                  <span>{t("settings.backToApp")}</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            </SidebarMenu>
+          </SidebarHeader>
+          <SidebarContent>
+            <SidebarGroup>
+              <SidebarGroupContent>
+                <SidebarMenu>
+                  {SETTINGS_SECTIONS.map((item) => (
+                    <SidebarMenuItem key={item.to}>
+                      <SidebarMenuButton
+                        isActive={Boolean(matchRoute({ to: item.to }))}
+                        onClick={() => {
+                          void navigate({ to: item.to });
+                        }}
+                      >
+                        <item.icon />
+                        <span>{t(item.titleKey)}</span>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  ))}
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          </SidebarContent>
+        </Sidebar>
+        <SidebarInset className="h-full bg-transparent">
+          <IslandGroup orientation="horizontal">
+            <Island
+              className={isDesktopShell ? undefined : "pt-4"}
+              defaultSize="100%"
+            >
+              <DesktopTitleBar className="sticky top-0 flex h-14 items-center gap-2 px-3" />
+              <Outlet />
+            </Island>
+          </IslandGroup>
+        </SidebarInset>
+      </SidebarProvider>
+    </RouteOverlayDialog>
   );
 };
