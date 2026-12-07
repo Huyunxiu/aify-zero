@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { ChatStatus } from "ai";
 import { PlusIcon } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { fn } from "storybook/test";
 
 import { useSeededDraft } from "../../../.storybook/fixtures/draft";
@@ -51,6 +52,7 @@ const ComposerStory = ({
   status,
   text,
 }: ComposerStoryArgs) => {
+  const { t } = useTranslation();
   const draft = useSeededDraft({ attachments, text });
 
   return (
@@ -74,7 +76,7 @@ const ComposerStory = ({
               </DropdownMenuContent>
             </DropdownMenu>
           </ComposerTools>
-          <ComposerSubmit label="Send" status={status} />
+          <ComposerSubmit label={t("composer.send.default")} status={status} />
         </ComposerFooter>
       </Composer>
     </div>

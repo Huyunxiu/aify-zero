@@ -133,7 +133,10 @@ export type ContextOccupancyPanelProps = {
   onCompact?: () => void;
   /** Whether the Compact action may run now. */
   compactDisabled?: boolean;
-  /** What fills the window, or none while it is absent or unreadable. */
+  /**
+   * What fills the window. `undefined` asks the body to read it; `null` says
+   * the caller read it and the answer was none.
+   */
   breakdown?: ContextBreakdown | null;
   /** The loaded branch, for the recent output speeds. */
   turns?: readonly AgentTurn<AgentToolSet>[];
@@ -301,18 +304,26 @@ export const ContextOccupancy = ({
  * the breakdown when the Popover opens.
  * @param props - the panel facts, the session, the breakdown, and the revision key.
  */
-const ContextBreakdownBody = ({
+export const ContextBreakdownBody = ({
   breakdown,
-  ...props
+  revisionKey,
+  sessionId,
+  ...panel
 }: ContextOccupancyPanelProps & {
   sessionId?: string;
   revisionKey: string;
 }) => {
   if (breakdown !== undefined) {
-    return <ContextOccupancyPanel {...props} breakdown={breakdown} />;
+    return <ContextOccupancyPanel {...panel} breakdown={breakdown} />;
   }
 
-  return <ContextBreakdownQueryBody {...props} />;
+  return (
+    <ContextBreakdownQueryBody
+      {...panel}
+      revisionKey={revisionKey}
+      sessionId={sessionId}
+    />
+  );
 };
 
 /**

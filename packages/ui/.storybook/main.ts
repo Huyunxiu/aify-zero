@@ -17,8 +17,9 @@ const config: StorybookConfig = {
   core: {
     builder: {
       name: "@storybook/builder-vite",
-      // The repository config at the root belongs to the web app: it loads the
-      // router plugin and the API proxy, and a story uses neither.
+      // The framework selects this builder; naming it here only turns off the
+      // root config lookup. The root config is the Vite+ toolchain config, not a
+      // Vite build config for this package.
       options: { viteConfigPath: null },
     },
     // The workbench is a developer tool; it sends no usage data.

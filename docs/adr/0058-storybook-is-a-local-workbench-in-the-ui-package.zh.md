@@ -1,5 +1,7 @@
 # Storybook 是 UI 包里的本地工作台
 
+中文副本。以 `0058-storybook-is-a-local-workbench-in-the-ui-package.md` 为准。
+
 会话底部区域把 `Composer` 和缺模型警告条、排队的收件箱条目、`Background Dock`、
 `Questionnaire` 接管、运行中的 steering 与 follow-up 控件、停止菜单，以及
 `Context Occupancy` 圆环拼在一起。每一部分都有很多视觉和交互状态。一个实时的会话只会

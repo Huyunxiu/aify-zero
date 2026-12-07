@@ -7,16 +7,23 @@ import { ThemeProvider, useTheme } from "../src/blocks/theme-provider";
 import { AnchoredToastProvider, ToastProvider } from "../src/components/toast";
 import { TooltipProvider } from "../src/components/tooltip";
 import type { Lang } from "../src/i18n";
-import type { PaletteChoice } from "../src/theme";
+import type { Mode, PaletteChoice } from "../src/theme";
+import { paletteNames } from "../src/theme";
 
 import "../src/styles/globals.css";
 
 /** The toolbar values. Each one names a choice the shipping apps also offer. */
 type StoryGlobals = {
   language?: Lang;
-  mode?: "dark" | "light";
+  mode?: Mode;
   palette?: PaletteChoice;
 };
+
+/** One item per shipped palette, named by the registry rather than by hand. */
+const PALETTE_ITEMS = paletteNames().map((name) => ({
+  title: name.charAt(0).toUpperCase() + name.slice(1),
+  value: name,
+}));
 
 /**
  * Moves the toolbar choice into the theme and language providers.
@@ -34,7 +41,7 @@ function ToolbarEnvironment({
 }: {
   readonly children: ReactNode;
   readonly language?: Lang;
-  readonly mode?: "dark" | "light";
+  readonly mode?: Mode;
   readonly palette?: PaletteChoice;
 }) {
   const { setPalette, setTheme } = useTheme();
@@ -125,11 +132,7 @@ const preview: Preview = {
       name: "Palette",
       toolbar: {
         icon: "paintbrush",
-        items: [
-          { title: "System", value: "system" },
-          { title: "Catppuccin", value: "catppuccin" },
-          { title: "Dracula", value: "dracula" },
-        ],
+        items: PALETTE_ITEMS,
         title: "Palette",
       },
     },

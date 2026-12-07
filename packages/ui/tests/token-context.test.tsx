@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, test } from "vitest";
 
 import {
+  ContextBreakdownBody,
   ContextOccupancy,
   ContextOccupancyPanel,
 } from "../src/blocks/token-context";
@@ -152,34 +153,35 @@ describe("the Composer context gauge", () => {
 describe("the Composer context Popover body", () => {
   test("draws a breakdown the caller holds with no query client", () => {
     // No QueryClientProvider stands above this tree: a body that read the
-    // breakdown would fail here.
-    const html = renderToStaticMarkup(
-      <ContextOccupancy
-        breakdown={breakdown}
-        maxTokens={100_000}
-        metrics={metrics()}
-        usedTokens={40_000}
-      />
-    );
-
-    expect(html).toContain('aria-label="Context window usage"');
-  });
-
-  test("draws the breakdown rows a caller hands to the panel", () => {
-    const panel = text(
+    // breakdown would throw here.
+    const body = text(
       renderToStaticMarkup(
-        <ContextOccupancyPanel
+        <ContextBreakdownBody
           breakdown={breakdown}
           maxTokens={100_000}
           metrics={metrics()}
-          usedTokens={40_000}
+          revisionKey=""
+          usedTokens={12_000}
         />
       )
     );
 
     expect(
-      missingFrom(panel, ["System Prompt", "12K", "Estimated"])
+      missingFrom(body, ["Context Window", "System Prompt", "12K", "Estimated"])
     ).toStrictEqual([]);
+  });
+
+  test("draws the gauge trigger of a caller that holds the breakdown", () => {
+    const html = renderToStaticMarkup(
+      <ContextOccupancy
+        breakdown={breakdown}
+        maxTokens={100_000}
+        metrics={metrics()}
+        usedTokens={12_000}
+      />
+    );
+
+    expect(html).toContain('aria-label="Context window usage"');
   });
 
   test("draws the window, the branch usage, and the branch performance", () => {

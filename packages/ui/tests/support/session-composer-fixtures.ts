@@ -16,7 +16,7 @@ import {
 import type { ModelOption } from "../../src/lib/models";
 
 export const noop = (): void => {
-  // A story draws a state; it reports no action.
+  // A fixture reports no action.
 };
 
 export const modelOption = (
@@ -50,7 +50,7 @@ export const commands: AgentCommand[] = [
 
 export const skills: AgentSkill[] = [];
 
-/** A job output stream with no chunk: a story never opens a stream. */
+/** A job output stream with no chunk: the fixture opens no stream. */
 const emptyJobOutput = (): ReadableStream<JobOutputStreamEvent> =>
   new ReadableStream<JobOutputStreamEvent>({
     start(controller) {

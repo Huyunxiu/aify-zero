@@ -211,11 +211,6 @@ export const NarrowPanel: Story = {
   args: { isNarrow: true, text: "Check the footer in a narrow pane." },
 };
 
-/** A nearly full window: the gauge turns to the warning role. */
-export const NearFullWindow: Story = {
-  args: { usedTokens: 88_000 },
-};
-
 /** The limits: a long text, several Attachments, and work in every kind. */
 export const WorstCase: Story = {
   args: {
