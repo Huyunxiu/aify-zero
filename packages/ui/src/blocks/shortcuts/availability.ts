@@ -1,5 +1,7 @@
+import { resolveShortcut, SHORTCUT_IDS } from "@workspace/shared/shortcut";
 import type {
   ShortcutBinding,
+  ShortcutOverrides,
   ShortcutPlatform,
 } from "@workspace/shared/shortcut";
 
@@ -38,8 +40,7 @@ function isSameBinding(a: ShortcutBinding, b: ShortcutBinding): boolean {
  * Whether this environment gives the combination to the page.
  *
  * The desktop shell owns its window, so every combination reaches the page. A
- * web browser keeps some combinations, and no page can prevent them. Such a
- * Shortcut must not show its keys and must not listen.
+ * web browser keeps some combinations, and no page can prevent them.
  */
 export function isShortcutAvailable(
   binding: ShortcutBinding,
@@ -53,4 +54,35 @@ export function isShortcutAvailable(
   return !BROWSER_OWNED_BINDINGS[platform].some((owned) =>
     isSameBinding(binding, owned)
   );
+}
+
+/**
+ * The overrides that act in this environment.
+ *
+ * A saved binding is the reader's explicit choice. It always stays, in a
+ * browser and in the desktop shell, because the same user settings reach every
+ * device and a binding that a browser keeps can still act on the desktop. Only
+ * a built-in default follows the browser-owned rule: in a browser, a default
+ * that the browser keeps acts as if the reader cleared it.
+ */
+export function actingShortcutOverrides(
+  overrides: ShortcutOverrides,
+  platform: ShortcutPlatform,
+  desktop: boolean
+): ShortcutOverrides {
+  const acting: ShortcutOverrides = { ...overrides };
+
+  for (const id of SHORTCUT_IDS) {
+    // A stored value is an explicit binding, or an explicit clear. Keep it.
+    if (overrides[id] !== undefined) {
+      continue;
+    }
+
+    const binding = resolveShortcut(id, overrides);
+    if (binding !== null && !isShortcutAvailable(binding, platform, desktop)) {
+      acting[id] = null;
+    }
+  }
+
+  return acting;
 }

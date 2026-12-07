@@ -1,7 +1,13 @@
-import type { ShortcutBinding } from "@workspace/shared/shortcut";
+import type {
+  ShortcutBinding,
+  ShortcutOverrides,
+} from "@workspace/shared/shortcut";
 import { describe, expect, test } from "vitest";
 
-import { isShortcutAvailable } from "../src/blocks/shortcuts/availability";
+import {
+  actingShortcutOverrides,
+  isShortcutAvailable,
+} from "../src/blocks/shortcuts/availability";
 
 const MOD_N: ShortcutBinding = { key: "KeyN", modifiers: ["mod"] };
 const MOD_COMMA: ShortcutBinding = { key: "Comma", modifiers: ["mod"] };
@@ -30,5 +36,59 @@ describe("Shortcut availability", () => {
   test("a browser gives a combination that it does not own to the page", () => {
     expect(isShortcutAvailable(ALT_K, "mac", false)).toBeTruthy();
     expect(isShortcutAvailable(ALT_K, "other", false)).toBeTruthy();
+  });
+});
+
+describe("Acting Shortcut overrides", () => {
+  test("the desktop shell keeps every default", () => {
+    expect(actingShortcutOverrides({}, "mac", true)).toStrictEqual({});
+    expect(actingShortcutOverrides({}, "other", true)).toStrictEqual({});
+  });
+
+  test("a browser treats a browser-owned default as cleared", () => {
+    const mac = actingShortcutOverrides({}, "mac", false);
+    expect(mac["new-session"]).toBeNull();
+    expect(mac["open-settings"]).toBeNull();
+
+    const other = actingShortcutOverrides({}, "other", false);
+    expect(other["new-session"]).toBeNull();
+    expect(other["open-settings"]).toBeUndefined();
+  });
+
+  test("a saved binding stays even when the browser keeps its keys", () => {
+    const saved: ShortcutOverrides = {
+      "new-session": MOD_T,
+    };
+
+    expect(
+      actingShortcutOverrides(saved, "mac", false)["new-session"]
+    ).toStrictEqual(MOD_T);
+    expect(
+      actingShortcutOverrides(saved, "other", false)["new-session"]
+    ).toStrictEqual(MOD_T);
+    expect(
+      actingShortcutOverrides(saved, "mac", true)["new-session"]
+    ).toStrictEqual(MOD_T);
+  });
+
+  test("a saved binding of a default combination stays", () => {
+    const saved: ShortcutOverrides = {
+      "new-session": MOD_N,
+      "open-settings": MOD_COMMA,
+    };
+
+    expect(actingShortcutOverrides(saved, "mac", false)).toStrictEqual(saved);
+    expect(actingShortcutOverrides(saved, "other", false)).toStrictEqual(saved);
+  });
+
+  test("a cleared Shortcut stays cleared", () => {
+    const saved: ShortcutOverrides = { "open-settings": null };
+
+    expect(
+      actingShortcutOverrides(saved, "mac", false)["open-settings"]
+    ).toBeNull();
+    expect(
+      actingShortcutOverrides(saved, "other", true)["open-settings"]
+    ).toBeNull();
   });
 });

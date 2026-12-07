@@ -13,7 +13,7 @@
  */
 import { expect, test } from "@playwright/test";
 
-import { startStack } from "./harness";
+import { postRpc, startStack } from "./harness";
 import type { Stack } from "./harness";
 
 /** `mod` is Command on macOS and Control on the other platforms. */
@@ -21,6 +21,9 @@ const MOD = process.platform === "darwin" ? "Meta" : "Control";
 
 /** The text that the interface prints for Alt+K on this platform. */
 const ALT_K = process.platform === "darwin" ? "⌥ K" : "Alt K";
+
+/** The text that the interface prints for Mod+T on this platform. */
+const MOD_T = process.platform === "darwin" ? "⌘ T" : "Ctrl T";
 
 test("A browser does not offer the New Session default", async ({ page }) => {
   let stack: Stack | undefined;
@@ -74,6 +77,61 @@ test("A browser does not offer the New Session default", async ({ page }) => {
     const beforeAlt = page.url();
     await page.keyboard.press("Alt+k");
     await expect(page).not.toHaveURL(beforeAlt);
+  } catch (error) {
+    failed = true;
+    throw error;
+  } finally {
+    await stack?.stop({ keep: failed });
+  }
+});
+
+test("A saved binding stays when the browser keeps its keys", async ({
+  page,
+}) => {
+  let stack: Stack | undefined;
+  let failed = false;
+
+  try {
+    stack = await startStack();
+
+    // The reader saved this binding on a device that can use it. The same user
+    // settings reach this browser, and the binding must stay visible here.
+    const saved = await postRpc(
+      { apiUrl: stack.apiUrl, token: stack.token },
+      "setting/update",
+      {
+        shortcuts: { "new-session": { key: "KeyT", modifiers: ["mod"] } },
+      }
+    );
+    expect(saved.status).toBe(200);
+
+    await page.goto(stack.loginUrl);
+    await expect(page.getByText("No projects", { exact: true })).toBeVisible();
+
+    const row = page.getByRole("button", {
+      name: "New Session",
+      exact: true,
+    });
+    await row.hover();
+    await expect(row.locator("kbd")).toHaveText(MOD_T);
+
+    // The app registers the saved binding, so it acts where the environment
+    // lets the page read the key.
+    await page.keyboard.press(`${MOD}+t`);
+    await expect(page).toHaveURL(/\/sessions\/[^/?]+/u);
+
+    // The stored binding survives a reload.
+    await page.reload();
+    await expect(row).toBeVisible();
+    await row.hover();
+    await expect(row.locator("kbd")).toHaveText(MOD_T);
+
+    const settings = page.locator('[data-slot="dialog-content"]');
+    await page.getByRole("button", { name: "Settings" }).click();
+    await settings.getByRole("button", { name: "Shortcuts" }).click();
+    await expect(
+      settings.getByRole("button", { name: "Record Shortcut" }).first()
+    ).toHaveText(MOD_T);
   } catch (error) {
     failed = true;
     throw error;
