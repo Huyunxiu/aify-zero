@@ -69,12 +69,14 @@ vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario subagent-continuat
 vp exec tsx docs/verify-aify-zero/scripts/drive.ts --feature subagent-continuation
 ```
 
-驱动脚本做上面五步，并通过 API 核持久化的事实。日志逐条点名：
+驱动脚本做上面五步，并通过 API 核持久化的事实。每行以 `+<秒>s` 开头，所以日志本身就是一条
+时间线。逐条点名：
 
 - `[drive] scene=<现场目录>` —— 这一趟的日志、数据库、请求体在哪。
 - `session <父会话 id>` 与 `subagent <孩子 id> is running while the parent run is done` ——
   父会话的回合先收尾（`assistant-message` 上是 `done`），孩子那行仍然写着 `running`。
-- `queued the sentence for <孩子 id>` —— 这一行在等。
+- `queued the sentence for <孩子 id> at the run boundary` —— API 回来的那一行是
+  `run-boundary` 行，所以它在等。
 - `the session posture is now readonly` —— 父会话的档位换了，孩子的没换。
 - `the session ran one turn on fake-deep` —— 会话最新的 payload 换了。
 - `the child holds the queued sentence as a turn of its own` —— 孩子读到了那一行。
@@ -83,7 +85,7 @@ vp exec tsx docs/verify-aify-zero/scripts/drive.ts --feature subagent-continuati
 - `the continuation read the queued sentence: The second line says: second line.` —— 第二轮答
   的就是那一句。
 - `the continuation kept the child's subagent type and prompt` —— 提示词摘要与第一轮相同，且
-  带着 `You are the general-purpose subagent.`。
+  带着 `You are the exploration subagent.`。
 - `continuation tools: <名字>` 与 `the continuation kept the child's own <n> tools` —— 声明的
   工具表就是第一轮那张：有 `read-file`，也没有 `FORBIDDEN_SUBAGENT_TOOLS` 挡住的那几个。
 
@@ -108,6 +110,9 @@ vp exec playwright test --config e2e/playwright.config.ts e2e/subagent-continuat
 
 ## 坑
 
+- 场景用 `explore` 委派，不用 `general`。`general` 是类型丢掉时的兜底（`supervisor.ts` 的
+  `definitionOf`），所以一个丢了类型的重建会写出同样的提示词、留下同样的工具，检查根本不会
+  失败。用 `explore` 之后，类型一丢，两个摘要立刻变。
 - 父会话自己回合里发出的 `send-message` **不是**这条路径。正在跑的孩子在下一个步边界领走
   那句话，在**同一轮里**多跑一步，于是用的是那一轮的模型和档位。只有排队行没人领，才会
   等下一轮。拿 `send-message` 当证据的通过，证的是步边界，不是续跑。

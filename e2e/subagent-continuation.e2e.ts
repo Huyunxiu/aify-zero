@@ -59,6 +59,13 @@ const userTurn = (id: string, text: string) => ({
   ],
 });
 
+/** One stored turn: the row, and the steps it holds. */
+type StoredTurn = {
+  readonly id: string;
+  readonly type: string;
+  readonly content: readonly StoredStep[];
+};
+
 /** One stored step. Only a model step carries the request facts. */
 type StoredStep = {
   readonly type: string;
@@ -113,17 +120,6 @@ test("a queued continuation runs on the parent's latest model and the child's ow
     ).toHaveCount(1);
     await expect(page.locator('[data-slot="surfaced-subagent"]')).toBeVisible();
 
-    // 3. Move the session to the second model and speak again. The payload of
-    //    this turn is the one a continuation resolves.
-    await modelTile(FIRST_MODEL).click();
-    await page.getByRole("option", { name: SECOND_MODEL }).click();
-    await expect(modelTile(SECOND_MODEL)).toBeVisible();
-
-    await composer.click();
-    await page.keyboard.type("One more question while the subagent works");
-    await page.getByRole("button", { name: "Send" }).click();
-    await expect(page.getByText(SECOND_ANSWER)).toBeVisible();
-
     const listed = await postRpc(scene, "session/listSessions", {
       direction: "desc",
     });
@@ -151,17 +147,10 @@ test("a queued continuation runs on the parent's latest model and the child's ow
       );
     }
 
-    // Tighten the session's posture: the child froze its own at creation.
-    await page.getByRole("button", { name: "Edit", exact: true }).click();
-    await page.getByRole("menuitemradio", { name: /^Read-only/u }).click();
-    await expect(
-      page.getByRole("button", { name: "Read-only", exact: true })
-    ).toBeVisible();
-
-    // 4. Queue one sentence for the child while it runs. A queued row is a
-    //    run-boundary row, so the running turn leaves it for the next run. The
-    //    row keeps the old model on purpose: it is not what a continuation runs
-    //    on, so the model the next run reports can only come from the session.
+    // 3. Queue one sentence for the child while it runs, BEFORE the session
+    //    moves model. A row that started a run at once would report the old
+    //    model and fail below. The row keeps the old model on purpose, so the
+    //    model the next run reports can only come from the session.
     const queued = await postRpc(scene, "session/enqueueInboxItem", {
       sessionId: childId,
       dedupeKey: "e2e-continuation",
@@ -170,6 +159,37 @@ test("a queued continuation runs on the parent's latest model and the child's ow
       model: { providerId: "fake", modelId: FIRST_MODEL },
     });
     expect(queued.status).toBe(200);
+    expect(
+      (queued.json as { json?: { item?: { deliverAt?: string } } }).json?.item
+        ?.deliverAt
+    ).toBe("run-boundary");
+
+    // 4. Tighten the session's posture, then move it to the second model. The
+    //    payload of that turn is the one a continuation resolves.
+    await page.getByRole("button", { name: "Edit", exact: true }).click();
+    await page.getByRole("menuitemradio", { name: /^Read-only/u }).click();
+    await expect(
+      page.getByRole("button", { name: "Read-only", exact: true })
+    ).toBeVisible();
+
+    await modelTile(FIRST_MODEL).click();
+    await page.getByRole("option", { name: SECOND_MODEL }).click();
+    await expect(modelTile(SECOND_MODEL)).toBeVisible();
+
+    await composer.click();
+    await page.keyboard.type("One more question while the subagent works");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(page.getByText(SECOND_ANSWER)).toBeVisible();
+
+    // The posture must be on the row, not only in the reducer: a save that
+    // failed leaves the button reading Read-only and the next run on edit.
+    const parentRow = await postRpc(scene, "session/getSession", {
+      sessionId: parentId,
+    });
+    expect(
+      (parentRow.json as { json?: { session?: { approvalPolicy?: string } } })
+        .json?.session?.approvalPolicy
+    ).toBe("readonly");
 
     // 5. The child settles, then reads the queued sentence in a run of its own.
     //    The screen shows the parent's notices, not the child's answers, so the
@@ -204,17 +224,17 @@ test("a queued continuation runs on the parent's latest model and the child's ow
       continuationTools.filter((name) => FORBIDDEN_SUBAGENT_TOOLS.has(name))
     ).toStrictEqual([]);
 
-    // The child's own step records what the run assembled. It kept the posture
-    // it froze at creation, not the readonly the session moved to.
+    // The child's own record says which row it read and what each run
+    // assembled. The row is the one this pass wrote, by id; the posture is the
+    // one it froze at creation, not the readonly the session moved to.
     const turns = await postRpc(scene, "session/listSessionTurns", {
       sessionId: childId,
     });
     const storedTurns =
-      (
-        turns.json as {
-          json?: readonly { readonly content: readonly StoredStep[] }[];
-        }
-      ).json ?? [];
+      (turns.json as { json?: readonly StoredTurn[] }).json ?? [];
+    expect(
+      storedTurns.filter((turn) => turn.type === "user").map((turn) => turn.id)
+    ).toContain("e2e-continuation");
     const childRequestsSeen = storedTurns
       .flatMap((turn) => turn.content)
       .filter(

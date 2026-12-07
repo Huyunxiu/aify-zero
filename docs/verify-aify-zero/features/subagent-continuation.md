@@ -73,15 +73,16 @@ vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario subagent-continuat
 vp exec tsx docs/verify-aify-zero/scripts/drive.ts --feature subagent-continuation
 ```
 
-The driver does the five steps and checks the persisted facts through the API. Its log names
-each one:
+The driver does the five steps and checks the persisted facts through the API. Every line
+starts with `+<seconds>s`, so the log reads as a timeline. It names each fact:
 
 - `[drive] scene=<run dir>` — where the logs, the database, and the request bodies of this
   pass are.
 - `session <parent id>` and `subagent <child id> is running while the parent run is done` —
   the parent's turn settled first, its `assistant-message` reads `done`, and the child's row
   still reads `running`.
-- `queued the sentence for <child id>` — the row waited.
+- `queued the sentence for <child id> at the run boundary` — the row the API returned
+  was a `run-boundary` row, so it waited.
 - `the session posture is now readonly` — the parent's posture moved; the child's did not.
 - `the session ran one turn on fake-deep` — the session's latest payload moved.
 - `the child holds the queued sentence as a turn of its own` — the child read that row.
@@ -91,7 +92,7 @@ each one:
 - `the continuation read the queued sentence: The second line says: second line.` — the
   second run answered it.
 - `the continuation kept the child's subagent type and prompt` — the prompt digest is the one
-  the first run sent, and it carries `You are the general-purpose subagent.`
+  the first run sent, and it carries `You are the exploration subagent.`
 - `continuation tools: <names>` and `the continuation kept the child's own <n> tools` — the
   declared tool list is the first run's list, it holds `read-file`, and it holds none of the
   tools `FORBIDDEN_SUBAGENT_TOOLS` bars a child from calling.
@@ -118,6 +119,10 @@ vp exec playwright test --config e2e/playwright.config.ts e2e/subagent-continuat
 
 ## Gotchas
 
+- The scene delegates with `explore`, not `general`. `general` is the fallback a lost type
+  falls back to (`supervisor.ts`, `definitionOf`), so a rebuild that dropped the type would
+  write the same prompt and keep the same tools, and the check could not fail. With
+  `explore`, both digests change the moment the type is lost.
 - `send-message` from the parent's own turn is **not** this path. A running child takes that
   sentence at its next step boundary and runs one more step **inside the same run**, so it
   keeps the run's model and policy. Only a queued row, which no running turn claims, waits for

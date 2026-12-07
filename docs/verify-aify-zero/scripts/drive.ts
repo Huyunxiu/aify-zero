@@ -62,12 +62,17 @@ const valueOf = (name: string): string | undefined => {
 /** Every recorded line, saved as `drive.log` when the pass ends. */
 const log: string[] = [];
 
+/** When this pass started, so each line says how far in it happened. */
+const passStartedAt = Date.now();
+
 /** Where this pass saves proof; set before the first step. */
 let evidenceDir: string | undefined;
 
 const record = (line: string): void => {
-  log.push(line);
-  console.log(line);
+  const seconds = ((Date.now() - passStartedAt) / 1000).toFixed(1);
+  const stamped = `+${seconds.padStart(6, " ")}s  ${line}`;
+  log.push(stamped);
+  console.log(stamped);
 };
 
 const flush = (): void => {
@@ -281,8 +286,14 @@ const CONTINUATION_ANSWER = "The second line says: second line.";
 /** The marker of a completion notice (`subagentNotice.marker`). */
 const NOTICE_MARKER = "Subagent finished";
 
-/** The line the `general` definition puts in a child's prompt. */
-const SUBAGENT_TYPE_LINE = "You are the general-purpose subagent.";
+/**
+ * The line the `explore` definition puts in a child's prompt.
+ *
+ * The scene must not delegate with `general`: that is the fallback for a child
+ * whose type is lost, so a rebuild that dropped the type would write the same
+ * prompt and keep the same tools, and the check could not fail.
+ */
+const SUBAGENT_TYPE_LINE = "You are the exploration subagent.";
 
 /** One part of a stored step: a text part, or a tool call with its result. */
 type StoredPart = {
@@ -468,7 +479,14 @@ const driveSubagentContinuation = async (
       `the API refused the queued sentence: ${queued.status} ${JSON.stringify(queued.json)}`
     );
   }
-  record(`queued the sentence for ${child.id}`);
+  const row = (queued.json as { json?: { item?: { deliverAt?: string } } })
+    .json;
+  if (row?.item?.deliverAt !== "run-boundary") {
+    throw new DriveFailedError(
+      `the row waits for ${row?.item?.deliverAt ?? "nothing"}, not the next run; a step-boundary row enters the running turn`
+    );
+  }
+  record(`queued the sentence for ${child.id} at the run boundary`);
 
   // Tighten the session's posture. The child copied its own at creation, so the
   // continuation must still run under that one.

@@ -12,7 +12,7 @@
         "id": "call_subagent_continuation_1",
         "name": "create-subagent",
         "args": {
-          "subagent_type": "general",
+          "subagent_type": "explore",
           "description": "Wait for a second sentence",
           "prompt": "Read the notes and report what they hold."
         }
