@@ -389,7 +389,7 @@
     "dialog": {
       "title": "新建项目",
       "editTitle": "编辑项目",
-      "description": "项目决定 agent 在哪些目录里工作，排在最前面的是主目录。",
+      "description": "项目决定 Bot 在哪些目录里工作，排在最前面的是主目录。",
       "name": "名称",
       "namePlaceholder": "我的项目",
       "nameRequired": "请填写项目名称。",

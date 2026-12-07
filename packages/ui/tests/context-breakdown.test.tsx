@@ -192,8 +192,8 @@ describe("the Context Breakdown bar", () => {
 });
 
 describe("the Context Breakdown rows", () => {
-  afterEach(() => {
-    void i18n.changeLanguage("en-US");
+  afterEach(async () => {
+    await i18n.changeLanguage("en-US");
   });
 
   test("lists every non-empty category, collapsed, with its share", () => {

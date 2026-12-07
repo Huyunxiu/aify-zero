@@ -72,8 +72,8 @@ const missingFrom = (html: string, snippets: readonly string[]): string[] =>
   snippets.filter((snippet) => !html.includes(snippet));
 
 describe("the Turn Popover body", () => {
-  afterEach(() => {
-    void i18n.changeLanguage("en-US");
+  afterEach(async () => {
+    await i18n.changeLanguage("en-US");
   });
 
   test("names the model, the step count, and every reported token row", () => {

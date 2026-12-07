@@ -1,22 +1,21 @@
-// 提交信息校验：Conventional Commits 1.0.0。
-// 规则写在这里，.vite-hooks/commit-msg 调用 commitlint，不合规则就拦住这次提交。
+// Commit message checks: Conventional Commits 1.0.0 plus repo rules.
+// .vite-hooks/commit-msg runs commitlint with this config.
 import { readdirSync } from "node:fs";
 
-/** 一套子目录的名字：`packages/` 或 `apps/`。 */
+const HAN = /[\u3400-\u4DBF\u4E00-\u9FFF]/u;
+const TICKET_KEY = /\bAIFY0-\d+\b/iu;
+
 const directories = (name: "apps" | "packages"): string[] =>
   readdirSync(new URL(`${name}/`, import.meta.url), { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name);
 
 /**
- * 目录名和 scope 不一致的地方。
- *
- * `apps/server` 是 HTTP 服务的宿主，`packages/server` 是服务端包；两边都叫
- * `server` 就分不清改动落在哪一层，所以应用那一侧记作 `api`。
+ * `apps/server` hosts the HTTP API and `packages/server` holds server domain logic,
+ * so the application scope uses `api` to avoid colliding with `server`.
  */
 const APP_SCOPES: Record<string, string> = { server: "api" };
 
-/** 包名盖不住的改动：仓库根部的目录与工具链。 */
 const OTHER_SCOPES = ["deps", "docs", "e2e", "repo"];
 
 const scopes = [
@@ -27,11 +26,54 @@ const scopes = [
   ]),
 ].toSorted((left, right) => left.localeCompare(right));
 
+type ParsedCommit = {
+  header?: string | null;
+  subject?: string | null;
+  raw?: string | null;
+};
+
+/** Reject Linear ticket keys in the commit subject; they belong in `Refs:`. */
+export function checkNoTicketInSubject(
+  parsed: ParsedCommit
+): [boolean, string] {
+  const text = parsed.subject ?? parsed.header ?? "";
+  if (TICKET_KEY.test(text)) {
+    return [
+      false,
+      "Do not put the Linear key in the subject; put `Refs: AIFY0-<n>` in the footer.",
+    ];
+  }
+  return [true, ""];
+}
+
+/** Reject Chinese characters outside backticked UI quotes in commit messages. */
+export function checkEnglishCommitMessage(
+  parsed: ParsedCommit
+): [boolean, string] {
+  const raw = parsed.raw ?? parsed.header ?? "";
+  const withoutQuotes = raw.replaceAll(/`[^`]*`/gu, "");
+  if (HAN.test(withoutQuotes)) {
+    return [
+      false,
+      "Commit messages must be English; wrap quoted non-English UI labels in backticks.",
+    ];
+  }
+  return [true, ""];
+}
+
 export default {
   extends: ["@commitlint/config-conventional"],
+  plugins: [
+    {
+      rules: {
+        "no-ticket-in-subject": checkNoTicketInSubject,
+        "english-commit-message": checkEnglishCommitMessage,
+      },
+    },
+  ],
   rules: {
-    // 范围只收仓库里真实存在的边界：工作区包名，加上包名盖不住的改动。名单从
-    // 目录派生，所以新加一个包不用回来改这里。不写范围也合规；写了就必须在表里。
     "scope-enum": [2, "always", scopes],
+    "no-ticket-in-subject": [2, "always"],
+    "english-commit-message": [2, "always"],
   },
 };

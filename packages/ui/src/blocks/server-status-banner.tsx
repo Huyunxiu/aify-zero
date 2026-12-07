@@ -38,7 +38,7 @@ export const ServerStatusBanner = () => {
           className={
             unavailable
               ? "size-2 rounded-full bg-destructive"
-              : "size-2 animate-pulse rounded-full bg-amber-500"
+              : "size-2 animate-pulse rounded-full bg-warning"
           }
         />
         {t(labelKey)}

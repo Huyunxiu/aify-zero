@@ -235,10 +235,10 @@ function toForm(server: McpServerRow): McpFormValues {
 
 export const STATUS_DOT: Record<McpServerStatus, string> = {
   idle: "bg-muted-foreground/40",
-  connecting: "bg-amber-500",
-  ready: "bg-emerald-500",
+  connecting: "bg-warning",
+  ready: "bg-success",
   failed: "bg-destructive",
-  "needs-auth": "bg-amber-500",
+  "needs-auth": "bg-warning",
 };
 
 export const STATUS_LABEL_KEY = {
@@ -413,7 +413,7 @@ export function McpServerManager({
                           })}
                           {mcpExposureType(server) === "direct" &&
                           status.toolCount > MANY_RESIDENT_TOOLS ? (
-                            <span className="ml-2 text-amber-600">
+                            <span className="ml-2 text-warning">
                               {t("settings.mcp.manyTools")}
                             </span>
                           ) : null}
@@ -958,7 +958,7 @@ export function McpServerManager({
             <p
               className={cn(
                 "text-xs",
-                testResult.ok ? "text-emerald-600" : "text-destructive"
+                testResult.ok ? "text-success" : "text-destructive"
               )}
             >
               {testResult.ok

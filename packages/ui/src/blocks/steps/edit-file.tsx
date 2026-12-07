@@ -61,7 +61,7 @@ export const editFileSummary = (
 
     return (
       <>
-        <span className="text-green-600 tabular-nums">
+        <span className="text-success tabular-nums">
           +{metadata.linesAdded}
         </span>
         <span className="text-destructive tabular-nums">
@@ -99,7 +99,7 @@ export const EditFileStep = ({
                     row.sign === "-"
                       ? "text-destructive"
                       : row.sign === "+"
-                        ? "text-green-600"
+                        ? "text-success"
                         : "text-muted-foreground"
                   }
                 >

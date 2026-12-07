@@ -389,7 +389,7 @@
     "dialog": {
       "title": "New project",
       "editTitle": "Edit project",
-      "description": "A project decides which directories the agent works in; the top one is the primary directory.",
+      "description": "A project decides which directories the bot works in; the top one is the primary directory.",
       "name": "Name",
       "namePlaceholder": "My project",
       "nameRequired": "Project name is required.",

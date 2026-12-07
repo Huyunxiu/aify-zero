@@ -863,7 +863,7 @@ export function Session({
                       >
                         {config.botMissingModel ? (
                           <div
-                            className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-amber-900 text-xs dark:text-amber-200"
+                            className="flex items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-warning text-xs"
                             role="alert"
                           >
                             <div className="flex items-center gap-2">

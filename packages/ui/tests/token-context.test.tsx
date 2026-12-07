@@ -58,8 +58,8 @@ const missingFrom = (html: string, snippets: readonly string[]): string[] =>
   snippets.filter((snippet) => !html.includes(snippet));
 
 describe("the Composer context gauge", () => {
-  afterEach(() => {
-    void i18n.changeLanguage("en-US");
+  afterEach(async () => {
+    await i18n.changeLanguage("en-US");
   });
 
   test("is absent on an empty session", () => {
