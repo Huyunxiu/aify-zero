@@ -5,6 +5,7 @@ import type {
   StepSource,
 } from "@workspace/agent-client";
 import {
+  DELEGATED_BOT_ROLE_PREFIX,
   isAgentFilePart,
   isAgentTextPart,
   isJobNoticeText,
@@ -13,6 +14,7 @@ import {
   readJobNoticeCommand,
   readNoticeStatus,
   readSubagentNoticeReport,
+  readSubagentNoticeRole,
   SUBAGENT_NOTICE_STEP_SOURCE,
   TIMER_STEP_SOURCE,
 } from "@workspace/agent-client";
@@ -242,7 +244,13 @@ const noticeSummary = (
       return view.head;
     }
 
-    return wholeReport ? report : firstLine(report);
+    const summary = wholeReport ? report : firstLine(report);
+    const role = readSubagentNoticeRole(view.head);
+
+    // A Delegated Bot is named as one: the parent must know which Bot answered.
+    return role !== undefined && role.startsWith(DELEGATED_BOT_ROLE_PREFIX)
+      ? `${role}: ${summary}`
+      : summary;
   }
 
   return view.text;

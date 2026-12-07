@@ -14,12 +14,16 @@
  * `scene.ts start`; this script names the one it needs and stops with the exact
  * command when the scene runs another one.
  */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { chromium, expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { FORBIDDEN_SUBAGENT_TOOLS } from "@workspace/agent";
+import { SUBAGENT_NOTICE_STEP_SOURCE } from "@workspace/agent-client";
+
+import { waitFor, postRpc } from "../../../e2e/harness";
 
 const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const STATE_PATH = join(REPO_ROOT, ".e2e", "verify", "current.json");
@@ -33,6 +37,10 @@ type SceneState = {
   readonly loginUrl: string;
   readonly apiUrl: string;
   readonly token: string;
+  /** Where the scene keeps the recorded request bodies this pass reads. */
+  readonly dataDir: string;
+  /** The scene's own directory: its logs, its database, and its data. */
+  readonly runDir: string;
 };
 
 type DriveContext = {
@@ -55,12 +63,17 @@ const valueOf = (name: string): string | undefined => {
 /** Every recorded line, saved as `drive.log` when the pass ends. */
 const log: string[] = [];
 
+/** When this pass started, so each line says how far in it happened. */
+const passStartedAt = Date.now();
+
 /** Where this pass saves proof; set before the first step. */
 let evidenceDir: string | undefined;
 
 const record = (line: string): void => {
-  log.push(line);
-  console.log(line);
+  const seconds = ((Date.now() - passStartedAt) / 1000).toFixed(1);
+  const stamped = `+${seconds.padStart(6, " ")}s  ${line}`;
+  log.push(stamped);
+  console.log(stamped);
 };
 
 const flush = (): void => {
@@ -108,23 +121,6 @@ const mintLoginUrl = async (state: SceneState): Promise<string> => {
   return url;
 };
 
-/** Call one oRPC RPC route with the scene's machine token. */
-const callRpc = async (
-  state: SceneState,
-  route: string,
-  body: unknown
-): Promise<{ status: number; json: unknown }> => {
-  const response = await fetch(`${state.apiUrl}/api/rpc/${route}`, {
-    method: "POST",
-    headers: {
-      authorization: `Bearer ${state.token}`,
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({ json: body }),
-  });
-  return { status: response.status, json: await response.json() };
-};
-
 /** One user turn, in the shape the transport expects. */
 const userTurn = (id: string, text: string) => ({
   id,
@@ -168,7 +164,7 @@ const driveSessionLifecycle = async (context: DriveContext): Promise<void> => {
 
   // A scene serves one pass: a failed pass leaves its session behind, and the
   // next run would then delete the wrong row and never reach the empty state.
-  const before = await callRpc(state, "session/listSessions", {
+  const before = await postRpc(state, "session/listSessions", {
     direction: "desc",
   });
   const leftover =
@@ -191,7 +187,7 @@ const driveSessionLifecycle = async (context: DriveContext): Promise<void> => {
 
   await composer.click();
   await page.keyboard.type("First message");
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
 
   const settled = page.locator(
     '[data-slot="assistant-message"][data-turn-status="done"]'
@@ -202,7 +198,7 @@ const driveSessionLifecycle = async (context: DriveContext): Promise<void> => {
   await screenshot(context, "03-settled");
 
   // The API names the session id; the UI only shows the title.
-  const listed = await callRpc(state, "session/listSessions", {
+  const listed = await postRpc(state, "session/listSessions", {
     direction: "desc",
   });
   const sessions = (
@@ -238,7 +234,7 @@ const driveSessionLifecycle = async (context: DriveContext): Promise<void> => {
   await screenshot(context, "06-after-reload");
 
   // Persisted side effect: the API refuses a new Inbox Item for the deleted id.
-  const refused = await callRpc(state, "session/enqueueInboxItem", {
+  const refused = await postRpc(state, "session/enqueueInboxItem", {
     sessionId: target.id,
     dedupeKey: "verify-after-delete",
     mode: "followup",
@@ -255,7 +251,7 @@ const driveSessionLifecycle = async (context: DriveContext): Promise<void> => {
     "API refuses an Inbox Item for the deleted session (404 SESSION_NOT_FOUND)"
   );
 
-  const after = await callRpc(state, "session/listSessions", {
+  const after = await postRpc(state, "session/listSessions", {
     direction: "desc",
   });
   const afterSessions = (
@@ -267,10 +263,429 @@ const driveSessionLifecycle = async (context: DriveContext): Promise<void> => {
   record("API list does not hold the deleted session");
 };
 
+/** The model the scene starts on, and the one the continuation must move to. */
+const FIRST_MODEL = "fake-fast";
+const SECOND_MODEL = "fake-deep";
+
+const FIRST_MESSAGE = "Start a subagent that reads the notes";
+
+/** One more sentence for the parent, on the second model. */
+const SECOND_MESSAGE = "One more question while the subagent works";
+
+/** The parent's answer to the delegation: it ends the turn the child outlives. */
+const FIRST_ANSWER = "Started AGENT-1. It will report when it is done.";
+
+/** The parent's answer on the second model: it is what moves the session on. */
+const SECOND_ANSWER = "Answered on the second model.";
+
+/** The sentence that waits for the child's next run. */
+const QUEUED_SENTENCE = "Now report the second line.";
+
+/** The child's answer to the queued sentence, in its second run. */
+const CONTINUATION_ANSWER = "The second line says: second line.";
+
+/** The script's answer to a completion notice; one turn per settlement. */
+const WAKE_ANSWER = "Noted.";
+
+/** The marker of a completion notice (`subagentNotice.marker`). */
+const NOTICE_MARKER = "Subagent finished";
+
+/**
+ * The line the `explore` definition puts in a child's prompt.
+ *
+ * The scene must not delegate with `general`: that is the fallback for a child
+ * whose type is lost, so a rebuild that dropped the type would write the same
+ * prompt and keep the same tools, and the check could not fail.
+ */
+const SUBAGENT_TYPE_LINE = "You are the exploration subagent.";
+
+/** One part of a stored step: a text part, or a tool call with its result. */
+type StoredPart = {
+  readonly type: string;
+  readonly text?: string;
+};
+
+/** The facts one model call recorded: its model, its policy, and its bodies. */
+type StoredRequest = {
+  readonly model: string;
+  readonly approvalPolicy: string;
+  readonly prompt: { readonly sha256: string };
+  readonly tools: { readonly sha256: string };
+};
+
+/** One step of a stored turn. Only a model step carries the request facts. */
+type StoredStep = {
+  readonly type: string;
+  /** Where the words came from: a notice names its own kind here. */
+  readonly source?: string;
+  readonly content: readonly StoredPart[];
+  readonly request?: StoredRequest;
+};
+
+/** A model step, whose request facts the caller may read. */
+type RequestedStep = StoredStep & { readonly request: StoredRequest };
+
+/** One stored turn of a session, in the shape the turns route returns. */
+type StoredTurn = {
+  readonly type: string;
+  readonly status: string;
+  readonly content: readonly StoredStep[];
+};
+
+/** Read the turns of one session through the API. */
+const turnsOf = async (
+  state: SceneState,
+  sessionId: string
+): Promise<StoredTurn[]> => {
+  const answer = await postRpc(state, "session/listSessionTurns", {
+    sessionId,
+  });
+
+  return (answer.json as { json?: StoredTurn[] }).json ?? [];
+};
+
+/** Every text part of one turn, as the reader sees it. */
+const textOf = (turn: StoredTurn): string =>
+  turn.content
+    .flatMap((step) => step.content)
+    .filter((part) => part.type === "text")
+    .map((part) => part.text ?? "")
+    .join("");
+
+/** The settled model steps of one session, in order. */
+const assistantStepsOf = (turns: readonly StoredTurn[]): RequestedStep[] =>
+  turns
+    .filter((turn) => turn.type === "assistant" && turn.status === "done")
+    .flatMap((turn) => turn.content)
+    .filter(
+      (step): step is RequestedStep =>
+        step.type === "assistant" && step.request !== undefined
+    );
+
+/**
+ * Read one body a step recorded, by its digest.
+ *
+ * A child shares the parent's directory, so both sessions' bodies sit under the
+ * parent session id.
+ */
+const recordedBody = (
+  state: SceneState,
+  parentSessionId: string,
+  sha256: string
+): string =>
+  readFileSync(
+    join(state.dataDir, "sessions", parentSessionId, "requests", sha256),
+    "utf-8"
+  );
+
+/** The tool names of one recorded tool list, in the order it stores them. */
+const recordedToolNamesOf = (body: string): string[] =>
+  (JSON.parse(body) as { name: string }[]).map((entry) => entry.name);
+
+/**
+ * The subagent continuation: one queued sentence waits for a running child, and
+ * the run that reads it assembles the parent session again.
+ *
+ * Needs the `subagent-continuation` scenario: two models, a child whose first
+ * answer waits twenty-five seconds, and a second parent turn that moves the
+ * session to the other model. The sentence is a queued Inbox Item, the same row the
+ * composer's Queue mode writes, because a run-boundary row is the one a running
+ * turn leaves alone. The run that follows the child's settlement must carry the
+ * parent's latest model with the child's frozen Approval Policy, its own
+ * subagent type, and its own tool list.
+ */
+const driveSubagentContinuation = async (
+  context: DriveContext
+): Promise<void> => {
+  const { page, state } = context;
+
+  // A scene serves one pass: a failed pass leaves its session behind, and the
+  // next run would then read the wrong child.
+  const before = await postRpc(state, "session/listSessions", {
+    direction: "desc",
+  });
+  const leftover =
+    (before.json as { json?: { sessions?: unknown[] } }).json?.sessions ?? [];
+  if (leftover.length > 0) {
+    throw new DriveFailedError(
+      `the scene holds ${leftover.length} session(s); a pass needs a fresh scene: scene.ts stop, then scene.ts --scenario subagent-continuation`
+    );
+  }
+
+  await page.goto(await mintLoginUrl(state));
+  const newSession = page.getByText("New Session", { exact: true });
+  await expect(newSession).toBeVisible({ timeout: 20_000 });
+  await screenshot(context, "01-home");
+
+  await newSession.click();
+  const composer = page.getByRole("textbox", { name: COMPOSER_NAME });
+  await expect(composer).toBeVisible({ timeout: 20_000 });
+
+  // The model picker is a combobox with no name of its own: the model it holds
+  // is its text, so the tile is found by the model it shows.
+  const modelTile = (name: string) =>
+    page.getByRole("combobox").filter({ hasText: name });
+  await expect(modelTile(FIRST_MODEL)).toBeVisible({ timeout: 20_000 });
+  await screenshot(context, "02-new-session");
+
+  // 1. The parent delegates. Its turn ends while the child still works.
+  await composer.click();
+  await page.keyboard.type(FIRST_MESSAGE);
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+
+  await expect(page.getByText(FIRST_ANSWER)).toBeVisible({ timeout: 60_000 });
+  await expect(
+    page.locator('[data-slot="assistant-message"][data-turn-status="done"]')
+  ).toHaveCount(1, { timeout: 20_000 });
+  await expect(page.locator('[data-slot="surfaced-subagent"]')).toBeVisible({
+    timeout: 20_000,
+  });
+  await screenshot(context, "03-parent-run-ended");
+
+  // The API names the session and the child the parent started.
+  const listed = await postRpc(state, "session/listSessions", {
+    direction: "desc",
+  });
+  const parentId = (listed.json as { json?: { sessions?: { id: string }[] } })
+    .json?.sessions?.[0]?.id;
+  if (parentId === undefined) {
+    throw new DriveFailedError(
+      `the API list has no session: ${JSON.stringify(listed.json)}`
+    );
+  }
+  record(`session ${parentId}`);
+
+  const child = await waitFor(async () => {
+    const transcript = await postRpc(state, "session/listSessionTranscript", {
+      sessionId: parentId,
+      limit: 20,
+    });
+    const statuses = (
+      transcript.json as {
+        json?: { subagentStatuses?: Record<string, string> };
+      }
+    ).json?.subagentStatuses;
+    const [found] = Object.entries(statuses ?? {});
+    return found === undefined ? undefined : { id: found[0], status: found[1] };
+  }, "the subagent the parent started");
+
+  if (child.status !== "running") {
+    throw new DriveFailedError(
+      `the subagent is ${child.status}, not running: the pass reached it after it settled; the scene's first child rule needs a longer wait`
+    );
+  }
+  record(`subagent ${child.id} is running while the parent run is done`);
+
+  // 2. Queue one sentence for the child while it runs. A running turn leaves a
+  //    run-boundary row alone, so it waits for the run the settlement opens.
+  const queued = await postRpc(state, "session/enqueueInboxItem", {
+    sessionId: child.id,
+    dedupeKey: "verify-continuation",
+    mode: "followup",
+    turn: userTurn("verify-continuation", QUEUED_SENTENCE),
+    // The model on the row is not what a continuation runs on. This pass keeps
+    // the old one here, so the model the next run reports can only come from
+    // the parent session.
+    model: { providerId: "fake", modelId: FIRST_MODEL },
+  });
+  if (queued.status !== 200) {
+    throw new DriveFailedError(
+      `the API refused the queued sentence: ${queued.status} ${JSON.stringify(queued.json)}`
+    );
+  }
+  const row = (queued.json as { json?: { item?: { deliverAt?: string } } })
+    .json;
+  if (row?.item?.deliverAt !== "run-boundary") {
+    throw new DriveFailedError(
+      `the row waits for ${row?.item?.deliverAt ?? "nothing"}, not the next run; a step-boundary row enters the running turn`
+    );
+  }
+  record(`queued the sentence for ${child.id} at the run boundary`);
+
+  // Tighten the session's posture. The child copied its own at creation, so the
+  // continuation must still run under that one.
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.getByRole("menuitemradio", { name: /^Read-only/u }).click();
+  await expect(
+    page.getByRole("button", { name: "Read-only", exact: true })
+  ).toBeVisible({ timeout: 20_000 });
+  record("the session posture is now readonly");
+  await screenshot(context, "04-queued-and-tightened");
+
+  // 3. Move the session to the second model and speak again, so the payload a
+  //    continuation resolves is this one. The child must still be running.
+  await modelTile(FIRST_MODEL).click();
+  await page.getByRole("option", { name: SECOND_MODEL }).click();
+  await expect(modelTile(SECOND_MODEL)).toBeVisible({ timeout: 20_000 });
+  await composer.click();
+  await page.keyboard.type(SECOND_MESSAGE);
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByText(SECOND_ANSWER)).toBeVisible({ timeout: 60_000 });
+  record(`the session ran one turn on ${SECOND_MODEL}`);
+  await screenshot(context, "05-latest-model-and-posture");
+
+  // 4. The child settles, then reads the queued sentence in a run of its own.
+  const steps = await waitFor(
+    async () => {
+      const found = assistantStepsOf(await turnsOf(state, child.id));
+      return found.length >= 2 ? found : undefined;
+    },
+    "the subagent's continuation",
+    90_000
+  );
+  const childTurns = await turnsOf(state, child.id);
+  const queuedTurn = childTurns.find(
+    (turn) =>
+      turn.type === "user" &&
+      turn.content.some((step) =>
+        step.content.some((part) => part.text === QUEUED_SENTENCE)
+      )
+  );
+  if (queuedTurn === undefined) {
+    throw new DriveFailedError(
+      `the child's transcript holds no turn for the queued sentence: ${QUEUED_SENTENCE}`
+    );
+  }
+  record("the child holds the queued sentence as a turn of its own");
+
+  const [firstRun, continuation] = steps as [RequestedStep, RequestedStep];
+  record(
+    `child run 1: model=${firstRun.request.model} policy=${firstRun.request.approvalPolicy}`
+  );
+  record(
+    `child run 2: model=${continuation.request.model} policy=${continuation.request.approvalPolicy}`
+  );
+
+  const childText = continuation.content
+    .filter((part) => part.type === "text")
+    .map((part) => part.text ?? "")
+    .join("");
+  if (childText !== CONTINUATION_ANSWER) {
+    throw new DriveFailedError(
+      `the continuation answered "${childText}", not the queued sentence's answer`
+    );
+  }
+  record(`the continuation read the queued sentence: ${childText}`);
+
+  if (continuation.request.model !== SECOND_MODEL) {
+    throw new DriveFailedError(
+      `the continuation ran on ${continuation.request.model}, not the session's latest model ${SECOND_MODEL}`
+    );
+  }
+  if (continuation.request.model === firstRun.request.model) {
+    throw new DriveFailedError(
+      `the continuation kept the model of the child's first run (${firstRun.request.model})`
+    );
+  }
+  record(`the continuation used the parent's latest model (${SECOND_MODEL})`);
+
+  if (continuation.request.approvalPolicy !== "edit") {
+    throw new DriveFailedError(
+      `the continuation ran with ${continuation.request.approvalPolicy}; the child froze edit`
+    );
+  }
+  const session = await postRpc(state, "session/getSession", {
+    sessionId: parentId,
+  });
+  const rowPolicy = (
+    session.json as { json?: { session?: { approvalPolicy?: string } } }
+  ).json?.session?.approvalPolicy;
+  if (rowPolicy !== "readonly") {
+    throw new DriveFailedError(
+      `the session row reads ${rowPolicy ?? "nothing"}, not the readonly this pass set`
+    );
+  }
+  record(
+    "the child kept its frozen edit policy while the session moved to readonly"
+  );
+
+  // The rebuild kept the child's own type: its prompt still carries the line
+  // that definition writes, and it is the very prompt the first run sent.
+  const prompt = recordedBody(
+    state,
+    parentId,
+    continuation.request.prompt.sha256
+  );
+  if (!prompt.includes(SUBAGENT_TYPE_LINE)) {
+    throw new DriveFailedError(
+      `the continuation prompt lost the subagent type line: ${prompt.slice(0, 200)}`
+    );
+  }
+  if (continuation.request.prompt.sha256 !== firstRun.request.prompt.sha256) {
+    throw new DriveFailedError(
+      "the continuation prompt differs from the one the child's first run sent"
+    );
+  }
+  record("the continuation kept the child's subagent type and prompt");
+
+  // 5. The rebuild assembled the child's own tools, not the parent's and not an
+  //    empty set: a disposed parent would have sent no tool at all.
+  const tools = recordedToolNamesOf(
+    recordedBody(state, parentId, continuation.request.tools.sha256)
+  );
+  record(`continuation tools: ${tools.join(", ")}`);
+  if (tools.length === 0 || !tools.includes("read-file")) {
+    throw new DriveFailedError(
+      `the continuation declared ${tools.length} tool(s); a live child declares its own set`
+    );
+  }
+  const parentOnly = tools.filter((name) => FORBIDDEN_SUBAGENT_TOOLS.has(name));
+  if (parentOnly.length > 0) {
+    throw new DriveFailedError(
+      `the continuation declared ${parentOnly.join(", ")}, which only a parent may call`
+    );
+  }
+  if (continuation.request.tools.sha256 !== firstRun.request.tools.sha256) {
+    throw new DriveFailedError(
+      "the continuation declared a different tool list from the child's first run"
+    );
+  }
+  record(`the continuation kept the child's own ${tools.length} tools`);
+
+  // Each settlement reaches the parent as one notice, and each notice opens a
+  // turn. A pass that stopped at "two notices" would miss a wake that never ran.
+  await expect(page.getByRole("note", { name: NOTICE_MARKER })).toHaveCount(2, {
+    timeout: 60_000,
+  });
+  const wake = await waitFor(async () => {
+    const turns = await turnsOf(state, parentId);
+    // Only the four turns this pass is about: the notice a settlement wrote,
+    // and the reply turn it opened. A step count would pass a retry inside one
+    // turn, so the check is on turns, and on their alternation.
+    // A turn that opened and never settled must not count: the reader shows
+    // partial text while a turn runs, so text alone proves nothing.
+    const wanted = turns.filter(
+      (turn) =>
+        turn.status === "done" &&
+        ((turn.type === "user" &&
+          turn.content.some(
+            (step) => step.source === SUBAGENT_NOTICE_STEP_SOURCE
+          )) ||
+          (turn.type === "assistant" && textOf(turn) === WAKE_ANSWER))
+    );
+
+    return wanted.length === 4 ? wanted : undefined;
+  }, "the parent's answer to each settlement");
+  const alternates = wake.every(
+    (turn, index) => turn.type === (index % 2 === 0 ? "user" : "assistant")
+  );
+  if (!alternates) {
+    throw new DriveFailedError(
+      `the settlements and replies do not alternate: ${wake.map((turn) => turn.type).join(", ")}`
+    );
+  }
+  record("the parent answered 2 settlements, each in a turn of its own");
+  await screenshot(context, "06-continuation-settled");
+};
+
 const FEATURES: Record<
   string,
   { scenario: string; drive: (context: DriveContext) => Promise<void> }
 > = {
+  "subagent-continuation": {
+    scenario: "subagent-continuation",
+    drive: driveSubagentContinuation,
+  },
   "session-lifecycle": {
     scenario: "session-delete",
     drive: driveSessionLifecycle,
@@ -299,6 +714,7 @@ const main = async (): Promise<void> => {
   mkdirSync(dir, { recursive: true });
 
   record(`[drive] feature=${feature} scenario=${state.scenario}`);
+  record(`[drive] scene=${state.runDir}`);
   record(`[drive] evidence=${dir}`);
 
   const browser = await chromium.launch();

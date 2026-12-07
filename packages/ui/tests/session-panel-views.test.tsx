@@ -1,3 +1,4 @@
+import type { SubagentDelegateBot } from "@workspace/agent-client";
 import { createElement, Fragment } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vitest";
@@ -5,17 +6,25 @@ import { describe, expect, test } from "vitest";
 import type { PanelTab } from "../src/blocks/session-panel/tabs";
 import { describeTab } from "../src/blocks/session-panel/views";
 import { i18n } from "../src/i18n";
+import { delegatedBot } from "./support/delegated-bot";
 
 /** A subagent tab; the title is absent when the record cannot name the call. */
-const subagentTab = (title?: string): PanelTab => ({
+const subagentTab = (
+  title?: string,
+  delegateBot?: SubagentDelegateBot
+): PanelTab => ({
   files: null,
   id: "agent",
   subagent: {
     sessionId: "child-1",
     ...(title === undefined ? {} : { title }),
+    ...(delegateBot === undefined ? {} : { delegateBot }),
   },
   view: "subagent",
 });
+
+const delegatedTab = (title?: string): PanelTab =>
+  subagentTab(title, delegatedBot);
 
 describe("a subagent tab", () => {
   test("is named after the call that started the subagent", () => {
@@ -34,5 +43,15 @@ describe("a subagent tab", () => {
     expect(renderToStaticMarkup(createElement(Fragment, null, icon))).not.toBe(
       ""
     );
+  });
+
+  test("puts the Delegated Bot's name before the call", () => {
+    expect(describeTab(delegatedTab("Explore the parser"), i18n.t).label).toBe(
+      "Reviewer · Explore the parser"
+    );
+  });
+
+  test("is named after the Delegated Bot when no record names the call", () => {
+    expect(describeTab(delegatedTab(), i18n.t).label).toBe("Reviewer");
   });
 });

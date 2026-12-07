@@ -137,6 +137,12 @@ export class SQLiteStore
     return await this.#sessions.listSessionsByBotId(botId);
   }
 
+  async listSessionsByBotOrDelegateBotId(
+    botId: string
+  ): Promise<SessionModel[]> {
+    return await this.#sessions.listSessionsByBotOrDelegateBotId(botId);
+  }
+
   async getSessionById(sessionId: string): Promise<SessionModel | null> {
     return await this.#sessions.getSessionById(sessionId);
   }

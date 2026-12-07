@@ -20,8 +20,10 @@ import { Route as ShellSettingsAppearanceRouteImport } from "./routes/_shell/set
 import { Route as ShellSettingsGeneralRouteImport } from "./routes/_shell/settings/general"
 import { Route as ShellSettingsMcpRouteImport } from "./routes/_shell/settings/mcp"
 import { Route as ShellSettingsProviderRouteImport } from "./routes/_shell/settings/provider"
+import { Route as ShellSettingsShortcutsRouteImport } from "./routes/_shell/settings/shortcuts"
 import { Route as ShellBotsBotIdIndexRouteImport } from "./routes/_shell/bots/$botId/index"
 import { Route as ShellBotsBotIdSettingsIndexRouteImport } from "./routes/_shell/bots/$botId/settings/index"
+import { Route as ShellBotsBotIdSettingsDelegationRouteImport } from "./routes/_shell/bots/$botId/settings/delegation"
 import { Route as ShellBotsBotIdSettingsGeneralRouteImport } from "./routes/_shell/bots/$botId/settings/general"
 import { Route as ShellBotsBotIdSettingsMcpRouteImport } from "./routes/_shell/bots/$botId/settings/mcp"
 import { Route as ShellBotsBotIdSettingsModelRouteImport } from "./routes/_shell/bots/$botId/settings/model"
@@ -82,6 +84,11 @@ const ShellSettingsProviderRoute = ShellSettingsProviderRouteImport.update({
   path: "/provider",
   getParentRoute: () => ShellSettingsRoute,
 } as any)
+const ShellSettingsShortcutsRoute = ShellSettingsShortcutsRouteImport.update({
+  id: "/shortcuts",
+  path: "/shortcuts",
+  getParentRoute: () => ShellSettingsRoute,
+} as any)
 const ShellBotsBotIdIndexRoute = ShellBotsBotIdIndexRouteImport.update({
   id: "/",
   path: "/",
@@ -91,6 +98,12 @@ const ShellBotsBotIdSettingsIndexRoute =
   ShellBotsBotIdSettingsIndexRouteImport.update({
     id: "/settings/",
     path: "/settings/",
+    getParentRoute: () => ShellBotsBotIdRoute,
+  } as any)
+const ShellBotsBotIdSettingsDelegationRoute =
+  ShellBotsBotIdSettingsDelegationRouteImport.update({
+    id: "/settings/delegation",
+    path: "/settings/delegation",
     getParentRoute: () => ShellBotsBotIdRoute,
   } as any)
 const ShellBotsBotIdSettingsGeneralRoute =
@@ -133,9 +146,11 @@ export interface FileRoutesByFullPath {
   "/settings/general": typeof ShellSettingsGeneralRoute
   "/settings/mcp": typeof ShellSettingsMcpRoute
   "/settings/provider": typeof ShellSettingsProviderRoute
+  "/settings/shortcuts": typeof ShellSettingsShortcutsRoute
   "/sessions/": typeof ShellSessionsIndexRoute
   "/settings/": typeof ShellSettingsIndexRoute
   "/bots/$botId/": typeof ShellBotsBotIdIndexRoute
+  "/bots/$botId/settings/delegation": typeof ShellBotsBotIdSettingsDelegationRoute
   "/bots/$botId/settings/general": typeof ShellBotsBotIdSettingsGeneralRoute
   "/bots/$botId/settings/mcp": typeof ShellBotsBotIdSettingsMcpRoute
   "/bots/$botId/settings/model": typeof ShellBotsBotIdSettingsModelRoute
@@ -150,9 +165,11 @@ export interface FileRoutesByTo {
   "/settings/general": typeof ShellSettingsGeneralRoute
   "/settings/mcp": typeof ShellSettingsMcpRoute
   "/settings/provider": typeof ShellSettingsProviderRoute
+  "/settings/shortcuts": typeof ShellSettingsShortcutsRoute
   "/sessions": typeof ShellSessionsIndexRoute
   "/settings": typeof ShellSettingsIndexRoute
   "/bots/$botId": typeof ShellBotsBotIdIndexRoute
+  "/bots/$botId/settings/delegation": typeof ShellBotsBotIdSettingsDelegationRoute
   "/bots/$botId/settings/general": typeof ShellBotsBotIdSettingsGeneralRoute
   "/bots/$botId/settings/mcp": typeof ShellBotsBotIdSettingsMcpRoute
   "/bots/$botId/settings/model": typeof ShellBotsBotIdSettingsModelRoute
@@ -171,9 +188,11 @@ export interface FileRoutesById {
   "/_shell/settings/general": typeof ShellSettingsGeneralRoute
   "/_shell/settings/mcp": typeof ShellSettingsMcpRoute
   "/_shell/settings/provider": typeof ShellSettingsProviderRoute
+  "/_shell/settings/shortcuts": typeof ShellSettingsShortcutsRoute
   "/_shell/sessions/": typeof ShellSessionsIndexRoute
   "/_shell/settings/": typeof ShellSettingsIndexRoute
   "/_shell/bots/$botId/": typeof ShellBotsBotIdIndexRoute
+  "/_shell/bots/$botId/settings/delegation": typeof ShellBotsBotIdSettingsDelegationRoute
   "/_shell/bots/$botId/settings/general": typeof ShellBotsBotIdSettingsGeneralRoute
   "/_shell/bots/$botId/settings/mcp": typeof ShellBotsBotIdSettingsMcpRoute
   "/_shell/bots/$botId/settings/model": typeof ShellBotsBotIdSettingsModelRoute
@@ -192,9 +211,11 @@ export interface FileRouteTypes {
     | "/settings/general"
     | "/settings/mcp"
     | "/settings/provider"
+    | "/settings/shortcuts"
     | "/sessions/"
     | "/settings/"
     | "/bots/$botId/"
+    | "/bots/$botId/settings/delegation"
     | "/bots/$botId/settings/general"
     | "/bots/$botId/settings/mcp"
     | "/bots/$botId/settings/model"
@@ -209,9 +230,11 @@ export interface FileRouteTypes {
     | "/settings/general"
     | "/settings/mcp"
     | "/settings/provider"
+    | "/settings/shortcuts"
     | "/sessions"
     | "/settings"
     | "/bots/$botId"
+    | "/bots/$botId/settings/delegation"
     | "/bots/$botId/settings/general"
     | "/bots/$botId/settings/mcp"
     | "/bots/$botId/settings/model"
@@ -229,9 +252,11 @@ export interface FileRouteTypes {
     | "/_shell/settings/general"
     | "/_shell/settings/mcp"
     | "/_shell/settings/provider"
+    | "/_shell/settings/shortcuts"
     | "/_shell/sessions/"
     | "/_shell/settings/"
     | "/_shell/bots/$botId/"
+    | "/_shell/bots/$botId/settings/delegation"
     | "/_shell/bots/$botId/settings/general"
     | "/_shell/bots/$botId/settings/mcp"
     | "/_shell/bots/$botId/settings/model"
@@ -324,6 +349,13 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof ShellSettingsProviderRouteImport
       parentRoute: typeof ShellSettingsRoute
     }
+    "/_shell/settings/shortcuts": {
+      id: "/_shell/settings/shortcuts"
+      path: "/shortcuts"
+      fullPath: "/settings/shortcuts"
+      preLoaderRoute: typeof ShellSettingsShortcutsRouteImport
+      parentRoute: typeof ShellSettingsRoute
+    }
     "/_shell/bots/$botId/": {
       id: "/_shell/bots/$botId/"
       path: "/"
@@ -336,6 +368,13 @@ declare module "@tanstack/react-router" {
       path: "/settings"
       fullPath: "/bots/$botId/settings/"
       preLoaderRoute: typeof ShellBotsBotIdSettingsIndexRouteImport
+      parentRoute: typeof ShellBotsBotIdRoute
+    }
+    "/_shell/bots/$botId/settings/delegation": {
+      id: "/_shell/bots/$botId/settings/delegation"
+      path: "/settings/delegation"
+      fullPath: "/bots/$botId/settings/delegation"
+      preLoaderRoute: typeof ShellBotsBotIdSettingsDelegationRouteImport
       parentRoute: typeof ShellBotsBotIdRoute
     }
     "/_shell/bots/$botId/settings/general": {
@@ -381,6 +420,7 @@ interface ShellSettingsRouteChildren {
   ShellSettingsGeneralRoute: typeof ShellSettingsGeneralRoute
   ShellSettingsMcpRoute: typeof ShellSettingsMcpRoute
   ShellSettingsProviderRoute: typeof ShellSettingsProviderRoute
+  ShellSettingsShortcutsRoute: typeof ShellSettingsShortcutsRoute
   ShellSettingsIndexRoute: typeof ShellSettingsIndexRoute
 }
 
@@ -389,6 +429,7 @@ const ShellSettingsRouteChildren: ShellSettingsRouteChildren = {
   ShellSettingsGeneralRoute: ShellSettingsGeneralRoute,
   ShellSettingsMcpRoute: ShellSettingsMcpRoute,
   ShellSettingsProviderRoute: ShellSettingsProviderRoute,
+  ShellSettingsShortcutsRoute: ShellSettingsShortcutsRoute,
   ShellSettingsIndexRoute: ShellSettingsIndexRoute,
 }
 
@@ -398,6 +439,7 @@ const ShellSettingsRouteWithChildren = ShellSettingsRoute._addFileChildren(
 
 interface ShellBotsBotIdRouteChildren {
   ShellBotsBotIdIndexRoute: typeof ShellBotsBotIdIndexRoute
+  ShellBotsBotIdSettingsDelegationRoute: typeof ShellBotsBotIdSettingsDelegationRoute
   ShellBotsBotIdSettingsGeneralRoute: typeof ShellBotsBotIdSettingsGeneralRoute
   ShellBotsBotIdSettingsMcpRoute: typeof ShellBotsBotIdSettingsMcpRoute
   ShellBotsBotIdSettingsModelRoute: typeof ShellBotsBotIdSettingsModelRoute
@@ -408,6 +450,7 @@ interface ShellBotsBotIdRouteChildren {
 
 const ShellBotsBotIdRouteChildren: ShellBotsBotIdRouteChildren = {
   ShellBotsBotIdIndexRoute: ShellBotsBotIdIndexRoute,
+  ShellBotsBotIdSettingsDelegationRoute: ShellBotsBotIdSettingsDelegationRoute,
   ShellBotsBotIdSettingsGeneralRoute: ShellBotsBotIdSettingsGeneralRoute,
   ShellBotsBotIdSettingsMcpRoute: ShellBotsBotIdSettingsMcpRoute,
   ShellBotsBotIdSettingsModelRoute: ShellBotsBotIdSettingsModelRoute,

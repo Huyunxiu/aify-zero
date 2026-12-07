@@ -236,6 +236,29 @@ export class SessionStore implements Pick<
         and(eq(session_table.botId, botId), isNull(session_table.deletedAt))
       );
   }
+  /**
+   * Return every non-deleted session that names a Bot as owner or as delegated target.
+   *
+   * Deleting a Bot must stop on a child session that is still running it, and
+   * must not touch the finished ones: those child rows belong to the parent
+   * session's Bot, and their history stays.
+   */
+  async listSessionsByBotOrDelegateBotId(
+    botId: string
+  ): Promise<SessionModel[]> {
+    return await this.#db
+      .select()
+      .from(session_table)
+      .where(
+        and(
+          or(
+            eq(session_table.botId, botId),
+            eq(session_table.delegateBotId, botId)
+          ),
+          isNull(session_table.deletedAt)
+        )
+      );
+  }
   async getSessionById(sessionId: string): Promise<SessionModel | null> {
     const [session] = await this.#db
       .select()

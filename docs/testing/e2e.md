@@ -68,6 +68,18 @@ whole suite runs:
 vp exec playwright test --config e2e/playwright.config.ts e2e/outbox.e2e.ts
 ```
 
+### A scratch probe
+
+A one-off script can import `e2e/harness.ts` and drive the stack without a spec file. Write it
+with `async function main()` and `void main()`: `vp exec tsx` compiles to CommonJS, which
+rejects a top-level `await`.
+
+```bash
+PLAYWRIGHT_BROWSERS_PATH=$PWD/.e2e/browsers \
+LD_LIBRARY_PATH=$PWD/.e2e/sysroot/usr/lib/x86_64-linux-gnu \
+vp exec tsx /tmp/probe.ts
+```
+
 ### The browser is installed elsewhere
 
 Set `PLAYWRIGHT_BROWSERS_PATH` to that installation. On Linux, also point `LD_LIBRARY_PATH`
@@ -335,8 +347,8 @@ names and the DOM structure of the page are outside the assertions.
 
 ## Add a case
 
-There are ten files now: approval policy, main flow, batch claim, completion notice, timer,
-schedule, outbox, hidden window, session delete, and session order. To add an approval path (`write-file`, an MCP tool):
+The `e2e/` directory holds one file per case; this page describes the seams, not the list.
+To add an approval path (`write-file`, an MCP tool):
 
 1. Add a scene in `packages/agent/scenarios/`. Use `toolCall` to request the tool that asks
    for approval.

@@ -219,6 +219,7 @@ class FakeStore {
       title: write.title,
       metadata: write.metadata ?? {},
       botId: write.botId ?? "default",
+      delegateBotId: write.delegateBotId ?? null,
       projectId: write.projectId ?? null,
       kind: write.kind ?? "main",
       activeHeadId: null,

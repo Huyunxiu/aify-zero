@@ -29,6 +29,14 @@ describe(composeSubagentNotice, () => {
     );
   });
 
+  test("names the Bot that ran when a Delegated Bot answered", () => {
+    const notice = composeSubagentNotice(
+      settlement({ delegateBot: { id: "bot-reviewer", name: "Reviewer" } })
+    );
+
+    expect(notice).toContain("subagent AGENT-1 (delegated Bot Reviewer)");
+  });
+
   test("says so when nothing came back", () => {
     const notice = composeSubagentNotice(
       settlement({ status: "aborted", report: "   " })

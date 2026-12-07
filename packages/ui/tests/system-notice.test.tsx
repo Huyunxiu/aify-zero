@@ -135,6 +135,18 @@ describe("the system notice", () => {
     expect(html).not.toContain("settled:");
   });
 
+  test("names a Delegated Bot in a short subagent notice", () => {
+    const html = renderNotice(
+      "subagent AGENT-1 (delegated Bot Reviewer) settled: done\n\nThe answer is in notes.md.",
+      "subagentNotice.marker"
+    );
+
+    expect(html).toContain('role="note"');
+    expect(html).toContain("delegated Bot Reviewer");
+    expect(html).toContain("The answer is in notes.md.");
+    expect(html).not.toContain("settled:");
+  });
+
   test("keeps a short timer notice as the sentence it was written as", () => {
     const html = renderNotice(
       "timer timer-1 fired. You set it 15 minutes ago: check the build. Continue the work it was set for.",

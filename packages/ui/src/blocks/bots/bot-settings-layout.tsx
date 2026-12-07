@@ -14,9 +14,9 @@ import { BOT_SECTIONS } from "@workspace/ui/blocks/bots/bot-sections";
 import { BotSettingsProvider } from "@workspace/ui/blocks/bots/bot-settings-context";
 import type { BotUpdateInput } from "@workspace/ui/blocks/bots/types";
 import { Island, IslandGroup } from "@workspace/ui/blocks/island";
+import { RouteOverlayDialog } from "@workspace/ui/blocks/route-overlay-dialog";
 import { DesktopTitleBar } from "@workspace/ui/blocks/title-bar";
 import { Button } from "@workspace/ui/components/button";
-import { Dialog, DialogContent } from "@workspace/ui/components/dialog";
 import {
   Sidebar,
   SidebarContent,
@@ -142,85 +142,74 @@ export const BotSettingsLayout = () => {
   };
 
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) {
-          close();
-        }
-      }}
+    <RouteOverlayDialog
+      className="h-screen max-h-none w-screen overflow-hidden rounded-none bg-sidebar p-0 sm:max-w-none"
+      onClose={close}
     >
-      <DialogContent
-        className="h-screen max-h-none w-screen overflow-hidden rounded-none bg-sidebar p-0 sm:max-w-none"
-        showCloseButton={false}
-      >
-        <SidebarProvider className="items-start">
-          <Sidebar>
-            <SidebarHeader className="gap-3 py-0">
-              <SidebarMenu>
-                <SidebarMenuItem>
-                  <SidebarMenuButton onClick={close}>
-                    <ChevronLeft />
-                    <span>{t("bots.backToApp")}</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              </SidebarMenu>
-              {bot ? (
-                <div className="flex items-center gap-2.5 px-2 pb-1">
-                  <BotAvatar
-                    avatarPath={bot.avatarPath}
-                    botId={bot.id}
-                    name={bot.name}
-                    size="md"
-                    version={bot.updatedAt}
-                  />
-                  <span className="truncate font-medium text-sm">
-                    {bot.name}
-                  </span>
+      <SidebarProvider className="items-start">
+        <Sidebar>
+          <SidebarHeader className="gap-3 py-0">
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton onClick={close}>
+                  <ChevronLeft />
+                  <span>{t("bots.backToApp")}</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            </SidebarMenu>
+            {bot ? (
+              <div className="flex items-center gap-2.5 px-2 pb-1">
+                <BotAvatar
+                  avatarPath={bot.avatarPath}
+                  botId={bot.id}
+                  name={bot.name}
+                  size="md"
+                  version={bot.updatedAt}
+                />
+                <span className="truncate font-medium text-sm">{bot.name}</span>
+              </div>
+            ) : null}
+          </SidebarHeader>
+          <SidebarContent>
+            <SidebarGroup>
+              <SidebarGroupContent>
+                <SidebarMenu>
+                  {BOT_SECTIONS.map((item) => (
+                    <SidebarMenuItem key={item.key}>
+                      <SidebarMenuButton
+                        isActive={Boolean(
+                          matchRoute({ to: item.to, params: { botId } })
+                        )}
+                        onClick={() => {
+                          void navigate({ to: item.to, params: { botId } });
+                        }}
+                      >
+                        <item.icon />
+                        <span>{t(item.titleKey)}</span>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  ))}
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          </SidebarContent>
+        </Sidebar>
+        <SidebarInset className="h-full bg-transparent">
+          <IslandGroup orientation="horizontal">
+            <Island
+              className={isDesktopShell ? undefined : "pt-4"}
+              defaultSize="100%"
+            >
+              <div className="flex h-full flex-col">
+                <DesktopTitleBar className="sticky top-0 flex h-14 items-center gap-2 px-3" />
+                <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-12">
+                  {renderContent()}
                 </div>
-              ) : null}
-            </SidebarHeader>
-            <SidebarContent>
-              <SidebarGroup>
-                <SidebarGroupContent>
-                  <SidebarMenu>
-                    {BOT_SECTIONS.map((item) => (
-                      <SidebarMenuItem key={item.key}>
-                        <SidebarMenuButton
-                          isActive={Boolean(
-                            matchRoute({ to: item.to, params: { botId } })
-                          )}
-                          onClick={() => {
-                            void navigate({ to: item.to, params: { botId } });
-                          }}
-                        >
-                          <item.icon />
-                          <span>{t(item.titleKey)}</span>
-                        </SidebarMenuButton>
-                      </SidebarMenuItem>
-                    ))}
-                  </SidebarMenu>
-                </SidebarGroupContent>
-              </SidebarGroup>
-            </SidebarContent>
-          </Sidebar>
-          <SidebarInset className="h-full bg-transparent">
-            <IslandGroup orientation="horizontal">
-              <Island
-                className={isDesktopShell ? undefined : "pt-4"}
-                defaultSize="100%"
-              >
-                <div className="flex h-full flex-col">
-                  <DesktopTitleBar className="sticky top-0 flex h-14 items-center gap-2 px-3" />
-                  <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-12">
-                    {renderContent()}
-                  </div>
-                </div>
-              </Island>
-            </IslandGroup>
-          </SidebarInset>
-        </SidebarProvider>
-      </DialogContent>
-    </Dialog>
+              </div>
+            </Island>
+          </IslandGroup>
+        </SidebarInset>
+      </SidebarProvider>
+    </RouteOverlayDialog>
   );
 };

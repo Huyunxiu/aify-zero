@@ -34,7 +34,8 @@ import {
 } from "../components/questionnaire";
 import { RenderedSection } from "./tool-panels";
 
-type QuestionnairePart = Extract<
+/** One `questionnaire` call, in any state the transcript records. */
+export type QuestionnairePart = Extract<
   AgentStaticToolPart<AgentToolSet>,
   { type: "tool-questionnaire" }
 >;

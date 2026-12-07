@@ -1,4 +1,6 @@
 import type { ModelRef } from "@workspace/shared/model";
+
+import type { DelegatableBot } from "./delegation";
 /**
  * The subagents a `task` call can delegate to.
  *
@@ -38,8 +40,12 @@ const SUBAGENT_PREAMBLE = `You are a subagent launched by a parent agent to carr
 - Work autonomously. The user cannot see your questions and will not answer them.
 - You cannot delegate to other agents: there is no create-subagent tool here, and no way to reach one.
 - Use the tools you have to find out what you need rather than asking.
+- When the task truly needs a decision from the parent or the user, do not guess: make your last message a short question that states what you already did and what you need. The parent can answer with a message, and then you continue.
 - Your last message must be the text report itself. A turn that ends on a tool call leaves the parent with no report.
 - Finish with a concise report of what you found or did, written for the parent agent. State what you did not do as clearly as what you did.`;
+
+/** The preamble a Delegated Bot reads before its own instructions. */
+export const SUBAGENT_PREAMBLE_TEXT = SUBAGENT_PREAMBLE;
 
 /** The subagent a row falls back to when it names none, or names one that is gone. */
 export const DEFAULT_SUBAGENT_TYPE = "general";
@@ -86,8 +92,13 @@ export function getSubagentDefinition(
  * rule for using it travel together. The rule about what a subagent cannot do
  * belongs here, where the parent reads it; the subagent's own copy lives in its
  * preamble, where the subagent reads it.
+ *
+ * A Bot with no Delegation authority gets the built-in list alone: offering a
+ * Bot by id that the call would refuse teaches the model a wrong shape.
  */
-export function renderSubagentCatalogue(): string {
+export function renderSubagentCatalogue(
+  delegatableBots: readonly DelegatableBot[] = []
+): string {
   return [
     "## Available Subagents",
     "",
@@ -100,5 +111,35 @@ export function renderSubagentCatalogue(): string {
     ...SUBAGENT_DEFINITIONS.map(
       (definition) => `- **${definition.name}**: ${definition.description}`
     ),
+    ...renderDelegatableBots(delegatableBots),
   ].join("\n");
+}
+
+/**
+ * The Delegatable Bots section, or nothing when the Bot has no authority.
+ *
+ * The model picks a Bot by `bot_id` and names a built-in role by
+ * `subagent_type`; the two parameters are exclusive, so a Bot named `plan` can
+ * never be mistaken for the built-in `plan`.
+ */
+function renderDelegatableBots(
+  bots: readonly DelegatableBot[]
+): readonly string[] {
+  if (bots.length === 0) {
+    return [];
+  }
+
+  return [
+    "",
+    "### Delegatable Bots",
+    "",
+    "Pass `bot_id` instead of `subagent_type` to start a Bot as a Delegated Bot. It runs with its own instructions, model, skills, MCP servers, and workspace.",
+    "",
+    ...bots.map(
+      (bot) =>
+        `- \`${bot.id}\` — **${bot.name}**${
+          bot.description.trim() === "" ? "" : `: ${bot.description}`
+        }`
+    ),
+  ];
 }

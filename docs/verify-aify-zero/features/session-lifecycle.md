@@ -47,7 +47,7 @@ before the next run.
 Manual path in the open browser:
 
 - Composer: `getByRole("textbox", { name: "What would you like to know?" })`.
-- Send: `getByRole("button", { name: "Send" })`.
+- Send: `getByRole("button", { name: "Send", exact: true })`.
 - Session row: `getByRole("button", { name: /<title>/ })`. The same title also sits in the
   transcript header, so `getByText(title)` finds the header first and the right-click lands
   on an element without a menu.

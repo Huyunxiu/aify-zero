@@ -42,6 +42,14 @@ type SceneState = {
   readonly projectDir: string;
   /** Directory that holds `logs/api.log`, `logs/web.log`, and the database. */
   readonly runDir: string;
+  /**
+   * The data directory this scene owns.
+   *
+   * `sessions/<session id>/requests/<sha256>` under it holds the body each step
+   * really sent, which is where a feature reads the model and the tools of a
+   * run when the transcript carries only their digests.
+   */
+  readonly dataDir: string;
 };
 
 const argv = process.argv.slice(2);
@@ -158,6 +166,7 @@ if (argv[0] === "stop") {
     token: stack.token,
     projectDir: stack.projectDir,
     runDir: dirname(stack.projectDir),
+    dataDir: stack.dataDir,
   };
   writeState(state);
 

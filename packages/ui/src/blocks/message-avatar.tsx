@@ -1,4 +1,3 @@
-import type { BotSummary } from "@workspace/agent-client";
 import { BotAvatar } from "@workspace/ui/blocks/bot-avatar";
 import { BotIcon } from "lucide-react";
 
@@ -7,14 +6,28 @@ import { Avatar, AvatarFallback } from "../components/avatar";
 /**
  * The user's face: one letter.
  *
- * It uses the same fallback a Bot without an image uses, so the two read as two
- * identities rather than as two different drawings.
+ * It stays a plain letter while a Bot turns its `botId` into a face, so a reader's own
+ * turn never reads as a Bot turn.
  */
 export const UserAvatar = () => (
   <Avatar className="mt-0.5" size="sm">
     <AvatarFallback aria-label="User">U</AvatarFallback>
   </Avatar>
 );
+
+/**
+ * The least a face needs: which Bot, its name, and the file name of its image.
+ *
+ * The transcript draws a Bot's face, not its settings; a session read and a
+ * Delegated Bot's record can both answer with this and nothing else.
+ */
+export type BotIdentity = {
+  readonly id: string;
+  readonly name: string;
+  readonly avatarPath: string | null;
+  /** A value that changes when the Bot does, so a replaced image is fetched again. */
+  readonly updatedAt?: number;
+};
 
 /**
  * The assistant's face is the face of the Bot that said it.
@@ -25,7 +38,7 @@ export const UserAvatar = () => (
 export const AssistantAvatar = ({
   bot,
 }: {
-  readonly bot: BotSummary | null | undefined;
+  readonly bot: BotIdentity | null | undefined;
 }) => {
   if (!bot) {
     return (

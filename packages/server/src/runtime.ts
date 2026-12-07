@@ -18,7 +18,12 @@ import { parseBotMcpConfig } from "./mcp/effective";
 import { createMcpHost } from "./mcp/host";
 import { createOutboxChannels, createOutboxDispatcher } from "./outbox";
 import { createBotRepository } from "./routers/bot/bot.repository";
-import { createBotService, resolveBotForRun } from "./routers/bot/bot.service";
+import {
+  createBotService,
+  normalizeBotRow,
+  resolveBotForRun,
+  resolveDelegatableBots,
+} from "./routers/bot/bot.service";
 import { createDictRepository } from "./routers/dict/dict.repository";
 import { createProjectRepository } from "./routers/project/project.repository";
 import { createProjectService } from "./routers/project/project.service";
@@ -28,6 +33,7 @@ import { createSandboxRegistry } from "./sandbox/registry";
 import { createSessionHostResolver } from "./session/agent";
 import { createSessionDirectoryResolver } from "./session/directories";
 import { createSessionHost } from "./session/host";
+import { createSubagentHostResolver } from "./session/subagent-host";
 import { SQLiteStore } from "./storage/sqlite-store";
 
 const SCAN_MS_ENV = "AIFY_TIMER_SCAN_MS";
@@ -115,7 +121,33 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     sandboxes,
     mcpManager: mcpHost.manager,
     paths,
+    resolveDelegatableBots: (botId) => resolveDelegatableBots(botRepo, botId),
   });
+  const resolveSubagentHost = createSubagentHostResolver({
+    bots: botRepo,
+    settings: settingsService,
+    resolveDirectories: resolveSessionDirectories,
+    sandboxes,
+    mcpManager: mcpHost.manager,
+    paths,
+    env,
+  });
+  /**
+   * A Delegated Bot's display facts, for Activity rows and Completion Notices.
+   *
+   * A soft-deleted Bot still answers: its finished Subagent transcripts keep the
+   * name and the face of the Bot that did the work.
+   */
+  const resolveDelegatedBotLabel = async (
+    botId: string
+  ): Promise<{ name: string; avatarPath: string | null } | null> => {
+    const row = await botRepo.findRowById(botId);
+    if (row === null) {
+      return null;
+    }
+    const bot = normalizeBotRow(row);
+    return { name: bot.name, avatarPath: bot.avatarPath };
+  };
 
   const subagentLimit = positiveEnv(env, SUBAGENT_LIMIT_ENV);
   const subagentTimeoutMs = positiveEnv(env, SUBAGENT_TIMEOUT_ENV);
@@ -128,6 +160,8 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     ...(subagentLimit === undefined ? {} : { subagentLimit }),
     ...(subagentTimeoutMs === undefined ? {} : { subagentTimeoutMs }),
     resolveHost: resolveSessionHost,
+    resolveSubagentHost,
+    resolveDelegatedBotLabel,
   });
 
   // Deliver job completion notices to the owner inbox and wake idle sessions.
@@ -277,6 +311,8 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     resolveSessionDirectories,
     resolveSessionWorkspace,
     resolveSessionHost,
+    resolveSubagentHost,
+    resolveDelegatedBotLabel,
     start,
     stop,
   };

@@ -3,6 +3,7 @@ export {
   buildPromptTurn,
   buildSubagent,
   createSubagent,
+  FORBIDDEN_SUBAGENT_TOOLS,
   refuseAskingApproval,
   renderSubagentInstructions,
   resolveSubagentSession,
@@ -19,5 +20,11 @@ export type {
   SubagentResult,
 } from "./create";
 export { composeSubagentNotice, waitingItems } from "./notice";
-export { SubagentNotFoundError } from "./supervisor";
+export { SubagentNotFoundError, SubagentUnavailableError } from "./supervisor";
+export { DELEGATED_BOT_SUBAGENT_TYPE } from "./delegation";
+export type {
+  DelegatableBot,
+  SubagentHostRequest,
+  SubagentHostResolution,
+} from "./delegation";
 export * from "./factory";

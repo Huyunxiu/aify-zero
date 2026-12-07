@@ -103,3 +103,28 @@ export function resolveServiceDecision(
 export type ApprovalClassResolver = (
   request: ToolCallHookEvent
 ) => ApprovalClass;
+
+/**
+ * How strict each Approval Policy is, from the strictest.
+ *
+ * Only the order matters: a run that takes the stricter of two policies can
+ * never let more pass than either of them allows.
+ */
+const APPROVAL_STRICTNESS: Readonly<Record<ApprovalPolicy, number>> = {
+  readonly: 0,
+  edit: 1,
+  unrestricted: 2,
+};
+
+/**
+ * The stricter of two Approval Policies.
+ *
+ * A Delegated Bot takes this answer, so starting another Bot can never loosen
+ * the approval stance of the session that started it.
+ */
+export function strictestApprovalPolicy(
+  left: ApprovalPolicy,
+  right: ApprovalPolicy
+): ApprovalPolicy {
+  return APPROVAL_STRICTNESS[left] <= APPROVAL_STRICTNESS[right] ? left : right;
+}

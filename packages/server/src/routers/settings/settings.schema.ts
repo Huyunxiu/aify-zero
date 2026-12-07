@@ -1,6 +1,10 @@
 import { mcpServerSchema } from "@workspace/agent/mcp";
 import { MODEL_PROTOCOLS } from "@workspace/shared/model";
 import { hasOneKeySource } from "@workspace/shared/provider-key";
+import {
+  DEFAULT_SHORTCUT_OVERRIDES,
+  shortcutOverridesSchema,
+} from "@workspace/shared/shortcut";
 import z from "zod";
 
 import { providerKeyEnvSchema } from "./provider-key";
@@ -131,6 +135,13 @@ export const userSettingsSchema = z.object({
    * 跑在 UTC 服务器上时宿主时区不是用户的时区，这里给用户一个能写死的地方。
    */
   timeZone: z.string().nullable(),
+  /**
+   * Custom Shortcut bindings.
+   *
+   * Only a difference from the built-in default is stored, so a Shortcut added
+   * later inherits its default without a migration.
+   */
+  shortcuts: shortcutOverridesSchema,
 });
 
 export type UserSettings = z.infer<typeof userSettingsSchema>;
@@ -151,6 +162,7 @@ export const USER_SETTINGS_DEFAULTS: UserSettings = {
     maxSummaryTokens: 8192,
   },
   timeZone: null,
+  shortcuts: DEFAULT_SHORTCUT_OVERRIDES,
 };
 
 /**

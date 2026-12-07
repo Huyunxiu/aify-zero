@@ -66,6 +66,18 @@ vp run e2e
 vp exec playwright test --config e2e/playwright.config.ts e2e/outbox.e2e.ts
 ```
 
+### 临时探针
+
+一次性的脚本可以直接 import `e2e/harness.ts` 起现场，不必写成 spec 文件。写法要用
+`async function main()` 加 `void main()`：`vp exec tsx` 编译成 CommonJS，不接受顶层
+`await`。
+
+```bash
+PLAYWRIGHT_BROWSERS_PATH=$PWD/.e2e/browsers \
+LD_LIBRARY_PATH=$PWD/.e2e/sysroot/usr/lib/x86_64-linux-gnu \
+vp exec tsx /tmp/probe.ts
+```
+
 ### 浏览器装在别处
 
 `PLAYWRIGHT_BROWSERS_PATH` 指到那份安装。Linux 上再把 `LD_LIBRARY_PATH` 指到解包
@@ -267,8 +279,7 @@ E2E_KEEP_ARTIFACTS=1 vp run e2e
 
 ## 加一条用例
 
-现在有十条：审批策略、主流程、队列领取、完成通知、定时器、日程、发件箱、隐藏窗口、
-会话删除、会话排序。
+`e2e/` 目录一个用例一个文件；这一页讲接缝，不讲清单。
 要加审批路径
 （`write-file`、MCP 工具）时：
 

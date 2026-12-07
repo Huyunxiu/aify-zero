@@ -1,5 +1,6 @@
 import {
   botCompactionOverrideSchema,
+  botDelegationConfigSchema,
   botEffortSchema,
   botMcpConfigSchema,
   botModelRefSchema,
@@ -27,6 +28,7 @@ export const createBotInputSchema = z.object({
   includeGlobalContext: z.boolean().optional(),
   skills: botSkillsConfigSchema.optional(),
   mcp: botMcpConfigSchema.optional(),
+  delegation: botDelegationConfigSchema.optional(),
   toolGroups: botToolGroupsSchema.optional(),
   sandbox: botSandboxConfigSchema.optional(),
   compaction: botCompactionOverrideSchema.nullable().optional(),
@@ -45,6 +47,7 @@ export const updateBotInputSchema = z.object({
   includeGlobalContext: z.boolean().optional(),
   skills: botSkillsConfigSchema.optional(),
   mcp: botMcpConfigSchema.optional(),
+  delegation: botDelegationConfigSchema.optional(),
   toolGroups: botToolGroupsSchema.optional(),
   sandbox: botSandboxConfigSchema.optional(),
   compaction: botCompactionOverrideSchema.nullable().optional(),

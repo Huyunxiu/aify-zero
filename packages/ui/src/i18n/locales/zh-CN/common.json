@@ -57,6 +57,26 @@
         "reset": "重置"
       }
     },
+    "shortcuts": {
+      "title": "快捷键",
+      "actions": {
+        "newSession": "新建会话",
+        "openSettings": "打开设置"
+      },
+      "record": "录制快捷键",
+      "recording": "请按组合键…",
+      "notSet": "未设置",
+      "clear": "清除快捷键",
+      "reset": "重置",
+      "resetAll": "全部重置",
+      "problem": {
+        "conflict": "{{shortcut}} 已使用这个组合。",
+        "modAndCtrl": "Mod 和 Ctrl 不能同时使用。",
+        "modifierRequired": "请使用 Mod、Alt 或 Ctrl。",
+        "reserved": "这个组合已被保留。",
+        "unsupportedKey": "这个键不能使用。"
+      }
+    },
     "provider": {
       "title": "供应商",
       "addProvider": "添加供应商",
@@ -552,6 +572,7 @@
       "general": "通用",
       "model": "模型与提示词",
       "skills": "Skills",
+      "delegation": "委派",
       "mcp": "MCP 服务器",
       "runtime": "工具与运行环境"
     },
@@ -608,6 +629,15 @@
         "all": "全部继承",
         "selected": "按需勾选"
       }
+    },
+    "delegation": {
+      "title": "可委派的 Bot",
+      "modes": {
+        "none": "无",
+        "all": "全部",
+        "selected": "指定"
+      },
+      "noBots": "没有其他 Bot。"
     },
     "mcp": {
       "globalTitle": "全局 MCP 服务器",

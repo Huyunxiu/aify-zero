@@ -22,12 +22,12 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "../../components/popover";
-import { useSubagentAddress } from "../../hooks/use-subagent-address";
 import {
   backgroundActivityCounts,
   isActiveJobStatus,
   listActiveActivities,
 } from "../../lib/background-activity";
+import { BotAvatar } from "../bot-avatar";
 import { SessionStatus } from "../session-status";
 import {
   DueText,
@@ -64,7 +64,7 @@ const ROW_BUTTON_CLASS =
 
 export function ActivityDock() {
   const { t } = useTranslation();
-  const { activities, controls, openJobOutput, openPanel } =
+  const { activities, controls, openJobOutput, openPanel, selectSubagent } =
     useBackgroundActivity();
   const [subagentsOpen, setSubagentsOpen] = React.useState(false);
   const counts =
@@ -126,6 +126,7 @@ export function ActivityDock() {
                     item={item}
                     key={item.sessionId}
                     onOpened={() => setSubagentsOpen(false)}
+                    onSelect={selectSubagent}
                   />
                 ))}
               </ul>
@@ -234,17 +235,19 @@ export function ActivityDock() {
   );
 }
 
-function SubagentRow({
+export function SubagentRow({
   controls,
   item,
   onOpened,
+  onSelect,
 }: {
   readonly controls: BackgroundActivityControls;
   readonly item: BackgroundSubagentItem;
   readonly onOpened: () => void;
+  /** Names the subagent in the address, so the panel draws its view. */
+  readonly onSelect: (subagentSessionId: string) => void;
 }) {
   const { t } = useTranslation();
-  const { select } = useSubagentAddress();
 
   return (
     <li className={ROW_CLASS}>
@@ -252,15 +255,27 @@ function SubagentRow({
         className={ROW_BUTTON_CLASS}
         onClick={() => {
           onOpened();
-          select(item.sessionId);
+          onSelect(item.sessionId);
         }}
         type="button"
       >
         <SessionStatus status={item.status} />
         <span className="shrink-0 text-sm">{item.name}</span>
-        <span className="shrink-0 text-muted-foreground/70 text-xs">
-          {item.subagentType}
-        </span>
+        {item.delegateBot ? (
+          <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground/70 text-xs">
+            <BotAvatar
+              avatarPath={item.delegateBot.avatarPath}
+              botId={item.delegateBot.id}
+              name={item.delegateBot.name}
+              size="xs"
+            />
+            {item.delegateBot.name}
+          </span>
+        ) : (
+          <span className="shrink-0 text-muted-foreground/70 text-xs">
+            {item.subagentType}
+          </span>
+        )}
         <span className="min-w-0 flex-1 truncate text-muted-foreground text-xs">
           {item.description}
         </span>

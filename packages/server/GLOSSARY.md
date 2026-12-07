@@ -21,11 +21,24 @@ The private directory of one Bot under the data root (`~/.aify-zero/bots/<botId>
 file-based resources of that Bot.
 _Avoid_: 系统目录, 配置目录, 操作系统目录
 
+**Bot Delegation (Bot 委派)**:
+The policy of one Bot that names which other custom Bots its sessions may start as Delegated Bots:
+`none`, `all`, or `selected` Bot ids. It defaults to `none`, it never names the Bot itself, and the
+Assistant reads the allowed Bots in its Subagent catalog.
+_Avoid_: Bot 授权、跨 Bot 权限、子代理白名单
+
 **Bot Workspace (Bot 工作目录)**:
 The persistent cross-session working directory of one Bot, located by default at
 `<botHome>/workspace`. It is the default `cwd` when no project is attached, and an extra read/write
 root when a project is attached.
 _Avoid_: 项目目录, 会话目录, 临时目录
+
+**Subagent Host (子代理宿主)**:
+The server resolver that gathers one Delegated Bot run's host facts: the target Bot's directories,
+model and effort, skills, MCP servers, tool groups, and environment, plus the second sandbox
+acquired for the child session. It clamps that run's Approval Policy and sandbox adapter to the
+parent's floors. The word names this one resolver, not the runner's session host.
+_Avoid_: 子代理运行器、子代理工厂、委派服务
 
 **MCP Host (MCP 宿主)**:
 The server module that owns the MCP Servers of the global scope and of every Bot: stored

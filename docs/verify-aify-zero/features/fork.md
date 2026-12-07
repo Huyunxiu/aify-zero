@@ -84,9 +84,10 @@ The automated checks:
   `getByRole("button", { name: "Fork", exact: true })` finds the control. A loose `/fork/iu`
   matches the sidebar row of a fork too, because the title starts with `Fork:`.
 
-## Two rules with no live drive
+## Two rules that need a careful scene
 
-Two rules have server code and unit tests and no scene that drives them. This is why.
+Two rules have server code and unit tests. One needs a script that can hold the turn open; the
+other needs a press before a report arrives.
 
 - **A fork while the turn waits in `wait_review`.** The rule is live and drivable: it is the
   same `TURN_NOT_FORKABLE` check that a streaming answer meets. The trigger is what a scene
@@ -96,10 +97,11 @@ Two rules have server code and unit tests and no scene that drives them. This is
   the person. The repository has one questionnaire script, inline in `e2e/composer.e2e.ts`;
   its question comes before any answer text, so no scene draws a pressable control there.
 - **A fork that cuts a subagent report.** `cutsPendingWork` reads the start and the report of
-  a unit as one predicate, and it does not read the kind of unit. A background job reports
-  seconds after it starts, so a pass can press the icon in that window; the job branch proves
-  the predicate for both. A subagent reports about 1.5 s after it starts, and that window is
-  too narrow to press.
+  a unit as one predicate, and it does not read the kind of unit. Two scripts reach it. The
+  `subagent-stop` script holds the child's first chunk for 25 s while the parent answer
+  settles at once, so a pass can press the icon in that window and meets
+  `FORK_WOULD_CUT_PENDING_WORK`. The `job-notice` script meets the same refusal through a
+  background job, whose report also arrives after the press.
 
 ## Gotchas
 
@@ -116,5 +118,5 @@ Two rules have server code and unit tests and no scene that drives them. This is
 - A press that comes before a unit's report stays refused after the report arrives. The press
   cuts the branch at the answer, and the notice comes after it. Fork the answer that follows
   the notice.
-- The job branch is the only live proof of the cut rule. Do not read the subagent gap as a
-  pass.
+- Both branches can be driven: `job-notice` for a background job, `subagent-stop` for a
+  subagent. Neither has an automated case yet.

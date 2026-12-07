@@ -15,6 +15,9 @@ export const JOB_NOTICE_STATUS_PREFIX = "[status: ";
 /** The prefix of the settlement line that a subagent notice carries. */
 export const SUBAGENT_NOTICE_SETTLED_PREFIX = "settled: ";
 
+/** The prefix of the role that a Delegated Bot answers under. */
+export const DELEGATED_BOT_ROLE_PREFIX = "delegated Bot ";
+
 /** A job notice opens with one of these words. A subagent report cannot. */
 const JOB_NOTICE_HEAD_PATTERN = /^(?:background job|job) /u;
 /** A timer or schedule notice opens with one of these words. */
@@ -42,10 +45,10 @@ export const readJobNoticeCommand = (head: string): string | undefined =>
 /** The head of a subagent notice, before its report. */
 export const subagentNoticeHead = (input: {
   readonly name: string;
+  readonly role: string;
   readonly status: string;
-  readonly subagentType: string;
 }): string =>
-  `subagent ${input.name} (${input.subagentType}) ${SUBAGENT_NOTICE_SETTLED_PREFIX}${input.status}`;
+  `subagent ${input.name} (${input.role}) ${SUBAGENT_NOTICE_SETTLED_PREFIX}${input.status}`;
 
 /** Reads the report after the blank line of a subagent notice. */
 export const readSubagentNoticeReport = (text: string): string | undefined => {
@@ -59,6 +62,10 @@ export const readSubagentNoticeReport = (text: string): string | undefined => {
 
   return report.length > 0 ? report : undefined;
 };
+
+/** Reads the role that names a subagent notice, before its report. */
+export const readSubagentNoticeRole = (head: string): string | undefined =>
+  /^subagent .*? \((.*)\) settled: /u.exec(head)?.[1];
 
 /** Tells whether a notice text came from a job. */
 export const isJobNoticeText = (text: string): boolean =>

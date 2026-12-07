@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import type { AgentContext } from "../agent-context";
 import type { Subagents, SubagentSummary } from "../extensions/capabilities";
+import { describeSubagentRole } from "../subagent/delegation";
 import type { ToolOutput } from "./types";
 
 export type ListAgentsToolRuntime = {
@@ -24,8 +25,9 @@ const describeAgent = (agent: SubagentSummary): string => {
     agent.runningMs === undefined
       ? ""
       : ` for ${String(Math.max(1, Math.round(agent.runningMs / 60_000)))}m`;
-
-  return `- ${agent.name} (${agent.subagentType}) ${agent.status}${age}`;
+  // A Delegated Bot is named as one, so the parent can tell which specialist
+  // answered without opening a transcript.
+  return `- ${agent.name} (${describeSubagentRole(agent)}) ${agent.status}${age}`;
 };
 
 /**

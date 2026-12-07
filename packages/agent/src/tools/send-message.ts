@@ -4,7 +4,10 @@ import { z } from "zod";
 
 import type { AgentContext } from "../agent-context";
 import type { Subagents } from "../extensions/capabilities";
-import { SubagentNotFoundError } from "../subagent/factory";
+import {
+  SubagentNotFoundError,
+  SubagentUnavailableError,
+} from "../subagent/factory";
 import type { ToolOutput } from "./types";
 
 export type SendMessageToolRuntime = {
@@ -70,7 +73,10 @@ It reaches only the subagents this session started, by the name create-subagent 
           metadata: { name, handoff },
         };
       } catch (error) {
-        if (error instanceof SubagentNotFoundError) {
+        if (
+          error instanceof SubagentNotFoundError ||
+          error instanceof SubagentUnavailableError
+        ) {
           return {
             output: error.message,
             code: "error",

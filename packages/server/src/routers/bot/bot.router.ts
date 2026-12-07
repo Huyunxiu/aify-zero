@@ -25,6 +25,14 @@ export function createBotRouter(runtime: ServerRuntime) {
       bot: await botService.getBot(input.botId),
     }));
 
+  const delegationCandidates = publicProcedure
+    .route({ method: "GET", path: "/bots/{botId}/delegation/candidates" })
+    .errors({ BOT_NOT_FOUND: ErrorMap.BOT_NOT_FOUND })
+    .input(botIdInputSchema)
+    .handler(async ({ input }) => ({
+      bots: await botService.listDelegationCandidates(input.botId),
+    }));
+
   const create = publicProcedure
     .route({ method: "POST", path: "/bots" })
     .errors({
@@ -84,6 +92,7 @@ export function createBotRouter(runtime: ServerRuntime) {
   return {
     list,
     get,
+    delegationCandidates,
     create,
     update,
     delete: remove,

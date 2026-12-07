@@ -28,7 +28,7 @@ vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario edit-then-answer
 - 一个假供应商进程，剧本由 `--scenario` 选；
 - 真正的 API 进程，端口随机空闲；
 - Vite dev server，端口随机空闲；
-- 一条已写入的供应商 `Fake`，模型 `fake-fast`。
+- 一条已写入的供应商 `Fake`，模型是剧本声明的那几个（剧本不声明就是 `fake-fast`）。
 
 等这一行。它就是就绪信号：
 
@@ -59,21 +59,22 @@ vp exec tsx docs/verify-aify-zero/scripts/scene.ts link
 API 启动时打印的 `[auth] sign in:` 是同一个形状，但现场在播种时会把它花掉。那行只用来
 看服务端打印的格式；入口是 `login`。独立启动的服务器打印同样的行，没有人先花掉它。
 
-现场会清掉 `AIFY_DATA_DIR`、覆盖 `HOME`，所以它读写不到真正的 `~/.aify-zero` 数据。别把
-那个变量导回去指真数据。
+现场给它启动的进程设好 `AIFY_DATA_DIR` 和 `HOME`，所以它读写不到真正的 `~/.aify-zero` 数据。
+在 shell 里导出这个变量改变不了这一点：现场会覆盖它，一趟验收要用的值在 `current.json` 里。
 
 ### 剧本
 
 一个现场从头到尾只用一个剧本。按特性挑：
 
-| 剧本               | 假模型做什么                                      | 需要它的特性 |
-| ------------------ | ------------------------------------------------- | ------------ |
-| `edit-then-answer` | 改 `notes.md`，然后回答                           | 审批、设置   |
-| `session-delete`   | 把前两个会话命名成 `Session one` 和 `Session two` | 会话生命周期 |
-| `slow-answer`      | 第一块内容等 3 秒                                 | 输入框与队列 |
-| `subagent`         | 起一个委派，1.5 秒后回报                          | 子代理视图   |
-| `job-notice`       | 后台跑 `sleep 5; echo done`                       | 后台任务     |
-| `timer`            | 排一个 60 秒后的跟进                              | 定时器       |
+| 剧本                    | 假模型做什么                                      | 需要它的特性 |
+| ----------------------- | ------------------------------------------------- | ------------ |
+| `edit-then-answer`      | 改 `notes.md`，然后回答                           | 审批、设置   |
+| `session-delete`        | 把前两个会话命名成 `Session one` 和 `Session two` | 会话生命周期 |
+| `slow-answer`           | 第一块内容等 3 秒                                 | 输入框与队列 |
+| `subagent`              | 起一个委派，1.5 秒后回报                          | 子代理视图   |
+| `subagent-continuation` | 委派之后，在第二轮里读一条排队的话                | 子代理续跑   |
+| `job-notice`            | 后台跑 `sleep 5; echo done`                       | 后台任务     |
+| `timer`                 | 排一个 60 秒后的跟进                              | 定时器       |
 
 剧本在 `packages/agent/scenarios/`。`--scenario` 填那里的文件名，不带 `.json`。若取值是绝对路径、含 `/`
 或以 `.json` 结尾，则按当前目录解析成路径读取，因此一次性脚本可以放在 `/tmp`。
@@ -123,7 +124,7 @@ vp exec tsx docs/verify-aify-zero/scripts/drive.ts --feature session-lifecycle
 | 位置         | 选择器                                                                          |
 | ------------ | ------------------------------------------------------------------------------- |
 | 输入框       | `getByRole("textbox", { name: "What would you like to know?" })`                |
-| 发送         | `getByRole("button", { name: "Send" })`                                         |
+| 发送         | `getByRole("button", { name: "Send", exact: true })`；队列模式会改名            |
 | 停止         | `getByRole("button", { name: "Stop", exact: true })`（旁边还有 `Stop options`） |
 | 新建会话     | `getByText("New Session", { exact: true })`                                     |
 | 会话行       | `getByRole("button", { name: /<标题>/ })`                                       |
@@ -133,6 +134,7 @@ vp exec tsx docs/verify-aify-zero/scripts/drive.ts --feature session-lifecycle
 | 步骤链标题   | `getByRole("button", { name: /^Worked for / })`；只有跑过步骤的回合才有         |
 | 浮出的子代理 | `[data-slot="surfaced-subagent"]`                                               |
 | 审批档位     | `getByRole("button", { name: "Edit", exact: true })`                            |
+| 模型选择器   | `getByRole("combobox").filter({ hasText: "<模型 id>" })`；它自己没有名字        |
 
 ## 取证
 
@@ -149,6 +151,8 @@ API 拒绝那个已删的 id。两样都写进提出改动的那个单子。
 什么也证明不了。
 
 现场日志留在 `.e2e/runs/<时间戳>/logs/api.log` 和 `web.log`。现场失败时会自动保留。
+现场的数据目录是 `.e2e/runs/<时间戳>/data`；步骤记下的摘要背后的请求体就在里面
+`sessions/<id>/requests/<sha256>`。
 
 ## 收尾
 

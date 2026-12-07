@@ -18,6 +18,8 @@
 - **packages/ui ↔ packages/server**：服务端计算改动与基线，用的是同一套词；词表只写在
   `packages/ui/GLOSSARY.md`，服务端不另立说法。
   （注意：这里的「基线」指改动对比的基线，和 `packages/db` 里数据库的「基线」不是一回事。）
+- **packages/ui ↔ packages/server**：「快捷键」只在 `packages/ui/GLOSSARY.md` 里定义；
+  服务端只在用户设置里保存读者改过的绑定，不另起一个词称呼组合键。
 - **packages/agent → packages/ui**：会话记录、工具和 MCP 工具的名字出现在会话面板里，面板
   用同一套说法显示它们，不另起词。「审批策略」按 `packages/agent/GLOSSARY.md` 的说法用，
   界面不另立「权限模式」。

@@ -2,9 +2,11 @@ import { describe, expect, test } from "vitest";
 
 import type { Subagents } from "../src/extensions/capabilities.js";
 import { SUBAGENT_DEFINITIONS } from "../src/subagent/definitions.js";
+import type { DelegatableBot } from "../src/subagent/delegation.js";
 import {
   SubagentLimitReachedError,
   SubagentNotFoundError,
+  SubagentUnavailableError,
 } from "../src/subagent/factory.js";
 import { createCreateSubagentTool } from "../src/tools/create-subagent.js";
 import { createListAgentsTool } from "../src/tools/list-agents.js";
@@ -23,8 +25,15 @@ const capability = (overrides: Partial<Subagents> = {}): Subagents => ({
   ...overrides,
 });
 
-const createTool = (subagents: Subagents) =>
-  createCreateSubagentTool({ subagents, definitions: SUBAGENT_DEFINITIONS });
+const createTool = (
+  subagents: Subagents,
+  delegatableBots: readonly DelegatableBot[] = []
+) =>
+  createCreateSubagentTool({
+    subagents,
+    definitions: SUBAGENT_DEFINITIONS,
+    delegatableBots,
+  });
 
 /** What every one of these tools answers with. */
 type Answer = {
@@ -71,6 +80,41 @@ describe("create-subagent", () => {
       output: "started subagent AGENT-1 (explore)",
       code: "ok",
       metadata: { status: "running", name: "AGENT-1", sessionId: "child-1" },
+    });
+  });
+
+  test("names the Bot that ran when the call starts a Delegated Bot", async () => {
+    const reviewer = {
+      id: "bot-reviewer",
+      name: "Reviewer",
+      description: "Reviews a diff",
+    };
+    const tool = createTool(
+      capability({
+        create: () =>
+          Promise.resolve({
+            name: "AGENT-1",
+            sessionId: "child-1",
+            delegateBot: {
+              id: reviewer.id,
+              name: reviewer.name,
+              avatarPath: null,
+            },
+          }),
+      }),
+      [reviewer]
+    );
+    const result = await runTool(tool, {
+      bot_id: reviewer.id,
+      description: "Review the change",
+      prompt: "Review it.",
+    });
+
+    expect(result.output).toBe(
+      "started subagent AGENT-1 (delegated Bot Reviewer)"
+    );
+    expect(result.metadata).toMatchObject({
+      delegateBot: { id: reviewer.id, name: reviewer.name },
     });
   });
 
@@ -152,6 +196,44 @@ describe("list-agents", () => {
       ].join("\n")
     );
   });
+
+  test("names a Delegated Bot as one", async () => {
+    const result = await runTool(
+      createListAgentsTool({
+        subagents: capability({
+          list: () =>
+            Promise.resolve({
+              running: 1,
+              limit: 8,
+              subagents: [
+                {
+                  name: "AGENT-1",
+                  sessionId: "child-1",
+                  kind: "subagent",
+                  subagentType: "bot",
+                  delegateBot: {
+                    id: "bot-reviewer",
+                    name: "Reviewer",
+                    avatarPath: null,
+                  },
+                  status: "running",
+                  runningMs: 12 * 60_000,
+                },
+              ],
+            }),
+        }),
+      }),
+      {}
+    );
+
+    expect(result.output).toBe(
+      [
+        "1 of 8 running.",
+        "",
+        "- AGENT-1 (delegated Bot Reviewer) running for 12m",
+      ].join("\n")
+    );
+  });
 });
 
 describe("send-message", () => {
@@ -218,6 +300,21 @@ describe("send-message", () => {
 
     expect(result.code).toBe("error");
     expect(result.output).toBe('No subagent named "AGENT-9".');
+  });
+
+  test("says when the Bot that ran it is gone, instead of throwing", async () => {
+    const unavailable = new SubagentUnavailableError("bot-reviewer");
+    const result = await runTool(
+      createSendMessageTool({
+        subagents: capability({
+          handoff: () => Promise.reject(unavailable),
+        }),
+      }),
+      { name: "AGENT-1", text: "One more thing." }
+    );
+
+    expect(result.code).toBe("error");
+    expect(result.output).toBe(unavailable.message);
   });
 });
 

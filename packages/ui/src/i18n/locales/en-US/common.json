@@ -57,6 +57,26 @@
         "reset": "Reset"
       }
     },
+    "shortcuts": {
+      "title": "Shortcuts",
+      "actions": {
+        "newSession": "New Session",
+        "openSettings": "Open Settings"
+      },
+      "record": "Record Shortcut",
+      "recording": "Press keys…",
+      "notSet": "Not set",
+      "clear": "Clear Shortcut",
+      "reset": "Reset",
+      "resetAll": "Reset all",
+      "problem": {
+        "conflict": "This key combination is used by {{shortcut}}.",
+        "modAndCtrl": "Mod and Ctrl cannot be used together.",
+        "modifierRequired": "Use Mod, Alt, or Ctrl.",
+        "reserved": "This key combination is reserved.",
+        "unsupportedKey": "This key cannot be used."
+      }
+    },
     "provider": {
       "title": "Providers",
       "addProvider": "Add provider",
@@ -552,6 +572,7 @@
       "general": "General",
       "model": "Model & Prompt",
       "skills": "Skills",
+      "delegation": "Delegation",
       "mcp": "MCP servers",
       "runtime": "Tools & Runtime"
     },
@@ -608,6 +629,15 @@
         "all": "All",
         "selected": "Selected"
       }
+    },
+    "delegation": {
+      "title": "Delegatable Bots",
+      "modes": {
+        "none": "None",
+        "all": "All",
+        "selected": "Selected"
+      },
+      "noBots": "No other Bots."
     },
     "mcp": {
       "globalTitle": "Global MCP servers",

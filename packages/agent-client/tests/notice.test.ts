@@ -8,6 +8,7 @@ import {
   readJobNoticeCommand,
   readNoticeStatus,
   readSubagentNoticeReport,
+  readSubagentNoticeRole,
   subagentNoticeHead,
 } from "../src/notice";
 
@@ -39,19 +40,29 @@ describe("the notice text format", () => {
   test("builds and reads a subagent head and report", () => {
     const text = `${subagentNoticeHead({
       name: "AGENT-1",
+      role: "explore",
       status: "done",
-      subagentType: "explore",
     })}\n\nThe router is ready.`;
 
     expect(readNoticeStatus(text)).toBe("done");
     expect(readSubagentNoticeReport(text)).toBe("The router is ready.");
   });
 
+  test("reads the role that names a subagent notice", () => {
+    const head = subagentNoticeHead({
+      name: "AGENT-1",
+      role: "delegated Bot Reviewer",
+      status: "done",
+    });
+
+    expect(readSubagentNoticeRole(head)).toBe("delegated Bot Reviewer");
+  });
+
   test("does not read a status word from a report", () => {
     const text = `${subagentNoticeHead({
       name: "AGENT-1",
+      role: "explore",
       status: "done",
-      subagentType: "explore",
     })}\n\n[status: failed] settled: failed`;
 
     expect(readNoticeStatus(text)).toBe("done");

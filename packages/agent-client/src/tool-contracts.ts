@@ -274,7 +274,10 @@ export type TaskToolMetadata = {
 export type TaskToolOutput = ToolOutput<string, TaskToolMetadata>;
 
 export type CreateSubagentToolInput = {
-  subagent_type: string;
+  /** A built-in Subagent type. Mutually exclusive with `bot_id`. */
+  subagent_type?: string;
+  /** A custom Bot to run as a Delegated Bot. Mutually exclusive with `subagent_type`. */
+  bot_id?: string;
   description: string;
   prompt: string;
 };
@@ -283,6 +286,8 @@ export type CreateSubagentToolMetadata = {
   /** The name the parent session reaches this subagent by. */
   name?: string;
   sessionId?: string;
+  /** The custom Bot that ran it, when the call named one. */
+  delegateBot?: { id: string; name: string; avatarPath: string | null };
 };
 export type CreateSubagentToolOutput = ToolOutput<
   string,
@@ -296,6 +301,8 @@ export type ListedAgent = {
   subagentType: string;
   status: string;
   runningMs?: number;
+  /** The custom Bot that ran it, when it ran as a Delegated Bot. */
+  delegateBot?: { id: string; name: string };
 };
 export type ListAgentsToolMetadata = {
   running: number;

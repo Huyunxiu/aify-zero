@@ -26,6 +26,9 @@ and the other contexts use the same word.
   words. The vocabulary is only in `packages/ui/GLOSSARY.md`, and the server does not make
   its own word. (Note: "baseline" here means the baseline of a change comparison. It is not
   the database "baseline" in `packages/db`.)
+- **packages/ui ↔ packages/server**: `Shortcut` is defined in `packages/ui/GLOSSARY.md`.
+  The server keeps only the overrides that the Operator saved, inside user settings. It
+  does not make a second word for a key combination.
 - **packages/agent → packages/ui**: the names of the transcript, the tools, and the MCP tools
   appear in the session panel. The panel shows them with the same words and does not make a
   new word. "Approval Policy" follows `packages/agent/GLOSSARY.md`, and the interface does

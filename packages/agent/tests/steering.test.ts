@@ -63,6 +63,7 @@ const sessionRow: SessionRecord = {
   title: "Test session",
   metadata: {},
   botId: "default",
+  delegateBotId: null,
   projectId: null,
   kind: "main",
   activeHeadId: null,

@@ -6,9 +6,16 @@ import {
   PlugIcon,
   ShieldCheckIcon,
   SparklesIcon,
+  UsersIcon,
 } from "lucide-react";
 
-export type BotSectionKey = "general" | "model" | "skills" | "mcp" | "runtime";
+export type BotSectionKey =
+  | "general"
+  | "model"
+  | "skills"
+  | "delegation"
+  | "mcp"
+  | "runtime";
 
 /** The address of a Bot section. The Bot id fills the `$botId` segment. */
 export type BotSectionPath = `/bots/$botId/settings/${BotSectionKey}`;
@@ -44,6 +51,12 @@ export const BOT_SECTIONS: readonly BotSection[] = [
     icon: SparklesIcon,
     titleKey: "bots.sections.skills",
     to: "/bots/$botId/settings/skills",
+  },
+  {
+    key: "delegation",
+    icon: UsersIcon,
+    titleKey: "bots.sections.delegation",
+    to: "/bots/$botId/settings/delegation",
   },
   {
     key: "mcp",

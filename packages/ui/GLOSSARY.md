@@ -35,6 +35,12 @@ A change whose path changed and whose content did not. The review view draws the
 content as an addition on its left side.
 _Avoid_: Empty change, path-only change
 
+**Bot Identity**:
+The least a face needs: which Bot, its name, and the file name of its image. A record draws it
+beside an answer, and a Delegated Bot's record draws the Delegated Bot's identity instead of its
+owner's.
+_Avoid_: Bot summary, avatar model, bot info
+
 **Icon Key**:
 A name that points to one brand image. A key with the `-color` suffix points to the
 colored image; every other key points to the monochrome image.
@@ -171,6 +177,12 @@ _Avoid_: Message, prompt, input
 One partition of settings on an address. One section is one route, and it opens on its
 own.
 _Avoid_: Settings page, settings tab, tab
+
+**Shortcut**:
+A key combination that triggers one action from anywhere in the interface, also while a
+text editor has the focus. Its modifiers are logical, so one saved binding gives Command on
+macOS and Control on Windows and Linux.
+_Avoid_: Hotkey, keybinding, accelerator
 
 **Ramp**:
 An ordered set of color steps that runs from one end to the other. A step is named by
