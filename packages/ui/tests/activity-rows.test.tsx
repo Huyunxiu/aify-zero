@@ -5,7 +5,7 @@ import { describe, expect, test, vi } from "vitest";
 import { SubagentActivityRow } from "../src/blocks/background-activity/activity-rows";
 import "../src/i18n";
 import { rowControls, subagentItem } from "./support/activity-row";
-import { botIdentity } from "./support/bot-identity";
+import { delegatedBot } from "./support/delegated-bot";
 
 vi.mock(import("../src/hooks/use-subagent-address"), () => ({
   useSubagentAddress: () => ({
@@ -24,7 +24,7 @@ describe("a subagent row", () => {
   test("names the Delegated Bot instead of the built-in type", () => {
     const markup = rowOf(
       subagentItem({
-        delegateBot: botIdentity,
+        delegateBot: delegatedBot,
       })
     );
 

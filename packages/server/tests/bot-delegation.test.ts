@@ -45,17 +45,25 @@ async function waitFor<T>(
   throw new Error(fail());
 }
 
-/** Wait until the fake provider held a request whose body holds `text`. */
+/**
+ * Wait until the fake provider holds a request with `text` in its body, and
+ * return that body.
+ *
+ * `accept` narrows the search to the caller the test means, because a prompt
+ * and a tool call can carry the same words.
+ */
 async function waitForBody(
   provider: FakeProvider,
   text: string,
+  accept: (body: Record<string, unknown>) => boolean = () => true,
   timeoutMs = 10_000
 ): Promise<Record<string, unknown>> {
   const request = await waitFor(
     () =>
-      provider.requests.find((candidate) =>
-        JSON.stringify(candidate.body ?? {}).includes(text)
-      ),
+      provider.requests.find((candidate) => {
+        const body = (candidate.body ?? {}) as Record<string, unknown>;
+        return JSON.stringify(body).includes(text) && accept(body);
+      }),
     () =>
       `the provider never received a request with "${text}"; saw: ${provider.requests
         .map((candidate) => JSON.stringify(candidate.body ?? {}).slice(0, 120))
@@ -72,20 +80,27 @@ async function waitForChildRequest(
   text: string,
   timeoutMs = 10_000
 ): Promise<Record<string, unknown>> {
-  const request = await waitFor(
-    () =>
-      provider.requests.find((candidate) => {
-        const body = (candidate.body ?? {}) as Record<string, unknown>;
-        return (
-          JSON.stringify(body).includes(text) &&
-          systemPrompt(body).includes(TARGET_RULES)
-        );
-      }),
-    () => `the child never got "${text}"`,
+  return await waitForBody(
+    provider,
+    text,
+    (body) => systemPrompt(body).includes(TARGET_RULES),
     timeoutMs
   );
+}
 
-  return request.body as Record<string, unknown>;
+/** The text of the user messages one chat completion request carried. */
+function userText(body: Record<string, unknown>): string {
+  const { messages } = body;
+  if (!Array.isArray(messages)) {
+    return "";
+  }
+  return messages
+    .filter((message) => (message as { role?: string }).role === "user")
+    .map((message) => {
+      const { content } = message as { content?: unknown };
+      return typeof content === "string" ? content : JSON.stringify(content);
+    })
+    .join("\n");
 }
 
 /** The names of the tools one chat completion request declared. */
@@ -361,7 +376,6 @@ describe("a Delegated Bot that reports a question", () => {
   const CHILD_QUESTION = "Which section do you mean?";
   const FOLLOW_UP = "Sections 1 to 3.";
   let twoWayProvider: FakeProvider;
-  let targetBotName: string;
 
   beforeAll(async () => {
     server = await createTestServer("aify-bot-delegation-two-way-");
@@ -383,8 +397,6 @@ describe("a Delegated Bot that reports a question", () => {
       botId: parent.id,
       delegation: { mode: "selected", botIds: [target.id] },
     });
-
-    targetBotName = target.name;
 
     twoWayProvider = await useProvider({
       name: "delegated-two-way",
@@ -441,13 +453,11 @@ describe("a Delegated Bot that reports a question", () => {
   });
 
   test("the notice carries the question the child reported", async () => {
-    const wake = JSON.stringify(
-      await waitForBody(twoWayProvider, "settled: done")
-    );
+    const notice = userText(await waitForBody(twoWayProvider, "settled: done"));
 
-    expect(wake).toContain("AGENT-1");
-    expect(wake).toContain(targetBotName);
-    expect(wake).toContain(CHILD_QUESTION);
+    expect(notice).toContain("AGENT-1");
+    expect(notice).toContain("delegated Bot Specialist");
+    expect(notice).toContain(CHILD_QUESTION);
   });
 
   test("the parent's reply resumes the same child with its history", async () => {
@@ -476,6 +486,7 @@ describe("a Delegated Bot whose Bot was deleted", () => {
   const PARENT_SESSION = "s-deleted-bot-parent";
   const CHILD_ID = "s-deleted-bot-child";
   let deletedProvider: FakeProvider;
+  let deletedBotId: string;
 
   beforeAll(async () => {
     server = await createTestServer("aify-bot-delegation-refusal-");
@@ -504,6 +515,8 @@ describe("a Delegated Bot whose Bot was deleted", () => {
       botId: parent.id,
       delegateBotId: target.id,
       kind: "subagent",
+      projectId: null,
+      approvalPolicy: "edit",
       parentSessionId: PARENT_SESSION,
       parentToolCallId: "call-1",
       subagentName: "AGENT-1",
@@ -518,7 +531,8 @@ describe("a Delegated Bot whose Bot was deleted", () => {
       },
       { head: true }
     );
-    await client.bot.delete({ botId: target.id });
+    deletedBotId = target.id;
+    await client.bot.delete({ botId: deletedBotId });
 
     deletedProvider = await useProvider({
       name: "delegated-target-deleted",
@@ -552,11 +566,13 @@ describe("a Delegated Bot whose Bot was deleted", () => {
   });
 
   test("a later message says it is not available instead of waking the child", async () => {
-    await waitForBody(deletedProvider, "is not available to this session");
+    const refused = JSON.stringify(
+      await waitForBody(deletedProvider, "is not available to this session")
+    );
     const child = await store.getSessionById(CHILD_ID);
-
     const turns = await store.getBranchTurns(CHILD_ID);
 
+    expect(refused).toContain(deletedBotId);
     expect(child?.deletedAt).toBeNull();
     expect(child?.activeStreamId).toBeNull();
     expect(turns).toHaveLength(1);

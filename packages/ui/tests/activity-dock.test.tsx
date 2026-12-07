@@ -5,7 +5,7 @@ import { describe, expect, test, vi } from "vitest";
 import { SubagentRow } from "../src/blocks/background-activity/activity-dock";
 import "../src/i18n";
 import { rowControls, subagentItem } from "./support/activity-row";
-import { botIdentity } from "./support/bot-identity";
+import { delegatedBot } from "./support/delegated-bot";
 
 vi.mock(import("../src/hooks/use-subagent-address"), () => ({
   useSubagentAddress: () => ({
@@ -25,7 +25,7 @@ describe("a dock subagent row", () => {
     const markup = rowOf(
       subagentItem({
         status: "running",
-        delegateBot: botIdentity,
+        delegateBot: delegatedBot,
       })
     );
 

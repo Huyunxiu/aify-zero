@@ -4,7 +4,7 @@ import { describe, expect, test, vi } from "vitest";
 import type { SurfacedSubagentCardProps } from "../../src/blocks/steps/create-subagent";
 import { SurfacedSubagentCard } from "../../src/blocks/steps/create-subagent";
 import "../../src/i18n";
-import { botIdentity } from "../support/bot-identity";
+import { delegatedBot } from "../support/delegated-bot";
 
 vi.mock(import("../../src/hooks/use-subagent-address"), () => ({
   useSubagentAddress: () => ({
@@ -31,7 +31,7 @@ const cardOf = (props: CardProps) =>
 
 describe("a surfaced subagent card", () => {
   test("names the Delegated Bot", () => {
-    const markup = cardOf({ delegateBot: botIdentity });
+    const markup = cardOf({ delegateBot: delegatedBot });
 
     expect(markup).toContain(">Reviewer<");
     expect(markup).toContain('aria-label="Reviewer"');

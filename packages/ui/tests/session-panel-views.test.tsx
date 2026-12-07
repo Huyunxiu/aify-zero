@@ -6,7 +6,7 @@ import { describe, expect, test } from "vitest";
 import type { PanelTab } from "../src/blocks/session-panel/tabs";
 import { describeTab } from "../src/blocks/session-panel/views";
 import { i18n } from "../src/i18n";
-import { botIdentity } from "./support/bot-identity";
+import { delegatedBot } from "./support/delegated-bot";
 
 /** A subagent tab; the title is absent when the record cannot name the call. */
 const subagentTab = (
@@ -24,7 +24,7 @@ const subagentTab = (
 });
 
 const delegatedTab = (title?: string): PanelTab =>
-  subagentTab(title, botIdentity);
+  subagentTab(title, delegatedBot);
 
 describe("a subagent tab", () => {
   test("is named after the call that started the subagent", () => {
