@@ -37,12 +37,7 @@ describe("settings Shortcuts", () => {
     directory = await mkdtemp(path.join(tmpdir(), "aify-settings-shortcuts-"));
     db = createDb({ url: `file:${path.join(directory, "test.db")}` });
     await migrateDb(db);
-    host = createMcpHost({
-      db,
-      createConnection: () => {
-        throw new Error("These tests do not open MCP connections.");
-      },
-    });
+    host = createMcpHost({ db });
     settings = createSettingsService({
       dict: createDictRepository(db),
       listBotMcpScopes: () => Promise.resolve([]),
