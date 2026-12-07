@@ -6,12 +6,21 @@
  * `Ctrl+Alt+,`. The macOS side is covered by the shared unit tests.
  */
 import { expect, test } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { startStack } from "./harness";
 import type { Stack } from "./harness";
 
 /** The Composer takes its accessible name from its own placeholder. */
 const COMPOSER_NAME = "What would you like to know?";
+
+/** Open the Shortcuts Settings Section from wherever the app is. */
+async function openShortcuts(page: Page): Promise<Locator> {
+  await page.getByRole("button", { name: "Settings" }).click();
+  const settings = page.locator('[data-slot="dialog-content"]');
+  await settings.getByRole("button", { name: "Shortcuts" }).click();
+  return settings;
+}
 
 test("Shortcuts start a Session, open Settings, and follow the recorded binding", async ({
   page,
@@ -168,12 +177,10 @@ test("A cleared Shortcut frees its keys, a reset that would take them is refused
     await page.goto(stack.loginUrl);
     await expect(page.getByText("No projects", { exact: true })).toBeVisible();
 
-    const settings = page.locator('[data-slot="dialog-content"]');
+    const settings = await openShortcuts(page);
     /** One Shortcut row, named by its action. */
     const row = (action: string) =>
       settings.locator('[data-slot="item"]').filter({ hasText: action });
-    await page.getByRole("button", { name: "Settings" }).click();
-    await settings.getByRole("button", { name: "Shortcuts" }).click();
 
     await row("Open Settings")
       .getByRole("button", { name: "Clear Shortcut", exact: true })
@@ -199,13 +206,12 @@ test("A cleared Shortcut frees its keys, a reset that would take them is refused
     await page.keyboard.press("Control+Alt+,");
     await expect(page).toHaveURL(/\/sessions\/[^/?]+/u);
 
-    await page.getByRole("button", { name: "Settings" }).click();
-    await settings.getByRole("button", { name: "Shortcuts" }).click();
+    await openShortcuts(page);
     await row("Open Settings")
       .getByRole("button", { name: "Reset", exact: true })
       .click();
     await expect(
-      settings.getByText("This key combination is used by New Session.", {
+      settings.getByText("Reset would take the keys of New Session.", {
         exact: true,
       })
     ).toBeVisible();
@@ -221,7 +227,7 @@ test("A cleared Shortcut frees its keys, a reset that would take them is refused
       settings.getByText("Ctrl+Alt+,", { exact: true })
     ).toBeVisible();
     await expect(
-      settings.getByText("This key combination is used by New Session.", {
+      settings.getByText("Reset would take the keys of New Session.", {
         exact: true,
       })
     ).toHaveCount(0);
