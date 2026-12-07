@@ -59,11 +59,11 @@ export function isShortcutAvailable(
 /**
  * The overrides that act in this environment.
  *
- * A saved binding is the reader's explicit choice. It always stays, in a
- * browser and in the desktop shell, because the same user settings reach every
- * device and a binding that a browser keeps can still act on the desktop. Only
- * a built-in default follows the browser-owned rule: in a browser, a default
- * that the browser keeps acts as if the reader cleared it.
+ * A web browser keeps some combinations for itself, and it acts on them before
+ * the page reads the key. Such a binding does not show and does not listen in a
+ * browser, whether it is a built-in default or a saved customization. The
+ * desktop shell owns its window, so every binding acts there. The stored value
+ * is never changed: the same user settings reach both surfaces.
  */
 export function actingShortcutOverrides(
   overrides: ShortcutOverrides,
@@ -73,11 +73,6 @@ export function actingShortcutOverrides(
   const acting: ShortcutOverrides = { ...overrides };
 
   for (const id of SHORTCUT_IDS) {
-    // A stored value is an explicit binding, or an explicit clear. Keep it.
-    if (overrides[id] !== undefined) {
-      continue;
-    }
-
     const binding = resolveShortcut(id, overrides);
     if (binding !== null && !isShortcutAvailable(binding, platform, desktop)) {
       acting[id] = null;

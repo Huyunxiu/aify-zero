@@ -46,19 +46,9 @@ test("Closing Settings keeps focus out of the session", async ({ page }) => {
     await expect(page).toHaveURL(/\/sessions\/[^/?]+/u);
     await expect(composer).toBeFocused();
 
-    // A browser on macOS keeps Mod+comma for its own settings, so the Shortcut
-    // does not act there. A programmatic click opens Settings and keeps the
-    // current focus, which is the state that this case examines.
+    // The default presses Alt and Mod, so the browser gives it to the page.
     const openSettings = async (): Promise<void> => {
-      if (process.platform === "darwin") {
-        await page
-          .getByRole("button", { name: "Settings" })
-          .evaluate((element) => {
-            (element as HTMLElement).click();
-          });
-      } else {
-        await page.keyboard.press(`${MOD}+,`);
-      }
+      await page.keyboard.press(`${MOD}+Alt+,`);
       await expect(page).toHaveURL(/\/settings/u);
     };
     const closeSettings = async (): Promise<void> => {

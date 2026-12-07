@@ -104,8 +104,10 @@ export function ShortcutProvider({
     [settingsQuery.data?.shortcuts]
   );
 
-  // The bindings that this environment can deliver. A saved binding always
-  // stays. Only a built-in default that a browser keeps acts as cleared.
+  // The bindings that this environment can deliver. A browser keeps some
+  // combinations for itself; such a binding shows no keys and adds no listener
+  // there. The desktop shell delivers every binding. The stored value is not
+  // changed.
   const actingOverrides = React.useMemo(
     () => actingShortcutOverrides(overrides, platform, isDesktopShell),
     [overrides, platform]

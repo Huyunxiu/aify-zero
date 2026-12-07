@@ -45,37 +45,59 @@ describe("Acting Shortcut overrides", () => {
     expect(actingShortcutOverrides({}, "other", true)).toStrictEqual({});
   });
 
-  test("a browser treats a browser-owned default as cleared", () => {
+  test("a browser gives the new defaults to the page", () => {
     const mac = actingShortcutOverrides({}, "mac", false);
-    expect(mac["new-session"]).toBeNull();
-    expect(mac["open-settings"]).toBeNull();
+    expect(mac["new-session"]).toBeUndefined();
+    expect(mac["open-settings"]).toBeUndefined();
 
     const other = actingShortcutOverrides({}, "other", false);
-    expect(other["new-session"]).toBeNull();
+    expect(other["new-session"]).toBeUndefined();
     expect(other["open-settings"]).toBeUndefined();
   });
 
-  test("a saved binding stays even when the browser keeps its keys", () => {
+  test("a browser hides a saved binding that it keeps", () => {
     const saved: ShortcutOverrides = {
       "new-session": MOD_T,
     };
 
     expect(
       actingShortcutOverrides(saved, "mac", false)["new-session"]
-    ).toStrictEqual(MOD_T);
+    ).toBeNull();
     expect(
       actingShortcutOverrides(saved, "other", false)["new-session"]
-    ).toStrictEqual(MOD_T);
+    ).toBeNull();
     expect(
       actingShortcutOverrides(saved, "mac", true)["new-session"]
     ).toStrictEqual(MOD_T);
   });
 
-  test("a saved binding of a default combination stays", () => {
-    const saved: ShortcutOverrides = {
-      "new-session": MOD_N,
-      "open-settings": MOD_COMMA,
-    };
+  test("a browser hides a saved Mod+N in both platforms", () => {
+    const saved: ShortcutOverrides = { "new-session": MOD_N };
+
+    expect(
+      actingShortcutOverrides(saved, "mac", false)["new-session"]
+    ).toBeNull();
+    expect(
+      actingShortcutOverrides(saved, "other", false)["new-session"]
+    ).toBeNull();
+    expect(
+      actingShortcutOverrides(saved, "other", true)["new-session"]
+    ).toStrictEqual(MOD_N);
+  });
+
+  test("a browser hides Mod+comma on macOS and keeps it on the other platforms", () => {
+    const saved: ShortcutOverrides = { "open-settings": MOD_COMMA };
+
+    expect(
+      actingShortcutOverrides(saved, "mac", false)["open-settings"]
+    ).toBeNull();
+    expect(
+      actingShortcutOverrides(saved, "other", false)["open-settings"]
+    ).toStrictEqual(MOD_COMMA);
+  });
+
+  test("a browser keeps a saved binding that it does not own", () => {
+    const saved: ShortcutOverrides = { "new-session": ALT_K };
 
     expect(actingShortcutOverrides(saved, "mac", false)).toStrictEqual(saved);
     expect(actingShortcutOverrides(saved, "other", false)).toStrictEqual(saved);

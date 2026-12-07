@@ -157,7 +157,9 @@ describe("settings Shortcuts", () => {
   test("the API refuses a combination that another Shortcut uses", () => {
     expect(() =>
       updateUserSettingsSchema.parse({
-        shortcuts: { "open-settings": { key: "KeyN", modifiers: ["ctrl"] } },
+        shortcuts: {
+          "open-settings": { key: "KeyN", modifiers: ["ctrl", "alt"] },
+        },
       })
     ).toThrow(/is used by another Shortcut/u);
   });
