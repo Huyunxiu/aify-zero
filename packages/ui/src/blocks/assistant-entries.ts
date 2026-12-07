@@ -246,6 +246,15 @@ function fileBasename(filePath: unknown): string | undefined {
   return segments.at(-1);
 }
 
+/** A memory tool's row: its verb and the file it touched. */
+const memoryLabel =
+  (verb: string) =>
+  (part: AgentToolPart<AgentToolSet>): string => {
+    const { input } = part as { input?: { path?: unknown } };
+    const name = fileBasename(input?.path);
+    return name ? `${verb} memory ${name}` : `${verb} memory`;
+  };
+
 const TOOL_PART_LABEL: Record<
   AgentToolPart<AgentToolSet>["type"],
   string | ((part: AgentToolPart<AgentToolSet>) => string)
@@ -289,26 +298,10 @@ const TOOL_PART_LABEL: Record<
   "tool-questionnaire": "Questionnaire",
   "tool-load-skill": "Load skill",
   "tool-memory-list": "Memory list",
-  "tool-memory-read": (part) => {
-    const path = (part as { input?: { path?: unknown } }).input?.path;
-    const name = fileBasename(path);
-    return name ? `Read memory ${name}` : "Read memory";
-  },
-  "tool-memory-write": (part) => {
-    const path = (part as { input?: { path?: unknown } }).input?.path;
-    const name = fileBasename(path);
-    return name ? `Write memory ${name}` : "Write memory";
-  },
-  "tool-memory-edit": (part) => {
-    const path = (part as { input?: { path?: unknown } }).input?.path;
-    const name = fileBasename(path);
-    return name ? `Edit memory ${name}` : "Edit memory";
-  },
-  "tool-memory-delete": (part) => {
-    const path = (part as { input?: { path?: unknown } }).input?.path;
-    const name = fileBasename(path);
-    return name ? `Delete memory ${name}` : "Delete memory";
-  },
+  "tool-memory-read": memoryLabel("Read"),
+  "tool-memory-write": memoryLabel("Write"),
+  "tool-memory-edit": memoryLabel("Edit"),
+  "tool-memory-delete": memoryLabel("Delete"),
   "tool-search-transcripts": (part) => {
     const query = (part as { input?: { query?: unknown } }).input?.query;
     return typeof query === "string" && query.length > 0

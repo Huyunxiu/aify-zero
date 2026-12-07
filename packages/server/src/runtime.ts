@@ -125,6 +125,10 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     mcpManager: mcpHost.manager,
     paths,
     transcripts: store.transcripts,
+    sessionKindOf: async (sessionId) => {
+      const session = await store.getSessionById(sessionId);
+      return session?.kind ?? "side";
+    },
     resolveDelegatableBots: (botId) => resolveDelegatableBots(botRepo, botId),
   });
   const resolveSubagentHost = createSubagentHostResolver({

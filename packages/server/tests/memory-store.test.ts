@@ -74,6 +74,18 @@ describe("the Memory Directory", () => {
       ]);
     });
 
+    test("reads a whole file for the settings page", async () => {
+      const store = createStore();
+      const body = Array.from(
+        { length: 600 },
+        (_, index) => `- line ${index}`
+      ).join("\n");
+      await store.write({ path: "long.md", content: body });
+
+      expect(store.readWhole("long.md").content).toBe(body);
+      expect(store.read({ path: "long.md" }).truncated).toBeTruthy();
+    });
+
     test("lists MEMORY.md first and every note after it", async () => {
       const store = createStore();
       await store.write({ path: "b.md", content: "b" });

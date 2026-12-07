@@ -145,11 +145,13 @@ export function createMemoryConsolidationService(
     };
   };
 
-  const busySessionOf = async (botId: string): Promise<string | null> => {
+  const busySessionIdOf = async (botId: string): Promise<string | null> => {
     const sessions = await deps.store.listSessionsByBotOrDelegateBotId(botId);
 
     for (const session of sessions) {
-      if (session.botId !== botId || session.kind !== "main") {
+      // Any live Session of this Bot blocks the pass: a main run, a Side
+      // Session, or a Delegated Bot run can all use the memory tools.
+      if (session.botId !== botId) {
         continue;
       }
       if (
@@ -294,7 +296,7 @@ export function createMemoryConsolidationService(
   const startPass = async (
     bot: NormalizedBot
   ): Promise<MemoryConsolidationRun> => {
-    if ((await busySessionOf(bot.id)) !== null) {
+    if ((await busySessionIdOf(bot.id)) !== null) {
       starting.delete(bot.id);
       throw new ApiError("MEMORY_CONSOLIDATION_BUSY", {
         data: { botId: bot.id, reason: "session-running" },
@@ -349,7 +351,6 @@ export function createMemoryConsolidationService(
     latest,
     history,
     stop,
-    isRunning: (botId: string) => active.has(botId),
   };
 }
 

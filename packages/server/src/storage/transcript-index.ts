@@ -322,7 +322,7 @@ export class TranscriptIndex {
         at: numberCell(row.at),
         role: textCell(row.role),
         snippet: textCell(row.snippet),
-      })) as TranscriptSearchHit[],
+      })),
     };
   }
 

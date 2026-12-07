@@ -297,6 +297,10 @@ describe("the built-in subagents", () => {
         "glob",
         "grep",
         "load-skill",
+        "memory-list",
+        "memory-read",
+        "search-transcripts",
+        "read-transcript",
       ]);
     }
   });

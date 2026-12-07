@@ -712,13 +712,13 @@
       "consolidateDescription": "回顾最近的会话并修正记忆。",
       "consolidateHint": "整理在会话列表之外运行。Bot 需要空闲，并且已配置模型。",
       "consolidate": "整理记忆",
-      "latestTitle": "最近一次整理",
       "latestSummary": "改动 {{files}} 个文件 · {{tokens}} tokens",
       "status": {
         "running": "进行中",
         "done": "完成",
         "failed": "失败"
-      }
+      },
+      "changedFiles": "改动：{{files}}"
     }
   },
   "backgroundActivity": {

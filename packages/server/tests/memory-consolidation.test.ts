@@ -162,6 +162,28 @@ describe("Memory Consolidation", () => {
       });
     });
 
+    test("refuses to start while a Side Session of the Bot runs", async () => {
+      await server.runtime.store.saveSession({
+        id: "running-side",
+        title: "Side",
+        botId: DEFAULT_BOT_ID,
+        kind: "side",
+      });
+      await server.db
+        .update(session_table)
+        .set({ status: "running" })
+        .where(eq(session_table.id, "running-side"));
+
+      const service = serviceWith({
+        consolidateMemory: () => Promise.resolve(outcome("done")),
+      });
+
+      await expect(service.trigger(DEFAULT_BOT_ID)).rejects.toMatchObject({
+        code: "MEMORY_CONSOLIDATION_BUSY",
+        data: { reason: "session-running" },
+      });
+    });
+
     test("cancel on shutdown records a failure", async () => {
       const service = serviceWith({
         consolidateMemory: async (input) => {

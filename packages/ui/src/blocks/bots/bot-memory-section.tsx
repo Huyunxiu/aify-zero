@@ -1,5 +1,4 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { MemoryFileEntry } from "@workspace/agent-client";
 import { getErrorMessage } from "@workspace/shared/errors";
 import { Badge } from "@workspace/ui/components/badge";
 import { Button } from "@workspace/ui/components/button";
@@ -23,11 +22,6 @@ import {
   SettingSeparator,
 } from "../settings/setting-frame";
 import { useBotSettings } from "./bot-settings-context";
-
-/** The label of one memory file: its path without the directory noise. */
-function fileLabel(file: MemoryFileEntry): string {
-  return file.path;
-}
 
 export function BotMemorySection() {
   const { bot } = useBotSettings();
@@ -193,7 +187,7 @@ export function BotMemorySection() {
                   <SettingItemContent className="min-w-0">
                     <SettingItemTitle>
                       <FileTextIcon className="size-4" />
-                      {fileLabel(file)}
+                      {file.path}
                     </SettingItemTitle>
                   </SettingItemContent>
                   <Button
@@ -350,6 +344,18 @@ export function BotMemorySection() {
                       tokens: run.usage?.totalTokens ?? 0,
                     })}
                   </SettingItemDescription>
+                  {run.summary === null ? null : (
+                    <SettingItemDescription>
+                      {run.summary}
+                    </SettingItemDescription>
+                  )}
+                  {run.changedFiles.length === 0 ? null : (
+                    <SettingItemDescription>
+                      {t("bots.memory.changedFiles", {
+                        files: run.changedFiles.join(", "),
+                      })}
+                    </SettingItemDescription>
+                  )}
                   {run.error === null ? null : (
                     <SettingItemDescription>{run.error}</SettingItemDescription>
                   )}

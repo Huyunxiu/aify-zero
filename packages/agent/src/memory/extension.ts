@@ -14,6 +14,8 @@
  * @module
  */
 
+import { MEMORY_SECTION_ID } from "@workspace/agent-client";
+
 import type { ExtensionAPI, ExtensionOptions } from "../extensions/types";
 import { Extension } from "../extensions/types";
 import { createMemoryReadTools, createMemoryWriteTools } from "./tools";
@@ -30,8 +32,6 @@ export interface MemoryExtensionOptions extends ExtensionOptions {
   readonly recall: TranscriptRecallPort;
   /** `write` on a main session and a consolidation pass; `read` everywhere else. */
   readonly mode: MemoryExtensionMode;
-  /** Where the block runs; defaults to {@link MEMORY_SECTION_PRIORITY}. */
-  readonly sectionPriority?: number;
 }
 
 /**
@@ -102,7 +102,6 @@ export class MemoryExtension extends Extension {
   readonly #memory: MemoryPort;
   readonly #recall: TranscriptRecallPort;
   readonly #mode: MemoryExtensionMode;
-  readonly #sectionPriority: number;
   #index: string | null = null;
 
   constructor(options: MemoryExtensionOptions) {
@@ -110,7 +109,6 @@ export class MemoryExtension extends Extension {
     this.#memory = options.memory;
     this.#recall = options.recall;
     this.#mode = options.mode;
-    this.#sectionPriority = options.sectionPriority ?? MEMORY_SECTION_PRIORITY;
   }
 
   async init(api: ExtensionAPI): Promise<void> {
@@ -132,8 +130,8 @@ export class MemoryExtension extends Extension {
     }
 
     api.instructionsSection({
-      id: `${this.id}:index`,
-      priority: this.#sectionPriority,
+      id: MEMORY_SECTION_ID,
+      priority: MEMORY_SECTION_PRIORITY,
       render: () => renderMemoryBlock({ index: this.#index, mode: this.#mode }),
       renderForSubagent: () =>
         renderMemoryBlock({ index: this.#index, mode: "read" }),

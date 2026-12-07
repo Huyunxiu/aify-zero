@@ -8,78 +8,24 @@
  * @module
  */
 
-/** One file in a Bot's Memory Directory. */
-export type MemoryFileInfo = {
-  /** Relative path inside the Memory Directory, with forward slashes. */
-  path: string;
-  /** Whether the file is the `MEMORY.md` index. */
-  kind: "index" | "note";
-  bytes: number;
-  updatedAt: number;
-};
-
-/** The body of one memory file, bounded by the caller's page. */
-export type MemoryFileView = {
-  path: string;
-  content: string;
-  /** Whether the page cut the body. */
-  truncated: boolean;
-  totalLines: number;
-  bytes: number;
-};
-
-/** The result of writing or editing one memory file. */
-export type MemoryWriteResult = {
-  path: string;
-  created: boolean;
-  bytes: number;
-  lines: number;
-};
-
-/** One search hit over settled transcripts. */
-export type TranscriptSearchHit = {
-  sessionId: string;
-  title: string;
-  /** When the matched turn settled, in milliseconds since the epoch. */
-  at: number;
-  role: string;
-  snippet: string;
-};
-
-/** One page of transcript search hits. */
-export type TranscriptSearchPage = {
-  hits: TranscriptSearchHit[];
-  /** How many hits exist beyond this page. */
-  total: number;
-};
-
-/** One turn of a historical transcript, as a read returns it. */
-export type TranscriptTurnExcerpt = {
-  turnId: string;
-  role: string;
-  at: number;
-  text: string;
-};
-
-/** One page of a historical transcript. */
-export type TranscriptReadPage = {
-  title: string;
-  turns: TranscriptTurnExcerpt[];
-  total: number;
-  /** The offset of the next page; null when this page is the last one. */
-  nextOffset: number | null;
-};
+import type {
+  MemoryFileBody,
+  MemoryFileEntry,
+  MemoryWriteResult,
+  TranscriptSearchHit,
+  TranscriptTurnExcerpt,
+} from "@workspace/agent-client";
 
 /** The Markdown files of one Bot's Memory Directory. */
 export interface MemoryPort {
   /** List every memory file, with `MEMORY.md` first. */
-  list(): Promise<MemoryFileInfo[]>;
+  list(): Promise<MemoryFileEntry[]>;
   /** Read one file, from `offset` (1-based) for at most `limit` lines. */
   read(input: {
     path: string;
     offset?: number;
     limit?: number;
-  }): Promise<MemoryFileView>;
+  }): Promise<MemoryFileBody>;
   /**
    * The `MEMORY.md` snapshot for one Run, cut to the budget.
    *
@@ -95,6 +41,21 @@ export interface MemoryPort {
   }): Promise<{ replacements: number; bytes: number }>;
   remove(input: { path: string }): Promise<{ removed: boolean }>;
 }
+
+/** One page of transcript search hits. */
+export type TranscriptSearchPage = {
+  hits: TranscriptSearchHit[];
+  /** How many hits exist beyond this page. */
+  total: number;
+};
+
+/** One page of a historical transcript. */
+export type TranscriptReadPage = {
+  title: string;
+  turns: TranscriptTurnExcerpt[];
+  total: number;
+  nextOffset: number | null;
+};
 
 /** Cross-session recall over one Bot's settled main-session transcripts. */
 export interface TranscriptRecallPort {

@@ -1,6 +1,6 @@
 # Bot 记忆以 Markdown 文件存放在 Bot 主目录
 
-> 中文副本。以 [`0060-bot-memory-lives-as-markdown-in-bot-home.md`](./0060-bot-memory-lives-as-markdown-in-bot-home.md) 为准。
+> 中文副本。以 `0060-bot-memory-lives-as-markdown-in-bot-home.md` 为准。
 
 一个会话从空白开始。规则、项目说明和技能都在，但之前会话里的偏好和决定都不在。操作者只能重复一遍，或者手动改静态文件。一个全天工作的 Bot 需要一个地方记住学到的东西。
 

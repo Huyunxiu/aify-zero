@@ -76,6 +76,25 @@ describe("Bot Memory", () => {
       ]);
     });
 
+    test("reads a long file without cutting it", async () => {
+      const body = Array.from(
+        { length: 600 },
+        (_, index) => `- line ${index}`
+      ).join("\n");
+      await client.bot.writeMemoryFile({
+        botId: DEFAULT_BOT_ID,
+        path: "long.md",
+        content: body,
+      });
+
+      const file = await client.bot.memoryFile({
+        botId: DEFAULT_BOT_ID,
+        path: "long.md",
+      });
+
+      expect(file.content).toBe(body);
+    });
+
     test("refuses a path outside the Memory Directory", async () => {
       await expect(
         client.bot.writeMemoryFile({
@@ -156,7 +175,40 @@ describe("Bot Memory", () => {
       );
     });
 
+    test("a Side Session reads memory and does not write it", async () => {
+      await server.runtime.store.saveSession({
+        id: "side-memory-session",
+        title: "Side",
+        botId: DEFAULT_BOT_ID,
+        kind: "side",
+      });
+
+      const host = await server.runtime.resolveSessionHost({
+        sessionId: "side-memory-session",
+        model: TEST_MODEL,
+      });
+      const agent = await createSessionAgent({
+        ...host,
+        sessionId: "side-memory-session",
+        store: server.runtime.store,
+        session: new AgentSession({ turns: [] }),
+        model: host.model ?? { ref: TEST_MODEL },
+        enabledToolGroups: { ...host.enabledToolGroups, subagent: false },
+        approvalPolicy: "edit",
+      });
+
+      expect(agent.tools["memory-read"]).toBeDefined();
+      expect(agent.tools["memory-write"]).toBeUndefined();
+    });
+
     test("a readonly session still gets the memory tools", async () => {
+      await server.runtime.store.saveSession({
+        id: "memory-readonly-session",
+        title: "Readonly",
+        botId: DEFAULT_BOT_ID,
+        kind: "main",
+      });
+
       const host = await server.runtime.resolveSessionHost({
         sessionId: "memory-readonly-session",
         model: TEST_MODEL,

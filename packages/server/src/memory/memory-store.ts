@@ -32,31 +32,19 @@ import {
   MEMORY_READ_DEFAULT_LIMIT,
   MEMORY_READ_MAX_LIMIT,
 } from "@workspace/agent-client";
+import type {
+  MemoryFileBody,
+  MemoryFileEntry,
+  MemoryWriteResult,
+} from "@workspace/agent-client";
 
-/** One file of the Memory Directory. */
-export type MemoryFileEntry = {
-  path: string;
-  kind: "index" | "note";
-  bytes: number;
-  updatedAt: number;
-};
-
-/** The bounded body of one memory file. */
-export type MemoryFileView = {
-  path: string;
-  content: string;
-  truncated: boolean;
-  totalLines: number;
-  bytes: number;
-};
-
-/** The result of one write. */
-export type MemoryWriteResult = {
-  path: string;
-  created: boolean;
-  bytes: number;
-  lines: number;
-};
+/** The requested memory file does not exist. */
+export class MemoryFileNotFoundError extends Error {
+  constructor(path: string) {
+    super(`Memory file not found: ${path}`);
+    this.name = "MemoryFileNotFoundError";
+  }
+}
 
 /** The notice that follows a truncated `MEMORY.md` snapshot. */
 const TRUNCATION_NOTICE =
@@ -110,7 +98,7 @@ function assertMemoryPath(relPath: string): string {
 }
 
 /** The real path of the nearest existing ancestor of `target`, or the root. */
-function existingAncestor(target: string, root: string): string {
+function nearestExistingAncestor(target: string, root: string): string {
   let current = target;
 
   while (current !== root && current.length > root.length) {
@@ -166,7 +154,7 @@ export class MemoryStore {
       throw new Error("A memory path stays inside the Memory Directory.");
     }
 
-    const ancestor = existingAncestor(absolute, this.#realRoot);
+    const ancestor = nearestExistingAncestor(absolute, this.#realRoot);
     const realAncestor = existsSync(ancestor)
       ? realpathSync(ancestor)
       : ancestor;
@@ -238,10 +226,10 @@ export class MemoryStore {
     path: string;
     offset?: number;
     limit?: number;
-  }): MemoryFileView {
+  }): MemoryFileBody {
     const { absolute, path } = this.resolveFile(input.path);
     if (!existsSync(absolute)) {
-      throw new Error(`Memory file not found: ${path}`);
+      throw new MemoryFileNotFoundError(path);
     }
 
     const body = readFileSync(absolute, "utf-8");
@@ -259,6 +247,30 @@ export class MemoryStore {
       content: page.join("\n"),
       truncated: start + page.length < lines.length,
       totalLines: lines.length,
+      bytes: Buffer.byteLength(body, "utf-8"),
+    };
+  }
+
+  /**
+   * Read one whole file.
+   *
+   * The settings page edits the file, so a page cut would rewrite the tail with
+   * the head on save. The model still reads through {@link read}, which keeps
+   * its own page small.
+   */
+  readWhole(path: string): MemoryFileBody {
+    const { absolute, path: relativePath } = this.resolveFile(path);
+    if (!existsSync(absolute)) {
+      throw new MemoryFileNotFoundError(relativePath);
+    }
+
+    const body = readFileSync(absolute, "utf-8");
+
+    return {
+      path: relativePath,
+      content: body,
+      truncated: false,
+      totalLines: body.split("\n").length,
       bytes: Buffer.byteLength(body, "utf-8"),
     };
   }
@@ -316,7 +328,7 @@ export class MemoryStore {
     return await serialized(this.#botId, () => {
       const { absolute, path } = this.resolveFile(input.path);
       if (!existsSync(absolute)) {
-        throw new Error(`Memory file not found: ${path}`);
+        throw new MemoryFileNotFoundError(path);
       }
 
       const body = readFileSync(absolute, "utf-8");
@@ -374,7 +386,7 @@ export class MemoryStore {
     const existed = existsSync(absolute);
 
     if (!existed && !create) {
-      throw new Error(`Memory file not found: ${path}`);
+      throw new MemoryFileNotFoundError(path);
     }
 
     mkdirSync(dirname(absolute), { recursive: true });

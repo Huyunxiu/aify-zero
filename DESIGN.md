@@ -65,7 +65,7 @@ dark mode, and every registered palette with zero hand-mapping or custom hover u
 
 ### Color
 
-Use the named roles. There are 39, and each one answers a question you should not answer
+Use the named roles. There are 40, and each one answers a question you should not answer
 yourself.
 
 | Job                                 | Utility                                                                                                    |

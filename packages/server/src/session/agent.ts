@@ -16,6 +16,7 @@ import type {
   McpManager,
   ResolveHostInput,
   SessionHostConfig,
+  SessionKind,
 } from "@workspace/agent";
 
 import type { DataPaths } from "../config";
@@ -46,6 +47,12 @@ export interface SessionHostResolverDeps {
   >;
   /** The recall index, so the Bot Memory tools can search earlier sessions. */
   readonly transcripts: SQLiteStore["transcripts"];
+  /**
+   * The kind of one session, so only a main session writes Bot Memory.
+   *
+   * A Side Session is a full session, and it reads memory without changing it.
+   */
+  readonly sessionKindOf: (sessionId: string) => Promise<SessionKind>;
   /** The custom Bots this session's Bot may start, from the Delegation policy. */
   readonly resolveDelegatableBots: (botId: string) => Promise<DelegatableBot[]>;
 }
@@ -109,9 +116,19 @@ export function createSessionHostResolver(deps: SessionHostResolverDeps) {
       botId: bot.id,
       sessionId,
     });
+    // Only a main session and the offline pass change memory files. A Side
+    // Session reads them: its edits belong to the host session it came from.
+    const sessionKind =
+      purpose === "compaction" || purpose === "memory-consolidation"
+        ? undefined
+        : await deps.sessionKindOf(sessionId);
+    const memoryMode =
+      purpose === "memory-consolidation" || sessionKind === "main"
+        ? "write"
+        : "read";
     const memoryExtension = new MemoryExtension({
       id: "memory",
-      mode: "write",
+      mode: memoryMode,
       memory: memoryPorts.memory,
       recall: memoryPorts.recall,
     });

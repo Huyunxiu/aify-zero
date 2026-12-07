@@ -19,6 +19,7 @@ import {
   renderSubagentInstructions,
   selectSubagentTools,
 } from "../../src/subagent/create.js";
+import { SUBAGENT_DEFINITIONS } from "../../src/subagent/definitions.js";
 import { evaluateToolApproval } from "../../src/tool-approval.js";
 import { testModel, testResolveModel } from "../helpers/model-target.js";
 import { testSandbox } from "../helpers/sandbox.js";
@@ -147,6 +148,19 @@ describe("the Bot Memory tools", () => {
     expect(names).not.toContain("memory-write");
     expect(names).not.toContain("memory-edit");
     expect(names).not.toContain("memory-delete");
+  });
+
+  test("the exploration and planning subagents keep the read tools", async () => {
+    const agent = await makeAgent("write");
+    const explore = SUBAGENT_DEFINITIONS.find(
+      (definition) => definition.name === "explore"
+    );
+    expect(explore).toBeTruthy();
+    const childTools = selectSubagentTools(agent.tools, explore!);
+
+    expect(childTools["memory-read"]).toBeDefined();
+    expect(childTools["search-transcripts"]).toBeDefined();
+    expect(childTools["memory-write"]).toBeUndefined();
   });
 
   test("a built-in subagent never inherits a write tool", async () => {

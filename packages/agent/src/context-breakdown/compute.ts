@@ -17,7 +17,10 @@ import type {
   ContextBreakdownItem,
   ContextBreakdownItemKind,
 } from "@workspace/agent-client";
-import { CONTEXT_BREAKDOWN_CATEGORY_KEYS } from "@workspace/agent-client";
+import {
+  CONTEXT_BREAKDOWN_CATEGORY_KEYS,
+  MEMORY_SECTION_ID,
+} from "@workspace/agent-client";
 import type { ModelMessage } from "ai";
 
 import {
@@ -93,8 +96,6 @@ function aggregateLeaves(leaves: readonly Leaf[]): Leaf[] {
 const SKILLS_SECTION = /(?:^|:)skills$/u;
 /** The id suffix of the section that holds the project instructions. */
 const CONTEXT_SECTION = /(?:^|:)context$/u;
-/** The section that injects the Bot Memory Index at the prompt tail. */
-const MEMORY_SECTION = /^memory:index$/u;
 
 /** One `<project_instructions>` block of the context section. */
 const CONTEXT_FILE_BLOCK =
@@ -481,7 +482,7 @@ function addRequestLeaves(
     if (SKILLS_SECTION.test(section.id)) {
       continue;
     }
-    if (MEMORY_SECTION.test(section.id)) {
+    if (section.id === MEMORY_SECTION_ID) {
       leaves.push({
         category: "memory",
         kind: "memoryIndex",

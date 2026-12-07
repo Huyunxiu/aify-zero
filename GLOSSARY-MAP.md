@@ -69,3 +69,9 @@ and the other contexts use the same word.
 - **packages/server → packages/agent, packages/ui**: `Bot`, `Default Bot`, `Bot Home`, and
   `Bot Workspace` are defined in `packages/server/GLOSSARY.md`. They are distinct from the
   model loop (`packages/agent/GLOSSARY.md`), and UI views use `Bot` rather than `Agent`.
+- **packages/server → packages/agent, packages/ui**: `Bot Memory`, `Memory Directory`,
+  `Memory Index`, `Memory Note`, and `Memory Consolidation` are defined in
+  `packages/server/GLOSSARY.md`. The memory extension and its tools use those words, and the
+  Context Breakdown's `Memory` category shows the Memory Index under the same name.
+  `Transcript Recall` is defined in `packages/agent/GLOSSARY.md`; the server indexes what it
+  reads and does not make a second word.

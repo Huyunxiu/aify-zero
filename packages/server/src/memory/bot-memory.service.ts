@@ -21,7 +21,7 @@ import { ApiError } from "../errors";
 import type { BotRepository } from "../routers/bot/bot.repository";
 import { resolveBotForRun } from "../routers/bot/bot.service";
 import type { MemoryConsolidationService } from "./consolidation.service";
-import { getMemoryStore } from "./memory-store";
+import { getMemoryStore, MemoryFileNotFoundError } from "./memory-store";
 
 export interface BotMemoryServiceDeps {
   readonly bots: BotRepository;
@@ -38,10 +38,10 @@ function toApiError(error: unknown, path: string): never {
     throw error;
   }
 
-  const message = error instanceof Error ? error.message : String(error);
-  if (message.includes("not found")) {
+  if (error instanceof MemoryFileNotFoundError) {
     throw new ApiError("MEMORY_FILE_NOT_FOUND", { data: { path } });
   }
+  const message = error instanceof Error ? error.message : String(error);
 
   throw new ApiError("MEMORY_FILE_INVALID", {
     data: { path, reason: message },
@@ -82,7 +82,7 @@ export function createBotMemoryService(deps: BotMemoryServiceDeps) {
     const { store } = await storeOf(botId);
 
     try {
-      const view = store.read({ path });
+      const view = store.readWhole(path);
 
       return {
         path: view.path,

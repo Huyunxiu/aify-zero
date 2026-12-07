@@ -84,5 +84,16 @@ export const MEMORY_INDEX_MAX_BYTES = 25 * 1024;
 /** The file that holds the Memory Index. */
 export const MEMORY_INDEX_FILE = "MEMORY.md";
 
+/** The id of the instructions section that carries the index. */
+export const MEMORY_SECTION_ID = "memory:index";
+
+/** The result of writing one memory file. */
+export type MemoryWriteResult = {
+  path: string;
+  created: boolean;
+  bytes: number;
+  lines: number;
+};
+
 /** The largest transcript page one read may request. */
 export const TRANSCRIPT_READ_MAX_TURNS = 20;

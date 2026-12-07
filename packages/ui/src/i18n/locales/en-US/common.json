@@ -712,13 +712,13 @@
       "consolidateDescription": "Review recent sessions and correct the memory.",
       "consolidateHint": "The pass runs off the session list. It needs an idle Bot and a configured model.",
       "consolidate": "Consolidate Memory",
-      "latestTitle": "Latest pass",
       "latestSummary": "{{files}} file(s) changed · {{tokens}} tokens",
       "status": {
         "running": "Running",
         "done": "Done",
         "failed": "Failed"
-      }
+      },
+      "changedFiles": "Changed: {{files}}"
     }
   },
   "backgroundActivity": {
