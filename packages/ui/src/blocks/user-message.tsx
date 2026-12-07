@@ -248,7 +248,7 @@ const noticeSummary = (
   return view.text;
 };
 
-export const NoticeIcon = ({ status }: { readonly status?: string }) => {
+const NoticeIcon = ({ status }: { readonly status?: string }) => {
   if (status !== undefined && NOTICE_SUCCESS_STATUSES.has(status)) {
     return (
       <MarkerIcon className="text-success">
@@ -315,7 +315,7 @@ const NoticeDialog = ({
 );
 
 /** The input that opened a notice dialog. A keyboard open gets no entrance. */
-export type NoticeInput = "pointer" | "keyboard";
+type NoticeInput = "pointer" | "keyboard";
 
 /**
  * One system notice: a static note when the text fits one row, or a button that
