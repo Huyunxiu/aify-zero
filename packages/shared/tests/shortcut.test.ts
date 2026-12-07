@@ -113,6 +113,16 @@ describe("Platform modifiers", () => {
     ).toBeNull();
   });
 
+  test("An extra modifier does not match a Shortcut", () => {
+    expect(
+      shortcutIdForEvent(
+        press("KeyN", { metaKey: true, shiftKey: true }),
+        DEFAULT_SHORTCUT_OVERRIDES,
+        "mac"
+      )
+    ).toBeNull();
+  });
+
   test("A repeated key does not act", () => {
     expect(
       shortcutIdForEvent(

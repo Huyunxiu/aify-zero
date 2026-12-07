@@ -112,6 +112,23 @@ describe("settings Shortcuts", () => {
     expect(stored.shortcuts).toStrictEqual({ "open-settings": null });
   });
 
+  test("a shortcuts patch replaces the whole map, as the client sends it", async () => {
+    await settings.updateUserSettings(
+      updateUserSettingsSchema.parse({
+        shortcuts: { "new-session": { key: "KeyK", modifiers: ["alt"] } },
+      })
+    );
+    await settings.updateUserSettings(
+      updateUserSettingsSchema.parse({
+        shortcuts: { "open-settings": { key: "KeyP", modifiers: ["alt"] } },
+      })
+    );
+
+    await expect(settings.getUserSettings()).resolves.toMatchObject({
+      shortcuts: { "open-settings": { key: "KeyP", modifiers: ["alt"] } },
+    });
+  });
+
   test("the API refuses a reserved combination", () => {
     expect(() =>
       updateUserSettingsSchema.parse({

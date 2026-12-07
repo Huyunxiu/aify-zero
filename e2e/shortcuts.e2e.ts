@@ -27,7 +27,10 @@ test("Shortcuts act, pause, and can be recorded", async ({ page }) => {
     const settingsSection = /\/settings\/general$/u;
 
     // The badge names the keys that act on this platform.
-    const newSessionButton = page.getByRole("button", { name: "New Session" });
+    const newSessionButton = page.getByRole("button", {
+      name: "New Session",
+      exact: true,
+    });
     await newSessionButton.hover();
     await expect(newSessionButton.getByText("Ctrl N")).toBeVisible();
 
@@ -37,14 +40,16 @@ test("Shortcuts act, pause, and can be recorded", async ({ page }) => {
     const composer = page.getByRole("textbox", { name: COMPOSER_NAME });
     await expect(composer).toBeFocused();
 
-    // A modal dialog pauses the Shortcuts.
+    // A modal dialog pauses the Shortcuts. The address must not move at all.
     await page.getByRole("button", { name: "New project" }).click();
+    const beforeModal = page.url();
     await page.keyboard.press("Control+,");
-    await expect(page).toHaveURL(/\/sessions\/[^/?]+/u);
+    await expect(page).toHaveURL(beforeModal);
     await page.keyboard.press("Escape");
     await expect(
       page.getByRole("button", { name: "Create project" })
     ).toHaveCount(0);
+    await expect(page).toHaveURL(beforeModal);
 
     // A Shortcut still acts while the reader types in the Composer.
     await composer.click();
@@ -126,6 +131,11 @@ test("Shortcuts act, pause, and can be recorded", async ({ page }) => {
     const settingsButton = page.getByRole("button", { name: "Settings" });
     await settingsButton.hover();
     await expect(settingsButton.getByText("Ctrl ,")).toHaveCount(0);
+
+    // The cleared Shortcut does nothing.
+    const afterClear = page.url();
+    await page.keyboard.press("Control+,");
+    await expect(page).toHaveURL(afterClear);
 
     // Reset all puts the defaults back.
     await settingsButton.click();
