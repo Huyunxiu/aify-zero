@@ -215,6 +215,7 @@ const main = async (): Promise<void> => {
 
         const trigger = page.getByRole("button", { name: /pnpm build/u });
         await proveKeyboard(page, trigger);
+        // The proof leaves the trigger focused; the page screenshot does not need the ring.
         await page.evaluate(() => {
           if (document.activeElement instanceof HTMLElement) {
             document.activeElement.blur();

@@ -175,12 +175,10 @@ const NOTICE_FAILURE_LABEL_KEYS = {
   "timed-out": "noticeState.timedOut",
 } as const;
 
-/** The statuses that report success. */
 const NOTICE_SUCCESS_STATUSES = new Set(["completed", "done"]);
 
 type NoticeFailureStatus = keyof typeof NOTICE_FAILURE_LABEL_KEYS;
 
-/** One notice, split into the row summary and the output the dialog scrolls. */
 type NoticeView = {
   readonly head: string;
   readonly output?: string;
@@ -188,9 +186,13 @@ type NoticeView = {
   readonly text: string;
 };
 
-/** Splits one notice into its head, its output, and the full text. */
+const firstLine = (text: string): string => {
+  const end = text.indexOf("\n");
+  return end === -1 ? text : text.slice(0, end);
+};
+
 const noticeView = (text: string): NoticeView => {
-  const head = text.split("\n")[0] ?? text;
+  const head = firstLine(text);
   // The head is the line the producer writes the status on. A report can quote
   // any word, so only the head may decide the status.
   const status = readNoticeStatus(head);
@@ -213,7 +215,6 @@ const noticeView = (text: string): NoticeView => {
   };
 };
 
-/** Tells whether a status reports a failure. */
 const isFailureStatus = (
   status: string | undefined
 ): status is NoticeFailureStatus =>
@@ -223,11 +224,13 @@ const isFailureStatus = (
  * The one-line summary a notice shows.
  *
  * A job shows its command, a subagent shows the first line of its report, and a
- * timer shows the sentence it was written as.
+ * timer shows the sentence it was written as. A short subagent notice keeps the
+ * whole report.
  */
 const noticeSummary = (
   labelKey: SystemNoticeLabelKey,
-  view: NoticeView
+  view: NoticeView,
+  wholeReport = false
 ): string => {
   if (labelKey === "jobNotice.marker") {
     return readJobNoticeCommand(view.head) ?? view.head;
@@ -239,23 +242,12 @@ const noticeSummary = (
       return view.head;
     }
 
-    const end = report.indexOf("\n");
-    return end === -1 ? report : report.slice(0, end);
+    return wholeReport ? report : firstLine(report);
   }
 
   return view.text;
 };
 
-/** A short subagent notice shows its whole report; every other source uses the summary. */
-const noticePreview = (
-  labelKey: SystemNoticeLabelKey,
-  view: NoticeView
-): string =>
-  labelKey === "subagentNotice.marker"
-    ? (readSubagentNoticeReport(view.text) ?? noticeSummary(labelKey, view))
-    : noticeSummary(labelKey, view);
-
-/** The icon and the tone that a status earns. */
 export const NoticeIcon = ({ status }: { readonly status?: string }) => {
   if (status !== undefined && NOTICE_SUCCESS_STATUSES.has(status)) {
     return (
@@ -354,7 +346,7 @@ export const SystemNotice = ({
     view.output !== undefined || view.text.length > NOTICE_INLINE_MAX_CHARS;
 
   if (!isLong) {
-    const preview = noticePreview(labelKey, view);
+    const preview = noticeSummary(labelKey, view, true);
 
     return (
       <Marker

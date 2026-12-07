@@ -32,7 +32,7 @@ import { useTranslation } from "react-i18next";
 import { useNoticeDemoCopy } from "./notice-demo-copy";
 import { NOTICE_GROUPS } from "./notice-samples";
 import type { NoticeSample } from "./notice-samples";
-import { NOTICE_VARIANT_ROWS, NOTICE_VARIANTS } from "./notice-variants";
+import { NOTICE_VARIANTS_BY_KEY, NOTICE_VARIANTS } from "./notice-variants";
 import type { NoticeVariant } from "./notice-variants";
 
 type Variant = NoticeVariant;
@@ -56,7 +56,6 @@ const HOVER_WASH =
 const HOVER_UNDERLINE =
   "[@media(hover:hover)_and_(pointer:fine)]:group-hover/marker:underline";
 
-/** One notice in the record, drawn as the selected variant. */
 const NoticeMarker = ({
   sample,
   variant,
@@ -124,9 +123,9 @@ const NoticeMarker = ({
     return (
       <Marker
         aria-label={`${label}: ${sample.summary}, ${state}`}
-        className={NOTICE_VARIANT_ROWS[variant].shape}
+        className={NOTICE_VARIANTS_BY_KEY[variant].shape}
         role="note"
-        variant={NOTICE_VARIANT_ROWS[variant].marker}
+        variant={NOTICE_VARIANTS_BY_KEY[variant].marker}
       >
         {content}
       </Marker>
@@ -137,7 +136,7 @@ const NoticeMarker = ({
     <Dialog onOpenChange={setOpen} open={open}>
       <Marker
         className={cn(
-          NOTICE_VARIANT_ROWS[variant].shape,
+          NOTICE_VARIANTS_BY_KEY[variant].shape,
           TRIGGER_MOTION,
           HOVER_WASH
         )}
@@ -154,7 +153,7 @@ const NoticeMarker = ({
           event.currentTarget.dataset.input = "pointer";
         }}
         render={<DialogTrigger />}
-        variant={NOTICE_VARIANT_ROWS[variant].marker}
+        variant={NOTICE_VARIANTS_BY_KEY[variant].marker}
       >
         {content}
       </Marker>
@@ -168,7 +167,6 @@ const NoticeMarker = ({
   );
 };
 
-/** The full notice: a plain text block, or a header with its output below it. */
 const NoticeDialog = ({
   label,
   sample,
