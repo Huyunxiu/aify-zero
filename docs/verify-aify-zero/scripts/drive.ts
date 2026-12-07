@@ -21,6 +21,7 @@ import { fileURLToPath } from "node:url";
 import { chromium, expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { FORBIDDEN_SUBAGENT_TOOLS } from "@workspace/agent";
+import { SUBAGENT_NOTICE_STEP_SOURCE } from "@workspace/agent-client";
 
 import { waitFor, postRpc } from "../../../e2e/harness";
 
@@ -315,6 +316,8 @@ type StoredRequest = {
 /** One step of a stored turn. Only a model step carries the request facts. */
 type StoredStep = {
   readonly type: string;
+  /** Where the words came from: a notice names its own kind here. */
+  readonly source?: string;
   readonly content: readonly StoredPart[];
   readonly request?: StoredRequest;
 };
@@ -340,6 +343,14 @@ const turnsOf = async (
 
   return (answer.json as { json?: StoredTurn[] }).json ?? [];
 };
+
+/** Every text part of one turn, as the reader sees it. */
+const textOf = (turn: StoredTurn): string =>
+  turn.content
+    .flatMap((step) => step.content)
+    .filter((part) => part.type === "text")
+    .map((part) => part.text ?? "")
+    .join("");
 
 /** The settled model steps of one session, in order. */
 const assistantStepsOf = (turns: readonly StoredTurn[]): RequestedStep[] =>
@@ -636,21 +647,31 @@ const driveSubagentContinuation = async (
   await expect(page.getByRole("note", { name: NOTICE_MARKER })).toHaveCount(2, {
     timeout: 60_000,
   });
-  const replies = await waitFor(async () => {
+  const wake = await waitFor(async () => {
     const turns = await turnsOf(state, parentId);
-    const answered = assistantStepsOf(turns).filter(
-      (step) =>
-        step.content
-          .filter((part) => part.type === "text")
-          .map((part) => part.text ?? "")
-          .join("") === WAKE_ANSWER
+    // Only the four turns this pass is about: the notice a settlement wrote,
+    // and the reply turn it opened. A step count would pass a retry inside one
+    // turn, so the check is on turns, and on their alternation.
+    const wanted = turns.filter(
+      (turn) =>
+        (turn.type === "user" &&
+          turn.content.some(
+            (step) => step.source === SUBAGENT_NOTICE_STEP_SOURCE
+          )) ||
+        (turn.type === "assistant" && textOf(turn) === WAKE_ANSWER)
     );
 
-    return answered.length >= 2 ? answered : undefined;
+    return wanted.length === 4 ? wanted : undefined;
   }, "the parent's answer to each settlement");
-  record(
-    `the parent answered ${replies.length} settlements with ${WAKE_ANSWER}`
+  const alternates = wake.every(
+    (turn, index) => turn.type === (index % 2 === 0 ? "user" : "assistant")
   );
+  if (!alternates) {
+    throw new DriveFailedError(
+      `the settlements and replies do not alternate: ${wake.map((turn) => turn.type).join(", ")}`
+    );
+  }
+  record("the parent answered 2 settlements, each in a turn of its own");
   await screenshot(context, "06-continuation-settled");
 };
 

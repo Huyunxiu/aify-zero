@@ -254,7 +254,11 @@ test("a queued continuation runs on the parent's latest model and the child's ow
     // The child settles twice, so the parent reads two notices and answers each.
     const notices = page.getByRole("note", { name: NOTICE_MARKER });
     await expect(notices).toHaveCount(2, { timeout: 30_000 });
-    await expect(page.getByText(WAKE_ANSWER, { exact: true })).toHaveCount(2);
+    await expect(
+      page
+        .locator('[data-slot="assistant-message"]')
+        .filter({ hasText: WAKE_ANSWER })
+    ).toHaveCount(2);
   } catch (error) {
     failed = true;
     throw error;
