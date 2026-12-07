@@ -367,7 +367,6 @@ describe("subagent 的 abort scope", () => {
         sessionId: parent.sessionId,
         toolCallId: "call-1",
         approvalPolicy: parent.approvalPolicy,
-        delegatableBots: [],
       },
       {
         definition,
@@ -429,7 +428,6 @@ describe("subagent 继承审批函数", () => {
         sessionId: "parent-session",
         toolCallId: "call-1",
         approvalPolicy: "edit",
-        delegatableBots: [],
         toolApprovalPattern: askPattern,
       },
       {
@@ -472,7 +470,6 @@ describe("a subagent inherits the approval policy", () => {
         sessionId: "parent-session",
         toolCallId: "call-1",
         approvalPolicy: "readonly",
-        delegatableBots: [],
       },
       {
         definition,
@@ -509,7 +506,6 @@ describe("subagent 继承转调入口", () => {
         sessionId: "parent-session",
         toolCallId: "call-1",
         approvalPolicy: "edit",
-        delegatableBots: [],
       },
       {
         definition,
@@ -565,7 +561,6 @@ describe("subagent 继承项目说明", () => {
         sessionId: parent.sessionId,
         toolCallId: "call-1",
         approvalPolicy: parent.approvalPolicy,
-        delegatableBots: [],
       },
       {
         definition,

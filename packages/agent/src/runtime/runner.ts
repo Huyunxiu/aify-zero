@@ -142,12 +142,7 @@ export type AgentRunnerOptions = {
   subagentTimeoutMs?: number;
   /** Clock for measuring subagent run age; defaults to Date.now. */
   now?: () => number;
-  /**
-   * Resolve a custom Bot into everything a Delegated Bot run needs.
-   *
-   * The composition root supplies it: only the host can read Bot rows, resolve
-   * directories, and acquire a child sandbox. Without it no Delegated Bot starts.
-   */
+  /** The host seam for a Delegated Bot; its contract lives on the supervisor. */
   resolveSubagentHost?: (
     request: SubagentHostRequest
   ) => Promise<SubagentHostResolution>;

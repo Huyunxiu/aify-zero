@@ -32,7 +32,6 @@ import {
 } from "../utils/id-util";
 import { DEFAULT_SUBAGENT_TYPE } from "./definitions";
 import type { SubagentDefinition } from "./definitions";
-import type { DelegatableBot } from "./delegation";
 import { nextSubagentName } from "./names";
 
 /** How many numbers one delegation tries before it gives up on a name. */
@@ -189,13 +188,6 @@ export type SubagentHost = {
    * specialized Bot starts must follow the rules of the Bot that started it.
    */
   botInstructions?: string;
-  /**
-   * The custom Bots this session may start as Delegated Bots.
-   *
-   * It is the run-start snapshot of the Bot Delegation policy, so the catalog,
-   * the tool check, and the send-message revocation check all read one list.
-   */
-  delegatableBots: readonly DelegatableBot[];
   /**
    * 父的工具审批函数。
    *
@@ -597,7 +589,6 @@ export function subagentHostOf(agent: Agent): SubagentHost {
     ...(agent.context.botInstructions === undefined
       ? {}
       : { botInstructions: agent.context.botInstructions }),
-    delegatableBots: agent.context.delegatableBots,
     approvalPolicy: agent.approvalPolicy,
     ...(agent.toolApprovalPattern === undefined
       ? {}
