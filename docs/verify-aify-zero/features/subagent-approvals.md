@@ -10,7 +10,11 @@ lets the child run continue.
   names the `Subagent` (or its delegate Bot) and the real `Tool` as `server · tool`, and draws
   `Approve` and `Deny`.
 - The `Tool` input stays behind the `Input` control. A closed control draws no payload; an open
-  one draws the exact arguments that the `Tool` will receive.
+  one draws the arguments that the `Tool` will receive. An input longer than 2,000 characters
+  arrives cut, with a line that says so: one large argument must not travel whole in every
+  activity event.
+- The strip scrolls after about four rows. A Step can hold many calls at once, and the Composer
+  must stay on the page.
 - One answer clears both surfaces: the bar and the `Subagent View` read the same decision, and
   neither needs a reload.
 - The `Background Dock` chip carries the wait in its accessible name

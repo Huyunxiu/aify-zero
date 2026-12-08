@@ -120,6 +120,15 @@ export type ContinuationHost = {
 const DEFAULT_LIMIT = 8;
 const DEFAULT_TIMEOUT_MS = 60 * 60 * 1000;
 
+/**
+ * How many of a child's newest Turns a snapshot reads.
+ *
+ * The open calls live in the head assistant Turn, and a stop rewrites that Turn
+ * in place, so the window only has to survive a marker written after it. Four
+ * keeps a read of a ten-Turn child and a read of a thousand-Turn child the same.
+ */
+const HEAD_TURN_WINDOW = 4;
+
 /** Refused before it started: the parent already runs its limit of subagents. */
 export class SubagentLimitReachedError extends Error {
   readonly limit: number;
@@ -785,6 +794,9 @@ export class SubagentSupervisor {
         claimInbox: false,
         continuation: resumed.continuation,
         owner: resumed.owner,
+        // The check above already read the child: hand the same rows to the run,
+        // so a boot that finds a waited-on answer reads each child once.
+        turns,
         trigger: "approval",
       });
     });
@@ -1149,10 +1161,16 @@ export class SubagentSupervisor {
     });
   }
 
-  /** The calls a parked child waits on, read from its head Turn. */
+  /**
+   * The calls a parked child waits on, read from its head Turn.
+   *
+   * The activity snapshot asks this for every read of a session, so the read
+   * covers the newest Turns only: a child that has run for days costs the same
+   * as one that just started.
+   */
   async #pendingApprovalsOf(childSessionId: string) {
     try {
-      return findPendingApprovals(await this.#baseTurns(childSessionId));
+      return findPendingApprovals(await this.#headTurns(childSessionId));
     } catch (error) {
       this.#warn(
         "[subagent] failed to read the approvals a child waits on",
@@ -1189,12 +1207,30 @@ export class SubagentSupervisor {
     return row;
   }
 
+  /** The whole branch of a child: what a run reads to build its own history. */
   async #baseTurns(childSessionId: string) {
+    return await this.#turns(childSessionId);
+  }
+
+  /**
+   * The newest Turns of a child, enough to hold the one that waits on a person.
+   *
+   * A child writes nothing else while it waits, and one more row covers a marker
+   * written after the head. The bound belongs to the read, not to the reader:
+   * the step chains are the heavy part, so asking for four Turns keeps a parked
+   * child's snapshot the same size after a thousand Turns.
+   */
+  async #headTurns(childSessionId: string) {
+    return await this.#turns(childSessionId, { tailTurns: HEAD_TURN_WINDOW });
+  }
+
+  async #turns(childSessionId: string, options?: { tailTurns?: number }) {
     const row = await this.#store.getSessionById(childSessionId);
 
     return AgentSession.toAgentTurns(
       await this.#store.getBranchTurns(childSessionId, {
         activeStreamId: row?.activeStreamId ?? undefined,
+        ...options,
       })
     );
   }

@@ -167,6 +167,14 @@ class FakeStore {
   }[] = [];
   readonly runEnds: { sessionId: string; runId: string }[] = [];
   readonly runStarts: { sessionId: string; runId: string }[] = [];
+  readonly branchReads: {
+    sessionId: string;
+    options?: {
+      activeStreamId?: string;
+      fromTurnId?: string;
+      tailTurns?: number;
+    };
+  }[] = [];
   #seq = 0;
 
   getSessionById(sessionId: string): Promise<SessionRecord | null> {
@@ -239,13 +247,29 @@ class FakeStore {
     );
   }
 
-  getBranchTurns(sessionId: string): Promise<TurnRecord[]> {
+  getBranchTurns(
+    sessionId: string,
+    options?: {
+      activeStreamId?: string;
+      fromTurnId?: string;
+      tailTurns?: number;
+    }
+  ): Promise<TurnRecord[]> {
+    this.branchReads.push({
+      ...(options === undefined ? {} : { options }),
+      sessionId,
+    });
+
+    const branch = this.turns.get(sessionId) ?? [];
+    const read =
+      options?.tailTurns === undefined
+        ? branch
+        : branch.slice(-Math.max(1, options.tailTurns));
+
     // A copy, the way a real read returns rows: a caller that changes a turn in
     // memory must write it back, or the store keeps the row it read.
     return Promise.resolve(
-      (this.turns.get(sessionId) ?? []).map((turn) =>
-        turnRecord(sessionId, structuredClone(turn))
-      )
+      read.map((turn) => turnRecord(sessionId, structuredClone(turn)))
     );
   }
 
@@ -593,7 +617,7 @@ describe("a Subagent that asks for approval", () => {
         {
           approvalId: APPROVAL,
           createdAt: 1,
-          input: { id: "record-1" },
+          inputText: '{\n  "id": "record-1"\n}',
           stepId: "step-1",
           toolCallId: CALL,
           toolName: "svc__destroy",
@@ -929,6 +953,32 @@ describe("a Subagent that asks for approval", () => {
     });
   });
 
+  test("reads only the newest Turns to list a child with a long history", async () => {
+    const { store, supervisor } = fixture();
+    await parkedChild(store);
+    // Thirty answered Turns before the parked head. The snapshot asks about the
+    // head, so it must not read them.
+    const [head] = store.turns.get("child-1")!;
+    store.turns.set("child-1", [
+      ...Array.from({ length: 30 }, (_, index) => ({
+        ...structuredClone(head!),
+        id: `old-${index}`,
+        status: "done" as const,
+      })),
+      head!,
+    ]);
+    store.branchReads.length = 0;
+
+    const items = await supervisor.listForSession("parent-1");
+
+    expect(
+      items[0]?.pendingApprovals?.map((item) => item.approvalId)
+    ).toStrictEqual([APPROVAL]);
+
+    const windows = store.branchReads.map((read) => read.options?.tailTurns);
+    expect(windows).toStrictEqual([4]);
+  });
+
   test("the parent model's stop cancels a parked child, with a notice", async () => {
     const { store, subagents } = fixture();
     const child = await parkedChild(store);
@@ -957,11 +1007,17 @@ describe("a Subagent that asks for approval", () => {
       state: "approval-responded",
     });
     children.made.length = 0;
+    store.branchReads.length = 0;
 
     await supervisor.resumeAnsweredChild("child-1");
 
     expect(children.made).toHaveLength(1);
     expect(children.made[0]?.runs).toHaveLength(1);
+    // The check and the run share one read: a boot that finds an answer does
+    // not pull the same child twice.
+    expect(store.branchReads.map((read) => read.sessionId)).toStrictEqual([
+      "child-1",
+    ]);
   });
 
   test("boot leaves an unanswered parked child alone", async () => {

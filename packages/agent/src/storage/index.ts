@@ -186,10 +186,18 @@ export interface AgentStore {
    * `fromTurnId` bounds the read to that turn and later. A model-history read
    * passes the turn the last compaction kept, so a long session does not read
    * its whole past for one step.
+   *
+   * `tailTurns` keeps the newest turns of that range, 1 or more. A reader that
+   * asks about the head of the record — the open Tool calls of a parked child —
+   * passes it, so the read stays the same size when the child has run for days.
    */
   getBranchTurns(
     sessionId: string,
-    options?: { activeStreamId?: string; fromTurnId?: string }
+    options?: {
+      activeStreamId?: string;
+      fromTurnId?: string;
+      tailTurns?: number;
+    }
   ): Promise<TurnRecord[]>;
 
   /**

@@ -156,7 +156,7 @@ describe(findPendingApprovals, () => {
       {
         approvalId: "ap-1",
         createdAt: 1,
-        input: {},
+        inputText: "{}",
         stepId: "step-1",
         toolCallId: "call-1",
         toolName: "echo",
@@ -175,13 +175,25 @@ describe(findPendingApprovals, () => {
       {
         approvalId: "ap-1",
         createdAt: 1,
-        input: { id: "record-1" },
+        inputText: '{\n  "id": "record-1"\n}',
         stepId: "step-1",
         toolCallId: "call-1",
         toolName: "svc__destroy",
         turnId: "turn-1",
       },
     ]);
+  });
+
+  test("cuts an input too long to read, and says that it cut it", () => {
+    const turns = heldTurns();
+    const part = heldPart(turns) as unknown as Record<string, unknown>;
+    part.input = { body: "x".repeat(50_000) };
+
+    const [approval] = findPendingApprovals(turns);
+
+    expect(approval?.inputTruncated).toBeTruthy();
+    expect(approval?.inputText.length).toBeLessThan(3000);
+    expect(approval?.inputText.endsWith("…")).toBeTruthy();
   });
 
   test("reports nothing when every call is answered", () => {

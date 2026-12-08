@@ -59,8 +59,16 @@ export type SubagentPendingApproval = {
    * knows which MCP Tool will run.
    */
   toolName: string;
-  /** The input of that Tool, in the same unwrapped form. */
-  input: unknown;
+  /**
+   * The input of that Tool, in the same unwrapped form, as text a reader checks.
+   *
+   * It travels in every activity event, so it carries only what a decision
+   * needs. An input longer than the limit arrives cut, and `inputTruncated`
+   * says so.
+   */
+  inputText: string;
+  /** Set when {@link inputText} holds the front of a longer input. */
+  inputTruncated?: boolean;
   /** When the Tool asked for the decision. */
   createdAt: number;
 };

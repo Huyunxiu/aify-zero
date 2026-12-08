@@ -71,7 +71,7 @@ const waitingSubagent = (): BackgroundSubagentItem => ({
     {
       approvalId: "approval-1",
       createdAt: 1,
-      input: { id: "record-1" },
+      inputText: '{\n  "id": "record-1"\n}',
       stepId: "step-1",
       toolCallId: "call-1",
       toolName: "guard__destroy",

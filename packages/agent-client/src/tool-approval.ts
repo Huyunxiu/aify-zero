@@ -76,6 +76,37 @@ function targetOf(part: AgentToolPart): { toolName: string; input: unknown } {
 }
 
 /**
+ * The most text one approval carries.
+ *
+ * The input travels in every activity event, and a reader decides from the
+ * arguments, not from a whole file body that some Tool argument carries. The cut
+ * is marked rather than silent, so a reader knows there is more.
+ */
+const APPROVAL_INPUT_LIMIT = 2000;
+
+/** A Tool input as the text a reader checks, cut when it is longer than the limit. */
+function formatApprovalInput(input: unknown): {
+  readonly text: string;
+  readonly truncated: boolean;
+} {
+  const text = typeof input === "string" ? input : stringifyInput(input);
+
+  if (text.length <= APPROVAL_INPUT_LIMIT) {
+    return { text, truncated: false };
+  }
+
+  return { text: `${text.slice(0, APPROVAL_INPUT_LIMIT)}…`, truncated: true };
+}
+
+function stringifyInput(input: unknown): string {
+  try {
+    return JSON.stringify(input, null, 2) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/**
  * The Tool calls a `Subagent` waits on, in the order its head Turn asked them.
  *
  * A child parks with one request for each call of the step that a person has not
@@ -88,11 +119,13 @@ export function findPendingApprovals(
 ): SubagentPendingApproval[] {
   return heldParts(turns).map(({ part, stepId, turnId }) => {
     const target = targetOf(part);
+    const input = formatApprovalInput(target.input);
 
     return {
       approvalId: part.approval.id,
       createdAt: part.approval.createdAt,
-      input: target.input,
+      inputText: input.text,
+      ...(input.truncated ? { inputTruncated: true } : {}),
       stepId,
       toolCallId: part.toolCallId,
       toolName: target.toolName,

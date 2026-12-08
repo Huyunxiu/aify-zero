@@ -216,7 +216,11 @@ export class TurnBranch implements Pick<
 
   async getBranchTurns(
     sessionId: string,
-    options?: { activeStreamId?: string; fromTurnId?: string }
+    options?: {
+      activeStreamId?: string;
+      fromTurnId?: string;
+      tailTurns?: number;
+    }
   ): Promise<TurnRecord[]> {
     const branch = await this.#loadBranchEntries(sessionId);
     if (branch.length === 0) {
@@ -229,7 +233,15 @@ export class TurnBranch implements Pick<
       options?.fromTurnId === undefined
         ? -1
         : branch.findIndex((entry) => entry.turn.turnId === options.fromTurnId);
-    const loaded = fromIndex > 0 ? branch.slice(fromIndex) : branch;
+    const ranged = fromIndex > 0 ? branch.slice(fromIndex) : branch;
+
+    // The newest turns of that range. A reader that asks about the head of the
+    // record — the open Tool calls of a parked child — passes this, so the step
+    // read below stays small when the child has run for days.
+    const loaded =
+      options?.tailTurns === undefined
+        ? ranged
+        : ranged.slice(-Math.max(1, options.tailTurns));
 
     // Steps are read per session, and a turn id is unique only inside one. Two
     // sessions can hold the same turn id, so the map is keyed by both.

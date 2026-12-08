@@ -712,7 +712,8 @@
       "title": "Subagent approvals",
       "approve": "Approve",
       "deny": "Deny",
-      "input": "Input"
+      "input": "Input",
+      "truncated": "Long input, cut for reading."
     },
     "groups": {
       "subagents": "Subagents",

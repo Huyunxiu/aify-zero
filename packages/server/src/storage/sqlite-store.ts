@@ -190,7 +190,11 @@ export class SQLiteStore
 
   async getBranchTurns(
     sessionId: string,
-    options?: { activeStreamId?: string; fromTurnId?: string }
+    options?: {
+      activeStreamId?: string;
+      fromTurnId?: string;
+      tailTurns?: number;
+    }
   ): Promise<TurnRecord[]> {
     return await this.#branch.getBranchTurns(sessionId, options);
   }

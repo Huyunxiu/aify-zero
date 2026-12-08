@@ -21,7 +21,7 @@ const pendingApproval = (
 ): SubagentPendingApproval => ({
   approvalId: "approval-1",
   createdAt: 1,
-  input: { id: "record-1" },
+  inputText: '{\n  "id": "record-1"\n}',
   stepId: "step-1",
   toolCallId: "call-1",
   toolName: "guard__destroy",
@@ -103,6 +103,22 @@ describe("the Subagent approval bar", () => {
     expect(markup).toContain('aria-label="Input"');
     // The preview is rendered closed: a decided call hides its body until asked.
     expect(markup).not.toContain("record-1");
+  });
+
+  test("says when the input it draws is only the front of a longer one", () => {
+    const markup = dockOf([
+      waitingSubagent({
+        pendingApprovals: [pendingApproval({ inputTruncated: true })],
+      }),
+    ]);
+
+    expect(markup).toContain("Long input, cut for reading.");
+  });
+
+  test("says nothing about a cut when the whole input fits", () => {
+    expect(dockOf([waitingSubagent()])).not.toContain(
+      "Long input, cut for reading."
+    );
   });
 
   test("locks both decisions while a request is in flight", () => {

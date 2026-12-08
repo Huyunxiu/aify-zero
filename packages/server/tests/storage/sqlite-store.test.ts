@@ -185,6 +185,65 @@ describe(SQLiteStore, () => {
     });
   });
 
+  describe("getBranchTurns", () => {
+    /** Three answered turns in one session, oldest first. */
+    const seedTurns = async (sessionId: string): Promise<string[]> => {
+      const ids = ["tail-1", "tail-2", "tail-3"];
+
+      await store.saveSession({
+        id: sessionId,
+        title: "",
+        metadata: {},
+        projectId: null,
+      });
+
+      for (const [index, turnId] of ids.entries()) {
+        await store.saveTurn(
+          {
+            id: turnId,
+            sessionId,
+            type: "assistant",
+            metadata: {},
+            parentId: ids[index - 1] ?? null,
+            content: assistantTurn(turnId, [
+              assistantStep(`${turnId}-step`, { text: turnId }),
+            ]),
+            createdAt: new Date(index + 1),
+          },
+          { head: index === ids.length - 1 }
+        );
+      }
+
+      return ids;
+    };
+
+    test("keeps only the newest turns when the reader asks for the tail", async () => {
+      const ids = await seedTurns("session-tail-1");
+
+      const turns = await store.getBranchTurns("session-tail-1", {
+        tailTurns: 1,
+      });
+
+      // The reader learns which turn came back, not only how many did.
+      expect(turns.map((turn) => turn.id)).toStrictEqual([ids[2]]);
+
+      // A kept turn still carries the step chain its record holds.
+      const [step] = turns[0]?.content.content ?? [];
+      const [part] = step?.content ?? [];
+      expect(part?.type === "text" ? part.text : undefined).toBe("tail-3");
+    });
+
+    test("keeps the newest turns in order when the reader asks for more than one", async () => {
+      const ids = await seedTurns("session-tail-2");
+
+      const turns = await store.getBranchTurns("session-tail-2", {
+        tailTurns: 2,
+      });
+
+      expect(turns.map((turn) => turn.id)).toStrictEqual(ids.slice(1));
+    });
+  });
+
   describe("fork history", () => {
     /**
      * A source session of two turns: a user turn and the answer to it, headed

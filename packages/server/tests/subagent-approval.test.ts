@@ -338,7 +338,7 @@ describe("a Subagent approval over the session API", () => {
       expect(item?.pendingApprovals).toStrictEqual([
         expect.objectContaining({
           toolName: "guard__destroy",
-          input: { id: "record-1" },
+          inputText: '{\n  "id": "record-1"\n}',
         }),
       ]);
 
