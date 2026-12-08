@@ -29,6 +29,7 @@ import {
   MEMORY_INDEX_FILE,
   MEMORY_INDEX_MAX_BYTES,
   MEMORY_INDEX_MAX_LINES,
+  MEMORY_NOTE_MAX_BYTES,
   MEMORY_READ_DEFAULT_LIMIT,
   MEMORY_READ_MAX_LIMIT,
 } from "@workspace/agent-client";
@@ -46,6 +47,16 @@ export class MemoryFileNotFoundError extends Error {
   constructor(path: string) {
     super(`Memory file not found: ${path}`);
     this.name = "MemoryFileNotFoundError";
+  }
+}
+
+/** The requested write is larger than one Memory Note may be. */
+export class MemoryFileTooLargeError extends Error {
+  constructor(path: string, bytes: number) {
+    super(
+      `The memory file ${path} would be ${bytes} bytes; the limit is ${MEMORY_NOTE_MAX_BYTES}.`
+    );
+    this.name = "MemoryFileTooLargeError";
   }
 }
 
@@ -373,6 +384,13 @@ export class MemoryStore {
       throw new MemoryFileNotFoundError(path);
     }
 
+    // One write is one read for every later caller: a note that a model pastes a
+    // log into must not become a file the server reads whole on every turn.
+    const bytes = Buffer.byteLength(content, "utf-8");
+    if (bytes > MEMORY_NOTE_MAX_BYTES) {
+      throw new MemoryFileTooLargeError(path, bytes);
+    }
+
     mkdirSync(dirname(absolute), { recursive: true });
 
     const directory = dirname(absolute);
@@ -383,7 +401,7 @@ export class MemoryStore {
     return {
       path,
       created: !existed,
-      bytes: Buffer.byteLength(content, "utf-8"),
+      bytes,
       lines: content.split("\n").length,
     };
   }

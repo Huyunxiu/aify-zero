@@ -129,9 +129,13 @@ export class SQLiteStore
         and(eq(session_table.kind, "main"), isNull(session_table.deletedAt))
       );
 
+    // One read tells which sessions already hold a row, so the loop does not
+    // ask once per session: a large database must not pay a query per session.
+    const indexedSessions = await this.#transcripts.indexedSessionIds();
+
     let indexed = 0;
     for (const session of sessions) {
-      const hasRows = await this.#transcripts.hasSessionRows(session.id);
+      const hasRows = indexedSessions.has(session.id);
       if (hasRows && options.force !== true) {
         continue;
       }
@@ -209,6 +213,18 @@ export class SQLiteStore
     return await this.#sessions.listSessionsByBotOrDelegateBotId(botId);
   }
 
+  async liveSessionIdOf(botId: string): Promise<string | null> {
+    return await this.#sessions.liveSessionIdOf(botId);
+  }
+
+  async listSessionsForConsolidation(input: {
+    botId: string;
+    after: number | null;
+    cutoff: number;
+  }): Promise<SessionModel[]> {
+    return await this.#sessions.listSessionsForConsolidation(input);
+  }
+
   async getSessionById(sessionId: string): Promise<SessionModel | null> {
     return await this.#sessions.getSessionById(sessionId);
   }
@@ -232,7 +248,14 @@ export class SQLiteStore
     sessionId: string,
     deletedAt: Date
   ): Promise<{ removed: boolean; sessionIds: string[] }> {
-    return await this.#sessions.deleteSession(sessionId, deletedAt);
+    const result = await this.#sessions.deleteSession(sessionId, deletedAt);
+    // A soft delete hides the sessions from every query, so their recall rows
+    // would never be read again: drop them here instead of keeping the words.
+    for (const removedId of result.sessionIds) {
+      await this.#transcripts.removeSession(removedId);
+    }
+
+    return result;
   }
 
   async updateSessionById(sessionId: string, title: string): Promise<number> {

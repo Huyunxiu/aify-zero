@@ -10,6 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { MEMORY_NOTE_MAX_BYTES } from "@workspace/agent-client";
 import { afterEach, describe, expect, test } from "vitest";
 
 import { MemoryStore } from "../src/memory/memory-store";
@@ -86,6 +87,22 @@ describe("the Memory Directory", () => {
 
       expect(store.readWhole("long.md").content).toBe(body);
       expect(store.read({ path: "long.md" }).truncated).toBeTruthy();
+    });
+
+    test("refuses a note larger than the budget and keeps the old file", async () => {
+      const store = createStore();
+      await store.write({ path: "note.md", content: "kept" });
+      const tooLarge = "a".repeat(MEMORY_NOTE_MAX_BYTES + 1);
+
+      await expect(
+        store.write({ path: "note.md", content: tooLarge })
+      ).rejects.toThrow(/limit is/);
+      expect(store.read({ path: "note.md" }).content).toBe("kept");
+
+      await expect(
+        store.edit({ path: "note.md", newText: tooLarge, oldText: "kept" })
+      ).rejects.toThrow(/limit is/);
+      expect(store.read({ path: "note.md" }).content).toBe("kept");
     });
 
     test("refuses a write through a symlinked directory", async () => {

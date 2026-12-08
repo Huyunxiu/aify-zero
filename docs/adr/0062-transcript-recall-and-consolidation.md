@@ -33,10 +33,23 @@ session list.
 
 - A turn is indexed when it settles `done`, inside the write that settles it. Only `main` sessions
   are indexed. A subagent, a side session, and a soft-deleted session are never recallable.
+- The words live in `transcript_turn`, an ordinary table that holds every field a query filters on.
+  `transcript_fts` is a virtual table over it with external content, so the index holds the trigram
+  entries and the ordinary table holds the text once. A read, a delete, and the fork de-duplication
+  each use an index; a full scan stays the exception. Indexing one turn twice replaces its row.
+- One turn contributes at most `TRANSCRIPT_INDEX_MAX_CHARS` characters: the head and the tail, with
+  the middle left in the Session Event Log. The trigram index is about three times its text, so a
+  pasted log must not enter it at full size.
 - A query joins `session` and filters by `bot_id`, `kind = 'main'`, `deleted_at IS NULL`, and the
   session that asks. A date range and an attached Project narrow it further.
+- A query whose words are shorter than three characters cannot use the trigram index. It scans the
+  Bot's rows instead; that is the cost of substring search without a tokenizer.
+- The reported total counts at most 200 hits, because a full count costs one lookup per matching
+  row. A total of 200 means at least 200.
 - A fork copies an ancestor turn and its id. The query keeps one row per turn id, from the earliest
   session, so a fork does not report the same words twice.
+- A deleted session drops its rows with the delete, so a soft delete does not leave words that no
+  query may read.
 - Startup backfills a main session that holds no index row by rebuilding its turns from the event
   log. A session that already has rows is left alone, so a restart is cheap.
 - A pass that stopped halfway leaves a session with some rows. The normal startup path skips that

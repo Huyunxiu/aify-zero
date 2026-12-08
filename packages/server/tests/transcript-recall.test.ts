@@ -3,7 +3,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import type { AgentToolSet, AgentTurn } from "@workspace/agent-client";
-import { TRANSCRIPT_TURN_MAX_CHARS } from "@workspace/agent-client";
+import {
+  TRANSCRIPT_SEARCH_TOTAL_CAP,
+  TRANSCRIPT_TURN_MAX_CHARS,
+} from "@workspace/agent-client";
 import {
   closeDb,
   createDb,
@@ -362,6 +365,110 @@ describe("transcript recall", () => {
         forced: 0,
         rowsAfterForce: false,
       });
+    });
+
+    test("indexes only a bounded excerpt of a very long turn", async () => {
+      await store.saveSession({ id: "s1", title: "Long talk", botId: "bot-a" });
+      await saveTurn(
+        "s1",
+        userTurn(
+          "t1",
+          `HEADWORD ${"x".repeat(9000)} MIDDLEWORD ${"y".repeat(5000)} TAILWORD`
+        )
+      );
+      await store.backfillTranscriptIndex();
+      const find = async (query: string) =>
+        await store.transcripts.search({
+          botId: "bot-a",
+          currentSessionId: "current",
+          query,
+          limit: 10,
+        });
+
+      // The head keeps the topic, the tail keeps the latest context, and the
+      // middle falls out; the Session Event Log still holds every word.
+      const head = await find("HEADWORD");
+      const middle = await find("MIDDLEWORD");
+      const tail = await find("TAILWORD");
+      expect({
+        head: head.total,
+        middle: middle.total,
+        tail: tail.total,
+      }).toStrictEqual({
+        head: 1,
+        middle: 0,
+        tail: 1,
+      });
+
+      const page = await store.transcripts.read({
+        botId: "bot-a",
+        currentSessionId: "current",
+        sessionId: "s1",
+        offset: 0,
+        limit: 5,
+      });
+      expect(page?.turns[0]?.text.length).toBeLessThanOrEqual(
+        TRANSCRIPT_TURN_MAX_CHARS
+      );
+    });
+
+    test("a rebuilt index does not repeat a turn", async () => {
+      await store.saveSession({ id: "s1", title: "Old talk", botId: "bot-a" });
+      await saveTurn("s1", userTurn("t1", "alpha beta memory note"));
+
+      await store.backfillTranscriptIndex();
+      await store.backfillTranscriptIndex({ force: true });
+      const found = await store.transcripts.search({
+        botId: "bot-a",
+        currentSessionId: "current",
+        query: "alpha beta",
+        limit: 10,
+      });
+
+      expect(found.total).toBe(1);
+      expect(found.hits).toHaveLength(1);
+    });
+
+    test("caps the reported total", async () => {
+      await store.saveSession({ id: "s1", title: "Many", botId: "bot-a" });
+      for (let index = 0; index < TRANSCRIPT_SEARCH_TOTAL_CAP + 5; index += 1) {
+        await saveTurn("s1", userTurn(`t-${index}`, "capstone memory note"));
+      }
+      await store.backfillTranscriptIndex();
+
+      const found = await store.transcripts.search({
+        botId: "bot-a",
+        currentSessionId: "current",
+        query: "capstone",
+        limit: 10,
+      });
+
+      expect({ hits: found.hits.length, total: found.total }).toStrictEqual({
+        hits: 10,
+        total: TRANSCRIPT_SEARCH_TOTAL_CAP,
+      });
+    });
+
+    test("drops a session's rows when the session is deleted", async () => {
+      await store.saveSession({ id: "s1", title: "Doomed", botId: "bot-a" });
+      await saveTurn("s1", userTurn("t1", "deleted memory note"));
+      await store.backfillTranscriptIndex();
+      await expect(
+        store.transcripts.hasSessionRows("s1")
+      ).resolves.toBeTruthy();
+
+      await store.deleteSession("s1", new Date());
+
+      const found = await store.transcripts.search({
+        botId: "bot-a",
+        currentSessionId: "current",
+        query: "deleted memory",
+        limit: 10,
+      });
+      expect({
+        rows: await store.transcripts.hasSessionRows("s1"),
+        hits: found.total,
+      }).toStrictEqual({ rows: false, hits: 0 });
     });
   });
 });

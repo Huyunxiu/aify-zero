@@ -36,7 +36,10 @@ const MANIFEST_LIMIT = 200;
 export interface MemoryConsolidationDeps {
   readonly bots: BotRepository;
   readonly settings: Pick<SettingsService, "getUserSettings">;
-  readonly store: Pick<SQLiteStore, "listSessionsByBotOrDelegateBotId">;
+  readonly store: Pick<
+    SQLiteStore,
+    "liveSessionIdOf" | "listSessionsForConsolidation"
+  >;
   readonly paths: Pick<DataPaths, "getBotMemoryDir">;
   readonly runner: {
     consolidateMemory(input: {
@@ -145,26 +148,11 @@ export function createMemoryConsolidationService(
     };
   };
 
-  const busySessionIdOf = async (botId: string): Promise<string | null> => {
-    const sessions = await deps.store.listSessionsByBotOrDelegateBotId(botId);
-
-    for (const session of sessions) {
-      // Any live Session of this Bot blocks the pass: a main run, a Side
-      // Session, or a Delegated Bot run can all use the memory tools.
-      if (session.botId !== botId) {
-        continue;
-      }
-      if (
-        session.activeStreamId !== null ||
-        session.status === "running" ||
-        session.status === "wait_review"
-      ) {
-        return session.id;
-      }
-    }
-
-    return null;
-  };
+  const busySessionIdOf = async (botId: string): Promise<string | null> =>
+    // Any live Session of this Bot blocks the pass: a main run, a Side
+    // Session, or a Delegated Bot run can all use the memory tools. The store
+    // answers with one indexed row instead of the Bot's whole Session list.
+    await deps.store.liveSessionIdOf(botId);
 
   const finish = async (
     id: string,
@@ -217,20 +205,13 @@ export function createMemoryConsolidationService(
 
     try {
       const { model, effort } = await resolveModel(bot);
-      const sessions = await deps.store.listSessionsByBotOrDelegateBotId(
-        bot.id
-      );
-      const candidates = sessions
-        .filter(
-          (session) =>
-            session.botId === bot.id &&
-            session.kind === "main" &&
-            session.updatedAt.getTime() > (input.watermarkBefore ?? 0) &&
-            session.updatedAt.getTime() <= input.cutoff
-        )
-        .toSorted(
-          (left, right) => left.updatedAt.getTime() - right.updatedAt.getTime()
-        );
+      // The watermark makes this a range read: a Bot with a long history must
+      // not pay for loading every Session it ever had.
+      const candidates = await deps.store.listSessionsForConsolidation({
+        botId: bot.id,
+        after: input.watermarkBefore,
+        cutoff: input.cutoff,
+      });
 
       const outcome = await deps.runner.consolidateMemory({
         botId: bot.id,

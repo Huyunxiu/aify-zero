@@ -890,3 +890,51 @@ export const bot_memory_consolidation_table = sqliteTable(
 export type BotMemoryConsolidationModel = InferSelectModel<
   typeof bot_memory_consolidation_table
 >;
+
+/**
+ * One settled turn of a main Session, as the recall index keeps it.
+ *
+ * The Session Event Log is the source of truth. This row is the search surface:
+ * every field a query filters on is a real column with a real index, so a read,
+ * a session delete, or the Fork de-duplication never scans the whole history.
+ * `text` is the bounded excerpt the index holds, and `transcript_fts` indexes it
+ * with external content, so the words are stored once.
+ */
+export const transcript_turn_table = sqliteTable(
+  "transcript_turn",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    /** The Bot that owns the Session. */
+    botId: text("bot_id").notNull(),
+    sessionId: text("session_id").notNull(),
+    /** The Turn id; a Fork copies it. */
+    turnId: text("turn_id").notNull(),
+    role: text("role", { enum: ["user", "assistant"] }).notNull(),
+    settledAt: integer("settled_at", { mode: "timestamp_ms" }).notNull(),
+    /** The recall text: the Turn's text parts, cut to a bounded excerpt. */
+    text: text("text").notNull(),
+  },
+  (table) => [
+    // One row per Turn of one Session, so indexing one Turn twice is a no-op.
+    uniqueIndex("idx_transcript_turn_session_turn").on(
+      table.sessionId,
+      table.turnId
+    ),
+    // A Fork copies the Turn id; a search keeps the earliest Session of the copies.
+    index("idx_transcript_turn_bot_turn").on(table.botId, table.turnId),
+    // Read one Session's turns in order, and drop them with the Session.
+    index("idx_transcript_turn_session_settled").on(
+      table.sessionId,
+      table.settledAt
+    ),
+    // The LIKE fallback walks one Bot's turns from the newest.
+    index("idx_transcript_turn_bot_settled").on(table.botId, table.settledAt),
+  ]
+);
+
+export type TranscriptTurnModel = InferSelectModel<
+  typeof transcript_turn_table
+>;
+export type TranscriptTurnInsertModel = InferInsertModel<
+  typeof transcript_turn_table
+>;

@@ -72,6 +72,8 @@ Search the settled transcripts of this Bot's earlier sessions.
 Use it to recover a detail that a Memory Note does not hold. It searches the main sessions of this Bot, in Chinese or English. It does not search the current session, subagents, or other Bots.
 
 Each hit names a session, a title, a time, a role, and a short excerpt. Read more with read-transcript.
+
+The total counts at most 200 hits; 200 means at least 200.
 `;
 
 const READ_TRANSCRIPT_DESCRIPTION = `

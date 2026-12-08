@@ -1,10 +1,11 @@
 /**
- * The full-text index over settled main-session Turns.
+ * The recall index over settled main-session Turns.
  *
  * SQLite FTS5 with the `trigram` tokenizer serves Chinese and English substring
- * queries without an external tokenizer. The table stores the metadata a query
- * filters on as UNINDEXED columns, and the query joins `session` so the Bot,
- * the kind, and the soft delete are enforced in one place.
+ * queries without an external tokenizer. The words live in `transcript_turn`,
+ * which the virtual table indexes with external content: one copy of the text,
+ * and every field a query filters on is a real column with a real index. A full
+ * scan stays the exception, not the shape of every read.
  *
  * The index is a derived read model. The Session Event Log is the source of
  * truth, so a lost row is rebuilt from it and never the other way around.
@@ -12,12 +13,19 @@
  * @module
  */
 
-import { TRANSCRIPT_TURN_MAX_CHARS } from "@workspace/agent-client";
+import {
+  TRANSCRIPT_INDEX_MAX_CHARS,
+  TRANSCRIPT_INDEX_TAIL_CHARS,
+  TRANSCRIPT_SEARCH_TOTAL_CAP,
+  TRANSCRIPT_TURN_MAX_CHARS,
+} from "@workspace/agent-client";
 import type { AgentToolSet, AgentTurn } from "@workspace/agent-client";
 import type { TurnRecord } from "@workspace/agent/store";
 import type { Database } from "@workspace/db";
-import { session_table } from "@workspace/db";
-import { and, eq, isNull } from "drizzle-orm";
+import { session_table, transcript_turn_table } from "@workspace/db";
+import { and, eq, isNull, sql } from "drizzle-orm";
+
+import type { Transaction } from "./types";
 
 /** One settled turn to put into the index. */
 type IndexedTurn = {
@@ -82,6 +90,40 @@ export function recallTextOf(turn: AgentTurn<AgentToolSet>): string {
   return parts.join("\n\n").trim();
 }
 
+/** Split text into user-perceived characters, so a code point is one unit. */
+const graphemeSegmenter = new Intl.Segmenter(undefined, {
+  granularity: "grapheme",
+});
+
+/** The user-perceived characters of one text. */
+const graphemesOf = (text: string): string[] =>
+  Array.from(
+    graphemeSegmenter.segment(text),
+    (segment: Intl.SegmentData) => segment.segment
+  );
+
+/**
+ * Cut one Turn's text to the index budget.
+ *
+ * A pasted log or a generated essay must not sit in the index at full size: the
+ * trigram index is about three times the text, and one row is one search hit.
+ * The head keeps the topic and the tail keeps the latest context; the Session
+ * Event Log still holds every word.
+ */
+export function boundedRecallText(text: string): string {
+  const graphemes = graphemesOf(text);
+  if (graphemes.length <= TRANSCRIPT_INDEX_MAX_CHARS) {
+    return text;
+  }
+
+  const head = graphemes
+    .slice(0, TRANSCRIPT_INDEX_MAX_CHARS - TRANSCRIPT_INDEX_TAIL_CHARS)
+    .join("");
+  const tail = graphemes.slice(-TRANSCRIPT_INDEX_TAIL_CHARS).join("");
+
+  return `${head}\n…\n${tail}`;
+}
+
 /** Quote one search token for an FTS5 MATCH expression. */
 function quoteToken(token: string): string {
   return `"${token.replace(/"/gu, '""')}"`;
@@ -96,19 +138,9 @@ export function matchExpression(query: string): string {
     .join(" AND ");
 }
 
-/** Split text into user-perceived characters, so a code point is one unit. */
-const graphemeSegmenter = new Intl.Segmenter(undefined, {
-  granularity: "grapheme",
-});
-
 /** The number of characters the trigram tokenizer sees. */
 function characterCount(text: string): number {
-  let count = 0;
-  for (const _segment of graphemeSegmenter.segment(text)) {
-    count += 1;
-  }
-
-  return count;
+  return graphemesOf(text).length;
 }
 
 /**
@@ -124,7 +156,7 @@ function supportsMatch(query: string): boolean {
     .every((token) => characterCount(token) >= 3);
 }
 
-/** One FTS row's cell as text. */
+/** One row's cell as text. */
 function textCell(value: unknown): string {
   if (typeof value === "string") {
     return value;
@@ -133,7 +165,7 @@ function textCell(value: unknown): string {
   return typeof value === "number" ? String(value) : "";
 }
 
-/** One FTS row's cell as a number. */
+/** One row's cell as a number. */
 function numberCell(value: unknown): number {
   return typeof value === "number" ? value : Number(value ?? 0);
 }
@@ -153,31 +185,14 @@ export class TranscriptIndex {
 
   /** Put one settled turn into the index, replacing an older copy. */
   async indexTurn(turn: IndexedTurn): Promise<void> {
-    const content = turn.content.trim();
-    if (content.length === 0) {
-      await this.#db.$client.execute({
-        sql: "delete from transcript_fts where session_id = ? and turn_id = ?",
-        args: [turn.sessionId, turn.turnId],
-      });
-      return;
-    }
+    const content = boundedRecallText(turn.content.trim());
 
-    await this.#db.$client.execute({
-      sql: "delete from transcript_fts where session_id = ? and turn_id = ?",
-      args: [turn.sessionId, turn.turnId],
-    });
-    await this.#db.$client.execute({
-      sql: `insert into transcript_fts
-        (content, session_id, turn_id, bot_id, role, settled_at)
-        values (?, ?, ?, ?, ?, ?)`,
-      args: [
-        content,
-        turn.sessionId,
-        turn.turnId,
-        turn.botId,
-        turn.role,
-        turn.settledAt,
-      ],
+    await this.#db.transaction(async (tx) => {
+      await this.#removeTurnIn(tx, turn.sessionId, turn.turnId);
+      if (content.length === 0) {
+        return;
+      }
+      await this.#insertTurnIn(tx, { ...turn, content });
     });
   }
 
@@ -200,28 +215,15 @@ export class TranscriptIndex {
       return;
     }
 
-    const [session] = await this.#db
-      .select({
-        botId: session_table.botId,
-        kind: session_table.kind,
-        deletedAt: session_table.deletedAt,
-      })
-      .from(session_table)
-      .where(eq(session_table.id, input.sessionId))
-      .limit(1);
-
-    if (
-      session === undefined ||
-      session.kind !== "main" ||
-      session.deletedAt !== null
-    ) {
+    const botId = await this.#recallableSessionOf(input.sessionId);
+    if (botId === undefined) {
       return;
     }
 
     await this.indexTurn({
       sessionId: input.sessionId,
       turnId: input.turnId,
-      botId: session.botId,
+      botId,
       role: input.turn.type,
       content: recallTextOf(input.turn),
       settledAt: input.settledAt,
@@ -239,26 +241,27 @@ export class TranscriptIndex {
     }
 
     const filters: string[] = [
-      "transcript_fts.bot_id = ?",
-      "session.kind = 'main'",
-      "session.deleted_at is null",
-      "session.id <> ?",
+      "tt.bot_id = ?",
+      "s.kind = 'main'",
+      "s.deleted_at is null",
+      "s.id <> ?",
       // A fork copies an ancestor turn and its id, so one logical turn can sit
       // under two sessions. Keep the earliest session of the copies: a search
-      // must not report the same words twice.
+      // must not report the same words twice. The lookup reads the
+      // `(bot_id, turn_id)` index.
       `not exists (
         select 1
-        from transcript_fts as other
+        from transcript_turn as other
         join session as other_session on other_session.id = other.session_id
-        where other.turn_id = transcript_fts.turn_id
-          and other.bot_id = transcript_fts.bot_id
+        where other.bot_id = tt.bot_id
+          and other.turn_id = tt.turn_id
           and other_session.kind = 'main'
           and other_session.deleted_at is null
           and (
-            other_session.created_at < session.created_at
+            other_session.created_at < s.created_at
             or (
-              other_session.created_at = session.created_at
-              and other_session.id < session.id
+              other_session.created_at = s.created_at
+              and other_session.id < s.id
             )
           )
       )`,
@@ -266,15 +269,15 @@ export class TranscriptIndex {
     const args: (string | number)[] = [input.botId, input.currentSessionId];
 
     if (input.from !== undefined) {
-      filters.push("transcript_fts.settled_at >= ?");
+      filters.push("tt.settled_at >= ?");
       args.push(input.from);
     }
     if (input.to !== undefined) {
-      filters.push("transcript_fts.settled_at <= ?");
+      filters.push("tt.settled_at <= ?");
       args.push(input.to);
     }
     if (input.projectId !== undefined) {
-      filters.push("session.project_id = ?");
+      filters.push("s.project_id = ?");
       args.push(input.projectId);
     }
 
@@ -282,35 +285,39 @@ export class TranscriptIndex {
     const match = supportsMatch(query);
     const whereWithMatch = match
       ? `transcript_fts match ? and ${where}`
-      : `${where} and transcript_fts.content like ? escape '!'`;
+      : `${where} and tt.text like ? escape '!'`;
     // The MATCH placeholder opens the condition; the LIKE pattern closes it.
     const queryArgs = match
       ? [matchExpression(query), ...args]
       : [...args, `%${escapeLike(query)}%`];
+    const from = `from transcript_fts
+      join transcript_turn as tt on tt.id = transcript_fts.rowid
+      join session as s on s.id = tt.session_id`;
 
+    // A full count costs one index lookup per matching row, so a common word
+    // over a long history would pay for every hit. Count one row past the cap
+    // and report the cap.
     const count = await this.#db.$client.execute({
       sql: `select count(*) as total
-        from transcript_fts
-        join session on session.id = transcript_fts.session_id
-        where ${whereWithMatch}`,
+        from (select 1 ${from} where ${whereWithMatch} limit ${TRANSCRIPT_SEARCH_TOTAL_CAP + 1})`,
       args: queryArgs,
     });
-    const total = numberCell(count.rows[0]?.total);
+    const found = numberCell(count.rows[0]?.total);
+    const total = Math.min(found, TRANSCRIPT_SEARCH_TOTAL_CAP);
 
     const snippet = match
       ? "snippet(transcript_fts, 0, '[', ']', '…', 12)"
-      : "substr(transcript_fts.content, 1, 160)";
+      : "substr(tt.text, 1, 160)";
     const rows = await this.#db.$client.execute({
       sql: `select
-          transcript_fts.session_id as session_id,
-          session.title as title,
-          transcript_fts.settled_at as at,
-          transcript_fts.role as role,
+          tt.session_id as session_id,
+          s.title as title,
+          tt.settled_at as at,
+          tt.role as role,
           ${snippet} as snippet
-        from transcript_fts
-        join session on session.id = transcript_fts.session_id
+        ${from}
         where ${whereWithMatch}
-        order by ${match ? "rank" : "transcript_fts.settled_at desc"}
+        order by ${match ? "rank" : "tt.settled_at desc"}
         limit ?`,
       args: [...queryArgs, input.limit],
     });
@@ -357,7 +364,7 @@ export class TranscriptIndex {
     }
 
     const count = await this.#db.$client.execute({
-      sql: "select count(*) as total from transcript_fts where session_id = ?",
+      sql: "select count(*) as total from transcript_turn where session_id = ?",
       args: [input.sessionId],
     });
     const total = numberCell(count.rows[0]?.total);
@@ -365,8 +372,8 @@ export class TranscriptIndex {
     const rows = await this.#db.$client.execute({
       // One turn keeps a bounded excerpt: a page of long turns must not flood
       // the context window of the model that asked for it.
-      sql: `select turn_id, role, settled_at, substr(content, 1, ${TRANSCRIPT_TURN_MAX_CHARS}) as content
-        from transcript_fts
+      sql: `select turn_id, role, settled_at, substr(text, 1, ${TRANSCRIPT_TURN_MAX_CHARS}) as text
+        from transcript_turn
         where session_id = ?
         order by settled_at asc, turn_id asc
         limit ? offset ?`,
@@ -380,7 +387,7 @@ export class TranscriptIndex {
         turnId: textCell(row.turn_id),
         role: textCell(row.role),
         at: numberCell(row.settled_at),
-        text: textCell(row.content),
+        text: textCell(row.text),
       })),
     };
   }
@@ -388,34 +395,173 @@ export class TranscriptIndex {
   /** Whether one session already holds an indexed turn. */
   async hasSessionRows(sessionId: string): Promise<boolean> {
     const result = await this.#db.$client.execute({
-      sql: "select 1 as found from transcript_fts where session_id = ? limit 1",
+      sql: "select 1 as found from transcript_turn where session_id = ? limit 1",
       args: [sessionId],
     });
 
     return result.rows.length > 0;
   }
 
-  /** Index every settled turn of one session. */
+  /** The sessions that already hold at least one index row. */
+  async indexedSessionIds(): Promise<Set<string>> {
+    const result = await this.#db.$client.execute({
+      sql: "select distinct session_id from transcript_turn",
+      args: [],
+    });
+
+    return new Set(result.rows.map((row) => textCell(row.session_id)));
+  }
+
+  /** Index every settled turn of one session, in one transaction. */
   async indexSessionTurns(
     sessionId: string,
     turns: readonly TurnRecord[]
   ): Promise<void> {
-    for (const record of turns) {
-      await this.indexSettledTurn({
-        sessionId,
-        turnId: record.id,
-        turn: record.content,
-        settledAt: (record.completedAt ?? record.createdAt).getTime(),
-      });
+    const botId = await this.#recallableSessionOf(sessionId);
+    if (botId === undefined) {
+      return;
     }
+
+    const rows = turns.flatMap((record): IndexedTurn[] => {
+      const { type } = record.content;
+      const content = boundedRecallText(recallTextOf(record.content).trim());
+      if (record.content.status !== "done" || content.length === 0) {
+        return [];
+      }
+      if (type !== "user" && type !== "assistant") {
+        return [];
+      }
+
+      return [
+        {
+          sessionId,
+          turnId: record.id,
+          botId,
+          role: type,
+          content,
+          settledAt: (record.completedAt ?? record.createdAt).getTime(),
+        },
+      ];
+    });
+
+    await this.#db.transaction(async (tx) => {
+      for (const row of rows) {
+        await this.#removeTurnIn(tx, row.sessionId, row.turnId);
+        await this.#insertTurnIn(tx, row);
+      }
+    });
   }
 
   /** Remove every row of one session; a delete and a rebuild both start here. */
   async removeSession(sessionId: string): Promise<void> {
-    await this.#db.$client.execute({
-      sql: "delete from transcript_fts where session_id = ?",
-      args: [sessionId],
+    await this.#db.transaction(async (tx) => {
+      const rows = await tx
+        .select({
+          id: transcript_turn_table.id,
+          text: transcript_turn_table.text,
+        })
+        .from(transcript_turn_table)
+        .where(eq(transcript_turn_table.sessionId, sessionId));
+
+      for (const row of rows) {
+        await this.#deleteFtsRowIn(tx, row.id, row.text);
+      }
+
+      await tx
+        .delete(transcript_turn_table)
+        .where(eq(transcript_turn_table.sessionId, sessionId));
     });
+  }
+
+  /** The Bot id of a main session that recall may read, or undefined. */
+  async #recallableSessionOf(sessionId: string): Promise<string | undefined> {
+    const [session] = await this.#db
+      .select({
+        botId: session_table.botId,
+        kind: session_table.kind,
+        deletedAt: session_table.deletedAt,
+      })
+      .from(session_table)
+      .where(eq(session_table.id, sessionId))
+      .limit(1);
+
+    if (
+      session === undefined ||
+      session.kind !== "main" ||
+      session.deletedAt !== null
+    ) {
+      return undefined;
+    }
+
+    return session.botId;
+  }
+
+  /** Delete one Turn's row and its index entry, if it holds one. */
+  async #removeTurnIn(
+    tx: Transaction,
+    sessionId: string,
+    turnId: string
+  ): Promise<void> {
+    const rows = await tx
+      .select({
+        id: transcript_turn_table.id,
+        text: transcript_turn_table.text,
+      })
+      .from(transcript_turn_table)
+      .where(
+        and(
+          eq(transcript_turn_table.sessionId, sessionId),
+          eq(transcript_turn_table.turnId, turnId)
+        )
+      );
+
+    for (const row of rows) {
+      await this.#deleteFtsRowIn(tx, row.id, row.text);
+    }
+
+    await tx
+      .delete(transcript_turn_table)
+      .where(
+        and(
+          eq(transcript_turn_table.sessionId, sessionId),
+          eq(transcript_turn_table.turnId, turnId)
+        )
+      );
+  }
+
+  /** Write one Turn and its index entry. */
+  async #insertTurnIn(tx: Transaction, turn: IndexedTurn): Promise<void> {
+    const [row] = await tx
+      .insert(transcript_turn_table)
+      .values({
+        botId: turn.botId,
+        sessionId: turn.sessionId,
+        turnId: turn.turnId,
+        role: turn.role,
+        settledAt: new Date(turn.settledAt),
+        text: turn.content,
+      })
+      .returning({ id: transcript_turn_table.id });
+
+    if (row === undefined) {
+      return;
+    }
+
+    await tx.run(
+      sql`insert into transcript_fts (rowid, text) values (${row.id}, ${turn.content})`
+    );
+  }
+
+  /** Remove one entry from the virtual table. */
+  async #deleteFtsRowIn(
+    tx: Transaction,
+    id: number,
+    text: string
+  ): Promise<void> {
+    await tx.run(
+      sql`insert into transcript_fts (transcript_fts, rowid, text)
+        values ('delete', ${id}, ${text})`
+    );
   }
 }
 

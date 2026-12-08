@@ -100,3 +100,15 @@ export const TRANSCRIPT_READ_MAX_TURNS = 20;
 
 /** The most characters one Turn contributes to a transcript read. */
 export const TRANSCRIPT_TURN_MAX_CHARS = 2000;
+
+/** The most characters one Turn contributes to the recall index. */
+export const TRANSCRIPT_INDEX_MAX_CHARS = 10_000;
+
+/** The tail of a long Turn the recall index keeps: the latest context. */
+export const TRANSCRIPT_INDEX_TAIL_CHARS = 2000;
+
+/** The most search hits one query counts. A full count costs one lookup per hit. */
+export const TRANSCRIPT_SEARCH_TOTAL_CAP = 200;
+
+/** The largest Memory Note one write may produce. */
+export const MEMORY_NOTE_MAX_BYTES = 256 * 1024;

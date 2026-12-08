@@ -218,6 +218,13 @@
       "when": 1796656612402,
       "tag": "0030_massive_boomer",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1796719322611,
+      "tag": "0031_skinny_turbo",
+      "breakpoints": true
     }
   ]
 }
