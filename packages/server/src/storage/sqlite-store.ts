@@ -36,6 +36,8 @@ import type {
   TurnWrite,
 } from "@workspace/agent/store";
 import type { Database, SessionInsertModel, SessionModel } from "@workspace/db";
+import { session_table } from "@workspace/db";
+import { and, eq, isNull } from "drizzle-orm";
 
 import type {
   OutboxCandidate,
@@ -48,6 +50,7 @@ import { SessionEventStore } from "./session-event-store";
 import { SessionStore } from "./session-store";
 import { StepStore } from "./step-store";
 import { TimerStore } from "./timer-store";
+import { TranscriptIndex } from "./transcript-index";
 import { TurnBranch } from "./turn-branch";
 import { TurnStore } from "./turn-store";
 
@@ -77,10 +80,18 @@ export class SQLiteStore
   readonly #outbox: OutboxStore;
   readonly #timers: TimerStore;
   readonly #runs: RunStore;
+  readonly #transcripts: TranscriptIndex;
+  readonly #db: Database;
 
   constructor(db: Database) {
+    this.#db = db;
+    this.#transcripts = new TranscriptIndex(db);
     this.#sessions = new SessionStore(db);
-    this.#turns = new TurnStore(db);
+    this.#turns = new TurnStore(db, {
+      onSettled: async (settled) => {
+        await this.#transcripts.indexSettledTurn(settled);
+      },
+    });
     this.#branch = new TurnBranch(db);
     this.#steps = new StepStore(db, {
       resolveTurnOwner: (sessionId, turnId) =>
@@ -91,6 +102,57 @@ export class SQLiteStore
     this.#outbox = new OutboxStore(db);
     this.#timers = new TimerStore(db);
     this.#runs = new RunStore(db);
+  }
+
+  /** The recall index, for the Bot Memory tools. */
+  get transcripts(): TranscriptIndex {
+    return this.#transcripts;
+  }
+
+  /**
+   * Index the main sessions that the recall index does not hold yet.
+   *
+   * A session with no indexed row predates this feature, or a rebuild removed
+   * its rows. The Session Event Log is the source of truth, so the turns are
+   * rebuilt from it. A second run finds the rows and does nothing.
+   *
+   * A pass that stopped halfway leaves a session with some rows. The normal
+   * run skips it; `force` drops the session's rows and rebuilds them from the
+   * log, so a full rebuild is always one call away.
+   */
+  async backfillTranscriptIndex(
+    options: { force?: boolean } = {}
+  ): Promise<number> {
+    const sessions = await this.#db
+      .select({ id: session_table.id })
+      .from(session_table)
+      .where(
+        and(eq(session_table.kind, "main"), isNull(session_table.deletedAt))
+      );
+
+    // One read tells which sessions already hold a row, so the loop does not
+    // ask once per session: a large database must not pay a query per session.
+    const indexedSessions = await this.#transcripts.indexedSessionIds();
+
+    let indexed = 0;
+    for (const session of sessions) {
+      const hasRows = indexedSessions.has(session.id);
+      if (hasRows && options.force !== true) {
+        continue;
+      }
+      const turns: TurnRecord[] = await this.rebuildTurns(session.id);
+      // A forced rebuild clears stale rows even when the log holds no turn.
+      if (hasRows) {
+        await this.#transcripts.removeSession(session.id);
+      }
+      if (turns.length === 0) {
+        continue;
+      }
+      await this.#transcripts.indexSessionTurns(session.id, turns);
+      indexed += 1;
+    }
+
+    return indexed;
   }
 
   async listSessions(input: {
@@ -152,6 +214,18 @@ export class SQLiteStore
     return await this.#sessions.listSessionsByBotOrDelegateBotId(botId);
   }
 
+  async liveSessionIdOf(botId: string): Promise<string | null> {
+    return await this.#sessions.liveSessionIdOf(botId);
+  }
+
+  async listSessionsForConsolidation(input: {
+    botId: string;
+    after: number | null;
+    cutoff: number;
+  }): Promise<SessionModel[]> {
+    return await this.#sessions.listSessionsForConsolidation(input);
+  }
+
   async getSessionById(sessionId: string): Promise<SessionModel | null> {
     return await this.#sessions.getSessionById(sessionId);
   }
@@ -175,7 +249,14 @@ export class SQLiteStore
     sessionId: string,
     deletedAt: Date
   ): Promise<{ removed: boolean; sessionIds: string[] }> {
-    return await this.#sessions.deleteSession(sessionId, deletedAt);
+    const result = await this.#sessions.deleteSession(sessionId, deletedAt);
+    // A soft delete hides the sessions from every query, so their recall rows
+    // would never be read again: drop them here instead of keeping the words.
+    for (const removedId of result.sessionIds) {
+      await this.#transcripts.removeSession(removedId);
+    }
+
+    return result;
   }
 
   async updateSessionById(sessionId: string, title: string): Promise<number> {

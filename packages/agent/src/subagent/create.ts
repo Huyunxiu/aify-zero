@@ -83,6 +83,11 @@ export const FORBIDDEN_SUBAGENT_TOOLS: ReadonlySet<string> = new Set([
   "send-message",
   "stop-agent",
   "update-bot",
+  // Bot Memory belongs to a main session. A child reads memory and never
+  // changes it, because two children could write one file at once.
+  "memory-write",
+  "memory-edit",
+  "memory-delete",
 ]);
 
 /**

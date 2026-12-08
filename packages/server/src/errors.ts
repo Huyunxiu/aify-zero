@@ -66,6 +66,25 @@ export const ErrorMap = {
       "This Bot has an active or awaiting-approval session. Wait for it to settle and try again.",
     data: z.object({ botId: z.string(), sessionId: z.string() }),
   },
+  MEMORY_FILE_NOT_FOUND: {
+    status: 404,
+    message: "The requested memory file was not found.",
+    data: z.object({ path: z.string() }),
+  },
+  MEMORY_FILE_INVALID: {
+    status: 400,
+    message: "The memory file path or body is not valid.",
+    data: z.object({ path: z.string(), reason: z.string() }),
+  },
+  MEMORY_CONSOLIDATION_BUSY: {
+    status: 409,
+    message:
+      "Memory consolidation cannot start while this Bot has a running session or another pass is active.",
+    data: z.object({
+      botId: z.string(),
+      reason: z.enum(["session-running", "consolidating"]),
+    }),
+  },
   CANNOT_DELETE_DEFAULT_BOT: {
     status: 400,
     message: "The built-in Bot cannot be deleted.",

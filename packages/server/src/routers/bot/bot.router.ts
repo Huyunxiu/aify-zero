@@ -3,6 +3,9 @@ import { publicProcedure } from "../../index";
 import type { ServerRuntime } from "../../runtime";
 import {
   botIdInputSchema,
+  botMemoryConsolidationsInputSchema,
+  botMemoryFileInputSchema,
+  botMemoryWriteInputSchema,
   createBotInputSchema,
   deleteBotInputSchema,
   testBotMcpInputSchema,
@@ -11,7 +14,7 @@ import {
 
 /** Create Bot procedures bound to one server runtime. */
 export function createBotRouter(runtime: ServerRuntime) {
-  const { botService } = runtime;
+  const { botService, botMemoryService } = runtime;
 
   const list = publicProcedure
     .route({ method: "GET", path: "/bots" })
@@ -89,9 +92,82 @@ export function createBotRouter(runtime: ServerRuntime) {
         await botService.testBotMcp(input.botId, input.server)
     );
 
+  const memoryState = publicProcedure
+    .route({ method: "GET", path: "/bots/{botId}/memory" })
+    .errors({ BOT_NOT_FOUND: ErrorMap.BOT_NOT_FOUND })
+    .input(botIdInputSchema)
+    .handler(async ({ input }) => await botMemoryService.state(input.botId));
+
+  const memoryFile = publicProcedure
+    .route({ method: "GET", path: "/bots/{botId}/memory/file" })
+    .errors({
+      BOT_NOT_FOUND: ErrorMap.BOT_NOT_FOUND,
+      MEMORY_FILE_NOT_FOUND: ErrorMap.MEMORY_FILE_NOT_FOUND,
+      MEMORY_FILE_INVALID: ErrorMap.MEMORY_FILE_INVALID,
+    })
+    .input(botMemoryFileInputSchema)
+    .handler(
+      async ({ input }) =>
+        await botMemoryService.readFile(input.botId, input.path)
+    );
+
+  const writeMemoryFile = publicProcedure
+    .route({ method: "PUT", path: "/bots/{botId}/memory/file" })
+    .errors({
+      BOT_NOT_FOUND: ErrorMap.BOT_NOT_FOUND,
+      MEMORY_FILE_INVALID: ErrorMap.MEMORY_FILE_INVALID,
+    })
+    .input(botMemoryWriteInputSchema)
+    .handler(
+      async ({ input }) =>
+        await botMemoryService.writeFile(input.botId, input.path, input.content)
+    );
+
+  const deleteMemoryFile = publicProcedure
+    .route({ method: "DELETE", path: "/bots/{botId}/memory/file" })
+    .errors({
+      BOT_NOT_FOUND: ErrorMap.BOT_NOT_FOUND,
+      MEMORY_FILE_NOT_FOUND: ErrorMap.MEMORY_FILE_NOT_FOUND,
+      MEMORY_FILE_INVALID: ErrorMap.MEMORY_FILE_INVALID,
+    })
+    .input(botMemoryFileInputSchema)
+    .handler(
+      async ({ input }) =>
+        await botMemoryService.deleteFile(input.botId, input.path)
+    );
+
+  const consolidateMemory = publicProcedure
+    .route({ method: "POST", path: "/bots/{botId}/memory/consolidations" })
+    .errors({
+      BOT_NOT_FOUND: ErrorMap.BOT_NOT_FOUND,
+      MODEL_NOT_FOUND: ErrorMap.MODEL_NOT_FOUND,
+      MEMORY_CONSOLIDATION_BUSY: ErrorMap.MEMORY_CONSOLIDATION_BUSY,
+    })
+    .input(botIdInputSchema)
+    .handler(async ({ input }) => ({
+      run: await botMemoryService.triggerConsolidation(input.botId),
+    }));
+
+  const listConsolidations = publicProcedure
+    .route({ method: "GET", path: "/bots/{botId}/memory/consolidations" })
+    .errors({ BOT_NOT_FOUND: ErrorMap.BOT_NOT_FOUND })
+    .input(botMemoryConsolidationsInputSchema)
+    .handler(async ({ input }) => ({
+      runs: await botMemoryService.listConsolidations(
+        input.botId,
+        input.limit ?? 20
+      ),
+    }));
+
   return {
     list,
     get,
+    memoryState,
+    memoryFile,
+    writeMemoryFile,
+    deleteMemoryFile,
+    consolidateMemory,
+    listConsolidations,
     delegationCandidates,
     create,
     update,

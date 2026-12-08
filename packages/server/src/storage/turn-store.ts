@@ -51,14 +51,48 @@ function toTurnRecord(
     content: turn.content,
   };
 }
+/** The facts a settled turn reports to the recall index. */
+export type SettledTurn = {
+  sessionId: string;
+  turnId: string;
+  turn: AgentTurn<AgentToolSet>;
+  settledAt: number;
+};
+
+export type TurnStoreOptions = {
+  /** Called after a turn write lands, so the recall index follows the record. */
+  onSettled?: (turn: SettledTurn) => Promise<void>;
+};
+
 export class TurnStore implements Pick<
   AgentStore,
   "saveTurn" | "saveClaimedTurns" | "beginTurn" | "updateTurn" | "rebuildTurns"
 > {
   readonly #db: Database;
+  readonly #onSettled: ((turn: SettledTurn) => Promise<void>) | undefined;
 
-  constructor(db: Database) {
+  constructor(db: Database, options: TurnStoreOptions = {}) {
     this.#db = db;
+    this.#onSettled = options.onSettled;
+  }
+
+  /** Report one settled turn to the recall index; a failure must not undo a write. */
+  async #settle(turn: TurnWrite): Promise<void> {
+    if (this.#onSettled === undefined) {
+      return;
+    }
+
+    const settledAt =
+      typeof turn.content.completedAt === "number"
+        ? turn.content.completedAt
+        : turn.createdAt.getTime();
+
+    await this.#onSettled({
+      sessionId: turn.sessionId,
+      turnId: turn.id,
+      turn: turn.content,
+      settledAt,
+    }).catch(() => null);
   }
 
   async rebuildTurns(sessionId: string): Promise<TurnRecord[]> {
@@ -88,6 +122,8 @@ export class TurnStore implements Pick<
       }
     });
 
+    await this.#settle(turn);
+
     return 1;
   }
   async saveClaimedTurns({
@@ -116,54 +152,63 @@ export class TurnStore implements Pick<
       byInboxId.set(claim.inboxId, claim.turn);
     }
 
-    return await this.#db.transaction(async (tx) => {
-      // The claim and the write share one transaction: deleting no row means
-      // another party claimed the whole batch, and no turn may be written then.
-      const claimed = await deleteInboxRows(
-        tx,
-        sessionId,
-        claims.map((claim) => claim.inboxId)
-      );
+    return await this.#db
+      .transaction(async (tx) => {
+        // The claim and the write share one transaction: deleting no row means
+        // another party claimed the whole batch, and no turn may be written then.
+        const claimed = await deleteInboxRows(
+          tx,
+          sessionId,
+          claims.map((claim) => claim.inboxId)
+        );
 
-      if (claimed.length === 0) {
-        throw new InboxItemNotFoundError(firstClaim.inboxId);
-      }
-
-      // Recompute the parent chain from the rows that were claimed: a missing
-      // row takes no place, so the chain never points at it.
-      let parentId = parentTurnId ?? null;
-      const written: string[] = [];
-
-      for (const inboxRow of claimed.toSorted(
-        (left, right) => left.seq - right.seq
-      )) {
-        const turn = byInboxId.get(inboxRow.id);
-        if (!turn) {
-          throw new Error(
-            `claimed inbox row ${inboxRow.id} has no turn to write`
-          );
+        if (claimed.length === 0) {
+          throw new InboxItemNotFoundError(firstClaim.inboxId);
         }
 
-        // The key names the unit this item reports. A fork needs it to tell a
-        // report it inherits from a unit whose report never comes.
-        const write: TurnWrite = {
-          ...turn,
-          parentId,
-          metadata: { noticeRef: inboxRow.dedupeKey },
-        };
-        await writeWholeTurnIn(tx, write);
+        // Recompute the parent chain from the rows that were claimed: a missing
+        // row takes no place, so the chain never points at it.
+        let parentId = parentTurnId ?? null;
+        const written: string[] = [];
 
-        parentId = write.id;
-        written.push(write.id);
-      }
+        for (const inboxRow of claimed.toSorted(
+          (left, right) => left.seq - right.seq
+        )) {
+          const turn = byInboxId.get(inboxRow.id);
+          if (!turn) {
+            throw new Error(
+              `claimed inbox row ${inboxRow.id} has no turn to write`
+            );
+          }
 
-      const last = written.at(-1);
-      if (head && last !== undefined) {
-        await setHeadIn(tx, sessionId, last);
-      }
+          // The key names the unit this item reports. A fork needs it to tell a
+          // report it inherits from a unit whose report never comes.
+          const write: TurnWrite = {
+            ...turn,
+            parentId,
+            metadata: { noticeRef: inboxRow.dedupeKey },
+          };
+          await writeWholeTurnIn(tx, write);
 
-      return written;
-    });
+          parentId = write.id;
+          written.push(write.id);
+        }
+
+        const last = written.at(-1);
+        if (head && last !== undefined) {
+          await setHeadIn(tx, sessionId, last);
+        }
+
+        return written;
+      })
+      .then(async (written) => {
+        // Index after the claim commits: the rows are visible to other readers now.
+        for (const claimed of claims) {
+          await this.#settle(claimed.turn);
+        }
+
+        return written;
+      });
   }
   async beginTurn({ turn }: { turn: TurnWrite }): Promise<void> {
     // Force `streaming`: a resumed wait-review turn may still carry its old
@@ -214,38 +259,54 @@ export class TurnStore implements Pick<
     turn: AgentTurn,
     { stepIds }: { stepIds?: ReadonlySet<string> } = {}
   ): Promise<number> {
-    return await this.#db.transaction(async (tx) => {
-      const updated = await settleTurnHeaderIn(tx, {
-        sessionId,
-        turnId: id,
-        content: turn,
-        at: turn.completedAt ?? Date.now(),
-      });
+    return await this.#db
+      .transaction(async (tx) => {
+        const updated = await settleTurnHeaderIn(tx, {
+          sessionId,
+          turnId: id,
+          content: turn,
+          at: turn.completedAt ?? Date.now(),
+        });
 
-      // A turn without a row has no beginning to settle. The caller writes the
-      // whole turn, and an event here would be a settlement that the reduce
-      // cannot attach to anything.
-      if (updated === 0) {
-        return 0;
-      }
+        // A turn without a row has no beginning to settle. The caller writes the
+        // whole turn, and an event here would be a settlement that the reduce
+        // cannot attach to anything.
+        if (updated === 0) {
+          return 0;
+        }
 
-      if (stepIds) {
-        for (const step of turn.content) {
-          if (!stepIds.has(step.id)) {
-            continue;
+        if (stepIds) {
+          for (const step of turn.content) {
+            if (!stepIds.has(step.id)) {
+              continue;
+            }
+
+            await writeStepAndUpdateSummaryIn(tx, {
+              sessionId,
+              turnId: id,
+              step: step as AgentStep<AgentToolSet>,
+              at: step.completedAt ?? step.createdAt,
+              runId: await lastRunIdOfStep(tx, sessionId, step.id),
+            });
           }
+        }
 
-          await writeStepAndUpdateSummaryIn(tx, {
+        return updated;
+      })
+      .then(async (updated) => {
+        if (updated > 0) {
+          await this.#settle({
+            id,
             sessionId,
-            turnId: id,
-            step: step as AgentStep<AgentToolSet>,
-            at: step.completedAt ?? step.createdAt,
-            runId: await lastRunIdOfStep(tx, sessionId, step.id),
+            type: turn.type,
+            parentId: null,
+            createdAt: new Date(turn.createdAt),
+            content: turn as AgentTurn<AgentToolSet>,
+            runId: null,
           });
         }
-      }
 
-      return updated;
-    });
+        return updated;
+      });
   }
 }

@@ -135,8 +135,9 @@ Window" names the limit, not the occupancy.
 _Avoid_: Context usage, token count, context size
 
 **Context Breakdown**:
-The parts of the Context Occupancy in the Composer Popover: five categories, each with a share
-of the window and its details on demand. The word is defined in `packages/agent/GLOSSARY.md`;
+The parts of the Context Occupancy in the Composer Popover: six categories, each with a share
+of the window and its details on demand. The sixth is Memory: the Bot Memory Index the prompt
+carries at its tail. The word is defined in `packages/agent/GLOSSARY.md`;
 the Popover lists the parts and draws them as a segmented bar.
 _Avoid_: Context usage detail, token chart, context composition
 

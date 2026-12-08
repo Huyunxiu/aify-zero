@@ -246,6 +246,15 @@ function fileBasename(filePath: unknown): string | undefined {
   return segments.at(-1);
 }
 
+/** A memory tool's row: its verb and the file it touched. */
+const memoryLabel =
+  (verb: string) =>
+  (part: AgentToolPart<AgentToolSet>): string => {
+    const { input } = part as { input?: { path?: unknown } };
+    const name = fileBasename(input?.path);
+    return name ? `${verb} memory ${name}` : `${verb} memory`;
+  };
+
 /** A Bot call names the Bot it reads or changes, when the input carries one. */
 const botCallLabel =
   (field: "botId" | "name", verb: string) =>
@@ -302,6 +311,18 @@ const TOOL_PART_LABEL: Record<
   "tool-create-bot": botCallLabel("name", "Create Bot"),
   "tool-update-bot": botCallLabel("botId", "Update Bot"),
   "tool-load-skill": "Load skill",
+  "tool-memory-list": "Memory list",
+  "tool-memory-read": memoryLabel("Read"),
+  "tool-memory-write": memoryLabel("Write"),
+  "tool-memory-edit": memoryLabel("Edit"),
+  "tool-memory-delete": memoryLabel("Delete"),
+  "tool-search-transcripts": (part) => {
+    const query = (part as { input?: { query?: unknown } }).input?.query;
+    return typeof query === "string" && query.length > 0
+      ? `Search transcripts: ${query}`
+      : "Search transcripts";
+  },
+  "tool-read-transcript": "Read transcript",
   "tool-job-kill": "Jobs",
   "tool-job-list": "Jobs",
   "tool-job-output": "Jobs",

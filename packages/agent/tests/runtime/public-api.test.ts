@@ -283,7 +283,7 @@ describe("public API", () => {
           expect(store.cleared).toHaveLength(1);
           expect(runner.state().paused).toStrictEqual([]);
         },
-        { timeout: 15_000 }
+        { interval: 20, timeout: 15_000 }
       );
       expect(provider.requests).toHaveLength(1);
     } finally {

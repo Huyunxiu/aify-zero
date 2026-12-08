@@ -6,6 +6,7 @@ import {
   createMcpToolApprovalPattern,
   mcpApprovalClass,
   McpExtension,
+  MemoryExtension,
   SkillExtension,
   timeZoneOrHost,
 } from "@workspace/agent";
@@ -16,12 +17,15 @@ import type {
   McpManager,
   ResolveHostInput,
   SessionHostConfig,
+  SessionKind,
 } from "@workspace/agent";
 
 import type { DataPaths } from "../config";
 import { resolveEffectiveMcpServers } from "../mcp/effective";
+import { createBotMemoryPorts } from "../memory/ports";
 import type { SettingsService } from "../routers/settings/settings.service";
 import type { SandboxRegistry } from "../sandbox/registry";
+import type { SQLiteStore } from "../storage/sqlite-store";
 import { createBotContextSource, createBotSkillSource } from "./directories";
 import type { SessionDirectoryResolver } from "./directories";
 import { acceptedEffort } from "./host";
@@ -38,7 +42,18 @@ export interface SessionHostResolverDeps {
   readonly resolveDirectories: SessionDirectoryResolver;
   readonly sandboxes: Pick<SandboxRegistry, "acquire">;
   readonly mcpManager: McpManager;
-  readonly paths: Pick<DataPaths, "getSessionDir" | "getBotWorkspaceDir">;
+  readonly paths: Pick<
+    DataPaths,
+    "getSessionDir" | "getBotWorkspaceDir" | "getBotMemoryDir"
+  >;
+  /** The recall index, so the Bot Memory tools can search earlier sessions. */
+  readonly transcripts: SQLiteStore["transcripts"];
+  /**
+   * The kind of one session, so only a main session writes Bot Memory.
+   *
+   * A Side Session is a full session, and it reads memory without changing it.
+   */
+  readonly sessionKindOf: (sessionId: string) => Promise<SessionKind>;
   /** The custom Bots this session's Bot may start, from the Delegation policy. */
   readonly resolveDelegatableBots: (botId: string) => Promise<DelegatableBot[]>;
   /**
@@ -105,6 +120,29 @@ export function createSessionHostResolver(deps: SessionHostResolverDeps) {
       : settings.compaction;
     const resolvedEffort = acceptedEffort(configured, effort);
 
+    const memoryPorts = createBotMemoryPorts({
+      paths: deps.paths,
+      transcripts: deps.transcripts,
+      botId: bot.id,
+      sessionId,
+    });
+    // Only a main session and the offline pass change memory files. A Side
+    // Session reads them: its edits belong to the host session it came from.
+    const sessionKind =
+      purpose === "compaction" || purpose === "memory-consolidation"
+        ? undefined
+        : await deps.sessionKindOf(sessionId);
+    const memoryMode =
+      purpose === "memory-consolidation" || sessionKind === "main"
+        ? "write"
+        : "read";
+    const memoryExtension = new MemoryExtension({
+      id: "memory",
+      mode: memoryMode,
+      memory: memoryPorts.memory,
+      recall: memoryPorts.recall,
+    });
+
     return {
       model: {
         ref: configured.ref,
@@ -137,21 +175,24 @@ export function createSessionHostResolver(deps: SessionHostResolverDeps) {
       extensions:
         purpose === "compaction"
           ? []
-          : [
-              new McpExtension({
-                id: "mcp",
-                manager: deps.mcpManager,
-                servers: effectiveMcpServers,
-              }),
-              new SkillExtension({
-                id: "filesystem-skills",
-                sources: [createBotSkillSource(dirs)],
-              }),
-              new ContextExtension({
-                id: "filesystem-context",
-                sources: [createBotContextSource(dirs)],
-              }),
-            ],
+          : purpose === "memory-consolidation"
+            ? [memoryExtension]
+            : [
+                new McpExtension({
+                  id: "mcp",
+                  manager: deps.mcpManager,
+                  servers: effectiveMcpServers,
+                }),
+                new SkillExtension({
+                  id: "filesystem-skills",
+                  sources: [createBotSkillSource(dirs)],
+                }),
+                new ContextExtension({
+                  id: "filesystem-context",
+                  sources: [createBotContextSource(dirs)],
+                }),
+                memoryExtension,
+              ],
     };
   };
 }

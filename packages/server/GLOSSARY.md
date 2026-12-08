@@ -42,6 +42,34 @@ The persistent cross-session working directory of one Bot, located by default at
 root when a project is attached.
 _Avoid_: 项目目录, 会话目录, 临时目录
 
+**Bot Memory (Bot 记忆)**:
+The durable knowledge of one Bot that stays true across sessions: preferences, verified facts,
+recurring decisions, and lessons. It is stored as Markdown files in the Bot's Memory Directory,
+not in SQLite and not in a vector store. Every Bot, including the Default Bot, has one.
+_Avoid_: 长期记忆、记忆库、知识库
+
+**Memory Directory (记忆目录)**:
+The directory `<botHome>/memory` that holds one Bot's Memory Index and Memory Notes. It is
+separate from the Bot Workspace and from the human-authored `AGENTS.md` files, and it is not in
+the Sandbox mount set. A session reaches it only through the memory tools.
+_Avoid_: 记忆库目录、缓存目录
+
+**Memory Index (记忆索引)**:
+The file `MEMORY.md` in the Memory Directory. It is a short map of the Memory Notes, and it is
+the one memory body that enters the System Prompt at the start of a Run.
+_Avoid_: 记忆目录、总索引、记忆摘要
+
+**Memory Note (记忆笔记)**:
+Any `.md` file in the Memory Directory other than the Memory Index. It holds one topic, and the
+Assistant reads it on demand with `memory-read`.
+_Avoid_: 记忆条目、记忆片段、笔记文件
+
+**Memory Consolidation (记忆整理)**:
+The offline pass that reads the main Sessions of one Bot with new activity since the previous
+successful pass, checks the Memory Notes against them, and rewrites the memory. It runs off the
+session list with a per-Bot watermark, and it mounts only the memory tools.
+_Avoid_: 记忆清理、记忆压缩、自动 dreaming
+
 **Subagent Host (子代理宿主)**:
 The server resolver that gathers one Delegated Bot run's host facts: the target Bot's directories,
 model and effort, skills, MCP servers, tool groups, and environment, plus the second sandbox

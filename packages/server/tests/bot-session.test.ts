@@ -294,11 +294,22 @@ describe("bot session integration", () => {
     });
 
     expect(turnHost.extensions?.map((extension) => extension.id)).toStrictEqual(
-      ["mcp", "filesystem-skills", "filesystem-context"]
+      ["mcp", "filesystem-skills", "filesystem-context", "memory"]
     );
     // A summary reads the transcript; it must not open a server or scan a
     // directory to answer.
     expect(compactionHost.extensions).toStrictEqual([]);
+
+    const consolidationHost = await server.runtime.resolveSessionHost({
+      sessionId: "assembly-consolidation-s1",
+      model: TEST_MODEL,
+      purpose: "memory-consolidation",
+    });
+
+    // An offline pass mounts memory and nothing else.
+    expect(
+      consolidationHost.extensions?.map((extension) => extension.id)
+    ).toStrictEqual(["memory"]);
   });
 
   test("createSession allows explicitly detaching a project when the Bot has a defaultProjectId", async () => {

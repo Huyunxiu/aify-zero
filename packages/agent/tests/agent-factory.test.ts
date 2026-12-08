@@ -106,6 +106,17 @@ describe("the approval notice in the prompt", () => {
   });
 });
 
+describe("a memory-consolidation assembly", () => {
+  test("mounts the host extensions and no built-in tool group", async () => {
+    const agent = await makeAgent({ purpose: "memory-consolidation" });
+
+    expect(agent.tools.bash).toBeUndefined();
+    expect(agent.tools["read-file"]).toBeUndefined();
+    expect(agent.tools["create-subagent"]).toBeUndefined();
+    expect(agent.instructions).toBe("");
+  });
+});
+
 describe("the notice writer a session is assembled with", () => {
   test("is the one the host handed over, not a second one made here", async () => {
     // A notice nobody can queue: this test is about which writer arrives, not

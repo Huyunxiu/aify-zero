@@ -837,3 +837,111 @@ export const auth_api_key_table = sqliteTable(
 );
 
 export type AuthApiKeyModel = InferSelectModel<typeof auth_api_key_table>;
+
+/**
+ * One Memory Consolidation pass of one Bot.
+ *
+ * The row records what the pass read, what it changed, and what it cost. The
+ * watermark is the Session `Last Activity` cutoff: the next pass reads only main
+ * Sessions that changed after it, so repeated passes do not read old history
+ * again. A failed pass keeps the previous watermark and records the reason.
+ *
+ * The shapes of `status`, `trigger`, `changed_files`, and `usage` align with
+ * `@workspace/agent-client` (`memory.ts`); this package does not depend on the
+ * protocol package, so the literals stay here. Change both together.
+ */
+export const bot_memory_consolidation_table = sqliteTable(
+  "bot_memory_consolidation",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    botId: text("bot_id").notNull(),
+    /** `manual` today; `auto` is reserved for v2 automatic consolidation. */
+    trigger: text("trigger", { enum: ["manual", "auto"] })
+      .notNull()
+      .default("manual"),
+    status: text("status", { enum: ["running", "done", "failed"] })
+      .notNull()
+      .default("running"),
+    /** The cutoff of the last successful pass; null on the first pass. */
+    watermarkBefore: integer("watermark_before", { mode: "timestamp_ms" }),
+    /** The cutoff this pass read up to; written only when the pass is `done`. */
+    watermarkAfter: integer("watermark_after", { mode: "timestamp_ms" }),
+    /** Relative paths of the memory files this pass added, changed, or removed. */
+    changedFiles: text("changed_files", { mode: "json" })
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'`),
+    summary: text("summary"),
+    usage: text("usage", {
+      mode: "json",
+    }).$type<{
+      inputTokens: number;
+      outputTokens: number;
+      totalTokens: number;
+    } | null>(),
+    error: text("error"),
+    startedAt: integer("started_at", { mode: "timestamp_ms" }).notNull(),
+    finishedAt: integer("finished_at", { mode: "timestamp_ms" }),
+  },
+  (table) => [
+    // The history list reads one Bot newest first; the watermark lookup does too.
+    index("idx_bot_memory_consolidation_bot_started").on(
+      table.botId,
+      table.startedAt
+    ),
+  ]
+);
+
+export type BotMemoryConsolidationModel = InferSelectModel<
+  typeof bot_memory_consolidation_table
+>;
+
+/**
+ * One settled turn of a main Session, as the recall index keeps it.
+ *
+ * The Session Event Log is the source of truth. This row is the search surface:
+ * every field a query filters on is a real column with a real index, so a read,
+ * a session delete, or the Fork de-duplication never scans the whole history.
+ * `text` is the bounded excerpt the index holds, and `transcript_fts` indexes it
+ * with external content, so the words are stored once.
+ */
+export const transcript_turn_table = sqliteTable(
+  "transcript_turn",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    /** The Bot that owns the Session. */
+    botId: text("bot_id").notNull(),
+    sessionId: text("session_id").notNull(),
+    /** The Turn id; a Fork copies it. */
+    turnId: text("turn_id").notNull(),
+    role: text("role", { enum: ["user", "assistant"] }).notNull(),
+    settledAt: integer("settled_at", { mode: "timestamp_ms" }).notNull(),
+    /** The recall text: the Turn's text parts, cut to a bounded excerpt. */
+    text: text("text").notNull(),
+  },
+  (table) => [
+    // One row per Turn of one Session, so indexing one Turn twice is a no-op.
+    uniqueIndex("idx_transcript_turn_session_turn").on(
+      table.sessionId,
+      table.turnId
+    ),
+    // A Fork copies the Turn id; a search keeps the earliest Session of the copies.
+    index("idx_transcript_turn_bot_turn").on(table.botId, table.turnId),
+    // Read one Session's turns in order, and drop them with the Session.
+    index("idx_transcript_turn_session_settled").on(
+      table.sessionId,
+      table.settledAt
+    ),
+    // The LIKE fallback walks one Bot's turns from the newest.
+    index("idx_transcript_turn_bot_settled").on(table.botId, table.settledAt),
+  ]
+);
+
+export type TranscriptTurnModel = InferSelectModel<
+  typeof transcript_turn_table
+>;
+export type TranscriptTurnInsertModel = InferInsertModel<
+  typeof transcript_turn_table
+>;

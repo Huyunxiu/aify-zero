@@ -65,7 +65,7 @@ dark mode, and every registered palette with zero hand-mapping or custom hover u
 
 ### Color
 
-Use the named roles. There are 39, and each one answers a question you should not answer
+Use the named roles. There are 40, and each one answers a question you should not answer
 yourself.
 
 | Job                                 | Utility                                                                                                    |
@@ -80,7 +80,7 @@ yourself.
 | A line or a border                  | `border-border`, `border-input`, `ring-ring`                                                               |
 | Status text or icon                 | `text-warning`, `text-info`, `text-success`, `text-destructive`                                            |
 | Filled status surface               | `bg-warning text-warning-foreground`, `bg-info text-info-foreground`, `bg-success text-success-foreground` |
-| Data series                         | `fill-chart-1` … `fill-chart-5`                                                                            |
+| Data series                         | `fill-chart-1` … `fill-chart-6`                                                                            |
 | Past the page                       | `bg-extreme`                                                                                               |
 
 `muted-foreground` is the one exception to the `*-foreground` rule: it is quiet text on

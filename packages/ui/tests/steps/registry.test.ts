@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vitest";
 
 import { FallbackToolStep } from "../../src/blocks/steps/fallback-tool";
+import { MemoryStep } from "../../src/blocks/steps/memory";
 import { NoteStep } from "../../src/blocks/steps/note";
 import { stepViews, viewFor } from "../../src/blocks/steps/registry";
 import type { StepPart } from "../../src/blocks/steps/types";
@@ -38,6 +39,24 @@ describe("the table of part views", () => {
 describe("the view a part is drawn with", () => {
   test("should draw a part with the view its type names", () => {
     expect(viewFor(part({ type: "text", text: "hi" }))).toBe(NoteStep);
+  });
+
+  test("should draw a Bot Memory call with its own view", () => {
+    expect(viewFor(part({ type: "tool-memory-read" }))).toBe(MemoryStep);
+  });
+
+  test("should name the memory operation and its file", () => {
+    const html = draw(
+      part({
+        type: "tool-memory-read",
+        state: "output-available",
+        input: { path: "topics/style.md" },
+        output: { code: "ok", output: "Tabs." },
+      })
+    );
+
+    expect(html).toContain("Read memory");
+    expect(html).toContain("topics/style.md");
   });
 
   test("should draw a call the table cannot name", () => {

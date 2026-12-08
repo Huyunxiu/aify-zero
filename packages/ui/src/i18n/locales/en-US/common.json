@@ -303,7 +303,8 @@
           "contextFiles": "Context Files",
           "skills": "Skills",
           "tools": "Tools",
-          "messages": "Messages"
+          "messages": "Messages",
+          "memory": "Memory"
         },
         "kinds": {
           "baseInstructions": "Base instructions",
@@ -317,7 +318,8 @@
           "userMessages": "User messages",
           "assistantReplies": "Assistant replies",
           "toolCalls": "Tool calls & results",
-          "attachments": "Attachments & media"
+          "attachments": "Attachments & media",
+          "memoryIndex": "Bot Memory index"
         },
         "sections": {
           "coreRules": "Core rules",
@@ -328,6 +330,7 @@
           "timers": "Timers",
           "toolCatalog": "Tool catalog",
           "subagentCatalogue": "Subagent catalogue",
+          "botMemory": "Bot Memory",
           "botsTools": "Bots"
         }
       }
@@ -585,7 +588,8 @@
       "skills": "Skills",
       "delegation": "Delegation",
       "mcp": "MCP servers",
-      "runtime": "Tools & Runtime"
+      "runtime": "Tools & Runtime",
+      "memory": "Memory"
     },
     "fields": {
       "avatar": "Avatar",
@@ -693,6 +697,30 @@
       "remove": "Remove",
       "uploadFailed": "The image was not accepted.",
       "removeFailed": "The avatar was not removed."
+    },
+    "memory": {
+      "title": "Bot Memory",
+      "description": "Markdown files in this Bot's Memory Directory. They stay across sessions, and every file is on disk where you can read and edit it.",
+      "filesTitle": "Memory files",
+      "empty": "This Bot has no memory files yet.",
+      "open": "Open",
+      "newPath": "New file path",
+      "newPathPlaceholder": "topic/note.md",
+      "create": "Create",
+      "save": "Save",
+      "delete": "Delete file",
+      "pathLabel": "Path: {{path}}",
+      "consolidateTitle": "Consolidation",
+      "consolidateDescription": "Review recent sessions and correct the memory.",
+      "consolidateHint": "The pass runs off the session list. It needs an idle Bot and a configured model.",
+      "consolidate": "Consolidate Memory",
+      "latestSummary": "{{files}} file(s) changed · {{tokens}} tokens",
+      "status": {
+        "running": "Running",
+        "done": "Done",
+        "failed": "Failed"
+      },
+      "changedFiles": "Changed: {{files}}"
     }
   },
   "backgroundActivity": {

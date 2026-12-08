@@ -17,6 +17,7 @@ export interface EnsuredBotDirs {
   homeDir: string;
   workspaceDir: string;
   skillsDir: string;
+  memoryDir: string;
   isolatedHomeDir: string;
 }
 
@@ -28,6 +29,7 @@ export interface DataPaths {
   getBotHomeDir(botId: string): string;
   getBotWorkspaceDir(botId: string): string;
   getBotSkillsDir(botId: string): string;
+  getBotMemoryDir(botId: string): string;
   getBotIsolatedHomeDir(botId: string): string;
   getBotAssetsDir(botId: string): string;
   getSessionAssetsDir(sessionId: string): string;
@@ -53,6 +55,9 @@ export function createDataPaths(dataDir: string): DataPaths {
   const getBotSkillsDir = (botId: string): string =>
     join(getBotHomeDir(botId), "skills");
 
+  const getBotMemoryDir = (botId: string): string =>
+    join(getBotHomeDir(botId), "memory");
+
   const getBotIsolatedHomeDir = (botId: string): string =>
     join(getBotHomeDir(botId), "home");
 
@@ -69,17 +74,19 @@ export function createDataPaths(dataDir: string): DataPaths {
     const homeDir = getBotHomeDir(botId);
     const workspaceDir = getBotWorkspaceDir(botId);
     const skillsDir = getBotSkillsDir(botId);
+    const memoryDir = getBotMemoryDir(botId);
     const isolatedHomeDir = getBotIsolatedHomeDir(botId);
 
     mkdirSync(homeDir, { recursive: true });
     mkdirSync(workspaceDir, { recursive: true });
     mkdirSync(skillsDir, { recursive: true });
+    mkdirSync(memoryDir, { recursive: true });
     mkdirSync(getBotAssetsDir(botId), { recursive: true });
     if (options?.isolateHome) {
       mkdirSync(isolatedHomeDir, { recursive: true });
     }
 
-    return { homeDir, workspaceDir, skillsDir, isolatedHomeDir };
+    return { homeDir, workspaceDir, skillsDir, memoryDir, isolatedHomeDir };
   };
 
   return {
@@ -89,6 +96,7 @@ export function createDataPaths(dataDir: string): DataPaths {
     getBotHomeDir,
     getBotWorkspaceDir,
     getBotSkillsDir,
+    getBotMemoryDir,
     getBotIsolatedHomeDir,
     getBotAssetsDir,
     getSessionAssetsDir,

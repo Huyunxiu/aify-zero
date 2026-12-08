@@ -48,6 +48,21 @@ parent session, tracks live run ages, silences children stopped with their paren
 crashed child runs at startup.
 _Avoid_: 子代理工厂、监管服务、全局锁
 
+**Transcript Recall (历史检索)**:
+The search and the bounded read over one Bot's settled main-session Turns. The Assistant uses it
+to recover a detail that a Memory Note does not hold. It is scoped to the Bot, it excludes the
+session that asks, Subagent Sessions, and soft-deleted Sessions, and it reads a derived SQLite
+FTS5 index, never the authority.
+_Avoid_: 会话搜索、历史记录、全文检索
+
+**Memory Tool (记忆工具)**:
+A host-side tool that reads or writes Bot Memory: `memory-list`, `memory-read`, `memory-write`,
+`memory-edit`, `memory-delete`, `search-transcripts`, and `read-transcript`. The write tools
+exist only in a main session and a Memory Consolidation pass; a built-in Subagent and a Delegated
+Bot read only. These tools are not in the `mutate` Approval Class, so a `readonly` session can
+still use them.
+_Avoid_: 文件工具、记忆 API
+
 **Turn (回合)**:
 One message unit in the order of a session. A user turn holds one input (a user message, a
 steering message, a completion notice, or a timer firing). An assistant turn holds the model

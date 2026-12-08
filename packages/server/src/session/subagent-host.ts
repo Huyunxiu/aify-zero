@@ -6,6 +6,7 @@ import {
   createMcpToolApprovalPattern,
   mcpApprovalClass,
   McpExtension,
+  MemoryExtension,
   SkillExtension,
   strictestApprovalPolicy,
   timeZoneOrHost,
@@ -22,6 +23,7 @@ import type { BotSandboxConfig } from "@workspace/agent-client";
 
 import type { DataPaths } from "../config";
 import { resolveEffectiveMcpServers } from "../mcp/effective";
+import { createBotMemoryPorts } from "../memory/ports";
 import type { BotRepository } from "../routers/bot/bot.repository";
 import {
   resolveBotForRun,
@@ -29,6 +31,7 @@ import {
 } from "../routers/bot/bot.service";
 import type { SettingsService } from "../routers/settings/settings.service";
 import type { SandboxRegistry } from "../sandbox/registry";
+import type { SQLiteStore } from "../storage/sqlite-store";
 import { createBotContextSource, createBotSkillSource } from "./directories";
 import type { SessionDirectoryResolver } from "./directories";
 import { acceptedEffort } from "./host";
@@ -103,7 +106,12 @@ export interface SubagentHostResolverDeps {
   readonly resolveDirectories: SessionDirectoryResolver;
   readonly sandboxes: Pick<SandboxRegistry, "acquire">;
   readonly mcpManager: McpManager;
-  readonly paths: Pick<DataPaths, "getSessionDir" | "getBotWorkspaceDir">;
+  readonly paths: Pick<
+    DataPaths,
+    "getSessionDir" | "getBotWorkspaceDir" | "getBotMemoryDir"
+  >;
+  /** The recall index, so the Bot Memory tools can search earlier sessions. */
+  readonly transcripts: SQLiteStore["transcripts"];
   readonly env: NodeJS.ProcessEnv;
 }
 
@@ -182,6 +190,12 @@ export function createSubagentHostResolver(deps: SubagentHostResolverDeps) {
     const compactionOverrides = target.compaction
       ? { ...settings.compaction, ...target.compaction }
       : settings.compaction;
+    const memoryPorts = createBotMemoryPorts({
+      paths: deps.paths,
+      transcripts: deps.transcripts,
+      botId: target.id,
+      sessionId: request.childSessionId,
+    });
 
     const host: SessionHostConfig = {
       model,
@@ -224,6 +238,13 @@ export function createSubagentHostResolver(deps: SubagentHostResolverDeps) {
         new ContextExtension({
           id: "filesystem-context",
           sources: [createBotContextSource(dirs)],
+        }),
+        // A Delegated Bot reads its own memory and never writes it.
+        new MemoryExtension({
+          id: "memory",
+          mode: "read",
+          memory: memoryPorts.memory,
+          recall: memoryPorts.recall,
         }),
       ],
     };

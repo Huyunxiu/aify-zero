@@ -1,10 +1,12 @@
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { McpManager } from "@workspace/agent";
+import { AgentSession, createSessionAgent, McpManager } from "@workspace/agent";
+import type { AgentStore } from "@workspace/agent";
 import { CUSTOM_BOT_TOOL_GROUPS } from "@workspace/agent-client";
 import type { BotModel } from "@workspace/db";
+import { createHostSandbox } from "@workspace/sandbox";
 import type { Sandbox } from "@workspace/sandbox";
 import { describe, expect, test } from "vitest";
 
@@ -21,6 +23,7 @@ import {
   clampSandbox,
   createSubagentHostResolver,
 } from "../src/session/subagent-host";
+import type { SQLiteStore } from "../src/storage/sqlite-store";
 
 /** A Bot sandbox choice with the defaults this test does not care about. */
 const sandbox = (
@@ -175,7 +178,12 @@ async function resolveFor(input: {
     paths: {
       getSessionDir: (id) => path.join(tempDir, "sessions", id),
       getBotWorkspaceDir: (id) => `/bots/${id}/workspace`,
+      getBotMemoryDir: (id) => path.join(tempDir, "memory", id),
     },
+    transcripts: {
+      search: () => Promise.resolve({ hits: [], total: 0 }),
+      read: () => Promise.resolve(null),
+    } as unknown as SQLiteStore["transcripts"],
     env: {},
   });
 
@@ -188,7 +196,7 @@ async function resolveFor(input: {
     parentApprovalPolicy: input.parent.defaultApprovalPolicy ?? "edit",
   });
 
-  return { acquired, resolution };
+  return { acquired, resolution, tempDir };
 }
 
 describe("the Delegated Bot host", () => {
@@ -208,6 +216,56 @@ describe("the Delegated Bot host", () => {
     expect(acquired[0]).toMatchObject({
       sessionId: "child-1",
       sandbox: sandbox("isolated"),
+    });
+  });
+
+  test("reads its own Bot's memory and gets no write tool", async () => {
+    const { resolution, tempDir } = await resolveFor({
+      parent: {},
+      target: {},
+    });
+    // The target Bot's Memory Index must reach the child; the parent's must not.
+    for (const [botId, marker] of [
+      ["target-bot", "target memory fact"],
+      ["parent-bot", "parent memory fact"],
+    ] as const) {
+      const dir = path.join(tempDir, "memory", botId);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(path.join(dir, "MEMORY.md"), `# Memory\n- ${marker}`);
+    }
+
+    const sessionDir = path.join(tmpdir(), "aify-delegated-child-1");
+    const agent = await createSessionAgent({
+      ...resolution.host,
+      sandbox: createHostSandbox({
+        id: "child-1",
+        projectDirs: resolution.host.projectDirs,
+        sessionDir,
+      }),
+      sessionId: "child-1",
+      role: "subagent",
+      store: {} as AgentStore,
+      session: new AgentSession({ turns: [] }),
+      model: resolution.model,
+      approvalPolicy: resolution.approvalPolicy,
+    });
+
+    expect({
+      read: agent.tools["memory-read"] !== undefined,
+      search: agent.tools["search-transcripts"] !== undefined,
+      write: agent.tools["memory-write"],
+      edit: agent.tools["memory-edit"],
+      delete: agent.tools["memory-delete"],
+      targetFact: agent.instructions?.includes("target memory fact"),
+      parentFact: agent.instructions?.includes("parent memory fact"),
+    }).toStrictEqual({
+      read: true,
+      search: true,
+      write: undefined,
+      edit: undefined,
+      delete: undefined,
+      targetFact: true,
+      parentFact: false,
     });
   });
 

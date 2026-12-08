@@ -355,6 +355,96 @@ export type SearchToolsOutput = {
   unavailable?: CatalogUnavailable[];
 };
 
+export type MemoryListInput = Record<string, never>;
+export type MemoryListOutput = ToolOutput<
+  {
+    files: { path: string; kind: "index" | "note"; bytes: number }[];
+  },
+  { count: number }
+>;
+
+export type MemoryReadInput = {
+  path: string;
+  offset?: number;
+  limit?: number;
+};
+export type MemoryReadMetadata = {
+  path: string;
+  offset: number;
+  limit: number;
+  totalLines: number;
+  truncated: boolean;
+  bytes: number;
+};
+export type MemoryReadOutput = ToolOutput<string, MemoryReadMetadata>;
+
+export type MemoryWriteInput = { path: string; content: string };
+export type MemoryWriteMetadata = {
+  path: string;
+  created: boolean;
+  bytes: number;
+  lines: number;
+};
+export type MemoryWriteOutput = ToolOutput<string, MemoryWriteMetadata>;
+
+export type MemoryEditInput = {
+  path: string;
+  oldText: string;
+  newText: string;
+};
+export type MemoryEditMetadata = {
+  path: string;
+  replacements: number;
+  bytes: number;
+};
+export type MemoryEditOutput = ToolOutput<string, MemoryEditMetadata>;
+
+export type MemoryDeleteInput = { path: string; reason?: string };
+export type MemoryDeleteMetadata = { path: string; removed: boolean };
+export type MemoryDeleteOutput = ToolOutput<string, MemoryDeleteMetadata>;
+
+export type SearchTranscriptsInput = {
+  query: string;
+  from?: string;
+  to?: string;
+  projectId?: string;
+  limit?: number;
+};
+export type TranscriptSearchHit = {
+  sessionId: string;
+  title: string;
+  at: number;
+  role: string;
+  /** The matched text with a short window around it. */
+  snippet: string;
+};
+export type SearchTranscriptsOutput = ToolOutput<
+  { hits: TranscriptSearchHit[]; total: number },
+  { count: number; total: number }
+>;
+
+export type ReadTranscriptInput = {
+  sessionId: string;
+  offset?: number;
+  limit?: number;
+};
+export type TranscriptTurnExcerpt = {
+  turnId: string;
+  role: string;
+  at: number;
+  text: string;
+};
+export type ReadTranscriptOutput = ToolOutput<
+  {
+    title: string;
+    turns: TranscriptTurnExcerpt[];
+    total: number;
+    /** The offset of the next page; null when this page is the last one. */
+    nextOffset: number | null;
+  },
+  { sessionId: string; offset: number; limit: number; total: number }
+>;
+
 export type CallToolInput = {
   name: string;
   input: Record<string, unknown>;
@@ -498,4 +588,11 @@ export type AgentToolSet = {
   "update-bot": Tool<UpdateBotToolInput, UpdateBotToolOutput>;
   "search-tools": Tool<SearchToolsInput, ToolOutput<SearchToolsOutput>>;
   "call-tool": Tool<CallToolInput, ToolOutput>;
+  "memory-list": Tool<MemoryListInput, MemoryListOutput>;
+  "memory-read": Tool<MemoryReadInput, MemoryReadOutput>;
+  "memory-write": Tool<MemoryWriteInput, MemoryWriteOutput>;
+  "memory-edit": Tool<MemoryEditInput, MemoryEditOutput>;
+  "memory-delete": Tool<MemoryDeleteInput, MemoryDeleteOutput>;
+  "search-transcripts": Tool<SearchTranscriptsInput, SearchTranscriptsOutput>;
+  "read-transcript": Tool<ReadTranscriptInput, ReadTranscriptOutput>;
 };

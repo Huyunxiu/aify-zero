@@ -90,9 +90,14 @@ export interface SessionModel {
  * A `turn` assembly is the full agent: tools, MCP, skills, context, and the
  * title task. A `compaction` assembly runs one manual compaction, which needs
  * the compaction extension and nothing else: mounting MCP would cold-start
- * servers that the summary never calls.
+ * servers that the summary never calls. A `memory-consolidation` assembly is an
+ * offline pass: it mounts only the Bot Memory extension, so it can change memory
+ * and read transcripts and cannot run a command or touch a workspace file.
  */
-export type SessionAssemblyPurpose = "turn" | "compaction";
+export type SessionAssemblyPurpose =
+  | "turn"
+  | "compaction"
+  | "memory-consolidation";
 
 /**
  * Host-owned environment facts for assembling one session agent.
@@ -345,6 +350,9 @@ export async function createSessionAgent(
       await agent.registerExtension(
         new CompactionExtension({ id: "compaction" })
       );
+    } else if (purpose === "memory-consolidation") {
+      // The host supplies the Bot Memory extension, and nothing else joins it:
+      // an offline pass has no shell, workspace, web, MCP, timer, or subagent.
     } else {
       await agent.registerExtension(
         new EnvironmentExtension({ id: "environment" })
@@ -437,8 +445,14 @@ export async function createSessionAgent(
     );
     agent.context.instructionsSections = [];
   } else {
+    // An offline pass reads its own task prompt, not the rules of a turn: it
+    // has none of the tools those rules speak about.
     agent.instructions =
-      options.instructions ?? options.botInstructions ?? MAIN_INSTRUCTIONS;
+      purpose === "memory-consolidation"
+        ? (options.instructions ?? "")
+        : (options.instructions ??
+          options.botInstructions ??
+          MAIN_INSTRUCTIONS);
   }
 
   return agent;
