@@ -108,9 +108,15 @@ export function ActivityDock() {
             <PopoverTrigger
               render={
                 <button
-                  aria-label={t("backgroundActivity.counts.subagent", {
-                    count: subagents.length,
-                  })}
+                  aria-label={
+                    waiting === 0
+                      ? t("backgroundActivity.counts.subagent", {
+                          count: subagents.length,
+                        })
+                      : t("backgroundActivity.counts.subagentWaiting", {
+                          count: subagents.length,
+                        })
+                  }
                   className={CHIP_CLASS}
                   type="button"
                 />
@@ -123,17 +129,12 @@ export function ActivityDock() {
                 })}
               </span>
               {waiting === 0 ? null : (
-                <>
-                  <AlertTriangleIcon
-                    aria-hidden
-                    className="size-3.5 text-warning"
-                  />
-                  {/* The shape says "blocked"; the word is what a reader who
-                      cannot see the colour or the shape still gets. */}
-                  <span className="sr-only">
-                    {t("backgroundActivity.approval.waiting")}
-                  </span>
-                </>
+                // The triangle is the shape; the chip's name carries the word,
+                // so a reader who cannot see either still learns it waits.
+                <AlertTriangleIcon
+                  aria-hidden
+                  className="size-3.5 text-warning"
+                />
               )}
             </PopoverTrigger>
             <PopoverContent align="start" className={POPOVER_CLASS} side="top">
