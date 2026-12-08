@@ -27,7 +27,7 @@ export type LatestStepSnapshot = {
 
 /** One run lifecycle fact, as a reader of the record sees it. */
 export type RunFact = {
-  type: string;
+  type: "run.start" | "run.end";
   runId: string | null;
   at: number;
 };
@@ -138,18 +138,33 @@ export interface SessionEventLog {
     sessionId: string;
     turnIds: readonly string[];
   }): Promise<unknown>;
+}
 
+/**
+ * A backend that keeps a cold form of one session's log.
+ *
+ * Cold storage belongs to the file backend, not to the port: the table has one
+ * copy of every fact and nothing to compress. The store asks this question once,
+ * before its idle pass, instead of calling a method that always says no.
+ */
+export interface ColdEventLog extends SessionEventLog {
   /**
    * Compress one idle session's hot log in place; true when it became cold.
-   *
-   * A backend without cold storage reports false, so the caller keeps one rule
-   * for every backend.
    */
   seal(input: {
     sessionId: string;
     idleDays: number;
     now: number;
   }): Promise<boolean>;
+}
+
+/**
+ * Whether one backend keeps a cold form of a session log.
+ * @param log - the backend to ask.
+ * @returns true when the backend can seal and unseal a log.
+ */
+export function isColdEventLog(log: SessionEventLog): log is ColdEventLog {
+  return "seal" in log;
 }
 
 /** The name of the backend that `AIFY_EVENT_STORE` selects. */

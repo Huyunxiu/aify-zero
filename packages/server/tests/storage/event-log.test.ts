@@ -389,14 +389,29 @@ describe.each(BACKENDS)("the session event log port (%s)", (backend) => {
     ).resolves.toBe(4);
   });
 
-  test("seals no session that is not cold enough", async () => {
-    const sessionId = sessionOf("seal");
-    await append(sessionId, { type: "action", at: 1, payload: {} });
+  test("numbers concurrent appends of one session without a gap or a repeat", async () => {
+    const sessionId = sessionOf("concurrent");
+    const count = 20;
 
-    // The table backend has no cold file; a JSONL log below the size floor
-    // stays hot. Either way the caller learns that nothing was sealed.
-    await expect(
-      log.seal({ sessionId, idleDays: 7, now: Date.now() })
-    ).resolves.toBeFalsy();
+    const numbers = await Promise.all(
+      Array.from(
+        { length: count },
+        async (_, index) =>
+          await append(sessionId, {
+            type: "action",
+            at: index,
+            payload: { index },
+          })
+      )
+    );
+    const records = await log.readSession(sessionId);
+
+    expect({
+      numbers: numbers.toSorted((left, right) => left - right),
+      seqs: records.map((record) => record.seq),
+    }).toStrictEqual({
+      numbers: Array.from({ length: count }, (_, index) => index + 1),
+      seqs: Array.from({ length: count }, (_, index) => index + 1),
+    });
   });
 });

@@ -46,7 +46,7 @@ import type {
 } from "../outbox/types";
 import { SqliteEventLog } from "./event-log/sqlite";
 import type { SessionEventLog } from "./event-log/types";
-import { DEFAULT_COMPRESS_IDLE_DAYS } from "./event-log/types";
+import { DEFAULT_COMPRESS_IDLE_DAYS, isColdEventLog } from "./event-log/types";
 import { InboxStore } from "./inbox-store";
 import { OutboxStore } from "./outbox-store";
 import { RunStore } from "./run-store";
@@ -113,7 +113,7 @@ export class SQLiteStore
   constructor(db: Database, options: SQLiteStoreOptions = {}) {
     this.#db = db;
     this.#locks = options.locks ?? createSessionLocks();
-    this.#eventLog = options.eventLog ?? new SqliteEventLog(db);
+    this.#eventLog = options.eventLog ?? new SqliteEventLog(db, this.#locks);
     this.#compressIdleDays =
       options.compressIdleDays ?? DEFAULT_COMPRESS_IDLE_DAYS;
     this.#transcripts = new TranscriptIndex(db);
@@ -150,11 +150,6 @@ export class SQLiteStore
     return this.#transcripts;
   }
 
-  /** The Session Event Log this store reads and writes. */
-  get eventLog(): SessionEventLog {
-    return this.#eventLog;
-  }
-
   /**
    * Compress the hot logs of idle sessions.
    *
@@ -164,9 +159,10 @@ export class SQLiteStore
    * @returns how many sessions became cold.
    */
   async compressIdleEventLogs(options: { now?: number } = {}): Promise<number> {
-    if (this.#compressIdleDays <= 0) {
+    if (this.#compressIdleDays <= 0 || !isColdEventLog(this.#eventLog)) {
       return 0;
     }
+    const eventLog = this.#eventLog;
 
     const now = options.now ?? Date.now();
     const sessions = await this.#db
@@ -182,7 +178,7 @@ export class SQLiteStore
         continue;
       }
       try {
-        const cold = await this.#eventLog.seal({
+        const cold = await eventLog.seal({
           sessionId: session.id,
           idleDays: this.#compressIdleDays,
           now,

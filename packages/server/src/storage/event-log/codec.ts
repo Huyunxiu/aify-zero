@@ -218,7 +218,21 @@ export function scanEventBuffer(
 
     const line = bytes.toString("utf-8", offset, newline);
     const length = newline - offset + 1;
-    const { meta } = decodeEventLine(sessionId, line, offset, length);
+    const isFinalLine = newline === bytes.length - 1;
+
+    let meta: EventLineMeta;
+    try {
+      ({ meta } = decodeEventLine(sessionId, line, offset, length));
+    } catch (error) {
+      // A complete-looking last line can be the half of a write that stopped
+      // after its newline. A line before it that this build cannot read is
+      // corruption: dropping it would drop history.
+      if (isFinalLine && error instanceof CorruptEventLogError) {
+        return { metas, tornBytes: bytes.length - offset };
+      }
+      throw error;
+    }
+
     if (meta.seq <= previousSeq) {
       throw new CorruptEventLogError(
         sessionId,

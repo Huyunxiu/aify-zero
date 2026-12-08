@@ -39,10 +39,11 @@ invariants of ADR 0048 stay in force.
   compaction. The index is built on the first read of a session and extended on every
   append. A targeted step read and a step page read by byte range, so they do not scan a
   long file. The index is bounded by an LRU, and it is not persisted.
-- **A hot file recovers a torn last line.** The write path ends every line with a newline
-  and does not call `fsync` per fact. A process that stops halfway leaves a last line with
-  no newline. The first scan truncates that tail and logs a warning. A line in the middle
-  that does not parse is corruption and throws: a silent drop would lose history.
+- **A hot file recovers a torn or unreadable last line.** The write path ends every line
+  with a newline and does not call `fsync` per fact. A process that stops halfway leaves a
+  last line with no newline, or a last line that does not parse. The first scan truncates
+  that tail and logs a warning. A line in the middle that does not parse is corruption and
+  throws: a silent drop would lose history.
 - **An idle log becomes cold with zstd.** The pass runs at startup and then hourly, and
   `compressIdleEventLogs({ now })` runs it on demand for a test. A session is eligible
   when it has no active stream, its hot file is at least 64 KB, and the file has been idle
@@ -94,8 +95,9 @@ invariants of ADR 0048 stay in force.
   still accepts a bare database handle and uses the table adapter, so a unit test keeps
   its shape.
 - A write is two phases, not one transaction. A crash between them leaves facts without
-  their rows. Startup reconciliation repairs that for an interrupted session; a session
-  that is not interrupted repairs itself at its next write of that turn.
+  their rows. Startup reconciliation repairs that for a session that marked itself
+  running. A crash in the short window before that marker leaves facts without rows; the
+  record still holds them, and a later write of that turn writes its row again.
 - An inbox claim commits before its facts. A crash in that window loses the claimed item.
   The alternative is an orphan fact, which the reduce cannot attach to a turn.
 - A session that runs is never sealed. A resumed old session unseals first, so its history
@@ -105,6 +107,8 @@ invariants of ADR 0048 stay in force.
 - A session's first read of a hot file scans it once. The index is held in memory with an
   LRU bound, and it is rebuilt after a restart. The cost is one scan per session per
   process.
+- A read takes the per-session lock. A long cold read therefore delays a write to that
+  same session; other sessions are not affected.
 - The record grows with conversation text, reasoning, and tool bodies, and zstd removes
   most of it on a cold session. A Step Request body, an Attachment, and a spilled shell
   output were already separate files, so the zstd ratio stays high.

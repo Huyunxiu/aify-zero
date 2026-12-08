@@ -79,7 +79,7 @@ async function assertStepEventRoom(
 }
 
 /** Append one validated `step.settle` snapshot fact, and enforce the step bound. */
-export async function appendStepSnapshotFacts(
+async function appendStepSnapshotFacts(
   deps: EventWriteDeps,
   input: {
     sessionId: string;
@@ -103,6 +103,63 @@ export async function appendStepSnapshotFacts(
       payload: { step: input.step },
     },
   });
+}
+
+/**
+ * Settle one step snapshot: keep its position, append the fact, and move the
+ * Turn Summary by the delta.
+ *
+ * This is the one authority for the step rules. A rewritten step keeps its
+ * `stepSeq`; a new step takes the next free position; the summary subtracts the
+ * old snapshot and adds the new one. Every write path that settles a step calls
+ * this, so the three rules cannot drift apart.
+ * @param deps - the database and the record.
+ * @param input - the step, its run, and the summary before this fact.
+ * @returns the updated summary and the position the step holds.
+ */
+export async function settleStepFact(
+  deps: EventWriteDeps,
+  input: {
+    sessionId: string;
+    turnId: string;
+    step: AgentStep<AgentToolSet>;
+    at: number;
+    runId: string | null;
+    summary: TurnSummary | null;
+    /** Whether the summary already holds this step's previous snapshot. */
+    subtractPrevious?: boolean;
+  }
+): Promise<{ summary: TurnSummary | null; stepSeq: number }> {
+  const prev = await deps.events.readLatestStepSnapshot({
+    sessionId: input.sessionId,
+    turnId: input.turnId,
+    stepId: input.step.id,
+  });
+  const stepSeq =
+    prev?.stepSeq ??
+    (await deps.events.nextStepSeq({
+      sessionId: input.sessionId,
+      turnId: input.turnId,
+    }));
+
+  await appendStepSnapshotFacts(deps, {
+    sessionId: input.sessionId,
+    turnId: input.turnId,
+    step: input.step,
+    at: input.at,
+    runId: input.runId,
+    stepSeq,
+  });
+
+  return {
+    stepSeq,
+    summary: applyStepSummaryDelta(
+      input.summary,
+      stepSeq,
+      input.subtractPrevious === false ? undefined : prev?.step,
+      input.step
+    ),
+  };
 }
 
 /** The header facts of a settled turn. */
@@ -207,42 +264,21 @@ export async function appendWholeTurnFacts(
     await appendTurnBeginFacts(deps, turn);
   }
 
-  let summary = existing?.summary ?? emptyTurnSummary();
-  const stepsOnly = existing !== undefined;
-  let nextSeq = stepsOnly
-    ? await deps.events.nextStepSeq({
-        sessionId: turn.sessionId,
-        turnId: turn.id,
-      })
-    : 0;
+  let summary: TurnSummary = existing?.summary ?? emptyTurnSummary();
+  // When the row holds no summary, recompute cleanly from each written step.
+  const subtractPrevious = existing !== undefined && existing.summary !== null;
 
   for (const step of turn.content.content) {
-    const prev = stepsOnly
-      ? await deps.events.readLatestStepSnapshot({
-          sessionId: turn.sessionId,
-          turnId: turn.id,
-          stepId: step.id,
-        })
-      : null;
-    const stepSeq = prev?.stepSeq ?? nextSeq++;
-    const snapshot = step as AgentStep<AgentToolSet>;
-
-    await appendStepSnapshotFacts(deps, {
+    const settled = await settleStepFact(deps, {
       sessionId: turn.sessionId,
       turnId: turn.id,
-      step: snapshot,
-      at: snapshot.createdAt,
+      step: step as AgentStep<AgentToolSet>,
+      at: step.createdAt,
       runId: turn.runId ?? null,
-      stepSeq,
-    });
-
-    // When starting from a null summary row, recompute cleanly from each written step.
-    summary = applyStepSummaryDelta(
       summary,
-      stepSeq,
-      existing?.summary === null || !stepsOnly ? undefined : prev?.step,
-      snapshot
-    );
+      subtractPrevious,
+    });
+    summary = settled.summary ?? summary;
   }
 
   await appendTurnSettleOnceFacts(deps, {
@@ -395,7 +431,7 @@ export async function setHeadIn(
 }
 
 /** The fields of a turn row that a rebuilt turn can change. */
-function comparableRow(row: {
+type TurnRowFacts = {
   type: string;
   metadata: unknown;
   parentId: string | null;
@@ -404,7 +440,10 @@ function comparableRow(row: {
   runId: string | null;
   summary: unknown;
   completedAt: Date | null;
-}): string {
+};
+
+/** The fields of a turn row that a rebuilt turn can change. */
+function comparableRow(row: TurnRowFacts): string {
   return JSON.stringify([
     row.type,
     row.metadata,
@@ -418,16 +457,7 @@ function comparableRow(row: {
 }
 
 /** The fields a rebuilt turn says its row must hold. */
-function desiredRow(turn: TurnRecord): {
-  type: string;
-  metadata: unknown;
-  parentId: string | null;
-  status: string;
-  detail: unknown;
-  runId: string | null;
-  summary: unknown;
-  completedAt: Date | null;
-} {
+function desiredRow(turn: TurnRecord): TurnRowFacts {
   return {
     type: turn.type,
     metadata: turn.metadata,

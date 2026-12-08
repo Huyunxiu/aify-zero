@@ -1,7 +1,4 @@
-import {
-  applyStepSummaryDelta,
-  reduceStepSnapshots,
-} from "@workspace/agent-client";
+import { reduceStepSnapshots } from "@workspace/agent-client";
 import type { AgentToolSet, SessionEventRecord } from "@workspace/agent-client";
 import type {
   AgentStore,
@@ -13,11 +10,8 @@ import type { Database } from "@workspace/db";
 
 import type { SessionEventLog } from "./event-log/types";
 import type { SessionLocks } from "./session-lock";
-import {
-  appendStepSnapshotFacts,
-  turnRowOf,
-  writeTurnSummaryIn,
-} from "./turn-writes";
+import { settleStepFact, turnRowOf, writeTurnSummaryIn } from "./turn-writes";
+import type { EventWriteDeps } from "./turn-writes";
 
 /** The default number of steps one page of a step chain holds. */
 export const DEFAULT_TURN_STEP_PAGE_SIZE = 50;
@@ -101,7 +95,7 @@ export class StepStore implements Pick<
   "listTurnSteps" | "saveStep"
 > {
   readonly #db: Database;
-  readonly #events: SessionEventLog;
+  readonly #deps: EventWriteDeps;
   readonly #locks: SessionLocks;
   readonly #resolveTurnOwner:
     | ((sessionId: string, turnId: string) => Promise<string | null>)
@@ -109,7 +103,7 @@ export class StepStore implements Pick<
 
   constructor(db: Database, options: StepStoreOptions) {
     this.#db = db;
-    this.#events = options.events;
+    this.#deps = { db, events: options.events };
     this.#locks = options.locks;
     this.#resolveTurnOwner = options.resolveTurnOwner;
   }
@@ -149,19 +143,20 @@ export class StepStore implements Pick<
     const forward = afterStepSeq !== undefined;
 
     // One position per step, so a page is a page of steps and not of events.
-    const { stepSeqs: page, hasMore } = await this.#events.readStepPositions({
-      sessionId: ownerSessionId,
-      turnId,
-      ...(beforeStepSeq === undefined ? {} : { beforeStepSeq }),
-      ...(afterStepSeq === undefined ? {} : { afterStepSeq }),
-      limit: pageSize,
-    });
+    const { stepSeqs: page, hasMore } =
+      await this.#deps.events.readStepPositions({
+        sessionId: ownerSessionId,
+        turnId,
+        ...(beforeStepSeq === undefined ? {} : { beforeStepSeq }),
+        ...(afterStepSeq === undefined ? {} : { afterStepSeq }),
+        limit: pageSize,
+      });
     const stepSeqs = forward ? page : page.toReversed();
     if (stepSeqs.length === 0) {
       return { steps: [], hasMore };
     }
 
-    const facts = await this.#events.readStepSnapshots({
+    const facts = await this.#deps.events.readStepSnapshots({
       sessionId: ownerSessionId,
       turnId,
       stepSeqs,
@@ -188,45 +183,20 @@ export class StepStore implements Pick<
     // `tool.output-denied` writes another snapshot; the reader keeps the newest,
     // and the record keeps both.
     await this.#locks.run(step.sessionId, async () => {
-      const prev = await this.#events.readLatestStepSnapshot({
+      const row = await turnRowOf(this.#deps, step.sessionId, step.turnId);
+      const settled = await settleStepFact(this.#deps, {
         sessionId: step.sessionId,
         turnId: step.turnId,
-        stepId: step.stepId,
+        step: step.content,
+        at: step.updatedAt.getTime(),
+        runId: step.streamId,
+        summary: row?.summary ?? null,
       });
-      const stepSeq =
-        prev?.stepSeq ??
-        (await this.#events.nextStepSeq({
-          sessionId: step.sessionId,
-          turnId: step.turnId,
-        }));
-
-      await appendStepSnapshotFacts(
-        { db: this.#db, events: this.#events },
-        {
-          sessionId: step.sessionId,
-          turnId: step.turnId,
-          step: step.content,
-          at: step.updatedAt.getTime(),
-          runId: step.streamId,
-          stepSeq,
-        }
-      );
-
-      const row = await turnRowOf(
-        { db: this.#db, events: this.#events },
-        step.sessionId,
-        step.turnId
-      );
-      if (row === null) {
+      const { summary } = settled;
+      if (row === null || summary === null) {
         return;
       }
 
-      const summary = applyStepSummaryDelta(
-        row.summary,
-        stepSeq,
-        prev?.step,
-        step.content
-      );
       await this.#db.transaction(
         async (tx) =>
           await writeTurnSummaryIn(tx, step.sessionId, step.turnId, summary)

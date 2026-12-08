@@ -516,6 +516,131 @@ describe("the JSONL session event log", () => {
     });
   });
 
+  test("reads a cold log from disk after a restart", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "aify-event-restart-"));
+    const dataDir = path.join(dir, "data");
+    const db = createDb({ url: `file:${path.join(dir, "test.db")}` });
+    await migrateDb(db);
+
+    try {
+      const first = createServerRuntime({ db, dataDir });
+      await first.start();
+      const sessionId = "session-restart";
+      await saveSession(first, sessionId);
+      await writeUserTurn(first, sessionId, "u1", "what is the plan?");
+      await writeAnswerTurn(first, sessionId, "a1", "u1", "the plan");
+      await fillHotLog(first, sessionId);
+      await first.store.compressIdleEventLogs({
+        now: Date.now() + 8 * DAY_MS,
+      });
+      const cold = coldPathOf(dataDir, sessionId);
+      await first.stop();
+
+      // The second runtime starts with no cache, so it reads the cold file
+      // from disk and must not inflate it.
+      const second = createServerRuntime({ db, dataDir });
+      try {
+        await second.start();
+        const branch = await second.store.getBranchTurns(sessionId);
+        const steps = await second.store.listTurnSteps({
+          sessionId,
+          turnId: "a1",
+        });
+
+        expect({
+          turns: branch.map((turn) => turn.id),
+          steps: steps.steps.length,
+          coldKept: existsSync(cold),
+        }).toStrictEqual({ turns: ["u1", "a1"], steps: 1, coldKept: true });
+      } finally {
+        await second.stop();
+      }
+    } finally {
+      closeDb(db);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("serializes concurrent writes so seq and step positions stay stable", async () => {
+    await withHarness(
+      "aify-event-concurrent-",
+      async ({ dataDir, runtime }) => {
+        const sessionId = "session-concurrent";
+        await saveSession(runtime, sessionId);
+        await runtime.store.beginTurn({
+          turn: {
+            id: "a-concurrent",
+            sessionId,
+            type: "assistant",
+            metadata: {},
+            parentId: null,
+            runId: "run-1",
+            createdAt: new Date(1),
+            content: {
+              ...assistantTurn("a-concurrent", []),
+              status: "streaming",
+              createdAt: 1,
+            },
+          },
+        });
+
+        const stepWrite = (stepId: string, text: string) => ({
+          stepId,
+          turnId: "a-concurrent",
+          sessionId,
+          seq: 0,
+          streamId: "run-1",
+          type: "assistant" as const,
+          status: "done" as const,
+          content: assistantStep(stepId, { text }),
+          createdAt: new Date(2),
+          updatedAt: new Date(2),
+        });
+
+        await Promise.all([
+          runtime.store.saveStep(stepWrite("s-shared", "first")),
+          runtime.store.saveStep(stepWrite("s-shared", "second")),
+          runtime.store.saveStep(stepWrite("s-other", "other")),
+          runtime.store.startRun({
+            sessionId,
+            runId: "run-2",
+            trigger: "host",
+            at: 3,
+          }),
+        ]);
+
+        const events = await runtime.store.listSessionEvents({
+          sessionId,
+          limit: 500,
+        });
+        const seqs = events.map((event) => event.seq);
+        const positions = events
+          .filter(
+            (event) =>
+              event.type === "step.settle" && event.stepId === "s-shared"
+          )
+          .map((event) => event.stepSeq);
+
+        expect({
+          monotonic:
+            JSON.stringify(seqs) ===
+            JSON.stringify(seqs.toSorted((left, right) => left - right)),
+          unique: new Set(seqs).size === seqs.length,
+          sharedPositions: [...new Set(positions)],
+          sharedSnapshots: positions.length,
+        }).toStrictEqual({
+          monotonic: true,
+          unique: true,
+          sharedPositions: [0],
+          sharedSnapshots: 2,
+        });
+
+        // The hot file that a reader opens holds the same facts.
+        expect(existsSync(hotPathOf(dataDir, sessionId))).toBeTruthy();
+      }
+    );
+  });
+
   test("resolves a crashed transition in favor of the hot file", async () => {
     await withHarness("aify-event-dual-", async ({ dataDir, runtime }) => {
       const sessionId = "session-dual";
@@ -579,6 +704,34 @@ describe("the JSONL session event log", () => {
           event: { type: "action", at: 2, payload: { kind: "next" } },
         })
       ).resolves.toBe(2);
+    });
+  });
+
+  test("truncates a malformed final line and keeps the facts before it", async () => {
+    await withHarness("aify-event-tail-", async ({ dataDir, runtime }) => {
+      const sessionId = "session-tail";
+      const line = JSON.stringify({
+        seq: 1,
+        type: "action",
+        v: 1,
+        at: 1,
+        payload: { kind: "kept" },
+      });
+      const hot = hotPathOf(dataDir, sessionId);
+      mkdirSync(path.join(dataDir, "sessions", sessionId), {
+        recursive: true,
+      });
+      // The write stopped after its newline, so the line looks complete.
+      writeFileSync(hot, `${line}\n{"seq":2,"broken\n`, {
+        encoding: "utf-8",
+      });
+
+      const events = await runtime.store.listSessionEvents({ sessionId });
+
+      expect({
+        seqs: events.map((event) => event.seq),
+        file: readFileSync(hot, "utf-8"),
+      }).toStrictEqual({ seqs: [1], file: `${line}\n` });
     });
   });
 

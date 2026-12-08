@@ -22,6 +22,8 @@ import {
   sql,
 } from "drizzle-orm";
 
+import { createSessionLocks } from "../session-lock";
+import type { SessionLocks } from "../session-lock";
 import type {
   LatestStepSnapshot,
   RunFact,
@@ -69,37 +71,43 @@ function toRecord(row: {
  */
 export class SqliteEventLog implements SessionEventLog {
   readonly #db: Database;
+  readonly #locks: SessionLocks;
 
-  constructor(db: Database) {
+  constructor(db: Database, locks: SessionLocks = createSessionLocks()) {
     this.#db = db;
+    this.#locks = locks;
   }
 
   async append(input: {
     sessionId: string;
     event: SessionEventInput;
   }): Promise<number> {
-    return await this.#db.transaction(async (tx) => {
-      const [head] = await tx
-        .select({ last: max(session_event_table.seq) })
-        .from(session_event_table)
-        .where(eq(session_event_table.sessionId, input.sessionId));
-      const seq = (head?.last ?? 0) + 1;
+    return await this.#locks.run(
+      input.sessionId,
+      async () =>
+        await this.#db.transaction(async (tx) => {
+          const [head] = await tx
+            .select({ last: max(session_event_table.seq) })
+            .from(session_event_table)
+            .where(eq(session_event_table.sessionId, input.sessionId));
+          const seq = (head?.last ?? 0) + 1;
 
-      await tx.insert(session_event_table).values({
-        sessionId: input.sessionId,
-        seq,
-        type: input.event.type,
-        v: input.event.v ?? SESSION_EVENT_VERSION,
-        at: new Date(input.event.at),
-        turnId: input.event.turnId ?? null,
-        stepId: input.event.stepId ?? null,
-        runId: input.event.runId ?? null,
-        stepSeq: input.event.stepSeq ?? null,
-        payload: input.event.payload,
-      });
+          await tx.insert(session_event_table).values({
+            sessionId: input.sessionId,
+            seq,
+            type: input.event.type,
+            v: input.event.v ?? SESSION_EVENT_VERSION,
+            at: new Date(input.event.at),
+            turnId: input.event.turnId ?? null,
+            stepId: input.event.stepId ?? null,
+            runId: input.event.runId ?? null,
+            stepSeq: input.event.stepSeq ?? null,
+            payload: input.event.payload,
+          });
 
-      return seq;
-    });
+          return seq;
+        })
+    );
   }
 
   async readSession(sessionId: string): Promise<SessionEventRecord[]> {
@@ -360,11 +368,11 @@ export class SqliteEventLog implements SessionEventLog {
       )
       .orderBy(asc(session_event_table.seq));
 
-    return rows.map((row) => ({
-      type: row.type,
-      runId: row.runId,
-      at: row.at.getTime(),
-    }));
+    return rows.flatMap((row) =>
+      row.type === "run.start" || row.type === "run.end"
+        ? [{ type: row.type, runId: row.runId, at: row.at.getTime() }]
+        : []
+    );
   }
 
   async hasRunEnd(input: {
@@ -411,13 +419,5 @@ export class SqliteEventLog implements SessionEventLog {
       .limit(1);
 
     return row?.payload;
-  }
-
-  /**
-   * The table backend holds no cold file, so it seals nothing.
-   * @returns false, always.
-   */
-  seal(): Promise<boolean> {
-    return Promise.resolve(false);
   }
 }

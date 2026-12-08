@@ -43,7 +43,7 @@ import {
   createSessionEventLog,
   readEventLogSettings,
 } from "./storage/event-log";
-import { createEventLogCompressor } from "./storage/event-log/compressor";
+import { createEventLogCompressor } from "./storage/event-log-compressor";
 import type { SessionEventLogBackend } from "./storage/event-log/types";
 import { createSessionLocks } from "./storage/session-lock";
 import { SQLiteStore } from "./storage/sqlite-store";

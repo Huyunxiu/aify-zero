@@ -1,5 +1,5 @@
 /**
- * The record is the session's only truth.
+ * The turn write path, against both Session Event Log backends.
  *
  * These tests enter through the store port: they write facts, read rows, rebuild
  * rows from the record, and never assert on SQL. The cases are the ones the
@@ -86,7 +86,7 @@ const compactionStepOf = (
 });
 const BACKENDS = ["sqlite", "jsonl"] as const;
 
-describe.each(BACKENDS)("the session record (%s)", (backend) => {
+describe.each(BACKENDS)("the turn write path (%s)", (backend) => {
   beforeAll(async () => {
     dir = mkdtempSync(path.join(tmpdir(), "aify-record-"));
     db = createDb({ url: `file:${path.join(dir, "test.db")}` });

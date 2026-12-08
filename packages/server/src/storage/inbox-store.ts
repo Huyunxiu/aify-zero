@@ -79,6 +79,27 @@ export type InboxStoreOptions = {
   readonly locks: SessionLocks;
 };
 
+/**
+ * Claim inbox rows, and report the ones that were still unclaimed.
+ *
+ * The claim is a delete, so it lands before any fact of the batch that the
+ * rows start. A canceled row or a row that another claim took is not in the
+ * result, so the caller writes no fact for it.
+ * @param deps - the database and the record.
+ * @param sessionId - the session that owns the rows.
+ * @param ids - the rows to claim; an empty list claims nothing.
+ * @returns the rows this call deleted.
+ */
+export async function claimInboxRows(
+  deps: EventWriteDeps,
+  sessionId: string,
+  ids: readonly string[]
+): Promise<InboxItemModel[]> {
+  return await deps.db.transaction(
+    async (tx) => await deleteInboxRows(tx, sessionId, ids)
+  );
+}
+
 export class InboxStore implements Pick<
   AgentStore,
   | "listInboxItems"
@@ -173,9 +194,7 @@ export class InboxStore implements Pick<
       // Claim first: if no rows remain (canceled or claimed concurrently),
       // return empty without settling the running assistant turn. The claim is
       // a row delete, so it lands before any fact of this batch.
-      const claimed = await this.#db.transaction(
-        async (tx) => await deleteInboxRows(tx, sessionId, messageIds)
-      );
+      const claimed = await claimInboxRows(this.#deps, sessionId, messageIds);
       if (claimed.length === 0) {
         return [];
       }

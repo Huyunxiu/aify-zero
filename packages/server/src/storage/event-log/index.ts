@@ -93,7 +93,7 @@ export function createSessionEventLog(input: {
   locks: SessionLocks;
 }): SessionEventLog {
   if (input.settings.backend === "sqlite") {
-    return new SqliteEventLog(input.db);
+    return new SqliteEventLog(input.db, input.locks);
   }
 
   return new JsonlEventLog({

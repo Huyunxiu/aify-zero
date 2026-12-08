@@ -90,6 +90,23 @@ turn; `run.start`, `run.end`, `recovery`, and `action` are facts a timeline read
 this build does not know is skipped, not an error.
 _Avoid_: 消息、日志行、record
 
+**Hot Log (热日志)**:
+The Session Event Log of one session as the plain `events.jsonl` file. A write appends one
+line to it, and a read takes a byte range from it.
+_Avoid_: 活动文件、open log
+
+**Cold Log (冷日志)**:
+The Session Event Log of one idle session as the zstd-compressed `events.jsonl.zst` file.
+A read decompresses it in memory and leaves the file compressed; a write seals it back to
+a Hot Log first.
+_Avoid_: 归档、压缩日志
+
+**Seal (封存)**:
+The atomic change of one session's log between its Hot Log and its Cold Log: write a
+temporary file, sync it, rename it, then delete the old file. A crash in the middle leaves
+both files, and the Hot Log wins.
+_Avoid_: 压缩、archive
+
 **Step Request (步骤请求)**:
 The input facts of one model call: the model, its provider, the effort, the Approval Policy
 in force, and the digests of the prompt, its sections, and the tool list. The bodies are

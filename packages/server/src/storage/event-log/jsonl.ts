@@ -37,9 +37,9 @@ import {
   HOT_INDEX_LIMIT,
 } from "./types";
 import type {
+  ColdEventLog,
   LatestStepSnapshot,
   RunFact,
-  SessionEventLog,
   StepPositionPage,
 } from "./types";
 
@@ -99,6 +99,10 @@ const ABSENT: AbsentState = {
   metas: [],
   index: emptyIndex(),
 };
+
+/** Whether one line is a run boundary that a reader counts. */
+const isRunFact = (meta: Meta): meta is Meta & { type: RunFact["type"] } =>
+  meta.type === "run.start" || meta.type === "run.end";
 
 /** The key that names one step inside one turn. */
 const stepKeyOf = (turnId: string, stepId: string): string =>
@@ -211,7 +215,7 @@ async function removeIfPresent(path: string): Promise<void> {
  * first read of a session and extended on every append, so a page of a long
  * session costs one open and one read per step, not a scan of the file.
  */
-export class JsonlEventLog implements SessionEventLog {
+export class JsonlEventLog implements ColdEventLog {
   readonly #locks: SessionLocks;
   readonly #sessionDirOf: (sessionId: string) => string;
   readonly #hotLimit: number;
@@ -461,7 +465,7 @@ export class JsonlEventLog implements SessionEventLog {
     return await this.#locks.run(sessionId, async () => {
       const state = await this.#stateOf(sessionId);
       return this.#supported(state)
-        .filter((meta) => meta.type === "run.start" || meta.type === "run.end")
+        .filter(isRunFact)
         .map((meta) => ({
           type: meta.type,
           runId: meta.runId ?? null,

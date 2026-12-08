@@ -1,8 +1,4 @@
-import {
-  applyStepSummaryDelta,
-  reduceSessionEvents,
-  summarizeTurn,
-} from "@workspace/agent-client";
+import { reduceSessionEvents, summarizeTurn } from "@workspace/agent-client";
 import type {
   AgentStep,
   AgentToolSet,
@@ -14,14 +10,14 @@ import type { AgentStore, TurnRecord, TurnWrite } from "@workspace/agent/store";
 import type { Database } from "@workspace/db";
 
 import type { SessionEventLog } from "./event-log/types";
-import { deleteInboxRows } from "./inbox-store";
+import { claimInboxRows } from "./inbox-store";
 import type { SessionLocks } from "./session-lock";
 import {
   appendTurnBeginFacts,
-  appendStepSnapshotFacts,
   appendTurnSettleOnceFacts,
   appendWholeTurnFacts,
   reconcileTurnRows,
+  settleStepFact,
   settleTurnRowIn,
   setHeadIn,
   turnRowOf,
@@ -183,13 +179,10 @@ export class TurnStore implements Pick<
       // The claim is a row delete, so it commits alone: a canceled or already
       // claimed item never produces turn facts. The facts follow the claim,
       // and the rows that the facts imply follow the facts.
-      const claimed = await this.#db.transaction(
-        async (tx) =>
-          await deleteInboxRows(
-            tx,
-            sessionId,
-            claims.map((claim) => claim.inboxId)
-          )
+      const claimed = await claimInboxRows(
+        this.#deps,
+        sessionId,
+        claims.map((claim) => claim.inboxId)
       );
 
       if (claimed.length === 0) {
@@ -299,34 +292,19 @@ export class TurnStore implements Pick<
           }
 
           const snapshot = step as AgentStep<AgentToolSet>;
-          const prev = await this.#deps.events.readLatestStepSnapshot({
-            sessionId,
-            turnId: id,
-            stepId: step.id,
-          });
-          const stepSeq =
-            prev?.stepSeq ??
-            (await this.#deps.events.nextStepSeq({ sessionId, turnId: id }));
           const runId = await this.#deps.events.readStepRunId({
             sessionId,
             stepId: step.id,
           });
-
-          await appendStepSnapshotFacts(this.#deps, {
+          const settled = await settleStepFact(this.#deps, {
             sessionId,
             turnId: id,
             step: snapshot,
             at: snapshot.completedAt ?? snapshot.createdAt,
             runId,
-            stepSeq,
-          });
-
-          summary = applyStepSummaryDelta(
             summary,
-            stepSeq,
-            prev?.step,
-            snapshot
-          );
+          });
+          ({ summary } = settled);
         }
       }
 
