@@ -979,5 +979,22 @@ describe("Bot management tools", () => {
         websocket.close();
       }
     });
+
+    test("a failing listener does not fail a Bot write", async () => {
+      // The row commits before the broadcast. A listener that throws must not
+      // turn that committed write into an error for the caller.
+      const unsubscribe = server.runtime.botsChanged.add(() => {
+        throw new Error("broken listener");
+      });
+
+      try {
+        const { bot } = await client.bot.create({ name: "Still Written" });
+        const { bots } = await client.bot.list();
+
+        expect(bots.map((entry) => entry.id)).toContain(bot.id);
+      } finally {
+        unsubscribe();
+      }
+    });
   });
 });

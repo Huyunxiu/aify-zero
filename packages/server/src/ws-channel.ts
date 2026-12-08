@@ -54,7 +54,13 @@ export const createBotsChangedChannel = (): BotsChangedChannel => {
     },
     emit: (data) => {
       for (const listener of listeners) {
-        listener(data);
+        try {
+          listener(data);
+        } catch (error) {
+          // A Bot write commits before it notifies. One broken listener must
+          // not fail that write or hide the change from the other listeners.
+          logger.warn("[ws] a bots.changed listener failed", error);
+        }
       }
     },
   };
