@@ -327,7 +327,8 @@
           "backgroundJobs": "后台任务",
           "timers": "定时器",
           "toolCatalog": "工具目录",
-          "subagentCatalogue": "子代理目录"
+          "subagentCatalogue": "子代理目录",
+          "botsTools": "Bot 管理"
         }
       }
     },
@@ -666,7 +667,8 @@
         "web": "网络检索",
         "jobs": "任务",
         "timers": "定时器",
-        "subagent": "子会话"
+        "subagent": "子会话",
+        "bots": "Bot 管理"
       },
       "sandboxTitle": "审批策略与沙箱",
       "approvalPolicy": "默认审批策略",

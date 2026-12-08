@@ -67,15 +67,22 @@ export function renderSubagentInstructions(
  * has no user to answer a questionnaire: all of these are barred whatever the
  * definition asks for.
  *
+ * The Bot tools are barred for the same reason: Bot management belongs to the
+ * Operator, and a child run works on one brief.
+ *
  * A reader that asserts what a child may call reads this set, so the rule has
  * one definition.
  */
 export const FORBIDDEN_SUBAGENT_TOOLS: ReadonlySet<string> = new Set([
+  "create-bot",
   "create-subagent",
+  "get-bot",
   "list-agents",
+  "list-bots",
+  "questionnaire",
   "send-message",
   "stop-agent",
-  "questionnaire",
+  "update-bot",
 ]);
 
 /**

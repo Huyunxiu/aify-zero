@@ -7,6 +7,7 @@ import { frameText } from "@workspace/shared/ws-frame";
  * 不认识调用、响应、超时这些概念，需要它们的东西应该走 `/api/rpc`。
  */
 import {
+  BOTS_CHANGED_MESSAGE_TYPE,
   encodeChannelMessage,
   ERROR_MESSAGE_TYPE,
   HELLO_MESSAGE_TYPE,
@@ -18,10 +19,46 @@ import {
   WEBSOCKET_OPEN,
   WORLD_MESSAGE_TYPE,
 } from "@workspace/shared/ws-protocol";
-import type { ChannelMessage } from "@workspace/shared/ws-protocol";
+import type {
+  BotsChangedData,
+  ChannelMessage,
+} from "@workspace/shared/ws-protocol";
 import type { WebSocket } from "ws";
 
 import type { OutboxChannels } from "./outbox";
+
+/**
+ * The one place that tells every open channel about a Bot change.
+ *
+ * It is instance scoped: a server runtime owns one, so two runtimes in one
+ * process never send a frame to each other's clients.
+ */
+export interface BotsChangedChannel {
+  /** Listen for a change; the return removes this listener. */
+  add(listener: (data: BotsChangedData) => void): () => void;
+  /** Send one change to every listener. */
+  emit(data: BotsChangedData): void;
+}
+
+/** Create the broadcast registry a runtime owns. */
+export const createBotsChangedChannel = (): BotsChangedChannel => {
+  const listeners = new Set<(data: BotsChangedData) => void>();
+
+  return {
+    add: (listener) => {
+      listeners.add(listener);
+
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    emit: (data) => {
+      for (const listener of listeners) {
+        listener(data);
+      }
+    },
+  };
+};
 
 /**
  * 回答一条已经校验过的消息。
@@ -53,14 +90,26 @@ const respond = (websocket: WebSocket, message: ChannelMessage): void => {
  */
 export const upgradeChannel = (
   websocket: WebSocket,
-  outboxChannels: OutboxChannels
+  outboxChannels: OutboxChannels,
+  botsChanged: BotsChangedChannel
 ): void => {
   /** 这条连接退出时取消订阅；没订阅过就是空的。 */
   let unsubscribe: (() => void) | undefined;
 
+  const unsubscribeBots = botsChanged.add((data) => {
+    if (websocket.readyState !== WEBSOCKET_OPEN) {
+      return;
+    }
+
+    websocket.send(
+      encodeChannelMessage({ data, type: BOTS_CHANGED_MESSAGE_TYPE })
+    );
+  });
+
   websocket.on("close", () => {
     unsubscribe?.();
     unsubscribe = undefined;
+    unsubscribeBots();
   });
 
   websocket.on("message", (data, isBinary) => {

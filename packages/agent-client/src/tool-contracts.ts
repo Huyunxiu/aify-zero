@@ -1,6 +1,16 @@
+import type { ModelEffort } from "@workspace/shared/constants";
+import type { ModelRef } from "@workspace/shared/model";
 import type { Tool } from "ai";
 
+import type { ApprovalPolicy } from "./approval-policy";
 import type { AttachmentRef, AttachmentRegion } from "./attachment";
+import type {
+  BotCompactionOverride,
+  BotDelegationConfig,
+  BotGlobalMcpMode,
+  BotSkillsConfig,
+  BotToolGroups,
+} from "./bot";
 import type { QuestionnaireAnswers } from "./questionnaire";
 
 /** 一个工具怎么让模型看见。 */
@@ -346,6 +356,122 @@ export type CallToolInput = {
   input: Record<string, unknown>;
 };
 
+/** A Bot in a list: enough to choose one, without its whole configuration. */
+export type BotToolSummary = {
+  id: string;
+  isDefault: boolean;
+  name: string;
+  description: string | null;
+  defaultModel: ModelRef | null;
+  defaultEffort: ModelEffort | null;
+  defaultProjectId: string | null;
+  defaultApprovalPolicy: ApprovalPolicy;
+  toolGroups: BotToolGroups;
+};
+
+/**
+ * One private MCP server of a Bot, with the names of its secrets and no values.
+ *
+ * A stdio server keeps its credentials in `env`; a remote one keeps them in
+ * `headers`. The values never enter the model context.
+ */
+export type BotToolMcpServer =
+  | {
+      id: string;
+      name: string;
+      enabled: boolean;
+      transport: {
+        type: "stdio";
+        command: string;
+        args: readonly string[];
+        envKeys: readonly string[];
+      };
+    }
+  | {
+      id: string;
+      name: string;
+      enabled: boolean;
+      transport: {
+        type: "http" | "sse";
+        url: string;
+        headerKeys: readonly string[];
+      };
+    };
+
+/** A Bot with its whole configuration and its directories. */
+export type BotToolDetail = BotToolSummary & {
+  instructions: string | null;
+  includeGlobalContext: boolean;
+  skills: BotSkillsConfig;
+  mcp: {
+    globalMode: BotGlobalMcpMode;
+    globalServerIds: readonly string[];
+    servers: readonly BotToolMcpServer[];
+  };
+  delegation: BotDelegationConfig;
+  compaction: BotCompactionOverride | null;
+  /** The names of the Bot environment variables; never the values. */
+  envKeys: readonly string[];
+  homeDir: string;
+  workspaceDir: string;
+  skillsDir: string;
+};
+
+/** The choices a Bot field can refer to, read in one call. */
+export type BotToolOptions = {
+  projects: readonly { id: string; name: string }[];
+  models: readonly {
+    providerId: string;
+    providerName: string;
+    modelId: string;
+    modelName: string;
+  }[];
+  skills: readonly { name: string; description: string }[];
+  mcpServers: readonly { id: string; name: string }[];
+};
+
+export type ListBotsInput = { includeOptions?: boolean };
+export type ListBotsToolMetadata = {
+  bots: readonly BotToolSummary[];
+  options?: BotToolOptions;
+};
+export type ListBotsToolOutput = ToolOutput<string, ListBotsToolMetadata>;
+
+export type GetBotInput = { botId: string };
+export type GetBotToolMetadata = { bot: BotToolDetail };
+export type GetBotToolOutput = ToolOutput<string, GetBotToolMetadata>;
+
+/** The writable part of a Bot. Runtime, secrets, and paths stay in settings. */
+export type BotToolPatch = {
+  description?: string | null;
+  instructions?: string | null;
+  defaultModel?: ModelRef | null;
+  defaultEffort?: ModelEffort | null;
+  defaultProjectId?: string | null;
+  defaultApprovalPolicy?: ApprovalPolicy;
+  includeGlobalContext?: boolean;
+  toolGroups?: Partial<BotToolGroups>;
+  skills?: BotSkillsConfig;
+  mcp?: {
+    globalMode?: BotGlobalMcpMode;
+    globalServerIds?: readonly string[];
+  };
+  delegation?: BotDelegationConfig;
+  /** A patch merges into the stored override; `null` clears the override. */
+  compaction?: BotCompactionOverride | null;
+};
+
+export type CreateBotToolInput = BotToolPatch & { name: string };
+export type CreateBotToolMetadata = { bot: BotToolDetail };
+export type CreateBotToolOutput = ToolOutput<string, CreateBotToolMetadata>;
+
+export type UpdateBotToolInput = BotToolPatch & {
+  botId: string;
+  name?: string;
+};
+export type UpdateBotToolMetadata = { bot: BotToolDetail };
+export type UpdateBotToolOutput = ToolOutput<string, UpdateBotToolMetadata>;
+
 /**
  * 会话里所有工具的名字与它们的入参/出参形状。
  *
@@ -353,8 +479,10 @@ export type CallToolInput = {
  * 和工具实现要一起改。
  */
 export type AgentToolSet = {
+  "create-bot": Tool<CreateBotToolInput, CreateBotToolOutput>;
   "delete-file": Tool<DeleteFileInput, DeleteFileOutput>;
   "edit-file": Tool<EditFileInput, EditFileOutput>;
+  "get-bot": Tool<GetBotInput, GetBotToolOutput>;
   glob: Tool<GlobInput, GlobOutput>;
   grep: Tool<GrepInput, GrepOutput>;
   "read-file": Tool<ReadFileInput, ReadFileOutput>;
@@ -364,6 +492,7 @@ export type AgentToolSet = {
   "job-output": Tool<JobOutputInput, JobOutputOutput>;
   "job-list": Tool<JobListInput, JobListOutput>;
   "job-kill": Tool<JobKillInput, JobKillOutput>;
+  "list-bots": Tool<ListBotsInput, ListBotsToolOutput>;
   questionnaire: Tool<QuestionnaireToolInput, QuestionnaireToolOutput>;
   bash: Tool<ShellToolInput, ShellToolOutput>;
   powershell: Tool<ShellToolInput, ShellToolOutput>;
@@ -379,6 +508,7 @@ export type AgentToolSet = {
   "list-agents": Tool<Record<string, never>, ListAgentsToolOutput>;
   "send-message": Tool<SendMessageToolInput, SendMessageToolOutput>;
   "stop-agent": Tool<StopAgentToolInput, StopAgentToolOutput>;
+  "update-bot": Tool<UpdateBotToolInput, UpdateBotToolOutput>;
   "search-tools": Tool<SearchToolsInput, ToolOutput<SearchToolsOutput>>;
   "call-tool": Tool<CallToolInput, ToolOutput>;
 };

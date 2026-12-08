@@ -27,12 +27,14 @@ import {
   DEFAULT_BOT_SANDBOX_CONFIG,
   DEFAULT_BOT_SKILLS_CONFIG,
   DEFAULT_BOT_TOOL_GROUPS,
+  DEFAULT_DEFAULT_BOT_TOOL_GROUPS,
 } from "@workspace/agent-client";
 import { SKILL_DIRS, SkillManager } from "@workspace/agent/skill";
 import type { SkillInfo } from "@workspace/agent/skill";
 import type { BotModel } from "@workspace/db";
 import type { ModelEffort } from "@workspace/shared/constants";
 import type { ModelRef } from "@workspace/shared/model";
+import type { BotsChangedData } from "@workspace/shared/ws-protocol";
 
 import type { DataPaths } from "../../config";
 import { ApiError } from "../../errors";
@@ -79,18 +81,37 @@ export interface NormalizedBot {
 }
 
 function normalizeToolGroups(
-  input: Partial<BotToolGroups> | null | undefined
+  input: Partial<BotToolGroups> | null | undefined,
+  fallback: BotToolGroups
 ): BotToolGroups {
-  const parsed = botToolGroupsSchema.safeParse({
-    ...DEFAULT_BOT_TOOL_GROUPS,
-    ...input,
-  });
-  const groups = parsed.success ? parsed.data : { ...DEFAULT_BOT_TOOL_GROUPS };
+  const parsed = botToolGroupsSchema.safeParse({ ...fallback, ...input });
+  const patch = parsed.success ? parsed.data : fallback;
+  const groups: BotToolGroups = {
+    files: patch.files,
+    shell: patch.shell,
+    web: patch.web,
+    jobs: patch.jobs,
+    timers: patch.timers,
+    subagent: patch.subagent,
+    bots: patch.bots ?? fallback.bots,
+  };
   // Jobs require shell execution; disabling shell disables background jobs too.
   if (!groups.shell) {
     return { ...groups, jobs: false };
   }
   return groups;
+}
+
+/**
+ * The host global skills a Bot field may name.
+ *
+ * One loader answers both the settings screen and the Bot management tools, so
+ * a name the model sets is a name the screen shows.
+ */
+async function listGlobalSkills(): Promise<SkillInfo[]> {
+  const manager = new SkillManager({ dirs: SKILL_DIRS });
+  await manager.loadSkills({ scanProject: false, globalMode: "all" });
+  return manager.listUserAvailableSkills();
 }
 
 /** Normalize a stored Bot row into a strictly typed domain object. */
@@ -103,9 +124,11 @@ export function normalizeBotRow(row: BotModel): NormalizedBot {
     ? botCompactionOverrideSchema.safeParse(row.compaction)
     : undefined;
 
+  const isDefault = row.id === DEFAULT_BOT_ID;
+
   return {
     id: row.id,
-    isDefault: row.id === DEFAULT_BOT_ID,
+    isDefault,
     name: row.name,
     avatarPath: row.avatarPath ?? null,
     description: row.description ?? null,
@@ -115,7 +138,12 @@ export function normalizeBotRow(row: BotModel): NormalizedBot {
     defaultProjectId: row.defaultProjectId ?? null,
     workspaceDirOverride: row.workspaceDir ?? null,
     defaultApprovalPolicy: row.defaultApprovalPolicy ?? DEFAULT_APPROVAL_POLICY,
-    toolGroups: normalizeToolGroups(row.toolGroups),
+    // A row written before Bot management has six keys: the Default Bot reads
+    // them as "bots on", and every custom Bot reads them as "bots off".
+    toolGroups: normalizeToolGroups(
+      row.toolGroups,
+      isDefault ? DEFAULT_DEFAULT_BOT_TOOL_GROUPS : DEFAULT_BOT_TOOL_GROUPS
+    ),
     sandbox: parsedSandbox.success
       ? parsedSandbox.data
       : { ...DEFAULT_BOT_SANDBOX_CONFIG },
@@ -197,7 +225,7 @@ export async function ensureDefaultBot(
     id: DEFAULT_BOT_ID,
     name: DEFAULT_BOT_NAME,
     defaultApprovalPolicy: DEFAULT_APPROVAL_POLICY,
-    toolGroups: { ...DEFAULT_BOT_TOOL_GROUPS },
+    toolGroups: { ...DEFAULT_DEFAULT_BOT_TOOL_GROUPS },
     sandbox: { ...DEFAULT_BOT_SANDBOX_CONFIG },
     env: {},
     skills: { globalMode: "all", globalNames: [] },
@@ -240,6 +268,8 @@ function emptyToNull(
 
 export interface BotServiceDeps {
   readonly bots: BotRepository;
+  /** Tell open clients that a Bot changed; the runtime owns the broadcast. */
+  readonly notifyBotsChanged: (data: BotsChangedData) => void;
   readonly projects: ProjectRepository;
   readonly settings: SettingsService;
   readonly store: Pick<SQLiteStore, "listSessionsByBotOrDelegateBotId">;
@@ -296,6 +326,18 @@ export function createBotService(deps: BotServiceDeps) {
   };
 
   /**
+   * Every active Bot with its full safe view, the Default Bot first.
+   *
+   * The Bot management tools read this: a summary is not enough to choose a Bot
+   * by its tool groups, and one call must not create directories on disk.
+   */
+  const listBotDetails = async (): Promise<BotDetail[]> => {
+    await ensureDefaultBot(deps.bots);
+    const rows = await deps.bots.listActive();
+    return rows.map((row) => toBotDetail(normalizeBotRow(row), deps.paths));
+  };
+
+  /**
    * The Bots a person may put on this Bot's Delegation list.
    *
    * Every Bot but itself, in the order the Bot list shows them. The UI reads
@@ -332,7 +374,11 @@ export function createBotService(deps: BotServiceDeps) {
       bots: [...activeBots.map((bot) => bot.mcp), mcp],
     });
 
-    const toolGroups = normalizeToolGroups(input.toolGroups);
+    // A custom Bot starts with Bot management off, whatever the caller sends.
+    const toolGroups = normalizeToolGroups(
+      { ...input.toolGroups, bots: false },
+      DEFAULT_BOT_TOOL_GROUPS
+    );
     const sandbox = input.sandbox ?? { ...DEFAULT_BOT_SANDBOX_CONFIG };
     const skills = input.skills ?? { ...DEFAULT_BOT_SKILLS_CONFIG };
     const id = randomUUID();
@@ -362,6 +408,7 @@ export function createBotService(deps: BotServiceDeps) {
     deps.paths.ensureBotDirs(normalized.id, {
       isolateHome: normalized.sandbox.isolateHome,
     });
+    deps.notifyBotsChanged({ action: "created", botId: normalized.id });
     return toBotDetail(normalized, deps.paths);
   };
 
@@ -387,17 +434,13 @@ export function createBotService(deps: BotServiceDeps) {
     }
 
     let nextEnv = current.env;
-    let envChanged = false;
     if (input.envPatch !== undefined) {
       const envMap = new Map(Object.entries(current.env));
       for (const [key, value] of Object.entries(input.envPatch)) {
         if (value === null) {
-          if (envMap.delete(key)) {
-            envChanged = true;
-          }
-        } else if (envMap.get(key) !== value) {
+          envMap.delete(key);
+        } else {
           envMap.set(key, value);
-          envChanged = true;
         }
       }
       nextEnv = Object.fromEntries(envMap);
@@ -405,18 +448,24 @@ export function createBotService(deps: BotServiceDeps) {
 
     const nextToolGroups =
       input.toolGroups !== undefined
-        ? normalizeToolGroups(input.toolGroups)
+        ? normalizeToolGroups(input.toolGroups, current.toolGroups)
         : current.toolGroups;
     const nextSandbox = input.sandbox ?? current.sandbox;
 
-    if (input.mcp !== undefined || envChanged) {
+    // A change to the global MCP selection does not touch the private servers,
+    // so the private connections and their stored tokens stay as they are. The
+    // rule is the resolved list: env values can change what a stdio server runs.
+    const currentStdio = stdioContext(current);
+    const previousPrivate = resolveBotPrivateServers(current.mcp, currentStdio);
+    const nextPrivate = resolveBotPrivateServers(nextMcp, {
+      ...currentStdio,
+      env: nextEnv,
+    });
+
+    if (JSON.stringify(previousPrivate) !== JSON.stringify(nextPrivate)) {
       // Reconcile before the row is written: tokens and connections must never
       // describe the old configuration while the new one is already stored.
-      const currentStdio = stdioContext(current);
-      await deps.mcpHost.reconcile(
-        resolveBotPrivateServers(current.mcp, currentStdio),
-        resolveBotPrivateServers(nextMcp, { ...currentStdio, env: nextEnv })
-      );
+      await deps.mcpHost.reconcile(previousPrivate, nextPrivate);
     }
 
     const updated = await deps.bots.updateRow(current.id, {
@@ -463,6 +512,8 @@ export function createBotService(deps: BotServiceDeps) {
     deps.paths.ensureBotDirs(normalized.id, {
       isolateHome: normalized.sandbox.isolateHome,
     });
+
+    deps.notifyBotsChanged({ action: "updated", botId: normalized.id });
 
     return toBotDetail(normalized, deps.paths);
   };
@@ -550,6 +601,8 @@ export function createBotService(deps: BotServiceDeps) {
       }
     }
 
+    deps.notifyBotsChanged({ action: "deleted", botId });
+
     return {
       botId,
       deleted: true,
@@ -572,25 +625,22 @@ export function createBotService(deps: BotServiceDeps) {
     });
 
     const botManager = new SkillManager({ dirs: SKILL_DIRS });
-    const globalManager = new SkillManager({ dirs: SKILL_DIRS });
 
-    await Promise.all([
-      botManager.loadSkills({
-        projectDir: dirs.workspaceDir,
-        botSkillsDir: dirs.skillsDir,
-        scanProject: false,
-        globalMode: "none",
-      }),
-      globalManager.loadSkills({
-        projectDir: dirs.workspaceDir,
-        scanProject: false,
-        globalMode: "all",
-      }),
+    const [botSkills, globalSkills] = await Promise.all([
+      botManager
+        .loadSkills({
+          projectDir: dirs.workspaceDir,
+          botSkillsDir: dirs.skillsDir,
+          scanProject: false,
+          globalMode: "none",
+        })
+        .then(() => botManager.listUserAvailableSkills()),
+      listGlobalSkills(),
     ]);
 
     return {
-      botSkills: botManager.listUserAvailableSkills(),
-      globalSkills: globalManager.listUserAvailableSkills(),
+      botSkills,
+      globalSkills,
       skillsDir: dirs.skillsDir,
       homeDir: dirs.homeDir,
     };
@@ -640,12 +690,14 @@ export function createBotService(deps: BotServiceDeps) {
     ensureDefaultBot: () => ensureDefaultBot(deps.bots),
     resolveBotForRun: (botId?: string) => resolveBotForRun(deps.bots, botId),
     listBots,
+    listBotDetails,
     getBot,
     listDelegationCandidates,
     createBot,
     updateBot,
     deleteBot,
     listBotSkills,
+    listGlobalSkills,
     getBotMcpStatuses,
     testBotMcp,
     findActiveBotMcpServer,

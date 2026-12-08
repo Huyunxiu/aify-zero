@@ -287,6 +287,25 @@ const TOOL_PART_LABEL: Record<
       : "Subagent";
   },
   "tool-questionnaire": "Questionnaire",
+  "tool-list-bots": "List Bots",
+  "tool-get-bot": (part) => {
+    const botId = (part as { input?: { botId?: unknown } }).input?.botId;
+    return typeof botId === "string" && botId.length > 0
+      ? `Get Bot ${botId}`
+      : "Get Bot";
+  },
+  "tool-create-bot": (part) => {
+    const name = (part as { input?: { name?: unknown } }).input?.name;
+    return typeof name === "string" && name.length > 0
+      ? `Create Bot ${name}`
+      : "Create Bot";
+  },
+  "tool-update-bot": (part) => {
+    const botId = (part as { input?: { botId?: unknown } }).input?.botId;
+    return typeof botId === "string" && botId.length > 0
+      ? `Update Bot ${botId}`
+      : "Update Bot";
+  },
   "tool-load-skill": "Load skill",
   "tool-job-kill": "Jobs",
   "tool-job-list": "Jobs",

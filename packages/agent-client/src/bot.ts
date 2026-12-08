@@ -21,12 +21,14 @@ export const BOT_TOOL_GROUPS = [
   "jobs",
   "timers",
   "subagent",
+  "bots",
 ] as const;
 
 export type BotToolGroup = (typeof BOT_TOOL_GROUPS)[number];
 
 export type BotToolGroups = Record<BotToolGroup, boolean>;
 
+/** Every group on, Bot management off: a new custom Bot changes nothing outside itself. */
 export const DEFAULT_BOT_TOOL_GROUPS: BotToolGroups = {
   files: true,
   shell: true,
@@ -34,9 +36,28 @@ export const DEFAULT_BOT_TOOL_GROUPS: BotToolGroups = {
   jobs: true,
   timers: true,
   subagent: true,
+  bots: false,
 };
 
-export const botToolGroupsSchema: z.ZodType<BotToolGroups> = z
+/**
+ * The groups the built-in Default Bot starts with.
+ *
+ * Bot management belongs to the Operator. The Default Bot is the one a person
+ * can talk to before they configure anything, so it starts able to manage Bots;
+ * every other Bot needs the Operator to enable the group.
+ */
+export const DEFAULT_DEFAULT_BOT_TOOL_GROUPS: BotToolGroups = {
+  ...DEFAULT_BOT_TOOL_GROUPS,
+  bots: true,
+};
+
+/**
+ * A Tool group patch from a client.
+ *
+ * The six original groups stay required, so a caller cannot half-describe the
+ * set. `bots` is optional, so a caller written before it stays valid.
+ */
+export const botToolGroupsSchema = z
   .object({
     files: z.boolean(),
     shell: z.boolean(),
@@ -44,6 +65,7 @@ export const botToolGroupsSchema: z.ZodType<BotToolGroups> = z
     jobs: z.boolean(),
     timers: z.boolean(),
     subagent: z.boolean(),
+    bots: z.boolean().optional(),
   })
   .strict();
 
