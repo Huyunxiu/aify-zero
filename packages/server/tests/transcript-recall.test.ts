@@ -4,7 +4,13 @@ import path from "node:path";
 
 import type { AgentToolSet, AgentTurn } from "@workspace/agent-client";
 import { TRANSCRIPT_TURN_MAX_CHARS } from "@workspace/agent-client";
-import { closeDb, createDb, migrateDb } from "@workspace/db";
+import {
+  closeDb,
+  createDb,
+  migrateDb,
+  session_event_table,
+} from "@workspace/db";
+import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import { createBotMemoryPorts } from "../src/memory/ports";
@@ -12,6 +18,7 @@ import { SQLiteStore } from "../src/storage/sqlite-store";
 
 let directory: string;
 let store: SQLiteStore;
+let db: ReturnType<typeof createDb>;
 let close: () => void;
 
 const userTurn = (id: string, text: string): AgentTurn<AgentToolSet> =>
@@ -66,7 +73,7 @@ const saveTurn = async (
 describe("transcript recall", () => {
   beforeEach(async () => {
     directory = mkdtempSync(path.join(tmpdir(), "aify-recall-"));
-    const db = createDb({ url: `file:${path.join(directory, "test.db")}` });
+    db = createDb({ url: `file:${path.join(directory, "test.db")}` });
     await migrateDb(db);
     store = new SQLiteStore(db);
     close = () => {
@@ -332,6 +339,29 @@ describe("transcript recall", () => {
       expect(second).toBe(0);
       expect(forced).toBe(1);
       expect(page.hits).toHaveLength(1);
+    });
+
+    test("a forced rebuild clears rows when the log holds no turn", async () => {
+      await store.saveSession({ id: "s1", title: "Old talk", botId: "bot-a" });
+      await saveTurn("s1", userTurn("t1", "a turn the log loses"));
+      await store.backfillTranscriptIndex();
+      // A half-finished pass, or a pruned log, leaves rows with no turn to
+      // rebuild them from.
+      await db
+        .delete(session_event_table)
+        .where(eq(session_event_table.sessionId, "s1"));
+
+      const skipped = await store.backfillTranscriptIndex();
+      const rowsAfterSkip = await store.transcripts.hasSessionRows("s1");
+      const forced = await store.backfillTranscriptIndex({ force: true });
+      const rowsAfterForce = await store.transcripts.hasSessionRows("s1");
+
+      expect({ skipped, rowsAfterSkip, forced, rowsAfterForce }).toStrictEqual({
+        skipped: 0,
+        rowsAfterSkip: true,
+        forced: 0,
+        rowsAfterForce: false,
+      });
     });
   });
 });

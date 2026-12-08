@@ -36,5 +36,3 @@ export function createMemoryActions(botId: string, client: BotMemoryClient) {
     consolidate: () => client.consolidateMemory({ botId }),
   };
 }
-
-export type MemoryActions = ReturnType<typeof createMemoryActions>;

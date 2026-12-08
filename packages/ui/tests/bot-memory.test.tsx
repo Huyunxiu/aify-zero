@@ -124,7 +124,7 @@ describe("the Bot Memory panel", () => {
     expect(html).toContain("provider down");
   });
 
-  test("shows a spinner instead of the editor while the file loads", () => {
+  test("marks the editor busy instead of showing the file while it loads", () => {
     const html = render({ loadingFile: true });
 
     expect(html).toContain('aria-busy="true"');

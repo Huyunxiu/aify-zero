@@ -98,8 +98,8 @@ function nearestExistingAncestor(target: string, root: string): string {
 /**
  * One Bot's Memory Directory.
  *
- * Create one instance per Bot and keep it: the instance owns the Bot's write
- * queue, so a second instance would open a second queue.
+ * Every write goes through the Bot's queue, so two writes of one Bot cannot
+ * interleave. The Bot's queue is the queue a test may replace.
  */
 export class MemoryStore {
   readonly #root: string;

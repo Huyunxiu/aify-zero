@@ -399,8 +399,7 @@ export function BotMemorySection() {
   });
 
   const consolidateMutation = useMutation({
-    mutationFn: async () =>
-      await client.bot.consolidateMemory({ botId: bot.id }),
+    mutationFn: async () => await actions.consolidate(),
     onSuccess: async () => {
       await refresh();
     },
