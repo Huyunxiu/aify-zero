@@ -41,10 +41,7 @@ import type { SteeringSignal } from "./inbox/steering";
 import type { JobRegistry } from "./jobs/registry";
 import type { ModelTargetResolver } from "./kernel/model-gateway";
 import type { AgentStore } from "./storage";
-import {
-  refuseAskingApproval,
-  renderSubagentInstructions,
-} from "./subagent/create";
+import { renderSubagentInstructions } from "./subagent/create";
 import { SUBAGENT_PREAMBLE_TEXT } from "./subagent/definitions";
 import type { DelegatableBot } from "./subagent/delegation";
 import { bindSessionTimers } from "./timers/session-timers";
@@ -340,11 +337,9 @@ export async function createSessionAgent(
       policy: approvalPolicy,
       resolveClass: options.resolveApprovalClass ?? defaultResolveApprovalClass,
     });
-    // Nobody answers for a background child: an `ask` becomes a refusal that the
-    // child reports, instead of a question that parks the run for ever.
-    agent.registerToolApprovalPattern(
-      isSubagent ? refuseAskingApproval(approvalPattern) : approvalPattern
-    );
+    // A Subagent keeps the whole function: a call that needs approval parks the
+    // child in `wait_review` until a person answers it from the parent session.
+    agent.registerToolApprovalPattern(approvalPattern);
 
     if (purpose === "compaction") {
       await agent.registerExtension(

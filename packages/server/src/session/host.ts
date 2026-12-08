@@ -4,7 +4,10 @@ import {
   inputKindOf,
   JobError,
   NothingToCompactError,
+  SubagentApprovalNotFoundError,
+  SubagentHostUnavailableError,
   SubagentNotFoundError,
+  SubagentUnavailableError,
   TEXT_ONLY_INPUT_KINDS,
 } from "@workspace/agent";
 import type {
@@ -17,6 +20,8 @@ import type {
   RunnerStartReport,
   RunStart,
   StopOptions,
+  SubagentApprovalAnswer,
+  SubagentApprovalOutcome,
 } from "@workspace/agent";
 import {
   DEFAULT_BOT_ID,
@@ -73,6 +78,11 @@ export interface SessionHostRunner {
     sessionId: string,
     subagentSessionId: string
   ): Promise<{ stopped: boolean }>;
+  respondSubagentApproval(
+    sessionId: string,
+    subagentSessionId: string,
+    approvals: readonly SubagentApprovalAnswer[]
+  ): Promise<SubagentApprovalOutcome>;
   killJob(
     sessionId: string,
     jobId: string
@@ -227,6 +237,17 @@ export interface SessionHost {
     sessionId: string,
     subagentSessionId: string
   ): Promise<{ stopped: boolean }>;
+  /**
+   * Answer the held Tool calls of one parked Subagent.
+   *
+   * The Subagent continues once every call of its held Step is answered, so the
+   * caller needs no model and no turns of its own.
+   */
+  respondSubagentApproval(
+    sessionId: string,
+    subagentSessionId: string,
+    approvals: readonly SubagentApprovalAnswer[]
+  ): Promise<SubagentApprovalOutcome>;
   killJob(
     sessionId: string,
     jobId: string
@@ -372,8 +393,16 @@ function toApiError(error: unknown): never {
     throw new ApiError("NOTHING_TO_COMPACT");
   }
 
+  // The Bot a Delegated Bot ran is gone, so the child cannot continue. The row
+  // and its history stay; only the next run is refused.
+  if (error instanceof SubagentUnavailableError) {
+    throw new ApiError("NOT_FOUND");
+  }
+
   if (
     error instanceof SubagentNotFoundError ||
+    error instanceof SubagentApprovalNotFoundError ||
+    error instanceof SubagentHostUnavailableError ||
     (error instanceof JobError &&
       (error.code === "JOB_NOT_FOUND" || error.code === "JOB_FOREIGN_SESSION"))
   ) {
@@ -768,6 +797,19 @@ export function createSessionHost(deps: SessionHostDependencies): SessionHost {
       await assertActiveSession(sessionId);
       try {
         return await runner.stopSubagent(sessionId, subagentSessionId);
+      } catch (error) {
+        toApiError(error);
+      }
+    },
+
+    async respondSubagentApproval(sessionId, subagentSessionId, approvals) {
+      await assertActiveSession(sessionId);
+      try {
+        return await runner.respondSubagentApproval(
+          sessionId,
+          subagentSessionId,
+          approvals
+        );
       } catch (error) {
         toApiError(error);
       }

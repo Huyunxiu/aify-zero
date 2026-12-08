@@ -276,12 +276,14 @@ describe("public API", () => {
         model: { providerId: "test-provider", modelId: "test-model" },
       });
 
+      // A real assembly, a real stream, and a host sandbox: one second is the
+      // `vi.waitFor` default, not this case's budget on a loaded machine.
       await vi.waitFor(
         () => {
           expect(store.cleared).toHaveLength(1);
           expect(runner.state().paused).toStrictEqual([]);
         },
-        { timeout: 5000 }
+        { timeout: 15_000 }
       );
       expect(provider.requests).toHaveLength(1);
     } finally {

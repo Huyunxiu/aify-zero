@@ -206,6 +206,37 @@ The two answers that `Stop` offers are not here. They are covered by
 `packages/agent/tests/runtime` and `packages/agent/tests/subagent-factory`, and by the
 manual pass in [subagent-acceptance.md](subagent-acceptance.md).
 
+### Subagent approval (`subagent-approval.e2e.ts`)
+
+The scene `subagent-approval` makes the parent delegate one call to a Tool of an MCP
+server. Only an MCP Tool can ask for a decision: no built-in Tool asks under any policy.
+The harness gives the Default Bot one stdio server (`e2e/fixtures/approval-mcp.mjs`) whose
+Tool carries no annotation, and the Bot does not auto-approve, so the host asks before it
+runs the Tool.
+
+The case runs twice, once per colour scheme.
+
+1. The parent's turn ends. A bar appears above the Background Dock with the child's name,
+   the Tool as `guard · destroy`, and `Approve` and `Deny`.
+2. The child's row says `Awaiting review`. No notice block exists: the child has not
+   finished, and the parent must not read the question as a report.
+3. The Tool input stays behind its `Input` control. Opened, it holds `record-1`, the exact
+   argument the Tool will receive.
+4. The Subagent chip in the dock names the waiting state: its accessible name carries
+   `waiting for approval`, and the colour is not the only sign.
+5. Approve in the bar. The child runs the Tool, reports, and the notice appears with the
+   report. The bar disappears.
+6. The woken turn answers, so the parent read the report.
+7. The requests prove the child ran two turns of its own: the one that asked, and the one
+   that executed the approved call.
+
+Two more cases pin the two surfaces to one answer. One opens the child's record and clicks
+Approve inside the view; the other clicks Approve in the bar while the view is open and
+asserts that the view loses its own buttons. Without the second, the view would keep a live
+Approve for a call that no longer waits.
+
+The case budget is 120 seconds per case; each scene takes about 20 seconds.
+
 ### Timer (`timer.e2e.ts`)
 
 The scene `timer` makes the model set a 60-second follow-up and then stop. The case really
@@ -354,7 +385,10 @@ To add an approval path (`write-file`, an MCP tool):
    for approval.
 2. Add a `*.e2e.ts` in `e2e/`. Use `startStack({ scenario: "..." })` to change the script,
    and continue the assertions after the click on `Approve`.
-3. The case budget is still 120 seconds, and the case still does not retry.
+3. For an MCP Tool, call `addDefaultBotMcpServer` from the harness with a stdio script.
+   The Tool must carry no annotation: a `readOnlyHint` makes the host allow it, and the
+   case proves nothing. See `e2e/fixtures/approval-mcp.mjs`.
+4. The case budget is still 120 seconds, and the case still does not retry.
 
 End-to-end does not enter `vp run ready`. That command runs in the seconds before a commit.
 End-to-end takes three minutes. Mix the two, and both break.

@@ -703,10 +703,19 @@
     "counts": {
       "subagent_one": "{{count}} subagent",
       "subagent_other": "{{count}} subagents",
+      "subagentWaiting_one": "{{count}} subagent, waiting for approval",
+      "subagentWaiting_other": "{{count}} subagents, waiting for approval",
       "job_one": "{{count}} job",
       "job_other": "{{count}} jobs",
       "timer_one": "{{count}} timer",
       "timer_other": "{{count}} timers"
+    },
+    "approval": {
+      "title": "Subagent approvals",
+      "approve": "Approve",
+      "deny": "Deny",
+      "input": "Input",
+      "truncated": "Long input, cut for reading."
     },
     "groups": {
       "subagents": "Subagents",

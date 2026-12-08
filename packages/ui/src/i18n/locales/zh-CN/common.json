@@ -703,10 +703,19 @@
     "counts": {
       "subagent_one": "{{count}} 个子代理",
       "subagent_other": "{{count}} 个子代理",
+      "subagentWaiting_one": "{{count}} 个子代理，待审批",
+      "subagentWaiting_other": "{{count}} 个子代理，待审批",
       "job_one": "{{count}} 个任务",
       "job_other": "{{count}} 个任务",
       "timer_one": "{{count}} 个定时器",
       "timer_other": "{{count}} 个定时器"
+    },
+    "approval": {
+      "title": "子代理待审批",
+      "approve": "允许",
+      "deny": "拒绝",
+      "input": "入参",
+      "truncated": "入参很长，只显示开头部分。"
     },
     "groups": {
       "subagents": "子代理",

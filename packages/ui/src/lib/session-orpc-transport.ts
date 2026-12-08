@@ -23,6 +23,7 @@ export type OrpcSessionRpc = Pick<
   | "clearInboxItems"
   | "listSessionActivities"
   | "stopSessionSubagent"
+  | "respondSessionSubagentApproval"
   | "killSessionJob"
   | "streamJobOutput"
   | "cancelSessionTimer"
@@ -51,12 +52,22 @@ export function createOrpcSessionTransport(
   const rpcClient = options?.rpcClient ?? client.session;
   const qc = options?.queryClient ?? queryClient;
 
-  /** One aggregate read, five silent controls, and one raw output stream. */
+  /** One aggregate read, six controls, and one raw output stream. */
   const activities: BackgroundActivityTransport = {
     list: async ({ sessionId }) =>
       await rpcClient.listSessionActivities({ sessionId }),
     stopSubagent: async ({ sessionId, subagentSessionId }) =>
       await rpcClient.stopSessionSubagent({ sessionId, subagentSessionId }),
+    respondSubagentApproval: async ({
+      sessionId,
+      subagentSessionId,
+      approvals,
+    }) =>
+      await rpcClient.respondSessionSubagentApproval({
+        sessionId,
+        subagentSessionId,
+        approvals,
+      }),
     killJob: async ({ sessionId, jobId }) =>
       await rpcClient.killSessionJob({ sessionId, jobId }),
     cancelTimer: async ({ sessionId, timerId }) =>

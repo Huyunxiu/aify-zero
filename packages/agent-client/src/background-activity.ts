@@ -1,4 +1,5 @@
 import type { SessionStatus } from "./transcript";
+import type { JSONObject } from "./types";
 
 /** Lifecycle states of one background `Job`. */
 export type JobStatus =
@@ -36,6 +37,63 @@ export type SubagentDelegateBot = {
   avatarPath: string | null;
 };
 
+/**
+ * One Tool call of a `Subagent` that waits for a person's decision.
+ *
+ * A parked child holds one of these for each call whose approval is still open.
+ * The ids name the Turn and the Step that hold the question, so an answer
+ * written from any surface lands on the row that asked.
+ */
+export type SubagentPendingApproval = {
+  /** The question's own id, which an answer names. */
+  approvalId: string;
+  /** The Turn that holds the question. */
+  turnId: string;
+  /** The Step that holds the question. */
+  stepId: string;
+  toolCallId: string;
+  /**
+   * The Tool a person is asked about.
+   *
+   * A routed call names the Tool it reaches, not the routing Tool, so the reader
+   * knows which MCP Tool will run.
+   */
+  toolName: string;
+  /**
+   * The input of that Tool, in the same unwrapped form, as text a reader checks.
+   *
+   * It travels in every activity event, so it carries only what a decision
+   * needs. An input longer than the limit arrives cut, and `inputTruncated`
+   * says so.
+   */
+  inputText: string;
+  /** Set when {@link inputText} holds the front of a longer input. */
+  inputTruncated?: boolean;
+  /** When the Tool asked for the decision. */
+  createdAt: number;
+};
+
+/** One person's answer to one held Tool call of a `Subagent`. */
+export type SubagentApprovalAnswer = {
+  /** The question's own id, as the pending list gave it. */
+  approvalId: string;
+  approved: boolean;
+  /** The note a refusal carries; it reaches the child model. */
+  reason?: string;
+  /** Opaque payload kept on the approval; the model never reads it. */
+  data?: JSONObject;
+};
+
+/**
+ * What one approval request did.
+ *
+ * `held` means a call of the same Step still waits for an answer, so the child
+ * stays parked. `resumed` means every call is answered and a run has started.
+ */
+export type SubagentApprovalOutcome =
+  | { status: "held"; awaitingToolApprovals: number }
+  | { status: "resumed" };
+
 /** Summary of one `Subagent` owned by a session. */
 export type BackgroundSubagentItem = {
   sessionId: string;
@@ -50,6 +108,13 @@ export type BackgroundSubagentItem = {
   runningSince?: number;
   /** The custom Bot that ran this Subagent, so the row can show who did the work. */
   delegateBot?: SubagentDelegateBot;
+  /**
+   * The calls that hold this Subagent in `wait_review`.
+   *
+   * Absent or empty when no decision is open, so a reader never draws an empty
+   * approval bar.
+   */
+  pendingApprovals?: SubagentPendingApproval[];
 };
 
 /** Summary of one `Job` owned by a session. */

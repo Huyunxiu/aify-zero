@@ -15,8 +15,10 @@ _Avoid_: 助手、智能体、机器人、bot
 **Subagent (子代理)**:
 An Assistant that one session starts to carry one brief. It has its own session and transcript,
 its own tools, and the approval policy the delegating session held when it started. It cannot
-start another subagent, and it cannot ask the user anything. It reports to the Assistant that
-started it, and that Assistant can message it again after it reports. A Subagent is either a
+start another subagent, and it opens no questionnaire: a free-form question has no reader. A
+Tool call that needs a decision parks it in `wait_review`, and a person answers that call from
+the parent session. It reports to the Assistant that started it, and that Assistant can message
+it again after it reports. A Subagent is either a
 built-in type (`general`, `explore`, `plan`) or a Delegated Bot; a built-in one that a custom Bot
 starts also reads that Bot's instructions.
 _Avoid_: 子 agent、子代理进程、worker、后台代理
