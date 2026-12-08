@@ -1,8 +1,9 @@
 # Subagent acceptance
 
 Read this page when the delegation feature must be proved by a person. The automated
-suites cover the parts: `subagent.e2e.ts` drives one delegation through the browser, and
-the two seams in `packages/agent/tests` cover the factory and the notice. This page covers
+suites cover the parts: `subagent.e2e.ts` drives one delegation through the browser,
+`subagent-approval.e2e.ts` drives a parked child in both themes, and the seams in
+`packages/agent/tests` cover the factory, the notice, and the Supervisor. This page covers
 what no automated case reaches: the two answers that `Stop` offers, the recovery path after
 a restart, and the model's own behaviour.
 
@@ -102,6 +103,10 @@ child rule at one of those Tools by name, for example `toolCall: { "name": "svc_
 
 Do the whole pass twice: once in light mode and once in dark mode. The bar, its warning
 mark, and its buttons must read in each.
+
+`subagent-approval.e2e.ts` covers this flow with the fixture server. Run this pass anyway
+when the change touches the bar or the Subagent View: the case proves the flow, and a
+person proves the surface with a server that is not a fixture.
 
 ### 5. A parked child is answered from the conversation
 
