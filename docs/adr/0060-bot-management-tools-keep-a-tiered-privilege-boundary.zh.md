@@ -23,14 +23,17 @@ Bot 持有秘密：环境变量、带请求头的私有 MCP 服务器，以及�
   工具分组、技能、全局 MCP 选择、委派策略与压缩覆盖可写。`env`、`sandbox`、私有
   `mcp.servers`、`workspaceDir` 与 `avatarPath` 只读。Bot 设置页面仍是这些字段的唯一写入方。
 - **每次读取都脱敏。** Bot 详情用 `envKeys` 代替 `env`；每个私有 MCP 服务器在 stdio 下用
-  `envKeys`，在 http 与 sse 下用 `headerKeys`。`list-bots` 带 `includeOptions: true` 时返回
-  Project、已启用的 Model、全局技能与全局 MCP 服务器，不返回任何凭据。
-- **写入不能抬高权限。** `create-bot` 总是写入 `toolGroups.bots = false`。`update-bot` 拒绝
-  把该值从 `false` 改为 `true`。请求的 `defaultApprovalPolicy` 比会话策略更宽松时用一句话
+  `envKeys`，在 http 与 sse 下用 `headerKeys`。详情也显示沙箱适配器与镜像，任何工具调用都
+  不能写它们。`list-bots` 带 `includeOptions: true` 时返回 Project、已启用的 Model、全局
+  技能与全局 MCP 服务器，不返回任何凭据。
+- **写入不能抬高权限。** `create-bot` 总是写入 `toolGroups.bots = false`，其入参也不接受该
+  分组。`update-bot` 拒绝把该值从 `false` 改为 `true`。HTTP Bot API 保留自己的契约：调用方
+  可以用任意工具分组创建 Bot，只有这四个工具会强制关闭该分组。请求的 `defaultApprovalPolicy` 比会话策略更宽松时用一句话
   拒绝，而不是悄悄降低。Bot 永不委派给自己。
 - **写入前校验每个引用。** `defaultProjectId`、`defaultModel`、全局技能、全局 MCP 服务器 id
   与委派 Bot id 都对照当前存储校验。无效引用以一句话失败，并点名
-  `list-bots({ includeOptions: true })`。
+  `list-bots({ includeOptions: true })`。委派目标是设置页面提供的同一批活跃 Bot，且永不含
+  自身。
 - **子代理永不拿到这些工具。** 装配时对子代理强制 `toolGroups.bots = false`，子代理宿主不
   提供端口，且四个工具名在子代理禁用工具集合里。
 - **变更在下一次运行生效。** ADR 0032 继续有效：Bot 能力变更只进入之后开始的运行，不进入

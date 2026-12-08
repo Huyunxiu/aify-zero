@@ -29,16 +29,19 @@ spread management across Bots.
   writable. `env`, `sandbox`, private `mcp.servers`, `workspaceDir`, and `avatarPath` are read-only.
   The Bot settings screen stays the only writer of those fields.
 - **Every read is redacted.** A Bot detail shows `envKeys` instead of `env`, and each private MCP
-  server shows `envKeys` for stdio or `headerKeys` for http and sse. `list-bots` with
-  `includeOptions: true` returns Projects, active Models, global skills, and global MCP servers,
-  and no credential.
-- **A write cannot raise authority.** `create-bot` always writes `toolGroups.bots = false`.
-  `update-bot` refuses a change from `false` to `true`. A requested `defaultApprovalPolicy` that is
+  server shows `envKeys` for stdio or `headerKeys` for http and sse. It also shows the sandbox
+  adapter and image, which no tool call can write. `list-bots` with `includeOptions: true` returns
+  Projects, active Models, global skills, and global MCP servers, and no credential.
+- **A write cannot raise authority.** `create-bot` always writes `toolGroups.bots = false`, and its
+  input does not accept the group. `update-bot` refuses a change from `false` to `true`. The HTTP
+  Bot API keeps its own contract: a caller may create a Bot with any Tool groups, and only the four
+  tools force the group off. A requested `defaultApprovalPolicy` that is
   looser than the session's policy is refused with a sentence, not silently lowered. A Bot never
   delegates to itself.
 - **Every reference is checked before the write.** `defaultProjectId`, `defaultModel`, global
   skills, global MCP server ids, and Delegation bot ids are checked against the live store. A bad
-  reference fails with a sentence that names `list-bots({ includeOptions: true })`.
+  reference fails with a sentence that names `list-bots({ includeOptions: true })`. The Delegation
+  targets are the same active Bots the settings screen offers, and never the Bot itself.
 - **Subagents never get the tools.** The assembly forces `toolGroups.bots = false` for a Subagent,
   the Subagent host provides no port, and the four names are in the forbidden Subagent tool set.
 - **A change applies on the next Run.** ADR 0032 stays in force: a Bot capability change reaches

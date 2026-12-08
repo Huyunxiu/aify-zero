@@ -310,6 +310,39 @@ describe("Bot management tools", () => {
       );
     });
 
+    test("list-bots without includeOptions omits the option lists", async () => {
+      const provider = await useProvider({
+        name: "bots-list-plain",
+        rules: [
+          { when: { stream: false }, answer: "Title" },
+          {
+            when: { stream: true, bodyContains: "## Bot management" },
+            toolCall: { name: "list-bots", args: {} },
+          },
+          {
+            when: { stream: true, bodyContains: "Bots:" },
+            answer: "Read.",
+          },
+        ],
+      });
+      await startSession({
+        sessionId: "s-bots-list-plain",
+        prompt: "List the Bots.",
+      });
+
+      const body = await waitForBody(provider, "Bots:");
+      const result = textOfRole(body, "tool");
+
+      expect(
+        [
+          "Projects:",
+          "Active models:",
+          "Global skills:",
+          "Global MCP servers:",
+        ].filter((text) => result.includes(text))
+      ).toStrictEqual([]);
+    });
+
     test("list-bots reads references without any credential", async () => {
       await client.setting.update({
         mcpServers: [
@@ -434,6 +467,7 @@ describe("Bot management tools", () => {
           "AUTHORIZATION",
           "Bot Workspace:",
           "Skills directory:",
+          "Sandbox: adapter=inherit",
           "secret-zebra",
           "secret-header",
         ].filter((text) => result.includes(text))
@@ -442,6 +476,7 @@ describe("Bot management tools", () => {
         "AUTHORIZATION",
         "Bot Workspace:",
         "Skills directory:",
+        "Sandbox: adapter=inherit",
       ]);
     });
   });
@@ -463,12 +498,11 @@ describe("Bot management tools", () => {
                 defaultEffort: "high",
                 toolGroups: {
                   files: true,
-                  shell: true,
+                  shell: false,
                   web: false,
                   jobs: true,
                   timers: true,
                   subagent: true,
-                  bots: true,
                 },
               },
             },
@@ -494,7 +528,7 @@ describe("Bot management tools", () => {
       expect(bot).toMatchObject({
         defaultEffort: "high",
         instructions: "Answer in three lines.",
-        toolGroups: { bots: false, web: false },
+        toolGroups: { bots: false, jobs: false, web: false },
       });
     });
 
@@ -747,6 +781,73 @@ describe("Bot management tools", () => {
       });
 
       const child = await waitForBody(provider, "You are a subagent launched");
+
+      expect({
+        botTools: toolNames(child).filter((name) =>
+          BOT_TOOL_NAMES.includes(name)
+        ),
+        guidance: textOfRole(child, "system").includes("## Bot management"),
+      }).toStrictEqual({ botTools: [], guidance: false });
+    });
+
+    test("a Delegated Bot never receives them, even with the group on", async () => {
+      const targetRules = "You are the Bot management specialist.";
+      const { bot: parent } = await client.bot.create({
+        name: "Delegating Parent",
+        instructions: "You coordinate the Bot work.",
+        defaultModel: MODEL,
+      });
+      const { bot: target } = await client.bot.create({
+        name: "Management Target",
+        instructions: targetRules,
+        defaultModel: MODEL,
+      });
+      await client.bot.update({
+        botId: target.id,
+        toolGroups: {
+          files: true,
+          shell: true,
+          web: true,
+          jobs: true,
+          timers: true,
+          subagent: true,
+          bots: true,
+        },
+      });
+      await client.bot.update({
+        botId: parent.id,
+        delegation: { mode: "selected", botIds: [target.id] },
+      });
+
+      const provider = await useProvider({
+        name: "bots-delegated",
+        rules: [
+          { when: { stream: false }, answer: "Title" },
+          {
+            when: { stream: true, bodyContains: "### Delegatable Bots" },
+            toolCall: {
+              name: "create-subagent",
+              args: {
+                bot_id: target.id,
+                description: "Ask the specialist",
+                prompt: "Review the Bot setup.",
+              },
+            },
+          },
+          {
+            when: { stream: true, bodyContains: targetRules },
+            answer: "Reviewed.",
+          },
+          { when: { stream: true }, answer: "Delegated." },
+        ],
+      });
+      await startSession({
+        sessionId: "s-bots-delegated",
+        botId: parent.id,
+        prompt: "Ask the specialist.",
+      });
+
+      const child = await waitForBody(provider, targetRules);
 
       expect({
         botTools: toolNames(child).filter((name) =>

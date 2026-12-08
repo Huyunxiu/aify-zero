@@ -25,9 +25,9 @@ import {
   DEFAULT_BOT_MCP_CONFIG,
   DEFAULT_BOT_NAME,
   DEFAULT_BOT_SANDBOX_CONFIG,
+  CUSTOM_BOT_TOOL_GROUPS,
   DEFAULT_BOT_SKILLS_CONFIG,
   DEFAULT_BOT_TOOL_GROUPS,
-  DEFAULT_DEFAULT_BOT_TOOL_GROUPS,
 } from "@workspace/agent-client";
 import { SKILL_DIRS, SkillManager } from "@workspace/agent/skill";
 import type { SkillInfo } from "@workspace/agent/skill";
@@ -85,16 +85,7 @@ function normalizeToolGroups(
   fallback: BotToolGroups
 ): BotToolGroups {
   const parsed = botToolGroupsSchema.safeParse({ ...fallback, ...input });
-  const patch = parsed.success ? parsed.data : fallback;
-  const groups: BotToolGroups = {
-    files: patch.files,
-    shell: patch.shell,
-    web: patch.web,
-    jobs: patch.jobs,
-    timers: patch.timers,
-    subagent: patch.subagent,
-    bots: patch.bots ?? fallback.bots,
-  };
+  const groups = parsed.success ? parsed.data : { ...fallback };
   // Jobs require shell execution; disabling shell disables background jobs too.
   if (!groups.shell) {
     return { ...groups, jobs: false };
@@ -142,7 +133,7 @@ export function normalizeBotRow(row: BotModel): NormalizedBot {
     // them as "bots on", and every custom Bot reads them as "bots off".
     toolGroups: normalizeToolGroups(
       row.toolGroups,
-      isDefault ? DEFAULT_DEFAULT_BOT_TOOL_GROUPS : DEFAULT_BOT_TOOL_GROUPS
+      isDefault ? DEFAULT_BOT_TOOL_GROUPS : CUSTOM_BOT_TOOL_GROUPS
     ),
     sandbox: parsedSandbox.success
       ? parsedSandbox.data
@@ -225,7 +216,7 @@ export async function ensureDefaultBot(
     id: DEFAULT_BOT_ID,
     name: DEFAULT_BOT_NAME,
     defaultApprovalPolicy: DEFAULT_APPROVAL_POLICY,
-    toolGroups: { ...DEFAULT_DEFAULT_BOT_TOOL_GROUPS },
+    toolGroups: { ...DEFAULT_BOT_TOOL_GROUPS },
     sandbox: { ...DEFAULT_BOT_SANDBOX_CONFIG },
     env: {},
     skills: { globalMode: "all", globalNames: [] },
@@ -355,6 +346,16 @@ export function createBotService(deps: BotServiceDeps) {
       .map((bot) => toBotSummary(bot));
   };
 
+  /**
+   * One active Bot's detail without a write to disk.
+   *
+   * The settings screen calls {@link getBot}, which also creates the directories
+   * it is about to show. A reader that only inspects a Bot, such as the Bot
+   * management tools, calls this one.
+   */
+  const readBot = async (botId: string): Promise<BotDetail> =>
+    toBotDetail(await resolveBotForRun(deps.bots, botId), deps.paths);
+
   const getBot = async (botId: string): Promise<BotDetail> => {
     const bot = await resolveBotForRun(deps.bots, botId);
     deps.paths.ensureBotDirs(bot.id, { isolateHome: bot.sandbox.isolateHome });
@@ -374,10 +375,11 @@ export function createBotService(deps: BotServiceDeps) {
       bots: [...activeBots.map((bot) => bot.mcp), mcp],
     });
 
-    // A custom Bot starts with Bot management off, whatever the caller sends.
+    // A custom Bot starts from the custom default; the Bot management tools are
+    // the caller that forces the `bots` group off.
     const toolGroups = normalizeToolGroups(
-      { ...input.toolGroups, bots: false },
-      DEFAULT_BOT_TOOL_GROUPS
+      input.toolGroups,
+      CUSTOM_BOT_TOOL_GROUPS
     );
     const sandbox = input.sandbox ?? { ...DEFAULT_BOT_SANDBOX_CONFIG };
     const skills = input.skills ?? { ...DEFAULT_BOT_SKILLS_CONFIG };
@@ -691,6 +693,7 @@ export function createBotService(deps: BotServiceDeps) {
     resolveBotForRun: (botId?: string) => resolveBotForRun(deps.bots, botId),
     listBots,
     listBotDetails,
+    readBot,
     getBot,
     listDelegationCandidates,
     createBot,

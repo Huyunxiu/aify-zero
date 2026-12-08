@@ -16,8 +16,8 @@ import type {
   UpdateBotToolMetadata,
 } from "@workspace/agent-client";
 import {
+  CUSTOM_BOT_TOOL_GROUPS,
   DEFAULT_BOT_MCP_CONFIG,
-  DEFAULT_BOT_TOOL_GROUPS,
 } from "@workspace/agent-client";
 
 import { ApiError } from "../../errors";
@@ -29,7 +29,11 @@ import type { BotService } from "./bot.service";
 export interface BotToolsPortDeps {
   readonly bots: Pick<
     BotService,
-    "listBotDetails" | "getBot" | "createBot" | "updateBot" | "listGlobalSkills"
+    | "listBotDetails"
+    | "readBot"
+    | "createBot"
+    | "updateBot"
+    | "listGlobalSkills"
   >;
   readonly projects: Pick<ProjectRepository, "list" | "findById">;
   readonly settings: Pick<
@@ -94,6 +98,7 @@ function toToolDetail(bot: BotDetail): BotToolDetail {
     },
     delegation: bot.delegation,
     compaction: bot.compaction,
+    sandbox: bot.sandbox,
     envKeys: bot.envKeys,
     homeDir: bot.homeDir,
     workspaceDir: bot.workspaceDir,
@@ -313,7 +318,7 @@ export function createBotToolsPort(deps: BotToolsPortDeps): BotToolsPort {
     await validatePatch(request, context, null);
 
     const groups = {
-      ...DEFAULT_BOT_TOOL_GROUPS,
+      ...CUSTOM_BOT_TOOL_GROUPS,
       ...request.toolGroups,
       // Bot management is the Operator's authority: a tool call never grants it.
       bots: false,
@@ -444,10 +449,15 @@ export function createBotToolsPort(deps: BotToolsPortDeps): BotToolsPort {
     }
   };
 
-  /** The stored Bot, in the tool's safe view, or a refusal the model can act on. */
+  /**
+   * The stored Bot, in the tool's safe view, or a refusal the model can act on.
+   *
+   * It reads without creating directories: a `readonly` session may inspect a
+   * Bot, and an inspection must not write to disk.
+   */
   const currentBot = async (botId: string): Promise<BotDetail> => {
     try {
-      return await deps.bots.getBot(botId);
+      return await deps.bots.readBot(botId);
     } catch (error) {
       refuseFor(error, botId);
     }

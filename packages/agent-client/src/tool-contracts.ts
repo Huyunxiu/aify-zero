@@ -8,10 +8,14 @@ import type {
   BotCompactionOverride,
   BotDelegationConfig,
   BotGlobalMcpMode,
+  BotSandboxConfig,
   BotSkillsConfig,
   BotToolGroups,
+  BotToolPatch,
 } from "./bot";
 import type { QuestionnaireAnswers } from "./questionnaire";
+
+export type { BotToolPatch } from "./bot";
 
 /** 一个工具怎么让模型看见。 */
 export type ToolExposure = "direct" | "deferred";
@@ -410,6 +414,8 @@ export type BotToolDetail = BotToolSummary & {
   };
   delegation: BotDelegationConfig;
   compaction: BotCompactionOverride | null;
+  /** The sandbox adapter and its image: readable, and only the Operator writes it. */
+  sandbox: BotSandboxConfig;
   /** The names of the Bot environment variables; never the values. */
   envKeys: readonly string[];
   homeDir: string;
@@ -442,25 +448,6 @@ export type GetBotToolMetadata = { bot: BotToolDetail };
 export type GetBotToolOutput = ToolOutput<string, GetBotToolMetadata>;
 
 /** The writable part of a Bot. Runtime, secrets, and paths stay in settings. */
-export type BotToolPatch = {
-  description?: string | null;
-  instructions?: string | null;
-  defaultModel?: ModelRef | null;
-  defaultEffort?: ModelEffort | null;
-  defaultProjectId?: string | null;
-  defaultApprovalPolicy?: ApprovalPolicy;
-  includeGlobalContext?: boolean;
-  toolGroups?: Partial<BotToolGroups>;
-  skills?: BotSkillsConfig;
-  mcp?: {
-    globalMode?: BotGlobalMcpMode;
-    globalServerIds?: readonly string[];
-  };
-  delegation?: BotDelegationConfig;
-  /** A patch merges into the stored override; `null` clears the override. */
-  compaction?: BotCompactionOverride | null;
-};
-
 export type CreateBotToolInput = BotToolPatch & { name: string };
 export type CreateBotToolMetadata = { bot: BotToolDetail };
 export type CreateBotToolOutput = ToolOutput<string, CreateBotToolMetadata>;

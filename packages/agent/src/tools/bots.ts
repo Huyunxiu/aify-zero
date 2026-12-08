@@ -1,3 +1,7 @@
+import {
+  botToolGroupsPatchSchema,
+  botToolPatchSchema,
+} from "@workspace/agent-client";
 import type {
   BotToolDetail,
   BotToolOptions,
@@ -47,94 +51,27 @@ function refusalText(error: unknown): string | undefined {
   return error instanceof BotToolsError ? error.message : undefined;
 }
 
-const modelRefSchema = z
-  .object({
-    providerId: z.string().min(1),
-    modelId: z.string().min(1),
-  })
-  .strict();
-
-const skillsSchema = z
-  .object({
-    globalMode: z.enum(["none", "all", "selected"]),
-    globalNames: z.array(z.string().min(1)),
-  })
-  .strict();
-
-const delegationSchema = z
-  .object({
-    mode: z.enum(["none", "all", "selected"]),
-    botIds: z.array(z.string().min(1)),
-  })
-  .strict();
-
-const compactionSchema = z
-  .object({
-    auto: z.boolean().optional(),
-    thresholdRatio: z.number().min(0.5).max(0.95).optional(),
-    reserveTokens: z.number().int().min(0).optional(),
-    keepRecentTokens: z.number().int().min(0).optional(),
-    pruneToolResults: z.boolean().optional(),
-    maxSummaryTokens: z.number().int().min(256).optional(),
-  })
-  .strict();
-
-const mcpSelectionSchema = z
-  .object({
-    globalMode: z.enum(["all", "selected"]).optional(),
-    globalServerIds: z.array(z.string().min(1)).optional(),
-  })
-  .strict();
-
-const toolGroupsSchema = z
-  .object({
-    files: z.boolean(),
-    shell: z.boolean(),
-    web: z.boolean(),
-    jobs: z.boolean(),
-    timers: z.boolean(),
-    subagent: z.boolean(),
-    bots: z.boolean(),
-  })
-  .partial()
-  .strict();
-
-/** The writable fields, as a patch. Omitted means unchanged. */
-const botPatchShape = {
-  description: z.string().nullable().optional(),
-  instructions: z.string().nullable().optional(),
-  defaultModel: modelRefSchema.nullable().optional(),
-  defaultEffort: z
-    .enum(["default", "off", "low", "medium", "high", "ultra"])
-    .nullable()
-    .optional(),
-  defaultProjectId: z.string().min(1).nullable().optional(),
-  defaultApprovalPolicy: z
-    .enum(["edit", "readonly", "unrestricted"])
-    .optional(),
-  includeGlobalContext: z.boolean().optional(),
-  toolGroups: toolGroupsSchema.optional(),
-  skills: skillsSchema.optional(),
-  mcp: mcpSelectionSchema.optional(),
-  delegation: delegationSchema.optional(),
-  compaction: compactionSchema.nullable().optional(),
-} as const;
-
 const listBotsInputSchema = z
   .object({ includeOptions: z.boolean().optional() })
   .strict();
 
 const getBotInputSchema = z.object({ botId: z.string().min(1) }).strict();
 
+/** The writable fields come from the protocol: one definition serves the model. */
 const createBotInputSchema = z
-  .object({ name: z.string().min(1).max(100), ...botPatchShape })
+  .object({
+    name: z.string().min(1).max(100),
+    ...botToolPatchSchema.shape,
+    // A new Bot never starts with Bot management: only the Operator grants it.
+    toolGroups: botToolGroupsPatchSchema.omit({ bots: true }).optional(),
+  })
   .strict();
 
 const updateBotInputSchema = z
   .object({
     botId: z.string().min(1),
     name: z.string().min(1).max(100).optional(),
-    ...botPatchShape,
+    ...botToolPatchSchema.shape,
   })
   .strict();
 
@@ -272,6 +209,9 @@ function renderDetail(bot: BotToolDetail): string {
         ? "inherit global"
         : JSON.stringify(bot.compaction)
     }`,
+    `Sandbox: adapter=${bot.sandbox.adapter} isolateHome=${
+      bot.sandbox.isolateHome ? "yes" : "no"
+    }${bot.sandbox.image === undefined ? "" : ` image=${bot.sandbox.image}`}`,
     `Environment keys: ${renderList(bot.envKeys)}`,
     `Bot Home: ${bot.homeDir}`,
     `Bot Workspace: ${bot.workspaceDir}`,

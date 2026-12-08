@@ -1,7 +1,7 @@
 import type { ApprovalPolicy, BotToolGroups } from "@workspace/agent-client";
 import {
+  CUSTOM_BOT_TOOL_GROUPS,
   DEFAULT_APPROVAL_POLICY,
-  DEFAULT_BOT_TOOL_GROUPS,
 } from "@workspace/agent-client";
 import type { Sandbox } from "@workspace/sandbox";
 import type { ModelEffort } from "@workspace/shared/constants";
@@ -244,7 +244,7 @@ export async function createSessionAgent(
   const role = options.role ?? "main";
   const isSubagent = role === "subagent";
   const toolGroups: BotToolGroups = {
-    ...DEFAULT_BOT_TOOL_GROUPS,
+    ...CUSTOM_BOT_TOOL_GROUPS,
     ...options.enabledToolGroups,
   };
   if (isSubagent) {

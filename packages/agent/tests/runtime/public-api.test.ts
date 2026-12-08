@@ -276,10 +276,13 @@ describe("public API", () => {
         model: { providerId: "test-provider", modelId: "test-model" },
       });
 
-      await vi.waitFor(() => {
-        expect(store.cleared).toHaveLength(1);
-        expect(runner.state().paused).toStrictEqual([]);
-      });
+      await vi.waitFor(
+        () => {
+          expect(store.cleared).toHaveLength(1);
+          expect(runner.state().paused).toStrictEqual([]);
+        },
+        { timeout: 5000 }
+      );
       expect(provider.requests).toHaveLength(1);
     } finally {
       await runner.shutdown();

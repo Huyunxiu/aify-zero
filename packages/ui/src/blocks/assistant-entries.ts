@@ -246,6 +246,16 @@ function fileBasename(filePath: unknown): string | undefined {
   return segments.at(-1);
 }
 
+/** A Bot call names the Bot it reads or changes, when the input carries one. */
+const botCallLabel =
+  (field: "botId" | "name", verb: string) =>
+  (part: AgentToolPart<AgentToolSet>): string => {
+    const value = (part as { input?: Record<string, unknown> }).input?.[field];
+    return typeof value === "string" && value.length > 0
+      ? `${verb} ${value}`
+      : verb;
+  };
+
 const TOOL_PART_LABEL: Record<
   AgentToolPart<AgentToolSet>["type"],
   string | ((part: AgentToolPart<AgentToolSet>) => string)
@@ -288,24 +298,9 @@ const TOOL_PART_LABEL: Record<
   },
   "tool-questionnaire": "Questionnaire",
   "tool-list-bots": "List Bots",
-  "tool-get-bot": (part) => {
-    const botId = (part as { input?: { botId?: unknown } }).input?.botId;
-    return typeof botId === "string" && botId.length > 0
-      ? `Get Bot ${botId}`
-      : "Get Bot";
-  },
-  "tool-create-bot": (part) => {
-    const name = (part as { input?: { name?: unknown } }).input?.name;
-    return typeof name === "string" && name.length > 0
-      ? `Create Bot ${name}`
-      : "Create Bot";
-  },
-  "tool-update-bot": (part) => {
-    const botId = (part as { input?: { botId?: unknown } }).input?.botId;
-    return typeof botId === "string" && botId.length > 0
-      ? `Update Bot ${botId}`
-      : "Update Bot";
-  },
+  "tool-get-bot": botCallLabel("botId", "Get Bot"),
+  "tool-create-bot": botCallLabel("name", "Create Bot"),
+  "tool-update-bot": botCallLabel("botId", "Update Bot"),
   "tool-load-skill": "Load skill",
   "tool-job-kill": "Jobs",
   "tool-job-list": "Jobs",

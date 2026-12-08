@@ -91,6 +91,23 @@ describe("bot router", () => {
     expect(bot.toolGroups.jobs).toBeFalsy();
   });
 
+  test("accepts an explicit bots group on the HTTP create call", async () => {
+    const { bot } = await client.bot.create({
+      name: "Allowed API Bot",
+      toolGroups: {
+        files: true,
+        shell: true,
+        web: true,
+        jobs: true,
+        timers: true,
+        subagent: true,
+        bots: true,
+      },
+    });
+
+    expect(bot.toolGroups.bots).toBeTruthy();
+  });
+
   test("rejects duplicate MCP server IDs across global settings and Bots", async () => {
     await client.setting.update({
       mcpServers: [

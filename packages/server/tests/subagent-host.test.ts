@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { McpManager } from "@workspace/agent";
-import { DEFAULT_BOT_TOOL_GROUPS } from "@workspace/agent-client";
+import { CUSTOM_BOT_TOOL_GROUPS } from "@workspace/agent-client";
 import type { BotModel } from "@workspace/db";
 import type { Sandbox } from "@workspace/sandbox";
 import { describe, expect, test } from "vitest";
@@ -80,7 +80,7 @@ const botRow = (overrides: Partial<BotModel> & { id: string }): BotModel => ({
   defaultProjectId: null,
   workspaceDir: null,
   defaultApprovalPolicy: "edit",
-  toolGroups: { ...DEFAULT_BOT_TOOL_GROUPS },
+  toolGroups: { ...CUSTOM_BOT_TOOL_GROUPS },
   sandbox: sandbox("inherit"),
   env: {},
   skills: { globalMode: "none", globalNames: [] },
