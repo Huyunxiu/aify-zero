@@ -4,6 +4,7 @@ import {
   JobRegistry,
 } from "@workspace/agent";
 import type {
+  BotToolsPort,
   McpConnectionHandle,
   McpServerConfig,
   RunnerStartReport,
@@ -17,6 +18,7 @@ import { createJobNoticeAdapter } from "./job-notices";
 import { parseBotMcpConfig } from "./mcp/effective";
 import { createMcpHost } from "./mcp/host";
 import { createOutboxChannels, createOutboxDispatcher } from "./outbox";
+import { createBotToolsPort } from "./routers/bot/bot-tools";
 import { createBotRepository } from "./routers/bot/bot.repository";
 import {
   createBotService,
@@ -35,6 +37,7 @@ import { createSessionDirectoryResolver } from "./session/directories";
 import { createSessionHost } from "./session/host";
 import { createSubagentHostResolver } from "./session/subagent-host";
 import { SQLiteStore } from "./storage/sqlite-store";
+import { createBotsChangedChannel } from "./ws-channel";
 
 const SCAN_MS_ENV = "AIFY_TIMER_SCAN_MS";
 const SUBAGENT_LIMIT_ENV = "AIFY_SUBAGENT_LIMIT";
@@ -80,6 +83,15 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
   const jobs = new JobRegistry();
   const sandboxes = createSandboxRegistry({ env });
   const outboxChannels = createOutboxChannels();
+  const botsChanged = createBotsChangedChannel();
+  /**
+   * The Bot management port, bound after the Bot service exists.
+   *
+   * The adapter needs the Bot service, and the Bot service needs the session
+   * host, which needs this resolver. A run reads the port when it starts, so a
+   * late binding closes the cycle without a second composition root.
+   */
+  const botTools: { port?: BotToolsPort } = {};
 
   const botRepo = createBotRepository(options.db);
   const projectRepo = createProjectRepository(options.db);
@@ -122,6 +134,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     mcpManager: mcpHost.manager,
     paths,
     resolveDelegatableBots: (botId) => resolveDelegatableBots(botRepo, botId),
+    botTools: () => botTools.port,
   });
   const resolveSubagentHost = createSubagentHostResolver({
     bots: botRepo,
@@ -207,6 +220,15 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     sessionHost,
     mcpHost,
     paths,
+    notifyBotsChanged: (data) => {
+      botsChanged.emit(data);
+    },
+  });
+
+  botTools.port = createBotToolsPort({
+    bots: botService,
+    projects: projectRepo,
+    settings: settingsService,
   });
 
   let starting: Promise<RunnerStartReport> | undefined;
@@ -297,6 +319,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     jobs,
     sandboxes,
     outboxChannels,
+    botsChanged,
     outboxDispatcher,
     timerScheduler,
     agentRunner,

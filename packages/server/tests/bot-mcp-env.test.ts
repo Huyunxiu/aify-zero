@@ -85,4 +85,42 @@ describe("Bot environment change and MCP connections", () => {
     });
     expect(connections).toHaveLength(2);
   });
+
+  test("keeps the private connection when only the global selection changes", async () => {
+    const globalOnlyServer: McpServerConfig = {
+      ...privateServer,
+      id: "env-mcp-global",
+      name: "envmcpg",
+    };
+    const { bot } = await server.client.bot.create({
+      name: "Global Selection Bot",
+      mcp: {
+        globalMode: "selected",
+        globalServerIds: [],
+        servers: [globalOnlyServer],
+      },
+    });
+    const resolved = resolveBotStdioServer(globalOnlyServer, {
+      env: {},
+      workspaceDir: bot.workspaceDir,
+    });
+
+    const seeded = await server.runtime.mcpHost.manager.acquire(resolved);
+    seeded.release();
+    const before = connections.length;
+
+    await server.client.bot.update({
+      botId: bot.id,
+      mcp: {
+        globalMode: "all",
+        globalServerIds: [],
+        servers: [globalOnlyServer],
+      },
+    });
+
+    const next = await server.runtime.mcpHost.manager.acquire(resolved);
+    next.release();
+
+    expect(connections).toHaveLength(before);
+  });
 });

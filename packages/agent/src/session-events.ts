@@ -20,9 +20,10 @@ import type { Agent } from "./agents";
 type RunRecord<TOOLS extends ToolSet> = {
   streamId: string;
   /**
-   * The run's identity inside this channel. It is not the run id: a child
-   * session uses its session id as its run id, so two child runs in a row share
-   * one. The channel compares the token, never the id.
+   * The run's identity inside this channel.
+   *
+   * A token, not the run id: the registry compares this object even when two
+   * runs of one session were given the same id by an older writer.
    */
   token: object;
   /** The ids of the user turns the run claimed, in transcript order; absent when no inbox item started it. */
@@ -563,8 +564,8 @@ export class SessionEventRegistry<TOOLS extends ToolSet = ToolSet> {
     await run.release();
 
     // A run that a newer one replaced stays out of the index, but it still
-    // releases its own agent above. Identity, not the run id: a child session
-    // uses its session id as its run id, so two consecutive child runs share it.
+    // releases its own agent above. Identity, not the run id: a row written
+    // before per-run ids named the session, so two child runs can share one.
     if (this.#runs.get(run.sessionId) === run) {
       this.#runs.delete(run.sessionId);
     }

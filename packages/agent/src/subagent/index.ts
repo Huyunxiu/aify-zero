@@ -4,12 +4,10 @@ export {
   buildSubagent,
   createSubagent,
   FORBIDDEN_SUBAGENT_TOOLS,
-  refuseAskingApproval,
   renderSubagentInstructions,
   resolveSubagentSession,
   restrictToTools,
   selectSubagentTools,
-  SUBAGENT_APPROVAL_REFUSAL,
 } from "./create";
 export type {
   CreateSubagentOptions,
@@ -20,7 +18,14 @@ export type {
   SubagentResult,
 } from "./create";
 export { composeSubagentNotice, waitingItems } from "./notice";
-export { SubagentNotFoundError, SubagentUnavailableError } from "./supervisor";
+export {
+  SubagentApprovalNotFoundError,
+  SubagentHostUnavailableError,
+  SubagentNotFoundError,
+  SubagentUnavailableError,
+  type SubagentApprovalAnswer,
+  type SubagentApprovalOutcome,
+} from "./supervisor";
 export { DELEGATED_BOT_SUBAGENT_TYPE } from "./delegation";
 export type {
   DelegatableBot,

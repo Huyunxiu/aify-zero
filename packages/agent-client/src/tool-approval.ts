@@ -1,27 +1,141 @@
-import { isAgentToolPart } from "./types";
+import type { SubagentPendingApproval } from "./background-activity";
+import { getToolName, isAgentToolPart } from "./types";
 import type {
   AgentToolPart,
   AgentTurn,
   TextStreamToolApprovalResponseEvent,
 } from "./types";
 
-export function findToolApprovalRequests(turns: AgentTurn[]) {
-  const turn = turns.findLast((e) => e.type === "assistant");
+/** A Tool part that waits for a person, with the rows that hold it. */
+type HeldToolPart = Extract<AgentToolPart, { state: "approval-requested" }>;
+
+/** One held call, with the Turn and Step rows that hold it. */
+type HeldPart = {
+  readonly turnId: string;
+  readonly stepId: string;
+  readonly part: HeldToolPart;
+};
+
+/**
+ * Every call of the head assistant Turn that waits for a person.
+ *
+ * One walk feeds both readers below: the question itself, and the rows an
+ * answer must land on. Two walks would be two chances to disagree.
+ */
+function heldParts(turns: AgentTurn[]): HeldPart[] {
+  const turn = turns.findLast((candidate) => candidate.type === "assistant");
   if (!turn) {
     return [];
   }
 
-  const parts: AgentToolPart[] = [];
+  const held: HeldPart[] = [];
 
   for (const step of turn.content) {
     for (const part of step.content) {
       if (isAgentToolPart(part) && part.state === "approval-requested") {
-        parts.push(part);
+        held.push({ part, stepId: step.id, turnId: turn.id });
       }
     }
   }
 
-  return parts;
+  return held;
+}
+
+export function findToolApprovalRequests(turns: AgentTurn[]) {
+  return heldParts(turns).map((held) => held.part);
+}
+
+/**
+ * The name of the Tool that routes a call to a Tool the model cannot see.
+ *
+ * The routing Tool's input names the real Tool and that Tool's input, so a
+ * question about the routing Tool would hide what a person is deciding.
+ */
+const CATALOG_CALL_TOOL = "call-tool";
+
+/** The real Tool a routed call reaches, or the call itself when it is not routed. */
+function targetOf(part: AgentToolPart): { toolName: string; input: unknown } {
+  const toolName = getToolName(part);
+  const { input } = part;
+
+  if (toolName !== CATALOG_CALL_TOOL) {
+    return { toolName, input };
+  }
+
+  if (
+    typeof input === "object" &&
+    input !== null &&
+    typeof (input as { name?: unknown }).name === "string"
+  ) {
+    const routed = input as { name: string; input?: unknown };
+
+    return { toolName: routed.name, input: routed.input ?? {} };
+  }
+
+  return { toolName, input };
+}
+
+/**
+ * The most text one approval carries.
+ *
+ * The input travels in every activity event, and a reader decides from the
+ * arguments, not from a whole file body that some Tool argument carries. The cut
+ * is marked rather than silent, so a reader knows there is more.
+ */
+const APPROVAL_INPUT_LIMIT = 2000;
+
+/** A Tool input as the text a reader checks, cut when it is longer than the limit. */
+function formatApprovalInput(input: unknown): {
+  readonly text: string;
+  readonly truncated: boolean;
+} {
+  const text = typeof input === "string" ? input : stringifyInput(input);
+
+  if (text.length <= APPROVAL_INPUT_LIMIT) {
+    return { text, truncated: false };
+  }
+
+  // Cut on a code point: half of a surrogate pair draws a broken glyph.
+  const cut = text.slice(0, APPROVAL_INPUT_LIMIT);
+  const head = /[\uD800-\uDBFF]$/u.test(cut) ? cut.slice(0, -1) : cut;
+
+  return { text: `${head}…`, truncated: true };
+}
+
+function stringifyInput(input: unknown): string {
+  try {
+    return JSON.stringify(input, null, 2) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * The Tool calls a `Subagent` waits on, in the order its head Turn asked them.
+ *
+ * A child parks with one request for each call of the step that a person has not
+ * answered, so this is what every approval surface draws. The Turn and Step ids
+ * travel with each item: an answer names the approval, and the writer needs the
+ * two rows it lands on.
+ */
+export function findPendingApprovals(
+  turns: AgentTurn[]
+): SubagentPendingApproval[] {
+  return heldParts(turns).map(({ part, stepId, turnId }) => {
+    const target = targetOf(part);
+    const input = formatApprovalInput(target.input);
+
+    return {
+      approvalId: part.approval.id,
+      createdAt: part.approval.createdAt,
+      inputText: input.text,
+      ...(input.truncated ? { inputTruncated: true } : {}),
+      stepId,
+      toolCallId: part.toolCallId,
+      toolName: target.toolName,
+      turnId,
+    };
+  });
 }
 
 export function findToolPartByToolCallId(

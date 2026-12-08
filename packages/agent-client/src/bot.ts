@@ -3,6 +3,7 @@ import type { ModelEffort } from "@workspace/shared/constants";
 import type { ModelRef } from "@workspace/shared/model";
 import { z } from "zod";
 
+import { APPROVAL_POLICIES } from "./approval-policy";
 import type { ApprovalPolicy } from "./approval-policy";
 import { mcpServerSchema } from "./mcp-config";
 import type { McpServerConfig } from "./mcp-config";
@@ -21,22 +22,38 @@ export const BOT_TOOL_GROUPS = [
   "jobs",
   "timers",
   "subagent",
+  "bots",
 ] as const;
 
 export type BotToolGroup = (typeof BOT_TOOL_GROUPS)[number];
 
 export type BotToolGroups = Record<BotToolGroup, boolean>;
 
-export const DEFAULT_BOT_TOOL_GROUPS: BotToolGroups = {
+/** Every group on, Bot management off: a new custom Bot changes nothing outside itself. */
+export const CUSTOM_BOT_TOOL_GROUPS: BotToolGroups = {
   files: true,
   shell: true,
   web: true,
   jobs: true,
   timers: true,
   subagent: true,
+  bots: false,
 };
 
-export const botToolGroupsSchema: z.ZodType<BotToolGroups> = z
+/**
+ * The groups the built-in Default Bot starts with.
+ *
+ * Bot management belongs to the Operator. The Default Bot is the one a person
+ * can talk to before they configure anything, so it starts able to manage Bots;
+ * every other Bot needs the Operator to enable the group.
+ */
+export const DEFAULT_BOT_TOOL_GROUPS: BotToolGroups = {
+  ...CUSTOM_BOT_TOOL_GROUPS,
+  bots: true,
+};
+
+/** The object schema of a Bot's Tool groups; the type above is its canonical shape. */
+const botToolGroupsObject = z
   .object({
     files: z.boolean(),
     shell: z.boolean(),
@@ -44,8 +61,31 @@ export const botToolGroupsSchema: z.ZodType<BotToolGroups> = z
     jobs: z.boolean(),
     timers: z.boolean(),
     subagent: z.boolean(),
+    bots: z.boolean(),
   })
   .strict();
+
+/** A stored or resolved Tool group set: all seven groups are present. */
+export const botToolGroupsSchema: z.ZodType<BotToolGroups> =
+  botToolGroupsObject;
+
+/**
+ * A Tool group patch: every group is optional, and an omitted group is unchanged.
+ *
+ * The Bot management tools send a patch, so a call can change one group without
+ * naming the other six.
+ */
+export const botToolGroupsPatchSchema = botToolGroupsObject.partial();
+
+/**
+ * The Tool group input of the HTTP Bot API.
+ *
+ * The six original groups stay required, so a caller cannot half-describe the
+ * set. `bots` is optional, so a caller written before it stays valid.
+ */
+export const botToolGroupsInputSchema = botToolGroupsObject.extend({
+  bots: z.boolean().optional(),
+});
 
 /** Sandbox adapter choices stored on a Bot. `"inherit"` follows the server process default. */
 export const BOT_SANDBOX_ADAPTERS = [
@@ -182,6 +222,38 @@ export const botModelRefSchema = z
 export const botEffortSchema: z.ZodType<ModelEffort> = z.enum(
   MODEL_EFFORT_LABELS as [ModelEffort, ...ModelEffort[]]
 );
+
+/**
+ * The writable part of a Bot, as the Bot management tools send it.
+ *
+ * The runtime and secret fields are absent on purpose: the Operator sets them in
+ * the Bot settings, and a tool call cannot name them. A nullable field accepts
+ * `null` to clear it.
+ */
+export const botToolPatchSchema = z
+  .object({
+    description: z.string().nullable().optional(),
+    instructions: z.string().nullable().optional(),
+    defaultModel: botModelRefSchema.nullable().optional(),
+    defaultEffort: botEffortSchema.nullable().optional(),
+    defaultProjectId: z.string().min(1).nullable().optional(),
+    defaultApprovalPolicy: z.enum(APPROVAL_POLICIES).optional(),
+    includeGlobalContext: z.boolean().optional(),
+    toolGroups: botToolGroupsPatchSchema.optional(),
+    skills: botSkillsConfigSchema.optional(),
+    mcp: z
+      .object({
+        globalMode: z.enum(BOT_GLOBAL_MCP_MODES).optional(),
+        globalServerIds: z.array(z.string().min(1)).optional(),
+      })
+      .strict()
+      .optional(),
+    delegation: botDelegationConfigSchema.optional(),
+    compaction: botCompactionOverrideSchema.nullable().optional(),
+  })
+  .strict();
+
+export type BotToolPatch = z.infer<typeof botToolPatchSchema>;
 
 /**
  * Shared Bot configuration fields persisted in SQLite (`bot` table).

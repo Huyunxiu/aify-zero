@@ -67,15 +67,22 @@ export function renderSubagentInstructions(
  * has no user to answer a questionnaire: all of these are barred whatever the
  * definition asks for.
  *
+ * The Bot tools are barred for the same reason: Bot management belongs to the
+ * Operator, and a child run works on one brief.
+ *
  * A reader that asserts what a child may call reads this set, so the rule has
  * one definition.
  */
 export const FORBIDDEN_SUBAGENT_TOOLS: ReadonlySet<string> = new Set([
+  "create-bot",
   "create-subagent",
+  "get-bot",
   "list-agents",
+  "list-bots",
+  "questionnaire",
   "send-message",
   "stop-agent",
-  "questionnaire",
+  "update-bot",
 ]);
 
 /**
@@ -551,12 +558,10 @@ export function buildSubagent(
 
   // A subagent registers no extensions, so the approval function is inherited
   // with the tool set; one the parent registers later does not reach it. The
-  // inherited function folds `ask` into a refusal: nobody answers for a child,
-  // and parking on a question no surface shows is worse than refusing it.
+  // inherited function keeps its full answer: a call that needs approval parks
+  // the child in `wait_review`, and a person answers it from the parent session.
   if (parent.toolApprovalPattern) {
-    agent.registerToolApprovalPattern(
-      refuseAskingApproval(parent.toolApprovalPattern)
-    );
+    agent.registerToolApprovalPattern(parent.toolApprovalPattern);
   }
 
   return agent;
@@ -595,31 +600,6 @@ export function subagentHostOf(agent: Agent): SubagentHost {
       : { toolApprovalPattern: agent.toolApprovalPattern }),
     ...(compaction === undefined ? {} : { compaction }),
     ...(catalogUnavailable === undefined ? {} : { catalogUnavailable }),
-  };
-}
-
-/**
- * The sentence a refused call carries, so the subagent can report the limit
- * instead of retrying it.
- */
-export const SUBAGENT_APPROVAL_REFUSAL =
-  "A subagent cannot ask for approval: its permission scope was fixed when it started, and nobody is on the other side of the question. Report the limit instead of retrying.";
-
-/**
- * Inherit an approval function with its `ask` folded into a refusal.
- *
- * The policy is still the parent's: what it lets pass, the child lets pass. Only
- * the question has nowhere to go.
- */
-export function refuseAskingApproval(
-  pattern: ToolApprovalPattern
-): ToolApprovalPattern {
-  return async (request) => {
-    const decision = await pattern(request);
-
-    return decision?.decision === "ask"
-      ? { decision: "deny", reason: SUBAGENT_APPROVAL_REFUSAL }
-      : decision;
   };
 }
 

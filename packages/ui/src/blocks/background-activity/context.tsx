@@ -47,6 +47,17 @@ export function BackgroundActivityProvider({
   );
 }
 
+/**
+ * The value of the surface this component is drawn in, or `null` where none is.
+ *
+ * A record drawn outside a session — a Subagent View in a test, or one opened
+ * from a surface that holds no activities — still draws its transcript; it only
+ * cannot answer a held call.
+ */
+export function useOptionalBackgroundActivity(): BackgroundActivityValue | null {
+  return React.useContext(BackgroundActivityContext);
+}
+
 export function useBackgroundActivity(): BackgroundActivityValue {
   const value = React.useContext(BackgroundActivityContext);
 

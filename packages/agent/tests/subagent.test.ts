@@ -438,14 +438,14 @@ describe("subagent 继承审批函数", () => {
       }
     );
 
-    // 父的函数跟着工具集过来，但「问一下」在子会话里没有能回答的人：它被折成
-    // 一句拒绝，子代理据此把限制写进报告，而不是挂在那里等。
+    // The parent's function follows the tool set with its full answer: a call
+    // that needs approval parks the child, and a person answers it from the
+    // parent session.
+    // The pattern may answer at once, so the value is what is resolved: the
+    // point of the case is the answer, not whether it arrived in a promise.
     await expect(
-      child.toolApprovalPattern?.({} as never)
-    ).resolves.toStrictEqual({
-      decision: "deny",
-      reason: expect.stringContaining("cannot ask for approval"),
-    });
+      Promise.resolve(child.toolApprovalPattern?.({} as never))
+    ).resolves.toStrictEqual({ decision: "ask" });
   });
 });
 

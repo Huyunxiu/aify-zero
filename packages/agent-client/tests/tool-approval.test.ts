@@ -3,6 +3,7 @@ import { describe, expect, test } from "vitest";
 
 import {
   addToolApprovalResponse,
+  findPendingApprovals,
   heldApprovalTurn,
 } from "../src/tool-approval";
 import type {
@@ -146,5 +147,91 @@ describe(heldApprovalTurn, () => {
     turns[0] = { ...turns[0]!, status: "done" };
 
     expect(heldApprovalTurn(turns)).toBeNull();
+  });
+});
+
+describe(findPendingApprovals, () => {
+  test("names the held Turn and Step of every open call", () => {
+    expect(findPendingApprovals(heldTurns())).toStrictEqual([
+      {
+        approvalId: "ap-1",
+        createdAt: 1,
+        inputText: "{}",
+        stepId: "step-1",
+        toolCallId: "call-1",
+        toolName: "echo",
+        turnId: "turn-1",
+      },
+    ]);
+  });
+
+  test("unwraps a routed call, so the reader sees the real Tool and input", () => {
+    const turns = heldTurns();
+    const part = heldPart(turns) as unknown as Record<string, unknown>;
+    part.type = "tool-call-tool";
+    part.input = { name: "svc__destroy", input: { id: "record-1" } };
+
+    expect(findPendingApprovals(turns)).toStrictEqual([
+      {
+        approvalId: "ap-1",
+        createdAt: 1,
+        inputText: '{\n  "id": "record-1"\n}',
+        stepId: "step-1",
+        toolCallId: "call-1",
+        toolName: "svc__destroy",
+        turnId: "turn-1",
+      },
+    ]);
+  });
+
+  test("cuts an input at the limit, and says that it cut it", () => {
+    const turns = heldTurns();
+    const part = heldPart(turns) as unknown as Record<string, unknown>;
+    const input = { body: "x".repeat(50_000) };
+    part.input = input;
+
+    const [approval] = findPendingApprovals(turns);
+
+    // The reader gets the formatted JSON, cut at the limit.
+    const formatted = JSON.stringify(input, null, 2);
+    expect(approval?.inputTruncated).toBeTruthy();
+    expect(approval?.inputText).toBe(`${formatted.slice(0, 2000)}…`);
+  });
+
+  test("keeps a whole character at the cut, never half of one", () => {
+    const turns = heldTurns();
+    const part = heldPart(turns) as unknown as Record<string, unknown>;
+    // 1,991 units of JSON scaffolding, then a character of two units: the cut
+    // lands inside it.
+    part.input = { body: `${"x".repeat(1991)}😀${"y".repeat(100)}` };
+
+    const [approval] = findPendingApprovals(turns);
+
+    const cut = approval?.inputText.slice(0, -1) ?? "";
+    expect(approval?.inputTruncated).toBeTruthy();
+    // A lone high surrogate draws a broken glyph, so the cut must not end on one.
+    expect(/[\uD800-\uDBFF]$/u.test(cut)).toBeFalsy();
+  });
+
+  test("finds the held call when a Turn was written after it", () => {
+    const turns = heldTurns();
+    // A stop and an answer rewrite the head Turn in place, so this is a guard:
+    // a marker Turn after the head must not hide the question.
+    turns.push({
+      content: [],
+      createdAt: 2,
+      id: "turn-2",
+      status: "done",
+      type: "user",
+    } as unknown as AgentTurn);
+
+    expect(findPendingApprovals(turns)).toHaveLength(1);
+  });
+
+  test("reports nothing when every call is answered", () => {
+    const turns = heldTurns();
+    addToolApprovalResponse(turns, [answer()]);
+
+    expect(findPendingApprovals(turns)).toStrictEqual([]);
   });
 });

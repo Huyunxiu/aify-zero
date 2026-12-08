@@ -1,8 +1,9 @@
 # Subagent acceptance
 
 Read this page when the delegation feature must be proved by a person. The automated
-suites cover the parts: `subagent.e2e.ts` drives one delegation through the browser, and
-the two seams in `packages/agent/tests` cover the factory and the notice. This page covers
+suites cover the parts: `subagent.e2e.ts` drives one delegation through the browser,
+`subagent-approval.e2e.ts` drives a parked child in both themes, and the seams in
+`packages/agent/tests` cover the factory, the notice, and the Supervisor. This page covers
 what no automated case reaches: the two answers that `Stop` offers, the recovery path after
 a restart, and the model's own behaviour.
 
@@ -30,8 +31,7 @@ Open the login link that the application prints, add a provider whose base URL i
 `http://127.0.0.1:4030/v1` (any key works, the fake provider does not check it), and add
 the model it lists: `fake-fast`.
 
-The scene starts over when you restart the fake provider. Do that between the two passes
-below.
+The scene starts over when you restart the fake provider. Do that between every pass below.
 
 If the API restarted while a subagent was still running, its startup recovery opens a turn.
 Wait for that turn to end before you restart the fake provider: the turn answers through the
@@ -95,9 +95,55 @@ Right:
 Write down what you saw in one sentence per point. Pass 2 cannot fail deterministically:
 the model is what it tests.
 
+## Pass 3 — a child that waits for approval
+
+This pass needs an MCP server. Add one whose Tools carry no annotation and whose
+`autoApprove` is off: the host asks before it runs one of them. Point the fake provider's
+child rule at one of those Tools by name, for example `toolCall: { "name": "svc__remove" }`.
+
+Do the whole pass twice: once in light mode and once in dark mode. The bar, its warning
+mark, and its buttons must read in each.
+
+`subagent-approval.e2e.ts` covers this flow with the fixture server. Run this pass anyway
+when the change touches the bar or the Subagent View: the case proves the flow, and a
+person proves the surface with a server that is not a fixture.
+
+### 5. A parked child is answered from the conversation
+
+Send a message that delegates that call.
+
+Right, in this order:
+
+- The parent's turn ends. A card appears above the `Background Dock` with the child's
+  name, the Tool as `server · tool`, and `Approve` and `Deny`.
+- The Subagent chip in the row carries a warning mark and, for a reader who cannot see it,
+  the words "waiting for approval".
+- The child's row says `Awaiting review`. No `Subagent finished` block appears.
+- The card's `Input` control opens the Tool input as formatted JSON. The body is closed
+  before you click it.
+- An input that holds more than the limit arrives cut: the card shows the front of it, a
+  sentence says that it was cut, and the rest never appears. A Tool whose argument carries a
+  large body is the one to try.
+- Open a child that waits on several calls at once: the card scrolls, and the Composer stays
+  on the page. `subagent-approval.e2e.ts` proves the cut; the scroll is a manual check,
+  because a layout that overflows says nothing in a headless case.
+
+### 6. The panel and the conversation agree
+
+Click the child's name in the card. Right: the panel opens on the child's record, the held
+step shows the same decision, and the record has no Composer and no fork action.
+
+Press `Approve` in the panel. Right: both surfaces lose that decision at once; the child
+runs the Tool, reports, and the `Subagent finished` block appears in the conversation.
+Press `Deny` in the card on a fresh scene instead. Right: the child reports the refusal.
+
+A step that holds two calls shows one card row for each. Answer one there: the row leaves
+the card, the other stays, and the child runs only after the second answer.
+
 ## What each pass proves
 
 | Pass | Proves                                                                      | Does not prove            |
 | ---- | --------------------------------------------------------------------------- | ------------------------- |
 | 1    | The wiring of the whole stack, both answers of `Stop`, and the restart path | Anything about the prompt |
 | 2    | That the prompt makes the model delegate and stop                           | Anything about the code   |
+| 3    | That a parked child is answerable from both surfaces, in both themes        | The model's own behaviour |

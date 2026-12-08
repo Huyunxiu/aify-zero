@@ -266,5 +266,7 @@ describe("a subagent continuation after the parent run ended", () => {
       before: childBefore?.approvalPolicy,
       after: childAfter?.approvalPolicy,
     }).toStrictEqual({ before: "edit", after: "edit" });
-  });
+    // The case waits on two real runs of one process; five seconds is the
+    // default, not this test's budget.
+  }, 60_000);
 });

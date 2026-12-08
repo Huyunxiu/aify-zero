@@ -2,7 +2,13 @@ import type {
   AgentStreamEvent,
   AgentTurn,
   ApprovalPolicy,
+  CreateBotToolInput,
+  CreateBotToolMetadata,
+  GetBotToolMetadata,
+  ListBotsToolMetadata,
   SubagentDelegateBot,
+  UpdateBotToolInput,
+  UpdateBotToolMetadata,
 } from "@workspace/agent-client";
 import type { Sandbox } from "@workspace/sandbox";
 
@@ -170,6 +176,32 @@ export interface Subagents {
     dedupeKey: string;
   }): Promise<SubagentHandoff>;
   stop(request: { name: string }): Promise<SubagentStopped>;
+}
+
+/**
+ * The Bot management surface the host gives one session.
+ *
+ * This package owns the tools and their shape; the host owns the Bot store, the
+ * secret rules, and the reference checks. The port is how the two meet: it is
+ * the one place that decides what a Bot call may change.
+ */
+export interface BotToolsPort {
+  list(request: { includeOptions: boolean }): Promise<ListBotsToolMetadata>;
+  get(request: { botId: string }): Promise<GetBotToolMetadata>;
+  create(
+    request: CreateBotToolInput,
+    context: BotToolsCallContext
+  ): Promise<CreateBotToolMetadata>;
+  update(
+    request: UpdateBotToolInput,
+    context: BotToolsCallContext
+  ): Promise<UpdateBotToolMetadata>;
+}
+
+/** What the host knows about the call that a Bot rule depends on. */
+export interface BotToolsCallContext {
+  /** The Approval Policy of the session in force when the tool runs. */
+  readonly approvalPolicy: ApprovalPolicy;
 }
 
 /**

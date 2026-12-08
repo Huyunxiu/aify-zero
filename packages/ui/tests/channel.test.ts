@@ -1,7 +1,9 @@
+import { QueryClient } from "@tanstack/react-query";
 import { WS_AUTH_SUBPROTOCOL } from "@workspace/shared/constants";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { storeAccessToken } from "../src/lib/access-token";
+import { subscribeBotsChanged } from "../src/lib/bots-changed";
 import { openChannel } from "../src/lib/channel";
 import type { Channel } from "../src/lib/channel";
 import { useChannelStore } from "../src/stores/channel";
@@ -350,5 +352,76 @@ describe("channel store", () => {
     useChannelStore.getState().send({ type: "ping" });
 
     expect(FakeSocket.instances).toHaveLength(0);
+  });
+
+  test("delivers two messages in one tick to a direct listener", async () => {
+    installBrowser();
+
+    useChannelStore.getState().connect();
+
+    const socket = await nextSocket();
+
+    socket.emit("open");
+    const seen: string[] = [];
+    const stop = useChannelStore.getState().listen((message) => {
+      seen.push(JSON.stringify(message));
+    });
+
+    try {
+      socket.emit("message", {
+        data: '{"type":"bots.changed","data":{"action":"created","botId":"b1"}}',
+      });
+      socket.emit("message", {
+        data: '{"type":"bots.changed","data":{"action":"updated","botId":"b1"}}',
+      });
+    } finally {
+      stop();
+    }
+
+    expect(seen).toStrictEqual([
+      '{"data":{"action":"created","botId":"b1"},"type":"bots.changed"}',
+      '{"data":{"action":"updated","botId":"b1"},"type":"bots.changed"}',
+    ]);
+  });
+
+  test("a Bot change invalidates the list, the candidates, and the open Bot", async () => {
+    installBrowser();
+
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(["list_bots"], []);
+    queryClient.setQueryData(["bot-delegation-candidates", "b1"], []);
+    queryClient.setQueryData(["bot", "b1"], {});
+    queryClient.setQueryData(["bot", "b2"], {});
+
+    const stop = subscribeBotsChanged(queryClient);
+    useChannelStore.getState().connect();
+
+    const socket = await nextSocket();
+
+    socket.emit("open");
+
+    try {
+      socket.emit("message", {
+        data: '{"type":"bots.changed","data":{"action":"updated","botId":"b1"}}',
+      });
+
+      expect(
+        queryClient.getQueryState(["list_bots"])?.isInvalidated
+      ).toBeTruthy();
+      expect(
+        queryClient.getQueryState(["bot-delegation-candidates", "b1"])
+          ?.isInvalidated
+      ).toBeTruthy();
+      expect(
+        queryClient.getQueryState(["bot", "b1"])?.isInvalidated
+      ).toBeTruthy();
+      // A typed message names one Bot; the other Bot's view stays as it is.
+      expect(
+        queryClient.getQueryState(["bot", "b2"])?.isInvalidated
+      ).toBeFalsy();
+    } finally {
+      stop();
+      queryClient.clear();
+    }
   });
 });
