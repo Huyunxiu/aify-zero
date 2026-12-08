@@ -14,9 +14,9 @@ import { afterEach, describe, expect, test } from "vitest";
 import {
   NOTICE_INLINE_MAX_CHARS,
   SystemNotice,
-  UserMessage,
-} from "../src/blocks/user-message";
-import type { SystemNoticeLabelKey } from "../src/blocks/user-message";
+} from "../src/blocks/system-notice";
+import type { SystemNoticeLabelKey } from "../src/blocks/system-notice";
+import { UserMessage } from "../src/blocks/user-message";
 import { i18n } from "../src/i18n";
 
 const textPart = (text: string): AgentUserPart => ({

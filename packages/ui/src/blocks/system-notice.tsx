@@ -1,0 +1,317 @@
+import type { AgentUserPart, StepSource } from "@workspace/agent-client";
+import {
+  DELEGATED_BOT_ROLE_PREFIX,
+  isJobNoticeText,
+  JOB_NOTICE_OUTPUT_HEADER,
+  JOB_NOTICE_STEP_SOURCE,
+  readJobNoticeCommand,
+  readNoticeStatus,
+  readSubagentNoticeReport,
+  readSubagentNoticeRole,
+  SUBAGENT_NOTICE_STEP_SOURCE,
+  TIMER_STEP_SOURCE,
+} from "@workspace/agent-client";
+import {
+  CircleCheckIcon,
+  CircleSlashIcon,
+  CircleXIcon,
+  ClockIcon,
+} from "lucide-react";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "../components/dialog";
+import { Marker, MarkerContent, MarkerIcon } from "../components/marker";
+import { useInstantDialog } from "../hooks/use-instant-dialog";
+import { useReducedMotion } from "../hooks/use-reduced-motion";
+import { getUserMessageText } from "../lib/user-parts";
+import { cn } from "../lib/utils";
+
+/** The label key of a system notice. Each source adds one entry. */
+export type SystemNoticeLabelKey =
+  | "jobNotice.marker"
+  | "subagentNotice.marker"
+  | "timerNotice.marker";
+
+/**
+ * The label of a message that no person wrote, chosen by its source.
+ *
+ * A completion notice and a timer firing both take this path: each can be one
+ * row of the inbox, and neither belongs in a user bubble.
+ * @param source - the source mark on the step.
+ * @returns the i18n key, or undefined when the reader wrote the text.
+ */
+export const systemNoticeLabelKey = (
+  source: StepSource | undefined
+): SystemNoticeLabelKey | undefined => {
+  if (source === JOB_NOTICE_STEP_SOURCE) {
+    return "jobNotice.marker";
+  }
+  if (source === SUBAGENT_NOTICE_STEP_SOURCE) {
+    return "subagentNotice.marker";
+  }
+  if (source === TIMER_STEP_SOURCE) {
+    return "timerNotice.marker";
+  }
+  return undefined;
+};
+
+/**
+ * The longest notice that reads as one inline row.
+ *
+ * A notice with an output section always opens the dialog. The demo measured
+ * one row at about 160 characters. A timer follow-up is near 150 characters,
+ * and a schedule notice with its time zone and next due time is near 200, so
+ * this budget separates the two without depending on the age phrase.
+ */
+export const NOTICE_INLINE_MAX_CHARS = 160;
+
+/** The statuses that report a failure. Only these show a state word. */
+const NOTICE_FAILURE_LABEL_KEYS = {
+  aborted: "noticeState.aborted",
+  error: "noticeState.error",
+  failed: "noticeState.failed",
+  killed: "noticeState.killed",
+  "timed-out": "noticeState.timedOut",
+} as const;
+
+const NOTICE_SUCCESS_STATUSES = new Set(["completed", "done"]);
+
+type NoticeFailureStatus = keyof typeof NOTICE_FAILURE_LABEL_KEYS;
+
+type NoticeView = {
+  readonly head: string;
+  readonly output?: string;
+  readonly status?: string;
+  readonly text: string;
+};
+
+const firstLine = (text: string): string => {
+  const end = text.indexOf("\n");
+  return end === -1 ? text : text.slice(0, end);
+};
+
+const noticeView = (text: string): NoticeView => {
+  const head = firstLine(text);
+  // The head is the line the producer writes the status on. A report can quote
+  // any word, so only the head may decide the status.
+  const status = readNoticeStatus(head);
+
+  if (!isJobNoticeText(head)) {
+    return { head, status, text };
+  }
+
+  const outputAt = text.indexOf(JOB_NOTICE_OUTPUT_HEADER);
+
+  if (outputAt === -1) {
+    return { head, status, text };
+  }
+
+  return {
+    head: text.slice(0, outputAt),
+    output: text.slice(outputAt + JOB_NOTICE_OUTPUT_HEADER.length),
+    status,
+    text,
+  };
+};
+
+const isFailureStatus = (
+  status: string | undefined
+): status is NoticeFailureStatus =>
+  status !== undefined && status in NOTICE_FAILURE_LABEL_KEYS;
+
+/**
+ * The one-line summary a notice shows.
+ *
+ * A job shows its command, a subagent shows the first line of its report, and a
+ * timer shows the sentence it was written as. A short subagent notice keeps the
+ * whole report.
+ */
+const noticeSummary = (
+  labelKey: SystemNoticeLabelKey,
+  view: NoticeView,
+  wholeReport = false
+): string => {
+  if (labelKey === "jobNotice.marker") {
+    return readJobNoticeCommand(view.head) ?? view.head;
+  }
+
+  if (labelKey === "subagentNotice.marker") {
+    const report = readSubagentNoticeReport(view.text);
+    if (report === undefined) {
+      return view.head;
+    }
+
+    const summary = wholeReport ? report : firstLine(report);
+    const role = readSubagentNoticeRole(view.head);
+
+    // A Delegated Bot is named as one: the parent must know which Bot answered.
+    return role !== undefined && role.startsWith(DELEGATED_BOT_ROLE_PREFIX)
+      ? `${role}: ${summary}`
+      : summary;
+  }
+
+  return view.text;
+};
+
+const NoticeIcon = ({ status }: { readonly status?: string }) => {
+  if (status !== undefined && NOTICE_SUCCESS_STATUSES.has(status)) {
+    return (
+      <MarkerIcon className="text-success">
+        <CircleCheckIcon />
+      </MarkerIcon>
+    );
+  }
+
+  if (isFailureStatus(status)) {
+    return (
+      <MarkerIcon className="text-destructive">
+        <CircleXIcon />
+      </MarkerIcon>
+    );
+  }
+
+  if (status === "canceled") {
+    return (
+      <MarkerIcon className="text-muted-foreground">
+        <CircleSlashIcon />
+      </MarkerIcon>
+    );
+  }
+
+  return (
+    <MarkerIcon className="text-muted-foreground">
+      <ClockIcon />
+    </MarkerIcon>
+  );
+};
+
+/** The dialog shows the full text, and a job output scrolls on its own. */
+const NoticeDialog = ({
+  label,
+  labelKey,
+  view,
+}: {
+  readonly label: string;
+  readonly labelKey: SystemNoticeLabelKey;
+  readonly view: NoticeView;
+}) => (
+  <DialogContent
+    className={cn(
+      "flex max-h-[85dvh] flex-col gap-3 overflow-hidden sm:max-w-2xl"
+    )}
+    size="large"
+  >
+    <DialogHeader className="pr-8">
+      <DialogTitle>{label}</DialogTitle>
+      <DialogDescription className="break-words font-mono text-xs">
+        {view.output === undefined ? noticeSummary(labelKey, view) : view.head}
+      </DialogDescription>
+    </DialogHeader>
+    {view.output === undefined ? (
+      <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-muted/50 p-3 font-mono text-xs leading-relaxed text-foreground">
+        {view.text}
+      </pre>
+    ) : (
+      <pre className="min-h-0 flex-1 overflow-auto whitespace-pre rounded-lg border border-border bg-muted/50 p-3 font-mono text-xs leading-relaxed text-foreground">
+        {view.output}
+      </pre>
+    )}
+  </DialogContent>
+);
+
+/** The input that opened a notice dialog. A keyboard open gets no entrance. */
+type NoticeInput = "pointer" | "keyboard";
+
+/**
+ * One system notice: a static note when the text fits one row, or a button that
+ * opens the full text when it does not.
+ *
+ * Every source shares this component. The label key selects the inline summary,
+ * and the text carries its own status.
+ */
+export const SystemNotice = ({
+  labelKey,
+  parts,
+}: {
+  labelKey: SystemNoticeLabelKey;
+  parts: AgentUserPart[];
+}) => {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const [openedBy, setOpenedBy] = useState<NoticeInput>("pointer");
+  const reducedMotion = useReducedMotion();
+  useInstantDialog(open, reducedMotion || openedBy === "keyboard");
+  const text = getUserMessageText(parts);
+  const view = noticeView(text);
+  const label = t(labelKey);
+  const failure = isFailureStatus(view.status)
+    ? t(NOTICE_FAILURE_LABEL_KEYS[view.status])
+    : undefined;
+  const isLong =
+    view.output !== undefined || view.text.length > NOTICE_INLINE_MAX_CHARS;
+
+  if (!isLong) {
+    const preview = noticeSummary(labelKey, view, true);
+
+    return (
+      <Marker
+        aria-label={`${label}: ${preview}`}
+        className="py-1"
+        role="note"
+        variant="separator"
+      >
+        <NoticeIcon status={view.status} />
+        <MarkerContent>
+          <span className="font-medium text-foreground">{label}</span>
+          <span className="ml-1.5 text-xs">{preview}</span>
+          {failure === undefined ? null : (
+            <span className="ml-1.5 text-xs text-destructive">{failure}</span>
+          )}
+        </MarkerContent>
+      </Marker>
+    );
+  }
+
+  return (
+    <Dialog onOpenChange={setOpen} open={open}>
+      <Marker
+        aria-label={`${label}: ${noticeSummary(labelKey, view)}`}
+        className={cn(
+          "cursor-pointer select-none py-1 outline-none",
+          "transition-colors duration-100 ease-[cubic-bezier(0.23,1,0.32,1)]",
+          "focus-visible:ring-3 focus-visible:ring-ring/50",
+          "motion-reduce:transition-none",
+          "[@media(hover:hover)_and_(pointer:fine)]:hover:text-foreground"
+        )}
+        onClick={(event) => {
+          // A native button reports a keyboard activation as a click with no count.
+          setOpenedBy(event.detail === 0 ? "keyboard" : "pointer");
+        }}
+        render={<DialogTrigger />}
+        variant="separator"
+      >
+        <NoticeIcon status={view.status} />
+        <MarkerContent className="flex min-w-0 max-w-full flex-1 items-baseline gap-1.5 overflow-hidden">
+          <span className="shrink-0 font-medium text-foreground underline-offset-2 [@media(hover:hover)_and_(pointer:fine)]:group-hover/marker:underline">
+            {label}
+          </span>
+          <span className="min-w-0 truncate text-xs">
+            {noticeSummary(labelKey, view)}
+          </span>
+          {failure === undefined ? null : (
+            <span className="shrink-0 text-xs text-destructive">{failure}</span>
+          )}
+        </MarkerContent>
+      </Marker>
+      <NoticeDialog label={label} labelKey={labelKey} view={view} />
+    </Dialog>
+  );
+};

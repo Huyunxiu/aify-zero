@@ -58,6 +58,45 @@ vp run e2e
 
 热的一次约 15 秒，其中大半是 Vite 冷启动。
 
+### 中文要字体
+
+macOS 和 Windows 自带中文字体和彩色 emoji 字体。Linux 可能两样都没有：精简的镜像常常只有
+DejaVu，而 DejaVu 没有汉字。那里每个汉字都画成一个空心方块，中文界面的截图因此什么都证明不了。
+
+Linux 上没有 root 时，把字体放进用户字体目录。fontconfig 默认读 `~/.local/share/fonts`。
+`apt-get` 与 `dpkg-deb` 是 Debian 的工具，别的发行版用各自的包管理器：
+
+```bash
+apt-get download fonts-noto-cjk fonts-noto-color-emoji
+dpkg-deb -x fonts-noto-cjk_*.deb /tmp/cjk
+cp /tmp/cjk/usr/share/fonts/opentype/noto/*.ttc ~/.local/share/fonts/noto-cjk/
+dpkg-deb -x fonts-noto-color-emoji_*.deb /tmp/emoji
+cp /tmp/emoji/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf ~/.local/share/fonts/noto-emoji/
+```
+
+浏览器启动时自己扫这个目录，镜像里没有 `fc-cache` 也不用装。
+
+界面要的是 `"Geist Variable", sans-serif`。Geist 跟着工作区当 webfont 来，西文和空格都由
+它出；汉字和 emoji 落到 `sans-serif`，由 fontconfig 选装好的那一个。
+
+Linux 把 DejaVu 排在彩色 emoji 字体前面，而 DejaVu 里有几个单色的 emoji 字形。用一条用户
+规则把彩色字体绑到 `sans-serif` 的最前面：
+
+```xml
+<!-- ~/.config/fontconfig/conf.d/70-noto-color-emoji.conf -->
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<fontconfig>
+  <alias binding="same">
+    <family>sans-serif</family>
+    <prefer><family>Noto Color Emoji</family></prefer>
+  </alias>
+</fontconfig>
+```
+
+这样之后，不加载 webfont 的页面会拿 emoji 字体的空格，比正常空格宽；界面本身加载 Geist，
+所以文字不会变。
+
 ### 跑一条
 
 位置参数按**文件路径**过滤。传名字（`outbox`）不报错，但整套会全部跑一遍：
