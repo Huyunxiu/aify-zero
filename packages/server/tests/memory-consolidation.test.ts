@@ -73,7 +73,98 @@ describe("Memory Consolidation", () => {
     await server.close();
   });
 
+  /** Seed one successful pass so the next one has a watermark to read from. */
+  const seedDonePass = async (watermarkAfter: number): Promise<void> => {
+    const repo = createConsolidationRepository(server.db);
+    const run = await repo.start({
+      botId: DEFAULT_BOT_ID,
+      trigger: "manual",
+      watermarkBefore: null,
+      startedAt: watermarkAfter - 1000,
+    });
+    await repo.finish(run.id, {
+      status: "done",
+      watermarkAfter,
+      changedFiles: [],
+      summary: null,
+      usage: null,
+      error: null,
+      finishedAt: watermarkAfter,
+    });
+  };
+
+  /** Write one main Session whose Last Activity is an exact instant. */
+  const saveSessionAt = async (
+    id: string,
+    title: string,
+    at: number
+  ): Promise<void> => {
+    await server.runtime.store.saveSession({
+      id,
+      title,
+      botId: DEFAULT_BOT_ID,
+      kind: "main",
+    });
+    await server.db
+      .update(session_table)
+      .set({ updatedAt: new Date(at) })
+      .where(eq(session_table.id, id));
+  };
+
   describe("a Memory Consolidation pass", () => {
+    test("reads only Sessions with activity after the previous watermark", async () => {
+      const watermark = Date.now() - 60_000;
+      await seedDonePass(watermark);
+      await saveSessionAt("old-session", "Old talk", watermark - 10_000);
+      await saveSessionAt("new-session", "New talk", Date.now());
+      const prompts: string[] = [];
+      const service = serviceWith({
+        consolidateMemory: (input) => {
+          prompts.push(input.prompt);
+          return Promise.resolve(outcome("done"));
+        },
+      });
+
+      const start = await service.trigger(DEFAULT_BOT_ID);
+      await waitFor(async () => {
+        const latest = await service.latest(DEFAULT_BOT_ID);
+        return latest?.status === "done" ? latest : undefined;
+      }, "the pass never finished");
+
+      expect(start.watermarkBefore).toBe(watermark);
+      expect(prompts[0]).toContain("New talk");
+      expect(prompts[0]).not.toContain("Old talk");
+    });
+
+    test("a failed pass leaves the seeded watermark for the next pass", async () => {
+      const watermark = Date.now() - 60_000;
+      await seedDonePass(watermark);
+      let attempt = 0;
+      const service = serviceWith({
+        consolidateMemory: () => {
+          attempt += 1;
+          return attempt === 1
+            ? Promise.reject(new Error("provider down"))
+            : Promise.resolve(outcome("recovered"));
+        },
+      });
+
+      const first = await service.trigger(DEFAULT_BOT_ID);
+      await waitFor(async () => {
+        const latest = await service.latest(DEFAULT_BOT_ID);
+        return latest?.status === "failed" ? latest : undefined;
+      }, "the pass never failed");
+
+      const second = await service.trigger(DEFAULT_BOT_ID);
+      await waitFor(async () => {
+        const latest = await service.latest(DEFAULT_BOT_ID);
+        return latest?.status === "done" ? latest : undefined;
+      }, "the second pass never finished");
+
+      expect(first.watermarkBefore).toBe(watermark);
+      expect(second.watermarkBefore).toBe(watermark);
+    });
+
     test("runs off the session list and advances the watermark", async () => {
       const written = "preferences";
       const service = serviceWith({

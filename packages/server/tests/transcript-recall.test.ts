@@ -207,6 +207,74 @@ describe("transcript recall", () => {
       expect(today.hits).toHaveLength(1);
     });
 
+    test("treats LIKE and MATCH metacharacters as text", async () => {
+      await store.saveSession({ id: "s1", title: "Special", botId: "bot-a" });
+      await saveTurn("s1", userTurn("t1", "the rate is 100% now"));
+      await saveTurn("s1", userTurn("t2", "an under_score name"));
+      await saveTurn("s1", userTurn("t3", "a quoted word"));
+
+      const percent = await store.transcripts.search({
+        botId: "bot-a",
+        currentSessionId: "current",
+        query: "%",
+        limit: 10,
+      });
+      const underscore = await store.transcripts.search({
+        botId: "bot-a",
+        currentSessionId: "current",
+        query: "_",
+        limit: 10,
+      });
+      const quoted = await store.transcripts.search({
+        botId: "bot-a",
+        currentSessionId: "current",
+        query: 'a"b',
+        limit: 10,
+      });
+      const operator = await store.transcripts.search({
+        botId: "bot-a",
+        currentSessionId: "current",
+        query: "memory AND",
+        limit: 10,
+      });
+
+      expect(percent.total).toBe(1);
+      expect(underscore.total).toBe(1);
+      expect(quoted.total).toBe(0);
+      expect(operator.total).toBe(0);
+    });
+
+    test("indexes one turn once when it settles twice", async () => {
+      await store.saveSession({ id: "s1", title: "Twice", botId: "bot-a" });
+      const turn = userTurn("t1", "only one memory row");
+      await saveTurn("s1", turn);
+      await saveTurn("s1", turn);
+
+      const page = await store.transcripts.search({
+        botId: "bot-a",
+        currentSessionId: "current",
+        query: "only one",
+        limit: 10,
+      });
+
+      expect(page.total).toBe(1);
+    });
+
+    test("cuts one turn excerpt to the read budget", async () => {
+      await store.saveSession({ id: "s1", title: "Long", botId: "bot-a" });
+      await saveTurn("s1", userTurn("t1", "x".repeat(2500)));
+
+      const page = await store.transcripts.read({
+        botId: "bot-a",
+        currentSessionId: "current",
+        sessionId: "s1",
+        offset: 0,
+        limit: 1,
+      });
+
+      expect(page?.turns[0]?.text).toHaveLength(2000);
+    });
+
     test("falls back to a substring scan for a short word", async () => {
       await store.saveSession({ id: "s1", title: "Short", botId: "bot-a" });
       await saveTurn("s1", userTurn("t1", "我们讨论过记忆这个主题。"));
@@ -256,7 +324,12 @@ describe("transcript recall", () => {
         limit: 10,
       });
 
+      const second = await store.backfillTranscriptIndex();
+      const forced = await store.backfillTranscriptIndex({ force: true });
+
       expect(indexed).toBe(1);
+      expect(second).toBe(0);
+      expect(forced).toBe(1);
       expect(page.hits).toHaveLength(1);
     });
   });

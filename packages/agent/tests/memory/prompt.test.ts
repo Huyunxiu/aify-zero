@@ -39,7 +39,14 @@ const memoryPort = (index: string | null): MemoryPort => ({
             },
           ]
     ),
-  read: () => Promise.resolve(null as never),
+  read: () =>
+    Promise.resolve({
+      path: "MEMORY.md",
+      content: index ?? "",
+      truncated: false,
+      totalLines: 1,
+      bytes: index?.length ?? 0,
+    }),
   snapshotIndex: () => Promise.resolve(index),
   write: () =>
     Promise.resolve({ path: "MEMORY.md", created: false, bytes: 0, lines: 0 }),
@@ -56,12 +63,13 @@ const recall: TranscriptRecallPort = {
 const makeAgent = async (
   mode: "read" | "write",
   index: string | null = "# Memory\n- use tabs",
-  approvalPolicy: ApprovalPolicy = "edit"
+  approvalPolicy: ApprovalPolicy = "edit",
+  memory: MemoryPort = memoryPort(index)
 ) => {
   const extension = new MemoryExtension({
     id: "memory",
     mode,
-    memory: memoryPort(index),
+    memory,
     recall,
   });
 
@@ -99,6 +107,26 @@ describe("the Bot Memory prompt section", () => {
     expect(rendered).toContain('<memory_index path="MEMORY.md">');
     expect(rendered).toContain("use tabs");
     expect(rendered).toContain("memory-write");
+  });
+
+  test("reads the index once per Run and renders that snapshot every time", async () => {
+    let reads = 0;
+    const changing: MemoryPort = {
+      ...memoryPort(null),
+      snapshotIndex: () => {
+        reads += 1;
+        return Promise.resolve(`# Memory\n- version ${reads}`);
+      },
+    };
+    const agent = await makeAgent("write", null, "edit", changing);
+
+    const first = renderSections(agent.context.instructionsSections);
+    // A write during the Run must not change the prompt of that Run.
+    const second = renderSections(agent.context.instructionsSections);
+
+    expect(reads).toBe(1);
+    expect(first).toContain("- version 1");
+    expect(second).toBe(first);
   });
 
   test("tells a subagent that it reads memory only", async () => {

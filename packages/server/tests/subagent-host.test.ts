@@ -2,9 +2,11 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { McpManager } from "@workspace/agent";
+import { AgentSession, createSessionAgent, McpManager } from "@workspace/agent";
+import type { AgentStore } from "@workspace/agent";
 import { DEFAULT_BOT_TOOL_GROUPS } from "@workspace/agent-client";
 import type { BotModel } from "@workspace/db";
+import { createHostSandbox } from "@workspace/sandbox";
 import type { Sandbox } from "@workspace/sandbox";
 import { describe, expect, test } from "vitest";
 
@@ -215,6 +217,30 @@ describe("the Delegated Bot host", () => {
       sessionId: "child-1",
       sandbox: sandbox("isolated"),
     });
+  });
+
+  test("reads its own Bot's memory and gets no write tool", async () => {
+    const { resolution } = await resolveFor({ parent: {}, target: {} });
+    const sessionDir = path.join(tmpdir(), "aify-delegated-child-1");
+    const agent = await createSessionAgent({
+      ...resolution.host,
+      sandbox: createHostSandbox({
+        id: "child-1",
+        projectDirs: resolution.host.projectDirs,
+        sessionDir,
+      }),
+      sessionId: "child-1",
+      role: "subagent",
+      store: {} as AgentStore,
+      session: new AgentSession({ turns: [] }),
+      model: resolution.model,
+      approvalPolicy: resolution.approvalPolicy,
+    });
+
+    expect(agent.tools["memory-read"]).toBeDefined();
+    expect(agent.tools["search-transcripts"]).toBeDefined();
+    expect(agent.tools["memory-write"]).toBeUndefined();
+    expect(agent.tools["memory-edit"]).toBeUndefined();
   });
 
   test("cannot loosen a read-only parent", async () => {

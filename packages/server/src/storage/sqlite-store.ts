@@ -114,8 +114,14 @@ export class SQLiteStore
    * A session with no indexed row predates this feature, or a rebuild removed
    * its rows. The Session Event Log is the source of truth, so the turns are
    * rebuilt from it. A second run finds the rows and does nothing.
+   *
+   * A pass that stopped halfway leaves a session with some rows. The normal
+   * run skips it; `force` drops the session's rows and rebuilds them from the
+   * log, so a full rebuild is always one call away.
    */
-  async backfillTranscriptIndex(): Promise<number> {
+  async backfillTranscriptIndex(
+    options: { force?: boolean } = {}
+  ): Promise<number> {
     const sessions = await this.#db
       .select({ id: session_table.id })
       .from(session_table)
@@ -125,12 +131,16 @@ export class SQLiteStore
 
     let indexed = 0;
     for (const session of sessions) {
-      if (await this.#transcripts.hasSessionRows(session.id)) {
+      const hasRows = await this.#transcripts.hasSessionRows(session.id);
+      if (hasRows && options.force !== true) {
         continue;
       }
       const turns: TurnRecord[] = await this.rebuildTurns(session.id);
       if (turns.length === 0) {
         continue;
+      }
+      if (hasRows) {
+        await this.#transcripts.removeSession(session.id);
       }
       await this.#transcripts.indexSessionTurns(session.id, turns);
       indexed += 1;

@@ -38,6 +38,8 @@ import type {
   MemoryWriteResult,
 } from "@workspace/agent-client";
 
+import { serialQueueOf } from "./serial-queue";
+
 /** The requested memory file does not exist. */
 export class MemoryFileNotFoundError extends Error {
   constructor(path: string) {
@@ -49,25 +51,6 @@ export class MemoryFileNotFoundError extends Error {
 /** The notice that follows a truncated `MEMORY.md` snapshot. */
 const TRUNCATION_NOTICE =
   "[The Memory Index reached its size budget. Move details into Memory Notes and keep MEMORY.md a short map.]";
-
-/** A serial queue of one Bot's mutating calls. */
-const mutexes = new Map<string, Promise<unknown>>();
-
-/** Run one mutating call after the previous mutating call of the same Bot. */
-async function serialized<T>(
-  botId: string,
-  run: () => T | Promise<T>
-): Promise<T> {
-  const previous = mutexes.get(botId) ?? Promise.resolve();
-  const next = previous.then(run, run);
-
-  mutexes.set(
-    botId,
-    next.catch(() => null)
-  );
-
-  return await next;
-}
 
 /** Throw when a relative path is not a memory note path. */
 function assertMemoryPath(relPath: string): string {
@@ -314,7 +297,7 @@ export class MemoryStore {
     path: string;
     content: string;
   }): Promise<MemoryWriteResult> {
-    return await serialized(this.#botId, () =>
+    return await serialQueueOf(this.#botId).run(() =>
       this.#write(input.path, input.content, true)
     );
   }
@@ -325,7 +308,7 @@ export class MemoryStore {
     oldText: string;
     newText: string;
   }): Promise<{ replacements: number; bytes: number }> {
-    return await serialized(this.#botId, () => {
+    return await serialQueueOf(this.#botId).run(() => {
       const { absolute, path } = this.resolveFile(input.path);
       if (!existsSync(absolute)) {
         throw new MemoryFileNotFoundError(path);
@@ -351,7 +334,7 @@ export class MemoryStore {
 
   /** Remove one file. */
   async remove(input: { path: string }): Promise<{ removed: boolean }> {
-    return await serialized(this.#botId, () => {
+    return await serialQueueOf(this.#botId).run(() => {
       const { absolute } = this.resolveFile(input.path);
       if (!existsSync(absolute)) {
         return { removed: false };

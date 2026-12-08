@@ -1,4 +1,5 @@
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -84,6 +85,21 @@ describe("the Memory Directory", () => {
 
       expect(store.readWhole("long.md").content).toBe(body);
       expect(store.read({ path: "long.md" }).truncated).toBeTruthy();
+    });
+
+    test("refuses a write through a symlinked directory", async () => {
+      const store = createStore();
+      const outside = mkdtempSync(path.join(tmpdir(), "aify-memory-outside-"));
+      symlinkSync(outside, path.join(store.dir, "sub"));
+
+      try {
+        await expect(
+          store.write({ path: "sub/note.md", content: "no" })
+        ).rejects.toThrow(/through a link/);
+        expect(existsSync(path.join(outside, "note.md"))).toBeFalsy();
+      } finally {
+        rmSync(outside, { force: true, recursive: true });
+      }
     });
 
     test("lists MEMORY.md first and every note after it", async () => {
