@@ -12,25 +12,23 @@ import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 
+import { findInRepository } from "./repo-paths.js";
+
 interface Requirement {
   /** What the package is for, in the words of the symptom it causes. */
   readonly name: string;
-  /** The directory that holds the platform package. */
-  readonly directory: string;
+  /** The directories that can hold the package, in the order to try. */
+  readonly directories: readonly string[];
   /** The name prefix of one platform package inside that directory. */
   readonly prefix: string;
-  /** The command that installs it. */
-  readonly fix: string;
+  /** The commands that install it, one per line. */
+  readonly fix: readonly string[];
 }
 
-const INSTALL = "CI=true vp install --frozen-lockfile";
+const INSTALL = ["CI=true vp install --frozen-lockfile"];
 
-/** Where Playwright keeps its browsers, by platform. */
-function browserCache(): string {
-  const override = process.env.PLAYWRIGHT_BROWSERS_PATH;
-  if (override !== undefined && override.length > 0) {
-    return override;
-  }
+/** The per-user cache that Playwright fills when nothing sets a path. */
+function defaultBrowserCache(): string {
   if (process.platform === "darwin") {
     return path.join(homedir(), "Library", "Caches", "ms-playwright");
   }
@@ -40,39 +38,69 @@ function browserCache(): string {
   return path.join(homedir(), ".cache", "ms-playwright");
 }
 
+/**
+ * The directories that can hold the browser, in the order to try.
+ *
+ * The repository copy comes first: `docs/testing/e2e.md` puts the browser there when a
+ * Linux machine has no root, and that copy needs `LD_LIBRARY_PATH` at run time.
+ */
+function browserCaches(): readonly string[] {
+  const override = process.env.PLAYWRIGHT_BROWSERS_PATH;
+  if (override !== undefined && override.length > 0) {
+    return [override];
+  }
+  const repository = findInRepository(path.join(".e2e", "browsers"));
+  return repository === undefined
+    ? [defaultBrowserCache()]
+    : [repository, defaultBrowserCache()];
+}
+
+/** The browser install commands of this platform, without a root requirement. */
+const BROWSER_FIX: readonly string[] =
+  process.platform === "linux"
+    ? [
+        "PLAYWRIGHT_BROWSERS_PATH=$PWD/.e2e/browsers vp exec playwright install chromium",
+        "vp exec playwright install-deps --dry-run   # lists the library packages",
+        "dpkg-deb -x <package>.deb .e2e/sysroot      # one call per package",
+        "then set LD_LIBRARY_PATH at run time. See docs/testing/e2e.md.",
+        "With root, `vp exec playwright install --with-deps chromium` needs neither step.",
+      ]
+    : ["vp exec playwright install chromium"];
+
 const REQUIREMENTS: readonly Requirement[] = [
   {
     name: "sharp platform package (image decoding)",
-    directory: path.join("node_modules", "@img"),
+    directories: [path.join("node_modules", "@img")],
     prefix: `sharp-${process.platform}`,
     fix: INSTALL,
   },
   {
     name: "libsql native binding (database)",
-    directory: path.join("node_modules", "@libsql"),
+    directories: [path.join("node_modules", "@libsql")],
     prefix: `${process.platform}-`,
     fix: INSTALL,
   },
   {
     name: "node-pty platform package (terminal)",
-    directory: path.join("node_modules", "@lydell"),
+    directories: [path.join("node_modules", "@lydell")],
     prefix: `node-pty-${process.platform}`,
     fix: INSTALL,
   },
   {
     name: "Playwright Chromium (e2e)",
-    directory: browserCache(),
+    directories: browserCaches(),
     prefix: "chromium-",
-    fix: "vp exec playwright install chromium",
+    fix: BROWSER_FIX,
   },
 ];
 
 function present(requirement: Requirement): boolean {
-  if (!existsSync(requirement.directory)) {
-    return false;
-  }
-  return readdirSync(requirement.directory).some((entry) =>
-    entry.startsWith(requirement.prefix)
+  return requirement.directories.some(
+    (directory) =>
+      existsSync(directory) &&
+      readdirSync(directory).some((entry) =>
+        entry.startsWith(requirement.prefix)
+      )
   );
 }
 
@@ -85,15 +113,18 @@ for (const requirement of REQUIREMENTS) {
   }
   missing += 1;
   console.error(`MISS  ${requirement.name}`);
-  console.error(`      ${requirement.directory}`);
-  console.error(`      fix: ${requirement.fix}`);
+  console.error(`      ${requirement.directories.join(" or ")}`);
+  for (const line of requirement.fix) {
+    console.error(`      fix: ${line}`);
+  }
 }
 
 if (missing === 0) {
   console.log("[doctor] every native package and the browser are in place");
 } else {
   console.error(
-    `[doctor] ${missing} requirement(s) missing. See docs/development/environment.md.`
+    `[doctor] ${missing} requirement(s) missing. See docs/development/environment.md, ` +
+      "and docs/testing/e2e.md for the browser."
   );
   process.exitCode = 1;
 }
