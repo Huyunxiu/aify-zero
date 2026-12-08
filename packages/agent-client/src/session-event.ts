@@ -1,10 +1,10 @@
 /**
  * The append-only record of one session.
  *
- * One `session_event` row is one fact. A turn row is a read model over these
- * facts, and a step exists only inside them. The types here are the protocol
- * between the writer (the agent run and the routes) and every reader (the store,
- * the recovery path, and a future timeline).
+ * One entry is one fact. A turn row is a read model over these facts, and a
+ * step exists only inside them. The types here are the protocol between the
+ * writer (the agent run and the routes) and every reader (the store, the
+ * recovery path, and a future timeline).
  *
  * Two rules keep the record readable years later:
  *
@@ -220,7 +220,7 @@ export type SessionEventInput = {
  * The lightweight index of one turn for the first screen of a transcript.
  *
  * It updates incrementally as each step settles, keeps metadata and `stepSeq`
- * pointers into `session_event`, and never copies a step body.
+ * pointers into the Session Event Log, and never copies a step body.
  */
 export type TurnSummary = {
   stepCount: number;

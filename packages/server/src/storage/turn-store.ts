@@ -1,30 +1,35 @@
-import { reduceSessionEvents, summarizeTurn } from "@workspace/agent-client";
+import {
+  applyStepSummaryDelta,
+  reduceSessionEvents,
+  summarizeTurn,
+} from "@workspace/agent-client";
 import type {
   AgentStep,
   AgentToolSet,
   AgentTurn,
   RebuiltTurn,
 } from "@workspace/agent-client";
-import {
-  InboxItemNotFoundError,
-  turnDetailOf,
-  toTurnRow,
-} from "@workspace/agent/store";
+import { InboxItemNotFoundError, turnDetailOf } from "@workspace/agent/store";
 import type { AgentStore, TurnRecord, TurnWrite } from "@workspace/agent/store";
 import type { Database } from "@workspace/db";
-import { session_event_table, turn_table } from "@workspace/db";
-import { asc, eq } from "drizzle-orm";
 
+import type { SessionEventLog } from "./event-log/types";
 import { deleteInboxRows } from "./inbox-store";
+import type { SessionLocks } from "./session-lock";
 import {
-  appendTurnBeginIn,
-  lastRunIdOfStep,
+  appendTurnBeginFacts,
+  appendStepSnapshotFacts,
+  appendTurnSettleOnceFacts,
+  appendWholeTurnFacts,
+  reconcileTurnRows,
+  settleTurnRowIn,
   setHeadIn,
-  settleTurnHeaderIn,
-  toSessionEventRecord,
-  writeStepAndUpdateSummaryIn,
-  writeWholeTurnIn,
-} from "./session-record";
+  turnRowOf,
+  writeBeginTurnRowIn,
+  writeTurnRowIn,
+  writeTurnSummaryIn,
+} from "./turn-writes";
+import type { EventWriteDeps, WrittenTurn } from "./turn-writes";
 
 /** Map one turn rebuilt from events to the record a reader expects. */
 function toTurnRecord(
@@ -60,6 +65,10 @@ export type SettledTurn = {
 };
 
 export type TurnStoreOptions = {
+  /** The record that holds every fact this store writes. */
+  readonly events: SessionEventLog;
+  /** The per-session lock that serializes one session's writes. */
+  readonly locks: SessionLocks;
   /** Called after a turn write lands, so the recall index follows the record. */
   onSettled?: (turn: SettledTurn) => Promise<void>;
 };
@@ -69,10 +78,14 @@ export class TurnStore implements Pick<
   "saveTurn" | "saveClaimedTurns" | "beginTurn" | "updateTurn" | "rebuildTurns"
 > {
   readonly #db: Database;
+  readonly #deps: EventWriteDeps;
+  readonly #locks: SessionLocks;
   readonly #onSettled: ((turn: SettledTurn) => Promise<void>) | undefined;
 
-  constructor(db: Database, options: TurnStoreOptions = {}) {
+  constructor(db: Database, options: TurnStoreOptions) {
     this.#db = db;
+    this.#deps = { db, events: options.events };
+    this.#locks = options.locks;
     this.#onSettled = options.onSettled;
   }
 
@@ -96,36 +109,50 @@ export class TurnStore implements Pick<
   }
 
   async rebuildTurns(sessionId: string): Promise<TurnRecord[]> {
-    const rows = await this.#db
-      .select()
-      .from(session_event_table)
-      .where(eq(session_event_table.sessionId, sessionId))
-      .orderBy(asc(session_event_table.seq));
+    const events = await this.#deps.events.readSession(sessionId);
 
-    return reduceSessionEvents(rows.map(toSessionEventRecord)).map((turn) =>
+    return reduceSessionEvents(events).map((turn) =>
       toTurnRecord(turn as RebuiltTurn<AgentToolSet>, sessionId)
     );
   }
+
+  /**
+   * Converge this session's turn rows back to its record.
+   *
+   * The startup path runs this before it settles interrupted runs, so recovery
+   * reads rows that the record explains.
+   * @param sessionId - the session whose rows lag its record.
+   * @returns the number of rows this pass wrote.
+   */
+  async reconcile(sessionId: string): Promise<number> {
+    const rebuilt = await this.rebuildTurns(sessionId);
+    return await reconcileTurnRows(this.#deps, sessionId, rebuilt);
+  }
+
   async saveTurn(
     turn: TurnWrite,
     options?: { head?: boolean }
   ): Promise<number> {
     // Upsert: a client resends existing message ids on regenerate. Only the
     // mutable row fields change; parentId and createdAt keep their place.
-    await this.#db.transaction(async (tx) => {
-      await writeWholeTurnIn(tx, turn);
+    await this.#locks.run(turn.sessionId, async () => {
+      const written = await appendWholeTurnFacts(this.#deps, turn);
 
       // The head and the write succeed or fail together: a failed write leaves
       // neither a dangling row nor a head that points at nothing.
-      if (options?.head) {
-        await setHeadIn(tx, turn.sessionId, turn.id);
-      }
+      await this.#db.transaction(async (tx) => {
+        await writeTurnRowIn(tx, written);
+        if (options?.head === true) {
+          await setHeadIn(tx, turn.sessionId, turn.id);
+        }
+      });
     });
 
     await this.#settle(turn);
 
     return 1;
   }
+
   async saveClaimedTurns({
     sessionId,
     parentTurnId,
@@ -152,93 +179,82 @@ export class TurnStore implements Pick<
       byInboxId.set(claim.inboxId, claim.turn);
     }
 
-    return await this.#db
-      .transaction(async (tx) => {
-        // The claim and the write share one transaction: deleting no row means
-        // another party claimed the whole batch, and no turn may be written then.
-        const claimed = await deleteInboxRows(
-          tx,
-          sessionId,
-          claims.map((claim) => claim.inboxId)
-        );
+    return await this.#locks.run(sessionId, async () => {
+      // The claim is a row delete, so it commits alone: a canceled or already
+      // claimed item never produces turn facts. The facts follow the claim,
+      // and the rows that the facts imply follow the facts.
+      const claimed = await this.#db.transaction(
+        async (tx) =>
+          await deleteInboxRows(
+            tx,
+            sessionId,
+            claims.map((claim) => claim.inboxId)
+          )
+      );
 
-        if (claimed.length === 0) {
-          throw new InboxItemNotFoundError(firstClaim.inboxId);
+      if (claimed.length === 0) {
+        throw new InboxItemNotFoundError(firstClaim.inboxId);
+      }
+
+      // Recompute the parent chain from the rows that were claimed: a missing
+      // row takes no place, so the chain never points at it.
+      let parentId = parentTurnId ?? null;
+      const written: WrittenTurn[] = [];
+
+      for (const inboxRow of claimed.toSorted(
+        (left, right) => left.seq - right.seq
+      )) {
+        const turn = byInboxId.get(inboxRow.id);
+        if (!turn) {
+          throw new Error(
+            `claimed inbox row ${inboxRow.id} has no turn to write`
+          );
         }
 
-        // Recompute the parent chain from the rows that were claimed: a missing
-        // row takes no place, so the chain never points at it.
-        let parentId = parentTurnId ?? null;
-        const written: string[] = [];
+        // The key names the unit this item reports. A fork needs it to tell a
+        // report it inherits from a unit whose report never comes.
+        const write: TurnWrite = {
+          ...turn,
+          parentId,
+          metadata: { noticeRef: inboxRow.dedupeKey },
+        };
+        written.push(await appendWholeTurnFacts(this.#deps, write));
 
-        for (const inboxRow of claimed.toSorted(
-          (left, right) => left.seq - right.seq
-        )) {
-          const turn = byInboxId.get(inboxRow.id);
-          if (!turn) {
-            throw new Error(
-              `claimed inbox row ${inboxRow.id} has no turn to write`
-            );
-          }
+        parentId = write.id;
+      }
 
-          // The key names the unit this item reports. A fork needs it to tell a
-          // report it inherits from a unit whose report never comes.
-          const write: TurnWrite = {
-            ...turn,
-            parentId,
-            metadata: { noticeRef: inboxRow.dedupeKey },
-          };
-          await writeWholeTurnIn(tx, write);
-
-          parentId = write.id;
-          written.push(write.id);
+      const last = written.at(-1)?.turn.id;
+      await this.#db.transaction(async (tx) => {
+        for (const entry of written) {
+          await writeTurnRowIn(tx, entry);
         }
-
-        const last = written.at(-1);
-        if (head && last !== undefined) {
+        if (head === true && last !== undefined) {
           await setHeadIn(tx, sessionId, last);
         }
-
-        return written;
-      })
-      .then(async (written) => {
-        // Index after the claim commits: the rows are visible to other readers now.
-        for (const claimed of claims) {
-          await this.#settle(claimed.turn);
-        }
-
-        return written;
       });
-  }
-  async beginTurn({ turn }: { turn: TurnWrite }): Promise<void> {
-    // Force `streaming`: a resumed wait-review turn may still carry its old
-    // status in memory, and this row is the crash marker that says it runs now.
-    const row = {
-      ...toTurnRow(turn),
-      status: "streaming" as const,
-      completedAt: null,
-    };
 
-    await this.#db.transaction(async (tx) => {
-      await tx
-        .insert(turn_table)
-        .values(row)
-        .onConflictDoUpdate({
-          target: [turn_table.sessionId, turn_table.turnId],
-          set: {
-            type: row.type,
-            status: row.status,
-            detail: row.detail,
-            runId: row.runId,
-            completedAt: row.completedAt,
-            updatedAt: row.updatedAt,
-          },
-        });
+      const ids = written.map((entry) => entry.turn.id);
 
-      await appendTurnBeginIn(tx, turn);
-      await setHeadIn(tx, turn.sessionId, turn.id);
+      // Index after the rows commit: they are visible to other readers now.
+      for (const claim of claims) {
+        await this.#settle(claim.turn);
+      }
+
+      return ids;
     });
   }
+
+  async beginTurn({ turn }: { turn: TurnWrite }): Promise<void> {
+    await this.#locks.run(turn.sessionId, async () => {
+      await appendTurnBeginFacts(this.#deps, turn);
+
+      await this.#db.transaction(async (tx) => {
+        await writeBeginTurnRowIn(tx, turn);
+        await setHeadIn(tx, turn.sessionId, turn.id);
+      });
+    });
+  }
+
   /**
    * Write a turn's ending, and the steps a caller names.
    *
@@ -247,7 +263,7 @@ export class TurnStore implements Pick<
    * between the two does not let recovery turn a finished turn into an error.
    *
    * With a set it writes only those steps. A step that is still running has no
-   * snapshot, and a crash must not invent one; a step the journal already wrote
+   * snapshot, and a crash must not invent one; a step the record already wrote
    * needs no second copy, so a turn's ending usually writes the one step that an
    * approval answer changed.
    *
@@ -259,54 +275,84 @@ export class TurnStore implements Pick<
     turn: AgentTurn,
     { stepIds }: { stepIds?: ReadonlySet<string> } = {}
   ): Promise<number> {
-    return await this.#db
-      .transaction(async (tx) => {
-        const updated = await settleTurnHeaderIn(tx, {
-          sessionId,
-          turnId: id,
-          content: turn,
-          at: turn.completedAt ?? Date.now(),
-        });
+    const updated = await this.#locks.run(sessionId, async () => {
+      // A turn without a row has no beginning to settle: an event here would
+      // be a settlement that the reduce cannot attach to anything.
+      const row = await turnRowOf(this.#deps, sessionId, id);
+      if (row === null) {
+        return 0;
+      }
 
-        // A turn without a row has no beginning to settle. The caller writes the
-        // whole turn, and an event here would be a settlement that the reduce
-        // cannot attach to anything.
-        if (updated === 0) {
-          return 0;
-        }
-
-        if (stepIds) {
-          for (const step of turn.content) {
-            if (!stepIds.has(step.id)) {
-              continue;
-            }
-
-            await writeStepAndUpdateSummaryIn(tx, {
-              sessionId,
-              turnId: id,
-              step: step as AgentStep<AgentToolSet>,
-              at: step.completedAt ?? step.createdAt,
-              runId: await lastRunIdOfStep(tx, sessionId, step.id),
-            });
-          }
-        }
-
-        return updated;
-      })
-      .then(async (updated) => {
-        if (updated > 0) {
-          await this.#settle({
-            id,
-            sessionId,
-            type: turn.type,
-            parentId: null,
-            createdAt: new Date(turn.createdAt),
-            content: turn as AgentTurn<AgentToolSet>,
-            runId: null,
-          });
-        }
-
-        return updated;
+      const at = turn.completedAt ?? Date.now();
+      await appendTurnSettleOnceFacts(this.#deps, {
+        sessionId,
+        turnId: id,
+        content: turn,
+        at,
       });
+
+      let { summary } = row;
+      if (stepIds !== undefined) {
+        for (const step of turn.content) {
+          if (!stepIds.has(step.id)) {
+            continue;
+          }
+
+          const snapshot = step as AgentStep<AgentToolSet>;
+          const prev = await this.#deps.events.readLatestStepSnapshot({
+            sessionId,
+            turnId: id,
+            stepId: step.id,
+          });
+          const stepSeq =
+            prev?.stepSeq ??
+            (await this.#deps.events.nextStepSeq({ sessionId, turnId: id }));
+          const runId = await this.#deps.events.readStepRunId({
+            sessionId,
+            stepId: step.id,
+          });
+
+          await appendStepSnapshotFacts(this.#deps, {
+            sessionId,
+            turnId: id,
+            step: snapshot,
+            at: snapshot.completedAt ?? snapshot.createdAt,
+            runId,
+            stepSeq,
+          });
+
+          summary = applyStepSummaryDelta(
+            summary,
+            stepSeq,
+            prev?.step,
+            snapshot
+          );
+        }
+      }
+
+      const nextSummary = summary;
+      await this.#db.transaction(async (tx) => {
+        await settleTurnRowIn(tx, { sessionId, turnId: id, content: turn, at });
+        if (nextSummary !== null) {
+          await writeTurnSummaryIn(tx, sessionId, id, nextSummary);
+        }
+      });
+
+      return 1;
+    });
+
+    if (updated > 0) {
+      await this.#settle({
+        id,
+        sessionId,
+        type: turn.type,
+        parentId: null,
+        createdAt: new Date(turn.createdAt),
+        content: turn as AgentTurn<AgentToolSet>,
+        runId: null,
+      });
+    }
+
+    return updated;
   }
 }

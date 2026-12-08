@@ -79,9 +79,9 @@ model-side history, not the transcript.
 _Avoid_: 转录、对话记录、历史
 
 **Session Event Log (会话事件日志)**:
-The append-only record of one session: one row per fact, numbered by `seq`. It is the only
-truth of the session; a turn row is a read model over it, and a step exists only inside it.
-The word names the record, not the live stream: the stream is a screen.
+The append-only record of one session: one entry per fact, numbered by `seq`. It is the
+only truth of the session; a turn row is a read model over it, and a step exists only
+inside it. The word names the record, not the live stream: the stream is a screen.
 _Avoid_: 流水、日志文件、ledger、event stream
 
 **Session Event (会话事件)**:

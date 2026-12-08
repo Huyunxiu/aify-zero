@@ -30,6 +30,8 @@ import type { Database } from "@workspace/db";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
+import { JsonlEventLog } from "../../src/storage/event-log/jsonl.js";
+import { createSessionLocks } from "../../src/storage/session-lock.js";
 import { SQLiteStore } from "../../src/storage/sqlite-store.js";
 import {
   assistantStep,
@@ -82,12 +84,25 @@ const compactionStepOf = (
     },
   ],
 });
-describe("the session record", () => {
+const BACKENDS = ["sqlite", "jsonl"] as const;
+
+describe.each(BACKENDS)("the session record (%s)", (backend) => {
   beforeAll(async () => {
     dir = mkdtempSync(path.join(tmpdir(), "aify-record-"));
     db = createDb({ url: `file:${path.join(dir, "test.db")}` });
     await migrateDb(db);
-    store = new SQLiteStore(db);
+    const locks = createSessionLocks();
+    store =
+      backend === "sqlite"
+        ? new SQLiteStore(db)
+        : new SQLiteStore(db, {
+            locks,
+            eventLog: new JsonlEventLog({
+              sessionDirOf: (sessionId) =>
+                path.join(dir, "data", "sessions", sessionId),
+              locks,
+            }),
+          });
     await store.saveSession({
       id: SESSION,
       title: "record",
