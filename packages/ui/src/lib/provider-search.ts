@@ -8,22 +8,21 @@
  */
 export type ProviderSearch = {
   /**
-   * Whether the screen opens its create dialog on arrival.
-   *
-   * The address writes `1`, the shortest form the router serializes. A link
-   * can also spell it as a word or a boolean; every spelling reads as `1`.
+   * The value the address writes: `1`, the shortest form that parses as a
+   * flag. The router keeps this value, so the address keeps its spelling.
    */
   add?: 1;
 };
 
 /**
- * Reads the flag a link can carry.
+ * Reads the flag.
  *
- * The router parses `add=1` as a number, and a hand-written link can spell it
- * as a word or a boolean. All three mean the same request.
+ * The router parses `add=1` as a number; a raw string reaches this function
+ * when a caller reads the address without the router. Every other value,
+ * including an absent key, does not ask for the dialog.
  */
 const readAdd = (value: unknown): 1 | undefined => {
-  if (value === true || value === 1 || value === "1" || value === "true") {
+  if (value === 1 || value === "1") {
     return 1;
   }
   return undefined;
@@ -32,11 +31,14 @@ const readAdd = (value: unknown): 1 | undefined => {
 /**
  * Reduces raw query parameters to {@link ProviderSearch}.
  *
- * Any other value, including an absent key, means the screen opens with no
- * dialog.
+ * Any value other than `1` means the screen opens with no dialog.
  */
 export const validateProviderSearch = (
   search: Record<string, unknown>
 ): ProviderSearch => ({
   add: readAdd(search.add),
 });
+
+/** Whether the address asks the screen to open its create dialog. */
+export const isAddRequested = (search: ProviderSearch): boolean =>
+  search.add === 1;

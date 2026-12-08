@@ -228,7 +228,8 @@
   },
   "modelSelect": {
     "search": "Search models...",
-    "back": "Back to models"
+    "back": "Back to models",
+    "typeCaseMeans": "A shallow type case with nine empty cells behind thin walls; a dashed type mould marks where a model should sit and follows the pointer from cell to cell."
   },
   "modelCapability": {
     "reasoning": "Reasoning",

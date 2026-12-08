@@ -31,7 +31,10 @@ import { Spinner } from "@workspace/ui/components/spinner";
 import { Switch } from "@workspace/ui/components/switch";
 import { Textarea } from "@workspace/ui/components/textarea";
 import { client } from "@workspace/ui/lib/orpc";
-import { validateProviderSearch } from "@workspace/ui/lib/provider-search";
+import {
+  isAddRequested,
+  validateProviderSearch,
+} from "@workspace/ui/lib/provider-search";
 import { cn } from "@workspace/ui/lib/utils";
 import {
   ChevronRight,
@@ -238,13 +241,22 @@ export function ProviderSettings() {
   const search: Record<string, unknown> = useSearch({ strict: false });
   // A link from the empty model picker carries `add`. The dialog is already
   // open on arrival, and only the address says so.
-  const addRequested = validateProviderSearch(search).add === 1;
+  const addRequested = isAddRequested(validateProviderSearch(search));
   const [editor, setEditor] = useState<Editor | null>(
     addRequested ? { mode: "create" } : null
   );
   const [listError, setListError] = useState<string | undefined>();
   // 列表开关的序号：只认最后一次切换的回包。
   const toggleSeq = useRef(0);
+
+  // A link can add the key while this screen already stands. The address, not
+  // only the first render, decides whether the dialog opens. Closing the dialog
+  // drops the key, so this effect cannot open it again.
+  useEffect(() => {
+    if (addRequested) {
+      setEditor({ mode: "create" });
+    }
+  }, [addRequested]);
 
   /**
    * Closes the editor and drops the `add` request from the address.

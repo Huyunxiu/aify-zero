@@ -7,13 +7,6 @@
 import kernelSource from "./kernel.js?raw";
 import typeCaseSource from "./type-case.js?raw";
 
-/**
- * The accessible name of the figure. It is the `means` of `type-case.js`, kept
- * here because the stage needs the name before the figure mounts.
- */
-export const TYPE_CASE_MEANS =
-  "一只浅浅的活字盘，薄壁隔出九格，九格全空；虚线字模标出一个模型本该占据的位置，指针点到哪格，它就跟到哪格。";
-
 /** The middle of the figure's range, 5 to 13. */
 export const TYPE_CASE_VALUE = 9;
 

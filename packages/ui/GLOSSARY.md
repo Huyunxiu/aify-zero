@@ -66,6 +66,11 @@ The brand image of the model maker, independent of the model version: two versio
 one maker draw the same image.
 _Avoid_: Model avatar, model logo
 
+**Type Case**:
+A drawing of a shallow tray divided into empty cells. It stands for a list that holds no
+item yet.
+_Avoid_: Empty illustration, placeholder image
+
 **Step**:
 One segment of a turn: a piece of content that the model wrote, or one tool call. Every
 row in the chain is a step.

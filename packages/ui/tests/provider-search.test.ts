@@ -1,30 +1,31 @@
 import { describe, expect, test } from "vitest";
 
-import { validateProviderSearch } from "../src/lib/provider-search";
+import {
+  isAddRequested,
+  validateProviderSearch,
+} from "../src/lib/provider-search";
 
 describe("provider settings search", () => {
   test("reads add=1 as a request to open the dialog", () => {
-    expect(validateProviderSearch({ add: "1" })).toStrictEqual({ add: 1 });
-    // The router parses the same address as a number.
+    // The address and the router reach this function in different forms.
+    const fromAddress = validateProviderSearch({ add: "1" });
+    const fromRouter = validateProviderSearch({ add: 1 });
+
+    expect(isAddRequested(fromAddress)).toBeTruthy();
+    expect(isAddRequested(fromRouter)).toBeTruthy();
+  });
+
+  test("keeps the value the address writes", () => {
     expect(validateProviderSearch({ add: 1 })).toStrictEqual({ add: 1 });
   });
 
-  test("reads a boolean and the word as the same request", () => {
-    expect(validateProviderSearch({ add: true })).toStrictEqual({ add: 1 });
-    expect(validateProviderSearch({ add: "true" })).toStrictEqual({ add: 1 });
-  });
-
   test("no add key means the screen opens with no dialog", () => {
-    expect(validateProviderSearch({})).toStrictEqual({ add: undefined });
+    expect(isAddRequested(validateProviderSearch({}))).toBeFalsy();
   });
 
-  test("a false value means the same as no key", () => {
-    expect(validateProviderSearch({ add: "0" })).toStrictEqual({
-      add: undefined,
-    });
-    expect(validateProviderSearch({ add: "false" })).toStrictEqual({
-      add: undefined,
-    });
+  test("any value other than 1 means the same as no key", () => {
+    expect(isAddRequested(validateProviderSearch({ add: "0" }))).toBeFalsy();
+    expect(isAddRequested(validateProviderSearch({ add: "true" }))).toBeFalsy();
   });
 
   test("drops every key the section does not carry", () => {

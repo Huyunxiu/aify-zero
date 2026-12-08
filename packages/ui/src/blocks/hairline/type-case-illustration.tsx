@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
+import { useTranslation } from "react-i18next";
 
-import { mountTypeCase, TYPE_CASE_MEANS, TYPE_CASE_VALUE } from "./host";
+import { mountTypeCase, TYPE_CASE_VALUE } from "./host";
 
 /**
  * The hairline "type case" that fills the empty model picker.
@@ -9,6 +10,7 @@ import { mountTypeCase, TYPE_CASE_MEANS, TYPE_CASE_VALUE } from "./host";
  * popover; the drawing and its listeners live only while the box is mounted.
  */
 export function TypeCaseIllustration() {
+  const { t } = useTranslation();
   const stageRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -25,7 +27,7 @@ export function TypeCaseIllustration() {
 
   return (
     <div
-      aria-label={TYPE_CASE_MEANS}
+      aria-label={t("modelSelect.typeCaseMeans")}
       className="mx-auto aspect-[5/4] w-[280px] max-w-full [--hairline-plate:var(--popover)]"
       data-hairline="type-case"
       ref={stageRef}

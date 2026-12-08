@@ -46,6 +46,22 @@ test("A link with add opens the create dialog and closing drops the key", async 
     await page.reload();
     await expect(name).toHaveCount(0);
     await expect(page.getByText("Fake", { exact: true })).toBeVisible();
+
+    // The screen still stands. A later link with the key must open the dialog
+    // too, so the effect reads the address, not only the first render.
+    await page.evaluate(() => {
+      window.history.pushState(
+        window.history.state,
+        "",
+        "/settings/provider?add=1"
+      );
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await expect(name).toBeVisible();
+
+    await page.keyboard.press("Escape");
+    await expect(name).toHaveCount(0);
+    await expect(page).toHaveURL(/\/settings\/provider$/u);
   } catch (error) {
     failed = true;
     throw error;
