@@ -1,4 +1,5 @@
 export * from "./bash";
+export * from "./bots";
 export * from "./create-subagent";
 export * from "./delete-file";
 export * from "./edit-file";

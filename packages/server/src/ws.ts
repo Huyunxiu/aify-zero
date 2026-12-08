@@ -389,7 +389,11 @@ export const attachWebSocket = (
       if (url.pathname === WEBSOCKET_CHANNEL_PATH) {
         channelServer.handleUpgrade(request, socket, head, (websocket) => {
           try {
-            upgradeChannel(websocket, runtime.outboxChannels);
+            upgradeChannel(
+              websocket,
+              runtime.outboxChannels,
+              runtime.botsChanged
+            );
           } catch (error) {
             logger.error("[ws] upgrade failed", error);
             websocket.close(1011, "upgrade failed");

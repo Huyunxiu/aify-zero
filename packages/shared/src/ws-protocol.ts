@@ -41,6 +41,16 @@ export const OUTBOX_NOTIFY_MESSAGE_TYPE = "outbox.notify";
 /** 桌面弹完之后的回执；`data.ids` 是这些通知盖住的发件项。 */
 export const OUTBOX_ACK_MESSAGE_TYPE = "outbox.ack";
 
+/** A Bot was created, changed, or deleted; every open client refreshes its Bot views. */
+export const BOTS_CHANGED_MESSAGE_TYPE = "bots.changed";
+
+/** Which Bot changed, and how. */
+export type BotsChangedData = {
+  /** The Bot that changed. Absent means "refresh every Bot". */
+  readonly botId?: string;
+  readonly action: "created" | "updated" | "deleted";
+};
+
 /** 一次投递的内容：标题、正文，以及它指向的会话与回合。 */
 export type OutboxDelivery = {
   /** 发件项 id；回执用它。 */
@@ -128,6 +138,31 @@ export function parseOutboxAck(data: unknown): OutboxAckData {
   }
 
   return { ids };
+}
+
+/**
+ * Validate one `bots.changed` payload.
+ *
+ * @param data - The `data` of the message.
+ * @returns The checked payload.
+ * @throws {Error} When the payload is not an object, or names another action.
+ */
+export function parseBotsChanged(data: unknown): BotsChangedData {
+  if (!isRecord(data)) {
+    throw new Error("ws: bots.changed data must be an object");
+  }
+
+  const { action, botId } = data;
+
+  if (action !== "created" && action !== "updated" && action !== "deleted") {
+    throw new Error("ws: bots.changed action is not a known action");
+  }
+
+  if (botId !== undefined && !isNonEmptyString(botId)) {
+    throw new Error("ws: bots.changed botId must be a non-empty string");
+  }
+
+  return botId === undefined ? { action } : { action, botId };
 }
 
 /**

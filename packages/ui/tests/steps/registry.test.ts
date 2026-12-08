@@ -64,6 +64,28 @@ describe("the view a part is drawn with", () => {
     expect(misdrawn).toStrictEqual([]);
   });
 
+  test("should draw each Bot management call as an ordinary tool call", () => {
+    const types = [
+      "tool-list-bots",
+      "tool-get-bot",
+      "tool-create-bot",
+      "tool-update-bot",
+    ];
+    const misdrawn = types.filter(
+      (type) =>
+        viewFor(
+          part({
+            type,
+            state: "output-available",
+            input: {},
+            output: { code: "ok", output: "ok" },
+          })
+        ) !== FallbackToolStep
+    );
+
+    expect(misdrawn).toStrictEqual([]);
+  });
+
   test("should draw a host call with the names it arrived with", () => {
     expect(
       draw(

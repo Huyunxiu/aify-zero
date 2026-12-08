@@ -18,6 +18,13 @@ describe(classifyTool, () => {
     expect(classifyTool("mcp__linear__delete_issue")).toBe("unknown");
     expect(classifyTool("nothing-like-this")).toBe("unknown");
   });
+
+  test("Bot management splits into inspecting and changing", () => {
+    expect(classifyTool("list-bots")).toBe("read");
+    expect(classifyTool("get-bot")).toBe("read");
+    expect(classifyTool("create-bot")).toBe("mutate");
+    expect(classifyTool("update-bot")).toBe("mutate");
+  });
 });
 
 describe(classifyAnnotations, () => {

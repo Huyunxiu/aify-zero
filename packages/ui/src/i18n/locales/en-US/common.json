@@ -327,7 +327,8 @@
           "backgroundJobs": "Background jobs",
           "timers": "Timers",
           "toolCatalog": "Tool catalog",
-          "subagentCatalogue": "Subagent catalogue"
+          "subagentCatalogue": "Subagent catalogue",
+          "botsTools": "Bots"
         }
       }
     },
@@ -666,7 +667,8 @@
         "web": "Web",
         "jobs": "Jobs",
         "timers": "Timers",
-        "subagent": "Subagent"
+        "subagent": "Subagent",
+        "bots": "Bots"
       },
       "sandboxTitle": "Approval & Sandbox",
       "approvalPolicy": "Default Approval Policy",

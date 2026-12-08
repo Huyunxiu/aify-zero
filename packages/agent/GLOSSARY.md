@@ -28,7 +28,7 @@ A Subagent that runs a custom Bot instead of a built-in type: the target Bot's i
 and effort, skills, MCP servers, tool groups, environment variables, and Bot Workspace. It keeps
 the parent session's Bot as its owning Bot, and a separate column names the target Bot. Its
 Approval Policy and sandbox adapter are never weaker than the parent's. It cannot delegate again,
-ask the user, name its own session, or register a timer.
+ask the user, name its own session, register a timer, or manage Bots.
 _Avoid_: 子 Bot、机器人子代理、远程代理
 
 **Delegatable Bot (可委派 Bot)**:
