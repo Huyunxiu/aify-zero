@@ -238,6 +238,35 @@ describe("Bot management tools", () => {
         files: readBack.toolGroups.files,
       }).toStrictEqual({ bots: false, files: true });
     });
+
+    test("reads a legacy six-key row for the Default Bot as bots on", async () => {
+      const legacyGroups = {
+        files: true,
+        shell: true,
+        web: true,
+        jobs: true,
+        timers: true,
+        subagent: true,
+      };
+      const { bot: before } = await client.bot.get({ botId: DEFAULT_BOT_ID });
+      try {
+        await server.runtime.botRepo.updateRow(DEFAULT_BOT_ID, {
+          toolGroups: legacyGroups,
+        });
+        const { bot: readBack } = await client.bot.get({
+          botId: DEFAULT_BOT_ID,
+        });
+
+        expect({
+          bots: readBack.toolGroups.bots,
+          files: readBack.toolGroups.files,
+        }).toStrictEqual({ bots: true, files: true });
+      } finally {
+        await server.runtime.botRepo.updateRow(DEFAULT_BOT_ID, {
+          toolGroups: before.toolGroups,
+        });
+      }
+    });
   });
 
   describe("a session whose Bot can manage Bots", () => {
