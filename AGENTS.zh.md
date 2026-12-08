@@ -38,6 +38,9 @@
 需要人在浏览器里证明的事，以及每件事要的现场：`docs/testing/subagent-acceptance.md` 和
 `docs/testing/session-client-acceptance.md`。
 
+要在浏览器里跑：端到端用例看 `docs/testing/e2e.md`（浏览器和它的库都在 `.e2e/` 下，需要两
+个环境变量），工作台和截图看 `docs/development/storybook.md`。
+
 ## Agent skills
 
 ### Issue 跟踪

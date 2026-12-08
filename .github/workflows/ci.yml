@@ -42,8 +42,13 @@ jobs:
       - name: Documents have their copies
         run: vp run check:docs
 
-      - name: Format, lint, types
+      - name: Format and lint
         run: vp check
+
+      # `vp check` runs the Oxlint type-aware rules, not the TypeScript compiler. This
+      # step compiles the packages that ship a `typecheck` script.
+      - name: Types
+        run: vp run -r typecheck
 
       - name: Unit tests
         run: vp test

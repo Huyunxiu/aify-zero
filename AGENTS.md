@@ -33,6 +33,10 @@ that fixes it. See `docs/development/environment.md`.
 What a person must prove in a browser, and the scene each proof needs:
 `docs/testing/subagent-acceptance.md` and `docs/testing/session-client-acceptance.md`.
 
+To run a browser: `docs/testing/e2e.md` for an end-to-end case (the browser and its
+libraries live under `.e2e/` and need two variables), `docs/development/storybook.md` for the
+workbench and a story screenshot.
+
 ## Agent skills
 
 ### Issue tracker
