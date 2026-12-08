@@ -23,6 +23,14 @@ _Avoid_：系统目录、配置目录、操作系统目录
 单个 Bot 的策略，用来指定它的会话可以启动哪些其他自定义 Bot 作为委派 Bot：`none`、`all` 或选定的 Bot id 列表。默认 `none`，永不包含自身；助理从子代理目录读取被允许的 Bot。
 _Avoid_：Bot 授权、跨 Bot 权限、子代理白名单
 
+**Bot 管理 (Bot Management)**：
+运维者读取和修改 Bot 的权限。内置的 `bots` 工具分组通过四个工具把它交给单个 Bot 的会话：
+`list-bots` 与 `get-bot` 读取，`create-bot` 与 `update-bot` 写入。该分组对默认 Bot 初始开启，
+对每个自定义 Bot 初始关闭，只有运维者能在 Bot 设置里打开。Bot 管理的变更在下一次运行生效，
+子代理永不持有该权限。可写字段是日常配置；环境变量、沙箱、私有 MCP 服务器、工作目录与头像
+仍留在设置页面。
+_Avoid_：Bot admin、Bot tools、Bot 配置工具
+
 **Bot 工作目录 (Bot Workspace)**：
 单个 Bot 跨会话使用的持久工作区，默认位于 Bot 主目录的 `workspace` 子目录；未挂项目时作为默认 `cwd`，挂项目时作为附加可读写根。
 _Avoid_：项目目录、会话目录、临时目录

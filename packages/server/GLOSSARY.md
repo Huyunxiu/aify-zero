@@ -27,6 +27,15 @@ The policy of one Bot that names which other custom Bots its sessions may start 
 Assistant reads the allowed Bots in its Subagent catalog.
 _Avoid_: Bot 授权、跨 Bot 权限、子代理白名单
 
+**Bot Management (Bot 管理)**:
+The Operator's authority to read and change Bots. The built-in `bots` tool group gives it to the
+sessions of one Bot through four tools: `list-bots` and `get-bot` read, `create-bot` and
+`update-bot` write. The group starts on for the Default Bot and off for every custom Bot, and only
+the Operator turns it on in the Bot settings. A Bot Management change applies on the next Run, and
+a Subagent never holds the authority. The writable fields are everyday configuration; the
+environment, sandbox, private MCP servers, workspace path, and avatar stay in the settings.
+_Avoid_: Bot admin, Bot tools, Bot 配置工具
+
 **Bot Workspace (Bot 工作目录)**:
 The persistent cross-session working directory of one Bot, located by default at
 `<botHome>/workspace`. It is the default `cwd` when no project is attached, and an extra read/write

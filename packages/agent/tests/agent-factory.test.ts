@@ -8,6 +8,7 @@ import { createSessionAgent } from "../src/agent-factory.js";
 import { AgentSession } from "../src/agent-session.js";
 import { resolvePolicy } from "../src/compaction/policy.js";
 import { Capabilities } from "../src/extensions/capabilities.js";
+import type { BotToolsPort } from "../src/extensions/capabilities.js";
 import { renderSections } from "../src/extensions/manager.js";
 import type { ExtensionAPI } from "../src/extensions/types.js";
 import { Extension } from "../src/extensions/types.js";
@@ -426,6 +427,61 @@ describe("approval policy", () => {
       decision: "deny",
       reason: "This session's approval policy refuses writes to disk.",
     });
+  });
+});
+
+/** A Bot management port that refuses everything: these cases only register tools. */
+const refusingBots = (): BotToolsPort => ({
+  list: () => Promise.reject(new Error("not used")),
+  get: () => Promise.reject(new Error("not used")),
+  create: () => Promise.reject(new Error("not used")),
+  update: () => Promise.reject(new Error("not used")),
+});
+
+describe("the Bot management tool group", () => {
+  test("registers the four tools and their guidance when the host supplies the port", async () => {
+    const agent = await makeAgent({
+      bots: refusingBots(),
+      enabledToolGroups: { bots: true },
+    });
+    const names = Object.keys(agent.tools);
+
+    expect(names).toStrictEqual(
+      expect.arrayContaining([
+        "list-bots",
+        "get-bot",
+        "create-bot",
+        "update-bot",
+      ])
+    );
+    expect(
+      agent.context.instructionsSections.some(
+        (section) => section.id === "bots-tools:guidance"
+      )
+    ).toBeTruthy();
+  });
+
+  test("registers nothing when the host supplies no port", async () => {
+    const agent = await makeAgent({ enabledToolGroups: { bots: true } });
+
+    expect(Object.hasOwn(agent.tools, "list-bots")).toBeFalsy();
+    expect(
+      agent.context.instructionsSections.some(
+        (section) => section.id === "bots-tools:guidance"
+      )
+    ).toBeFalsy();
+  });
+
+  test("a Subagent never gets the tools, even with the group on and a port", async () => {
+    const agent = await makeAgent({
+      role: "subagent",
+      bots: refusingBots(),
+      enabledToolGroups: { bots: true },
+    });
+
+    expect(Object.hasOwn(agent.tools, "list-bots")).toBeFalsy();
+    expect(Object.hasOwn(agent.tools, "update-bot")).toBeFalsy();
+    expect(agent.instructions).not.toContain("## Bot management");
   });
 });
 
