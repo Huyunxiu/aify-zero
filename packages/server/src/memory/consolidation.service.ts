@@ -31,7 +31,7 @@ import type { ConsolidationRepository } from "./consolidation.repository";
 import { getMemoryStore } from "./memory-store";
 
 /** The most sessions one manifest lists; a longer list is cut, not refused. */
-const MANIFEST_LIMIT = 200;
+export const MANIFEST_LIMIT = 200;
 
 export interface MemoryConsolidationDeps {
   readonly bots: BotRepository;
@@ -85,12 +85,12 @@ export function consolidationPrompt(input: {
     input.watermarkBefore === null
       ? "No pass has succeeded yet."
       : `The last successful pass read up to ${new Date(input.watermarkBefore).toISOString()}.`;
-  const lines = input.sessions
-    .slice(0, MANIFEST_LIMIT)
-    .map(
-      (session) =>
-        `- "${session.title}" | session ${session.id} | last activity ${session.updatedAt.toISOString()}`
-    );
+  // The caller passes the window it read, so the prompt and the watermark name
+  // the same sessions.
+  const lines = input.sessions.map(
+    (session) =>
+      `- "${session.title}" | session ${session.id} | last activity ${session.updatedAt.toISOString()}`
+  );
 
   return [
     `You are the Memory Consolidation pass for the Bot "${input.bot.name}".`,
@@ -158,7 +158,7 @@ export function createMemoryConsolidationService(
     id: string,
     outcome: MemoryConsolidationOutcome,
     input: {
-      cutoff: number;
+      watermarkAfter: number;
       changedFiles: string[];
     }
   ): Promise<void> => {
@@ -167,7 +167,7 @@ export function createMemoryConsolidationService(
     if (outcome.status === "done") {
       await deps.repo.finish(id, {
         status: "done",
-        watermarkAfter: input.cutoff,
+        watermarkAfter: input.watermarkAfter,
         changedFiles: input.changedFiles,
         summary: outcome.text.length === 0 ? null : outcome.text,
         usage,
@@ -213,13 +213,19 @@ export function createMemoryConsolidationService(
         cutoff: input.cutoff,
       });
 
+      // The manifest is the window: a longer backlog stays for the next pass, so
+      // the watermark must not pass the sessions the prompt never held.
+      const included = candidates.slice(0, MANIFEST_LIMIT);
+      const watermarkAfter =
+        included.at(-1)?.updatedAt.getTime() ?? input.cutoff;
+
       const outcome = await deps.runner.consolidateMemory({
         botId: bot.id,
         model,
         ...(effort === undefined ? {} : { effort }),
         prompt: consolidationPrompt({
           bot,
-          sessions: candidates.map((session) => ({
+          sessions: included.map((session) => ({
             id: session.id,
             title: session.title,
             updatedAt: session.updatedAt,
@@ -230,7 +236,7 @@ export function createMemoryConsolidationService(
       });
 
       await finish(run.id, outcome, {
-        cutoff: input.cutoff,
+        watermarkAfter,
         changedFiles: changedFiles(before, memory.snapshotHashes()),
       });
     } catch (error) {

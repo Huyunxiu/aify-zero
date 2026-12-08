@@ -30,6 +30,7 @@
   `backfillTranscriptIndex({ force: true })` 会丢掉它的行并从日志重建。强制调用是恢复用的维护入口，
   没有任何调度器调用它。
 - 该 Bot 有运行中或等待审批的会话时，整理拒绝启动；一个 Bot 同时最多一次整理。两个写入方不会同时修改记忆。
-- 整理在读取之前记录 `watermark_before`（最近一次 `done` 的整理）和 `cutoff`。只有以 `done` 结束时才写 `watermark_after = cutoff`。失败或取消记录为 `failed` 并保留旧水位，下次整理会重新读这些会话。
+- 整理在读取之前记录 `watermark_before`（最近一次 `done` 的整理）和 `cutoff`。只有以 `done` 结束时才写 `watermark_after`：取清单里最后一个会话的活动时间，超出 200 条清单的积压留给下一次，而不是被跳过；没有会话可读时推进到 `cutoff`。失败或取消记录为 `failed` 并保留旧水位，下次整理会重新读这些会话。
+- 记忆读取在 `MEMORY_READ_MAX_BYTES` 处停止，一行超长文本不能把整份笔记塞进工具结果。
 - 整理前后的文件哈希给出 `changed_files`。该行还保存摘要和 token 用量，操作者能看到整理做了什么、花了多少。
 - `trigger` 列今天接受 `auto`，但没人写入。v2 的定时 Dreaming 循环只增加一个调用方，不增加新的整理过程。

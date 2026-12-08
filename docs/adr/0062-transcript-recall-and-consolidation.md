@@ -58,7 +58,11 @@ session list.
 - A pass refuses to start while the Bot has a running or awaiting-approval session, and one Bot has
   at most one pass at a time. The two writers cannot edit the memory at the same time.
 - The pass records `watermark_before` (the newest `done` pass) and `cutoff` before it reads. It
-  writes `watermark_after = cutoff` only when it ends `done`. A failure or a cancellation records
+  writes `watermark_after` only when it ends `done`: the activity time of the last Session its
+  manifest held, so a backlog past the 200-session manifest is read by the next pass instead of
+  being skipped. A pass with nothing to read advances it to `cutoff`.
+- A memory read stops at `MEMORY_READ_MAX_BYTES`, so one long line cannot put a whole note into
+  a tool result. A failure or a cancellation records
   `failed` with the reason and keeps the old watermark, so the next pass reads those sessions again.
 - File hashes before and after the pass give `changed_files`. The row also keeps the summary and the
   token usage, so the Operator can see what the pass did and what it cost.

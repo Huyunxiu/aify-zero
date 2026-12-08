@@ -6,7 +6,10 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import type { ApiError } from "../src/errors";
 import { createConsolidationRepository } from "../src/memory/consolidation.repository";
-import { createMemoryConsolidationService } from "../src/memory/consolidation.service";
+import {
+  createMemoryConsolidationService,
+  MANIFEST_LIMIT,
+} from "../src/memory/consolidation.service";
 import { getMemoryStore } from "../src/memory/memory-store";
 import { createTestServer } from "./helpers";
 import type { TestServer } from "./helpers";
@@ -137,6 +140,52 @@ describe("Memory Consolidation", () => {
       expect(prompts[0]).toContain("New talk");
       expect(prompts[0]).not.toContain("Old talk");
       expect(prompts[0]).not.toContain("Edge talk");
+    });
+
+    test("leaves sessions beyond the manifest for the next pass", async () => {
+      const base = Date.now() - 1_000_000;
+      for (let index = 0; index < MANIFEST_LIMIT + 5; index += 1) {
+        await saveSessionAt(
+          `many-${index}`,
+          `Talk ${index}`,
+          base + index * 1000
+        );
+      }
+      const prompts: string[] = [];
+      const service = serviceWith({
+        consolidateMemory: (input) => {
+          prompts.push(input.prompt);
+          return Promise.resolve(outcome("done"));
+        },
+      });
+
+      await service.trigger(DEFAULT_BOT_ID);
+      const first = await waitFor(async () => {
+        const latest = await service.latest(DEFAULT_BOT_ID);
+        return latest?.status === "done" ? latest : undefined;
+      }, "the first pass never finished");
+
+      await service.trigger(DEFAULT_BOT_ID);
+      await waitFor(
+        () => Promise.resolve(prompts.length === 2 ? prompts[1] : undefined),
+        "the second pass never ran"
+      );
+
+      // The watermark stops at the last Session the manifest held, so the five
+      // that did not fit are read next time instead of being skipped forever.
+      expect({
+        firstWatermark: first.watermarkAfter,
+        firstHasLast: prompts[0]?.includes(`"Talk ${MANIFEST_LIMIT - 1}"`),
+        firstHasBeyond: prompts[0]?.includes(`"Talk ${MANIFEST_LIMIT}"`),
+        secondHasNext: prompts[1]?.includes(`"Talk ${MANIFEST_LIMIT}"`),
+        secondHasOld: prompts[1]?.includes('"Talk 0"'),
+      }).toStrictEqual({
+        firstWatermark: base + (MANIFEST_LIMIT - 1) * 1000,
+        firstHasLast: true,
+        firstHasBeyond: false,
+        secondHasNext: true,
+        secondHasOld: false,
+      });
     });
 
     test("a failed pass leaves the seeded watermark for the next pass", async () => {

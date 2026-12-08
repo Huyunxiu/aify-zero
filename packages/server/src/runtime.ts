@@ -246,11 +246,16 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     const run = (async () => {
       await botService.ensureDefaultBot();
 
-      const backfilled = await store.backfillTranscriptIndex();
-      if (backfilled > 0) {
-        logger.info(
-          `[startup] indexed ${backfilled} transcript session(s) for recall`
-        );
+      // The index is derived: a failed rebuild must not keep the server down.
+      try {
+        const backfilled = await store.backfillTranscriptIndex();
+        if (backfilled > 0) {
+          logger.info(
+            `[startup] indexed ${backfilled} transcript session(s) for recall`
+          );
+        }
+      } catch (error) {
+        logger.warn("[startup] the transcript index rebuild failed", error);
       }
 
       const startup = await sessionHost.start();

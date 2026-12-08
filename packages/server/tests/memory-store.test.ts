@@ -10,7 +10,10 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { MEMORY_NOTE_MAX_BYTES } from "@workspace/agent-client";
+import {
+  MEMORY_NOTE_MAX_BYTES,
+  MEMORY_READ_MAX_BYTES,
+} from "@workspace/agent-client";
 import { afterEach, describe, expect, test } from "vitest";
 
 import { MemoryStore } from "../src/memory/memory-store";
@@ -87,6 +90,29 @@ describe("the Memory Directory", () => {
 
       expect(store.readWhole("long.md").content).toBe(body);
       expect(store.read({ path: "long.md" }).truncated).toBeTruthy();
+    });
+
+    test("bounds one read by bytes, not only by lines", async () => {
+      const store = createStore();
+      await store.write({ path: "wide.md", content: "a".repeat(32 * 1024) });
+      await store.write({ path: "short.md", content: "short note" });
+
+      const wide = store.read({ path: "wide.md" });
+      const short = store.read({ path: "short.md" });
+
+      // One line can hold the whole note: the page must stop at the byte budget.
+      expect({
+        withinBudget:
+          Buffer.byteLength(wide.content, "utf-8") <= MEMORY_READ_MAX_BYTES,
+        truncated: wide.truncated,
+        totalBytes: wide.bytes,
+        shortTruncated: short.truncated,
+      }).toStrictEqual({
+        withinBudget: true,
+        truncated: true,
+        totalBytes: 32 * 1024,
+        shortTruncated: false,
+      });
     });
 
     test("refuses a note larger than the budget and keeps the old file", async () => {

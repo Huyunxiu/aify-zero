@@ -110,5 +110,8 @@ export const TRANSCRIPT_INDEX_TAIL_CHARS = 2000;
 /** The most search hits one query counts. A full count costs one lookup per hit. */
 export const TRANSCRIPT_SEARCH_TOTAL_CAP = 200;
 
+/** The most bytes one memory read returns, whatever the line count. */
+export const MEMORY_READ_MAX_BYTES = 8 * 1024;
+
 /** The largest Memory Note one write may produce. */
 export const MEMORY_NOTE_MAX_BYTES = 256 * 1024;

@@ -32,6 +32,7 @@ import {
   MEMORY_NOTE_MAX_BYTES,
   MEMORY_READ_DEFAULT_LIMIT,
   MEMORY_READ_MAX_LIMIT,
+  MEMORY_READ_MAX_BYTES,
 } from "@workspace/agent-client";
 import type {
   MemoryFileBody,
@@ -235,12 +236,29 @@ export class MemoryStore {
       Math.max(1, input.limit ?? MEMORY_READ_DEFAULT_LIMIT)
     );
     const start = Math.min(offset - 1, lines.length);
-    const page = lines.slice(start, start + limit);
+    // A line count alone does not bound a tool result: one line can hold the
+    // whole note. Stop at the byte budget and cut the line that crosses it.
+    const page: string[] = [];
+    let used = 0;
+    let cut = false;
+    for (const line of lines.slice(start, start + limit)) {
+      const size =
+        Buffer.byteLength(line, "utf-8") + (page.length === 0 ? 0 : 1);
+      if (used + size > MEMORY_READ_MAX_BYTES) {
+        if (page.length === 0) {
+          page.push(cutToBytes(line, MEMORY_READ_MAX_BYTES));
+        }
+        cut = true;
+        break;
+      }
+      page.push(line);
+      used += size;
+    }
 
     return {
       path,
       content: page.join("\n"),
-      truncated: start + page.length < lines.length,
+      truncated: cut || start + page.length < lines.length,
       totalLines: lines.length,
       bytes: Buffer.byteLength(body, "utf-8"),
     };
@@ -405,6 +423,23 @@ export class MemoryStore {
       lines: content.split("\n").length,
     };
   }
+}
+
+/** Cut one text to a byte budget without splitting a character. */
+function cutToBytes(text: string, limit: number): string {
+  let used = 0;
+  let kept = "";
+
+  for (const character of text) {
+    const size = Buffer.byteLength(character, "utf-8");
+    if (used + size > limit) {
+      break;
+    }
+    kept += character;
+    used += size;
+  }
+
+  return kept;
 }
 
 /** A short, stable hash of one text; it only compares two snapshots. */
