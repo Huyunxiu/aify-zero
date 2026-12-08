@@ -110,7 +110,7 @@ const graphemesOf = (text: string): string[] =>
  * The head keeps the topic and the tail keeps the latest context; the Session
  * Event Log still holds every word.
  */
-export function boundedRecallText(text: string): string {
+function boundedRecallText(text: string): string {
   const graphemes = graphemesOf(text);
   if (graphemes.length <= TRANSCRIPT_INDEX_MAX_CHARS) {
     return text;

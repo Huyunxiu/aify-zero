@@ -12,6 +12,7 @@ import {
   MEMORY_READ_DEFAULT_LIMIT,
   MEMORY_READ_MAX_LIMIT,
   TRANSCRIPT_READ_MAX_TURNS,
+  TRANSCRIPT_SEARCH_TOTAL_CAP,
 } from "@workspace/agent-client";
 import type {
   MemoryDeleteInput,
@@ -73,7 +74,7 @@ Use it to recover a detail that a Memory Note does not hold. It searches the mai
 
 Each hit names a session, a title, a time, a role, and a short excerpt. Read more with read-transcript.
 
-The total counts at most 200 hits; 200 means at least 200.
+The total counts at most ${TRANSCRIPT_SEARCH_TOTAL_CAP} hits; ${TRANSCRIPT_SEARCH_TOTAL_CAP} means at least that many.
 `;
 
 const READ_TRANSCRIPT_DESCRIPTION = `
