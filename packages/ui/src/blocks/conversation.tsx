@@ -78,6 +78,8 @@ export type ConversationConfiguration = {
   readonly missingModel?: ModelRef;
   /** Every Model the reader can pick. */
   readonly models: ModelOption[];
+  /** Opens the provider settings screen from the empty Model popup. */
+  readonly onAddProvider?: (() => void) | undefined;
   readonly onApprovalPolicyChange: (policy: ApprovalPolicy) => void;
   readonly onConfigureModel: () => void;
   readonly onModelChange: (model: ModelRef) => void;
@@ -787,6 +789,7 @@ export function Conversation({
                   model={model}
                   modelEffort={modelEffort}
                   models={configuration.models}
+                  onAddProvider={configuration.onAddProvider}
                   onApprovalPolicyChange={configuration.onApprovalPolicyChange}
                   onBusyModeChange={setBusyMode}
                   {...(model === undefined

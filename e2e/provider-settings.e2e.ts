@@ -16,6 +16,46 @@ import type { Stack } from "./harness";
 const ADDED = "Probe provider";
 const RENAMED = "Probe renamed";
 
+/**
+ * The empty model picker links here with `add`. The screen opens its create
+ * dialog on arrival, and closing the dialog drops the key: a reload must not
+ * open it again.
+ */
+test("A link with add opens the create dialog and closing drops the key", async ({
+  page,
+}) => {
+  let stack: Stack | undefined;
+  let failed = false;
+
+  try {
+    stack = await startStack();
+    await page.goto(stack.loginUrl);
+    await expect(page.getByText("New Session", { exact: true })).toBeVisible();
+
+    await page.goto(new URL("/settings/provider?add=1", stack.loginUrl).href);
+
+    const name = page.getByRole("textbox", { name: "Name", exact: true });
+    await expect(name).toBeVisible();
+
+    await page.keyboard.press("Escape");
+    await expect(name).toHaveCount(0);
+    await expect(page).toHaveURL(/\/settings\/provider$/u);
+
+    // The dialog is closed by state, not hidden behind a key that a reload
+    // would read again.
+    await page.reload();
+    await expect(name).toHaveCount(0);
+    await expect(page.getByText("Fake", { exact: true })).toBeVisible();
+  } catch (error) {
+    failed = true;
+    throw error;
+  } finally {
+    await stack?.stop({
+      keep: failed || process.env.E2E_KEEP_ARTIFACTS === "1",
+    });
+  }
+});
+
 test("A provider row opens the editor without leaving the route", async ({
   page,
 }) => {

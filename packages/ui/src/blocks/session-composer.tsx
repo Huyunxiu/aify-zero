@@ -96,6 +96,8 @@ export type SessionComposerProps = {
   modelEffort?: ModelEffort;
   /** Every Model the reader can pick. */
   models: ModelOption[];
+  /** Opens the provider settings screen from the empty Model popup. */
+  onAddProvider?: (() => void) | undefined;
   onApprovalPolicyChange: (policy: ApprovalPolicy) => void;
   /** Picks what Enter means while a turn runs. */
   onBusyModeChange: (mode: SubmitMode) => void;
@@ -193,6 +195,7 @@ export function SessionComposer({
   model,
   modelEffort,
   models,
+  onAddProvider,
   onApprovalPolicyChange,
   onBusyModeChange,
   onCompact,
@@ -303,6 +306,7 @@ export function SessionComposer({
                       models={models}
                       model={model}
                       modelEffort={modelEffort}
+                      onAddProvider={onAddProvider}
                       onModelChange={onModelChange}
                       onModelEffortChange={onModelEffortChange}
                     />
