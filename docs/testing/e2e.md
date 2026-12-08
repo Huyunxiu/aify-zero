@@ -59,6 +59,48 @@ Both directories live under `.e2e/`, so neither enters the repository.
 
 A warm run takes about 15 seconds. Most of that time is the Vite cold start.
 
+### Chinese text needs a font
+
+macOS and Windows bring a Chinese font and a colour emoji font. Linux may bring neither: a
+small image often has DejaVu only, and DejaVu has no Chinese glyphs. There, each Chinese
+character draws as one empty box, so a screenshot of the Chinese interface proves nothing.
+
+On Linux without root, put the font in the user font directory. Fontconfig reads
+`~/.local/share/fonts` by default. `apt-get` and `dpkg-deb` are Debian tools; another
+distribution uses its own package manager:
+
+```bash
+apt-get download fonts-noto-cjk fonts-noto-color-emoji
+dpkg-deb -x fonts-noto-cjk_*.deb /tmp/cjk
+cp /tmp/cjk/usr/share/fonts/opentype/noto/*.ttc ~/.local/share/fonts/noto-cjk/
+dpkg-deb -x fonts-noto-color-emoji_*.deb /tmp/emoji
+cp /tmp/emoji/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf ~/.local/share/fonts/noto-emoji/
+```
+
+A browser reads this directory at start, so the image needs no `fc-cache`.
+
+The interface asks for `"Geist Variable", sans-serif`. Geist comes from the workspace as a
+webfont and draws the Latin text and the spaces. A Chinese character and an emoji fall to
+`sans-serif`, and fontconfig picks the font that it installed.
+
+Linux puts DejaVu before the colour emoji font, and DejaVu holds a few emoji glyphs in one
+colour. A user rule binds the colour font to `sans-serif` first:
+
+```xml
+<!-- ~/.config/fontconfig/conf.d/70-noto-color-emoji.conf -->
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<fontconfig>
+  <alias binding="same">
+    <family>sans-serif</family>
+    <prefer><family>Noto Color Emoji</family></prefer>
+  </alias>
+</fontconfig>
+```
+
+There, a page that loads no webfont takes its space from the emoji face, which is wider. The
+interface loads Geist, so its text does not change.
+
 ### Run one case
 
 A positional argument filters by **file path**. A name (`outbox`) reports no error, but the
