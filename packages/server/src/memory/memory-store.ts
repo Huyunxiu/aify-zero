@@ -39,6 +39,7 @@ import type {
 } from "@workspace/agent-client";
 
 import { serialQueueOf } from "./serial-queue";
+import type { SerialQueue } from "./serial-queue";
 
 /** The requested memory file does not exist. */
 export class MemoryFileNotFoundError extends Error {
@@ -101,12 +102,12 @@ function nearestExistingAncestor(target: string, root: string): string {
  * queue, so a second instance would open a second queue.
  */
 export class MemoryStore {
-  readonly #botId: string;
   readonly #root: string;
   readonly #realRoot: string;
+  readonly #queue: SerialQueue;
 
-  constructor(input: { botId: string; dir: string }) {
-    this.#botId = input.botId;
+  constructor(input: { botId: string; dir: string; queue?: SerialQueue }) {
+    this.#queue = input.queue ?? serialQueueOf(input.botId);
     this.#root = resolve(input.dir);
     // A store is cheap to build: the Bot directory setup creates the Memory
     // Directory, and a read of a directory that does not exist yet is empty.
@@ -297,7 +298,7 @@ export class MemoryStore {
     path: string;
     content: string;
   }): Promise<MemoryWriteResult> {
-    return await serialQueueOf(this.#botId).run(() =>
+    return await this.#queue.run(() =>
       this.#write(input.path, input.content, true)
     );
   }
@@ -308,7 +309,7 @@ export class MemoryStore {
     oldText: string;
     newText: string;
   }): Promise<{ replacements: number; bytes: number }> {
-    return await serialQueueOf(this.#botId).run(() => {
+    return await this.#queue.run(() => {
       const { absolute, path } = this.resolveFile(input.path);
       if (!existsSync(absolute)) {
         throw new MemoryFileNotFoundError(path);
@@ -334,7 +335,7 @@ export class MemoryStore {
 
   /** Remove one file. */
   async remove(input: { path: string }): Promise<{ removed: boolean }> {
-    return await serialQueueOf(this.#botId).run(() => {
+    return await this.#queue.run(() => {
       const { absolute } = this.resolveFile(input.path);
       if (!existsSync(absolute)) {
         return { removed: false };

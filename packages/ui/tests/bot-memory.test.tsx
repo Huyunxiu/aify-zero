@@ -78,7 +78,11 @@ const button = (html: string, label: string): string => {
     "u"
   ).exec(html);
 
-  return match?.[1] ?? "";
+  if (match?.[1] === undefined) {
+    throw new Error(`No button labelled "${label}" in the panel.`);
+  }
+
+  return match[1];
 };
 
 /** Whether an attribute string carries the `disabled` attribute itself. */
@@ -123,7 +127,7 @@ describe("the Bot Memory panel", () => {
   test("shows a spinner instead of the editor while the file loads", () => {
     const html = render({ loadingFile: true });
 
-    expect(html).toContain("animate-spin");
+    expect(html).toContain('aria-busy="true"');
     expect(html).not.toContain("Use tabs.");
   });
 });

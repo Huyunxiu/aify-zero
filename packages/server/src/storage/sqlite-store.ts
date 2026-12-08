@@ -136,11 +136,12 @@ export class SQLiteStore
         continue;
       }
       const turns: TurnRecord[] = await this.rebuildTurns(session.id);
-      if (turns.length === 0) {
-        continue;
-      }
+      // A forced rebuild clears stale rows even when the log holds no turn.
       if (hasRows) {
         await this.#transcripts.removeSession(session.id);
+      }
+      if (turns.length === 0) {
+        continue;
       }
       await this.#transcripts.indexSessionTurns(session.id, turns);
       indexed += 1;

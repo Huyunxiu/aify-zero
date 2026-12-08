@@ -39,6 +39,9 @@ session list.
   session, so a fork does not report the same words twice.
 - Startup backfills a main session that holds no index row by rebuilding its turns from the event
   log. A session that already has rows is left alone, so a restart is cheap.
+- A pass that stopped halfway leaves a session with some rows. The normal startup path skips that
+  session; `backfillTranscriptIndex({ force: true })` drops its rows and rebuilds them from the
+  log. The forced call is the maintenance seam for a recovery, and nothing schedules it.
 - A pass refuses to start while the Bot has a running or awaiting-approval session, and one Bot has
   at most one pass at a time. The two writers cannot edit the memory at the same time.
 - The pass records `watermark_before` (the newest `done` pass) and `cutoff` before it reads. It

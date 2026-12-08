@@ -26,6 +26,7 @@ import {
   SettingItemTitle,
   SettingSeparator,
 } from "../settings/setting-frame";
+import { createMemoryActions } from "./bot-memory-actions";
 import { useBotSettings } from "./bot-settings-context";
 
 /** Everything the Memory panel draws, and what each control asks for. */
@@ -192,7 +193,7 @@ export const BotMemoryView = ({
 
           <SettingGroup>
             <SettingItem variant="muted">
-              <SettingItemContent>
+              <SettingItemContent aria-busy={loadingFile}>
                 {loadingFile ? (
                   <Spinner />
                 ) : (
@@ -317,6 +318,10 @@ export function BotMemorySection() {
   const [draft, setDraft] = React.useState("");
   const [dirty, setDirty] = React.useState(false);
   const [newPath, setNewPath] = React.useState("");
+  const actions = React.useMemo(
+    () => createMemoryActions(bot.id, client.bot),
+    [bot.id]
+  );
 
   const stateQuery = useQuery({
     queryKey: ["bot-memory", bot.id],
@@ -365,12 +370,7 @@ export function BotMemorySection() {
   };
 
   const saveMutation = useMutation({
-    mutationFn: async () =>
-      await client.bot.writeMemoryFile({
-        botId: bot.id,
-        path: activePath ?? "",
-        content: draft,
-      }),
+    mutationFn: async () => await actions.save(activePath ?? "", draft),
     onSuccess: async () => {
       setDirty(false);
       await refresh();
@@ -379,8 +379,7 @@ export function BotMemorySection() {
   });
 
   const createMutation = useMutation({
-    mutationFn: async (path: string) =>
-      await client.bot.writeMemoryFile({ botId: bot.id, path, content: "" }),
+    mutationFn: async (path: string) => await actions.create(path),
     onSuccess: async (created) => {
       setNewPath("");
       setSelectedPath(created.path);
@@ -390,8 +389,7 @@ export function BotMemorySection() {
   });
 
   const deleteMutation = useMutation({
-    mutationFn: async (path: string) =>
-      await client.bot.deleteMemoryFile({ botId: bot.id, path }),
+    mutationFn: async (path: string) => await actions.remove(path),
     onSuccess: async () => {
       setSelectedPath(null);
       setDirty(false);

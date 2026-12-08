@@ -13,6 +13,7 @@ import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 
 import { MemoryStore } from "../src/memory/memory-store";
+import { SerialQueue } from "../src/memory/serial-queue";
 
 let directory: string | undefined;
 
@@ -116,16 +117,28 @@ describe("the Memory Directory", () => {
       expect(store.list()[0]?.kind).toBe("index");
     });
 
-    test("serializes concurrent writes of one Bot", async () => {
-      const store = createStore();
+    test("sends every write through the Bot's queue", async () => {
+      directory = mkdtempSync(path.join(tmpdir(), "aify-memory-store-"));
+      const memoryDir = path.join(directory, "memory");
+      mkdirSync(memoryDir, { recursive: true });
 
-      await Promise.all(
-        Array.from({ length: 20 }, (_, index) =>
-          store.write({ path: "counter.md", content: `value ${index}` })
-        )
-      );
+      class SpyQueue extends SerialQueue {
+        calls = 0;
 
-      expect(store.read({ path: "counter.md" }).content).toBe("value 19");
+        override run<T>(task: () => T | Promise<T>): Promise<T> {
+          this.calls += 1;
+          return super.run(task);
+        }
+      }
+
+      const queue = new SpyQueue();
+      const store = new MemoryStore({ botId: "bot-1", dir: memoryDir, queue });
+
+      await store.write({ path: "note.md", content: "a" });
+      await store.edit({ path: "note.md", oldText: "a", newText: "b" });
+      await store.remove({ path: "note.md" });
+
+      expect(queue.calls).toBe(3);
     });
   });
 

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import type { AgentToolSet, AgentTurn } from "@workspace/agent-client";
+import { TRANSCRIPT_TURN_MAX_CHARS } from "@workspace/agent-client";
 import { closeDb, createDb, migrateDb } from "@workspace/db";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
@@ -272,7 +273,7 @@ describe("transcript recall", () => {
         limit: 1,
       });
 
-      expect(page?.turns[0]?.text).toHaveLength(2000);
+      expect(page?.turns[0]?.text).toHaveLength(TRANSCRIPT_TURN_MAX_CHARS);
     });
 
     test("falls back to a substring scan for a short word", async () => {

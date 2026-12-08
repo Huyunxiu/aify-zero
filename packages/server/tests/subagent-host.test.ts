@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -196,7 +196,7 @@ async function resolveFor(input: {
     parentApprovalPolicy: input.parent.defaultApprovalPolicy ?? "edit",
   });
 
-  return { acquired, resolution };
+  return { acquired, resolution, tempDir };
 }
 
 describe("the Delegated Bot host", () => {
@@ -220,7 +220,20 @@ describe("the Delegated Bot host", () => {
   });
 
   test("reads its own Bot's memory and gets no write tool", async () => {
-    const { resolution } = await resolveFor({ parent: {}, target: {} });
+    const { resolution, tempDir } = await resolveFor({
+      parent: {},
+      target: {},
+    });
+    // The target Bot's Memory Index must reach the child; the parent's must not.
+    for (const [botId, marker] of [
+      ["target-bot", "target memory fact"],
+      ["parent-bot", "parent memory fact"],
+    ] as const) {
+      const dir = path.join(tempDir, "memory", botId);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(path.join(dir, "MEMORY.md"), `# Memory\n- ${marker}`);
+    }
+
     const sessionDir = path.join(tmpdir(), "aify-delegated-child-1");
     const agent = await createSessionAgent({
       ...resolution.host,
@@ -237,10 +250,23 @@ describe("the Delegated Bot host", () => {
       approvalPolicy: resolution.approvalPolicy,
     });
 
-    expect(agent.tools["memory-read"]).toBeDefined();
-    expect(agent.tools["search-transcripts"]).toBeDefined();
-    expect(agent.tools["memory-write"]).toBeUndefined();
-    expect(agent.tools["memory-edit"]).toBeUndefined();
+    expect({
+      read: agent.tools["memory-read"] !== undefined,
+      search: agent.tools["search-transcripts"] !== undefined,
+      write: agent.tools["memory-write"],
+      edit: agent.tools["memory-edit"],
+      delete: agent.tools["memory-delete"],
+      targetFact: agent.instructions?.includes("target memory fact"),
+      parentFact: agent.instructions?.includes("parent memory fact"),
+    }).toStrictEqual({
+      read: true,
+      search: true,
+      write: undefined,
+      edit: undefined,
+      delete: undefined,
+      targetFact: true,
+      parentFact: false,
+    });
   });
 
   test("cannot loosen a read-only parent", async () => {

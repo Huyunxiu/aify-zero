@@ -12,6 +12,7 @@
  * @module
  */
 
+import { TRANSCRIPT_TURN_MAX_CHARS } from "@workspace/agent-client";
 import type { AgentToolSet, AgentTurn } from "@workspace/agent-client";
 import type { TurnRecord } from "@workspace/agent/store";
 import type { Database } from "@workspace/db";
@@ -364,7 +365,7 @@ export class TranscriptIndex {
     const rows = await this.#db.$client.execute({
       // One turn keeps a bounded excerpt: a page of long turns must not flood
       // the context window of the model that asked for it.
-      sql: `select turn_id, role, settled_at, substr(content, 1, 2000) as content
+      sql: `select turn_id, role, settled_at, substr(content, 1, ${TRANSCRIPT_TURN_MAX_CHARS}) as content
         from transcript_fts
         where session_id = ?
         order by settled_at asc, turn_id asc

@@ -116,7 +116,9 @@ describe("Memory Consolidation", () => {
       const watermark = Date.now() - 60_000;
       await seedDonePass(watermark);
       await saveSessionAt("old-session", "Old talk", watermark - 10_000);
-      await saveSessionAt("new-session", "New talk", Date.now());
+      // Exactly at the watermark: an earlier pass already read it.
+      await saveSessionAt("edge-session", "Edge talk", watermark);
+      await saveSessionAt("new-session", "New talk", watermark + 1);
       const prompts: string[] = [];
       const service = serviceWith({
         consolidateMemory: (input) => {
@@ -134,6 +136,7 @@ describe("Memory Consolidation", () => {
       expect(start.watermarkBefore).toBe(watermark);
       expect(prompts[0]).toContain("New talk");
       expect(prompts[0]).not.toContain("Old talk");
+      expect(prompts[0]).not.toContain("Edge talk");
     });
 
     test("a failed pass leaves the seeded watermark for the next pass", async () => {
@@ -150,7 +153,7 @@ describe("Memory Consolidation", () => {
       });
 
       const first = await service.trigger(DEFAULT_BOT_ID);
-      await waitFor(async () => {
+      const failed = await waitFor(async () => {
         const latest = await service.latest(DEFAULT_BOT_ID);
         return latest?.status === "failed" ? latest : undefined;
       }, "the pass never failed");
@@ -162,6 +165,7 @@ describe("Memory Consolidation", () => {
       }, "the second pass never finished");
 
       expect(first.watermarkBefore).toBe(watermark);
+      expect(failed.watermarkAfter).toBeNull();
       expect(second.watermarkBefore).toBe(watermark);
     });
 

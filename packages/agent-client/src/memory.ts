@@ -97,3 +97,6 @@ export type MemoryWriteResult = {
 
 /** The largest transcript page one read may request. */
 export const TRANSCRIPT_READ_MAX_TURNS = 20;
+
+/** The most characters one Turn contributes to a transcript read. */
+export const TRANSCRIPT_TURN_MAX_CHARS = 2000;
