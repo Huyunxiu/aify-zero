@@ -39,7 +39,7 @@ import type { SteeringSignal } from "../inbox/steering";
 import type { JobRegistry } from "../jobs/registry";
 import { AgentRunnerError } from "../runtime/errors";
 import type { RunHandle, SessionEventRegistry } from "../session-events";
-import type { AgentStore } from "../storage";
+import type { AgentStore, TurnBranchRead } from "../storage";
 import type { SessionEndStatus, SessionRecord } from "../storage/types";
 import type { AgentToolSet } from "../types";
 import {
@@ -124,8 +124,9 @@ const DEFAULT_TIMEOUT_MS = 60 * 60 * 1000;
  * How many of a child's newest Turns a snapshot reads.
  *
  * The open calls live in the head assistant Turn, and a stop rewrites that Turn
- * in place, so the window only has to survive a marker written after it. Four
- * keeps a read of a ten-Turn child and a read of a thousand-Turn child the same.
+ * in place, so the window only has to survive a Turn written after it. The store
+ * bounds the read to these Turns, so a child that has run for days costs what a
+ * child that just started costs.
  */
 const HEAD_TURN_WINDOW = 4;
 
@@ -1207,24 +1208,14 @@ export class SubagentSupervisor {
     return row;
   }
 
-  /** The whole branch of a child: what a run reads to build its own history. */
-  async #baseTurns(childSessionId: string) {
-    return await this.#turns(childSessionId);
-  }
-
   /**
-   * The newest Turns of a child, enough to hold the one that waits on a person.
+   * A child's Turns: the whole branch for a run, or the newest few.
    *
-   * A child writes nothing else while it waits, and one more row covers a marker
-   * written after the head. The bound belongs to the read, not to the reader:
-   * the step chains are the heavy part, so asking for four Turns keeps a parked
-   * child's snapshot the same size after a thousand Turns.
+   * `tailTurns` is what a snapshot asks for. The store reads the newest rows of
+   * each segment and their step chains only, so the read is the same size after
+   * a thousand Turns as after five.
    */
-  async #headTurns(childSessionId: string) {
-    return await this.#turns(childSessionId, { tailTurns: HEAD_TURN_WINDOW });
-  }
-
-  async #turns(childSessionId: string, options?: { tailTurns?: number }) {
+  async #baseTurns(childSessionId: string, options?: TurnBranchRead) {
     const row = await this.#store.getSessionById(childSessionId);
 
     return AgentSession.toAgentTurns(
@@ -1233,6 +1224,20 @@ export class SubagentSupervisor {
         ...options,
       })
     );
+  }
+
+  /**
+   * The newest Turns of a child, enough to hold the one that waits on a person.
+   *
+   * The open calls live in the head assistant Turn. A stop and an answer rewrite
+   * that Turn in place, so the window only has to survive a Turn written after
+   * it; four covers that and keeps the snapshot the same size for a child that
+   * has run for days.
+   */
+  async #headTurns(childSessionId: string) {
+    return await this.#baseTurns(childSessionId, {
+      tailTurns: HEAD_TURN_WINDOW,
+    });
   }
 
   #hold(

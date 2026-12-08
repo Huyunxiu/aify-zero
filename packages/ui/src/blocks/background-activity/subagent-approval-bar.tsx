@@ -70,7 +70,7 @@ export function SubagentApprovalBar() {
         aria-label={t("backgroundActivity.approval.title")}
         // A Step can hold many calls at once, and this strip sits above the
         // Composer: it scrolls instead of pushing the Composer off the page.
-        className="flex max-h-48 min-w-0 flex-1 flex-col gap-2 overflow-y-auto"
+        className="flex max-h-56 min-w-0 flex-1 flex-col gap-2 overflow-y-auto"
       >
         {waiting.map(({ item, approval }) => (
           <SubagentApprovalRow
@@ -183,18 +183,19 @@ function SubagentApprovalRow({
           {t("backgroundActivity.approval.input")}
         </CollapsibleTrigger>
         <CollapsibleContent>
-          <pre className="mt-1 max-h-60 overflow-auto rounded-md bg-muted px-2 py-1.5 font-mono text-xs">
+          <pre className="mt-1 max-h-32 overflow-auto rounded-md bg-muted px-2 py-1.5 font-mono text-xs">
             {approval.inputText}
           </pre>
+          {approval.inputTruncated === true ? (
+            // The cut is not silent: a reader must know the Tool got more than
+            // the bar shows before deciding. It sits with the payload, so a
+            // closed control says nothing it does not draw.
+            <p className="mt-1 ps-5 text-muted-foreground text-xs">
+              {t("backgroundActivity.approval.truncated")}
+            </p>
+          ) : null}
         </CollapsibleContent>
       </Collapsible>
-      {approval.inputTruncated === true ? (
-        // The cut is not silent: a reader must know the Tool got more than the
-        // bar shows before deciding.
-        <p className="ps-5 text-muted-foreground text-xs">
-          {t("backgroundActivity.approval.truncated")}
-        </p>
-      ) : null}
     </li>
   );
 }

@@ -95,7 +95,11 @@ function formatApprovalInput(input: unknown): {
     return { text, truncated: false };
   }
 
-  return { text: `${text.slice(0, APPROVAL_INPUT_LIMIT)}…`, truncated: true };
+  // Cut on a code point: half of a surrogate pair draws a broken glyph.
+  const cut = text.slice(0, APPROVAL_INPUT_LIMIT);
+  const head = /[\uD800-\uDBFF]$/u.test(cut) ? cut.slice(0, -1) : cut;
+
+  return { text: `${head}…`, truncated: true };
 }
 
 function stringifyInput(input: unknown): string {

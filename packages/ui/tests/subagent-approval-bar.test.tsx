@@ -105,22 +105,6 @@ describe("the Subagent approval bar", () => {
     expect(markup).not.toContain("record-1");
   });
 
-  test("says when the input it draws is only the front of a longer one", () => {
-    const markup = dockOf([
-      waitingSubagent({
-        pendingApprovals: [pendingApproval({ inputTruncated: true })],
-      }),
-    ]);
-
-    expect(markup).toContain("Long input, cut for reading.");
-  });
-
-  test("says nothing about a cut when the whole input fits", () => {
-    expect(dockOf([waitingSubagent()])).not.toContain(
-      "Long input, cut for reading."
-    );
-  });
-
   test("locks both decisions while a request is in flight", () => {
     const markup = renderToStaticMarkup(
       <BackgroundActivityProvider

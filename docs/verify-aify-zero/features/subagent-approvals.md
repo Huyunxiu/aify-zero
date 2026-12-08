@@ -13,8 +13,8 @@ lets the child run continue.
   one draws the arguments that the `Tool` will receive. An input longer than 2,000 characters
   arrives cut, with a line that says so: one large argument must not travel whole in every
   activity event.
-- The strip scrolls after about four rows. A Step can hold many calls at once, and the Composer
-  must stay on the page.
+- The strip scrolls once a few calls are open at the same time. A Step can hold many of them,
+  and the Composer must stay on the page.
 - One answer clears both surfaces: the bar and the `Subagent View` read the same decision, and
   neither needs a reload.
 - The `Background Dock` chip carries the wait in its accessible name
@@ -85,11 +85,15 @@ the child waits, the note and the parent answer after the answer, and a reload t
 Then read the child transcript through `session/listSessionTurns`: `"state":"output-available"`
 with `"output":"destroyed record-1"` proves that the `Tool` ran.
 
-The same path as a headless case:
+The same path as a headless cases:
 
 ```bash
 vp exec playwright test --config e2e/playwright.config.ts e2e/subagent-approval.e2e.ts
 ```
+
+It runs the flow twice, answers from each surface, and covers a Tool input longer than the
+cut: the bar draws the front of that input and says that it cut it, and the tail never reaches
+the page.
 
 `drive.ts` maps no entry for this surface, so the headless case is the automated pass; use the
 path above for a manual one.

@@ -24,6 +24,7 @@ import type {
   StepWrite,
   StreamActivityOption,
   TranscriptPage,
+  TurnBranchRead,
   TurnRecord,
   TurnStepPage,
   TurnSummaryEntry,
@@ -43,6 +44,7 @@ export type {
   StreamActivityOption,
   TranscriptPage,
   TranscriptTurnItem,
+  TurnBranchRead,
   TurnRecord,
   TurnRow,
   TurnStatus,
@@ -175,29 +177,10 @@ export interface AgentStore {
    */
   listSessionSubtreeIds(sessionId: string): Promise<string[]>;
 
-  /**
-   * The whole branch: turn rows plus the step chain that the record holds.
-   *
-   * `activeStreamId` is the run a reader is watching. With it, the steps of that
-   * run are hidden on a streaming turn: the client rebuilds them from the
-   * stream's replay, and returning them too would draw the same text twice. The
-   * steps of an earlier run stay.
-   *
-   * `fromTurnId` bounds the read to that turn and later. A model-history read
-   * passes the turn the last compaction kept, so a long session does not read
-   * its whole past for one step.
-   *
-   * `tailTurns` keeps the newest turns of that range, 1 or more. A reader that
-   * asks about the head of the record — the open Tool calls of a parked child —
-   * passes it, so the read stays the same size when the child has run for days.
-   */
+  /** The branch: turn rows plus the step chain that the record holds. */
   getBranchTurns(
     sessionId: string,
-    options?: {
-      activeStreamId?: string;
-      fromTurnId?: string;
-      tailTurns?: number;
-    }
+    options?: TurnBranchRead
   ): Promise<TurnRecord[]>;
 
   /**

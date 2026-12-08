@@ -92,8 +92,9 @@ _Avoid_: Subagent page, subagent pane, mini transcript
 
 **Subagent Approval Bar**:
 The strip above the `Background Dock`. It lists the held Tool calls of every subagent of
-this session: which subagent asked, the real Tool, its input, and the Approve and Deny
-actions. It is drawn only while a decision is open.
+this session: which subagent asked, the real Tool, its input as text, and the Approve and Deny
+actions. A Tool input longer than the limit arrives cut, and the bar says that it cut it. It is
+drawn only while a decision is open.
 _Avoid_: Approval dock, pending banner, review strip
 
 **Activity View**:

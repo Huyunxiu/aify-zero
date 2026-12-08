@@ -233,6 +233,32 @@ describe(SQLiteStore, () => {
       expect(part?.type === "text" ? part.text : undefined).toBe("tail-3");
     });
 
+    test("still reads the chain when the head is not the newest row", async () => {
+      await seedTurns("session-tail-3");
+      // A row written after the head, outside its chain. Reading only the newest
+      // row would walk nothing and report an empty history.
+      await store.saveTurn(
+        {
+          id: "tail-orphan",
+          sessionId: "session-tail-3",
+          type: "assistant",
+          metadata: {},
+          parentId: null,
+          content: assistantTurn("tail-orphan", [
+            assistantStep("tail-orphan-step"),
+          ]),
+          createdAt: new Date(9),
+        },
+        { head: false }
+      );
+
+      const turns = await store.getBranchTurns("session-tail-3", {
+        tailTurns: 1,
+      });
+
+      expect(turns.map((turn) => turn.id)).toStrictEqual(["tail-3"]);
+    });
+
     test("keeps the newest turns in order when the reader asks for more than one", async () => {
       const ids = await seedTurns("session-tail-2");
 

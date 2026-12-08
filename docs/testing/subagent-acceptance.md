@@ -121,6 +121,12 @@ Right, in this order:
 - The child's row says `Awaiting review`. No `Subagent finished` block appears.
 - The card's `Input` control opens the Tool input as formatted JSON. The body is closed
   before you click it.
+- An input that holds more than the limit arrives cut: the card shows the front of it, a
+  sentence says that it was cut, and the rest never appears. A Tool whose argument carries a
+  large body is the one to try.
+- Open a child that waits on several calls at once: the card scrolls, and the Composer stays
+  on the page. `subagent-approval.e2e.ts` proves the cut; the scroll is a manual check,
+  because a layout that overflows says nothing in a headless case.
 
 ### 6. The panel and the conversation agree
 

@@ -13,7 +13,7 @@
   `Deny`。
 - `Tool` 的入参藏在 `Input` 后面。控件收着就不画内容；打开才画 `Tool` 会收到的参数。超过
   2,000 个字符的入参会以截断形式到达，并写明被截断：一条大入参不该随每个活动事件整份搬运。
-- 一行大约四行之后就开始滚动。一个 step 可以同时停着很多调用，而输入框必须留在页面上。
+- 同时停着几个调用之后，这一条就滚动。一个 step 可以停着很多调用，而输入框必须留在页面上。
 - 一次答复清掉两处：审批条和子会话视图读的是同一个决定，两边都不用刷新。
 - 停靠栏胶囊把「在等」写进它的无障碍名（`1 subagent, waiting for approval`）。看得见的
   文字只有数量，旁边一个三角标记在等。
@@ -83,6 +83,9 @@ curl -sS "$API/api/rpc/bot/update" -H "authorization: Bearer $TOKEN" \
 ```bash
 vp exec playwright test --config e2e/playwright.config.ts e2e/subagent-approval.e2e.ts
 ```
+
+它把流程跑两遍、两个入口各答一次，还覆盖了超过截断长度的入参：条只画入参的开头，并写明
+被截断，后面的内容不会到页面上。
 
 `drive.ts` 没有映射这个表面，所以自动化就是上面那条用例；手工验收走上面的路。
 

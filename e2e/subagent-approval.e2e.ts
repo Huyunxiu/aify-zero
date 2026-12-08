@@ -286,3 +286,62 @@ test("Subagent approval: the bar answers what the Subagent View shows", async ({
     });
   }
 });
+
+/**
+ * A Tool input too long to read whole.
+ *
+ * The bar takes the input as text, cut at a fixed limit. This case proves the
+ * cut in the browser: the reader opens `Input`, sees the front of the arguments
+ * and a sentence that says there is more, and the tail never reaches the page.
+ * A bar that carried the input whole would pass every other case here.
+ */
+test("Subagent approval: a long Tool input arrives cut, and says so", async ({
+  page,
+}) => {
+  let stack: Stack | undefined;
+  let failed = false;
+
+  try {
+    stack = await startStack({ scenario: "subagent-approval-long-input" });
+    await addDefaultBotMcpServer({
+      apiUrl: stack.apiUrl,
+      token: stack.token,
+      server: {
+        id: "guard-mcp",
+        name: "guard",
+        command: process.execPath,
+        args: [MCP_FIXTURE],
+      },
+    });
+    await openSession(page, stack);
+    await send(page, MESSAGE);
+
+    const bar = page.getByRole("list", { name: "Subagent approvals" });
+    await expect(bar).toBeVisible();
+
+    // Closed, the control draws no payload and no sentence about one.
+    await expect(bar).not.toContainText("Long input, cut for reading.");
+    await bar.getByRole("button", { name: "Input" }).click();
+
+    await expect(bar).toContainText("Long input, cut for reading.");
+    await expect(bar).toContainText("record-1");
+    // The last 18 characters of the argument are past the limit: the bar must
+    // not carry them, or the event did too.
+    await expect(bar).not.toContainText("END-OF-LONG-INPUT");
+    await expect(bar).toContainText("…");
+
+    // The decision still works from the cut view.
+    await bar.getByRole("button", { name: "Approve" }).click();
+    await expect(
+      page.getByRole("note", { name: "Subagent finished" })
+    ).toBeVisible();
+    await expect(bar).toHaveCount(0);
+  } catch (error) {
+    failed = true;
+    throw error;
+  } finally {
+    await stack?.stop({
+      keep: failed || process.env.E2E_KEEP_ARTIFACTS === "1",
+    });
+  }
+});

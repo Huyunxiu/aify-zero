@@ -260,16 +260,15 @@ class FakeStore {
       sessionId,
     });
 
-    const branch = this.turns.get(sessionId) ?? [];
-    const read =
-      options?.tailTurns === undefined
-        ? branch
-        : branch.slice(-Math.max(1, options.tailTurns));
-
+    // The bound itself is proved against the real store; a copy of it here would
+    // only test this fake. This store records what was asked and returns the
+    // rows, so a caller that reads a stale window still sees what it asked for.
     // A copy, the way a real read returns rows: a caller that changes a turn in
     // memory must write it back, or the store keeps the row it read.
     return Promise.resolve(
-      read.map((turn) => turnRecord(sessionId, structuredClone(turn)))
+      (this.turns.get(sessionId) ?? []).map((turn) =>
+        turnRecord(sessionId, structuredClone(turn))
+      )
     );
   }
 
