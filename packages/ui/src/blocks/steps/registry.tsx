@@ -48,16 +48,19 @@ export const stepViews: StepViews = {
   "dynamic-tool": FallbackToolStep,
   "tool-bash": ShellToolStep,
   "tool-call-tool": FallbackToolStep,
+  "tool-create-bot": FallbackToolStep,
   "tool-list-agents": FallbackToolStep,
   "tool-send-message": FallbackToolStep,
   "tool-stop-agent": FallbackToolStep,
   "tool-delete-file": DeleteFileStep,
   "tool-edit-file": EditFileStep,
+  "tool-get-bot": FallbackToolStep,
   "tool-glob": GlobStep,
   "tool-grep": GrepStep,
   "tool-job-kill": JobsStep,
   "tool-job-list": JobsStep,
   "tool-job-output": JobsStep,
+  "tool-list-bots": FallbackToolStep,
   "tool-load-skill": LoadSkillStep,
   "tool-powershell": ShellToolStep,
   "tool-questionnaire": QuestionnaireStep,
@@ -67,6 +70,7 @@ export const stepViews: StepViews = {
   // A transcript written before the tools were split still holds calls under the
   // old name. They read as ordinary tool calls: the old view is gone, not aliased.
   "tool-task": FallbackToolStep,
+  "tool-update-bot": FallbackToolStep,
   "tool-web-fetch": WebFetchStep,
   "tool-write-file": WriteFileStep,
 };

@@ -1,0 +1,105 @@
+# 子代理审批
+
+> 中文副本。以 [`subagent-approvals.md`](./subagent-approvals.md) 为准。
+
+一个 `Subagent` 遇到要人答的 `Tool` 决定时会停下来等。这一页讲子代理审批条
+（`Subagent Approval Bar`）、子会话视图（`Subagent View`）里的同一个决定，以及让子运行
+接着跑的那次写回。
+
+## 子特性
+
+- 决定还开着的时候，审批条停在后台活动停靠栏（`Background Dock`）上方。一行点出
+  `Subagent`（或委派它的 Bot）和真实 `Tool`，写成 `server · tool`，右边是 `Approve` 和
+  `Deny`。
+- `Tool` 的入参藏在 `Input` 后面。控件收着就不画内容；打开才画 `Tool` 会收到的参数。超过
+  2,000 个字符的入参会以截断形式到达，并写明被截断：一条大入参不该随每个活动事件整份搬运。
+- 同时停着几个调用之后，这一条就滚动。一个 step 可以停着很多调用，而输入框必须留在页面上。
+- 一次答复清掉两处：审批条和子会话视图读的是同一个决定，两边都不用刷新。
+- 停靠栏胶囊把「在等」写进它的无障碍名（`1 subagent, waiting for approval`）。看得见的
+  文字只有数量，旁边一个三角标记在等。
+- 答复写进子转录，变成一个状态为已答复的 `Tool` part，同时写一条 Session Action。这一步
+  的每个审批都答完，子代理才接着跑。
+- 在等的子代理不写完成通知（`Completion Notice`）。通知在运行真的结束时才来，带子代理
+  的报告。
+- 任何审批策略（`Approval Policy`）下，内置 `Tool` 都不会问人。只有不自动放行、且不带
+  注解的 MCP 服务器的 `Tool` 才会让宿主停下来问。
+
+## 人以什么路径到达（用户视角）
+
+开会话之前，默认 Bot 上得挂一个 MCP 服务器：名字 `guard`，它的 `Tool` `destroy` 不带任何
+注解。`e2e/fixtures/approval-mcp.mjs` 就是这个服务器。
+
+建一个指到 `.e2e/verify/current.json` 里 `projectDir` 的项目，在项目里开会话，发
+`Delegate a guarded task`。
+
+对的样子：父会话回答 `Started AGENT-1. It will ask before it acts.`，停靠栏上方浮出审批条，
+写着 `AGENT-1`、`guard · destroy`、`Approve`、`Deny`。`Input` 是收着的，所以页面里没有
+`record-1`；按一下，出现 `{ "id": "record-1" }`。这时还没有 `Subagent finished` 通知：子代理
+在等，没有回报。
+
+按 `Approve`。子代理执行 `Tool`，来一条 `Subagent finished` 通知，带
+`The record is destroyed.`，审批条消失，父会话接着回答
+`AGENT-1 says the record is destroyed.`。刷新之后三件事都还在：审批条不再出现、胶囊不再标
+在等、通知还在。
+
+换一场新现场按 `Deny`：审批条消失，通知照样来，子转录里的 part 是已答复、且没有结果。
+
+## 怎么驱动
+
+审批条要用 `subagent-approval` 剧本，因为得让子代理自己挑一个会问人的 `Tool`：
+
+```bash
+vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario subagent-approval
+vp exec tsx docs/verify-aify-zero/scripts/scene.ts link
+vp exec tsx docs/verify-aify-zero/scripts/doctor.ts
+```
+
+现场不种 MCP 服务器。拿 `.e2e/verify/current.json` 里的 `token` 和 `apiUrl` 给默认 Bot 挂一个：
+
+```bash
+curl -sS "$API/api/rpc/bot/update" -H "authorization: Bearer $TOKEN" \
+  -H 'content-type: application/json' \
+  -d '{ "json": { "botId": "default", "mcp": { "globalMode": "selected", "globalServerIds": [], "servers": [ { "id": "guard-mcp", "name": "guard", "enabled": true, "autoApprove": false, "exposure": "direct", "transport": { "type": "stdio", "command": "'"$(command -v node)"'", "args": ["'"$PWD"'/e2e/fixtures/approval-mcp.mjs"], "env": {} } } ] } } }'
+```
+
+选择器：
+
+- 审批条：`getByRole("list", { name: "Subagent approvals" })`。它的文字里有委派方和
+  `Tool`（`guard · destroy`）。
+- 入参：条里的 `getByRole("button", { name: "Input" })`。控件没打开之前，条里没有入参。
+- 动作：条里的 `getByRole("button", { name: "Approve" })` 和 `{ name: "Deny" }`。
+- 在等胶囊：`getByRole("button", { name: /waiting for approval/u })`。
+- 通知：`getByRole("note", { name: "Subagent finished" })`。
+- 第二个入口：点停靠栏那一行打开子会话视图，或在会话地址上加 `?subagent=<子 id>`。视图里
+  的决定卡画的是同一个 `Tool` 和同一组动作。
+
+一趟完整验收算对的样子：答复前有审批条、入参只在按了 `Input` 之后出现、子代理在等时没有
+通知、答复之后既有通知也有父会话的回答、刷新后两者都还在。再用 `session/listSessionTurns`
+读子转录：`"state":"output-available"` 和 `"output":"destroyed record-1"` 才能证明 `Tool` 真的
+跑了。
+
+同一条路写成无头用例：
+
+```bash
+vp exec playwright test --config e2e/playwright.config.ts e2e/subagent-approval.e2e.ts
+```
+
+它把流程跑两遍、两个入口各答一次，还覆盖了超过截断长度的入参：条只画入参的开头，并写明
+被截断，后面的内容不会到页面上。
+
+`drive.ts` 没有映射这个表面，所以自动化就是上面那条用例；手工验收走上面的路。
+
+## 坑
+
+- 假模型在批准和拒绝时都回 `The record is destroyed.`，那句话永远不能当证据。只有 `Tool`
+  part 能分辨：批准之后是 `output-available` 带结果文字；拒绝之后是 `approval-responded`、
+  没有 `output` 键。
+- 注解会结束等待。带 `readOnlyHint` 的 `Tool` 不问就放行，`autoApprove` 的服务器永远不被
+  问。样板 `Tool` 故意不带注解；有人「顺手」给它加注解，这条用例就什么也证明不了。
+- 一场现场答一个决定。假供应商每条规则只花一次，同一场里再发一条就会撞上规则用尽，那个
+  报错不是产品故障。
+- 剧本只停在一个 `Tool` 调用上，证明不了「一步里两个决定」。「全答完才续跑」这条规则目前
+  只有 agent 测试覆盖。
+- 胶囊把在等的话写进无障碍名，看得见的只有数量加一个三角；只读文字节点的验收会漏掉
+  「在等」这件事。
+- `Deny` 之后子代理还活着：它继续跑、照样汇报。等一个「失败子代理」的验收读错了状态。

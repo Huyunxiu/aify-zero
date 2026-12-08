@@ -127,6 +127,9 @@ function createDeps(overrides: Partial<SessionHostDependencies> = {}) {
     stopSubagent: vi.fn<SessionHostRunner["stopSubagent"]>(() =>
       Promise.resolve({ stopped: false })
     ),
+    respondSubagentApproval: vi.fn<
+      SessionHostRunner["respondSubagentApproval"]
+    >(() => Promise.resolve({ status: "resumed" })),
     killJob: vi.fn<SessionHostRunner["killJob"]>(() => ({
       outcome: "already-finished",
     })),

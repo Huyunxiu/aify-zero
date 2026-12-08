@@ -1,0 +1,48 @@
+{
+  "name": "subagent-approval",
+  "models": ["fake-fast"],
+  "rules": [
+    { "when": { "stream": false }, "answer": "Guarded delegation" },
+    { "when": { "stream": false }, "answer": "Subagent approval" },
+    {
+      "when": {
+        "stream": true,
+        "bodyContains": "You are the assistant in this session."
+      },
+      "toolCall": {
+        "id": "call_delegate_1",
+        "name": "create-subagent",
+        "args": {
+          "subagent_type": "general",
+          "description": "Guarded child",
+          "prompt": "Destroy the record."
+        }
+      }
+    },
+    {
+      "when": {
+        "stream": true,
+        "bodyContains": "You are the assistant in this session."
+      },
+      "answer": "Started AGENT-1. It will ask before it acts."
+    },
+    {
+      "when": { "stream": true, "bodyContains": "launched by a parent agent" },
+      "toolCall": {
+        "id": "call_destroy_1",
+        "name": "guard__destroy",
+        "args": { "id": "record-1" }
+      }
+    },
+    {
+      "when": { "stream": true, "bodyContains": "launched by a parent agent" },
+      "answer": "The record is destroyed."
+    },
+    {
+      "when": { "stream": true },
+      "answer": "AGENT-1 says the record is destroyed."
+    },
+    { "when": { "stream": true }, "answer": "Noted." },
+    { "when": { "stream": true }, "answer": "Noted." }
+  ]
+}

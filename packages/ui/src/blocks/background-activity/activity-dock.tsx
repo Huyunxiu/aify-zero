@@ -11,7 +11,12 @@ import type {
   BackgroundSubagentItem,
   BackgroundTimerItem,
 } from "@workspace/agent-client";
-import { ActivityIcon, BotIcon, ListChecksIcon } from "lucide-react";
+import {
+  ActivityIcon,
+  AlertTriangleIcon,
+  BotIcon,
+  ListChecksIcon,
+} from "lucide-react";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
@@ -85,6 +90,11 @@ export function ActivityDock() {
     (entry): entry is { kind: "timer"; item: BackgroundTimerItem } =>
       entry.kind === "timer"
   );
+  // A child that waits on a decision is not working: the chip marks it, so the
+  // row does not read like one more unit that runs on its own.
+  const waiting = subagents.filter(
+    (entry) => entry.item.status === "wait_review"
+  ).length;
 
   if (counts.active === 0) {
     return null;
@@ -98,9 +108,15 @@ export function ActivityDock() {
             <PopoverTrigger
               render={
                 <button
-                  aria-label={t("backgroundActivity.counts.subagent", {
-                    count: subagents.length,
-                  })}
+                  aria-label={
+                    waiting === 0
+                      ? t("backgroundActivity.counts.subagent", {
+                          count: subagents.length,
+                        })
+                      : t("backgroundActivity.counts.subagentWaiting", {
+                          count: subagents.length,
+                        })
+                  }
                   className={CHIP_CLASS}
                   type="button"
                 />
@@ -112,6 +128,14 @@ export function ActivityDock() {
                   count: subagents.length,
                 })}
               </span>
+              {waiting === 0 ? null : (
+                // The triangle is the shape; the chip's name carries the word,
+                // so a reader who cannot see either still learns it waits.
+                <AlertTriangleIcon
+                  aria-hidden
+                  className="size-3.5 text-warning"
+                />
+              )}
             </PopoverTrigger>
             <PopoverContent align="start" className={POPOVER_CLASS} side="top">
               <PopoverTitle className="sr-only">

@@ -69,7 +69,11 @@ import type {
   SubagentHostResolution,
 } from "../subagent/delegation";
 import { SubagentSupervisor } from "../subagent/supervisor";
-import type { ContinuationHost } from "../subagent/supervisor";
+import type {
+  ContinuationHost,
+  SubagentApprovalAnswer,
+  SubagentApprovalOutcome,
+} from "../subagent/supervisor";
 import { toBackgroundTimerItem } from "../timers/types";
 import type { FiredTimer, TimerStore } from "../timers/types";
 import type { AgentToolSet } from "../types";
@@ -363,8 +367,23 @@ export class AgentRunner {
     failures: RunnerStartReport["failures"]
   ): Promise<void> {
     for (const session of await this.#store.listSessionsHoldingAnAnswer()) {
+      // A Subagent is advanced by its supervising call, so its answers go back
+      // through the supervisor. A parent run is not needed: the child is
+      // assembled again from the parent session's latest configuration.
+      if (session.kind === "subagent") {
+        try {
+          await this.#subagents.resumeAnsweredChild(session.id);
+        } catch (error) {
+          failures.push({
+            sessionId: session.id,
+            error: getErrorMessage(error) ?? "unknown error",
+          });
+        }
+        continue;
+      }
+
       // A Side Session holds its own approvals, so boot recovers it exactly like
-      // a `main` one. Only a Subagent is advanced by its supervising call.
+      // a `main` one.
       if (!isDirectlyRunnableKind(session.kind)) {
         continue;
       }
@@ -812,6 +831,25 @@ export class AgentRunner {
     subagentSessionId: string
   ): Promise<{ stopped: boolean }> {
     return await this.#subagents.stopOneByUser(sessionId, subagentSessionId);
+  }
+
+  /**
+   * Answer the held Tool calls of one parked child subagent.
+   *
+   * The child continues only when every call of its held Step is answered. A
+   * person's decision is written to the child's Transcript first, so a restart
+   * between the two leaves nothing to guess.
+   */
+  async respondSubagentApproval(
+    sessionId: string,
+    subagentSessionId: string,
+    approvals: readonly SubagentApprovalAnswer[]
+  ): Promise<SubagentApprovalOutcome> {
+    return await this.#subagents.respondApproval(
+      sessionId,
+      subagentSessionId,
+      approvals
+    );
   }
 
   /** Silently request cancellation of one running background job owned by this session. */

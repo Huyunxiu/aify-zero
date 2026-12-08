@@ -91,6 +91,9 @@ const createFakeRpc = (
   stopSessionSubagent: vi.fn<OrpcSessionRpc["stopSessionSubagent"]>(() =>
     Promise.resolve({ stopped: true })
   ),
+  respondSessionSubagentApproval: vi.fn<
+    OrpcSessionRpc["respondSessionSubagentApproval"]
+  >(() => Promise.resolve({ status: "resumed" })),
   killSessionJob: vi.fn<OrpcSessionRpc["killSessionJob"]>(() =>
     Promise.resolve({ outcome: "requested" })
   ),

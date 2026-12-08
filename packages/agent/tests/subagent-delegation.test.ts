@@ -8,6 +8,7 @@ import { describe, expect, test } from "vitest";
 import { createSessionAgent } from "../src/agent-factory.js";
 import { AgentSession } from "../src/agent-session.js";
 import type { Agent } from "../src/agents.js";
+import type { BotToolsPort } from "../src/extensions/capabilities.js";
 import { SessionEventRegistry } from "../src/session-events.js";
 import type { AgentStore } from "../src/storage/index.js";
 import type { SessionRecord, SessionWrite } from "../src/storage/types.js";
@@ -111,6 +112,7 @@ describe("the agent a Delegated Bot runs as", () => {
       instructions?: string;
       toolGroups?: Record<string, boolean>;
       toolApprovalPattern?: () => Promise<{ decision: "ask" }>;
+      bots?: BotToolsPort;
     } = {}
   ) =>
     await createSessionAgent({
@@ -134,6 +136,7 @@ describe("the agent a Delegated Bot runs as", () => {
       ...(options.toolApprovalPattern === undefined
         ? {}
         : { toolApprovalPattern: options.toolApprovalPattern }),
+      ...(options.bots === undefined ? {} : { bots: options.bots }),
     });
 
   test("reads the Subagent preamble, then the target Bot's instructions", async () => {
@@ -157,7 +160,26 @@ describe("the agent a Delegated Bot runs as", () => {
     expect(Object.hasOwn(agent.tools, "questionnaire")).toBeFalsy();
   });
 
-  test("folds an ask into a refusal", async () => {
+  test("never gets the Bot management tools, even when the target Bot enables them", async () => {
+    const refusingPort: BotToolsPort = {
+      list: () => Promise.reject(new Error("not used")),
+      get: () => Promise.reject(new Error("not used")),
+      create: () => Promise.reject(new Error("not used")),
+      update: () => Promise.reject(new Error("not used")),
+    };
+    const agent = await build({
+      toolGroups: { bots: true },
+      bots: refusingPort,
+    });
+
+    expect(Object.hasOwn(agent.tools, "list-bots")).toBeFalsy();
+    expect(Object.hasOwn(agent.tools, "get-bot")).toBeFalsy();
+    expect(Object.hasOwn(agent.tools, "create-bot")).toBeFalsy();
+    expect(Object.hasOwn(agent.tools, "update-bot")).toBeFalsy();
+    expect(agent.instructions).not.toContain("## Bot management");
+  });
+
+  test("passes an ask through, so a person can answer it", async () => {
     const agent = await build({
       approvalPolicy: "edit",
       toolApprovalPattern: () => Promise.resolve({ decision: "ask" }),
@@ -173,8 +195,7 @@ describe("the agent a Delegated Bot runs as", () => {
       messages: [],
     });
 
-    expect(decision).toMatchObject({ decision: "deny" });
-    expect(decision).toHaveProperty("reason");
+    expect(decision).toStrictEqual({ decision: "ask" });
   });
 });
 
