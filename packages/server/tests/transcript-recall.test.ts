@@ -119,6 +119,14 @@ describe("transcript recall", () => {
       expect(english.hits[0]?.sessionId).toBe("s1");
       expect(chinese.hits).toHaveLength(1);
       expect(chinese.hits[0]?.title).toBe("Memory talk");
+      // The snippet is what the model reads from a hit: external content must
+      // give the words back with the match marked.
+      const englishSnippet = english.hits[0]?.snippet ?? "";
+      expect({
+        memory: englishSnippet.includes("[memory]"),
+        index: englishSnippet.includes("[index]"),
+        chinese: chinese.hits[0]?.snippet.includes("[记忆系统]"),
+      }).toStrictEqual({ memory: true, index: true, chinese: true });
     });
 
     test("keeps each Bot, kind, and live session apart", async () => {
@@ -465,10 +473,17 @@ describe("transcript recall", () => {
         query: "deleted memory",
         limit: 10,
       });
+      // The words must leave the virtual table too: a row-only delete would
+      // keep the entry findable by MATCH and grow the index forever.
+      const stale = await db.$client.execute({
+        sql: "select rowid from transcript_fts where transcript_fts match ?",
+        args: ['"deleted"'],
+      });
       expect({
         rows: await store.transcripts.hasSessionRows("s1"),
         hits: found.total,
-      }).toStrictEqual({ rows: false, hits: 0 });
+        stale: stale.rows.length,
+      }).toStrictEqual({ rows: false, hits: 0, stale: 0 });
     });
   });
 });
