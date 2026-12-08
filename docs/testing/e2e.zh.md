@@ -172,6 +172,32 @@ context，`localStorage` 是空的。
 
 `Stop` 的两个答案不在这里。它们由 `packages/agent/tests/runtime`、`packages/agent/tests/subagent-factory` 以及[人工验收](subagent-acceptance.zh.md)覆盖。
 
+### 子代理审批（`subagent-approval.e2e.ts`）
+
+场景 `subagent-approval` 让父会话把一次调用委派给某个 MCP 服务器的工具。只有 MCP 工具
+会要求审批：内置工具在任何策略下都不问。现场给默认 Bot 挂一个 stdio 服务器
+（`e2e/fixtures/approval-mcp.mjs`），它的工具不带任何注解，而 Bot 没开自动批准，
+所以宿主在执行它之前会先问。
+
+这条用例跑两遍：浅色一遍，深色一遍。
+
+1. 父会话的回合结束。后台停靠条上方出现一条：子代理名字、按 `guard · destroy` 写的工具
+   名，以及 `允许` 和 `拒绝`。
+2. 子代理那一行写 `Awaiting review`。不出现通知块：子代理还没结束，父会话不能把这次
+   提问当成报告读。
+3. 工具入参收在 `入参` 控件后面。点开是 `record-1`，也就是工具真正会收到的那个参数。
+4. 停靠条里的子代理标记写出等候状态：无障碍名字里带 `waiting for approval`，
+   颜色不是唯一的信号。
+5. 在条上按 `允许`。子代理执行工具、汇报，通知块带着报告出现，条消失。
+6. 被唤醒的那个回合作答，说明父会话读到了报告。
+7. 请求序列证明子代理自己跑了两轮：一轮发问，一轮执行被批准的调用。
+
+还有两条用例把两个入口钉在同一个答案上。一条先打开子代理的记录，在视图里按 `允许`；
+另一条在视图开着的时候改在条上按 `允许`，然后断言视图自己的按钮消失。没有后一条，
+视图会一直留着一个已经没人等的 `允许`。
+
+每条用例的预算是 120 秒；每一场大约 20 秒。
+
 ### 定时器（`timer.e2e.ts`）
 
 场景 `timer` 让模型排一个 60 秒的跟进，然后停在这里。它真的等满一分钟：
@@ -286,6 +312,9 @@ E2E_KEEP_ARTIFACTS=1 vp run e2e
 1. 在 `packages/agent/scenarios/` 加一个场景，用 `toolCall` 要那个会询问的工具
 2. 在 `e2e/` 加一个 `*.e2e.ts`，用 `startStack({ scenario: "..." })` 换剧本，
    点 `Approve` 后继续断言
-3. 用例预算仍是 120 秒，仍然不重试
+3. MCP 工具要用 harness 里的 `addDefaultBotMcpServer` 挂一个 stdio 脚本。工具必须不带
+   注解：带 `readOnlyHint` 宿主会直接放行，用例就什么都证明不了。参照
+   `e2e/fixtures/approval-mcp.mjs`。
+4. 用例预算仍是 120 秒，仍然不重试
 
 它不进 `vp run ready`：那是「提交前几秒跑完」的东西，端到端是三分钟的东西，混在一起两个都会坏。

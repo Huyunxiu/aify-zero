@@ -8,7 +8,10 @@ import { CONTEXT_BREAKDOWN_CATEGORY_KEYS } from "@workspace/agent-client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, test } from "vitest";
 
-import { ContextBreakdownRows } from "../src/blocks/context-breakdown";
+import {
+  ContextBreakdownRows,
+  itemLabel,
+} from "../src/blocks/context-breakdown";
 import { ContextOccupancyPanel } from "../src/blocks/token-context";
 import { i18n } from "../src/i18n";
 
@@ -215,6 +218,23 @@ describe("the Context Breakdown rows", () => {
     expect(
       ["10%", "25%", "Estimated"].filter((row) => !panel.includes(row))
     ).toStrictEqual([]);
+  });
+
+  test("names the Bot management section in both languages", async () => {
+    const item = {
+      kind: "instructionsSection" as const,
+      name: "bots-tools:guidance",
+      share: 0.01,
+      tokens: 100,
+    };
+
+    await i18n.changeLanguage("en-US");
+    expect(itemLabel(item, i18n.t)).toBe("Bots");
+
+    await i18n.changeLanguage("zh-CN");
+    expect(itemLabel(item, i18n.t)).toBe("Bot 管理");
+
+    await i18n.changeLanguage("en-US");
   });
 
   test("omits a category that the record does not hold", () => {

@@ -24,6 +24,8 @@ import type {
   SessionCursor,
   SessionStatus,
   SessionStreamEvent,
+  SubagentApprovalAnswer,
+  SubagentApprovalOutcome,
   TextStreamToolApprovalResponseEvent,
   TranscriptPage,
   TranscriptTurnItem,
@@ -119,6 +121,21 @@ export type SessionWriteTransport = {
 };
 
 /**
+ * One held Tool call of one Subagent, as a surface asks for it to be answered.
+ *
+ * Every approval surface names the same three facts, so a surface passes this
+ * value and no layer repeats its fields.
+ */
+export type SubagentApprovalRequest = {
+  subagentSessionId: string;
+  /** The question's own id, as the pending list gave it. */
+  approvalId: string;
+  approved: boolean;
+  /** The note a refusal carries; it reaches the child model. */
+  reason?: string;
+};
+
+/**
  * Client port for the background activities of one session.
  *
  * The aggregate read is one call; the live updates arrive on the session event
@@ -131,6 +148,12 @@ export type BackgroundActivityTransport = {
     sessionId: string;
     subagentSessionId: string;
   }) => Promise<{ stopped: boolean }>;
+  /** Answer one held Tool call of a Subagent of this session. */
+  respondSubagentApproval: (input: {
+    sessionId: string;
+    subagentSessionId: string;
+    approvals: SubagentApprovalAnswer[];
+  }) => Promise<SubagentApprovalOutcome>;
   killJob: (input: { sessionId: string; jobId: string }) => Promise<{
     outcome: "requested" | "already-finished";
   }>;
@@ -233,6 +256,35 @@ export type SessionClient = {
   hasLoadedActivities: () => boolean;
   refreshActivities: () => Promise<void>;
   stopSubagent: (subagentSessionId: string) => Promise<{ stopped: boolean }>;
+  /**
+   * Answer one held Tool call of a Subagent, from this session.
+   *
+   * The child keeps its own run; this call only carries the decision and reads
+   * the activity snapshot again, so both approval surfaces converge.
+   */
+  respondSubagentApproval: (
+    input: SubagentApprovalRequest
+  ) => Promise<SubagentApprovalOutcome>;
+  /**
+   * Read the first page of the record again and replace the loaded turns.
+   *
+   * A read-only record has no write of its own. When another surface answers a
+   * held call, or a step that closed, this is how the record catches up without
+   * waiting for a new Run stream.
+   */
+  reloadTranscript: () => Promise<void>;
+  /**
+   * Write an answer another surface already sent into this session's turns.
+   *
+   * A read-only record cannot send its own answer. When a person decides from
+   * the parent session's approval bar or from the Subagent View's own controls,
+   * this keeps the loaded turns in step without waiting for a new Run stream.
+   */
+  applyToolApprovalAnswer: (input: {
+    approvalId: string;
+    approved: boolean;
+    reason?: string;
+  }) => void;
   killJob: (jobId: string) => Promise<{
     outcome: "requested" | "already-finished";
   }>;
@@ -618,6 +670,35 @@ export function createSessionClient({
     subagentSessionId: string
   ): Promise<{ stopped: boolean }> => {
     const result = await activitiesTransport().stopSubagent({
+      sessionId: id,
+      subagentSessionId,
+    });
+
+    await refreshActivities();
+    return result;
+  };
+
+  /**
+   * Answer one held Tool call of a Subagent of this session.
+   *
+   * A control is an ordinary request; the snapshot it wakes is the answer. The
+   * read after it keeps both approval surfaces right even if the broadcast is
+   * lost.
+   */
+  const respondSubagentApproval = async ({
+    subagentSessionId,
+    approvalId,
+    approved,
+    reason,
+  }: SubagentApprovalRequest): Promise<SubagentApprovalOutcome> => {
+    const result = await activitiesTransport().respondSubagentApproval({
+      approvals: [
+        {
+          approvalId,
+          approved,
+          ...(reason === undefined ? {} : { reason }),
+        },
+      ],
       sessionId: id,
       subagentSessionId,
     });
@@ -1227,6 +1308,46 @@ export function createSessionClient({
     }
   };
 
+  /**
+   * Read the first page again, keeping the stream open.
+   *
+   * The connection is not reopened: the events of a run that is already
+   * streaming stay on the same reader.
+   */
+  const reloadTranscript = async (): Promise<void> => {
+    // A live run owns the loaded turns: its stream is the authority, and a page
+    // read now would leave out the steps it has already streamed.
+    if (disposed || assembler !== null) {
+      return;
+    }
+
+    hydrationSeq += 1;
+    const token = hydrationSeq;
+    activeHydration = token;
+
+    try {
+      const page = await transport.loadTranscript({ sessionId: id });
+
+      if (disposed || activeHydration !== token) {
+        return;
+      }
+
+      activeHydration = null;
+      currentTurns = page.items.map(hydrateTranscriptTurn);
+      hydratedTrackers.clear();
+      registerHydratedItems(page.items, page.subagentStatuses);
+      hasMoreTurns = page.hasMore;
+      ({ nextBeforeTurnId, unloadedMetrics } = page);
+      notify();
+    } catch (error) {
+      if (!disposed && activeHydration === token) {
+        activeHydration = null;
+        currentError = toError(error);
+        notify();
+      }
+    }
+  };
+
   const loadOlderTurns = async (): Promise<void> => {
     if (disposed || loadingOlderTurns || !hasMoreTurns || !nextBeforeTurnId) {
       return;
@@ -1587,6 +1708,57 @@ export function createSessionClient({
     notify();
   };
 
+  /** Fold one answer event into the loaded turns and the surfaces that show them. */
+  const applyAnswerLocally = async (
+    answer: TextStreamToolApprovalResponseEvent
+  ): Promise<void> => {
+    const target = findToolApprovalTarget(currentTurns, answer.approvalId);
+    if (!target) {
+      return;
+    }
+
+    const answerAssembler = new AgentTurnAssembler<AgentToolSet>({
+      turns: currentTurns,
+    });
+    await answerAssembler.push(answer);
+
+    currentTurns = [...answerAssembler.turns];
+    const updatedTurn = currentTurns.find(
+      (entry) => entry.id === target.turnId
+    );
+    if (updatedTurn?.type === "assistant") {
+      syncLoadedTurnSteps(target.turnId, updatedTurn.content);
+    }
+    syncLiveSummariesAndSubagents(currentTurns);
+    notify();
+  };
+
+  const applyToolApprovalAnswer = ({
+    approvalId,
+    approved,
+    reason,
+  }: {
+    approvalId: string;
+    approved: boolean;
+    reason?: string;
+  }): void => {
+    const target = findToolApprovalTarget(currentTurns, approvalId);
+    if (!target) {
+      return;
+    }
+
+    void applyAnswerLocally({
+      approvalId,
+      approved,
+      createdAt: Date.now(),
+      id: target.toolCallId,
+      stepId: target.stepId,
+      turnId: target.turnId,
+      type: "tool.approval-response",
+      ...(reason === undefined ? {} : { reason }),
+    });
+  };
+
   const addToolApprovalResponse = async ({
     approvalId,
     approved,
@@ -1619,20 +1791,7 @@ export function createSessionClient({
       createdAt: answeredAt,
     } satisfies TextStreamToolApprovalResponseEvent;
 
-    const answerAssembler = new AgentTurnAssembler<AgentToolSet>({
-      turns: currentTurns,
-    });
-    await answerAssembler.push(answer);
-
-    currentTurns = [...answerAssembler.turns];
-    const updatedTurn = currentTurns.find(
-      (entry) => entry.id === target.turnId
-    );
-    if (updatedTurn?.type === "assistant") {
-      syncLoadedTurnSteps(target.turnId, updatedTurn.content);
-    }
-    syncLiveSummariesAndSubagents(currentTurns);
-    notify();
+    await applyAnswerLocally(answer);
 
     await sendTurns({
       turns: currentTurns,
@@ -1677,6 +1836,9 @@ export function createSessionClient({
     hasLoadedActivities,
     refreshActivities,
     stopSubagent,
+    respondSubagentApproval,
+    reloadTranscript,
+    applyToolApprovalAnswer,
     killJob,
     cancelTimer,
     openJobOutput,

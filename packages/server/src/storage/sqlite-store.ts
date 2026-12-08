@@ -29,6 +29,7 @@ import type {
   TimerInsert,
   TimerStore as TimerPort,
   TranscriptPage,
+  TurnBranchRead,
   TurnRecord,
   TurnStepPage,
   TurnSummaryEntry,
@@ -271,7 +272,7 @@ export class SQLiteStore
 
   async getBranchTurns(
     sessionId: string,
-    options?: { activeStreamId?: string; fromTurnId?: string }
+    options?: TurnBranchRead
   ): Promise<TurnRecord[]> {
     return await this.#branch.getBranchTurns(sessionId, options);
   }

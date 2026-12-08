@@ -330,7 +330,8 @@
           "timers": "定时器",
           "toolCatalog": "工具目录",
           "subagentCatalogue": "子代理目录",
-          "botMemory": "Bot 记忆"
+          "botMemory": "Bot 记忆",
+          "botsTools": "Bot 管理"
         }
       }
     },
@@ -670,7 +671,8 @@
         "web": "网络检索",
         "jobs": "任务",
         "timers": "定时器",
-        "subagent": "子会话"
+        "subagent": "子会话",
+        "bots": "Bot 管理"
       },
       "sandboxTitle": "审批策略与沙箱",
       "approvalPolicy": "默认审批策略",
@@ -729,10 +731,19 @@
     "counts": {
       "subagent_one": "{{count}} 个子代理",
       "subagent_other": "{{count}} 个子代理",
+      "subagentWaiting_one": "{{count}} 个子代理，待审批",
+      "subagentWaiting_other": "{{count}} 个子代理，待审批",
       "job_one": "{{count}} 个任务",
       "job_other": "{{count}} 个任务",
       "timer_one": "{{count}} 个定时器",
       "timer_other": "{{count}} 个定时器"
+    },
+    "approval": {
+      "title": "子代理待审批",
+      "approve": "允许",
+      "deny": "拒绝",
+      "input": "入参",
+      "truncated": "入参很长，只显示开头部分。"
     },
     "groups": {
       "subagents": "子代理",

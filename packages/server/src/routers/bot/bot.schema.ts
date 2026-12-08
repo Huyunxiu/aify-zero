@@ -6,7 +6,7 @@ import {
   botModelRefSchema,
   botSandboxConfigSchema,
   botSkillsConfigSchema,
-  botToolGroupsSchema,
+  botToolGroupsInputSchema,
 } from "@workspace/agent-client";
 import { mcpServerSchema } from "@workspace/agent/mcp";
 import z from "zod";
@@ -29,7 +29,7 @@ export const createBotInputSchema = z.object({
   skills: botSkillsConfigSchema.optional(),
   mcp: botMcpConfigSchema.optional(),
   delegation: botDelegationConfigSchema.optional(),
-  toolGroups: botToolGroupsSchema.optional(),
+  toolGroups: botToolGroupsInputSchema.optional(),
   sandbox: botSandboxConfigSchema.optional(),
   compaction: botCompactionOverrideSchema.nullable().optional(),
   env: z.record(envKeySchema, z.string()).optional(),
@@ -48,7 +48,7 @@ export const updateBotInputSchema = z.object({
   skills: botSkillsConfigSchema.optional(),
   mcp: botMcpConfigSchema.optional(),
   delegation: botDelegationConfigSchema.optional(),
-  toolGroups: botToolGroupsSchema.optional(),
+  toolGroups: botToolGroupsInputSchema.optional(),
   sandbox: botSandboxConfigSchema.optional(),
   compaction: botCompactionOverrideSchema.nullable().optional(),
   /** Key updates: string writes/overwrites the value; null deletes the key. */

@@ -31,6 +31,7 @@ const CATEGORY_FILLS: Record<ContextBreakdownCategoryKey, string> = {
 /** The translation names of the built-in instructions sections. */
 const SECTION_LABEL_KEYS = {
   "approval:approval": "approvalPolicy",
+  "bots-tools:guidance": "botsTools",
   "core-instructions:rules": "coreRules",
   "environment:environment": "environment",
   "environment:session": "sessionMetadata",
@@ -132,7 +133,7 @@ export const ContextUsageBar = ({
  * @param t - the translator of the panel.
  * @returns the label, before the count is added.
  */
-function itemLabel(item: ContextBreakdownItem, t: TFunction): string {
+export function itemLabel(item: ContextBreakdownItem, t: TFunction): string {
   if (item.kind === "instructionsSection") {
     const key =
       item.name === undefined

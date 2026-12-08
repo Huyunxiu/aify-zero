@@ -58,6 +58,7 @@ const EMPTY_ACTIVITY: BackgroundActivityValue = {
     cancelTimer: noAction,
     killJob: noAction,
     pending: new Set(),
+    respondSubagentApproval: () => Promise.resolve(false),
     stopSubagent: noAction,
   },
   groups: groupBackgroundActivitiesByKind(emptyBackgroundActivities()),

@@ -173,6 +173,27 @@ export type TurnWrite = {
 /** 从存储读出的 turn 行；`rowId` 是物理自增主键，不进领域对象。 */
 export type TurnTableRow = TurnRow & { rowId: number };
 
+/**
+ * How a reader bounds the branch it asks for.
+ *
+ * `activeStreamId` is the run a reader watches: with it, the steps of that run
+ * are hidden on a streaming turn, because the client rebuilds them from the
+ * stream's replay and returning them too would draw the same text twice.
+ *
+ * `fromTurnId` bounds the read to that turn and later, so a model-history read
+ * does not pull a long session's whole past for one step.
+ *
+ * `tailTurns` keeps the newest turns, 1 or more. The store reads the newest rows
+ * of each segment and their step chains only, so a reader that asks about the
+ * head of the record — the open Tool calls of a parked child — pays the same
+ * after a thousand turns as after five.
+ */
+export type TurnBranchRead = {
+  activeStreamId?: string;
+  fromTurnId?: string;
+  tailTurns?: number;
+};
+
 /** 一条读出的 turn：turn 行 + 由 step 表拼出的 content。 */
 export type TurnRecord = Omit<TurnTableRow, "rowId" | "turnId"> & {
   /** 业务 turn id，与 `content.id` 相同。 */

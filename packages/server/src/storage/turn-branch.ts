@@ -25,6 +25,7 @@ import type {
   TurnRecord,
   TranscriptPage,
   TranscriptTurnItem,
+  TurnBranchRead,
   TurnSummaryEntry,
 } from "@workspace/agent/store";
 import type { Database, TurnModel } from "@workspace/db";
@@ -200,15 +201,39 @@ export class TurnBranch implements Pick<
 
     return segments;
   }
-  async #loadBranchEntries(sessionId: string): Promise<BranchEntry[]> {
+  /**
+   * The branch as plain rows.
+   *
+   * With `tailTurns`, each segment is read tail-first and bounded, so a reader
+   * that asks about the head of a long branch does not load its history. A head
+   * that is not among the newest rows — a row written after it, or a branch that
+   * skips — falls back to the unbounded read: a tail read must not report an
+   * empty history.
+   */
+  async #loadBranchEntries(
+    sessionId: string,
+    tailTurns?: number
+  ): Promise<BranchEntry[]> {
     const segments = await this.#walkBranch<TurnModel>(
       sessionId,
       async (ownerSessionId) =>
-        await this.#db
-          .select()
-          .from(turn_table)
-          .where(eq(turn_table.sessionId, ownerSessionId))
+        tailTurns === undefined
+          ? await this.#db
+              .select()
+              .from(turn_table)
+              .where(eq(turn_table.sessionId, ownerSessionId))
+          : await this.#db
+              .select()
+              .from(turn_table)
+              .where(eq(turn_table.sessionId, ownerSessionId))
+              .orderBy(desc(turn_table.rowId))
+              .limit(tailTurns)
     );
+
+    if (tailTurns !== undefined && segments.length === 0) {
+      return await this.#loadBranchEntries(sessionId);
+    }
+
     return segments.flatMap((segment) =>
       segment.turns.map((turn) => ({ sessionId: segment.sessionId, turn }))
     );
@@ -216,9 +241,9 @@ export class TurnBranch implements Pick<
 
   async getBranchTurns(
     sessionId: string,
-    options?: { activeStreamId?: string; fromTurnId?: string }
+    options?: TurnBranchRead
   ): Promise<TurnRecord[]> {
-    const branch = await this.#loadBranchEntries(sessionId);
+    const branch = await this.#loadBranchEntries(sessionId, options?.tailTurns);
     if (branch.length === 0) {
       return [];
     }
@@ -229,7 +254,15 @@ export class TurnBranch implements Pick<
       options?.fromTurnId === undefined
         ? -1
         : branch.findIndex((entry) => entry.turn.turnId === options.fromTurnId);
-    const loaded = fromIndex > 0 ? branch.slice(fromIndex) : branch;
+    const ranged = fromIndex > 0 ? branch.slice(fromIndex) : branch;
+
+    // The newest turns of that range. `tailTurns` already bounded each segment
+    // read; a fork chain can still hold more than asked for, so the tail is
+    // clamped once here before the step chains are read.
+    const loaded =
+      options?.tailTurns === undefined
+        ? ranged
+        : ranged.slice(-Math.max(1, options.tailTurns));
 
     // Steps are read per session, and a turn id is unique only inside one. Two
     // sessions can hold the same turn id, so the map is keyed by both.

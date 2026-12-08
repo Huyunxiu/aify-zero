@@ -1,7 +1,7 @@
 import type { ApprovalPolicy, BotToolGroups } from "@workspace/agent-client";
 import {
+  CUSTOM_BOT_TOOL_GROUPS,
   DEFAULT_APPROVAL_POLICY,
-  DEFAULT_BOT_TOOL_GROUPS,
 } from "@workspace/agent-client";
 import type { Sandbox } from "@workspace/sandbox";
 import type { ModelEffort } from "@workspace/shared/constants";
@@ -18,6 +18,7 @@ import type { CompactionPolicyOverrides } from "./compaction/types";
 import { joinBlocks } from "./extensions/block";
 import {
   ApprovalPolicyExtension,
+  BotsToolsExtension,
   CompactionExtension,
   CoreInstructionsExtension,
   FileToolsExtension,
@@ -31,7 +32,7 @@ import {
   WebToolsExtension,
 } from "./extensions/builtin";
 import { MAIN_INSTRUCTIONS } from "./extensions/builtin/core-instructions";
-import type { Subagents } from "./extensions/capabilities";
+import type { BotToolsPort, Subagents } from "./extensions/capabilities";
 import { EnvironmentExtension } from "./extensions/environment";
 import type { TaskTracker } from "./extensions/lifecycle";
 import type { Extension } from "./extensions/types";
@@ -40,10 +41,7 @@ import type { SteeringSignal } from "./inbox/steering";
 import type { JobRegistry } from "./jobs/registry";
 import type { ModelTargetResolver } from "./kernel/model-gateway";
 import type { AgentStore } from "./storage";
-import {
-  refuseAskingApproval,
-  renderSubagentInstructions,
-} from "./subagent/create";
+import { renderSubagentInstructions } from "./subagent/create";
 import { SUBAGENT_PREAMBLE_TEXT } from "./subagent/definitions";
 import type { DelegatableBot } from "./subagent/delegation";
 import { bindSessionTimers } from "./timers/session-timers";
@@ -168,6 +166,13 @@ export interface SessionHostConfig {
    * check all read one list.
    */
   delegatableBots?: readonly DelegatableBot[];
+  /**
+   * The Bot management port, when this session may manage Bots.
+   *
+   * The host supplies it, so this package never reads the Bot store or decides
+   * which fields are secret. Absent means the four Bot tools do not register.
+   */
+  bots?: BotToolsPort;
   /** Host extensions registered after the built-in extensions. */
   extensions?: readonly Extension[];
 }
@@ -241,7 +246,7 @@ export async function createSessionAgent(
   const role = options.role ?? "main";
   const isSubagent = role === "subagent";
   const toolGroups: BotToolGroups = {
-    ...DEFAULT_BOT_TOOL_GROUPS,
+    ...CUSTOM_BOT_TOOL_GROUPS,
     ...options.enabledToolGroups,
   };
   if (isSubagent) {
@@ -249,6 +254,9 @@ export async function createSessionAgent(
     // wake a timer: a timer here would fire into a session nothing may start.
     toolGroups.subagent = false;
     toolGroups.timers = false;
+    // Bot management is the Operator's authority over other Bots. A child run
+    // works on one brief, so it never changes the Bots themselves.
+    toolGroups.bots = false;
   }
   const jobsEnabled = toolGroups.jobs && toolGroups.shell;
   const { subagentFactory } = options;
@@ -334,11 +342,9 @@ export async function createSessionAgent(
       policy: approvalPolicy,
       resolveClass: options.resolveApprovalClass ?? defaultResolveApprovalClass,
     });
-    // Nobody answers for a background child: an `ask` becomes a refusal that the
-    // child reports, instead of a question that parks the run for ever.
-    agent.registerToolApprovalPattern(
-      isSubagent ? refuseAskingApproval(approvalPattern) : approvalPattern
-    );
+    // A Subagent keeps the whole function: a call that needs approval parks the
+    // child in `wait_review` until a person answers it from the parent session.
+    agent.registerToolApprovalPattern(approvalPattern);
 
     if (purpose === "compaction") {
       await agent.registerExtension(
@@ -397,6 +403,11 @@ export async function createSessionAgent(
             id: "subagent",
             delegatableBots: options.delegatableBots ?? [],
           })
+        );
+      }
+      if (toolGroups.bots && options.bots !== undefined) {
+        await agent.registerExtension(
+          new BotsToolsExtension({ id: "bots-tools", bots: options.bots })
         );
       }
       // Host extensions (MCP and others) register after this call, so

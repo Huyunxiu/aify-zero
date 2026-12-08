@@ -30,6 +30,7 @@ import { ApprovalPolicySelect } from "./approval-policy-select";
 import { ActivityDock } from "./background-activity/activity-dock";
 import { BackgroundActivityProvider } from "./background-activity/context";
 import type { BackgroundActivityValue } from "./background-activity/context";
+import { SubagentApprovalBar } from "./background-activity/subagent-approval-bar";
 import type { ToolApprovalAnswer } from "./chain-of-turn";
 import {
   Composer,
@@ -265,6 +266,7 @@ export function SessionComposer({
           onClear={onQueueClear}
           onSend={onQueueSend}
         />
+        <SubagentApprovalBar />
         <ActivityDock />
         {pendingQuestionnaire === undefined ? (
           <Composer

@@ -17,7 +17,13 @@ export type BotModelRefColumn = {
   modelId: string;
 };
 
-/** Aligns with `BotToolGroups` in `@workspace/agent-client`. */
+/**
+ * Aligns with `BotToolGroups` in `@workspace/agent-client`.
+ *
+ * `bots` is optional because a row written before Bot management has six keys.
+ * The column default literal keeps those six keys, so an upgraded database and
+ * one that was created new need no table change.
+ */
 export type BotToolGroupsColumn = {
   files: boolean;
   shell: boolean;
@@ -25,6 +31,7 @@ export type BotToolGroupsColumn = {
   jobs: boolean;
   timers: boolean;
   subagent: boolean;
+  bots?: boolean;
 };
 
 /** Aligns with `BotSandboxConfig` in `@workspace/agent-client`. */

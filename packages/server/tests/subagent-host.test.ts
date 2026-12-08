@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { AgentSession, createSessionAgent, McpManager } from "@workspace/agent";
 import type { AgentStore } from "@workspace/agent";
-import { DEFAULT_BOT_TOOL_GROUPS } from "@workspace/agent-client";
+import { CUSTOM_BOT_TOOL_GROUPS } from "@workspace/agent-client";
 import type { BotModel } from "@workspace/db";
 import { createHostSandbox } from "@workspace/sandbox";
 import type { Sandbox } from "@workspace/sandbox";
@@ -83,7 +83,7 @@ const botRow = (overrides: Partial<BotModel> & { id: string }): BotModel => ({
   defaultProjectId: null,
   workspaceDir: null,
   defaultApprovalPolicy: "edit",
-  toolGroups: { ...DEFAULT_BOT_TOOL_GROUPS },
+  toolGroups: { ...CUSTOM_BOT_TOOL_GROUPS },
   sandbox: sandbox("inherit"),
   env: {},
   skills: { globalMode: "none", globalNames: [] },

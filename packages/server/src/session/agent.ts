@@ -12,6 +12,7 @@ import {
 } from "@workspace/agent";
 import type {
   ApprovalClassResolver,
+  BotToolsPort,
   DelegatableBot,
   McpManager,
   ResolveHostInput,
@@ -55,6 +56,14 @@ export interface SessionHostResolverDeps {
   readonly sessionKindOf: (sessionId: string) => Promise<SessionKind>;
   /** The custom Bots this session's Bot may start, from the Delegation policy. */
   readonly resolveDelegatableBots: (botId: string) => Promise<DelegatableBot[]>;
+  /**
+   * The Bot management port, resolved late.
+   *
+   * The adapter needs the Bot service, and the Bot service needs the session
+   * host, so the runtime binds the port here after it builds both. A run reads
+   * it when it starts, which is after the binding.
+   */
+  readonly botTools: () => BotToolsPort | undefined;
 }
 
 /**
@@ -83,6 +92,7 @@ export function createSessionHostResolver(deps: SessionHostResolverDeps) {
     const dirs = await deps.resolveDirectories({ botId, projectId });
     const { bot } = dirs;
 
+    const botTools = deps.botTools();
     const [delegatableBots, sandbox, settings] = await Promise.all([
       deps.resolveDelegatableBots(bot.id),
       deps.sandboxes.acquire({
@@ -160,6 +170,7 @@ export function createSessionHostResolver(deps: SessionHostResolverDeps) {
       ...(bot.instructions?.trim()
         ? { botInstructions: bot.instructions }
         : {}),
+      ...(botTools === undefined ? {} : { bots: botTools }),
       delegatableBots,
       extensions:
         purpose === "compaction"

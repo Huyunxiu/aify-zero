@@ -290,6 +290,7 @@ export const backgroundActivity = (
     cancelTimer: noop,
     killJob: noop,
     pending: new Set(),
+    respondSubagentApproval: () => Promise.resolve(false),
     stopSubagent: noop,
   },
   counts: backgroundActivityCounts(snapshot),
