@@ -1,10 +1,10 @@
 /**
- * The recall index migration keeps the rows it inherits.
+ * The recall index migration builds the index over the ordinary table.
  *
- * `0031` moves the words out of the old virtual table, then rebuilds the index
- * with external content. A wrong column order or a lost row would leave every
- * later search wrong for a database that already ran `0030`, and a test that
- * starts from an empty database cannot see it.
+ * `0031` drops the old virtual table and creates one with external content over
+ * `transcript_turn`. The feature is unreleased, so no row needs to survive the
+ * drop; what must hold is that the new table finds the words and clips a
+ * snippet from the row it indexes.
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -24,7 +24,7 @@ const MIGRATION = readFileSync(
   "utf-8"
 );
 
-/** The index shape that `0030` left behind. */
+/** The index shape that `0030` left behind, with one row the drop discards. */
 const OLD_INDEX = `create virtual table transcript_fts using fts5(
   content,
   session_id unindexed,
@@ -35,60 +35,26 @@ const OLD_INDEX = `create virtual table transcript_fts using fts5(
   tokenize = 'trigram'
 )`;
 
-/** One row of the old index. */
-type OldRow = {
-  content: string;
-  sessionId: string;
+/** One Turn to index after the migration. */
+type Turn = {
   turnId: string;
   role: string;
   settledAt: number;
+  text: string;
 };
 
 describe("the recall index migration", () => {
-  it("keeps the rows of the old index", async () => {
+  it("builds the index over the ordinary table", async () => {
     const db = createDb({ url: ":memory:" });
 
     try {
       await db.$client.execute(OLD_INDEX);
-      const seed: readonly OldRow[] = [
-        {
-          content: "We agreed the memory index stays short.",
-          sessionId: "s-1",
-          turnId: "t-1",
-          role: "user",
-          settledAt: 1,
-        },
-        {
-          content: "这是记忆系统的说明。",
-          sessionId: "s-1",
-          turnId: "t-2",
-          role: "assistant",
-          settledAt: 2,
-        },
-        // A fork copies this turn id into its own session.
-        {
-          content: "We agreed the memory index stays short.",
-          sessionId: "fork-1",
-          turnId: "t-1",
-          role: "user",
-          settledAt: 1,
-        },
-      ];
-      for (const row of seed) {
-        await db.$client.execute({
-          sql: `insert into transcript_fts
-            (content, session_id, turn_id, bot_id, role, settled_at)
-            values (?, ?, ?, ?, ?, ?)`,
-          args: [
-            row.content,
-            row.sessionId,
-            row.turnId,
-            "bot-1",
-            row.role,
-            row.settledAt,
-          ],
-        });
-      }
+      await db.$client.execute({
+        sql: `insert into transcript_fts
+          (content, session_id, turn_id, bot_id, role, settled_at)
+          values (?, ?, ?, ?, ?, ?)`,
+        args: ["An old row", "s-1", "t-0", "bot-1", "user", 0],
+      });
 
       for (const statement of MIGRATION.split("--> statement-breakpoint")) {
         const sql = statement.trim();
@@ -97,32 +63,50 @@ describe("the recall index migration", () => {
         }
       }
 
+      // The unreleased feature carries nothing over.
       const rows = await db.$client.execute(
-        "select session_id, turn_id, role, settled_at, text from transcript_turn order by id"
+        "select count(*) as total from transcript_fts"
       );
-      expect(rows.rows).toStrictEqual([
+      expect(rows.rows[0]?.total).toBe(0);
+
+      const turns: readonly Turn[] = [
         {
-          session_id: "s-1",
-          turn_id: "t-1",
+          turnId: "t-1",
           role: "user",
-          settled_at: 1,
-          text: "We agreed the memory index stays short.",
+          settledAt: 1,
+          text: "The memory index stays short.",
         },
         {
-          session_id: "s-1",
-          turn_id: "t-2",
+          turnId: "t-2",
           role: "assistant",
-          settled_at: 2,
+          settledAt: 2,
           text: "这是记忆系统的说明。",
         },
-        {
-          session_id: "fork-1",
-          turn_id: "t-1",
-          role: "user",
-          settled_at: 1,
-          text: "We agreed the memory index stays short.",
-        },
-      ]);
+      ];
+      for (const turn of turns) {
+        const inserted = await db.$client.execute({
+          sql: `insert into transcript_turn
+            (bot_id, session_id, turn_id, role, settled_at, text)
+            values (?, ?, ?, ?, ?, ?)
+            returning id`,
+          args: [
+            "bot-1",
+            "s-1",
+            turn.turnId,
+            turn.role,
+            turn.settledAt,
+            turn.text,
+          ],
+        });
+        const id = inserted.rows[0]?.id;
+        if (id === undefined || id === null) {
+          throw new Error("the inserted turn has no id");
+        }
+        await db.$client.execute({
+          sql: "insert into transcript_fts (rowid, text) values (?, ?)",
+          args: [id, turn.text],
+        });
+      }
 
       const find = async (query: string) =>
         await db.$client.execute({
@@ -138,7 +122,7 @@ describe("the recall index migration", () => {
       expect({
         english: english.rows.length,
         chinese: chinese.rows.length,
-      }).toStrictEqual({ english: 2, chinese: 1 });
+      }).toStrictEqual({ english: 1, chinese: 1 });
       expect(textOf(english.rows[0]?.snippet)).toContain("[memory]");
       expect(textOf(chinese.rows[0]?.snippet)).toContain("[记忆系统]");
     } finally {
