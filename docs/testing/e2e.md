@@ -230,11 +230,12 @@ The case runs twice, once per colour scheme.
 7. The requests prove the child ran two turns of its own: the one that asked, and the one
    that executed the approved call.
 
-A third case opens the child's record in the session panel before the decision. It clicks
-Approve in the bar and asserts that the Subagent View loses its own buttons. Without that
-assertion, the view would keep a live Approve for a call that no longer waits.
+Two more cases pin the two surfaces to one answer. One opens the child's record and clicks
+Approve inside the view; the other clicks Approve in the bar while the view is open and
+asserts that the view loses its own buttons. Without the second, the view would keep a live
+Approve for a call that no longer waits.
 
-The case budget is 120 seconds per case; each scene takes about 22 seconds.
+The case budget is 120 seconds per case; each scene takes about 20 seconds.
 
 ### Timer (`timer.e2e.ts`)
 

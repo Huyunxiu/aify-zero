@@ -179,6 +179,63 @@ for (const scheme of ["light", "dark"] as const) {
  * that kept its buttons live would let a second click answer a call that no
  * longer waits.
  */
+/**
+ * The Subagent View's own controls decide the call.
+ *
+ * A reader who opens the child's record before the decision uses the buttons in
+ * the record itself. This case proves that path: the answer leaves the view, the
+ * child runs the Tool, and the bar above the composer loses the row it showed.
+ */
+test("Subagent approval: the Subagent View answers the call itself", async ({
+  page,
+}) => {
+  let stack: Stack | undefined;
+  let failed = false;
+
+  try {
+    stack = await startStack({ scenario: "subagent-approval" });
+    await addDefaultBotMcpServer({
+      apiUrl: stack.apiUrl,
+      token: stack.token,
+      server: {
+        id: "guard-mcp",
+        name: "guard",
+        command: process.execPath,
+        args: [MCP_FIXTURE],
+      },
+    });
+    await openSession(page, stack);
+    await send(page, MESSAGE);
+
+    const bar = page.getByRole("list", { name: "Subagent approvals" });
+    await expect(bar).toBeVisible();
+    await bar.getByRole("button", { name: "AGENT-1" }).click();
+
+    const view = page.getByRole("tabpanel");
+    await expect(view).toBeVisible();
+
+    // The record's own buttons take the decision; the bar follows.
+    await view.getByRole("button", { name: "Approve" }).click();
+
+    const notice = page.getByRole("note", { name: "Subagent finished" });
+    await expect(notice).toBeVisible();
+    await expect(notice).toContainText(REPORT);
+    await expect(bar).toHaveCount(0);
+    await expect(view.getByRole("button", { name: "Approve" })).toHaveCount(0);
+
+    // The child has no Composer and no fork action, however it is drawn.
+    await expect(view.getByRole("textbox")).toHaveCount(0);
+    await expect(view.getByRole("button", { name: "Fork" })).toHaveCount(0);
+  } catch (error) {
+    failed = true;
+    throw error;
+  } finally {
+    await stack?.stop({
+      keep: failed || process.env.E2E_KEEP_ARTIFACTS === "1",
+    });
+  }
+});
+
 test("Subagent approval: the bar answers what the Subagent View shows", async ({
   page,
 }) => {

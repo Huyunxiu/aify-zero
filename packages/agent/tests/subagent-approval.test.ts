@@ -91,6 +91,10 @@ function fakeChild(sessionId: string): FakeChild {
         void active.deleteInboxItems(sessionId, [claim.inboxId]);
       }
 
+      // The source closes after `onFinish`, not before it. That order is the
+      // opposite of the kernel's, so the registry can warn that a run started
+      // while another was running when settlement opens the next run. It is a
+      // property of this fake, not of the supervisor.
       const body = new ReadableStream<never>({
         start(controller) {
           let closed = false;
@@ -162,6 +166,7 @@ class FakeStore {
     stepId?: string;
   }[] = [];
   readonly runEnds: { sessionId: string; runId: string }[] = [];
+  readonly runStarts: { sessionId: string; runId: string }[] = [];
   #seq = 0;
 
   getSessionById(sessionId: string): Promise<SessionRecord | null> {
@@ -235,9 +240,11 @@ class FakeStore {
   }
 
   getBranchTurns(sessionId: string): Promise<TurnRecord[]> {
+    // A copy, the way a real read returns rows: a caller that changes a turn in
+    // memory must write it back, or the store keeps the row it read.
     return Promise.resolve(
       (this.turns.get(sessionId) ?? []).map((turn) =>
-        turnRecord(sessionId, turn)
+        turnRecord(sessionId, structuredClone(turn))
       )
     );
   }
@@ -275,7 +282,8 @@ class FakeStore {
     return Promise.resolve();
   }
 
-  startRun() {
+  startRun(input: { sessionId: string; runId: string }) {
+    this.runStarts.push(input);
     return Promise.resolve();
   }
 
@@ -388,6 +396,9 @@ const parentAgent = (generation?: AssemblyGeneration): Agent =>
     approvalPolicy: "edit",
     context: {
       botId: undefined,
+      delegatableBots: [
+        { description: "Reviews", id: "bot-reviewer", name: "Reviewer" },
+      ],
       instructionsSections: [],
       model: testModel(),
       projectId: undefined,
@@ -460,7 +471,15 @@ const heldTurn = (
     type: "assistant",
   }) as never;
 
-const fixture = (options: { timeoutMs?: number } = {}) => {
+const fixture = (
+  options: {
+    timeoutMs?: number;
+    /** What the runner answers about a Bot row; null means the Bot is gone. */
+    botLabel?: (
+      botId: string
+    ) => { name: string; avatarPath: string | null } | null;
+  } = {}
+) => {
   active = new FakeStore();
   children.made.length = 0;
   notices.written.length = 0;
@@ -471,11 +490,37 @@ const fixture = (options: { timeoutMs?: number } = {}) => {
     notices: noticeWriter(),
     now: () => 1000,
     registry,
+    ...(options.botLabel === undefined
+      ? {}
+      : {
+          resolveDelegatedBotLabel: (botId) =>
+            Promise.resolve(options.botLabel!(botId)),
+        }),
     resolveContinuationHost: () =>
       Promise.resolve({
         host: continuationHost(),
         release: () => Promise.resolve(),
       }),
+    // A Delegated Bot child assembles through the host, so the fixture answers
+    // the two calls that build one, with the same fake child.
+    resolveSubagentHost: () =>
+      Promise.resolve({
+        approvalPolicy: "edit",
+        botAvatarPath: null,
+        botName: "Reviewer",
+        host: {
+          projectDirs: ["/tmp"],
+          resolveModel: testResolveModel,
+          sandbox: testSandbox("/tmp", "/tmp/sessions/parent-1"),
+          sessionDir: "/tmp/sessions/parent-1",
+        },
+        model: { ref: testModel() },
+      }),
+    createDelegatedAgent: (input) => {
+      children.made.push(fakeChild(input.sessionId));
+
+      return Promise.resolve(children.made.at(-1) as unknown as Agent);
+    },
     store: asStore(active),
     timeoutMs: options.timeoutMs ?? 0,
   });
@@ -493,7 +538,8 @@ const parkedChild = async (
   store: FakeStore,
   approvals = [
     { approvalId: APPROVAL, toolCallId: CALL, toolName: "svc__destroy" },
-  ]
+  ],
+  delegateBotId: string | null = null
 ) => {
   await store.saveSession({
     id: "child-1",
@@ -503,6 +549,7 @@ const parkedChild = async (
     parentToolCallId: CALL,
     subagentName: "AGENT-1",
     title: "guarded child",
+    ...(delegateBotId === null ? {} : { delegateBotId }),
   });
   const row = store.sessions.get("child-1")!;
   row.status = "wait_review";
@@ -812,6 +859,89 @@ describe("a Subagent that asks for approval", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  test("parks and resumes a Delegated Bot, and gives each run its own id", async () => {
+    const { store, subagents, supervisor } = fixture({
+      botLabel: () => ({ avatarPath: null, name: "Reviewer" }),
+    });
+    await store.saveSession({ id: "parent-1", title: "parent" });
+    // The payload the parent session last ran with is what a resumed run reads.
+    store.sessions.get("parent-1")!.lastPayload = { model: testModel() };
+    const row = await parkedChild(store, undefined, "bot-reviewer");
+
+    // The parent starts the child as a Delegated Bot; it parks on the question.
+    await subagents.create({
+      botId: "bot-reviewer",
+      definition,
+      description: "guarded child",
+      prompt: "Act on the record.",
+      toolCallId: CALL,
+    });
+    await children.made[0]!.finish("wait_review");
+    expect(row.status).toBe("wait_review");
+
+    const outcome = await supervisor.respondApproval("parent-1", "child-1", [
+      { approvalId: APPROVAL, approved: true },
+    ]);
+
+    // Two runs, two ids, and neither is the session id: a reader can tell their
+    // starts and ends apart across the pause.
+    const runIds = store.runStarts.map((entry) => entry.runId);
+    expect({
+      distinct: new Set(runIds).size,
+      outcome,
+      status: row.status,
+    }).toStrictEqual({
+      distinct: 2,
+      outcome: { status: "resumed" },
+      status: "running",
+    });
+    expect(runIds).not.toContain("child-1");
+  });
+
+  test("refuses a Delegated Bot whose Bot was deleted, and writes nothing", async () => {
+    const { store, supervisor } = fixture({ botLabel: () => null });
+    await store.saveSession({ id: "parent-1", title: "parent" });
+    store.sessions.get("parent-1")!.lastPayload = { model: testModel() };
+    await parkedChild(store, undefined, "bot-gone");
+
+    await expect(
+      supervisor.respondApproval("parent-1", "child-1", [
+        { approvalId: APPROVAL, approved: true },
+      ])
+    ).rejects.toMatchObject({ name: "SubagentUnavailableError" });
+
+    // The question must stay answerable: no answer on the row, no action, and
+    // the child still waits.
+    const branch = await store.getBranchTurns("child-1");
+    const part = branch[0]?.content.content[0]?.content.find(
+      (entry) => entry.type === "dynamic-tool"
+    );
+    expect({
+      actions: store.actions,
+      state: (part as { state?: string } | undefined)?.state,
+      status: store.sessions.get("child-1")?.status,
+    }).toStrictEqual({
+      actions: [],
+      state: "approval-requested",
+      status: "wait_review",
+    });
+  });
+
+  test("the parent model's stop cancels a parked child, with a notice", async () => {
+    const { store, subagents } = fixture();
+    const child = await parkedChild(store);
+
+    const result = await subagents.stop({ name: "AGENT-1" });
+
+    expect({ result, status: child.status }).toStrictEqual({
+      result: { dropped: 0, stopped: true },
+      status: "canceled",
+    });
+    // The parent asked, so it hears the answer.
+    expect(notices.written).toHaveLength(1);
+    expect(notices.written[0]).toContain("settled: canceled");
   });
 
   test("boot continues a parked child whose answer a prior process left unrun", async () => {

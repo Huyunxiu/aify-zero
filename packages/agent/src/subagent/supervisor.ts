@@ -1063,6 +1063,11 @@ export class SubagentSupervisor {
     }
 
     if (child.delegateBotId !== null) {
+      // The Bot is read before anything is written: a Bot that a person deleted
+      // must leave the question answerable, not persist an answer that no run
+      // can take up.
+      await this.#assertBotAvailable(child.delegateBotId);
+
       const owner = await this.#resumedOwner(parentSessionId);
       if (owner === undefined) {
         throw new SubagentHostUnavailableError(parentSessionId);
@@ -1603,15 +1608,7 @@ export class SubagentSupervisor {
       );
     }
 
-    // A Bot that a person deleted cannot run again, and the host resolver would
-    // fail with a host-level error instead of this one. The label is the fact
-    // that the Bot row still exists.
-    if (this.#resolveDelegatedBotLabel !== undefined) {
-      const label = await this.#resolveDelegatedBotLabel(child.delegateBotId);
-      if (label === null) {
-        throw new SubagentUnavailableError(child.delegateBotId);
-      }
-    }
+    await this.#assertBotAvailable(child.delegateBotId);
 
     const resolution = await this.#resolveSubagentHost({
       childSessionId: child.sessionId,
@@ -1671,6 +1668,24 @@ export class SubagentSupervisor {
     return {
       delegateBot: { id: delegateBotId, name: bot?.name ?? delegateBotId },
     };
+  }
+
+  /**
+   * Refuse a Delegated Bot child whose Bot a person deleted.
+   *
+   * The label is the fact that the Bot row still exists: the host resolver would
+   * fail with a host-level error instead. Without a label reader this runner
+   * cannot tell, so it leaves the decision to the host.
+   */
+  async #assertBotAvailable(botId: string): Promise<void> {
+    if (this.#resolveDelegatedBotLabel === undefined) {
+      return;
+    }
+
+    const label = await this.#resolveDelegatedBotLabel(botId);
+    if (label === null) {
+      throw new SubagentUnavailableError(botId);
+    }
   }
 
   /** Refuse a Bot that this session's policy does not allow. */
