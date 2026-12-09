@@ -203,6 +203,14 @@ test("A cleared Shortcut frees its keys, a reset that would take them is refused
       settings.getByText("Ctrl+Alt+,", { exact: true })
     ).toBeVisible();
 
+    // The reload landed on the settings route, and a modal pauses every Shortcut
+    // (`useGlobalShortcuts`), so open the app itself before pressing the key. A
+    // settings page that was reloaded also steps back one section rather than out
+    // (its close counts from the entry it saw when it mounted), so this is not a
+    // click away.
+    await page.goto(new URL("/", page.url()).toString());
+    await expect(page.getByText("No projects", { exact: true })).toBeVisible();
+
     await page.keyboard.press("Control+Alt+,");
     await expect(page).toHaveURL(/\/sessions\/[^/?]+/u);
 
