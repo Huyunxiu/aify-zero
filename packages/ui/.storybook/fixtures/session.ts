@@ -273,9 +273,7 @@ export const activities = (): SessionBackgroundActivities => {
         createdAt: now - 600_000,
         dueAt: now + 300_000,
         id: "timer-1",
-        kind: "schedule",
         note: "Report the composer states",
-        recurrence: null,
       },
     ],
   };

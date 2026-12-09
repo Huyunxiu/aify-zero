@@ -13,7 +13,7 @@ The page covers the seams, not the logic:
 | Disk ↔ review view                     | The session panel compares against the baseline. It lists the file that changed.                                             |
 | Job registry ↔ inbox                   | A background command settles and writes one completion notice. The idle session then wakes up.                               |
 | Timer ↔ inbox                          | A timer comes due and writes one inbox item. The idle session then wakes up.                                                 |
-| Schedule ↔ inbox and store             | A schedule comes due and writes one inbox item. That row advances. It does not delete.                                       |
+| Automations ↔ page and sidebar         | The page creates one by hand. `Run now` starts a run. The sidebar gains its folder. The run opens as a session.              |
 | Notice ↔ transcript                    | The turn appears in the transcript as a notice block, not as a user bubble.                                                  |
 | Outbox ↔ app channel                   | The case subscribes to the channel. After the run settles, the notice arrives. After the receipt, the state returns to zero. |
 | Approval policy ↔ runner and interface | The policy that the session stores goes into the run. That policy decides if the card appears.                               |
@@ -299,25 +299,38 @@ timer does not change: that minimum is the contract, and the case should really 
 The case makes 3 streaming requests: the timer, the answer of the first turn, and the answer
 of the woken turn.
 
-### Schedule (`schedule.e2e.ts`)
+### Automation (`automation.e2e.ts`)
 
-The scene `schedule` computes its target at run time. `daily` writes a local "hour and
-minute", so the case sets the target at the next whole minute, a bit more than ten seconds
-later, and the model sets a schedule from it. The wait therefore drops to a little over one
-minute, and the 300-second interval minimum need not change.
+The scene `automation` answers the title pass and the run. The case proves the operator
+path that the Schedule never had, and it never waits for a wall clock: `Run now` fires
+through the same transaction as a scheduled firing.
 
-It uses the same chain as the timer case. Only the end differs:
+1. The `Automations` button under `New Session` opens the page in the main pane. The
+   sidebar stays, so the session list is still there.
+2. The form creates one: prompt, model, an `interval` rule of 300 seconds. The model is
+   stated because this Bot has no default model.
+3. The overview lists it, and it has no folder yet: `GET
+/api/openapi/automations/folders` answers with zero entries.
+4. `Run now` starts a run. The sidebar grows an `Automations` group, and the folder holds
+   one run titled `YYYY-MM-DD HH:mm · <summary>`.
+5. The run settles on its own, so the folder counts it unread; the case reads that count
+   from the API. The folder expands, and the run opens as a session: the transcript holds
+   the notice (`Automation fired`) and the answer the run produced.
+6. The folder menu holds exactly one item, `Open automation`. The case reads the run
+   session, so only that item can put the page back: the address then carries
+   `automationId`.
+7. The page marks the row the address names, and only that row: it carries
+   `aria-current="true"`.
+8. The page takes the main pane. The run stays mounted behind it: its notice is still in
+   the page but not visible, and pressing its row again shows the transcript without a
+   reload.
 
-1. The first turn completes. `Finished` is 1. The session returns to idle.
-2. When the time comes, the notice appears as a button (its label is also `Timer fired`).
-   Its dialog states the rule, `Next:`, and the note.
-3. The case reads `pendingSchedules` back from `/api/openapi/timer/state`: **it is 1**. That
-   row is still there, and only its due time advanced. This is the assertion that the
-   follow-up case cannot give.
-4. The woken turn completes by itself. `Finished` becomes 2.
+A run settles in a few seconds, so the case reads its status from the API and opens it
+after it settles: this case is about reading a finished run. The live stream that a
+dropped connection resumes is `session-reconnect.e2e.ts`'s subject.
 
-Step 3 needs `Authorization: Bearer`: this read path needs credentials like the other
-endpoints.
+The read in step 3 needs `Authorization: Bearer`: that path needs credentials like the
+other endpoints.
 
 ### Outbox (`outbox.e2e.ts`)
 

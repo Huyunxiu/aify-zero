@@ -8,7 +8,10 @@ import { createSessionAgent } from "../src/agent-factory.js";
 import { AgentSession } from "../src/agent-session.js";
 import { resolvePolicy } from "../src/compaction/policy.js";
 import { Capabilities } from "../src/extensions/capabilities.js";
-import type { BotToolsPort } from "../src/extensions/capabilities.js";
+import type {
+  AutomationToolsPort,
+  BotToolsPort,
+} from "../src/extensions/capabilities.js";
 import { renderSections } from "../src/extensions/manager.js";
 import type { ExtensionAPI } from "../src/extensions/types.js";
 import { Extension } from "../src/extensions/types.js";
@@ -54,7 +57,7 @@ const idleTimerStore = (): TimerStore => ({
   listTimers: () => Promise.resolve([]),
   cancelTimer: () => Promise.resolve(false),
   fireDueTimers: () => Promise.resolve([]),
-  timerCounts: () => Promise.resolve({ pending: 0, pendingSchedules: 0 }),
+  timerCounts: () => Promise.resolve({ pending: 0 }),
 });
 
 /** 一个只注册工具的宿主扩展。 */
@@ -493,6 +496,59 @@ describe("the Bot management tool group", () => {
     expect(Object.hasOwn(agent.tools, "list-bots")).toBeFalsy();
     expect(Object.hasOwn(agent.tools, "update-bot")).toBeFalsy();
     expect(agent.instructions).not.toContain("## Bot management");
+  });
+});
+
+/** An Automation management port that refuses everything: these cases only register tools. */
+const refusingAutomations = (): AutomationToolsPort => ({
+  list: () => Promise.reject(new Error("not used")),
+  create: () => Promise.reject(new Error("not used")),
+  update: () => Promise.reject(new Error("not used")),
+  delete: () => Promise.reject(new Error("not used")),
+});
+
+describe("the Automation tool group", () => {
+  test("registers the four tools and their guidance on a main session", async () => {
+    const agent = await makeAgent({
+      automations: refusingAutomations(),
+      enabledToolGroups: { automations: true },
+    });
+
+    expect(Object.keys(agent.tools)).toStrictEqual(
+      expect.arrayContaining([
+        "automation-create",
+        "automation-list",
+        "automation-update",
+        "automation-delete",
+      ])
+    );
+    expect(
+      agent.context.instructionsSections.some(
+        (section) => section.id === "automations-tools:guidance"
+      )
+    ).toBeTruthy();
+  });
+
+  test("registers nothing when the group is off", async () => {
+    const agent = await makeAgent({
+      automations: refusingAutomations(),
+      enabledToolGroups: { automations: false },
+    });
+
+    expect(Object.hasOwn(agent.tools, "automation-create")).toBeFalsy();
+    expect(agent.instructions).not.toContain("## Automations");
+  });
+
+  test("a Subagent never gets the tools, even with the group on and a port", async () => {
+    const agent = await makeAgent({
+      role: "subagent",
+      automations: refusingAutomations(),
+      enabledToolGroups: { automations: true },
+    });
+
+    expect(Object.hasOwn(agent.tools, "automation-create")).toBeFalsy();
+    expect(Object.hasOwn(agent.tools, "automation-list")).toBeFalsy();
+    expect(agent.instructions).not.toContain("## Automations");
   });
 });
 

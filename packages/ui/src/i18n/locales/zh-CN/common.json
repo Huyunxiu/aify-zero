@@ -478,6 +478,9 @@
   "timerNotice": {
     "marker": "定时器到点"
   },
+  "automationNotice": {
+    "marker": "自动化任务触发"
+  },
   "noticeState": {
     "aborted": "已中止",
     "error": "出错",
@@ -672,7 +675,8 @@
         "jobs": "任务",
         "timers": "定时器",
         "subagent": "子会话",
-        "bots": "Bot 管理"
+        "bots": "Bot 管理",
+        "automations": "自动化"
       },
       "sandboxTitle": "审批策略与沙箱",
       "approvalPolicy": "默认审批策略",
@@ -758,8 +762,7 @@
       "failed": "失败"
     },
     "timerKind": {
-      "followUp": "跟进",
-      "schedule": "日程"
+      "followUp": "跟进"
     },
     "job": {
       "output": "任务输出",
@@ -816,5 +819,83 @@
     "promoteFailed": "无法转正这个侧边会话。",
     "switcher": "侧边会话",
     "untitled": "未命名"
+  },
+  "automations": {
+    "title": "自动化",
+    "open": "自动化",
+    "empty": "还没有自动化任务",
+    "emptyFolders": "还没有运行记录",
+    "newAutomation": "新建自动化任务",
+    "create": "创建自动化任务",
+    "edit": "编辑自动化任务",
+    "save": "保存",
+    "delete": "删除自动化任务",
+    "runNow": "立即运行",
+    "openAutomation": "打开自动化任务",
+    "actions": "自动化任务操作",
+    "loading": "正在加载自动化任务…",
+    "columnName": "名称",
+    "columnBot": "Bot",
+    "columnProject": "项目",
+    "columnOutput": "输出",
+    "columnRule": "重复",
+    "columnNext": "下次运行",
+    "columnSource": "来源会话",
+    "paused": "已暂停",
+    "enabled": "已启用",
+    "nextRun": "{{age}}后",
+    "noNextRun": "已暂停",
+    "noProject": "无项目",
+    "sessionCount_one": "{{count}} 次运行",
+    "sessionCount_other": "{{count}} 次运行",
+    "runSkipped": "上一次运行还在进行，本次已跳过。",
+    "runStarted": "自动化任务已开始运行。",
+    "deleteTitle": "删除这个自动化任务？",
+    "deleteBody": "会同时删除 {{count}} 次运行记录。创建它的会话会保留。",
+    "badgeWaitReview": "{{count}} 次自动化运行等待你的确认",
+    "badgeUnread": "{{count}} 次自动化运行未读",
+    "form": {
+      "name": "名称",
+      "namePlaceholder": "可留空，留空时由提示词生成。",
+      "prompt": "提示词",
+      "promptPlaceholder": "每次运行要做什么？每次运行都在一个干净的会话里开始。",
+      "bot": "Bot",
+      "project": "项目",
+      "inheritBot": "使用 Bot 默认值",
+      "model": "模型",
+      "effort": "思考强度",
+      "approvalPolicy": "审批策略",
+      "outputMode": "输出",
+      "outputMerged": "合并：复用同一个会话",
+      "outputIsolated": "隔离：每次运行新建会话",
+      "recurrence": "重复",
+      "recurrenceDaily": "每天",
+      "recurrenceWeekly": "每周",
+      "recurrenceInterval": "固定间隔",
+      "time": "时间",
+      "weekdays": "星期",
+      "everySeconds": "间隔（秒）",
+      "timeZone": "时区",
+      "timeZoneHint": "取自你的设置。规则会把它写死。",
+      "timeZoneHost": "跟随本机时钟。",
+      "enabled": "启用",
+      "promptRequired": "写下每次运行要做什么。",
+      "invalidTime": "时间格式如 09:00。",
+      "invalidInterval": "至少 300 秒。",
+      "invalidWeekdays": "至少选择一天。"
+    },
+    "weekdays": {
+      "mon": "一",
+      "tue": "二",
+      "wed": "三",
+      "thu": "四",
+      "fri": "五",
+      "sat": "六",
+      "sun": "日"
+    },
+    "cancel": "取消",
+    "deleteConfirm": "删除",
+    "deleteCancel": "取消",
+    "runNoModel": "这个自动化任务没有可用的模型。请为它或 Bot 设置默认模型。"
   }
 }

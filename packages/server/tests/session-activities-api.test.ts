@@ -130,7 +130,6 @@ describe("session background activity API", () => {
       toolCallId: "tc-timer-1",
       note: "check build",
       dueAt: Date.now() + 60_000,
-      recurrence: null,
       payload: { model: { providerId: "p", modelId: "m" } },
     });
 
@@ -241,7 +240,6 @@ describe("session background activity API", () => {
         toolCallId: "tc-timer-cancel",
         note: "to cancel",
         dueAt: Date.now() + 90_000,
-        recurrence: null,
         payload: { model: { providerId: "p", modelId: "m" } },
       });
       const timerRemovedPromise = collectNextActivity(

@@ -237,6 +237,13 @@ export class Agent {
       ...(this.context.timers === undefined
         ? {}
         : { timers: this.context.timers }),
+      ...(this.context.automations === undefined
+        ? {}
+        : { automations: this.context.automations }),
+      model: this.context.model,
+      ...(this.context.modelEffort === undefined
+        ? {}
+        : { modelEffort: this.context.modelEffort }),
       ...(this.context.steering === undefined
         ? {}
         : { steering: this.context.steering }),

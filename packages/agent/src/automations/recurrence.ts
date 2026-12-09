@@ -1,32 +1,30 @@
-import type { RecurrenceRule } from "@workspace/agent-client";
+import {
+  AUTOMATION_CLOCK_TIME_PATTERN,
+  MIN_AUTOMATION_INTERVAL_SECONDS,
+} from "@workspace/agent-client";
+import type {
+  RecurrenceDraft as RecurrenceDraftShape,
+  RecurrenceRule,
+} from "@workspace/agent-client";
 import { Temporal } from "temporal-polyfill";
 import { z } from "zod";
 
 import { isTimeZone } from "../utils/time-zone";
 
 /**
- * 周期的规则与它的算术。
+ * A recurrence rule and its arithmetic.
  *
- * 一个日程的周期只做一件事：给出「严格晚于某个时刻的第一次发生」。补发只投一次、
- * 间隔相位不漂，都由这一个函数给出（ADR 0018）。
+ * The rule of an Automation does one thing: it gives the first occurrence that
+ * is strictly later than an instant. One catch-up firing after downtime and a
+ * steady interval phase both come from that one function (ADR 0031).
  */
 
-/** 当地墙上时间，`09:00`。 */
-const CLOCK_TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
-
-/**
- * 固定间隔的下限，秒。
- *
- * 扫描 60 秒一轮，比这更密的日程换不来更多精度，只是每分钟起一次运行。
- */
-const MIN_INTERVAL_SECONDS = 300;
-
-/** 星期的编号和 ISO 一致：1 是周一，7 是周日。 */
+/** The weekday number follows ISO: 1 is Monday, 7 is Sunday. */
 const weekdaySchema = z.number().int().min(1).max(7);
 
 const clockTimeSchema = z
   .string()
-  .regex(CLOCK_TIME_PATTERN, 'expected a local time like "09:00"');
+  .regex(AUTOMATION_CLOCK_TIME_PATTERN, 'expected a local time like "09:00"');
 
 const timeZoneSchema = z
   .string()
@@ -54,15 +52,16 @@ const weeklyRuleSchema = z
 const intervalRuleSchema = z
   .object({
     type: z.literal("interval"),
-    everySeconds: z.number().int().min(MIN_INTERVAL_SECONDS),
+    everySeconds: z.number().int().min(MIN_AUTOMATION_INTERVAL_SECONDS),
   })
   .strict();
 
 /**
- * 存进库里的周期规则。
+ * The recurrence rule as it is stored.
  *
- * 日历规则一定带时区：写入时把解析后的值固化下来，之后这一行的含义不再随设置
- * 漂移（ADR 0018）。
+ * A calendar rule always carries its time zone: the resolved value is frozen at
+ * write time, so the meaning of the row does not drift with the setting later
+ * (ADR 0031).
  */
 export const recurrenceRuleSchema = z.discriminatedUnion("type", [
   dailyRuleSchema,
@@ -73,10 +72,11 @@ export const recurrenceRuleSchema = z.discriminatedUnion("type", [
 export type { RecurrenceRule };
 
 /**
- * 模型写下的周期规则。
+ * The recurrence rule as a caller writes it.
  *
- * 和 {@link recurrenceRuleSchema} 的唯一区别是日历规则的时区可省略：省略时由
- * 装配处补上，模型不必知道用户设置在哪。
+ * The one difference from {@link recurrenceRuleSchema} is that a calendar rule may
+ * omit its time zone: the caller that assembles fills it in, so the caller does not
+ * have to know where the setting is.
  */
 export const recurrenceDraftSchema = z.discriminatedUnion("type", [
   z
@@ -115,13 +115,13 @@ export const recurrenceDraftSchema = z.discriminatedUnion("type", [
       everySeconds: z
         .number()
         .int()
-        .min(MIN_INTERVAL_SECONDS)
+        .min(MIN_AUTOMATION_INTERVAL_SECONDS)
         .describe(
-          `Cadence in seconds, at least ${MIN_INTERVAL_SECONDS}. It does not follow a local time, so a daylight-saving change shifts it.`
+          `Cadence in seconds, at least ${MIN_AUTOMATION_INTERVAL_SECONDS}. It does not follow a local time, so a daylight-saving change shifts it.`
         ),
     })
     .strict(),
-]);
+]) satisfies z.ZodType<RecurrenceDraftShape>;
 
 export type RecurrenceDraft = z.infer<typeof recurrenceDraftSchema>;
 
@@ -129,12 +129,13 @@ const normalizeWeekdays = (days: readonly number[]): number[] =>
   [...new Set(days)].toSorted((left, right) => left - right);
 
 /**
- * 把模型写下的规则补成能存进库的那一份。
+ * Complete a written rule into the one that is stored.
  *
- * 时区只在这一个地方补齐：日历规则的 `timeZone` 缺省取 `fallbackTimeZone`。
- * @param draft - 模型给的规则。
- * @param fallbackTimeZone - 没写时区时用的那一个。
- * @returns 时区已经确定的规则。
+ * The time zone is filled in at one place only: a calendar rule takes
+ * `fallbackTimeZone` when it names none.
+ * @param draft - The rule the caller wrote.
+ * @param fallbackTimeZone - The zone to use when none is named.
+ * @returns The rule with a known time zone.
  */
 export const resolveRecurrence = (
   draft: RecurrenceDraft,
@@ -165,7 +166,7 @@ export const resolveRecurrence = (
   }
 };
 
-/** 把 `09:00` 拆成小时和分钟；不合法就抛，别让 NaN 流进日历算术。 */
+/** Split `09:00` into hours and minutes; throw on bad input instead of passing NaN. */
 const parseClockTime = (at: string): { hour: number; minute: number } => {
   const [hour, minute] = at.split(":").map(Number);
 
@@ -181,17 +182,18 @@ const parseClockTime = (at: string): { hour: number; minute: number } => {
   return { hour, minute };
 };
 
-/** 某个时刻在那个时区里的当地日期。 */
+/** The local calendar date of one instant in one zone. */
 const localDateOf = (epochMs: number, timeZone: string): Temporal.PlainDate =>
   Temporal.Instant.fromEpochMilliseconds(epochMs)
     .toZonedDateTimeISO(timeZone)
     .toPlainDate();
 
 /**
- * 某个当地日期的 `at` 时刻对应的绝对时刻。
+ * The instant of the `at` wall-clock time on one local date.
  *
- * 夏令时的两条约定都在这里：落在空档里顺延到空档之后（02:30 → 03:30），落在
- * 重复段里取第一次。`compatible` 正好是这两条。
+ * Both daylight-saving conventions live here: a time in the gap moves past it
+ * (02:30 becomes 03:30), and a time in the repeated hour takes the first one.
+ * `compatible` is exactly those two rules.
  */
 const wallClockInstant = (
   date: Temporal.PlainDate,
@@ -211,15 +213,17 @@ const wallClockInstant = (
 };
 
 /**
- * 严格晚于 `after` 的第一次发生，毫秒时间戳。
+ * The first occurrence strictly later than `after`, as a millisecond timestamp.
  *
- * `from` 是这一行当前的到期时刻，只有 `interval` 用它：相位钉在原来的格点上，
- * 所以错过几次之后再算，下一次仍然落在原来的节拍上。日历规则由墙钟决定相位，
- * 从 `after` 往后找就够了——这也是「停机期间错过多次只补一次」的来源。
- * @param rule - 周期规则。
- * @param input.from - 当前的到期时刻。
- * @param input.after - 从这里之后找下一次。
- * @returns 下一次发生的毫秒时间戳。
+ * `from` is the current due time of the row, and only `interval` uses it: the
+ * phase stays on the original grid, so the next time after several missed
+ * occurrences still falls on the same beat. A calendar rule takes its phase from
+ * the wall clock, so looking forward from `after` is enough. That is also why
+ * several missed occurrences collapse into one catch-up firing.
+ * @param rule - The recurrence rule.
+ * @param input.from - The current due time.
+ * @param input.after - Find the next occurrence after this instant.
+ * @returns The next occurrence as a millisecond timestamp.
  */
 export const nextOccurrence = (
   rule: RecurrenceRule,
@@ -235,7 +239,7 @@ export const nextOccurrence = (
     case "daily": {
       const start = localDateOf(after, rule.timeZone);
 
-      // 一天最多因为夏令时抖动一次；看三天足够，不会漏。
+      // A day can shift once for daylight saving; three days is enough, with no miss.
       for (let offset = 0; offset <= 2; offset += 1) {
         const instant = wallClockInstant(
           start.add({ days: offset }),
@@ -306,12 +310,13 @@ const intervalLabel = (seconds: number): string => {
 };
 
 /**
- * 把规则写成一句话。
+ * Write a rule as one sentence.
  *
- * 通知正文、工具输出和 `timer-list` 共用同一份说法：读者要看得出「多久之后再醒」
- * 的形状，而不是一串自己的字段名。工作日和周末各有一个说法，用户说的是这两个词。
- * @param rule - 周期规则。
- * @returns 例如 `daily 09:00 Asia/Shanghai`、`every weekday 09:00 Asia/Shanghai`。
+ * The notice body, the tool output, and the list all use these words: a reader
+ * must see the shape of "when does it run again", not a list of field names. The
+ * weekdays and the weekend have their own words, because a person says those.
+ * @param rule - The recurrence rule.
+ * @returns For example `daily 09:00 Asia/Shanghai` or `every weekday 09:00 Asia/Shanghai`.
  */
 export const renderRecurrence = (rule: RecurrenceRule): string => {
   switch (rule.type) {
@@ -334,8 +339,9 @@ export const renderRecurrence = (rule: RecurrenceRule): string => {
       return intervalLabel(rule.everySeconds);
     }
     default: {
-      // 渲染只服务于正文，不该抛：读不懂的规则来自更旧的版本，正文仍然要发出，
-      // 把「算不出来」留给推进那一步去判断。
+      // Rendering serves the body, so it must not throw: an unreadable rule comes
+      // from an older version, and the body still goes out. Whether it can advance
+      // is the next step's question.
       return "an unknown rule";
     }
   }

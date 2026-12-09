@@ -1,9 +1,11 @@
 import {
   createAgentRunner,
+  createAutomationScheduler,
   createTimerScheduler,
   JobRegistry,
 } from "@workspace/agent";
 import type {
+  AutomationToolsPort,
   BotToolsPort,
   McpConnectionHandle,
   McpServerConfig,
@@ -21,6 +23,7 @@ import { createBotMemoryService } from "./memory/bot-memory.service";
 import { createConsolidationRepository } from "./memory/consolidation.repository";
 import { createMemoryConsolidationService } from "./memory/consolidation.service";
 import { createOutboxChannels, createOutboxDispatcher } from "./outbox";
+import { createAutomationToolsPort } from "./routers/automation/automation-tools";
 import { createBotToolsPort } from "./routers/bot/bot-tools";
 import { createBotRepository } from "./routers/bot/bot.repository";
 import {
@@ -39,6 +42,7 @@ import { createSessionHostResolver } from "./session/agent";
 import { createSessionDirectoryResolver } from "./session/directories";
 import { createSessionHost } from "./session/host";
 import { createSubagentHostResolver } from "./session/subagent-host";
+import { AutomationStore } from "./storage/automation-store";
 import {
   createSessionEventLog,
   readEventLogSettings,
@@ -126,6 +130,12 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
    * late binding closes the cycle without a second composition root.
    */
   const botTools: { port?: BotToolsPort } = {};
+  /**
+   * The Automation management port, bound after the store exists.
+   *
+   * The tools read it when a run assembles, which is after the binding.
+   */
+  const automationTools: { port?: AutomationToolsPort } = {};
 
   const botRepo = createBotRepository(options.db);
   const projectRepo = createProjectRepository(options.db);
@@ -174,6 +184,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     },
     resolveDelegatableBots: (botId) => resolveDelegatableBots(botRepo, botId),
     botTools: () => botTools.port,
+    automationTools: () => automationTools.port,
   });
   const resolveSubagentHost = createSubagentHostResolver({
     bots: botRepo,
@@ -240,6 +251,19 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     })
   );
 
+  /**
+   * Recurring work of one Bot (ADR 0031).
+   *
+   * It owns the rules, the firing transaction, and the run sessions. Its two
+   * reads are the Bot defaults and the user's Time Zone, and both are services
+   * that exist by the time a firing runs.
+   */
+  const automationStore = new AutomationStore({
+    db: options.db,
+    resolveBot: async (botId) => await resolveBotForRun(botRepo, botId),
+    resolveTimeZone: async () => await settingsService.resolveTimeZone(),
+  });
+
   const scanMs = positiveEnv(env, SCAN_MS_ENV);
   const timerScheduler = createTimerScheduler({
     store,
@@ -248,6 +272,14 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     },
     onFired: (fired) => {
       agentRunner.notifyTimersFired(fired);
+    },
+    ...(scanMs === undefined ? {} : { intervalMs: scanMs }),
+  });
+
+  const automationScheduler = createAutomationScheduler({
+    store: automationStore,
+    wake: (sessionId) => {
+      agentRunner.wake(sessionId);
     },
     ...(scanMs === undefined ? {} : { intervalMs: scanMs }),
   });
@@ -283,6 +315,12 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
 
   botTools.port = createBotToolsPort({
     bots: botService,
+    projects: projectRepo,
+    settings: settingsService,
+  });
+
+  automationTools.port = createAutomationToolsPort({
+    store: automationStore,
     projects: projectRepo,
     settings: settingsService,
   });
@@ -347,6 +385,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
       }
 
       timerScheduler.start();
+      automationScheduler.start();
       eventLogCompressor.start();
       await outboxDispatcher.start();
       if (stopped) {
@@ -379,6 +418,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
       }
       await Promise.all([
         timerScheduler.stop(),
+        automationScheduler.stop(),
         eventLogCompressor.stop(),
         outboxDispatcher.stop(),
         memoryConsolidation.stop(),
@@ -410,6 +450,8 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     botsChanged,
     outboxDispatcher,
     timerScheduler,
+    automationStore,
+    automationScheduler,
     eventLogCompressor,
     agentRunner,
     sessionHost,

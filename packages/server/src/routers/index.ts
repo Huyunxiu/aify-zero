@@ -4,6 +4,7 @@ import { t } from "../i18n";
 import { publicProcedure } from "../index";
 import type { ServerRuntime } from "../runtime";
 import { createAuthRouter } from "./auth/auth.router";
+import { createAutomationRouter } from "./automation/automation.router";
 import { createBotRouter } from "./bot/bot.router";
 import { createMcpRouter } from "./mcp/mcp.router";
 import { createOutboxRouter } from "./outbox/outbox.router";
@@ -20,6 +21,7 @@ import { createWorkspaceRouter } from "./workspace/workspace.router";
 export function createAppRouter(runtime: ServerRuntime) {
   return {
     auth: createAuthRouter(runtime),
+    automation: createAutomationRouter(runtime),
     bot: createBotRouter(runtime),
     mcp: createMcpRouter(runtime),
     outbox: createOutboxRouter(runtime),

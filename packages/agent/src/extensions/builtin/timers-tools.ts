@@ -10,7 +10,7 @@ const HEADING = "## Timers";
 /** 定时器的使用说明；只在绑定了会话定时器时出现。 */
 const TIMERS_GUIDANCE = `${HEADING}
 
-A timer wakes this session later. Set one with timer-set when the next step depends on something that has not happened yet — a deploy, a build, a reply. Set a schedule with schedule-set when the user wants to be woken on a cadence, such as every day at nine. Do not sleep or poll waiting for either: end the turn and it brings you back.`;
+A timer wakes this session later. Set one with timer-set when the next step depends on something that has not happened yet — a deploy, a build, a reply. Do not sleep or poll waiting for it: end the turn and it brings you back. A recurring task is not a timer; the Operator sets one as an Automation.`;
 
 /** A subagent inherits this section, but a timer it sets is not its own. */
 const SUBAGENT_OWNERSHIP = `${HEADING}
@@ -20,7 +20,7 @@ A timer you set from here wakes the parent session, not this subagent.`;
 /**
  * The timers extension.
  *
- * With no timer store bound to the session there is nothing to schedule, so the
+ * With no timer store bound to the session there is nothing to wake, so the
  * tools are absent rather than registered and always failing. A subagent does not
  * register extensions: it inherits these tools from the parent's tool set, so the
  * timer it sets lands in the parent session, and {@link SUBAGENT_OWNERSHIP} says so.

@@ -20,8 +20,8 @@ export const DELEGATED_BOT_ROLE_PREFIX = "delegated Bot ";
 
 /** A job notice opens with one of these words. A subagent report cannot. */
 const JOB_NOTICE_HEAD_PATTERN = /^(?:background job|job) /u;
-/** A timer or schedule notice opens with one of these words. */
-const TIMER_NOTICE_HEAD_PATTERN = /^(?:schedule|timer) /u;
+/** A timer or an Automation notice opens with one of these words. */
+const TIMER_NOTICE_HEAD_PATTERN = /^(?:automation|timer) /u;
 
 /**
  * The status sits after `finished`, not anywhere in the head: a command can
@@ -75,7 +75,7 @@ export const isJobNoticeText = (text: string): boolean =>
 export const isSubagentNoticeText = (text: string): boolean =>
   text.startsWith("subagent ");
 
-/** Tells whether a notice text came from a timer or a schedule. */
+/** Tells whether a notice text came from a timer or an Automation. */
 export const isTimerNoticeText = (text: string): boolean =>
   TIMER_NOTICE_HEAD_PATTERN.test(text);
 

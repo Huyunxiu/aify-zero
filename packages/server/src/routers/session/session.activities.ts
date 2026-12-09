@@ -116,7 +116,7 @@ export function createSessionActivityProcedures(runtime: ServerRuntime) {
       )
     );
 
-  /** Silently cancel one pending follow-up or schedule timer on a session. */
+  /** Silently cancel one pending follow-up timer of a session. */
   const cancelSessionTimer = publicProcedure
     .route({
       method: "DELETE",

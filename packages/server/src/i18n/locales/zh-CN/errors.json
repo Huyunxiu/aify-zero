@@ -23,6 +23,8 @@
   "MODEL_NOT_FOUND": "所选模型未配置，请重新选择模型。",
   "PROVIDER_KEY_MISSING": "供应商密钥不可读：它的环境变量是空的。",
   "SESSION_NOT_FOUND": "未找到该会话，请检查后重试。",
+  "AUTOMATION_NOT_FOUND": "未找到该自动化任务，可能已被删除。",
+  "AUTOMATION_MODEL_REQUIRED": "这个 Bot 没有默认模型，请为这条自动化任务选择模型。",
   "BOT_NOT_FOUND": "未找到该 Bot，可能已被删除。",
   "BOT_BUSY": "该 Bot 下仍有正在运行或等待审批的会话，请先结束或停止后再删除。",
   "CANNOT_DELETE_DEFAULT_BOT": "内置 Bot 不能被删除。",

@@ -8,6 +8,7 @@ import type {
 } from "@workspace/agent/store";
 import type { Database, SessionInsertModel, SessionModel } from "@workspace/db";
 import {
+  automation_table,
   inbox_item_table,
   outbox_item_table,
   session_table,
@@ -435,6 +436,12 @@ export class SessionStore implements Pick<
       await tx
         .delete(timer_table)
         .where(inArray(timer_table.sessionId, sessionIds));
+      // A deleted run is no longer a merged target. The Automation keeps its
+      // configuration and names a new one on the next firing.
+      await tx
+        .update(automation_table)
+        .set({ mergedSessionId: null })
+        .where(inArray(automation_table.mergedSessionId, sessionIds));
 
       return { removed: true, sessionIds };
     });

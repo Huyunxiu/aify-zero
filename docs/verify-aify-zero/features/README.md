@@ -18,6 +18,7 @@ no longer opens is a doc bug, not a pass.
 | [Providers and settings](providers-settings.md)   | `Settings` at the bottom left                      | any                                              | `e2e/bots-settings.e2e.ts`, `e2e/settings-keepalive.e2e.ts`                                                   |
 | [Fork](fork.md)                                   | the split icon in an answer's action row           | by hand                                          | `packages/ui/tests/assistant-message-fork.test.tsx`, `packages/server/tests/session-fork-composition.test.ts` |
 | [Side sessions](side-session.md)                  | `/btw` in the composer, the panel tab, or `?side=` | `docs/verify-aify-zero/scenes/side-session.json` | `drive.ts --feature side-session`, `e2e/side-session.e2e.ts`                                                  |
+| [Automations](automations.md)                     | `Automations` under `New Session`                  | `docs/verify-aify-zero/scenes/automations.json`  | `drive.ts --feature automations`, `e2e/automation.e2e.ts`                                                     |
 
 ## Keep the map honest
 

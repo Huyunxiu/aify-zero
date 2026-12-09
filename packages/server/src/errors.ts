@@ -55,6 +55,17 @@ export const ErrorMap = {
     message: "The requested chat was not found.",
     data: z.object({ sessionId: z.string() }),
   },
+  AUTOMATION_NOT_FOUND: {
+    status: 404,
+    message: "The requested Automation was not found.",
+    data: z.object({ automationId: z.string() }),
+  },
+  AUTOMATION_MODEL_REQUIRED: {
+    status: 400,
+    message:
+      "This Bot has no default Model. Choose a Model for this Automation.",
+    data: z.object({ botId: z.string() }),
+  },
   BOT_NOT_FOUND: {
     status: 404,
     message: "The requested Bot was not found.",
@@ -153,7 +164,7 @@ export const ErrorMap = {
     message: "This chat cannot be advanced by the runner.",
     data: z.object({
       sessionId: z.string(),
-      kind: z.enum(["main", "subagent", "side"]),
+      kind: z.enum(["main", "subagent", "side", "automation"]),
     }),
   },
   SESSION_NOT_SIDE: {
@@ -161,7 +172,7 @@ export const ErrorMap = {
     message: "This chat is not a side session.",
     data: z.object({
       sessionId: z.string(),
-      kind: z.enum(["main", "subagent", "side"]),
+      kind: z.enum(["main", "subagent", "side", "automation"]),
     }),
   },
   NOTHING_TO_COMPACT: {

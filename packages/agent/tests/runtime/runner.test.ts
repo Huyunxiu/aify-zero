@@ -1360,7 +1360,7 @@ describe("AgentRunner host seam and internal wiring", () => {
       listTimers: () => Promise.resolve([]),
       cancelTimer: () => Promise.resolve(false),
       fireDueTimers: () => Promise.resolve([]),
-      timerCounts: () => Promise.resolve({ pending: 0, pendingSchedules: 0 }),
+      timerCounts: () => Promise.resolve({ pending: 0 }),
     };
 
     const assembled: SessionAgentOptions[] = [];

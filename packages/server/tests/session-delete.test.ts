@@ -41,7 +41,6 @@ async function seedTimer(sessionId: string, toolCallId: string): Promise<void> {
     toolCallId,
     note: "提醒",
     dueAt: Date.now() + 60_000,
-    recurrence: null,
     payload: { model: { providerId: "test-provider", modelId: "test-model" } },
   });
 }

@@ -1,5 +1,9 @@
 import type { AgentToolSet } from "@workspace/agent";
-import { isSystemStepSource, TIMER_INBOX_KIND } from "@workspace/agent-client";
+import {
+  AUTOMATION_INBOX_KIND,
+  isSystemStepSource,
+  TIMER_INBOX_KIND,
+} from "@workspace/agent-client";
 import type {
   AgentTurn,
   DeliverAt,
@@ -288,14 +292,15 @@ export class InboxStore implements Pick<
 }
 
 /**
- * Land one due timer in the inbox.
+ * Land one scheduled item in the inbox.
  *
- * The key names the timer, so a second fire of the same timer replaces the body of
- * one item and never adds a second. A due timer is not a user interruption: it waits
- * for the current run and does not cut the running turn.
+ * The key names the row that produced it, so a second firing replaces the body of
+ * one item and never adds a second. Scheduled work is not a user interruption: it
+ * waits for the current run and does not cut the running turn.
  */
-export async function landTimerInboxItemIn(
+async function landScheduledInboxItemIn(
   tx: Transaction,
+  kind: typeof TIMER_INBOX_KIND | typeof AUTOMATION_INBOX_KIND,
   input: {
     sessionId: string;
     dedupeKey: string;
@@ -307,7 +312,7 @@ export async function landTimerInboxItemIn(
     .insert(inbox_item_table)
     .values({
       sessionId: input.sessionId,
-      kind: TIMER_INBOX_KIND,
+      kind,
       dedupeKey: input.dedupeKey,
       deliverAt: "run-boundary",
       content: input.content,
@@ -317,4 +322,30 @@ export async function landTimerInboxItemIn(
       target: [inbox_item_table.sessionId, inbox_item_table.dedupeKey],
       set: { dedupeKey: input.dedupeKey, content: input.content },
     });
+}
+
+/** Land one due timer in the inbox. */
+export async function landTimerInboxItemIn(
+  tx: Transaction,
+  input: {
+    sessionId: string;
+    dedupeKey: string;
+    content: AgentUserTurn;
+    payload: InboxPayload;
+  }
+): Promise<void> {
+  await landScheduledInboxItemIn(tx, TIMER_INBOX_KIND, input);
+}
+
+/** Land one Automation firing in the inbox. */
+export async function landAutomationInboxItemIn(
+  tx: Transaction,
+  input: {
+    sessionId: string;
+    dedupeKey: string;
+    content: AgentUserTurn;
+    payload: InboxPayload;
+  }
+): Promise<void> {
+  await landScheduledInboxItemIn(tx, AUTOMATION_INBOX_KIND, input);
 }

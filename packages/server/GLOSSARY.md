@@ -102,6 +102,24 @@ One row in the list: a title, its owning Bot, an optional attached project, turn
 the last activity; it is also where a run executes.
 _Avoid_: 对话, 线程, chat, thread
 
+**Automation (自动化)**:
+A recurring task that one Bot owns: a prompt, a rule, the run settings, and an enabled flag. It is
+not a Session and it is not a Timer; it outlives the chat that made it. Each firing runs in an
+Automation Session, and the store writes the run session, the inbox item, and the next due time in
+one transaction.
+_Avoid_: 日程, Schedule, 周期定时器, cron, 定时任务
+
+**Automation Session (自动化会话)**:
+The session of one Automation firing, with `kind = "automation"` and an `automationId`. It holds a
+full transcript and reads Bot Memory, and every session list and every memory read keeps it out by
+naming `kind = "main"`.
+_Avoid_: 定时任务会话, 后台会话, 周期会话
+
+**Output Mode (输出方式)**:
+How an Automation gives its runs a session. `merged` reuses one session across firings; `isolated`
+starts a new one each time. Changing it never deletes or migrates a run.
+_Avoid_: 会话策略, 复用模式
+
 **Host Session (宿主会话)**:
 The top-level session that owns a Side Session. The Side Session reads its settled turns and
 follows its Bot, project, and Approval Policy. It is not the server module that owns a run.
@@ -170,8 +188,8 @@ _Avoid_: 兼容类型, 接口类型
 
 **Time Zone (时区)**:
 The IANA name of the user's location, stored in user settings; when unset, it follows the host. A
-calendar rule of a schedule freezes this value on itself at write time and does not follow setting
-changes after that.
+calendar rule of an Automation freezes this value on itself at write time and does not follow
+setting changes after that.
 _Avoid_: 地区, 本地时间, UTC 偏移
 
 **Operator (操作者)**:

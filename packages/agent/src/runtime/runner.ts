@@ -949,25 +949,14 @@ export class AgentRunner {
     return { canceled };
   }
 
-  /** Broadcast live updates after scheduled timers fire and advance or delete. */
+  /** Broadcast live updates after due timers fire and leave the pending set. */
   notifyTimersFired(fired: readonly FiredTimer[]): void {
     for (const timer of fired) {
-      if (timer.nextDueAt === null) {
-        this.#events.broadcastActivity(timer.sessionId, {
-          kind: "timer",
-          action: "removed",
-          id: timer.id,
-        });
-      } else {
-        this.#events.broadcastActivity(timer.sessionId, {
-          kind: "timer",
-          action: "upsert",
-          item: toBackgroundTimerItem({
-            ...timer,
-            dueAt: timer.nextDueAt,
-          }),
-        });
-      }
+      this.#events.broadcastActivity(timer.sessionId, {
+        kind: "timer",
+        action: "removed",
+        id: timer.id,
+      });
     }
   }
 

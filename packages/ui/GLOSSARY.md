@@ -170,6 +170,24 @@ The session still runs and still reads its event stream, but another route cover
 the reader cannot see it.
 _Avoid_: Hidden, paused, in the background
 
+**Hidden**:
+The session is mounted and keeps its stream, draft, and scroll position, but a route of its
+own takes the main pane and draws it out of view. `/automations` hides the session; it does
+not cover it, and it does not unmount it.
+_Avoid_: Unmounted, covered, closed
+
+**Automations Page**:
+The `/automations` screen in the main pane: the Automations of every Bot with their state,
+their rule, their next run, and their actions. The sidebar stays beside it, and the session
+stays hidden behind it.
+_Avoid_: Automation settings, schedule page, automation overlay
+
+**Automation Folder**:
+The sidebar row of one Automation that has at least one run. It opens on its runs, newest
+first, and its menu has one item: `Open Automation`. An Automation with no run has no
+folder.
+_Avoid_: Automation group, automation list, run list
+
 **Read Mark**:
 The act that clears a session's unread tick and expires its pending Outbox Items. A page
 marks a session read only while the page is visible and the session is not Covered
