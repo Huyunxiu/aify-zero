@@ -101,7 +101,7 @@ function AutomationRow({
   return (
     <li
       className="group/row flex scroll-mt-4 flex-col gap-2 border-border border-b px-4 py-3 last:border-b-0 hover:bg-accent"
-      data-focused={focused ? "" : undefined}
+      aria-current={focused ? "true" : undefined}
       id={`automation-row-${automation.id}`}
     >
       <div className="flex items-center gap-3">
