@@ -48,6 +48,7 @@ export function createSessionRouter(runtime: ServerRuntime) {
     listSessionResources,
     getContextBreakdown,
     setApprovalPolicy,
+    setAllowRules,
   } = createSessionQueryProcedures(runtime);
 
   const createSession = publicProcedure
@@ -232,6 +233,7 @@ export function createSessionRouter(runtime: ServerRuntime) {
   return {
     createSession,
     setApprovalPolicy,
+    setAllowRules,
     deleteSession,
     listSessions,
     getSession,

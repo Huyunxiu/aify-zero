@@ -6,6 +6,7 @@ import {
   createMcpToolApprovalPattern,
   mcpApprovalClass,
   McpExtension,
+  mcpServerNameForTool,
   MemoryExtension,
   SkillExtension,
   timeZoneOrHost,
@@ -20,6 +21,10 @@ import type {
   SessionHostConfig,
   SessionKind,
 } from "@workspace/agent";
+import type {
+  AllowRule,
+  ApprovalJudgeEventPayload,
+} from "@workspace/agent-client";
 
 import type { DataPaths } from "../config";
 import { resolveEffectiveMcpServers } from "../mcp/effective";
@@ -71,6 +76,17 @@ export interface SessionHostResolverDeps {
    * A run manages the Automations of the Bot it belongs to, not of the session.
    */
   readonly automationTools: () => AutomationToolsPort | undefined;
+  /** Load active session and persistent Allow Rules for one run. */
+  readonly loadAllowRules?: (input: {
+    sessionId: string;
+    botId: string;
+    projectId?: string;
+  }) => Promise<AllowRule[]>;
+  /** Record one Approval Judge audit event on the session event log. */
+  readonly onJudgeEvent?: (
+    sessionId: string,
+    event: ApprovalJudgeEventPayload
+  ) => Promise<void> | void;
 }
 
 /**
@@ -101,7 +117,7 @@ export function createSessionHostResolver(deps: SessionHostResolverDeps) {
 
     const botTools = deps.botTools();
     const automationTools = deps.automationTools();
-    const [delegatableBots, sandbox, settings] = await Promise.all([
+    const [delegatableBots, sandbox, settings, allowRules] = await Promise.all([
       deps.resolveDelegatableBots(bot.id),
       deps.sandboxes.acquire({
         sessionId,
@@ -113,7 +129,20 @@ export function createSessionHostResolver(deps: SessionHostResolverDeps) {
         homeDir: dirs.botIsolatedHomeDir,
       }),
       deps.settings.getUserSettings(),
+      deps.loadAllowRules
+        ? deps.loadAllowRules({
+            sessionId,
+            botId: bot.id,
+            ...(dirs.hasProject && projectId !== undefined
+              ? { projectId }
+              : {}),
+          })
+        : Promise.resolve([]),
     ]);
+    const configuredJudge = settings.approvalJudgeModel
+      ? await deps.settings.findConfiguredModel(settings.approvalJudgeModel)
+      : undefined;
+    const approvalJudgeModel = configuredJudge?.ref ?? configured.ref;
     const timeZone = timeZoneOrHost(settings.timeZone);
     const effectiveMcpServers = resolveEffectiveMcpServers(
       bot.mcp,
@@ -175,6 +204,17 @@ export function createSessionHostResolver(deps: SessionHostResolverDeps) {
         deps.mcpManager,
         effectiveMcpServerIds
       ),
+      allowRules,
+      persistentRuleScope: dirs.hasProject ? "project" : "bot",
+      approvalJudgeModel,
+      resolveMcpServerName: (toolName) =>
+        mcpServerNameForTool(deps.mcpManager, toolName, effectiveMcpServerIds),
+      ...(deps.onJudgeEvent
+        ? {
+            onJudgeEvent: (event: ApprovalJudgeEventPayload) =>
+              deps.onJudgeEvent?.(sessionId, event),
+          }
+        : {}),
       ...(bot.instructions?.trim()
         ? { botInstructions: bot.instructions }
         : {}),

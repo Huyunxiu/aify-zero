@@ -83,6 +83,7 @@ const botRow = (overrides: Partial<BotModel> & { id: string }): BotModel => ({
   defaultProjectId: null,
   workspaceDir: null,
   defaultApprovalPolicy: "edit",
+  allowRules: [],
   toolGroups: { ...CUSTOM_BOT_TOOL_GROUPS },
   sandbox: sandbox("inherit"),
   env: {},

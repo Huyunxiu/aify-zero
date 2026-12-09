@@ -3,6 +3,7 @@ import type { ModelEffort } from "@workspace/shared/constants";
 import type { ModelRef } from "@workspace/shared/model";
 import { z } from "zod";
 
+import type { AllowRule } from "./allow-rule";
 import { APPROVAL_POLICIES } from "./approval-policy";
 import type { ApprovalPolicy } from "./approval-policy";
 import { mcpServerSchema } from "./mcp-config";
@@ -274,6 +275,7 @@ export type BotConfig = {
   defaultEffort: ModelEffort | null;
   defaultProjectId: string | null;
   defaultApprovalPolicy: ApprovalPolicy;
+  allowRules: AllowRule[];
   toolGroups: BotToolGroups;
   sandbox: BotSandboxConfig;
   skills: BotSkillsConfig;

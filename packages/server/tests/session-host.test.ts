@@ -149,6 +149,7 @@ function createDeps(overrides: Partial<SessionHostDependencies> = {}) {
         projectId: null,
         approvalPolicy: "edit" as const,
         activeStreamId: null,
+        allowRules: [],
       })
     ),
     findSessionRow: vi.fn<SessionHostStore["findSessionRow"]>(() =>
@@ -160,6 +161,15 @@ function createDeps(overrides: Partial<SessionHostDependencies> = {}) {
     setSessionApprovalPolicy: vi.fn<
       SessionHostStore["setSessionApprovalPolicy"]
     >(() => Promise.resolve(1)),
+    setSessionAllowRules: vi.fn<SessionHostStore["setSessionAllowRules"]>(() =>
+      Promise.resolve(1)
+    ),
+    addSessionAllowRule: vi.fn<SessionHostStore["addSessionAllowRule"]>(() =>
+      Promise.resolve(1)
+    ),
+    getBranchTurns: vi.fn<SessionHostStore["getBranchTurns"]>(() =>
+      Promise.resolve([])
+    ),
     markSessionRead: vi.fn<SessionHostStore["markSessionRead"]>(() =>
       Promise.resolve(1)
     ),
@@ -394,6 +404,7 @@ describe("session host", () => {
         projectId: "proj-1",
         approvalPolicy: "edit",
         activeStreamId: null,
+        allowRules: [],
       });
       await host.enqueueInboxItem({
         sessionId: "s-attached",
@@ -412,6 +423,7 @@ describe("session host", () => {
         projectId: null,
         approvalPolicy: "edit",
         activeStreamId: null,
+        allowRules: [],
       });
       await host.enqueueInboxItem({
         sessionId: "s-detached",
@@ -689,6 +701,7 @@ describe("session host", () => {
         projectId: null,
         approvalPolicy: "edit",
         activeStreamId: "run-1",
+        allowRules: [],
       });
 
       await host.stopSession("s-stop");

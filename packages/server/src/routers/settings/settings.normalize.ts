@@ -241,6 +241,10 @@ export function normalizeUserSettings(
     ...merged,
     providers,
     defaultModel: normalizeDefaultModel(merged.defaultModel, providers),
+    approvalJudgeModel: normalizeDefaultModel(
+      merged.approvalJudgeModel,
+      providers
+    ),
     timeZone: normalizeTimeZone(merged.timeZone),
     shortcuts: normalizeShortcutOverrides(merged.shortcuts),
   });

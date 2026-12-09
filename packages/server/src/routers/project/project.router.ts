@@ -55,7 +55,11 @@ export function createProjectRouter(runtime: ServerRuntime) {
         });
       }
 
-      return await projectRepo.update(projectId, data);
+      const { allowRules, ...rest } = data;
+      return await projectRepo.update(projectId, {
+        ...rest,
+        ...(allowRules === undefined ? {} : { allowRules }),
+      });
     });
 
   return {

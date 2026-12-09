@@ -1,4 +1,5 @@
 import {
+  allowRuleSchema,
   botCompactionOverrideSchema,
   botDelegationConfigSchema,
   botEffortSchema,
@@ -25,6 +26,7 @@ export const createBotInputSchema = z.object({
   defaultEffort: botEffortSchema.nullable().optional(),
   defaultProjectId: z.string().min(1).nullable().optional(),
   defaultApprovalPolicy: approvalPolicySchema.optional(),
+  allowRules: z.array(allowRuleSchema).optional(),
   includeGlobalContext: z.boolean().optional(),
   skills: botSkillsConfigSchema.optional(),
   mcp: botMcpConfigSchema.optional(),
@@ -44,6 +46,7 @@ export const updateBotInputSchema = z.object({
   defaultEffort: botEffortSchema.nullable().optional(),
   defaultProjectId: z.string().min(1).nullable().optional(),
   defaultApprovalPolicy: approvalPolicySchema.optional(),
+  allowRules: z.array(allowRuleSchema).optional(),
   includeGlobalContext: z.boolean().optional(),
   skills: botSkillsConfigSchema.optional(),
   mcp: botMcpConfigSchema.optional(),

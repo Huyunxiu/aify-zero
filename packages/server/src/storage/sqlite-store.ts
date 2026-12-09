@@ -2,6 +2,7 @@ import type {
   ActionPayload,
   AgentToolSet,
   AgentTurn,
+  AllowRule,
   ApprovalPolicy,
   DeliverAt,
   EnqueueInboxInput,
@@ -54,6 +55,7 @@ import { SessionEventStore } from "./session-event-store";
 import { createSessionLocks } from "./session-lock";
 import type { SessionLocks } from "./session-lock";
 import { SessionStore } from "./session-store";
+import type { StoredSessionModel } from "./session-store";
 import { StepStore } from "./step-store";
 import { TimerStore } from "./timer-store";
 import { TranscriptIndex } from "./transcript-index";
@@ -281,29 +283,31 @@ export class SQLiteStore
     kind: SessionModel["kind"];
     projectId?: string;
     botId?: string;
-  }): Promise<SessionModel[]> {
+  }): Promise<StoredSessionModel[]> {
     return await this.#sessions.listSessions(input);
   }
 
   async findSessionByParentToolCall(input: {
     parentSessionId: string;
     toolCallId: string;
-  }): Promise<SessionModel | null> {
+  }): Promise<StoredSessionModel | null> {
     return await this.#sessions.findSessionByParentToolCall(input);
   }
 
   async findSessionBySubagentName(input: {
     parentSessionId: string;
     name: string;
-  }): Promise<SessionModel | null> {
+  }): Promise<StoredSessionModel | null> {
     return await this.#sessions.findSessionBySubagentName(input);
   }
 
-  async listChildSessions(parentSessionId: string): Promise<SessionModel[]> {
+  async listChildSessions(
+    parentSessionId: string
+  ): Promise<StoredSessionModel[]> {
     return await this.#sessions.listChildSessions(parentSessionId);
   }
 
-  async listSideSessions(hostSessionId: string): Promise<SessionModel[]> {
+  async listSideSessions(hostSessionId: string): Promise<StoredSessionModel[]> {
     return await this.#sessions.listSideSessions(hostSessionId);
   }
 
@@ -311,11 +315,11 @@ export class SQLiteStore
     return await this.#sessions.promoteSession(sessionId);
   }
 
-  async listInterruptedSessions(): Promise<SessionModel[]> {
+  async listInterruptedSessions(): Promise<StoredSessionModel[]> {
     return await this.#sessions.listInterruptedSessions();
   }
 
-  async listSessionsHoldingAnAnswer(): Promise<SessionModel[]> {
+  async listSessionsHoldingAnAnswer(): Promise<StoredSessionModel[]> {
     return await this.#sessions.listSessionsHoldingAnAnswer();
   }
 
@@ -323,13 +327,13 @@ export class SQLiteStore
     return await this.#sessions.saveSession(session);
   }
 
-  async listSessionsByBotId(botId: string): Promise<SessionModel[]> {
+  async listSessionsByBotId(botId: string): Promise<StoredSessionModel[]> {
     return await this.#sessions.listSessionsByBotId(botId);
   }
 
   async listSessionsByBotOrDelegateBotId(
     botId: string
-  ): Promise<SessionModel[]> {
+  ): Promise<StoredSessionModel[]> {
     return await this.#sessions.listSessionsByBotOrDelegateBotId(botId);
   }
 
@@ -341,15 +345,15 @@ export class SQLiteStore
     botId: string;
     after: number | null;
     cutoff: number;
-  }): Promise<SessionModel[]> {
+  }): Promise<StoredSessionModel[]> {
     return await this.#sessions.listSessionsForConsolidation(input);
   }
 
-  async getSessionById(sessionId: string): Promise<SessionModel | null> {
+  async getSessionById(sessionId: string): Promise<StoredSessionModel | null> {
     return await this.#sessions.getSessionById(sessionId);
   }
 
-  async findSessionRow(sessionId: string): Promise<SessionModel | null> {
+  async findSessionRow(sessionId: string): Promise<StoredSessionModel | null> {
     return await this.#sessions.findSessionRow(sessionId);
   }
 
@@ -387,6 +391,20 @@ export class SQLiteStore
     policy: ApprovalPolicy
   ): Promise<number> {
     return await this.#sessions.setSessionApprovalPolicy(sessionId, policy);
+  }
+
+  async setSessionAllowRules(
+    sessionId: string,
+    rules: readonly AllowRule[]
+  ): Promise<number> {
+    return await this.#sessions.setSessionAllowRules(sessionId, rules);
+  }
+
+  async addSessionAllowRule(
+    sessionId: string,
+    rule: AllowRule
+  ): Promise<number> {
+    return await this.#sessions.addSessionAllowRule(sessionId, rule);
   }
 
   async getBranchTurns(

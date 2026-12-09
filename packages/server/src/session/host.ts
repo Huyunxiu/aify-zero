@@ -25,14 +25,19 @@ import type {
 } from "@workspace/agent";
 import {
   DEFAULT_BOT_ID,
+  dedupeAllowRules,
+  findToolApprovalRequests,
   generateStepId,
   generateTurnId,
+  readApprovalRequestDescriptor,
 } from "@workspace/agent-client";
 import type {
   ActionPayload,
   AgentTurn,
   AgentUserPart,
   AgentUserTurn,
+  AllowRule,
+  AllowRuleScope,
   ApprovalPolicy,
   InboxItem,
   JobOutputStreamEvent,
@@ -105,6 +110,7 @@ export interface SessionHostStore {
     projectId: string | null;
     approvalPolicy: ApprovalPolicy;
     activeStreamId: string | null;
+    allowRules: AllowRule[];
   } | null>;
   findSessionRow(sessionId: string): Promise<{ deletedAt: Date | null } | null>;
   updateSessionById(sessionId: string, title: string): Promise<number>;
@@ -112,6 +118,15 @@ export interface SessionHostStore {
     sessionId: string,
     policy: ApprovalPolicy
   ): Promise<number>;
+  setSessionAllowRules(
+    sessionId: string,
+    rules: readonly AllowRule[]
+  ): Promise<number>;
+  addSessionAllowRule(sessionId: string, rule: AllowRule): Promise<number>;
+  getBranchTurns(
+    sessionId: string,
+    options?: { activeStreamId?: string }
+  ): Promise<{ content: AgentTurn }[]>;
   markSessionRead(sessionId: string): Promise<number>;
   /** Record what a person did, so the session keeps the moment of the change. */
   appendAction(input: {
@@ -140,6 +155,11 @@ export interface SessionHostDependencies {
     Pick<NormalizedBot, "id" | "defaultProjectId" | "defaultApprovalPolicy">
   >;
   findProjectById: (id: string) => Promise<{ id: string } | null>;
+  addProjectAllowRule?: (
+    projectId: string,
+    rule: AllowRule
+  ) => Promise<unknown>;
+  addBotAllowRule?: (botId: string, rule: AllowRule) => Promise<unknown>;
   logger?: { warn(message: string, error?: unknown): void };
 }
 
@@ -269,6 +289,10 @@ export interface SessionHost {
     sessionId: string,
     approvalPolicy: ApprovalPolicy
   ): Promise<{ sessionId: string; approvalPolicy: ApprovalPolicy }>;
+  setAllowRules(
+    sessionId: string,
+    allowRules: readonly AllowRule[]
+  ): Promise<{ sessionId: string; allowRules: AllowRule[] }>;
   markSessionRead(
     sessionId: string
   ): Promise<{ sessionId: string; updated: number }>;
@@ -464,8 +488,82 @@ export function createSessionHost(deps: SessionHostDependencies): SessionHost {
     findConfiguredModel: lookupModel,
     resolveBotForRun: lookupBot,
     findProjectById: lookupProject,
+    addProjectAllowRule,
+    addBotAllowRule,
     logger = defaultLogger,
   } = deps;
+
+  /**
+   * Persist Operator-selected Allow Rules derived strictly from server-computed
+   * `ApprovalRequestDescriptor` suggestions before resuming the run.
+   */
+  const grantSuggestedAllowRules = async (input: {
+    ownerSessionId: string;
+    targetSessionId: string;
+    answers: readonly {
+      approvalId: string;
+      approved: boolean;
+      allowRuleScope?: AllowRuleScope;
+    }[];
+  }): Promise<void> => {
+    const requested = input.answers.filter(
+      (answer) => answer.approved && answer.allowRuleScope !== undefined
+    );
+    if (requested.length === 0) {
+      return;
+    }
+
+    const ownerSession = await store.getSessionById(input.ownerSessionId);
+    if (!ownerSession) {
+      return;
+    }
+
+    const targetSession =
+      input.targetSessionId === input.ownerSessionId
+        ? ownerSession
+        : await store.getSessionById(input.targetSessionId);
+    if (!targetSession) {
+      return;
+    }
+
+    const branchTurns = await store.getBranchTurns(
+      input.targetSessionId,
+      targetSession.activeStreamId
+        ? { activeStreamId: targetSession.activeStreamId }
+        : {}
+    );
+    const heldParts = findToolApprovalRequests(
+      branchTurns.map((turn) => turn.content)
+    );
+
+    for (const answer of requested) {
+      const part = heldParts.find(
+        (candidate) => candidate.approval.id === answer.approvalId
+      );
+      const suggestion = part
+        ? readApprovalRequestDescriptor(part.approval.descriptor)?.suggestion
+        : undefined;
+      if (!suggestion) {
+        continue;
+      }
+
+      if (answer.allowRuleScope === "session") {
+        await store.addSessionAllowRule(input.ownerSessionId, suggestion.rule);
+      } else if (
+        answer.allowRuleScope === "project" &&
+        ownerSession.projectId &&
+        suggestion.persistentScope === "project"
+      ) {
+        await addProjectAllowRule?.(ownerSession.projectId, suggestion.rule);
+      } else if (
+        answer.allowRuleScope === "bot" &&
+        !ownerSession.projectId &&
+        suggestion.persistentScope === "bot"
+      ) {
+        await addBotAllowRule?.(ownerSession.botId, suggestion.rule);
+      }
+    }
+  };
 
   async function resolveModel(
     model: ModelRef,
@@ -533,6 +631,11 @@ export function createSessionHost(deps: SessionHostDependencies): SessionHost {
 
       // Approval resumption answers held tool calls without creating a new user turn.
       if (approvals?.length) {
+        await grantSuggestedAllowRules({
+          ownerSessionId: sessionId,
+          targetSessionId: sessionId,
+          answers: approvals,
+        });
         try {
           await runner.resume({
             sessionId,
@@ -804,6 +907,11 @@ export function createSessionHost(deps: SessionHostDependencies): SessionHost {
 
     async respondSubagentApproval(sessionId, subagentSessionId, approvals) {
       await assertActiveSession(sessionId);
+      await grantSuggestedAllowRules({
+        ownerSessionId: sessionId,
+        targetSessionId: subagentSessionId,
+        answers: approvals,
+      });
       try {
         return await runner.respondSubagentApproval(
           sessionId,
@@ -871,6 +979,15 @@ export function createSessionHost(deps: SessionHostDependencies): SessionHost {
       });
 
       return { sessionId, approvalPolicy };
+    },
+
+    async setAllowRules(sessionId, allowRules) {
+      const normalized = dedupeAllowRules(allowRules);
+      const updated = await store.setSessionAllowRules(sessionId, normalized);
+      if (updated === 0) {
+        throw new ApiError("SESSION_NOT_FOUND", { data: { sessionId } });
+      }
+      return { sessionId, allowRules: normalized };
     },
 
     async markSessionRead(sessionId) {

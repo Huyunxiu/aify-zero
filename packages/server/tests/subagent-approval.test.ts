@@ -12,6 +12,7 @@
 import type { McpServerConfig } from "@workspace/agent";
 import type { SessionStreamEvent } from "@workspace/agent-client";
 import { SUBAGENT_NOTICE_STEP_SOURCE } from "@workspace/agent-client";
+import type { Rule } from "@workspace/agent/testing";
 import { startFakeProvider } from "@workspace/agent/testing";
 import { describe, expect, test, vi } from "vitest";
 
@@ -119,9 +120,9 @@ const childIdOf = async (store: SQLiteStore): Promise<string | undefined> => {
  * Each test owns one: the fake provider answers a scene whose rules are consumed
  * once, so two tests that share one provider would fight over the answers.
  */
-const startScene = async (): Promise<Scene> => {
+const startScene = async (rules: Rule[] = RULES): Promise<Scene> => {
   const fakeProvider = await startFakeProvider({
-    scenario: { name: "subagent-approval", rules: RULES },
+    scenario: { name: "subagent-approval", rules },
   });
   const calls: string[] = [];
   const server = await createTestServer("aify-subagent-approval-", {
@@ -472,6 +473,83 @@ describe("a Subagent approval over the session API", () => {
       // The child continued and reported the refusal, so the parent hears it.
       await waitForNotice(scene);
       expect(outcome).toStrictEqual({ status: "resumed" });
+    } finally {
+      await scene.close();
+    }
+  }, 60_000);
+
+  test("approving with session scope saves the Allow Rule on the parent and reuses it", async () => {
+    const secondCallRules: Rule[] = [
+      {
+        toolCall: {
+          args: {
+            description: "guarded child",
+            prompt: "Destroy two records.",
+            subagent_type: "general",
+          },
+          name: "create-subagent",
+        },
+        when: { bodyContains: PARENT_PROMPT, stream: true },
+      },
+      {
+        answer: "parent done",
+        when: { bodyContains: PARENT_PROMPT, stream: true },
+      },
+      {
+        toolCall: { args: { id: "record-1" }, name: "guard__destroy" },
+        when: { bodyContains: SUBAGENT_PROMPT, stream: true },
+      },
+      {
+        toolCall: { args: { id: "record-2" }, name: "guard__destroy" },
+        when: { bodyContains: SUBAGENT_PROMPT, stream: true },
+      },
+      {
+        answer: "both destroyed",
+        when: { bodyContains: SUBAGENT_PROMPT, stream: true },
+      },
+      { answer: "Approval", when: { stream: false } },
+      ...Array.from({ length: 4 }, () => ({
+        answer: "noted",
+        when: { stream: true },
+      })),
+    ];
+    const scene = await startScene(secondCallRules);
+    const { client } = scene;
+
+    try {
+      const botId = await createGuardedBot(scene);
+      await openSession(scene, botId);
+      const childSessionId = await waitForPark(scene);
+
+      const activities = await client.session.listSessionActivities({
+        sessionId: SESSION,
+      });
+      const approval = activities.subagents.find(
+        (subagent) => subagent.sessionId === childSessionId
+      )?.pendingApprovals?.[0];
+      expect(approval?.descriptor?.suggestion).toBeDefined();
+
+      await client.session.respondSessionSubagentApproval({
+        approvals: [
+          {
+            approvalId: approval!.approvalId,
+            approved: true,
+            allowRuleScope: "session",
+          },
+        ],
+        sessionId: SESSION,
+        subagentSessionId: childSessionId,
+      });
+
+      await waitForNotice(scene);
+      const parentSession = await scene.store.getSessionById(SESSION);
+
+      expect(scene.calls).toStrictEqual(["destroy", "destroy"]);
+      expect(parentSession?.allowRules).toContainEqual({
+        kind: "mcp",
+        serverName: "guard",
+        toolName: "guard__destroy",
+      });
     } finally {
       await scene.close();
     }

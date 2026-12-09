@@ -1653,6 +1653,7 @@ export class SubagentSupervisor {
 
     const resolution = await this.#resolveSubagentHost({
       childSessionId: child.sessionId,
+      parentSessionId: owner.parentSessionId,
       botId: child.delegateBotId,
       fallbackModel: owner.model,
       ...(owner.modelEffort === undefined

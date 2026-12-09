@@ -30,6 +30,8 @@ export type DelegatableBot = {
 export type SubagentHostRequest = {
   /** The child session that will hold the transcript. */
   childSessionId: string;
+  /** The parent session that owns the child, used to inherit session Allow Rules. */
+  parentSessionId?: string;
   /** The target Bot to run as. */
   botId: string;
   /** The parent run's model, used when the target Bot names none of its own. */

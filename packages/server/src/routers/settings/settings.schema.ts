@@ -123,6 +123,8 @@ export const userSettingsSchema = z.object({
   language: z.string(),
   /** 新会话默认使用的模型；localStorage 里的选择优先。 */
   defaultModel: modelRefSchema.nullable(),
+  /** Optional model for the Approval Judge under `auto`; null falls back to the session model. */
+  approvalJudgeModel: modelRefSchema.nullable(),
   /** 已配置的供应商，模型内嵌在它们下面。 */
   providers: z.array(providerSchema),
   /** MCP 服务器；连接由进程共享，配置只存在这里。 */
@@ -151,6 +153,7 @@ export const USER_SETTINGS_DEFAULTS: UserSettings = {
   theme: "system",
   language: "en-US",
   defaultModel: null,
+  approvalJudgeModel: null,
   providers: [],
   mcpServers: [],
   compaction: {
