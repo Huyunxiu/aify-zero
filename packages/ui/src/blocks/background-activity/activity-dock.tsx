@@ -45,7 +45,7 @@ import { useBackgroundActivity } from "./context";
 import {
   formatClock,
   JOB_STATUS_LABEL_KEYS,
-  TIMER_KIND_LABEL_KEYS,
+  TIMER_KIND_LABEL_KEY,
 } from "./format";
 import { JobOutputPane } from "./job-output-pane";
 import type { BackgroundActivityControls } from "./use-activity-actions";
@@ -399,7 +399,7 @@ function TimerRow({
       <span className="min-w-0 flex-1 truncate text-sm">{item.note}</span>
       <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground text-xs">
         <span className="text-muted-foreground/70">
-          {t(TIMER_KIND_LABEL_KEYS[item.kind])}
+          {t(TIMER_KIND_LABEL_KEY)}
         </span>
         <span aria-hidden>·</span>
         <DueText dueAt={item.dueAt} />

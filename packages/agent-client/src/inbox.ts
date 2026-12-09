@@ -31,6 +31,9 @@ export const TIMER_INBOX_KIND = "timer";
 /** 子代理落定专用的待办项种类。 */
 export const SUBAGENT_NOTICE_INBOX_KIND = "subagent-settled";
 
+/** The inbox kind of one Automation firing. */
+export const AUTOMATION_INBOX_KIND = "automation";
+
 /**
  * 待办项的种类。
  *
@@ -42,7 +45,8 @@ export type InboxKind =
   | typeof USER_MESSAGE_INBOX_KIND
   | typeof JOB_NOTICE_INBOX_KIND
   | typeof TIMER_INBOX_KIND
-  | typeof SUBAGENT_NOTICE_INBOX_KIND;
+  | typeof SUBAGENT_NOTICE_INBOX_KIND
+  | typeof AUTOMATION_INBOX_KIND;
 
 /**
  * 一条完成通知的形状：投进收件箱时记的种类，和它变成回合后 step 上记的来源。

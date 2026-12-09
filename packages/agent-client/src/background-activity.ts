@@ -24,12 +24,6 @@ export type JobChunk = {
   readonly gapBefore?: true;
 };
 
-/** Persisted recurrence rule for one schedule `Timer`. */
-export type RecurrenceRule =
-  | { type: "daily"; at: string; timeZone: string }
-  | { type: "weekly"; at: string; weekdays: number[]; timeZone: string }
-  | { type: "interval"; everySeconds: number };
-
 /** The custom Bot a Subagent ran as; absent for a built-in Subagent type. */
 export type SubagentDelegateBot = {
   id: string;
@@ -133,13 +127,11 @@ export type BackgroundJobItem = {
   spillPaths: string[];
 };
 
-/** Summary of one pending `Timer` owned by a session. */
+/** Summary of one pending `Timer` owned by a session; a Timer is one one-shot follow-up. */
 export type BackgroundTimerItem = {
   id: string;
-  kind: "follow-up" | "schedule";
   note: string;
   dueAt: number;
-  recurrence: RecurrenceRule | null;
   createdAt: number;
 };
 

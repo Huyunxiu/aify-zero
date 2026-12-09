@@ -215,25 +215,40 @@ does not get the background activities of its source session.
 _Avoid_: 任务、Tasks、后台任务合集
 
 **Timer (定时器)**:
-An object on a session that has a next fire time. At that time, it writes one inbox item,
-and the session can wake for that item. A timer does not run the model itself, and it does
-not belong to one run. Two kinds: Follow-up and Schedule.
+An object on a session that has one fire time. At that time, it writes one inbox item, and
+the session can wake for that item. A timer does not run the model itself, does not belong
+to one run, and fires one time. It is not a recurring task; that is an Automation.
 _Avoid_: 提醒、闹钟、定时任务、cron
 
 **Follow-up (跟进)**:
-A timer that fires one time. After it fires, it no longer exists. The run at that time uses
-the model that was set when the follow-up was made.
+The one thing a timer does: it wakes the session one time. After it fires, the timer no
+longer exists. The run at that time uses the model that was set when the timer was made.
 _Avoid_: 提醒、一次性任务、超时
 
-**Schedule (日程)**:
-A timer that repeats on a cycle. After it fires, it moves the due time to the next one,
-until someone cancels it. It holds one recurrence rule. A calendar rule also holds a time
-zone, fixed when the schedule is written.
-_Avoid_: 定时任务、周期任务、循环任务、cron
+**Automation (自动化)**:
+A recurring task of one Bot. It holds a prompt, a rule, a Bot, an optional Project, the run
+settings, an output mode, and an enabled flag. It is not a Session and it is not a Timer:
+it outlives the chat that made it, and every firing runs in an Automation Session. The
+Operator creates one on the Automations page, or a chat creates one with the
+`automation-*` tools.
+_Avoid_: 日程、Schedule、周期定时器、cron、定时任务
+
+**Output Mode (输出方式)**:
+How an Automation gives its runs a session. `merged` reuses one session, so the runs share
+context. `isolated` starts a new session per firing, so no run reads another. Changing the
+mode never deletes a run.
+_Avoid_: 会话策略、复用模式
+
+**Automation Session (自动化会话)**:
+The session of one Automation firing, with `kind = "automation"`. It holds a full
+transcript and reads Bot Memory. It never appears in a Bot or Project session list, and it
+is outside Memory Consolidation and Transcript Recall.
+_Avoid_: 定时任务会话、后台会话
 
 **Recurrence Rule (周期规则)**:
-The rhythm of a schedule: every day, some days of the week, or a fixed interval. The first
-two count local wall-clock time. The third counts absolute milliseconds.
+The rhythm of an Automation: every day, some days of the week, or a fixed interval. The
+first two count local wall-clock time. The third counts absolute milliseconds. A calendar
+rule holds the time zone it was written with.
 _Avoid_: cron 表达式、RRULE、重复规则
 
 **Steering (插话)**:

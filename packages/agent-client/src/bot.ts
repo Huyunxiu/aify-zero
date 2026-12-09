@@ -23,6 +23,7 @@ export const BOT_TOOL_GROUPS = [
   "timers",
   "subagent",
   "bots",
+  "automations",
 ] as const;
 
 export type BotToolGroup = (typeof BOT_TOOL_GROUPS)[number];
@@ -38,6 +39,7 @@ export const CUSTOM_BOT_TOOL_GROUPS: BotToolGroups = {
   timers: true,
   subagent: true,
   bots: false,
+  automations: true,
 };
 
 /**
@@ -62,6 +64,7 @@ const botToolGroupsObject = z
     timers: z.boolean(),
     subagent: z.boolean(),
     bots: z.boolean(),
+    automations: z.boolean(),
   })
   .strict();
 
@@ -73,7 +76,7 @@ export const botToolGroupsSchema: z.ZodType<BotToolGroups> =
  * A Tool group patch: every group is optional, and an omitted group is unchanged.
  *
  * The Bot management tools send a patch, so a call can change one group without
- * naming the other six.
+ * naming the other seven.
  */
 export const botToolGroupsPatchSchema = botToolGroupsObject.partial();
 
@@ -81,10 +84,12 @@ export const botToolGroupsPatchSchema = botToolGroupsObject.partial();
  * The Tool group input of the HTTP Bot API.
  *
  * The six original groups stay required, so a caller cannot half-describe the
- * set. `bots` is optional, so a caller written before it stays valid.
+ * set. `bots` and `automations` are optional, so a caller written before them
+ * stays valid.
  */
 export const botToolGroupsInputSchema = botToolGroupsObject.extend({
   bots: z.boolean().optional(),
+  automations: z.boolean().optional(),
 });
 
 /** Sandbox adapter choices stored on a Bot. `"inherit"` follows the server process default. */

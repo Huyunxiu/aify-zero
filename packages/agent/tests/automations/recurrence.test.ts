@@ -4,11 +4,11 @@ import {
   nextOccurrence,
   renderRecurrence,
   resolveRecurrence,
-} from "../../src/timers/recurrence.js";
-import type { RecurrenceRule } from "../../src/timers/recurrence.js";
+} from "../../src/automations/recurrence.js";
+import type { RecurrenceRule } from "../../src/automations/recurrence.js";
 import { hostTimeZone, isTimeZone } from "../../src/utils/time-zone.js";
 
-/** 用 ISO 时刻写期望值，读的人不必去认毫秒数。 */
+/** Write the expected value as an ISO instant, so a reader does not decode milliseconds. */
 const instant = (iso: string): number => Date.parse(iso);
 
 const SHANGHAI = "Asia/Shanghai";
@@ -21,7 +21,7 @@ const daily = (at = "09:00", timeZone = SHANGHAI): RecurrenceRule => ({
 
 describe(nextOccurrence, () => {
   test("picks today when the clock time is still ahead", () => {
-    // 上海 08:30 时找「每天九点」：就是今天九点。
+    // At 08:30 in Shanghai, "daily at nine" means today at nine.
     const next = nextOccurrence(daily(), {
       from: instant("2026-11-17T00:30:00Z"),
       after: instant("2026-11-17T00:30:00Z"),
@@ -48,7 +48,7 @@ describe(nextOccurrence, () => {
   });
 
   test("follows the local calendar across a spring-forward gap", () => {
-    // 2026-03-08 纽约没有 02:30，顺延到 03:30（-04:00 = 07:30Z）。
+    // 2026-03-08 in New York has no 02:30, so it moves to 03:30 (-04:00 = 07:30Z).
     const next = nextOccurrence(daily("02:30", "America/New_York"), {
       from: instant("2026-03-07T17:00:00Z"),
       after: instant("2026-03-07T17:00:00Z"),
@@ -58,7 +58,7 @@ describe(nextOccurrence, () => {
   });
 
   test("takes the first of two repeated local times", () => {
-    // 2026-11-01 纽约 01:30 出现两次，取第一次（-04:00 = 05:30Z）。
+    // 2026-11-01 in New York has 01:30 twice; take the first (-04:00 = 05:30Z).
     const next = nextOccurrence(daily("01:30", "America/New_York"), {
       from: instant("2026-11-01T04:00:00Z"),
       after: instant("2026-11-01T04:00:00Z"),
@@ -68,7 +68,7 @@ describe(nextOccurrence, () => {
   });
 
   test("weekly lands on the next listed weekday", () => {
-    // 2026-11-17 是周二，规则只要周一。
+    // 2026-11-17 is a Tuesday, and the rule accepts Monday only.
     const next = nextOccurrence(
       {
         type: "weekly",
@@ -86,7 +86,7 @@ describe(nextOccurrence, () => {
   });
 
   test("weekly with weekdays skips the weekend", () => {
-    // 2026-11-20 是周五 18:00，下一个工作日是周一。
+    // 2026-11-20 is Friday 18:00, so the next working day is Monday.
     const next = nextOccurrence(
       {
         type: "weekly",
@@ -123,7 +123,7 @@ describe(nextOccurrence, () => {
       )
     ).toBe(from + 4 * step);
 
-    // 迟到半个步长时也不推后相位。
+    // Half a step late does not move the phase.
     expect(
       nextOccurrence(
         { type: "interval", everySeconds: 600 },

@@ -1,0 +1,179 @@
+import { AutomationToolsError } from "@workspace/agent";
+import type {
+  AutomationCreateRequest,
+  AutomationToolSummary,
+  AutomationToolsCallContext,
+  AutomationToolsPort,
+  AutomationUpdateRequest,
+} from "@workspace/agent";
+
+import {
+  AutomationNotFoundError,
+  deriveAutomationName,
+} from "../../storage/automation-store";
+import type { AutomationStore } from "../../storage/automation-store";
+import type { ProjectRepository } from "../project/project.repository";
+import type { SettingsService } from "../settings/settings.service";
+
+export interface AutomationToolsPortDeps {
+  readonly store: AutomationStore;
+  readonly projects: Pick<ProjectRepository, "findById">;
+  readonly settings: Pick<SettingsService, "findConfiguredModel">;
+}
+
+/** The instruction every refused reference ends with. */
+const OPTIONS_HINT =
+  "Call automation-list to read the ids, and list-bots for the Projects and Models a Bot accepts.";
+
+const refuse = (message: string): never => {
+  throw new AutomationToolsError(message);
+};
+
+/** One Automation as the management tools see it. */
+const toSummary = (automation: {
+  id: string;
+  name: string | null;
+  prompt: string;
+  projectId: string | null;
+  outputMode: AutomationToolSummary["outputMode"];
+  recurrence: AutomationToolSummary["recurrence"];
+  enabled: boolean;
+  dueAt: number;
+}): AutomationToolSummary => ({
+  id: automation.id,
+  name: automation.name ?? deriveAutomationName(automation.prompt),
+  prompt: automation.prompt,
+  projectId: automation.projectId,
+  outputMode: automation.outputMode,
+  recurrence: automation.recurrence,
+  enabled: automation.enabled,
+  dueAt: automation.dueAt,
+});
+
+/**
+ * The Automation management surface behind the four Bot tools.
+ *
+ * Every call is scoped to the Bot of the chat that makes it: an id of another
+ * Bot is refused exactly like an id that does not exist, so a chat cannot learn
+ * which Automations another Bot has.
+ */
+export function createAutomationToolsPort(
+  deps: AutomationToolsPortDeps
+): AutomationToolsPort {
+  const assertProject = async (
+    projectId: string | null | undefined
+  ): Promise<void> => {
+    if (typeof projectId !== "string" || projectId.length === 0) {
+      return;
+    }
+    if ((await deps.projects.findById(projectId)) === null) {
+      refuse(`No Project has id "${projectId}". ${OPTIONS_HINT}`);
+    }
+  };
+
+  const assertModel = async (
+    model: NonNullable<AutomationCreateRequest["model"]> | null | undefined
+  ): Promise<void> => {
+    if (model === null || model === undefined) {
+      return;
+    }
+    if ((await deps.settings.findConfiguredModel(model)) === undefined) {
+      refuse(
+        `No active Model "${model.providerId}/${model.modelId}". ${OPTIONS_HINT}`
+      );
+    }
+  };
+
+  /** The Automation of this Bot, or a refusal that names no other Bot's row. */
+  const owned = async (automationId: string, botId: string) => {
+    const automation = await deps.store.get(automationId);
+
+    if (automation === null || automation.botId !== botId) {
+      refuse(`No Automation has id "${automationId}". ${OPTIONS_HINT}`);
+    }
+
+    return automation;
+  };
+
+  return {
+    list: async ({ botId }) => {
+      const rows = await deps.store.list({ botId });
+
+      return rows.map(toSummary);
+    },
+
+    create: async (request, context: AutomationToolsCallContext) => {
+      await assertProject(request.projectId);
+      await assertModel(request.model);
+
+      const automation = await deps.store.create({
+        botId: context.botId,
+        prompt: request.prompt,
+        recurrence: request.recurrence,
+        ...(request.name === undefined ? {} : { name: request.name }),
+        ...(request.projectId === undefined
+          ? {}
+          : { projectId: request.projectId }),
+        ...(request.model === undefined ? {} : { model: request.model }),
+        ...(request.modelEffort === undefined
+          ? {}
+          : { modelEffort: request.modelEffort }),
+        ...(request.approvalPolicy === undefined
+          ? {}
+          : { approvalPolicy: request.approvalPolicy }),
+        ...(request.outputMode === undefined
+          ? {}
+          : { outputMode: request.outputMode }),
+        sourceSessionId: context.sessionId,
+      });
+
+      return toSummary(automation);
+    },
+
+    update: async (request: AutomationUpdateRequest, context) => {
+      await owned(request.automationId, context.botId);
+      await assertProject(request.projectId);
+      await assertModel(request.model);
+
+      try {
+        const automation = await deps.store.update(request.automationId, {
+          ...(request.prompt === undefined ? {} : { prompt: request.prompt }),
+          ...(request.botId === undefined ? {} : { botId: request.botId }),
+          ...(request.name === undefined ? {} : { name: request.name }),
+          ...(request.projectId === undefined
+            ? {}
+            : { projectId: request.projectId }),
+          ...(request.model === undefined ? {} : { model: request.model }),
+          ...(request.modelEffort === undefined
+            ? {}
+            : { modelEffort: request.modelEffort }),
+          ...(request.approvalPolicy === undefined
+            ? {}
+            : { approvalPolicy: request.approvalPolicy }),
+          ...(request.outputMode === undefined
+            ? {}
+            : { outputMode: request.outputMode }),
+          ...(request.recurrence === undefined
+            ? {}
+            : { recurrence: request.recurrence }),
+          ...(request.enabled === undefined
+            ? {}
+            : { enabled: request.enabled }),
+        });
+
+        return toSummary(automation);
+      } catch (error) {
+        if (error instanceof AutomationNotFoundError) {
+          return refuse(`No Automation has id "${request.automationId}".`);
+        }
+        throw error;
+      }
+    },
+
+    delete: async ({ botId, automationId }) => {
+      await owned(automationId, botId);
+
+      return await deps.store.delete(automationId);
+    },
+  };
+}

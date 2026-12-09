@@ -1,5 +1,9 @@
 import type { AgentToolSet } from "@workspace/agent";
-import { isSystemStepSource, TIMER_INBOX_KIND } from "@workspace/agent-client";
+import {
+  AUTOMATION_INBOX_KIND,
+  isSystemStepSource,
+  TIMER_INBOX_KIND,
+} from "@workspace/agent-client";
 import type {
   AgentTurn,
   DeliverAt,
@@ -253,6 +257,41 @@ export async function landTimerInboxItemIn(
     .values({
       sessionId: input.sessionId,
       kind: TIMER_INBOX_KIND,
+      dedupeKey: input.dedupeKey,
+      deliverAt: "run-boundary",
+      content: input.content,
+      payload: input.payload,
+    })
+    .onConflictDoUpdate({
+      target: [inbox_item_table.sessionId, inbox_item_table.dedupeKey],
+      set: { dedupeKey: input.dedupeKey, content: input.content },
+    });
+}
+
+/**
+ * Land one Automation firing in the inbox.
+ *
+ * The key collapses queued firings of one Automation in `merged` mode: the item
+ * speaks of the newest firing, and the run reads the task once. `isolated` mode
+ * uses a key per run session, because there the run itself is the unit.
+ *
+ * A firing waits for the run boundary: it is scheduled work, not a person who
+ * interrupts the running turn.
+ */
+export async function landAutomationInboxItemIn(
+  tx: Transaction,
+  input: {
+    sessionId: string;
+    dedupeKey: string;
+    content: AgentUserTurn;
+    payload: InboxPayload;
+  }
+): Promise<void> {
+  await tx
+    .insert(inbox_item_table)
+    .values({
+      sessionId: input.sessionId,
+      kind: AUTOMATION_INBOX_KIND,
       dedupeKey: input.dedupeKey,
       deliverAt: "run-boundary",
       content: input.content,

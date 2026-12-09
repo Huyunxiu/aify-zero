@@ -3,144 +3,126 @@ import type {
   InboxPayload,
 } from "@workspace/agent-client";
 
-import type { RecurrenceDraft, RecurrenceRule } from "./recurrence";
-
-/** 每个会话同时挂着的定时器上限；跟进和日程算同一个预算。 */
+/** The most pending timers one session may hold. */
 export const TIMER_LIMIT_PER_SESSION = 8;
 
 /**
- * 一条还没到点的定时器。
+ * One timer that has not fired yet.
  *
- * `recurrence` 为空是跟进：到点之后这一行就不存在了。非空是日程：到点之后这一行
- * 还在，到期时刻推进到下一次（ADR 0018）。没有单独的类别列，类别就是这一列空不空。
+ * A timer does one thing: it wakes the session that owns it. Recurring work is
+ * not a timer; that is an Automation (ADR 0031).
  */
 export type Timer = {
   id: string;
   sessionId: string;
-  /** 设定它的那次工具调用；同一个调用重试不会排两个。 */
+  /** The tool call that set it; a retry of that call never sets a second one. */
   toolCallId: string;
-  /** 模型写下的「为什么要醒」。 */
+  /** Why it must wake, in the model's own words. */
   note: string;
-  /** 到期时刻，毫秒时间戳。日程这里是「下一次」。 */
+  /** The time it fires, as a millisecond timestamp. */
   dueAt: number;
-  /** 周期规则；空就是跟进。日历规则自带写定时固化的时区。 */
-  recurrence: RecurrenceRule | null;
-  /** 起跑那次运行要用的宿主配置；进程重启之后只有这份快照还在。 */
+  /** The host settings the firing run starts with; after a restart only this snapshot is left. */
   payload: InboxPayload;
   createdAt: number;
 };
 
 /**
- * 排一个定时器要提供的字段。
+ * The fields one insert provides.
  *
- * 会话身份和起跑配置由绑定的视图补上，工具只填 `toolCallId` / `note` /
- * `dueAt` / `recurrence`；存储层拿到的是完整的一条。
+ * The bound view supplies the session identity and the start payload; the tool
+ * fills only `toolCallId`, `note`, and `dueAt`, and the store gets a whole row.
  */
 export type TimerInsert = {
   sessionId: string;
   toolCallId: string;
   note: string;
   dueAt: number;
-  recurrence: RecurrenceRule | null;
   payload: InboxPayload;
 };
 
-/** 一条已经到点的定时器；它已经变成收件箱里的一行。 */
+/** A timer that has fired; it is now one row of the inbox. */
 export type FiredTimer = Timer & {
-  /** 这次扫描认定它到点的时刻，不是 `dueAt`。 */
+  /** The instant this scan treated as now, which is not `dueAt`. */
   firedAt: number;
-  /** 日程推进到的下一次；跟进没有下一次，这里是 null。 */
-  nextDueAt: number | null;
 };
 
-/** 扫描循环状态里的两个计数：两类定时器算同一个预算。 */
+/** The counts of the scan loop state. */
 export type TimerCounts = {
-  /** 还挂着的定时器条数，两类之和。 */
+  /** How many timers are still pending. */
   pending: number;
-  /** 其中日程的条数。 */
-  pendingSchedules: number;
 };
 
 /**
- * 定时器的存储面。
+ * The store surface of a timer.
  *
- * 和 `RecoveryStore` 一样按需组合，不进 `AgentStore`：只有扫描循环和定时器工具
- * 需要它，别的存储实现不该被迫补这些方法。
+ * Like `RecoveryStore`, it composes on demand and does not join `AgentStore`: only
+ * the scan loop and the timer tools need it, and no other store should supply it.
  */
 export interface TimerStore {
   /**
-   * 排一个定时器。
+   * Set one timer.
    *
-   * `(sessionId, toolCallId)` 冲突时返回已有那条：重试同一步不会排第二个。
-   * 会话挂着的定时器达到 {@link TIMER_LIMIT_PER_SESSION} 时抛 `TimerError`
-   * （`TIMER_LIMIT_REACHED`），检查和插入在同一个事务里。
+   * A `(sessionId, toolCallId)` conflict returns the existing row, so a retry of
+   * one step sets no second timer. When the session holds
+   * {@link TIMER_LIMIT_PER_SESSION} timers it throws `TimerError`
+   * (`TIMER_LIMIT_REACHED`); the check and the insert share one transaction.
    */
   insertTimer(input: TimerInsert): Promise<Timer>;
 
-  /** 按到期时刻列出会话挂着的定时器。 */
+  /** List the pending timers of one session by fire time. */
   listTimers(sessionId: string): Promise<Timer[]>;
 
-  /** 撤掉一个定时器；返回是否真的删掉了一行。日程撤掉之后不再触发。 */
+  /** Cancel one timer; true when a row was deleted. */
   cancelTimer(sessionId: string, id: string): Promise<boolean>;
 
   /**
-   * 取走全部已到点的定时器：同一个事务里写收件箱行，再给这一行收尾——
-   * 跟进删掉，日程把到期时刻推进到下一次。
+   * Take every due timer: write its inbox row and delete its row in one transaction.
    *
-   * 调用方拿到结果之后再唤醒会话。在事务里唤醒会让运行器去读还没提交的
-   * 收件箱，读到空，那条待办项就躺到下一次用户说话为止。
+   * The caller wakes the session after it gets the result. A wake inside the
+   * transaction would read an uncommitted inbox, find nothing, and leave the item
+   * until the next person speaks.
    */
   fireDueTimers(now: number): Promise<FiredTimer[]>;
 
-  /** 全库挂着的定时器数；扫描循环的状态用。 */
+  /** The pending timers of the whole database, for the scan loop state. */
   timerCounts(): Promise<TimerCounts>;
 }
 
 /**
- * 绑定到一个会话上的定时器视图。
+ * The timer view bound to one session.
  *
- * 工具拿到的就是这个：会话身份、起跑配置和默认时区已经绑好，工具不该知道它们，
- * 也不该能替别的会话排定时器。
+ * The tools get this: the session identity and the start payload are bound, so a
+ * tool cannot know them and cannot set a timer for another session.
  */
 export interface SessionTimers {
-  /** 排一个跟进；`toolCallId` 用来挡重复。 */
+  /** Set one follow-up; `toolCallId` stops a retry from setting a second. */
   set(input: {
     toolCallId: string;
     note: string;
     dueAt: number;
   }): Promise<Timer>;
-  /** 排一个日程；第一次触发的时刻由规则算出来，时区缺省取绑定的那一个。 */
-  setSchedule(input: {
-    toolCallId: string;
-    note: string;
-    recurrence: RecurrenceDraft;
-  }): Promise<Timer>;
-  /** 会话挂着的定时器，按到期时刻排序。 */
+  /** The pending timers of the session, by fire time. */
   list(): Promise<Timer[]>;
-  /** 撤掉一个；返回是否真的删掉了一行。 */
+  /** Cancel one; true when a row was deleted. */
   cancel(id: string): Promise<boolean>;
 }
 
 /** Map a pending `Timer` row into the public `BackgroundTimerItem` wire shape. */
 export const toBackgroundTimerItem = (timer: Timer): BackgroundTimerItem => ({
   id: timer.id,
-  kind: timer.recurrence === null ? "follow-up" : "schedule",
   note: timer.note,
   dueAt: timer.dueAt,
-  recurrence: timer.recurrence,
   createdAt: timer.createdAt,
 });
 
-/** 扫描循环的只读状态。 */
+/** The read-only state of the scan loop. */
 export type TimerSchedulerState = {
-  /** 扫描间隔，毫秒。 */
+  /** The scan interval in milliseconds. */
   intervalMs: number;
-  /** 全库还挂着的定时器条数。 */
+  /** How many timers are still pending in the database. */
   pending: number;
-  /** 其中日程的条数。 */
-  pendingSchedules: number;
-  /** 上一次扫描的时刻；一次都没扫过时是 null。 */
+  /** The last scan, or null before the first one. */
   lastScanAt: number | null;
-  /** 上一次扫描投出去了几条。 */
+  /** How many firings the last scan delivered. */
   lastFired: number;
 };

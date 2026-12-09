@@ -478,6 +478,9 @@
   "timerNotice": {
     "marker": "Timer fired"
   },
+  "automationNotice": {
+    "marker": "Automation fired"
+  },
   "noticeState": {
     "aborted": "Aborted",
     "error": "Error",
@@ -672,7 +675,8 @@
         "jobs": "Jobs",
         "timers": "Timers",
         "subagent": "Subagent",
-        "bots": "Bots"
+        "bots": "Bots",
+        "automations": "Automations"
       },
       "sandboxTitle": "Approval & Sandbox",
       "approvalPolicy": "Default Approval Policy",
@@ -758,8 +762,7 @@
       "failed": "Failed"
     },
     "timerKind": {
-      "followUp": "Follow-up",
-      "schedule": "Schedule"
+      "followUp": "Follow-up"
     },
     "job": {
       "output": "Job output",
@@ -816,5 +819,80 @@
     "promoteFailed": "Could not promote the side session.",
     "switcher": "Side sessions",
     "untitled": "Untitled"
+  },
+  "automations": {
+    "title": "Automations",
+    "open": "Automations",
+    "empty": "No automations yet",
+    "emptyFolders": "No automation runs yet",
+    "newAutomation": "New automation",
+    "create": "Create automation",
+    "edit": "Edit automation",
+    "save": "Save",
+    "delete": "Delete automation",
+    "runNow": "Run now",
+    "openAutomation": "Open automation",
+    "actions": "Automation actions",
+    "loading": "Loading automations…",
+    "columnName": "Name",
+    "columnBot": "Bot",
+    "columnProject": "Project",
+    "columnOutput": "Output",
+    "columnRule": "Repeats",
+    "columnNext": "Next run",
+    "columnSource": "Created from",
+    "paused": "Paused",
+    "enabled": "Enabled",
+    "nextRun": "in {{age}}",
+    "noNextRun": "Paused",
+    "noProject": "No project",
+    "noSource": "Created here",
+    "sessionCount_one": "{{count}} run",
+    "sessionCount_other": "{{count}} runs",
+    "runSkipped": "The previous run is still going, so this run was skipped.",
+    "runStarted": "The automation is running.",
+    "deleteTitle": "Delete this automation?",
+    "deleteBody": "It deletes {{count}} run(s) too. The chat it was created from stays.",
+    "badgeWaitReview": "{{count}} automation run(s) wait for your answer",
+    "badgeUnread": "{{count}} automation run(s) are unread",
+    "form": {
+      "name": "Name",
+      "namePlaceholder": "Optional. An empty name comes from the prompt.",
+      "prompt": "Prompt",
+      "promptPlaceholder": "What should every run do? A run starts in a clean session.",
+      "bot": "Bot",
+      "project": "Project",
+      "inheritBot": "Use the Bot default",
+      "model": "Model",
+      "effort": "Effort",
+      "approvalPolicy": "Approval policy",
+      "outputMode": "Output",
+      "outputMerged": "Merged: one continuing session",
+      "outputIsolated": "Isolated: a new session per run",
+      "recurrence": "Repeats",
+      "recurrenceDaily": "Daily",
+      "recurrenceWeekly": "Weekly",
+      "recurrenceInterval": "Interval",
+      "time": "Time",
+      "weekdays": "Days",
+      "everySeconds": "Every (seconds)",
+      "timeZone": "Time zone",
+      "timeZoneHint": "From your settings. The rule keeps it.",
+      "enabled": "Enabled",
+      "promptRequired": "Write what every run should do.",
+      "invalidTime": "Use a time like 09:00.",
+      "invalidInterval": "Use at least 300 seconds.",
+      "invalidWeekdays": "Choose at least one day."
+    },
+    "weekdays": {
+      "mon": "Mon",
+      "tue": "Tue",
+      "wed": "Wed",
+      "thu": "Thu",
+      "fri": "Fri",
+      "sat": "Sat",
+      "sun": "Sun"
+    },
+    "cancel": "Cancel"
   }
 }

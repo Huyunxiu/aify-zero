@@ -1,5 +1,6 @@
 import type { AgentUserPart, StepSource } from "@workspace/agent-client";
 import {
+  AUTOMATION_STEP_SOURCE,
   DELEGATED_BOT_ROLE_PREFIX,
   isJobNoticeText,
   JOB_NOTICE_OUTPUT_HEADER,
@@ -36,6 +37,7 @@ import { cn } from "../lib/utils";
 
 /** The label key of a system notice. Each source adds one entry. */
 export type SystemNoticeLabelKey =
+  | "automationNotice.marker"
   | "jobNotice.marker"
   | "subagentNotice.marker"
   | "timerNotice.marker";
@@ -60,6 +62,9 @@ export const systemNoticeLabelKey = (
   if (source === TIMER_STEP_SOURCE) {
     return "timerNotice.marker";
   }
+  if (source === AUTOMATION_STEP_SOURCE) {
+    return "automationNotice.marker";
+  }
   return undefined;
 };
 
@@ -68,8 +73,8 @@ export const systemNoticeLabelKey = (
  *
  * A notice with an output section always opens the dialog. The demo measured
  * one row at about 160 characters. A timer follow-up is near 150 characters,
- * and a schedule notice with its time zone and next due time is near 200, so
- * this budget separates the two without depending on the age phrase.
+ * and an Automation notice with its rule and next due time is near 200, so this
+ * budget separates the two without depending on the age phrase.
  */
 export const NOTICE_INLINE_MAX_CHARS = 160;
 

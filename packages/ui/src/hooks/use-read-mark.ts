@@ -39,7 +39,13 @@ export function useReadMark({
       refresh:
         refresh ??
         (async () =>
-          await queryClient.invalidateQueries({ queryKey: ["list_sessions"] })),
+          await Promise.all([
+            queryClient.invalidateQueries({ queryKey: ["list_sessions"] }),
+            // A run that settles changes the Automations badge and its folder.
+            // A main session changes neither, and the two reads are cheap.
+            queryClient.invalidateQueries({ queryKey: ["automation_badge"] }),
+            queryClient.invalidateQueries({ queryKey: ["automation_folders"] }),
+          ])),
       visibility: documentVisibility,
     })
   );

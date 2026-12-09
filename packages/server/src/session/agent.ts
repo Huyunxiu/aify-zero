@@ -12,6 +12,7 @@ import {
 } from "@workspace/agent";
 import type {
   ApprovalClassResolver,
+  AutomationToolsPort,
   BotToolsPort,
   DelegatableBot,
   McpManager,
@@ -64,6 +65,12 @@ export interface SessionHostResolverDeps {
    * it when it starts, which is after the binding.
    */
   readonly botTools: () => BotToolsPort | undefined;
+  /**
+   * The Automation management port, resolved late for the same reason.
+   *
+   * A run manages the Automations of the Bot it belongs to, not of the session.
+   */
+  readonly automationTools: () => AutomationToolsPort | undefined;
 }
 
 /**
@@ -93,6 +100,7 @@ export function createSessionHostResolver(deps: SessionHostResolverDeps) {
     const { bot } = dirs;
 
     const botTools = deps.botTools();
+    const automationTools = deps.automationTools();
     const [delegatableBots, sandbox, settings] = await Promise.all([
       deps.resolveDelegatableBots(bot.id),
       deps.sandboxes.acquire({
@@ -171,6 +179,9 @@ export function createSessionHostResolver(deps: SessionHostResolverDeps) {
         ? { botInstructions: bot.instructions }
         : {}),
       ...(botTools === undefined ? {} : { bots: botTools }),
+      ...(automationTools === undefined
+        ? {}
+        : { automations: automationTools }),
       delegatableBots,
       extensions:
         purpose === "compaction"

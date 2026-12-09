@@ -18,6 +18,7 @@ import type { CompactionPolicyOverrides } from "./compaction/types";
 import { joinBlocks } from "./extensions/block";
 import {
   ApprovalPolicyExtension,
+  AutomationsToolsExtension,
   BotsToolsExtension,
   CompactionExtension,
   CoreInstructionsExtension,
@@ -32,7 +33,11 @@ import {
   WebToolsExtension,
 } from "./extensions/builtin";
 import { MAIN_INSTRUCTIONS } from "./extensions/builtin/core-instructions";
-import type { BotToolsPort, Subagents } from "./extensions/capabilities";
+import type {
+  AutomationToolsPort,
+  BotToolsPort,
+  Subagents,
+} from "./extensions/capabilities";
 import { EnvironmentExtension } from "./extensions/environment";
 import type { TaskTracker } from "./extensions/lifecycle";
 import type { Extension } from "./extensions/types";
@@ -50,7 +55,6 @@ import type { ToolApprovalPattern } from "./tool-approval";
 import { evaluateToolApproval } from "./tool-approval";
 import { catalogEntries } from "./tool-catalog/catalog";
 import type { JobToolOptions } from "./tools/jobs";
-import { timeZoneOrHost } from "./utils/time-zone";
 
 /**
  * Composes the host's rules with the session's policy.
@@ -173,6 +177,8 @@ export interface SessionHostConfig {
    * which fields are secret. Absent means the four Bot tools do not register.
    */
   bots?: BotToolsPort;
+  /** The Automation management surface of the owning Bot; omitted means no Automation tools. */
+  automations?: AutomationToolsPort;
   /** Host extensions registered after the built-in extensions. */
   extensions?: readonly Extension[];
 }
@@ -257,6 +263,9 @@ export async function createSessionAgent(
     // Bot management is the Operator's authority over other Bots. A child run
     // works on one brief, so it never changes the Bots themselves.
     toolGroups.bots = false;
+    // An Automation is recurring work of a Bot. A child run works on one brief,
+    // and it has no queue that could wake it later.
+    toolGroups.automations = false;
   }
   const jobsEnabled = toolGroups.jobs && toolGroups.shell;
   const { subagentFactory } = options;
@@ -280,7 +289,6 @@ export async function createSessionAgent(
       ? undefined
       : bindSessionTimers(options.timers, {
           sessionId: options.sessionId,
-          timeZone: timeZoneOrHost(options.timeZone),
           payload: {
             model: options.model.ref,
             ...(options.model.effort === undefined
@@ -309,6 +317,10 @@ export async function createSessionAgent(
     modelContextWindows: options.modelContextWindows,
     jobs: jobsEnabled ? options.jobs : undefined,
     timers,
+    automations:
+      toolGroups.automations && options.automations !== undefined
+        ? options.automations
+        : undefined,
     steering: options.steering,
     sandbox: options.sandbox,
   });
@@ -408,6 +420,11 @@ export async function createSessionAgent(
       if (toolGroups.bots && options.bots !== undefined) {
         await agent.registerExtension(
           new BotsToolsExtension({ id: "bots-tools", bots: options.bots })
+        );
+      }
+      if (toolGroups.automations && options.automations !== undefined) {
+        await agent.registerExtension(
+          new AutomationsToolsExtension({ id: "automations-tools" })
         );
       }
       // Host extensions (MCP and others) register after this call, so

@@ -5,8 +5,6 @@ import type { AgentContext } from "../agent-context";
 import type { ToolEnvironment } from "../extensions/capabilities";
 import { TimerError } from "../timers/error";
 import { formatAge } from "../timers/notice";
-import { recurrenceDraftSchema, renderRecurrence } from "../timers/recurrence";
-import type { RecurrenceRule } from "../timers/recurrence";
 import { DEFAULT_SCAN_INTERVAL_MS } from "../timers/scheduler";
 import type { SessionTimers, Timer } from "../timers/types";
 import type { ToolOutput } from "./types";
@@ -34,31 +32,20 @@ Set a one-shot timer that wakes this session later.
 - It fires once, at least \`afterSeconds\` from now and ${LATE_TEXT}. It is not a precise alarm.
 - When it fires, a new message arrives in this session carrying your \`note\`.
 - Write the note for your future self — what you intend to check, and what to do with the result.
+- A recurring task is not a timer. The Operator sets one as an Automation in the Automations page.
 `;
 
 const TIMER_LIST_DESCRIPTION = `
-List the timers this session is still waiting on: follow-ups and schedules.
+List the timers this session is still waiting on.
 
-- A follow-up is listed until it fires. A schedule is listed until it is cancelled.
+- A timer is listed until it fires.
 - Use it when you no longer remember a timer id, or before setting another one.
 `;
 
 const TIMER_CANCEL_DESCRIPTION = `
-Cancel a follow-up or a schedule.
+Cancel a timer.
 
-- A follow-up that already fired is gone and cannot be cancelled.
-- A schedule stays until you cancel it. Cancelling stops every future firing.
-`;
-
-const SCHEDULE_SET_DESCRIPTION = `
-Wake this session on a cadence, until you cancel it.
-
-- Use it when the user wants to be woken again and again: every day at nine, every weekday, every two hours. For a single wake-up later, use timer-set.
-- \`daily\` and \`weekly\` take a local time and an IANA time zone. Omit the time zone to use the user's own.
-- \`weekly\` takes ISO weekdays; \`[1,2,3,4,5]\` is every weekday.
-- \`interval\` repeats on an absolute cadence. It does not follow the wall clock, so a daylight-saving change moves it.
-- It fires on time and ${LATE_TEXT}. After downtime, missed firings collapse into one.
-- Write the note for your future self — what this schedule is for.
+- A timer that already fired is gone and cannot be cancelled.
 `;
 
 /** 给界面看的定时器快照；不带 payload。 */
@@ -66,15 +53,12 @@ type PublicTimer = {
   id: string;
   note: string;
   dueAt: number;
-  /** 周期规则；跟进是 null。 */
-  recurrence: RecurrenceRule | null;
 };
 
 const publicTimer = (timer: Timer): PublicTimer => ({
   id: timer.id,
   note: timer.note,
   dueAt: timer.dueAt,
-  recurrence: timer.recurrence,
 });
 
 /**
@@ -124,34 +108,16 @@ const TIMER_SET_INPUT = z.object({
 const TIMER_LIST_INPUT = z.object({});
 
 const TIMER_CANCEL_INPUT = z.object({
-  timerId: z
-    .string()
-    .min(1)
-    .describe("Timer id returned by timer-set or schedule-set."),
-});
-
-const SCHEDULE_SET_INPUT = z.object({
-  note: z
-    .string()
-    .min(1)
-    .max(MAX_NOTE_CHARS)
-    .describe(
-      "What this schedule is for, and what to do when it fires. It comes back verbatim on every firing."
-    ),
-  recurrence: recurrenceDraftSchema.describe(
-    "When to fire. Use daily or weekly for a local time of day; use interval for an absolute cadence."
-  ),
+  timerId: z.string().min(1).describe("Timer id returned by timer-set."),
 });
 
 type TimerSetInput = z.infer<typeof TIMER_SET_INPUT>;
 type TimerListInput = z.infer<typeof TIMER_LIST_INPUT>;
 type TimerCancelInput = z.infer<typeof TIMER_CANCEL_INPUT>;
-type ScheduleSetInput = z.infer<typeof SCHEDULE_SET_INPUT>;
 
 type TimerSetMetadata = { timer: PublicTimer };
 type TimerListMetadata = { count: number };
 type TimerCancelMetadata = { removed: boolean };
-type ScheduleSetMetadata = { schedule: PublicTimer };
 
 type TimerToolDeps = {
   agentContext: ToolEnvironment;
@@ -189,56 +155,6 @@ const createTimerSetTool = ({ agentContext }: TimerToolDeps) => {
   });
 };
 
-const createScheduleSetTool = ({ agentContext }: TimerToolDeps) => {
-  const timers = requireTimers(agentContext);
-
-  return tool<
-    ScheduleSetInput,
-    ToolOutput<string, ScheduleSetMetadata>,
-    AgentContext
-  >({
-    description: SCHEDULE_SET_DESCRIPTION,
-    inputSchema: SCHEDULE_SET_INPUT,
-    execute: async ({ note, recurrence }, { toolCallId }) => {
-      try {
-        // toolCallId 是幂等键：重试同一步不会排第二个日程。
-        const schedule = await timers.setSchedule({
-          toolCallId,
-          note,
-          recurrence,
-        });
-
-        if (schedule.recurrence === null) {
-          throw new Error("schedule insert produced a follow-up");
-        }
-
-        return {
-          output: `schedule ${schedule.id} set (${renderRecurrence(
-            schedule.recurrence
-          )}). First firing in ${formatAge(
-            schedule.dueAt - Date.now()
-          )}, ${LATE_TEXT}.`,
-          code: "ok" as const,
-          metadata: { schedule: publicTimer(schedule) },
-        };
-      } catch (error: unknown) {
-        return toToolError(error);
-      }
-    },
-    toModelOutput({ output }) {
-      return { type: "text", value: output.output };
-    },
-  });
-};
-
-/** 列表里每条带什么：日程要说得出自己的规则，否则几行 id 分不清谁是谁。 */
-const describeTimer = (timer: Timer, now: number): string => {
-  const rule =
-    timer.recurrence === null ? "" : `${renderRecurrence(timer.recurrence)} — `;
-
-  return `${timer.id} — ${rule}in ${formatAge(timer.dueAt - now)} — ${timer.note}`;
-};
-
 const createTimerListTool = ({ agentContext }: TimerToolDeps) => {
   const timers = requireTimers(agentContext);
 
@@ -256,7 +172,12 @@ const createTimerListTool = ({ agentContext }: TimerToolDeps) => {
         output:
           pending.length === 0
             ? "(no pending timers)"
-            : pending.map((timer) => describeTimer(timer, now)).join("\n"),
+            : pending
+                .map(
+                  (timer) =>
+                    `${timer.id} — in ${formatAge(timer.dueAt - now)} — ${timer.note}`
+                )
+                .join("\n"),
         code: "ok" as const,
         metadata: { count: pending.length },
       };
@@ -294,18 +215,17 @@ const createTimerCancelTool = ({ agentContext }: TimerToolDeps) => {
 };
 
 /**
- * 四个定时器工具。
+ * The three timer tools.
  *
- * 它们只认会话上绑好的那份视图，拿不到会话 id 也拿不到起跑配置：排进来的
- * 定时器一定属于当前会话，用的一定是当前模型。设定分成两个工具，因为「一次」
- * 和「按周期」的入参语言不同；列表和撤销只有一个，因为库里只有一个 id 空间。
- * @param props - 持有工具环境的上下文。
+ * They use only the view bound to the session, and they cannot reach the session id
+ * or the start payload: a timer they set belongs to this session and starts with
+ * this model.
+ * @param props - The context that holds the tool environment.
  */
 export const createTimerTools = (props: TimerToolDeps) => ({
   "timer-set": createTimerSetTool(props),
   "timer-list": createTimerListTool(props),
   "timer-cancel": createTimerCancelTool(props),
-  "schedule-set": createScheduleSetTool(props),
 });
 
 export type TimerTools = ReturnType<typeof createTimerTools>;

@@ -1,0 +1,828 @@
+import { randomUUID } from "node:crypto";
+
+import type {
+  ApprovalPolicy,
+  Automation,
+  AutomationBadge,
+  AutomationFolder,
+  AutomationOutputMode,
+  AutomationSessionSummary,
+  RecurrenceRule,
+} from "@workspace/agent-client";
+import { DEFAULT_AUTOMATION_OUTPUT_MODE } from "@workspace/agent-client";
+import {
+  composeAutomationTurn,
+  nextOccurrence,
+  resolveRecurrence,
+} from "@workspace/agent/store";
+import type { FiredAutomation, RecurrenceDraft } from "@workspace/agent/store";
+import type { AutomationModel, Database } from "@workspace/db";
+import {
+  automation_table,
+  inbox_item_table,
+  outbox_item_table,
+  session_table,
+  timer_table,
+} from "@workspace/db";
+import type { ModelRef } from "@workspace/shared/model";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  max,
+  lte,
+  sql,
+} from "drizzle-orm";
+
+import type { NormalizedBot } from "../routers/bot/bot.service";
+import { landAutomationInboxItemIn } from "./inbox-store";
+import type { Transaction } from "./types";
+
+/** What a firing needs from the Bot the Automation belongs to. */
+type BotDefaults = Pick<
+  NormalizedBot,
+  | "id"
+  | "defaultModel"
+  | "defaultEffort"
+  | "defaultProjectId"
+  | "defaultApprovalPolicy"
+>;
+
+/** The widest a derived name may be; it sits in a sidebar row. */
+const DERIVED_NAME_MAX_LENGTH = 40;
+
+/** Counts what a reader calls one character, so a name never cuts a grapheme. */
+const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+/**
+ * The name a row shows when the Operator wrote none.
+ *
+ * The prompt is the only thing the row has, so the name is its first line. A
+ * prompt is not a check: whitespace folds, and the text cuts on a character
+ * boundary.
+ * @param prompt - The instruction of the Automation.
+ * @returns One short line.
+ */
+export const deriveAutomationName = (prompt: string): string => {
+  const firstLine = prompt.trim().split("\n")[0] ?? "";
+  const folded = firstLine.replace(/\s+/gu, " ").trim();
+
+  if (folded === "") {
+    return "Automation";
+  }
+
+  // A reader counts characters, not code units, so an emoji is never cut in half.
+  return [...GRAPHEMES.segment(folded)]
+    .slice(0, DERIVED_NAME_MAX_LENGTH)
+    .map(({ segment }) => segment)
+    .join("")
+    .trimEnd();
+};
+
+/**
+ * The firing time as a folder row shows it: `YYYY-MM-DD HH:mm` in `timeZone`.
+ *
+ * Fixed width and no time zone name: the folder lists many rows, and the reader
+ * compares them down the column.
+ * @param epochMs - The instant to print.
+ * @param timeZone - The IANA zone the Operator reads the clock in.
+ * @returns The local stamp.
+ */
+export const formatFiringStamp = (
+  epochMs: number,
+  timeZone: string
+): string => {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(new Date(epochMs));
+
+  const value = (type: Intl.DateTimeFormatPartTypes): string =>
+    parts.find((part) => part.type === type)?.value ?? "00";
+  const hour = value("hour") === "24" ? "00" : value("hour");
+
+  return `${value("year")}-${value("month")}-${value("day")} ${hour}:${value("minute")}`;
+};
+
+/** Map a row to the wire type. */
+function toAutomation(row: AutomationModel): Automation {
+  return {
+    id: row.id,
+    name: row.name ?? null,
+    prompt: row.prompt,
+    botId: row.botId,
+    projectId: row.projectId ?? null,
+    model: row.model ?? null,
+    modelEffort: row.modelEffort ?? null,
+    approvalPolicy: row.approvalPolicy,
+    outputMode: row.outputMode,
+    recurrence: row.recurrence as RecurrenceRule,
+    enabled: row.enabled,
+    dueAt: row.dueAt.getTime(),
+    mergedSessionId: row.mergedSessionId ?? null,
+    sourceSessionId: row.sourceSessionId ?? null,
+    createdAt: row.createdAt.getTime(),
+    updatedAt: row.updatedAt.getTime(),
+  };
+}
+
+/** The fields a caller may set when it creates an Automation. */
+export type AutomationCreateInput = {
+  botId: string;
+  prompt: string;
+  name?: string | null;
+  projectId?: string | null;
+  model?: ModelRef | null;
+  modelEffort?: string | null;
+  approvalPolicy?: ApprovalPolicy;
+  outputMode?: AutomationOutputMode;
+  recurrence: RecurrenceDraft;
+  enabled?: boolean;
+  /** Provenance only: the chat that asked for it. */
+  sourceSessionId?: string | null;
+};
+
+/**
+ * The fields a caller may change.
+ *
+ * An absent field is unchanged, and a `null` clears a nullable one. `enabled` is
+ * the pause switch, and the store owns what resuming means.
+ */
+export type AutomationUpdateInput = {
+  prompt?: string;
+  botId?: string;
+  name?: string | null;
+  projectId?: string | null;
+  model?: ModelRef | null;
+  modelEffort?: string | null;
+  approvalPolicy?: ApprovalPolicy;
+  outputMode?: AutomationOutputMode;
+  recurrence?: RecurrenceDraft;
+  enabled?: boolean;
+};
+
+/** Thrown when a named Automation does not exist or belongs to another Bot. */
+export class AutomationNotFoundError extends Error {
+  readonly automationId: string;
+
+  constructor(automationId: string) {
+    super(`automation ${automationId} was not found`);
+    this.name = "AutomationNotFoundError";
+    this.automationId = automationId;
+  }
+}
+
+export class AutomationStore {
+  readonly #db: Database;
+  readonly #resolveBot: (botId: string) => Promise<BotDefaults>;
+  readonly #resolveTimeZone: () => Promise<string>;
+  readonly #resolveDefaultModel: () => Promise<ModelRef | null>;
+  readonly #now: () => number;
+
+  constructor(deps: {
+    db: Database;
+    /** The Bot defaults a firing falls back to; the runtime binds this to the Bot service. */
+    resolveBot: (botId: string) => Promise<BotDefaults>;
+    /** The IANA time zone that a calendar rule freezes at write time. */
+    resolveTimeZone: () => Promise<string>;
+    /** The user's default model, when the Bot names none. */
+    resolveDefaultModel: () => Promise<ModelRef | null>;
+    /** The clock; tests move it. */
+    now?: () => number;
+  }) {
+    this.#db = deps.db;
+    this.#resolveBot = deps.resolveBot;
+    this.#resolveTimeZone = deps.resolveTimeZone;
+    this.#resolveDefaultModel = deps.resolveDefaultModel;
+    this.#now = deps.now ?? Date.now;
+  }
+
+  /** Every Automation, newest change first; one Bot's when `botId` is given. */
+  async list(input: { botId?: string } = {}): Promise<Automation[]> {
+    const rows = await this.#db
+      .select()
+      .from(automation_table)
+      .where(
+        input.botId === undefined
+          ? undefined
+          : eq(automation_table.botId, input.botId)
+      )
+      .orderBy(desc(automation_table.updatedAt));
+
+    return rows.map(toAutomation);
+  }
+
+  /** One Automation, or null when it does not exist. */
+  async get(automationId: string): Promise<Automation | null> {
+    const [row] = await this.#db
+      .select()
+      .from(automation_table)
+      .where(eq(automation_table.id, automationId));
+
+    return row === undefined ? null : toAutomation(row);
+  }
+
+  /**
+   * Create one Automation.
+   *
+   * The calendar rule freezes the user's time zone here, so a later setting change
+   * does not move a rule that is already written (ADR 0031). The model is
+   * checked now: an Automation that can never start is worse than a refused call.
+   */
+  async create(input: AutomationCreateInput): Promise<Automation> {
+    const bot = await this.#resolveBot(input.botId);
+    const timeZone = await this.#resolveTimeZone();
+    const recurrence = resolveRecurrence(input.recurrence, timeZone);
+    const now = this.#now();
+    const model =
+      input.model ?? bot.defaultModel ?? (await this.#resolveDefaultModel());
+
+    if (model === null) {
+      throw new Error(
+        `bot ${bot.id} has no default model, so automation ${JSON.stringify(input.prompt.slice(0, 40))} cannot start`
+      );
+    }
+
+    const enabled = input.enabled ?? true;
+    const dueAt = nextOccurrence(recurrence, { from: now, after: now });
+
+    const [row] = await this.#db
+      .insert(automation_table)
+      .values({
+        name: input.name ?? null,
+        prompt: input.prompt,
+        botId: bot.id,
+        projectId: input.projectId ?? null,
+        model: input.model ?? null,
+        modelEffort: input.modelEffort ?? null,
+        approvalPolicy: input.approvalPolicy ?? bot.defaultApprovalPolicy,
+        outputMode: input.outputMode ?? DEFAULT_AUTOMATION_OUTPUT_MODE,
+        recurrence,
+        enabled,
+        dueAt: new Date(dueAt),
+        sourceSessionId: input.sourceSessionId ?? null,
+        createdAt: new Date(now),
+        updatedAt: new Date(now),
+      })
+      .returning();
+
+    if (!row) {
+      throw new Error("automation insert did not produce a row");
+    }
+
+    return toAutomation(row);
+  }
+
+  /**
+   * Change one Automation.
+   *
+   * A new rule, or a resume, computes the next strictly future firing: an
+   * Automation that was paused must never fire a backlog (ADR 0031). Any other
+   * change keeps `dueAt`, because the cadence did not change.
+   */
+  async update(
+    automationId: string,
+    patch: AutomationUpdateInput
+  ): Promise<Automation> {
+    const current = await this.get(automationId);
+
+    if (current === null) {
+      throw new AutomationNotFoundError(automationId);
+    }
+
+    const timeZone = await this.#resolveTimeZone();
+    const now = this.#now();
+    const recurrence =
+      patch.recurrence === undefined
+        ? current.recurrence
+        : resolveRecurrence(patch.recurrence, timeZone);
+    const resuming = patch.enabled === true && !current.enabled;
+    const ruleChanged = patch.recurrence !== undefined;
+
+    const dueAt =
+      resuming || ruleChanged
+        ? nextOccurrence(recurrence, { from: now, after: now })
+        : current.dueAt;
+
+    const [row] = await this.#db
+      .update(automation_table)
+      .set({
+        ...(patch.prompt === undefined ? {} : { prompt: patch.prompt }),
+        ...(patch.botId === undefined ? {} : { botId: patch.botId }),
+        ...(patch.name === undefined ? {} : { name: patch.name }),
+        ...(patch.projectId === undefined
+          ? {}
+          : { projectId: patch.projectId }),
+        ...(patch.model === undefined ? {} : { model: patch.model }),
+        ...(patch.modelEffort === undefined
+          ? {}
+          : { modelEffort: patch.modelEffort }),
+        ...(patch.approvalPolicy === undefined
+          ? {}
+          : { approvalPolicy: patch.approvalPolicy }),
+        ...(patch.outputMode === undefined
+          ? {}
+          : { outputMode: patch.outputMode }),
+        ...(patch.enabled === undefined ? {} : { enabled: patch.enabled }),
+        recurrence,
+        dueAt: new Date(dueAt),
+        updatedAt: new Date(now),
+      })
+      .where(eq(automation_table.id, automationId))
+      .returning();
+
+    if (!row) {
+      throw new AutomationNotFoundError(automationId);
+    }
+
+    return toAutomation(row);
+  }
+
+  /**
+   * Delete one Automation and soft-delete its runs.
+   *
+   * The row and every session it owns go together, and the future-facing rows of
+   * those sessions go with them (ADR 0022). The chat it was created from is not a
+   * run, so it stays.
+   * @param automationId - The Automation to delete.
+   * @returns Whether a row was deleted.
+   */
+  async delete(automationId: string): Promise<boolean> {
+    return await this.#db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select({ id: automation_table.id })
+        .from(automation_table)
+        .where(eq(automation_table.id, automationId));
+
+      if (existing === undefined) {
+        return false;
+      }
+
+      const sessions = await tx
+        .select({ id: session_table.id })
+        .from(session_table)
+        .where(
+          and(
+            eq(session_table.automationId, automationId),
+            isNull(session_table.deletedAt)
+          )
+        );
+
+      const sessionIds = sessions.map((session) => session.id);
+
+      if (sessionIds.length > 0) {
+        await tx
+          .update(session_table)
+          .set({ deletedAt: new Date(this.#now()) })
+          .where(inArray(session_table.id, sessionIds));
+        await tx
+          .delete(outbox_item_table)
+          .where(inArray(outbox_item_table.sessionId, sessionIds));
+        await tx
+          .delete(inbox_item_table)
+          .where(inArray(inbox_item_table.sessionId, sessionIds));
+        await tx
+          .delete(timer_table)
+          .where(inArray(timer_table.sessionId, sessionIds));
+      }
+
+      await tx
+        .delete(automation_table)
+        .where(eq(automation_table.id, automationId));
+
+      return true;
+    });
+  }
+
+  /**
+   * Fire one Automation now, without moving its cadence.
+   *
+   * `dueAt` stays where it was: an ad hoc run is not an occurrence, and the
+   * regular cadence must survive the test (ADR 0031).
+   */
+  async runNow(automationId: string): Promise<FiredAutomation> {
+    const automation = await this.get(automationId);
+
+    if (automation === null) {
+      throw new AutomationNotFoundError(automationId);
+    }
+
+    const bot = await this.#resolveBot(automation.botId);
+    const now = this.#now();
+
+    return await this.#db.transaction(async (tx) => {
+      const target = await this.#targetSession(tx, automation, now);
+
+      if (target.kind === "skipped") {
+        return {
+          automationId,
+          sessionId: null,
+          dueAt: automation.dueAt,
+          firedAt: now,
+          skipped: target.reason,
+        };
+      }
+
+      await this.#landFiring(tx, automation, bot, target.sessionId, now, true);
+
+      if (target.mergedSessionId !== null) {
+        await tx
+          .update(automation_table)
+          .set({
+            mergedSessionId: target.mergedSessionId,
+            updatedAt: new Date(now),
+          })
+          .where(eq(automation_table.id, automationId));
+      }
+
+      return {
+        automationId,
+        sessionId: target.sessionId,
+        dueAt: automation.dueAt,
+        firedAt: now,
+        skipped: null,
+      };
+    });
+  }
+
+  /**
+   * Fire every enabled Automation that is due.
+   *
+   * One transaction covers the run session, the inbox item, and the new `dueAt`,
+   * so a crash never loses a firing and never lands one twice. The scan loop wakes
+   * the sessions after it commits.
+   */
+  async fireDueAutomations(now: number): Promise<FiredAutomation[]> {
+    const due = await this.#db
+      .select()
+      .from(automation_table)
+      .where(
+        and(
+          eq(automation_table.enabled, true),
+          lte(automation_table.dueAt, new Date(now))
+        )
+      )
+      .orderBy(asc(automation_table.dueAt));
+
+    if (due.length === 0) {
+      return [];
+    }
+
+    // The Bot read happens before the write transaction: the Default Bot may be
+    // created on the first read, and a write inside the transaction would hold
+    // the lock for it.
+    const bots = new Map<string, BotDefaults>();
+
+    for (const row of due) {
+      if (!bots.has(row.botId)) {
+        bots.set(row.botId, await this.#resolveBot(row.botId));
+      }
+    }
+
+    return await this.#db.transaction(async (tx) => {
+      const fired: FiredAutomation[] = [];
+
+      for (const row of due) {
+        const automation = toAutomation(row);
+        const bot = bots.get(automation.botId);
+
+        if (bot === undefined) {
+          continue;
+        }
+
+        // Compute the next time from `now`, not from `dueAt`: after downtime the
+        // missed occurrences collapse into this one firing (ADR 0031).
+        const nextDueAt = nextOccurrence(automation.recurrence, {
+          from: automation.dueAt,
+          after: now,
+        });
+        const target = await this.#targetSession(tx, automation, now);
+
+        if (target.kind === "session") {
+          await this.#landFiring(
+            tx,
+            automation,
+            bot,
+            target.sessionId,
+            now,
+            false
+          );
+        }
+
+        await tx
+          .update(automation_table)
+          .set({ dueAt: new Date(nextDueAt), updatedAt: new Date(now) })
+          .where(eq(automation_table.id, automation.id));
+        // The merged session the firing moved into is part of the same commit.
+        if (target.kind === "session" && target.mergedSessionId !== null) {
+          await tx
+            .update(automation_table)
+            .set({ mergedSessionId: target.mergedSessionId })
+            .where(eq(automation_table.id, automation.id));
+        }
+
+        fired.push({
+          automationId: automation.id,
+          sessionId: target.kind === "session" ? target.sessionId : null,
+          dueAt: automation.dueAt,
+          firedAt: now,
+          skipped: target.kind === "skipped" ? target.reason : null,
+        });
+      }
+
+      return fired;
+    });
+  }
+
+  /** The counts the scan loop reports. */
+  async automationCounts(): Promise<{ enabled: number; total: number }> {
+    const [row] = await this.#db
+      .select({
+        total: count(),
+        enabled: sql<number>`sum(case when ${automation_table.enabled} then 1 else 0 end)`,
+      })
+      .from(automation_table);
+
+    return {
+      enabled: row?.enabled ?? 0,
+      total: row?.total ?? 0,
+    };
+  }
+
+  /**
+   * The sidebar folders: Automations that have at least one run.
+   *
+   * An Automation with no run has nothing to open, so it stays out of the list and
+   * the sidebar stays quiet (ADR 0031).
+   */
+  async folders(): Promise<AutomationFolder[]> {
+    const grouped = await this.#db
+      .select({
+        automationId: session_table.automationId,
+        sessionCount: count(),
+        lastActivity: max(session_table.updatedAt),
+        waitReview: sql<number>`sum(case when ${session_table.status} = 'wait_review' then 1 else 0 end)`,
+        unread: sql<number>`sum(case when ${session_table.status} = 'done' then 1 else 0 end)`,
+      })
+      .from(session_table)
+      .where(
+        and(
+          eq(session_table.kind, "automation"),
+          isNull(session_table.deletedAt)
+        )
+      )
+      .groupBy(session_table.automationId);
+
+    const withRuns = grouped.filter(
+      (row): row is typeof row & { automationId: string } =>
+        row.automationId !== null && row.sessionCount > 0
+    );
+
+    if (withRuns.length === 0) {
+      return [];
+    }
+
+    const rows = await this.#db
+      .select()
+      .from(automation_table)
+      .where(
+        inArray(
+          automation_table.id,
+          withRuns.map((row) => row.automationId)
+        )
+      );
+    const byId = new Map(rows.map((row) => [row.id, toAutomation(row)]));
+
+    return withRuns
+      .flatMap((group) => {
+        const automation = byId.get(group.automationId);
+
+        return automation === undefined
+          ? []
+          : [
+              {
+                automation,
+                sessionCount: group.sessionCount,
+                lastActivity:
+                  group.lastActivity?.getTime() ?? automation.updatedAt,
+                waitReview: group.waitReview ?? 0,
+                unread: group.unread ?? 0,
+              },
+            ];
+      })
+      .toSorted((left, right) => right.lastActivity - left.lastActivity);
+  }
+
+  /** The run sessions of one Automation, newest activity first. */
+  async sessions(automationId: string): Promise<AutomationSessionSummary[]> {
+    const rows = await this.#db
+      .select({
+        id: session_table.id,
+        title: session_table.title,
+        status: session_table.status,
+        createdAt: session_table.createdAt,
+        updatedAt: session_table.updatedAt,
+      })
+      .from(session_table)
+      .where(
+        and(
+          eq(session_table.automationId, automationId),
+          eq(session_table.kind, "automation"),
+          isNull(session_table.deletedAt)
+        )
+      )
+      .orderBy(desc(session_table.updatedAt));
+
+    return rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      status: row.status,
+      createdAt: row.createdAt.getTime(),
+      lastActivity: row.updatedAt.getTime(),
+    }));
+  }
+
+  /** The badge: runs that wait for a decision, then the settled runs nobody read. */
+  async badge(): Promise<AutomationBadge> {
+    const [row] = await this.#db
+      .select({
+        waitReview: sql<number>`sum(case when ${session_table.status} = 'wait_review' then 1 else 0 end)`,
+        unread: sql<number>`sum(case when ${session_table.status} = 'done' then 1 else 0 end)`,
+      })
+      .from(session_table)
+      .where(
+        and(
+          eq(session_table.kind, "automation"),
+          isNull(session_table.deletedAt)
+        )
+      );
+
+    return {
+      waitReview: row?.waitReview ?? 0,
+      unread: row?.unread ?? 0,
+    };
+  }
+
+  /**
+   * The session one firing writes into.
+   *
+   * `merged` reuses its session while that session still exists and still matches
+   * the Bot and the Project. `isolated` starts a clean one, and skips the firing
+   * when the previous run is still going or waits for approval.
+   */
+  async #targetSession(
+    tx: Transaction,
+    automation: Automation,
+    now: number
+  ): Promise<
+    | { kind: "session"; sessionId: string; mergedSessionId: string | null }
+    | { kind: "skipped"; reason: "previous-run-active" }
+  > {
+    const stamp = formatFiringStamp(now, await this.#resolveTimeZone());
+
+    if (automation.outputMode === "merged") {
+      if (automation.mergedSessionId !== null) {
+        const [existing] = await tx
+          .select({
+            id: session_table.id,
+            botId: session_table.botId,
+            projectId: session_table.projectId,
+          })
+          .from(session_table)
+          .where(
+            and(
+              eq(session_table.id, automation.mergedSessionId),
+              isNull(session_table.deletedAt)
+            )
+          );
+
+        if (
+          existing !== undefined &&
+          existing.botId === automation.botId &&
+          (existing.projectId ?? null) === automation.projectId
+        ) {
+          await tx
+            .update(session_table)
+            .set({ title: stamp })
+            .where(eq(session_table.id, existing.id));
+
+          return {
+            kind: "session",
+            sessionId: existing.id,
+            mergedSessionId: null,
+          };
+        }
+      }
+
+      const sessionId = randomUUID();
+
+      await tx.insert(session_table).values({
+        id: sessionId,
+        title: stamp,
+        botId: automation.botId,
+        projectId: automation.projectId,
+        kind: "automation",
+        automationId: automation.id,
+        approvalPolicy: automation.approvalPolicy,
+        metadata: {},
+      });
+
+      return { kind: "session", sessionId, mergedSessionId: sessionId };
+    }
+
+    const [active] = await tx
+      .select({ id: session_table.id })
+      .from(session_table)
+      .where(
+        and(
+          eq(session_table.automationId, automation.id),
+          isNull(session_table.deletedAt),
+          sql`(${session_table.status} in ('running', 'wait_review') or ${session_table.activeStreamId} is not null)`
+        )
+      )
+      .limit(1);
+
+    if (active !== undefined) {
+      return { kind: "skipped", reason: "previous-run-active" };
+    }
+
+    const sessionId = randomUUID();
+
+    await tx.insert(session_table).values({
+      id: sessionId,
+      title: stamp,
+      botId: automation.botId,
+      projectId: automation.projectId,
+      kind: "automation",
+      automationId: automation.id,
+      approvalPolicy: automation.approvalPolicy,
+      metadata: {},
+    });
+
+    return { kind: "session", sessionId, mergedSessionId: null };
+  }
+
+  /** Write the inbox item of one firing. */
+  async #landFiring(
+    tx: Transaction,
+    automation: Automation,
+    bot: BotDefaults,
+    sessionId: string,
+    firedAt: number,
+    manual: boolean
+  ): Promise<void> {
+    const now = this.#now();
+    const nextDueAt =
+      automation.enabled && !manual
+        ? nextOccurrence(automation.recurrence, {
+            from: automation.dueAt,
+            after: firedAt,
+          })
+        : nextOccurrence(automation.recurrence, { from: now, after: now });
+    const model = automation.model ?? bot.defaultModel;
+
+    if (model === null) {
+      throw new Error(`automation ${automation.id} has no model to run with`);
+    }
+
+    await landAutomationInboxItemIn(tx, {
+      sessionId,
+      // A merged run takes the whole batch, so one key keeps the newest body and
+      // lets the older firings collapse. An isolated run has its own session, and
+      // a manual run must not replace a scheduled one that is already queued.
+      dedupeKey:
+        automation.outputMode === "merged" && !manual
+          ? `automation:${automation.id}`
+          : `automation:${automation.id}:${sessionId}`,
+      content: composeAutomationTurn({
+        automationId: automation.id,
+        name: automation.name ?? deriveAutomationName(automation.prompt),
+        prompt: automation.prompt,
+        recurrence: automation.recurrence,
+        dueAt: automation.dueAt,
+        firedAt,
+        nextDueAt,
+      }),
+      payload: {
+        model,
+        ...(automation.modelEffort === null
+          ? {}
+          : { modelEffort: automation.modelEffort }),
+        ...(automation.projectId === null
+          ? {}
+          : { projectId: automation.projectId }),
+      },
+    });
+  }
+}
+
+export type { FiredAutomation };

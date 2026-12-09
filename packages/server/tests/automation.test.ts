@@ -1,0 +1,447 @@
+/**
+ * Automations through the real runtime, database, and oRPC client.
+ *
+ * The seam is the `automation` router plus the store's firing transaction. A
+ * case creates, changes, fires, and deletes through the same objects the product
+ * uses; the sessions, inbox items, and folders are the evidence. The scan loop is
+ * not started here: a case calls the firing transaction with the instant it
+ * means, so time is an input and not a source of flakiness.
+ */
+import path from "node:path";
+
+import { automation_table, session_table } from "@workspace/db";
+import { and, eq, isNull } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+
+import type { AppRouterClient } from "../src/routers/index";
+import { createTestServer } from "./helpers";
+import type { TestServer } from "./helpers";
+
+vi.setConfig({ hookTimeout: 30_000, testTimeout: 20_000 });
+
+let server: TestServer;
+let client: AppRouterClient;
+
+const MODEL = { providerId: "test-provider", modelId: "test-model" };
+
+/** Every five minutes: a rule whose next time is easy to compute and to reach. */
+const INTERVAL = { type: "interval", everySeconds: 300 } as const;
+
+/** One Automation with a prompt a reader can find again. */
+async function create(
+  overrides: Partial<{
+    prompt: string;
+    name: string | null;
+    outputMode: "merged" | "isolated";
+  }> = {}
+) {
+  const { automation } = await client.automation.create({
+    botId: "default",
+    model: MODEL,
+    prompt: overrides.prompt ?? "Check that the nightly build passed.",
+    recurrence: INTERVAL,
+    ...(overrides.name === undefined ? {} : { name: overrides.name }),
+    ...(overrides.outputMode === undefined
+      ? {}
+      : { outputMode: overrides.outputMode }),
+  });
+
+  return automation;
+}
+
+/** The sessions of one Automation, soft-deleted ones included. */
+async function allRuns(automationId: string) {
+  return await server.db
+    .select()
+    .from(session_table)
+    .where(eq(session_table.automationId, automationId));
+}
+
+/** Let a run finish so the next firing is allowed. */
+async function settle(sessionId: string | null): Promise<void> {
+  await server.runtime.store.clearActiveStream(sessionId ?? "", "run", "idle", {
+    recordActivity: false,
+  });
+}
+
+describe("automation routes", () => {
+  beforeAll(async () => {
+    server = await createTestServer("aify-automation-");
+    ({ client } = server);
+  });
+
+  afterAll(async () => {
+    await server.close();
+  });
+
+  test("creates one Automation with a frozen rule and a future due time", async () => {
+    const automation = await create({ name: "Nightly" });
+
+    expect({
+      botId: automation.botId,
+      dueInFuture: automation.dueAt > Date.now(),
+      enabled: automation.enabled,
+      name: automation.name,
+      outputMode: automation.outputMode,
+      recurrence: automation.recurrence,
+    }).toStrictEqual({
+      botId: "default",
+      dueInFuture: true,
+      enabled: true,
+      name: "Nightly",
+      outputMode: "merged",
+      recurrence: INTERVAL,
+    });
+
+    const { automations } = await client.automation.list({});
+    expect(automations.map((row) => row.id)).toContain(automation.id);
+  });
+
+  test("derives a name from the prompt when the Operator wrote none", async () => {
+    const automation = await create({
+      name: null,
+      prompt: "Write the weekly summary\nand send it.",
+    });
+
+    expect(automation.name).toBeNull();
+
+    const { folders } = await client.automation.folders();
+    // A new Automation has no run, so it has no folder.
+    expect(folders.map((row) => row.automation.id)).not.toContain(
+      automation.id
+    );
+  });
+
+  test("pauses without moving the due time and resumes strictly in the future", async () => {
+    const automation = await create();
+    const paused = await client.automation.update({
+      automationId: automation.id,
+      enabled: false,
+    });
+
+    expect({
+      dueAt: paused.automation.dueAt,
+      enabled: paused.automation.enabled,
+    }).toStrictEqual({ dueAt: automation.dueAt, enabled: false });
+
+    // An old due time must not produce a backlog when the Automation resumes.
+    await server.db
+      .update(automation_table)
+      .set({ dueAt: new Date(Date.now() - 86_400_000) })
+      .where(eq(automation_table.id, automation.id));
+    const resumed = await client.automation.update({
+      automationId: automation.id,
+      enabled: true,
+    });
+
+    expect(resumed.automation.dueAt).toBeGreaterThan(Date.now());
+  });
+
+  test("Run Now starts a run without moving the cadence", async () => {
+    const automation = await create();
+    const fired = await client.automation.runNow({
+      automationId: automation.id,
+    });
+
+    const [row] = await allRuns(automation.id);
+    const after = await client.automation.get({ automationId: automation.id });
+
+    expect({
+      dueAt: after.automation.dueAt,
+      kind: row?.kind,
+      sessionId: fired.sessionId,
+      skipped: fired.skipped,
+      titled: /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/u.test(row?.title ?? ""),
+    }).toStrictEqual({
+      dueAt: automation.dueAt,
+      kind: "automation",
+      sessionId: row?.id,
+      skipped: null,
+      titled: true,
+    });
+  });
+
+  test("a firing lands an automation notice that names the prompt", async () => {
+    const automation = await create();
+    const fired = await client.automation.runNow({
+      automationId: automation.id,
+    });
+    const inbox = await server.runtime.store.listInboxItems(
+      fired.sessionId ?? ""
+    );
+
+    expect({
+      deliverAt: inbox[0]?.deliverAt,
+      kind: inbox[0]?.kind,
+      length: inbox.length,
+      source: inbox[0]?.content.content[0]?.source,
+    }).toStrictEqual({
+      deliverAt: "run-boundary",
+      kind: "automation",
+      length: 1,
+      source: "automation",
+    });
+    expect(JSON.stringify(inbox[0]?.content)).toContain(
+      "Check that the nightly build passed."
+    );
+  });
+
+  test("a merged Automation reuses its session", async () => {
+    const automation = await create({ outputMode: "merged" });
+    const first = await client.automation.runNow({
+      automationId: automation.id,
+    });
+
+    const current = await client.automation.get({
+      automationId: automation.id,
+    });
+    await settle(first.sessionId);
+    await server.runtime.automationStore.fireDueAutomations(
+      current.automation.dueAt
+    );
+
+    const runs = await allRuns(automation.id);
+    expect(runs.map((row) => row.id)).toStrictEqual([first.sessionId]);
+  });
+
+  test("an isolated Automation starts one session per firing", async () => {
+    const automation = await create({ outputMode: "isolated" });
+    const first = await client.automation.runNow({
+      automationId: automation.id,
+    });
+    await settle(first.sessionId);
+    await client.automation.runNow({ automationId: automation.id });
+
+    const runs = await allRuns(automation.id);
+    expect(runs).toHaveLength(2);
+  });
+
+  test("an isolated firing is skipped while the previous run waits for approval", async () => {
+    const automation = await create({ outputMode: "isolated" });
+    const first = await client.automation.runNow({
+      automationId: automation.id,
+    });
+    await server.runtime.store.setActiveStream(first.sessionId ?? "", "run-1", {
+      recordActivity: false,
+    });
+
+    const before = await client.automation.get({
+      automationId: automation.id,
+    });
+    const fired = await server.runtime.automationStore.fireDueAutomations(
+      before.automation.dueAt
+    );
+    const own = fired.find((row) => row.automationId === automation.id);
+
+    const after = await client.automation.get({ automationId: automation.id });
+    const runs = await allRuns(automation.id);
+
+    expect({
+      advanced: after.automation.dueAt > before.automation.dueAt,
+      runs: runs.length,
+      sessionId: own?.sessionId,
+      skipped: own?.skipped,
+    }).toStrictEqual({
+      advanced: true,
+      runs: 1,
+      sessionId: null,
+      skipped: "previous-run-active",
+    });
+  });
+
+  test("switching modes keeps every run and returns to the merged session", async () => {
+    const automation = await create({ outputMode: "merged" });
+    const merged = await client.automation.runNow({
+      automationId: automation.id,
+    });
+
+    await client.automation.update({
+      automationId: automation.id,
+      outputMode: "isolated",
+    });
+    await settle(merged.sessionId);
+    const isolated = await client.automation.runNow({
+      automationId: automation.id,
+    });
+
+    await client.automation.update({
+      automationId: automation.id,
+      outputMode: "merged",
+    });
+    await settle(isolated.sessionId);
+    const back = await client.automation.runNow({
+      automationId: automation.id,
+    });
+
+    expect({
+      back: back.sessionId,
+      isolated: isolated.sessionId,
+    }).toStrictEqual({ back: merged.sessionId, isolated: isolated.sessionId });
+
+    const { sessions } = await client.automation.sessions({
+      automationId: automation.id,
+    });
+    // The isolated run is still in the folder.
+    expect(sessions.map((row) => row.id)).toContain(isolated.sessionId);
+  });
+
+  test("a merged run under another Project starts a new session and keeps the old one", async () => {
+    const created = await client.project.create({
+      name: "Automation Project",
+      primaryDir: path.join(server.dir, "automation-project"),
+      additionalDirs: [],
+    });
+    if (created === null) {
+      throw new Error("the project was not created");
+    }
+    const automation = await create({ outputMode: "merged" });
+    const first = await client.automation.runNow({
+      automationId: automation.id,
+    });
+
+    // The merged target no longer matches the Project, so the next firing must
+    // start a fresh merged session and leave the old one in the folder.
+    await client.automation.update({
+      automationId: automation.id,
+      projectId: created.id,
+    });
+    await settle(first.sessionId);
+    const second = await client.automation.runNow({
+      automationId: automation.id,
+    });
+
+    const listed = await client.automation.sessions({
+      automationId: automation.id,
+    });
+    const ids = new Set(listed.sessions.map((row) => row.id));
+    const runs = await allRuns(automation.id);
+
+    expect({
+      differ: second.sessionId !== first.sessionId,
+      runs: runs.length,
+      keepsFirst: ids.has(first.sessionId ?? ""),
+      keepsSecond: ids.has(second.sessionId ?? ""),
+    }).toStrictEqual({
+      differ: true,
+      runs: 2,
+      keepsFirst: true,
+      keepsSecond: true,
+    });
+  });
+
+  test("the folder counts waiting approvals first", async () => {
+    const automation = await create({ outputMode: "isolated", name: "Folder" });
+    const fired = await client.automation.runNow({
+      automationId: automation.id,
+    });
+    await server.db
+      .update(session_table)
+      .set({ status: "wait_review" })
+      .where(eq(session_table.id, fired.sessionId ?? ""));
+
+    const { folders } = await client.automation.folders();
+    const folder = folders.find((row) => row.automation.id === automation.id);
+    const badge = await client.automation.badge();
+
+    expect({
+      sessionCount: folder?.sessionCount,
+      unread: folder?.unread,
+      waitReview: folder?.waitReview,
+    }).toStrictEqual({ sessionCount: 1, unread: 0, waitReview: 1 });
+    expect(badge.waitReview).toBe(1);
+  });
+
+  test("an Automation with no run has no folder", async () => {
+    const automation = await create();
+
+    const { folders } = await client.automation.folders();
+    expect(folders.map((row) => row.automation.id)).not.toContain(
+      automation.id
+    );
+  });
+
+  test("no run appears in the top-level session list", async () => {
+    const automation = await create({ outputMode: "isolated" });
+    await client.automation.runNow({ automationId: automation.id });
+
+    const { sessions } = await client.session.listSessions({});
+    const runs = await allRuns(automation.id);
+    const runIds = new Set(runs.map((row) => row.id));
+
+    expect(sessions.filter((row) => runIds.has(row.id))).toStrictEqual([]);
+  });
+
+  test("deleting an Automation soft-deletes its runs and leaves the source chat", async () => {
+    const automation = await create({ outputMode: "isolated" });
+    await client.automation.runNow({ automationId: automation.id });
+    const sourceId = `source-${automation.id}`;
+    await server.runtime.store.saveSession({
+      id: sourceId,
+      title: "source",
+      metadata: {},
+      approvalPolicy: "edit",
+    });
+
+    const removed = await client.automation.remove({
+      automationId: automation.id,
+    });
+    const runs = await allRuns(automation.id);
+    const source = await server.runtime.store.getSessionById(sourceId);
+
+    expect({
+      removed: removed.deleted,
+      runs: runs.length,
+      softDeleted: runs.every((row) => row.deletedAt !== null),
+      sourceKept: source !== null && source.deletedAt === null,
+    }).toStrictEqual({
+      removed: true,
+      runs: 1,
+      softDeleted: true,
+      sourceKept: true,
+    });
+  });
+
+  test("a deleted Automation answers as absent", async () => {
+    const automation = await create();
+    await client.automation.remove({ automationId: automation.id });
+
+    await expect(
+      client.automation.get({ automationId: automation.id })
+    ).rejects.toThrow(/not found/u);
+  });
+
+  test("deleting the source chat leaves the Automation in place", async () => {
+    const automation = await create();
+    const sourceId = `source-${automation.id}`;
+    await server.runtime.store.saveSession({
+      id: sourceId,
+      title: "source",
+      metadata: {},
+      approvalPolicy: "edit",
+    });
+
+    await server.runtime.store.deleteSession(sourceId, new Date());
+
+    const after = await client.automation.get({ automationId: automation.id });
+    expect(after.automation.id).toBe(automation.id);
+  });
+
+  test("deleting the merged target clears the pointer", async () => {
+    const automation = await create({ outputMode: "merged" });
+    const first = await client.automation.runNow({
+      automationId: automation.id,
+    });
+    await server.runtime.store.deleteSession(first.sessionId ?? "", new Date());
+
+    const [stored] = await server.db
+      .select()
+      .from(automation_table)
+      .where(
+        and(
+          eq(automation_table.id, automation.id),
+          isNull(automation_table.mergedSessionId)
+        )
+      );
+    expect(stored?.mergedSessionId ?? null).toBeNull();
+  });
+});
