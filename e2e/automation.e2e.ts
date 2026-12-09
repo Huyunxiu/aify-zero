@@ -86,6 +86,15 @@ test("Automation: the sidebar opens the page → a manual run creates the folder
       sidebar.getByRole("button", { name: "New Session", exact: true })
     ).toBeVisible();
 
+    // 2b. The page is a card in the main pane, not bare content: the heading is
+    //     inside an Island. The hidden session has a card too, and only the
+    //     page's card is on screen.
+    const island = page.locator('[data-slot="resizable-panel"]:visible');
+    await expect(island).toHaveCount(1);
+    await expect(
+      island.getByRole("heading", { name: PAGE_TITLE, exact: true })
+    ).toBeVisible();
+
     // 3. Create one by hand. The model is the only field a run cannot inherit
     //    here: this Bot has no default model.
     await page.getByRole("button", { name: NEW_AUTOMATION }).click();
@@ -200,7 +209,13 @@ test("Automation: the sidebar opens the page → a manual run creates the folder
   }
 });
 
-/** Wait until the runs of `automationId` are no longer running. */
+/**
+ * Wait until every run of `automationId` is done.
+ *
+ * A run is a session row before it is a finished one: it starts `idle` and then
+ * runs. The folder counts a run as unread only when its status is `done`, so any
+ * earlier status is too early to read the folders.
+ */
 async function waitForSettledRun(
   stack: Stack,
   automationId: string
@@ -220,13 +235,10 @@ async function waitForSettledRun(
     const settled =
       body.sessions !== undefined &&
       body.sessions.length > 0 &&
-      body.sessions.every(
-        (session) =>
-          session.status !== "running" && session.status !== "wait_review"
-      );
+      body.sessions.every((session) => session.status === "done");
 
     return settled ? true : undefined;
-  }, `the runs of ${automationId} to settle`);
+  }, `the runs of ${automationId} to finish`);
 }
 
 /** The sidebar folders, from the API. */

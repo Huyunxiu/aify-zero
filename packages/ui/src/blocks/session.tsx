@@ -19,6 +19,7 @@ import { PanelRightIcon } from "lucide-react";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 import { usePanelRef } from "react-resizable-panels";
+import type { Layout, LayoutChangedMeta } from "react-resizable-panels";
 
 import { Button } from "../components/button";
 import {
@@ -227,8 +228,18 @@ export function Session({
   );
 
   // The panel starts collapsed: it is an auxiliary view, and it must not take
-  // width from the conversation all the time.
-  const [panelOpen, setPanelOpen] = React.useState(false);
+  // width from the conversation all the time. An address that names a Side
+  // Session or a subagent is the exception: that record is what the reader came
+  // for, so its panel starts open.
+  //
+  // The library reads `defaultSize` once, when the panel mounts, and the group
+  // applies it again after its first measure. The default must therefore match
+  // the starting state; an imperative collapse alone loses that race.
+  const [startsOpen] = React.useState(() => {
+    const selection = validateSessionSearch(search);
+    return selection.side !== undefined || selection.subagent !== undefined;
+  });
+  const [panelOpen, setPanelOpen] = React.useState(startsOpen);
   // The panel draws the background activity too, and it sits outside the
   // conversation's body. One provider around both surfaces keeps them on one
   // snapshot; the body reports the value it holds.
@@ -248,6 +259,54 @@ export function Session({
   const [fileOpenRequest, setFileOpenRequest] =
     React.useState<FileOpenTarget>();
   const panelRef = usePanelRef();
+
+  // The panel's size and `panelOpen` are one truth, read from both sides: the
+  // state decides the size, and a drag of the separator decides the state.
+  //
+  // `isUserInteraction` is what tells the two apart. A drag or a key is the
+  // person closing or opening the panel. Any other layout change — the first
+  // measure, a constraint recompute — must not decide the state, so the state
+  // applies itself again.
+  const handlePanelLayoutChanged = React.useCallback(
+    (layout: Layout, meta: LayoutChangedMeta) => {
+      const size = layout["session-panel"];
+      if (size === undefined) {
+        return;
+      }
+
+      if (meta.isUserInteraction) {
+        // A drag or a key that reaches the collapsed size is a close.
+        setPanelOpen(size > 0);
+        return;
+      }
+
+      const panel = panelRef.current;
+      if (panel !== null) {
+        if (panelOpen) {
+          panel.expand();
+        } else {
+          panel.collapse();
+        }
+      }
+    },
+    [panelOpen, panelRef]
+  );
+
+  // `panelOpen` decides the size, and the panel follows it: a layout effect
+  // applies the change before paint, so a closed panel never shows for a frame.
+  // `sessionId` runs it again when the panel first mounts.
+  React.useLayoutEffect(() => {
+    const panel = panelRef.current;
+    if (sessionId === undefined || panel === null) {
+      return;
+    }
+
+    if (panelOpen) {
+      panel.expand();
+    } else {
+      panel.collapse();
+    }
+  }, [panelOpen, panelRef, sessionId]);
 
   // A file link expands the panel and hands the request to it. A session with no
   // id has no panel, so the link does nothing.
@@ -456,6 +515,7 @@ export function Session({
       <div className="relative h-full">
         <ResizablePanelGroup
           className="overflow-hidden"
+          onLayoutChanged={handlePanelLayoutChanged}
           orientation="horizontal"
         >
           <ResizablePanel>
@@ -523,7 +583,11 @@ export function Session({
               <ResizablePanel
                 collapsedSize={0}
                 collapsible
-                defaultSize="50%"
+                // The default size must match the starting state: the group
+                // applies it again after its first measure, so an open default
+                // would undo a collapse, and a closed default would undo an
+                // expand.
+                defaultSize={startsOpen ? "50%" : "0%"}
                 id="session-panel"
                 maxSize="80%"
                 minSize="50%"

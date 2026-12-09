@@ -117,6 +117,53 @@ test("an Attachment reaches the sent Question as a data URL", async ({
   }
 });
 
+test("the stop options offer both ways to stop a reply", async ({ page }) => {
+  let stack: Stack | undefined;
+  let failed = false;
+
+  try {
+    stack = await startStack({ scenario: "slow-answer" });
+    const composer = await openSession(page, stack);
+
+    await composer.click();
+    await page.keyboard.type(MESSAGE);
+    await page.getByRole("button", { name: "Send" }).click();
+
+    // The empty Draft leaves the split control: Stop, and its options beside it.
+    const stop = page.getByRole("button", { name: "Stop", exact: true });
+    await expect(stop).toBeVisible();
+
+    await page
+      .getByRole("button", { name: "Stop options", exact: true })
+      .click();
+    const replyOnly = page.getByRole("menuitem", {
+      name: "Stop the reply, keep subagents running",
+    });
+    await expect(
+      page.getByRole("menuitem", {
+        name: "Stop the reply and its subagents",
+      })
+    ).toBeVisible();
+    await expect(replyOnly).toBeVisible();
+
+    // The reply stops, and the answer that the pause was holding back never
+    // arrives.
+    await replyOnly.click();
+    await expect(stop).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Send", exact: true })
+    ).toBeVisible();
+    await expect(page.getByText(ANSWER)).toHaveCount(0);
+  } catch (error) {
+    failed = true;
+    throw error;
+  } finally {
+    await stack?.stop({
+      keep: failed || process.env.E2E_KEEP_ARTIFACTS === "1",
+    });
+  }
+});
+
 test("a held questionnaire gives the Composer back with the typed question", async ({
   page,
 }) => {

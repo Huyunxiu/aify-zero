@@ -11,6 +11,8 @@ covers the page, the form, the firing, and the delete path.
   carries a badge: waiting approvals first, then unread runs.
 - `/automations` opens in the main content pane. The sidebar stays; the page is not a
   full-screen overlay, and the session that was open stays mounted behind it.
+- The page is one card in the main pane, the same Island card that a session and the
+  Settings screens use. The header stays, and the list scrolls inside the card.
 - The overview lists every Automation with its name, Bot, Project, Output Mode, rule,
   next run, and the Run now / Edit / Delete actions. A paused row says `Paused`.
 - The form takes an optional Name, Prompt, Bot, Project, Model and effort, Approval

@@ -17,7 +17,6 @@ import {
   selectedModel,
   skills,
 } from "../../.storybook/fixtures/session";
-import type { SubmitMode } from "../lib/session-client";
 import { cn } from "../lib/utils";
 import type { SessionComposerProps } from "./session-composer";
 import { SessionComposer } from "./session-composer";
@@ -26,8 +25,6 @@ import { SessionComposer } from "./session-composer";
 type SessionComposerStoryArgs = {
   /** How many image Attachments the Draft holds. */
   attachments: number;
-  /** What Enter means while a turn runs. */
-  busyMode: SubmitMode;
   /** Whether background work runs above the Composer. */
   hasBackgroundUnits: boolean;
   /** Whether the Bot's Model no longer resolves. */
@@ -84,7 +81,6 @@ const actions = {
 
 const SessionComposerStory = ({
   attachments,
-  busyMode,
   hasBackgroundUnits,
   hasMissingModel,
   hasPendingMessages,
@@ -114,7 +110,6 @@ const SessionComposerStory = ({
             }
             approvalPolicy="edit"
             breakdown={breakdown}
-            busyMode={busyMode}
             commands={commands}
             compactDisabled={generating}
             draft={draft}
@@ -152,7 +147,6 @@ const meta = {
   title: "Blocks/SessionComposer",
   args: {
     attachments: 0,
-    busyMode: "steering",
     hasBackgroundUnits: false,
     hasMissingModel: false,
     hasPendingMessages: false,
@@ -164,7 +158,6 @@ const meta = {
     usedTokens: 40_000,
   },
   argTypes: {
-    busyMode: { control: "inline-radio", options: ["steering", "followup"] },
     status: {
       control: "select",
       options: ["ready", "submitted", "streaming", "error"],
@@ -178,12 +171,17 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-/** An idle turn with the whole footer toolbar. */
+/** An idle turn: the footer toolbar, and the project row below the Composer. */
 export const Idle: Story = {};
 
-/** A turn in flight: the steering toggle and the split stop button. */
+/** A turn in flight with a Draft: Queue and Steer replace Stop and Send. */
 export const Generating: Story = {
   args: { status: "streaming", text: "Keep the workbench local." },
+};
+
+/** A run with an empty Draft: Stop and its options come back alone. */
+export const GeneratingEmptyDraft: Story = {
+  args: { status: "streaming", text: "" },
 };
 
 /** Queued items and running units above the Composer, at the same time. */
@@ -209,6 +207,15 @@ export const QuestionnaireTakeover: Story = {
 /** A split session panel: the footer toolbar must wrap and stay usable. */
 export const NarrowPanel: Story = {
   args: { isNarrow: true, text: "Check the footer in a narrow pane." },
+};
+
+/** A split panel with a run in flight: Queue and Steer stay whole. */
+export const NarrowRunning: Story = {
+  args: {
+    isNarrow: true,
+    status: "streaming",
+    text: "Steer the reply in a narrow pane.",
+  },
 };
 
 /** The limits: a long text, several Attachments, and work in every kind. */

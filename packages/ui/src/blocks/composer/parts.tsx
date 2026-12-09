@@ -6,7 +6,7 @@ import {
 import { Spinner } from "@workspace/ui/components/spinner";
 import { cn } from "@workspace/ui/lib/utils";
 import type { ChatStatus } from "ai";
-import { CornerDownLeftIcon, ImageIcon, SquareIcon, XIcon } from "lucide-react";
+import { CornerDownLeftIcon, ImageIcon, XIcon } from "lucide-react";
 import type { ComponentProps } from "react";
 import { useCallback } from "react";
 
@@ -173,14 +173,15 @@ export type ComposerStopProps = ComponentProps<typeof InputGroupButton> & {
 /**
  * Stops the current turn.
  *
- * The send button always sends, so Enter and a click both hand the text to the
- * Composer, which decides how to deliver it. Stopping is a separate act.
+ * The control takes the shape of the send button, and only the glyph inside
+ * tells them apart. Stopping is a separate act from sending, so the reader
+ * reaches it without emptying the Draft.
  */
 export const ComposerStop = ({
   className,
   onStop,
   size = "icon-sm",
-  variant = "outline",
+  variant = "default",
   ...props
 }: ComposerStopProps) => (
   <InputGroupButton
@@ -192,6 +193,9 @@ export const ComposerStop = ({
     variant={variant}
     {...props}
   >
-    <SquareIcon className="size-4" />
+    <span
+      aria-hidden="true"
+      className="size-2.5 rounded-[2px] bg-primary-foreground"
+    />
   </InputGroupButton>
 );
