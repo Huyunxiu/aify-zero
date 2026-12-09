@@ -24,6 +24,10 @@ import {
   userTurn,
 } from "./helpers/compaction-fixtures";
 
+// A first run on this machine takes about five seconds: the default budget is
+// the slowest first call, not the behaviour under test.
+vi.setConfig({ hookTimeout: 30_000, testTimeout: 20_000 });
+
 let server: TestServer;
 let fakeProvider: FakeProvider;
 let client: AppRouterClient;

@@ -894,6 +894,7 @@
     },
     "cancel": "取消",
     "deleteConfirm": "删除",
-    "deleteCancel": "取消"
+    "deleteCancel": "取消",
+    "runNoModel": "这个自动化任务没有可用的模型。请为它或 Bot 设置默认模型。"
   }
 }

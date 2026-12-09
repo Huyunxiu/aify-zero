@@ -14,7 +14,7 @@ export type FiredAutomation = {
   /** The instant the scan treated as now. */
   firedAt: number;
   /** Why no run started, when the store skipped this firing. */
-  skipped: "previous-run-active" | null;
+  skipped: "no-model" | "previous-run-active" | null;
 };
 
 /** Counts of the scan loop, for its read-only state. */

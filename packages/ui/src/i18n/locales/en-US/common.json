@@ -894,6 +894,7 @@
     },
     "cancel": "Cancel",
     "deleteConfirm": "Delete",
-    "deleteCancel": "Cancel"
+    "deleteCancel": "Cancel",
+    "runNoModel": "This Automation has no model to run with. Set one, or set a Bot default."
   }
 }

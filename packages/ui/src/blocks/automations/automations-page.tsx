@@ -260,8 +260,15 @@ export function AutomationsPage() {
         description:
           fired.skipped === null
             ? t("automations.runStarted")
-            : t("automations.runSkipped"),
-        type: fired.skipped === null ? "success" : "info",
+            : fired.skipped === "no-model"
+              ? t("automations.runNoModel")
+              : t("automations.runSkipped"),
+        type:
+          fired.skipped === null
+            ? "success"
+            : fired.skipped === "no-model"
+              ? "error"
+              : "info",
       });
     },
     onError: (error: unknown) => {

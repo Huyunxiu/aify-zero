@@ -57,9 +57,10 @@ const RULES = [
   },
   {
     when: { stream: true, bodyContains: SUBAGENT_PROMPT },
-    // Long enough that the delete lands while this run is still open, and
-    // short enough that a leaked run would settle inside the test's wait.
-    slow: { firstChunkMs: 1200 },
+    // The parent takes a few steps to settle, and a settlement notice can start
+    // one more. The child therefore stays live well past the parent's run, and a
+    // run that leaked would still settle inside the test's wait.
+    slow: { firstChunkMs: 6000 },
     answer: "child too late",
   },
   {

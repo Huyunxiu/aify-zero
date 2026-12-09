@@ -14,6 +14,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
 import type { AppRouterClient } from "../src/routers/index";
+import { AutomationStore } from "../src/storage/automation-store";
 import { createTestServer } from "./helpers";
 import type { TestServer } from "./helpers";
 
@@ -219,23 +220,31 @@ describe("automation routes", () => {
     const fired = await client.automation.runNow({
       automationId: automation.id,
     });
-    const current = await client.automation.get({
-      automationId: automation.id,
-    });
 
-    // A second firing of the same Automation before the first run claims the item
-    // replaces the body of one item, and never adds a second.
-    await server.runtime.automationStore.fireDueAutomations(
-      current.automation.dueAt
+    // Fire twice for real: each scan advances `dueAt`, so the second firing needs
+    // the time the first one planned. Both land on the one merged session.
+    const first = await client.automation.get({ automationId: automation.id });
+    const firstFired = await server.runtime.automationStore.fireDueAutomations(
+      first.automation.dueAt
     );
-    await server.runtime.automationStore.fireDueAutomations(
-      current.automation.dueAt
+    const second = await client.automation.get({ automationId: automation.id });
+    const secondFired = await server.runtime.automationStore.fireDueAutomations(
+      second.automation.dueAt
     );
 
     const inbox = await server.runtime.store.listInboxItems(
       fired.sessionId ?? ""
     );
-    expect(inbox).toHaveLength(1);
+    const runs = await allRuns(automation.id);
+
+    expect({
+      first: firstFired.filter((row) => row.automationId === automation.id)
+        .length,
+      inbox: inbox.length,
+      second: secondFired.filter((row) => row.automationId === automation.id)
+        .length,
+      sessions: runs.length,
+    }).toStrictEqual({ first: 1, inbox: 1, second: 1, sessions: 1 });
   });
 
   test("a merged Automation reuses its session", async () => {
@@ -401,6 +410,91 @@ describe("automation routes", () => {
       waitReview: folder?.waitReview,
     }).toStrictEqual({ sessionCount: 1, unread: 0, waitReview: 1 });
     expect(badge.waitReview).toBe(1);
+  });
+
+  test("a settled run counts as unread in its folder and in the badge", async () => {
+    const automation = await create({ outputMode: "isolated", name: "Unread" });
+    const fired = await client.automation.runNow({
+      automationId: automation.id,
+    });
+    await server.db
+      .update(session_table)
+      .set({ status: "done" })
+      .where(eq(session_table.id, fired.sessionId ?? ""));
+
+    const { folders } = await client.automation.folders();
+    const folder = folders.find((row) => row.automation.id === automation.id);
+    const badge = await client.automation.badge();
+
+    expect({ folder: folder?.unread, badge: badge.unread }).toStrictEqual({
+      folder: 1,
+      badge: 1,
+    });
+  });
+
+  test("one Automation with no model cannot stop the others", async () => {
+    const blocked = await create({ outputMode: "isolated", name: "Blocked" });
+    const healthy = await create({ outputMode: "isolated", name: "Healthy" });
+    // No Bot default and no user default in this server, so a null model leaves
+    // this row impossible to start.
+    await server.db
+      .update(automation_table)
+      .set({ model: null })
+      .where(eq(automation_table.id, blocked.id));
+
+    const now = Date.now();
+    for (const id of [blocked.id, healthy.id]) {
+      await server.db
+        .update(automation_table)
+        .set({ dueAt: new Date(now - 1000), enabled: true })
+        .where(eq(automation_table.id, id));
+    }
+
+    const fired = await server.runtime.automationStore.fireDueAutomations(now);
+    const healthyFired = fired.find((row) => row.automationId === healthy.id);
+    const blockedAfter = await client.automation.get({
+      automationId: blocked.id,
+    });
+    const healthyRuns = await allRuns(healthy.id);
+
+    expect({
+      blockedKeepsDue: blockedAfter.automation.dueAt,
+      healthyRuns: healthyRuns.length,
+      healthySession: healthyFired?.sessionId !== null,
+    }).toStrictEqual({
+      blockedKeepsDue: now - 1000,
+      healthyRuns: 1,
+      healthySession: true,
+    });
+  });
+
+  test("the firing stamp is the user's local time, not UTC", async () => {
+    const fixed = Date.UTC(2026, 11, 9, 1, 0, 0);
+    const store = new AutomationStore({
+      db: server.db,
+      now: () => fixed,
+      resolveBot: (botId) =>
+        Promise.resolve({
+          id: botId,
+          defaultApprovalPolicy: "edit",
+          defaultEffort: null,
+          defaultModel: MODEL,
+          defaultProjectId: null,
+        }),
+      resolveDefaultModel: () => Promise.resolve(null),
+      resolveTimeZone: () => Promise.resolve("Asia/Shanghai"),
+    });
+    const automation = await store.create({
+      botId: "default",
+      model: MODEL,
+      prompt: "Stamp the local clock.",
+      recurrence: { type: "daily", at: "09:00" },
+    });
+
+    await store.runNow(automation.id);
+
+    const runs = await allRuns(automation.id);
+    expect(runs[0]?.title).toBe("2026-12-09 09:00");
   });
 
   test("an Automation with no run has no folder", async () => {

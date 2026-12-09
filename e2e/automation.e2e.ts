@@ -19,14 +19,15 @@ const PAGE_TITLE = "Automations";
 const NEW_AUTOMATION = "New automation";
 const PROMPT = "Check that the nightly build passed.";
 const ANSWER = "The automation ran; I will stop here.";
+const TITLE = "Nightly build check";
 
 /** The notice label of an Automation run (`automationNotice.marker`). */
 const NOTICE_MARKER = "Automation fired";
 
-/** The folder row of one run: the firing time, then the generated summary. */
-const SESSION_TITLE = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/u;
+/** A run row: the firing time, then the summary the title pass wrote. */
+const SESSION_TITLE = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2} · /u;
 
-test.setTimeout(150_000);
+test.setTimeout(180_000);
 
 test("Automation: the sidebar opens the page → a manual run creates the folder → the run opens", async ({
   page,
@@ -40,9 +41,16 @@ test("Automation: the sidebar opens the page → a manual run creates the folder
         name: "automation",
         models: ["fake-fast"],
         rules: [
-          // The title generator asks without a stream.
-          { when: { stream: false }, answer: "Nightly build check" },
-          { when: { stream: true }, answer: ANSWER },
+          // The title pass asks without a stream, and it runs for the page's
+          // Automation and for the run session.
+          ...Array.from({ length: 8 }, () => ({
+            when: { stream: false },
+            answer: TITLE,
+          })),
+          ...Array.from({ length: 8 }, () => ({
+            when: { stream: true },
+            answer: ANSWER,
+          })),
         ],
       },
     });
@@ -52,12 +60,16 @@ test("Automation: the sidebar opens the page → a manual run creates the folder
     await page.goto(loginUrl);
     await expect(page.getByText("No projects", { exact: true })).toBeVisible();
 
+    const sidebar = page.locator('[data-slot="sidebar"]').first();
+
     // 2. The `Automations` button sits below `New Session` and opens the page in
-    //    the main pane. The sidebar stays: the session list is still there.
+    //    the main pane. The sidebar stays: its own header is still there.
     await page.getByRole("button", { name: PAGE_TITLE }).first().click();
-    await expect(page.getByRole("heading", { name: PAGE_TITLE })).toBeVisible();
     await expect(
-      page.getByRole("button", { name: "New session" })
+      page.getByRole("heading", { name: PAGE_TITLE, exact: true })
+    ).toBeVisible();
+    await expect(
+      sidebar.getByRole("button", { name: "New Session", exact: true })
     ).toBeVisible();
 
     // 3. Create one by hand. The model is the only field a run cannot inherit
@@ -67,16 +79,16 @@ test("Automation: the sidebar opens the page → a manual run creates the folder
     await page.locator("#automation-model").click();
     await page.getByRole("option", { name: /fake-fast/u }).click();
     await page.locator("#automation-recurrence").click();
-    await page.getByRole("option", { name: "Interval" }).click();
+    await page.getByRole("option", { name: "Interval", exact: true }).click();
     await page.getByLabel("Every (seconds)").fill("300");
     await page.getByRole("button", { name: "Create automation" }).click();
 
     // 4. The Automation is in the overview, and it has no folder yet: an
     //    Automation with no run has nothing to open.
-    await expect(page.getByText(PROMPT)).toBeVisible();
-
-    const foldersBefore = await readFolders(stack);
-    expect(foldersBefore).toHaveLength(0);
+    await expect(
+      page.getByRole("main").getByText(PROMPT, { exact: true }).first()
+    ).toBeVisible();
+    expect(await readFolders(stack)).toHaveLength(0);
 
     // 5. Run it now. The firing starts a run session and moves nothing else.
     await page.getByRole("button", { name: "Run now" }).click();
@@ -85,21 +97,28 @@ test("Automation: the sidebar opens the page → a manual run creates the folder
     // 6. The sidebar grows an `Automations` group, with the run inside it.
     const folders = await waitForFolders(stack, 1);
     expect(folders[0]?.sessionCount).toBe(1);
-    expect(folders[0]?.automation.prompt).toBe(PROMPT);
 
-    const sidebar = page.locator('[data-slot="sidebar"]').first();
+    // A run is short, and the page opens it by address: wait until it settles so
+    // this case reads a finished transcript. The live stream is covered by
+    // `session-reconnect.e2e.ts`, not by an Automation case.
+    const automationId = folders[0]?.automation.id ?? "";
+    await waitForSettledRun(stack, automationId);
+
     const folderRow = sidebar
-      .getByRole("button", { name: /Check that the nightly build passed/u })
+      .getByRole("button")
+      .filter({ hasText: PROMPT })
       .first();
     await expect(folderRow).toBeVisible();
     await folderRow.click();
-    const runRow = sidebar.getByRole("button", { name: SESSION_TITLE });
-    await expect(runRow.first()).toBeVisible();
 
-    // 7. A run opens like any other session: the transcript holds the notice.
-    await runRow.first().click();
+    const runRow = sidebar.getByRole("button", { name: SESSION_TITLE }).first();
+    await expect(runRow).toBeVisible({ timeout: 30_000 });
+
+    // 7. A run opens like any other session: the transcript holds the notice and
+    //    the answer the run produced.
+    await runRow.click();
     await expect(page.getByText(NOTICE_MARKER)).toBeVisible();
-    await expect(page.getByText(ANSWER)).toBeVisible();
+    await expect(page.getByText(ANSWER)).toBeVisible({ timeout: 60_000 });
 
     // 8. The folder menu has one action, and it goes back to the Automation.
     await page.getByRole("button", { name: PAGE_TITLE }).first().click();
@@ -109,8 +128,12 @@ test("Automation: the sidebar opens the page → a manual run creates the folder
     await expect(opened).toBeVisible();
     await opened.click();
 
-    await expect(page.getByRole("heading", { name: PAGE_TITLE })).toBeVisible();
-    await expect(page.getByText(PROMPT)).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: PAGE_TITLE, exact: true })
+    ).toBeVisible();
+    await expect(
+      page.getByRole("main").getByText(PROMPT, { exact: true }).first()
+    ).toBeVisible();
   } catch (error) {
     failed = true;
     throw error;
@@ -121,33 +144,64 @@ test("Automation: the sidebar opens the page → a manual run creates the folder
   }
 });
 
+type Folder = {
+  automation: { id: string; prompt: string };
+  sessionCount: number;
+};
+
+/** Wait until the one run of `automationId` is no longer running. */
+async function waitForSettledRun(
+  stack: Stack,
+  automationId: string
+): Promise<void> {
+  const deadline = Date.now() + 60_000;
+
+  while (Date.now() < deadline) {
+    const response = await fetch(
+      `${stack.apiUrl}/api/openapi/automations/${automationId}/sessions`,
+      { headers: { authorization: `Bearer ${stack.token}` } }
+    );
+
+    if (response.ok) {
+      const body = (await response.json()) as {
+        sessions?: { status: string; title: string }[];
+      };
+      const settled = body.sessions?.every(
+        (session) =>
+          session.status !== "running" && session.status !== "wait_review"
+      );
+
+      if (body.sessions !== undefined && settled && body.sessions.length > 0) {
+        return;
+      }
+    }
+
+    await new Promise((resolve) => {
+      setTimeout(resolve, 200);
+    });
+  }
+
+  throw new Error(`the run of ${automationId} never settled`);
+}
+
 /** The sidebar folders, from the API. */
-async function readFolders(
-  stack: Stack
-): Promise<{ automation: { prompt: string }; sessionCount: number }[]> {
+async function readFolders(stack: Stack): Promise<Folder[]> {
   const response = await fetch(
     `${stack.apiUrl}/api/openapi/automations/folders`,
-    {
-      headers: { authorization: `Bearer ${stack.token}` },
-    }
+    { headers: { authorization: `Bearer ${stack.token}` } }
   );
 
   if (!response.ok) {
     throw new Error(`the folders read failed: ${String(response.status)}`);
   }
 
-  const body = (await response.json()) as {
-    folders?: { automation: { prompt: string }; sessionCount: number }[];
-  };
+  const body = (await response.json()) as { folders?: Folder[] };
 
   return body.folders ?? [];
 }
 
 /** Wait until the sidebar has `count` folders. */
-async function waitForFolders(
-  stack: Stack,
-  count: number
-): Promise<{ automation: { prompt: string }; sessionCount: number }[]> {
+async function waitForFolders(stack: Stack, count: number): Promise<Folder[]> {
   const deadline = Date.now() + 30_000;
 
   while (Date.now() < deadline) {

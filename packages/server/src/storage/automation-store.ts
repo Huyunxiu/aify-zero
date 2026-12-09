@@ -278,68 +278,77 @@ export class AutomationStore {
    * A new rule, or a resume, computes the next strictly future firing: an
    * Automation that was paused must never fire a backlog (ADR 0031). Any other
    * change keeps `dueAt`, because the cadence did not change.
+   *
+   * The read, the check, and the write share one transaction. A firing that
+   * commits between a separate read and write would otherwise lose the `dueAt`
+   * it advanced, and the scan would fire the same occurrence twice.
    */
   async update(
     automationId: string,
     patch: AutomationUpdateInput
   ): Promise<Automation> {
-    const current = await this.get(automationId);
-
-    if (current === null) {
-      throw new AutomationNotFoundError(automationId);
-    }
-
-    if (patch.botId !== undefined && patch.botId !== current.botId) {
-      // A named Bot must exist, or every later firing would fail on its own.
+    // The Bot read may create the Default Bot, so it stays outside the write.
+    if (patch.botId !== undefined) {
       await this.#resolveBot(patch.botId);
     }
-
     const timeZone = await this.#resolveTimeZone();
     const now = this.#now();
-    const recurrence =
-      patch.recurrence === undefined
-        ? current.recurrence
-        : resolveRecurrence(patch.recurrence, timeZone);
-    const resuming = patch.enabled === true && !current.enabled;
-    const ruleChanged = patch.recurrence !== undefined;
 
-    const dueAt =
-      resuming || ruleChanged
-        ? nextOccurrence(recurrence, { from: now, after: now })
-        : current.dueAt;
+    return await this.#db.transaction(async (tx) => {
+      const [currentRow] = await tx
+        .select()
+        .from(automation_table)
+        .where(eq(automation_table.id, automationId));
 
-    const [row] = await this.#db
-      .update(automation_table)
-      .set({
-        ...(patch.prompt === undefined ? {} : { prompt: patch.prompt }),
-        ...(patch.botId === undefined ? {} : { botId: patch.botId }),
-        ...(patch.name === undefined ? {} : { name: patch.name }),
-        ...(patch.projectId === undefined
-          ? {}
-          : { projectId: patch.projectId }),
-        ...(patch.model === undefined ? {} : { model: patch.model }),
-        ...(patch.modelEffort === undefined
-          ? {}
-          : { modelEffort: patch.modelEffort }),
-        ...(patch.approvalPolicy === undefined
-          ? {}
-          : { approvalPolicy: patch.approvalPolicy }),
-        ...(patch.outputMode === undefined
-          ? {}
-          : { outputMode: patch.outputMode }),
-        ...(patch.enabled === undefined ? {} : { enabled: patch.enabled }),
-        recurrence,
-        dueAt: new Date(dueAt),
-        updatedAt: new Date(now),
-      })
-      .where(eq(automation_table.id, automationId))
-      .returning();
+      if (currentRow === undefined) {
+        throw new AutomationNotFoundError(automationId);
+      }
 
-    if (!row) {
-      throw new AutomationNotFoundError(automationId);
-    }
+      const current = toAutomation(currentRow);
+      const recurrence =
+        patch.recurrence === undefined
+          ? current.recurrence
+          : resolveRecurrence(patch.recurrence, timeZone);
+      const resuming = patch.enabled === true && !current.enabled;
+      const ruleChanged = patch.recurrence !== undefined;
+      const dueAt =
+        resuming || ruleChanged
+          ? nextOccurrence(recurrence, { from: now, after: now })
+          : current.dueAt;
 
-    return toAutomation(row);
+      const [row] = await tx
+        .update(automation_table)
+        .set({
+          ...(patch.prompt === undefined ? {} : { prompt: patch.prompt }),
+          ...(patch.botId === undefined ? {} : { botId: patch.botId }),
+          ...(patch.name === undefined ? {} : { name: patch.name }),
+          ...(patch.projectId === undefined
+            ? {}
+            : { projectId: patch.projectId }),
+          ...(patch.model === undefined ? {} : { model: patch.model }),
+          ...(patch.modelEffort === undefined
+            ? {}
+            : { modelEffort: patch.modelEffort }),
+          ...(patch.approvalPolicy === undefined
+            ? {}
+            : { approvalPolicy: patch.approvalPolicy }),
+          ...(patch.outputMode === undefined
+            ? {}
+            : { outputMode: patch.outputMode }),
+          ...(patch.enabled === undefined ? {} : { enabled: patch.enabled }),
+          recurrence,
+          dueAt: new Date(dueAt),
+          updatedAt: new Date(now),
+        })
+        .where(eq(automation_table.id, automationId))
+        .returning();
+
+      if (!row) {
+        throw new AutomationNotFoundError(automationId);
+      }
+
+      return toAutomation(row);
+    });
   }
 
   /**
@@ -413,6 +422,17 @@ export class AutomationStore {
 
     const bot = await this.#resolveBot(automation.botId);
     const now = this.#now();
+    const run = await this.#runBackground(automation, bot);
+
+    if (run === null) {
+      return {
+        automationId,
+        sessionId: null,
+        dueAt: automation.dueAt,
+        firedAt: now,
+        skipped: "no-model",
+      };
+    }
 
     return await this.#db.transaction(async (tx) => {
       const target = await this.#targetSession(tx, automation, now);
@@ -429,7 +449,7 @@ export class AutomationStore {
 
       // A manual run is not an occurrence: the notice names the scheduled time
       // that is still ahead, not a time this run would have moved to.
-      await this.#landFiring(tx, automation, bot, target.sessionId, {
+      await this.#landFiring(tx, automation, run, target.sessionId, {
         dueAt: automation.dueAt,
         firedAt: now,
         nextDueAt: automation.dueAt,
@@ -457,6 +477,37 @@ export class AutomationStore {
   }
 
   /**
+   * The Model and effort one firing runs with.
+   *
+   * The Automation's own choice, then the Bot default, then the user default:
+   * one chain, resolved before the write transaction so a row that cannot start
+   * never throws inside it. A null answer means this firing cannot run.
+   */
+  async #runBackground(
+    automation: Automation,
+    bot: BotDefaults
+  ): Promise<{ model: ModelRef; modelEffort?: string } | null> {
+    const model =
+      automation.model ??
+      bot.defaultModel ??
+      (await this.#resolveDefaultModel());
+
+    if (model === null) {
+      return null;
+    }
+
+    const modelEffort =
+      automation.modelEffort ?? bot.defaultEffort ?? undefined;
+
+    return {
+      model,
+      ...(modelEffort === null || modelEffort === undefined
+        ? {}
+        : { modelEffort }),
+    };
+  }
+
+  /**
    * Fire every enabled Automation that is due.
    *
    * One transaction covers the run session, the inbox item, and the new `dueAt`,
@@ -479,38 +530,49 @@ export class AutomationStore {
       return [];
     }
 
-    // The Bot read happens before the write transaction: the Default Bot may be
-    // created on the first read, and a write inside the transaction would hold
-    // the lock for it.
-    const bots = new Map<string, BotDefaults>();
+    // The Bot and Model reads happen before the write transaction: the Default
+    // Bot may be created on the first read, and a row that cannot start must be
+    // skipped here instead of throwing inside the transaction and rolling back
+    // every other firing.
+    const runnable: {
+      automation: Automation;
+      bot: BotDefaults;
+      run: { model: ModelRef; modelEffort?: string };
+    }[] = [];
 
     for (const row of due) {
-      if (bots.has(row.botId)) {
-        continue;
-      }
+      const automation = toAutomation(row);
+
       try {
-        bots.set(row.botId, await this.#resolveBot(row.botId));
+        const bot = await this.#resolveBot(automation.botId);
+        const run = await this.#runBackground(automation, bot);
+
+        if (run === null) {
+          logger.warn(
+            `[automations] ${automation.id} has no model to run with; it keeps its due time`
+          );
+          continue;
+        }
+
+        runnable.push({ automation, bot, run });
       } catch (error) {
-        // One Automation whose Bot is gone must not stop every other firing.
-        // The row is skipped by the loop below, and the next scan tries again.
+        // One Automation whose Bot or Model cannot be read must not stop every
+        // other firing. It keeps its due time, and the next scan tries again.
         logger.warn(
-          `[automations] cannot read the Bot of automation ${row.id}`,
+          `[automations] cannot prepare automation ${automation.id}`,
           error
         );
       }
     }
 
+    if (runnable.length === 0) {
+      return [];
+    }
+
     return await this.#db.transaction(async (tx) => {
       const fired: FiredAutomation[] = [];
 
-      for (const row of due) {
-        const automation = toAutomation(row);
-        const bot = bots.get(automation.botId);
-
-        if (bot === undefined) {
-          continue;
-        }
-
+      for (const { automation, run } of runnable) {
         // Compute the next time from `now`, not from `dueAt`: after downtime the
         // missed occurrences collapse into this one firing (ADR 0031).
         const nextDueAt = nextOccurrence(automation.recurrence, {
@@ -520,7 +582,7 @@ export class AutomationStore {
         const target = await this.#targetSession(tx, automation, now);
 
         if (target.kind === "session") {
-          await this.#landFiring(tx, automation, bot, target.sessionId, {
+          await this.#landFiring(tx, automation, run, target.sessionId, {
             dueAt: automation.dueAt,
             firedAt: now,
             nextDueAt,
@@ -786,7 +848,7 @@ export class AutomationStore {
   async #landFiring(
     tx: Transaction,
     automation: Automation,
-    bot: BotDefaults,
+    run: { model: ModelRef; modelEffort?: string },
     sessionId: string,
     firing: {
       dueAt: number;
@@ -795,17 +857,8 @@ export class AutomationStore {
       manual: boolean;
     }
   ): Promise<void> {
-    const model = automation.model ?? bot.defaultModel;
-
-    if (model === null) {
-      throw new Error(`automation ${automation.id} has no model to run with`);
-    }
-
     await landAutomationInboxItemIn(tx, {
       sessionId,
-      // A merged run takes the whole batch, so one key keeps the newest body and
-      // lets the older firings collapse. An isolated run has its own session, and
-      // a manual run must not replace a scheduled one that is already queued.
       // A merged run takes the whole batch, so one key keeps the newest body and
       // lets every queued firing collapse into it. An isolated run has its own
       // session, so its item is its own.
@@ -821,10 +874,7 @@ export class AutomationStore {
         ...firing,
       }),
       payload: {
-        model,
-        ...(automation.modelEffort === null
-          ? {}
-          : { modelEffort: automation.modelEffort }),
+        ...run,
         ...(automation.projectId === null
           ? {}
           : { projectId: automation.projectId }),

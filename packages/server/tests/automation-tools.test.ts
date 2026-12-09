@@ -231,7 +231,7 @@ describe("Automation tools", () => {
     });
   });
 
-  test("the tools cannot reach another Bot's Automation", async () => {
+  test("the tools refuse another Bot's Automation and leave it unchanged", async () => {
     const automation = await server.runtime.automationStore.create({
       botId: "default",
       prompt: "Owned by the Default Bot.",
@@ -239,22 +239,79 @@ describe("Automation tools", () => {
       recurrence: { type: "interval", everySeconds: 300 },
     });
     const { bot } = await client.bot.create({ name: "Other Bot" });
+    const provider = await useProvider({
+      name: "automation-foreign",
+      rules: [
+        { when: { stream: false }, answer: "Title" },
+        {
+          when: { stream: true },
+          toolCall: {
+            name: "automation-update",
+            args: {
+              automationId: automation.id,
+              prompt: "Changed by another Bot.",
+            },
+          },
+        },
+        { when: { stream: true }, answer: "It was refused." },
+      ],
+    });
+    await startSession({ sessionId: "s-automation-foreign", botId: bot.id });
 
-    const port = server.runtime;
-    expect(port).toBeDefined();
-
-    await expect(
-      client.automation.update({
-        automationId: automation.id,
-        prompt: "Changed by another surface.",
-        botId: bot.id,
-      })
-    ).resolves.toBeDefined();
+    await waitForRequestText(provider, "No Automation has id");
 
     const after = await client.automation.get({ automationId: automation.id });
-    expect(after.automation.botId).toBe(bot.id);
+    expect(after.automation.botId).toBe(DEFAULT_BOT_ID);
+    expect(after.automation.prompt).toBe("Owned by the Default Bot.");
+  });
+
+  test("automation-delete refuses another Bot's Automation", async () => {
+    const automation = await server.runtime.automationStore.create({
+      botId: "default",
+      prompt: "Survives a foreign delete.",
+      model: MODEL,
+      recurrence: { type: "interval", everySeconds: 300 },
+    });
+    const { bot } = await client.bot.create({ name: "Second Other Bot" });
+    const provider = await useProvider({
+      name: "automation-foreign-delete",
+      rules: [
+        { when: { stream: false }, answer: "Title" },
+        {
+          when: { stream: true },
+          toolCall: {
+            name: "automation-delete",
+            args: { automationId: automation.id },
+          },
+        },
+        { when: { stream: true }, answer: "It was refused." },
+      ],
+    });
+    await startSession({
+      sessionId: "s-automation-foreign-delete",
+      botId: bot.id,
+    });
+
+    await waitForRequestText(provider, "No Automation has id");
+
+    const after = await client.automation.get({ automationId: automation.id });
+    expect(after.automation.id).toBe(automation.id);
   });
 });
+
+/** Wait until the provider sends a request that carries `text`. */
+async function waitForRequestText(
+  provider: FakeProvider,
+  text: string
+): Promise<void> {
+  await waitFor(
+    () =>
+      provider.requests.find((request) =>
+        JSON.stringify(request.body ?? {}).includes(text)
+      ),
+    () => `the provider never carried "${text}"`
+  );
+}
 
 /** Wait for an async read to report something. */
 async function waitForAsync<T>(

@@ -34,7 +34,7 @@ function AutomationSessions({ automationId }: { automationId: string }) {
   const { t } = useTranslation();
 
   const { data } = useQuery({
-    queryKey: ["automation_sessions", automationId],
+    queryKey: AUTOMATION_QUERY_KEYS.sessions(automationId),
     queryFn: async () => await client.automation.sessions({ automationId }),
   });
 
