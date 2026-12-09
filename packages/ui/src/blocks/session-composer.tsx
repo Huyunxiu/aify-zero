@@ -11,6 +11,7 @@ import type { ModelRef } from "@workspace/shared/model";
 import type { ChatStatus } from "ai";
 import {
   AlertTriangleIcon,
+  ChevronDownIcon,
   CornerRightDownIcon,
   PlusIcon,
   Rows3Icon,
@@ -22,6 +23,7 @@ import { Button } from "../components/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../components/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
@@ -130,6 +132,8 @@ export type SessionComposerProps = {
   ) => Promise<void> | void;
   /** Stops the reply and the work it started. */
   onStop: () => void;
+  /** Stops the reply and leaves the subagents running. */
+  onStopReplyOnly: () => void;
   /** The items the server holds for the next run. */
   pendingMessages: InboxItem[];
   /** The questionnaire whose form takes the Composer's place. */
@@ -186,6 +190,8 @@ type BusyFooterActionsProps = {
   ) => Promise<void> | void;
   /** Stops the reply and the work it started. */
   onStop: () => void;
+  /** Stops the reply and leaves the subagents running. */
+  onStopReplyOnly: () => void;
 };
 
 /**
@@ -199,13 +205,40 @@ function BusyFooterActions({
   onModeChange,
   onSubmit,
   onStop,
+  onStopReplyOnly,
 }: BusyFooterActionsProps) {
   const { t } = useTranslation();
   const { canSubmit, draft } = useComposerRuntime();
   const { isEmpty } = useComposerState(draft);
 
   if (isEmpty) {
-    return <ComposerStop onStop={onStop} />;
+    return (
+      <div className="flex shrink-0 items-center">
+        <ComposerStop className="rounded-r-none" onStop={onStop} />
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <ComposerButton
+                aria-label={t("composer.stop.options")}
+                className="-ml-px rounded-l-none border-l border-l-primary-foreground/20"
+                size="icon-sm"
+                variant="default"
+              />
+            }
+          >
+            <ChevronDownIcon aria-hidden="true" className="size-4" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onClick={onStop}>
+              {t("composer.stop.everything")}
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={onStopReplyOnly}>
+              {t("composer.stop.replyOnly")}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    );
   }
 
   const send = (mode: SubmitMode) => {
@@ -295,6 +328,7 @@ export function SessionComposer({
   onRespond,
   onSubmit,
   onStop,
+  onStopReplyOnly,
   pendingMessages,
   pendingQuestionnaire,
   projectId,
@@ -410,6 +444,7 @@ export function SessionComposer({
                       onModeChange={onBusyModeChange}
                       onSubmit={onSubmit}
                       onStop={onStop}
+                      onStopReplyOnly={onStopReplyOnly}
                     />
                   ) : (
                     <ComposerSubmit

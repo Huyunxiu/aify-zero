@@ -810,6 +810,7 @@ export function Conversation({
                   onRespond={handleRespondToolApproval}
                   onSubmit={handleSubmit}
                   onStop={() => void stop()}
+                  onStopReplyOnly={() => void stop({ keepSubagents: true })}
                   pendingMessages={pendingMessages}
                   pendingQuestionnaire={pendingQuestionnaire}
                   projectId={configuration.projectId}

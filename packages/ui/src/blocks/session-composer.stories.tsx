@@ -60,6 +60,7 @@ const actions = {
   onRespond: fn(),
   onSubmit: fn(),
   onStop: fn(),
+  onStopReplyOnly: fn(),
 } satisfies Pick<
   SessionComposerProps,
   | "onApprovalPolicyChange"
@@ -75,6 +76,7 @@ const actions = {
   | "onRespond"
   | "onSubmit"
   | "onStop"
+  | "onStopReplyOnly"
 >;
 
 const SessionComposerStory = ({
@@ -177,7 +179,7 @@ export const Generating: Story = {
   args: { status: "streaming", text: "Keep the workbench local." },
 };
 
-/** A run with an empty Draft: Stop comes back alone. */
+/** A run with an empty Draft: Stop and its options come back alone. */
 export const GeneratingEmptyDraft: Story = {
   args: { status: "streaming", text: "" },
 };

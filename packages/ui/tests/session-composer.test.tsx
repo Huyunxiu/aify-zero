@@ -112,6 +112,7 @@ const props = (
   onRespond: noop,
   onSubmit: noop,
   onStop: noop,
+  onStopReplyOnly: noop,
   pendingMessages: [],
   projectId: "project-1",
   projectLocked: false,
@@ -156,7 +157,7 @@ describe("the Session Composer", () => {
     expect(text(html)).not.toContain("Queue");
   });
 
-  test("offers only Stop while a turn runs with an empty Draft", () => {
+  test("offers only Stop and its options while a turn runs with an empty Draft", () => {
     const html = renderToStaticMarkup(
       <SessionComposer {...props({ status: "streaming" })} />
     );
@@ -165,6 +166,7 @@ describe("the Session Composer", () => {
       missingFrom(html, [
         'aria-label="Context window usage"',
         'aria-label="Stop"',
+        'aria-label="Stop options"',
       ])
     ).toStrictEqual([]);
 
@@ -202,9 +204,11 @@ describe("the Session Composer", () => {
       visible.includes("Steer"),
     ]).toStrictEqual([true, true]);
 
-    const absent = ['aria-label="Stop"', 'aria-label="Send'].filter((snippet) =>
-      html.includes(snippet)
-    );
+    const absent = [
+      'aria-label="Stop"',
+      'aria-label="Stop options"',
+      'aria-label="Send',
+    ].filter((snippet) => html.includes(snippet));
     expect(absent).toStrictEqual([]);
 
     const order = [
