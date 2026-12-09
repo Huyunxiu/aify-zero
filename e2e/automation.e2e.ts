@@ -10,6 +10,7 @@
  * transaction, and it would need a real wall-clock wait here.
  */
 import { expect, test } from "@playwright/test";
+import type { AutomationFolder } from "@workspace/agent-client";
 
 import { startStack } from "./harness";
 import type { Stack } from "./harness";
@@ -104,6 +105,15 @@ test("Automation: the sidebar opens the page → a manual run creates the folder
     const automationId = folders[0]?.automation.id ?? "";
     await waitForSettledRun(stack, automationId);
 
+    // A run that settles on its own is unread until the Operator reads it, so the
+    // folder counts it. The status came from the run, not from this case.
+    const settled = await readFolders(stack);
+    const unread = settled.find(
+      (row) => row.automation.id === automationId
+    )?.unread;
+
+    expect(unread).toBeGreaterThanOrEqual(1);
+
     const folderRow = sidebar
       .getByRole("button")
       .filter({ hasText: PROMPT })
@@ -120,14 +130,19 @@ test("Automation: the sidebar opens the page → a manual run creates the folder
     await expect(page.getByText(NOTICE_MARKER)).toBeVisible();
     await expect(page.getByText(ANSWER)).toBeVisible({ timeout: 60_000 });
 
-    // 8. The folder menu has one action, and it goes back to the Automation.
-    await page.getByRole("button", { name: PAGE_TITLE }).first().click();
+    // 8. The folder menu has exactly one action, and it opens that Automation.
+    //    The case starts from the run session, so the page can only appear by the
+    //    menu's own navigation.
     await folderRow.hover();
     await sidebar.getByRole("button", { name: "Automation actions" }).click();
     const opened = page.getByRole("menuitem", { name: "Open automation" });
     await expect(opened).toBeVisible();
+    await expect(page.getByRole("menuitem")).toHaveCount(1);
     await opened.click();
 
+    await expect(page).toHaveURL(
+      new RegExp(`automationId=${automationId}`, "u")
+    );
     await expect(
       page.getByRole("heading", { name: PAGE_TITLE, exact: true })
     ).toBeVisible();
@@ -143,11 +158,6 @@ test("Automation: the sidebar opens the page → a manual run creates the folder
     });
   }
 });
-
-type Folder = {
-  automation: { id: string; prompt: string };
-  sessionCount: number;
-};
 
 /** Wait until the one run of `automationId` is no longer running. */
 async function waitForSettledRun(
@@ -185,7 +195,7 @@ async function waitForSettledRun(
 }
 
 /** The sidebar folders, from the API. */
-async function readFolders(stack: Stack): Promise<Folder[]> {
+async function readFolders(stack: Stack): Promise<AutomationFolder[]> {
   const response = await fetch(
     `${stack.apiUrl}/api/openapi/automations/folders`,
     { headers: { authorization: `Bearer ${stack.token}` } }
@@ -195,13 +205,18 @@ async function readFolders(stack: Stack): Promise<Folder[]> {
     throw new Error(`the folders read failed: ${String(response.status)}`);
   }
 
-  const body = (await response.json()) as { folders?: Folder[] };
+  const body = (await response.json()) as {
+    folders?: AutomationFolder[];
+  };
 
   return body.folders ?? [];
 }
 
 /** Wait until the sidebar has `count` folders. */
-async function waitForFolders(stack: Stack, count: number): Promise<Folder[]> {
+async function waitForFolders(
+  stack: Stack,
+  count: number
+): Promise<AutomationFolder[]> {
   const deadline = Date.now() + 30_000;
 
   while (Date.now() < deadline) {

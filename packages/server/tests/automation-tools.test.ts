@@ -231,6 +231,51 @@ describe("Automation tools", () => {
     });
   });
 
+  test("the tools change the calling Bot's own Automation", async () => {
+    const automation = await server.runtime.automationStore.create({
+      botId: DEFAULT_BOT_ID,
+      prompt: "Owned by the Default Bot.",
+      model: MODEL,
+      recurrence: { type: "interval", everySeconds: 300 },
+    });
+    const provider = await useProvider({
+      name: "automation-own-update",
+      rules: [
+        { when: { stream: false }, answer: "Title" },
+        {
+          when: { stream: true },
+          toolCall: {
+            name: "automation-update",
+            args: {
+              automationId: automation.id,
+              prompt: "Changed by its own Bot.",
+            },
+          },
+        },
+        { when: { stream: true }, answer: "Changed." },
+      ],
+    });
+    await startSession({ sessionId: "s-automation-own-update" });
+
+    void provider;
+
+    const changed = await waitForAsync(
+      async () => {
+        const { automation: row } = await client.automation.get({
+          automationId: automation.id,
+        });
+
+        return row.prompt === "Changed by its own Bot." ? row : undefined;
+      },
+      () => "the tool never changed its own Bot's Automation"
+    );
+
+    expect({ prompt: changed.prompt, botId: changed.botId }).toStrictEqual({
+      prompt: "Changed by its own Bot.",
+      botId: DEFAULT_BOT_ID,
+    });
+  });
+
   test("the tools refuse another Bot's Automation and leave it unchanged", async () => {
     const automation = await server.runtime.automationStore.create({
       botId: "default",

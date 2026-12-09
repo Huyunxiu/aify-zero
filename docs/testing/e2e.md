@@ -311,12 +311,14 @@ through the same transaction as a scheduled firing.
    stated because this Bot has no default model.
 3. The overview lists it, and it has no folder yet: `GET
 /api/openapi/automations/folders` answers with zero entries.
-4. `Run now` starts a run. The sidebar grows an `Automations` group, and the folder holds
+4. `Run Now` starts a run. The sidebar grows an `Automations` group, and the folder holds
    one run titled `YYYY-MM-DD HH:mm · <summary>`.
-5. The folder expands, and the run opens as a session: the transcript holds the notice
-   (`Automation fired`) and the answer the run produced.
-6. The folder menu has one action, `Open automation`, and it returns to the page with that
-   row marked.
+5. The run settles on its own, so the folder counts it unread; the case reads that count
+   from the API. The folder expands, and the run opens as a session: the transcript holds
+   the notice (`Automation fired`) and the answer the run produced.
+6. The folder menu holds exactly one item, `Open Automation`. The case reads the run
+   session, so only that item can put the page back: the address then carries
+   `automationId`.
 
 A run settles in a few seconds, so the case reads its status from the API and opens it
 after it settles: this case is about reading a finished run. The live stream that a

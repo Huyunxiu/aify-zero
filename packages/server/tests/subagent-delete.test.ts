@@ -58,8 +58,8 @@ const RULES = [
   {
     when: { stream: true, bodyContains: SUBAGENT_PROMPT },
     // The parent takes a few steps to settle, and a settlement notice can start
-    // one more. The child therefore stays live well past the parent's run, and a
-    // run that leaked would still settle inside the test's wait.
+    // one more, so the child must still be live when the delete lands. The test
+    // then waits past this delay: a run that survived the delete settles here.
     slow: { firstChunkMs: 6000 },
     answer: "child too late",
   },
@@ -172,12 +172,13 @@ describe("deleting a session with a live subagent", () => {
     expect(deleted.removed).toBeTruthy();
     await expect(store.getSessionById(childId!)).resolves.toBeNull();
 
-    // The child's slow answer would arrive inside this window if its run
-    // survived the delete.
+    // The child's first chunk is 6 s away, so a run that survived the delete
+    // settles after that and writes here. The window is wider than the delay;
+    // a shorter one would end before a leaked run could show itself.
     await new Promise((resolve) => {
-      setTimeout(resolve, 1600);
+      setTimeout(resolve, 7000);
     });
 
     expect(writes.filter((at) => at > deletedAt)).toStrictEqual([]);
-  }, 20_000);
+  }, 30_000);
 });

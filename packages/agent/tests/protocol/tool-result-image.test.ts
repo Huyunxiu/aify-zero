@@ -25,8 +25,7 @@ const FIXTURE = new URL("../fixtures/half-red-half-blue.png", import.meta.url);
 
 // This case makes two real HTTP round trips and runs a file tool between them.
 // Measured on the development machine it needs 2.5 to 5.5 seconds, so the
-// default budget is the machine's speed, not the behaviour under test. The
-// assertions below are unchanged.
+// default budget measures the machine's speed, not the behaviour under test.
 vi.setConfig({ testTimeout: 20_000 });
 
 /** One wire message, as the chat protocol spells it. */

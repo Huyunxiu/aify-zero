@@ -13,7 +13,11 @@ export type FiredAutomation = {
   dueAt: number;
   /** The instant the scan treated as now. */
   firedAt: number;
-  /** Why no run started, when the store skipped this firing. */
+  /**
+   * Why no run started: `no-model` when the Automation names no Model and no
+   * default answers (Run Now waits for a person, so it reports the reason),
+   * `previous-run-active` when an isolated run is still going.
+   */
   skipped: "no-model" | "previous-run-active" | null;
 };
 

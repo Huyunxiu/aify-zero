@@ -9,10 +9,12 @@
  */
 import path from "node:path";
 
+import { DEFAULT_BOT_ID } from "@workspace/agent-client";
 import { automation_table, session_table } from "@workspace/db";
 import { and, eq, isNull } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
+import { resolveBotForRun } from "../src/routers/bot/bot.service";
 import type { AppRouterClient } from "../src/routers/index";
 import { AutomationStore } from "../src/storage/automation-store";
 import { createTestServer } from "./helpers";
@@ -152,7 +154,10 @@ describe("automation routes", () => {
       kind: row?.kind,
       sessionId: fired.sessionId,
       skipped: fired.skipped,
-      titled: /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/u.test(row?.title ?? ""),
+      titled:
+        /^\d{4}-\d{2}-\d{2} \d{2}:\d{2} · Check that the nightly build passed\.$/u.test(
+          row?.title ?? ""
+        ),
     }).toStrictEqual({
       dueAt: automation.dueAt,
       kind: "automation",
@@ -460,7 +465,7 @@ describe("automation routes", () => {
     expect({
       blockedKeepsDue: blockedAfter.automation.dueAt,
       healthyRuns: healthyRuns.length,
-      healthySession: healthyFired?.sessionId !== null,
+      healthySession: healthyFired?.sessionId === healthyRuns[0]?.id,
     }).toStrictEqual({
       blockedKeepsDue: now - 1000,
       healthyRuns: 1,
@@ -469,32 +474,138 @@ describe("automation routes", () => {
   });
 
   test("the firing stamp is the user's local time, not UTC", async () => {
-    const fixed = Date.UTC(2026, 11, 9, 1, 0, 0);
+    await client.setting.update({ timeZone: "Asia/Shanghai" });
+    const automation = await create();
+    const firing = Date.UTC(2026, 11, 9, 1, 0, 0);
+    await server.db
+      .update(automation_table)
+      .set({ dueAt: new Date(firing - 60_000) })
+      .where(eq(automation_table.id, automation.id));
+
+    await server.runtime.automationStore.fireDueAutomations(firing);
+
+    // The rule froze `Asia/Shanghai` at write time, and the title reads the clock
+    // the user reads: 01:00 UTC is 09:00 there. The Prompt names the row until the
+    // first turn settles.
+    const runs = await allRuns(automation.id);
+    expect(runs[0]?.title).toBe(
+      "2026-12-09 09:00 · Check that the nightly build passed."
+    );
+  });
+
+  test("an update cannot write back a due time that a firing advanced", async () => {
+    const automation = await create({ name: "Race" });
+    const planned = await client.automation.get({
+      automationId: automation.id,
+    });
+
+    // The Time Zone read is the last await before the write transaction, so the
+    // test holds it there. A firing commits `dueAt` while the update waits; an
+    // update that read the row before that commit writes the old time back.
+    let timeZoneReads = 0;
+    let releaseTimeZone: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => {
+      releaseTimeZone = resolve;
+    });
     const store = new AutomationStore({
       db: server.db,
-      now: () => fixed,
-      resolveBot: (botId) =>
-        Promise.resolve({
-          id: botId,
-          defaultApprovalPolicy: "edit",
-          defaultEffort: null,
-          defaultModel: MODEL,
-          defaultProjectId: null,
-        }),
+      now: Date.now,
+      resolveBot: (botId) => resolveBotForRun(server.runtime.botRepo, botId),
       resolveDefaultModel: () => Promise.resolve(null),
-      resolveTimeZone: () => Promise.resolve("Asia/Shanghai"),
-    });
-    const automation = await store.create({
-      botId: "default",
-      model: MODEL,
-      prompt: "Stamp the local clock.",
-      recurrence: { type: "daily", at: "09:00" },
+      resolveTimeZone: () => {
+        timeZoneReads += 1;
+
+        // Only the update holds: the firing that commits during the hold takes
+        // the fast path, or it would wait for itself.
+        return timeZoneReads === 1
+          ? gate.then(() => "UTC")
+          : Promise.resolve("UTC");
+      },
     });
 
-    await store.runNow(automation.id);
+    const updating = store.update(automation.id, {
+      prompt: "Changed by a person while a firing lands.",
+    });
+    await vi.waitFor(() => {
+      expect(timeZoneReads).toBe(1);
+    });
+
+    await server.runtime.automationStore.fireDueAutomations(
+      planned.automation.dueAt
+    );
+    releaseTimeZone?.();
+
+    const updated = await updating;
+    const after = await client.automation.get({ automationId: automation.id });
+
+    expect({
+      prompt: updated.prompt,
+      advanced: after.automation.dueAt > planned.automation.dueAt,
+    }).toStrictEqual({
+      prompt: "Changed by a person while a firing lands.",
+      advanced: true,
+    });
+  });
+
+  test("an Automation with no model of its own fires on the Bot default", async () => {
+    await client.bot.update({ botId: DEFAULT_BOT_ID, defaultModel: MODEL });
+    await client.setting.update({ defaultModel: null });
+    const { automation } = await client.automation.create({
+      botId: DEFAULT_BOT_ID,
+      prompt: "Run on whatever the Bot runs on.",
+      recurrence: INTERVAL,
+    });
+
+    const fired = await server.runtime.automationStore.fireDueAutomations(
+      automation.dueAt
+    );
 
     const runs = await allRuns(automation.id);
-    expect(runs[0]?.title).toBe("2026-12-09 09:00");
+
+    expect({
+      model: automation.model,
+      fired: fired.filter((row) => row.automationId === automation.id).length,
+      runs: runs.length,
+    }).toStrictEqual({ model: null, fired: 1, runs: 1 });
+  });
+
+  test("an Automation with no model of its own fires on the user default", async () => {
+    await client.bot.update({ botId: DEFAULT_BOT_ID, defaultModel: null });
+    // A user default survives only when a provider carries that Model, so the
+    // settings name the provider before they name the default.
+    await client.setting.update({
+      providers: [
+        {
+          id: MODEL.providerId,
+          name: "Test",
+          protocol: "openai-chat",
+          baseURL: "http://127.0.0.1:1/v1",
+          apiKey: "test",
+          // Inactive: the settings keep the Model so the default survives, and
+          // no run reaches for a provider that is not there.
+          active: false,
+          models: [{ id: MODEL.modelId, name: "Automation", active: true }],
+        },
+      ],
+    });
+    await client.setting.update({ defaultModel: MODEL });
+    const { automation } = await client.automation.create({
+      botId: DEFAULT_BOT_ID,
+      prompt: "Run on the model the user chose.",
+      recurrence: INTERVAL,
+    });
+
+    const fired = await server.runtime.automationStore.fireDueAutomations(
+      automation.dueAt
+    );
+
+    const runs = await allRuns(automation.id);
+
+    expect({
+      model: automation.model,
+      fired: fired.filter((row) => row.automationId === automation.id).length,
+      runs: runs.length,
+    }).toStrictEqual({ model: null, fired: 1, runs: 1 });
   });
 
   test("an Automation with no run has no folder", async () => {

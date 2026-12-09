@@ -47,6 +47,21 @@ import {
 } from "./automation-format";
 import type { RecurrenceWords } from "./automation-format";
 
+/**
+ * What `Run Now` says, by the reason the store started no run.
+ *
+ * The reason is the only input: a started run, an Automation with no Model, and a
+ * run that is still going each get one line.
+ */
+const RUN_NOW_NOTICES = {
+  started: { description: "automations.runStarted", type: "success" },
+  "no-model": { description: "automations.runNoModel", type: "error" },
+  "previous-run-active": {
+    description: "automations.runSkipped",
+    type: "info",
+  },
+} as const;
+
 /** One row of the overview. */
 function AutomationRow({
   automation,
@@ -256,19 +271,10 @@ export function AutomationsPage() {
       await client.automation.runNow({ automationId }),
     onSuccess: async (fired) => {
       await invalidate();
+      const notice = RUN_NOW_NOTICES[fired.skipped ?? "started"];
       toastManager.add({
-        description:
-          fired.skipped === null
-            ? t("automations.runStarted")
-            : fired.skipped === "no-model"
-              ? t("automations.runNoModel")
-              : t("automations.runSkipped"),
-        type:
-          fired.skipped === null
-            ? "success"
-            : fired.skipped === "no-model"
-              ? "error"
-              : "info",
+        description: t(notice.description),
+        type: notice.type,
       });
     },
     onError: (error: unknown) => {

@@ -171,6 +171,9 @@ export class AutomationNotFoundError extends Error {
   }
 }
 
+/** The Model and effort one firing runs with, already resolved. */
+type RunSpec = { model: ModelRef; modelEffort?: string };
+
 export class AutomationStore {
   readonly #db: Database;
   readonly #resolveBot: (botId: string) => Promise<BotDefaults>;
@@ -422,9 +425,9 @@ export class AutomationStore {
 
     const bot = await this.#resolveBot(automation.botId);
     const now = this.#now();
-    const run = await this.#runBackground(automation, bot);
+    const spec = await this.#resolveRunSpec(automation, bot);
 
-    if (run === null) {
+    if (spec === null) {
       return {
         automationId,
         sessionId: null,
@@ -449,7 +452,7 @@ export class AutomationStore {
 
       // A manual run is not an occurrence: the notice names the scheduled time
       // that is still ahead, not a time this run would have moved to.
-      await this.#landFiring(tx, automation, run, target.sessionId, {
+      await this.#landFiring(tx, automation, spec, target.sessionId, {
         dueAt: automation.dueAt,
         firedAt: now,
         nextDueAt: automation.dueAt,
@@ -483,10 +486,10 @@ export class AutomationStore {
    * one chain, resolved before the write transaction so a row that cannot start
    * never throws inside it. A null answer means this firing cannot run.
    */
-  async #runBackground(
+  async #resolveRunSpec(
     automation: Automation,
     bot: BotDefaults
-  ): Promise<{ model: ModelRef; modelEffort?: string } | null> {
+  ): Promise<RunSpec | null> {
     const model =
       automation.model ??
       bot.defaultModel ??
@@ -499,12 +502,7 @@ export class AutomationStore {
     const modelEffort =
       automation.modelEffort ?? bot.defaultEffort ?? undefined;
 
-    return {
-      model,
-      ...(modelEffort === null || modelEffort === undefined
-        ? {}
-        : { modelEffort }),
-    };
+    return { model, ...(modelEffort === undefined ? {} : { modelEffort }) };
   }
 
   /**
@@ -534,27 +532,23 @@ export class AutomationStore {
     // Bot may be created on the first read, and a row that cannot start must be
     // skipped here instead of throwing inside the transaction and rolling back
     // every other firing.
-    const runnable: {
-      automation: Automation;
-      bot: BotDefaults;
-      run: { model: ModelRef; modelEffort?: string };
-    }[] = [];
+    const runnable: { automation: Automation; spec: RunSpec }[] = [];
 
     for (const row of due) {
       const automation = toAutomation(row);
 
       try {
         const bot = await this.#resolveBot(automation.botId);
-        const run = await this.#runBackground(automation, bot);
+        const spec = await this.#resolveRunSpec(automation, bot);
 
-        if (run === null) {
+        if (spec === null) {
           logger.warn(
             `[automations] ${automation.id} has no model to run with; it keeps its due time`
           );
           continue;
         }
 
-        runnable.push({ automation, bot, run });
+        runnable.push({ automation, spec });
       } catch (error) {
         // One Automation whose Bot or Model cannot be read must not stop every
         // other firing. It keeps its due time, and the next scan tries again.
@@ -572,7 +566,7 @@ export class AutomationStore {
     return await this.#db.transaction(async (tx) => {
       const fired: FiredAutomation[] = [];
 
-      for (const { automation, run } of runnable) {
+      for (const { automation, spec } of runnable) {
         // Compute the next time from `now`, not from `dueAt`: after downtime the
         // missed occurrences collapse into this one firing (ADR 0031).
         const nextDueAt = nextOccurrence(automation.recurrence, {
@@ -582,7 +576,7 @@ export class AutomationStore {
         const target = await this.#targetSession(tx, automation, now);
 
         if (target.kind === "session") {
-          await this.#landFiring(tx, automation, run, target.sessionId, {
+          await this.#landFiring(tx, automation, spec, target.sessionId, {
             dueAt: automation.dueAt,
             firedAt: now,
             nextDueAt,
@@ -742,7 +736,13 @@ export class AutomationStore {
     };
   }
 
-  /** Insert one run session with the firing stamp as its title. */
+  /**
+   * Insert one run session, titled with the firing time and the Prompt.
+   *
+   * The row reads like the other rows while the first turn runs: the time orders
+   * it, the Prompt says what it is. The title extension replaces the second half
+   * with a summary after that turn settles (ADR 0031).
+   */
   async #insertRunSession(
     tx: Transaction,
     automation: Automation,
@@ -752,7 +752,7 @@ export class AutomationStore {
 
     await tx.insert(session_table).values({
       id: sessionId,
-      title: stamp,
+      title: `${stamp} · ${deriveAutomationName(automation.prompt)}`,
       botId: automation.botId,
       projectId: automation.projectId,
       kind: "automation",
@@ -848,7 +848,7 @@ export class AutomationStore {
   async #landFiring(
     tx: Transaction,
     automation: Automation,
-    run: { model: ModelRef; modelEffort?: string },
+    spec: RunSpec,
     sessionId: string,
     firing: {
       dueAt: number;
@@ -874,7 +874,7 @@ export class AutomationStore {
         ...firing,
       }),
       payload: {
-        ...run,
+        ...spec,
         ...(automation.projectId === null
           ? {}
           : { projectId: automation.projectId }),
