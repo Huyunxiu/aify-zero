@@ -169,7 +169,7 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-/** An idle turn with the whole footer toolbar. */
+/** An idle turn: the footer toolbar, and the project row below the Composer. */
 export const Idle: Story = {};
 
 /** A turn in flight with a Draft: Queue and Steer replace Stop and Send. */
