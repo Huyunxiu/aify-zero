@@ -80,6 +80,8 @@ describe("the notice text format", () => {
     expect(isJobNoticeText("background job bash-1 finished.")).toBeTruthy();
     expect(isSubagentNoticeText("subagent AGENT-1 settled: done")).toBeTruthy();
     expect(isTimerNoticeText("timer timer-1 fired.")).toBeTruthy();
-    expect(isTimerNoticeText("schedule timer-1 fired (daily).")).toBeTruthy();
+    expect(
+      isTimerNoticeText('automation "Nightly" fired (daily).')
+    ).toBeTruthy();
   });
 });

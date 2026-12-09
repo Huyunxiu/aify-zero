@@ -41,7 +41,6 @@ async function seedTimer(sessionId: string, toolCallId: string): Promise<void> {
     toolCallId,
     note: "提醒",
     dueAt: Date.now() + 60_000,
-    recurrence: null,
     payload: { model: { providerId: "test-provider", modelId: "test-model" } },
   });
 }
@@ -383,8 +382,13 @@ describe("deleting a session", () => {
       .filter((table) => "sessionId" in getTableColumns(table))
       .map((table) => getTableName(table));
 
-    // 跟着会话一起清：这些都是「将来还会发生的事」。
-    const purged = new Set(["inbox_item", "outbox_item", "timer"]);
+    // Purged with the session: future work, plus the derived index a rebuild restores.
+    const purged = new Set([
+      "inbox_item",
+      "outbox_item",
+      "timer",
+      "transcript_turn",
+    ]);
     // 留着：会话记录本身，回收站要恢复的就是它。
     const kept = new Set(["turn", "session_event"]);
 

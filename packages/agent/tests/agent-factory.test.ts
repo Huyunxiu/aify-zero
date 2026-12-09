@@ -8,6 +8,10 @@ import { createSessionAgent } from "../src/agent-factory.js";
 import { AgentSession } from "../src/agent-session.js";
 import { resolvePolicy } from "../src/compaction/policy.js";
 import { Capabilities } from "../src/extensions/capabilities.js";
+import type {
+  AutomationToolsPort,
+  BotToolsPort,
+} from "../src/extensions/capabilities.js";
 import { renderSections } from "../src/extensions/manager.js";
 import type { ExtensionAPI } from "../src/extensions/types.js";
 import { Extension } from "../src/extensions/types.js";
@@ -53,7 +57,7 @@ const idleTimerStore = (): TimerStore => ({
   listTimers: () => Promise.resolve([]),
   cancelTimer: () => Promise.resolve(false),
   fireDueTimers: () => Promise.resolve([]),
-  timerCounts: () => Promise.resolve({ pending: 0, pendingSchedules: 0 }),
+  timerCounts: () => Promise.resolve({ pending: 0 }),
 });
 
 /** 一个只注册工具的宿主扩展。 */
@@ -102,6 +106,17 @@ describe("the approval notice in the prompt", () => {
     expect(rendered).toContain(
       "This session refuses writes to disk and shell commands"
     );
+  });
+});
+
+describe("a memory-consolidation assembly", () => {
+  test("mounts the host extensions and no built-in tool group", async () => {
+    const agent = await makeAgent({ purpose: "memory-consolidation" });
+
+    expect(agent.tools.bash).toBeUndefined();
+    expect(agent.tools["read-file"]).toBeUndefined();
+    expect(agent.tools["create-subagent"]).toBeUndefined();
+    expect(agent.instructions).toBe("");
   });
 });
 
@@ -426,6 +441,114 @@ describe("approval policy", () => {
       decision: "deny",
       reason: "This session's approval policy refuses writes to disk.",
     });
+  });
+});
+
+/** A Bot management port that refuses everything: these cases only register tools. */
+const refusingBots = (): BotToolsPort => ({
+  list: () => Promise.reject(new Error("not used")),
+  get: () => Promise.reject(new Error("not used")),
+  create: () => Promise.reject(new Error("not used")),
+  update: () => Promise.reject(new Error("not used")),
+});
+
+describe("the Bot management tool group", () => {
+  test("registers the four tools and their guidance when the host supplies the port", async () => {
+    const agent = await makeAgent({
+      bots: refusingBots(),
+      enabledToolGroups: { bots: true },
+    });
+    const names = Object.keys(agent.tools);
+
+    expect(names).toStrictEqual(
+      expect.arrayContaining([
+        "list-bots",
+        "get-bot",
+        "create-bot",
+        "update-bot",
+      ])
+    );
+    expect(
+      agent.context.instructionsSections.some(
+        (section) => section.id === "bots-tools:guidance"
+      )
+    ).toBeTruthy();
+  });
+
+  test("registers nothing when the host supplies no port", async () => {
+    const agent = await makeAgent({ enabledToolGroups: { bots: true } });
+
+    expect(Object.hasOwn(agent.tools, "list-bots")).toBeFalsy();
+    expect(
+      agent.context.instructionsSections.some(
+        (section) => section.id === "bots-tools:guidance"
+      )
+    ).toBeFalsy();
+  });
+
+  test("a Subagent never gets the tools, even with the group on and a port", async () => {
+    const agent = await makeAgent({
+      role: "subagent",
+      bots: refusingBots(),
+      enabledToolGroups: { bots: true },
+    });
+
+    expect(Object.hasOwn(agent.tools, "list-bots")).toBeFalsy();
+    expect(Object.hasOwn(agent.tools, "update-bot")).toBeFalsy();
+    expect(agent.instructions).not.toContain("## Bot management");
+  });
+});
+
+/** An Automation management port that refuses everything: these cases only register tools. */
+const refusingAutomations = (): AutomationToolsPort => ({
+  list: () => Promise.reject(new Error("not used")),
+  create: () => Promise.reject(new Error("not used")),
+  update: () => Promise.reject(new Error("not used")),
+  delete: () => Promise.reject(new Error("not used")),
+});
+
+describe("the Automation tool group", () => {
+  test("registers the four tools and their guidance on a main session", async () => {
+    const agent = await makeAgent({
+      automations: refusingAutomations(),
+      enabledToolGroups: { automations: true },
+    });
+
+    expect(Object.keys(agent.tools)).toStrictEqual(
+      expect.arrayContaining([
+        "automation-create",
+        "automation-list",
+        "automation-update",
+        "automation-delete",
+      ])
+    );
+    expect(
+      agent.context.instructionsSections.some(
+        (section) => section.id === "automations-tools:guidance"
+      )
+    ).toBeTruthy();
+  });
+
+  test("registers nothing when the group is off", async () => {
+    const agent = await makeAgent({
+      automations: refusingAutomations(),
+      enabledToolGroups: { automations: false },
+    });
+
+    expect(Object.hasOwn(agent.tools, "automation-create")).toBeFalsy();
+    expect(agent.instructions).not.toContain("## Automations");
+  });
+
+  test("a Subagent never gets the tools, even with the group on and a port", async () => {
+    const agent = await makeAgent({
+      role: "subagent",
+      automations: refusingAutomations(),
+      enabledToolGroups: { automations: true },
+    });
+
+    expect(Object.hasOwn(agent.tools, "automation-create")).toBeFalsy();
+    expect(Object.hasOwn(agent.tools, "automation-list")).toBeFalsy();
+    expect(agent.instructions).not.toContain("## Automations");
   });
 });
 

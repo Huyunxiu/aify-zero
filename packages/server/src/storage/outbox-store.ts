@@ -22,13 +22,16 @@ import type {
   OutboxCandidate,
   OutboxStore as OutboxPort,
 } from "../outbox/types";
+import type { SessionEventLog } from "./event-log/types";
 import { readStepChains } from "./step-store";
 
 export class OutboxStore implements OutboxPort, OutboxRecorder {
   readonly #db: Database;
+  readonly #events: SessionEventLog;
 
-  constructor(db: Database) {
+  constructor(db: Database, events: SessionEventLog) {
     this.#db = db;
+    this.#events = events;
   }
 
   /**
@@ -192,7 +195,7 @@ export class OutboxStore implements OutboxPort, OutboxRecorder {
       return null;
     }
 
-    const stepsByTurn = await readStepChains(this.#db, sessionId, [turnId]);
+    const stepsByTurn = await readStepChains(this.#events, sessionId, [turnId]);
 
     return hydrateTurn(row, stepsByTurn.get(turnId) ?? []);
   }

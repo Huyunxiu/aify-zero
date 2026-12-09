@@ -2,13 +2,11 @@ import { TIMER_INBOX_KIND } from "@workspace/agent-client";
 import type { InboxPayload } from "@workspace/agent-client";
 import {
   composeTimerTurn,
-  nextOccurrence,
   TIMER_LIMIT_PER_SESSION,
   TimerError,
 } from "@workspace/agent/store";
 import type {
   FiredTimer,
-  RecurrenceRule,
   Timer,
   TimerCounts,
   TimerInsert,
@@ -16,7 +14,6 @@ import type {
 } from "@workspace/agent/store";
 import type { Database, TimerModel } from "@workspace/db";
 import { timer_table } from "@workspace/db";
-import { logger } from "@workspace/shared/logger";
 import { and, asc, eq, lte } from "drizzle-orm";
 
 import { landTimerInboxItemIn } from "./inbox-store";
@@ -35,9 +32,6 @@ function toTimer(row: TimerModel): Timer {
     toolCallId: row.toolCallId,
     note: row.note,
     dueAt: row.dueAt.getTime(),
-    // The database layer does not depend on the rule type of the agent. It stores
-    // JSON, and this line turns the JSON back into a rule.
-    recurrence: (row.recurrence as RecurrenceRule | null) ?? null,
     payload: row.payload as InboxPayload,
     createdAt: row.createdAt.getTime(),
   };
@@ -55,7 +49,6 @@ export class TimerStore implements TimerPort {
     toolCallId,
     note,
     dueAt,
-    recurrence,
     payload,
   }: TimerInsert): Promise<Timer> {
     return await this.#db.transaction(async (tx) => {
@@ -96,7 +89,6 @@ export class TimerStore implements TimerPort {
           toolCallId,
           note,
           dueAt: new Date(dueAt),
-          recurrence,
           payload,
         })
         .returning();
@@ -125,37 +117,11 @@ export class TimerStore implements TimerPort {
     return result.rowsAffected > 0;
   }
   /**
-   * The next time of a schedule, or none when it does not compute.
-   *
-   * Only the write path makes a rule, so this should always compute. But a row that
-   * does not compute returns at every scan and rolls back every transaction, so no
-   * timer fires again. That is the worst failure. This drops the one row and writes a
-   * log, and the scan loop continues.
-   */
-  #nextDueAfter(timer: Timer, now: number): number | null {
-    if (timer.recurrence === null) {
-      return null;
-    }
-
-    try {
-      return nextOccurrence(timer.recurrence, {
-        from: timer.dueAt,
-        after: now,
-      });
-    } catch (error) {
-      logger.warn("[timers] dropping a schedule that cannot advance", error);
-      return null;
-    }
-  }
-  /**
    * Take every timer that is due.
    *
    * The inbox row and the end of the timer row share one transaction. Thus the item
    * lands and "this row is no longer here" is one commit, so no delivery happens twice
-   * and none gets lost. The end has two forms: a follow-up is deleted after its use,
-   * and a schedule moves `dueAt` to the next time. For a schedule, the landed item and
-   * the next time are also one commit. The scan loop wakes the session after the
-   * commit.
+   * and none gets lost. The scan loop wakes the session after the commit.
    */
   async fireDueTimers(now: number): Promise<FiredTimer[]> {
     return await this.#db.transaction(async (tx) => {
@@ -169,36 +135,17 @@ export class TimerStore implements TimerPort {
 
       for (const row of due) {
         const timer = toTimer(row);
-        // The next time is computed before the body, because the body says when the
-        // next time is. The search starts at `now` and not at `dueAt`, so a stop that
-        // missed many times delivers this one time only.
-        const fired: FiredTimer = {
-          ...timer,
-          firedAt: now,
-          nextDueAt: this.#nextDueAfter(timer, now),
-        };
-        // Between two fires of one schedule, an unclaimed row must not add a second
-        // row: one run takes them together, and the model gets N notices of one fact.
-        // Thus the key is the id only, and a conflict replaces the body with this fire.
-        // One item remains, and it speaks of the newest fire.
-        const dedupeKey = `${TIMER_INBOX_KIND}:${timer.id}`;
-        const content = composeTimerTurn(fired);
-
+        const fired: FiredTimer = { ...timer, firedAt: now };
+        // One run takes the whole batch, so a second firing of the same timer
+        // before its row is taken must not add a second item.
         await landTimerInboxItemIn(tx, {
           sessionId: timer.sessionId,
-          dedupeKey,
-          content,
+          dedupeKey: `${TIMER_INBOX_KIND}:${timer.id}`,
+          content: composeTimerTurn(fired),
           payload: timer.payload,
         });
 
-        if (fired.nextDueAt === null) {
-          await tx.delete(timer_table).where(eq(timer_table.id, timer.id));
-        } else {
-          await tx
-            .update(timer_table)
-            .set({ dueAt: new Date(fired.nextDueAt) })
-            .where(eq(timer_table.id, timer.id));
-        }
+        await tx.delete(timer_table).where(eq(timer_table.id, timer.id));
 
         firedTimers.push(fired);
       }
@@ -206,15 +153,12 @@ export class TimerStore implements TimerPort {
       return firedTimers;
     });
   }
-  /** The count of pending timers. Schedules are a subset, and the budget counts all. */
+  /** The count of pending timers. */
   async timerCounts(): Promise<TimerCounts> {
     const rows = await this.#db
-      .select({ id: timer_table.id, recurrence: timer_table.recurrence })
+      .select({ id: timer_table.id })
       .from(timer_table);
 
-    return {
-      pending: rows.length,
-      pendingSchedules: rows.filter((row) => row.recurrence !== null).length,
-    };
+    return { pending: rows.length };
   }
 }

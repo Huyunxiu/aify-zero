@@ -286,7 +286,7 @@ function EffortRow({
         {t("modelEffort.effort")}
       </span>
       <SegmentedControl
-        className="w-full [&>[data-slot=segmented-control-indicator]]:shadow-none [&>button]:min-w-0 [&>button]:flex-1"
+        className="w-full [&>button]:min-w-0 [&>button]:flex-1"
         size="sm"
       >
         {MODEL_EFFORT_LABELS.map((value) => (

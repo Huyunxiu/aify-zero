@@ -1,4 +1,7 @@
-import { isSystemStepSource } from "@workspace/agent-client";
+import {
+  automationRunSummary,
+  isSystemStepSource,
+} from "@workspace/agent-client";
 import type { AgentTurn, ApprovalPolicy } from "@workspace/agent-client";
 import { logger } from "@workspace/shared/logger";
 import type { StepResultPerformance } from "ai";
@@ -122,17 +125,23 @@ export class TitleExtension extends Extension {
     const { sessionId, turnId, model } = event;
 
     const session = await deps.store.getSessionById(sessionId);
-    if (signal.aborted || session?.title) {
+    // An Automation session is titled again on each firing: its stored title
+    // keeps the firing time, and the summary after it must follow the new run.
+    const isAutomation = session?.kind === "automation";
+    if (signal.aborted || (session?.title && !isAutomation)) {
       return;
     }
 
-    // 系统写进来的步骤不是用户说的话，不能拿来给会话起标题。
+    // A step written by a system is not a person speaking, so it never titles a
+    // session. An Automation session is the exception: every message it reads is
+    // a system notice, and that notice holds the task of this run.
     const userTurn = deps
       .turns()
       .findLast(
         (turn) =>
           turn.type === "user" &&
-          !turn.content.some((step) => isSystemStepSource(step.source))
+          (isAutomation ||
+            !turn.content.some((step) => isSystemStepSource(step.source)))
       );
     if (!userTurn) {
       return;
@@ -200,7 +209,12 @@ export class TitleExtension extends Extension {
         return;
       }
 
-      const title = sessionTitle(generated.text);
+      const title = isAutomation
+        ? automationRunSummary(
+            session?.title ?? "",
+            sessionTitle(generated.text)
+          )
+        : sessionTitle(generated.text);
 
       await deps.store.updateSessionById(sessionId, title);
 

@@ -1,5 +1,6 @@
 import * as React from "react";
 
+import { AUTOMATION_QUERY_KEYS } from "../lib/automation-queries";
 import { client, queryClient } from "../lib/orpc";
 import { createReadMarkSync, documentVisibility } from "../lib/read-mark";
 import type { ReadMarkSync } from "../lib/read-mark";
@@ -39,7 +40,17 @@ export function useReadMark({
       refresh:
         refresh ??
         (async () =>
-          await queryClient.invalidateQueries({ queryKey: ["list_sessions"] })),
+          await Promise.all([
+            queryClient.invalidateQueries({ queryKey: ["list_sessions"] }),
+            // A run that settles changes the Automations badge and its folder.
+            // A main session changes neither, and the two reads are cheap.
+            queryClient.invalidateQueries({
+              queryKey: AUTOMATION_QUERY_KEYS.badge,
+            }),
+            queryClient.invalidateQueries({
+              queryKey: AUTOMATION_QUERY_KEYS.folders,
+            }),
+          ])),
       visibility: documentVisibility,
     })
   );

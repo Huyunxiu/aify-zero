@@ -5,6 +5,9 @@ catalogMode: prefer
 blockExoticSubdeps: false
 nodeLinker: hoisted
 overrides:
+  # One copy of `unified`: a second copy gives the remark plugins and `streamdown` two
+  # different `Pluggable` types, so their plugin objects no longer assign to each other.
+  unified: 11.0.5
   vite: "catalog:"
   vitest: "catalog:"
 peerDependencyRules:

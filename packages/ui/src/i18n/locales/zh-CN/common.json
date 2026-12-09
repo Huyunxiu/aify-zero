@@ -304,7 +304,8 @@
           "contextFiles": "上下文文件",
           "skills": "技能",
           "tools": "工具",
-          "messages": "消息"
+          "messages": "消息",
+          "memory": "记忆"
         },
         "kinds": {
           "baseInstructions": "基础指令",
@@ -318,7 +319,8 @@
           "userMessages": "用户消息",
           "assistantReplies": "助理回复",
           "toolCalls": "工具调用与结果",
-          "attachments": "附件与媒体"
+          "attachments": "附件与媒体",
+          "memoryIndex": "Bot 记忆索引"
         },
         "sections": {
           "coreRules": "核心规则",
@@ -328,7 +330,9 @@
           "backgroundJobs": "后台任务",
           "timers": "定时器",
           "toolCatalog": "工具目录",
-          "subagentCatalogue": "子代理目录"
+          "subagentCatalogue": "子代理目录",
+          "botMemory": "Bot 记忆",
+          "botsTools": "Bot 管理"
         }
       }
     },
@@ -475,6 +479,9 @@
   "timerNotice": {
     "marker": "定时器到点"
   },
+  "automationNotice": {
+    "marker": "自动化任务触发"
+  },
   "noticeState": {
     "aborted": "已中止",
     "error": "出错",
@@ -585,7 +592,8 @@
       "skills": "Skills",
       "delegation": "委派",
       "mcp": "MCP 服务器",
-      "runtime": "工具与运行环境"
+      "runtime": "工具与运行环境",
+      "memory": "记忆"
     },
     "fields": {
       "avatar": "头像",
@@ -667,7 +675,9 @@
         "web": "网络检索",
         "jobs": "任务",
         "timers": "定时器",
-        "subagent": "子会话"
+        "subagent": "子会话",
+        "bots": "Bot 管理",
+        "automations": "自动化"
       },
       "sandboxTitle": "审批策略与沙箱",
       "approvalPolicy": "默认审批策略",
@@ -692,6 +702,30 @@
       "remove": "移除",
       "uploadFailed": "这张图片没有被接受。",
       "removeFailed": "头像没有被移除。"
+    },
+    "memory": {
+      "title": "Bot 记忆",
+      "description": "这些 Markdown 文件存放在该 Bot 的记忆目录中，跨会话保留，并且可以直接在磁盘上查看和编辑。",
+      "filesTitle": "记忆文件",
+      "empty": "该 Bot 还没有记忆文件。",
+      "open": "打开",
+      "newPath": "新文件路径",
+      "newPathPlaceholder": "topics/note.md",
+      "create": "新建",
+      "save": "保存",
+      "delete": "删除文件",
+      "pathLabel": "路径：{{path}}",
+      "consolidateTitle": "记忆整理",
+      "consolidateDescription": "回顾最近的会话并修正记忆。",
+      "consolidateHint": "整理在会话列表之外运行。Bot 需要空闲，并且已配置模型。",
+      "consolidate": "整理记忆",
+      "latestSummary": "改动 {{files}} 个文件 · {{tokens}} tokens",
+      "status": {
+        "running": "进行中",
+        "done": "完成",
+        "failed": "失败"
+      },
+      "changedFiles": "改动：{{files}}"
     }
   },
   "backgroundActivity": {
@@ -702,10 +736,19 @@
     "counts": {
       "subagent_one": "{{count}} 个子代理",
       "subagent_other": "{{count}} 个子代理",
+      "subagentWaiting_one": "{{count}} 个子代理，待审批",
+      "subagentWaiting_other": "{{count}} 个子代理，待审批",
       "job_one": "{{count}} 个任务",
       "job_other": "{{count}} 个任务",
       "timer_one": "{{count}} 个定时器",
       "timer_other": "{{count}} 个定时器"
+    },
+    "approval": {
+      "title": "子代理待审批",
+      "approve": "允许",
+      "deny": "拒绝",
+      "input": "入参",
+      "truncated": "入参很长，只显示开头部分。"
     },
     "groups": {
       "subagents": "子代理",
@@ -720,8 +763,7 @@
       "failed": "失败"
     },
     "timerKind": {
-      "followUp": "跟进",
-      "schedule": "日程"
+      "followUp": "跟进"
     },
     "job": {
       "output": "任务输出",
@@ -778,5 +820,83 @@
     "promoteFailed": "无法转正这个侧边会话。",
     "switcher": "侧边会话",
     "untitled": "未命名"
+  },
+  "automations": {
+    "title": "自动化",
+    "open": "自动化",
+    "empty": "还没有自动化任务",
+    "emptyFolders": "还没有运行记录",
+    "newAutomation": "新建自动化任务",
+    "create": "创建自动化任务",
+    "edit": "编辑自动化任务",
+    "save": "保存",
+    "delete": "删除自动化任务",
+    "runNow": "立即运行",
+    "openAutomation": "打开自动化任务",
+    "actions": "自动化任务操作",
+    "loading": "正在加载自动化任务…",
+    "columnName": "名称",
+    "columnBot": "Bot",
+    "columnProject": "项目",
+    "columnOutput": "输出",
+    "columnRule": "重复",
+    "columnNext": "下次运行",
+    "columnSource": "来源会话",
+    "paused": "已暂停",
+    "enabled": "已启用",
+    "nextRun": "{{age}}后",
+    "noNextRun": "已暂停",
+    "noProject": "无项目",
+    "sessionCount_one": "{{count}} 次运行",
+    "sessionCount_other": "{{count}} 次运行",
+    "runSkipped": "上一次运行还在进行，本次已跳过。",
+    "runStarted": "自动化任务已开始运行。",
+    "deleteTitle": "删除这个自动化任务？",
+    "deleteBody": "会同时删除 {{count}} 次运行记录。创建它的会话会保留。",
+    "badgeWaitReview": "{{count}} 次自动化运行等待你的确认",
+    "badgeUnread": "{{count}} 次自动化运行未读",
+    "form": {
+      "name": "名称",
+      "namePlaceholder": "可留空，留空时由提示词生成。",
+      "prompt": "提示词",
+      "promptPlaceholder": "每次运行要做什么？每次运行都在一个干净的会话里开始。",
+      "bot": "Bot",
+      "project": "项目",
+      "inheritBot": "使用 Bot 默认值",
+      "model": "模型",
+      "effort": "思考强度",
+      "approvalPolicy": "审批策略",
+      "outputMode": "输出",
+      "outputMerged": "合并：复用同一个会话",
+      "outputIsolated": "隔离：每次运行新建会话",
+      "recurrence": "重复",
+      "recurrenceDaily": "每天",
+      "recurrenceWeekly": "每周",
+      "recurrenceInterval": "固定间隔",
+      "time": "时间",
+      "weekdays": "星期",
+      "everySeconds": "间隔（秒）",
+      "timeZone": "时区",
+      "timeZoneHint": "取自你的设置。规则会把它写死。",
+      "timeZoneHost": "跟随本机时钟。",
+      "enabled": "启用",
+      "promptRequired": "写下每次运行要做什么。",
+      "invalidTime": "时间格式如 09:00。",
+      "invalidInterval": "至少 300 秒。",
+      "invalidWeekdays": "至少选择一天。"
+    },
+    "weekdays": {
+      "mon": "一",
+      "tue": "二",
+      "wed": "三",
+      "thu": "四",
+      "fri": "五",
+      "sat": "六",
+      "sun": "日"
+    },
+    "cancel": "取消",
+    "deleteConfirm": "删除",
+    "deleteCancel": "取消",
+    "runNoModel": "这个自动化任务没有可用的模型。请为它或 Bot 设置默认模型。"
   }
 }

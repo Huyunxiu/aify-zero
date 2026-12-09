@@ -4,20 +4,27 @@ import type {
   RunTrigger,
 } from "@workspace/agent-client";
 import type { AgentStore, OpenRun } from "@workspace/agent/store";
-import type { Database } from "@workspace/db";
-import { session_event_table } from "@workspace/db";
-import { and, asc, eq, inArray } from "drizzle-orm";
 
-import { appendEventIn } from "./session-record";
+import type { SessionEventLog } from "./event-log/types";
+import type { SessionLocks } from "./session-lock";
+
+export type RunStoreOptions = {
+  /** The record that holds every run fact. */
+  readonly events: SessionEventLog;
+  /** The per-session lock that serializes one session's writes. */
+  readonly locks: SessionLocks;
+};
 
 export class RunStore implements Pick<
   AgentStore,
   "startRun" | "endRun" | "listOpenRuns" | "appendRecovery"
 > {
-  readonly #db: Database;
+  readonly #events: SessionEventLog;
+  readonly #locks: SessionLocks;
 
-  constructor(db: Database) {
-    this.#db = db;
+  constructor(options: RunStoreOptions) {
+    this.#events = options.events;
+    this.#locks = options.locks;
   }
 
   async startRun({
@@ -33,16 +40,21 @@ export class RunStore implements Pick<
     at: number;
     resume?: RunResume;
   }): Promise<void> {
-    await this.#db.transaction(
-      async (tx) =>
-        await appendEventIn(tx, sessionId, {
-          type: "run.start",
-          at,
-          runId,
-          payload: { trigger, ...(resume === undefined ? {} : { resume }) },
+    await this.#locks.run(
+      sessionId,
+      async () =>
+        await this.#events.append({
+          sessionId,
+          event: {
+            type: "run.start",
+            at,
+            runId,
+            payload: { trigger, ...(resume === undefined ? {} : { resume }) },
+          },
         })
     );
   }
+
   async endRun({
     sessionId,
     runId,
@@ -56,63 +68,43 @@ export class RunStore implements Pick<
     at: number;
     failure?: string;
   }): Promise<void> {
-    await this.#db.transaction(async (tx) => {
-      const [existing] = await tx
-        .select({ id: session_event_table.id })
-        .from(session_event_table)
-        .where(
-          and(
-            eq(session_event_table.sessionId, sessionId),
-            eq(session_event_table.runId, runId),
-            eq(session_event_table.type, "run.end")
-          )
-        )
-        .limit(1);
-
+    await this.#locks.run(sessionId, async () => {
       // A superseded run's own `onFinish` may arrive after its successor wrote
       // the end; the first end is the fact.
-      if (existing) {
+      if (await this.#events.hasRunEnd({ sessionId, runId })) {
         return;
       }
 
-      await appendEventIn(tx, sessionId, {
-        type: "run.end",
-        at,
-        runId,
-        payload: { outcome, ...(failure === undefined ? {} : { failure }) },
+      await this.#events.append({
+        sessionId,
+        event: {
+          type: "run.end",
+          at,
+          runId,
+          payload: { outcome, ...(failure === undefined ? {} : { failure }) },
+        },
       });
     });
   }
-  async listOpenRuns(sessionId: string): Promise<OpenRun[]> {
-    const rows = await this.#db
-      .select({
-        type: session_event_table.type,
-        runId: session_event_table.runId,
-        at: session_event_table.at,
-      })
-      .from(session_event_table)
-      .where(
-        and(
-          eq(session_event_table.sessionId, sessionId),
-          inArray(session_event_table.type, ["run.start", "run.end"])
-        )
-      )
-      .orderBy(asc(session_event_table.seq));
 
+  async listOpenRuns(sessionId: string): Promise<OpenRun[]> {
+    const facts = await this.#events.readRunFacts(sessionId);
     const open = new Map<string, number>();
-    for (const row of rows) {
-      if (!row.runId) {
+
+    for (const fact of facts) {
+      if (!fact.runId) {
         continue;
       }
-      if (row.type === "run.start") {
-        open.set(row.runId, row.at.getTime());
+      if (fact.type === "run.start") {
+        open.set(fact.runId, fact.at);
       } else {
-        open.delete(row.runId);
+        open.delete(fact.runId);
       }
     }
 
     return [...open].map(([runId, startedAt]) => ({ runId, startedAt }));
   }
+
   async appendRecovery({
     sessionId,
     runId,
@@ -126,13 +118,17 @@ export class RunStore implements Pick<
     settledTurnIds: string[];
     at: number;
   }): Promise<void> {
-    await this.#db.transaction(
-      async (tx) =>
-        await appendEventIn(tx, sessionId, {
-          type: "recovery",
-          at,
-          runId,
-          payload: { runId, reason, settledTurnIds },
+    await this.#locks.run(
+      sessionId,
+      async () =>
+        await this.#events.append({
+          sessionId,
+          event: {
+            type: "recovery",
+            at,
+            runId,
+            payload: { runId, reason, settledTurnIds },
+          },
         })
     );
   }

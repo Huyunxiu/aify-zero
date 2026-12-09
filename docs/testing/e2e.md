@@ -13,7 +13,7 @@ The page covers the seams, not the logic:
 | Disk ↔ review view                     | The session panel compares against the baseline. It lists the file that changed.                                             |
 | Job registry ↔ inbox                   | A background command settles and writes one completion notice. The idle session then wakes up.                               |
 | Timer ↔ inbox                          | A timer comes due and writes one inbox item. The idle session then wakes up.                                                 |
-| Schedule ↔ inbox and store             | A schedule comes due and writes one inbox item. That row advances. It does not delete.                                       |
+| Automations ↔ page and sidebar         | The page creates one by hand. `Run now` starts a run. The sidebar gains its folder. The run opens as a session.              |
 | Notice ↔ transcript                    | The turn appears in the transcript as a notice block, not as a user bubble.                                                  |
 | Outbox ↔ app channel                   | The case subscribes to the channel. After the run settles, the notice arrives. After the receipt, the state returns to zero. |
 | Approval policy ↔ runner and interface | The policy that the session stores goes into the run. That policy decides if the card appears.                               |
@@ -58,6 +58,48 @@ vp run e2e
 Both directories live under `.e2e/`, so neither enters the repository.
 
 A warm run takes about 15 seconds. Most of that time is the Vite cold start.
+
+### Chinese text needs a font
+
+macOS and Windows bring a Chinese font and a colour emoji font. Linux may bring neither: a
+small image often has DejaVu only, and DejaVu has no Chinese glyphs. There, each Chinese
+character draws as one empty box, so a screenshot of the Chinese interface proves nothing.
+
+On Linux without root, put the font in the user font directory. Fontconfig reads
+`~/.local/share/fonts` by default. `apt-get` and `dpkg-deb` are Debian tools; another
+distribution uses its own package manager:
+
+```bash
+apt-get download fonts-noto-cjk fonts-noto-color-emoji
+dpkg-deb -x fonts-noto-cjk_*.deb /tmp/cjk
+cp /tmp/cjk/usr/share/fonts/opentype/noto/*.ttc ~/.local/share/fonts/noto-cjk/
+dpkg-deb -x fonts-noto-color-emoji_*.deb /tmp/emoji
+cp /tmp/emoji/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf ~/.local/share/fonts/noto-emoji/
+```
+
+A browser reads this directory at start, so the image needs no `fc-cache`.
+
+The interface asks for `"Geist Variable", sans-serif`. Geist comes from the workspace as a
+webfont and draws the Latin text and the spaces. A Chinese character and an emoji fall to
+`sans-serif`, and fontconfig picks the font that it installed.
+
+Linux puts DejaVu before the colour emoji font, and DejaVu holds a few emoji glyphs in one
+colour. A user rule binds the colour font to `sans-serif` first:
+
+```xml
+<!-- ~/.config/fontconfig/conf.d/70-noto-color-emoji.conf -->
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<fontconfig>
+  <alias binding="same">
+    <family>sans-serif</family>
+    <prefer><family>Noto Color Emoji</family></prefer>
+  </alias>
+</fontconfig>
+```
+
+There, a page that loads no webfont takes its space from the emoji face, which is wider. The
+interface loads Geist, so its text does not change.
 
 ### Run one case
 
@@ -206,6 +248,37 @@ The two answers that `Stop` offers are not here. They are covered by
 `packages/agent/tests/runtime` and `packages/agent/tests/subagent-factory`, and by the
 manual pass in [subagent-acceptance.md](subagent-acceptance.md).
 
+### Subagent approval (`subagent-approval.e2e.ts`)
+
+The scene `subagent-approval` makes the parent delegate one call to a Tool of an MCP
+server. Only an MCP Tool can ask for a decision: no built-in Tool asks under any policy.
+The harness gives the Default Bot one stdio server (`e2e/fixtures/approval-mcp.mjs`) whose
+Tool carries no annotation, and the Bot does not auto-approve, so the host asks before it
+runs the Tool.
+
+The case runs twice, once per colour scheme.
+
+1. The parent's turn ends. A bar appears above the Background Dock with the child's name,
+   the Tool as `guard · destroy`, and `Approve` and `Deny`.
+2. The child's row says `Awaiting review`. No notice block exists: the child has not
+   finished, and the parent must not read the question as a report.
+3. The Tool input stays behind its `Input` control. Opened, it holds `record-1`, the exact
+   argument the Tool will receive.
+4. The Subagent chip in the dock names the waiting state: its accessible name carries
+   `waiting for approval`, and the colour is not the only sign.
+5. Approve in the bar. The child runs the Tool, reports, and the notice appears with the
+   report. The bar disappears.
+6. The woken turn answers, so the parent read the report.
+7. The requests prove the child ran two turns of its own: the one that asked, and the one
+   that executed the approved call.
+
+Two more cases pin the two surfaces to one answer. One opens the child's record and clicks
+Approve inside the view; the other clicks Approve in the bar while the view is open and
+asserts that the view loses its own buttons. Without the second, the view would keep a live
+Approve for a call that no longer waits.
+
+The case budget is 120 seconds per case; each scene takes about 20 seconds.
+
 ### Timer (`timer.e2e.ts`)
 
 The scene `timer` makes the model set a 60-second follow-up and then stop. The case really
@@ -226,25 +299,38 @@ timer does not change: that minimum is the contract, and the case should really 
 The case makes 3 streaming requests: the timer, the answer of the first turn, and the answer
 of the woken turn.
 
-### Schedule (`schedule.e2e.ts`)
+### Automation (`automation.e2e.ts`)
 
-The scene `schedule` computes its target at run time. `daily` writes a local "hour and
-minute", so the case sets the target at the next whole minute, a bit more than ten seconds
-later, and the model sets a schedule from it. The wait therefore drops to a little over one
-minute, and the 300-second interval minimum need not change.
+The scene `automation` answers the title pass and the run. The case proves the operator
+path that the Schedule never had, and it never waits for a wall clock: `Run now` fires
+through the same transaction as a scheduled firing.
 
-It uses the same chain as the timer case. Only the end differs:
+1. The `Automations` button under `New Session` opens the page in the main pane. The
+   sidebar stays, so the session list is still there.
+2. The form creates one: prompt, model, an `interval` rule of 300 seconds. The model is
+   stated because this Bot has no default model.
+3. The overview lists it, and it has no folder yet: `GET
+/api/openapi/automations/folders` answers with zero entries.
+4. `Run now` starts a run. The sidebar grows an `Automations` group, and the folder holds
+   one run titled `YYYY-MM-DD HH:mm · <summary>`.
+5. The run settles on its own, so the folder counts it unread; the case reads that count
+   from the API. The folder expands, and the run opens as a session: the transcript holds
+   the notice (`Automation fired`) and the answer the run produced.
+6. The folder menu holds exactly one item, `Open automation`. The case reads the run
+   session, so only that item can put the page back: the address then carries
+   `automationId`.
+7. The page marks the row the address names, and only that row: it carries
+   `aria-current="true"`.
+8. The page takes the main pane. The run stays mounted behind it: its notice is still in
+   the page but not visible, and pressing its row again shows the transcript without a
+   reload.
 
-1. The first turn completes. `Finished` is 1. The session returns to idle.
-2. When the time comes, the notice appears as a button (its label is also `Timer fired`).
-   Its dialog states the rule, `Next:`, and the note.
-3. The case reads `pendingSchedules` back from `/api/openapi/timer/state`: **it is 1**. That
-   row is still there, and only its due time advanced. This is the assertion that the
-   follow-up case cannot give.
-4. The woken turn completes by itself. `Finished` becomes 2.
+A run settles in a few seconds, so the case reads its status from the API and opens it
+after it settles: this case is about reading a finished run. The live stream that a
+dropped connection resumes is `session-reconnect.e2e.ts`'s subject.
 
-Step 3 needs `Authorization: Bearer`: this read path needs credentials like the other
-endpoints.
+The read in step 3 needs `Authorization: Bearer`: that path needs credentials like the
+other endpoints.
 
 ### Outbox (`outbox.e2e.ts`)
 
@@ -354,7 +440,10 @@ To add an approval path (`write-file`, an MCP tool):
    for approval.
 2. Add a `*.e2e.ts` in `e2e/`. Use `startStack({ scenario: "..." })` to change the script,
    and continue the assertions after the click on `Approve`.
-3. The case budget is still 120 seconds, and the case still does not retry.
+3. For an MCP Tool, call `addDefaultBotMcpServer` from the harness with a stdio script.
+   The Tool must carry no annotation: a `readOnlyHint` makes the host allow it, and the
+   case proves nothing. See `e2e/fixtures/approval-mcp.mjs`.
+4. The case budget is still 120 seconds, and the case still does not retry.
 
 End-to-end does not enter `vp run ready`. That command runs in the seconds before a commit.
 End-to-end takes three minutes. Mix the two, and both break.

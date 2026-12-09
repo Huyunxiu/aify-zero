@@ -1,9 +1,12 @@
 import {
   createAgentRunner,
+  createAutomationScheduler,
   createTimerScheduler,
   JobRegistry,
 } from "@workspace/agent";
 import type {
+  AutomationToolsPort,
+  BotToolsPort,
   McpConnectionHandle,
   McpServerConfig,
   RunnerStartReport,
@@ -16,7 +19,12 @@ import { createDataPaths } from "./config";
 import { createJobNoticeAdapter } from "./job-notices";
 import { parseBotMcpConfig } from "./mcp/effective";
 import { createMcpHost } from "./mcp/host";
+import { createBotMemoryService } from "./memory/bot-memory.service";
+import { createConsolidationRepository } from "./memory/consolidation.repository";
+import { createMemoryConsolidationService } from "./memory/consolidation.service";
 import { createOutboxChannels, createOutboxDispatcher } from "./outbox";
+import { createAutomationToolsPort } from "./routers/automation/automation-tools";
+import { createBotToolsPort } from "./routers/bot/bot-tools";
 import { createBotRepository } from "./routers/bot/bot.repository";
 import {
   createBotService,
@@ -34,7 +42,16 @@ import { createSessionHostResolver } from "./session/agent";
 import { createSessionDirectoryResolver } from "./session/directories";
 import { createSessionHost } from "./session/host";
 import { createSubagentHostResolver } from "./session/subagent-host";
+import { AutomationStore } from "./storage/automation-store";
+import {
+  createSessionEventLog,
+  readEventLogSettings,
+} from "./storage/event-log";
+import { createEventLogCompressor } from "./storage/event-log-compressor";
+import type { SessionEventLogBackend } from "./storage/event-log/types";
+import { createSessionLocks } from "./storage/session-lock";
 import { SQLiteStore } from "./storage/sqlite-store";
+import { createBotsChangedChannel } from "./ws-channel";
 
 const SCAN_MS_ENV = "AIFY_TIMER_SCAN_MS";
 const SUBAGENT_LIMIT_ENV = "AIFY_SUBAGENT_LIMIT";
@@ -65,6 +82,10 @@ export interface CreateServerRuntimeOptions {
   readonly createMcpConnection?: (
     server: McpServerConfig
   ) => McpConnectionHandle;
+  /** Overrides `AIFY_EVENT_STORE`, so a test names the backend it proves. */
+  readonly eventStore?: SessionEventLogBackend;
+  /** Overrides `AIFY_EVENT_COMPRESS_IDLE_DAYS`; 0 disables cold compression. */
+  readonly compressIdleDays?: number;
 }
 
 /**
@@ -76,10 +97,45 @@ export interface CreateServerRuntimeOptions {
 export function createServerRuntime(options: CreateServerRuntimeOptions) {
   const env = options.env ?? process.env;
   const paths = createDataPaths(options.dataDir);
-  const store = new SQLiteStore(options.db);
+  const eventLogSettings = readEventLogSettings({
+    env,
+    ...(options.eventStore === undefined
+      ? {}
+      : { backend: options.eventStore }),
+    ...(options.compressIdleDays === undefined
+      ? {}
+      : { compressIdleDays: options.compressIdleDays }),
+  });
+  const locks = createSessionLocks();
+  const eventLog = createSessionEventLog({
+    db: options.db,
+    settings: eventLogSettings,
+    sessionDirOf: (sessionId) => paths.getSessionDir(sessionId),
+    locks,
+  });
+  const store = new SQLiteStore(options.db, {
+    eventLog,
+    locks,
+    compressIdleDays: eventLogSettings.compressIdleDays,
+  });
   const jobs = new JobRegistry();
   const sandboxes = createSandboxRegistry({ env });
   const outboxChannels = createOutboxChannels();
+  const botsChanged = createBotsChangedChannel();
+  /**
+   * The Bot management port, bound after the Bot service exists.
+   *
+   * The adapter needs the Bot service, and the Bot service needs the session
+   * host, which needs this resolver. A run reads the port when it starts, so a
+   * late binding closes the cycle without a second composition root.
+   */
+  const botTools: { port?: BotToolsPort } = {};
+  /**
+   * The Automation management port, bound after the store exists.
+   *
+   * The tools read it when a run assembles, which is after the binding.
+   */
+  const automationTools: { port?: AutomationToolsPort } = {};
 
   const botRepo = createBotRepository(options.db);
   const projectRepo = createProjectRepository(options.db);
@@ -121,7 +177,14 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     sandboxes,
     mcpManager: mcpHost.manager,
     paths,
+    transcripts: store.transcripts,
+    sessionKindOf: async (sessionId) => {
+      const session = await store.getSessionById(sessionId);
+      return session?.kind ?? "side";
+    },
     resolveDelegatableBots: (botId) => resolveDelegatableBots(botRepo, botId),
+    botTools: () => botTools.port,
+    automationTools: () => automationTools.port,
   });
   const resolveSubagentHost = createSubagentHostResolver({
     bots: botRepo,
@@ -130,6 +193,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     sandboxes,
     mcpManager: mcpHost.manager,
     paths,
+    transcripts: store.transcripts,
     env,
   });
   /**
@@ -164,6 +228,20 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     resolveDelegatedBotLabel,
   });
 
+  const memoryConsolidation = createMemoryConsolidationService({
+    bots: botRepo,
+    settings: settingsService,
+    store,
+    paths,
+    runner: agentRunner,
+    repo: createConsolidationRepository(options.db),
+  });
+  const botMemoryService = createBotMemoryService({
+    bots: botRepo,
+    paths,
+    consolidation: memoryConsolidation,
+  });
+
   // Deliver job completion notices to the owner inbox and wake idle sessions.
   jobs.setNoticeAdapter(
     createJobNoticeAdapter({
@@ -172,6 +250,19 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
       store,
     })
   );
+
+  /**
+   * Recurring work of one Bot (ADR 0031).
+   *
+   * It owns the rules, the firing transaction, and the run sessions. Its two
+   * reads are the Bot defaults and the user's Time Zone, and both are services
+   * that exist by the time a firing runs.
+   */
+  const automationStore = new AutomationStore({
+    db: options.db,
+    resolveBot: async (botId) => await resolveBotForRun(botRepo, botId),
+    resolveTimeZone: async () => await settingsService.resolveTimeZone(),
+  });
 
   const scanMs = positiveEnv(env, SCAN_MS_ENV);
   const timerScheduler = createTimerScheduler({
@@ -185,10 +276,20 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     ...(scanMs === undefined ? {} : { intervalMs: scanMs }),
   });
 
+  const automationScheduler = createAutomationScheduler({
+    store: automationStore,
+    wake: (sessionId) => {
+      agentRunner.wake(sessionId);
+    },
+    ...(scanMs === undefined ? {} : { intervalMs: scanMs }),
+  });
+
   const outboxDispatcher = createOutboxDispatcher({
     store,
     channels: outboxChannels,
   });
+
+  const eventLogCompressor = createEventLogCompressor({ store });
 
   const sessionHost = createSessionHost({
     runner: agentRunner,
@@ -207,6 +308,21 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     sessionHost,
     mcpHost,
     paths,
+    notifyBotsChanged: (data) => {
+      botsChanged.emit(data);
+    },
+  });
+
+  botTools.port = createBotToolsPort({
+    bots: botService,
+    projects: projectRepo,
+    settings: settingsService,
+  });
+
+  automationTools.port = createAutomationToolsPort({
+    store: automationStore,
+    projects: projectRepo,
+    settings: settingsService,
   });
 
   let starting: Promise<RunnerStartReport> | undefined;
@@ -222,6 +338,32 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     stopping = undefined;
     const run = (async () => {
       await botService.ensureDefaultBot();
+
+      // The index is derived: a failed rebuild must not keep the server down.
+      try {
+        const backfilled = await store.backfillTranscriptIndex();
+        if (backfilled > 0) {
+          logger.info(
+            `[startup] indexed ${backfilled} transcript session(s) for recall`
+          );
+        }
+      } catch (error) {
+        logger.warn("[startup] the transcript index rebuild failed", error);
+      }
+
+      // The record is the truth, and recovery reads the rows it explains: a
+      // crash between an event and its row is settled here, before the runner
+      // settles the interrupted turns themselves.
+      try {
+        const reconciled = await store.reconcileInterruptedEventLogs();
+        if (reconciled > 0) {
+          logger.warn(
+            `[startup] reconciled ${reconciled} turn row(s) from the event log`
+          );
+        }
+      } catch (error) {
+        logger.warn("[startup] the event log reconciliation failed", error);
+      }
 
       const startup = await sessionHost.start();
       if (stopped) {
@@ -243,6 +385,8 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
       }
 
       timerScheduler.start();
+      automationScheduler.start();
+      eventLogCompressor.start();
       await outboxDispatcher.start();
       if (stopped) {
         return startup;
@@ -272,7 +416,13 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
       if (starting !== undefined) {
         await Promise.allSettled([starting]);
       }
-      await Promise.all([timerScheduler.stop(), outboxDispatcher.stop()]);
+      await Promise.all([
+        timerScheduler.stop(),
+        automationScheduler.stop(),
+        eventLogCompressor.stop(),
+        outboxDispatcher.stop(),
+        memoryConsolidation.stop(),
+      ]);
       // Close the MCP servers even when the drain or the sandbox clear fails.
       // One teardown failure must not leak the other resources.
       try {
@@ -297,8 +447,12 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     jobs,
     sandboxes,
     outboxChannels,
+    botsChanged,
     outboxDispatcher,
     timerScheduler,
+    automationStore,
+    automationScheduler,
+    eventLogCompressor,
     agentRunner,
     sessionHost,
     mcpHost,
@@ -306,6 +460,8 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     botRepo,
     projectRepo,
     botService,
+    botMemoryService,
+    memoryConsolidation,
     projectService,
     settingsService,
     resolveSessionDirectories,

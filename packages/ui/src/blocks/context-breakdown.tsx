@@ -21,6 +21,7 @@ import {
 /** One colour role per category, in the fixed order of the contract. */
 const CATEGORY_FILLS: Record<ContextBreakdownCategoryKey, string> = {
   contextFiles: "bg-chart-2",
+  memory: "bg-chart-6",
   messages: "bg-chart-5",
   skills: "bg-chart-3",
   systemPrompt: "bg-chart-1",
@@ -30,10 +31,12 @@ const CATEGORY_FILLS: Record<ContextBreakdownCategoryKey, string> = {
 /** The translation names of the built-in instructions sections. */
 const SECTION_LABEL_KEYS = {
   "approval:approval": "approvalPolicy",
+  "bots-tools:guidance": "botsTools",
   "core-instructions:rules": "coreRules",
   "environment:environment": "environment",
   "environment:session": "sessionMetadata",
   "jobs-tools:guidance": "backgroundJobs",
+  "memory:index": "botMemory",
   "subagent:catalogue": "subagentCatalogue",
   "timers-tools:guidance": "timers",
   "tool-catalog": "toolCatalog",
@@ -130,7 +133,7 @@ export const ContextUsageBar = ({
  * @param t - the translator of the panel.
  * @returns the label, before the count is added.
  */
-function itemLabel(item: ContextBreakdownItem, t: TFunction): string {
+export function itemLabel(item: ContextBreakdownItem, t: TFunction): string {
   if (item.kind === "instructionsSection") {
     const key =
       item.name === undefined

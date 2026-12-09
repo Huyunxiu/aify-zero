@@ -16,8 +16,20 @@ export type { OutboxRecordInput, OutboxRecorder } from "./outbox/types";
 export { InboxItemNotFoundError } from "./inbox/errors";
 export { TimerError } from "./timers/error";
 export { composeTimerTurn } from "./timers/notice";
-export { nextOccurrence } from "./timers/recurrence";
-export type { RecurrenceDraft, RecurrenceRule } from "./timers/recurrence";
+export { composeAutomationTurn } from "./automations/notice";
+export type { AutomationFiring } from "./automations/notice";
+export {
+  nextOccurrence,
+  renderRecurrence,
+  resolveRecurrence,
+} from "./automations/recurrence";
+export type { RecurrenceDraft, RecurrenceRule } from "./automations/recurrence";
+export type {
+  AutomationCounts,
+  AutomationSchedulerState,
+  AutomationStore,
+  FiredAutomation,
+} from "./automations/types";
 export { TIMER_LIMIT_PER_SESSION } from "./timers/types";
 export type {
   FiredTimer,

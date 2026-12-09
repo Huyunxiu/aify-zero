@@ -17,7 +17,10 @@ import type {
   ContextBreakdownItem,
   ContextBreakdownItemKind,
 } from "@workspace/agent-client";
-import { CONTEXT_BREAKDOWN_CATEGORY_KEYS } from "@workspace/agent-client";
+import {
+  CONTEXT_BREAKDOWN_CATEGORY_KEYS,
+  MEMORY_SECTION_ID,
+} from "@workspace/agent-client";
 import type { ModelMessage } from "ai";
 
 import {
@@ -477,6 +480,14 @@ function addRequestLeaves(
       continue;
     }
     if (SKILLS_SECTION.test(section.id)) {
+      continue;
+    }
+    if (section.id === MEMORY_SECTION_ID) {
+      leaves.push({
+        category: "memory",
+        kind: "memoryIndex",
+        tokens: estimateBreakdownTextTokens(section.text),
+      });
       continue;
     }
     if (CONTEXT_SECTION.test(section.id)) {

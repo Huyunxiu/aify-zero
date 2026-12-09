@@ -85,9 +85,17 @@ _Avoid_: Activity fold, chain of turn, tool log
 
 **Subagent View**:
 A view in the session panel. It draws the transcript of a subagent that one `task` call of
-this session started. It takes no input: the turns of a subagent belong to the call that
-made it, and nothing outside that call can answer a call it was held on.
+this session started. It has no Composer and no fork action. It answers a held Tool call,
+because its reader is the person who owns the parent session and the same decision is
+offered in the `Subagent Approval Bar`.
 _Avoid_: Subagent page, subagent pane, mini transcript
+
+**Subagent Approval Bar**:
+The strip above the `Background Dock`. It lists the held Tool calls of every subagent of
+this session: which subagent asked, the real Tool, its input as text, and the Approve and Deny
+actions. A Tool input longer than the limit arrives cut, and the bar says that it cut it. It is
+drawn only while a decision is open.
+_Avoid_: Approval dock, pending banner, review strip
 
 **Activity View**:
 A view in the session panel. It lists the background activity of the session — subagents,
@@ -127,8 +135,9 @@ Window" names the limit, not the occupancy.
 _Avoid_: Context usage, token count, context size
 
 **Context Breakdown**:
-The parts of the Context Occupancy in the Composer Popover: five categories, each with a share
-of the window and its details on demand. The word is defined in `packages/agent/GLOSSARY.md`;
+The parts of the Context Occupancy in the Composer Popover: six categories, each with a share
+of the window and its details on demand. The sixth is Memory: the Bot Memory Index the prompt
+carries at its tail. The word is defined in `packages/agent/GLOSSARY.md`;
 the Popover lists the parts and draws them as a segmented bar.
 _Avoid_: Context usage detail, token chart, context composition
 
@@ -160,6 +169,24 @@ _Avoid_: Session page, keep-alive
 The session still runs and still reads its event stream, but another route covers it and
 the reader cannot see it.
 _Avoid_: Hidden, paused, in the background
+
+**Hidden**:
+The session is mounted and keeps its stream, draft, and scroll position, but a route of its
+own takes the main pane and draws it out of view. `/automations` hides the session; it does
+not cover it, and it does not unmount it.
+_Avoid_: Unmounted, covered, closed
+
+**Automations Page**:
+The `/automations` screen in the main pane: the Automations of every Bot with their state,
+their rule, their next run, and their actions. The sidebar stays beside it, and the session
+stays hidden behind it.
+_Avoid_: Automation settings, schedule page, automation overlay
+
+**Automation Folder**:
+The sidebar row of one Automation that has at least one run. It opens on its runs, newest
+first, and its menu has one item: `Open Automation`. An Automation with no run has no
+folder.
+_Avoid_: Automation group, automation list, run list
 
 **Read Mark**:
 The act that clears a session's unread tick and expires its pending Outbox Items. A page

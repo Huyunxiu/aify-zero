@@ -46,6 +46,13 @@
 - **packages/sandbox ↔ packages/server**：server 决定一个会话用哪个适配器、什么时候复用；
   「沙箱」「沙箱适配器」只按 `packages/sandbox/GLOSSARY.md` 的说法用，不叫「提供方」——
   那个词在 `packages/server/GLOSSARY.md` 里已经归模型。
+- **packages/server → packages/agent, packages/ui**：「自动化任务」「自动化会话」「输出方式」只在
+  `packages/server/GLOSSARY.md` 定义。`automation-*` 工具、自动化页面和侧栏文件夹都用这三个词，
+  不再造「日程」或「周期定时器」；定时器仍只表示一次唤醒，定义在 `packages/agent/GLOSSARY.md`。
 - **packages/server → packages/agent, packages/ui**：「Bot」「默认 Bot」「Bot 主目录」「Bot 工作目录」
   定义在 `packages/server/GLOSSARY.md`。它们区别于模型循环（`packages/agent/GLOSSARY.md`），
   界面统一使用 `Bot`，不叫「Agent」或「智能体」。
+- **packages/server → packages/agent, packages/ui**：「Bot 记忆」「记忆目录」「记忆索引」「记忆笔记」
+  「记忆整理」定义在 `packages/server/GLOSSARY.md`。记忆扩展和它的工具沿用这些词，上下文构成里的
+  「记忆」类目也用它显示记忆索引。「历史检索」定义在 `packages/agent/GLOSSARY.md`；server 只为它
+  建索引，不另造词。

@@ -92,10 +92,22 @@ function valueToPixel(
 
 function nearestStepIndex(v: number, steps: number[]): number {
   let idx = 0;
+  let nearest = steps[idx];
+  if (nearest === undefined) return 0;
   for (let i = 1; i < steps.length; i++) {
-    if (Math.abs(steps[i] - v) < Math.abs(steps[idx] - v)) idx = i;
+    const step = steps[i];
+    if (step === undefined) continue;
+    if (Math.abs(step - v) < Math.abs(nearest - v)) {
+      idx = i;
+      nearest = step;
+    }
   }
   return idx;
+}
+
+/** Return the step value nearest to `v`. If the list has no value, return `v`. */
+function nearestStepValue(v: number, steps: number[]): number {
+  return steps[nearestStepIndex(v, steps)] ?? v;
 }
 
 function pixelToValue(
@@ -109,7 +121,7 @@ function pixelToValue(
   const usable = trackWidth - THUMB_SIZE;
   if (usable <= 0) return min;
   const raw = (px / usable) * (max - min) + min;
-  if (stepValues) return stepValues[nearestStepIndex(raw, stepValues)];
+  if (stepValues) return nearestStepValue(raw, stepValues);
   const snapped = Math.round((raw - min) / step) * step + min;
   return Math.max(min, Math.min(max, snapped));
 }
@@ -135,7 +147,6 @@ interface ValueDisplayProps {
   formatValue: (v: number) => string;
   label?: string;
   isRange: boolean;
-  isInteracting: boolean;
 }
 
 function ValueDisplay({
@@ -151,7 +162,6 @@ function ValueDisplay({
   formatValue,
   label,
   isRange,
-  isInteracting,
 }: ValueDisplayProps) {
   const [inputValue, setInputValue] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -169,7 +179,7 @@ function ValueDisplay({
       if (!isNaN(parsed)) {
         const clamped = Math.max(min, Math.min(max, parsed));
         const snapped = stepValues
-          ? stepValues[nearestStepIndex(clamped, stepValues)]
+          ? nearestStepValue(clamped, stepValues)
           : Math.round((clamped - min) / step) * step + min;
         onCommitEdit(index, snapped);
       } else {
@@ -221,7 +231,7 @@ function ValueDisplay({
         className="cursor-text select-none"
         onClick={() => onStartEdit(index)}
       >
-        {formatValue(values[index])}
+        {formatValue(values[index] ?? min)}
       </span>
     );
   };
@@ -341,8 +351,10 @@ const CompactSlider = forwardRef<HTMLDivElement, SliderEngineProps>(
       );
       return parsed.length > 1 ? parsed : null;
     }, [stepsKey]);
-    const min = stepValues ? stepValues[0] : minProp;
-    const max = stepValues ? stepValues[stepValues.length - 1] : maxProp;
+    const min = stepValues ? (stepValues[0] ?? minProp) : minProp;
+    const max = stepValues
+      ? (stepValues[stepValues.length - 1] ?? maxProp)
+      : maxProp;
 
     // --- Refs ---
     const trackRef = useRef<HTMLDivElement>(null);
@@ -431,7 +443,7 @@ const CompactSlider = forwardRef<HTMLDivElement, SliderEngineProps>(
         const rawVal =
           usable > 0 ? (clampedPx / usable) * (max - min) + min : min;
         const snappedVal = stepValues
-          ? stepValues[nearestStepIndex(rawVal, stepValues)]
+          ? nearestStepValue(rawVal, stepValues)
           : Math.max(
               min,
               Math.min(max, Math.round((rawVal - min) / step) * step + min)
@@ -473,7 +485,7 @@ const CompactSlider = forwardRef<HTMLDivElement, SliderEngineProps>(
       if (!el || initialSyncDone.current) return;
       const w = el.offsetWidth;
       trackWidthRef.current = w;
-      const px0 = valueToPixel(values[0], min, max, w);
+      const px0 = valueToPixel(values[0] ?? min, min, max, w);
       motionX0.set(px0);
       if (isRange && values[1] !== undefined) {
         const px1 = valueToPixel(values[1], min, max, w);
@@ -488,13 +500,14 @@ const CompactSlider = forwardRef<HTMLDivElement, SliderEngineProps>(
       const el = trackRef.current;
       if (!el) return;
       const ro = new ResizeObserver(([entry]) => {
+        if (!entry) return;
         const w = entry.contentRect.width;
         trackWidthRef.current = w;
         if (!dragging.current && initialSyncDone.current) {
           const v = valuesRef.current;
           const mn = minRef.current;
           const mx = maxRef.current;
-          const px0 = valueToPixel(v[0], mn, mx, w);
+          const px0 = valueToPixel(v[0] ?? mn, mn, mx, w);
           animate(motionX0, px0, spring.moderate);
           if (isRange && v[1] !== undefined) {
             const px1 = valueToPixel(v[1], mn, mx, w);
@@ -517,7 +530,7 @@ const CompactSlider = forwardRef<HTMLDivElement, SliderEngineProps>(
       const tw = trackWidthRef.current;
       if (tw <= 0) return;
       const v = valuesRef.current;
-      const px0 = valueToPixel(v[0], min, max, tw);
+      const px0 = valueToPixel(v[0] ?? min, min, max, tw);
       animate(motionX0, px0, spring.moderate);
       if (isRange && v[1] !== undefined) {
         const px1 = valueToPixel(v[1], min, max, tw);
@@ -700,12 +713,12 @@ const CompactSlider = forwardRef<HTMLDivElement, SliderEngineProps>(
       (newValues: number[]) => {
         if (dragging.current) return;
         const mapped = stepValues
-          ? newValues.map((i) => stepValues[Math.round(i)])
+          ? newValues.map((i) => stepValues[Math.round(i)] ?? min)
           : newValues;
         if (isRange) {
           onChange(mapped as [number, number]);
         } else {
-          onChange(mapped[0]);
+          onChange(mapped[0] ?? min);
         }
       },
       [isRange, onChange, stepValues]
@@ -776,7 +789,6 @@ const CompactSlider = forwardRef<HTMLDivElement, SliderEngineProps>(
         formatValue={formatValue}
         label={label}
         isRange={isRange}
-        isInteracting={isInteracting}
       />
     );
 
@@ -883,7 +895,7 @@ const CompactSlider = forwardRef<HTMLDivElement, SliderEngineProps>(
               {isInteracting && (
                 <TooltipValue
                   key="tooltip-0"
-                  value={values[0]}
+                  value={values[0] ?? min}
                   formatValue={formatValue}
                   motionX={motionX0}
                 />
@@ -922,7 +934,7 @@ const CompactSlider = forwardRef<HTMLDivElement, SliderEngineProps>(
                 index={0}
                 aria-label={thumbAriaLabel(0)}
                 getAriaValueText={
-                  stepValues ? () => formatValue(values[0]) : undefined
+                  stepValues ? () => formatValue(values[0] ?? min) : undefined
                 }
                 className="block outline-none"
                 style={{ width: THUMB_SIZE, height: THUMB_SIZE }}
@@ -941,7 +953,7 @@ const CompactSlider = forwardRef<HTMLDivElement, SliderEngineProps>(
                   index={1}
                   aria-label={thumbAriaLabel(1)}
                   getAriaValueText={
-                    stepValues ? () => formatValue(values[1]) : undefined
+                    stepValues ? () => formatValue(values[1] ?? max) : undefined
                   }
                   className="block outline-none"
                   style={{ width: THUMB_SIZE, height: THUMB_SIZE }}
@@ -1275,7 +1287,7 @@ const ComfortableSlider = forwardRef<HTMLDivElement, SliderComfortableProps>(
             0,
             Math.min(pipCount - 1, Math.round((clamped / w) * (pipCount - 1)))
           );
-          snappedVal = pipSteps[index];
+          snappedVal = pipSteps[index] ?? min;
         } else {
           const raw = min + (clamped / w) * (max - min);
           snappedVal = Math.max(
@@ -1336,7 +1348,7 @@ const ComfortableSlider = forwardRef<HTMLDivElement, SliderComfortableProps>(
               Math.round((clamped / rect.width) * (pipCount - 1))
             )
           );
-          return pipSteps[index];
+          return pipSteps[index] ?? min;
         } else {
           const raw = min + (clamped / rect.width) * (max - min);
           const snapped = Math.round((raw - min) / step) * step + min;
@@ -1455,7 +1467,7 @@ const ComfortableSlider = forwardRef<HTMLDivElement, SliderComfortableProps>(
 
     const handleRadixChange = useCallback(
       (newValues: number[]) => {
-        onChange(newValues[0]);
+        onChange(newValues[0] ?? min);
       },
       [onChange]
     );

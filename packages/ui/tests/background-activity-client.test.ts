@@ -1,6 +1,7 @@
 import type {
   BackgroundActivityEvent,
   BackgroundJobItem,
+  BackgroundSubagentItem,
   JobOutputStreamEvent,
   SessionBackgroundActivities,
   SessionStreamEvent,
@@ -62,6 +63,33 @@ const activityJob = (id: string): BackgroundActivityEvent => ({
   kind: "job",
 });
 
+const waitingSubagent = (): BackgroundSubagentItem => ({
+  createdAt: 1,
+  description: "Destroy the record",
+  name: "AGENT-1",
+  pendingApprovals: [
+    {
+      approvalId: "approval-1",
+      createdAt: 1,
+      inputText: '{\n  "id": "record-1"\n}',
+      stepId: "step-1",
+      toolCallId: "call-1",
+      toolName: "guard__destroy",
+      turnId: "turn-1",
+    },
+  ],
+  sessionId: "child-1",
+  status: "wait_review",
+  subagentType: "general",
+  updatedAt: 2,
+});
+
+const activitySubagent = (): BackgroundActivityEvent => ({
+  action: "upsert",
+  item: waitingSubagent(),
+  kind: "subagent",
+});
+
 const createTransport = (
   activities: BackgroundActivityTransport
 ): { events: ReturnType<typeof streamOf>; transport: SessionTransport } => {
@@ -94,6 +122,9 @@ const createActivitiesApi = (
   openJobOutput: vi.fn<BackgroundActivityTransport["openJobOutput"]>(() =>
     Promise.resolve(new ReadableStream<JobOutputStreamEvent>())
   ),
+  respondSubagentApproval: vi.fn<
+    BackgroundActivityTransport["respondSubagentApproval"]
+  >(() => Promise.resolve({ status: "resumed" })),
   stopSubagent: vi.fn<BackgroundActivityTransport["stopSubagent"]>(() =>
     Promise.resolve({ stopped: true })
   ),
@@ -145,6 +176,32 @@ describe("background activity over the session client", () => {
       "job-1",
     ]);
     expect(activities.list).toHaveBeenCalledOnce();
+
+    client.destroy();
+  });
+
+  test("folds a live subagent event with the approvals it waits on", async () => {
+    const activities = createActivitiesApi();
+    const { events, transport } = createTransport(activities);
+    const client = createSessionClient({ id: "session-1", transport });
+
+    client.start();
+    await flush();
+    events.send({ epoch: "epoch-1", seq: 0, type: "ready" });
+    await flush();
+    events.send({ activity: activitySubagent(), seq: 1, type: "activity" });
+    await flush();
+
+    // Both approval surfaces read this one value, so the pending list travels
+    // with the activity item and needs no second connection.
+    expect(
+      client.getActivities()?.subagents[0]?.pendingApprovals
+    ).toStrictEqual([
+      expect.objectContaining({
+        approvalId: "approval-1",
+        toolName: "guard__destroy",
+      }),
+    ]);
 
     client.destroy();
   });
@@ -241,16 +298,32 @@ describe("background activity over the session client", () => {
     await expect(client.cancelTimer("timer-1")).resolves.toStrictEqual({
       canceled: true,
     });
+    await expect(
+      client.respondSubagentApproval({
+        approvalId: "approval-1",
+        approved: true,
+        subagentSessionId: "child-1",
+      })
+    ).resolves.toStrictEqual({ status: "resumed" });
 
     expect({
       cancelTimer: vi.mocked(activities.cancelTimer).mock.calls[0],
       killJob: vi.mocked(activities.killJob).mock.calls[0],
       reads: vi.mocked(activities.list).mock.calls.length,
+      respondSubagentApproval: vi.mocked(activities.respondSubagentApproval)
+        .mock.calls[0],
       stopSubagent: vi.mocked(activities.stopSubagent).mock.calls[0],
     }).toStrictEqual({
       cancelTimer: [{ sessionId: "session-1", timerId: "timer-1" }],
       killJob: [{ jobId: "job-1", sessionId: "session-1" }],
-      reads: 4,
+      reads: 5,
+      respondSubagentApproval: [
+        {
+          approvals: [{ approvalId: "approval-1", approved: true }],
+          sessionId: "session-1",
+          subagentSessionId: "child-1",
+        },
+      ],
       stopSubagent: [{ sessionId: "session-1", subagentSessionId: "child-1" }],
     });
 

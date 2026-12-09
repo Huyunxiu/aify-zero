@@ -8,7 +8,10 @@ import { CONTEXT_BREAKDOWN_CATEGORY_KEYS } from "@workspace/agent-client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, test } from "vitest";
 
-import { ContextBreakdownRows } from "../src/blocks/context-breakdown";
+import {
+  ContextBreakdownRows,
+  itemLabel,
+} from "../src/blocks/context-breakdown";
 import { ContextOccupancyPanel } from "../src/blocks/token-context";
 import { i18n } from "../src/i18n";
 
@@ -217,6 +220,23 @@ describe("the Context Breakdown rows", () => {
     ).toStrictEqual([]);
   });
 
+  test("names the Bot management section in both languages", async () => {
+    const item = {
+      kind: "instructionsSection" as const,
+      name: "bots-tools:guidance",
+      share: 0.01,
+      tokens: 100,
+    };
+
+    await i18n.changeLanguage("en-US");
+    expect(itemLabel(item, i18n.t)).toBe("Bots");
+
+    await i18n.changeLanguage("zh-CN");
+    expect(itemLabel(item, i18n.t)).toBe("Bot 管理");
+
+    await i18n.changeLanguage("en-US");
+  });
+
   test("omits a category that the record does not hold", () => {
     const onlyPrompt: ContextBreakdown = {
       categories: breakdown.categories.filter(
@@ -233,7 +253,7 @@ describe("the Context Breakdown rows", () => {
   });
 
   test("prints shares that add to 100 percent", () => {
-    const tokens = [61, 61, 61, 61, 56];
+    const tokens = [61, 61, 61, 61, 56, 50];
     const uneven: ContextBreakdown = {
       categories: CONTEXT_BREAKDOWN_CATEGORY_KEYS.map((key, index) => ({
         items: [],
@@ -247,8 +267,30 @@ describe("the Context Breakdown rows", () => {
       renderToStaticMarkup(<ContextBreakdownRows breakdown={uneven} />)
     );
 
-    expect(shares).toHaveLength(5);
+    expect(shares).toHaveLength(6);
     expect(shares.reduce((sum, share) => sum + share, 0)).toBeCloseTo(100, 10);
+  });
+
+  test("renders Bot Memory as the sixth category", () => {
+    const withMemory: ContextBreakdown = {
+      categories: [
+        ...breakdown.categories,
+        {
+          items: [{ kind: "memoryIndex", share: 0.025, tokens: 1000 }],
+          key: "memory",
+          share: 0.025,
+          tokens: 1000,
+        },
+      ],
+      totalTokens: 41_000,
+    };
+    const panel = text(renderPanel({ breakdown: withMemory }));
+
+    expect(panel).toContain("Memory");
+    expect(
+      renderPanel({ breakdown: withMemory }).match(/aria-expanded="false"/gu) ??
+        []
+    ).toHaveLength(6);
   });
 
   test("follows the active locale", async () => {

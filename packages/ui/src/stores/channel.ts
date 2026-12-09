@@ -8,6 +8,9 @@ import type { Channel } from "../lib/channel";
 /** 通道当前是否连得上。partysocket 会在断开后自己重连，所以这是瞬时状态。 */
 export type ChannelStatus = "open" | "closed";
 
+/** One listener of the channel: it sees every message, in order. */
+export type ChannelListener = (message: ChannelMessage) => void;
+
 interface ChannelState {
   /** 最近一次连接状态。 */
   readonly status: ChannelStatus;
@@ -19,6 +22,13 @@ interface ChannelState {
   disconnect: () => void;
   /** 发一条消息；通道没建时记一条告警并丢弃。 */
   send: (message: ChannelMessage) => void;
+  /**
+   * Listen for every message as it arrives; the return stops listening.
+   *
+   * It is a direct subscription, not `lastMessage`: two messages in one tick
+   * would both land in state, and a reader of state sees only the second one.
+   */
+  listen: (listener: ChannelListener) => () => void;
 }
 
 /**
@@ -28,6 +38,9 @@ interface ChannelState {
  * action），它们用 `useChannelStore.getState().send()` 就够了，不必经过渲染树。
  */
 let channel: Channel | undefined;
+
+/** Direct listeners, outside the state, so no render batch can drop a message. */
+const listeners = new Set<ChannelListener>();
 
 /**
  * 应用通道的全局入口。
@@ -50,6 +63,10 @@ export const useChannelStore = create<ChannelState>((set) => ({
           set({ status: "closed" });
         },
         onMessage: (message) => {
+          for (const listener of listeners) {
+            listener(message);
+          }
+
           set({ lastMessage: message });
         },
         onOpen: () => {
@@ -67,6 +84,14 @@ export const useChannelStore = create<ChannelState>((set) => ({
     channel = undefined;
     // partysocket 的 close() 会同步派发 close 事件，状态由 onClose 落定。
     current?.close();
+  },
+
+  listen: (listener) => {
+    listeners.add(listener);
+
+    return () => {
+      listeners.delete(listener);
+    };
   },
 
   send: (message) => {

@@ -1,5 +1,5 @@
 /**
- * The record is the session's only truth.
+ * The turn write path, against both Session Event Log backends.
  *
  * These tests enter through the store port: they write facts, read rows, rebuild
  * rows from the record, and never assert on SQL. The cases are the ones the
@@ -30,6 +30,8 @@ import type { Database } from "@workspace/db";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
+import { JsonlEventLog } from "../../src/storage/event-log/jsonl.js";
+import { createSessionLocks } from "../../src/storage/session-lock.js";
 import { SQLiteStore } from "../../src/storage/sqlite-store.js";
 import {
   assistantStep,
@@ -82,12 +84,25 @@ const compactionStepOf = (
     },
   ],
 });
-describe("the session record", () => {
+const BACKENDS = ["sqlite", "jsonl"] as const;
+
+describe.each(BACKENDS)("the turn write path (%s)", (backend) => {
   beforeAll(async () => {
     dir = mkdtempSync(path.join(tmpdir(), "aify-record-"));
     db = createDb({ url: `file:${path.join(dir, "test.db")}` });
     await migrateDb(db);
-    store = new SQLiteStore(db);
+    const locks = createSessionLocks();
+    store =
+      backend === "sqlite"
+        ? new SQLiteStore(db)
+        : new SQLiteStore(db, {
+            locks,
+            eventLog: new JsonlEventLog({
+              sessionDirOf: (sessionId) =>
+                path.join(dir, "data", "sessions", sessionId),
+              locks,
+            }),
+          });
     await store.saveSession({
       id: SESSION,
       title: "record",
@@ -1278,9 +1293,25 @@ describe("the session record", () => {
     const [entry] = await store.listTurnSummaries(session);
     expect(entry?.summary).toStrictEqual(summarizeTurn(turnContent));
   });
+});
+
+describe("the session event table index", () => {
+  let indexDir: string;
+  let indexDb: Database;
+
+  beforeAll(async () => {
+    indexDir = mkdtempSync(path.join(tmpdir(), "aify-event-index-"));
+    indexDb = createDb({ url: `file:${path.join(indexDir, "index.db")}` });
+    await migrateDb(indexDb);
+  });
+
+  afterAll(() => {
+    closeDb(indexDb);
+    rmSync(indexDir, { recursive: true, force: true });
+  });
 
   test("targets idx_event_page for per-turn stepSeq lookups", async () => {
-    const plan = await db.all<{ detail: string }>(sql`
+    const plan = await indexDb.all<{ detail: string }>(sql`
       EXPLAIN QUERY PLAN
       SELECT * FROM session_event
       WHERE session_id = 's-eqp'

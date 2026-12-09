@@ -27,11 +27,48 @@ The policy of one Bot that names which other custom Bots its sessions may start 
 Assistant reads the allowed Bots in its Subagent catalog.
 _Avoid_: Bot 授权、跨 Bot 权限、子代理白名单
 
+**Bot Management (Bot 管理)**:
+The Operator's authority to read and change Bots. The built-in `bots` tool group gives it to the
+sessions of one Bot through four tools: `list-bots` and `get-bot` read, `create-bot` and
+`update-bot` write. The group starts on for the Default Bot and off for every custom Bot, and only
+the Operator turns it on in the Bot settings. A Bot Management change applies on the next Run, and
+a Subagent never holds the authority. The writable fields are everyday configuration; the
+environment, sandbox, private MCP servers, workspace path, and avatar stay in the settings.
+_Avoid_: Bot admin, Bot tools, Bot 配置工具
+
 **Bot Workspace (Bot 工作目录)**:
 The persistent cross-session working directory of one Bot, located by default at
 `<botHome>/workspace`. It is the default `cwd` when no project is attached, and an extra read/write
 root when a project is attached.
 _Avoid_: 项目目录, 会话目录, 临时目录
+
+**Bot Memory (Bot 记忆)**:
+The durable knowledge of one Bot that stays true across sessions: preferences, verified facts,
+recurring decisions, and lessons. It is stored as Markdown files in the Bot's Memory Directory,
+not in SQLite and not in a vector store. Every Bot, including the Default Bot, has one.
+_Avoid_: 长期记忆、记忆库、知识库
+
+**Memory Directory (记忆目录)**:
+The directory `<botHome>/memory` that holds one Bot's Memory Index and Memory Notes. It is
+separate from the Bot Workspace and from the human-authored `AGENTS.md` files, and it is not in
+the Sandbox mount set. A session reaches it only through the memory tools.
+_Avoid_: 记忆库目录、缓存目录
+
+**Memory Index (记忆索引)**:
+The file `MEMORY.md` in the Memory Directory. It is a short map of the Memory Notes, and it is
+the one memory body that enters the System Prompt at the start of a Run.
+_Avoid_: 记忆目录、总索引、记忆摘要
+
+**Memory Note (记忆笔记)**:
+Any `.md` file in the Memory Directory other than the Memory Index. It holds one topic, and the
+Assistant reads it on demand with `memory-read`.
+_Avoid_: 记忆条目、记忆片段、笔记文件
+
+**Memory Consolidation (记忆整理)**:
+The offline pass that reads the main Sessions of one Bot with new activity since the previous
+successful pass, checks the Memory Notes against them, and rewrites the memory. It runs off the
+session list with a per-Bot watermark, and it mounts only the memory tools.
+_Avoid_: 记忆清理、记忆压缩、自动 dreaming
 
 **Subagent Host (子代理宿主)**:
 The server resolver that gathers one Delegated Bot run's host facts: the target Bot's directories,
@@ -64,6 +101,24 @@ _Avoid_: 静态资源, 上传文件, 附件, blob
 One row in the list: a title, its owning Bot, an optional attached project, turns, one branch, and
 the last activity; it is also where a run executes.
 _Avoid_: 对话, 线程, chat, thread
+
+**Automation (自动化)**:
+A recurring task that one Bot owns: a prompt, a rule, the run settings, and an enabled flag. It is
+not a Session and it is not a Timer; it outlives the chat that made it. Each firing runs in an
+Automation Session, and the store writes the run session, the inbox item, and the next due time in
+one transaction.
+_Avoid_: 日程, Schedule, 周期定时器, cron, 定时任务
+
+**Automation Session (自动化会话)**:
+The session of one Automation firing, with `kind = "automation"` and an `automationId`. It holds a
+full transcript and reads Bot Memory, and every session list and every memory read keeps it out by
+naming `kind = "main"`.
+_Avoid_: 定时任务会话, 后台会话, 周期会话
+
+**Output Mode (输出方式)**:
+How an Automation gives its runs a session. `merged` reuses one session across firings; `isolated`
+starts a new one each time. Changing it never deletes or migrates a run.
+_Avoid_: 会话策略, 复用模式
 
 **Host Session (宿主会话)**:
 The top-level session that owns a Side Session. The Side Session reads its settled turns and
@@ -133,8 +188,8 @@ _Avoid_: 兼容类型, 接口类型
 
 **Time Zone (时区)**:
 The IANA name of the user's location, stored in user settings; when unset, it follows the host. A
-calendar rule of a schedule freezes this value on itself at write time and does not follow setting
-changes after that.
+calendar rule of an Automation freezes this value on itself at write time and does not follow
+setting changes after that.
 _Avoid_: 地区, 本地时间, UTC 偏移
 
 **Operator (操作者)**:

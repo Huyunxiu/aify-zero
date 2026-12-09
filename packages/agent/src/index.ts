@@ -19,11 +19,13 @@ export type {
 } from "./kernel/model-gateway";
 export * from "./jobs";
 export * from "./mcp";
+export * from "./memory";
 export * from "./model/input-kinds";
 export type * from "./types";
 export { SessionEventRegistry } from "./session-events";
 export type { RunHandle, StartedTurns } from "./session-events";
 export * from "./subagent";
+export * from "./automations";
 export * from "./timers";
 export * from "./utils/time-zone";
 export * from "./approval-policy";

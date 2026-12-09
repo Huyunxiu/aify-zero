@@ -33,7 +33,16 @@ export type SubagentDefinition = {
  * reason: it can write. A subagent that needs history from a command is the
  * general one.
  */
-const READ_ONLY_TOOLS = ["read-file", "glob", "grep", "load-skill"] as const;
+const READ_ONLY_TOOLS = [
+  "read-file",
+  "glob",
+  "grep",
+  "load-skill",
+  "memory-list",
+  "memory-read",
+  "search-transcripts",
+  "read-transcript",
+] as const;
 
 const SUBAGENT_PREAMBLE = `You are a subagent launched by a parent agent to carry out one self-contained task.
 

@@ -50,8 +50,8 @@ export const commands: AgentCommand[] = [
 
 export const skills: AgentSkill[] = [];
 
-/** A job output stream with no chunk: the fixture opens no stream. */
-const emptyJobOutput = (): ReadableStream<JobOutputStreamEvent> =>
+/** A job output stream with no chunk: a surface that opens no stream uses it. */
+export const emptyJobOutput = (): ReadableStream<JobOutputStreamEvent> =>
   new ReadableStream<JobOutputStreamEvent>({
     start(controller) {
       controller.close();
@@ -65,6 +65,7 @@ export const emptyActivity = (): BackgroundActivityValue => ({
     cancelTimer: noop,
     killJob: noop,
     pending: new Set(),
+    respondSubagentApproval: () => Promise.resolve(false),
     stopSubagent: noop,
   },
   counts: { active: 0, jobs: 0, subagents: 0, timers: 0 },
@@ -109,9 +110,7 @@ const runningActivities = (): SessionBackgroundActivities => {
         createdAt: now - 600_000,
         dueAt: now + 300_000,
         id: "timer-1",
-        kind: "schedule",
         note: "Report the composer states",
-        recurrence: null,
       },
     ],
   };

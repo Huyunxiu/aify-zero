@@ -1074,6 +1074,12 @@ describe("a child stopped with its parent", () => {
 
     const first = children.made[0]!;
     const second = children.made[1]!;
+    const firstStreamId = store.sessions.get(first.sessionId)?.activeStreamId;
+    const secondStreamId = store.sessions.get(second.sessionId)?.activeStreamId;
+    expect({ firstStreamId, secondStreamId }).toStrictEqual({
+      firstStreamId: expect.any(String),
+      secondStreamId: expect.any(String),
+    });
     second.abort = () => {
       throw new Error("abort failed");
     };
@@ -1085,10 +1091,10 @@ describe("a child stopped with its parent", () => {
     // Both children are still live after the partial abort failure: Phase (c)
     // must not wipe their running activeStreamId or drop their silence marks.
     expect(store.sessions.get(first.sessionId)?.activeStreamId).toBe(
-      first.sessionId
+      firstStreamId
     );
     expect(store.sessions.get(second.sessionId)?.activeStreamId).toBe(
-      second.sessionId
+      secondStreamId
     );
 
     await first.finish("canceled");

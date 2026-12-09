@@ -911,6 +911,223 @@ const driveSideSession = async (context: DriveContext): Promise<void> => {
   );
 };
 
+const AUTOMATIONS_SCENARIO = "docs/verify-aify-zero/scenes/automations.json";
+
+/** The Prompt this pass writes; the run notices it carries. */
+const AUTOMATION_PROMPT = "Check that the nightly build passed.";
+
+/**
+ * Automations: the sidebar button opens the page, the form creates one, Run now
+ * lands a run the folder shows, and delete takes both away.
+ *
+ * Needs the `automations` scene: it answers the title pass and one run.
+ */
+const driveAutomations = async (context: DriveContext): Promise<void> => {
+  const { page, state } = context;
+
+  if (state.scenario !== AUTOMATIONS_SCENARIO) {
+    throw new DriveFailedError(
+      `scene runs scenario "${state.scenario}"; run scene.ts stop, then scene.ts --scenario ${AUTOMATIONS_SCENARIO}`
+    );
+  }
+
+  // A scene serves one pass, and an empty overview is the precondition: a row
+  // from an earlier pass would make the folder and the counts prove nothing.
+  const seeded = await postRpc(state, "automation/list", {});
+  const existing =
+    (seeded.json as { json?: { automations?: unknown[] } }).json?.automations ??
+    [];
+  if (existing.length > 0) {
+    throw new DriveFailedError(
+      `the scene holds ${existing.length} Automation(s); a pass needs a fresh scene: scene.ts stop, then scene.ts --scenario ${AUTOMATIONS_SCENARIO}`
+    );
+  }
+
+  await page.goto(await mintLoginUrl(state));
+  const newSession = page.getByText("New Session", { exact: true });
+  await expect(newSession).toBeVisible({ timeout: 20_000 });
+  await screenshot(context, "01-home");
+
+  // The button sits in the sidebar header and opens the page in the main pane.
+  await page.getByRole("button", { name: "Automations" }).first().click();
+  await expect(page).toHaveURL(/\/automations/u, { timeout: 20_000 });
+  await expect(newSession).toBeVisible();
+  await expect(page.getByText("No automations yet")).toBeVisible();
+  await screenshot(context, "02-page-empty");
+
+  // The form: Prompt, Model, and an interval rule.
+  await page.getByRole("button", { name: "New automation" }).click();
+  await page.getByLabel("Prompt").fill(AUTOMATION_PROMPT);
+  await page.locator("#automation-model").click();
+  await page.getByRole("option", { name: /fake-fast/u }).click();
+  await page.locator("#automation-recurrence").click();
+  await page.getByRole("option", { name: "Interval", exact: true }).click();
+  await page.getByLabel("Every (seconds)").fill("3600");
+
+  // A trigger reads the label a person picked, and the Time Zone line never
+  // prints a raw setting.
+  await expect(page.locator("#automation-model")).toContainText(
+    "Fake · fake-fast"
+  );
+  await expect(page.locator("#automation-recurrence")).toContainText(
+    "Interval"
+  );
+  await expect(page.getByText(/Time zone/u).first()).not.toContainText("null");
+  await screenshot(context, "03-form");
+
+  await page.getByRole("button", { name: "Create automation" }).click();
+  await expect(page.getByText(AUTOMATION_PROMPT).first()).toBeVisible({
+    timeout: 20_000,
+  });
+
+  const created = await postRpc(state, "automation/list", {});
+  const automations =
+    (created.json as { json?: { automations?: { id?: string }[] } }).json
+      ?.automations ?? [];
+  const automationId = automations[0]?.id;
+  if (automationId === undefined) {
+    throw new DriveFailedError("the API lists no Automation after create");
+  }
+  record(`created Automation ${automationId}`);
+  await screenshot(context, "04-created");
+
+  // Run now fires without moving the cadence, and the sidebar grows a folder.
+  const beforeRun = await postRpc(state, "automation/get", { automationId });
+  const dueBefore = (
+    beforeRun.json as { json?: { automation?: { dueAt?: number } } }
+  ).json?.automation?.dueAt;
+  await page.getByRole("button", { name: "Run now" }).first().click();
+  await expect(page.getByText("The automation is running.")).toBeVisible({
+    timeout: 20_000,
+  });
+
+  const folders = await waitFor(
+    async () => {
+      const response = await postRpc(state, "automation/folders", {});
+      const rows =
+        (response.json as { json?: { folders?: unknown[] } }).json?.folders ??
+        [];
+      return rows.length > 0 ? rows : undefined;
+    },
+    "the sidebar to grow an Automations folder",
+    60_000
+  );
+  record(`folders: ${folders.length}`);
+  await screenshot(context, "05-folder");
+
+  const run = await waitFor(
+    async () => {
+      const response = await postRpc(state, "automation/sessions", {
+        automationId,
+      });
+      const rows =
+        (
+          response.json as {
+            json?: {
+              sessions?: { status?: string; id?: string; title?: string }[];
+            };
+          }
+        ).json?.sessions ?? [];
+      const settled =
+        rows.length > 0 &&
+        rows.every(
+          (row) => row.status !== "running" && row.status !== "wait_review"
+        );
+      return settled ? rows[0] : undefined;
+    },
+    `the run of ${automationId} to settle`,
+    60_000
+  );
+  if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2} · /u.test(run.title ?? "")) {
+    throw new DriveFailedError(
+      `the run title is "${run.title ?? ""}"; expected "YYYY-MM-DD HH:mm · <summary>"`
+    );
+  }
+  record(`run ${run.id ?? "?"} titled "${run.title ?? ""}"`);
+
+  const afterRun = await postRpc(state, "automation/get", { automationId });
+  const dueAfter = (
+    afterRun.json as { json?: { automation?: { dueAt?: number } } }
+  ).json?.automation?.dueAt;
+  if (dueBefore !== dueAfter) {
+    throw new DriveFailedError(
+      `Run now moved dueAt from ${String(dueBefore)} to ${String(dueAfter)}`
+    );
+  }
+  record("Run now left dueAt alone");
+
+  const badge = await postRpc(state, "automation/badge", {});
+  const counts = (badge.json as { json?: { unread?: number } }).json;
+  if ((counts?.unread ?? 0) < 1) {
+    throw new DriveFailedError(
+      `the badge counts ${String(counts?.unread)} unread run(s); expected at least 1`
+    );
+  }
+  record(`badge unread ${String(counts?.unread)}`);
+
+  // The run opens like any other session.
+  await page.getByRole("button", { name: "Automations" }).first().click();
+  await page
+    .getByRole("button", { name: new RegExp(AUTOMATION_PROMPT, "u") })
+    .first()
+    .click();
+  const runRow = page
+    .getByRole("button", { name: /^\d{4}-\d{2}-\d{2} \d{2}:\d{2} · /u })
+    .first();
+  await expect(runRow).toBeVisible({ timeout: 30_000 });
+  await runRow.click();
+  await expect(page.getByText("Automation fired")).toBeVisible({
+    timeout: 30_000,
+  });
+  record("the run shows its notice");
+  await screenshot(context, "06-run");
+
+  // The folder menu opens the row on the page and marks only it.
+  const folderRow = page
+    .getByRole("button")
+    .filter({ hasText: AUTOMATION_PROMPT })
+    .first();
+  await folderRow.hover();
+  await page
+    .getByRole("button", { name: "Automation actions" })
+    .first()
+    .click();
+  const opened = page.getByRole("menuitem", { name: "Open automation" });
+  await expect(opened).toBeVisible();
+  await opened.click();
+  await expect(page).toHaveURL(/automationId=/u, { timeout: 20_000 });
+  await expect(page.locator('[aria-current="true"]')).toHaveCount(1);
+  await screenshot(context, "07-marked");
+
+  // Delete the Automation: the row and its runs go, through the confirmation.
+  await page.getByRole("button", { name: "Delete automation" }).first().click();
+  const confirm = page.getByRole("button", { name: "Delete", exact: true });
+  await expect(confirm).toBeVisible({ timeout: 20_000 });
+  await confirm.click();
+  await expect(page.getByText("No automations yet")).toBeVisible({
+    timeout: 20_000,
+  });
+  await screenshot(context, "08-deleted");
+
+  const afterDelete = await postRpc(state, "automation/get", { automationId });
+  if (afterDelete.status === 200) {
+    throw new DriveFailedError(
+      `the API still answers for the deleted Automation ${automationId}`
+    );
+  }
+  const runAfter = await postRpc(state, "session/getSession", {
+    sessionId: run.id,
+  });
+  const runRowAfter = (runAfter.json as { json?: { session?: unknown } }).json
+    ?.session;
+  if (runRowAfter !== null && runRowAfter !== undefined) {
+    throw new DriveFailedError(
+      `the deleted Automation's run ${String(run.id)} is still readable`
+    );
+  }
+  record("deleted: the Automation and its run answer as absent");
+};
+
 const FEATURES: Record<
   string,
   { scenario: string; drive: (context: DriveContext) => Promise<void> }
@@ -926,6 +1143,10 @@ const FEATURES: Record<
   "side-session": {
     scenario: SIDE_SCENARIO,
     drive: driveSideSession,
+  },
+  automations: {
+    scenario: AUTOMATIONS_SCENARIO,
+    drive: driveAutomations,
   },
 };
 

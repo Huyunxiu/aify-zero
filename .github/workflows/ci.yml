@@ -21,12 +21,25 @@ jobs:
     steps:
       # `setup-vp` 装 Vite+、按 `.node-version` 装 Node，并处理依赖缓存；装上之后
       # 才谈得上 `vp` 的那几个命令。
+      # 完整历史：下面几个检查要对着改动之前的提交读 diff。
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: voidzero-dev/setup-vp@v1.22.0
         with:
           cache: true
           node-version-file: .node-version
           run-install: false
+
+      # 这次改动对着哪一点比。PR 用它的基提交；推送到分支时退回上一个提交。
+      - name: The commit this change is read against
+        id: base
+        run: |
+          base="${{ github.event.pull_request.base.sha }}"
+          if [ -z "$base" ]; then
+            base="$(git rev-parse HEAD^ 2>/dev/null || git rev-parse HEAD)"
+          fi
+          echo "sha=$base" >> "$GITHUB_OUTPUT"
 
       # 锁文件必须和 `package.json` 一致：CI 不该把新的解析结果写进缓存。
       - name: Install dependencies
@@ -42,8 +55,26 @@ jobs:
       - name: Documents have their copies
         run: vp run check:docs
 
-      - name: Format, lint, types
+      # 新写的注释必须是英文。提交钩子跑的是同一条规则，但钩子可以被绕过，也可以
+      # 根本没装；这一条让它在合并之前一定跑过。
+      - name: Comments are English
+        run: vp run check:comments --base "${{ steps.base.outputs.sha }}"
+
+      # 文档里点名的路径必须存在：文档是地图，路径搬走会让它指向一间没有的房间。
+      - name: Documents name paths that exist
+        run: vp run check:docs:paths --base "${{ steps.base.outputs.sha }}"
+
+      # 新加的对话框要带 Storybook 故事：套件看不见渲染出来的样子。
+      - name: Every new dialog has a story
+        run: vp run check:stories --base "${{ steps.base.outputs.sha }}"
+
+      - name: Format and lint
         run: vp check
+
+      # `vp check` runs the Oxlint type-aware rules, not the TypeScript compiler. This
+      # step compiles the packages that ship a `typecheck` script.
+      - name: Types
+        run: vp run -r typecheck
 
       - name: Unit tests
         run: vp test

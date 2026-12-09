@@ -17,7 +17,13 @@ export type BotModelRefColumn = {
   modelId: string;
 };
 
-/** Aligns with `BotToolGroups` in `@workspace/agent-client`. */
+/**
+ * Aligns with `BotToolGroups` in `@workspace/agent-client`.
+ *
+ * `bots` and `automations` are optional because a row written before them has
+ * fewer keys. The column default literal keeps the original six keys, so an
+ * upgraded database and one that was created new need no table change.
+ */
 export type BotToolGroupsColumn = {
   files: boolean;
   shell: boolean;
@@ -25,6 +31,8 @@ export type BotToolGroupsColumn = {
   jobs: boolean;
   timers: boolean;
   subagent: boolean;
+  bots?: boolean;
+  automations?: boolean;
 };
 
 /** Aligns with `BotSandboxConfig` in `@workspace/agent-client`. */
@@ -187,6 +195,88 @@ export const project_table = sqliteTable(
 export type ProjectModel = InferSelectModel<typeof project_table>;
 export type ProjectInsertModel = InferInsertModel<typeof project_table>;
 
+/** Aligns with `RecurrenceRule` in `@workspace/agent-client`. */
+export type AutomationRecurrenceColumn =
+  | { type: "daily"; at: string; timeZone: string }
+  | { type: "weekly"; at: string; weekdays: number[]; timeZone: string }
+  | { type: "interval"; everySeconds: number };
+
+/**
+ * One recurring task of one Bot (ADR 0031).
+ *
+ * An Automation is not a Timer and not a session: it owns the rule, the prompt,
+ * and the run settings, and each firing writes an `automation` session. So the
+ * row outlives the chat session that created it (`source_session_id` is
+ * provenance only), and deleting a run leaves the Automation in place.
+ *
+ * `due_at` is always the next scheduled firing. `Run Now` fires through the same
+ * path and leaves it alone, so an ad hoc run cannot move the cadence. The scan
+ * loop reads `(enabled, due_at)`: a disabled row is skipped without a second
+ * state column.
+ *
+ * `merged_session_id` names the session a `merged` Automation writes into. It is
+ * checked at each firing, because the session can be deleted or the Bot and
+ * Project can change; a stale value is replaced, never followed.
+ *
+ * Literal enums and JSON shapes align with `@workspace/agent-client`
+ * (`automation.ts`, `approval-policy.ts`) because this package does not depend
+ * on the protocol package.
+ */
+export const automation_table = sqliteTable(
+  "automation",
+  {
+    id: text("id", { length: 36 })
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    /** The Operator's name; null falls back to a name derived from the prompt. */
+    name: text("name"),
+    /** The instruction of one run. */
+    prompt: text("prompt").notNull(),
+    /** The owning Bot: it decides the tools, the memory, and the defaults. */
+    botId: text("bot_id").notNull().default("default"),
+    projectId: text("project_id"),
+    /** Aligns with `ModelRef` in `@workspace/shared/model`; null uses the Bot default. */
+    model: text("model", { mode: "json" }).$type<BotModelRefColumn | null>(),
+    modelEffort: text("model_effort"),
+    /** Aligns with `ApprovalPolicy` in `@workspace/agent-client`. */
+    approvalPolicy: text("approval_policy", {
+      enum: ["edit", "readonly", "unrestricted"],
+    })
+      .notNull()
+      .default("edit"),
+    /** Aligns with `AutomationOutputMode` in `@workspace/agent-client`. */
+    outputMode: text("output_mode", { enum: ["merged", "isolated"] })
+      .notNull()
+      .default("merged"),
+    /** The recurrence rule; a calendar rule freezes its time zone here at write time. */
+    recurrence: text("recurrence", { mode: "json" })
+      .$type<AutomationRecurrenceColumn>()
+      .notNull(),
+    enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
+    /** The next scheduled firing, as a millisecond timestamp. */
+    dueAt: integer("due_at", { mode: "timestamp_ms" }).notNull(),
+    /** The merged run session this Automation currently writes into. */
+    mergedSessionId: text("merged_session_id"),
+    /** The chat session it was created from; provenance only, no cascade. */
+    sourceSessionId: text("source_session_id"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+  },
+  (table) => [
+    // The scan hot path: enabled rows by due time. A disabled row never matches.
+    index("idx_automation_due").on(table.enabled, table.dueAt),
+    // The Bot-scoped tool list, and the Bot delete check.
+    index("idx_automation_bot").on(table.botId),
+  ]
+);
+
+export type AutomationModel = InferSelectModel<typeof automation_table>;
+export type AutomationInsertModel = InferInsertModel<typeof automation_table>;
+
 /**
  * The shape of `last_payload`; it mirrors `InboxPayload` in
  * `@workspace/agent-client`, which this package does not depend on. Change both
@@ -242,9 +332,17 @@ export const session_table = sqliteTable(
      * named by `parent_session_id` (ADR 0059). It stays out of the session list
      * and it becomes `main` when a person promotes it.
      */
-    kind: text("kind", { enum: ["main", "subagent", "side"] })
+    kind: text("kind", { enum: ["main", "subagent", "side", "automation"] })
       .notNull()
       .default("main"),
+    /**
+     * The Automation that owns this run session.
+     *
+     * Set only on `kind: "automation"` rows. Deleting the Automation soft-deletes
+     * these rows; deleting one row leaves both the Automation and its siblings.
+     * The index serves the folder listing and that cascade.
+     */
+    automationId: text("automation_id"),
     activeHeadId: text("active_head_id"),
     activeStreamId: text("active_stream_id"),
     status: text("status", {
@@ -347,6 +445,12 @@ export const session_table = sqliteTable(
     uniqueIndex("idx_session_parent_tool_call").on(
       table.parentSessionId,
       table.parentToolCallId
+    ),
+    // A folder lists the run sessions of one Automation newest first, and
+    // deleting an Automation finds all of them.
+    index("idx_session_automation_updated").on(
+      table.automationId,
+      table.updatedAt
     ),
     // Two rows under one parent never share a name, so a name that once meant one
     // subagent never comes to mean another. SQLite lets every null through, which is
@@ -505,10 +609,16 @@ export const inbox_item_table = sqliteTable(
       .unique()
       .$defaultFn(() => randomUUID()),
     sessionId: text("session_id").notNull(),
-    // `job-notice` / `timer` / `subagent-settled` 与 @workspace/agent-client 的
-    // 同名常量对应；数据库层不依赖协议包，这里保留字面量。
+    // `job-notice` / `timer` / `subagent-settled` / `automation` follow the
+    // constants of @workspace/agent-client; this layer keeps the literals.
     kind: text("kind", {
-      enum: ["user-message", "job-notice", "timer", "subagent-settled"],
+      enum: [
+        "user-message",
+        "job-notice",
+        "timer",
+        "subagent-settled",
+        "automation",
+      ],
     })
       .notNull()
       .default("user-message"),
@@ -541,12 +651,10 @@ export type InboxItemInsertModel = InferInsertModel<typeof inbox_item_table>;
 /**
  * 会话的定时器：到点之后往收件箱写一条待办项，会话因此可能被唤醒。
  *
- * 这张表只存**还没到点**的定时器。到点时调度器在同一个事务里写收件箱行，再给
- * 这一行收尾：跟进用完就删，日程把 `due_at` 推到下一次。所以没有状态列——
- * 行在，就是还有下一次触发。
- *
- * `recurrence` 是可空的周期规则：空就是跟进（一次性），非空就是日程。没有单独的
- * `kind` 列，类别由这一列派生，免得两列各说一套。
+ * The table holds **pending** one-shot follow-ups only. When one is due, the
+ * scheduler writes its inbox row and deletes the row in one transaction. So there
+ * is no state column: a row exists while a firing is still to come. Recurring work
+ * is not a timer; it is an Automation (ADR 0031).
  *
  * `payload` 和 `inbox_item.payload` 同形（`model` / `modelEffort` /
  * `projectId`）：进程重启之后内存里没有模型配置，到点那次运行只能靠这份快照。
@@ -565,8 +673,6 @@ export const timer_table = sqliteTable(
     note: text("note").notNull(),
     dueAt: integer("due_at", { mode: "timestamp_ms" }).notNull(),
     payload: text("payload", { mode: "json" }).notNull(),
-    /** 周期规则；空表示跟进。日历规则在这里固化写入时的时区。 */
-    recurrence: text("recurrence", { mode: "json" }),
     createdAt: integer("created_at", { mode: "timestamp_ms" })
       .notNull()
       .default(sql`(unixepoch() * 1000)`),
@@ -830,3 +936,111 @@ export const auth_api_key_table = sqliteTable(
 );
 
 export type AuthApiKeyModel = InferSelectModel<typeof auth_api_key_table>;
+
+/**
+ * One Memory Consolidation pass of one Bot.
+ *
+ * The row records what the pass read, what it changed, and what it cost. The
+ * watermark is the Session `Last Activity` cutoff: the next pass reads only main
+ * Sessions that changed after it, so repeated passes do not read old history
+ * again. A failed pass keeps the previous watermark and records the reason.
+ *
+ * The shapes of `status`, `trigger`, `changed_files`, and `usage` align with
+ * `@workspace/agent-client` (`memory.ts`); this package does not depend on the
+ * protocol package, so the literals stay here. Change both together.
+ */
+export const bot_memory_consolidation_table = sqliteTable(
+  "bot_memory_consolidation",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    botId: text("bot_id").notNull(),
+    /** `manual` today; `auto` is reserved for v2 automatic consolidation. */
+    trigger: text("trigger", { enum: ["manual", "auto"] })
+      .notNull()
+      .default("manual"),
+    status: text("status", { enum: ["running", "done", "failed"] })
+      .notNull()
+      .default("running"),
+    /** The cutoff of the last successful pass; null on the first pass. */
+    watermarkBefore: integer("watermark_before", { mode: "timestamp_ms" }),
+    /** The cutoff this pass read up to; written only when the pass is `done`. */
+    watermarkAfter: integer("watermark_after", { mode: "timestamp_ms" }),
+    /** Relative paths of the memory files this pass added, changed, or removed. */
+    changedFiles: text("changed_files", { mode: "json" })
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'`),
+    summary: text("summary"),
+    usage: text("usage", {
+      mode: "json",
+    }).$type<{
+      inputTokens: number;
+      outputTokens: number;
+      totalTokens: number;
+    } | null>(),
+    error: text("error"),
+    startedAt: integer("started_at", { mode: "timestamp_ms" }).notNull(),
+    finishedAt: integer("finished_at", { mode: "timestamp_ms" }),
+  },
+  (table) => [
+    // The history list reads one Bot newest first; the watermark lookup does too.
+    index("idx_bot_memory_consolidation_bot_started").on(
+      table.botId,
+      table.startedAt
+    ),
+  ]
+);
+
+export type BotMemoryConsolidationModel = InferSelectModel<
+  typeof bot_memory_consolidation_table
+>;
+
+/**
+ * One settled turn of a main Session, as the recall index keeps it.
+ *
+ * The Session Event Log is the source of truth. This row is the search surface:
+ * every field a query filters on is a real column with a real index, so a read,
+ * a session delete, or the Fork de-duplication never scans the whole history.
+ * `text` is the bounded excerpt the index holds, and `transcript_fts` indexes it
+ * with external content, so the words are stored once.
+ */
+export const transcript_turn_table = sqliteTable(
+  "transcript_turn",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    /** The Bot that owns the Session. */
+    botId: text("bot_id").notNull(),
+    sessionId: text("session_id").notNull(),
+    /** The Turn id; a Fork copies it. */
+    turnId: text("turn_id").notNull(),
+    role: text("role", { enum: ["user", "assistant"] }).notNull(),
+    settledAt: integer("settled_at", { mode: "timestamp_ms" }).notNull(),
+    /** The recall text: the Turn's text parts, cut to a bounded excerpt. */
+    text: text("text").notNull(),
+  },
+  (table) => [
+    // One row per Turn of one Session, so indexing one Turn twice is a no-op.
+    uniqueIndex("idx_transcript_turn_session_turn").on(
+      table.sessionId,
+      table.turnId
+    ),
+    // A Fork copies the Turn id; a search keeps the earliest Session of the copies.
+    index("idx_transcript_turn_bot_turn").on(table.botId, table.turnId),
+    // Read one Session's turns in order, and drop them with the Session.
+    index("idx_transcript_turn_session_settled").on(
+      table.sessionId,
+      table.settledAt
+    ),
+    // The LIKE fallback walks one Bot's turns from the newest.
+    index("idx_transcript_turn_bot_settled").on(table.botId, table.settledAt),
+  ]
+);
+
+export type TranscriptTurnModel = InferSelectModel<
+  typeof transcript_turn_table
+>;
+export type TranscriptTurnInsertModel = InferInsertModel<
+  typeof transcript_turn_table
+>;

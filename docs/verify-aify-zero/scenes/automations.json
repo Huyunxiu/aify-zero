@@ -1,0 +1,21 @@
+{
+  "name": "automations",
+  "models": ["fake-fast"],
+  "rules": [
+    { "when": { "stream": false }, "answer": "Nightly build check" },
+    { "when": { "stream": false }, "answer": "Nightly build check" },
+    {
+      "when": { "stream": true },
+      "answer": "The automation ran; I will stop here."
+    },
+    {
+      "when": { "stream": true },
+      "answer": "The automation ran; I will stop here."
+    },
+    {
+      "when": { "stream": true },
+      "answer": "The automation ran; I will stop here."
+    },
+    { "answer": "Spare answer." }
+  ]
+}

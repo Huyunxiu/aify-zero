@@ -269,3 +269,31 @@ describe(shouldLoadStepsOnExpand, () => {
     expect(shouldLoadStepsOnExpand(true)).toBeFalsy();
   });
 });
+
+describe("the Bot Memory steps", () => {
+  test("names a memory read by its file", () => {
+    const turn = streamingTurn([
+      assistantStepWith("s1", [
+        toolPart({
+          type: "tool-memory-read",
+          input: { path: "topics/style.md" },
+        }),
+      ]),
+    ]);
+
+    expect(describeActiveStep(turn)).toBe("Read memory style.md");
+  });
+
+  test("names a transcript search by its words", () => {
+    const turn = streamingTurn([
+      assistantStepWith("s1", [
+        toolPart({
+          type: "tool-search-transcripts",
+          input: { query: "memory index" },
+        }),
+      ]),
+    ]);
+
+    expect(describeActiveStep(turn)).toBe("Search transcripts: memory index");
+  });
+});

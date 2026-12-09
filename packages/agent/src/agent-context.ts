@@ -8,6 +8,7 @@ import type {
   ResolvedCompactionPolicy,
   SummarizeFn,
 } from "./compaction/types";
+import type { AutomationToolsPort } from "./extensions/capabilities";
 import type { InstructionsSection } from "./extensions/types";
 import type { SteeringSignal } from "./inbox/steering";
 import type { JobRegistry } from "./jobs/registry";
@@ -110,6 +111,13 @@ export type AgentContextOptions = AgentStateOptions & {
    * 省略时定时器工具不注册，会话也排不了定时器。
    */
   timers?: SessionTimers;
+  /**
+   * The Automation management surface of this run's Bot.
+   *
+   * It is a Bot surface, not a session one: a tool manages the Bot's
+   * Automations from any chat. Omitted means the tools do not register.
+   */
+  automations?: AutomationToolsPort;
   controller?: AgentStreamEventController;
   /**
    * 工具在其中读写文件和运行命令的环境。工具只认这个面，不认具体实现；
@@ -139,6 +147,13 @@ export class AgentContext extends AgentState {
   /** 用户插话信号；等待任务的工具用它提前结束阻塞。 */
   steering?: SteeringSignal;
   timers?: SessionTimers;
+  /**
+   * The Automation management surface of this run's Bot.
+   *
+   * It is a Bot surface, not a session one: a tool manages the Bot's
+   * Automations from any chat. Omitted means the tools do not register.
+   */
+  automations?: AutomationToolsPort;
   controller?: AgentStreamEventController;
   /** 工具读写文件和运行命令的环境；会话内不变。 */
   readonly sandbox: Sandbox;
@@ -168,6 +183,7 @@ export class AgentContext extends AgentState {
     this.jobs = options.jobs;
     this.steering = options.steering;
     this.timers = options.timers;
+    this.automations = options.automations;
     this.controller = options.controller;
     this.sandbox = options.sandbox;
   }

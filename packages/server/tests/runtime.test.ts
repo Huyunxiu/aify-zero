@@ -235,7 +235,6 @@ describe(createServerRuntime, () => {
           toolCallId: "tc-timer-fire",
           note: "fire me",
           dueAt: Date.now() - 1,
-          recurrence: null,
           payload: { model: { providerId: "p", modelId: "m" } },
         });
 

@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "ready": "vp run db#db:check && vp run check:docs && vp run theme:check && vp check && vp test && vp run -r build",
+    "ready": "vp run db#db:check && vp run check:docs && vp run theme:check && vp check && vp run -r typecheck && vp test && vp run -r build",
     "dev": "vp run --filter @workspace/server-app --filter web --parallel dev",
     "dev:server": "vp run @workspace/server-app#dev",
     "dev:api": "vp run @workspace/server-app#dev",
@@ -24,6 +24,8 @@
     "package:desktop": "vp run desktop#package",
     "package:server": "vp run @workspace/server-app#package",
     "check:docs": "tsx scripts/check-doc-pairs.ts",
+    "check:docs:paths": "tsx scripts/check-doc-paths.ts",
+    "check:stories": "tsx scripts/check-stories.ts",
     "check:comments": "tsx scripts/check-comment-language.ts",
     "theme": "tsx scripts/generate-theme.ts",
     "theme:check": "tsx scripts/generate-theme.ts --check",
@@ -53,7 +55,7 @@
     "ws": "catalog:"
   },
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=22.15.0"
   },
   "packageManager": "pnpm@11.5.0"
 }

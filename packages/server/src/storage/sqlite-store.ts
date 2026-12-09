@@ -29,24 +29,34 @@ import type {
   TimerInsert,
   TimerStore as TimerPort,
   TranscriptPage,
+  TurnBranchRead,
   TurnRecord,
   TurnStepPage,
   TurnSummaryEntry,
   TurnWrite,
 } from "@workspace/agent/store";
 import type { Database, SessionInsertModel, SessionModel } from "@workspace/db";
+import { session_table } from "@workspace/db";
+import { logger } from "@workspace/shared/logger";
+import { and, eq, isNotNull, isNull } from "drizzle-orm";
 
 import type {
   OutboxCandidate,
   OutboxStore as OutboxPort,
 } from "../outbox/types";
+import { SqliteEventLog } from "./event-log/sqlite";
+import type { SessionEventLog } from "./event-log/types";
+import { DEFAULT_COMPRESS_IDLE_DAYS, isColdEventLog } from "./event-log/types";
 import { InboxStore } from "./inbox-store";
 import { OutboxStore } from "./outbox-store";
 import { RunStore } from "./run-store";
 import { SessionEventStore } from "./session-event-store";
+import { createSessionLocks } from "./session-lock";
+import type { SessionLocks } from "./session-lock";
 import { SessionStore } from "./session-store";
 import { StepStore } from "./step-store";
 import { TimerStore } from "./timer-store";
+import { TranscriptIndex } from "./transcript-index";
 import { TurnBranch } from "./turn-branch";
 import { TurnStore } from "./turn-store";
 
@@ -58,11 +68,29 @@ export {
 } from "./step-store";
 export { MAX_TRANSCRIPT_PAGE_SIZE } from "./turn-branch";
 
+/** What one store instance composes over its database. */
+export type SQLiteStoreOptions = {
+  /**
+   * The Session Event Log backend.
+   *
+   * A unit test that opens the store on a bare database handle gets the table
+   * backend, which is the same behavior this store had before the port existed.
+   * The runtime injects the backend that `AIFY_EVENT_STORE` selects.
+   */
+  readonly eventLog?: SessionEventLog;
+  /** The per-session lock registry. One runtime owns one registry. */
+  readonly locks?: SessionLocks;
+  /** The idle days before a hot log becomes cold; 0 disables compression. */
+  readonly compressIdleDays?: number;
+};
+
 /**
  * The SQLite adapter of every port the server uses.
  *
  * Each method delegates to the unit that owns its concept. The unit opens the
  * transaction of its own rule, so this class holds no SQL and no transaction.
+ * The Session Event Log is the one unit behind a port, because two backends
+ * implement it.
  */
 export class SQLiteStore
   implements AgentStore, RecoveryStore, OutboxRecorder, TimerPort, OutboxPort
@@ -72,24 +100,178 @@ export class SQLiteStore
   readonly #branch: TurnBranch;
   readonly #steps: StepStore;
   readonly #events: SessionEventStore;
+  readonly #eventLog: SessionEventLog;
   readonly #inbox: InboxStore;
   readonly #outbox: OutboxStore;
   readonly #timers: TimerStore;
   readonly #runs: RunStore;
+  readonly #transcripts: TranscriptIndex;
+  readonly #locks: SessionLocks;
+  readonly #compressIdleDays: number;
+  readonly #db: Database;
 
-  constructor(db: Database) {
+  constructor(db: Database, options: SQLiteStoreOptions = {}) {
+    this.#db = db;
+    this.#locks = options.locks ?? createSessionLocks();
+    this.#eventLog = options.eventLog ?? new SqliteEventLog(db, this.#locks);
+    this.#compressIdleDays =
+      options.compressIdleDays ?? DEFAULT_COMPRESS_IDLE_DAYS;
+    this.#transcripts = new TranscriptIndex(db);
     this.#sessions = new SessionStore(db);
-    this.#turns = new TurnStore(db);
-    this.#branch = new TurnBranch(db);
+    this.#turns = new TurnStore(db, {
+      events: this.#eventLog,
+      locks: this.#locks,
+      onSettled: async (settled) => {
+        await this.#transcripts.indexSettledTurn(settled);
+      },
+    });
+    this.#branch = new TurnBranch(db, this.#eventLog);
     this.#steps = new StepStore(db, {
+      events: this.#eventLog,
+      locks: this.#locks,
       resolveTurnOwner: (sessionId, turnId) =>
         this.#branch.findTurnOwnerSessionId(sessionId, turnId),
     });
-    this.#events = new SessionEventStore(db);
-    this.#inbox = new InboxStore(db);
-    this.#outbox = new OutboxStore(db);
+    this.#events = new SessionEventStore({
+      events: this.#eventLog,
+      locks: this.#locks,
+    });
+    this.#inbox = new InboxStore(db, {
+      events: this.#eventLog,
+      locks: this.#locks,
+    });
+    this.#outbox = new OutboxStore(db, this.#eventLog);
     this.#timers = new TimerStore(db);
-    this.#runs = new RunStore(db);
+    this.#runs = new RunStore({ events: this.#eventLog, locks: this.#locks });
+  }
+
+  /** The recall index, for the Bot Memory tools. */
+  get transcripts(): TranscriptIndex {
+    return this.#transcripts;
+  }
+
+  /**
+   * Compress the hot logs of idle sessions.
+   *
+   * `now` is a parameter, so a test proves the idle window without sleeping.
+   * A session that runs now is never sealed: its run still writes the file.
+   * @param options - the clock to measure idle time with.
+   * @returns how many sessions became cold.
+   */
+  async compressIdleEventLogs(options: { now?: number } = {}): Promise<number> {
+    if (this.#compressIdleDays <= 0 || !isColdEventLog(this.#eventLog)) {
+      return 0;
+    }
+    const eventLog = this.#eventLog;
+
+    const now = options.now ?? Date.now();
+    const sessions = await this.#db
+      .select({
+        id: session_table.id,
+        activeStreamId: session_table.activeStreamId,
+      })
+      .from(session_table);
+
+    let sealed = 0;
+    for (const session of sessions) {
+      if (session.activeStreamId !== null) {
+        continue;
+      }
+      try {
+        const cold = await eventLog.seal({
+          sessionId: session.id,
+          idleDays: this.#compressIdleDays,
+          now,
+        });
+        if (cold) {
+          sealed += 1;
+        }
+      } catch (error) {
+        // One unreadable file must not stop the pass over the other sessions.
+        logger.warn(
+          `[event-log] failed to compress session ${session.id}`,
+          error
+        );
+      }
+    }
+
+    return sealed;
+  }
+
+  /**
+   * Converge the rows of interrupted sessions back to their record.
+   *
+   * The startup path runs this before it settles interrupted runs, so recovery
+   * reads rows that the record explains.
+   * @returns how many rows this pass wrote.
+   */
+  async reconcileInterruptedEventLogs(): Promise<number> {
+    const sessions = await this.#db
+      .select({ id: session_table.id })
+      .from(session_table)
+      .where(isNotNull(session_table.activeStreamId));
+
+    let written = 0;
+    for (const session of sessions) {
+      try {
+        written += await this.#turns.reconcile(session.id);
+      } catch (error) {
+        // A session whose file this build cannot read keeps its rows as they
+        // are, and the next start tries again.
+        logger.warn(
+          `[event-log] failed to reconcile session ${session.id}`,
+          error
+        );
+      }
+    }
+
+    return written;
+  }
+
+  /**
+   * Index the main sessions that the recall index does not hold yet.
+   *
+   * A session with no indexed row predates this feature, or a rebuild removed
+   * its rows. The Session Event Log is the source of truth, so the turns are
+   * rebuilt from it. A second run finds the rows and does nothing.
+   *
+   * A pass that stopped halfway leaves a session with some rows. The normal
+   * run skips it; `force` drops the session's rows and rebuilds them from the
+   * log, so a full rebuild is always one call away.
+   */
+  async backfillTranscriptIndex(
+    options: { force?: boolean } = {}
+  ): Promise<number> {
+    const sessions = await this.#db
+      .select({ id: session_table.id })
+      .from(session_table)
+      .where(
+        and(eq(session_table.kind, "main"), isNull(session_table.deletedAt))
+      );
+
+    // One read tells which sessions already hold a row, so the loop does not
+    // ask once per session: a large database must not pay a query per session.
+    const indexedSessions = await this.#transcripts.indexedSessionIds();
+
+    let indexed = 0;
+    for (const session of sessions) {
+      const hasRows = indexedSessions.has(session.id);
+      if (hasRows && options.force !== true) {
+        continue;
+      }
+      const turns: TurnRecord[] = await this.rebuildTurns(session.id);
+      // A forced rebuild clears stale rows even when the log holds no turn.
+      if (hasRows) {
+        await this.#transcripts.removeSession(session.id);
+      }
+      if (turns.length === 0) {
+        continue;
+      }
+      await this.#transcripts.indexSessionTurns(session.id, turns);
+      indexed += 1;
+    }
+
+    return indexed;
   }
 
   async listSessions(input: {
@@ -151,6 +333,18 @@ export class SQLiteStore
     return await this.#sessions.listSessionsByBotOrDelegateBotId(botId);
   }
 
+  async liveSessionIdOf(botId: string): Promise<string | null> {
+    return await this.#sessions.liveSessionIdOf(botId);
+  }
+
+  async listSessionsForConsolidation(input: {
+    botId: string;
+    after: number | null;
+    cutoff: number;
+  }): Promise<SessionModel[]> {
+    return await this.#sessions.listSessionsForConsolidation(input);
+  }
+
   async getSessionById(sessionId: string): Promise<SessionModel | null> {
     return await this.#sessions.getSessionById(sessionId);
   }
@@ -174,7 +368,14 @@ export class SQLiteStore
     sessionId: string,
     deletedAt: Date
   ): Promise<{ removed: boolean; sessionIds: string[] }> {
-    return await this.#sessions.deleteSession(sessionId, deletedAt);
+    const result = await this.#sessions.deleteSession(sessionId, deletedAt);
+    // A soft delete hides the sessions from every query, so their recall rows
+    // would never be read again: drop them here instead of keeping the words.
+    for (const removedId of result.sessionIds) {
+      await this.#transcripts.removeSession(removedId);
+    }
+
+    return result;
   }
 
   async updateSessionById(sessionId: string, title: string): Promise<number> {
@@ -190,7 +391,7 @@ export class SQLiteStore
 
   async getBranchTurns(
     sessionId: string,
-    options?: { activeStreamId?: string; fromTurnId?: string }
+    options?: TurnBranchRead
   ): Promise<TurnRecord[]> {
     return await this.#branch.getBranchTurns(sessionId, options);
   }

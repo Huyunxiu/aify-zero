@@ -1,4 +1,5 @@
-import { streamToEventIterator } from "@orpc/server";
+import { streamToEventIterator, type } from "@orpc/server";
+import type { SubagentApprovalAnswer } from "@workspace/agent";
 import z from "zod";
 
 import { ErrorMap } from "../../errors";
@@ -33,6 +34,38 @@ export function createSessionActivityProcedures(runtime: ServerRuntime) {
     .handler(
       async ({ input }) =>
         await sessionHost.stopSubagent(input.sessionId, input.subagentSessionId)
+    );
+
+  /**
+   * Answer the held Tool calls of one parked Subagent.
+   *
+   * The Subagent continues once every call of its held Step is answered. The
+   * call names no model and no turns: the child already holds both.
+   */
+  const respondSessionSubagentApproval = publicProcedure
+    .route({
+      method: "POST",
+      path: "/sessions/{sessionId}/subagents/{subagentSessionId}/approvals",
+    })
+    .errors({
+      SESSION_NOT_FOUND: ErrorMap.SESSION_NOT_FOUND,
+      NOT_FOUND: ErrorMap.NOT_FOUND,
+      SESSION_BUSY: ErrorMap.SESSION_BUSY,
+    })
+    .input(
+      type<{
+        sessionId: string;
+        subagentSessionId: string;
+        approvals: SubagentApprovalAnswer[];
+      }>()
+    )
+    .handler(
+      async ({ input }) =>
+        await sessionHost.respondSubagentApproval(
+          input.sessionId,
+          input.subagentSessionId,
+          input.approvals
+        )
     );
 
   /** Silently kill one running background job without notifying the owner session. */
@@ -83,7 +116,7 @@ export function createSessionActivityProcedures(runtime: ServerRuntime) {
       )
     );
 
-  /** Silently cancel one pending follow-up or schedule timer on a session. */
+  /** Silently cancel one pending follow-up timer of a session. */
   const cancelSessionTimer = publicProcedure
     .route({
       method: "DELETE",
@@ -99,6 +132,7 @@ export function createSessionActivityProcedures(runtime: ServerRuntime) {
   return {
     listSessionActivities,
     stopSessionSubagent,
+    respondSessionSubagentApproval,
     killSessionJob,
     streamJobOutput,
     cancelSessionTimer,

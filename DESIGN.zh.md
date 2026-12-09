@@ -58,7 +58,7 @@ aify-zero 自己的蓝色，所以组件不挑颜色。组件说出一个角色�
 
 ### 颜色
 
-用有名字的角色。一共 39 个，每一个都在替你回答一个不该由组件回答的问题。
+用有名字的角色。一共 40 个，每一个都在替你回答一个不该由组件回答的问题。
 
 | 用途                   | 工具类                                                                                                     |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------- |
@@ -72,7 +72,7 @@ aify-zero 自己的蓝色，所以组件不挑颜色。组件说出一个角色�
 | 线条与边框             | `border-border`、`border-input`、`ring-ring`                                                               |
 | 状态文字或图标         | `text-warning`、`text-info`、`text-success`、`text-destructive`                                            |
 | 填充的状态表面         | `bg-warning text-warning-foreground`、`bg-info text-info-foreground`、`bg-success text-success-foreground` |
-| 数据系列               | `fill-chart-1` … `fill-chart-5`                                                                            |
+| 数据系列               | `fill-chart-1` … `fill-chart-6`                                                                            |
 | 页面之外               | `bg-extreme`                                                                                               |
 
 `muted-foreground` 是 `*-foreground` 规则的唯一例外：它是页面上的安静文字，不是 muted 填充上的
@@ -103,6 +103,7 @@ aify-zero 自己的蓝色，所以组件不挑颜色。组件说出一个角色�
   不是高亮，配方给它压了色度上限。
 - **按钮**：同一区域唯一主动作才用 `default`，持久的同级动作用 `secondary`，带边框的安静动作用 `outline`，工具栏或行内图标按钮用 `ghost`。
 - **状态**：默认用 `text-*` 图标/文字或浅底染色（`bg-destructive/10 text-destructive`）；实心 `bg-destructive text-destructive-foreground` 只留给明确的破坏性动作按钮。
+- **分段控件**：选中段是抬起的表面：在 `bg-muted` 轨道上用 `bg-card` 配 `shadow-sm`。它是唯一用 `shadow-sm` 而不是 `shadow-xs` 的控件，因为轨道只比它低一级。
 - **Hover 与浮层选中**：
 
 ```tsx

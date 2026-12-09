@@ -66,6 +66,17 @@ and the other contexts use the same word.
   and when it reuses that adapter. "Sandbox" and "sandbox adapter" follow only
   `packages/sandbox/GLOSSARY.md`, and they are not "provider": that word already belongs to
   the model in `packages/server/GLOSSARY.md`.
+- **packages/server → packages/agent, packages/ui**: `Automation`, `Automation Session`, and
+  `Output Mode` are defined in `packages/server/GLOSSARY.md`. The `automation-*` tools, the
+  Automations page, and the sidebar folder use those words, and they do not make "schedule"
+  or "recurring timer" a second name. `Timer` stays one one-shot wake-up in
+  `packages/agent/GLOSSARY.md`.
 - **packages/server → packages/agent, packages/ui**: `Bot`, `Default Bot`, `Bot Home`, and
   `Bot Workspace` are defined in `packages/server/GLOSSARY.md`. They are distinct from the
   model loop (`packages/agent/GLOSSARY.md`), and UI views use `Bot` rather than `Agent`.
+- **packages/server → packages/agent, packages/ui**: `Bot Memory`, `Memory Directory`,
+  `Memory Index`, `Memory Note`, and `Memory Consolidation` are defined in
+  `packages/server/GLOSSARY.md`. The memory extension and its tools use those words, and the
+  Context Breakdown's `Memory` category shows the Memory Index under the same name.
+  `Transcript Recall` is defined in `packages/agent/GLOSSARY.md`; the server indexes what it
+  reads and does not make a second word.

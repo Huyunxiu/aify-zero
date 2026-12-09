@@ -62,14 +62,18 @@ import {
   recoverInterruptedRuns,
 } from "../storage/recovery";
 import type { RecoveryOutcome } from "../storage/recovery";
-import { subagentHostOf } from "../subagent/create";
+import { buildPromptTurn, subagentHostOf } from "../subagent/create";
 import type {
   DelegatedAgentInput,
   SubagentHostRequest,
   SubagentHostResolution,
 } from "../subagent/delegation";
 import { SubagentSupervisor } from "../subagent/supervisor";
-import type { ContinuationHost } from "../subagent/supervisor";
+import type {
+  ContinuationHost,
+  SubagentApprovalAnswer,
+  SubagentApprovalOutcome,
+} from "../subagent/supervisor";
 import { toBackgroundTimerItem } from "../timers/types";
 import type { FiredTimer, TimerStore } from "../timers/types";
 import type { AgentToolSet } from "../types";
@@ -79,8 +83,10 @@ import { cutsPendingWork } from "./fork-window";
 import type {
   AgentRunnerLogger,
   AgentRunnerStore,
+  ConsolidateMemoryInput,
   CreateSessionInput,
   EnqueueInput,
+  MemoryConsolidationOutcome,
   PauseReason,
   ResolveHostInput,
   ResumeInput,
@@ -102,6 +108,53 @@ const SETTLED_TURN_STATUSES: ReadonlySet<TurnStatus> = new Set([
   "aborted",
   "error",
 ]);
+
+/** Map a run ending to the result a consolidation pass reports. */
+function consolidationStatusOf(
+  status: SessionEndStatus
+): "done" | "failed" | "canceled" {
+  if (status === "done" || status === "idle") {
+    return "done";
+  }
+  if (status === "canceled" || status === "timed-out") {
+    return "canceled";
+  }
+  return "failed";
+}
+
+/** The closing text of one assistant turn: its text parts, in order. */
+function assistantTextOf(turn: AgentTurn<AgentToolSet>): string {
+  if (turn.type !== "assistant") {
+    return "";
+  }
+
+  const parts: string[] = [];
+  for (const step of turn.content) {
+    for (const part of step.content) {
+      if (part.type === "text") {
+        parts.push(part.text);
+      }
+    }
+  }
+
+  return parts.join("\n").trim();
+}
+
+/** Reduce one turn's usage to the three totals the history reports. */
+function usageTotals(usage: {
+  inputTokens?: number | undefined;
+  outputTokens?: number | undefined;
+  totalTokens?: number | undefined;
+}): { inputTokens: number; outputTokens: number; totalTokens: number } {
+  const inputTokens = usage.inputTokens ?? 0;
+  const outputTokens = usage.outputTokens ?? 0;
+
+  return {
+    inputTokens,
+    outputTokens,
+    totalTokens: usage.totalTokens ?? inputTokens + outputTokens,
+  };
+}
 
 /**
  * The tool call an approval belongs to.
@@ -363,8 +416,23 @@ export class AgentRunner {
     failures: RunnerStartReport["failures"]
   ): Promise<void> {
     for (const session of await this.#store.listSessionsHoldingAnAnswer()) {
+      // A Subagent is advanced by its supervising call, so its answers go back
+      // through the supervisor. A parent run is not needed: the child is
+      // assembled again from the parent session's latest configuration.
+      if (session.kind === "subagent") {
+        try {
+          await this.#subagents.resumeAnsweredChild(session.id);
+        } catch (error) {
+          failures.push({
+            sessionId: session.id,
+            error: getErrorMessage(error) ?? "unknown error",
+          });
+        }
+        continue;
+      }
+
       // A Side Session holds its own approvals, so boot recovers it exactly like
-      // a `main` one. Only a Subagent is advanced by its supervising call.
+      // a `main` one.
       if (!isDirectlyRunnableKind(session.kind)) {
         continue;
       }
@@ -814,6 +882,25 @@ export class AgentRunner {
     return await this.#subagents.stopOneByUser(sessionId, subagentSessionId);
   }
 
+  /**
+   * Answer the held Tool calls of one parked child subagent.
+   *
+   * The child continues only when every call of its held Step is answered. A
+   * person's decision is written to the child's Transcript first, so a restart
+   * between the two leaves nothing to guess.
+   */
+  async respondSubagentApproval(
+    sessionId: string,
+    subagentSessionId: string,
+    approvals: readonly SubagentApprovalAnswer[]
+  ): Promise<SubagentApprovalOutcome> {
+    return await this.#subagents.respondApproval(
+      sessionId,
+      subagentSessionId,
+      approvals
+    );
+  }
+
   /** Silently request cancellation of one running background job owned by this session. */
   killJob(
     sessionId: string,
@@ -862,25 +949,14 @@ export class AgentRunner {
     return { canceled };
   }
 
-  /** Broadcast live updates after scheduled timers fire and advance or delete. */
+  /** Broadcast live updates after due timers fire and leave the pending set. */
   notifyTimersFired(fired: readonly FiredTimer[]): void {
     for (const timer of fired) {
-      if (timer.nextDueAt === null) {
-        this.#events.broadcastActivity(timer.sessionId, {
-          kind: "timer",
-          action: "removed",
-          id: timer.id,
-        });
-      } else {
-        this.#events.broadcastActivity(timer.sessionId, {
-          kind: "timer",
-          action: "upsert",
-          item: toBackgroundTimerItem({
-            ...timer,
-            dueAt: timer.nextDueAt,
-          }),
-        });
-      }
+      this.#events.broadcastActivity(timer.sessionId, {
+        kind: "timer",
+        action: "removed",
+        id: timer.id,
+      });
     }
   }
 
@@ -1054,6 +1130,137 @@ export class AgentRunner {
     );
 
     return { activeStreamId };
+  }
+
+  /**
+   * Run one Memory Consolidation pass for a Bot.
+   *
+   * The pass is hidden: its session row is `kind: "subagent"`, so it never
+   * enters the session list, and the row is removed before this call returns.
+   * The pass mounts only the Bot Memory extension (purpose
+   * `memory-consolidation`), so it cannot run a command or change a workspace
+   * file. It does not join the run registry: no reader watches it.
+   */
+  async consolidateMemory(
+    input: ConsolidateMemoryInput
+  ): Promise<MemoryConsolidationOutcome> {
+    const sessionId = generateSessionId();
+    await this.#store.saveSession({
+      id: sessionId,
+      title: "Memory consolidation",
+      kind: "subagent",
+      botId: input.botId,
+      approvalPolicy: "edit",
+    });
+
+    let agent: Agent | undefined;
+    let settled: SessionEndStatus = "error";
+    let settle!: () => void;
+    const finished = new Promise<void>((resolve) => {
+      settle = resolve;
+    });
+
+    try {
+      if (input.signal?.aborted === true) {
+        return {
+          sessionId,
+          status: "canceled",
+          text: "",
+          usage: null,
+          error: "canceled",
+        };
+      }
+
+      const assembled = await this.#assembleAgent({
+        sessionId,
+        turns: [],
+        model: input.model,
+        ...(input.effort === undefined ? {} : { effort: input.effort }),
+        botId: input.botId,
+        approvalPolicy: "edit",
+        purpose: "memory-consolidation",
+      });
+      ({ agent } = assembled);
+
+      const onAbort = (): void => {
+        assembled.agent.abort();
+      };
+      input.signal?.addEventListener("abort", onAbort, { once: true });
+
+      try {
+        const stream = await assembled.agent.stream({
+          turns: [buildPromptTurn(input.prompt)],
+          model: assembled.model,
+          streamId: generateSessionId(),
+          signal: { type: "turn" },
+          onFinish: (status) => {
+            settled = status;
+            settle();
+            return Promise.resolve();
+          },
+        });
+
+        const reader = stream.getReader();
+        for (;;) {
+          const { done } = await reader.read();
+          if (done) {
+            break;
+          }
+        }
+        await finished;
+      } finally {
+        input.signal?.removeEventListener("abort", onAbort);
+      }
+
+      const branch = await this.#store.getBranchTurns(sessionId);
+      const assistant = branch
+        .map((record) => record.content)
+        .findLast((turn) => turn.type === "assistant");
+      const failure =
+        assistant?.type === "assistant" && assistant.status === "error"
+          ? assistant.error
+          : undefined;
+      const errorText =
+        typeof failure === "string"
+          ? failure
+          : failure instanceof Error
+            ? failure.message
+            : "the pass failed";
+
+      return {
+        sessionId,
+        status: consolidationStatusOf(settled),
+        text: assistant === undefined ? "" : assistantTextOf(assistant),
+        usage:
+          assistant?.usage === undefined ? null : usageTotals(assistant.usage),
+        ...(settled === "error" ? { error: errorText } : {}),
+      };
+    } catch (error) {
+      return {
+        sessionId,
+        status: "failed",
+        text: "",
+        usage: null,
+        error: getErrorMessage(error),
+      };
+    } finally {
+      try {
+        await agent?.dispose();
+      } catch (error) {
+        this.#logger.warn(
+          "[memory] failed to dispose the consolidation agent",
+          error
+        );
+      }
+      try {
+        await this.#store.deleteSession(sessionId, new Date());
+      } catch (error) {
+        this.#logger.warn(
+          "[memory] failed to remove the consolidation session",
+          error
+        );
+      }
+    }
   }
 
   /**
@@ -1454,6 +1661,9 @@ export class AgentRunner {
       model: resolvedModel,
       approvalPolicy: input.approvalPolicy,
       purpose,
+      // An offline pass reads its own task prompt. The main instructions speak
+      // about tools that the pass does not have.
+      ...(purpose === "memory-consolidation" ? { instructions: "" } : {}),
       tasks: this.#taskTracker(input.sessionId),
       subagentFactory: (owner) => this.#subagents.forParent(owner),
       notices: this.#notices,

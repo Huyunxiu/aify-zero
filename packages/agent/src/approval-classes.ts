@@ -11,11 +11,15 @@ export type ApprovalClass = "read" | "mutate" | "exec" | "interact" | "unknown";
  * `web-fetch`, timers, jobs) are also unknown, so Standard asks the same set.
  */
 const BUILTIN: Readonly<Record<string, ApprovalClass>> = {
+  "create-bot": "mutate",
   "delete-file": "mutate",
   "edit-file": "mutate",
+  "get-bot": "read",
+  "list-bots": "read",
   "load-skill": "read",
   "read-file": "read",
   "search-tools": "read",
+  "update-bot": "mutate",
   "write-file": "mutate",
   bash: "exec",
   glob: "read",

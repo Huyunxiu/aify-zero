@@ -6,18 +6,18 @@
 
 它管的是接缝，不是逻辑：
 
-| 接缝                    | 用例怎么碰到它                                    |
-| ----------------------- | ------------------------------------------------- |
-| 浏览器 ↔ 本机 API       | 用 server 打印的登录链接换 cookie，页面自己发请求 |
-| HTTP ↔ 运行器           | 发一句话，等运行器把这个回合跑完                  |
-| 运行器 ↔ 沙箱           | 模型要一次 `edit-file`，工具真的落在磁盘上        |
-| 磁盘 ↔ 改动视图         | 会话面板用基线比较，列出被改的那个文件            |
-| 任务注册表 ↔ 收件箱     | 后台命令结算后投一条完成通知，空闲会话因此被唤醒  |
-| 定时器 ↔ 收件箱         | 定时器到点后投一条待办项，空闲会话因此被唤醒      |
-| 日程 ↔ 收件箱与库       | 日程到点后投一条待办项，那一行推进而不是删除      |
-| 通知 ↔ 会话记录         | 那条回合出现在会话里，形状是通知块而不是用户气泡  |
-| 发件箱 ↔ 应用通道       | 订阅那条通道，运行落定后收到通知，回执后状态归零  |
-| 审批策略 ↔ 运行器与界面 | 会话存的策略装进运行，卡片出不出由它决定          |
+| 接缝                    | 用例怎么碰到它                                                         |
+| ----------------------- | ---------------------------------------------------------------------- |
+| 浏览器 ↔ 本机 API       | 用 server 打印的登录链接换 cookie，页面自己发请求                      |
+| HTTP ↔ 运行器           | 发一句话，等运行器把这个回合跑完                                       |
+| 运行器 ↔ 沙箱           | 模型要一次 `edit-file`，工具真的落在磁盘上                             |
+| 磁盘 ↔ 改动视图         | 会话面板用基线比较，列出被改的那个文件                                 |
+| 任务注册表 ↔ 收件箱     | 后台命令结算后投一条完成通知，空闲会话因此被唤醒                       |
+| 定时器 ↔ 收件箱         | 定时器到点后投一条待办项，空闲会话因此被唤醒                           |
+| 自动化 ↔ 页面与侧栏     | 页面手动建一条、`立即运行`起一次运行，侧栏长出文件夹，运行能当会话打开 |
+| 通知 ↔ 会话记录         | 那条回合出现在会话里，形状是通知块而不是用户气泡                       |
+| 发件箱 ↔ 应用通道       | 订阅那条通道，运行落定后收到通知，回执后状态归零                       |
+| 审批策略 ↔ 运行器与界面 | 会话存的策略装进运行，卡片出不出由它决定                               |
 
 模型侧由[假供应商](fake-provider.md)应答。它替的是供应商，所以这些用例不联网、不花钱、结果确定。
 
@@ -57,6 +57,45 @@ vp run e2e
 两个目录都在 `.e2e/` 下，都不会进版本库。
 
 热的一次约 15 秒，其中大半是 Vite 冷启动。
+
+### 中文要字体
+
+macOS 和 Windows 自带中文字体和彩色 emoji 字体。Linux 可能两样都没有：精简的镜像常常只有
+DejaVu，而 DejaVu 没有汉字。那里每个汉字都画成一个空心方块，中文界面的截图因此什么都证明不了。
+
+Linux 上没有 root 时，把字体放进用户字体目录。fontconfig 默认读 `~/.local/share/fonts`。
+`apt-get` 与 `dpkg-deb` 是 Debian 的工具，别的发行版用各自的包管理器：
+
+```bash
+apt-get download fonts-noto-cjk fonts-noto-color-emoji
+dpkg-deb -x fonts-noto-cjk_*.deb /tmp/cjk
+cp /tmp/cjk/usr/share/fonts/opentype/noto/*.ttc ~/.local/share/fonts/noto-cjk/
+dpkg-deb -x fonts-noto-color-emoji_*.deb /tmp/emoji
+cp /tmp/emoji/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf ~/.local/share/fonts/noto-emoji/
+```
+
+浏览器启动时自己扫这个目录，镜像里没有 `fc-cache` 也不用装。
+
+界面要的是 `"Geist Variable", sans-serif`。Geist 跟着工作区当 webfont 来，西文和空格都由
+它出；汉字和 emoji 落到 `sans-serif`，由 fontconfig 选装好的那一个。
+
+Linux 把 DejaVu 排在彩色 emoji 字体前面，而 DejaVu 里有几个单色的 emoji 字形。用一条用户
+规则把彩色字体绑到 `sans-serif` 的最前面：
+
+```xml
+<!-- ~/.config/fontconfig/conf.d/70-noto-color-emoji.conf -->
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<fontconfig>
+  <alias binding="same">
+    <family>sans-serif</family>
+    <prefer><family>Noto Color Emoji</family></prefer>
+  </alias>
+</fontconfig>
+```
+
+这样之后，不加载 webfont 的页面会拿 emoji 字体的空格，比正常空格宽；界面本身加载 Geist，
+所以文字不会变。
 
 ### 跑一条
 
@@ -172,6 +211,32 @@ context，`localStorage` 是空的。
 
 `Stop` 的两个答案不在这里。它们由 `packages/agent/tests/runtime`、`packages/agent/tests/subagent-factory` 以及[人工验收](subagent-acceptance.zh.md)覆盖。
 
+### 子代理审批（`subagent-approval.e2e.ts`）
+
+场景 `subagent-approval` 让父会话把一次调用委派给某个 MCP 服务器的工具。只有 MCP 工具
+会要求审批：内置工具在任何策略下都不问。现场给默认 Bot 挂一个 stdio 服务器
+（`e2e/fixtures/approval-mcp.mjs`），它的工具不带任何注解，而 Bot 没开自动批准，
+所以宿主在执行它之前会先问。
+
+这条用例跑两遍：浅色一遍，深色一遍。
+
+1. 父会话的回合结束。后台停靠条上方出现一条：子代理名字、按 `guard · destroy` 写的工具
+   名，以及 `允许` 和 `拒绝`。
+2. 子代理那一行写 `Awaiting review`。不出现通知块：子代理还没结束，父会话不能把这次
+   提问当成报告读。
+3. 工具入参收在 `入参` 控件后面。点开是 `record-1`，也就是工具真正会收到的那个参数。
+4. 停靠条里的子代理标记写出等候状态：无障碍名字里带 `waiting for approval`，
+   颜色不是唯一的信号。
+5. 在条上按 `允许`。子代理执行工具、汇报，通知块带着报告出现，条消失。
+6. 被唤醒的那个回合作答，说明父会话读到了报告。
+7. 请求序列证明子代理自己跑了两轮：一轮发问，一轮执行被批准的调用。
+
+还有两条用例把两个入口钉在同一个答案上。一条先打开子代理的记录，在视图里按 `允许`；
+另一条在视图开着的时候改在条上按 `允许`，然后断言视图自己的按钮消失。没有后一条，
+视图会一直留着一个已经没人等的 `允许`。
+
+每条用例的预算是 120 秒；每一场大约 20 秒。
+
 ### 定时器（`timer.e2e.ts`）
 
 场景 `timer` 让模型排一个 60 秒的跟进，然后停在这里。它真的等满一分钟：
@@ -186,18 +251,27 @@ context，`localStorage` 是空的。
 
 流式请求是 3 次：排定时器、第一个回合作答、被唤醒的回合作答。
 
-### 日程（`schedule.e2e.ts`）
+### 自动化（`automation.e2e.ts`）
 
-场景 `schedule` 在运行时算出来：`daily` 写的是当地「几点几分」，所以把目标定在十几秒
-之后的那个整分，模型据此排一个日程。等待因此压到一分钟出头，300 秒的间隔下限不必动。
+场景 `automation` 应答标题生成和那次运行。这条用例证明的是日程从来没有的运营路径，而且
+不等墙钟：`立即运行` 和计划触发走同一个事务。
 
-和定时器用例走同一条链路，差别只在收尾：
+1. `New Session` 下面的「自动化」按钮在主内容区打开页面，侧栏留着，会话列表还在
+2. 表单建一条：提示词、模型、300 秒的 `interval` 规则。模型必须选，因为这个 Bot 没有
+   默认模型
+3. 列表里出现它，但还没有文件夹：`GET /api/openapi/automations/folders` 返回 0 条
+4. `立即运行` 起一次运行。侧栏长出「自动化」分组，文件夹里是标题为
+   `YYYY-MM-DD HH:mm · <摘要>` 的那次运行
+5. 这次运行自己落定，所以文件夹把它算作未读；用例从接口读这个计数。展开文件夹，运行当会话
+   打开：会话里有通知块（`Automation fired`），也有这次运行产出的回答
+6. 文件夹菜单只有一项「打开自动化任务」。用例停在运行会话上，所以只有点这一项才能回到页面，
+   地址里随即带上 `automationId`
+7. 页面把地址点名的那一行标出来，而且只标那一行：它带着 `aria-current="true"`
+8. 页面占住主内容区，原先那次运行仍挂载在后面：它的通知块还在页面上但不可见，再点它那一行
+   就能读回对话，不需要刷新
 
-1. 第一个回合收尾，`Finished` 是 1 个，会话回到空闲
-2. 到点后通知是一枚按钮（标签同样是 `Timer fired`），弹窗里说得出来规则、`Next:` 和备注
-3. 从 `/api/openapi/timer/state` 读回 `pendingSchedules`：**是 1**——那一行还在，只是到期
-   时刻前进了。这是跟进的用例给不了的断言
-4. 被唤醒的那个回合自己跑完，`Finished` 变成 2 个
+一次运行几秒钟就落定，所以用例先从接口读到它落定，再打开它：这条用例讲的是读一次跑完的
+运行。断线重连后的实时流归 `session-reconnect.e2e.ts` 管。
 
 第 3 步要带 `Authorization: Bearer`：这条读的路径和别的接口一样要凭据。
 
@@ -286,6 +360,9 @@ E2E_KEEP_ARTIFACTS=1 vp run e2e
 1. 在 `packages/agent/scenarios/` 加一个场景，用 `toolCall` 要那个会询问的工具
 2. 在 `e2e/` 加一个 `*.e2e.ts`，用 `startStack({ scenario: "..." })` 换剧本，
    点 `Approve` 后继续断言
-3. 用例预算仍是 120 秒，仍然不重试
+3. MCP 工具要用 harness 里的 `addDefaultBotMcpServer` 挂一个 stdio 脚本。工具必须不带
+   注解：带 `readOnlyHint` 宿主会直接放行，用例就什么都证明不了。参照
+   `e2e/fixtures/approval-mcp.mjs`。
+4. 用例预算仍是 120 秒，仍然不重试
 
 它不进 `vp run ready`：那是「提交前几秒跑完」的东西，端到端是三分钟的东西，混在一起两个都会坏。

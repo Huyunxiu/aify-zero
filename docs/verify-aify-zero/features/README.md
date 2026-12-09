@@ -10,6 +10,7 @@ no longer opens is a doc bug, not a pass.
 | [Composer and queue](composer-queue.md)           | the composer at the bottom                         | `slow-answer`                                    | `e2e/composer.e2e.ts`, `e2e/batching.e2e.ts`                                                                  |
 | [Approvals](approvals.md)                         | the policy button in the composer                  | `edit-then-answer`                               | `e2e/approval-policy.e2e.ts`                                                                                  |
 | [Subagent view](subagent-view.md)                 | `?subagent=<id>` on a session                      | `subagent`                                       | `e2e/subagent-view.e2e.ts`, `e2e/subagent.e2e.ts`                                                             |
+| [Subagent approvals](subagent-approvals.md)       | the strip above the `Background Dock`              | `subagent-approval`                              | `e2e/subagent-approval.e2e.ts`                                                                                |
 | [Subagent continuation](subagent-continuation.md) | a queued Inbox Item on a subagent (API)            | `subagent-continuation`                          | `drive.ts --feature subagent-continuation`, `e2e/subagent-continuation.e2e.ts`                                |
 | [Bot Delegation](bot-delegation.md)               | `Configure` on a Bot row → `Delegation`            | any                                              | `e2e/bot-delegation.e2e.ts`                                                                                   |
 | [Delegated Bot run](delegated-bot.md)             | `Delegation` → `Selected`, then a message          | `delegated-bot`                                  | `e2e/delegation-run.e2e.ts`                                                                                   |
@@ -17,6 +18,7 @@ no longer opens is a doc bug, not a pass.
 | [Providers and settings](providers-settings.md)   | `Settings` at the bottom left                      | any                                              | `e2e/bots-settings.e2e.ts`, `e2e/settings-keepalive.e2e.ts`                                                   |
 | [Fork](fork.md)                                   | the split icon in an answer's action row           | by hand                                          | `packages/ui/tests/assistant-message-fork.test.tsx`, `packages/server/tests/session-fork-composition.test.ts` |
 | [Side sessions](side-session.md)                  | `/btw` in the composer, the panel tab, or `?side=` | `docs/verify-aify-zero/scenes/side-session.json` | `drive.ts --feature side-session`, `e2e/side-session.e2e.ts`                                                  |
+| [Automations](automations.md)                     | `Automations` under `New Session`                  | `docs/verify-aify-zero/scenes/automations.json`  | `drive.ts --feature automations`, `e2e/automation.e2e.ts`                                                     |
 
 ## Keep the map honest
 

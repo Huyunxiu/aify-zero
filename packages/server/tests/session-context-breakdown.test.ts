@@ -343,6 +343,7 @@ describe("the session Context Breakdown API", () => {
         "skills",
         "tools",
         "messages",
+        "memory",
       ],
       contextFiles: 2,
       indexCount: 1,

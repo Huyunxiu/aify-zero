@@ -304,7 +304,8 @@
           "contextFiles": "Context Files",
           "skills": "Skills",
           "tools": "Tools",
-          "messages": "Messages"
+          "messages": "Messages",
+          "memory": "Memory"
         },
         "kinds": {
           "baseInstructions": "Base instructions",
@@ -318,7 +319,8 @@
           "userMessages": "User messages",
           "assistantReplies": "Assistant replies",
           "toolCalls": "Tool calls & results",
-          "attachments": "Attachments & media"
+          "attachments": "Attachments & media",
+          "memoryIndex": "Bot Memory index"
         },
         "sections": {
           "coreRules": "Core rules",
@@ -328,7 +330,9 @@
           "backgroundJobs": "Background jobs",
           "timers": "Timers",
           "toolCatalog": "Tool catalog",
-          "subagentCatalogue": "Subagent catalogue"
+          "subagentCatalogue": "Subagent catalogue",
+          "botMemory": "Bot Memory",
+          "botsTools": "Bots"
         }
       }
     },
@@ -475,6 +479,9 @@
   "timerNotice": {
     "marker": "Timer fired"
   },
+  "automationNotice": {
+    "marker": "Automation fired"
+  },
   "noticeState": {
     "aborted": "Aborted",
     "error": "Error",
@@ -585,7 +592,8 @@
       "skills": "Skills",
       "delegation": "Delegation",
       "mcp": "MCP servers",
-      "runtime": "Tools & Runtime"
+      "runtime": "Tools & Runtime",
+      "memory": "Memory"
     },
     "fields": {
       "avatar": "Avatar",
@@ -667,7 +675,9 @@
         "web": "Web",
         "jobs": "Jobs",
         "timers": "Timers",
-        "subagent": "Subagent"
+        "subagent": "Subagent",
+        "bots": "Bots",
+        "automations": "Automations"
       },
       "sandboxTitle": "Approval & Sandbox",
       "approvalPolicy": "Default Approval Policy",
@@ -692,6 +702,30 @@
       "remove": "Remove",
       "uploadFailed": "The image was not accepted.",
       "removeFailed": "The avatar was not removed."
+    },
+    "memory": {
+      "title": "Bot Memory",
+      "description": "Markdown files in this Bot's Memory Directory. They stay across sessions, and every file is on disk where you can read and edit it.",
+      "filesTitle": "Memory files",
+      "empty": "This Bot has no memory files yet.",
+      "open": "Open",
+      "newPath": "New file path",
+      "newPathPlaceholder": "topic/note.md",
+      "create": "Create",
+      "save": "Save",
+      "delete": "Delete file",
+      "pathLabel": "Path: {{path}}",
+      "consolidateTitle": "Consolidation",
+      "consolidateDescription": "Review recent sessions and correct the memory.",
+      "consolidateHint": "The pass runs off the session list. It needs an idle Bot and a configured model.",
+      "consolidate": "Consolidate Memory",
+      "latestSummary": "{{files}} file(s) changed · {{tokens}} tokens",
+      "status": {
+        "running": "Running",
+        "done": "Done",
+        "failed": "Failed"
+      },
+      "changedFiles": "Changed: {{files}}"
     }
   },
   "backgroundActivity": {
@@ -702,10 +736,19 @@
     "counts": {
       "subagent_one": "{{count}} subagent",
       "subagent_other": "{{count}} subagents",
+      "subagentWaiting_one": "{{count}} subagent, waiting for approval",
+      "subagentWaiting_other": "{{count}} subagents, waiting for approval",
       "job_one": "{{count}} job",
       "job_other": "{{count}} jobs",
       "timer_one": "{{count}} timer",
       "timer_other": "{{count}} timers"
+    },
+    "approval": {
+      "title": "Subagent approvals",
+      "approve": "Approve",
+      "deny": "Deny",
+      "input": "Input",
+      "truncated": "Long input, cut for reading."
     },
     "groups": {
       "subagents": "Subagents",
@@ -720,8 +763,7 @@
       "failed": "Failed"
     },
     "timerKind": {
-      "followUp": "Follow-up",
-      "schedule": "Schedule"
+      "followUp": "Follow-up"
     },
     "job": {
       "output": "Job output",
@@ -778,5 +820,83 @@
     "promoteFailed": "Could not promote the side session.",
     "switcher": "Side sessions",
     "untitled": "Untitled"
+  },
+  "automations": {
+    "title": "Automations",
+    "open": "Automations",
+    "empty": "No automations yet",
+    "emptyFolders": "No automation runs yet",
+    "newAutomation": "New automation",
+    "create": "Create automation",
+    "edit": "Edit automation",
+    "save": "Save",
+    "delete": "Delete automation",
+    "runNow": "Run now",
+    "openAutomation": "Open automation",
+    "actions": "Automation actions",
+    "loading": "Loading automations…",
+    "columnName": "Name",
+    "columnBot": "Bot",
+    "columnProject": "Project",
+    "columnOutput": "Output",
+    "columnRule": "Repeats",
+    "columnNext": "Next run",
+    "columnSource": "Created from",
+    "paused": "Paused",
+    "enabled": "Enabled",
+    "nextRun": "in {{age}}",
+    "noNextRun": "Paused",
+    "noProject": "No project",
+    "sessionCount_one": "{{count}} run",
+    "sessionCount_other": "{{count}} runs",
+    "runSkipped": "The previous run is still going, so this run was skipped.",
+    "runStarted": "The automation is running.",
+    "deleteTitle": "Delete this automation?",
+    "deleteBody": "It deletes {{count}} run(s) too. The chat it was created from stays.",
+    "badgeWaitReview": "{{count}} automation run(s) wait for your answer",
+    "badgeUnread": "{{count}} automation run(s) are unread",
+    "form": {
+      "name": "Name",
+      "namePlaceholder": "Optional. An empty name comes from the prompt.",
+      "prompt": "Prompt",
+      "promptPlaceholder": "What should every run do? A run starts in a clean session.",
+      "bot": "Bot",
+      "project": "Project",
+      "inheritBot": "Use the Bot default",
+      "model": "Model",
+      "effort": "Effort",
+      "approvalPolicy": "Approval policy",
+      "outputMode": "Output",
+      "outputMerged": "Merged: one continuing session",
+      "outputIsolated": "Isolated: a new session per run",
+      "recurrence": "Repeats",
+      "recurrenceDaily": "Daily",
+      "recurrenceWeekly": "Weekly",
+      "recurrenceInterval": "Interval",
+      "time": "Time",
+      "weekdays": "Days",
+      "everySeconds": "Every (seconds)",
+      "timeZone": "Time zone",
+      "timeZoneHint": "From your settings. The rule keeps it.",
+      "timeZoneHost": "Follows this machine's clock.",
+      "enabled": "Enabled",
+      "promptRequired": "Write what every run should do.",
+      "invalidTime": "Use a time like 09:00.",
+      "invalidInterval": "Use at least 300 seconds.",
+      "invalidWeekdays": "Choose at least one day."
+    },
+    "weekdays": {
+      "mon": "Mon",
+      "tue": "Tue",
+      "wed": "Wed",
+      "thu": "Thu",
+      "fri": "Fri",
+      "sat": "Sat",
+      "sun": "Sun"
+    },
+    "cancel": "Cancel",
+    "deleteConfirm": "Delete",
+    "deleteCancel": "Cancel",
+    "runNoModel": "This Automation has no model to run with. Set one, or set a Bot default."
   }
 }

@@ -23,6 +23,8 @@
   "MODEL_UNSUPPORTED_INPUT": "The selected model does not accept this kind of input.",
   "MODEL_LIST_FAILED": "The provider's model list could not be read.",
   "SESSION_NOT_FOUND": "The requested chat was not found. Please check the session and try again.",
+  "AUTOMATION_NOT_FOUND": "The requested Automation was not found.",
+  "AUTOMATION_MODEL_REQUIRED": "This Bot has no default Model. Choose a Model for this Automation.",
   "BOT_NOT_FOUND": "The requested Bot was not found.",
   "BOT_BUSY": "This Bot has an active or awaiting-approval session. Finish or stop it before deleting.",
   "CANNOT_DELETE_DEFAULT_BOT": "The built-in Bot cannot be deleted.",
@@ -45,5 +47,8 @@
   "WORKSPACE_NOT_TEXT": "That file is not UTF-8 text, so it cannot be previewed as text.",
   "WORKSPACE_NOT_REGULAR_FILE": "That path is not a regular file, so it has no content to read.",
   "WORKSPACE_NOT_DIRECTORY": "That path is not a directory, so it has no entries to list.",
-  "WORKSPACE_TOO_LARGE": "The content is larger than the size limit. Please use another way to view it."
+  "WORKSPACE_TOO_LARGE": "The content is larger than the size limit. Please use another way to view it.",
+  "MEMORY_FILE_NOT_FOUND": "The requested memory file was not found.",
+  "MEMORY_FILE_INVALID": "The memory file path or body is not valid.",
+  "MEMORY_CONSOLIDATION_BUSY": "Memory consolidation cannot start while this Bot has a running session or another pass is active."
 }

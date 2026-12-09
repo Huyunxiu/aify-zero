@@ -1,4 +1,6 @@
 export * from "./approval-notice";
+export * from "./automations-tools";
+export * from "./bots-tools";
 export * from "./compaction";
 export * from "./core-instructions";
 export * from "./file-tools";

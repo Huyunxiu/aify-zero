@@ -285,6 +285,69 @@ const seedProvider = async (input: {
 };
 
 /**
+ * Give the Default Bot one MCP server, through the public API.
+ *
+ * A case needs this to reach a Tool whose approval the host asks for: no
+ * built-in Tool asks under any policy, and only an MCP Tool can. The server
+ * declares its Tools with no annotation and does not auto-approve, so the host
+ * asks before it runs one.
+ *
+ * It goes through the same authenticated route the Bot settings page uses, so
+ * the case reads and writes only what a person can.
+ */
+export const addDefaultBotMcpServer = async (input: {
+  readonly apiUrl: string;
+  readonly token: string;
+  readonly server: {
+    readonly id: string;
+    readonly name: string;
+    readonly command: string;
+    readonly args: readonly string[];
+  };
+}): Promise<void> => {
+  const response = await fetch(`${input.apiUrl}/api/rpc/bot/update`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${input.token}`,
+      "content-type": "application/json",
+    },
+    // The oRPC RPC transport carries the input in `json` and the answer too.
+    body: JSON.stringify({
+      json: {
+        botId: "default",
+        mcp: {
+          globalMode: "selected",
+          globalServerIds: [],
+          servers: [
+            {
+              id: input.server.id,
+              name: input.server.name,
+              enabled: true,
+              autoApprove: false,
+              // Declared to the model, so the child calls it by its own name
+              // instead of routing through `call-tool`.
+              exposure: "direct",
+              transport: {
+                type: "stdio",
+                command: input.server.command,
+                args: [...input.server.args],
+                env: {},
+              },
+            },
+          ],
+        },
+      },
+    }),
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      `failed to add the MCP server: ${response.status} ${await response.text()}`
+    );
+  }
+};
+
+/**
  * 起一整套现场，等它真的能服务请求。
  *
  * `scenario` 换假供应商的剧本：主流程要工具，批处理用例要一段够长的流，

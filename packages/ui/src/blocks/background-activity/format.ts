@@ -5,7 +5,7 @@
  * These functions hold no state and read no theme. A component decides where
  * the number goes and which role its colour comes from.
  */
-import type { BackgroundTimerItem, JobStatus } from "@workspace/agent-client";
+import type { JobStatus } from "@workspace/agent-client";
 
 /** A clock reading: `0:42`, `12:05`, `1:02:09`. */
 export function formatClock(ms: number): string {
@@ -72,11 +72,13 @@ export const JOB_STATUS_LABEL_KEYS = {
   stopping: "backgroundActivity.jobStatus.stopping",
 } as const satisfies Record<JobStatus, string>;
 
-/** The word for one timer kind. */
-export const TIMER_KIND_LABEL_KEYS = {
-  "follow-up": "backgroundActivity.timerKind.followUp",
-  schedule: "backgroundActivity.timerKind.schedule",
-} as const satisfies Record<BackgroundTimerItem["kind"], string>;
+/**
+ * The word for a pending timer.
+ *
+ * Every pending timer is one follow-up: recurring work is an Automation, and it
+ * has its own row. So the label does not vary, and there is no second word.
+ */
+export const TIMER_KIND_LABEL_KEY = "backgroundActivity.timerKind.followUp";
 
 /**
  * The time a unit settled, in the reader's clock: `14:32`.

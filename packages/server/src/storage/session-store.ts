@@ -8,6 +8,7 @@ import type {
 } from "@workspace/agent/store";
 import type { Database, SessionInsertModel, SessionModel } from "@workspace/db";
 import {
+  automation_table,
   inbox_item_table,
   outbox_item_table,
   session_table,
@@ -23,6 +24,7 @@ import {
   isNotNull,
   isNull,
   lt,
+  lte,
   or,
 } from "drizzle-orm";
 
@@ -299,6 +301,60 @@ export class SessionStore implements Pick<
         )
       );
   }
+
+  /**
+   * The Session that blocks a Memory Consolidation pass, if one exists.
+   *
+   * A live run, a Side Session, or a Delegated Bot run all use the memory
+   * tools, so any of them keeps the pass out. The answer is one indexed row,
+   * not a list of every Session the Bot ever had.
+   */
+  async liveSessionIdOf(botId: string): Promise<string | null> {
+    const [session] = await this.#db
+      .select({ id: session_table.id })
+      .from(session_table)
+      .where(
+        and(
+          eq(session_table.botId, botId),
+          isNull(session_table.deletedAt),
+          or(
+            isNotNull(session_table.activeStreamId),
+            inArray(session_table.status, ["running", "wait_review"])
+          )
+        )
+      )
+      .limit(1);
+
+    return session?.id ?? null;
+  }
+
+  /**
+   * The main Sessions of one Bot with activity in `(after, cutoff]`.
+   *
+   * The watermark makes this a range read, so a pass never loads the Bot's
+   * whole history to find the few Sessions it may read.
+   */
+  async listSessionsForConsolidation(input: {
+    botId: string;
+    after: number | null;
+    cutoff: number;
+  }): Promise<SessionModel[]> {
+    const conditions = [
+      eq(session_table.botId, input.botId),
+      eq(session_table.kind, "main"),
+      isNull(session_table.deletedAt),
+      lte(session_table.updatedAt, new Date(input.cutoff)),
+    ];
+    if (input.after !== null) {
+      conditions.push(gt(session_table.updatedAt, new Date(input.after)));
+    }
+
+    return await this.#db
+      .select()
+      .from(session_table)
+      .where(and(...conditions))
+      .orderBy(asc(session_table.updatedAt));
+  }
   async getSessionById(sessionId: string): Promise<SessionModel | null> {
     const [session] = await this.#db
       .select()
@@ -380,6 +436,12 @@ export class SessionStore implements Pick<
       await tx
         .delete(timer_table)
         .where(inArray(timer_table.sessionId, sessionIds));
+      // A deleted run is no longer a merged target. The Automation keeps its
+      // configuration and names a new one on the next firing.
+      await tx
+        .update(automation_table)
+        .set({ mergedSessionId: null })
+        .where(inArray(automation_table.mergedSessionId, sessionIds));
 
       return { removed: true, sessionIds };
     });

@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vitest";
 
 import { FallbackToolStep } from "../../src/blocks/steps/fallback-tool";
+import { MemoryStep } from "../../src/blocks/steps/memory";
 import { NoteStep } from "../../src/blocks/steps/note";
 import { stepViews, viewFor } from "../../src/blocks/steps/registry";
 import type { StepPart } from "../../src/blocks/steps/types";
@@ -40,6 +41,24 @@ describe("the view a part is drawn with", () => {
     expect(viewFor(part({ type: "text", text: "hi" }))).toBe(NoteStep);
   });
 
+  test("should draw a Bot Memory call with its own view", () => {
+    expect(viewFor(part({ type: "tool-memory-read" }))).toBe(MemoryStep);
+  });
+
+  test("should name the memory operation and its file", () => {
+    const html = draw(
+      part({
+        type: "tool-memory-read",
+        state: "output-available",
+        input: { path: "topics/style.md" },
+        output: { code: "ok", output: "Tabs." },
+      })
+    );
+
+    expect(html).toContain("Read memory");
+    expect(html).toContain("topics/style.md");
+  });
+
   test("should draw a call the table cannot name", () => {
     // A transcript holds calls this package has never heard of: a host tool such
     // as `tool-linear__whoami`, and a tool another version had such as
@@ -50,6 +69,28 @@ describe("the view a part is drawn with", () => {
       "tool-server-filesystem__list_issues",
     ];
     const misdrawn = unnamed.filter(
+      (type) =>
+        viewFor(
+          part({
+            type,
+            state: "output-available",
+            input: {},
+            output: { code: "ok", output: "ok" },
+          })
+        ) !== FallbackToolStep
+    );
+
+    expect(misdrawn).toStrictEqual([]);
+  });
+
+  test("should draw each Bot management call as an ordinary tool call", () => {
+    const types = [
+      "tool-list-bots",
+      "tool-get-bot",
+      "tool-create-bot",
+      "tool-update-bot",
+    ];
+    const misdrawn = types.filter(
       (type) =>
         viewFor(
           part({

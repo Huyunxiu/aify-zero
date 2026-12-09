@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterAll, describe, expect, test } from "vitest";
+import { afterAll, describe, expect, test, vi } from "vitest";
 
 import { FileToolsExtension } from "../../src/extensions/builtin/file-tools.js";
 import type { ModelTargetResolver } from "../../src/kernel/model-gateway.js";
@@ -22,6 +22,11 @@ import { startProvider, useStartedProviders } from "../testing/helpers.js";
  * right. Nothing here asserts the colour; it is what a reader sees when they open it.
  */
 const FIXTURE = new URL("../fixtures/half-red-half-blue.png", import.meta.url);
+
+// This case makes two real HTTP round trips and runs a file tool between them.
+// Measured on the development machine it needs 2.5 to 5.5 seconds, so the
+// default budget measures the machine's speed, not the behaviour under test.
+vi.setConfig({ testTimeout: 20_000 });
 
 /** One wire message, as the chat protocol spells it. */
 type WireMessage = {

@@ -9,18 +9,24 @@ import type {
 import type { ModelEffort } from "@workspace/shared/constants";
 import type { ModelRef } from "@workspace/shared/model";
 import type { ChatStatus } from "ai";
-import { AlertTriangleIcon, ChevronDownIcon, PlusIcon } from "lucide-react";
+import {
+  AlertTriangleIcon,
+  ChevronDownIcon,
+  CornerRightDownIcon,
+  PlusIcon,
+  Rows3Icon,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "../components/button";
-import { ButtonGroup } from "../components/button-group";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../components/dropdown-menu";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import type { ComposerDraft } from "../lib/composer-draft";
 import type { ModelOption } from "../lib/models";
 import { sameModel } from "../lib/models";
@@ -30,6 +36,7 @@ import { ApprovalPolicySelect } from "./approval-policy-select";
 import { ActivityDock } from "./background-activity/activity-dock";
 import { BackgroundActivityProvider } from "./background-activity/context";
 import type { BackgroundActivityValue } from "./background-activity/context";
+import { SubagentApprovalBar } from "./background-activity/subagent-approval-bar";
 import type { ToolApprovalAnswer } from "./chain-of-turn";
 import {
   Composer,
@@ -41,6 +48,8 @@ import {
   ComposerStop,
   ComposerSubmit,
   ComposerTools,
+  useComposerRuntime,
+  useComposerState,
 } from "./composer";
 import type { AgentCommand, AgentSkill, ComposerQuestion } from "./composer";
 import { InboxDock } from "./inbox-dock";
@@ -72,8 +81,6 @@ export type SessionComposerProps = {
   acceptsImage?: boolean;
   /** The Approval Policy a new turn runs with. */
   approvalPolicy: ApprovalPolicy;
-  /** What Enter means while a turn runs. */
-  busyMode: SubmitMode;
   /** The Context Breakdown a caller already holds; absent reads it on open. */
   breakdown?: ContextBreakdown;
   /** The commands the editor offers after `@`. */
@@ -121,10 +128,13 @@ export type SessionComposerProps = {
     answer?: ToolApprovalAnswer
   ) => void;
   /** Sends the Draft. The Composer puts the Draft back when this rejects. */
-  onSubmit: (question: ComposerQuestion) => Promise<void> | void;
+  onSubmit: (
+    question: ComposerQuestion,
+    mode?: SubmitMode
+  ) => Promise<void> | void;
   /** Stops the reply and the work it started. */
   onStop: () => void;
-  /** Stops the reply and keeps the subagents running. */
+  /** Stops the reply and leaves the subagents running. */
   onStopReplyOnly: () => void;
   /** The items the server holds for the next run. */
   pendingMessages: InboxItem[];
@@ -172,6 +182,119 @@ function Column({ children }: { readonly children: ReactNode }) {
   );
 }
 
+type BusyFooterActionsProps = {
+  /** Picks what Enter means after a send. */
+  onModeChange: (mode: SubmitMode) => void;
+  /** Sends the Draft in the mode the reader picked. */
+  onSubmit: (
+    question: ComposerQuestion,
+    mode?: SubmitMode
+  ) => Promise<void> | void;
+  /** Stops the reply and the work it started. */
+  onStop: () => void;
+  /** Stops the reply and leaves the subagents running. */
+  onStopReplyOnly: () => void;
+};
+
+/**
+ * The footer actions of a running turn.
+ *
+ * A Draft with content offers the two ways to add to the turn: wait for it, or
+ * steer it. An empty Draft offers only Stop, because a send has nothing to
+ * carry. One read of the Draft decides both sets, so they never show together.
+ */
+function BusyFooterActions({
+  onModeChange,
+  onSubmit,
+  onStop,
+  onStopReplyOnly,
+}: BusyFooterActionsProps) {
+  const { t } = useTranslation();
+  const { canSubmit, draft } = useComposerRuntime();
+  const { isEmpty } = useComposerState(draft);
+
+  if (isEmpty) {
+    return (
+      <div className="flex shrink-0 items-center">
+        <ComposerStop className="rounded-r-none" onStop={onStop} />
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <ComposerButton
+                aria-label={t("composer.stop.options")}
+                className="-ml-px rounded-l-none border-l border-l-primary-foreground/20"
+                size="icon-sm"
+                variant="default"
+              />
+            }
+          >
+            <ChevronDownIcon aria-hidden="true" className="size-4" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onClick={onStop}>
+              {t("composer.stop.everything")}
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={onStopReplyOnly}>
+              {t("composer.stop.replyOnly")}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    );
+  }
+
+  const send = (mode: SubmitMode) => {
+    onModeChange(mode);
+    void draft.send((question) => onSubmit(question, mode));
+  };
+
+  return (
+    <div className="flex shrink-0 items-center gap-2">
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              aria-label={t("composer.mode.followup")}
+              className="text-muted-foreground"
+              disabled={!canSubmit}
+              onClick={() => send("followup")}
+              size="sm"
+              type="button"
+              variant="ghost"
+            />
+          }
+        >
+          <Rows3Icon aria-hidden="true" />
+          {t("composer.mode.followup")}
+        </TooltipTrigger>
+        <TooltipContent side="top">
+          {t("composer.mode.followup")}
+        </TooltipContent>
+      </Tooltip>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              aria-label={t("composer.mode.steering")}
+              disabled={!canSubmit}
+              onClick={() => send("steering")}
+              size="sm"
+              type="button"
+              variant="default"
+            />
+          }
+        >
+          <CornerRightDownIcon aria-hidden="true" />
+          {t("composer.mode.steering")}
+        </TooltipTrigger>
+        <TooltipContent side="top">
+          {t("composer.mode.steering")}
+        </TooltipContent>
+      </Tooltip>
+    </div>
+  );
+}
+
 /**
  * The bottom area of one session, from the queue down to the Composer.
  *
@@ -184,7 +307,6 @@ export function SessionComposer({
   activity,
   approvalPolicy,
   breakdown,
-  busyMode,
   commands,
   compactDisabled,
   draft,
@@ -227,13 +349,6 @@ export function SessionComposer({
   const { t } = useTranslation();
   const isGenerating = status === "submitted" || status === "streaming";
   const selectedModel = models.find((option) => sameModel(option.ref, model));
-  // Stopping is its own button, so this label only says what a send means while
-  // a turn runs.
-  const submitLabel = isGenerating
-    ? busyMode === "steering"
-      ? t("composer.send.steering")
-      : t("composer.send.followup")
-    : t("composer.send.default");
 
   return (
     <BackgroundActivityProvider value={activity}>
@@ -268,120 +383,93 @@ export function SessionComposer({
           onClear={onQueueClear}
           onSend={onQueueSend}
         />
+        <SubagentApprovalBar />
         <ActivityDock />
         {pendingQuestionnaire === undefined ? (
-          <Composer
-            canSubmit={model !== undefined}
-            draft={draft}
-            multiple
-            onSubmit={onSubmit}
-          >
-            <ComposerAttachments />
-            <ComposerEditor
-              commands={commands}
-              focusRequest={focusRequest}
-              skills={skills}
-            />
-            <ComposerFooter>
-              <ComposerTools className="flex-wrap gap-0">
-                <DropdownMenu>
-                  <DropdownMenuTrigger render={<ComposerButton />}>
-                    <PlusIcon className="size-4" />
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start" className="min-w-max">
-                    <ComposerAddAttachments
-                      disabled={!(acceptsImage ?? selectedModel?.acceptsImage)}
-                    />
-                  </DropdownMenuContent>
-                </DropdownMenu>
-                {showConfiguration ? (
-                  <>
-                    <ProjectSelect
-                      locked={projectLocked}
-                      onProjectChange={onProjectChange}
-                      projectId={projectId}
-                      projects={projects}
-                    />
-                    <ModelSelect
-                      models={models}
-                      model={model}
-                      modelEffort={modelEffort}
-                      onAddProvider={onAddProvider}
-                      onModelChange={onModelChange}
-                      onModelEffortChange={onModelEffortChange}
-                    />
-                    <ApprovalPolicySelect
-                      approvalPolicy={approvalPolicy}
-                      onApprovalPolicyChange={onApprovalPolicyChange}
-                    />
-                  </>
-                ) : null}
-              </ComposerTools>
-              <div className="flex items-center gap-2">
-                {isGenerating ? (
-                  <ButtonGroup>
-                    <Button
-                      onClick={() => onBusyModeChange("steering")}
-                      size="xs"
-                      type="button"
-                      variant={busyMode === "steering" ? "secondary" : "ghost"}
-                    >
-                      {t("composer.mode.steering")}
-                    </Button>
-                    <Button
-                      onClick={() => onBusyModeChange("followup")}
-                      size="xs"
-                      type="button"
-                      variant={busyMode === "followup" ? "secondary" : "ghost"}
-                    >
-                      {t("composer.mode.followup")}
-                    </Button>
-                  </ButtonGroup>
-                ) : null}
-                <ContextOccupancy
-                  breakdown={breakdown}
-                  compactDisabled={compactDisabled}
-                  maxTokens={maxTokens}
-                  metrics={metrics}
-                  onCompact={onCompact}
-                  revisionKey={revisionKey}
-                  sessionId={sessionId}
-                  turns={turns}
-                  unloadedTurnCount={unloadedTurnCount}
-                  usedTokens={usedTokens}
-                />
-                {isGenerating ? (
-                  <div className="flex items-center">
-                    <ComposerStop onStop={onStop} />
-                    <DropdownMenu>
-                      <DropdownMenuTrigger
-                        render={
-                          <Button
-                            aria-label={t("composer.stop.options")}
-                            className="-ml-px rounded-l-none"
-                            size="icon-sm"
-                            type="button"
-                            variant="outline"
-                          />
+          <>
+            <Composer
+              canSubmit={model !== undefined}
+              draft={draft}
+              multiple
+              onSubmit={onSubmit}
+            >
+              <ComposerAttachments />
+              <ComposerEditor
+                commands={commands}
+                focusRequest={focusRequest}
+                skills={skills}
+              />
+              <ComposerFooter className="flex-wrap">
+                <ComposerTools className="flex-wrap gap-0">
+                  <DropdownMenu>
+                    <DropdownMenuTrigger render={<ComposerButton />}>
+                      <PlusIcon className="size-4" />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start" className="min-w-max">
+                      <ComposerAddAttachments
+                        disabled={
+                          !(acceptsImage ?? selectedModel?.acceptsImage)
                         }
-                      >
-                        <ChevronDownIcon className="size-4" />
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem onClick={onStop}>
-                          {t("composer.stop.everything")}
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onClick={onStopReplyOnly}>
-                          {t("composer.stop.replyOnly")}
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </div>
-                ) : null}
-                <ComposerSubmit label={submitLabel} status={status} />
+                      />
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                  {showConfiguration ? (
+                    <>
+                      <ModelSelect
+                        models={models}
+                        model={model}
+                        modelEffort={modelEffort}
+                        onAddProvider={onAddProvider}
+                        onModelChange={onModelChange}
+                        onModelEffortChange={onModelEffortChange}
+                      />
+                      <ApprovalPolicySelect
+                        approvalPolicy={approvalPolicy}
+                        onApprovalPolicyChange={onApprovalPolicyChange}
+                      />
+                    </>
+                  ) : null}
+                </ComposerTools>
+                <div className="ml-auto flex shrink-0 items-center gap-2">
+                  <ContextOccupancy
+                    breakdown={breakdown}
+                    compactDisabled={compactDisabled}
+                    maxTokens={maxTokens}
+                    metrics={metrics}
+                    onCompact={onCompact}
+                    revisionKey={revisionKey}
+                    sessionId={sessionId}
+                    turns={turns}
+                    unloadedTurnCount={unloadedTurnCount}
+                    usedTokens={usedTokens}
+                  />
+                  {isGenerating ? (
+                    <BusyFooterActions
+                      onModeChange={onBusyModeChange}
+                      onSubmit={onSubmit}
+                      onStop={onStop}
+                      onStopReplyOnly={onStopReplyOnly}
+                    />
+                  ) : (
+                    <ComposerSubmit
+                      label={t("composer.send.default")}
+                      status={status}
+                    />
+                  )}
+                </div>
+              </ComposerFooter>
+            </Composer>
+            {showConfiguration ? (
+              <div className="flex">
+                <ProjectSelect
+                  locked={projectLocked}
+                  onProjectChange={onProjectChange}
+                  projectId={projectId}
+                  projects={projects}
+                />
               </div>
-            </ComposerFooter>
-          </Composer>
+            ) : null}
+          </>
         ) : (
           <QuestionnaireComposer
             onRespond={onRespond}

@@ -62,7 +62,6 @@ async function seed(sessionId: string): Promise<void> {
     toolCallId: `${sessionId}-call`,
     note: "later",
     dueAt: NOW + 60_000,
-    recurrence: null,
     payload,
   });
 

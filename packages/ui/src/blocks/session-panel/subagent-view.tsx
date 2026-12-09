@@ -1,11 +1,15 @@
 /**
  * The subagent view of the panel.
  *
- * It draws the record of the session that one `task` call made: read-only, no
- * Composer, and no panel of its own. A subagent runs in its parent's
+ * It draws the record of the session that one `task` call made: no Composer, no
+ * fork action, and no panel of its own. A subagent runs in its parent's
  * sandbox, so a second files, changes, or terminal panel would draw the same
  * workspace twice. It reads its own stream, so it keeps growing while the parent
  * session is still at work.
+ *
+ * A held Tool call is answered here as well as in the parent session's approval
+ * bar: the two surfaces read one background activity value, so an answer given
+ * in one place locks the other at once.
  */
 import type { BotSummary, SubagentDelegateBot } from "@workspace/agent-client";
 import * as React from "react";
@@ -14,6 +18,7 @@ import { useTranslation } from "react-i18next";
 import { toastManager } from "../../components/toast";
 import { useAgentSession } from "../../hooks/use-agent-session";
 import { orpcReadOnlySessionTransport } from "../../lib/session-orpc-transport";
+import { useOptionalBackgroundActivity } from "../background-activity/context";
 import { Transcript } from "../transcript/transcript";
 import type { TranscriptEmpty } from "../transcript/transcript";
 
@@ -44,13 +49,16 @@ export function SubagentView({
   sessionId,
 }: SubagentViewProps) {
   const { t } = useTranslation();
+  const activity = useOptionalBackgroundActivity();
   const {
+    applyToolApprovalAnswer,
     error: sessionError,
     hasMoreTurns,
     hydrated,
     loadOlderTurns,
     loadTurnSteps,
     loadingOlderTurns,
+    reloadTranscript,
     subagentStatuses,
     turnSteps,
     turnSummaries,
@@ -70,6 +78,54 @@ export function SubagentView({
     });
   }, [loadOlderTurns, t]);
 
+  const controls = activity?.controls;
+
+  // The parent session holds the list of open decisions. A decision given in the
+  // parent's approval bar leaves that list, and a step that closes changes it
+  // too: either way this record is read again, so both surfaces show one answer.
+  const openApprovals = (
+    activity?.activities?.subagents.find(
+      (subagent) => subagent.sessionId === sessionId
+    )?.pendingApprovals ?? []
+  )
+    .map((approval) => approval.approvalId)
+    .join(",");
+  const seenApprovals = React.useRef(openApprovals);
+
+  React.useEffect(() => {
+    if (seenApprovals.current === openApprovals) {
+      return;
+    }
+
+    seenApprovals.current = openApprovals;
+    void reloadTranscript();
+  }, [openApprovals, reloadTranscript]);
+
+  const handleRespondToolApproval = React.useCallback(
+    (approvalId: string, approved: boolean) => {
+      if (controls === undefined) {
+        return;
+      }
+
+      // The answer goes through the parent session, which owns the child and
+      // writes the decision to its Transcript. This view then folds the same
+      // answer into its loaded turns, so a partly answered Step shows the rest
+      // of its questions without waiting for a new Run stream.
+      void controls
+        .respondSubagentApproval({
+          approvalId,
+          approved,
+          subagentSessionId: sessionId,
+        })
+        .then((accepted) => {
+          if (accepted) {
+            applyToolApprovalAnswer({ approvalId, approved });
+          }
+        });
+    },
+    [applyToolApprovalAnswer, controls, sessionId]
+  );
+
   if (!hydrated) {
     return null;
   }
@@ -83,6 +139,9 @@ export function SubagentView({
       loadingOlderTurns={loadingOlderTurns}
       onLoadOlderTurns={handleLoadOlderTurns}
       onLoadTurnSteps={loadTurnSteps}
+      onRespondToolApproval={
+        controls === undefined ? undefined : handleRespondToolApproval
+      }
       subagentStatuses={subagentStatuses}
       turnSteps={turnSteps}
       turnSummaries={turnSummaries}

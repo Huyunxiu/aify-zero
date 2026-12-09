@@ -49,9 +49,7 @@ const timer = (
   createdAt: 400,
   dueAt: 5000,
   id: "timer-1",
-  kind: "follow-up",
   note: "Check the build",
-  recurrence: null,
   ...overrides,
 });
 

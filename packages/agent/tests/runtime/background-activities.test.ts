@@ -300,7 +300,6 @@ class InMemoryTimerStore implements TimerStore {
       toolCallId: input.toolCallId,
       note: input.note,
       dueAt: input.dueAt,
-      recurrence: input.recurrence,
       payload: input.payload,
       createdAt: 100 + this.#seq,
     };
@@ -330,7 +329,7 @@ class InMemoryTimerStore implements TimerStore {
   }
 
   timerCounts() {
-    return Promise.resolve({ pending: this.rows.size, pendingSchedules: 0 });
+    return Promise.resolve({ pending: this.rows.size });
   }
 }
 
@@ -440,7 +439,6 @@ describe("AgentRunner background activities", () => {
       toolCallId: "tc-later",
       note: "later",
       dueAt: 5000,
-      recurrence: { type: "interval", everySeconds: 300 },
       payload: { model },
     });
     await timers.insertTimer({
@@ -448,7 +446,6 @@ describe("AgentRunner background activities", () => {
       toolCallId: "tc-soon",
       note: "soon",
       dueAt: 2000,
-      recurrence: null,
       payload: { model },
     });
 
@@ -502,11 +499,9 @@ describe("AgentRunner background activities", () => {
         jobRunning,
         jobDone,
       ]);
-      expect(
-        s1Activities.timers.map((item) => ({ id: item.id, kind: item.kind }))
-      ).toStrictEqual([
-        { id: "timer-2", kind: "follow-up" },
-        { id: "timer-1", kind: "schedule" },
+      expect(s1Activities.timers.map((item) => item.id)).toStrictEqual([
+        "timer-2",
+        "timer-1",
       ]);
 
       const forkActivities = await runner.listBackgroundActivities("s1-fork");
@@ -1016,18 +1011,10 @@ describe("AgentRunner background activities", () => {
         toolCallId: "tc-1",
         note: "wake me",
         dueAt: 1000,
-        recurrence: null,
         payload: { model },
       });
 
-      runner.notifyTimersFired([
-        {
-          ...created,
-          firedAt: 1000,
-          nextDueAt: 2000,
-          recurrence: { type: "interval", everySeconds: 300 },
-        },
-      ]);
+      runner.notifyTimersFired([{ ...created, firedAt: 1000 }]);
 
       const canceled = await runner.cancelTimer("s1", created.id);
       expect(canceled).toStrictEqual({ canceled: true });
@@ -1042,7 +1029,8 @@ describe("AgentRunner background activities", () => {
           .map((event) =>
             event.type === "activity" ? event.activity.action : undefined
           );
-        expect(timerActions).toStrictEqual(["upsert", "upsert", "removed"]);
+        // The follow-up fires once, and cancelling it reports a removal again.
+        expect(timerActions).toStrictEqual(["upsert", "removed", "removed"]);
       });
     } finally {
       await collector.stop();
@@ -1067,11 +1055,10 @@ describe("AgentRunner background activities", () => {
         toolCallId: "tc-once",
         note: "follow up",
         dueAt: 1000,
-        recurrence: null,
         payload: { model },
       });
 
-      const fired: FiredTimer = { ...created, firedAt: 1000, nextDueAt: null };
+      const fired: FiredTimer = { ...created, firedAt: 1000 };
       runner.notifyTimersFired([fired]);
 
       await vi.waitFor(() =>

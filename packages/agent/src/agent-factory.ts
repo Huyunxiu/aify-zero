@@ -1,7 +1,7 @@
 import type { ApprovalPolicy, BotToolGroups } from "@workspace/agent-client";
 import {
+  CUSTOM_BOT_TOOL_GROUPS,
   DEFAULT_APPROVAL_POLICY,
-  DEFAULT_BOT_TOOL_GROUPS,
 } from "@workspace/agent-client";
 import type { Sandbox } from "@workspace/sandbox";
 import type { ModelEffort } from "@workspace/shared/constants";
@@ -18,6 +18,8 @@ import type { CompactionPolicyOverrides } from "./compaction/types";
 import { joinBlocks } from "./extensions/block";
 import {
   ApprovalPolicyExtension,
+  AutomationsToolsExtension,
+  BotsToolsExtension,
   CompactionExtension,
   CoreInstructionsExtension,
   FileToolsExtension,
@@ -31,7 +33,11 @@ import {
   WebToolsExtension,
 } from "./extensions/builtin";
 import { MAIN_INSTRUCTIONS } from "./extensions/builtin/core-instructions";
-import type { Subagents } from "./extensions/capabilities";
+import type {
+  AutomationToolsPort,
+  BotToolsPort,
+  Subagents,
+} from "./extensions/capabilities";
 import { EnvironmentExtension } from "./extensions/environment";
 import type { TaskTracker } from "./extensions/lifecycle";
 import type { Extension } from "./extensions/types";
@@ -40,10 +46,7 @@ import type { SteeringSignal } from "./inbox/steering";
 import type { JobRegistry } from "./jobs/registry";
 import type { ModelTargetResolver } from "./kernel/model-gateway";
 import type { AgentStore } from "./storage";
-import {
-  refuseAskingApproval,
-  renderSubagentInstructions,
-} from "./subagent/create";
+import { renderSubagentInstructions } from "./subagent/create";
 import { SUBAGENT_PREAMBLE_TEXT } from "./subagent/definitions";
 import type { DelegatableBot } from "./subagent/delegation";
 import { bindSessionTimers } from "./timers/session-timers";
@@ -52,7 +55,6 @@ import type { ToolApprovalPattern } from "./tool-approval";
 import { evaluateToolApproval } from "./tool-approval";
 import { catalogEntries } from "./tool-catalog/catalog";
 import type { JobToolOptions } from "./tools/jobs";
-import { timeZoneOrHost } from "./utils/time-zone";
 
 /**
  * Composes the host's rules with the session's policy.
@@ -92,9 +94,14 @@ export interface SessionModel {
  * A `turn` assembly is the full agent: tools, MCP, skills, context, and the
  * title task. A `compaction` assembly runs one manual compaction, which needs
  * the compaction extension and nothing else: mounting MCP would cold-start
- * servers that the summary never calls.
+ * servers that the summary never calls. A `memory-consolidation` assembly is an
+ * offline pass: it mounts only the Bot Memory extension, so it can change memory
+ * and read transcripts and cannot run a command or touch a workspace file.
  */
-export type SessionAssemblyPurpose = "turn" | "compaction";
+export type SessionAssemblyPurpose =
+  | "turn"
+  | "compaction"
+  | "memory-consolidation";
 
 /**
  * Host-owned environment facts for assembling one session agent.
@@ -163,6 +170,15 @@ export interface SessionHostConfig {
    * check all read one list.
    */
   delegatableBots?: readonly DelegatableBot[];
+  /**
+   * The Bot management port, when this session may manage Bots.
+   *
+   * The host supplies it, so this package never reads the Bot store or decides
+   * which fields are secret. Absent means the four Bot tools do not register.
+   */
+  bots?: BotToolsPort;
+  /** The Automation management surface of the owning Bot; omitted means no Automation tools. */
+  automations?: AutomationToolsPort;
   /** Host extensions registered after the built-in extensions. */
   extensions?: readonly Extension[];
 }
@@ -236,7 +252,7 @@ export async function createSessionAgent(
   const role = options.role ?? "main";
   const isSubagent = role === "subagent";
   const toolGroups: BotToolGroups = {
-    ...DEFAULT_BOT_TOOL_GROUPS,
+    ...CUSTOM_BOT_TOOL_GROUPS,
     ...options.enabledToolGroups,
   };
   if (isSubagent) {
@@ -244,6 +260,12 @@ export async function createSessionAgent(
     // wake a timer: a timer here would fire into a session nothing may start.
     toolGroups.subagent = false;
     toolGroups.timers = false;
+    // Bot management is the Operator's authority over other Bots. A child run
+    // works on one brief, so it never changes the Bots themselves.
+    toolGroups.bots = false;
+    // An Automation is recurring work of a Bot. A child run works on one brief,
+    // and it has no queue that could wake it later.
+    toolGroups.automations = false;
   }
   const jobsEnabled = toolGroups.jobs && toolGroups.shell;
   const { subagentFactory } = options;
@@ -267,7 +289,6 @@ export async function createSessionAgent(
       ? undefined
       : bindSessionTimers(options.timers, {
           sessionId: options.sessionId,
-          timeZone: timeZoneOrHost(options.timeZone),
           payload: {
             model: options.model.ref,
             ...(options.model.effort === undefined
@@ -296,6 +317,10 @@ export async function createSessionAgent(
     modelContextWindows: options.modelContextWindows,
     jobs: jobsEnabled ? options.jobs : undefined,
     timers,
+    automations:
+      toolGroups.automations && options.automations !== undefined
+        ? options.automations
+        : undefined,
     steering: options.steering,
     sandbox: options.sandbox,
   });
@@ -329,16 +354,17 @@ export async function createSessionAgent(
       policy: approvalPolicy,
       resolveClass: options.resolveApprovalClass ?? defaultResolveApprovalClass,
     });
-    // Nobody answers for a background child: an `ask` becomes a refusal that the
-    // child reports, instead of a question that parks the run for ever.
-    agent.registerToolApprovalPattern(
-      isSubagent ? refuseAskingApproval(approvalPattern) : approvalPattern
-    );
+    // A Subagent keeps the whole function: a call that needs approval parks the
+    // child in `wait_review` until a person answers it from the parent session.
+    agent.registerToolApprovalPattern(approvalPattern);
 
     if (purpose === "compaction") {
       await agent.registerExtension(
         new CompactionExtension({ id: "compaction" })
       );
+    } else if (purpose === "memory-consolidation") {
+      // The host supplies the Bot Memory extension, and nothing else joins it:
+      // an offline pass has no shell, workspace, web, MCP, timer, or subagent.
     } else {
       await agent.registerExtension(
         new EnvironmentExtension({ id: "environment" })
@@ -391,6 +417,16 @@ export async function createSessionAgent(
           })
         );
       }
+      if (toolGroups.bots && options.bots !== undefined) {
+        await agent.registerExtension(
+          new BotsToolsExtension({ id: "bots-tools", bots: options.bots })
+        );
+      }
+      if (toolGroups.automations && options.automations !== undefined) {
+        await agent.registerExtension(
+          new AutomationsToolsExtension({ id: "automations-tools" })
+        );
+      }
       // Host extensions (MCP and others) register after this call, so
       // `entries` must read the live tool set, not a snapshot taken here.
       await agent.registerExtension(
@@ -426,8 +462,14 @@ export async function createSessionAgent(
     );
     agent.context.instructionsSections = [];
   } else {
+    // An offline pass reads its own task prompt, not the rules of a turn: it
+    // has none of the tools those rules speak about.
     agent.instructions =
-      options.instructions ?? options.botInstructions ?? MAIN_INSTRUCTIONS;
+      purpose === "memory-consolidation"
+        ? (options.instructions ?? "")
+        : (options.instructions ??
+          options.botInstructions ??
+          MAIN_INSTRUCTIONS);
   }
 
   return agent;

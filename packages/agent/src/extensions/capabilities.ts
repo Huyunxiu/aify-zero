@@ -2,10 +2,22 @@ import type {
   AgentStreamEvent,
   AgentTurn,
   ApprovalPolicy,
+  AutomationOutputMode,
+  CreateBotToolInput,
+  CreateBotToolMetadata,
+  GetBotToolMetadata,
+  ListBotsToolMetadata,
   SubagentDelegateBot,
+  UpdateBotToolInput,
+  UpdateBotToolMetadata,
 } from "@workspace/agent-client";
 import type { Sandbox } from "@workspace/sandbox";
+import type { ModelRef } from "@workspace/shared/model";
 
+import type {
+  RecurrenceDraft,
+  RecurrenceRule,
+} from "../automations/recurrence";
 import type { HooksManager } from "../hooks-manager";
 import type { NoticeWriter } from "../inbox/notice-writer";
 import type { SteeringSignal } from "../inbox/steering";
@@ -35,6 +47,14 @@ export interface ToolEnvironment {
   readonly botId?: string;
   /** Persistent workspace directory of the owning Bot. */
   readonly botWorkspaceDir?: string;
+  /**
+   * The Model of this run, and its effort.
+   *
+   * A tool that writes a deferred task needs a model to start it later, and the
+   * session's own choice is the best default the run has.
+   */
+  readonly model?: ModelRef;
+  readonly modelEffort?: string;
   /** 后台任务注册表；省略时后台执行和任务控制工具都不可用。 */
   readonly jobs?: JobRegistry;
   /**
@@ -51,6 +71,13 @@ export interface ToolEnvironment {
    * them. A tool that produces content of another kind must refuse and say so.
    */
   readonly inputKinds?: readonly string[];
+  /**
+   * The Automation management surface; omitted means the tools do not register.
+   *
+   * The host owns the Automation store, the Bot boundary, and the recurrence
+   * arithmetic. The port is where the two meet.
+   */
+  readonly automations?: AutomationToolsPort;
   /** 工具读写文件和运行命令的环境。 */
   readonly sandbox: Sandbox;
 }
@@ -170,6 +197,106 @@ export interface Subagents {
     dedupeKey: string;
   }): Promise<SubagentHandoff>;
   stop(request: { name: string }): Promise<SubagentStopped>;
+}
+
+/**
+ * The Bot management surface the host gives one session.
+ *
+ * This package owns the tools and their shape; the host owns the Bot store, the
+ * secret rules, and the reference checks. The port is how the two meet: it is
+ * the one place that decides what a Bot call may change.
+ */
+export interface BotToolsPort {
+  list(request: { includeOptions: boolean }): Promise<ListBotsToolMetadata>;
+  get(request: { botId: string }): Promise<GetBotToolMetadata>;
+  create(
+    request: CreateBotToolInput,
+    context: BotToolsCallContext
+  ): Promise<CreateBotToolMetadata>;
+  update(
+    request: UpdateBotToolInput,
+    context: BotToolsCallContext
+  ): Promise<UpdateBotToolMetadata>;
+}
+
+/** What the host knows about the call that a Bot rule depends on. */
+export interface BotToolsCallContext {
+  /** The Approval Policy of the session in force when the tool runs. */
+  readonly approvalPolicy: ApprovalPolicy;
+}
+
+/** One Automation as the management tools report it. */
+export type AutomationToolSummary = {
+  readonly id: string;
+  readonly name: string;
+  readonly prompt: string;
+  readonly projectId: string | null;
+  readonly outputMode: AutomationOutputMode;
+  readonly recurrence: RecurrenceRule;
+  readonly enabled: boolean;
+  /** The next scheduled firing. */
+  readonly dueAt: number;
+};
+
+/** The fields `automation-create` may set. */
+export type AutomationCreateRequest = {
+  readonly prompt: string;
+  readonly name?: string;
+  readonly projectId?: string;
+  readonly model?: { readonly providerId: string; readonly modelId: string };
+  readonly modelEffort?: string;
+  readonly approvalPolicy?: ApprovalPolicy;
+  readonly outputMode?: AutomationOutputMode;
+  readonly recurrence: RecurrenceDraft;
+};
+
+/**
+ * The fields `automation-update` may change.
+ *
+ * An absent field is unchanged; a `null` clears a nullable one. Every field is
+ * writable, because an Automation that cannot be adjusted forces a recreate.
+ */
+export type AutomationUpdateRequest = {
+  readonly automationId: string;
+  readonly prompt?: string;
+  readonly name?: string | null;
+  readonly projectId?: string | null;
+  readonly model?: {
+    readonly providerId: string;
+    readonly modelId: string;
+  } | null;
+  readonly modelEffort?: string | null;
+  readonly approvalPolicy?: ApprovalPolicy;
+  readonly outputMode?: AutomationOutputMode;
+  readonly recurrence?: RecurrenceDraft;
+  readonly enabled?: boolean;
+};
+
+/** What the host knows about the call that scopes an Automation tool. */
+export type AutomationToolsCallContext = {
+  /** The session the tool runs in; recorded as provenance on a create. */
+  readonly sessionId: string;
+  /** The Bot that owns the call; every tool is scoped to it. */
+  readonly botId: string;
+};
+
+/**
+ * The Automation management surface of the host.
+ *
+ * The tools are Bot-scoped, not session-scoped: `sourceSessionId` is provenance,
+ * and deleting that chat must not delete the Automation.
+ */
+export interface AutomationToolsPort {
+  list(request: { botId: string }): Promise<AutomationToolSummary[]>;
+  create(
+    request: AutomationCreateRequest,
+    context: AutomationToolsCallContext
+  ): Promise<AutomationToolSummary>;
+  update(
+    request: AutomationUpdateRequest,
+    context: AutomationToolsCallContext
+  ): Promise<AutomationToolSummary>;
+  delete(request: { botId: string; automationId: string }): Promise<boolean>;
 }
 
 /**

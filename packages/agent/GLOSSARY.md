@@ -15,8 +15,10 @@ _Avoid_: 助手、智能体、机器人、bot
 **Subagent (子代理)**:
 An Assistant that one session starts to carry one brief. It has its own session and transcript,
 its own tools, and the approval policy the delegating session held when it started. It cannot
-start another subagent, and it cannot ask the user anything. It reports to the Assistant that
-started it, and that Assistant can message it again after it reports. A Subagent is either a
+start another subagent, and it opens no questionnaire: a free-form question has no reader. A
+Tool call that needs a decision parks it in `wait_review`, and a person answers that call from
+the parent session. It reports to the Assistant that started it, and that Assistant can message
+it again after it reports. A Subagent is either a
 built-in type (`general`, `explore`, `plan`) or a Delegated Bot; a built-in one that a custom Bot
 starts also reads that Bot's instructions.
 _Avoid_: 子 agent、子代理进程、worker、后台代理
@@ -26,7 +28,7 @@ A Subagent that runs a custom Bot instead of a built-in type: the target Bot's i
 and effort, skills, MCP servers, tool groups, environment variables, and Bot Workspace. It keeps
 the parent session's Bot as its owning Bot, and a separate column names the target Bot. Its
 Approval Policy and sandbox adapter are never weaker than the parent's. It cannot delegate again,
-ask the user, name its own session, or register a timer.
+ask the user, name its own session, register a timer, or manage Bots.
 _Avoid_: 子 Bot、机器人子代理、远程代理
 
 **Delegatable Bot (可委派 Bot)**:
@@ -46,6 +48,21 @@ parent session, tracks live run ages, silences children stopped with their paren
 crashed child runs at startup.
 _Avoid_: 子代理工厂、监管服务、全局锁
 
+**Transcript Recall (历史检索)**:
+The search and the bounded read over one Bot's settled main-session Turns. The Assistant uses it
+to recover a detail that a Memory Note does not hold. It is scoped to the Bot, it excludes the
+session that asks, Subagent Sessions, and soft-deleted Sessions, and it reads a derived SQLite
+FTS5 index, never the authority.
+_Avoid_: 会话搜索、历史记录、全文检索
+
+**Memory Tool (记忆工具)**:
+A host-side tool that reads or writes Bot Memory: `memory-list`, `memory-read`, `memory-write`,
+`memory-edit`, `memory-delete`, `search-transcripts`, and `read-transcript`. The write tools
+exist only in a main session and a Memory Consolidation pass; a built-in Subagent and a Delegated
+Bot read only. These tools are not in the `mutate` Approval Class, so a `readonly` session can
+still use them.
+_Avoid_: 文件工具、记忆 API
+
 **Turn (回合)**:
 One message unit in the order of a session. A user turn holds one input (a user message, a
 steering message, a completion notice, or a timer firing). An assistant turn holds the model
@@ -62,9 +79,9 @@ model-side history, not the transcript.
 _Avoid_: 转录、对话记录、历史
 
 **Session Event Log (会话事件日志)**:
-The append-only record of one session: one row per fact, numbered by `seq`. It is the only
-truth of the session; a turn row is a read model over it, and a step exists only inside it.
-The word names the record, not the live stream: the stream is a screen.
+The append-only record of one session: one entry per fact, numbered by `seq`. It is the
+only truth of the session; a turn row is a read model over it, and a step exists only
+inside it. The word names the record, not the live stream: the stream is a screen.
 _Avoid_: 流水、日志文件、ledger、event stream
 
 **Session Event (会话事件)**:
@@ -72,6 +89,23 @@ One fact in the Session Event Log. `turn.begin`, `turn.settle`, and `step.settle
 turn; `run.start`, `run.end`, `recovery`, and `action` are facts a timeline reads. A type
 this build does not know is skipped, not an error.
 _Avoid_: 消息、日志行、record
+
+**Hot Log (热日志)**:
+The Session Event Log of one session as the plain `events.jsonl` file. A write appends one
+line to it, and a read takes a byte range from it.
+_Avoid_: 活动文件、open log
+
+**Cold Log (冷日志)**:
+The Session Event Log of one idle session as the zstd-compressed `events.jsonl.zst` file.
+A read decompresses it in memory and leaves the file compressed; a write seals it back to
+a Hot Log first.
+_Avoid_: 归档、压缩日志
+
+**Seal (封存)**:
+The atomic change of one session's log between its Hot Log and its Cold Log: write a
+temporary file, sync it, rename it, then delete the old file. A crash in the middle leaves
+both files, and the Hot Log wins.
+_Avoid_: 压缩、archive
 
 **Step Request (步骤请求)**:
 The input facts of one model call: the model, its provider, the effort, the Approval Policy
@@ -198,25 +232,40 @@ does not get the background activities of its source session.
 _Avoid_: 任务、Tasks、后台任务合集
 
 **Timer (定时器)**:
-An object on a session that has a next fire time. At that time, it writes one inbox item,
-and the session can wake for that item. A timer does not run the model itself, and it does
-not belong to one run. Two kinds: Follow-up and Schedule.
+An object on a session that has one fire time. At that time, it writes one inbox item, and
+the session can wake for that item. A timer does not run the model itself, does not belong
+to one run, and fires one time. It is not a recurring task; that is an Automation.
 _Avoid_: 提醒、闹钟、定时任务、cron
 
 **Follow-up (跟进)**:
-A timer that fires one time. After it fires, it no longer exists. The run at that time uses
-the model that was set when the follow-up was made.
+The one thing a timer does: it wakes the session one time. After it fires, the timer no
+longer exists. The run at that time uses the model that was set when the timer was made.
 _Avoid_: 提醒、一次性任务、超时
 
-**Schedule (日程)**:
-A timer that repeats on a cycle. After it fires, it moves the due time to the next one,
-until someone cancels it. It holds one recurrence rule. A calendar rule also holds a time
-zone, fixed when the schedule is written.
-_Avoid_: 定时任务、周期任务、循环任务、cron
+**Automation (自动化)**:
+A recurring task of one Bot. It holds a prompt, a rule, a Bot, an optional Project, the run
+settings, an output mode, and an enabled flag. It is not a Session and it is not a Timer:
+it outlives the chat that made it, and every firing runs in an Automation Session. The
+Operator creates one on the Automations page, or a chat creates one with the
+`automation-*` tools.
+_Avoid_: 日程、Schedule、周期定时器、cron、定时任务
+
+**Output Mode (输出方式)**:
+How an Automation gives its runs a session. `merged` reuses one session, so the runs share
+context. `isolated` starts a new session per firing, so no run reads another. Changing the
+mode never deletes a run.
+_Avoid_: 会话策略、复用模式
+
+**Automation Session (自动化会话)**:
+The session of one Automation firing, with `kind = "automation"`. It holds a full
+transcript and reads Bot Memory. It never appears in a Bot or Project session list, and it
+is outside Memory Consolidation and Transcript Recall.
+_Avoid_: 定时任务会话、后台会话
 
 **Recurrence Rule (周期规则)**:
-The rhythm of a schedule: every day, some days of the week, or a fixed interval. The first
-two count local wall-clock time. The third counts absolute milliseconds.
+The rhythm of an Automation: every day, some days of the week, or a fixed interval. The
+first two count local wall-clock time. The third counts absolute milliseconds. A calendar
+rule holds the time zone it was written with.
 _Avoid_: cron 表达式、RRULE、重复规则
 
 **Steering (插话)**:
