@@ -1293,9 +1293,25 @@ describe.each(BACKENDS)("the turn write path (%s)", (backend) => {
     const [entry] = await store.listTurnSummaries(session);
     expect(entry?.summary).toStrictEqual(summarizeTurn(turnContent));
   });
+});
+
+describe("the session event table index", () => {
+  let indexDir: string;
+  let indexDb: Database;
+
+  beforeAll(async () => {
+    indexDir = mkdtempSync(path.join(tmpdir(), "aify-event-index-"));
+    indexDb = createDb({ url: `file:${path.join(indexDir, "index.db")}` });
+    await migrateDb(indexDb);
+  });
+
+  afterAll(() => {
+    closeDb(indexDb);
+    rmSync(indexDir, { recursive: true, force: true });
+  });
 
   test("targets idx_event_page for per-turn stepSeq lookups", async () => {
-    const plan = await db.all<{ detail: string }>(sql`
+    const plan = await indexDb.all<{ detail: string }>(sql`
       EXPLAIN QUERY PLAN
       SELECT * FROM session_event
       WHERE session_id = 's-eqp'

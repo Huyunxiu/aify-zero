@@ -19,6 +19,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { zstdCompressSync } from "node:zlib";
 
 import type { AgentToolSet } from "@workspace/agent";
 import type { AgentTurn } from "@workspace/agent-client";
@@ -865,6 +866,67 @@ describe("the JSONL session event log", () => {
       await expect(
         runtime.store.listSessionEvents({ sessionId })
       ).rejects.toThrow(/corrupt/u);
+    });
+  });
+
+  test("throws when a cold log is not zstd", async () => {
+    await withHarness(
+      "aify-event-cold-garbage-",
+      async ({ dataDir, runtime }) => {
+        const sessionId = "session-cold-garbage";
+        mkdirSync(path.join(dataDir, "sessions", sessionId), {
+          recursive: true,
+        });
+        writeFileSync(coldPathOf(dataDir, sessionId), Buffer.from("not zstd"));
+
+        await expect(
+          runtime.store.listSessionEvents({ sessionId })
+        ).rejects.toThrow(/corrupt/u);
+      }
+    );
+  });
+
+  test("throws when a cold log ends with a partial line", async () => {
+    await withHarness(
+      "aify-event-cold-partial-",
+      async ({ dataDir, runtime }) => {
+        const sessionId = "session-cold-partial";
+        const bytes = Buffer.from(
+          '{"seq":1,"type":"action","v":1,"at":1,"payload":{}}\n{"seq":2,"type":"act'
+        );
+        mkdirSync(path.join(dataDir, "sessions", sessionId), {
+          recursive: true,
+        });
+        writeFileSync(coldPathOf(dataDir, sessionId), zstdCompressSync(bytes));
+
+        await expect(
+          runtime.store.listSessionEvents({ sessionId })
+        ).rejects.toThrow(/partial line/u);
+      }
+    );
+  });
+
+  test("removes a cold temporary file that a crashed seal left", async () => {
+    await withHarness("aify-event-cold-tmp-", async ({ dataDir, runtime }) => {
+      const sessionId = "session-cold-tmp";
+      const dir = path.join(dataDir, "sessions", sessionId);
+      const line = JSON.stringify({
+        seq: 1,
+        type: "action",
+        v: 1,
+        at: 1,
+        payload: { kind: "kept" },
+      });
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(hotPathOf(dataDir, sessionId), `${line}\n`);
+      writeFileSync(path.join(dir, "events.jsonl.zst.tmp"), "half");
+
+      const events = await runtime.store.listSessionEvents({ sessionId });
+
+      expect({
+        seqs: events.map((event) => event.seq),
+        tempLeftover: readdirSync(dir).find((name) => name.endsWith(".tmp")),
+      }).toStrictEqual({ seqs: [1], tempLeftover: undefined });
     });
   });
 
