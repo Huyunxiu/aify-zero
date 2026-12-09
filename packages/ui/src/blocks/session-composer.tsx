@@ -349,80 +349,88 @@ export function SessionComposer({
         <SubagentApprovalBar />
         <ActivityDock />
         {pendingQuestionnaire === undefined ? (
-          <Composer
-            canSubmit={model !== undefined}
-            draft={draft}
-            multiple
-            onSubmit={onSubmit}
-          >
-            <ComposerAttachments />
-            <ComposerEditor
-              commands={commands}
-              focusRequest={focusRequest}
-              skills={skills}
-            />
-            <ComposerFooter className="flex-wrap">
-              <ComposerTools className="flex-wrap gap-0">
-                <DropdownMenu>
-                  <DropdownMenuTrigger render={<ComposerButton />}>
-                    <PlusIcon className="size-4" />
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start" className="min-w-max">
-                    <ComposerAddAttachments
-                      disabled={!(acceptsImage ?? selectedModel?.acceptsImage)}
+          <>
+            <Composer
+              canSubmit={model !== undefined}
+              draft={draft}
+              multiple
+              onSubmit={onSubmit}
+            >
+              <ComposerAttachments />
+              <ComposerEditor
+                commands={commands}
+                focusRequest={focusRequest}
+                skills={skills}
+              />
+              <ComposerFooter className="flex-wrap">
+                <ComposerTools className="flex-wrap gap-0">
+                  <DropdownMenu>
+                    <DropdownMenuTrigger render={<ComposerButton />}>
+                      <PlusIcon className="size-4" />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start" className="min-w-max">
+                      <ComposerAddAttachments
+                        disabled={
+                          !(acceptsImage ?? selectedModel?.acceptsImage)
+                        }
+                      />
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                  {showConfiguration ? (
+                    <>
+                      <ModelSelect
+                        models={models}
+                        model={model}
+                        modelEffort={modelEffort}
+                        onModelChange={onModelChange}
+                        onModelEffortChange={onModelEffortChange}
+                      />
+                      <ApprovalPolicySelect
+                        approvalPolicy={approvalPolicy}
+                        onApprovalPolicyChange={onApprovalPolicyChange}
+                      />
+                    </>
+                  ) : null}
+                </ComposerTools>
+                <div className="ml-auto flex shrink-0 items-center gap-2">
+                  <ContextOccupancy
+                    breakdown={breakdown}
+                    compactDisabled={compactDisabled}
+                    maxTokens={maxTokens}
+                    metrics={metrics}
+                    onCompact={onCompact}
+                    revisionKey={revisionKey}
+                    sessionId={sessionId}
+                    turns={turns}
+                    unloadedTurnCount={unloadedTurnCount}
+                    usedTokens={usedTokens}
+                  />
+                  {isGenerating ? (
+                    <BusyFooterActions
+                      onModeChange={onBusyModeChange}
+                      onSubmit={onSubmit}
+                      onStop={onStop}
                     />
-                  </DropdownMenuContent>
-                </DropdownMenu>
-                {showConfiguration ? (
-                  <>
-                    <ProjectSelect
-                      locked={projectLocked}
-                      onProjectChange={onProjectChange}
-                      projectId={projectId}
-                      projects={projects}
+                  ) : (
+                    <ComposerSubmit
+                      label={t("composer.send.default")}
+                      status={status}
                     />
-                    <ModelSelect
-                      models={models}
-                      model={model}
-                      modelEffort={modelEffort}
-                      onModelChange={onModelChange}
-                      onModelEffortChange={onModelEffortChange}
-                    />
-                    <ApprovalPolicySelect
-                      approvalPolicy={approvalPolicy}
-                      onApprovalPolicyChange={onApprovalPolicyChange}
-                    />
-                  </>
-                ) : null}
-              </ComposerTools>
-              <div className="ml-auto flex shrink-0 items-center gap-2">
-                <ContextOccupancy
-                  breakdown={breakdown}
-                  compactDisabled={compactDisabled}
-                  maxTokens={maxTokens}
-                  metrics={metrics}
-                  onCompact={onCompact}
-                  revisionKey={revisionKey}
-                  sessionId={sessionId}
-                  turns={turns}
-                  unloadedTurnCount={unloadedTurnCount}
-                  usedTokens={usedTokens}
+                  )}
+                </div>
+              </ComposerFooter>
+            </Composer>
+            {showConfiguration ? (
+              <div className="flex">
+                <ProjectSelect
+                  locked={projectLocked}
+                  onProjectChange={onProjectChange}
+                  projectId={projectId}
+                  projects={projects}
                 />
-                {isGenerating ? (
-                  <BusyFooterActions
-                    onModeChange={onBusyModeChange}
-                    onSubmit={onSubmit}
-                    onStop={onStop}
-                  />
-                ) : (
-                  <ComposerSubmit
-                    label={t("composer.send.default")}
-                    status={status}
-                  />
-                )}
               </div>
-            </ComposerFooter>
-          </Composer>
+            ) : null}
+          </>
         ) : (
           <QuestionnaireComposer
             onRespond={onRespond}
