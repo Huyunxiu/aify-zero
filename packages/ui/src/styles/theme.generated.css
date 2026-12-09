@@ -36,7 +36,7 @@
   --sidebar-accent-foreground: oklch(0.2717 0 0);
   --sidebar-border: oklch(0 0 0 / 0.086);
   --sidebar-ring: oklch(0.4692 0.12 282.16);
-  --warning: oklch(0.5205 0.1065 91.16);
+  --warning: oklch(0.5234 0.1097 76.83);
   --warning-foreground: oklch(1 0 0);
   --info: oklch(0.5299 0.1503 250.03);
   --info-foreground: oklch(1 0 0);
@@ -101,7 +101,7 @@
   --terminal-0: oklch(0.3135 0.0002 278.31);
   --terminal-1: oklch(0.5393 0.1862 22.68);
   --terminal-2: oklch(0.5071 0.1509 147);
-  --terminal-3: oklch(0.5205 0.1065 91.16);
+  --terminal-3: oklch(0.5234 0.1097 76.83);
   --terminal-4: oklch(0.5299 0.1503 250.03);
   --terminal-5: oklch(0.5378 0.1475 275.56);
   --terminal-6: oklch(0.5164 0.0886 206.72);
@@ -109,7 +109,7 @@
   --terminal-8: oklch(0.4807 0.0005 280.11);
   --terminal-9: oklch(0.5372 0.1648 23.24);
   --terminal-10: oklch(0.5078 0.1432 146.84);
-  --terminal-11: oklch(0.5205 0.1065 91.16);
+  --terminal-11: oklch(0.5234 0.1097 76.83);
   --terminal-12: oklch(0.5299 0.1503 250.03);
   --terminal-13: oklch(0.5357 0.1302 277.58);
   --terminal-14: oklch(0.5164 0.0886 206.72);
@@ -151,7 +151,7 @@
   --sidebar-accent-foreground: oklch(0.9471 0.0002 264.22);
   --sidebar-border: oklch(1 0 0 / 0.088);
   --sidebar-ring: oklch(0.538 0.12 284.02);
-  --warning: oklch(0.6308 0.129 91.16);
+  --warning: oklch(0.6344 0.1328 76.83);
   --warning-foreground: oklch(0.1829 0.0014 271.08);
   --info: oklch(0.6422 0.1821 250.03);
   --info-foreground: oklch(0.1829 0.0014 271.08);
@@ -215,7 +215,7 @@
   --terminal-0: oklch(0.2572 0.001 271.05);
   --terminal-1: oklch(0.6499 0.1873 23.49);
   --terminal-2: oklch(0.6165 0.1631 146.67);
-  --terminal-3: oklch(0.6308 0.129 91.16);
+  --terminal-3: oklch(0.6344 0.1328 76.83);
   --terminal-4: oklch(0.6422 0.1821 250.03);
   --terminal-5: oklch(0.648 0.1477 278.51);
   --terminal-6: oklch(0.6258 0.1073 206.72);
@@ -223,7 +223,7 @@
   --terminal-8: oklch(0.6335 0.0006 269.91);
   --terminal-9: oklch(0.7368 0.1616 24.29);
   --terminal-10: oklch(0.7046 0.176 146.53);
-  --terminal-11: oklch(0.72 0.1472 91.16);
+  --terminal-11: oklch(0.7241 0.1516 76.83);
   --terminal-12: oklch(0.7297 0.143 255.31);
   --terminal-13: oklch(0.7364 0.1399 280.74);
   --terminal-14: oklch(0.7144 0.1225 206.72);

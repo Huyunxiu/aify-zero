@@ -50,15 +50,16 @@ export type SemanticName = (typeof SEMANTIC_NAMES)[number];
 /**
  * The hue and peak chroma of each nameable color.
  *
- * The numbers come from Linear's own palette, so a red means the same red here as it
- * does in the reference system.
+ * Most numbers come from Linear's own palette, so a red means the same red here as it
+ * does in the reference system. The system theme's amber is a warm gold, not Linear's
+ * olive yellow, so it departs from that source.
  */
 export const SEMANTIC_COLORS: Readonly<
   Record<SemanticName, { hue: number; chroma: number }>
 > = {
   red: { hue: 29, chroma: 73 },
   orange: { hue: 48, chroma: 80 },
-  amber: { hue: 85, chroma: 90 },
+  amber: { hue: 75, chroma: 150 },
   green: { hue: 141.95, chroma: 64.37 },
   teal: { hue: 210, chroma: 45 },
   blue: { hue: 267, chroma: 70 },
