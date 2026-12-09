@@ -162,6 +162,22 @@ export class AutomationNotFoundError extends Error {
   }
 }
 
+/**
+ * Thrown when an Automation could never start.
+ *
+ * The row names no Model and its Bot names no default, so every firing would skip
+ * it and warn (ADR 0031).
+ */
+export class AutomationModelRequiredError extends Error {
+  readonly botId: string;
+
+  constructor(botId: string) {
+    super("bot has no default model, so this Automation needs one stated");
+    this.name = "AutomationModelRequiredError";
+    this.botId = botId;
+  }
+}
+
 /** The Model and effort one firing runs with, already resolved. */
 type FiringModel = { model: ModelRef; modelEffort?: string };
 
@@ -226,9 +242,7 @@ export class AutomationStore {
     const model = input.model ?? bot.defaultModel;
 
     if (model === null) {
-      throw new Error(
-        `bot ${bot.id} has no default model, so automation ${JSON.stringify(input.prompt.slice(0, 40))} needs one stated`
-      );
+      throw new AutomationModelRequiredError(bot.id);
     }
 
     const enabled = input.enabled ?? true;
@@ -277,8 +291,18 @@ export class AutomationStore {
     patch: AutomationUpdateInput
   ): Promise<Automation> {
     // The Bot read may create the Default Bot, so it stays outside the write.
-    if (patch.botId !== undefined) {
-      await this.#resolveBot(patch.botId);
+    const stored = await this.get(automationId);
+
+    if (stored === null) {
+      throw new AutomationNotFoundError(automationId);
+    }
+    // The Bot read may create the Default Bot, so it stays outside the write. The
+    // same refusal as `create`: an edit must not leave a row that never starts.
+    const bot = await this.#resolveBot(patch.botId ?? stored.botId);
+    const model = patch.model === undefined ? stored.model : patch.model;
+
+    if ((model ?? bot.defaultModel) === null) {
+      throw new AutomationModelRequiredError(bot.id);
     }
     const timeZone = await this.#resolveTimeZone();
     const now = this.#now();
@@ -829,7 +853,7 @@ export class AutomationStore {
   async #landFiring(
     tx: Transaction,
     automation: Automation,
-    model: FiringModel,
+    firingModel: FiringModel,
     sessionId: string,
     firing: {
       dueAt: number;
@@ -855,7 +879,7 @@ export class AutomationStore {
         ...firing,
       }),
       payload: {
-        ...model,
+        ...firingModel,
         ...(automation.projectId === null
           ? {}
           : { projectId: automation.projectId }),

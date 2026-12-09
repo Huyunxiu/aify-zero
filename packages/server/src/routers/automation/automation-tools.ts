@@ -8,7 +8,10 @@ import type {
 } from "@workspace/agent";
 import { deriveAutomationName } from "@workspace/agent-client";
 
-import { AutomationNotFoundError } from "../../storage/automation-store";
+import {
+  AutomationModelRequiredError,
+  AutomationNotFoundError,
+} from "../../storage/automation-store";
 import type { AutomationStore } from "../../storage/automation-store";
 import type { ProjectRepository } from "../project/project.repository";
 import type { SettingsService } from "../settings/settings.service";
@@ -104,28 +107,37 @@ export function createAutomationToolsPort(
       await assertProject(request.projectId);
       await assertModel(request.model);
 
-      const automation = await deps.store.create({
-        botId: context.botId,
-        prompt: request.prompt,
-        recurrence: request.recurrence,
-        ...(request.name === undefined ? {} : { name: request.name }),
-        ...(request.projectId === undefined
-          ? {}
-          : { projectId: request.projectId }),
-        ...(request.model === undefined ? {} : { model: request.model }),
-        ...(request.modelEffort === undefined
-          ? {}
-          : { modelEffort: request.modelEffort }),
-        ...(request.approvalPolicy === undefined
-          ? {}
-          : { approvalPolicy: request.approvalPolicy }),
-        ...(request.outputMode === undefined
-          ? {}
-          : { outputMode: request.outputMode }),
-        sourceSessionId: context.sessionId,
-      });
+      try {
+        const automation = await deps.store.create({
+          botId: context.botId,
+          prompt: request.prompt,
+          recurrence: request.recurrence,
+          ...(request.name === undefined ? {} : { name: request.name }),
+          ...(request.projectId === undefined
+            ? {}
+            : { projectId: request.projectId }),
+          ...(request.model === undefined ? {} : { model: request.model }),
+          ...(request.modelEffort === undefined
+            ? {}
+            : { modelEffort: request.modelEffort }),
+          ...(request.approvalPolicy === undefined
+            ? {}
+            : { approvalPolicy: request.approvalPolicy }),
+          ...(request.outputMode === undefined
+            ? {}
+            : { outputMode: request.outputMode }),
+          sourceSessionId: context.sessionId,
+        });
 
-      return toSummary(automation);
+        return toSummary(automation);
+      } catch (error) {
+        if (error instanceof AutomationModelRequiredError) {
+          return refuse(
+            `This Bot has no default Model, so pass one with "model". ${OPTIONS_HINT}`
+          );
+        }
+        throw error;
+      }
     },
 
     update: async (request: AutomationUpdateRequest, context) => {
@@ -162,6 +174,11 @@ export function createAutomationToolsPort(
       } catch (error) {
         if (error instanceof AutomationNotFoundError) {
           return refuse(`No Automation has id "${request.automationId}".`);
+        }
+        if (error instanceof AutomationModelRequiredError) {
+          return refuse(
+            `This Bot has no default Model, so pass one with "model". ${OPTIONS_HINT}`
+          );
         }
         throw error;
       }

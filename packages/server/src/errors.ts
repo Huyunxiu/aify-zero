@@ -60,6 +60,12 @@ export const ErrorMap = {
     message: "The requested Automation was not found.",
     data: z.object({ automationId: z.string() }),
   },
+  AUTOMATION_MODEL_REQUIRED: {
+    status: 400,
+    message:
+      "This Bot has no default Model. Choose a Model for this Automation.",
+    data: z.object({ botId: z.string() }),
+  },
   BOT_NOT_FOUND: {
     status: 404,
     message: "The requested Bot was not found.",

@@ -4,7 +4,10 @@ import { ApiError } from "../../errors";
 import { publicProcedure } from "../../index";
 import type { ServerRuntime } from "../../runtime";
 import type { AutomationStore } from "../../storage/automation-store";
-import { AutomationNotFoundError } from "../../storage/automation-store";
+import {
+  AutomationModelRequiredError,
+  AutomationNotFoundError,
+} from "../../storage/automation-store";
 import {
   automationCreateSchema,
   automationUpdateSchema,
@@ -21,10 +24,22 @@ async function requireAutomation(store: AutomationStore, automationId: string) {
   return automation;
 }
 
-/** Map the store's own refusal to the API code, so one shape reaches the client. */
-function asApiError(error: unknown, automationId: string): never {
+/**
+ * Map the store's own refusals to API codes.
+ *
+ * The client reads these: a missing row is a 404, and a row that could never run is
+ * a 400 that names the reason instead of an internal error.
+ */
+function asApiError(error: unknown): never {
   if (error instanceof AutomationNotFoundError) {
-    throw new ApiError("AUTOMATION_NOT_FOUND", { data: { automationId } });
+    throw new ApiError("AUTOMATION_NOT_FOUND", {
+      data: { automationId: error.automationId },
+    });
+  }
+  if (error instanceof AutomationModelRequiredError) {
+    throw new ApiError("AUTOMATION_MODEL_REQUIRED", {
+      data: { botId: error.botId },
+    });
   }
 
   throw error;
@@ -81,27 +96,33 @@ export function createAutomationRouter(runtime: ServerRuntime) {
   const create = publicProcedure
     .route({ method: "POST", path: "/automations" })
     .input(automationCreateSchema)
-    .handler(async ({ input }) => ({
-      automation: await automationStore.create({
-        botId: input.botId,
-        prompt: input.prompt,
-        recurrence: input.recurrence,
-        ...(input.name === undefined ? {} : { name: input.name }),
-        ...(input.projectId === undefined
-          ? {}
-          : { projectId: input.projectId }),
-        ...(input.model === undefined ? {} : { model: input.model }),
-        ...(input.modelEffort === undefined
-          ? {}
-          : { modelEffort: input.modelEffort }),
-        ...(input.approvalPolicy === undefined
-          ? {}
-          : { approvalPolicy: input.approvalPolicy }),
-        ...(input.outputMode === undefined
-          ? {}
-          : { outputMode: input.outputMode }),
-      }),
-    }));
+    .handler(async ({ input }) => {
+      try {
+        return {
+          automation: await automationStore.create({
+            botId: input.botId,
+            prompt: input.prompt,
+            recurrence: input.recurrence,
+            ...(input.name === undefined ? {} : { name: input.name }),
+            ...(input.projectId === undefined
+              ? {}
+              : { projectId: input.projectId }),
+            ...(input.model === undefined ? {} : { model: input.model }),
+            ...(input.modelEffort === undefined
+              ? {}
+              : { modelEffort: input.modelEffort }),
+            ...(input.approvalPolicy === undefined
+              ? {}
+              : { approvalPolicy: input.approvalPolicy }),
+            ...(input.outputMode === undefined
+              ? {}
+              : { outputMode: input.outputMode }),
+          }),
+        };
+      } catch (error) {
+        return asApiError(error);
+      }
+    });
 
   const update = publicProcedure
     .route({ method: "PATCH", path: "/automations/{automationId}" })
@@ -114,7 +135,7 @@ export function createAutomationRouter(runtime: ServerRuntime) {
           automation: await automationStore.update(automationId, patch),
         };
       } catch (error) {
-        return asApiError(error, automationId);
+        return asApiError(error);
       }
     });
 
@@ -159,7 +180,7 @@ export function createAutomationRouter(runtime: ServerRuntime) {
 
         return fired;
       } catch (error) {
-        return asApiError(error, input.automationId);
+        return asApiError(error);
       }
     });
 
