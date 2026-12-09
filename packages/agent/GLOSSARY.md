@@ -79,9 +79,9 @@ model-side history, not the transcript.
 _Avoid_: 转录、对话记录、历史
 
 **Session Event Log (会话事件日志)**:
-The append-only record of one session: one row per fact, numbered by `seq`. It is the only
-truth of the session; a turn row is a read model over it, and a step exists only inside it.
-The word names the record, not the live stream: the stream is a screen.
+The append-only record of one session: one entry per fact, numbered by `seq`. It is the
+only truth of the session; a turn row is a read model over it, and a step exists only
+inside it. The word names the record, not the live stream: the stream is a screen.
 _Avoid_: 流水、日志文件、ledger、event stream
 
 **Session Event (会话事件)**:
@@ -89,6 +89,23 @@ One fact in the Session Event Log. `turn.begin`, `turn.settle`, and `step.settle
 turn; `run.start`, `run.end`, `recovery`, and `action` are facts a timeline reads. A type
 this build does not know is skipped, not an error.
 _Avoid_: 消息、日志行、record
+
+**Hot Log (热日志)**:
+The Session Event Log of one session as the plain `events.jsonl` file. A write appends one
+line to it, and a read takes a byte range from it.
+_Avoid_: 活动文件、open log
+
+**Cold Log (冷日志)**:
+The Session Event Log of one idle session as the zstd-compressed `events.jsonl.zst` file.
+A read decompresses it in memory and leaves the file compressed; a write seals it back to
+a Hot Log first.
+_Avoid_: 归档、压缩日志
+
+**Seal (封存)**:
+The atomic change of one session's log between its Hot Log and its Cold Log: write a
+temporary file, sync it, rename it, then delete the old file. A crash in the middle leaves
+both files, and the Hot Log wins.
+_Avoid_: 压缩、archive
 
 **Step Request (步骤请求)**:
 The input facts of one model call: the model, its provider, the effort, the Approval Policy

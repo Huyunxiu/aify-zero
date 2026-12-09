@@ -29,9 +29,10 @@ import type {
   TurnSummaryEntry,
 } from "@workspace/agent/store";
 import type { Database, TurnModel } from "@workspace/db";
-import { session_event_table, turn_table } from "@workspace/db";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { turn_table } from "@workspace/db";
+import { desc, eq } from "drizzle-orm";
 
+import type { SessionEventLog } from "./event-log/types";
 import { SessionStore } from "./session-store";
 import { readStepChains, readTargetedStepChains } from "./step-store";
 
@@ -132,9 +133,11 @@ export class TurnBranch implements Pick<
   | "modelHistoryStartTurnId"
 > {
   readonly #db: Database;
+  readonly #events: SessionEventLog;
 
-  constructor(db: Database) {
+  constructor(db: Database, events: SessionEventLog) {
     this.#db = db;
+    this.#events = events;
   }
 
   /**
@@ -275,7 +278,7 @@ export class TurnBranch implements Pick<
         .map((entry) => entry.turn.turnId);
       stepsBySession.set(
         ownerSessionId,
-        await readStepChains(this.#db, ownerSessionId, turnIds)
+        await readStepChains(this.#events, ownerSessionId, turnIds)
       );
     }
 
@@ -376,7 +379,7 @@ export class TurnBranch implements Pick<
     for (const [ownerSessionId, targets] of targetsBySession) {
       stepsBySession.set(
         ownerSessionId,
-        await readTargetedStepChains(this.#db, ownerSessionId, targets)
+        await readTargetedStepChains(this.#events, ownerSessionId, targets)
       );
     }
 
@@ -385,7 +388,7 @@ export class TurnBranch implements Pick<
     // show its answer, and a turn with no surfaced step would show nothing.
     const wholeChainsByTurn = new Map<string, RecordedStep<AgentToolSet>[]>();
     for (const [ownerSessionId, turnIds] of unindexedTurnIdsBySession) {
-      const chains = await readStepChains(this.#db, ownerSessionId, [
+      const chains = await readStepChains(this.#events, ownerSessionId, [
         ...turnIds,
       ]);
       for (const [turnId, chain] of chains) {
@@ -504,27 +507,15 @@ export class TurnBranch implements Pick<
     // history that the head does not read. A fork reads its own compaction and
     // the one it inherited, so the walk starts at the newest segment.
     for (const segment of segments.toReversed()) {
-      const [row] = await this.#db
-        .select({ payload: session_event_table.payload })
-        .from(session_event_table)
-        .where(
-          and(
-            eq(session_event_table.sessionId, segment.sessionId),
-            eq(session_event_table.type, "step.settle"),
-            inArray(
-              session_event_table.turnId,
-              segment.turns.map((turn) => turn.turnId)
-            ),
-            sql`json_extract(${session_event_table.payload}, '$.step.type') = 'compaction'`
-          )
-        )
-        .orderBy(desc(session_event_table.seq))
-        .limit(1);
+      const payload = await this.#events.readLatestCompaction({
+        sessionId: segment.sessionId,
+        turnIds: segment.turns.map((turn) => turn.turnId),
+      });
 
       // The newest compaction decides. One that kept no turn replaces the whole
       // history, and an older boundary must not come back through it.
-      if (row !== undefined) {
-        return retainedFromCompaction(row.payload);
+      if (payload !== undefined) {
+        return retainedFromCompaction(payload);
       }
     }
 

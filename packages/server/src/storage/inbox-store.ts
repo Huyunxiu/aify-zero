@@ -17,12 +17,16 @@ import type { Database, InboxItemModel } from "@workspace/db";
 import { inbox_item_table } from "@workspace/db";
 import { and, asc, eq, inArray } from "drizzle-orm";
 
+import type { SessionEventLog } from "./event-log/types";
+import type { SessionLocks } from "./session-lock";
 import {
-  appendEventIn,
+  appendTurnSettleOnceFacts,
+  appendWholeTurnFacts,
+  settleTurnRowIn,
   setHeadIn,
-  settleTurnHeaderIn,
-  writeWholeTurnIn,
-} from "./session-record";
+  writeTurnRowIn,
+} from "./turn-writes";
+import type { EventWriteDeps, WrittenTurn } from "./turn-writes";
 import type { Deleter, Transaction } from "./types";
 
 /**
@@ -72,6 +76,34 @@ export async function deleteInboxRows(
     .returning();
 }
 
+export type InboxStoreOptions = {
+  /** The record that holds every turn fact this store writes. */
+  readonly events: SessionEventLog;
+  /** The per-session lock that serializes one session's writes. */
+  readonly locks: SessionLocks;
+};
+
+/**
+ * Claim inbox rows, and report the ones that were still unclaimed.
+ *
+ * The claim is a delete, so it lands before any fact of the batch that the
+ * rows start. A canceled row or a row that another claim took is not in the
+ * result, so the caller writes no fact for it.
+ * @param deps - the database and the record.
+ * @param sessionId - the session that owns the rows.
+ * @param ids - the rows to claim; an empty list claims nothing.
+ * @returns the rows this call deleted.
+ */
+export async function claimInboxRows(
+  deps: EventWriteDeps,
+  sessionId: string,
+  ids: readonly string[]
+): Promise<InboxItemModel[]> {
+  return await deps.db.transaction(
+    async (tx) => await deleteInboxRows(tx, sessionId, ids)
+  );
+}
+
 export class InboxStore implements Pick<
   AgentStore,
   | "listInboxItems"
@@ -81,9 +113,13 @@ export class InboxStore implements Pick<
   | "claimSteeringTurns"
 > {
   readonly #db: Database;
+  readonly #deps: EventWriteDeps;
+  readonly #locks: SessionLocks;
 
-  constructor(db: Database) {
+  constructor(db: Database, options: InboxStoreOptions) {
     this.#db = db;
+    this.#deps = { db, events: options.events };
+    this.#locks = options.locks;
   }
 
   async listInboxItems(
@@ -158,10 +194,11 @@ export class InboxStore implements Pick<
     messageIds: string[];
     settledAt: number;
   }): Promise<ClaimedSteeringTurn[]> {
-    return await this.#db.transaction(async (tx) => {
+    return await this.#locks.run(sessionId, async () => {
       // Claim first: if no rows remain (canceled or claimed concurrently),
-      // return empty without settling the running assistant turn.
-      const claimed = await deleteInboxRows(tx, sessionId, messageIds);
+      // return empty without settling the running assistant turn. The claim is
+      // a row delete, so it lands before any fact of this batch.
+      const claimed = await claimInboxRows(this.#deps, sessionId, messageIds);
       if (claimed.length === 0) {
         return [];
       }
@@ -171,7 +208,7 @@ export class InboxStore implements Pick<
         status: "done",
         completedAt: settledAt,
       };
-      await settleTurnHeaderIn(tx, {
+      await appendTurnSettleOnceFacts(this.#deps, {
         sessionId,
         turnId: assistantTurn.id,
         content: settledAssistant,
@@ -182,6 +219,7 @@ export class InboxStore implements Pick<
       const ordered = claimed.toSorted((left, right) => left.seq - right.seq);
       let parentId = assistantTurn.id;
       const claimedTurns: ClaimedSteeringTurn[] = [];
+      const written: WrittenTurn[] = [];
 
       for (const row of ordered) {
         const rawTurn = row.content as AgentUserTurn;
@@ -197,31 +235,36 @@ export class InboxStore implements Pick<
           ? { noticeRef: row.dedupeKey }
           : { steering: true };
 
-        await writeWholeTurnIn(tx, {
-          id: userTurn.id,
-          sessionId,
-          type: "user",
-          metadata,
-          parentId,
-          runId: streamId,
-          createdAt: row.createdAt,
-          content: userTurn,
-        });
+        written.push(
+          await appendWholeTurnFacts(this.#deps, {
+            id: userTurn.id,
+            sessionId,
+            type: "user",
+            metadata,
+            parentId,
+            runId: streamId,
+            createdAt: row.createdAt,
+            content: userTurn,
+          })
+        );
 
         if (!isSystem) {
           const text = userTurn.content
             .flatMap((step) => step.content)
             .map((part) => (part.type === "text" ? part.text : ""))
             .join("");
-          await appendEventIn(tx, sessionId, {
-            type: "action",
-            at: createdAtMs,
-            turnId: userTurn.id,
-            runId: streamId,
-            payload: {
-              kind: "steer",
-              turnId: assistantTurn.id,
-              text,
+          await this.#deps.events.append({
+            sessionId,
+            event: {
+              type: "action",
+              at: createdAtMs,
+              turnId: userTurn.id,
+              runId: streamId,
+              payload: {
+                kind: "steer",
+                turnId: assistantTurn.id,
+                text,
+              },
             },
           });
         }
@@ -230,7 +273,19 @@ export class InboxStore implements Pick<
         claimedTurns.push({ inboxItemId: row.id, turn: userTurn });
       }
 
-      await setHeadIn(tx, sessionId, parentId);
+      await this.#db.transaction(async (tx) => {
+        await settleTurnRowIn(tx, {
+          sessionId,
+          turnId: assistantTurn.id,
+          content: settledAssistant,
+          at: settledAt,
+        });
+        for (const entry of written) {
+          await writeTurnRowIn(tx, entry);
+        }
+        await setHeadIn(tx, sessionId, parentId);
+      });
+
       return claimedTurns;
     });
   }
