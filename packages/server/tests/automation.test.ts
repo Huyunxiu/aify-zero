@@ -52,6 +52,28 @@ async function create(
   return automation;
 }
 
+/**
+ * Name a provider that carries the test Model.
+ *
+ * The settings keep a user default only when a provider carries that Model, and an
+ * inactive provider keeps the run from reaching for a host that is not there.
+ */
+async function registerTestProvider(): Promise<void> {
+  await client.setting.update({
+    providers: [
+      {
+        id: MODEL.providerId,
+        name: "Test",
+        protocol: "openai-chat",
+        baseURL: "http://127.0.0.1:1/v1",
+        apiKey: "test",
+        active: false,
+        models: [{ id: MODEL.modelId, name: "Automation", active: true }],
+      },
+    ],
+  });
+}
+
 /** The sessions of one Automation, soft-deleted ones included. */
 async function allRuns(automationId: string) {
   return await server.db
@@ -252,11 +274,19 @@ describe("automation routes", () => {
     }).toStrictEqual({ first: 1, inbox: 1, second: 1, sessions: 1 });
   });
 
-  test("a merged Automation reuses its session", async () => {
+  test("a merged Automation reuses its session and moves only the stamp", async () => {
     const automation = await create({ outputMode: "merged" });
     const first = await client.automation.runNow({
       automationId: automation.id,
     });
+    const [opening] = await allRuns(automation.id);
+    // The title pass replaces the opening line with a summary; the next firing
+    // must keep that line and move the stamp (ADR 0031).
+    const [stamp] = (opening?.title ?? "").split(" · ");
+    await server.runtime.store.updateSessionById(
+      first.sessionId ?? "",
+      `${stamp} · Nightly build check`
+    );
 
     const current = await client.automation.get({
       automationId: automation.id,
@@ -267,7 +297,19 @@ describe("automation routes", () => {
     );
 
     const runs = await allRuns(automation.id);
-    expect(runs.map((row) => row.id)).toStrictEqual([first.sessionId]);
+    const parts = (runs[0]?.title ?? "").split(" · ");
+
+    expect({
+      ids: runs.map((row) => row.id),
+      parts: parts.length,
+      summary: parts[1],
+      moved: parts[0] !== stamp,
+    }).toStrictEqual({
+      ids: [first.sessionId],
+      parts: 2,
+      summary: "Nightly build check",
+      moved: true,
+    });
   });
 
   test("an isolated Automation starts one session per firing", async () => {
@@ -440,8 +482,11 @@ describe("automation routes", () => {
   test("one Automation with no model cannot stop the others", async () => {
     const blocked = await create({ outputMode: "isolated", name: "Blocked" });
     const healthy = await create({ outputMode: "isolated", name: "Healthy" });
-    // This server sets no Bot default, so a null model leaves this row
-    // impossible to start.
+    // The Bot names no default and the settings name one: the row still cannot
+    // start, because a run takes its Model from the Automation and its Bot only.
+    await client.bot.update({ botId: DEFAULT_BOT_ID, defaultModel: null });
+    await registerTestProvider();
+    await client.setting.update({ defaultModel: MODEL });
     await server.db
       .update(automation_table)
       .set({ model: null })
@@ -470,6 +515,48 @@ describe("automation routes", () => {
       blockedKeepsDue: now - 1000,
       healthyRuns: 1,
       healthySession: true,
+    });
+  });
+
+  test("a Bot with no model refuses a write that would leave the row unstartable", async () => {
+    await client.bot.update({ botId: DEFAULT_BOT_ID, defaultModel: null });
+    const refusedCreate = await client.automation
+      .create({
+        botId: DEFAULT_BOT_ID,
+        prompt: "Run with no model at all.",
+        recurrence: INTERVAL,
+      })
+      .catch((error: unknown) => error);
+    const automation = await create();
+    const refusedUpdate = await client.automation
+      .update({ automationId: automation.id, model: null })
+      .catch((error: unknown) => error);
+
+    expect({
+      create: (refusedCreate as { code?: string }).code,
+      update: (refusedUpdate as { code?: string }).code,
+    }).toStrictEqual({
+      create: "AUTOMATION_MODEL_REQUIRED",
+      update: "AUTOMATION_MODEL_REQUIRED",
+    });
+  });
+
+  test("a calendar rule freezes the time zone the Operator wrote it in", async () => {
+    await client.setting.update({ timeZone: "Asia/Shanghai" });
+    const { automation } = await client.automation.create({
+      botId: DEFAULT_BOT_ID,
+      model: MODEL,
+      prompt: "Read the clock where I live.",
+      recurrence: { type: "daily", at: "09:00" },
+    });
+
+    await client.setting.update({ timeZone: "Europe/Berlin" });
+    const after = await client.automation.get({ automationId: automation.id });
+
+    expect(after.automation.recurrence).toMatchObject({
+      type: "daily",
+      at: "09:00",
+      timeZone: "Asia/Shanghai",
     });
   });
 
@@ -545,8 +632,12 @@ describe("automation routes", () => {
     });
   });
 
-  test("an Automation with no model of its own fires on the Bot default", async () => {
-    await client.bot.update({ botId: DEFAULT_BOT_ID, defaultModel: MODEL });
+  test("an Automation with no model of its own takes the Bot default", async () => {
+    await client.bot.update({
+      botId: DEFAULT_BOT_ID,
+      defaultModel: MODEL,
+      defaultEffort: "high",
+    });
     const { automation } = await client.automation.create({
       botId: DEFAULT_BOT_ID,
       prompt: "Run on whatever the Bot runs on.",
@@ -566,8 +657,14 @@ describe("automation routes", () => {
     expect({
       model: automation.model,
       landed: inbox[0]?.payload.model,
+      effort: inbox[0]?.payload.modelEffort,
       runs: runs.length,
-    }).toStrictEqual({ model: null, landed: MODEL, runs: 1 });
+    }).toStrictEqual({
+      model: null,
+      landed: MODEL,
+      effort: "high",
+      runs: 1,
+    });
   });
 
   test("the Automation's own model wins over the Bot default", async () => {

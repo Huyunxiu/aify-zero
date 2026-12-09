@@ -69,17 +69,21 @@ The inbox item is written with the existing notice shape, so a run reads a user 
 one system Step whose source is `automation`. The title of a run Session is
 `YYYY-MM-DD HH:mm · <summary>`. It starts as the stamp and the first line of the Prompt, and
 the title pass replaces that line with a summary when the first Turn settles. A merged
-Session takes the stamp of its newest firing and keeps the summary it has. One function pair
-in `agent-client` writes every one of those shapes, so the store and the title pass cannot
-disagree about the separator.
+Session takes the stamp of its newest firing and keeps the summary it has. Three functions
+in `agent-client` write every one of those shapes and read one separator, so the store and
+the title pass cannot disagree about it.
 
 The Model of a run comes from the Automation, then from its Bot. The Bot answers for the
 work it owns, so the user default Model is not in this chain: an Operator who wants another
-Model states it, and an Automation with no Model and no Bot default is refused at create
-time instead of failing later.
+Model states it. Both write paths apply the rule, so an edit cannot leave a row that could
+never start either; the refusal reaches the client as a 400 that names the reason.
 
-A row that cannot start still keeps its `dueAt`. The scan skips it, logs one warning, and
-tries again next minute. This is not the overlap rule above: nothing was started, so no
+The Approval Policy is the Automation's own: the form starts it at the Bot's default, and a
+later Bot change keeps the policy while the Model follows the new Bot. One is a choice the
+Operator made, and the other is a setting the Bot owns.
+
+A row that still cannot start keeps its `dueAt`. The scan skips it, logs one warning per
+scan, and tries again next minute. This is not the overlap rule above: nothing was started, so no
 firing is owed. Moving `dueAt` past it would drop the occurrence for good, and the Operator
 who sets a Model a minute later would never learn that the work did not happen.
 

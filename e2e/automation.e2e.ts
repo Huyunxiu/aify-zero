@@ -35,8 +35,9 @@ const SESSION_TITLE = new RegExp(
  * How many answers the scenario gives for each kind.
  *
  * The scene asks without a stream for a title and with a stream for a turn, for the
- * page's Automation and for the run, and a run can take a few steps. Eight of each
- * is more than the case needs, and the routing answers whatever is left.
+ * page's Automation and for the run, and a run can take a few steps. Eight of each is
+ * more than the case needs: an exhausted scenario answers 500, so the count has to
+ * cover every request the case makes.
  */
 const ANSWERS_PER_KIND = 8;
 
@@ -161,18 +162,19 @@ test("Automation: the sidebar opens the page → a manual run creates the folder
     await expect(
       page.getByRole("main").getByText(PROMPT, { exact: true }).first()
     ).toBeVisible();
-    // The deep link marks the row it names.
-    await expect(page.locator("[data-focused]")).toHaveCount(1);
+    // The deep link marks the row it names, and only that row.
+    const marked = page.locator('[aria-current="true"]');
+    await expect(marked).toHaveCount(1);
+    await expect(marked).toContainText(PROMPT);
 
-    // 9. The page takes the pane and does not cover the sidebar, and the run the
-    //    case came from stays mounted but hidden: pressing its row again shows it
-    //    without a reload.
-    const transcript = page.getByText(NOTICE_MARKER);
-    await expect(transcript).toHaveCount(1);
-    await expect(transcript).not.toBeVisible();
+    // 9. The page takes the main pane, and the run the case came from stays
+    //    mounted but hidden: pressing its row again shows it without a reload.
+    const notice = page.getByText(NOTICE_MARKER);
+    await expect(notice).toHaveCount(1);
+    await expect(notice).not.toBeVisible();
 
     await runRow.click();
-    await expect(transcript).toBeVisible();
+    await expect(notice).toBeVisible();
   } catch (error) {
     failed = true;
     throw error;

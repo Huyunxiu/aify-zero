@@ -319,6 +319,11 @@ through the same transaction as a scheduled firing.
 6. The folder menu holds exactly one item, `Open automation`. The case reads the run
    session, so only that item can put the page back: the address then carries
    `automationId`.
+7. The page marks the row the address names, and only that row: it carries
+   `aria-current="true"`.
+8. The page takes the main pane. The run stays mounted behind it: its notice is still in
+   the page but not visible, and pressing its row again shows the transcript without a
+   reload.
 
 A run settles in a few seconds, so the case reads its status from the API and opens it
 after it settles: this case is about reading a finished run. The live stream that a
