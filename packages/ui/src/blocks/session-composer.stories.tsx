@@ -17,7 +17,6 @@ import {
   selectedModel,
   skills,
 } from "../../.storybook/fixtures/session";
-import type { SubmitMode } from "../lib/session-client";
 import { cn } from "../lib/utils";
 import type { SessionComposerProps } from "./session-composer";
 import { SessionComposer } from "./session-composer";
@@ -26,8 +25,6 @@ import { SessionComposer } from "./session-composer";
 type SessionComposerStoryArgs = {
   /** How many image Attachments the Draft holds. */
   attachments: number;
-  /** What Enter and Send mean while a turn runs. */
-  busyMode: SubmitMode;
   /** Whether background work runs above the Composer. */
   hasBackgroundUnits: boolean;
   /** Whether the Bot's Model no longer resolves. */
@@ -82,7 +79,6 @@ const actions = {
 
 const SessionComposerStory = ({
   attachments,
-  busyMode,
   hasBackgroundUnits,
   hasMissingModel,
   hasPendingMessages,
@@ -112,7 +108,6 @@ const SessionComposerStory = ({
             }
             approvalPolicy="edit"
             breakdown={breakdown}
-            busyMode={busyMode}
             commands={commands}
             compactDisabled={generating}
             draft={draft}
@@ -150,7 +145,6 @@ const meta = {
   title: "Blocks/SessionComposer",
   args: {
     attachments: 0,
-    busyMode: "steering",
     hasBackgroundUnits: false,
     hasMissingModel: false,
     hasPendingMessages: false,
@@ -162,7 +156,6 @@ const meta = {
     usedTokens: 40_000,
   },
   argTypes: {
-    busyMode: { control: "inline-radio", options: ["steering", "followup"] },
     status: {
       control: "select",
       options: ["ready", "submitted", "streaming", "error"],
@@ -184,7 +177,7 @@ export const Generating: Story = {
   args: { status: "streaming", text: "Keep the workbench local." },
 };
 
-/** A run with an empty Draft: Stop and Send come back. */
+/** A run with an empty Draft: Stop comes back alone. */
 export const GeneratingEmptyDraft: Story = {
   args: { status: "streaming", text: "" },
 };

@@ -91,7 +91,6 @@ const props = (
   activity: emptyActivity(),
   approvalPolicy: "edit",
   breakdown,
-  busyMode: "steering",
   commands,
   compactDisabled: false,
   draft: draft(),
@@ -157,7 +156,7 @@ describe("the Session Composer", () => {
     expect(text(html)).not.toContain("Queue");
   });
 
-  test("offers Stop and Send while a turn runs with an empty Draft", () => {
+  test("offers only Stop while a turn runs with an empty Draft", () => {
     const html = renderToStaticMarkup(
       <SessionComposer {...props({ status: "streaming" })} />
     );
@@ -166,14 +165,17 @@ describe("the Session Composer", () => {
       missingFrom(html, [
         'aria-label="Context window usage"',
         'aria-label="Stop"',
-        'aria-label="Send as steering message"',
       ])
     ).toStrictEqual([]);
 
-    expect(html).not.toContain('aria-label="Queue"');
-    expect(html).not.toContain('aria-label="Steer"');
-    expect(text(html)).not.toContain("Queue");
-    expect(text(html)).not.toContain("Steer");
+    const absent = [
+      'aria-label="Send',
+      'aria-label="Queue"',
+      'aria-label="Steer"',
+      "Queue",
+      "Steer",
+    ].filter((snippet) => html.includes(snippet));
+    expect(absent).toStrictEqual([]);
   });
 
   test("offers Queue and Steer while a turn runs with a Draft", () => {

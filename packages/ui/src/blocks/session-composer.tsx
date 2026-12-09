@@ -79,8 +79,6 @@ export type SessionComposerProps = {
   acceptsImage?: boolean;
   /** The Approval Policy a new turn runs with. */
   approvalPolicy: ApprovalPolicy;
-  /** What Enter and Send mean while a turn runs. */
-  busyMode: SubmitMode;
   /** The Context Breakdown a caller already holds; absent reads it on open. */
   breakdown?: ContextBreakdown;
   /** The commands the editor offers after `@`. */
@@ -179,8 +177,6 @@ function Column({ children }: { readonly children: ReactNode }) {
 }
 
 type BusyFooterActionsProps = {
-  /** What Enter and Send mean while a turn runs. */
-  busyMode: SubmitMode;
   /** Picks what Enter means after a send. */
   onModeChange: (mode: SubmitMode) => void;
   /** Sends the Draft in the mode the reader picked. */
@@ -190,42 +186,26 @@ type BusyFooterActionsProps = {
   ) => Promise<void> | void;
   /** Stops the reply and the work it started. */
   onStop: () => void;
-  /** The state of the current turn. */
-  status: ChatStatus;
 };
 
 /**
  * The footer actions of a running turn.
  *
  * A Draft with content offers the two ways to add to the turn: wait for it, or
- * steer it. An empty Draft offers Stop and Send, because the reader has nothing
- * to add. One read of the Draft decides both sets, so they never show together.
+ * steer it. An empty Draft offers only Stop, because a send has nothing to
+ * carry. One read of the Draft decides both sets, so they never show together.
  */
 function BusyFooterActions({
-  busyMode,
   onModeChange,
   onSubmit,
   onStop,
-  status,
 }: BusyFooterActionsProps) {
   const { t } = useTranslation();
   const { canSubmit, draft } = useComposerRuntime();
   const { isEmpty } = useComposerState(draft);
 
   if (isEmpty) {
-    return (
-      <>
-        <ComposerStop onStop={onStop} />
-        <ComposerSubmit
-          label={
-            busyMode === "steering"
-              ? t("composer.send.steering")
-              : t("composer.send.followup")
-          }
-          status={status}
-        />
-      </>
-    );
+    return <ComposerStop onStop={onStop} />;
   }
 
   const send = (mode: SubmitMode) => {
@@ -292,7 +272,6 @@ export function SessionComposer({
   activity,
   approvalPolicy,
   breakdown,
-  busyMode,
   commands,
   compactDisabled,
   draft,
@@ -431,11 +410,9 @@ export function SessionComposer({
                 />
                 {isGenerating ? (
                   <BusyFooterActions
-                    busyMode={busyMode}
                     onModeChange={onBusyModeChange}
                     onSubmit={onSubmit}
                     onStop={onStop}
-                    status={status}
                   />
                 ) : (
                   <ComposerSubmit

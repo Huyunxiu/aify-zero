@@ -779,7 +779,6 @@ export function Conversation({
                   acceptsImage={acceptsImage}
                   activity={activityValue}
                   approvalPolicy={configuration.approvalPolicy}
-                  busyMode={busyMode}
                   commands={promptCommands}
                   compactDisabled={
                     isGenerating || sessionId === undefined || turns.length === 0
