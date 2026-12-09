@@ -1,13 +1,17 @@
 export type { ComposerQuestion } from "../../lib/composer-draft";
 export { ComposerButton } from "./button";
-export { Composer, useComposerDraft } from "./composer";
+export {
+  Composer,
+  useComposerDraft,
+  useComposerRuntime,
+  useComposerState,
+} from "./composer";
 export { ComposerEditor } from "./editor";
 export type { AgentCommand, AgentSkill } from "./editor";
 export {
   ComposerAddAttachments,
   ComposerAttachments,
   ComposerFooter,
-  ComposerStop,
   ComposerSubmit,
   ComposerTools,
 } from "./parts";

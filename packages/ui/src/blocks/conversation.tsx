@@ -309,7 +309,6 @@ export function Conversation({
     clearPending,
     error: sessionError,
     status,
-    stop,
     addToolApprovalResponse,
   } = useAgentSession({
     id: sessionKey,
@@ -550,7 +549,10 @@ export function Conversation({
     });
   };
 
-  const handleSubmit = async (question: ComposerQuestion) => {
+  const handleSubmit = async (
+    question: ComposerQuestion,
+    mode?: SubmitMode
+  ) => {
     if (!model) {
       return;
     }
@@ -656,7 +658,7 @@ export function Conversation({
     try {
       await submit({
         turn,
-        mode: isGenerating ? busyMode : undefined,
+        mode: mode ?? (isGenerating ? busyMode : undefined),
         payload: {
           model,
           modelEffort,
@@ -776,7 +778,6 @@ export function Conversation({
                   acceptsImage={acceptsImage}
                   activity={activityValue}
                   approvalPolicy={configuration.approvalPolicy}
-                  busyMode={busyMode}
                   commands={promptCommands}
                   compactDisabled={
                     isGenerating || sessionId === undefined || turns.length === 0
@@ -807,8 +808,6 @@ export function Conversation({
                   onQueueSend={handleQueueSend}
                   onRespond={handleRespondToolApproval}
                   onSubmit={handleSubmit}
-                  onStop={() => void stop()}
-                  onStopReplyOnly={() => void stop({ keepSubagents: true })}
                   pendingMessages={pendingMessages}
                   pendingQuestionnaire={pendingQuestionnaire}
                   projectId={configuration.projectId}

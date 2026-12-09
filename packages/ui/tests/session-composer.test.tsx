@@ -91,7 +91,6 @@ const props = (
   activity: emptyActivity(),
   approvalPolicy: "edit",
   breakdown,
-  busyMode: "steering",
   commands,
   compactDisabled: false,
   draft: draft(),
@@ -112,8 +111,6 @@ const props = (
   onQueueSend: noop,
   onRespond: noop,
   onSubmit: noop,
-  onStop: noop,
-  onStopReplyOnly: noop,
   pendingMessages: [],
   projectId: "project-1",
   projectLocked: false,
@@ -158,32 +155,30 @@ describe("the Session Composer", () => {
     expect(text(html)).not.toContain("Queue");
   });
 
-  test("adds the busy-turn controls while a turn runs", () => {
+  test("draws Queue and Steer to the right of the context gauge", () => {
     const html = renderToStaticMarkup(
-      <SessionComposer
-        {...props({ busyMode: "followup", status: "streaming" })}
-      />
+      <SessionComposer {...props({ status: "streaming" })} />
     );
 
     expect(
-      missingFrom(html, [
-        'aria-label="Stop"',
-        'aria-label="Stop options"',
-        'aria-label="Send as queued message"',
-        "Steer",
-        "Queue",
-      ])
+      missingFrom(html, ['aria-label="Context window usage"', "Steer", "Queue"])
     ).toStrictEqual([]);
+
+    const contextAt = html.indexOf('aria-label="Context window usage"');
+    const queueAt = html.indexOf("Queue");
+    const steerAt = html.indexOf("Steer");
+    expect(contextAt).toBeLessThan(queueAt);
+    expect(queueAt).toBeLessThan(steerAt);
   });
 
-  test("uses the steering label while the reader steers", () => {
+  test("leaves out stop and send while a turn runs", () => {
     const html = renderToStaticMarkup(
-      <SessionComposer
-        {...props({ busyMode: "steering", status: "streaming" })}
-      />
+      <SessionComposer {...props({ status: "streaming" })} />
     );
 
-    expect(html).toContain('aria-label="Send as steering message"');
+    expect(html).not.toContain('aria-label="Stop"');
+    expect(html).not.toContain('aria-label="Stop options"');
+    expect(html).not.toContain('aria-label="Send"');
   });
 
   test("warns when the Bot's Model no longer resolves", () => {
