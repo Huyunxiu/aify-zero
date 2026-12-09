@@ -76,6 +76,9 @@ README。
 只是变成了一条检查。
 
 `vp staged` 在暂存了 TypeScript 文件的提交里跑它，与格式化、lint 一起（`vite.config.ts`）。
+CI 也对着改动的基提交跑一遍，因为钩子可以被绕过，也可能根本没装。
+`vp run check:comments --base main` 是同一次读取，可以放在提交之前，一秒内出结果：写注释的
+时候就问它，而不是等提交被拒。
 
 ## 文档检查
 

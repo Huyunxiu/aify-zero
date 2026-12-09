@@ -32,12 +32,13 @@ Three dependencies ship one package per platform:
 They are optional dependencies. An install that skips optional packages leaves them out
 and reports no error. The same gap then looks like four unrelated failures:
 
-| Symptom                                  | Where                                                             |
-| ---------------------------------------- | ----------------------------------------------------------------- |
-| around 120 type errors                   | `packages/agent/src/attachments/`                                 |
-| 15 failed tests                          | `attachments/normalize.test.ts`, `tools/read-file.test.ts`        |
-| a failed build task                      | `scripts/stage-server-dist.ts`, "sharp platform packages missing" |
-| the database or the terminal cannot load | at run time                                                       |
+| Symptom                                    | Where                                                                              |
+| ------------------------------------------ | ---------------------------------------------------------------------------------- |
+| around 120 type errors                     | `packages/agent/src/attachments/`                                                  |
+| 15 failed tests                            | `attachments/normalize.test.ts`, `tools/read-file.test.ts`                         |
+| a failed build task                        | `scripts/stage-server-dist.ts`, "sharp platform packages missing"                  |
+| `vp run -r build` cannot find `typescript` | a local install missing the package a build task imports; CI installs from scratch |
+| the database or the terminal cannot load   | at run time                                                                        |
 
 None of those files is the change. `vp run doctor` names the absent package and the command
 that installs it.

@@ -81,7 +81,10 @@ staged diff and the staged content, so a comment the change does not touch is ne
 that is the rule in [Code comments](#code-comments), as a check.
 
 `vp staged` runs it on a commit that stages a TypeScript file, together with formatting and
-lint (`vite.config.ts`).
+lint (`vite.config.ts`). CI runs it against the change's base commit too, because a hook can
+be skipped or never installed. `vp run check:comments --base main` is the same read before
+committing, and it answers in under a second: reach for it while writing a comment, not after
+the commit is refused.
 
 ## The document check
 

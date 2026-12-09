@@ -42,8 +42,9 @@ local.db-*
 # 假供应商的录制，默认只在本地
 packages/agent/scenarios/recorded/
 
-# 端到端用例的现场与证据
-.e2e/
+# 端到端用例的现场与证据。不带斜杠：工作树里 `.e2e` 是指向共享目录的符号链接，
+# 而 `.e2e/` 只匹配目录，符号链接会被当成待提交的新文件。
+.e2e
 
 # Skills installed by the skills CLI. See docs/agents/skills.md.
 /.agents/skills/*
