@@ -1,5 +1,6 @@
 import type {
   AgentStep,
+  ApprovalRequestDescriptor,
   CompactionRecord,
   CompactionTrigger,
 } from "@workspace/agent-client";
@@ -169,7 +170,11 @@ export type ToolCallHookEvent = {
 export type ToolStartDecision =
   | { decision: "allow" }
   | { decision: "deny"; reason?: string }
-  | { decision: "ask" };
+  | {
+      decision: "ask";
+      reason?: string;
+      descriptor?: ApprovalRequestDescriptor;
+    };
 
 /**
  * Folds what every `pre_tool_call` handler said — and what the agent's own

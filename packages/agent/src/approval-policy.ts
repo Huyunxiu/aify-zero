@@ -40,6 +40,7 @@ const ANSWERS: Readonly<
   edit: {
     mutate: { decision: "allow" },
   },
+  auto: {},
   readonly: {
     mutate: { decision: "deny", reason: POLICY_REFUSAL.mutate },
     exec: { decision: "deny", reason: POLICY_REFUSAL.exec },
@@ -113,7 +114,8 @@ export type ApprovalClassResolver = (
 const APPROVAL_STRICTNESS: Readonly<Record<ApprovalPolicy, number>> = {
   readonly: 0,
   edit: 1,
-  unrestricted: 2,
+  auto: 2,
+  unrestricted: 3,
 };
 
 /**

@@ -1328,6 +1328,9 @@ export class AgentRunner {
       projectId: source.projectId,
       // A fork continues the same posture: what the source session lets pass must not ask again in the branch.
       approvalPolicy: source.approvalPolicy,
+      ...(source.allowRules && source.allowRules.length > 0
+        ? { allowRules: source.allowRules }
+        : {}),
     });
 
     return { sessionId: newSessionId };
@@ -1399,6 +1402,9 @@ export class AgentRunner {
       botId: host.botId,
       projectId: host.projectId,
       approvalPolicy: host.approvalPolicy,
+      ...(host.allowRules && host.allowRules.length > 0
+        ? { allowRules: host.allowRules }
+        : {}),
     });
 
     return { sessionId };

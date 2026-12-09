@@ -78,8 +78,10 @@ const requireAutomations = (
   return automations;
 };
 
-/** The Bot and the chat that scope one call. */
-const callContext = (environment: ToolEnvironment) => {
+const callContext = (
+  environment: ToolEnvironment,
+  approvalPolicy: () => ApprovalPolicy
+) => {
   const { botId, sessionId } = environment;
 
   if (botId === undefined) {
@@ -88,7 +90,7 @@ const callContext = (environment: ToolEnvironment) => {
     );
   }
 
-  return { botId, sessionId };
+  return { botId, sessionId, approvalPolicy: approvalPolicy() };
 };
 
 const modelRefSchema = z
@@ -241,7 +243,7 @@ const createAutomationCreateTool = ({
     description: AUTOMATION_CREATE_DESCRIPTION,
     inputSchema: AUTOMATION_CREATE_INPUT,
     execute: async (input) => {
-      const context = callContext(agentContext);
+      const context = callContext(agentContext, approvalPolicy);
       // An omitted field follows this run: the same Project, Model, effort, and
       // policy. The Bot is the only scope a call cannot name.
       const projectId = input.projectId ?? agentContext.projectId;
@@ -277,7 +279,10 @@ const createAutomationCreateTool = ({
   });
 };
 
-const createAutomationListTool = ({ agentContext }: AutomationToolDeps) => {
+const createAutomationListTool = ({
+  agentContext,
+  approvalPolicy,
+}: AutomationToolDeps) => {
   const automations = requireAutomations(agentContext);
 
   return tool<
@@ -288,7 +293,7 @@ const createAutomationListTool = ({ agentContext }: AutomationToolDeps) => {
     description: AUTOMATION_LIST_DESCRIPTION,
     inputSchema: AUTOMATION_LIST_INPUT,
     execute: async () => {
-      const { botId } = callContext(agentContext);
+      const { botId } = callContext(agentContext, approvalPolicy);
       const rows = await automations.list({ botId });
       const now = Date.now();
 
@@ -307,7 +312,10 @@ const createAutomationListTool = ({ agentContext }: AutomationToolDeps) => {
   });
 };
 
-const createAutomationUpdateTool = ({ agentContext }: AutomationToolDeps) => {
+const createAutomationUpdateTool = ({
+  agentContext,
+  approvalPolicy,
+}: AutomationToolDeps) => {
   const automations = requireAutomations(agentContext);
 
   return tool<
@@ -318,7 +326,7 @@ const createAutomationUpdateTool = ({ agentContext }: AutomationToolDeps) => {
     description: AUTOMATION_UPDATE_DESCRIPTION,
     inputSchema: AUTOMATION_UPDATE_INPUT,
     execute: async ({ automationId, ...patch }) => {
-      const context = callContext(agentContext);
+      const context = callContext(agentContext, approvalPolicy);
       // The assignment builds the request without a key for each absent field,
       // so "not sent" and "sent as null" stay different.
       const request: AutomationUpdateRequest = {
@@ -362,7 +370,10 @@ const createAutomationUpdateTool = ({ agentContext }: AutomationToolDeps) => {
   });
 };
 
-const createAutomationDeleteTool = ({ agentContext }: AutomationToolDeps) => {
+const createAutomationDeleteTool = ({
+  agentContext,
+  approvalPolicy,
+}: AutomationToolDeps) => {
   const automations = requireAutomations(agentContext);
 
   return tool<
@@ -373,7 +384,7 @@ const createAutomationDeleteTool = ({ agentContext }: AutomationToolDeps) => {
     description: AUTOMATION_DELETE_DESCRIPTION,
     inputSchema: AUTOMATION_DELETE_INPUT,
     execute: async ({ automationId }) => {
-      const { botId } = callContext(agentContext);
+      const { botId } = callContext(agentContext, approvalPolicy);
       const deleted = await automations.delete({ botId, automationId });
 
       return {

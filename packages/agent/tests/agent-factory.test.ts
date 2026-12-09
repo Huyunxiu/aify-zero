@@ -215,17 +215,23 @@ describe(createSessionAgent, () => {
       ])
     );
 
-    // 默认档放行改动；问卷仍然要问，那是组合根唯一保留的一问。
-    await expect(decide(agent, "write-file")).resolves.toStrictEqual({
+    // Default edit passes workspace writes; questionnaires still ask.
+    await expect(
+      decide(agent, "write-file", { path: "notes.md" })
+    ).resolves.toStrictEqual({
+      decision: "allow",
+    });
+    await expect(
+      decide(agent, "edit-file", { path: "notes.md" })
+    ).resolves.toStrictEqual({
       decision: "allow",
     });
     await expect(decide(agent, "delete-file")).resolves.toStrictEqual({
-      decision: "allow",
+      decision: "ask",
     });
     await expect(decide(agent, "questionnaire")).resolves.toStrictEqual({
       decision: "ask",
     });
-    await expect(decide(agent, "read-file")).resolves.toBeUndefined();
   });
 
   test("registers the timer tools only when the session has timers", async () => {
@@ -248,7 +254,9 @@ describe(createSessionAgent, () => {
     await expect(decide(agent, "host-tool")).resolves.toStrictEqual({
       decision: "deny",
     });
-    await expect(decide(agent, "read-file")).resolves.toBeUndefined();
+    await expect(decide(agent, "read-file")).resolves.toStrictEqual({
+      decision: "allow",
+    });
   });
 
   test("adds host extensions after the defaults", async () => {
@@ -358,16 +366,61 @@ describe(createSessionAgent, () => {
 });
 
 describe("approval policy", () => {
-  test("edit approves a mutation and still asks the interview", async () => {
+  test("edit approves workspace edits, asks commands/external writes, and asks the interview", async () => {
     const agent = await makeAgent({ approvalPolicy: "edit" });
 
-    await expect(decide(agent, "write-file")).resolves.toStrictEqual({
+    await expect(
+      decide(agent, "write-file", { path: "notes.md" })
+    ).resolves.toStrictEqual({
       decision: "allow",
+    });
+    await expect(
+      decide(agent, "write-file", { path: ".git/hooks/pre-commit" })
+    ).resolves.toMatchObject({ decision: "ask" });
+    await expect(
+      decide(agent, "bash", { command: "pnpm test" })
+    ).resolves.toMatchObject({
+      decision: "ask",
+      descriptor: {
+        suggestion: {
+          rule: { kind: "command", tool: "bash", tokens: ["pnpm", "test"] },
+          label: "pnpm test",
+        },
+      },
     });
     await expect(decide(agent, "questionnaire")).resolves.toStrictEqual({
       decision: "ask",
     });
-    await expect(decide(agent, "read-file")).resolves.toBeUndefined();
+    await expect(decide(agent, "read-file")).resolves.toStrictEqual({
+      decision: "allow",
+    });
+  });
+
+  test("allow rules outrank edit ask but never override readonly refusal", async () => {
+    const allowBash = {
+      kind: "command" as const,
+      tool: "bash" as const,
+      tokens: ["pnpm", "test"],
+    };
+
+    const editAgent = await makeAgent({
+      approvalPolicy: "edit",
+      allowRules: [allowBash],
+    });
+    await expect(
+      decide(editAgent, "bash", { command: "pnpm test packages/agent" })
+    ).resolves.toStrictEqual({ decision: "allow" });
+
+    const readonlyAgent = await makeAgent({
+      approvalPolicy: "readonly",
+      allowRules: [allowBash],
+    });
+    await expect(
+      decide(readonlyAgent, "bash", { command: "pnpm test" })
+    ).resolves.toStrictEqual({
+      decision: "deny",
+      reason: "This session's approval policy refuses shell commands.",
+    });
   });
 
   test("read-only denies a mutation and a command", async () => {
@@ -410,7 +463,9 @@ describe("approval policy", () => {
   test("spawning a subagent is not an interview", async () => {
     const agent = await makeAgent();
 
-    await expect(decide(agent, "create-subagent")).resolves.toBeUndefined();
+    await expect(decide(agent, "create-subagent")).resolves.toStrictEqual({
+      decision: "allow",
+    });
   });
 
   test("unrestricted closes the host's ask for a destructive tool", async () => {

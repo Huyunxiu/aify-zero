@@ -278,6 +278,8 @@ export type AutomationToolsCallContext = {
   readonly sessionId: string;
   /** The Bot that owns the call; every tool is scoped to it. */
   readonly botId: string;
+  /** Effective Approval Policy of the calling session. */
+  readonly approvalPolicy: ApprovalPolicy;
 };
 
 /**

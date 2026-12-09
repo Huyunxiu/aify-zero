@@ -54,6 +54,7 @@ describe(renderApprovalNotice, () => {
 
   test("says nothing about a session that refuses nothing", () => {
     expect(renderApprovalNotice("edit")).toBeUndefined();
+    expect(renderApprovalNotice("auto")).toBeUndefined();
     expect(renderApprovalNotice("unrestricted")).toBeUndefined();
   });
 });
@@ -72,7 +73,7 @@ describe(ApprovalPolicyExtension, () => {
   });
 
   test("leaves a session that refuses nothing with its prompt unchanged", async () => {
-    for (const policy of ["edit", "unrestricted"] as const) {
+    for (const policy of ["edit", "auto", "unrestricted"] as const) {
       const manager = makeManager();
       await manager.add(
         new ApprovalPolicyExtension({ id: "approval", policy })

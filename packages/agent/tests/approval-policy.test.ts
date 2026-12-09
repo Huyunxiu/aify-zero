@@ -79,8 +79,9 @@ describe(resolveServiceDecision, () => {
 });
 
 describe(strictestApprovalPolicy, () => {
-  test("readonly is stricter than edit, and edit is stricter than unrestricted", () => {
-    expect(strictestApprovalPolicy("unrestricted", "edit")).toBe("edit");
+  test("readonly is stricter than edit, edit is stricter than auto, and auto is stricter than unrestricted", () => {
+    expect(strictestApprovalPolicy("unrestricted", "auto")).toBe("auto");
+    expect(strictestApprovalPolicy("auto", "edit")).toBe("edit");
     expect(strictestApprovalPolicy("edit", "readonly")).toBe("readonly");
     expect(strictestApprovalPolicy("unrestricted", "readonly")).toBe(
       "readonly"
