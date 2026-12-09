@@ -65,6 +65,68 @@ export function deriveAutomationName(prompt: string): string {
 }
 
 /**
+ * The two halves of a run title, written once.
+ *
+ * A run is titled `YYYY-MM-DD HH:mm · <line>`: the firing stamp orders the folder,
+ * and the line says what the run is about. The store writes the opening line, the
+ * title pass replaces it with a summary, and a merged run moves the stamp forward
+ * and keeps the summary. All three read the separator here, so a reader and a
+ * writer cannot drift apart.
+ */
+const RUN_TITLE_SEPARATOR = " · ";
+
+/** The firing stamp of a run title, or an empty text when the title has none. */
+function titleHeading(title: string): string {
+  return title.split(RUN_TITLE_SEPARATOR)[0]?.trim() ?? "";
+}
+
+/** The line after the stamp, or an empty text when the title has none. */
+function titleLine(title: string): string {
+  const [, ...rest] = title.split(RUN_TITLE_SEPARATOR);
+
+  return rest.join(RUN_TITLE_SEPARATOR).trim();
+}
+
+/**
+ * The title of a run that just started.
+ * @param stamp - The firing time, `YYYY-MM-DD HH:mm` in the user's time zone.
+ * @param line - What the run is about, usually the first line of the Prompt.
+ * @returns For example `2026-12-09 09:00 · Check the nightly build`.
+ */
+export function automationRunTitle(stamp: string, line: string): string {
+  const text = line.trim();
+
+  return text === "" ? stamp : `${stamp}${RUN_TITLE_SEPARATOR}${text}`;
+}
+
+/**
+ * The title of a run whose first turn settled: the same stamp, a summary instead.
+ * @param current - The title the store wrote.
+ * @param summary - What the model said the run was about.
+ */
+export function automationRunSummary(current: string, summary: string): string {
+  const heading = titleHeading(current);
+  const text = summary.trim();
+
+  if (heading === "") {
+    return text;
+  }
+
+  return text === "" ? heading : `${heading}${RUN_TITLE_SEPARATOR}${text}`;
+}
+
+/**
+ * The title of a merged run after another firing: the new stamp, the same line.
+ * @param current - The title the run has now.
+ * @param stamp - The firing time of the newest firing.
+ */
+export function automationRunStamp(current: string, stamp: string): string {
+  const line = titleLine(current);
+
+  return line === "" ? stamp : `${stamp}${RUN_TITLE_SEPARATOR}${line}`;
+}
+
+/**
  * A stored recurrence rule.
  *
  * A calendar rule carries the IANA time zone it was written with: the rule keeps

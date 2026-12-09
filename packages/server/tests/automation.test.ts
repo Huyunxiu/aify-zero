@@ -440,8 +440,8 @@ describe("automation routes", () => {
   test("one Automation with no model cannot stop the others", async () => {
     const blocked = await create({ outputMode: "isolated", name: "Blocked" });
     const healthy = await create({ outputMode: "isolated", name: "Healthy" });
-    // No Bot default and no user default in this server, so a null model leaves
-    // this row impossible to start.
+    // This server sets no Bot default, so a null model leaves this row
+    // impossible to start.
     await server.db
       .update(automation_table)
       .set({ model: null })
@@ -484,9 +484,8 @@ describe("automation routes", () => {
 
     await server.runtime.automationStore.fireDueAutomations(firing);
 
-    // The rule froze `Asia/Shanghai` at write time, and the title reads the clock
-    // the user reads: 01:00 UTC is 09:00 there. The Prompt names the row until the
-    // first turn settles.
+    // The stamp reads the clock the user reads: 01:00 UTC is 09:00 in the setting.
+    // The Prompt names the row until the first turn settles.
     const runs = await allRuns(automation.id);
     expect(runs[0]?.title).toBe(
       "2026-12-09 09:00 · Check that the nightly build passed."
@@ -511,7 +510,6 @@ describe("automation routes", () => {
       db: server.db,
       now: Date.now,
       resolveBot: (botId) => resolveBotForRun(server.runtime.botRepo, botId),
-      resolveDefaultModel: () => Promise.resolve(null),
       resolveTimeZone: () => {
         timeZoneReads += 1;
 
@@ -549,7 +547,6 @@ describe("automation routes", () => {
 
   test("an Automation with no model of its own fires on the Bot default", async () => {
     await client.bot.update({ botId: DEFAULT_BOT_ID, defaultModel: MODEL });
-    await client.setting.update({ defaultModel: null });
     const { automation } = await client.automation.create({
       botId: DEFAULT_BOT_ID,
       prompt: "Run on whatever the Bot runs on.",
@@ -559,53 +556,72 @@ describe("automation routes", () => {
     const fired = await server.runtime.automationStore.fireDueAutomations(
       automation.dueAt
     );
-
-    const runs = await allRuns(automation.id);
-
-    expect({
-      model: automation.model,
-      fired: fired.filter((row) => row.automationId === automation.id).length,
-      runs: runs.length,
-    }).toStrictEqual({ model: null, fired: 1, runs: 1 });
-  });
-
-  test("an Automation with no model of its own fires on the user default", async () => {
-    await client.bot.update({ botId: DEFAULT_BOT_ID, defaultModel: null });
-    // A user default survives only when a provider carries that Model, so the
-    // settings name the provider before they name the default.
-    await client.setting.update({
-      providers: [
-        {
-          id: MODEL.providerId,
-          name: "Test",
-          protocol: "openai-chat",
-          baseURL: "http://127.0.0.1:1/v1",
-          apiKey: "test",
-          // Inactive: the settings keep the Model so the default survives, and
-          // no run reaches for a provider that is not there.
-          active: false,
-          models: [{ id: MODEL.modelId, name: "Automation", active: true }],
-        },
-      ],
-    });
-    await client.setting.update({ defaultModel: MODEL });
-    const { automation } = await client.automation.create({
-      botId: DEFAULT_BOT_ID,
-      prompt: "Run on the model the user chose.",
-      recurrence: INTERVAL,
-    });
-
-    const fired = await server.runtime.automationStore.fireDueAutomations(
-      automation.dueAt
+    const own = fired.find((row) => row.automationId === automation.id);
+    const inbox = await server.runtime.store.listInboxItems(
+      own?.sessionId ?? ""
     );
 
     const runs = await allRuns(automation.id);
 
     expect({
       model: automation.model,
-      fired: fired.filter((row) => row.automationId === automation.id).length,
+      landed: inbox[0]?.payload.model,
       runs: runs.length,
-    }).toStrictEqual({ model: null, fired: 1, runs: 1 });
+    }).toStrictEqual({ model: null, landed: MODEL, runs: 1 });
+  });
+
+  test("the Automation's own model wins over the Bot default", async () => {
+    const botModel = { providerId: "test-provider", modelId: "bot-model" };
+    await client.bot.update({ botId: DEFAULT_BOT_ID, defaultModel: botModel });
+    const { automation } = await client.automation.create({
+      botId: DEFAULT_BOT_ID,
+      model: MODEL,
+      prompt: "Run on the model this Automation names.",
+      recurrence: INTERVAL,
+    });
+
+    const fired = await server.runtime.automationStore.fireDueAutomations(
+      automation.dueAt
+    );
+    const own = fired.find((row) => row.automationId === automation.id);
+    const inbox = await server.runtime.store.listInboxItems(
+      own?.sessionId ?? ""
+    );
+
+    expect(inbox[0]?.payload.model).toStrictEqual(MODEL);
+  });
+
+  test("an edit moves an Automation to another Bot, and the next firing follows", async () => {
+    const firstModel = { providerId: "test-provider", modelId: "first-bot" };
+    const secondModel = { providerId: "test-provider", modelId: "second-bot" };
+    await client.bot.update({
+      botId: DEFAULT_BOT_ID,
+      defaultModel: firstModel,
+    });
+    const { automation } = await client.automation.create({
+      botId: DEFAULT_BOT_ID,
+      prompt: "Run on whichever Bot owns this Automation.",
+      recurrence: INTERVAL,
+    });
+    const { bot } = await client.bot.create({ name: "Second Bot" });
+    await client.bot.update({ botId: bot.id, defaultModel: secondModel });
+
+    const { automation: moved } = await client.automation.update({
+      automationId: automation.id,
+      botId: bot.id,
+    });
+    const fired = await server.runtime.automationStore.fireDueAutomations(
+      moved.dueAt
+    );
+    const own = fired.find((row) => row.automationId === automation.id);
+    const inbox = await server.runtime.store.listInboxItems(
+      own?.sessionId ?? ""
+    );
+
+    expect({
+      botId: moved.botId,
+      landed: inbox[0]?.payload.model,
+    }).toStrictEqual({ botId: bot.id, landed: secondModel });
   });
 
   test("an Automation with no run has no folder", async () => {

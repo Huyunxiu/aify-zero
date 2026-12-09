@@ -262,11 +262,6 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     db: options.db,
     resolveBot: async (botId) => await resolveBotForRun(botRepo, botId),
     resolveTimeZone: async () => await settingsService.resolveTimeZone(),
-    resolveDefaultModel: async () => {
-      const settings = await settingsService.getUserSettings();
-
-      return settings.defaultModel ?? null;
-    },
   });
 
   const scanMs = positiveEnv(env, SCAN_MS_ENV);

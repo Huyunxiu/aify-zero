@@ -48,10 +48,10 @@ import {
 import type { RecurrenceWords } from "./automation-format";
 
 /**
- * What `Run Now` says, by the reason the store started no run.
+ * What `Run now` says, keyed by the answer it brings back.
  *
- * The reason is the only input: a started run, an Automation with no Model, and a
- * run that is still going each get one line.
+ * Three answers, one line each: a run that started, an Automation with no Model to
+ * run on, and a run that is still going.
  */
 const RUN_NOW_NOTICES = {
   started: { description: "automations.runStarted", type: "success" },

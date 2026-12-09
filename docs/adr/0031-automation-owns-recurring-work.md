@@ -43,7 +43,7 @@ Three properties come from that one function:
 - An `interval` keeps its phase: it counts from the old `dueAt`, so a late scan does not
   move the cadence.
 
-`dueAt` is always the next scheduled firing. `Run Now` fires through the same path and
+`dueAt` is always the next scheduled firing. `Run now` fires through the same path and
 leaves `dueAt` alone, so a test run cannot move the cadence.
 
 Disabling an Automation is a pause, not a delete. Setting `enabled` back to true computes
@@ -67,7 +67,21 @@ the scan loop does not start a run.
 
 The inbox item is written with the existing notice shape, so a run reads a user Turn with
 one system Step whose source is `automation`. The title of a run Session is
-`YYYY-MM-DD HH:mm · <summary>`. A merged Session takes the stamp of its newest firing.
+`YYYY-MM-DD HH:mm · <summary>`. It starts as the stamp and the first line of the Prompt, and
+the title pass replaces that line with a summary when the first Turn settles. A merged
+Session takes the stamp of its newest firing and keeps the summary it has. One function pair
+in `agent-client` writes every one of those shapes, so the store and the title pass cannot
+disagree about the separator.
+
+The Model of a run comes from the Automation, then from its Bot. The Bot answers for the
+work it owns, so the user default Model is not in this chain: an Operator who wants another
+Model states it, and an Automation with no Model and no Bot default is refused at create
+time instead of failing later.
+
+A row that cannot start still keeps its `dueAt`. The scan skips it, logs one warning, and
+tries again next minute. This is not the overlap rule above: nothing was started, so no
+firing is owed. Moving `dueAt` past it would drop the occurrence for good, and the Operator
+who sets a Model a minute later would never learn that the work did not happen.
 
 An Automation run reads Bot Memory as any Session does. It is not a `main` Session, so it
 is outside Memory Consolidation and Transcript Recall, and its output does not dilute the

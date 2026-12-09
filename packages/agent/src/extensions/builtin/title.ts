@@ -1,4 +1,7 @@
-import { isSystemStepSource } from "@workspace/agent-client";
+import {
+  automationRunSummary,
+  isSystemStepSource,
+} from "@workspace/agent-client";
 import type { AgentTurn, ApprovalPolicy } from "@workspace/agent-client";
 import { logger } from "@workspace/shared/logger";
 import type { StepResultPerformance } from "ai";
@@ -207,7 +210,10 @@ export class TitleExtension extends Extension {
       }
 
       const title = isAutomation
-        ? automationTitle(session?.title ?? "", generated.text)
+        ? automationRunSummary(
+            session?.title ?? "",
+            sessionTitle(generated.text)
+          )
         : sessionTitle(generated.text);
 
       await deps.store.updateSessionById(sessionId, title);
@@ -262,23 +268,6 @@ export class TitleExtension extends Extension {
       }
     }
   }
-}
-
-/**
- * The title of one Automation run: the firing time, then a short summary.
- *
- * The Automation store writes the firing time as the whole title before it wakes
- * the run, so the time is the one the store chose in the user's time zone. This
- * function only keeps it and adds the summary of the run that just settled.
- * @param current - The title the store wrote.
- * @param summary - What the model said the run was about.
- * @returns For example `2026-12-09 09:00 · Nightly build check`.
- */
-export function automationTitle(current: string, summary: string): string {
-  const heading = current.split(" · ")[0]?.trim() ?? "";
-  const text = sessionTitle(summary);
-
-  return heading === "" ? text : `${heading} · ${text}`;
 }
 
 /** 一个用户 turn 里的纯文本；标题只需要这段。 */

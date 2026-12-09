@@ -10,6 +10,8 @@ import type {
   RecurrenceRule,
 } from "@workspace/agent-client";
 import {
+  automationRunStamp,
+  automationRunTitle,
   DEFAULT_AUTOMATION_OUTPUT_MODE,
   deriveAutomationName,
 } from "@workspace/agent-client";
@@ -84,17 +86,6 @@ export const formatFiringStamp = (
   const hour = value("hour") === "24" ? "00" : value("hour");
 
   return `${value("year")}-${value("month")}-${value("day")} ${hour}:${value("minute")}`;
-};
-
-/** Keep the summary of a merged run while its firing time moves forward. */
-const keepSummary = (current: string, stamp: string): string => {
-  const [heading = "", ...rest] = current.split(" · ");
-
-  if (rest.length === 0 || heading.trim() === "") {
-    return stamp;
-  }
-
-  return `${stamp} · ${rest.join(" · ")}`;
 };
 
 /** The two counts one folder row and the badge both read. */
@@ -172,13 +163,12 @@ export class AutomationNotFoundError extends Error {
 }
 
 /** The Model and effort one firing runs with, already resolved. */
-type RunSpec = { model: ModelRef; modelEffort?: string };
+type FiringModel = { model: ModelRef; modelEffort?: string };
 
 export class AutomationStore {
   readonly #db: Database;
   readonly #resolveBot: (botId: string) => Promise<BotDefaults>;
   readonly #resolveTimeZone: () => Promise<string>;
-  readonly #resolveDefaultModel: () => Promise<ModelRef | null>;
   readonly #now: () => number;
 
   constructor(deps: {
@@ -187,15 +177,12 @@ export class AutomationStore {
     resolveBot: (botId: string) => Promise<BotDefaults>;
     /** The IANA time zone that a calendar rule freezes at write time. */
     resolveTimeZone: () => Promise<string>;
-    /** The user's default model, when the Bot names none. */
-    resolveDefaultModel: () => Promise<ModelRef | null>;
     /** The clock; tests move it. */
     now?: () => number;
   }) {
     this.#db = deps.db;
     this.#resolveBot = deps.resolveBot;
     this.#resolveTimeZone = deps.resolveTimeZone;
-    this.#resolveDefaultModel = deps.resolveDefaultModel;
     this.#now = deps.now ?? Date.now;
   }
 
@@ -236,12 +223,11 @@ export class AutomationStore {
     const timeZone = await this.#resolveTimeZone();
     const recurrence = resolveRecurrence(input.recurrence, timeZone);
     const now = this.#now();
-    const model =
-      input.model ?? bot.defaultModel ?? (await this.#resolveDefaultModel());
+    const model = input.model ?? bot.defaultModel;
 
     if (model === null) {
       throw new Error(
-        `bot ${bot.id} has no default model, so automation ${JSON.stringify(input.prompt.slice(0, 40))} cannot start`
+        `bot ${bot.id} has no default model, so automation ${JSON.stringify(input.prompt.slice(0, 40))} needs one stated`
       );
     }
 
@@ -425,9 +411,9 @@ export class AutomationStore {
 
     const bot = await this.#resolveBot(automation.botId);
     const now = this.#now();
-    const spec = await this.#resolveRunSpec(automation, bot);
+    const firing = this.#firingModel(automation, bot);
 
-    if (spec === null) {
+    if (firing === null) {
       return {
         automationId,
         sessionId: null,
@@ -452,7 +438,7 @@ export class AutomationStore {
 
       // A manual run is not an occurrence: the notice names the scheduled time
       // that is still ahead, not a time this run would have moved to.
-      await this.#landFiring(tx, automation, spec, target.sessionId, {
+      await this.#landFiring(tx, automation, firing, target.sessionId, {
         dueAt: automation.dueAt,
         firedAt: now,
         nextDueAt: automation.dueAt,
@@ -482,18 +468,13 @@ export class AutomationStore {
   /**
    * The Model and effort one firing runs with.
    *
-   * The Automation's own choice, then the Bot default, then the user default:
-   * one chain, resolved before the write transaction so a row that cannot start
-   * never throws inside it. A null answer means this firing cannot run.
+   * The Automation's own choice, then its Bot's default: the Bot answers for the
+   * work it owns, and an Automation that names no Model runs on what its Bot runs
+   * on. The chain resolves before the write transaction, so a row that cannot
+   * start never throws inside it. A null answer means this firing cannot run.
    */
-  async #resolveRunSpec(
-    automation: Automation,
-    bot: BotDefaults
-  ): Promise<RunSpec | null> {
-    const model =
-      automation.model ??
-      bot.defaultModel ??
-      (await this.#resolveDefaultModel());
+  #firingModel(automation: Automation, bot: BotDefaults): FiringModel | null {
+    const model = automation.model ?? bot.defaultModel;
 
     if (model === null) {
       return null;
@@ -532,23 +513,23 @@ export class AutomationStore {
     // Bot may be created on the first read, and a row that cannot start must be
     // skipped here instead of throwing inside the transaction and rolling back
     // every other firing.
-    const runnable: { automation: Automation; spec: RunSpec }[] = [];
+    const runnable: { automation: Automation; firing: FiringModel }[] = [];
 
     for (const row of due) {
       const automation = toAutomation(row);
 
       try {
         const bot = await this.#resolveBot(automation.botId);
-        const spec = await this.#resolveRunSpec(automation, bot);
+        const firing = this.#firingModel(automation, bot);
 
-        if (spec === null) {
+        if (firing === null) {
           logger.warn(
             `[automations] ${automation.id} has no model to run with; it keeps its due time`
           );
           continue;
         }
 
-        runnable.push({ automation, spec });
+        runnable.push({ automation, firing });
       } catch (error) {
         // One Automation whose Bot or Model cannot be read must not stop every
         // other firing. It keeps its due time, and the next scan tries again.
@@ -566,7 +547,7 @@ export class AutomationStore {
     return await this.#db.transaction(async (tx) => {
       const fired: FiredAutomation[] = [];
 
-      for (const { automation, spec } of runnable) {
+      for (const { automation, firing } of runnable) {
         // Compute the next time from `now`, not from `dueAt`: after downtime the
         // missed occurrences collapse into this one firing (ADR 0031).
         const nextDueAt = nextOccurrence(automation.recurrence, {
@@ -576,7 +557,7 @@ export class AutomationStore {
         const target = await this.#targetSession(tx, automation, now);
 
         if (target.kind === "session") {
-          await this.#landFiring(tx, automation, spec, target.sessionId, {
+          await this.#landFiring(tx, automation, firing, target.sessionId, {
             dueAt: automation.dueAt,
             firedAt: now,
             nextDueAt,
@@ -752,7 +733,7 @@ export class AutomationStore {
 
     await tx.insert(session_table).values({
       id: sessionId,
-      title: `${stamp} · ${deriveAutomationName(automation.prompt)}`,
+      title: automationRunTitle(stamp, deriveAutomationName(automation.prompt)),
       botId: automation.botId,
       projectId: automation.projectId,
       kind: "automation",
@@ -806,7 +787,7 @@ export class AutomationStore {
           await tx
             .update(session_table)
             .set({
-              title: keepSummary(existing.title, stamp),
+              title: automationRunStamp(existing.title, stamp),
             })
             .where(eq(session_table.id, existing.id));
 
@@ -848,7 +829,7 @@ export class AutomationStore {
   async #landFiring(
     tx: Transaction,
     automation: Automation,
-    spec: RunSpec,
+    model: FiringModel,
     sessionId: string,
     firing: {
       dueAt: number;
@@ -874,7 +855,7 @@ export class AutomationStore {
         ...firing,
       }),
       payload: {
-        ...spec,
+        ...model,
         ...(automation.projectId === null
           ? {}
           : { projectId: automation.projectId }),
