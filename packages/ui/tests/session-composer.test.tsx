@@ -91,7 +91,6 @@ const props = (
   activity: emptyActivity(),
   approvalPolicy: "edit",
   breakdown,
-  busyMode: "steering",
   commands,
   compactDisabled: false,
   draft: draft(),
@@ -113,7 +112,6 @@ const props = (
   onRespond: noop,
   onSubmit: noop,
   onStop: noop,
-  onStopReplyOnly: noop,
   pendingMessages: [],
   projectId: "project-1",
   projectLocked: false,
@@ -158,32 +156,65 @@ describe("the Session Composer", () => {
     expect(text(html)).not.toContain("Queue");
   });
 
-  test("adds the busy-turn controls while a turn runs", () => {
+  test("offers only Stop while a turn runs with an empty Draft", () => {
+    const html = renderToStaticMarkup(
+      <SessionComposer {...props({ status: "streaming" })} />
+    );
+
+    expect(
+      missingFrom(html, [
+        'aria-label="Context window usage"',
+        'aria-label="Stop"',
+      ])
+    ).toStrictEqual([]);
+
+    const absent = [
+      'aria-label="Send',
+      'aria-label="Queue"',
+      'aria-label="Steer"',
+      "Queue",
+      "Steer",
+    ].filter((snippet) => html.includes(snippet));
+    expect(absent).toStrictEqual([]);
+  });
+
+  test("offers Queue and Steer while a turn runs with a Draft", () => {
     const html = renderToStaticMarkup(
       <SessionComposer
-        {...props({ busyMode: "followup", status: "streaming" })}
+        {...props({
+          draft: draft({ text: "Keep the workbench local." }),
+          status: "streaming",
+        })}
       />
     );
 
     expect(
       missingFrom(html, [
-        'aria-label="Stop"',
-        'aria-label="Stop options"',
-        'aria-label="Send as queued message"',
-        "Steer",
-        "Queue",
+        'aria-label="Context window usage"',
+        'aria-label="Queue"',
+        'aria-label="Steer"',
       ])
     ).toStrictEqual([]);
-  });
 
-  test("uses the steering label while the reader steers", () => {
-    const html = renderToStaticMarkup(
-      <SessionComposer
-        {...props({ busyMode: "steering", status: "streaming" })}
-      />
+    const visible = text(html);
+    expect([
+      visible.includes("Queue"),
+      visible.includes("Steer"),
+    ]).toStrictEqual([true, true]);
+
+    const absent = ['aria-label="Stop"', 'aria-label="Send'].filter((snippet) =>
+      html.includes(snippet)
     );
+    expect(absent).toStrictEqual([]);
 
-    expect(html).toContain('aria-label="Send as steering message"');
+    const order = [
+      'aria-label="Context window usage"',
+      'aria-label="Queue"',
+      'aria-label="Steer"',
+    ].map((snippet) => html.indexOf(snippet));
+    expect(order).toStrictEqual(
+      [...order].toSorted((left, right) => left - right)
+    );
   });
 
   test("warns when the Bot's Model no longer resolves", () => {
