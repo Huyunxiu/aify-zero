@@ -103,6 +103,7 @@ aify-zero 自己的蓝色，所以组件不挑颜色。组件说出一个角色�
   不是高亮，配方给它压了色度上限。
 - **按钮**：同一区域唯一主动作才用 `default`，持久的同级动作用 `secondary`，带边框的安静动作用 `outline`，工具栏或行内图标按钮用 `ghost`。
 - **状态**：默认用 `text-*` 图标/文字或浅底染色（`bg-destructive/10 text-destructive`）；实心 `bg-destructive text-destructive-foreground` 只留给明确的破坏性动作按钮。
+- **分段控件**：选中段是抬起的表面：在 `bg-muted` 轨道上用 `bg-card` 配 `shadow-sm`。它是唯一用 `shadow-sm` 而不是 `shadow-xs` 的控件，因为轨道只比它低一级。
 - **Hover 与浮层选中**：
 
 ```tsx

@@ -122,6 +122,9 @@ the recipe, where every palette gets it.
 - **Status**: default to a `text-*` icon/label or a soft tint (`bg-destructive/10
 text-destructive`); reserve solid `bg-destructive text-destructive-foreground` for
   explicit destructive actions.
+- **Segmented control**: a selected segment is a raised surface: `bg-card` with
+  `shadow-sm`, on a `bg-muted` tray. It is the one control that takes `shadow-sm` instead
+  of `shadow-xs`, because the tray sits only one step below it.
 - **Hover and floating selection**:
 
 ```tsx

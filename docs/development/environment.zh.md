@@ -32,12 +32,13 @@ ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY
 它们是可选依赖。一次跳过可选包的安装会把它们落下，而且不报错。缺口随后看起来像四件
 互不相关的事：
 
-| 症状                 | 落在哪                                                                |
-| -------------------- | --------------------------------------------------------------------- |
-| 约 120 条类型错误    | `packages/agent/src/attachments/`                                     |
-| 15 条测试失败        | `attachments/normalize.test.ts`、`tools/read-file.test.ts`            |
-| 一个构建任务失败     | `scripts/stage-server-dist.ts`，报「sharp platform packages missing」 |
-| 数据库或终端载不进来 | 运行时                                                                |
+| 症状                                  | 落在哪                                                                |
+| ------------------------------------- | --------------------------------------------------------------------- |
+| 约 120 条类型错误                     | `packages/agent/src/attachments/`                                     |
+| 15 条测试失败                         | `attachments/normalize.test.ts`、`tools/read-file.test.ts`            |
+| 一个构建任务失败                      | `scripts/stage-server-dist.ts`，报「sharp platform packages missing」 |
+| `vp run -r build` 找不到 `typescript` | 本机安装缺了构建任务要用的包；CI 是从零安装的                         |
+| 数据库或终端载不进来                  | 运行时                                                                |
 
 这些文件没有一处是这次改动。`vp run doctor` 会点名缺的那个包，以及装它的命令。
 
