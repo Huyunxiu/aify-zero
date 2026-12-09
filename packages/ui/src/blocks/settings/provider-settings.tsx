@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import { PROVIDER_PRESETS, slugifyProviderId } from "@workspace/shared/model";
 import type { ModelProtocol, ModelRef } from "@workspace/shared/model";
 import { providerKeyReference } from "@workspace/shared/provider-key";
@@ -30,6 +31,10 @@ import { Spinner } from "@workspace/ui/components/spinner";
 import { Switch } from "@workspace/ui/components/switch";
 import { Textarea } from "@workspace/ui/components/textarea";
 import { client } from "@workspace/ui/lib/orpc";
+import {
+  isAddRequested,
+  validateProviderSearch,
+} from "@workspace/ui/lib/provider-search";
 import { cn } from "@workspace/ui/lib/utils";
 import {
   ChevronRight,
@@ -232,10 +237,39 @@ function ProtocolPicker(props: {
 export function ProviderSettings() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const [editor, setEditor] = useState<Editor | null>(null);
+  const navigate = useNavigate();
+  const search: Record<string, unknown> = useSearch({ strict: false });
+  // A link from the empty model picker carries `add`. The dialog is already
+  // open on arrival, and only the address says so.
+  const addRequested = isAddRequested(validateProviderSearch(search));
+  const [editor, setEditor] = useState<Editor | null>(
+    addRequested ? { mode: "create" } : null
+  );
   const [listError, setListError] = useState<string | undefined>();
   // 列表开关的序号：只认最后一次切换的回包。
   const toggleSeq = useRef(0);
+
+  // A link can add the key while this screen already stands. The address, not
+  // only the first render, decides whether the dialog opens. Closing the dialog
+  // drops the key, so this effect cannot open it again.
+  useEffect(() => {
+    if (addRequested) {
+      setEditor({ mode: "create" });
+    }
+  }, [addRequested]);
+
+  /**
+   * Closes the editor and drops the `add` request from the address.
+   *
+   * The key is a request for one open, not a state the screen keeps. Leaving it
+   * behind would open the dialog again on a reload or a step back.
+   */
+  const closeEditor = () => {
+    setEditor(null);
+    if (addRequested) {
+      void navigate({ replace: true, search: {}, to: "/settings/provider" });
+    }
+  };
 
   const settingsQuery = useQuery({
     queryKey: ["settings"],
@@ -403,14 +437,14 @@ export function ProviderSettings() {
       {editor ? (
         <ProviderWorkbench
           key={editing?.id ?? "new"}
-          onClose={() => setEditor(null)}
+          onClose={closeEditor}
           onDelete={
             editing
               ? async () => {
                   await save(
                     providers.filter((provider) => provider.id !== editing.id)
                   );
-                  setEditor(null);
+                  closeEditor();
                 }
               : undefined
           }
@@ -437,7 +471,7 @@ export function ProviderSettings() {
               next,
               needsDefault ? { providerId: id, modelId: first.id } : undefined
             );
-            setEditor(null);
+            closeEditor();
           }}
           provider={editing}
         />

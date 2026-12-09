@@ -28,6 +28,7 @@ import {
   ResizablePanelGroup,
 } from "../components/resizable";
 import { toastManager } from "../components/toast";
+import { useAddProvider } from "../hooks/use-add-provider";
 import { useSessionConfig } from "../hooks/use-session-config";
 import { useSideAddress } from "../hooks/use-side-address";
 import { useSubagentAddress } from "../hooks/use-subagent-address";
@@ -113,6 +114,7 @@ export function Session({
 }: SessionProps) {
   const navigate = useNavigate();
   const search: Record<string, unknown> = useSearch({ strict: false });
+  const addProvider = useAddProvider();
   const { t } = useTranslation();
 
   const getSettingsQuery = useQuery({
@@ -488,6 +490,7 @@ export function Session({
       ? {}
       : { missingModel: config.botMissingModel }),
     models,
+    onAddProvider: addProvider,
     onApprovalPolicyChange: pickPolicy,
     onConfigureModel: () => {
       void navigate({

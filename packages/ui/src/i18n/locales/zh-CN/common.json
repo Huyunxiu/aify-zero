@@ -228,7 +228,8 @@
   },
   "modelSelect": {
     "search": "搜索模型…",
-    "back": "返回模型列表"
+    "back": "返回模型列表",
+    "typeCaseMeans": "一只浅浅的活字盘，薄壁隔出九格，九格全空；虚线字模标出一个模型本该占据的位置，指针点到哪格，它就跟到哪格。"
   },
   "modelCapability": {
     "reasoning": "推理能力",

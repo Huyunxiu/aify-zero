@@ -13,6 +13,9 @@ import { addedLines, commentViolations } from "./comment-language.js";
 
 const SOURCE_FILE = /\.(?:ts|tsx)$/u;
 
+/** `maxBuffer` defaults to 1 MiB, which the diff of a large merge exceeds. */
+const MAX_BUFFER = 64 * 1024 * 1024;
+
 /** `--base <ref>` sets the ref a change is read against; without it the index is read. */
 function baseRef(): string | undefined {
   const index = process.argv.indexOf("--base");
@@ -40,7 +43,11 @@ function contentFor(path: string, base: string | undefined): string {
     return execFileSync(
       "git",
       ["show", base === undefined ? `:${path}` : `HEAD:${path}`],
-      { encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] }
+      {
+        encoding: "utf-8",
+        maxBuffer: MAX_BUFFER,
+        stdio: ["ignore", "pipe", "ignore"],
+      }
     );
   } catch {
     return readFileSync(path, "utf-8");
@@ -61,7 +68,7 @@ if (candidates.length > 0) {
   const diff = execFileSync(
     "git",
     diffArguments(base, ["-U0", "--no-color", "--", ...candidates]),
-    { encoding: "utf-8" }
+    { encoding: "utf-8", maxBuffer: MAX_BUFFER }
   );
 
   let failures = 0;

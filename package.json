@@ -48,6 +48,7 @@
     "@workspace/config": "workspace:*",
     "@workspace/server": "workspace:*",
     "@workspace/shared": "workspace:*",
+    "happy-dom": "catalog:",
     "ultracite": "catalog:",
     "vite-plus": "catalog:",
     "vitest": "catalog:",

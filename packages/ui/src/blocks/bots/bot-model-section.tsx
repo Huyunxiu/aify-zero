@@ -5,6 +5,7 @@ import { Button } from "@workspace/ui/components/button";
 import { Input } from "@workspace/ui/components/input";
 import { Switch } from "@workspace/ui/components/switch";
 import { Textarea } from "@workspace/ui/components/textarea";
+import { useAddProvider } from "@workspace/ui/hooks/use-add-provider";
 import { flattenModels, sameModel } from "@workspace/ui/lib/models";
 import { client } from "@workspace/ui/lib/orpc";
 import { AlertTriangleIcon, XIcon } from "lucide-react";
@@ -27,6 +28,7 @@ import { useBotSettings } from "./bot-settings-context";
 export function BotModelSection() {
   const { bot, isSaving, onUpdate } = useBotSettings();
   const { t } = useTranslation();
+  const addProvider = useAddProvider();
   const [instructions, setInstructions] = useState(bot.instructions ?? "");
   const [compactionDraft, setCompactionDraft] = useState({
     ...DEFAULT_BOT_COMPACTION_OVERRIDE,
@@ -119,6 +121,7 @@ export function BotModelSection() {
                 models={models}
                 model={bot.defaultModel ?? undefined}
                 modelEffort={bot.defaultEffort ?? ModelEffort.Default}
+                onAddProvider={addProvider}
                 onModelChange={(ref) => {
                   void onUpdate({
                     defaultModel: ref,

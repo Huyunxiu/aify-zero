@@ -3,6 +3,7 @@ import type { ModelRef } from "@workspace/shared/model";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { Button } from "../components/button";
 import {
   Combobox,
   ComboboxCollection,
@@ -22,6 +23,7 @@ import {
 import { sameModel } from "../lib/models";
 import type { ModelOption } from "../lib/models";
 import { ComposerButton } from "./composer";
+import { TypeCaseIllustration } from "./hairline/type-case-illustration";
 import { ModelLogo } from "./model-logo";
 import { providerKeyFor } from "./provider-logo";
 
@@ -29,6 +31,13 @@ export type ModelSelectProps = {
   models: ModelOption[];
   model: ModelRef | undefined;
   modelEffort: ModelEffort | undefined;
+  /**
+   * Opens the provider settings screen from the empty popup.
+   *
+   * Only a surface that can reach settings passes it. Without it, the popup
+   * says that no model exists and offers no action.
+   */
+  onAddProvider?: (() => void) | undefined;
   onModelChange: (model: ModelRef) => void;
   onModelEffortChange: (effort: ModelEffort) => void;
 };
@@ -72,6 +81,7 @@ export function ModelSelect({
   models,
   model,
   modelEffort = ModelEffort.Default,
+  onAddProvider,
   onModelChange,
   onModelEffortChange,
 }: ModelSelectProps) {
@@ -114,6 +124,17 @@ export function ModelSelect({
       onModelEffortChange(next);
     }
     setOpen(false);
+  };
+
+  /**
+   * Closes the popup, then leaves for the provider settings screen.
+   *
+   * The order matters: the popup holds the focus, and a popup left open would
+   * keep it while the page changes under it.
+   */
+  const addProvider = () => {
+    setOpen(false);
+    onAddProvider?.();
   };
 
   return (
@@ -166,10 +187,12 @@ export function ModelSelect({
           placeholder={t("modelSelect.search")}
           showTrigger={false}
         />
-        <ComboboxEmpty>
-          {query.trim().length > 0
-            ? t("settings.provider.noMatches")
-            : t("settings.provider.noModels")}
+        <ComboboxEmpty className="flex-col items-center gap-2">
+          <ModelSelectEmpty
+            models={models}
+            onAddProvider={onAddProvider ? addProvider : undefined}
+            query={query}
+          />
         </ComboboxEmpty>
         <ComboboxScrollArea maxHeight="max-h-80" stickyHeader>
           {(group: ProviderGroup) => (
@@ -199,6 +222,45 @@ export function ModelSelect({
         ) : null}
       </ComboboxContent>
     </Combobox>
+  );
+}
+
+/**
+ * What the popup says when it holds nothing.
+ *
+ * With no models at all, the type-case figure says it with the drawing. A
+ * surface that can reach settings offers the action that fixes the cause, and
+ * the line gives way to that button. With models that the query filtered out,
+ * one line says it and no action is offered.
+ */
+export function ModelSelectEmpty({
+  models,
+  onAddProvider,
+  query,
+}: {
+  models: readonly ModelOption[];
+  onAddProvider?: (() => void) | undefined;
+  query: string;
+}) {
+  const { t } = useTranslation();
+  const filter = query.trim();
+  const holdsNothing = models.length === 0 && filter.length === 0;
+
+  return (
+    <>
+      {holdsNothing ? <TypeCaseIllustration /> : null}
+      {holdsNothing && onAddProvider ? (
+        <Button onClick={onAddProvider} size="sm" type="button" variant="ghost">
+          {t("settings.provider.addProvider")}
+        </Button>
+      ) : (
+        <span>
+          {filter.length > 0
+            ? t("settings.provider.noMatches")
+            : t("settings.provider.noModels")}
+        </span>
+      )}
+    </>
   );
 }
 

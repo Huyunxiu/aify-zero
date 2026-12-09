@@ -21,6 +21,10 @@ export default defineConfig({
       "packages/ui/src/components/**.tsx",
       "packages/ui/src/blocks/message.tsx",
       "packages/ui/src/blocks/conversation.tsx",
+      // The hairline kernel and figure are copied byte for byte; a format pass
+      // would break the source hash in the kernel header.
+      "packages/ui/src/blocks/hairline/kernel.js",
+      "packages/ui/src/blocks/hairline/type-case.js",
     ],
   },
   lint: {
@@ -40,6 +44,10 @@ export default defineConfig({
       "packages/ui/src/components/**.tsx",
       "packages/ui/src/blocks/message.tsx",
       "packages/ui/src/blocks/conversation.tsx",
+      // The hairline kernel and figure are copied byte for byte; lint rules do
+      // not apply to an upstream script.
+      "packages/ui/src/blocks/hairline/kernel.js",
+      "packages/ui/src/blocks/hairline/type-case.js",
     ],
     options: { typeAware: true, typeCheck: true },
     rules: {
