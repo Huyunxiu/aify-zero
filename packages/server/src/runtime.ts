@@ -39,6 +39,13 @@ import { createSessionHostResolver } from "./session/agent";
 import { createSessionDirectoryResolver } from "./session/directories";
 import { createSessionHost } from "./session/host";
 import { createSubagentHostResolver } from "./session/subagent-host";
+import {
+  createSessionEventLog,
+  readEventLogSettings,
+} from "./storage/event-log";
+import { createEventLogCompressor } from "./storage/event-log-compressor";
+import type { SessionEventLogBackend } from "./storage/event-log/types";
+import { createSessionLocks } from "./storage/session-lock";
 import { SQLiteStore } from "./storage/sqlite-store";
 import { createBotsChangedChannel } from "./ws-channel";
 
@@ -71,6 +78,10 @@ export interface CreateServerRuntimeOptions {
   readonly createMcpConnection?: (
     server: McpServerConfig
   ) => McpConnectionHandle;
+  /** Overrides `AIFY_EVENT_STORE`, so a test names the backend it proves. */
+  readonly eventStore?: SessionEventLogBackend;
+  /** Overrides `AIFY_EVENT_COMPRESS_IDLE_DAYS`; 0 disables cold compression. */
+  readonly compressIdleDays?: number;
 }
 
 /**
@@ -82,7 +93,27 @@ export interface CreateServerRuntimeOptions {
 export function createServerRuntime(options: CreateServerRuntimeOptions) {
   const env = options.env ?? process.env;
   const paths = createDataPaths(options.dataDir);
-  const store = new SQLiteStore(options.db);
+  const eventLogSettings = readEventLogSettings({
+    env,
+    ...(options.eventStore === undefined
+      ? {}
+      : { backend: options.eventStore }),
+    ...(options.compressIdleDays === undefined
+      ? {}
+      : { compressIdleDays: options.compressIdleDays }),
+  });
+  const locks = createSessionLocks();
+  const eventLog = createSessionEventLog({
+    db: options.db,
+    settings: eventLogSettings,
+    sessionDirOf: (sessionId) => paths.getSessionDir(sessionId),
+    locks,
+  });
+  const store = new SQLiteStore(options.db, {
+    eventLog,
+    locks,
+    compressIdleDays: eventLogSettings.compressIdleDays,
+  });
   const jobs = new JobRegistry();
   const sandboxes = createSandboxRegistry({ env });
   const outboxChannels = createOutboxChannels();
@@ -226,6 +257,8 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     channels: outboxChannels,
   });
 
+  const eventLogCompressor = createEventLogCompressor({ store });
+
   const sessionHost = createSessionHost({
     runner: agentRunner,
     store,
@@ -280,6 +313,20 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
         logger.warn("[startup] the transcript index rebuild failed", error);
       }
 
+      // The record is the truth, and recovery reads the rows it explains: a
+      // crash between an event and its row is settled here, before the runner
+      // settles the interrupted turns themselves.
+      try {
+        const reconciled = await store.reconcileInterruptedEventLogs();
+        if (reconciled > 0) {
+          logger.warn(
+            `[startup] reconciled ${reconciled} turn row(s) from the event log`
+          );
+        }
+      } catch (error) {
+        logger.warn("[startup] the event log reconciliation failed", error);
+      }
+
       const startup = await sessionHost.start();
       if (stopped) {
         return startup;
@@ -300,6 +347,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
       }
 
       timerScheduler.start();
+      eventLogCompressor.start();
       await outboxDispatcher.start();
       if (stopped) {
         return startup;
@@ -331,6 +379,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
       }
       await Promise.all([
         timerScheduler.stop(),
+        eventLogCompressor.stop(),
         outboxDispatcher.stop(),
         memoryConsolidation.stop(),
       ]);
@@ -361,6 +410,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     botsChanged,
     outboxDispatcher,
     timerScheduler,
+    eventLogCompressor,
     agentRunner,
     sessionHost,
     mcpHost,
