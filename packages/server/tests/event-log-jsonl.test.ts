@@ -561,6 +561,114 @@ describe("the JSONL session event log", () => {
     }
   });
 
+  test("rebuilds a cold log from disk in a fresh process", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "aify-event-cold-rebuild-"));
+    const dataDir = path.join(dir, "data");
+    const db = createDb({ url: `file:${path.join(dir, "test.db")}` });
+    await migrateDb(db);
+
+    try {
+      const first = createServerRuntime({ db, dataDir });
+      await first.start();
+      const sessionId = "session-cold-rebuild";
+      await saveSession(first, sessionId);
+      await writeUserTurn(first, sessionId, "u1", "what is the plan?");
+      await writeAnswerTurn(first, sessionId, "a1", "u1", "the plan");
+      await fillHotLog(first, sessionId);
+      await first.store.compressIdleEventLogs({
+        now: Date.now() + 8 * DAY_MS,
+      });
+      const cold = coldPathOf(dataDir, sessionId);
+      await first.stop();
+
+      // The idle pass is off, so this process reads no log before the rebuild:
+      // the cold file must be decompressed here, not served from a warm cache.
+      const second = createServerRuntime({
+        db,
+        dataDir,
+        compressIdleDays: 0,
+      });
+      try {
+        await second.start();
+        // Only the record can rebuild these turns now.
+        await db.delete(turn_table).where(eq(turn_table.sessionId, sessionId));
+
+        const rebuilt = await second.store.rebuildTurns(sessionId);
+
+        expect({
+          ids: rebuilt.map((turn) => turn.id),
+          sessionIds: rebuilt.map((turn) => turn.sessionId),
+          statuses: rebuilt.map((turn) => turn.status),
+          stepCounts: rebuilt.map((turn) => turn.summary?.stepCount),
+          answerStepSeq: rebuilt[1]?.summary?.answerStepSeq,
+          coldKept: existsSync(cold),
+        }).toStrictEqual({
+          ids: ["u1", "a1"],
+          sessionIds: [sessionId, sessionId],
+          statuses: ["done", "done"],
+          stepCounts: [1, 1],
+          answerStepSeq: 0,
+          coldKept: true,
+        });
+      } finally {
+        await second.stop();
+      }
+    } finally {
+      closeDb(db);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("loses no fact when an append races the idle compression", async () => {
+    await withHarness("aify-event-seal-race-", async ({ dataDir, runtime }) => {
+      const sessionId = "session-seal-race";
+      await saveSession(runtime, sessionId);
+      await fillHotLog(runtime, sessionId);
+
+      const appends = Array.from(
+        { length: 8 },
+        async (_, index) =>
+          await runtime.store.appendSessionEvent({
+            sessionId,
+            event: {
+              type: "action",
+              at: 1000 + index,
+              payload: { index },
+            },
+          })
+      );
+      const [numbers, sealed] = await Promise.all([
+        Promise.all(appends),
+        runtime.store.compressIdleEventLogs({
+          now: Date.now() + 8 * DAY_MS,
+        }),
+      ]);
+
+      const events = await runtime.store.listSessionEvents({
+        sessionId,
+        limit: 500,
+      });
+      const seqs = events.map((event) => event.seq);
+
+      expect({
+        sealed,
+        appended: numbers.toSorted((left, right) => left - right),
+        count: seqs.length,
+        contiguous: seqs.every((seq, index) => seq === index + 1),
+        // A seal and an unseal both leave exactly one primary file.
+        oneFile:
+          existsSync(hotPathOf(dataDir, sessionId)) !==
+          existsSync(coldPathOf(dataDir, sessionId)),
+      }).toStrictEqual({
+        sealed: 1,
+        appended: [121, 122, 123, 124, 125, 126, 127, 128],
+        count: 128,
+        contiguous: true,
+        oneFile: true,
+      });
+    });
+  });
+
   test("serializes concurrent writes so seq and step positions stay stable", async () => {
     await withHarness(
       "aify-event-concurrent-",
