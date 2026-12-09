@@ -122,6 +122,50 @@ describe("the Subagent approval bar", () => {
 
     expect(markup.match(/<button[^>]*disabled/g) ?? []).toHaveLength(2);
   });
+
+  test("shows all four actions when suggestion is attached and displays requestReason", () => {
+    const markup = renderToStaticMarkup(
+      <BackgroundActivityProvider
+        value={{
+          ...activityValue([
+            waitingSubagent({
+              pendingApprovals: [
+                pendingApproval({
+                  requestReason: "Escalated by Approval Judge.",
+                  descriptor: {
+                    suggestion: {
+                      rule: {
+                        kind: "mcp",
+                        toolName: "guard__destroy",
+                        serverName: "guard",
+                      },
+                      label: "guard:destroy",
+                      persistentScope: "project",
+                    },
+                  },
+                }),
+              ],
+            }),
+          ]),
+          controls: {
+            ...rowControls,
+            pending: new Set(["approval:approval-1"]),
+          },
+        }}
+      >
+        <SubagentApprovalBar />
+      </BackgroundActivityProvider>
+    );
+
+    expect(markup).toContain("Escalated by Approval Judge.");
+    expect(markup).toContain(
+      "Always allow &#x27;guard:destroy&#x27; in this session"
+    );
+    expect(markup).toContain(
+      "Always allow &#x27;guard:destroy&#x27; in this project"
+    );
+    expect(markup.match(/<button[^>]*disabled/g) ?? []).toHaveLength(4);
+  });
 });
 
 describe(formatApprovalToolName, () => {

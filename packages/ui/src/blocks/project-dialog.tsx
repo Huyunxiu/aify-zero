@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import type { AllowRule } from "@workspace/agent-client";
 import { getErrorMessage } from "@workspace/shared/errors";
 import { Badge } from "@workspace/ui/components/badge";
 import { Button } from "@workspace/ui/components/button";
@@ -37,6 +38,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { client } from "../lib/orpc";
+import { AllowRulesList } from "./allow-rules-list";
 import { FolderIcon } from "./folder-icon";
 
 type DirRow = {
@@ -79,6 +81,7 @@ export type ProjectSummary = {
   name: string;
   primaryDir: string;
   additionalDirs: string[];
+  allowRules?: AllowRule[];
 };
 
 type ProjectDialogProps = {
@@ -115,12 +118,16 @@ export function ProjectDialog({
       : [{ id: nanoid(), value: "" }]
   );
   const [errors, setErrors] = useState<FieldErrors>(EMPTY_ERRORS);
+  const [allowRules, setAllowRules] = useState<AllowRule[]>(
+    () => project?.allowRules ?? []
+  );
 
   const saveProjectMutation = useMutation({
     mutationFn: async (input: {
       name: string;
       primaryDir: string;
       additionalDirs: string[];
+      allowRules?: AllowRule[];
     }) =>
       project
         ? await client.project.update({ projectId: project.id, ...input })
@@ -275,6 +282,7 @@ export function ProjectDialog({
       name: resolvedName,
       primaryDir: trimmedDir,
       additionalDirs,
+      ...(project ? { allowRules } : {}),
     });
   }
 
@@ -413,6 +421,17 @@ export function ProjectDialog({
                   {t("projects.dialog.addDirectory")}
                 </Button>
               </Field>
+
+              {project ? (
+                <Field>
+                  <FieldLabel>{t("allowRules.projectTitle")}</FieldLabel>
+                  <AllowRulesList
+                    disabled={saveProjectMutation.isPending}
+                    onChange={setAllowRules}
+                    rules={allowRules}
+                  />
+                </Field>
+              ) : null}
             </FieldGroup>
           </form>
         </div>

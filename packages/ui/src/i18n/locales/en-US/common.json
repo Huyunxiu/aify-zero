@@ -29,6 +29,11 @@
         "description": "Open this link on another device within ten minutes. The link works once; the device then keeps its own token until you revoke it.",
         "create": "New link",
         "creating": "Creating…"
+      },
+      "approvalJudgeModel": {
+        "title": "Approval Judge model",
+        "description": "Model that reviews tool calls under the Auto Approval Policy.",
+        "followSession": "Follow session model"
       }
     },
     "appearance": {
@@ -254,17 +259,40 @@
     "btw": "btw"
   },
   "approvalPolicy": {
-    "label": "Approvals",
+    "label": "Approval policy",
     "values": {
       "readonly": "Read-only",
       "edit": "Edit",
+      "auto": "Auto",
       "unrestricted": "Full access"
     },
     "hints": {
       "readonly": "Denies writes and commands; reads still work",
-      "edit": "Applies changes without asking; interactive tools still ask",
+      "edit": "Writes inside the workspace without asking; other actions ask",
+      "auto": "Runs safe workspace actions and checks others with the Approval Judge",
       "unrestricted": "Nothing interrupts except the questionnaire"
     }
+  },
+  "approvalActions": {
+    "approveOnce": "Approve",
+    "approved": "Approved",
+    "alwaysAllowSession": "Always allow '{{label}}' in this session",
+    "alwaysAllowProject": "Always allow '{{label}}' in this project",
+    "alwaysAllowBot": "Always allow '{{label}}' in this Bot",
+    "deny": "Deny",
+    "denied": "Denied",
+    "denyPlaceholder": "Tell the agent how to proceed (optional)",
+    "cancel": "Cancel"
+  },
+  "allowRules": {
+    "title": "Allow Rules",
+    "sessionTitle": "Session Allow Rules",
+    "projectTitle": "Project Allow Rules",
+    "botTitle": "Bot Allow Rules",
+    "count": "Allow Rules ({{count}})",
+    "empty": "No Allow Rules configured.",
+    "clearAll": "Clear all",
+    "remove": "Remove Allow Rule"
   },
   "compaction": {
     "title": "Context compacted",
@@ -854,6 +882,7 @@
     "deleteBody": "It deletes {{count}} run(s) too. The chat it was created from stays.",
     "badgeWaitReview": "{{count}} automation run(s) wait for your answer",
     "badgeUnread": "{{count}} automation run(s) are unread",
+    "waitReviewCount": "{{count}} awaiting review",
     "form": {
       "name": "Name",
       "namePlaceholder": "Optional. An empty name comes from the prompt.",

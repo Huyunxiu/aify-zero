@@ -29,6 +29,11 @@
         "description": "在十分钟内到另一台设备上打开这条链接。链接只能用一次；之后那台设备各持一枚令牌，在你吊销之前一直有效。",
         "create": "生成链接",
         "creating": "生成中…"
+      },
+      "approvalJudgeModel": {
+        "title": "审批裁判模型",
+        "description": "在自动审批策略下审核工具调用的模型。",
+        "followSession": "跟随当前会话模型"
       }
     },
     "appearance": {
@@ -254,17 +259,40 @@
     "btw": "btw"
   },
   "approvalPolicy": {
-    "label": "审批",
+    "label": "审批策略",
     "values": {
       "readonly": "只读",
       "edit": "编辑",
+      "auto": "自动",
       "unrestricted": "完全访问"
     },
     "hints": {
       "readonly": "拒绝写入与命令，读取照常",
-      "edit": "改动类直接放行，交互仍然问你",
+      "edit": "工作区内写文件免审批，其余操作会询问你",
+      "auto": "安全写操作直接放行，其余由审批裁判判断是否自动执行",
       "unrestricted": "除了问卷都不打断"
     }
+  },
+  "approvalActions": {
+    "approveOnce": "批准",
+    "approved": "已批准",
+    "alwaysAllowSession": "在当前会话中始终放行“{{label}}”",
+    "alwaysAllowProject": "在此项目中始终放行“{{label}}”",
+    "alwaysAllowBot": "在此 Bot 中始终放行“{{label}}”",
+    "deny": "拒绝",
+    "denied": "已拒绝",
+    "denyPlaceholder": "可选：告诉智能体下一步怎么处理",
+    "cancel": "取消"
+  },
+  "allowRules": {
+    "title": "放行规则",
+    "sessionTitle": "当前会话放行规则",
+    "projectTitle": "项目放行规则",
+    "botTitle": "Bot 放行规则",
+    "count": "放行规则 ({{count}})",
+    "empty": "暂无放行规则。",
+    "clearAll": "全部清除",
+    "remove": "移除放行规则"
   },
   "compaction": {
     "title": "上下文已压缩",
@@ -854,6 +882,7 @@
     "deleteBody": "会同时删除 {{count}} 次运行记录。创建它的会话会保留。",
     "badgeWaitReview": "{{count}} 次自动化运行等待你的确认",
     "badgeUnread": "{{count}} 次自动化运行未读",
+    "waitReviewCount": "{{count}} 项待审核",
     "form": {
       "name": "名称",
       "namePlaceholder": "可留空，留空时由提示词生成。",

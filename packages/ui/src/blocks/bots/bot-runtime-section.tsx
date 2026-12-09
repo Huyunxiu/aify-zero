@@ -17,6 +17,7 @@ import { PlusIcon, Trash2Icon } from "lucide-react";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { AllowRulesList } from "../allow-rules-list";
 import { ApprovalPolicySelect } from "../approval-policy-select";
 import {
   SettingGroup,
@@ -231,6 +232,28 @@ export function BotRuntimeSection() {
                 }}
               />
             </SettingItemActions>
+          </SettingItem>
+        </SettingGroup>
+      </div>
+
+      <div>
+        <SettingGroupHeader>
+          <SettingGroupTitle className="text-base">
+            {t("allowRules.botTitle")}
+          </SettingGroupTitle>
+        </SettingGroupHeader>
+
+        <SettingGroup>
+          <SettingItem variant="muted">
+            <div className="w-full">
+              <AllowRulesList
+                disabled={isSaving}
+                onChange={(next) => {
+                  void onUpdate({ allowRules: next });
+                }}
+                rules={bot.allowRules}
+              />
+            </div>
           </SettingItem>
         </SettingGroup>
       </div>

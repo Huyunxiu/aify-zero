@@ -483,11 +483,25 @@ export function Session({
   );
 
   const configuration: ConversationConfiguration = {
+    allowRules: loadedSession?.allowRules ?? [],
     approvalPolicy: config.approvalPolicy,
     ...(config.botMissingModel === undefined
       ? {}
       : { missingModel: config.botMissingModel }),
     models,
+    ...(sessionId === undefined
+      ? {}
+      : {
+          onAllowRulesChange: (allowRules) => {
+            void client.session
+              .setAllowRules({ sessionId, allowRules })
+              .then(() =>
+                queryClient.invalidateQueries({
+                  queryKey: ["getSession", sessionId],
+                })
+              );
+          },
+        }),
     onApprovalPolicyChange: pickPolicy,
     onConfigureModel: () => {
       void navigate({

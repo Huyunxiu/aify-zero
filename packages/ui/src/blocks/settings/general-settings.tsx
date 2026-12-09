@@ -1,3 +1,5 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ModelRef } from "@workspace/shared/model";
 import { useLang } from "@workspace/ui/blocks/lang-provider";
 import { Button } from "@workspace/ui/components/button";
 import { Input } from "@workspace/ui/components/input";
@@ -10,6 +12,7 @@ import {
   SelectValue,
 } from "@workspace/ui/components/select";
 import { toastManager } from "@workspace/ui/components/toast";
+import { flattenModels } from "@workspace/ui/lib/models";
 import { client } from "@workspace/ui/lib/orpc";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -36,11 +39,66 @@ import {
  *
  * @returns One row to mint a link, and the link that was minted.
  */
+const FOLLOW_SESSION_VALUE = "__follow_session__";
+
+function encodeModelRef(ref: ModelRef): string {
+  return JSON.stringify(ref);
+}
+
+function decodeModelRef(value: string): ModelRef | null {
+  if (value === FOLLOW_SESSION_VALUE) {
+    return null;
+  }
+  const parsed = JSON.parse(value) as Partial<ModelRef>;
+  if (
+    typeof parsed.providerId === "string" &&
+    typeof parsed.modelId === "string"
+  ) {
+    return { providerId: parsed.providerId, modelId: parsed.modelId };
+  }
+  return null;
+}
+
 export function GeneralSettings() {
   const { t } = useTranslation();
+  const queryClient = useQueryClient();
   const langContext = useLang();
   const [link, setLink] = useState<string>();
   const [creating, setCreating] = useState(false);
+
+  const settingsQuery = useQuery({
+    queryKey: ["settings"],
+    queryFn: async () => await client.setting.get(),
+  });
+
+  const judgeMutation = useMutation({
+    mutationFn: async (approvalJudgeModel: ModelRef | null) =>
+      await client.setting.update({ approvalJudgeModel }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["settings"] });
+    },
+    onError: () => {
+      toastManager.add({ title: t("requestFailed"), type: "error" });
+    },
+  });
+
+  const activeModels = flattenModels(settingsQuery.data?.providers ?? []);
+  const judgeItems = [
+    {
+      label: t("settings.general.approvalJudgeModel.followSession"),
+      value: FOLLOW_SESSION_VALUE,
+    },
+    ...activeModels.map((option) => ({
+      label: `${option.providerName} · ${option.name}`,
+      value: encodeModelRef(option.ref),
+    })),
+  ];
+  const currentJudgeValue = settingsQuery.data?.approvalJudgeModel
+    ? encodeModelRef(settingsQuery.data.approvalJudgeModel)
+    : FOLLOW_SESSION_VALUE;
+  const judgeSelectionValid = judgeItems.some(
+    (item) => item.value === currentJudgeValue
+  );
 
   const items = langContext.langOptions.map((theme) => ({
     label: theme.nativeName,
@@ -98,6 +156,45 @@ export function GeneralSettings() {
                   {langContext.langOptions.map((lang) => (
                     <SelectItem key={lang.key} value={lang.key}>
                       {lang.nativeName}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+          </SettingItemActions>
+        </SettingItem>
+        <SettingSeparator />
+        <SettingItem variant="muted">
+          <SettingItemContent>
+            <SettingItemTitle className="line-clamp-1">
+              {t("settings.general.approvalJudgeModel.title")}
+            </SettingItemTitle>
+            <SettingItemDescription>
+              {t("settings.general.approvalJudgeModel.description")}
+            </SettingItemDescription>
+          </SettingItemContent>
+          <SettingItemActions>
+            <Select
+              disabled={judgeMutation.isPending}
+              items={judgeItems}
+              onValueChange={(nextValue) => {
+                if (!nextValue) {
+                  return;
+                }
+                judgeMutation.mutate(decodeModelRef(nextValue));
+              }}
+              value={
+                judgeSelectionValid ? currentJudgeValue : FOLLOW_SESSION_VALUE
+              }
+            >
+              <SelectTrigger className="w-56 border-none shadow-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent alignItemWithTrigger>
+                <SelectGroup>
+                  {judgeItems.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
                     </SelectItem>
                   ))}
                 </SelectGroup>

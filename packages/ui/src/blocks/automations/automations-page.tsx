@@ -23,6 +23,7 @@ import {
 import { Switch } from "@workspace/ui/components/switch";
 import { toastManager } from "@workspace/ui/components/toast";
 import {
+  AlertTriangleIcon,
   CalendarClockIcon,
   MessageSquareIcon,
   PencilIcon,
@@ -68,6 +69,7 @@ function AutomationRow({
   botName,
   focused,
   projectName,
+  waitReview,
   onEdit,
   onDelete,
   onToggle,
@@ -79,6 +81,7 @@ function AutomationRow({
   /** The folder menu named this Automation; the row says which one. */
   focused: boolean;
   projectName: string | null;
+  waitReview: number;
   onEdit: () => void;
   onDelete: () => void;
   onToggle: (enabled: boolean) => void;
@@ -128,6 +131,17 @@ function AutomationRow({
         <Badge variant="outline">
           {t(OUTPUT_MODE_KEYS[automation.outputMode])}
         </Badge>
+        {waitReview > 0 ? (
+          <Badge
+            className="border-warning/40 bg-warning/10 text-warning"
+            variant="outline"
+          >
+            <AlertTriangleIcon aria-hidden className="size-3 shrink-0" />
+            <span>
+              {t("automations.waitReviewCount", { count: waitReview })}
+            </span>
+          </Badge>
+        ) : null}
       </div>
 
       <p className="line-clamp-2 text-muted-foreground text-sm">
@@ -287,6 +301,9 @@ export function AutomationsPage() {
 
   const automations = listQuery.data?.automations ?? [];
   const folders = foldersQuery.data?.folders ?? [];
+  const waitReviewCounts = new Map(
+    folders.map((folder) => [folder.automation.id, folder.waitReview])
+  );
 
   // The folder menu sends an id; the list may be long, so the row is brought
   // into view once it is on screen.
@@ -390,6 +407,7 @@ export function AutomationsPage() {
                     ? null
                     : (projectNames.get(automation.projectId) ?? null)
                 }
+                waitReview={waitReviewCounts.get(automation.id) ?? 0}
               />
             ))}
           </ul>

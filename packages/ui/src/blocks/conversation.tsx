@@ -18,6 +18,8 @@ import type {
   AgentStreamEvent,
   AgentUserPart,
   AgentUserTurn,
+  AllowRule,
+  AllowRuleScope,
   ApprovalPolicy,
   BotSummary,
   SubagentDelegateBot,
@@ -72,12 +74,15 @@ export type ConversationMode = "main" | "side";
 
 /** The Composer controls that only a top-level session carries. */
 export type ConversationConfiguration = {
+  /** Active Allow Rules on this session. */
+  readonly allowRules?: readonly AllowRule[];
   /** The Approval Policy a new turn runs with. */
   readonly approvalPolicy: ApprovalPolicy;
   /** The Bot's Model that settings no longer resolve, when there is one. */
   readonly missingModel?: ModelRef;
   /** Every Model the reader can pick. */
   readonly models: ModelOption[];
+  readonly onAllowRulesChange?: (rules: AllowRule[]) => void;
   readonly onApprovalPolicyChange: (policy: ApprovalPolicy) => void;
   readonly onConfigureModel: () => void;
   readonly onModelChange: (model: ModelRef) => void;
@@ -318,11 +323,36 @@ export function Conversation({
     onEvent,
   });
 
+  const invalidateRuleTargets = React.useCallback(
+    (scope?: AllowRuleScope) => {
+      if (!scope) {
+        return;
+      }
+      if (sessionId) {
+        void queryClient.invalidateQueries({
+          queryKey: ["getSession", sessionId],
+        });
+      }
+      if (scope === "project") {
+        void queryClient.invalidateQueries({ queryKey: ["list_projects"] });
+      }
+      if (scope === "bot") {
+        void queryClient.invalidateQueries({ queryKey: ["list_bots"] });
+        void queryClient.invalidateQueries({ queryKey: ["bot", botId] });
+      }
+    },
+    [botId, sessionId]
+  );
+
   const subagentOpener = useSubagentOpener();
   const activityControls = useBackgroundActivityControls({
     cancelTimer,
     killJob,
-    respondSubagentApproval,
+    respondSubagentApproval: async (input) => {
+      const outcome = await respondSubagentApproval(input);
+      invalidateRuleTargets(input.allowRuleScope);
+      return outcome;
+    },
     stopSubagent,
   });
   const activitySnapshot = React.useMemo(
@@ -712,15 +742,26 @@ export function Conversation({
         approvalId,
         approved,
         reason: answer?.reason,
+        ...(answer?.allowRuleScope === undefined
+          ? {}
+          : { allowRuleScope: answer.allowRuleScope }),
         data: answer?.data,
         payload: {
           model,
           modelEffort,
           projectId,
         },
+      }).then(() => {
+        invalidateRuleTargets(answer?.allowRuleScope);
       });
     },
-    [addToolApprovalResponse, model, modelEffort, projectId]
+    [
+      addToolApprovalResponse,
+      invalidateRuleTargets,
+      model,
+      modelEffort,
+      projectId,
+    ]
   );
 
   const handleLoadOlderTurns = React.useCallback(() => {
@@ -778,6 +819,7 @@ export function Conversation({
                 <SessionComposer
                   acceptsImage={acceptsImage}
                   activity={activityValue}
+                  allowRules={configuration.allowRules}
                   approvalPolicy={configuration.approvalPolicy}
                   commands={promptCommands}
                   compactDisabled={
@@ -791,6 +833,7 @@ export function Conversation({
                   model={model}
                   modelEffort={modelEffort}
                   models={configuration.models}
+                  onAllowRulesChange={configuration.onAllowRulesChange}
                   onApprovalPolicyChange={configuration.onApprovalPolicyChange}
                   onBusyModeChange={setBusyMode}
                   {...(model === undefined

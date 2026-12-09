@@ -15,14 +15,15 @@ import { AlertTriangleIcon, BotIcon, ChevronRightIcon } from "lucide-react";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
-import { Button } from "../../components/button";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "../../components/collapsible";
 import { cn } from "../../lib/utils";
+import { ApprovalActions } from "../approval-actions";
 import { BotAvatar } from "../bot-avatar";
+import type { ToolApprovalAnswer } from "../chain-of-turn";
 import { useBackgroundActivity } from "./context";
 import type { BackgroundActivityControls } from "./use-activity-actions";
 
@@ -102,17 +103,21 @@ function SubagentApprovalRow({
   const pending = controls.pending.has(`approval:${approval.approvalId}`);
   const identity = item.delegateBot;
 
-  const respond = (approved: boolean) => {
+  const respond = (approved: boolean, answer?: ToolApprovalAnswer) => {
     void controls.respondSubagentApproval({
       approvalId: approval.approvalId,
       approved,
       subagentSessionId: item.sessionId,
+      ...(answer?.reason === undefined ? {} : { reason: answer.reason }),
+      ...(answer?.allowRuleScope === undefined
+        ? {}
+        : { allowRuleScope: answer.allowRuleScope }),
     });
   };
 
   return (
     <li className="flex min-w-0 flex-col gap-1">
-      <div className="flex min-w-0 items-center gap-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
         <button
           className="flex min-w-0 shrink cursor-pointer items-center gap-1.5 rounded-md text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
           onClick={() => onSelect(item.sessionId)}
@@ -145,23 +150,13 @@ function SubagentApprovalRow({
           {formatApprovalToolName(approval.toolName)}
         </span>
         <div className="ms-auto flex shrink-0 items-center gap-1.5">
-          <Button
+          <ApprovalActions
+            compact
+            descriptor={approval.descriptor}
             disabled={pending}
-            onClick={() => respond(true)}
-            size="xs"
-            type="button"
-          >
-            {t("backgroundActivity.approval.approve")}
-          </Button>
-          <Button
-            disabled={pending}
-            onClick={() => respond(false)}
-            size="xs"
-            type="button"
-            variant="outline"
-          >
-            {t("backgroundActivity.approval.deny")}
-          </Button>
+            onRespond={respond}
+            requestReason={approval.requestReason}
+          />
         </div>
       </div>
       <Collapsible onOpenChange={setOpen} open={open}>

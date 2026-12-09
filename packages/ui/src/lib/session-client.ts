@@ -13,6 +13,7 @@ import type {
   AgentToolSet,
   AgentTurn,
   AgentUserTurn,
+  AllowRuleScope,
   ApprovalPolicy,
   BackgroundActivityEvent,
   BranchMetrics,
@@ -80,6 +81,8 @@ export type AddToolApprovalResponseOptions = {
   readonly approved: boolean;
   /** Why it was answered this way, recorded with the answer. */
   readonly reason?: string;
+  /** Optional scope to persist a server-suggested Allow Rule. */
+  readonly allowRuleScope?: AllowRuleScope;
   /**
    * Opaque, JSON-serializable data to keep with the answer.
    */
@@ -133,6 +136,8 @@ export type SubagentApprovalRequest = {
   approved: boolean;
   /** The note a refusal carries; it reaches the child model. */
   reason?: string;
+  /** Optional scope to persist a server-suggested Allow Rule on the parent or project/Bot. */
+  allowRuleScope?: AllowRuleScope;
 };
 
 /**
@@ -690,6 +695,7 @@ export function createSessionClient({
     approvalId,
     approved,
     reason,
+    allowRuleScope,
   }: SubagentApprovalRequest): Promise<SubagentApprovalOutcome> => {
     const result = await activitiesTransport().respondSubagentApproval({
       approvals: [
@@ -697,6 +703,7 @@ export function createSessionClient({
           approvalId,
           approved,
           ...(reason === undefined ? {} : { reason }),
+          ...(allowRuleScope === undefined ? {} : { allowRuleScope }),
         },
       ],
       sessionId: id,
@@ -1763,6 +1770,7 @@ export function createSessionClient({
     approvalId,
     approved,
     reason,
+    allowRuleScope,
     data,
     payload,
     abortSignal,
@@ -1785,6 +1793,7 @@ export function createSessionClient({
       approvalId,
       approved,
       ...(reason ? { reason } : {}),
+      ...(allowRuleScope ? { allowRuleScope } : {}),
       ...(data ? { data } : {}),
       turnId: target.turnId,
       stepId: target.stepId,
