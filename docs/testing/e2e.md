@@ -13,7 +13,7 @@ The page covers the seams, not the logic:
 | Disk ↔ review view                     | The session panel compares against the baseline. It lists the file that changed.                                             |
 | Job registry ↔ inbox                   | A background command settles and writes one completion notice. The idle session then wakes up.                               |
 | Timer ↔ inbox                          | A timer comes due and writes one inbox item. The idle session then wakes up.                                                 |
-| Automations ↔ page and sidebar         | The page creates one by hand. `Run Now` starts a run. The sidebar gains its folder. The run opens as a session.              |
+| Automations ↔ page and sidebar         | The page creates one by hand. `Run now` starts a run. The sidebar gains its folder. The run opens as a session.              |
 | Notice ↔ transcript                    | The turn appears in the transcript as a notice block, not as a user bubble.                                                  |
 | Outbox ↔ app channel                   | The case subscribes to the channel. After the run settles, the notice arrives. After the receipt, the state returns to zero. |
 | Approval policy ↔ runner and interface | The policy that the session stores goes into the run. That policy decides if the card appears.                               |
@@ -302,7 +302,7 @@ of the woken turn.
 ### Automation (`automation.e2e.ts`)
 
 The scene `automation` answers the title pass and the run. The case proves the operator
-path that the Schedule never had, and it never waits for a wall clock: `Run Now` fires
+path that the Schedule never had, and it never waits for a wall clock: `Run now` fires
 through the same transaction as a scheduled firing.
 
 1. The `Automations` button under `New Session` opens the page in the main pane. The
@@ -311,12 +311,12 @@ through the same transaction as a scheduled firing.
    stated because this Bot has no default model.
 3. The overview lists it, and it has no folder yet: `GET
 /api/openapi/automations/folders` answers with zero entries.
-4. `Run Now` starts a run. The sidebar grows an `Automations` group, and the folder holds
+4. `Run now` starts a run. The sidebar grows an `Automations` group, and the folder holds
    one run titled `YYYY-MM-DD HH:mm · <summary>`.
 5. The run settles on its own, so the folder counts it unread; the case reads that count
    from the API. The folder expands, and the run opens as a session: the transcript holds
    the notice (`Automation fired`) and the answer the run produced.
-6. The folder menu holds exactly one item, `Open Automation`. The case reads the run
+6. The folder menu holds exactly one item, `Open automation`. The case reads the run
    session, so only that item can put the page back: the address then carries
    `automationId`.
 

@@ -6,13 +6,13 @@
  * path that the Schedule never had — one screen inside the main pane, a form, a
  * folder in the sidebar, and a run that opens like any other session.
  *
- * `Run Now` is the firing it waits for: the scheduled path is the same
+ * `Run now` is the firing it waits for: the scheduled path is the same
  * transaction, and it would need a real wall-clock wait here.
  */
 import { expect, test } from "@playwright/test";
 import type { AutomationFolder } from "@workspace/agent-client";
 
-import { startStack } from "./harness";
+import { startStack, waitFor } from "./harness";
 import type { Stack } from "./harness";
 
 /** The page's headings and labels come from the en-US catalog. */
@@ -26,7 +26,19 @@ const TITLE = "Nightly build check";
 const NOTICE_MARKER = "Automation fired";
 
 /** A run row: the firing time, then the summary the title pass wrote. */
-const SESSION_TITLE = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2} · /u;
+const SESSION_TITLE = new RegExp(
+  `^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} · ${TITLE}$`,
+  "u"
+);
+
+/**
+ * How many answers the scenario gives for each kind.
+ *
+ * The scene asks without a stream for a title and with a stream for a turn, for the
+ * page's Automation and for the run, and a run can take a few steps. Eight of each
+ * is more than the case needs, and the routing answers whatever is left.
+ */
+const ANSWERS_PER_KIND = 8;
 
 test.setTimeout(180_000);
 
@@ -44,11 +56,11 @@ test("Automation: the sidebar opens the page → a manual run creates the folder
         rules: [
           // The title pass asks without a stream, and it runs for the page's
           // Automation and for the run session.
-          ...Array.from({ length: 8 }, () => ({
+          ...Array.from({ length: ANSWERS_PER_KIND }, () => ({
             when: { stream: false },
             answer: TITLE,
           })),
-          ...Array.from({ length: 8 }, () => ({
+          ...Array.from({ length: ANSWERS_PER_KIND }, () => ({
             when: { stream: true },
             answer: ANSWER,
           })),
@@ -149,6 +161,18 @@ test("Automation: the sidebar opens the page → a manual run creates the folder
     await expect(
       page.getByRole("main").getByText(PROMPT, { exact: true }).first()
     ).toBeVisible();
+    // The deep link marks the row it names.
+    await expect(page.locator("[data-focused]")).toHaveCount(1);
+
+    // 9. The page takes the pane and does not cover the sidebar, and the run the
+    //    case came from stays mounted but hidden: pressing its row again shows it
+    //    without a reload.
+    const transcript = page.getByText(NOTICE_MARKER);
+    await expect(transcript).toHaveCount(1);
+    await expect(transcript).not.toBeVisible();
+
+    await runRow.click();
+    await expect(transcript).toBeVisible();
   } catch (error) {
     failed = true;
     throw error;
@@ -159,39 +183,33 @@ test("Automation: the sidebar opens the page → a manual run creates the folder
   }
 });
 
-/** Wait until the one run of `automationId` is no longer running. */
+/** Wait until the runs of `automationId` are no longer running. */
 async function waitForSettledRun(
   stack: Stack,
   automationId: string
 ): Promise<void> {
-  const deadline = Date.now() + 60_000;
-
-  while (Date.now() < deadline) {
+  await waitFor(async () => {
     const response = await fetch(
       `${stack.apiUrl}/api/openapi/automations/${automationId}/sessions`,
       { headers: { authorization: `Bearer ${stack.token}` } }
     );
 
-    if (response.ok) {
-      const body = (await response.json()) as {
-        sessions?: { status: string; title: string }[];
-      };
-      const settled = body.sessions?.every(
+    if (!response.ok) {
+      return;
+    }
+    const body = (await response.json()) as {
+      sessions?: { status: string }[];
+    };
+    const settled =
+      body.sessions !== undefined &&
+      body.sessions.length > 0 &&
+      body.sessions.every(
         (session) =>
           session.status !== "running" && session.status !== "wait_review"
       );
 
-      if (body.sessions !== undefined && settled && body.sessions.length > 0) {
-        return;
-      }
-    }
-
-    await new Promise((resolve) => {
-      setTimeout(resolve, 200);
-    });
-  }
-
-  throw new Error(`the run of ${automationId} never settled`);
+    return settled ? true : undefined;
+  }, `the runs of ${automationId} to settle`);
 }
 
 /** The sidebar folders, from the API. */
@@ -217,18 +235,13 @@ async function waitForFolders(
   stack: Stack,
   count: number
 ): Promise<AutomationFolder[]> {
-  const deadline = Date.now() + 30_000;
+  return await waitFor(
+    async () => {
+      const folders = await readFolders(stack);
 
-  while (Date.now() < deadline) {
-    const folders = await readFolders(stack);
-
-    if (folders.length >= count) {
-      return folders;
-    }
-    await new Promise((resolve) => {
-      setTimeout(resolve, 200);
-    });
-  }
-
-  throw new Error(`the sidebar never gained ${String(count)} folder(s)`);
+      return folders.length >= count ? folders : undefined;
+    },
+    `${String(count)} folder(s) in the sidebar`,
+    30_000
+  );
 }
