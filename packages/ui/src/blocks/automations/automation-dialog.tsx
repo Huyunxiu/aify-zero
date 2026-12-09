@@ -54,6 +54,14 @@ import { WEEKDAY_LABELS } from "./automation-format";
 /** The value of a select that means "follow the Bot". */
 const INHERIT = "inherit";
 
+/** The labels one trigger shows, keyed by the value the wire carries. */
+const toLabels = (pairs: [string, string][]): Map<string, string> =>
+  new Map(pairs);
+
+/** One label for a trigger, falling back to the value so it is never blank. */
+const labelOf = (labels: Map<string, string>, value: unknown): string =>
+  labels.get(String(value)) ?? "";
+
 type RecurrenceKind = RecurrenceDraft["type"];
 
 type FormErrors = {
@@ -143,6 +151,42 @@ export function AutomationDialog({
   const projects = projectsQuery.data?.projects ?? [];
   const models = flattenModels(settingsQuery.data?.providers ?? []);
   const timeZone = settingsQuery.data?.timeZone;
+
+  const botLabels = toLabels(bots.map((bot) => [bot.id, bot.name]));
+  const projectLabels = toLabels([
+    [INHERIT, t("automations.form.inheritBot")],
+    ...projects.map((project): [string, string] => [project.id, project.name]),
+  ]);
+  const modelLabels = toLabels([
+    [INHERIT, t("automations.form.inheritBot")],
+    ...models.map((model): [string, string] => [
+      `${model.ref.providerId}/${model.ref.modelId}`,
+      `${model.providerName} · ${model.name}`,
+    ]),
+  ]);
+  const effortLabels = toLabels([
+    [INHERIT, t("automations.form.inheritBot")],
+    ...MODEL_EFFORT_LABELS.map((value): [string, string] => [
+      value,
+      t(`modelEffort.values.${value}`),
+    ]),
+  ]);
+  const approvalLabels = toLabels([
+    [INHERIT, t("automations.form.inheritBot")],
+    ...APPROVAL_POLICIES.map((policy): [string, string] => [
+      policy,
+      t(`approvalPolicy.values.${policy}`),
+    ]),
+  ]);
+  const outputLabels = toLabels([
+    ["merged", t("automations.form.outputMerged")],
+    ["isolated", t("automations.form.outputIsolated")],
+  ]);
+  const recurrenceLabels = toLabels([
+    ["daily", t("automations.form.recurrenceDaily")],
+    ["weekly", t("automations.form.recurrenceWeekly")],
+    ["interval", t("automations.form.recurrenceInterval")],
+  ]);
 
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -326,7 +370,9 @@ export function AutomationDialog({
                   value={botId}
                 >
                   <SelectTrigger className="w-full" id="automation-bot">
-                    <SelectValue />
+                    <SelectValue>
+                      {(value: unknown) => labelOf(botLabels, value)}
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     {bots.map((bot) => (
@@ -351,7 +397,9 @@ export function AutomationDialog({
                   value={projectId}
                 >
                   <SelectTrigger className="w-full" id="automation-project">
-                    <SelectValue />
+                    <SelectValue>
+                      {(value: unknown) => labelOf(projectLabels, value)}
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value={INHERIT}>
@@ -379,7 +427,9 @@ export function AutomationDialog({
                   value={modelKey}
                 >
                   <SelectTrigger className="w-full" id="automation-model">
-                    <SelectValue />
+                    <SelectValue>
+                      {(value: unknown) => labelOf(modelLabels, value)}
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value={INHERIT}>
@@ -410,7 +460,9 @@ export function AutomationDialog({
                   value={effort}
                 >
                   <SelectTrigger className="w-full" id="automation-effort">
-                    <SelectValue />
+                    <SelectValue>
+                      {(value: unknown) => labelOf(effortLabels, value)}
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value={INHERIT}>
@@ -438,7 +490,9 @@ export function AutomationDialog({
                   value={approvalPolicy}
                 >
                   <SelectTrigger className="w-full" id="automation-approval">
-                    <SelectValue />
+                    <SelectValue>
+                      {(value: unknown) => labelOf(approvalLabels, value)}
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value={INHERIT}>
@@ -466,7 +520,9 @@ export function AutomationDialog({
                   value={outputMode}
                 >
                   <SelectTrigger className="w-full" id="automation-output">
-                    <SelectValue />
+                    <SelectValue>
+                      {(value: unknown) => labelOf(outputLabels, value)}
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="merged">
@@ -496,7 +552,9 @@ export function AutomationDialog({
                   value={recurrenceKind}
                 >
                   <SelectTrigger className="w-full" id="automation-recurrence">
-                    <SelectValue />
+                    <SelectValue>
+                      {(value: unknown) => labelOf(recurrenceLabels, value)}
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="daily">
@@ -588,8 +646,11 @@ export function AutomationDialog({
 
               <p className="text-muted-foreground text-xs">
                 {t("automations.form.timeZone")}
-                {timeZone === undefined ? "" : `: ${timeZone}`} ·{" "}
-                {t("automations.form.timeZoneHint")}
+                {timeZone === undefined
+                  ? ""
+                  : timeZone === null
+                    ? `: ${t("automations.form.timeZoneHost")}`
+                    : `: ${timeZone} · ${t("automations.form.timeZoneHint")}`}
               </p>
 
               {automation === null ? null : (

@@ -95,6 +95,21 @@ test("Automation: the sidebar opens the page → a manual run creates the folder
     await page.locator("#automation-recurrence").click();
     await page.getByRole("option", { name: "Interval", exact: true }).click();
     await page.getByLabel("Every (seconds)").fill("300");
+
+    // A trigger reads the label a person picked, not the value the wire carries,
+    // and the Time Zone line never prints a raw setting.
+    await expect(page.locator("#automation-model")).toContainText(
+      "Fake · fake-fast"
+    );
+    await expect(page.locator("#automation-recurrence")).toContainText(
+      "Interval"
+    );
+    await expect(page.locator("#automation-output")).toContainText(
+      "Merged: one continuing session"
+    );
+    await expect(page.getByText(/Time zone/u).first()).not.toContainText(
+      "null"
+    );
     await page.getByRole("button", { name: "Create automation" }).click();
 
     // 4. The Automation is in the overview, and it has no folder yet: an
