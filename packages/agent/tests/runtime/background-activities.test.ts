@@ -329,7 +329,7 @@ class InMemoryTimerStore implements TimerStore {
   }
 
   timerCounts() {
-    return Promise.resolve({ pending: this.rows.size, pendingSchedules: 0 });
+    return Promise.resolve({ pending: this.rows.size });
   }
 }
 

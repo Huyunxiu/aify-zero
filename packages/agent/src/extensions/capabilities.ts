@@ -259,7 +259,6 @@ export type AutomationCreateRequest = {
 export type AutomationUpdateRequest = {
   readonly automationId: string;
   readonly prompt?: string;
-  readonly botId?: string;
   readonly name?: string | null;
   readonly projectId?: string | null;
   readonly model?: {

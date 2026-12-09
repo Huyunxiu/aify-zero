@@ -7,8 +7,11 @@ import type {
 } from "@workspace/agent-client";
 import {
   APPROVAL_POLICIES,
+  AUTOMATION_CLOCK_TIME_PATTERN as CLOCK_TIME_PATTERN,
   AUTOMATION_NAME_MAX_LENGTH,
   AUTOMATION_PROMPT_MAX_LENGTH,
+  DEFAULT_BOT_ID,
+  MIN_AUTOMATION_INTERVAL_SECONDS,
 } from "@workspace/agent-client";
 import { MODEL_EFFORT_LABELS } from "@workspace/shared/constants";
 import { getErrorMessage } from "@workspace/shared/errors";
@@ -43,6 +46,7 @@ import { CalendarClockIcon } from "lucide-react";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
+import { AUTOMATION_QUERY_KEYS } from "../../lib/automation-queries";
 import { flattenModels } from "../../lib/models";
 import { client } from "../../lib/orpc";
 import { WEEKDAY_LABELS } from "./automation-format";
@@ -95,7 +99,7 @@ export function AutomationDialog({
 
   const [name, setName] = React.useState(automation?.name ?? "");
   const [prompt, setPrompt] = React.useState(automation?.prompt ?? "");
-  const [botId, setBotId] = React.useState(automation?.botId ?? "default");
+  const [botId, setBotId] = React.useState(automation?.botId ?? DEFAULT_BOT_ID);
   const [projectId, setProjectId] = React.useState(
     automation?.projectId ?? INHERIT
   );
@@ -189,9 +193,15 @@ export function AutomationDialog({
       });
     },
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["list_automations"] });
-      await queryClient.invalidateQueries({ queryKey: ["automation_folders"] });
-      await queryClient.invalidateQueries({ queryKey: ["automation_badge"] });
+      await queryClient.invalidateQueries({
+        queryKey: AUTOMATION_QUERY_KEYS.list,
+      });
+      await queryClient.invalidateQueries({
+        queryKey: AUTOMATION_QUERY_KEYS.folders,
+      });
+      await queryClient.invalidateQueries({
+        queryKey: AUTOMATION_QUERY_KEYS.badge,
+      });
       onSaved();
       onOpenChange(false);
     },
@@ -215,16 +225,16 @@ export function AutomationDialog({
     if (prompt.trim() === "") {
       nextErrors.prompt = t("automations.form.promptRequired");
     }
-    if (
-      recurrenceKind !== "interval" &&
-      !/^([01]\d|2[0-3]):[0-5]\d$/u.test(at)
-    ) {
+    if (recurrenceKind !== "interval" && !CLOCK_TIME_PATTERN.test(at)) {
       nextErrors.at = t("automations.form.invalidTime");
     }
     if (recurrenceKind === "weekly" && weekdays.length === 0) {
       nextErrors.weekdays = t("automations.form.invalidWeekdays");
     }
-    if (recurrenceKind === "interval" && everySeconds < 300) {
+    if (
+      recurrenceKind === "interval" &&
+      everySeconds < MIN_AUTOMATION_INTERVAL_SECONDS
+    ) {
       nextErrors.interval = t("automations.form.invalidInterval");
     }
 
@@ -510,7 +520,7 @@ export function AutomationDialog({
                   <Input
                     aria-invalid={Boolean(errors.interval)}
                     id="automation-interval"
-                    min={300}
+                    min={MIN_AUTOMATION_INTERVAL_SECONDS}
                     onChange={(event) => {
                       setEverySeconds(Number(event.target.value) || 0);
                       setErrors((previous) => ({

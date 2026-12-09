@@ -221,9 +221,6 @@ const describeAutomation = (
   )} — ${automation.outputMode} — ${state} — ${automation.prompt}`;
 };
 
-/** Metadata the tools return, without a second shape for each tool. */
-const publicSummary = (automation: AutomationToolSummary) => automation;
-
 type AutomationToolDeps = {
   agentContext: ToolEnvironment;
   /** The Approval Policy of this session; the fallback when the call names none. */
@@ -271,7 +268,7 @@ const createAutomationCreateTool = ({
           automation.dueAt - Date.now()
         )}.`,
         code: "ok" as const,
-        metadata: { automation: publicSummary(automation) },
+        metadata: { automation },
       };
     },
     toModelOutput({ output }) {
@@ -356,7 +353,7 @@ const createAutomationUpdateTool = ({ agentContext }: AutomationToolDeps) => {
           automation.recurrence
         )}, ${state}).`,
         code: "ok" as const,
-        metadata: { automation: publicSummary(automation) },
+        metadata: { automation },
       };
     },
     toModelOutput({ output }) {

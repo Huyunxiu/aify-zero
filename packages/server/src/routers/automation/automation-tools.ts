@@ -6,11 +6,9 @@ import type {
   AutomationToolsPort,
   AutomationUpdateRequest,
 } from "@workspace/agent";
+import { deriveAutomationName } from "@workspace/agent-client";
 
-import {
-  AutomationNotFoundError,
-  deriveAutomationName,
-} from "../../storage/automation-store";
+import { AutomationNotFoundError } from "../../storage/automation-store";
 import type { AutomationStore } from "../../storage/automation-store";
 import type { ProjectRepository } from "../project/project.repository";
 import type { SettingsService } from "../settings/settings.service";
@@ -138,7 +136,6 @@ export function createAutomationToolsPort(
       try {
         const automation = await deps.store.update(request.automationId, {
           ...(request.prompt === undefined ? {} : { prompt: request.prompt }),
-          ...(request.botId === undefined ? {} : { botId: request.botId }),
           ...(request.name === undefined ? {} : { name: request.name }),
           ...(request.projectId === undefined
             ? {}

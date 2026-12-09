@@ -1,8 +1,12 @@
+import { deriveAutomationName } from "@workspace/agent-client";
 import type {
   Automation,
   AutomationOutputMode,
   RecurrenceRule,
 } from "@workspace/agent-client";
+
+// The protocol owns the rule; this file only names the call the interface makes.
+export { deriveAutomationName } from "@workspace/agent-client";
 
 /** The label of one ISO weekday, in display order. */
 export const WEEKDAY_LABELS = [
@@ -29,11 +33,9 @@ export type RecurrenceWords = {
   weekday: (day: number) => string;
 };
 
-/** The name a row shows: the Operator's, or the one the server derives. */
+/** The name a row shows: the Operator's, or the one the protocol derives. */
 export const automationName = (automation: Automation): string =>
-  automation.name ??
-  automation.prompt.trim().split("\n")[0]?.slice(0, 40) ??
-  "";
+  automation.name ?? deriveAutomationName(automation.prompt);
 
 /**
  * The rule in words, from the translation of its parts.

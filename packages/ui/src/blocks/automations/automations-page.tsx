@@ -33,6 +33,10 @@ import {
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
+import {
+  AUTOMATION_POLL_MS,
+  AUTOMATION_QUERY_KEYS,
+} from "../../lib/automation-queries";
 import { client } from "../../lib/orpc";
 import { AutomationDialog } from "./automation-dialog";
 import {
@@ -42,13 +46,6 @@ import {
   weekdayLabel,
 } from "./automation-format";
 import type { RecurrenceWords } from "./automation-format";
-
-/** The keys every Automation read shares, so one write refreshes all of them. */
-export const AUTOMATION_QUERY_KEYS = {
-  list: ["list_automations"] as const,
-  folders: ["automation_folders"] as const,
-  badge: ["automation_badge"] as const,
-};
 
 /** One row of the overview. */
 function AutomationRow({
@@ -203,6 +200,7 @@ export function AutomationsPage() {
   const foldersQuery = useQuery({
     queryKey: AUTOMATION_QUERY_KEYS.folders,
     queryFn: async () => await client.automation.folders(),
+    refetchInterval: AUTOMATION_POLL_MS,
   });
 
   // The Bot and Project names are read once for the whole list: a row needs a

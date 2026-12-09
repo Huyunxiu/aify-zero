@@ -4,10 +4,11 @@ import { SidebarMenuButton } from "@workspace/ui/components/sidebar";
 import { CalendarClockIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import {
+  AUTOMATION_POLL_MS,
+  AUTOMATION_QUERY_KEYS,
+} from "../lib/automation-queries";
 import { client } from "../lib/orpc";
-
-/** The badge is asked again every half minute: an unattended run settles on its own. */
-const BADGE_POLL_MS = 30_000;
 
 /**
  * The `Automations` entry of the sidebar header.
@@ -23,9 +24,9 @@ export function AutomationsButton() {
   const matchRoute = useMatchRoute();
 
   const { data } = useQuery({
-    queryKey: ["automation_badge"],
+    queryKey: AUTOMATION_QUERY_KEYS.badge,
     queryFn: async () => await client.automation.badge(),
-    refetchInterval: BADGE_POLL_MS,
+    refetchInterval: AUTOMATION_POLL_MS,
   });
 
   const waitReview = data?.waitReview ?? 0;

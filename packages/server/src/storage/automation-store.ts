@@ -9,7 +9,10 @@ import type {
   AutomationSessionSummary,
   RecurrenceRule,
 } from "@workspace/agent-client";
-import { DEFAULT_AUTOMATION_OUTPUT_MODE } from "@workspace/agent-client";
+import {
+  DEFAULT_AUTOMATION_OUTPUT_MODE,
+  deriveAutomationName,
+} from "@workspace/agent-client";
 import {
   composeAutomationTurn,
   nextOccurrence,
@@ -24,6 +27,7 @@ import {
   session_table,
   timer_table,
 } from "@workspace/db";
+import { logger } from "@workspace/shared/logger";
 import type { ModelRef } from "@workspace/shared/model";
 import {
   and,
@@ -51,37 +55,6 @@ type BotDefaults = Pick<
   | "defaultProjectId"
   | "defaultApprovalPolicy"
 >;
-
-/** The widest a derived name may be; it sits in a sidebar row. */
-const DERIVED_NAME_MAX_LENGTH = 40;
-
-/** Counts what a reader calls one character, so a name never cuts a grapheme. */
-const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-
-/**
- * The name a row shows when the Operator wrote none.
- *
- * The prompt is the only thing the row has, so the name is its first line. A
- * prompt is not a check: whitespace folds, and the text cuts on a character
- * boundary.
- * @param prompt - The instruction of the Automation.
- * @returns One short line.
- */
-export const deriveAutomationName = (prompt: string): string => {
-  const firstLine = prompt.trim().split("\n")[0] ?? "";
-  const folded = firstLine.replace(/\s+/gu, " ").trim();
-
-  if (folded === "") {
-    return "Automation";
-  }
-
-  // A reader counts characters, not code units, so an emoji is never cut in half.
-  return [...GRAPHEMES.segment(folded)]
-    .slice(0, DERIVED_NAME_MAX_LENGTH)
-    .map(({ segment }) => segment)
-    .join("")
-    .trimEnd();
-};
 
 /**
  * The firing time as a folder row shows it: `YYYY-MM-DD HH:mm` in `timeZone`.
@@ -112,6 +85,23 @@ export const formatFiringStamp = (
 
   return `${value("year")}-${value("month")}-${value("day")} ${hour}:${value("minute")}`;
 };
+
+/** Keep the summary of a merged run while its firing time moves forward. */
+const keepSummary = (current: string, stamp: string): string => {
+  const [heading = "", ...rest] = current.split(" · ");
+
+  if (rest.length === 0 || heading.trim() === "") {
+    return stamp;
+  }
+
+  return `${stamp} · ${rest.join(" · ")}`;
+};
+
+/** The two counts one folder row and the badge both read. */
+const SESSION_COUNTS = {
+  waitReview: sql<number>`sum(case when ${session_table.status} = 'wait_review' then 1 else 0 end)`,
+  unread: sql<number>`sum(case when ${session_table.status} = 'done' then 1 else 0 end)`,
+} as const;
 
 /** Map a row to the wire type. */
 function toAutomation(row: AutomationModel): Automation {
@@ -299,6 +289,11 @@ export class AutomationStore {
       throw new AutomationNotFoundError(automationId);
     }
 
+    if (patch.botId !== undefined && patch.botId !== current.botId) {
+      // A named Bot must exist, or every later firing would fail on its own.
+      await this.#resolveBot(patch.botId);
+    }
+
     const timeZone = await this.#resolveTimeZone();
     const now = this.#now();
     const recurrence =
@@ -432,7 +427,14 @@ export class AutomationStore {
         };
       }
 
-      await this.#landFiring(tx, automation, bot, target.sessionId, now, true);
+      // A manual run is not an occurrence: the notice names the scheduled time
+      // that is still ahead, not a time this run would have moved to.
+      await this.#landFiring(tx, automation, bot, target.sessionId, {
+        dueAt: automation.dueAt,
+        firedAt: now,
+        nextDueAt: automation.dueAt,
+        manual: true,
+      });
 
       if (target.mergedSessionId !== null) {
         await tx
@@ -483,8 +485,18 @@ export class AutomationStore {
     const bots = new Map<string, BotDefaults>();
 
     for (const row of due) {
-      if (!bots.has(row.botId)) {
+      if (bots.has(row.botId)) {
+        continue;
+      }
+      try {
         bots.set(row.botId, await this.#resolveBot(row.botId));
+      } catch (error) {
+        // One Automation whose Bot is gone must not stop every other firing.
+        // The row is skipped by the loop below, and the next scan tries again.
+        logger.warn(
+          `[automations] cannot read the Bot of automation ${row.id}`,
+          error
+        );
       }
     }
 
@@ -508,14 +520,12 @@ export class AutomationStore {
         const target = await this.#targetSession(tx, automation, now);
 
         if (target.kind === "session") {
-          await this.#landFiring(
-            tx,
-            automation,
-            bot,
-            target.sessionId,
-            now,
-            false
-          );
+          await this.#landFiring(tx, automation, bot, target.sessionId, {
+            dueAt: automation.dueAt,
+            firedAt: now,
+            nextDueAt,
+            manual: false,
+          });
         }
 
         await tx
@@ -570,8 +580,7 @@ export class AutomationStore {
         automationId: session_table.automationId,
         sessionCount: count(),
         lastActivity: max(session_table.updatedAt),
-        waitReview: sql<number>`sum(case when ${session_table.status} = 'wait_review' then 1 else 0 end)`,
-        unread: sql<number>`sum(case when ${session_table.status} = 'done' then 1 else 0 end)`,
+        ...SESSION_COUNTS,
       })
       .from(session_table)
       .where(
@@ -655,8 +664,7 @@ export class AutomationStore {
   async badge(): Promise<AutomationBadge> {
     const [row] = await this.#db
       .select({
-        waitReview: sql<number>`sum(case when ${session_table.status} = 'wait_review' then 1 else 0 end)`,
-        unread: sql<number>`sum(case when ${session_table.status} = 'done' then 1 else 0 end)`,
+        ...SESSION_COUNTS,
       })
       .from(session_table)
       .where(
@@ -670,6 +678,28 @@ export class AutomationStore {
       waitReview: row?.waitReview ?? 0,
       unread: row?.unread ?? 0,
     };
+  }
+
+  /** Insert one run session with the firing stamp as its title. */
+  async #insertRunSession(
+    tx: Transaction,
+    automation: Automation,
+    stamp: string
+  ): Promise<string> {
+    const sessionId = randomUUID();
+
+    await tx.insert(session_table).values({
+      id: sessionId,
+      title: stamp,
+      botId: automation.botId,
+      projectId: automation.projectId,
+      kind: "automation",
+      automationId: automation.id,
+      approvalPolicy: automation.approvalPolicy,
+      metadata: {},
+    });
+
+    return sessionId;
   }
 
   /**
@@ -694,6 +724,7 @@ export class AutomationStore {
         const [existing] = await tx
           .select({
             id: session_table.id,
+            title: session_table.title,
             botId: session_table.botId,
             projectId: session_table.projectId,
           })
@@ -712,7 +743,9 @@ export class AutomationStore {
         ) {
           await tx
             .update(session_table)
-            .set({ title: stamp })
+            .set({
+              title: keepSummary(existing.title, stamp),
+            })
             .where(eq(session_table.id, existing.id));
 
           return {
@@ -723,18 +756,7 @@ export class AutomationStore {
         }
       }
 
-      const sessionId = randomUUID();
-
-      await tx.insert(session_table).values({
-        id: sessionId,
-        title: stamp,
-        botId: automation.botId,
-        projectId: automation.projectId,
-        kind: "automation",
-        automationId: automation.id,
-        approvalPolicy: automation.approvalPolicy,
-        metadata: {},
-      });
+      const sessionId = await this.#insertRunSession(tx, automation, stamp);
 
       return { kind: "session", sessionId, mergedSessionId: sessionId };
     }
@@ -755,18 +777,7 @@ export class AutomationStore {
       return { kind: "skipped", reason: "previous-run-active" };
     }
 
-    const sessionId = randomUUID();
-
-    await tx.insert(session_table).values({
-      id: sessionId,
-      title: stamp,
-      botId: automation.botId,
-      projectId: automation.projectId,
-      kind: "automation",
-      automationId: automation.id,
-      approvalPolicy: automation.approvalPolicy,
-      metadata: {},
-    });
+    const sessionId = await this.#insertRunSession(tx, automation, stamp);
 
     return { kind: "session", sessionId, mergedSessionId: null };
   }
@@ -777,17 +788,13 @@ export class AutomationStore {
     automation: Automation,
     bot: BotDefaults,
     sessionId: string,
-    firedAt: number,
-    manual: boolean
+    firing: {
+      dueAt: number;
+      firedAt: number;
+      nextDueAt: number;
+      manual: boolean;
+    }
   ): Promise<void> {
-    const now = this.#now();
-    const nextDueAt =
-      automation.enabled && !manual
-        ? nextOccurrence(automation.recurrence, {
-            from: automation.dueAt,
-            after: firedAt,
-          })
-        : nextOccurrence(automation.recurrence, { from: now, after: now });
     const model = automation.model ?? bot.defaultModel;
 
     if (model === null) {
@@ -799,8 +806,11 @@ export class AutomationStore {
       // A merged run takes the whole batch, so one key keeps the newest body and
       // lets the older firings collapse. An isolated run has its own session, and
       // a manual run must not replace a scheduled one that is already queued.
+      // A merged run takes the whole batch, so one key keeps the newest body and
+      // lets every queued firing collapse into it. An isolated run has its own
+      // session, so its item is its own.
       dedupeKey:
-        automation.outputMode === "merged" && !manual
+        automation.outputMode === "merged"
           ? `automation:${automation.id}`
           : `automation:${automation.id}:${sessionId}`,
       content: composeAutomationTurn({
@@ -808,9 +818,7 @@ export class AutomationStore {
         name: automation.name ?? deriveAutomationName(automation.prompt),
         prompt: automation.prompt,
         recurrence: automation.recurrence,
-        dueAt: automation.dueAt,
-        firedAt,
-        nextDueAt,
+        ...firing,
       }),
       payload: {
         model,

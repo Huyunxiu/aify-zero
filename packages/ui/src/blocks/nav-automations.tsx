@@ -20,7 +20,12 @@ import { CalendarClockIcon } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import {
+  AUTOMATION_POLL_MS,
+  AUTOMATION_QUERY_KEYS,
+} from "../lib/automation-queries";
 import { client } from "../lib/orpc";
+import { automationName } from "./automations/automation-format";
 import { SidebarRowMenu } from "./sidebar-row-menu";
 
 /** One Automation folder: the runs it owns, newest first. */
@@ -66,10 +71,7 @@ function AutomationFolderItem({ folder }: { folder: AutomationFolder }) {
   const navigate = useNavigate();
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const name =
-    folder.automation.name ??
-    folder.automation.prompt.trim().split("\n")[0]?.slice(0, 40) ??
-    "";
+  const name = automationName(folder.automation);
 
   return (
     <Collapsible
@@ -127,8 +129,9 @@ export function NavAutomations() {
   const { t } = useTranslation();
 
   const { data } = useQuery({
-    queryKey: ["automation_folders"],
+    queryKey: AUTOMATION_QUERY_KEYS.folders,
     queryFn: async () => await client.automation.folders(),
+    refetchInterval: AUTOMATION_POLL_MS,
   });
 
   const folders = data?.folders ?? [];

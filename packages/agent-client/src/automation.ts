@@ -22,11 +22,53 @@ export const AUTOMATION_PROMPT_MAX_LENGTH = 4000;
 /** The most characters a name may hold; an empty name falls back to the prompt. */
 export const AUTOMATION_NAME_MAX_LENGTH = 80;
 
+/** The widest a name derived from the prompt may be; it sits in a sidebar row. */
+export const AUTOMATION_DERIVED_NAME_MAX_LENGTH = 40;
+
+/**
+ * The smallest fixed interval an Automation accepts, in seconds.
+ *
+ * The scan runs once a minute, so a shorter cadence buys no accuracy and starts a
+ * run every minute.
+ */
+export const MIN_AUTOMATION_INTERVAL_SECONDS = 300;
+
+/** A local time of day, `09:00`, as a calendar rule writes it. */
+export const AUTOMATION_CLOCK_TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/u;
+
+/** Counts what a reader calls one character, so a name never cuts a grapheme. */
+const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+/**
+ * The name a row shows when the Operator wrote none.
+ *
+ * The prompt is the only thing the row has, so the name is its first line. A
+ * prompt is not a check: whitespace folds, and the text cuts on a character
+ * boundary. This is the one authority for the rule; the server and the interface
+ * both call it.
+ * @param prompt - The instruction of the Automation.
+ * @returns One short line.
+ */
+export function deriveAutomationName(prompt: string): string {
+  const firstLine = prompt.trim().split("\n")[0] ?? "";
+  const folded = firstLine.replace(/\s+/gu, " ").trim();
+
+  if (folded === "") {
+    return "Automation";
+  }
+
+  return [...GRAPHEMES.segment(folded)]
+    .slice(0, AUTOMATION_DERIVED_NAME_MAX_LENGTH)
+    .map(({ segment }) => segment)
+    .join("")
+    .trimEnd();
+}
+
 /**
  * A stored recurrence rule.
  *
  * A calendar rule carries the IANA time zone it was written with: the rule keeps
- * a copy, and that copy does not follow the setting (ADR 0018, ADR 0031).
+ * a copy, and that copy does not follow the setting (ADR 0031).
  */
 export type RecurrenceRule =
   | { type: "daily"; at: string; timeZone: string }

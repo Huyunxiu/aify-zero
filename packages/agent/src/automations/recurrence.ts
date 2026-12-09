@@ -1,3 +1,7 @@
+import {
+  AUTOMATION_CLOCK_TIME_PATTERN,
+  MIN_AUTOMATION_INTERVAL_SECONDS,
+} from "@workspace/agent-client";
 import type {
   RecurrenceDraft as RecurrenceDraftShape,
   RecurrenceRule,
@@ -15,23 +19,12 @@ import { isTimeZone } from "../utils/time-zone";
  * steady interval phase both come from that one function (ADR 0031).
  */
 
-/** Local wall-clock time of day, `09:00`. */
-const CLOCK_TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
-
-/**
- * The floor of a fixed interval, in seconds.
- *
- * The scan runs once a minute, so a shorter cadence buys no accuracy and starts a
- * run every minute.
- */
-const MIN_INTERVAL_SECONDS = 300;
-
 /** The weekday number follows ISO: 1 is Monday, 7 is Sunday. */
 const weekdaySchema = z.number().int().min(1).max(7);
 
 const clockTimeSchema = z
   .string()
-  .regex(CLOCK_TIME_PATTERN, 'expected a local time like "09:00"');
+  .regex(AUTOMATION_CLOCK_TIME_PATTERN, 'expected a local time like "09:00"');
 
 const timeZoneSchema = z
   .string()
@@ -59,7 +52,7 @@ const weeklyRuleSchema = z
 const intervalRuleSchema = z
   .object({
     type: z.literal("interval"),
-    everySeconds: z.number().int().min(MIN_INTERVAL_SECONDS),
+    everySeconds: z.number().int().min(MIN_AUTOMATION_INTERVAL_SECONDS),
   })
   .strict();
 
@@ -122,9 +115,9 @@ export const recurrenceDraftSchema = z.discriminatedUnion("type", [
       everySeconds: z
         .number()
         .int()
-        .min(MIN_INTERVAL_SECONDS)
+        .min(MIN_AUTOMATION_INTERVAL_SECONDS)
         .describe(
-          `Cadence in seconds, at least ${MIN_INTERVAL_SECONDS}. It does not follow a local time, so a daylight-saving change shifts it.`
+          `Cadence in seconds, at least ${MIN_AUTOMATION_INTERVAL_SECONDS}. It does not follow a local time, so a daylight-saving change shifts it.`
         ),
     })
     .strict(),

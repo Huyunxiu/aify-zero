@@ -1,5 +1,3 @@
-import type { RecurrenceRule } from "./recurrence";
-
 /**
  * One firing of one Automation, as the scan loop reports it.
  *
@@ -61,16 +59,6 @@ export type AutomationSchedulerState = {
   lastScanAt: number | null;
   /** How many firings the last scan produced. */
   lastFired: number;
-};
-
-/** A roster row for one prompt-derived name; the caller owns the length rule. */
-export type AutomationSummary = {
-  id: string;
-  name: string;
-  prompt: string;
-  enabled: boolean;
-  dueAt: number;
-  recurrence: RecurrenceRule;
 };
 
 /**

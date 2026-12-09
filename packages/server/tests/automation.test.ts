@@ -186,6 +186,58 @@ describe("automation routes", () => {
     );
   });
 
+  test("a firing missed while the app was closed catches up once, with lateness", async () => {
+    const automation = await create({ outputMode: "isolated" });
+    // Four hours overdue: a stop or a sleep, not a normal scan interval.
+    const overdue = Date.now() - 4 * 60 * 60_000;
+    await server.db
+      .update(automation_table)
+      .set({ dueAt: new Date(overdue) })
+      .where(eq(automation_table.id, automation.id));
+
+    const fired = await server.runtime.automationStore.fireDueAutomations(
+      Date.now()
+    );
+    const own = fired.find((row) => row.automationId === automation.id);
+
+    expect(own?.skipped).toBeNull();
+
+    const inbox = await server.runtime.store.listInboxItems(
+      own?.sessionId ?? ""
+    );
+    const text = JSON.stringify(inbox[0]?.content);
+
+    expect(text).toContain("It was due 4 hours ago");
+    expect(text).toContain("This is one catch-up run.");
+
+    const after = await client.automation.get({ automationId: automation.id });
+    expect(after.automation.dueAt).toBeGreaterThan(Date.now());
+  });
+
+  test("two merged firings before a run starts leave one queued item", async () => {
+    const automation = await create({ outputMode: "merged" });
+    const fired = await client.automation.runNow({
+      automationId: automation.id,
+    });
+    const current = await client.automation.get({
+      automationId: automation.id,
+    });
+
+    // A second firing of the same Automation before the first run claims the item
+    // replaces the body of one item, and never adds a second.
+    await server.runtime.automationStore.fireDueAutomations(
+      current.automation.dueAt
+    );
+    await server.runtime.automationStore.fireDueAutomations(
+      current.automation.dueAt
+    );
+
+    const inbox = await server.runtime.store.listInboxItems(
+      fired.sessionId ?? ""
+    );
+    expect(inbox).toHaveLength(1);
+  });
+
   test("a merged Automation reuses its session", async () => {
     const automation = await create({ outputMode: "merged" });
     const first = await client.automation.runNow({
