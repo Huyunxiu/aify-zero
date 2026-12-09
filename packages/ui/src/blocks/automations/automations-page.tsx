@@ -2,6 +2,16 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import type { Automation } from "@workspace/agent-client";
 import { getErrorMessage } from "@workspace/shared/errors";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@workspace/ui/components/alert-dialog";
 import { Badge } from "@workspace/ui/components/badge";
 import { Button } from "@workspace/ui/components/button";
 import {
@@ -64,6 +74,7 @@ function AutomationRow({
   pending: boolean;
 }) {
   const { t, i18n } = useTranslation();
+  const navigate = useNavigate();
   const words: RecurrenceWords = {
     daily: t("automations.form.recurrenceDaily"),
     weekly: t("automations.form.recurrenceWeekly"),
@@ -120,10 +131,16 @@ function AutomationRow({
           {automation.enabled ? nextRun : t("automations.paused")}
         </span>
         {automation.sourceSessionId === null ? null : (
-          <span className="flex items-center gap-1">
+          <button
+            className="flex items-center gap-1 hover:text-foreground"
+            onClick={() => {
+              void navigate({ to: `/sessions/${automation.sourceSessionId}` });
+            }}
+            type="button"
+          >
             <MessageSquareIcon className="size-3" />
-            {t("automations.noSource")}
-          </span>
+            {t("automations.columnSource")}
+          </button>
         )}
         <span className="ml-auto flex items-center gap-1">
           <Button
@@ -177,10 +194,15 @@ export function AutomationsPage() {
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [dialogKey, setDialogKey] = React.useState(0);
   const [pendingId, setPendingId] = React.useState<string | null>(null);
+  const [deleting, setDeleting] = React.useState<Automation | null>(null);
 
   const listQuery = useQuery({
     queryKey: AUTOMATION_QUERY_KEYS.list,
     queryFn: async () => await client.automation.list({}),
+  });
+  const foldersQuery = useQuery({
+    queryKey: AUTOMATION_QUERY_KEYS.folders,
+    queryFn: async () => await client.automation.folders(),
   });
 
   // The Bot and Project names are read once for the whole list: a row needs a
@@ -219,7 +241,10 @@ export function AutomationsPage() {
   const deleteMutation = useMutation({
     mutationFn: async (automationId: string) =>
       await client.automation.remove({ automationId }),
-    onSuccess: async () => await invalidate(),
+    onSuccess: async () => {
+      setDeleting(null);
+      await invalidate();
+    },
     onError: (error: unknown) => {
       toastManager.add({
         description: getErrorMessage(error),
@@ -250,6 +275,7 @@ export function AutomationsPage() {
   });
 
   const automations = listQuery.data?.automations ?? [];
+  const folders = foldersQuery.data?.folders ?? [];
 
   // The folder menu sends an id; the list may be long, so the row is brought
   // into view once it is on screen.
@@ -276,6 +302,10 @@ export function AutomationsPage() {
     setEditing(null);
     setDialogKey((key) => key + 1);
     setDialogOpen(true);
+  };
+
+  const requestDelete = (automation: Automation): void => {
+    setDeleting(automation);
   };
 
   const openEdit = (automation: Automation): void => {
@@ -319,7 +349,7 @@ export function AutomationsPage() {
                 focused={automation.id === focusedId}
                 key={automation.id}
                 onDelete={() => {
-                  deleteMutation.mutate(automation.id);
+                  requestDelete(automation);
                 }}
                 onEdit={() => {
                   openEdit(automation);
@@ -354,6 +384,46 @@ export function AutomationsPage() {
           </ul>
         )}
       </div>
+
+      <AlertDialog
+        onOpenChange={(open) => {
+          if (!open) {
+            setDeleting(null);
+          }
+        }}
+        open={deleting !== null}
+      >
+        <AlertDialogContent size="sm">
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("automations.deleteTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("automations.deleteBody", {
+                count:
+                  folders.find(
+                    (folder) => folder.automation.id === deleting?.id
+                  )?.sessionCount ?? 0,
+              })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleteMutation.isPending}>
+              {t("automations.deleteCancel")}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              disabled={deleteMutation.isPending}
+              loading={deleteMutation.isPending}
+              onClick={() => {
+                if (deleting !== null) {
+                  deleteMutation.mutate(deleting.id);
+                }
+              }}
+              variant="destructive"
+            >
+              {t("automations.deleteConfirm")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AutomationDialog
         automation={editing}

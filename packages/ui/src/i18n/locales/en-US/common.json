@@ -846,7 +846,6 @@
     "nextRun": "in {{age}}",
     "noNextRun": "Paused",
     "noProject": "No project",
-    "noSource": "Created here",
     "sessionCount_one": "{{count}} run",
     "sessionCount_other": "{{count}} runs",
     "runSkipped": "The previous run is still going, so this run was skipped.",
@@ -893,6 +892,8 @@
       "sat": "Sat",
       "sun": "Sun"
     },
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "deleteConfirm": "Delete",
+    "deleteCancel": "Cancel"
   }
 }

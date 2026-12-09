@@ -846,7 +846,6 @@
     "nextRun": "{{age}}后",
     "noNextRun": "已暂停",
     "noProject": "无项目",
-    "noSource": "在此创建",
     "sessionCount_one": "{{count}} 次运行",
     "sessionCount_other": "{{count}} 次运行",
     "runSkipped": "上一次运行还在进行，本次已跳过。",
@@ -893,6 +892,8 @@
       "sat": "六",
       "sun": "日"
     },
-    "cancel": "取消"
+    "cancel": "取消",
+    "deleteConfirm": "删除",
+    "deleteCancel": "取消"
   }
 }

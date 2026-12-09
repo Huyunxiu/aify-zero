@@ -87,11 +87,13 @@ test("Automation: the sidebar opens the page → a manual run creates the folder
     expect(folders[0]?.sessionCount).toBe(1);
     expect(folders[0]?.automation.prompt).toBe(PROMPT);
 
-    const folderRow = page.getByRole("button", { name: /\[?1\]?/u }).filter({
-      hasText: PROMPT,
-    });
-    await folderRow.first().click();
-    const runRow = page.getByRole("button", { name: SESSION_TITLE });
+    const sidebar = page.locator('[data-slot="sidebar"]').first();
+    const folderRow = sidebar
+      .getByRole("button", { name: /Check that the nightly build passed/u })
+      .first();
+    await expect(folderRow).toBeVisible();
+    await folderRow.click();
+    const runRow = sidebar.getByRole("button", { name: SESSION_TITLE });
     await expect(runRow.first()).toBeVisible();
 
     // 7. A run opens like any other session: the transcript holds the notice.
@@ -101,9 +103,9 @@ test("Automation: the sidebar opens the page → a manual run creates the folder
 
     // 8. The folder menu has one action, and it goes back to the Automation.
     await page.getByRole("button", { name: PAGE_TITLE }).first().click();
-    const opened = page.getByRole("button", { name: "Open automation" });
-    await folderRow.first().hover();
-    await folderRow.first().click({ button: "right" });
+    await folderRow.hover();
+    await sidebar.getByRole("button", { name: "Automation actions" }).click();
+    const opened = page.getByRole("menuitem", { name: "Open automation" });
     await expect(opened).toBeVisible();
     await opened.click();
 
