@@ -8,9 +8,14 @@ import {
 
 const RootComponent = () => (
   <ShortcutProvider>
-    <SidebarProvider>
+    {/*
+      The shell is the application frame: one viewport tall, and each pane scrolls
+      inside it. With only a minimum height, a page whose content is taller than
+      the window makes the frame grow, and the window scrolls instead of the pane.
+    */}
+    <SidebarProvider className="h-svh">
       <AppSidebar />
-      <SidebarInset className="bg-transparent">
+      <SidebarInset className="min-h-0 overflow-hidden bg-transparent">
         <Outlet />
       </SidebarInset>
     </SidebarProvider>
