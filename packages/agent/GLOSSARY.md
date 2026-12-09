@@ -403,17 +403,22 @@ A stop is not a pause: it ends this run, and the next turn starts when the user 
 _Avoid_: 中断、取消、kill
 
 **Approval Policy (审批策略)**:
-The asking stance of one session on tool calls: which calls the session passes, which calls
-it must ask about, and which calls it does not permit. The policy decides only if the
-session asks; the sandbox decides if the call can occur. The policy that the user selects
-lives on the session, and every run applies it as it is.
-_Avoid_: 权限模式、permissionMode、授权、策略模式
+The asking stance of one session on tool calls: readonly, edit, auto, or unrestricted. It decides which calls pass, which calls ask the Operator, which calls the **Approval Judge** inspects, and which calls the session refuses. The policy decides only if the session asks or refuses; the sandbox decides if the call can occur. The policy lives on the session, and every run applies it as it is.
+_Avoid_: 权限模式、permissionMode、授权、策略模式、auto mode
 
 **Approval Class (审批类别)**:
 The approval category of one tool: read, mutate, exec, interact, or unknown. The policy
 answers by class, not by tool name. The class of an MCP tool comes from the annotation of
 its server. If that annotation is absent, the class is unknown.
 _Avoid_: 风险等级、权限级别、工具类型
+
+**Approval Judge (审批裁判)**:
+The model-based risk evaluator that inspects tool calls outside the static fast path and outside **Allow Rules** under the auto **Approval Policy**. It reads sanitized Operator intent and pending call details without raw tool outputs, and it returns allow or deny before execution.
+_Avoid_: 分类器、classifier、审查模型、AI 审批
+
+**Allow Rule (放行规则)**:
+A structured permission rule that the Operator adds from an approval card to pass matching tool calls automatically in one session, Project, or Bot. It outranks an edit ask and the **Approval Judge**, never overrides a readonly refusal, and never applies to a questionnaire.
+_Avoid_: 白名单、allowlist、权限规则、自动放行项
 
 **Attachment (附件)**:
 The bytes one read recorded. A transcript replays its reads, so an attachment never changes:

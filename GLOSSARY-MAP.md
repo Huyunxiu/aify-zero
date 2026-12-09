@@ -34,8 +34,9 @@ and the other contexts use the same word.
   does not make a second word for a key combination.
 - **packages/agent → packages/ui**: the names of the transcript, the tools, and the MCP tools
   appear in the session panel. The panel shows them with the same words and does not make a
-  new word. "Approval Policy" follows `packages/agent/GLOSSARY.md`, and the interface does
-  not make a "permission mode".
+  new word. "Approval Policy", "Approval Judge", and "Allow Rule" follow
+  `packages/agent/GLOSSARY.md`, and the interface does not make a "permission mode" or
+  "auto mode".
 - **packages/ui ↔ packages/agent-client ↔ packages/agent**: `packages/agent-client` defines
   the value set of the approval policy. The interface uses this set for its options, the
   server uses it to guard the input, and the agent package uses it to decide.
