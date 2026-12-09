@@ -1,8 +1,6 @@
-import { DevToolsTelemetry } from "@ai-sdk/devtools";
 import type { ApprovalPolicy } from "@workspace/agent-client";
 import type { ModelEffort } from "@workspace/shared/constants";
 import type { ModelRef } from "@workspace/shared/model";
-import { registerTelemetry } from "ai";
 import type { Tool, ToolSet } from "ai";
 
 import type { AgentContext } from "./agent-context";
@@ -41,8 +39,6 @@ import type { ToolExposure } from "./types";
 export type { AgentStreamOptions, AgentStreamSignal } from "./kernel/run-types";
 export { NothingToCompactError } from "./kernel/run-types";
 export type { AgentStepResult, StepOutcome } from "./kernel/step-runner";
-
-registerTelemetry(DevToolsTelemetry());
 
 export type AgentOptions = {
   name: string;
