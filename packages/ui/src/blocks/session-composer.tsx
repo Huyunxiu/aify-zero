@@ -24,6 +24,7 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
 } from "../components/dropdown-menu";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import type { ComposerDraft } from "../lib/composer-draft";
 import type { ModelOption } from "../lib/models";
 import { sameModel } from "../lib/models";
@@ -42,6 +43,7 @@ import {
   ComposerButton,
   ComposerEditor,
   ComposerFooter,
+  ComposerStop,
   ComposerSubmit,
   ComposerTools,
   useComposerRuntime,
@@ -77,6 +79,8 @@ export type SessionComposerProps = {
   acceptsImage?: boolean;
   /** The Approval Policy a new turn runs with. */
   approvalPolicy: ApprovalPolicy;
+  /** What Enter and Send mean while a turn runs. */
+  busyMode: SubmitMode;
   /** The Context Breakdown a caller already holds; absent reads it on open. */
   breakdown?: ContextBreakdown;
   /** The commands the editor offers after `@`. */
@@ -126,6 +130,8 @@ export type SessionComposerProps = {
     question: ComposerQuestion,
     mode?: SubmitMode
   ) => Promise<void> | void;
+  /** Stops the reply and the work it started. */
+  onStop: () => void;
   /** The items the server holds for the next run. */
   pendingMessages: InboxItem[];
   /** The questionnaire whose form takes the Composer's place. */
@@ -172,27 +178,55 @@ function Column({ children }: { readonly children: ReactNode }) {
   );
 }
 
-type SendDuringRunProps = {
-  /** Picks what Enter means after this send. */
+type BusyFooterActionsProps = {
+  /** What Enter and Send mean while a turn runs. */
+  busyMode: SubmitMode;
+  /** Picks what Enter means after a send. */
   onModeChange: (mode: SubmitMode) => void;
   /** Sends the Draft in the mode the reader picked. */
   onSubmit: (
     question: ComposerQuestion,
-    mode: SubmitMode
+    mode?: SubmitMode
   ) => Promise<void> | void;
+  /** Stops the reply and the work it started. */
+  onStop: () => void;
+  /** The state of the current turn. */
+  status: ChatStatus;
 };
 
 /**
- * The two ways to add to a running turn: wait for it, or steer it.
+ * The footer actions of a running turn.
  *
- * Both read the Draft at click time, so an Attachment added after the render
- * still sends. The block draws these only while a turn runs.
+ * A Draft with content offers the two ways to add to the turn: wait for it, or
+ * steer it. An empty Draft offers Stop and Send, because the reader has nothing
+ * to add. One read of the Draft decides both sets, so they never show together.
  */
-function SendDuringRun({ onModeChange, onSubmit }: SendDuringRunProps) {
+function BusyFooterActions({
+  busyMode,
+  onModeChange,
+  onSubmit,
+  onStop,
+  status,
+}: BusyFooterActionsProps) {
   const { t } = useTranslation();
   const { canSubmit, draft } = useComposerRuntime();
   const { isEmpty } = useComposerState(draft);
-  const disabled = !canSubmit || isEmpty;
+
+  if (isEmpty) {
+    return (
+      <>
+        <ComposerStop onStop={onStop} />
+        <ComposerSubmit
+          label={
+            busyMode === "steering"
+              ? t("composer.send.steering")
+              : t("composer.send.followup")
+          }
+          status={status}
+        />
+      </>
+    );
+  }
 
   const send = (mode: SubmitMode) => {
     onModeChange(mode);
@@ -201,27 +235,47 @@ function SendDuringRun({ onModeChange, onSubmit }: SendDuringRunProps) {
 
   return (
     <div className="flex shrink-0 items-center gap-2">
-      <Button
-        className="text-muted-foreground"
-        disabled={disabled}
-        onClick={() => send("followup")}
-        size="sm"
-        type="button"
-        variant="ghost"
-      >
-        <Rows3Icon aria-hidden="true" />
-        {t("composer.mode.followup")}
-      </Button>
-      <Button
-        disabled={disabled}
-        onClick={() => send("steering")}
-        size="sm"
-        type="button"
-        variant="default"
-      >
-        <CornerRightDownIcon aria-hidden="true" />
-        {t("composer.mode.steering")}
-      </Button>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              aria-label={t("composer.mode.followup")}
+              className="text-muted-foreground"
+              disabled={!canSubmit}
+              onClick={() => send("followup")}
+              size="sm"
+              type="button"
+              variant="ghost"
+            />
+          }
+        >
+          <Rows3Icon aria-hidden="true" />
+          {t("composer.mode.followup")}
+        </TooltipTrigger>
+        <TooltipContent side="top">
+          {t("composer.mode.followup")}
+        </TooltipContent>
+      </Tooltip>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              aria-label={t("composer.mode.steering")}
+              disabled={!canSubmit}
+              onClick={() => send("steering")}
+              size="sm"
+              type="button"
+              variant="default"
+            />
+          }
+        >
+          <CornerRightDownIcon aria-hidden="true" />
+          {t("composer.mode.steering")}
+        </TooltipTrigger>
+        <TooltipContent side="top">
+          {t("composer.mode.steering")}
+        </TooltipContent>
+      </Tooltip>
     </div>
   );
 }
@@ -238,6 +292,7 @@ export function SessionComposer({
   activity,
   approvalPolicy,
   breakdown,
+  busyMode,
   commands,
   compactDisabled,
   draft,
@@ -260,6 +315,7 @@ export function SessionComposer({
   onQueueSend,
   onRespond,
   onSubmit,
+  onStop,
   pendingMessages,
   pendingQuestionnaire,
   projectId,
@@ -326,7 +382,7 @@ export function SessionComposer({
               focusRequest={focusRequest}
               skills={skills}
             />
-            <ComposerFooter>
+            <ComposerFooter className="flex-wrap">
               <ComposerTools className="flex-wrap gap-0">
                 <DropdownMenu>
                   <DropdownMenuTrigger render={<ComposerButton />}>
@@ -360,7 +416,7 @@ export function SessionComposer({
                   </>
                 ) : null}
               </ComposerTools>
-              <div className="flex shrink-0 items-center gap-2">
+              <div className="ml-auto flex shrink-0 items-center gap-2">
                 <ContextOccupancy
                   breakdown={breakdown}
                   compactDisabled={compactDisabled}
@@ -374,9 +430,12 @@ export function SessionComposer({
                   usedTokens={usedTokens}
                 />
                 {isGenerating ? (
-                  <SendDuringRun
+                  <BusyFooterActions
+                    busyMode={busyMode}
                     onModeChange={onBusyModeChange}
                     onSubmit={onSubmit}
+                    onStop={onStop}
+                    status={status}
                   />
                 ) : (
                   <ComposerSubmit

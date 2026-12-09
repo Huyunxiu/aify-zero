@@ -12,6 +12,7 @@ export {
   ComposerAddAttachments,
   ComposerAttachments,
   ComposerFooter,
+  ComposerStop,
   ComposerSubmit,
   ComposerTools,
 } from "./parts";

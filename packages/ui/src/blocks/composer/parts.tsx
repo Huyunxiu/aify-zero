@@ -6,7 +6,7 @@ import {
 import { Spinner } from "@workspace/ui/components/spinner";
 import { cn } from "@workspace/ui/lib/utils";
 import type { ChatStatus } from "ai";
-import { CornerDownLeftIcon, ImageIcon, XIcon } from "lucide-react";
+import { CornerDownLeftIcon, ImageIcon, SquareIcon, XIcon } from "lucide-react";
 import type { ComponentProps } from "react";
 import { useCallback } from "react";
 
@@ -165,3 +165,33 @@ export const ComposerSubmit = ({
     </InputGroupButton>
   );
 };
+
+export type ComposerStopProps = ComponentProps<typeof InputGroupButton> & {
+  onStop: () => void;
+};
+
+/**
+ * Stops the current turn.
+ *
+ * Stopping is a separate act from sending, so the reader reaches it without
+ * emptying the Draft.
+ */
+export const ComposerStop = ({
+  className,
+  onStop,
+  size = "icon-sm",
+  variant = "outline",
+  ...props
+}: ComposerStopProps) => (
+  <InputGroupButton
+    aria-label="Stop"
+    className={cn(className)}
+    onClick={() => onStop()}
+    size={size}
+    type="button"
+    variant={variant}
+    {...props}
+  >
+    <SquareIcon className="size-4" />
+  </InputGroupButton>
+);

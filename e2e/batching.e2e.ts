@@ -54,14 +54,20 @@ test("Queued messages are answered by one run", async ({ page }) => {
     await page.getByRole("button", { name: "Send" }).click();
 
     // 运行中的投递方式按钮只在生成时渲染；它出现，说明第一次运行已经在跑。
-    const queueMode = page.getByRole("button", { name: "Queue", exact: true });
-    await expect(queueMode).toBeVisible();
+    // The empty Draft swaps Queue and Steer for Stop and Send.
+    const stopButton = page.getByRole("button", {
+      name: "Stop",
+      exact: true,
+    });
+    await expect(stopButton).toBeVisible();
 
     // 两条都选「排队」，所以都不会插进当前回合。
     for (const message of [QUEUED_FIRST, QUEUED_SECOND]) {
       await composer.click();
       await page.keyboard.type(message);
-      await queueMode.click();
+      // The button is visible only while the Draft holds text.
+      await page.getByRole("button", { name: "Queue", exact: true }).click();
+      await expect(stopButton).toBeVisible();
     }
 
     // 两条都在队列里，一条都没进正文。
