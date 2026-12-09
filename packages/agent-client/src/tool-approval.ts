@@ -1,3 +1,4 @@
+import { readApprovalRequestDescriptor } from "./allow-rule";
 import type { SubagentPendingApproval } from "./background-activity";
 import { getToolName, isAgentToolPart } from "./types";
 import type {
@@ -125,11 +126,17 @@ export function findPendingApprovals(
     const target = targetOf(part);
     const input = formatApprovalInput(target.input);
 
+    const descriptor = readApprovalRequestDescriptor(part.approval.descriptor);
+
     return {
       approvalId: part.approval.id,
       createdAt: part.approval.createdAt,
       inputText: input.text,
       ...(input.truncated ? { inputTruncated: true } : {}),
+      ...(part.approval.requestReason
+        ? { requestReason: part.approval.requestReason }
+        : {}),
+      ...(descriptor ? { descriptor } : {}),
       stepId,
       toolCallId: part.toolCallId,
       toolName: target.toolName,

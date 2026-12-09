@@ -98,10 +98,15 @@ export const bot_table = sqliteTable(
     workspaceDir: text("workspace_dir"),
     /** Aligns with `ApprovalPolicy` in `@workspace/agent-client`. */
     defaultApprovalPolicy: text("default_approval_policy", {
-      enum: ["edit", "readonly", "unrestricted"],
+      enum: ["edit", "readonly", "auto", "unrestricted"],
     })
       .notNull()
       .default("edit"),
+    /** Structured Allow Rules scoped to this Bot; aligns with `AllowRule` in `@workspace/agent-client`. */
+    allowRules: text("allow_rules", { mode: "json" })
+      .$type<unknown[]>()
+      .notNull()
+      .default(sql`'[]'`),
     toolGroups: text("tool_groups", { mode: "json" })
       .$type<BotToolGroupsColumn>()
       .notNull()
@@ -181,6 +186,11 @@ export const project_table = sqliteTable(
       .notNull()
       .default(sql`'[]'`),
     config: text("config", { mode: "json" }),
+    /** Structured Allow Rules scoped to this Project; aligns with `AllowRule` in `@workspace/agent-client`. */
+    allowRules: text("allow_rules", { mode: "json" })
+      .$type<unknown[]>()
+      .notNull()
+      .default(sql`'[]'`),
     createdAt: integer("created_at", { mode: "timestamp_ms" })
       .notNull()
       .default(sql`(unixepoch() * 1000)`),
@@ -240,7 +250,7 @@ export const automation_table = sqliteTable(
     modelEffort: text("model_effort"),
     /** Aligns with `ApprovalPolicy` in `@workspace/agent-client`. */
     approvalPolicy: text("approval_policy", {
-      enum: ["edit", "readonly", "unrestricted"],
+      enum: ["edit", "readonly", "auto", "unrestricted"],
     })
       .notNull()
       .default("edit"),
@@ -369,10 +379,15 @@ export const session_table = sqliteTable(
      * whatever started the run.
      */
     approvalPolicy: text("approval_policy", {
-      enum: ["edit", "readonly", "unrestricted"],
+      enum: ["edit", "readonly", "auto", "unrestricted"],
     })
       .notNull()
       .default("edit"),
+    /** Structured Allow Rules scoped to this session; aligns with `AllowRule` in `@workspace/agent-client`. */
+    allowRules: text("allow_rules", { mode: "json" })
+      .$type<unknown[]>()
+      .notNull()
+      .default(sql`'[]'`),
     forkedFromSessionId: text("forked_from_session_id"),
     /**
      * 派生这行的父会话，以及父会话里派生它的那次工具调用的 id。

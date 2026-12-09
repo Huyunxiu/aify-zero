@@ -15,6 +15,7 @@ import type {
   UITool,
 } from "ai";
 
+import type { AllowRuleScope } from "./allow-rule";
 import type { StepRequest } from "./session-event";
 import type { TurnPerformance } from "./turn-metrics";
 
@@ -174,6 +175,10 @@ export type TextStreamToolApprovalResponseEvent = TextStreamEventBase & {
   approvalId: string;
   approved: boolean;
   reason?: string;
+  /**
+   * Optional scope to persist the server-suggested Allow Rule when approving.
+   */
+  allowRuleScope?: AllowRuleScope;
   /**
    * Opaque, JSON-serializable payload for the application.
    *

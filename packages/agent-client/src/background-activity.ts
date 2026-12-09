@@ -1,3 +1,4 @@
+import type { AllowRuleScope, ApprovalRequestDescriptor } from "./allow-rule";
 import type { SessionStatus } from "./transcript";
 import type { JSONObject } from "./types";
 
@@ -63,6 +64,10 @@ export type SubagentPendingApproval = {
   inputText: string;
   /** Set when {@link inputText} holds the front of a longer input. */
   inputTruncated?: boolean;
+  /** Rationale or escalation note attached to this approval request. */
+  requestReason?: string;
+  /** Structured descriptor (rule suggestion, judge escalation metadata). */
+  descriptor?: ApprovalRequestDescriptor;
   /** When the Tool asked for the decision. */
   createdAt: number;
 };
@@ -76,6 +81,8 @@ export type SubagentApprovalAnswer = {
   reason?: string;
   /** Opaque payload kept on the approval; the model never reads it. */
   data?: JSONObject;
+  /** Optional scope to persist a server-suggested Allow Rule when approving. */
+  allowRuleScope?: AllowRuleScope;
 };
 
 /**
