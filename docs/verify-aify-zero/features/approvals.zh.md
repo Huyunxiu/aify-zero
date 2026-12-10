@@ -57,8 +57,9 @@ vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario edit-then-answer
   `getByRole("menuitemradio", { name: /^Read-only/u })`。菜单必须列出 `Read-only`、`Edit`、
   `Auto`、`Full access`。
 - 发 `Update the second line in notes.md`。
-- `Edit` 下改动落地、不弹卡片。右侧面板的 `Changes` 视图显示 `1 files changed`，
-  `projectDir` 里的 `notes.md` 是 `second line edited`。
+- `Edit` 下改动落地、不弹卡片。右侧面板的 `Changes` 视图显示 `1 files changed`（先按右上角
+  的 `Files` 按钮，再按 `Add a tab` 选 `Changes`），`projectDir` 里的 `notes.md` 是
+  `second line edited`。
 - `Read-only` 下出现拒绝的那句话，文件仍是 `second line`。
 
 ### shell 命令会问，卡片能授予规则
@@ -81,13 +82,14 @@ vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario job-notice
 
 ### 没有裁判规则时 `auto` 会 fail closed
 
-共享剧本里没有审批裁判的规则，所以 `Auto` 下供应商给裁判的答复读不出来，回合就此停住。
+共享剧本里没有审批裁判的规则，所以 `Auto` 下供应商给裁判的答复读不出来，回合就此停住。调用得
+真到得了裁判：工作区内改文件走快速通道、永远不问，所以这一段要用 shell 命令。
 
 ```bash
-vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario edit-then-answer
+vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario job-notice
 ```
 
-- 在第一条消息前选 `Auto`，再发一句会触发工具调用的话。
+- 在第一条消息前选 `Auto`，再发一句要求跑后台命令的话。
 - 卡片显示提示 `Auto approval judge unavailable: Approval Judge returned an unreadable
 response.`，四个动作仍在，会话以 `wait_review` 结束。
 - 想驱动放行或拒绝，给一份一次性剧本：规则的条件里含 `automated security Approval Judge`，

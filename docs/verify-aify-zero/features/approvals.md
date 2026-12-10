@@ -71,7 +71,8 @@ Open the scene, create the project that points at `projectDir`, start a session 
   `Edit`, `Auto`, and `Full access`.
 - Send `Update the second line in notes.md`.
 - Under `Edit` the write lands and no card appears. The right panel's `Changes` view says
-  `1 files changed`, and `notes.md` in `projectDir` holds `second line edited`.
+  `1 files changed` (press the `Files` button at the top right, then `Add a tab` and choose
+  `Changes`), and `notes.md` in `projectDir` holds `second line edited`.
 - Under `Read-only` the refusal sentence appears and the file still holds `second line`.
 
 ### A shell command asks, and the card grants a rule
@@ -99,13 +100,16 @@ vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario job-notice
 ### `Auto` without a judge rule fails closed
 
 The shared scripts hold no Approval Judge rule, so under `Auto` the provider answers the
-Judge with something the judge cannot read, and the turn stops.
+Judge with something the judge cannot read, and the turn stops. The call must reach the
+Judge: a workspace edit answers on the Fast Path and never asks, so this pass needs a shell
+command.
 
 ```bash
-vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario edit-then-answer
+vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario job-notice
 ```
 
-- Choose `Auto` before the first message, then send a sentence that makes a tool call.
+- Choose `Auto` before the first message, then send a sentence that asks for the background
+  command.
 - The card shows the notice `Auto approval judge unavailable: Approval Judge returned an
 unreadable response.`, still offers the four actions, and the session ends in `wait_review`.
 - To drive an allow or a refusal, pass a one-off script with a rule whose body contains
