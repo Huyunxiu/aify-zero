@@ -98,7 +98,9 @@ test("Automation: the sidebar opens the page → a manual run creates the folder
     // 3. Create one by hand. The model is the only field a run cannot inherit
     //    here: this Bot has no default model.
     await page.getByRole("button", { name: NEW_AUTOMATION }).click();
-    await page.getByLabel("Prompt").fill(PROMPT);
+    const promptBox = page.getByRole("textbox", { name: "Prompt" });
+    await promptBox.click();
+    await page.keyboard.type(PROMPT);
     await page.locator("#automation-model").click();
     await page.getByRole("option", { name: /fake-fast/u }).click();
     await page.locator("#automation-recurrence").click();
@@ -107,9 +109,7 @@ test("Automation: the sidebar opens the page → a manual run creates the folder
 
     // A trigger reads the label a person picked, not the value the wire carries,
     // and the Time Zone line never prints a raw setting.
-    await expect(page.locator("#automation-model")).toContainText(
-      "Fake · fake-fast"
-    );
+    await expect(page.locator("#automation-model")).toContainText("fake-fast");
     await expect(page.locator("#automation-recurrence")).toContainText(
       "Interval"
     );

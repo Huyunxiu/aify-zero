@@ -24,7 +24,14 @@ const seeded = (): QueryClient => {
     ],
   });
   client.setQueryData(["list_projects"], {
-    projects: [{ id: "project-web", name: "Web" }],
+    projects: [
+      {
+        id: "project-web",
+        name: "Web",
+        primaryDir: "/workspace/web",
+        additionalDirs: [],
+      },
+    ],
   });
   client.setQueryData(["get_settings"], {
     timeZone: "Asia/Shanghai",

@@ -14,6 +14,7 @@ import {
   CommandList,
   CommandSeparator,
 } from "@workspace/ui/components/command";
+import { cn } from "@workspace/ui/lib/utils";
 import {
   forwardRef,
   useCallback,
@@ -178,6 +179,10 @@ const searchPromptResources = (
 };
 
 export type ComposerEditorProps = {
+  /** The accessible name of the editor. Defaults to the placeholder. */
+  ariaLabel?: string;
+  /** Extra classes for the editor surface, such as a taller empty state. */
+  className?: string;
   commands: AgentCommand[];
   /**
    * A number that changes when the reader asked for the Composer.
@@ -186,6 +191,8 @@ export type ComposerEditorProps = {
    * the text, so typing can start at once.
    */
   focusRequest?: number;
+  /** Marks the editor invalid, and the Input Group with it. */
+  invalid?: boolean;
   placeholder?: string;
   skills: AgentSkill[];
 };
@@ -198,8 +205,11 @@ export type ComposerEditorProps = {
  * send that failed.
  */
 export const ComposerEditor = ({
+  ariaLabel,
+  className,
   commands,
   focusRequest = 0,
+  invalid = false,
   placeholder = "What would you like to know?",
   skills,
 }: ComposerEditorProps) => {
@@ -263,8 +273,9 @@ export const ComposerEditor = ({
     enablePasteRules: true,
     editorProps: {
       attributes: {
-        "aria-label": placeholder,
+        "aria-label": ariaLabel ?? placeholder,
         "aria-multiline": "true",
+        ...(invalid ? { "aria-invalid": "true" } : {}),
         "data-slot": "input-group-control",
         class:
           "w-full outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 rounded-none border-0 bg-transparent shadow-none ring-0 focus-visible:ring-0 disabled:bg-transparent aria-invalid:ring-0 dark:bg-transparent dark:disabled:bg-transparent",
@@ -379,6 +390,20 @@ export const ComposerEditor = ({
     };
   }, [draft, editor]);
 
+  // The editor attributes are read once, when the editor is made; the error is
+  // raised later, so the live DOM receives the change here.
+  useEffect(() => {
+    if (editor === null) {
+      return;
+    }
+
+    if (invalid) {
+      editor.view.dom.setAttribute("aria-invalid", "true");
+    } else {
+      editor.view.dom.removeAttribute("aria-invalid");
+    }
+  }, [editor, invalid]);
+
   const handleCompositionStart = useCallback(() => {
     composingRef.current = true;
   }, []);
@@ -404,7 +429,10 @@ export const ComposerEditor = ({
 
   return (
     <EditorContent
-      className="flex w-full border-input px-2.5 text-base transition-colors outline-none focus-visible:border-ring focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 md:text-sm dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 flex-1 resize-none rounded-none border-0 bg-transparent py-2 shadow-none ring-0 focus-visible:ring-0 disabled:bg-transparent aria-invalid:ring-0 dark:bg-transparent dark:disabled:bg-transparent field-sizing-content max-h-48 min-h-16 overflow-scroll"
+      className={cn(
+        "flex w-full border-input px-2.5 text-base transition-colors outline-none focus-visible:border-ring focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 md:text-sm dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 flex-1 resize-none rounded-none border-0 bg-transparent py-2 shadow-none ring-0 focus-visible:ring-0 disabled:bg-transparent aria-invalid:ring-0 dark:bg-transparent dark:disabled:bg-transparent field-sizing-content max-h-48 min-h-16 overflow-scroll",
+        className
+      )}
       editor={editor}
       onCompositionEnd={handleCompositionEnd}
       onCompositionStart={handleCompositionStart}

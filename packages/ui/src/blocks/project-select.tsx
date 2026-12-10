@@ -38,6 +38,10 @@ export type ProjectSelectProps = {
    * can still open and search the list, but cannot change the value.
    */
   locked?: boolean;
+  /** The label of the row that means "the Bot decides". */
+  noneLabel?: string;
+  /** The id of the trigger, for a caller that addresses it. */
+  triggerId?: string;
 };
 
 /**
@@ -52,13 +56,19 @@ export function ProjectSelect({
   projectId,
   onProjectChange,
   locked = false,
+  noneLabel,
+  triggerId,
 }: ProjectSelectProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
 
   const noProject = useMemo<ProjectOption>(
-    () => ({ id: NO_PROJECT_ID, name: t("projects.none"), dir: "" }),
-    [t]
+    () => ({
+      id: NO_PROJECT_ID,
+      name: noneLabel ?? t("projects.none"),
+      dir: "",
+    }),
+    [noneLabel, t]
   );
 
   const items = useMemo<ProjectOption[]>(
@@ -100,6 +110,7 @@ export function ProjectSelect({
       value={value}
     >
       <ComboboxTrigger
+        id={triggerId}
         render={
           <ComposerButton
             className={cn(
