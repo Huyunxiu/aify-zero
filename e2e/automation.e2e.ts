@@ -102,9 +102,10 @@ test("Automation: the sidebar opens the page → a manual run creates the folder
     await promptBox.click();
     await page.keyboard.type(PROMPT);
 
-    // The aligned popup covers the trigger with the same box. Its selected
-    // row spans the panel padding, so it matches the trigger too, and its text
-    // does not jump because the row keeps the trigger's 11px text inset.
+    // The aligned popup keeps the trigger's left edge and width. It adds 6px
+    // above and 6px below, so its top is 6px above the trigger and its height
+    // is 12px more. The selected row covers the trigger, and its text does not
+    // jump because the panel and row padding add up to the trigger's inset.
     const botTrigger = page.locator("#automation-bot");
     const botTriggerBox = await botTrigger.boundingBox();
     const botValueBox = await page
@@ -138,30 +139,27 @@ test("Automation: the sidebar opens the page → a manual run creates the folder
     ) {
       throw new Error("the Bot select has no box");
     }
-    // One option: the popup is the trigger, on both axes.
     expect(Math.abs(botPopupBox.x - botTriggerBox.x)).toBeLessThanOrEqual(1);
-    expect(Math.abs(botPopupBox.y - botTriggerBox.y)).toBeLessThanOrEqual(1);
     expect(
       Math.abs(botPopupBox.width - botTriggerBox.width)
     ).toBeLessThanOrEqual(1);
+    expect(Math.abs(botPopupBox.y - (botTriggerBox.y - 6))).toBeLessThanOrEqual(
+      1
+    );
     expect(
-      Math.abs(botPopupBox.height - botTriggerBox.height)
+      Math.abs(botPopupBox.height - (botTriggerBox.height + 12))
     ).toBeLessThanOrEqual(1);
-    // The selected row is the trigger's rect, and its text sits on the
-    // trigger's value text.
-    expect(Math.abs(botSelectedBox.x - botTriggerBox.x)).toBeLessThanOrEqual(1);
+    // The selected row covers the trigger, and its text sits on the trigger's
+    // value text.
     expect(Math.abs(botSelectedBox.y - botTriggerBox.y)).toBeLessThanOrEqual(1);
-    expect(
-      Math.abs(botSelectedBox.width - botTriggerBox.width)
-    ).toBeLessThanOrEqual(1);
     expect(
       Math.abs(botSelectedBox.height - botTriggerBox.height)
     ).toBeLessThanOrEqual(1);
     expect(Math.abs(botTextBox.x - botValueBox.x)).toBeLessThanOrEqual(1);
     await page.keyboard.press("Escape");
 
-    // Many options: the popup keeps the trigger's left edge and width, and
-    // grows down from the trigger. The selected row covers the trigger.
+    // Many options: the popup keeps the trigger's left edge and width, and the
+    // selected row covers the trigger.
     const scheduleTrigger = page.locator("#automation-recurrence");
     const scheduleTriggerBox = await scheduleTrigger.boundingBox();
     await scheduleTrigger.click();
