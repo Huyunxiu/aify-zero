@@ -7,10 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
 
 import { AllowRulesList } from "../src/blocks/allow-rules-list";
-import {
-  ApprovalActions,
-  approvalAnswer,
-} from "../src/blocks/approval-actions";
+import { ApprovalActions, approvalReply } from "../src/blocks/approval-actions";
 import { ApprovalPolicySelect } from "../src/blocks/approval-policy-select";
 import { SessionComposer } from "../src/blocks/session-composer";
 import "../src/i18n";
@@ -272,40 +269,41 @@ describe("ApprovalPolicySelect and composer Allow Rules indicator", () => {
   });
 });
 
-describe(approvalAnswer, () => {
+describe(approvalReply, () => {
   test("sends the session action with a session scope and the persistent one with its own scope", () => {
-    expect(approvalAnswer("approve-once")).toStrictEqual({ approved: true });
-    expect(approvalAnswer("allow-session")).toStrictEqual({
+    expect(approvalReply({ action: "approve-once" })).toStrictEqual({
+      approved: true,
+    });
+    expect(approvalReply({ action: "approve-session-rule" })).toStrictEqual({
       approved: true,
       answer: { allowRuleScope: "session" },
     });
     expect(
-      approvalAnswer("allow-persistent", { persistentScope: "project" })
-    ).toStrictEqual({
-      approved: true,
-      answer: { allowRuleScope: "project" },
-    });
+      approvalReply({
+        action: "approve-persistent-rule",
+        persistentScope: "project",
+      })
+    ).toStrictEqual({ approved: true, answer: { allowRuleScope: "project" } });
     expect(
-      approvalAnswer("allow-persistent", { persistentScope: "bot" })
+      approvalReply({
+        action: "approve-persistent-rule",
+        persistentScope: "bot",
+      })
     ).toStrictEqual({ approved: true, answer: { allowRuleScope: "bot" } });
   });
 
   test("carries the guidance on a deny and nothing else", () => {
     expect(
-      approvalAnswer("deny", { reason: "  use the staging branch  " })
+      approvalReply({ action: "deny", reason: "  use the staging branch  " })
     ).toStrictEqual({
       approved: false,
       answer: { reason: "use the staging branch" },
     });
-    expect(approvalAnswer("deny")).toStrictEqual({ approved: false });
-    expect(approvalAnswer("deny", { reason: "   " })).toStrictEqual({
+    expect(approvalReply({ action: "deny" })).toStrictEqual({
       approved: false,
     });
-  });
-
-  test("refuses a persistent answer with no scope", () => {
-    expect(() => approvalAnswer("allow-persistent")).toThrow(
-      "a persistent Allow Rule answer needs its scope"
-    );
+    expect(approvalReply({ action: "deny", reason: "   " })).toStrictEqual({
+      approved: false,
+    });
   });
 });

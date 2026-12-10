@@ -22,61 +22,60 @@ export type ApprovalActionsProps = {
   onRespond: (approved: boolean, answer?: ToolApprovalAnswer) => void;
 };
 
-/** The four actions the card offers on a held tool approval. */
-export type ApprovalAction =
-  | "approve-once"
-  | "allow-session"
-  | "allow-persistent"
-  | "deny";
+/**
+ * One **Approval Action**: the action the Operator chose, and what it needs.
+ *
+ * The persistent action carries its scope in the type, so no caller can send
+ * one without a scope and no guard has to check it.
+ */
+export type ApprovalActionRequest =
+  | { action: "approve-once" }
+  | { action: "approve-session-rule" }
+  | {
+      action: "approve-persistent-rule";
+      persistentScope: PersistentAllowRuleScope;
+    }
+  | { action: "deny"; reason?: string };
 
-export type ApprovalAnswer = {
+/** What one Approval Action sends: the decision, and what it carries. */
+export type ApprovalReply = {
   approved: boolean;
   answer?: ToolApprovalAnswer;
 };
 
 /**
- * The answer one card action sends.
+ * The reply one Approval Action sends.
  *
- * The card and a test read this mapping, so a swap between the session action
- * and the persistent one cannot pass. It matters: the server accepts the scope
- * the answer names, so the wrong one saves a session grant to the Project or
- * the Bot.
+ * The server accepts the scope this reply names, so a session grant sent as a
+ * persistent one would save at Project or Bot width.
  *
- * @param action - The action the Operator chose.
- * @param options - The persistent scope, or the guidance on a deny.
+ * @param request - The action, and its scope or guidance.
  * @returns The decision, and what it carries.
  */
-export function approvalAnswer(
-  action: ApprovalAction,
-  options: {
-    persistentScope?: PersistentAllowRuleScope;
-    reason?: string;
-  } = {}
-): ApprovalAnswer {
-  switch (action) {
+export function approvalReply(request: ApprovalActionRequest): ApprovalReply {
+  switch (request.action) {
     case "approve-once": {
       return { approved: true };
     }
-    case "allow-session": {
+    case "approve-session-rule": {
       return { approved: true, answer: { allowRuleScope: "session" } };
     }
-    case "allow-persistent": {
-      const scope = options.persistentScope;
-      if (scope === undefined) {
-        throw new Error("a persistent Allow Rule answer needs its scope");
-      }
-      return { approved: true, answer: { allowRuleScope: scope } };
+    case "approve-persistent-rule": {
+      return {
+        approved: true,
+        answer: { allowRuleScope: request.persistentScope },
+      };
     }
     case "deny": {
-      const reason = options.reason?.trim() ?? "";
+      const reason = request.reason?.trim() ?? "";
       return {
         approved: false,
         ...(reason.length > 0 ? { answer: { reason } } : {}),
       };
     }
     default: {
-      const _exhaustive: never = action;
-      throw new Error(`Unsupported approval action: ${String(_exhaustive)}`);
+      const _exhaustive: never = request;
+      throw new Error(`Unsupported Approval Action: ${String(_exhaustive)}`);
     }
   }
 }
@@ -138,16 +137,15 @@ export function ApprovalActions({
       : describeAllowRule(rule, t).label;
   const exactCommand = t("approvalActions.exactCommand");
 
-  const respond = (
-    action: ApprovalAction,
-    options?: { persistentScope?: PersistentAllowRuleScope; reason?: string }
-  ) => {
-    const { approved: decision, answer } = approvalAnswer(action, options);
-    onRespond(decision, answer);
+  // The card passes the public two-argument callback, so one adapter turns the
+  // action into that pair.
+  const respond = (request: ApprovalActionRequest) => {
+    const reply = approvalReply(request);
+    onRespond(reply.approved, reply.answer);
   };
 
   const submitDeny = () => {
-    respond("deny", { reason: guidance });
+    respond({ action: "deny", reason: guidance });
     setDenying(false);
     setGuidance("");
   };
@@ -243,7 +241,7 @@ export function ApprovalActions({
         <div className="flex flex-wrap items-center gap-1.5">
           <Button
             disabled={disabled}
-            onClick={() => respond("approve-once")}
+            onClick={() => respond({ action: "approve-once" })}
             size={size}
             type="button"
           >
@@ -253,7 +251,7 @@ export function ApprovalActions({
             <>
               <Button
                 disabled={disabled}
-                onClick={() => respond("allow-session")}
+                onClick={() => respond({ action: "approve-session-rule" })}
                 size={size}
                 type="button"
                 variant="secondary"
@@ -269,7 +267,8 @@ export function ApprovalActions({
               <Button
                 disabled={disabled}
                 onClick={() =>
-                  respond("allow-persistent", {
+                  respond({
+                    action: "approve-persistent-rule",
                     persistentScope: suggestion.persistentScope,
                   })
                 }

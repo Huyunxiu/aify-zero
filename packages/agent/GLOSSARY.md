@@ -424,6 +424,10 @@ _Avoid_: 分类器、classifier、审查模型、AI 审批
 A structured permission rule that the Operator adds from an approval card to pass matching tool calls automatically in one session, Project, or Bot. A command Allow Rule names one exact command and the absolute directory it runs in; it does not match a prefix. A tool Allow Rule for `bash` or `powershell` is an explicit grant to run all shell in its scope. It outranks an edit ask and the **Approval Judge**, never overrides a readonly refusal, and never applies to a questionnaire.
 _Avoid_: 白名单、allowlist、权限规则、自动放行项、前缀规则、head-only
 
+**Approval Action (审批动作)**:
+One of the four replies an approval card offers: approve once; approve and add a session **Allow Rule**; approve and add a persistent **Allow Rule** scoped to the attached Project, or to the Bot when no Project is attached; and deny with optional guidance. Each reply sends one decision to the host.
+_Avoid_: 审批选项、approval button、allow/deny
+
 **Attachment (附件)**:
 The bytes one read recorded. A transcript replays its reads, so an attachment never changes:
 the digest of its bytes identifies it, not a name. It is not an Asset: an asset is a mutable

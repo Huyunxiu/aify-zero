@@ -773,8 +773,8 @@ describe("tightened edit, Allow Rules, and auto Approval Judge", () => {
         judgeModel: (judgeReq?.body as { model?: string } | undefined)?.model,
         eventDecision: judgePayload?.decision,
         judgeTokens: judgePayload?.usage?.totalTokens,
-        // The judge asked the model for 600 tokens. The turn must hold only the
-        // two main steps, at 111 each.
+        // The judge reports 600 tokens; the two main steps report 111 each. The
+        // turn must hold the steps only, which is 222, not 822.
         turnTokens: assistant?.usage?.totalTokens,
       }).toStrictEqual({
         status: "done",

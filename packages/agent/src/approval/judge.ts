@@ -10,7 +10,7 @@ import type { ToolCallHookEvent, ToolStartDecision } from "../hooks-manager.js";
 import type { ModelGateway } from "../kernel/model-gateway.js";
 
 /** How long the judge may take before the call fails closed. */
-export const JUDGE_TIMEOUT_MS = 30_000;
+const JUDGE_TIMEOUT_MS = 30_000;
 const MAX_CONSECUTIVE_REFUSALS = 3;
 const MAX_TOTAL_REFUSALS = 6;
 const MAX_INPUT_PREVIEW = 600;

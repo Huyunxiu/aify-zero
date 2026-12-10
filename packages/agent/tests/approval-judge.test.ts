@@ -297,9 +297,7 @@ describe(createApprovalJudge, () => {
       descriptor: { judgeEscalation: "error" },
     });
   });
-});
 
-describe("the judge answer", () => {
   test("fails closed when a refusal quotes an allow object", async () => {
     const deps = makeJudgeDeps();
     const judge = createApprovalJudge({
@@ -392,31 +390,47 @@ describe("the judge answer", () => {
       escalation: "error",
     });
   });
-});
 
-describe("the judge circuit breaker", () => {
   test("counts refusals inside one turn, so a new turn starts at zero", async () => {
     const deps = makeJudgeDeps();
+    // Five refusals in one turn, separated by allows so no three are
+    // consecutive. The tenth call refuses again, in a new turn.
+    const answers = [
+      "deny",
+      "allow",
+      "deny",
+      "allow",
+      "deny",
+      "allow",
+      "deny",
+      "allow",
+      "deny",
+      "deny",
+    ] as const;
+    let call = 0;
     const judge = createApprovalJudge({
-      gateway: makeFakeGateway(() =>
-        JSON.stringify({ decision: "deny", reason: "Writes outside." })
-      ),
+      gateway: makeFakeGateway(() => {
+        const decision = answers[call] ?? "deny";
+        call += 1;
+        return JSON.stringify({ decision, reason: "Writes outside." });
+      }),
       resolveJudgeModel: () => deps.model,
       projectDirs: deps.projectDirs,
       sandboxDescription: deps.sandboxDescription,
       onJudgeEvent: deps.onJudgeEvent,
     });
 
-    const first = await judge(makeJudgeReq("a1", "turn-1", "rm -rf /"));
-    const second = await judge(makeJudgeReq("a2", "turn-1", "rm -rf /"));
-    // Two refusals are not three: the next turn must still get a denial, not an
-    // escalation.
-    const nextTurn = await judge(makeJudgeReq("a3", "turn-2", "rm -rf /"));
+    const firstTurn: string[] = [];
+    for (let index = 0; index < 9; index += 1) {
+      const result = await judge(
+        makeJudgeReq(`t1-${index}`, "turn-1", "rm -rf /")
+      );
+      firstTurn.push(result.decision);
+    }
+    const nextTurn = await judge(makeJudgeReq("t2-0", "turn-2", "rm -rf /"));
 
-    expect([first.decision, second.decision, nextTurn.decision]).toStrictEqual([
-      "deny",
-      "deny",
-      "deny",
-    ]);
+    expect(firstTurn).toStrictEqual(answers.slice(0, 9));
+    // A six-total counter that spanned turns would escalate on this call.
+    expect(nextTurn.decision).toBe("deny");
   });
 });
