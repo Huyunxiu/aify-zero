@@ -21,15 +21,25 @@ import {
   skills,
 } from "./support/session-composer-fixtures";
 
-const makeDescriptor = (
+const makeCommandDescriptor = (
+  command: string,
   persistentScope: "project" | "bot"
 ): ApprovalRequestDescriptor => ({
   suggestion: {
-    rule: { kind: "command", tool: "bash", tokens: ["git", "status"] },
-    label: "git status",
+    rule: {
+      kind: "command",
+      tool: "bash",
+      command,
+      cwd: "/repo",
+    },
     persistentScope,
   },
 });
+
+const makeDescriptor = (
+  persistentScope: "project" | "bot"
+): ApprovalRequestDescriptor =>
+  makeCommandDescriptor("git status", persistentScope);
 
 describe(ApprovalActions, () => {
   test("renders explicit project scope copy alongside approve, session, and deny", () => {
@@ -40,15 +50,49 @@ describe(ApprovalActions, () => {
       />
     );
 
-    expect(html).toContain(">Approve<");
-    expect(html).toContain(
-      "Always allow &#x27;git status&#x27; in this session"
-    );
-    expect(html).toContain(
-      "Always allow &#x27;git status&#x27; in this project"
-    );
+    expect(html).toContain(">Approve once<");
+    expect(html).toContain("Always allow this exact command in this session");
+    expect(html).toContain("Always allow this exact command in this project");
     expect(html).not.toContain("in this Bot");
     expect(html).toContain(">Deny<");
+  });
+
+  test("shows the directory of an exact command rule", () => {
+    const html = renderToStaticMarkup(
+      <ApprovalActions
+        descriptor={makeDescriptor("project")}
+        onRespond={vi.fn<() => void>()}
+      />
+    );
+
+    expect(html).toContain("Runs in: /repo");
+    expect(html).toContain("git status");
+  });
+
+  test("shows the full command instead of truncating it", () => {
+    const command = `pnpm test ${"a".repeat(90)}`;
+    const html = renderToStaticMarkup(
+      <ApprovalActions
+        descriptor={makeCommandDescriptor(command, "project")}
+        onRespond={vi.fn<() => void>()}
+      />
+    );
+
+    expect(html).toContain(command);
+    expect(html).not.toContain("…");
+    expect(/<pre[^>]*title=/u.exec(html)).toBeNull();
+  });
+
+  test("shows the full command on several lines", () => {
+    const command = "pnpm lint &&\npnpm test";
+    const html = renderToStaticMarkup(
+      <ApprovalActions
+        descriptor={makeCommandDescriptor(command, "bot")}
+        onRespond={vi.fn<() => void>()}
+      />
+    );
+
+    expect(html).toContain("pnpm lint &amp;&amp;\npnpm test");
   });
 
   test("renders explicit Bot scope copy when persistentScope is bot", () => {
@@ -59,11 +103,26 @@ describe(ApprovalActions, () => {
       />
     );
 
-    expect(html).toContain(
-      "Always allow &#x27;git status&#x27; in this session"
-    );
-    expect(html).toContain("Always allow &#x27;git status&#x27; in this Bot");
+    expect(html).toContain("Always allow this exact command in this session");
+    expect(html).toContain("Always allow this exact command in this Bot");
     expect(html).not.toContain("in this project");
+  });
+
+  test("never offers an all-shell trust", () => {
+    const html = renderToStaticMarkup(
+      <ApprovalActions
+        descriptor={{
+          suggestion: {
+            rule: { kind: "tool", toolName: "bash" },
+            persistentScope: "project",
+          },
+        }}
+        onRespond={vi.fn<() => void>()}
+      />
+    );
+
+    expect(html).toContain(">Approve once<");
+    expect(html).not.toContain("Always allow");
   });
 
   test("omits Allow Rule actions when no suggestion exists and displays judge reason", () => {
@@ -75,9 +134,32 @@ describe(ApprovalActions, () => {
     );
 
     expect(html).toContain("Circuit breaker paused after 3 judge denials.");
-    expect(html).toContain(">Approve<");
+    expect(html).toContain(">Approve once<");
     expect(html).toContain(">Deny<");
     expect(html).not.toContain("Always allow");
+  });
+
+  test("names the breaker without repeating the judge reason", () => {
+    const html = renderToStaticMarkup(
+      <ApprovalActions
+        descriptor={{ judgeEscalation: "circuit-breaker" }}
+        onRespond={vi.fn<() => void>()}
+      />
+    );
+    const errorHtml = renderToStaticMarkup(
+      <ApprovalActions
+        descriptor={{ judgeEscalation: "error" }}
+        onRespond={vi.fn<() => void>()}
+        requestReason="Auto approval judge unavailable: timeout"
+      />
+    );
+
+    expect(html).toContain("reached the refusal limit");
+    // The error reason is shown by requestReason; the generic breaker note must
+    // not repeat "the judge is unavailable".
+    expect(errorHtml).toContain("Auto approval judge unavailable: timeout");
+    expect(errorHtml).not.toContain("refusal limit");
+    expect(errorHtml).not.toContain("Approval Judge is unavailable");
   });
 
   test("renders settled status badge once answered", () => {
@@ -94,21 +176,33 @@ describe(ApprovalActions, () => {
 });
 
 describe(AllowRulesList, () => {
-  test("renders formatted rules and empty state", () => {
+  test("renders formatted rules", () => {
     const rules: AllowRule[] = [
-      { kind: "command", tool: "bash", tokens: ["git", "status"] },
+      {
+        kind: "command",
+        tool: "bash",
+        command: "git status",
+        cwd: "/repo",
+      },
+      { kind: "tool", toolName: "bash" },
       { kind: "host", tool: "web-fetch", host: "example.com" },
     ];
     const filledHtml = renderToStaticMarkup(
       <AllowRulesList onChange={vi.fn<() => void>()} rules={rules} />
     );
+
+    expect(filledHtml).toContain("git status");
+    expect(filledHtml).toContain("in /repo");
+    expect(filledHtml).toContain("All shell");
+    expect(filledHtml).toContain("web-fetch (example.com)");
+    expect(filledHtml).toContain("Clear all");
+  });
+
+  test("renders the empty state", () => {
     const emptyHtml = renderToStaticMarkup(
       <AllowRulesList onChange={vi.fn<() => void>()} rules={[]} />
     );
 
-    expect(filledHtml).toContain("git status");
-    expect(filledHtml).toContain("web-fetch (example.com)");
-    expect(filledHtml).toContain("Clear all");
     expect(emptyHtml).toContain("No Allow Rules configured.");
   });
 });

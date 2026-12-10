@@ -30,7 +30,6 @@ export * from "./timers";
 export * from "./utils/time-zone";
 export * from "./approval-policy";
 export * from "./approval-classes";
-export * from "./approval/shell-parser";
 export * from "./approval/allow-rules";
 export * from "./approval/fast-path";
 export * from "./approval/judge";

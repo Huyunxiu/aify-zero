@@ -175,9 +175,49 @@ describe(createApprovalJudge, () => {
       decision: "ask",
       reason: "Deletes production files.",
       descriptor: {
-        judgeReason: "Deletes production files.",
         judgeEscalation: "circuit-breaker",
       },
+    });
+  });
+
+  test("keeps a denial when the audit sink throws", async () => {
+    const judge = createApprovalJudge({
+      gateway: makeFakeGateway(() =>
+        JSON.stringify({
+          decision: "deny",
+          reason: "Deletes production files.",
+        })
+      ),
+      resolveJudgeModel: () => ({ providerId: "p1", modelId: "m1" }),
+      projectDirs: ["/repo"],
+      sandboxDescription: "isolated",
+      onJudgeEvent: () => {
+        throw new Error("disk full");
+      },
+    });
+
+    await expect(judge(makeJudgeReq("c1"))).resolves.toStrictEqual({
+      decision: "deny",
+      reason: "Blocked by auto approval: Deletes production files.",
+    });
+  });
+
+  test("still fails closed when the audit sink throws on a judge error", async () => {
+    const judge = createApprovalJudge({
+      gateway: makeFakeGateway(() => {
+        throw new Error("network down");
+      }),
+      resolveJudgeModel: () => ({ providerId: "p1", modelId: "m1" }),
+      projectDirs: ["/repo"],
+      sandboxDescription: "isolated",
+      onJudgeEvent: () => {
+        throw new Error("disk full");
+      },
+    });
+
+    await expect(judge(makeJudgeReq("c1"))).resolves.toMatchObject({
+      decision: "ask",
+      descriptor: { judgeEscalation: "error" },
     });
   });
 

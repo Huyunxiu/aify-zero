@@ -12,17 +12,51 @@ export type AllowRuleScope = (typeof ALLOW_RULE_SCOPES)[number];
 
 export const allowRuleScopeSchema = z.enum(ALLOW_RULE_SCOPES);
 
+/** The tools that a command Allow Rule names, and a tool Allow Rule trusts. */
+export const SHELL_TOOL_NAMES = ["bash", "powershell"] as const;
+
+export type ShellToolName = (typeof SHELL_TOOL_NAMES)[number];
+
+/** Return `true` when a tool name is one of the shell tools. */
+export function isShellToolName(toolName: string): toolName is ShellToolName {
+  return (SHELL_TOOL_NAMES as readonly string[]).includes(toolName);
+}
+
+/**
+ * The one command text that a command Allow Rule stores and matches.
+ *
+ * The shell tool input, the stored rule, matching, and suggestion all call this
+ * function. Padding therefore cannot make two spellings of one command into two
+ * permissions.
+ */
+export function normalizeCommandText(command: string): string {
+  return command.trim();
+}
+
+/**
+ * A command in canonical form.
+ *
+ * The minimum length stays on the input side, so the model-facing JSON Schema
+ * keeps `minLength`; the final refine rejects a command that is only padding.
+ */
+export const commandTextSchema = z
+  .string()
+  .min(1)
+  .transform(normalizeCommandText)
+  .refine((command) => command.length > 0, "command must not be empty");
+
 /** Structured permission rule created from an Operator approval action. */
 export const allowRuleSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("command"),
-    tool: z.enum(["bash", "powershell"]),
-    tokens: z.array(z.string().min(1)).min(1),
+    tool: z.enum(SHELL_TOOL_NAMES),
+    command: commandTextSchema,
+    cwd: z.string().min(1),
   }),
   z.object({
     kind: z.literal("mcp"),
     toolName: z.string().min(1),
-    serverName: z.string().min(1).optional(),
+    serverName: z.string().min(1),
   }),
   z.object({
     kind: z.literal("path"),
@@ -44,15 +78,25 @@ export type AllowRule = z.infer<typeof allowRuleSchema>;
 
 export type PersistentAllowRuleScope = "project" | "bot";
 
+/**
+ * The persistent scope an approval card offers.
+ *
+ * A rule saves to the attached Project; without one it saves to the Bot, because
+ * no Project row exists to hold it.
+ */
+export function persistentAllowRuleScope(
+  projectId: string | null | undefined
+): PersistentAllowRuleScope {
+  return projectId ? "project" : "bot";
+}
+
 export type ApprovalRuleSuggestion = {
   rule: AllowRule;
-  label: string;
   persistentScope: PersistentAllowRuleScope;
 };
 
 export type ApprovalRequestDescriptor = {
   suggestion?: ApprovalRuleSuggestion;
-  judgeReason?: string;
   judgeEscalation?: "circuit-breaker" | "error";
 };
 
@@ -60,10 +104,10 @@ export type ApprovalRequestDescriptor = {
 export function allowRuleKey(rule: AllowRule): string {
   switch (rule.kind) {
     case "command": {
-      return `command:${rule.tool}:${rule.tokens.join("\u0000")}`;
+      return `command:${rule.tool}:${rule.cwd}\u0000${rule.command}`;
     }
     case "mcp": {
-      return `mcp:${rule.serverName ?? ""}:${rule.toolName}`;
+      return `mcp:${rule.serverName}:${rule.toolName}`;
     }
     case "path": {
       return `path:${rule.tool}:${rule.dir}`;
@@ -81,16 +125,26 @@ export function allowRuleKey(rule: AllowRule): string {
   }
 }
 
-/** Format an Allow Rule into the human-readable `'xx'` label shown in approval UI and rule lists. */
-export function formatAllowRule(rule: AllowRule): string {
+/**
+ * Return `true` for a tool rule that runs all shell in its scope.
+ *
+ * The Operator adds this rule through the rule API, not from an approval card.
+ */
+export function isAllShellRule(rule: AllowRule): boolean {
+  return rule.kind === "tool" && isShellToolName(rule.toolName);
+}
+
+/**
+ * Return the name part of a non-command Allow Rule for a label.
+ *
+ * Display code handles the command text and the all-shell label before it calls
+ * this function.
+ */
+export function formatAllowRule(
+  rule: Exclude<AllowRule, { kind: "command" }>
+): string {
   switch (rule.kind) {
-    case "command": {
-      return rule.tokens.join(" ");
-    }
     case "mcp": {
-      if (!rule.serverName) {
-        return rule.toolName;
-      }
       const prefix = `${rule.serverName}__`;
       const shortName = rule.toolName.startsWith(prefix)
         ? rule.toolName.slice(prefix.length)
@@ -128,6 +182,14 @@ export function dedupeAllowRules(rules: readonly AllowRule[]): AllowRule[] {
   return result;
 }
 
+/** Append one Allow Rule, keeping the list deduplicated. */
+export function appendAllowRule(
+  rules: readonly AllowRule[],
+  rule: AllowRule
+): AllowRule[] {
+  return dedupeAllowRules([...rules, rule]);
+}
+
 /** Parse stored raw Allow Rules, dropping malformed entries safely. */
 export function parseAllowRules(raw: unknown): AllowRule[] {
   if (!Array.isArray(raw)) {
@@ -156,22 +218,19 @@ export function readApprovalRequestDescriptor(
   if (raw.suggestion && typeof raw.suggestion === "object") {
     const suggestion = raw.suggestion as Record<string, unknown>;
     const parsedRule = allowRuleSchema.safeParse(suggestion.rule);
+    // All-shell trust is not a card action: the Operator adds it through the
+    // rule API. A descriptor that carries one is not a suggestion to show.
     if (
       parsedRule.success &&
-      typeof suggestion.label === "string" &&
+      !isAllShellRule(parsedRule.data) &&
       (suggestion.persistentScope === "project" ||
         suggestion.persistentScope === "bot")
     ) {
       out.suggestion = {
         rule: parsedRule.data,
-        label: suggestion.label,
         persistentScope: suggestion.persistentScope,
       };
     }
-  }
-
-  if (typeof raw.judgeReason === "string" && raw.judgeReason.length > 0) {
-    out.judgeReason = raw.judgeReason;
   }
 
   if (
@@ -181,7 +240,5 @@ export function readApprovalRequestDescriptor(
     out.judgeEscalation = raw.judgeEscalation;
   }
 
-  return out.suggestion || out.judgeReason || out.judgeEscalation
-    ? out
-    : undefined;
+  return out.suggestion || out.judgeEscalation ? out : undefined;
 }

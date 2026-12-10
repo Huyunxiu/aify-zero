@@ -2,11 +2,11 @@
 
 > 中文副本。以 [`0064-auto-approval-policy-uses-a-stripped-judge-with-circuit-breaker.md`](./0064-auto-approval-policy-uses-a-stripped-judge-with-circuit-breaker.md) 为准。
 
-会话可以在会话、Bot、自动化和子代理上选择 `auto` 作为第四档审批策略（`readonly < edit < auto < unrestricted`）。为保持静态策略表纯净（延续 ADR 0024），`auto` 会先走确定性的快速通道（`read`、记忆工具、只读类会话辅助工具、`readOnlyHint` MCP 工具、不含 `.git` 的工作区内 `write-file`/`edit-file`，以及命中的放行规则），将其余非 `interact` 调用（`bash`/`powershell`、`delete-file`、工作区外或 `.git` 写入、`web-fetch`、Bot/自动化写操作以及非只读 MCP 工具）交由异步的**审批裁判**评估。
+会话可以在会话、Bot、自动化和子代理上选择 `auto` 作为第四档审批策略（`readonly < edit < auto < unrestricted`）。为保持静态策略表纯净（延续 ADR 0024），`auto` 会先走确定性的快速通道（`read`、记忆工具、会话协调工具、`readOnlyHint` MCP 工具、不含 `.git` 的工作区内 `write-file`/`edit-file`，以及命中的放行规则），将其余非 `interact` 调用（`bash`/`powershell`、`delete-file`、工作区外或 `.git` 写入、`web-fetch`、Bot/自动化写操作以及非只读 MCP 工具）交由异步的**审批裁判**评估。
 
 审批裁判使用全局设置里可选配置的裁判模型，未配置时回退到当前会话正在使用的模型。为抵御间接提示词注入并保护前缀缓存（ADR 0029），裁判只接收固定的静态系统提示、仅追加不回改的脱敏历史（操作者回合与历史工具调用的名称/入参，完全剥离工具原始返回）、工作区/沙箱信息，以及末尾的本次待审调用；动态放行规则与拒绝计数绝不写入主会话的系统提示，`ApprovalPolicyExtension` 依然只对 `readonly` 注入提示段落。
 
-裁判拒绝时会返回带理由的 `output-denied`（ADR 0025），让助理先尝试更安全的替代方案而不打断操作者。单回合内连续拒绝 3 次或累计拒绝 6 次，或裁判遇到网络、超时、解析故障时，一律保守降级为 `wait_review` 暂停等待操作者，并在审批卡片展示原因。裁判消耗的 token 记入会话事件日志，不计入回合用量（`Turn Usage`）。
+裁判拒绝时会返回带理由的 `output-denied`（ADR 0025），让助理先尝试更安全的替代方案而不打断操作者。单回合内连续拒绝 3 次或累计拒绝 6 次，或裁判遇到网络、超时、解析故障时，一律保守降级为 `wait_review` 暂停等待操作者，并在审批卡片展示原因。裁判消耗的 token 记入会话事件日志，不计入回合用量（`Turn Usage`）；审计写入失败也不改变判定（ADR 0066）。
 
 ## 备选方案
 

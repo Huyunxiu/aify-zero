@@ -269,20 +269,28 @@
     "hints": {
       "readonly": "拒绝写入与命令，读取照常",
       "edit": "工作区内写文件免审批，其余操作会询问你",
-      "auto": "安全写操作直接放行，其余由审批裁判判断是否自动执行",
+      "auto": "安全的工作区操作直接放行，其余由审批裁判判断是否自动执行",
       "unrestricted": "除了问卷都不打断"
     }
   },
   "approvalActions": {
-    "approveOnce": "批准",
+    "approveOnce": "批准一次",
     "approved": "已批准",
-    "alwaysAllowSession": "在当前会话中始终放行“{{label}}”",
-    "alwaysAllowProject": "在此项目中始终放行“{{label}}”",
-    "alwaysAllowBot": "在此 Bot 中始终放行“{{label}}”",
+    "alwaysAllowSession": "在当前会话中始终放行{{subject}}",
+    "alwaysAllowProject": "在此项目中始终放行{{subject}}",
+    "alwaysAllowBot": "在此 Bot 中始终放行{{subject}}",
+    "alwaysAllowNamedSession": "在当前会话中始终放行“{{label}}”",
+    "alwaysAllowNamedProject": "在此项目中始终放行“{{label}}”",
+    "alwaysAllowNamedBot": "在此 Bot 中始终放行“{{label}}”",
+    "exactCommand": "这条精确命令",
+    "runsIn": "运行目录：{{cwd}}",
     "deny": "拒绝",
     "denied": "已拒绝",
     "denyPlaceholder": "可选：告诉智能体下一步怎么处理",
-    "cancel": "取消"
+    "cancel": "取消",
+    "escalation": {
+      "circuitBreaker": "审批裁判本轮的拒绝次数已达上限，请先检查这次调用。"
+    }
   },
   "allowRules": {
     "title": "放行规则",
@@ -292,6 +300,8 @@
     "count": "放行规则 ({{count}})",
     "empty": "暂无放行规则。",
     "clearAll": "全部清除",
+    "allShell": "全部 shell",
+    "inDirectory": "在 {{cwd}} 下",
     "remove": "移除放行规则"
   },
   "compaction": {

@@ -21,6 +21,7 @@ import type {
   SessionHostConfig,
   SessionKind,
 } from "@workspace/agent";
+import { persistentAllowRuleScope } from "@workspace/agent-client";
 import type {
   AllowRule,
   ApprovalJudgeEventPayload,
@@ -205,7 +206,7 @@ export function createSessionHostResolver(deps: SessionHostResolverDeps) {
         effectiveMcpServerIds
       ),
       allowRules,
-      persistentRuleScope: dirs.hasProject ? "project" : "bot",
+      persistentRuleScope: persistentAllowRuleScope(projectId),
       approvalJudgeModel,
       resolveMcpServerName: (toolName) =>
         mcpServerNameForTool(deps.mcpManager, toolName, effectiveMcpServerIds),

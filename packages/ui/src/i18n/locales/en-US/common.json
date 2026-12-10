@@ -274,15 +274,23 @@
     }
   },
   "approvalActions": {
-    "approveOnce": "Approve",
+    "approveOnce": "Approve once",
     "approved": "Approved",
-    "alwaysAllowSession": "Always allow '{{label}}' in this session",
-    "alwaysAllowProject": "Always allow '{{label}}' in this project",
-    "alwaysAllowBot": "Always allow '{{label}}' in this Bot",
+    "alwaysAllowSession": "Always allow {{subject}} in this session",
+    "alwaysAllowProject": "Always allow {{subject}} in this project",
+    "alwaysAllowBot": "Always allow {{subject}} in this Bot",
+    "alwaysAllowNamedSession": "Always allow '{{label}}' in this session",
+    "alwaysAllowNamedProject": "Always allow '{{label}}' in this project",
+    "alwaysAllowNamedBot": "Always allow '{{label}}' in this Bot",
+    "exactCommand": "this exact command",
+    "runsIn": "Runs in: {{cwd}}",
     "deny": "Deny",
     "denied": "Denied",
     "denyPlaceholder": "Tell the agent how to proceed (optional)",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "escalation": {
+      "circuitBreaker": "The Approval Judge reached the refusal limit for this turn. Review this call before it runs."
+    }
   },
   "allowRules": {
     "title": "Allow Rules",
@@ -292,6 +300,8 @@
     "count": "Allow Rules ({{count}})",
     "empty": "No Allow Rules configured.",
     "clearAll": "Clear all",
+    "allShell": "All shell",
+    "inDirectory": "in {{cwd}}",
     "remove": "Remove Allow Rule"
   },
   "compaction": {

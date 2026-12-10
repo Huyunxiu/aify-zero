@@ -1,4 +1,4 @@
-import type { InboxItem } from "@workspace/agent-client";
+import type { AllowRule, InboxItem } from "@workspace/agent-client";
 import { tool } from "ai";
 import type { Tool } from "ai";
 import { describe, expect, test } from "vitest";
@@ -383,8 +383,12 @@ describe("approval policy", () => {
       decision: "ask",
       descriptor: {
         suggestion: {
-          rule: { kind: "command", tool: "bash", tokens: ["pnpm", "test"] },
-          label: "pnpm test",
+          rule: {
+            kind: "command",
+            tool: "bash",
+            command: "pnpm test",
+            cwd: "/tmp",
+          },
         },
       },
     });
@@ -400,7 +404,8 @@ describe("approval policy", () => {
     const allowBash = {
       kind: "command" as const,
       tool: "bash" as const,
-      tokens: ["pnpm", "test"],
+      command: "pnpm test",
+      cwd: "/tmp",
     };
 
     const editAgent = await makeAgent({
@@ -408,8 +413,11 @@ describe("approval policy", () => {
       allowRules: [allowBash],
     });
     await expect(
-      decide(editAgent, "bash", { command: "pnpm test packages/agent" })
+      decide(editAgent, "bash", { command: "pnpm test" })
     ).resolves.toStrictEqual({ decision: "allow" });
+    await expect(
+      decide(editAgent, "bash", { command: "pnpm test packages/agent" })
+    ).resolves.toMatchObject({ decision: "ask" });
 
     const readonlyAgent = await makeAgent({
       approvalPolicy: "readonly",
@@ -420,6 +428,22 @@ describe("approval policy", () => {
     ).resolves.toStrictEqual({
       decision: "deny",
       reason: "This session's approval policy refuses shell commands.",
+    });
+  });
+
+  test("fails closed to ask when the approval engine throws", async () => {
+    const throwingRule = {
+      get kind(): never {
+        throw new Error("boom");
+      },
+    } as unknown as AllowRule;
+    const agent = await makeAgent({ allowRules: [throwingRule] });
+
+    await expect(
+      decide(agent, "bash", { command: "echo hi" })
+    ).resolves.toMatchObject({
+      decision: "ask",
+      reason: "The approval engine failed, so this call needs your review.",
     });
   });
 

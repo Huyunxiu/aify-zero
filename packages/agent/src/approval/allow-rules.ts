@@ -1,19 +1,16 @@
 import { realpath } from "node:fs/promises";
 import { dirname, parse, sep } from "node:path";
 
-import { formatAllowRule } from "@workspace/agent-client";
 import type {
   AllowRule,
   ApprovalRuleSuggestion,
   PersistentAllowRuleScope,
 } from "@workspace/agent-client";
+import { isShellToolName, normalizeCommandText } from "@workspace/agent-client";
 import type { Sandbox } from "@workspace/sandbox";
 import { isInsideRoots, resolveTargetPath } from "@workspace/sandbox";
 
-import {
-  matchesCommandAllowRule,
-  suggestShellAllowRule,
-} from "./shell-parser.js";
+import { resolveShellWorkdir } from "../tools/shell/workdir.js";
 
 /** Resolve the closest existing ancestor via realpath so nested non-existent targets cannot hide an external symlink. */
 async function resolveDeepestPath(absolute: string): Promise<string> {
@@ -106,9 +103,24 @@ function parseUrlHost(rawUrl: string): string | undefined {
   }
 }
 
+/** The absolute directory a shell call runs in; `undefined` when it cannot resolve. */
+function resolveCommandCwd(
+  input: unknown,
+  sandbox: Sandbox
+): string | undefined {
+  const workdir = readStringField(input, "workdir");
+  try {
+    return resolveShellWorkdir(workdir, sandbox);
+  } catch {
+    return undefined;
+  }
+}
+
 export type AllowRuleMatchTarget = {
   toolName: string;
   input: unknown;
+  /** The owning MCP server, when the caller resolved one. */
+  mcpServerName?: string;
 };
 
 /** Evaluate whether a single Allow Rule matches the resolved tool call. */
@@ -127,18 +139,22 @@ export async function matchesAllowRule(
         return false;
       }
       const command = readStringField(target.input, "command");
-      if (!command) {
+      if (
+        command === undefined ||
+        normalizeCommandText(command) !== rule.command
+      ) {
         return false;
       }
-      return matchesCommandAllowRule(
-        rule.tokens,
-        command,
-        rule.tool === "powershell" ? "powershell" : "bash"
-      );
+      return resolveCommandCwd(target.input, sandbox) === rule.cwd;
     }
 
     case "mcp": {
-      return target.toolName === rule.toolName;
+      // The server is part of the rule: the same tool name on another server is
+      // a different permission.
+      return (
+        target.toolName === rule.toolName &&
+        target.mcpServerName === rule.serverName
+      );
     }
 
     case "path": {
@@ -176,6 +192,8 @@ export async function matchesAllowRule(
     }
 
     case "tool": {
+      // A shell tool rule is an explicit trust of all shell in this scope; the
+      // exact command rule is the normal path. Matching is by tool name only.
       return target.toolName === rule.toolName;
     }
     default: {
@@ -202,21 +220,20 @@ export type SuggestAllowRuleOptions = {
   persistentScope: PersistentAllowRuleScope;
   sandbox: Sandbox;
   mcpServerName?: string;
-  isMcp?: boolean;
 };
 
 /**
- * Compute the suggested Allow Rule (`'xx'`) for an approval request.
+ * Compute the suggested Allow Rule for an approval request.
  *
- * Returns `undefined` for `questionnaire`, `.git` paths, and compound,
- * unparseable, or dangerous shell commands.
+ * Returns `undefined` for `questionnaire`, `.git` paths, a shell call whose
+ * working directory cannot resolve, and calls without the field the rule needs.
  */
 export async function suggestAllowRule(
   target: AllowRuleMatchTarget,
   options: SuggestAllowRuleOptions
 ): Promise<ApprovalRuleSuggestion | undefined> {
   const { toolName, input } = target;
-  const { persistentScope, sandbox, mcpServerName, isMcp } = options;
+  const { persistentScope, sandbox, mcpServerName } = options;
 
   if (toolName === "questionnaire") {
     return undefined;
@@ -224,19 +241,20 @@ export async function suggestAllowRule(
 
   let rule: AllowRule | undefined;
 
-  if (toolName === "bash" || toolName === "powershell") {
-    const command = readStringField(input, "command");
-    if (!command) {
+  if (isShellToolName(toolName)) {
+    const rawCommand = readStringField(input, "command");
+    if (rawCommand === undefined) {
       return undefined;
     }
-    const tokens = suggestShellAllowRule(
-      command,
-      toolName === "powershell" ? "powershell" : "bash"
-    );
-    if (!tokens) {
+    const command = normalizeCommandText(rawCommand);
+    if (command.length === 0) {
       return undefined;
     }
-    rule = { kind: "command", tool: toolName, tokens };
+    const cwd = resolveCommandCwd(input, sandbox);
+    if (!cwd) {
+      return undefined;
+    }
+    rule = { kind: "command", tool: toolName, command, cwd };
   } else if (
     toolName === "write-file" ||
     toolName === "edit-file" ||
@@ -266,11 +284,11 @@ export async function suggestAllowRule(
       return undefined;
     }
     rule = { kind: "host", tool: "web-fetch", host };
-  } else if (isMcp || mcpServerName || toolName.includes("__")) {
+  } else if (mcpServerName !== undefined) {
     rule = {
       kind: "mcp",
       toolName,
-      ...(mcpServerName ? { serverName: mcpServerName } : {}),
+      serverName: mcpServerName,
     };
   } else {
     rule = { kind: "tool", toolName };
@@ -278,7 +296,6 @@ export async function suggestAllowRule(
 
   return {
     rule,
-    label: formatAllowRule(rule),
     persistentScope,
   };
 }

@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { asSchema } from "ai";
 import { afterEach, describe, expect, test } from "vitest";
 
 import type { AgentContext } from "../../src/agent-context.js";
@@ -86,6 +87,16 @@ describe("bash tool", () => {
     await Promise.all(
       tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true }))
     );
+  });
+
+  test("tells the model that a command is at least one character", async () => {
+    const dir = await createTempDir();
+    const shellTool = createTool(dir);
+    const json = asSchema(shellTool.inputSchema).jsonSchema as {
+      properties?: { command?: { minLength?: number } };
+    };
+
+    expect(json.properties?.command?.minLength).toBe(1);
   });
 
   test(

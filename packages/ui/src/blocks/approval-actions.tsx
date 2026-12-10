@@ -1,10 +1,16 @@
-import type { ApprovalRequestDescriptor } from "@workspace/agent-client";
+import type {
+  ApprovalRequestDescriptor,
+  PersistentAllowRuleScope,
+} from "@workspace/agent-client";
+import { isAllShellRule } from "@workspace/agent-client";
+import type { TFunction } from "i18next";
 import { AlertTriangleIcon, CheckIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "../components/button";
 import { Input } from "../components/input";
+import { describeAllowRule } from "../lib/allow-rule-label";
 import type { ToolApprovalAnswer } from "./chain-of-turn";
 
 export type ApprovalActionsProps = {
@@ -15,6 +21,31 @@ export type ApprovalActionsProps = {
   compact?: boolean;
   onRespond: (approved: boolean, answer?: ToolApprovalAnswer) => void;
 };
+
+/**
+ * The copy of the persistent "always allow" action in one scope.
+ *
+ * @param t - The translation function.
+ * @param scope - The scope the rule persists to.
+ * @param namedLabel - The rule name, when the action names the rule.
+ * @param subject - The call, when the action does not name the rule.
+ * @returns The button text.
+ */
+function persistentActionCopy(
+  t: TFunction,
+  scope: PersistentAllowRuleScope,
+  namedLabel: string | undefined,
+  subject: string
+): string {
+  if (namedLabel === undefined) {
+    return scope === "project"
+      ? t("approvalActions.alwaysAllowProject", { subject })
+      : t("approvalActions.alwaysAllowBot", { subject });
+  }
+  return scope === "project"
+    ? t("approvalActions.alwaysAllowNamedProject", { label: namedLabel })
+    : t("approvalActions.alwaysAllowNamedBot", { label: namedLabel });
+}
 
 /**
  * Renders the four operator actions for a held tool approval request:
@@ -33,7 +64,20 @@ export function ApprovalActions({
   const [denying, setDenying] = useState(false);
   const [guidance, setGuidance] = useState("");
   const size = compact ? "xs" : "sm";
-  const suggestion = descriptor?.suggestion;
+  // All-shell trust is never a card action. The descriptor reader also drops
+  // it, but the card does not offer it even when a caller skips the reader.
+  const suggestion =
+    descriptor?.suggestion !== undefined &&
+    !isAllShellRule(descriptor.suggestion.rule)
+      ? descriptor.suggestion
+      : undefined;
+  const rule = suggestion?.rule;
+  const command = rule?.kind === "command" ? rule : undefined;
+  const namedLabel =
+    rule === undefined || rule.kind === "command"
+      ? undefined
+      : describeAllowRule(rule, t).label;
+  const exactCommand = t("approvalActions.exactCommand");
 
   const submitDeny = () => {
     const trimmed = guidance.trim();
@@ -72,6 +116,24 @@ export function ApprovalActions({
           />
           <span className="min-w-0 break-words">{requestReason}</span>
         </div>
+      ) : null}
+
+      {descriptor?.judgeEscalation === "circuit-breaker" ? (
+        <p className="text-warning text-xs" role="note">
+          {t("approvalActions.escalation.circuitBreaker")}
+        </p>
+      ) : null}
+
+      {command ? (
+        <pre className="max-h-40 overflow-y-auto whitespace-pre-wrap break-all rounded-md bg-muted/40 px-2.5 py-1.5 font-mono text-xs">
+          {command.command}
+        </pre>
+      ) : null}
+
+      {command ? (
+        <p className="break-words text-muted-foreground text-xs">
+          {t("approvalActions.runsIn", { cwd: command.cwd })}
+        </p>
       ) : null}
 
       {denying ? (
@@ -130,9 +192,13 @@ export function ApprovalActions({
                 type="button"
                 variant="secondary"
               >
-                {t("approvalActions.alwaysAllowSession", {
-                  label: suggestion.label,
-                })}
+                {namedLabel === undefined
+                  ? t("approvalActions.alwaysAllowSession", {
+                      subject: exactCommand,
+                    })
+                  : t("approvalActions.alwaysAllowNamedSession", {
+                      label: namedLabel,
+                    })}
               </Button>
               <Button
                 disabled={disabled}
@@ -145,13 +211,12 @@ export function ApprovalActions({
                 type="button"
                 variant="secondary"
               >
-                {suggestion.persistentScope === "project"
-                  ? t("approvalActions.alwaysAllowProject", {
-                      label: suggestion.label,
-                    })
-                  : t("approvalActions.alwaysAllowBot", {
-                      label: suggestion.label,
-                    })}
+                {persistentActionCopy(
+                  t,
+                  suggestion.persistentScope,
+                  namedLabel,
+                  exactCommand
+                )}
               </Button>
             </>
           ) : null}

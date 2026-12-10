@@ -20,9 +20,11 @@ import {
 import type {
   AgentToolPart,
   AgentTurn,
+  AllowRule,
   AllowRuleScope,
   ApprovalJudgeEventPayload,
   ApprovalPolicy,
+  ApprovalRequestDescriptor,
   SessionEventRecord,
   TextStreamToolApprovalResponseEvent,
 } from "@workspace/agent-client";
@@ -107,6 +109,17 @@ async function waitForStatus(
 async function sessionTurns(sessionId: string): Promise<AgentTurn[]> {
   const rows = await server.runtime.store.getBranchTurns(sessionId);
   return rows.map((row) => row.content);
+}
+
+/** The exact command rule that the approval card offered. */
+function suggestedCommand(
+  descriptor: ApprovalRequestDescriptor | undefined
+): Extract<AllowRule, { kind: "command" }> {
+  const rule = descriptor?.suggestion?.rule;
+  if (rule?.kind !== "command") {
+    throw new Error("expected a command suggestion");
+  }
+  return rule;
 }
 
 type HeldApproval = {
@@ -390,7 +403,7 @@ describe("tightened edit, Allow Rules, and auto Approval Judge", () => {
           when: { stream: true, bodyContains: "Second echo." },
           toolCall: {
             name: "bash",
-            args: { command: "echo session-two", description: "echo 2" },
+            args: { command: "echo session-one", description: "echo 1 again" },
           },
         },
         { when: { stream: true }, answer: "Echoed." },
@@ -406,7 +419,9 @@ describe("tightened edit, Allow Rules, and auto Approval Judge", () => {
       const descriptor = readApprovalRequestDescriptor(
         held.part.approval.descriptor
       );
-      expect(descriptor?.suggestion).toBeDefined();
+      const suggestion = suggestedCommand(descriptor);
+      expect(suggestion.command).toBe("echo session-one");
+      expect(path.isAbsolute(suggestion.cwd)).toBeTruthy();
 
       await client.session.createSession({
         sessionId: "allow-sess-1",
@@ -427,11 +442,7 @@ describe("tightened edit, Allow Rules, and auto Approval Judge", () => {
         prompt: "Second echo.",
       });
       const secondDone = await waitForStatus("allow-sess-1", "done");
-      expect(secondDone.allowRules).toContainEqual({
-        kind: "command",
-        tool: "bash",
-        tokens: ["echo"],
-      });
+      expect(secondDone.allowRules).toStrictEqual([suggestion]);
 
       await client.session.setAllowRules({
         sessionId: "allow-sess-1",
@@ -458,7 +469,7 @@ describe("tightened edit, Allow Rules, and auto Approval Judge", () => {
           when: { stream: true, bodyContains: "Proj cmd two." },
           toolCall: {
             name: "bash",
-            args: { command: "echo proj-2", description: "proj 2" },
+            args: { command: "echo proj-1", description: "proj 1 again" },
           },
         },
         { when: { stream: true }, answer: "Ran." },
@@ -476,6 +487,8 @@ describe("tightened edit, Allow Rules, and auto Approval Judge", () => {
         held.part.approval.descriptor
       );
       expect(descriptor?.suggestion?.persistentScope).toBe("project");
+      const suggestion = suggestedCommand(descriptor);
+      expect(suggestion.cwd).toBe(dir);
 
       await client.session.createSession({
         sessionId: "allow-proj-1",
@@ -500,11 +513,7 @@ describe("tightened edit, Allow Rules, and auto Approval Judge", () => {
       const project = await findProjectById(projectId);
 
       expect(sibling.status).toBe("done");
-      expect(project?.allowRules).toContainEqual({
-        kind: "command",
-        tool: "bash",
-        tokens: ["echo"],
-      });
+      expect(project?.allowRules).toStrictEqual([suggestion]);
 
       await client.project.update({
         projectId,
@@ -530,7 +539,7 @@ describe("tightened edit, Allow Rules, and auto Approval Judge", () => {
           when: { stream: true, bodyContains: "Bot cmd two." },
           toolCall: {
             name: "bash",
-            args: { command: "echo bot-2", description: "bot 2" },
+            args: { command: "echo bot-1", description: "bot 1 again" },
           },
         },
         { when: { stream: true }, answer: "Ran on bot." },
@@ -549,6 +558,8 @@ describe("tightened edit, Allow Rules, and auto Approval Judge", () => {
         held.part.approval.descriptor
       );
       expect(descriptor?.suggestion?.persistentScope).toBe("bot");
+      const suggestion = suggestedCommand(descriptor);
+      expect(path.isAbsolute(suggestion.cwd)).toBeTruthy();
 
       await client.session.createSession({
         sessionId: "allow-bot-1",
@@ -574,11 +585,7 @@ describe("tightened edit, Allow Rules, and auto Approval Judge", () => {
       const { bot: loadedBot } = await client.bot.get({ botId: bot.id });
 
       expect(second.status).toBe("done");
-      expect(loadedBot.allowRules).toContainEqual({
-        kind: "command",
-        tool: "bash",
-        tokens: ["echo"],
-      });
+      expect(loadedBot.allowRules).toStrictEqual([suggestion]);
     });
 
     test("fork and side session copy allowRules on creation and diverge independently", async () => {
@@ -607,7 +614,8 @@ describe("tightened edit, Allow Rules, and auto Approval Judge", () => {
       const extraRule = {
         kind: "command" as const,
         tool: "bash" as const,
-        tokens: ["echo"],
+        command: "echo x",
+        cwd: "/tmp",
       };
       await client.session.setAllowRules({
         sessionId: forked.sessionId,
@@ -655,7 +663,7 @@ describe("tightened edit, Allow Rules, and auto Approval Judge", () => {
         id: "ro-rule-1",
         title: "ro",
         approvalPolicy: "readonly",
-        allowRules: [{ kind: "command", tool: "bash", tokens: ["touch"] }],
+        allowRules: [{ kind: "tool", toolName: "bash" }],
         metadata: {},
       });
       await startSession({

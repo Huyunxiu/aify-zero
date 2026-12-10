@@ -648,6 +648,7 @@ export const AgentActivityActions = ({
     className={cn("ml-auto flex items-center gap-1", className)}
     onClick={stopPropagation}
     onKeyDown={stopPropagation}
+    role="group"
     {...props}
   >
     {children}

@@ -1,5 +1,5 @@
 import {
-  dedupeAllowRules,
+  appendAllowRule,
   DEFAULT_BOT_ID,
   parseAllowRules,
 } from "@workspace/agent-client";
@@ -97,10 +97,10 @@ export function createBotRepository(db: Database) {
     if (!existing) {
       return null;
     }
-    const nextRules = dedupeAllowRules([
-      ...parseAllowRules(existing.allowRules),
-      rule,
-    ]);
+    const nextRules = appendAllowRule(
+      parseAllowRules(existing.allowRules),
+      rule
+    );
     return await updateRow(id, { allowRules: nextRules });
   };
 

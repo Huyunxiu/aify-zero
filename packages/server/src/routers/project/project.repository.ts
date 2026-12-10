@@ -1,4 +1,4 @@
-import { dedupeAllowRules, parseAllowRules } from "@workspace/agent-client";
+import { appendAllowRule, parseAllowRules } from "@workspace/agent-client";
 import type { AllowRule } from "@workspace/agent-client";
 import { project_table } from "@workspace/db";
 import type { Database, ProjectInsertModel, ProjectModel } from "@workspace/db";
@@ -65,7 +65,7 @@ export function createProjectRepository(db: Database) {
     if (!existing) {
       return null;
     }
-    const nextRules = dedupeAllowRules([...existing.allowRules, rule]);
+    const nextRules = appendAllowRule(existing.allowRules, rule);
     return await update(id, { allowRules: nextRules });
   };
 

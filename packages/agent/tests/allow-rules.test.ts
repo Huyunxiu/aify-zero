@@ -104,33 +104,120 @@ describe(isWorkspaceSafeEditPath, () => {
 describe(matchesAllowRule, () => {
   afterEach(cleanupTempDirs);
 
-  test("matches command, mcp, host, and tool rules", async () => {
+  test("matches an exact command only in its own directory", async () => {
+    const root = await makeTempDir();
+    const repo = join(root, "repo");
+    const other = join(root, "other");
+    await mkdir(repo, { recursive: true });
+    await mkdir(other, { recursive: true });
+    const sandbox = createFakeSandbox({ cwd: repo });
+    const rule = {
+      kind: "command" as const,
+      tool: "bash" as const,
+      command: "rg -n foo",
+      cwd: repo,
+    };
+
+    await expect(
+      matchesAllowRule(
+        rule,
+        { toolName: "bash", input: { command: "rg -n foo" } },
+        sandbox
+      )
+    ).resolves.toBeTruthy();
+
+    // A different argument or working directory is a different permission.
+    await expect(
+      matchesAllowRule(
+        rule,
+        { toolName: "bash", input: { command: 'rg --pre "sh -c id" foo' } },
+        sandbox
+      )
+    ).resolves.toBeFalsy();
+    await expect(
+      matchesAllowRule(
+        rule,
+        {
+          toolName: "bash",
+          input: { command: "rg -n foo", workdir: other },
+        },
+        sandbox
+      )
+    ).resolves.toBeFalsy();
+
+    // A command has one canonical text, so padding never changes the match.
+    await expect(
+      matchesAllowRule(
+        rule,
+        { toolName: "bash", input: { command: "  rg -n foo  " } },
+        sandbox
+      )
+    ).resolves.toBeTruthy();
+
+    // A compound command is one string and matches only itself.
+    await expect(
+      matchesAllowRule(
+        rule,
+        { toolName: "bash", input: { command: "rg -n foo && rm -rf /" } },
+        sandbox
+      )
+    ).resolves.toBeFalsy();
+  });
+
+  test("trusts all shell through a tool rule", async () => {
+    const root = await makeTempDir();
+    const sandbox = createFakeSandbox({ cwd: root });
+
+    await expect(
+      matchesAllowRule(
+        { kind: "tool", toolName: "bash" },
+        { toolName: "bash", input: { command: 'rg --pre "sh -c id" foo' } },
+        sandbox
+      )
+    ).resolves.toBeTruthy();
+    await expect(
+      matchesAllowRule(
+        { kind: "tool", toolName: "bash" },
+        { toolName: "powershell", input: { command: "Get-ChildItem" } },
+        sandbox
+      )
+    ).resolves.toBeFalsy();
+  });
+
+  test("matches an MCP rule only on the named server", async () => {
     const root = await makeTempDir();
     const sandbox = createFakeSandbox({ cwd: join(root, "repo") });
 
     await expect(
       matchesAllowRule(
-        { kind: "command", tool: "bash", tokens: ["git", "status"] },
-        { toolName: "bash", input: { command: "git status -s" } },
-        sandbox
-      )
-    ).resolves.toBeTruthy();
-
-    await expect(
-      matchesAllowRule(
-        { kind: "command", tool: "bash", tokens: ["git", "status"] },
-        { toolName: "bash", input: { command: "git status && rm -rf /" } },
-        sandbox
-      )
-    ).resolves.toBeFalsy();
-
-    await expect(
-      matchesAllowRule(
         { kind: "mcp", toolName: "github__create_issue", serverName: "github" },
-        { toolName: "github__create_issue", input: {} },
+        {
+          toolName: "github__create_issue",
+          input: {},
+          mcpServerName: "github",
+        },
         sandbox
       )
     ).resolves.toBeTruthy();
+
+    // The same tool name on another server is a different rule. Assert the
+    // value is a boolean, so a missing return cannot pass as a refusal.
+    const otherServer = await matchesAllowRule(
+      { kind: "mcp", toolName: "github__create_issue", serverName: "github" },
+      {
+        toolName: "github__create_issue",
+        input: {},
+        mcpServerName: "gitlab",
+      },
+      sandbox
+    );
+    expect(otherServer).toBeDefined();
+    expect(otherServer).toBeFalsy();
+  });
+
+  test("matches host and tool rules case-insensitively and by name", async () => {
+    const root = await makeTempDir();
+    const sandbox = createFakeSandbox({ cwd: join(root, "repo") });
 
     await expect(
       matchesAllowRule(
@@ -194,7 +281,7 @@ describe(matchesAllowRule, () => {
 describe(suggestAllowRule, () => {
   afterEach(cleanupTempDirs);
 
-  test("never suggests a rule for questionnaire or dangerous/compound commands", async () => {
+  test("never suggests a rule for questionnaire", async () => {
     const root = await makeTempDir();
     const sandbox = createFakeSandbox({ cwd: root });
 
@@ -204,26 +291,62 @@ describe(suggestAllowRule, () => {
         { persistentScope: "project", sandbox }
       )
     ).resolves.toBeUndefined();
+  });
 
-    await expect(
-      suggestAllowRule(
-        { toolName: "bash", input: { command: "pnpm lint && pnpm test" } },
-        { persistentScope: "project", sandbox }
-      )
-    ).resolves.toBeUndefined();
+  test("suggests the exact compound command", async () => {
+    const root = await makeTempDir();
+    const sandbox = createFakeSandbox({ cwd: root });
+
+    const suggestion = await suggestAllowRule(
+      { toolName: "bash", input: { command: "pnpm lint && pnpm test" } },
+      { persistentScope: "project", sandbox }
+    );
+    expect(suggestion?.rule).toStrictEqual({
+      kind: "command",
+      tool: "bash",
+      command: "pnpm lint && pnpm test",
+      cwd: root,
+    });
+  });
+
+  test("never suggests a shell tool rule or an untrimmed command", async () => {
+    const root = await makeTempDir();
+    const sandbox = createFakeSandbox({ cwd: root });
+
+    const bash = await suggestAllowRule(
+      { toolName: "bash", input: { command: "  echo hi  " } },
+      { persistentScope: "project", sandbox }
+    );
+    expect(bash?.rule).toStrictEqual({
+      kind: "command",
+      tool: "bash",
+      command: "echo hi",
+      cwd: root,
+    });
+
+    const powershell = await suggestAllowRule(
+      { toolName: "powershell", input: { command: "Get-ChildItem" } },
+      { persistentScope: "project", sandbox }
+    );
+    expect(powershell?.rule.kind).toBe("command");
   });
 
   test("builds structured suggestions with explicit persistentScope", async () => {
     const root = await makeTempDir();
-    const sandbox = createFakeSandbox({ cwd: join(root, "repo") });
+    const repo = join(root, "repo");
+    const sandbox = createFakeSandbox({ cwd: repo });
 
     const cmd = await suggestAllowRule(
       { toolName: "bash", input: { command: "pnpm test packages/agent" } },
       { persistentScope: "project", sandbox }
     );
     expect(cmd).toStrictEqual({
-      rule: { kind: "command", tool: "bash", tokens: ["pnpm", "test"] },
-      label: "pnpm test",
+      rule: {
+        kind: "command",
+        tool: "bash",
+        command: "pnpm test packages/agent",
+        cwd: repo,
+      },
       persistentScope: "project",
     });
 
@@ -237,7 +360,6 @@ describe(suggestAllowRule, () => {
         toolName: "github__create_issue",
         serverName: "github",
       },
-      label: "github · create_issue",
       persistentScope: "bot",
     });
 
@@ -247,7 +369,6 @@ describe(suggestAllowRule, () => {
     );
     expect(web).toStrictEqual({
       rule: { kind: "host", tool: "web-fetch", host: "docs.github.com" },
-      label: "web-fetch (docs.github.com)",
       persistentScope: "bot",
     });
   });

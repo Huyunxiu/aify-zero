@@ -8,9 +8,11 @@ import type {
 import {
   CUSTOM_BOT_TOOL_GROUPS,
   DEFAULT_APPROVAL_POLICY,
+  persistentAllowRuleScope,
 } from "@workspace/agent-client";
 import type { Sandbox } from "@workspace/sandbox";
 import type { ModelEffort } from "@workspace/shared/constants";
+import { logger } from "@workspace/shared/logger";
 import type { ModelRef } from "@workspace/shared/model";
 
 import { AgentContext } from "./agent-context";
@@ -68,10 +70,10 @@ import type { JobToolOptions } from "./tools/jobs";
 /**
  * Composes the host's rules with the session's policy.
  *
- * The host answers first (the MCP annotation rules); the policy answers for the
- * class, and the two fold through `resolveServiceDecision`: the policy closes a
- * host's `ask`, and a refusal on either side stands. The class table replaced
- * the hard-coded set, so one place answers who gets asked for a built-in tool.
+ * The order is fixed: `interact` asks, a host refusal stands, `readonly` refuses
+ * mutate/exec, `unrestricted` allows, then the static fast path, Allow Rules, the
+ * `edit` ask, and the `auto` judge. Any failure inside this function returns an
+ * ask; otherwise the caller would treat a throw as no opinion and run the call.
  */
 function createToolApprovalPattern(input: {
   host: ToolApprovalPattern | undefined;
@@ -95,90 +97,99 @@ function createToolApprovalPattern(input: {
   });
 
   return async (request) => {
-    const toolClass = input.resolveClass(request);
-    if (toolClass === "interact") {
-      return { decision: "ask" };
-    }
-
-    // The host side can throw: `evaluateToolApproval` treats a throw as no opinion, so a bad rule does not stop the Turn.
-    const host = await evaluateToolApproval(input.host, request);
-    if (host?.decision === "deny") {
-      return host;
-    }
-
-    const mcpServerName = input.resolveMcpServerName?.(request.toolName);
-    const computeSuggestion = () =>
-      suggestAllowRule(
-        { toolName: request.toolName, input: request.input },
-        {
-          persistentScope: input.persistentRuleScope,
-          sandbox: input.sandbox,
-          ...(mcpServerName ? { mcpServerName, isMcp: true } : {}),
-        }
-      );
-
-    if (input.policy === "readonly") {
-      const readonlyVerdict = policyAnswer("readonly", toolClass);
-      if (readonlyVerdict?.decision === "deny") {
-        return readonlyVerdict;
+    try {
+      const toolClass = input.resolveClass(request);
+      if (toolClass === "interact") {
+        return { decision: "ask" };
       }
-      if (
-        await matchesAnyAllowRule(
-          input.allowRules,
+
+      // The host side can throw: `evaluateToolApproval` treats a throw as no opinion, so a bad rule does not stop the Turn.
+      const host = await evaluateToolApproval(input.host, request);
+      if (host?.decision === "deny") {
+        return host;
+      }
+
+      const mcpServerName = input.resolveMcpServerName?.(request.toolName);
+      const matchTarget = {
+        toolName: request.toolName,
+        input: request.input,
+        ...(mcpServerName === undefined ? {} : { mcpServerName }),
+      };
+      const computeSuggestion = () =>
+        suggestAllowRule(
           { toolName: request.toolName, input: request.input },
-          input.sandbox
-        )
+          {
+            persistentScope: input.persistentRuleScope,
+            sandbox: input.sandbox,
+            ...(mcpServerName === undefined ? {} : { mcpServerName }),
+          }
+        );
+
+      if (input.policy === "readonly") {
+        const readonlyVerdict = policyAnswer("readonly", toolClass);
+        if (readonlyVerdict?.decision === "deny") {
+          return readonlyVerdict;
+        }
+        if (
+          await matchesAnyAllowRule(
+            input.allowRules,
+            matchTarget,
+            input.sandbox
+          )
+        ) {
+          return { decision: "allow" };
+        }
+        if (host?.decision === "ask") {
+          const suggestion = await computeSuggestion();
+          return {
+            decision: "ask",
+            ...(suggestion ? { descriptor: { suggestion } } : {}),
+          };
+        }
+        return host;
+      }
+
+      if (input.policy === "unrestricted") {
+        return { decision: "allow" };
+      }
+
+      if (
+        await isStaticFastPath(request, toolClass, {
+          projectDirs: input.projectDirs,
+          sandbox: input.sandbox,
+        })
       ) {
         return { decision: "allow" };
       }
-      if (host?.decision === "ask") {
-        const suggestion = await computeSuggestion();
+
+      if (
+        await matchesAnyAllowRule(input.allowRules, matchTarget, input.sandbox)
+      ) {
+        return { decision: "allow" };
+      }
+
+      if (host?.decision === "allow") {
+        return host;
+      }
+
+      const suggestion = await computeSuggestion();
+
+      if (input.policy === "edit") {
         return {
           decision: "ask",
           ...(suggestion ? { descriptor: { suggestion } } : {}),
         };
       }
-      return host;
-    }
 
-    if (input.policy === "unrestricted") {
-      return { decision: "allow" };
-    }
-
-    if (
-      await isStaticFastPath(request, toolClass, {
-        projectDirs: input.projectDirs,
-        sandbox: input.sandbox,
-      })
-    ) {
-      return { decision: "allow" };
-    }
-
-    if (
-      await matchesAnyAllowRule(
-        input.allowRules,
-        { toolName: request.toolName, input: request.input },
-        input.sandbox
-      )
-    ) {
-      return { decision: "allow" };
-    }
-
-    if (host?.decision === "allow") {
-      return host;
-    }
-
-    const suggestion = await computeSuggestion();
-
-    if (input.policy === "edit") {
+      // `auto` sends calls outside the fast path and Allow Rules to the Approval Judge.
+      return await judge(request, suggestion);
+    } catch (error) {
+      logger.warn("[tool-approval] approval engine failed", error);
       return {
         decision: "ask",
-        ...(suggestion ? { descriptor: { suggestion } } : {}),
+        reason: "The approval engine failed, so this call needs your review.",
       };
     }
-
-    // `auto` sends calls outside the fast path and Allow Rules to the Approval Judge.
-    return await judge(request, suggestion);
   };
 }
 
@@ -463,7 +474,8 @@ export async function createSessionAgent(
 
   try {
     const persistentRuleScope: PersistentAllowRuleScope =
-      options.persistentRuleScope ?? (options.projectId ? "project" : "bot");
+      options.persistentRuleScope ??
+      persistentAllowRuleScope(options.projectId);
     // The host rules and the policy combine into one approval function. An Extension no longer states approval.
     const approvalPattern = createToolApprovalPattern({
       host: options.toolApprovalPattern,

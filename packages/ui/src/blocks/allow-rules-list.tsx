@@ -1,9 +1,10 @@
 import type { AllowRule } from "@workspace/agent-client";
-import { allowRuleKey, formatAllowRule } from "@workspace/agent-client";
+import { allowRuleKey } from "@workspace/agent-client";
 import { ShieldCheckIcon, Trash2Icon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "../components/button";
+import { describeAllowRule } from "../lib/allow-rule-label";
 
 export type AllowRulesListProps = {
   rules: readonly AllowRule[];
@@ -48,7 +49,8 @@ export function AllowRulesList({
       <ul className="flex max-h-48 flex-col gap-1 overflow-y-auto">
         {rules.map((rule) => {
           const key = allowRuleKey(rule);
-          const formatted = formatAllowRule(rule);
+          const { label, detail } = describeAllowRule(rule, t);
+          const accessible = detail ? `${label}, ${detail}` : label;
 
           return (
             <li
@@ -60,10 +62,17 @@ export function AllowRulesList({
                   aria-hidden
                   className="size-3.5 shrink-0 text-muted-foreground"
                 />
-                <code className="truncate font-mono">{formatted}</code>
+                <code className="min-w-0 truncate font-mono" title={accessible}>
+                  {label}
+                </code>
+                {detail ? (
+                  <span className="min-w-0 truncate text-muted-foreground">
+                    {detail}
+                  </span>
+                ) : null}
               </span>
               <Button
-                aria-label={`${t("allowRules.remove")} ${formatted}`}
+                aria-label={`${t("allowRules.remove")} ${accessible}`}
                 disabled={disabled}
                 onClick={() =>
                   onChange(

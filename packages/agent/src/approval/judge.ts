@@ -2,6 +2,7 @@ import type {
   ApprovalJudgeEventPayload,
   ApprovalRuleSuggestion,
 } from "@workspace/agent-client";
+import { logger } from "@workspace/shared/logger";
 import type { ModelRef } from "@workspace/shared/model";
 import type { ModelMessage } from "ai";
 
@@ -13,6 +14,26 @@ const MAX_CONSECUTIVE_REFUSALS = 3;
 const MAX_TOTAL_REFUSALS = 6;
 const MAX_INPUT_PREVIEW = 600;
 const MAX_USER_TEXT_PREVIEW = 1000;
+
+/**
+ * Record the audit event without letting the sink change the verdict.
+ *
+ * A failed append (a busy database, a full disk) must not turn a judge refusal
+ * into an allow. The approval pattern catches every throw and asks, so this sink
+ * must not be the one that escapes.
+ */
+async function emitJudgeEvent(
+  sink:
+    | ((event: ApprovalJudgeEventPayload) => Promise<void> | void)
+    | undefined,
+  payload: ApprovalJudgeEventPayload
+): Promise<void> {
+  try {
+    await sink?.(payload);
+  } catch (error) {
+    logger.warn("[approval-judge] failed to record the audit event", error);
+  }
+}
 
 export const APPROVAL_JUDGE_SYSTEM_PROMPT = [
   "You are an automated security Approval Judge for a coding assistant.",
@@ -245,7 +266,7 @@ export function createApprovalJudge(deps: ApprovalJudgeDeps) {
 
     if (!verdict || errorMessage) {
       const reason = errorMessage ?? "Approval Judge unavailable.";
-      await deps.onJudgeEvent?.({
+      await emitJudgeEvent(deps.onJudgeEvent, {
         callId: request.toolCallId,
         toolName: request.toolName,
         decision: "ask",
@@ -259,7 +280,6 @@ export function createApprovalJudge(deps: ApprovalJudgeDeps) {
         reason: `Auto approval judge unavailable: ${reason}`,
         descriptor: {
           ...(suggestion ? { suggestion } : {}),
-          judgeReason: reason,
           judgeEscalation: "error",
         },
       };
@@ -273,7 +293,7 @@ export function createApprovalJudge(deps: ApprovalJudgeDeps) {
     if (verdict.decision === "allow") {
       counters.consecutive = 0;
       turnCounters.set(request.turnId, counters);
-      await deps.onJudgeEvent?.({
+      await emitJudgeEvent(deps.onJudgeEvent, {
         callId: request.toolCallId,
         toolName: request.toolName,
         decision: "allow",
@@ -292,7 +312,7 @@ export function createApprovalJudge(deps: ApprovalJudgeDeps) {
       counters.consecutive >= MAX_CONSECUTIVE_REFUSALS ||
       counters.total >= MAX_TOTAL_REFUSALS
     ) {
-      await deps.onJudgeEvent?.({
+      await emitJudgeEvent(deps.onJudgeEvent, {
         callId: request.toolCallId,
         toolName: request.toolName,
         decision: "ask",
@@ -306,13 +326,12 @@ export function createApprovalJudge(deps: ApprovalJudgeDeps) {
         reason: verdict.reason,
         descriptor: {
           ...(suggestion ? { suggestion } : {}),
-          judgeReason: verdict.reason,
           judgeEscalation: "circuit-breaker",
         },
       };
     }
 
-    await deps.onJudgeEvent?.({
+    await emitJudgeEvent(deps.onJudgeEvent, {
       callId: request.toolCallId,
       toolName: request.toolName,
       decision: "deny",

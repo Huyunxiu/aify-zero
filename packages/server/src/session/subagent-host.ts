@@ -20,7 +20,10 @@ import type {
   SubagentHostRequest,
   SubagentHostResolution,
 } from "@workspace/agent";
-import { dedupeAllowRules } from "@workspace/agent-client";
+import {
+  dedupeAllowRules,
+  persistentAllowRuleScope,
+} from "@workspace/agent-client";
 import type {
   AllowRule,
   ApprovalJudgeEventPayload,
@@ -181,7 +184,7 @@ export function createSubagentHostResolver(deps: SubagentHostResolverDeps) {
     const approvalJudgeModel = configuredJudge?.ref ?? model.ref;
     const hasProject = dirs.hasProject && projectId !== undefined;
     const owningBotId = request.parentBotId ?? target.id;
-    const allowRules = deps.loadAllowRules
+    const loadedAllowRules = deps.loadAllowRules
       ? await deps.loadAllowRules({
           ...(request.parentSessionId === undefined
             ? {}
@@ -192,6 +195,17 @@ export function createSubagentHostResolver(deps: SubagentHostResolverDeps) {
       : hasProject
         ? []
         : dedupeAllowRules((parentBot ?? target).allowRules);
+    // A Bot-scoped rule is offered when the parent session has no Project, even
+    // if the child runs in the target Bot's default Project. Keep that Bot's
+    // rules in force for the child; the project rules are loaded above.
+    const ownerBotRules =
+      request.projectId === undefined
+        ? dedupeAllowRules((parentBot ?? target).allowRules)
+        : [];
+    const allowRules = dedupeAllowRules([
+      ...loadedAllowRules,
+      ...ownerBotRules,
+    ]);
 
     const sandboxConfig = clampSandbox(
       parentBot?.sandbox ?? { adapter: "inherit", isolateHome: false },
@@ -257,7 +271,9 @@ export function createSubagentHostResolver(deps: SubagentHostResolverDeps) {
         effectiveMcpServerIds
       ),
       allowRules,
-      persistentRuleScope: hasProject ? "project" : "bot",
+      // The card is answered in the parent session, so its persistent scope
+      // follows the parent's Project, not a Project the delegated Bot defaults to.
+      persistentRuleScope: persistentAllowRuleScope(request.projectId),
       approvalJudgeModel,
       resolveMcpServerName: (toolName) =>
         mcpServerNameForTool(deps.mcpManager, toolName, effectiveMcpServerIds),

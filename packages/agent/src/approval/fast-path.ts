@@ -14,7 +14,14 @@ const MEMORY_TOOLS = new Set([
   "read-transcript",
 ]);
 
-const READONLY_SESSION_HELPERS = new Set([
+/**
+ * Tools that coordinate a session rather than change the workspace.
+ *
+ * They run without a prompt under `edit` and `auto`: they do not lift the
+ * sandbox, and every call they start is governed by the same policy. `job-kill`
+ * and `stop-agent` stop work; the rest list, create, or steer it.
+ */
+const SESSION_COORDINATION_TOOLS = new Set([
   "list-agents",
   "create-subagent",
   "send-message",
@@ -31,7 +38,7 @@ const READONLY_SESSION_HELPERS = new Set([
 /**
  * Deterministic fast path shared by `edit` and `auto` Approval Policies.
  *
- * Passes reads, Memory Tools, session coordination helpers, `readOnlyHint` MCP
+ * Passes reads, Memory Tools, session coordination tools, `readOnlyHint` MCP
  * tools, and workspace-contained `write-file`/`edit-file` calls excluding `.git`
  * and external sibling worktrees.
  */
@@ -49,7 +56,7 @@ export function isStaticFastPath(
 
   if (
     MEMORY_TOOLS.has(request.toolName) ||
-    READONLY_SESSION_HELPERS.has(request.toolName)
+    SESSION_COORDINATION_TOOLS.has(request.toolName)
   ) {
     return true;
   }

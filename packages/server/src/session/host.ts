@@ -557,9 +557,11 @@ export function createSessionHost(deps: SessionHostDependencies): SessionHost {
         await addProjectAllowRule?.(ownerSession.projectId, suggestion.rule);
       } else if (
         answer.allowRuleScope === "bot" &&
-        !ownerSession.projectId &&
         suggestion.persistentScope === "bot"
       ) {
+        // The server computed this scope for the card. The owner row may still
+        // name a Project whose directory no longer resolves; the card's scope
+        // is the authority, so the rule is not dropped.
         await addBotAllowRule?.(ownerSession.botId, suggestion.rule);
       }
     }

@@ -1,4 +1,5 @@
 import {
+  appendAllowRule,
   dedupeAllowRules,
   DEFAULT_BOT_ID,
   parseAllowRules,
@@ -514,10 +515,10 @@ export class SessionStore implements Pick<
     if (!existing) {
       return 0;
     }
-    return await this.setSessionAllowRules(sessionId, [
-      ...existing.allowRules,
-      rule,
-    ]);
+    return await this.setSessionAllowRules(
+      sessionId,
+      appendAllowRule(existing.allowRules, rule)
+    );
   }
   async setActiveStream(
     sessionId: string,

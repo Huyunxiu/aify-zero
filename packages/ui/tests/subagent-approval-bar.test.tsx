@@ -83,7 +83,7 @@ describe("the Subagent approval bar", () => {
     expect(markup).toContain("AGENT-1");
     // An MCP Tool reads as `server · tool`, so the reader sees which one runs.
     expect(markup).toContain("guard · destroy");
-    expect(markup).toContain(">Approve<");
+    expect(markup).toContain(">Approve once<");
     expect(markup).toContain(">Deny<");
     expect(markup).toContain('aria-label="Subagent approvals"');
   });
@@ -139,7 +139,6 @@ describe("the Subagent approval bar", () => {
                         toolName: "guard__destroy",
                         serverName: "guard",
                       },
-                      label: "guard:destroy",
                       persistentScope: "project",
                     },
                   },
@@ -159,10 +158,10 @@ describe("the Subagent approval bar", () => {
 
     expect(markup).toContain("Escalated by Approval Judge.");
     expect(markup).toContain(
-      "Always allow &#x27;guard:destroy&#x27; in this session"
+      "Always allow &#x27;guard · destroy&#x27; in this session"
     );
     expect(markup).toContain(
-      "Always allow &#x27;guard:destroy&#x27; in this project"
+      "Always allow &#x27;guard · destroy&#x27; in this project"
     );
     expect(markup.match(/<button[^>]*disabled/g) ?? []).toHaveLength(4);
   });

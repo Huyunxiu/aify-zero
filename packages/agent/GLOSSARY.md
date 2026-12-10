@@ -417,8 +417,8 @@ The model-based risk evaluator that inspects tool calls outside the static fast 
 _Avoid_: 分类器、classifier、审查模型、AI 审批
 
 **Allow Rule (放行规则)**:
-A structured permission rule that the Operator adds from an approval card to pass matching tool calls automatically in one session, Project, or Bot. It outranks an edit ask and the **Approval Judge**, never overrides a readonly refusal, and never applies to a questionnaire.
-_Avoid_: 白名单、allowlist、权限规则、自动放行项
+A structured permission rule that the Operator adds from an approval card to pass matching tool calls automatically in one session, Project, or Bot. A command Allow Rule names one exact command and the absolute directory it runs in; it does not match a prefix. A tool Allow Rule for `bash` or `powershell` is an explicit grant to run all shell in its scope. It outranks an edit ask and the **Approval Judge**, never overrides a readonly refusal, and never applies to a questionnaire.
+_Avoid_: 白名单、allowlist、权限规则、自动放行项、前缀规则、head-only
 
 **Attachment (附件)**:
 The bytes one read recorded. A transcript replays its reads, so an attachment never changes:
