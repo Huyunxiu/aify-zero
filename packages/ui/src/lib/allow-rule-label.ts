@@ -25,7 +25,9 @@ export function describeAllowRule(
   t: TFunction
 ): AllowRuleLabel {
   if (isAllShellRule(rule)) {
-    return { label: t("allowRules.allShell") };
+    return {
+      label: t("allowRules.allShellOf", { tool: rule.toolName }),
+    };
   }
 
   if (rule.kind === "command") {

@@ -184,6 +184,7 @@ export function createSubagentHostResolver(deps: SubagentHostResolverDeps) {
     const approvalJudgeModel = configuredJudge?.ref ?? model.ref;
     const hasProject = dirs.hasProject && projectId !== undefined;
     const owningBotId = request.parentBotId ?? target.id;
+    const owningBotRules = dedupeAllowRules((parentBot ?? target).allowRules);
     const loadedAllowRules = deps.loadAllowRules
       ? await deps.loadAllowRules({
           ...(request.parentSessionId === undefined
@@ -194,17 +195,13 @@ export function createSubagentHostResolver(deps: SubagentHostResolverDeps) {
         })
       : hasProject
         ? []
-        : dedupeAllowRules((parentBot ?? target).allowRules);
+        : owningBotRules;
     // A Bot-scoped rule is offered when the parent session has no Project, even
-    // if the child runs in the target Bot's default Project. Keep that Bot's
-    // rules in force for the child; the project rules are loaded above.
-    const ownerBotRules =
-      request.projectId === undefined
-        ? dedupeAllowRules((parentBot ?? target).allowRules)
-        : [];
+    // if the child runs in the target Bot's default Project. The loader answers
+    // with that Project's rules there, so the Bot rules go in beside them.
     const allowRules = dedupeAllowRules([
       ...loadedAllowRules,
-      ...ownerBotRules,
+      ...(request.projectId === undefined && hasProject ? owningBotRules : []),
     ]);
 
     const sandboxConfig = clampSandbox(

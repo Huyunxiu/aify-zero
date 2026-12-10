@@ -2,7 +2,7 @@
 
 > 中文副本。以 [`0066-approval-hardening-stops-cross-host-redirects-and-keeps-the-judge-audit-fail-closed.md`](./0066-approval-hardening-stops-cross-host-redirects-and-keeps-the-judge-audit-fail-closed.md) 为准。
 
-ADR 0064 与 ADR 0065 的整改需要两条策略矩阵撑不住的边界。命令规则归 ADR 0065 管；这一页只记工具在它周围的举止。
+ADR 0064 与 ADR 0065 的整改里有两条规则放不进审批策略矩阵。命令规则归 ADR 0065 管；这一页只记工具在它周围的举止。
 
 第一，`web-fetch` 只在目标保持同一主机、不从 HTTPS 降级到 HTTP、且仍在 HTTP(S) 内时跟随重定向。其他重定向一律停止抓取并指出目标，域名放行规则不能靠重定向绕过。操作者再次抓取该 URL 时，规则或审批裁判会重新检查它。
 
@@ -17,5 +17,5 @@ ADR 0064 与 ADR 0065 的整改需要两条策略矩阵撑不住的边界。命�
 ## 影响
 
 - 跨主机重定向需要第二次抓取，域名规则因此会被重新检查。
-- 同站重定向（例如顶级域名到 `www`）同样会被阻止。助理看到目标后另行抓取，规则按那个域名重新检查。
+- 抓取也会因同站重定向而停止，例如顶级域名跳转到 `www`。助理看到目标后另行抓取，规则按那个域名重新检查。
 - 裁判拒绝、熔断升级与裁判错误都能在审计 sink 故障时保持原判定。

@@ -1,5 +1,4 @@
-import { realpath } from "node:fs/promises";
-import { dirname, parse, sep } from "node:path";
+import { dirname } from "node:path";
 
 import type {
   AllowRule,
@@ -8,45 +7,24 @@ import type {
 } from "@workspace/agent-client";
 import { isShellToolName, normalizeCommandText } from "@workspace/agent-client";
 import type { Sandbox } from "@workspace/sandbox";
-import { isInsideRoots, resolveTargetPath } from "@workspace/sandbox";
+import { isInsideRoots, resolveDeepestExistingPath } from "@workspace/sandbox";
 
 import { resolveShellWorkdir } from "../tools/shell/workdir.js";
-
-/** Resolve the closest existing ancestor via realpath so nested non-existent targets cannot hide an external symlink. */
-async function resolveDeepestPath(absolute: string): Promise<string> {
-  const { root } = parse(absolute);
-  const trail: string[] = [];
-  let cursor = absolute;
-
-  while (cursor !== root) {
-    try {
-      const real = await realpath(cursor);
-      let joined = real;
-      for (let i = trail.length - 1; i >= 0; i -= 1) {
-        joined = joined.endsWith(sep)
-          ? `${joined}${trail[i]!}`
-          : `${joined}${sep}${trail[i]!}`;
-      }
-      return joined;
-    } catch {
-      const parent = dirname(cursor);
-      if (parent === cursor) {
-        break;
-      }
-      const tail = cursor.slice(
-        parent.endsWith(sep) ? parent.length : parent.length + 1
-      );
-      trail.push(tail);
-      cursor = parent;
-    }
-  }
-
-  return await resolveTargetPath(absolute, true);
-}
 
 /** Reject any path whose segments include `.git` (hooks, config, or worktree pointer files). */
 export function hasGitSegment(pathValue: string): boolean {
   return pathValue.split(/[\\/]+/u).some((segment) => segment === ".git");
+}
+
+/**
+ * Reject a path when its input text, sandbox-resolved form, or real location
+ * names a `.git` segment.
+ *
+ * The fast path, rule matching, and the suggestion all call this, so they share
+ * one answer to the question.
+ */
+function touchesGit(...paths: readonly string[]): boolean {
+  return paths.some((pathValue) => hasGitSegment(pathValue));
 }
 
 async function resolveInputTarget(
@@ -54,7 +32,7 @@ async function resolveInputTarget(
   sandbox: Sandbox
 ): Promise<{ raw: string; resolved: string }> {
   const raw = sandbox.resolvePath(inputPath);
-  const resolved = await resolveDeepestPath(raw);
+  const resolved = await resolveDeepestExistingPath(raw);
   return { raw, resolved };
 }
 
@@ -72,16 +50,14 @@ export async function isWorkspaceSafeEditPath(
   }
 
   const { raw, resolved } = await resolveInputTarget(inputPath, sandbox);
-  if (
-    hasGitSegment(inputPath) ||
-    hasGitSegment(raw) ||
-    hasGitSegment(resolved)
-  ) {
+  if (touchesGit(inputPath, raw, resolved)) {
     return false;
   }
 
   const resolvedRoots = await Promise.all(
-    projectDirs.map((dir) => resolveDeepestPath(sandbox.resolvePath(dir)))
+    projectDirs.map((dir) =>
+      resolveDeepestExistingPath(sandbox.resolvePath(dir))
+    )
   );
 
   return isInsideRoots(resolved, resolvedRoots);
@@ -166,14 +142,10 @@ export async function matchesAllowRule(
         return false;
       }
       const { raw, resolved } = await resolveInputTarget(pathValue, sandbox);
-      if (
-        hasGitSegment(pathValue) ||
-        hasGitSegment(raw) ||
-        hasGitSegment(resolved)
-      ) {
+      if (touchesGit(pathValue, raw, resolved)) {
         return false;
       }
-      const resolvedRuleDir = await resolveDeepestPath(
+      const resolvedRuleDir = await resolveDeepestExistingPath(
         sandbox.resolvePath(rule.dir)
       );
       return isInsideRoots(resolved, [resolvedRuleDir]);
@@ -265,11 +237,7 @@ export async function suggestAllowRule(
       return undefined;
     }
     const { raw, resolved } = await resolveInputTarget(pathValue, sandbox);
-    if (
-      hasGitSegment(pathValue) ||
-      hasGitSegment(raw) ||
-      hasGitSegment(resolved)
-    ) {
+    if (touchesGit(pathValue, raw, resolved)) {
       return undefined;
     }
     const dir = dirname(resolved);

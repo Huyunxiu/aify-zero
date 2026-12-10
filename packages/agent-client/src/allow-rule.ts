@@ -130,7 +130,9 @@ export function allowRuleKey(rule: AllowRule): string {
  *
  * The Operator adds this rule through the rule API, not from an approval card.
  */
-export function isAllShellRule(rule: AllowRule): boolean {
+export function isAllShellRule(
+  rule: AllowRule
+): rule is { kind: "tool"; toolName: ShellToolName } {
   return rule.kind === "tool" && isShellToolName(rule.toolName);
 }
 

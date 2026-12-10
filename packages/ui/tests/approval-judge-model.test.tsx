@@ -1,0 +1,41 @@
+import type { ModelRef } from "@workspace/shared/model";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, test, vi } from "vitest";
+
+import { ApprovalJudgeModelSelect } from "../src/blocks/settings/general-settings";
+import "../src/i18n";
+import { modelOption } from "./support/session-composer-fixtures";
+
+const storedModel = modelOption({
+  name: "GPT-5",
+  providerId: "openai",
+  providerName: "OpenAI",
+  ref: { modelId: "gpt-5", providerId: "openai" },
+});
+
+const noModelChange = vi.fn<(model: ModelRef | null) => void>();
+
+describe(ApprovalJudgeModelSelect, () => {
+  test("shows the stored model as the selected value and offers Follow session model", () => {
+    const storedHtml = renderToStaticMarkup(
+      <ApprovalJudgeModelSelect
+        disabled={false}
+        models={[storedModel]}
+        onModelChange={noModelChange}
+        value={storedModel.ref}
+      />
+    );
+    const followingHtml = renderToStaticMarkup(
+      <ApprovalJudgeModelSelect
+        disabled={false}
+        models={[storedModel]}
+        onModelChange={noModelChange}
+        value={null}
+      />
+    );
+
+    expect(storedHtml).toContain(">OpenAI · GPT-5<");
+    expect(followingHtml).toContain(">Follow session model<");
+    expect(followingHtml).not.toContain(">__follow_session__<");
+  });
+});

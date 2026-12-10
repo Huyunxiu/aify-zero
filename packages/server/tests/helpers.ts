@@ -34,6 +34,13 @@ export interface TestServer {
 }
 
 export interface CreateTestServerOptions {
+  /**
+   * The directory that holds `test.db`.
+   *
+   * A test that starts a second server on the same data passes the first
+   * server's directory here; a caller that passes it also removes it.
+   */
+  readonly dir?: string;
   readonly dataDir?: string;
   readonly env?: EnvTable;
   /** Opens one MCP connection; tests pass a fake transport. */
@@ -53,7 +60,7 @@ export async function createTestServer(
   prefix: string,
   options: CreateTestServerOptions = {}
 ): Promise<TestServer> {
-  const dir = mkdtempSync(path.join(tmpdir(), prefix));
+  const dir = options.dir ?? mkdtempSync(path.join(tmpdir(), prefix));
   const dataDir = options.dataDir ?? path.join(dir, "data");
   const db = createDb({ url: `file:${path.join(dir, "test.db")}` });
   await migrateDb(db);
@@ -89,7 +96,9 @@ export async function createTestServer(
     close: async () => {
       await runtime.stop();
       closeDb(db);
-      rmSync(dir, { recursive: true, force: true });
+      if (options.dir === undefined) {
+        rmSync(dir, { recursive: true, force: true });
+      }
     },
     dataDir,
     db,

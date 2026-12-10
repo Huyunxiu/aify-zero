@@ -635,22 +635,12 @@ export const AgentActivityContent = memo(
 
 export type AgentActivityActionsProps = ComponentProps<"div">;
 
-const stopPropagation = (e: React.SyntheticEvent) => {
-  e.stopPropagation();
-};
-
 export const AgentActivityActions = ({
   className,
   children,
   ...props
 }: AgentActivityActionsProps) => (
-  <div
-    className={cn("ml-auto flex items-center gap-1", className)}
-    onClick={stopPropagation}
-    onKeyDown={stopPropagation}
-    role="group"
-    {...props}
-  >
+  <div className={cn("ml-auto flex items-center gap-1", className)} {...props}>
     {children}
   </div>
 );

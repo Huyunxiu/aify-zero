@@ -63,6 +63,27 @@ const RUN_NOW_NOTICES = {
   },
 } as const;
 
+/**
+ * The count of Sessions that await review, for one Automation.
+ */
+export function WaitReviewBadge({ count }: { count: number }) {
+  const { t } = useTranslation();
+
+  if (count <= 0) {
+    return null;
+  }
+
+  return (
+    <Badge
+      className="border-warning/40 bg-warning/10 text-warning"
+      variant="outline"
+    >
+      <AlertTriangleIcon aria-hidden className="size-3 shrink-0" />
+      <span>{t("automations.waitReviewCount", { count })}</span>
+    </Badge>
+  );
+}
+
 /** One row of the overview. */
 function AutomationRow({
   automation,
@@ -131,17 +152,7 @@ function AutomationRow({
         <Badge variant="outline">
           {t(OUTPUT_MODE_KEYS[automation.outputMode])}
         </Badge>
-        {waitReview > 0 ? (
-          <Badge
-            className="border-warning/40 bg-warning/10 text-warning"
-            variant="outline"
-          >
-            <AlertTriangleIcon aria-hidden className="size-3 shrink-0" />
-            <span>
-              {t("automations.waitReviewCount", { count: waitReview })}
-            </span>
-          </Badge>
-        ) : null}
+        <WaitReviewBadge count={waitReview} />
       </div>
 
       <p className="line-clamp-2 text-muted-foreground text-sm">

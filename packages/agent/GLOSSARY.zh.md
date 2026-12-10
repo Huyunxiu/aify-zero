@@ -351,11 +351,11 @@ _Avoid_: 权限模式、permissionMode、授权、策略模式、auto mode
 _Avoid_: 风险等级、权限级别、工具类型
 
 **快速通道 (Fast Path)**:
-`edit` 与 `auto` 下无需审批提问即可放行的确定性工具调用集合：读取、记忆工具、会话协调工具、`readOnlyHint` MCP 工具，以及 `.git` 与外部 worktree 以外的工作区 `write-file`/`edit-file` 调用。命中快速通道的调用不消耗**审批裁判**。
+`edit` 与 `auto` 下无需审批提问即可放行的确定性工具调用集合：读取、记忆工具、会话协调工具、`readOnlyHint` MCP 工具，以及 `.git` 与外部 worktree 以外的工作区 `write-file`/`edit-file` 调用。命中快速通道的调用不经过**审批裁判**。
 _Avoid_: 免审白名单、自动批准、allowlist
 
 **审批裁判 (Approval Judge)**:
-在 auto **审批策略**下，对未命中静态快速通道和**放行规则**的工具调用做风险评估的模型裁判。它读取剥离了工具原始返回的操作者意图与待审调用，在执行前给出放行或拒绝结论。
+在 auto **审批策略**下，对未命中**快速通道**和**放行规则**的工具调用做风险评估的模型裁判。它读取剥离了工具原始返回的操作者意图与待审调用，在执行前给出放行或拒绝结论。
 _Avoid_: 分类器、classifier、审查模型、AI 审批
 
 **放行规则 (Allow Rule)**:

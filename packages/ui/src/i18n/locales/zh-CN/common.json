@@ -300,7 +300,7 @@
     "count": "放行规则 ({{count}})",
     "empty": "暂无放行规则。",
     "clearAll": "全部清除",
-    "allShell": "全部 shell",
+    "allShellOf": "全部 {{tool}}",
     "inDirectory": "在 {{cwd}} 下",
     "remove": "移除放行规则"
   },
@@ -782,8 +782,6 @@
     },
     "approval": {
       "title": "子代理待审批",
-      "approve": "允许",
-      "deny": "拒绝",
       "input": "入参",
       "truncated": "入参很长，只显示开头部分。"
     },

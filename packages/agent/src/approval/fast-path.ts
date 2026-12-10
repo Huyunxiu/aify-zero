@@ -41,15 +41,18 @@ const SESSION_COORDINATION_TOOLS = new Set([
  * Passes reads, Memory Tools, session coordination tools, `readOnlyHint` MCP
  * tools, and workspace-contained `write-file`/`edit-file` calls excluding `.git`
  * and external sibling worktrees.
+ *
+ * The answer is always a Promise: a caller that forgets `await` reads an object,
+ * never a truthy value that would pass a call the check never finished.
  */
-export function isStaticFastPath(
+export async function isStaticFastPath(
   request: ToolCallHookEvent,
   toolClass: ApprovalClass,
   context: {
     projectDirs: readonly string[];
     sandbox: Sandbox;
   }
-): boolean | Promise<boolean> {
+): Promise<boolean> {
   if (toolClass === "read") {
     return true;
   }
@@ -71,7 +74,7 @@ export function isStaticFastPath(
     if (!pathValue) {
       return false;
     }
-    return isWorkspaceSafeEditPath(
+    return await isWorkspaceSafeEditPath(
       pathValue,
       context.projectDirs,
       context.sandbox

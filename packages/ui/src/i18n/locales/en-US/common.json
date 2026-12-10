@@ -300,7 +300,7 @@
     "count": "Allow Rules ({{count}})",
     "empty": "No Allow Rules configured.",
     "clearAll": "Clear all",
-    "allShell": "All shell",
+    "allShellOf": "All {{tool}}",
     "inDirectory": "in {{cwd}}",
     "remove": "Remove Allow Rule"
   },
@@ -782,8 +782,6 @@
     },
     "approval": {
       "title": "Subagent approvals",
-      "approve": "Approve",
-      "deny": "Deny",
       "input": "Input",
       "truncated": "Long input, cut for reading."
     },

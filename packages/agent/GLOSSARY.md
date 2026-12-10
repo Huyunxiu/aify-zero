@@ -413,11 +413,11 @@ its server. If that annotation is absent, the class is unknown.
 _Avoid_: 风险等级、权限级别、工具类型
 
 **Fast Path (快速通道)**:
-The deterministic set of tool calls that passes without an approval ask under `edit` and `auto`: reads, Memory Tools, session coordination tools, `readOnlyHint` MCP tools, and workspace-contained `write-file`/`edit-file` calls outside `.git` and external worktrees. A call on the fast path costs no **Approval Judge** call.
+The deterministic set of tool calls that passes with no approval ask under `edit` and `auto`. It covers reads, Memory Tools, session coordination tools, `readOnlyHint` MCP tools, and workspace-contained `write-file`/`edit-file` calls outside `.git` and external worktrees. A Fast Path call does not reach the **Approval Judge**.
 _Avoid_: 免审白名单、自动批准、allowlist
 
 **Approval Judge (审批裁判)**:
-The model-based risk evaluator that inspects tool calls outside the static fast path and outside **Allow Rules** under the auto **Approval Policy**. It reads sanitized Operator intent and pending call details without raw tool outputs, and it returns allow or deny before execution.
+The model-based risk evaluator that inspects tool calls outside the **Fast Path** and outside **Allow Rules** under the auto **Approval Policy**. It reads sanitized Operator intent and pending call details without raw tool outputs, and it returns allow or deny before execution.
 _Avoid_: 分类器、classifier、审查模型、AI 审批
 
 **Allow Rule (放行规则)**:

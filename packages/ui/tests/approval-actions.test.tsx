@@ -193,7 +193,7 @@ describe(AllowRulesList, () => {
 
     expect(filledHtml).toContain("git status");
     expect(filledHtml).toContain("in /repo");
-    expect(filledHtml).toContain("All shell");
+    expect(filledHtml).toContain("All bash");
     expect(filledHtml).toContain("web-fetch (example.com)");
     expect(filledHtml).toContain("Clear all");
   });

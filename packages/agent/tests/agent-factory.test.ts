@@ -1,3 +1,7 @@
+import { mkdtempSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import type { AllowRule, InboxItem } from "@workspace/agent-client";
 import { tool } from "ai";
 import type { Tool } from "ai";
@@ -26,6 +30,15 @@ import { testModel, testResolveModel } from "./helpers/model-target.js";
 import { testSandbox } from "./helpers/sandbox.js";
 import { unusedSubagents } from "./helpers/unused-subagents.js";
 
+/**
+ * The project directory every agent in this file runs in.
+ *
+ * The suggestion repeats the directory the sandbox resolved, so the fixture and
+ * the assertions read one value.
+ */
+const PROJECT_DIR = realpathSync(mkdtempSync(join(tmpdir(), "agent-factory-")));
+const SESSION_DIR = join(PROJECT_DIR, "session-1");
+
 const makeAgent = (
   options: Partial<Parameters<typeof createSessionAgent>[0]> = {}
 ) =>
@@ -35,9 +48,9 @@ const makeAgent = (
     session: new AgentSession({ turns: [] }),
     model: { ref: testModel() },
     resolveModel: testResolveModel,
-    projectDirs: ["/tmp"],
-    sessionDir: "/tmp/session-1",
-    sandbox: testSandbox("/tmp", "/tmp/session-1"),
+    projectDirs: [PROJECT_DIR],
+    sessionDir: SESSION_DIR,
+    sandbox: testSandbox(PROJECT_DIR, SESSION_DIR),
     // The subagent tool group is on by default; these tests never start a
     // child, so a factory that refuses to run keeps the assembly honest.
     subagentFactory: unusedSubagents(),
@@ -146,9 +159,9 @@ describe(createSessionAgent, () => {
         session: new AgentSession({ turns: [] }),
         model: { ref: testModel() },
         resolveModel: testResolveModel,
-        projectDirs: ["/tmp"],
-        sessionDir: "/tmp/session-1",
-        sandbox: testSandbox("/tmp", "/tmp/session-1"),
+        projectDirs: [PROJECT_DIR],
+        sessionDir: SESSION_DIR,
+        sandbox: testSandbox(PROJECT_DIR, SESSION_DIR),
       })
     ).rejects.toThrow("subagentFactory");
   });
@@ -189,9 +202,9 @@ describe(createSessionAgent, () => {
       session: new AgentSession({ turns: [] }),
       model: { ref: testModel() },
       resolveModel: testResolveModel,
-      projectDirs: ["/tmp"],
-      sessionDir: "/tmp/session-1",
-      sandbox: testSandbox("/tmp", "/tmp/session-1"),
+      projectDirs: [PROJECT_DIR],
+      sessionDir: SESSION_DIR,
+      sandbox: testSandbox(PROJECT_DIR, SESSION_DIR),
       enabledToolGroups: { subagent: false },
     });
 
@@ -387,7 +400,7 @@ describe("approval policy", () => {
             kind: "command",
             tool: "bash",
             command: "pnpm test",
-            cwd: "/tmp",
+            cwd: PROJECT_DIR,
           },
         },
       },
@@ -405,7 +418,7 @@ describe("approval policy", () => {
       kind: "command" as const,
       tool: "bash" as const,
       command: "pnpm test",
-      cwd: "/tmp",
+      cwd: PROJECT_DIR,
     };
 
     const editAgent = await makeAgent({

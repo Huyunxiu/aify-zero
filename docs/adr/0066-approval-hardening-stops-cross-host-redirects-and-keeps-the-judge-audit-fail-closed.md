@@ -1,6 +1,6 @@
 # Approval hardening stops cross-host redirects and keeps the judge audit fail-closed
 
-The remediation of ADR 0064 and ADR 0065 needs two boundaries that the policy matrix cannot hold. ADR 0065 owns the command rule; this page owns only what a tool does around it.
+Two rules from the ADR 0064 and ADR 0065 remediation do not fit the Approval Policy matrix. ADR 0065 owns the command rule; this page owns only what a tool does around it.
 
 First, `web-fetch` follows a redirect only while it stays on the requested host, does not downgrade HTTPS to HTTP, and stays on HTTP(S). Any other redirect stops the fetch and names the target, so a host Allow Rule cannot be bypassed by a redirect. The Operator fetches that URL again, and the rule or the Approval Judge checks it.
 
@@ -15,5 +15,5 @@ Second, a failed Approval Judge audit append never changes the verdict. The appr
 ## Consequences
 
 - A cross-host redirect costs a second fetch, so the host rule is checked again.
-- A same-site redirect such as an apex domain to `www` stops too. The Assistant sees the target and fetches it, and the host rule is checked against that host.
+- The fetch also stops on a same-site redirect, such as an apex domain to `www`. The Assistant sees the target and fetches it, and the host rule is checked against that host.
 - A judge denial, a circuit-breaker escalation, and a judge error survive a broken audit sink.

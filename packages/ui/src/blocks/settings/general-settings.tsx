@@ -12,7 +12,8 @@ import {
   SelectValue,
 } from "@workspace/ui/components/select";
 import { toastManager } from "@workspace/ui/components/toast";
-import { flattenModels } from "@workspace/ui/lib/models";
+import { flattenModels, parseModelRef } from "@workspace/ui/lib/models";
+import type { ModelOption } from "@workspace/ui/lib/models";
 import { client } from "@workspace/ui/lib/orpc";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -29,6 +30,67 @@ import {
   SettingSeparator,
 } from "./setting-frame";
 
+/** The value that means "no Approval Judge model: follow the session model". */
+const FOLLOW_SESSION_VALUE = "__follow_session__";
+
+export type ApprovalJudgeModelSelectProps = {
+  disabled: boolean;
+  models: readonly ModelOption[];
+  onModelChange: (model: ModelRef | null) => void;
+  value: ModelRef | null;
+};
+
+/**
+ * The Approval Judge model selector.
+ */
+export function ApprovalJudgeModelSelect({
+  disabled,
+  models,
+  onModelChange,
+  value,
+}: ApprovalJudgeModelSelectProps) {
+  const { t } = useTranslation();
+  const items = [
+    {
+      label: t("settings.general.approvalJudgeModel.followSession"),
+      value: FOLLOW_SESSION_VALUE,
+    },
+    ...models.map((option) => ({
+      label: `${option.providerName} · ${option.name}`,
+      value: JSON.stringify(option.ref),
+    })),
+  ];
+  const currentValue = value ? JSON.stringify(value) : FOLLOW_SESSION_VALUE;
+  const selectionValid = items.some((item) => item.value === currentValue);
+
+  return (
+    <Select
+      disabled={disabled}
+      items={items}
+      onValueChange={(nextValue) => {
+        if (!nextValue) {
+          return;
+        }
+        onModelChange(parseModelRef(nextValue) ?? null);
+      }}
+      value={selectionValid ? currentValue : FOLLOW_SESSION_VALUE}
+    >
+      <SelectTrigger className="w-56 border-none shadow-xs">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent alignItemWithTrigger>
+        <SelectGroup>
+          {items.map((option) => (
+            <SelectItem key={option.value} value={option.value}>
+              {option.label}
+            </SelectItem>
+          ))}
+        </SelectGroup>
+      </SelectContent>
+    </Select>
+  );
+}
+
 /**
  * Sign another device in.
  *
@@ -39,26 +101,6 @@ import {
  *
  * @returns One row to mint a link, and the link that was minted.
  */
-const FOLLOW_SESSION_VALUE = "__follow_session__";
-
-function encodeModelRef(ref: ModelRef): string {
-  return JSON.stringify(ref);
-}
-
-function decodeModelRef(value: string): ModelRef | null {
-  if (value === FOLLOW_SESSION_VALUE) {
-    return null;
-  }
-  const parsed = JSON.parse(value) as Partial<ModelRef>;
-  if (
-    typeof parsed.providerId === "string" &&
-    typeof parsed.modelId === "string"
-  ) {
-    return { providerId: parsed.providerId, modelId: parsed.modelId };
-  }
-  return null;
-}
-
 export function GeneralSettings() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -83,22 +125,6 @@ export function GeneralSettings() {
   });
 
   const activeModels = flattenModels(settingsQuery.data?.providers ?? []);
-  const judgeItems = [
-    {
-      label: t("settings.general.approvalJudgeModel.followSession"),
-      value: FOLLOW_SESSION_VALUE,
-    },
-    ...activeModels.map((option) => ({
-      label: `${option.providerName} · ${option.name}`,
-      value: encodeModelRef(option.ref),
-    })),
-  ];
-  const currentJudgeValue = settingsQuery.data?.approvalJudgeModel
-    ? encodeModelRef(settingsQuery.data.approvalJudgeModel)
-    : FOLLOW_SESSION_VALUE;
-  const judgeSelectionValid = judgeItems.some(
-    (item) => item.value === currentJudgeValue
-  );
 
   const items = langContext.langOptions.map((theme) => ({
     label: theme.nativeName,
@@ -174,32 +200,14 @@ export function GeneralSettings() {
             </SettingItemDescription>
           </SettingItemContent>
           <SettingItemActions>
-            <Select
+            <ApprovalJudgeModelSelect
               disabled={judgeMutation.isPending}
-              items={judgeItems}
-              onValueChange={(nextValue) => {
-                if (!nextValue) {
-                  return;
-                }
-                judgeMutation.mutate(decodeModelRef(nextValue));
+              models={activeModels}
+              onModelChange={(model) => {
+                judgeMutation.mutate(model);
               }}
-              value={
-                judgeSelectionValid ? currentJudgeValue : FOLLOW_SESSION_VALUE
-              }
-            >
-              <SelectTrigger className="w-56 border-none shadow-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent alignItemWithTrigger>
-                <SelectGroup>
-                  {judgeItems.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>
-                      {option.label}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
+              value={settingsQuery.data?.approvalJudgeModel ?? null}
+            />
           </SettingItemActions>
         </SettingItem>
         <SettingSeparator />

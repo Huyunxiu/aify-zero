@@ -91,6 +91,30 @@ type ProjectDialogProps = {
   project?: ProjectSummary | null;
 };
 
+export type ProjectAllowRulesFieldProps = {
+  disabled: boolean;
+  onChange: (rules: AllowRule[]) => void;
+  rules: readonly AllowRule[];
+};
+
+/**
+ * The Allow Rules field of the Project dialog.
+ */
+export function ProjectAllowRulesField({
+  disabled,
+  onChange,
+  rules,
+}: ProjectAllowRulesFieldProps) {
+  const { t } = useTranslation();
+
+  return (
+    <Field>
+      <FieldLabel>{t("allowRules.projectTitle")}</FieldLabel>
+      <AllowRulesList disabled={disabled} onChange={onChange} rules={rules} />
+    </Field>
+  );
+}
+
 /**
  * 新建或编辑项目。项目把 agent 的工作目录固定下来（见 `getProjectDirs`）：
  * 列表里第一行是主目录（agent 的工作根），其余目录只能以绝对路径访问。每行
@@ -423,14 +447,11 @@ export function ProjectDialog({
               </Field>
 
               {project ? (
-                <Field>
-                  <FieldLabel>{t("allowRules.projectTitle")}</FieldLabel>
-                  <AllowRulesList
-                    disabled={saveProjectMutation.isPending}
-                    onChange={setAllowRules}
-                    rules={allowRules}
-                  />
-                </Field>
+                <ProjectAllowRulesField
+                  disabled={saveProjectMutation.isPending}
+                  onChange={setAllowRules}
+                  rules={allowRules}
+                />
               ) : null}
             </FieldGroup>
           </form>
