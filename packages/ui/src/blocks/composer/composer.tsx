@@ -125,6 +125,13 @@ export type ComposerProps = Omit<
   /** Whether the caller can take a send at all; the Draft decides the rest. */
   canSubmit?: boolean;
   draft: ComposerDraft;
+  /**
+   * Extra classes for the bordered box.
+   *
+   * A dialog that stretches the Composer gives the box the height, so the
+   * editor fills the card and scrolls inside it.
+   */
+  inputGroupClassName?: string;
   multiple?: boolean;
   onSubmit: (question: ComposerQuestion) => Promise<void> | void;
 };
@@ -141,6 +148,7 @@ export const Composer = ({
   children,
   className,
   draft,
+  inputGroupClassName,
   multiple,
   onSubmit,
   ...props
@@ -218,7 +226,12 @@ export const Composer = ({
             type="file"
           />
         ) : null}
-        <InputGroup className="overflow-hidden has-disabled:bg-transparent has-disabled:opacity-100 dark:has-disabled:transparent">
+        <InputGroup
+          className={cn(
+            "overflow-hidden has-disabled:bg-transparent has-disabled:opacity-100 dark:has-disabled:transparent",
+            inputGroupClassName
+          )}
+        >
           {children}
         </InputGroup>
       </form>

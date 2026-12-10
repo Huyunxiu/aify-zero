@@ -403,12 +403,12 @@ export function AutomationDialog({
             ? t("automations.newAutomation")
             : t("automations.edit")
         }
-        className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl"
+        className="flex h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl md:h-[min(36rem,calc(100dvh-2rem))]"
         initialFocus={nameRef}
         showCloseButton={false}
         size="large"
       >
-        <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto md:grid-cols-[minmax(0,1fr)_21rem] md:overflow-hidden">
+        <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto md:grid-cols-[minmax(0,1fr)_21rem] md:grid-rows-[minmax(0,1fr)] md:overflow-hidden">
           <div className="flex min-h-0 flex-col gap-3 px-6 pt-5 pb-4">
             <Input
               aria-label={t("automations.form.name")}
@@ -426,13 +426,15 @@ export function AutomationDialog({
             <Composer
               attachments={false}
               canSubmit={!saveMutation.isPending}
+              className="flex min-h-0 flex-col md:flex-1"
               draft={draft}
               id="automation-form"
+              inputGroupClassName="min-h-0 md:flex-1"
               onSubmit={handleComposerSubmit}
             >
               <ComposerEditor
                 ariaLabel={t("automations.form.prompt")}
-                className="min-h-40"
+                className="min-h-40 md:min-h-0 md:max-h-none"
                 commands={NO_COMMANDS}
                 invalid={Boolean(errors.prompt)}
                 placeholder={t("automations.form.promptPlaceholder")}
