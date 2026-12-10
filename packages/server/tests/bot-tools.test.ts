@@ -711,6 +711,58 @@ describe("Bot management tools", () => {
       ).toStrictEqual([]);
     });
 
+    test("update-bot refuses a looser Approval Policy", async () => {
+      const { bot } = await client.bot.create({
+        name: "Locked Bot",
+        defaultApprovalPolicy: "edit",
+      });
+      const provider = await useProvider({
+        name: "bots-update-policy-refusal",
+        rules: [
+          { when: { stream: false }, answer: "Title" },
+          {
+            when: { stream: true, bodyContains: "## Bot management" },
+            toolCall: {
+              name: "update-bot",
+              args: { botId: bot.id, defaultApprovalPolicy: "unrestricted" },
+            },
+          },
+          {
+            // The tool's own documentation also says "looser than this
+            // session", so the follow-up turn waits on the refusal's last
+            // sentence instead.
+            when: {
+              stream: true,
+              bodyContains: "more authority than it holds",
+            },
+            answer: "Understood.",
+          },
+        ],
+      });
+      // A tool Allow Rule passes the approval ask, so the refusal under test is
+      // the privilege ceiling and not the `edit` prompt.
+      await server.runtime.store.saveSession({
+        id: "s-bots-update-policy-refusal",
+        title: "refusal",
+        approvalPolicy: "edit",
+        allowRules: [{ kind: "tool", toolName: "update-bot" }],
+        metadata: {},
+      });
+      await startSession({
+        sessionId: "s-bots-update-policy-refusal",
+        approvalPolicy: "edit",
+        prompt: "Loosen the Bot.",
+      });
+
+      const body = await waitForBody(provider, "more authority than it holds");
+      const { bot: readBack } = await client.bot.get({ botId: bot.id });
+
+      expect(textOfRole(body, "tool")).toContain(
+        "looser than this session's policy"
+      );
+      expect(readBack.defaultApprovalPolicy).toBe("edit");
+    });
+
     test("update-bot cannot turn Bot management on", async () => {
       const { bot } = await client.bot.create({ name: "No Authority" });
       const provider = await useProvider({

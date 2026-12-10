@@ -346,22 +346,23 @@ describe(createApprovalJudge, () => {
 
   test("fails closed to ask when the call exceeds its time budget", async () => {
     const deps = makeJudgeDeps();
+    // The test reads the signal the judge hands the gateway. Without one, the
+    // gateway rejects at once and the judge answers `ask` just the same, so the
+    // signal is what tells a wired deadline from no deadline.
+    let received: AbortSignal | undefined;
     const judge = createApprovalJudge({
       gateway: {
         languageModel: () => {
           throw new Error("not used");
         },
         generateText: async (_ref, request) => {
-          const signal = request.abortSignal;
-          if (!signal) {
-            throw new Error("the judge must pass an abort signal");
-          }
+          received = request.abortSignal;
           await new Promise((_resolve, reject) => {
-            if (signal.aborted) {
-              reject(new Error("aborted"));
+            if (!received) {
+              reject(new Error("the judge passed no abort signal"));
               return;
             }
-            signal.addEventListener(
+            received.addEventListener(
               "abort",
               () => reject(new Error("aborted")),
               {
@@ -381,6 +382,8 @@ describe(createApprovalJudge, () => {
 
     const result = await judge(makeJudgeReq("slow", "t1", "rm -rf /"));
 
+    expect(received).toBeInstanceOf(AbortSignal);
+    expect(received?.aborted).toBeTruthy();
     expect(result).toMatchObject({
       decision: "ask",
       descriptor: { judgeEscalation: "error" },
