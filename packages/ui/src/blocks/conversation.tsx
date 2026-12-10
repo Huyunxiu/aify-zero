@@ -33,6 +33,7 @@ import { useTranslation } from "react-i18next";
 
 import type { ToolApprovalAnswer } from "../blocks/chain-of-turn";
 import { toastManager } from "../components/toast";
+import type { SubagentApprovalRequest } from "../lib/session-client";
 import { useAgentSession } from "../hooks/use-agent-session";
 import type { SubmitMode } from "../hooks/use-agent-session";
 import { useReadMark } from "../hooks/use-read-mark";
@@ -345,14 +346,26 @@ export function Conversation({
   );
 
   const subagentOpener = useSubagentOpener();
+  /*
+   * This identity must not change on every render. `useBackgroundActivityControls`
+   * memoizes its controls against the ports it receives, the value memoizes
+   * against those controls, and an effect reports the value up on every change.
+   * A fresh function here makes the report fire on each render, the caller sets
+   * state, and the tree re-renders without end.
+   */
+  const handleRespondSubagentApproval = React.useCallback(
+    async (input: SubagentApprovalRequest): Promise<boolean> => {
+      const outcome = await respondSubagentApproval(input);
+      invalidateRuleTargets(input.allowRuleScope);
+
+      return outcome;
+    },
+    [invalidateRuleTargets, respondSubagentApproval]
+  );
   const activityControls = useBackgroundActivityControls({
     cancelTimer,
     killJob,
-    respondSubagentApproval: async (input) => {
-      const outcome = await respondSubagentApproval(input);
-      invalidateRuleTargets(input.allowRuleScope);
-      return outcome;
-    },
+    respondSubagentApproval: handleRespondSubagentApproval,
     stopSubagent,
   });
   const activitySnapshot = React.useMemo(
