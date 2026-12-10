@@ -114,12 +114,12 @@ test("Automation: the sidebar opens the page → a manual run creates the folder
       "Interval"
     );
     await expect(page.locator("#automation-output")).toContainText(
-      "Merged: one continuing session"
+      "Merged output"
     );
     await expect(page.getByText(/Time zone/u).first()).not.toContainText(
       "null"
     );
-    await page.getByRole("button", { name: "Create automation" }).click();
+    await page.getByRole("button", { name: "Create", exact: true }).click();
 
     // 4. The Automation is in the overview, and it has no folder yet: an
     //    Automation with no run has nothing to open.
