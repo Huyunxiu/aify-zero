@@ -254,7 +254,7 @@ export const AgentActivityApproval = ({
             "pb-0": description,
           })}
         >
-          {title || "Do you want proceed?"}
+          {title || "Do you want to proceed?"}
         </div>
         {description && (
           <div className="mt-1.5 text-sm leading-relaxed text-muted-foreground p-3 pt-0">

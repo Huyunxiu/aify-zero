@@ -66,7 +66,10 @@ export function AllowRulesList({
                   {label}
                 </code>
                 {detail ? (
-                  <span className="min-w-0 truncate text-muted-foreground">
+                  <span
+                    className="min-w-0 truncate text-muted-foreground"
+                    title={detail}
+                  >
                     {detail}
                   </span>
                 ) : null}

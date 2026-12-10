@@ -52,7 +52,7 @@ describe(ApprovalActions, () => {
 
     expect(html).toContain(">Approve once<");
     expect(html).toContain("Always allow this exact command in this session");
-    expect(html).toContain("Always allow this exact command in this project");
+    expect(html).toContain("Always allow this exact command in this Project");
     expect(html).not.toContain("in this Bot");
     expect(html).toContain(">Deny<");
   });
@@ -105,7 +105,7 @@ describe(ApprovalActions, () => {
 
     expect(html).toContain("Always allow this exact command in this session");
     expect(html).toContain("Always allow this exact command in this Bot");
-    expect(html).not.toContain("in this project");
+    expect(html).not.toContain("in this Project");
   });
 
   test("never offers an all-shell trust", () => {

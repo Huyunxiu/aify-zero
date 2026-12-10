@@ -161,7 +161,7 @@ describe("the Subagent approval bar", () => {
       "Always allow &#x27;guard · destroy&#x27; in this session"
     );
     expect(markup).toContain(
-      "Always allow &#x27;guard · destroy&#x27; in this project"
+      "Always allow &#x27;guard · destroy&#x27; in this Project"
     );
     expect(markup.match(/<button[^>]*disabled/g) ?? []).toHaveLength(4);
   });
