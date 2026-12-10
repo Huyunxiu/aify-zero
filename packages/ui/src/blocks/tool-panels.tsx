@@ -1,3 +1,4 @@
+import { readApprovalRequestDescriptor } from "@workspace/agent-client";
 import type { AgentToolPart, AgentToolSet } from "@workspace/agent-client";
 import { WrapTextIcon } from "lucide-react";
 import * as React from "react";
@@ -16,6 +17,7 @@ import {
 import { useHighlightedCode } from "../hooks/use-highlighted-code";
 import { toolOutputText } from "../lib/tool-output-text";
 import { cn } from "../lib/utils";
+import { ApprovalActions } from "./approval-actions";
 import { getPartError } from "./tool-step";
 
 /**
@@ -333,24 +335,19 @@ const InlineToolApproval = ({
     return null;
   }
 
+  const descriptor = readApprovalRequestDescriptor(approval.descriptor);
+
   return (
     <div className="flex items-center gap-2 border-t border-border/70 bg-muted/50 px-2.5 py-2">
-      <Button
-        variant={approval.approved === true ? "success" : "default"}
-        onClick={() => onRespond?.(approval.id, true)}
-        size="sm"
-      >
-        {approval.approved ? "Approved" : "Approve"}
-      </Button>
-      {approval.approved === undefined && (
-        <Button
-          onClick={() => onRespond?.(approval.id, false)}
-          size="sm"
-          variant="outline"
-        >
-          Deny
-        </Button>
-      )}
+      <ApprovalActions
+        approved={approval.approved}
+        compact
+        descriptor={descriptor}
+        onRespond={(approved, answer) =>
+          onRespond?.(approval.id, approved, answer)
+        }
+        requestReason={approval.requestReason}
+      />
     </div>
   );
 };

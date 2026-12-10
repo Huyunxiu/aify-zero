@@ -19,6 +19,7 @@ import { toastManager } from "../../components/toast";
 import { useAgentSession } from "../../hooks/use-agent-session";
 import { orpcReadOnlySessionTransport } from "../../lib/session-orpc-transport";
 import { useOptionalBackgroundActivity } from "../background-activity/context";
+import type { ToolApprovalAnswer } from "../chain-of-turn";
 import { Transcript } from "../transcript/transcript";
 import type { TranscriptEmpty } from "../transcript/transcript";
 
@@ -102,7 +103,7 @@ export function SubagentView({
   }, [openApprovals, reloadTranscript]);
 
   const handleRespondToolApproval = React.useCallback(
-    (approvalId: string, approved: boolean) => {
+    (approvalId: string, approved: boolean, answer?: ToolApprovalAnswer) => {
       if (controls === undefined) {
         return;
       }
@@ -116,10 +117,20 @@ export function SubagentView({
           approvalId,
           approved,
           subagentSessionId: sessionId,
+          ...(answer?.reason === undefined ? {} : { reason: answer.reason }),
+          ...(answer?.allowRuleScope === undefined
+            ? {}
+            : { allowRuleScope: answer.allowRuleScope }),
         })
         .then((accepted) => {
           if (accepted) {
-            applyToolApprovalAnswer({ approvalId, approved });
+            applyToolApprovalAnswer({
+              approvalId,
+              approved,
+              ...(answer?.reason === undefined
+                ? {}
+                : { reason: answer.reason }),
+            });
           }
         });
     },

@@ -6,6 +6,7 @@ import {
   createMcpToolApprovalPattern,
   mcpApprovalClass,
   McpExtension,
+  mcpServerNameForTool,
   MemoryExtension,
   SkillExtension,
   strictestApprovalPolicy,
@@ -19,7 +20,15 @@ import type {
   SubagentHostRequest,
   SubagentHostResolution,
 } from "@workspace/agent";
-import type { BotSandboxConfig } from "@workspace/agent-client";
+import {
+  dedupeAllowRules,
+  persistentAllowRuleScope,
+} from "@workspace/agent-client";
+import type {
+  AllowRule,
+  ApprovalJudgeEventPayload,
+  BotSandboxConfig,
+} from "@workspace/agent-client";
 
 import type { DataPaths } from "../config";
 import { resolveEffectiveMcpServers } from "../mcp/effective";
@@ -113,6 +122,17 @@ export interface SubagentHostResolverDeps {
   /** The recall index, so the Bot Memory tools can search earlier sessions. */
   readonly transcripts: SQLiteStore["transcripts"];
   readonly env: NodeJS.ProcessEnv;
+  /** Load parent session and persistent Allow Rules for a Subagent run. */
+  readonly loadAllowRules?: (input: {
+    sessionId?: string;
+    botId: string;
+    projectId?: string;
+  }) => Promise<AllowRule[]>;
+  /** Record one Approval Judge audit event on the child session event log. */
+  readonly onJudgeEvent?: (
+    sessionId: string,
+    event: ApprovalJudgeEventPayload
+  ) => Promise<void> | void;
 }
 
 /**
@@ -158,6 +178,31 @@ export function createSubagentHostResolver(deps: SubagentHostResolverDeps) {
       ref: configured.ref,
       ...(effort === undefined ? {} : { effort }),
     };
+    const configuredJudge = settings.approvalJudgeModel
+      ? await deps.settings.findConfiguredModel(settings.approvalJudgeModel)
+      : undefined;
+    const approvalJudgeModel = configuredJudge?.ref ?? model.ref;
+    const hasProject = dirs.hasProject && projectId !== undefined;
+    const owningBotId = request.parentBotId ?? target.id;
+    const owningBotRules = dedupeAllowRules((parentBot ?? target).allowRules);
+    const loadedAllowRules = deps.loadAllowRules
+      ? await deps.loadAllowRules({
+          ...(request.parentSessionId === undefined
+            ? {}
+            : { sessionId: request.parentSessionId }),
+          botId: owningBotId,
+          ...(hasProject ? { projectId } : {}),
+        })
+      : hasProject
+        ? []
+        : owningBotRules;
+    // A Bot-scoped rule is offered when the parent session has no Project, even
+    // if the child runs in the target Bot's default Project. The loader answers
+    // with that Project's rules there, so the Bot rules go in beside them.
+    const allowRules = dedupeAllowRules([
+      ...loadedAllowRules,
+      ...(request.projectId === undefined && hasProject ? owningBotRules : []),
+    ]);
 
     const sandboxConfig = clampSandbox(
       parentBot?.sandbox ?? { adapter: "inherit", isolateHome: false },
@@ -222,6 +267,19 @@ export function createSubagentHostResolver(deps: SubagentHostResolverDeps) {
         deps.mcpManager,
         effectiveMcpServerIds
       ),
+      allowRules,
+      // The card is answered in the parent session, so its persistent scope
+      // follows the parent's Project, not a Project the delegated Bot defaults to.
+      persistentRuleScope: persistentAllowRuleScope(request.projectId),
+      approvalJudgeModel,
+      resolveMcpServerName: (toolName) =>
+        mcpServerNameForTool(deps.mcpManager, toolName, effectiveMcpServerIds),
+      ...(deps.onJudgeEvent
+        ? {
+            onJudgeEvent: (event: ApprovalJudgeEventPayload) =>
+              deps.onJudgeEvent?.(request.childSessionId, event),
+          }
+        : {}),
       ...(target.instructions?.trim()
         ? { botInstructions: target.instructions }
         : {}),

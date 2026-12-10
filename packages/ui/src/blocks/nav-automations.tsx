@@ -16,7 +16,7 @@ import {
   SidebarMenuItem,
   SidebarMenuSubButton,
 } from "@workspace/ui/components/sidebar";
-import { CalendarClockIcon } from "lucide-react";
+import { AlertTriangleIcon, CalendarClockIcon } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -26,6 +26,7 @@ import {
 } from "../lib/automation-queries";
 import { client } from "../lib/orpc";
 import { automationName } from "./automations/automation-format";
+import { SessionStatus } from "./session-status";
 import { SidebarRowMenu } from "./sidebar-row-menu";
 
 /** One Automation folder: the runs it owns, newest first. */
@@ -51,6 +52,10 @@ function AutomationSessions({ automationId }: { automationId: string }) {
             }}
             render={<button type="button" />}
           >
+            <SessionStatus
+              className="size-3.5 shrink-0"
+              status={session.status}
+            />
             <span className="truncate">
               {session.title || t("sessions.untitled")}
             </span>
@@ -87,9 +92,24 @@ function AutomationFolderItem({ folder }: { folder: AutomationFolder }) {
         >
           <CalendarClockIcon className="size-4" />
           <span className="truncate">{name}</span>
-          <span className="ml-auto shrink-0 text-sidebar-foreground/60 text-xs tabular-nums">
-            {folder.sessionCount}
-          </span>
+          {folder.waitReview > 0 ? (
+            <span
+              aria-label={t("automations.waitReviewCount", {
+                count: folder.waitReview,
+              })}
+              className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-full bg-warning/15 px-1.5 py-0.5 text-warning text-xs tabular-nums"
+              title={t("automations.badgeWaitReview", {
+                count: folder.waitReview,
+              })}
+            >
+              <AlertTriangleIcon aria-hidden className="size-3 shrink-0" />
+              <span>{folder.waitReview}</span>
+            </span>
+          ) : (
+            <span className="ml-auto shrink-0 text-sidebar-foreground/60 text-xs tabular-nums">
+              {folder.sessionCount}
+            </span>
+          )}
         </CollapsibleTrigger>
         <SidebarRowMenu
           label={t("automations.actions")}

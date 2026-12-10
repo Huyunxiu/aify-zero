@@ -59,6 +59,17 @@ vp exec tsx docs/verify-aify-zero/scripts/scene.ts link
 API 启动时打印的 `[auth] sign in:` 是同一个形状，但现场在播种时会把它花掉。那行只用来
 看服务端打印的格式；入口是 `login`。独立启动的服务器打印同样的行，没有人先花掉它。
 
+git worktree 里没有 `.e2e/` 目录，而 Chromium 需要浏览器缓存与解包出来的库。可以从主检出运行驱动器，
+或把两个变量指向它：
+
+```bash
+PLAYWRIGHT_BROWSERS_PATH=<主检出>/.e2e/browsers \
+LD_LIBRARY_PATH=<主检出>/.e2e/sysroot/usr/lib/x86_64-linux-gnu \
+npx tsx <driver>.mts
+```
+
+现场本身仍在 worktree 里跑，所以它的运行目录与证据留在这个分支旁边。
+
 现场给它启动的进程设好 `AIFY_DATA_DIR` 和 `HOME`，所以它读写不到真正的 `~/.aify-zero` 数据。
 在 shell 里导出这个变量改变不了这一点：现场会覆盖它，一趟验收要用的值在 `current.json` 里。
 

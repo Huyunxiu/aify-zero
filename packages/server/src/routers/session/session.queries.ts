@@ -1,6 +1,6 @@
 import { type } from "@orpc/server";
 import { loadContextFiles } from "@workspace/agent";
-import { DEFAULT_BOT_ID } from "@workspace/agent-client";
+import { allowRuleSchema, DEFAULT_BOT_ID } from "@workspace/agent-client";
 import { SkillManager, SKILL_DIRS } from "@workspace/agent/skill";
 import z from "zod";
 
@@ -221,6 +221,20 @@ export function createSessionQueryProcedures(runtime: ServerRuntime) {
         )
     );
 
+  const setAllowRules = publicProcedure
+    .route({ method: "PUT", path: "/sessions/{sessionId}/allow-rules" })
+    .input(
+      z.object({
+        sessionId: z.string(),
+        allowRules: z.array(allowRuleSchema),
+      })
+    )
+    .errors({ SESSION_NOT_FOUND: ErrorMap.SESSION_NOT_FOUND })
+    .handler(
+      async ({ input }) =>
+        await sessionHost.setAllowRules(input.sessionId, input.allowRules)
+    );
+
   return {
     markSessionRead,
     listSessions,
@@ -232,5 +246,6 @@ export function createSessionQueryProcedures(runtime: ServerRuntime) {
     listSessionResources,
     getContextBreakdown,
     setApprovalPolicy,
+    setAllowRules,
   };
 }

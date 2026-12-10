@@ -55,3 +55,8 @@ export type {
 } from "./isolated/adapter";
 export { createFakeSandbox, createFakeSandboxAdapter } from "./testing/fake";
 export type { FakeSandbox, FakeSandboxOptions } from "./testing/fake";
+export {
+  isInsideRoots,
+  resolveDeepestExistingPath,
+  resolveTargetPath,
+} from "./roots";

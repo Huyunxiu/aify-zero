@@ -25,9 +25,14 @@ const TITLE = "Nightly build check";
 /** The notice label of an Automation run (`automationNotice.marker`). */
 const NOTICE_MARKER = "Automation fired";
 
-/** A run row: the firing time, then the summary the title pass wrote. */
+/**
+ * A run row: the firing time, then the summary the title pass wrote.
+ *
+ * The row starts with its status mark, and that mark names the status for a
+ * screen reader, so it is part of the button's name.
+ */
 const SESSION_TITLE = new RegExp(
-  `^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} · ${TITLE}$`,
+  `\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} · ${TITLE}$`,
   "u"
 );
 

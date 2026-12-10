@@ -1,12 +1,20 @@
-import { DEFAULT_BOT_ID } from "@workspace/agent-client";
-import type { ApprovalPolicy, InboxPayload } from "@workspace/agent-client";
+import {
+  appendAllowRule,
+  dedupeAllowRules,
+  DEFAULT_BOT_ID,
+  parseAllowRules,
+} from "@workspace/agent-client";
+import type {
+  AllowRule,
+  ApprovalPolicy,
+  InboxPayload,
+} from "@workspace/agent-client";
 import type {
   AgentStore,
   SessionEndStatus,
   SessionStatus,
   StreamActivityOption,
 } from "@workspace/agent/store";
-import type { Database, SessionInsertModel, SessionModel } from "@workspace/db";
 import {
   automation_table,
   inbox_item_table,
@@ -14,6 +22,7 @@ import {
   session_table,
   timer_table,
 } from "@workspace/db";
+import type { Database, SessionInsertModel, SessionModel } from "@workspace/db";
 import {
   and,
   asc,
@@ -30,6 +39,17 @@ import {
 
 import { parseSessionCursor } from "./session-cursor";
 import type { Selector } from "./types";
+
+export type StoredSessionModel = Omit<SessionModel, "allowRules"> & {
+  allowRules: AllowRule[];
+};
+
+function normalizeSessionRow(row: SessionModel): StoredSessionModel {
+  return {
+    ...row,
+    allowRules: parseAllowRules(row.allowRules),
+  };
+}
 
 /** The default page size of the session list. The route and the store use one number. */
 export const DEFAULT_SESSION_PAGE_SIZE = 20;
@@ -104,7 +124,7 @@ export class SessionStore implements Pick<
     kind: SessionModel["kind"];
     projectId?: string;
     botId?: string;
-  }): Promise<SessionModel[]> {
+  }): Promise<StoredSessionModel[]> {
     const isDesc = direction === "desc";
     const keyset =
       cursor === undefined ? undefined : parseSessionCursor(cursor);
@@ -145,7 +165,7 @@ export class SessionStore implements Pick<
       )
       .limit(limit ?? DEFAULT_SESSION_PAGE_SIZE);
 
-    return sessions;
+    return sessions.map(normalizeSessionRow);
   }
   async findSessionByParentToolCall({
     parentSessionId,
@@ -153,7 +173,7 @@ export class SessionStore implements Pick<
   }: {
     parentSessionId: string;
     toolCallId: string;
-  }): Promise<SessionModel | null> {
+  }): Promise<StoredSessionModel | null> {
     const [session] = await this.#db
       .select()
       .from(session_table)
@@ -165,7 +185,7 @@ export class SessionStore implements Pick<
       )
       .limit(1);
 
-    return session ?? null;
+    return session ? normalizeSessionRow(session) : null;
   }
   async findSessionBySubagentName({
     parentSessionId,
@@ -173,7 +193,7 @@ export class SessionStore implements Pick<
   }: {
     parentSessionId: string;
     name: string;
-  }): Promise<SessionModel | null> {
+  }): Promise<StoredSessionModel | null> {
     const [session] = await this.#db
       .select()
       .from(session_table)
@@ -185,15 +205,17 @@ export class SessionStore implements Pick<
       )
       .limit(1);
 
-    return session ?? null;
+    return session ? normalizeSessionRow(session) : null;
   }
-  async listChildSessions(parentSessionId: string): Promise<SessionModel[]> {
+  async listChildSessions(
+    parentSessionId: string
+  ): Promise<StoredSessionModel[]> {
     const sessions = await this.#db
       .select()
       .from(session_table)
       .where(eq(session_table.parentSessionId, parentSessionId));
 
-    return sessions;
+    return sessions.map(normalizeSessionRow);
   }
   /**
    * The Side Sessions of one host session, newest activity first.
@@ -201,8 +223,8 @@ export class SessionStore implements Pick<
    * The order is the one the switcher draws, so the index on the three columns
    * answers it: a side session sorts by the same last-activity value as a main one.
    */
-  async listSideSessions(hostSessionId: string): Promise<SessionModel[]> {
-    return await this.#db
+  async listSideSessions(hostSessionId: string): Promise<StoredSessionModel[]> {
+    const rows = await this.#db
       .select()
       .from(session_table)
       .where(
@@ -213,6 +235,7 @@ export class SessionStore implements Pick<
         )
       )
       .orderBy(desc(session_table.updatedAt), desc(session_table.id));
+    return rows.map(normalizeSessionRow);
   }
   /**
    * Promote a Side Session to a top-level session.
@@ -236,11 +259,12 @@ export class SessionStore implements Pick<
     return result.rowsAffected;
   }
   /** For startup recovery: every session that still holds a stream marker, subagents too. */
-  async listInterruptedSessions(): Promise<SessionModel[]> {
-    return await this.#db
+  async listInterruptedSessions(): Promise<StoredSessionModel[]> {
+    const rows = await this.#db
       .select()
       .from(session_table)
       .where(isNotNull(session_table.activeStreamId));
+    return rows.map(normalizeSessionRow);
   }
   /**
    * Startup recovery: the sessions that may still hold an answer nobody has run.
@@ -250,8 +274,8 @@ export class SessionStore implements Pick<
    * answer. Whether the head turn really holds one is a fact of the turn, so this
    * layer only takes the candidates.
    */
-  async listSessionsHoldingAnAnswer(): Promise<SessionModel[]> {
-    return await this.#db
+  async listSessionsHoldingAnAnswer(): Promise<StoredSessionModel[]> {
+    const rows = await this.#db
       .select()
       .from(session_table)
       .where(
@@ -261,6 +285,7 @@ export class SessionStore implements Pick<
           isNull(session_table.deletedAt)
         )
       );
+    return rows.map(normalizeSessionRow);
   }
   async saveSession(session: SessionInsertModel): Promise<boolean> {
     const result = await this.#db.insert(session_table).values({
@@ -270,13 +295,14 @@ export class SessionStore implements Pick<
     return result.rowsAffected > 0;
   }
   /** Return all non-deleted sessions (main and subagent) belonging to a Bot. */
-  async listSessionsByBotId(botId: string): Promise<SessionModel[]> {
-    return await this.#db
+  async listSessionsByBotId(botId: string): Promise<StoredSessionModel[]> {
+    const rows = await this.#db
       .select()
       .from(session_table)
       .where(
         and(eq(session_table.botId, botId), isNull(session_table.deletedAt))
       );
+    return rows.map(normalizeSessionRow);
   }
   /**
    * Return every non-deleted session that names a Bot as owner or as delegated target.
@@ -287,8 +313,8 @@ export class SessionStore implements Pick<
    */
   async listSessionsByBotOrDelegateBotId(
     botId: string
-  ): Promise<SessionModel[]> {
-    return await this.#db
+  ): Promise<StoredSessionModel[]> {
+    const rows = await this.#db
       .select()
       .from(session_table)
       .where(
@@ -300,6 +326,7 @@ export class SessionStore implements Pick<
           isNull(session_table.deletedAt)
         )
       );
+    return rows.map(normalizeSessionRow);
   }
 
   /**
@@ -338,7 +365,7 @@ export class SessionStore implements Pick<
     botId: string;
     after: number | null;
     cutoff: number;
-  }): Promise<SessionModel[]> {
+  }): Promise<StoredSessionModel[]> {
     const conditions = [
       eq(session_table.botId, input.botId),
       eq(session_table.kind, "main"),
@@ -349,13 +376,14 @@ export class SessionStore implements Pick<
       conditions.push(gt(session_table.updatedAt, new Date(input.after)));
     }
 
-    return await this.#db
+    const rows = await this.#db
       .select()
       .from(session_table)
       .where(and(...conditions))
       .orderBy(asc(session_table.updatedAt));
+    return rows.map(normalizeSessionRow);
   }
-  async getSessionById(sessionId: string): Promise<SessionModel | null> {
+  async getSessionById(sessionId: string): Promise<StoredSessionModel | null> {
     const [session] = await this.#db
       .select()
       .from(session_table)
@@ -367,16 +395,16 @@ export class SessionStore implements Pick<
       return null;
     }
 
-    return session;
+    return normalizeSessionRow(session);
   }
-  async findSessionRow(sessionId: string): Promise<SessionModel | null> {
+  async findSessionRow(sessionId: string): Promise<StoredSessionModel | null> {
     const [session] = await this.#db
       .select()
       .from(session_table)
       .where(eq(session_table.id, sessionId))
       .limit(1);
 
-    return session ?? null;
+    return session ? normalizeSessionRow(session) : null;
   }
   async setLastPayload(
     sessionId: string,
@@ -466,6 +494,31 @@ export class SessionStore implements Pick<
         and(eq(session_table.id, sessionId), isNull(session_table.deletedAt))
       );
     return result.rowsAffected;
+  }
+  async setSessionAllowRules(
+    sessionId: string,
+    rules: readonly AllowRule[]
+  ): Promise<number> {
+    const result = await this.#db
+      .update(session_table)
+      .set({ allowRules: dedupeAllowRules(rules) })
+      .where(
+        and(eq(session_table.id, sessionId), isNull(session_table.deletedAt))
+      );
+    return result.rowsAffected;
+  }
+  async addSessionAllowRule(
+    sessionId: string,
+    rule: AllowRule
+  ): Promise<number> {
+    const existing = await this.getSessionById(sessionId);
+    if (!existing) {
+      return 0;
+    }
+    return await this.setSessionAllowRules(
+      sessionId,
+      appendAllowRule(existing.allowRules, rule)
+    );
   }
   async setActiveStream(
     sessionId: string,

@@ -1,4 +1,9 @@
-import { DEFAULT_BOT_ID } from "@workspace/agent-client";
+import {
+  appendAllowRule,
+  DEFAULT_BOT_ID,
+  parseAllowRules,
+} from "@workspace/agent-client";
+import type { AllowRule } from "@workspace/agent-client";
 import { bot_table } from "@workspace/db";
 import type { BotInsertModel, BotModel, Database } from "@workspace/db";
 import { and, asc, eq, isNull } from "drizzle-orm";
@@ -84,6 +89,21 @@ export function createBotRepository(db: Database) {
     return claimed.length > 0;
   };
 
+  const addAllowRule = async (
+    id: string,
+    rule: AllowRule
+  ): Promise<BotModel | null> => {
+    const existing = await findById(id);
+    if (!existing) {
+      return null;
+    }
+    const nextRules = appendAllowRule(
+      parseAllowRules(existing.allowRules),
+      rule
+    );
+    return await updateRow(id, { allowRules: nextRules });
+  };
+
   return {
     findById,
     findRowById,
@@ -91,6 +111,7 @@ export function createBotRepository(db: Database) {
     insert,
     updateRow,
     softDeleteRow,
+    addAllowRule,
   };
 }
 

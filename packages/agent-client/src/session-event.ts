@@ -18,8 +18,10 @@
  */
 
 import type { ModelEffort } from "@workspace/shared/constants";
+import type { ModelRef } from "@workspace/shared/model";
 import type { ToolSet } from "ai";
 
+import type { AllowRuleScope } from "./allow-rule";
 import type { ApprovalPolicy } from "./approval-policy";
 import {
   isAgentStaticToolPart,
@@ -110,6 +112,7 @@ export type RunOutcome = "done" | "failed" | "canceled" | "superseded";
 export type ApprovalDecision = {
   callId: string;
   decision: "approved" | "denied";
+  allowRuleScope?: AllowRuleScope;
 };
 
 /**
@@ -162,6 +165,21 @@ export type RecoveryPayload = {
   settledTurnIds: string[];
 };
 
+/** Audit record written when the Approval Judge evaluates a call under `auto`. */
+export type ApprovalJudgeEventPayload = {
+  callId: string;
+  toolName: string;
+  decision: "allow" | "deny" | "ask";
+  reason?: string;
+  escalation?: "circuit-breaker" | "error";
+  model?: ModelRef;
+  usage?: {
+    inputTokens?: number;
+    outputTokens?: number;
+    totalTokens?: number;
+  };
+};
+
 /** The payload each known type carries. */
 export type SessionEventPayloads<TOOLS extends ToolSet = ToolSet> = {
   "turn.begin": TurnBeginPayload;
@@ -171,6 +189,7 @@ export type SessionEventPayloads<TOOLS extends ToolSet = ToolSet> = {
   "run.end": RunEndPayload;
   recovery: RecoveryPayload;
   action: ActionPayload;
+  "approval.judge": ApprovalJudgeEventPayload;
 };
 
 /** A known event type. */

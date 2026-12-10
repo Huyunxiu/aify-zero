@@ -4,11 +4,12 @@ import type { ApprovalClass } from "./approval-classes";
 import type { ToolCallHookEvent, ToolStartDecision } from "./hooks-manager";
 
 /**
- * Policy × class to an answer.
+ * Policy × class to a static answer.
  *
- * A missing cell means "no opinion": the host rules answer, and the call runs. No row asks
- * before a change any more: the tier that did is gone, so the only question a policy
- * raises is the questionnaire's, and that one is not in the table.
+ * The table states each tier's posture for the prompt and the tests. At run time
+ * only `readonly`'s refusals are read: `edit` asks, `auto` sends the call to the
+ * Approval Judge, and `unrestricted` allows. A missing cell means the tier has
+ * no static answer for that class; it is not a decision the runtime reads.
  *
  * `interact` has no cell here, on purpose. See `policyAnswer`.
  */
@@ -37,9 +38,12 @@ const ANSWERS: Readonly<
     Readonly<Partial<Record<ApprovalClass, ToolStartDecision>>>
   >
 > = {
-  edit: {
-    mutate: { decision: "allow" },
-  },
+  // `edit` has no static allow: the fast path passes workspace edits, and every
+  // other call asks. Its posture is the absence of a cell, not an allow.
+  edit: {},
+  // `auto` has no static cell: the fast path and Allow Rules run elsewhere, and
+  // everything left goes to the Approval Judge.
+  auto: {},
   readonly: {
     mutate: { decision: "deny", reason: POLICY_REFUSAL.mutate },
     exec: { decision: "deny", reason: POLICY_REFUSAL.exec },
@@ -71,34 +75,6 @@ export function policyAnswer(
   return ANSWERS[policy][toolClass];
 }
 
-/**
- * Folds the host's answer and the policy's answer into the service answer.
- *
- * A refusal from either side is the answer, and it keeps its reason. Next comes
- * the host's allow: it looked at this call, not at a class, so it closes a
- * policy that would otherwise ask. Everything else follows the policy, because
- * the user picked it for the session — that includes a host's `ask`, which a
- * policy that allows the class also allows.
- */
-export function resolveServiceDecision(
-  host?: ToolStartDecision,
-  policy?: ToolStartDecision
-): ToolStartDecision | undefined {
-  if (host?.decision === "deny") {
-    return host;
-  }
-
-  if (policy?.decision === "deny") {
-    return policy;
-  }
-
-  if (host?.decision === "allow") {
-    return host;
-  }
-
-  return policy ?? host;
-}
-
 /** Class resolution: the built-in table, or MCP annotations. The composition root injects it; this package does not know the manager. */
 export type ApprovalClassResolver = (
   request: ToolCallHookEvent
@@ -113,7 +89,8 @@ export type ApprovalClassResolver = (
 const APPROVAL_STRICTNESS: Readonly<Record<ApprovalPolicy, number>> = {
   readonly: 0,
   edit: 1,
-  unrestricted: 2,
+  auto: 2,
+  unrestricted: 3,
 };
 
 /**

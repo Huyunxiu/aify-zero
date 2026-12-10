@@ -1,3 +1,4 @@
+export * from "./allow-rule";
 export * from "./approval-policy";
 export * from "./asset";
 export * from "./attachment";

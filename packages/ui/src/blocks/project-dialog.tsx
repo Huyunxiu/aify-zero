@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import type { AllowRule } from "@workspace/agent-client";
 import { getErrorMessage } from "@workspace/shared/errors";
 import { Badge } from "@workspace/ui/components/badge";
 import { Button } from "@workspace/ui/components/button";
@@ -37,6 +38,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { client } from "../lib/orpc";
+import { AllowRulesList } from "./allow-rules-list";
 import { FolderIcon } from "./folder-icon";
 
 type DirRow = {
@@ -79,6 +81,7 @@ export type ProjectSummary = {
   name: string;
   primaryDir: string;
   additionalDirs: string[];
+  allowRules?: AllowRule[];
 };
 
 type ProjectDialogProps = {
@@ -87,6 +90,30 @@ type ProjectDialogProps = {
   /** 传了就是编辑已有项目，否则是新建。 */
   project?: ProjectSummary | null;
 };
+
+export type ProjectAllowRulesFieldProps = {
+  disabled: boolean;
+  onChange: (rules: AllowRule[]) => void;
+  rules: readonly AllowRule[];
+};
+
+/**
+ * The Allow Rules field of the Project dialog.
+ */
+export function ProjectAllowRulesField({
+  disabled,
+  onChange,
+  rules,
+}: ProjectAllowRulesFieldProps) {
+  const { t } = useTranslation();
+
+  return (
+    <Field>
+      <FieldLabel>{t("allowRules.projectTitle")}</FieldLabel>
+      <AllowRulesList disabled={disabled} onChange={onChange} rules={rules} />
+    </Field>
+  );
+}
 
 /**
  * 新建或编辑项目。项目把 agent 的工作目录固定下来（见 `getProjectDirs`）：
@@ -115,12 +142,16 @@ export function ProjectDialog({
       : [{ id: nanoid(), value: "" }]
   );
   const [errors, setErrors] = useState<FieldErrors>(EMPTY_ERRORS);
+  const [allowRules, setAllowRules] = useState<AllowRule[]>(
+    () => project?.allowRules ?? []
+  );
 
   const saveProjectMutation = useMutation({
     mutationFn: async (input: {
       name: string;
       primaryDir: string;
       additionalDirs: string[];
+      allowRules?: AllowRule[];
     }) =>
       project
         ? await client.project.update({ projectId: project.id, ...input })
@@ -275,6 +306,7 @@ export function ProjectDialog({
       name: resolvedName,
       primaryDir: trimmedDir,
       additionalDirs,
+      ...(project ? { allowRules } : {}),
     });
   }
 
@@ -413,6 +445,14 @@ export function ProjectDialog({
                   {t("projects.dialog.addDirectory")}
                 </Button>
               </Field>
+
+              {project ? (
+                <ProjectAllowRulesField
+                  disabled={saveProjectMutation.isPending}
+                  onChange={setAllowRules}
+                  rules={allowRules}
+                />
+              ) : null}
             </FieldGroup>
           </form>
         </div>

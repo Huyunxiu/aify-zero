@@ -1,5 +1,6 @@
 import { BOT_SANDBOX_ADAPTERS, BOT_TOOL_GROUPS } from "@workspace/agent-client";
 import type {
+  AllowRule,
   BotSandboxAdapterChoice,
   BotToolGroup,
 } from "@workspace/agent-client";
@@ -17,6 +18,7 @@ import { PlusIcon, Trash2Icon } from "lucide-react";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { AllowRulesList } from "../allow-rules-list";
 import { ApprovalPolicySelect } from "../approval-policy-select";
 import {
   SettingGroup,
@@ -34,6 +36,45 @@ function isSandboxAdapterChoice(
   value: string
 ): value is BotSandboxAdapterChoice {
   return BOT_SANDBOX_ADAPTERS.some((item) => item === value);
+}
+
+export type BotAllowRulesSectionProps = {
+  disabled: boolean;
+  onChange: (rules: AllowRule[]) => void;
+  rules: readonly AllowRule[];
+};
+
+/**
+ * The Allow Rules section of the Bot runtime settings.
+ */
+export function BotAllowRulesSection({
+  disabled,
+  onChange,
+  rules,
+}: BotAllowRulesSectionProps) {
+  const { t } = useTranslation();
+
+  return (
+    <div>
+      <SettingGroupHeader>
+        <SettingGroupTitle className="text-base">
+          {t("allowRules.botTitle")}
+        </SettingGroupTitle>
+      </SettingGroupHeader>
+
+      <SettingGroup>
+        <SettingItem variant="muted">
+          <div className="w-full">
+            <AllowRulesList
+              disabled={disabled}
+              onChange={onChange}
+              rules={rules}
+            />
+          </div>
+        </SettingItem>
+      </SettingGroup>
+    </div>
+  );
 }
 
 export function BotRuntimeSection() {
@@ -234,6 +275,14 @@ export function BotRuntimeSection() {
           </SettingItem>
         </SettingGroup>
       </div>
+
+      <BotAllowRulesSection
+        disabled={isSaving}
+        onChange={(next) => {
+          void onUpdate({ allowRules: next });
+        }}
+        rules={bot.allowRules}
+      />
 
       <div>
         <SettingGroupHeader>

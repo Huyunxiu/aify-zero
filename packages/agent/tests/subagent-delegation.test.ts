@@ -195,7 +195,7 @@ describe("the agent a Delegated Bot runs as", () => {
       messages: [],
     });
 
-    expect(decision).toStrictEqual({ decision: "ask" });
+    expect(decision).toMatchObject({ decision: "ask" });
   });
 });
 

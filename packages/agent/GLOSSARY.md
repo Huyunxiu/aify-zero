@@ -403,17 +403,30 @@ A stop is not a pause: it ends this run, and the next turn starts when the user 
 _Avoid_: 中断、取消、kill
 
 **Approval Policy (审批策略)**:
-The asking stance of one session on tool calls: which calls the session passes, which calls
-it must ask about, and which calls it does not permit. The policy decides only if the
-session asks; the sandbox decides if the call can occur. The policy that the user selects
-lives on the session, and every run applies it as it is.
-_Avoid_: 权限模式、permissionMode、授权、策略模式
+The asking stance of one session on tool calls: readonly, edit, auto, or unrestricted. It decides which calls pass, which calls ask the Operator, which calls the **Approval Judge** inspects, and which calls the session refuses. The policy decides only if the session asks or refuses; the sandbox decides if the call can occur. The policy lives on the session, and every run applies it as it is.
+_Avoid_: 权限模式、permissionMode、授权、策略模式、auto mode
 
 **Approval Class (审批类别)**:
 The approval category of one tool: read, mutate, exec, interact, or unknown. The policy
 answers by class, not by tool name. The class of an MCP tool comes from the annotation of
 its server. If that annotation is absent, the class is unknown.
 _Avoid_: 风险等级、权限级别、工具类型
+
+**Fast Path (快速通道)**:
+The deterministic set of tool calls that passes with no approval ask under `edit` and `auto`. It covers reads, Memory Tools, session coordination tools, `readOnlyHint` MCP tools, and workspace-contained `write-file`/`edit-file` calls outside `.git` and external worktrees. A Fast Path call does not reach the **Approval Judge**.
+_Avoid_: 免审白名单、自动批准、allowlist
+
+**Approval Judge (审批裁判)**:
+The model-based risk evaluator that inspects tool calls outside the **Fast Path** and outside **Allow Rules** under the auto **Approval Policy**. It reads sanitized Operator intent and pending call details without raw tool outputs, and it returns allow or deny before execution.
+_Avoid_: 分类器、classifier、审查模型、AI 审批
+
+**Allow Rule (放行规则)**:
+A structured permission rule that the Operator adds from an approval card to pass matching tool calls automatically in one session, Project, or Bot. A command Allow Rule names one exact command and the absolute directory it runs in; it does not match a prefix. A tool Allow Rule for `bash` or `powershell` is an explicit grant to run all shell in its scope. It outranks an edit ask and the **Approval Judge**, never overrides a readonly refusal, and never applies to a questionnaire.
+_Avoid_: 白名单、allowlist、权限规则、自动放行项、前缀规则、head-only
+
+**Approval Action (审批动作)**:
+One of the four replies an approval card offers: approve once; approve and add a session **Allow Rule**; approve and add a persistent **Allow Rule** scoped to the attached Project, or to the Bot when no Project is attached; and deny with optional guidance. Each reply sends one decision to the host.
+_Avoid_: 审批选项、approval button、allow/deny
 
 **Attachment (附件)**:
 The bytes one read recorded. A transcript replays its reads, so an attachment never changes:

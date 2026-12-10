@@ -2,6 +2,7 @@ import type {
   AgentStep,
   AgentTurn,
   AgentUserTurn,
+  AllowRule,
   ApprovalPolicy,
   InboxPayload,
   NumberedStep,
@@ -100,6 +101,8 @@ export type SessionRecord = {
   lastPayload: InboxPayload | null;
   /** The Approval Policy of this session. A run applies it as it is; nothing tightens it. */
   approvalPolicy: ApprovalPolicy;
+  /** Structured Allow Rules scoped to this session. */
+  allowRules?: AllowRule[];
   /** 删除时刻；有值即「已删」，读路径当它不存在。 */
   deletedAt: Date | null;
   createdAt: Date;
@@ -122,6 +125,7 @@ export type SessionWrite = {
   parentToolCallId?: string | null;
   subagentName?: string | null;
   approvalPolicy?: ApprovalPolicy;
+  allowRules?: AllowRule[];
 };
 
 /** One entry of the turn list: the turn's place in the branch and its short form. */

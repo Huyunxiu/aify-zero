@@ -4,6 +4,7 @@ import { resolve, sep } from "node:path";
 
 import type { DelegatableBot, McpServerConfig } from "@workspace/agent";
 import type {
+  AllowRule,
   BotCompactionOverride,
   BotDelegationConfig,
   BotDetail,
@@ -20,14 +21,16 @@ import {
   botSandboxConfigSchema,
   botSkillsConfigSchema,
   botToolGroupsSchema,
+  CUSTOM_BOT_TOOL_GROUPS,
+  dedupeAllowRules,
   DEFAULT_APPROVAL_POLICY,
   DEFAULT_BOT_ID,
   DEFAULT_BOT_MCP_CONFIG,
   DEFAULT_BOT_NAME,
   DEFAULT_BOT_SANDBOX_CONFIG,
-  CUSTOM_BOT_TOOL_GROUPS,
   DEFAULT_BOT_SKILLS_CONFIG,
   DEFAULT_BOT_TOOL_GROUPS,
+  parseAllowRules,
 } from "@workspace/agent-client";
 import { SKILL_DIRS, SkillManager } from "@workspace/agent/skill";
 import type { SkillInfo } from "@workspace/agent/skill";
@@ -68,6 +71,7 @@ export interface NormalizedBot {
   defaultProjectId: string | null;
   workspaceDirOverride: string | null;
   defaultApprovalPolicy: BotDetail["defaultApprovalPolicy"];
+  allowRules: AllowRule[];
   toolGroups: BotToolGroups;
   sandbox: BotSandboxConfig;
   env: Record<string, string>;
@@ -129,6 +133,7 @@ export function normalizeBotRow(row: BotModel): NormalizedBot {
     defaultProjectId: row.defaultProjectId ?? null,
     workspaceDirOverride: row.workspaceDir ?? null,
     defaultApprovalPolicy: row.defaultApprovalPolicy ?? DEFAULT_APPROVAL_POLICY,
+    allowRules: parseAllowRules(row.allowRules),
     // A row written before Bot management has six keys: the Default Bot reads
     // them as "bots on", and every custom Bot reads them as "bots off".
     toolGroups: normalizeToolGroups(
@@ -189,6 +194,7 @@ export function toBotDetail(bot: NormalizedBot, paths: DataPaths): BotDetail {
   return {
     ...toBotSummary(bot),
     instructions: bot.instructions,
+    allowRules: bot.allowRules,
     toolGroups: bot.toolGroups,
     sandbox: bot.sandbox,
     skills: bot.skills,
@@ -396,6 +402,9 @@ export function createBotService(deps: BotServiceDeps) {
       defaultProjectId: input.defaultProjectId ?? null,
       defaultApprovalPolicy:
         input.defaultApprovalPolicy ?? DEFAULT_APPROVAL_POLICY,
+      ...(input.allowRules === undefined
+        ? {}
+        : { allowRules: dedupeAllowRules(input.allowRules) }),
       includeGlobalContext: input.includeGlobalContext ?? false,
       skills,
       mcp,
@@ -490,6 +499,9 @@ export function createBotService(deps: BotServiceDeps) {
       ...(input.defaultApprovalPolicy === undefined
         ? {}
         : { defaultApprovalPolicy: input.defaultApprovalPolicy }),
+      ...(input.allowRules === undefined
+        ? {}
+        : { allowRules: dedupeAllowRules(input.allowRules) }),
       ...(input.includeGlobalContext === undefined
         ? {}
         : { includeGlobalContext: input.includeGlobalContext }),

@@ -64,6 +64,12 @@ test("Job notice: a background job finishes → the notice wakes the idle sessio
       .click();
 
     // 4. 发一句话。发送按钮在选到模型之前是禁用的。
+    //
+    // The scene's first step is a shell command, and `edit` asks before one runs.
+    // This case proves the notice, so it lifts the posture: the card has its own
+    // case.
+    await page.getByRole("button", { name: "Edit", exact: true }).click();
+    await page.getByRole("menuitemradio", { name: /^Full access/u }).click();
     const composer = page.getByRole("textbox", { name: COMPOSER_NAME });
     await composer.click();
     await page.keyboard.type(MESSAGE);

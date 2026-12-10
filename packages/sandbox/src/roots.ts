@@ -5,7 +5,7 @@
  * 后果都是越界，所以只实现一份。
  */
 import { realpath } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, parse, sep } from "node:path";
 
 /**
  * 判断一个绝对路径是否落在某个根之下。
@@ -45,4 +45,43 @@ export async function resolveTargetPath(
     dirname(absolute)
   );
   return join(parent, basename(absolute));
+}
+
+/**
+ * Resolve a path through its closest ancestor that exists.
+ *
+ * A target that does not exist makes `realpath` fail, and resolving its parent
+ * alone misses a link higher in the path. The answer is safe to compare with
+ * `isInsideRoots` before a call creates the path.
+ */
+export async function resolveDeepestExistingPath(
+  absolute: string
+): Promise<string> {
+  const { root } = parse(absolute);
+  const trail: string[] = [];
+  let cursor = absolute;
+
+  while (cursor !== root) {
+    try {
+      const real = await realpath(cursor);
+      let joined = real;
+      for (let i = trail.length - 1; i >= 0; i -= 1) {
+        joined = joined.endsWith(sep)
+          ? `${joined}${trail[i]!}`
+          : `${joined}${sep}${trail[i]!}`;
+      }
+      return joined;
+    } catch {
+      const parent = dirname(cursor);
+      if (parent === cursor) {
+        break;
+      }
+      trail.push(
+        cursor.slice(parent.endsWith(sep) ? parent.length : parent.length + 1)
+      );
+      cursor = parent;
+    }
+  }
+
+  return await resolveTargetPath(absolute, true);
 }

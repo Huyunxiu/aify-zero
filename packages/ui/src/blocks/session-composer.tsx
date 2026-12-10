@@ -1,6 +1,7 @@
 import type {
   AgentTurn,
   AgentToolSet,
+  AllowRule,
   ApprovalPolicy,
   BranchMetrics,
   ContextBreakdown,
@@ -15,6 +16,7 @@ import {
   CornerRightDownIcon,
   PlusIcon,
   Rows3Icon,
+  ShieldCheckIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -26,12 +28,14 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../components/dropdown-menu";
+import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import type { ComposerDraft } from "../lib/composer-draft";
 import type { ModelOption } from "../lib/models";
 import { sameModel } from "../lib/models";
 import type { SubmitMode } from "../lib/session-client";
 import { cn } from "../lib/utils";
+import { AllowRulesList } from "./allow-rules-list";
 import { ApprovalPolicySelect } from "./approval-policy-select";
 import { ActivityDock } from "./background-activity/activity-dock";
 import { BackgroundActivityProvider } from "./background-activity/context";
@@ -79,6 +83,8 @@ export type SessionComposerProps = {
    * own, so it states the fact instead of leaving the attachments disabled.
    */
   acceptsImage?: boolean;
+  /** Active Allow Rules on this session. */
+  allowRules?: readonly AllowRule[];
   /** The Approval Policy a new turn runs with. */
   approvalPolicy: ApprovalPolicy;
   /** The Context Breakdown a caller already holds; absent reads it on open. */
@@ -103,6 +109,7 @@ export type SessionComposerProps = {
   modelEffort?: ModelEffort;
   /** Every Model the reader can pick. */
   models: ModelOption[];
+  onAllowRulesChange?: (rules: AllowRule[]) => void;
   onApprovalPolicyChange: (policy: ApprovalPolicy) => void;
   /** Picks what Enter means while a turn runs. */
   onBusyModeChange: (mode: SubmitMode) => void;
@@ -303,6 +310,7 @@ function BusyFooterActions({
 export function SessionComposer({
   acceptsImage,
   activity,
+  allowRules,
   approvalPolicy,
   breakdown,
   commands,
@@ -315,6 +323,7 @@ export function SessionComposer({
   model,
   modelEffort,
   models,
+  onAllowRulesChange,
   onApprovalPolicyChange,
   onBusyModeChange,
   onCompact,
@@ -423,6 +432,35 @@ export function SessionComposer({
                         approvalPolicy={approvalPolicy}
                         onApprovalPolicyChange={onApprovalPolicyChange}
                       />
+                      {allowRules &&
+                      allowRules.length > 0 &&
+                      onAllowRulesChange ? (
+                        <Popover>
+                          <PopoverTrigger
+                            render={
+                              <ComposerButton
+                                aria-label={t("allowRules.count", {
+                                  count: allowRules.length,
+                                })}
+                              />
+                            }
+                          >
+                            <ShieldCheckIcon className="size-4" />
+                            <span className="tabular-nums">
+                              {allowRules.length}
+                            </span>
+                          </PopoverTrigger>
+                          <PopoverContent align="start" className="w-80 p-3">
+                            <div className="mb-2 font-medium text-sm">
+                              {t("allowRules.sessionTitle")}
+                            </div>
+                            <AllowRulesList
+                              onChange={onAllowRulesChange}
+                              rules={allowRules}
+                            />
+                          </PopoverContent>
+                        </Popover>
+                      ) : null}
                     </>
                   ) : null}
                 </ComposerTools>

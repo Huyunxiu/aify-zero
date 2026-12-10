@@ -83,6 +83,7 @@ const botRow = (overrides: Partial<BotModel> & { id: string }): BotModel => ({
   defaultProjectId: null,
   workspaceDir: null,
   defaultApprovalPolicy: "edit",
+  allowRules: [],
   toolGroups: { ...CUSTOM_BOT_TOOL_GROUPS },
   sandbox: sandbox("inherit"),
   env: {},
@@ -120,6 +121,8 @@ const unusedSandbox = {} as Sandbox;
 async function resolveFor(input: {
   parent: Partial<BotModel>;
   target: Partial<BotModel>;
+  /** `null` proves a parent with no Project attached. */
+  projectId?: string | null;
 }) {
   const rows = new Map<string, BotModel>([
     ["parent-bot", botRow({ id: "parent-bot", ...input.parent })],
@@ -192,7 +195,8 @@ async function resolveFor(input: {
     botId: "target-bot",
     fallbackModel: MODEL_REF,
     parentBotId: "parent-bot",
-    projectId: "project-1",
+    projectId:
+      input.projectId === null ? undefined : (input.projectId ?? "project-1"),
     parentApprovalPolicy: input.parent.defaultApprovalPolicy ?? "edit",
   });
 
@@ -267,6 +271,39 @@ describe("the Delegated Bot host", () => {
       targetFact: true,
       parentFact: false,
     });
+  });
+
+  test("offers the Bot scope when the parent has no Project, even if the target Bot defaults to one", async () => {
+    const withoutParentProject = await resolveFor({
+      parent: {},
+      target: { defaultProjectId: "project-1" },
+      projectId: null,
+    });
+    const withParentProject = await resolveFor({
+      parent: { defaultProjectId: "project-1" },
+      target: {},
+    });
+
+    expect(withoutParentProject.resolution.host.persistentRuleScope).toBe(
+      "bot"
+    );
+    expect(withoutParentProject.resolution.host.projectDirs).toContain(
+      "/project"
+    );
+    expect(withParentProject.resolution.host.persistentRuleScope).toBe(
+      "project"
+    );
+  });
+
+  test("keeps the owner Bot's rules when the child runs in the target's default Project", async () => {
+    const rule = { kind: "tool" as const, toolName: "echo" };
+    const { resolution } = await resolveFor({
+      parent: { allowRules: [rule] },
+      target: { defaultProjectId: "project-1" },
+      projectId: null,
+    });
+
+    expect(resolution.host.allowRules).toContainEqual(rule);
   });
 
   test("cannot loosen a read-only parent", async () => {

@@ -25,6 +25,9 @@ const MAX_OUTPUT_BYTES = 50 * 1024;
 /** Maximum output lines. */
 const MAX_OUTPUT_LINES = 2000;
 
+/** Redirects followed only while they stay on the requested host. */
+const MAX_REDIRECTS = 5;
+
 type Format = "html" | "markdown" | "text";
 
 /**
@@ -106,6 +109,56 @@ function buildHeaders(format: Format): Record<string, string> {
   };
 }
 
+type FetchResult =
+  | { response: Response; finalUrl: URL }
+  | { blockedUrl: string };
+
+/**
+ * Follow redirects only while they stay on the requested host.
+ *
+ * A host Allow Rule is checked against the URL the Assistant asked for. A
+ * redirect to another host would run the request somewhere the rule never named,
+ * so the fetch stops and names the target instead.
+ */
+async function fetchFollowingSameHostRedirects(
+  start: URL,
+  headers: Record<string, string>,
+  signal: AbortSignal
+): Promise<FetchResult> {
+  let current = start;
+
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+    const response = await fetch(current, {
+      headers,
+      redirect: "manual",
+      signal,
+    });
+
+    if (response.status < 300 || response.status >= 400) {
+      return { response, finalUrl: current };
+    }
+
+    const location = response.headers.get("location");
+    if (location === null) {
+      return { response, finalUrl: current };
+    }
+
+    await response.body?.cancel().catch(() => null);
+
+    const next = new URL(location, current);
+    const downgrades =
+      current.protocol === "https:" && next.protocol === "http:";
+    const leavesHttp = next.protocol !== "http:" && next.protocol !== "https:";
+    if (next.hostname !== current.hostname || downgrades || leavesHttp) {
+      return { blockedUrl: next.href };
+    }
+
+    current = next;
+  }
+
+  throw new Error(`Too many redirects (maximum ${MAX_REDIRECTS}).`);
+}
+
 // ---------------------------------------------------------------------------
 // Tool factory
 // ---------------------------------------------------------------------------
@@ -155,8 +208,27 @@ const createWebFetchTool = ({
       const headers = buildHeaders(format);
 
       let response: Response;
+      let resolvedUrl = url;
       try {
-        response = await fetch(url, { headers, signal });
+        const fetched = await fetchFollowingSameHostRedirects(
+          new URL(url),
+          headers,
+          signal
+        );
+        if ("blockedUrl" in fetched) {
+          return {
+            output: `Web fetch stopped at an unsafe redirect: ${fetched.blockedUrl}. Fetch that URL directly so a rule for its host can be checked.`,
+            code: "error",
+            metadata: {
+              title: url,
+              url: resolvedUrl,
+              contentType: "",
+              truncated: false,
+            },
+          };
+        }
+        ({ response } = fetched);
+        resolvedUrl = fetched.finalUrl.href;
       } catch (error) {
         // Re-throw abort/timeout errors so the agent framework handles them.
         if (error instanceof DOMException && error.name === "AbortError") {
@@ -167,7 +239,7 @@ const createWebFetchTool = ({
             code: "error",
             metadata: {
               title: url,
-              url,
+              url: resolvedUrl,
               contentType: "",
               truncated: false,
             },
@@ -178,7 +250,7 @@ const createWebFetchTool = ({
           code: "error",
           metadata: {
             title: url,
-            url,
+            url: resolvedUrl,
             contentType: "",
             truncated: false,
           },
@@ -191,7 +263,7 @@ const createWebFetchTool = ({
           code: "error",
           metadata: {
             title: url,
-            url,
+            url: resolvedUrl,
             contentType: response.headers.get("content-type") ?? "",
             truncated: false,
           },
@@ -209,7 +281,7 @@ const createWebFetchTool = ({
           code: "error",
           metadata: {
             title: url,
-            url,
+            url: resolvedUrl,
             contentType: response.headers.get("content-type") ?? "",
             truncated: false,
           },
@@ -226,7 +298,7 @@ const createWebFetchTool = ({
           code: "error",
           metadata: {
             title: url,
-            url,
+            url: resolvedUrl,
             contentType: response.headers.get("content-type") ?? "",
             truncated: false,
           },
@@ -239,7 +311,7 @@ const createWebFetchTool = ({
           code: "error",
           metadata: {
             title: url,
-            url,
+            url: resolvedUrl,
             contentType: response.headers.get("content-type") ?? "",
             truncated: false,
           },
@@ -281,7 +353,7 @@ const createWebFetchTool = ({
         code: "ok",
         metadata: {
           title: url,
-          url,
+          url: resolvedUrl,
           contentType,
           truncated: truncated.truncatedByBytes || truncated.truncatedByLines,
         },

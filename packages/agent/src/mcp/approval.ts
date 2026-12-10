@@ -53,6 +53,19 @@ export function mcpApprovalClass(
     : "unknown";
 }
 
+/** Resolve the owning MCP server name for a tool when it belongs to this manager. */
+export function mcpServerNameForTool(
+  manager: McpManager,
+  toolName: string,
+  serverIds?: ReadonlySet<string>
+): string | undefined {
+  const parsed = splitMcpToolName(toolName);
+  if (!parsed || !manager.hasServer(parsed.serverName, serverIds)) {
+    return undefined;
+  }
+  return parsed.serverName;
+}
+
 /**
  * The approval rule for MCP Tools.
  *

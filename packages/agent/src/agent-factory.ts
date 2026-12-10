@@ -1,10 +1,18 @@
-import type { ApprovalPolicy, BotToolGroups } from "@workspace/agent-client";
+import type {
+  AllowRule,
+  ApprovalJudgeEventPayload,
+  ApprovalPolicy,
+  BotToolGroups,
+  PersistentAllowRuleScope,
+} from "@workspace/agent-client";
 import {
   CUSTOM_BOT_TOOL_GROUPS,
   DEFAULT_APPROVAL_POLICY,
+  persistentAllowRuleScope,
 } from "@workspace/agent-client";
 import type { Sandbox } from "@workspace/sandbox";
 import type { ModelEffort } from "@workspace/shared/constants";
+import { logger } from "@workspace/shared/logger";
 import type { ModelRef } from "@workspace/shared/model";
 
 import { AgentContext } from "./agent-context";
@@ -13,7 +21,10 @@ import type { AgentSession } from "./agent-session";
 import { Agent } from "./agents";
 import { classifyTool } from "./approval-classes";
 import type { ApprovalClassResolver } from "./approval-policy";
-import { policyAnswer, resolveServiceDecision } from "./approval-policy";
+import { policyAnswer } from "./approval-policy";
+import { matchesAnyAllowRule, suggestAllowRule } from "./approval/allow-rules";
+import { isStaticFastPath } from "./approval/fast-path";
+import { createApprovalJudge } from "./approval/judge";
 import type { CompactionPolicyOverrides } from "./compaction/types";
 import { joinBlocks } from "./extensions/block";
 import {
@@ -44,7 +55,7 @@ import type { Extension } from "./extensions/types";
 import type { NoticeWriter } from "./inbox/notice-writer";
 import type { SteeringSignal } from "./inbox/steering";
 import type { JobRegistry } from "./jobs/registry";
-import type { ModelTargetResolver } from "./kernel/model-gateway";
+import type { ModelGateway, ModelTargetResolver } from "./kernel/model-gateway";
 import type { AgentStore } from "./storage";
 import { renderSubagentInstructions } from "./subagent/create";
 import { SUBAGENT_PREAMBLE_TEXT } from "./subagent/definitions";
@@ -59,22 +70,126 @@ import type { JobToolOptions } from "./tools/jobs";
 /**
  * Composes the host's rules with the session's policy.
  *
- * The host answers first (the MCP annotation rules); the policy answers for the
- * class, and the two fold through `resolveServiceDecision`: the policy closes a
- * host's `ask`, and a refusal on either side stands. The class table replaced
- * the hard-coded set, so one place answers who gets asked for a built-in tool.
+ * The order is fixed: `interact` asks, a host refusal stands, `readonly` refuses
+ * mutate/exec, `unrestricted` allows, then the static fast path, Allow Rules, the
+ * `edit` ask, and the `auto` judge. Any failure inside this function returns an
+ * ask; otherwise the caller would treat a throw as no opinion and run the call.
  */
 function createToolApprovalPattern(input: {
   host: ToolApprovalPattern | undefined;
   policy: ApprovalPolicy;
   resolveClass: ApprovalClassResolver;
+  sandbox: Sandbox;
+  projectDirs: readonly string[];
+  allowRules: readonly AllowRule[];
+  persistentRuleScope: PersistentAllowRuleScope;
+  gateway: ModelGateway;
+  resolveJudgeModel: () => ModelRef;
+  resolveMcpServerName?: (toolName: string) => string | undefined;
+  onJudgeEvent?: (event: ApprovalJudgeEventPayload) => Promise<void> | void;
 }): ToolApprovalPattern {
-  return async (request) => {
-    const toolClass = input.resolveClass(request);
-    // The host side can throw: `evaluateToolApproval` treats a throw as no opinion, so a bad rule does not stop the Turn.
-    const host = await evaluateToolApproval(input.host, request);
+  const judge = createApprovalJudge({
+    gateway: input.gateway,
+    resolveJudgeModel: input.resolveJudgeModel,
+    projectDirs: input.projectDirs,
+    sandboxDescription: input.sandbox.describe().backend,
+    ...(input.onJudgeEvent ? { onJudgeEvent: input.onJudgeEvent } : {}),
+  });
 
-    return resolveServiceDecision(host, policyAnswer(input.policy, toolClass));
+  return async (request) => {
+    try {
+      const toolClass = input.resolveClass(request);
+      if (toolClass === "interact") {
+        return { decision: "ask" };
+      }
+
+      // The host side can throw: `evaluateToolApproval` treats a throw as no opinion, so a bad rule does not stop the Turn.
+      const host = await evaluateToolApproval(input.host, request);
+      if (host?.decision === "deny") {
+        return host;
+      }
+
+      const mcpServerName = input.resolveMcpServerName?.(request.toolName);
+      const matchTarget = {
+        toolName: request.toolName,
+        input: request.input,
+        ...(mcpServerName === undefined ? {} : { mcpServerName }),
+      };
+      const computeSuggestion = () =>
+        suggestAllowRule(
+          { toolName: request.toolName, input: request.input },
+          {
+            persistentScope: input.persistentRuleScope,
+            sandbox: input.sandbox,
+            ...(mcpServerName === undefined ? {} : { mcpServerName }),
+          }
+        );
+
+      if (input.policy === "readonly") {
+        const readonlyVerdict = policyAnswer("readonly", toolClass);
+        if (readonlyVerdict?.decision === "deny") {
+          return readonlyVerdict;
+        }
+        if (
+          await matchesAnyAllowRule(
+            input.allowRules,
+            matchTarget,
+            input.sandbox
+          )
+        ) {
+          return { decision: "allow" };
+        }
+        if (host?.decision === "ask") {
+          const suggestion = await computeSuggestion();
+          return {
+            decision: "ask",
+            ...(suggestion ? { descriptor: { suggestion } } : {}),
+          };
+        }
+        return host;
+      }
+
+      if (input.policy === "unrestricted") {
+        return { decision: "allow" };
+      }
+
+      if (
+        await isStaticFastPath(request, toolClass, {
+          projectDirs: input.projectDirs,
+          sandbox: input.sandbox,
+        })
+      ) {
+        return { decision: "allow" };
+      }
+
+      if (
+        await matchesAnyAllowRule(input.allowRules, matchTarget, input.sandbox)
+      ) {
+        return { decision: "allow" };
+      }
+
+      if (host?.decision === "allow") {
+        return host;
+      }
+
+      const suggestion = await computeSuggestion();
+
+      if (input.policy === "edit") {
+        return {
+          decision: "ask",
+          ...(suggestion ? { descriptor: { suggestion } } : {}),
+        };
+      }
+
+      // `auto` sends calls outside the fast path and Allow Rules to the Approval Judge.
+      return await judge(request, suggestion);
+    } catch (error) {
+      logger.warn("[tool-approval] approval engine failed", error);
+      return {
+        decision: "ask",
+        reason: "The approval engine failed, so this call needs your review.",
+      };
+    }
   };
 }
 
@@ -179,6 +294,16 @@ export interface SessionHostConfig {
   bots?: BotToolsPort;
   /** The Automation management surface of the owning Bot; omitted means no Automation tools. */
   automations?: AutomationToolsPort;
+  /** Active Allow Rules (session + project or bot) evaluated before edit asks and the judge. */
+  allowRules?: readonly AllowRule[];
+  /** Persistent scope offered on approval cards (`project` when a Project is attached, else `bot`). */
+  persistentRuleScope?: PersistentAllowRuleScope;
+  /** Optional model used by the Approval Judge under `auto`; defaults to the session model. */
+  approvalJudgeModel?: ModelRef;
+  /** Audit sink for Approval Judge decisions and token usage. */
+  onJudgeEvent?: (event: ApprovalJudgeEventPayload) => Promise<void> | void;
+  /** Optional resolver mapping an MCP tool name to its server display name. */
+  resolveMcpServerName?: (toolName: string) => string | undefined;
   /** Host extensions registered after the built-in extensions. */
   extensions?: readonly Extension[];
 }
@@ -348,11 +473,24 @@ export async function createSessionAgent(
   });
 
   try {
+    const persistentRuleScope: PersistentAllowRuleScope =
+      options.persistentRuleScope ??
+      persistentAllowRuleScope(options.projectId);
     // The host rules and the policy combine into one approval function. An Extension no longer states approval.
     const approvalPattern = createToolApprovalPattern({
       host: options.toolApprovalPattern,
       policy: approvalPolicy,
       resolveClass: options.resolveApprovalClass ?? defaultResolveApprovalClass,
+      sandbox: options.sandbox,
+      projectDirs: options.projectDirs,
+      allowRules: options.allowRules ?? [],
+      persistentRuleScope,
+      gateway: agent.gateway,
+      resolveJudgeModel: () => options.approvalJudgeModel ?? options.model.ref,
+      ...(options.resolveMcpServerName
+        ? { resolveMcpServerName: options.resolveMcpServerName }
+        : {}),
+      ...(options.onJudgeEvent ? { onJudgeEvent: options.onJudgeEvent } : {}),
     });
     // A Subagent keeps the whole function: a call that needs approval parks the
     // child in `wait_review` until a person answers it from the parent session.

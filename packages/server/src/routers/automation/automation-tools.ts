@@ -1,4 +1,7 @@
-import { AutomationToolsError } from "@workspace/agent";
+import {
+  AutomationToolsError,
+  strictestApprovalPolicy,
+} from "@workspace/agent";
 import type {
   AutomationCreateRequest,
   AutomationToolSummary,
@@ -6,6 +9,7 @@ import type {
   AutomationToolsPort,
   AutomationUpdateRequest,
 } from "@workspace/agent";
+import type { ApprovalPolicy } from "@workspace/agent-client";
 import { deriveAutomationName } from "@workspace/agent-client";
 
 import {
@@ -26,7 +30,7 @@ export interface AutomationToolsPortDeps {
 const OPTIONS_HINT =
   "Call automation-list to read the ids, and list-bots for the Projects and Models a Bot accepts.";
 
-const refuse = (message: string): never => {
+const refuse: (message: string) => never = (message) => {
   throw new AutomationToolsError(message);
 };
 
@@ -85,8 +89,29 @@ export function createAutomationToolsPort(
     }
   };
 
+  const assertApprovalPolicy = (
+    requested: ApprovalPolicy | undefined,
+    sessionPolicy: ApprovalPolicy
+  ): void => {
+    if (requested === undefined) {
+      return;
+    }
+    if (strictestApprovalPolicy(sessionPolicy, requested) !== requested) {
+      refuse(
+        `The Approval Policy "${requested}" is looser than this session's policy "${sessionPolicy}". A session cannot grant an Automation more authority than it holds.`
+      );
+    }
+  };
+
+  type StoredAutomation = NonNullable<
+    Awaited<ReturnType<AutomationStore["get"]>>
+  >;
+
   /** The Automation of this Bot, or a refusal that names no other Bot's row. */
-  const owned = async (automationId: string, botId: string) => {
+  const owned = async (
+    automationId: string,
+    botId: string
+  ): Promise<StoredAutomation> => {
     const automation = await deps.store.get(automationId);
 
     if (automation === null || automation.botId !== botId) {
@@ -104,6 +129,7 @@ export function createAutomationToolsPort(
     },
 
     create: async (request, context: AutomationToolsCallContext) => {
+      assertApprovalPolicy(request.approvalPolicy, context.approvalPolicy);
       await assertProject(request.projectId);
       await assertModel(request.model);
 
@@ -141,7 +167,25 @@ export function createAutomationToolsPort(
     },
 
     update: async (request: AutomationUpdateRequest, context) => {
-      await owned(request.automationId, context.botId);
+      const stored = await owned(request.automationId, context.botId);
+      // The ceiling applies to the policy the Automation has after this update,
+      // not only to the field the caller sent. Otherwise a stricter session can
+      // reword a looser Automation and its next run keeps that looser policy.
+      // A patch that only lowers authority (disabling, renaming) is allowed.
+      const changesExecution =
+        request.prompt !== undefined ||
+        request.projectId !== undefined ||
+        request.model !== undefined ||
+        request.modelEffort !== undefined ||
+        request.approvalPolicy !== undefined ||
+        request.recurrence !== undefined ||
+        request.enabled === true;
+      if (changesExecution) {
+        assertApprovalPolicy(
+          request.approvalPolicy ?? stored.approvalPolicy,
+          context.approvalPolicy
+        );
+      }
       await assertProject(request.projectId);
       await assertModel(request.model);
 

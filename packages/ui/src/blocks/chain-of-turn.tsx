@@ -1,5 +1,9 @@
-import type { AgentToolPart, JSONObject } from "@workspace/agent-client";
-import { Button } from "@workspace/ui/components/button";
+import { readApprovalRequestDescriptor } from "@workspace/agent-client";
+import type {
+  AgentToolPart,
+  AllowRuleScope,
+  JSONObject,
+} from "@workspace/agent-client";
 import {
   Collapsible,
   CollapsibleContent,
@@ -29,6 +33,7 @@ import {
   useState,
 } from "react";
 
+import { ApprovalActions } from "./approval-actions";
 import { LoaderGrid, PATTERNS } from "./loading-state";
 
 interface AgentActivityContext {
@@ -212,6 +217,7 @@ export type AgentActivityApprovalProps = {
 export type ToolApprovalAnswer = {
   reason?: string;
   data?: JSONObject;
+  allowRuleScope?: AllowRuleScope;
 };
 
 /**
@@ -233,6 +239,8 @@ export const AgentActivityApproval = ({
     return;
   }
 
+  const descriptor = readApprovalRequestDescriptor(part.approval.descriptor);
+
   return (
     <div className="pl-6 pb-0.5 pr-0.5">
       <div
@@ -246,7 +254,7 @@ export const AgentActivityApproval = ({
             "pb-0": description,
           })}
         >
-          {title || "Do you want proceed?"}
+          {title || "Do you want to proceed?"}
         </div>
         {description && (
           <div className="mt-1.5 text-sm leading-relaxed text-muted-foreground p-3 pt-0">
@@ -255,26 +263,14 @@ export const AgentActivityApproval = ({
         )}
 
         <div className="p-2.5 flex items-center justify-between gap-3 border-t">
-          <div className="flex items-center gap-2">
-            <Button
-              variant={part.approval.approved === true ? "success" : "default"}
-              onClick={() => onRespondToolApproval?.(part.approval!.id, true)}
-              size="sm"
-            >
-              {part.approval.approved ? "Approved" : "Approve"}
-            </Button>
-            {part.approval.approved === undefined && (
-              <Button
-                onClick={() =>
-                  onRespondToolApproval?.(part.approval!.id, false)
-                }
-                size="sm"
-                variant="outline"
-              >
-                Deny
-              </Button>
-            )}
-          </div>
+          <ApprovalActions
+            approved={part.approval.approved}
+            descriptor={descriptor}
+            onRespond={(approved, answer) =>
+              onRespondToolApproval?.(part.approval!.id, approved, answer)
+            }
+            requestReason={part.approval.requestReason}
+          />
         </div>
       </div>
     </div>
@@ -639,21 +635,12 @@ export const AgentActivityContent = memo(
 
 export type AgentActivityActionsProps = ComponentProps<"div">;
 
-const stopPropagation = (e: React.SyntheticEvent) => {
-  e.stopPropagation();
-};
-
 export const AgentActivityActions = ({
   className,
   children,
   ...props
 }: AgentActivityActionsProps) => (
-  <div
-    className={cn("ml-auto flex items-center gap-1", className)}
-    onClick={stopPropagation}
-    onKeyDown={stopPropagation}
-    {...props}
-  >
+  <div className={cn("ml-auto flex items-center gap-1", className)} {...props}>
     {children}
   </div>
 );

@@ -1,27 +1,49 @@
 import type { ModelProtocol, ModelRef } from "@workspace/shared/model";
 import type {
   FinishReason,
+  InferGenerateOutput,
   LanguageModel,
   LanguageModelUsage,
+  OutputInterface,
   ProviderMetadata,
 } from "ai";
 
-/** 一次文本生成的返回值。 */
-export interface GeneratedText {
+/**
+ * One text generation result.
+ *
+ * `OUTPUT` is the parsed structured output. It defaults to `never`, so a call
+ * without an output specification returns no structured output.
+ */
+export interface GeneratedText<OUTPUT = never> {
   readonly text: string;
   readonly usage: LanguageModelUsage;
   readonly finishReason: FinishReason;
   readonly rawFinishReason?: string;
   readonly providerMetadata?: ProviderMetadata;
   readonly performance?: unknown;
+  /**
+   * The output after the specification validated it. It is `undefined` when
+   * no specification was given.
+   */
+  readonly output?: OUTPUT;
 }
 
-export interface GenerateTextRequest {
+/**
+ * One text generation request.
+ *
+ * `output` asks the provider for a schema-bound answer. The gateway parses and
+ * validates the answer before it returns. A caller reads `GeneratedText.output`
+ * and does not parse text itself.
+ */
+export interface GenerateTextRequest<
+  OUTPUT extends OutputInterface = OutputInterface,
+> {
   readonly prompt: string;
   readonly system?: string;
   readonly temperature?: number;
   readonly maxOutputTokens?: number;
   readonly abortSignal?: AbortSignal;
+  readonly output?: OUTPUT;
 }
 
 /**
@@ -59,8 +81,8 @@ export type ModelTargetResolver = (ref: ModelRef) => ModelTarget | undefined;
  */
 export interface ModelGateway {
   languageModel(ref: ModelRef): LanguageModel;
-  generateText(
+  generateText<OUTPUT extends OutputInterface = OutputInterface>(
     ref: ModelRef,
-    request: GenerateTextRequest
-  ): Promise<GeneratedText>;
+    request: GenerateTextRequest<OUTPUT>
+  ): Promise<GeneratedText<InferGenerateOutput<OUTPUT>>>;
 }

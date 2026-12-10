@@ -323,6 +323,7 @@ async function writeApprovalRequest(
   const { turnId, stepId, write } = input;
 
   const approvalId = generateEventId();
+  const ask = plan.decision?.decision === "ask" ? plan.decision : undefined;
 
   await write({
     type: "tool.approval-request",
@@ -331,6 +332,8 @@ async function writeApprovalRequest(
     turnId,
     stepId,
     createdAt: Date.now(),
+    ...(ask?.reason ? { reason: ask.reason } : {}),
+    ...(ask?.descriptor ? { approvalDescriptor: ask.descriptor } : {}),
   });
 
   return approvalId;

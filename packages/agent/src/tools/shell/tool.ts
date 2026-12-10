@@ -1,5 +1,6 @@
 import { join } from "node:path";
 
+import { commandTextSchema } from "@workspace/agent-client";
 import type { Sandbox, ShellKind } from "@workspace/sandbox";
 import { tool } from "ai";
 import type { Tool } from "ai";
@@ -13,6 +14,7 @@ import type { ToolOutput } from "../types";
 import { createShellStreamBuffer } from "./background";
 import type { ShellOutputSnapshot } from "./output";
 import { ShellOutputCollector } from "./output";
+import { resolveShellWorkdir } from "./workdir";
 
 /** Default foreground timeout, matching the previous bash tool. */
 export const DEFAULT_TIMEOUT_MS = 2 * 60 * 1000;
@@ -63,7 +65,7 @@ type ShellToolInput = {
 
 const createShellToolSchema = (agentContext: ToolEnvironment) => {
   const schema = z.object({
-    command: z.string().trim().min(1).describe("The shell command to execute"),
+    command: commandTextSchema.describe("The shell command to execute"),
     timeout: z
       .number()
       .positive()
@@ -123,8 +125,7 @@ export const createShellTool = ({
     ) => {
       const { sandbox } = agentContext;
       const resolvedTimeoutMs = timeout ?? DEFAULT_TIMEOUT_MS;
-      // 相对路径与默认目录都交给沙箱解析：工具不该假设宿主目录的形态。
-      const cwd = sandbox.resolvePath(workdir ?? ".");
+      const cwd = resolveShellWorkdir(workdir, sandbox);
       await assertWorkingDirectory(sandbox, cwd);
 
       if (run_in_background === true) {

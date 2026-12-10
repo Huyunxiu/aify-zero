@@ -23,6 +23,7 @@ import {
 import { Switch } from "@workspace/ui/components/switch";
 import { toastManager } from "@workspace/ui/components/toast";
 import {
+  AlertTriangleIcon,
   CalendarClockIcon,
   MessageSquareIcon,
   PencilIcon,
@@ -62,12 +63,34 @@ const RUN_NOW_NOTICES = {
   },
 } as const;
 
+/**
+ * The count of Sessions that await review, for one Automation.
+ */
+export function WaitReviewBadge({ count }: { count: number }) {
+  const { t } = useTranslation();
+
+  if (count <= 0) {
+    return null;
+  }
+
+  return (
+    <Badge
+      className="border-warning/40 bg-warning/10 text-warning"
+      variant="outline"
+    >
+      <AlertTriangleIcon aria-hidden className="size-3 shrink-0" />
+      <span>{t("automations.waitReviewCount", { count })}</span>
+    </Badge>
+  );
+}
+
 /** One row of the overview. */
 function AutomationRow({
   automation,
   botName,
   focused,
   projectName,
+  waitReview,
   onEdit,
   onDelete,
   onToggle,
@@ -79,6 +102,7 @@ function AutomationRow({
   /** The folder menu named this Automation; the row says which one. */
   focused: boolean;
   projectName: string | null;
+  waitReview: number;
   onEdit: () => void;
   onDelete: () => void;
   onToggle: (enabled: boolean) => void;
@@ -128,6 +152,7 @@ function AutomationRow({
         <Badge variant="outline">
           {t(OUTPUT_MODE_KEYS[automation.outputMode])}
         </Badge>
+        <WaitReviewBadge count={waitReview} />
       </div>
 
       <p className="line-clamp-2 text-muted-foreground text-sm">
@@ -287,6 +312,9 @@ export function AutomationsPage() {
 
   const automations = listQuery.data?.automations ?? [];
   const folders = foldersQuery.data?.folders ?? [];
+  const waitReviewCounts = new Map(
+    folders.map((folder) => [folder.automation.id, folder.waitReview])
+  );
 
   // The folder menu sends an id; the list may be long, so the row is brought
   // into view once it is on screen.
@@ -390,6 +418,7 @@ export function AutomationsPage() {
                     ? null
                     : (projectNames.get(automation.projectId) ?? null)
                 }
+                waitReview={waitReviewCounts.get(automation.id) ?? 0}
               />
             ))}
           </ul>

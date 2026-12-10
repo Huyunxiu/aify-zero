@@ -1,7 +1,12 @@
 import type { ApprovalPolicy } from "@workspace/agent-client";
 import { APPROVAL_POLICIES } from "@workspace/agent-client";
 import type { LucideIcon } from "lucide-react";
-import { LockIcon, PencilLineIcon, ShieldOffIcon } from "lucide-react";
+import {
+  LockIcon,
+  PencilLineIcon,
+  ShieldOffIcon,
+  SparklesIcon,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -18,6 +23,7 @@ import { ComposerButton } from "./composer";
 const POLICY_ICONS: Record<ApprovalPolicy, LucideIcon> = {
   readonly: LockIcon,
   edit: PencilLineIcon,
+  auto: SparklesIcon,
   unrestricted: ShieldOffIcon,
 };
 

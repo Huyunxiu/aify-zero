@@ -18,9 +18,12 @@ import type {
   AgentStreamEvent,
   AgentUserPart,
   AgentUserTurn,
+  AllowRule,
+  AllowRuleScope,
   ApprovalPolicy,
   BotSummary,
   SubagentDelegateBot,
+  SubagentApprovalOutcome,
 } from "@workspace/agent-client";
 import { LOCAL_STORAGE_KEYS } from "@workspace/shared/constants";
 import type { ModelEffort } from "@workspace/shared/constants";
@@ -31,6 +34,7 @@ import { useTranslation } from "react-i18next";
 
 import type { ToolApprovalAnswer } from "../blocks/chain-of-turn";
 import { toastManager } from "../components/toast";
+import type { SubagentApprovalRequest } from "../lib/session-client";
 import { useAgentSession } from "../hooks/use-agent-session";
 import type { SubmitMode } from "../hooks/use-agent-session";
 import { useReadMark } from "../hooks/use-read-mark";
@@ -72,12 +76,15 @@ export type ConversationMode = "main" | "side";
 
 /** The Composer controls that only a top-level session carries. */
 export type ConversationConfiguration = {
+  /** Active Allow Rules on this session. */
+  readonly allowRules?: readonly AllowRule[];
   /** The Approval Policy a new turn runs with. */
   readonly approvalPolicy: ApprovalPolicy;
   /** The Bot's Model that settings no longer resolve, when there is one. */
   readonly missingModel?: ModelRef;
   /** Every Model the reader can pick. */
   readonly models: ModelOption[];
+  readonly onAllowRulesChange?: (rules: AllowRule[]) => void;
   readonly onApprovalPolicyChange: (policy: ApprovalPolicy) => void;
   readonly onConfigureModel: () => void;
   readonly onModelChange: (model: ModelRef) => void;
@@ -318,11 +325,48 @@ export function Conversation({
     onEvent,
   });
 
+  const invalidateRuleTargets = React.useCallback(
+    (scope?: AllowRuleScope) => {
+      if (!scope) {
+        return;
+      }
+      if (sessionId) {
+        void queryClient.invalidateQueries({
+          queryKey: ["getSession", sessionId],
+        });
+      }
+      if (scope === "project") {
+        void queryClient.invalidateQueries({ queryKey: ["list_projects"] });
+      }
+      if (scope === "bot") {
+        void queryClient.invalidateQueries({ queryKey: ["list_bots"] });
+        void queryClient.invalidateQueries({ queryKey: ["bot", botId] });
+      }
+    },
+    [botId, sessionId]
+  );
+
   const subagentOpener = useSubagentOpener();
+  /*
+   * This identity must not change on every render. `useBackgroundActivityControls`
+   * memoizes its controls against the ports it receives, the value memoizes
+   * against those controls, and an effect reports the value up on every change.
+   * A fresh function here makes the report fire on each render, the caller sets
+   * state, and the tree re-renders without end.
+   */
+  const handleRespondSubagentApproval = React.useCallback(
+    async (input: SubagentApprovalRequest): Promise<SubagentApprovalOutcome> => {
+      const outcome = await respondSubagentApproval(input);
+      invalidateRuleTargets(input.allowRuleScope);
+
+      return outcome;
+    },
+    [invalidateRuleTargets, respondSubagentApproval]
+  );
   const activityControls = useBackgroundActivityControls({
     cancelTimer,
     killJob,
-    respondSubagentApproval,
+    respondSubagentApproval: handleRespondSubagentApproval,
     stopSubagent,
   });
   const activitySnapshot = React.useMemo(
@@ -712,15 +756,26 @@ export function Conversation({
         approvalId,
         approved,
         reason: answer?.reason,
+        ...(answer?.allowRuleScope === undefined
+          ? {}
+          : { allowRuleScope: answer.allowRuleScope }),
         data: answer?.data,
         payload: {
           model,
           modelEffort,
           projectId,
         },
+      }).then(() => {
+        invalidateRuleTargets(answer?.allowRuleScope);
       });
     },
-    [addToolApprovalResponse, model, modelEffort, projectId]
+    [
+      addToolApprovalResponse,
+      invalidateRuleTargets,
+      model,
+      modelEffort,
+      projectId,
+    ]
   );
 
   const handleLoadOlderTurns = React.useCallback(() => {
@@ -778,6 +833,7 @@ export function Conversation({
                 <SessionComposer
                   acceptsImage={acceptsImage}
                   activity={activityValue}
+                  allowRules={configuration.allowRules}
                   approvalPolicy={configuration.approvalPolicy}
                   commands={promptCommands}
                   compactDisabled={
@@ -791,6 +847,7 @@ export function Conversation({
                   model={model}
                   modelEffort={modelEffort}
                   models={configuration.models}
+                  onAllowRulesChange={configuration.onAllowRulesChange}
                   onApprovalPolicyChange={configuration.onApprovalPolicyChange}
                   onBusyModeChange={setBusyMode}
                   {...(model === undefined

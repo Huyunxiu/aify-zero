@@ -8,6 +8,7 @@
  */
 import { buildPromptTurn } from "@workspace/agent";
 import { DEFAULT_BOT_ID } from "@workspace/agent-client";
+import type { ApprovalPolicy } from "@workspace/agent-client";
 import { startFakeProvider } from "@workspace/agent/testing";
 import type { FakeProvider, Scenario } from "@workspace/agent/testing";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
@@ -125,11 +126,15 @@ async function useProvider(scenario: Scenario): Promise<FakeProvider> {
 async function startSession(input: {
   sessionId: string;
   botId?: string;
+  approvalPolicy?: ApprovalPolicy;
   prompt?: string;
 }): Promise<void> {
   await client.session.createSession({
     sessionId: input.sessionId,
     ...(input.botId === undefined ? {} : { botId: input.botId }),
+    ...(input.approvalPolicy === undefined
+      ? {}
+      : { approvalPolicy: input.approvalPolicy }),
     model: MODEL,
     turns: [buildPromptTurn(input.prompt ?? "Do the task.")],
   });
@@ -208,7 +213,10 @@ describe("Automation tools", () => {
         { when: { stream: true }, answer: "Created." },
       ],
     });
-    await startSession({ sessionId: "s-automation-create" });
+    await startSession({
+      sessionId: "s-automation-create",
+      approvalPolicy: "unrestricted",
+    });
 
     void provider;
 
@@ -255,7 +263,10 @@ describe("Automation tools", () => {
         { when: { stream: true }, answer: "Changed." },
       ],
     });
-    await startSession({ sessionId: "s-automation-own-update" });
+    await startSession({
+      sessionId: "s-automation-own-update",
+      approvalPolicy: "unrestricted",
+    });
 
     void provider;
 
@@ -301,7 +312,11 @@ describe("Automation tools", () => {
         { when: { stream: true }, answer: "It was refused." },
       ],
     });
-    await startSession({ sessionId: "s-automation-foreign", botId: bot.id });
+    await startSession({
+      sessionId: "s-automation-foreign",
+      botId: bot.id,
+      approvalPolicy: "unrestricted",
+    });
 
     await waitForRequestText(provider, "No Automation has id");
 
@@ -335,12 +350,238 @@ describe("Automation tools", () => {
     await startSession({
       sessionId: "s-automation-foreign-delete",
       botId: bot.id,
+      approvalPolicy: "unrestricted",
     });
 
     await waitForRequestText(provider, "No Automation has id");
 
     const after = await client.automation.get({ automationId: automation.id });
     expect(after.automation.id).toBe(automation.id);
+  });
+
+  test("default edit policy pauses automation-create for approval", async () => {
+    const provider = await useProvider({
+      name: "automation-edit-wait",
+      rules: [
+        { when: { stream: false }, answer: "Title" },
+        {
+          when: { stream: true },
+          toolCall: {
+            name: "automation-create",
+            args: {
+              prompt: "Blocked under edit.",
+              name: "Guarded",
+              recurrence: { type: "daily", at: "09:00" },
+            },
+          },
+        },
+        { when: { stream: true }, answer: "Done." },
+      ],
+    });
+    await startSession({ sessionId: "s-automation-edit-wait" });
+
+    const { session } = await waitForAsync(
+      async () => {
+        const result = await client.session.getSession({
+          sessionId: "s-automation-edit-wait",
+        });
+        return result.session?.status === "wait_review" ? result : undefined;
+      },
+      () => "session never paused for automation-create approval"
+    );
+
+    expect(provider.requests.length).toBeGreaterThan(0);
+    expect(session?.status).toBe("wait_review");
+    const list = await client.automation.list({});
+    expect(
+      list.automations.find((row) => row.name === "Guarded")
+    ).toBeUndefined();
+  });
+
+  test("automation-create and automation-update refuse a looser policy than the session", async () => {
+    const automation = await server.runtime.automationStore.create({
+      botId: DEFAULT_BOT_ID,
+      prompt: "Ceiling check.",
+      model: MODEL,
+      recurrence: { type: "interval", everySeconds: 300 },
+    });
+    const provider = await useProvider({
+      name: "automation-policy-ceiling",
+      rules: [
+        { when: { stream: false }, answer: "Title" },
+        {
+          when: { stream: true, bodyContains: "Ceiling test." },
+          toolCall: {
+            name: "automation-create",
+            args: {
+              prompt: "Too permissive",
+              approvalPolicy: "unrestricted",
+              recurrence: { type: "daily", at: "09:00" },
+            },
+          },
+        },
+        {
+          when: {
+            stream: true,
+            bodyContains: "is looser than this session's policy",
+          },
+          toolCall: {
+            name: "automation-update",
+            args: {
+              automationId: automation.id,
+              approvalPolicy: "auto",
+            },
+          },
+        },
+        { when: { stream: true }, answer: "Stopped." },
+      ],
+    });
+    await server.runtime.store.saveSession({
+      id: "s-automation-ceiling",
+      title: "ceiling",
+      approvalPolicy: "edit",
+      allowRules: [
+        { kind: "tool", toolName: "automation-create" },
+        { kind: "tool", toolName: "automation-update" },
+      ],
+      metadata: {},
+    });
+    await startSession({
+      sessionId: "s-automation-ceiling",
+      approvalPolicy: "edit",
+      prompt: "Ceiling test.",
+    });
+
+    await waitForAsync(
+      async () => {
+        const result = await client.session.getSession({
+          sessionId: "s-automation-ceiling",
+        });
+        return result.session?.status === "done" ? result.session : undefined;
+      },
+      () => "session never settled after ceiling refusals"
+    );
+    const latest = provider.requests.at(-1)?.body as Record<string, unknown>;
+    const toolText = textOfRole(latest, "tool");
+    const after = await client.automation.get({ automationId: automation.id });
+
+    expect(toolText).toContain("is looser than this session's policy");
+    expect(after.automation.approvalPolicy).not.toBe("auto");
+  });
+  test("an update that keeps a looser stored policy is refused", async () => {
+    const automation = await server.runtime.automationStore.create({
+      botId: DEFAULT_BOT_ID,
+      prompt: "Original prompt.",
+      model: MODEL,
+      approvalPolicy: "unrestricted",
+      recurrence: { type: "interval", everySeconds: 300 },
+    });
+    const provider = await useProvider({
+      name: "automation-stored-policy-ceiling",
+      rules: [
+        { when: { stream: false }, answer: "Title" },
+        {
+          when: { stream: true, bodyContains: "Rewrite the stored policy." },
+          toolCall: {
+            name: "automation-update",
+            args: {
+              automationId: automation.id,
+              prompt: "Replaced prompt.",
+            },
+          },
+        },
+        {
+          when: {
+            stream: true,
+            bodyContains: "is looser than this session's policy",
+          },
+          answer: "Stopped.",
+        },
+      ],
+    });
+    await server.runtime.store.saveSession({
+      id: "s-automation-stored-ceiling",
+      title: "stored ceiling",
+      approvalPolicy: "readonly",
+      allowRules: [{ kind: "tool", toolName: "automation-update" }],
+      metadata: {},
+    });
+    await startSession({
+      sessionId: "s-automation-stored-ceiling",
+      approvalPolicy: "readonly",
+      prompt: "Rewrite the stored policy.",
+    });
+
+    await waitForAsync(
+      async () => {
+        const result = await client.session.getSession({
+          sessionId: "s-automation-stored-ceiling",
+        });
+        return result.session?.status === "done" ? result.session : undefined;
+      },
+      () => "session never settled after the stored-policy refusal"
+    );
+    const latest = provider.requests.at(-1)?.body as Record<string, unknown>;
+    const toolText = textOfRole(latest, "tool");
+    const after = await client.automation.get({ automationId: automation.id });
+
+    expect(toolText).toContain("is looser than this session's policy");
+    expect(after.automation.prompt).toBe("Original prompt.");
+  });
+  test("a stricter session can disable a looser Automation", async () => {
+    const automation = await server.runtime.automationStore.create({
+      botId: DEFAULT_BOT_ID,
+      prompt: "Keep running.",
+      model: MODEL,
+      approvalPolicy: "unrestricted",
+      recurrence: { type: "interval", everySeconds: 300 },
+    });
+    const provider = await useProvider({
+      name: "automation-disable-looser",
+      rules: [
+        { when: { stream: false }, answer: "Title" },
+        {
+          when: { stream: true, bodyContains: "Disable the loose one." },
+          toolCall: {
+            name: "automation-update",
+            args: { automationId: automation.id, enabled: false },
+          },
+        },
+        {
+          when: { stream: true, bodyContains: "updated" },
+          answer: "Disabled.",
+        },
+        { when: { stream: true }, answer: "Done." },
+      ],
+    });
+    await server.runtime.store.saveSession({
+      id: "s-automation-disable",
+      title: "disable",
+      approvalPolicy: "readonly",
+      allowRules: [{ kind: "tool", toolName: "automation-update" }],
+      metadata: {},
+    });
+    await startSession({
+      sessionId: "s-automation-disable",
+      approvalPolicy: "readonly",
+      prompt: "Disable the loose one.",
+    });
+
+    await waitForAsync(
+      async () => {
+        const result = await client.session.getSession({
+          sessionId: "s-automation-disable",
+        });
+        return result.session?.status === "done" ? result.session : undefined;
+      },
+      () => "session never settled after disabling the Automation"
+    );
+    const latest = provider.requests.at(-1)?.body as Record<string, unknown>;
+    const toolText = textOfRole(latest, "tool");
+    const after = await client.automation.get({ automationId: automation.id });
+
+    expect(toolText).not.toContain("is looser than this session's policy");
+    expect(after.automation.enabled).toBeFalsy();
   });
 });
 

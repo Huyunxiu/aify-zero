@@ -11,6 +11,11 @@ import type {
   McpServerConfig,
   RunnerStartReport,
 } from "@workspace/agent";
+import { dedupeAllowRules } from "@workspace/agent-client";
+import type {
+  AllowRule,
+  ApprovalJudgeEventPayload,
+} from "@workspace/agent-client";
 import type { Database } from "@workspace/db";
 import { logger } from "@workspace/shared/logger";
 
@@ -171,6 +176,41 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     resolveDirectories: resolveSessionDirectories,
     paths,
   });
+  const loadAllowRules = async (input: {
+    sessionId?: string;
+    botId: string;
+    projectId?: string;
+  }): Promise<AllowRule[]> => {
+    const [session, project, bot] = await Promise.all([
+      input.sessionId === undefined
+        ? Promise.resolve(null)
+        : store.getSessionById(input.sessionId),
+      input.projectId === undefined
+        ? Promise.resolve(null)
+        : projectRepo.findById(input.projectId),
+      input.projectId === undefined
+        ? resolveBotForRun(botRepo, input.botId)
+        : Promise.resolve(null),
+    ]);
+    const persistentRules = project?.allowRules ?? bot?.allowRules ?? [];
+    return dedupeAllowRules([
+      ...(session?.allowRules ?? []),
+      ...persistentRules,
+    ]);
+  };
+  const onJudgeEvent = async (
+    sessionId: string,
+    payload: ApprovalJudgeEventPayload
+  ): Promise<void> => {
+    await store.appendSessionEvent({
+      sessionId,
+      event: {
+        type: "approval.judge",
+        at: Date.now(),
+        payload,
+      },
+    });
+  };
   const resolveSessionHost = createSessionHostResolver({
     settings: settingsService,
     resolveDirectories: resolveSessionDirectories,
@@ -185,6 +225,8 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     resolveDelegatableBots: (botId) => resolveDelegatableBots(botRepo, botId),
     botTools: () => botTools.port,
     automationTools: () => automationTools.port,
+    loadAllowRules,
+    onJudgeEvent,
   });
   const resolveSubagentHost = createSubagentHostResolver({
     bots: botRepo,
@@ -195,6 +237,8 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     paths,
     transcripts: store.transcripts,
     env,
+    loadAllowRules,
+    onJudgeEvent,
   });
   /**
    * A Delegated Bot's display facts, for Activity rows and Completion Notices.
@@ -298,6 +342,12 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     findConfiguredModel: (ref) => settingsService.findConfiguredModel(ref),
     resolveBotForRun: (botId) => resolveBotForRun(botRepo, botId),
     findProjectById: (id) => projectRepo.findById(id),
+    addProjectAllowRule: (projectId, rule) =>
+      projectRepo.addAllowRule(projectId, rule),
+    addBotAllowRule: async (botId, rule) => {
+      await botRepo.addAllowRule(botId, rule);
+      botsChanged.emit({ action: "updated", botId });
+    },
   });
 
   const botService = createBotService({

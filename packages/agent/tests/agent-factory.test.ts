@@ -1,4 +1,8 @@
-import type { InboxItem } from "@workspace/agent-client";
+import { mkdtempSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import type { AllowRule, InboxItem } from "@workspace/agent-client";
 import { tool } from "ai";
 import type { Tool } from "ai";
 import { describe, expect, test } from "vitest";
@@ -26,6 +30,15 @@ import { testModel, testResolveModel } from "./helpers/model-target.js";
 import { testSandbox } from "./helpers/sandbox.js";
 import { unusedSubagents } from "./helpers/unused-subagents.js";
 
+/**
+ * The project directory every agent in this file runs in.
+ *
+ * The suggestion repeats the directory the sandbox resolved, so the fixture and
+ * the assertions read one value.
+ */
+const PROJECT_DIR = realpathSync(mkdtempSync(join(tmpdir(), "agent-factory-")));
+const SESSION_DIR = join(PROJECT_DIR, "session-1");
+
 const makeAgent = (
   options: Partial<Parameters<typeof createSessionAgent>[0]> = {}
 ) =>
@@ -35,9 +48,9 @@ const makeAgent = (
     session: new AgentSession({ turns: [] }),
     model: { ref: testModel() },
     resolveModel: testResolveModel,
-    projectDirs: ["/tmp"],
-    sessionDir: "/tmp/session-1",
-    sandbox: testSandbox("/tmp", "/tmp/session-1"),
+    projectDirs: [PROJECT_DIR],
+    sessionDir: SESSION_DIR,
+    sandbox: testSandbox(PROJECT_DIR, SESSION_DIR),
     // The subagent tool group is on by default; these tests never start a
     // child, so a factory that refuses to run keeps the assembly honest.
     subagentFactory: unusedSubagents(),
@@ -146,9 +159,9 @@ describe(createSessionAgent, () => {
         session: new AgentSession({ turns: [] }),
         model: { ref: testModel() },
         resolveModel: testResolveModel,
-        projectDirs: ["/tmp"],
-        sessionDir: "/tmp/session-1",
-        sandbox: testSandbox("/tmp", "/tmp/session-1"),
+        projectDirs: [PROJECT_DIR],
+        sessionDir: SESSION_DIR,
+        sandbox: testSandbox(PROJECT_DIR, SESSION_DIR),
       })
     ).rejects.toThrow("subagentFactory");
   });
@@ -189,9 +202,9 @@ describe(createSessionAgent, () => {
       session: new AgentSession({ turns: [] }),
       model: { ref: testModel() },
       resolveModel: testResolveModel,
-      projectDirs: ["/tmp"],
-      sessionDir: "/tmp/session-1",
-      sandbox: testSandbox("/tmp", "/tmp/session-1"),
+      projectDirs: [PROJECT_DIR],
+      sessionDir: SESSION_DIR,
+      sandbox: testSandbox(PROJECT_DIR, SESSION_DIR),
       enabledToolGroups: { subagent: false },
     });
 
@@ -215,17 +228,23 @@ describe(createSessionAgent, () => {
       ])
     );
 
-    // 默认档放行改动；问卷仍然要问，那是组合根唯一保留的一问。
-    await expect(decide(agent, "write-file")).resolves.toStrictEqual({
+    // Default edit passes workspace writes; questionnaires still ask.
+    await expect(
+      decide(agent, "write-file", { path: "notes.md" })
+    ).resolves.toStrictEqual({
+      decision: "allow",
+    });
+    await expect(
+      decide(agent, "edit-file", { path: "notes.md" })
+    ).resolves.toStrictEqual({
       decision: "allow",
     });
     await expect(decide(agent, "delete-file")).resolves.toStrictEqual({
-      decision: "allow",
+      decision: "ask",
     });
     await expect(decide(agent, "questionnaire")).resolves.toStrictEqual({
       decision: "ask",
     });
-    await expect(decide(agent, "read-file")).resolves.toBeUndefined();
   });
 
   test("registers the timer tools only when the session has timers", async () => {
@@ -248,7 +267,9 @@ describe(createSessionAgent, () => {
     await expect(decide(agent, "host-tool")).resolves.toStrictEqual({
       decision: "deny",
     });
-    await expect(decide(agent, "read-file")).resolves.toBeUndefined();
+    await expect(decide(agent, "read-file")).resolves.toStrictEqual({
+      decision: "allow",
+    });
   });
 
   test("adds host extensions after the defaults", async () => {
@@ -358,16 +379,85 @@ describe(createSessionAgent, () => {
 });
 
 describe("approval policy", () => {
-  test("edit approves a mutation and still asks the interview", async () => {
+  test("edit approves workspace edits, asks commands/external writes, and asks the interview", async () => {
     const agent = await makeAgent({ approvalPolicy: "edit" });
 
-    await expect(decide(agent, "write-file")).resolves.toStrictEqual({
+    await expect(
+      decide(agent, "write-file", { path: "notes.md" })
+    ).resolves.toStrictEqual({
       decision: "allow",
+    });
+    await expect(
+      decide(agent, "write-file", { path: ".git/hooks/pre-commit" })
+    ).resolves.toMatchObject({ decision: "ask" });
+    await expect(
+      decide(agent, "bash", { command: "pnpm test" })
+    ).resolves.toMatchObject({
+      decision: "ask",
+      descriptor: {
+        suggestion: {
+          rule: {
+            kind: "command",
+            tool: "bash",
+            command: "pnpm test",
+            cwd: PROJECT_DIR,
+          },
+        },
+      },
     });
     await expect(decide(agent, "questionnaire")).resolves.toStrictEqual({
       decision: "ask",
     });
-    await expect(decide(agent, "read-file")).resolves.toBeUndefined();
+    await expect(decide(agent, "read-file")).resolves.toStrictEqual({
+      decision: "allow",
+    });
+  });
+
+  test("allow rules outrank edit ask but never override readonly refusal", async () => {
+    const allowBash = {
+      kind: "command" as const,
+      tool: "bash" as const,
+      command: "pnpm test",
+      cwd: PROJECT_DIR,
+    };
+
+    const editAgent = await makeAgent({
+      approvalPolicy: "edit",
+      allowRules: [allowBash],
+    });
+    await expect(
+      decide(editAgent, "bash", { command: "pnpm test" })
+    ).resolves.toStrictEqual({ decision: "allow" });
+    await expect(
+      decide(editAgent, "bash", { command: "pnpm test packages/agent" })
+    ).resolves.toMatchObject({ decision: "ask" });
+
+    const readonlyAgent = await makeAgent({
+      approvalPolicy: "readonly",
+      allowRules: [allowBash],
+    });
+    await expect(
+      decide(readonlyAgent, "bash", { command: "pnpm test" })
+    ).resolves.toStrictEqual({
+      decision: "deny",
+      reason: "This session's approval policy refuses shell commands.",
+    });
+  });
+
+  test("fails closed to ask when the approval engine throws", async () => {
+    const throwingRule = {
+      get kind(): never {
+        throw new Error("boom");
+      },
+    } as unknown as AllowRule;
+    const agent = await makeAgent({ allowRules: [throwingRule] });
+
+    await expect(
+      decide(agent, "bash", { command: "echo hi" })
+    ).resolves.toMatchObject({
+      decision: "ask",
+      reason: "The approval engine failed, so this call needs your review.",
+    });
   });
 
   test("read-only denies a mutation and a command", async () => {
@@ -410,7 +500,9 @@ describe("approval policy", () => {
   test("spawning a subagent is not an interview", async () => {
     const agent = await makeAgent();
 
-    await expect(decide(agent, "create-subagent")).resolves.toBeUndefined();
+    await expect(decide(agent, "create-subagent")).resolves.toStrictEqual({
+      decision: "allow",
+    });
   });
 
   test("unrestricted closes the host's ask for a destructive tool", async () => {

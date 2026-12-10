@@ -1,5 +1,6 @@
 import { isAbsolute, resolve } from "node:path";
 
+import { allowRuleSchema } from "@workspace/agent-client";
 import z from "zod";
 
 /**
@@ -53,6 +54,7 @@ export const projectUpdateSchema = z
   .object({
     projectId: z.string(),
     ...projectFields,
+    allowRules: z.array(allowRuleSchema).optional(),
   })
   .refine(dirsAreDistinct, distinctDirsOptions);
 

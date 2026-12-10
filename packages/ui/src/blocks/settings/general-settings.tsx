@@ -1,3 +1,5 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ModelRef } from "@workspace/shared/model";
 import { useLang } from "@workspace/ui/blocks/lang-provider";
 import { Button } from "@workspace/ui/components/button";
 import { Input } from "@workspace/ui/components/input";
@@ -10,6 +12,8 @@ import {
   SelectValue,
 } from "@workspace/ui/components/select";
 import { toastManager } from "@workspace/ui/components/toast";
+import { flattenModels, parseModelRef } from "@workspace/ui/lib/models";
+import type { ModelOption } from "@workspace/ui/lib/models";
 import { client } from "@workspace/ui/lib/orpc";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -26,6 +30,67 @@ import {
   SettingSeparator,
 } from "./setting-frame";
 
+/** The value that means "no Approval Judge model: follow the session model". */
+const FOLLOW_SESSION_VALUE = "__follow_session__";
+
+export type ApprovalJudgeModelSelectProps = {
+  disabled: boolean;
+  models: readonly ModelOption[];
+  onModelChange: (model: ModelRef | null) => void;
+  value: ModelRef | null;
+};
+
+/**
+ * The Approval Judge model selector.
+ */
+export function ApprovalJudgeModelSelect({
+  disabled,
+  models,
+  onModelChange,
+  value,
+}: ApprovalJudgeModelSelectProps) {
+  const { t } = useTranslation();
+  const items = [
+    {
+      label: t("settings.general.approvalJudgeModel.followSession"),
+      value: FOLLOW_SESSION_VALUE,
+    },
+    ...models.map((option) => ({
+      label: `${option.providerName} · ${option.name}`,
+      value: JSON.stringify(option.ref),
+    })),
+  ];
+  const currentValue = value ? JSON.stringify(value) : FOLLOW_SESSION_VALUE;
+  const selectionValid = items.some((item) => item.value === currentValue);
+
+  return (
+    <Select
+      disabled={disabled}
+      items={items}
+      onValueChange={(nextValue) => {
+        if (!nextValue) {
+          return;
+        }
+        onModelChange(parseModelRef(nextValue) ?? null);
+      }}
+      value={selectionValid ? currentValue : FOLLOW_SESSION_VALUE}
+    >
+      <SelectTrigger className="w-56 border-none shadow-xs">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent alignItemWithTrigger>
+        <SelectGroup>
+          {items.map((option) => (
+            <SelectItem key={option.value} value={option.value}>
+              {option.label}
+            </SelectItem>
+          ))}
+        </SelectGroup>
+      </SelectContent>
+    </Select>
+  );
+}
+
 /**
  * Sign another device in.
  *
@@ -38,9 +103,28 @@ import {
  */
 export function GeneralSettings() {
   const { t } = useTranslation();
+  const queryClient = useQueryClient();
   const langContext = useLang();
   const [link, setLink] = useState<string>();
   const [creating, setCreating] = useState(false);
+
+  const settingsQuery = useQuery({
+    queryKey: ["settings"],
+    queryFn: async () => await client.setting.get(),
+  });
+
+  const judgeMutation = useMutation({
+    mutationFn: async (approvalJudgeModel: ModelRef | null) =>
+      await client.setting.update({ approvalJudgeModel }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["settings"] });
+    },
+    onError: () => {
+      toastManager.add({ title: t("requestFailed"), type: "error" });
+    },
+  });
+
+  const activeModels = flattenModels(settingsQuery.data?.providers ?? []);
 
   const items = langContext.langOptions.map((theme) => ({
     label: theme.nativeName,
@@ -103,6 +187,27 @@ export function GeneralSettings() {
                 </SelectGroup>
               </SelectContent>
             </Select>
+          </SettingItemActions>
+        </SettingItem>
+        <SettingSeparator />
+        <SettingItem variant="muted">
+          <SettingItemContent>
+            <SettingItemTitle className="line-clamp-1">
+              {t("settings.general.approvalJudgeModel.title")}
+            </SettingItemTitle>
+            <SettingItemDescription>
+              {t("settings.general.approvalJudgeModel.description")}
+            </SettingItemDescription>
+          </SettingItemContent>
+          <SettingItemActions>
+            <ApprovalJudgeModelSelect
+              disabled={judgeMutation.isPending}
+              models={activeModels}
+              onModelChange={(model) => {
+                judgeMutation.mutate(model);
+              }}
+              value={settingsQuery.data?.approvalJudgeModel ?? null}
+            />
           </SettingItemActions>
         </SettingItem>
         <SettingSeparator />

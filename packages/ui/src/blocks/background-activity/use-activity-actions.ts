@@ -41,7 +41,7 @@ export type BackgroundActivityControls = {
    * draws the same decision can move with it at once.
    */
   readonly respondSubagentApproval: (
-    input: Omit<SubagentApprovalRequest, "reason">
+    input: SubagentApprovalRequest
   ) => Promise<boolean>;
   readonly killJob: (item: BackgroundJobItem) => void;
   readonly cancelTimer: (item: BackgroundTimerItem) => void;
@@ -95,12 +95,16 @@ export function useBackgroundActivityControls({
         subagentSessionId,
         approvalId,
         approved,
+        reason,
+        allowRuleScope,
       }): Promise<boolean> =>
         await run(`approval:${approvalId}`, () =>
           respondSubagentApproval({
             approvalId,
             approved,
             subagentSessionId,
+            ...(reason === undefined ? {} : { reason }),
+            ...(allowRuleScope === undefined ? {} : { allowRuleScope }),
           })
         ),
       killJob: (item: BackgroundJobItem) => {

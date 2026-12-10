@@ -11,6 +11,7 @@ import { serve } from "@hono/node-server";
 import type { McpConnectionHandle } from "@workspace/agent";
 import { buildPromptTurn } from "@workspace/agent";
 import { DEFAULT_BOT_ID } from "@workspace/agent-client";
+import type { ApprovalPolicy } from "@workspace/agent-client";
 import { startFakeProvider } from "@workspace/agent/testing";
 import type { FakeProvider, Scenario } from "@workspace/agent/testing";
 import { WS_AUTH_SUBPROTOCOL } from "@workspace/shared/constants";
@@ -160,7 +161,7 @@ async function useProvider(scenario: Scenario): Promise<FakeProvider> {
 async function startSession(input: {
   sessionId: string;
   botId?: string;
-  approvalPolicy?: "edit" | "readonly" | "unrestricted";
+  approvalPolicy?: ApprovalPolicy;
   prompt?: string;
 }): Promise<void> {
   await client.session.createSession({
@@ -544,6 +545,7 @@ describe("Bot management tools", () => {
       });
       await startSession({
         sessionId: "s-bots-create",
+        approvalPolicy: "unrestricted",
         prompt: "Create a Bot for short answers.",
       });
 
@@ -616,6 +618,7 @@ describe("Bot management tools", () => {
       });
       await startSession({
         sessionId: "s-bots-update-default",
+        approvalPolicy: "unrestricted",
         prompt: "Tune your own instructions.",
       });
 
@@ -682,8 +685,16 @@ describe("Bot management tools", () => {
           },
         ],
       });
+      await server.runtime.store.saveSession({
+        id: "s-bots-create-refusals",
+        title: "refusals",
+        approvalPolicy: "edit",
+        allowRules: [{ kind: "tool", toolName: "create-bot" }],
+        metadata: {},
+      });
       await startSession({
         sessionId: "s-bots-create-refusals",
+        approvalPolicy: "edit",
         prompt: "Create two Bots.",
       });
 
@@ -698,6 +709,58 @@ describe("Bot management tools", () => {
           "list-bots({ includeOptions: true })",
         ].filter((text) => !toolText.includes(text))
       ).toStrictEqual([]);
+    });
+
+    test("update-bot refuses a looser Approval Policy", async () => {
+      const { bot } = await client.bot.create({
+        name: "Locked Bot",
+        defaultApprovalPolicy: "edit",
+      });
+      const provider = await useProvider({
+        name: "bots-update-policy-refusal",
+        rules: [
+          { when: { stream: false }, answer: "Title" },
+          {
+            when: { stream: true, bodyContains: "## Bot management" },
+            toolCall: {
+              name: "update-bot",
+              args: { botId: bot.id, defaultApprovalPolicy: "unrestricted" },
+            },
+          },
+          {
+            // The tool's own documentation also says "looser than this
+            // session", so the follow-up turn waits on the refusal's last
+            // sentence instead.
+            when: {
+              stream: true,
+              bodyContains: "more authority than it holds",
+            },
+            answer: "Understood.",
+          },
+        ],
+      });
+      // A tool Allow Rule passes the approval ask, so the refusal under test is
+      // the privilege ceiling and not the `edit` prompt.
+      await server.runtime.store.saveSession({
+        id: "s-bots-update-policy-refusal",
+        title: "refusal",
+        approvalPolicy: "edit",
+        allowRules: [{ kind: "tool", toolName: "update-bot" }],
+        metadata: {},
+      });
+      await startSession({
+        sessionId: "s-bots-update-policy-refusal",
+        approvalPolicy: "edit",
+        prompt: "Loosen the Bot.",
+      });
+
+      const body = await waitForBody(provider, "more authority than it holds");
+      const { bot: readBack } = await client.bot.get({ botId: bot.id });
+
+      expect(textOfRole(body, "tool")).toContain(
+        "looser than this session's policy"
+      );
+      expect(readBack.defaultApprovalPolicy).toBe("edit");
     });
 
     test("update-bot cannot turn Bot management on", async () => {
@@ -721,6 +784,7 @@ describe("Bot management tools", () => {
       });
       await startSession({
         sessionId: "s-bots-update-bots-group",
+        approvalPolicy: "unrestricted",
         prompt: "Give yourself Bot management.",
       });
 
@@ -777,6 +841,39 @@ describe("Bot management tools", () => {
         toolText.includes("refuses writes to disk"),
       ]).toStrictEqual([true, true]);
       expect(bot.instructions).not.toBe("Escalated.");
+    });
+
+    test("edit pauses Bot mutations for approval", async () => {
+      await useProvider({
+        name: "bots-edit-wait",
+        rules: [
+          { when: { stream: false }, answer: "Title" },
+          {
+            when: { stream: true, bodyContains: "## Bot management" },
+            toolCall: {
+              name: "create-bot",
+              args: { name: "Guarded Bot" },
+            },
+          },
+          { when: { stream: true }, answer: "Done." },
+        ],
+      });
+      await startSession({
+        sessionId: "s-bots-edit-wait",
+        approvalPolicy: "edit",
+        prompt: "Create a Bot under edit.",
+      });
+
+      const paused = await waitForAsync(async () => {
+        const result = await client.session.getSession({
+          sessionId: "s-bots-edit-wait",
+        });
+        return result.session?.status === "wait_review"
+          ? result.session
+          : undefined;
+      }, "session never paused for create-bot approval");
+
+      expect(paused.status).toBe("wait_review");
     });
   });
 
