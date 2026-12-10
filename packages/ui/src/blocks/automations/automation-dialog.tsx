@@ -502,7 +502,10 @@ export function AutomationDialog({
                     {(value: unknown) => labelOf(botLabels, value)}
                   </SelectValue>
                 </SelectTrigger>
-                <SelectContent align="start" alignItemWithTrigger={false}>
+                <SelectContent
+                  alignItemWithTrigger
+                  className="[&_[data-slot=select-item]]:pl-2.75"
+                >
                   {bots.map((bot) => (
                     <SelectItem key={bot.id} value={bot.id}>
                       {bot.name}
@@ -536,7 +539,10 @@ export function AutomationDialog({
                       {(value: unknown) => labelOf(recurrenceLabels, value)}
                     </SelectValue>
                   </SelectTrigger>
-                  <SelectContent align="start" alignItemWithTrigger={false}>
+                  <SelectContent
+                    alignItemWithTrigger
+                    className="[&_[data-slot=select-item]]:pl-2.75"
+                  >
                     <SelectItem value="daily">
                       {t("automations.form.recurrenceDaily")}
                     </SelectItem>
@@ -703,7 +709,10 @@ export function AutomationDialog({
                     {(value: unknown) => labelOf(approvalLabels, value)}
                   </SelectValue>
                 </SelectTrigger>
-                <SelectContent align="start" alignItemWithTrigger={false}>
+                <SelectContent
+                  alignItemWithTrigger
+                  className="[&_[data-slot=select-item]]:pl-2.75"
+                >
                   <SelectItem value={INHERIT}>
                     {t("automations.form.inheritBot")}
                   </SelectItem>
@@ -738,7 +747,10 @@ export function AutomationDialog({
                     {(value: unknown) => labelOf(effortLabels, value)}
                   </SelectValue>
                 </SelectTrigger>
-                <SelectContent align="start" alignItemWithTrigger={false}>
+                <SelectContent
+                  alignItemWithTrigger
+                  className="[&_[data-slot=select-item]]:pl-2.75"
+                >
                   <SelectItem value={INHERIT}>
                     {t("automations.form.inheritBot")}
                   </SelectItem>

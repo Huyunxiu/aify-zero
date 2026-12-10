@@ -102,13 +102,12 @@ test("Automation: the sidebar opens the page → a manual run creates the folder
     await promptBox.click();
     await page.keyboard.type(PROMPT);
 
-    // A dropdown's left edge matches its trigger's left edge. The shared Select
-    // default aligned the selected row instead, which shifted the popup right.
+    // The popup covers the trigger, and its left edge stays on the trigger's
+    // left edge. The item padding matches the trigger's, so the selected row
+    // does not shift the popup right.
     const botTrigger = page.locator("#automation-bot");
     const botTriggerBox = await botTrigger.boundingBox();
     await botTrigger.click();
-    // The popup animates in; measure it once the open animation has settled.
-    await page.waitForTimeout(300);
     const botPopupBox = await page
       .locator('[data-slot="select-content"]:visible')
       .boundingBox();
@@ -118,6 +117,9 @@ test("Automation: the sidebar opens the page → a manual run creates the folder
       throw new Error("the Bot select has no box");
     }
     expect(Math.abs(botPopupBox.x - botTriggerBox.x)).toBeLessThanOrEqual(1);
+    // The popup covers the trigger instead of opening below it.
+    expect(botPopupBox.y).toBeGreaterThanOrEqual(botTriggerBox.y);
+    expect(botPopupBox.y).toBeLessThan(botTriggerBox.y + botTriggerBox.height);
     await page.keyboard.press("Escape");
 
     await page.locator("#automation-model").click();
