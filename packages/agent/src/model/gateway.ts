@@ -2,7 +2,14 @@ import { createOpenAI } from "@ai-sdk/openai";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type { ModelRef } from "@workspace/shared/model";
 import { generateText } from "ai";
-import type { LanguageModel } from "ai";
+import type {
+  FinishReason,
+  InferGenerateOutput,
+  LanguageModel,
+  LanguageModelUsage,
+  OutputInterface,
+  ProviderMetadata,
+} from "ai";
 
 import type {
   GenerateTextRequest,
@@ -20,6 +27,34 @@ export interface ModelGatewayOptions {
   sessionId: string;
   /** 会话主目录；OpenCode 的网关要求带上。 */
   projectDir?: string;
+}
+
+/** The fields this module reads from one `generateText` result. */
+interface RawGenerateTextResult {
+  text: string;
+  usage: LanguageModelUsage;
+  finishReason: FinishReason;
+  finalStep: {
+    rawFinishReason?: string;
+    providerMetadata?: ProviderMetadata;
+    performance?: unknown;
+  };
+}
+
+/** Copy the fields one result keeps, with its parsed output when given. */
+function toGeneratedText<OUTPUT>(
+  result: RawGenerateTextResult,
+  output?: OUTPUT
+): GeneratedText<OUTPUT> {
+  return {
+    text: result.text,
+    usage: result.usage,
+    finishReason: result.finishReason,
+    rawFinishReason: result.finalStep.rawFinishReason,
+    providerMetadata: result.finalStep.providerMetadata,
+    performance: result.finalStep.performance,
+    ...(output === undefined ? {} : { output }),
+  };
 }
 
 /**
@@ -64,16 +99,20 @@ export function createModelGateway(options: ModelGatewayOptions): ModelGateway {
           // asks for them. Without this flag a strict endpoint sends no usage,
           // and the turn settles with no numbers to show.
           includeUsage: true,
+          // Some endpoints accept a `json_schema` response format. Without this
+          // flag the provider sends the schema nowhere and the answer is plain
+          // text, so a caller cannot rely on the shape it asked for.
+          supportsStructuredOutputs: true,
         }).chatModel(ref.modelId);
   };
 
   return {
     languageModel,
-    async generateText(
+    async generateText<OUTPUT extends OutputInterface = OutputInterface>(
       ref: ModelRef,
-      request: GenerateTextRequest
-    ): Promise<GeneratedText> {
-      const result = await generateText({
+      request: GenerateTextRequest<OUTPUT>
+    ): Promise<GeneratedText<InferGenerateOutput<OUTPUT>>> {
+      const base = {
         model: languageModel(ref),
         ...(request.system === undefined ? {} : { system: request.system }),
         prompt: request.prompt,
@@ -86,16 +125,16 @@ export function createModelGateway(options: ModelGatewayOptions): ModelGateway {
         ...(request.abortSignal === undefined
           ? {}
           : { abortSignal: request.abortSignal }),
-      });
-
-      return {
-        text: result.text,
-        usage: result.usage,
-        finishReason: result.finishReason,
-        rawFinishReason: result.finalStep.rawFinishReason,
-        providerMetadata: result.finalStep.providerMetadata,
-        performance: result.finalStep.performance,
       };
+
+      if (request.output === undefined) {
+        return toGeneratedText(await generateText(base));
+      }
+
+      // The parse and the schema check run inside `generateText`. A bad answer
+      // throws `NoObjectGeneratedError` here, so the caller never reads raw text.
+      const result = await generateText({ ...base, output: request.output });
+      return toGeneratedText(result, result.output);
     },
   };
 }

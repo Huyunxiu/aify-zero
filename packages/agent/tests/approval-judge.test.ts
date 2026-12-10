@@ -1,30 +1,67 @@
-import type { LanguageModelUsage, ModelMessage } from "ai";
+import type { ModelRef } from "@workspace/shared/model";
+import type {
+  InferGenerateOutput,
+  LanguageModelUsage,
+  ModelMessage,
+  OutputInterface,
+} from "ai";
 import { describe, expect, test, vi } from "vitest";
 
 import {
   buildJudgePrompt,
   createApprovalJudge,
 } from "../src/approval/judge.js";
-import type { ModelGateway } from "../src/kernel/model-gateway.js";
+import type {
+  GenerateTextRequest,
+  GeneratedText,
+  ModelGateway,
+} from "../src/kernel/model-gateway.js";
 
+const JUDGE_USAGE: LanguageModelUsage = {
+  inputTokens: 120,
+  inputTokenDetails: {
+    noCacheTokens: 120,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+  },
+  outputTokens: 18,
+  outputTokenDetails: { textTokens: 18, reasoningTokens: 0 },
+  totalTokens: 138,
+};
+
+/**
+ * A gateway that answers through the same output specification the judge sets.
+ *
+ * The responder returns the raw answer text. The fake then parses it with the
+ * specification, so a bad answer throws `NoObjectGeneratedError` exactly as the
+ * real gateway does.
+ */
 function makeFakeGateway(
-  responder: (prompt: string, system: string) => Promise<string> | string
+  responder: (prompt: string, system: string) => Promise<string> | string,
+  onRequest?: (request: GenerateTextRequest) => void
 ): ModelGateway {
   return {
     languageModel: () => {
       throw new Error("not used");
     },
-    generateText: async (_ref, request) => {
+    async generateText<OUTPUT extends OutputInterface = OutputInterface>(
+      _ref: ModelRef,
+      request: GenerateTextRequest<OUTPUT>
+    ): Promise<GeneratedText<InferGenerateOutput<OUTPUT>>> {
+      onRequest?.(request);
       const text = await responder(request.prompt, request.system ?? "");
-      return {
-        text,
-        usage: {
-          inputTokens: 120,
-          outputTokens: 18,
-          totalTokens: 138,
-        } as LanguageModelUsage,
-        finishReason: "stop",
-      };
+      if (request.output === undefined) {
+        return { text, usage: JUDGE_USAGE, finishReason: "stop" };
+      }
+      const output = await request.output.parseCompleteOutput(
+        { text },
+        {
+          response: { id: "r1", timestamp: new Date(0), modelId: "m1" },
+          usage: JUDGE_USAGE,
+          finishReason: "stop",
+        }
+      );
+      return { text, usage: JUDGE_USAGE, finishReason: "stop", output };
     },
   };
 }
@@ -323,9 +360,11 @@ describe(createApprovalJudge, () => {
     expect(deps.events[0]).toMatchObject({ decision: "ask" });
   });
 
-  test("reads one object inside a code fence", async () => {
+  test("fails closed when the answer is not the bare object the schema asks for", async () => {
     const deps = makeJudgeDeps();
     const judge = createApprovalJudge({
+      // The schema checks the raw answer. A fenced object is not the bare
+      // object, so it fails closed. This is stricter than a text parser.
       gateway: makeFakeGateway(
         () =>
           '```json\n{"decision":"deny","reason":"Writes outside the workspace."}\n```'
@@ -338,10 +377,66 @@ describe(createApprovalJudge, () => {
 
     const result = await judge(makeJudgeReq("fence", "t1", "git status"));
 
-    expect(result).toStrictEqual({
-      decision: "deny",
-      reason: "Blocked by auto approval: Writes outside the workspace.",
+    expect(result).toMatchObject({
+      decision: "ask",
+      descriptor: { judgeEscalation: "error" },
     });
+    expect(deps.events[0]).toMatchObject({
+      decision: "ask",
+      escalation: "error",
+      reason: "Approval Judge returned an unreadable response.",
+      usage: { inputTokens: 120, outputTokens: 18, totalTokens: 138 },
+    });
+  });
+
+  test("fails closed when the answer breaks the schema", async () => {
+    const deps = makeJudgeDeps();
+    const answers = [
+      '{"decision":"maybe","reason":"Unsure."}',
+      '{"decision":"allow","reason":""}',
+      '{"reason":"No decision."}',
+    ];
+    let call = 0;
+    const judge = createApprovalJudge({
+      gateway: makeFakeGateway(() => answers[call++] ?? ""),
+      resolveJudgeModel: () => deps.model,
+      projectDirs: deps.projectDirs,
+      sandboxDescription: deps.sandboxDescription,
+      onJudgeEvent: deps.onJudgeEvent,
+    });
+
+    for (const id of ["bad-decision", "empty-reason", "no-decision"]) {
+      const result = await judge(makeJudgeReq(id, "t1", "rm -rf /"));
+      expect(result).toMatchObject({
+        decision: "ask",
+        descriptor: { judgeEscalation: "error" },
+      });
+    }
+    expect(deps.events).toHaveLength(3);
+  });
+
+  test("asks the gateway for the verdict schema and the full answer budget", async () => {
+    const deps = makeJudgeDeps();
+    let seen: GenerateTextRequest | undefined;
+    const judge = createApprovalJudge({
+      gateway: makeFakeGateway(
+        () =>
+          JSON.stringify({ decision: "allow", reason: "Reads git status." }),
+        (request) => {
+          seen = request;
+        }
+      ),
+      resolveJudgeModel: () => deps.model,
+      projectDirs: deps.projectDirs,
+      sandboxDescription: deps.sandboxDescription,
+      onJudgeEvent: deps.onJudgeEvent,
+    });
+
+    await judge(makeJudgeReq("wired", "t1", "git status"));
+
+    expect(seen?.maxOutputTokens).toBe(1024);
+    expect(seen?.temperature).toBe(0);
+    expect(seen?.output).toBeDefined();
   });
 
   test("fails closed to ask when the call exceeds its time budget", async () => {

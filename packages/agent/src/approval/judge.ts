@@ -4,17 +4,38 @@ import type {
 } from "@workspace/agent-client";
 import { logger } from "@workspace/shared/logger";
 import type { ModelRef } from "@workspace/shared/model";
-import type { ModelMessage } from "ai";
+import { NoObjectGeneratedError, Output } from "ai";
+import type { LanguageModelUsage, ModelMessage } from "ai";
+import { z } from "zod";
 
 import type { ToolCallHookEvent, ToolStartDecision } from "../hooks-manager.js";
 import type { ModelGateway } from "../kernel/model-gateway.js";
 
 /** How long the judge may take before the call fails closed. */
 const JUDGE_TIMEOUT_MS = 30_000;
+/**
+ * The answer budget one judge call gets.
+ *
+ * The reasoning tokens count inside this budget. One measured answer used 345
+ * tokens, of which 317 were reasoning, so 1024 leaves room for the short verdict
+ * that follows the reasoning.
+ */
+const JUDGE_MAX_OUTPUT_TOKENS = 1024;
 const MAX_CONSECUTIVE_REFUSALS = 3;
 const MAX_TOTAL_REFUSALS = 6;
 const MAX_INPUT_PREVIEW = 600;
 const MAX_USER_TEXT_PREVIEW = 1000;
+
+/**
+ * The only answer the judge accepts.
+ *
+ * The provider checks the model answer against this schema. An answer that does
+ * not match throws, and the judge then fails closed to `ask`.
+ */
+const JUDGE_VERDICT_SCHEMA = z.object({
+  decision: z.enum(["allow", "deny"]),
+  reason: z.string().min(1),
+});
 
 /**
  * Record the audit event without letting the sink change the verdict.
@@ -153,44 +174,44 @@ export function buildJudgePrompt(input: {
   return `${prefix}${tail}`;
 }
 
-function tryParseJudgeJson(
-  text: string
-): { decision: "allow" | "deny"; reason: string } | null {
-  const parsed = JSON.parse(text) as { decision?: unknown; reason?: unknown };
-  if (
-    (parsed.decision === "allow" || parsed.decision === "deny") &&
-    typeof parsed.reason === "string" &&
-    parsed.reason.trim().length > 0
-  ) {
-    return {
-      decision: parsed.decision,
-      reason: parsed.reason.trim(),
-    };
+/**
+ * Copy the token counts an audit event keeps, and drop the fields it lacks.
+ *
+ * A provider may leave a count absent. An absent count stays absent in the
+ * event, so a reader can tell "zero" from "not reported".
+ */
+function judgeUsage(
+  usage: LanguageModelUsage | undefined
+): ApprovalJudgeEventPayload["usage"] {
+  if (!usage) {
+    return undefined;
   }
-  return null;
+  return {
+    ...(usage.inputTokens === undefined
+      ? {}
+      : { inputTokens: usage.inputTokens }),
+    ...(usage.outputTokens === undefined
+      ? {}
+      : { outputTokens: usage.outputTokens }),
+    ...(usage.totalTokens === undefined
+      ? {}
+      : { totalTokens: usage.totalTokens }),
+  };
 }
 
 /**
- * Read the judge's answer.
+ * Describe a failed judge call for the audit event.
  *
- * The answer is the whole response, or the whole body of one code fence. A
- * slice from the first `{` to the last `}` is not accepted: the pending call
- * sits in the judge's prompt, so a command can carry an `allow` object, and the
- * judge's own refusal that quotes it would then pass the call. A response that
- * is not one object in one of these two forms fails closed.
+ * A schema miss is the judge's own fault, not the Operator's, so it reads the
+ * same as any other unreadable answer. Any other error keeps its own message.
  */
-function parseJudgeVerdict(
-  rawText: string
-): { decision: "allow" | "deny"; reason: string } | null {
-  const trimmed = rawText.trim();
-  const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/iu.exec(trimmed);
-  const candidate = fenced ? fenced[1]!.trim() : trimmed;
-
-  try {
-    return tryParseJudgeJson(candidate);
-  } catch {
-    return null;
+function describeJudgeError(error: unknown): string {
+  if (NoObjectGeneratedError.isInstance(error)) {
+    return "Approval Judge returned an unreadable response.";
   }
+  return error instanceof Error && error.message
+    ? error.message
+    : "Approval Judge request failed.";
 }
 
 export type ApprovalJudgeDeps = {
@@ -240,29 +261,23 @@ export function createApprovalJudge(deps: ApprovalJudgeDeps) {
         system: APPROVAL_JUDGE_SYSTEM_PROMPT,
         prompt,
         temperature: 0,
-        maxOutputTokens: 256,
+        maxOutputTokens: JUDGE_MAX_OUTPUT_TOKENS,
+        // The provider checks the answer against this schema and the gateway
+        // returns the parsed value. The judge never parses text itself.
+        output: Output.object({ schema: JUDGE_VERDICT_SCHEMA }),
         abortSignal: AbortSignal.timeout(deps.timeoutMs ?? JUDGE_TIMEOUT_MS),
       });
-      usage = {
-        ...(result.usage.inputTokens === undefined
-          ? {}
-          : { inputTokens: result.usage.inputTokens }),
-        ...(result.usage.outputTokens === undefined
-          ? {}
-          : { outputTokens: result.usage.outputTokens }),
-        ...(result.usage.totalTokens === undefined
-          ? {}
-          : { totalTokens: result.usage.totalTokens }),
-      };
-      verdict = parseJudgeVerdict(result.text);
+      usage = judgeUsage(result.usage);
+      verdict = result.output ?? null;
       if (!verdict) {
         errorMessage = "Approval Judge returned an unreadable response.";
       }
     } catch (error) {
-      errorMessage =
-        error instanceof Error && error.message
-          ? error.message
-          : "Approval Judge request failed.";
+      // A schema miss still carries usage. Keep it in the audit record.
+      usage = NoObjectGeneratedError.isInstance(error)
+        ? judgeUsage(error.usage)
+        : undefined;
+      errorMessage = describeJudgeError(error);
     }
 
     if (!verdict || errorMessage) {
