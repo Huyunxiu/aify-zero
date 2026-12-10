@@ -393,3 +393,30 @@ describe("the judge answer", () => {
     });
   });
 });
+
+describe("the judge circuit breaker", () => {
+  test("counts refusals inside one turn, so a new turn starts at zero", async () => {
+    const deps = makeJudgeDeps();
+    const judge = createApprovalJudge({
+      gateway: makeFakeGateway(() =>
+        JSON.stringify({ decision: "deny", reason: "Writes outside." })
+      ),
+      resolveJudgeModel: () => deps.model,
+      projectDirs: deps.projectDirs,
+      sandboxDescription: deps.sandboxDescription,
+      onJudgeEvent: deps.onJudgeEvent,
+    });
+
+    const first = await judge(makeJudgeReq("a1", "turn-1", "rm -rf /"));
+    const second = await judge(makeJudgeReq("a2", "turn-1", "rm -rf /"));
+    // Two refusals are not three: the next turn must still get a denial, not an
+    // escalation.
+    const nextTurn = await judge(makeJudgeReq("a3", "turn-2", "rm -rf /"));
+
+    expect([first.decision, second.decision, nextTurn.decision]).toStrictEqual([
+      "deny",
+      "deny",
+      "deny",
+    ]);
+  });
+});

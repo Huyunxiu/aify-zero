@@ -712,6 +712,8 @@ describe("tightened edit, Allow Rules, and auto Approval Judge", () => {
   describe("auto policy and Approval Judge", () => {
     test("uses approvalJudgeModel, allows safe command, logs approval.judge, and excludes judge tokens from Turn Usage", async () => {
       const { projectId } = await createProjectDir("auto-judge-allow");
+      // The judge and the two main steps carry different token counts, so the
+      // assertion below can tell which of them the turn total holds.
       const provider = await useProvider("auto-judge-allow", [
         {
           when: {
@@ -722,6 +724,7 @@ describe("tightened edit, Allow Rules, and auto Approval Judge", () => {
             decision: "allow",
             reason: "Harmless echo requested by operator.",
           }),
+          usage: { inputTokens: 400, outputTokens: 200 },
         },
         {
           when: { stream: true, bodyContains: "Echo auto ok." },
@@ -729,10 +732,12 @@ describe("tightened edit, Allow Rules, and auto Approval Judge", () => {
             name: "bash",
             args: { command: "echo auto-ok", description: "Echo ok" },
           },
+          usage: { inputTokens: 70, outputTokens: 41 },
         },
         {
           when: { stream: true, bodyContains: "auto-ok" },
           answer: "Finished auto command.",
+          usage: { inputTokens: 70, outputTokens: 41 },
         },
       ]);
       await client.setting.update({ approvalJudgeModel: JUDGE_MODEL });
@@ -762,22 +767,21 @@ describe("tightened edit, Allow Rules, and auto Approval Judge", () => {
         | undefined;
       const turns = await sessionTurns("auto-allow-1");
       const assistant = turns.find((turn) => turn.type === "assistant");
-      const stepTotal = (assistant?.content ?? []).reduce(
-        (sum, step) => sum + (step.usage?.totalTokens ?? 0),
-        0
-      );
 
       expect({
         status: session.status,
         judgeModel: (judgeReq?.body as { model?: string } | undefined)?.model,
         eventDecision: judgePayload?.decision,
-        turnMatchesStepsOnly:
-          (assistant?.usage?.totalTokens ?? 0) === stepTotal,
+        judgeTokens: judgePayload?.usage?.totalTokens,
+        // The judge asked the model for 600 tokens. The turn must hold only the
+        // two main steps, at 111 each.
+        turnTokens: assistant?.usage?.totalTokens,
       }).toStrictEqual({
         status: "done",
         judgeModel: JUDGE_MODEL.modelId,
         eventDecision: "allow",
-        turnMatchesStepsOnly: true,
+        judgeTokens: 600,
+        turnTokens: 222,
       });
     });
 
