@@ -103,23 +103,48 @@ test("Automation: the sidebar opens the page → a manual run creates the folder
     await page.keyboard.type(PROMPT);
 
     // The popup covers the trigger, and its left edge stays on the trigger's
-    // left edge. The item padding matches the trigger's, so the selected row
-    // does not shift the popup right.
+    // left edge. The selected row sits on the trigger, and its text does not
+    // jump because the panel and row padding add up to the trigger's inset.
     const botTrigger = page.locator("#automation-bot");
     const botTriggerBox = await botTrigger.boundingBox();
+    const botValueBox = await page
+      .locator('#automation-bot [data-slot="select-value"]')
+      .boundingBox();
     await botTrigger.click();
     const botPopupBox = await page
       .locator('[data-slot="select-content"]:visible')
       .boundingBox();
+    const botSelectedBox = await page
+      .locator(
+        '[data-slot="select-content"]:visible [data-slot="select-item"][data-selected]'
+      )
+      .boundingBox();
+    const botTextBox = await page
+      .locator(
+        '[data-slot="select-content"]:visible [data-slot="select-item"][data-selected] [data-slot="select-item-text"]'
+      )
+      .boundingBox();
     expect(botTriggerBox).not.toBeNull();
+    expect(botValueBox).not.toBeNull();
     expect(botPopupBox).not.toBeNull();
-    if (botTriggerBox === null || botPopupBox === null) {
+    expect(botSelectedBox).not.toBeNull();
+    expect(botTextBox).not.toBeNull();
+    if (
+      botTriggerBox === null ||
+      botValueBox === null ||
+      botPopupBox === null ||
+      botSelectedBox === null ||
+      botTextBox === null
+    ) {
       throw new Error("the Bot select has no box");
     }
     expect(Math.abs(botPopupBox.x - botTriggerBox.x)).toBeLessThanOrEqual(1);
-    // The popup covers the trigger instead of opening below it.
-    expect(botPopupBox.y).toBeGreaterThanOrEqual(botTriggerBox.y);
-    expect(botPopupBox.y).toBeLessThan(botTriggerBox.y + botTriggerBox.height);
+    expect(Math.abs(botTextBox.x - botValueBox.x)).toBeLessThanOrEqual(1);
+    // The selected row covers the trigger instead of opening below it.
+    expect(botSelectedBox.y).toBeGreaterThanOrEqual(botTriggerBox.y - 1);
+    expect(botSelectedBox.y).toBeLessThan(
+      botTriggerBox.y + botTriggerBox.height
+    );
     await page.keyboard.press("Escape");
 
     await page.locator("#automation-model").click();
