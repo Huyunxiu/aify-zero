@@ -23,6 +23,7 @@ import type {
   ApprovalPolicy,
   BotSummary,
   SubagentDelegateBot,
+  SubagentApprovalOutcome,
 } from "@workspace/agent-client";
 import { LOCAL_STORAGE_KEYS } from "@workspace/shared/constants";
 import type { ModelEffort } from "@workspace/shared/constants";
@@ -354,7 +355,7 @@ export function Conversation({
    * state, and the tree re-renders without end.
    */
   const handleRespondSubagentApproval = React.useCallback(
-    async (input: SubagentApprovalRequest): Promise<boolean> => {
+    async (input: SubagentApprovalRequest): Promise<SubagentApprovalOutcome> => {
       const outcome = await respondSubagentApproval(input);
       invalidateRuleTargets(input.allowRuleScope);
 
