@@ -102,9 +102,9 @@ test("Automation: the sidebar opens the page → a manual run creates the folder
     await promptBox.click();
     await page.keyboard.type(PROMPT);
 
-    // The popup covers the trigger, and its left edge stays on the trigger's
-    // left edge. The selected row sits on the trigger, and its text does not
-    // jump because the panel and row padding add up to the trigger's inset.
+    // The aligned popup covers the trigger with the same box. Its selected
+    // row spans the panel padding, so it matches the trigger too, and its text
+    // does not jump because the row keeps the trigger's 11px text inset.
     const botTrigger = page.locator("#automation-bot");
     const botTriggerBox = await botTrigger.boundingBox();
     const botValueBox = await page
@@ -138,19 +138,67 @@ test("Automation: the sidebar opens the page → a manual run creates the folder
     ) {
       throw new Error("the Bot select has no box");
     }
+    // One option: the popup is the trigger, on both axes.
     expect(Math.abs(botPopupBox.x - botTriggerBox.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(botPopupBox.y - botTriggerBox.y)).toBeLessThanOrEqual(1);
+    expect(
+      Math.abs(botPopupBox.width - botTriggerBox.width)
+    ).toBeLessThanOrEqual(1);
+    expect(
+      Math.abs(botPopupBox.height - botTriggerBox.height)
+    ).toBeLessThanOrEqual(1);
+    // The selected row is the trigger's rect, and its text sits on the
+    // trigger's value text.
+    expect(Math.abs(botSelectedBox.x - botTriggerBox.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(botSelectedBox.y - botTriggerBox.y)).toBeLessThanOrEqual(1);
+    expect(
+      Math.abs(botSelectedBox.width - botTriggerBox.width)
+    ).toBeLessThanOrEqual(1);
+    expect(
+      Math.abs(botSelectedBox.height - botTriggerBox.height)
+    ).toBeLessThanOrEqual(1);
     expect(Math.abs(botTextBox.x - botValueBox.x)).toBeLessThanOrEqual(1);
-    // The selected row covers the trigger instead of opening below it.
-    expect(botSelectedBox.y).toBeGreaterThanOrEqual(botTriggerBox.y - 1);
-    expect(botSelectedBox.y).toBeLessThan(
-      botTriggerBox.y + botTriggerBox.height
-    );
     await page.keyboard.press("Escape");
+
+    // Many options: the popup keeps the trigger's left edge and width, and
+    // grows down from the trigger. The selected row covers the trigger.
+    const scheduleTrigger = page.locator("#automation-recurrence");
+    const scheduleTriggerBox = await scheduleTrigger.boundingBox();
+    await scheduleTrigger.click();
+    const schedulePopupBox = await page
+      .locator('[data-slot="select-content"]:visible')
+      .boundingBox();
+    const scheduleSelectedBox = await page
+      .locator(
+        '[data-slot="select-content"]:visible [data-slot="select-item"][data-selected]'
+      )
+      .boundingBox();
+    expect(scheduleTriggerBox).not.toBeNull();
+    expect(schedulePopupBox).not.toBeNull();
+    expect(scheduleSelectedBox).not.toBeNull();
+    if (
+      scheduleTriggerBox === null ||
+      schedulePopupBox === null ||
+      scheduleSelectedBox === null
+    ) {
+      throw new Error("the Schedule select has no box");
+    }
+    expect(
+      Math.abs(schedulePopupBox.x - scheduleTriggerBox.x)
+    ).toBeLessThanOrEqual(1);
+    expect(
+      Math.abs(schedulePopupBox.width - scheduleTriggerBox.width)
+    ).toBeLessThanOrEqual(1);
+    expect(scheduleSelectedBox.y).toBeGreaterThanOrEqual(
+      scheduleTriggerBox.y - 1
+    );
+    expect(scheduleSelectedBox.y).toBeLessThan(
+      scheduleTriggerBox.y + scheduleTriggerBox.height
+    );
+    await page.getByRole("option", { name: "Interval", exact: true }).click();
 
     await page.locator("#automation-model").click();
     await page.getByRole("option", { name: /fake-fast/u }).click();
-    await page.locator("#automation-recurrence").click();
-    await page.getByRole("option", { name: "Interval", exact: true }).click();
     await page.getByLabel("Every (seconds)").fill("300");
 
     // A trigger reads the label a person picked, not the value the wire carries,
