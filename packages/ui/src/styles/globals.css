@@ -213,13 +213,13 @@
   --radius: 0.625rem;
 }
 
-/* The one focus treatment: a one-pixel line in the ring token, no glow, and the
-   line takes the radius of the element it marks. A component never draws its own
-   focus ring; it composes this utility when the focused control is not the box
-   that carries the border. Only `:focus-visible` shows the line, so a pointer
-   and a touch leave it off. */
+/* The one focus treatment: a one-pixel line in the brand color, no glow, and
+   the line takes the radius of the element it marks. A component never draws its
+   own focus ring; it composes this utility when the focused control is not the
+   box that carries the border. Only `:focus-visible` shows the line, so a
+   pointer and a touch leave it off. */
 @utility focus-ring {
-  outline: 1px solid var(--ring);
+  outline: 1px solid var(--primary);
   outline-offset: 0;
 }
 
