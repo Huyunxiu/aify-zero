@@ -36,7 +36,7 @@ function RadioGroupItem({
       <RadioPrimitive.Root
         aria-labelledby={labelId}
         className={cn(
-          "relative flex size-4 shrink-0 items-center justify-center rounded-full border border-input bg-transparent transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 data-checked:border-primary data-checked:bg-primary dark:bg-input/30",
+          "relative flex size-4 shrink-0 items-center justify-center rounded-full border border-input bg-transparent transition-colors data-checked:border-primary data-checked:bg-primary dark:bg-input/30",
           className
         )}
         data-slot="radio-group-radio"

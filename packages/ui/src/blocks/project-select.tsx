@@ -132,11 +132,7 @@ export function ProjectSelect({
             {t("projects.locked")}
           </p>
         ) : null}
-        <ComboboxInput
-          className="focus-within:border-input/30! focus-within:ring-0!"
-          placeholder={t("projects.search")}
-          showTrigger={false}
-        />
+        <ComboboxInput placeholder={t("projects.search")} showTrigger={false} />
         <ComboboxEmpty>{t("projects.noResults")}</ComboboxEmpty>
         <ComboboxScrollArea>
           {(item: ProjectOption) => (

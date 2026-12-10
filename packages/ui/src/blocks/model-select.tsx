@@ -220,7 +220,6 @@ export function ModelSelect({
 
       <ComboboxContent align="start" className="flex w-88 flex-col">
         <ComboboxInput
-          className="focus-within:border-input/30! focus-within:ring-0!"
           placeholder={t("modelSelect.search")}
           showTrigger={false}
         />

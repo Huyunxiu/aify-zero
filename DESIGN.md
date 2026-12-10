@@ -114,8 +114,11 @@ the recipe, where every palette gets it.
 - **Weight & monospace**: `font-semibold` for headings, `font-medium` for buttons, labels,
   and tabs, `font-normal` for body text. Use `tabular-nums` for counts, durations, and
   timestamps, and `font-mono` for file paths, commands, code, and IDs.
-- **Focus**: `focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50`.
-  The ring is a cue, not a highlight, and the recipe caps its chroma.
+- **Focus**: one `1px` solid line in `--ring`, with no glow, that takes the radius of
+  the element it marks. A button or a field puts it at offset 0; a link or a text row
+  clears itself by 1px. Only `:focus-visible` shows it. An invalid field or a
+  destructive action draws the line in `--destructive`. `globals.css` owns this rule;
+  a component does not draw a focus ring of its own.
 - **Buttons**: `default` for the single primary action in a region, `secondary` for a
   persistent peer action, `outline` for a bordered quiet action, and `ghost` for toolbar
   or inline icon actions.

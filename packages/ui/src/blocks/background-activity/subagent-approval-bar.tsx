@@ -114,7 +114,7 @@ function SubagentApprovalRow({
     <li className="flex min-w-0 flex-col gap-1">
       <div className="flex min-w-0 items-center gap-2">
         <button
-          className="flex min-w-0 shrink cursor-pointer items-center gap-1.5 rounded-md text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+          className="flex min-w-0 shrink cursor-pointer items-center gap-1.5 rounded-md text-left"
           onClick={() => onSelect(item.sessionId)}
           type="button"
         >
@@ -169,7 +169,7 @@ function SubagentApprovalRow({
           render={
             <button
               aria-label={t("backgroundActivity.approval.input")}
-              className="flex cursor-pointer items-center gap-1 rounded-md ps-5 text-muted-foreground text-xs outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+              className="flex cursor-pointer items-center gap-1 rounded-md ps-5 text-muted-foreground text-xs"
               type="button"
             />
           }

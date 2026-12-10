@@ -116,7 +116,7 @@ function ColorControl({
   return (
     <div className="flex items-center gap-2">
       <div
-        className="relative size-7 shrink-0 overflow-hidden rounded-md border border-border shadow-2xs focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50"
+        className="relative size-7 shrink-0 overflow-hidden rounded-md border border-border shadow-2xs has-[:focus-visible]:focus-ring"
         style={{ backgroundColor: value }}
       >
         <input

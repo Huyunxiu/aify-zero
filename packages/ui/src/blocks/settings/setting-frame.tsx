@@ -100,7 +100,7 @@ function SettingSeparator({
 
 const itemVariants = cva(
   cn(
-    "group/item flex w-full flex-wrap items-center border text-sm transition-colors duration-100 outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 [a]:transition-colors [a]:hover:bg-accent",
+    "group/item flex w-full flex-wrap items-center border text-sm transition-colors duration-100 [a]:transition-colors [a]:hover:bg-accent",
     // 悬停底色贴到分组上下边框时，跟着分组自己的圆角走，不让直角顶穿卡片的圆角。
     "[a]:hover:first:rounded-t-[inherit] [a]:hover:last:rounded-b-[inherit]",
     // 悬停行下方的分隔线由这一行让位。CSS 选不到前面的兄弟，所以只能由被悬停

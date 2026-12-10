@@ -889,7 +889,7 @@ function ProviderWorkbench(props: {
                         providerIcon={preset?.icon}
                       />
                       <button
-                        className="min-w-0 flex-1 text-left outline-none focus-visible:underline"
+                        className="min-w-0 flex-1 text-left focus-visible:underline"
                         onClick={() =>
                           setEditingModelId((current) =>
                             current === model.id ? null : model.id

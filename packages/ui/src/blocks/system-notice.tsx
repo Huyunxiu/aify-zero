@@ -290,9 +290,8 @@ export const SystemNotice = ({
       <Marker
         aria-label={`${label}: ${noticeSummary(labelKey, view)}`}
         className={cn(
-          "cursor-pointer select-none py-1 outline-none",
+          "cursor-pointer select-none py-1",
           "transition-colors duration-100 ease-[cubic-bezier(0.23,1,0.32,1)]",
-          "focus-visible:ring-3 focus-visible:ring-ring/50",
           "motion-reduce:transition-none",
           "[@media(hover:hover)_and_(pointer:fine)]:hover:text-foreground"
         )}

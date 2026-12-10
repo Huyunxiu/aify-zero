@@ -63,7 +63,7 @@ export function SubagentActivityRow({
     <Row>
       <SessionStatus status={item.status} />
       <button
-        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
         onClick={() => select(item.sessionId)}
         type="button"
       >
@@ -140,7 +140,7 @@ export function JobActivityRow({
         <JobMark status={item.status} />
         <button
           aria-expanded={expanded}
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
           onClick={() => {
             if (onToggle === undefined) {
               setVisible((current) => !current);
