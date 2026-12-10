@@ -9,7 +9,8 @@ import type { ModelMessage } from "ai";
 import type { ToolCallHookEvent, ToolStartDecision } from "../hooks-manager.js";
 import type { ModelGateway } from "../kernel/model-gateway.js";
 
-const JUDGE_TIMEOUT_MS = 30_000;
+/** How long the judge may take before the call fails closed. */
+export const JUDGE_TIMEOUT_MS = 30_000;
 const MAX_CONSECUTIVE_REFUSALS = 3;
 const MAX_TOTAL_REFUSALS = 6;
 const MAX_INPUT_PREVIEW = 600;
@@ -169,6 +170,15 @@ function tryParseJudgeJson(
   return null;
 }
 
+/**
+ * Read the judge's answer.
+ *
+ * The answer is the whole response, or the whole body of one code fence. A
+ * slice from the first `{` to the last `}` is not accepted: the pending call
+ * sits in the judge's prompt, so a command can carry an `allow` object, and the
+ * judge's own refusal that quotes it would then pass the call. A response that
+ * is not one object in one of these two forms fails closed.
+ */
 function parseJudgeVerdict(
   rawText: string
 ): { decision: "allow" | "deny"; reason: string } | null {
@@ -177,24 +187,10 @@ function parseJudgeVerdict(
   const candidate = fenced ? fenced[1]!.trim() : trimmed;
 
   try {
-    const direct = tryParseJudgeJson(candidate);
-    if (direct) {
-      return direct;
-    }
+    return tryParseJudgeJson(candidate);
   } catch {
-    // Fall through to object slice extraction.
+    return null;
   }
-
-  const start = candidate.indexOf("{");
-  const end = candidate.lastIndexOf("}");
-  if (start !== -1 && end > start) {
-    try {
-      return tryParseJudgeJson(candidate.slice(start, end + 1));
-    } catch {
-      return null;
-    }
-  }
-  return null;
 }
 
 export type ApprovalJudgeDeps = {
@@ -202,6 +198,11 @@ export type ApprovalJudgeDeps = {
   resolveJudgeModel: () => ModelRef;
   projectDirs: readonly string[];
   sandboxDescription: string;
+  /**
+   * How long one judge call may take. It defaults to {@link JUDGE_TIMEOUT_MS};
+   * a test sets it short so the abort path runs without waiting.
+   */
+  timeoutMs?: number;
   onJudgeEvent?: (event: ApprovalJudgeEventPayload) => Promise<void> | void;
 };
 
@@ -240,7 +241,7 @@ export function createApprovalJudge(deps: ApprovalJudgeDeps) {
         prompt,
         temperature: 0,
         maxOutputTokens: 256,
-        abortSignal: AbortSignal.timeout(JUDGE_TIMEOUT_MS),
+        abortSignal: AbortSignal.timeout(deps.timeoutMs ?? JUDGE_TIMEOUT_MS),
       });
       usage = {
         ...(result.usage.inputTokens === undefined
