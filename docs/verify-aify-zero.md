@@ -62,6 +62,18 @@ The API prints its own link at startup as `[auth] sign in:`, and the scene spend
 it seeds. Read the printed line as a record of the shape the server prints; `login` is the entry
 point. A standalone server prints the same shape and nobody spends it first.
 
+A git worktree has no `.e2e/` directory, and Chromium needs the browser cache and the
+unpacked libraries. Run the driver from the main checkout, or point both variables at it:
+
+```bash
+PLAYWRIGHT_BROWSERS_PATH=<main-checkout>/.e2e/browsers \
+LD_LIBRARY_PATH=<main-checkout>/.e2e/sysroot/usr/lib/x86_64-linux-gnu \
+npx tsx <driver>.mts
+```
+
+The scene itself still runs from the worktree, so its runs and evidence land beside that
+branch.
+
 The scene sets `AIFY_DATA_DIR` and `HOME` for the processes it starts, so it never reads or
 writes the real `~/.aify-zero` data. Exporting the variable in the shell does not change that:
 the scene overwrites it, and the value a pass needs is in `current.json`.
