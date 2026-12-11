@@ -60,6 +60,8 @@ dark mode, and every registered palette with zero hand-mapping or custom hover u
   color, not its shadow alone.
 - **Wash**: a hover or focus hint painted as a translucent foreground veil over whatever
   surface is under it. `--accent` is the wash token.
+- **Glass**: a floating surface that lets the page through a blur. A menu is glass; every
+  other floating surface is opaque.
 
 ## The vocabulary you may use
 
@@ -73,6 +75,7 @@ yourself.
 | The page                            | `bg-background`, `text-foreground`                                                                         |
 | A raised surface                    | `bg-card`, `text-card-foreground`                                                                          |
 | A floating surface                  | `bg-popover`, `text-popover-foreground`                                                                    |
+| A menu (glass)                      | `bg-popover/70`, `backdrop-blur-2xl`, `backdrop-saturate-150`                                              |
 | The navigation rail                 | `bg-sidebar`, `text-sidebar-foreground`, `bg-sidebar-accent`, `border-sidebar-border`, `ring-sidebar-ring` |
 | A quiet opaque surface              | `bg-muted`, `bg-secondary`                                                                                 |
 | Hover and floating highlight (wash) | `bg-accent`, `text-accent-foreground`                                                                      |
@@ -170,6 +173,13 @@ Do not re-decide these in a component.
    quiet prose uses `text-muted-foreground`; status icons and labels on the page use
    `text-warning` / `text-info` / `text-success` / `text-destructive`. Never put
    `primary-foreground` or status `*-foreground` on the page without its matching fill.
+7. **A menu is glass.** A dropdown, a select, and a combobox cover content the reader did
+   not open, and a solid fill hides the relation between the trigger and the page. The
+   `popover` role at an alpha below 1 keeps one ladder; the blur keeps the page below
+   unreadable. A popover, a dialog, and a card hold content the reader reads for longer, so
+   they stay opaque. The shadcn CLI writes this treatment into a component that it adds,
+   from `menuColor` in `components.json`. `packages/ui/tests/menu-surface.test.ts` holds the
+   checked-in surfaces to it.
 
 ## Rejected patterns
 

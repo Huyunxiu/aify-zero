@@ -53,6 +53,7 @@ aify-zero 自己的蓝色，所以组件不挑颜色。组件说出一个角色�
 - **色阶（Ramp）**：一种颜色排好的步。**步（Step）** 是其中一格。
 - **层次（Elevation）**：一个 surface 高出背景多少。它决定 surface 自己的颜色，不只是阴影。
 - **薄雾（Wash）**：用半透明前景色盖在底层 surface 上画出的 hover 或焦点提示。`--accent` 就是薄雾 token。
+- **玻璃（Glass）**：让页面透过模糊显出来的浮层。菜单是玻璃；其他浮层都不透明。
 
 ## 可以用的词汇
 
@@ -65,6 +66,7 @@ aify-zero 自己的蓝色，所以组件不挑颜色。组件说出一个角色�
 | 页面                   | `bg-background`、`text-foreground`                                                                         |
 | 抬起的表面             | `bg-card`、`text-card-foreground`                                                                          |
 | 漂浮的表面             | `bg-popover`、`text-popover-foreground`                                                                    |
+| 菜单（玻璃）           | `bg-popover/70`、`backdrop-blur-2xl`、`backdrop-saturate-150`                                              |
 | 导航栏                 | `bg-sidebar`、`text-sidebar-foreground`、`bg-sidebar-accent`、`border-sidebar-border`、`ring-sidebar-ring` |
 | 安静的不透明表面       | `bg-muted`、`bg-secondary`                                                                                 |
 | 悬停与浮层高亮（薄雾） | `bg-accent`、`text-accent-foreground`                                                                      |
@@ -135,6 +137,11 @@ aify-zero 自己的蓝色，所以组件不挑颜色。组件说出一个角色�
 6. **填充上的文字用那个填充的 `*-foreground`。** 页面正文用 `text-foreground`，安静文字用
    `text-muted-foreground`，页面上的状态图标与文案用 `text-warning` / `text-info` / `text-success`
    / `text-destructive`。不要在没有对应填充底色的页面上写 `primary-foreground` 或状态 `*-foreground`。
+7. **菜单是玻璃。** 下拉菜单、选择器、组合框盖住的是读者没打开的内容，实心填充会切断触发器和页面
+   之间的联系。`popover` 角色配一个小于 1 的透明度，阶梯仍然只有一套；模糊让下面的页面读不清。
+   popover、对话框、卡片装的是要读一会儿的内容，所以保持不透明。shadcn CLI 新增组件时按
+   `components.json` 里的 `menuColor` 写进这套处理；`packages/ui/tests/menu-surface.test.ts`
+   守住已经提交的表面。
 
 ## 拒绝的模式
 

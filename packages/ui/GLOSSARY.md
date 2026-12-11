@@ -254,6 +254,11 @@ A hint painted with the foreground color over whatever surface is under it, so a
 a selected state works on a page, a card, and a popover without knowing which one it is.
 _Avoid_: Hover color, overlay, tint
 
+**Glass**:
+A floating surface that lets the page through a blur. A menu is glass; every other floating
+surface is opaque.
+_Avoid_: Frosted, blur, translucent surface
+
 **Mode**:
 One side of a theme — light or dark. A palette supports one mode or both; a single-mode
 palette locks the interface to that mode while active without discarding the reader's stored
