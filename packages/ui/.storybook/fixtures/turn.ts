@@ -4,7 +4,7 @@
  * Every builder returns plain protocol values, so a story stays offline and
  * needs no mock. The dates are fixed, so one story always shows one duration.
  * A story that must show a turn in progress asks for a start time near now
- * instead; see {@link streamingTurn}.
+ * instead; see {@link stepChainTurn}.
  */
 import type {
   AgentAssistantPart,
@@ -51,14 +51,14 @@ const START = Date.UTC(2026, 11, 11, 9, 30, 0);
 /** A moment inside a fixture turn, in seconds after its start. */
 const at = (seconds: number): number => START + seconds * 1000;
 
-/** The parts that draw nothing. The coverage test reads this list. */
-export const silentStepTypes: ReadonlySet<string> = new Set([
-  "custom",
-  "session.title",
-]);
-
-/** The tool part of a call that finished well. */
-function ok<NAME extends keyof AgentToolSet>(
+/**
+ * The tool part of a call that finished well.
+ *
+ * The cast is the one TypeScript cannot do for a tool named by a type
+ * parameter: the input and output are checked against the tool, so only the
+ * discriminant template is asserted.
+ */
+function finishedToolPart<NAME extends keyof AgentToolSet>(
   name: NAME,
   input: ToolSignature<NAME>["input"],
   output: ToolSignature<NAME>["output"],
@@ -80,7 +80,7 @@ function ok<NAME extends keyof AgentToolSet>(
  * The heaviest tools answer with a whole Bot or a whole catalogue. A story that
  * draws their failure needs no such value, and this builder is how it says so.
  */
-function failed<NAME extends keyof AgentToolSet>(
+function failedToolPart<NAME extends keyof AgentToolSet>(
   name: NAME,
   errorText: string,
   input?: ToolSignature<NAME>["input"],
@@ -97,7 +97,7 @@ function failed<NAME extends keyof AgentToolSet>(
 }
 
 /** A question the turn stopped to ask. */
-function asking<NAME extends keyof AgentToolSet>(
+function heldToolPart<NAME extends keyof AgentToolSet>(
   name: NAME,
   input: ToolSignature<NAME>["input"],
   callId = `call-${name}-held`
@@ -167,8 +167,30 @@ const JOB = {
   finishedAt: at(11),
 };
 
-const filePart = (): StepPart =>
-  ok(
+/**
+ * A shell output the row and its dialog must survive: many lines, one of them
+ * far wider than any column.
+ */
+const LONG_OUTPUT = [
+  " RUN  v3.2.4 /home/ubuntu/aify-zero",
+  " ✓ packages/ui/tests/assistant-message-fixtures.test.ts (2 tests) 6ms",
+  " ✓ packages/ui/tests/assistant-message-fork.test.tsx (10 tests) 165ms",
+  " ✓ packages/ui/tests/activity-rows.test.tsx (2 tests) 34ms",
+  " ✓ packages/ui/tests/steps/create-subagent.test.tsx (2 tests) 26ms",
+  " ✓ packages/ui/tests/context-breakdown.test.tsx (11 tests) 84ms",
+  " ✓ packages/ui/tests/turn-usage.test.tsx (6 tests) 41ms",
+  " ✓ packages/ui/tests/session-outline.test.ts (9 tests) 12ms",
+  "   ↓ a case the machine skips: this environment has no browser",
+  " ✓ packages/ui/tests/session-client.test.ts (48 tests) 210ms",
+  " ✓ packages/ui/tests/output-throughput.test.ts (4 tests) 9ms",
+  " Test Files  9 passed (9)",
+  "      Tests  94 passed | 1 skipped (95)",
+  "   Duration  1.42s (transform 859ms, setup 0ms, import 2.00s, tests 1.12s)",
+  " A single line that is wider than the column it lands in, because a log line can name every file the run touched: packages/ui/src/blocks/assistant-message.tsx packages/ui/src/blocks/assistant-entries.ts packages/ui/src/blocks/steps/registry.tsx",
+].join("\n");
+
+const filePart = () =>
+  finishedToolPart(
     "read-file",
     { path: "packages/ui/src/blocks/assistant-message.tsx" },
     {
@@ -187,8 +209,8 @@ const filePart = (): StepPart =>
     }
   );
 
-const longPathPart = (): StepPart =>
-  ok(
+const longPathPart = () =>
+  finishedToolPart(
     "read-file",
     {
       path: "packages/ui/src/blocks/session-panel/tabs/review/very-long-directory-name/the-longest-file-name-in-the-repository.tsx",
@@ -211,8 +233,8 @@ const longPathPart = (): StepPart =>
     "call-read-file-long"
   );
 
-const emptyResultPart = (): StepPart =>
-  ok(
+const emptyResultPart = () =>
+  finishedToolPart(
     "glob",
     { pattern: "packages/ui/src/**/*.stories.tsx", path: "./docs", limit: 100 },
     {
@@ -228,8 +250,8 @@ const emptyResultPart = (): StepPart =>
     }
   );
 
-const errorPart = (): StepPart =>
-  ok(
+const errorPart = () =>
+  finishedToolPart(
     "grep",
     {
       pattern: "[unterminated",
@@ -263,13 +285,15 @@ export const everyStepParts = (): StepPart[] => [
     "The chain hides the answer text, keeps every other part inside it, and shows the subagent cards below the header."
   ),
   retry,
-  note("A note the reader sees inside the chain, not as the answer."),
+  note(
+    "A note the reader sees inside the chain, not as the answer. 中文也要在窄栏里正常换行。"
+  ),
   compaction,
   filePart(),
   longPathPart(),
   emptyResultPart(),
   errorPart(),
-  ok(
+  finishedToolPart(
     "write-file",
     { path: "packages/ui/src/blocks/story.tsx", content: "export {};\n" },
     {
@@ -283,7 +307,7 @@ export const everyStepParts = (): StepPart[] => [
       },
     }
   ),
-  ok(
+  finishedToolPart(
     "edit-file",
     {
       path: "packages/ui/src/blocks/assistant-message.tsx",
@@ -302,7 +326,7 @@ export const everyStepParts = (): StepPart[] => [
       },
     }
   ),
-  ok(
+  finishedToolPart(
     "delete-file",
     { path: "packages/ui/src/blocks/old-story.tsx", recursive: false },
     {
@@ -314,7 +338,7 @@ export const everyStepParts = (): StepPart[] => [
       },
     }
   ),
-  ok(
+  finishedToolPart(
     "bash",
     {
       command: "pnpm test --filter @workspace/ui",
@@ -336,7 +360,31 @@ export const everyStepParts = (): StepPart[] => [
       },
     }
   ),
-  ok(
+  finishedToolPart(
+    "bash",
+    {
+      command: "pnpm --filter @workspace/ui test --reporter=verbose",
+      description: "Run every UI test with the verbose reporter",
+      timeout: 300_000,
+    },
+    {
+      code: "ok",
+      output: LONG_OUTPUT,
+      metadata: {
+        kind: "foreground",
+        exitCode: 0,
+        signal: null,
+        timeout: false,
+        aborted: false,
+        timeoutMs: 300_000,
+        durationMs: 96_000,
+        truncated: true,
+        spillPath: "/tmp/aify-zero-bash-4d2e9f/verbose.log",
+      },
+    },
+    "call-bash-verbose"
+  ),
+  finishedToolPart(
     "powershell",
     {
       command: "Get-ChildItem -Recurse | Measure-Object",
@@ -358,7 +406,7 @@ export const everyStepParts = (): StepPart[] => [
       },
     }
   ),
-  ok(
+  finishedToolPart(
     "web-fetch",
     { url: "https://storybook.js.org/docs", format: "markdown" },
     {
@@ -372,7 +420,7 @@ export const everyStepParts = (): StepPart[] => [
       },
     }
   ),
-  ok(
+  finishedToolPart(
     "load-skill",
     { skill: "grilling" },
     {
@@ -391,7 +439,7 @@ export const everyStepParts = (): StepPart[] => [
       },
     }
   ),
-  ok(
+  finishedToolPart(
     "list-bots",
     {},
     {
@@ -400,10 +448,10 @@ export const everyStepParts = (): StepPart[] => [
       metadata: { bots: [] },
     }
   ),
-  failed("get-bot", "No Bot has this id."),
-  failed("create-bot", "A Bot with this name exists."),
-  failed("update-bot", "The Bot is read-only."),
-  ok(
+  failedToolPart("get-bot", "No Bot has this id."),
+  failedToolPart("create-bot", "A Bot with this name exists."),
+  failedToolPart("update-bot", "The Bot is read-only."),
+  finishedToolPart(
     "job-list",
     {},
     {
@@ -412,7 +460,7 @@ export const everyStepParts = (): StepPart[] => [
       metadata: { count: 2 },
     }
   ),
-  ok(
+  finishedToolPart(
     "job-output",
     { jobId: JOB.id },
     {
@@ -421,7 +469,7 @@ export const everyStepParts = (): StepPart[] => [
       metadata: { job: JOB },
     }
   ),
-  ok(
+  finishedToolPart(
     "job-kill",
     { jobId: JOB.id, reason: "The reader stopped it" },
     {
@@ -430,7 +478,7 @@ export const everyStepParts = (): StepPart[] => [
       metadata: { outcome: "cancellation-requested", job: JOB },
     }
   ),
-  ok(
+  finishedToolPart(
     "questionnaire",
     {
       title: "Pick a story scope",
@@ -458,7 +506,7 @@ export const everyStepParts = (): StepPart[] => [
       },
     }
   ),
-  ok(
+  finishedToolPart(
     "create-subagent",
     {
       subagent_type: "explore",
@@ -475,7 +523,7 @@ export const everyStepParts = (): StepPart[] => [
       },
     }
   ),
-  ok(
+  finishedToolPart(
     "task",
     {
       subagent_type: "explore",
@@ -488,7 +536,7 @@ export const everyStepParts = (): StepPart[] => [
       metadata: { status: "done", sessionId: "child-legacy" },
     }
   ),
-  ok(
+  finishedToolPart(
     "list-agents",
     {},
     {
@@ -510,7 +558,7 @@ export const everyStepParts = (): StepPart[] => [
       },
     }
   ),
-  ok(
+  finishedToolPart(
     "send-message",
     { name: "explore-1", text: "Also read the story." },
     {
@@ -519,7 +567,7 @@ export const everyStepParts = (): StepPart[] => [
       metadata: { name: "explore-1", handoff: "queued" },
     }
   ),
-  ok(
+  finishedToolPart(
     "stop-agent",
     { name: "explore-1" },
     {
@@ -528,7 +576,7 @@ export const everyStepParts = (): StepPart[] => [
       metadata: { name: "explore-1", stopped: true, dropped: 0 },
     }
   ),
-  ok(
+  finishedToolPart(
     "memory-list",
     {},
     {
@@ -537,7 +585,7 @@ export const everyStepParts = (): StepPart[] => [
       metadata: { count: 1 },
     }
   ),
-  ok(
+  finishedToolPart(
     "memory-read",
     { path: "notes/one.md" },
     {
@@ -553,7 +601,7 @@ export const everyStepParts = (): StepPart[] => [
       },
     }
   ),
-  ok(
+  finishedToolPart(
     "memory-write",
     { path: "notes/two.md", content: "Two." },
     {
@@ -562,7 +610,7 @@ export const everyStepParts = (): StepPart[] => [
       metadata: { path: "notes/two.md", created: true, bytes: 4, lines: 1 },
     }
   ),
-  ok(
+  finishedToolPart(
     "memory-edit",
     { path: "notes/one.md", oldText: "one", newText: "1" },
     {
@@ -571,7 +619,7 @@ export const everyStepParts = (): StepPart[] => [
       metadata: { path: "notes/one.md", replacements: 1, bytes: 18 },
     }
   ),
-  ok(
+  finishedToolPart(
     "memory-delete",
     { path: "notes/two.md", reason: "It said nothing new" },
     {
@@ -580,7 +628,7 @@ export const everyStepParts = (): StepPart[] => [
       metadata: { path: "notes/two.md", removed: true },
     }
   ),
-  ok(
+  finishedToolPart(
     "search-transcripts",
     { query: "step chain" },
     {
@@ -600,7 +648,7 @@ export const everyStepParts = (): StepPart[] => [
       metadata: { count: 1, total: 1 },
     }
   ),
-  ok(
+  finishedToolPart(
     "read-transcript",
     { sessionId: "session-1" },
     {
@@ -621,7 +669,7 @@ export const everyStepParts = (): StepPart[] => [
       metadata: { sessionId: "session-1", offset: 0, limit: 20, total: 12 },
     }
   ),
-  ok(
+  finishedToolPart(
     "search-tools",
     { query: "github", limit: 5 },
     {
@@ -639,7 +687,7 @@ export const everyStepParts = (): StepPart[] => [
       },
     }
   ),
-  ok(
+  finishedToolPart(
     "call-tool",
     { name: "mcp__github__search", input: { q: "step chain" } },
     {
@@ -710,25 +758,8 @@ const WORK_PARTS = (): AgentAssistantPart<AgentToolSet>[] => [
   reasoning(
     "The reader asked for a story of the step chain. Read the block, then write one turn per state."
   ),
-  ok(
-    "read-file",
-    { path: "packages/ui/src/blocks/assistant-message.tsx" },
-    {
-      code: "ok",
-      output: "read 477 lines",
-      metadata: {
-        type: "file",
-        filepath: "packages/ui/src/blocks/assistant-message.tsx",
-        mime: "text/tsx",
-        text: "export const AssistantMessage = ...",
-        truncated: false,
-        limit: 2000,
-        offset: 1,
-        totalLines: 477,
-      },
-    }
-  ),
-  ok(
+  filePart(),
+  finishedToolPart(
     "bash",
     {
       command: "libreoffice --version",
@@ -782,7 +813,7 @@ const stepsOf = ({
 
   if (approval) {
     parts.push(
-      asking("bash", {
+      heldToolPart("bash", {
         command: "rm -rf packages/ui/dist",
         description: "Remove the stale build output",
         timeout: 10_000,
@@ -792,7 +823,7 @@ const stepsOf = ({
 
   if (subagent) {
     parts.push(
-      ok(
+      finishedToolPart(
         "create-subagent",
         {
           subagent_type: "explore",
@@ -807,7 +838,31 @@ const stepsOf = ({
             sessionId: "child-1",
             name: "explore-1",
           },
-        }
+        },
+        "call-subagent-running"
+      ),
+      finishedToolPart(
+        "create-subagent",
+        {
+          bot_id: "bot-reviewer",
+          description: "Run the standards review",
+          prompt: "Read the diff and report the breaches.",
+        },
+        {
+          code: "ok",
+          output: "Subagent finished",
+          metadata: {
+            status: "done",
+            sessionId: "child-2",
+            name: "reviewer-1",
+            delegateBot: {
+              id: "bot-reviewer",
+              name: "Reviewer",
+              avatarPath: null,
+            },
+          },
+        },
+        "call-subagent-done"
       )
     );
   }
@@ -829,7 +884,7 @@ const stepsOf = ({
  * A turn in progress starts a moment ago, so its elapsed time reads as a run
  * that just began. A held turn has spent nothing final, so it reports no spend.
  */
-export const chainTurn = (
+export const stepChainTurn = (
   selections: TurnSelections = {}
 ): AgentAssistantTurn<AgentToolSet> => {
   const {
@@ -848,9 +903,10 @@ export const chainTurn = (
   });
 };
 
-/** The live statuses of the child the surfaced card names. */
+/** The live statuses of the children the surfaced cards name. */
 export const subagentStatuses: Record<string, SessionStatus> = {
   "child-1": "running",
+  "child-2": "done",
 };
 
 /** The Bot whose face stands beside the answer. */

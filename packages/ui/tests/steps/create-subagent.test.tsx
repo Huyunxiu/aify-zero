@@ -1,3 +1,4 @@
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vitest";
 
 import type { SurfacedSubagentCardProps } from "../../src/blocks/steps/create-subagent";
@@ -22,6 +23,18 @@ const cardOf = (props: CardProps) =>
   );
 
 describe("a surfaced subagent card", () => {
+  test("fails without an opener", () => {
+    expect(() =>
+      renderToStaticMarkup(
+        <SurfacedSubagentCard
+          status="done"
+          subagentSessionId="child-1"
+          title="Ask the specialist"
+        />
+      )
+    ).toThrow("SubagentOpenerProvider");
+  });
+
   test("names the Delegated Bot", () => {
     const markup = cardOf({ delegateBot: delegatedBot });
 

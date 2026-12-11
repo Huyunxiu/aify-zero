@@ -4,7 +4,7 @@ import { fn } from "storybook/test";
 
 import {
   botIdentity,
-  chainTurn,
+  stepChainTurn,
   everyStepParts,
   stepPageStates,
   subagentStatuses,
@@ -22,7 +22,7 @@ import { StepView } from "./steps/registry";
 import { formatDuration, getPartStatus } from "./tool-step";
 
 /** The four paged states a story can show, or none. */
-type PageState = "none" | "loading" | "error" | "hasMore" | "loaded";
+type PageState = "none" | keyof ReturnType<typeof stepPageStates>;
 
 /** What a story controls. */
 type AssistantMessageStoryArgs = TurnSelections & {
@@ -67,7 +67,7 @@ const Frame = ({
 );
 
 const MessageStory = (args: AssistantMessageStoryArgs) => {
-  const turn = chainTurn(args);
+  const turn = stepChainTurn(args);
   const pages = stepPageStates(turn);
 
   return (
@@ -153,7 +153,9 @@ type Story = StoryObj<AssistantMessageStoryArgs>;
 export const DoneWithAnswer: Story = {};
 
 /** A turn still working: the header ticks and no answer exists yet. */
-export const StreamingActive: Story = { args: { status: "streaming" } };
+export const StreamingActive: Story = {
+  args: { answer: false, status: "streaming" },
+};
 
 /** A turn the reader stopped before it wrote anything. */
 export const AbortedNoAnswer: Story = {

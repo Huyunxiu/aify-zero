@@ -1,7 +1,14 @@
 import { describe, expect, test } from "vitest";
 
-import { everyStepParts, silentStepTypes } from "../.storybook/fixtures/turn";
-import { stepViews } from "../src/blocks/steps/registry";
+import { everyStepParts } from "../.storybook/fixtures/turn";
+import "../src/i18n";
+import {
+  silentStepTypes,
+  stepViews,
+  StepView,
+} from "../src/blocks/steps/registry";
+import { getPartStatus } from "../src/blocks/tool-step";
+import { renderWithOpener } from "./support/subagent-opener";
 
 /**
  * The every-step story is only as complete as its parts.
@@ -29,5 +36,15 @@ describe("the assistant message fixtures", () => {
       .filter((type) => !known.has(type));
 
     expect(unknown).toStrictEqual([]);
+  });
+
+  test("draw every part without a failure", () => {
+    for (const part of everyStepParts()) {
+      const markup = renderWithOpener(
+        <StepView part={part} status={getPartStatus(part, "done")} />
+      );
+
+      expect(markup.length).toBeGreaterThan(0);
+    }
   });
 });
