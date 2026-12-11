@@ -733,12 +733,36 @@ const stepOf = (
   request: REQUEST,
 });
 
-/** The tokens one settled call spent. */
+/**
+ * The tokens one settled call spent.
+ *
+ * The cache and the reasoning split are part of the record, so the fixture
+ * keeps them: a usage without them would draw a Popover with three rows where
+ * the block draws six.
+ */
 const USAGE = {
   inputTokens: 12_400,
   outputTokens: 860,
   totalTokens: 13_260,
   cachedInputTokens: 9000,
+  inputTokenDetails: {
+    noCacheTokens: 3400,
+    cacheReadTokens: 9000,
+    cacheWriteTokens: 0,
+  },
+  outputTokenDetails: { textTokens: 760, reasoningTokens: 100 },
+};
+
+/** The times the same call reported, for the performance section. */
+const PERFORMANCE = {
+  durationMs: 12_400,
+  modelTimeMs: 9100,
+  toolTimeMs: 1200,
+  timeToFirstOutputMs: 640,
+  outputStreamMs: 7800,
+  outputTokensPerSecond: 110,
+  stepCount: 2,
+  model: "deepseek-v4",
 };
 
 /** A turn built from steps, with the status a story asked for. */
@@ -749,9 +773,10 @@ function turnOf(
     status: TurnStatus;
     startedAt: number;
     usage: boolean;
+    performance: boolean;
   }
 ): AgentAssistantTurn<AgentToolSet> {
-  const { id, status, startedAt, usage } = options;
+  const { id, status, startedAt, usage, performance } = options;
   const running = status === "streaming";
 
   return {
@@ -762,6 +787,7 @@ function turnOf(
     status,
     content: steps,
     ...(usage ? { usage: USAGE } : {}),
+    ...(performance ? { performance: PERFORMANCE } : {}),
   } as AgentAssistantTurn<AgentToolSet>;
 }
 
@@ -825,6 +851,8 @@ export type TurnSelections = {
   subagent?: boolean;
   /** Whether the settled turn reports its spend. */
   usage?: boolean;
+  /** Whether the settled turn reports its times. */
+  performance?: boolean;
 };
 
 const HELD_BASH = {
@@ -969,6 +997,7 @@ export const stepChainTurn = (
     approval = "none",
     subagent = false,
     usage = true,
+    performance = true,
   } = selections;
 
   return turnOf(stepsOf({ approval, answer, subagent }), {
@@ -976,6 +1005,7 @@ export const stepChainTurn = (
     startedAt: status === "streaming" ? Date.now() - 6400 : START,
     status,
     usage: usage && status !== "streaming" && status !== "wait_review",
+    performance: performance && status !== "streaming",
   });
 };
 

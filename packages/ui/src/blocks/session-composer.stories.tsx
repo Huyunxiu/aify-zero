@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { ChatStatus } from "ai";
-import { fn } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 
 import { useSeededDraft } from "../../.storybook/fixtures/draft";
 import {
@@ -17,6 +17,7 @@ import {
   selectedModel,
   skills,
 } from "../../.storybook/fixtures/session";
+import { i18n } from "../i18n";
 import { cn } from "../lib/utils";
 import type { SessionComposerProps } from "./session-composer";
 import { SessionComposer } from "./session-composer";
@@ -143,6 +144,20 @@ const SessionComposerStory = ({
   );
 };
 
+/**
+ * Opens the Context Occupancy Popover.
+ *
+ * The trigger is the footer gauge. It exists only while the window holds a
+ * footprint, so a story that asks for none has nothing to click.
+ */
+const openContextPopover = async (canvasElement: HTMLElement) => {
+  await userEvent.click(
+    within(canvasElement).getByRole("button", {
+      name: i18n.t("metrics.context.label"),
+    })
+  );
+};
+
 const meta = {
   title: "Blocks/SessionComposer",
   args: {
@@ -216,6 +231,35 @@ export const NarrowRunning: Story = {
     status: "streaming",
     text: "Steer the reply in a narrow pane.",
   },
+};
+
+/**
+ * The Context Occupancy Popover open: what fills the window, what the branch
+ * spent, and how fast it ran.
+ */
+export const ContextPopover: Story = {
+  play: ({ canvasElement }) => openContextPopover(canvasElement),
+};
+
+/**
+ * No footprint yet: the gauge is absent, and so is its Popover.
+ *
+ * The footer keeps its other tools; an empty window has nothing to report.
+ */
+export const ContextEmpty: Story = {
+  args: { usedTokens: 0 },
+};
+
+/**
+ * The window nearly full: the gauge turns destructive and the Popover offers
+ * Compact.
+ *
+ * The breakdown stays a real one, so a long Context File path shows how a row
+ * truncates beside its share.
+ */
+export const ContextFull: Story = {
+  args: { usedTokens: 96_000 },
+  play: ({ canvasElement }) => openContextPopover(canvasElement),
 };
 
 /** The limits: a long text, several Attachments, and work in every kind. */
