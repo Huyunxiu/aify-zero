@@ -45,7 +45,7 @@ export function CompactionMessage({ record }: { record?: CompactionRecord }) {
   return (
     <Dialog onOpenChange={setOpen} open={open}>
       <Marker
-        className="cursor-pointer select-none rounded-md py-1 outline-none transition-colors hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        className="cursor-pointer select-none rounded-md py-1 transition-colors hover:text-foreground"
         render={<DialogTrigger />}
         variant="separator"
       >

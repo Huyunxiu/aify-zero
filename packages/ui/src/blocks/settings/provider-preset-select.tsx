@@ -85,7 +85,7 @@ export function ProviderPresetSelect(props: {
     >
       <ComboboxTrigger
         aria-label={`${t("settings.provider.preset")}: ${value.name}`}
-        className="flex h-8 w-full items-center gap-2 rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none transition-colors hover:bg-muted/40 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 data-popup-open:border-ring data-popup-open:ring-3 data-popup-open:ring-ring/50 dark:bg-input/30"
+        className="flex h-8 w-full items-center gap-2 rounded-lg border border-input bg-transparent px-2.5 text-sm transition-colors hover:bg-muted/40 dark:bg-input/30"
       >
         <PresetMark icon={value.icon} name={value.name} />
         <span
@@ -99,7 +99,6 @@ export function ProviderPresetSelect(props: {
       </ComboboxTrigger>
       <ComboboxContent className="flex w-(--anchor-width) flex-col">
         <ComboboxInput
-          className="focus-within:border-input/30! focus-within:ring-0!"
           placeholder={t("settings.provider.presetPlaceholder")}
           showTrigger={false}
         />

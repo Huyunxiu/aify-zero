@@ -1,5 +1,6 @@
 import { MODEL_EFFORT_LABELS, ModelEffort } from "@workspace/shared/constants";
 import type { ModelRef } from "@workspace/shared/model";
+import { SparklesIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -29,9 +30,30 @@ export type ModelSelectProps = {
   models: ModelOption[];
   model: ModelRef | undefined;
   modelEffort: ModelEffort | undefined;
+  /**
+   * A row that answers "the Bot decides". It sits above the providers and
+   * follows the same pick-and-close rule.
+   */
+  inheritLabel?: string;
+  onInherit?: () => void;
   onModelChange: (model: ModelRef) => void;
   onModelEffortChange: (effort: ModelEffort) => void;
+  /** Whether the popup draws the effort row. A caller with its own effort says no. */
+  showEffort?: boolean;
+  /** The id of the trigger, for a caller that addresses it. */
+  triggerId?: string;
 };
+
+/** The value of the inherit row. It never matches a provider's model. */
+const INHERIT_REF: ModelRef = {
+  providerId: "__inherit__",
+  modelId: "__inherit__",
+};
+
+const isInherit = (model: ModelRef | undefined): boolean =>
+  model !== undefined &&
+  model.providerId === INHERIT_REF.providerId &&
+  model.modelId === INHERIT_REF.modelId;
 
 /** One provider and the models it serves, in settings order. */
 type ProviderGroup = {
@@ -72,14 +94,34 @@ export function ModelSelect({
   models,
   model,
   modelEffort = ModelEffort.Default,
+  inheritLabel,
+  onInherit,
   onModelChange,
   onModelEffortChange,
+  showEffort = true,
+  triggerId,
 }: ModelSelectProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
 
+  const inheritOption = useMemo<ModelOption | undefined>(
+    () =>
+      inheritLabel === undefined
+        ? undefined
+        : {
+            acceptsImage: false,
+            name: inheritLabel,
+            providerId: "",
+            providerName: "",
+            reasoning: false,
+            ref: INHERIT_REF,
+          },
+    [inheritLabel]
+  );
+
   // A provider's models sit together: one group per provider, in list order.
+  // The inherit row leads them, with no provider heading.
   const groups = useMemo<ProviderGroup[]>(() => {
     const byProvider = new Map<string, ModelOption[]>();
     for (const option of models) {
@@ -90,22 +132,33 @@ export function ModelSelect({
         byProvider.set(option.providerName, [option]);
       }
     }
-    return [...byProvider].map(([providerName, items]) => ({
+    const providerGroups = [...byProvider].map(([providerName, items]) => ({
       providerName,
       items,
     }));
-  }, [models]);
+
+    return inheritOption
+      ? [{ providerName: "", items: [inheritOption] }, ...providerGroups]
+      : providerGroups;
+  }, [inheritOption, models]);
 
   const picked = useMemo(
-    () => models.find((option) => sameModel(option.ref, model)),
-    [models, model]
+    () =>
+      model === undefined
+        ? inheritOption
+        : models.find((option) => sameModel(option.ref, model)),
+    [inheritOption, model, models]
   );
 
   // A model without reasoning has no effort to pick, so the row is not drawn.
-  const showsEffort = picked?.reasoning ?? false;
+  const showsEffort = showEffort && (picked?.reasoning ?? false);
 
   const pickModel = (option: ModelOption) => {
-    onModelChange(option.ref);
+    if (isInherit(option.ref)) {
+      onInherit?.();
+    } else {
+      onModelChange(option.ref);
+    }
     setOpen(false);
   };
 
@@ -139,15 +192,20 @@ export function ModelSelect({
       value={picked ?? null}
     >
       <ComboboxTrigger
+        id={triggerId}
         render={<ComposerButton className="max-w-56" size="sm" />}
         showChevron={false}
       >
         {picked ? (
           <>
-            <ModelLogo
-              model={picked.name}
-              providerIcon={providerKeyFor(picked.providerName)}
-            />
+            {isInherit(picked.ref) ? (
+              <SparklesIcon className="size-4 text-muted-foreground" />
+            ) : (
+              <ModelLogo
+                model={picked.name}
+                providerIcon={providerKeyFor(picked.providerName)}
+              />
+            )}
             <span className="truncate">{picked.name}</span>
             {showsEffort ? (
               <span className="text-muted-foreground">
@@ -162,7 +220,6 @@ export function ModelSelect({
 
       <ComboboxContent align="start" className="flex w-88 flex-col">
         <ComboboxInput
-          className="focus-within:border-input/30! focus-within:ring-0!"
           placeholder={t("modelSelect.search")}
           showTrigger={false}
         />
@@ -173,20 +230,29 @@ export function ModelSelect({
         </ComboboxEmpty>
         <ComboboxScrollArea maxHeight="max-h-80" stickyHeader>
           {(group: ProviderGroup) => (
-            <ComboboxGroup items={group.items} key={group.providerName}>
-              <ComboboxLabel className="sticky top-0 z-1 bg-popover">
-                {group.providerName}
-              </ComboboxLabel>
+            <ComboboxGroup
+              items={group.items}
+              key={group.providerName || "inherit"}
+            >
+              {group.providerName ? (
+                <ComboboxLabel className="sticky top-0 z-1 bg-popover">
+                  {group.providerName}
+                </ComboboxLabel>
+              ) : null}
               <ComboboxCollection>
                 {(option: ModelOption) => (
                   <ComboboxItem
                     key={`${option.ref.providerId}/${option.ref.modelId}`}
                     value={option}
                   >
-                    <ModelLogo
-                      model={option.name}
-                      providerIcon={providerKeyFor(option.providerName)}
-                    />
+                    {isInherit(option.ref) ? (
+                      <SparklesIcon className="size-4 text-muted-foreground" />
+                    ) : (
+                      <ModelLogo
+                        model={option.name}
+                        providerIcon={providerKeyFor(option.providerName)}
+                      />
+                    )}
                     <span className="truncate">{option.name}</span>
                   </ComboboxItem>
                 )}

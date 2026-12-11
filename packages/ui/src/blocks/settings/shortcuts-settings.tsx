@@ -121,7 +121,7 @@ function ShortcutRow({ id }: { readonly id: ShortcutId }) {
           )}
           className={
             isRecording
-              ? "min-w-28 justify-center border-ring ring-3 ring-ring/50"
+              ? "min-w-28 justify-center border-ring"
               : "min-w-28 justify-center"
           }
           onClick={() => {

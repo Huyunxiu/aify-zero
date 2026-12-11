@@ -225,7 +225,7 @@ const Dash = ({
         }
       >
         <motion.span
-          className={`block rounded-full transition-colors duration-150 ease-out group-focus-visible:ring-2 group-focus-visible:ring-ring group-focus-visible:ring-offset-2 ${
+          className={`block rounded-full transition-colors duration-150 ease-out group-focus-visible:focus-ring ${
             active
               ? "bg-foreground"
               : `${preset.className} group-hover:bg-foreground/70`

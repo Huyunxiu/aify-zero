@@ -213,6 +213,23 @@
   --radius: 0.625rem;
 }
 
+/* The one focus treatment: a one-pixel line in the brand color, no glow, and
+   the line takes the radius of the element it marks. A component never draws its
+   own focus ring; it composes this utility when the focused control is not the
+   box that carries the border. Only `:focus-visible` shows the line, so a
+   pointer and a touch leave it off. */
+@utility focus-ring {
+  outline: 1px solid var(--primary);
+  outline-offset: 0;
+}
+
+/* The same line in the destructive hue, for an invalid field or a destructive
+   action. It keeps its own meaning instead of the global ring color. */
+@utility focus-ring-destructive {
+  outline: 1px solid var(--destructive);
+  outline-offset: 0;
+}
+
 /* shadcn ships one scroll-fade utility per axis. A table capped in height
    scrolls both ways, so it needs all four edges faded: two masks intersect,
    each driven by its own scroll timeline. */
@@ -280,8 +297,42 @@
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border;
   }
+
+  :focus-visible {
+    @apply focus-ring;
+  }
+
+  /* A link or a text row sits flush with its neighbours, so its line clears
+     them by one pixel. A control that carries a border keeps offset zero, so
+     the line stays against that border. */
+  a:focus-visible,
+  [role="link"]:focus-visible,
+  [role="menuitem"]:focus-visible,
+  [role="option"]:focus-visible,
+  [role="tab"]:focus-visible,
+  [role="treeitem"]:focus-visible,
+  [data-slot="sidebar-menu-button"]:focus-visible,
+  [data-slot="sidebar-menu-sub-button"]:focus-visible,
+  [data-slot="sidebar-group-label"]:focus-visible {
+    outline-offset: 1px;
+  }
+
+  /* An invalid control keeps its own red cue. The global ring color must not
+     hide the error. */
+  [aria-invalid="true"]:focus-visible {
+    outline-color: var(--destructive);
+  }
+
+  /* A checked box, radio, or switch fills with the primary color, so the line
+     steps two pixels out and stays apart from that fill. */
+  [data-slot="checkbox"]:focus-visible,
+  [data-slot="radio-group-radio"]:focus-visible,
+  [data-slot="switch"]:focus-visible {
+    outline-offset: 2px;
+  }
+
   /* html {
     font-size: 14.8571px;
   } */

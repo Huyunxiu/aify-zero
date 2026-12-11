@@ -28,6 +28,10 @@ import { browserDraftPorts } from "./ports";
 
 export type UseComposerDraftOptions = {
   accept?: string;
+  /** An initial editor document, when the caller already holds one. */
+  initialDoc?: unknown;
+  /** Initial text; it is the source when no document is given. */
+  initialText?: string;
   maxFileSize?: number;
   onError?: (error: ComposerDraftError) => void;
 };
@@ -41,22 +45,32 @@ export type UseComposerDraftOptions = {
  */
 export const useComposerDraft = ({
   accept,
+  initialDoc,
+  initialText,
   maxFileSize,
   onError,
 }: UseComposerDraftOptions): ComposerDraft => {
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
 
-  const draft = useMemo(
-    () =>
-      createComposerDraft({
-        accept,
-        maxFileSize,
-        onError: (error) => onErrorRef.current?.(error),
-        ports: browserDraftPorts,
-      }),
-    [accept, maxFileSize]
-  );
+  const draft = useMemo(() => {
+    const created = createComposerDraft({
+      accept,
+      maxFileSize,
+      onError: (error) => onErrorRef.current?.(error),
+      ports: browserDraftPorts,
+    });
+
+    if (initialText !== undefined && initialText !== "") {
+      created.setFromEditor({
+        doc: initialDoc ?? null,
+        isTextEmpty: initialText.trim() === "",
+        text: initialText,
+      });
+    }
+
+    return created;
+  }, [accept, initialDoc, initialText, maxFileSize]);
 
   useEffect(() => () => draft.dispose(), [draft]);
 
@@ -101,9 +115,23 @@ export type ComposerProps = Omit<
   HTMLAttributes<HTMLFormElement>,
   "onError" | "onSubmit"
 > & {
+  /**
+   * Whether the Composer takes Attachments.
+   *
+   * A caller that cannot store a file turns it off: the file input and the
+   * drop target are gone, so no file can enter a Draft that will drop it.
+   */
+  attachments?: boolean;
   /** Whether the caller can take a send at all; the Draft decides the rest. */
   canSubmit?: boolean;
   draft: ComposerDraft;
+  /**
+   * Extra classes for the bordered box.
+   *
+   * A dialog that stretches the Composer gives the box the height, so the
+   * editor fills the card and scrolls inside it.
+   */
+  inputGroupClassName?: string;
   multiple?: boolean;
   onSubmit: (question: ComposerQuestion) => Promise<void> | void;
 };
@@ -115,10 +143,12 @@ export type ComposerProps = Omit<
  * editor. It asks the Draft to send, and the Draft owns the order of a send.
  */
 export const Composer = ({
+  attachments = true,
   canSubmit = true,
   children,
   className,
   draft,
+  inputGroupClassName,
   multiple,
   onSubmit,
   ...props
@@ -156,22 +186,22 @@ export const Composer = ({
 
   const handleDragOver: DragEventHandler<HTMLFormElement> = useCallback(
     (event: DragEvent<HTMLFormElement>) => {
-      if (event.dataTransfer.types.includes("Files")) {
+      if (attachments && event.dataTransfer.types.includes("Files")) {
         event.preventDefault();
       }
     },
-    []
+    [attachments]
   );
 
   const handleDrop: DragEventHandler<HTMLFormElement> = useCallback(
     (event: DragEvent<HTMLFormElement>) => {
-      if (!event.dataTransfer.types.includes("Files")) {
+      if (!attachments || !event.dataTransfer.types.includes("Files")) {
         return;
       }
       event.preventDefault();
       draft.add(event.dataTransfer.files);
     },
-    [draft]
+    [attachments, draft]
   );
 
   return (
@@ -184,17 +214,24 @@ export const Composer = ({
         ref={formRef}
         {...props}
       >
-        <input
-          accept={draft.limits.accept}
-          aria-label="Upload files"
-          className="hidden"
-          multiple={multiple}
-          onChange={handleChange}
-          ref={inputRef}
-          title="Upload files"
-          type="file"
-        />
-        <InputGroup className="overflow-hidden has-disabled:bg-transparent has-disabled:opacity-100 dark:has-disabled:transparent">
+        {attachments ? (
+          <input
+            accept={draft.limits.accept}
+            aria-label="Upload files"
+            className="hidden"
+            multiple={multiple}
+            onChange={handleChange}
+            ref={inputRef}
+            title="Upload files"
+            type="file"
+          />
+        ) : null}
+        <InputGroup
+          className={cn(
+            "overflow-hidden has-disabled:bg-transparent has-disabled:opacity-100 dark:has-disabled:transparent",
+            inputGroupClassName
+          )}
+        >
           {children}
         </InputGroup>
       </form>

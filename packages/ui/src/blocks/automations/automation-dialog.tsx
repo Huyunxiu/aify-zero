@@ -10,28 +10,26 @@ import {
   AUTOMATION_CLOCK_TIME_PATTERN as CLOCK_TIME_PATTERN,
   AUTOMATION_NAME_MAX_LENGTH,
   AUTOMATION_PROMPT_MAX_LENGTH,
+  DEFAULT_APPROVAL_POLICY,
   DEFAULT_BOT_ID,
   MIN_AUTOMATION_INTERVAL_SECONDS,
 } from "@workspace/agent-client";
 import { MODEL_EFFORT_LABELS } from "@workspace/shared/constants";
+import type { ModelEffort } from "@workspace/shared/constants";
 import { getErrorMessage } from "@workspace/shared/errors";
 import { Button } from "@workspace/ui/components/button";
 import {
   Dialog,
   DialogClose,
   DialogContent,
-  DialogDescription,
   DialogFooter,
-  DialogHeader,
-  DialogTitle,
 } from "@workspace/ui/components/dialog";
-import {
-  Field,
-  FieldError,
-  FieldGroup,
-  FieldLabel,
-} from "@workspace/ui/components/field";
+import { FieldError } from "@workspace/ui/components/field";
 import { Input } from "@workspace/ui/components/input";
+import {
+  RadioGroup,
+  RadioGroupItem,
+} from "@workspace/ui/components/radio-group";
 import {
   Select,
   SelectContent,
@@ -40,19 +38,38 @@ import {
   SelectValue,
 } from "@workspace/ui/components/select";
 import { Switch } from "@workspace/ui/components/switch";
-import { Textarea } from "@workspace/ui/components/textarea";
 import { toastManager } from "@workspace/ui/components/toast";
-import { CalendarClockIcon } from "lucide-react";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@workspace/ui/components/tooltip";
+import { CircleHelpIcon } from "lucide-react";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
 import { AUTOMATION_QUERY_KEYS } from "../../lib/automation-queries";
 import { flattenModels } from "../../lib/models";
 import { client } from "../../lib/orpc";
+import {
+  Composer,
+  ComposerEditor,
+  ComposerFooter,
+  ComposerTools,
+  useComposerDraft,
+  useComposerState,
+} from "../composer";
+import type { AgentCommand, AgentSkill, ComposerQuestion } from "../composer";
+import { ModelSelect } from "../model-select";
+import { ProjectSelect } from "../project-select";
 import { WEEKDAY_LABELS } from "./automation-format";
 
 /** The value of a select that means "follow the Bot". */
 const INHERIT = "inherit";
+
+/** An Automation prompt names no command and no skill. */
+const NO_COMMANDS: AgentCommand[] = [];
+const NO_SKILLS: AgentSkill[] = [];
 
 /** The labels one trigger shows, keyed by the value the wire carries. */
 const toLabels = (pairs: [string, string][]): Map<string, string> =>
@@ -72,11 +89,28 @@ type FormErrors = {
 };
 
 /**
+ * The group title of one settings block.
+ *
+ * It is quiet text, not a control label: the field under it carries its own
+ * accessible name, and a group with two controls has no single control to name.
+ */
+function GroupLabel({ children }: { readonly children: React.ReactNode }) {
+  return (
+    <span className="font-medium text-muted-foreground text-xs">
+      {children}
+    </span>
+  );
+}
+
+/**
  * The create and edit form of one Automation.
  *
  * Every field of an Automation is here: a change must never force a delete and a
  * create. An inherited field shows the Bot default as its own answer, so the
  * Operator sees what will run.
+ *
+ * The work sits on the left, where the reader writes it, and the settings sit on
+ * the right, where the reader decides when and how it runs.
  */
 export function AutomationDialog({
   open,
@@ -91,6 +125,7 @@ export function AutomationDialog({
 }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  const nameRef = React.useRef<HTMLInputElement>(null);
 
   const botsQuery = useQuery({
     queryKey: ["list_bots"],
@@ -106,7 +141,6 @@ export function AutomationDialog({
   });
 
   const [name, setName] = React.useState(automation?.name ?? "");
-  const [prompt, setPrompt] = React.useState(automation?.prompt ?? "");
   const [botId, setBotId] = React.useState(automation?.botId ?? DEFAULT_BOT_ID);
   const [projectId, setProjectId] = React.useState(
     automation?.projectId ?? INHERIT
@@ -147,23 +181,55 @@ export function AutomationDialog({
   const [enabled, setEnabled] = React.useState(automation?.enabled ?? true);
   const [errors, setErrors] = React.useState<FormErrors>({});
 
+  // The Composer reads its first content from a document. A stored prompt is
+  // plain text, so each line becomes one paragraph and an edit keeps its shape.
+  const promptDoc = React.useMemo(() => {
+    const text = automation?.prompt ?? "";
+
+    if (text === "") {
+      return;
+    }
+
+    return {
+      type: "doc",
+      content: text.split(/\r?\n/u).map((line) => ({
+        type: "paragraph",
+        ...(line === "" ? {} : { content: [{ type: "text", text: line }] }),
+      })),
+    };
+  }, [automation?.prompt]);
+
+  const draft = useComposerDraft({
+    initialDoc: promptDoc,
+    initialText: automation?.prompt ?? "",
+  });
+  const draftState = useComposerState(draft);
+
+  // The editor is the source of the prompt, so a typed answer clears the
+  // error a submit raised. The old textarea did the same on every change.
+  React.useEffect(() => {
+    const trimmed = draftState.text.trim();
+
+    if (trimmed === "") {
+      return;
+    }
+    if (trimmed.length > AUTOMATION_PROMPT_MAX_LENGTH) {
+      return;
+    }
+
+    setErrors((previous) =>
+      previous.prompt === undefined
+        ? previous
+        : { ...previous, prompt: undefined }
+    );
+  }, [draftState.text]);
+
   const bots = botsQuery.data?.bots ?? [];
   const projects = projectsQuery.data?.projects ?? [];
   const models = flattenModels(settingsQuery.data?.providers ?? []);
   const timeZone = settingsQuery.data?.timeZone;
 
   const botLabels = toLabels(bots.map((bot) => [bot.id, bot.name]));
-  const projectLabels = toLabels([
-    [INHERIT, t("automations.form.inheritBot")],
-    ...projects.map((project): [string, string] => [project.id, project.name]),
-  ]);
-  const modelLabels = toLabels([
-    [INHERIT, t("automations.form.inheritBot")],
-    ...models.map((model): [string, string] => [
-      `${model.ref.providerId}/${model.ref.modelId}`,
-      `${model.providerName} · ${model.name}`,
-    ]),
-  ]);
   const effortLabels = toLabels([
     [INHERIT, t("automations.form.inheritBot")],
     ...MODEL_EFFORT_LABELS.map((value): [string, string] => [
@@ -178,18 +244,35 @@ export function AutomationDialog({
       t(`approvalPolicy.values.${policy}`),
     ]),
   ]);
-  const outputLabels = toLabels([
-    ["merged", t("automations.form.outputMerged")],
-    ["isolated", t("automations.form.outputIsolated")],
-  ]);
   const recurrenceLabels = toLabels([
     ["daily", t("automations.form.recurrenceDaily")],
     ["weekly", t("automations.form.recurrenceWeekly")],
     ["interval", t("automations.form.recurrenceInterval")],
   ]);
 
+  const modelRef =
+    modelKey === INHERIT
+      ? undefined
+      : {
+          providerId: modelKey.split("/")[0] ?? "",
+          modelId: modelKey.split("/").slice(1).join("/"),
+        };
+  const selectedBot = bots.find((bot) => bot.id === botId);
+  const effectiveApprovalPolicy: ApprovalPolicy =
+    approvalPolicy === INHERIT
+      ? (selectedBot?.defaultApprovalPolicy ?? DEFAULT_APPROVAL_POLICY)
+      : (approvalPolicy as ApprovalPolicy);
+  const showsClock = recurrenceKind !== "interval";
+
+  // An edited rule keeps the zone it was written with; a new rule shows the
+  // setting it will freeze when it is saved.
+  const scheduleTimeZone =
+    automation !== null && automation.recurrence.type !== "interval"
+      ? automation.recurrence.timeZone
+      : timeZone;
+
   const saveMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (promptText: string) => {
       const recurrence: RecurrenceDraft =
         recurrenceKind === "interval"
           ? { type: "interval", everySeconds }
@@ -197,7 +280,7 @@ export function AutomationDialog({
             ? { type: "weekly", at, weekdays }
             : { type: "daily", at };
       const common = {
-        prompt: prompt.trim(),
+        prompt: promptText.trim(),
         name: name.trim() === "" ? null : name.trim(),
         projectId: projectId === INHERIT ? null : projectId,
         model:
@@ -257,17 +340,29 @@ export function AutomationDialog({
     },
   });
 
-  const handleSubmit = (event: React.SyntheticEvent<HTMLFormElement>) => {
-    event.preventDefault();
-
+  /**
+   * Takes one Composer send as one save.
+   *
+   * A refused form throws, so the Draft puts the prompt back. The footer Create
+   * button and the editor's Enter key both reach this one path.
+   */
+  const handleComposerSubmit = async (
+    question: ComposerQuestion
+  ): Promise<void> => {
     if (saveMutation.isPending) {
-      return;
+      throw new Error("An Automation save is already in progress.");
     }
 
+    const promptText = question.text;
+    const trimmedPrompt = promptText.trim();
     const nextErrors: FormErrors = {};
 
-    if (prompt.trim() === "") {
+    if (trimmedPrompt === "") {
       nextErrors.prompt = t("automations.form.promptRequired");
+    } else if (trimmedPrompt.length > AUTOMATION_PROMPT_MAX_LENGTH) {
+      nextErrors.prompt = t("automations.form.promptTooLong", {
+        max: AUTOMATION_PROMPT_MAX_LENGTH,
+      });
     }
     if (recurrenceKind !== "interval" && !CLOCK_TIME_PATTERN.test(at)) {
       nextErrors.at = t("automations.form.invalidTime");
@@ -285,10 +380,10 @@ export function AutomationDialog({
     setErrors(nextErrors);
 
     if (Object.keys(nextErrors).length > 0) {
-      return;
+      throw new Error("The Automation form is not valid.");
     }
 
-    saveMutation.mutate();
+    await saveMutation.mutateAsync(promptText);
   };
 
   const toggleWeekday = (day: number): void => {
@@ -302,243 +397,124 @@ export function AutomationDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="medium">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <CalendarClockIcon className="size-5" />
-            {automation === null
-              ? t("automations.newAutomation")
-              : t("automations.edit")}
-          </DialogTitle>
-          <DialogDescription>
-            {t("automations.form.promptPlaceholder")}
-          </DialogDescription>
-        </DialogHeader>
+      <DialogContent
+        aria-label={
+          automation === null
+            ? t("automations.newAutomation")
+            : t("automations.edit")
+        }
+        className="flex h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl md:h-[min(36rem,calc(100dvh-2rem))]"
+        initialFocus={nameRef}
+        showCloseButton={false}
+        size="large"
+      >
+        <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto md:grid-cols-[minmax(0,1fr)_21rem] md:grid-rows-[minmax(0,1fr)] md:overflow-hidden">
+          <div className="flex min-h-0 flex-col gap-3 px-6 pt-5 pb-4">
+            <Input
+              aria-label={t("automations.form.name")}
+              className="h-auto border-0 bg-transparent px-0 py-0 font-medium text-lg md:text-lg dark:bg-transparent"
+              id="automation-name"
+              maxLength={AUTOMATION_NAME_MAX_LENGTH}
+              onChange={(event) => {
+                setName(event.target.value);
+              }}
+              placeholder={t("automations.form.namePlaceholder")}
+              ref={nameRef}
+              value={name}
+            />
 
-        <div className="scroll-fade -mx-4 max-h-[60vh] overflow-y-auto px-4">
-          <form id="automation-form" noValidate onSubmit={handleSubmit}>
-            <FieldGroup>
-              <Field>
-                <FieldLabel htmlFor="automation-name">
-                  {t("automations.form.name")}
-                </FieldLabel>
-                <Input
-                  autoComplete="off"
-                  id="automation-name"
-                  maxLength={AUTOMATION_NAME_MAX_LENGTH}
-                  onChange={(event) => {
-                    setName(event.target.value);
-                  }}
-                  placeholder={t("automations.form.namePlaceholder")}
-                  value={name}
-                />
-              </Field>
-
-              <Field data-invalid={Boolean(errors.prompt)}>
-                <FieldLabel htmlFor="automation-prompt">
-                  {t("automations.form.prompt")}
-                </FieldLabel>
-                <Textarea
-                  aria-invalid={Boolean(errors.prompt)}
-                  className="min-h-24"
-                  id="automation-prompt"
-                  maxLength={AUTOMATION_PROMPT_MAX_LENGTH}
-                  onChange={(event) => {
-                    setPrompt(event.target.value);
-                    setErrors((previous) => ({
-                      ...previous,
-                      prompt: undefined,
-                    }));
-                  }}
-                  value={prompt}
-                />
-                {errors.prompt ? (
-                  <FieldError errors={[{ message: errors.prompt }]} />
-                ) : null}
-              </Field>
-
-              <Field>
-                <FieldLabel htmlFor="automation-bot">
-                  {t("automations.form.bot")}
-                </FieldLabel>
-                <Select
-                  onValueChange={(value: string | null) => {
-                    if (value !== null) {
-                      setBotId(value);
+            <Composer
+              attachments={false}
+              canSubmit={!saveMutation.isPending}
+              className="flex min-h-0 flex-col md:flex-1"
+              draft={draft}
+              id="automation-form"
+              inputGroupClassName="min-h-0 md:flex-1"
+              onSubmit={handleComposerSubmit}
+            >
+              <ComposerEditor
+                ariaLabel={t("automations.form.prompt")}
+                className="min-h-40 md:min-h-0 md:max-h-none"
+                commands={NO_COMMANDS}
+                invalid={Boolean(errors.prompt)}
+                placeholder={t("automations.form.promptPlaceholder")}
+                skills={NO_SKILLS}
+              />
+              <ComposerFooter>
+                <ComposerTools>
+                  <ModelSelect
+                    inheritLabel={t("automations.form.inheritBot")}
+                    model={modelRef}
+                    modelEffort={
+                      effort === INHERIT ? undefined : (effort as ModelEffort)
                     }
-                  }}
-                  value={botId}
-                >
-                  <SelectTrigger className="w-full" id="automation-bot">
-                    <SelectValue>
-                      {(value: unknown) => labelOf(botLabels, value)}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {bots.map((bot) => (
-                      <SelectItem key={bot.id} value={bot.id}>
-                        {bot.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
+                    models={models}
+                    onInherit={() => {
+                      setModelKey(INHERIT);
+                    }}
+                    onModelChange={(model) => {
+                      setModelKey(`${model.providerId}/${model.modelId}`);
+                    }}
+                    onModelEffortChange={(next) => {
+                      setEffort(next);
+                    }}
+                    showEffort={false}
+                    triggerId="automation-model"
+                  />
+                </ComposerTools>
+              </ComposerFooter>
+            </Composer>
 
-              <Field>
-                <FieldLabel htmlFor="automation-project">
-                  {t("automations.form.project")}
-                </FieldLabel>
-                <Select
-                  onValueChange={(value: string | null) => {
-                    if (value !== null) {
-                      setProjectId(value);
-                    }
-                  }}
-                  value={projectId}
-                >
-                  <SelectTrigger className="w-full" id="automation-project">
-                    <SelectValue>
-                      {(value: unknown) => labelOf(projectLabels, value)}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={INHERIT}>
-                      {t("automations.form.inheritBot")}
-                    </SelectItem>
-                    {projects.map((project) => (
-                      <SelectItem key={project.id} value={project.id}>
-                        {project.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
+            {errors.prompt ? (
+              <FieldError errors={[{ message: errors.prompt }]} />
+            ) : null}
 
-              <Field>
-                <FieldLabel htmlFor="automation-model">
-                  {t("automations.form.model")}
-                </FieldLabel>
-                <Select
-                  onValueChange={(value: string | null) => {
-                    if (value !== null) {
-                      setModelKey(value);
-                    }
-                  }}
-                  value={modelKey}
-                >
-                  <SelectTrigger className="w-full" id="automation-model">
-                    <SelectValue>
-                      {(value: unknown) => labelOf(modelLabels, value)}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={INHERIT}>
-                      {t("automations.form.inheritBot")}
-                    </SelectItem>
-                    {models.map((model) => (
-                      <SelectItem
-                        key={`${model.ref.providerId}/${model.ref.modelId}`}
-                        value={`${model.ref.providerId}/${model.ref.modelId}`}
-                      >
-                        {model.providerName} · {model.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
+            <div className="flex">
+              <ProjectSelect
+                noneLabel={t("automations.form.inheritBot")}
+                onProjectChange={(next) => {
+                  setProjectId(next ?? INHERIT);
+                }}
+                projectId={projectId === INHERIT ? undefined : projectId}
+                projects={projects}
+                triggerId="automation-project"
+              />
+            </div>
+          </div>
 
-              <Field>
-                <FieldLabel htmlFor="automation-effort">
-                  {t("automations.form.effort")}
-                </FieldLabel>
-                <Select
-                  onValueChange={(value: string | null) => {
-                    if (value !== null) {
-                      setEffort(value);
-                    }
-                  }}
-                  value={effort}
+          <div className="flex min-h-0 flex-col gap-5 px-6 py-5 md:overflow-y-auto">
+            <div className="flex flex-col gap-2">
+              <GroupLabel>{t("automations.form.bot")}</GroupLabel>
+              <Select
+                onValueChange={(value: string | null) => {
+                  if (value !== null) {
+                    setBotId(value);
+                  }
+                }}
+                value={botId}
+              >
+                <SelectTrigger
+                  aria-label={t("automations.form.bot")}
+                  className="w-full"
+                  id="automation-bot"
                 >
-                  <SelectTrigger className="w-full" id="automation-effort">
-                    <SelectValue>
-                      {(value: unknown) => labelOf(effortLabels, value)}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={INHERIT}>
-                      {t("automations.form.inheritBot")}
+                  <SelectValue>
+                    {(value: unknown) => labelOf(botLabels, value)}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent alignItemWithTrigger>
+                  {bots.map((bot) => (
+                    <SelectItem key={bot.id} value={bot.id}>
+                      {bot.name}
                     </SelectItem>
-                    {MODEL_EFFORT_LABELS.map((value) => (
-                      <SelectItem key={value} value={value}>
-                        {t(`modelEffort.values.${value}`)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
 
-              <Field>
-                <FieldLabel htmlFor="automation-approval">
-                  {t("automations.form.approvalPolicy")}
-                </FieldLabel>
-                <Select
-                  onValueChange={(value: string | null) => {
-                    if (value !== null) {
-                      setApprovalPolicy(value);
-                    }
-                  }}
-                  value={approvalPolicy}
-                >
-                  <SelectTrigger className="w-full" id="automation-approval">
-                    <SelectValue>
-                      {(value: unknown) => labelOf(approvalLabels, value)}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={INHERIT}>
-                      {t("automations.form.inheritBot")}
-                    </SelectItem>
-                    {APPROVAL_POLICIES.map((policy) => (
-                      <SelectItem key={policy} value={policy}>
-                        {t(`approvalPolicy.values.${policy}`)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
-
-              <Field>
-                <FieldLabel htmlFor="automation-output">
-                  {t("automations.form.outputMode")}
-                </FieldLabel>
-                <Select
-                  onValueChange={(value: string | null) => {
-                    if (value === "merged" || value === "isolated") {
-                      setOutputMode(value);
-                    }
-                  }}
-                  value={outputMode}
-                >
-                  <SelectTrigger className="w-full" id="automation-output">
-                    <SelectValue>
-                      {(value: unknown) => labelOf(outputLabels, value)}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="merged">
-                      {t("automations.form.outputMerged")}
-                    </SelectItem>
-                    <SelectItem value="isolated">
-                      {t("automations.form.outputIsolated")}
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              </Field>
-
-              <Field>
-                <FieldLabel htmlFor="automation-recurrence">
-                  {t("automations.form.recurrence")}
-                </FieldLabel>
+            <div className="flex flex-col gap-2">
+              <GroupLabel>{t("automations.form.schedule")}</GroupLabel>
+              <div className="grid grid-cols-[minmax(0,1fr)_7.5rem] gap-2">
                 <Select
                   onValueChange={(value: string | null) => {
                     if (
@@ -551,12 +527,16 @@ export function AutomationDialog({
                   }}
                   value={recurrenceKind}
                 >
-                  <SelectTrigger className="w-full" id="automation-recurrence">
+                  <SelectTrigger
+                    aria-label={t("automations.form.recurrence")}
+                    className="w-full"
+                    id="automation-recurrence"
+                  >
                     <SelectValue>
                       {(value: unknown) => labelOf(recurrenceLabels, value)}
                     </SelectValue>
                   </SelectTrigger>
-                  <SelectContent>
+                  <SelectContent alignItemWithTrigger>
                     <SelectItem value="daily">
                       {t("automations.form.recurrenceDaily")}
                     </SelectItem>
@@ -568,110 +548,228 @@ export function AutomationDialog({
                     </SelectItem>
                   </SelectContent>
                 </Select>
-              </Field>
 
-              {recurrenceKind === "interval" ? (
-                <Field data-invalid={Boolean(errors.interval)}>
-                  <FieldLabel htmlFor="automation-interval">
-                    {t("automations.form.everySeconds")}
-                  </FieldLabel>
-                  <Input
-                    aria-invalid={Boolean(errors.interval)}
-                    id="automation-interval"
-                    min={MIN_AUTOMATION_INTERVAL_SECONDS}
-                    onChange={(event) => {
-                      setEverySeconds(Number(event.target.value) || 0);
-                      setErrors((previous) => ({
-                        ...previous,
-                        interval: undefined,
-                      }));
-                    }}
-                    step={60}
-                    type="number"
-                    value={everySeconds}
-                  />
-                  {errors.interval ? (
-                    <FieldError errors={[{ message: errors.interval }]} />
-                  ) : null}
-                </Field>
-              ) : (
-                <Field data-invalid={Boolean(errors.at)}>
-                  <FieldLabel htmlFor="automation-at">
-                    {t("automations.form.time")}
-                  </FieldLabel>
+                {showsClock ? (
                   <Input
                     aria-invalid={Boolean(errors.at)}
+                    aria-label={t("automations.form.time")}
+                    className="w-full tabular-nums"
                     id="automation-at"
                     onChange={(event) => {
                       setAt(event.target.value);
-                      setErrors((previous) => ({ ...previous, at: undefined }));
+                      setErrors((previous) => ({
+                        ...previous,
+                        at: undefined,
+                      }));
                     }}
                     type="time"
                     value={at}
                   />
-                  {errors.at ? (
-                    <FieldError errors={[{ message: errors.at }]} />
-                  ) : null}
-                </Field>
-              )}
+                ) : (
+                  <div className="flex items-center gap-1.5">
+                    <Input
+                      aria-invalid={Boolean(errors.interval)}
+                      aria-label={t("automations.form.everySeconds")}
+                      className="w-full tabular-nums"
+                      id="automation-interval"
+                      min={MIN_AUTOMATION_INTERVAL_SECONDS}
+                      onChange={(event) => {
+                        setEverySeconds(Number(event.target.value) || 0);
+                        setErrors((previous) => ({
+                          ...previous,
+                          interval: undefined,
+                        }));
+                      }}
+                      step={60}
+                      type="number"
+                      value={everySeconds}
+                    />
+                    <span className="shrink-0 text-muted-foreground text-xs">
+                      {t("automations.form.seconds")}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {errors.at ? (
+                <FieldError errors={[{ message: errors.at }]} />
+              ) : null}
+              {errors.interval ? (
+                <FieldError errors={[{ message: errors.interval }]} />
+              ) : null}
 
               {recurrenceKind === "weekly" ? (
-                <Field data-invalid={Boolean(errors.weekdays)}>
-                  <FieldLabel>{t("automations.form.weekdays")}</FieldLabel>
-                  <div className="flex flex-wrap gap-1">
-                    {WEEKDAY_LABELS.map(({ day, key }) => {
-                      const selected = weekdays.includes(day);
+                <fieldset className="flex min-w-0 flex-wrap gap-1">
+                  <legend className="sr-only">
+                    {t("automations.form.weekdays")}
+                  </legend>
+                  {WEEKDAY_LABELS.map(({ day, key }) => {
+                    const selected = weekdays.includes(day);
 
-                      return (
-                        <Button
-                          aria-pressed={selected}
-                          key={day}
-                          onClick={() => {
-                            toggleWeekday(day);
-                          }}
-                          size="sm"
-                          type="button"
-                          variant={selected ? "secondary" : "outline"}
-                        >
-                          {t(key)}
-                        </Button>
-                      );
-                    })}
-                  </div>
-                  {errors.weekdays ? (
-                    <FieldError errors={[{ message: errors.weekdays }]} />
-                  ) : null}
-                </Field>
+                    return (
+                      <Button
+                        aria-pressed={selected}
+                        key={day}
+                        onClick={() => {
+                          toggleWeekday(day);
+                        }}
+                        size="xs"
+                        type="button"
+                        variant={selected ? "secondary" : "outline"}
+                      >
+                        {t(key)}
+                      </Button>
+                    );
+                  })}
+                </fieldset>
+              ) : null}
+
+              {errors.weekdays ? (
+                <FieldError errors={[{ message: errors.weekdays }]} />
               ) : null}
 
               <p className="text-muted-foreground text-xs">
                 {t("automations.form.timeZone")}
-                {timeZone === undefined
+                {scheduleTimeZone === undefined
                   ? ""
-                  : timeZone === null
+                  : scheduleTimeZone === null
                     ? `: ${t("automations.form.timeZoneHost")}`
-                    : `: ${timeZone} · ${t("automations.form.timeZoneHint")}`}
+                    : `: ${scheduleTimeZone} · ${t("automations.form.timeZoneHint")}`}
               </p>
+            </div>
 
-              {automation === null ? null : (
-                <Field>
-                  <div className="flex items-center justify-between">
-                    <FieldLabel htmlFor="automation-enabled">
-                      {t("automations.form.enabled")}
-                    </FieldLabel>
-                    <Switch
-                      checked={enabled}
-                      id="automation-enabled"
-                      onCheckedChange={setEnabled}
-                    />
-                  </div>
-                </Field>
-              )}
-            </FieldGroup>
-          </form>
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center gap-1">
+                <GroupLabel>{t("automations.form.outputMode")}</GroupLabel>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Button
+                        aria-label={t("automations.form.outputHelp")}
+                        className="size-5 text-muted-foreground"
+                        size="icon-xs"
+                        type="button"
+                        variant="ghost"
+                      />
+                    }
+                  >
+                    <CircleHelpIcon className="size-3.5" />
+                  </TooltipTrigger>
+                  <TooltipContent className="block max-w-64">
+                    <span className="block">
+                      {t("automations.form.outputIsolatedHint")}
+                    </span>
+                    <span className="mt-1 block">
+                      {t("automations.form.outputMergedHint")}
+                    </span>
+                  </TooltipContent>
+                </Tooltip>
+              </div>
+              <RadioGroup
+                aria-label={t("automations.form.outputMode")}
+                id="automation-output"
+                onValueChange={(value: string) => {
+                  if (value === "merged" || value === "isolated") {
+                    setOutputMode(value);
+                  }
+                }}
+                value={outputMode}
+              >
+                <RadioGroupItem value="isolated">
+                  {t("automations.form.outputIsolated")}
+                </RadioGroupItem>
+                <RadioGroupItem value="merged">
+                  {t("automations.form.outputMerged")}
+                </RadioGroupItem>
+              </RadioGroup>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <GroupLabel>{t("automations.form.approvalPolicy")}</GroupLabel>
+              <Select
+                onValueChange={(value: string | null) => {
+                  if (value !== null) {
+                    setApprovalPolicy(value);
+                  }
+                }}
+                value={approvalPolicy}
+              >
+                <SelectTrigger
+                  aria-label={t("automations.form.approvalPolicy")}
+                  className="w-full"
+                  id="automation-approval"
+                >
+                  <SelectValue>
+                    {(value: unknown) => labelOf(approvalLabels, value)}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent alignItemWithTrigger>
+                  <SelectItem value={INHERIT}>
+                    {t("automations.form.inheritBot")}
+                  </SelectItem>
+                  {APPROVAL_POLICIES.map((policy) => (
+                    <SelectItem key={policy} value={policy}>
+                      {t(`approvalPolicy.values.${policy}`)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-muted-foreground text-xs">
+                {t(`approvalPolicy.hints.${effectiveApprovalPolicy}`)}
+              </p>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <GroupLabel>{t("automations.form.effort")}</GroupLabel>
+              <Select
+                onValueChange={(value: string | null) => {
+                  if (value !== null) {
+                    setEffort(value);
+                  }
+                }}
+                value={effort}
+              >
+                <SelectTrigger
+                  aria-label={t("automations.form.effort")}
+                  className="w-full"
+                  id="automation-effort"
+                >
+                  <SelectValue>
+                    {(value: unknown) => labelOf(effortLabels, value)}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent alignItemWithTrigger>
+                  <SelectItem value={INHERIT}>
+                    {t("automations.form.inheritBot")}
+                  </SelectItem>
+                  {MODEL_EFFORT_LABELS.map((value) => (
+                    <SelectItem key={value} value={value}>
+                      {t(`modelEffort.values.${value}`)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            {automation === null ? null : (
+              <div className="flex items-center justify-between gap-3">
+                <label
+                  className="text-muted-foreground text-xs"
+                  htmlFor="automation-enabled"
+                >
+                  {t("automations.form.enabled")}
+                </label>
+                <Switch
+                  checked={enabled}
+                  id="automation-enabled"
+                  onCheckedChange={setEnabled}
+                />
+              </div>
+            )}
+          </div>
         </div>
 
-        <DialogFooter>
+        <DialogFooter className="mx-0 mb-0 shrink-0 rounded-none p-4">
           <DialogClose render={<Button type="button" variant="ghost" />}>
             {t("automations.cancel")}
           </DialogClose>

@@ -103,28 +103,120 @@ test("Automation: the sidebar opens the page → a manual run creates the folder
     // 3. Create one by hand. The model is the only field a run cannot inherit
     //    here: this Bot has no default model.
     await page.getByRole("button", { name: NEW_AUTOMATION }).click();
-    await page.getByLabel("Prompt").fill(PROMPT);
+    const promptBox = page.getByRole("textbox", { name: "Prompt" });
+    await promptBox.click();
+    await page.keyboard.type(PROMPT);
+
+    // The aligned popup keeps the trigger's left edge and width. It adds 6px
+    // above and 6px below, so its top is 6px above the trigger and its height
+    // is 12px more. The selected row covers the trigger, and its text does not
+    // jump because the panel and row padding add up to the trigger's inset.
+    const botTrigger = page.locator("#automation-bot");
+    const botTriggerBox = await botTrigger.boundingBox();
+    const botValueBox = await page
+      .locator('#automation-bot [data-slot="select-value"]')
+      .boundingBox();
+    await botTrigger.click();
+    const botPopupBox = await page
+      .locator('[data-slot="select-content"]:visible')
+      .boundingBox();
+    const botSelectedBox = await page
+      .locator(
+        '[data-slot="select-content"]:visible [data-slot="select-item"][data-selected]'
+      )
+      .boundingBox();
+    const botTextBox = await page
+      .locator(
+        '[data-slot="select-content"]:visible [data-slot="select-item"][data-selected] [data-slot="select-item-text"]'
+      )
+      .boundingBox();
+    expect(botTriggerBox).not.toBeNull();
+    expect(botValueBox).not.toBeNull();
+    expect(botPopupBox).not.toBeNull();
+    expect(botSelectedBox).not.toBeNull();
+    expect(botTextBox).not.toBeNull();
+    if (
+      botTriggerBox === null ||
+      botValueBox === null ||
+      botPopupBox === null ||
+      botSelectedBox === null ||
+      botTextBox === null
+    ) {
+      throw new Error("the Bot select has no box");
+    }
+    expect(Math.abs(botPopupBox.x - botTriggerBox.x)).toBeLessThanOrEqual(1);
+    expect(
+      Math.abs(botPopupBox.width - botTriggerBox.width)
+    ).toBeLessThanOrEqual(1);
+    expect(Math.abs(botPopupBox.y - (botTriggerBox.y - 6))).toBeLessThanOrEqual(
+      1
+    );
+    expect(
+      Math.abs(botPopupBox.height - (botTriggerBox.height + 12))
+    ).toBeLessThanOrEqual(1);
+    // The selected row covers the trigger, and its text sits on the trigger's
+    // value text.
+    expect(Math.abs(botSelectedBox.y - botTriggerBox.y)).toBeLessThanOrEqual(1);
+    expect(
+      Math.abs(botSelectedBox.height - botTriggerBox.height)
+    ).toBeLessThanOrEqual(1);
+    expect(Math.abs(botTextBox.x - botValueBox.x)).toBeLessThanOrEqual(1);
+    await page.keyboard.press("Escape");
+
+    // Many options: the popup keeps the trigger's left edge and width, and the
+    // selected row covers the trigger.
+    const scheduleTrigger = page.locator("#automation-recurrence");
+    const scheduleTriggerBox = await scheduleTrigger.boundingBox();
+    await scheduleTrigger.click();
+    const schedulePopupBox = await page
+      .locator('[data-slot="select-content"]:visible')
+      .boundingBox();
+    const scheduleSelectedBox = await page
+      .locator(
+        '[data-slot="select-content"]:visible [data-slot="select-item"][data-selected]'
+      )
+      .boundingBox();
+    expect(scheduleTriggerBox).not.toBeNull();
+    expect(schedulePopupBox).not.toBeNull();
+    expect(scheduleSelectedBox).not.toBeNull();
+    if (
+      scheduleTriggerBox === null ||
+      schedulePopupBox === null ||
+      scheduleSelectedBox === null
+    ) {
+      throw new Error("the Schedule select has no box");
+    }
+    expect(
+      Math.abs(schedulePopupBox.x - scheduleTriggerBox.x)
+    ).toBeLessThanOrEqual(1);
+    expect(
+      Math.abs(schedulePopupBox.width - scheduleTriggerBox.width)
+    ).toBeLessThanOrEqual(1);
+    expect(scheduleSelectedBox.y).toBeGreaterThanOrEqual(
+      scheduleTriggerBox.y - 1
+    );
+    expect(scheduleSelectedBox.y).toBeLessThan(
+      scheduleTriggerBox.y + scheduleTriggerBox.height
+    );
+    await page.getByRole("option", { name: "Interval", exact: true }).click();
+
     await page.locator("#automation-model").click();
     await page.getByRole("option", { name: /fake-fast/u }).click();
-    await page.locator("#automation-recurrence").click();
-    await page.getByRole("option", { name: "Interval", exact: true }).click();
     await page.getByLabel("Every (seconds)").fill("300");
 
     // A trigger reads the label a person picked, not the value the wire carries,
     // and the Time Zone line never prints a raw setting.
-    await expect(page.locator("#automation-model")).toContainText(
-      "Fake · fake-fast"
-    );
+    await expect(page.locator("#automation-model")).toContainText("fake-fast");
     await expect(page.locator("#automation-recurrence")).toContainText(
       "Interval"
     );
     await expect(page.locator("#automation-output")).toContainText(
-      "Merged: one continuing session"
+      "Merged output"
     );
     await expect(page.getByText(/Time zone/u).first()).not.toContainText(
       "null"
     );
-    await page.getByRole("button", { name: "Create automation" }).click();
+    await page.getByRole("button", { name: "Create", exact: true }).click();
 
     // 4. The Automation is in the overview, and it has no folder yet: an
     //    Automation with no run has nothing to open.

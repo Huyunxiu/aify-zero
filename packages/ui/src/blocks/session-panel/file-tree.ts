@@ -14,7 +14,7 @@ const TREE_THEME = {
   "--trees-border-color-override": "var(--border)",
   "--trees-fg-muted-override": "var(--muted-foreground)",
   "--trees-fg-override": "var(--foreground)",
-  "--trees-focus-ring-color-override": "var(--ring)",
+  "--trees-focus-ring-color-override": "var(--primary)",
   "--trees-scrollbar-thumb-override": "var(--border)",
   "--trees-search-bg-override": "var(--muted)",
   "--trees-search-fg-override": "var(--foreground)",

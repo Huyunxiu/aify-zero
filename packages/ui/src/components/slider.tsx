@@ -218,7 +218,7 @@ function ValueDisplay({
               }}
               aria-label={`Edit slider value${isRange ? (index === 0 ? " (start)" : " (end)") : ""}`}
               className={cn(
-                "w-[5ch] bg-transparent text-foreground outline-none border-b border-border text-center text-base rounded-lg",
+                "w-[5ch] bg-transparent text-foreground border-b border-border text-center text-base rounded-lg",
               )}
             />
           </span>
@@ -829,7 +829,7 @@ const CompactSlider = forwardRef<HTMLDivElement, SliderEngineProps>(
           />
           {/* Focus ring */}
           <motion.span
-            className="absolute rounded-full border border-[color:var(--ring,#6B97FF)] pointer-events-none"
+            className="absolute rounded-full border border-[color:var(--primary)] pointer-events-none"
             initial={false}
             animate={{
               opacity: focusedThumb === index ? 1 : 0,
@@ -1539,7 +1539,7 @@ const ComfortableSlider = forwardRef<HTMLDivElement, SliderComfortableProps>(
           initial={false}
           animate={{
             outline: isFocused
-              ? "1px solid var(--ring, #6B97FF)"
+              ? "1px solid var(--primary)"
               : "1px solid transparent",
           }}
           transition={spring.fast}

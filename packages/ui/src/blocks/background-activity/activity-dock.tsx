@@ -52,7 +52,7 @@ import type { BackgroundActivityControls } from "./use-activity-actions";
 import type { OpenJobOutput } from "./use-job-output";
 
 const CHIP_CLASS =
-  "inline-flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-border/70 bg-muted/50 px-2.5 text-muted-foreground text-xs outline-none transition-[transform,background-color,border-color,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 active:scale-[0.97] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-accent [@media(hover:hover)_and_(pointer:fine)]:hover:text-accent-foreground motion-reduce:transition-none motion-reduce:transform-none";
+  "inline-flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-border/70 bg-muted/50 px-2.5 text-muted-foreground text-xs transition-[transform,background-color,border-color,color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-accent [@media(hover:hover)_and_(pointer:fine)]:hover:text-accent-foreground motion-reduce:transition-none motion-reduce:transform-none";
 
 const POPOVER_CLASS = "w-120 p-0 shadow-xs";
 
@@ -65,7 +65,7 @@ const ROW_CLASS =
 
 /** The clickable part of a row: everything except the stop control. */
 const ROW_BUTTON_CLASS =
-  "flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50";
+  "flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md text-left";
 
 export function ActivityDock() {
   const { t } = useTranslation();

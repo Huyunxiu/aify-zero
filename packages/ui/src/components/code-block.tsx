@@ -11,7 +11,7 @@ import { Button } from "./button"
 import { ScrollArea } from "./scroll-area"
 
 const codeBlockVariants = cva(
-  "group/code-block relative flex w-full min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-neutral-0 text-sm has-[[data-slot=scroll-area-viewport]:focus-visible]:border-ring",
+  "group/code-block relative flex w-full min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-neutral-0 text-sm has-[[data-slot=scroll-area-viewport]:focus-visible]:focus-ring",
   {
     variants: {
       variant: {
@@ -133,7 +133,7 @@ function CodeBlockContent({
     <ScrollArea
       className="min-h-0 min-w-0"
       orientation="both"
-      viewportClassName={cn("scroll-fade-both", viewportClassName)}
+      viewportClassName={cn("scroll-fade-both outline-none", viewportClassName)}
     >
       <pre
         data-slot="code-block-content"

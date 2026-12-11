@@ -38,6 +38,10 @@ export type ProjectSelectProps = {
    * can still open and search the list, but cannot change the value.
    */
   locked?: boolean;
+  /** The label of the row that means "the Bot decides". */
+  noneLabel?: string;
+  /** The id of the trigger, for a caller that addresses it. */
+  triggerId?: string;
 };
 
 /**
@@ -52,13 +56,19 @@ export function ProjectSelect({
   projectId,
   onProjectChange,
   locked = false,
+  noneLabel,
+  triggerId,
 }: ProjectSelectProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
 
   const noProject = useMemo<ProjectOption>(
-    () => ({ id: NO_PROJECT_ID, name: t("projects.none"), dir: "" }),
-    [t]
+    () => ({
+      id: NO_PROJECT_ID,
+      name: noneLabel ?? t("projects.none"),
+      dir: "",
+    }),
+    [noneLabel, t]
   );
 
   const items = useMemo<ProjectOption[]>(
@@ -100,6 +110,7 @@ export function ProjectSelect({
       value={value}
     >
       <ComboboxTrigger
+        id={triggerId}
         render={
           <ComposerButton
             className={cn(
@@ -121,11 +132,7 @@ export function ProjectSelect({
             {t("projects.locked")}
           </p>
         ) : null}
-        <ComboboxInput
-          className="focus-within:border-input/30! focus-within:ring-0!"
-          placeholder={t("projects.search")}
-          showTrigger={false}
-        />
+        <ComboboxInput placeholder={t("projects.search")} showTrigger={false} />
         <ComboboxEmpty>{t("projects.noResults")}</ComboboxEmpty>
         <ComboboxScrollArea>
           {(item: ProjectOption) => (
