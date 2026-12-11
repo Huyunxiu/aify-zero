@@ -6,7 +6,7 @@ import type { TurnSelections } from "../../.storybook/fixtures/turn";
 import {
   botIdentity,
   everyStepParts,
-  HELD_APPROVALS,
+  APPROVAL_CASES,
   stepChainTurn,
   stepPageStates,
   subagentStatuses,
@@ -103,7 +103,7 @@ const meta = {
   },
   argTypes: {
     answer: { control: "boolean" },
-    approval: { control: "select", options: HELD_APPROVALS },
+    approval: { control: "select", options: APPROVAL_CASES },
     onFork: { control: false },
     onLoadTurnSteps: { control: false },
     onRespondToolApproval: { control: false },

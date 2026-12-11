@@ -802,10 +802,16 @@ const ANSWER = [
 ].join("\n");
 
 /** The ways a turn can hold a call for the reader. */
-export const HELD_APPROVALS = ["none", "plain", "command", "path"] as const;
+export const APPROVAL_CASES = ["none", "plain", "command", "path"] as const;
 
-/** Which call a turn holds, and which Allow Rule its card can offer. */
-export type HeldApproval = (typeof HELD_APPROVALS)[number];
+/**
+ * Which call a turn holds, and which Allow Rule its card can offer.
+ *
+ * `none` holds nothing; `plain` holds a call the policy suggested no rule for,
+ * so its card draws two actions instead of four; `command` and `path` name the
+ * Allow Rule kind the card can save.
+ */
+export type ApprovalCase = (typeof APPROVAL_CASES)[number];
 
 /** What a story decides about the turn it draws. */
 export type TurnSelections = {
@@ -814,7 +820,7 @@ export type TurnSelections = {
   /** Whether the turn wrote an answer. */
   answer?: boolean;
   /** Which held call stops the turn, and which rule its card can offer. */
-  approval?: HeldApproval;
+  approval?: ApprovalCase;
   /** Whether a subagent card sits below the header. */
   subagent?: boolean;
   /** Whether the settled turn reports its spend. */
@@ -871,7 +877,7 @@ const PATH_OFFER: {
 
 /** The held call each case draws. A case with no rule offers only two actions. */
 const HELD_PARTS: Record<
-  Exclude<HeldApproval, "none">,
+  Exclude<ApprovalCase, "none">,
   () => AgentAssistantPart<AgentToolSet>
 > = {
   command: () => heldToolPart("bash", HELD_BASH, COMMAND_OFFER),

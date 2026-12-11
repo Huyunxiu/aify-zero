@@ -1,8 +1,9 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import { everyStepParts, stepChainTurn } from "../.storybook/fixtures/turn";
-import type { HeldApproval } from "../.storybook/fixtures/turn";
+import type { ApprovalCase } from "../.storybook/fixtures/turn";
 import { AssistantMessage } from "../src/blocks/assistant-message";
+import type { ToolApprovalAnswer } from "../src/blocks/chain-of-turn";
 import "../src/i18n";
 import {
   silentStepTypes,
@@ -13,9 +14,10 @@ import { getPartStatus } from "../src/blocks/tool-step";
 import { renderWithOpener } from "./support/subagent-opener";
 
 /** A step draws its approval strip only when someone can answer it. */
-const answering = () => {
-  // The card is read; no test answers it.
-};
+const answering =
+  vi.fn<
+    (approvalId: string, approved: boolean, answer?: ToolApprovalAnswer) => void
+  >();
 
 /**
  * The every-step story is only as complete as its parts.
@@ -63,7 +65,9 @@ describe("the assistant message fixtures", () => {
  * are proven here: no suggestion means two actions, a suggestion means four.
  */
 describe("a held approval", () => {
-  const messageOf = (approval: HeldApproval) =>
+  // The suite reads the English copy, as the other approval tests do; only the
+  // story follows the toolbar language.
+  const messageOf = (approval: ApprovalCase) =>
     renderWithOpener(
       <AssistantMessage
         onRespondToolApproval={answering}
