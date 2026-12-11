@@ -211,6 +211,47 @@
 
 :root {
   --radius: 0.625rem;
+  /* A hairline is one device pixel. A 2x display draws it as half a CSS pixel, so
+     the edge stays one physical pixel instead of two. A 1x display keeps 1px,
+     which is the same one physical pixel. */
+  --hairline: 1px;
+}
+
+@media (min-resolution: 2dppx) {
+  :root {
+    --hairline: 0.5px;
+  }
+}
+
+/* The edge utilities answer the hairline token instead of a literal 1px, so a
+   component keeps saying `border` and the display decides the width. A 1x display
+   keeps one pixel; a 2x display halves it, and both land on one physical pixel. */
+@utility border {
+  border-width: var(--hairline);
+}
+
+@utility border-x {
+  border-inline-width: var(--hairline);
+}
+
+@utility border-y {
+  border-block-width: var(--hairline);
+}
+
+@utility border-t {
+  border-top-width: var(--hairline);
+}
+
+@utility border-r {
+  border-right-width: var(--hairline);
+}
+
+@utility border-b {
+  border-bottom-width: var(--hairline);
+}
+
+@utility border-l {
+  border-left-width: var(--hairline);
 }
 
 /* The one focus treatment: a one-pixel line in the brand color, no glow, and
