@@ -99,6 +99,7 @@ aify-zero 自己的蓝色，所以组件不挑颜色。组件说出一个角色�
   `--radius: 0.625rem` 和它的倍数。
 - **字号**：`text-xs` 到 `text-9xl` 都是调过的 token。正文用 Geist（`font-sans`）。不要设刻度以外的字号或行高。
 - **字重与等宽**：标题用 `font-semibold`，按钮/标签/标签页用 `font-medium`，正文用 `font-normal`。数量、时长、时间戳加 `tabular-nums`；文件路径、命令、代码、ID 用 `font-mono`。
+- **边框**：一个物理像素。`border` 等描边工具类都取 `--hairline`，在 1 倍屏是 `1px`，在 2 倍屏及以上是 `0.5px`，一条边不会画成两个设备像素。线的重量来自薄纱的 alpha，不来自宽度；组件不自己写宽度。
 - **焦点**：`--primary` 色的 `1px` 实线，没有光晕，轮廓跟随元素自身的圆角。按钮和输入框 offset 为 0；链接和文字行向外让 1px；主色填充的控件外移 2px，让线落在它背后的表面上。只有 `:focus-visible` 显示它。无效字段或破坏性动作用 `--destructive` 画同一道线。这条规则由 `globals.css` 统一持有，组件不再自己画焦点环。
 - **按钮**：同一区域唯一主动作才用 `default`，持久的同级动作用 `secondary`，带边框的安静动作用 `outline`，工具栏或行内图标按钮用 `ghost`。
 - **状态**：默认用 `text-*` 图标/文字或浅底染色（`bg-destructive/10 text-destructive`）；实心 `bg-destructive text-destructive-foreground` 只留给明确的破坏性动作按钮。

@@ -114,6 +114,10 @@ the recipe, where every palette gets it.
 - **Weight & monospace**: `font-semibold` for headings, `font-medium` for buttons, labels,
   and tabs, `font-normal` for body text. Use `tabular-nums` for counts, durations, and
   timestamps, and `font-mono` for file paths, commands, code, and IDs.
+- **Borders**: one physical pixel. `border` and the other edge utilities answer
+  `--hairline`, which is `1px` on a 1x display and `0.5px` at 2dppx or more, so an edge
+  never draws two device pixels. The weight of the line comes from the veil's alpha, not
+  from its width, and a component does not write a width of its own.
 - **Focus**: one `1px` solid line in `--primary`, with no glow, that takes the radius
   of the element it marks. A button or a field puts it at offset 0; a link or a text row
   clears itself by 1px. A control filled with the primary color steps the line 2px out,
