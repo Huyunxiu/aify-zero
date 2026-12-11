@@ -1,0 +1,218 @@
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import type { ReactNode } from "react";
+import { fn } from "storybook/test";
+
+import {
+  botIdentity,
+  chainTurn,
+  everyStepParts,
+  stepPageStates,
+  subagentStatuses,
+} from "../../.storybook/fixtures/turn";
+import type { TurnSelections } from "../../.storybook/fixtures/turn";
+import { AssistantMessage } from "./assistant-message";
+import type { ToolApprovalAnswer } from "./chain-of-turn";
+import {
+  AgentActivity,
+  AgentActivityContent,
+  AgentActivityHeader,
+} from "./chain-of-turn";
+import type { QuestionnairePlacement } from "./questionnaire";
+import { StepView } from "./steps/registry";
+import { formatDuration, getPartStatus } from "./tool-step";
+
+/** The four paged states a story can show, or none. */
+type PageState = "none" | "loading" | "error" | "hasMore" | "loaded";
+
+/** What a story controls. */
+type AssistantMessageStoryArgs = TurnSelections & {
+  /** Which page state of the chain the story draws. */
+  page: PageState;
+  /** Where a held questionnaire draws its form. */
+  questionnairePlacement: QuestionnairePlacement;
+  /** The width of the column the message is drawn in. */
+  width: "wide" | "narrow";
+  onFork: (turnId: string) => void;
+  onLoadTurnSteps: (turnId: string) => void;
+  onRespondToolApproval: (
+    approvalId: string,
+    approved: boolean,
+    answer?: ToolApprovalAnswer
+  ) => void;
+};
+
+/**
+ * The column a story draws in.
+ *
+ * The container rule decides whether the avatar column shows, so the column
+ * must be a container query container: without one, the face never appears and
+ * every story would draw the narrow layout.
+ */
+const Frame = ({
+  children,
+  width,
+}: {
+  readonly children: ReactNode;
+  readonly width: "wide" | "narrow";
+}) => (
+  <div
+    className={
+      width === "narrow"
+        ? "@container mx-auto w-full max-w-[380px] p-6"
+        : "@container mx-auto w-full max-w-3xl p-6"
+    }
+  >
+    {children}
+  </div>
+);
+
+const MessageStory = (args: AssistantMessageStoryArgs) => {
+  const turn = chainTurn(args);
+  const pages = stepPageStates(turn);
+
+  return (
+    <AssistantMessage
+      bot={botIdentity}
+      onFork={args.onFork}
+      onLoadTurnSteps={args.onLoadTurnSteps}
+      onRespondToolApproval={args.onRespondToolApproval}
+      questionnairePlacement={args.questionnairePlacement}
+      subagentStatuses={subagentStatuses}
+      turn={turn}
+      turnStepState={args.page === "none" ? undefined : pages[args.page]}
+    />
+  );
+};
+
+const meta = {
+  title: "Blocks/AssistantMessage",
+  args: {
+    answer: true,
+    approval: false,
+    onFork: fn(),
+    onLoadTurnSteps: fn(),
+    onRespondToolApproval: fn(),
+    page: "none",
+    questionnairePlacement: "inline",
+    status: "done",
+    subagent: false,
+    usage: true,
+    width: "wide",
+  },
+  argTypes: {
+    answer: { control: "boolean" },
+    approval: { control: "boolean" },
+    onFork: { control: false },
+    onLoadTurnSteps: { control: false },
+    onRespondToolApproval: { control: false },
+    page: {
+      control: "select",
+      options: [
+        "none",
+        "loading",
+        "error",
+        "hasMore",
+        "loaded",
+      ] satisfies PageState[],
+    },
+    questionnairePlacement: {
+      control: "select",
+      options: ["inline", "composer"] satisfies QuestionnairePlacement[],
+    },
+    status: {
+      control: "select",
+      options: [
+        "streaming",
+        "done",
+        "wait_review",
+        "aborted",
+        "error",
+      ] as const,
+    },
+    subagent: { control: "boolean" },
+    usage: { control: "boolean" },
+    width: { control: "select", options: ["wide", "narrow"] as const },
+  },
+  parameters: { layout: "fullscreen" },
+  render: (args) => (
+    <Frame width={args.width}>
+      <MessageStory {...args} />
+    </Frame>
+  ),
+} satisfies Meta<AssistantMessageStoryArgs>;
+
+export default meta;
+type Story = StoryObj<AssistantMessageStoryArgs>;
+
+/**
+ * A settled turn: the chain, the answer, and the action row.
+ *
+ * The action row hides until the pointer enters the message, which is what the
+ * narrow column proves too.
+ */
+export const DoneWithAnswer: Story = {};
+
+/** A turn still working: the header ticks and no answer exists yet. */
+export const StreamingActive: Story = { args: { status: "streaming" } };
+
+/** A turn the reader stopped before it wrote anything. */
+export const AbortedNoAnswer: Story = {
+  args: { answer: false, status: "aborted" },
+};
+
+/** A turn held on a call the reader must answer. */
+export const PendingApproval: Story = {
+  args: { answer: false, approval: true, status: "wait_review" },
+};
+
+/** A turn whose subagent is still running; its card sits below the header. */
+export const SurfacedSubagent: Story = {
+  args: { answer: false, status: "streaming", subagent: true },
+};
+
+/**
+ * A turn whose steps arrive by page.
+ *
+ * The chain opens itself, because a paging row is only drawn inside an open
+ * chain. The Controls then switch between the four paged states.
+ */
+export const PagedSteps: Story = {
+  args: { page: "hasMore" },
+  play: ({ canvasElement }) => {
+    canvasElement
+      .querySelector<HTMLButtonElement>("button[aria-expanded]")
+      ?.click();
+  },
+};
+
+/**
+ * Every step view the registry draws, one row each.
+ *
+ * The chain is mounted directly with its content open: the message's own
+ * collapse state starts closed, and this story is about the rows.
+ */
+export const EveryStep: Story = {
+  render: (args) => (
+    <Frame width={args.width}>
+      <div className="pr-8">
+        <AgentActivity defaultExpanded={new Set(["root"])}>
+          <AgentActivityHeader path="root">Every step view</AgentActivityHeader>
+          <AgentActivityContent path="root">
+            {everyStepParts().map((part, index) => (
+              <StepView
+                duration={formatDuration(1200)}
+                key={`${part.type}-${index}`}
+                part={part}
+                questionnairePlacement={args.questionnairePlacement}
+                status={getPartStatus(part, "done")}
+              />
+            ))}
+          </AgentActivityContent>
+        </AgentActivity>
+      </div>
+    </Frame>
+  ),
+};
+
+/** The same message in a narrow column: the avatar column is not drawn. */
+export const NarrowPane: Story = { args: { width: "narrow" } };

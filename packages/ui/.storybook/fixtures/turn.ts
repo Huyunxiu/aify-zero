@@ -1,0 +1,900 @@
+/**
+ * The turns, steps, and parts the assistant-message stories draw.
+ *
+ * Every builder returns plain protocol values, so a story stays offline and
+ * needs no mock. The dates are fixed, so one story always shows one duration.
+ * A story that must show a turn in progress asks for a start time near now
+ * instead; see {@link streamingTurn}.
+ */
+import type {
+  AgentAssistantPart,
+  AgentAssistantStep,
+  AgentAssistantTurn,
+  AgentCompactionPart,
+  AgentReasoningPart,
+  AgentRetryPart,
+  AgentTextPart,
+  AgentToolSet,
+  SessionStatus,
+} from "@workspace/agent-client";
+import { unrecordedRequestOf } from "@workspace/agent-client";
+import type { Tool } from "ai";
+
+import type { StepPart } from "../../src/blocks/steps/types";
+import type { TurnStepsState } from "../../src/lib/session-client";
+
+/** How a turn ended, as a story exposes it in Controls. */
+export type TurnStatus = AgentAssistantTurn<AgentToolSet>["status"];
+
+/** The part type of one known tool. */
+type StaticPartOf<NAME extends keyof AgentToolSet> = Extract<
+  AgentAssistantPart<AgentToolSet>,
+  { type: `tool-${NAME}` }
+>;
+
+/** The input and output types of one known tool. */
+type ToolSignature<NAME extends keyof AgentToolSet> =
+  AgentToolSet[NAME] extends Tool<infer INPUT, infer OUTPUT>
+    ? { input: INPUT; output: OUTPUT }
+    : never;
+
+/** The model every fixture names. It is a real reference, so a header reads true. */
+const MODEL = "deepseek-v4";
+const PROVIDER = "deepseek";
+
+/** One recorded request, shared: a request holds no per-step fact a story shows. */
+const REQUEST = unrecordedRequestOf(MODEL, { providerId: PROVIDER });
+
+/** The start of the first fixture turn, in epoch ms. */
+const START = Date.UTC(2026, 11, 11, 9, 30, 0);
+
+/** A moment inside a fixture turn, in seconds after its start. */
+const at = (seconds: number): number => START + seconds * 1000;
+
+/** The parts that draw nothing. The coverage test reads this list. */
+export const silentStepTypes: ReadonlySet<string> = new Set([
+  "custom",
+  "session.title",
+]);
+
+/** The tool part of a call that finished well. */
+function ok<NAME extends keyof AgentToolSet>(
+  name: NAME,
+  input: ToolSignature<NAME>["input"],
+  output: ToolSignature<NAME>["output"],
+  callId = `call-${name}`
+): StaticPartOf<NAME> {
+  return {
+    type: `tool-${name}`,
+    toolCallId: callId,
+    rawInput: JSON.stringify(input),
+    state: "output-available",
+    input,
+    output,
+  } as StaticPartOf<NAME>;
+}
+
+/**
+ * The tool part of a call that failed before it produced anything.
+ *
+ * The heaviest tools answer with a whole Bot or a whole catalogue. A story that
+ * draws their failure needs no such value, and this builder is how it says so.
+ */
+function failed<NAME extends keyof AgentToolSet>(
+  name: NAME,
+  errorText: string,
+  input?: ToolSignature<NAME>["input"],
+  callId = `call-${name}-failed`
+): StaticPartOf<NAME> {
+  return {
+    type: `tool-${name}`,
+    toolCallId: callId,
+    rawInput: input === undefined ? "" : JSON.stringify(input),
+    state: "output-error",
+    input,
+    errorText,
+  } as StaticPartOf<NAME>;
+}
+
+/** A question the turn stopped to ask. */
+function asking<NAME extends keyof AgentToolSet>(
+  name: NAME,
+  input: ToolSignature<NAME>["input"],
+  callId = `call-${name}-held`
+): StaticPartOf<NAME> {
+  return {
+    type: `tool-${name}`,
+    toolCallId: callId,
+    rawInput: JSON.stringify(input),
+    state: "approval-requested",
+    input,
+    approval: { id: `approval-${callId}`, createdAt: at(2) },
+  } as StaticPartOf<NAME>;
+}
+
+const reasoning = (text: string): AgentReasoningPart => ({
+  type: "reasoning",
+  text,
+  state: "done",
+  createdAt: at(0),
+  completedAt: at(3),
+});
+
+const retry: AgentRetryPart = {
+  type: "retry",
+  index: 1,
+  maxRetries: 3,
+  reason: "503 Service Unavailable from the provider",
+  createdAt: at(4),
+};
+
+const note = (text: string, offset = 5): AgentTextPart => ({
+  type: "text",
+  text,
+  state: "done",
+  createdAt: at(offset),
+  completedAt: at(offset) + 1000,
+});
+
+const compaction: AgentCompactionPart = {
+  type: "compaction",
+  id: "compaction-1",
+  state: "done",
+  createdAt: at(6),
+  completedAt: at(9),
+  record: {
+    version: 1,
+    id: "compaction-1",
+    trigger: "pressure",
+    summary:
+      "The reader asked for a story of the step chain; the chain is the subject.",
+    tokensBefore: 96_400,
+    tokensAfter: 18_200,
+    shadowedTokens: 78_200,
+    shadowedTurns: 14,
+    shadowedSteps: 31,
+    model: MODEL,
+    createdAt: at(6),
+  },
+};
+
+const JOB = {
+  id: "bash-6f1c2a9d",
+  kind: "bash",
+  label: "pnpm test",
+  status: "completed" as const,
+  startedAt: at(7),
+  finishedAt: at(11),
+};
+
+const filePart = (): StepPart =>
+  ok(
+    "read-file",
+    { path: "packages/ui/src/blocks/assistant-message.tsx" },
+    {
+      code: "ok",
+      output: "read 477 lines",
+      metadata: {
+        type: "file",
+        filepath: "packages/ui/src/blocks/assistant-message.tsx",
+        mime: "text/tsx",
+        text: "export const AssistantMessage = ...",
+        truncated: false,
+        limit: 2000,
+        offset: 1,
+        totalLines: 477,
+      },
+    }
+  );
+
+const longPathPart = (): StepPart =>
+  ok(
+    "read-file",
+    {
+      path: "packages/ui/src/blocks/session-panel/tabs/review/very-long-directory-name/the-longest-file-name-in-the-repository.tsx",
+    },
+    {
+      code: "ok",
+      output: "read 12 lines",
+      metadata: {
+        type: "file",
+        filepath:
+          "packages/ui/src/blocks/session-panel/tabs/review/very-long-directory-name/the-longest-file-name-in-the-repository.tsx",
+        mime: "text/tsx",
+        text: "// a file whose path is wider than the row",
+        truncated: false,
+        limit: 2000,
+        offset: 1,
+        totalLines: 12,
+      },
+    },
+    "call-read-file-long"
+  );
+
+const emptyResultPart = (): StepPart =>
+  ok(
+    "glob",
+    { pattern: "packages/ui/src/**/*.stories.tsx", path: "./docs", limit: 100 },
+    {
+      code: "ok",
+      output: "No file matches the pattern.",
+      metadata: {
+        count: 0,
+        path: "./docs",
+        truncatedByBytes: false,
+        truncatedByLines: false,
+        exitCode: 0,
+      },
+    }
+  );
+
+const errorPart = (): StepPart =>
+  ok(
+    "grep",
+    {
+      pattern: "[unterminated",
+      context: 2,
+      ignoreCase: false,
+      limit: 100,
+      literal: false,
+    },
+    {
+      code: "error",
+      output: "",
+      message: "grep: Unmatched [ or [^",
+      metadata: {
+        matchCount: 0,
+        path: ".",
+        truncatedByBytes: false,
+        truncatedByLines: false,
+        exitCode: 2,
+      },
+    }
+  );
+
+/**
+ * One part per step view the registry draws, in reading order.
+ *
+ * The coverage test compares this list with the registry, so a new view cannot
+ * join the chain without a part here.
+ */
+export const everyStepParts = (): StepPart[] => [
+  reasoning(
+    "The chain hides the answer text, keeps every other part inside it, and shows the subagent cards below the header."
+  ),
+  retry,
+  note("A note the reader sees inside the chain, not as the answer."),
+  compaction,
+  filePart(),
+  longPathPart(),
+  emptyResultPart(),
+  errorPart(),
+  ok(
+    "write-file",
+    { path: "packages/ui/src/blocks/story.tsx", content: "export {};\n" },
+    {
+      code: "ok",
+      output: "wrote 1 line",
+      metadata: {
+        filepath: "packages/ui/src/blocks/story.tsx",
+        created: true,
+        bytes: 11,
+        lines: 1,
+      },
+    }
+  ),
+  ok(
+    "edit-file",
+    {
+      path: "packages/ui/src/blocks/assistant-message.tsx",
+      edits: [{ oldText: "Worked for", newText: "Worked on" }],
+    },
+    {
+      code: "ok",
+      output: "1 replacement",
+      metadata: {
+        filepath: "packages/ui/src/blocks/assistant-message.tsx",
+        replacements: 1,
+        linesAdded: 1,
+        linesRemoved: 1,
+        diff: "-  Worked for\n+  Worked on\n",
+        firstChangedLine: 288,
+      },
+    }
+  ),
+  ok(
+    "delete-file",
+    { path: "packages/ui/src/blocks/old-story.tsx", recursive: false },
+    {
+      code: "ok",
+      output: "deleted 1 file",
+      metadata: {
+        filepath: "packages/ui/src/blocks/old-story.tsx",
+        kind: "file",
+      },
+    }
+  ),
+  ok(
+    "bash",
+    {
+      command: "pnpm test --filter @workspace/ui",
+      description: "Run the UI tests",
+      timeout: 120_000,
+    },
+    {
+      code: "ok",
+      output: "Test Files  1 passed (1)\n     Tests  2 passed (2)",
+      metadata: {
+        kind: "foreground",
+        exitCode: 0,
+        signal: null,
+        timeout: false,
+        aborted: false,
+        timeoutMs: 120_000,
+        durationMs: 4200,
+        truncated: false,
+      },
+    }
+  ),
+  ok(
+    "powershell",
+    {
+      command: "Get-ChildItem -Recurse | Measure-Object",
+      description: "Count the files",
+      timeout: 30_000,
+    },
+    {
+      code: "ok",
+      output: "Count : 463",
+      metadata: {
+        kind: "foreground",
+        exitCode: 0,
+        signal: null,
+        timeout: false,
+        aborted: false,
+        timeoutMs: 30_000,
+        durationMs: 900,
+        truncated: false,
+      },
+    }
+  ),
+  ok(
+    "web-fetch",
+    { url: "https://storybook.js.org/docs", format: "markdown" },
+    {
+      code: "ok",
+      output: "# Storybook\n\nStorybook is a frontend workshop.",
+      metadata: {
+        title: "Storybook",
+        url: "https://storybook.js.org/docs",
+        contentType: "text/html",
+        truncated: false,
+      },
+    }
+  ),
+  ok(
+    "load-skill",
+    { skill: "grilling" },
+    {
+      code: "ok",
+      output:
+        "# Grilling\n\nInterview the user until you share one understanding.",
+      metadata: {
+        type: "file",
+        filepath: ".agents/skills/grilling/SKILL.md",
+        mime: "text/markdown",
+        text: "# Grilling",
+        truncated: false,
+        limit: 2000,
+        offset: 1,
+        totalLines: 42,
+      },
+    }
+  ),
+  ok(
+    "list-bots",
+    {},
+    {
+      code: "ok",
+      output: "2 Bots",
+      metadata: { bots: [] },
+    }
+  ),
+  failed("get-bot", "No Bot has this id."),
+  failed("create-bot", "A Bot with this name exists."),
+  failed("update-bot", "The Bot is read-only."),
+  ok(
+    "job-list",
+    {},
+    {
+      code: "ok",
+      output: "2 jobs",
+      metadata: { count: 2 },
+    }
+  ),
+  ok(
+    "job-output",
+    { jobId: JOB.id },
+    {
+      code: "ok",
+      output: "Test Files  1 passed (1)",
+      metadata: { job: JOB },
+    }
+  ),
+  ok(
+    "job-kill",
+    { jobId: JOB.id, reason: "The reader stopped it" },
+    {
+      code: "ok",
+      output: "cancellation requested",
+      metadata: { outcome: "cancellation-requested", job: JOB },
+    }
+  ),
+  ok(
+    "questionnaire",
+    {
+      title: "Pick a story scope",
+      questions: [
+        {
+          choices: [
+            { label: "Chain only", value: "chain" },
+            { label: "The whole message", value: "message" },
+          ],
+          description: "Which surface should the story mount?",
+          id: "scope",
+          prompt: "What does the story draw?",
+        },
+      ],
+    },
+    {
+      code: "ok",
+      output: "1 of 1 answered",
+      metadata: {
+        status: "submitted",
+        title: "Pick a story scope",
+        total: 1,
+        answered: 1,
+        answers: { scope: ["message"] },
+      },
+    }
+  ),
+  ok(
+    "create-subagent",
+    {
+      subagent_type: "explore",
+      description: "Map the transcript render path",
+      prompt: "Find the block that draws one assistant turn.",
+    },
+    {
+      code: "ok",
+      output: "Subagent started",
+      metadata: {
+        status: "running",
+        sessionId: "child-1",
+        name: "explore-1",
+      },
+    }
+  ),
+  ok(
+    "task",
+    {
+      subagent_type: "explore",
+      description: "An older call under the old name",
+      prompt: "Read the transcript block.",
+    },
+    {
+      code: "ok",
+      output: "Report",
+      metadata: { status: "done", sessionId: "child-legacy" },
+    }
+  ),
+  ok(
+    "list-agents",
+    {},
+    {
+      code: "ok",
+      output: "1 running",
+      metadata: {
+        running: 1,
+        limit: 10,
+        agents: [
+          {
+            name: "explore-1",
+            sessionId: "child-1",
+            kind: "subagent",
+            subagentType: "explore",
+            status: "running",
+            runningMs: 12_000,
+          },
+        ],
+      },
+    }
+  ),
+  ok(
+    "send-message",
+    { name: "explore-1", text: "Also read the story." },
+    {
+      code: "ok",
+      output: "queued",
+      metadata: { name: "explore-1", handoff: "queued" },
+    }
+  ),
+  ok(
+    "stop-agent",
+    { name: "explore-1" },
+    {
+      code: "ok",
+      output: "stopped",
+      metadata: { name: "explore-1", stopped: true, dropped: 0 },
+    }
+  ),
+  ok(
+    "memory-list",
+    {},
+    {
+      code: "ok",
+      output: { files: [{ path: "notes/one.md", kind: "note", bytes: 18 }] },
+      metadata: { count: 1 },
+    }
+  ),
+  ok(
+    "memory-read",
+    { path: "notes/one.md" },
+    {
+      code: "ok",
+      output: "# One\n\nThe note body.",
+      metadata: {
+        path: "notes/one.md",
+        offset: 0,
+        limit: 200,
+        totalLines: 3,
+        truncated: false,
+        bytes: 18,
+      },
+    }
+  ),
+  ok(
+    "memory-write",
+    { path: "notes/two.md", content: "Two." },
+    {
+      code: "ok",
+      output: "wrote 1 line",
+      metadata: { path: "notes/two.md", created: true, bytes: 4, lines: 1 },
+    }
+  ),
+  ok(
+    "memory-edit",
+    { path: "notes/one.md", oldText: "one", newText: "1" },
+    {
+      code: "ok",
+      output: "1 replacement",
+      metadata: { path: "notes/one.md", replacements: 1, bytes: 18 },
+    }
+  ),
+  ok(
+    "memory-delete",
+    { path: "notes/two.md", reason: "It said nothing new" },
+    {
+      code: "ok",
+      output: "removed",
+      metadata: { path: "notes/two.md", removed: true },
+    }
+  ),
+  ok(
+    "search-transcripts",
+    { query: "step chain" },
+    {
+      code: "ok",
+      output: {
+        hits: [
+          {
+            sessionId: "session-1",
+            title: "One story for the chain",
+            at: at(7),
+            role: "assistant",
+            snippet: "The chain now has a story.",
+          },
+        ],
+        total: 1,
+      },
+      metadata: { count: 1, total: 1 },
+    }
+  ),
+  ok(
+    "read-transcript",
+    { sessionId: "session-1" },
+    {
+      code: "ok",
+      output: {
+        title: "One story for the chain",
+        turns: [
+          {
+            turnId: "turn-1",
+            role: "assistant",
+            at: at(7),
+            text: "The chain now has a story.",
+          },
+        ],
+        total: 12,
+        nextOffset: null,
+      },
+      metadata: { sessionId: "session-1", offset: 0, limit: 20, total: 12 },
+    }
+  ),
+  ok(
+    "search-tools",
+    { query: "github", limit: 5 },
+    {
+      code: "ok",
+      output: {
+        results: [
+          {
+            tool: "mcp__github__search",
+            description: "Search the issues of one repository.",
+            signature: "search(query: string)",
+          },
+        ],
+        catalogSize: 120,
+        remaining: 119,
+      },
+    }
+  ),
+  ok(
+    "call-tool",
+    { name: "mcp__github__search", input: { q: "step chain" } },
+    {
+      code: "ok",
+      output: "3 results",
+    }
+  ),
+  {
+    type: "dynamic-tool",
+    toolName: "mcp__github__get_issue",
+    toolCallId: "call-dynamic",
+    rawInput: '{"issue":"AIFY0-259"}',
+    state: "output-available",
+    input: { issue: "AIFY0-259" },
+    output: { title: "A story for the step chain" },
+  } satisfies AgentAssistantPart<AgentToolSet>,
+];
+
+/** A step that holds parts, already finished. */
+const stepOf = (
+  id: string,
+  parts: AgentAssistantPart<AgentToolSet>[],
+  offset = 0
+): AgentAssistantStep<AgentToolSet> => ({
+  id,
+  type: "assistant",
+  createdAt: at(offset),
+  completedAt: at(offset) + 3000,
+  status: "done",
+  content: parts,
+  request: REQUEST,
+});
+
+/** The tokens one settled call spent. */
+const USAGE = {
+  inputTokens: 12_400,
+  outputTokens: 860,
+  totalTokens: 13_260,
+  cachedInputTokens: 9000,
+};
+
+/** A turn built from steps, with the status a story asked for. */
+function turnOf(
+  steps: AgentAssistantTurn<AgentToolSet>["content"],
+  options: {
+    id: string;
+    status: TurnStatus;
+    startedAt: number;
+    usage: boolean;
+  }
+): AgentAssistantTurn<AgentToolSet> {
+  const { id, status, startedAt, usage } = options;
+  const running = status === "streaming";
+
+  return {
+    id,
+    type: "assistant",
+    createdAt: startedAt,
+    ...(running ? {} : { completedAt: startedAt + 12_400 }),
+    status,
+    content: steps,
+    ...(usage ? { usage: USAGE } : {}),
+  } as AgentAssistantTurn<AgentToolSet>;
+}
+
+/** The parts of a turn that did real work before it answered. */
+const WORK_PARTS = (): AgentAssistantPart<AgentToolSet>[] => [
+  reasoning(
+    "The reader asked for a story of the step chain. Read the block, then write one turn per state."
+  ),
+  ok(
+    "read-file",
+    { path: "packages/ui/src/blocks/assistant-message.tsx" },
+    {
+      code: "ok",
+      output: "read 477 lines",
+      metadata: {
+        type: "file",
+        filepath: "packages/ui/src/blocks/assistant-message.tsx",
+        mime: "text/tsx",
+        text: "export const AssistantMessage = ...",
+        truncated: false,
+        limit: 2000,
+        offset: 1,
+        totalLines: 477,
+      },
+    }
+  ),
+  ok(
+    "bash",
+    {
+      command: "libreoffice --version",
+      description: "Ask which office suite is installed",
+      timeout: 10_000,
+    },
+    {
+      code: "ok",
+      output: "LibreOffice 24.8.4.2",
+      metadata: {
+        kind: "foreground",
+        exitCode: 0,
+        signal: null,
+        timeout: false,
+        aborted: false,
+        timeoutMs: 10_000,
+        durationMs: 1200,
+        truncated: false,
+      },
+    }
+  ),
+];
+
+const ANSWER = [
+  "The chain now has a story.",
+  "",
+  "The main story draws the whole message, and `every-step` draws one row per view.",
+].join("\n");
+
+/** What a story decides about the turn it draws. */
+export type TurnSelections = {
+  /** How the turn ended. */
+  status?: TurnStatus;
+  /** Whether the turn wrote an answer. */
+  answer?: boolean;
+  /** Whether a shell call waits for the reader. */
+  approval?: boolean;
+  /** Whether a subagent card sits below the header. */
+  subagent?: boolean;
+  /** Whether the settled turn reports its spend. */
+  usage?: boolean;
+};
+
+/** The steps a story's turn holds. */
+const stepsOf = ({
+  approval,
+  subagent,
+  answer,
+}: Required<Pick<TurnSelections, "approval" | "subagent" | "answer">>) => {
+  const parts: AgentAssistantPart<AgentToolSet>[] = [...WORK_PARTS()];
+
+  if (approval) {
+    parts.push(
+      asking("bash", {
+        command: "rm -rf packages/ui/dist",
+        description: "Remove the stale build output",
+        timeout: 10_000,
+      })
+    );
+  }
+
+  if (subagent) {
+    parts.push(
+      ok(
+        "create-subagent",
+        {
+          subagent_type: "explore",
+          description: "Map the transcript render path",
+          prompt: "Find the block that draws one assistant turn.",
+        },
+        {
+          code: "ok",
+          output: "Subagent started",
+          metadata: {
+            status: "running",
+            sessionId: "child-1",
+            name: "explore-1",
+          },
+        }
+      )
+    );
+  }
+
+  const steps: AgentAssistantTurn<AgentToolSet>["content"] = [
+    stepOf("step-1", parts),
+  ];
+
+  if (answer) {
+    steps.push(stepOf("step-2", [note(ANSWER, 4)], 4));
+  }
+
+  return steps;
+};
+
+/**
+ * One turn, as the stories and their Controls ask for it.
+ *
+ * A turn in progress starts a moment ago, so its elapsed time reads as a run
+ * that just began. A held turn has spent nothing final, so it reports no spend.
+ */
+export const chainTurn = (
+  selections: TurnSelections = {}
+): AgentAssistantTurn<AgentToolSet> => {
+  const {
+    status = "done",
+    answer = true,
+    approval = false,
+    subagent = false,
+    usage = true,
+  } = selections;
+
+  return turnOf(stepsOf({ approval, answer, subagent }), {
+    id: `turn-${status}`,
+    startedAt: status === "streaming" ? Date.now() - 6400 : START,
+    status,
+    usage: usage && status !== "streaming" && status !== "wait_review",
+  });
+};
+
+/** The live statuses of the child the surfaced card names. */
+export const subagentStatuses: Record<string, SessionStatus> = {
+  "child-1": "running",
+};
+
+/** The Bot whose face stands beside the answer. */
+export const botIdentity = {
+  id: "bot-default",
+  name: "Aify",
+  avatarPath: null,
+} as const;
+
+/** The steps of a turn, numbered as the transcript page returns them. */
+const numberedSteps = (
+  turn: AgentAssistantTurn<AgentToolSet>
+): TurnStepsState["steps"] =>
+  turn.content.flatMap((step, index) =>
+    step.type === "steering" ? [] : [{ step, stepSeq: index + 1 }]
+  );
+
+/**
+ * The four states of a paged chain, one per key.
+ *
+ * The story binds them to a control, so a reader sees the paging row change
+ * without a request.
+ */
+export const stepPageStates = (
+  turn: AgentAssistantTurn<AgentToolSet>
+): Record<"loading" | "error" | "hasMore" | "loaded", TurnStepsState> => {
+  const steps = numberedSteps(turn);
+
+  return {
+    loading: { steps: [], loaded: false, hasMore: false, loading: true },
+    error: {
+      steps: [],
+      loaded: false,
+      hasMore: false,
+      loading: false,
+      error: new Error("The page did not load."),
+    },
+    hasMore: {
+      steps,
+      loaded: true,
+      hasMore: true,
+      nextBeforeStepSeq: 1,
+      loading: false,
+    },
+    loaded: { steps, loaded: true, hasMore: false, loading: false },
+  };
+};

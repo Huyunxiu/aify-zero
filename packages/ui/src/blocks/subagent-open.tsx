@@ -2,16 +2,17 @@
  * How a click on a subagent opens its record.
  *
  * A top-level session points the address at the subagent, so the choice
- * survives a reload: that is the default, and it comes from
- * {@link useSubagentAddress}.
+ * survives a reload: that is the default, and the page mounts a provider with
+ * it, built from {@link useSubagentAddress}.
  *
  * A record drawn inside a Side Session must not touch the host's address. The
  * Side Session View supplies its own opener, which opens the tab in the host's
  * panel, so a nested click stays inside the panel it was clicked in.
+ *
+ * The opener is a value the surface is given, never a hook that reads the
+ * address itself: a story draws the same rows with plain props and no router.
  */
 import * as React from "react";
-
-import { useSubagentAddress } from "../hooks/use-subagent-address";
 
 /** What a subagent card or row needs to open one record. */
 export type SubagentOpener = {
@@ -39,12 +40,15 @@ export function SubagentOpenerProvider({
 /**
  * The opener of the surface this component is drawn in.
  *
- * The address hook is called in both cases so the call order is fixed; only the
- * value it returns is replaced.
+ * A surface with no provider is a wiring mistake, so it fails loudly rather
+ * than dropping the click.
  */
 export function useSubagentOpener(): SubagentOpener {
-  const address = useSubagentAddress();
-  const override = React.useContext(SubagentOpenerContext);
+  const opener = React.useContext(SubagentOpenerContext);
 
-  return override ?? address;
+  if (opener === null) {
+    throw new Error("A subagent surface needs a SubagentOpenerProvider.");
+  }
+
+  return opener;
 }

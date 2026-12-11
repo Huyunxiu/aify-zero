@@ -47,6 +47,7 @@ import type { FileOpenTarget } from "./markdown-link";
 import type { QuestionnairePlacement } from "./questionnaire";
 import { SessionPanel } from "./session-panel/session-panel";
 import type { SideTabState } from "./session-panel/tabs";
+import { SubagentOpenerProvider } from "./subagent-open";
 
 /** A placeholder for an action that nobody can take before the first report. */
 const noAction = (): void => void 0;
@@ -525,141 +526,143 @@ export function Session({
   }
 
   return (
-    <BackgroundActivityProvider value={activity}>
-      <div className="relative h-full">
-        <ResizablePanelGroup
-          className="overflow-hidden"
-          onLayoutChanged={handlePanelLayoutChanged}
-          orientation="horizontal"
-        >
-          <ResizablePanel>
-            <Conversation
-              acceptsImage={Boolean(selectedModelOption?.acceptsImage)}
-              bot={activeBot}
-              botId={effectiveBotId}
-              configuration={configuration}
-              contextWindow={contextWindow}
-              covered={covered}
-              empty={{
-                description: t("sessions.emptySession.description"),
-                title: t("sessions.emptySession.title"),
-              }}
-              header={header}
-              mode="main"
-              model={config.model}
-              modelEffort={config.modelEffort}
-              namedSubagentSessionId={namedSubagentSessionId}
-              {...(sessionId === undefined
-                ? { btwBlocked: "no-host" as const }
-                : { onBtw: handleBtw })}
-              onFirstSend={() => {
-                void queryClient.invalidateQueries({
-                  queryKey: ["list_sessions"],
-                });
-              }}
-              {...(sessionId === undefined
-                ? {}
-                : {
-                    onFork: (turnId: string) =>
-                      forkSessionMutation.mutate({ sessionId, turnId }),
-                  })}
-              onNamedSubagent={handleNamedSubagent}
-              onActivity={setActivity}
-              onOpenActivity={openActivityPanel}
-              onOpenFile={openFileInPanel}
-              onRowSaved={markRowSaved}
-              onSettled={() => {
-                void queryClient.invalidateQueries({
-                  queryKey: ["list_sessions"],
-                });
-                if (sessionId) {
+    <SubagentOpenerProvider value={subagentAddress}>
+      <BackgroundActivityProvider value={activity}>
+        <div className="relative h-full">
+          <ResizablePanelGroup
+            className="overflow-hidden"
+            onLayoutChanged={handlePanelLayoutChanged}
+            orientation="horizontal"
+          >
+            <ResizablePanel>
+              <Conversation
+                acceptsImage={Boolean(selectedModelOption?.acceptsImage)}
+                bot={activeBot}
+                botId={effectiveBotId}
+                configuration={configuration}
+                contextWindow={contextWindow}
+                covered={covered}
+                empty={{
+                  description: t("sessions.emptySession.description"),
+                  title: t("sessions.emptySession.title"),
+                }}
+                header={header}
+                mode="main"
+                model={config.model}
+                modelEffort={config.modelEffort}
+                namedSubagentSessionId={namedSubagentSessionId}
+                {...(sessionId === undefined
+                  ? { btwBlocked: "no-host" as const }
+                  : { onBtw: handleBtw })}
+                onFirstSend={() => {
                   void queryClient.invalidateQueries({
-                    queryKey: ["listSideSessions", sessionId],
+                    queryKey: ["list_sessions"],
                   });
+                }}
+                {...(sessionId === undefined
+                  ? {}
+                  : {
+                      onFork: (turnId: string) =>
+                        forkSessionMutation.mutate({ sessionId, turnId }),
+                    })}
+                onNamedSubagent={handleNamedSubagent}
+                onActivity={setActivity}
+                onOpenActivity={openActivityPanel}
+                onOpenFile={openFileInPanel}
+                onRowSaved={markRowSaved}
+                onSettled={() => {
+                  void queryClient.invalidateQueries({
+                    queryKey: ["list_sessions"],
+                  });
+                  if (sessionId) {
+                    void queryClient.invalidateQueries({
+                      queryKey: ["listSideSessions", sessionId],
+                    });
+                  }
+                }}
+                projectId={
+                  config.projectPicked || config.projectId !== undefined
+                    ? (config.projectId ?? null)
+                    : undefined
                 }
-              }}
-              projectId={
-                config.projectPicked || config.projectId !== undefined
-                  ? (config.projectId ?? null)
-                  : undefined
-              }
-              questionnairePlacement={questionnairePlacement}
-              sessionId={sessionId}
-              sessionKey={sessionKey}
-            />
-          </ResizablePanel>
-          {sessionId && (
-            <>
-              <ResizableHandle
-                className={panelOpen ? undefined : "hidden"}
-                variant="gutter"
+                questionnairePlacement={questionnairePlacement}
+                sessionId={sessionId}
+                sessionKey={sessionKey}
               />
-              <ResizablePanel
-                collapsedSize={0}
-                collapsible
-                // The default size must match the starting state: the group
-                // applies it again after its first measure, so an open default
-                // would undo a collapse, and a closed default would undo an
-                // expand.
-                defaultSize={startsOpen ? "50%" : "0%"}
-                id="session-panel"
-                maxSize="80%"
-                minSize="50%"
-                panelRef={panelRef}
-              >
-                {/* Collapse only; do not unmount. The state inside must
+            </ResizablePanel>
+            {sessionId && (
+              <>
+                <ResizableHandle
+                  className={panelOpen ? undefined : "hidden"}
+                  variant="gutter"
+                />
+                <ResizablePanel
+                  collapsedSize={0}
+                  collapsible
+                  // The default size must match the starting state: the group
+                  // applies it again after its first measure, so an open default
+                  // would undo a collapse, and a closed default would undo an
+                  // expand.
+                  defaultSize={startsOpen ? "50%" : "0%"}
+                  id="session-panel"
+                  maxSize="80%"
+                  minSize="50%"
+                  panelRef={panelRef}
+                >
+                  {/* Collapse only; do not unmount. The state inside must
                   survive until the panel opens again. */}
-                <div className="h-full" inert={!panelOpen}>
-                  <SessionPanel
-                    acceptsImage={Boolean(selectedModelOption?.acceptsImage)}
-                    activityRequest={activityRequest}
-                    bot={activeBot}
-                    botId={effectiveBotId}
-                    contextWindow={contextWindow}
-                    hostCovered={covered}
-                    hostModel={config.model}
-                    hostModelEffort={config.modelEffort}
-                    key={sessionId}
-                    onClose={() => setPanelOpen(false)}
-                    onSideDropped={(droppedSessionId) => {
-                      if (droppedSessionId === namedSideSessionId) {
-                        sideAddress.clear();
-                      }
-                    }}
-                    onSubagentDropped={(droppedSessionId) => {
-                      // The tab is gone, so the address must stop naming it;
-                      // otherwise a reload brings back a tab just closed.
-                      if (droppedSessionId === namedSubagentSessionId) {
-                        subagentAddress.clear();
-                      }
-                    }}
-                    open={panelOpen}
-                    openRequest={fileOpenRequest}
-                    sessionId={sessionId}
-                    sideRequest={sideRequest}
-                    subagentRequest={namedSubagent}
-                  />
-                </div>
-              </ResizablePanel>
-            </>
-          )}
-        </ResizablePanelGroup>
-        {/* The entry button stays at the top right of the session, outside the
+                  <div className="h-full" inert={!panelOpen}>
+                    <SessionPanel
+                      acceptsImage={Boolean(selectedModelOption?.acceptsImage)}
+                      activityRequest={activityRequest}
+                      bot={activeBot}
+                      botId={effectiveBotId}
+                      contextWindow={contextWindow}
+                      hostCovered={covered}
+                      hostModel={config.model}
+                      hostModelEffort={config.modelEffort}
+                      key={sessionId}
+                      onClose={() => setPanelOpen(false)}
+                      onSideDropped={(droppedSessionId) => {
+                        if (droppedSessionId === namedSideSessionId) {
+                          sideAddress.clear();
+                        }
+                      }}
+                      onSubagentDropped={(droppedSessionId) => {
+                        // The tab is gone, so the address must stop naming it;
+                        // otherwise a reload brings back a tab just closed.
+                        if (droppedSessionId === namedSubagentSessionId) {
+                          subagentAddress.clear();
+                        }
+                      }}
+                      open={panelOpen}
+                      openRequest={fileOpenRequest}
+                      sessionId={sessionId}
+                      sideRequest={sideRequest}
+                      subagentRequest={namedSubagent}
+                    />
+                  </div>
+                </ResizablePanel>
+              </>
+            )}
+          </ResizablePanelGroup>
+          {/* The entry button stays at the top right of the session, outside the
       animating area: the chat column changes width when the panel opens and
       closes, so a button inside it would slide. This one keeps its place. */}
-        {sessionId && !panelOpen && (
-          <div className="absolute top-0 right-4 z-10 flex h-12 items-center [-webkit-app-region:no-drag]">
-            <Button
-              aria-label={t("panel.tabs.files")}
-              onClick={() => setPanelOpen(true)}
-              size="icon-sm"
-              variant="ghost"
-            >
-              <PanelRightIcon className="size-4" />
-            </Button>
-          </div>
-        )}
-      </div>
-    </BackgroundActivityProvider>
+          {sessionId && !panelOpen && (
+            <div className="absolute top-0 right-4 z-10 flex h-12 items-center [-webkit-app-region:no-drag]">
+              <Button
+                aria-label={t("panel.tabs.files")}
+                onClick={() => setPanelOpen(true)}
+                size="icon-sm"
+                variant="ghost"
+              >
+                <PanelRightIcon className="size-4" />
+              </Button>
+            </div>
+          )}
+        </div>
+      </BackgroundActivityProvider>
+    </SubagentOpenerProvider>
   );
 }

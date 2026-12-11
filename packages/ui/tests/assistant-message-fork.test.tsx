@@ -4,19 +4,11 @@ import type {
   AgentToolSet,
 } from "@workspace/agent-client";
 import { unrecordedRequestOf } from "@workspace/agent-client";
-import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 
 import { AssistantMessage } from "../src/blocks/assistant-message";
 import "../src/i18n";
-
-vi.mock(import("../src/hooks/use-subagent-address"), () => ({
-  useSubagentAddress: () => ({
-    selectedSubagentSessionId: undefined,
-    select: () => {},
-    clear: () => {},
-  }),
-}));
+import { renderWithOpener } from "./support/subagent-opener";
 
 /** One finished answer: the only turn that draws the fork control. */
 const answerTurn = (): AgentAssistantTurn<AgentToolSet> => ({
@@ -196,7 +188,7 @@ const buttonNames = (html: string): string[] =>
 
 describe("the action row of an answer", () => {
   test("names the fork control and omits chain header on a plain-text reply", () => {
-    const html = renderToStaticMarkup(
+    const html = renderWithOpener(
       <AssistantMessage onFork={() => {}} turn={answerTurn()} />
     );
 
@@ -208,7 +200,7 @@ describe("the action row of an answer", () => {
 
 describe("the token button of a settled turn", () => {
   test("sits to the right of Copy and Fork", () => {
-    const html = renderToStaticMarkup(
+    const html = renderWithOpener(
       <AssistantMessage onFork={() => {}} turn={settledUsageTurn()} />
     );
 
@@ -220,7 +212,7 @@ describe("the token button of a settled turn", () => {
   });
 
   test("is the only action on a settled tool-only turn", () => {
-    const html = renderToStaticMarkup(
+    const html = renderWithOpener(
       <AssistantMessage onFork={() => {}} turn={toolOnlyUsageTurn()} />
     );
 
@@ -228,7 +220,7 @@ describe("the token button of a settled turn", () => {
   });
 
   test("is absent while the turn still streams", () => {
-    const html = renderToStaticMarkup(
+    const html = renderWithOpener(
       <AssistantMessage onFork={() => {}} turn={streamingUsageTurn()} />
     );
 
@@ -236,7 +228,7 @@ describe("the token button of a settled turn", () => {
   });
 
   test("is absent when the turn reports no usage", () => {
-    const html = renderToStaticMarkup(
+    const html = renderWithOpener(
       <AssistantMessage onFork={() => {}} turn={answerTurn()} />
     );
 
@@ -246,7 +238,7 @@ describe("the token button of a settled turn", () => {
 
 describe("IM transcript rules in AssistantMessage", () => {
   test("starts tool chain collapsed and surfaces started subagent card with live status", () => {
-    const html = renderToStaticMarkup(
+    const html = renderWithOpener(
       <AssistantMessage
         subagentStatuses={{ "child-1": "done" }}
         turn={toolWithSubagentTurn()}
@@ -260,7 +252,7 @@ describe("IM transcript rules in AssistantMessage", () => {
   });
 
   test("surfaces pending approval outside collapsed chain", () => {
-    const html = renderToStaticMarkup(
+    const html = renderWithOpener(
       <AssistantMessage
         onRespondToolApproval={() => {}}
         turn={heldToolTurn()}
@@ -274,7 +266,7 @@ describe("IM transcript rules in AssistantMessage", () => {
   });
 
   test("omits answer and copy/fork actions on a tool-only turn settled by steering", () => {
-    const html = renderToStaticMarkup(
+    const html = renderWithOpener(
       <AssistantMessage onFork={() => {}} turn={toolOnlySettledTurn()} />
     );
     // The duration sits in its own span, so read the markup as text.
@@ -311,7 +303,7 @@ describe("IM transcript rules in AssistantMessage", () => {
         } as AgentAssistantStep<AgentToolSet>,
       ],
     };
-    const html = renderToStaticMarkup(<AssistantMessage turn={runningTurn} />);
+    const html = renderWithOpener(<AssistantMessage turn={runningTurn} />);
 
     expect(html).toContain("Working");
     expect(html).toContain("Read notes.md");
@@ -324,10 +316,10 @@ describe("IM transcript rules in AssistantMessage", () => {
   });
 
   test("aligns plain-text reply column with the avatar only when no chain header renders", () => {
-    const plainHtml = renderToStaticMarkup(
+    const plainHtml = renderWithOpener(
       <AssistantMessage turn={answerTurn()} />
     );
-    const toolHtml = renderToStaticMarkup(
+    const toolHtml = renderWithOpener(
       <AssistantMessage turn={toolOnlySettledTurn()} />
     );
 
