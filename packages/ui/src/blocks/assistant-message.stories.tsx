@@ -2,17 +2,16 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { ReactNode } from "react";
 import { fn, userEvent, within } from "storybook/test";
 
+import type { TurnSelections } from "../../.storybook/fixtures/turn";
 import {
   botIdentity,
-  stepChainTurn,
   everyStepParts,
+  HELD_APPROVALS,
+  stepChainTurn,
   stepPageStates,
   subagentStatuses,
 } from "../../.storybook/fixtures/turn";
-import type {
-  ApprovalMode,
-  TurnSelections,
-} from "../../.storybook/fixtures/turn";
+import { i18n } from "../i18n";
 import { AssistantMessage } from "./assistant-message";
 import type { ToolApprovalAnswer } from "./chain-of-turn";
 import {
@@ -104,10 +103,7 @@ const meta = {
   },
   argTypes: {
     answer: { control: "boolean" },
-    approval: {
-      control: "select",
-      options: ["none", "command", "path"] satisfies ApprovalMode[],
-    },
+    approval: { control: "select", options: HELD_APPROVALS },
     onFork: { control: false },
     onLoadTurnSteps: { control: false },
     onRespondToolApproval: { control: false },
@@ -150,6 +146,13 @@ const meta = {
 export default meta;
 type Story = StoryObj<AssistantMessageStoryArgs>;
 
+/** The turn both approval stories draw: one held command with a rule suggestion. */
+const HELD_ARGS = {
+  answer: false,
+  approval: "command",
+  status: "wait_review",
+} as const;
+
 /**
  * A settled turn: the chain, the answer, and the action row.
  *
@@ -174,9 +177,7 @@ export const AbortedNoAnswer: Story = {
  * The policy names a rule it could save, so the card offers all four actions:
  * approve once, allow in this session, allow in this Project, and deny.
  */
-export const PendingApproval: Story = {
-  args: { answer: false, approval: "command", status: "wait_review" },
-};
+export const PendingApproval: Story = { args: HELD_ARGS };
 
 /**
  * The same card with its deny form open.
@@ -185,10 +186,14 @@ export const PendingApproval: Story = {
  * so the story clicks it.
  */
 export const PendingApprovalDeny: Story = {
-  args: { answer: false, approval: "command", status: "wait_review" },
+  args: HELD_ARGS,
   play: async ({ canvasElement }) => {
+    // The label follows the toolbar language, so the play reads the same copy
+    // the card does.
     await userEvent.click(
-      within(canvasElement).getByRole("button", { name: /^(Deny|拒绝)$/u })
+      within(canvasElement).getByRole("button", {
+        name: i18n.t("approvalActions.deny"),
+      })
     );
   },
 };

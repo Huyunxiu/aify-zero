@@ -101,13 +101,13 @@ function failedToolPart<NAME extends keyof AgentToolSet>(
 function heldToolPart<NAME extends keyof AgentToolSet>(
   name: NAME,
   input: ToolSignature<NAME>["input"],
-  approval: {
+  offer: {
     descriptor?: ApprovalRequestDescriptor;
     requestReason?: string;
-    callId?: string;
   } = {}
 ): StaticPartOf<NAME> {
-  const { callId = `call-${name}-held`, descriptor, requestReason } = approval;
+  const { descriptor, requestReason } = offer;
+  const callId = `call-${name}-held`;
 
   return {
     type: `tool-${name}`,
@@ -801,8 +801,11 @@ const ANSWER = [
   "The main story draws the whole message, and `every-step` draws one row per view.",
 ].join("\n");
 
-/** Which call a turn holds for the reader, when it holds one. */
-export type ApprovalMode = "none" | "command" | "path";
+/** The ways a turn can hold a call for the reader. */
+export const HELD_APPROVALS = ["none", "plain", "command", "path"] as const;
+
+/** Which call a turn holds, and which Allow Rule its card can offer. */
+export type HeldApproval = (typeof HELD_APPROVALS)[number];
 
 /** What a story decides about the turn it draws. */
 export type TurnSelections = {
@@ -810,12 +813,70 @@ export type TurnSelections = {
   status?: TurnStatus;
   /** Whether the turn wrote an answer. */
   answer?: boolean;
-  /** Which held call stops the turn, and what its card offers to allow. */
-  approval?: ApprovalMode;
+  /** Which held call stops the turn, and which rule its card can offer. */
+  approval?: HeldApproval;
   /** Whether a subagent card sits below the header. */
   subagent?: boolean;
   /** Whether the settled turn reports its spend. */
   usage?: boolean;
+};
+
+const HELD_BASH = {
+  command: "rm -rf packages/ui/dist",
+  description: "Remove the stale build output",
+  timeout: 10_000,
+};
+
+const HELD_EDIT = {
+  path: "packages/ui/src/blocks/assistant-message.tsx",
+  edits: [{ oldText: "Worked for", newText: "Worked on" }],
+};
+
+/** What a command rule offers: one exact command, saved to the Project. */
+const COMMAND_OFFER: {
+  descriptor: ApprovalRequestDescriptor;
+  requestReason: string;
+} = {
+  descriptor: {
+    suggestion: {
+      rule: {
+        kind: "command",
+        tool: "bash",
+        command: HELD_BASH.command,
+        cwd: "/repo",
+      },
+      persistentScope: "project",
+    },
+  },
+  requestReason: "This command deletes files. The policy asks before a delete.",
+};
+
+/** What a path rule offers: one directory, saved to the Project. */
+const PATH_OFFER: {
+  descriptor: ApprovalRequestDescriptor;
+  requestReason: string;
+} = {
+  descriptor: {
+    suggestion: {
+      rule: {
+        kind: "path",
+        tool: "edit-file",
+        dir: "packages/ui/src/blocks",
+      },
+      persistentScope: "project",
+    },
+  },
+  requestReason: "The policy asks before an edit to the interface package.",
+};
+
+/** The held call each case draws. A case with no rule offers only two actions. */
+const HELD_PARTS: Record<
+  Exclude<HeldApproval, "none">,
+  () => AgentAssistantPart<AgentToolSet>
+> = {
+  command: () => heldToolPart("bash", HELD_BASH, COMMAND_OFFER),
+  path: () => heldToolPart("edit-file", HELD_EDIT, PATH_OFFER),
+  plain: () => heldToolPart("bash", HELD_BASH),
 };
 
 /** The steps a story's turn holds. */
@@ -826,55 +887,8 @@ const stepsOf = ({
 }: Required<Pick<TurnSelections, "approval" | "subagent" | "answer">>) => {
   const parts: AgentAssistantPart<AgentToolSet>[] = [...WORK_PARTS()];
 
-  if (approval === "command") {
-    const command = "rm -rf packages/ui/dist";
-
-    parts.push(
-      heldToolPart(
-        "bash",
-        {
-          command,
-          description: "Remove the stale build output",
-          timeout: 10_000,
-        },
-        {
-          descriptor: {
-            suggestion: {
-              rule: { kind: "command", tool: "bash", command, cwd: "/repo" },
-              persistentScope: "project",
-            },
-          },
-          requestReason:
-            "This command deletes files. The policy asks before a delete.",
-        }
-      )
-    );
-  }
-
-  if (approval === "path") {
-    parts.push(
-      heldToolPart(
-        "edit-file",
-        {
-          path: "packages/ui/src/blocks/assistant-message.tsx",
-          edits: [{ oldText: "Worked for", newText: "Worked on" }],
-        },
-        {
-          descriptor: {
-            suggestion: {
-              rule: {
-                kind: "path",
-                tool: "edit-file",
-                dir: "packages/ui/src/blocks",
-              },
-              persistentScope: "project",
-            },
-          },
-          requestReason:
-            "The policy asks before an edit to the interface package.",
-        }
-      )
-    );
+  if (approval !== "none") {
+    parts.push(HELD_PARTS[approval]());
   }
 
   if (subagent) {

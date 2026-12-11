@@ -1,15 +1,8 @@
-import {
-  isAgentToolPart,
-  readApprovalRequestDescriptor,
-} from "@workspace/agent-client";
-import type {
-  AgentAssistantPart,
-  AgentToolPart,
-  AgentToolSet,
-} from "@workspace/agent-client";
 import { describe, expect, test } from "vitest";
 
 import { everyStepParts, stepChainTurn } from "../.storybook/fixtures/turn";
+import type { HeldApproval } from "../.storybook/fixtures/turn";
+import { AssistantMessage } from "../src/blocks/assistant-message";
 import "../src/i18n";
 import {
   silentStepTypes,
@@ -18,6 +11,11 @@ import {
 } from "../src/blocks/steps/registry";
 import { getPartStatus } from "../src/blocks/tool-step";
 import { renderWithOpener } from "./support/subagent-opener";
+
+/** A step draws its approval strip only when someone can answer it. */
+const answering = () => {
+  // The card is read; no test answers it.
+};
 
 /**
  * The every-step story is only as complete as its parts.
@@ -47,29 +45,6 @@ describe("the assistant message fixtures", () => {
     expect(unknown).toStrictEqual([]);
   });
 
-  test("offer a suggestion a held approval card can read", () => {
-    for (const approval of ["command", "path"] as const) {
-      const turn = stepChainTurn({
-        answer: false,
-        approval,
-        status: "wait_review",
-      });
-      const held = turn.content
-        .flatMap((step) => (step.type === "assistant" ? step.content : []))
-        .filter(isHeldApproval);
-
-      expect(held).toHaveLength(1);
-
-      const descriptor = readApprovalRequestDescriptor(
-        held[0]?.approval.descriptor
-      );
-
-      expect(descriptor?.suggestion?.rule.kind).toBe(
-        approval === "command" ? "command" : "path"
-      );
-    }
-  });
-
   test("draw every part without a failure", () => {
     for (const part of everyStepParts()) {
       const markup = renderWithOpener(
@@ -81,13 +56,41 @@ describe("the assistant message fixtures", () => {
   });
 });
 
-/** A part of a call that waits for the reader. */
-type HeldApprovalPart = Extract<
-  AgentToolPart<AgentToolSet>,
-  { state: "approval-requested" }
->;
+/**
+ * A held call is what the pending-approval story draws.
+ *
+ * The card reads its actions from the call's rule suggestion, so the fixtures
+ * are proven here: no suggestion means two actions, a suggestion means four.
+ */
+describe("a held approval", () => {
+  const messageOf = (approval: HeldApproval) =>
+    renderWithOpener(
+      <AssistantMessage
+        onRespondToolApproval={answering}
+        turn={stepChainTurn({ approval, answer: false, status: "wait_review" })}
+      />
+    );
 
-const isHeldApproval = (
-  part: AgentAssistantPart<AgentToolSet>
-): part is HeldApprovalPart =>
-  isAgentToolPart(part) && part.state === "approval-requested";
+  test("draws the four actions a rule suggestion offers", () => {
+    const markup = messageOf("command");
+
+    expect(markup).toContain(">Approve once<");
+    expect(markup).toContain("in this session");
+    expect(markup).toContain("in this Project");
+    expect(markup).toContain(">Deny<");
+  });
+
+  test("draws only approve once and deny when the policy suggests no rule", () => {
+    const markup = messageOf("plain");
+
+    expect(markup).toContain(">Approve once<");
+    expect(markup).not.toContain("in this session");
+    expect(markup).toContain(">Deny<");
+  });
+
+  test("names the rule a path suggestion allows", () => {
+    const markup = messageOf("path");
+
+    expect(markup).toContain("edit-file (packages/ui/src/blocks/**)");
+  });
+});
