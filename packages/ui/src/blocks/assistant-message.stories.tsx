@@ -86,6 +86,23 @@ const MessageStory = (args: AssistantMessageStoryArgs) => {
   );
 };
 
+/**
+ * Opens the Turn Usage Popover.
+ *
+ * The action row stays at zero opacity and zero pointer events until the
+ * pointer enters the message, and a synthetic pointer never makes the browser
+ * match `:hover`. A keyboard reader reaches the button another way: focus turns
+ * the row live through `group-focus-within`, and Enter opens the Popover. The
+ * play takes that path, so it also proves the Popover needs no mouse.
+ */
+const openTurnUsage = async (canvasElement: HTMLElement) => {
+  const trigger = within(canvasElement).getByRole("button", {
+    name: i18n.t("metrics.turn.label"),
+  });
+  trigger.focus();
+  await userEvent.keyboard("{Enter}");
+};
+
 const meta = {
   title: "Blocks/AssistantMessage",
   args: {
@@ -97,6 +114,7 @@ const meta = {
     page: "none",
     questionnairePlacement: "inline",
     status: "done",
+    performance: true,
     subagent: false,
     usage: true,
     width: "wide",
@@ -131,6 +149,7 @@ const meta = {
         "error",
       ] as const,
     },
+    performance: { control: "boolean" },
     subagent: { control: "boolean" },
     usage: { control: "boolean" },
     width: { control: "select", options: ["wide", "narrow"] as const },
@@ -160,6 +179,27 @@ const HELD_ARGS = {
  * narrow column proves too.
  */
 export const DoneWithAnswer: Story = {};
+
+/**
+ * The Turn Usage Popover open: what one turn spent, and how long it took.
+ *
+ * The play opens it the way a reader does, which needs the hover first: the
+ * action row is inert until the pointer enters the message.
+ */
+export const UsagePopover: Story = {
+  play: ({ canvasElement }) => openTurnUsage(canvasElement),
+};
+
+/**
+ * The same Popover on a turn saved before it reported time.
+ *
+ * The token rows stay and the performance section is absent: a legacy record
+ * draws no zero and no placeholder.
+ */
+export const UsageWithoutPerformance: Story = {
+  args: { performance: false },
+  play: ({ canvasElement }) => openTurnUsage(canvasElement),
+};
 
 /** A turn still working: the header ticks and no answer exists yet. */
 export const StreamingActive: Story = {
