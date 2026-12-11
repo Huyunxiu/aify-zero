@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { useLayoutEffect } from "react";
 
 import { LangProvider, useLang } from "../src/blocks/lang-provider";
+import { SubagentOpenerProvider } from "../src/blocks/subagent-open";
 import { ThemeProvider, useTheme } from "../src/blocks/theme-provider";
 import { AnchoredToastProvider, ToastProvider } from "../src/components/toast";
 import { TooltipProvider } from "../src/components/tooltip";
@@ -24,6 +25,19 @@ const PALETTE_ITEMS = paletteNames().map((name) => ({
   title: name.charAt(0).toUpperCase() + name.slice(1),
   value: name,
 }));
+
+/**
+ * The opener a story gets.
+ *
+ * A story draws a record; it opens nothing. A click on a subagent card reports
+ * no selection instead of reaching the address, which a story has none of.
+ */
+const NO_SUBAGENT_SELECTION = {
+  selectedSubagentSessionId: undefined,
+  select: () => {
+    // A story opens no record.
+  },
+};
 
 /**
  * Moves the toolbar choice into the theme and language providers.
@@ -83,15 +97,17 @@ const withEnvironment: Decorator = (Story, context) => {
         <TooltipProvider>
           <ToastProvider>
             <AnchoredToastProvider>
-              <ToolbarEnvironment
-                language={language}
-                mode={mode}
-                palette={palette}
-              >
-                <div className="min-h-screen bg-background text-foreground">
-                  <Story />
-                </div>
-              </ToolbarEnvironment>
+              <SubagentOpenerProvider value={NO_SUBAGENT_SELECTION}>
+                <ToolbarEnvironment
+                  language={language}
+                  mode={mode}
+                  palette={palette}
+                >
+                  <div className="min-h-screen bg-background text-foreground">
+                    <Story />
+                  </div>
+                </ToolbarEnvironment>
+              </SubagentOpenerProvider>
             </AnchoredToastProvider>
           </ToastProvider>
         </TooltipProvider>

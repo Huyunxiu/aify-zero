@@ -1,18 +1,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 
 import type { SurfacedSubagentCardProps } from "../../src/blocks/steps/create-subagent";
 import { SurfacedSubagentCard } from "../../src/blocks/steps/create-subagent";
 import "../../src/i18n";
 import { delegatedBot } from "../support/delegated-bot";
-
-vi.mock(import("../../src/hooks/use-subagent-address"), () => ({
-  useSubagentAddress: () => ({
-    selectedSubagentSessionId: undefined,
-    select: () => {},
-    clear: () => {},
-  }),
-}));
+import { renderWithOpener } from "../support/subagent-opener";
 
 type CardProps = Pick<
   SurfacedSubagentCardProps,
@@ -20,7 +13,7 @@ type CardProps = Pick<
 >;
 
 const cardOf = (props: CardProps) =>
-  renderToStaticMarkup(
+  renderWithOpener(
     <SurfacedSubagentCard
       status="done"
       subagentSessionId="child-1"
@@ -30,6 +23,18 @@ const cardOf = (props: CardProps) =>
   );
 
 describe("a surfaced subagent card", () => {
+  test("fails without an opener", () => {
+    expect(() =>
+      renderToStaticMarkup(
+        <SurfacedSubagentCard
+          status="done"
+          subagentSessionId="child-1"
+          title="Ask the specialist"
+        />
+      )
+    ).toThrow("SubagentOpenerProvider");
+  });
+
   test("names the Delegated Bot", () => {
     const markup = cardOf({ delegateBot: delegatedBot });
 

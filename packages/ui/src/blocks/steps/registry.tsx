@@ -84,6 +84,19 @@ export const stepViews: StepViews = {
 };
 
 /**
+ * The part types that draw nothing, read off the table.
+ *
+ * A story that lists every view, and the test that keeps that list complete,
+ * read this set instead of restating the silence: the table above stays the one
+ * place that decides a part draws nothing.
+ */
+export const silentStepTypes: ReadonlySet<string> = new Set(
+  Object.entries(stepViews)
+    .filter(([, view]) => view === NothingStep)
+    .map(([type]) => type)
+);
+
+/**
  * The view for one part.
  *
  * The table is exhaustive over the parts the protocol declares, and a part type
