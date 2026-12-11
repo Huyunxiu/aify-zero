@@ -8,6 +8,7 @@
  */
 import type {
   AgentAssistantPart,
+  ApprovalRequestDescriptor,
   AgentAssistantStep,
   AgentAssistantTurn,
   AgentCompactionPart,
@@ -100,15 +101,26 @@ function failedToolPart<NAME extends keyof AgentToolSet>(
 function heldToolPart<NAME extends keyof AgentToolSet>(
   name: NAME,
   input: ToolSignature<NAME>["input"],
-  callId = `call-${name}-held`
+  approval: {
+    descriptor?: ApprovalRequestDescriptor;
+    requestReason?: string;
+    callId?: string;
+  } = {}
 ): StaticPartOf<NAME> {
+  const { callId = `call-${name}-held`, descriptor, requestReason } = approval;
+
   return {
     type: `tool-${name}`,
     toolCallId: callId,
     rawInput: JSON.stringify(input),
     state: "approval-requested",
     input,
-    approval: { id: `approval-${callId}`, createdAt: at(2) },
+    approval: {
+      id: `approval-${callId}`,
+      createdAt: at(2),
+      ...(descriptor === undefined ? {} : { descriptor }),
+      ...(requestReason === undefined ? {} : { requestReason }),
+    },
   } as StaticPartOf<NAME>;
 }
 
@@ -789,14 +801,17 @@ const ANSWER = [
   "The main story draws the whole message, and `every-step` draws one row per view.",
 ].join("\n");
 
+/** Which call a turn holds for the reader, when it holds one. */
+export type ApprovalMode = "none" | "command" | "path";
+
 /** What a story decides about the turn it draws. */
 export type TurnSelections = {
   /** How the turn ended. */
   status?: TurnStatus;
   /** Whether the turn wrote an answer. */
   answer?: boolean;
-  /** Whether a shell call waits for the reader. */
-  approval?: boolean;
+  /** Which held call stops the turn, and what its card offers to allow. */
+  approval?: ApprovalMode;
   /** Whether a subagent card sits below the header. */
   subagent?: boolean;
   /** Whether the settled turn reports its spend. */
@@ -811,13 +826,54 @@ const stepsOf = ({
 }: Required<Pick<TurnSelections, "approval" | "subagent" | "answer">>) => {
   const parts: AgentAssistantPart<AgentToolSet>[] = [...WORK_PARTS()];
 
-  if (approval) {
+  if (approval === "command") {
+    const command = "rm -rf packages/ui/dist";
+
     parts.push(
-      heldToolPart("bash", {
-        command: "rm -rf packages/ui/dist",
-        description: "Remove the stale build output",
-        timeout: 10_000,
-      })
+      heldToolPart(
+        "bash",
+        {
+          command,
+          description: "Remove the stale build output",
+          timeout: 10_000,
+        },
+        {
+          descriptor: {
+            suggestion: {
+              rule: { kind: "command", tool: "bash", command, cwd: "/repo" },
+              persistentScope: "project",
+            },
+          },
+          requestReason:
+            "This command deletes files. The policy asks before a delete.",
+        }
+      )
+    );
+  }
+
+  if (approval === "path") {
+    parts.push(
+      heldToolPart(
+        "edit-file",
+        {
+          path: "packages/ui/src/blocks/assistant-message.tsx",
+          edits: [{ oldText: "Worked for", newText: "Worked on" }],
+        },
+        {
+          descriptor: {
+            suggestion: {
+              rule: {
+                kind: "path",
+                tool: "edit-file",
+                dir: "packages/ui/src/blocks",
+              },
+              persistentScope: "project",
+            },
+          },
+          requestReason:
+            "The policy asks before an edit to the interface package.",
+        }
+      )
     );
   }
 
@@ -890,7 +946,7 @@ export const stepChainTurn = (
   const {
     status = "done",
     answer = true,
-    approval = false,
+    approval = "none",
     subagent = false,
     usage = true,
   } = selections;

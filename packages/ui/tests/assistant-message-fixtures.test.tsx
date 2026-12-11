@@ -1,6 +1,15 @@
+import {
+  isAgentToolPart,
+  readApprovalRequestDescriptor,
+} from "@workspace/agent-client";
+import type {
+  AgentAssistantPart,
+  AgentToolPart,
+  AgentToolSet,
+} from "@workspace/agent-client";
 import { describe, expect, test } from "vitest";
 
-import { everyStepParts } from "../.storybook/fixtures/turn";
+import { everyStepParts, stepChainTurn } from "../.storybook/fixtures/turn";
 import "../src/i18n";
 import {
   silentStepTypes,
@@ -38,6 +47,29 @@ describe("the assistant message fixtures", () => {
     expect(unknown).toStrictEqual([]);
   });
 
+  test("offer a suggestion a held approval card can read", () => {
+    for (const approval of ["command", "path"] as const) {
+      const turn = stepChainTurn({
+        answer: false,
+        approval,
+        status: "wait_review",
+      });
+      const held = turn.content
+        .flatMap((step) => (step.type === "assistant" ? step.content : []))
+        .filter(isHeldApproval);
+
+      expect(held).toHaveLength(1);
+
+      const descriptor = readApprovalRequestDescriptor(
+        held[0]?.approval.descriptor
+      );
+
+      expect(descriptor?.suggestion?.rule.kind).toBe(
+        approval === "command" ? "command" : "path"
+      );
+    }
+  });
+
   test("draw every part without a failure", () => {
     for (const part of everyStepParts()) {
       const markup = renderWithOpener(
@@ -48,3 +80,14 @@ describe("the assistant message fixtures", () => {
     }
   });
 });
+
+/** A part of a call that waits for the reader. */
+type HeldApprovalPart = Extract<
+  AgentToolPart<AgentToolSet>,
+  { state: "approval-requested" }
+>;
+
+const isHeldApproval = (
+  part: AgentAssistantPart<AgentToolSet>
+): part is HeldApprovalPart =>
+  isAgentToolPart(part) && part.state === "approval-requested";

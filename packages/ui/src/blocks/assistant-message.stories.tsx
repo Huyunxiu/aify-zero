@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { ReactNode } from "react";
-import { fn } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 
 import {
   botIdentity,
@@ -9,7 +9,10 @@ import {
   stepPageStates,
   subagentStatuses,
 } from "../../.storybook/fixtures/turn";
-import type { TurnSelections } from "../../.storybook/fixtures/turn";
+import type {
+  ApprovalMode,
+  TurnSelections,
+} from "../../.storybook/fixtures/turn";
 import { AssistantMessage } from "./assistant-message";
 import type { ToolApprovalAnswer } from "./chain-of-turn";
 import {
@@ -88,7 +91,7 @@ const meta = {
   title: "Blocks/AssistantMessage",
   args: {
     answer: true,
-    approval: false,
+    approval: "none",
     onFork: fn(),
     onLoadTurnSteps: fn(),
     onRespondToolApproval: fn(),
@@ -101,7 +104,10 @@ const meta = {
   },
   argTypes: {
     answer: { control: "boolean" },
-    approval: { control: "boolean" },
+    approval: {
+      control: "select",
+      options: ["none", "command", "path"] satisfies ApprovalMode[],
+    },
     onFork: { control: false },
     onLoadTurnSteps: { control: false },
     onRespondToolApproval: { control: false },
@@ -162,9 +168,29 @@ export const AbortedNoAnswer: Story = {
   args: { answer: false, status: "aborted" },
 };
 
-/** A turn held on a call the reader must answer. */
+/**
+ * A turn held on a call the reader must answer.
+ *
+ * The policy names a rule it could save, so the card offers all four actions:
+ * approve once, allow in this session, allow in this Project, and deny.
+ */
 export const PendingApproval: Story = {
-  args: { answer: false, approval: true, status: "wait_review" },
+  args: { answer: false, approval: "command", status: "wait_review" },
+};
+
+/**
+ * The same card with its deny form open.
+ *
+ * Deny asks for optional guidance, and that form exists only after the click,
+ * so the story clicks it.
+ */
+export const PendingApprovalDeny: Story = {
+  args: { answer: false, approval: "command", status: "wait_review" },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole("button", { name: /^(Deny|拒绝)$/u })
+    );
+  },
 };
 
 /** A turn whose subagent is still running; its card sits below the header. */
