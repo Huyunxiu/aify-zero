@@ -8,7 +8,7 @@ import type {
 import type { TurnSummary } from "./session-event";
 import type { AgentToolSet } from "./tool-contracts";
 import type { BranchMetrics, TurnPerformance } from "./turn-metrics";
-import type { AgentStep, AgentTurn } from "./types";
+import type { AgentStep, AgentTurn, ExtensionBag } from "./types";
 
 /**
  * How a session ended, or that it has not run yet.
@@ -44,6 +44,7 @@ export type TurnDetail = {
   providerMetadata?: ProviderMetadata;
   error?: unknown;
   abortReason?: string;
+  extensions?: ExtensionBag;
 };
 
 /** One settled step paired with its monotonic position in the turn. */

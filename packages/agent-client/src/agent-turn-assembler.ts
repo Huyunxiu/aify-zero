@@ -134,7 +134,12 @@ export interface AssemblerContext<TOOLS extends ToolSet> {
    * 压缩失败的收尾就是这种操作。分开暴露「移除 part」和「删空 step」，
    * 会让调用方有机会漏掉后半步，在 turn 里留下一个不标记任何东西的边界。
    */
-  retractPart(turnId: string, stepId: string, partId: string): void;
+  retractPart(
+    turnId: string,
+    stepId: string,
+    partId: string,
+    expectedType?: string
+  ): void;
 
   /**
    * 追加一个流式 part，并登记它中断时的收尾动作。
@@ -313,10 +318,13 @@ export class AgentTurnAssembler<TOOLS extends ToolSet> {
       appendPart: (stepId, part) => {
         this.appendPart(stepId, part);
       },
-      retractPart: (turnId, stepId, partId) => {
-        this.retractPart(turnId, stepId, partId);
+      retractPart: (turnId, stepId, partId, expectedType) => {
+        this.retractPart(turnId, stepId, partId, expectedType);
       },
       openPart: (ref, part, onSettle) => {
+        if (!this.stepsMap.has(ref.stepId)) {
+          return;
+        }
         this.appendPart(ref.stepId, part);
         this.openPartMap.set(partRefKey(ref), { part, onSettle });
       },
@@ -569,13 +577,21 @@ export class AgentTurnAssembler<TOOLS extends ToolSet> {
     return event.stepId;
   }
 
-  /** 撤回 part：从 step 里移除，step 变空就一起删掉。 */
-  private retractPart(turnId: string, stepId: string, partId: string): void {
+  /** Retracts a part by id (and optional type) and drops empty transient steps. */
+  private retractPart(
+    turnId: string,
+    stepId: string,
+    partId: string,
+    expectedType?: string
+  ): void {
     const step = this.stepsMap.get(stepId);
     if (step) {
       const content = step.content as AgentPart<TOOLS>[];
       const index = content.findIndex(
-        (part) => "id" in part && part.id === partId
+        (part) =>
+          "id" in part &&
+          part.id === partId &&
+          (expectedType === undefined || part.type === expectedType)
       );
       if (index !== -1) {
         content.splice(index, 1);
@@ -594,14 +610,17 @@ export class AgentTurnAssembler<TOOLS extends ToolSet> {
   }
 
   /**
-   * 把没有内容的 step 从 turn 和索引里一起删掉。
-   *
-   * 压缩标记 step 只为承载它的 part 而存在；part 被撤回后留着空 step 会在
-   * turn 里留下一个不标记任何东西的边界。
+   * Drops an empty transient marker step (`extension` or `compaction`) from
+   * the turn and index; primary conversation steps (`assistant`, `user`, etc.)
+   * are kept intact so subsequent events in that step never drop.
    */
   private dropStepIfEmpty(turnId: string, stepId: string): void {
     const step = this.stepsMap.get(stepId);
-    if (!step || step.content.length > 0) {
+    if (
+      !step ||
+      step.content.length > 0 ||
+      (step.type !== "extension" && step.type !== "compaction")
+    ) {
       return;
     }
 
@@ -1273,7 +1292,7 @@ function compactionModule<TOOLS extends ToolSet>() {
         ctx.openPart(event, part, () => {
           // 摘要没有到达，没有标记可留。移除这个 part 就把 turn 恢复到尝试
           // 之前的样子；step 只剩它时一起删掉。
-          ctx.retractPart(event.turnId, event.stepId, part.id);
+          ctx.retractPart(event.turnId, event.stepId, part.id, "compaction");
         });
       },
 
@@ -1382,7 +1401,7 @@ function extensionPartModule<TOOLS extends ToolSet>() {
 
         ctx.openPart(event, part, () => {
           if (event.onInterrupt === "retract") {
-            ctx.retractPart(event.turnId, event.stepId, part.id);
+            ctx.retractPart(event.turnId, event.stepId, part.id, "extension");
             return;
           }
           part.state = "done";
@@ -1413,7 +1432,7 @@ function extensionPartModule<TOOLS extends ToolSet>() {
 
       "extension.part.retract": (ctx, event) => {
         ctx.closePart(event);
-        ctx.retractPart(event.turnId, event.stepId, event.id);
+        ctx.retractPart(event.turnId, event.stepId, event.id, "extension");
       },
     },
   } satisfies AssemblerModule<TOOLS>;

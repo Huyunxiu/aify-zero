@@ -29,7 +29,7 @@ import {
   isAgentTextPart,
   isAgentToolPart,
 } from "./types";
-import type { AgentPart, AgentStep, AgentTurn } from "./types";
+import type { AgentPart, AgentStep, AgentTurn, ExtensionBag } from "./types";
 
 /** The version of one event's payload. A reader skips a version it cannot read. */
 export const SESSION_EVENT_VERSION = 1;
@@ -134,6 +134,7 @@ export type TurnBeginPayload = {
   parentId: string | null;
   createdAt: number;
   metadata?: unknown;
+  extensions?: ExtensionBag;
 };
 
 /** The turn header facts that `turn.settle` records. */
@@ -148,6 +149,7 @@ export type TurnSettlePayload = {
   providerMetadata?: unknown;
   error?: unknown;
   abortReason?: string;
+  extensions?: ExtensionBag;
 };
 
 export type RunStartPayload = {
@@ -310,7 +312,7 @@ function isFailedToolPart(
   if (part.state === "output-denied" || part.state === "output-error") {
     return true;
   }
-  if (part.state !== "output-available" || !isAgentStaticToolPart(part)) {
+  if (part.state !== "output-available") {
     return false;
   }
   const output = part.output as
@@ -659,6 +661,12 @@ function objectOf(value: unknown): Record<string, unknown> {
     : {};
 }
 
+function extensionBagOf(value: unknown): ExtensionBag | undefined {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as ExtensionBag)
+    : undefined;
+}
+
 /** Build the header of a new turn from `turn.begin`, skipping an unreadable one. */
 function beginTurn(
   event: SessionEventRecord,
@@ -669,6 +677,7 @@ function beginTurn(
   if (type !== "user" && type !== "assistant" && type !== "compaction") {
     return undefined;
   }
+  const extensions = extensionBagOf(payload.extensions);
 
   return {
     id: turnId,
@@ -684,6 +693,7 @@ function beginTurn(
       createdAt:
         typeof payload.createdAt === "number" ? payload.createdAt : event.at,
       status: "streaming",
+      ...(extensions === undefined ? {} : { extensions }),
       content: [],
     } as AgentTurn,
     headerSettled: false,
@@ -792,6 +802,8 @@ function applyTurnSettle<TOOLS extends ToolSet>(
     return;
   }
 
+  const extensions = extensionBagOf(payload.extensions);
+
   turn.content = {
     ...turn.content,
     status,
@@ -814,6 +826,7 @@ function applyTurnSettle<TOOLS extends ToolSet>(
     ...(payload.providerMetadata === undefined
       ? {}
       : { providerMetadata: payload.providerMetadata }),
+    ...(extensions === undefined ? {} : { extensions }),
     ...(status === "error" ? { error: payload.error } : {}),
     ...(status === "aborted" && typeof payload.abortReason === "string"
       ? { abortReason: payload.abortReason }

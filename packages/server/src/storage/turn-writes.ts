@@ -53,6 +53,9 @@ export async function appendTurnBeginFacts(
         parentId: turn.parentId ?? null,
         createdAt: turn.createdAt.getTime(),
         metadata: turn.metadata ?? {},
+        ...(turn.content.extensions === undefined
+          ? {}
+          : { extensions: turn.content.extensions }),
       },
     },
   });
@@ -189,6 +192,9 @@ function turnSettlePayload(content: AgentTurn) {
     ...(content.status === "aborted" && content.abortReason !== undefined
       ? { abortReason: content.abortReason }
       : {}),
+    ...(content.extensions === undefined
+      ? {}
+      : { extensions: content.extensions }),
   };
 }
 

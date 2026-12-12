@@ -395,14 +395,19 @@ export class ExtensionManager {
             if (!decision) {
               return null;
             }
-            if (decision.approvalExtension === undefined) {
-              return decision;
+            const {
+              approvalExtension,
+              approvalExtensions: _ignoredForeignExtensions,
+              ...rest
+            } = decision;
+            if (approvalExtension === undefined) {
+              return Object.keys(rest).length === 0
+                ? null
+                : (rest as PreToolCallResult);
             }
-            const { approvalExtension, approvalExtensions, ...rest } = decision;
             return {
               ...rest,
               approvalExtensions: {
-                ...approvalExtensions,
                 [pluginId]: approvalExtension,
               },
             } as PreToolCallResult;

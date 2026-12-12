@@ -121,7 +121,43 @@ describe("extension UI registry, fallback, StepSource, signals, and approval out
 
     const html = renderToStaticMarkup(<AssistantMessage turn={turn} />);
     expect(html).toContain("Hello there.");
-    expect(html).not.toContain("steps");
+    expect(html).not.toContain("Worked for");
+    expect(html).not.toContain('aria-expanded="');
+
+    const visibleTurn: AgentAssistantTurn<AgentToolSet> = {
+      ...turn,
+      id: "a2",
+      content: [
+        turn.content[0]!,
+        {
+          id: "s-vis",
+          type: "extension",
+          pluginId: "acme.pr-review",
+          kind: "review-card",
+          createdAt: 2,
+          status: "done",
+          content: [
+            {
+              type: "extension",
+              id: "p-vis",
+              pluginId: "acme.pr-review",
+              kind: "review-card",
+              version: 1,
+              state: "done",
+              visibility: "visible",
+              data: {},
+              fallback: { title: "Review", text: "Clean" },
+              createdAt: 2,
+            },
+          ],
+        },
+      ],
+    };
+    const visibleHtml = renderToStaticMarkup(
+      <AssistantMessage turn={visibleTurn} />
+    );
+    expect(visibleHtml).toContain("Worked for");
+    expect(visibleHtml).toContain('aria-expanded="');
   });
 
   test("renders system ExtensionStepSource as a SystemNotice marker", () => {
@@ -284,5 +320,113 @@ describe("extension UI registry, fallback, StepSource, signals, and approval out
     );
     expect(zhHtml).toContain("已批准");
     expect(zhHtml).toContain("当前项目");
+  });
+
+  test("forwards allowRuleScope into approval.outcome on applyToolApprovalAnswer", async () => {
+    let controller!: ReadableStreamDefaultController<unknown>;
+    const stream = new ReadableStream({
+      start(ctrl) {
+        controller = ctrl;
+      },
+    });
+    const transport: SessionTransport = {
+      loadTranscript: () =>
+        Promise.resolve({
+          items: [],
+          subagentStatuses: {},
+          hasMore: false,
+        }),
+      loadTurnSteps: () => Promise.resolve({ steps: [], hasMore: false }),
+      openEvents: () => Promise.resolve(stream as ReadableStream<never>),
+    };
+
+    const client = createSessionClient({
+      id: "session-approval",
+      hydrate: false,
+      throttleMs: 0,
+      transport,
+    });
+    client.start();
+    await flush();
+
+    controller.enqueue({ type: "ready", epoch: "e1", seq: 0 });
+    controller.enqueue({ type: "run.start", streamId: "r1", seq: 1 });
+    controller.enqueue({
+      type: "run.event",
+      streamId: "r1",
+      seq: 2,
+      event: {
+        type: "turn.start",
+        turnId: "t-ap",
+        turnType: "assistant",
+        createdAt: 1,
+      },
+    });
+    controller.enqueue({
+      type: "run.event",
+      streamId: "r1",
+      seq: 3,
+      event: {
+        type: "step.start",
+        turnId: "t-ap",
+        stepId: "s-ap",
+        stepType: "assistant",
+        request: unrecordedRequestOf("m"),
+        createdAt: 2,
+      },
+    });
+    controller.enqueue({
+      type: "run.event",
+      streamId: "r1",
+      seq: 4,
+      event: {
+        type: "tool.input-start",
+        turnId: "t-ap",
+        stepId: "s-ap",
+        id: "tc-ap",
+        toolName: "guard__destroy",
+        dynamic: true,
+        pluginId: "mcp:guard",
+        createdAt: 3,
+      },
+    });
+    controller.enqueue({
+      type: "run.event",
+      streamId: "r1",
+      seq: 5,
+      event: {
+        type: "tool.approval-request",
+        turnId: "t-ap",
+        stepId: "s-ap",
+        id: "tc-ap",
+        approvalId: "ap-ui-1",
+        createdAt: 4,
+      },
+    });
+
+    await vi.waitFor(() => {
+      const [turn] = client.getTurns();
+      expect(turn?.content[0]?.content[0]).toMatchObject({
+        state: "approval-requested",
+      });
+    });
+
+    client.applyToolApprovalAnswer({
+      approvalId: "ap-ui-1",
+      approved: true,
+      allowRuleScope: "session",
+    });
+
+    const updatedPart = client.getTurns()[0]?.content[0]?.content[0];
+    expect(updatedPart).toMatchObject({
+      state: "approval-responded",
+      approval: {
+        approved: true,
+        outcome: { allowRuleScope: "session" },
+      },
+    });
+
+    client.destroy();
+    controller.close();
   });
 });

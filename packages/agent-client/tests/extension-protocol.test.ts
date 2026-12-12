@@ -583,4 +583,296 @@ describe("extension protocol (AIFY0-263)", () => {
       },
     });
   });
+
+  test("counts dynamic-tool output code: 'error' in TurnSummary.failedToolCount", () => {
+    const turn: AgentAssistantTurn<ToolSet> = {
+      id: "a-dyn-err",
+      type: "assistant",
+      createdAt: 1,
+      status: "done",
+      content: [
+        {
+          id: "s-dyn",
+          type: "assistant",
+          createdAt: 1,
+          status: "done",
+          request: unrecordedRequestOf("m"),
+          content: [
+            {
+              type: "dynamic-tool",
+              toolCallId: "tc-err",
+              toolName: "guard__destroy",
+              pluginId: "mcp:guard",
+              state: "output-available",
+              rawInput: "{}",
+              input: {},
+              output: { code: "error", output: "permission denied" },
+            },
+          ],
+        },
+      ],
+    };
+
+    const summary = summarizeTurn(turn);
+    expect(summary.toolCount).toBe(1);
+    expect(summary.failedToolCount).toBe(1);
+  });
+
+  test("supports in-place extension.part.upsert updates and single-shot state: 'done'", async () => {
+    const assembler = new AgentTurnAssembler<ToolSet>({ turns: [] });
+    await assembler.push({
+      type: "turn.start",
+      turnId: "t1",
+      turnType: "assistant",
+      createdAt: 1,
+    });
+    await assembler.push({
+      type: "step.start",
+      turnId: "t1",
+      stepId: "s1",
+      stepType: "assistant",
+      request: unrecordedRequestOf("m"),
+      createdAt: 2,
+    });
+    await assembler.push({
+      type: "extension.part.upsert",
+      turnId: "t1",
+      stepId: "s1",
+      id: "ext-upd",
+      pluginId: "acme.card",
+      kind: "progress",
+      version: 1,
+      visibility: "silent",
+      data: { pct: 10 },
+      createdAt: 3,
+    });
+    await assembler.push({
+      type: "extension.part.upsert",
+      turnId: "t1",
+      stepId: "s1",
+      id: "ext-upd",
+      pluginId: "acme.card",
+      kind: "progress",
+      version: 2,
+      visibility: "visible",
+      data: { pct: 100 },
+      fallback: { title: "Done", text: "100%" },
+      state: "done",
+      createdAt: 4,
+    });
+    await assembler.push({
+      type: "extension.part.upsert",
+      turnId: "t1",
+      stepId: "s1",
+      id: "ext-single",
+      pluginId: "acme.card",
+      kind: "badge",
+      version: 1,
+      visibility: "visible",
+      data: { ok: true },
+      state: "done",
+      createdAt: 5,
+    });
+
+    const parts = assembler.getStep("s1")?.content ?? [];
+    expect(parts).toHaveLength(2);
+    expect(parts[0]).toMatchObject({
+      version: 2,
+      visibility: "visible",
+      state: "done",
+      data: { pct: 100 },
+      fallback: { title: "Done", text: "100%" },
+      completedAt: 4,
+    });
+    expect(parts[1]).toMatchObject({
+      id: "ext-single",
+      state: "done",
+      completedAt: 5,
+    });
+  });
+
+  test("keeps an assistant step intact when an extension part is retracted before text arrives", async () => {
+    const assembler = new AgentTurnAssembler<ToolSet>({ turns: [] });
+    await assembler.push({
+      type: "turn.start",
+      turnId: "t1",
+      turnType: "assistant",
+      createdAt: 1,
+    });
+    await assembler.push({
+      type: "step.start",
+      turnId: "t1",
+      stepId: "s-asst",
+      stepType: "assistant",
+      request: unrecordedRequestOf("m"),
+      createdAt: 2,
+    });
+    await assembler.push({
+      type: "extension.part.upsert",
+      turnId: "t1",
+      stepId: "s-asst",
+      id: "status-1",
+      pluginId: "acme.status",
+      kind: "thinking",
+      version: 1,
+      visibility: "visible",
+      onInterrupt: "retract",
+      data: {},
+      createdAt: 3,
+    });
+    await assembler.push({
+      type: "extension.part.retract",
+      turnId: "t1",
+      stepId: "s-asst",
+      id: "status-1",
+      createdAt: 4,
+    });
+    await assembler.push({
+      type: "text.start",
+      turnId: "t1",
+      stepId: "s-asst",
+      id: "txt-1",
+      createdAt: 5,
+    });
+    await assembler.push({
+      type: "text.delta",
+      turnId: "t1",
+      stepId: "s-asst",
+      id: "txt-1",
+      text: "Answer survives retract",
+      createdAt: 6,
+    });
+    await assembler.push({
+      type: "text.end",
+      turnId: "t1",
+      stepId: "s-asst",
+      id: "txt-1",
+      createdAt: 7,
+    });
+
+    const step = assembler.getStep("s-asst");
+    expect(step).toBeDefined();
+    expect(step?.content).toHaveLength(1);
+    expect(step?.content[0]).toMatchObject({
+      type: "text",
+      text: "Answer survives retract",
+    });
+  });
+
+  test("keeps remaining extension parts and handles missing stepId or unknown retract safely", async () => {
+    const assembler = new AgentTurnAssembler<ToolSet>({ turns: [] });
+    await assembler.push({
+      type: "turn.start",
+      turnId: "t1",
+      turnType: "assistant",
+      createdAt: 1,
+    });
+    await assembler.push({
+      type: "step.start",
+      turnId: "t1",
+      stepId: "s-ext",
+      stepType: "extension",
+      pluginId: "acme.multi",
+      kind: "cards",
+      createdAt: 2,
+    });
+    await assembler.push({
+      type: "extension.part.upsert",
+      turnId: "t1",
+      stepId: "s-missing",
+      id: "orphan",
+      pluginId: "acme.multi",
+      kind: "card",
+      version: 1,
+      visibility: "visible",
+      data: {},
+      createdAt: 2,
+    });
+    await assembler.push({
+      type: "extension.part.upsert",
+      turnId: "t1",
+      stepId: "s-ext",
+      id: "p1",
+      pluginId: "acme.multi",
+      kind: "card",
+      version: 1,
+      visibility: "visible",
+      data: { n: 1 },
+      createdAt: 3,
+    });
+    await assembler.push({
+      type: "extension.part.upsert",
+      turnId: "t1",
+      stepId: "s-ext",
+      id: "p2",
+      pluginId: "acme.multi",
+      kind: "card",
+      version: 1,
+      visibility: "visible",
+      data: { n: 2 },
+      createdAt: 4,
+    });
+    await assembler.push({
+      type: "extension.part.retract",
+      turnId: "t1",
+      stepId: "s-ext",
+      id: "p1",
+      createdAt: 5,
+    });
+    await assembler.push({
+      type: "extension.part.retract",
+      turnId: "t1",
+      stepId: "s-ext",
+      id: "does-not-exist",
+      createdAt: 6,
+    });
+    assembler.settle("aborted");
+
+    const step = assembler.getStep("s-ext");
+    expect(step?.content).toHaveLength(1);
+    expect(step?.content[0]).toMatchObject({ id: "p2", state: "done" });
+  });
+
+  test("preserves AgentTurnBase.extensions across reduceSessionEvents", () => {
+    const events: SessionEventRecord[] = [
+      {
+        id: 1,
+        sessionId: "s-turn-ext",
+        seq: 1,
+        type: "turn.begin",
+        v: 1,
+        at: 1,
+        turnId: "t1",
+        payload: {
+          type: "assistant",
+          parentId: null,
+          createdAt: 1,
+          extensions: { "acme.trace": { traceId: "tr-1" } },
+        },
+      },
+      {
+        id: 2,
+        sessionId: "s-turn-ext",
+        seq: 2,
+        type: "turn.settle",
+        v: 1,
+        at: 5,
+        turnId: "t1",
+        payload: {
+          status: "done",
+          completedAt: 5,
+          extensions: {
+            "acme.trace": { traceId: "tr-1" },
+            "acme.billing": { tier: "pro" },
+          },
+        },
+      },
+    ];
+
+    const [rebuilt] = reduceSessionEvents(events);
+    expect(rebuilt?.content.extensions).toStrictEqual({
+      "acme.trace": { traceId: "tr-1" },
+      "acme.billing": { tier: "pro" },
+    });
+  });
 });

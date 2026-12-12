@@ -130,6 +130,9 @@ export function SubagentView({
               ...(answer?.reason === undefined
                 ? {}
                 : { reason: answer.reason }),
+              ...(answer?.allowRuleScope === undefined
+                ? {}
+                : { allowRuleScope: answer.allowRuleScope }),
             });
           }
         });

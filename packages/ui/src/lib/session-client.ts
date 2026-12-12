@@ -290,6 +290,7 @@ export type SessionClient = {
     approvalId: string;
     approved: boolean;
     reason?: string;
+    allowRuleScope?: AllowRuleScope;
   }) => void;
   killJob: (jobId: string) => Promise<{
     outcome: "requested" | "already-finished";
@@ -398,6 +399,9 @@ export function hydrateTranscriptTurn(
     ...(item.status === "aborted" && detail.abortReason !== undefined
       ? { abortReason: detail.abortReason }
       : {}),
+    ...(detail.extensions === undefined
+      ? {}
+      : { extensions: detail.extensions }),
     content: item.surfacedSteps.map((entry) => entry.step),
   } as AgentTurn<AgentToolSet>;
 }
@@ -1781,10 +1785,12 @@ export function createSessionClient({
     approvalId,
     approved,
     reason,
+    allowRuleScope,
   }: {
     approvalId: string;
     approved: boolean;
     reason?: string;
+    allowRuleScope?: AllowRuleScope;
   }): void => {
     const target = findToolApprovalTarget(currentTurns, approvalId);
     if (!target) {
@@ -1800,6 +1806,7 @@ export function createSessionClient({
       turnId: target.turnId,
       type: "tool.approval-response",
       ...(reason === undefined ? {} : { reason }),
+      ...(allowRuleScope === undefined ? {} : { allowRuleScope }),
     });
   };
 

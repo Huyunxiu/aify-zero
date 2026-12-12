@@ -2496,4 +2496,51 @@ describe("AgentRunner tracked extension tasks", () => {
 
     expect(ran).toBeFalsy();
   });
+
+  test("wires signals into createSessionAgent and broadcasts transient extension frames without persisting", async () => {
+    const store = new TaskStore([session("s1")]);
+    const calls = captureAssembly();
+    const runner = createAgentRunner({
+      store: asRunnerStore(store),
+      resolveHost: ({ sessionId }) => hostConfig(sessionId),
+    });
+
+    await runner.createSession({ sessionId: "s1" });
+    await runner.enqueue({
+      sessionId: "s1",
+      turn: userTurn("turn-1"),
+      model,
+    });
+    await vi.waitFor(() => expect(calls.length).toBeGreaterThan(0));
+
+    const stream = runner.subscribe("s1");
+    const reader = stream.getReader();
+    const received: SessionStreamEvent<AgentToolSet>[] = [];
+    const readDone = (async () => {
+      while (true) {
+        const next = await reader.read();
+        if (next.done) {
+          break;
+        }
+        received.push(next.value);
+        if (next.value.type === "extension") {
+          break;
+        }
+      }
+    })();
+
+    calls.at(-1)?.signals?.broadcast("acme.sync", "progress", {
+      done: 1,
+      total: 2,
+    });
+    await readDone;
+    await reader.cancel();
+
+    expect(received.find((event) => event.type === "extension")).toMatchObject({
+      type: "extension",
+      pluginId: "acme.sync",
+      kind: "progress",
+      payload: { done: 1, total: 2 },
+    });
+  });
 });

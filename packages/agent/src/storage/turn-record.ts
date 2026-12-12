@@ -46,6 +46,9 @@ export function turnDetailOf(turn: AgentTurn): TurnDetail {
   if (turn.status === "aborted") {
     detail.abortReason = turn.abortReason;
   }
+  if (turn.extensions !== undefined) {
+    detail.extensions = turn.extensions;
+  }
 
   return detail;
 }

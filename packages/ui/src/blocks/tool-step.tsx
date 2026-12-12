@@ -1,7 +1,6 @@
 import {
   isAgentExtensionPart,
   isAgentReasoningPart,
-  isAgentStaticToolPart,
   isAgentTextPart,
   isAgentToolPart,
 } from "@workspace/agent-client";
@@ -106,12 +105,10 @@ export const getPartStatus = (
       return "aborted";
     }
     // A tool that ran and reported `code: "error"` is still in
-    // `output-available` — glob and read-file do this for a bad path. The row
-    // has to read the code, or a failure renders as a success.
+    // `output-available` — static and dynamic/MCP tools both use this shape.
     if (
       part.state === "output-available" &&
-      isAgentStaticToolPart(part) &&
-      part.output.code === "error"
+      (part.output as { code?: unknown } | undefined)?.code === "error"
     ) {
       return "failed";
     }
