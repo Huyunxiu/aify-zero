@@ -1,6 +1,10 @@
 import { renderToReactElement } from "@tiptap/static-renderer";
-import type { AgentUserPart, AgentUserTurn } from "@workspace/agent-client";
-import { isAgentFilePart } from "@workspace/agent-client";
+import type {
+  AgentExtensionPart,
+  AgentUserPart,
+  AgentUserTurn,
+} from "@workspace/agent-client";
+import { isAgentExtensionPart, isAgentFilePart } from "@workspace/agent-client";
 import { nanoid } from "nanoid";
 
 import {
@@ -23,7 +27,8 @@ import { Message, MessageActions, MessageContent } from "./message";
 import { UserAvatar } from "./message-avatar";
 import { PROMPT_TEXT_EXTENSIONS } from "./prompt-mention";
 import { textToJSONContent } from "./prompt-tag";
-import { SystemNotice, systemNoticeLabelKey } from "./system-notice";
+import { ExtensionStepView } from "./steps/extension";
+import { SystemNotice, systemNoticeOf } from "./system-notice";
 
 /**
  * 用户消息的附件。
@@ -99,19 +104,36 @@ export const UserMessage = ({ turn }: UserMessageProps) => {
   // part list the rendering below was written against.
   const parts: AgentUserPart[] = turn.content.flatMap((step) => step.content);
   const text = getUserMessageText(parts);
-  const noticeKey = turn.content
-    .map((step) => systemNoticeLabelKey(step.source))
-    .find((key) => key !== undefined);
+  const extensionParts = parts.filter(
+    (part): part is AgentExtensionPart =>
+      isAgentExtensionPart(part) && part.visibility === "visible"
+  );
+  const notice = turn.content
+    .map((step) => systemNoticeOf(step.source))
+    .find((entry) => entry !== undefined);
 
-  // 完成通知和定时器到点都不是用户说的话：不画用户气泡，也不给复制与重新生成
-  // 的动作。
-  if (noticeKey !== undefined) {
-    return <SystemNotice labelKey={noticeKey} parts={parts} />;
+  // System notices render as compact timeline markers instead of user bubbles.
+  if (notice !== undefined) {
+    return (
+      <SystemNotice
+        {...(notice.labelKey === undefined
+          ? { label: notice.label }
+          : { labelKey: notice.labelKey })}
+        parts={parts}
+      />
+    );
   }
 
   return (
     <Message avatar={<UserAvatar />} from="user" className="group">
       <UserMessageAttachments parts={parts} />
+      {extensionParts.length > 0 && (
+        <div className="flex flex-col gap-1.5">
+          {extensionParts.map((part) => (
+            <ExtensionStepView key={part.id} part={part} status="complete" />
+          ))}
+        </div>
+      )}
       <MessageContent>
         <UserMessageText parts={parts} />
       </MessageContent>

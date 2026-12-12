@@ -9,6 +9,7 @@ import type {
 import {
   getToolName,
   isAgentCustomContentPart,
+  isAgentExtensionPart,
   isAgentFilePart,
   isAgentReasoningPart,
   isAgentRetryPart,
@@ -42,6 +43,10 @@ function userPartsToModelContent(parts: AgentUserPart[]): UserContentParts {
   const content: UserContentParts = [];
 
   for (const part of parts) {
+    // Extension parts are strictly UI/bookkeeping metadata and never enter model history.
+    if (isAgentExtensionPart(part)) {
+      continue;
+    }
     if (isAgentTextPart(part)) {
       content.push({
         type: "text",
@@ -174,9 +179,7 @@ export async function convertToModelMessages<TOOLS extends ToolSet>(
             const content: AssistantContent = [];
 
             for (const part of block) {
-              // 重试记录是给读者看的一行，不是模型说的话：它既不进内容，也
-              // 不该落到下面的兜底告警里。
-              if (isAgentRetryPart(part)) {
+              if (isAgentRetryPart(part) || isAgentExtensionPart(part)) {
                 continue;
               }
 

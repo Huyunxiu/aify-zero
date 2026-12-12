@@ -24,6 +24,7 @@ import type { ToolSet } from "ai";
 import type { AllowRuleScope } from "./allow-rule";
 import type { ApprovalPolicy } from "./approval-policy";
 import {
+  isAgentExtensionPart,
   isAgentStaticToolPart,
   isAgentTextPart,
   isAgentToolPart,
@@ -353,6 +354,13 @@ function stepContributionOf(
     if (step.type === "assistant" && isAgentTextPart(part)) {
       if (part.text.trim().length > 0) {
         textPartCount += 1;
+      }
+      continue;
+    }
+
+    if (isAgentExtensionPart(part)) {
+      if (part.visibility === "visible") {
+        chainPartCount += 1;
       }
       continue;
     }

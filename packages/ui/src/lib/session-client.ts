@@ -20,6 +20,7 @@ import type {
   InboxItem,
   JobOutputStreamEvent,
   JSONObject,
+  JSONValue,
   NumberedStep,
   SessionBackgroundActivities,
   SessionCursor,
@@ -310,6 +311,12 @@ export type SessionClient = {
     options: AddToolApprovalResponseOptions
   ) => Promise<void>;
   stop: (options?: StopOptions) => Promise<void>;
+  /** Subscribe to transient `extension` signals on this session stream. */
+  onExtensionSignal: (
+    pluginId: string,
+    kind: string,
+    handler: (payload: JSONValue) => void
+  ) => () => void;
   start: () => void;
   destroy: () => void;
 };
@@ -490,6 +497,7 @@ export function createSessionClient({
   emit,
 }: CreateSessionClientOptions): SessionClient {
   const listeners = new Set<() => void>();
+  const signalListeners = new Map<string, Set<(payload: JSONValue) => void>>();
 
   let currentTurns: AgentTurn<AgentToolSet>[] = [];
   let prependedTurns: AgentTurn<AgentToolSet>[] = [];
@@ -542,6 +550,24 @@ export function createSessionClient({
 
     return () => {
       listeners.delete(onStoreChange);
+    };
+  };
+
+  const onExtensionSignal = (
+    pluginId: string,
+    kind: string,
+    handler: (payload: JSONValue) => void
+  ): (() => void) => {
+    const key = `${pluginId}\u0000${kind}`;
+    const bucket = signalListeners.get(key) ?? new Set();
+    bucket.add(handler);
+    signalListeners.set(key, bucket);
+
+    return () => {
+      bucket.delete(handler);
+      if (bucket.size === 0) {
+        signalListeners.delete(key);
+      }
     };
   };
 
@@ -1182,6 +1208,17 @@ export function createSessionClient({
 
     if (event.type === "activity") {
       applyActivity(event.activity);
+      return;
+    }
+
+    if (event.type === "extension") {
+      const key = `${event.pluginId}\u0000${event.kind}`;
+      const bucket = signalListeners.get(key);
+      if (bucket) {
+        for (const listener of bucket) {
+          listener(event.payload);
+        }
+      }
       return;
     }
 
@@ -1860,6 +1897,7 @@ export function createSessionClient({
     clearPending,
     addToolApprovalResponse,
     stop,
+    onExtensionSignal,
     destroy,
     start,
   };

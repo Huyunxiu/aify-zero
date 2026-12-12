@@ -596,3 +596,41 @@ export type AgentToolSet = {
   "search-transcripts": Tool<SearchTranscriptsInput, SearchTranscriptsOutput>;
   "read-transcript": Tool<ReadTranscriptInput, ReadTranscriptOutput>;
 };
+
+/** Built-in tools represented as statically typed `tool-<name>` protocol parts. */
+export const BUILTIN_STATIC_TOOL_NAMES: ReadonlySet<string> = new Set<
+  keyof AgentToolSet
+>([
+  "create-bot",
+  "delete-file",
+  "edit-file",
+  "get-bot",
+  "glob",
+  "grep",
+  "read-file",
+  "write-file",
+  "web-fetch",
+  "load-skill",
+  "job-output",
+  "job-list",
+  "job-kill",
+  "list-bots",
+  "questionnaire",
+  "bash",
+  "powershell",
+  "task",
+  "create-subagent",
+  "list-agents",
+  "send-message",
+  "stop-agent",
+  "update-bot",
+  "search-tools",
+  "call-tool",
+  "memory-list",
+  "memory-read",
+  "memory-write",
+  "memory-edit",
+  "memory-delete",
+  "search-transcripts",
+  "read-transcript",
+]);

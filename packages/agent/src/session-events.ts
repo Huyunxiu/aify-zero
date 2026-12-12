@@ -2,6 +2,7 @@ import type {
   AgentStreamEvent,
   AgentUserTurn,
   BackgroundActivityEvent,
+  JSONValue,
   SessionCursor,
   SessionStreamEvent,
 } from "@workspace/agent-client";
@@ -171,6 +172,22 @@ class SessionEventChannel<TOOLS extends ToolSet> {
 
     const seq = this.#next();
     this.#broadcast({ type: "activity", seq, activity });
+  }
+
+  /**
+   * Push one transient extension signal to online subscribers without persisting it.
+   */
+  broadcastExtensionSignal(
+    pluginId: string,
+    kind: string,
+    payload: JSONValue
+  ): void {
+    if (this.#subscribers.size === 0) {
+      return;
+    }
+
+    const seq = this.#next();
+    this.#broadcast({ type: "extension", seq, pluginId, kind, payload });
   }
 
   /**
@@ -557,6 +574,22 @@ export class SessionEventRegistry<TOOLS extends ToolSet = ToolSet> {
     activity: BackgroundActivityEvent
   ): void {
     this.#channels.get(sessionId)?.broadcastActivity(activity);
+  }
+
+  /**
+   * Broadcast one transient extension signal when subscribers exist.
+   *
+   * Skips creating a channel when no client watches this session.
+   */
+  broadcastExtensionSignal(
+    sessionId: string,
+    pluginId: string,
+    kind: string,
+    payload: JSONValue
+  ): void {
+    this.#channels
+      .get(sessionId)
+      ?.broadcastExtensionSignal(pluginId, kind, payload);
   }
 
   /** Release the agent and drop the run if it is still the current one. */

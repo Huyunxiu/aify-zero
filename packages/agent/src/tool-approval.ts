@@ -1,6 +1,10 @@
 import { logger } from "@workspace/shared/logger";
 
-import type { ToolCallHookEvent, ToolStartDecision } from "./hooks-manager";
+import type {
+  PreToolCallResult,
+  ToolCallHookEvent,
+  ToolStartDecision,
+} from "./hooks-manager";
 import { resolveToolStartDecision } from "./hooks-manager";
 
 /** 审批函数可以弃权：null 和 undefined 都表示没有意见。 */
@@ -49,7 +53,7 @@ export async function evaluateToolApproval(
  * leaves the hooks' answer in place.
  */
 export function resolveCallDecision(
-  hookDecisions: readonly ToolStartDecision[],
+  hookDecisions: readonly PreToolCallResult[],
   decision?: ToolStartDecision
 ): ToolStartDecision | undefined {
   const hooks = resolveToolStartDecision(hookDecisions);

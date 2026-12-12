@@ -1,6 +1,6 @@
 import { readApprovalRequestDescriptor } from "./allow-rule";
 import type { SubagentPendingApproval } from "./background-activity";
-import { getToolName, isAgentToolPart } from "./types";
+import { getToolName, isAgentToolPart, mergeExtensionBags } from "./types";
 import type {
   AgentToolPart,
   AgentTurn,
@@ -250,26 +250,41 @@ export function addToolApprovalResponse(
     }
 
     const part = step.content.find(
-      (e) =>
+      (e): e is AgentToolPart =>
         isAgentToolPart(e) &&
         e.state === "approval-requested" &&
         e.approval.id === approval.approvalId
-    ) as AgentToolPart | undefined;
-    if (!part) {
+    );
+    const existingApproval = part?.approval;
+    if (!part || !existingApproval) {
       continue;
     }
 
+    const mergedExtensions = mergeExtensionBags(
+      existingApproval.extensions,
+      approval.extensions
+    );
+    const outcome =
+      approval.outcome !== undefined || approval.allowRuleScope !== undefined
+        ? {
+            ...existingApproval.outcome,
+            ...approval.outcome,
+            ...(approval.allowRuleScope === undefined
+              ? {}
+              : { allowRuleScope: approval.allowRuleScope }),
+          }
+        : existingApproval.outcome;
+
     part.state = "approval-responded";
     part.approval = {
-      ...(part.approval ?? {
-        id: approval.approvalId,
-        createdAt: approval.createdAt,
-      }),
+      ...existingApproval,
       id: approval.approvalId,
       approved: approval.approved,
       approvedAt: approval.createdAt,
       ...(approval.reason ? { reason: approval.reason } : {}),
       ...(approval.data ? { data: approval.data } : {}),
+      ...(outcome ? { outcome } : {}),
+      ...(mergedExtensions ? { extensions: mergedExtensions } : {}),
     };
     if (approval.providerExecuted) {
       part.providerExecuted = approval.providerExecuted;

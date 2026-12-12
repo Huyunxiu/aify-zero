@@ -1,4 +1,5 @@
 import {
+  isAgentExtensionPart,
   isAgentReasoningPart,
   isAgentStaticToolPart,
   isAgentTextPart,
@@ -8,6 +9,7 @@ import type {
   AgentToolSet,
   AgentAssistantStep,
   AgentCompactionStep,
+  AgentExtensionStep,
   AgentPart,
   AgentToolPart,
   AgentTurnStatus,
@@ -19,7 +21,10 @@ import type { StepPart } from "./steps/types";
 /** A part as it is rendered, next to the step that owns it. */
 export type StepRow = {
   part: StepPart;
-  step: AgentAssistantStep<AgentToolSet> | AgentCompactionStep;
+  step:
+    | AgentAssistantStep<AgentToolSet>
+    | AgentCompactionStep
+    | AgentExtensionStep;
 };
 
 /**
@@ -113,7 +118,11 @@ export const getPartStatus = (
     return TOOL_STATE_STATUS[part.state];
   }
 
-  if (part.type === "text" || part.type === "reasoning") {
+  if (
+    part.type === "text" ||
+    part.type === "reasoning" ||
+    isAgentExtensionPart(part)
+  ) {
     return part.state === "streaming" ? "running" : "complete";
   }
 

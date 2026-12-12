@@ -716,6 +716,19 @@ export const everyStepParts = (): StepPart[] => [
     input: { issue: "AIFY0-259" },
     output: { title: "A story for the step chain" },
   } satisfies AgentAssistantPart<AgentToolSet>,
+  {
+    type: "extension",
+    id: "ext-fixture-1",
+    pluginId: "acme.pr-review",
+    kind: "review-card",
+    version: 1,
+    state: "done",
+    visibility: "visible",
+    data: { findings: 1 },
+    fallback: { title: "PR Review", text: "1 finding in auth.ts" },
+    createdAt: at(8),
+    completedAt: at(9),
+  } satisfies AgentAssistantPart<AgentToolSet>,
 ];
 
 /** A step that holds parts, already finished. */
