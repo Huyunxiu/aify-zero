@@ -3,6 +3,7 @@ import {
   isAgentReasoningPart,
   isAgentTextPart,
   isAgentToolPart,
+  isFailedToolPart,
 } from "@workspace/agent-client";
 import type {
   AgentToolSet,
@@ -104,12 +105,8 @@ export const getPartStatus = (
     ) {
       return "aborted";
     }
-    // A tool that ran and reported `code: "error"` is still in
-    // `output-available` — static and dynamic/MCP tools both use this shape.
-    if (
-      part.state === "output-available" &&
-      (part.output as { code?: unknown } | undefined)?.code === "error"
-    ) {
+    // Delegate tool output-error classification to `@workspace/agent-client`.
+    if (part.state === "output-available" && isFailedToolPart(part)) {
       return "failed";
     }
     return TOOL_STATE_STATUS[part.state];

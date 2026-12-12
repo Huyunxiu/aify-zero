@@ -833,6 +833,85 @@ describe("extension protocol (AIFY0-263)", () => {
     expect(step?.content[0]).toMatchObject({ id: "p2", state: "done" });
   });
 
+  test("does not close an open non-extension part on colliding extension.part.retract", async () => {
+    const assembler = new AgentTurnAssembler<ToolSet>({ turns: [] });
+    await assembler.push({
+      type: "turn.start",
+      turnId: "t1",
+      turnType: "assistant",
+      createdAt: 1,
+    });
+    await assembler.push({
+      type: "step.start",
+      turnId: "t1",
+      stepId: "s-asst",
+      stepType: "assistant",
+      request: unrecordedRequestOf("m"),
+      createdAt: 1,
+    });
+    await assembler.push({
+      type: "text.start",
+      turnId: "t1",
+      stepId: "s-asst",
+      id: "shared-id",
+      createdAt: 2,
+    });
+    await assembler.push({
+      type: "text.delta",
+      turnId: "t1",
+      stepId: "s-asst",
+      id: "shared-id",
+      text: "hello",
+      createdAt: 3,
+    });
+    await assembler.push({
+      type: "extension.part.retract",
+      turnId: "t1",
+      stepId: "s-asst",
+      id: "shared-id",
+      createdAt: 4,
+    });
+    assembler.settle("aborted");
+
+    const step = assembler.getStep("s-asst");
+    expect(step?.content).toHaveLength(1);
+    expect(step?.content[0]).toMatchObject({
+      type: "text",
+      text: "hello",
+      state: "done",
+    });
+  });
+
+  test("keeps a freshly opened empty extension step when retract does not match", async () => {
+    const assembler = new AgentTurnAssembler<ToolSet>({ turns: [] });
+    await assembler.push({
+      type: "turn.start",
+      turnId: "t1",
+      turnType: "assistant",
+      createdAt: 1,
+    });
+    await assembler.push({
+      type: "step.start",
+      turnId: "t1",
+      stepId: "s-ext",
+      stepType: "extension",
+      pluginId: "acme.card",
+      kind: "card",
+      createdAt: 2,
+    });
+    await assembler.push({
+      type: "extension.part.retract",
+      turnId: "t1",
+      stepId: "s-ext",
+      id: "missing-part",
+      createdAt: 3,
+    });
+
+    const step = assembler.getStep("s-ext");
+    expect(step).toBeDefined();
+    expect(step?.content).toHaveLength(0);
+  });
+
   test("preserves AgentTurnBase.extensions across reduceSessionEvents", () => {
     const events: SessionEventRecord[] = [
       {

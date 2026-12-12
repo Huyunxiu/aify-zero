@@ -129,16 +129,15 @@ export interface AssemblerContext<TOOLS extends ToolSet> {
   /** 追加一个不会流式更新的 part，例如 `custom`；step 不存在时丢弃。 */
   appendPart(stepId: string, part: AgentPart<TOOLS>): void;
   /**
-   * 撤回一个 part：移除它；step 因此变空就连 turn 和索引一起删掉。
-   *
-   * 压缩失败的收尾就是这种操作。分开暴露「移除 part」和「删空 step」，
-   * 会让调用方有机会漏掉后半步，在 turn 里留下一个不标记任何东西的边界。
+   * Retracts one part by id (and optional type). If a matching part is removed
+   * and leaves a transient `extension` or `compaction` step empty, drops that
+   * step and drops its turn if the turn also becomes empty.
    */
   retractPart(
     turnId: string,
     stepId: string,
     partId: string,
-    expectedType?: string
+    expectedType?: "extension" | "compaction"
   ): void;
 
   /**
@@ -582,22 +581,23 @@ export class AgentTurnAssembler<TOOLS extends ToolSet> {
     turnId: string,
     stepId: string,
     partId: string,
-    expectedType?: string
+    expectedType?: "extension" | "compaction"
   ): void {
     const step = this.stepsMap.get(stepId);
-    if (step) {
-      const content = step.content as AgentPart<TOOLS>[];
-      const index = content.findIndex(
-        (part) =>
-          "id" in part &&
-          part.id === partId &&
-          (expectedType === undefined || part.type === expectedType)
-      );
-      if (index !== -1) {
-        content.splice(index, 1);
-      }
+    if (!step) {
+      return;
     }
-
+    const content = step.content as AgentPart<TOOLS>[];
+    const index = content.findIndex(
+      (part) =>
+        "id" in part &&
+        part.id === partId &&
+        (expectedType === undefined || part.type === expectedType)
+    );
+    if (index === -1) {
+      return;
+    }
+    content.splice(index, 1);
     this.dropStepIfEmpty(turnId, stepId);
   }
 
@@ -1431,7 +1431,10 @@ function extensionPartModule<TOOLS extends ToolSet>() {
       },
 
       "extension.part.retract": (ctx, event) => {
-        ctx.closePart(event);
+        const open = ctx.findOpenPart(event);
+        if (open && isAgentExtensionPart(open)) {
+          ctx.closePart(event);
+        }
         ctx.retractPart(event.turnId, event.stepId, event.id, "extension");
       },
     },

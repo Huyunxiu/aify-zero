@@ -287,6 +287,33 @@ describe("extension protocol across oRPC query endpoints", () => {
               },
             ],
           },
+          {
+            id: "a-wire-step",
+            type: "assistant",
+            createdAt: 185,
+            completedAt: 195,
+            status: "done",
+            request: unrecordedRequestOf("m"),
+            content: [
+              {
+                type: "dynamic-tool",
+                toolCallId: "tc-wire",
+                toolName: "guard__destroy",
+                pluginId: "mcp:guard",
+                state: "approval-responded",
+                rawInput: '{"id":"r1"}',
+                input: { id: "r1" },
+                approval: {
+                  id: "ap-wire",
+                  approved: true,
+                  createdAt: 186,
+                  approvedAt: 190,
+                  outcome: { allowRuleScope: "session", decidedBy: "operator" },
+                  extensions: { "acme.policy": { risk: "low" } },
+                },
+              },
+            ],
+          },
         ],
       };
 
@@ -318,6 +345,20 @@ describe("extension protocol across oRPC query endpoints", () => {
         type: "extension",
         pluginId: "acme.wire",
         kind: "card",
+      });
+      expect(stepPage.steps[1]?.step).toMatchObject({
+        type: "assistant",
+        content: [
+          {
+            type: "dynamic-tool",
+            pluginId: "mcp:guard",
+            approval: {
+              id: "ap-wire",
+              outcome: { allowRuleScope: "session", decidedBy: "operator" },
+              extensions: { "acme.policy": { risk: "low" } },
+            },
+          },
+        ],
       });
     } finally {
       await server.close();

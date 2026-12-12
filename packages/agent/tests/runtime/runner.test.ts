@@ -2511,7 +2511,16 @@ describe("AgentRunner tracked extension tasks", () => {
       turn: userTurn("turn-1"),
       model,
     });
-    await vi.waitFor(() => expect(calls.length).toBeGreaterThan(0));
+    await vi.waitFor(() => expect(store.cleared).toHaveLength(1));
+
+    const signals = calls.at(-1)?.signals;
+    expect(signals).toBeDefined();
+    if (!signals) {
+      throw new Error("expected signals to be wired into createSessionAgent");
+    }
+
+    const appendEventSpy = vi.spyOn(store, "appendSessionEvent");
+    const turnWritesBefore = store.turnWrites.length;
 
     const stream = runner.subscribe("s1");
     const reader = stream.getReader();
@@ -2529,7 +2538,7 @@ describe("AgentRunner tracked extension tasks", () => {
       }
     })();
 
-    calls.at(-1)?.signals?.broadcast("acme.sync", "progress", {
+    signals.broadcast("acme.sync", "progress", {
       done: 1,
       total: 2,
     });
@@ -2542,5 +2551,9 @@ describe("AgentRunner tracked extension tasks", () => {
       kind: "progress",
       payload: { done: 1, total: 2 },
     });
+    expect({
+      sessionEvents: appendEventSpy.mock.calls.length,
+      turnWritesDelta: store.turnWrites.length - turnWritesBefore,
+    }).toStrictEqual({ sessionEvents: 0, turnWritesDelta: 0 });
   });
 });

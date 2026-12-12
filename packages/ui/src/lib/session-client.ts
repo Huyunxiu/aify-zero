@@ -72,6 +72,14 @@ export type SubmitOptions = {
   readonly payload: SubmitPayload;
 };
 
+/** Input payload passed to `applyToolApprovalAnswer` from another surface. */
+export type ApplyToolApprovalAnswerInput = {
+  readonly approvalId: string;
+  readonly approved: boolean;
+  readonly reason?: string;
+  readonly allowRuleScope?: AllowRuleScope;
+};
+
 export type AddToolApprovalResponseOptions = {
   /**
    * The id of the `approval` on the part being answered — the approval's own
@@ -286,12 +294,7 @@ export type SessionClient = {
    * the parent session's approval bar or from the Subagent View's own controls,
    * this keeps the loaded turns in step without waiting for a new Run stream.
    */
-  applyToolApprovalAnswer: (input: {
-    approvalId: string;
-    approved: boolean;
-    reason?: string;
-    allowRuleScope?: AllowRuleScope;
-  }) => void;
+  applyToolApprovalAnswer: (input: ApplyToolApprovalAnswerInput) => void;
   killJob: (jobId: string) => Promise<{
     outcome: "requested" | "already-finished";
   }>;
@@ -1786,12 +1789,7 @@ export function createSessionClient({
     approved,
     reason,
     allowRuleScope,
-  }: {
-    approvalId: string;
-    approved: boolean;
-    reason?: string;
-    allowRuleScope?: AllowRuleScope;
-  }): void => {
+  }: ApplyToolApprovalAnswerInput): void => {
     const target = findToolApprovalTarget(currentTurns, approvalId);
     if (!target) {
       return;

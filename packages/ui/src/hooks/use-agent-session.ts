@@ -15,6 +15,7 @@ import * as React from "react";
 import { createSessionClient } from "../lib/session-client";
 import type {
   AddToolApprovalResponseOptions,
+  ApplyToolApprovalAnswerInput,
   SessionClient,
   SessionClientStatus,
   SessionTransport,
@@ -28,6 +29,7 @@ import type {
 
 export type {
   AddToolApprovalResponseOptions,
+  ApplyToolApprovalAnswerInput,
   SessionClientStatus,
   SessionTransport,
   StopOptions,
@@ -73,11 +75,7 @@ export type UseAgentSessionResponse = {
   /** Reads the first page of the record again, keeping the stream open. */
   reloadTranscript: () => Promise<void>;
   /** Writes an answer this view sent from another surface into the turns. */
-  applyToolApprovalAnswer: (input: {
-    approvalId: string;
-    approved: boolean;
-    reason?: string;
-  }) => void;
+  applyToolApprovalAnswer: (input: ApplyToolApprovalAnswerInput) => void;
   killJob: (jobId: string) => Promise<{
     outcome: "requested" | "already-finished";
   }>;

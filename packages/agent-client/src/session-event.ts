@@ -306,8 +306,9 @@ const FILE_EDITING_TOOL_TYPES = new Set([
   "tool-delete-file",
 ]);
 
-function isFailedToolPart(
-  part: Extract<AgentPart<ToolSet>, { toolCallId: string }>
+/** Reports whether a tool call part represents a failed invocation. */
+export function isFailedToolPart<TOOLS extends ToolSet = ToolSet>(
+  part: Extract<AgentPart<TOOLS>, { toolCallId: string }>
 ): boolean {
   if (part.state === "output-denied" || part.state === "output-error") {
     return true;
