@@ -1,6 +1,7 @@
 import { parsePartialJson } from "ai";
 import type { ToolSet } from "ai";
 
+import { mergeToolApprovalResponse } from "./tool-approval";
 import {
   isAgentCompactionPart,
   isAgentDynamicToolPart,
@@ -10,7 +11,6 @@ import {
   isAgentStaticToolPart,
   isAgentTextPart,
   isAgentToolPart,
-  mergeExtensionBags,
 } from "./types";
 import type {
   AgentAssistantStep,
@@ -1103,35 +1103,8 @@ function toolModule<TOOLS extends ToolSet>() {
           return;
         }
 
-        const mergedExtensions = mergeExtensionBags(
-          part.approval?.extensions,
-          event.extensions
-        );
-        const outcome =
-          event.outcome !== undefined || event.allowRuleScope !== undefined
-            ? {
-                ...part.approval?.outcome,
-                ...event.outcome,
-                ...(event.allowRuleScope === undefined
-                  ? {}
-                  : { allowRuleScope: event.allowRuleScope }),
-              }
-            : part.approval?.outcome;
-
         part.state = "approval-responded";
-        part.approval = {
-          ...(part.approval ?? {
-            id: event.approvalId,
-            createdAt: event.createdAt,
-          }),
-          id: event.approvalId,
-          approved: event.approved,
-          approvedAt: event.createdAt,
-          ...(event.reason ? { reason: event.reason } : {}),
-          ...(event.data ? { data: event.data } : {}),
-          ...(outcome ? { outcome } : {}),
-          ...(mergedExtensions ? { extensions: mergedExtensions } : {}),
-        };
+        part.approval = mergeToolApprovalResponse(part.approval, event);
         if (event.providerExecuted) {
           part.providerExecuted = event.providerExecuted;
         }

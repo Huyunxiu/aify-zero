@@ -1,6 +1,8 @@
 import type { AgentTurn, SessionStreamEvent } from "@workspace/agent-client";
 import {
+  getToolName,
   isAgentDynamicToolPart,
+  isAgentStaticToolPart,
   unrecordedRequestOf,
 } from "@workspace/agent-client";
 import type * as AiModule from "ai";
@@ -391,5 +393,86 @@ describe("extension runtime isolation and controlled API (AIFY0-263)", () => {
       state: "done",
       data: { status: "ready" },
     });
+  });
+
+  test("keeps explicit static builtins as AgentStaticToolPart even outside AgentToolSet", async () => {
+    const store = new FakeStore();
+    const { agent, session } = makeAgent(store);
+
+    class StaticBuiltinLike extends Extension {
+      constructor() {
+        super({ id: "builtin.like" });
+      }
+      init(api: ExtensionAPI) {
+        api.tool(
+          "custom-static",
+          tool({
+            description: "Static like builtin",
+            inputSchema: z.object({}),
+            execute: () => Promise.resolve({ code: "ok", output: "ok" }),
+          }),
+          { dynamic: false }
+        );
+      }
+    }
+
+    const toolCall = {
+      type: "tool-call" as const,
+      toolCallId: "tc-static",
+      toolName: "custom-static",
+      input: {},
+    };
+    const customStep = {
+      stream: new ReadableStream({
+        start(controller) {
+          controller.enqueue({
+            type: "tool-input-start",
+            id: "tc-static",
+            toolName: "custom-static",
+          });
+          controller.enqueue({
+            type: "tool-input-delta",
+            id: "tc-static",
+            delta: "{}",
+          });
+          controller.enqueue({ type: "tool-input-end", id: "tc-static" });
+          controller.enqueue(toolCall);
+          controller.close();
+        },
+      }),
+      finalStep: Promise.resolve({
+        finishReason: "tool-calls",
+        rawFinishReason: "tool-calls",
+        usage: usage(),
+        toolCalls: [toolCall],
+        providerMetadata: undefined,
+        performance: { toolExecutionMs: {} },
+      }),
+      responseMessages: Promise.resolve([
+        {
+          role: "assistant",
+          content: [toolCall],
+        },
+      ]),
+    };
+
+    await agent.registerExtension(new StaticBuiltinLike());
+    script(
+      customStep as ReturnType<typeof stepResult>,
+      stepResult({ text: "Done." })
+    );
+
+    await runTurn(agent, "run static");
+    const assistantTurn = session.turns.find(
+      (turn) => turn.type === "assistant"
+    );
+    const toolPart = assistantTurn?.content
+      .flatMap((step) => (step.type === "assistant" ? step.content : []))
+      .find(
+        (part) =>
+          isAgentStaticToolPart(part) && getToolName(part) === "custom-static"
+      );
+    expect(toolPart).toBeDefined();
+    expect(isAgentDynamicToolPart(toolPart!)).toBeFalsy();
   });
 });

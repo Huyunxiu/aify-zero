@@ -2,6 +2,8 @@ import { readApprovalRequestDescriptor } from "./allow-rule";
 import type { SubagentPendingApproval } from "./background-activity";
 import { getToolName, isAgentToolPart, mergeExtensionBags } from "./types";
 import type {
+  AgentToolApprovalPending,
+  AgentToolApprovalResolved,
   AgentToolPart,
   AgentTurn,
   TextStreamToolApprovalResponseEvent,
@@ -229,6 +231,50 @@ export function heldApprovalTurn(turns: AgentTurn[]): AgentTurn | null {
   return answeredPendingCalls(head).length > 0 ? head : null;
 }
 
+/**
+ * Merges a tool approval response into an existing approval record, preserving
+ * symmetrical `outcome` (including `allowRuleScope`) and namespaced `extensions`.
+ * @param existingApproval - Prior pending or resolved approval state on the part.
+ * @param approval - Incoming approval response event.
+ * @returns Updated resolved approval object.
+ */
+export function mergeToolApprovalResponse(
+  existingApproval:
+    | AgentToolApprovalPending
+    | AgentToolApprovalResolved
+    | undefined,
+  approval: TextStreamToolApprovalResponseEvent
+): AgentToolApprovalResolved & { approvedAt: number } {
+  const mergedExtensions = mergeExtensionBags(
+    existingApproval?.extensions,
+    approval.extensions
+  );
+  const outcome =
+    approval.outcome !== undefined || approval.allowRuleScope !== undefined
+      ? {
+          ...existingApproval?.outcome,
+          ...approval.outcome,
+          ...(approval.allowRuleScope === undefined
+            ? {}
+            : { allowRuleScope: approval.allowRuleScope }),
+        }
+      : existingApproval?.outcome;
+
+  return {
+    ...(existingApproval ?? {
+      id: approval.approvalId,
+      createdAt: approval.createdAt,
+    }),
+    id: approval.approvalId,
+    approved: approval.approved,
+    approvedAt: approval.createdAt,
+    ...(approval.reason ? { reason: approval.reason } : {}),
+    ...(approval.data ? { data: approval.data } : {}),
+    ...(outcome ? { outcome } : {}),
+    ...(mergedExtensions ? { extensions: mergedExtensions } : {}),
+  };
+}
+
 export function addToolApprovalResponse(
   turns: AgentTurn[],
   approvals?: TextStreamToolApprovalResponseEvent[]
@@ -260,32 +306,8 @@ export function addToolApprovalResponse(
       continue;
     }
 
-    const mergedExtensions = mergeExtensionBags(
-      existingApproval.extensions,
-      approval.extensions
-    );
-    const outcome =
-      approval.outcome !== undefined || approval.allowRuleScope !== undefined
-        ? {
-            ...existingApproval.outcome,
-            ...approval.outcome,
-            ...(approval.allowRuleScope === undefined
-              ? {}
-              : { allowRuleScope: approval.allowRuleScope }),
-          }
-        : existingApproval.outcome;
-
     part.state = "approval-responded";
-    part.approval = {
-      ...existingApproval,
-      id: approval.approvalId,
-      approved: approval.approved,
-      approvedAt: approval.createdAt,
-      ...(approval.reason ? { reason: approval.reason } : {}),
-      ...(approval.data ? { data: approval.data } : {}),
-      ...(outcome ? { outcome } : {}),
-      ...(mergedExtensions ? { extensions: mergedExtensions } : {}),
-    };
+    part.approval = mergeToolApprovalResponse(existingApproval, approval);
     if (approval.providerExecuted) {
       part.providerExecuted = approval.providerExecuted;
     }

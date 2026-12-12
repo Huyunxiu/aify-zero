@@ -416,6 +416,9 @@ export class ExtensionManager {
         record.hookOffs.push(this.#deps.hooks.on(name, handler, options));
       },
       assembler: (module) => {
+        console.warn(
+          `[agent] ExtensionAPI.assembler() called by "${pluginId}" is deprecated; use api.stream with declarative AgentExtensionPart instead.`
+        );
         const name = `${record.extension.id}/${module.name}`;
         if (this.#assemblers.some((candidate) => candidate.name === name)) {
           throw new Error(`assembler "${name}" is already registered`);

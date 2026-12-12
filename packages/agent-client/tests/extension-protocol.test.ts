@@ -386,9 +386,12 @@ describe("extension protocol (AIFY0-263)", () => {
     };
 
     const silentSummary = summarizeTurn(turnWithSilent);
+    expect(silentSummary.stepCount).toBe(1);
     expect(silentSummary.chainPartCount).toBe(0);
     expect(silentSummary.hasChain).toBeFalsy();
+  });
 
+  test("counts visible extension parts in TurnSummary chainPartCount and stepCount", () => {
     const turnWithVisible: AgentTurn = {
       id: "a2",
       type: "assistant",
@@ -420,6 +423,7 @@ describe("extension protocol (AIFY0-263)", () => {
     };
 
     const visibleSummary = summarizeTurn(turnWithVisible);
+    expect(visibleSummary.stepCount).toBe(1);
     expect(visibleSummary.chainPartCount).toBe(1);
     expect(visibleSummary.hasChain).toBeTruthy();
   });

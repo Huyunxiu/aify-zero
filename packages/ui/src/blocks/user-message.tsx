@@ -27,7 +27,7 @@ import { Message, MessageActions, MessageContent } from "./message";
 import { UserAvatar } from "./message-avatar";
 import { PROMPT_TEXT_EXTENSIONS } from "./prompt-mention";
 import { textToJSONContent } from "./prompt-tag";
-import { ExtensionStepView } from "./steps/extension";
+import { ExtensionStepView, getExtensionPartView } from "./steps/extension";
 import { SystemNotice, systemNoticeOf } from "./system-notice";
 
 /**
@@ -106,7 +106,9 @@ export const UserMessage = ({ turn }: UserMessageProps) => {
   const text = getUserMessageText(parts);
   const extensionParts = parts.filter(
     (part): part is AgentExtensionPart =>
-      isAgentExtensionPart(part) && part.visibility === "visible"
+      isAgentExtensionPart(part) &&
+      (part.visibility === "visible" ||
+        getExtensionPartView(part.pluginId, part.kind) !== undefined)
   );
   const notice = turn.content
     .map((step) => systemNoticeOf(step.source))

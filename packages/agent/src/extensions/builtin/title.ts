@@ -25,6 +25,8 @@ import { Capabilities } from "../capabilities";
 import type {
   ExtensionAPI,
   ExtensionOptions,
+  ExtensionPartHandle,
+  ExtensionStepHandle,
   ExtensionStreamAPI,
 } from "../types";
 import { Extension } from "../types";
@@ -162,6 +164,9 @@ export class TitleExtension extends Extension {
       model,
     };
     let status: StepEndEvent["status"] = "error";
+    let stepError: unknown;
+    let extStep: ExtensionStepHandle | undefined;
+    let titlePart: ExtensionPartHandle | undefined;
 
     try {
       const stepStart = await deps.hooks.emitAsyncHooks(
@@ -183,14 +188,14 @@ export class TitleExtension extends Extension {
         tools: {},
       });
 
-      const extStep = await deps.stream.beginStep({
+      extStep = await deps.stream.beginStep({
         turnId,
         stepId,
         kind: TITLE_PART_KIND,
         request,
       });
 
-      const titlePart = await extStep.openPart({
+      titlePart = await extStep.openPart({
         kind: TITLE_PART_KIND,
         version: 1,
         visibility: "silent",
@@ -253,16 +258,30 @@ export class TitleExtension extends Extension {
         NO_HOOK_CONTEXT
       );
     } catch (error) {
+      stepError = error;
       if (!signal.aborted) {
         logger.warn("[agent] failed to generate session title", error);
       }
     } finally {
-      if (status !== "done" && !signal.aborted) {
-        await deps.hooks.emit(
-          "step_end",
-          { ...stepEvent, status: "error" },
-          NO_HOOK_CONTEXT
-        );
+      if (status !== "done") {
+        try {
+          await titlePart?.retract();
+          if (!signal.aborted) {
+            await extStep?.finish({ status: "error", error: stepError });
+          }
+        } catch (cleanupError) {
+          logger.warn(
+            "[agent] failed to close unfinished title extension step",
+            cleanupError
+          );
+        }
+        if (!signal.aborted) {
+          await deps.hooks.emit(
+            "step_end",
+            { ...stepEvent, status: "error" },
+            NO_HOOK_CONTEXT
+          );
+        }
       }
     }
   }

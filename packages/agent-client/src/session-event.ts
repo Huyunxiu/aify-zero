@@ -456,6 +456,11 @@ function toggleSeq(
   return [...next].toSorted((a, b) => a - b);
 }
 
+const isSilentExtensionStep = (step: AgentStep<ToolSet> | undefined): boolean =>
+  step !== undefined &&
+  step.type === "extension" &&
+  step.content.every((part) => part.visibility === "silent");
+
 /**
  * Update a `TurnSummary` incrementally when one step settles or is rewritten.
  *
@@ -472,8 +477,13 @@ export function applyStepSummaryDelta(
   const prev = stepContributionOf(prevStep);
   const next = stepContributionOf(nextStep);
 
-  const stepCount =
-    prevStep === undefined ? base.stepCount + 1 : base.stepCount;
+  const prevCounted =
+    prevStep !== undefined && !isSilentExtensionStep(prevStep);
+  const nextCounted = !isSilentExtensionStep(nextStep);
+  const stepCount = Math.max(
+    0,
+    base.stepCount - (prevCounted ? 1 : 0) + (nextCounted ? 1 : 0)
+  );
   const toolCount = Math.max(
     0,
     base.toolCount - prev.toolCount + next.toolCount
