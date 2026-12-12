@@ -59,7 +59,7 @@ export const SEMANTIC_COLORS: Readonly<
 > = {
   red: { hue: 29, chroma: 73 },
   orange: { hue: 48, chroma: 80 },
-  amber: { hue: 75, chroma: 150 },
+  amber: { hue: 65, chroma: 90 },
   green: { hue: 141.95, chroma: 64.37 },
   teal: { hue: 210, chroma: 45 },
   blue: { hue: 267, chroma: 70 },

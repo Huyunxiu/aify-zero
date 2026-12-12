@@ -132,6 +132,13 @@ const ACCENT_STEP: RampStep = 60;
 /** The step each chart series takes, so the six stay distinguishable. */
 const CHART_STEPS: Readonly<Record<Mode, RampStep>> = { light: 60, dark: 50 };
 
+/**
+ * The step `--warning` takes: a light mode needs the deeper step for APCA 38 on the
+ * page, and a dark mode needs the brighter step because the shared lightness ladder
+ * leaves step 60 darker than a warning should read.
+ */
+const WARNING_STEPS: Readonly<Record<Mode, RampStep>> = { light: 60, dark: 70 };
+
 /** The floor APCA sets for body text; a label on a filled control is held to it. */
 const ON_COLOR_FLOOR = 38;
 
@@ -279,7 +286,7 @@ export const buildColorTokens = (palette: Palette, mode: Mode): ColorTokens => {
   const chartStep = CHART_STEPS[mode];
 
   const destructive = readableOn(color("red", ACCENT_STEP), background);
-  const warning = readableOn(color("amber", ACCENT_STEP), background);
+  const warning = readableOn(color("amber", WARNING_STEPS[mode]), background);
   const info = readableOn(color("blue", ACCENT_STEP), background);
   const success = readableOn(color("green", ACCENT_STEP), background);
 
