@@ -33,10 +33,10 @@ const FILLS = [
 
 /** The blur radii under test. The empty class is the radius the menu ships with. */
 const BLURS = [
-  { label: "md 12px", className: "backdrop-blur-md" },
+  { label: "md 12px", className: "" },
   { label: "lg 16px", className: "backdrop-blur-lg" },
   { label: "xl 24px", className: "backdrop-blur-xl" },
-  { label: "2xl 40px", className: "" },
+  { label: "2xl 40px", className: "backdrop-blur-2xl" },
 ] as const;
 
 /** The grid keeps the two fills a person would pick, against every radius. */

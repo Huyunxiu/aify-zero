@@ -75,7 +75,7 @@ yourself.
 | The page                            | `bg-background`, `text-foreground`                                                                         |
 | A raised surface                    | `bg-card`, `text-card-foreground`                                                                          |
 | A floating surface                  | `bg-popover`, `text-popover-foreground`                                                                    |
-| A menu (glass)                      | `bg-popover/70`, `backdrop-blur-2xl`, `backdrop-saturate-150`                                              |
+| A menu (glass)                      | `bg-popover/70`, `backdrop-blur-md`, `backdrop-saturate-150`                                               |
 | The navigation rail                 | `bg-sidebar`, `text-sidebar-foreground`, `bg-sidebar-accent`, `border-sidebar-border`, `ring-sidebar-ring` |
 | A quiet opaque surface              | `bg-muted`, `bg-secondary`                                                                                 |
 | Hover and floating highlight (wash) | `bg-accent`, `text-accent-foreground`                                                                      |
@@ -175,11 +175,12 @@ Do not re-decide these in a component.
    `primary-foreground` or status `*-foreground` on the page without its matching fill.
 7. **A menu is glass.** A dropdown, a select, and a combobox cover content the reader did
    not open, and a solid fill hides the relation between the trigger and the page. The
-   `popover` role at an alpha below 1 keeps one ladder; the blur keeps the page below
-   unreadable. A popover, a dialog, and a card hold content the reader reads for longer, so
-   they stay opaque. The shadcn CLI writes this treatment into a component that it adds,
-   from `menuColor` in `components.json`. `packages/ui/tests/menu-surface.test.ts` holds the
-   checked-in surfaces to it.
+   `popover` role at an alpha below 1 keeps one ladder; the blur turns the page below
+   into texture, so a row never competes with the text under it. A popover, a dialog, and
+   a card hold content the reader reads for longer, so they stay opaque. The shadcn CLI
+   writes this treatment into a component that it adds, from `menuColor` in
+   `components.json`. `packages/ui/tests/menu-surface.test.ts` holds the checked-in
+   surfaces to it.
 
 ## Rejected patterns
 

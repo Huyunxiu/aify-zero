@@ -66,7 +66,7 @@ aify-zero 自己的蓝色，所以组件不挑颜色。组件说出一个角色�
 | 页面                   | `bg-background`、`text-foreground`                                                                         |
 | 抬起的表面             | `bg-card`、`text-card-foreground`                                                                          |
 | 漂浮的表面             | `bg-popover`、`text-popover-foreground`                                                                    |
-| 菜单（玻璃）           | `bg-popover/70`、`backdrop-blur-2xl`、`backdrop-saturate-150`                                              |
+| 菜单（玻璃）           | `bg-popover/70`、`backdrop-blur-md`、`backdrop-saturate-150`                                               |
 | 导航栏                 | `bg-sidebar`、`text-sidebar-foreground`、`bg-sidebar-accent`、`border-sidebar-border`、`ring-sidebar-ring` |
 | 安静的不透明表面       | `bg-muted`、`bg-secondary`                                                                                 |
 | 悬停与浮层高亮（薄雾） | `bg-accent`、`text-accent-foreground`                                                                      |
@@ -138,7 +138,8 @@ aify-zero 自己的蓝色，所以组件不挑颜色。组件说出一个角色�
    `text-muted-foreground`，页面上的状态图标与文案用 `text-warning` / `text-info` / `text-success`
    / `text-destructive`。不要在没有对应填充底色的页面上写 `primary-foreground` 或状态 `*-foreground`。
 7. **菜单是玻璃。** 下拉菜单、选择器、组合框盖住的是读者没打开的内容，实心填充会切断触发器和页面
-   之间的联系。`popover` 角色配一个小于 1 的透明度，阶梯仍然只有一套；模糊让下面的页面读不清。
+   之间的联系。`popover` 角色配一个小于 1 的透明度，阶梯仍然只有一套；模糊把下面的页面变成纹理，
+   一行字不会和它底下的字抢注意力。
    popover、对话框、卡片装的是要读一会儿的内容，所以保持不透明。shadcn CLI 新增组件时按
    `components.json` 里的 `menuColor` 写进这套处理；`packages/ui/tests/menu-surface.test.ts`
    守住已经提交的表面。
