@@ -65,7 +65,12 @@ export const ExtensionFallbackStep = ({
   return (
     <StepShell
       body={
-        <StepFrame title={title}>
+        <StepFrame
+          duration={duration}
+          status={status}
+          summary={text}
+          title={title}
+        >
           <RenderedSection label={part.pluginId}>
             <div className="whitespace-pre-wrap break-words text-sm text-foreground">
               {text ?? part.kind}

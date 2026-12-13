@@ -47,6 +47,7 @@ export const stepToCss = (
 ) => lchToCss(palette[name][step as keyof typeof palette.neutral]);
 
 export { RAMP_STEPS } from "./ramp";
+export { ICON_STROKE_WIDTH } from "./icon-stroke";
 export type { ColorTokenName, ShadowName } from "./recipe";
 export { COLOR_TOKEN_NAMES, SHADOW_NAMES } from "./recipe";
 export type { PaletteName } from "./themes";

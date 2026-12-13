@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
-import { CheckIcon, CopyIcon } from "lucide-react"
+import { CheckIcon, CopyIcon, WrapTextIcon } from "lucide-react"
 
 import { cn } from "@workspace/ui/lib/utils"
 
@@ -11,13 +11,13 @@ import { Button } from "./button"
 import { ScrollArea } from "./scroll-area"
 
 const codeBlockVariants = cva(
-  "group/code-block relative flex w-full min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-neutral-0 text-sm has-[[data-slot=scroll-area-viewport]:focus-visible]:focus-ring",
+  "group/code-block relative flex w-full min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-neutral-0 text-sm has-[[data-slot=scroll-area-viewport]:focus-visible]:focus-ring bg-muted/50",
   {
     variants: {
       variant: {
         default: "text-foreground",
         destructive:
-          "border-destructive/30 text-destructive dark:border-destructive/40",
+          "bg-destructive/10 text-destructive border-destructive/30 dark:bg-destructive/10 dark:border-destructive/40",
       },
     },
     defaultVariants: {
@@ -46,7 +46,7 @@ function CodeBlockHeader({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="code-block-header"
       className={cn(
-        "flex h-8 shrink-0 items-center gap-2.5 border-b border-border bg-muted/40 px-3",
+        "flex h-8 shrink-0 items-center gap-2.5 border-border px-3 text-muted-foreground group-data-[size=sm]/code-block:px-3 group-data-[size=sm]/code-block:pt-3 group-data-[variant=destructive]/code-block:text-destructive *:has-[>[data-slot=code-block-title]]:min-w-0",
         className
       )}
       {...props}
@@ -98,7 +98,7 @@ function CodeBlockCopyButton({
         variant={variant}
         size={size}
         aria-label={isCopied ? "Copied" : "Copy"}
-        className={cn("text-muted-foreground", className)}
+        className={cn("aria-pressed:text-foreground", className)}
         onClick={(event) => {
           onClick?.(event)
           copyToClipboard(value)
@@ -111,6 +111,48 @@ function CodeBlockCopyButton({
         {isCopied ? "Copied" : ""}
       </span>
     </>
+  )
+}
+
+/**
+ * The toggle that wraps a block's lines.
+ *
+ * It is the copy button's peer: same slot, same shape, same quiet ink. The
+ * block that owns the wrap state passes it in; the button only reports the
+ * press.
+ */
+function CodeBlockWrapButton({
+  pressed,
+  onPressedChange,
+  variant = "ghost",
+  size = "icon-xs",
+  className,
+  onClick,
+  ...props
+}: React.ComponentProps<typeof Button> & {
+  pressed: boolean
+  onPressedChange?: (pressed: boolean) => void
+}) {
+  return (
+    <Button
+      data-slot="code-block-wrap-button"
+      data-pressed={pressed || undefined}
+      variant={variant}
+      size={size}
+      aria-label="Wrap lines"
+      aria-pressed={pressed}
+      className={cn(
+        "aria-pressed:text-foreground",
+        className
+      )}
+      onClick={(event) => {
+        onClick?.(event)
+        onPressedChange?.(!pressed)
+      }}
+      {...props}
+    >
+      <WrapTextIcon />
+    </Button>
   )
 }
 
@@ -153,11 +195,11 @@ function CodeBlockContent({
         >
           {lineNumbers && typeof children === "string"
             ? children
-                .replace(/\n$/, "")
-                .split("\n")
-                .map((line, index) => (
-                  <CodeBlockLine key={index}>{line}</CodeBlockLine>
-                ))
+              .replace(/\n$/, "")
+              .split("\n")
+              .map((line, index) => (
+                <CodeBlockLine key={index}>{line}</CodeBlockLine>
+              ))
             : children}
         </code>
       </pre>
@@ -215,6 +257,7 @@ export {
   CodeBlockTitle,
   CodeBlockActions,
   CodeBlockCopyButton,
+  CodeBlockWrapButton,
   CodeBlockContent,
   CodeBlockLine,
 }

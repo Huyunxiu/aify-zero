@@ -2,7 +2,7 @@ import { RotateCwIcon } from "lucide-react";
 
 import { RenderedSection } from "../tool-panels";
 import { MarkdownBody } from "./markdown-body";
-import { StepLabel, StepShell } from "./shell";
+import { StepFrame, StepLabel, StepShell } from "./shell";
 import type { StepViewProps } from "./types";
 
 /**
@@ -17,9 +17,16 @@ export const RetryStep = ({
 }: StepViewProps<"retry">) => (
   <StepShell
     body={
-      <RenderedSection label="Reason">
-        <MarkdownBody text={part.reason} />
-      </RenderedSection>
+      <StepFrame
+        detail={`${part.index}/${part.maxRetries}`}
+        duration={duration}
+        status={status}
+        title="Retry"
+      >
+        <RenderedSection label="Reason">
+          <MarkdownBody text={part.reason} />
+        </RenderedSection>
+      </StepFrame>
     }
     duration={duration}
     icon={<RotateCwIcon />}

@@ -31,7 +31,13 @@ export const LoadSkillStep = ({
   <StepShell
     approvalPart={part}
     body={
-      <StepFrame title={<>Load skill {part.input?.skill}</>}>
+      <StepFrame
+        detail={part.input?.skill}
+        duration={duration}
+        status={status}
+        summary={loadSkillSummary(part)}
+        title="Load skill"
+      >
         <ToolPanels
           onRespond={onRespond}
           part={part}

@@ -476,7 +476,11 @@ export const AgentStepRow = ({
   </div>
 );
 
-const AgentStepStatusIcon = ({ status }: { status: AgentStepStatus }) => {
+export const AgentStepStatusIcon = ({
+  status,
+}: {
+  status: AgentStepStatus;
+}) => {
   if (status === "running") {
     return <Spinner className="size-3.5 shrink-0" />;
   }

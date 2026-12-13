@@ -22,19 +22,15 @@ import {
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "../components/dialog";
+import { CodeBlock, CodeBlockContent } from "../components/code-block";
+import { Dialog, DialogContent, DialogTrigger } from "../components/dialog";
 import { Marker, MarkerContent, MarkerIcon } from "../components/marker";
 import { useInstantDialog } from "../hooks/use-instant-dialog";
 import { useReducedMotion } from "../hooks/use-reduced-motion";
 import { getUserMessageText } from "../lib/user-parts";
 import { cn } from "../lib/utils";
+import type { AgentStepStatus } from "./chain-of-turn";
+import { StepFrame } from "./steps/shell";
 
 /** The label key of a system notice. Each source adds one entry. */
 export type SystemNoticeLabelKey =
@@ -222,6 +218,34 @@ const NoticeIcon = ({ status }: { readonly status?: string }) => {
   );
 };
 
+/**
+ * The step state a notice reports, for the frame's own status icon.
+ *
+ * A notice words its state freely, so only the words the row already treats as
+ * one of the six states map. An unknown word draws no icon rather than a green
+ * check.
+ */
+const noticeStepStatus = (
+  status: string | undefined
+): AgentStepStatus | undefined => {
+  if (status === undefined) {
+    return undefined;
+  }
+  if (NOTICE_SUCCESS_STATUSES.has(status)) {
+    return "complete";
+  }
+  if (status === "canceled") {
+    return "aborted";
+  }
+  if (status === "aborted") {
+    return "aborted";
+  }
+  if (isFailureStatus(status)) {
+    return "failed";
+  }
+  return undefined;
+};
+
 /** The dialog shows the full text, and a job output scrolls on its own. */
 const NoticeDialog = ({
   label,
@@ -234,25 +258,27 @@ const NoticeDialog = ({
 }) => (
   <DialogContent
     className={cn(
-      "flex max-h-[85dvh] flex-col gap-3 overflow-hidden sm:max-w-2xl"
+      "max-h-[85dvh] overflow-hidden bg-transparent p-0 ring-0 shadow-none sm:max-w-2xl"
     )}
+    showCloseButton={false}
     size="large"
   >
-    <DialogHeader className="pr-8">
-      <DialogTitle>{label}</DialogTitle>
-      <DialogDescription className="break-words font-mono text-xs">
-        {view.output === undefined ? noticeSummary(labelKey, view) : view.head}
-      </DialogDescription>
-    </DialogHeader>
-    {view.output === undefined ? (
-      <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-muted/50 p-3 font-mono text-xs leading-relaxed text-foreground">
-        {view.text}
-      </pre>
-    ) : (
-      <pre className="min-h-0 flex-1 overflow-auto whitespace-pre rounded-lg border border-border bg-muted/50 p-3 font-mono text-xs leading-relaxed text-foreground">
-        {view.output}
-      </pre>
-    )}
+    <StepFrame
+      description={
+        view.output === undefined ? noticeSummary(labelKey, view) : view.head
+      }
+      status={noticeStepStatus(view.status)}
+      title={label}
+    >
+      <CodeBlock className="min-h-0">
+        <CodeBlockContent
+          viewportClassName="max-h-[min(60dvh,32rem)]"
+          wrap={view.output === undefined}
+        >
+          {view.output ?? view.text}
+        </CodeBlockContent>
+      </CodeBlock>
+    </StepFrame>
   </DialogContent>
 );
 

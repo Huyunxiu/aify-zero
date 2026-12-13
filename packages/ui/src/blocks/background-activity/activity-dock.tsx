@@ -15,7 +15,7 @@ import {
   ActivityIcon,
   AlertTriangleIcon,
   BotIcon,
-  ListChecksIcon,
+  SquareActivityIcon,
 } from "lucide-react";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
@@ -176,7 +176,7 @@ export function ActivityDock() {
                 />
               }
             >
-              <ListChecksIcon className="size-3.5" />
+              <SquareActivityIcon className="size-3.5" />
               <span className="max-w-40 truncate">
                 {jobs.length === 1
                   ? jobs[0]!.item.kind

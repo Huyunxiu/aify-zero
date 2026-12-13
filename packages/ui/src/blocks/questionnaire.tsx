@@ -70,6 +70,8 @@ type QuestionnaireCardProps = {
 
 type QuestionnaireSummaryProps = {
   part: QuestionnairePart;
+  /** Draws no card title, for a card that sits inside a `StepFrame`. */
+  headless?: boolean;
 };
 
 const DECLINED_REASON = "The user declined to answer the questionnaire.";
@@ -316,13 +318,16 @@ export const QuestionnaireComposer = ({
  * The questionnaire as it reads in the step's own dialog: the questions, and
  * whatever the answer or the stream has reported so far.
  */
-export const QuestionnaireSummary = ({ part }: QuestionnaireSummaryProps) => {
+export const QuestionnaireSummary = ({
+  part,
+  headless = false,
+}: QuestionnaireSummaryProps) => {
   const questions = readQuestions(part);
   const answers = readAnswers(part);
   const declined = isDeclined(part);
 
   return (
-    <RenderedSection label="Questionnaire">
+    <RenderedSection label={headless ? undefined : "Questionnaire"}>
       <div className="flex flex-col gap-4">
         {part.input?.title && (
           <p className="text-sm font-medium">{part.input.title}</p>

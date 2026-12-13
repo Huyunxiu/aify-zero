@@ -39,7 +39,13 @@ export const GrepStep = ({
   <StepShell
     approvalPart={part}
     body={
-      <StepFrame title="Grep">
+      <StepFrame
+        detail={part.input?.pattern}
+        duration={duration}
+        status={status}
+        summary={grepSummary(part)}
+        title="Grep"
+      >
         <ToolPanels onRespond={onRespond} part={part} />
       </StepFrame>
     }

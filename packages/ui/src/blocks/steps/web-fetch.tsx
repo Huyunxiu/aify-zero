@@ -28,7 +28,13 @@ export const WebFetchStep = ({
   <StepShell
     approvalPart={part}
     body={
-      <StepFrame title="Fetch">
+      <StepFrame
+        detail={part.input?.url}
+        duration={duration}
+        status={status}
+        summary={webFetchSummary(part)}
+        title="Fetch"
+      >
         <ToolPanels onRespond={onRespond} part={part} />
       </StepFrame>
     }

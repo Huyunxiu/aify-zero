@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import type { AgentStepStatus } from "../../blocks/chain-of-turn";
 import { RenderedSection } from "../tool-panels";
 import { MarkdownBody } from "./markdown-body";
-import { StepLabel, StepShell } from "./shell";
+import { StepFrame, StepLabel, StepShell } from "./shell";
 
 /** Max characters of the body's first line used as the row's detail. */
 const DETAIL_MAX_LENGTH = 180;
@@ -46,9 +46,16 @@ export const MarkdownStep = ({
 }) => (
   <StepShell
     body={
-      <RenderedSection copyValue={part.text} label={action}>
-        <MarkdownBody text={part.text} />
-      </RenderedSection>
+      <StepFrame
+        copyValue={part.text}
+        duration={duration}
+        status={status}
+        title={action}
+      >
+        <RenderedSection>
+          <MarkdownBody text={part.text} />
+        </RenderedSection>
+      </StepFrame>
     }
     duration={duration}
     icon={icon}

@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 
 import { QuestionnaireCard, QuestionnaireSummary } from "../questionnaire";
 import { ToolPartError } from "../tool-panels";
-import { StepLabel, StepShell } from "./shell";
+import { StepFrame, StepLabel, StepShell } from "./shell";
 import { finishedOutput, pendingSummary } from "./summary";
 import type { StepPartOf, StepViewProps } from "./types";
 
@@ -47,10 +47,15 @@ export const QuestionnaireStep = ({
   <>
     <StepShell
       body={
-        <>
-          <QuestionnaireSummary part={part} />
+        <StepFrame
+          duration={duration}
+          status={status}
+          summary={questionnaireSummary(part)}
+          title="Questionnaire"
+        >
+          <QuestionnaireSummary headless part={part} />
           <ToolPartError part={part} />
-        </>
+        </StepFrame>
       }
       duration={duration}
       icon={<ListChecksIcon />}

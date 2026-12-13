@@ -191,7 +191,13 @@ export const ReadFileStep = ({
   <StepShell
     approvalPart={part}
     body={
-      <StepFrame title="Read">
+      <StepFrame
+        detail={part.input?.path}
+        duration={duration}
+        status={status}
+        summary={readFileSummary(part)}
+        title="Read"
+      >
         <ReadAttachment part={part} />
         <ToolPanels
           onRespond={onRespond}
