@@ -81,7 +81,11 @@ export class McpExtension extends Extension {
               call: (input, options) =>
                 lease.callTool(definition.name, input, options),
             }),
-            { exposure: mcpExposureType(server) }
+            {
+              exposure: mcpExposureType(server),
+              dynamic: true,
+              pluginId: `mcp:${server.name}`,
+            }
           );
         } catch (error) {
           // 一个服务器里的坏工具不该让整个会话装配失败。

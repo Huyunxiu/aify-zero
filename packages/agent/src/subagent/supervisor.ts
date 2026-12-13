@@ -692,6 +692,9 @@ export class SubagentSupervisor {
           turnId: target.turnId,
           type: "tool.approval-response",
           ...(answer.reason === undefined ? {} : { reason: answer.reason }),
+          ...(answer.allowRuleScope === undefined
+            ? {}
+            : { allowRuleScope: answer.allowRuleScope }),
           ...(answer.data === undefined ? {} : { data: answer.data }),
         });
       }

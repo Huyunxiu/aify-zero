@@ -6,6 +6,7 @@ import type {
   CreateBotToolInput,
   CreateBotToolMetadata,
   GetBotToolMetadata,
+  JSONValue,
   ListBotsToolMetadata,
   SubagentDelegateBot,
   UpdateBotToolInput,
@@ -313,6 +314,11 @@ export type CatalogUnavailable = {
   reason: string;
 };
 
+/** Publishes transient extension signals onto the session stream without persistence. */
+export interface ExtensionSignalBroadcaster {
+  broadcast(pluginId: string, kind: string, payload: JSONValue): void;
+}
+
 /**
  * 往当前流写协议事件。
  *
@@ -353,6 +359,8 @@ export const Capabilities = {
   store: capability<AgentStore>("store"),
   /** 当前流的写入口。 */
   events: capability<EventWriter>("events"),
+  /** Transient signal broadcaster for extension updates that do not persist. */
+  signals: capability<ExtensionSignalBroadcaster>("signals"),
   /** hook 总线；扩展既能监听，也能发出自己的事件。 */
   hooks: capability<HooksManager>("hooks"),
   /**

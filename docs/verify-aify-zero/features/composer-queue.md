@@ -9,10 +9,10 @@ states a change to the send path can break.
   attachment) or when the session has no model.
 - Attach an image with `+` → `Add photos or files`; the hidden input's name is `Upload files`.
   The attachment shows as a thumbnail; `Remove` takes it back before send.
-- While a turn is submitted or streaming, a `Steer` | `Queue` pair appears beside Send.
-  `Steer` is the default unless this browser stored `Queue`; the choice is one `localStorage`
-  key, so it covers every session in that browser. `Queue` turns the send button into
-  `Send as queued message`.
+- While a turn is submitted or streaming and the draft holds text, a `Steer` | `Queue` pair
+  replaces `Send`. `Steer` is the default unless this browser stored `Queue`; the choice is
+  one `localStorage` key, so it covers every session in that browser. `Queue` marks the next
+  message to wait; the button itself stays `Send`.
 - The Inbox dock sits above the composer and lists what waits under a `<n> pending` title.
   It offers `Send now` and `Remove`, and `Clear all` once two items wait.
 - `Stop` ends the reply. A queued item stays queued.
@@ -23,9 +23,10 @@ states a change to the send path can break.
 Open any session. The composer sits at the bottom with the placeholder
 `What would you like to know?`. Type, then press `Send`.
 
-While an answer streams, a `Steer` | `Queue` pair appears beside Send. Choose `Queue`, then
-send two messages. They wait in the dock above the composer under `2 pending`. Press `Stop`;
-the dock keeps both. Press `Send now`; the run continues with the queued text.
+While an answer streams, type: the `Steer` | `Queue` pair replaces `Send` while the draft
+holds text. Choose `Queue`, then send two messages. They wait in the dock above the composer
+under `2 pending`. Press `Stop`; the dock keeps both. Press `Send now`; the run continues with
+the queued text.
 
 ## Driving it with the scene
 
@@ -41,7 +42,7 @@ Manual path:
 - Composer: `getByRole("textbox", { name: "What would you like to know?" })`.
 - Send: `getByRole("button", { name: "Send", exact: true })`.
 - Queue mode: `getByRole("button", { name: "Queue", exact: true })`, then
-  `getByRole("button", { name: "Send as queued message" })`.
+  then `getByRole("button", { name: "Send", exact: true })`.
 - Stop: `getByRole("button", { name: "Stop", exact: true })`. The button carries
   `aria-label="Stop"` and no text, so a text match finds nothing. `Stop options` sits beside
   it, so a loose name match finds two buttons.
@@ -68,11 +69,10 @@ vp exec playwright test --config e2e/playwright.config.ts e2e/batching.e2e.ts
 
 - `edit-then-answer` finishes in under a second. The queue control never appears; use
   `slow-answer`.
-- The `Steer` | `Queue` pair appears while the turn is submitted or streaming. Type the first
-  message, send it, and wait for the pair before reaching for `Queue`.
-- Queue mode changes the send button's name. A name match is a case-insensitive substring, so
-  `Send` also finds `Send as queued message` and `Send now`; add `exact: true` when the mode
-  matters.
+- The `Steer` | `Queue` pair appears while the turn is submitted or streaming and the draft
+  holds text. Type the first message, send it, then type again: the pair returns with text.
+- Queue mode does not rename the send button. `Send` is a case-insensitive substring of
+  `Send now`, the dock action that sends a queued row at once; add `exact: true`.
 - The browser is fresh for each Playwright launch, so the interface language is the i18n
   default `en-US`. A signed-in human browser can be Chinese, and then the selectors that come
   from i18n fail: `Send`, `Queue`, `2 pending`, `Send now`, `Clear all`, `Waiting`. The

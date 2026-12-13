@@ -1,5 +1,5 @@
 import { executeTool, isExecutableTool } from "@ai-sdk/provider-utils";
-import type { AgentStreamEvent } from "@workspace/agent-client";
+import type { AgentStreamEvent, ExtensionBag } from "@workspace/agent-client";
 import { getErrorMessage } from "@workspace/shared/errors";
 import { asSchema } from "ai";
 import type {
@@ -18,7 +18,7 @@ import type {
   ToolCallHookEvent,
   ToolStartDecision,
 } from "../hooks-manager";
-import { TOOL_DENIED_TEXT } from "../hooks-manager";
+import { collectApprovalExtensions, TOOL_DENIED_TEXT } from "../hooks-manager";
 import { resolveCallDecision } from "../tool-approval";
 import type { ToolApprovalPattern } from "../tool-approval";
 import type { AgentToolSet, ToolExposure } from "../types";
@@ -258,6 +258,8 @@ type ToolCallPlan = {
   target: CallTarget;
   /** The decision, with an approval the user already gave folded in. */
   decision: ToolStartDecision | undefined;
+  /** Namespace-isolated approval metadata contributed by extensions. */
+  approvalExtensions?: ExtensionBag;
   /** When the call was picked up, so its wall time still includes the hook. */
   startedAt: number;
 };
@@ -304,8 +306,15 @@ async function planToolCall(
     decisions,
     (await input.decideToolApproval?.(request)) ?? undefined
   );
+  const approvalExtensions = collectApprovalExtensions(decisions);
 
-  return { toolCall, target, decision, startedAt };
+  return {
+    toolCall,
+    target,
+    decision,
+    ...(approvalExtensions ? { approvalExtensions } : {}),
+    startedAt,
+  };
 }
 
 /**
@@ -334,6 +343,7 @@ async function writeApprovalRequest(
     createdAt: Date.now(),
     ...(ask?.reason ? { reason: ask.reason } : {}),
     ...(ask?.descriptor ? { approvalDescriptor: ask.descriptor } : {}),
+    ...(plan.approvalExtensions ? { extensions: plan.approvalExtensions } : {}),
   });
 
   return approvalId;

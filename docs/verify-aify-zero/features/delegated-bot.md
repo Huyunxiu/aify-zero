@@ -15,7 +15,8 @@ surfaces that name the Bot; the setting that authorizes it has its own page.
 - The child session never enters the sidebar: the session list holds `kind = "main"` only.
 - The child cannot delegate again, cannot ask the questionnaire, and does not name its own
   session. Its Approval Policy is the stricter of the parent session and the target Bot, its
-  sandbox is never weaker than the parent's, and an `ask` becomes a refusal.
+  sandbox is never weaker than the parent's. An `ask` passes through, so a person can answer
+  it; the child never answers for itself.
 
 ## How to get to it (user POV)
 

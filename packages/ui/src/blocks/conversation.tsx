@@ -12,6 +12,8 @@ import {
   generateStepId,
   generateTurnId,
   sessionMetricsOf,
+  TITLE_PART_KIND,
+  TITLE_PLUGIN_ID,
 } from "@workspace/agent-client";
 import type {
   AgentToolSet,
@@ -280,7 +282,12 @@ export function Conversation({
 
   const onEvent = React.useCallback(
     (event: AgentStreamEvent<AgentToolSet>) => {
-      if (event.type === "session.title.end" && sessionId) {
+      const isTitleEnd =
+        event.type === "session.title.end" ||
+        (event.type === "extension.part.end" &&
+          event.pluginId === TITLE_PLUGIN_ID &&
+          event.kind === TITLE_PART_KIND);
+      if (isTitleEnd && sessionId) {
         // The generated title replaces the placeholder in every list that names
         // this session, and the header reads the same row.
         void queryClient.invalidateQueries({ queryKey: ["getSession", sessionId] });

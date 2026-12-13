@@ -13,7 +13,8 @@
   `Add <n>` 加入。模型带自己的输入种类；会话会拒绝模型不接受的输入种类。
 - 密钥可以来自环境变量。编辑器会在 `API key` 下写 `Key from environment: <名字>`，库里
   不存密钥。
-- Bot 设置：Bot 的行菜单提供 `Configure`，里面有头像、Delegation、MCP servers 和 Skills。
+- Bot 设置：Bot 的行菜单提供 `Configure`。分区是「通用」「模型与提示词」「Skills」「记忆」
+  「委派」「MCP 服务器」「工具与运行环境」。
 
 ## 人以什么路径到达（用户视角）
 
@@ -42,10 +43,10 @@ vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario edit-then-answer
    `getByPlaceholder("https://api.example.com/v1")` 是 API URL，
    `getByPlaceholder("e.g. sk-...")` 是密钥。
 4. 按 `Add`。新行出现，名字就是你填的那个。
-5. 点开这一行，按 `Add models`，再按 `Fetch`；地址答得上的话，拉到的列表会出现。地址
-   答不上是预期的失败路径，不是通过。
-6. 在编辑器底部按 `Delete provider`，再按 `Delete`。底部会先问
-   `Delete it with <n> models?`。
+5. 点开这一行。没有模型的供应商打开时添加面板已经展开（开关写的是 `Collapse`）；按
+   `Fetch`，地址答得上的话拉到的列表会出现。地址答不上是预期的失败路径，不是通过。
+6. 在编辑器底部按 `Delete provider`，再按 `Delete`。没有模型时底部问
+   `Delete this provider?`，有模型时问 `Delete it with <n> models?`。
 
 一趟算对的样子：每个改动刷新之后都还在，而现场写好的 `fake-fast` 供应商和模型仍然在，
 下一个会话还能发消息。
@@ -55,6 +56,7 @@ vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario edit-then-answer
 ```bash
 vp exec playwright test --config e2e/playwright.config.ts e2e/settings-keepalive.e2e.ts
 vp exec playwright test --config e2e/playwright.config.ts e2e/bots-settings.e2e.ts
+vp exec playwright test --config e2e/playwright.config.ts e2e/provider-settings.e2e.ts
 ```
 
 ## 坑

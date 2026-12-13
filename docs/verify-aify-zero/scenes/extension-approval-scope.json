@@ -1,0 +1,16 @@
+{
+  "name": "accept-approval-scope",
+  "models": ["fake-fast"],
+  "rules": [
+    { "when": { "stream": false }, "answer": "Approval scope title" },
+    {
+      "when": { "stream": true },
+      "toolCall": {
+        "id": "call_destroy_accept",
+        "name": "guard__destroy",
+        "args": { "id": "record-1" }
+      }
+    },
+    { "when": { "stream": true }, "answer": "The record is destroyed." }
+  ]
+}

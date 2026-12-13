@@ -1,8 +1,11 @@
+import { mergeExtensionBags } from "@workspace/agent-client";
 import type {
   AgentStep,
   ApprovalRequestDescriptor,
   CompactionRecord,
   CompactionTrigger,
+  ExtensionBag,
+  JSONObject,
 } from "@workspace/agent-client";
 import type { ModelRef } from "@workspace/shared/model";
 import type {
@@ -167,14 +170,49 @@ export type ToolCallHookEvent = {
  * hook — and only a run in which nobody had an opinion leaves the call alone.
  * See `resolveToolStartDecision`, which does the folding.
  */
-export type ToolStartDecision =
+export type ToolStartDecision = (
   | { decision: "allow" }
   | { decision: "deny"; reason?: string }
   | {
       decision: "ask";
       reason?: string;
       descriptor?: ApprovalRequestDescriptor;
+    }
+) & {
+  /** Single-plugin approval metadata returned by an extension hook. */
+  approvalExtension?: JSONObject;
+  /** Namespace-isolated approval metadata normalized by ExtensionManager. */
+  approvalExtensions?: ExtensionBag;
+};
+
+/**
+ * What a `pre_tool_call` hook handler may return: either a full decision or
+ * metadata-only approval extensions without voting on allow/deny/ask.
+ */
+export type PreToolCallResult =
+  | ToolStartDecision
+  | {
+      decision?: never;
+      approvalExtension?: JSONObject;
+      approvalExtensions?: ExtensionBag;
     };
+
+/**
+ * Collects namespace-isolated approval extensions across all `pre_tool_call` answers.
+ * @param decisions - Answers returned by `pre_tool_call` handlers.
+ * @returns Merged approval extension bag, or `undefined` when none exist.
+ */
+export function collectApprovalExtensions(
+  decisions: readonly PreToolCallResult[]
+): ExtensionBag | undefined {
+  let merged: ExtensionBag | undefined;
+  for (const decision of decisions) {
+    if (decision.approvalExtensions) {
+      merged = mergeExtensionBags(merged, decision.approvalExtensions);
+    }
+  }
+  return merged;
+}
 
 /**
  * Folds what every `pre_tool_call` handler said — and what the agent's own
@@ -188,7 +226,7 @@ export type ToolStartDecision =
  * reported, and handlers that abstained contribute nothing.
  */
 export function resolveToolStartDecision(
-  decisions: readonly ToolStartDecision[]
+  decisions: readonly PreToolCallResult[]
 ): ToolStartDecision | undefined {
   const denial = decisions.find((decision) => decision.decision === "deny");
   if (denial) {
@@ -257,7 +295,7 @@ export interface HooksMap {
    * call can be turned down or its input rewritten: the tools are executed by
    * the agent loop, not by the SDK, precisely so that this point exists.
    */
-  pre_tool_call: HookHandler<ToolCallHookEvent, ToolStartDecision>;
+  pre_tool_call: HookHandler<ToolCallHookEvent, PreToolCallResult>;
   post_tool_call: HookHandler<ToolEndEvent>;
 }
 

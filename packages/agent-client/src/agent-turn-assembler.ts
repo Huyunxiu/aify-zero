@@ -1,9 +1,11 @@
 import { parsePartialJson } from "ai";
 import type { ToolSet } from "ai";
 
+import { mergeToolApprovalResponse } from "./tool-approval";
 import {
   isAgentCompactionPart,
   isAgentDynamicToolPart,
+  isAgentExtensionPart,
   isAgentReasoningPart,
   isAgentSessionTitlePart,
   isAgentStaticToolPart,
@@ -18,6 +20,8 @@ import type {
   AgentCompactionTurn,
   AgentCustomContentPart,
   AgentDynamicToolPart,
+  AgentExtensionPart,
+  AgentExtensionStep,
   AgentPart,
   AgentReasoningPart,
   AgentRetryPart,
@@ -125,12 +129,16 @@ export interface AssemblerContext<TOOLS extends ToolSet> {
   /** 追加一个不会流式更新的 part，例如 `custom`；step 不存在时丢弃。 */
   appendPart(stepId: string, part: AgentPart<TOOLS>): void;
   /**
-   * 撤回一个 part：移除它；step 因此变空就连 turn 和索引一起删掉。
-   *
-   * 压缩失败的收尾就是这种操作。分开暴露「移除 part」和「删空 step」，
-   * 会让调用方有机会漏掉后半步，在 turn 里留下一个不标记任何东西的边界。
+   * Retracts one part by id (and optional type). If a matching part is removed
+   * and leaves a transient `extension` or `compaction` step empty, drops that
+   * step and drops its turn if the turn also becomes empty.
    */
-  retractPart(turnId: string, stepId: string, partId: string): void;
+  retractPart(
+    turnId: string,
+    stepId: string,
+    partId: string,
+    expectedType?: "extension" | "compaction"
+  ): void;
 
   /**
    * 追加一个流式 part，并登记它中断时的收尾动作。
@@ -309,10 +317,13 @@ export class AgentTurnAssembler<TOOLS extends ToolSet> {
       appendPart: (stepId, part) => {
         this.appendPart(stepId, part);
       },
-      retractPart: (turnId, stepId, partId) => {
-        this.retractPart(turnId, stepId, partId);
+      retractPart: (turnId, stepId, partId, expectedType) => {
+        this.retractPart(turnId, stepId, partId, expectedType);
       },
       openPart: (ref, part, onSettle) => {
+        if (!this.stepsMap.has(ref.stepId)) {
+          return;
+        }
         this.appendPart(ref.stepId, part);
         this.openPartMap.set(partRefKey(ref), { part, onSettle });
       },
@@ -565,19 +576,28 @@ export class AgentTurnAssembler<TOOLS extends ToolSet> {
     return event.stepId;
   }
 
-  /** 撤回 part：从 step 里移除，step 变空就一起删掉。 */
-  private retractPart(turnId: string, stepId: string, partId: string): void {
+  /** Retracts a part by id (and optional type) and drops empty transient steps. */
+  private retractPart(
+    turnId: string,
+    stepId: string,
+    partId: string,
+    expectedType?: "extension" | "compaction"
+  ): void {
     const step = this.stepsMap.get(stepId);
-    if (step) {
-      const content = step.content as AgentPart<TOOLS>[];
-      const index = content.findIndex(
-        (part) => "id" in part && part.id === partId
-      );
-      if (index !== -1) {
-        content.splice(index, 1);
-      }
+    if (!step) {
+      return;
     }
-
+    const content = step.content as AgentPart<TOOLS>[];
+    const index = content.findIndex(
+      (part) =>
+        "id" in part &&
+        part.id === partId &&
+        (expectedType === undefined || part.type === expectedType)
+    );
+    if (index === -1) {
+      return;
+    }
+    content.splice(index, 1);
     this.dropStepIfEmpty(turnId, stepId);
   }
 
@@ -590,14 +610,17 @@ export class AgentTurnAssembler<TOOLS extends ToolSet> {
   }
 
   /**
-   * 把没有内容的 step 从 turn 和索引里一起删掉。
-   *
-   * 压缩标记 step 只为承载它的 part 而存在；part 被撤回后留着空 step 会在
-   * turn 里留下一个不标记任何东西的边界。
+   * Drops an empty transient marker step (`extension` or `compaction`) from
+   * the turn and index; primary conversation steps (`assistant`, `user`, etc.)
+   * are kept intact so subsequent events in that step never drop.
    */
   private dropStepIfEmpty(turnId: string, stepId: string): void {
     const step = this.stepsMap.get(stepId);
-    if (!step || step.content.length > 0) {
+    if (
+      !step ||
+      step.content.length > 0 ||
+      (step.type !== "extension" && step.type !== "compaction")
+    ) {
       return;
     }
 
@@ -702,6 +725,7 @@ function coreAssemblers<TOOLS extends ToolSet>(): AssemblerModule<TOOLS>[] {
     reasoningModule<TOOLS>(),
     customModule<TOOLS>(),
     sessionTitleModule<TOOLS>(),
+    extensionPartModule<TOOLS>(),
     toolModule<TOOLS>(),
     compactionModule<TOOLS>(),
     lifecycleModule<TOOLS>(),
@@ -749,9 +773,15 @@ function turnModule<TOOLS extends ToolSet>() {
         if (event.status === "aborted" && turn.status === "aborted") {
           turn.abortReason = event.abortReason;
         }
-        turn.usage = event.usage;
-        turn.performance = event.performance;
-        turn.contextTokens = event.contextTokens;
+        if (event.usage !== undefined) {
+          turn.usage = event.usage;
+        }
+        if (event.performance !== undefined) {
+          turn.performance = event.performance;
+        }
+        if (event.contextTokens !== undefined) {
+          turn.contextTokens = event.contextTokens;
+        }
         turn.completedAt = event.createdAt;
       },
 
@@ -819,11 +849,21 @@ function stepModule<TOOLS extends ToolSet>() {
         if (event.status === "aborted" && step.status === "aborted") {
           step.abortReason = event.abortReason;
         }
-        step.usage = event.usage;
-        step.metadata = event.metadata;
-        step.finishReason = event.finishReason;
-        step.rawFinishReason = event.rawFinishReason;
-        step.providerMetadata = event.providerMetadata;
+        if (event.usage !== undefined) {
+          step.usage = event.usage;
+        }
+        if (event.metadata !== undefined) {
+          step.metadata = event.metadata;
+        }
+        if (event.finishReason !== undefined) {
+          step.finishReason = event.finishReason;
+        }
+        if (event.rawFinishReason !== undefined) {
+          step.rawFinishReason = event.rawFinishReason;
+        }
+        if (event.providerMetadata !== undefined) {
+          step.providerMetadata = event.providerMetadata;
+        }
         step.completedAt = event.createdAt;
       },
 
@@ -994,12 +1034,18 @@ function toolModule<TOOLS extends ToolSet>() {
             state: "input-streaming",
             toolCallId: event.id,
             toolName: event.toolName,
+            ...(event.pluginId === undefined
+              ? {}
+              : { pluginId: event.pluginId }),
             input: undefined,
             rawInput: "",
             providerExecuted: event.providerExecuted,
             callProviderMetadata: event.providerMetadata,
             title: event.title,
             toolMetadata: event.toolMetadata,
+            ...(event.extensions === undefined
+              ? {}
+              : { extensions: event.extensions }),
           };
           ctx.openToolPart(event.turnId, event.stepId, event.id, part);
           return;
@@ -1015,6 +1061,9 @@ function toolModule<TOOLS extends ToolSet>() {
           callProviderMetadata: event.providerMetadata,
           title: event.title,
           toolMetadata: event.toolMetadata,
+          ...(event.extensions === undefined
+            ? {}
+            : { extensions: event.extensions }),
         };
         ctx.openToolPart(event.turnId, event.stepId, event.id, part);
       },
@@ -1059,6 +1108,7 @@ function toolModule<TOOLS extends ToolSet>() {
           ...(event.reason ? { requestReason: event.reason } : {}),
           ...(event.isAutomatic === true ? { isAutomatic: true } : {}),
           ...(event.signature ? { signature: event.signature } : {}),
+          ...(event.extensions ? { extensions: event.extensions } : {}),
           createdAt: event.createdAt,
         };
       },
@@ -1073,17 +1123,7 @@ function toolModule<TOOLS extends ToolSet>() {
         }
 
         part.state = "approval-responded";
-        part.approval = {
-          ...(part.approval ?? {
-            id: event.approvalId,
-            createdAt: event.createdAt,
-          }),
-          id: event.approvalId,
-          approved: event.approved,
-          approvedAt: event.createdAt,
-          ...(event.reason ? { reason: event.reason } : {}),
-          ...(event.data ? { data: event.data } : {}),
-        };
+        part.approval = mergeToolApprovalResponse(part.approval, event);
         if (event.providerExecuted) {
           part.providerExecuted = event.providerExecuted;
         }
@@ -1252,7 +1292,7 @@ function compactionModule<TOOLS extends ToolSet>() {
         ctx.openPart(event, part, () => {
           // 摘要没有到达，没有标记可留。移除这个 part 就把 turn 恢复到尝试
           // 之前的样子；step 只剩它时一起删掉。
-          ctx.retractPart(event.turnId, event.stepId, part.id);
+          ctx.retractPart(event.turnId, event.stepId, part.id, "compaction");
         });
       },
 
@@ -1290,6 +1330,134 @@ function compactionModule<TOOLS extends ToolSet>() {
       "compaction.error": (ctx, event) => {
         // `compaction.error` 指名的是压缩，不是 step，所以按它自己的 id 找。
         ctx.abandonPart(event.id);
+      },
+    },
+  } satisfies AssemblerModule<TOOLS>;
+}
+
+/** Declarative extension content part lifecycle. */
+function extensionPartModule<TOOLS extends ToolSet>() {
+  const findPartInStep = (
+    ctx: AssemblerContext<TOOLS>,
+    stepId: string,
+    partId: string
+  ): AgentExtensionPart | undefined => {
+    const step = ctx.findStep(stepId);
+    if (!step) {
+      return undefined;
+    }
+    for (const candidate of step.content as AgentPart<TOOLS>[]) {
+      if (isAgentExtensionPart(candidate) && candidate.id === partId) {
+        return candidate;
+      }
+    }
+    return undefined;
+  };
+
+  return {
+    name: "extension-part",
+    events: {
+      "extension.part.upsert": (ctx, event) => {
+        const open = ctx.findOpenPart(event);
+        const existing =
+          open && isAgentExtensionPart(open)
+            ? open
+            : findPartInStep(ctx, event.stepId, event.id);
+
+        if (existing) {
+          if (existing.pluginId !== event.pluginId) {
+            return;
+          }
+          existing.data = event.data;
+          existing.version = event.version;
+          existing.visibility = event.visibility;
+          if (event.fallback !== undefined) {
+            existing.fallback = event.fallback;
+          }
+          if (event.state === "done") {
+            existing.state = "done";
+            existing.completedAt = event.createdAt;
+            ctx.closePart(event);
+          }
+          return;
+        }
+
+        const state = event.state ?? "streaming";
+        const part: AgentExtensionPart = {
+          type: "extension",
+          id: event.id,
+          pluginId: event.pluginId,
+          kind: event.kind,
+          version: event.version,
+          state,
+          visibility: event.visibility,
+          data: event.data,
+          ...(event.fallback !== undefined ? { fallback: event.fallback } : {}),
+          createdAt: event.createdAt,
+          ...(state === "done" ? { completedAt: event.createdAt } : {}),
+        };
+
+        if (state === "done") {
+          ctx.appendPart(event.stepId, part);
+          return;
+        }
+
+        ctx.openPart(event, part, () => {
+          if (event.onInterrupt === "retract") {
+            ctx.retractPart(event.turnId, event.stepId, part.id, "extension");
+            return;
+          }
+          part.state = "done";
+          part.completedAt = Date.now();
+        });
+      },
+
+      "extension.part.end": (ctx, event) => {
+        const open = ctx.findOpenPart(event);
+        const target =
+          open && isAgentExtensionPart(open)
+            ? open
+            : findPartInStep(ctx, event.stepId, event.id);
+        if (!target) {
+          return;
+        }
+        if (
+          event.pluginId !== undefined &&
+          target.pluginId !== event.pluginId
+        ) {
+          return;
+        }
+
+        if (event.data !== undefined) {
+          target.data = event.data;
+        }
+        if (event.fallback !== undefined) {
+          target.fallback = event.fallback;
+        }
+        target.state = "done";
+        target.completedAt = event.createdAt;
+        ctx.closePart(event);
+      },
+
+      "extension.part.retract": (ctx, event) => {
+        const open = ctx.findOpenPart(event);
+        const target =
+          open && isAgentExtensionPart(open)
+            ? open
+            : findPartInStep(ctx, event.stepId, event.id);
+        if (!target) {
+          return;
+        }
+        if (
+          event.pluginId !== undefined &&
+          target.pluginId !== event.pluginId
+        ) {
+          return;
+        }
+        if (open && isAgentExtensionPart(open)) {
+          ctx.closePart(event);
+        }
+        ctx.retractPart(event.turnId, event.stepId, event.id, "extension");
       },
     },
   } satisfies AssemblerModule<TOOLS>;
@@ -1397,6 +1565,19 @@ function createStep<TOOLS extends ToolSet>(
         status: "streaming",
         content: [],
         request: event.request,
+      };
+      return step;
+    }
+    case "extension": {
+      const step: AgentExtensionStep = {
+        type: "extension",
+        id: event.stepId,
+        pluginId: event.pluginId,
+        kind: event.kind,
+        createdAt: event.createdAt,
+        status: "streaming",
+        content: [],
+        ...(event.request !== undefined ? { request: event.request } : {}),
       };
       return step;
     }

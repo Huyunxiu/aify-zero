@@ -75,8 +75,9 @@ vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario job-notice
 - 卡片出现，带 `Approve once`、`Always allow this exact command in this session`、
   `Always allow this exact command in this Project`（或 `… in this Bot`）与 `Deny`。卡片写出
   命令与 `Runs in: <目录>`。
-- 按本会话那个动作。卡片离开页面，策略按钮旁出现 `Allow Rules (1)`。
-- 打开它。弹层里是一条规则：精确命令加目录，不是 `All shell`。
+- 按本会话那个动作。卡片离开页面，策略按钮旁出现放行规则控件：可见的是那个数字，无障碍名字
+  才是 `Allow Rules (1)`。
+- 打开它。弹层里是一条规则：精确命令加目录，不是 `All bash` / `All powershell` 这类整体放行。
 - 通过 API 读回这条会话：行里带
   `"allowRules":[{"kind":"command","tool":"bash","command":"sleep 5; echo done","cwd":"<projectDir>"}]`。
 
@@ -110,7 +111,7 @@ vp exec playwright test --config e2e/playwright.config.ts e2e/approval-policy.e2
   `14-auto-card.png`）；
 - 副作用：磁盘上的 `notes.md`、`Changes` 视图，以及 API 为这条会话返回的 `allowRules` 数组。
 
-菜单只有三项的档位截图是过期构建。shell 调用上显示 `All shell` 的规则是错的规则。
+菜单只有三项的档位截图是过期构建。卡片给了四个动作、而规则却显示 `All bash` 的，是错的规则。
 `wait_review` 却不显示原因，是丢了理由。
 
 ## 坑

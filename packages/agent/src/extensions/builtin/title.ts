@@ -1,4 +1,6 @@
 import {
+  TITLE_PART_KIND,
+  TITLE_PLUGIN_ID,
   automationRunSummary,
   isSystemStepSource,
 } from "@workspace/agent-client";
@@ -18,10 +20,15 @@ import type { ModelGateway } from "../../kernel/model-gateway";
 import { buildStepRequest } from "../../requests/store";
 import type { AgentStore } from "../../storage";
 import type { AgentToolSet } from "../../types";
-import { generateEventId, generateStepId } from "../../utils/id-util";
+import { generateStepId } from "../../utils/id-util";
 import { Capabilities } from "../capabilities";
-import type { EventWriter } from "../capabilities";
-import type { ExtensionAPI } from "../types";
+import type {
+  ExtensionAPI,
+  ExtensionOptions,
+  ExtensionPartHandle,
+  ExtensionStepHandle,
+  ExtensionStreamAPI,
+} from "../types";
 import { Extension } from "../types";
 
 /** The most characters a session title may hold. */
@@ -61,7 +68,7 @@ const NO_HOOK_CONTEXT: HookContext = {};
 interface TitleDeps {
   readonly model: ModelGateway;
   readonly store: AgentStore;
-  readonly events: EventWriter;
+  readonly stream: ExtensionStreamAPI;
   readonly hooks: HooksManager;
   readonly turns: () => readonly AgentTurn<AgentToolSet>[];
   readonly abortSignal: () => AbortSignal | undefined;
@@ -72,16 +79,17 @@ interface TitleDeps {
 }
 
 /**
- * 会话标题的生成。
+ * Generates short session titles in the background on `turn_created`.
  *
- * 它在 `turn_created` 时启动一次后台生成：标题是会话的元数据，不参与回合
- * 结束，所以调用方不等待它，失败也只记日志。已命名的会话（子会话带着
- * description 创建）直接跳过。
- *
- * 生成的每一步都走协议事件（`step.start` / `session.title.*` / `step.finish`），
- * 这样标题出现在流里，装配器和刷新后的界面都能重建它。
+ * Emits an auxiliary `extension` step (`pluginId: "builtin.title"`,
+ * `kind: "session-title"`) with a silent `AgentExtensionPart`, so usage and
+ * request facts are recorded without polluting model history or the Step Chain.
  */
 export class TitleExtension extends Extension {
+  constructor(options?: ExtensionOptions) {
+    super(options ?? { id: TITLE_PLUGIN_ID });
+  }
+
   init(api: ExtensionAPI): void {
     const transcript = api.use(Capabilities.transcript);
     const abortSignal = api.use(Capabilities.abortSignal);
@@ -89,7 +97,7 @@ export class TitleExtension extends Extension {
     const deps: TitleDeps = {
       model: api.use(Capabilities.model),
       store: api.use(Capabilities.store),
-      events: api.use(Capabilities.events),
+      stream: api.stream,
       hooks: api.use(Capabilities.hooks),
       turns: () => transcript.turns(),
       abortSignal,
@@ -152,10 +160,13 @@ export class TitleExtension extends Extension {
       sessionId,
       turnId,
       stepId,
-      stepType: "session.title",
+      stepType: "extension",
       model,
     };
     let status: StepEndEvent["status"] = "error";
+    let stepError: unknown;
+    let extStep: ExtensionStepHandle | undefined;
+    let titlePart: ExtensionPartHandle | undefined;
 
     try {
       const stepStart = await deps.hooks.emitAsyncHooks(
@@ -177,22 +188,19 @@ export class TitleExtension extends Extension {
         tools: {},
       });
 
-      await deps.events.write({
-        type: "step.start",
-        stepType: "session.title",
-        request,
+      extStep = await deps.stream.beginStep({
         turnId,
         stepId,
-        createdAt: Date.now(),
+        kind: TITLE_PART_KIND,
+        request,
       });
 
-      const eventId = generateEventId();
-      await deps.events.write({
-        id: eventId,
-        type: "session.title.start",
-        turnId,
-        stepId,
-        createdAt: Date.now(),
+      titlePart = await extStep.openPart({
+        kind: TITLE_PART_KIND,
+        version: 1,
+        visibility: "silent",
+        onInterrupt: "retract",
+        data: {},
       });
 
       if (signal.aborted) {
@@ -218,24 +226,19 @@ export class TitleExtension extends Extension {
 
       await deps.store.updateSessionById(sessionId, title);
 
-      await deps.events.write({
-        id: eventId,
-        type: "session.title.end",
-        title,
-        turnId,
-        stepId,
-        createdAt: Date.now(),
-      });
+      await titlePart.end({ data: { title } });
 
-      await deps.events.write({
-        stepId,
-        turnId,
-        type: "step.finish",
-        createdAt: Date.now(),
+      await extStep.finish({
         usage: generated.usage,
-        finishReason: generated.finishReason,
-        rawFinishReason: generated.rawFinishReason,
-        providerMetadata: generated.providerMetadata,
+        ...(generated.finishReason === undefined
+          ? {}
+          : { finishReason: generated.finishReason }),
+        ...(generated.rawFinishReason === undefined
+          ? {}
+          : { rawFinishReason: generated.rawFinishReason }),
+        ...(generated.providerMetadata === undefined
+          ? {}
+          : { providerMetadata: generated.providerMetadata }),
         status: "done",
         metadata: {
           performance: generated.performance as StepResultPerformance,
@@ -255,16 +258,30 @@ export class TitleExtension extends Extension {
         NO_HOOK_CONTEXT
       );
     } catch (error) {
+      stepError = error;
       if (!signal.aborted) {
         logger.warn("[agent] failed to generate session title", error);
       }
     } finally {
-      if (status !== "done" && !signal.aborted) {
-        await deps.hooks.emit(
-          "step_end",
-          { ...stepEvent, status: "error" },
-          NO_HOOK_CONTEXT
-        );
+      if (status !== "done") {
+        try {
+          await titlePart?.retract();
+          if (!signal.aborted) {
+            await extStep?.finish({ status: "error", error: stepError });
+          }
+        } catch (cleanupError) {
+          logger.warn(
+            "[agent] failed to close unfinished title extension step",
+            cleanupError
+          );
+        }
+        if (!signal.aborted) {
+          await deps.hooks.emit(
+            "step_end",
+            { ...stepEvent, status: "error" },
+            NO_HOOK_CONTEXT
+          );
+        }
       }
     }
   }

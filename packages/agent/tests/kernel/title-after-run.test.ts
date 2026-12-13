@@ -128,7 +128,7 @@ describe("a title generated after its run ended", () => {
     agent.hooks.on("session_title_generated", (event) => {
       heard.push(event.title);
     });
-    await agent.registerExtension(new TitleExtension({ id: "title" }));
+    await agent.registerExtension(new TitleExtension());
 
     script(stepResult({ text: "Hello." }));
 
@@ -150,7 +150,7 @@ describe("a title generated after its run ended", () => {
     // The stream is closed, and the step still settles in storage.
     expect(
       store.steps.some(
-        (step) => step.type === "session.title" && step.status === "done"
+        (step) => step.type === "extension" && step.status === "done"
       )
     ).toBeTruthy();
 
@@ -170,7 +170,7 @@ describe("a title generated after its run ended", () => {
     agent.hooks.on("session_title_generated", (event) => {
       heard.push(event.title);
     });
-    await agent.registerExtension(new TitleExtension({ id: "title" }));
+    await agent.registerExtension(new TitleExtension());
 
     script(stepResult({ text: "Hello." }));
     await runTurn(agent, "hi");
@@ -184,8 +184,6 @@ describe("a title generated after its run ended", () => {
 
     expect(store.titles).toStrictEqual([]);
     expect(heard).toStrictEqual([]);
-    expect(
-      store.steps.some((step) => step.type === "session.title")
-    ).toBeFalsy();
+    expect(store.steps.some((step) => step.type === "extension")).toBeFalsy();
   });
 });

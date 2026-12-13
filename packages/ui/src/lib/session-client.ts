@@ -20,6 +20,7 @@ import type {
   InboxItem,
   JobOutputStreamEvent,
   JSONObject,
+  JSONValue,
   NumberedStep,
   SessionBackgroundActivities,
   SessionCursor,
@@ -69,6 +70,14 @@ export type SubmitOptions = {
   /** Meaningful only while a run is active; idle submits go directly. */
   readonly mode?: SubmitMode;
   readonly payload: SubmitPayload;
+};
+
+/** Input payload passed to `applyToolApprovalAnswer` from another surface. */
+export type ApplyToolApprovalAnswerInput = {
+  readonly approvalId: string;
+  readonly approved: boolean;
+  readonly reason?: string;
+  readonly allowRuleScope?: AllowRuleScope;
 };
 
 export type AddToolApprovalResponseOptions = {
@@ -285,11 +294,7 @@ export type SessionClient = {
    * the parent session's approval bar or from the Subagent View's own controls,
    * this keeps the loaded turns in step without waiting for a new Run stream.
    */
-  applyToolApprovalAnswer: (input: {
-    approvalId: string;
-    approved: boolean;
-    reason?: string;
-  }) => void;
+  applyToolApprovalAnswer: (input: ApplyToolApprovalAnswerInput) => void;
   killJob: (jobId: string) => Promise<{
     outcome: "requested" | "already-finished";
   }>;
@@ -310,6 +315,12 @@ export type SessionClient = {
     options: AddToolApprovalResponseOptions
   ) => Promise<void>;
   stop: (options?: StopOptions) => Promise<void>;
+  /** Subscribe to transient `extension` signals on this session stream. */
+  onExtensionSignal: (
+    pluginId: string,
+    kind: string,
+    handler: (payload: JSONValue) => void
+  ) => () => void;
   start: () => void;
   destroy: () => void;
 };
@@ -391,6 +402,9 @@ export function hydrateTranscriptTurn(
     ...(item.status === "aborted" && detail.abortReason !== undefined
       ? { abortReason: detail.abortReason }
       : {}),
+    ...(detail.extensions === undefined
+      ? {}
+      : { extensions: detail.extensions }),
     content: item.surfacedSteps.map((entry) => entry.step),
   } as AgentTurn<AgentToolSet>;
 }
@@ -490,6 +504,7 @@ export function createSessionClient({
   emit,
 }: CreateSessionClientOptions): SessionClient {
   const listeners = new Set<() => void>();
+  const signalListeners = new Map<string, Set<(payload: JSONValue) => void>>();
 
   let currentTurns: AgentTurn<AgentToolSet>[] = [];
   let prependedTurns: AgentTurn<AgentToolSet>[] = [];
@@ -542,6 +557,24 @@ export function createSessionClient({
 
     return () => {
       listeners.delete(onStoreChange);
+    };
+  };
+
+  const onExtensionSignal = (
+    pluginId: string,
+    kind: string,
+    handler: (payload: JSONValue) => void
+  ): (() => void) => {
+    const key = `${pluginId}\u0000${kind}`;
+    const bucket = signalListeners.get(key) ?? new Set();
+    bucket.add(handler);
+    signalListeners.set(key, bucket);
+
+    return () => {
+      bucket.delete(handler);
+      if (bucket.size === 0) {
+        signalListeners.delete(key);
+      }
     };
   };
 
@@ -1185,6 +1218,17 @@ export function createSessionClient({
       return;
     }
 
+    if (event.type === "extension") {
+      const key = `${event.pluginId}\u0000${event.kind}`;
+      const bucket = signalListeners.get(key);
+      if (bucket) {
+        for (const listener of bucket) {
+          listener(event.payload);
+        }
+      }
+      return;
+    }
+
     if (event.streamId !== runStreamId || !assembler) {
       return;
     }
@@ -1744,11 +1788,8 @@ export function createSessionClient({
     approvalId,
     approved,
     reason,
-  }: {
-    approvalId: string;
-    approved: boolean;
-    reason?: string;
-  }): void => {
+    allowRuleScope,
+  }: ApplyToolApprovalAnswerInput): void => {
     const target = findToolApprovalTarget(currentTurns, approvalId);
     if (!target) {
       return;
@@ -1763,6 +1804,7 @@ export function createSessionClient({
       turnId: target.turnId,
       type: "tool.approval-response",
       ...(reason === undefined ? {} : { reason }),
+      ...(allowRuleScope === undefined ? {} : { allowRuleScope }),
     });
   };
 
@@ -1860,6 +1902,7 @@ export function createSessionClient({
     clearPending,
     addToolApprovalResponse,
     stop,
+    onExtensionSignal,
     destroy,
     start,
   };

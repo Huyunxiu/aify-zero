@@ -146,6 +146,13 @@ stop it and start a new one.
 Manual pass: open the Sign-in Link and follow the feature file. Each file holds four
 sections: sub-features, how to get there as a person, how to drive it, and gotchas.
 
+A feature that needs more than one fake-provider script brings its own helper: a recorded
+scene serves one script, so no single scene reaches such a feature. The helper starts one
+stack per case, writes its own evidence, and needs no `scene.ts` state. The feature file names
+its cases and the exact command. The runtime extension protocol is the first one:
+`docs/verify-aify-zero/scripts/extension-protocol.ts`, with the workbench check in
+`docs/verify-aify-zero/scripts/storybook-check.ts`.
+
 Feature files live in `docs/verify-aify-zero/features/`. Start at [features/README.md](verify-aify-zero/features/README.md).
 
 Stable selectors, shared by both passes:

@@ -966,16 +966,15 @@ const driveAutomations = async (context: DriveContext): Promise<void> => {
 
   // A trigger reads the label a person picked, and the Time Zone line never
   // prints a raw setting.
-  await expect(page.locator("#automation-model")).toContainText(
-    "Fake · fake-fast"
-  );
+  // The trigger prints the model id only; the provider shows as its icon.
+  await expect(page.locator("#automation-model")).toContainText("fake-fast");
   await expect(page.locator("#automation-recurrence")).toContainText(
     "Interval"
   );
   await expect(page.getByText(/Time zone/u).first()).not.toContainText("null");
   await screenshot(context, "03-form");
 
-  await page.getByRole("button", { name: "Create automation" }).click();
+  await page.getByRole("button", { name: "Create", exact: true }).click();
   await expect(page.getByText(AUTOMATION_PROMPT).first()).toBeVisible({
     timeout: 20_000,
   });
@@ -1071,8 +1070,10 @@ const driveAutomations = async (context: DriveContext): Promise<void> => {
     .getByRole("button", { name: new RegExp(AUTOMATION_PROMPT, "u") })
     .first()
     .click();
+  // The status icon contributes its own label first, so the date is not the
+  // start of the accessible name.
   const runRow = page
-    .getByRole("button", { name: /^\d{4}-\d{2}-\d{2} \d{2}:\d{2} · /u })
+    .getByRole("button", { name: /\d{4}-\d{2}-\d{2} \d{2}:\d{2} · /u })
     .first();
   await expect(runRow).toBeVisible({ timeout: 30_000 });
   await runRow.click();

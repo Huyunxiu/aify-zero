@@ -220,6 +220,31 @@ describe(getPartStatus, () => {
       "complete"
     );
   });
+
+  test("should treat a dynamic tool reporting code: 'error' as failed and code: 'ok' as complete", () => {
+    expect(
+      getPartStatus(
+        part({
+          type: "dynamic-tool",
+          toolName: "mcp__deploy",
+          state: "output-available",
+          input: {},
+          output: { code: "error", output: "boom" },
+        })
+      )
+    ).toBe("failed");
+    expect(
+      getPartStatus(
+        part({
+          type: "dynamic-tool",
+          toolName: "mcp__deploy",
+          state: "output-available",
+          input: {},
+          output: { code: "ok", output: "done" },
+        })
+      )
+    ).toBe("complete");
+  });
 });
 
 describe(getPartDurationMs, () => {

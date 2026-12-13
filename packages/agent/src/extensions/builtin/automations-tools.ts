@@ -41,7 +41,7 @@ export class AutomationsToolsExtension extends Extension {
     });
 
     for (const [name, automationTool] of Object.entries(tools)) {
-      api.tool(name, automationTool);
+      api.tool(name, automationTool, { dynamic: false });
     }
 
     api.instructionsSection({

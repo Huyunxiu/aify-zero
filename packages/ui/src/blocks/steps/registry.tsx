@@ -5,6 +5,7 @@ import { CompactionStep } from "./compaction";
 import { CreateSubagentStep } from "./create-subagent";
 import { DeleteFileStep } from "./delete-file";
 import { EditFileStep } from "./edit-file";
+import { ExtensionStepView } from "./extension";
 import { FallbackToolStep } from "./fallback-tool";
 import { GlobStep } from "./glob";
 import { GrepStep } from "./grep";
@@ -41,6 +42,7 @@ export const stepViews: StepViews = {
   // steps. Their silence is a decision, so it is written down rather than left
   // to a default branch.
   custom: NothingStep,
+  extension: ExtensionStepView,
   "session.title": NothingStep,
   reasoning: ReasoningStep,
   retry: RetryStep,

@@ -21,6 +21,7 @@ import { collectToolApprovals } from "ai/internal";
 
 import type { AgentContext } from "../agent-context";
 import type { AgentSession } from "../agent-session";
+import type { ToolRegistrationMeta } from "../extensions/manager";
 import type { InstructionsSection } from "../extensions/types";
 import type {
   HookContext,
@@ -143,6 +144,8 @@ export interface StepRunnerDeps {
    * 每次执行现读：扩展可能在会话装配之后才注册，构造 StepRunner 时它还不存在。
    */
   resolveCallTarget: CallTargetResolver;
+  /** Tool registration metadata (`dynamic`, `pluginId`) stamped onto `tool.input-start`. */
+  toolMeta?: ReadonlyMap<string, ToolRegistrationMeta>;
   /**
    * The route the call goes to: the media its model reads, and the shapes its
    * protocol accepts. Read per step, because a patch can move the session.
@@ -493,6 +496,13 @@ export class StepRunner {
           value as TextStreamPart<AgentToolSet>
         );
         if (event) {
+          if (event.type === "tool.input-start") {
+            const meta = this.#deps.toolMeta?.get(event.toolName);
+            if (meta?.dynamic) {
+              event.dynamic = true;
+              event.pluginId = meta.pluginId;
+            }
+          }
           await context.controller?.write(event);
         }
       }

@@ -2,6 +2,7 @@ import type { AgentUserPart, StepSource } from "@workspace/agent-client";
 import {
   AUTOMATION_STEP_SOURCE,
   DELEGATED_BOT_ROLE_PREFIX,
+  isExtensionStepSource,
   isJobNoticeText,
   JOB_NOTICE_OUTPUT_HEADER,
   JOB_NOTICE_STEP_SOURCE,
@@ -64,6 +65,29 @@ export const systemNoticeLabelKey = (
   }
   if (source === AUTOMATION_STEP_SOURCE) {
     return "automationNotice.marker";
+  }
+  return undefined;
+};
+
+/** Resolved display descriptor for a system-originated step source. */
+export type SystemNoticeDescriptor =
+  | { labelKey: SystemNoticeLabelKey; label?: never }
+  | { label: string; labelKey?: never };
+
+/**
+ * Resolves notice label metadata for both legacy and structured system step sources.
+ * @param source - Source tag on the user-side step.
+ * @returns Descriptor for system-originated steps, or `undefined` for human inputs.
+ */
+export const systemNoticeOf = (
+  source: StepSource | undefined
+): SystemNoticeDescriptor | undefined => {
+  const labelKey = systemNoticeLabelKey(source);
+  if (labelKey !== undefined) {
+    return { labelKey };
+  }
+  if (isExtensionStepSource(source) && source.origin === "system") {
+    return { label: source.label ?? source.kind };
   }
   return undefined;
 };
@@ -140,7 +164,7 @@ const isFailureStatus = (
  * whole report.
  */
 const noticeSummary = (
-  labelKey: SystemNoticeLabelKey,
+  labelKey: SystemNoticeLabelKey | undefined,
   view: NoticeView,
   wholeReport = false
 ): string => {
@@ -205,7 +229,7 @@ const NoticeDialog = ({
   view,
 }: {
   readonly label: string;
-  readonly labelKey: SystemNoticeLabelKey;
+  readonly labelKey: SystemNoticeLabelKey | undefined;
   readonly view: NoticeView;
 }) => (
   <DialogContent
@@ -243,10 +267,12 @@ type NoticeInput = "pointer" | "keyboard";
  * and the text carries its own status.
  */
 export const SystemNotice = ({
+  label: literalLabel,
   labelKey,
   parts,
 }: {
-  labelKey: SystemNoticeLabelKey;
+  label?: string;
+  labelKey?: SystemNoticeLabelKey;
   parts: AgentUserPart[];
 }) => {
   const { t } = useTranslation();
@@ -256,7 +282,7 @@ export const SystemNotice = ({
   useInstantDialog(open, reducedMotion || openedBy === "keyboard");
   const text = getUserMessageText(parts);
   const view = noticeView(text);
-  const label = t(labelKey);
+  const label = labelKey ? t(labelKey) : (literalLabel ?? "");
   const failure = isFailureStatus(view.status)
     ? t(NOTICE_FAILURE_LABEL_KEYS[view.status])
     : undefined;

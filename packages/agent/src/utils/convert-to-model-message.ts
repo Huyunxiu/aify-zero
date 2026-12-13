@@ -9,6 +9,7 @@ import type {
 import {
   getToolName,
   isAgentCustomContentPart,
+  isAgentExtensionPart,
   isAgentFilePart,
   isAgentReasoningPart,
   isAgentRetryPart,
@@ -42,6 +43,10 @@ function userPartsToModelContent(parts: AgentUserPart[]): UserContentParts {
   const content: UserContentParts = [];
 
   for (const part of parts) {
+    // Extension parts are strictly UI/bookkeeping metadata and never enter model history.
+    if (isAgentExtensionPart(part)) {
+      continue;
+    }
     if (isAgentTextPart(part)) {
       content.push({
         type: "text",
@@ -115,10 +120,14 @@ export async function convertStepToModelMessages<TOOLS extends ToolSet>(
 
   // steering step 属于 assistant turn，但模型看到的是一条 user 消息。
   if (step.type === "steering") {
+    const content = userPartsToModelContent(step.content);
+    if (content.length === 0) {
+      return [];
+    }
     return [
       {
         role: "user",
-        content: userPartsToModelContent(step.content),
+        content,
       },
     ];
   }
@@ -148,12 +157,15 @@ export async function convertToModelMessages<TOOLS extends ToolSet>(
   for (const turn of turns) {
     switch (turn.type) {
       case "user": {
-        modelMessages.push({
-          role: "user",
-          content: userPartsToModelContent(
-            turn.content.flatMap((step) => step.content)
-          ),
-        });
+        const content = userPartsToModelContent(
+          turn.content.flatMap((step) => step.content)
+        );
+        if (content.length > 0) {
+          modelMessages.push({
+            role: "user",
+            content,
+          });
+        }
         break;
       }
       case "compaction": {
@@ -174,9 +186,7 @@ export async function convertToModelMessages<TOOLS extends ToolSet>(
             const content: AssistantContent = [];
 
             for (const part of block) {
-              // 重试记录是给读者看的一行，不是模型说的话：它既不进内容，也
-              // 不该落到下面的兜底告警里。
-              if (isAgentRetryPart(part)) {
+              if (isAgentRetryPart(part) || isAgentExtensionPart(part)) {
                 continue;
               }
 
@@ -431,10 +441,13 @@ export async function convertToModelMessages<TOOLS extends ToolSet>(
             // 和工具结果冲掉，再按原位置放一条 user 消息。
             if (step.type === "steering") {
               await processBlock();
-              modelMessages.push({
-                role: "user",
-                content: userPartsToModelContent(step.content),
-              });
+              const content = userPartsToModelContent(step.content);
+              if (content.length > 0) {
+                modelMessages.push({
+                  role: "user",
+                  content,
+                });
+              }
               continue;
             }
 

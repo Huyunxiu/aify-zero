@@ -163,7 +163,8 @@ function hasTurnChain(
       if (
         !isAgentTextPart(part) &&
         part.type !== "custom" &&
-        part.type !== "session.title"
+        part.type !== "session.title" &&
+        !(part.type === "extension" && part.visibility === "silent")
       ) {
         return true;
       }

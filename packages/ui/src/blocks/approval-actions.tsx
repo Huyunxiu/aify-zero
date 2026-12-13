@@ -1,4 +1,5 @@
 import type {
+  ApprovalOutcome,
   ApprovalRequestDescriptor,
   PersistentAllowRuleScope,
 } from "@workspace/agent-client";
@@ -15,6 +16,7 @@ import type { ToolApprovalAnswer } from "./chain-of-turn";
 
 export type ApprovalActionsProps = {
   approved?: boolean;
+  outcome?: ApprovalOutcome;
   requestReason?: string;
   descriptor?: ApprovalRequestDescriptor;
   disabled?: boolean;
@@ -112,6 +114,7 @@ function persistentActionCopy(
  */
 export function ApprovalActions({
   approved,
+  outcome,
   requestReason,
   descriptor,
   disabled = false,
@@ -151,6 +154,11 @@ export function ApprovalActions({
   };
 
   if (approved !== undefined) {
+    const scopeLabel =
+      approved && outcome?.allowRuleScope
+        ? t(`approvalActions.scope.${outcome.allowRuleScope}`)
+        : undefined;
+
     return (
       <div className="inline-flex items-center gap-1.5 font-medium text-xs text-muted-foreground">
         {approved ? (
@@ -162,6 +170,7 @@ export function ApprovalActions({
           {approved
             ? t("approvalActions.approved")
             : t("approvalActions.denied")}
+          {scopeLabel ? ` · ${scopeLabel}` : null}
         </span>
       </div>
     );

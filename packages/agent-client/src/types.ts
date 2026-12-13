@@ -36,6 +36,46 @@ export type JSONObject = {
 
 export type AgentRuntimeContext = Record<string, unknown>;
 
+/** Namespace-isolated metadata bag keyed by `pluginId`. */
+export type ExtensionBag = Record<string, JSONObject>;
+
+/** Fallback summary used when an extension part has no registered UI view. */
+export type ExtensionPartFallback = {
+  title?: string;
+  text?: string;
+};
+
+/** Plugin id and part kind for the built-in session title extension. */
+export const TITLE_PLUGIN_ID = "builtin.title";
+export const TITLE_PART_KIND = "session-title";
+
+/**
+ * Shallow-merge two namespace-isolated extension metadata bags per `pluginId`.
+ * @param base - Existing extension metadata bag.
+ * @param patch - Incoming extension metadata bag.
+ * @returns Merged bag, or `undefined` when both inputs are empty.
+ */
+export function mergeExtensionBags(
+  base?: ExtensionBag,
+  patch?: ExtensionBag
+): ExtensionBag | undefined {
+  if (!base && !patch) {
+    return undefined;
+  }
+  const merged: ExtensionBag = {};
+  if (base) {
+    for (const [pluginId, data] of Object.entries(base)) {
+      merged[pluginId] = { ...data };
+    }
+  }
+  if (patch) {
+    for (const [pluginId, data] of Object.entries(patch)) {
+      merged[pluginId] = { ...merged[pluginId], ...data };
+    }
+  }
+  return Object.keys(merged).length > 0 ? merged : undefined;
+}
+
 /** 这次压缩为什么发生。 */
 export type CompactionTrigger = "pressure" | "manual" | "overflow";
 
@@ -146,6 +186,8 @@ type TextStreamToolInputStartEvent = TextStreamEventBase & {
   toolMetadata?: JSONObject;
   providerExecuted?: boolean;
   dynamic?: boolean;
+  pluginId?: string;
+  extensions?: ExtensionBag;
   title?: string;
 };
 type TextStreamToolInputEndEvent = TextStreamEventBase & {
@@ -168,6 +210,7 @@ export type TextStreamToolApprovalRequestEvent = TextStreamEventBase & {
   reason?: string;
   isAutomatic?: boolean;
   signature?: string;
+  extensions?: ExtensionBag;
 };
 export type TextStreamToolApprovalResponseEvent = TextStreamEventBase & {
   type: "tool.approval-response";
@@ -180,6 +223,10 @@ export type TextStreamToolApprovalResponseEvent = TextStreamEventBase & {
    */
   allowRuleScope?: AllowRuleScope;
   /**
+   * Host-level approval outcome metadata recorded symmetrically with `descriptor`.
+   */
+  outcome?: ApprovalOutcome;
+  /**
    * Opaque, JSON-serializable payload for the application.
    *
    * It rides along with the answer and is kept on the approval, so a feature
@@ -187,6 +234,7 @@ export type TextStreamToolApprovalResponseEvent = TextStreamEventBase & {
    * never reads it, and it is not sent to the model.
    */
   data?: JSONObject;
+  extensions?: ExtensionBag;
   providerExecuted?: boolean;
   providerMetadata?: ProviderMetadata;
 };
@@ -220,21 +268,31 @@ type TextStreamToolOutputDeniedEvent<TOOLS extends ToolSet> =
     };
 export type TextStreamStartStepEvent = TextStreamEventBase & {
   type: "step.start";
-  stepType: AgentStep<any>["type"];
-  /**
-   * The input facts of this call: the model, the policy, and the digests of the
-   * prompt and the tools. A step that calls no model has none, and the assembler
-   * draws no step for it without one.
-   */
-  request: StepRequest;
-};
+} & (
+    | {
+        stepType: "extension";
+        pluginId: string;
+        kind: string;
+        /** Optional when the extension step makes no model call. */
+        request?: StepRequest;
+      }
+    | {
+        stepType: Exclude<AgentStep<any>["type"], "extension">;
+        /**
+         * The input facts of this call: the model, the policy, and the digests of the
+         * prompt and the tools. A step that calls no model has none, and the assembler
+         * draws no step for it without one.
+         */
+        request: StepRequest;
+      }
+  );
 export type TextStreamFinishStepEvent = AgentStepStatus &
   TextStreamEventBase & {
     type: "step.finish";
-    usage: LanguageModelUsage;
-    finishReason: FinishReason;
-    rawFinishReason: string | undefined;
-    providerMetadata: ProviderMetadata | undefined;
+    usage?: LanguageModelUsage;
+    finishReason?: FinishReason;
+    rawFinishReason?: string;
+    providerMetadata?: ProviderMetadata;
     metadata?: StepMetadata;
   };
 export type TextStreamStepMetadataEvent = TextStreamEventBase & {
@@ -289,16 +347,49 @@ export type TextStreamFinishTurnEvent = AgentTurnStatus &
     contextTokens?: number;
   };
 
+/** Legacy title start event; kept for stored transcripts. */
 export type TextStreamTitleStartEvent = TextStreamEventBase & {
   id: string;
   type: "session.title.start";
   createdAt: number;
 };
+/** Legacy title end event; kept for stored transcripts. */
 export type TextStreamTitleEndEvent = TextStreamEventBase & {
   id: string;
   type: "session.title.end";
   title: string;
   createdAt: number;
+};
+/** Creates or updates a declarative plugin content part in the current step. */
+export type TextStreamExtensionPartUpsertEvent = TextStreamEventBase & {
+  type: "extension.part.upsert";
+  id: string;
+  pluginId: string;
+  kind: string;
+  version: number;
+  visibility: "visible" | "silent";
+  data: JSONValue;
+  fallback?: ExtensionPartFallback;
+  /** Defaults to `"streaming"`. Set `"done"` for a single-shot part. */
+  state?: "streaming" | "done";
+  /** Applied when first opened as streaming: keep `"done"` or `"retract"` on abort/error. */
+  onInterrupt?: "done" | "retract";
+};
+/** Marks a streaming plugin content part complete and sets its final payload. */
+export type TextStreamExtensionPartEndEvent = TextStreamEventBase & {
+  type: "extension.part.end";
+  id: string;
+  pluginId?: string;
+  kind?: string;
+  data?: JSONValue;
+  fallback?: ExtensionPartFallback;
+};
+/** Removes a plugin content part and drops its extension step when it becomes empty. */
+export type TextStreamExtensionPartRetractEvent = TextStreamEventBase & {
+  type: "extension.part.retract";
+  id: string;
+  pluginId?: string;
+  kind?: string;
 };
 /**
  * 一次压缩即将开始。
@@ -366,8 +457,12 @@ export type AgentStreamEvent<TOOLS extends ToolSet> =
   | TextStreamErrorEvent
   | TextStreamCompactionStartEvent
   | TextStreamCompactionErrorEvent
-  | TextStreamCompactionEndEvent;
+  | TextStreamCompactionEndEvent
+  | TextStreamExtensionPartUpsertEvent
+  | TextStreamExtensionPartEndEvent
+  | TextStreamExtensionPartRetractEvent;
 
+/** Legacy session title part; kept for stored transcripts. */
 export type AgentSessionTitlePart = {
   id: string;
   type: "session.title";
@@ -380,10 +475,38 @@ export type AgentSessionTitlePart = {
    */
   state?: "streaming" | "done";
 };
+/** Legacy session title part guard; kept for stored transcripts. */
 export function isAgentSessionTitlePart<TOOLS extends ToolSet>(
   part: AgentPart<TOOLS>
 ): part is AgentSessionTitlePart {
   return part.type === "session.title";
+}
+
+/**
+ * Self-describing content part produced by a runtime extension.
+ *
+ * Excluded from model message projection so unloading an extension never alters
+ * conversation history sent to models.
+ */
+export type AgentExtensionPart = {
+  type: "extension";
+  id: string;
+  pluginId: string;
+  kind: string;
+  version: number;
+  state: "streaming" | "done";
+  visibility: "visible" | "silent";
+  data: JSONValue;
+  fallback?: ExtensionPartFallback;
+  createdAt: number;
+  completedAt?: number;
+};
+
+/** Type guard for {@link AgentExtensionPart}. */
+export function isAgentExtensionPart<TOOLS extends ToolSet>(
+  part: AgentPart<TOOLS>
+): part is AgentExtensionPart {
+  return part.type === "extension";
 }
 
 /**
@@ -619,6 +742,42 @@ type ValueOf<
   ObjectType,
   ValueType extends keyof ObjectType = keyof ObjectType,
 > = ObjectType[ValueType];
+/** Host-level approval outcome metadata stored on resolved tool approvals. */
+export type ApprovalOutcome = {
+  allowRuleScope?: AllowRuleScope;
+  decidedBy?: "operator" | "judge" | "rule";
+};
+
+type AgentToolApprovalCommon = {
+  id: string;
+  descriptor?: unknown;
+  requestReason?: string;
+  isAutomatic?: boolean;
+  signature?: string;
+  inputSchemaInput?: unknown;
+  createdAt: number;
+  extensions?: ExtensionBag;
+};
+
+/** Pending approval state before an operator or automatic judge answers. */
+export type AgentToolApprovalPending = AgentToolApprovalCommon & {
+  approved?: never;
+  reason?: never;
+  data?: never;
+  outcome?: never;
+  approvedAt?: number;
+};
+
+/** Resolved approval state after an approval response lands. */
+export type AgentToolApprovalResolved<APPROVED extends boolean = boolean> =
+  AgentToolApprovalCommon & {
+    approved: APPROVED;
+    reason?: string;
+    data?: JSONObject;
+    outcome?: ApprovalOutcome;
+    approvedAt?: number;
+  };
+
 /**
  * A UI tool invocation contains all the information needed to render a tool invocation in the UI.
  *
@@ -635,6 +794,7 @@ type AgentToolInvocationBase<INPUT, OUTPUT> = {
   toolCallId: string;
   title?: string;
   toolMetadata?: JSONObject;
+  extensions?: ExtensionBag;
   /**
    * Whether the tool call was executed by the provider.
    */
@@ -665,20 +825,7 @@ type AgentToolInvocationBase<INPUT, OUTPUT> = {
       output?: never;
       errorText?: never;
       callProviderMetadata?: ProviderMetadata;
-      approval: {
-        id: string;
-        approved?: never;
-        descriptor?: unknown;
-        requestReason?: string;
-        reason?: never;
-        data?: never;
-        isAutomatic?: boolean;
-        signature?: string;
-        inputSchemaInput?: unknown;
-
-        createdAt: number;
-        approvedAt?: number;
-      };
+      approval: AgentToolApprovalPending;
     }
   | {
       state: "approval-responded";
@@ -686,20 +833,7 @@ type AgentToolInvocationBase<INPUT, OUTPUT> = {
       output?: never;
       errorText?: never;
       callProviderMetadata?: ProviderMetadata;
-      approval: {
-        id: string;
-        approved: boolean;
-        descriptor?: unknown;
-        requestReason?: string;
-        reason?: string;
-        data?: JSONObject;
-        isAutomatic?: boolean;
-        signature?: string;
-        inputSchemaInput?: unknown;
-
-        createdAt: number;
-        approvedAt: number;
-      };
+      approval: AgentToolApprovalResolved & { approvedAt: number };
     }
   | {
       state: "output-available";
@@ -709,20 +843,7 @@ type AgentToolInvocationBase<INPUT, OUTPUT> = {
       callProviderMetadata?: ProviderMetadata;
       resultProviderMetadata?: ProviderMetadata;
       preliminary?: boolean;
-      approval?: {
-        id: string;
-        approved: true;
-        descriptor?: unknown;
-        requestReason?: string;
-        reason?: string;
-        data?: JSONObject;
-        isAutomatic?: boolean;
-        signature?: string;
-        inputSchemaInput?: unknown;
-
-        createdAt: number;
-        approvedAt?: number;
-      };
+      approval?: AgentToolApprovalResolved<true>;
     }
   | {
       state: "output-error";
@@ -732,20 +853,7 @@ type AgentToolInvocationBase<INPUT, OUTPUT> = {
       errorText: string;
       callProviderMetadata?: ProviderMetadata;
       resultProviderMetadata?: ProviderMetadata;
-      approval?: {
-        id: string;
-        approved: true;
-        descriptor?: unknown;
-        requestReason?: string;
-        reason?: string;
-        data?: JSONObject;
-        isAutomatic?: boolean;
-        signature?: string;
-        inputSchemaInput?: unknown;
-
-        createdAt: number;
-        approvedAt?: number;
-      };
+      approval?: AgentToolApprovalResolved<true>;
     }
   | {
       state: "output-denied";
@@ -763,20 +871,7 @@ type AgentToolInvocationBase<INPUT, OUTPUT> = {
        * The user's answer, when a user gave one. A refusal by a policy, a hook, or
        * the host has none: nobody was asked, and `approvedAt` would be a fiction.
        */
-      approval?: {
-        id: string;
-        approved: false;
-        descriptor?: unknown;
-        requestReason?: string;
-        reason?: string;
-        data?: JSONObject;
-        isAutomatic?: boolean;
-        signature?: string;
-        inputSchemaInput?: unknown;
-
-        createdAt: number;
-        approvedAt: number;
-      };
+      approval?: AgentToolApprovalResolved<false> & { approvedAt: number };
     }
 );
 
@@ -805,6 +900,8 @@ export type AgentDynamicToolPart = AgentToolInvocationBase<unknown, unknown> & {
    * Name of the tool that is being called.
    */
   toolName: string;
+  /** Extension or MCP server source identifier. */
+  pluginId?: string;
 
   rawInput: string;
 };
@@ -846,7 +943,7 @@ export function getToolName(part: AgentToolPart): string {
 /**
  * Parts a user step can hold.
  */
-export type AgentUserPart = AgentTextPart | AgentFilePart;
+export type AgentUserPart = AgentTextPart | AgentFilePart | AgentExtensionPart;
 /**
  * Parts an assistant step can hold. Reasoning and tool activity only exist on
  * the assistant side, files only on the user side.
@@ -858,7 +955,8 @@ export type AgentAssistantPart<TOOLS extends ToolSet> =
   | AgentStaticToolPart<TOOLS>
   | AgentDynamicToolPart
   | AgentRetryPart
-  | AgentSessionTitlePart;
+  | AgentSessionTitlePart
+  | AgentExtensionPart;
 /**
  * Every part a step can hold, whichever side produced it.
  *
@@ -900,29 +998,51 @@ export const SUBAGENT_NOTICE_STEP_SOURCE = "subagent-settled";
 /** The step source of one Automation firing. */
 export const AUTOMATION_STEP_SOURCE = "automation";
 
-/** 一条用户侧步骤的来源。 */
-export type StepSource =
+/** Built-in string step sources kept for backward compatibility. */
+export type LegacyStepSource =
   | "user"
   | typeof JOB_NOTICE_STEP_SOURCE
   | typeof TIMER_STEP_SOURCE
   | typeof SUBAGENT_NOTICE_STEP_SOURCE
   | typeof AUTOMATION_STEP_SOURCE;
 
-/**
- * 这一步是不是系统写进来的，而不是用户说的话。
- *
- * 凡是「要不要把这一步当成用户输入」的判断都走这里：会话标题的取样、引导步骤
- * 的来源、界面的气泡。每加一种来源只改这个函数，不要在调用点各自列举。
- * @param source - step 上的来源标记。
- * @returns 系统来源为 true；用户说的话和没有标记的都是 false。
- */
-export const isSystemStepSource = (
+/** Structured step source produced by a plugin or external channel. */
+export type ExtensionStepSource = {
+  /** Distinguishes human messages from external channels (`"user"`) vs system triggers (`"system"`). */
+  origin: "user" | "system";
+  pluginId: string;
+  kind: string;
+  label?: string;
+  data?: JSONObject;
+};
+
+/** Origin tag of a user-side step. */
+export type StepSource = LegacyStepSource | ExtensionStepSource;
+
+/** Type guard for {@link ExtensionStepSource}. */
+export function isExtensionStepSource(
   source?: StepSource
-): source is Exclude<StepSource, "user"> =>
-  source === JOB_NOTICE_STEP_SOURCE ||
-  source === TIMER_STEP_SOURCE ||
-  source === SUBAGENT_NOTICE_STEP_SOURCE ||
-  source === AUTOMATION_STEP_SOURCE;
+): source is ExtensionStepSource {
+  return typeof source === "object" && source !== null;
+}
+
+/**
+ * Returns whether a step was injected by the system rather than written by a person.
+ *
+ * Every surface that decides whether a step counts as human input (session title
+ * sampling, session outline, user bubble rendering) reads this single predicate.
+ * @param source - Source tag on the step.
+ * @returns `true` for system-originated steps; `false` for human inputs or omitted sources.
+ */
+export const isSystemStepSource = (source?: StepSource): boolean => {
+  if (source === undefined) {
+    return false;
+  }
+  if (typeof source === "string") {
+    return source !== "user";
+  }
+  return source.origin === "system";
+};
 
 export type AgentStepBase = AgentStepStatus & {
   /**
@@ -952,6 +1072,7 @@ export type AgentStepBase = AgentStepStatus & {
   providerMetadata?: ProviderMetadata;
 
   metadata?: StepMetadata;
+  extensions?: ExtensionBag;
 };
 
 export type AgentTurnBase = AgentTurnStatus & {
@@ -996,6 +1117,7 @@ export type AgentTurnBase = AgentTurnStatus & {
   finishReason?: FinishReason;
   rawFinishReason?: string;
   providerMetadata?: ProviderMetadata;
+  extensions?: ExtensionBag;
 };
 
 /**
@@ -1055,6 +1177,7 @@ export type AgentSteeringStep = AgentStepBase & {
   content: AgentUserPart[];
 };
 
+/** Legacy session title step; kept for stored transcripts. */
 export type AgentSessionTitleStep = AgentStepBase & {
   /**
    * The type of the step.
@@ -1066,6 +1189,27 @@ export type AgentSessionTitleStep = AgentStepBase & {
   /** The input facts of the model call that produced this step. */
   request: StepRequest;
 };
+
+/**
+ * Generic auxiliary step owned by a runtime extension.
+ *
+ * Excluded from model message projection; carries optional `request` and `usage`
+ * when the extension task calls a model.
+ */
+export type AgentExtensionStep = AgentStepBase & {
+  type: "extension";
+  pluginId: string;
+  kind: string;
+  content: AgentExtensionPart[];
+  request?: StepRequest;
+};
+
+/** Type guard for {@link AgentExtensionStep}. */
+export function isAgentExtensionStep<TOOLS extends ToolSet>(
+  step: AgentStep<TOOLS>
+): step is AgentExtensionStep {
+  return step.type === "extension";
+}
 
 /**
  * 压缩标记。自动压缩时，它在 turn content 中的位置就是边界：投影扫到它时
@@ -1109,7 +1253,8 @@ export type AgentStep<TOOLS extends ToolSet> =
   | AgentAssistantStep<TOOLS>
   | AgentCompactionStep
   | AgentSteeringStep
-  | AgentSessionTitleStep;
+  | AgentSessionTitleStep
+  | AgentExtensionStep;
 
 export function isAgentSteeringStep<TOOLS extends ToolSet>(
   step: AgentStep<TOOLS>
@@ -1150,6 +1295,7 @@ export type AgentAssistantTurn<TOOLS extends ToolSet> = AgentTurnBase & {
     | AgentAssistantStep<TOOLS>
     | AgentCompactionStep
     | AgentSteeringStep
+    | AgentExtensionStep
   )[];
 };
 
