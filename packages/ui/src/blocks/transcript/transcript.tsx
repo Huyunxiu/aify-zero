@@ -186,7 +186,7 @@ export function Transcript({
   const contentRef = React.useRef<HTMLDivElement>(null);
 
   return (
-    <div className="relative h-full" ref={contentRef}>
+    <div className="relative h-full" data-part="transcript" ref={contentRef}>
       <MessageScrollerProvider
         autoScroll
         defaultScrollPosition="end"

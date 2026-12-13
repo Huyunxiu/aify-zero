@@ -66,7 +66,7 @@ export type ReviewViewProps = {
  */
 export function ReviewView({ active, sessionId }: ReviewViewProps) {
   const { t } = useTranslation();
-  const isDark = useTheme().resolvedTheme === "dark";
+  const isDark = useTheme().resolvedMode === "dark";
   const queryClient = useQueryClient();
   const { model } = useFileTree({
     paths: [],
@@ -347,12 +347,12 @@ function ReviewDiff({
   readonly layout: DiffLayout;
 }) {
   const { t } = useTranslation();
-  const { resolvedTheme, palette } = useTheme();
-  const isDark = resolvedTheme === "dark";
+  const { resolvedMode, themeId } = useTheme();
+  const isDark = resolvedMode === "dark";
   const items = React.useMemo(() => (item === null ? [] : [item]), [item]);
   const options = React.useMemo(
-    () => codeViewOptions({ isDark, layout, palette }),
-    [isDark, layout, palette]
+    () => codeViewOptions({ isDark, layout, themeId }),
+    [isDark, layout, themeId]
   );
 
   if (item === null) {

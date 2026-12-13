@@ -1,5 +1,5 @@
 import { useOptionalTheme } from "@workspace/ui/blocks/theme-provider";
-import { paletteSyntaxThemes, SHIPPING_PALETTE } from "@workspace/ui/theme";
+import { DEFAULT_THEME_ID, themeSyntaxThemes } from "@workspace/ui/theme";
 import * as React from "react";
 
 import { loadHighlighter } from "../lib/highlighter";
@@ -16,8 +16,8 @@ type Highlighted = {
 export function useHighlightedCode(value: string, language: string) {
   // Trim the trailing newline so highlighted blocks do not render an extra blank line.
   const code = value.endsWith("\n") ? value.slice(0, -1) : value;
-  const palette = useOptionalTheme()?.palette ?? SHIPPING_PALETTE;
-  const syntax = paletteSyntaxThemes(palette);
+  const themeId = useOptionalTheme()?.themeId ?? DEFAULT_THEME_ID;
+  const syntax = themeSyntaxThemes(themeId);
   const lightTheme = syntax.light.code;
   const darkTheme = syntax.dark.code;
 

@@ -23,8 +23,8 @@ Refs: AIFY0-78
   Keep the whole header at 100 characters or less.
 - **body**: optional. Say why the change is necessary. Keep each line at 100 characters or less.
   Put one blank line between the header and the body.
-- **footer**: optional. Put the Linear key on a `Refs:` line: `Refs: AIFY0-78`. Linear links the
-  commit to the issue from this line.
+- **footer**: optional. When the work has a Linear issue, put the key on a `Refs:` line:
+  `Refs: AIFY0-78`. Linear links the commit to the issue from this line.
 
 `type` and `scope` are English. So is every other part of the message. See `language.md`.
 

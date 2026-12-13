@@ -62,7 +62,7 @@ export function SubagentApprovalBar() {
   }
 
   return (
-    <div className="flex items-start gap-2 rounded-lg border border-border bg-card px-2.5 py-2 shadow-2xs">
+    <div className="flex items-start gap-2 rounded-lg bg-card px-2.5 py-2 shadow-2xs">
       <AlertTriangleIcon
         aria-hidden
         className="mt-1 size-3.5 shrink-0 text-warning"

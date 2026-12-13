@@ -1,6 +1,4 @@
 import { useTheme } from "@workspace/ui/blocks/theme-provider";
-import { Button } from "@workspace/ui/components/button";
-import { Input } from "@workspace/ui/components/input";
 import {
   Select,
   SelectContent,
@@ -9,14 +7,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@workspace/ui/components/select";
-import { Slider } from "@workspace/ui/components/slider";
-import {
-  CUSTOM_PALETTE,
-  isHexColor,
-  lockedPaletteMode,
-  normalizeHex,
-} from "@workspace/ui/theme";
-import { useEffect, useState } from "react";
+import { lockedThemeMode } from "@workspace/ui/theme";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -42,7 +33,6 @@ function SettingSelectRow<Value extends string>({
   description,
   note,
   disabled = false,
-  extraAction,
   items,
   value,
   onChange,
@@ -51,7 +41,6 @@ function SettingSelectRow<Value extends string>({
   description: string;
   note?: string;
   disabled?: boolean;
-  extraAction?: React.ReactNode;
   items: readonly Option<Value>[];
   value: Value;
   onChange: (value: Value) => void;
@@ -68,7 +57,6 @@ function SettingSelectRow<Value extends string>({
       {/* The control goes in `actions`: the description's line clamp carries
           `overflow: hidden`, which would cut off its outer shadow. */}
       <SettingItemActions>
-        {extraAction}
         <Select
           disabled={disabled}
           items={[...items]}
@@ -79,7 +67,7 @@ function SettingSelectRow<Value extends string>({
           }}
           value={value}
         >
-          <SelectTrigger className="w-36 border-none shadow-xs">
+          <SelectTrigger className="w-40 border-none shadow-xs">
             <SelectValue />
           </SelectTrigger>
           <SelectContent alignItemWithTrigger>
@@ -97,92 +85,30 @@ function SettingSelectRow<Value extends string>({
   );
 }
 
-/** Color swatch picker paired with an editable `#rrggbb` hex input. */
-function ColorControl({
-  label,
-  value,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  onChange: (hex: string) => void;
-}) {
-  const [draft, setDraft] = useState(value);
-
-  useEffect(() => {
-    setDraft(value);
-  }, [value]);
-
-  return (
-    <div className="flex items-center gap-2">
-      <div
-        className="relative size-7 shrink-0 overflow-hidden rounded-md border border-border shadow-2xs has-[:focus-visible]:focus-ring"
-        style={{ backgroundColor: value }}
-      >
-        <input
-          type="color"
-          aria-label={label}
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-          className="absolute inset-0 size-full cursor-pointer opacity-0"
-        />
-      </div>
-      <Input
-        aria-label={label}
-        value={draft}
-        onChange={(event) => {
-          const next = event.target.value;
-          setDraft(next);
-          if (isHexColor(next)) {
-            onChange(next.trim().toLowerCase());
-          }
-        }}
-        onBlur={() => {
-          const normalized = normalizeHex(draft);
-          if (normalized !== null) {
-            setDraft(normalized);
-            onChange(normalized);
-          } else {
-            setDraft(value);
-          }
-        }}
-        className="h-8 w-24 font-mono text-xs tabular-nums uppercase"
-      />
-    </div>
-  );
-}
-
 export function AppearanceSettings() {
   const { t } = useTranslation();
-
   const themeContext = useTheme();
-  const isCustom = themeContext.palette === CUSTOM_PALETTE;
 
-  const themes = themeContext.themes.map((theme) => ({
-    label: t(`settings.appearance.theme.${theme}`),
-    value: theme,
+  const themes = themeContext.themes.map((id) => ({
+    label: t(`settings.appearance.theme.${id}`),
+    value: id,
   }));
 
-  // The names come from the registry, so a palette cannot exist in the stylesheet and be
-  // missing here. The keys are typed against the same union, which is what makes a new
-  // palette a compile error until it has a label.
-  const palettes = themeContext.palettes.map((palette) => ({
-    label: t(`settings.appearance.palette.${palette}`),
-    value: palette,
+  const modePreferences = themeContext.modePreferences.map((preference) => ({
+    label: t(`settings.appearance.mode.${preference}`),
+    value: preference,
   }));
 
-  const lockedMode = lockedPaletteMode(themeContext.palette);
-  const themeLocked = isCustom || lockedMode !== null;
+  const lockedMode = lockedThemeMode(themeContext.themeId);
+  const modeLocked = lockedMode !== null;
 
-  let themeNote: string | undefined;
-  if (isCustom) {
-    themeNote = t("settings.appearance.theme.customNote");
-  } else if (lockedMode !== null) {
-    themeNote = t("settings.appearance.theme.lockedModeNote", {
-      mode: t(`settings.appearance.theme.${lockedMode}`),
-      palette: t(`settings.appearance.palette.${themeContext.palette}`),
-    });
-  }
+  const modeNote =
+    lockedMode === null
+      ? undefined
+      : t("settings.appearance.mode.lockedModeNote", {
+          mode: t(`settings.appearance.mode.${lockedMode}`),
+          theme: t(`settings.appearance.theme.${themeContext.themeId}`),
+        });
 
   return (
     <div className="mx-auto flex w-2xl flex-col">
@@ -193,104 +119,20 @@ export function AppearanceSettings() {
         <SettingSelectRow
           title={t("settings.appearance.theme.title")}
           description={t("settings.appearance.theme.description")}
-          note={themeNote}
-          disabled={themeLocked}
           items={themes}
-          value={themeContext.theme}
-          onChange={themeContext.setTheme}
+          value={themeContext.themeId}
+          onChange={themeContext.setThemeId}
         />
         <SettingSeparator />
         <SettingSelectRow
-          title={t("settings.appearance.palette.title")}
-          description={t("settings.appearance.palette.description")}
-          extraAction={
-            isCustom ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={themeContext.resetCustomPalette}
-              >
-                {t("settings.appearance.custom.reset")}
-              </Button>
-            ) : undefined
-          }
-          items={palettes}
-          value={themeContext.palette}
-          onChange={themeContext.setPalette}
+          title={t("settings.appearance.mode.title")}
+          description={t("settings.appearance.mode.description")}
+          note={modeNote}
+          disabled={modeLocked}
+          items={modePreferences}
+          value={themeContext.modePreference}
+          onChange={themeContext.setModePreference}
         />
-        {isCustom ? (
-          <>
-            <SettingSeparator />
-            <SettingItem variant="muted">
-              <SettingItemContent>
-                <SettingItemTitle>
-                  {t("settings.appearance.custom.background")}
-                </SettingItemTitle>
-              </SettingItemContent>
-              <SettingItemActions>
-                <ColorControl
-                  label={t("settings.appearance.custom.background")}
-                  value={themeContext.customPalette.background}
-                  onChange={(background) =>
-                    themeContext.setCustomPalette({
-                      ...themeContext.customPalette,
-                      background,
-                    })
-                  }
-                />
-              </SettingItemActions>
-            </SettingItem>
-            <SettingSeparator />
-            <SettingItem variant="muted">
-              <SettingItemContent>
-                <SettingItemTitle>
-                  {t("settings.appearance.custom.accent")}
-                </SettingItemTitle>
-              </SettingItemContent>
-              <SettingItemActions>
-                <ColorControl
-                  label={t("settings.appearance.custom.accent")}
-                  value={themeContext.customPalette.accent}
-                  onChange={(accent) =>
-                    themeContext.setCustomPalette({
-                      ...themeContext.customPalette,
-                      accent,
-                    })
-                  }
-                />
-              </SettingItemActions>
-            </SettingItem>
-            <SettingSeparator />
-            <SettingItem variant="muted">
-              <SettingItemContent>
-                <SettingItemTitle>
-                  {t("settings.appearance.custom.contrast")}
-                </SettingItemTitle>
-              </SettingItemContent>
-              <SettingItemActions>
-                <Slider
-                  size="compact"
-                  value={themeContext.customPalette.contrast}
-                  onChange={(next) => {
-                    if (typeof next === "number") {
-                      themeContext.setCustomPalette({
-                        ...themeContext.customPalette,
-                        contrast: next,
-                      });
-                    }
-                  }}
-                  min={0}
-                  max={100}
-                  step={1}
-                  showValue
-                  valuePosition="right"
-                  label={t("settings.appearance.custom.contrast")}
-                  className="mb-0 w-44"
-                />
-              </SettingItemActions>
-            </SettingItem>
-          </>
-        ) : null}
       </SettingGroup>
     </div>
   );

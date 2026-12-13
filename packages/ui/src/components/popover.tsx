@@ -28,6 +28,7 @@ function PopoverContent({
 }: React.ComponentProps<typeof PopoverContentPrimitive>) {
   return (
     <PopoverContentPrimitive
+      data-part="popover"
       align={align}
       alignOffset={alignOffset}
       side={side}

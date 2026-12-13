@@ -418,6 +418,7 @@ export const AgentStepContent = ({
       )}
       showCloseButton={false}
       size="large"
+      surface="child"
       onClick={(event) => {
         onClick?.(event);
         if (event.target === event.currentTarget) {

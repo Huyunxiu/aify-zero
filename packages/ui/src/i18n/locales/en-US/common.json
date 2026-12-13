@@ -40,26 +40,20 @@
       "title": "Appearance",
       "theme": {
         "title": "Theme",
-        "description": "Change the application theme",
+        "description": "Visual style, surfaces, and colors of the interface",
+        "system": "System",
+        "slate": "Slate",
+        "cinder": "Cinder",
+        "frost": "Frost",
+        "paper": "Paper"
+      },
+      "mode": {
+        "title": "Mode preference",
+        "description": "Light, dark, or follow the system",
         "light": "Light",
         "dark": "Dark",
         "system": "System",
-        "customNote": "Controlled by the custom background color.",
-        "lockedModeNote": "{{palette}} supports {{mode}} mode only."
-      },
-      "palette": {
-        "title": "Palette",
-        "description": "The colours the theme is drawn from",
-        "system": "System",
-        "catppuccin": "Catppuccin",
-        "dracula": "Dracula",
-        "custom": "Custom"
-      },
-      "custom": {
-        "background": "Background",
-        "accent": "Accent",
-        "contrast": "Contrast",
-        "reset": "Reset"
+        "lockedModeNote": "{{theme}} supports {{mode}} mode only."
       }
     },
     "shortcuts": {

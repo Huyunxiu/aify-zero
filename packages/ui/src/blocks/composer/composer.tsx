@@ -207,6 +207,7 @@ export const Composer = ({
   return (
     <ComposerRuntimeContext.Provider value={runtime}>
       <form
+        data-part="composer"
         className={cn("w-full", className)}
         onDragOver={handleDragOver}
         onDrop={handleDrop}

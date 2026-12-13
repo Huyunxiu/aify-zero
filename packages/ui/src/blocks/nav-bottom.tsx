@@ -24,7 +24,7 @@ export function NavBottom() {
           <Bolt strokeWidth={1.5} />
           <span>{t("settings.title")}</span>
           <ShortcutHint
-            className="ml-auto bg-neutral-0 opacity-0 shadow-2xs transition-opacity group-hover/menu-button:opacity-100"
+            className="ml-auto bg-card opacity-0 shadow-2xs transition-opacity group-hover/menu-button:opacity-100"
             id="open-settings"
           />
         </SidebarMenuButton>

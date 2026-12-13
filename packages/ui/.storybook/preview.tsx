@@ -7,8 +7,9 @@ import { SubagentOpenerProvider } from "../src/blocks/subagent-open";
 import { ThemeProvider, useTheme } from "../src/blocks/theme-provider";
 import { Toaster } from "../src/components/toast";
 import type { Lang } from "../src/i18n";
-import type { Mode, PaletteChoice } from "../src/theme";
-import { paletteNames } from "../src/theme";
+import enCommon from "../src/i18n/locales/en-US/common.json";
+import type { Mode, ThemeId } from "../src/theme";
+import { DEFAULT_THEME_ID, themeIds } from "../src/theme";
 
 import "../src/styles/globals.css";
 
@@ -16,13 +17,13 @@ import "../src/styles/globals.css";
 type StoryGlobals = {
   language?: Lang;
   mode?: Mode;
-  palette?: PaletteChoice;
+  theme?: ThemeId;
 };
 
-/** One item per shipped palette, named by the registry rather than by hand. */
-const PALETTE_ITEMS = paletteNames().map((name) => ({
-  title: name.charAt(0).toUpperCase() + name.slice(1),
-  value: name,
+/** One item per shipped theme, named by the registry and en-US locale. */
+const THEME_ITEMS = themeIds().map((id) => ({
+  title: enCommon.settings.appearance.theme[id],
+  value: id,
 }));
 
 /**
@@ -44,31 +45,31 @@ const NO_SUBAGENT_SELECTION = {
  * The providers hold their own state, because the shipping apps set it once. A
  * story needs the toolbar to decide instead, so this bridge writes the toolbar
  * values into them. It runs in a layout effect, so a switch paints no old
- * palette.
+ * theme.
  */
 function ToolbarEnvironment({
   children,
   language,
   mode,
-  palette,
+  theme,
 }: {
   readonly children: ReactNode;
   readonly language?: Lang;
   readonly mode?: Mode;
-  readonly palette?: PaletteChoice;
+  readonly theme?: ThemeId;
 }) {
-  const { setPalette, setTheme } = useTheme();
+  const { setThemeId, setModePreference } = useTheme();
   const { setLang } = useLang();
 
   useLayoutEffect(() => {
-    if (palette !== undefined) {
-      setPalette(palette);
+    if (theme !== undefined) {
+      setThemeId(theme);
     }
-  }, [palette, setPalette]);
+  }, [setThemeId, theme]);
 
   useLayoutEffect(() => {
-    setTheme(mode ?? "dark");
-  }, [mode, setTheme]);
+    setModePreference(mode ?? "dark");
+  }, [mode, setModePreference]);
 
   useLayoutEffect(() => {
     if (language !== undefined) {
@@ -88,18 +89,14 @@ function ToolbarEnvironment({
  * inside the decorator cannot.
  */
 const withEnvironment: Decorator = (Story, context) => {
-  const { language, mode, palette } = context.globals as StoryGlobals;
+  const { language, mode, theme } = context.globals as StoryGlobals;
 
   return (
-    <ThemeProvider defaultTheme="dark">
+    <ThemeProvider defaultModePreference="dark">
       <LangProvider>
         <Toaster>
           <SubagentOpenerProvider value={NO_SUBAGENT_SELECTION}>
-            <ToolbarEnvironment
-              language={language}
-              mode={mode}
-              palette={palette}
-            >
+            <ToolbarEnvironment language={language} mode={mode} theme={theme}>
               <div className="min-h-screen bg-background text-foreground">
                 <Story />
               </div>
@@ -138,20 +135,20 @@ const preview: Preview = {
         title: "Mode",
       },
     },
-    palette: {
-      description: "The palette",
-      name: "Palette",
+    theme: {
+      description: "The interface theme",
+      name: "Theme",
       toolbar: {
         icon: "paintbrush",
-        items: PALETTE_ITEMS,
-        title: "Palette",
+        items: THEME_ITEMS,
+        title: "Theme",
       },
     },
   },
   initialGlobals: {
     language: "en-US",
     mode: "dark",
-    palette: "system",
+    theme: DEFAULT_THEME_ID,
   },
   parameters: {
     controls: { expanded: true },

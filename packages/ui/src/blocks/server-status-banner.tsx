@@ -33,7 +33,7 @@ export const ServerStatusBanner = () => {
       className="pointer-events-none fixed inset-x-0 bottom-6 z-50 flex justify-center"
       role="status"
     >
-      <div className="flex items-center gap-2 rounded-full border bg-background/95 px-4 py-2 text-sm shadow-lg backdrop-blur">
+      <div className="flex items-center gap-2 rounded-full bg-background/95 px-4 py-2 text-sm shadow-lg backdrop-blur">
         <span
           className={
             unavailable

@@ -65,7 +65,7 @@ Judgement calls only: naming from the glossary, one concept per directory, one a
 
 ### Design
 
-The interface is generated from a palette, so a component names a role and never a colour. Read `DESIGN.md` before writing or changing a component, choosing a shadow, or adding a palette.
+The interface uses declarative CSS themes built on `--aify-*` Theme Tokens, so a component names a role and never a colour. Read `DESIGN.md` before writing or changing a component, choosing a shadow, or adding a theme.
 
 ### UI SDK
 

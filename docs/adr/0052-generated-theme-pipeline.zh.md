@@ -1,5 +1,7 @@
 # 由配色与配方编译生成主题类
 
+> 已被 [ADR-0067](./0067-declarative-css-themes-and-ui-parts.zh.md) 取代。
+
 此前 `globals.css` 在 `@theme inline` 中声明手写的 `color-mix()` token 以及一套浅色阴影，既无法支持深色阴影，也无法支持第二套配色。现在界面主题统一由构建期管线生成：`packages/ui/src/theme` 与 `scripts/generate-theme.ts` 共同输出 `packages/ui/src/styles/theme.generated.css`。
 
 ## 只改值，保留公开命名

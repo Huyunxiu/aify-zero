@@ -1,5 +1,7 @@
 # Generate themes from a palette and a recipe into compiled classes
 
+> Superseded by [ADR-0067](./0067-declarative-css-themes-and-ui-parts.md).
+
 Previously, `globals.css` declared hand-written `color-mix()` tokens and one light-mode shadow in `@theme inline`, which could not support dark shadows or a second palette. The interface theme now comes from one build-time pipeline under `packages/ui/src/theme` and `scripts/generate-theme.ts` that writes `packages/ui/src/styles/theme.generated.css`.
 
 ## Change values, keep published names
