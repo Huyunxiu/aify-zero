@@ -115,22 +115,28 @@ function nearestExistingAncestor(target: string, root: string): string {
  */
 export class MemoryStore {
   readonly #root: string;
-  readonly #realRoot: string;
   readonly #queue: SerialQueue;
 
   constructor(input: { botId: string; dir: string; queue?: SerialQueue }) {
     this.#queue = input.queue ?? serialQueueOf(input.botId);
     this.#root = resolve(input.dir);
-    // A store is cheap to build: the Bot directory setup creates the Memory
-    // Directory, and a read of a directory that does not exist yet is empty.
-    this.#realRoot = existsSync(this.#root)
-      ? realpathSync(this.#root)
-      : this.#root;
   }
 
   /** The absolute directory this store owns. */
   get dir(): string {
     return this.#root;
+  }
+
+  /**
+   * The real path of the Memory Directory now.
+   *
+   * The directory may not exist when the store is built: the first write
+   * creates it. Resolve it on every use, so a temporary root behind a link
+   * (`/var` on macOS) or a short name or junction (Windows) gives the same
+   * path as the files it holds.
+   */
+  #realRoot(): string {
+    return existsSync(this.#root) ? realpathSync(this.#root) : this.#root;
   }
 
   /**
@@ -141,16 +147,16 @@ export class MemoryStore {
    */
   resolveFile(relPath: string): { absolute: string; path: string } {
     const path = assertMemoryPath(relPath);
-    const absolute = resolve(this.#realRoot, path);
+    const realRoot = this.#realRoot();
+    const absolute = resolve(realRoot, path);
     const inside = (candidate: string): boolean =>
-      candidate === this.#realRoot ||
-      candidate.startsWith(`${this.#realRoot}${sep}`);
+      candidate === realRoot || candidate.startsWith(`${realRoot}${sep}`);
 
     if (!inside(absolute)) {
       throw new Error("A memory path stays inside the Memory Directory.");
     }
 
-    const ancestor = nearestExistingAncestor(absolute, this.#realRoot);
+    const ancestor = nearestExistingAncestor(absolute, realRoot);
     const realAncestor = existsSync(ancestor)
       ? realpathSync(ancestor)
       : ancestor;
@@ -174,7 +180,8 @@ export class MemoryStore {
 
   /** List every memory file, with the index first. */
   list(): MemoryFileEntry[] {
-    if (!existsSync(this.#realRoot)) {
+    const realRoot = this.#realRoot();
+    if (!existsSync(realRoot)) {
       return [];
     }
 
@@ -193,7 +200,7 @@ export class MemoryStore {
           continue;
         }
         const stat = statSync(absolute);
-        const relativePath = relative(this.#realRoot, realpathSync(absolute));
+        const relativePath = relative(realRoot, realpathSync(absolute));
         if (relativePath.startsWith("..") || isAbsolute(relativePath)) {
           continue;
         }
@@ -207,7 +214,7 @@ export class MemoryStore {
       }
     };
 
-    walk(this.#realRoot);
+    walk(realRoot);
 
     return files.toSorted((left, right) => {
       if (left.kind !== right.kind) {
@@ -295,7 +302,7 @@ export class MemoryStore {
    * that tells the reader how to reduce it.
    */
   snapshotIndex(): string | null {
-    const absolute = join(this.#realRoot, MEMORY_INDEX_FILE);
+    const absolute = join(this.#realRoot(), MEMORY_INDEX_FILE);
     if (!existsSync(absolute)) {
       return null;
     }
