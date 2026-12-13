@@ -135,7 +135,7 @@ describe("the Composer context Popover body", () => {
     );
 
     expect(
-      missingFrom(body, ["Context Window", "System Prompt", "12K", "Estimated"])
+      missingFrom(body, ["Context Window", "System Prompt", "12K", "Unused"])
     ).toStrictEqual([]);
   });
 
@@ -170,15 +170,17 @@ describe("the Composer context Popover body", () => {
         "12K",
         "System Prompt",
         "System Prompt · 12% of the window",
-        "Estimated",
+        "Unused",
+        "88K",
       ])
     ).toStrictEqual([]);
   });
 
-  test("selects the largest category and opens its details", () => {
+  test("selects the largest category and keeps the details closed", () => {
     const panel = text(renderPanel({ breakdown: withTools }));
 
-    expect(panel).toContain("Base instructions");
+    expect(panel).toContain("System Prompt");
+    expect(panel).not.toContain("Base instructions");
     expect(panel).not.toContain("Built-in tools");
   });
 
@@ -221,7 +223,15 @@ describe("the Composer context Popover body", () => {
     const panel = text(renderPanel({ onCompact: () => {} }));
 
     expect(
-      missingFrom(panel, ["上下文窗口", "系统提示", "估算值", "压缩", "占窗口"])
+      missingFrom(panel, [
+        "上下文窗口",
+        "系统提示",
+        "未使用",
+        "压缩",
+        "占窗口",
+        // Token counts keep Latin units in every locale.
+        "12K",
+      ])
     ).toStrictEqual([]);
   });
 });

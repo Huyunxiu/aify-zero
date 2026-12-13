@@ -19,7 +19,6 @@ import { outputThroughputPoints } from "../lib/output-throughput";
 import {
   formatCompactTokenCount,
   formatRate,
-  MetricsSection,
   PerformanceRows,
   TokenUsageRows,
   useMetricsLocale,
@@ -29,6 +28,8 @@ import { OutputThroughputSparkline } from "./output-throughput";
 export type SessionPerformanceProps = {
   /** The cumulative facts of the branch, inherited turns included. */
   metrics: BranchMetrics;
+  /** The selected Model's name; absent leaves it out of the header. */
+  modelName?: string;
   /** The loaded branch, for the recent output speeds. */
   turns?: readonly AgentTurn<AgentToolSet>[];
   /** The settled Assistant Turns older than the loaded page. */
@@ -47,37 +48,87 @@ const hasPerformance = (metrics: BranchMetrics): boolean =>
  */
 export const SessionPerformancePanel = ({
   metrics,
+  modelName,
   turns,
   unloadedTurnCount = 0,
 }: SessionPerformanceProps) => {
   const { t } = useTranslation();
+  const locale = useMetricsLocale();
   const averageTtftMs =
     metrics.ttftCount > 0 ? metrics.ttftSumMs / metrics.ttftCount : undefined;
   const throughputPoints =
     turns === undefined
       ? []
       : outputThroughputPoints(turns, { unloadedTurnCount });
+  const total = totalTokensOf(metrics.usage);
+  const speedLabel =
+    hasPerformance(metrics) && metrics.outputTokensPerSecond !== undefined
+      ? t("metrics.performance.tokensPerSecond", {
+          rate: formatRate(metrics.outputTokensPerSecond, locale),
+        })
+      : undefined;
+  const hero =
+    speedLabel ??
+    (total === undefined ? undefined : formatCompactTokenCount(total));
+  const heroLabel =
+    speedLabel === undefined
+      ? t("metrics.usage.total")
+      : t("metrics.performance.outputSpeed");
+  const badge =
+    speedLabel === undefined || total === undefined
+      ? undefined
+      : formatCompactTokenCount(total);
 
   return (
     <>
-      <MetricsSection title={t("metrics.session.usage")}>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="font-normal text-muted-foreground text-sm">
+          {t("metrics.performance.panel")}
+        </h3>
+        {modelName === undefined ? null : (
+          <span className="max-w-[12rem] truncate text-muted-foreground text-xs">
+            {modelName}
+          </span>
+        )}
+      </div>
+      {hero === undefined ? null : (
+        <div className="flex items-end justify-between gap-3 pt-1">
+          <div className="flex min-w-0 items-baseline gap-2">
+            <span className="text-2xl tabular-nums tracking-tight">{hero}</span>
+            <span className="truncate text-muted-foreground text-sm">
+              {heroLabel}
+            </span>
+          </div>
+          {badge === undefined ? null : (
+            <span className="shrink-0 rounded-md bg-accent px-2 py-0.5 text-foreground/80 text-xs tabular-nums">
+              {badge}
+            </span>
+          )}
+        </div>
+      )}
+      <div className="border-t pt-2">
+        <h4 className="mb-1 text-muted-foreground text-xs">
+          {t("metrics.session.usage")}
+        </h4>
         <TokenUsageRows usage={metrics.usage} />
-      </MetricsSection>
+      </div>
       {hasPerformance(metrics) && (
-        <>
-          <div className="border-t" />
-          <MetricsSection title={t("metrics.session.performance")}>
-            <PerformanceRows
-              average
-              durationMs={metrics.durationMs}
-              modelTimeMs={metrics.modelTimeMs}
-              outputTokensPerSecond={metrics.outputTokensPerSecond}
-              timeToFirstOutputMs={averageTtftMs}
-              toolTimeMs={metrics.toolTimeMs}
-            />
+        <div className="border-t pt-2">
+          <h4 className="mb-1 text-muted-foreground text-xs">
+            {t("metrics.session.performance")}
+          </h4>
+          <PerformanceRows
+            average
+            durationMs={metrics.durationMs}
+            modelTimeMs={metrics.modelTimeMs}
+            outputTokensPerSecond={metrics.outputTokensPerSecond}
+            timeToFirstOutputMs={averageTtftMs}
+            toolTimeMs={metrics.toolTimeMs}
+          />
+          <div className="mt-2">
             <OutputThroughputSparkline points={throughputPoints} />
-          </MetricsSection>
-        </>
+          </div>
+        </div>
       )}
     </>
   );
@@ -92,6 +143,7 @@ export const SessionPerformancePanel = ({
  */
 export const SessionPerformance = ({
   metrics,
+  modelName,
   turns,
   unloadedTurnCount,
 }: SessionPerformanceProps) => {
@@ -110,7 +162,7 @@ export const SessionPerformance = ({
         });
   const total = totalTokensOf(metrics.usage);
   const totalLabel =
-    total === undefined ? undefined : formatCompactTokenCount(total, locale);
+    total === undefined ? undefined : formatCompactTokenCount(total);
 
   return (
     <Popover>
@@ -149,12 +201,16 @@ export const SessionPerformance = ({
           {t("metrics.performance.label")}
         </TooltipContent>
       </Tooltip>
-      <PopoverContent align="end" className="max-h-[70vh] w-80 overflow-y-auto">
+      <PopoverContent
+        align="end"
+        className="max-h-[70vh] w-[22rem] overflow-y-auto p-4 font-normal"
+      >
         <PopoverTitle className="sr-only">
           {t("metrics.performance.panel")}
         </PopoverTitle>
         <SessionPerformancePanel
           metrics={metrics}
+          modelName={modelName}
           turns={turns}
           unloadedTurnCount={unloadedTurnCount}
         />

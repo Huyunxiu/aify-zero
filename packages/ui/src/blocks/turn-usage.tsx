@@ -17,7 +17,6 @@ import {
   formatCompactTokenCount,
   PerformanceRows,
   TokenUsageRows,
-  useMetricsLocale,
 } from "./metrics-breakdown";
 
 /**
@@ -111,7 +110,6 @@ export const TurnUsagePopover = ({
   turn: AgentAssistantTurn<AgentToolSet>;
 }) => {
   const { t } = useTranslation();
-  const locale = useMetricsLocale();
   const { usage } = turn;
 
   if (usage === undefined) {
@@ -136,7 +134,7 @@ export const TurnUsagePopover = ({
         <CoinsIcon className="size-3.5" />
         {totalTokens === undefined ? null : (
           <span className="tabular-nums">
-            {formatCompactTokenCount(totalTokens, locale)}
+            {formatCompactTokenCount(totalTokens)}
           </span>
         )}
       </PopoverTrigger>

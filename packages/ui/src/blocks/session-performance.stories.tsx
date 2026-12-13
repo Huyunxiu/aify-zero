@@ -7,6 +7,8 @@ import { SessionPerformancePanel } from "./session-performance";
 type SessionPerformanceStoryArgs = {
   /** Whether the branch reported an output speed. */
   hasSpeed: boolean;
+  /** The selected Model's name in the header. */
+  modelName: string;
 };
 
 /**
@@ -17,14 +19,14 @@ type SessionPerformanceStoryArgs = {
  * story shows the same measure and the same hairlines.
  */
 const PanelFrame = ({ children }: { readonly children: React.ReactNode }) => (
-  <div className="flex w-80 flex-col gap-2.5 rounded-lg bg-popover p-2.5 text-popover-foreground text-sm shadow-sm">
+  <div className="flex w-[22rem] flex-col gap-2.5 rounded-lg bg-popover p-4 text-popover-foreground text-sm shadow-sm">
     {children}
   </div>
 );
 
 const meta = {
   title: "Blocks/SessionPerformance",
-  args: { hasSpeed: true },
+  args: { hasSpeed: true, modelName: "DeepSeek V4" },
   argTypes: { hasSpeed: { control: "boolean" } },
   parameters: { layout: "fullscreen" },
   render: (args) => (
@@ -36,6 +38,7 @@ const meta = {
               ? metrics
               : { ...metrics, outputTokensPerSecond: undefined }
           }
+          modelName={args.modelName}
         />
       </PanelFrame>
     </div>

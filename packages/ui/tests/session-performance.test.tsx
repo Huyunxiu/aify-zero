@@ -136,9 +136,15 @@ describe("the Composer performance button", () => {
     const html = renderToStaticMarkup(
       <SessionPerformance metrics={metrics()} />
     );
+    const classNames = [...html.matchAll(/class="([^"]*)"/gu)].map(
+      (match) => match[1] ?? ""
+    );
+    const numberSpan = classNames.find((value) =>
+      value.includes("@min-[420px]:inline-flex")
+    );
 
-    expect(html).toContain("hidden");
-    expect(html).toContain("@min-[420px]:inline-flex");
+    // The variant and the hidden default must sit on one element.
+    expect(numberSpan?.split(/\s+/u)).toContain("hidden");
   });
 });
 

@@ -5,7 +5,6 @@ import type {
   ContextBreakdownCategoryKey,
 } from "@workspace/agent-client";
 import { ICON_STROKE_WIDTH } from "@workspace/ui/theme";
-import { SparklesIcon } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -24,7 +23,9 @@ import {
   ContextCategoryList,
   ContextCompositionGrid,
   presentCategories,
+  windowShare,
 } from "./context-breakdown";
+import type { ContextRowKey } from "./context-breakdown";
 import { formatCompactTokenCount, useMetricsLocale } from "./metrics-breakdown";
 
 const ICON_RADIUS = 10;
@@ -142,11 +143,10 @@ function largestCategory(
   return best;
 }
 
-/** The selected Model, as a quiet badge beside the title. */
-const ModelBadge = ({ name }: { name: string }) => (
-  <span className="flex max-w-[9rem] items-center gap-1.5 rounded-md bg-accent px-2 py-1 text-muted-foreground text-xs">
-    <SparklesIcon aria-hidden="true" className="size-3.5 shrink-0" />
-    <span className="truncate">{name}</span>
+/** The selected Model, as quiet text beside the title. */
+const ModelName = ({ name }: { name: string }) => (
+  <span className="max-w-[12rem] truncate text-muted-foreground text-xs">
+    {name}
   </span>
 );
 
@@ -189,9 +189,10 @@ export const ContextOccupancyPanel = ({
     usedTokens,
     maxTokens
   );
-  const used = formatCompactTokenCount(usedTokens, locale);
-  const limit = formatCompactTokenCount(maxTokens, locale);
+  const limit = formatCompactTokenCount(maxTokens);
   const [selectedKey, setSelectedKey] = useState<ContextBreakdownCategoryKey>();
+  const [hoveredKey, setHoveredKey] = useState<ContextRowKey>();
+  const [open, setOpen] = useState(false);
   const categories =
     breakdown === null || breakdown === undefined
       ? []
@@ -199,17 +200,38 @@ export const ContextOccupancyPanel = ({
   const largest = largestCategory(categories);
   const selected =
     categories.find((category) => category.key === selectedKey) ?? largest;
-  const selectedLabel =
-    selected === undefined
-      ? undefined
-      : t(`metrics.context.breakdown.categories.${selected.key}`);
-  const selectedShare =
-    selected === undefined || maxTokens <= 0
+  const unusedTokens = Math.max(0, maxTokens - usedTokens);
+  const selectCategory = (key: ContextBreakdownCategoryKey) => {
+    if (key === selected?.key) {
+      setOpen((value) => !value);
+
+      return;
+    }
+    setSelectedKey(key);
+    setOpen(true);
+  };
+  const hoverCategory = (key?: ContextRowKey) => setHoveredKey(key);
+  // The number and the footer follow the pointer, so one row answers before
+  // it is picked.
+  const hoveredCategory = categories.find(
+    (category) => category.key === hoveredKey
+  );
+  const activeTokens =
+    hoveredKey === "unused"
+      ? unusedTokens
+      : (hoveredCategory ?? selected)?.tokens;
+  const activeLabel =
+    hoveredKey === "unused"
+      ? t("metrics.context.breakdown.unused")
+      : (hoveredCategory ?? selected) === undefined
+        ? undefined
+        : t(
+            `metrics.context.breakdown.categories.${(hoveredCategory ?? selected)!.key}`
+          );
+  const activeShare =
+    activeTokens === undefined
       ? "0%"
-      : new Intl.NumberFormat(locale, {
-          maximumFractionDigits: 0,
-          style: "percent",
-        }).format(selected.tokens / maxTokens);
+      : windowShare(activeTokens, maxTokens, locale);
   const compact =
     onCompact === undefined ? null : (
       <Button
@@ -227,21 +249,32 @@ export const ContextOccupancyPanel = ({
   return (
     <section className="flex flex-col gap-1.5">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="font-semibold text-sm">{t("metrics.context.title")}</h3>
-        {modelName === undefined ? null : <ModelBadge name={modelName} />}
+        <h3 className="font-normal text-muted-foreground text-sm">
+          {t("metrics.context.title")}
+        </h3>
+        {modelName === undefined ? null : <ModelName name={modelName} />}
       </div>
       <div className="flex items-end justify-between gap-3 pt-1">
-        <div className="flex min-w-0 items-baseline gap-2">
-          <span className="font-semibold text-2xl tabular-nums tracking-tight">
-            {formatCompactTokenCount(selected?.tokens ?? usedTokens, locale)}
+        <div
+          className="flex min-w-0 items-baseline gap-2"
+          data-slot="context-selected"
+        >
+          <span className="flex items-baseline gap-1">
+            <span className="text-2xl tabular-nums tracking-tight">
+              {formatCompactTokenCount(activeTokens ?? usedTokens)}
+            </span>
+            <span className="text-muted-foreground text-sm tabular-nums">
+              {" / "}
+              {limit}
+            </span>
           </span>
-          {selectedLabel === undefined ? null : (
+          {activeLabel === undefined ? null : (
             <span className="truncate text-muted-foreground text-sm">
-              {selectedLabel}
+              {activeLabel}
             </span>
           )}
         </div>
-        <span className="shrink-0 rounded-md bg-accent px-2 py-0.5 font-medium text-foreground/80 text-xs tabular-nums">
+        <span className="shrink-0 rounded-md bg-accent px-2 py-0.5 text-foreground/80 text-xs tabular-nums">
           {percentLabel}
         </span>
       </div>
@@ -254,28 +287,32 @@ export const ContextOccupancyPanel = ({
         <>
           <ContextCompositionGrid
             breakdown={breakdown}
+            hoveredKey={hoveredKey}
+            onHover={hoverCategory}
             usedPercent={usedPercent}
           />
           <ContextCategoryList
             breakdown={breakdown}
-            onSelect={setSelectedKey}
+            hoveredKey={hoveredKey}
+            maxTokens={maxTokens}
+            onHover={hoverCategory}
+            onSelect={selectCategory}
+            open={open}
             selectedKey={selected?.key}
+            unusedTokens={unusedTokens}
           />
-          <span className="px-2 text-muted-foreground text-xs">
-            {t("metrics.context.breakdown.estimated")}
-          </span>
         </>
       )}
       <div className="border-t pt-2">
         <div className="flex items-center justify-between gap-2">
-          <span className="min-w-0 truncate text-muted-foreground text-xs">
-            {selectedLabel === undefined
-              ? t("metrics.context.used", { limit, used })
-              : t("metrics.context.windowShare", {
-                  category: selectedLabel,
-                  percent: selectedShare,
-                })}
-          </span>
+          {activeLabel === undefined ? null : (
+            <span className="min-w-0 truncate text-muted-foreground text-xs">
+              {t("metrics.context.windowShare", {
+                category: activeLabel,
+                percent: activeShare,
+              })}
+            </span>
+          )}
           {compact}
         </div>
       </div>
@@ -333,15 +370,15 @@ export const ContextOccupancy = ({
           />
         }
       >
-        <span className="font-medium text-xs tabular-nums">{percentLabel}</span>
+        <span className="text-xs tabular-nums">{percentLabel}</span>
         <ContextIcon usedPercent={usedPercent} />
       </PopoverTrigger>
       <PopoverContent
         align="end"
-        className="max-h-[70vh] w-[22rem] overflow-y-auto"
+        className="max-h-[70vh] w-[22rem] overflow-y-auto p-4 font-normal"
       >
         <PopoverTitle className="sr-only">
-          {t("metrics.context.panel")}
+          {t("metrics.context.title")}
         </PopoverTitle>
         <ContextBreakdownBody
           {...props}

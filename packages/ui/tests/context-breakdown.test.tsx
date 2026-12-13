@@ -98,7 +98,9 @@ const renderList = (
   renderToStaticMarkup(
     <ContextCategoryList
       breakdown={breakdown}
+      maxTokens={100_000}
       onSelect={() => {}}
+      unusedTokens={0}
       {...(selectedKey === undefined ? {} : { selectedKey })}
     />
   );
@@ -160,6 +162,39 @@ describe("the composition grid", () => {
     expect(count(html, /bg-muted/gu)).toBe(0);
     expect(count(html, /bg-chart-/gu)).toBe(96);
   });
+
+  test("keeps a square for a category under one percent", () => {
+    const tiny: ContextBreakdown = {
+      categories: [
+        { items: [], key: "systemPrompt", share: 0.999, tokens: 99_900 },
+        { items: [], key: "memory", share: 0.001, tokens: 100 },
+      ],
+      totalTokens: 100_000,
+    };
+    const html = renderToStaticMarkup(
+      <ContextCompositionGrid breakdown={tiny} usedPercent={1} />
+    );
+
+    // The 0.1% category still takes a square of its own colour.
+    expect(count(html, /bg-chart-6\/50/gu)).toBeGreaterThanOrEqual(1);
+  });
+
+  test("dims the other colours and leaves the empty squares alone", () => {
+    const html = renderToStaticMarkup(
+      <ContextCompositionGrid
+        breakdown={breakdown}
+        hoveredKey="tools"
+        onHover={() => {}}
+        usedPercent={1}
+      />
+    );
+
+    expect(count(html, /opacity-40/gu)).toBeGreaterThan(0);
+    // The unused squares keep their own tone.
+    expect(html).not.toMatch(
+      /bg-muted[^"]*opacity-40|opacity-40[^"]*bg-muted/u
+    );
+  });
 });
 
 describe("the category list", () => {
@@ -178,6 +213,10 @@ describe("the category list", () => {
     expect(
       ["4K", "2K", "20K", "10K"].filter((row) => !panel.includes(row))
     ).toStrictEqual([]);
+    // Each row carries its share of the window beside its count.
+    expect(
+      ["4%", "2%", "20%", "10%"].filter((row) => !panel.includes(row))
+    ).toStrictEqual([]);
     expect(count(renderList(), /aria-expanded="false"/gu)).toBe(5);
   });
 
@@ -192,11 +231,64 @@ describe("the category list", () => {
     expect(panel).not.toContain("Base instructions");
   });
 
+  test("dims every other row while the pointer names one", () => {
+    const html = renderToStaticMarkup(
+      <ContextCategoryList
+        breakdown={breakdown}
+        hoveredKey="contextFiles"
+        maxTokens={100_000}
+        onSelect={() => {}}
+        selectedKey="tools"
+        unusedTokens={0}
+      />
+    );
+
+    expect(count(html, /opacity-40/gu)).toBe(5);
+    // No row keeps a selected fill; the details alone mark the selection.
+    expect(html).not.toMatch(/bg-muted(?!-)/u);
+  });
+
   test("names a selected section by its job", () => {
     const panel = text(renderList("systemPrompt"));
 
     expect(panel).toContain("Core rules");
     expect(panel).toContain("Base instructions");
+  });
+
+  test("labels a small positive share as under one percent", () => {
+    const tiny: ContextBreakdown = {
+      categories: [{ items: [], key: "memory", share: 0.001, tokens: 50 }],
+      totalTokens: 50,
+    };
+    const html = renderToStaticMarkup(
+      <ContextCategoryList
+        breakdown={tiny}
+        maxTokens={100_000}
+        onSelect={() => {}}
+        unusedTokens={0}
+      />
+    );
+
+    // React escapes the leading `<`, so the markup carries the entity.
+    expect(html).toContain("&lt;1%");
+  });
+
+  test("closes the selected category when the panel says so", () => {
+    const html = renderToStaticMarkup(
+      <ContextCategoryList
+        breakdown={breakdown}
+        maxTokens={100_000}
+        onSelect={() => {}}
+        open={false}
+        selectedKey="contextFiles"
+        unusedTokens={0}
+      />
+    );
+    const panel = text(html);
+
+    expect(count(html, /aria-expanded="true"/gu)).toBe(0);
+    expect(panel).toContain("Files");
+    expect(panel).not.toContain("AGENTS.md");
   });
 
   test("follows the active locale", async () => {

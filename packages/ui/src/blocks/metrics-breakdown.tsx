@@ -27,12 +27,15 @@ export function formatCount(value: number, locale: string): string {
   );
 }
 
-/** A count beside a quiet action, short enough not to take the line. */
-export function formatCompactTokenCount(
-  tokens: number,
-  locale: string
-): string {
-  return new Intl.NumberFormat(locale, {
+/**
+ * A token count, compact in every locale: `1.2K`, `12.5K`, `1.2M`.
+ *
+ * The unit stays Latin in every locale, so readers compare counts without
+ * converting large-number units in the head. Fractions stay to one digit,
+ * which is enough to tell 1.2K from 1.8K.
+ */
+export function formatCompactTokenCount(tokens: number): string {
+  return new Intl.NumberFormat("en-US", {
     maximumFractionDigits: 1,
     notation: "compact",
   }).format(tokens);

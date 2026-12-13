@@ -91,16 +91,49 @@ test("the Context Breakdown and the speed chart in both themes", async ({
     ).toBeVisible();
 
     await page.getByRole("button", { name: "Context window usage" }).click();
+    // The pointer may land on a row as the panel opens; park it first.
+    await page.mouse.move(0, 0);
     // The context Popover is one surface; the session panel names other Files.
-    const contextPanel = page.getByRole("dialog", { name: "Context" });
+    const contextPanel = page.getByRole("dialog", { name: "Context Window" });
     await expect(contextPanel.getByText("System Prompt")).toBeVisible();
     await expect(
       contextPanel.getByText("Files", { exact: true })
     ).toBeVisible();
     await expect(contextPanel.getByText("Conversation")).toBeVisible();
-    await expect(contextPanel.getByText("Estimated")).toBeVisible();
+    await expect(contextPanel.getByText("Unused")).toBeVisible();
+
+    // The big number and the footer follow the pointer before a pick.
+    const selected = contextPanel.locator('[data-slot="context-selected"]');
+    await expect(selected).toContainText("Tools");
+    await expect(
+      contextPanel.getByText(/Tools · .* of the window/u)
+    ).toBeVisible();
+    await contextPanel.getByRole("button", { name: /System Prompt/u }).hover();
+    await expect(selected).toContainText("System Prompt");
+    await expect(
+      contextPanel.getByText(/System Prompt · .* of the window/u)
+    ).toBeVisible();
+    // Every other row fades while the pointer names this one.
+    await expect(contextPanel.locator("li.opacity-40")).toHaveCount(5);
+    await page.mouse.move(0, 0);
+    await expect(selected).toContainText("Tools");
+    await expect(contextPanel.locator("li.opacity-40")).toHaveCount(0);
+
+    // A block carries the same preview as its row.
+    const grid = contextPanel.locator('[data-slot="context-grid"]');
+    await grid.locator("span").first().hover();
+    await expect(selected).toContainText("System Prompt");
+    await expect(contextPanel.locator("li.opacity-40")).toHaveCount(5);
+    await page.mouse.move(0, 0);
+    await expect(contextPanel.locator("li.opacity-40")).toHaveCount(0);
 
     // One category stays open at a time; Files names its guide by file.
+    await contextPanel.getByRole("button", { name: /Files/u }).click();
+    await expect(contextPanel.getByText("AGENTS.md").first()).toBeVisible();
+
+    // A second pick of the open row closes its details.
+    await contextPanel.getByRole("button", { name: /Files/u }).click();
+    await expect(contextPanel.getByText("AGENTS.md")).toHaveCount(0);
     await contextPanel.getByRole("button", { name: /Files/u }).click();
     await expect(contextPanel.getByText("AGENTS.md").first()).toBeVisible();
 
@@ -131,9 +164,10 @@ test("the Context Breakdown and the speed chart in both themes", async ({
     });
     await page.reload();
     await page.getByRole("button", { name: "Context window usage" }).click();
-    const darkContext = page.getByRole("dialog", { name: "Context" });
+    await page.mouse.move(0, 0);
+    const darkContext = page.getByRole("dialog", { name: "Context Window" });
     await expect(darkContext.getByText("System Prompt")).toBeVisible();
-    await expect(darkContext.getByText("Estimated")).toBeVisible();
+    await expect(darkContext.getByText("Unused")).toBeVisible();
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Session performance" }).click();
     const darkPanel = page.getByRole("dialog", { name: "Performance" });
