@@ -1,5 +1,17 @@
-import type { AssemblerModule } from "@workspace/agent-client";
-import type { Tool } from "ai";
+import type {
+  AgentStepStatus,
+  AssemblerModule,
+  ExtensionPartFallback,
+  JSONValue,
+  StepMetadata,
+  StepRequest,
+} from "@workspace/agent-client";
+import type {
+  FinishReason,
+  LanguageModelUsage,
+  ProviderMetadata,
+  Tool,
+} from "ai";
 
 import type { HookEventName, HookOptions, HooksMap } from "../hooks-manager";
 import type { CallTargetResolver } from "../tools/execution";
@@ -43,6 +55,68 @@ export interface InstructionsSection {
   renderForSubagent?(tools: readonly string[]): string;
 }
 
+/** Handle returned when an extension opens a declarative content part. */
+export interface ExtensionPartHandle {
+  readonly id: string;
+  update(patch: {
+    data: JSONValue;
+    fallback?: ExtensionPartFallback;
+    visibility?: "visible" | "silent";
+  }): Promise<void>;
+  end(final?: {
+    data?: JSONValue;
+    fallback?: ExtensionPartFallback;
+  }): Promise<void>;
+  retract(): Promise<void>;
+}
+
+/** Handle returned when an extension opens an auxiliary `extension` step. */
+export interface ExtensionStepHandle {
+  readonly stepId: string;
+  openPart(input: {
+    id?: string;
+    kind: string;
+    version: number;
+    visibility: "visible" | "silent";
+    data: JSONValue;
+    fallback?: ExtensionPartFallback;
+    state?: "streaming" | "done";
+    onInterrupt?: "done" | "retract";
+  }): Promise<ExtensionPartHandle>;
+  finish(
+    input: AgentStepStatus & {
+      usage?: LanguageModelUsage;
+      finishReason?: FinishReason;
+      rawFinishReason?: string;
+      providerMetadata?: ProviderMetadata;
+      metadata?: StepMetadata;
+    }
+  ): Promise<void>;
+}
+
+/** Controlled stream facade bound to the registering extension's `pluginId`. */
+export interface ExtensionStreamAPI {
+  signal(kind: string, payload: JSONValue): void;
+  openPart(input: {
+    turnId: string;
+    stepId: string;
+    id?: string;
+    kind: string;
+    version: number;
+    visibility: "visible" | "silent";
+    data: JSONValue;
+    fallback?: ExtensionPartFallback;
+    state?: "streaming" | "done";
+    onInterrupt?: "done" | "retract";
+  }): Promise<ExtensionPartHandle>;
+  beginStep(input: {
+    turnId: string;
+    stepId?: string;
+    kind: string;
+    request?: StepRequest;
+  }): Promise<ExtensionStepHandle>;
+}
+
 /**
  * What an extension can do in `init`.
  *
@@ -78,8 +152,13 @@ export interface ExtensionAPI {
       override?: boolean;
       exposure?: ToolExposure;
       resolveCall?: CallTargetResolver;
+      dynamic?: boolean;
+      pluginId?: string;
     }
   ): void;
+
+  /** Controlled stream API with `pluginId` locked to this extension. */
+  readonly stream: ExtensionStreamAPI;
 
   /**
    * 读取一个 capability。
@@ -118,10 +197,8 @@ export interface ExtensionAPI {
   ): void;
 
   /**
-   * 贡献一段流事件的装配。
-   *
-   * 键只能是 `custom:<kind>`：协议事件由核心模块装配，那是协议的一部分。
-   * 认领之后，这个 kind 不再落成不透明的 custom part。
+   * Legacy assembler hook; prefer `api.stream` with declarative
+   * `AgentExtensionPart`.
    */
   assembler(module: AssemblerModule<AgentToolSet>): void;
 }

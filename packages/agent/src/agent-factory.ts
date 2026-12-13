@@ -47,6 +47,7 @@ import { MAIN_INSTRUCTIONS } from "./extensions/builtin/core-instructions";
 import type {
   AutomationToolsPort,
   BotToolsPort,
+  ExtensionSignalBroadcaster,
   Subagents,
 } from "./extensions/capabilities";
 import { EnvironmentExtension } from "./extensions/environment";
@@ -343,6 +344,8 @@ export interface SessionAgentOptions extends SessionHostConfig {
   subagentFactory?: (agent: Agent) => Subagents;
   /** The notice writer this run may use; the runner builds it. */
   notices?: NoticeWriter;
+  /** Transient signal broadcaster for extension updates that do not persist. */
+  signals?: ExtensionSignalBroadcaster;
   /** The session-level tracker for background extension work. */
   tasks?: TaskTracker;
   /** What this assembly is for; defaults to a full turn. */
@@ -467,6 +470,7 @@ export async function createSessionAgent(
       : { isCurrentRun: options.isCurrentRun }),
     ...(options.notices === undefined ? {} : { notices: options.notices }),
     ...(options.tasks === undefined ? {} : { tasks: options.tasks }),
+    ...(options.signals === undefined ? {} : { signals: options.signals }),
     ...(toolGroups.subagent && subagentFactory !== undefined
       ? { subagentFactory }
       : {}),
@@ -518,7 +522,7 @@ export async function createSessionAgent(
         new CompactionExtension({ id: "compaction" })
       );
       if (!isSubagent) {
-        await agent.registerExtension(new TitleExtension({ id: "title" }));
+        await agent.registerExtension(new TitleExtension());
       }
       if (toolGroups.files) {
         await agent.registerExtension(new FileToolsExtension());

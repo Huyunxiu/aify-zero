@@ -1,4 +1,9 @@
-import type { AgentStreamEvent, AgentUserTurn } from "@workspace/agent-client";
+import { TITLE_PART_KIND, TITLE_PLUGIN_ID } from "@workspace/agent-client";
+import type {
+  AgentStreamEvent,
+  AgentUserTurn,
+  StepSource,
+} from "@workspace/agent-client";
 import { describe, expect, test, vi } from "vitest";
 
 import {
@@ -7,7 +12,7 @@ import {
 } from "../src/extensions/builtin/title.js";
 import { Capabilities } from "../src/extensions/capabilities.js";
 import { TaskTracker, noLease } from "../src/extensions/lifecycle.js";
-import type { ExtensionAPI } from "../src/extensions/types.js";
+import { ExtensionManager } from "../src/extensions/manager.js";
 import { HooksManager } from "../src/hooks-manager.js";
 import type {
   GeneratedText,
@@ -17,6 +22,7 @@ import { ZERO_USAGE } from "../src/kernel/usage.js";
 import type { AgentStore } from "../src/storage/index.js";
 import type { AgentToolSet } from "../src/types.js";
 import { asTurns, userTurn } from "./compaction/fixtures.js";
+import { testSandbox } from "./helpers/sandbox.js";
 
 const generated = (text: string): GeneratedText => ({
   text,
@@ -68,26 +74,59 @@ const makeStore = (existing: string | undefined) => {
   return { store: store as unknown as AgentStore, titles };
 };
 
-/** 用替身 capability 装一个扩展，并收集它注册的 hook 处理器。 */
+const turnWithSource = (
+  id: string,
+  text: string,
+  source: StepSource
+): AgentUserTurn => {
+  const turn = userTurn(id, text);
+  return {
+    ...turn,
+    content: turn.content.map((step) => ({
+      ...step,
+      source,
+    })),
+  };
+};
+
+/** Install an extension through ExtensionManager with stub capabilities. */
 const install = async (
   extension: TitleExtension,
   deps: ReadonlyMap<string, unknown>
 ) => {
-  const handlers = new Map<string, (event: unknown, api: unknown) => unknown>();
-  const api = {
-    agent: { sessionDir: "/tmp/aify-title-test" },
-    use: (token: { id: string }) =>
-      token.id === Capabilities.approvalPolicy.id
-        ? () => "edit"
-        : deps.get(token.id),
-    optional: (token: { id: string }) => deps.get(token.id),
-    on: (name: string, handler: (event: unknown, api: unknown) => unknown) => {
-      handlers.set(name, handler);
+  const hooks =
+    (deps.get(Capabilities.hooks.id) as HooksManager | undefined) ??
+    new HooksManager();
+  const capabilities = new Map(deps);
+  if (!capabilities.has(Capabilities.approvalPolicy.id)) {
+    capabilities.set(Capabilities.approvalPolicy.id, () => "edit");
+  }
+  const manager = new ExtensionManager({
+    agent: {
+      name: "main",
+      sessionId: "s1",
+      projectDirs: ["/tmp/aify-title-test"],
+      sessionDir: "/tmp/aify-title-test",
     },
-  } as unknown as ExtensionAPI;
+    environment: {
+      sessionId: "s1",
+      projectDirs: ["/tmp/aify-title-test"],
+      primaryProjectDir: "/tmp/aify-title-test",
+      sessionDir: "/tmp/aify-title-test",
+      sandbox: testSandbox("/tmp/aify-title-test", "/tmp/aify-title-test"),
+    },
+    capabilities,
+    tools: {},
+    registerTool: () => {},
+    unregisterTool: () => {},
+    hooks,
+  });
 
-  await Promise.resolve(extension.init(api));
-  return handlers;
+  await manager.add(extension);
+  return {
+    emitTurnCreated: (event = turnCreatedEvent) =>
+      hooks.emit("turn_created", event, {}),
+  };
 };
 
 describe(TitleExtension, () => {
@@ -102,8 +141,8 @@ describe(TitleExtension, () => {
     };
     const hooks = new HooksManager();
 
-    const handlers = await install(
-      new TitleExtension({ id: "title" }),
+    const installer = await install(
+      new TitleExtension(),
       new Map<string, unknown>([
         [Capabilities.model.id, model],
         [Capabilities.store.id, store],
@@ -122,9 +161,7 @@ describe(TitleExtension, () => {
       ])
     );
 
-    const turnCreated = handlers.get("turn_created");
-    expect(turnCreated).toBeDefined();
-    turnCreated?.(turnCreatedEvent, {});
+    await installer.emitTurnCreated();
 
     await vi.waitFor(() => {
       expect(titles).toStrictEqual(["Weather in NYC"]);
@@ -132,10 +169,81 @@ describe(TitleExtension, () => {
 
     expect(events.map((event) => event.type)).toStrictEqual([
       "step.start",
-      "session.title.start",
-      "session.title.end",
+      "extension.part.upsert",
+      "extension.part.end",
       "step.finish",
     ]);
+    expect(events[0]).toMatchObject({
+      type: "step.start",
+      stepType: "extension",
+      pluginId: TITLE_PLUGIN_ID,
+      kind: TITLE_PART_KIND,
+    });
+    expect(events[1]).toMatchObject({
+      type: "extension.part.upsert",
+      pluginId: TITLE_PLUGIN_ID,
+      kind: TITLE_PART_KIND,
+      visibility: "silent",
+      onInterrupt: "retract",
+    });
+    expect(events[2]).toMatchObject({
+      type: "extension.part.end",
+      pluginId: TITLE_PLUGIN_ID,
+      kind: TITLE_PART_KIND,
+      data: { title: "Weather in NYC" },
+    });
+  });
+
+  test("titles external human channel turns (origin: user) and skips external system turns (origin: system)", async () => {
+    const { store, titles } = makeStore("");
+    const prompts: string[] = [];
+    const model: ModelGateway = {
+      languageModel: () => {
+        throw new Error("the title task does not stream");
+      },
+      generateText: (_ref, request) => {
+        prompts.push(request.prompt);
+        return Promise.resolve(generated("Feishu question"));
+      },
+    };
+
+    const installer = await install(
+      new TitleExtension(),
+      new Map<string, unknown>([
+        [Capabilities.model.id, model],
+        [Capabilities.store.id, store],
+        [Capabilities.events.id, { write: () => Promise.resolve() }],
+        [Capabilities.hooks.id, new HooksManager()],
+        [
+          Capabilities.transcript.id,
+          {
+            turns: () =>
+              asTurns(
+                turnWithSource("u1", "Feishu user question", {
+                  origin: "user",
+                  pluginId: "acme.feishu",
+                  kind: "dm",
+                }),
+                turnWithSource("u2", "GitHub webhook noise", {
+                  origin: "system",
+                  pluginId: "acme.github",
+                  kind: "webhook",
+                })
+              ),
+          },
+        ],
+        [Capabilities.abortSignal.id, () => {}],
+      ])
+    );
+
+    await installer.emitTurnCreated();
+
+    await vi.waitFor(() => {
+      expect(titles).toStrictEqual(["Feishu question"]);
+    });
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain("Feishu user question");
+    expect(prompts[0]).not.toContain("GitHub webhook noise");
   });
 
   test("skips a timer notice and takes the earlier user turn", async () => {
@@ -151,8 +259,8 @@ describe(TitleExtension, () => {
       },
     };
 
-    const handlers = await install(
-      new TitleExtension({ id: "title" }),
+    const installer = await install(
+      new TitleExtension(),
       new Map<string, unknown>([
         [Capabilities.model.id, model],
         [Capabilities.store.id, store],
@@ -172,7 +280,7 @@ describe(TitleExtension, () => {
       ])
     );
 
-    handlers.get("turn_created")?.(turnCreatedEvent, {});
+    await installer.emitTurnCreated();
 
     // 定时器到点不是用户说的话：取样的仍是 u1 的正文，不是 timer 那一行。
     await vi.waitFor(() => {
@@ -196,8 +304,8 @@ describe(TitleExtension, () => {
         ),
     };
 
-    const handlers = await install(
-      new TitleExtension({ id: "title" }),
+    const installer = await install(
+      new TitleExtension(),
       new Map<string, unknown>([
         [Capabilities.model.id, model],
         [Capabilities.store.id, store],
@@ -208,7 +316,7 @@ describe(TitleExtension, () => {
       ])
     );
 
-    handlers.get("turn_created")?.(turnCreatedEvent, {});
+    await installer.emitTurnCreated();
 
     // The prompt asks for one short line. A prompt is not a check: a model that
     // answers with a paragraph still has to land inside the limit.
@@ -231,8 +339,8 @@ describe(TitleExtension, () => {
       Promise.resolve(generated("ignored"))
     );
 
-    const handlers = await install(
-      new TitleExtension({ id: "title" }),
+    const installer = await install(
+      new TitleExtension(),
       new Map<string, unknown>([
         [
           Capabilities.model.id,
@@ -251,7 +359,7 @@ describe(TitleExtension, () => {
       ])
     );
 
-    handlers.get("turn_created")?.(turnCreatedEvent, {});
+    await installer.emitTurnCreated();
 
     // 处理器的第一件事是读会话行；等它跑完这一轮再断言。
     await new Promise((resolve) => {
@@ -277,8 +385,8 @@ describe("the title task outliving its run", () => {
       },
     };
 
-    const handlers = await install(
-      new TitleExtension({ id: "title" }),
+    const installer = await install(
+      new TitleExtension(),
       new Map<string, unknown>([
         [Capabilities.model.id, model],
         [Capabilities.store.id, store],
@@ -289,13 +397,12 @@ describe("the title task outliving its run", () => {
       ])
     );
 
-    const returned = handlers.get("turn_created")?.(turnCreatedEvent, {});
+    const returned = installer.emitTurnCreated();
 
-    // The hook handler must not wait for the model.
-    expect(returned).toBeUndefined();
     expect(titles).toStrictEqual([]);
 
     answer.open();
+    await returned;
     await vi.waitFor(() => {
       expect(titles).toStrictEqual(["Weather in NYC"]);
     });
@@ -320,8 +427,8 @@ describe("the title task outliving its run", () => {
     };
     const events: AgentStreamEvent<AgentToolSet>[] = [];
 
-    const handlers = await install(
-      new TitleExtension({ id: "title" }),
+    const installer = await install(
+      new TitleExtension(),
       new Map<string, unknown>([
         [Capabilities.model.id, model],
         [Capabilities.store.id, store],
@@ -342,8 +449,7 @@ describe("the title task outliving its run", () => {
 
     // The turn creation returns, and the run it belongs to ends. The task is
     // still running.
-    handlers.get("turn_created")?.(turnCreatedEvent, {});
-    await Promise.resolve();
+    await installer.emitTurnCreated();
     expect(titles).toStrictEqual([]);
 
     answer.open();
@@ -374,8 +480,8 @@ describe("the title task outliving its run", () => {
         }),
     };
 
-    const handlers = await install(
-      new TitleExtension({ id: "title" }),
+    const installer = await install(
+      new TitleExtension(),
       new Map<string, unknown>([
         [Capabilities.model.id, model],
         [Capabilities.store.id, store],
@@ -395,7 +501,7 @@ describe("the title task outliving its run", () => {
       ])
     );
 
-    handlers.get("turn_created")?.(turnCreatedEvent, {});
+    await installer.emitTurnCreated();
     await vi.waitFor(() => {
       expect(events.length).toBeGreaterThan(0);
     });
@@ -404,7 +510,7 @@ describe("the title task outliving its run", () => {
 
     expect(titles).toStrictEqual([]);
     expect(events.map((event) => event.type)).not.toContain(
-      "session.title.end"
+      "extension.part.end"
     );
     expect(events.map((event) => event.type)).not.toContain("step.finish");
   });
@@ -423,8 +529,8 @@ describe("the title task outliving its run", () => {
       },
     };
 
-    const handlers = await install(
-      new TitleExtension({ id: "title" }),
+    const installer = await install(
+      new TitleExtension(),
       new Map<string, unknown>([
         [Capabilities.model.id, model],
         [Capabilities.store.id, store],
@@ -435,7 +541,7 @@ describe("the title task outliving its run", () => {
       ])
     );
 
-    handlers.get("turn_created")?.(turnCreatedEvent, {});
+    await installer.emitTurnCreated();
     await new Promise((resolve) => {
       setTimeout(resolve, 0);
     });
@@ -459,8 +565,8 @@ describe("the title task outliving its run", () => {
       },
     };
 
-    const handlers = await install(
-      new TitleExtension({ id: "title" }),
+    const installer = await install(
+      new TitleExtension(),
       new Map<string, unknown>([
         [Capabilities.model.id, model],
         [Capabilities.store.id, store],
@@ -480,7 +586,7 @@ describe("the title task outliving its run", () => {
       ])
     );
 
-    handlers.get("turn_created")?.(turnCreatedEvent, {});
+    await installer.emitTurnCreated();
     await vi.waitFor(() => {
       expect(tracker.activeCount).toBe(1);
     });
@@ -495,7 +601,7 @@ describe("the title task outliving its run", () => {
 
     expect(titles).toStrictEqual([]);
     expect(events.map((event) => event.type)).not.toContain(
-      "session.title.end"
+      "extension.part.end"
     );
   });
 });

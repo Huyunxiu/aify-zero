@@ -37,7 +37,7 @@ export class TimersToolsExtension extends Extension {
 
     const tools = createTimerTools({ agentContext: api.environment });
     for (const [name, tool] of Object.entries(tools)) {
-      api.tool(name, tool);
+      api.tool(name, tool, { dynamic: false });
     }
 
     api.instructionsSection({

@@ -276,6 +276,11 @@
   "approvalActions": {
     "approveOnce": "批准一次",
     "approved": "已批准",
+    "scope": {
+      "session": "当前会话",
+      "project": "当前项目",
+      "bot": "当前 Bot"
+    },
     "alwaysAllowSession": "在当前会话中始终放行{{subject}}",
     "alwaysAllowProject": "在此项目中始终放行{{subject}}",
     "alwaysAllowBot": "在此 Bot 中始终放行{{subject}}",

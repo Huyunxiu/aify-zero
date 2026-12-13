@@ -276,6 +276,11 @@
   "approvalActions": {
     "approveOnce": "Approve once",
     "approved": "Approved",
+    "scope": {
+      "session": "This session",
+      "project": "This Project",
+      "bot": "This Bot"
+    },
     "alwaysAllowSession": "Always allow {{subject}} in this session",
     "alwaysAllowProject": "Always allow {{subject}} in this Project",
     "alwaysAllowBot": "Always allow {{subject}} in this Bot",

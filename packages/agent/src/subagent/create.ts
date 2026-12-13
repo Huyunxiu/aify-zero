@@ -15,6 +15,7 @@ import { Agent } from "../agents";
 import { joinBlocks } from "../extensions/block";
 import type { CatalogUnavailable } from "../extensions/capabilities";
 import { Capabilities } from "../extensions/capabilities";
+import type { ToolRegistrationMeta } from "../extensions/manager";
 import type { InstructionsSection } from "../extensions/types";
 import type { CompactionStrategy } from "../kernel/compaction-strategy";
 import type { ModelTargetResolver } from "../kernel/model-gateway";
@@ -189,6 +190,8 @@ export type SubagentHost = {
    * 父身上被藏进目录的 MCP 工具，在子会话里既不在声明集，也调不动。
    */
   toolRoute: ReadonlyMap<string, CallTargetResolver>;
+  /** Tool registration metadata (`dynamic` and `pluginId`) copied from parent. */
+  toolMeta?: ReadonlyMap<string, ToolRegistrationMeta>;
   /** 父的模型解析函数：子 agent 用它解析自己的模型。 */
   resolveModel: ModelTargetResolver;
   /** The parent session's id. */
@@ -521,6 +524,9 @@ export function buildSubagent(
   const subagentTools = selectSubagentTools(tools ?? parent.tools, definition);
   const toolExposure = restrictToTools(parent.toolExposure, subagentTools);
   const toolRoute = restrictToTools(parent.toolRoute, subagentTools);
+  const toolMeta = parent.toolMeta
+    ? restrictToTools(parent.toolMeta, subagentTools)
+    : undefined;
 
   // The parent's search tool reads the parent's live tool map. A child must
   // read its own set, or it could discover a tool its definition does not
@@ -550,6 +556,7 @@ export function buildSubagent(
     tools: subagentTools,
     toolExposure,
     toolRoute,
+    ...(toolMeta === undefined ? {} : { toolMeta }),
     store,
     model: resolvedModel,
     resolveModel: parent.resolveModel,
@@ -593,6 +600,7 @@ export function subagentHostOf(agent: Agent): SubagentHost {
     tools: { ...agent.tools },
     toolExposure: new Map(agent.toolExposure),
     toolRoute: new Map(agent.toolRoute),
+    toolMeta: new Map(agent.toolMeta),
     resolveModel: agent.resolveModel,
     sessionId: agent.sessionId,
     instructionsSections: [...agent.context.instructionsSections],

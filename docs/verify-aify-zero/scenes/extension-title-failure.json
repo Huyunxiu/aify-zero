@@ -1,0 +1,12 @@
+{
+  "name": "accept-title-failure-live",
+  "models": ["fake-fast"],
+  "rules": [
+    { "when": { "stream": false }, "fail": 400 },
+    {
+      "when": { "stream": true },
+      "answer": "Answered while the title failed.",
+      "slow": { "firstChunkMs": 3000 }
+    }
+  ]
+}

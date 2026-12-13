@@ -1,13 +1,15 @@
 import {
+  isAgentExtensionPart,
   isAgentReasoningPart,
-  isAgentStaticToolPart,
   isAgentTextPart,
   isAgentToolPart,
+  isFailedToolPart,
 } from "@workspace/agent-client";
 import type {
   AgentToolSet,
   AgentAssistantStep,
   AgentCompactionStep,
+  AgentExtensionStep,
   AgentPart,
   AgentToolPart,
   AgentTurnStatus,
@@ -19,7 +21,10 @@ import type { StepPart } from "./steps/types";
 /** A part as it is rendered, next to the step that owns it. */
 export type StepRow = {
   part: StepPart;
-  step: AgentAssistantStep<AgentToolSet> | AgentCompactionStep;
+  step:
+    | AgentAssistantStep<AgentToolSet>
+    | AgentCompactionStep
+    | AgentExtensionStep;
 };
 
 /**
@@ -100,20 +105,18 @@ export const getPartStatus = (
     ) {
       return "aborted";
     }
-    // A tool that ran and reported `code: "error"` is still in
-    // `output-available` — glob and read-file do this for a bad path. The row
-    // has to read the code, or a failure renders as a success.
-    if (
-      part.state === "output-available" &&
-      isAgentStaticToolPart(part) &&
-      part.output.code === "error"
-    ) {
+    // Delegate tool output-error classification to `@workspace/agent-client`.
+    if (part.state === "output-available" && isFailedToolPart(part)) {
       return "failed";
     }
     return TOOL_STATE_STATUS[part.state];
   }
 
-  if (part.type === "text" || part.type === "reasoning") {
+  if (
+    part.type === "text" ||
+    part.type === "reasoning" ||
+    isAgentExtensionPart(part)
+  ) {
     return part.state === "streaming" ? "running" : "complete";
   }
 

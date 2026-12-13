@@ -53,7 +53,8 @@ vp exec playwright test --config e2e/playwright.config.ts e2e/bot-delegation.e2e
 - The settings dialog is modal and covers the transcript. A run behind it keeps going, but
   its text is not in the page until the dialog closes, so an assertion that the stream
   survived must read the session address, not the covered transcript.
-- The control answers before the server does. A reload immediately after a click can read
-  the old mode; wait for the `bot/update` response first.
+- The control saves through `bot/update` and is disabled while it saves, so it shows the
+  server's answer rather than an optimistic one. Wait for the request to finish before you
+  reload, or the page can still hold the row it read before the click.
 - A Bot cannot delegate to itself, and the section has no row that says so. The absence is
   the fact: a single-Bot scene has an empty roster.

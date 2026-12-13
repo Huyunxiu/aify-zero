@@ -1,7 +1,7 @@
 import type { ToolSet } from "ai";
 
 import type { BackgroundActivityEvent } from "./background-activity";
-import type { AgentStreamEvent, AgentUserTurn } from "./types";
+import type { AgentStreamEvent, AgentUserTurn, JSONValue } from "./types";
 
 /**
  * 会话事件流上的一条事件。
@@ -60,6 +60,14 @@ export type SessionStreamEvent<TOOLS extends ToolSet> =
       seq: number;
       /** Transient background activity update for online subscribers. */
       activity: BackgroundActivityEvent;
+    }
+  | {
+      type: "extension";
+      seq: number;
+      /** Transient extension signal delivered to online subscribers without persistence. */
+      pluginId: string;
+      kind: string;
+      payload: JSONValue;
     };
 
 /** 断线重连的游标：通道实例加序号。 */

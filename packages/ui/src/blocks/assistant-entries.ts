@@ -3,6 +3,7 @@ import type {
   AgentAssistantStep,
   AgentAssistantTurn,
   AgentCompactionStep,
+  AgentExtensionStep,
   AgentTextPart,
   AgentToolPart,
   AgentToolSet,
@@ -19,7 +20,8 @@ import type { StepRow } from "./tool-step";
 /** A step belonging to an assistant turn. */
 export type AssistantStepItem =
   | AgentAssistantStep<AgentToolSet>
-  | AgentCompactionStep;
+  | AgentCompactionStep
+  | AgentExtensionStep;
 
 /** Any step stored in `AgentAssistantTurn["content"]`. */
 export type TurnContentStep =
@@ -370,6 +372,12 @@ export function describeActiveStep(
       }
       if (part.type === "retry") {
         return "Retrying";
+      }
+      if (part.type === "extension") {
+        if (part.visibility === "silent") {
+          continue;
+        }
+        return part.fallback?.title ?? part.kind;
       }
       if (isAgentToolPart(part)) {
         return describeToolPart(part);

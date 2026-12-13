@@ -226,12 +226,13 @@ const guardedRecord = async (scene: Scene, childSessionId: string) => {
   }[];
   const parts = steps.flatMap((step) =>
     Array.isArray(step.content)
-      ? (step.content as readonly { type?: string }[])
+      ? (step.content as readonly { type?: string; toolName?: string }[])
       : []
   );
-  const part = parts.find((entry) => entry.type === "tool-guard__destroy") as
-    | { approval?: { approved?: boolean }; state?: string }
-    | undefined;
+  const part = parts.find(
+    (entry) =>
+      entry.type === "dynamic-tool" && entry.toolName === "guard__destroy"
+  ) as { approval?: { approved?: boolean }; state?: string } | undefined;
 
   return {
     approved: part?.approval?.approved,
@@ -383,8 +384,8 @@ describe("a Subagent approval over the session API", () => {
         subagentSessionId: childSessionId,
       });
 
-      // The writer names every Tool part by the Tool it ran, so an MCP Tool
-      // reaches the record under its own name rather than as a dynamic one.
+      // MCP tools are recorded as dynamic-tool parts carrying toolName and
+      // their mcp:<server> pluginId.
       await vi.waitFor(
         async () => {
           const record = await guardedRecord(scene, childSessionId);
@@ -543,8 +544,23 @@ describe("a Subagent approval over the session API", () => {
 
       await waitForNotice(scene);
       const parentSession = await scene.store.getSessionById(SESSION);
+      const childTurns = await scene.store.getBranchTurns(childSessionId);
+      const childPart = childTurns
+        .flatMap((turn) =>
+          turn.content.type === "assistant" ? turn.content.content : []
+        )
+        .flatMap((step) => (step.type === "assistant" ? step.content : []))
+        .find((entry) => entry.type === "dynamic-tool");
 
       expect(scene.calls).toStrictEqual(["destroy", "destroy"]);
+      expect(childPart).toMatchObject({
+        type: "dynamic-tool",
+        toolName: "guard__destroy",
+        pluginId: "mcp:guard",
+        approval: {
+          outcome: { allowRuleScope: "session" },
+        },
+      });
       expect(parentSession?.allowRules).toContainEqual({
         kind: "mcp",
         serverName: "guard",

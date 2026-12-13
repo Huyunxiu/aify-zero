@@ -24,11 +24,13 @@ import type { ToolSet } from "ai";
 import type { AllowRuleScope } from "./allow-rule";
 import type { ApprovalPolicy } from "./approval-policy";
 import {
+  isAgentExtensionPart,
   isAgentStaticToolPart,
   isAgentTextPart,
   isAgentToolPart,
+  mergeExtensionBags,
 } from "./types";
-import type { AgentPart, AgentStep, AgentTurn } from "./types";
+import type { AgentPart, AgentStep, AgentTurn, ExtensionBag } from "./types";
 
 /** The version of one event's payload. A reader skips a version it cannot read. */
 export const SESSION_EVENT_VERSION = 1;
@@ -133,6 +135,7 @@ export type TurnBeginPayload = {
   parentId: string | null;
   createdAt: number;
   metadata?: unknown;
+  extensions?: ExtensionBag;
 };
 
 /** The turn header facts that `turn.settle` records. */
@@ -147,6 +150,7 @@ export type TurnSettlePayload = {
   providerMetadata?: unknown;
   error?: unknown;
   abortReason?: string;
+  extensions?: ExtensionBag;
 };
 
 export type RunStartPayload = {
@@ -303,13 +307,14 @@ const FILE_EDITING_TOOL_TYPES = new Set([
   "tool-delete-file",
 ]);
 
-function isFailedToolPart(
-  part: Extract<AgentPart<ToolSet>, { toolCallId: string }>
+/** Reports whether a tool call part represents a failed invocation. */
+export function isFailedToolPart<TOOLS extends ToolSet = ToolSet>(
+  part: Extract<AgentPart<TOOLS>, { toolCallId: string }>
 ): boolean {
   if (part.state === "output-denied" || part.state === "output-error") {
     return true;
   }
-  if (part.state !== "output-available" || !isAgentStaticToolPart(part)) {
+  if (part.state !== "output-available") {
     return false;
   }
   const output = part.output as
@@ -353,6 +358,13 @@ function stepContributionOf(
     if (step.type === "assistant" && isAgentTextPart(part)) {
       if (part.text.trim().length > 0) {
         textPartCount += 1;
+      }
+      continue;
+    }
+
+    if (isAgentExtensionPart(part)) {
+      if (part.visibility === "visible") {
+        chainPartCount += 1;
       }
       continue;
     }
@@ -448,6 +460,11 @@ function toggleSeq(
   return [...next].toSorted((a, b) => a - b);
 }
 
+const isSilentExtensionStep = (step: AgentStep<ToolSet> | undefined): boolean =>
+  step !== undefined &&
+  step.type === "extension" &&
+  step.content.every((part) => part.visibility === "silent");
+
 /**
  * Update a `TurnSummary` incrementally when one step settles or is rewritten.
  *
@@ -464,8 +481,13 @@ export function applyStepSummaryDelta(
   const prev = stepContributionOf(prevStep);
   const next = stepContributionOf(nextStep);
 
-  const stepCount =
-    prevStep === undefined ? base.stepCount + 1 : base.stepCount;
+  const prevCounted =
+    prevStep !== undefined && !isSilentExtensionStep(prevStep);
+  const nextCounted = !isSilentExtensionStep(nextStep);
+  const stepCount = Math.max(
+    0,
+    base.stepCount - (prevCounted ? 1 : 0) + (nextCounted ? 1 : 0)
+  );
   const toolCount = Math.max(
     0,
     base.toolCount - prev.toolCount + next.toolCount
@@ -641,6 +663,12 @@ function objectOf(value: unknown): Record<string, unknown> {
     : {};
 }
 
+function extensionBagOf(value: unknown): ExtensionBag | undefined {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as ExtensionBag)
+    : undefined;
+}
+
 /** Build the header of a new turn from `turn.begin`, skipping an unreadable one. */
 function beginTurn(
   event: SessionEventRecord,
@@ -651,6 +679,7 @@ function beginTurn(
   if (type !== "user" && type !== "assistant" && type !== "compaction") {
     return undefined;
   }
+  const extensions = extensionBagOf(payload.extensions);
 
   return {
     id: turnId,
@@ -666,6 +695,7 @@ function beginTurn(
       createdAt:
         typeof payload.createdAt === "number" ? payload.createdAt : event.at,
       status: "streaming",
+      ...(extensions === undefined ? {} : { extensions }),
       content: [],
     } as AgentTurn,
     headerSettled: false,
@@ -774,6 +804,11 @@ function applyTurnSettle<TOOLS extends ToolSet>(
     return;
   }
 
+  const extensions = mergeExtensionBags(
+    turn.content.extensions,
+    extensionBagOf(payload.extensions)
+  );
+
   turn.content = {
     ...turn.content,
     status,
@@ -796,6 +831,7 @@ function applyTurnSettle<TOOLS extends ToolSet>(
     ...(payload.providerMetadata === undefined
       ? {}
       : { providerMetadata: payload.providerMetadata }),
+    ...(extensions === undefined ? {} : { extensions }),
     ...(status === "error" ? { error: payload.error } : {}),
     ...(status === "aborted" && typeof payload.abortReason === "string"
       ? { abortReason: payload.abortReason }

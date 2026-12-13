@@ -333,6 +333,7 @@ const InlineToolApproval = ({
         onRespond={(approved, answer) =>
           onRespond?.(approval.id, approved, answer)
         }
+        outcome={approval.outcome}
         requestReason={approval.requestReason}
       />
     </div>

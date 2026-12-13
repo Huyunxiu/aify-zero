@@ -21,8 +21,8 @@ composer, press `Send`. The answer appears, and the row appears in the sidebar w
 from the model. A plain answer draws no step-chain header; a turn that ran steps adds
 `Worked for <duration>` above the answer.
 
-Right-click the row and choose `Delete`. The dialog names the session. `Delete` in the
-dialog removes it.
+Right-click the row and choose `Delete`; the item is disabled while the session still runs,
+so wait for `Idle`. The dialog names the session. `Delete` in the dialog removes it.
 
 ## Driving it with the scene
 

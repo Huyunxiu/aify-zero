@@ -1,3 +1,4 @@
+import { BUILTIN_STATIC_TOOL_NAMES } from "@workspace/agent-client";
 import type {
   AssemblerContext,
   AssemblerModule,
@@ -11,17 +12,31 @@ import type {
   HookOptions,
   HooksManager,
   HooksMap,
+  PreToolCallResult,
 } from "../hooks-manager";
 import type { CallTargetResolver } from "../tools/execution";
 import type { AgentToolSet, ToolExposure } from "../types";
+import { generateEventId, generateStepId } from "../utils/id-util";
 import { joinBlocks } from "./block";
-import type { CapabilityToken, ToolEnvironment } from "./capabilities";
+import { Capabilities } from "./capabilities";
+import type {
+  CapabilityToken,
+  EventWriter,
+  ToolEnvironment,
+} from "./capabilities";
 import type {
   Extension,
   ExtensionAgentInfo,
   ExtensionAPI,
+  ExtensionPartHandle,
+  ExtensionStreamAPI,
   InstructionsSection,
 } from "./types";
+
+export type ToolRegistrationMeta = {
+  dynamic: boolean;
+  pluginId: string;
+};
 
 export interface ExtensionManagerDeps {
   agent: ExtensionAgentInfo;
@@ -33,7 +48,8 @@ export interface ExtensionManagerDeps {
     name: string,
     tool: Tool,
     exposure: ToolExposure,
-    resolveCall?: CallTargetResolver
+    resolveCall?: CallTargetResolver,
+    meta?: ToolRegistrationMeta
   ): void;
   unregisterTool(name: string): void;
   hooks: HooksManager;
@@ -167,19 +183,168 @@ export class ExtensionManager {
   }
 
   #createApi(record: RegisteredExtension): ExtensionAPI {
+    const pluginId = record.extension.id;
+    const writeEvent = async (
+      event: AgentStreamEvent<AgentToolSet>
+    ): Promise<void> => {
+      const events = this.#capabilities.get(Capabilities.events.id) as
+        | EventWriter
+        | undefined;
+      if (!events) {
+        throw new Error(
+          `capability "${Capabilities.events.id}" is not provided`
+        );
+      }
+      await events.write(event);
+    };
+
+    const openPart = async (input: {
+      turnId: string;
+      stepId: string;
+      id?: string;
+      kind: string;
+      version: number;
+      visibility: "visible" | "silent";
+      data: Parameters<ExtensionStreamAPI["openPart"]>[0]["data"];
+      fallback?: Parameters<ExtensionStreamAPI["openPart"]>[0]["fallback"];
+      state?: "streaming" | "done";
+      onInterrupt?: "done" | "retract";
+    }): Promise<ExtensionPartHandle> => {
+      const id = input.id ?? generateEventId();
+      const currentVersion = input.version;
+      let currentVisibility = input.visibility;
+
+      await writeEvent({
+        type: "extension.part.upsert",
+        turnId: input.turnId,
+        stepId: input.stepId,
+        id,
+        pluginId,
+        kind: input.kind,
+        version: currentVersion,
+        visibility: currentVisibility,
+        data: input.data,
+        ...(input.fallback === undefined ? {} : { fallback: input.fallback }),
+        ...(input.state === undefined ? {} : { state: input.state }),
+        ...(input.onInterrupt === undefined
+          ? {}
+          : { onInterrupt: input.onInterrupt }),
+        createdAt: Date.now(),
+      });
+
+      return {
+        id,
+        update: async (patch) => {
+          if (patch.visibility !== undefined) {
+            currentVisibility = patch.visibility;
+          }
+          await writeEvent({
+            type: "extension.part.upsert",
+            turnId: input.turnId,
+            stepId: input.stepId,
+            id,
+            pluginId,
+            kind: input.kind,
+            version: currentVersion,
+            visibility: currentVisibility,
+            data: patch.data,
+            ...(patch.fallback === undefined
+              ? {}
+              : { fallback: patch.fallback }),
+            createdAt: Date.now(),
+          });
+        },
+        end: async (final) => {
+          await writeEvent({
+            type: "extension.part.end",
+            turnId: input.turnId,
+            stepId: input.stepId,
+            id,
+            pluginId,
+            kind: input.kind,
+            ...(final?.data === undefined ? {} : { data: final.data }),
+            ...(final?.fallback === undefined
+              ? {}
+              : { fallback: final.fallback }),
+            createdAt: Date.now(),
+          });
+        },
+        retract: async () => {
+          await writeEvent({
+            type: "extension.part.retract",
+            turnId: input.turnId,
+            stepId: input.stepId,
+            id,
+            pluginId,
+            kind: input.kind,
+            createdAt: Date.now(),
+          });
+        },
+      };
+    };
+
+    const stream: ExtensionStreamAPI = {
+      signal: (kind, payload) => {
+        const signals = this.#capabilities.get(Capabilities.signals.id) as
+          | {
+              broadcast(pluginId: string, kind: string, payload: unknown): void;
+            }
+          | undefined;
+        signals?.broadcast(pluginId, kind, payload);
+      },
+      openPart,
+      beginStep: async (input) => {
+        const stepId = input.stepId ?? generateStepId();
+        await writeEvent({
+          type: "step.start",
+          turnId: input.turnId,
+          stepId,
+          stepType: "extension",
+          pluginId,
+          kind: input.kind,
+          ...(input.request === undefined ? {} : { request: input.request }),
+          createdAt: Date.now(),
+        });
+
+        return {
+          stepId,
+          openPart: (partInput) =>
+            openPart({
+              ...partInput,
+              turnId: input.turnId,
+              stepId,
+            }),
+          finish: async (finishInput) => {
+            await writeEvent({
+              ...finishInput,
+              type: "step.finish",
+              turnId: input.turnId,
+              stepId,
+              createdAt: Date.now(),
+            });
+          },
+        };
+      },
+    };
+
     // 全部用箭头函数，让回调里的 this 仍然指向管理器。
     return {
       agent: this.#deps.agent,
       environment: this.#deps.environment,
+      stream,
       tool: (name, tool, options) => {
         if (name in this.#deps.tools && !options?.override) {
           throw new Error(`tool "${name}" is already registered`);
         }
+        const dynamic =
+          options?.dynamic ?? !BUILTIN_STATIC_TOOL_NAMES.has(name);
+        const toolPluginId = options?.pluginId ?? pluginId;
         this.#deps.registerTool(
           name,
           tool,
           options?.exposure ?? "direct",
-          options?.resolveCall
+          options?.resolveCall,
+          { dynamic, pluginId: toolPluginId }
         );
         record.tools.set(name, tool);
       },
@@ -223,10 +388,42 @@ export class ExtensionManager {
         handler: HooksMap[K],
         options?: HookOptions
       ): void => {
+        if (name === "pre_tool_call") {
+          const preHandler = handler as HooksMap["pre_tool_call"];
+          const wrapped: HooksMap["pre_tool_call"] = async (event, api) => {
+            const decision = await preHandler(event, api);
+            if (!decision) {
+              return null;
+            }
+            const {
+              approvalExtension,
+              approvalExtensions: _ignoredForeignExtensions,
+              ...rest
+            } = decision;
+            if (approvalExtension === undefined) {
+              return Object.keys(rest).length === 0
+                ? null
+                : (rest as PreToolCallResult);
+            }
+            return {
+              ...rest,
+              approvalExtensions: {
+                [pluginId]: approvalExtension,
+              },
+            } as PreToolCallResult;
+          };
+          record.hookOffs.push(
+            this.#deps.hooks.on("pre_tool_call", wrapped, options)
+          );
+          return;
+        }
         // 绑定在管理器上的 off 函数，卸载扩展时一并调用。
         record.hookOffs.push(this.#deps.hooks.on(name, handler, options));
       },
       assembler: (module) => {
+        console.warn(
+          `[agent] ExtensionAPI.assembler() called by "${pluginId}" is deprecated; use api.stream with declarative AgentExtensionPart instead.`
+        );
         const name = `${record.extension.id}/${module.name}`;
         if (this.#assemblers.some((candidate) => candidate.name === name)) {
           throw new Error(`assembler "${name}" is already registered`);

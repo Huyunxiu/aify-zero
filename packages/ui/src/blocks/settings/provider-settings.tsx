@@ -29,6 +29,11 @@ import {
 import { Spinner } from "@workspace/ui/components/spinner";
 import { Switch } from "@workspace/ui/components/switch";
 import { Textarea } from "@workspace/ui/components/textarea";
+import {
+  formatContext,
+  fromKilotokens,
+  toKilotokens,
+} from "@workspace/ui/lib/context-window";
 import { client } from "@workspace/ui/lib/orpc";
 import { cn } from "@workspace/ui/lib/utils";
 import {
@@ -82,7 +87,6 @@ function presetIconFor(baseURL: string): string | undefined {
 }
 
 const DEFAULT_CONTEXT = 131_072;
-const CONTEXT_UNIT = 1024;
 const DEFAULT_INPUT: Modality[] = ["text", "image"];
 const DEFAULT_OUTPUT: Modality[] = ["text"];
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
@@ -113,19 +117,6 @@ interface Draft {
   headersText: string;
   active: boolean;
   models: ModelRow[];
-}
-
-/** Tokens 到界面上的 k；去掉浮点噪声。 */
-function toKilotokens(tokens: number) {
-  return Number((tokens / CONTEXT_UNIT).toFixed(2));
-}
-
-/** 128k / 1M 这种写法比裸数字好读。 */
-function formatContext(tokens: number): string {
-  if (tokens >= 1_000_000) {
-    return `${Number((tokens / 1_000_000).toFixed(1))}M`;
-  }
-  return `${Math.round(tokens / CONTEXT_UNIT)}k`;
 }
 
 /** 隐藏密钥时留在两头的字符数。 */
@@ -1104,7 +1095,7 @@ function ModelEditor(props: {
   const commitContext = (value: string) => {
     const kilotokens = Number(value.trim());
     if (Number.isFinite(kilotokens) && kilotokens > 0) {
-      onChange({ limit: { context: Math.round(kilotokens * CONTEXT_UNIT) } });
+      onChange({ limit: { context: fromKilotokens(kilotokens) } });
     }
   };
 

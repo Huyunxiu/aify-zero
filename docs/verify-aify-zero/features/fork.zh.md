@@ -96,4 +96,5 @@ vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario slow-answer
 - 不要在分叉里找复制过来的回合。分叉不写回合，读分支时顺着指针走。
 - 在单元的报告到之前按下，报告到了之后仍然是拒绝。按下是在那条回答处切断分支，而通知在它
   后面。要分叉通知之后的那条回答。
-- 两支都能驱动：后台任务用 `job-notice`，子代理用 `subagent-stop`。两者都还没有自动化用例。
+- 两支都能驱动：后台任务用 `job-notice`，子代理用 `subagent-stop`。子代理那一支的拒绝已在
+  `packages/server/tests/session-fork-composition.test.ts` 断言；`job-notice` 这一支还没有自动化用例。

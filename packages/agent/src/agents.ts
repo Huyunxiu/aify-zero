@@ -8,6 +8,7 @@ import type { AgentSession } from "./agent-session";
 import { Capabilities } from "./extensions/capabilities";
 import type {
   EventWriter,
+  ExtensionSignalBroadcaster,
   Subagents,
   ToolEnvironment,
   TranscriptReader,
@@ -15,6 +16,7 @@ import type {
 import type { ResourceLease, TaskTracker } from "./extensions/lifecycle";
 import { AssemblyGeneration } from "./extensions/lifecycle";
 import { ExtensionManager } from "./extensions/manager";
+import type { ToolRegistrationMeta } from "./extensions/manager";
 import type { Extension } from "./extensions/types";
 import type { HookContext } from "./hooks-manager";
 import { HooksManager } from "./hooks-manager";
@@ -54,6 +56,8 @@ export type AgentOptions = {
   toolExposure?: ReadonlyMap<string, ToolExposure>;
   /** 工具名到转调解析函数；子 agent 从父继承。 */
   toolRoute?: ReadonlyMap<string, CallTargetResolver>;
+  /** Tool registration metadata (`dynamic` and `pluginId`) inherited by subagents. */
+  toolMeta?: ReadonlyMap<string, ToolRegistrationMeta>;
   store: AgentStore;
   instructions?: string;
   context: AgentContext;
@@ -110,6 +114,8 @@ export type AgentOptions = {
    * generation, and so keeps the extensions alive until it settles.
    */
   tasks?: TaskTracker;
+  /** Transient signal broadcaster for extension updates that do not persist. */
+  signals?: ExtensionSignalBroadcaster;
   /**
    * Whether this stream is still the one the session events channel shows.
    *
@@ -137,6 +143,8 @@ export class Agent {
    * 才不会变成一个只会报错的空壳。
    */
   toolRoute: Map<string, CallTargetResolver>;
+  /** Tool name to dynamic/plugin metadata; stays synchronized with `tools`. */
+  toolMeta: Map<string, ToolRegistrationMeta>;
 
   store: AgentStore;
   readonly inbox: AgentInbox;
@@ -198,6 +206,7 @@ export class Agent {
     this.tools = options.tools ?? {};
     this.toolExposure = new Map(options.toolExposure);
     this.toolRoute = new Map(options.toolRoute);
+    this.toolMeta = new Map(options.toolMeta);
     this.store = options.store;
     this.inbox = options.inbox ?? new AgentInbox(options.store);
     this.hooks = options.hooks ?? new HooksManager();
@@ -314,6 +323,10 @@ export class Agent {
       );
     }
 
+    if (options.signals) {
+      capabilities.set(Capabilities.signals.id, options.signals);
+    }
+
     this.extensions = new ExtensionManager({
       agent: {
         name: this.name,
@@ -324,8 +337,8 @@ export class Agent {
       environment,
       capabilities,
       tools: this.tools,
-      registerTool: (name, tool, exposure, resolveCall) => {
-        this.registerTool(name, tool, exposure, resolveCall);
+      registerTool: (name, tool, exposure, resolveCall, meta) => {
+        this.registerTool(name, tool, exposure, resolveCall, meta);
       },
       unregisterTool: (name) => {
         this.unregisterTool(name);
@@ -362,6 +375,7 @@ export class Agent {
         this.#compaction.handleOverflow(error, turnId),
       resolveCallTarget: (toolCall) =>
         this.toolRoute.get(toolCall.toolName)?.(toolCall),
+      toolMeta: this.toolMeta,
       route: () => this.route(),
       approvalPolicy: () => this.approvalPolicy,
       sections: () => this.extensions.listSections(),
@@ -401,7 +415,8 @@ export class Agent {
     name: string,
     tool: Tool,
     exposure: ToolExposure = "direct",
-    resolveCall?: CallTargetResolver
+    resolveCall?: CallTargetResolver,
+    meta?: ToolRegistrationMeta
   ) {
     this.tools[name] = tool;
     this.toolExposure.set(name, exposure);
@@ -410,6 +425,11 @@ export class Agent {
     } else {
       this.toolRoute.delete(name);
     }
+    if (meta) {
+      this.toolMeta.set(name, meta);
+    } else {
+      this.toolMeta.delete(name);
+    }
   }
 
   unregisterTool(name: string) {
@@ -417,6 +437,7 @@ export class Agent {
     delete this.tools[name];
     this.toolExposure.delete(name);
     this.toolRoute.delete(name);
+    this.toolMeta.delete(name);
   }
 
   /**
