@@ -18,8 +18,8 @@ Create `packages/ui/src/theme/themes/<id>.css`.
   (`--aify-radius`, `--aify-border-width`), typography, scrollbar, and 16 terminal tokens
   listed in `packages/ui/src/theme/contract.ts`.
 - Optionally target stable `[data-part="<part>"]` selectors (such as `sidebar`, `popover`,
-  `dialog`, `menu`, `composer`, `session-panel`, `transcript`, `setting-group`,
-  `code-block`) scoped under `[data-theme="<id>"]`. Never use broad `> *` child rules
+  `dialog`, `dialog-backdrop`, `menu`, `composer`, `session-panel`, `transcript`,
+  `setting-group`, `code-block`) scoped under `[data-theme="<id>"]`. Never use broad `> *` child rules
   because `ui-sdk` popups render in place as `[popover]`.
 
 ## 2. Import it in `globals.css`

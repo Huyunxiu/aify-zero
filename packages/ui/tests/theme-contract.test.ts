@@ -207,7 +207,7 @@ describe("globals.css Tailwind and shadcn bridge", () => {
     expect(surfaces).not.toContain("box-shadow");
     for (const part of [
       "popover",
-      "dialog",
+      "dialog-backdrop",
       "menu",
       "setting-group",
       "code-block",

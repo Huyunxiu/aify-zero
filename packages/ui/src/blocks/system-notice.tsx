@@ -262,6 +262,7 @@ const NoticeDialog = ({
     )}
     showCloseButton={false}
     size="large"
+    surface="child"
   >
     <StepFrame
       description={

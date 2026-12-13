@@ -11,7 +11,7 @@
 - 单模式主题：在 `:root[data-theme="<id>"], [data-theme="<id>"]` 下声明全部必填 `--aify-*` 令牌。
 - 双模式主题：浅色写在 `:root[data-theme="<id>"], [data-theme="<id>"]`，深色写在 `:root[data-theme="<id>"].dark, [data-theme="<id>"].dark`。
 - 必须包含 `packages/ui/src/theme/contract.ts` 中列出的全部颜色、阴影、表面光学（`--aify-surface-blur`）、形状（`--aify-radius`、`--aify-border-width`）、排版、滚动条以及 16 个终端色彩令牌。
-- 可以按需在 `[data-theme="<id>"]` 作用域下针对稳定的 `[data-part="<part>"]` 选择器（如 `sidebar`、`popover`、`dialog`、`menu`、`composer`、`session-panel`、`transcript`、`setting-group`、`code-block`）编写质感规则。不要使用宽泛的 `> *` 子选择器，因为 `ui-sdk` 的弹层会以 `[popover]` 原地渲染。
+- 可以按需在 `[data-theme="<id>"]` 作用域下针对稳定的 `[data-part="<part>"]` 选择器（如 `sidebar`、`popover`、`dialog`、`dialog-backdrop`、`menu`、`composer`、`session-panel`、`transcript`、`setting-group`、`code-block`）编写质感规则。不要使用宽泛的 `> *` 子选择器，因为 `ui-sdk` 的弹层会以 `[popover]` 原地渲染。
 
 ## 2. 在 `globals.css` 导入
 

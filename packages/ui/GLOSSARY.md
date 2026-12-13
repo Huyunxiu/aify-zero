@@ -232,9 +232,9 @@ _Avoid_: Ramp step, raw variable, palette color
 
 **UI Part**:
 A stable `data-part` attribute placed on a core interface region or overlay (such as
-`sidebar`, `popover`, `dialog`, `menu`, `composer`, `session-panel`, `transcript`,
-`setting-group`, or `code-block`) so themes and future style snippets can style surface
-optics and layout cleanly without fragile DOM selectors.
+`sidebar`, `popover`, `dialog`, `dialog-backdrop`, `menu`, `composer`, `session-panel`,
+`transcript`, `setting-group`, or `code-block`) so themes and future style snippets can
+style surface optics and layout cleanly without fragile DOM selectors.
 _Avoid_: Widget selector, DOM hook, skin slot
 
 **Elevation**:

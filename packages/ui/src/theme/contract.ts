@@ -114,6 +114,7 @@ export const UI_PARTS = [
   "sidebar",
   "popover",
   "dialog",
+  "dialog-backdrop",
   "menu",
   "composer",
   "session-panel",

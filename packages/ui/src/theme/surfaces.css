@@ -3,23 +3,39 @@
  *
  * A theme controls blur with `--aify-surface-blur`. Rules sit inside
  * `@layer components` so Tailwind utilities (`ring-*`, `shadow-*`) keep higher
- * precedence, and `[data-theme="system"]` is excluded so `system` stays crisp
- * and opaque.
+ * precedence, and `[data-theme="system"]` is excluded from the optical rules so
+ * `system` stays crisp and opaque.
  *
- * These rules add translucency only. Every surface keeps one edge: its shadow
- * ring or its border. A second line inside that edge makes the top look thicker
- * than the other three sides.
+ * The dialog backdrop owns the depth of the modal. A dialog panel sits on that
+ * blurred backdrop and stays translucent, so it needs no second blur of its own.
+ * A floating or in-page surface has no backdrop behind it, so it carries the
+ * blur itself.
+ *
+ * Every surface keeps one edge: its shadow ring or its border.
  */
 
 @layer components {
   @supports (backdrop-filter: blur(1px)) {
+    /* System keeps the light backdrop it has today. */
+    [data-part="dialog-backdrop"] {
+      -webkit-backdrop-filter: blur(8px);
+      backdrop-filter: blur(8px);
+    }
+
+    /* An optical theme raises the modal backdrop to its glass blur. */
+    [data-theme]:not([data-theme="system"]) [data-part="dialog-backdrop"] {
+      -webkit-backdrop-filter: blur(var(--aify-surface-blur)) saturate(1.18);
+      backdrop-filter: blur(var(--aify-surface-blur)) saturate(1.18);
+    }
+
+    /* A floating surface has no backdrop behind it, so it carries the blur. */
     [data-theme]:not([data-theme="system"]) [data-part="popover"],
-    [data-theme]:not([data-theme="system"]) [data-part="dialog"],
     [data-theme]:not([data-theme="system"]) [data-part="menu"] {
       -webkit-backdrop-filter: blur(var(--aify-surface-blur)) saturate(1.18);
       backdrop-filter: blur(var(--aify-surface-blur)) saturate(1.18);
     }
 
+    /* An in-page card takes a softer blur, so its text stays easy to read. */
     [data-theme]:not([data-theme="system"]) [data-part="setting-group"],
     [data-theme]:not([data-theme="system"]) [data-part="code-block"] {
       -webkit-backdrop-filter: blur(calc(var(--aify-surface-blur) * 0.75));

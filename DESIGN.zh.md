@@ -52,8 +52,9 @@ metadata:
   `--aify-*` **主题令牌**及可选的**界面部件**规则。
 - **主题令牌（Theme Token）**：由**主题**声明并在 `packages/ui/src/styles/globals.css` 中桥接的
   `--aify-*` CSS 自定义属性。
-- **界面部件（UI Part）**：稳定的 `data-part` 语义钩子（`sidebar`、`popover`、`dialog`、`menu`、
-  `composer`、`session-panel`、`transcript`、`setting-group`、`code-block`）。
+- **界面部件（UI Part）**：稳定的 `data-part` 语义钩子（`sidebar`、`popover`、`dialog`、
+  `dialog-backdrop`、`menu`、`composer`、`session-panel`、`transcript`、`setting-group`、
+  `code-block`）。
 - **模式（Mode）**：浅色或深色。主题可以同时支持两种（`system`），也可以锁定一种
   （`slate`、`cinder`、`frost`、`paper`）。
 - **抬升（Elevation）**：表面高出页面的程度，由底色、模糊度与 `--aify-shadow-*` 表达。

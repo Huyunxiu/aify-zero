@@ -14,6 +14,7 @@ import {
 } from "../../blocks/chain-of-turn";
 import type { AgentStepStatus } from "../../blocks/chain-of-turn";
 import { CodeBlockCopyButton } from "../../components/code-block";
+import { useDialogSurface } from "../../components/dialog";
 import { cn } from "../../lib/utils";
 import type { ToolRespond } from "./types";
 
@@ -141,6 +142,7 @@ export const StepFrame = ({
   copyValue,
   children,
 }: StepFrameProps) => {
+  const dialogSurface = useDialogSurface();
   const message =
     description ??
     (detail === undefined && summary === undefined ? null : (
@@ -159,7 +161,10 @@ export const StepFrame = ({
   const hasHead = title !== undefined || message !== null || hasTail;
 
   return (
-    <div className="flex min-w-0 flex-col rounded-xl bg-card p-5 shadow-lg">
+    <div
+      className="flex min-w-0 flex-col rounded-xl bg-card p-5 shadow-lg"
+      data-part={dialogSurface ? "dialog" : undefined}
+    >
       {hasHead ? (
         <>
           <div className="flex min-w-0 items-center gap-2">

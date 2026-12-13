@@ -200,7 +200,8 @@ _Avoid_: 色阶步值、原始变量、调色板颜色
 
 **界面部件 (UI Part)**:
 标注在核心界面区域或浮层上的稳定 `data-part` 属性（如 `sidebar`、`popover`、`dialog`、
-`menu`、`composer`、`session-panel`、`transcript`、`setting-group`、`code-block`），
+`dialog-backdrop`、`menu`、`composer`、`session-panel`、`transcript`、`setting-group`、
+`code-block`），
 让主题与未来的样式片段可以在不依赖脆弱 DOM 选择器的前提下定制表面质感与布局。
 _Avoid_: 部件选择器、DOM 钩子、皮肤插槽
 

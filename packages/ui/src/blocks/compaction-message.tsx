@@ -71,6 +71,7 @@ export function CompactionMessage({ record }: { record?: CompactionRecord }) {
           }
         }}
         showCloseButton={false}
+        surface="child"
       >
         <DialogTitle className="sr-only">{t("compaction.title")}</DialogTitle>
         <div className="my-auto flex min-w-[70dvw] flex-col gap-4 px-5">

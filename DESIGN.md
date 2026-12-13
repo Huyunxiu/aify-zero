@@ -58,8 +58,9 @@ light mode, dark mode, and every registered theme with zero hand-mapping.
   `--aify-*` **Theme Tokens** and optional **UI Part** rules for one or both **Modes**.
 - **Theme Token**: a `--aify-*` CSS custom property declared by a **Theme** and bridged in
   `packages/ui/src/styles/globals.css`.
-- **UI Part**: a stable `data-part` semantic hook (`sidebar`, `popover`, `dialog`, `menu`,
-  `composer`, `session-panel`, `transcript`, `setting-group`, `code-block`).
+- **UI Part**: a stable `data-part` semantic hook (`sidebar`, `popover`, `dialog`,
+  `dialog-backdrop`, `menu`, `composer`, `session-panel`, `transcript`, `setting-group`,
+  `code-block`).
 - **Mode**: light or dark. A theme can support both (`system`) or lock to one
   (`slate`, `cinder`, `frost`, `paper`).
 - **Elevation**: how far a surface sits above the page, expressed by color, blur, and

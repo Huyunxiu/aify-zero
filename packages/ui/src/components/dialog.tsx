@@ -6,6 +6,16 @@ import { cn } from "@workspace/ui/lib/utils"
 import { Button } from "@workspace/ui/components/button"
 import { XIcon } from "lucide-react"
 
+/**
+ * True inside a dialog whose visible child panel, not the content, is the
+ * surface. A transparent wrapper has no surface of its own, so the panel marks
+ * itself as `dialog`.
+ */
+const DialogSurfaceContext = React.createContext(false)
+
+export const useDialogSurface = (): boolean =>
+  React.useContext(DialogSurfaceContext)
+
 function Dialog({
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Dialog>) {
@@ -30,8 +40,9 @@ function DialogOverlay({
 }: React.ComponentProps<typeof DialogPrimitive.DialogBackdrop>) {
   return (
     <DialogPrimitive.DialogBackdrop
+      data-part="dialog-backdrop"
       className={cn(
-        "fixed inset-0 isolate z-50 bg-black/40 duration-100 supports-backdrop-filter:backdrop-blur-sm data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 data-closed:fill-mode-forwards",
+        "fixed inset-0 isolate z-50 bg-black/40 duration-100 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 data-closed:fill-mode-forwards",
         className
       )}
       {...props}
@@ -60,6 +71,7 @@ function DialogContent({
   children,
   showCloseButton = true,
   size = "default",
+  surface = "self",
   ...props
 }: Omit<
   React.ComponentProps<typeof DialogPrimitive.DialogContent>,
@@ -68,33 +80,41 @@ function DialogContent({
   children?: React.ReactNode
   showCloseButton?: boolean
   size?: "default" | "medium" | "large"
+  /**
+   * Which element carries `data-part="dialog"`. `self` (default) marks this
+   * content. `child` leaves it unmarked, for a transparent full-screen wrapper
+   * around a visible panel; the panel marks itself with `useDialogSurface`.
+   */
+  surface?: "self" | "child"
 }) {
   return (
     <>
       <DialogOverlay />
-      <DialogPrimitive.DialogContent
-        data-part="dialog"
-        data-size={size}
-        className={cn(dialogContentVariants({ size }), className)}
-        {...props}
-      >
-        {children}
-        {showCloseButton && (
-          <DialogPrimitive.DialogClose
-            render={
-              <Button
-                variant="ghost"
-                className="absolute top-2 right-2"
-                size="icon-sm"
+      <DialogSurfaceContext.Provider value={surface === "child"}>
+        <DialogPrimitive.DialogContent
+          data-part={surface === "self" ? "dialog" : undefined}
+          data-size={size}
+          className={cn(dialogContentVariants({ size }), className)}
+          {...props}
+        >
+          {children}
+          {showCloseButton && (
+            <DialogPrimitive.DialogClose
+              render={
+                <Button
+                  variant="ghost"
+                  className="absolute top-2 right-2"
+                  size="icon-sm"
+                />
+              }
+            >
+              <XIcon
               />
-            }
-          >
-            <XIcon
-            />
-            <span className="sr-only">Close</span>
-          </DialogPrimitive.DialogClose>
-        )}
-      </DialogPrimitive.DialogContent>
+              <span className="sr-only">Close</span>
+            </DialogPrimitive.DialogClose>
+          )}
+        </DialogPrimitive.DialogContent>
+      </DialogSurfaceContext.Provider>
     </>
   )
 }
