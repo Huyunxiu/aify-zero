@@ -24,7 +24,7 @@ export type ResolvedMode = Mode;
 
 type ThemeProviderProps = {
   children: React.ReactNode;
-  defaultMode?: ModePreference;
+  defaultModePreference?: ModePreference;
   defaultThemeId?: ThemeId;
   storageKey?: string;
   disableTransitionOnChange?: boolean;
@@ -32,9 +32,9 @@ type ThemeProviderProps = {
 
 type ThemeProviderState = {
   /** User-selected mode preference (`light`, `dark`, or `system`). */
-  mode: ModePreference;
-  modes: readonly ModePreference[];
-  setMode: (mode: ModePreference) => void;
+  modePreference: ModePreference;
+  modePreferences: readonly ModePreference[];
+  setModePreference: (modePreference: ModePreference) => void;
   /** Resolved light or dark mode applied onto `html`. */
   resolvedMode: ResolvedMode;
   /** Active theme identifier; sets `data-theme` on `html` when non-default. */
@@ -44,7 +44,7 @@ type ThemeProviderState = {
 };
 
 const COLOR_SCHEME_QUERY = "(prefers-color-scheme: dark)";
-const MODE_VALUES = ["dark", "light", "system"] as const;
+const MODE_PREFERENCES = ["dark", "light", "system"] as const;
 
 const ThemeProviderContext = createContext<ThemeProviderState | undefined>(
   undefined
@@ -55,7 +55,7 @@ function isModePreference(value: string | null): value is ModePreference {
     return false;
   }
 
-  return MODE_VALUES.includes(value as ModePreference);
+  return MODE_PREFERENCES.includes(value as ModePreference);
 }
 
 function getSystemMode(): ResolvedMode {
@@ -68,14 +68,14 @@ function getSystemMode(): ResolvedMode {
 
 function resolveMode(
   nextThemeId: ThemeId,
-  nextMode: ModePreference
+  nextModePreference: ModePreference
 ): ResolvedMode {
   const locked = lockedThemeMode(nextThemeId);
   if (locked !== null) {
     return locked;
   }
 
-  return nextMode === "system" ? getSystemMode() : nextMode;
+  return nextModePreference === "system" ? getSystemMode() : nextModePreference;
 }
 
 function disableTransitionsTemporarily() {
@@ -99,20 +99,22 @@ function disableTransitionsTemporarily() {
 
 export function ThemeProvider({
   children,
-  defaultMode = "system",
+  defaultModePreference = "system",
   defaultThemeId = DEFAULT_THEME_ID,
   storageKey = LOCAL_STORAGE_KEYS.THEME,
   disableTransitionOnChange = true,
   ...props
 }: ThemeProviderProps) {
-  const [mode, setModeState] = useState<ModePreference>(() => {
-    const storedMode = localStorage.getItem(storageKey);
-    if (isModePreference(storedMode)) {
-      return storedMode;
-    }
+  const [modePreference, setModePreferenceState] = useState<ModePreference>(
+    () => {
+      const storedMode = localStorage.getItem(storageKey);
+      if (isModePreference(storedMode)) {
+        return storedMode;
+      }
 
-    return defaultMode;
-  });
+      return defaultModePreference;
+    }
+  );
 
   const [themeId, setThemeIdState] = useState<ThemeId>(() => {
     const storedThemeId = localStorage.getItem(LOCAL_STORAGE_KEYS.UI_THEME);
@@ -121,7 +123,7 @@ export function ThemeProvider({
   });
 
   const [resolvedMode, setResolvedMode] = useState<ResolvedMode>(() =>
-    resolveMode(themeId, mode)
+    resolveMode(themeId, modePreference)
   );
 
   const lastAppliedRef = useRef<string | null>(null);
@@ -129,10 +131,10 @@ export function ThemeProvider({
   const applyDocumentTheme = useCallback(
     (
       nextThemeId: ThemeId,
-      nextMode: ModePreference,
+      nextModePreference: ModePreference,
       suppressTransitions: boolean
     ) => {
-      const nextResolved = resolveMode(nextThemeId, nextMode);
+      const nextResolved = resolveMode(nextThemeId, nextModePreference);
       const signature = `${nextThemeId}:${nextResolved}`;
       if (lastAppliedRef.current === signature) {
         return;
@@ -165,35 +167,37 @@ export function ThemeProvider({
 
   const setThemeId = useCallback(
     (nextThemeId: ThemeId) => {
-      // Apply before painting and before the state update so mode/theme switch atomically.
-      applyDocumentTheme(nextThemeId, mode, true);
+      // Apply before painting and before the state update so the mode preference
+      // and the theme switch atomically.
+      applyDocumentTheme(nextThemeId, modePreference, true);
       localStorage.setItem(LOCAL_STORAGE_KEYS.UI_THEME, nextThemeId);
       setThemeIdState(nextThemeId);
     },
-    [applyDocumentTheme, mode]
+    [applyDocumentTheme, modePreference]
   );
 
-  const setMode = useCallback(
-    (nextMode: ModePreference) => {
-      localStorage.setItem(storageKey, nextMode);
+  const setModePreference = useCallback(
+    (nextModePreference: ModePreference) => {
+      localStorage.setItem(storageKey, nextModePreference);
       if (lockedThemeMode(themeId) === null) {
-        applyDocumentTheme(themeId, nextMode, true);
+        applyDocumentTheme(themeId, nextModePreference, true);
       }
-      setModeState(nextMode);
+      setModePreferenceState(nextModePreference);
     },
     [applyDocumentTheme, storageKey, themeId]
   );
 
   useEffect(() => {
-    applyDocumentTheme(themeId, mode, false);
+    applyDocumentTheme(themeId, modePreference, false);
 
-    if (lockedThemeMode(themeId) !== null || mode !== "system") {
+    if (lockedThemeMode(themeId) !== null || modePreference !== "system") {
       return;
     }
 
     const mediaQuery = window.matchMedia(COLOR_SCHEME_QUERY);
     const handleChange = () => {
-      // Force re-application when OS color scheme flips while mode is "system".
+      // Force re-application when the OS color scheme flips while the mode
+      // preference is "system".
       lastAppliedRef.current = null;
       applyDocumentTheme(themeId, "system", true);
     };
@@ -204,7 +208,7 @@ export function ThemeProvider({
     return () => {
       mediaQuery.removeEventListener("change", handleChange);
     };
-  }, [applyDocumentTheme, mode, themeId]);
+  }, [applyDocumentTheme, modePreference, themeId]);
 
   useEffect(() => {
     const handleStorageChange = (event: StorageEvent) => {
@@ -213,8 +217,10 @@ export function ThemeProvider({
       }
 
       if (event.key === storageKey) {
-        setModeState(
-          isModePreference(event.newValue) ? event.newValue : defaultMode
+        setModePreferenceState(
+          isModePreference(event.newValue)
+            ? event.newValue
+            : defaultModePreference
         );
         return;
       }
@@ -231,21 +237,28 @@ export function ThemeProvider({
     return () => {
       window.removeEventListener("storage", handleStorageChange);
     };
-  }, [defaultMode, defaultThemeId, storageKey]);
+  }, [defaultModePreference, defaultThemeId, storageKey]);
 
   const themes = useMemo(() => themeIds(), []);
 
   const value = useMemo(
     () => ({
-      mode,
-      modes: MODE_VALUES,
+      modePreference,
+      modePreferences: MODE_PREFERENCES,
       resolvedMode,
-      setMode,
+      setModePreference,
       setThemeId,
       themeId,
       themes,
     }),
-    [mode, resolvedMode, setMode, setThemeId, themeId, themes]
+    [
+      modePreference,
+      resolvedMode,
+      setModePreference,
+      setThemeId,
+      themeId,
+      themes,
+    ]
   );
 
   return (

@@ -30,9 +30,9 @@ theme-level surface rules.
 
 ## Expose stable `data-part` hooks for UI Parts
 
-Core regions and overlays (`sidebar`, `popover`, `dialog`, `dialog-backdrop`, `menu`,
-`composer`, `session-panel`, `transcript`, `setting-group`, `code-block`) expose a stable
-`data-part`
+Core regions, overlays, and the visible surface of an overlay (`sidebar`, `popover`,
+`dialog`, `dialog-backdrop`, `menu`, `composer`, `session-panel`, `transcript`,
+`setting-group`, `code-block`) expose a stable `data-part`
 attribute. Shared rules in `packages/ui/src/theme/surfaces.css` and future external themes
 or CSS snippets can target `[data-part="..."]` without relying on fragile class names or
 internal `ui-sdk` DOM structure.

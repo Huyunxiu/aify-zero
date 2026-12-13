@@ -48,8 +48,8 @@
         "paper": "素纸"
       },
       "mode": {
-        "title": "模式",
-        "description": "浅色或深色外观",
+        "title": "模式偏好",
+        "description": "浅色、深色，或跟随系统",
         "light": "浅色",
         "dark": "深色",
         "system": "跟随系统",

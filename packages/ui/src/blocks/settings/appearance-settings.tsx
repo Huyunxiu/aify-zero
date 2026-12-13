@@ -94,9 +94,9 @@ export function AppearanceSettings() {
     value: id,
   }));
 
-  const modes = themeContext.modes.map((mode) => ({
-    label: t(`settings.appearance.mode.${mode}`),
-    value: mode,
+  const modePreferences = themeContext.modePreferences.map((preference) => ({
+    label: t(`settings.appearance.mode.${preference}`),
+    value: preference,
   }));
 
   const lockedMode = lockedThemeMode(themeContext.themeId);
@@ -129,9 +129,9 @@ export function AppearanceSettings() {
           description={t("settings.appearance.mode.description")}
           note={modeNote}
           disabled={modeLocked}
-          items={modes}
-          value={themeContext.mode}
-          onChange={themeContext.setMode}
+          items={modePreferences}
+          value={themeContext.modePreference}
+          onChange={themeContext.setModePreference}
         />
       </SettingGroup>
     </div>

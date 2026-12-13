@@ -41,5 +41,12 @@
       -webkit-backdrop-filter: blur(calc(var(--aify-surface-blur) * 0.75));
       backdrop-filter: blur(calc(var(--aify-surface-blur) * 0.75));
     }
+
+    /* The dialog backdrop already blurred the modal. A surface inside the
+       dialog does not blur it a second time. */
+    [data-theme] [data-part="dialog"] [data-part="code-block"] {
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
   }
 }

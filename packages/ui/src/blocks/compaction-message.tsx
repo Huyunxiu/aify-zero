@@ -75,18 +75,20 @@ export function CompactionMessage({ record }: { record?: CompactionRecord }) {
       >
         <DialogTitle className="sr-only">{t("compaction.title")}</DialogTitle>
         <div className="my-auto flex min-w-[70dvw] flex-col gap-4 px-5">
-          <RenderedSection
-            label={
-              <>
-                {t("compaction.title")}
-                <span className="ml-2 font-sans font-normal text-muted-foreground text-xs normal-case tracking-normal">
-                  {detail}
-                </span>
-              </>
-            }
-          >
-            <MessageResponse>{record.summary}</MessageResponse>
-          </RenderedSection>
+          <div className="min-w-0" data-part="dialog">
+            <RenderedSection
+              label={
+                <>
+                  {t("compaction.title")}
+                  <span className="ml-2 font-sans font-normal text-muted-foreground text-xs normal-case tracking-normal">
+                    {detail}
+                  </span>
+                </>
+              }
+            >
+              <MessageResponse>{record.summary}</MessageResponse>
+            </RenderedSection>
+          </div>
         </div>
       </DialogContent>
     </Dialog>

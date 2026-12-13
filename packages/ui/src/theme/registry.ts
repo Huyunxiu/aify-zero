@@ -23,9 +23,12 @@ export type SyntaxThemeSpec = {
 
 /** Metadata for one shipped theme. */
 export type ThemeMeta = {
-  readonly id: string;
   readonly modes: readonly Mode[];
   readonly cssFile: string;
+  /**
+   * Optional syntax mapping for a theme that supplies its own code colors.
+   * No shipped theme overrides the defaults; an external theme may.
+   */
   readonly syntax?: Partial<Readonly<Record<Mode, SyntaxThemeSpec>>>;
 };
 
@@ -34,27 +37,22 @@ export const THEME_ATTR = "data-theme";
 
 export const THEMES = {
   system: {
-    id: "system",
     modes: ["light", "dark"],
     cssFile: "system.css",
   },
   slate: {
-    id: "slate",
     modes: ["dark"],
     cssFile: "slate.css",
   },
   cinder: {
-    id: "cinder",
     modes: ["dark"],
     cssFile: "cinder.css",
   },
   frost: {
-    id: "frost",
     modes: ["light"],
     cssFile: "frost.css",
   },
   paper: {
-    id: "paper",
     modes: ["light"],
     cssFile: "paper.css",
   },

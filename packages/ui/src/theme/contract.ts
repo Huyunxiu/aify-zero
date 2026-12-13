@@ -67,20 +67,27 @@ export const SHADOW_TOKENS = [
 
 export type ShadowTokenSuffix = (typeof SHADOW_TOKENS)[number];
 
-/** Suffixes for `--aify-*` geometry, optics, typography, density, and scrollbar tokens. */
+/** Suffixes for `--aify-*` surface geometry, optics, and scrollbar tokens. */
 export const SURFACE_TOKENS = [
   "radius",
   "border-width",
   "surface-blur",
-  "font-sans",
-  "font-mono",
-  "density",
   "scrollbar-thumb",
   "scrollbar-thumb-hover",
   "scrollbar-thumb-active",
 ] as const;
 
 export type SurfaceTokenSuffix = (typeof SURFACE_TOKENS)[number];
+
+/** Suffixes for `--aify-*` typography tokens. */
+export const TYPE_TOKENS = ["font-sans", "font-mono"] as const;
+
+export type TypeTokenSuffix = (typeof TYPE_TOKENS)[number];
+
+/** Suffixes for `--aify-*` density tokens. */
+export const DENSITY_TOKENS = ["density"] as const;
+
+export type DensityTokenSuffix = (typeof DENSITY_TOKENS)[number];
 
 /** ANSI terminal color indices (0 through 15). */
 export const TERMINAL_COLOR_INDICES = [
@@ -98,6 +105,8 @@ export const REQUIRED_THEME_TOKENS: readonly string[] = [
   ...COLOR_TOKENS.map((suffix) => `aify-${suffix}`),
   ...SHADOW_TOKENS.map((suffix) => `aify-${suffix}`),
   ...SURFACE_TOKENS.map((suffix) => `aify-${suffix}`),
+  ...TYPE_TOKENS.map((suffix) => `aify-${suffix}`),
+  ...DENSITY_TOKENS.map((suffix) => `aify-${suffix}`),
   ...TERMINAL_TOKENS.map((suffix) => `aify-${suffix}`),
 ];
 

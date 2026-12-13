@@ -29,8 +29,8 @@ Import `../theme/themes/<id>.css` in `packages/ui/src/styles/globals.css` after
 
 ## 3. Register metadata
 
-Add an entry to `THEMES` in `packages/ui/src/theme/registry.ts` with `id`, `modes`,
-`cssFile`, and optional `syntax` theme mappings.
+Add an entry to `THEMES` in `packages/ui/src/theme/registry.ts` with `modes`, `cssFile`,
+and optional `syntax` theme mappings. The object key is the theme id.
 
 Add `<id>` to the `themes` map in `apps/web/index.html` with `"light"`, `"dark"`, or `null` (for a dual-mode theme) so first paint validates the theme and applies `.dark` or `.light` without a flash.
 

@@ -53,6 +53,18 @@ function declarationsOf(css: string, selector: string): Map<string, string> {
   return declarations;
 }
 
+/** Read a declared token, naming it when a theme omits it. */
+function requireToken(
+  declarations: Map<string, string>,
+  token: string
+): string {
+  const value = declarations.get(token);
+  if (value === undefined) {
+    throw new Error(`Theme does not declare --${token}`);
+  }
+  return value;
+}
+
 /** Convert an sRGB channel in `[0, 1]` to linear luminance space. */
 function srgbToLinear(channel: number): number {
   const clamped = Math.min(1, Math.max(0, channel));
@@ -154,12 +166,14 @@ describe("theme token contract", () => {
         }
       });
 
+      // The retired audit checked a fixed surface ladder. These are the
+      // universal reading floors that every theme must still pass.
       test("meets basic reading contrast floors", () => {
-        const page = declarations.get("aify-bg-page") ?? "";
-        const textPrimary = declarations.get("aify-text-primary") ?? "";
-        const textMuted = declarations.get("aify-text-muted") ?? "";
-        const brand = declarations.get("aify-brand") ?? "";
-        const textOnBrand = declarations.get("aify-text-on-brand") ?? "";
+        const page = requireToken(declarations, "aify-bg-page");
+        const textPrimary = requireToken(declarations, "aify-text-primary");
+        const textMuted = requireToken(declarations, "aify-text-muted");
+        const brand = requireToken(declarations, "aify-brand");
+        const textOnBrand = requireToken(declarations, "aify-text-on-brand");
 
         expect(contrastRatio(textPrimary, page)).toBeGreaterThanOrEqual(4.5);
         expect(contrastRatio(textMuted, page)).toBeGreaterThanOrEqual(4.5);
@@ -217,5 +231,11 @@ describe("globals.css Tailwind and shadcn bridge", () => {
         `[data-theme]:not([data-theme="${DEFAULT_THEME_ID}"]) [data-part="${part}"]`
       );
     }
+  });
+
+  test("keeps a dialog from blurring an inner surface again", () => {
+    expect(surfaces).toContain(
+      '[data-theme] [data-part="dialog"] [data-part="code-block"]'
+    );
   });
 });

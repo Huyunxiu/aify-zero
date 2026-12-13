@@ -58,7 +58,7 @@ function ToolbarEnvironment({
   readonly mode?: Mode;
   readonly theme?: ThemeId;
 }) {
-  const { setThemeId, setMode } = useTheme();
+  const { setThemeId, setModePreference } = useTheme();
   const { setLang } = useLang();
 
   useLayoutEffect(() => {
@@ -68,8 +68,8 @@ function ToolbarEnvironment({
   }, [setThemeId, theme]);
 
   useLayoutEffect(() => {
-    setMode(mode ?? "dark");
-  }, [mode, setMode]);
+    setModePreference(mode ?? "dark");
+  }, [mode, setModePreference]);
 
   useLayoutEffect(() => {
     if (language !== undefined) {
@@ -92,7 +92,7 @@ const withEnvironment: Decorator = (Story, context) => {
   const { language, mode, theme } = context.globals as StoryGlobals;
 
   return (
-    <ThemeProvider defaultMode="dark">
+    <ThemeProvider defaultModePreference="dark">
       <LangProvider>
         <Toaster>
           <SubagentOpenerProvider value={NO_SUBAGENT_SELECTION}>

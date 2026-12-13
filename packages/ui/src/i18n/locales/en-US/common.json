@@ -48,8 +48,8 @@
         "paper": "Paper"
       },
       "mode": {
-        "title": "Mode",
-        "description": "Light or dark appearance",
+        "title": "Mode preference",
+        "description": "Light, dark, or follow the system",
         "light": "Light",
         "dark": "Dark",
         "system": "System",

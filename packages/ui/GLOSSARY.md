@@ -231,10 +231,11 @@ bridges every `Theme Token` to Tailwind CSS and `ui-sdk` component roles.
 _Avoid_: Ramp step, raw variable, palette color
 
 **UI Part**:
-A stable `data-part` attribute placed on a core interface region or overlay (such as
-`sidebar`, `popover`, `dialog`, `dialog-backdrop`, `menu`, `composer`, `session-panel`,
-`transcript`, `setting-group`, or `code-block`) so themes and future style snippets can
-style surface optics and layout cleanly without fragile DOM selectors.
+A stable `data-part` attribute placed on a core interface region, an overlay, or the
+visible surface of an overlay (such as `sidebar`, `popover`, `dialog`, `dialog-backdrop`,
+`menu`, `composer`, `session-panel`, `transcript`, `setting-group`, or `code-block`) so
+themes and future style snippets can style surface optics and layout cleanly without
+fragile DOM selectors.
 _Avoid_: Widget selector, DOM hook, skin slot
 
 **Elevation**:
@@ -257,6 +258,10 @@ One side of a `Theme` — light or dark. A `Theme` supports one mode or both; a 
 `Theme` locks the interface to that mode while active without discarding the reader's stored
 preference.
 _Avoid_: Polarity, appearance, variant
+
+**Mode Preference**:
+The reader's choice of a `Mode`, or `system` to follow the operating system.
+_Avoid_: Appearance mode, theme mode
 
 **Syntax Theme**:
 The color assignment used to highlight source code and diffs for a `Theme` in one `Mode`.

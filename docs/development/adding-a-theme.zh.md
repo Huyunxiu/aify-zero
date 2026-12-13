@@ -19,7 +19,7 @@
 
 ## 3. 注册元信息
 
-在 `packages/ui/src/theme/registry.ts` 的 `THEMES` 中新增条目，填写 `id`、`modes`、`cssFile` 以及可选的 `syntax` 语法高亮映射。
+在 `packages/ui/src/theme/registry.ts` 的 `THEMES` 中新增条目，填写 `modes`、`cssFile` 以及可选的 `syntax` 语法高亮映射；对象 key 就是主题 id。
 
 在 `apps/web/index.html` 的 `themes` 映射中补充 `<id>`：单浅色填 `"light"`，单深色填 `"dark"`，双模式填 `null`，确保首帧绘制前校验主题并正确挂上 `.dark` 或 `.light`。
 

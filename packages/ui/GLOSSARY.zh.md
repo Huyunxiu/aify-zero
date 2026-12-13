@@ -199,9 +199,9 @@ Tailwind CSS 和 `ui-sdk` 组件角色。
 _Avoid_: 色阶步值、原始变量、调色板颜色
 
 **界面部件 (UI Part)**:
-标注在核心界面区域或浮层上的稳定 `data-part` 属性（如 `sidebar`、`popover`、`dialog`、
-`dialog-backdrop`、`menu`、`composer`、`session-panel`、`transcript`、`setting-group`、
-`code-block`），
+标注在核心界面区域、浮层或浮层可见表面上的稳定 `data-part` 属性（如 `sidebar`、`popover`、
+`dialog`、`dialog-backdrop`、`menu`、`composer`、`session-panel`、`transcript`、
+`setting-group`、`code-block`），
 让主题与未来的样式片段可以在不依赖脆弱 DOM 选择器的前提下定制表面质感与布局。
 _Avoid_: 部件选择器、DOM 钩子、皮肤插槽
 
@@ -222,6 +222,10 @@ _Avoid_: 悬停色、遮罩、着色
 主题的明暗一侧——浅色（light）或深色（dark）。一个**主题**可以同时支持两种模式，也可以
 只支持一种；单模式主题会在启用时锁定界面模式，但不会丢弃读者先前保存的偏好。
 _Avoid_: 极性、外观、变体
+
+**模式偏好 (Mode Preference)**:
+读者选择的**模式**，或选择 `system` 跟随操作系统。
+_Avoid_: 外观模式、主题模式
 
 **语法主题 (Syntax Theme)**:
 一个**主题**在某一模式下用来高亮源代码与差异视图的颜色映射方案。

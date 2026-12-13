@@ -17,7 +17,7 @@
 
 ## 暴露稳定的 `data-part` 界面部件钩子
 
-核心区域与浮层（`sidebar`、`popover`、`dialog`、`dialog-backdrop`、`menu`、`composer`、`session-panel`、`transcript`、`setting-group`、`code-block`）统一标注稳定的 `data-part` 属性。`packages/ui/src/theme/surfaces.css` 与未来的外部主题或 CSS 片段可以直接面向 `[data-part="..."]` 编写样式，而不必依赖脆弱的内部类名或 `ui-sdk` DOM 结构。
+核心区域、浮层与浮层可见表面（`sidebar`、`popover`、`dialog`、`dialog-backdrop`、`menu`、`composer`、`session-panel`、`transcript`、`setting-group`、`code-block`）统一标注稳定的 `data-part` 属性。`packages/ui/src/theme/surfaces.css` 与未来的外部主题或 CSS 片段可以直接面向 `[data-part="..."]` 编写样式，而不必依赖脆弱的内部类名或 `ui-sdk` DOM 结构。
 
 ## 内置五套兼顾不透明与光学质感的主题
 
