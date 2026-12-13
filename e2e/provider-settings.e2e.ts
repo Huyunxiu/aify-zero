@@ -30,7 +30,9 @@ test("A provider row opens the editor without leaving the route", async ({
     await page.getByRole("button", { name: "Settings" }).click();
     await page.getByRole("button", { name: "Providers" }).click();
     await expect(page).toHaveURL(/\/settings\/provider$/u);
-    await expect(page.getByText("Fake", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Fake", exact: true })
+    ).toBeVisible();
 
     // Create a provider, so the case never edits the seeded one.
     await page.getByRole("button", { name: "Add provider" }).click();
@@ -43,11 +45,13 @@ test("A provider row opens the editor without leaving the route", async ({
     await key.click();
     await key.pressSequentially("probe-key");
     await page.getByRole("button", { name: "Add", exact: true }).click();
-    await expect(page.getByText(ADDED, { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: ADDED, exact: true })
+    ).toBeVisible();
 
     // The regression: the click used to navigate to `/sessions` and unmount
     // the settings dialog. The editor must open, and the route must stay put.
-    await page.getByText(ADDED, { exact: true }).click();
+    await page.getByRole("button", { name: ADDED, exact: true }).click();
     await expect(page).toHaveURL(/\/settings\/provider$/u);
     const name = page.getByRole("textbox", { name: "Name", exact: true });
     await expect(name).toBeVisible();
@@ -55,24 +59,36 @@ test("A provider row opens the editor without leaving the route", async ({
     // A saved edit survives a reload, so the editor talks to the real store.
     await name.fill(RENAMED);
     await page.getByRole("button", { name: "Save" }).click();
-    await expect(page.getByText(RENAMED, { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: RENAMED, exact: true })
+    ).toBeVisible();
     await page.reload();
     await expect(page).toHaveURL(/\/settings\/provider$/u);
-    await expect(page.getByText(RENAMED, { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: RENAMED, exact: true })
+    ).toBeVisible();
 
     // Delete lives in the editor footer, behind one confirmation.
-    await page.getByText(RENAMED, { exact: true }).click();
+    await page.getByRole("button", { name: RENAMED, exact: true }).click();
     await expect(
       page.getByRole("textbox", { name: "Name", exact: true })
     ).toBeVisible();
     await page.getByRole("button", { name: "Delete provider" }).click();
     await page.getByRole("button", { name: "Delete", exact: true }).click();
-    await expect(page.getByText(RENAMED, { exact: true })).toHaveCount(0);
-    await expect(page.getByText("Fake", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: RENAMED, exact: true })
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Fake", exact: true })
+    ).toBeVisible();
 
     await page.reload();
-    await expect(page.getByText(RENAMED, { exact: true })).toHaveCount(0);
-    await expect(page.getByText("Fake", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: RENAMED, exact: true })
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Fake", exact: true })
+    ).toBeVisible();
   } catch (error) {
     failed = true;
     throw error;
