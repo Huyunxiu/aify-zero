@@ -73,28 +73,39 @@ title` while the page marker lives; the record must hold the silent step and par
   same body must read `已批准 · 当前会话`; the record must hold
   `outcome.allowRuleScope: "session"`.
 - `failed-tool` (`scenes/extension-failed-dynamic-tool.json`, plus
-  `fixtures/failing-mcp.mjs`): the server answers `tools/call` with a JSON-RPC error. The row
-  must carry `data-status="failed"`, and the record must hold the error code.
+  `fixtures/failing-mcp.mjs`): the turn calls two tools of one server. `destroy` answers a
+  JSON-RPC error and `echo` answers a result, so the page must draw one `failed` row and one
+  `complete` row for the same part type. Both rows in one state is the failure this case
+  catches; the record must hold `output.code: "error"` and `"ok"` on the two parts.
 - `title-failure` (`scenes/extension-title-failure.json`): the title request answers `400`
   while the reply streams for three seconds. The turn must complete, the page must draw no
   chain and no row, the title must stay `Untitled`, and the log must hold no settled extension
-  step.
+  step. The two absence checks mean nothing unless the request really failed, so the helper
+  copies the API line that logs the failure (`failed to generate session title … 400`) into
+  `api.log` and asserts it is there.
 - `wire` (`scenes/extension-plain-title.json`): a real oRPC subscriber opens
   `streamSessionEvents` for a session with no row, then the session starts. The subscriber
   must receive `step.start` (`stepType: "extension"`, `pluginId: "builtin.title"`),
   `extension.part.upsert`, `extension.part.end`, and `run.end`; the log must hold the settled
-  step and no extension frame.
+  step and no extension frame. The transient-frame check judges what the stream carried: no
+  frame is `BLOCKED` (this build has no producer), and a frame is `FAIL` until the check learns
+  to prove delivery and zero persistence together.
 
-The workbench check, with the workbench running on port 6007:
+The workbench has its own helper, with the workbench running on port 6007:
 
 ```bash
-vp exec tsx scripts/shot-story.ts \
-  --story blocks-assistantmessage--every-step \
-  --out /tmp/every-step.png
+vp exec tsx docs/verify-aify-zero/scripts/storybook-check.ts \
+  --base http://localhost:6007
 ```
 
-The card must show `PR Review` and `1 finding in auth.ts`. A row that shows raw JSON, or a
-crash, is the failure this pass exists to catch.
+It checks the facts the fixture holds: the fallback card (`PR Review`, `1 finding in
+auth.ts`, and `acme.pr-review` in the opened body); one `failed` row beside one `complete`
+row in the same chain (`Grep` against `Read packages`); the chain header opening and closing;
+and the toolbar switching the palette, which the page background must show. A row that shows
+raw JSON, or a crash, is the failure this pass exists to catch.
+
+The helper does not claim that a silent part draws nothing: the fixture holds no silent part.
+`extension-protocol.ts` proves that fact in the running app instead.
 
 ## Evidence
 
@@ -104,9 +115,11 @@ The helper writes one directory per case under
 - one screenshot per named state (`01-plain-reply.png`, `01-approved-session-scope.png`,
   `02-approved-scope-zh.png`, `01-failed-dynamic-tool.png`, `01-title-failure.png`);
 - `events.jsonl` for the cases that prove a persisted fact;
+- `api.log` for the `title-failure` trigger;
 - `frames.json` for the `wire` case;
 - `turn-content.json` for the approval and the failed-tool cases;
-- `summary.json` with every check and its status.
+- `summary.json` with every check and its status;
+- `storybook-check.json` for the workbench, in the sibling `storybook/` directory.
 
 Every proof must be able to fail:
 
@@ -114,9 +127,11 @@ Every proof must be able to fail:
 - a title that stays `Untitled` while the marker lives (the stream frame was lost), or a title
   that appears only after a reload;
 - an approval row without the scope, or a scope that survives only in `en-US`;
-- a failed MCP call drawn with a success row, or a record without `output.code: "error"`;
+- two MCP calls of one type in the same state, or a record without the two codes;
 - a settled extension step after a failed title, or a streaming part in the record;
-- an extension frame in `events.jsonl`, or a missing `extension.part.end` on the stream.
+- a title failure that left no `400` line in `api.log`;
+- an extension frame in `events.jsonl`, or a missing `extension.part.end` on the stream;
+- a card that draws raw JSON, or a workbench that paints the same background in both modes.
 
 ## Gotchas
 

@@ -393,10 +393,12 @@ const runApproval = async (page: Page, stack: Stack): Promise<void> => {
     .getByRole("button", { name: /Always allow .* in this session/ })
     .first();
   await allowSession.waitFor({ timeout: 90_000 });
+  const actionRaw = await allowSession.textContent();
+  const actionText = (actionRaw ?? "").trim();
   record(
     "approval.card-offers-session",
-    "PASS",
-    "the card offers the session scope"
+    actionText.toLowerCase().includes("in this session") ? "PASS" : "FAIL",
+    `card action: ${JSON.stringify(actionText)}`
   );
   await allowSession.click();
   await page
@@ -482,23 +484,43 @@ const runFailedTool = async (page: Page, stack: Stack): Promise<void> => {
   await openDraftSession(page, stack);
   await send(page, "Destroy one record");
   await page
-    .getByText("The tool failed.", { exact: true })
+    .getByText("One call failed and one call returned.", { exact: true })
     .waitFor({ timeout: 90_000 });
   await openChain(page);
+
+  // Two calls of the same part type, one failure and one success. The page
+  // must tell them apart: both in the same state is the drift this case
+  // catches.
+  const rowOf = async (
+    tool: string
+  ): Promise<"failed" | "complete" | "absent"> => {
+    const failed = page
+      .locator('[data-slot="agent-step-row"][data-status="failed"]')
+      .filter({ hasText: tool });
+    if ((await failed.count()) > 0) {
+      return "failed";
+    }
+    const complete = page
+      .locator('[data-slot="agent-step-row"][data-status="complete"]')
+      .filter({ hasText: tool });
+    return (await complete.count()) > 0 ? "complete" : "absent";
+  };
+  const destroyStatus = await rowOf("destroy");
+  const echoStatus = await rowOf("echo");
+  record(
+    "failed-tool.rows-differ",
+    destroyStatus === "failed" && echoStatus === "complete" ? "PASS" : "FAIL",
+    `destroy row: ${destroyStatus}; echo row: ${echoStatus}`
+  );
 
   const failedRow = page
     .locator('[data-slot="agent-step-row"][data-status="failed"]')
     .filter({ hasText: "destroy" })
     .first();
-  await failedRow.waitFor({ timeout: 30_000 });
-  const rowText = await failedRow.textContent();
-  record(
-    "failed-tool.failed-row",
-    (rowText ?? "").includes("destroy") ? "PASS" : "FAIL",
-    `row status: ${String(await failedRow.getAttribute("data-status"))}`
-  );
-  await failedRow.click();
-  await sleep(800);
+  if ((await failedRow.count()) > 0) {
+    await failedRow.click();
+    await sleep(800);
+  }
   await shot(page, "01-failed-dynamic-tool.png");
 
   const session = await waitForSession(stack);
@@ -506,11 +528,18 @@ const runFailedTool = async (page: Page, stack: Stack): Promise<void> => {
   const dynamicParts = content
     .flatMap((step) => step.content ?? [])
     .filter((entry) => entry?.type === "dynamic-tool");
+  const byTool = new Map(
+    dynamicParts.map((entry) => [String(entry.toolName), entry])
+  );
+  const destroyPart = byTool.get("guard__destroy");
+  const echoPart = byTool.get("guard__echo");
   record(
     "failed-tool.record-shape",
-    dynamicParts.length === 1 &&
-      dynamicParts[0]?.state === "output-available" &&
-      dynamicParts[0]?.output?.code === "error"
+    dynamicParts.length === 2 &&
+      destroyPart?.state === "output-available" &&
+      destroyPart?.output?.code === "error" &&
+      echoPart?.state === "output-available" &&
+      echoPart?.output?.code === "ok"
       ? "PASS"
       : "FAIL",
     `recorded parts: ${JSON.stringify(
@@ -562,6 +591,20 @@ const runTitleFailure = async (page: Page, stack: Stack): Promise<void> => {
   await shot(page, "01-title-failure.png");
 
   const session = await waitForSession(stack);
+  // The absence checks below mean nothing unless the title request really
+  // failed. The API process logs that failure into the run directory, so copy
+  // the line into the evidence folder and assert it is there.
+  const apiLogPath = resolvePath(stack.dataDir, "..", "logs", "api.log");
+  const failureLines = readFileSync(apiLogPath, "utf-8")
+    .split("\n")
+    .filter((line) => line.includes("failed to generate session title"));
+  writeFileSync(join(caseDir, "api.log"), `${failureLines.join("\n")}\n`);
+  record(
+    "title-failure.trigger-recorded",
+    failureLines.some((line) => line.includes("400")) ? "PASS" : "FAIL",
+    `title failure log lines: ${failureLines.length}`
+  );
+
   const events = readEvents(stack, session.id);
   const halfStep = events.filter(
     (line) =>
@@ -703,11 +746,16 @@ const runWire = async (): Promise<void> => {
       "the stream carried run.end"
     );
 
+    // Zero frames means this build has no producer, which is the documented
+    // state. A frame means a producer exists, and this check does not yet know
+    // how to judge delivery plus zero persistence, so it fails closed.
     const transient = inner.filter((frame) => frame.type === "extension");
     record(
       "wire.transient-frames",
-      "BLOCKED",
-      `transient frames: ${transient.length}; no shipped extension calls api.stream.signal, so this build cannot produce one without a host change`
+      transient.length === 0 ? "BLOCKED" : "FAIL",
+      transient.length === 0
+        ? "no shipped extension calls api.stream.signal, so this build cannot produce the frame"
+        : `unexpected transient frames: ${transient.length}; the check expects a build with no producer`
     );
 
     const lines = readEvents(stack, sessionId);

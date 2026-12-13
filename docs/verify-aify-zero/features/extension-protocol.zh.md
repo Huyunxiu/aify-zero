@@ -67,24 +67,34 @@ vp exec tsx docs/verify-aify-zero/scripts/extension-protocol.ts --case plain
   `Approved · This session`；把语言切到 `zh-CN` 并刷新后，同一正文要显示
   `已批准 · 当前会话`；记录里要有 `outcome.allowRuleScope: "session"`。
 - `failed-tool`（`scenes/extension-failed-dynamic-tool.json`，加 `fixtures/failing-mcp.mjs`）：
-  服务器对 `tools/call` 回 JSON-RPC 错误。行上要带 `data-status="failed"`，记录里要留错误码。
+  一个回合调用同一服务器的两个工具。`destroy` 回 JSON-RPC 错误，`echo` 回结果，所以同一个
+  part 类型必须在页面上画出**一行 `failed`、一行 `complete`**。两行同态就是这条用例要抓的
+  失败；记录里两个 part 分别要留 `output.code: "error"` 与 `"ok"`。
 - `title-failure`（`scenes/extension-title-failure.json`）：标题请求回 `400`，回复同时流式
-  三秒。回合要完成，页面不画链与行，标题保持 `Untitled`，日志里没有定稿的扩展步骤。
+  三秒。回合要完成，页面不画链与行，标题保持 `Untitled`，日志里没有定稿的扩展步骤。两条
+  「不存在」断言只有在请求真的失败时才有意义，所以辅助脚本把 API 里记录失败的那行
+  （`failed to generate session title … 400`）复制成 `api.log` 并断言它在。
 - `wire`（`scenes/extension-plain-title.json`）：一个真实 oRPC 订阅者为还没有行的会话打开
   `streamSessionEvents`，随后会话才开始。订阅者要收到 `step.start`（
   `stepType: "extension"`、`pluginId: "builtin.title"`）、`extension.part.upsert`、
-  `extension.part.end` 和 `run.end`；日志里要留定稿步骤、没有扩展帧。
+  `extension.part.end` 和 `run.end`；日志里要留定稿步骤、没有扩展帧。瞬态帧检查按流上实际
+  收到的计数判断：0 帧记 `BLOCKED`（本版本没有生产者），出现帧记 `FAIL`，直到这条检查学会
+  同时证明送达与零落盘。
 
-workbench 部分，先让 workbench 跑在 6007 端口：
+workbench 有自己的辅助脚本，先让 workbench 跑在 6007 端口：
 
 ```bash
-vp exec tsx scripts/shot-story.ts \
-  --story blocks-assistantmessage--every-step \
-  --out /tmp/every-step.png
+vp exec tsx docs/verify-aify-zero/scripts/storybook-check.ts \
+  --base http://localhost:6007
 ```
 
-卡片要显示 `PR Review` 与 `1 finding in auth.ts`。画成原始 JSON 或崩掉，就是这次验收要抓的
-失败。
+它检查 fixture 真的持有的东西：降级卡片（`PR Review`、`1 finding in auth.ts`、展开后正文里的
+`acme.pr-review`）；同一条链里一行 `failed` 挨着一行 `complete`（`Grep` 对 `Read packages`）；
+链头能开能关；工具栏切换调色板时页面背景必须跟着变。画成原始 JSON 或崩掉，就是这次验收要
+抓的失败。
+
+它不声称「静默 part 不绘制」：fixture 里没有静默 part。那条事实由 `extension-protocol.ts`
+在运行的应用里证明。
 
 ## 证据
 
@@ -93,16 +103,18 @@ vp exec tsx scripts/shot-story.ts \
 - 每个命名状态一张截图（`01-plain-reply.png`、`01-approved-session-scope.png`、
   `02-approved-scope-zh.png`、`01-failed-dynamic-tool.png`、`01-title-failure.png`）；
 - 证明落盘事实的用例写 `events.jsonl`；
+- `title-failure` 的触发写 `api.log`；
 - `wire` 用例写 `frames.json`；
 - 审批与失败工具用例写 `turn-content.json`；
-- `summary.json` 列出每条检查与状态。
+- `summary.json` 列出每条检查与状态；
+- workbench 的结果在旁边的 `storybook/` 目录，文件是 `storybook-check.json`。
 
 每条证据都要能失败：
 
 - 画出了静默 part、纯文本回复出现 `Step Chain` 头、或链计数大于 0；
 - 页面标记存活时标题仍是 `Untitled`（流帧丢了），或标题只在刷新后才出现；
 - 审批行没有范围，或范围只在 `en-US` 下存在；
-- 失败的 MCP 调用画成成功行，或记录里没有 `output.code: "error"`；
+- 同类型的两个 MCP 调用画成同一种行，或记录里没有那两种 code；
 - 标题失败后仍有定稿的扩展步骤，或记录里留着 `streaming` 的 part；
 - `events.jsonl` 里出现扩展帧，或流上没有 `extension.part.end`。
 

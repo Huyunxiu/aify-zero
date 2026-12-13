@@ -137,7 +137,8 @@ vp exec tsx docs/verify-aify-zero/scripts/drive.ts --feature session-lifecycle
 需要不止一个假供应商剧本的特性自带辅助脚本：一个录好的现场只服务一个剧本，所以没有哪个
 现场能走到这种特性。辅助脚本为每个用例各起一套现场，自己写证据，不依赖 `scene.ts` 记录的
 状态。用例名与确切命令写在特性文件里。运行时扩展协议是第一个：
-`docs/verify-aify-zero/scripts/extension-protocol.ts`。
+`docs/verify-aify-zero/scripts/extension-protocol.ts`，workbench 的检查在
+`docs/verify-aify-zero/scripts/storybook-check.ts`。
 
 特性文件在 `docs/verify-aify-zero/features/`。从 [features/README.md](verify-aify-zero/features/README.md) 开始。
 

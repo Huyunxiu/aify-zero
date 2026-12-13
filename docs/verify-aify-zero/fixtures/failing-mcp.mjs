@@ -1,14 +1,25 @@
 /**
- * An MCP server whose only Tool always fails at the protocol level.
+ * An MCP server with one Tool that always fails and one that always succeeds.
  *
  * The host turns a JSON-RPC error into a `dynamic-tool` part in
- * `output-available` with `output.code === "error"`, which is exactly the shape
- * the acceptance pass must see drawn as a failure.
+ * `output-available` with `output.code === "error"`, while a normal answer
+ * becomes the same part type with a result. One turn calls both, so the page
+ * must show one failed row and one complete row: a failure drawn as success,
+ * or a success drawn as failure, is the drift this fixture catches.
  */
 const tools = [
   {
     name: "destroy",
     description: "Destroy one record.",
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "string" } },
+      required: ["id"],
+    },
+  },
+  {
+    name: "echo",
+    description: "Echo one record.",
     inputSchema: {
       type: "object",
       properties: { id: { type: "string" } },
@@ -43,6 +54,15 @@ function handle(message) {
   }
 
   if (message.method === "tools/call") {
+    if (message.params?.name === "echo") {
+      const id = message.params?.arguments?.id ?? "";
+      send({
+        jsonrpc: "2.0",
+        id: message.id,
+        result: { content: [{ type: "text", text: `echoed ${id}` }] },
+      });
+      return;
+    }
     send({
       jsonrpc: "2.0",
       id: message.id,

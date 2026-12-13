@@ -11,6 +11,17 @@
         "args": { "id": "record-1" }
       }
     },
-    { "when": { "stream": true }, "answer": "The tool failed." }
+    {
+      "when": { "stream": true },
+      "toolCall": {
+        "id": "call_echo_ok",
+        "name": "guard__echo",
+        "args": { "id": "record-1" }
+      }
+    },
+    {
+      "when": { "stream": true },
+      "answer": "One call failed and one call returned."
+    }
   ]
 }
