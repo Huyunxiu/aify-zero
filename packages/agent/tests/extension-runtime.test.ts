@@ -18,7 +18,10 @@ import { Extension } from "../src/extensions/types.js";
 import type { ExtensionAPI } from "../src/extensions/types.js";
 import { SessionEventRegistry } from "../src/session-events.js";
 import type { AgentToolSet } from "../src/types.js";
-import { convertToModelMessages } from "../src/utils/convert-to-model-message.js";
+import {
+  convertStepToModelMessages,
+  convertToModelMessages,
+} from "../src/utils/convert-to-model-message.js";
 import { testModel, testResolveModel } from "./helpers/model-target.js";
 import { testSandbox } from "./helpers/sandbox.js";
 import {
@@ -155,6 +158,75 @@ describe("extension runtime isolation and controlled API (AIFY0-263)", () => {
     } finally {
       warn.mockRestore();
     }
+  });
+
+  test("omits user turns and steering steps that contain only extension parts", async () => {
+    const extensionOnlyPart = {
+      type: "extension" as const,
+      id: "ext-only",
+      pluginId: "acme.channel",
+      kind: "meta",
+      version: 1,
+      state: "done" as const,
+      visibility: "silent" as const,
+      data: { raw: true },
+      createdAt: 1,
+    };
+    const steeringStep = {
+      id: "steer-ext",
+      type: "steering" as const,
+      createdAt: 2,
+      status: "done" as const,
+      source: {
+        origin: "system" as const,
+        pluginId: "acme.channel",
+        kind: "meta",
+      },
+      content: [extensionOnlyPart],
+    };
+    const turns: AgentTurn<AgentToolSet>[] = [
+      {
+        id: "u-ext-only",
+        type: "user",
+        createdAt: 1,
+        status: "done",
+        content: [
+          {
+            id: "u-step-ext-only",
+            type: "user",
+            createdAt: 1,
+            status: "done",
+            content: [extensionOnlyPart],
+          },
+        ],
+      },
+      {
+        id: "a-steer-only",
+        type: "assistant",
+        createdAt: 2,
+        status: "done",
+        content: [
+          steeringStep,
+          {
+            id: "a-step-real",
+            type: "assistant",
+            createdAt: 3,
+            status: "done",
+            request: unrecordedRequestOf("m"),
+            content: [
+              { type: "text", text: "ok", state: "done", createdAt: 3 },
+            ],
+          },
+        ],
+      },
+    ];
+
+    await expect(convertToModelMessages(turns)).resolves.toStrictEqual([
+      { role: "assistant", content: [{ type: "text", text: "ok" }] },
+    ]);
+    await expect(
+      convertStepToModelMessages(steeringStep)
+    ).resolves.toStrictEqual([]);
   });
 
   test("delivers transient extension signals to live subscribers without persisting them", async () => {

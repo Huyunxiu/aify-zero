@@ -912,6 +912,89 @@ describe("extension protocol (AIFY0-263)", () => {
     expect(step?.content).toHaveLength(0);
   });
 
+  test("prevents one plugin from overwriting, ending, or retracting another plugin part by colliding id", async () => {
+    const assembler = new AgentTurnAssembler<ToolSet>({ turns: [] });
+    await assembler.push({
+      type: "turn.start",
+      turnId: "t1",
+      turnType: "assistant",
+      createdAt: 1,
+    });
+    await assembler.push({
+      type: "step.start",
+      turnId: "t1",
+      stepId: "s-asst",
+      stepType: "assistant",
+      request: unrecordedRequestOf("m"),
+      createdAt: 1,
+    });
+    await assembler.push({
+      type: "extension.part.upsert",
+      turnId: "t1",
+      stepId: "s-asst",
+      id: "shared-part",
+      pluginId: "acme.a",
+      kind: "card",
+      version: 1,
+      visibility: "visible",
+      data: { owner: "a" },
+      createdAt: 2,
+    });
+    await assembler.push({
+      type: "extension.part.upsert",
+      turnId: "t1",
+      stepId: "s-asst",
+      id: "shared-part",
+      pluginId: "acme.b",
+      kind: "card",
+      version: 1,
+      visibility: "visible",
+      data: { owner: "hijacked" },
+      state: "done",
+      createdAt: 3,
+    });
+    await assembler.push({
+      type: "extension.part.end",
+      turnId: "t1",
+      stepId: "s-asst",
+      id: "shared-part",
+      pluginId: "acme.b",
+      data: { owner: "hijacked" },
+      createdAt: 4,
+    });
+    await assembler.push({
+      type: "extension.part.retract",
+      turnId: "t1",
+      stepId: "s-asst",
+      id: "shared-part",
+      pluginId: "acme.b",
+      createdAt: 5,
+    });
+
+    expect(assembler.getStep("s-asst")?.content[0]).toMatchObject({
+      type: "extension",
+      id: "shared-part",
+      pluginId: "acme.a",
+      state: "streaming",
+      data: { owner: "a" },
+    });
+
+    await assembler.push({
+      type: "extension.part.end",
+      turnId: "t1",
+      stepId: "s-asst",
+      id: "shared-part",
+      pluginId: "acme.a",
+      data: { owner: "a-final" },
+      createdAt: 6,
+    });
+    expect(assembler.getStep("s-asst")?.content[0]).toMatchObject({
+      pluginId: "acme.a",
+      state: "done",
+      data: { owner: "a-final" },
+    });
+  });
+
   test("preserves AgentTurnBase.extensions across reduceSessionEvents", () => {
     const events: SessionEventRecord[] = [
       {
@@ -941,7 +1024,6 @@ describe("extension protocol (AIFY0-263)", () => {
           status: "done",
           completedAt: 5,
           extensions: {
-            "acme.trace": { traceId: "tr-1" },
             "acme.billing": { tier: "pro" },
           },
         },

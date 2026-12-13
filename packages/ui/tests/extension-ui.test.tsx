@@ -13,6 +13,8 @@ import { registerExtensionPartView } from "../src/blocks/steps/extension";
 import { StepView } from "../src/blocks/steps/registry";
 import type { StepPart } from "../src/blocks/steps/types";
 import { UserMessage } from "../src/blocks/user-message";
+import { useAgentSession } from "../src/hooks/use-agent-session";
+import type { UseAgentSessionResponse } from "../src/hooks/use-agent-session";
 import { i18n } from "../src/i18n";
 import { createSessionClient } from "../src/lib/session-client";
 import type { SessionTransport } from "../src/lib/session-client";
@@ -428,5 +430,49 @@ describe("extension UI registry, fallback, StepSource, signals, and approval out
 
     client.destroy();
     controller.close();
+  });
+
+  test("exposes onExtensionSignal and allowRuleScope-typed applyToolApprovalAnswer on useAgentSession", () => {
+    const transport: SessionTransport = {
+      loadTranscript: () =>
+        Promise.resolve({
+          items: [],
+          subagentStatuses: {},
+          hasMore: false,
+        }),
+      loadTurnSteps: () => Promise.resolve({ steps: [], hasMore: false }),
+      openEvents: () => Promise.resolve(new ReadableStream<never>()),
+    };
+
+    let response: UseAgentSessionResponse | undefined;
+    function Harness() {
+      const session = useAgentSession({
+        id: "s-hook",
+        hydrate: false,
+        transport,
+      });
+      response = session;
+      return <span>{session.status}</span>;
+    }
+
+    const html = renderToStaticMarkup(<Harness />);
+    expect(html).toContain("ready");
+    expect(response?.onExtensionSignal).toBeTypeOf("function");
+
+    const unsubscribe = response?.onExtensionSignal(
+      "acme.sync",
+      "progress",
+      vi.fn()
+    );
+    expect(unsubscribe).toBeTypeOf("function");
+    unsubscribe?.();
+
+    expect(() =>
+      response?.applyToolApprovalAnswer({
+        approvalId: "ap-hook",
+        approved: true,
+        allowRuleScope: "session",
+      })
+    ).not.toThrow();
   });
 });

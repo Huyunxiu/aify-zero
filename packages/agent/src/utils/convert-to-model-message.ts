@@ -120,10 +120,14 @@ export async function convertStepToModelMessages<TOOLS extends ToolSet>(
 
   // steering step 属于 assistant turn，但模型看到的是一条 user 消息。
   if (step.type === "steering") {
+    const content = userPartsToModelContent(step.content);
+    if (content.length === 0) {
+      return [];
+    }
     return [
       {
         role: "user",
-        content: userPartsToModelContent(step.content),
+        content,
       },
     ];
   }
@@ -153,12 +157,15 @@ export async function convertToModelMessages<TOOLS extends ToolSet>(
   for (const turn of turns) {
     switch (turn.type) {
       case "user": {
-        modelMessages.push({
-          role: "user",
-          content: userPartsToModelContent(
-            turn.content.flatMap((step) => step.content)
-          ),
-        });
+        const content = userPartsToModelContent(
+          turn.content.flatMap((step) => step.content)
+        );
+        if (content.length > 0) {
+          modelMessages.push({
+            role: "user",
+            content,
+          });
+        }
         break;
       }
       case "compaction": {
@@ -434,10 +441,13 @@ export async function convertToModelMessages<TOOLS extends ToolSet>(
             // 和工具结果冲掉，再按原位置放一条 user 消息。
             if (step.type === "steering") {
               await processBlock();
-              modelMessages.push({
-                role: "user",
-                content: userPartsToModelContent(step.content),
-              });
+              const content = userPartsToModelContent(step.content);
+              if (content.length > 0) {
+                modelMessages.push({
+                  role: "user",
+                  content,
+                });
+              }
               continue;
             }
 

@@ -93,6 +93,8 @@ export type UseAgentSessionResponse = {
     options: AddToolApprovalResponseOptions
   ) => Promise<void>;
   stop: (options?: StopOptions) => Promise<void>;
+  /** Subscribe to transient `extension` signals on this session stream. */
+  onExtensionSignal: SessionClient["onExtensionSignal"];
   error: Error | undefined;
   status: SessionClientStatus;
 };
@@ -231,6 +233,7 @@ export function useAgentSession({
     clearPending: sessionClient.clearPending,
     addToolApprovalResponse: sessionClient.addToolApprovalResponse,
     stop: sessionClient.stop,
+    onExtensionSignal: sessionClient.onExtensionSignal,
     error,
     status,
   };

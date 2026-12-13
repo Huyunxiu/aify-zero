@@ -28,6 +28,7 @@ import {
   isAgentStaticToolPart,
   isAgentTextPart,
   isAgentToolPart,
+  mergeExtensionBags,
 } from "./types";
 import type { AgentPart, AgentStep, AgentTurn, ExtensionBag } from "./types";
 
@@ -803,7 +804,10 @@ function applyTurnSettle<TOOLS extends ToolSet>(
     return;
   }
 
-  const extensions = extensionBagOf(payload.extensions);
+  const extensions = mergeExtensionBags(
+    turn.content.extensions,
+    extensionBagOf(payload.extensions)
+  );
 
   turn.content = {
     ...turn.content,

@@ -1365,6 +1365,9 @@ function extensionPartModule<TOOLS extends ToolSet>() {
             : findPartInStep(ctx, event.stepId, event.id);
 
         if (existing) {
+          if (existing.pluginId !== event.pluginId) {
+            return;
+          }
           existing.data = event.data;
           existing.version = event.version;
           existing.visibility = event.visibility;
@@ -1418,6 +1421,12 @@ function extensionPartModule<TOOLS extends ToolSet>() {
         if (!target) {
           return;
         }
+        if (
+          event.pluginId !== undefined &&
+          target.pluginId !== event.pluginId
+        ) {
+          return;
+        }
 
         if (event.data !== undefined) {
           target.data = event.data;
@@ -1432,6 +1441,19 @@ function extensionPartModule<TOOLS extends ToolSet>() {
 
       "extension.part.retract": (ctx, event) => {
         const open = ctx.findOpenPart(event);
+        const target =
+          open && isAgentExtensionPart(open)
+            ? open
+            : findPartInStep(ctx, event.stepId, event.id);
+        if (!target) {
+          return;
+        }
+        if (
+          event.pluginId !== undefined &&
+          target.pluginId !== event.pluginId
+        ) {
+          return;
+        }
         if (open && isAgentExtensionPart(open)) {
           ctx.closePart(event);
         }
