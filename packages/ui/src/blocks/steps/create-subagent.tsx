@@ -164,7 +164,13 @@ export const CreateSubagentStep = ({
     <StepShell
       approvalPart={part}
       body={
-        <StepFrame title={label}>
+        <StepFrame
+          detail={part.input?.description}
+          duration={duration}
+          status={resolvedStatus}
+          summary={summary}
+          title="Subagent"
+        >
           <ToolPanels
             hideOutput={!showResult}
             onRespond={onRespond}

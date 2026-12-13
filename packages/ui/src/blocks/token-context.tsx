@@ -5,6 +5,7 @@ import type {
   BranchMetrics,
   ContextBreakdown,
 } from "@workspace/agent-client";
+import { ICON_STROKE_WIDTH } from "@workspace/ui/theme";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "../components/button";
@@ -31,7 +32,6 @@ import { OutputThroughputSparkline } from "./output-throughput";
 const ICON_RADIUS = 10;
 const ICON_VIEWBOX = 24;
 const ICON_CENTER = 12;
-const ICON_STROKE_WIDTH = 2;
 
 /**
  * How full the window is, as a colour role.

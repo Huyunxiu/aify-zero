@@ -5,6 +5,7 @@ import {
   CUSTOM_STYLE_ID,
   customPaletteDefaults,
   customPaletteMode,
+  ICON_STROKE_WIDTH,
   isPaletteChoice,
   lockedPaletteMode,
   normalizeCustomPalette,
@@ -16,6 +17,7 @@ import {
   serializeCustomPalette,
   SHIPPING_PALETTE,
 } from "@workspace/ui/theme";
+import { LucideProvider } from "lucide-react";
 import {
   createContext,
   useCallback,
@@ -382,7 +384,9 @@ export function ThemeProvider({
 
   return (
     <ThemeProviderContext.Provider {...props} value={value}>
-      {children}
+      <LucideProvider strokeWidth={ICON_STROKE_WIDTH}>
+        {children}
+      </LucideProvider>
     </ThemeProviderContext.Provider>
   );
 }

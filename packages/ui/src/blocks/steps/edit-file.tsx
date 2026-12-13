@@ -88,7 +88,13 @@ export const EditFileStep = ({
   <StepShell
     approvalPart={part}
     body={
-      <StepFrame title="Edit">
+      <StepFrame
+        detail={part.input?.path}
+        duration={duration}
+        status={status}
+        summary={editFileSummary(part)}
+        title="Edit"
+      >
         <ToolPanels onRespond={onRespond} part={part}>
           <RenderedSection copyValue={editDiffText(part)} label="Diff">
             <div className="wrap-break-word font-mono text-xs whitespace-pre-wrap">

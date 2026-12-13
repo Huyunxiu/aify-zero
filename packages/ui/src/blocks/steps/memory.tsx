@@ -73,7 +73,11 @@ export const MemoryStep = ({
       approvalPart={part}
       body={
         <StepFrame
-          title={detail === undefined ? action : `${action} ${detail}`}
+          detail={detail}
+          duration={duration}
+          status={status}
+          summary={pendingSummary(part as AgentToolPart<AgentToolSet>)}
+          title={action}
         >
           <ToolPanels
             onRespond={onRespond}

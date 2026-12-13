@@ -3,7 +3,7 @@ import { Minimize2Icon } from "lucide-react";
 import { formatTokens } from "../compaction-message";
 import { RenderedSection } from "../tool-panels";
 import { MarkdownBody } from "./markdown-body";
-import { StepLabel, StepShell } from "./shell";
+import { StepFrame, StepLabel, StepShell } from "./shell";
 import type { StepPartOf, StepViewProps } from "./types";
 
 /**
@@ -45,27 +45,21 @@ export const CompactionStep = ({
   const tokens =
     record &&
     `${formatTokens(record.tokensBefore)} → ${formatTokens(record.tokensAfter)} tokens`;
-  const detail = [trigger, tokens]
-    .filter((value) => value !== undefined)
-    .join(" · ");
 
   return (
     <StepShell
       body={
-        <RenderedSection
-          label={
-            <>
-              Compact
-              {detail && (
-                <span className="ml-2 font-sans font-normal text-muted-foreground text-xs normal-case tracking-normal">
-                  {detail}
-                </span>
-              )}
-            </>
-          }
+        <StepFrame
+          detail={trigger}
+          duration={duration}
+          status={status}
+          summary={tokens}
+          title="Compact"
         >
-          <MarkdownBody text={record?.summary ?? ""} />
-        </RenderedSection>
+          <RenderedSection label="Summary">
+            <MarkdownBody text={record?.summary ?? ""} />
+          </RenderedSection>
+        </StepFrame>
       }
       duration={duration}
       icon={<Minimize2Icon />}

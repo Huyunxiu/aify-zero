@@ -27,7 +27,13 @@ export const DeleteFileStep = ({
   <StepShell
     approvalPart={part}
     body={
-      <StepFrame title="Delete">
+      <StepFrame
+        detail={part.input?.path}
+        duration={duration}
+        status={status}
+        summary={deleteFileSummary(part)}
+        title="Delete"
+      >
         <ToolPanels onRespond={onRespond} part={part} />
       </StepFrame>
     }

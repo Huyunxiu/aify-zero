@@ -28,7 +28,13 @@ export const WriteFileStep = ({
   <StepShell
     approvalPart={part}
     body={
-      <StepFrame title="Create">
+      <StepFrame
+        detail={part.input?.path}
+        duration={duration}
+        status={status}
+        summary={writeFileSummary(part)}
+        title="Create"
+      >
         <ToolPanels onRespond={onRespond} part={part} />
       </StepFrame>
     }

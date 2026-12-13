@@ -32,7 +32,13 @@ export const GlobStep = ({
   <StepShell
     approvalPart={part}
     body={
-      <StepFrame title="Glob">
+      <StepFrame
+        detail={part.input?.pattern}
+        duration={duration}
+        status={status}
+        summary={globSummary(part)}
+        title="Glob"
+      >
         <ToolPanels onRespond={onRespond} part={part} />
       </StepFrame>
     }

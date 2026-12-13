@@ -75,7 +75,13 @@ export const ShellToolStep = ({
     <StepShell
       approvalPart={part}
       body={
-        <StepFrame title={label}>
+        <StepFrame
+          detail={part.input?.description}
+          duration={duration}
+          status={status}
+          summary={shellSummary(part)}
+          title={action}
+        >
           <ToolPanels onRespond={onRespond} part={part} />
         </StepFrame>
       }

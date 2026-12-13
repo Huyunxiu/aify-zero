@@ -1,10 +1,8 @@
 import { readApprovalRequestDescriptor } from "@workspace/agent-client";
 import type { AgentToolPart, AgentToolSet } from "@workspace/agent-client";
-import { WrapTextIcon } from "lucide-react";
 import * as React from "react";
 
 import type { ToolApprovalAnswer } from "../blocks/chain-of-turn";
-import { Button } from "../components/button";
 import {
   CodeBlock,
   CodeBlockActions,
@@ -13,6 +11,7 @@ import {
   CodeBlockHeader,
   CodeBlockLine,
   CodeBlockTitle,
+  CodeBlockWrapButton,
 } from "../components/code-block";
 import { useHighlightedCode } from "../hooks/use-highlighted-code";
 import { toolOutputText } from "../lib/tool-output-text";
@@ -40,14 +39,6 @@ const EMPTY_TEXT = "Nothing to show";
 /** The language tag beside a section title: `json`, `tsx`, `text`. */
 const LANGUAGE_CLASS =
   "font-mono text-[10px] leading-none text-muted-foreground/70";
-
-/**
- * Controls that are useful but rarely used — wrapping — stay out of the way
- * until the reader is in the block. Copy stays visible: it is the one control
- * people come looking for.
- */
-const HOVER_CONTROL_CLASS =
-  "opacity-0 transition-opacity duration-[125ms] ease-out group-hover/section:opacity-100 group-focus-within/section:opacity-100 [@media(hover:none)]:opacity-100";
 
 function ToolCodeBody({
   value,
@@ -100,32 +91,6 @@ function ToolPendingLines() {
   );
 }
 
-function ToolWrapToggle({
-  pressed,
-  onToggle,
-  className,
-}: {
-  pressed: boolean;
-  onToggle: () => void;
-  className?: string;
-}) {
-  return (
-    <Button
-      aria-label="Wrap lines"
-      aria-pressed={pressed}
-      className={cn(
-        "text-muted-foreground aria-pressed:text-foreground",
-        className
-      )}
-      onClick={onToggle}
-      size="icon-xs"
-      variant="ghost"
-    >
-      <WrapTextIcon />
-    </Button>
-  );
-}
-
 /**
  * One card: title, language, the code, and — when it belongs there — the
  * approval strip under it. Every arrangement builds its sections from this.
@@ -158,16 +123,12 @@ export function ToolSection({
   const [wrap, setWrap] = React.useState(wrapProp ?? language === "text");
 
   return (
-    <CodeBlock className={cn("shrink-0 shadow-lg", className)}>
-      <CodeBlockHeader className="group/section h-10 gap-2 pr-1.5">
+    <CodeBlock className={cn("shrink-0", className)}>
+      <CodeBlockHeader className="group/section gap-2 pr-1.5">
         <CodeBlockTitle>{label}</CodeBlockTitle>
         <span className={LANGUAGE_CLASS}>{language}</span>
         <CodeBlockActions className="gap-1">
-          <ToolWrapToggle
-            className={HOVER_CONTROL_CLASS}
-            onToggle={() => setWrap((previous) => !previous)}
-            pressed={wrap}
-          />
+          <CodeBlockWrapButton onPressedChange={setWrap} pressed={wrap} />
           <CodeBlockCopyButton
             className="text-muted-foreground/60 hover:text-foreground"
             disabled={value.length === 0}
@@ -195,31 +156,44 @@ export function ToolSection({
  * summary, a questionnaire. So the title is a node — a card that has to say two
  * things up there says them in its own label.
  */
+/**
+ * A card whose body is richer than text — markdown, a diff, a table.
+ *
+ * It serves more than a tool's body now: a note, a retry's reason, a compaction
+ * summary, a questionnaire. So the title is a node — a card that has to say two
+ * things up there says them in its own label.
+ *
+ * A card inside a `StepFrame` gives its label up: the frame's title already
+ * names the step, so the card keeps only the content and its padding.
+ */
 export function RenderedSection({
   label,
   copyValue,
   children,
   footer,
 }: {
-  label: React.ReactNode;
+  /** Absent on a card that gives the heading to its frame. */
+  label?: React.ReactNode;
   /** What the copy button hands over. No button without it. */
   copyValue?: string;
   children: React.ReactNode;
   footer?: React.ReactNode;
 }) {
   return (
-    <CodeBlock className="shrink-0 shadow-lg">
-      <CodeBlockHeader className="group/section h-10 pr-1.5">
-        <CodeBlockTitle>{label}</CodeBlockTitle>
-        {copyValue === undefined ? null : (
-          <CodeBlockActions>
-            <CodeBlockCopyButton
-              className="text-muted-foreground/60 hover:text-foreground"
-              value={copyValue}
-            />
-          </CodeBlockActions>
-        )}
-      </CodeBlockHeader>
+    <CodeBlock className="shrink-0">
+      {label === undefined ? null : (
+        <CodeBlockHeader className="group/section pr-1.5">
+          <CodeBlockTitle>{label}</CodeBlockTitle>
+          {copyValue === undefined ? null : (
+            <CodeBlockActions>
+              <CodeBlockCopyButton
+                className="text-muted-foreground/60 hover:text-foreground"
+                value={copyValue}
+              />
+            </CodeBlockActions>
+          )}
+        </CodeBlockHeader>
+      )}
       <div className="min-w-0 overflow-x-auto p-3 text-sm">{children}</div>
       {footer}
     </CodeBlock>
@@ -229,6 +203,10 @@ export function RenderedSection({
 /**
  * The text a call ends with, drawn in the code block's red variant. The label
  * says which end it is: a failure, a refusal, or a decline.
+ *
+ * It starts wrapped: an error is read, and a long path or message must stay
+ * visible inside the short card. The reader can turn wrapping off for a line
+ * that has to keep its column.
  */
 export const ToolErrorSection = ({
   text,
@@ -236,25 +214,34 @@ export const ToolErrorSection = ({
 }: {
   text: string;
   label?: string;
-}) => (
-  <CodeBlock variant="destructive" className="shrink-0 shadow-lg">
-    <CodeBlockHeader className="group/section h-10 border-destructive/20 bg-destructive/5 pr-1.5">
-      <CodeBlockTitle className="text-destructive">{label}</CodeBlockTitle>
-      <CodeBlockActions>
-        <CodeBlockCopyButton
-          className="text-destructive/70 hover:text-destructive"
-          value={text}
-        />
-      </CodeBlockActions>
-    </CodeBlockHeader>
-    <ToolCodeBody
-      language="text"
-      value={text}
-      viewportClassName="max-h-[min(12rem,28vh)]"
-      wrap
-    />
-  </CodeBlock>
-);
+}) => {
+  const [wrap, setWrap] = React.useState(true);
+
+  return (
+    <CodeBlock variant="destructive" className="shrink-0">
+      <CodeBlockHeader className="group/section pr-1.5">
+        <CodeBlockTitle className="text-destructive">{label}</CodeBlockTitle>
+        <CodeBlockActions className="gap-1">
+          <CodeBlockWrapButton
+            className="text-destructive/70 aria-pressed:text-destructive"
+            onPressedChange={setWrap}
+            pressed={wrap}
+          />
+          <CodeBlockCopyButton
+            className="text-destructive/70 hover:text-destructive"
+            value={text}
+          />
+        </CodeBlockActions>
+      </CodeBlockHeader>
+      <ToolCodeBody
+        language="text"
+        value={text}
+        viewportClassName="max-h-[min(12rem,28vh)]"
+        wrap={wrap}
+      />
+    </CodeBlock>
+  );
+};
 
 type PanelsProps = {
   input: string;

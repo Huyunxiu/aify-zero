@@ -6,16 +6,15 @@ import {
   CodeBlockHeader,
   CodeBlockLine,
   CodeBlockTitle,
+  CodeBlockWrapButton,
 } from "@workspace/ui/components/code-block";
 import { useHighlightedCode } from "@workspace/ui/hooks/use-highlighted-code";
 import { cn } from "@workspace/ui/lib/utils";
-import { WrapTextIcon } from "lucide-react";
 import { mount } from "pele";
 import * as React from "react";
 import type { Components, ExtraProps } from "streamdown";
 import { useIsCodeFenceIncomplete } from "streamdown";
 
-import { Button } from "../components/button";
 import { MarkdownLink } from "./markdown-link";
 import { markdownTableComponents } from "./markdown-table";
 
@@ -116,16 +115,7 @@ function MarkdownCodeBlock({
       <CodeBlockHeader>
         <CodeBlockTitle>{language || "text"}</CodeBlockTitle>
         <CodeBlockActions>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label="Wrap lines"
-            aria-pressed={wrap}
-            className="text-muted-foreground aria-pressed:text-foreground"
-            onClick={() => setWrap(!wrap)}
-          >
-            <WrapTextIcon />
-          </Button>
+          <CodeBlockWrapButton onPressedChange={setWrap} pressed={wrap} />
           <CodeBlockCopyButton disabled={incomplete} value={code} />
         </CodeBlockActions>
       </CodeBlockHeader>

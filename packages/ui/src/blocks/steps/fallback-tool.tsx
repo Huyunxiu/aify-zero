@@ -50,6 +50,9 @@ export const FallbackToolStep = ({
       approvalPart={part}
       body={
         <StepFrame
+          duration={duration}
+          status={status}
+          summary={pendingSummary(part)}
           title={serverName ? `${serverName} · ${shortName}` : shortName}
         >
           <ToolPanels onRespond={onRespond} part={part} />

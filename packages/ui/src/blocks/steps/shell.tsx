@@ -8,10 +8,13 @@ import {
   AgentStepDescription,
   AgentStepIcon,
   AgentStepRow,
+  AgentStepStatusIcon,
   AgentStepTitle,
   AgentStepTrigger,
 } from "../../blocks/chain-of-turn";
 import type { AgentStepStatus } from "../../blocks/chain-of-turn";
+import { CodeBlockCopyButton } from "../../components/code-block";
+import { cn } from "../../lib/utils";
 import type { ToolRespond } from "./types";
 
 /**
@@ -98,27 +101,110 @@ export const StepLabel = ({
   return <span className="text-foreground font-medium">{action}</span>;
 };
 
+export type StepFrameProps = {
+  /** The step's word: `Read`, `Edit`, `Bash`. Absent for a step with none. */
+  title?: ReactNode;
+  /**
+   * The whole sentence under the title, for a step whose words are not a
+   * target. When absent, the frame builds it from `detail` and `summary`.
+   */
+  description?: ReactNode;
+  /** The target that names this call: a path, a command, a pattern. */
+  detail?: ReactNode;
+  /** What the call achieved, usually the row's own summary. */
+  summary?: ReactNode;
+  duration?: ReactNode;
+  status?: AgentStepStatus;
+  /**
+   * What the copy control hands over: the whole body, for a step whose body is
+   * one block of text. Absent on a step whose sections carry their own copy.
+   */
+  copyValue?: string;
+  children: ReactNode;
+};
+
 /**
- * The frame a tool's body sits in: no surface of its own, because the cards
- * inside it are the surface.
+ * The frame a tool's body sits in: one raised card that reads like a notice.
  *
- * `title` is the frame's header. A body without one — the jobs list — leaves it
- * out. The header is the only thing that says which step a full-screen dialog
- * belongs to, so it stays a bar of its own rather than moving into the cards.
+ * The head repeats what the row already said — the action, the target, the
+ * outcome — so a reader who opens a step sees which one it is without looking
+ * back. The sections inside keep their own cards. A step with no action word
+ * puts its sentence in the head's place.
  */
 export const StepFrame = ({
   title,
+  description,
+  detail,
+  summary,
+  duration,
+  status,
+  copyValue,
   children,
-}: {
-  title?: ReactNode;
-  children: ReactNode;
-}) => (
-  <div className="relative flex flex-col overflow-hidden rounded-[calc(var(--radius-xl)-2px)]">
-    {title === undefined ? null : (
-      <div className="mb-2 flex h-10 shrink-0 items-center gap-2.5 rounded-lg bg-muted px-3">
-        <div className="font-medium text-sm text-foreground">{title}</div>
+}: StepFrameProps) => {
+  const message =
+    description ??
+    (detail === undefined && summary === undefined ? null : (
+      <>
+        {detail === undefined ? null : (
+          <span className="font-mono">{detail}</span>
+        )}
+        {detail !== undefined && summary !== undefined ? (
+          <span className="mx-1.5">·</span>
+        ) : null}
+        {summary}
+      </>
+    ));
+  const hasMeta = duration !== undefined || status !== undefined;
+  const hasTail = hasMeta || copyValue !== undefined;
+  const hasHead = title !== undefined || message !== null || hasTail;
+
+  return (
+    <div className="flex min-w-0 flex-col rounded-xl bg-card p-5 shadow-lg">
+      {hasHead ? (
+        <>
+          <div className="flex min-w-0 items-center gap-2">
+            {title === undefined ? (
+              message === null ? null : (
+                <p className="min-w-0 truncate text-muted-foreground text-sm">
+                  {message}
+                </p>
+              )
+            ) : (
+              <h2 className="min-w-0 truncate font-semibold text-foreground text-lg">
+                {title}
+              </h2>
+            )}
+            {hasTail ? (
+              <div className="ms-auto flex shrink-0 items-center gap-2">
+                {duration === undefined ? null : (
+                  <span className="font-mono text-muted-foreground/70 text-xs tabular-nums">
+                    {duration}
+                  </span>
+                )}
+                {status === undefined ? null : (
+                  <AgentStepStatusIcon status={status} />
+                )}
+                {copyValue === undefined ? null : (
+                  <CodeBlockCopyButton value={copyValue} />
+                )}
+              </div>
+            ) : null}
+          </div>
+          {title !== undefined && message !== null ? (
+            <p className="mt-1.5 min-w-0 text-muted-foreground text-sm">
+              {message}
+            </p>
+          ) : null}
+        </>
+      ) : null}
+      <div
+        className={cn(
+          "flex min-w-0 flex-col gap-1.5 [&_[data-slot=code-block]]:shadow-none",
+          hasHead && "mt-4"
+        )}
+      >
+        {children}
       </div>
-    )}
-    {children}
-  </div>
-);
+    </div>
+  );
+};

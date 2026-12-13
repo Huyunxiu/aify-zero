@@ -1,4 +1,4 @@
-import { ListChecksIcon } from "lucide-react";
+import { SquareActivityIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { ToolPartError, ToolSection } from "../tool-panels";
@@ -51,19 +51,22 @@ export const JobsStep = ({
   <StepShell
     approvalPart={part}
     body={
-      <StepFrame>
-        <div className="flex flex-col gap-1.5 p-1.5">
-          <ToolSection
-            label="Output"
-            language="text"
-            value={part.output?.output ?? ""}
-          />
-          <ToolPartError part={part} />
-        </div>
+      <StepFrame
+        duration={duration}
+        status={status}
+        summary={jobsSummary(part)}
+        title={jobLabel(part)}
+      >
+        <ToolSection
+          label="Output"
+          language="text"
+          value={part.output?.output ?? ""}
+        />
+        <ToolPartError part={part} />
       </StepFrame>
     }
     duration={duration}
-    icon={<ListChecksIcon />}
+    icon={<SquareActivityIcon />}
     label={jobLabel(part)}
     onRespond={onRespond}
     status={status}
