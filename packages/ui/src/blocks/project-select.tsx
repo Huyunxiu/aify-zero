@@ -3,7 +3,6 @@ import type { ProjectSummary } from "@workspace/ui/blocks/project-dialog";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { SelectScrollArea } from "../components/combobox-scroll-area";
 import {
   Select,
   SelectContent,
@@ -12,6 +11,7 @@ import {
   SelectItem,
   SelectTransparentTrigger,
 } from "../components/select";
+import { SelectScrollArea } from "../components/select-scroll-area";
 import { cn } from "../lib/utils";
 import { ComposerButton } from "./composer";
 

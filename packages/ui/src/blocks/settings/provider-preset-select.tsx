@@ -1,7 +1,6 @@
 import { PROVIDER_PRESETS } from "@workspace/shared/model";
 import type { ProviderPreset } from "@workspace/shared/model";
 import { ProviderLogo } from "@workspace/ui/blocks/provider-logo";
-import { SelectScrollArea } from "@workspace/ui/components/combobox-scroll-area";
 import {
   Select,
   SelectContent,
@@ -10,6 +9,7 @@ import {
   SelectItem,
   SelectTrigger,
 } from "@workspace/ui/components/select";
+import { SelectScrollArea } from "@workspace/ui/components/select-scroll-area";
 import { cn } from "@workspace/ui/lib/utils";
 import { Pencil } from "lucide-react";
 import { useMemo } from "react";

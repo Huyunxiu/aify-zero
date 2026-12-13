@@ -4,7 +4,6 @@ import { SparklesIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { SelectScrollArea } from "../components/combobox-scroll-area";
 import {
   SegmentedControl,
   SegmentedControlItem,
@@ -19,6 +18,7 @@ import {
   SelectLabel,
   SelectTransparentTrigger,
 } from "../components/select";
+import { SelectScrollArea } from "../components/select-scroll-area";
 import { sameModel } from "../lib/models";
 import type { ModelOption } from "../lib/models";
 import { ComposerButton } from "./composer";
