@@ -1,5 +1,8 @@
-import { mergeProps } from "@base-ui/react/merge-props";
-import { useRender } from "@base-ui/react/use-render";
+import {
+  mergeProps,
+  renderElement,
+  type RenderProp,
+} from "@ui-sdk/react/primitive";
 import * as React from "react";
 import { cn } from "@workspace/ui/lib/utils";
 
@@ -29,7 +32,8 @@ export function SegmentedControl({
   render,
   size = "default",
   ...props
-}: useRender.ComponentProps<"div"> & {
+}: React.ComponentProps<"div"> & {
+  render?: RenderProp;
   size?: SegmentedControlSize;
 }): React.ReactElement {
   const defaultProps = {
@@ -47,11 +51,7 @@ export function SegmentedControl({
     "data-slot": "segmented-control",
   };
 
-  const element = useRender({
-    defaultTagName: "div",
-    props: mergeProps<"div">(defaultProps, props),
-    render,
-  });
+  const element = renderElement("div", mergeProps(defaultProps, props), render);
 
   return (
     <SegmentedControlContext.Provider value={size}>
@@ -65,7 +65,8 @@ export function SegmentedControlItem({
   render,
   size,
   ...props
-}: useRender.ComponentProps<"button"> & {
+}: React.ComponentProps<"button"> & {
+  render?: RenderProp;
   size?: SegmentedControlSize;
 }): React.ReactElement {
   const contextSize = React.useContext(SegmentedControlContext);
@@ -87,11 +88,7 @@ export function SegmentedControlItem({
     ...(render ? {} : { type: "button" as const }),
   };
 
-  return useRender({
-    defaultTagName: "button",
-    props: mergeProps<"button">(defaultProps, props),
-    render,
-  });
+  return renderElement("button", mergeProps(defaultProps, props), render);
 }
 
 const activeItemSelector =

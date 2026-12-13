@@ -76,3 +76,7 @@ footer，不放在 subject。不要用 `git commit --no-verify`。见 `docs/agen
 
 界面由配色生成，所以组件说的是角色，永远不是颜色。写或改组件、选阴影、加配色之前，读
 `DESIGN.md`。
+
+### UI SDK
+
+使用 `ui-sdk` 之前，如已安装则遵循 `ui-sdk` skill，并先读 `node_modules/@ui-sdk/react/docs/llms.txt`。要构建新组件时，同时按标题搜索 `node_modules/@ui-sdk/react/docs/core.md`，并读同目录下的 `node_modules/@ui-sdk/react/docs/rendering.md`。

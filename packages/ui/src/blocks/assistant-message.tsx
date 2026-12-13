@@ -18,12 +18,7 @@ import type { ToolApprovalAnswer } from "../blocks/chain-of-turn";
 import { Button } from "../components/button";
 import { CopyButton } from "../components/copy-button";
 import { Spinner } from "../components/spinner";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "../components/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { useElapsedMs } from "../hooks/use-elapsed-ms";
 import { useTouchPrimary } from "../hooks/use-touch-primary";
 import type { TurnStepsState } from "../lib/session-client";
@@ -437,22 +432,20 @@ export const AssistantMessage = ({
             )}
           >
             {answerPart !== undefined && (
-              <TooltipProvider>
-                <Tooltip>
-                  <TooltipTrigger render={<div />}>
-                    <CopyButton
-                      className="text-muted-foreground"
-                      label="Copy"
-                      message={answerPart.text}
-                      size="icon-sm"
-                      variant="ghost"
-                    />
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    <p>Copy to clipboard</p>
-                  </TooltipContent>
-                </Tooltip>
-              </TooltipProvider>
+              <Tooltip>
+                <TooltipTrigger render={<div />}>
+                  <CopyButton
+                    className="text-muted-foreground"
+                    label="Copy"
+                    message={answerPart.text}
+                    size="icon-sm"
+                    variant="ghost"
+                  />
+                </TooltipTrigger>
+                <TooltipContent>
+                  <p>Copy to clipboard</p>
+                </TooltipContent>
+              </Tooltip>
             )}
             {answerPart !== undefined && onFork && (
               <MessageAction

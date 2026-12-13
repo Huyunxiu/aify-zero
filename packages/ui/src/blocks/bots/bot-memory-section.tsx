@@ -9,7 +9,7 @@ import { Button } from "@workspace/ui/components/button";
 import { Input } from "@workspace/ui/components/input";
 import { Spinner } from "@workspace/ui/components/spinner";
 import { Textarea } from "@workspace/ui/components/textarea";
-import { toastManager } from "@workspace/ui/components/toast";
+import { toast } from "@workspace/ui/components/toast";
 import { client } from "@workspace/ui/lib/orpc";
 import type { TFunction } from "i18next";
 import { FileTextIcon, PlusIcon, SparklesIcon, Trash2Icon } from "lucide-react";
@@ -362,10 +362,8 @@ export function BotMemorySection() {
   };
 
   const reportError = (error: unknown): void => {
-    toastManager.add({
-      title: t("requestFailed"),
+    toast.error(t("requestFailed"), {
       description: getErrorMessage(error),
-      type: "error",
     });
   };
 

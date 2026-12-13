@@ -1,4 +1,5 @@
-import { Separator as SeparatorPrimitive } from "@base-ui/react/separator"
+import type * as React from "react"
+import { Separator as SeparatorPrimitive } from "@ui-sdk/react/separator"
 
 import { cn } from "@workspace/ui/lib/utils"
 
@@ -6,7 +7,7 @@ function Separator({
   className,
   orientation = "horizontal",
   ...props
-}: SeparatorPrimitive.Props) {
+}: React.ComponentProps<typeof SeparatorPrimitive>) {
   return (
     <SeparatorPrimitive
       data-slot="separator"

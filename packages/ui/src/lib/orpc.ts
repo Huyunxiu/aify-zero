@@ -5,7 +5,7 @@ import { QueryCache, QueryClient } from "@tanstack/react-query";
 import type { AppRouterClient } from "@workspace/server/routers/index";
 import { LANGUAGE_HEADER } from "@workspace/shared/constants";
 import { getErrorMessage } from "@workspace/shared/errors";
-import { toastManager } from "@workspace/ui/components/toast";
+import { toast } from "@workspace/ui/components/toast";
 import { accessTokenHeaders } from "@workspace/ui/lib/access-token";
 
 import { i18n } from "../i18n";
@@ -38,11 +38,9 @@ export const queryClient = new QueryClient({
     // `isError` state, so surface every one of them globally. The toast uses
     // the i18n instance rather than a hook because this runs outside React.
     onError: (error, query) => {
-      toastManager.add({
+      toast.error(i18n.t("requestFailed"), {
         description: getErrorMessage(error),
-        title: i18n.t("requestFailed"),
-        type: "error",
-        onClose() {
+        onDismiss() {
           query.invalidate();
         },
       });

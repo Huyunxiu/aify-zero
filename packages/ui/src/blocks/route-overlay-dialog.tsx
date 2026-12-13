@@ -45,8 +45,9 @@ export function RouteOverlayDialog({
   onClose,
 }: RouteOverlayDialogProps) {
   const opener = useOpener();
-  const finalFocus = React.useCallback(
-    () => (opener !== null && opener.isConnected ? opener : false),
+  const finalFocus = React.useMemo(
+    () =>
+      opener !== null && opener.isConnected ? () => opener : ("none" as const),
     [opener]
   );
 

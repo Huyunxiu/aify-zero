@@ -168,7 +168,6 @@ export function NavAutomations() {
       }
     >
       <CollapsibleTrigger
-        nativeButton={false}
         render={
           <SidebarGroupLabel className="min-w-0 flex-1 cursor-pointer pr-8 font-normal" />
         }

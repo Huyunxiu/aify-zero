@@ -14,12 +14,7 @@ import {
   Attachments,
 } from "../blocks/attachments";
 import { CopyButton } from "../components/copy-button";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "../components/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { useTouchPrimary } from "../hooks/use-touch-primary";
 import { getUserMessageText } from "../lib/user-parts";
 import { cn } from "../lib/utils";
@@ -149,22 +144,20 @@ export const UserMessage = ({ turn }: UserMessageProps) => {
             ]
           )}
         >
-          <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger render={<div />}>
-                <CopyButton
-                  className="text-muted-foreground"
-                  size="icon-sm"
-                  variant="ghost"
-                  label="Copy"
-                  message={text}
-                />
-              </TooltipTrigger>
-              <TooltipContent>
-                <p>Copy to clipboard</p>
-              </TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
+          <Tooltip>
+            <TooltipTrigger render={<div />}>
+              <CopyButton
+                className="text-muted-foreground"
+                size="icon-sm"
+                variant="ghost"
+                label="Copy"
+                message={text}
+              />
+            </TooltipTrigger>
+            <TooltipContent>
+              <p>Copy to clipboard</p>
+            </TooltipContent>
+          </Tooltip>
         </MessageActions>
       )}
     </Message>

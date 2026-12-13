@@ -66,3 +66,7 @@ Judgement calls only: naming from the glossary, one concept per directory, one a
 ### Design
 
 The interface is generated from a palette, so a component names a role and never a colour. Read `DESIGN.md` before writing or changing a component, choosing a shadow, or adding a palette.
+
+### UI SDK
+
+Before you use `ui-sdk`, follow the `ui-sdk` skill if it is installed, and read `node_modules/@ui-sdk/react/docs/llms.txt`. To build a new component, also search `node_modules/@ui-sdk/react/docs/core.md` by heading and read `node_modules/@ui-sdk/react/docs/rendering.md`.

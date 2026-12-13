@@ -99,8 +99,8 @@ function CodeBlockCopyButton({
         size={size}
         aria-label={isCopied ? "Copied" : "Copy"}
         className={cn("aria-pressed:text-foreground", className)}
-        onClick={(event) => {
-          onClick?.(event)
+        onClick={(event, details) => {
+          onClick?.(event, details)
           copyToClipboard(value)
         }}
         {...props}
@@ -145,8 +145,8 @@ function CodeBlockWrapButton({
         "aria-pressed:text-foreground",
         className
       )}
-      onClick={(event) => {
-        onClick?.(event)
+      onClick={(event, details) => {
+        onClick?.(event, details)
         onPressedChange?.(!pressed)
       }}
       {...props}

@@ -120,7 +120,7 @@ export function BotDeleteDialog({ bot, onOpenChange }: BotDeleteDialogProps) {
               checked={deleteFiles}
               disabled={removal.isPending}
               onCheckedChange={(checked) => {
-                setDeleteFiles(checked);
+                setDeleteFiles(checked === true);
               }}
             />
             <div className="flex flex-col gap-1">

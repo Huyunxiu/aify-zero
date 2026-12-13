@@ -4,22 +4,21 @@ import { SparklesIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import {
-  Combobox,
-  ComboboxCollection,
-  ComboboxContent,
-  ComboboxEmpty,
-  ComboboxGroup,
-  ComboboxInput,
-  ComboboxItem,
-  ComboboxLabel,
-  ComboboxTrigger,
-} from "../components/combobox";
-import { ComboboxScrollArea } from "../components/combobox-scroll-area";
+import { SelectScrollArea } from "../components/combobox-scroll-area";
 import {
   SegmentedControl,
   SegmentedControlItem,
 } from "../components/segmented-control";
+import {
+  Select,
+  SelectContent,
+  SelectEmpty,
+  SelectGroup,
+  SelectInput,
+  SelectItem,
+  SelectLabel,
+  SelectTransparentTrigger,
+} from "../components/select";
 import { sameModel } from "../lib/models";
 import type { ModelOption } from "../lib/models";
 import { ComposerButton } from "./composer";
@@ -54,6 +53,10 @@ const isInherit = (model: ModelRef | undefined): boolean =>
   model !== undefined &&
   model.providerId === INHERIT_REF.providerId &&
   model.modelId === INHERIT_REF.modelId;
+
+function optionKey(ref: ModelRef): string {
+  return `${ref.providerId}/${ref.modelId}`;
+}
 
 /** One provider and the models it serves, in settings order. */
 type ProviderGroup = {
@@ -150,6 +153,17 @@ export function ModelSelect({
     [inheritOption, model, models]
   );
 
+  const optionByKey = useMemo(() => {
+    const map = new Map<string, ModelOption>();
+    if (inheritOption) {
+      map.set(optionKey(inheritOption.ref), inheritOption);
+    }
+    for (const option of models) {
+      map.set(optionKey(option.ref), option);
+    }
+    return map;
+  }, [inheritOption, models]);
+
   // A model without reasoning has no effort to pick, so the row is not drawn.
   const showsEffort = showEffort && (picked?.reasoning ?? false);
 
@@ -170,31 +184,40 @@ export function ModelSelect({
   };
 
   return (
-    <Combobox<ModelOption, false, ModelOption>
-      autoHighlight
-      filter={matchesQuery}
-      isItemEqualToValue={(left, right) => sameModel(left.ref, right.ref)}
-      itemToStringLabel={(option) => option.name}
-      items={groups}
-      onInputValueChange={setQuery}
+    // No `items` prop: it would put the select in data mode, where the
+    // primitive never hides a composed group. Without it, a provider group
+    // hides by itself while the query matches none of its rows.
+    <Select
+      filter={(item, needle) => {
+        const option =
+          typeof item.value === "string"
+            ? optionByKey.get(item.value)
+            : undefined;
+        return option ? matchesQuery(option, needle) : false;
+      }}
       onOpenChange={(next) => {
         setOpen(next);
         if (next) {
           setQuery("");
         }
       }}
-      onValueChange={(option) => {
-        if (option) {
-          pickModel(option);
+      onQueryChange={setQuery}
+      onValueChange={(nextKey) => {
+        if (typeof nextKey !== "string") {
+          return;
+        }
+        const matched = optionByKey.get(nextKey);
+        if (matched) {
+          pickModel(matched);
         }
       }}
       open={open}
-      value={picked ?? null}
+      query={query}
+      value={picked ? optionKey(picked.ref) : null}
     >
-      <ComboboxTrigger
+      <SelectTransparentTrigger
         id={triggerId}
         render={<ComposerButton className="max-w-56" size="sm" />}
-        showChevron={false}
       >
         {picked ? (
           <>
@@ -216,55 +239,55 @@ export function ModelSelect({
         ) : (
           <span>{t("settings.provider.selectModel")}</span>
         )}
-      </ComboboxTrigger>
+      </SelectTransparentTrigger>
 
-      <ComboboxContent align="start" className="flex w-88 flex-col">
-        <ComboboxInput
+      <SelectContent
+        align="start"
+        alignItemWithTrigger={false}
+        className="flex w-88 flex-col overflow-hidden"
+      >
+        <SelectInput
+          aria-label={t("modelSelect.search")}
           placeholder={t("modelSelect.search")}
-          showTrigger={false}
         />
-        <ComboboxEmpty>
+        <SelectEmpty>
           {query.trim().length > 0
             ? t("settings.provider.noMatches")
             : t("settings.provider.noModels")}
-        </ComboboxEmpty>
-        <ComboboxScrollArea maxHeight="max-h-80" stickyHeader>
-          {(group: ProviderGroup) => (
-            <ComboboxGroup
-              items={group.items}
-              key={group.providerName || "inherit"}
-            >
+        </SelectEmpty>
+        <SelectScrollArea maxHeight="max-h-80" stickyHeader>
+          {groups.map((group) => (
+            <SelectGroup key={group.providerName || "inherit"}>
               {group.providerName ? (
-                <ComboboxLabel className="sticky top-0 z-1 bg-popover">
+                <SelectLabel className="sticky top-0 z-1 bg-popover">
                   {group.providerName}
-                </ComboboxLabel>
+                </SelectLabel>
               ) : null}
-              <ComboboxCollection>
-                {(option: ModelOption) => (
-                  <ComboboxItem
-                    key={`${option.ref.providerId}/${option.ref.modelId}`}
-                    value={option}
-                  >
-                    {isInherit(option.ref) ? (
-                      <SparklesIcon className="size-4 text-muted-foreground" />
-                    ) : (
-                      <ModelLogo
-                        model={option.name}
-                        providerIcon={providerKeyFor(option.providerName)}
-                      />
-                    )}
-                    <span className="truncate">{option.name}</span>
-                  </ComboboxItem>
-                )}
-              </ComboboxCollection>
-            </ComboboxGroup>
-          )}
-        </ComboboxScrollArea>
+              {group.items.map((option) => (
+                <SelectItem
+                  key={optionKey(option.ref)}
+                  label={option.name}
+                  value={optionKey(option.ref)}
+                >
+                  {isInherit(option.ref) ? (
+                    <SparklesIcon className="size-4 text-muted-foreground" />
+                  ) : (
+                    <ModelLogo
+                      model={option.name}
+                      providerIcon={providerKeyFor(option.providerName)}
+                    />
+                  )}
+                  <span className="truncate">{option.name}</span>
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          ))}
+        </SelectScrollArea>
         {showsEffort ? (
           <EffortRow effort={modelEffort} onPick={pickEffort} />
         ) : null}
-      </ComboboxContent>
-    </Combobox>
+      </SelectContent>
+    </Select>
   );
 }
 
@@ -285,7 +308,7 @@ function EffortRow({
   const { t } = useTranslation();
 
   return (
-    <div className="flex shrink-0 flex-col gap-1.5 border-t p-2">
+    <div className="-mx-1.5 -mb-1.5 mt-1 flex shrink-0 flex-col gap-1.5 border-t p-2">
       <span className="text-muted-foreground text-xs">
         {t("modelEffort.effort")}
       </span>

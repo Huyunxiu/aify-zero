@@ -38,7 +38,7 @@ import {
   SelectValue,
 } from "@workspace/ui/components/select";
 import { Switch } from "@workspace/ui/components/switch";
-import { toastManager } from "@workspace/ui/components/toast";
+import { toast } from "@workspace/ui/components/toast";
 import {
   Tooltip,
   TooltipContent,
@@ -333,7 +333,7 @@ export function AutomationDialog({
       onOpenChange(false);
     },
     onError: (error: unknown) => {
-      toastManager.add({
+      toast({
         description: getErrorMessage(error),
         type: "error",
       });
@@ -404,7 +404,7 @@ export function AutomationDialog({
             : t("automations.edit")
         }
         className="flex h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl md:h-[min(36rem,calc(100dvh-2rem))]"
-        initialFocus={nameRef}
+        initialFocus={() => nameRef.current}
         showCloseButton={false}
         size="large"
       >
@@ -499,7 +499,7 @@ export function AutomationDialog({
                   id="automation-bot"
                 >
                   <SelectValue>
-                    {(value: unknown) => labelOf(botLabels, value)}
+                    {({ value }) => labelOf(botLabels, value)}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent alignItemWithTrigger>
@@ -533,7 +533,7 @@ export function AutomationDialog({
                     id="automation-recurrence"
                   >
                     <SelectValue>
-                      {(value: unknown) => labelOf(recurrenceLabels, value)}
+                      {({ value }) => labelOf(recurrenceLabels, value)}
                     </SelectValue>
                   </SelectTrigger>
                   <SelectContent alignItemWithTrigger>
@@ -668,7 +668,7 @@ export function AutomationDialog({
               <RadioGroup
                 aria-label={t("automations.form.outputMode")}
                 id="automation-output"
-                onValueChange={(value: string) => {
+                onValueChange={(value) => {
                   if (value === "merged" || value === "isolated") {
                     setOutputMode(value);
                   }
@@ -700,7 +700,7 @@ export function AutomationDialog({
                   id="automation-approval"
                 >
                   <SelectValue>
-                    {(value: unknown) => labelOf(approvalLabels, value)}
+                    {({ value }) => labelOf(approvalLabels, value)}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent alignItemWithTrigger>
@@ -735,7 +735,7 @@ export function AutomationDialog({
                   id="automation-effort"
                 >
                   <SelectValue>
-                    {(value: unknown) => labelOf(effortLabels, value)}
+                    {({ value }) => labelOf(effortLabels, value)}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent alignItemWithTrigger>

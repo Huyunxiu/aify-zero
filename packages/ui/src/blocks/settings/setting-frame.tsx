@@ -1,5 +1,5 @@
-import { mergeProps } from "@base-ui/react/merge-props";
-import { useRender } from "@base-ui/react/use-render";
+import { mergeProps, renderElement } from "@ui-sdk/react/primitive";
+import type { RenderProp } from "@ui-sdk/react/primitive";
 import { Separator } from "@workspace/ui/components/separator";
 import { cn } from "@workspace/ui/lib/utils";
 import { cva } from "class-variance-authority";
@@ -133,22 +133,20 @@ function SettingItem({
   size = "default",
   render,
   ...props
-}: useRender.ComponentProps<"div"> & VariantProps<typeof itemVariants>) {
-  return useRender({
-    defaultTagName: "div",
-    props: mergeProps<"div">(
+}: React.ComponentProps<"div"> & { render?: RenderProp } & VariantProps<
+    typeof itemVariants
+  >) {
+  return renderElement(
+    "div",
+    mergeProps(
+      { "data-slot": "item", "data-variant": variant, "data-size": size },
       {
         className: cn(itemVariants({ variant, size, className })),
       },
       props
     ),
-    render,
-    state: {
-      slot: "item",
-      variant,
-      size,
-    },
-  });
+    render
+  );
 }
 
 // 媒体始终在整行内垂直居中：设置项的媒体是图标或小 logo，

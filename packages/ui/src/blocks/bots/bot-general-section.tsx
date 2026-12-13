@@ -15,7 +15,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@workspace/ui/components/select";
-import { toastManager } from "@workspace/ui/components/toast";
+import { toast } from "@workspace/ui/components/toast";
 import { accessTokenHeaders } from "@workspace/ui/lib/access-token";
 import { assetEndpoint, assetUrl } from "@workspace/ui/lib/asset-url";
 import { openLocalPath } from "@workspace/ui/lib/desktop";
@@ -81,10 +81,8 @@ export function BotGeneralSection() {
     },
     onSuccess: refreshAvatar,
     onError: (error) => {
-      toastManager.add({
-        title: t("bots.avatar.uploadFailed"),
+      toast.error(t("bots.avatar.uploadFailed"), {
         description: getErrorMessage(error),
-        type: "error",
       });
     },
   });
@@ -101,10 +99,8 @@ export function BotGeneralSection() {
     },
     onSuccess: refreshAvatar,
     onError: (error) => {
-      toastManager.add({
-        title: t("bots.avatar.removeFailed"),
+      toast.error(t("bots.avatar.removeFailed"), {
         description: getErrorMessage(error),
-        type: "error",
       });
     },
   });
@@ -144,8 +140,7 @@ export function BotGeneralSection() {
   const handleOpenFolder = async (targetPath: string) => {
     const outcome = await openLocalPath(targetPath);
     if (outcome === "copied") {
-      toastManager.add({
-        title: t("bots.paths.copied"),
+      toast(t("bots.paths.copied"), {
         description: targetPath,
       });
     }

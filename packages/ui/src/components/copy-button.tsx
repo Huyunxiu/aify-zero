@@ -1,10 +1,11 @@
-import { Button as ButtonPrimitive } from "@base-ui/react/button"
+import type { Button as ButtonPrimitive } from "@ui-sdk/react/button";
+import type * as React from "react";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import { Button, buttonVariants } from "./button";
 import { useCopyToClipboard } from "../hooks/use-copy-to-clipboard";
 import type { VariantProps } from "class-variance-authority";
 
-export type CopyButtonProps = ButtonPrimitive.Props & VariantProps<typeof buttonVariants> & { loading?: boolean } & {
+export type CopyButtonProps = React.ComponentProps<typeof ButtonPrimitive> & VariantProps<typeof buttonVariants> & { loading?: boolean } & {
   message: string | undefined;
   label: string;
 }

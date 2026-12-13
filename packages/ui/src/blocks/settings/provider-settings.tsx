@@ -631,7 +631,7 @@ function ProviderWorkbench(props: {
     >
       <DialogContent
         className="flex h-[min(50rem,calc(100vh-9rem))] flex-col gap-0 overflow-hidden p-0"
-        initialFocus={nameRef}
+        initialFocus={() => nameRef.current}
         showCloseButton
         size="large"
       >
@@ -1163,7 +1163,9 @@ function ModelEditor(props: {
           <Checkbox
             checked={model.reasoning ?? true}
             className="size-3.5"
-            onCheckedChange={(checked) => onChange({ reasoning: checked })}
+            onCheckedChange={(checked) =>
+              onChange({ reasoning: checked === true })
+            }
           />
           {t("modelCapability.reasoning")}
         </label>

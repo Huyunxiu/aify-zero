@@ -10,11 +10,7 @@ import { LayoutProvider } from "@workspace/ui/blocks/layout-provider";
 import { ServerStatusBanner } from "@workspace/ui/blocks/server-status-banner";
 import { SignInGate } from "@workspace/ui/blocks/sign-in-gate";
 import { ThemeProvider } from "@workspace/ui/blocks/theme-provider";
-import {
-  AnchoredToastProvider,
-  ToastProvider,
-} from "@workspace/ui/components/toast";
-import { TooltipProvider } from "@workspace/ui/components/tooltip";
+import { Toaster } from "@workspace/ui/components/toast";
 import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -94,16 +90,12 @@ createRoot(rootElement).render(
     <ThemeProvider>
       <LangProvider>
         <LayoutProvider>
-          <TooltipProvider>
-            <ToastProvider>
-              <AnchoredToastProvider>
-                {/* 登录态就是整个应用的开关：没登录时不建通道、不发查询。 */}
-                <SignInGate>
-                  <App />
-                </SignInGate>
-              </AnchoredToastProvider>
-            </ToastProvider>
-          </TooltipProvider>
+          <Toaster>
+            {/* The sign-in state gates the application: no channel or query starts before sign-in. */}
+            <SignInGate>
+              <App />
+            </SignInGate>
+          </Toaster>
         </LayoutProvider>
       </LangProvider>
     </ThemeProvider>

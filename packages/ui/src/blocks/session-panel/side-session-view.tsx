@@ -47,7 +47,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../../components/dropdown-menu";
-import { toastManager } from "../../components/toast";
+import { toast } from "../../components/toast";
 import { useSideAddress } from "../../hooks/use-side-address";
 import { client, queryClient } from "../../lib/orpc";
 import { sessionTranscriptQueryKey } from "../../lib/session-orpc-transport";
@@ -174,10 +174,8 @@ export function SideSessionView({
       sideAddress.select(sessionId);
     },
     onError: (error: unknown) => {
-      toastManager.add({
+      toast.error(t("sideSession.failed"), {
         description: getErrorMessage(error),
-        title: t("sideSession.failed"),
-        type: "error",
       });
     },
   });
@@ -206,10 +204,8 @@ export function SideSessionView({
       });
     },
     onError: (error: unknown) => {
-      toastManager.add({
+      toast.error(t("sideSession.promoteFailed"), {
         description: getErrorMessage(error),
-        title: t("sideSession.promoteFailed"),
-        type: "error",
       });
     },
   });
@@ -237,10 +233,8 @@ export function SideSessionView({
     },
     onError: (error: unknown) => {
       setConfirmingDelete(false);
-      toastManager.add({
+      toast.error(t("sideSession.deleteFailed"), {
         description: getErrorMessage(error),
-        title: t("sideSession.deleteFailed"),
-        type: "error",
       });
     },
   });
