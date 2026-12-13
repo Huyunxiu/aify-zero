@@ -34,8 +34,9 @@ describe(ApprovalJudgeModelSelect, () => {
       />
     );
 
+    const followingTriggerHtml = followingHtml.split("</button>")[0] ?? "";
     expect(storedHtml).toContain(">OpenAI · GPT-5<");
-    expect(followingHtml).toContain(">Follow session model<");
-    expect(followingHtml).not.toContain(">__follow_session__<");
+    expect(followingTriggerHtml).toContain(">Follow session model<");
+    expect(followingTriggerHtml).not.toContain("__follow_session__");
   });
 });

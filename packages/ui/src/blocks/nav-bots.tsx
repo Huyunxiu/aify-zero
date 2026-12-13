@@ -136,9 +136,8 @@ export function NavBots() {
       >
         <div className="group/label relative flex items-center">
           <CollapsibleTrigger
-            nativeButton={false}
             render={
-              <SidebarGroupLabel className="min-w-0 flex-1 cursor-pointer items-center pr-8 [&>svg]:-rotate-90 [&>svg]:opacity-0 [&>svg]:transition-[transform,opacity] [&>svg]:duration-150 [&>svg]:ease-[cubic-bezier(0.23,1,0.32,1)] data-panel-open:[&>svg]:rotate-0 group-hover/label:[&>svg]:opacity-100 focus-visible:[&>svg]:opacity-100 font-normal motion-reduce:[&>svg]:transition-none" />
+              <SidebarGroupLabel className="min-w-0 flex-1 cursor-pointer items-center pr-8 [&>svg]:-rotate-90 [&>svg]:opacity-0 [&>svg]:transition-[transform,opacity] [&>svg]:duration-150 [&>svg]:ease-[cubic-bezier(0.23,1,0.32,1)] data-open:[&>svg]:rotate-0 group-hover/label:[&>svg]:opacity-100 focus-visible:[&>svg]:opacity-100 font-normal motion-reduce:[&>svg]:transition-none" />
             }
           >
             <span className="truncate">{t("bots.title")}</span>

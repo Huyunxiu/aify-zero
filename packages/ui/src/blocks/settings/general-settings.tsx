@@ -11,7 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@workspace/ui/components/select";
-import { toastManager } from "@workspace/ui/components/toast";
+import { toast } from "@workspace/ui/components/toast";
 import { flattenModels, parseModelRef } from "@workspace/ui/lib/models";
 import type { ModelOption } from "@workspace/ui/lib/models";
 import { client } from "@workspace/ui/lib/orpc";
@@ -120,7 +120,7 @@ export function GeneralSettings() {
       void queryClient.invalidateQueries({ queryKey: ["settings"] });
     },
     onError: () => {
-      toastManager.add({ title: t("requestFailed"), type: "error" });
+      toast.error(t("requestFailed"));
     },
   });
 
@@ -141,7 +141,7 @@ export function GeneralSettings() {
 
       setLink(minted.url);
     } catch {
-      toastManager.add({ title: t("requestFailed"), type: "error" });
+      toast.error(t("requestFailed"));
     } finally {
       setCreating(false);
     }
@@ -167,11 +167,9 @@ export function GeneralSettings() {
               items={items}
               value={langContext.lang}
               onValueChange={(e) => {
-                if (!e) {
-                  return;
+                if (e === "en-US" || e === "zh-CN") {
+                  langContext.setLang(e);
                 }
-
-                langContext.setLang(e);
               }}
             >
               <SelectTrigger className="w-36 border-none shadow-xs">

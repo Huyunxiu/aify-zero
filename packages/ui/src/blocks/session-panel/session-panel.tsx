@@ -208,7 +208,9 @@ export function SessionPanel({
     <Tabs
       className="flex h-full min-h-0 flex-col gap-0"
       onValueChange={(value) => {
-        dispatch({ id: value, type: "select" });
+        if (value !== null) {
+          dispatch({ id: value, type: "select" });
+        }
       }}
       value={panel.activeId}
     >

@@ -2,14 +2,14 @@ import { PROVIDER_PRESETS } from "@workspace/shared/model";
 import type { ProviderPreset } from "@workspace/shared/model";
 import { ProviderLogo } from "@workspace/ui/blocks/provider-logo";
 import {
-  Combobox,
-  ComboboxContent,
-  ComboboxEmpty,
-  ComboboxInput,
-  ComboboxItem,
-  ComboboxTrigger,
-} from "@workspace/ui/components/combobox";
-import { ComboboxScrollArea } from "@workspace/ui/components/combobox-scroll-area";
+  Select,
+  SelectContent,
+  SelectEmpty,
+  SelectInput,
+  SelectItem,
+  SelectTrigger,
+} from "@workspace/ui/components/select";
+import { SelectScrollArea } from "@workspace/ui/components/select-scroll-area";
 import { cn } from "@workspace/ui/lib/utils";
 import { Pencil } from "lucide-react";
 import { useMemo } from "react";
@@ -23,8 +23,8 @@ interface PresetOption {
   preset?: ProviderPreset;
 }
 
-/** 自定义行的 id。预设 id 不会是空串。 */
-const CUSTOM_ID = "";
+/** Custom row id. Preset ids are never equal to this value. */
+const CUSTOM_ID = "__custom__";
 
 /** 预设的图标；自定义行没有品牌图，用铅笔表示自己填。 */
 function PresetMark(props: { icon?: string; name: string }) {
@@ -63,29 +63,55 @@ export function ProviderPresetSelect(props: {
     [custom]
   );
 
-  // Base UI 按引用比较选中值，所以值必须取自 items 本身。
+  const itemById = useMemo(
+    () => new Map(items.map((item) => [item.id, item])),
+    [items]
+  );
+
+  const selectItems = useMemo(
+    () =>
+      items.map((item) => ({
+        keywords: [
+          item.id === CUSTOM_ID ? "" : item.id,
+          item.preset?.baseURL ?? "",
+        ].filter(Boolean),
+        label: item.name,
+        value: item.id,
+      })),
+    [items]
+  );
+
   const value =
     items.find((item) => item.id === (props.presetId ?? CUSTOM_ID)) ?? custom;
   const isCustom = value.id === CUSTOM_ID;
 
   return (
-    <Combobox
-      filter={(item: PresetOption, query: string) => {
-        const needle = query.trim().toLowerCase();
-        return (
-          item.name.toLowerCase().includes(needle) ||
-          item.id.includes(needle) ||
-          (item.preset?.baseURL.toLowerCase().includes(needle) ?? false)
-        );
+    <Select
+      filter={(item, needle) => {
+        const q = needle.trim().toLowerCase();
+        if (q.length === 0) {
+          return true;
+        }
+        const option =
+          typeof item.value === "string" ? itemById.get(item.value) : undefined;
+        return option
+          ? option.name.toLowerCase().includes(q) ||
+              (option.id !== CUSTOM_ID &&
+                option.id.toLowerCase().includes(q)) ||
+              (option.preset?.baseURL.toLowerCase().includes(q) ?? false)
+          : false;
       }}
-      itemToStringLabel={(item) => item.name}
-      items={items}
-      onValueChange={(item) => props.onSelect(item?.preset?.id)}
-      value={value}
+      items={selectItems}
+      onValueChange={(nextId) => {
+        if (typeof nextId === "string") {
+          props.onSelect(nextId === CUSTOM_ID ? undefined : nextId);
+        }
+      }}
+      value={value.id}
     >
-      <ComboboxTrigger
+      <SelectTrigger
         aria-label={`${t("settings.provider.preset")}: ${value.name}`}
-        className="flex h-8 w-full items-center gap-2 rounded-lg border border-input bg-transparent px-2.5 text-sm transition-colors hover:bg-muted/40 dark:bg-input/30"
+        className="w-full justify-start gap-2 hover:bg-muted/40"
       >
         <PresetMark icon={value.icon} name={value.name} />
         <span
@@ -96,16 +122,20 @@ export function ProviderPresetSelect(props: {
         >
           {value.name}
         </span>
-      </ComboboxTrigger>
-      <ComboboxContent className="flex w-(--anchor-width) flex-col">
-        <ComboboxInput
+      </SelectTrigger>
+      <SelectContent
+        align="start"
+        alignItemWithTrigger={false}
+        className="flex w-(--anchor-width) flex-col overflow-hidden"
+      >
+        <SelectInput
+          aria-label={t("settings.provider.presetPlaceholder")}
           placeholder={t("settings.provider.presetPlaceholder")}
-          showTrigger={false}
         />
-        <ComboboxEmpty>{t("settings.provider.noPresetMatches")}</ComboboxEmpty>
-        <ComboboxScrollArea>
-          {(item: PresetOption) => (
-            <ComboboxItem key={item.id || "custom"} value={item}>
+        <SelectEmpty>{t("settings.provider.noPresetMatches")}</SelectEmpty>
+        <SelectScrollArea>
+          {items.map((item) => (
+            <SelectItem key={item.id} label={item.name} value={item.id}>
               <PresetMark icon={item.icon} name={item.name} />
               <span
                 className={cn(
@@ -115,10 +145,10 @@ export function ProviderPresetSelect(props: {
               >
                 {item.name}
               </span>
-            </ComboboxItem>
-          )}
-        </ComboboxScrollArea>
-      </ComboboxContent>
-    </Combobox>
+            </SelectItem>
+          ))}
+        </SelectScrollArea>
+      </SelectContent>
+    </Select>
   );
 }

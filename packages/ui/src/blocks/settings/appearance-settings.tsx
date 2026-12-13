@@ -71,7 +71,7 @@ function SettingSelectRow<Value extends string>({
         {extraAction}
         <Select
           disabled={disabled}
-          items={items}
+          items={[...items]}
           onValueChange={(next) => {
             if (next !== null) {
               onChange(next);

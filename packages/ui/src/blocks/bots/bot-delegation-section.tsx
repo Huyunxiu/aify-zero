@@ -114,7 +114,7 @@ export function BotDelegationSection() {
                           checked={selected.has(candidate.id)}
                           disabled={isSaving}
                           onCheckedChange={(checked) => {
-                            toggleBot(candidate.id, checked);
+                            toggleBot(candidate.id, checked === true);
                           }}
                         />
                       </SettingItemActions>

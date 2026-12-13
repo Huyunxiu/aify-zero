@@ -4,20 +4,20 @@ import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
-  Combobox,
-  ComboboxContent,
-  ComboboxEmpty,
-  ComboboxInput,
-  ComboboxItem,
-  ComboboxTrigger,
-} from "../components/combobox";
-import { ComboboxScrollArea } from "../components/combobox-scroll-area";
+  Select,
+  SelectContent,
+  SelectEmpty,
+  SelectInput,
+  SelectItem,
+  SelectTransparentTrigger,
+} from "../components/select";
+import { SelectScrollArea } from "../components/select-scroll-area";
 import { cn } from "../lib/utils";
 import { ComposerButton } from "./composer";
 
 /**
- * The item a combobox needs: a project's identity plus the directory it is
- * matched on. The directory is searched but never displayed.
+ * The item the picker uses: a project identity and its directory.
+ * The directory is searchable, but stays hidden.
  */
 type ProjectOption = {
   id: string;
@@ -26,7 +26,7 @@ type ProjectOption = {
 };
 
 /** The "no project" row. A session without a project runs in the default dir. */
-const NO_PROJECT_ID = "";
+const NO_PROJECT_ID = "__none__";
 
 export type ProjectSelectProps = {
   projects: ProjectSummary[];
@@ -83,33 +83,51 @@ export function ProjectSelect({
     [noProject, projects]
   );
 
-  // Read the value out of `items` every render: Base UI compares selected
-  // values by identity, and an item from the same array always matches.
+  const itemById = useMemo(
+    () => new Map(items.map((item) => [item.id, item])),
+    [items]
+  );
+
+  const selectItems = useMemo(
+    () =>
+      items.map((item) => ({
+        disabled: locked,
+        keywords: item.dir ? [item.dir] : undefined,
+        label: item.name,
+        value: item.id,
+      })),
+    [items, locked]
+  );
+
   const value =
     items.find((item) => item.id === (projectId ?? NO_PROJECT_ID)) ?? noProject;
   const isNone = value.id === NO_PROJECT_ID;
 
   return (
-    <Combobox
-      filter={(item: ProjectOption, query: string) => {
-        const needle = query.trim().toLowerCase();
-        return (
-          item.name.toLowerCase().includes(needle) ||
-          item.dir.toLowerCase().includes(needle)
-        );
+    <Select
+      filter={(item, needle) => {
+        const q = needle.trim().toLowerCase();
+        if (q.length === 0) {
+          return true;
+        }
+        const option =
+          typeof item.value === "string" ? itemById.get(item.value) : undefined;
+        return option
+          ? option.name.toLowerCase().includes(q) ||
+              option.dir.toLowerCase().includes(q)
+          : false;
       }}
-      itemToStringLabel={(item) => item.name}
-      items={items}
+      items={selectItems}
       onOpenChange={setOpen}
-      onValueChange={(item) => {
-        if (!locked) {
-          onProjectChange(item?.id || undefined);
+      onValueChange={(nextId) => {
+        if (!locked && typeof nextId === "string") {
+          onProjectChange(nextId === NO_PROJECT_ID ? undefined : nextId);
         }
       }}
       open={open}
-      value={value}
+      value={value.id}
     >
-      <ComboboxTrigger
+      <SelectTransparentTrigger
         id={triggerId}
         render={
           <ComposerButton
@@ -121,35 +139,45 @@ export function ProjectSelect({
             title={locked ? t("projects.locked") : undefined}
           />
         }
-        showChevron={false}
       >
         <FolderIcon open={open} size={16} />
         <span className="min-w-0 truncate">{value.name}</span>
-      </ComboboxTrigger>
-      <ComboboxContent className="flex w-72 flex-col">
+      </SelectTransparentTrigger>
+      <SelectContent
+        align="start"
+        alignItemWithTrigger={false}
+        className="flex w-72 flex-col overflow-hidden"
+      >
         {locked ? (
-          <p className="border-b px-3 py-2 text-muted-foreground text-xs">
+          <p className="-mx-1.5 -mt-1.5 mb-1.5 border-b px-3 py-2 text-muted-foreground text-xs">
             {t("projects.locked")}
           </p>
         ) : null}
-        <ComboboxInput placeholder={t("projects.search")} showTrigger={false} />
-        <ComboboxEmpty>{t("projects.noResults")}</ComboboxEmpty>
-        <ComboboxScrollArea>
-          {(item: ProjectOption) => (
-            <ComboboxItem
+        <SelectInput
+          aria-label={t("projects.search")}
+          placeholder={t("projects.search")}
+        />
+        <SelectEmpty>{t("projects.noResults")}</SelectEmpty>
+        <SelectScrollArea>
+          {items.map((item) => (
+            <SelectItem
               disabled={locked}
-              key={item.id || "none"}
-              value={item}
+              key={item.id}
+              label={item.name}
+              value={item.id}
             >
               <span
-                className={cn("truncate", !item.id && "text-muted-foreground")}
+                className={cn(
+                  "truncate",
+                  item.id === NO_PROJECT_ID && "text-muted-foreground"
+                )}
               >
                 {item.name}
               </span>
-            </ComboboxItem>
-          )}
-        </ComboboxScrollArea>
-      </ComboboxContent>
-    </Combobox>
+            </SelectItem>
+          ))}
+        </SelectScrollArea>
+      </SelectContent>
+    </Select>
   );
 }

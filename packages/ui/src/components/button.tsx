@@ -1,4 +1,5 @@
-import { Button as ButtonPrimitive } from "@base-ui/react/button"
+import type * as React from "react"
+import { Button as ButtonPrimitive } from "@ui-sdk/react/button"
 import { cva, type VariantProps } from "class-variance-authority"
 
 import { cn } from "@workspace/ui/lib/utils"
@@ -51,7 +52,11 @@ function Button({
   loading = false,
   children,
   ...props
-}: ButtonPrimitive.Props & VariantProps<typeof buttonVariants> & { loading?: boolean }) {
+}: Omit<React.ComponentProps<typeof ButtonPrimitive>, "children"> &
+  VariantProps<typeof buttonVariants> & {
+    loading?: boolean
+    children?: React.ReactNode
+  }) {
   return (
     <ButtonPrimitive
       data-slot="button"

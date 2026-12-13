@@ -17,7 +17,7 @@ import type {
   ShortcutPlatform,
   ShortcutProblem,
 } from "@workspace/shared/shortcut";
-import { toastManager } from "@workspace/ui/components/toast";
+import { toast } from "@workspace/ui/components/toast";
 import { requestComposerFocus } from "@workspace/ui/lib/composer-focus";
 import { isDesktopShell } from "@workspace/ui/lib/desktop";
 import { client } from "@workspace/ui/lib/orpc";
@@ -123,10 +123,8 @@ export function ShortcutProvider({
     mutationFn: async (next: ShortcutOverrides) =>
       await client.setting.update({ shortcuts: next }),
     onError: (error: unknown) => {
-      toastManager.add({
+      toast.error(t("requestFailed"), {
         description: getErrorMessage(error),
-        title: t("requestFailed"),
-        type: "error",
       });
     },
     onSuccess: (saved) => {

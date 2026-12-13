@@ -1,4 +1,4 @@
-import { Slider as SliderPrimitive } from "@base-ui/react/slider";
+import * as SliderPrimitive from "@ui-sdk/react/slider";
 import { spring } from "@workspace/ui/lib/springs";
 import { cn } from "@workspace/ui/lib/utils";
 import {
@@ -911,65 +911,70 @@ const CompactSlider = forwardRef<HTMLDivElement, SliderEngineProps>(
             </AnimatePresence>
           )}
 
-          {/* Base UI Slider — invisible, provides ARIA + keyboard nav */}
-          <SliderPrimitive.Root
+          {/* Invisible UI SDK Slider for ARIA and keyboard navigation */}
+          <SliderPrimitive.Slider
             value={
               stepValues
                 ? values.map((v) => nearestStepIndex(v, stepValues))
                 : values
             }
-            onValueChange={(v) => handleRadixChange(v as number[])}
+            onValueChange={(v) => handleRadixChange(Array.isArray(v) ? v : [v])}
             min={stepValues ? 0 : min}
             max={stepValues ? stepValues.length - 1 : max}
             step={stepValues ? 1 : step}
+            format={
+              stepValues ? (idx) => formatValue(stepValues[idx] ?? min) : undefined
+            }
             disabled={disabled}
             className="absolute inset-0 opacity-0 pointer-events-none"
             style={{ height: THUMB_SIZE }}
           >
-            <SliderPrimitive.Control className="w-full h-full">
-              <SliderPrimitive.Track className="w-full h-full">
-                <SliderPrimitive.Indicator />
-              </SliderPrimitive.Track>
-              <SliderPrimitive.Thumb
-                index={0}
-                aria-label={thumbAriaLabel(0)}
-                getAriaValueText={
-                  stepValues ? () => formatValue(values[0] ?? min) : undefined
-                }
-                className="block outline-none"
-                style={{ width: THUMB_SIZE, height: THUMB_SIZE }}
-                onFocus={(e) => {
-                  if (
-                    (e.currentTarget as HTMLElement).matches(":focus-visible")
-                  )
-                    setFocusedThumb(0);
-                }}
-                onBlur={() =>
-                  setFocusedThumb((prev) => (prev === 0 ? null : prev))
-                }
-              />
-              {isRange && (
-                <SliderPrimitive.Thumb
-                  index={1}
-                  aria-label={thumbAriaLabel(1)}
-                  getAriaValueText={
-                    stepValues ? () => formatValue(values[1] ?? max) : undefined
-                  }
+            <SliderPrimitive.SliderControl className="w-full h-full">
+              <SliderPrimitive.SliderTrack className="w-full h-full">
+                <SliderPrimitive.SliderIndicator />
+                <SliderPrimitive.SliderThumb
+                  index={0}
+                  aria-label={thumbAriaLabel(0)}
                   className="block outline-none"
                   style={{ width: THUMB_SIZE, height: THUMB_SIZE }}
                   onFocus={(e) => {
                     if (
-                      (e.currentTarget as HTMLElement).matches(":focus-visible")
+                      (e.target instanceof HTMLElement &&
+                        e.target.matches(":focus-visible")) ||
+                      e.currentTarget.matches(
+                        ":focus-visible, :has(:focus-visible)"
+                      )
                     )
-                      setFocusedThumb(1);
+                      setFocusedThumb(0);
                   }}
                   onBlur={() =>
-                    setFocusedThumb((prev) => (prev === 1 ? null : prev))
+                    setFocusedThumb((prev) => (prev === 0 ? null : prev))
                   }
                 />
-              )}
-            </SliderPrimitive.Control>
-          </SliderPrimitive.Root>
+                {isRange && (
+                  <SliderPrimitive.SliderThumb
+                    index={1}
+                    aria-label={thumbAriaLabel(1)}
+                    className="block outline-none"
+                    style={{ width: THUMB_SIZE, height: THUMB_SIZE }}
+                    onFocus={(e) => {
+                      if (
+                        (e.target instanceof HTMLElement &&
+                          e.target.matches(":focus-visible")) ||
+                        e.currentTarget.matches(
+                          ":focus-visible, :has(:focus-visible)"
+                        )
+                      )
+                        setFocusedThumb(1);
+                    }}
+                    onBlur={() =>
+                      setFocusedThumb((prev) => (prev === 1 ? null : prev))
+                    }
+                  />
+                )}
+              </SliderPrimitive.SliderTrack>
+            </SliderPrimitive.SliderControl>
+          </SliderPrimitive.Slider>
 
           {/* Visual track with pointer handlers */}
           <div
@@ -1549,34 +1554,38 @@ const ComfortableSlider = forwardRef<HTMLDivElement, SliderComfortableProps>(
           onPointerCancel={handlePointerUp}
           {...props}
         >
-          {/* Invisible Base UI Slider for keyboard nav + a11y */}
-          <SliderPrimitive.Root
+          {/* Invisible UI SDK Slider for ARIA and keyboard navigation */}
+          <SliderPrimitive.Slider
             value={[value]}
-            onValueChange={(v) => handleRadixChange(v as number[])}
+            onValueChange={(v) => handleRadixChange(Array.isArray(v) ? v : [v])}
             min={min}
             max={max}
             step={step}
             disabled={disabled}
             className="absolute inset-0 opacity-0 pointer-events-none [&_*]:pointer-events-none"
           >
-            <SliderPrimitive.Control className="w-full h-full">
-              <SliderPrimitive.Track className="w-full h-full">
-                <SliderPrimitive.Indicator />
-              </SliderPrimitive.Track>
-              <SliderPrimitive.Thumb
-                index={0}
-                aria-label={label}
-                className="block outline-none"
-                onFocus={(e) => {
-                  if (
-                    (e.currentTarget as HTMLElement).matches(":focus-visible")
-                  )
-                    setIsFocused(true);
-                }}
-                onBlur={() => setIsFocused(false)}
-              />
-            </SliderPrimitive.Control>
-          </SliderPrimitive.Root>
+            <SliderPrimitive.SliderControl className="w-full h-full">
+              <SliderPrimitive.SliderTrack className="w-full h-full">
+                <SliderPrimitive.SliderIndicator />
+                <SliderPrimitive.SliderThumb
+                  index={0}
+                  aria-label={label}
+                  className="block outline-none"
+                  onFocus={(e) => {
+                    if (
+                      (e.target instanceof HTMLElement &&
+                        e.target.matches(":focus-visible")) ||
+                      e.currentTarget.matches(
+                        ":focus-visible, :has(:focus-visible)"
+                      )
+                    )
+                      setIsFocused(true);
+                  }}
+                  onBlur={() => setIsFocused(false)}
+                />
+              </SliderPrimitive.SliderTrack>
+            </SliderPrimitive.SliderControl>
+          </SliderPrimitive.Slider>
 
           {/* Hover preview */}
           <motion.div

@@ -142,9 +142,8 @@ export function NavProjects() {
       {/* 标题行自己是一个 hover 域，新建按钮只在鼠标停在标题上时出现。 */}
       <div className="group/label relative flex items-center">
         <CollapsibleTrigger
-          nativeButton={false}
           render={
-            <SidebarGroupLabel className="min-w-0 flex-1 cursor-pointer items-center pr-8 [&>svg]:-rotate-90 [&>svg]:opacity-0 [&>svg]:transition-all data-panel-open:[&>svg]:rotate-0 group-hover/label:[&>svg]:opacity-100 focus-visible:[&>svg]:opacity-100 font-normal" />
+            <SidebarGroupLabel className="min-w-0 flex-1 cursor-pointer items-center pr-8 [&>svg]:-rotate-90 [&>svg]:opacity-0 [&>svg]:transition-all data-open:[&>svg]:rotate-0 group-hover/label:[&>svg]:opacity-100 focus-visible:[&>svg]:opacity-100 font-normal" />
           }
         >
           <span className="truncate">{t("projects.title")}</span>

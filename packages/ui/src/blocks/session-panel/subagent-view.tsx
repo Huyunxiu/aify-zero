@@ -15,7 +15,7 @@ import type { BotSummary, SubagentDelegateBot } from "@workspace/agent-client";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
-import { toastManager } from "../../components/toast";
+import { toast } from "../../components/toast";
 import { useAgentSession } from "../../hooks/use-agent-session";
 import { orpcReadOnlySessionTransport } from "../../lib/session-orpc-transport";
 import { useOptionalBackgroundActivity } from "../background-activity/context";
@@ -71,10 +71,8 @@ export function SubagentView({
 
   const handleLoadOlderTurns = React.useCallback(() => {
     void loadOlderTurns().catch((error: unknown) => {
-      toastManager.add({
+      toast.error(t("requestFailed"), {
         description: error instanceof Error ? error.message : String(error),
-        title: t("requestFailed"),
-        type: "error",
       });
     });
   }, [loadOlderTurns, t]);

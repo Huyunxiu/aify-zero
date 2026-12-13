@@ -35,7 +35,7 @@ import * as React from "react";
 import { useTranslation } from "react-i18next";
 
 import type { ToolApprovalAnswer } from "../blocks/chain-of-turn";
-import { toastManager } from "../components/toast";
+import { toast } from "../components/toast";
 import type { SubagentApprovalRequest } from "../lib/session-client";
 import { useAgentSession } from "../hooks/use-agent-session";
 import type { SubmitMode } from "../hooks/use-agent-session";
@@ -571,10 +571,8 @@ export function Conversation({
    */
   const handleCompact = async (compactModel: ModelRef): Promise<void> => {
     if (!sessionId) {
-      toastManager.add({
+      toast.error(t("compaction.failed"), {
         description: t("compaction.noSession"),
-        title: t("compaction.failed"),
-        type: "error",
       });
       return;
     }
@@ -585,10 +583,8 @@ export function Conversation({
         sessionId,
       });
     } catch (error) {
-      toastManager.add({
+      toast.error(t("compaction.failed"), {
         description: getErrorMessage(error),
-        title: t("compaction.failed"),
-        type: "error",
       });
       return;
     }
@@ -615,10 +611,8 @@ export function Conversation({
         .replace(/^\[@[^\]]+\]\(command:\/\/[^)]+\)/u, "")
         .trim();
       if (rest.length > 0 || question.files.length > 0) {
-        toastManager.add({
+        toast.error(t("compaction.failed"), {
           description: t("compaction.commandOnly"),
-          title: t("compaction.failed"),
-          type: "error",
         });
         return;
       }
@@ -635,24 +629,20 @@ export function Conversation({
       // has no session to sit beside. The command is not available here, and
       // sending it as text would only give the model an instruction nobody
       // wrote.
-      toastManager.add({
+      toast.error(t("sideSession.failed"), {
         description: t(
           btwBlocked === "no-host"
             ? "sideSession.command.blocked.noHost"
             : "sideSession.command.blocked.nested"
         ),
-        title: t("sideSession.failed"),
-        type: "error",
       });
       return;
     }
 
     if (btwText !== undefined && onBtw !== undefined) {
       if (btwText.length === 0 && question.files.length === 0) {
-        toastManager.add({
+        toast.error(t("sideSession.failed"), {
           description: t("sideSession.command.empty"),
-          title: t("sideSession.failed"),
-          type: "error",
         });
         return;
       }
@@ -660,10 +650,8 @@ export function Conversation({
       try {
         await onBtw({ files: question.files, text: btwText });
       } catch (error) {
-        toastManager.add({
+        toast.error(t("sideSession.failed"), {
           description: getErrorMessage(error),
-          title: t("sideSession.failed"),
-          type: "error",
         });
         throw error;
       }
@@ -724,20 +712,16 @@ export function Conversation({
         onFirstSend?.();
       }
     } catch (error) {
-      toastManager.add({
+      toast.error(t("requestFailed"), {
         description: getErrorMessage(error),
-        title: t("requestFailed"),
-        type: "error",
       });
       throw error;
     }
   };
 
   const reportQueueError = (error: unknown) => {
-    toastManager.add({
+    toast.error(t("requestFailed"), {
       description: getErrorMessage(error),
-      title: t("requestFailed"),
-      type: "error",
     });
   };
 
@@ -787,10 +771,8 @@ export function Conversation({
 
   const handleLoadOlderTurns = React.useCallback(() => {
     void loadOlderTurns().catch((error: unknown) => {
-      toastManager.add({
+      toast.error(t("requestFailed"), {
         description: getErrorMessage(error),
-        title: t("requestFailed"),
-        type: "error",
       });
     });
   }, [loadOlderTurns, t]);

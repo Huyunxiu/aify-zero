@@ -1,17 +1,24 @@
 "use client"
 
-// Scroll area on Base UI: an overlay scrollbar that stays quiet until you reach
+// Scroll area on UI SDK: an overlay scrollbar that stays quiet until you reach
 // for it, over shadcn's scroll-fade edge treatment. Thumb machinery adapted
 // from Lina by SameerJS6 (https://lina.sameer.sh), restyled to the app tokens.
 //
-// Base UI keeps the scrollbar mounted while the content overflows and reports
+// UI SDK keeps the scrollbar mounted while the content overflows and reports
 // hover and scroll as data attributes, so visibility is a plain opacity
 // transition instead of a presence animation.
 //
 // Touch-primary devices skip the machinery for native overflow scrolling:
 // platform momentum and rubber-banding beat any custom scrollbar.
 
-import { ScrollArea as ScrollAreaPrimitive } from "@base-ui/react/scroll-area"
+import {
+  ScrollArea as ScrollAreaPrimitive,
+  ScrollAreaContent,
+  ScrollAreaCorner,
+  ScrollAreaScrollbar,
+  ScrollAreaThumb,
+  ScrollAreaViewport,
+} from "@ui-sdk/react/scroll-area"
 import type { ComponentProps } from "react"
 
 import { cn } from "@workspace/ui/lib/utils"
@@ -71,22 +78,22 @@ function ScrollArea({
   }
 
   return (
-    <ScrollAreaPrimitive.Root
+    <ScrollAreaPrimitive
       data-slot="scroll-area"
       className={cn("relative overflow-hidden", className)}
       {...props}
     >
-      <ScrollAreaPrimitive.Viewport
+      <ScrollAreaViewport
         data-slot="scroll-area-viewport"
         className={cn(viewportClass, viewportClassName)}
       >
-        {/* Content gives Base UI an intrinsic size to measure overflow against. */}
-        <ScrollAreaPrimitive.Content>{children}</ScrollAreaPrimitive.Content>
-      </ScrollAreaPrimitive.Viewport>
+        {/* Content gives UI SDK an intrinsic size to measure overflow against. */}
+        <ScrollAreaContent>{children}</ScrollAreaContent>
+      </ScrollAreaViewport>
       {orientation !== "horizontal" && <ScrollBar orientation="vertical" />}
       {orientation !== "vertical" && <ScrollBar orientation="horizontal" />}
-      {orientation === "both" && <ScrollAreaPrimitive.Corner />}
-    </ScrollAreaPrimitive.Root>
+      {orientation === "both" && <ScrollAreaCorner />}
+    </ScrollAreaPrimitive>
   )
 }
 
@@ -94,9 +101,9 @@ function ScrollBar({
   className,
   orientation = "vertical",
   ...props
-}: ScrollAreaPrimitive.Scrollbar.Props) {
+}: React.ComponentProps<typeof ScrollAreaScrollbar>) {
   return (
-    <ScrollAreaPrimitive.Scrollbar
+    <ScrollAreaScrollbar
       data-slot="scroll-area-scrollbar"
       orientation={orientation}
       // The 10px track is the hit target; the thumb inside rests narrow and
@@ -114,7 +121,7 @@ function ScrollBar({
       )}
       {...props}
     >
-      <ScrollAreaPrimitive.Thumb
+      <ScrollAreaThumb
         data-slot="scroll-area-thumb"
         className={cn(
           "relative rounded-full bg-[var(--scrollbar-thumb-color)] transition-[background-color,width,height] duration-160 ease-in-out",
@@ -127,7 +134,7 @@ function ScrollBar({
             "mx-1 my-auto h-1 -translate-y-0.5 group-hover/scrollbar:h-1.5"
         )}
       />
-    </ScrollAreaPrimitive.Scrollbar>
+    </ScrollAreaScrollbar>
   )
 }
 

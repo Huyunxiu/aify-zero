@@ -27,7 +27,7 @@ import {
   ResizablePanel,
   ResizablePanelGroup,
 } from "../components/resizable";
-import { toastManager } from "../components/toast";
+import { toast } from "../components/toast";
 import { useSessionConfig } from "../hooks/use-session-config";
 import { useSideAddress } from "../hooks/use-side-address";
 import { useSubagentAddress } from "../hooks/use-subagent-address";
@@ -180,7 +180,7 @@ export function Session({
     // A refusal names its own reason: the turn is not an answer, it has not
     // finished, or the cut would strand work that reports to another session.
     onError: (error: unknown) => {
-      toastManager.add({
+      toast({
         description: getErrorMessage(error),
         type: "error",
       });

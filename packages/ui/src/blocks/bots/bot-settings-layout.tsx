@@ -30,7 +30,7 @@ import {
   SidebarProvider,
 } from "@workspace/ui/components/sidebar";
 import { Spinner } from "@workspace/ui/components/spinner";
-import { toastManager } from "@workspace/ui/components/toast";
+import { toast } from "@workspace/ui/components/toast";
 import { isDesktopShell } from "@workspace/ui/lib/desktop";
 import { client } from "@workspace/ui/lib/orpc";
 import { ChevronLeft } from "lucide-react";
@@ -90,10 +90,8 @@ export const BotSettingsLayout = () => {
       ]);
     },
     onError: (error) => {
-      toastManager.add({
-        title: t("requestFailed"),
+      toast.error(t("requestFailed"), {
         description: getErrorMessage(error),
-        type: "error",
       });
     },
   });

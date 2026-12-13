@@ -160,6 +160,38 @@ describe("the Memory Directory", () => {
       expect(store.list()[0]?.kind).toBe("index");
     });
 
+    test("finds a file written after the directory appears behind a link", async () => {
+      directory = mkdtempSync(path.join(tmpdir(), "aify-memory-link-"));
+      const real = path.join(directory, "real");
+      mkdirSync(real, { recursive: true });
+      const link = path.join(directory, "link");
+      // A junction needs no elevation on Windows; a directory symlink works
+      // elsewhere. Either way the store sees a path that is not canonical.
+      symlinkSync(
+        real,
+        link,
+        process.platform === "win32" ? "junction" : "dir"
+      );
+
+      // The server builds the store before the Memory Directory exists: the
+      // first write creates it. The real path must be resolved on each use,
+      // not once at construction.
+      const store = new MemoryStore({
+        botId: "bot-link",
+        dir: path.join(link, "memory"),
+      });
+
+      await store.write({ path: "preferences.md", content: "kept" });
+
+      expect(store.list().map((file) => file.path)).toStrictEqual([
+        "preferences.md",
+      ]);
+      expect([...store.snapshotHashes().keys()]).toStrictEqual([
+        "preferences.md",
+      ]);
+      expect(store.read({ path: "preferences.md" }).content).toBe("kept");
+    });
+
     test("sends every write through the Bot's queue", async () => {
       directory = mkdtempSync(path.join(tmpdir(), "aify-memory-store-"));
       const memoryDir = path.join(directory, "memory");

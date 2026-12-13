@@ -1,4 +1,5 @@
-import type { Button as ButtonPrimitive } from "@base-ui/react/button";
+import type { Button as ButtonPrimitive } from "@ui-sdk/react/button";
+import type * as React from "react";
 import { CheckIcon, CopyIcon } from "lucide-react";
 
 import { cn } from "@workspace/ui/lib/utils";
@@ -7,7 +8,7 @@ import { useCopyToClipboard } from "../hooks/use-copy-to-clipboard";
 import { Button } from "./button";
 import { HoverScrollText } from "./hover-scroll-text";
 
-export type InputCopyButtonProps = ButtonPrimitive.Props & {
+export type InputCopyButtonProps = React.ComponentProps<typeof ButtonPrimitive> & {
   /** 复制动作的辅助说明，给读屏用。 */
   label: string;
   /** 显示的文字；不传就显示 `value`。 */

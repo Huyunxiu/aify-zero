@@ -31,7 +31,6 @@ catalog:
   "@ai-sdk/openai": 4.0.92
   "@ai-sdk/openai-compatible": ^3.0.68
   "@ai-sdk/react": 4.0.142
-  "@base-ui/react": ^1.9.0
   "@better-auth/api-key": ^1.7.29
   "@commitlint/cli": ^21.2.4
   "@commitlint/config-conventional": ^21.2.4
@@ -55,7 +54,6 @@ catalog:
   "@pierre/diffs": ^1.6.4
   "@pierre/trees": 1.0.0-beta.6
   "@playwright/test": ^1.65.1
-  "@radix-ui/react-use-controllable-state": ^1.2.3
   "@shadcn/react": ^0.3.1
   "@streamdown/cjk": ^1.0.3
   "@streamdown/math": ^1.0.2
@@ -76,6 +74,8 @@ catalog:
   "@types/node": ^26.1.2
   "@types/turndown": ^5.0.6
   "@types/ws": ^8.18.1
+  "@ui-sdk/core": ^0.1.0-beta.25
+  "@ui-sdk/react": ^0.1.0-beta.25
   "@typescript/native-preview": 7.0.0-dev.20260328.1
   "@vscode/ripgrep": ^1.18.0
   "@wterm/core": 0.5.9
@@ -86,7 +86,7 @@ catalog:
   better-auth: ^1.7.29
   bumpp: ^11.0.1
   cmdk: ^1.1.1
-  cn: ^0.2.4
+  cn: ^0.5.2
   diff: ^8.0.4
   dotenv: ^17.4.2
   electron: 45.3.2
@@ -106,7 +106,7 @@ catalog:
   pele: ^1.10.0
   react-i18next: ^17.0.8
   react-resizable-panels: ^4.11.2
-  shadcn: ^4.12.0
+  shadcn: ^4.24.1
   sharp: ^0.35.5
   shiki: ^4.2.0
   streamdown: ^2.6.0

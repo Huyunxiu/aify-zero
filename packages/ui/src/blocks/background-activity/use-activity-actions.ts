@@ -16,7 +16,7 @@ import { getErrorMessage } from "@workspace/shared/errors";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
-import { toastManager } from "../../components/toast";
+import { toast } from "../../components/toast";
 import type { SubagentApprovalRequest } from "../../lib/session-client";
 
 export type BackgroundActivityControlPorts = {
@@ -66,10 +66,8 @@ export function useBackgroundActivityControls({
         await action();
         return true;
       } catch (error) {
-        toastManager.add({
+        toast.error(t("requestFailed"), {
           description: getErrorMessage(error),
-          title: t("requestFailed"),
-          type: "error",
         });
         return false;
       } finally {

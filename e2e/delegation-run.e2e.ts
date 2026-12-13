@@ -110,7 +110,10 @@ test("a Delegated Bot runs under the parent Bot and keeps out of the sidebar", a
     expect(updated.status, "the delegation policy was not saved").toBe(200);
 
     // 3. The Bot wears an avatar: every surface that names it draws the image.
+    //    The first load redeems the Sign-in Link in the page; wait for the
+    //    signed-in app before a second full load, or that load meets the gate.
     await page.goto(scene.loginUrl);
+    await expect(page.getByText("New Session", { exact: true })).toBeVisible();
     await page.goto(
       new URL(`/bots/${String(targetId)}/settings/general`, scene.loginUrl).href
     );

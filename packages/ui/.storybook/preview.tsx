@@ -5,8 +5,7 @@ import { useLayoutEffect } from "react";
 import { LangProvider, useLang } from "../src/blocks/lang-provider";
 import { SubagentOpenerProvider } from "../src/blocks/subagent-open";
 import { ThemeProvider, useTheme } from "../src/blocks/theme-provider";
-import { AnchoredToastProvider, ToastProvider } from "../src/components/toast";
-import { TooltipProvider } from "../src/components/tooltip";
+import { Toaster } from "../src/components/toast";
 import type { Lang } from "../src/i18n";
 import type { Mode, PaletteChoice } from "../src/theme";
 import { paletteNames } from "../src/theme";
@@ -94,23 +93,19 @@ const withEnvironment: Decorator = (Story, context) => {
   return (
     <ThemeProvider defaultTheme="dark">
       <LangProvider>
-        <TooltipProvider>
-          <ToastProvider>
-            <AnchoredToastProvider>
-              <SubagentOpenerProvider value={NO_SUBAGENT_SELECTION}>
-                <ToolbarEnvironment
-                  language={language}
-                  mode={mode}
-                  palette={palette}
-                >
-                  <div className="min-h-screen bg-background text-foreground">
-                    <Story />
-                  </div>
-                </ToolbarEnvironment>
-              </SubagentOpenerProvider>
-            </AnchoredToastProvider>
-          </ToastProvider>
-        </TooltipProvider>
+        <Toaster>
+          <SubagentOpenerProvider value={NO_SUBAGENT_SELECTION}>
+            <ToolbarEnvironment
+              language={language}
+              mode={mode}
+              palette={palette}
+            >
+              <div className="min-h-screen bg-background text-foreground">
+                <Story />
+              </div>
+            </ToolbarEnvironment>
+          </SubagentOpenerProvider>
+        </Toaster>
       </LangProvider>
     </ThemeProvider>
   );

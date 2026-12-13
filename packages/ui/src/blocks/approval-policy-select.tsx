@@ -57,9 +57,11 @@ export function ApprovalPolicySelect({
       </DropdownMenuTrigger>
       <DropdownMenuContent className="min-w-64">
         <DropdownMenuRadioGroup
-          onValueChange={(value: ApprovalPolicy) =>
-            onApprovalPolicyChange(value)
-          }
+          onValueChange={(value) => {
+            if (APPROVAL_POLICIES.includes(value as ApprovalPolicy)) {
+              onApprovalPolicyChange(value as ApprovalPolicy);
+            }
+          }}
           value={approvalPolicy}
         >
           <DropdownMenuLabel>{t("approvalPolicy.label")}</DropdownMenuLabel>
@@ -71,7 +73,7 @@ export function ApprovalPolicySelect({
                 className="items-start py-1.5"
                 // `Menu.RadioItem` keeps the menu open by default, unlike
                 // `Menu.Item`; a picker closes on the pick.
-                closeOnClick
+                closeOnSelect
                 key={policy}
                 value={policy}
               >

@@ -208,10 +208,8 @@ const Dash = ({
   const width = useTransform(widthRatio, (ratio) => `${ratio * 100}%`);
 
   return (
-    <HoverCard>
+    <HoverCard closeDelay={100} delay={150}>
       <HoverCardTrigger
-        closeDelay={100}
-        delay={150}
         render={
           <button
             ref={ref}

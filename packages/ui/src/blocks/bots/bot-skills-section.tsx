@@ -7,7 +7,7 @@ import {
   SegmentedControl,
   SegmentedControlItem,
 } from "@workspace/ui/components/segmented-control";
-import { toastManager } from "@workspace/ui/components/toast";
+import { toast } from "@workspace/ui/components/toast";
 import { openLocalPath } from "@workspace/ui/lib/desktop";
 import { client } from "@workspace/ui/lib/orpc";
 import { FolderOpenIcon, RefreshCwIcon } from "lucide-react";
@@ -67,8 +67,7 @@ export function BotSkillsSection() {
   const openSkillsFolder = async () => {
     const outcome = await openLocalPath(skillsDir);
     if (outcome === "copied") {
-      toastManager.add({
-        title: t("bots.paths.copied"),
+      toast(t("bots.paths.copied"), {
         description: skillsDir,
       });
     }
@@ -135,7 +134,7 @@ export function BotSkillsSection() {
                           checked={selectedSet.has(skill.name)}
                           disabled={isSaving}
                           onCheckedChange={(checked) => {
-                            toggleGlobalSkill(skill.name, checked);
+                            toggleGlobalSkill(skill.name, checked === true);
                           }}
                         />
                       </SettingItemActions>

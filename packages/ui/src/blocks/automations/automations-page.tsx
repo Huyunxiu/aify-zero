@@ -21,7 +21,7 @@ import {
   EmptyTitle,
 } from "@workspace/ui/components/empty";
 import { Switch } from "@workspace/ui/components/switch";
-import { toastManager } from "@workspace/ui/components/toast";
+import { toast } from "@workspace/ui/components/toast";
 import {
   AlertTriangleIcon,
   CalendarClockIcon,
@@ -269,7 +269,7 @@ export function AutomationsPage() {
       await client.automation.update(input),
     onSuccess: async () => await invalidate(),
     onError: (error: unknown) => {
-      toastManager.add({
+      toast({
         description: getErrorMessage(error),
         type: "error",
       });
@@ -284,7 +284,7 @@ export function AutomationsPage() {
       await invalidate();
     },
     onError: (error: unknown) => {
-      toastManager.add({
+      toast({
         description: getErrorMessage(error),
         type: "error",
       });
@@ -297,13 +297,13 @@ export function AutomationsPage() {
     onSuccess: async (fired) => {
       await invalidate();
       const notice = RUN_NOW_NOTICES[fired.skipped ?? "started"];
-      toastManager.add({
+      toast({
         description: t(notice.description),
         type: notice.type,
       });
     },
     onError: (error: unknown) => {
-      toastManager.add({
+      toast({
         description: getErrorMessage(error),
         type: "error",
       });
