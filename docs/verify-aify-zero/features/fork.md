@@ -119,4 +119,6 @@ other needs a press before a report arrives.
   cuts the branch at the answer, and the notice comes after it. Fork the answer that follows
   the notice.
 - Both branches can be driven: `job-notice` for a background job, `subagent-stop` for a
-  subagent. Neither has an automated case yet.
+  subagent. The subagent refusal is asserted in
+  `packages/server/tests/session-fork-composition.test.ts`; the `job-notice` branch has no
+  automated case yet.

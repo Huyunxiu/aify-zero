@@ -1,0 +1,136 @@
+# Extension protocol
+
+A plugin draws its own content through the Agent protocol. The browser and the server rebuild
+that content from the same events, so a reply that streams and the same reply after a reload
+read the same. A part that the plugin marks silent is recorded and never drawn.
+
+## Sub-features
+
+- A visible extension part draws its fallback card when no view is registered for its
+  `(pluginId, kind)`: the card shows `fallback.title`, `fallback.text`, and the plugin id. It
+  draws no raw JSON and raises no error.
+- A silent extension part draws nothing. A reply that holds only a silent part draws no
+  `Step Chain` header at all: the chain counts parts that a reader can see.
+- A silent part still reaches the record: the turn holds one `extension` step with
+  `pluginId: "builtin.title"`, `kind: "session-title"`, and one part with
+  `visibility: "silent"`, `state: "done"`, and `data.title`.
+- The built-in title extension is the first real producer. Its `extension.part.end` frame
+  refreshes the session title in the header and the sidebar without a page reload.
+- A granted approval echoes its scope on the record: `Approved · This session` in `en-US`,
+  `已批准 · 当前会话` in `zh-CN`. The scope is stored as
+  `part.approval.outcome.allowRuleScope`, so it also reads back after a reload.
+- A runtime tool (an MCP tool) that fails at the protocol level draws a failed row: the row
+  carries `data-status="failed"` and the record keeps `dynamic-tool` with
+  `state: "output-available"` and `output.code: "error"`. The output text names the server and
+  the tool.
+- A title request that fails while the turn runs retracts its part and leaves no half step:
+  no `extension` step reaches the log, the record holds no extension step, and the title
+  stays `Untitled`.
+- Extension frames travel on the session stream (`extension.part.upsert`,
+  `extension.part.end`, `extension.part.retract`) and never enter the Session Event Log. The
+  log keeps the settled step instead, through `step.settle`.
+- Transient `{ "type": "extension" }` signals go to online subscribers only and are never
+  persisted. This build has no producer for them; see Gotchas.
+
+## How to get to it (user POV)
+
+The workbench reaches the cards without a network: `vp run storybook`, then
+`Blocks/AssistantMessage → EveryStep`. The story draws one row per step view, so it holds the
+fallback card, the failed rows, and the dynamic tool row together.
+
+The running app reaches the same components through a reply. The silent title part has no row
+of its own, so its proof is the record plus the title in the header. A granted approval lives
+inside the tool's own body: open the `Step Chain`, then the tool row (`guard · destroy`).
+
+An approval needs a tool that asks. No built-in tool asks under the `Edit` policy, so the
+helper installs one MCP server whose tool carries no annotation and does not auto-approve.
+
+## Driving it with the guide helper
+
+Each case needs its own fake-provider script, and a recorded scene serves one script for its
+whole life. The helper therefore starts one stack per case. It needs no `scene.ts` state.
+
+```bash
+vp exec tsx docs/verify-aify-zero/scripts/extension-protocol.ts
+```
+
+One case at a time, for a shorter pass:
+
+```bash
+vp exec tsx docs/verify-aify-zero/scripts/extension-protocol.ts --case plain
+```
+
+The cases are `plain`, `approval`, `failed-tool`, `title-failure`, and `wire`.
+
+- `plain` (`scenes/extension-plain-title.json`): one text-only reply. The page must draw no
+  `Step Chain` header and no step row; the title must change from `Untitled` to `Plain reply
+title` while the page marker lives; the record must hold the silent step and part; the log
+  must hold one settled extension step and no `session.title.*` event and no
+  `extension.part.*` frame.
+- `approval` (`scenes/extension-approval-scope.json`, plus `e2e/fixtures/approval-mcp.mjs`):
+  press `Always allow 'guard · destroy' in this session`. The tool body must read
+  `Approved · This session`; after the language changes to `zh-CN` and the page reloads, the
+  same body must read `已批准 · 当前会话`; the record must hold
+  `outcome.allowRuleScope: "session"`.
+- `failed-tool` (`scenes/extension-failed-dynamic-tool.json`, plus
+  `fixtures/failing-mcp.mjs`): the server answers `tools/call` with a JSON-RPC error. The row
+  must carry `data-status="failed"`, and the record must hold the error code.
+- `title-failure` (`scenes/extension-title-failure.json`): the title request answers `400`
+  while the reply streams for three seconds. The turn must complete, the page must draw no
+  chain and no row, the title must stay `Untitled`, and the log must hold no settled extension
+  step.
+- `wire` (`scenes/extension-plain-title.json`): a real oRPC subscriber opens
+  `streamSessionEvents` for a session with no row, then the session starts. The subscriber
+  must receive `step.start` (`stepType: "extension"`, `pluginId: "builtin.title"`),
+  `extension.part.upsert`, `extension.part.end`, and `run.end`; the log must hold the settled
+  step and no extension frame.
+
+The workbench check, with the workbench running on port 6007:
+
+```bash
+vp exec tsx scripts/shot-story.ts \
+  --story blocks-assistantmessage--every-step \
+  --out /tmp/every-step.png
+```
+
+The card must show `PR Review` and `1 finding in auth.ts`. A row that shows raw JSON, or a
+crash, is the failure this pass exists to catch.
+
+## Evidence
+
+The helper writes one directory per case under
+`.e2e/verify/evidence/<stamp>/extension-protocol/`:
+
+- one screenshot per named state (`01-plain-reply.png`, `01-approved-session-scope.png`,
+  `02-approved-scope-zh.png`, `01-failed-dynamic-tool.png`, `01-title-failure.png`);
+- `events.jsonl` for the cases that prove a persisted fact;
+- `frames.json` for the `wire` case;
+- `turn-content.json` for the approval and the failed-tool cases;
+- `summary.json` with every check and its status.
+
+Every proof must be able to fail:
+
+- a drawn silent part, a `Step Chain` header on a plain reply, or a chain count above zero;
+- a title that stays `Untitled` while the marker lives (the stream frame was lost), or a title
+  that appears only after a reload;
+- an approval row without the scope, or a scope that survives only in `en-US`;
+- a failed MCP call drawn with a success row, or a record without `output.code: "error"`;
+- a settled extension step after a failed title, or a streaming part in the record;
+- an extension frame in `events.jsonl`, or a missing `extension.part.end` on the stream.
+
+## Gotchas
+
+- A silent part draws nothing on purpose. A missing card is not a bug: the record is the
+  proof.
+- The approval scope shows inside the tool body only. Open the chain first; a row that is
+  still collapsed shows nothing.
+- The helper starts its own stacks, so it takes about a minute per case and needs free ports.
+  It keeps its run directories; stop nothing by process name.
+- A title failure that lands after `run.end` leaves a `streaming` silent step in the record:
+  the run gate drops the background cleanup writes. The UI is unaffected because the part is
+  silent. The `title-failure` case fails the title while the reply still streams, which is the
+  cleanup path this pass proves.
+- No shipped extension calls `api.stream.signal`, so the transient frame cannot be produced by
+  the running app without a host change. The check reports `BLOCKED` and does not fail.
+- The fallback card proves the unregistered path only. A view that a plugin registers at
+  runtime has no story and no live producer in this build.

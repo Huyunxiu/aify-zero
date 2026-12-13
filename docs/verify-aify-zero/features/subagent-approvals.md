@@ -8,7 +8,12 @@ lets the child run continue.
 
 - The `Subagent Approval Bar` sits above the `Background Dock` while a decision is open. A row
   names the `Subagent` (or its delegate Bot) and the real `Tool` as `server · tool`, and draws
-  `Approve` and `Deny`.
+  `Approve once`, up to two `Always allow …` actions, and `Deny`. The scene's decision carries a
+  rule suggestion, so both `Always allow` actions appear.
+- An `Always allow` answer writes an Allow Rule on the parent (This session, or This Project /
+  This Bot) and the answered child part then reads `Approved · This session` (or
+  `This Project` / `This Bot`). The label comes from `part.approval.outcome.allowRuleScope`, so
+  it also reads back after a reload.
 - The `Tool` input stays behind the `Input` control. A closed control draws no payload; an open
   one draws the arguments that the `Tool` will receive. An input longer than 2,000 characters
   arrives cut, with a line that says so: one large argument must not travel whole in every
@@ -36,11 +41,13 @@ Create the project that points at the `projectDir` of `.e2e/verify/current.json`
 session in it, then send `Delegate a guarded task`.
 
 Right: the parent answers `Started AGENT-1. It will ask before it acts.`, and the bar appears
-above the dock with `AGENT-1`, `guard · destroy`, `Approve`, and `Deny`. `Input` is closed, so
-the page holds no `record-1`. Press it, and the payload `{ "id": "record-1" }` appears. No
-`Subagent finished` note exists yet: the child waits, it does not report.
+above the dock with `AGENT-1`, `guard · destroy`, `Approve once`, `Always allow
+'guard · destroy' in this session`, `Always allow 'guard · destroy' in this Bot`, and `Deny`.
+`Input` is closed, so the page holds no `record-1`. Press it, and the payload
+`{ "id": "record-1" }` appears. No `Subagent finished` note exists yet: the child waits, it
+does not report.
 
-Press `Approve`. The child runs the `Tool`, a `Subagent finished` note arrives with
+Press `Approve once`. The child runs the `Tool`, a `Subagent finished` note arrives with
 `The record is destroyed.`, the bar leaves, and the parent answers
 `AGENT-1 says the record is destroyed.` A reload keeps all three: the bar stays away, the dock
 chip stops marking a wait, and the note stays.
@@ -73,8 +80,9 @@ Selectors:
   the `Tool` (`guard · destroy`).
 - The input: `getByRole("button", { name: "Input" })` inside the bar. The payload is not in the
   bar until the control opens.
-- The actions: `getByRole("button", { name: "Approve" })` and `{ name: "Deny" }` inside the
-  bar.
+- The actions: `getByRole("button", { name: "Approve once" })`, a name-aware
+  `Always allow … in this session` action, and `{ name: "Deny" }` inside the bar. A loose
+  `{ name: "Approve" }` still matches by substring, and that is why it is not used here.
 - The wait chip: `getByRole("button", { name: /waiting for approval/u })`.
 - The notice: `getByRole("note", { name: "Subagent finished" })`.
 - The second surface: the dock row opens the `Subagent View`, or `?subagent=<child id>` on the
@@ -82,7 +90,8 @@ Selectors:
 
 Right for a full pass: the bar before the answer, the payload only after `Input`, no note while
 the child waits, the note and the parent answer after the answer, and a reload that keeps both.
-Then read the child transcript through `session/listSessionTurns`: `"state":"output-available"`
+Then read the child transcript through `session/listSessionTurns`: the part is `dynamic-tool`
+with `toolName: "guard__destroy"` and `pluginId: "mcp:guard"`; `"state":"output-available"`
 with `"output":"destroyed record-1"` proves that the `Tool` ran.
 
 The same path as a headless cases:
@@ -91,9 +100,9 @@ The same path as a headless cases:
 vp exec playwright test --config e2e/playwright.config.ts e2e/subagent-approval.e2e.ts
 ```
 
-It runs the flow twice, answers from each surface, and covers a Tool input longer than the
-cut: the bar draws the front of that input and says that it cut it, and the tail never reaches
-the page.
+It runs the flow twice and answers from each surface. A Tool input longer than the cut is its
+own case on the scenario `subagent-approval-long-input`: the bar draws the front of that input
+and says that it cut it, and the tail never reaches the page.
 
 `drive.ts` maps no entry for this surface, so the headless case is the automated pass; use the
 path above for a manual one.

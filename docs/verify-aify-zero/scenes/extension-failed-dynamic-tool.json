@@ -1,0 +1,16 @@
+{
+  "name": "accept-failed-dynamic-tool",
+  "models": ["fake-fast"],
+  "rules": [
+    { "when": { "stream": false }, "answer": "Failed tool title" },
+    {
+      "when": { "stream": true },
+      "toolCall": {
+        "id": "call_destroy_fail",
+        "name": "guard__destroy",
+        "args": { "id": "record-1" }
+      }
+    },
+    { "when": { "stream": true }, "answer": "The tool failed." }
+  ]
+}

@@ -15,7 +15,8 @@ the provider list, the model list under a provider, and the two ways a person re
   an input kind the model does not accept.
 - A key can come from the environment. The editor then says
   `Key from environment: <NAME>` under `API key`, and no key is stored.
-- Bot settings: a Bot's row menu offers `Configure` with avatar, Delegation, MCP servers, and Skills.
+- Bot settings: a Bot's row menu offers `Configure`. The sections are `General`, `Model &
+Prompt`, `Skills`, `Memory`, `Delegation`, `MCP servers`, and `Tools & Runtime`.
 
 ## How to get to it (user POV)
 
@@ -46,10 +47,12 @@ Manual path:
    `getByPlaceholder("https://api.example.com/v1")` the API URL, and
    `getByPlaceholder("e.g. sk-...")` the key.
 4. Press `Add`. The new row appears with the name you typed.
-5. Open the row, press `Add models`, then `Fetch`; if the URL answers, the fetched list
-   appears. A URL that does not answer is the expected failure path, not a pass.
+5. Open the row. A provider with no models opens with the add panel already expanded (the
+   toggle reads `Collapse`); press `Fetch`; if the URL answers, the fetched list appears. A
+   URL that does not answer is the expected failure path, not a pass.
 6. Press `Delete provider` in the editor footer, then `Delete`. The footer asks
-   `Delete it with <n> models?` first.
+   `Delete this provider?` while it holds no models, and `Delete it with <n> models?` once it
+   does.
 
 Right for a pass: every mutation survives a reload, and the seeded `fake-fast` provider and
 model still exist, so the next session can send.
@@ -59,6 +62,7 @@ The same path as headless cases:
 ```bash
 vp exec playwright test --config e2e/playwright.config.ts e2e/settings-keepalive.e2e.ts
 vp exec playwright test --config e2e/playwright.config.ts e2e/bots-settings.e2e.ts
+vp exec playwright test --config e2e/playwright.config.ts e2e/provider-settings.e2e.ts
 ```
 
 ## Gotchas

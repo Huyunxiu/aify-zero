@@ -13,8 +13,10 @@ completion notice, and the read-only view of the child record.
   It has no buttons. A notice longer than one row is a button that opens the full text in
   a dialog.
 - The idle parent wakes and answers from the notice, not from a second tool call.
-- The read-only child record opens at `/sessions/<id>?subagent=<child id>`. It is a tab panel
-  beside the parent transcript, and it only reads. The tab takes the delegation's description
+- The child record opens at `/sessions/<id>?subagent=<child id>`. It is a tab panel beside the
+  parent transcript. It has no composer of its own, but it does answer a held approval that
+  belongs to the child, with the same actions as the bar. The tab takes the delegation's
+  description
   (`Find the router`); `Subagent` is the fallback when no call names the child.
 
 ## How to get to it (user POV)

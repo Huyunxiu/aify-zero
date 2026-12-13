@@ -90,10 +90,10 @@ vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario job-notice
 - The card appears with `Approve once`, `Always allow this exact command in this session`,
   `Always allow this exact command in this Project` (or `… in this Bot`), and `Deny`. It shows
   the command and `Runs in: <directory>`.
-- Press the session action. The card leaves the page, and `Allow Rules (1)` appears beside the
-  policy button.
+- Press the session action. The card leaves the page, and the Allow Rules control appears
+  beside the policy button: a bare count, whose accessible name reads `Allow Rules (1)`.
 - Open it. The popover lists one rule: the exact command and the directory. It is not
-  `All shell`.
+  `All bash` or `All powershell`, never one combined label.
 - Read the session back through the API: the session row holds
   `"allowRules":[{"kind":"command","tool":"bash","command":"sleep 5; echo done","cwd":"<projectDir>"}]`.
 
@@ -133,7 +133,7 @@ A pass needs both halves, and both must be able to fail:
   API returns for the session.
 
 A posture screenshot whose menu holds three items is a stale build. A rule that reads
-`All shell` on a shell call is the wrong rule. A `wait_review` that shows no notice is a lost
+`All bash` on a `bash` call where the card offered those four actions is the wrong rule. A `wait_review` that shows no notice is a lost
 reason.
 
 ## Gotchas

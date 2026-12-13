@@ -9,8 +9,9 @@ Session View in the panel.
 
 - `/btw <question>` in a host starts a Side Session and sends the question as its first
   turn. The host run continues; the side run starts beside it.
-- The Side Session View opens in the panel. Its header lists the host's Side Sessions,
-  and `+ New side session` starts another one.
+- The Side Session View opens in the panel. Its header lists the host's Side Sessions in the
+  switcher; `New side session` is a menu item there, and the chooser page carries it as a
+  button.
 - A side conversation takes follow-up turns in place. It has no Model, project, or
   approval-policy picker: it follows the host.
 - `/compact` stays available in a side Composer; `/btw` does not, because a Side Session
@@ -63,8 +64,10 @@ vp exec playwright test --config e2e/playwright.config.ts e2e/side-session.e2e.t
 
 ## Gotchas
 
-- The host must still be running when `/btw` is submitted. With the default scenarios the
-  first answer is too fast; use this scene, whose host rule waits six seconds.
+- The host may be running or hold background work when `/btw` is submitted: neither blocks
+  the start. A draft has no session yet, so `/btw` there answers "send a message first". With
+  the default scenarios the host settles before the side starts; use this scene, whose host
+  rule waits six seconds, to prove a side started mid-run inherits nothing.
 - The `/` menu consumes Enter while it is open. Pick `btw` from the menu, or dismiss the
   menu before pressing Enter on raw `/btw …` text.
 - A Side Session has no model picker. If the side Composer shows one, the wrong surface

@@ -14,16 +14,19 @@ covers the page, the form, the firing, and the delete path.
 - The page is one card in the main pane, the same Island card that a session and the
   Settings screens use. The header stays, and the list scrolls inside the card.
 - The overview lists every Automation with its name, Bot, Project, Output Mode, rule,
-  next run, and the Run now / Edit / Delete actions. A paused row says `Paused`.
+  next run, and the `Run now` / `Edit automation` / `Delete automation` actions. Bot and
+  Project hide in a narrow window (`sm` and `md` breakpoints). A paused row says `Paused`.
 - The form takes an optional Name, Prompt, Bot, Project, Model and effort, Approval
-  Policy, Output Mode (`merged` / `isolated`), and a rule (`daily` / `weekly` /
-  `interval`). Model, effort, and policy say `Use the Bot default` when left alone.
+  Policy, Output Mode (`Merged output` / `Isolated output`), and a rule (`daily` /
+  `weekly` / `interval`). Model, effort, and policy say `Use the Bot default` when left
+  alone.
 - The Time Zone line names the zone the rule freezes, or says the rule follows this
   machine's clock when the setting is empty. A calendar rule keeps the zone it was
   written in.
 - `Run now` fires immediately and leaves the scheduled time alone.
-- The first run creates the sidebar folder (`<name> [<count>]`); an Automation with no
-  run has no folder. A run's row reads `YYYY-MM-DD HH:mm · <summary>`.
+- The first run creates the sidebar folder: the name, and one count at the right edge. A
+  run that waits for review replaces the count with its review badge. An Automation with
+  no run has no folder. A run's row reads `YYYY-MM-DD HH:mm · <summary>`.
 - The folder menu holds exactly one item, `Open automation`, which opens that row on
   `/automations` and marks it.
 - Pausing keeps the configured time; re-enabling computes the next strictly future
@@ -34,8 +37,8 @@ covers the page, the form, the firing, and the delete path.
 ## How to get to it (user POV)
 
 Open the app and press `Automations` under `New Session`. Press `New automation`, fill the
-Prompt, pick a Model, choose a rule, and press `Create automation`. The row appears in the
-overview and the sidebar has no folder yet.
+Prompt, pick a Model, choose a rule, and press `Create`. The row appears in the overview and
+the sidebar has no folder yet.
 
 Press `Run now`. The toast says the Automation is running, a folder grows in the sidebar,
 and the run appears inside it after a few seconds. Press the run row to read the notice

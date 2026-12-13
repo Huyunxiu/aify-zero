@@ -1,0 +1,8 @@
+{
+  "name": "accept-plain-title",
+  "models": ["fake-fast"],
+  "rules": [
+    { "when": { "stream": false }, "answer": "Plain reply title" },
+    { "when": { "stream": true }, "answer": "A plain reply with no tools." }
+  ]
+}
