@@ -3,34 +3,27 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 
 import {
-  draculaTheme,
-  paletteClass,
-  SHIPPING_PALETTE,
-  supportedModesOf,
-  TERMINAL_COLOR_INDICES,
+  DEFAULT_THEME_ID,
+  REQUIRED_THEME_TOKENS,
+  SHADCN_TOKEN_BRIDGE,
+  SHADOW_TOKENS,
   THEMES,
+  themeModes,
+  UI_PARTS,
 } from "../src/theme";
-import { RAMP_STEPS } from "../src/theme/ramp";
-import { COLOR_TOKEN_NAMES, SHADOW_NAMES } from "../src/theme/recipe";
-import { renderThemeFile, renderThemeSheet } from "../src/theme/sheet";
 
-/**
- * The stylesheet generated from the palette is the only authority for colour values.
- * Installing a shadcn component adds markup that reads these token names, so a name
- * that disappears breaks the component silently — in whichever view nobody opened
- * after the change.
- */
+const readUiFile = (relativePath: string): string =>
+  readFileSync(new URL(`../src/${relativePath}`, import.meta.url), "utf-8");
 
-const read = (file: string): string =>
-  readFileSync(new URL(`../src/styles/${file}`, import.meta.url), "utf-8");
+const globals = readUiFile("styles/globals.css");
+const surfaces = readUiFile("theme/surfaces.css");
 
-const generated = read("theme.generated.css");
-const globals = read("globals.css");
-
-/** The declarations of one selector, as `name -> value`. */
-const declarationsOf = (css: string, selector: string): Map<string, string> => {
-  const start = css.indexOf(`${selector} {`);
-  expect(start, `${selector} must exist`).toBeGreaterThanOrEqual(0);
+/** Extract `--name: value` declarations from the block matching `selector`. */
+function declarationsOf(css: string, selector: string): Map<string, string> {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+  const match = new RegExp(`${escaped}\\s*\\{`, "u").exec(css);
+  expect(match, `${selector} must exist`).not.toBeNull();
+  const start = match?.index ?? 0;
   let depth = 0;
   let end = start;
   for (let index = start; index < css.length; index += 1) {
@@ -58,179 +51,171 @@ const declarationsOf = (css: string, selector: string): Map<string, string> => {
     );
   }
   return declarations;
-};
+}
 
-describe("the generated stylesheet", () => {
-  const light = declarationsOf(generated, ":root");
-  const dark = declarationsOf(generated, ".dark");
+/** Convert an sRGB channel in `[0, 1]` to linear luminance space. */
+function srgbToLinear(channel: number): number {
+  const clamped = Math.min(1, Math.max(0, channel));
+  return clamped <= 0.040_45
+    ? clamped / 12.92
+    : ((clamped + 0.055) / 1.055) ** 2.4;
+}
 
-  test("declares every colour token in both modes", () => {
-    for (const token of COLOR_TOKEN_NAMES) {
-      expect(light.has(token), `:root is missing --${token}`).toBeTruthy();
-      expect(dark.has(token), `.dark is missing --${token}`).toBeTruthy();
+function relativeLuminance(r: number, g: number, b: number): number {
+  return (
+    0.2126 * srgbToLinear(r) +
+    0.7152 * srgbToLinear(g) +
+    0.0722 * srgbToLinear(b)
+  );
+}
+
+/** Parse `#rrggbb` or `oklch(L C H)` into relative luminance. */
+function luminanceOf(cssColor: string): number {
+  const hex = /^#([0-9a-f]{6})$/iu.exec(cssColor.trim());
+  if (hex?.[1]) {
+    const value = Number.parseInt(hex[1], 16);
+    const r = ((value >> 16) & 255) / 255;
+    const g = ((value >> 8) & 255) / 255;
+    const b = (value & 255) / 255;
+    return relativeLuminance(r, g, b);
+  }
+
+  const oklch = /^oklch\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*\)$/iu.exec(
+    cssColor.trim()
+  );
+  if (oklch?.[1] && oklch[2] && oklch[3]) {
+    const L = Number(oklch[1]);
+    const C = Number(oklch[2]);
+    const H = (Number(oklch[3]) * Math.PI) / 180;
+    const a = C * Math.cos(H);
+    const b = C * Math.sin(H);
+
+    const l_ = L + 0.396_337_777_4 * a + 0.215_803_757_3 * b;
+    const m_ = L - 0.105_561_345_8 * a - 0.063_854_172_8 * b;
+    const s_ = L - 0.089_484_177_5 * a - 1.291_485_548 * b;
+
+    const l = l_ ** 3;
+    const m = m_ ** 3;
+    const s = s_ ** 3;
+
+    const r = 4.076_741_662_1 * l - 3.307_711_591_3 * m + 0.230_969_929_2 * s;
+    const g = -1.268_438_004_6 * l + 2.609_757_401_1 * m - 0.341_319_396_5 * s;
+    const blue = -0.004_196_086_3 * l - 0.703_418_614_7 * m + 1.707_614_701 * s;
+
+    return (
+      0.2126 * Math.min(1, Math.max(0, r)) +
+      0.7152 * Math.min(1, Math.max(0, g)) +
+      0.0722 * Math.min(1, Math.max(0, blue))
+    );
+  }
+
+  throw new Error(`Unsupported solid color format in test: ${cssColor}`);
+}
+
+function contrastRatio(a: string, b: string): number {
+  const lumA = luminanceOf(a);
+  const lumB = luminanceOf(b);
+  const bright = Math.max(lumA, lumB);
+  const dark = Math.min(lumA, lumB);
+  return (bright + 0.05) / (dark + 0.05);
+}
+
+const THEME_MODE_CASES = Object.entries(THEMES).flatMap(([id, meta]) => {
+  const modes = themeModes(id as keyof typeof THEMES);
+  return modes.map((mode) => {
+    let selector: string;
+    if (id === DEFAULT_THEME_ID) {
+      selector =
+        mode === "light"
+          ? `:root,\n[data-theme="${DEFAULT_THEME_ID}"]`
+          : `:root.dark,\n[data-theme="${DEFAULT_THEME_ID}"].dark`;
+    } else if (modes.length > 1 && mode === "dark") {
+      selector = `:root[data-theme="${id}"].dark,\n[data-theme="${id}"].dark`;
+    } else {
+      selector = `:root[data-theme="${id}"],\n[data-theme="${id}"]`;
     }
-  });
-
-  test("declares every ramp step in both modes", () => {
-    for (const step of RAMP_STEPS) {
-      expect(
-        light.has(`neutral-${step}`),
-        `:root is missing --neutral-${step}`
-      ).toBeTruthy();
-      expect(
-        dark.has(`neutral-${step}`),
-        `.dark is missing --neutral-${step}`
-      ).toBeTruthy();
-    }
-  });
-
-  test("declares an elevation for every shadow name in both modes", () => {
-    for (const name of SHADOW_NAMES) {
-      expect(
-        light.has(`elevation-${name}`),
-        `:root is missing --elevation-${name}`
-      ).toBeTruthy();
-      expect(
-        dark.has(`elevation-${name}`),
-        `.dark is missing --elevation-${name}`
-      ).toBeTruthy();
-    }
-  });
-
-  test("declares all 16 terminal colors in both modes", () => {
-    for (const index of TERMINAL_COLOR_INDICES) {
-      expect(
-        light.has(`terminal-${index}`),
-        `:root is missing --terminal-${index}`
-      ).toBeTruthy();
-      expect(
-        dark.has(`terminal-${index}`),
-        `.dark is missing --terminal-${index}`
-      ).toBeTruthy();
-    }
-  });
-
-  test("holds resolved colours, not a recipe to run at runtime", () => {
-    expect(generated).not.toContain("color-mix(");
-  });
-
-  test("differs between modes, so dark is not light with another name", () => {
-    expect(light.get("background")).not.toBe(dark.get("background"));
-    expect(light.get("elevation-lg")).not.toBe(dark.get("elevation-lg"));
+    return { cssFile: meta.cssFile, id, mode, selector };
   });
 });
 
-const normalize = (css: string): string => css.replaceAll(/\s+/g, "");
+describe("theme token contract", () => {
+  describe.each(THEME_MODE_CASES)(
+    "$id ($mode)",
+    ({ cssFile, mode, selector }) => {
+      const css = readUiFile(`theme/themes/${cssFile}`);
+      const declarations = declarationsOf(css, selector);
 
-describe("the theme mapping", () => {
-  /**
-   * A token the recipe emits but `globals.css` does not map is a utility that does not
-   * exist: Tailwind compiles `bg-<token>` to `var(--<token>)` only when `@theme inline`
-   * declares `--color-<token>`. Nothing warns -- the class renders as nothing at all,
-   * which is how `bg-selected` survived for months.
-   */
-  test("maps every colour token the recipe declares", () => {
-    for (const token of COLOR_TOKEN_NAMES) {
-      expect(globals, `globals.css has no --color-${token}`).toContain(
-        `--color-${token}: var(--${token});`
-      );
-    }
-  });
+      test("declares every required --aify-* Theme Token", () => {
+        for (const token of REQUIRED_THEME_TOKENS) {
+          expect(
+            declarations.has(token),
+            `${cssFile} (${mode}) is missing --${token}`
+          ).toBeTruthy();
+        }
+      });
 
-  test("maps every ramp step the stylesheet declares", () => {
-    for (const step of RAMP_STEPS) {
-      expect(globals, `globals.css has no --color-neutral-${step}`).toContain(
-        `--color-neutral-${step}: var(--neutral-${step});`
-      );
+      test("meets basic reading contrast floors", () => {
+        const page = declarations.get("aify-bg-page") ?? "";
+        const textPrimary = declarations.get("aify-text-primary") ?? "";
+        const textMuted = declarations.get("aify-text-muted") ?? "";
+        const brand = declarations.get("aify-brand") ?? "";
+        const textOnBrand = declarations.get("aify-text-on-brand") ?? "";
+
+        expect(contrastRatio(textPrimary, page)).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(textMuted, page)).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(textOnBrand, brand)).toBeGreaterThanOrEqual(3);
+      });
     }
-  });
+  );
 });
 
-describe("the file the build writes", () => {
-  test("is what the renderer produces, so the committed file cannot drift", () => {
-    expect(normalize(generated)).toBe(
-      normalize(renderThemeFile(THEMES, SHIPPING_PALETTE))
-    );
+describe("globals.css Tailwind and shadcn bridge", () => {
+  test("keeps @layer ui-sdk; as the first statement", () => {
+    expect(globals.trimStart().startsWith("@layer ui-sdk;")).toBeTruthy();
   });
 
-  test("gives every theme the registry names a block per supported mode", () => {
-    for (const [name, spec] of Object.entries(THEMES)) {
-      const className = paletteClass(name as keyof typeof THEMES);
-      for (const mode of supportedModesOf(spec)) {
-        const scope =
-          className === null
-            ? mode === "light"
-              ? ":root"
-              : ".dark"
-            : mode === "light"
-              ? `.${className}`
-              : `.${className}.dark`;
-        expect(generated, `${name} ${mode} has no ${scope} block`).toContain(
-          `${scope} {`
-        );
-      }
+  test("imports every shipped theme CSS file and surfaces.css", () => {
+    for (const meta of Object.values(THEMES)) {
+      expect(globals).toContain(`@import "../theme/themes/${meta.cssFile}";`);
     }
+    expect(globals).toContain('@import "../theme/surfaces.css";');
+    expect(globals).not.toContain("theme.generated.css");
+    expect(globals).not.toContain("--color-neutral-");
   });
 
-  test("omits light block for dark-only palettes", () => {
-    expect(generated).not.toContain(".palette-dracula {");
-    expect(generated).toContain(".palette-dracula.dark {");
-    expect(supportedModesOf(draculaTheme)).toStrictEqual(["dark"]);
-  });
-
-  test("keeps the shipping theme first, so a scoped theme can win the tie", () => {
-    // `.palette-x` and `:root` have the same specificity; only source order decides which
-    // one paints, so any scoped block has to come after the shipping block.
-    const shipping = THEMES[SHIPPING_PALETTE];
-    const rendered = renderThemeFile<string>(
-      { [SHIPPING_PALETTE]: shipping, scoped: shipping },
-      SHIPPING_PALETTE
-    );
-    expect(rendered.indexOf(".palette-scoped {")).toBeGreaterThan(
-      rendered.indexOf(":root {")
-    );
-  });
-
-  test("scopes a themed palette with a dark rule on the same element", () => {
-    const sheet = renderThemeSheet(THEMES[SHIPPING_PALETTE], {
-      selector: ".palette-scoped",
-    });
-    expect(sheet).toContain(".palette-scoped {");
-    // Both rules land on the same element, so the dark one wins on specificity alone.
-    expect(sheet).toContain(".palette-scoped.dark {");
-  });
-});
-
-describe("the stylesheet", () => {
-  test("does not declare a colour the generated file owns", () => {
-    const root = declarationsOf(globals, ":root");
-    for (const token of COLOR_TOKEN_NAMES) {
+  test("bridges every --aify-* token to shadcn variables and Tailwind utilities", () => {
+    const bridge = declarationsOf(globals, ":root,\n[data-theme]");
+    const inlineTheme = declarationsOf(globals, "@theme inline");
+    for (const [shadcnVar, aifyVar] of SHADCN_TOKEN_BRIDGE) {
       expect(
-        root.has(token),
-        `globals.css still declares --${token}`
-      ).toBeFalsy();
+        bridge.get(shadcnVar),
+        `globals.css missing bridge for --${shadcnVar}`
+      ).toBe(`var(--${aifyVar})`);
     }
-    for (const step of RAMP_STEPS) {
+    expect(bridge.get("spacing")).toBe("calc(0.25rem * var(--aify-density))");
+    expect(globals).not.toMatch(/^@theme\s*\{/mu);
+    for (const shadow of SHADOW_TOKENS) {
       expect(
-        root.has(`neutral-${step}`),
-        `globals.css still declares --neutral-${step}`
-      ).toBeFalsy();
+        inlineTheme.get(shadow),
+        `globals.css @theme inline missing --${shadow}`
+      ).toBe(`var(--aify-${shadow})`);
     }
   });
 
-  test("keeps every shadow name shadcn components ask for", () => {
-    for (const name of SHADOW_NAMES) {
-      expect(globals, `globals.css lost --shadow-${name}`).toContain(
-        `--shadow-${name}: var(--elevation-${name});`
+  test("exposes layered surface rules for optical UI Parts excluding system", () => {
+    expect(surfaces).toContain("@layer components");
+    expect(surfaces).not.toContain("box-shadow");
+    for (const part of [
+      "popover",
+      "dialog",
+      "menu",
+      "setting-group",
+      "code-block",
+    ] as const) {
+      expect(UI_PARTS).toContain(part);
+      expect(surfaces).toContain(
+        `[data-theme]:not([data-theme="${DEFAULT_THEME_ID}"]) [data-part="${part}"]`
       );
     }
-  });
-
-  test("imports the generated file", () => {
-    expect(globals).toContain('@import "./theme.generated.css";');
-  });
-
-  test("keeps the radius outside the generated block", () => {
-    expect(declarationsOf(globals, ":root").has("radius")).toBeTruthy();
   });
 });

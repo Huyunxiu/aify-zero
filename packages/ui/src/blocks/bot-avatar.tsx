@@ -116,7 +116,7 @@ export function BotAvatar({
       <AvatarFallback className="overflow-hidden rounded-full bg-transparent p-0">
         <GeneratedBotAvatar
           botId={botId}
-          mode={theme?.resolvedTheme ?? "light"}
+          mode={theme?.resolvedMode ?? "light"}
         />
       </AvatarFallback>
     </Avatar>

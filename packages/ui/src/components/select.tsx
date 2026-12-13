@@ -92,6 +92,7 @@ function SelectContent({
 }: React.ComponentProps<typeof SelectPrimitive.SelectContent>) {
   return (
     <SelectPrimitive.SelectContent
+      data-part="menu"
       side={side}
       sideOffset={sideOffset}
       align={align}

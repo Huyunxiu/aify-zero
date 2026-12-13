@@ -217,36 +217,34 @@ text editor has the focus. Its modifiers are logical, so one saved binding gives
 macOS and Control on Windows and Linux.
 _Avoid_: Hotkey, keybinding, accelerator
 
-**Ramp**:
-An ordered set of color steps that runs from one end to the other. A step is named by
-its number, and the same number means the same place on every ramp. A ramp is a color,
-not a use.
-_Avoid_: Scale, palette, swatches
-
-**Palette**:
-The ramps a theme draws from. It holds the neutral ramp and one ramp for each color the
-interface can name.
-_Avoid_: Theme, colors, color scheme
-
-**Recipe**:
-The rules that turn a palette into the tokens and the depth that an interface uses: which
-step becomes a border, which one a surface takes, how a shadow behaves in a mode. Two
-palettes share a recipe and still look related.
-_Avoid_: Theme, mapping, tokens
-
 **Theme**:
-A palette and a recipe, seen in one mode. It is the answer to "what does this interface
-draw with", not a preference the reader picked.
-_Avoid_: Skin, look, color scheme
+A declarative CSS stylesheet under `packages/ui/src/theme/themes/` that defines all `--aify-*`
+Theme Tokens and optional `UI Part` rules for one or both `Modes`. It answers "how does this
+interface look and feel", including color, surface optics, corner radius, border weight,
+typography, and density.
+_Avoid_: Skin, palette, recipe, color scheme
+
+**Theme Token**:
+A public CSS custom property with the `--aify-` prefix defined by a `Theme` (for example
+`--aify-bg-page`, `--aify-brand`, `--aify-surface-blur`, `--aify-radius`). `globals.css`
+bridges every `Theme Token` to Tailwind CSS and `ui-sdk` component roles.
+_Avoid_: Ramp step, raw variable, palette color
+
+**UI Part**:
+A stable `data-part` attribute placed on a core interface region or overlay (such as
+`sidebar`, `popover`, `dialog`, `menu`, `composer`, `session-panel`, `transcript`,
+`setting-group`, or `code-block`) so themes and future style snippets can style surface
+optics and layout cleanly without fragile DOM selectors.
+_Avoid_: Widget selector, DOM hook, skin slot
 
 **Elevation**:
-How far a surface sits above the background. Elevation decides a surface's own color, not
-only its shadow.
+How far a surface sits above the background. Elevation is expressed through the surface's
+background color, backdrop blur, and `--aify-shadow-*` tokens.
 _Avoid_: Depth, z-index, layer
 
 **Surface**:
-A panel with its own background color: the page, a card, a popover, the sidebar. Two
-surfaces at the same elevation share a color.
+A panel with its own background color and optical treatment: the page, a card, a popover,
+the sidebar.
 _Avoid_: Background, panel, container
 
 **Wash**:
@@ -255,15 +253,16 @@ a selected state works on a page, a card, and a popover without knowing which on
 _Avoid_: Hover color, overlay, tint
 
 **Mode**:
-One side of a theme — light or dark. A palette supports one mode or both; a single-mode
-palette locks the interface to that mode while active without discarding the reader's stored
+One side of a `Theme` — light or dark. A `Theme` supports one mode or both; a single-mode
+`Theme` locks the interface to that mode while active without discarding the reader's stored
 preference.
 _Avoid_: Polarity, appearance, variant
 
 **Syntax Theme**:
-The color assignment used to highlight source code and diffs for a palette in one mode.
+The color assignment used to highlight source code and diffs for a `Theme` in one `Mode`.
 _Avoid_: Highlight theme, Shiki theme, code skin
 
 **Terminal Palette**:
-The sixteen ANSI colors (0 through 15) supplied to the terminal for a palette in one mode.
+The sixteen ANSI colors (0 through 15) supplied to the terminal through `--aify-terminal-0`
+to `--aify-terminal-15` for a `Theme` in one `Mode`.
 _Avoid_: ANSI table, console colors, term colors

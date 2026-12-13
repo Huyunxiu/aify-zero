@@ -1,0 +1,99 @@
+/*
+ * Cinder theme: warm dark stone surfaces with terracotta accents and smoked glass.
+ * Single-mode dark theme (`data-theme="cinder"`).
+ */
+
+:root[data-theme="cinder"],
+[data-theme="cinder"] {
+  --aify-bg-extreme: #0b0a09;
+  --aify-bg-page: #141413;
+  --aify-text-primary: #f5f3f0;
+  --aify-bg-card: rgba(34, 30, 27, 0.88);
+  --aify-text-card: #eceae6;
+  --aify-bg-popover: rgba(33, 29, 25, 0.94);
+  --aify-text-popover: #f5f3f0;
+  --aify-brand: #e08a58;
+  --aify-text-on-brand: #141413;
+  --aify-bg-secondary: #24201c;
+  --aify-text-secondary: #d6d3ce;
+  --aify-bg-muted: #1e1b18;
+  --aify-text-muted: #a19e99;
+  --aify-hover-wash: rgba(244, 232, 214, 0.09);
+  --aify-text-hover: #faf9f7;
+  --aify-status-destructive: #e56b5d;
+  --aify-text-on-destructive: #141413;
+  --aify-border: rgba(244, 232, 214, 0.11);
+  --aify-border-input: rgba(244, 232, 214, 0.16);
+  --aify-focus-ring: #e08a58;
+  --aify-chart-1: #e08a58;
+  --aify-chart-2: #58b885;
+  --aify-chart-3: #eab34d;
+  --aify-chart-4: #d484b8;
+  --aify-chart-5: #6ba4d9;
+  --aify-chart-6: #e56b5d;
+  --aify-bg-sidebar: #10100f;
+  --aify-text-sidebar: #e6e3de;
+  --aify-sidebar-brand: #e08a58;
+  --aify-text-on-sidebar-brand: #141413;
+  --aify-bg-sidebar-active: rgba(244, 232, 214, 0.09);
+  --aify-text-sidebar-active: #faf9f7;
+  --aify-border-sidebar: rgba(244, 232, 214, 0.09);
+  --aify-focus-ring-sidebar: #e08a58;
+  --aify-status-warning: #eab34d;
+  --aify-text-on-warning: #141413;
+  --aify-status-info: #6ba4d9;
+  --aify-text-on-info: #141413;
+  --aify-status-success: #58b885;
+  --aify-text-on-success: #141413;
+
+  --aify-shadow-2xs: 0 0 0 1px rgba(244, 232, 214, 0.075);
+  --aify-shadow-xs:
+    0 0 0 1px rgba(244, 232, 214, 0.075), 0 0.5px 1px rgba(8, 6, 3, 0.34);
+  --aify-shadow-sm:
+    0 0 0 1px rgba(244, 232, 214, 0.08), 0 0.5px 1px rgba(8, 6, 3, 0.34),
+    0 1px 2px rgba(8, 6, 3, 0.38);
+  --aify-shadow-md:
+    0 0 0 1px rgba(244, 232, 214, 0.085), 0 0.5px 1px rgba(8, 6, 3, 0.34),
+    0 1px 2px rgba(8, 6, 3, 0.38), 0 3px 6px -1.5px rgba(8, 6, 3, 0.42);
+  --aify-shadow-lg:
+    0 0 0 1px rgba(244, 232, 214, 0.09), 0 0.5px 1px rgba(8, 6, 3, 0.34),
+    0 1px 2px rgba(8, 6, 3, 0.38), 0 3px 6px -1.5px rgba(8, 6, 3, 0.42),
+    0 6px 12px -3px rgba(8, 6, 3, 0.46);
+  --aify-shadow-xl:
+    0 0 0 1px rgba(244, 232, 214, 0.095), 0 0.5px 1px rgba(8, 6, 3, 0.34),
+    0 1px 2px rgba(8, 6, 3, 0.38), 0 3px 6px -1.5px rgba(8, 6, 3, 0.42),
+    0 6px 12px -3px rgba(8, 6, 3, 0.46), 0 12px 24px -6px rgba(8, 6, 3, 0.5);
+  --aify-shadow-2xl:
+    0 0 0 1px rgba(244, 232, 214, 0.1), 0 0.5px 1px rgba(8, 6, 3, 0.34),
+    0 1px 2px rgba(8, 6, 3, 0.38), 0 3px 6px -1.5px rgba(8, 6, 3, 0.42),
+    0 6px 12px -3px rgba(8, 6, 3, 0.46), 0 12px 24px -6px rgba(8, 6, 3, 0.5),
+    0 20px 40px -10px rgba(8, 6, 3, 0.54);
+
+  --aify-radius: 0.75rem;
+  --aify-border-width: var(--hairline);
+  --aify-surface-blur: 18px;
+  --aify-font-sans: "Geist Variable", sans-serif;
+  --aify-font-mono:
+    ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+  --aify-density: 1;
+  --aify-scrollbar-thumb: rgba(215, 205, 192, 0.16);
+  --aify-scrollbar-thumb-hover: rgba(215, 205, 192, 0.3);
+  --aify-scrollbar-thumb-active: rgba(215, 205, 192, 0.44);
+
+  --aify-terminal-0: #1c1917;
+  --aify-terminal-1: #e56b5d;
+  --aify-terminal-2: #58b885;
+  --aify-terminal-3: #eab34d;
+  --aify-terminal-4: #6ba4d9;
+  --aify-terminal-5: #d484b8;
+  --aify-terminal-6: #63b7b0;
+  --aify-terminal-7: #d6d3ce;
+  --aify-terminal-8: #807d78;
+  --aify-terminal-9: #f08a7e;
+  --aify-terminal-10: #7ad0a2;
+  --aify-terminal-11: #f5ca73;
+  --aify-terminal-12: #8fbce6;
+  --aify-terminal-13: #e3a3cd;
+  --aify-terminal-14: #87cec8;
+  --aify-terminal-15: #f5f3f0;
+}

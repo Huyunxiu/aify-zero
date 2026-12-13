@@ -108,7 +108,7 @@ export function FilesView({
 }: FilesViewProps) {
   const activeFile = target?.path ?? null;
   const { t } = useTranslation();
-  const isDark = useTheme().resolvedTheme === "dark";
+  const isDark = useTheme().resolvedMode === "dark";
   const { model } = useFileTree({
     paths: [],
     density: "default",
@@ -358,8 +358,8 @@ const MAX_PREVIEW_LIMIT = 5000;
 /** 文件预览：图片直接给地址，文本取第一页。 */
 function FilePreview({ sessionId, path, line, endLine }: FilePreviewProps) {
   const { t } = useTranslation();
-  const { resolvedTheme, palette } = useTheme();
-  const isDark = resolvedTheme === "dark";
+  const { resolvedMode, themeId } = useTheme();
+  const isDark = resolvedMode === "dark";
   const [imageFailed, setImageFailed] = React.useState(false);
   const viewerRef = React.useRef<CodeViewHandle<undefined, undefined>>(null);
   const extension = path.slice(path.lastIndexOf(".")).toLowerCase();
@@ -396,8 +396,8 @@ function FilePreview({ sessionId, path, line, endLine }: FilePreviewProps) {
     [contents, id, name, version]
   );
   const options = React.useMemo(
-    () => codeViewOptions({ isDark, palette }),
-    [isDark, palette]
+    () => codeViewOptions({ isDark, themeId }),
+    [isDark, themeId]
   );
 
   // 行号是一条滚动目标：预览换行或换内容后再跳一次，位置随实测高度走。

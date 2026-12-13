@@ -1,7 +1,7 @@
 import type { CodeSyntaxTheme } from "@workspace/ui/theme";
 import { DEFAULT_SYNTAX_THEMES } from "@workspace/ui/theme";
 import * as React from "react";
-import type { GrammarState, HighlighterCore, ThemeInput } from "shiki/core";
+import type { GrammarState, HighlighterCore } from "shiki/core";
 import { createHighlighterCore } from "shiki/core";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
 
@@ -57,20 +57,6 @@ const aliases: Record<string, keyof typeof languages> = {
   zsh: "bash",
 };
 
-// Exhaustive map for every non-default syntax theme so additions cannot miss a loader.
-type ExtraCodeSyntaxTheme = Exclude<
-  CodeSyntaxTheme,
-  "github-light" | "github-dark"
->;
-
-const extraThemes: Readonly<
-  Record<ExtraCodeSyntaxTheme, () => Promise<ThemeInput>>
-> = {
-  "catppuccin-latte": () => import("shiki/themes/catppuccin-latte.mjs"),
-  "catppuccin-mocha": () => import("shiki/themes/catppuccin-mocha.mjs"),
-  dracula: () => import("shiki/themes/dracula.mjs"),
-};
-
 let highlighter: Promise<HighlighterCore> | undefined;
 
 function getHighlighter() {
@@ -84,33 +70,6 @@ function getHighlighter() {
   });
 
   return highlighter;
-}
-
-const themeLoads = new Map<CodeSyntaxTheme, Promise<void>>();
-
-const isExtraSyntaxTheme = (
-  theme: CodeSyntaxTheme
-): theme is ExtraCodeSyntaxTheme => theme in extraThemes;
-
-async function ensureThemeLoaded(
-  shiki: HighlighterCore,
-  theme: CodeSyntaxTheme
-): Promise<void> {
-  if (shiki.getLoadedThemes().includes(theme) || !isExtraSyntaxTheme(theme)) {
-    return;
-  }
-  const loader = extraThemes[theme];
-  let pending = themeLoads.get(theme);
-  if (pending === undefined) {
-    pending = loader()
-      .then((loaded) => shiki.loadTheme(loaded))
-      .catch((error: unknown) => {
-        themeLoads.delete(theme);
-        throw error;
-      });
-    themeLoads.set(theme, pending);
-  }
-  await pending;
 }
 
 function getLanguage(language: string) {
@@ -144,14 +103,9 @@ export async function loadHighlighter(
 
   const shiki = await getHighlighter();
 
-  const tasks: Promise<void>[] = [
-    ensureThemeLoaded(shiki, themes.light),
-    ensureThemeLoaded(shiki, themes.dark),
-  ];
   if (!shiki.getLoadedLanguages().includes(lang)) {
-    tasks.push(shiki.loadLanguage(languages[lang]));
+    await shiki.loadLanguage(languages[lang]);
   }
-  await Promise.all(tasks);
 
   return {
     // Return React nodes per line plus the final grammar state for incremental streaming.

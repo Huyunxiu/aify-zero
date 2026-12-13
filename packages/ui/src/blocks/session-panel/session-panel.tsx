@@ -206,6 +206,7 @@ export function SessionPanel({
 
   return (
     <Tabs
+      data-part="session-panel"
       className="flex h-full min-h-0 flex-col gap-0"
       onValueChange={(value) => {
         if (value !== null) {

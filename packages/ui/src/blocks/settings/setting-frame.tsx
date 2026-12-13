@@ -53,17 +53,15 @@ function SettingGroupDescription({
 /**
  * A group of settings rows, drawn on a card.
  *
- * The surface is `--card`, not ramp step 0. The ramp inverts between modes: `neutral-0` is
- * white in light and pure black in dark, so a card on it sits below the page in dark, and
- * the controls drawn on it vanish -- the select fills itself with `dark:bg-input/30` and
- * `shadow-xs` draws a white ring, and neither shows on black. `--card` is the rung the
- * recipe gives a card: white in light, two steps above the page in dark, below the controls.
+ * The surface is `--card` (`--aify-bg-card`), keeping controls visible in both light
+ * and dark themes.
  */
 function SettingGroup({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       role="list"
       data-slot="item-group"
+      data-part="setting-group"
       className={cn(
         "group/item-group flex w-full flex-col rounded-lg bg-card shadow-xs",
         className

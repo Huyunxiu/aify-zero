@@ -1,0 +1,195 @@
+/*
+ * System theme: calm Linear-inspired workspace in light and dark modes.
+ * Default theme applied on `:root` and `:root.dark`.
+ */
+
+:root,
+[data-theme="system"] {
+  --aify-bg-extreme: oklch(1 0 0);
+  --aify-bg-page: oklch(0.9823 0.0014 280.84);
+  --aify-text-primary: oklch(0.2223 0 0);
+  --aify-bg-card: oklch(1 0 0);
+  --aify-text-card: oklch(0.2717 0 0);
+  --aify-bg-popover: oklch(1 0 0);
+  --aify-text-popover: oklch(0.2717 0 0);
+  --aify-brand: oklch(0.488 0.243 264.38);
+  --aify-text-on-brand: oklch(1 0 0);
+  --aify-bg-secondary: oklch(0.9489 0.0014 280.82);
+  --aify-text-secondary: oklch(0.3135 0.0002 278.31);
+  --aify-bg-muted: oklch(0.9489 0.0014 280.82);
+  --aify-text-muted: oklch(0.4807 0.0005 280.11);
+  --aify-hover-wash: oklch(0 0 0 / 0.06);
+  --aify-text-hover: oklch(0.2223 0 0);
+  --aify-status-destructive: oklch(0.5393 0.1862 22.68);
+  --aify-text-on-destructive: oklch(1 0 0);
+  --aify-border: oklch(0 0 0 / 0.086);
+  --aify-border-input: oklch(0 0 0 / 0.086);
+  --aify-focus-ring: oklch(0.4692 0.12 282.16);
+  --aify-chart-1: oklch(0.488 0.243 264.38);
+  --aify-chart-2: oklch(0.5575 0.0956 206.72);
+  --aify-chart-3: oklch(0.5764 0.1722 39.8);
+  --aify-chart-4: oklch(0.5792 0.1476 276.83);
+  --aify-chart-5: oklch(0.5475 0.1618 146.98);
+  --aify-chart-6: oklch(0.5808 0.1867 23.03);
+  --aify-bg-sidebar: oklch(0.9656 0.0014 280.83);
+  --aify-text-sidebar: oklch(0.2717 0 0);
+  --aify-sidebar-brand: oklch(0.488 0.243 264.38);
+  --aify-text-on-sidebar-brand: oklch(1 0 0);
+  --aify-bg-sidebar-active: oklch(0.9322 0.0013 280.81);
+  --aify-text-sidebar-active: oklch(0.2717 0 0);
+  --aify-border-sidebar: oklch(0 0 0 / 0.086);
+  --aify-focus-ring-sidebar: oklch(0.4692 0.12 282.16);
+  --aify-status-warning: oklch(0.5268 0.1213 62.06);
+  --aify-text-on-warning: oklch(1 0 0);
+  --aify-status-info: oklch(0.5299 0.1503 250.03);
+  --aify-text-on-info: oklch(1 0 0);
+  --aify-status-success: oklch(0.5071 0.1509 147);
+  --aify-text-on-success: oklch(1 0 0);
+
+  --aify-shadow-2xs: 0 0 0 1px oklch(0 0 0 / 0.06);
+  --aify-shadow-xs:
+    0 0 0 1px oklch(0 0 0 / 0.06), 0px 1px 1px -0.5px rgba(0 0 0 / 0.04);
+  --aify-shadow-sm:
+    0 0 0 1px oklch(0 0 0 / 0.06), 0px 1px 1px -0.5px rgba(0 0 0 / 0.04),
+    0px 3px 3px -1.5px rgba(0 0 0 / 0.06);
+  --aify-shadow-md:
+    0 0 0 1px oklch(0 0 0 / 0.06), 0px 1px 1px -0.5px rgba(0 0 0 / 0.04),
+    0px 3px 3px -1.5px rgba(0 0 0 / 0.06), 0px 6px 6px -3px rgba(0 0 0 / 0.08);
+  --aify-shadow-lg:
+    0 0 0 1px oklch(0 0 0 / 0.06), 0px 1px 1px -0.5px rgba(0 0 0 / 0.04),
+    0px 3px 3px -1.5px rgba(0 0 0 / 0.06), 0px 6px 6px -3px rgba(0 0 0 / 0.08),
+    0px 12px 12px -6px rgba(0 0 0 / 0.1);
+  --aify-shadow-xl:
+    0 0 0 1px oklch(0 0 0 / 0.06), 0px 1px 1px -0.5px rgba(0 0 0 / 0.04),
+    0px 3px 3px -1.5px rgba(0 0 0 / 0.06), 0px 6px 6px -3px rgba(0 0 0 / 0.08),
+    0px 12px 12px -6px rgba(0 0 0 / 0.1), 0px 24px 24px -12px rgba(0 0 0 / 0.12);
+  --aify-shadow-2xl:
+    0 0 0 1px oklch(0 0 0 / 0.06), 0px 1px 1px -0.5px rgba(0 0 0 / 0.04),
+    0px 3px 3px -1.5px rgba(0 0 0 / 0.06), 0px 6px 6px -3px rgba(0 0 0 / 0.08),
+    0px 12px 12px -6px rgba(0 0 0 / 0.1),
+    0px 24px 24px -12px rgba(0 0 0 / 0.12),
+    0px 48px 48px -24px rgba(0 0 0 / 0.14);
+
+  --aify-radius: 0.625rem;
+  --aify-border-width: var(--hairline);
+  --aify-surface-blur: 0px;
+  --aify-font-sans: "Geist Variable", sans-serif;
+  --aify-font-mono:
+    ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+  --aify-density: 1;
+  --aify-scrollbar-thumb: oklch(0 0 0 / 0.12);
+  --aify-scrollbar-thumb-hover: oklch(0 0 0 / 0.25);
+  --aify-scrollbar-thumb-active: oklch(0 0 0 / 0.4);
+
+  --aify-terminal-0: oklch(0.3135 0.0002 278.31);
+  --aify-terminal-1: oklch(0.5393 0.1862 22.68);
+  --aify-terminal-2: oklch(0.5071 0.1509 147);
+  --aify-terminal-3: oklch(0.5268 0.1213 62.06);
+  --aify-terminal-4: oklch(0.5299 0.1503 250.03);
+  --aify-terminal-5: oklch(0.5378 0.1475 275.56);
+  --aify-terminal-6: oklch(0.5164 0.0886 206.72);
+  --aify-terminal-7: oklch(0.8987 0.0013 280.79);
+  --aify-terminal-8: oklch(0.4807 0.0005 280.11);
+  --aify-terminal-9: oklch(0.5372 0.1648 23.24);
+  --aify-terminal-10: oklch(0.5078 0.1432 146.84);
+  --aify-terminal-11: oklch(0.5268 0.1213 62.06);
+  --aify-terminal-12: oklch(0.5299 0.1503 250.03);
+  --aify-terminal-13: oklch(0.5357 0.1302 277.58);
+  --aify-terminal-14: oklch(0.5164 0.0886 206.72);
+  --aify-terminal-15: oklch(0.9489 0.0014 280.82);
+}
+
+:root.dark,
+[data-theme="system"].dark {
+  --aify-bg-extreme: oklch(0 0 0);
+  --aify-bg-page: oklch(0.1829 0.0014 271.08);
+  --aify-text-primary: oklch(1 0 0);
+  --aify-bg-card: oklch(0.2034 0.0011 271.1);
+  --aify-text-card: oklch(0.9471 0.0002 264.22);
+  --aify-bg-popover: oklch(0.2393 0.001 271.06);
+  --aify-text-popover: oklch(0.9471 0.0002 264.22);
+  --aify-brand: oklch(0.5561 0.2419 269.56);
+  --aify-text-on-brand: oklch(1 0 0);
+  --aify-bg-secondary: oklch(0.2214 0.001 271.07);
+  --aify-text-secondary: oklch(0.9023 0.0002 266.11);
+  --aify-bg-muted: oklch(0.2214 0.001 271.07);
+  --aify-text-muted: oklch(0.7231 0.0004 269.24);
+  --aify-hover-wash: oklch(1 0 0 / 0.06);
+  --aify-text-hover: oklch(1 0 0);
+  --aify-status-destructive: oklch(0.6499 0.1873 23.49);
+  --aify-text-on-destructive: oklch(0.1829 0.0014 271.08);
+  --aify-border: oklch(1 0 0 / 0.088);
+  --aify-border-input: oklch(1 0 0 / 0.088);
+  --aify-focus-ring: oklch(0.538 0.12 284.02);
+  --aify-chart-1: oklch(0.4633 0.2135 267.46);
+  --aify-chart-2: oklch(0.5373 0.0922 206.72);
+  --aify-chart-3: oklch(0.5544 0.154 40.8);
+  --aify-chart-4: oklch(0.5568 0.1302 278.14);
+  --aify-chart-5: oklch(0.5289 0.1436 146.74);
+  --aify-chart-6: oklch(0.5584 0.165 23.39);
+  --aify-bg-sidebar: oklch(0.1498 0.0011 271.08);
+  --aify-text-sidebar: oklch(0.9471 0.0002 264.22);
+  --aify-sidebar-brand: oklch(0.5561 0.2419 269.56);
+  --aify-text-on-sidebar-brand: oklch(1 0 0);
+  --aify-bg-sidebar-active: oklch(0.2393 0.001 271.06);
+  --aify-text-sidebar-active: oklch(0.9471 0.0002 264.22);
+  --aify-border-sidebar: oklch(1 0 0 / 0.088);
+  --aify-focus-ring-sidebar: oklch(0.538 0.12 284.02);
+  --aify-status-warning: oklch(0.7288 0.1676 62.07);
+  --aify-text-on-warning: oklch(0.1829 0.0014 271.08);
+  --aify-status-info: oklch(0.6422 0.1821 250.03);
+  --aify-text-on-info: oklch(0.1829 0.0014 271.08);
+  --aify-status-success: oklch(0.6165 0.1631 146.67);
+  --aify-text-on-success: oklch(0.1829 0.0014 271.08);
+
+  --aify-shadow-2xs: 0 0 0 1px oklch(1 0 0 / 0.08);
+  --aify-shadow-xs:
+    0 0 0 1px oklch(1 0 0 / 0.08), 0px 0.5px 1px 0px rgba(0 0 0 / 0.3);
+  --aify-shadow-sm:
+    0 0 0 1px oklch(1 0 0 / 0.08), 0px 0.5px 1px 0px rgba(0 0 0 / 0.3),
+    0px 1px 2px 0px rgba(0 0 0 / 0.34);
+  --aify-shadow-md:
+    0 0 0 1px oklch(1 0 0 / 0.08), 0px 0.5px 1px 0px rgba(0 0 0 / 0.3),
+    0px 1px 2px 0px rgba(0 0 0 / 0.34), 0px 2px 4px -1px rgba(0 0 0 / 0.38);
+  --aify-shadow-lg:
+    0 0 0 1px oklch(1 0 0 / 0.08), 0px 0.5px 1px 0px rgba(0 0 0 / 0.3),
+    0px 1px 2px 0px rgba(0 0 0 / 0.34), 0px 2px 4px -1px rgba(0 0 0 / 0.38),
+    0px 4px 8px -2px rgba(0 0 0 / 0.42);
+  --aify-shadow-xl:
+    0 0 0 1px oklch(1 0 0 / 0.08), 0px 0.5px 1px 0px rgba(0 0 0 / 0.3),
+    0px 1px 2px 0px rgba(0 0 0 / 0.34), 0px 2px 4px -1px rgba(0 0 0 / 0.38),
+    0px 4px 8px -2px rgba(0 0 0 / 0.42), 0px 8px 16px -4px rgba(0 0 0 / 0.46);
+  --aify-shadow-2xl:
+    0 0 0 1px oklch(1 0 0 / 0.08), 0px 0.5px 1px 0px rgba(0 0 0 / 0.3),
+    0px 1px 2px 0px rgba(0 0 0 / 0.34), 0px 2px 4px -1px rgba(0 0 0 / 0.38),
+    0px 4px 8px -2px rgba(0 0 0 / 0.42), 0px 8px 16px -4px rgba(0 0 0 / 0.46),
+    0px 16px 32px -8px rgba(0 0 0 / 0.5);
+
+  --aify-radius: 0.625rem;
+  --aify-border-width: var(--hairline);
+  --aify-surface-blur: 0px;
+  --aify-font-sans: "Geist Variable", sans-serif;
+  --aify-font-mono:
+    ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+  --aify-density: 1;
+  --aify-scrollbar-thumb: oklch(1 0 0 / 0.1);
+  --aify-scrollbar-thumb-hover: oklch(1 0 0 / 0.2);
+  --aify-scrollbar-thumb-active: oklch(1 0 0 / 0.3);
+
+  --aify-terminal-0: oklch(0.2572 0.001 271.05);
+  --aify-terminal-1: oklch(0.6499 0.1873 23.49);
+  --aify-terminal-2: oklch(0.6165 0.1631 146.67);
+  --aify-terminal-3: oklch(0.6385 0.1469 62.07);
+  --aify-terminal-4: oklch(0.6422 0.1821 250.03);
+  --aify-terminal-5: oklch(0.648 0.1477 278.51);
+  --aify-terminal-6: oklch(0.6258 0.1073 206.72);
+  --aify-terminal-7: oklch(0.9023 0.0002 266.11);
+  --aify-terminal-8: oklch(0.6335 0.0006 269.91);
+  --aify-terminal-9: oklch(0.7368 0.1616 24.29);
+  --aify-terminal-10: oklch(0.7046 0.176 146.53);
+  --aify-terminal-11: oklch(0.7288 0.1676 62.07);
+  --aify-terminal-12: oklch(0.7297 0.143 255.31);
+  --aify-terminal-13: oklch(0.7364 0.1399 280.74);
+  --aify-terminal-14: oklch(0.7144 0.1225 206.72);
+  --aify-terminal-15: oklch(1 0 0);
+}

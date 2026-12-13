@@ -73,6 +73,7 @@ function DialogContent({
     <>
       <DialogOverlay />
       <DialogPrimitive.DialogContent
+        data-part="dialog"
         data-size={size}
         className={cn(dialogContentVariants({ size }), className)}
         {...props}

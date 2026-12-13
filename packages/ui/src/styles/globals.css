@@ -4,7 +4,12 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
-@import "./theme.generated.css";
+@import "../theme/themes/system.css";
+@import "../theme/themes/slate.css";
+@import "../theme/themes/cinder.css";
+@import "../theme/themes/frost.css";
+@import "../theme/themes/paper.css";
+@import "../theme/surfaces.css";
 
 @custom-variant dark (&:is(.dark *));
 @source "../../../../apps/**/*.{ts,tsx}";
@@ -17,7 +22,36 @@
 @source "../../../../node_modules/@streamdown/cjk/dist/*.js";
 
 @theme inline {
+  --font-sans: var(--aify-font-sans);
+  --font-mono: var(--aify-font-mono);
   --font-heading: var(--font-sans);
+
+  --text-xs: 0.75rem;
+  --text-xs--line-height: calc(1 / 0.75);
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: calc(1.25 / 0.8125);
+  --text-base: 1rem;
+  --text-base--line-height: calc(1.5 / 1);
+  --text-lg: 1.125rem;
+  --text-lg--line-height: calc(1.75 / 1.125);
+  --text-xl: 1.25rem;
+  --text-xl--line-height: calc(1.75 / 1.25);
+  --text-2xl: 1.5rem;
+  --text-2xl--line-height: calc(2 / 1.5);
+  --text-3xl: 1.875rem;
+  --text-3xl--line-height: calc(2.25 / 1.875);
+  --text-4xl: 2.25rem;
+  --text-4xl--line-height: calc(2.5 / 2.25);
+  --text-5xl: 3rem;
+  --text-5xl--line-height: 1;
+  --text-6xl: 3.75rem;
+  --text-6xl--line-height: 1;
+  --text-7xl: 4.5rem;
+  --text-7xl--line-height: 1;
+  --text-8xl: 6rem;
+  --text-8xl--line-height: 1;
+  --text-9xl: 8rem;
+  --text-9xl--line-height: 1;
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -58,66 +92,6 @@
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
-  --font-sans: "Geist Variable", sans-serif;
-
-  --text-xs: 0.75rem;
-  --text-xs--line-height: calc(1 / 0.75);
-  --text-sm: 0.8125rem;
-  --text-sm--line-height: calc(1.25 / 0.8125);
-  --text-base: 1rem;
-  --text-base--line-height: calc(1.5 / 1);
-  --text-lg: 1.125rem;
-  --text-lg--line-height: calc(1.75 / 1.125);
-  --text-xl: 1.25rem;
-  --text-xl--line-height: calc(1.75 / 1.25);
-  --text-2xl: 1.5rem;
-  --text-2xl--line-height: calc(2 / 1.5);
-  --text-3xl: 1.875rem;
-  --text-3xl--line-height: calc(2.25 / 1.875);
-  --text-4xl: 2.25rem;
-  --text-4xl--line-height: calc(2.5 / 2.25);
-  --text-5xl: 3rem;
-  --text-5xl--line-height: 1;
-  --text-6xl: 3.75rem;
-  --text-6xl--line-height: 1;
-  --text-7xl: 4.5rem;
-  --text-7xl--line-height: 1;
-  --text-8xl: 6rem;
-  --text-8xl--line-height: 1;
-  --text-9xl: 8rem;
-  --text-9xl--line-height: 1;
-
-  --color-neutral-0: var(--neutral-0);
-  --color-neutral-1: var(--neutral-1);
-  --color-neutral-2: var(--neutral-2);
-  --color-neutral-3: var(--neutral-3);
-  --color-neutral-4: var(--neutral-4);
-  --color-neutral-5: var(--neutral-5);
-  --color-neutral-6: var(--neutral-6);
-  --color-neutral-7: var(--neutral-7);
-  --color-neutral-8: var(--neutral-8);
-  --color-neutral-9: var(--neutral-9);
-  --color-neutral-10: var(--neutral-10);
-  --color-neutral-11: var(--neutral-11);
-  --color-neutral-12: var(--neutral-12);
-  --color-neutral-13: var(--neutral-13);
-  --color-neutral-14: var(--neutral-14);
-  --color-neutral-15: var(--neutral-15);
-  --color-neutral-16: var(--neutral-16);
-  --color-neutral-17: var(--neutral-17);
-  --color-neutral-18: var(--neutral-18);
-  --color-neutral-19: var(--neutral-19);
-  --color-neutral-20: var(--neutral-20);
-  --color-neutral-30: var(--neutral-30);
-  --color-neutral-40: var(--neutral-40);
-  --color-neutral-50: var(--neutral-50);
-  --color-neutral-60: var(--neutral-60);
-  --color-neutral-70: var(--neutral-70);
-  --color-neutral-80: var(--neutral-80);
-  --color-neutral-90: var(--neutral-90);
-  --color-neutral-95: var(--neutral-95);
-  --color-neutral-100: var(--neutral-100);
-
   --color-warning: var(--warning);
   --color-warning-foreground: var(--warning-foreground);
   --color-destructive-foreground: var(--destructive-foreground);
@@ -126,25 +100,70 @@
   --color-success: var(--success);
   --color-info-foreground: var(--info-foreground);
   --color-info: var(--info);
-}
-/* The shadow names stay where shadcn expects them; their values are per mode, so they
-   point at a variable the generated stylesheet fills in for :root and .dark. */
-@theme {
-  --shadow-2xs: var(--elevation-2xs);
-  --shadow-xs: var(--elevation-xs);
-  --shadow-sm: var(--elevation-sm);
-  --shadow-md: var(--elevation-md);
-  --shadow-lg: var(--elevation-lg);
-  --shadow-xl: var(--elevation-xl);
-  --shadow-2xl: var(--elevation-2xl);
+  --shadow-2xs: var(--aify-shadow-2xs);
+  --shadow-xs: var(--aify-shadow-xs);
+  --shadow-sm: var(--aify-shadow-sm);
+  --shadow-md: var(--aify-shadow-md);
+  --shadow-lg: var(--aify-shadow-lg);
+  --shadow-xl: var(--aify-shadow-xl);
+  --shadow-2xl: var(--aify-shadow-2xl);
 }
 
 :root {
-  --radius: 0.625rem;
   /* A hairline is one device pixel. A 2x display draws it as half a CSS pixel, so
      the edge stays one physical pixel instead of two. A 1x display keeps 1px,
      which is the same one physical pixel. */
   --hairline: 1px;
+}
+
+/* Bridge the public `--aify-*` Theme Tokens to shadcn/Tailwind CSS variables so
+   both components and non-Tailwind consumers resolve from the active theme. */
+:root,
+[data-theme] {
+  --extreme: var(--aify-bg-extreme);
+  --background: var(--aify-bg-page);
+  --foreground: var(--aify-text-primary);
+  --card: var(--aify-bg-card);
+  --card-foreground: var(--aify-text-card);
+  --popover: var(--aify-bg-popover);
+  --popover-foreground: var(--aify-text-popover);
+  --primary: var(--aify-brand);
+  --primary-foreground: var(--aify-text-on-brand);
+  --secondary: var(--aify-bg-secondary);
+  --secondary-foreground: var(--aify-text-secondary);
+  --muted: var(--aify-bg-muted);
+  --muted-foreground: var(--aify-text-muted);
+  --accent: var(--aify-hover-wash);
+  --accent-foreground: var(--aify-text-hover);
+  --destructive: var(--aify-status-destructive);
+  --destructive-foreground: var(--aify-text-on-destructive);
+  --border: var(--aify-border);
+  --input: var(--aify-border-input);
+  --ring: var(--aify-focus-ring);
+  --chart-1: var(--aify-chart-1);
+  --chart-2: var(--aify-chart-2);
+  --chart-3: var(--aify-chart-3);
+  --chart-4: var(--aify-chart-4);
+  --chart-5: var(--aify-chart-5);
+  --chart-6: var(--aify-chart-6);
+  --sidebar: var(--aify-bg-sidebar);
+  --sidebar-foreground: var(--aify-text-sidebar);
+  --sidebar-primary: var(--aify-sidebar-brand);
+  --sidebar-primary-foreground: var(--aify-text-on-sidebar-brand);
+  --sidebar-accent: var(--aify-bg-sidebar-active);
+  --sidebar-accent-foreground: var(--aify-text-sidebar-active);
+  --sidebar-border: var(--aify-border-sidebar);
+  --sidebar-ring: var(--aify-focus-ring-sidebar);
+  --warning: var(--aify-status-warning);
+  --warning-foreground: var(--aify-text-on-warning);
+  --info: var(--aify-status-info);
+  --info-foreground: var(--aify-text-on-info);
+  --success: var(--aify-status-success);
+  --success-foreground: var(--aify-text-on-success);
+  --radius: var(--aify-radius);
+  --spacing: calc(0.25rem * var(--aify-density));
+  --font-sans: var(--aify-font-sans);
+  --font-mono: var(--aify-font-mono);
 }
 
 @media (min-resolution: 2dppx) {
@@ -153,35 +172,34 @@
   }
 }
 
-/* The edge utilities answer the hairline token instead of a literal 1px, so a
-   component keeps saying `border` and the display decides the width. A 1x display
-   keeps one pixel; a 2x display halves it, and both land on one physical pixel. */
+/* The edge utilities answer `--aify-border-width` (which defaults to `--hairline`),
+   so a component keeps saying `border` while themes can customize border weight. */
 @utility border {
-  border-width: var(--hairline);
+  border-width: var(--aify-border-width);
 }
 
 @utility border-x {
-  border-inline-width: var(--hairline);
+  border-inline-width: var(--aify-border-width);
 }
 
 @utility border-y {
-  border-block-width: var(--hairline);
+  border-block-width: var(--aify-border-width);
 }
 
 @utility border-t {
-  border-top-width: var(--hairline);
+  border-top-width: var(--aify-border-width);
 }
 
 @utility border-r {
-  border-right-width: var(--hairline);
+  border-right-width: var(--aify-border-width);
 }
 
 @utility border-b {
-  border-bottom-width: var(--hairline);
+  border-bottom-width: var(--aify-border-width);
 }
 
 @utility border-l {
-  border-left-width: var(--hairline);
+  border-left-width: var(--aify-border-width);
 }
 
 /* The one focus treatment: a one-pixel line in the brand color, no glow, and
@@ -320,21 +338,15 @@
      `--scrollbar-thumb` is the color in effect, so a local rule can override it
      (see the message scroller while it auto-scrolls). */
   * {
-    --scrollbar-thumb-color: oklch(0 0 0 / 0.12);
-    --scrollbar-thumb-color-hover: oklch(0 0 0 / 0.25);
-    --scrollbar-thumb-color-active: oklch(0 0 0 / 0.4);
+    --scrollbar-thumb-color: var(--aify-scrollbar-thumb);
+    --scrollbar-thumb-color-hover: var(--aify-scrollbar-thumb-hover);
+    --scrollbar-thumb-color-active: var(--aify-scrollbar-thumb-active);
     --scrollbar-thumb: var(--scrollbar-thumb-color);
     /* The width a scroll bar takes out of a box. A box that must line up with
        a scrolling column reserves it; nothing else may hard-code it. */
     --scrollbar-size: 10px;
     scrollbar-width: thin;
     scrollbar-color: var(--scrollbar-thumb) transparent;
-  }
-
-  .dark * {
-    --scrollbar-thumb-color: oklch(1 0 0 / 0.1);
-    --scrollbar-thumb-color-hover: oklch(1 0 0 / 0.2);
-    --scrollbar-thumb-color-active: oklch(1 0 0 / 0.3);
   }
 
   /* The track is the hit target; transparent borders clip the thumb back to

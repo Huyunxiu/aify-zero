@@ -173,6 +173,7 @@ function Sidebar({
     return (
       <div
         data-slot="sidebar"
+        data-part="sidebar"
         className={cn(
           "flex h-full w-(--sidebar-width) flex-col bg-sidebar text-sidebar-foreground",
           className
@@ -191,6 +192,7 @@ function Sidebar({
           dir={dir}
           data-sidebar="sidebar"
           data-slot="sidebar"
+          data-part="sidebar"
           data-mobile="true"
           className="w-(--sidebar-width) bg-sidebar p-0 text-sidebar-foreground [&>button]:hidden"
           style={
@@ -218,6 +220,7 @@ function Sidebar({
       data-variant={variant}
       data-side={side}
       data-slot="sidebar"
+      data-part="sidebar"
     >
       {/* This is what handles the sidebar gap on desktop */}
       <div

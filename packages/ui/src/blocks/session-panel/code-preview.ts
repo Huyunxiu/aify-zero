@@ -5,8 +5,8 @@
  * 主题、底色和滚动方式必须一致，否则切标签页时背景和高亮会跳。
  */
 import type { CodeViewReactOptions } from "@pierre/diffs/react";
-import type { PaletteChoice } from "@workspace/ui/theme";
-import { paletteSyntaxThemes, SHIPPING_PALETTE } from "@workspace/ui/theme";
+import type { ThemeId } from "@workspace/ui/theme";
+import { DEFAULT_THEME_ID, themeSyntaxThemes } from "@workspace/ui/theme";
 
 /** 内容区自己滚动，撑满面板剩下的高度。 */
 export const CODE_VIEW_STYLE = { height: "100%", overflow: "auto" } as const;
@@ -31,18 +31,18 @@ export function diffLayoutOf(stored: string | null): DiffLayout {
  * Shared options for file and diff code previews.
  *
  * Keeps the background transparent so syntax tokens follow the active surface while
- * drawing the palette's matching syntax theme.
+ * drawing the theme's matching syntax theme.
  */
 export function codeViewOptions({
   isDark,
   layout = DEFAULT_DIFF_LAYOUT,
-  palette = SHIPPING_PALETTE,
+  themeId = DEFAULT_THEME_ID,
 }: {
   readonly isDark: boolean;
   readonly layout?: DiffLayout;
-  readonly palette?: PaletteChoice;
+  readonly themeId?: ThemeId;
 }): CodeViewReactOptions<undefined, undefined> {
-  const syntax = paletteSyntaxThemes(palette);
+  const syntax = themeSyntaxThemes(themeId);
   return {
     theme: { dark: syntax.dark.diff, light: syntax.light.diff },
     themeType: isDark ? "dark" : "light",

@@ -1,0 +1,29 @@
+/*
+ * Shared surface rules for optical themes.
+ *
+ * A theme controls blur with `--aify-surface-blur`. Rules sit inside
+ * `@layer components` so Tailwind utilities (`ring-*`, `shadow-*`) keep higher
+ * precedence, and `[data-theme="system"]` is excluded so `system` stays crisp
+ * and opaque.
+ *
+ * These rules add translucency only. Every surface keeps one edge: its shadow
+ * ring or its border. A second line inside that edge makes the top look thicker
+ * than the other three sides.
+ */
+
+@layer components {
+  @supports (backdrop-filter: blur(1px)) {
+    [data-theme]:not([data-theme="system"]) [data-part="popover"],
+    [data-theme]:not([data-theme="system"]) [data-part="dialog"],
+    [data-theme]:not([data-theme="system"]) [data-part="menu"] {
+      -webkit-backdrop-filter: blur(var(--aify-surface-blur)) saturate(1.18);
+      backdrop-filter: blur(var(--aify-surface-blur)) saturate(1.18);
+    }
+
+    [data-theme]:not([data-theme="system"]) [data-part="setting-group"],
+    [data-theme]:not([data-theme="system"]) [data-part="code-block"] {
+      -webkit-backdrop-filter: blur(calc(var(--aify-surface-blur) * 0.75));
+      backdrop-filter: blur(calc(var(--aify-surface-blur) * 0.75));
+    }
+  }
+}
