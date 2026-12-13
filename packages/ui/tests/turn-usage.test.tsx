@@ -117,7 +117,7 @@ describe("the Turn Popover body", () => {
         "Model1.7s",
         "Tools300ms",
         "First output250ms",
-        "Output speed650.0 tok/s",
+        "Output speed650.0 t/s",
       ])
     ).toStrictEqual([]);
   });

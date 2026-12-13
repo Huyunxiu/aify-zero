@@ -1,4 +1,4 @@
-import type { BranchMetrics, ContextBreakdown } from "@workspace/agent-client";
+import type { ContextBreakdown } from "@workspace/agent-client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, test } from "vitest";
 
@@ -9,50 +9,7 @@ import {
 } from "../src/blocks/token-context";
 import { i18n } from "../src/i18n";
 
-const usage = {
-  inputTokenDetails: {
-    cacheReadTokens: 40_000,
-    cacheWriteTokens: 5000,
-    noCacheTokens: 20_000,
-  },
-  inputTokens: 65_000,
-  outputTokenDetails: { reasoningTokens: 1000, textTokens: 4000 },
-  outputTokens: 5000,
-  totalTokens: 70_000,
-};
-
-const metrics = (overrides: Partial<BranchMetrics> = {}): BranchMetrics => ({
-  durationMs: 8000,
-  modelTimeMs: 6000,
-  outputStreamMs: 4000,
-  outputTokensPerSecond: 25,
-  stepCount: 3,
-  ttftCount: 2,
-  ttftSumMs: 600,
-  toolTimeMs: 2000,
-  turnCount: 2,
-  usage,
-  ...overrides,
-});
-
 const text = (html: string): string => html.replaceAll(/<[^>]*>/gu, "");
-
-const renderPanel = (input: {
-  usedTokens?: number;
-  maxTokens?: number;
-  metrics?: BranchMetrics;
-  onCompact?: () => void;
-  compactDisabled?: boolean;
-}): string =>
-  renderToStaticMarkup(
-    <ContextOccupancyPanel
-      compactDisabled={input.compactDisabled ?? false}
-      maxTokens={input.maxTokens ?? 100_000}
-      metrics={input.metrics ?? metrics()}
-      {...(input.onCompact === undefined ? {} : { onCompact: input.onCompact })}
-      usedTokens={input.usedTokens ?? 40_000}
-    />
-  );
 
 /** A breakdown with one category, so an offline render shows a labelled row. */
 const breakdown: ContextBreakdown = {
@@ -75,34 +32,62 @@ const breakdown: ContextBreakdown = {
   totalTokens: 12_000,
 };
 
+/** The same window with Tools as a second, smaller category. */
+const withTools: ContextBreakdown = {
+  categories: [
+    ...breakdown.categories,
+    {
+      items: [{ kind: "builtinTools", count: 3, share: 0.1, tokens: 2000 }],
+      key: "tools",
+      share: 0.1,
+      tokens: 2000,
+    },
+  ],
+  totalTokens: 12_000,
+};
+
+const renderPanel = (input: {
+  breakdown?: ContextBreakdown | null;
+  usedTokens?: number;
+  maxTokens?: number;
+  modelName?: string;
+  onCompact?: () => void;
+  compactDisabled?: boolean;
+}): string =>
+  renderToStaticMarkup(
+    <ContextOccupancyPanel
+      breakdown={input.breakdown === undefined ? breakdown : input.breakdown}
+      compactDisabled={input.compactDisabled ?? false}
+      maxTokens={input.maxTokens ?? 100_000}
+      {...(input.modelName === undefined ? {} : { modelName: input.modelName })}
+      {...(input.onCompact === undefined ? {} : { onCompact: input.onCompact })}
+      usedTokens={input.usedTokens ?? 12_000}
+    />
+  );
+
 /** Every snippet the panel must show, as one readable failure. */
 const missingFrom = (html: string, snippets: readonly string[]): string[] =>
   snippets.filter((snippet) => !html.includes(snippet));
+
+const renderBody = (held: ContextBreakdown | undefined) => () =>
+  renderToStaticMarkup(
+    <ContextBreakdownBody
+      breakdown={held}
+      maxTokens={100_000}
+      revisionKey=""
+      sessionId="session-1"
+      usedTokens={12_000}
+    />
+  );
 
 describe("the Composer context gauge", () => {
   afterEach(() => {
     void i18n.changeLanguage("en-US");
   });
 
-  test("is absent on an empty session", () => {
-    const html = renderToStaticMarkup(
-      <ContextOccupancy
-        maxTokens={100_000}
-        metrics={metrics({ turnCount: 0, usage: undefined, stepCount: 0 })}
-        usedTokens={0}
-      />
-    );
-
-    expect(html).toBe("");
-  });
-
   test("is absent when the session reported no footprint", () => {
     const html = renderToStaticMarkup(
-      <ContextOccupancy
-        maxTokens={100_000}
-        metrics={metrics({ stepCount: 3, turnCount: 3, usage: undefined })}
-        usedTokens={0}
-      />
+      <ContextOccupancy maxTokens={100_000} usedTokens={0} />
     );
 
     expect(html).toBe("");
@@ -110,11 +95,7 @@ describe("the Composer context gauge", () => {
 
   test("shows the occupancy percentage beside the ring", () => {
     const html = renderToStaticMarkup(
-      <ContextOccupancy
-        maxTokens={100_000}
-        metrics={metrics()}
-        usedTokens={40_000}
-      />
+      <ContextOccupancy maxTokens={100_000} usedTokens={40_000} />
     );
 
     expect(html).toContain('aria-label="Context window usage"');
@@ -123,25 +104,13 @@ describe("the Composer context gauge", () => {
 
   test("warns at 80% and turns destructive at 95%", () => {
     const normal = renderToStaticMarkup(
-      <ContextOccupancy
-        maxTokens={100_000}
-        metrics={metrics()}
-        usedTokens={40_000}
-      />
+      <ContextOccupancy maxTokens={100_000} usedTokens={40_000} />
     );
     const warning = renderToStaticMarkup(
-      <ContextOccupancy
-        maxTokens={100_000}
-        metrics={metrics()}
-        usedTokens={85_000}
-      />
+      <ContextOccupancy maxTokens={100_000} usedTokens={85_000} />
     );
     const danger = renderToStaticMarkup(
-      <ContextOccupancy
-        maxTokens={100_000}
-        metrics={metrics()}
-        usedTokens={96_000}
-      />
+      <ContextOccupancy maxTokens={100_000} usedTokens={96_000} />
     );
 
     expect(normal).toContain("text-muted-foreground");
@@ -159,7 +128,6 @@ describe("the Composer context Popover body", () => {
         <ContextBreakdownBody
           breakdown={breakdown}
           maxTokens={100_000}
-          metrics={metrics()}
           revisionKey=""
           usedTokens={12_000}
         />
@@ -172,18 +140,6 @@ describe("the Composer context Popover body", () => {
   });
 
   test("reads the breakdown only when the caller holds none", () => {
-    const renderBody = (held: ContextBreakdown | undefined) => () =>
-      renderToStaticMarkup(
-        <ContextBreakdownBody
-          breakdown={held}
-          maxTokens={100_000}
-          metrics={metrics()}
-          revisionKey=""
-          sessionId="session-1"
-          usedTokens={12_000}
-        />
-      );
-
     const held: ContextBreakdown | undefined = breakdown;
     const none: ContextBreakdown | undefined = undefined;
 
@@ -198,7 +154,6 @@ describe("the Composer context Popover body", () => {
       <ContextOccupancy
         breakdown={breakdown}
         maxTokens={100_000}
-        metrics={metrics()}
         usedTokens={12_000}
       />
     );
@@ -206,46 +161,49 @@ describe("the Composer context Popover body", () => {
     expect(html).toContain('aria-label="Context window usage"');
   });
 
-  test("draws the window, the branch usage, and the branch performance", () => {
+  test("draws the window, the selected category, and its share", () => {
     const panel = text(renderPanel({}));
 
     expect(
       missingFrom(panel, [
         "Context Window",
-        "40%",
-        "40K / 100K",
-        "Session Usage",
-        "Total70,000",
-        "Session Performance",
-        // Weighted time over the branch, and the average first output of it.
-        "Duration8s",
-        "Model6s",
-        "Tools2s",
-        "Avg first output300ms",
-        "Output speed25.0 tok/s",
+        "12K",
+        "System Prompt",
+        "System Prompt · 12% of the window",
+        "Estimated",
       ])
     ).toStrictEqual([]);
   });
 
-  test("leaves the performance section out when no turn reported time", () => {
-    const panel = text(
-      renderPanel({ metrics: metrics({ stepCount: 0, ttftCount: 0 }) })
-    );
+  test("selects the largest category and opens its details", () => {
+    const panel = text(renderPanel({ breakdown: withTools }));
 
-    expect(panel).toContain("Session Usage");
-    expect(panel).not.toContain("Session Performance");
-    expect(panel).not.toContain("Avg first output");
+    expect(panel).toContain("Base instructions");
+    expect(panel).not.toContain("Built-in tools");
   });
 
-  test("offers Compact only when the view can start one", () => {
+  test("names the selected model beside the title", () => {
+    expect(renderPanel({ modelName: "DeepSeek V4" })).toContain("DeepSeek V4");
+    expect(renderPanel({})).not.toContain("DeepSeek V4");
+  });
+
+  test("falls back to the used share without a breakdown", () => {
+    const html = renderPanel({ breakdown: null });
+
+    expect(text(html)).toContain("12K / 100K");
+    expect(html).toContain('data-slot="progress"');
+    expect(text(html)).not.toContain("System Prompt");
+  });
+
+  test("offers Compact in the footer when the view can start one", () => {
     expect(text(renderPanel({}))).not.toContain("Compact");
 
     const enabled = renderToStaticMarkup(
       <ContextOccupancyPanel
+        breakdown={breakdown}
         maxTokens={100_000}
-        metrics={metrics()}
         onCompact={() => {}}
-        usedTokens={40_000}
+        usedTokens={12_000}
       />
     );
     expect(text(enabled)).toContain("Compact");
@@ -263,13 +221,7 @@ describe("the Composer context Popover body", () => {
     const panel = text(renderPanel({ onCompact: () => {} }));
 
     expect(
-      missingFrom(panel, [
-        "上下文窗口",
-        "压缩",
-        "会话用量",
-        "会话性能",
-        "平均首次输出",
-      ])
+      missingFrom(panel, ["上下文窗口", "系统提示", "估算值", "压缩", "占窗口"])
     ).toStrictEqual([]);
   });
 });

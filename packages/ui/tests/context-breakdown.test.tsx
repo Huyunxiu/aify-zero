@@ -1,18 +1,14 @@
-import type {
-  AgentAssistantTurn,
-  AgentToolSet,
-  BranchMetrics,
-  ContextBreakdown,
-} from "@workspace/agent-client";
+import type { ContextBreakdown } from "@workspace/agent-client";
 import { CONTEXT_BREAKDOWN_CATEGORY_KEYS } from "@workspace/agent-client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, test } from "vitest";
 
 import {
-  ContextBreakdownRows,
+  ContextCategoryList,
+  ContextCompositionGrid,
   itemLabel,
+  presentCategories,
 } from "../src/blocks/context-breakdown";
-import { ContextOccupancyPanel } from "../src/blocks/token-context";
 import { i18n } from "../src/i18n";
 
 /** A breakdown with every category and the row kinds a real request makes. */
@@ -91,133 +87,133 @@ const breakdown: ContextBreakdown = {
   totalTokens: 40_000,
 };
 
-const metrics: BranchMetrics = {
-  durationMs: 8000,
-  modelTimeMs: 6000,
-  outputStreamMs: 4000,
-  outputTokensPerSecond: 25,
-  stepCount: 3,
-  ttftCount: 2,
-  ttftSumMs: 600,
-  toolTimeMs: 2000,
-  turnCount: 2,
-  usage: {
-    inputTokenDetails: {
-      cacheReadTokens: 40_000,
-      cacheWriteTokens: 5000,
-      noCacheTokens: 20_000,
-    },
-    inputTokens: 65_000,
-    outputTokenDetails: { reasoningTokens: 1000, textTokens: 4000 },
-    outputTokens: 5000,
-    totalTokens: 70_000,
-  },
-};
-
-const assistantTurn = (
-  id: string,
-  rate: number,
-  overrides: Partial<AgentAssistantTurn<AgentToolSet>["performance"]> = {}
-): AgentAssistantTurn<AgentToolSet> => ({
-  content: [],
-  createdAt: 0,
-  id,
-  performance: {
-    durationMs: 1000,
-    model: "test-model",
-    modelTimeMs: 900,
-    outputTokensPerSecond: rate,
-    stepCount: 1,
-    timeToFirstOutputMs: 300,
-    toolTimeMs: 100,
-    ...overrides,
-  },
-  status: "done",
-  type: "assistant",
-  usage: {
-    inputTokenDetails: {
-      cacheReadTokens: 0,
-      cacheWriteTokens: 0,
-      noCacheTokens: 20,
-    },
-    inputTokens: 20,
-    outputTokenDetails: { reasoningTokens: 0, textTokens: 100 },
-    outputTokens: 100,
-    totalTokens: 120,
-  },
-});
-
 const text = (html: string): string => html.replaceAll(/<[^>]*>/gu, "");
 
-const printedShares = (html: string): number[] =>
-  [...html.matchAll(/>(\d+(?:\.\d+)?)%</gu)].map((match) => Number(match[1]));
+const count = (html: string, pattern: RegExp): number =>
+  (html.match(pattern) ?? []).length;
 
-const renderPanel = (input: {
-  breakdown?: ContextBreakdown | null;
-  turns?: readonly AgentAssistantTurn<AgentToolSet>[];
-  unloadedTurnCount?: number;
-}): string =>
+const renderList = (
+  selectedKey?: ContextBreakdown["categories"][number]["key"]
+) =>
   renderToStaticMarkup(
-    <ContextOccupancyPanel
-      breakdown={input.breakdown}
-      maxTokens={100_000}
-      metrics={metrics}
-      turns={input.turns}
-      unloadedTurnCount={input.unloadedTurnCount}
-      usedTokens={40_000}
+    <ContextCategoryList
+      breakdown={breakdown}
+      onSelect={() => {}}
+      {...(selectedKey === undefined ? {} : { selectedKey })}
     />
   );
 
-describe("the Context Breakdown bar", () => {
-  test("draws one segment per present category", () => {
-    const html = renderPanel({ breakdown });
-
-    for (const fill of [
-      "bg-chart-1",
-      "bg-chart-2",
-      "bg-chart-3",
-      "bg-chart-4",
-      "bg-chart-5",
-    ]) {
-      expect(html).toContain(fill);
-    }
-    expect(html.match(/bg-chart-[1-5]/gu) ?? []).toHaveLength(5);
-    expect(html).not.toContain('data-slot="progress"');
-  });
-
-  test("falls back to the plain track without a breakdown", () => {
-    const html = renderPanel({ breakdown: null });
-
-    expect(html).toContain('data-slot="progress"');
-    expect(html).not.toContain("bg-chart-");
-    expect(text(html)).not.toContain("Estimated");
-  });
-});
-
-describe("the Context Breakdown rows", () => {
+describe("the category order", () => {
   afterEach(() => {
     void i18n.changeLanguage("en-US");
   });
 
-  test("lists every non-empty category, collapsed, with its share", () => {
-    const panel = text(renderPanel({ breakdown }));
+  test("keeps the fixed order and leaves an empty category out", () => {
+    const withEmpty: ContextBreakdown = {
+      categories: [
+        ...breakdown.categories,
+        { items: [], key: "memory", share: 0, tokens: 0 },
+      ],
+      totalTokens: breakdown.totalTokens,
+    };
 
     expect(
-      ["System Prompt", "Context Files", "Skills", "Tools", "Messages"].filter(
+      presentCategories(withEmpty).map((category) => category.key)
+    ).toStrictEqual(
+      CONTEXT_BREAKDOWN_CATEGORY_KEYS.filter((key) => key !== "memory")
+    );
+  });
+});
+
+describe("the composition grid", () => {
+  test("draws one square per share of the window", () => {
+    const html = renderToStaticMarkup(
+      <ContextCompositionGrid breakdown={breakdown} usedPercent={0.5} />
+    );
+
+    expect(count(html, /aspect-square/gu)).toBe(96);
+  });
+
+  test("fills half the grid when the window is half full", () => {
+    const html = renderToStaticMarkup(
+      <ContextCompositionGrid breakdown={breakdown} usedPercent={0.5} />
+    );
+
+    expect(count(html, /bg-muted/gu)).toBe(48);
+    expect(count(html, /bg-chart-/gu)).toBe(48);
+  });
+
+  test("leaves every square empty on an unused window", () => {
+    const html = renderToStaticMarkup(
+      <ContextCompositionGrid breakdown={breakdown} usedPercent={0} />
+    );
+
+    expect(count(html, /bg-muted/gu)).toBe(96);
+    expect(count(html, /bg-chart-/gu)).toBe(0);
+  });
+
+  test("fills every square on a full window", () => {
+    const html = renderToStaticMarkup(
+      <ContextCompositionGrid breakdown={breakdown} usedPercent={1} />
+    );
+
+    expect(count(html, /bg-muted/gu)).toBe(0);
+    expect(count(html, /bg-chart-/gu)).toBe(96);
+  });
+});
+
+describe("the category list", () => {
+  afterEach(() => {
+    void i18n.changeLanguage("en-US");
+  });
+
+  test("lists every present category with its count", () => {
+    const panel = text(renderList());
+
+    expect(
+      ["System Prompt", "Files", "Skills", "Tools", "Conversation"].filter(
         (label) => !panel.includes(label)
       )
     ).toStrictEqual([]);
     expect(
-      renderPanel({ breakdown }).match(/aria-expanded="false"/gu) ?? []
-    ).toHaveLength(5);
-    // A detail stays out until the reader opens its category, and the share
-    // reads against the whole Context Occupancy.
-    expect(
-      ["/project/AGENTS.md", "github"].filter((row) => panel.includes(row))
+      ["4K", "2K", "20K", "10K"].filter((row) => !panel.includes(row))
     ).toStrictEqual([]);
+    expect(count(renderList(), /aria-expanded="false"/gu)).toBe(5);
+  });
+
+  test("opens only the selected category", () => {
+    const html = renderList("contextFiles");
+    const panel = text(html);
+
+    expect(count(html, /aria-expanded="true"/gu)).toBe(1);
+    expect(count(html, /aria-expanded="false"/gu)).toBe(4);
+    expect(panel).toContain("AGENTS.md");
+    expect(panel).not.toContain("/project/AGENTS.md");
+    expect(panel).not.toContain("Base instructions");
+  });
+
+  test("names a selected section by its job", () => {
+    const panel = text(renderList("systemPrompt"));
+
+    expect(panel).toContain("Core rules");
+    expect(panel).toContain("Base instructions");
+  });
+
+  test("follows the active locale", async () => {
+    await i18n.changeLanguage("zh-CN");
+    const panel = text(renderList());
+
     expect(
-      ["10%", "25%", "Estimated"].filter((row) => !panel.includes(row))
+      ["系统提示", "文件", "技能", "工具", "对话"].filter(
+        (label) => !panel.includes(label)
+      )
     ).toStrictEqual([]);
+  });
+});
+
+describe("the item labels", () => {
+  afterEach(() => {
+    void i18n.changeLanguage("en-US");
   });
 
   test("names the Bot management section in both languages", async () => {
@@ -235,164 +231,5 @@ describe("the Context Breakdown rows", () => {
     expect(itemLabel(item, i18n.t)).toBe("Bot 管理");
 
     await i18n.changeLanguage("en-US");
-  });
-
-  test("omits a category that the record does not hold", () => {
-    const onlyPrompt: ContextBreakdown = {
-      categories: breakdown.categories.filter(
-        (category) =>
-          category.key === "systemPrompt" || category.key === "contextFiles"
-      ),
-      totalTokens: 40_000,
-    };
-    const panel = text(renderPanel({ breakdown: onlyPrompt }));
-
-    expect(panel).toContain("System Prompt");
-    expect(panel).toContain("Context Files");
-    expect(panel).not.toContain("Messages");
-  });
-
-  test("prints shares that add to 100 percent", () => {
-    const tokens = [61, 61, 61, 61, 56, 50];
-    const uneven: ContextBreakdown = {
-      categories: CONTEXT_BREAKDOWN_CATEGORY_KEYS.map((key, index) => ({
-        items: [],
-        key,
-        share: (tokens[index] ?? 0) / 300,
-        tokens: tokens[index] ?? 0,
-      })),
-      totalTokens: 300,
-    };
-    const shares = printedShares(
-      renderToStaticMarkup(<ContextBreakdownRows breakdown={uneven} />)
-    );
-
-    expect(shares).toHaveLength(6);
-    expect(shares.reduce((sum, share) => sum + share, 0)).toBeCloseTo(100, 10);
-  });
-
-  test("renders Bot Memory as the sixth category", () => {
-    const withMemory: ContextBreakdown = {
-      categories: [
-        ...breakdown.categories,
-        {
-          items: [{ kind: "memoryIndex", share: 0.025, tokens: 1000 }],
-          key: "memory",
-          share: 0.025,
-          tokens: 1000,
-        },
-      ],
-      totalTokens: 41_000,
-    };
-    const panel = text(renderPanel({ breakdown: withMemory }));
-
-    expect(panel).toContain("Memory");
-    expect(
-      renderPanel({ breakdown: withMemory }).match(/aria-expanded="false"/gu) ??
-        []
-    ).toHaveLength(6);
-  });
-
-  test("follows the active locale", async () => {
-    await i18n.changeLanguage("zh-CN");
-    const panel = text(renderPanel({ breakdown }));
-
-    expect(
-      ["系统提示", "上下文文件", "技能", "工具", "消息", "估算值"].filter(
-        (label) => !panel.includes(label)
-      )
-    ).toStrictEqual([]);
-  });
-});
-
-describe("the output throughput sparkline", () => {
-  test("is absent with fewer than two turns that reported a speed", () => {
-    const html = renderPanel({ turns: [assistantTurn("a1", 20)] });
-
-    expect(html).not.toContain("Output speed of the recent turns");
-  });
-
-  test("draws the speed of the recent turns and names the latest", () => {
-    const html = renderPanel({
-      turns: [assistantTurn("a1", 20), assistantTurn("a2", 30)],
-    });
-    const panel = text(html);
-
-    expect(html).toContain("Output speed of the recent turns");
-    expect(
-      [
-        "Turn 2",
-        "30.0 tok/s",
-        "test-model",
-        "Output 100",
-        "First output 300ms",
-      ].filter((row) => !panel.includes(row))
-    ).toStrictEqual([]);
-  });
-
-  test("keeps the turn number of an older page", () => {
-    const panel = text(
-      renderPanel({
-        turns: [assistantTurn("a1", 20), assistantTurn("a2", 30)],
-        unloadedTurnCount: 5,
-      })
-    );
-
-    expect(panel).toContain("Turn 7");
-  });
-
-  test("draws the step badge only for a multi-step turn", () => {
-    const single = text(
-      renderPanel({ turns: [assistantTurn("a1", 20), assistantTurn("a2", 30)] })
-    );
-    const multi = text(
-      renderPanel({
-        turns: [
-          assistantTurn("a1", 20),
-          assistantTurn("a2", 30, { stepCount: 3 }),
-        ],
-      })
-    );
-
-    expect(single).not.toContain("1 step");
-    expect(multi).toContain("3 steps");
-  });
-
-  test("marks a non-default effort and leaves the default out", () => {
-    const plain = text(
-      renderPanel({ turns: [assistantTurn("a1", 20), assistantTurn("a2", 30)] })
-    );
-    const high = text(
-      renderPanel({
-        turns: [
-          assistantTurn("a1", 20),
-          assistantTurn("a2", 30, { effort: "high" }),
-        ],
-      })
-    );
-
-    expect(plain).not.toContain("High");
-    expect(high).toContain("High");
-  });
-
-  test("names no streaming state", () => {
-    const panel = text(
-      renderPanel({ turns: [assistantTurn("a1", 20), assistantTurn("a2", 30)] })
-    );
-
-    expect(panel).not.toContain("Streaming");
-  });
-
-  test("uses only the palette tokens of the chart", () => {
-    const html = renderPanel({
-      turns: [assistantTurn("a1", 20), assistantTurn("a2", 30)],
-    });
-
-    expect(html).toContain("var(--chart-1)");
-    expect(html).toContain("var(--border)");
-    expect(html).toContain("var(--popover)");
-    // The average line is the only dashed stroke; the crosshair is solid.
-    expect(html).toContain('stroke-dasharray="3 3"');
-    expect(html).not.toMatch(/#[0-9a-f]{3,8}/iu);
   });
 });

@@ -6,11 +6,9 @@ import type {
 } from "@workspace/agent-client";
 import { CONTEXT_BREAKDOWN_CATEGORY_KEYS } from "@workspace/agent-client";
 import type { TFunction } from "i18next";
-import { ChevronRightIcon } from "lucide-react";
-import * as React from "react";
+import { ChevronUpIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { Progress } from "../components/progress";
 import { cn } from "../lib/utils";
 import {
   formatCompactTokenCount,
@@ -19,14 +17,30 @@ import {
 } from "./metrics-breakdown";
 
 /** One colour role per category, in the fixed order of the contract. */
-const CATEGORY_FILLS: Record<ContextBreakdownCategoryKey, string> = {
-  contextFiles: "bg-chart-2",
-  memory: "bg-chart-6",
-  messages: "bg-chart-5",
-  skills: "bg-chart-3",
-  systemPrompt: "bg-chart-1",
-  tools: "bg-chart-4",
+const CATEGORY_CELL_FILLS: Record<ContextBreakdownCategoryKey, string> = {
+  contextFiles: "bg-chart-2/50",
+  memory: "bg-chart-6/50",
+  messages: "bg-chart-5/50",
+  skills: "bg-chart-3/50",
+  systemPrompt: "bg-chart-1/50",
+  tools: "bg-chart-4/50",
 };
+
+const CATEGORY_SWATCHES: Record<ContextBreakdownCategoryKey, string> = {
+  contextFiles: "bg-chart-2/70",
+  memory: "bg-chart-6/70",
+  messages: "bg-chart-5/70",
+  skills: "bg-chart-3/70",
+  systemPrompt: "bg-chart-1/70",
+  tools: "bg-chart-4/70",
+};
+
+/** The kinds that name a place, so their rows read as code. */
+const PATH_KINDS = new Set<ContextBreakdownItem["kind"]>([
+  "contextFile",
+  "loadedSkill",
+  "mcpServer",
+]);
 
 /** The translation names of the built-in instructions sections. */
 const SECTION_LABEL_KEYS = {
@@ -42,83 +56,87 @@ const SECTION_LABEL_KEYS = {
   "tool-catalog": "toolCatalog",
 } as const;
 
-/** Splits the printed shares in tenths, so the column adds to 100 percent. */
-function displayShareTenths(shares: readonly number[]): number[] {
-  const total = shares.reduce((sum, share) => sum + share, 0);
-  if (total <= 0) {
-    return shares.map(() => 0);
-  }
-
-  const exact = shares.map((share) => (share / total) * 1000);
-  const floors = exact.map((value) => Math.floor(value));
-  const tenths = [...floors];
-  let remaining = 1000 - floors.reduce((sum, value) => sum + value, 0);
-  const order = exact
-    .map((value, index) => ({ index, rest: value - (floors[index] ?? 0) }))
-    .toSorted(
-      (left, right) => right.rest - left.rest || left.index - right.index
-    );
-
-  for (const slot of order) {
-    if (remaining <= 0) {
-      break;
-    }
-    tenths[slot.index] = (tenths[slot.index] ?? 0) + 1;
-    remaining -= 1;
-  }
-
-  return tenths;
-}
-
-const formatShare = (locale: string, tenths: number): string =>
-  new Intl.NumberFormat(locale, {
-    maximumFractionDigits: 1,
-    style: "percent",
-  }).format(tenths / 1000);
+/** How many squares the composition grid draws, at 24 a row. */
+const GRID_CELLS = 96;
 
 /**
- * The window bar: one segment per present category, or the plain track.
+ * The categories a breakdown holds, in the fixed order of the contract.
  *
- * Without a breakdown the bar keeps its old reading, so a legacy session and a
- * request whose bodies are gone draw the same quiet track, not an empty chart.
- * @param props.breakdown - the breakdown, or none.
+ * An empty category is left out: it would add a colour and a row that the
+ * window does not use.
+ * @param breakdown - the breakdown to read.
+ * @returns the categories that hold tokens.
+ */
+export function presentCategories(
+  breakdown: ContextBreakdown
+): ContextBreakdownCategory[] {
+  return CONTEXT_BREAKDOWN_CATEGORY_KEYS.flatMap((key) => {
+    const category = breakdown.categories.find((entry) => entry.key === key);
+
+    return category === undefined || category.tokens <= 0 ? [] : [category];
+  });
+}
+
+/**
+ * The composition grid: one square per share of the window.
+ *
+ * The filled part of the grid is the used part of the window, and each colour
+ * fills it in proportion to its category. A reader compares the colours the
+ * same way in every session, because the order of the categories is fixed.
+ * @param props.breakdown - the breakdown to draw.
  * @param props.usedPercent - the share of the window in use, from 0 to 1.
  */
-export const ContextUsageBar = ({
+export const ContextCompositionGrid = ({
   breakdown,
   usedPercent,
 }: {
-  breakdown?: ContextBreakdown | null;
+  breakdown: ContextBreakdown;
   usedPercent: number;
 }) => {
-  if (breakdown === null || breakdown === undefined) {
-    return (
-      <Progress
-        className="h-2 w-full"
-        value={Math.min(100, Math.max(0, usedPercent * 100))}
-      />
-    );
-  }
+  const categories = presentCategories(breakdown);
+  const totalShare = categories.reduce(
+    (sum, category) => sum + category.share,
+    0
+  );
+  const filled = Math.min(
+    GRID_CELLS,
+    Math.round(Math.min(1, Math.max(0, usedPercent)) * GRID_CELLS)
+  );
+  const lastFill =
+    categories.length === 0
+      ? undefined
+      : CATEGORY_CELL_FILLS[categories.at(-1)!.key];
 
-  // The segments fill only the occupied part of the window, so the bar still
-  // answers "how full is it" and not only "what fills it".
+  const fillAt = (cell: number): string | undefined => {
+    if (cell >= filled || totalShare <= 0) {
+      return undefined;
+    }
+    const position = (cell + 0.5) / filled;
+    let running = 0;
+    for (const category of categories) {
+      running += category.share / totalShare;
+      if (position <= running) {
+        return CATEGORY_CELL_FILLS[category.key];
+      }
+    }
+
+    return lastFill;
+  };
+
   return (
     <div
       aria-hidden="true"
-      className="h-2 w-full overflow-hidden rounded-full bg-muted"
+      className="grid grid-cols-[repeat(24,minmax(0,1fr))] gap-0.5"
     >
-      <div
-        className="flex h-full gap-px overflow-hidden"
-        style={{ width: `${Math.min(1, Math.max(0, usedPercent)) * 100}%` }}
-      >
-        {breakdown.categories.map((category) => (
-          <div
-            className={cn("h-full", CATEGORY_FILLS[category.key])}
-            key={category.key}
-            style={{ flexBasis: 0, flexGrow: category.share }}
-          />
-        ))}
-      </div>
+      {Array.from({ length: GRID_CELLS }, (_, cell) => (
+        <span
+          className={cn(
+            "aspect-square rounded-[2px]",
+            fillAt(cell) ?? "bg-muted"
+          )}
+          key={cell}
+        />
+      ))}
     </div>
   );
 };
@@ -160,124 +178,121 @@ function showsCount(item: ContextBreakdownItem): boolean {
   return item.count !== undefined && item.count > 0;
 }
 
+/** The last segment of a path, which is the name a reader knows the file by. */
+function baseName(item: ContextBreakdownItem): string {
+  if (item.kind !== "contextFile" || item.name === undefined) {
+    return "";
+  }
+
+  const segments = item.name.split("/").filter((segment) => segment.length > 0);
+
+  return segments.at(-1) ?? item.name;
+}
+
 /**
- * One category: its name, its share, and its details on demand.
+ * The categories of the window, and the details of the selected one.
  *
- * A category stays collapsed until the reader asks. Opening one does not close
- * another, so two parts of the window compare side by side.
- * @param props.category - one category of the breakdown.
- * @param props.shareTenths - the tenths of a percent this row prints.
+ * One category stays open at a time: the selected row carries the big number
+ * and the footer share, so the panel answers one question at a time.
+ * @param props.breakdown - the breakdown to list.
+ * @param props.selectedKey - the category the panel reads now.
+ * @param props.onSelect - reports a category the reader picked.
  */
-const CategoryRows = ({
-  category,
-  shareTenths,
+export const ContextCategoryList = ({
+  breakdown,
+  onSelect,
+  selectedKey,
 }: {
-  category: ContextBreakdownCategory;
-  shareTenths: number;
+  breakdown: ContextBreakdown;
+  selectedKey?: ContextBreakdownCategoryKey;
+  onSelect: (key: ContextBreakdownCategoryKey) => void;
 }) => {
   const { t } = useTranslation();
   const locale = useMetricsLocale();
-  const [open, setOpen] = React.useState(false);
-  const label = t(`metrics.context.breakdown.categories.${category.key}`);
-
-  return (
-    <div className="flex flex-col">
-      <button
-        aria-expanded={open}
-        className="flex items-center gap-1.5 rounded-sm px-1 py-0.5 text-left text-xs tabular-nums hover:bg-accent hover:text-accent-foreground"
-        onClick={() => setOpen((value) => !value)}
-        type="button"
-      >
-        <ChevronRightIcon
-          className={cn(
-            "size-3 shrink-0 transition-transform",
-            open && "rotate-90"
-          )}
-        />
-        <span className="min-w-0 flex-1 truncate">{label}</span>
-        <span className="shrink-0 text-muted-foreground">
-          {formatCompactTokenCount(category.tokens, locale)}
-        </span>
-        <span className="w-9 shrink-0 text-right text-muted-foreground">
-          {formatShare(locale, shareTenths)}
-        </span>
-      </button>
-      {open && (
-        <ul className="flex flex-col gap-0.5 pb-1 pl-5">
-          {category.items.map((item, index) => {
-            const name = itemLabel(item, t);
-            const text = showsCount(item)
-              ? `${name} (${formatCount(item.count ?? 0, locale)})`
-              : name;
-
-            return (
-              <li
-                className="flex items-center justify-between gap-2 text-xs tabular-nums"
-                key={`${item.kind}-${item.name ?? ""}-${index}`}
-              >
-                <span
-                  className={cn(
-                    "min-w-0 truncate text-muted-foreground",
-                    (item.kind === "contextFile" ||
-                      item.kind === "loadedSkill" ||
-                      item.kind === "mcpServer") &&
-                      "font-mono"
-                  )}
-                  title={text}
-                >
-                  {text}
-                </span>
-                <span className="shrink-0 text-muted-foreground">
-                  {formatCompactTokenCount(item.tokens, locale)}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </div>
-  );
-};
-
-/**
- * The five categories of the Context Breakdown.
- *
- * The rows keep the fixed order of the contract, so the colour of a segment
- * and the order of the list stay the same from one session to the next.
- * @param props.breakdown - the breakdown to list.
- */
-export const ContextBreakdownRows = ({
-  breakdown,
-}: {
-  breakdown: ContextBreakdown;
-}) => {
-  const { t } = useTranslation();
-  const categories = CONTEXT_BREAKDOWN_CATEGORY_KEYS.flatMap((key) => {
-    const category = breakdown.categories.find((entry) => entry.key === key);
-
-    return category === undefined ? [] : [category];
-  });
+  const categories = presentCategories(breakdown);
 
   if (categories.length === 0) {
     return null;
   }
 
-  const tenths = displayShareTenths(
-    categories.map((category) => category.share)
-  );
-
   return (
-    <div className="flex flex-col gap-0.5">
-      {categories.map((category, index) => (
-        <CategoryRows
-          category={category}
-          key={category.key}
-          shareTenths={tenths[index] ?? 0}
-        />
-      ))}
-      <span className="px-1 text-muted-foreground text-xs">
-        {t("metrics.context.breakdown.estimated")}
-      </span>
-    </div>
+    <ul className="flex flex-col">
+      {categories.map((category) => {
+        const selected = category.key === selectedKey;
+        const hasItems = category.items.length > 0;
+        const label = t(`metrics.context.breakdown.categories.${category.key}`);
+
+        return (
+          <li key={category.key}>
+            <button
+              aria-expanded={selected && hasItems}
+              className={cn(
+                "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm tabular-nums",
+                selected ? "bg-muted" : "hover:bg-accent"
+              )}
+              onClick={() => onSelect(category.key)}
+              type="button"
+            >
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "size-2.5 shrink-0 rounded-[3px]",
+                  CATEGORY_SWATCHES[category.key]
+                )}
+              />
+              <span className="flex min-w-0 flex-1 items-center gap-1">
+                <span className="truncate">{label}</span>
+                {selected && hasItems ? (
+                  <ChevronUpIcon
+                    aria-hidden="true"
+                    className="size-3.5 shrink-0 text-muted-foreground"
+                  />
+                ) : null}
+              </span>
+              <span
+                className={cn(
+                  "shrink-0",
+                  selected ? "font-medium" : "text-muted-foreground"
+                )}
+              >
+                {formatCompactTokenCount(category.tokens, locale)}
+              </span>
+            </button>
+            {selected && hasItems ? (
+              <ul className="flex flex-col pb-1">
+                {category.items.map((item, index) => {
+                  const name = itemLabel(item, t);
+                  const text = showsCount(item)
+                    ? `${name} (${formatCount(item.count ?? 0, locale)})`
+                    : name;
+                  const shown =
+                    item.kind === "contextFile" ? baseName(item) : text;
+
+                  return (
+                    <li
+                      className="flex items-center justify-between gap-2 py-1 pr-2 pl-7 text-sm tabular-nums"
+                      key={`${item.kind}-${item.name ?? ""}-${index}`}
+                    >
+                      <span
+                        className={cn(
+                          "min-w-0 truncate text-muted-foreground",
+                          PATH_KINDS.has(item.kind) && "font-mono"
+                        )}
+                        title={text}
+                      >
+                        {shown}
+                      </span>
+                      <span className="shrink-0 text-muted-foreground">
+                        {formatCompactTokenCount(item.tokens, locale)}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : null}
+          </li>
+        );
+      })}
+    </ul>
   );
 };

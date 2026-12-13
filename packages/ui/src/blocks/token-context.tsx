@@ -1,11 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import type {
-  AgentToolSet,
-  AgentTurn,
-  BranchMetrics,
   ContextBreakdown,
+  ContextBreakdownCategory,
+  ContextBreakdownCategoryKey,
 } from "@workspace/agent-client";
 import { ICON_STROKE_WIDTH } from "@workspace/ui/theme";
+import { SparklesIcon } from "lucide-react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "../components/button";
@@ -15,19 +16,16 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "../components/popover";
+import { Progress } from "../components/progress";
 import { contextBreakdownQueryOptions } from "../lib/context-breakdown-query";
 import { client } from "../lib/orpc";
-import { outputThroughputPoints } from "../lib/output-throughput";
 import { cn } from "../lib/utils";
-import { ContextBreakdownRows, ContextUsageBar } from "./context-breakdown";
 import {
-  formatCompactTokenCount,
-  MetricsSection,
-  PerformanceRows,
-  TokenUsageRows,
-  useMetricsLocale,
-} from "./metrics-breakdown";
-import { OutputThroughputSparkline } from "./output-throughput";
+  ContextCategoryList,
+  ContextCompositionGrid,
+  presentCategories,
+} from "./context-breakdown";
+import { formatCompactTokenCount, useMetricsLocale } from "./metrics-breakdown";
 
 const ICON_RADIUS = 10;
 const ICON_VIEWBOX = 24;
@@ -122,116 +120,166 @@ const ContextIcon = ({ usedPercent }: { usedPercent: number }) => {
   );
 };
 
+/**
+ * The category that fills most of the window.
+ *
+ * The panel opens on it, so the first read is the part a reader is most likely
+ * to act on.
+ * @param categories - the categories the breakdown holds.
+ * @returns the heaviest category, or none when the list is empty.
+ */
+function largestCategory(
+  categories: readonly ContextBreakdownCategory[]
+): ContextBreakdownCategory | undefined {
+  let best: ContextBreakdownCategory | undefined;
+
+  for (const category of categories) {
+    if (best === undefined || category.tokens > best.tokens) {
+      best = category;
+    }
+  }
+
+  return best;
+}
+
+/** The selected Model, as a quiet badge beside the title. */
+const ModelBadge = ({ name }: { name: string }) => (
+  <span className="flex max-w-[9rem] items-center gap-1.5 rounded-md bg-accent px-2 py-1 text-muted-foreground text-xs">
+    <SparklesIcon aria-hidden="true" className="size-3.5 shrink-0" />
+    <span className="truncate">{name}</span>
+  </span>
+);
+
 export type ContextOccupancyPanelProps = {
   /** The footprint of the prompt the next call will read. */
   usedTokens: number;
   /** The window of the selected model. */
   maxTokens: number;
-  /** The cumulative facts of the branch, inherited turns included. */
-  metrics: BranchMetrics;
   /** Starts a compaction; absent when this view cannot compact. */
   onCompact?: () => void;
   /** Whether the Compact action may run now. */
   compactDisabled?: boolean;
   /**
    * What fills the window. `null` says the read found no breakdown; the panel
-   * then draws the rows it can without one.
+   * then draws the share it can without one.
    */
   breakdown?: ContextBreakdown | null;
-  /** The loaded branch, for the recent output speeds. */
-  turns?: readonly AgentTurn<AgentToolSet>[];
-  /** The settled Assistant Turns older than the loaded page. */
-  unloadedTurnCount?: number;
+  /** The selected Model's name; absent leaves the badge out. */
+  modelName?: string;
 };
 
 /**
  * The body of the Composer's context Popover.
  *
- * It answers three questions in the order a reader asks them: what fills the
- * window now, what the whole branch has spent, and how fast it ran. The last
- * section is left out when no turn reported time, so a legacy record draws no
- * zeros.
+ * It answers what fills the window now: the selected category, the composition
+ * of the whole window, and one row per category. What the branch has spent and
+ * how fast it ran live in the performance Popover instead.
  */
 export const ContextOccupancyPanel = ({
   breakdown,
   compactDisabled = false,
-  metrics,
   maxTokens,
+  modelName,
   onCompact,
-  turns,
-  unloadedTurnCount = 0,
   usedTokens,
 }: ContextOccupancyPanelProps) => {
   const { t } = useTranslation();
   const locale = useMetricsLocale();
-  const {
-    label: percentLabel,
-    tone,
-    usedPercent,
-  } = useOccupancy(usedTokens, maxTokens);
+  const { label: percentLabel, usedPercent } = useOccupancy(
+    usedTokens,
+    maxTokens
+  );
   const used = formatCompactTokenCount(usedTokens, locale);
   const limit = formatCompactTokenCount(maxTokens, locale);
-  const hasPerformance = metrics.stepCount > 0;
-  const averageTtftMs =
-    metrics.ttftCount > 0 ? metrics.ttftSumMs / metrics.ttftCount : undefined;
-  const throughputPoints =
-    turns === undefined
+  const [selectedKey, setSelectedKey] = useState<ContextBreakdownCategoryKey>();
+  const categories =
+    breakdown === null || breakdown === undefined
       ? []
-      : outputThroughputPoints(turns, { unloadedTurnCount });
+      : presentCategories(breakdown);
+  const largest = largestCategory(categories);
+  const selected =
+    categories.find((category) => category.key === selectedKey) ?? largest;
+  const selectedLabel =
+    selected === undefined
+      ? undefined
+      : t(`metrics.context.breakdown.categories.${selected.key}`);
+  const selectedShare =
+    selected === undefined || maxTokens <= 0
+      ? "0%"
+      : new Intl.NumberFormat(locale, {
+          maximumFractionDigits: 0,
+          style: "percent",
+        }).format(selected.tokens / maxTokens);
+  const compact =
+    onCompact === undefined ? null : (
+      <Button
+        className="h-6 shrink-0 px-1.5 text-xs"
+        disabled={compactDisabled}
+        onClick={onCompact}
+        size="xs"
+        type="button"
+        variant="ghost"
+      >
+        {t("metrics.context.compact")}
+      </Button>
+    );
 
   return (
-    <>
-      <MetricsSection
-        action={
-          onCompact === undefined ? undefined : (
-            <Button
-              className="h-6 px-1.5 text-xs"
-              disabled={compactDisabled}
-              onClick={onCompact}
-              size="xs"
-              type="button"
-              variant="ghost"
-            >
-              {t("metrics.context.compact")}
-            </Button>
-          )
-        }
-        title={t("metrics.context.title")}
-      >
-        <div className="flex items-center justify-between gap-3 text-xs tabular-nums">
-          <span className={cn("font-medium", TONE_TEXT[tone])}>
-            {percentLabel}
+    <section className="flex flex-col gap-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="font-semibold text-sm">{t("metrics.context.title")}</h3>
+        {modelName === undefined ? null : <ModelBadge name={modelName} />}
+      </div>
+      <div className="flex items-end justify-between gap-3 pt-1">
+        <div className="flex min-w-0 items-baseline gap-2">
+          <span className="font-semibold text-2xl tabular-nums tracking-tight">
+            {formatCompactTokenCount(selected?.tokens ?? usedTokens, locale)}
           </span>
-          <span className="text-muted-foreground">
-            {t("metrics.context.used", { limit, used })}
-          </span>
+          {selectedLabel === undefined ? null : (
+            <span className="truncate text-muted-foreground text-sm">
+              {selectedLabel}
+            </span>
+          )}
         </div>
-        <ContextUsageBar breakdown={breakdown} usedPercent={usedPercent} />
-        {breakdown === null || breakdown === undefined ? null : (
-          <ContextBreakdownRows breakdown={breakdown} />
-        )}
-      </MetricsSection>
-      <div className="border-t" />
-      <MetricsSection title={t("metrics.session.usage")}>
-        <TokenUsageRows usage={metrics.usage} />
-      </MetricsSection>
-      {hasPerformance && (
+        <span className="shrink-0 rounded-md bg-accent px-2 py-0.5 font-medium text-foreground/80 text-xs tabular-nums">
+          {percentLabel}
+        </span>
+      </div>
+      {breakdown === null || breakdown === undefined ? (
+        <Progress
+          className="h-2 w-full"
+          value={Math.min(100, Math.max(0, usedPercent * 100))}
+        />
+      ) : (
         <>
-          <div className="border-t" />
-          <MetricsSection title={t("metrics.session.performance")}>
-            <PerformanceRows
-              average
-              durationMs={metrics.durationMs}
-              modelTimeMs={metrics.modelTimeMs}
-              outputTokensPerSecond={metrics.outputTokensPerSecond}
-              timeToFirstOutputMs={averageTtftMs}
-              toolTimeMs={metrics.toolTimeMs}
-            />
-            <OutputThroughputSparkline points={throughputPoints} />
-          </MetricsSection>
+          <ContextCompositionGrid
+            breakdown={breakdown}
+            usedPercent={usedPercent}
+          />
+          <ContextCategoryList
+            breakdown={breakdown}
+            onSelect={setSelectedKey}
+            selectedKey={selected?.key}
+          />
+          <span className="px-2 text-muted-foreground text-xs">
+            {t("metrics.context.breakdown.estimated")}
+          </span>
         </>
       )}
-    </>
+      <div className="border-t pt-2">
+        <div className="flex items-center justify-between gap-2">
+          <span className="min-w-0 truncate text-muted-foreground text-xs">
+            {selectedLabel === undefined
+              ? t("metrics.context.used", { limit, used })
+              : t("metrics.context.windowShare", {
+                  category: selectedLabel,
+                  percent: selectedShare,
+                })}
+          </span>
+          {compact}
+        </div>
+      </div>
+    </section>
   );
 };
 
@@ -250,9 +298,9 @@ export type ContextOccupancyProps = Omit<
 /**
  * The Composer's context gauge and its Popover.
  *
- * The trigger answers "how full is the window"; the Popover answers the three
- * questions behind it. It opens on click, so a touch reader can use it and a
- * pointer cannot dismiss it by accident.
+ * The trigger answers "how full is the window"; the Popover answers what fills
+ * it. It opens on click, so a touch reader can use it and a pointer cannot
+ * dismiss it by accident.
  */
 export const ContextOccupancy = ({
   breakdown,
@@ -288,9 +336,12 @@ export const ContextOccupancy = ({
         <span className="font-medium text-xs tabular-nums">{percentLabel}</span>
         <ContextIcon usedPercent={usedPercent} />
       </PopoverTrigger>
-      <PopoverContent align="end" className="max-h-[70vh] w-80 overflow-y-auto">
+      <PopoverContent
+        align="end"
+        className="max-h-[70vh] w-[22rem] overflow-y-auto"
+      >
         <PopoverTitle className="sr-only">
-          {t("metrics.context.title")}
+          {t("metrics.context.panel")}
         </PopoverTitle>
         <ContextBreakdownBody
           {...props}

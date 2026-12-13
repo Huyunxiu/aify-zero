@@ -329,18 +329,20 @@
     },
     "context": {
       "label": "Context window usage",
+      "panel": "Context",
       "title": "Context Window",
       "compact": "Compact",
       "used": "{{used}} / {{limit}}",
+      "windowShare": "{{category}} · {{percent}} of the window",
       "breakdown": {
         "estimated": "Estimated",
         "turn": "Turn {{number}}",
         "categories": {
           "systemPrompt": "System Prompt",
-          "contextFiles": "Context Files",
+          "contextFiles": "Files",
           "skills": "Skills",
           "tools": "Tools",
-          "messages": "Messages",
+          "messages": "Conversation",
           "memory": "Memory"
         },
         "kinds": {
@@ -387,13 +389,15 @@
       "total": "Total"
     },
     "performance": {
+      "label": "Session performance",
+      "panel": "Performance",
       "duration": "Duration",
       "model": "Model",
       "tools": "Tools",
       "firstOutput": "First output",
       "averageFirstOutput": "Avg first output",
       "outputSpeed": "Output speed",
-      "tokensPerSecond": "{{rate}} tok/s",
+      "tokensPerSecond": "{{rate}} t/s",
       "outputTokens": "Output {{tokens}}",
       "sparkline": "Output speed of the recent turns"
     }

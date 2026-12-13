@@ -329,18 +329,20 @@
     },
     "context": {
       "label": "上下文窗口占用",
+      "panel": "上下文",
       "title": "上下文窗口",
       "compact": "压缩",
       "used": "{{used}} / {{limit}}",
+      "windowShare": "{{category}} · 占窗口 {{percent}}",
       "breakdown": {
         "estimated": "估算值",
         "turn": "第 {{number}} 回合",
         "categories": {
           "systemPrompt": "系统提示",
-          "contextFiles": "上下文文件",
+          "contextFiles": "文件",
           "skills": "技能",
           "tools": "工具",
-          "messages": "消息",
+          "messages": "对话",
           "memory": "记忆"
         },
         "kinds": {
@@ -387,13 +389,15 @@
       "total": "合计"
     },
     "performance": {
+      "label": "会话性能",
+      "panel": "性能",
       "duration": "总耗时",
       "model": "模型",
       "tools": "工具",
       "firstOutput": "首次输出",
       "averageFirstOutput": "平均首次输出",
       "outputSpeed": "输出速度",
-      "tokensPerSecond": "{{rate}} token/秒",
+      "tokensPerSecond": "{{rate}} t/秒",
       "outputTokens": "输出 {{tokens}}",
       "sparkline": "近期回合的输出速度"
     }
