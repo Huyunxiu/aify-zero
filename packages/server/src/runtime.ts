@@ -47,6 +47,7 @@ import { createSessionHostResolver } from "./session/agent";
 import { createSessionDirectoryResolver } from "./session/directories";
 import { createSessionHost } from "./session/host";
 import { createSubagentHostResolver } from "./session/subagent-host";
+import { SQLiteArtifactStore } from "./storage/artifact-store";
 import { AutomationStore } from "./storage/automation-store";
 import {
   createSessionEventLog,
@@ -124,6 +125,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     compressIdleDays: eventLogSettings.compressIdleDays,
   });
   const jobs = new JobRegistry();
+  const artifactStore = new SQLiteArtifactStore(options.db, paths);
   const sandboxes = createSandboxRegistry({ env });
   const outboxChannels = createOutboxChannels();
   const botsChanged = createBotsChangedChannel();
@@ -218,6 +220,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     mcpManager: mcpHost.manager,
     paths,
     transcripts: store.transcripts,
+    artifacts: artifactStore,
     sessionKindOf: async (sessionId) => {
       const session = await store.getSessionById(sessionId);
       return session?.kind ?? "side";
@@ -236,6 +239,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     mcpManager: mcpHost.manager,
     paths,
     transcripts: store.transcripts,
+    artifacts: artifactStore,
     env,
     loadAllowRules,
     onJudgeEvent,
@@ -265,6 +269,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     jobs,
     timers: store,
     outbox: store,
+    artifacts: artifactStore,
     ...(subagentLimit === undefined ? {} : { subagentLimit }),
     ...(subagentTimeoutMs === undefined ? {} : { subagentTimeoutMs }),
     resolveHost: resolveSessionHost,
@@ -494,6 +499,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     env,
     paths,
     store,
+    artifactStore,
     jobs,
     sandboxes,
     outboxChannels,

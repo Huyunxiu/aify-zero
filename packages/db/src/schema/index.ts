@@ -550,7 +550,17 @@ export const turn_table = sqliteTable(
         key: string;
         revisionNumber: number;
         title: string;
-        kind: string;
+        kind:
+          | "image"
+          | "gallery"
+          | "html"
+          | "video"
+          | "markdown"
+          | "pdf"
+          | "csv"
+          | "office"
+          | "bundle"
+          | "file";
         thumbPath?: string;
       }[];
     }>(),

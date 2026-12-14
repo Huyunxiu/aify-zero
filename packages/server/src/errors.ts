@@ -222,6 +222,22 @@ export const ErrorMap = {
     message: "The response would exceed the size limit.",
     data: z.object({ path: z.string(), limit: z.number() }),
   },
+  ARTIFACT_NOT_FOUND: {
+    status: 404,
+    message: "The requested Artifact was not found.",
+    data: z.object({ artifactId: z.string() }),
+  },
+  ARTIFACT_REVISION_NOT_FOUND: {
+    status: 404,
+    message: "The requested Artifact Revision was not found.",
+    data: z.object({ artifactId: z.string(), revisionId: z.string() }),
+  },
+  ARTIFACT_RESTORE_NO_TARGET: {
+    status: 400,
+    message:
+      "This Artifact Revision has no original workspace path. Specify a target path to restore it.",
+    data: z.object({ artifactId: z.string(), revisionId: z.string() }),
+  },
 } satisfies ErrorMapType;
 
 /** Every code above, i.e. the whole set a throw site may use. */
