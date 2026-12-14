@@ -78,15 +78,24 @@ mkdir -p "$DATA/bots/default/skills/tdd"
 } > "$DATA/bots/default/skills/tdd/SKILL.md"
 ```
 
+进会话之前，先给假模型配一个上下文窗口，并把自动压缩让开。手工压缩只有在历史超过压力阈值时才会
+执行，而默认的自动压缩在同一时刻就会先压掉，`/compact` 于是无事可做。
+
+- 设置 → 供应商 → 那个假供应商 → `fake-fast` → **context window** 填 `20`。这个字段的单位是
+  **千 token**：`20` 是两万 token，填 `20000` 会变成两千万、永远不触发。窗口小于等于 16,384 的
+  reserve 会一点空间都不剩、直接禁用压缩。
+- Bot 设置 → 压缩 → **关掉自动压缩**，**保留最近 token** 填 `4000`。
+
 然后在会话里：
 
-1. 发 `hello`，场景会回一句。这一轮是故意留的：`/compact` 只在回合边界切，只有一个用户回合时
-   切点前面没有东西，API 就会回 `NOTHING_TO_COMPACT`。
+1. 发两条长消息，各几千字，让历史越过约 3,600 token 的阈值。场景对它们都回 `Understood.`。
 2. 发 `load the skill tdd`。对：步骤链里出现 `load-skill` 步骤，结果是整段正文，带
    `Skill directory:` 行，没有 `<skill_resources>` 块 —— 这个技能只有一个文件。
 3. 在输入框的 `/` 命令菜单里选 `/compact` —— 它是菜单项，不是打出来的文本。对：出现压缩步骤，
-   随后那条回答是摘要。如果仍然回 `NOTHING_TO_COMPACT`，说明历史比 Bot 的 `keepRecentTokens`
-   （默认 20,000）短：在 Bot 的压缩设置里调小它再试。
+   随后那条回答是摘要。
+
+   场景里每一步都有按文本认领的规则，所以多发的填充消息会被回答，而不是吃掉下一步要用的那条规则。
+
 4. 发 `load the skill tdd again`。
 
 对：第二次 `load-skill` 的结果只有一行 ——

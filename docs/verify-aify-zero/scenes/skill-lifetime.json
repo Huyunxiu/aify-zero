@@ -7,16 +7,22 @@
       "answer": "## Goal\nThe operator loaded a skill and kept working."
     },
     { "when": { "stream": false }, "answer": "Skill lifetime" },
-    { "when": { "stream": true }, "answer": "A short first turn." },
     {
-      "when": { "stream": true },
+      "when": { "stream": true, "bodyContains": "is already loaded above" },
+      "answer": "Still loaded."
+    },
+    {
+      "when": { "stream": true, "bodyContains": "load the skill tdd again" },
       "toolCall": { "name": "load-skill", "args": { "skill": "tdd" } }
     },
-    { "when": { "stream": true }, "answer": "The skill is loaded." },
     {
-      "when": { "stream": true },
+      "when": { "stream": true, "bodyContains": "<skill_content" },
+      "answer": "The skill is loaded."
+    },
+    {
+      "when": { "stream": true, "bodyContains": "load the skill tdd" },
       "toolCall": { "name": "load-skill", "args": { "skill": "tdd" } }
     },
-    { "when": { "stream": true }, "answer": "The skill was already loaded." }
+    { "when": { "stream": true }, "answer": "Understood." }
   ]
 }
