@@ -16,9 +16,31 @@ export const MAX_LISTED_RESOURCES = 6;
  * The opening tag of a rendered skill.
  *
  * The harness reads this prefix to tell skill instructions from other tool
- * output. It is the one string that both the renderer and the reader agree on.
+ * output. The renderer writes it and the readers match it, so the grammar has
+ * one home.
  */
-export const SKILL_CONTENT_TAG = "<skill_content";
+export function skillBlockOpener(name: string): string {
+  return `<skill_content name="${name}">`;
+}
+
+/** The name a rendered block gives itself, or nothing when the text is no block. */
+export function skillBlockName(text: string): string | undefined {
+  const match = /^<skill_content name="([^"]+)">/u.exec(text);
+  return match?.[1];
+}
+
+/** Whether this text is a rendered skill block. */
+export function isSkillBlock(text: string): boolean {
+  return skillBlockName(text.trimStart()) !== undefined;
+}
+
+/** The text of one tool result, whatever shape its output took. */
+export function toolResultText(part: {
+  readonly output: unknown;
+}): string | undefined {
+  const { value } = part.output as { value?: unknown };
+  return typeof value === "string" ? value : undefined;
+}
 
 /** One skill as the model reads it: the instructions, and where they live. */
 export type SkillFile = {
@@ -107,7 +129,7 @@ export function renderSkillContent(
   resources: readonly string[]
 ): string {
   const lines = [
-    `<skill_content name="${skill.name}">`,
+    skillBlockOpener(skill.name),
     skill.body,
     `Skill directory: ${skillDirectory(skill.location)}`,
     "Relative paths in this skill resolve against that directory.",

@@ -16,22 +16,31 @@ const CHECKPOINT_PREAMBLE =
  */
 export function frameCheckpoint(
   summary: string,
-  retainedSkills: readonly string[] = []
+  retained?: { blocks: readonly string[]; omitted: number }
 ): string {
-  const blocks = [
+  const sections = [
     `${CHECKPOINT_PREAMBLE}\n\n<compacted-summary>\n${summary.trim()}\n</compacted-summary>`,
   ];
-  if (retainedSkills.length > 0) {
-    blocks.push(
+  const skills = retained?.blocks ?? [];
+
+  if (skills.length > 0) {
+    const omitted = retained?.omitted ?? 0;
+    sections.push(
       [
         "<retained-skills>",
         "These skills are still in force. Follow them as you continue.",
-        ...retainedSkills,
+        ...skills,
+        ...(omitted > 0
+          ? [
+              `(${omitted} more skills were loaded earlier and are not repeated here. Load one again if the task needs it.)`,
+            ]
+          : []),
         "</retained-skills>",
       ].join("\n")
     );
   }
-  return blocks.join("\n\n");
+
+  return sections.join("\n\n");
 }
 
 export const SUMMARIZATION_SYSTEM_PROMPT = `You are a context summarization assistant. Your task is to read a conversation between a user and an AI assistant, then produce a structured summary following the exact format specified.

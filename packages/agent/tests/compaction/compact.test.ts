@@ -93,6 +93,48 @@ describe(compactHistory, () => {
     expect(result.checkpoint.content).toContain('<skill_content name="tdd">');
   });
 
+  test("says how many skills the checkpoint left out", async () => {
+    const skills = Array.from({ length: 5 }, (_, index) => ({
+      role: "tool" as const,
+      content: [
+        {
+          type: "tool-result" as const,
+          toolCallId: `call-${index}`,
+          toolName: "load-skill",
+          output: {
+            type: "text" as const,
+            value: `<skill_content name="s${index}">\n${"step ".repeat(600)}\n</skill_content>`,
+          },
+        },
+      ],
+    }));
+    const withSkills: ProjectedHistory = {
+      messages: [
+        { role: "user", content: "x".repeat(20_000) },
+        { role: "assistant", content: "Load them." },
+        ...skills,
+      ],
+      turnAnchors: [],
+      stepAnchors: [],
+    };
+
+    const result = await compactHistory({
+      projected: withSkills,
+      policy,
+      trigger: "manual",
+      modelId: "test-model",
+      summarize: summarize("A short summary."),
+      region: { start: 0, end: withSkills.messages.length },
+    });
+
+    if (!result) {
+      throw new Error("expected a compaction result");
+    }
+    expect(result.checkpoint.content).toContain(
+      "(1 more skills were loaded earlier"
+    );
+  });
+
   test("rejects an empty summary", async () => {
     await expect(
       compactHistory({

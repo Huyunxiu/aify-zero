@@ -11,7 +11,8 @@
 仍保有完整正文时，第二次 `load-skill` 只回一行，不再回正文。
 
 形状只有一个。`load-skill` 和整篇读取 `SKILL.md` 的 `read-file` 都走 `renderSkillContent`，所以
-剪枝、checkpoint、去重检查、Context Breakdown 读的是同一个标记，而不是四个工具名。
+剪枝、checkpoint、去重检查读的是同一个标记，而不是工具名。Context Breakdown 不在这条里：它仍旧
+按 `load-skill` 那次调用计数，所以经 `read-file` 进来的正文算一次文件读取。
 
 ## 考虑过的选项
 
@@ -29,6 +30,11 @@
 ## 后果
 
 - checkpoint 会比摘要本身更大，多出它携带的技能。上限是 4 个，通常一次会话用不到这么多。
+- 带技能的 checkpoint 更大，所以区间太小时可能过不了「必须明显变小」这一关，压缩就不发生。这
+  是对的：体积没变的压缩什么都没省。
 - 被剪过的正文既不保留也不去重：它已经说不清技能要求了什么，下次加载会重新给全文。
+- 整篇读取 `SKILL.md` 返回正文，不含 front matter，所以想改这个文件的调用方要按行区间读，区间保留
+  带行号的形态。
 - 去重检查读的是对话本身，不是旁路表。它不占状态，持有正文的上下文结束时它也结束。
-- 压缩之后 Context Breakdown 仍然计数这个已加载技能，因为 checkpoint 带着它。
+- 压缩之后，Context Breakdown 的 Skills 分类不再列出这个技能：技能块成了 checkpoint 正文的一部分，
+  token 记在 checkpoint 名下。指令留下了，那一行没有。

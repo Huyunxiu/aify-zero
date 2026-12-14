@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -34,21 +34,6 @@ const MAX_SKILL_DEPTH = 5;
 /** How many SKILL.md files one scan reads before it stops. */
 const DEFAULT_MAX_SKILL_FILES = 2000;
 
-/**
- * The directories a session may read but never write.
- *
- * A container backend shows the model only its mounts, and a skill's scripts
- * live beside its SKILL.md. Without these mounts the scan can read the body and
- * the model cannot run a single line of the skill.
- */
-export function skillReadOnlyDirs(botSkillsDir: string): string[] {
-  const global = getGlobalResourceRoots(SKILL_DIRS).map((root) =>
-    path.join(root.root, "skills")
-  );
-
-  return [botSkillsDir, ...global].filter((dir) => existsSync(dir));
-}
-
 export type SkillScanOptions = {
   /** Project directory to scan for `.aify-studio/skills` and `.agents/skills`. */
   projectDir?: string;
@@ -71,6 +56,15 @@ function toMetadata(data: unknown): SkillMetadata {
   }
 
   return data as SkillMetadata;
+}
+
+/** The real path of a resource root, or the root itself when it does not exist. */
+function resolveRoot(root: string): string {
+  try {
+    return realpathSync(root);
+  } catch {
+    return root;
+  }
 }
 
 /**
@@ -152,11 +146,45 @@ function compareSkills(a: RankedSkill, b: RankedSkill): number {
   return a.skill.location.localeCompare(b.skill.location);
 }
 
+/** One entry per key: the strongest skill that answered to it, and the rest. */
+type Kept<T extends string> = {
+  kept: RankedSkill[];
+  dropped: { entry: RankedSkill; keeper: RankedSkill }[];
+  keyOf: (entry: RankedSkill) => T;
+};
+
 /**
- * Splits the skills into the winners and the ones that lost their name to a
- * stronger skill. One name reaches the model, so the losers exist only to be
- * reported.
+ * Keeps the strongest entry for each key, in rank order.
+ *
+ * The scan needs this twice, once per file and once per name, and both times
+ * the question is the same: of these, which one wins? A single loop answers it.
  */
+function keepStrongest<T extends string>(
+  skills: readonly SkillInfo[],
+  dirs: readonly string[],
+  keyOf: (entry: RankedSkill) => T
+): Kept<T> {
+  const held = new Map<T, RankedSkill>();
+  const dropped: { entry: RankedSkill; keeper: RankedSkill }[] = [];
+
+  for (const skill of skills) {
+    const entry: RankedSkill = { skill, rank: skillRank(skill, dirs) };
+    const key = keyOf(entry);
+    const current = held.get(key);
+    if (!current) {
+      held.set(key, entry);
+      continue;
+    }
+    const keeper = compareSkills(entry, current) < 0 ? entry : current;
+    const loser = keeper === entry ? current : entry;
+    held.set(key, keeper);
+    dropped.push({ entry: loser, keeper });
+  }
+
+  return { kept: [...held.values()].toSorted(compareSkills), dropped, keyOf };
+}
+
+/** Splits the skills into the winners and the names that lost their skill. */
 function pickWinners(
   skills: readonly SkillInfo[],
   dirs: readonly string[]
@@ -164,25 +192,18 @@ function pickWinners(
   winners: SkillInfo[];
   shadowed: { skill: SkillInfo; winner: SkillInfo }[];
 } {
-  const held = new Map<string, RankedSkill>();
-  const shadowed: { skill: SkillInfo; winner: SkillInfo }[] = [];
-
-  for (const skill of skills) {
-    const entry: RankedSkill = { skill, rank: skillRank(skill, dirs) };
-    const current = held.get(skill.name);
-    if (!current) {
-      held.set(skill.name, entry);
-      continue;
-    }
-    const winner = compareSkills(entry, current) < 0 ? entry : current;
-    const loser = winner === entry ? current : entry;
-    held.set(skill.name, winner);
-    shadowed.push({ skill: loser.skill, winner: winner.skill });
-  }
+  const { kept, dropped } = keepStrongest(
+    skills,
+    dirs,
+    (entry) => entry.skill.name
+  );
 
   return {
-    winners: [...held.values()].toSorted(compareSkills).map((e) => e.skill),
-    shadowed,
+    winners: kept.map((entry) => entry.skill),
+    shadowed: dropped.map(({ entry, keeper }) => ({
+      skill: entry.skill,
+      winner: keeper.skill,
+    })),
   };
 }
 
@@ -191,17 +212,10 @@ function dedupeByLocation(
   skills: readonly SkillInfo[],
   dirs: readonly string[]
 ): SkillInfo[] {
-  const kept = new Map<string, RankedSkill>();
+  const { kept } = keepStrongest(skills, dirs, (entry) => entry.skill.location);
+  const winners = new Set(kept.map((entry) => entry.skill));
 
-  for (const skill of skills) {
-    const entry: RankedSkill = { skill, rank: skillRank(skill, dirs) };
-    const current = kept.get(skill.location);
-    if (!current || compareSkills(entry, current) < 0) {
-      kept.set(skill.location, entry);
-    }
-  }
-
-  return skills.filter((skill) => kept.get(skill.location)?.skill === skill);
+  return skills.filter((skill) => winners.has(skill));
 }
 
 export type SkillManagerOptions = {
@@ -288,13 +302,21 @@ export class SkillManager {
 
     for (const level of levels) {
       for (const { dir, root } of level.roots) {
+        // A root may be a link: this repository links `.claude` to `.agents`.
+        // The scan follows it here, once, and never below the root, so a link
+        // loop costs nothing and the same file can still arrive twice.
+        //
+        // `.gitignore` is not a filter. This repository ignores
+        // `/.agents/skills/*` on purpose, and a scan that honoured that rule
+        // would hide the skills it must load.
+        const scanRoot = resolveRoot(root);
         let matches: string[] = [];
         try {
           matches = await glob(level.pattern, {
-            cwd: root,
+            cwd: scanRoot,
             absolute: true,
             nodir: true,
-            follow: true,
+            follow: false,
             dot: true,
             ignore: NEVER_SCANNED,
             realpath: true,
@@ -314,7 +336,10 @@ export class SkillManager {
           if (read >= maxSkillFiles) {
             if (!truncated) {
               truncated = true;
-              scanDiagnostics.push({ code: "scan-truncated", detail: root });
+              scanDiagnostics.push({
+                code: "scan-truncated",
+                detail: scanRoot,
+              });
             }
             break;
           }

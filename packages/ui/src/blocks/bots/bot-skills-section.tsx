@@ -50,9 +50,15 @@ function SkillProblems({
   return (
     <span className="flex items-center gap-1 text-muted-foreground text-xs">
       <TriangleAlertIcon className="size-3" />
-      {diagnostics
-        .map((diagnostic) => t(`bots.skills.diagnostics.${diagnostic.code}`))
-        .join(" · ")}
+      {diagnostics.map((diagnostic) => (
+        <span
+          key={`${diagnostic.code}:${diagnostic.name ?? ""}`}
+          title={diagnostic.detail}
+        >
+          {diagnostic.name ? `${diagnostic.name}: ` : ""}
+          {t(`bots.skills.diagnostics.${diagnostic.code}`)}
+        </span>
+      ))}
     </span>
   );
 }

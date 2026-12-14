@@ -154,6 +154,34 @@ describe("load-skill", () => {
     expect(second.output).toContain("# Body");
   });
 
+  test("should point at a skill a checkpoint still carries", async () => {
+    const skill = await skillAt("tdd", "# Body\n");
+    const run = command(
+      SkillManager.fromSkills([skill], { dirs: [".agents"] })
+    );
+    const messages = [
+      {
+        role: "user",
+        content: [
+          "<compacted-summary>",
+          "Earlier work.",
+          "</compacted-summary>",
+          "",
+          "<retained-skills>",
+          '<skill_content name="tdd">',
+          "# Body",
+          "Skill directory: /tmp/tdd",
+          "</skill_content>",
+          "</retained-skills>",
+        ].join("\n"),
+      },
+    ];
+
+    const result = await run("tdd", messages);
+
+    expect(result.output).toContain("already loaded");
+  });
+
   test("should report an unknown name", async () => {
     const skill = await skillAt("tdd", "# Body\n");
     const run = command(

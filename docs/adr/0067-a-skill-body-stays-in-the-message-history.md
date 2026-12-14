@@ -12,8 +12,9 @@ checkpoint, under `<retained-skills>`. A second `load-skill` for a skill the con
 whole returns one line instead of the body.
 
 The shape is one shape. `load-skill` and a whole-file `read-file` of a `SKILL.md` both render through
-`renderSkillContent`, so the pruner, the checkpoint, the dedup check, and Context Breakdown read one
-marker instead of four tool names.
+`renderSkillContent`, so the pruner, the checkpoint, and the dedup check read one marker instead of a
+tool name. Context Breakdown is not part of this: it still counts a skill by the `load-skill` call, so
+a body that arrived through `read-file` counts as a file read.
 
 ## Considered Options
 
@@ -34,8 +35,13 @@ marker instead of four tool names.
 
 - A checkpoint can be larger than the summary alone, by the size of the skills it carries. The cap is
   four skills, which is more than a session normally loads.
+- A checkpoint that carries skills is larger, so a small region can fail the shrink check and stay
+  uncompacted. That is the right answer: a compaction that keeps the same volume saves nothing.
 - A pruned body is not retained and not deduplicated: it no longer says what the skill asked for, so the
   next load returns it whole again.
+- A whole-file read of a `SKILL.md` returns the body and not the front matter, so a caller that wants to
+  edit the file reads a line range instead. A range keeps the numbered form.
 - The dedup check reads the conversation instead of a side table. It costs no state, and it ends when the
   context that holds the body ends.
-- Context Breakdown keeps counting a loaded skill after compaction, because the checkpoint carries it.
+- After a compaction, Context Breakdown no longer lists the skill under Skills: the block is part of the
+  checkpoint text, so its tokens count with the checkpoint. The instructions survive; the row does not.

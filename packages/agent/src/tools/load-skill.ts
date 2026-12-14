@@ -7,7 +7,8 @@ import { PRUNE_MARKER } from "../compaction/prune";
 import {
   listSkillResources,
   renderSkillContent,
-  SKILL_CONTENT_TAG,
+  skillBlockOpener,
+  toolResultText,
 } from "../skill/format";
 import type { SkillManager } from "../skill/skill-manager";
 import type { ToolOutput } from "./types";
@@ -57,26 +58,34 @@ type LoadSkillToolProps = {
  * ends with the context it describes, and a pruned body says no, because a
  * body with its middle cut out no longer says what the skill asked for.
  */
+/** Every text a message carries, whichever role wrote it. */
+function messageTexts(message: ModelMessage): string[] {
+  const { content } = message;
+  if (typeof content === "string") {
+    return [content];
+  }
+
+  return content.flatMap((part) => {
+    if (part.type === "text") {
+      return [part.text];
+    }
+    if (part.type !== "tool-result") {
+      return [];
+    }
+    const text = toolResultText(part);
+    return text === undefined ? [] : [text];
+  });
+}
+
 function holdsSkill(
   name: string,
   messages: readonly ModelMessage[] | undefined
 ): boolean {
-  const opening = `${SKILL_CONTENT_TAG} name="${name}">`;
+  const opening = skillBlockOpener(name);
 
   for (const message of messages ?? []) {
-    if (message.role !== "tool") {
-      continue;
-    }
-    for (const part of message.content) {
-      if (part.type !== "tool-result") {
-        continue;
-      }
-      const { value } = part.output as { value?: unknown };
-      if (typeof value !== "string") {
-        continue;
-      }
-      const text = value.trimStart();
-      if (text.startsWith(opening) && !text.includes(PRUNE_MARKER)) {
+    for (const text of messageTexts(message)) {
+      if (text.includes(opening) && !text.includes(PRUNE_MARKER)) {
         return true;
       }
     }

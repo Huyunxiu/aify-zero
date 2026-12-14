@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
-import { SkillManager, skillReadOnlyDirs } from "../src/skill/skill-manager.js";
+import { SkillManager } from "../src/skill/skill-manager.js";
 import type { SkillCategory, SkillInfo } from "../src/skill/skill-types.js";
 
 const DIRS = [".agents"];
@@ -101,10 +101,10 @@ describe(SkillManager, () => {
 
     test("should read one file once when two directories point at it", async () => {
       await writeSkill(projectDir, "shared", "---\nname: shared\n---\nBody\n");
-      await mkdir(path.join(projectDir, ".claude"), { recursive: true });
+      // The link is the directory, the way this repository links `.claude`.
       await symlink(
-        path.join(projectDir, ".agents", "skills"),
-        path.join(projectDir, ".claude", "skills")
+        path.join(projectDir, ".agents"),
+        path.join(projectDir, ".claude")
       );
 
       const manager = new SkillManager({ dirs: [".agents", ".claude"] });
@@ -144,22 +144,6 @@ describe(SkillManager, () => {
 
       expect(manager.scanDiagnostics).toContainEqual(
         expect.objectContaining({ code: "scan-truncated" })
-      );
-    });
-  });
-
-  describe(skillReadOnlyDirs, () => {
-    test("should keep the Bot skills directory first", () => {
-      const dirs = skillReadOnlyDirs(projectDir);
-
-      expect(dirs[0]).toBe(projectDir);
-    });
-
-    test("should drop a directory that does not exist", () => {
-      const absent = path.join(projectDir, "absent");
-
-      expect(skillReadOnlyDirs(absent)).toStrictEqual(
-        skillReadOnlyDirs(absent).filter((dir) => dir !== absent)
       );
     });
   });
@@ -392,6 +376,7 @@ describe(SkillManager, () => {
 
       const [skill] = await scanProjectDir(projectDir);
 
+      expect(skill?.name).toBe("clean");
       expect(skill?.diagnostics).toBeUndefined();
     });
   });
