@@ -63,6 +63,7 @@ import { ProjectSelect } from "./project-select";
 import { QuestionnaireComposer } from "./questionnaire";
 import type { QuestionnairePart } from "./questionnaire";
 import { SESSION_COLUMN } from "./session-column";
+import { SessionStatistics } from "./session-statistics";
 import { ContextOccupancy } from "./token-context";
 
 /**
@@ -180,7 +181,9 @@ function Column({ children }: { readonly children: ReactNode }) {
       {/* The bar's width comes out of the record's box, so the input box
         reserves the same on both sides; the two blocks then center on one
         axis. */}
-      <div className={cn(SESSION_COLUMN, "gap-2 border-t-0 pt-1 pb-4")}>
+      <div
+        className={cn(SESSION_COLUMN, "@container gap-2 border-t-0 pt-1 pb-4")}
+      >
         {children}
       </div>
     </div>
@@ -465,16 +468,20 @@ export function SessionComposer({
                   ) : null}
                 </ComposerTools>
                 <div className="ml-auto flex shrink-0 items-center gap-2">
+                  <SessionStatistics
+                    metrics={metrics}
+                    modelName={selectedModel?.name}
+                    turns={turns}
+                    unloadedTurnCount={unloadedTurnCount}
+                  />
                   <ContextOccupancy
                     breakdown={breakdown}
                     compactDisabled={compactDisabled}
                     maxTokens={maxTokens}
-                    metrics={metrics}
+                    modelName={selectedModel?.name}
                     onCompact={onCompact}
                     revisionKey={revisionKey}
                     sessionId={sessionId}
-                    turns={turns}
-                    unloadedTurnCount={unloadedTurnCount}
                     usedTokens={usedTokens}
                   />
                   {isGenerating ? (

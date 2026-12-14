@@ -1,11 +1,11 @@
 /**
  * The Context Breakdown in a real browser.
  *
- * A run of two turns fills the Popover with the parts of the window and the
- * speed chart. The case proves what a unit render cannot: the request reaches
- * the endpoint, the segmented bar and the rows arrive, a category opens on
- * click, the pointer moves the chart from one turn to the other, and both
- * themes draw the palette tokens.
+ * A run of two turns fills the Context Popover with the parts of the window,
+ * and the statistics Popover with the speed and cache chart. The case proves what a
+ * unit render cannot: the request reaches the endpoint, the composition grid
+ * and the rows arrive, a category opens on click, the pointer moves the chart
+ * from one turn to the other, and both themes draw the palette tokens.
  */
 import { writeFileSync } from "node:fs";
 import path from "node:path";
@@ -19,7 +19,7 @@ import type { Stack } from "./harness";
 const COMPOSER_NAME = "What would you like to know?";
 
 /** The chart is named by its label; the card follows the pointer. */
-const CHART_NAME = "Output speed of the recent turns";
+const CHART_NAME = "Output speed and cache hit rate of the recent turns";
 
 test("the Context Breakdown and the speed chart in both themes", async ({
   page,
@@ -91,31 +91,74 @@ test("the Context Breakdown and the speed chart in both themes", async ({
     ).toBeVisible();
 
     await page.getByRole("button", { name: "Context window usage" }).click();
-    await expect(page.getByText("System Prompt")).toBeVisible();
-    await expect(page.getByText("Context Files")).toBeVisible();
-    await expect(page.getByText("Messages")).toBeVisible();
-    await expect(page.getByText("Estimated")).toBeVisible();
-
-    // A category keeps its details until the reader opens it.
-    await page.getByText("Context Files").click();
+    // The pointer may land on a row as the panel opens; park it first.
+    await page.mouse.move(0, 0);
+    // The context Popover is one surface; the session panel names other Files.
+    const contextPanel = page.getByRole("dialog", { name: "Context Window" });
+    await expect(contextPanel.getByText("System Prompt")).toBeVisible();
     await expect(
-      page.getByText(new RegExp(`project/AGENTS\\.md$`, "u"))
+      contextPanel.getByText("Files", { exact: true })
     ).toBeVisible();
+    await expect(contextPanel.getByText("Conversation")).toBeVisible();
+    await expect(contextPanel.getByText("Unused")).toBeVisible();
+
+    // The big number and the footer follow the pointer before a pick.
+    const selected = contextPanel.locator('[data-slot="context-selected"]');
+    await expect(selected).toContainText("Tools");
+    await expect(
+      contextPanel.getByText(/Tools · .* of the window/u)
+    ).toBeVisible();
+    await contextPanel.getByRole("button", { name: /System Prompt/u }).hover();
+    await expect(selected).toContainText("System Prompt");
+    await expect(
+      contextPanel.getByText(/System Prompt · .* of the window/u)
+    ).toBeVisible();
+    // Every other row fades while the pointer names this one.
+    await expect(contextPanel.locator("li.opacity-40")).toHaveCount(5);
+    await page.mouse.move(0, 0);
+    await expect(selected).toContainText("Tools");
+    await expect(contextPanel.locator("li.opacity-40")).toHaveCount(0);
+
+    // A block carries the same preview as its row.
+    const grid = contextPanel.locator('[data-slot="context-grid"]');
+    await grid.locator("span").first().hover();
+    await expect(selected).toContainText("System Prompt");
+    await expect(contextPanel.locator("li.opacity-40")).toHaveCount(5);
+    await page.mouse.move(0, 0);
+    await expect(contextPanel.locator("li.opacity-40")).toHaveCount(0);
+
+    // One category stays open at a time; Files names its guide by file.
+    await contextPanel.getByRole("button", { name: /Files/u }).click();
+    await expect(contextPanel.getByText("AGENTS.md").first()).toBeVisible();
+
+    // A second pick of the open row closes its details.
+    await contextPanel.getByRole("button", { name: /Files/u }).click();
+    await expect(contextPanel.getByText("AGENTS.md")).toHaveCount(0);
+    await contextPanel.getByRole("button", { name: /Files/u }).click();
+    await expect(contextPanel.getByText("AGENTS.md").first()).toBeVisible();
+
+    // The speed chart lives behind the performance button.
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Session statistics" }).click();
+    const performancePanel = page.getByRole("dialog", {
+      name: "Session statistics",
+    });
+    await expect(performancePanel.getByText("Turns / Steps")).toBeVisible();
 
     // The latest turn is the reading until the pointer names another.
     const chart = page.locator(`svg[aria-label="${CHART_NAME}"]`);
     await chart.scrollIntoViewIfNeeded();
-    await expect(page.getByText("Turn 2")).toBeVisible();
+    await expect(performancePanel.getByText("Turn 2")).toBeVisible();
     const box = await chart.boundingBox();
     if (box === null) {
       throw new Error("the chart has no box");
     }
     await page.mouse.move(box.x + 2, box.y + box.height / 2);
-    await expect(page.getByText("Turn 1")).toBeVisible();
-    await expect(page.getByText("Output 40")).toBeVisible();
+    await expect(performancePanel.getByText("Turn 1")).toBeVisible();
+    await expect(performancePanel.getByText("Output 40")).toBeVisible();
     await page.mouse.move(box.x + box.width - 2, box.y + box.height / 2);
-    await expect(page.getByText("Turn 2")).toBeVisible();
-    await expect(page.getByText("Output 60")).toBeVisible();
+    await expect(performancePanel.getByText("Turn 2")).toBeVisible();
+    await expect(performancePanel.getByText("Output 60")).toBeVisible();
 
     // The palette carries both modes; the same rows must read in the dark.
     await page.evaluate(() => {
@@ -123,10 +166,16 @@ test("the Context Breakdown and the speed chart in both themes", async ({
     });
     await page.reload();
     await page.getByRole("button", { name: "Context window usage" }).click();
-    await expect(page.getByText("System Prompt")).toBeVisible();
-    await expect(page.getByText("Estimated")).toBeVisible();
+    await page.mouse.move(0, 0);
+    const darkContext = page.getByRole("dialog", { name: "Context Window" });
+    await expect(darkContext.getByText("System Prompt")).toBeVisible();
+    await expect(darkContext.getByText("Unused")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Session statistics" }).click();
+    const darkPanel = page.getByRole("dialog", { name: "Session statistics" });
     const darkChart = page.locator(`svg[aria-label="${CHART_NAME}"]`);
     await darkChart.scrollIntoViewIfNeeded();
+    await expect(darkPanel.getByText("Turns / Steps")).toBeVisible();
     await expect(darkChart).toBeVisible();
   } finally {
     await stack?.stop();

@@ -137,9 +137,18 @@ _Avoid_: Context usage, token count, context size
 **Context Breakdown**:
 The parts of the Context Occupancy in the Composer Popover: six categories, each with a share
 of the window and its details on demand. The sixth is Memory: the Bot Memory Index the prompt
-carries at its tail. The word is defined in `packages/agent/GLOSSARY.md`;
-the Popover lists the parts and draws them as a segmented bar.
+carries at its tail. The word is defined in `packages/agent/GLOSSARY.md`; the Popover shows the
+categories as short labels — Files for Context Files, Conversation for Messages — and draws
+the window as a composition grid.
 _Avoid_: Context usage detail, token chart, context composition
+
+**Session Statistics**:
+The time and the spend of one branch, inherited turns included. The Composer's statistics
+Popover shows it as one list: turns and steps, total tokens, the average, peak, and latest
+speed, the cache share and the input and output counts, then the model time, tool time, and
+average first-token delay. A chart carries the speed and the cache hit rate of the recent
+turns. A branch with no settled step has none, so its entry is absent.
+_Avoid_: Session speed, session cost, branch metrics
 
 **Draft**:
 What the reader has written in the composer and has not sent: the text, the editor document, and

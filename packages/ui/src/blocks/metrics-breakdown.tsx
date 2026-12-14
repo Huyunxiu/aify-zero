@@ -27,12 +27,15 @@ export function formatCount(value: number, locale: string): string {
   );
 }
 
-/** A count beside a quiet action, short enough not to take the line. */
-export function formatCompactTokenCount(
-  tokens: number,
-  locale: string
-): string {
-  return new Intl.NumberFormat(locale, {
+/**
+ * A token count, compact in every locale: `1.2K`, `12.5K`, `1.2M`.
+ *
+ * The unit stays Latin in every locale, so readers compare counts without
+ * converting large-number units in the head. Fractions stay to one digit,
+ * which is enough to tell 1.2K from 1.8K.
+ */
+export function formatCompactTokenCount(tokens: number): string {
+  return new Intl.NumberFormat("en-US", {
     maximumFractionDigits: 1,
     notation: "compact",
   }).format(tokens);
@@ -44,6 +47,15 @@ export function formatRate(rate: number, locale: string): string {
     maximumFractionDigits: 1,
     minimumFractionDigits: 1,
   }).format(rate);
+}
+
+/** A share from 0 to 1, as a percentage with one decimal place: `90.9%`. */
+export function formatPercent(share: number, locale: string): string {
+  return new Intl.NumberFormat(locale, {
+    maximumFractionDigits: 1,
+    minimumFractionDigits: 1,
+    style: "percent",
+  }).format(share);
 }
 
 /** One row of a section: a label on the left and a count on the right. */
@@ -180,17 +192,15 @@ export const TokenUsageRows = ({ usage }: { usage?: LanguageModelUsage }) => {
 };
 
 /**
- * The time of one Assistant Turn or one session.
+ * The time of one Assistant Turn.
  *
  * A section is drawn only from facts that exist: a turn saved before the record
  * held performance draws no zeros, and a turn that ran no tool draws no tool
  * row. The tool share and the rate carry the split between model and tools,
  * which is what tells a reader where the latency came from.
- * @param props - the totals to draw, and whether the first-output time is an
- * average over several turns.
+ * @param props - the totals to draw.
  */
 export const PerformanceRows = ({
-  average = false,
   durationMs,
   modelTimeMs,
   outputTokensPerSecond,
@@ -202,7 +212,6 @@ export const PerformanceRows = ({
   toolTimeMs: number;
   timeToFirstOutputMs?: number;
   outputTokensPerSecond?: number;
-  average?: boolean;
 }) => {
   const { t } = useTranslation();
   const locale = useMetricsLocale();
@@ -225,11 +234,7 @@ export const PerformanceRows = ({
       )}
       {timeToFirstOutputMs !== undefined && (
         <MetricRow
-          label={
-            average
-              ? t("metrics.performance.averageFirstOutput")
-              : t("metrics.performance.firstOutput")
-          }
+          label={t("metrics.performance.firstOutput")}
           value={formatDuration(timeToFirstOutputMs)}
         />
       )}

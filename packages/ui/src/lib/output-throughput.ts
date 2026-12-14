@@ -1,6 +1,26 @@
 import { countsTowardBranch, turnMetricsOf } from "@workspace/agent-client";
 import type { AgentToolSet, AgentTurn } from "@workspace/agent-client";
 import type { ModelEffort } from "@workspace/shared/constants";
+import type { LanguageModelUsage } from "ai";
+
+/**
+ * The share of one usage's input tokens that the provider served from the
+ * cache.
+ *
+ * A provider that reports no input count has no share, so the caller leaves
+ * the reading out instead of drawing a zero.
+ * @param usage - the usage to read.
+ * @returns the share from 0 to 1, or undefined when no input was counted.
+ */
+export function cacheHitRateOf(usage: LanguageModelUsage): number | undefined {
+  const input = usage.inputTokens;
+  const cacheRead = usage.inputTokenDetails?.cacheReadTokens;
+  if (input === undefined || input <= 0 || cacheRead === undefined) {
+    return undefined;
+  }
+
+  return cacheRead / input;
+}
 
 /** One Assistant Turn that reported an output speed. */
 export type OutputThroughputPoint = {
@@ -12,6 +32,8 @@ export type OutputThroughputPoint = {
   model?: string;
   effort?: ModelEffort;
   stepCount: number;
+  /** The share of the turn's input tokens that came from the cache. */
+  cacheHitRate?: number;
 };
 
 /** How many turns the sparkline draws by default. */
@@ -48,11 +70,14 @@ export function outputThroughputPoints(
       continue;
     }
 
+    const cacheHitRate =
+      turn.usage === undefined ? undefined : cacheHitRateOf(turn.usage);
     points.push({
       outputTokensPerSecond: rate,
       ...(turn.usage?.outputTokens === undefined
         ? {}
         : { outputTokens: turn.usage.outputTokens }),
+      ...(cacheHitRate === undefined ? {} : { cacheHitRate }),
       ...(performance.timeToFirstOutputMs === undefined
         ? {}
         : { timeToFirstOutputMs: performance.timeToFirstOutputMs }),
@@ -107,4 +132,19 @@ export function averageThroughput(
     points.reduce((sum, point) => sum + point.outputTokensPerSecond, 0) /
     points.length
   );
+}
+
+/** The highest output speed of the points, or undefined when there are none. */
+export function peakThroughput(
+  points: readonly OutputThroughputPoint[]
+): number | undefined {
+  let peak: number | undefined;
+
+  for (const point of points) {
+    if (peak === undefined || point.outputTokensPerSecond > peak) {
+      peak = point.outputTokensPerSecond;
+    }
+  }
+
+  return peak;
 }

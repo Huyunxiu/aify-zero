@@ -1,13 +1,15 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fn } from "storybook/test";
 
-import { breakdown, metrics } from "../../.storybook/fixtures/session";
+import { breakdown } from "../../.storybook/fixtures/session";
 import { ContextOccupancyPanel } from "./token-context";
 
 /** What a story controls. */
 type ContextPanelStoryArgs = {
   /** Whether the read found a Context Breakdown. */
   hasBreakdown: boolean;
+  /** The selected Model's name beside the title. */
+  modelName: string;
   /** The footprint of the prompt the next call will read. */
   usedTokens: number;
 };
@@ -15,13 +17,12 @@ type ContextPanelStoryArgs = {
 /**
  * The facts a story does not control.
  *
- * Compact reports through Actions, and the branch facts are one fixture: this
- * file is about the body of the Popover, not about the numbers around it.
+ * Compact reports through Actions: this file is about the body of the Popover,
+ * not about the numbers around it.
  */
 const panel = {
   compactDisabled: false,
   maxTokens: 100_000,
-  metrics,
   onCompact: fn(),
 };
 
@@ -33,14 +34,18 @@ const panel = {
  * story shows the same measure, the same hairlines, and the same truncation.
  */
 const PanelFrame = ({ children }: { readonly children: React.ReactNode }) => (
-  <div className="flex w-80 flex-col gap-2.5 rounded-lg bg-popover p-2.5 text-popover-foreground text-sm shadow-sm">
+  <div className="flex w-[22rem] flex-col gap-2.5 rounded-lg bg-popover p-4 text-popover-foreground text-sm shadow-sm">
     {children}
   </div>
 );
 
 const meta = {
   title: "Blocks/ContextOccupancy",
-  args: { hasBreakdown: true, usedTokens: 40_000 },
+  args: {
+    hasBreakdown: true,
+    modelName: "DeepSeek V4",
+    usedTokens: 40_000,
+  },
   argTypes: { hasBreakdown: { control: "boolean" } },
   parameters: { layout: "fullscreen" },
   render: (args) => (
@@ -49,6 +54,7 @@ const meta = {
         <ContextOccupancyPanel
           {...panel}
           breakdown={args.hasBreakdown ? breakdown : null}
+          modelName={args.modelName}
           usedTokens={args.usedTokens}
         />
       </PanelFrame>
@@ -61,7 +67,8 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 /**
- * The read found a Context Breakdown: the share and its rows.
+ * The read found a Context Breakdown: the grid, the selected category, and one
+ * row per category.
  *
  * The Composer opens this body through its own Popover, which no story can
  * reach without a session. Here it is drawn with the value that body takes.
@@ -69,7 +76,7 @@ type Story = StoryObj<typeof meta>;
 export const WithBreakdown: Story = {};
 
 /**
- * The read found nothing: the bar stays and the rows are absent.
+ * The read found nothing: the share stays and the grid is absent.
  *
  * The window still has a footprint, so the panel draws what it can without a
  * breakdown instead of hiding. A caller of the Composer cannot reach this

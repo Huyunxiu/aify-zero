@@ -331,16 +331,16 @@
       "label": "Context window usage",
       "title": "Context Window",
       "compact": "Compact",
-      "used": "{{used}} / {{limit}}",
+      "windowShare": "{{category}} · {{percent}} of the window",
       "breakdown": {
-        "estimated": "Estimated",
+        "unused": "Unused",
         "turn": "Turn {{number}}",
         "categories": {
           "systemPrompt": "System Prompt",
-          "contextFiles": "Context Files",
+          "contextFiles": "Files",
           "skills": "Skills",
           "tools": "Tools",
-          "messages": "Messages",
+          "messages": "Conversation",
           "memory": "Memory"
         },
         "kinds": {
@@ -372,9 +372,24 @@
         }
       }
     },
-    "session": {
-      "usage": "Session Usage",
-      "performance": "Session Performance"
+    "statistics": {
+      "label": "Session statistics",
+      "panel": "Session statistics",
+      "turnsSteps": "Turns / Steps",
+      "totalTokens": "Total tokens",
+      "averageSpeed": "Average speed",
+      "peakSpeed": "Peak speed",
+      "latestSpeed": "Latest speed",
+      "cacheHit": "Cache hit",
+      "uncachedInput": "Uncached input",
+      "cacheRead": "Cache read",
+      "output": "Output",
+      "modelTime": "Model time",
+      "toolTime": "Tool time",
+      "averageTtft": "Avg first token",
+      "chart": "Output speed and cache hit rate of the recent turns",
+      "legendSpeed": "Speed (t/s)",
+      "legendCache": "Cache hit (%)"
     },
     "usage": {
       "input": "Input",
@@ -391,11 +406,9 @@
       "model": "Model",
       "tools": "Tools",
       "firstOutput": "First output",
-      "averageFirstOutput": "Avg first output",
       "outputSpeed": "Output speed",
-      "tokensPerSecond": "{{rate}} tok/s",
-      "outputTokens": "Output {{tokens}}",
-      "sparkline": "Output speed of the recent turns"
+      "tokensPerSecond": "{{rate}} t/s",
+      "outputTokens": "Output {{tokens}}"
     }
   },
   "sessions": {

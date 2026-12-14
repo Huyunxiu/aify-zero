@@ -234,8 +234,7 @@ export const NarrowRunning: Story = {
 };
 
 /**
- * The Context Occupancy Popover open: what fills the window, what the branch
- * spent, and how fast it ran.
+ * The Context Occupancy Popover open: what fills the window.
  */
 export const ContextPopover: Story = {
   play: ({ canvasElement }) => openContextPopover(canvasElement),

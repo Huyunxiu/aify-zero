@@ -331,16 +331,16 @@
       "label": "上下文窗口占用",
       "title": "上下文窗口",
       "compact": "压缩",
-      "used": "{{used}} / {{limit}}",
+      "windowShare": "{{category}} · 占窗口 {{percent}}",
       "breakdown": {
-        "estimated": "估算值",
+        "unused": "未使用",
         "turn": "第 {{number}} 回合",
         "categories": {
           "systemPrompt": "系统提示",
-          "contextFiles": "上下文文件",
+          "contextFiles": "文件",
           "skills": "技能",
           "tools": "工具",
-          "messages": "消息",
+          "messages": "对话",
           "memory": "记忆"
         },
         "kinds": {
@@ -372,9 +372,24 @@
         }
       }
     },
-    "session": {
-      "usage": "会话用量",
-      "performance": "会话性能"
+    "statistics": {
+      "label": "会话统计",
+      "panel": "会话统计",
+      "turnsSteps": "轮次 / 步数",
+      "totalTokens": "累计 Token",
+      "averageSpeed": "平均速度",
+      "peakSpeed": "峰值速度",
+      "latestSpeed": "最近速度",
+      "cacheHit": "缓存命中",
+      "uncachedInput": "未缓存输入",
+      "cacheRead": "缓存读取",
+      "output": "输出",
+      "modelTime": "模型用时",
+      "toolTime": "工具用时",
+      "averageTtft": "平均首 token",
+      "chart": "近期回合的输出速度与缓存命中率",
+      "legendSpeed": "速度 (t/秒)",
+      "legendCache": "缓存命中 (%)"
     },
     "usage": {
       "input": "输入",
@@ -391,11 +406,9 @@
       "model": "模型",
       "tools": "工具",
       "firstOutput": "首次输出",
-      "averageFirstOutput": "平均首次输出",
       "outputSpeed": "输出速度",
-      "tokensPerSecond": "{{rate}} token/秒",
-      "outputTokens": "输出 {{tokens}}",
-      "sparkline": "近期回合的输出速度"
+      "tokensPerSecond": "{{rate}} t/秒",
+      "outputTokens": "输出 {{tokens}}"
     }
   },
   "sessions": {
