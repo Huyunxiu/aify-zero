@@ -22,10 +22,11 @@ vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario slow-answer
 
 Open the `[verify] login=` link it prints.
 
-Passes 1 and 2 need a model that decides to call `load-skill`, and no scene in
-`packages/agent/scenarios/` asks for one. Until one does, run those passes with a real provider
-and the manual scene below; a scene file under the verify guide's `scenes/` folder is the follow-up that removes the key, and
-`scenes/skill-lifetime.json` is the name it should take.
+Passes 1 and 2 run on `scenes/skill-lifetime.json` under the verify guide: the fake model loads
+`tdd`, answers, then loads `tdd` again, and answers the summary request that `/compact` sends. Name
+it with `--scenario docs/verify-aify-zero/scenes/skill-lifetime.json`. The scene has six rules, so it
+supports one pass sequence; the seventh request reports `the scenario ran out of rules`, which is the
+signal to start a fresh scene.
 
 **Manual scene, for passes 1 and 2.** Terminal 1:
 
@@ -68,50 +69,56 @@ port with no API is not ready: that is Vite serving a page that cannot load a se
 
 ## Pass 1 — a loaded skill survives one compaction
 
-This pass needs a real provider. Load a skill that has a body worth keeping: mention one in the
-composer, or ask for it by name. Confirm the reply shows a `load-skill` step.
-
-Send `/compact` (or `[@compact](command://compact)`).
-
-Ask a question whose answer is a step from that skill's body.
-
-Right: the model follows the skill, and `/tmp/model-requests.jsonl` holds the request after the
-compaction. Search it:
+Seed a skill the fake model asks for. Its body must be big enough that a summary of the region is
+materially smaller than the region, or `/compact` refuses to run:
 
 ```bash
-grep -c '<retained-skills>' /tmp/model-requests.jsonl   # 1 or more
-grep -c 'Skill directory:' /tmp/model-requests.jsonl    # 1 or more
+PROJECT=$(node -p 'require("./.e2e/verify/current.json").projectDir')
+mkdir -p "$PROJECT/.agents/skills/tdd"
+{
+  printf -- '---\nname: tdd\ndescription: Red, green, repeat.\n---\n# TDD\n\n'
+  for step in $(seq 1 40); do printf 'Step %s: write the test before the code.\n\n' "$step"; done
+} > "$PROJECT/.agents/skills/tdd/SKILL.md"
 ```
 
-Wrong: the request carries `<compacted-summary>` and no `<retained-skills>`. The model then
-answers from the summary alone: it remembers what happened and not what to do. This is the
-failure the pass exists to catch, and it is silent — no error, no empty answer.
+Then, in the session:
 
-A session that loads more than four skills keeps the last four and says so:
+1. Send `load the skill tdd`. Right: the step chain holds a `load-skill` step whose result is the
+   whole body, with a `Skill directory:` line and no `<skill_resources>` block — this skill is one file.
+2. Send `/compact`. Right: a compaction step appears, and the answer that follows is the summary.
+3. Send `load the skill tdd again`.
 
-```
-(2 more skills were loaded earlier and are not repeated here. Load one again if the task needs it.)
-```
+Right: the second `load-skill` result is one line,
+`Skill "tdd" is already loaded above. Its instructions are still in force.`
 
-If the skill payload is what stops the summary from being materially smaller, the checkpoint drops
-them all and states the count. Either line is a pass; a checkpoint with no skill and no line is a
-fail.
+That line is the proof of the compaction, not just of the dedup. The check reads the conversation,
+and after a compaction the conversation holds the block only inside `<retained-skills>` in the
+checkpoint. A full body at step 3 means the checkpoint dropped the skill.
+
+Wrong: the whole body arrives again. The model then works from the summary alone: it remembers the
+steps and not the rules, and nothing says so.
 
 ## Pass 2 — the same skill loads once
 
-Same scene as pass 1. In the same session, load the same skill again — name it explicitly.
+Step 3 of pass 1 is the first half: the same skill loads once, and the second result is a line.
 
-Right: the tool result is one line, `Skill "…" is already loaded above. Its instructions are still
-in force.`, and the body does not appear twice in `/tmp/model-requests.jsonl`:
+The second half is the cross-tool case. Ask the model to read the file by path, for example
+`read the file <projectDir>/.agents/skills/tdd/SKILL.md`.
+
+Right: the step shows a `read-file` result, and its block is byte-identical to the one the
+`load-skill` step produced: same opening tag, same body, same `Skill directory:` line. `read-file`
+has no dedup, so the body does arrive a second time; the point is that both readers give one shape.
+
+Wrong: the two blocks differ in the body's leading or trailing blank lines, or the `read-file` block
+carries the front matter and numbered lines. That is the drift
+`packages/agent/tests/tools/skill-parity.test.ts` exists to catch.
+
+To count the bodies directly, run the manual scene below with the logging proxy and check that only
+one full block appears:
 
 ```bash
 grep -o '<skill_content name="tdd">' /tmp/model-requests.jsonl | wc -l   # 1
 ```
-
-Wrong: the whole body arrives a second time. The pass also covers the cross-path case: load a
-skill with `load-skill`, then ask for the same `SKILL.md` path by reading it. The second read
-still returns the block, because `read-file` has no dedup; the two blocks are byte-identical, and
-that equality is the point.
 
 ## Pass 3 — the Bot screen names a broken skill
 
@@ -158,10 +165,12 @@ read, so the body arrives and the script beside it does not: the body alone look
 ## Status when this page was written
 
 The manual scene was started on Linux with the commands above and the Doctor checks were run: API
-`401` on `/api/bots`, web `200`, sign-in link printed. The scene helper was not run. Passes 1
-through 4 were **not** executed here: passes 1 and 2 need a model that decides to call a tool (no
-provider key on this machine), pass 3 needs a browser and a signed-in session, and pass 4 needs
-macOS and a container runtime. Do not read this page as a passing record: it is a route.
+`401` on `/api/bots`, web `200`, sign-in link printed. The scene helper was not run, and the
+`skill-lifetime` scene was checked against the fake provider on its own: rules 1 to 6 returned the
+title, the first `load-skill` call, an answer, the summary, the second `load-skill` call, and an
+answer, in that order. Passes 1 through 4 were **not** driven in the app: passes 1 and 2 need a
+browser to send the messages, pass 3 needs a signed-in session, and pass 4 needs macOS and a
+container runtime. Do not read this page as a passing record: it is a route.
 
 ## Record the result
 

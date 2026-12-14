@@ -21,8 +21,10 @@ vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario slow-answer
 
 打开它打印的 `[verify] login=` 链接。
 
-第 1、2 段需要一个会决定调 `load-skill` 的模型，而 `packages/agent/scenarios/` 里没有哪个场景会这么
-做。在补上之前，这两段用真实供应商加下面的手工现场跑；补一个场景文件（放在指南的 `scenes/` 目录下）就能把 key 去掉，那是后续动作。
+第 1、2 段用指南目录下的 `scenes/skill-lifetime.json`：假模型先加载 `tdd`、回答、再加载一次
+`tdd`，并且应答 `/compact` 发出的那次摘要请求。用
+`--scenario docs/verify-aify-zero/scenes/skill-lifetime.json` 指定它。这个场景只有六条规则，够跑一遍
+完整流程；第七个请求会回 `the scenario ran out of rules`，那就是该重起一个现场的提示。
 
 **手工现场，给第 1、2 段。** 终端 1：
 
@@ -64,45 +66,52 @@ API 回 `401` 是对的：进程活着，它在等一个会话。把 API 打印�
 
 ## 第 1 段 — 已加载的技能扛过一次压缩
 
-本段需要真实供应商。加载一个正文值得留住的技能：在输入框里点名，或者直接让模型去加载。确认回复
-里出现 `load-skill` 步骤。
-
-发 `/compact`（或 `[@compact](command://compact)`）。
-
-再问一个答案就写在这个技能正文里的问题。
-
-对：模型照着技能答，而且 `/tmp/model-requests.jsonl` 里有压缩后的那次请求。搜一下：
+播一个假模型会点名的技能。正文要够大，否则摘要比区间小不了 10%，`/compact` 会拒绝执行：
 
 ```bash
-grep -c '<retained-skills>' /tmp/model-requests.jsonl   # 1 或更多
-grep -c 'Skill directory:' /tmp/model-requests.jsonl    # 1 或更多
+PROJECT=$(node -p 'require("./.e2e/verify/current.json").projectDir')
+mkdir -p "$PROJECT/.agents/skills/tdd"
+{
+  printf -- '---\nname: tdd\ndescription: Red, green, repeat.\n---\n# TDD\n\n'
+  for step in $(seq 1 40); do printf 'Step %s: write the test before the code.\n\n' "$step"; done
+} > "$PROJECT/.agents/skills/tdd/SKILL.md"
 ```
 
-错：请求里只有 `<compacted-summary>`，没有 `<retained-skills>`。模型于是只能靠摘要答：它记得发生
-过什么，不记得该怎么做。这正是本段要抓的失败，而且是静默的 —— 不报错，答案也不空。
+然后在会话里：
 
-一次加载超过四个技能的会话保留最近四个，并写明：
+1. 发 `load the skill tdd`。对：步骤链里出现 `load-skill` 步骤，结果是整段正文，带
+   `Skill directory:` 行，没有 `<skill_resources>` 块 —— 这个技能只有一个文件。
+2. 发 `/compact`。对：出现压缩步骤，随后那条回答是摘要。
+3. 发 `load the skill tdd again`。
 
-```
-(2 more skills were loaded earlier and are not repeated here. Load one again if the task needs it.)
-```
+对：第二次 `load-skill` 的结果只有一行 ——
+`Skill "tdd" is already loaded above. Its instructions are still in force.`
 
-如果正是技能这块体积让摘要做不到「明显变小」，checkpoint 会把它们全放下并写明数量。出现这两种
-说明都算过；既没有技能也没有说明才算不过。
+这一行不只是去重的证明，也是压缩的证明。去重检查读的是对话，而压缩之后对话里能放这个块的唯一
+位置就是 checkpoint 的 `<retained-skills>`。第 3 步又给出整段正文，说明 checkpoint 把技能丢了。
+
+错：正文整段又来一遍。模型于是只能靠摘要干活：它记得步骤，不记得规则，而且没有任何东西提示这
+一点。
 
 ## 第 2 段 — 同一个技能只加载一次
 
-同一个现场。同一个会话里再加载一次同一个技能 —— 明确点名。
+第 1 段的第 3 步就是上半段：同一个技能只加载一次，第二次结果只有一行。
 
-对：工具结果只有一行 —— `Skill "…" is already loaded above. Its instructions are still in force.`
-——正文在 `/tmp/model-requests.jsonl` 里不出现第二次：
+下半段是跨工具那一条。让模型按路径读那个文件，例如
+`read the file <projectDir>/.agents/skills/tdd/SKILL.md`。
+
+对：出现 `read-file` 步骤，它产出的块与 `load-skill` 那个逐字节相同：同一个开标签、同一段正文、
+同一行 `Skill directory:`。`read-file` 没有去重，所以正文确实会来第二次；要紧的是两个入口给出同
+一个形状。
+
+错：两个块正文前后的空行不一样，或者 `read-file` 那个带着 front matter 和行号。那正是
+`packages/agent/tests/tools/skill-parity.test.ts` 看着的漂移。
+
+想直接数正文出现次数，就用下面的手工现场加日志代理，确认整块只出现一次：
 
 ```bash
 grep -o '<skill_content name="tdd">' /tmp/model-requests.jsonl | wc -l   # 1
 ```
-
-错：正文又整段来一次。本段也管跨入口：先用 `load-skill` 加载，再按路径读同一个 `SKILL.md`。第二
-次读仍然返回那个块，因为 `read-file` 没有去重；两个块逐字节相同，而这个相同才是要害。
 
 ## 第 3 段 — Bot 页把坏掉的技能点名
 
@@ -147,9 +156,10 @@ printf '# Just a body\n' > "$AIFY_DATA_DIR/bots/default/skills/plain/SKILL.md"
 ## 写这一页时的状态
 
 在 Linux 上用上面的命令起过手工现场，也跑过体检：`/api/bots` 回 `401`，web 回 `200`，登录链接已打
-印。场景脚本没有跑过。第 1 到第 4 段**没有**在这里跑过：第 1、2 段需要一个会决定调工具的模型（这
-台机器没有供应商 key），第 3 段需要浏览器和已登录的会话，第 4 段需要 macOS 和容器运行时。不要把
-这一页当成通过记录：它是路线。
+印。场景脚本没有跑过；`skill-lifetime` 场景单独对着假供应商验过：第 1 到第 6 条规则依次给出标题、
+第一次 `load-skill` 调用、回答、摘要、第二次 `load-skill` 调用、回答。第 1 到第 4 段**没有**在应用
+里跑过：第 1、2 段需要浏览器来发消息，第 3 段需要已登录的会话，第 4 段需要 macOS 和容器运行时。
+不要把这一页当成通过记录：它是路线。
 
 ## 记录结果
 
