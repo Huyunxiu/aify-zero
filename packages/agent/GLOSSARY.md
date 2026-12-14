@@ -468,3 +468,15 @@ _Avoid_: 裁剪框、crop、视口
 The same region as `Region`, in source pixels: where the box starts and how large it is after
 orientation. A region is what a caller asks for; a crop box is what the read did.
 _Avoid_: 矩形、rect、bounding box
+
+**Artifact (产物)**:
+A versioned deliverable that an Assistant presents in a session for the Operator to inspect or
+export. It holds a stable `key` within its session and consists of one file or a bundle of files.
+It is not an Asset (a mutable owner file) or an Attachment (an immutable read record).
+_Avoid_: 成果、成品、交付物、deliverable、output
+
+**Artifact Revision (产物版本)**:
+One numbered immutable snapshot (`v1`, `v2`, …) of an **Artifact**, identified by the content
+digests of its files and optionally recording the workspace path it came from. A later
+presentation with the same `key` appends the next revision without changing earlier ones.
+_Avoid_: 快照、版本副本、snapshot

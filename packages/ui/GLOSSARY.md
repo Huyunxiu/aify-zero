@@ -108,6 +108,17 @@ The row above the Composer that says what the session runs behind itself. A chip
 units of its kind in a popover, and the row's action opens the `Activity View`.
 _Avoid_: Activity bar, status bar, jobs bar
 
+**Artifacts View**:
+A view in the session panel that lists a session's **Artifacts** newest first, switches between
+**Artifact Revisions**, renders their preview, and offers actions to export, restore, archive, or
+delete them.
+_Avoid_: Deliverables panel, preview workbench, canvas
+
+**Artifact Strip**:
+The compact row of **Artifact** cards at the bottom of an assistant turn that presented or updated
+one or more **Artifacts**. Clicking a card opens that **Artifact** in the **Artifacts View**.
+_Avoid_: Output bar, deliverables strip, attachment bar
+
 **Block**:
 One segment of the interface, made of components, that owns the code computing its own
 content. A sidebar, one settings section, and the view of one step are blocks.

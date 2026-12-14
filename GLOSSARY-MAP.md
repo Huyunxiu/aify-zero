@@ -6,7 +6,7 @@ and the other contexts use the same word.
 ## Contexts
 
 - [packages/ui](./packages/ui/GLOSSARY.md): the session panel and its views (files, changes,
-  terminal).
+  terminal, artifacts).
 - [packages/agent](./packages/agent/GLOSSARY.md): the model loop in a session, and the
   tools, MCP servers, and extensions that enter that loop.
 - [packages/server](./packages/server/GLOSSARY.md): bots, settings, projects, session rows, and
@@ -81,3 +81,7 @@ and the other contexts use the same word.
   Context Breakdown's `Memory` category shows the Memory Index under the same name.
   `Transcript Recall` is defined in `packages/agent/GLOSSARY.md`; the server indexes what it
   reads and does not make a second word.
+- **packages/agent → packages/ui, packages/server**: `Artifact` and `Artifact Revision` are
+  defined in `packages/agent/GLOSSARY.md`. The `Artifacts View` and `Artifact Strip`
+  (`packages/ui/GLOSSARY.md`) and the server's artifact routes use those words and do not make a
+  second word for a deliverable or a snapshot.

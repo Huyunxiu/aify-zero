@@ -6,7 +6,7 @@
 
 ## Contexts
 
-- [packages/ui](./packages/ui/GLOSSARY.md)：会话面板与其中的各个视图（文件、改动、终端）。
+- [packages/ui](./packages/ui/GLOSSARY.md)：会话面板与其中的各个视图（文件、改动、终端、产物）。
 - [packages/agent](./packages/agent/GLOSSARY.md)：会话里的模型循环，以及进入循环的工具、MCP 服务器和扩展。
 - [packages/server](./packages/server/GLOSSARY.md)：Bot、设置、项目、会话行和凭据；Bot、默认 Bot、Bot 主目录、Bot 工作目录、模型与供应商在这里定义；浏览器怎么拿到本机 API 的凭据。
 - [packages/db](./packages/db/GLOSSARY.md)：表结构与它的版本历史；数据库语境下的迁移、迁移历史、基线按这里的说法用。
@@ -56,3 +56,6 @@
   「记忆整理」定义在 `packages/server/GLOSSARY.md`。记忆扩展和它的工具沿用这些词，上下文构成里的
   「记忆」类目也用它显示记忆索引。「历史检索」定义在 `packages/agent/GLOSSARY.md`；server 只为它
   建索引，不另造词。
+- **packages/agent → packages/ui, packages/server**：「Artifact（产物）」与「Artifact Revision
+  （产物版本）」定义在 `packages/agent/GLOSSARY.md`。「产物视图」「产物卡片条」
+  （`packages/ui/GLOSSARY.md`）以及服务端的产物路由都沿用这两个词，不再为交付物或快照另造词。
