@@ -146,7 +146,7 @@ test("the Context Breakdown and the speed chart in both themes", async ({
     await expect(performancePanel.getByText("Turns / Steps")).toBeVisible();
 
     // The latest turn is the reading until the pointer names another.
-    const chart = page.locator(`svg[aria-label="${CHART_NAME}"]`);
+    const chart = page.locator(`figure[aria-label="${CHART_NAME}"]`);
     await chart.scrollIntoViewIfNeeded();
     await expect(performancePanel.getByText("Turn 2")).toBeVisible();
     const box = await chart.boundingBox();
@@ -173,7 +173,7 @@ test("the Context Breakdown and the speed chart in both themes", async ({
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Session statistics" }).click();
     const darkPanel = page.getByRole("dialog", { name: "Session statistics" });
-    const darkChart = page.locator(`svg[aria-label="${CHART_NAME}"]`);
+    const darkChart = page.locator(`figure[aria-label="${CHART_NAME}"]`);
     await darkChart.scrollIntoViewIfNeeded();
     await expect(darkPanel.getByText("Turns / Steps")).toBeVisible();
     await expect(darkChart).toBeVisible();
