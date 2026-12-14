@@ -70,9 +70,10 @@ const ERROR = (
  * added here would be lost without an error — which is how `wait_review` used
  * to render without its amber.
  *
- * The ink is a role, not a colour. A `*-foreground` reads on its own fill in
- * every theme; a literal white mark goes pale on the light disc that `slate`
- * and `cinder` draw for `canceled`, `timed-out`, and `error`.
+ * The ink is a role. `done` and `error` use the `*-foreground` of their fill,
+ * which reads on that fill in every theme. `canceled` and `timed-out` draw a
+ * quiet disc, and the contract gives that disc no `*-foreground`; its mark
+ * takes the page colour, which inverts with the mode.
  */
 const STATUS_STYLES: Record<SessionStatusValue, string> = {
   idle: "",
@@ -81,7 +82,6 @@ const STATUS_STYLES: Record<SessionStatusValue, string> = {
   running: "animate-spin stroke-muted-foreground motion-reduce:animate-none",
   wait_review: "stroke-warning fill-warning",
   done: "fill-primary stroke-primary-foreground",
-  // A quiet disc: its mark takes the page colour, which inverts with the mode.
   canceled: "fill-muted-foreground stroke-background",
   "timed-out": "fill-muted-foreground stroke-background",
   error: "fill-destructive stroke-destructive-foreground",
@@ -119,9 +119,9 @@ export type SessionStatusProps = Omit<ComponentProps<"svg">, "children"> & {
  * paints behind it. `idle` draws nothing — a session that has not started has
  * nothing to report, and the empty box keeps the titles in one column.
  *
- * The disc keeps its own strokes. It is a badge, not a line icon, so it does
- * not read `ICON_STROKE_WIDTH`: at 14px a 1.5 unit line is under one pixel, and
- * the check and the ring would go.
+ * The disc keeps its own strokes. It is a badge, not a line icon: its disc is
+ * a filled shape, and the mark must stay readable at the smallest row. The
+ * icon stroke of the theme therefore does not apply.
  */
 export function SessionStatus({
   status,

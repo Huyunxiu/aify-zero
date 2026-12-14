@@ -10,26 +10,17 @@ import { expect, within } from "storybook/test";
 import { STATUS_LABEL_KEYS, SessionStatus } from "./session-status";
 
 /**
- * The seven session states in the row that draws them.
+ * The seven session statuses in the row that draws them.
  *
- * The row paints `text-sidebar-accent-foreground` on every direct `svg` child,
- * so this story is the surface where a lost mark colour shows. Each row carries
- * the word of its state, from the same key that the mark names itself with.
+ * The row paints a colour on every direct `svg` child, so a mark can lose its
+ * colour here. Each row carries the word of its status.
  */
 
-/** The states in the order a session moves through them. */
-const STATUSES = [
-  "idle",
-  "running",
-  "wait_review",
-  "done",
-  "canceled",
-  "timed-out",
-  "error",
-] as const satisfies readonly SessionStatusValue[];
+/** Every status, in the order that the label keys declare. */
+const STATUSES = Object.keys(STATUS_LABEL_KEYS) as SessionStatusValue[];
 
-/** The row that is active: the state that once drew no amber. */
-const ACTIVE = "wait_review";
+/** The status that the active row draws. */
+const ACTIVE_STATUS = "wait_review";
 
 const Rows = () => {
   const { t } = useTranslation();
@@ -39,7 +30,11 @@ const Rows = () => {
       <ul className="flex flex-col gap-0.5">
         {STATUSES.map((status) => (
           <SidebarMenuItem key={status}>
-            <SidebarMenuSubButton isActive={status === ACTIVE} render={<div />}>
+            <SidebarMenuSubButton
+              className="w-full"
+              isActive={status === ACTIVE_STATUS}
+              render={<button type="button" />}
+            >
               <SessionStatus status={status} />
               <span className="flex-1 truncate">
                 {t(STATUS_LABEL_KEYS[status])}
@@ -61,7 +56,7 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-/** Every state in a sidebar row, at the size the sidebar draws it. */
+/** Every status in a sidebar row, at the size the sidebar draws it. */
 export const InRows: Story = {
   render: () => (
     <div className="flex min-h-screen items-center justify-center p-8">
@@ -71,8 +66,8 @@ export const InRows: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
 
-    // One mark per state, and every mark has a name: `idle` draws nothing and
-    // must not read as an empty box.
+    // One mark per status, and every mark has a name: `idle` draws nothing, so
+    // it must not read as an empty box.
     const marks = await canvas.findAllByRole("img");
 
     await expect(marks).toHaveLength(STATUSES.length);
