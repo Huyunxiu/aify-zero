@@ -82,25 +82,26 @@ mkdir -p "$DATA/bots/default/skills/tdd"
 } > "$DATA/bots/default/skills/tdd/SKILL.md"
 ```
 
+Before the session, give the fake model a context window and take automatic compaction out of the
+way. A manual compaction only runs when the history is over the pressure threshold, and the default
+automatic compaction fires as soon as it is, which leaves `/compact` nothing to do.
+
+- Settings → Providers → the fake provider → `fake-fast` → **context window** `20`. The field is in
+  **kilotokens**: `20` means 20,000 tokens, and `20000` would mean twenty million and never fire. A
+  window at or below the 16,384-token reserve leaves no room and disables compaction.
+- Bot settings → Compaction → **automatic compaction off**, **keep recent tokens** `4000`.
+
 Then, in the session:
 
-1. Send `hello`. The scene answers it. This turn exists on purpose: `/compact` cuts at a turn
-   boundary, and with one user turn there is nothing in front of the cut, so the API answers
-   `NOTHING_TO_COMPACT`.
+1. Send two long messages, a few thousand words each, so the history passes the ~3,600-token
+   threshold. The scene answers each with `Understood.`
 2. Send `load the skill tdd`. Right: the step chain holds a `load-skill` step whose result is the
    whole body, with a `Skill directory:` line and no `<skill_resources>` block — this skill is one file.
 3. Pick `/compact` from the `/` command menu in the composer — the command is a menu item, not
-   text to type.
+   text to type. Right: a compaction step appears, and the answer that follows is the summary.
 
-   A manual compaction needs a reason to exist, and a short session has none: with no configured
-   context window the threshold is undefined, and with a tail shorter than `keepRecentTokens`
-   (20,000) there is no span to replace. The API then answers `NOTHING_TO_COMPACT`. Give the model
-   a context window before the pass: Settings → Providers → the fake provider → `fake-fast` →
-   **context window** `20000`. A window at or below the 16,384-token reserve leaves no room and
-   disables compaction, so pick one above it and keep the session longer than the remaining
-   threshold (about 3,600 tokens): two long messages are enough.
-
-   Right: a compaction step appears, and the answer that follows is the summary.
+   The scene has one rule per step, keyed on the text it expects, so extra filler messages are
+   answered rather than eating the rule the next step needs.
 
 4. Send `load the skill tdd again`.
 
