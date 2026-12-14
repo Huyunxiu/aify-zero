@@ -33,7 +33,7 @@ import {
   parseAllowRules,
 } from "@workspace/agent-client";
 import { SKILL_DIRS, SkillManager } from "@workspace/agent/skill";
-import type { SkillInfo } from "@workspace/agent/skill";
+import type { SkillDiagnostic, SkillInfo } from "@workspace/agent/skill";
 import type { BotModel } from "@workspace/db";
 import type { ModelEffort } from "@workspace/shared/constants";
 import type { ModelRef } from "@workspace/shared/model";
@@ -630,6 +630,8 @@ export function createBotService(deps: BotServiceDeps) {
   ): Promise<{
     botSkills: SkillInfo[];
     globalSkills: SkillInfo[];
+    /** Problems the scan met that belong to no single skill. */
+    diagnostics: SkillDiagnostic[];
     skillsDir: string;
     homeDir: string;
   }> => {
@@ -655,6 +657,7 @@ export function createBotService(deps: BotServiceDeps) {
     return {
       botSkills,
       globalSkills,
+      diagnostics: botManager.scanDiagnostics,
       skillsDir: dirs.skillsDir,
       homeDir: dirs.homeDir,
     };

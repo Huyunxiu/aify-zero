@@ -29,6 +29,7 @@ import type {
   ApprovalJudgeEventPayload,
   BotSandboxConfig,
 } from "@workspace/agent-client";
+import { skillReadOnlyDirs } from "@workspace/agent/skill";
 
 import type { DataPaths } from "../config";
 import { resolveEffectiveMcpServers } from "../mcp/effective";
@@ -214,7 +215,7 @@ export function createSubagentHostResolver(deps: SubagentHostResolverDeps) {
       projectDirs: dirs.projectDirs,
       sessionDir,
       sandbox: sandboxConfig,
-      readOnlyDirs: [dirs.botSkillsDir],
+      readOnlyDirs: skillReadOnlyDirs(dirs.botSkillsDir),
       env: target.env,
       ...(dirs.botIsolatedHomeDir === undefined
         ? {}

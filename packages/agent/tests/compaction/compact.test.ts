@@ -56,6 +56,43 @@ describe(compactHistory, () => {
     );
   });
 
+  test("carries a loaded skill past the summary", async () => {
+    const skill = `<skill_content name="tdd">\n${"step ".repeat(200)}\n</skill_content>`;
+    const withSkill: ProjectedHistory = {
+      messages: [
+        { role: "user", content: "load the skill" },
+        {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              toolCallId: "call-1",
+              toolName: "load-skill",
+              output: { type: "text", value: skill },
+            },
+          ],
+        },
+        ...messages.slice(2, 5),
+      ],
+      turnAnchors: [],
+      stepAnchors: [],
+    };
+
+    const result = await compactHistory({
+      projected: withSkill,
+      policy,
+      trigger: "manual",
+      modelId: "test-model",
+      summarize: summarize("A short summary."),
+      region: { start: 0, end: 3 },
+    });
+
+    if (!result) {
+      throw new Error("expected a compaction result");
+    }
+    expect(result.checkpoint.content).toContain('<skill_content name="tdd">');
+  });
+
   test("rejects an empty summary", async () => {
     await expect(
       compactHistory({

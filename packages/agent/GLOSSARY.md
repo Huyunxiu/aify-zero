@@ -374,8 +374,9 @@ _Avoid_: 提示片段、prompt fragment
 
 **Skill (技能)**:
 A set of instructions stored as a `SKILL.md` file in a skill directory, which one session loads on
-demand with the `load-skill` tool. The system prompt lists the available skills with their
-descriptions; the body enters the conversation only when the model loads it.
+demand with the `load-skill` tool or by reading the file. The system prompt lists the available
+skills with their descriptions; the body enters the conversation only when the model loads it, and
+it stays there for the rest of the task.
 _Avoid_: 提示模板、prompt template、插件
 
 **Retry (重试)**:

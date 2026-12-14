@@ -43,6 +43,21 @@ describe(pruneOlderToolResults, () => {
     expect(output.output?.value?.length ?? 0).toBeLessThan(500);
   });
 
+  test("leaves a skill body whole", () => {
+    const body = `<skill_content name="tdd">\n${"x".repeat(500)}\n</skill_content>`;
+    const messages = [
+      toolMessage("skill", body),
+      { role: "user" as const, content: "recent" },
+    ];
+
+    const pruned = pruneOlderToolResults(messages, options);
+    const [first] = pruned;
+    const [part] = (first as Extract<ModelMessage, { role: "tool" }>).content;
+    const output = part as { output?: { type?: string; value?: string } };
+
+    expect(output.output?.value).toBe(body);
+  });
+
   test("leaves the newest message alone even with a zero budget", () => {
     const messages = [toolMessage("newest", "x".repeat(500))];
     expect(pruneOlderToolResults(messages, options)).toBe(messages);

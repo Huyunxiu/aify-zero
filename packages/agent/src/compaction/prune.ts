@@ -1,6 +1,7 @@
 import type { ModelMessage, ToolResultPart } from "ai";
 
 import { attachmentStubText } from "../attachments/text";
+import { SKILL_CONTENT_TAG } from "../skill/format";
 import { estimateMessageTokens } from "./estimate";
 
 /** 用来替代超大工具结果中间被删掉的部分。 */
@@ -19,6 +20,12 @@ type ToolResultOutput = ToolResultPart["output"];
 
 function capText(text: string, options: PruneOptions): string | undefined {
   if (text.length <= options.thresholdChars) {
+    return undefined;
+  }
+  // A skill is instruction that stays true for the whole task, and its middle
+  // is where the steps are. Trimming it leaves a body that looks complete and
+  // is not. Compaction keeps it as well; see `retainedSkillBlocks`.
+  if (text.trimStart().startsWith(SKILL_CONTENT_TAG)) {
     return undefined;
   }
   // 幂等：已经带标记的结果保持原样，第二次投影不会继续把它削小。

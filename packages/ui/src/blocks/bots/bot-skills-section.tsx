@@ -1,6 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { BOT_GLOBAL_SKILLS_MODES } from "@workspace/agent-client";
-import type { BotGlobalSkillsMode } from "@workspace/agent-client";
+import type {
+  BotGlobalSkillsMode,
+  SkillDiagnostic,
+} from "@workspace/agent-client";
 import { Button } from "@workspace/ui/components/button";
 import { Checkbox } from "@workspace/ui/components/checkbox";
 import {
@@ -10,7 +13,7 @@ import {
 import { toast } from "@workspace/ui/components/toast";
 import { openLocalPath } from "@workspace/ui/lib/desktop";
 import { client } from "@workspace/ui/lib/orpc";
-import { FolderOpenIcon, RefreshCwIcon } from "lucide-react";
+import { FolderOpenIcon, RefreshCwIcon, TriangleAlertIcon } from "lucide-react";
 import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -27,6 +30,33 @@ import {
 } from "../settings/setting-frame";
 import { useBotSettings } from "./bot-settings-context";
 
+/**
+ * What the scan found wrong with a skill, as one line under its name.
+ *
+ * The server sends a code and the value that explains it; the sentence is
+ * translated here, so a problem reads in the language of the screen.
+ */
+function SkillProblems({
+  diagnostics,
+}: {
+  diagnostics: readonly SkillDiagnostic[] | undefined;
+}) {
+  const { t } = useTranslation();
+
+  if (!diagnostics || diagnostics.length === 0) {
+    return null;
+  }
+
+  return (
+    <span className="flex items-center gap-1 text-muted-foreground text-xs">
+      <TriangleAlertIcon className="size-3" />
+      {diagnostics
+        .map((diagnostic) => t(`bots.skills.diagnostics.${diagnostic.code}`))
+        .join(" · ")}
+    </span>
+  );
+}
+
 export function BotSkillsSection() {
   const { bot, isSaving, onUpdate } = useBotSettings();
   const { t } = useTranslation();
@@ -39,6 +69,7 @@ export function BotSkillsSection() {
   const botSkills = skillsQuery.data?.botSkills ?? [];
   const globalSkills = skillsQuery.data?.globalSkills ?? [];
   const skillsDir = skillsQuery.data?.skillsDir ?? bot.skillsDir;
+  const scanDiagnostics = skillsQuery.data?.diagnostics ?? [];
 
   const selectedSet = new Set(bot.skills.globalNames);
 
@@ -127,6 +158,7 @@ export function BotSkillsSection() {
                             {skill.description}
                           </SettingItemDescription>
                         ) : null}
+                        <SkillProblems diagnostics={skill.diagnostics} />
                       </SettingItemContent>
                       <SettingItemActions>
                         <Checkbox
@@ -151,6 +183,13 @@ export function BotSkillsSection() {
         <SettingGroupHeader className="flex-row items-center justify-between">
           <SettingGroupTitle className="text-base">
             {t("bots.skills.privateTitle")}
+            {scanDiagnostics.length > 0 ? (
+              <span className="ml-2 font-normal text-muted-foreground text-xs">
+                {t("bots.skills.diagnostics.count", {
+                  count: scanDiagnostics.length,
+                })}
+              </span>
+            ) : null}
           </SettingGroupTitle>
           <div className="flex items-center gap-2">
             <Button

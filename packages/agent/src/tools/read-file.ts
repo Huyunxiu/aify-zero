@@ -27,6 +27,11 @@ import {
   ModelInputRefusedError,
 } from "../model/input-kinds";
 import {
+  listSkillResources,
+  renderSkillContent,
+  skillFileFrom,
+} from "../skill/format";
+import {
   getFileTypeFromSandbox,
   isBinaryFile,
   toolPathDescription,
@@ -483,6 +488,54 @@ async function commitNormalizedImage(
   );
 }
 
+/** The name of the file a skill must live in. */
+const SKILL_FILE_NAME = "SKILL.md";
+
+/**
+ * A whole-file read of a SKILL.md, rendered as a skill.
+ *
+ * Nothing else changes: the path was already checked against the sandbox, and
+ * the body comes through the sandbox too. A file that does not parse as a
+ * skill falls back to the plain read.
+ */
+async function readSkillFile(
+  sandbox: Sandbox,
+  filepath: string
+): Promise<ReadFileToolOutput | undefined> {
+  if (basename(filepath) !== SKILL_FILE_NAME) {
+    return undefined;
+  }
+
+  let source: string;
+  try {
+    source = await sandbox.readFile(filepath);
+  } catch {
+    return undefined;
+  }
+
+  const skill = skillFileFrom(source, filepath);
+  if (!skill) {
+    return undefined;
+  }
+
+  const totalLines = source.split("\n").length;
+
+  return {
+    output: renderSkillContent(skill, await listSkillResources(filepath)),
+    code: "ok",
+    metadata: {
+      type: "file",
+      mime: "text/markdown",
+      text: skill.body,
+      filepath,
+      truncated: false,
+      limit: totalLines,
+      offset: 1,
+      totalLines,
+    },
+  };
+}
+
 /** The tool result for one committed attachment: envelope, metadata, and the reference. */
 function attachmentResult(
   input: AttachmentReadInput,
@@ -819,6 +872,17 @@ const createReadFileTool = ({ agentContext }: CreateReadFileToolProps) =>
 
       if (stats.isFile && ext && isBinaryFile(ext, sample)) {
         return readBinaryFile(filepath, mime);
+      }
+
+      // A skill file is instructions, not source. A whole-file read renders it
+      // the same way `load-skill` does, so the harness has one shape to
+      // protect and one shape to count. A paged read keeps the numbered form.
+      const skill =
+        offset === undefined && limit === undefined && region === undefined
+          ? await readSkillFile(sandbox, filepath)
+          : undefined;
+      if (skill) {
+        return skill;
       }
 
       const read = await readTextFile(

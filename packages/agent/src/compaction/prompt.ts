@@ -9,8 +9,29 @@ import { estimateTokens } from "./estimate";
 const CHECKPOINT_PREAMBLE =
   "This is an automatically generated checkpoint condensing an earlier span of the conversation to free up context. Treat the captured context as established background and build on it without restating it. Continue the task directly from the messages that follow, without acknowledging this checkpoint.";
 
-export function frameCheckpoint(summary: string): string {
-  return `${CHECKPOINT_PREAMBLE}\n\n<compacted-summary>\n${summary.trim()}\n</compacted-summary>`;
+/**
+ * The preamble says how to read a checkpoint. The retained skills follow the
+ * summary because a summary keeps what happened and drops what to do, and a
+ * skill is the second one.
+ */
+export function frameCheckpoint(
+  summary: string,
+  retainedSkills: readonly string[] = []
+): string {
+  const blocks = [
+    `${CHECKPOINT_PREAMBLE}\n\n<compacted-summary>\n${summary.trim()}\n</compacted-summary>`,
+  ];
+  if (retainedSkills.length > 0) {
+    blocks.push(
+      [
+        "<retained-skills>",
+        "These skills are still in force. Follow them as you continue.",
+        ...retainedSkills,
+        "</retained-skills>",
+      ].join("\n")
+    );
+  }
+  return blocks.join("\n\n");
 }
 
 export const SUMMARIZATION_SYSTEM_PROMPT = `You are a context summarization assistant. Your task is to read a conversation between a user and an AI assistant, then produce a structured summary following the exact format specified.

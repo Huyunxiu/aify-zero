@@ -4,6 +4,7 @@ import type { ModelMessage } from "ai";
 import { generateEventId } from "../utils/id-util";
 import { estimateMessagesTokens, estimateTokens } from "./estimate";
 import { createSummarizationPrompt, frameCheckpoint } from "./prompt";
+import { retainedSkillBlocks } from "./retained-skills";
 import { measureContext } from "./select";
 import type { CompactRequest, CompactResult } from "./types";
 
@@ -130,7 +131,10 @@ export async function compactHistory(
 
   // 8) 把摘要包装成 checkpoint 格式，再评估它是否真的比原消息更小。
   // 这一步很关键：如果总结结果没有明显缩小体积，就不值得压缩，避免“压缩后不省空间”的无效操作。
-  const checkpointContent = frameCheckpoint(summary);
+  const checkpointContent = frameCheckpoint(
+    summary,
+    retainedSkillBlocks(shadowed)
+  );
   const checkpointTokens = estimateTokens(checkpointContent);
   const shadowedTokens = estimateMessagesTokens(shadowed);
   if (checkpointTokens >= shadowedTokens * MIN_SHRINK_RATIO) {
