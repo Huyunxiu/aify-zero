@@ -14,7 +14,7 @@ Run `npx --yes skills@<version> add <source>` to add a skill. Use the version th
 
 `.claude/skills` is a symbolic link to `.agents/skills`. Claude Code reads that path. DSH reads `.agents/skills` directly and ignores `.claude/skills`.
 
-A Bot reads all three: `.aify-studio/skills`, `.agents/skills`, and `.claude/skills`, in that order of precedence. The scan keeps one skill per file, so the link above does not load a skill twice.
+A Bot reads all three, in that order of precedence: the `skills` folder of `.aify-studio`, of `.agents`, and of `.claude`. The scan keeps one skill per file, so the link above does not load a skill twice.
 
 ## Why the files stay out of git
 
