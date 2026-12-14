@@ -76,6 +76,12 @@ export function BotSkillsSection() {
   const globalSkills = skillsQuery.data?.globalSkills ?? [];
   const skillsDir = skillsQuery.data?.skillsDir ?? bot.skillsDir;
   const scanDiagnostics = skillsQuery.data?.diagnostics ?? [];
+  const problemCount =
+    scanDiagnostics.length +
+    botSkills.reduce(
+      (total, skill) => total + (skill.diagnostics?.length ?? 0),
+      0
+    );
 
   const selectedSet = new Set(bot.skills.globalNames);
 
@@ -189,11 +195,9 @@ export function BotSkillsSection() {
         <SettingGroupHeader className="flex-row items-center justify-between">
           <SettingGroupTitle className="text-base">
             {t("bots.skills.privateTitle")}
-            {scanDiagnostics.length > 0 ? (
+            {problemCount > 0 ? (
               <span className="ml-2 font-normal text-muted-foreground text-xs">
-                {t("bots.skills.diagnostics.count", {
-                  count: scanDiagnostics.length,
-                })}
+                {t("bots.skills.diagnostics.count", { count: problemCount })}
               </span>
             ) : null}
           </SettingGroupTitle>

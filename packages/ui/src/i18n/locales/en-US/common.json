@@ -691,7 +691,8 @@
         "selected": "Selected"
       },
       "diagnostics": {
-        "count": "{{count}} problem(s) while scanning",
+        "count_one": "{{count}} problem while scanning",
+        "count_other": "{{count}} problems while scanning",
         "front-matter-recovered": "Front matter needed a repair",
         "missing-description": "No description, so the model cannot see this skill",
         "name-mismatch": "The name differs from its folder",

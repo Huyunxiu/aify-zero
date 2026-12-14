@@ -58,6 +58,55 @@ describe(pruneOlderToolResults, () => {
     expect(output.output?.value).toBe(body);
   });
 
+  test("leaves a skill body whole when it arrives from storage", () => {
+    const body = `<skill_content name="tdd">\n${"x".repeat(500)}\n</skill_content>`;
+    const messages: ModelMessage[] = [
+      {
+        role: "tool",
+        content: [
+          {
+            type: "tool-result",
+            toolCallId: "skill",
+            toolName: "load-skill",
+            output: { type: "json", value: { output: body, code: "ok" } },
+          },
+        ],
+      },
+      { role: "user", content: "recent" },
+    ];
+
+    expect(pruneOlderToolResults(messages, options)).toBe(messages);
+  });
+
+  test("still caps a large result that arrives from storage", () => {
+    const messages: ModelMessage[] = [
+      {
+        role: "tool",
+        content: [
+          {
+            type: "tool-result",
+            toolCallId: "grep",
+            toolName: "grep",
+            output: { type: "json", value: { output: "x".repeat(500) } },
+          },
+        ],
+      },
+      { role: "user", content: "recent" },
+    ];
+
+    const pruned = pruneOlderToolResults(messages, options);
+    const [first] = pruned;
+    const [part] = (first as Extract<ModelMessage, { role: "tool" }>).content;
+    // A capped JSON result is written back as text.
+    const output = part as { output?: { type?: string; value?: unknown } };
+
+    // A capped JSON result is written back as text.
+    expect(output.output?.type).toBe("text");
+    expect(output.output?.value).toStrictEqual(
+      expect.stringContaining(PRUNE_MARKER)
+    );
+  });
+
   test("leaves the newest message alone even with a zero budget", () => {
     const messages = [toolMessage("newest", "x".repeat(500))];
     expect(pruneOlderToolResults(messages, options)).toBe(messages);

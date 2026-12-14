@@ -44,6 +44,29 @@ describe(retainedSkillBlocks, () => {
     expect(blocks).toStrictEqual([block("tdd")]);
   });
 
+  test("should take a block out of a result reprojected from storage", () => {
+    // This is the shape production sends: the output went to storage and came
+    // back as JSON, with the instruction one level down.
+    const stored: ModelMessage = {
+      role: "tool",
+      content: [
+        {
+          type: "tool-result",
+          toolCallId: "call-stored",
+          toolName: "load-skill",
+          output: {
+            type: "json",
+            value: { output: block("tdd"), code: "ok" },
+          },
+        },
+      ],
+    };
+
+    const { blocks } = retainedSkillBlocks([stored]);
+
+    expect(blocks).toStrictEqual([block("tdd")]);
+  });
+
   test("should keep one block per name", () => {
     const { blocks } = retainedSkillBlocks([
       toolResult("a", block("tdd")),

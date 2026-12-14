@@ -69,23 +69,28 @@ port with no API is not ready: that is Vite serving a page that cannot load a se
 
 ## Pass 1 — a loaded skill survives one compaction
 
-Seed a skill the fake model asks for. Its body must be big enough that a summary of the region is
-materially smaller than the region, or `/compact` refuses to run:
+Seed a skill the fake model asks for, into the Bot's own skills folder. Every session scans that
+folder, and the scene's project is a git repository rather than a Project row, so a skill seeded
+under the project is never found:
 
 ```bash
-PROJECT=$(node -p 'require("./.e2e/verify/current.json").projectDir')
-mkdir -p "$PROJECT/.agents/skills/tdd"
+DATA=$(node -p 'require("./.e2e/verify/current.json").dataDir')
+mkdir -p "$DATA/bots/default/skills/tdd"
 {
   printf -- '---\nname: tdd\ndescription: Red, green, repeat.\n---\n# TDD\n\n'
   for step in $(seq 1 40); do printf 'Step %s: write the test before the code.\n\n' "$step"; done
-} > "$PROJECT/.agents/skills/tdd/SKILL.md"
+} > "$DATA/bots/default/skills/tdd/SKILL.md"
 ```
 
 Then, in the session:
 
 1. Send `load the skill tdd`. Right: the step chain holds a `load-skill` step whose result is the
    whole body, with a `Skill directory:` line and no `<skill_resources>` block — this skill is one file.
-2. Send `/compact`. Right: a compaction step appears, and the answer that follows is the summary.
+2. Pick `/compact` from the `/` command menu in the composer — the command is a menu item, not
+   text to type. Right: a compaction step appears, and the answer that follows is the summary. If
+   the answer is `NOTHING_TO_COMPACT`, the session is shorter than the Bot's `keepRecentTokens`
+   (20,000 by default): lower it in the Bot's compaction settings, or write a much longer skill
+   body, and try again.
 3. Send `load the skill tdd again`.
 
 Right: the second `load-skill` result is one line,
@@ -102,12 +107,16 @@ steps and not the rules, and nothing says so.
 
 Step 3 of pass 1 is the first half: the same skill loads once, and the second result is a line.
 
-The second half is the cross-tool case. Ask the model to read the file by path, for example
-`read the file <projectDir>/.agents/skills/tdd/SKILL.md`.
+The second half is the cross-tool case, and it needs a model that follows a path, so it runs on the
+manual scene with a real provider. Ask the model to read the file at the absolute path that the
+`load-skill` result printed on its `Skill directory:` line.
 
 Right: the step shows a `read-file` result, and its block is byte-identical to the one the
 `load-skill` step produced: same opening tag, same body, same `Skill directory:` line. `read-file`
 has no dedup, so the body does arrive a second time; the point is that both readers give one shape.
+
+The shipped `skill-lifetime` scene has no `read-file` rule, so this half cannot run on it: a scene
+path cannot name an absolute path that differs on every machine.
 
 Wrong: the two blocks differ in the body's leading or trailing blank lines, or the `read-file` block
 carries the front matter and numbered lines. That is the drift

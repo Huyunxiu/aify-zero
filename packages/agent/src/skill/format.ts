@@ -27,13 +27,81 @@ export function skillBlockOpener(name: string): string {
 
 /** The name a rendered block gives itself, or nothing when the text is no block. */
 export function skillBlockName(text: string): string | undefined {
-  const match = /^<skill_content name="([^"]+)">/u.exec(text);
+  const match = /<skill_content name="([^"]+)">/u.exec(text);
   return match?.[1];
 }
 
-/** Whether this text is a rendered skill block. */
+/** Whether this text is, or holds, a rendered skill block. */
 export function isSkillBlock(text: string): boolean {
-  return skillBlockName(text.trimStart()) !== undefined;
+  return skillBlockName(text) !== undefined;
+}
+
+/** How deep an envelope can nest before the reader stops unwrapping. */
+const MAX_ENVELOPE_DEPTH = 4;
+
+/**
+ * The instruction text inside a tool result, whatever envelope it arrived in.
+ *
+ * A tool result reaches the model in more than one shape. A live result is
+ * `{ type: "text", value }`. One reprojected from storage is
+ * `{ type: "json", value: { output, metadata } }`, and the provider turns that
+ * into a JSON string. The reader unwraps all three, because a check that reads
+ * only the first shape reports nothing missing while every body is missing.
+ */
+export function toolResultText(part: {
+  readonly output: unknown;
+}): string | undefined {
+  return unwrapText(part.output, 0);
+}
+
+function unwrapText(value: unknown, depth: number): string | undefined {
+  if (depth > MAX_ENVELOPE_DEPTH) {
+    return undefined;
+  }
+
+  if (typeof value === "string") {
+    const parsed = parseEnvelope(value);
+    if (parsed !== undefined) {
+      const inner = unwrapText(parsed, depth + 1);
+      if (inner !== undefined) {
+        return inner;
+      }
+    }
+    return value;
+  }
+
+  if (Array.isArray(value)) {
+    const texts = value.flatMap((item) => {
+      const text = unwrapText(item, depth + 1);
+      return text === undefined ? [] : [text];
+    });
+    return texts.length === 0 ? undefined : texts.join("\n");
+  }
+
+  if (value !== null && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    for (const key of ["output", "value", "text"]) {
+      const inner = unwrapText(record[key], depth + 1);
+      if (inner !== undefined) {
+        return inner;
+      }
+    }
+  }
+
+  return undefined;
+}
+
+/** The object a JSON envelope holds, or nothing when the text is not one. */
+function parseEnvelope(text: string): unknown {
+  const trimmed = text.trimStart();
+  if (!trimmed.startsWith("{")) {
+    return undefined;
+  }
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -58,14 +126,6 @@ export function messageTexts(message: ModelMessage): string[] {
     const text = toolResultText(part);
     return text === undefined ? [] : [text];
   });
-}
-
-/** The text of one tool result, whatever shape its output took. */
-export function toolResultText(part: {
-  readonly output: unknown;
-}): string | undefined {
-  const { value } = part.output as { value?: unknown };
-  return typeof value === "string" ? value : undefined;
 }
 
 /** One skill as the model reads it: the instructions, and where they live. */

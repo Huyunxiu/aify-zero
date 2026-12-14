@@ -154,6 +154,34 @@ describe("load-skill", () => {
     expect(second.output).toContain("# Body");
   });
 
+  test("should see a skill that arrived from storage as JSON", async () => {
+    const skill = await skillAt("tdd", "# Body\n");
+    const run = command(
+      SkillManager.fromSkills([skill], { dirs: [".agents"] })
+    );
+    const first = await run("tdd");
+    const messages = [
+      {
+        role: "tool",
+        content: [
+          {
+            type: "tool-result",
+            toolCallId: "call-1",
+            toolName: "load-skill",
+            output: {
+              type: "json",
+              value: { output: first.output, code: "ok" },
+            },
+          },
+        ],
+      },
+    ];
+
+    const second = await run("tdd", messages);
+
+    expect(second.output).toContain("already loaded");
+  });
+
   test("should point at a skill a checkpoint still carries", async () => {
     const skill = await skillAt("tdd", "# Body\n");
     const run = command(

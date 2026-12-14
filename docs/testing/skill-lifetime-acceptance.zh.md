@@ -66,22 +66,25 @@ API 回 `401` 是对的：进程活着，它在等一个会话。把 API 打印�
 
 ## 第 1 段 — 已加载的技能扛过一次压缩
 
-播一个假模型会点名的技能。正文要够大，否则摘要比区间小不了 10%，`/compact` 会拒绝执行：
+播一个假模型会点名的技能，放在 Bot 自己的技能目录里。每个会话都会扫那里，而场景的项目只是一个
+git 仓库、不是一条 Project 记录，所以播在项目下的技能根本扫不到：
 
 ```bash
-PROJECT=$(node -p 'require("./.e2e/verify/current.json").projectDir')
-mkdir -p "$PROJECT/.agents/skills/tdd"
+DATA=$(node -p 'require("./.e2e/verify/current.json").dataDir')
+mkdir -p "$DATA/bots/default/skills/tdd"
 {
   printf -- '---\nname: tdd\ndescription: Red, green, repeat.\n---\n# TDD\n\n'
   for step in $(seq 1 40); do printf 'Step %s: write the test before the code.\n\n' "$step"; done
-} > "$PROJECT/.agents/skills/tdd/SKILL.md"
+} > "$DATA/bots/default/skills/tdd/SKILL.md"
 ```
 
 然后在会话里：
 
 1. 发 `load the skill tdd`。对：步骤链里出现 `load-skill` 步骤，结果是整段正文，带
    `Skill directory:` 行，没有 `<skill_resources>` 块 —— 这个技能只有一个文件。
-2. 发 `/compact`。对：出现压缩步骤，随后那条回答是摘要。
+2. 在输入框的 `/` 命令菜单里选 `/compact` —— 它是菜单项，不是打出来的文本。对：出现压缩步骤，
+   随后那条回答是摘要。如果回的是 `NOTHING_TO_COMPACT`，说明会话比 Bot 的 `keepRecentTokens`
+   （默认 20,000）短：在 Bot 的压缩设置里调小它，或者把技能正文写得长得多，再试一次。
 3. 发 `load the skill tdd again`。
 
 对：第二次 `load-skill` 的结果只有一行 ——
@@ -97,12 +100,15 @@ mkdir -p "$PROJECT/.agents/skills/tdd"
 
 第 1 段的第 3 步就是上半段：同一个技能只加载一次，第二次结果只有一行。
 
-下半段是跨工具那一条。让模型按路径读那个文件，例如
-`read the file <projectDir>/.agents/skills/tdd/SKILL.md`。
+下半段是跨工具那一条，需要一个会照路径办事的模型，所以走手工现场加真实供应商。让模型按
+`load-skill` 结果里 `Skill directory:` 那行给出的绝对路径去读这个文件。
 
 对：出现 `read-file` 步骤，它产出的块与 `load-skill` 那个逐字节相同：同一个开标签、同一段正文、
 同一行 `Skill directory:`。`read-file` 没有去重，所以正文确实会来第二次；要紧的是两个入口给出同
 一个形状。
+
+随附的 `skill-lifetime` 场景没有 `read-file` 规则，所以这半段跑不了：场景文件写不出一个每台机器
+都不一样的绝对路径。
 
 错：两个块正文前后的空行不一样，或者 `read-file` 那个带着 front matter 和行号。那正是
 `packages/agent/tests/tools/skill-parity.test.ts` 看着的漂移。
