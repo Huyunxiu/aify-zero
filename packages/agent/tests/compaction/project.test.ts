@@ -96,6 +96,48 @@ describe(projectHistory, () => {
     ]);
   });
 
+  test("frames the checkpoint from the record's retained skills", async () => {
+    // A block held only by the message that built the checkpoint is gone at
+    // the next rebuild, so the record has to carry it.
+    const block = '<skill_content name="tdd">\n# Body\n</skill_content>';
+    const marker = record({
+      createdAt: 10,
+      retained: { blocks: [block], omitted: 0 },
+    });
+    const projected = await projectHistory(
+      asTurns(
+        userTurn("u1", "hello"),
+        assistantTurn("a1", [
+          assistantStep("s1", { text: "before", createdAt: 5 }),
+          compactionStep(marker),
+          assistantStep("s2", { text: "after", createdAt: 20 }),
+        ])
+      )
+    );
+
+    const checkpoint = textOf(projected.messages[0]);
+    expect(checkpoint).toContain("<retained-skills>");
+    expect(checkpoint).toContain(block);
+  });
+
+  test("frames a compaction turn from the record's retained skills", async () => {
+    const block = '<skill_content name="tdd">\n# Body\n</skill_content>';
+    const marker = record({
+      createdAt: 30,
+      trigger: "manual",
+      retained: { blocks: [block], omitted: 0 },
+    });
+    const projected = await projectHistory(
+      asTurns(
+        userTurn("u1", "hello"),
+        compactionTurn(marker),
+        userTurn("u2", "again")
+      )
+    );
+
+    expect(textOf(projected.messages[0])).toContain(block);
+  });
+
   test("a compaction turn drops everything before it", async () => {
     const marker = record({ trigger: "manual", createdAt: 30 });
     const projected = await projectHistory(

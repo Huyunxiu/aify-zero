@@ -8,7 +8,9 @@ rules.
 
 The rule: a rendered skill stays in the message history as it was written. `prune` never trims text that
 starts with `<skill_content`. `compactHistory` copies every whole skill body in the region into the
-checkpoint, under `<retained-skills>`. A second `load-skill` for a skill the conversation still holds
+checkpoint, under `<retained-skills>`, and the record carries those blocks: the projection rebuilds the
+checkpoint from the record on every read, so a block held only by the message that built it is gone at
+the next rebuild. A second `load-skill` for a skill the conversation still holds
 whole returns one line instead of the body.
 
 The shape is one shape. `load-skill` and a whole-file `read-file` of a `SKILL.md` both render through

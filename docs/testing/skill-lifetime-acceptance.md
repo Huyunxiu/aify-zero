@@ -24,7 +24,7 @@ Open the `[verify] login=` link it prints.
 
 Passes 1 and 2 run on `scenes/skill-lifetime.json` under the verify guide: the fake model loads
 `tdd`, answers, then loads `tdd` again, and answers the summary request that `/compact` sends. Name
-it with `--scenario docs/verify-aify-zero/scenes/skill-lifetime.json`. The scene has six rules, so it
+it with `--scenario docs/verify-aify-zero/scenes/skill-lifetime.json`. The scene has seven rules, so it
 supports one pass sequence; the seventh request reports `the scenario ran out of rules`, which is the
 signal to start a fresh scene.
 
@@ -84,14 +84,16 @@ mkdir -p "$DATA/bots/default/skills/tdd"
 
 Then, in the session:
 
-1. Send `load the skill tdd`. Right: the step chain holds a `load-skill` step whose result is the
+1. Send `hello`. The scene answers it. This turn exists on purpose: `/compact` cuts at a turn
+   boundary, and with one user turn there is nothing in front of the cut, so the API answers
+   `NOTHING_TO_COMPACT`.
+2. Send `load the skill tdd`. Right: the step chain holds a `load-skill` step whose result is the
    whole body, with a `Skill directory:` line and no `<skill_resources>` block — this skill is one file.
-2. Pick `/compact` from the `/` command menu in the composer — the command is a menu item, not
+3. Pick `/compact` from the `/` command menu in the composer — the command is a menu item, not
    text to type. Right: a compaction step appears, and the answer that follows is the summary. If
-   the answer is `NOTHING_TO_COMPACT`, the session is shorter than the Bot's `keepRecentTokens`
-   (20,000 by default): lower it in the Bot's compaction settings, or write a much longer skill
-   body, and try again.
-3. Send `load the skill tdd again`.
+   the answer is still `NOTHING_TO_COMPACT`, the history is shorter than the Bot's
+   `keepRecentTokens` (20,000 by default): lower it in the Bot's compaction settings and try again.
+4. Send `load the skill tdd again`.
 
 Right: the second `load-skill` result is one line,
 `Skill "tdd" is already loaded above. Its instructions are still in force.`

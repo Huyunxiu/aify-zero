@@ -133,7 +133,8 @@ export async function compactHistory(
   // 这一步很关键：如果总结结果没有明显缩小体积，就不值得压缩，避免“压缩后不省空间”的无效操作。
   const shadowedTokens = estimateMessagesTokens(shadowed);
   const limit = shadowedTokens * MIN_SHRINK_RATIO;
-  const retained = retainedSkillBlocks(shadowed);
+  const found = retainedSkillBlocks(shadowed);
+  let retained = found;
   let checkpointContent = frameCheckpoint(summary, retained);
   let checkpointTokens = estimateTokens(checkpointContent);
 
@@ -144,10 +145,8 @@ export async function compactHistory(
     // alone and says which skills it left out. Losing the body costs a reload;
     // losing compaction costs the session.
     if (retained.blocks.length > 0) {
-      checkpointContent = frameCheckpoint(summary, {
-        blocks: [],
-        omitted: retained.blocks.length + retained.omitted,
-      });
+      retained = { blocks: [], omitted: found.blocks.length + found.omitted };
+      checkpointContent = frameCheckpoint(summary, retained);
       checkpointTokens = estimateTokens(checkpointContent);
     }
 
@@ -174,6 +173,7 @@ export async function compactHistory(
     id: generateEventId(),
     trigger,
     summary,
+    ...(retained.blocks.length > 0 || retained.omitted > 0 ? { retained } : {}),
     tokensBefore,
     tokensAfter,
     shadowedTokens,

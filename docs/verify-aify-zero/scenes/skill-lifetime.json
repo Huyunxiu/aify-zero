@@ -7,6 +7,7 @@
       "answer": "## Goal\nThe operator loaded a skill and kept working."
     },
     { "when": { "stream": false }, "answer": "Skill lifetime" },
+    { "when": { "stream": true }, "answer": "A short first turn." },
     {
       "when": { "stream": true },
       "toolCall": { "name": "load-skill", "args": { "skill": "tdd" } }

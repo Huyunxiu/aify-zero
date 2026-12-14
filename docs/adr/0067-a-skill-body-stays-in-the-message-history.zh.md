@@ -7,7 +7,8 @@
 看着是完整的。压缩把已加载的技能折进摘要，模型接着干活，步骤还在，规则没了。
 
 规则：渲染好的技能按原样留在消息历史里。`prune` 不裁以 `<skill_content` 开头的文本。
-`compactHistory` 把区间里每份完整技能正文抄进 checkpoint，放在 `<retained-skills>` 下。对话里
+`compactHistory` 把区间里每份完整技能正文抄进 checkpoint，放在 `<retained-skills>` 下；记录本身也带着这
+些块 —— 投影每次读都从记录重建 checkpoint，只活在建 checkpoint 那条消息里的块，下一次重建就没了。对话里
 仍保有完整正文时，第二次 `load-skill` 只回一行，不再回正文。
 
 形状只有一个。`load-skill` 和整篇读取 `SKILL.md` 的 `read-file` 都走 `renderSkillContent`，所以
