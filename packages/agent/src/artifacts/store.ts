@@ -114,7 +114,9 @@ async function collectDirectoryFiles(input: {
   realRoots: readonly string[];
   maxFiles: number;
   out: DiscoveredFile[];
+  visited: Set<string>;
 }): Promise<void> {
+  input.visited.add(input.dirRealPath);
   const entries = await readdir(input.dirRealPath, { withFileTypes: true });
   entries.sort((a, b) => a.name.localeCompare(b.name));
 
@@ -133,12 +135,16 @@ async function collectDirectoryFiles(input: {
       : entry.name;
 
     if (childStat.isDirectory()) {
+      if (input.visited.has(childReal)) {
+        continue;
+      }
       await collectDirectoryFiles({
         dirRealPath: childReal,
         prefix: rel,
         realRoots: input.realRoots,
         maxFiles: input.maxFiles,
         out: input.out,
+        visited: input.visited,
       });
     } else if (childStat.isFile()) {
       if (input.out.length >= input.maxFiles) {
@@ -330,6 +336,7 @@ export async function saveArtifactSnapshot(
         realRoots,
         maxFiles,
         out: discovered,
+        visited: new Set<string>(),
       });
     } else if (targetStat.isFile()) {
       if (discovered.length >= maxFiles) {

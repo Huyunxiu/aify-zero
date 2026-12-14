@@ -1,0 +1,59 @@
+{
+  "name": "artifact-workbench",
+  "models": ["fake-fast"],
+  "rules": [
+    { "when": { "stream": false }, "answer": "Artifact workbench" },
+    {
+      "when": { "stream": true },
+      "toolCall": {
+        "id": "call_artifact_gallery",
+        "name": "present-artifact",
+        "args": {
+          "key": "e2e-gallery",
+          "title": "E2E Gallery",
+          "paths": ["gallery/one.png", "gallery/two.png"]
+        }
+      }
+    },
+    {
+      "when": { "stream": true },
+      "toolCall": {
+        "id": "call_artifact_v1",
+        "name": "present-artifact",
+        "args": {
+          "key": "e2e-report",
+          "title": "E2E Report",
+          "paths": ["notes.md"]
+        }
+      }
+    },
+    { "when": { "stream": true }, "answer": "First artifact is ready." },
+    {
+      "when": { "stream": true },
+      "toolCall": {
+        "id": "call_edit_notes",
+        "name": "edit-file",
+        "args": {
+          "path": "notes.md",
+          "edits": [
+            { "oldText": "second line", "newText": "second line edited" }
+          ]
+        }
+      }
+    },
+    {
+      "when": { "stream": true },
+      "toolCall": {
+        "id": "call_artifact_v2",
+        "name": "present-artifact",
+        "args": {
+          "key": "e2e-report",
+          "title": "E2E Report",
+          "paths": ["notes.md"],
+          "description": "second revision"
+        }
+      }
+    },
+    { "when": { "stream": true }, "answer": "Second artifact is ready." }
+  ]
+}

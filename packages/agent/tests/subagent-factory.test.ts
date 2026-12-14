@@ -3,11 +3,13 @@ import type {
   DeliverAt,
   EnqueueInboxInput,
   InboxItem,
+  SubagentArtifactSummary,
 } from "@workspace/agent-client";
 import { unrecordedRequestOf } from "@workspace/agent-client";
 import { describe, expect, test, vi } from "vitest";
 
 import type { Agent } from "../src/agents.js";
+import type { ArtifactStorePort } from "../src/artifacts/index.js";
 import { AssemblyGeneration } from "../src/extensions/lifecycle.js";
 import { AgentInbox } from "../src/inbox/agent-inbox.js";
 import type { NoticeWriter } from "../src/inbox/notice-writer.js";
@@ -420,7 +422,8 @@ const supervisorOver = (
   limit = 4,
   timeoutMs = 0,
   targetRegistry = registry,
-  now = () => 1000
+  now = () => 1000,
+  artifacts?: ArtifactStorePort
 ) =>
   new SubagentSupervisor({
     store: asStore(store),
@@ -429,6 +432,7 @@ const supervisorOver = (
     limit,
     timeoutMs,
     now,
+    ...(artifacts === undefined ? {} : { artifacts }),
   });
 
 const standaloneOver = (store: FakeStore, limit = 4, timeoutMs = 0) =>
@@ -449,13 +453,20 @@ const restarted = (store: FakeStore, limit = 4) => {
   return supervisorOver(store, limit).forParent(parentAgent());
 };
 
-const fixture = (limit = 4, timeoutMs = 0) => {
+const fixture = (limit = 4, timeoutMs = 0, artifacts?: ArtifactStorePort) => {
   active = new FakeStore();
   registry = newRegistry();
   children.made.length = 0;
   notices.written.length = 0;
 
-  const supervisor = supervisorOver(active, limit, timeoutMs);
+  const supervisor = supervisorOver(
+    active,
+    limit,
+    timeoutMs,
+    registry,
+    () => 1000,
+    artifacts
+  );
   return {
     store: active,
     supervisor,
@@ -1017,6 +1028,65 @@ describe("a child stopped with its parent", () => {
     expect(notices.written).toHaveLength(1);
     expect(notices.written[0]).toContain("settled: done");
     expect(notices.written[0]).toContain("All done.");
+  });
+
+  test("includes presented artifacts in the settlement notice", async () => {
+    const artifact: SubagentArtifactSummary = {
+      artifactId: "art-1",
+      key: "chart",
+      revisionNumber: 2,
+      title: "Chart",
+      kind: "html",
+      fileCount: 2,
+      totalBytes: 2048,
+      sourcePath: "dist/index.html",
+    };
+    const listSubagentArtifacts = vi
+      .fn<ArtifactStorePort["listSubagentArtifacts"]>()
+      .mockResolvedValue([artifact]);
+    const artifacts: ArtifactStorePort = {
+      present: vi.fn<ArtifactStorePort["present"]>(),
+      adoptFromSubagent: vi.fn<ArtifactStorePort["adoptFromSubagent"]>(),
+      listSessionArtifacts: vi.fn<ArtifactStorePort["listSessionArtifacts"]>(),
+      listSubagentArtifacts,
+    };
+    const { subagents } = fixture(4, 0, artifacts);
+    await start(subagents);
+    const [child] = children.made;
+    if (child === undefined) {
+      throw new Error("the create call should have started a child");
+    }
+
+    child.session.turns.push({
+      id: "turn-artifact",
+      type: "assistant",
+      createdAt: 1,
+      status: "done",
+      content: [
+        {
+          id: "step-artifact",
+          type: "assistant",
+          createdAt: 1,
+          status: "done",
+          request: unrecordedRequestOf("test-model"),
+          content: [
+            {
+              type: "text",
+              text: "Report ready.",
+              state: "done",
+              createdAt: 1,
+            },
+          ],
+        },
+      ],
+    } as AgentTurn<AgentToolSet>);
+
+    await child.finish("done");
+
+    expect(notices.written).toHaveLength(1);
+    expect(notices.written[0]).toContain("Artifacts presented:");
+    expect(notices.written[0]).toContain("chart");
+    expect(listSubagentArtifacts).toHaveBeenCalledWith(child.sessionId);
   });
 
   test("clears leftover silence marks when a child was idle during stopChildren", async () => {

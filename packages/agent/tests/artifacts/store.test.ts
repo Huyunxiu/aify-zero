@@ -150,6 +150,23 @@ describe("artifact snapshot store", () => {
     ).rejects.toThrow(/size limit/i);
   });
 
+  test("enforces the total revision size limit", async () => {
+    const workspace = createTempDir("art-ws-");
+    const sessionDir = createTempDir("art-sess-");
+    writeFileSync(join(workspace, "one.txt"), "1234");
+    writeFileSync(join(workspace, "two.txt"), "5678");
+
+    await expect(
+      saveArtifactSnapshot({
+        paths: ["one.txt", "two.txt"],
+        primaryProjectDir: workspace,
+        allowedRoots: [workspace, sessionDir],
+        sessionDir,
+        limits: { maxFileBytes: 10, maxRevisionBytes: 5 },
+      })
+    ).rejects.toThrow(/total size limit/i);
+  });
+
   test("deletes only unreferenced digest objects", async () => {
     const workspace = createTempDir("art-ws-");
     const sessionDir = createTempDir("art-sess-");
@@ -186,6 +203,26 @@ describe("artifact snapshot store", () => {
     );
   });
 
+  test("skips a symlink cycle in a bundle", async () => {
+    const workspace = createTempDir("art-ws-");
+    const sessionDir = createTempDir("art-sess-");
+    const bundleDir = join(workspace, "bundle");
+    mkdirSync(bundleDir);
+    writeFileSync(join(bundleDir, "index.html"), "<p>cycle</p>");
+    symlinkSync(".", join(bundleDir, "loop"));
+
+    const snapshot = await saveArtifactSnapshot({
+      paths: ["bundle"],
+      primaryProjectDir: workspace,
+      allowedRoots: [workspace, sessionDir],
+      sessionDir,
+    });
+
+    expect(snapshot.files.map((file) => file.relativePath)).toStrictEqual([
+      "index.html",
+    ]);
+    expect(snapshot.entryPath).toBe("index.html");
+  }, 2000);
   test("skips top-level and symlinked .git and node_modules", async () => {
     const workspace = createTempDir("art-ws-");
     const outside = createTempDir("art-out-");

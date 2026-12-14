@@ -328,4 +328,245 @@ describe("artifact oRPC router & store lifecycle", () => {
       )
     ).resolves.toHaveProperty("status", 200);
   });
+
+  test("presents one revision when the same tool call is retried", async () => {
+    const sessionId = "s-idempotent";
+    await server.db.insert(session_table).values({
+      id: sessionId,
+      title: "Retry Session",
+      botId: "default",
+      projectId: "proj-art",
+      kind: "main",
+      status: "idle",
+      createdAt: new Date(1000),
+      updatedAt: new Date(1000),
+    });
+    const sessionDir = server.runtime.paths.getSessionDir(sessionId);
+    mkdirSync(sessionDir, { recursive: true });
+    writeFileSync(path.join(projectDir, "retry.md"), "# Retry", "utf-8");
+    const snap = await saveArtifactSnapshot({
+      paths: ["retry.md"],
+      sessionDir,
+      allowedRoots: [projectDir, sessionDir],
+      primaryProjectDir: projectDir,
+    });
+    const input = {
+      sessionId,
+      botId: "default",
+      key: "retry",
+      title: "Retry",
+      kind: "markdown" as const,
+      files: snap.files,
+      entryPath: snap.entryPath,
+      sourcePath: snap.sourcePath,
+      totalBytes: snap.totalBytes,
+      fileCount: snap.fileCount,
+      blobOwnerSessionId: sessionId,
+      description: null,
+      turnId: "t1",
+      stepId: "st1",
+      toolCallId: "tc-retry",
+    };
+
+    const first = await server.runtime.artifactStore.present(input);
+    const second = await server.runtime.artifactStore.present(input);
+    const detail = await server.client.artifact.get({
+      artifactId: first.artifact.id,
+    });
+
+    expect(second.artifact.id).toBe(first.artifact.id);
+    expect(second.artifact.currentRevision.id).toBe(
+      first.artifact.currentRevision.id
+    );
+    expect(
+      detail.revisions.map((revision) => revision.revisionNumber)
+    ).toStrictEqual([1]);
+  });
+
+  test("adopts a subagent artifact and serves the source bytes", async () => {
+    const child = await seedSessionArtifact({
+      sessionId: "s-adopt-child",
+      key: "chart",
+      title: "Chart",
+      relPath: "adopt-chart.md",
+      content: "child bytes",
+      turnId: "t-child",
+    });
+    const parentSessionId = "s-adopt-parent";
+    await server.db.insert(session_table).values({
+      id: parentSessionId,
+      title: "Parent Session",
+      botId: "default",
+      projectId: "proj-art",
+      kind: "main",
+      status: "idle",
+      createdAt: new Date(1000),
+      updatedAt: new Date(1000),
+    });
+
+    const adopted = await server.runtime.artifactStore.adoptFromSubagent({
+      targetSessionId: parentSessionId,
+      targetBotId: "default",
+      targetKey: "chart-copy",
+      targetTitle: "Chart Copy",
+      description: "adopted from the subagent",
+      subagentSessionId: "s-adopt-child",
+      sourceKey: "chart",
+      revisionNumber: 1,
+      turnId: "t-parent",
+      stepId: "st-parent",
+      toolCallId: "tc-adopt",
+    });
+
+    expect(adopted.artifact.sessionId).toBe(parentSessionId);
+    expect(adopted.artifact.currentRevision.files[0]?.sha256).toBe(
+      child.sha256
+    );
+    const response = await server.app.request(
+      `/api/artifact/${parentSessionId}/${adopted.artifact.currentRevision.id}/adopt-chart.md`
+    );
+    expect(response.status).toBe(200);
+    await expect(response.text()).resolves.toBe("child bytes");
+  });
+
+  test("restores a multi-file bundle snapshot to the workspace", async () => {
+    const sessionId = "s-restore-bundle";
+    await server.db.insert(session_table).values({
+      id: sessionId,
+      title: "Bundle Restore Session",
+      botId: "default",
+      projectId: "proj-art",
+      kind: "main",
+      status: "idle",
+      createdAt: new Date(1000),
+      updatedAt: new Date(1000),
+    });
+    const sessionDir = server.runtime.paths.getSessionDir(sessionId);
+    mkdirSync(sessionDir, { recursive: true });
+    const bundleDir = path.join(projectDir, "bundle-restore");
+    mkdirSync(path.join(bundleDir, "assets"), { recursive: true });
+    writeFileSync(
+      path.join(bundleDir, "index.html"),
+      "<h1>original</h1>",
+      "utf-8"
+    );
+    writeFileSync(
+      path.join(bundleDir, "assets", "app.js"),
+      "console.log('original');",
+      "utf-8"
+    );
+    const snap = await saveArtifactSnapshot({
+      paths: ["bundle-restore"],
+      sessionDir,
+      allowedRoots: [projectDir, sessionDir],
+      primaryProjectDir: projectDir,
+    });
+    const presented = await server.runtime.artifactStore.present({
+      sessionId,
+      botId: "default",
+      key: "site",
+      title: "Site",
+      kind: "html",
+      files: snap.files,
+      entryPath: snap.entryPath,
+      sourcePath: snap.sourcePath,
+      totalBytes: snap.totalBytes,
+      fileCount: snap.fileCount,
+      blobOwnerSessionId: sessionId,
+      description: null,
+      turnId: "t1",
+      stepId: "st1",
+      toolCallId: "tc-bundle",
+    });
+
+    writeFileSync(path.join(bundleDir, "index.html"), "mutated", "utf-8");
+    writeFileSync(path.join(bundleDir, "assets", "app.js"), "mutated", "utf-8");
+
+    const restored = await server.client.artifact.restore({
+      artifactId: presented.artifact.id,
+      revisionId: presented.artifact.currentRevision.id,
+    });
+
+    expect(restored).toStrictEqual({
+      restoredPath: "bundle-restore",
+      fileCount: 2,
+    });
+    expect(readFileSync(path.join(bundleDir, "index.html"), "utf-8")).toBe(
+      "<h1>original</h1>"
+    );
+    expect(
+      readFileSync(path.join(bundleDir, "assets", "app.js"), "utf-8")
+    ).toBe("console.log('original');");
+  });
+
+  test("deleting one revision keeps the other bytes and raises the latest revision", async () => {
+    const first = await seedSessionArtifact({
+      sessionId: "s-rev-delete",
+      key: "draft",
+      title: "Draft",
+      relPath: "draft.md",
+      content: "revision one",
+      turnId: "t1",
+    });
+    const second = await seedSessionArtifact({
+      sessionId: "s-rev-delete",
+      key: "draft",
+      title: "Draft",
+      relPath: "draft.md",
+      content: "revision two",
+      turnId: "t2",
+    });
+    const artifactId = first.presented.artifact.id;
+    const detail = await server.client.artifact.get({ artifactId });
+    const [revisionOne] = detail.revisions;
+    if (!revisionOne) {
+      throw new Error("expected a first artifact revision");
+    }
+
+    await server.client.artifact.deleteRevision({
+      artifactId,
+      revisionId: revisionOne.id,
+    });
+
+    await expect(
+      stat(artifactObjectPath(first.sessionDir, first.sha256))
+    ).rejects.toThrow(/ENOENT/i);
+    await expect(
+      stat(artifactObjectPath(second.sessionDir, second.sha256))
+    ).resolves.toBeDefined();
+    const afterFirstDelete = await server.client.artifact.get({ artifactId });
+    expect({
+      revisions: afterFirstDelete.revisions.map(
+        (revision) => revision.revisionNumber
+      ),
+      latest: afterFirstDelete.latestRevision,
+    }).toStrictEqual({ revisions: [2], latest: 2 });
+  });
+
+  test("deleting the last revision soft-deletes the artifact", async () => {
+    const only = await seedSessionArtifact({
+      sessionId: "s-last-rev",
+      key: "draft",
+      title: "Draft",
+      relPath: "draft.md",
+      content: "only revision",
+      turnId: "t1",
+    });
+    const artifactId = only.presented.artifact.id;
+
+    await server.client.artifact.deleteRevision({
+      artifactId,
+      revisionId: only.presented.artifact.currentRevision.id,
+    });
+
+    await expect(
+      stat(artifactObjectPath(only.sessionDir, only.sha256))
+    ).rejects.toThrow(/ENOENT/i);
+    await expect(
+      server.client.artifact.get({ artifactId })
+    ).rejects.toMatchObject({ code: "ARTIFACT_NOT_FOUND" });
+    await expect(
+      server.client.artifact.list({ sessionId: "s-last-rev" })
+    ).resolves.toStrictEqual({ artifacts: [] });
+  });
 });

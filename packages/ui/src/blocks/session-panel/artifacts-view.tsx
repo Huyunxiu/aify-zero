@@ -105,7 +105,7 @@ export function ArtifactsView({
   // Select the newest Artifact on first load, and auto-follow new presentations only when this tab is active.
   React.useEffect(() => {
     if (artifacts.length === 0) {
-      setSelectedArtifactId(null);
+      // Keep the Artifact Strip's requested artifact while a first list load is pending.
       setSelectedRevisionId(null);
       return;
     }
