@@ -242,6 +242,7 @@ export function BotSkillsSection() {
                         {skill.description}
                       </SettingItemDescription>
                     ) : null}
+                    <SkillProblems diagnostics={skill.diagnostics} />
                   </SettingItemContent>
                 </SettingItem>
               </Fragment>
