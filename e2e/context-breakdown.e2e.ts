@@ -2,7 +2,7 @@
  * The Context Breakdown in a real browser.
  *
  * A run of two turns fills the Context Popover with the parts of the window,
- * and the Performance Popover with the speed chart. The case proves what a
+ * and the statistics Popover with the speed and cache chart. The case proves what a
  * unit render cannot: the request reaches the endpoint, the composition grid
  * and the rows arrive, a category opens on click, the pointer moves the chart
  * from one turn to the other, and both themes draw the palette tokens.
@@ -19,7 +19,7 @@ import type { Stack } from "./harness";
 const COMPOSER_NAME = "What would you like to know?";
 
 /** The chart is named by its label; the card follows the pointer. */
-const CHART_NAME = "Output speed of the recent turns";
+const CHART_NAME = "Output speed and cache hit rate of the recent turns";
 
 test("the Context Breakdown and the speed chart in both themes", async ({
   page,
@@ -139,9 +139,11 @@ test("the Context Breakdown and the speed chart in both themes", async ({
 
     // The speed chart lives behind the performance button.
     await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: "Session performance" }).click();
-    const performancePanel = page.getByRole("dialog", { name: "Performance" });
-    await expect(performancePanel.getByText("Session Usage")).toBeVisible();
+    await page.getByRole("button", { name: "Session statistics" }).click();
+    const performancePanel = page.getByRole("dialog", {
+      name: "Session statistics",
+    });
+    await expect(performancePanel.getByText("Turns / Steps")).toBeVisible();
 
     // The latest turn is the reading until the pointer names another.
     const chart = page.locator(`svg[aria-label="${CHART_NAME}"]`);
@@ -169,11 +171,11 @@ test("the Context Breakdown and the speed chart in both themes", async ({
     await expect(darkContext.getByText("System Prompt")).toBeVisible();
     await expect(darkContext.getByText("Unused")).toBeVisible();
     await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: "Session performance" }).click();
-    const darkPanel = page.getByRole("dialog", { name: "Performance" });
+    await page.getByRole("button", { name: "Session statistics" }).click();
+    const darkPanel = page.getByRole("dialog", { name: "Session statistics" });
     const darkChart = page.locator(`svg[aria-label="${CHART_NAME}"]`);
     await darkChart.scrollIntoViewIfNeeded();
-    await expect(darkPanel.getByText("Session Usage")).toBeVisible();
+    await expect(darkPanel.getByText("Turns / Steps")).toBeVisible();
     await expect(darkChart).toBeVisible();
   } finally {
     await stack?.stop();

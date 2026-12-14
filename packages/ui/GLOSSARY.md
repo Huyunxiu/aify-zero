@@ -142,10 +142,12 @@ categories as short labels — Files for Context Files, Conversation for Message
 the window as a composition grid.
 _Avoid_: Context usage detail, token chart, context composition
 
-**Session Performance**:
-The time and the spend of one branch, inherited turns included. The Composer's performance
-Popover shows it: the output speed and the token total in the header, then the Session Usage
-and Session Performance rows. A branch with no settled step has none, so its entry is absent.
+**Session Statistics**:
+The time and the spend of one branch, inherited turns included. The Composer's statistics
+Popover shows it as one list: turns and steps, total tokens, the average, peak, and latest
+speed, the cache share and the input and output counts, then the model time, tool time, and
+average first-token delay. A chart carries the speed and the cache hit rate of the recent
+turns. A branch with no settled step has none, so its entry is absent.
 _Avoid_: Session speed, session cost, branch metrics
 
 **Draft**:

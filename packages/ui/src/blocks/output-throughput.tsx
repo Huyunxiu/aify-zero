@@ -7,7 +7,12 @@ import {
   nearestThroughputPoint,
 } from "../lib/output-throughput";
 import type { OutputThroughputPoint } from "../lib/output-throughput";
-import { formatRate, formatCount, useMetricsLocale } from "./metrics-breakdown";
+import {
+  formatPercent,
+  formatRate,
+  formatCount,
+  useMetricsLocale,
+} from "./metrics-breakdown";
 import { formatDuration } from "./tool-step";
 
 /** The plot box. The width is stretched to the card; the height stays fixed. */
@@ -52,7 +57,7 @@ function plotPoints(
 }
 
 /** A smooth curve through the drawn points, as a path command. */
-function curvePath(plotted: readonly Plotted[]): string {
+function curvePath(plotted: readonly { x: number; y: number }[]): string {
   const [first] = plotted;
   if (first === undefined) {
     return "";
@@ -81,6 +86,38 @@ function areaPath(plotted: readonly Plotted[]): string {
   }
 
   return `${curvePath(plotted)} L ${last.x} ${HEIGHT} L ${first.x} ${HEIGHT} Z`;
+}
+
+/** The share of the cache on a full-height scale, from 0 to 1. */
+function cacheY(rate: number): number {
+  const clamped = Math.min(1, Math.max(0, rate));
+
+  return PAD_Y + (HEIGHT - PAD_Y * 2) * (1 - clamped);
+}
+
+/**
+ * The cache hit rate of each turn that reported one, in plot coordinates.
+ *
+ * The share has its own axis from 0 to 1, so the line shows how much of the
+ * prompt the cache held without sharing the speed scale.
+ * @param points - the turns to draw, oldest first.
+ * @param plotted - the speed points, which fix each turn's x.
+ * @returns one point per turn with a rate.
+ */
+function cachePointsOf(
+  points: readonly OutputThroughputPoint[],
+  plotted: readonly Plotted[]
+): { x: number; y: number }[] {
+  const result: { x: number; y: number }[] = [];
+  for (const [index, point] of points.entries()) {
+    const position = plotted[index];
+    if (position === undefined || point.cacheHitRate === undefined) {
+      continue;
+    }
+    result.push({ x: position.x, y: cacheY(point.cacheHitRate) });
+  }
+
+  return result;
 }
 
 /**
@@ -113,6 +150,12 @@ export const OutputThroughputSparkline = ({
     return null;
   }
 
+  const cachePlotted = cachePointsOf(points, plotted);
+  const activeCache =
+    selected.cacheHitRate === undefined || active === undefined
+      ? undefined
+      : { x: active.x, y: cacheY(selected.cacheHitRate) };
+
   const pick = (event: React.PointerEvent<SVGRectElement>): void => {
     const rect = event.currentTarget.getBoundingClientRect();
     if (rect.width <= 0) {
@@ -141,6 +184,12 @@ export const OutputThroughputSparkline = ({
           {t("metrics.performance.tokensPerSecond", {
             rate: formatRate(selected.outputTokensPerSecond, locale),
           })}
+          {selected.cacheHitRate === undefined ? null : (
+            <span className="text-muted-foreground">
+              {" · "}
+              {formatPercent(selected.cacheHitRate, locale)}
+            </span>
+          )}
         </span>
       </div>
       {selected.model === undefined && effort === undefined ? null : (
@@ -154,7 +203,7 @@ export const OutputThroughputSparkline = ({
         </div>
       )}
       <svg
-        aria-label={t("metrics.performance.sparkline")}
+        aria-label={t("metrics.statistics.chart")}
         className="h-12 w-full"
         preserveAspectRatio="none"
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
@@ -182,6 +231,17 @@ export const OutputThroughputSparkline = ({
           strokeWidth="1.5"
           vectorEffect="non-scaling-stroke"
         />
+        {cachePlotted.length < 2 ? null : (
+          <path
+            d={curvePath(cachePlotted)}
+            fill="none"
+            stroke="var(--chart-2)"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth="1.5"
+            vectorEffect="non-scaling-stroke"
+          />
+        )}
         <line
           stroke="var(--border)"
           strokeDasharray="3 3"
@@ -209,6 +269,16 @@ export const OutputThroughputSparkline = ({
               stroke="var(--chart-1)"
               strokeWidth="1.5"
             />
+            {activeCache === undefined ? null : (
+              <circle
+                cx={activeCache.x}
+                cy={activeCache.y}
+                fill="var(--popover)"
+                r="2.5"
+                stroke="var(--chart-2)"
+                strokeWidth="1.5"
+              />
+            )}
           </>
         )}
         <rect
@@ -221,6 +291,24 @@ export const OutputThroughputSparkline = ({
           y="0"
         />
       </svg>
+      <div className="flex items-center justify-between gap-3 text-muted-foreground text-xs">
+        <span className="flex items-center gap-1.5">
+          <span
+            aria-hidden="true"
+            className="size-1.5 rounded-full bg-chart-1"
+          />
+          {t("metrics.statistics.legendSpeed")}
+        </span>
+        {cachePlotted.length === 0 ? null : (
+          <span className="flex items-center gap-1.5">
+            <span
+              aria-hidden="true"
+              className="size-1.5 rounded-full bg-chart-2"
+            />
+            {t("metrics.statistics.legendCache")}
+          </span>
+        )}
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-muted-foreground text-xs tabular-nums">
         {selected.outputTokens === undefined ? null : (
           <span>

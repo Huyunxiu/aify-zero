@@ -372,9 +372,24 @@
         }
       }
     },
-    "session": {
-      "usage": "会话用量",
-      "performance": "会话性能"
+    "statistics": {
+      "label": "会话统计",
+      "panel": "会话统计",
+      "turnsSteps": "轮次 / 步数",
+      "totalTokens": "累计 Token",
+      "averageSpeed": "平均速度",
+      "peakSpeed": "峰值速度",
+      "latestSpeed": "最近速度",
+      "cacheHit": "缓存命中",
+      "uncachedInput": "未缓存输入",
+      "cacheRead": "缓存读取",
+      "output": "输出",
+      "modelTime": "模型用时",
+      "toolTime": "工具用时",
+      "averageTtft": "平均首 token",
+      "chart": "近期回合的输出速度与缓存命中率",
+      "legendSpeed": "速度 (t/秒)",
+      "legendCache": "缓存命中 (%)"
     },
     "usage": {
       "input": "输入",
@@ -387,17 +402,13 @@
       "total": "合计"
     },
     "performance": {
-      "label": "会话性能",
-      "panel": "性能",
       "duration": "总耗时",
       "model": "模型",
       "tools": "工具",
       "firstOutput": "首次输出",
-      "averageFirstOutput": "平均首次输出",
       "outputSpeed": "输出速度",
       "tokensPerSecond": "{{rate}} t/秒",
-      "outputTokens": "输出 {{tokens}}",
-      "sparkline": "近期回合的输出速度"
+      "outputTokens": "输出 {{tokens}}"
     }
   },
   "sessions": {

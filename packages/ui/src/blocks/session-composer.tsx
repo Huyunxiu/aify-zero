@@ -63,7 +63,7 @@ import { ProjectSelect } from "./project-select";
 import { QuestionnaireComposer } from "./questionnaire";
 import type { QuestionnairePart } from "./questionnaire";
 import { SESSION_COLUMN } from "./session-column";
-import { SessionPerformance } from "./session-performance";
+import { SessionStatistics } from "./session-statistics";
 import { ContextOccupancy } from "./token-context";
 
 /**
@@ -468,7 +468,7 @@ export function SessionComposer({
                   ) : null}
                 </ComposerTools>
                 <div className="ml-auto flex shrink-0 items-center gap-2">
-                  <SessionPerformance
+                  <SessionStatistics
                     metrics={metrics}
                     modelName={selectedModel?.name}
                     turns={turns}
