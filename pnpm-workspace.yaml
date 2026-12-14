@@ -97,6 +97,7 @@ catalog:
   file-type: ^22.0.1
   glob: ^13.0.6
   gray-matter: ^4.0.3
+  happy-dom: ^21.0.4
   hono: ^4.12.18
   i18next: ^26.2.0
   lucide-react: ^1.17.0
@@ -106,6 +107,7 @@ catalog:
   pele: ^1.10.0
   react-i18next: ^17.0.8
   react-resizable-panels: ^4.11.2
+  recharts: 3.8.0
   shadcn: ^4.24.1
   sharp: ^0.35.5
   shiki: ^4.2.0

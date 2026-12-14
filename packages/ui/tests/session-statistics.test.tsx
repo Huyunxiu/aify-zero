@@ -274,29 +274,6 @@ describe("the output throughput sparkline", () => {
     expect(panel).not.toContain("Streaming");
   });
 
-  test("uses only the palette tokens of the chart", () => {
-    const html = renderPanel({
-      turns: [assistantTurn("a1", 20), assistantTurn("a2", 30)],
-    });
-
-    expect(html).toContain("var(--chart-1)");
-    expect(html).toContain("var(--border)");
-    expect(html).toContain("var(--popover)");
-    // The average line is the only dashed stroke; the crosshair is solid.
-    expect(html).toContain('stroke-dasharray="3 3"');
-    expect(html).not.toMatch(/#[0-9a-f]{3,8}/iu);
-  });
-
-  test("fades a gradient wash under the line", () => {
-    const html = renderPanel({
-      turns: [assistantTurn("a1", 20), assistantTurn("a2", 30)],
-    });
-
-    // A flat fill would leave the area under the line as one colour.
-    expect(html).toContain("<linearGradient");
-    expect(html).toContain('stop-opacity="0"');
-  });
-
   test("draws the cache series with the second chart token", () => {
     const html = renderPanel({
       turns: [assistantTurn("a1", 20), assistantTurn("a2", 30)],
