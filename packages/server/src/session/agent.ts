@@ -26,6 +26,7 @@ import type {
   AllowRule,
   ApprovalJudgeEventPayload,
 } from "@workspace/agent-client";
+import { skillReadOnlyDirs } from "@workspace/agent/skill";
 
 import type { DataPaths } from "../config";
 import { resolveEffectiveMcpServers } from "../mcp/effective";
@@ -125,7 +126,7 @@ export function createSessionHostResolver(deps: SessionHostResolverDeps) {
         projectDirs: dirs.projectDirs,
         sessionDir,
         sandbox: bot.sandbox,
-        readOnlyDirs: [dirs.botSkillsDir],
+        readOnlyDirs: skillReadOnlyDirs(dirs.botSkillsDir),
         env: bot.env,
         homeDir: dirs.botIsolatedHomeDir,
       }),

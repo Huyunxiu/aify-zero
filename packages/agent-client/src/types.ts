@@ -95,6 +95,15 @@ export interface CompactionRecord {
   trigger: CompactionTrigger;
   /** 结构化摘要，不含 checkpoint framing。 */
   summary: string;
+  /**
+   * The skill blocks this checkpoint re-attaches, and how many it left out.
+   *
+   * A summary keeps what happened and drops what to do, so the loaded skills
+   * travel beside it. The projection frames the checkpoint from this field:
+   * a block held only by the message that built the checkpoint is gone at the
+   * next rebuild.
+   */
+  retained?: { blocks: string[]; omitted: number };
   /** 压缩前投影历史的 token 数；优先使用模型 usage，否则使用估算值。 */
   tokensBefore: number;
   /** 压缩后 checkpoint 与保留历史的估算 token 数，不含系统提示和工具 schema。 */

@@ -1,4 +1,5 @@
 import {
+  mkdir,
   mkdtemp,
   readFile,
   readdir,
@@ -46,6 +47,20 @@ async function read(dir: string, path: string) {
   return await execute({ path }, { toolCallId: "call-1", messages: [] });
 }
 
+/** A read of a line range: the caller asks for numbered lines on purpose. */
+async function readRange(dir: string, path: string) {
+  const tool = readTool(dir);
+  const execute = tool.execute as unknown as (
+    input: { path: string; offset?: number; limit?: number },
+    options: unknown
+  ) => Promise<{ output: string; code: string }>;
+
+  return await execute(
+    { path, offset: 1, limit: 5 },
+    { toolCallId: "call-2", messages: [] }
+  );
+}
+
 describe("read-file and links", () => {
   afterEach(async () => {
     await Promise.all(
@@ -74,6 +89,65 @@ describe("read-file and links", () => {
 
     expect(result.code).toBe("ok");
     expect(result.output).toContain("content");
+  });
+
+  test("should read a SKILL.md as a skill, not as a numbered file", async () => {
+    const dir = await createTempDir();
+    const skillDir = join(dir, "skills", "tdd");
+    await mkdir(skillDir, { recursive: true });
+    await writeFile(
+      join(skillDir, "SKILL.md"),
+      [
+        "---",
+        "name: tdd",
+        "description: Red, green.",
+        "---",
+        "# Body",
+        "",
+      ].join("\n")
+    );
+    await writeFile(join(skillDir, "run.py"), "print(1)\n");
+
+    const result = await read(dir, "skills/tdd/SKILL.md");
+
+    expect(result.code).toBe("ok");
+    expect(result.output).toContain('<skill_content name="tdd">');
+    expect(result.output).toContain("Skill directory: ");
+    expect(result.output).toContain("run.py");
+    expect(result.output).not.toContain("1: # Body");
+  });
+
+  test("should fall back to the paged read for a huge SKILL.md", async () => {
+    const dir = await createTempDir();
+    const skillDir = join(dir, "skills", "huge");
+    await mkdir(skillDir, { recursive: true });
+    // Long lines under the per-line cap and few enough for the line cap, so the
+    // read meets the byte ceiling.
+    const body = `${"x".repeat(300)}\n`.repeat(200);
+    await writeFile(
+      join(skillDir, "SKILL.md"),
+      ["---", "name: huge", "---", body, ""].join("\n")
+    );
+
+    const result = await read(dir, "skills/huge/SKILL.md");
+
+    expect(result.code).toBe("ok");
+    expect(result.output).not.toContain("<skill_content");
+    expect(result.output).toContain("Output capped at 50 KB");
+  });
+
+  test("should keep the numbered form when the caller asks for a range", async () => {
+    const dir = await createTempDir();
+    const skillDir = join(dir, "skills", "tdd");
+    await mkdir(skillDir, { recursive: true });
+    await writeFile(
+      join(skillDir, "SKILL.md"),
+      ["---", "name: tdd", "---", "# Body", ""].join("\n")
+    );
+
+    const result = await readRange(dir, "skills/tdd/SKILL.md");
+
+    expect(result.output).toContain("1: ---");
   });
 });
 

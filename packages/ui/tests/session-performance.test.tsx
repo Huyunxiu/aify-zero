@@ -279,4 +279,14 @@ describe("the output throughput sparkline", () => {
     expect(html).toContain('stroke-dasharray="3 3"');
     expect(html).not.toMatch(/#[0-9a-f]{3,8}/iu);
   });
+
+  test("fades a gradient wash under the line", () => {
+    const html = renderPanel({
+      turns: [assistantTurn("a1", 20), assistantTurn("a2", 30)],
+    });
+
+    // A flat fill would leave the area under the line as one colour.
+    expect(html).toContain("<linearGradient");
+    expect(html).toContain('stop-opacity="0"');
+  });
 });

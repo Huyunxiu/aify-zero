@@ -685,6 +685,16 @@
         "none": "不继承",
         "all": "全部继承",
         "selected": "按需勾选"
+      },
+      "diagnostics": {
+        "count_one": "{{count}} 个问题",
+        "count_other": "{{count}} 个问题",
+        "front-matter-recovered": "front matter 经修复后才解析",
+        "missing-description": "缺少 description，模型看不到这个技能",
+        "name-mismatch": "name 与所在目录不一致",
+        "shadowed": "同名技能覆盖了它",
+        "unparsable-front-matter": "front matter 无法解析，文件被跳过",
+        "scan-truncated": "扫描到达上限后停止"
       }
     },
     "delegation": {

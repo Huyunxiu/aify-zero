@@ -22,6 +22,9 @@ vp run skills:install
 `.claude/skills` 是指向 `.agents/skills` 的符号链接。Claude Code 读那条路径。DSH 直接读
 `.agents/skills`，不看 `.claude/skills`。
 
+Bot 三个目录都读，优先级按这个顺序：`.aify-studio`、`.agents`、`.claude` 各自的 `skills` 文件夹。
+扫描按文件去重，所以上面那条链接不会把同一个技能加载两遍。
+
 ## 为什么这些文件不进 git
 
 装进来的技能是别的仓库的文本。那边的人改它，这个仓库改不了它。clone 之后靠一个文件

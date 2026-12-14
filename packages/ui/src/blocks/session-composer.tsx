@@ -162,7 +162,7 @@ export type SessionComposerProps = {
    * A Side Session follows its host, so it has nothing to pick here.
    */
   showConfiguration?: boolean;
-  /** The skills the editor offers after `@`. */
+  /** The skills the editor offers after `/`. */
   skills: AgentSkill[];
   /** The state of the current turn. */
   status: ChatStatus;

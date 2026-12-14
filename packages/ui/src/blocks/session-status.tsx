@@ -69,6 +69,11 @@ const ERROR = (
  * child, and that rule outranks a class on the icon itself. A `text-*` colour
  * added here would be lost without an error — which is how `wait_review` used
  * to render without its amber.
+ *
+ * The ink is a role. `done` and `error` use the `*-foreground` of their fill,
+ * which reads on that fill in every theme. `canceled` and `timed-out` draw a
+ * quiet disc, and the contract gives that disc no `*-foreground`; its mark
+ * takes the page colour, which inverts with the mode.
  */
 const STATUS_STYLES: Record<SessionStatusValue, string> = {
   idle: "",
@@ -76,10 +81,10 @@ const STATUS_STYLES: Record<SessionStatusValue, string> = {
   // what makes a running turn findable without reading it.
   running: "animate-spin stroke-muted-foreground motion-reduce:animate-none",
   wait_review: "stroke-warning fill-warning",
-  done: "fill-primary stroke-white",
-  canceled: "fill-muted-foreground stroke-white",
-  "timed-out": "fill-muted-foreground stroke-white",
-  error: "fill-destructive stroke-white",
+  done: "fill-primary stroke-primary-foreground",
+  canceled: "fill-muted-foreground stroke-background",
+  "timed-out": "fill-muted-foreground stroke-background",
+  error: "fill-destructive stroke-destructive-foreground",
 };
 
 const STATUS_MARKS: Record<SessionStatusValue, ReactNode> = {
@@ -92,7 +97,8 @@ const STATUS_MARKS: Record<SessionStatusValue, ReactNode> = {
   error: ERROR,
 };
 
-const STATUS_LABEL_KEYS = {
+/** The word for each state. The mark names itself with the same key. */
+export const STATUS_LABEL_KEYS = {
   idle: "sessions.status.idle",
   running: "sessions.status.running",
   wait_review: "sessions.status.waitReview",
@@ -107,13 +113,15 @@ export type SessionStatusProps = Omit<ComponentProps<"svg">, "children"> & {
 };
 
 /**
- * The status of one session: a filled disc with a white mark on it.
+ * The status of one session: a filled disc with a mark on it.
  *
- * White on `primary`, on `muted-foreground` and on `destructive` reads the same
- * in both themes, so the mark needs no colour of its own and no knowledge of
- * what the row paints behind it. `idle` draws nothing — a session that has not
- * started has nothing to report, and the empty box keeps the titles in one
- * column.
+ * The mark is the ink of its own fill, so it needs no knowledge of what the row
+ * paints behind it. `idle` draws nothing — a session that has not started has
+ * nothing to report, and the empty box keeps the titles in one column.
+ *
+ * The disc keeps its own strokes. It is a badge, not a line icon: its disc is
+ * a filled shape, and the mark must stay readable at the smallest row. The
+ * icon stroke of the theme therefore does not apply.
  */
 export function SessionStatus({
   status,

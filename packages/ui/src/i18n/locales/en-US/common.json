@@ -685,6 +685,16 @@
         "none": "None",
         "all": "All",
         "selected": "Selected"
+      },
+      "diagnostics": {
+        "count_one": "{{count}} problem while scanning",
+        "count_other": "{{count}} problems while scanning",
+        "front-matter-recovered": "Front matter needed a repair",
+        "missing-description": "No description, so the model cannot see this skill",
+        "name-mismatch": "The name differs from its folder",
+        "shadowed": "Hidden by another skill with the same name",
+        "unparsable-front-matter": "Front matter does not parse, so the file is skipped",
+        "scan-truncated": "The scan stopped at its limit"
       }
     },
     "delegation": {

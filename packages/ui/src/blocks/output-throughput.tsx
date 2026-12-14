@@ -98,6 +98,8 @@ export const OutputThroughputSparkline = ({
 }) => {
   const { t } = useTranslation();
   const locale = useMetricsLocale();
+  // The wash fades to nothing, so the chart has no hard edge under the line.
+  const washId = `throughput-wash-${React.useId().replaceAll(":", "")}`;
   const [hovered, setHovered] = React.useState<number | undefined>();
   const lastIndex = points.length - 1;
   const selectedIndex = Math.min(hovered ?? lastIndex, lastIndex);
@@ -157,7 +159,20 @@ export const OutputThroughputSparkline = ({
         preserveAspectRatio="none"
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
       >
-        <path d={areaPath(plotted)} fill="var(--chart-1)" fillOpacity="0.15" />
+        <defs>
+          <linearGradient
+            gradientUnits="userSpaceOnUse"
+            id={washId}
+            x1="0"
+            x2="0"
+            y1={PAD_Y}
+            y2={HEIGHT}
+          >
+            <stop offset="0%" stopColor="var(--chart-1)" stopOpacity="0.3" />
+            <stop offset="100%" stopColor="var(--chart-1)" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        <path d={areaPath(plotted)} fill={`url(#${washId})`} />
         <path
           d={curvePath(plotted)}
           fill="none"

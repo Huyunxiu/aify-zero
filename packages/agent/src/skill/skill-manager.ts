@@ -1,21 +1,38 @@
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
-import type { BotGlobalSkillsMode } from "@workspace/agent-client";
+import type {
+  BotGlobalSkillsMode,
+  SkillDiagnostic,
+} from "@workspace/agent-client";
 import { glob } from "glob";
-import matter from "gray-matter";
 
 import {
   getGlobalResourceRoots,
   getProjectResourceRoots,
 } from "../resource-dirs";
+import { getStringField, parseSkillSource } from "./front-matter";
 import type { SkillCategory, SkillInfo, SkillMetadata } from "./skill-types";
 
 /** 技能目录，按优先级排列：越靠前优先级越高。 */
-export const SKILL_DIRS = [".aify-studio", ".agents"];
+export const SKILL_DIRS = [".aify-studio", ".agents", ".claude"];
 export const SKILL_PATTERN = "skills/**/SKILL.md";
 export const BOT_SKILL_PATTERN = "**/SKILL.md";
+
+/** Directories that never hold a skill worth reading. */
+const NEVER_SCANNED = ["**/node_modules/**", "**/.git/**"];
+
+/**
+ * The deepest a SKILL.md can sit below a resource root.
+ *
+ * `skills/group/name/SKILL.md` is 4 segments. A deeper match is a copy inside
+ * another tool's checkout, not a skill this project installed.
+ */
+const MAX_SKILL_DEPTH = 5;
+
+/** How many SKILL.md files one scan reads before it stops. */
+const DEFAULT_MAX_SKILL_FILES = 2000;
 
 export type SkillScanOptions = {
   /** Project directory to scan for `.aify-studio/skills` and `.agents/skills`. */
@@ -28,6 +45,8 @@ export type SkillScanOptions = {
   globalMode?: BotGlobalSkillsMode;
   /** Allowed host global skill names when `globalMode === "selected"`. */
   globalNames?: readonly string[];
+  /** How many SKILL.md files this scan may read. Defaults to 2000. */
+  maxSkillFiles?: number;
 };
 
 /** Front matter can parse to anything; only a mapping carries metadata. */
@@ -39,11 +58,38 @@ function toMetadata(data: unknown): SkillMetadata {
   return data as SkillMetadata;
 }
 
-/** The trimmed value of a front matter field, when it holds a string. */
-function getStringField(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim() !== ""
-    ? value.trim()
-    : undefined;
+/** The real path of a resource root, or the root itself when it does not exist. */
+function resolveRoot(root: string): string {
+  try {
+    return realpathSync(root);
+  } catch {
+    return root;
+  }
+}
+
+/**
+ * The problems this skill carries. An absent list means a clean skill, so the
+ * caller can show a warning without asking whether the list is empty.
+ */
+function diagnosticsFor(input: {
+  description: string;
+  declaredName: string | undefined;
+  directory: string;
+  recovered: boolean;
+}): SkillDiagnostic[] | undefined {
+  const diagnostics: SkillDiagnostic[] = [];
+
+  if (input.recovered) {
+    diagnostics.push({ code: "front-matter-recovered" });
+  }
+  if (input.declaredName && input.declaredName !== input.directory) {
+    diagnostics.push({ code: "name-mismatch", detail: input.directory });
+  }
+  if (input.description === "") {
+    diagnostics.push({ code: "missing-description" });
+  }
+
+  return diagnostics.length > 0 ? diagnostics : undefined;
 }
 
 /** A skill paired with the rank that decides where it sits in the lookup order. */
@@ -100,6 +146,78 @@ function compareSkills(a: RankedSkill, b: RankedSkill): number {
   return a.skill.location.localeCompare(b.skill.location);
 }
 
+/** One entry per key: the strongest skill that answered to it, and the rest. */
+type Kept<T extends string> = {
+  kept: RankedSkill[];
+  dropped: { entry: RankedSkill; keeper: RankedSkill }[];
+  keyOf: (entry: RankedSkill) => T;
+};
+
+/**
+ * Keeps the strongest entry for each key, in rank order.
+ *
+ * The scan needs this twice, once per file and once per name, and both times
+ * the question is the same: of these, which one wins? A single loop answers it.
+ */
+function keepStrongest<T extends string>(
+  skills: readonly SkillInfo[],
+  dirs: readonly string[],
+  keyOf: (entry: RankedSkill) => T
+): Kept<T> {
+  const held = new Map<T, RankedSkill>();
+  const dropped: { entry: RankedSkill; keeper: RankedSkill }[] = [];
+
+  for (const skill of skills) {
+    const entry: RankedSkill = { skill, rank: skillRank(skill, dirs) };
+    const key = keyOf(entry);
+    const current = held.get(key);
+    if (!current) {
+      held.set(key, entry);
+      continue;
+    }
+    const keeper = compareSkills(entry, current) < 0 ? entry : current;
+    const loser = keeper === entry ? current : entry;
+    held.set(key, keeper);
+    dropped.push({ entry: loser, keeper });
+  }
+
+  return { kept: [...held.values()].toSorted(compareSkills), dropped, keyOf };
+}
+
+/** Splits the skills into the winners and the names that lost their skill. */
+function pickWinners(
+  skills: readonly SkillInfo[],
+  dirs: readonly string[]
+): {
+  winners: SkillInfo[];
+  shadowed: { skill: SkillInfo; winner: SkillInfo }[];
+} {
+  const { kept, dropped } = keepStrongest(
+    skills,
+    dirs,
+    (entry) => entry.skill.name
+  );
+
+  return {
+    winners: kept.map((entry) => entry.skill),
+    shadowed: dropped.map(({ entry, keeper }) => ({
+      skill: entry.skill,
+      winner: keeper.skill,
+    })),
+  };
+}
+
+/** Keeps one skill per file: two directories can point at the same SKILL.md. */
+function dedupeByLocation(
+  skills: readonly SkillInfo[],
+  dirs: readonly string[]
+): SkillInfo[] {
+  const { kept } = keepStrongest(skills, dirs, (entry) => entry.skill.location);
+  const winners = new Set(kept.map((entry) => entry.skill));
+
+  return skills.filter((skill) => winners.has(skill));
+}
+
 export type SkillManagerOptions = {
   dirs: readonly string[];
 };
@@ -108,6 +226,12 @@ export class SkillManager {
   dirs: readonly string[];
 
   skills: SkillInfo[];
+
+  /**
+   * Problems that belong to the last scan rather than to one skill, such as a
+   * file that produced no skill. `scan` replaces this list.
+   */
+  scanDiagnostics: SkillDiagnostic[] = [];
 
   constructor(options: SkillManagerOptions) {
     this.dirs = options.dirs;
@@ -170,17 +294,32 @@ export class SkillManager {
     }
 
     const skills: SkillInfo[] = [];
+    const scanDiagnostics: SkillDiagnostic[] = [];
+    this.scanDiagnostics = scanDiagnostics;
+    const maxSkillFiles = options.maxSkillFiles ?? DEFAULT_MAX_SKILL_FILES;
+    let read = 0;
+    let truncated = false;
 
     for (const level of levels) {
       for (const { dir, root } of level.roots) {
+        // A root may be a link: this repository links `.claude` to `.agents`.
+        // The scan follows it here, once, and never below the root, so a link
+        // loop costs nothing and the same file can still arrive twice.
+        //
+        // `.gitignore` is not a filter. This repository ignores
+        // `/.agents/skills/*` on purpose, and a scan that honoured that rule
+        // would hide the skills it must load.
+        const scanRoot = resolveRoot(root);
         let matches: string[] = [];
         try {
           matches = await glob(level.pattern, {
-            cwd: root,
+            cwd: scanRoot,
             absolute: true,
             nodir: true,
-            follow: true,
+            follow: false,
             dot: true,
+            ignore: NEVER_SCANNED,
+            realpath: true,
           });
         } catch (error) {
           console.warn("[skill.scan] Failed to glob skill files:", root, error);
@@ -188,45 +327,99 @@ export class SkillManager {
         }
 
         for (const location of matches) {
-          let parsed: matter.GrayMatterFile<string>;
+          // glob reports the real path, and the root above may be a link, so
+          // the depth is measured from the root it actually read.
+          const inside = path.relative(scanRoot, location);
+          if (
+            inside.startsWith("..") ||
+            inside.split(path.sep).length > MAX_SKILL_DEPTH
+          ) {
+            continue;
+          }
+          if (read >= maxSkillFiles) {
+            if (!truncated) {
+              truncated = true;
+              scanDiagnostics.push({
+                code: "scan-truncated",
+                detail: scanRoot,
+              });
+            }
+            break;
+          }
+          read += 1;
+
+          let source: string;
           try {
-            const source = await readFile(location, "utf-8");
-            parsed = matter(source);
+            source = await readFile(location, "utf-8");
           } catch (error) {
             console.warn(
-              "[skill.scan] Failed to read or parse skill file:",
+              "[skill.scan] Failed to read skill file:",
               location,
               error
             );
             continue;
           }
 
+          const result = parseSkillSource(source);
+          if (!result) {
+            console.warn("[skill.scan] Failed to parse skill file:", location);
+            scanDiagnostics.push({
+              code: "unparsable-front-matter",
+              detail: location,
+            });
+            continue;
+          }
+
+          const { parsed, recovered } = result;
           const metadata = toMetadata(parsed.data);
-          const name =
-            getStringField(metadata.name) ??
-            path.basename(path.dirname(location));
+          const directory = path.basename(path.dirname(location));
+          const declaredName = getStringField(metadata.name);
+          const name = declaredName ?? directory;
 
           if (level.allowedNames && !level.allowedNames.has(name)) {
             continue;
           }
 
+          const description = getStringField(metadata.description) ?? "";
+
           skills.push({
             // A skill is identified by its front matter name, or by the
             // directory it lives in when the field is missing.
             name,
-            description: getStringField(metadata.description) ?? "",
+            description,
             location,
             dir,
             content: parsed.content,
             category: level.category,
             metadata,
             source: "filesystem",
+            diagnostics: diagnosticsFor({
+              description,
+              declaredName,
+              directory,
+              recovered,
+            }),
           });
         }
+        if (truncated) {
+          break;
+        }
+      }
+      if (truncated) {
+        break;
       }
     }
 
-    return skills;
+    const deduped = dedupeByLocation(skills, this.dirs);
+    for (const { skill, winner } of pickWinners(deduped, this.dirs).shadowed) {
+      scanDiagnostics.push({
+        code: "shadowed",
+        name: skill.name,
+        detail: winner.location,
+      });
+    }
+
+    return deduped;
   }
 
   query(filters?: { name?: string; category?: SkillCategory }): SkillInfo[] {
@@ -261,28 +454,19 @@ export class SkillManager {
    * result is the strongest-first snapshot of `skills`, not a copy.
    */
   listUserAvailableSkills(): SkillInfo[] {
-    const winners = new Map<string, RankedSkill>();
-
-    for (const skill of this.skills) {
-      const entry: RankedSkill = { skill, rank: skillRank(skill, this.dirs) };
-      const held = winners.get(skill.name);
-      if (!held || compareSkills(entry, held) < 0) {
-        winners.set(skill.name, entry);
-      }
-    }
-
-    return [...winners.values()]
-      .toSorted(compareSkills)
-      .map((entry) => entry.skill);
+    return pickWinners(this.skills, this.dirs).winners;
   }
 
   /**
    * The subset the model is offered: the skills a user can reach minus those
-   * that opt out with `disable-model-invocation`.
+   * that opt out with `disable-model-invocation` and those that carry no
+   * description. A description is the only reason the model has to reach for a
+   * skill, so a skill without one would take context and earn nothing.
    */
   listModelAvailableSkills(): SkillInfo[] {
     return this.listUserAvailableSkills().filter(
-      (skill) => !skill.metadata["disable-model-invocation"]
+      (skill) =>
+        !skill.metadata["disable-model-invocation"] && skill.description !== ""
     );
   }
 
@@ -305,11 +489,7 @@ export class SkillManager {
       "",
       "A description is a summary: load the skill with load-skill before you follow it.",
       "",
-      ...skills.map((skill) =>
-        skill.description
-          ? `- **${skill.name}**: ${skill.description}`
-          : `- **${skill.name}**`
-      ),
+      ...skills.map((skill) => `- **${skill.name}**: ${skill.description}`),
     ].join("\n");
   }
 }
