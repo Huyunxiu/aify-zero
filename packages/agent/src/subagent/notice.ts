@@ -31,6 +31,19 @@ export function settledStatus(status: string, report: string): string {
   return status === "done" && report.trim().length === 0 ? "error" : status;
 }
 
+function artifactsBlock(settlement: SubagentSettlement): string {
+  const items = settlement.artifacts;
+  if (!items || items.length === 0) {
+    return "";
+  }
+
+  const lines = items.map((item) => {
+    const source = item.sourcePath ? `, source: ${item.sourcePath}` : "";
+    return `- \`${item.key}\` (v${item.revisionNumber}, ${item.title}, ${item.kind}, ${item.fileCount} file(s)${source})`;
+  });
+  return `\n\nArtifacts presented:\n${lines.join("\n")}`;
+}
+
 export function composeSubagentNotice(settlement: SubagentSettlement): string {
   // A Delegated Bot is named as one: the parent must know whether a built-in
   // role or a specialist Bot answered, because the two are followed up the same
@@ -43,9 +56,10 @@ export function composeSubagentNotice(settlement: SubagentSettlement): string {
   });
   const report = settlement.report.trim();
   const dropped = droppedLine(settlement.dropped);
+  const artifacts = artifactsBlock(settlement);
 
   if (report.length === 0) {
-    return `${head}\n\nIt finished without a report.${dropped}`;
+    return `${head}\n\nIt finished without a report.${artifacts}${dropped}`;
   }
 
   const body =
@@ -53,7 +67,7 @@ export function composeSubagentNotice(settlement: SubagentSettlement): string {
       ? `${report.slice(0, REPORT_BUDGET)}\n[report truncated]`
       : report;
 
-  return `${head}\n\n${body}${dropped}`;
+  return `${head}\n\n${body}${artifacts}${dropped}`;
 }
 
 /**
