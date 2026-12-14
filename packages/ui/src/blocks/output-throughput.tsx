@@ -13,7 +13,10 @@ import {
 
 import { ChartContainer } from "../components/chart";
 import type { ChartConfig } from "../components/chart";
-import { averageThroughput } from "../lib/output-throughput";
+import {
+  averageThroughput,
+  nearestThroughputPoint,
+} from "../lib/output-throughput";
 import type { OutputThroughputPoint } from "../lib/output-throughput";
 import {
   formatCount,
@@ -33,26 +36,6 @@ type ChartPoint = {
 /** The top of the speed axis, kept above zero so a flat line has a place. */
 function scaleOf(points: readonly OutputThroughputPoint[]): number {
   return Math.max(1, ...points.map((point) => point.outputTokensPerSecond));
-}
-
-/**
- * The index that a tooltip state names.
- * @param index - the active tooltip index from Recharts.
- * @param length - the number of drawn points.
- * @returns the index when it names a point, or undefined.
- */
-function pointIndex(index: unknown, length: number): number | undefined {
-  const value = typeof index === "string" ? Number(index) : index;
-  if (
-    typeof value !== "number" ||
-    !Number.isInteger(value) ||
-    value < 0 ||
-    value >= length
-  ) {
-    return undefined;
-  }
-
-  return value;
 }
 
 /**
@@ -101,12 +84,18 @@ export const OutputThroughputSparkline = ({
     },
   } satisfies ChartConfig;
 
-  const pick = (index: unknown): void => {
-    const next = pointIndex(index, points.length);
-    if (next === undefined) {
+  const pickAt = (event: React.MouseEvent<HTMLElement>): void => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0) {
       return;
     }
-    setHovered(next);
+    const next = nearestThroughputPoint(
+      points,
+      (event.clientX - rect.left) / rect.width
+    );
+    if (next !== undefined) {
+      setHovered(next);
+    }
   };
 
   const effort =
@@ -144,7 +133,12 @@ export const OutputThroughputSparkline = ({
           )}
         </div>
       )}
-      <figure aria-label={t("metrics.statistics.chart")} className="m-0">
+      <figure
+        aria-label={t("metrics.statistics.chart")}
+        className="m-0"
+        onMouseLeave={() => setHovered(undefined)}
+        onMouseMove={pickAt}
+      >
         <ChartContainer
           className="aspect-auto h-10 w-full"
           config={chartConfig}
@@ -153,8 +147,6 @@ export const OutputThroughputSparkline = ({
           <ComposedChart
             data={data}
             margin={{ top: 3.5, right: 4, bottom: 3.5, left: 4 }}
-            onMouseLeave={() => setHovered(undefined)}
-            onMouseMove={(state) => pick(state.activeTooltipIndex)}
           >
             <defs>
               <linearGradient id={washId} x1="0" x2="0" y1="0" y2="1">

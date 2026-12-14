@@ -124,16 +124,16 @@ const dotsAreInside = (container: HTMLElement): boolean => {
   });
 };
 
-/** Move the pointer to one x position of the chart and wait for Recharts. */
+/** Move the pointer to one x position of the chart. */
 const hoverChartAt = async (
   container: HTMLElement,
   clientX: number
 ): Promise<void> => {
-  const wrapper = container.querySelector<HTMLElement>(".recharts-wrapper");
-  if (wrapper === null) {
-    throw new Error("The chart wrapper is not rendered");
+  const chart = container.querySelector<HTMLElement>("figure");
+  if (chart === null) {
+    throw new Error("The chart figure is not rendered");
   }
-  Object.defineProperty(wrapper, "getBoundingClientRect", {
+  Object.defineProperty(chart, "getBoundingClientRect", {
     configurable: true,
     value: () => ({
       bottom: 40,
@@ -147,17 +147,14 @@ const hoverChartAt = async (
     }),
   });
   await act(async () => {
-    wrapper.dispatchEvent(
+    chart.dispatchEvent(
       new MouseEvent("mousemove", {
         bubbles: true,
         clientX,
         clientY: 20,
       })
     );
-    // Recharts throttles mouse move through requestAnimationFrame.
-    await new Promise((resolve) => {
-      setTimeout(resolve, 80);
-    });
+    await Promise.resolve();
   });
 };
 
@@ -259,10 +256,10 @@ describe("the output throughput chart", () => {
     ]);
     try {
       expect(view.container.textContent).not.toContain("Turn 1");
-      await hoverChartAt(view.container, 8);
+      await hoverChartAt(view.container, 2);
       expect(view.container.textContent).toContain("Turn 1");
       expect(view.container.textContent).toContain("20.0 t/s");
-      await hoverChartAt(view.container, 312);
+      await hoverChartAt(view.container, 318);
       expect(view.container.textContent).toContain("Turn 2");
     } finally {
       view.unmount();
@@ -276,10 +273,10 @@ describe("the output throughput chart", () => {
     ]);
     try {
       const inside = [dotsAreInside(view.container)];
-      await hoverChartAt(view.container, 8);
+      await hoverChartAt(view.container, 2);
       inside.push(dotsAreInside(view.container));
       const left = referenceDots(view.container).map((dot) => dot.cx);
-      await hoverChartAt(view.container, 312);
+      await hoverChartAt(view.container, 318);
       inside.push(dotsAreInside(view.container));
       const right = referenceDots(view.container).map((dot) => dot.cx);
 
