@@ -139,9 +139,10 @@ rising. The turn header field keeps the name `contextTokens`, which the wire con
 _Avoid_: 上下文用量、context tokens、context usage、prompt size
 
 **Context Breakdown (上下文构成)**:
-The parts that fill the Context Occupancy: System Prompt, Context Files, Skills, Tools, and
-Messages. Each part is an estimate reduced to the authoritative total, so the parts add to the
-occupancy and not to a second count. Each read derives it again; nothing stores it.
+The parts that fill the Context Occupancy: System Prompt, Context Files, Skills, Tools,
+Memory, and Messages. Each part is an estimate reduced to the authoritative total, so the
+parts add to the occupancy and not to a second count. Each read derives it again; nothing
+stores it.
 _Avoid_: Context usage detail, token breakdown, context composition
 
 **Session Action (会话动作)**:

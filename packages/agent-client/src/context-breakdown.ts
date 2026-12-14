@@ -11,7 +11,7 @@
 /**
  * One source of the context, in the order the interface lists them.
  *
- * The order is fixed so a reader learns one sequence, and so the five-part bar
+ * The order is fixed so a reader learns one sequence, and so the six-part bar
  * gives each source the same colour on every session.
  */
 export const CONTEXT_BREAKDOWN_CATEGORY_KEYS = [
@@ -19,8 +19,8 @@ export const CONTEXT_BREAKDOWN_CATEGORY_KEYS = [
   "contextFiles",
   "skills",
   "tools",
-  "messages",
   "memory",
+  "messages",
 ] as const;
 
 /** A source of the context that fills the window. */

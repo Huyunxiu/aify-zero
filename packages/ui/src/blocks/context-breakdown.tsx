@@ -18,21 +18,21 @@ import {
 
 /** One colour role per category, in the fixed order of the contract. */
 const CATEGORY_CELL_FILLS: Record<ContextBreakdownCategoryKey, string> = {
-  contextFiles: "bg-chart-2/50",
-  memory: "bg-chart-6/50",
-  messages: "bg-chart-5/50",
-  skills: "bg-chart-3/50",
-  systemPrompt: "bg-chart-1/50",
-  tools: "bg-chart-4/50",
+  contextFiles: "bg-muted-foreground/70",
+  memory: "bg-primary/30",
+  messages: "bg-primary",
+  skills: "bg-chart-4/50",
+  systemPrompt: "bg-muted-foreground/40",
+  tools: "bg-chart-4",
 };
 
 const CATEGORY_SWATCHES: Record<ContextBreakdownCategoryKey, string> = {
-  contextFiles: "bg-chart-2/70",
-  memory: "bg-chart-6/70",
-  messages: "bg-chart-5/70",
-  skills: "bg-chart-3/70",
-  systemPrompt: "bg-chart-1/70",
-  tools: "bg-chart-4/70",
+  contextFiles: "bg-muted-foreground/70",
+  memory: "bg-primary/30",
+  messages: "bg-primary",
+  skills: "bg-chart-4/50",
+  systemPrompt: "bg-muted-foreground/40",
+  tools: "bg-chart-4",
 };
 
 /** The kinds that name a place, so their rows read as code. */

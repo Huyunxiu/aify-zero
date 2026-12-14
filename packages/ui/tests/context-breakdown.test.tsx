@@ -92,6 +92,23 @@ const text = (html: string): string => html.replaceAll(/<[^>]*>/gu, "");
 const count = (html: string, pattern: RegExp): number =>
   (html.match(pattern) ?? []).length;
 
+const FILLED_COLOUR =
+  /bg-(?:chart-\d|muted-foreground|primary)(?:\/\d+)?(?![-\w])/u;
+
+const countEmpty = (html: string): number => count(html, /bg-muted(?![\w-])/gu);
+
+const filledColours = (html: string): string[] =>
+  [...html.matchAll(/<span[^>]*class="([^"]*aspect-square[^"]*)"/gu)]
+    .map((match) => FILLED_COLOUR.exec(match[1] ?? "")?.[0])
+    .filter((colour): colour is string => colour !== undefined);
+
+const swatchColours = (html: string): string[] =>
+  [...html.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/gu)].flatMap((button) =>
+    [...(button[1] ?? "").matchAll(/<span[^>]*class="([^"]*size-2\.5[^"]*)"/gu)]
+      .map((match) => FILLED_COLOUR.exec(match[1] ?? "")?.[0])
+      .filter((colour): colour is string => colour !== undefined)
+  );
+
 const renderList = (
   selectedKey?: ContextBreakdown["categories"][number]["key"]
 ) =>
@@ -141,8 +158,8 @@ describe("the composition grid", () => {
       <ContextCompositionGrid breakdown={breakdown} usedPercent={0.5} />
     );
 
-    expect(count(html, /bg-muted/gu)).toBe(48);
-    expect(count(html, /bg-chart-/gu)).toBe(48);
+    expect(countEmpty(html)).toBe(48);
+    expect(filledColours(html)).toHaveLength(48);
   });
 
   test("leaves every square empty on an unused window", () => {
@@ -150,8 +167,8 @@ describe("the composition grid", () => {
       <ContextCompositionGrid breakdown={breakdown} usedPercent={0} />
     );
 
-    expect(count(html, /bg-muted/gu)).toBe(96);
-    expect(count(html, /bg-chart-/gu)).toBe(0);
+    expect(countEmpty(html)).toBe(96);
+    expect(filledColours(html)).toHaveLength(0);
   });
 
   test("fills every square on a full window", () => {
@@ -159,8 +176,8 @@ describe("the composition grid", () => {
       <ContextCompositionGrid breakdown={breakdown} usedPercent={1} />
     );
 
-    expect(count(html, /bg-muted/gu)).toBe(0);
-    expect(count(html, /bg-chart-/gu)).toBe(96);
+    expect(countEmpty(html)).toBe(0);
+    expect(filledColours(html)).toHaveLength(96);
   });
 
   test("keeps a square for a category under one percent", () => {
@@ -176,7 +193,63 @@ describe("the composition grid", () => {
     );
 
     // The 0.1% category still takes a square of its own colour.
-    expect(count(html, /bg-chart-6\/50/gu)).toBeGreaterThanOrEqual(1);
+    expect(filledColours(html)).toContain("bg-primary/30");
+  });
+
+  test("does not hardcode colours in the grid or swatches", () => {
+    const grid = renderToStaticMarkup(
+      <ContextCompositionGrid breakdown={breakdown} usedPercent={1} />
+    );
+    const list = renderList();
+    const hex = /#[0-9a-f]{3,8}/iu;
+
+    expect({ grid: hex.test(grid), list: hex.test(list) }).toStrictEqual({
+      grid: false,
+      list: false,
+    });
+  });
+
+  test("gives every category its fixed colour", () => {
+    const categories = CONTEXT_BREAKDOWN_CATEGORY_KEYS.map((key) => ({
+      items: [],
+      key,
+      share: 1 / 6,
+      tokens: 1,
+    }));
+    const all: ContextBreakdown = { categories, totalTokens: 6 };
+    const grid = renderToStaticMarkup(
+      <ContextCompositionGrid breakdown={all} usedPercent={0.05} />
+    );
+    const list = renderToStaticMarkup(
+      <ContextCategoryList
+        breakdown={all}
+        maxTokens={100_000}
+        onSelect={() => {}}
+        unusedTokens={0}
+      />
+    );
+
+    expect({
+      gridColours: filledColours(grid),
+      swatches: swatchColours(list),
+    }).toStrictEqual({
+      gridColours: [
+        "bg-muted-foreground/40",
+        "bg-muted-foreground/70",
+        "bg-chart-4/50",
+        "bg-chart-4",
+        "bg-primary/30",
+        "bg-primary",
+      ],
+      swatches: [
+        "bg-muted-foreground/40",
+        "bg-muted-foreground/70",
+        "bg-chart-4/50",
+        "bg-chart-4",
+        "bg-primary/30",
+        "bg-primary",
+      ],
+    });
   });
 
   test("dims the other colours and leaves the empty squares alone", () => {
@@ -192,7 +265,7 @@ describe("the composition grid", () => {
     expect(count(html, /opacity-40/gu)).toBeGreaterThan(0);
     // The unused squares keep their own tone.
     expect(html).not.toMatch(
-      /bg-muted[^"]*opacity-40|opacity-40[^"]*bg-muted/u
+      /bg-muted(?![\w-])[^"]*opacity-40|opacity-40[^"]*bg-muted(?![\w-])/u
     );
   });
 });
