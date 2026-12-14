@@ -180,6 +180,11 @@ export type ConversationProps = {
   btwBlocked?: "nested" | "no-host";
   /** Opens a file the record links to. */
   onOpenFile?: (target: FileOpenTarget) => void;
+  /** Opens a presented Artifact in the session workbench panel. */
+  onOpenArtifact?: (target: {
+    readonly artifactId: string;
+    readonly revisionNumber?: number;
+  }) => void;
   /** Opens the background activity view of the page. */
   onOpenActivity?: () => void;
   /**
@@ -222,6 +227,7 @@ export function Conversation({
   onFirstSend,
   onFork,
   onOpenActivity,
+  onOpenArtifact,
   onOpenFile,
   onRowSaved,
   onSettled,
@@ -410,6 +416,36 @@ export function Conversation({
   React.useEffect(() => {
     onActivity?.(activityValue);
   }, [activityValue, onActivity]);
+
+  const artifactCount = React.useMemo(() => {
+    let count = 0;
+    for (const turn of turns) {
+      if (turn.type !== "assistant") {
+        continue;
+      }
+      for (const step of turn.content) {
+        if (step.type !== "assistant") {
+          continue;
+        }
+        for (const part of step.content) {
+          if (
+            part.type === "tool-present-artifact" &&
+            part.state === "output-available" &&
+            part.output.code === "ok"
+          ) {
+            count += 1;
+          }
+        }
+      }
+    }
+    return count;
+  }, [turns]);
+
+  React.useEffect(() => {
+    if (sessionId && artifactCount > 0) {
+      void queryClient.invalidateQueries({ queryKey: ["artifacts", sessionId] });
+    }
+  }, [artifactCount, sessionId]);
 
   // A held questionnaire whose form belongs in the Composer's slot. Reading it
   // from the transcript rather than from the last event keeps the placement
@@ -797,6 +833,7 @@ export function Conversation({
                   hasMoreTurns={hasMoreTurns}
                   loadingOlderTurns={loadingOlderTurns}
                   {...(onFork === undefined ? {} : { onFork })}
+                  {...(onOpenArtifact === undefined ? {} : { onOpenArtifact })}
                   onLoadOlderTurns={
                     sessionId === undefined ? undefined : handleLoadOlderTurns
                   }

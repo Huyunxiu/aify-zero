@@ -4,6 +4,7 @@ import {
   BookOpenIcon,
   BotIcon,
   BrainCircuitIcon,
+  LayersIcon,
   PlugIcon,
   ShieldCheckIcon,
   SparklesIcon,
@@ -15,6 +16,7 @@ export type BotSectionKey =
   | "model"
   | "skills"
   | "memory"
+  | "artifacts"
   | "delegation"
   | "mcp"
   | "runtime";
@@ -59,6 +61,12 @@ export const BOT_SECTIONS: readonly BotSection[] = [
     icon: BookOpenIcon,
     titleKey: "bots.sections.memory",
     to: "/bots/$botId/settings/memory",
+  },
+  {
+    key: "artifacts",
+    icon: LayersIcon,
+    titleKey: "bots.sections.artifacts",
+    to: "/bots/$botId/settings/artifacts",
   },
   {
     key: "delegation",

@@ -27,6 +27,8 @@ import { useTranslation } from "react-i18next";
 import { ActivityView } from "../background-activity/activity-view";
 import type { FileOpenTarget } from "../markdown-link";
 import { SubagentOpenerProvider } from "../subagent-open";
+import { ArtifactsView } from "./artifacts-view";
+import type { ArtifactOpenRequest } from "./artifacts-view";
 import { FilesView } from "./files-view";
 import { NewTabView } from "./new-tab-view";
 import { ReviewView } from "./review-view";
@@ -49,6 +51,8 @@ export type SessionPanelProps = {
    * Every new number is one request, so asking again activates that tab again.
    */
   readonly activityRequest?: number;
+  /** Opens the Artifacts view on a specific deliverable and optional revision. */
+  readonly artifactRequest?: ArtifactOpenRequest;
   /** 面板是否展开；收起时终端只暂停绘制，不卸载。 */
   readonly open: boolean;
   readonly sessionId: string;
@@ -106,6 +110,7 @@ export type SessionPanelProps = {
 export function SessionPanel({
   acceptsImage,
   activityRequest,
+  artifactRequest,
   bot,
   botId,
   contextWindow,
@@ -151,6 +156,14 @@ export function SessionPanel({
 
     dispatch({ id: nextId(), type: "showView", view: "activity" });
   }, [activityRequest, nextId]);
+
+  React.useEffect(() => {
+    if (artifactRequest === undefined) {
+      return;
+    }
+
+    dispatch({ id: nextId(), type: "showView", view: "artifacts" });
+  }, [artifactRequest, nextId]);
 
   // The address names a Side Session: build its tab and activate it. A tab that
   // already shows it is only selected, the reducer's rule of one tab each.
@@ -261,6 +274,7 @@ export function SessionPanel({
         <TabContent
           acceptsImage={acceptsImage}
           active={open && panel.activeId === tab.id}
+          artifactRequest={artifactRequest}
           bot={bot}
           botId={botId}
           contextWindow={contextWindow}
@@ -283,6 +297,7 @@ type TabContentProps = {
   readonly acceptsImage: boolean;
   /** 这个标签是不是当前标签，并且面板没有收起。 */
   readonly active: boolean;
+  readonly artifactRequest?: ArtifactOpenRequest;
   readonly bot?: BotSummary | null;
   readonly botId: string;
   readonly contextWindow: number;
@@ -300,6 +315,7 @@ type TabContentProps = {
 function TabContent({
   acceptsImage,
   active,
+  artifactRequest,
   bot,
   botId,
   contextWindow,
@@ -331,6 +347,18 @@ function TabContent({
     return (
       <TabsContent className={className} keepMounted value={tab.id}>
         <ActivityView />
+      </TabsContent>
+    );
+  }
+
+  if (tab.view === "artifacts") {
+    return (
+      <TabsContent className={className} keepMounted value={tab.id}>
+        <ArtifactsView
+          active={active}
+          request={artifactRequest}
+          sessionId={sessionId}
+        />
       </TabsContent>
     );
   }

@@ -325,6 +325,12 @@ const TOOL_PART_LABEL: Record<
       : "Search transcripts";
   },
   "tool-read-transcript": "Read transcript",
+  "tool-present-artifact": (part) => {
+    const title = (part as { input?: { title?: unknown } }).input?.title;
+    return typeof title === "string" && title.length > 0
+      ? `Present ${title}`
+      : "Present artifact";
+  },
   "tool-job-kill": "Jobs",
   "tool-job-list": "Jobs",
   "tool-job-output": "Jobs",

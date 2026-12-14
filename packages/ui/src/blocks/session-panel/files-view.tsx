@@ -18,6 +18,16 @@ import {
 } from "@pierre/trees/react";
 import { useQuery } from "@tanstack/react-query";
 import { getErrorMessage } from "@workspace/shared/errors";
+import {
+  extensionOfPath,
+  workspacePreviewKindOf,
+} from "@workspace/ui/blocks/preview/artifact-url";
+import { CsvPreview } from "@workspace/ui/blocks/preview/csv-preview";
+import { FileCardPreview } from "@workspace/ui/blocks/preview/file-card-preview";
+import { ImageGalleryPreview } from "@workspace/ui/blocks/preview/image-gallery-preview";
+import { MarkdownPreview } from "@workspace/ui/blocks/preview/markdown-preview";
+import { PdfPreview } from "@workspace/ui/blocks/preview/pdf-preview";
+import { VideoPreview } from "@workspace/ui/blocks/preview/video-preview";
 import { useTheme } from "@workspace/ui/blocks/theme-provider";
 import { Button } from "@workspace/ui/components/button";
 import { InputCopyButton } from "@workspace/ui/components/input-copy-button";
@@ -51,19 +61,7 @@ export type FilesViewProps = {
   readonly target: FileOpenTarget | null;
 };
 
-/** 图片交给浏览器渲染，其余按文本读。 */
-const IMAGE_EXTENSIONS = new Set([
-  ".bmp",
-  ".gif",
-  ".ico",
-  ".jpeg",
-  ".jpg",
-  ".png",
-  ".svg",
-  ".webp",
-]);
-
-/** 根目录用空串表示；其余目录统一以 `/` 结尾，与树里的目录 id 一致。 */
+/** Normalize root to empty string and subdirectories with trailing slash to match tree ids. */
 function directoryKey(path: string): string {
   if (path === "" || path.endsWith("/")) {
     return path;
@@ -355,18 +353,26 @@ type FilePreviewProps = {
 const PREVIEW_LIMIT = 400;
 const MAX_PREVIEW_LIMIT = 5000;
 
-/** 文件预览：图片直接给地址，文本取第一页。 */
+/** Workspace file preview: media/PDF/Office use the byte outlet, Markdown/CSV reuse shared viewers, code uses CodeView. */
 function FilePreview({ sessionId, path, line, endLine }: FilePreviewProps) {
   const { t } = useTranslation();
   const { resolvedMode, themeId } = useTheme();
   const isDark = resolvedMode === "dark";
-  const [imageFailed, setImageFailed] = React.useState(false);
+  const [previewMode, setPreviewMode] = React.useState<"preview" | "source">(
+    "preview"
+  );
   const viewerRef = React.useRef<CodeViewHandle<undefined, undefined>>(null);
-  const extension = path.slice(path.lastIndexOf(".")).toLowerCase();
-  const isImage = IMAGE_EXTENSIONS.has(extension);
-  // 区间要读到结束行；只给起始行时，也可以只读它后面一小段。
+  const sharedKind = workspacePreviewKindOf(path);
+  const usesBinaryOutlet =
+    sharedKind === "image" ||
+    sharedKind === "video" ||
+    sharedKind === "pdf" ||
+    sharedKind === "office";
+  const name = fileNameOf(path);
+  const url = fileUrl(sessionId, path);
+
+  // Read up to the highlighted end line without exceeding the server page cap.
   const lastLine = endLine ?? line;
-  // 行号只影响到读取窗口，不改变行号本身：仍然从第 1 行读起，编号才和文件一致。
   const limit =
     lastLine === undefined
       ? PREVIEW_LIMIT
@@ -374,14 +380,17 @@ function FilePreview({ sessionId, path, line, endLine }: FilePreviewProps) {
   const read = useQuery({
     queryKey: ["workspace-file", sessionId, path, limit],
     queryFn: () => client.workspace.read({ sessionId, path, offset: 1, limit }),
-    enabled: !isImage,
+    enabled: !usesBinaryOutlet,
+    retry: false,
+  });
+  const statQuery = useQuery({
+    queryKey: ["workspace-stat", sessionId, path],
+    queryFn: () => client.workspace.stat({ sessionId, path }),
+    enabled: sharedKind === "office",
     retry: false,
   });
 
-  // 条目只关心文件名和文本；两者不变时不要重建输入，省掉一次重新解析。
-  const name = fileNameOf(path);
   const contents = read.data?.kind === "text" ? read.data.text : "";
-  // 条目 id 就是文件在工作区里的路径；一个查看器里路径唯一，够用了。
   const id = path;
   const version = useContentVersion(read.data);
   const items = React.useMemo<CodeViewItem<undefined>[]>(
@@ -400,8 +409,10 @@ function FilePreview({ sessionId, path, line, endLine }: FilePreviewProps) {
     [isDark, themeId]
   );
 
-  // 行号是一条滚动目标：预览换行或换内容后再跳一次，位置随实测高度走。
-  // 区间交给 range 目标，让整段落在视野里，和只给起始行时一样。
+  React.useEffect(() => {
+    setPreviewMode("preview");
+  }, [path]);
+
   React.useEffect(() => {
     if (line === undefined) {
       return;
@@ -434,22 +445,41 @@ function FilePreview({ sessionId, path, line, endLine }: FilePreviewProps) {
     });
   }, [contents, endLine, id, line]);
 
-  if (isImage) {
+  if (sharedKind === "image") {
     return (
-      <div className="flex h-full items-center justify-center p-6">
-        {imageFailed ? (
-          <p className="text-muted-foreground text-sm">
-            {t("files.unavailable")}
-          </p>
-        ) : (
-          <img
-            alt={path}
-            className="max-h-full max-w-full object-contain"
-            onError={() => setImageFailed(true)}
-            src={fileUrl(sessionId, path)}
-          />
-        )}
-      </div>
+      <ImageGalleryPreview
+        buildFileUrl={() => url}
+        files={[
+          {
+            relativePath: path,
+            sha256: "0".repeat(64),
+            bytes: 0,
+            mediaType: `image/${extensionOfPath(path).slice(1) || "png"}`,
+          },
+        ]}
+      />
+    );
+  }
+
+  if (sharedKind === "video") {
+    return <VideoPreview title={name} url={url} />;
+  }
+
+  if (sharedKind === "pdf") {
+    return <PdfPreview title={name} url={url} />;
+  }
+
+  if (sharedKind === "office") {
+    return (
+      <FileCardPreview
+        downloadUrl={url}
+        fileCount={1}
+        filename={name}
+        kind="office"
+        localPath={statQuery.data?.absolutePath}
+        title={name}
+        totalBytes={statQuery.data?.bytes ?? 0}
+      />
     );
   }
 
@@ -465,13 +495,50 @@ function FilePreview({ sessionId, path, line, endLine }: FilePreviewProps) {
     );
   }
 
-  // 不是失败：文件在，只是不能按文本预览。原因画在正中间就够了。
   if (read.data.kind === "refused") {
     return <Hint>{t(`files.refused.${read.data.reason}`)}</Hint>;
   }
 
-  // 高亮始终受控：没有区间时传 null。传 undefined 会让 CodeView 保留上一次
-  // 的内部选区，换文件后旧高亮就留在屏幕上了。
+  if (
+    (sharedKind === "markdown" || sharedKind === "csv") &&
+    line === undefined
+  ) {
+    return (
+      <div className="flex h-full flex-col">
+        <div className="flex shrink-0 items-center justify-end gap-1 border-b px-3 py-1">
+          <Button
+            onClick={() => setPreviewMode("preview")}
+            size="xs"
+            type="button"
+            variant={previewMode === "preview" ? "secondary" : "ghost"}
+          >
+            {t("artifacts.modePreview")}
+          </Button>
+          <Button
+            onClick={() => setPreviewMode("source")}
+            size="xs"
+            type="button"
+            variant={previewMode === "source" ? "secondary" : "ghost"}
+          >
+            {t("artifacts.modeSource")}
+          </Button>
+        </div>
+        <div className="min-h-0 flex-1">
+          {sharedKind === "markdown" ? (
+            <MarkdownPreview
+              filename={name}
+              mode={previewMode}
+              text={contents}
+            />
+          ) : (
+            <CsvPreview filename={name} mode={previewMode} text={contents} />
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // Keep selectedLines controlled (null clears any prior selection when switching files).
   const highlight =
     line === undefined || line > limit
       ? null

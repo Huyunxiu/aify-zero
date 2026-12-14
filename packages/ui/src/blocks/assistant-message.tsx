@@ -24,6 +24,7 @@ import { useTouchPrimary } from "../hooks/use-touch-primary";
 import type { TurnStepsState } from "../lib/session-client";
 import { subagentSessionIdOf } from "../lib/subagent-call";
 import { cn } from "../lib/utils";
+import { ArtifactStrip, collectTurnArtifacts } from "./artifact-strip";
 import {
   buildChainEntries,
   describeActiveStep,
@@ -60,6 +61,11 @@ type AssistantMessageProps = {
   /** The Bot that owns the session; its face stands beside every answer. */
   bot?: BotIdentity | null;
   onFork?: (turnId: string) => void;
+  /** Opens a presented Artifact in the session workbench panel. */
+  onOpenArtifact?: (target: {
+    readonly artifactId: string;
+    readonly revisionNumber?: number;
+  }) => void;
   /**
    * Answers a call the turn was held on. The turn is not re-run here: the caller
    * resumes it with the answer, and the resumed stream is what moves the step
@@ -183,6 +189,7 @@ export const AssistantMessage = ({
   turnStepState,
   onLoadTurnSteps,
   onFork,
+  onOpenArtifact,
   onRespondToolApproval,
   questionnairePlacement = "inline",
 }: AssistantMessageProps) => {
@@ -206,6 +213,7 @@ export const AssistantMessage = ({
   const { answerPart, answerKey } = splitAssistantSteps(turn.content);
   const surfacedSubagents = extractSurfacedSubagents(turn.content);
   const pendingApprovals = extractPendingApprovals(turn.content);
+  const turnArtifacts = collectTurnArtifacts(turn, effectiveSummary);
   const chainEntries = isExpanded
     ? buildChainEntries(
         turnStepState?.loaded ? turnStepState.steps : undefined,
@@ -416,6 +424,13 @@ export const AssistantMessage = ({
               </MessageResponse>
             </MessageContent>
           </Message>
+        )}
+
+        {turnArtifacts.length > 0 && (
+          <ArtifactStrip
+            artifacts={turnArtifacts}
+            onOpenArtifact={onOpenArtifact}
+          />
         )}
 
         {/* A settled turn that spent tokens keeps its action row even with no

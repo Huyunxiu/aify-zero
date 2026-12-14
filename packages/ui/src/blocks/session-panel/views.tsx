@@ -13,6 +13,7 @@ import {
   ActivityIcon,
   BotIcon,
   FileDiffIcon,
+  LayersIcon,
   MessagesSquareIcon,
   PlusIcon,
   SquareTerminalIcon,
@@ -24,6 +25,7 @@ import type { PanelTab, SessionPanelView } from "./tabs";
 /** The icon of each view. A new view adds one line here. */
 export const TAB_ICONS: Record<SessionPanelView, ReactNode> = {
   activity: <ActivityIcon className="size-3.5" />,
+  artifacts: <LayersIcon className="size-3.5" />,
   files: <FolderIcon size={14} />,
   review: <FileDiffIcon size={14} />,
   side: <MessagesSquareIcon className="size-3.5" />,
@@ -39,6 +41,7 @@ export const TAB_ICONS: Record<SessionPanelView, ReactNode> = {
  */
 export const TAB_LABEL_KEYS = {
   activity: "panel.tabs.activity",
+  artifacts: "panel.tabs.artifacts",
   files: "panel.tabs.files",
   review: "panel.tabs.review",
   side: "panel.tabs.side",
@@ -55,6 +58,7 @@ export const TAB_LABEL_KEYS = {
  */
 export const PICKABLE_VIEWS = [
   "activity",
+  "artifacts",
   "files",
   "review",
   "side",
