@@ -1,4 +1,5 @@
 import { LayersIcon } from "lucide-react";
+import { useTranslation } from "react-i18next";
 
 import { ToolPanels } from "../tool-panels";
 import { StepFrame, StepLabel, StepShell } from "./shell";
@@ -12,12 +13,13 @@ export const PresentArtifactStep = ({
   duration,
   onRespond,
 }: StepViewProps<"tool-present-artifact">) => {
+  const { t } = useTranslation();
   const output = finishedOutput(part);
   const artifact = output?.metadata?.artifact;
   const detail = part.input?.title ?? part.input?.key;
   const summary =
     artifact !== undefined
-      ? `v${artifact.revisionNumber} · ${artifact.kind}`
+      ? `v${artifact.revisionNumber} · ${t(`artifacts.kinds.${artifact.kind}`)}`
       : pendingSummary(part);
 
   return (
@@ -29,14 +31,14 @@ export const PresentArtifactStep = ({
           duration={duration}
           status={status}
           summary={summary}
-          title="Present artifact"
+          title={t("artifacts.stepTitle")}
         >
           <ToolPanels onRespond={onRespond} part={part} />
         </StepFrame>
       }
       duration={duration}
       icon={<LayersIcon />}
-      label={<StepLabel action="Present" detail={detail} />}
+      label={<StepLabel action={t("artifacts.stepAction")} detail={detail} />}
       onRespond={onRespond}
       status={status}
       summary={summary}

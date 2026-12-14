@@ -118,3 +118,155 @@ export function isArtifactDigest(value: string): boolean {
 export function isValidArtifactKey(value: string): boolean {
   return ARTIFACT_KEY_PATTERN.test(value);
 }
+
+const MEDIA_TYPES: Readonly<Record<string, string>> = {
+  ".avif": "image/avif",
+  ".bmp": "image/bmp",
+  ".css": "text/css; charset=utf-8",
+  ".csv": "text/csv; charset=utf-8",
+  ".docx":
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".gif": "image/gif",
+  ".htm": "text/html; charset=utf-8",
+  ".html": "text/html; charset=utf-8",
+  ".ico": "image/x-icon",
+  ".jpeg": "image/jpeg",
+  ".jpg": "image/jpeg",
+  ".js": "text/javascript; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".jsx": "text/javascript; charset=utf-8",
+  ".m4v": "video/mp4",
+  ".markdown": "text/markdown; charset=utf-8",
+  ".md": "text/markdown; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".mov": "video/quicktime",
+  ".mp4": "video/mp4",
+  ".pdf": "application/pdf",
+  ".png": "image/png",
+  ".pptx":
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  ".svg": "image/svg+xml",
+  ".ts": "text/plain; charset=utf-8",
+  ".tsx": "text/plain; charset=utf-8",
+  ".txt": "text/plain; charset=utf-8",
+  ".webm": "video/webm",
+  ".webp": "image/webp",
+  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ".xml": "application/xml; charset=utf-8",
+  ".yaml": "text/plain; charset=utf-8",
+  ".yml": "text/plain; charset=utf-8",
+};
+
+const OFFICE_MEDIA_TYPES = new Set([
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+]);
+
+/** Return the lowercase file extension (including leading dot) of a path. */
+export function extensionOfPath(filepath: string): string {
+  const clean = filepath.split("?")[0] ?? filepath;
+  const slash = Math.max(clean.lastIndexOf("/"), clean.lastIndexOf("\\"));
+  const dot = clean.lastIndexOf(".");
+  if (dot <= slash) {
+    return "";
+  }
+  return clean.slice(dot).toLowerCase();
+}
+
+/** Resolve a file path extension to a canonical MIME type (the single authority). */
+export function mediaTypeOfPath(filepath: string): string {
+  return MEDIA_TYPES[extensionOfPath(filepath)] ?? "application/octet-stream";
+}
+
+/** Infer the workbench presentation kind for one file from its path or MIME type. */
+export function singleFileKindOf(
+  filepath: string,
+  mediaType = mediaTypeOfPath(filepath)
+): ArtifactKind {
+  if (mediaType.startsWith("image/")) {
+    return "image";
+  }
+  if (mediaType.startsWith("text/html")) {
+    return "html";
+  }
+  if (mediaType.startsWith("video/")) {
+    return "video";
+  }
+  if (mediaType.startsWith("text/markdown")) {
+    return "markdown";
+  }
+  if (mediaType === "application/pdf") {
+    return "pdf";
+  }
+  if (mediaType.startsWith("text/csv")) {
+    return "csv";
+  }
+  if (OFFICE_MEDIA_TYPES.has(mediaType)) {
+    return "office";
+  }
+  return "file";
+}
+
+/** Infer the workbench presentation kind from snapshotted files and an optional entry path. */
+export function inferArtifactKind(
+  files: readonly ArtifactFileEntry[],
+  entryPath?: string | null
+): ArtifactKind {
+  if (files.length === 0) {
+    return "file";
+  }
+
+  if (files.length === 1) {
+    const [file] = files;
+    if (!file) {
+      return "file";
+    }
+    return singleFileKindOf(file.relativePath, file.mediaType);
+  }
+
+  if (entryPath && singleFileKindOf(entryPath) === "html") {
+    return "html";
+  }
+
+  if (files.every((file) => file.mediaType.startsWith("image/"))) {
+    return "gallery";
+  }
+
+  return "bundle";
+}
+
+/** Map a workspace file path to the shared rich previewer kind, or `null` for plain/code view. */
+export function workspacePreviewKindOf(
+  filepath: string
+): Extract<
+  ArtifactKind,
+  "image" | "video" | "markdown" | "pdf" | "csv" | "office"
+> | null {
+  const kind = singleFileKindOf(filepath);
+  if (
+    kind === "image" ||
+    kind === "video" ||
+    kind === "markdown" ||
+    kind === "pdf" ||
+    kind === "csv" ||
+    kind === "office"
+  ) {
+    return kind;
+  }
+  return null;
+}
+
+/** Format a byte count for display in Artifact cards, toolbars, and tool output. */
+export function formatArtifactBytes(bytes: number): string {
+  if (bytes < 1024) {
+    return `${bytes} B`;
+  }
+  if (bytes < 1024 * 1024) {
+    return `${(bytes / 1024).toFixed(1)} KB`;
+  }
+  if (bytes < 1024 * 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}

@@ -97,6 +97,7 @@ describe("artifact snapshot store", () => {
       "index.html",
     ]);
     expect(snapshot.entryPath).toBe("index.html");
+    expect(snapshot.sourcePath).toBe("site");
     expect(inferArtifactKind(snapshot.files, snapshot.entryPath)).toBe("html");
   });
 
@@ -183,5 +184,39 @@ describe("artifact snapshot store", () => {
     await expect(stat(artifactObjectPath(sessionDir, dropSha))).rejects.toThrow(
       /ENOENT/i
     );
+  });
+
+  test("skips top-level and symlinked .git and node_modules", async () => {
+    const workspace = createTempDir("art-ws-");
+    const outside = createTempDir("art-out-");
+    const sessionDir = createTempDir("art-sess-");
+    mkdirSync(join(workspace, "node_modules", "dep"), { recursive: true });
+    writeFileSync(join(workspace, "node_modules", "dep", "index.js"), "x");
+
+    await expect(
+      saveArtifactSnapshot({
+        paths: ["node_modules"],
+        primaryProjectDir: workspace,
+        allowedRoots: [workspace, sessionDir],
+        sessionDir,
+      })
+    ).rejects.toThrow(/zero files/i);
+
+    const bundleDir = join(workspace, "bundle");
+    mkdirSync(bundleDir);
+    writeFileSync(join(bundleDir, "app.html"), "<p>ok</p>");
+    mkdirSync(join(outside, "ext-nm"));
+    writeFileSync(join(outside, "ext-nm", "secret.js"), "secret");
+    symlinkSync(join(outside, "ext-nm"), join(bundleDir, "node_modules"));
+
+    const snapshot = await saveArtifactSnapshot({
+      paths: ["bundle"],
+      primaryProjectDir: workspace,
+      allowedRoots: [workspace, sessionDir],
+      sessionDir,
+    });
+
+    expect(snapshot.fileCount).toBe(1);
+    expect(snapshot.files[0]?.relativePath).toBe("app.html");
   });
 });

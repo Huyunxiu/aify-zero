@@ -607,6 +607,9 @@ export function Session({
                     void queryClient.invalidateQueries({
                       queryKey: ["artifacts", sessionId],
                     });
+                    void queryClient.invalidateQueries({
+                      queryKey: ["artifact-detail"],
+                    });
                   }
                 }}
                 projectId={

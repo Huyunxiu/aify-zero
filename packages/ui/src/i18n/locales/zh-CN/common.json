@@ -996,6 +996,8 @@
     "nextImage": "下一张",
     "hideList": "隐藏列表",
     "showList": "显示列表",
-    "stripLabel": "本轮产物"
+    "stripLabel": "本轮产物",
+    "stepTitle": "呈交产物",
+    "stepAction": "呈交"
   }
 }

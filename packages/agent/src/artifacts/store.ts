@@ -119,7 +119,7 @@ async function collectDirectoryFiles(input: {
   entries.sort((a, b) => a.name.localeCompare(b.name));
 
   for (const entry of entries) {
-    if (entry.isDirectory() && IGNORED_DIRECTORIES.has(entry.name)) {
+    if (IGNORED_DIRECTORIES.has(entry.name)) {
       continue;
     }
 
@@ -194,7 +194,11 @@ async function copyObjectAtomic(
     }
     await rename(temporary, targetPath);
   } catch (error) {
-    await unlink(temporary).catch(() => {});
+    try {
+      await unlink(temporary);
+    } catch {
+      // Ignore cleanup failures if the temporary file does not exist.
+    }
     throw error;
   }
 }
@@ -311,6 +315,15 @@ export async function saveArtifactSnapshot(
 
     const targetStat = await stat(real);
     if (targetStat.isDirectory()) {
+      if (
+        IGNORED_DIRECTORIES.has(basename(real)) ||
+        IGNORED_DIRECTORIES.has(basename(absolute))
+      ) {
+        continue;
+      }
+      if (!multipleInputs) {
+        singleResolvedAbsolute = absolute;
+      }
       await collectDirectoryFiles({
         dirRealPath: real,
         prefix: multipleInputs ? basename(real) : "",

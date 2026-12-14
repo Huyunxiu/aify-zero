@@ -443,7 +443,10 @@ export function Conversation({
 
   React.useEffect(() => {
     if (sessionId && artifactCount > 0) {
-      void queryClient.invalidateQueries({ queryKey: ["artifacts", sessionId] });
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["artifacts", sessionId] }),
+        queryClient.invalidateQueries({ queryKey: ["artifact-detail"] }),
+      ]);
     }
   }, [artifactCount, sessionId]);
 

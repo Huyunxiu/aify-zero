@@ -2,36 +2,29 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ArtifactSummary } from "@workspace/agent-client";
 import { getErrorMessage } from "@workspace/shared/errors";
 import { Badge } from "@workspace/ui/components/badge";
-import { Button, buttonVariants } from "@workspace/ui/components/button";
+import { Button } from "@workspace/ui/components/button";
 import { Switch } from "@workspace/ui/components/switch";
 import { toast } from "@workspace/ui/components/toast";
-import { isDesktopShell, openLocalPath } from "@workspace/ui/lib/desktop";
 import { client } from "@workspace/ui/lib/orpc";
 import { cn } from "@workspace/ui/lib/utils";
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
-  DownloadIcon,
-  ExternalLinkIcon,
   LayersIcon,
   PanelRightIcon,
   RotateCcwIcon,
-  RotateCwIcon,
   Trash2Icon,
 } from "lucide-react";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
 import { ArtifactKindIcon } from "../preview/artifact-kind-icon";
+import { ArtifactPreview } from "../preview/artifact-preview";
 import {
-  ArtifactPreview,
-  supportsSourceToggle,
-} from "../preview/artifact-preview";
-import {
-  artifactFileUrl,
-  formatArtifactBytes,
-  primaryArtifactFile,
-} from "../preview/artifact-url";
+  ArtifactExportControls,
+  ArtifactRevisionControls,
+} from "../preview/artifact-toolbar";
+import { artifactFileUrl, formatArtifactBytes } from "../preview/artifact-url";
 import { RelativeTime } from "../relative-time";
 import { Hint } from "./hint";
 import { SplitLayout, useTreePanel } from "./split-layout";
@@ -124,6 +117,7 @@ export function ArtifactsView({
     if (!exists) {
       setSelectedArtifactId(artifacts[0]!.id);
       setSelectedRevisionId(null);
+      setRequestedRevisionNumber(null);
       setPinnedSelection(false);
       lastStampRef.current = stamp;
       return;
@@ -132,18 +126,21 @@ export function ArtifactsView({
     if (active && changed && !pinnedSelection) {
       setSelectedArtifactId(artifacts[0]!.id);
       setSelectedRevisionId(null);
+      setRequestedRevisionNumber(null);
       setMode("preview");
     }
     lastStampRef.current = stamp;
   }, [active, artifacts, pinnedSelection, selectedArtifactId]);
 
-  const effectiveArtifactId =
-    artifacts.find((item) => item.id === selectedArtifactId)?.id ??
-    artifacts[0]?.id ??
+  const effectiveArtifact =
+    artifacts.find((item) => item.id === selectedArtifactId) ??
+    artifacts[0] ??
     null;
+  const effectiveArtifactId = effectiveArtifact?.id ?? null;
+  const effectiveLatestRevision = effectiveArtifact?.latestRevision ?? 0;
 
   const detailQuery = useQuery({
-    queryKey: ["artifact-detail", effectiveArtifactId],
+    queryKey: ["artifact-detail", effectiveArtifactId, effectiveLatestRevision],
     queryFn: () =>
       client.artifact.get({ artifactId: effectiveArtifactId ?? "" }),
     enabled: effectiveArtifactId !== null,
@@ -184,6 +181,7 @@ export function ArtifactsView({
       client.artifact.deleteRevision(input),
     onSuccess: async () => {
       setSelectedRevisionId(null);
+      setRequestedRevisionNumber(null);
       await invalidateArtifacts();
     },
     onError: (error) => {
@@ -196,6 +194,7 @@ export function ArtifactsView({
     onSuccess: async () => {
       setSelectedArtifactId(null);
       setSelectedRevisionId(null);
+      setRequestedRevisionNumber(null);
       await invalidateArtifacts();
     },
     onError: (error) => {
@@ -219,19 +218,6 @@ export function ArtifactsView({
     },
   });
 
-  const primaryFile =
-    activeRevision !== undefined
-      ? primaryArtifactFile(activeRevision.files, activeRevision.entryPath)
-      : undefined;
-  const downloadHref =
-    activeRevision && primaryFile
-      ? artifactFileUrl(
-          sessionId,
-          activeRevision.id,
-          primaryFile.relativePath,
-          { download: true }
-        )
-      : undefined;
   const localEntryPath =
     activeRevision !== undefined
       ? detail?.localEntryPaths[activeRevision.id]
@@ -242,59 +228,19 @@ export function ArtifactsView({
       <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b pl-2 pr-3">
         <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto">
           {detail && activeRevision ? (
-            <>
-              <div className="flex items-center gap-1">
-                {revisions.map((rev) => {
-                  const isCurrent = rev.id === activeRevision.id;
-                  return (
-                    <Button
-                      key={rev.id}
-                      onClick={() => {
-                        setSelectedRevisionId(rev.id);
-                        setRequestedRevisionNumber(rev.revisionNumber);
-                        setPinnedSelection(rev.id !== revisions.at(-1)?.id);
-                      }}
-                      size="xs"
-                      type="button"
-                      variant={isCurrent ? "secondary" : "ghost"}
-                    >
-                      v{rev.revisionNumber}
-                    </Button>
-                  );
-                })}
-              </div>
-              {supportsSourceToggle(detail.kind) ? (
-                <div className="flex items-center gap-1 border-l pl-1.5">
-                  <Button
-                    onClick={() => setMode("preview")}
-                    size="xs"
-                    type="button"
-                    variant={mode === "preview" ? "secondary" : "ghost"}
-                  >
-                    {t("artifacts.modePreview")}
-                  </Button>
-                  <Button
-                    onClick={() => setMode("source")}
-                    size="xs"
-                    type="button"
-                    variant={mode === "source" ? "secondary" : "ghost"}
-                  >
-                    {t("artifacts.modeSource")}
-                  </Button>
-                </div>
-              ) : null}
-              {detail.kind === "html" && mode === "preview" ? (
-                <Button
-                  aria-label={t("artifacts.reload")}
-                  onClick={() => setReloadKey((k) => k + 1)}
-                  size="icon-xs"
-                  type="button"
-                  variant="ghost"
-                >
-                  <RotateCwIcon className="size-3.5" />
-                </Button>
-              ) : null}
-            </>
+            <ArtifactRevisionControls
+              activeRevision={activeRevision}
+              kind={detail.kind}
+              mode={mode}
+              onModeChange={setMode}
+              onReload={() => setReloadKey((k) => k + 1)}
+              onSelectRevision={(rev) => {
+                setSelectedRevisionId(rev.id);
+                setRequestedRevisionNumber(rev.revisionNumber);
+                setPinnedSelection(rev.id !== revisions.at(-1)?.id);
+              }}
+              revisions={revisions}
+            />
           ) : null}
         </div>
 
@@ -319,34 +265,12 @@ export function ArtifactsView({
                   <RotateCcwIcon className="size-3.5" />
                 </Button>
               ) : null}
-              {downloadHref ? (
-                <a
-                  aria-label={t("artifacts.download")}
-                  className={buttonVariants({
-                    size: "icon-xs",
-                    variant: "ghost",
-                  })}
-                  download={primaryFile?.relativePath ?? detail.title}
-                  href={downloadHref}
-                  title={t("artifacts.download")}
-                >
-                  <DownloadIcon className="size-3.5" />
-                </a>
-              ) : null}
-              {isDesktopShell && localEntryPath ? (
-                <Button
-                  aria-label={t("artifacts.openExternal")}
-                  onClick={() => {
-                    void openLocalPath(localEntryPath);
-                  }}
-                  size="icon-xs"
-                  title={t("artifacts.openExternal")}
-                  type="button"
-                  variant="ghost"
-                >
-                  <ExternalLinkIcon className="size-3.5" />
-                </Button>
-              ) : null}
+              <ArtifactExportControls
+                localEntryPath={localEntryPath}
+                revision={activeRevision}
+                sessionId={sessionId}
+                title={detail.title}
+              />
               <Button
                 aria-label={
                   detail.archivedAt === null
@@ -490,7 +414,7 @@ export function ArtifactsView({
                         setSelectedArtifactId(item.id);
                         setSelectedRevisionId(null);
                         setRequestedRevisionNumber(null);
-                        setPinnedSelection(true);
+                        setPinnedSelection(false);
                         setMode("preview");
                       }}
                       type="button"

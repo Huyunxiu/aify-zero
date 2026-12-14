@@ -59,25 +59,36 @@ export function ImageGalleryPreview({
     [files.length]
   );
 
-  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === "ArrowLeft") {
-      event.preventDefault();
-      move(-1);
-    } else if (event.key === "ArrowRight") {
-      event.preventDefault();
-      move(1);
+  const galleryRef = React.useRef<HTMLElement>(null);
+
+  React.useEffect(() => {
+    const element = galleryRef.current;
+    if (!element) {
+      return;
     }
-  };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        move(-1);
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        move(1);
+      }
+    };
+    element.addEventListener("keydown", onKeyDown);
+    return () => element.removeEventListener("keydown", onKeyDown);
+  }, [move]);
 
   if (!current) {
     return null;
   }
 
   return (
-    <div
+    <section
+      aria-label={t("artifacts.kinds.gallery")}
       className="flex h-full flex-col outline-none"
       data-part="artifact-image-gallery"
-      onKeyDownCapture={handleKeyDown}
+      ref={galleryRef}
     >
       <div className="flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1.5 text-xs">
         <div className="flex min-w-0 items-center gap-2">
@@ -187,6 +198,6 @@ export function ImageGalleryPreview({
           ))}
         </div>
       ) : null}
-    </div>
+    </section>
   );
 }

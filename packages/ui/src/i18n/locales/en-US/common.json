@@ -996,6 +996,8 @@
     "nextImage": "Next image",
     "hideList": "Hide list",
     "showList": "Show list",
-    "stripLabel": "Artifacts presented"
+    "stripLabel": "Artifacts presented",
+    "stepTitle": "Present artifact",
+    "stepAction": "Present"
   }
 }

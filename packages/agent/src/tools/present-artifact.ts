@@ -2,7 +2,10 @@ import type {
   PresentArtifactInput,
   PresentArtifactOutput,
 } from "@workspace/agent-client";
-import { isValidArtifactKey } from "@workspace/agent-client";
+import {
+  formatArtifactBytes,
+  isValidArtifactKey,
+} from "@workspace/agent-client";
 import type { Sandbox } from "@workspace/sandbox";
 import { getErrorMessage } from "@workspace/shared/errors";
 import { tool } from "ai";
@@ -77,16 +80,6 @@ const INPUT_SCHEMA = z.object({
       "Adopt an Artifact presented by a Subagent zero-copy into this session."
     ),
 });
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) {
-    return `${bytes} B`;
-  }
-  if (bytes < 1024 * 1024) {
-    return `${(bytes / 1024).toFixed(1)} KB`;
-  }
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
 
 /** Create the `present-artifact` tool bound to one session and store port. */
 export function createPresentArtifactTool(
@@ -170,7 +163,7 @@ export function createPresentArtifactTool(
 
           return {
             code: "ok",
-            output: `Adopted subagent artifact "${input.adoptFrom.key}" as "${result.artifact.key}" (v${result.artifact.latestRevision}, ${result.artifact.kind}, ${result.artifact.currentRevision.fileCount} file(s), ${formatBytes(result.artifact.currentRevision.totalBytes)}).`,
+            output: `Adopted subagent artifact "${input.adoptFrom.key}" as "${result.artifact.key}" (v${result.artifact.latestRevision}, ${result.artifact.kind}, ${result.artifact.currentRevision.fileCount} file(s), ${formatArtifactBytes(result.artifact.currentRevision.totalBytes)}).`,
             metadata: { artifact: result.turnSummary },
           };
         }
@@ -215,7 +208,7 @@ export function createPresentArtifactTool(
 
         return {
           code: "ok",
-          output: `Presented artifact "${result.artifact.key}" (v${result.artifact.latestRevision}, ${result.artifact.kind}, ${result.artifact.currentRevision.fileCount} file(s), ${formatBytes(result.artifact.currentRevision.totalBytes)}).`,
+          output: `Presented artifact "${result.artifact.key}" (v${result.artifact.latestRevision}, ${result.artifact.kind}, ${result.artifact.currentRevision.fileCount} file(s), ${formatArtifactBytes(result.artifact.currentRevision.totalBytes)}).`,
           metadata: { artifact: result.turnSummary },
         };
       } catch (error) {

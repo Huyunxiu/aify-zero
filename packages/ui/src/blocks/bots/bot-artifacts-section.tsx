@@ -4,33 +4,22 @@ import { ARTIFACT_KINDS } from "@workspace/agent-client";
 import type { ArtifactKind } from "@workspace/agent-client";
 import { getErrorMessage } from "@workspace/shared/errors";
 import { Badge } from "@workspace/ui/components/badge";
-import { Button, buttonVariants } from "@workspace/ui/components/button";
+import { Button } from "@workspace/ui/components/button";
 import { Switch } from "@workspace/ui/components/switch";
 import { toast } from "@workspace/ui/components/toast";
-import { isDesktopShell, openLocalPath } from "@workspace/ui/lib/desktop";
 import { client } from "@workspace/ui/lib/orpc";
 import { cn } from "@workspace/ui/lib/utils";
-import {
-  ArrowUpRightIcon,
-  DownloadIcon,
-  ExternalLinkIcon,
-  LayersIcon,
-  PlayIcon,
-  RotateCwIcon,
-} from "lucide-react";
+import { ArrowUpRightIcon, LayersIcon, PlayIcon } from "lucide-react";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
 import { ArtifactKindIcon } from "../preview/artifact-kind-icon";
+import { ArtifactPreview } from "../preview/artifact-preview";
 import {
-  ArtifactPreview,
-  supportsSourceToggle,
-} from "../preview/artifact-preview";
-import {
-  artifactFileUrl,
-  formatArtifactBytes,
-  primaryArtifactFile,
-} from "../preview/artifact-url";
+  ArtifactExportControls,
+  ArtifactRevisionControls,
+} from "../preview/artifact-toolbar";
+import { artifactFileUrl, formatArtifactBytes } from "../preview/artifact-url";
 import { RelativeTime } from "../relative-time";
 import { Hint } from "../session-panel/hint";
 import { useBotSettings } from "./bot-settings-context";
@@ -74,7 +63,11 @@ export function BotArtifactsSection() {
   }, [selectedItem?.id]);
 
   const detailQuery = useQuery({
-    queryKey: ["artifact-detail", selectedItem?.id],
+    queryKey: [
+      "artifact-detail",
+      selectedItem?.id,
+      selectedItem?.latestRevision ?? 0,
+    ],
     queryFn: () => client.artifact.get({ artifactId: selectedItem?.id ?? "" }),
     enabled: selectedItem !== null,
   });
@@ -108,19 +101,6 @@ export function BotArtifactsSection() {
     },
   });
 
-  const primaryFile =
-    activeRevision !== undefined
-      ? primaryArtifactFile(activeRevision.files, activeRevision.entryPath)
-      : undefined;
-  const downloadHref =
-    selectedItem && activeRevision && primaryFile
-      ? artifactFileUrl(
-          selectedItem.sessionId,
-          activeRevision.id,
-          primaryFile.relativePath,
-          { download: true }
-        )
-      : undefined;
   const localEntryPath =
     activeRevision !== undefined
       ? detail?.localEntryPaths[activeRevision.id]
@@ -233,84 +213,28 @@ export function BotArtifactsSection() {
               <>
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {revisions.map((rev) => (
-                      <Button
-                        key={rev.id}
-                        onClick={() => setSelectedRevisionId(rev.id)}
-                        size="xs"
-                        type="button"
-                        variant={
-                          rev.id === activeRevision.id ? "secondary" : "ghost"
-                        }
-                      >
-                        v{rev.revisionNumber}
-                      </Button>
-                    ))}
+                    <ArtifactRevisionControls
+                      activeRevision={activeRevision}
+                      kind={detail.kind}
+                      mode={mode}
+                      onModeChange={setMode}
+                      onReload={() => setReloadKey((k) => k + 1)}
+                      onSelectRevision={(rev) => setSelectedRevisionId(rev.id)}
+                      revisions={revisions}
+                    />
                     <span className="ml-1 text-muted-foreground text-xs">
                       {formatArtifactBytes(activeRevision.totalBytes)}
                     </span>
-                    {supportsSourceToggle(detail.kind) ? (
-                      <div className="flex items-center gap-1 border-l pl-2">
-                        <Button
-                          onClick={() => setMode("preview")}
-                          size="xs"
-                          type="button"
-                          variant={mode === "preview" ? "secondary" : "ghost"}
-                        >
-                          {t("artifacts.modePreview")}
-                        </Button>
-                        <Button
-                          onClick={() => setMode("source")}
-                          size="xs"
-                          type="button"
-                          variant={mode === "source" ? "secondary" : "ghost"}
-                        >
-                          {t("artifacts.modeSource")}
-                        </Button>
-                      </div>
-                    ) : null}
-                    {detail.kind === "html" && mode === "preview" ? (
-                      <Button
-                        aria-label={t("artifacts.reload")}
-                        onClick={() => setReloadKey((k) => k + 1)}
-                        size="icon-xs"
-                        type="button"
-                        variant="ghost"
-                      >
-                        <RotateCwIcon className="size-3.5" />
-                      </Button>
-                    ) : null}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {downloadHref ? (
-                      <a
-                        aria-label={t("artifacts.download")}
-                        className={buttonVariants({
-                          size: "xs",
-                          variant: "ghost",
-                        })}
-                        download={primaryFile?.relativePath ?? detail.title}
-                        href={downloadHref}
-                        title={t("artifacts.download")}
-                      >
-                        <DownloadIcon className="size-3.5" />
-                        {t("artifacts.download")}
-                      </a>
-                    ) : null}
-                    {isDesktopShell && localEntryPath ? (
-                      <Button
-                        onClick={() => {
-                          void openLocalPath(localEntryPath);
-                        }}
-                        size="xs"
-                        type="button"
-                        variant="ghost"
-                      >
-                        <ExternalLinkIcon className="size-3.5" />
-                        {t("artifacts.openExternal")}
-                      </Button>
-                    ) : null}
+                    <ArtifactExportControls
+                      localEntryPath={localEntryPath}
+                      revision={activeRevision}
+                      sessionId={selectedItem.sessionId}
+                      showLabels
+                      title={detail.title}
+                    />
                     <Button
                       onClick={() => {
                         void navigate({

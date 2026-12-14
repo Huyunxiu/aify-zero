@@ -19,7 +19,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { getErrorMessage } from "@workspace/shared/errors";
 import {
-  extensionOfPath,
+  mediaTypeOfPath,
   workspacePreviewKindOf,
 } from "@workspace/ui/blocks/preview/artifact-url";
 import { CsvPreview } from "@workspace/ui/blocks/preview/csv-preview";
@@ -454,7 +454,7 @@ function FilePreview({ sessionId, path, line, endLine }: FilePreviewProps) {
             relativePath: path,
             sha256: "0".repeat(64),
             bytes: 0,
-            mediaType: `image/${extensionOfPath(path).slice(1) || "png"}`,
+            mediaType: mediaTypeOfPath(path),
           },
         ]}
       />
