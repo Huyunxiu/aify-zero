@@ -85,7 +85,13 @@ export async function projectHistory<TOOLS extends ToolSet>(
 
   if (linearCut) {
     messages = [
-      { role: "user", content: frameCheckpoint(linearCut.record.summary) },
+      {
+        role: "user",
+        content: frameCheckpoint(
+          linearCut.record.summary,
+          linearCut.record.retained
+        ),
+      },
     ];
     checkpoint = linearCut.record;
     // 保留段里的 step 逻辑上位于 checkpoint 之后，即使它们的时间戳更早：
@@ -95,7 +101,12 @@ export async function projectHistory<TOOLS extends ToolSet>(
 
   // checkpoint 会替代此前的历史；与被替代的消息相关联的锚点和 usage 也必须一并清空。
   const reset = (record: CompactionRecord): void => {
-    messages = [{ role: "user", content: frameCheckpoint(record.summary) }];
+    messages = [
+      {
+        role: "user",
+        content: frameCheckpoint(record.summary, record.retained),
+      },
+    ];
     turnAnchors = [];
     stepAnchors = [];
     lastUserTurn = undefined;

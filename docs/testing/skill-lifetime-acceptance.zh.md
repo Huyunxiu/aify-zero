@@ -23,8 +23,8 @@ vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario slow-answer
 
 第 1、2 段用指南目录下的 `scenes/skill-lifetime.json`：假模型先加载 `tdd`、回答、再加载一次
 `tdd`，并且应答 `/compact` 发出的那次摘要请求。用
-`--scenario docs/verify-aify-zero/scenes/skill-lifetime.json` 指定它。这个场景只有六条规则，够跑一遍
-完整流程；第七个请求会回 `the scenario ran out of rules`，那就是该重起一个现场的提示。
+`--scenario docs/verify-aify-zero/scenes/skill-lifetime.json` 指定它。这个场景有七条规则，够跑一遍完整
+流程；第七个请求会回 `the scenario ran out of rules`，那就是该重起一个现场的提示。
 
 **手工现场，给第 1、2 段。** 终端 1：
 
@@ -80,12 +80,14 @@ mkdir -p "$DATA/bots/default/skills/tdd"
 
 然后在会话里：
 
-1. 发 `load the skill tdd`。对：步骤链里出现 `load-skill` 步骤，结果是整段正文，带
+1. 发 `hello`，场景会回一句。这一轮是故意留的：`/compact` 只在回合边界切，只有一个用户回合时
+   切点前面没有东西，API 就会回 `NOTHING_TO_COMPACT`。
+2. 发 `load the skill tdd`。对：步骤链里出现 `load-skill` 步骤，结果是整段正文，带
    `Skill directory:` 行，没有 `<skill_resources>` 块 —— 这个技能只有一个文件。
-2. 在输入框的 `/` 命令菜单里选 `/compact` —— 它是菜单项，不是打出来的文本。对：出现压缩步骤，
-   随后那条回答是摘要。如果回的是 `NOTHING_TO_COMPACT`，说明会话比 Bot 的 `keepRecentTokens`
-   （默认 20,000）短：在 Bot 的压缩设置里调小它，或者把技能正文写得长得多，再试一次。
-3. 发 `load the skill tdd again`。
+3. 在输入框的 `/` 命令菜单里选 `/compact` —— 它是菜单项，不是打出来的文本。对：出现压缩步骤，
+   随后那条回答是摘要。如果仍然回 `NOTHING_TO_COMPACT`，说明历史比 Bot 的 `keepRecentTokens`
+   （默认 20,000）短：在 Bot 的压缩设置里调小它再试。
+4. 发 `load the skill tdd again`。
 
 对：第二次 `load-skill` 的结果只有一行 ——
 `Skill "tdd" is already loaded above. Its instructions are still in force.`

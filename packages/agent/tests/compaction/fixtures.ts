@@ -111,6 +111,7 @@ export const record = (
   shadowedTurns: overrides.shadowedTurns ?? 1,
   shadowedSteps: overrides.shadowedSteps ?? 2,
   model: overrides.model ?? "test-model",
+  retained: overrides.retained,
   retainedFromTurnId: overrides.retainedFromTurnId,
   usage: overrides.usage,
   createdAt: overrides.createdAt ?? 1,

@@ -135,6 +135,45 @@ describe(compactHistory, () => {
     );
   });
 
+  test("stores the blocks the checkpoint carries", async () => {
+    const skill = `<skill_content name="tdd">\n${"step ".repeat(200)}\n</skill_content>`;
+    const withSkill: ProjectedHistory = {
+      messages: [
+        { role: "user", content: "x".repeat(20_000) },
+        {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              toolCallId: "call-1",
+              toolName: "load-skill",
+              output: { type: "text", value: skill },
+            },
+          ],
+        },
+      ],
+      turnAnchors: [],
+      stepAnchors: [],
+    };
+
+    const result = await compactHistory({
+      projected: withSkill,
+      policy,
+      trigger: "manual",
+      modelId: "test-model",
+      summarize: summarize("A short summary."),
+      region: { start: 0, end: 2 },
+    });
+
+    if (!result) {
+      throw new Error("expected a compaction result");
+    }
+    // The record is what the next projection reads; a block kept only in the
+    // returned message does not survive the rebuild.
+    expect(result.record.retained?.blocks).toStrictEqual([skill]);
+    expect(result.checkpoint.content).toContain(skill);
+  });
+
   test("compacts a history whose skills outweigh it", async () => {
     const heavy = Array.from({ length: 4 }, (_, index) => ({
       role: "tool" as const,
