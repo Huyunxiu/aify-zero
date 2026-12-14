@@ -4,6 +4,7 @@ import type { ModelMessage } from "ai";
 import { generateEventId } from "../utils/id-util";
 import { estimateMessagesTokens, estimateTokens } from "./estimate";
 import { createSummarizationPrompt, frameCheckpoint } from "./prompt";
+import { retainedSkillBlocks } from "./retained-skills";
 import { measureContext } from "./select";
 import type { CompactRequest, CompactResult } from "./types";
 
@@ -130,13 +131,31 @@ export async function compactHistory(
 
   // 8) 把摘要包装成 checkpoint 格式，再评估它是否真的比原消息更小。
   // 这一步很关键：如果总结结果没有明显缩小体积，就不值得压缩，避免“压缩后不省空间”的无效操作。
-  const checkpointContent = frameCheckpoint(summary);
-  const checkpointTokens = estimateTokens(checkpointContent);
   const shadowedTokens = estimateMessagesTokens(shadowed);
-  if (checkpointTokens >= shadowedTokens * MIN_SHRINK_RATIO) {
-    throw new CompactionError(
-      `summary is not materially smaller than the content it replaces (${checkpointTokens} >= ${Math.floor(shadowedTokens * MIN_SHRINK_RATIO)})`
-    );
+  const limit = shadowedTokens * MIN_SHRINK_RATIO;
+  const retained = retainedSkillBlocks(shadowed);
+  let checkpointContent = frameCheckpoint(summary, retained);
+  let checkpointTokens = estimateTokens(checkpointContent);
+
+  if (checkpointTokens >= limit) {
+    // A history full of skills pays the same bytes twice: once in the region and
+    // once in the checkpoint. Keeping them would block every compaction in the
+    // sessions that need one most, so the second attempt carries the summary
+    // alone and says which skills it left out. Losing the body costs a reload;
+    // losing compaction costs the session.
+    if (retained.blocks.length > 0) {
+      checkpointContent = frameCheckpoint(summary, {
+        blocks: [],
+        omitted: retained.blocks.length + retained.omitted,
+      });
+      checkpointTokens = estimateTokens(checkpointContent);
+    }
+
+    if (checkpointTokens >= limit) {
+      throw new CompactionError(
+        `summary is not materially smaller than the content it replaces (${checkpointTokens} >= ${Math.floor(limit)})`
+      );
+    }
   }
 
   // 9) 计算压缩前后的上下文规模，用于记录收益。

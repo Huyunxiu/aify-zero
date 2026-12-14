@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -76,6 +76,130 @@ describe(SkillManager, () => {
 
   afterEach(async () => {
     await rm(projectDir, { recursive: true, force: true });
+  });
+
+  describe("scan bounds", () => {
+    test("should not read a skill inside node_modules", async () => {
+      await writeSkill(projectDir, "real", "---\nname: real\n---\nBody\n");
+      const hidden = path.join(
+        projectDir,
+        ".agents",
+        "skills",
+        "real",
+        "node_modules",
+        "vendored",
+        "SKILL.md"
+      );
+      await mkdir(path.dirname(hidden), { recursive: true });
+      await writeFile(hidden, "---\nname: vendored\n---\nBody\n");
+
+      const scanned = await scanProjectDir(projectDir);
+      const names = scanned.map((skill) => skill.name);
+
+      expect(names).toStrictEqual(["real"]);
+    });
+
+    test("should read one file once when two directories point at it", async () => {
+      await writeSkill(projectDir, "shared", "---\nname: shared\n---\nBody\n");
+      // The link is the directory, the way this repository links `.claude`.
+      await symlink(
+        path.join(projectDir, ".agents"),
+        path.join(projectDir, ".claude")
+      );
+
+      const manager = new SkillManager({ dirs: [".agents", ".claude"] });
+      const skills = await manager.scan(projectDir);
+
+      expect(
+        skills.filter((skill) => skill.location.startsWith(projectDir))
+      ).toHaveLength(1);
+      expect(skills[0]?.dir).toBe(".agents");
+    });
+
+    test("should read a skill whose resource root is a link", async () => {
+      // ~/.agents may point at a dotfiles checkout. glob reports the real
+      // path, so a depth measured from the link itself drops every skill.
+      const elsewhere = path.join(projectDir, "dotfiles", "agents");
+      const location = path.join(elsewhere, "skills", "linked", "SKILL.md");
+      await mkdir(path.dirname(location), { recursive: true });
+      await writeFile(location, "---\nname: linked\n---\nBody\n");
+      await symlink(elsewhere, path.join(projectDir, ".agents"));
+
+      const manager = new SkillManager({ dirs: DIRS });
+      const skills = await manager.scan({ projectDir, globalMode: "none" });
+
+      expect(skills.map((skill) => skill.name)).toStrictEqual(["linked"]);
+    });
+
+    test("should read a skill that only .claude holds", async () => {
+      const location = path.join(
+        projectDir,
+        ".claude",
+        "skills",
+        "claude-only",
+        "SKILL.md"
+      );
+      await mkdir(path.dirname(location), { recursive: true });
+      await writeFile(location, "---\nname: claude-only\n---\nBody\n");
+
+      const manager = new SkillManager({ dirs: [".agents", ".claude"] });
+      const skills = await manager.scan({ projectDir, globalMode: "none" });
+
+      expect(skills.map((skill) => skill.name)).toStrictEqual(["claude-only"]);
+      expect(skills[0]?.dir).toBe(".claude");
+    });
+
+    test("should ignore a skill deeper than the scan bound", async () => {
+      const deep = path.join(
+        projectDir,
+        ".agents",
+        "skills",
+        "one",
+        "two",
+        "three",
+        "four",
+        "SKILL.md"
+      );
+      await mkdir(path.dirname(deep), { recursive: true });
+      await writeFile(deep, "---\nname: deep\n---\nBody\n");
+
+      const manager = new SkillManager({ dirs: DIRS });
+      const skills = await manager.scan({ projectDir, globalMode: "none" });
+
+      expect(skills).toStrictEqual([]);
+    });
+
+    test("should record a name that two skills share", async () => {
+      await writeSkill(projectDir, "one", "---\nname: dup\n---\nBody\n");
+      await writeSkill(projectDir, "two", "---\nname: dup\n---\nBody\n");
+
+      const manager = new SkillManager({ dirs: DIRS });
+      await manager.loadSkills(projectDir);
+
+      expect(manager.scanDiagnostics).toContainEqual({
+        code: "shadowed",
+        name: "dup",
+        detail: path.join(projectDir, ".agents", "skills", "one", "SKILL.md"),
+      });
+    });
+
+    test("should stop at the file cap and say so", async () => {
+      for (const name of ["a", "b", "c"]) {
+        await writeSkill(projectDir, name, `---\nname: ${name}\n---\nBody\n`);
+      }
+
+      const manager = new SkillManager({ dirs: DIRS });
+      await manager.loadSkills({
+        projectDir,
+        globalMode: "none",
+        maxSkillFiles: 2,
+      });
+
+      expect(manager.skills).toHaveLength(2);
+      expect(manager.scanDiagnostics).toContainEqual(
+        expect.objectContaining({ code: "scan-truncated" })
+      );
+    });
   });
 
   describe("scan", () => {
@@ -184,15 +308,144 @@ describe(SkillManager, () => {
     });
   });
 
+  describe("diagnostics", () => {
+    const COLON_SKILL = [
+      "---",
+      "name: colon",
+      "description: Use this skill when: the user asks about PDFs",
+      "---",
+      "Body",
+    ].join("\n");
+
+    test("should read a description that holds an unquoted colon", async () => {
+      await writeSkill(projectDir, "colon", COLON_SKILL);
+
+      const [skill] = await scanProjectDir(projectDir);
+
+      expect(skill?.description).toBe(
+        "Use this skill when: the user asks about PDFs"
+      );
+      expect(skill?.content).toBe("Body");
+    });
+
+    test("should mark a skill whose front matter needed repair", async () => {
+      await writeSkill(projectDir, "colon", COLON_SKILL);
+
+      const [skill] = await scanProjectDir(projectDir);
+
+      expect(skill?.diagnostics).toContainEqual({
+        code: "front-matter-recovered",
+      });
+    });
+
+    test("should skip a file whose front matter cannot be repaired", async () => {
+      await writeSkill(
+        projectDir,
+        "broken",
+        "---\nname: broken\ndescription: [unclosed\n---\nBody\n"
+      );
+
+      await expect(scanProjectDir(projectDir)).resolves.toStrictEqual([]);
+    });
+
+    test("should record the file that produced no skill", async () => {
+      const location = path.join(
+        projectDir,
+        ".agents",
+        "skills",
+        "broken",
+        "SKILL.md"
+      );
+      await writeSkill(
+        projectDir,
+        "broken",
+        "---\nname: broken\ndescription: [unclosed\n---\nBody\n"
+      );
+
+      const manager = new SkillManager({ dirs: DIRS });
+      await manager.loadSkills(projectDir);
+
+      expect(manager.scanDiagnostics).toContainEqual({
+        code: "unparsable-front-matter",
+        detail: location,
+      });
+    });
+
+    test("should report one file's parse failure on every scan", async () => {
+      const location = path.join(
+        projectDir,
+        ".agents",
+        "skills",
+        "broken",
+        "SKILL.md"
+      );
+      await writeSkill(
+        projectDir,
+        "broken",
+        "---\nname: broken\ndescription: [unclosed\n---\nBody\n"
+      );
+      const failure = { code: "unparsable-front-matter", detail: location };
+
+      const first = new SkillManager({ dirs: DIRS });
+      await first.loadSkills(projectDir);
+      const second = new SkillManager({ dirs: DIRS });
+      await second.loadSkills(projectDir);
+
+      expect(first.scanDiagnostics).toContainEqual(failure);
+      expect(second.scanDiagnostics).toContainEqual(failure);
+    });
+
+    test("should record a skill with no description", async () => {
+      await writeSkill(projectDir, "bare", "# Just a body\n");
+
+      const [skill] = await scanProjectDir(projectDir);
+
+      expect(skill?.diagnostics).toContainEqual({
+        code: "missing-description",
+      });
+    });
+
+    test("should record a name that differs from its directory", async () => {
+      await writeSkill(
+        projectDir,
+        "directory",
+        "---\nname: other\ndescription: Named elsewhere.\n---\nBody\n"
+      );
+
+      const [skill] = await scanProjectDir(projectDir);
+
+      expect(skill?.name).toBe("other");
+      expect(skill?.diagnostics).toContainEqual({
+        code: "name-mismatch",
+        detail: "directory",
+      });
+    });
+
+    test("should carry no diagnostics for a clean skill", async () => {
+      await writeSkill(
+        projectDir,
+        "clean",
+        "---\nname: clean\ndescription: Fine.\n---\nBody\n"
+      );
+
+      const [skill] = await scanProjectDir(projectDir);
+
+      expect(skill?.name).toBe("clean");
+      expect(skill?.diagnostics).toBeUndefined();
+    });
+  });
+
   describe("promptBlock", () => {
-    test("should list a skill without a description by name only", async () => {
+    test("should leave a skill with no description out of the catalogue", async () => {
       await writeSkill(projectDir, "plain", "# Just a body\n");
       const manager = new SkillManager({ dirs: DIRS });
       await manager.loadSkills(projectDir);
 
-      const lines = manager.promptBlock().split("\n");
+      expect(manager.promptBlock()).not.toContain("**plain**");
 
-      expect(lines).toContain("- **plain**");
+      // A description is the only reason the model has to load a skill. A
+      // person can still name the skill, so it stays available to them.
+      expect(manager.getByName("plain")).toBeDefined();
     });
 
     test("should keep the line format of a plain list", () => {
@@ -208,7 +461,6 @@ describe(SkillManager, () => {
           "A description is a summary: load the skill with load-skill before you follow it.",
           "",
           "- **alpha**: alpha description",
-          "- **plain**",
         ].join("\n")
       );
     });
@@ -311,7 +563,7 @@ describe(SkillManager, () => {
   });
 
   describe("listModelAvailableSkills", () => {
-    test("should drop only the skills that opt out", () => {
+    test("should drop the skills that opt out or say nothing", () => {
       const open = makeSkill("open", "global", ".agents");
       const off = makeSkill("off", "global", ".agents", {
         "disable-model-invocation": true,
@@ -325,13 +577,18 @@ describe(SkillManager, () => {
       const userOnly = makeSkill("user-only", "global", ".agents", {
         "user-invocable": false,
       });
+      const silent = {
+        ...makeSkill("silent", "global", ".agents"),
+        description: "",
+      };
 
       const manager = managerWith(
         open,
         off,
         falseBoolean,
         falseString,
-        userOnly
+        userOnly,
+        silent
       );
       const available = manager
         .listModelAvailableSkills()
@@ -340,7 +597,7 @@ describe(SkillManager, () => {
 
       // A quoted "false" is truthy, which is how the front matter reads it.
       expect(available).toStrictEqual(["false-boolean", "open", "user-only"]);
-      expect(manager.listUserAvailableSkills()).toHaveLength(5);
+      expect(manager.listUserAvailableSkills()).toHaveLength(6);
     });
   });
 

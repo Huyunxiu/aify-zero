@@ -1,6 +1,7 @@
 import type { ModelMessage, ToolResultPart } from "ai";
 
 import { attachmentStubText } from "../attachments/text";
+import { isSkillBlock, toolResultText } from "../skill/format";
 import { estimateMessageTokens } from "./estimate";
 
 /** 用来替代超大工具结果中间被删掉的部分。 */
@@ -21,6 +22,7 @@ function capText(text: string, options: PruneOptions): string | undefined {
   if (text.length <= options.thresholdChars) {
     return undefined;
   }
+
   // 幂等：已经带标记的结果保持原样，第二次投影不会继续把它削小。
   if (text.includes(PRUNE_MARKER)) {
     return undefined;
@@ -52,6 +54,13 @@ function pruneOutput(
   output: ToolResultOutput,
   options: PruneOptions
 ): ToolResultOutput | undefined {
+  // The exemption reads the instruction itself, not the envelope around it: a
+  // result reprojected from storage is JSON, and its text is one level down.
+  const instruction = toolResultText({ output });
+  if (instruction !== undefined && isSkillBlock(instruction)) {
+    return undefined;
+  }
+
   switch (output.type) {
     case "text":
     case "error-text": {
