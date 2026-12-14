@@ -35,6 +35,7 @@ const names = [
   "memory-delete",
   "search-transcripts",
   "read-transcript",
+  "present-artifact",
 ] as const satisfies readonly (keyof AgentToolSet)[];
 
 // 集合是双向的：少一个名字，`names` 不满足 `keyof`；多一个名字，`Missing`
@@ -44,7 +45,7 @@ const complete: Missing extends never ? true : false = true;
 
 describe("tool contracts", () => {
   test("covers every tool name exactly once", () => {
-    expect(names).toHaveLength(32);
+    expect(names).toHaveLength(33);
     expect(new Set(names).size).toBe(names.length);
     expect(complete).toBeTruthy();
   });

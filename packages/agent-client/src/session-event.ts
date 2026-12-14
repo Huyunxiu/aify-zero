@@ -23,6 +23,7 @@ import type { ToolSet } from "ai";
 
 import type { AllowRuleScope } from "./allow-rule";
 import type { ApprovalPolicy } from "./approval-policy";
+import type { TurnArtifactSummary } from "./artifact";
 import {
   isAgentExtensionPart,
   isAgentStaticToolPart,
@@ -259,6 +260,7 @@ export type TurnSummary = {
   pendingStepSeqs: number[];
   startedSubagentIds: string[];
   startedJobIds: string[];
+  artifacts?: TurnArtifactSummary[];
 };
 
 const EMPTY_TURN_SUMMARY: TurnSummary = {
@@ -299,6 +301,7 @@ type StepSummaryContribution = {
   hasPending: boolean;
   startedSubagentIds: string[];
   startedJobIds: string[];
+  artifacts: TurnArtifactSummary[];
 };
 
 const FILE_EDITING_TOOL_TYPES = new Set([
@@ -341,6 +344,7 @@ function stepContributionOf(
       hasPending: false,
       startedSubagentIds: [],
       startedJobIds: [],
+      artifacts: [],
     };
   }
 
@@ -353,6 +357,7 @@ function stepContributionOf(
   let hasSubagent = false;
   const startedSubagentIds = new Set<string>();
   const startedJobIds = new Set<string>();
+  const artifacts: TurnArtifactSummary[] = [];
 
   for (const part of step.content as AgentPart<ToolSet>[]) {
     if (step.type === "assistant" && isAgentTextPart(part)) {
@@ -402,11 +407,17 @@ function stepContributionOf(
     }
 
     if (part.state === "output-available") {
-      const metadata = (
-        part.output as
-          | { metadata?: { sessionId?: unknown; jobId?: unknown } }
-          | undefined
-      )?.metadata;
+      const output = part.output as
+        | {
+            code?: unknown;
+            metadata?: {
+              sessionId?: unknown;
+              jobId?: unknown;
+              artifact?: TurnArtifactSummary;
+            };
+          }
+        | undefined;
+      const metadata = output?.metadata;
       if (
         typeof metadata?.sessionId === "string" &&
         metadata.sessionId.length > 0
@@ -418,6 +429,13 @@ function stepContributionOf(
       }
       if (typeof metadata?.jobId === "string" && metadata.jobId.length > 0) {
         startedJobIds.add(metadata.jobId);
+      }
+      if (
+        part.type === "tool-present-artifact" &&
+        output?.code !== "error" &&
+        metadata?.artifact !== undefined
+      ) {
+        artifacts.push(metadata.artifact);
       }
     }
   }
@@ -433,7 +451,26 @@ function stepContributionOf(
     hasPending: awaitingApprovalCount > 0,
     startedSubagentIds: [...startedSubagentIds],
     startedJobIds: [...startedJobIds],
+    artifacts,
   };
+}
+
+function mergeTurnArtifacts(
+  base: readonly TurnArtifactSummary[] | undefined,
+  removals: readonly TurnArtifactSummary[],
+  additions: readonly TurnArtifactSummary[]
+): TurnArtifactSummary[] {
+  const merged = new Map<string, TurnArtifactSummary>();
+  for (const item of base ?? []) {
+    merged.set(`${item.artifactId}:${item.revisionNumber}`, item);
+  }
+  for (const item of removals) {
+    merged.delete(`${item.artifactId}:${item.revisionNumber}`);
+  }
+  for (const item of additions) {
+    merged.set(`${item.artifactId}:${item.revisionNumber}`, item);
+  }
+  return [...merged.values()];
 }
 
 function mergeStrings(
@@ -516,6 +553,12 @@ export function applyStepSummaryDelta(
       ? Math.max(base.answerStepSeq ?? -1, stepSeq)
       : base.answerStepSeq;
 
+  const artifacts = mergeTurnArtifacts(
+    base.artifacts,
+    prev.artifacts,
+    next.artifacts
+  );
+
   return {
     stepCount,
     hasChain,
@@ -537,6 +580,7 @@ export function applyStepSummaryDelta(
       next.startedSubagentIds
     ),
     startedJobIds: mergeStrings(base.startedJobIds, next.startedJobIds),
+    ...(artifacts.length > 0 ? { artifacts } : {}),
   };
 }
 

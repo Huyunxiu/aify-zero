@@ -1,5 +1,6 @@
 export * from "./allow-rule";
 export * from "./approval-policy";
+export * from "./artifact";
 export * from "./asset";
 export * from "./attachment";
 export * from "./automation";
