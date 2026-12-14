@@ -90,9 +90,18 @@ Then, in the session:
 2. Send `load the skill tdd`. Right: the step chain holds a `load-skill` step whose result is the
    whole body, with a `Skill directory:` line and no `<skill_resources>` block — this skill is one file.
 3. Pick `/compact` from the `/` command menu in the composer — the command is a menu item, not
-   text to type. Right: a compaction step appears, and the answer that follows is the summary. If
-   the answer is still `NOTHING_TO_COMPACT`, the history is shorter than the Bot's
-   `keepRecentTokens` (20,000 by default): lower it in the Bot's compaction settings and try again.
+   text to type.
+
+   A manual compaction needs a reason to exist, and a short session has none: with no configured
+   context window the threshold is undefined, and with a tail shorter than `keepRecentTokens`
+   (20,000) there is no span to replace. The API then answers `NOTHING_TO_COMPACT`. Give the model
+   a context window before the pass: Settings → Providers → the fake provider → `fake-fast` →
+   **context window** `20000`. A window at or below the 16,384-token reserve leaves no room and
+   disables compaction, so pick one above it and keep the session longer than the remaining
+   threshold (about 3,600 tokens): two long messages are enough.
+
+   Right: a compaction step appears, and the answer that follows is the summary.
+
 4. Send `load the skill tdd again`.
 
 Right: the second `load-skill` result is one line,

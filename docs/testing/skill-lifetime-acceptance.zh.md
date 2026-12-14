@@ -84,9 +84,16 @@ mkdir -p "$DATA/bots/default/skills/tdd"
    切点前面没有东西，API 就会回 `NOTHING_TO_COMPACT`。
 2. 发 `load the skill tdd`。对：步骤链里出现 `load-skill` 步骤，结果是整段正文，带
    `Skill directory:` 行，没有 `<skill_resources>` 块 —— 这个技能只有一个文件。
-3. 在输入框的 `/` 命令菜单里选 `/compact` —— 它是菜单项，不是打出来的文本。对：出现压缩步骤，
-   随后那条回答是摘要。如果仍然回 `NOTHING_TO_COMPACT`，说明历史比 Bot 的 `keepRecentTokens`
-   （默认 20,000）短：在 Bot 的压缩设置里调小它再试。
+3. 在输入框的 `/` 命令菜单里选 `/compact` —— 它是菜单项，不是打出来的文本。
+
+   手工压缩得先有"值得压缩的东西"，短会话没有：模型没配上下文窗口时阈值是 undefined，而尾部又短于
+   `keepRecentTokens`（20,000）时没有可替换的区间。这时 API 回 `NOTHING_TO_COMPACT`。所以跑之前先
+   给模型一个上下文窗口：设置 → 供应商 → 那个假供应商 → `fake-fast` → **context window** 填 `20000`。
+   窗口小于等于 16,384 的 reserve 就一点空间都不剩、自动压缩直接禁用，所以要选比它大的，并让会话比
+   剩下的阈值长（约 3,600 tokens）：两条长消息就够。
+
+   对：出现压缩步骤，随后那条回答是摘要。
+
 4. 发 `load the skill tdd again`。
 
 对：第二次 `load-skill` 的结果只有一行 ——
