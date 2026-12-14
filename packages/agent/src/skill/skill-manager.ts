@@ -327,9 +327,12 @@ export class SkillManager {
         }
 
         for (const location of matches) {
+          // glob reports the real path, and the root above may be a link, so
+          // the depth is measured from the root it actually read.
+          const inside = path.relative(scanRoot, location);
           if (
-            path.relative(root, location).split(path.sep).length >
-            MAX_SKILL_DEPTH
+            inside.startsWith("..") ||
+            inside.split(path.sep).length > MAX_SKILL_DEPTH
           ) {
             continue;
           }

@@ -135,6 +135,48 @@ describe(compactHistory, () => {
     );
   });
 
+  test("compacts a history whose skills outweigh it", async () => {
+    const heavy = Array.from({ length: 4 }, (_, index) => ({
+      role: "tool" as const,
+      content: [
+        {
+          type: "tool-result" as const,
+          toolCallId: `heavy-${index}`,
+          toolName: "load-skill",
+          output: {
+            type: "text" as const,
+            value: `<skill_content name="h${index}">\n${"step ".repeat(3000)}\n</skill_content>`,
+          },
+        },
+      ],
+    }));
+    const heavyHistory: ProjectedHistory = {
+      messages: [{ role: "user", content: "work" }, ...heavy],
+      turnAnchors: [],
+      stepAnchors: [],
+    };
+
+    const result = await compactHistory({
+      projected: heavyHistory,
+      policy,
+      trigger: "manual",
+      modelId: "test-model",
+      summarize: summarize("A short summary."),
+      region: { start: 0, end: heavyHistory.messages.length },
+    });
+
+    if (!result) {
+      throw new Error("expected a compaction result");
+    }
+    // The skills are named as left out, not silently dropped.
+    expect(result.checkpoint.content).toContain(
+      "4 more skills were loaded earlier"
+    );
+    expect(result.checkpoint.content).not.toContain(
+      '<skill_content name="h0">'
+    );
+  });
+
   test("rejects an empty summary", async () => {
     await expect(
       compactHistory({

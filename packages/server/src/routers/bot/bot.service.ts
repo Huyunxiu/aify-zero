@@ -103,10 +103,23 @@ function normalizeToolGroups(
  * One loader answers both the settings screen and the Bot management tools, so
  * a name the model sets is a name the screen shows.
  */
-async function listGlobalSkills(): Promise<SkillInfo[]> {
+async function scanGlobalSkills(): Promise<{
+  skills: SkillInfo[];
+  diagnostics: SkillDiagnostic[];
+}> {
   const manager = new SkillManager({ dirs: SKILL_DIRS });
   await manager.loadSkills({ scanProject: false, globalMode: "all" });
-  return manager.listUserAvailableSkills();
+
+  return {
+    skills: manager.listUserAvailableSkills(),
+    diagnostics: manager.scanDiagnostics,
+  };
+}
+
+async function listGlobalSkills(): Promise<SkillInfo[]> {
+  const global = await scanGlobalSkills();
+
+  return global.skills;
 }
 
 /** Normalize a stored Bot row into a strictly typed domain object. */
@@ -642,7 +655,7 @@ export function createBotService(deps: BotServiceDeps) {
 
     const botManager = new SkillManager({ dirs: SKILL_DIRS });
 
-    const [botSkills, globalSkills] = await Promise.all([
+    const [botSkills, global] = await Promise.all([
       botManager
         .loadSkills({
           projectDir: dirs.workspaceDir,
@@ -651,13 +664,13 @@ export function createBotService(deps: BotServiceDeps) {
           globalMode: "none",
         })
         .then(() => botManager.listUserAvailableSkills()),
-      listGlobalSkills(),
+      scanGlobalSkills(),
     ]);
 
     return {
       botSkills,
-      globalSkills,
-      diagnostics: botManager.scanDiagnostics,
+      globalSkills: global.skills,
+      diagnostics: [...botManager.scanDiagnostics, ...global.diagnostics],
       skillsDir: dirs.skillsDir,
       homeDir: dirs.homeDir,
     };

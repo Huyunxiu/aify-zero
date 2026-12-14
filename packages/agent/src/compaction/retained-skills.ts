@@ -1,6 +1,6 @@
 import type { ModelMessage } from "ai";
 
-import { skillBlockName, toolResultText } from "../skill/format";
+import { messageTexts, skillBlockName } from "../skill/format";
 import { PRUNE_MARKER } from "./prune";
 
 /**
@@ -12,6 +12,9 @@ import { PRUNE_MARKER } from "./prune";
  */
 const MAX_RETAINED_SKILLS = 4;
 
+/** One whole rendered skill block, wherever it sits in a message. */
+const SKILL_BLOCK = /<skill_content name="[^"]+">[\s\S]*?<\/skill_content>/gu;
+
 /**
  * The skill bodies a compaction is about to fold into a summary.
  *
@@ -19,6 +22,10 @@ const MAX_RETAINED_SKILLS = 4;
  * summary would keep the steps and drop the rules. The blocks come back whole
  * and deduplicated by name. A block the pruner already cut is left out: it can
  * no longer say what the skill asked for, and half a body reads as a whole one.
+ *
+ * A block can sit in a tool result or in the checkpoint of an earlier
+ * compaction, so every message is read and every block is taken wherever it
+ * starts.
  */
 export function retainedSkillBlocks(messages: readonly ModelMessage[]): {
   blocks: string[];
@@ -27,22 +34,14 @@ export function retainedSkillBlocks(messages: readonly ModelMessage[]): {
   const kept = new Map<string, string>();
 
   for (const message of messages) {
-    if (message.role !== "tool") {
-      continue;
-    }
-    for (const part of message.content) {
-      if (part.type !== "tool-result") {
-        continue;
+    for (const text of messageTexts(message)) {
+      for (const [block] of text.matchAll(SKILL_BLOCK)) {
+        const name = skillBlockName(block);
+        if (name === undefined || block.includes(PRUNE_MARKER)) {
+          continue;
+        }
+        kept.set(name, block);
       }
-      const text = toolResultText(part)?.trim();
-      if (text === undefined) {
-        continue;
-      }
-      const name = skillBlockName(text);
-      if (name === undefined || text.includes(PRUNE_MARKER)) {
-        continue;
-      }
-      kept.set(name, text);
     }
   }
 

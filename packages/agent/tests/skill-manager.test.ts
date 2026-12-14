@@ -116,6 +116,59 @@ describe(SkillManager, () => {
       expect(skills[0]?.dir).toBe(".agents");
     });
 
+    test("should read a skill whose resource root is a link", async () => {
+      // ~/.agents may point at a dotfiles checkout. glob reports the real
+      // path, so a depth measured from the link itself drops every skill.
+      const elsewhere = path.join(projectDir, "dotfiles", "agents");
+      const location = path.join(elsewhere, "skills", "linked", "SKILL.md");
+      await mkdir(path.dirname(location), { recursive: true });
+      await writeFile(location, "---\nname: linked\n---\nBody\n");
+      await symlink(elsewhere, path.join(projectDir, ".agents"));
+
+      const manager = new SkillManager({ dirs: DIRS });
+      const skills = await manager.scan({ projectDir, globalMode: "none" });
+
+      expect(skills.map((skill) => skill.name)).toStrictEqual(["linked"]);
+    });
+
+    test("should read a skill that only .claude holds", async () => {
+      const location = path.join(
+        projectDir,
+        ".claude",
+        "skills",
+        "claude-only",
+        "SKILL.md"
+      );
+      await mkdir(path.dirname(location), { recursive: true });
+      await writeFile(location, "---\nname: claude-only\n---\nBody\n");
+
+      const manager = new SkillManager({ dirs: [".agents", ".claude"] });
+      const skills = await manager.scan({ projectDir, globalMode: "none" });
+
+      expect(skills.map((skill) => skill.name)).toStrictEqual(["claude-only"]);
+      expect(skills[0]?.dir).toBe(".claude");
+    });
+
+    test("should ignore a skill deeper than the scan bound", async () => {
+      const deep = path.join(
+        projectDir,
+        ".agents",
+        "skills",
+        "one",
+        "two",
+        "three",
+        "four",
+        "SKILL.md"
+      );
+      await mkdir(path.dirname(deep), { recursive: true });
+      await writeFile(deep, "---\nname: deep\n---\nBody\n");
+
+      const manager = new SkillManager({ dirs: DIRS });
+      const skills = await manager.scan({ projectDir, globalMode: "none" });
+
+      expect(skills).toStrictEqual([]);
+    });
+
     test("should record a name that two skills share", async () => {
       await writeSkill(projectDir, "one", "---\nname: dup\n---\nBody\n");
       await writeSkill(projectDir, "two", "---\nname: dup\n---\nBody\n");
@@ -142,6 +195,7 @@ describe(SkillManager, () => {
         maxSkillFiles: 2,
       });
 
+      expect(manager.skills).toHaveLength(2);
       expect(manager.scanDiagnostics).toContainEqual(
         expect.objectContaining({ code: "scan-truncated" })
       );

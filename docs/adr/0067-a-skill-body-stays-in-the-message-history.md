@@ -35,8 +35,10 @@ a body that arrived through `read-file` counts as a file read.
 
 - A checkpoint can be larger than the summary alone, by the size of the skills it carries. The cap is
   four skills, which is more than a session normally loads.
-- A checkpoint that carries skills is larger, so a small region can fail the shrink check and stay
-  uncompacted. That is the right answer: a compaction that keeps the same volume saves nothing.
+- A checkpoint that carries skills is larger than the summary alone. When that payload is what stops the
+  summary from being materially smaller, the checkpoint drops to the summary and names the skills it left
+  out. Compaction must still make progress: a lost body costs one reload, a session that never compacts
+  costs the session.
 - A pruned body is not retained and not deduplicated: it no longer says what the skill asked for, so the
   next load returns it whole again.
 - A whole-file read of a `SKILL.md` returns the body and not the front matter, so a caller that wants to

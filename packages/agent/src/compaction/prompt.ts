@@ -22,9 +22,9 @@ export function frameCheckpoint(
     `${CHECKPOINT_PREAMBLE}\n\n<compacted-summary>\n${summary.trim()}\n</compacted-summary>`,
   ];
   const skills = retained?.blocks ?? [];
+  const omitted = retained?.omitted ?? 0;
 
-  if (skills.length > 0) {
-    const omitted = retained?.omitted ?? 0;
+  if (skills.length > 0 || omitted > 0) {
     sections.push(
       [
         "<retained-skills>",

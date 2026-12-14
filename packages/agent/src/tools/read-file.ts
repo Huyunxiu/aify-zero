@@ -513,6 +513,13 @@ async function readSkillFile(
     return undefined;
   }
 
+  // The rendered form has no paging, so a file the plain read would cap falls
+  // back to it. The tool description promises a 50 KB ceiling; this path keeps
+  // that promise.
+  if (Buffer.byteLength(source, "utf-8") > MAX_BYTES) {
+    return undefined;
+  }
+
   const skill = skillFileFrom(source, filepath);
   if (!skill) {
     return undefined;

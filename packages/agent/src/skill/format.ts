@@ -1,6 +1,8 @@
 import { readdir } from "node:fs/promises";
 import path from "node:path";
 
+import type { ModelMessage } from "ai";
+
 import { getStringField, parseSkillSource } from "./front-matter";
 
 /**
@@ -32,6 +34,30 @@ export function skillBlockName(text: string): string | undefined {
 /** Whether this text is a rendered skill block. */
 export function isSkillBlock(text: string): boolean {
   return skillBlockName(text.trimStart()) !== undefined;
+}
+
+/**
+ * Every text a message carries, whichever role wrote it.
+ *
+ * A skill block can arrive in a tool result, in a compaction checkpoint, or in
+ * a person's message, and every reader here needs to look in all three.
+ */
+export function messageTexts(message: ModelMessage): string[] {
+  const { content } = message;
+  if (typeof content === "string") {
+    return [content];
+  }
+
+  return content.flatMap((part) => {
+    if (part.type === "text") {
+      return [part.text];
+    }
+    if (part.type !== "tool-result") {
+      return [];
+    }
+    const text = toolResultText(part);
+    return text === undefined ? [] : [text];
+  });
 }
 
 /** The text of one tool result, whatever shape its output took. */
@@ -130,7 +156,7 @@ export function renderSkillContent(
 ): string {
   const lines = [
     skillBlockOpener(skill.name),
-    skill.body,
+    skill.body.trim(),
     `Skill directory: ${skillDirectory(skill.location)}`,
     "Relative paths in this skill resolve against that directory.",
   ];
