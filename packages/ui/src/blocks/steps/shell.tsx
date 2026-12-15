@@ -69,7 +69,8 @@ export const StepShell = ({
       <AgentStepContent>{body}</AgentStepContent>
     </AgentStep>
     {/* A record nobody can answer draws no buttons. The step's own row still
-        says it is held, and its input sits below the row. */}
+        says it is held, and its input sits below the row. The dialog is for
+        reading the call: a person closes it to answer. */}
     {approvalPart === undefined || onRespond === undefined ? null : (
       <AgentActivityApproval
         part={approvalPart}

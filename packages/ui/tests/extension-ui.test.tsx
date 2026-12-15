@@ -7,7 +7,7 @@ import { unrecordedRequestOf } from "@workspace/agent-client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { ApprovalActions } from "../src/blocks/approval-actions";
+import { ApprovalCard } from "../src/blocks/approval-card";
 import { AssistantMessage } from "../src/blocks/assistant-message";
 import { registerExtensionPartView } from "../src/blocks/steps/extension";
 import { StepView } from "../src/blocks/steps/registry";
@@ -303,10 +303,11 @@ describe("extension UI registry, fallback, StepSource, signals, and approval out
 
   test("displays the granted allowRuleScope beside Approved when outcome is present", async () => {
     const html = renderToStaticMarkup(
-      <ApprovalActions
+      <ApprovalCard
         approved
         onRespond={vi.fn<() => void>()}
         outcome={{ allowRuleScope: "session" }}
+        toolName="bash"
       />
     );
     expect(html).toContain("Approved");
@@ -314,10 +315,11 @@ describe("extension UI registry, fallback, StepSource, signals, and approval out
 
     await i18n.changeLanguage("zh-CN");
     const zhHtml = renderToStaticMarkup(
-      <ApprovalActions
+      <ApprovalCard
         approved
         onRespond={vi.fn<() => void>()}
         outcome={{ allowRuleScope: "project" }}
+        toolName="bash"
       />
     );
     expect(zhHtml).toContain("已批准");

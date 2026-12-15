@@ -199,11 +199,7 @@ export const ReadFileStep = ({
         title="Read"
       >
         <ReadAttachment part={part} />
-        <ToolPanels
-          onRespond={onRespond}
-          outputLanguage={outputLanguageOf(part)}
-          part={part}
-        />
+        <ToolPanels outputLanguage={outputLanguageOf(part)} part={part} />
       </StepFrame>
     }
     duration={duration}

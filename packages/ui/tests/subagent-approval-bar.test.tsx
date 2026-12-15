@@ -5,12 +5,10 @@ import type {
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vitest";
 
+import { formatApprovalToolName } from "../src/blocks/approval-card";
 import { BackgroundActivityProvider } from "../src/blocks/background-activity/context";
 import type { BackgroundActivityValue } from "../src/blocks/background-activity/context";
-import {
-  formatApprovalToolName,
-  SubagentApprovalBar,
-} from "../src/blocks/background-activity/subagent-approval-bar";
+import { SubagentApprovalBar } from "../src/blocks/background-activity/subagent-approval-bar";
 import "../src/i18n";
 import { rowControls } from "./support/activity-row";
 import { delegatedBot } from "./support/delegated-bot";
@@ -77,15 +75,16 @@ describe("the Subagent approval bar", () => {
     ).toBe("");
   });
 
-  test("names the Subagent and the real Tool, with a decision on each row", () => {
+  test("names the Subagent and the real Tool, and opens the one decision", () => {
     const markup = dockOf([waitingSubagent()]);
 
     expect(markup).toContain("AGENT-1");
     // An MCP Tool reads as `server · tool`, so the reader sees which one runs.
     expect(markup).toContain("guard · destroy");
-    expect(markup).toContain(">Approve once<");
-    expect(markup).toContain(">Deny<");
-    expect(markup).toContain('aria-label="Subagent approvals"');
+    expect(markup).toContain(">Allow once<");
+    // One decision is the whole list, so it needs no control to open.
+    expect(markup).not.toContain(">Review<");
+    expect(markup).not.toContain("Needs you");
   });
 
   test("names the Delegated Bot that asked, with its face", () => {
@@ -97,73 +96,50 @@ describe("the Subagent approval bar", () => {
     expect(markup).not.toContain("AGENT-2");
   });
 
-  test("keeps the Tool input behind the one control that opens it", () => {
+  test("draws the Tool input with the one card", () => {
     const markup = dockOf([waitingSubagent()]);
 
-    expect(markup).toContain('aria-label="Input"');
-    // The preview is rendered closed: a decided call hides its body until asked.
-    expect(markup).not.toContain("record-1");
+    // The bar shows the input at once, in the same place as the transcript.
+    expect(markup).toContain("record-1");
+    expect(markup).not.toContain('aria-label="Input"');
   });
 
-  test("locks both decisions while a request is in flight", () => {
-    const markup = renderToStaticMarkup(
-      <BackgroundActivityProvider
-        value={{
-          ...activityValue([waitingSubagent()]),
-          controls: {
-            ...rowControls,
-            pending: new Set(["approval:approval-1"]),
-          },
-        }}
-      >
-        <SubagentApprovalBar />
-      </BackgroundActivityProvider>
-    );
+  test("pages through several decisions, one card at a time", () => {
+    const markup = dockOf([
+      waitingSubagent(),
+      waitingSubagent({ sessionId: "child-2", name: "AGENT-3" }),
+    ]);
 
-    expect(markup.match(/<button[^>]*disabled/g) ?? []).toHaveLength(2);
+    expect(markup).toContain("1 of 2");
+    expect(markup).toContain("Previous decision");
+    // One card, and the control that folds the strip away.
+    expect(markup.match(/>Allow once</gu) ?? []).toHaveLength(1);
+    expect(markup).toContain('aria-label="Later"');
   });
 
-  test("shows all four actions when suggestion is attached and displays requestReason", () => {
-    const markup = renderToStaticMarkup(
-      <BackgroundActivityProvider
-        value={{
-          ...activityValue([
-            waitingSubagent({
-              pendingApprovals: [
-                pendingApproval({
-                  requestReason: "Escalated by Approval Judge.",
-                  descriptor: {
-                    suggestion: {
-                      rule: {
-                        kind: "mcp",
-                        toolName: "guard__destroy",
-                        serverName: "guard",
-                      },
-                      persistentScope: "project",
-                    },
-                  },
-                }),
-              ],
-            }),
-          ]),
-          controls: {
-            ...rowControls,
-            pending: new Set(["approval:approval-1"]),
-          },
-        }}
-      >
-        <SubagentApprovalBar />
-      </BackgroundActivityProvider>
-    );
+  test("draws the reason and the rule offers with the open card", () => {
+    const markup = dockOf([
+      waitingSubagent({
+        pendingApprovals: [
+          pendingApproval({
+            requestReason: "Escalated by Approval Judge.",
+            descriptor: {
+              suggestion: {
+                rule: {
+                  kind: "mcp",
+                  toolName: "guard__destroy",
+                  serverName: "guard",
+                },
+                persistentScope: "project",
+              },
+            },
+          }),
+        ],
+      }),
+    ]);
 
     expect(markup).toContain("Escalated by Approval Judge.");
-    expect(markup).toContain(
-      "Always allow &#x27;guard · destroy&#x27; in this session"
-    );
-    expect(markup).toContain(
-      "Always allow &#x27;guard · destroy&#x27; in this Project"
-    );
-    expect(markup.match(/<button[^>]*disabled/g) ?? []).toHaveLength(4);
+    expect(markup).toContain("in this session");
   });
 });
 

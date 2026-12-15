@@ -55,7 +55,7 @@ export const FallbackToolStep = ({
           summary={pendingSummary(part)}
           title={serverName ? `${serverName} · ${shortName}` : shortName}
         >
-          <ToolPanels onRespond={onRespond} part={part} />
+          <ToolPanels part={part} />
         </StepFrame>
       }
       duration={duration}

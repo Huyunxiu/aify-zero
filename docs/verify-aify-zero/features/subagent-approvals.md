@@ -6,19 +6,20 @@ lets the child run continue.
 
 ## Sub-features
 
-- The `Subagent Approval Bar` sits above the `Background Dock` while a decision is open. A row
-  names the `Subagent` (or its delegate Bot) and the real `Tool` as `server · tool`, and draws
-  `Approve once`, up to two `Always allow …` actions, and `Deny`. The scene's decision carries a
-  rule suggestion, so both `Always allow` actions appear.
+- The `Subagent Approval Bar` sits above the `Background Dock` while a decision is open. Its
+  head names the `Subagent` (or its delegate Bot), and the card title names the real `Tool` as
+  `server · tool`. The one `ApprovalCard` for that decision is open in the strip: four numbered
+  rows, or two when the decision carries no rule suggestion. The scene's decision carries a
+  suggestion, so both `Always allow` rows appear. One card shows at a time, and a pager names
+  the others; `Later` folds the strip to one line.
 - An `Always allow` answer writes an Allow Rule on the parent (This session, or This Project /
   This Bot) and the answered child part then reads `Approved · This session` (or
   `This Project` / `This Bot`). The label comes from `part.approval.outcome.allowRuleScope`, so
   it also reads back after a reload.
-- The `Tool` input stays behind the `Input` control. A closed control draws no payload; an open
-  one draws the arguments that the `Tool` will receive. An input longer than 2,000 characters
-  arrives cut, with a line that says so: one large argument must not travel whole in every
-  activity event.
-- The strip scrolls once a few calls are open at the same time. A Step can hold many of them,
+- The `Tool` input shows with the card, in the same place as the transcript card: the arguments
+  that the `Tool` will receive. An input longer than 2,000 characters arrives cut, with a line
+  that says so: one large argument must not travel whole in every activity event.
+- The bar shows one decision at a time and pages through the rest. A Step can hold many calls,
   and the Composer must stay on the page.
 - One answer clears both surfaces: the bar and the `Subagent View` read the same decision, and
   neither needs a reload.
@@ -41,19 +42,19 @@ Create the project that points at the `projectDir` of `.e2e/verify/current.json`
 session in it, then send `Delegate a guarded task`.
 
 Right: the parent answers `Started AGENT-1. It will ask before it acts.`, and the bar appears
-above the dock with `AGENT-1`, `guard · destroy`, `Approve once`, `Always allow
-'guard · destroy' in this session`, `Always allow 'guard · destroy' in this Bot`, and `Deny`.
-`Input` is closed, so the page holds no `record-1`. Press it, and the payload
-`{ "id": "record-1" }` appears. No `Subagent finished` note exists yet: the child waits, it
-does not report.
+above the dock with `AGENT-1` and `guard · destroy`. The card is open, with `Allow once`,
+`Always allow 'guard · destroy' in this session`, `Always allow 'guard · destroy' in this Bot`,
+the deny field, and the payload `{ "id": "record-1" }`. No `Subagent finished` note exists yet:
+the child waits, it does not report.
 
-Press `Approve once`. The child runs the `Tool`, a `Subagent finished` note arrives with
+Press `Allow once`. The child runs the `Tool`, a `Subagent finished` note arrives with
 `The record is destroyed.`, the bar leaves, and the parent answers
 `AGENT-1 says the record is destroyed.` A reload keeps all three: the bar stays away, the dock
 chip stops marking a wait, and the note stays.
 
-Press `Deny` instead, in a new scene. The bar leaves, the notice still arrives, and the child
-transcript holds an answered part with no result.
+Deny instead, in a new scene: type in the last row, and press Enter. The bar
+leaves, the notice still arrives, and the child transcript holds an answered part with no
+result. Enter on the empty row denies without guidance.
 
 ## Driving it with the scene
 
@@ -76,20 +77,19 @@ curl -sS "$API/api/rpc/bot/update" -H "authorization: Bearer $TOKEN" \
 
 Selectors:
 
-- The bar: `getByRole("list", { name: "Subagent approvals" })`. Its text holds the delegate and
+- The bar: `getByRole("region", { name: "Subagent approvals" })`. Its text holds the delegate and
   the `Tool` (`guard · destroy`).
-- The input: `getByRole("button", { name: "Input" })` inside the bar. The payload is not in the
-  bar until the control opens.
-- The actions: `getByRole("button", { name: "Approve once" })`, a name-aware
-  `Always allow … in this session` action, and `{ name: "Deny" }` inside the bar. A loose
-  `{ name: "Approve" }` still matches by substring, and that is why it is not used here.
+- The card: the rows sit in the bar at once: `getByRole("button", { name: "Allow once" })` and a
+  name-aware `Always allow … in this session` row. The deny answer is the textbox named
+  `No, tell the agent what to do`; Enter in it sends the denial. The payload shows with the
+  card.
 - The wait chip: `getByRole("button", { name: /waiting for approval/u })`.
 - The notice: `getByRole("note", { name: "Subagent finished" })`.
 - The second surface: the dock row opens the `Subagent View`, or `?subagent=<child id>` on the
   session. Its decision card draws the same `Tool` and actions.
 
-Right for a full pass: the bar before the answer, the payload only after `Input`, no note while
-the child waits, the note and the parent answer after the answer, and a reload that keeps both.
+Right for a full pass: the bar and the payload before the answer, no note while the child waits,
+the note and the parent answer after the answer, and a reload that keeps both.
 Then read the child transcript through `session/listSessionTurns`: the part is `dynamic-tool`
 with `toolName: "guard__destroy"` and `pluginId: "mcp:guard"`; `"state":"output-available"`
 with `"output":"destroyed record-1"` proves that the `Tool` ran.

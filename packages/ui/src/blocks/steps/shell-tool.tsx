@@ -82,7 +82,7 @@ export const ShellToolStep = ({
           summary={shellSummary(part)}
           title={action}
         >
-          <ToolPanels onRespond={onRespond} part={part} />
+          <ToolPanels part={part} />
         </StepFrame>
       }
       duration={duration}

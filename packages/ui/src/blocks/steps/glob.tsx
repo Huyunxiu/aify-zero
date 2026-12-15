@@ -39,7 +39,7 @@ export const GlobStep = ({
         summary={globSummary(part)}
         title="Glob"
       >
-        <ToolPanels onRespond={onRespond} part={part} />
+        <ToolPanels part={part} />
       </StepFrame>
     }
     duration={duration}

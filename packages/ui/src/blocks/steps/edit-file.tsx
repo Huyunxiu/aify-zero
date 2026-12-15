@@ -95,7 +95,7 @@ export const EditFileStep = ({
         summary={editFileSummary(part)}
         title="Edit"
       >
-        <ToolPanels onRespond={onRespond} part={part}>
+        <ToolPanels part={part}>
           <RenderedSection copyValue={editDiffText(part)} label="Diff">
             <div className="wrap-break-word font-mono text-xs whitespace-pre-wrap">
               {editDiffRows(part).map((row, index) => (

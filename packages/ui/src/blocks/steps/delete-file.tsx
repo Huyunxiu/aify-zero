@@ -34,7 +34,7 @@ export const DeleteFileStep = ({
         summary={deleteFileSummary(part)}
         title="Delete"
       >
-        <ToolPanels onRespond={onRespond} part={part} />
+        <ToolPanels part={part} />
       </StepFrame>
     }
     duration={duration}
