@@ -39,7 +39,6 @@ export const LoadSkillStep = ({
         title="Load skill"
       >
         <ToolPanels
-          onRespond={onRespond}
           part={part}
           renderOutput={(text) => <MarkdownBody text={text} />}
         />

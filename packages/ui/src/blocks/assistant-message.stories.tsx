@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { ReactNode } from "react";
-import { fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, within } from "storybook/test";
 
 import type { TurnSelections } from "../../.storybook/fixtures/turn";
 import {
@@ -220,21 +220,88 @@ export const AbortedNoAnswer: Story = {
 export const PendingApproval: Story = { args: HELD_ARGS };
 
 /**
- * The same card with its deny form open.
+ * The same card with a denial typed into its last row.
  *
- * Deny asks for optional guidance, and that form exists only after the click,
- * so the story clicks it.
+ * The last row is the deny answer, so the story types where a person types.
  */
 export const PendingApprovalDeny: Story = {
   args: HELD_ARGS,
   play: async ({ canvasElement }) => {
     // The label follows the toolbar language, so the play reads the same copy
     // the card does.
+    await userEvent.type(
+      within(canvasElement).getByRole("textbox", {
+        name: i18n.t("approvalCard.denyPlaceholder"),
+      }),
+      "Use the staging branch"
+    );
+  },
+};
+
+/**
+ * Enter in the last row sends the denial with the words it holds.
+ *
+ * The row is the deny answer itself, so no second step exists between the
+ * words and the decision.
+ */
+export const PendingApprovalDenySent: Story = {
+  args: HELD_ARGS,
+  play: async ({ args, canvasElement }) => {
+    await userEvent.type(
+      within(canvasElement).getByRole("textbox", {
+        name: i18n.t("approvalCard.denyPlaceholder"),
+      }),
+      "Use the staging branch{Enter}"
+    );
+    await expect(args.onRespondToolApproval).toHaveBeenCalledWith(
+      "approval-call-bash-held",
+      false,
+      { reason: "Use the staging branch" }
+    );
+  },
+};
+
+/** A click on the first row answers the call once. */
+export const PendingApprovalApprove: Story = {
+  args: HELD_ARGS,
+  play: async ({ args, canvasElement }) => {
     await userEvent.click(
       within(canvasElement).getByRole("button", {
-        name: i18n.t("approvalActions.deny"),
+        name: i18n.t("approvalCard.allowOnce"),
       })
     );
+    await expect(args.onRespondToolApproval).toHaveBeenCalledWith(
+      "approval-call-bash-held",
+      true,
+      undefined
+    );
+  },
+};
+
+/**
+ * A digit moves the answer under the keyboard, and Enter sends it.
+ *
+ * The digits stay inside the card: the play focuses the first row, presses 3,
+ * and proves the third row took the focus.
+ */
+export const PendingApprovalKeys: Story = {
+  args: HELD_ARGS,
+  play: async ({ canvasElement }) => {
+    const first = within(canvasElement).getByRole("button", {
+      name: i18n.t("approvalCard.allowOnce"),
+    });
+    first.focus();
+    await userEvent.keyboard("3");
+    await expect(document.activeElement?.textContent).toContain(
+      i18n.t("approvalCard.allowProject", { subject: "this command" })
+    );
+
+    const field = within(canvasElement).getByRole("textbox", {
+      name: i18n.t("approvalCard.denyPlaceholder"),
+    });
+    field.focus();
+    await userEvent.keyboard("3");
+    await expect(field).toHaveValue("3");
   },
 };
 

@@ -173,7 +173,6 @@ export const CreateSubagentStep = ({
         >
           <ToolPanels
             hideOutput={!showResult}
-            onRespond={onRespond}
             part={part}
             renderOutput={(text) => <MarkdownBody text={text} />}
           />

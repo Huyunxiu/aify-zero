@@ -101,8 +101,8 @@ This pass needs an MCP server. Add one whose Tools carry no annotation and whose
 `autoApprove` is off: the host asks before it runs one of them. Point the fake provider's
 child rule at one of those Tools by name, for example `toolCall: { "name": "svc__remove" }`.
 
-Do the whole pass twice: once in light mode and once in dark mode. The bar, its warning
-mark, and its buttons must read in each.
+Do the whole pass twice: once in light mode and once in dark mode. The bar, its card, and its
+controls must read in each.
 
 `subagent-approval.e2e.ts` covers this flow with the fixture server. Run this pass anyway
 when the change touches the bar or the Subagent View: the case proves the flow, and a
@@ -114,31 +114,36 @@ Send a message that delegates that call.
 
 Right, in this order:
 
-- The parent's turn ends. A card appears above the `Background Dock` with the child's
-  name, the Tool as `server · tool`, and `Approve` and `Deny`.
-- The Subagent chip in the row carries a warning mark and, for a reader who cannot see it,
+- The parent's turn ends. The bar appears above the `Background Dock`. Its head names the
+  child, and the card title asks about the Tool as `server · tool` (for example, "Allow this
+  guard · destroy call?").
+- The card is open. It shows `Allow once`, the `Always allow` rows, the deny field, and the
+  Tool input as formatted JSON. No `Subagent finished` block appears yet: the child waits.
+- The Subagent chip in the Dock carries a warning mark and, for a reader who cannot see it,
   the words "waiting for approval".
-- The child's row says `Awaiting review`. No `Subagent finished` block appears.
-- The card's `Input` control opens the Tool input as formatted JSON. The body is closed
-  before you click it.
+- The child's row says `Awaiting review`.
 - An input that holds more than the limit arrives cut: the card shows the front of it, a
   sentence says that it was cut, and the rest never appears. A Tool whose argument carries a
   large body is the one to try.
-- Open a child that waits on several calls at once: the card scrolls, and the Composer stays
-  on the page. `subagent-approval.e2e.ts` proves the cut; the scroll is a manual check,
-  because a layout that overflows says nothing in a headless case.
+- Open a child that waits on several calls at once: the bar shows one card and a pager
+  ("1 of 2"). The Composer stays on the page. Press the pager arrows to move between calls.
+  Press the up-arrow control (`Later`) to fold the bar to one line; the folded line shows the
+  count and the down-arrow control (`Show`), which opens it again.
+  `subagent-approval.e2e.ts` proves the cut; the pager and the fold are manual checks.
 
-### 6. The panel and the conversation agree
+### 6. The bar and the Subagent View agree
 
-Click the child's name in the card. Right: the panel opens on the child's record, the held
-step shows the same decision, and the record has no Composer and no fork action.
+Click the child's name in the bar's head. Right: the panel opens on the child's record, the
+held step shows the same decision, and the record has no Composer and no fork action.
 
-Press `Approve` in the panel. Right: both surfaces lose that decision at once; the child
-runs the Tool, reports, and the `Subagent finished` block appears in the conversation.
-Press `Deny` in the card on a fresh scene instead. Right: the child reports the refusal.
+Press `Allow once` in the panel. Right: both surfaces lose that decision at once; the child
+runs the Tool, reports, and the `Subagent finished` block appears in the conversation. In a
+fresh scene, type in the deny field of the card in the bar and press Enter instead. Right: the
+child reports the refusal.
 
-A step that holds two calls shows one card row for each. Answer one there: the row leaves
-the card, the other stays, and the child runs only after the second answer.
+A step that holds two calls shows two cards in the Subagent View. Answer one there: the other
+card stays, and the child runs only after the second answer. In the bar, the same two calls
+are one card at a time, with the pager.
 
 ## What each pass proves
 

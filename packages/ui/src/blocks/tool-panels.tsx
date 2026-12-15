@@ -1,8 +1,6 @@
-import { readApprovalRequestDescriptor } from "@workspace/agent-client";
 import type { AgentToolPart, AgentToolSet } from "@workspace/agent-client";
 import * as React from "react";
 
-import type { ToolApprovalAnswer } from "../blocks/chain-of-turn";
 import {
   CodeBlock,
   CodeBlockActions,
@@ -16,7 +14,6 @@ import {
 import { useHighlightedCode } from "../hooks/use-highlighted-code";
 import { toolOutputText } from "../lib/tool-output-text";
 import { cn } from "../lib/utils";
-import { ApprovalActions } from "./approval-actions";
 import { getPartError } from "./tool-step";
 
 /**
@@ -103,7 +100,6 @@ export function ToolSection({
   pending,
   wrap: wrapProp,
   content,
-  footer,
   className,
 }: {
   label: string;
@@ -116,8 +112,6 @@ export function ToolSection({
   wrap?: boolean;
   /** Replaces the highlighted text, for content that is already rendered. */
   content?: React.ReactNode;
-  /** Pinned under the code, inside the card — the approval strip. */
-  footer?: React.ReactNode;
   className?: string;
 }) {
   const [wrap, setWrap] = React.useState(wrapProp ?? language === "text");
@@ -144,7 +138,6 @@ export function ToolSection({
           wrap={wrap}
         />
       )}
-      {footer}
     </CodeBlock>
   );
 }
@@ -170,14 +163,12 @@ export function RenderedSection({
   label,
   copyValue,
   children,
-  footer,
 }: {
   /** Absent on a card that gives the heading to its frame. */
   label?: React.ReactNode;
   /** What the copy button hands over. No button without it. */
   copyValue?: string;
   children: React.ReactNode;
-  footer?: React.ReactNode;
 }) {
   return (
     <CodeBlock className="shrink-0">
@@ -195,7 +186,6 @@ export function RenderedSection({
         </CodeBlockHeader>
       )}
       <div className="min-w-0 overflow-x-auto p-3 text-sm">{children}</div>
-      {footer}
     </CodeBlock>
   );
 }
@@ -253,8 +243,6 @@ type PanelsProps = {
   pending?: boolean;
   hideOutput?: boolean;
   renderOutput?: (text: string) => React.ReactNode;
-  /** Drawn under the input, inside the same card. */
-  approval?: React.ReactNode;
   /** Extra sections between the two sides — a diff, a table. */
   children?: React.ReactNode;
   errorText?: string;
@@ -276,7 +264,6 @@ function ToolPanelsBody({
   pending,
   hideOutput,
   renderOutput,
-  approval,
   children,
   errorText,
   errorLabel,
@@ -284,7 +271,6 @@ function ToolPanelsBody({
   return (
     <div className="flex flex-col gap-1.5">
       <ToolSection
-        footer={approval}
         label="Input"
         language={inputLanguage}
         pending={pending}
@@ -305,41 +291,6 @@ function ToolPanelsBody({
   );
 }
 
-/** The approve and deny buttons of a call that is waiting on the user. */
-const InlineToolApproval = ({
-  part,
-  onRespond,
-}: {
-  part: AgentToolPart<AgentToolSet>;
-  onRespond?: (
-    approvalId: string,
-    approved: boolean,
-    answer?: ToolApprovalAnswer
-  ) => void;
-}) => {
-  const { approval } = part;
-  if (!approval) {
-    return null;
-  }
-
-  const descriptor = readApprovalRequestDescriptor(approval.descriptor);
-
-  return (
-    <div className="flex items-center gap-2 border-t border-border/70 bg-muted/50 px-2.5 py-2">
-      <ApprovalActions
-        approved={approval.approved}
-        compact
-        descriptor={descriptor}
-        onRespond={(approved, answer) =>
-          onRespond?.(approval.id, approved, answer)
-        }
-        outcome={approval.outcome}
-        requestReason={approval.requestReason}
-      />
-    </div>
-  );
-};
-
 /**
  * The two ends of a call, from the call itself.
  *
@@ -348,18 +299,12 @@ const InlineToolApproval = ({
  */
 export function ToolPanels({
   part,
-  onRespond,
   children,
   hideOutput = false,
   outputLanguage = "text",
   renderOutput,
 }: {
   part: AgentToolPart<AgentToolSet>;
-  onRespond?: (
-    approvalId: string,
-    approved: boolean,
-    answer?: ToolApprovalAnswer
-  ) => void;
   /** Drawn between the two cards, for example an edit's diff. */
   children?: React.ReactNode;
   /** No result to show, for example a `task` call that started nothing. */
@@ -379,11 +324,6 @@ export function ToolPanels({
 
   return (
     <ToolPanelsBody
-      approval={
-        part.approval === undefined ? undefined : (
-          <InlineToolApproval part={part} onRespond={onRespond} />
-        )
-      }
       errorLabel={error?.label}
       errorText={error?.text}
       hideOutput={hideOutput || refused}

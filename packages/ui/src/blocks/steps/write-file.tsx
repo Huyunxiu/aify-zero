@@ -35,7 +35,7 @@ export const WriteFileStep = ({
         summary={writeFileSummary(part)}
         title="Create"
       >
-        <ToolPanels onRespond={onRespond} part={part} />
+        <ToolPanels part={part} />
       </StepFrame>
     }
     duration={duration}

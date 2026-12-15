@@ -78,18 +78,18 @@ describe("a held approval", () => {
   test("draws the four actions a rule suggestion offers", () => {
     const markup = messageOf("command");
 
-    expect(markup).toContain(">Approve once<");
+    expect(markup).toContain(">Allow once<");
     expect(markup).toContain("in this session");
     expect(markup).toContain("in this Project");
-    expect(markup).toContain(">Deny<");
+    expect(markup).toContain('placeholder="No, tell the agent what to do"');
   });
 
   test("draws only approve once and deny when the policy suggests no rule", () => {
     const markup = messageOf("plain");
 
-    expect(markup).toContain(">Approve once<");
+    expect(markup).toContain(">Allow once<");
     expect(markup).not.toContain("in this session");
-    expect(markup).toContain(">Deny<");
+    expect(markup).toContain('placeholder="No, tell the agent what to do"');
   });
 
   test("names the rule a path suggestion allows", () => {

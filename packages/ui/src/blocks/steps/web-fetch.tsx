@@ -35,7 +35,7 @@ export const WebFetchStep = ({
         summary={webFetchSummary(part)}
         title="Fetch"
       >
-        <ToolPanels onRespond={onRespond} part={part} />
+        <ToolPanels part={part} />
       </StepFrame>
     }
     duration={duration}

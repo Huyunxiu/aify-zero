@@ -98,13 +98,16 @@ const runScene = async (
   await openSession(page, stack);
   await send(page, MESSAGE);
 
-  // 1. The bar appears and names the child, the real Tool, and both actions.
-  const bar = page.getByRole("list", { name: "Subagent approvals" });
+  // 1. The bar appears, names the child and the real Tool, and holds the one
+  //    card with the answers.
+  const bar = page.getByRole("region", { name: "Subagent approvals" });
   await expect(bar).toBeVisible();
   await expect(bar).toContainText("AGENT-1");
   await expect(bar).toContainText(TOOL_LABEL);
-  await expect(bar.getByRole("button", { name: "Approve" })).toBeVisible();
-  await expect(bar.getByRole("button", { name: "Deny" })).toBeVisible();
+  await expect(bar.getByRole("button", { name: "Allow once" })).toBeVisible();
+  await expect(
+    bar.getByRole("textbox", { name: "No, tell the agent what to do" })
+  ).toBeVisible();
 
   // 2. The child waits; the parent has answered and no notice exists, so nothing
   //    on the page says the child finished.
@@ -113,10 +116,8 @@ const runScene = async (
     page.getByRole("note", { name: "Subagent finished" })
   ).toHaveCount(0);
 
-  // 3. The input stays behind its control until the reader opens it, then shows
-  //    the exact arguments that the Tool will receive.
-  await expect(bar).not.toContainText("record-1");
-  await bar.getByRole("button", { name: "Input" }).click();
+  // 3. The input shows with the card: the exact arguments that the Tool will
+  //    receive.
   await expect(bar).toContainText("record-1");
 
   // 4. The dock's chip marks the waiting child in words, not only in colour.
@@ -125,7 +126,7 @@ const runScene = async (
   ).toBeVisible();
 
   // 5. Approve from the bar. The child runs the Tool and reports.
-  await bar.getByRole("button", { name: "Approve" }).click();
+  await bar.getByRole("button", { name: "Allow once" }).click();
 
   const notice = page.getByRole("note", { name: "Subagent finished" });
   await expect(notice).toBeVisible();
@@ -174,10 +175,10 @@ for (const scheme of ["light", "dark"] as const) {
  * One decision, two surfaces: an answer given in the bar must reach the
  * Subagent View at once.
  *
- * The View draws its own Approve and Deny for the same held call. It reads the
- * child's record, and the record changes only when the answer lands — so a view
- * that kept its buttons live would let a second click answer a call that no
- * longer waits.
+ * The View draws its own card for the same held call. It reads the child's
+ * record, and the record changes only when the answer lands — so a view that
+ * kept its rows live would let a second click answer a call that no longer
+ * waits.
  */
 /**
  * The Subagent View's own controls decide the call.
@@ -207,21 +208,23 @@ test("Subagent approval: the Subagent View answers the call itself", async ({
     await openSession(page, stack);
     await send(page, MESSAGE);
 
-    const bar = page.getByRole("list", { name: "Subagent approvals" });
+    const bar = page.getByRole("region", { name: "Subagent approvals" });
     await expect(bar).toBeVisible();
     await bar.getByRole("button", { name: "AGENT-1" }).click();
 
     const view = page.getByRole("tabpanel");
     await expect(view).toBeVisible();
 
-    // The record's own buttons take the decision; the bar follows.
-    await view.getByRole("button", { name: "Approve" }).click();
+    // The record's own card takes the decision; the bar follows.
+    await view.getByRole("button", { name: "Allow once" }).click();
 
     const notice = page.getByRole("note", { name: "Subagent finished" });
     await expect(notice).toBeVisible();
     await expect(notice).toContainText(REPORT);
     await expect(bar).toHaveCount(0);
-    await expect(view.getByRole("button", { name: "Approve" })).toHaveCount(0);
+    await expect(view.getByRole("button", { name: "Allow once" })).toHaveCount(
+      0
+    );
 
     // The child has no Composer and no fork action, however it is drawn.
     await expect(view.getByRole("textbox")).toHaveCount(0);
@@ -257,7 +260,7 @@ test("Subagent approval: the bar answers what the Subagent View shows", async ({
     await openSession(page, stack);
     await send(page, MESSAGE);
 
-    const bar = page.getByRole("list", { name: "Subagent approvals" });
+    const bar = page.getByRole("region", { name: "Subagent approvals" });
     await expect(bar).toBeVisible();
 
     // The bar's name opens the child's record in the session panel.
@@ -267,15 +270,19 @@ test("Subagent approval: the bar answers what the Subagent View shows", async ({
     // what names the surface here.
     const view = page.getByRole("tabpanel");
     await expect(view).toBeVisible();
-    await expect(view.getByRole("button", { name: "Approve" })).toBeVisible();
+    await expect(
+      view.getByRole("button", { name: "Allow once" })
+    ).toBeVisible();
 
-    // The bar takes the decision; the view must lose its own buttons.
-    await bar.getByRole("button", { name: "Approve" }).click();
+    // The bar takes the decision; the view must lose its own rows.
+    await bar.getByRole("button", { name: "Allow once" }).click();
 
     await expect(
       page.getByRole("note", { name: "Subagent finished" })
     ).toBeVisible();
-    await expect(view.getByRole("button", { name: "Approve" })).toHaveCount(0);
+    await expect(view.getByRole("button", { name: "Allow once" })).toHaveCount(
+      0
+    );
     await expect(bar).toHaveCount(0);
   } catch (error) {
     failed = true;
@@ -291,9 +298,9 @@ test("Subagent approval: the bar answers what the Subagent View shows", async ({
  * A Tool input too long to read whole.
  *
  * The bar takes the input as text, cut at a fixed limit. This case proves the
- * cut in the browser: the reader opens `Input`, sees the front of the arguments
- * and a sentence that says there is more, and the tail never reaches the page.
- * A bar that carried the input whole would pass every other case here.
+ * cut in the browser: the card shows the front of the arguments with a sentence
+ * that says there is more, and the tail never reaches the page. A bar that
+ * carried the input whole would pass every other case here.
  */
 test("Subagent approval: a long Tool input arrives cut, and says so", async ({
   page,
@@ -316,14 +323,12 @@ test("Subagent approval: a long Tool input arrives cut, and says so", async ({
     await openSession(page, stack);
     await send(page, MESSAGE);
 
-    const bar = page.getByRole("list", { name: "Subagent approvals" });
+    const bar = page.getByRole("region", { name: "Subagent approvals" });
     await expect(bar).toBeVisible();
 
-    // Closed, the control draws no payload and no sentence about one.
-    await expect(bar).not.toContainText("Long input, cut for reading.");
-    await bar.getByRole("button", { name: "Input" }).click();
-
-    await expect(bar).toContainText("Long input, cut for reading.");
+    await expect(bar).toContainText(
+      "This call carries more input than the card shows."
+    );
     await expect(bar).toContainText("record-1");
     // The last 18 characters of the argument are past the limit: the bar must
     // not carry them, or the event did too.
@@ -331,7 +336,7 @@ test("Subagent approval: a long Tool input arrives cut, and says so", async ({
     await expect(bar).toContainText("…");
 
     // The decision still works from the cut view.
-    await bar.getByRole("button", { name: "Approve" }).click();
+    await bar.getByRole("button", { name: "Allow once" }).click();
     await expect(
       page.getByRole("note", { name: "Subagent finished" })
     ).toBeVisible();

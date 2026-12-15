@@ -90,11 +90,17 @@ because its reader is the person who owns the parent session and the same decisi
 offered in the `Subagent Approval Bar`.
 _Avoid_: Subagent page, subagent pane, mini transcript
 
+**Approval Card**:
+The component that asks the Operator about a held Tool call. It draws the question, the Tool,
+the input, and the numbered Approval Actions. The Subagent View and the Subagent Approval Bar
+draw it. In code, the component is `ApprovalCard`.
+_Avoid_: Approval panel, permission card, Tool prompt
+
 **Subagent Approval Bar**:
-The strip above the `Background Dock`. It lists the held Tool calls of every subagent of
-this session: which subagent asked, the real Tool, its input as text, and the Approve and Deny
-actions. A Tool input longer than the limit arrives cut, and the bar says that it cut it. It is
-drawn only while a decision is open.
+The strip above the `Background Dock`. It lists the held Tool calls of every subagent of this
+session. The head names the subagent that asked. It draws one `Approval Card` at a time: a pager
+moves between the waiting calls, and the Later arrow folds the strip to one line. The card shows
+the Tool input with the question. It is drawn only while a decision is open.
 _Avoid_: Approval dock, pending banner, review strip
 
 **Activity View**:

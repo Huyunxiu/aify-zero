@@ -46,7 +46,7 @@ export const GrepStep = ({
         summary={grepSummary(part)}
         title="Grep"
       >
-        <ToolPanels onRespond={onRespond} part={part} />
+        <ToolPanels part={part} />
       </StepFrame>
     }
     duration={duration}

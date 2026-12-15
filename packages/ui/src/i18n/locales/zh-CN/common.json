@@ -267,26 +267,27 @@
       "unrestricted": "除了问卷都不打断"
     }
   },
-  "approvalActions": {
-    "approveOnce": "批准一次",
+  "approvalCard": {
+    "title": "允许这次 {{tool}} 调用？",
+    "denySubmit": "拒绝",
+    "allowOnce": "批准一次",
+    "allowSession": "本会话始终放行{{subject}}",
+    "allowProject": "本项目始终放行{{subject}}",
+    "allowBot": "此 Bot 始终放行{{subject}}",
+    "allowNamedSession": "本会话始终放行“{{label}}”",
+    "allowNamedProject": "本项目始终放行“{{label}}”",
+    "allowNamedBot": "此 Bot 始终放行“{{label}}”",
+    "thisCommand": "这条命令",
+    "denyPlaceholder": "拒绝，并告诉智能体怎么做",
     "approved": "已批准",
+    "denied": "已拒绝",
     "scope": {
       "session": "当前会话",
       "project": "当前项目",
       "bot": "当前 Bot"
     },
-    "alwaysAllowSession": "在当前会话中始终放行{{subject}}",
-    "alwaysAllowProject": "在此项目中始终放行{{subject}}",
-    "alwaysAllowBot": "在此 Bot 中始终放行{{subject}}",
-    "alwaysAllowNamedSession": "在当前会话中始终放行“{{label}}”",
-    "alwaysAllowNamedProject": "在此项目中始终放行“{{label}}”",
-    "alwaysAllowNamedBot": "在此 Bot 中始终放行“{{label}}”",
-    "exactCommand": "这条精确命令",
     "runsIn": "运行目录：{{cwd}}",
-    "deny": "拒绝",
-    "denied": "已拒绝",
-    "denyPlaceholder": "可选：告诉智能体下一步怎么处理",
-    "cancel": "取消",
+    "truncated": "这次调用携带的内容比卡片显示的多。",
     "escalation": {
       "circuitBreaker": "审批裁判本轮的拒绝次数已达上限，请先检查这次调用。"
     }
@@ -806,9 +807,14 @@
       "timer_other": "{{count}} 个定时器"
     },
     "approval": {
-      "title": "子代理待审批",
-      "input": "入参",
-      "truncated": "入参很长，只显示开头部分。"
+      "waiting_one": "{{count}} 条决定等待",
+      "waiting_other": "{{count}} 条决定等待",
+      "show": "展开",
+      "later": "稍后",
+      "of": "{{index}} / {{total}}",
+      "previous": "上一条决定",
+      "next": "下一条决定",
+      "title": "子代理待审批"
     },
     "groups": {
       "subagents": "子代理",

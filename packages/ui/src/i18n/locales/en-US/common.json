@@ -267,26 +267,27 @@
       "unrestricted": "Nothing interrupts except the questionnaire"
     }
   },
-  "approvalActions": {
-    "approveOnce": "Approve once",
+  "approvalCard": {
+    "title": "Allow this {{tool}} call?",
+    "denySubmit": "Deny",
+    "allowOnce": "Allow once",
+    "allowSession": "Always allow {{subject}} in this session",
+    "allowProject": "Always allow {{subject}} in this Project",
+    "allowBot": "Always allow {{subject}} in this Bot",
+    "allowNamedSession": "Always allow '{{label}}' in this session",
+    "allowNamedProject": "Always allow '{{label}}' in this Project",
+    "allowNamedBot": "Always allow '{{label}}' in this Bot",
+    "thisCommand": "this command",
+    "denyPlaceholder": "No, tell the agent what to do",
     "approved": "Approved",
+    "denied": "Denied",
     "scope": {
       "session": "This session",
       "project": "This Project",
       "bot": "This Bot"
     },
-    "alwaysAllowSession": "Always allow {{subject}} in this session",
-    "alwaysAllowProject": "Always allow {{subject}} in this Project",
-    "alwaysAllowBot": "Always allow {{subject}} in this Bot",
-    "alwaysAllowNamedSession": "Always allow '{{label}}' in this session",
-    "alwaysAllowNamedProject": "Always allow '{{label}}' in this Project",
-    "alwaysAllowNamedBot": "Always allow '{{label}}' in this Bot",
-    "exactCommand": "this exact command",
     "runsIn": "Runs in: {{cwd}}",
-    "deny": "Deny",
-    "denied": "Denied",
-    "denyPlaceholder": "Tell the agent how to proceed (optional)",
-    "cancel": "Cancel",
+    "truncated": "This call carries more input than the card shows.",
     "escalation": {
       "circuitBreaker": "The Approval Judge reached the refusal limit for this turn. Review this call before it runs."
     }
@@ -806,9 +807,14 @@
       "timer_other": "{{count}} timers"
     },
     "approval": {
-      "title": "Subagent approvals",
-      "input": "Input",
-      "truncated": "Long input, cut for reading."
+      "waiting_one": "{{count}} decision waiting",
+      "waiting_other": "{{count}} decisions waiting",
+      "show": "Show",
+      "later": "Later",
+      "of": "{{index}} of {{total}}",
+      "previous": "Previous decision",
+      "next": "Next decision",
+      "title": "Subagent approvals"
     },
     "groups": {
       "subagents": "Subagents",

@@ -79,10 +79,7 @@ export const MemoryStep = ({
           summary={pendingSummary(part as AgentToolPart<AgentToolSet>)}
           title={action}
         >
-          <ToolPanels
-            onRespond={onRespond}
-            part={part as AgentToolPart<AgentToolSet>}
-          />
+          <ToolPanels part={part as AgentToolPart<AgentToolSet>} />
         </StepFrame>
       }
       duration={duration}

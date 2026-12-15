@@ -1,4 +1,7 @@
-import { readApprovalRequestDescriptor } from "@workspace/agent-client";
+import {
+  readApprovalRequestDescriptor,
+  readApprovalTarget,
+} from "@workspace/agent-client";
 import type {
   AgentToolPart,
   AllowRuleScope,
@@ -32,8 +35,14 @@ import {
   useMemo,
   useState,
 } from "react";
+import { useTranslation } from "react-i18next";
 
-import { ApprovalActions } from "./approval-actions";
+import {
+  APPROVAL_CARD_SURFACE,
+  ApprovalCard,
+  approvalPayloadOf,
+  formatApprovalToolName,
+} from "./approval-card";
 import { LoaderGrid, PATTERNS } from "./loading-state";
 
 interface AgentActivityContext {
@@ -202,8 +211,6 @@ export type AgentActivityApprovalProps = {
     approved: boolean,
     answer?: ToolApprovalAnswer
   ) => void;
-  title?: ReactNode;
-  description?: ReactNode;
 };
 
 /**
@@ -211,8 +218,8 @@ export type AgentActivityApprovalProps = {
  *
  * `reason` is the human-readable note stored with the approval; `data` is the
  * application's own JSON, kept on the approval rather than sent to the model.
- * A questionnaire puts its submitted answers in `data`; the generic approve and
- * deny buttons pass neither.
+ * A questionnaire puts its submitted answers in `data`; the approval card
+ * passes neither.
  */
 export type ToolApprovalAnswer = {
   reason?: string;
@@ -221,57 +228,49 @@ export type ToolApprovalAnswer = {
 };
 
 /**
- * The decision a held step is asking for, shown at the top of the step's own
- * dialog — the call's input sits below it, which is what there is to review.
+ * The held decision of one step, under the step's row.
  *
- * A request is answered once, so the buttons go out together: the second is
- * locked while the first is in flight, and the panel turns into a read-only
- * result as soon as the answer comes back and rewrites `approved`.
+ * The row above already names the call, so the card asks its question and shows
+ * the input as evidence. After the answer it keeps one line, because a denial
+ * carries the reason it was given.
  */
 export const AgentActivityApproval = ({
   part,
   onRespondToolApproval,
-  title,
-  description,
   className,
 }: AgentActivityApprovalProps) => {
-  if (!part.approval || part.approval.approved !== undefined) {
-    return;
+  const { t } = useTranslation();
+  const { approval } = part;
+
+  if (approval === undefined) {
+    return null;
   }
 
-  const descriptor = readApprovalRequestDescriptor(part.approval.descriptor);
+  const descriptor = readApprovalRequestDescriptor(approval.descriptor);
+  const target = readApprovalTarget(part);
+  const payload = approvalPayloadOf(descriptor, target.input, t);
 
   return (
-    <div className="pl-6 pb-0.5 pr-0.5">
+    <div className="ps-6 pb-0.5 pe-0.5">
       <div
         className={cn(
-          "relative flex flex-col rounded-[calc(var(--radius-xl)-2px)] bg-background overflow-hidden shadow-2xs",
+          "relative flex flex-col overflow-hidden",
+          APPROVAL_CARD_SURFACE,
           className
         )}
       >
-        <div
-          className={cn("font-medium text-sm text-foreground p-3", {
-            "pb-0": description,
-          })}
-        >
-          {title || "Do you want to proceed?"}
-        </div>
-        {description && (
-          <div className="mt-1.5 text-sm leading-relaxed text-muted-foreground p-3 pt-0">
-            <div className="whitespace-pre">{description}</div>
-          </div>
-        )}
-
-        <div className="p-2.5 flex items-center justify-between gap-3 border-t">
-          <ApprovalActions
-            approved={part.approval.approved}
-            descriptor={descriptor}
-            onRespond={(approved, answer) =>
-              onRespondToolApproval?.(part.approval!.id, approved, answer)
-            }
-            requestReason={part.approval.requestReason}
-          />
-        </div>
+        <ApprovalCard
+          approved={approval.approved}
+          descriptor={descriptor}
+          onRespond={(approved, answer) =>
+            onRespondToolApproval?.(approval.id, approved, answer)
+          }
+          outcome={approval.outcome}
+          payload={payload}
+          reason={approval.reason}
+          requestReason={approval.requestReason}
+          toolName={formatApprovalToolName(target.toolName)}
+        />
       </div>
     </div>
   );

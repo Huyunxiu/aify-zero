@@ -33,7 +33,7 @@ export const PresentArtifactStep = ({
           summary={summary}
           title={t("artifacts.stepTitle")}
         >
-          <ToolPanels onRespond={onRespond} part={part} />
+          <ToolPanels part={part} />
         </StepFrame>
       }
       duration={duration}

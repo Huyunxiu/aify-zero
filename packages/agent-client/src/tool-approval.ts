@@ -56,8 +56,16 @@ export function findToolApprovalRequests(turns: AgentTurn[]) {
  */
 const CATALOG_CALL_TOOL = "call-tool";
 
-/** The real Tool a routed call reaches, or the call itself when it is not routed. */
-function targetOf(part: AgentToolPart): { toolName: string; input: unknown } {
+/**
+ * The real Tool a routed call reaches, or the call itself when it is not routed.
+ *
+ * A surface that names the call reads it here, so the card and the bar name the
+ * same Tool.
+ */
+export function readApprovalTarget(part: AgentToolPart): {
+  toolName: string;
+  input: unknown;
+} {
   const toolName = getToolName(part);
   const { input } = part;
 
@@ -87,8 +95,13 @@ function targetOf(part: AgentToolPart): { toolName: string; input: unknown } {
  */
 const APPROVAL_INPUT_LIMIT = 2000;
 
-/** A Tool input as the text a reader checks, cut when it is longer than the limit. */
-function formatApprovalInput(input: unknown): {
+/**
+ * A Tool input as the text a reader checks, cut when it is longer than the limit.
+ *
+ * The card and the bar cut a call the same way, so one long input cannot read
+ * whole in one place and half in the other.
+ */
+export function formatApprovalInput(input: unknown): {
   readonly text: string;
   readonly truncated: boolean;
 } {
@@ -125,7 +138,7 @@ export function findPendingApprovals(
   turns: AgentTurn[]
 ): SubagentPendingApproval[] {
   return heldParts(turns).map(({ part, stepId, turnId }) => {
-    const target = targetOf(part);
+    const target = readApprovalTarget(part);
     const input = formatApprovalInput(target.input);
 
     const descriptor = readApprovalRequestDescriptor(part.approval.descriptor);

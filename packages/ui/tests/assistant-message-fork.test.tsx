@@ -261,8 +261,8 @@ describe("IM transcript rules in AssistantMessage", () => {
 
     expect(html).toContain('aria-expanded="false"');
     expect(html).toContain("Awaiting review");
-    expect(html).toContain("Approve");
-    expect(html).toContain("Deny");
+    expect(html).toContain("Allow once");
+    expect(html).toContain("No, tell the agent what to do");
   });
 
   test("omits answer and copy/fork actions on a tool-only turn settled by steering", () => {
