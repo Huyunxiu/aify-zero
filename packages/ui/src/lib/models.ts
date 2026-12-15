@@ -48,8 +48,8 @@ export function flattenModels(
         name: model.name,
         providerId: provider.id,
         providerName: provider.name,
-        reasoning: model.reasoning ?? true,
-        acceptsImage: model.modalities?.input.includes("image") ?? true,
+        reasoning: model.reasoning === true,
+        acceptsImage: model.modalities?.input.includes("image") === true,
         ...(model.limit?.context === undefined
           ? {}
           : { context: model.limit.context }),

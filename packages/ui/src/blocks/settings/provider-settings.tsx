@@ -10,7 +10,6 @@ import { Checkbox } from "@workspace/ui/components/checkbox";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@workspace/ui/components/dialog";
@@ -23,10 +22,15 @@ import {
   InputGroupText,
 } from "@workspace/ui/components/input-group";
 import {
+  Popover,
+  PopoverContent,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@workspace/ui/components/popover";
+import {
   SegmentedControl,
   SegmentedControlItem,
 } from "@workspace/ui/components/segmented-control";
-import { Spinner } from "@workspace/ui/components/spinner";
 import { Switch } from "@workspace/ui/components/switch";
 import { Textarea } from "@workspace/ui/components/textarea";
 import {
@@ -37,18 +41,19 @@ import {
 import { client } from "@workspace/ui/lib/orpc";
 import { cn } from "@workspace/ui/lib/utils";
 import {
+  CheckIcon,
   ChevronRight,
   Eye,
   EyeOff,
   Pencil,
   PlusIcon,
-  RefreshCw,
   Trash,
-  X,
 } from "lucide-react";
-import { Fragment, useEffect, useId, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { ProviderModelPicker } from "./provider-model-picker";
+import type { ProviderModelRow } from "./provider-model-picker";
 import { ProviderPresetSelect } from "./provider-preset-select";
 import {
   SettingGroup,
@@ -65,10 +70,10 @@ import {
 
 type SettingsData = Awaited<ReturnType<typeof client.setting.get>>;
 type ProviderRow = SettingsData["providers"][number];
-type ModelRow = ProviderRow["models"][number];
-type ListedModel = Awaited<
-  ReturnType<typeof client.setting.listModels>
->["models"][number];
+type ModelRow = ProviderModelRow;
+type ProviderSaveValues = Omit<ProviderRow, "id"> & {
+  defaultModelId?: string;
+};
 
 const MODALITIES = ["text", "audio", "image", "video", "pdf"] as const;
 type Modality = (typeof MODALITIES)[number];
@@ -86,9 +91,6 @@ function presetIconFor(baseURL: string): string | undefined {
   return PROVIDER_PRESETS.find((entry) => entry.baseURL === baseURL)?.icon;
 }
 
-const DEFAULT_CONTEXT = 131_072;
-const DEFAULT_INPUT: Modality[] = ["text", "image"];
-const DEFAULT_OUTPUT: Modality[] = ["text"];
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 
 /** SDK 追加在 API 地址后的路径：换协议时地址不变，只换这一截。 */
@@ -163,31 +165,6 @@ function uniqueProviderId(name: string, taken: readonly string[]): string {
     index += 1;
   }
   return `${base}-${index}`;
-}
-
-function listedModelToRow(model: ListedModel): ModelRow {
-  return {
-    id: model.id,
-    name: model.name,
-    active: true,
-    reasoning: true,
-    modalities: {
-      input: model.input ?? [...DEFAULT_INPUT],
-      output: model.output ?? [...DEFAULT_OUTPUT],
-    },
-    limit: { context: model.context ?? DEFAULT_CONTEXT },
-  };
-}
-
-function manualModel(id: string): ModelRow {
-  return {
-    id,
-    name: id,
-    active: true,
-    reasoning: true,
-    modalities: { input: [...DEFAULT_INPUT], output: [...DEFAULT_OUTPUT] },
-    limit: { context: DEFAULT_CONTEXT },
-  };
 }
 
 /** 新内容出现后把它带进视野，用最短距离。 */
@@ -405,28 +382,33 @@ export function ProviderSettings() {
                 }
               : undefined
           }
+          canChooseDefault={
+            editing === undefined && settingsQuery.data?.defaultModel === null
+          }
           onSave={async (values) => {
+            const { defaultModelId, ...providerValues } = values;
             const id =
               editing?.id ??
               uniqueProviderId(
-                values.name,
+                providerValues.name,
                 providers.map((provider) => provider.id)
               );
-            const saved: ProviderRow = { ...values, id };
+            const saved: ProviderRow = { ...providerValues, id };
             const next = editing
               ? providers.map((provider) =>
                   provider.id === editing.id ? saved : provider
                 )
               : [...providers, saved];
-            const [first] = saved.models;
-            // 没有默认模型时，新加的第一个模型顺带成为默认：
-            // 新会话才有东西可选。
-            const needsDefault =
-              (settingsQuery.data?.defaultModel ?? null) === null &&
-              first !== undefined;
+            const chosenDefault =
+              defaultModelId !== undefined &&
+              saved.models.some((model) => model.id === defaultModelId)
+                ? { providerId: id, modelId: defaultModelId }
+                : undefined;
             await save(
               next,
-              needsDefault ? { providerId: id, modelId: first.id } : undefined
+              (settingsQuery.data?.defaultModel ?? null) === null
+                ? chosenDefault
+                : undefined
             );
             setEditor(null);
           }}
@@ -439,8 +421,9 @@ export function ProviderSettings() {
 
 function ProviderWorkbench(props: {
   provider: ProviderRow | undefined;
+  canChooseDefault: boolean;
   onClose: () => void;
-  onSave: (values: Omit<ProviderRow, "id">) => Promise<void>;
+  onSave: (values: ProviderSaveValues) => Promise<void>;
   onDelete?: () => Promise<void>;
 }) {
   const { t } = useTranslation();
@@ -473,9 +456,10 @@ function ProviderWorkbench(props: {
       PROVIDER_PRESETS.find((entry) => entry.baseURL === provider?.baseURL)?.id
   );
   const [editingModelId, setEditingModelId] = useState<string | null>(null);
-  // 新建时不自动展开添加区：先看模型清单，要加再点按钮。编辑时没有模型的
-  // 供应商仍然直接给添加区，省一次点击。
-  const [showAdd, setShowAdd] = useState(provider?.models.length === 0);
+  const [step, setStep] = useState<"connect" | "models">("connect");
+  const [defaultModelId, setDefaultModelId] = useState<string | undefined>();
+  const [addOpen, setAddOpen] = useState(false);
+  const [addSelection, setAddSelection] = useState<ModelRow[]>([]);
   const [showHeaders, setShowHeaders] = useState(
     Object.keys(provider?.headers ?? {}).length > 0
   );
@@ -490,7 +474,7 @@ function ProviderWorkbench(props: {
   const keyInputId = useId();
   const editorRef = useRef<HTMLDivElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
-  const addPanelRef = useRef<HTMLDivElement | null>(null);
+  const previousStep = useRef(step);
   const lastCount = useRef(draft.models.length);
 
   const preset = PROVIDER_PRESETS.find((entry) => entry.id === presetId);
@@ -506,6 +490,10 @@ function ProviderWorkbench(props: {
     apiKey: draft.apiKey,
     apiKeyEnv: draft.apiKeyEnv,
   });
+  const headers = useMemo(
+    () => parseHeaders(draft.headersText),
+    [draft.headersText]
+  );
 
   useEffect(() => {
     if (editingModelId) {
@@ -513,7 +501,6 @@ function ProviderWorkbench(props: {
     }
   }, [editingModelId]);
 
-  // 新加的模型在上方，回到列表，不让它被下方的添加区挡住。
   useEffect(() => {
     if (draft.models.length > lastCount.current) {
       revealNode(listRef.current);
@@ -522,13 +509,40 @@ function ProviderWorkbench(props: {
   }, [draft.models.length]);
 
   useEffect(() => {
-    if (showAdd) {
-      revealNode(addPanelRef.current);
+    if (previousStep.current === "models" && step === "connect") {
+      nameRef.current?.focus();
     }
-  }, [showAdd]);
+    previousStep.current = step;
+  }, [step]);
+
+  useEffect(() => {
+    if (provider !== undefined || !props.canChooseDefault) {
+      return;
+    }
+    setDefaultModelId((current) => {
+      if (
+        current !== undefined &&
+        draft.models.some((model) => model.id === current)
+      ) {
+        return current;
+      }
+      return draft.models[0]?.id;
+    });
+  }, [draft.models, props.canChooseDefault, provider]);
 
   const patch = (values: Partial<Draft>) =>
     setDraft((current) => ({ ...current, ...values }));
+
+  const patchConnection = (values: Partial<Draft>) => {
+    setDraft((current) => ({
+      ...current,
+      ...values,
+      ...(provider === undefined ? { models: [] } : {}),
+    }));
+    if (provider === undefined) {
+      setDefaultModelId(undefined);
+    }
+  };
 
   /**
    * 从遮罩预览进到编辑：整把密钥先选中，接着打字或粘贴就是换一把，不会接在旧
@@ -549,7 +563,7 @@ function ProviderWorkbench(props: {
     if (!next) {
       return;
     }
-    patch({
+    patchConnection({
       name: next.name,
       protocol: next.protocol,
       baseURL: next.baseURL,
@@ -579,6 +593,23 @@ function ProviderWorkbench(props: {
     }));
   };
 
+  const changeModels = (models: ModelRow[]) => {
+    setDraft((current) => ({ ...current, models }));
+  };
+
+  const openAddModels = (open: boolean) => {
+    setAddOpen(open);
+    if (!open) {
+      setAddSelection([]);
+    }
+  };
+
+  const confirmAddModels = () => {
+    addModels(addSelection);
+    setAddOpen(false);
+    setAddSelection([]);
+  };
+
   const submit = async () => {
     setSaving(true);
     setError(undefined);
@@ -589,9 +620,14 @@ function ProviderWorkbench(props: {
         baseURL: draft.baseURL.trim(),
         apiKey: draft.apiKey,
         apiKeyEnv: keyEnv,
-        headers: parseHeaders(draft.headersText),
+        headers,
         active: draft.active,
         models: draft.models,
+        ...(provider === undefined &&
+        props.canChooseDefault &&
+        defaultModelId !== undefined
+          ? { defaultModelId }
+          : {}),
       });
     } catch (saveError) {
       // 保存失败时保留弹窗，让用户改完再存。
@@ -630,351 +666,443 @@ function ProviderWorkbench(props: {
       }}
     >
       <DialogContent
-        className="flex h-[min(50rem,calc(100vh-9rem))] flex-col gap-0 overflow-hidden p-0"
+        className="flex max-h-[min(50rem,calc(100vh-9rem))] flex-col gap-0 overflow-hidden p-0"
         initialFocus={() => nameRef.current}
         showCloseButton
         size="large"
       >
-        <DialogHeader className="flex shrink-0 flex-row items-center gap-3 border-b px-5 py-3.5 pr-12">
-          <div className="min-w-0 flex-1">
-            <DialogTitle className="flex min-w-0 items-center gap-2">
-              {hasIdentity ? (
-                <ProviderLogo
-                  className="size-5"
-                  icon={preset?.icon}
-                  name={headerName}
-                />
-              ) : null}
-              <span className="truncate">
-                {hasIdentity ? headerName : t("settings.provider.createTitle")}
-              </span>
-              {hasIdentity ? (
-                <span className="shrink-0 font-normal text-muted-foreground text-xs tabular-nums">
-                  {t("settings.provider.modelCount", {
-                    count: draft.models.length,
-                  })}
+        <DialogHeader className="flex shrink-0 flex-col gap-2 border-b px-5 py-3.5 pr-12">
+          <div className="flex items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <DialogTitle className="flex min-w-0 items-center gap-2">
+                {hasIdentity ? (
+                  <ProviderLogo
+                    className="size-5"
+                    icon={preset?.icon}
+                    name={headerName}
+                  />
+                ) : null}
+                <span className="truncate">
+                  {hasIdentity
+                    ? headerName
+                    : t("settings.provider.createTitle")}
                 </span>
-              ) : null}
-            </DialogTitle>
-            {hasIdentity ? null : (
-              <DialogDescription className="mt-0.5 truncate text-xs">
-                {t("settings.provider.createDescription")}
-              </DialogDescription>
-            )}
+              </DialogTitle>
+            </div>
+
+            {preset ? (
+              <a
+                className="shrink-0 text-muted-foreground text-xs underline underline-offset-2 transition-colors hover:text-foreground"
+                href={preset.website}
+                rel="noreferrer"
+                target="_blank"
+                title={preset.website}
+              >
+                {t("settings.provider.console")}
+              </a>
+            ) : null}
+
+            {provider ? (
+              <Switch
+                aria-label={`${t("settings.provider.active")} ${provider.name}`}
+                checked={draft.active}
+                onCheckedChange={(active) => patch({ active })}
+              />
+            ) : null}
           </div>
 
-          {preset ? (
-            <a
-              className="shrink-0 text-muted-foreground text-xs underline underline-offset-2 transition-colors hover:text-foreground"
-              href={preset.website}
-              rel="noreferrer"
-              target="_blank"
-              title={preset.website}
-            >
-              {t("settings.provider.console")}
-            </a>
-          ) : null}
-
-          {provider ? (
-            <Switch
-              aria-label={`${t("settings.provider.active")} ${provider.name}`}
-              checked={draft.active}
-              onCheckedChange={(active) => patch({ active })}
-            />
+          {provider === undefined ? (
+            <ol className="flex items-center gap-1.5 text-xs">
+              <li className="flex items-center gap-1.5">
+                {step === "models" ? (
+                  <button
+                    className="inline-flex items-center gap-1 text-muted-foreground transition-colors hover:text-foreground focus-visible:underline"
+                    onClick={() => setStep("connect")}
+                    type="button"
+                  >
+                    <CheckIcon aria-hidden="true" className="size-3" />
+                    {t("settings.provider.stepConnect")}
+                  </button>
+                ) : (
+                  <span
+                    aria-current="step"
+                    className="font-medium text-foreground"
+                  >
+                    {t("settings.provider.stepConnect")}
+                  </span>
+                )}
+              </li>
+              <ChevronRight
+                aria-hidden="true"
+                className="size-3 text-muted-foreground/60"
+              />
+              <li>
+                <span
+                  aria-current={step === "models" ? "step" : undefined}
+                  className={cn(
+                    step === "models"
+                      ? "font-medium text-foreground"
+                      : "text-muted-foreground"
+                  )}
+                >
+                  {t("settings.provider.stepModels")}
+                </span>
+              </li>
+            </ol>
           ) : null}
         </DialogHeader>
 
         <div className="min-h-0 flex-1 scroll-fade overflow-y-auto">
-          {provider ? null : (
+          {provider === undefined && step === "models" ? (
             <section className="px-5 py-4">
-              <span className="mb-1 block text-muted-foreground text-xs">
-                {t("settings.provider.preset")}
-              </span>
-              <ProviderPresetSelect
-                onSelect={applyPreset}
-                presetId={presetId}
+              <ProviderModelPicker
+                apiKey={draft.apiKey}
+                apiKeyEnv={keyEnv}
+                baseURL={draft.baseURL}
+                defaultModelId={defaultModelId}
+                headers={headers}
+                onDefaultModelIdChange={setDefaultModelId}
+                onSelectedChange={changeModels}
+                providerIcon={preset?.icon}
+                selected={draft.models}
+                showDefault={props.canChooseDefault}
               />
             </section>
-          )}
-
-          <section
-            className={cn("px-5 py-4", provider ? undefined : "border-t")}
-          >
-            <div className="flex flex-col gap-4">
-              <label className="block">
-                <span className="mb-1 block text-muted-foreground text-xs">
-                  {t("settings.provider.name")}
-                </span>
-                <Input
-                  onChange={(event) => patch({ name: event.target.value })}
-                  placeholder={t("settings.provider.namePlaceholder")}
-                  ref={nameRef}
-                  value={draft.name}
-                />
-              </label>
-
-              <label className="block">
-                <span className="mb-1 block text-muted-foreground text-xs">
-                  {t("settings.provider.baseURL")}
-                </span>
-                <InputGroup>
-                  <InputGroupInput
-                    onChange={(event) => patch({ baseURL: event.target.value })}
-                    placeholder="https://api.example.com/v1"
-                    value={draft.baseURL}
+          ) : (
+            <>
+              {provider ? null : (
+                <section className="px-5 py-4">
+                  <span className="mb-1 block text-muted-foreground text-xs">
+                    {t("settings.provider.preset")}
+                  </span>
+                  <ProviderPresetSelect
+                    onSelect={applyPreset}
+                    presetId={presetId}
                   />
-                  <InputGroupAddon align="inline-end">
-                    <InputGroupText className="font-mono text-xs">
-                      {PROTOCOL_PATHS[draft.protocol]}
-                    </InputGroupText>
-                  </InputGroupAddon>
-                </InputGroup>
-              </label>
+                </section>
+              )}
 
-              <div>
-                <span className="mb-1 block text-muted-foreground text-xs">
-                  {t("settings.provider.protocol")}
-                </span>
-                <ProtocolPicker
-                  onChange={(protocol) => patch({ protocol })}
-                  value={draft.protocol}
-                />
-              </div>
+              <section
+                className={cn("px-5 py-4", provider ? undefined : "border-t")}
+              >
+                <div className="flex flex-col gap-4">
+                  <label className="block">
+                    <span className="mb-1 block text-muted-foreground text-xs">
+                      {t("settings.provider.name")}
+                    </span>
+                    <Input
+                      onChange={(event) => patch({ name: event.target.value })}
+                      placeholder={t("settings.provider.namePlaceholder")}
+                      ref={nameRef}
+                      value={draft.name}
+                    />
+                  </label>
 
-              <div>
-                <label
-                  className="mb-1 block text-muted-foreground text-xs"
-                  htmlFor={keyInputId}
-                >
-                  {t("settings.provider.apiKey")}
-                </label>
-                {/* 失焦时是遮罩预览，聚焦后切到密码模式：能输入，但不显示明文。
-                    明文只有右边的按钮能切出来。 */}
-                <InputGroup>
-                  <InputGroupInput
-                    autoComplete="off"
-                    className={cn(
-                      "font-mono",
-                      keyPreviewed ? "cursor-default select-none" : undefined
-                    )}
-                    id={keyInputId}
-                    onBlur={() => setKeyFocused(false)}
-                    onChange={(event) => patch({ apiKey: event.target.value })}
-                    onFocus={handleKeyFocus}
-                    placeholder={t("settings.provider.apiKeyPlaceholder")}
-                    readOnly={keyPreviewed}
-                    ref={keyRef}
-                    spellCheck={false}
-                    type={keyRevealed || keyPreviewed ? "text" : "password"}
-                    value={
-                      keyPreviewed ? maskSecret(draft.apiKey) : draft.apiKey
-                    }
-                  />
-                  <InputGroupAddon align="inline-end">
-                    <InputGroupButton
-                      aria-label={
-                        keyRevealed
-                          ? t("settings.provider.hideApiKey")
-                          : t("settings.provider.showApiKey")
-                      }
-                      onClick={() => setKeyRevealed((current) => !current)}
-                      size="icon-xs"
+                  <label className="block">
+                    <span className="mb-1 block text-muted-foreground text-xs">
+                      {t("settings.provider.baseURL")}
+                    </span>
+                    <InputGroup>
+                      <InputGroupInput
+                        onChange={(event) =>
+                          patchConnection({ baseURL: event.target.value })
+                        }
+                        placeholder="https://api.example.com/v1"
+                        value={draft.baseURL}
+                      />
+                      <InputGroupAddon align="inline-end">
+                        <InputGroupText className="font-mono text-xs">
+                          {PROTOCOL_PATHS[draft.protocol]}
+                        </InputGroupText>
+                      </InputGroupAddon>
+                    </InputGroup>
+                  </label>
+
+                  <div>
+                    <span className="mb-1 block text-muted-foreground text-xs">
+                      {t("settings.provider.protocol")}
+                    </span>
+                    <ProtocolPicker
+                      onChange={(protocol) => patchConnection({ protocol })}
+                      value={draft.protocol}
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      className="mb-1 block text-muted-foreground text-xs"
+                      htmlFor={keyInputId}
                     >
-                      {keyRevealed ? <EyeOff /> : <Eye />}
-                    </InputGroupButton>
-                  </InputGroupAddon>
-                </InputGroup>
-                {/* A reference is not a key the screen can show, so this says what it
+                      {t("settings.provider.apiKey")}
+                    </label>
+                    {/* A blurred field shows a masked preview. A focused field switches
+                        to password mode: typing works, but the text stays hidden. Only
+                        the button on the right reveals it. */}
+                    <InputGroup>
+                      <InputGroupInput
+                        autoComplete="off"
+                        className={cn(
+                          "font-mono",
+                          keyPreviewed
+                            ? "cursor-default select-none"
+                            : undefined
+                        )}
+                        id={keyInputId}
+                        onBlur={() => setKeyFocused(false)}
+                        onChange={(event) =>
+                          patchConnection({ apiKey: event.target.value })
+                        }
+                        onFocus={handleKeyFocus}
+                        placeholder={t("settings.provider.apiKeyPlaceholder")}
+                        readOnly={keyPreviewed}
+                        ref={keyRef}
+                        spellCheck={false}
+                        type={keyRevealed || keyPreviewed ? "text" : "password"}
+                        value={
+                          keyPreviewed ? maskSecret(draft.apiKey) : draft.apiKey
+                        }
+                      />
+                      <InputGroupAddon align="inline-end">
+                        <InputGroupButton
+                          aria-label={
+                            keyRevealed
+                              ? t("settings.provider.hideApiKey")
+                              : t("settings.provider.showApiKey")
+                          }
+                          onClick={() => setKeyRevealed((current) => !current)}
+                          size="icon-xs"
+                        >
+                          {keyRevealed ? <EyeOff /> : <Eye />}
+                        </InputGroupButton>
+                      </InputGroupAddon>
+                    </InputGroup>
+                    {/* A reference is not a key the screen can show, so this says what it
                     is called: the place to look is the variable, not the input. Typing
                     a key makes the line go away, because that save drops the
                     reference. */}
-                {keyEnv === undefined ? null : (
-                  <p className="mt-1.5 text-muted-foreground text-xs">
-                    {t("settings.provider.keyFromEnv", { name: keyEnv })}
-                  </p>
-                )}
-                {preset ? (
-                  <div className="mt-1.5 flex gap-3 text-xs">
-                    <a
-                      className="underline underline-offset-2"
-                      href={preset.keysURL}
-                      rel="noreferrer"
-                      target="_blank"
-                    >
-                      {t("settings.provider.getKey")}
-                    </a>
-                    <a
-                      className="underline underline-offset-2"
-                      href={preset.website}
-                      rel="noreferrer"
-                      target="_blank"
-                    >
-                      {t("settings.provider.console")}
-                    </a>
-                  </div>
-                ) : null}
-              </div>
-
-              <div>
-                <button
-                  className="flex items-center gap-1 text-muted-foreground text-xs transition-colors hover:text-foreground"
-                  onClick={() => setShowHeaders((open) => !open)}
-                  type="button"
-                >
-                  <ChevronRight
-                    className={cn(
-                      "size-3 transition-transform duration-150",
-                      showHeaders && "rotate-90"
+                    {keyEnv === undefined ? null : (
+                      <p className="mt-1.5 text-muted-foreground text-xs">
+                        {t("settings.provider.keyFromEnv", { name: keyEnv })}
+                      </p>
                     )}
-                  />
-                  {t("settings.provider.headers")}
-                </button>
-                {showHeaders ? (
-                  <Textarea
-                    aria-label={t("settings.provider.headers")}
-                    className="mt-2 min-h-16 font-mono text-xs"
-                    onChange={(event) =>
-                      patch({ headersText: event.target.value })
-                    }
-                    placeholder={t("settings.provider.headersPlaceholder")}
-                    value={draft.headersText}
-                  />
-                ) : null}
-              </div>
-            </div>
-          </section>
-
-          <section className="border-t px-5 py-4">
-            <div className="mb-2 flex items-center gap-2">
-              <h3 className="text-muted-foreground text-xs">
-                {t("settings.provider.models")}
-              </h3>
-              <span className="text-muted-foreground text-xs tabular-nums">
-                {draft.models.length}
-              </span>
-              <Button
-                className="ml-auto"
-                onClick={() => setShowAdd((open) => !open)}
-                size="xs"
-                variant="ghost"
-              >
-                {showAdd ? <X /> : <PlusIcon />}
-                {showAdd
-                  ? t("settings.provider.collapse")
-                  : t("settings.provider.addModels")}
-              </Button>
-            </div>
-
-            {draft.models.length === 0 ? (
-              <p className="py-2 text-muted-foreground text-xs">
-                {t("settings.provider.noModels")}
-              </p>
-            ) : (
-              <div className="flex flex-col" ref={listRef}>
-                {draft.models.map((model) => (
-                  <div key={model.id}>
-                    <div className="flex items-center gap-2 rounded-md px-1.5 py-2">
-                      <ModelLogo
-                        className="size-4"
-                        model={model.name}
-                        providerIcon={preset?.icon}
-                      />
-                      <button
-                        className="min-w-0 flex-1 text-left focus-visible:underline"
-                        onClick={() =>
-                          setEditingModelId((current) =>
-                            current === model.id ? null : model.id
-                          )
-                        }
-                        type="button"
-                      >
-                        <span className="flex min-w-0 items-center gap-1.5">
-                          <span className="truncate text-sm">{model.name}</span>
-                          {(model.reasoning ?? true) ? (
-                            <Badge
-                              className="h-4 shrink-0 px-1 text-[10px]"
-                              variant="outline"
-                            >
-                              {t("modelCapability.reasoning")}
-                            </Badge>
-                          ) : null}
-                        </span>
-                        {model.name === model.id ? null : (
-                          <span className="block truncate font-mono text-[11px] text-muted-foreground">
-                            {model.id}
-                          </span>
-                        )}
-                      </button>
-                      {(model.limit?.context ?? 0) > 0 ? (
-                        <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
-                          {formatContext(model.limit?.context ?? 0)}
-                        </span>
-                      ) : null}
-                      <Switch
-                        aria-label={`${t("settings.provider.active")} ${model.name}`}
-                        checked={model.active}
-                        onCheckedChange={(active) =>
-                          patchModel(model.id, { active })
-                        }
-                        size="sm"
-                      />
-                      <Button
-                        aria-label={t("settings.provider.editModelTitle")}
-                        onClick={() =>
-                          setEditingModelId((current) =>
-                            current === model.id ? null : model.id
-                          )
-                        }
-                        size="icon-sm"
-                        variant="ghost"
-                      >
-                        <Pencil />
-                      </Button>
-                      <Button
-                        aria-label={t("settings.provider.delete")}
-                        onClick={() =>
-                          setDraft((current) => ({
-                            ...current,
-                            models: current.models.filter(
-                              (entry) => entry.id !== model.id
-                            ),
-                          }))
-                        }
-                        size="icon-sm"
-                        variant="ghost"
-                      >
-                        <Trash />
-                      </Button>
-                    </div>
-                    {editingModelId === model.id ? (
-                      <div ref={editorRef}>
-                        <ModelEditor
-                          model={model}
-                          onChange={(values) => patchModel(model.id, values)}
-                          onDone={() => setEditingModelId(null)}
-                        />
+                    {preset ? (
+                      <div className="mt-1.5 flex gap-3 text-xs">
+                        <a
+                          className="underline underline-offset-2"
+                          href={preset.keysURL}
+                          rel="noreferrer"
+                          target="_blank"
+                        >
+                          {t("settings.provider.getKey")}
+                        </a>
+                        <a
+                          className="underline underline-offset-2"
+                          href={preset.website}
+                          rel="noreferrer"
+                          target="_blank"
+                        >
+                          {t("settings.provider.console")}
+                        </a>
                       </div>
                     ) : null}
                   </div>
-                ))}
-              </div>
-            )}
 
-            {showAdd ? (
-              <div ref={addPanelRef}>
-                <AddModelsPanel
-                  apiKey={draft.apiKey}
-                  apiKeyEnv={keyEnv}
-                  baseURL={draft.baseURL}
-                  className="mt-3"
-                  existingIds={draft.models.map((model) => model.id)}
-                  headers={parseHeaders(draft.headersText)}
-                  onAdd={addModels}
-                  onCollapse={() => setShowAdd(false)}
-                />
-              </div>
-            ) : null}
-          </section>
+                  <div>
+                    <button
+                      className="flex items-center gap-1 text-muted-foreground text-xs transition-colors hover:text-foreground"
+                      onClick={() => setShowHeaders((open) => !open)}
+                      type="button"
+                    >
+                      <ChevronRight
+                        className={cn(
+                          "size-3 transition-transform duration-150",
+                          showHeaders && "rotate-90"
+                        )}
+                      />
+                      {t("settings.provider.headers")}
+                    </button>
+                    {showHeaders ? (
+                      <Textarea
+                        aria-label={t("settings.provider.headers")}
+                        className="mt-2 min-h-16 font-mono text-xs"
+                        onChange={(event) =>
+                          patchConnection({ headersText: event.target.value })
+                        }
+                        placeholder={t("settings.provider.headersPlaceholder")}
+                        value={draft.headersText}
+                      />
+                    ) : null}
+                  </div>
+                </div>
+              </section>
+
+              {provider ? (
+                <section className="border-t px-5 py-4">
+                  <div className="mb-2 flex items-center gap-2">
+                    <h3 className="text-muted-foreground text-xs">
+                      {t("settings.provider.models")}
+                    </h3>
+                    <span className="text-muted-foreground text-xs tabular-nums">
+                      {draft.models.length}
+                    </span>
+                    <Popover open={addOpen} onOpenChange={openAddModels}>
+                      <PopoverTrigger
+                        render={
+                          <Button
+                            className="ml-auto"
+                            size="xs"
+                            type="button"
+                            variant="ghost"
+                          />
+                        }
+                      >
+                        <PlusIcon />
+                        {t("settings.provider.addModels")}
+                      </PopoverTrigger>
+                      <PopoverContent
+                        align="end"
+                        className="w-[min(28rem,calc(100vw-2rem))] p-3"
+                      >
+                        <PopoverTitle className="sr-only">
+                          {t("settings.provider.addModelsTitle")}
+                        </PopoverTitle>
+                        <ProviderModelPicker
+                          apiKey={draft.apiKey}
+                          apiKeyEnv={keyEnv}
+                          baseURL={draft.baseURL}
+                          headers={headers}
+                          onSelectedChange={setAddSelection}
+                          providerIcon={preset?.icon}
+                          selected={addSelection}
+                          unavailableIds={draft.models.map((model) => model.id)}
+                        />
+                        <div className="mt-1 flex justify-end gap-2">
+                          <Button
+                            onClick={() => openAddModels(false)}
+                            size="xs"
+                            type="button"
+                            variant="ghost"
+                          >
+                            {t("settings.provider.cancel")}
+                          </Button>
+                          {addSelection.length > 0 ? (
+                            <Button
+                              onClick={confirmAddModels}
+                              size="xs"
+                              type="button"
+                            >
+                              {t("settings.provider.addSelected", {
+                                count: addSelection.length,
+                              })}
+                            </Button>
+                          ) : null}
+                        </div>
+                      </PopoverContent>
+                    </Popover>
+                  </div>
+
+                  {draft.models.length === 0 ? (
+                    <p className="py-2 text-muted-foreground text-xs">
+                      {t("settings.provider.noModels")}
+                    </p>
+                  ) : (
+                    <div className="flex flex-col" ref={listRef}>
+                      {draft.models.map((model) => (
+                        <div key={model.id}>
+                          <div className="flex items-center gap-2 rounded-md px-1.5 py-2">
+                            <ModelLogo
+                              className="size-4"
+                              model={model.name}
+                              providerIcon={preset?.icon}
+                            />
+                            <button
+                              className="min-w-0 flex-1 text-left focus-visible:underline"
+                              onClick={() =>
+                                setEditingModelId((current) =>
+                                  current === model.id ? null : model.id
+                                )
+                              }
+                              type="button"
+                            >
+                              <span className="flex min-w-0 items-center gap-1.5">
+                                <span className="truncate text-sm">
+                                  {model.name}
+                                </span>
+                                {model.reasoning === true ? (
+                                  <Badge
+                                    className="h-4 shrink-0 px-1 text-[10px]"
+                                    variant="outline"
+                                  >
+                                    {t("modelCapability.reasoning")}
+                                  </Badge>
+                                ) : null}
+                              </span>
+                              {model.name === model.id ? null : (
+                                <span className="block truncate font-mono text-[11px] text-muted-foreground">
+                                  {model.id}
+                                </span>
+                              )}
+                            </button>
+                            {(model.limit?.context ?? 0) > 0 ? (
+                              <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
+                                {formatContext(model.limit?.context ?? 0)}
+                              </span>
+                            ) : null}
+                            <Switch
+                              aria-label={`${t("settings.provider.active")} ${model.name}`}
+                              checked={model.active}
+                              onCheckedChange={(active) =>
+                                patchModel(model.id, { active })
+                              }
+                              size="sm"
+                            />
+                            <Button
+                              aria-label={t("settings.provider.editModelTitle")}
+                              onClick={() =>
+                                setEditingModelId((current) =>
+                                  current === model.id ? null : model.id
+                                )
+                              }
+                              size="icon-sm"
+                              variant="ghost"
+                            >
+                              <Pencil />
+                            </Button>
+                            <Button
+                              aria-label={t("settings.provider.delete")}
+                              onClick={() =>
+                                setDraft((current) => ({
+                                  ...current,
+                                  models: current.models.filter(
+                                    (entry) => entry.id !== model.id
+                                  ),
+                                }))
+                              }
+                              size="icon-sm"
+                              variant="ghost"
+                            >
+                              <Trash />
+                            </Button>
+                          </div>
+                          {editingModelId === model.id ? (
+                            <div ref={editorRef}>
+                              <ModelEditor
+                                model={model}
+                                onChange={(values) =>
+                                  patchModel(model.id, values)
+                                }
+                                onDone={() => setEditingModelId(null)}
+                              />
+                            </div>
+                          ) : null}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              ) : null}
+            </>
+          )}
         </div>
 
         <footer className="flex shrink-0 items-center gap-2 border-t px-5 py-3">
@@ -991,6 +1119,7 @@ function ProviderWorkbench(props: {
                 <Button
                   onClick={() => setConfirmingDelete(false)}
                   size="xs"
+                  type="button"
                   variant="ghost"
                 >
                   {t("settings.provider.cancel")}
@@ -999,6 +1128,7 @@ function ProviderWorkbench(props: {
                   disabled={saving}
                   onClick={() => void remove()}
                   size="xs"
+                  type="button"
                   variant="destructive"
                 >
                   {t("settings.provider.delete")}
@@ -1009,11 +1139,24 @@ function ProviderWorkbench(props: {
                 className="text-destructive hover:bg-destructive/10 hover:text-destructive"
                 onClick={() => setConfirmingDelete(true)}
                 size="sm"
+                type="button"
                 variant="ghost"
               >
                 {t("settings.provider.deleteProvider")}
               </Button>
             )
+          ) : provider === undefined &&
+            step === "models" &&
+            draft.models.length === 0 ? (
+            <Button
+              disabled={!canSubmit || saving}
+              onClick={() => void submit()}
+              size="sm"
+              type="button"
+              variant="ghost"
+            >
+              {t("settings.provider.saveWithoutModels")}
+            </Button>
           ) : null}
 
           <div className="ml-auto flex items-center gap-2">
@@ -1026,18 +1169,67 @@ function ProviderWorkbench(props: {
                 {error}
               </span>
             ) : null}
-            <Button disabled={saving} onClick={props.onClose} variant="outline">
-              {t("settings.provider.cancel")}
-            </Button>
-            <Button
-              disabled={!canSubmit || saving}
-              loading={saving}
-              onClick={() => void submit()}
-            >
-              {provider
-                ? t("settings.provider.update")
-                : t("settings.provider.create")}
-            </Button>
+            {provider === undefined ? (
+              step === "models" ? (
+                <>
+                  <Button
+                    disabled={saving}
+                    onClick={() => setStep("connect")}
+                    type="button"
+                    variant="outline"
+                  >
+                    {t("settings.provider.back")}
+                  </Button>
+                  <Button
+                    disabled={!canSubmit || draft.models.length === 0 || saving}
+                    loading={saving}
+                    onClick={() => void submit()}
+                    type="button"
+                  >
+                    {t("settings.provider.createWithModels", {
+                      count: draft.models.length,
+                    })}
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button
+                    disabled={saving}
+                    onClick={props.onClose}
+                    type="button"
+                    variant="outline"
+                  >
+                    {t("settings.provider.cancel")}
+                  </Button>
+                  <Button
+                    disabled={!canSubmit || saving}
+                    onClick={() => setStep("models")}
+                    type="button"
+                  >
+                    {t("settings.provider.next")}
+                  </Button>
+                </>
+              )
+            ) : (
+              <>
+                <Button
+                  disabled={saving}
+                  onClick={props.onClose}
+                  type="button"
+                  variant="outline"
+                >
+                  {t("settings.provider.cancel")}
+                </Button>
+                <Button
+                  disabled={!canSubmit || saving}
+                  loading={saving}
+                  onClick={() => void submit()}
+                  type="button"
+                >
+                  {t("settings.provider.update")}
+                </Button>
+              </>
+            )}
           </div>
         </footer>
       </DialogContent>
@@ -1087,10 +1279,12 @@ function ModelEditor(props: {
   const { t } = useTranslation();
   const { model, onChange } = props;
   const [context, setContext] = useState(
-    String(toKilotokens(model.limit?.context ?? DEFAULT_CONTEXT))
+    model.limit?.context === undefined
+      ? ""
+      : String(toKilotokens(model.limit.context))
   );
-  const input = model.modalities?.input ?? DEFAULT_INPUT;
-  const output = model.modalities?.output ?? DEFAULT_OUTPUT;
+  const input = model.modalities?.input ?? [];
+  const output = model.modalities?.output ?? [];
 
   const commitContext = (value: string) => {
     const kilotokens = Number(value.trim());
@@ -1121,7 +1315,9 @@ function ModelEditor(props: {
               inputMode="decimal"
               onBlur={() =>
                 setContext(
-                  String(toKilotokens(model.limit?.context ?? DEFAULT_CONTEXT))
+                  model.limit?.context === undefined
+                    ? ""
+                    : String(toKilotokens(model.limit.context))
                 )
               }
               onChange={(event) => {
@@ -1161,7 +1357,7 @@ function ModelEditor(props: {
       <div className="mt-3 flex items-center justify-between">
         <label className="flex items-center gap-2 text-xs">
           <Checkbox
-            checked={model.reasoning ?? true}
+            checked={model.reasoning === true}
             className="size-3.5"
             onCheckedChange={(checked) =>
               onChange({ reasoning: checked === true })
@@ -1171,221 +1367,6 @@ function ModelEditor(props: {
         </label>
         <Button size="xs" variant="ghost" onClick={props.onDone}>
           {t("settings.provider.done")}
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-/** 拉取供应商的模型列表并勾选；拉不到时退到手填。 */
-function AddModelsPanel(props: {
-  baseURL: string;
-  apiKey: string;
-  /** The draft's reference: used for discovery while no key is typed. */
-  apiKeyEnv?: string;
-  headers?: Record<string, string>;
-  existingIds: readonly string[];
-  onAdd: (models: ModelRow[]) => void;
-  /** 全部加完后收起面板：这时已经没有可选项了。 */
-  onCollapse?: () => void;
-  className?: string;
-}) {
-  const { t } = useTranslation();
-  const [phase, setPhase] = useState<"idle" | "loading" | "ready" | "error">(
-    "idle"
-  );
-  const [catalog, setCatalog] = useState<ListedModel[]>([]);
-  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  const [filter, setFilter] = useState("");
-  const [manual, setManual] = useState("");
-  const [error, setError] = useState("");
-  const rootRef = useRef<HTMLDivElement | null>(null);
-
-  // 结果回到列表后整块会变高，把它带回视野。
-  useEffect(() => {
-    if (phase === "ready") {
-      revealNode(rootRef.current);
-    }
-  }, [phase]);
-
-  const unfiltered = catalog.filter(
-    (model) => !props.existingIds.includes(model.id)
-  );
-  const needle = filter.trim().toLowerCase();
-  const available = unfiltered.filter(
-    (model) =>
-      needle.length === 0 ||
-      model.id.toLowerCase().includes(needle) ||
-      model.name.toLowerCase().includes(needle)
-  );
-  const chosen = unfiltered.filter((model) => selected.has(model.id));
-
-  const load = async () => {
-    setPhase("loading");
-    setError("");
-    try {
-      const { models } = await client.setting.listModels({
-        baseURL: props.baseURL,
-        apiKey: props.apiKey,
-        ...(props.apiKeyEnv === undefined
-          ? {}
-          : { apiKeyEnv: props.apiKeyEnv }),
-        ...(props.headers ? { headers: props.headers } : {}),
-      });
-      setCatalog(models);
-      setSelected(new Set());
-      setPhase("ready");
-    } catch (loadError) {
-      setError(
-        loadError instanceof Error ? loadError.message : String(loadError)
-      );
-      setPhase("error");
-    }
-  };
-
-  const toggle = (id: string) => {
-    const next = new Set(selected);
-    if (next.has(id)) {
-      next.delete(id);
-    } else {
-      next.add(id);
-    }
-    setSelected(next);
-  };
-
-  const addChosen = () => {
-    props.onAdd(chosen.map((model) => listedModelToRow(model)));
-    setSelected(new Set());
-  };
-
-  // 全部按拉取结果算，不受过滤影响；数量写在按钮上，避免歧义。
-  const addAll = () => {
-    props.onAdd(unfiltered.map((model) => listedModelToRow(model)));
-    setSelected(new Set());
-    props.onCollapse?.();
-  };
-
-  const addManual = () => {
-    const id = manual.trim();
-    if (id.length === 0) {
-      return;
-    }
-    props.onAdd([manualModel(id)]);
-    setManual("");
-  };
-
-  return (
-    <div
-      className={cn("rounded-lg border border-dashed p-3", props.className)}
-      ref={rootRef}
-    >
-      <div className="flex items-center gap-2">
-        <span className="text-muted-foreground text-xs">
-          {t("settings.provider.addModels")}
-        </span>
-        <div className="ml-auto flex items-center gap-1">
-          {phase === "ready" && unfiltered.length > 0 ? (
-            <Button onClick={addAll} size="xs" variant="ghost">
-              {t("settings.provider.addAll", { count: unfiltered.length })}
-            </Button>
-          ) : null}
-          {phase === "ready" && chosen.length > 0 ? (
-            <Button onClick={addChosen} size="xs">
-              {t("settings.provider.addSelected", { count: chosen.length })}
-            </Button>
-          ) : null}
-          <Button
-            disabled={phase === "loading"}
-            onClick={() => void load()}
-            size="xs"
-            variant="ghost"
-          >
-            {phase === "loading" ? <Spinner /> : <RefreshCw />}
-            {phase === "ready"
-              ? t("settings.provider.refetch")
-              : t("settings.provider.fetchModels")}
-          </Button>
-        </div>
-      </div>
-
-      {phase === "ready" ? (
-        <div className="mt-2">
-          <Input
-            aria-label={t("settings.provider.filterModels")}
-            className="h-7 text-xs"
-            onChange={(event) => setFilter(event.target.value)}
-            placeholder={t("settings.provider.filterModels")}
-            value={filter}
-          />
-        </div>
-      ) : null}
-
-      {phase === "error" ? (
-        <p className="mt-2 text-destructive text-xs" role="alert">
-          {error}
-        </p>
-      ) : null}
-
-      {phase === "ready" ? (
-        available.length === 0 ? (
-          <p className="mt-2 text-muted-foreground text-xs">
-            {unfiltered.length === 0
-              ? catalog.length === 0
-                ? t("settings.provider.noFetchedModels")
-                : t("settings.provider.allAdded")
-              : t("settings.provider.noMatches")}
-          </p>
-        ) : (
-          <div className="mt-2 max-h-44 scroll-fade overflow-y-auto">
-            {available.map((model) => (
-              <label
-                className="flex cursor-pointer items-center gap-2 rounded-md px-1 py-1 hover:bg-muted/50"
-                key={model.id}
-              >
-                <Checkbox
-                  checked={selected.has(model.id)}
-                  onCheckedChange={() => toggle(model.id)}
-                />
-                <span className="truncate text-sm">{model.name}</span>
-                {model.name === model.id ? null : (
-                  <span className="truncate font-mono text-muted-foreground text-xs">
-                    {model.id}
-                  </span>
-                )}
-                {model.context === undefined ? null : (
-                  <span className="ml-auto shrink-0 text-muted-foreground text-xs tabular-nums">
-                    {formatContext(model.context)}
-                  </span>
-                )}
-              </label>
-            ))}
-          </div>
-        )
-      ) : null}
-
-      <div className="mt-2 flex items-center gap-1.5">
-        <Input
-          aria-label={t("settings.provider.manualModel")}
-          className="h-7 text-xs"
-          onChange={(event) => setManual(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              event.preventDefault();
-              addManual();
-            }
-          }}
-          placeholder={t("settings.provider.manualModelPlaceholder")}
-          spellCheck={false}
-          value={manual}
-        />
-        <Button
-          aria-label={t("settings.provider.addModel")}
-          disabled={manual.trim().length === 0}
-          onClick={addManual}
-          size="icon-sm"
-          variant="ghost"
-        >
-          <PlusIcon />
         </Button>
       </div>
     </div>

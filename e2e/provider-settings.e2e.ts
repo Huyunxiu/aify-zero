@@ -44,7 +44,8 @@ test("A provider row opens the editor without leaving the route", async ({
     const key = page.getByPlaceholder("e.g. sk-...");
     await key.click();
     await key.pressSequentially("probe-key");
-    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await page.getByRole("button", { name: "Next" }).click();
+    await page.getByRole("button", { name: "Save without models" }).click();
     await expect(
       page.getByRole("button", { name: ADDED, exact: true })
     ).toBeVisible();
