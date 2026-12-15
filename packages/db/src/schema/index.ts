@@ -1190,3 +1190,26 @@ export type ArtifactRevisionModel = InferSelectModel<
 export type ArtifactRevisionInsertModel = InferInsertModel<
   typeof artifact_revision_table
 >;
+
+/**
+ * One source Artifact id that a Fork inherited, and the Fork's own Artifact id.
+ *
+ * A Fork records one row per ancestor Artifact id it can inherit. A read of an
+ * inherited turn replaces the source id with `artifact_id`; the revision number
+ * stays the same because a Fork copies the revision numbers it inherits.
+ */
+export const artifact_fork_reference_table = sqliteTable(
+  "artifact_fork_reference",
+  {
+    sessionId: text("session_id").notNull(),
+    sourceArtifactId: text("source_artifact_id").notNull(),
+    artifactId: text("artifact_id").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.sessionId, table.sourceArtifactId] }),
+    index("idx_artifact_fork_reference_artifact").on(
+      table.sessionId,
+      table.artifactId
+    ),
+  ]
+);

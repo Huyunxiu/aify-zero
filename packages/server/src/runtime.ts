@@ -119,13 +119,15 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     sessionDirOf: (sessionId) => paths.getSessionDir(sessionId),
     locks,
   });
+  const artifactStore = new SQLiteArtifactStore(options.db, paths);
   const store = new SQLiteStore(options.db, {
     eventLog,
     locks,
     compressIdleDays: eventLogSettings.compressIdleDays,
+    forkArtifactReferences: (sessionId) =>
+      artifactStore.listForkArtifactReferences(sessionId),
   });
   const jobs = new JobRegistry();
-  const artifactStore = new SQLiteArtifactStore(options.db, paths);
   const sandboxes = createSandboxRegistry({ env });
   const outboxChannels = createOutboxChannels();
   const botsChanged = createBotsChangedChannel();

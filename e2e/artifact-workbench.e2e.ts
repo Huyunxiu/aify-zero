@@ -1,6 +1,6 @@
 /**
- * Artifacts workbench: two revisions, an image gallery, the session panel, and
- * the Bot portfolio's continue-in-new-session flow.
+ * Artifacts workbench: two revisions, an image gallery, the session panel, the
+ * Bot portfolio's continue-in-new-session flow, and a Fork of inherited cards.
  *
  * The model side is the `artifact-workbench` scenario. It presents a gallery and
  * the first report revision, then edits the report and presents the second
@@ -19,7 +19,7 @@ const COMPOSER_NAME = "What would you like to know?";
 const PNG_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 
-test("Artifacts workbench follows revisions and opens a portfolio artifact", async ({
+test("Artifacts workbench follows revisions, opens a portfolio artifact, and keeps Fork references", async ({
   page,
 }) => {
   let stack: Stack | undefined;
@@ -185,6 +185,39 @@ test("Artifacts workbench follows revisions and opens a portfolio artifact", asy
     await expect(
       reopened.getByText("first line second line", { exact: true })
     ).toBeVisible();
+
+    // Fork at the second answer. The inherited strip cards must resolve to the
+    // Fork's copied artifacts and revisions, not fall back to its newest artifact.
+    const secondAnswer = page
+      .locator('[data-slot="assistant-message"]')
+      .filter({ hasText: "Second artifact is ready." });
+    await secondAnswer.hover();
+    await secondAnswer.getByRole("button", { name: "Fork" }).click();
+    await expect(page).toHaveURL(/\/sessions\/[^/?]+/u);
+    const forkUrl = page.url();
+    expect(forkUrl).not.toBe(sessionUrl);
+    await expect(page.getByText("First artifact is ready.")).toBeVisible();
+
+    const inheritedV1 = page
+      .locator('[data-part="artifact-strip"]')
+      .getByRole("button", { name: /E2E Report/u })
+      .filter({ hasText: "v1" })
+      .first();
+    await inheritedV1.click();
+    const forkPanel = page.getByRole("tabpanel", { name: /Artifacts/u });
+    await expect(
+      forkPanel.getByRole("button", { name: "v1", exact: true })
+    ).toBeVisible();
+    await expect(
+      forkPanel.getByText("first line second line", { exact: true })
+    ).toBeVisible();
+
+    await page
+      .locator('[data-part="artifact-strip"]')
+      .getByRole("button", { name: /E2E Gallery/u })
+      .first()
+      .click();
+    await expect(forkPanel.getByText("1 / 2", { exact: true })).toBeVisible();
   } catch (error) {
     failed = true;
     throw error;

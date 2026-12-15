@@ -955,6 +955,8 @@
     "title": "Artifacts",
     "empty": "No artifacts presented in this session yet.",
     "emptyHint": "Visual previews, web pages, reports, and deliverables presented by the assistant appear here.",
+    "missing": "This Artifact is no longer available.",
+    "missingHint": "It may have been deleted. Choose another Artifact from the list.",
     "botEmpty": "This Bot has no artifacts yet.",
     "botEmptyHint": "Deliverables presented in main sessions and automations under this Bot will be collected here.",
     "showArchived": "Show archived",

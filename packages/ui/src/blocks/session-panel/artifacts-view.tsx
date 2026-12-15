@@ -70,6 +70,8 @@ export function ArtifactsView({
     number | null
   >(null);
   const [pinnedSelection, setPinnedSelection] = React.useState(false);
+  const [requestedArtifactMissing, setRequestedArtifactMissing] =
+    React.useState(false);
   const [mode, setMode] = React.useState<"preview" | "source">("preview");
   const [reloadKey, setReloadKey] = React.useState(0);
   const lastStampRef = React.useRef("");
@@ -88,6 +90,7 @@ export function ArtifactsView({
     () => listQuery.data?.artifacts ?? [],
     [listQuery.data?.artifacts]
   );
+  const requestedArtifactId = request?.artifactId ?? null;
 
   React.useEffect(() => {
     if (request === undefined) {
@@ -99,6 +102,7 @@ export function ArtifactsView({
     setPinnedSelection(
       request.revisionId !== undefined || request.revisionNumber !== undefined
     );
+    setRequestedArtifactMissing(false);
     setMode("preview");
   }, [request]);
 
@@ -107,6 +111,7 @@ export function ArtifactsView({
     if (artifacts.length === 0) {
       // Keep the Artifact Strip's requested artifact while a first list load is pending.
       setSelectedRevisionId(null);
+      setRequestedArtifactMissing(false);
       return;
     }
 
@@ -115,6 +120,20 @@ export function ArtifactsView({
     const changed = stamp !== lastStampRef.current;
 
     if (!exists) {
+      if (
+        requestedArtifactId !== null &&
+        selectedArtifactId === requestedArtifactId
+      ) {
+        // The card names an Artifact that this session no longer holds. Keep the
+        // request visible instead of opening a different deliverable.
+        setRequestedArtifactMissing(true);
+        setSelectedRevisionId(null);
+        setRequestedRevisionNumber(null);
+        setPinnedSelection(false);
+        lastStampRef.current = stamp;
+        return;
+      }
+      setRequestedArtifactMissing(false);
       setSelectedArtifactId(artifacts[0]!.id);
       setSelectedRevisionId(null);
       setRequestedRevisionNumber(null);
@@ -123,6 +142,7 @@ export function ArtifactsView({
       return;
     }
 
+    setRequestedArtifactMissing(false);
     if (active && changed && !pinnedSelection) {
       setSelectedArtifactId(artifacts[0]!.id);
       setSelectedRevisionId(null);
@@ -130,12 +150,19 @@ export function ArtifactsView({
       setMode("preview");
     }
     lastStampRef.current = stamp;
-  }, [active, artifacts, pinnedSelection, selectedArtifactId]);
+  }, [
+    active,
+    artifacts,
+    pinnedSelection,
+    requestedArtifactId,
+    selectedArtifactId,
+  ]);
 
+  const selectedArtifact =
+    artifacts.find((item) => item.id === selectedArtifactId) ?? null;
   const effectiveArtifact =
-    artifacts.find((item) => item.id === selectedArtifactId) ??
-    artifacts[0] ??
-    null;
+    selectedArtifact ??
+    (requestedArtifactMissing ? null : (artifacts[0] ?? null));
   const effectiveArtifactId = effectiveArtifact?.id ?? null;
   const effectiveLatestRevision = effectiveArtifact?.latestRevision ?? 0;
 
@@ -157,6 +184,12 @@ export function ArtifactsView({
       : undefined) ??
     revisions.at(-1) ??
     detail?.currentRevision;
+  const requestedRevisionMissing =
+    detail !== undefined &&
+    requestedRevisionNumber !== null &&
+    !revisions.some(
+      (revision) => revision.revisionNumber === requestedRevisionNumber
+    );
 
   const invalidateArtifacts = async () => {
     await Promise.all([
@@ -227,7 +260,10 @@ export function ArtifactsView({
     <div className="flex h-full flex-col" data-part="artifacts-view">
       <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b pl-2 pr-3">
         <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto">
-          {detail && activeRevision ? (
+          {detail &&
+          activeRevision &&
+          !requestedArtifactMissing &&
+          !requestedRevisionMissing ? (
             <ArtifactRevisionControls
               activeRevision={activeRevision}
               kind={detail.kind}
@@ -245,7 +281,10 @@ export function ArtifactsView({
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
-          {detail && activeRevision ? (
+          {detail &&
+          activeRevision &&
+          !requestedArtifactMissing &&
+          !requestedRevisionMissing ? (
             <>
               {activeRevision.sourcePath !== null ? (
                 <Button
@@ -351,7 +390,7 @@ export function ArtifactsView({
         left={
           listQuery.isPending ? (
             <Hint>{t("artifacts.loading")}</Hint>
-          ) : detail && activeRevision ? (
+          ) : detail && activeRevision && !requestedRevisionMissing ? (
             <ArtifactPreview
               buildFileUrl={(relPath, opts) =>
                 artifactFileUrl(sessionId, activeRevision.id, relPath, opts)
@@ -367,6 +406,19 @@ export function ArtifactsView({
               title={detail.title}
               totalBytes={activeRevision.totalBytes}
             />
+          ) : requestedArtifactMissing || requestedRevisionMissing ? (
+            <div
+              className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center"
+              data-part="artifact-missing"
+            >
+              <LayersIcon className="size-7 text-muted-foreground" />
+              <p className="font-medium text-foreground text-sm">
+                {t("artifacts.missing")}
+              </p>
+              <p className="max-w-xs text-muted-foreground text-xs">
+                {t("artifacts.missingHint")}
+              </p>
+            </div>
           ) : (
             <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
               <LayersIcon className="size-7 text-muted-foreground" />
@@ -415,6 +467,7 @@ export function ArtifactsView({
                         setSelectedRevisionId(null);
                         setRequestedRevisionNumber(null);
                         setPinnedSelection(false);
+                        setRequestedArtifactMissing(false);
                         setMode("preview");
                       }}
                       type="button"

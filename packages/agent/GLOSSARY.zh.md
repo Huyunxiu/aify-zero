@@ -134,6 +134,12 @@ _Avoid_: 操作、点击、用户事件
 记录。分叉之后，两条会话互不改变对方。
 _Avoid_: 分支、副本、克隆
 
+**分叉产物引用 (Fork Artifact Reference)**:
+从某个祖先 **Artifact** 的 id 到 **Fork** 复制出的 **Artifact** 的 id 的映射。Fork 为每个
+可继承的 **Artifact** id 记录一条；读取继承回合时通过它解析来源 id，从而打开 Fork 自己的
+**Artifact** 和 **Artifact Revision**。它不含字节，也不是 **Artifact Revision**。
+_Avoid_: 别名、ID 映射、reference map
+
 **运行 (Run)**:
 一次从起跑到结束的模型执行，用一个运行 id 标识：它在起点领取收件箱里的全部待办项，
 让它们成为 user 回合，再驱动挂在最后一条之后的那条 assistant 回合；当插话或运行中

@@ -155,6 +155,13 @@ owns it, and the source keeps its own record. After the fork, neither session ch
 other.
 _Avoid_: 分支、副本、克隆
 
+**Fork Artifact Reference (分叉产物引用)**:
+The mapping from one ancestral Artifact id to the Artifact that a Fork copied it to. A Fork
+records one for every Artifact id it can inherit, and a reader of an inherited turn resolves
+the source id through it, so the reader opens the Fork's Artifact and revision. It holds no
+bytes and is not an Artifact Revision.
+_Avoid_: alias、ID 映射、reference map
+
 **Run (运行)**:
 One model execution from start to end, identified by a run id. At its start, the run claims
 every inbox item, makes each item a user turn, and then drives the assistant turn that

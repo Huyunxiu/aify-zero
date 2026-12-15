@@ -31,6 +31,7 @@ import type {
   Database,
 } from "@workspace/db";
 import {
+  artifact_fork_reference_table,
   artifact_revision_table,
   artifact_table,
   session_table,
@@ -738,6 +739,19 @@ export class SQLiteArtifactStore implements ArtifactStorePort {
       return;
     }
 
+    const sourceReferences = await this.#db
+      .select()
+      .from(artifact_fork_reference_table)
+      .where(
+        eq(artifact_fork_reference_table.sessionId, input.sourceSessionId)
+      );
+    const sourceIdsByArtifact = new Map<string, string[]>();
+    for (const reference of sourceReferences) {
+      const ids = sourceIdsByArtifact.get(reference.artifactId) ?? [];
+      ids.push(reference.sourceArtifactId);
+      sourceIdsByArtifact.set(reference.artifactId, ids);
+    }
+
     await this.#db.transaction(async (tx) => {
       for (const artifact of sourceArtifacts) {
         const revs = matchingByArtifact.get(artifact.id);
@@ -761,6 +775,18 @@ export class SQLiteArtifactStore implements ArtifactStorePort {
           updatedAt: latestRev.createdAt,
         });
 
+        const sourceIds = new Set([
+          artifact.id,
+          ...(sourceIdsByArtifact.get(artifact.id) ?? []),
+        ]);
+        for (const sourceArtifactId of sourceIds) {
+          await tx.insert(artifact_fork_reference_table).values({
+            sessionId: input.targetSessionId,
+            sourceArtifactId,
+            artifactId: newArtifactId,
+          });
+        }
+
         for (const rev of revs) {
           await tx.insert(artifact_revision_table).values({
             id: randomUUID(),
@@ -782,6 +808,37 @@ export class SQLiteArtifactStore implements ArtifactStorePort {
         }
       }
     });
+  }
+
+  /**
+   * Source Artifact ids that this Fork maps to its own Artifact ids.
+   *
+   * A Fork reads inherited turns from the sessions it forked from. Those turns
+   * carry the source Artifact ids, so a reader resolves each id here before it
+   * returns a summary or a step. An Artifact that the Fork deleted does not
+   * resolve.
+   */
+  async listForkArtifactReferences(
+    sessionId: string
+  ): Promise<ReadonlyMap<string, string>> {
+    const rows = await this.#db
+      .select({
+        sourceArtifactId: artifact_fork_reference_table.sourceArtifactId,
+        artifactId: artifact_fork_reference_table.artifactId,
+      })
+      .from(artifact_fork_reference_table)
+      .innerJoin(
+        artifact_table,
+        eq(artifact_fork_reference_table.artifactId, artifact_table.id)
+      )
+      .where(
+        and(
+          eq(artifact_fork_reference_table.sessionId, sessionId),
+          isNull(artifact_table.deletedAt)
+        )
+      );
+
+    return new Map(rows.map((row) => [row.sourceArtifactId, row.artifactId]));
   }
 
   async resolveRevisionFile(input: {
