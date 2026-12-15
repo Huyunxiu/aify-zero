@@ -1,5 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { PROVIDER_PRESETS, slugifyProviderId } from "@workspace/shared/model";
+import {
+  modelSupportsReasoning,
+  PROVIDER_PRESETS,
+  slugifyProviderId,
+} from "@workspace/shared/model";
 import type { ModelProtocol, ModelRef } from "@workspace/shared/model";
 import { providerKeyReference } from "@workspace/shared/provider-key";
 import { ModelLogo } from "@workspace/ui/blocks/model-logo";
@@ -52,8 +56,14 @@ import {
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ProviderModelPicker } from "./provider-model-picker";
-import type { ProviderModelRow } from "./provider-model-picker";
+import {
+  ProviderModelPicker,
+  useProviderModelCatalog,
+} from "./provider-model-picker";
+import type {
+  ProviderModelRequest,
+  ProviderModelRow,
+} from "./provider-model-picker";
 import { ProviderPresetSelect } from "./provider-preset-select";
 import {
   SettingGroup,
@@ -400,10 +410,9 @@ export function ProviderSettings() {
                 )
               : [...providers, saved];
             const chosenDefault =
-              defaultModelId !== undefined &&
-              saved.models.some((model) => model.id === defaultModelId)
-                ? { providerId: id, modelId: defaultModelId }
-                : undefined;
+              defaultModelId === undefined
+                ? undefined
+                : { providerId: id, modelId: defaultModelId };
             await save(
               next,
               (settingsQuery.data?.defaultModel ?? null) === null
@@ -459,7 +468,6 @@ function ProviderWorkbench(props: {
   const [step, setStep] = useState<"connect" | "models">("connect");
   const [defaultModelId, setDefaultModelId] = useState<string | undefined>();
   const [addOpen, setAddOpen] = useState(false);
-  const [addSelection, setAddSelection] = useState<ModelRow[]>([]);
   const [showHeaders, setShowHeaders] = useState(
     Object.keys(provider?.headers ?? {}).length > 0
   );
@@ -494,6 +502,25 @@ function ProviderWorkbench(props: {
     () => parseHeaders(draft.headersText),
     [draft.headersText]
   );
+  const modelSource = useMemo(
+    () => ({
+      baseURL: draft.baseURL,
+      apiKey: draft.apiKey,
+      ...(keyEnv === undefined ? {} : { apiKeyEnv: keyEnv }),
+      ...(headers === undefined ? {} : { headers }),
+    }),
+    [draft.baseURL, draft.apiKey, keyEnv, headers]
+  );
+  const {
+    catalog: modelCatalog,
+    ensure: ensureModelCatalog,
+    reset: resetModelCatalog,
+  } = useProviderModelCatalog(modelSource);
+  const selectedDefaultId =
+    provider === undefined && props.canChooseDefault
+      ? (draft.models.find((model) => model.id === defaultModelId)?.id ??
+        draft.models[0]?.id)
+      : undefined;
 
   useEffect(() => {
     if (editingModelId) {
@@ -515,21 +542,6 @@ function ProviderWorkbench(props: {
     previousStep.current = step;
   }, [step]);
 
-  useEffect(() => {
-    if (provider !== undefined || !props.canChooseDefault) {
-      return;
-    }
-    setDefaultModelId((current) => {
-      if (
-        current !== undefined &&
-        draft.models.some((model) => model.id === current)
-      ) {
-        return current;
-      }
-      return draft.models[0]?.id;
-    });
-  }, [draft.models, props.canChooseDefault, provider]);
-
   const patch = (values: Partial<Draft>) =>
     setDraft((current) => ({ ...current, ...values }));
 
@@ -541,6 +553,7 @@ function ProviderWorkbench(props: {
     }));
     if (provider === undefined) {
       setDefaultModelId(undefined);
+      resetModelCatalog();
     }
   };
 
@@ -597,17 +610,9 @@ function ProviderWorkbench(props: {
     setDraft((current) => ({ ...current, models }));
   };
 
-  const openAddModels = (open: boolean) => {
-    setAddOpen(open);
-    if (!open) {
-      setAddSelection([]);
-    }
-  };
-
-  const confirmAddModels = () => {
-    addModels(addSelection);
-    setAddOpen(false);
-    setAddSelection([]);
+  const enterModels = () => {
+    ensureModelCatalog();
+    setStep("models");
   };
 
   const submit = async () => {
@@ -623,10 +628,8 @@ function ProviderWorkbench(props: {
         headers,
         active: draft.active,
         models: draft.models,
-        ...(provider === undefined &&
-        props.canChooseDefault &&
-        defaultModelId !== undefined
-          ? { defaultModelId }
+        ...(provider === undefined && selectedDefaultId !== undefined
+          ? { defaultModelId: selectedDefaultId }
           : {}),
       });
     } catch (saveError) {
@@ -716,7 +719,7 @@ function ProviderWorkbench(props: {
               <li className="flex items-center gap-1.5">
                 {step === "models" ? (
                   <button
-                    className="inline-flex items-center gap-1 text-muted-foreground transition-colors hover:text-foreground focus-visible:underline"
+                    className="inline-flex items-center gap-1 text-muted-foreground transition-colors hover:text-foreground"
                     onClick={() => setStep("connect")}
                     type="button"
                   >
@@ -756,11 +759,8 @@ function ProviderWorkbench(props: {
           {provider === undefined && step === "models" ? (
             <section className="px-5 py-4">
               <ProviderModelPicker
-                apiKey={draft.apiKey}
-                apiKeyEnv={keyEnv}
-                baseURL={draft.baseURL}
-                defaultModelId={defaultModelId}
-                headers={headers}
+                catalog={modelCatalog}
+                defaultModelId={selectedDefaultId}
                 onDefaultModelIdChange={setDefaultModelId}
                 onSelectedChange={changeModels}
                 providerIcon={preset?.icon}
@@ -945,7 +945,7 @@ function ProviderWorkbench(props: {
                     <span className="text-muted-foreground text-xs tabular-nums">
                       {draft.models.length}
                     </span>
-                    <Popover open={addOpen} onOpenChange={openAddModels}>
+                    <Popover open={addOpen} onOpenChange={setAddOpen}>
                       <PopoverTrigger
                         render={
                           <Button
@@ -966,37 +966,13 @@ function ProviderWorkbench(props: {
                         <PopoverTitle className="sr-only">
                           {t("settings.provider.addModelsTitle")}
                         </PopoverTitle>
-                        <ProviderModelPicker
-                          apiKey={draft.apiKey}
-                          apiKeyEnv={keyEnv}
-                          baseURL={draft.baseURL}
-                          headers={headers}
-                          onSelectedChange={setAddSelection}
+                        <AddModelsPicker
+                          existingIds={draft.models.map((model) => model.id)}
+                          onAdd={addModels}
+                          onClose={() => setAddOpen(false)}
                           providerIcon={preset?.icon}
-                          selected={addSelection}
-                          unavailableIds={draft.models.map((model) => model.id)}
+                          request={modelSource}
                         />
-                        <div className="mt-1 flex justify-end gap-2">
-                          <Button
-                            onClick={() => openAddModels(false)}
-                            size="xs"
-                            type="button"
-                            variant="ghost"
-                          >
-                            {t("settings.provider.cancel")}
-                          </Button>
-                          {addSelection.length > 0 ? (
-                            <Button
-                              onClick={confirmAddModels}
-                              size="xs"
-                              type="button"
-                            >
-                              {t("settings.provider.addSelected", {
-                                count: addSelection.length,
-                              })}
-                            </Button>
-                          ) : null}
-                        </div>
                       </PopoverContent>
                     </Popover>
                   </div>
@@ -1028,9 +1004,9 @@ function ProviderWorkbench(props: {
                                 <span className="truncate text-sm">
                                   {model.name}
                                 </span>
-                                {model.reasoning === true ? (
+                                {modelSupportsReasoning(model) ? (
                                   <Badge
-                                    className="h-4 shrink-0 px-1 text-[10px]"
+                                    className="h-4 shrink-0 px-1 text-xs"
                                     variant="outline"
                                   >
                                     {t("modelCapability.reasoning")}
@@ -1038,7 +1014,7 @@ function ProviderWorkbench(props: {
                                 ) : null}
                               </span>
                               {model.name === model.id ? null : (
-                                <span className="block truncate font-mono text-[11px] text-muted-foreground">
+                                <span className="block truncate font-mono text-xs text-muted-foreground">
                                   {model.id}
                                 </span>
                               )}
@@ -1203,7 +1179,7 @@ function ProviderWorkbench(props: {
                   </Button>
                   <Button
                     disabled={!canSubmit || saving}
-                    onClick={() => setStep("models")}
+                    onClick={enterModels}
                     type="button"
                   >
                     {t("settings.provider.next")}
@@ -1234,6 +1210,50 @@ function ProviderWorkbench(props: {
         </footer>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function AddModelsPicker(props: {
+  request: ProviderModelRequest;
+  existingIds: readonly string[];
+  providerIcon?: string;
+  onAdd: (models: ModelRow[]) => void;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const [selected, setSelected] = useState<ModelRow[]>([]);
+  const { catalog, ensure } = useProviderModelCatalog(props.request);
+
+  useEffect(() => {
+    ensure();
+  }, [ensure]);
+
+  return (
+    <>
+      <ProviderModelPicker
+        catalog={catalog}
+        onSelectedChange={setSelected}
+        providerIcon={props.providerIcon}
+        selected={selected}
+        unavailableIds={props.existingIds}
+      />
+      <div className="mt-1 flex justify-end gap-2">
+        <Button onClick={props.onClose} size="xs" type="button" variant="ghost">
+          {t("settings.provider.cancel")}
+        </Button>
+        <Button
+          disabled={selected.length === 0}
+          onClick={() => {
+            props.onAdd(selected);
+            props.onClose();
+          }}
+          size="xs"
+          type="button"
+        >
+          {t("settings.provider.addSelected", { count: selected.length })}
+        </Button>
+      </div>
+    </>
   );
 }
 
@@ -1357,7 +1377,7 @@ function ModelEditor(props: {
       <div className="mt-3 flex items-center justify-between">
         <label className="flex items-center gap-2 text-xs">
           <Checkbox
-            checked={model.reasoning === true}
+            checked={modelSupportsReasoning(model)}
             className="size-3.5"
             onCheckedChange={(checked) =>
               onChange({ reasoning: checked === true })

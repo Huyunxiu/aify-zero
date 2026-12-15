@@ -11,9 +11,8 @@ import {
 import { Spinner } from "@workspace/ui/components/spinner";
 import { formatContext } from "@workspace/ui/lib/context-window";
 import { client } from "@workspace/ui/lib/orpc";
-import { cn } from "@workspace/ui/lib/utils";
 import { PlusIcon, RefreshCw, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 type SettingsData = Awaited<ReturnType<typeof client.setting.get>>;
@@ -22,16 +21,25 @@ export type ProviderModelRow =
 type ListedModel = Awaited<
   ReturnType<typeof client.setting.listModels>
 >["models"][number];
+export type ProviderModelRequest = Parameters<
+  typeof client.setting.listModels
+>[0];
+
+export type ProviderModelCatalog = {
+  error: string;
+  models: readonly ListedModel[];
+  phase: "loading" | "ready" | "error";
+  retry: () => void;
+};
 
 function listedModelRow(listed: ListedModel): ProviderModelRow {
-  // The model schema requires both modality lists, while the list endpoint can
-  // return only one of them. An absent side stays empty.
+  // The model schema needs both modality lists. A partial answer stays unset.
   const modalities =
-    listed.input === undefined && listed.output === undefined
+    listed.input === undefined || listed.output === undefined
       ? undefined
       : {
-          input: [...(listed.input ?? [])],
-          output: [...(listed.output ?? [])],
+          input: [...listed.input],
+          output: [...listed.output],
         };
 
   return {
@@ -49,11 +57,83 @@ function manualModelRow(id: string): ProviderModelRow {
   return { active: true, id, name: id };
 }
 
+export function useProviderModelCatalog(source: ProviderModelRequest): {
+  catalog: ProviderModelCatalog;
+  ensure: () => void;
+  reset: () => void;
+} {
+  const [phase, setPhase] = useState<ProviderModelCatalog["phase"]>("loading");
+  const [models, setModels] = useState<ListedModel[]>([]);
+  const [error, setError] = useState("");
+  const requestSeq = useRef(0);
+  const loadedKey = useRef<string | null>(null);
+  const configKey = JSON.stringify([
+    source.baseURL,
+    source.apiKey,
+    source.apiKeyEnv,
+    source.headers ?? {},
+  ]);
+
+  const load = useCallback(async () => {
+    const sequence = ++requestSeq.current;
+    loadedKey.current = configKey;
+    setPhase("loading");
+    setError("");
+    try {
+      const { models: listed } = await client.setting.listModels(source);
+      if (sequence !== requestSeq.current) {
+        return;
+      }
+      setModels(listed);
+      setPhase("ready");
+    } catch (loadError: unknown) {
+      if (sequence !== requestSeq.current) {
+        return;
+      }
+      setError(
+        loadError instanceof Error ? loadError.message : String(loadError)
+      );
+      setPhase("error");
+    }
+  }, [configKey, source]);
+
+  const ensure = useCallback(() => {
+    if (loadedKey.current === configKey) {
+      return;
+    }
+    void load();
+  }, [configKey, load]);
+
+  const retry = useCallback(() => {
+    void load();
+  }, [load]);
+
+  const reset = useCallback(() => {
+    requestSeq.current += 1;
+    loadedKey.current = null;
+    setModels([]);
+    setError("");
+    setPhase("loading");
+  }, []);
+
+  useEffect(
+    () => () => {
+      requestSeq.current += 1;
+      // StrictMode remounts effects; let the next ensure fetch again.
+      loadedKey.current = null;
+    },
+    []
+  );
+
+  return {
+    catalog: { error, models, phase, retry },
+    ensure,
+    reset,
+  };
+}
+
 export function ProviderModelPicker(props: {
-  baseURL: string;
-  apiKey: string;
-  apiKeyEnv?: string;
-  headers?: Record<string, string>;
+  catalog: ProviderModelCatalog;
   unavailableIds?: readonly string[];
   selected: readonly ProviderModelRow[];
   onSelectedChange: (models: ProviderModelRow[]) => void;
@@ -61,53 +141,17 @@ export function ProviderModelPicker(props: {
   defaultModelId?: string;
   onDefaultModelIdChange?: (modelId: string) => void;
   providerIcon?: string;
-  className?: string;
 }) {
   const { t } = useTranslation();
-  const [phase, setPhase] = useState<"loading" | "ready" | "error">("loading");
-  const [catalog, setCatalog] = useState<ListedModel[]>([]);
-  const [error, setError] = useState("");
   const [query, setQuery] = useState("");
-  const [reloadKey, setReloadKey] = useState(0);
-  const { apiKey, apiKeyEnv, baseURL, headers } = props;
-
-  useEffect(() => {
-    let current = true;
-    setPhase("loading");
-    setError("");
-    void client.setting
-      .listModels({
-        baseURL,
-        apiKey,
-        ...(apiKeyEnv === undefined ? {} : { apiKeyEnv }),
-        ...(headers === undefined ? {} : { headers }),
-      })
-      .then(({ models }) => {
-        if (!current) {
-          return;
-        }
-        setCatalog(models);
-        setPhase("ready");
-      })
-      .catch((loadError: unknown) => {
-        if (!current) {
-          return;
-        }
-        setError(
-          loadError instanceof Error ? loadError.message : String(loadError)
-        );
-        setPhase("error");
-      });
-    return () => {
-      current = false;
-    };
-  }, [apiKey, apiKeyEnv, baseURL, headers, reloadKey]);
+  const { catalog } = props;
+  const { error, models, phase, retry } = catalog;
 
   const unavailable = new Set(props.unavailableIds);
   const selectedIds = new Set(props.selected.map((model) => model.id));
   const needle = query.trim();
   const needleLower = needle.toLowerCase();
-  const listed = catalog.filter((model) => !unavailable.has(model.id));
+  const listed = models.filter((model) => !unavailable.has(model.id));
   const visible = listed.filter(
     (model) =>
       needleLower.length === 0 ||
@@ -115,16 +159,16 @@ export function ProviderModelPicker(props: {
       model.name.toLowerCase().includes(needleLower)
   );
   const knownIds = new Set([
-    ...catalog.map((model) => model.id),
+    ...models.map((model) => model.id),
     ...unavailable,
     ...selectedIds,
   ]);
   const showManual = needle.length > 0 && !knownIds.has(needle);
   const allVisibleSelected =
     visible.length > 0 && visible.every((model) => selectedIds.has(model.id));
-  const currentDefault =
-    props.selected.find((model) => model.id === props.defaultModelId) ??
-    props.selected[0];
+  const currentDefault = props.selected.find(
+    (model) => model.id === props.defaultModelId
+  );
 
   const toggle = (model: ListedModel) => {
     if (selectedIds.has(model.id)) {
@@ -159,7 +203,7 @@ export function ProviderModelPicker(props: {
   };
 
   return (
-    <div className={cn("flex flex-col gap-2", props.className)}>
+    <div className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
         <Input
           aria-label={t("settings.provider.searchModels")}
@@ -188,6 +232,19 @@ export function ProviderModelPicker(props: {
           </Button>
         ) : null}
       </div>
+
+      {showManual ? (
+        <Button
+          className="w-full justify-start"
+          onClick={addManual}
+          size="sm"
+          type="button"
+          variant="ghost"
+        >
+          <PlusIcon />
+          {t("settings.provider.useModelId", { id: needle })}
+        </Button>
+      ) : null}
 
       {props.selected.length > 0 ? (
         <ul
@@ -259,19 +316,6 @@ export function ProviderModelPicker(props: {
         </div>
       ) : null}
 
-      {showManual ? (
-        <Button
-          className="w-full justify-start"
-          onClick={addManual}
-          size="sm"
-          type="button"
-          variant="ghost"
-        >
-          <PlusIcon />
-          {t("settings.provider.useModelId", { id: needle })}
-        </Button>
-      ) : null}
-
       {phase === "loading" ? (
         <output className="flex items-center gap-2 py-3 text-muted-foreground text-xs">
           <Spinner />
@@ -282,12 +326,7 @@ export function ProviderModelPicker(props: {
           <p className="min-w-0 flex-1 text-destructive text-xs" role="alert">
             {error}
           </p>
-          <Button
-            onClick={() => setReloadKey((current) => current + 1)}
-            size="xs"
-            type="button"
-            variant="ghost"
-          >
+          <Button onClick={retry} size="xs" type="button" variant="ghost">
             <RefreshCw />
             {t("settings.provider.retry")}
           </Button>

@@ -52,12 +52,7 @@ test("a new provider and its model are created in two steps", async ({
         rules: [{ answer: "OK" }],
       },
     });
-    await page.goto(stack.loginUrl);
-    await expect(page.getByText("New Session", { exact: true })).toBeVisible();
-
-    await page.getByRole("button", { name: "Settings" }).click();
-    await page.getByRole("button", { name: "Providers" }).click();
-    await expect(page).toHaveURL(/\/settings\/provider$/u);
+    await openProviderSettings(page, stack.loginUrl);
 
     await page.getByRole("button", { name: "Add provider" }).click();
     await expect(
@@ -75,6 +70,11 @@ test("a new provider and its model are created in two steps", async ({
     );
 
     await page.getByRole("button", { name: "Next" }).click();
+    await expect(
+      page.getByRole("textbox", {
+        name: "Search models or enter a model id",
+      })
+    ).toBeFocused();
 
     // Entering the model step fetches the list; no Fetch button is present.
     const model = page.getByRole("checkbox", { name: MODEL, exact: true });
@@ -228,6 +228,7 @@ test("going back and changing the endpoint clears the chosen models", async ({
     ).toBeVisible();
 
     await page.getByRole("button", { name: "Back", exact: true }).click();
+    await expect(page.getByPlaceholder("e.g. OpenRouter")).toBeFocused();
     await page
       .getByPlaceholder("e.g. OpenRouter")
       .fill("Back provider renamed");
@@ -291,8 +292,14 @@ test("the edit dialog adds models from the same picker", async ({ page }) => {
       .getByRole("button", { name: "Edit target", exact: true })
       .click();
     await page.getByRole("button", { name: "Add models" }).click();
+    await expect(
+      page.getByRole("textbox", {
+        name: "Search models or enter a model id",
+      })
+    ).toBeFocused();
     const model = page.getByRole("checkbox", { name: MODEL, exact: true });
     await expect(model).toBeVisible();
+    await expect(page.getByRole("button", { name: "Add 0" })).toBeDisabled();
     await model.check();
     await page.getByRole("button", { name: "Add 1" }).click();
     await expect(
