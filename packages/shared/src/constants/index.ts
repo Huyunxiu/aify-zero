@@ -88,6 +88,8 @@ export const IPC_CHANNELS = {
   LANGUAGE: "app-language",
   /** Renderer -> main process: open a local folder or file in the OS file manager. */
   OPEN_PATH: "open-path",
+  /** Renderer -> main process: open an external HTTP(S) URL in the system browser. */
+  OPEN_EXTERNAL: "open-external",
 };
 
 /**

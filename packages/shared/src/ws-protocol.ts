@@ -51,6 +51,15 @@ export type BotsChangedData = {
   readonly action: "created" | "updated" | "deleted";
 };
 
+/** An Artifact in a session was presented, updated, archived, or deleted. */
+export const ARTIFACTS_CHANGED_MESSAGE_TYPE = "artifacts.changed";
+
+/** Which session Artifact changed. */
+export type ArtifactsChangedData = {
+  readonly sessionId: string;
+  readonly artifactId?: string;
+};
+
 /** 一次投递的内容：标题、正文，以及它指向的会话与回合。 */
 export type OutboxDelivery = {
   /** 发件项 id；回执用它。 */
@@ -163,6 +172,35 @@ export function parseBotsChanged(data: unknown): BotsChangedData {
   }
 
   return botId === undefined ? { action } : { action, botId };
+}
+
+/**
+ * Validate one `artifacts.changed` payload.
+ *
+ * @param data - The `data` of the message.
+ * @returns The checked payload.
+ * @throws {Error} When the payload is not an object or lacks a valid sessionId.
+ */
+export function parseArtifactsChanged(data: unknown): ArtifactsChangedData {
+  if (!isRecord(data)) {
+    throw new Error("ws: artifacts.changed data must be an object");
+  }
+
+  const { sessionId, artifactId } = data;
+
+  if (!isNonEmptyString(sessionId)) {
+    throw new Error(
+      "ws: artifacts.changed sessionId must be a non-empty string"
+    );
+  }
+
+  if (artifactId !== undefined && !isNonEmptyString(artifactId)) {
+    throw new Error(
+      "ws: artifacts.changed artifactId must be a non-empty string"
+    );
+  }
+
+  return artifactId === undefined ? { sessionId } : { artifactId, sessionId };
 }
 
 /**

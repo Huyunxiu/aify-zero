@@ -11,6 +11,7 @@ import {
   getArtifactInput,
   listBotArtifactsInput,
   listSessionArtifactsInput,
+  prepareLocalOpenArtifactInput,
   restoreArtifactInput,
 } from "./artifact.schema";
 
@@ -80,6 +81,20 @@ export function createArtifactRouter(runtime: ServerRuntime) {
       return { ok: true as const };
     });
 
+  const prepareLocalOpen = publicProcedure
+    .route({
+      method: "POST",
+      path: "/artifacts/{artifactId}/revisions/{revisionId}/prepare-local-open",
+    })
+    .input(prepareLocalOpenArtifactInput)
+    .handler(
+      async ({ input }) =>
+        await runtime.artifactStore.prepareLocalOpen({
+          artifactId: input.artifactId,
+          revisionId: input.revisionId,
+        })
+    );
+
   const restore = publicProcedure
     .route({ method: "POST", path: "/artifacts/{artifactId}/restore" })
     .input(restoreArtifactInput)
@@ -122,6 +137,7 @@ export function createArtifactRouter(runtime: ServerRuntime) {
     get,
     list,
     listByBot,
+    prepareLocalOpen,
     restore,
   };
 }

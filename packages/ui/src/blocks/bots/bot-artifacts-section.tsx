@@ -7,9 +7,15 @@ import { Badge } from "@workspace/ui/components/badge";
 import { Button } from "@workspace/ui/components/button";
 import { Switch } from "@workspace/ui/components/switch";
 import { toast } from "@workspace/ui/components/toast";
+import { hasDesktopBridge } from "@workspace/ui/lib/desktop";
 import { client } from "@workspace/ui/lib/orpc";
 import { cn } from "@workspace/ui/lib/utils";
-import { ArrowUpRightIcon, LayersIcon, PlayIcon } from "lucide-react";
+import {
+  ArrowUpRightIcon,
+  LayersIcon,
+  Maximize2Icon,
+  PlayIcon,
+} from "lucide-react";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
@@ -19,7 +25,12 @@ import {
   ArtifactExportControls,
   ArtifactRevisionControls,
 } from "../preview/artifact-toolbar";
-import { artifactFileUrl, formatArtifactBytes } from "../preview/artifact-url";
+import {
+  artifactFileUrl,
+  buildArtifactExternalOpener,
+  formatArtifactBytes,
+  useOpenArtifactPage,
+} from "../preview/artifact-url";
 import { RelativeTime } from "../relative-time";
 import { Hint } from "../session-panel/hint";
 import { useBotSettings } from "./bot-settings-context";
@@ -104,6 +115,19 @@ export function BotArtifactsSection() {
   const localEntryPath =
     activeRevision !== undefined
       ? detail?.localEntryPaths[activeRevision.id]
+      : undefined;
+  const openArtifactPage = useOpenArtifactPage();
+  const openPageLabel = hasDesktopBridge()
+    ? t("artifacts.openFullScreen")
+    : t("artifacts.openInNewTab");
+  const openExternal =
+    selectedItem && detail && activeRevision
+      ? buildArtifactExternalOpener({
+          artifactId: detail.id,
+          sessionId: selectedItem.sessionId,
+          revision: activeRevision,
+          kind: detail.kind,
+        })
       : undefined;
 
   return (
@@ -229,12 +253,31 @@ export function BotArtifactsSection() {
 
                   <div className="flex flex-wrap items-center gap-1.5">
                     <ArtifactExportControls
-                      localEntryPath={localEntryPath}
+                      artifactId={detail.id}
+                      kind={detail.kind}
                       revision={activeRevision}
                       sessionId={selectedItem.sessionId}
                       showLabels
                       title={detail.title}
                     />
+                    <Button
+                      aria-label={openPageLabel}
+                      onClick={() =>
+                        openArtifactPage({
+                          sessionId: selectedItem.sessionId,
+                          artifactId: detail.id,
+                          revisionNumber: activeRevision.revisionNumber,
+                          ...(mode === "source" ? { mode } : {}),
+                        })
+                      }
+                      size="xs"
+                      title={openPageLabel}
+                      type="button"
+                      variant="ghost"
+                    >
+                      <Maximize2Icon className="size-3.5" />
+                      {openPageLabel}
+                    </Button>
                     <Button
                       onClick={() => {
                         void navigate({
@@ -283,6 +326,7 @@ export function BotArtifactsSection() {
                     kind={detail.kind}
                     localEntryPath={localEntryPath}
                     mode={mode}
+                    onOpenExternal={openExternal}
                     reloadKey={reloadKey}
                     title={detail.title}
                     totalBytes={activeRevision.totalBytes}

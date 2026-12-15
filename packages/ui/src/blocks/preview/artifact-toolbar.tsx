@@ -1,11 +1,15 @@
 import type { ArtifactKind, ArtifactRevision } from "@workspace/agent-client";
 import { Button, buttonVariants } from "@workspace/ui/components/button";
-import { isDesktopShell, openLocalPath } from "@workspace/ui/lib/desktop";
+import { hasDesktopBridge } from "@workspace/ui/lib/desktop";
 import { DownloadIcon, ExternalLinkIcon, RotateCwIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { supportsSourceToggle } from "./artifact-preview";
-import { artifactFileUrl, primaryArtifactFile } from "./artifact-url";
+import {
+  artifactFileUrl,
+  primaryArtifactFile,
+  triggerOpenArtifactInSystemApp,
+} from "./artifact-url";
 
 export type ArtifactRevisionControlsProps = {
   readonly revisions: readonly ArtifactRevision[];
@@ -80,19 +84,21 @@ export function ArtifactRevisionControls({
 }
 
 export type ArtifactExportControlsProps = {
+  readonly artifactId: string;
+  readonly kind: ArtifactKind;
   readonly sessionId: string;
   readonly revision: ArtifactRevision;
   readonly title: string;
-  readonly localEntryPath?: string;
   readonly showLabels?: boolean;
 };
 
 /** Shared Download and Desktop Open actions for an Artifact Revision. */
 export function ArtifactExportControls({
+  artifactId,
+  kind,
   sessionId,
   revision,
   title,
-  localEntryPath,
   showLabels = false,
 }: ArtifactExportControlsProps) {
   const { t } = useTranslation();
@@ -120,11 +126,17 @@ export function ArtifactExportControls({
           {showLabels ? t("artifacts.download") : null}
         </a>
       ) : null}
-      {isDesktopShell && localEntryPath ? (
+      {hasDesktopBridge() && primaryFile !== undefined ? (
         <Button
           aria-label={t("artifacts.openExternal")}
           onClick={() => {
-            void openLocalPath(localEntryPath);
+            triggerOpenArtifactInSystemApp({
+              artifactId,
+              sessionId,
+              revisionId: revision.id,
+              kind,
+              primaryFilePath: primaryFile.relativePath,
+            });
           }}
           size={showLabels ? "xs" : "icon-xs"}
           title={t("artifacts.openExternal")}

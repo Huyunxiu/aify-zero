@@ -1,7 +1,7 @@
 import type { ArtifactKind } from "@workspace/agent-client";
 import { Badge } from "@workspace/ui/components/badge";
 import { Button, buttonVariants } from "@workspace/ui/components/button";
-import { isDesktopShell, openLocalPath } from "@workspace/ui/lib/desktop";
+import { hasDesktopBridge, openLocalPath } from "@workspace/ui/lib/desktop";
 import {
   DownloadIcon,
   ExternalLinkIcon,
@@ -23,6 +23,7 @@ export type FileCardPreviewProps = {
   readonly description?: string | null;
   readonly downloadUrl: string;
   readonly localPath?: string;
+  readonly onOpenExternal?: () => void;
 };
 
 function iconForFile(kind: ArtifactKind, filename: string) {
@@ -49,6 +50,7 @@ export function FileCardPreview({
   description,
   downloadUrl,
   localPath,
+  onOpenExternal,
 }: FileCardPreviewProps) {
   const { t } = useTranslation();
   const Icon = iconForFile(kind, filename);
@@ -101,10 +103,17 @@ export function FileCardPreview({
             <DownloadIcon className="size-3.5" />
             {t("artifacts.download")}
           </a>
-          {isDesktopShell && localPath ? (
+          {hasDesktopBridge() &&
+          (onOpenExternal !== undefined || localPath !== undefined) ? (
             <Button
               onClick={() => {
-                void openLocalPath(localPath);
+                if (onOpenExternal !== undefined) {
+                  onOpenExternal();
+                  return;
+                }
+                if (localPath !== undefined) {
+                  void openLocalPath(localPath);
+                }
               }}
               size="sm"
               type="button"

@@ -20,6 +20,8 @@ declare global {
       setLanguage?(language: string): void;
       /** Open a local directory or file in the OS file manager. */
       openPath?(targetPath: string): Promise<string>;
+      /** Open an HTTP(S) URL in the system browser. */
+      openExternal?(targetUrl: string): Promise<void>;
     };
   }
 }

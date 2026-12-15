@@ -5,12 +5,14 @@ import { Badge } from "@workspace/ui/components/badge";
 import { Button } from "@workspace/ui/components/button";
 import { Switch } from "@workspace/ui/components/switch";
 import { toast } from "@workspace/ui/components/toast";
+import { hasDesktopBridge } from "@workspace/ui/lib/desktop";
 import { client } from "@workspace/ui/lib/orpc";
 import { cn } from "@workspace/ui/lib/utils";
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
   LayersIcon,
+  Maximize2Icon,
   PanelRightIcon,
   RotateCcwIcon,
   Trash2Icon,
@@ -24,7 +26,12 @@ import {
   ArtifactExportControls,
   ArtifactRevisionControls,
 } from "../preview/artifact-toolbar";
-import { artifactFileUrl, formatArtifactBytes } from "../preview/artifact-url";
+import {
+  artifactFileUrl,
+  buildArtifactExternalOpener,
+  formatArtifactBytes,
+  useOpenArtifactPage,
+} from "../preview/artifact-url";
 import { RelativeTime } from "../relative-time";
 import { Hint } from "./hint";
 import { SplitLayout, useTreePanel } from "./split-layout";
@@ -255,6 +262,19 @@ export function ArtifactsView({
     activeRevision !== undefined
       ? detail?.localEntryPaths[activeRevision.id]
       : undefined;
+  const openArtifactPage = useOpenArtifactPage();
+  const openPageLabel = hasDesktopBridge()
+    ? t("artifacts.openFullScreen")
+    : t("artifacts.openInNewTab");
+  const openExternal =
+    detail && activeRevision
+      ? buildArtifactExternalOpener({
+          artifactId: detail.id,
+          sessionId,
+          revision: activeRevision,
+          kind: detail.kind,
+        })
+      : undefined;
 
   return (
     <div className="flex h-full flex-col" data-part="artifacts-view">
@@ -305,11 +325,31 @@ export function ArtifactsView({
                 </Button>
               ) : null}
               <ArtifactExportControls
-                localEntryPath={localEntryPath}
+                artifactId={detail.id}
+                kind={detail.kind}
                 revision={activeRevision}
                 sessionId={sessionId}
                 title={detail.title}
               />
+              <Button
+                aria-label={openPageLabel}
+                onClick={() =>
+                  openArtifactPage({
+                    sessionId,
+                    artifactId: detail.id,
+                    ...(pinnedSelection
+                      ? { revisionNumber: activeRevision.revisionNumber }
+                      : {}),
+                    ...(mode === "source" ? { mode } : {}),
+                  })
+                }
+                size="icon-xs"
+                title={openPageLabel}
+                type="button"
+                variant="ghost"
+              >
+                <Maximize2Icon className="size-3.5" />
+              </Button>
               <Button
                 aria-label={
                   detail.archivedAt === null
@@ -402,6 +442,7 @@ export function ArtifactsView({
               kind={detail.kind}
               localEntryPath={localEntryPath}
               mode={mode}
+              onOpenExternal={openExternal}
               reloadKey={reloadKey}
               title={detail.title}
               totalBytes={activeRevision.totalBytes}

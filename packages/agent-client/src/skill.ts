@@ -5,10 +5,10 @@
  */
 export type SkillMetadata = Record<string, unknown>;
 
-/** 技能从哪里加载。以后接数据库时用 `database`，不影响排序语义。 */
-export type SkillSourceKind = "filesystem" | "database";
+/** Where a skill is loaded from. Built-in skills live in application code. */
+export type SkillSourceKind = "filesystem" | "database" | "builtin";
 
-export type SkillCategory = "project" | "bot" | "global";
+export type SkillCategory = "project" | "bot" | "global" | "builtin";
 
 /**
  * One kind of problem a scan can meet. The server does not write prose: the

@@ -1087,6 +1087,7 @@ export type ArtifactFileColumn = {
   mediaType: string;
   width?: number;
   height?: number;
+  blobOwnerSessionId?: string;
 };
 
 /**

@@ -256,4 +256,69 @@ describe("artifact snapshot store", () => {
     expect(snapshot.fileCount).toBe(1);
     expect(snapshot.files[0]?.relativePath).toBe("app.html");
   });
+
+  test("aligns nested files and subdirectories relative to baseSourcePath", async () => {
+    const workspace = createTempDir("art-ws-");
+    const sessionDir = createTempDir("art-sess-");
+    const siteDir = join(workspace, "site");
+    mkdirSync(join(siteDir, "styles"), { recursive: true });
+    mkdirSync(join(siteDir, "assets", "icons"), { recursive: true });
+    writeFileSync(join(siteDir, "index.html"), "<h1>home</h1>");
+    writeFileSync(join(siteDir, "styles", "main.css"), "body{}");
+    writeFileSync(join(siteDir, "assets", "icons", "logo.svg"), "<svg/>");
+
+    const single = await saveArtifactSnapshot({
+      paths: ["site/styles/main.css"],
+      baseSourcePath: "site",
+      primaryProjectDir: workspace,
+      allowedRoots: [workspace, sessionDir],
+      sessionDir,
+    });
+    expect(single.files.map((f) => f.relativePath)).toStrictEqual([
+      "styles/main.css",
+    ]);
+
+    const subDir = await saveArtifactSnapshot({
+      paths: ["site/assets"],
+      baseSourcePath: "site",
+      primaryProjectDir: workspace,
+      allowedRoots: [workspace, sessionDir],
+      sessionDir,
+    });
+    expect(subDir.files.map((f) => f.relativePath)).toStrictEqual([
+      "assets/icons/logo.svg",
+    ]);
+
+    const fileBase = await saveArtifactSnapshot({
+      paths: ["site/styles/main.css"],
+      baseSourcePath: "site/index.html",
+      primaryProjectDir: workspace,
+      allowedRoots: [workspace, sessionDir],
+      sessionDir,
+    });
+    expect(fileBase.files.map((f) => f.relativePath)).toStrictEqual([
+      "styles/main.css",
+    ]);
+
+    await expect(
+      saveArtifactSnapshot({
+        paths: ["site/styles/main.css"],
+        baseSourcePath: "missing-site",
+        primaryProjectDir: workspace,
+        allowedRoots: [workspace, sessionDir],
+        sessionDir,
+      })
+    ).rejects.toThrow(/base source path "missing-site" is unavailable/i);
+
+    const rootBase = await saveArtifactSnapshot({
+      paths: ["site/styles/main.css"],
+      baseSourcePath: "",
+      primaryProjectDir: workspace,
+      allowedRoots: [workspace, sessionDir],
+      sessionDir,
+    });
+    expect(rootBase.files.map((f) => f.relativePath)).toStrictEqual([
+      "site/styles/main.css",
+    ]);
+  });
 });

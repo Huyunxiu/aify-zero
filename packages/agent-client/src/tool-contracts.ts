@@ -556,6 +556,9 @@ export type PresentArtifactInput = {
   paths?: string[];
   entryPath?: string;
   description?: string;
+  baseRevision?: number;
+  carryFromPrevious?: boolean;
+  removePaths?: string[];
   adoptFrom?: {
     subagentName: string;
     key: string;

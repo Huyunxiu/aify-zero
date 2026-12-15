@@ -28,6 +28,7 @@
     "check:stories": "tsx scripts/check-stories.ts",
     "check:comments": "tsx scripts/check-comment-language.ts",
     "icons": "tsx scripts/generate-icons.ts",
+    "build:artifact-assets": "tsx scripts/build-artifact-runtime-assets.ts",
     "skills:install": "npx --yes skills@1.9.0 install --frozen-lockfile --agent universal",
     "prepare": "vp config",
     "storybook": "vp run @workspace/ui#storybook"
@@ -41,6 +42,7 @@
     "@orpc/client": "catalog:",
     "@playwright/test": "catalog:",
     "@types/ws": "catalog:",
+    "@ui-sdk/web": "catalog:",
     "@workspace/agent": "workspace:*",
     "@workspace/agent-client": "workspace:*",
     "@workspace/config": "workspace:*",

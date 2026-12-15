@@ -7,6 +7,7 @@ import { frameText } from "@workspace/shared/ws-frame";
  * 不认识调用、响应、超时这些概念，需要它们的东西应该走 `/api/rpc`。
  */
 import {
+  ARTIFACTS_CHANGED_MESSAGE_TYPE,
   BOTS_CHANGED_MESSAGE_TYPE,
   encodeChannelMessage,
   ERROR_MESSAGE_TYPE,
@@ -20,6 +21,7 @@ import {
   WORLD_MESSAGE_TYPE,
 } from "@workspace/shared/ws-protocol";
 import type {
+  ArtifactsChangedData,
   BotsChangedData,
   ChannelMessage,
 } from "@workspace/shared/ws-protocol";
@@ -28,21 +30,20 @@ import type { WebSocket } from "ws";
 import type { OutboxChannels } from "./outbox";
 
 /**
- * The one place that tells every open channel about a Bot change.
- *
- * It is instance scoped: a server runtime owns one, so two runtimes in one
- * process never send a frame to each other's clients.
+ * Instance-scoped broadcast registry that notifies every open channel of changes.
  */
-export interface BotsChangedChannel {
+export interface BroadcastChannel<T> {
   /** Listen for a change; the return removes this listener. */
-  add(listener: (data: BotsChangedData) => void): () => void;
+  add(listener: (data: T) => void): () => void;
   /** Send one change to every listener. */
-  emit(data: BotsChangedData): void;
+  emit(data: T): void;
 }
 
-/** Create the broadcast registry a runtime owns. */
-export const createBotsChangedChannel = (): BotsChangedChannel => {
-  const listeners = new Set<(data: BotsChangedData) => void>();
+export type BotsChangedChannel = BroadcastChannel<BotsChangedData>;
+export type ArtifactsChangedChannel = BroadcastChannel<ArtifactsChangedData>;
+
+function createBroadcastChannel<T>(eventType: string): BroadcastChannel<T> {
+  const listeners = new Set<(data: T) => void>();
 
   return {
     add: (listener) => {
@@ -57,14 +58,20 @@ export const createBotsChangedChannel = (): BotsChangedChannel => {
         try {
           listener(data);
         } catch (error) {
-          // A Bot write commits before it notifies. One broken listener must
-          // not fail that write or hide the change from the other listeners.
-          logger.warn("[ws] a bots.changed listener failed", error);
+          logger.warn(`[ws] a ${eventType} listener failed`, error);
         }
       }
     },
   };
-};
+}
+
+/** Create the Bot change broadcast registry a runtime owns. */
+export const createBotsChangedChannel = (): BotsChangedChannel =>
+  createBroadcastChannel<BotsChangedData>(BOTS_CHANGED_MESSAGE_TYPE);
+
+/** Create the Artifact change broadcast registry a runtime owns. */
+export const createArtifactsChangedChannel = (): ArtifactsChangedChannel =>
+  createBroadcastChannel<ArtifactsChangedData>(ARTIFACTS_CHANGED_MESSAGE_TYPE);
 
 /**
  * 回答一条已经校验过的消息。
@@ -97,7 +104,8 @@ const respond = (websocket: WebSocket, message: ChannelMessage): void => {
 export const upgradeChannel = (
   websocket: WebSocket,
   outboxChannels: OutboxChannels,
-  botsChanged: BotsChangedChannel
+  botsChanged: BotsChangedChannel,
+  artifactsChanged?: ArtifactsChangedChannel
 ): void => {
   /** 这条连接退出时取消订阅；没订阅过就是空的。 */
   let unsubscribe: (() => void) | undefined;
@@ -112,10 +120,21 @@ export const upgradeChannel = (
     );
   });
 
+  const unsubscribeArtifacts = artifactsChanged?.add((data) => {
+    if (websocket.readyState !== WEBSOCKET_OPEN) {
+      return;
+    }
+
+    websocket.send(
+      encodeChannelMessage({ data, type: ARTIFACTS_CHANGED_MESSAGE_TYPE })
+    );
+  });
+
   websocket.on("close", () => {
     unsubscribe?.();
     unsubscribe = undefined;
     unsubscribeBots();
+    unsubscribeArtifacts?.();
   });
 
   websocket.on("message", (data, isBinary) => {

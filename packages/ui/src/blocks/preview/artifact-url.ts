@@ -1,4 +1,21 @@
-import type { ArtifactFileEntry } from "@workspace/agent-client";
+import { useRouter } from "@tanstack/react-router";
+import type {
+  ArtifactFileEntry,
+  ArtifactKind,
+  ArtifactRevision,
+} from "@workspace/agent-client";
+import { getErrorMessage } from "@workspace/shared/errors";
+import { toast } from "@workspace/ui/components/toast";
+import {
+  hasDesktopBridge,
+  isDesktopShell,
+  openExternalUrl,
+  openLocalPath,
+} from "@workspace/ui/lib/desktop";
+import { client } from "@workspace/ui/lib/orpc";
+import * as React from "react";
+
+import { i18n } from "../../i18n";
 
 export {
   extensionOfPath,
@@ -6,6 +23,14 @@ export {
   mediaTypeOfPath,
   workspacePreviewKindOf,
 } from "@workspace/agent-client";
+
+function encodeRelativeArtifactPath(relativePath: string): string {
+  return relativePath
+    .split("/")
+    .filter((segment) => segment !== "")
+    .map((segment) => encodeURIComponent(segment))
+    .join("/");
+}
 
 /** Build the server URL for one file inside a snapshotted Artifact Revision. */
 export function artifactFileUrl(
@@ -16,11 +41,7 @@ export function artifactFileUrl(
 ): string {
   const base =
     typeof document !== "undefined" ? document.baseURI : "http://localhost/";
-  const encodedPath = relativePath
-    .split("/")
-    .filter((segment) => segment !== "")
-    .map((segment) => encodeURIComponent(segment))
-    .join("/");
+  const encodedPath = encodeRelativeArtifactPath(relativePath);
   const url = new URL(
     `api/artifact/${encodeURIComponent(sessionId)}/${encodeURIComponent(revisionId)}/${encodedPath}`,
     base
@@ -29,6 +50,29 @@ export function artifactFileUrl(
     url.searchParams.set("download", "1");
   }
   return url.href;
+}
+
+/** Build a direct HTTP(S) Artifact file URL for the system browser from the server origin. */
+export function artifactExternalFileUrl(
+  origin: string,
+  sessionId: string,
+  revisionId: string,
+  relativePath: string
+): string | null {
+  let parsedOrigin: URL;
+  try {
+    parsedOrigin = new URL(origin);
+  } catch {
+    return null;
+  }
+  if (parsedOrigin.protocol !== "http:" && parsedOrigin.protocol !== "https:") {
+    return null;
+  }
+  const encodedPath = encodeRelativeArtifactPath(relativePath);
+  return new URL(
+    `/api/artifact/${encodeURIComponent(sessionId)}/${encodeURIComponent(revisionId)}/${encodedPath}`,
+    parsedOrigin
+  ).href;
 }
 
 /** Pick the primary entry file for a revision. */
@@ -43,4 +87,179 @@ export function primaryArtifactFile(
     }
   }
   return files[0];
+}
+
+export type ArtifactPageLocationInput = {
+  readonly sessionId: string;
+  readonly artifactId: string;
+  readonly revisionNumber?: number;
+  readonly mode?: "preview" | "source";
+};
+
+/** Build the TanStack Router destination for the standalone Artifact Page. */
+export function artifactPageRouteTarget(input: ArtifactPageLocationInput) {
+  return {
+    to: "/artifacts/$sessionId/$artifactId" as const,
+    params: {
+      sessionId: input.sessionId,
+      artifactId: input.artifactId,
+    },
+    search: {
+      ...(input.revisionNumber === undefined
+        ? {}
+        : { revision: input.revisionNumber }),
+      ...(input.mode === undefined ? {} : { mode: input.mode }),
+    },
+  };
+}
+
+/** Build the URL for the standalone Artifact Page, accounting for Desktop hash routing. */
+export function artifactPageUrl(input: ArtifactPageLocationInput): string {
+  const routePath = `/artifacts/${encodeURIComponent(input.sessionId)}/${encodeURIComponent(input.artifactId)}`;
+  const params = new URLSearchParams();
+  if (input.revisionNumber !== undefined) {
+    params.set("revision", String(input.revisionNumber));
+  }
+  if (input.mode !== undefined) {
+    params.set("mode", input.mode);
+  }
+  const query = params.toString();
+  const pathAndQuery = query === "" ? routePath : `${routePath}?${query}`;
+
+  if (isDesktopShell || hasDesktopBridge()) {
+    const base =
+      typeof window !== "undefined"
+        ? `${window.location.origin}${window.location.pathname}`
+        : "aify-app://app/";
+    return `${base}#${pathAndQuery}`;
+  }
+
+  const origin =
+    typeof window !== "undefined" ? window.location.origin : "http://localhost";
+  return new URL(pathAndQuery, origin).href;
+}
+
+/** Open an Artifact in a new browser tab. */
+export function openArtifactPage(input: ArtifactPageLocationInput): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  window.open(artifactPageUrl(input), "_blank", "noopener,noreferrer");
+}
+
+type ArtifactNavigationRouter = {
+  readonly navigate?: (
+    target: ReturnType<typeof artifactPageRouteTarget>
+  ) => Promise<void>;
+};
+
+/**
+ * Return an opener that navigates in-window inside Desktop and opens a new tab
+ * on Web.
+ */
+export function useOpenArtifactPage(): (
+  input: ArtifactPageLocationInput
+) => void {
+  const router = useRouter({ warn: false }) as unknown as
+    | ArtifactNavigationRouter
+    | undefined;
+
+  return React.useCallback(
+    (input: ArtifactPageLocationInput) => {
+      if (hasDesktopBridge()) {
+        if (router?.navigate) {
+          void router.navigate(artifactPageRouteTarget(input));
+          return;
+        }
+        if (typeof window !== "undefined") {
+          window.location.assign(artifactPageUrl(input));
+        }
+        return;
+      }
+      openArtifactPage(input);
+    },
+    [router]
+  );
+}
+
+export type OpenArtifactInSystemAppInput = {
+  readonly artifactId: string;
+  readonly sessionId: string;
+  readonly revisionId: string;
+  readonly kind: ArtifactKind;
+  readonly primaryFilePath: string;
+};
+
+/**
+ * Open an Artifact in the user's system app: HTML opens via the local HTTP
+ * preview URL in the system browser, and binary/text files open via a named
+ * materialized file path so OS apps detect the real extension.
+ */
+export async function openArtifactInSystemApp(
+  input: OpenArtifactInSystemAppInput
+): Promise<void> {
+  if (input.kind === "html") {
+    const origin =
+      typeof window !== "undefined"
+        ? window.aifyDesktop?.getServerStatus()?.origin
+        : undefined;
+    const url = origin
+      ? artifactExternalFileUrl(
+          origin,
+          input.sessionId,
+          input.revisionId,
+          input.primaryFilePath
+        )
+      : null;
+    if (url === null) {
+      throw new Error("API server origin is unavailable");
+    }
+    const opened = await openExternalUrl(url);
+    if (!opened) {
+      throw new Error("Desktop external opener is unavailable");
+    }
+    return;
+  }
+
+  const { path } = await client.artifact.prepareLocalOpen({
+    artifactId: input.artifactId,
+    revisionId: input.revisionId,
+  });
+  await openLocalPath(path);
+}
+
+/** Trigger system-app open from UI handlers and surface any failure via toast. */
+export function triggerOpenArtifactInSystemApp(
+  input: OpenArtifactInSystemAppInput
+): void {
+  void openArtifactInSystemApp(input).catch((error: unknown) => {
+    toast.error(i18n.t("requestFailed"), {
+      description: getErrorMessage(error),
+    });
+  });
+}
+
+/** Build a system-app click handler for one Artifact Revision's entry file. */
+export function buildArtifactExternalOpener(input: {
+  readonly artifactId: string;
+  readonly sessionId: string;
+  readonly revision: ArtifactRevision;
+  readonly kind: ArtifactKind;
+}): (() => void) | undefined {
+  const primaryFile = primaryArtifactFile(
+    input.revision.files,
+    input.revision.entryPath
+  );
+  if (!primaryFile) {
+    return undefined;
+  }
+  return () => {
+    triggerOpenArtifactInSystemApp({
+      artifactId: input.artifactId,
+      sessionId: input.sessionId,
+      revisionId: input.revision.id,
+      kind: input.kind,
+      primaryFilePath: primaryFile.relativePath,
+    });
+  };
 }

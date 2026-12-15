@@ -33,6 +33,25 @@ export const ARTIFACT_MAX_FILES = 200;
 /** Allowed format for a session-scoped Artifact `key`. */
 export const ARTIFACT_KEY_PATTERN = /^[a-z0-9][a-z0-9._-]{0,79}$/u;
 
+/** Version of `@ui-sdk/web` hosted locally by the API server for interactive HTML Artifacts. */
+export const ARTIFACT_UI_SDK_WEB_VERSION = "0.1.0-beta.25";
+
+/** Local server-relative asset URLs for version-pinned `@ui-sdk/web` runtime files. */
+export function artifactUiSdkWebUrls(
+  version: string = ARTIFACT_UI_SDK_WEB_VERSION
+): {
+  readonly baseUrl: string;
+  readonly scriptUrl: string;
+  readonly styleUrl: string;
+} {
+  const root = `/api/artifact-assets/ui-sdk-web@${version}`;
+  return {
+    baseUrl: `${root}/web/`,
+    scriptUrl: `${root}/web.js`,
+    styleUrl: `${root}/web.css`,
+  };
+}
+
 /** One immutable file stored inside an Artifact Revision. */
 export interface ArtifactFileEntry {
   readonly relativePath: string;
@@ -41,6 +60,8 @@ export interface ArtifactFileEntry {
   readonly mediaType: string;
   readonly width?: number;
   readonly height?: number;
+  /** Owning session directory for content-addressed bytes when carried across sessions. */
+  readonly blobOwnerSessionId?: string;
 }
 
 /** One numbered immutable snapshot (`v1`, `v2`, ...) of an Artifact. */

@@ -20,6 +20,9 @@ export interface PresentArtifactRecordInput {
   readonly fileCount: number;
   readonly blobOwnerSessionId: string;
   readonly description: string | null;
+  readonly baseRevision?: number;
+  readonly carryFromPrevious?: boolean;
+  readonly removePaths?: readonly string[];
   readonly turnId: string | null;
   readonly stepId: string | null;
   readonly toolCallId: string | null;
@@ -32,6 +35,7 @@ export interface AdoptArtifactRecordInput {
   readonly targetKey: string;
   readonly targetTitle?: string;
   readonly description: string | null;
+  readonly baseRevision?: number;
   readonly subagentSessionId: string;
   readonly sourceKey: string;
   readonly revisionNumber?: number;
@@ -62,6 +66,10 @@ export interface ArtifactStorePort {
   adoptFromSubagent(
     input: AdoptArtifactRecordInput
   ): Promise<PresentedArtifactResult>;
+  getLatestByKey(
+    sessionId: string,
+    key: string
+  ): Promise<ArtifactSummary | null>;
   listSessionArtifacts(sessionId: string): Promise<readonly ArtifactSummary[]>;
   listSubagentArtifacts(
     sessionId: string

@@ -3,7 +3,12 @@ import {
   Outlet,
   useRouterState,
 } from "@tanstack/react-router";
+import { AppSidebar } from "@workspace/ui/blocks/app-sidebar";
 import { SessionHost } from "@workspace/ui/blocks/session-host";
+import {
+  SidebarInset,
+  SidebarProvider,
+} from "@workspace/ui/components/sidebar";
 import {
   isCoveringMatch,
   isHidingMatch,
@@ -34,12 +39,15 @@ const Shell = () => {
   const outOfView = covered || hidden;
 
   return (
-    <>
-      <div className={hidden ? "hidden" : "min-h-0 flex-1"} inert={outOfView}>
-        <SessionHost covered={outOfView} />
-      </div>
-      <Outlet />
-    </>
+    <SidebarProvider className="h-svh">
+      <AppSidebar />
+      <SidebarInset className="min-h-0 overflow-hidden bg-transparent">
+        <div className={hidden ? "hidden" : "min-h-0 flex-1"} inert={outOfView}>
+          <SessionHost covered={outOfView} />
+        </div>
+        <Outlet />
+      </SidebarInset>
+    </SidebarProvider>
   );
 };
 

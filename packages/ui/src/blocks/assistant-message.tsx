@@ -84,6 +84,8 @@ type AssistantMessageProps = {
    * and passes this back as something other than `"inline"`.
    */
   questionnairePlacement?: QuestionnairePlacement;
+  /** Session owning the message, used by Artifact Strip new-tab actions. */
+  sessionId?: string;
 };
 
 /**
@@ -192,6 +194,7 @@ export const AssistantMessage = ({
   onOpenArtifact,
   onRespondToolApproval,
   questionnairePlacement = "inline",
+  sessionId,
 }: AssistantMessageProps) => {
   if (turn.type !== "assistant") {
     return null;
@@ -430,6 +433,7 @@ export const AssistantMessage = ({
           <ArtifactStrip
             artifacts={turnArtifacts}
             onOpenArtifact={onOpenArtifact}
+            sessionId={sessionId}
           />
         )}
 

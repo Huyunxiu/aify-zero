@@ -106,6 +106,12 @@ _Avoid_: 成果面板、预览工作台、canvas
 **产物视图**里打开对应的 **Artifact**。
 _Avoid_: 成果条、交付栏、附件条
 
+**产物页 (Artifact Page)**:
+位于 `/artifacts/$sessionId/$artifactId` 的独立全屏视口页面，在侧栏外壳之外、且不挂载
+**Session Host** 的前提下展示单个 **Artifact** 及其 **Artifact Revision**。在浏览器中打开会
+启动新标签页；在桌面外壳中打开会在当前窗口内切到全屏视图。
+_Avoid_: 全屏画布、独立预览、产物弹窗
+
 **块 (Block)**:
 界面的一段，由组件拼成，并拥有算自己那段内容的代码。侧栏、一节设置、一步的视图都是块。
 _Avoid_: element、element 组件、widget

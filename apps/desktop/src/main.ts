@@ -32,6 +32,7 @@ import { readShellToken, rememberShellToken } from "./shell-token";
 import { startupTokenEnvironment } from "./startup-token";
 import { createTray, updateTrayMenu } from "./tray";
 import type { TrayActions } from "./tray";
+import { installWindowPoliciesForApp } from "./window-guards";
 
 /** 退出中：托盘和窗口的关闭处理都看它，别把清理阶段当成用户操作。 */
 let isQuitting = false;
@@ -200,6 +201,25 @@ const isTrustedDocument = (url: string | undefined): boolean => {
   }
 };
 
+const preloadScriptPath = (): string => {
+  // oxlint-disable-next-line unicorn/prefer-module
+  const dirname = __dirname;
+  return path.join(dirname, "preload.cjs");
+};
+
+const baseWindowOptions = () => ({
+  titleBarStyle: "hiddenInset" as const,
+  trafficLightPosition: { x: 18, y: 16 },
+  vibrancy: "under-window" as const,
+  visualEffectState: "active" as const,
+  webPreferences: {
+    contextIsolation: true,
+    devTools: inDevelopment,
+    nodeIntegration: false,
+    preload: preloadScriptPath(),
+  },
+});
+
 const installExtensions = async () => {
   const startedAt = Date.now();
 
@@ -214,65 +234,15 @@ const installExtensions = async () => {
 };
 
 const buildWindow = (): BrowserWindow => {
-  // oxlint-disable-next-line unicorn/prefer-module
-  const dirname = __dirname;
   const mainWindow = new BrowserWindow({
+    ...baseWindowOptions(),
     height: 900,
-    titleBarStyle: "hiddenInset",
-    trafficLightPosition: { x: 18, y: 16 },
-    vibrancy: "under-window",
-    visualEffectState: "active",
-    webPreferences: {
-      contextIsolation: true,
-      devTools: inDevelopment,
-      nodeIntegration: false,
-      preload: path.join(dirname, "preload.cjs"),
-    },
     width: 1400,
   });
 
   // ipcContext 的 getter 在 ipc/handler 的模块求值时就会读 mainWindow，
   // 所以窗口必须先于 setupIpcServer() 创建。
   ipcContext.setMainWindow(mainWindow);
-
-  // 页面加载完成时补发当前状态：启动阶段的推送可能早于窗口存在。
-  mainWindow.webContents.on("did-finish-load", () => {
-    mainWindow.webContents.send(
-      IPC_CHANNELS.SERVER_STATUS,
-      currentServerStatus
-    );
-  });
-
-  // 应用之外的导航交给系统浏览器，窗口本身只停留在自己的文档源。
-  mainWindow.webContents.setWindowOpenHandler(({ url: target }) => {
-    if (isTrustedDocument(target)) {
-      return { action: "allow" };
-    }
-
-    if (target.startsWith("http:") || target.startsWith("https:")) {
-      void shell.openExternal(target);
-    }
-    return { action: "deny" };
-  });
-  mainWindow.webContents.on("will-navigate", (event, target) => {
-    if (isTrustedDocument(target)) {
-      return;
-    }
-
-    event.preventDefault();
-    logger.warn(`Blocked navigation to ${target}`);
-    if (target.startsWith("http:") || target.startsWith("https:")) {
-      void shell.openExternal(target);
-    }
-  });
-  mainWindow.webContents.on(
-    "did-fail-load",
-    (_event, code, description, target, isMainFrame) => {
-      if (isMainFrame) {
-        logger.warn(`Failed to load ${target}: ${String(code)} ${description}`);
-      }
-    }
-  );
 
   // 关窗不退出：进程要留在托盘里，定时器和发件箱才继续跑。真正退出走托盘
   // 菜单或系统的退出命令，那时 `isQuitting` 已经是 true。
@@ -607,6 +577,39 @@ const installShellOpenPathIpc = (): void => {
   );
 };
 
+const installShellOpenExternalIpc = (): void => {
+  ipcMain.handle(
+    IPC_CHANNELS.OPEN_EXTERNAL,
+    async (event, targetUrl: unknown): Promise<void> => {
+      const frame = event.senderFrame;
+      if (
+        frame === null ||
+        frame !== event.sender.mainFrame ||
+        !isTrustedDocument(frame.url)
+      ) {
+        throw new Error(
+          "Rejected openExternal request from an untrusted renderer"
+        );
+      }
+      if (typeof targetUrl !== "string" || targetUrl.trim() === "") {
+        throw new Error("openExternal target must be a non-empty HTTP(S) URL");
+      }
+
+      let parsed: URL;
+      try {
+        parsed = new URL(targetUrl);
+      } catch {
+        throw new Error("openExternal target is not a valid URL");
+      }
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        throw new Error("openExternal target must use http or https");
+      }
+
+      await shell.openExternal(parsed.href);
+    }
+  );
+};
+
 const onElectronReady = async () => {
   // 启动过程中用户已经退出（例如 Cmd+Q）：不要再起 server，否则 before-quit
   // 的 stop() 已经跑完，这个晚到的子进程会变成孤儿。
@@ -708,6 +711,7 @@ const onElectronReady = async () => {
   await setupIpcServer();
   installServerSelectionIpc();
   installShellOpenPathIpc();
+  installShellOpenExternalIpc();
   installChannelIpc(waitForOrigin);
   showWindow(mainWindow);
 
@@ -786,6 +790,20 @@ if (!hasSingleInstanceLock) {
   registerAppScheme();
 
   app.on("second-instance", focusExistingWindow);
+  installWindowPoliciesForApp(app, {
+    isTrustedDocument,
+    openExternal: (target) => {
+      void shell.openExternal(target);
+    },
+    onBlockedNavigation: (target) => {
+      logger.warn(`Blocked navigation to ${target}`);
+    },
+    statusChannel: IPC_CHANNELS.SERVER_STATUS,
+    currentServerStatus: () => currentServerStatus,
+    onLoadFailure: ({ code, description, target }) => {
+      logger.warn(`Failed to load ${target}: ${String(code)} ${description}`);
+    },
+  });
 
   // This method will be called when Electron has finished
   // initialization and is ready to create browser windows.

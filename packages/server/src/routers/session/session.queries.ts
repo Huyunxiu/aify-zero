@@ -1,7 +1,6 @@
 import { type } from "@orpc/server";
 import { loadContextFiles } from "@workspace/agent";
 import { allowRuleSchema, DEFAULT_BOT_ID } from "@workspace/agent-client";
-import { SkillManager, SKILL_DIRS } from "@workspace/agent/skill";
 import z from "zod";
 
 import { ErrorMap } from "../../errors";
@@ -9,8 +8,8 @@ import { publicProcedure } from "../../index";
 import type { ServerRuntime } from "../../runtime";
 import { readSessionContextBreakdown } from "../../session/context-breakdown";
 import {
-  buildBotSkillLoadOptions,
   createBotContextSource,
+  loadSessionSkillManager,
 } from "../../session/directories";
 import { encodeSessionCursor } from "../../storage/session-cursor";
 import { DEFAULT_SESSION_PAGE_SIZE } from "../../storage/sqlite-store";
@@ -171,8 +170,7 @@ export function createSessionQueryProcedures(runtime: ServerRuntime) {
         : input.projectId;
       const dirs = await resolveSessionDirectories({ botId, projectId });
 
-      const skillManager = new SkillManager({ dirs: SKILL_DIRS });
-      await skillManager.loadSkills(buildBotSkillLoadOptions(dirs));
+      const skillManager = await loadSessionSkillManager(dirs);
 
       const context = await loadContextFiles([createBotContextSource(dirs)], {
         projectDir: dirs.primaryDir,

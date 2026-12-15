@@ -851,6 +851,7 @@ export function Conversation({
                       : undefined
                   }
                   questionnairePlacement={questionnairePlacement}
+                  {...(sessionId === undefined ? {} : { sessionId })}
                   subagentStatuses={subagentStatuses}
                   turnSteps={turnSteps}
                   turnSummaries={turnSummaries}

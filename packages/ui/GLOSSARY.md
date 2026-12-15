@@ -125,6 +125,13 @@ The compact row of **Artifact** cards at the bottom of an assistant turn that pr
 one or more **Artifacts**. Clicking a card opens that **Artifact** in the **Artifacts View**.
 _Avoid_: Output bar, deliverables strip, attachment bar
 
+**Artifact Page**:
+A standalone full-viewport screen at `/artifacts/$sessionId/$artifactId` that displays one
+**Artifact** and its **Artifact Revisions** outside the sidebar shell and without mounting a
+**Session Host**. Opening it from a browser launches a new tab; opening it from the desktop shell
+navigates the current window to full screen.
+_Avoid_: Fullscreen canvas, standalone preview, artifact popup
+
 **Block**:
 One segment of the interface, made of components, that owns the code computing its own
 content. A sidebar, one settings section, and the view of one step are blocks.

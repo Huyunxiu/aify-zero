@@ -381,11 +381,17 @@ block means the subagent does not read it at all.
 _Avoid_: 提示片段、prompt fragment
 
 **Skill (技能)**:
-A set of instructions stored as a `SKILL.md` file in a skill directory, which one session loads on
-demand with the `load-skill` tool or by reading the file. The system prompt lists the available
-skills with their descriptions; the body enters the conversation only when the model loads it, and
-it stays there for the rest of the task.
+A set of instructions stored as a `SKILL.md` file in a skill directory or bundled as a
+**Built-in Skill**, which one session loads on demand with the `load-skill` tool or by reading
+the file. The system prompt lists the available skills with their descriptions; the body enters the
+conversation only when the model loads it, and it stays there for the rest of the task.
 _Avoid_: 提示模板、prompt template、插件
+
+**Built-in Skill (内置技能)**:
+A **Skill** shipped inside the application rather than scanned from project, Bot, or global
+directories. It ranks below project, Bot, and global skills so user skills of the same name
+override it, and it stays available even when a Bot disables global host skills.
+_Avoid_: 系统技能、默认技能、system skill、default skill
 
 **Retry (重试)**:
 One new request with the same history in the same turn, after a step fails. A retry is a

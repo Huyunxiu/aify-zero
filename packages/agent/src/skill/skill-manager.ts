@@ -106,15 +106,18 @@ function categoryRank(category: SkillCategory): number {
     case "global": {
       return 2;
     }
-    default: {
+    case "builtin": {
       return 3;
+    }
+    default: {
+      return 4;
     }
   }
 }
 
 /**
  * Where a skill sits in the lookup order, compared in sequence:
- * 1. Scope: project overrides bot, and bot overrides global.
+ * 1. Scope: project overrides bot, bot overrides global, and global overrides builtin.
  * 2. Source priority: smaller numbers override larger numbers across sources.
  * 3. Directory order: within one source, earlier entries in `dirs` win.
  */

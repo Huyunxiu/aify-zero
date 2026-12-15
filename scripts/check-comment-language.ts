@@ -12,6 +12,7 @@ import { readFileSync } from "node:fs";
 import { addedLines, commentViolations } from "./comment-language.js";
 
 const SOURCE_FILE = /\.(?:ts|tsx)$/u;
+const GIT_MAX_BUFFER = 64 * 1024 * 1024;
 
 /** `--base <ref>` sets the ref a change is read against; without it the index is read. */
 function baseRef(): string | undefined {
@@ -29,7 +30,7 @@ function changedPaths(base: string | undefined): string[] {
   const output = execFileSync(
     "git",
     diffArguments(base, ["--name-only", "--diff-filter=ACM"]),
-    { encoding: "utf-8" }
+    { encoding: "utf-8", maxBuffer: GIT_MAX_BUFFER }
   );
   return output.split("\n").filter((path) => path.length > 0);
 }
@@ -40,7 +41,11 @@ function contentFor(path: string, base: string | undefined): string {
     return execFileSync(
       "git",
       ["show", base === undefined ? `:${path}` : `HEAD:${path}`],
-      { encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] }
+      {
+        encoding: "utf-8",
+        maxBuffer: GIT_MAX_BUFFER,
+        stdio: ["ignore", "pipe", "ignore"],
+      }
     );
   } catch {
     return readFileSync(path, "utf-8");
@@ -61,7 +66,7 @@ if (candidates.length > 0) {
   const diff = execFileSync(
     "git",
     diffArguments(base, ["-U0", "--no-color", "--", ...candidates]),
-    { encoding: "utf-8" }
+    { encoding: "utf-8", maxBuffer: GIT_MAX_BUFFER }
   );
 
   let failures = 0;

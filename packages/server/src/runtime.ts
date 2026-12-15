@@ -57,7 +57,10 @@ import { createEventLogCompressor } from "./storage/event-log-compressor";
 import type { SessionEventLogBackend } from "./storage/event-log/types";
 import { createSessionLocks } from "./storage/session-lock";
 import { SQLiteStore } from "./storage/sqlite-store";
-import { createBotsChangedChannel } from "./ws-channel";
+import {
+  createArtifactsChangedChannel,
+  createBotsChangedChannel,
+} from "./ws-channel";
 
 const SCAN_MS_ENV = "AIFY_TIMER_SCAN_MS";
 const SUBAGENT_LIMIT_ENV = "AIFY_SUBAGENT_LIMIT";
@@ -119,7 +122,12 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     sessionDirOf: (sessionId) => paths.getSessionDir(sessionId),
     locks,
   });
-  const artifactStore = new SQLiteArtifactStore(options.db, paths);
+  const outboxChannels = createOutboxChannels();
+  const botsChanged = createBotsChangedChannel();
+  const artifactsChanged = createArtifactsChangedChannel();
+  const artifactStore = new SQLiteArtifactStore(options.db, paths, {
+    onChanged: (event) => artifactsChanged.emit(event),
+  });
   const store = new SQLiteStore(options.db, {
     eventLog,
     locks,
@@ -129,8 +137,6 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
   });
   const jobs = new JobRegistry();
   const sandboxes = createSandboxRegistry({ env });
-  const outboxChannels = createOutboxChannels();
-  const botsChanged = createBotsChangedChannel();
   /**
    * The Bot management port, bound after the Bot service exists.
    *
@@ -506,6 +512,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     sandboxes,
     outboxChannels,
     botsChanged,
+    artifactsChanged,
     outboxDispatcher,
     timerScheduler,
     automationStore,
