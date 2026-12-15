@@ -64,6 +64,7 @@
     "react-dom": "^19.2.4",
     "react-i18next": "catalog:",
     "react-resizable-panels": "catalog:",
+    "recharts": "catalog:",
     "shadcn": "catalog:",
     "shiki": "catalog:",
     "streamdown": "catalog:",
@@ -83,6 +84,7 @@
     "@types/react-dom": "^19.2.3",
     "@workspace/config": "workspace:*",
     "globals": "^17.2.0",
+    "happy-dom": "catalog:",
     "storybook": "^11.0.2",
     "tailwindcss": "^4.1.18",
     "typescript": "catalog:"

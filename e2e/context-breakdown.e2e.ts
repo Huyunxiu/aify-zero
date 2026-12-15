@@ -146,17 +146,19 @@ test("the Context Breakdown and the speed chart in both themes", async ({
     await expect(performancePanel.getByText("Turns / Steps")).toBeVisible();
 
     // The latest turn is the reading until the pointer names another.
-    const chart = page.locator(`svg[aria-label="${CHART_NAME}"]`);
+    const chart = page.locator(`figure[aria-label="${CHART_NAME}"]`);
     await chart.scrollIntoViewIfNeeded();
     await expect(performancePanel.getByText("Turn 2")).toBeVisible();
     const box = await chart.boundingBox();
     if (box === null) {
       throw new Error("the chart has no box");
     }
-    await page.mouse.move(box.x + 2, box.y + box.height / 2);
+    // The chart keeps a small margin so an edge dot draws whole. Move the
+    // pointer inside the plot area, not into that margin.
+    await page.mouse.move(box.x + 6, box.y + box.height / 2);
     await expect(performancePanel.getByText("Turn 1")).toBeVisible();
     await expect(performancePanel.getByText("Output 40")).toBeVisible();
-    await page.mouse.move(box.x + box.width - 2, box.y + box.height / 2);
+    await page.mouse.move(box.x + box.width - 6, box.y + box.height / 2);
     await expect(performancePanel.getByText("Turn 2")).toBeVisible();
     await expect(performancePanel.getByText("Output 60")).toBeVisible();
 
@@ -173,7 +175,7 @@ test("the Context Breakdown and the speed chart in both themes", async ({
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Session statistics" }).click();
     const darkPanel = page.getByRole("dialog", { name: "Session statistics" });
-    const darkChart = page.locator(`svg[aria-label="${CHART_NAME}"]`);
+    const darkChart = page.locator(`figure[aria-label="${CHART_NAME}"]`);
     await darkChart.scrollIntoViewIfNeeded();
     await expect(darkPanel.getByText("Turns / Steps")).toBeVisible();
     await expect(darkChart).toBeVisible();
