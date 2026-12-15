@@ -33,6 +33,7 @@ export type BotToolGroupsColumn = {
   subagent: boolean;
   bots?: boolean;
   automations?: boolean;
+  artifacts?: boolean;
 };
 
 /** Aligns with `BotSandboxConfig` in `@workspace/agent-client`. */
@@ -544,6 +545,24 @@ export const turn_table = sqliteTable(
       pendingStepSeqs: number[];
       startedSubagentIds: string[];
       startedJobIds: string[];
+      artifacts?: {
+        artifactId: string;
+        key: string;
+        revisionNumber: number;
+        title: string;
+        kind:
+          | "image"
+          | "gallery"
+          | "html"
+          | "video"
+          | "markdown"
+          | "pdf"
+          | "csv"
+          | "office"
+          | "bundle"
+          | "file";
+        thumbPath?: string;
+      }[];
     }>(),
     completedAt: integer("completed_at", { mode: "timestamp_ms" }),
     createdAt: integer("created_at", { mode: "timestamp_ms" })
@@ -1059,3 +1078,138 @@ export type TranscriptTurnModel = InferSelectModel<
 export type TranscriptTurnInsertModel = InferInsertModel<
   typeof transcript_turn_table
 >;
+
+/** Aligns with `ArtifactFileEntry` in `@workspace/agent-client`. */
+export type ArtifactFileColumn = {
+  relativePath: string;
+  sha256: string;
+  bytes: number;
+  mediaType: string;
+  width?: number;
+  height?: number;
+};
+
+/**
+ * One versioned deliverable presented in a session (ADR 0068).
+ *
+ * Ownership stays on `session_id`; `bot_id` is stored beside it so the Bot
+ * portfolio view queries all sessions owned by a Bot without scanning turns.
+ */
+export const artifact_table = sqliteTable(
+  "artifact",
+  {
+    id: text("id", { length: 36 })
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    sessionId: text("session_id").notNull(),
+    botId: text("bot_id").notNull().default("default"),
+    key: text("key").notNull(),
+    title: text("title").notNull(),
+    kind: text("kind").notNull(),
+    latestRevision: integer("latest_revision").notNull().default(1),
+    archivedAt: integer("archived_at", { mode: "timestamp_ms" }),
+    deletedAt: integer("deleted_at", { mode: "timestamp_ms" }),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+  },
+  (table) => [
+    uniqueIndex("idx_artifact_session_key")
+      .on(table.sessionId, table.key)
+      .where(sql`deleted_at IS NULL`),
+    index("idx_artifact_session_updated").on(
+      table.sessionId,
+      table.deletedAt,
+      table.updatedAt
+    ),
+    index("idx_artifact_bot_updated").on(
+      table.botId,
+      table.deletedAt,
+      table.updatedAt
+    ),
+  ]
+);
+
+export type ArtifactModel = InferSelectModel<typeof artifact_table>;
+export type ArtifactInsertModel = InferInsertModel<typeof artifact_table>;
+
+/**
+ * One numbered immutable snapshot (`v1`, `v2`, ...) of an Artifact (ADR 0068).
+ *
+ * `blob_owner_session_id` names the session directory holding the content-addressed
+ * digest files so Subagent adoption and Fork inheritance reuse objects zero-copy.
+ */
+export const artifact_revision_table = sqliteTable(
+  "artifact_revision",
+  {
+    id: text("id", { length: 36 })
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    artifactId: text("artifact_id").notNull(),
+    sessionId: text("session_id").notNull(),
+    revisionNumber: integer("revision_number").notNull(),
+    turnId: text("turn_id"),
+    stepId: text("step_id"),
+    toolCallId: text("tool_call_id"),
+    description: text("description"),
+    entryPath: text("entry_path"),
+    sourcePath: text("source_path"),
+    totalBytes: integer("total_bytes").notNull(),
+    fileCount: integer("file_count").notNull(),
+    files: text("files", { mode: "json" })
+      .$type<ArtifactFileColumn[]>()
+      .notNull(),
+    blobOwnerSessionId: text("blob_owner_session_id").notNull(),
+    deletedAt: integer("deleted_at", { mode: "timestamp_ms" }),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+  },
+  (table) => [
+    uniqueIndex("idx_artifact_revision_number").on(
+      table.artifactId,
+      table.revisionNumber
+    ),
+    uniqueIndex("idx_artifact_revision_tool_call")
+      .on(table.sessionId, table.toolCallId)
+      .where(sql`tool_call_id IS NOT NULL`),
+    index("idx_artifact_revision_session").on(
+      table.sessionId,
+      table.deletedAt,
+      table.createdAt
+    ),
+  ]
+);
+
+export type ArtifactRevisionModel = InferSelectModel<
+  typeof artifact_revision_table
+>;
+export type ArtifactRevisionInsertModel = InferInsertModel<
+  typeof artifact_revision_table
+>;
+
+/**
+ * One source Artifact id that a Fork inherited, and the Fork's own Artifact id.
+ *
+ * A Fork records one row per ancestor Artifact id it can inherit. A read of an
+ * inherited turn replaces the source id with `artifact_id`; the revision number
+ * stays the same because a Fork copies the revision numbers it inherits.
+ */
+export const artifact_fork_reference_table = sqliteTable(
+  "artifact_fork_reference",
+  {
+    sessionId: text("session_id").notNull(),
+    sourceArtifactId: text("source_artifact_id").notNull(),
+    artifactId: text("artifact_id").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.sessionId, table.sourceArtifactId] }),
+    index("idx_artifact_fork_reference_artifact").on(
+      table.sessionId,
+      table.artifactId
+    ),
+  ]
+);

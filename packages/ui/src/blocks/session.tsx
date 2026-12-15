@@ -45,6 +45,7 @@ import { Conversation } from "./conversation";
 import type { ConversationConfiguration } from "./conversation";
 import type { FileOpenTarget } from "./markdown-link";
 import type { QuestionnairePlacement } from "./questionnaire";
+import type { ArtifactOpenRequest } from "./session-panel/artifacts-view";
 import { SessionPanel } from "./session-panel/session-panel";
 import type { SideTabState } from "./session-panel/tabs";
 import { SubagentOpenerProvider } from "./subagent-open";
@@ -259,6 +260,9 @@ export function Session({
   // clicking the same file again replays the request too.
   const [fileOpenRequest, setFileOpenRequest] =
     React.useState<FileOpenTarget>();
+  const [artifactOpenRequest, setArtifactOpenRequest] = React.useState<
+    ArtifactOpenRequest | undefined
+  >();
   const panelRef = usePanelRef();
 
   // The panel's size and `panelOpen` are one truth, read from both sides: the
@@ -318,6 +322,27 @@ export function Session({
       }
 
       setFileOpenRequest(target);
+      setPanelOpen(true);
+    },
+    [sessionId]
+  );
+
+  const openArtifactInPanel = React.useCallback(
+    (target: {
+      readonly artifactId: string;
+      readonly revisionNumber?: number;
+    }) => {
+      if (!sessionId) {
+        return;
+      }
+
+      setArtifactOpenRequest((current) => ({
+        artifactId: target.artifactId,
+        ...(target.revisionNumber === undefined
+          ? {}
+          : { revisionNumber: target.revisionNumber }),
+        nonce: (current?.nonce ?? 0) + 1,
+      }));
       setPanelOpen(true);
     },
     [sessionId]
@@ -568,6 +593,7 @@ export function Session({
                 onNamedSubagent={handleNamedSubagent}
                 onActivity={setActivity}
                 onOpenActivity={openActivityPanel}
+                onOpenArtifact={openArtifactInPanel}
                 onOpenFile={openFileInPanel}
                 onRowSaved={markRowSaved}
                 onSettled={() => {
@@ -577,6 +603,12 @@ export function Session({
                   if (sessionId) {
                     void queryClient.invalidateQueries({
                       queryKey: ["listSideSessions", sessionId],
+                    });
+                    void queryClient.invalidateQueries({
+                      queryKey: ["artifacts", sessionId],
+                    });
+                    void queryClient.invalidateQueries({
+                      queryKey: ["artifact-detail"],
                     });
                   }
                 }}
@@ -615,6 +647,7 @@ export function Session({
                     <SessionPanel
                       acceptsImage={Boolean(selectedModelOption?.acceptsImage)}
                       activityRequest={activityRequest}
+                      artifactRequest={artifactOpenRequest}
                       bot={activeBot}
                       botId={effectiveBotId}
                       contextWindow={contextWindow}

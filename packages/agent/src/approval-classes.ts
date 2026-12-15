@@ -17,6 +17,7 @@ const BUILTIN: Readonly<Record<string, ApprovalClass>> = {
   "get-bot": "read",
   "list-bots": "read",
   "load-skill": "read",
+  "present-artifact": "read",
   "read-file": "read",
   "search-tools": "read",
   "update-bot": "mutate",

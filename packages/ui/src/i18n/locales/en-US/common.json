@@ -547,6 +547,7 @@
     "closeNewTab": "Close the new tab",
     "closeTab": "Close the {{name}} tab",
     "tabs": {
+      "artifacts": "Artifacts",
       "files": "Files",
       "new": "New tab",
       "terminal": "Terminal",
@@ -642,7 +643,8 @@
       "delegation": "Delegation",
       "mcp": "MCP servers",
       "runtime": "Tools & Runtime",
-      "memory": "Memory"
+      "memory": "Memory",
+      "artifacts": "Artifacts"
     },
     "fields": {
       "avatar": "Avatar",
@@ -736,7 +738,8 @@
         "timers": "Timers",
         "subagent": "Subagent",
         "bots": "Bots",
-        "automations": "Automations"
+        "automations": "Automations",
+        "artifacts": "Artifacts"
       },
       "sandboxTitle": "Approval & Sandbox",
       "approvalPolicy": "Default Approval Policy",
@@ -960,5 +963,56 @@
     "deleteConfirm": "Delete",
     "deleteCancel": "Cancel",
     "runNoModel": "This Automation has no model to run with. Set one, or set a Bot default."
+  },
+  "artifacts": {
+    "title": "Artifacts",
+    "empty": "No artifacts presented in this session yet.",
+    "emptyHint": "Visual previews, web pages, reports, and deliverables presented by the assistant appear here.",
+    "missing": "This Artifact is no longer available.",
+    "missingHint": "It may have been deleted. Choose another Artifact from the list.",
+    "botEmpty": "This Bot has no artifacts yet.",
+    "botEmptyHint": "Deliverables presented in main sessions and automations under this Bot will be collected here.",
+    "showArchived": "Show archived",
+    "archivedBadge": "Archived",
+    "allKinds": "All",
+    "kinds": {
+      "image": "Image",
+      "gallery": "Gallery",
+      "html": "Interactive",
+      "video": "Video",
+      "markdown": "Markdown",
+      "pdf": "PDF",
+      "csv": "Table",
+      "office": "Office",
+      "bundle": "Bundle",
+      "file": "File"
+    },
+    "modePreview": "Preview",
+    "modeSource": "Source",
+    "reload": "Reload",
+    "zoomOut": "Zoom out",
+    "zoomIn": "Zoom in",
+    "zoomReset": "Reset zoom",
+    "restore": "Restore to workspace",
+    "restored": "Restored {{path}} ({{count}} file(s))",
+    "download": "Download",
+    "openExternal": "Open with system app",
+    "archive": "Archive",
+    "unarchive": "Unarchive",
+    "deleteRevision": "Delete this revision",
+    "deleteArtifact": "Delete artifact",
+    "openSession": "Open session",
+    "continueInNewSession": "Continue in new session",
+    "automationBadge": "Automation",
+    "filesCount": "{{count}} file(s)",
+    "loading": "Loading preview…",
+    "unavailable": "This file cannot be previewed.",
+    "previousImage": "Previous image",
+    "nextImage": "Next image",
+    "hideList": "Hide list",
+    "showList": "Show list",
+    "stripLabel": "Artifacts presented",
+    "stepTitle": "Present artifact",
+    "stepAction": "Present"
   }
 }

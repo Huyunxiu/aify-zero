@@ -8,6 +8,7 @@ import type {
   GetBotToolMetadata,
   JSONValue,
   ListBotsToolMetadata,
+  SubagentArtifactSummary,
   SubagentDelegateBot,
   UpdateBotToolInput,
   UpdateBotToolMetadata,
@@ -15,6 +16,7 @@ import type {
 import type { Sandbox } from "@workspace/sandbox";
 import type { ModelRef } from "@workspace/shared/model";
 
+import type { ArtifactStorePort } from "../artifacts";
 import type {
   RecurrenceDraft,
   RecurrenceRule,
@@ -79,6 +81,12 @@ export interface ToolEnvironment {
    * arithmetic. The port is where the two meet.
    */
   readonly automations?: AutomationToolsPort;
+  /** Host-owned Artifact store port; omitted means `present-artifact` does not register. */
+  readonly artifacts?: ArtifactStorePort;
+  /** Session id whose directory holds stored Artifact digest objects. */
+  readonly blobOwnerSessionId?: string;
+  /** Whether the running session is a Subagent child. */
+  readonly isSubagent?: boolean;
   /** 工具读写文件和运行命令的环境。 */
   readonly sandbox: Sandbox;
 }
@@ -180,6 +188,8 @@ export interface SubagentSettlement {
    * the first is still unread.
    */
   readonly runKey?: string;
+  /** Structured summary of Artifacts submitted by this Subagent run. */
+  readonly artifacts?: readonly SubagentArtifactSummary[];
 }
 
 /**

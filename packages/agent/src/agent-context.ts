@@ -3,6 +3,7 @@ import type { Sandbox } from "@workspace/sandbox";
 
 import { AgentState } from "./agent-state";
 import type { AgentStateOptions } from "./agent-state";
+import type { ArtifactStorePort } from "./artifacts";
 import type {
   CompactionPolicyOverrides,
   ResolvedCompactionPolicy,
@@ -118,6 +119,12 @@ export type AgentContextOptions = AgentStateOptions & {
    * Automations from any chat. Omitted means the tools do not register.
    */
   automations?: AutomationToolsPort;
+  /** Host-owned Artifact store port for presenting and adopting deliverables. */
+  artifacts?: ArtifactStorePort;
+  /** Session id whose directory owns stored Artifact objects (`sessionId` when unset). */
+  blobOwnerSessionId?: string;
+  /** Whether this context belongs to a child Subagent session. */
+  isSubagent?: boolean;
   controller?: AgentStreamEventController;
   /**
    * 工具在其中读写文件和运行命令的环境。工具只认这个面，不认具体实现；
@@ -154,6 +161,11 @@ export class AgentContext extends AgentState {
    * Automations from any chat. Omitted means the tools do not register.
    */
   automations?: AutomationToolsPort;
+  artifacts?: ArtifactStorePort;
+  blobOwnerSessionId?: string;
+  isSubagent?: boolean;
+  currentTurnId?: string;
+  currentStepId?: string;
   controller?: AgentStreamEventController;
   /** 工具读写文件和运行命令的环境；会话内不变。 */
   readonly sandbox: Sandbox;
@@ -184,6 +196,9 @@ export class AgentContext extends AgentState {
     this.steering = options.steering;
     this.timers = options.timers;
     this.automations = options.automations;
+    this.artifacts = options.artifacts;
+    this.blobOwnerSessionId = options.blobOwnerSessionId;
+    this.isSubagent = options.isSubagent;
     this.controller = options.controller;
     this.sandbox = options.sandbox;
   }

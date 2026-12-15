@@ -12,6 +12,7 @@ import type { ToolSet } from "ai";
 import { AgentContext } from "../agent-context";
 import { AgentSession } from "../agent-session";
 import { Agent } from "../agents";
+import type { ArtifactStorePort } from "../artifacts";
 import { joinBlocks } from "../extensions/block";
 import type { CatalogUnavailable } from "../extensions/capabilities";
 import { Capabilities } from "../extensions/capabilities";
@@ -24,6 +25,7 @@ import type { ToolApprovalPattern } from "../tool-approval";
 import type { CatalogEntry } from "../tool-catalog/catalog";
 import { catalogEntries } from "../tool-catalog/catalog";
 import type { CallTargetResolver } from "../tools/execution";
+import { createPresentArtifactTool } from "../tools/present-artifact";
 import { createSearchToolsTool } from "../tools/search-tools";
 import type { AgentToolSet, ToolExposure } from "../types";
 import {
@@ -213,6 +215,8 @@ export type SubagentHost = {
   toolApprovalPattern?: ToolApprovalPattern;
   /** 父的压缩策略；子 agent 继承它解析出的策略和摘要器。 */
   compaction?: CompactionStrategy;
+  /** Host-owned Artifact store port copied from parent. */
+  artifacts?: ArtifactStorePort;
   /**
    * The effective Approval Policy of the parent.
    *
@@ -519,6 +523,11 @@ export function buildSubagent(
     jobs: parent.context.jobs,
     // 沙箱同理：子 agent 在父会话的那个环境里跑，不另开一个。
     sandbox: parent.context.sandbox,
+    ...((parent.artifacts ?? parent.context.artifacts)
+      ? { artifacts: parent.artifacts ?? parent.context.artifacts }
+      : {}),
+    blobOwnerSessionId: parent.context.blobOwnerSessionId ?? parent.sessionId,
+    isSubagent: true,
   });
 
   const subagentTools = selectSubagentTools(tools ?? parent.tools, definition);
@@ -537,6 +546,24 @@ export function buildSubagent(
     subagentTools["search-tools"] = createSearchToolsTool({
       entries,
       unavailable: parent.catalogUnavailable ?? (() => []),
+    });
+  }
+
+  const artifactPort = parent.artifacts ?? parent.context.artifacts;
+  if (Object.hasOwn(subagentTools, "present-artifact") && artifactPort) {
+    subagentTools["present-artifact"] = createPresentArtifactTool({
+      sessionId: childSessionId,
+      blobOwnerSessionId: parent.context.blobOwnerSessionId ?? parent.sessionId,
+      botId: parent.context.botId ?? "default",
+      sessionDir: parent.context.sessionDir,
+      primaryProjectDir: parent.context.primaryProjectDir,
+      projectDirs: parent.context.projectDirs,
+      ...(parent.context.botWorkspaceDir === undefined
+        ? {}
+        : { botWorkspaceDir: parent.context.botWorkspaceDir }),
+      sandbox: parent.context.sandbox,
+      artifacts: artifactPort,
+      isSubagent: true,
     });
   }
 
@@ -612,6 +639,9 @@ export function subagentHostOf(agent: Agent): SubagentHost {
       ? {}
       : { toolApprovalPattern: agent.toolApprovalPattern }),
     ...(compaction === undefined ? {} : { compaction }),
+    ...(agent.context.artifacts === undefined
+      ? {}
+      : { artifacts: agent.context.artifacts }),
     ...(catalogUnavailable === undefined ? {} : { catalogUnavailable }),
   };
 }

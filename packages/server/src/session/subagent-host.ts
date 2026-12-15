@@ -41,6 +41,7 @@ import {
 } from "../routers/bot/bot.service";
 import type { SettingsService } from "../routers/settings/settings.service";
 import type { SandboxRegistry } from "../sandbox/registry";
+import type { SQLiteArtifactStore } from "../storage/artifact-store";
 import type { SQLiteStore } from "../storage/sqlite-store";
 import { createBotContextSource, createBotSkillSource } from "./directories";
 import type { SessionDirectoryResolver } from "./directories";
@@ -122,6 +123,8 @@ export interface SubagentHostResolverDeps {
   >;
   /** The recall index, so the Bot Memory tools can search earlier sessions. */
   readonly transcripts: SQLiteStore["transcripts"];
+  /** Host Artifact persistence port. */
+  readonly artifacts?: SQLiteArtifactStore;
   readonly env: NodeJS.ProcessEnv;
   /** Load parent session and persistent Allow Rules for a Subagent run. */
   readonly loadAllowRules?: (input: {
@@ -256,6 +259,12 @@ export function createSubagentHostResolver(deps: SubagentHostResolverDeps) {
         : { botId: request.parentBotId }),
       botWorkspaceDir: dirs.botWorkspaceDir,
       enabledToolGroups: target.toolGroups,
+      ...(deps.artifacts === undefined
+        ? {}
+        : {
+            artifacts: deps.artifacts,
+            blobOwnerSessionId: request.childSessionId,
+          }),
       compactionOverrides,
       modelContextWindows: modelContextWindows(settings),
       timeZone: timeZoneOrHost(settings.timeZone),

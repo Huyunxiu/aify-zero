@@ -1,0 +1,121 @@
+import type { ArtifactKind } from "@workspace/agent-client";
+import { Badge } from "@workspace/ui/components/badge";
+import { Button, buttonVariants } from "@workspace/ui/components/button";
+import { isDesktopShell, openLocalPath } from "@workspace/ui/lib/desktop";
+import {
+  DownloadIcon,
+  ExternalLinkIcon,
+  FileSpreadsheetIcon,
+  FileTextIcon,
+  PackageIcon,
+  PresentationIcon,
+} from "lucide-react";
+import { useTranslation } from "react-i18next";
+
+import { extensionOfPath, formatArtifactBytes } from "./artifact-url";
+
+export type FileCardPreviewProps = {
+  readonly title: string;
+  readonly filename: string;
+  readonly kind: ArtifactKind;
+  readonly totalBytes: number;
+  readonly fileCount: number;
+  readonly description?: string | null;
+  readonly downloadUrl: string;
+  readonly localPath?: string;
+};
+
+function iconForFile(kind: ArtifactKind, filename: string) {
+  const ext = extensionOfPath(filename);
+  if (ext === ".pptx") {
+    return PresentationIcon;
+  }
+  if (ext === ".xlsx" || ext === ".csv") {
+    return FileSpreadsheetIcon;
+  }
+  if (kind === "bundle") {
+    return PackageIcon;
+  }
+  return FileTextIcon;
+}
+
+/** Card previewer for Office documents and generic binary deliverables. */
+export function FileCardPreview({
+  title,
+  filename,
+  kind,
+  totalBytes,
+  fileCount,
+  description,
+  downloadUrl,
+  localPath,
+}: FileCardPreviewProps) {
+  const { t } = useTranslation();
+  const Icon = iconForFile(kind, filename);
+  const ext = extensionOfPath(filename).replace(/^\./, "").toUpperCase();
+
+  return (
+    <div
+      className="flex h-full items-center justify-center p-6"
+      data-part="artifact-file-card"
+    >
+      <div className="flex w-full max-w-md flex-col gap-4 rounded-xl border border-border bg-card p-5">
+        <div className="flex items-start gap-3">
+          <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground">
+            <Icon className="size-5" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <p className="truncate font-medium text-foreground text-sm">
+                {title}
+              </p>
+              <Badge variant="secondary">
+                {ext || t(`artifacts.kinds.${kind}`)}
+              </Badge>
+            </div>
+            <p className="mt-0.5 truncate font-mono text-muted-foreground text-xs">
+              {filename}
+            </p>
+          </div>
+        </div>
+
+        {description ? (
+          <p className="text-muted-foreground text-xs leading-relaxed">
+            {description}
+          </p>
+        ) : null}
+
+        <div className="flex items-center gap-3 text-muted-foreground text-xs">
+          <span>{formatArtifactBytes(totalBytes)}</span>
+          {fileCount > 1 ? (
+            <span>{t("artifacts.filesCount", { count: fileCount })}</span>
+          ) : null}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          <a
+            className={buttonVariants({ size: "sm", variant: "default" })}
+            download={filename}
+            href={downloadUrl}
+          >
+            <DownloadIcon className="size-3.5" />
+            {t("artifacts.download")}
+          </a>
+          {isDesktopShell && localPath ? (
+            <Button
+              onClick={() => {
+                void openLocalPath(localPath);
+              }}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              <ExternalLinkIcon className="size-3.5" />
+              {t("artifacts.openExternal")}
+            </Button>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}

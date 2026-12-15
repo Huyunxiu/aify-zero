@@ -184,43 +184,55 @@ export function stripToolExecution(tools: ToolSet): ToolSet {
 export async function executeToolCalls(
   input: ExecuteToolCallsInput
 ): Promise<ExecuteToolCallsResult> {
-  const plans: ToolCallPlan[] = input.skipApproval
-    ? input.toolCalls.map((toolCall) => ({
-        toolCall,
-        target: targetOf(toolCall, input.resolveCallTarget),
-        decision: { decision: "allow" },
-        startedAt: performance.now(),
-      }))
-    : await Promise.all(
-        input.toolCalls.map((toolCall) => planToolCall(toolCall, input))
+  const prevTurnId = input.context.currentTurnId;
+  const prevStepId = input.context.currentStepId;
+  input.context.currentTurnId = input.turnId;
+  input.context.currentStepId = input.stepId;
+
+  try {
+    const plans: ToolCallPlan[] = input.skipApproval
+      ? input.toolCalls.map((toolCall) => ({
+          toolCall,
+          target: targetOf(toolCall, input.resolveCallTarget),
+          decision: { decision: "allow" },
+          startedAt: performance.now(),
+        }))
+      : await Promise.all(
+          input.toolCalls.map((toolCall) => planToolCall(toolCall, input))
+        );
+
+    // One call to the user holds the batch, `allow` included: the user is asked
+    // about the step's calls as a whole or not at all. The refusals still go out
+    // — a hook that turned a call down answered it, and that answer is not the
+    // user's to give or take away.
+    if (plans.some((plan) => plan.decision?.decision === "ask")) {
+      const runs = await Promise.all(
+        plans
+          .filter((plan) => plan.decision?.decision === "deny")
+          .map((plan) => runToolCall(plan, input))
       );
 
-  // One call to the user holds the batch, `allow` included: the user is asked
-  // about the step's calls as a whole or not at all. The refusals still go out
-  // — a hook that turned a call down answered it, and that answer is not the
-  // user's to give or take away.
-  if (plans.some((plan) => plan.decision?.decision === "ask")) {
-    const runs = await Promise.all(
-      plans
-        .filter((plan) => plan.decision?.decision === "deny")
-        .map((plan) => runToolCall(plan, input))
-    );
-
-    for (const plan of plans) {
-      if (plan.decision?.decision === "ask") {
-        await writeApprovalRequest(plan, input);
-      } else if (plan.decision?.decision === "allow") {
-        const approvalId = await writeApprovalRequest(plan, input);
-        await writeApprovalResponse(approvalId, plan, input);
+      for (const plan of plans) {
+        if (plan.decision?.decision === "ask") {
+          await writeApprovalRequest(plan, input);
+        } else if (plan.decision?.decision === "allow") {
+          const approvalId = await writeApprovalRequest(plan, input);
+          await writeApprovalResponse(approvalId, plan, input);
+        }
       }
+
+      return toResult(runs, true);
     }
 
-    return toResult(runs, true);
+    const runs = await Promise.all(
+      plans.map((plan) => runToolCall(plan, input))
+    );
+
+    return toResult(runs, false);
+  } finally {
+    input.context.currentTurnId = prevTurnId;
+    input.context.currentStepId = prevStepId;
   }
-
-  const runs = await Promise.all(plans.map((plan) => runToolCall(plan, input)));
-
-  return toResult(runs, false);
 }
 
 function toResult(

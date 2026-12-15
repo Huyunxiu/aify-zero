@@ -700,6 +700,28 @@ export const everyStepParts = (): StepPart[] => [
     }
   ),
   finishedToolPart(
+    "present-artifact",
+    {
+      key: "story-preview",
+      title: "Story Preview",
+      paths: ["dist/index.html"],
+    },
+    {
+      code: "ok",
+      output:
+        'Presented artifact "story-preview" (v1, html, 1 file(s), 1.2 KB).',
+      metadata: {
+        artifact: {
+          artifactId: "art-fixture-1",
+          key: "story-preview",
+          revisionNumber: 1,
+          title: "Story Preview",
+          kind: "html",
+        },
+      },
+    }
+  ),
+  finishedToolPart(
     "call-tool",
     { name: "mcp__github__search", input: { q: "step chain" } },
     {

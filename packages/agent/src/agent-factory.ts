@@ -25,10 +25,12 @@ import { policyAnswer } from "./approval-policy";
 import { matchesAnyAllowRule, suggestAllowRule } from "./approval/allow-rules";
 import { isStaticFastPath } from "./approval/fast-path";
 import { createApprovalJudge } from "./approval/judge";
+import type { ArtifactStorePort } from "./artifacts";
 import type { CompactionPolicyOverrides } from "./compaction/types";
 import { joinBlocks } from "./extensions/block";
 import {
   ApprovalPolicyExtension,
+  ArtifactsExtension,
   AutomationsToolsExtension,
   BotsToolsExtension,
   CompactionExtension,
@@ -295,6 +297,10 @@ export interface SessionHostConfig {
   bots?: BotToolsPort;
   /** The Automation management surface of the owning Bot; omitted means no Automation tools. */
   automations?: AutomationToolsPort;
+  /** Host-owned Artifact store port; omitted means `present-artifact` does not register. */
+  artifacts?: ArtifactStorePort;
+  /** Session id owning stored Artifact objects when shared with a parent session. */
+  blobOwnerSessionId?: string;
   /** Active Allow Rules (session + project or bot) evaluated before edit asks and the judge. */
   allowRules?: readonly AllowRule[];
   /** Persistent scope offered on approval cards (`project` when a Project is attached, else `bot`). */
@@ -449,6 +455,14 @@ export async function createSessionAgent(
       toolGroups.automations && options.automations !== undefined
         ? options.automations
         : undefined,
+    artifacts:
+      toolGroups.artifacts && options.artifacts !== undefined
+        ? options.artifacts
+        : undefined,
+    ...(options.blobOwnerSessionId === undefined
+      ? {}
+      : { blobOwnerSessionId: options.blobOwnerSessionId }),
+    ...(isSubagent ? { isSubagent: true } : {}),
     steering: options.steering,
     sandbox: options.sandbox,
   });
@@ -568,6 +582,9 @@ export async function createSessionAgent(
         await agent.registerExtension(
           new AutomationsToolsExtension({ id: "automations-tools" })
         );
+      }
+      if (toolGroups.artifacts && options.artifacts !== undefined) {
+        await agent.registerExtension(new ArtifactsExtension());
       }
       // Host extensions (MCP and others) register after this call, so
       // `entries` must read the live tool set, not a snapshot taken here.

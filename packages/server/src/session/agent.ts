@@ -33,6 +33,7 @@ import { resolveEffectiveMcpServers } from "../mcp/effective";
 import { createBotMemoryPorts } from "../memory/ports";
 import type { SettingsService } from "../routers/settings/settings.service";
 import type { SandboxRegistry } from "../sandbox/registry";
+import type { SQLiteArtifactStore } from "../storage/artifact-store";
 import type { SQLiteStore } from "../storage/sqlite-store";
 import { createBotContextSource, createBotSkillSource } from "./directories";
 import type { SessionDirectoryResolver } from "./directories";
@@ -56,6 +57,8 @@ export interface SessionHostResolverDeps {
   >;
   /** The recall index, so the Bot Memory tools can search earlier sessions. */
   readonly transcripts: SQLiteStore["transcripts"];
+  /** Host Artifact persistence port, wired when artifact support is enabled. */
+  readonly artifacts?: SQLiteArtifactStore;
   /**
    * The kind of one session, so only a main session writes Bot Memory.
    *
@@ -194,6 +197,9 @@ export function createSessionHostResolver(deps: SessionHostResolverDeps) {
       botId: bot.id,
       botWorkspaceDir: dirs.botWorkspaceDir,
       enabledToolGroups: bot.toolGroups,
+      ...(deps.artifacts === undefined
+        ? {}
+        : { artifacts: deps.artifacts, blobOwnerSessionId: sessionId }),
       compactionOverrides,
       modelContextWindows: modelContextWindows(settings),
       timeZone,

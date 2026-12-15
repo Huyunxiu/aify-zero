@@ -389,8 +389,15 @@ describe("deleting a session", () => {
       "timer",
       "transcript_turn",
     ]);
-    // 留着：会话记录本身，回收站要恢复的就是它。
-    const kept = new Set(["turn", "session_event"]);
+    // Kept with the session record for trash restore (cross-session artifact blobs
+    // and Fork Artifact References).
+    const kept = new Set([
+      "turn",
+      "session_event",
+      "artifact",
+      "artifact_revision",
+      "artifact_fork_reference",
+    ]);
 
     expect(new Set(sessionScoped)).toStrictEqual(new Set([...purged, ...kept]));
   });

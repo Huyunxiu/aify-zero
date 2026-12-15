@@ -18,6 +18,7 @@ import type { MiddlewareHandler } from "hono";
 import { languageDetector } from "hono/language";
 import { requestId } from "hono/request-id";
 
+import { registerArtifactRoutes } from "./artifact/artifact.route";
 import {
   registerAssetRoutes,
   registerPublicAssetRoutes,
@@ -158,6 +159,8 @@ export const createApp = ({
   });
   // Stored attachments: one address per immutable object, so no version redirect.
   registerAttachmentRoutes(app, { paths: runtime.paths });
+  // Versioned Artifact snapshots: immutable opaque-sandbox preview & Range byte outlet.
+  registerArtifactRoutes(app, runtime.artifactStore);
 
   // An Access Token covers `/api/*` only, so the app shell loads unauthenticated.
   app.use("/api/*", requireAuth);

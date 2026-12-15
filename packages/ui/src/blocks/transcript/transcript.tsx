@@ -95,6 +95,11 @@ export type TranscriptProps = {
   ) => void;
   /** Forks the session at one of its answers. Left out for a read-only one. */
   readonly onFork?: (turnId: string) => void;
+  /** Opens an Artifact from a turn card inside the session workbench panel. */
+  readonly onOpenArtifact?: (target: {
+    readonly artifactId: string;
+    readonly revisionNumber?: number;
+  }) => void;
   /**
    * Where a held questionnaire draws its form.
    *
@@ -172,6 +177,7 @@ export function Transcript({
   onFork,
   onLoadOlderTurns,
   onLoadTurnSteps,
+  onOpenArtifact,
   onRespondToolApproval,
   outline,
   questionnairePlacement,
@@ -236,6 +242,7 @@ export function Transcript({
                             bot={bot}
                             onFork={onFork}
                             onLoadTurnSteps={onLoadTurnSteps}
+                            onOpenArtifact={onOpenArtifact}
                             onRespondToolApproval={onRespondToolApproval}
                             questionnairePlacement={questionnairePlacement}
                             subagentStatuses={subagentStatuses}
@@ -311,6 +318,7 @@ type TurnProps = {
   readonly bot?: BotIdentity | null;
   readonly onRespondToolApproval?: TranscriptProps["onRespondToolApproval"];
   readonly onFork?: (turnId: string) => void;
+  readonly onOpenArtifact?: TranscriptProps["onOpenArtifact"];
   readonly questionnairePlacement?: QuestionnairePlacement;
 };
 
@@ -319,6 +327,7 @@ function Turn({
   bot,
   onFork,
   onLoadTurnSteps,
+  onOpenArtifact,
   onRespondToolApproval,
   questionnairePlacement,
   subagentStatuses,
@@ -344,6 +353,7 @@ function Turn({
         bot={bot}
         onFork={onFork}
         onLoadTurnSteps={onLoadTurnSteps}
+        onOpenArtifact={onOpenArtifact}
         onRespondToolApproval={onRespondToolApproval}
         questionnairePlacement={questionnairePlacement}
         subagentStatuses={subagentStatuses}

@@ -14,6 +14,7 @@ import { targetAfterSelect } from "./target";
 /** 面板能打开的视图类型。 */
 export type SessionPanelView =
   | "activity"
+  | "artifacts"
   | "files"
   | "review"
   | "side"

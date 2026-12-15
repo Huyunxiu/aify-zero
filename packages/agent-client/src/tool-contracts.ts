@@ -3,6 +3,7 @@ import type { ModelRef } from "@workspace/shared/model";
 import type { Tool } from "ai";
 
 import type { ApprovalPolicy } from "./approval-policy";
+import type { TurnArtifactSummary } from "./artifact";
 import type { AttachmentRef, AttachmentRegion } from "./attachment";
 import type {
   BotCompactionOverride,
@@ -549,6 +550,25 @@ export type UpdateBotToolInput = BotToolPatch & {
 export type UpdateBotToolMetadata = { bot: BotToolDetail };
 export type UpdateBotToolOutput = ToolOutput<string, UpdateBotToolMetadata>;
 
+export type PresentArtifactInput = {
+  key: string;
+  title: string;
+  paths?: string[];
+  entryPath?: string;
+  description?: string;
+  adoptFrom?: {
+    subagentName: string;
+    key: string;
+    revision?: number;
+  };
+};
+
+export type PresentArtifactMetadata = {
+  artifact?: TurnArtifactSummary;
+};
+
+export type PresentArtifactOutput = ToolOutput<string, PresentArtifactMetadata>;
+
 /**
  * 会话里所有工具的名字与它们的入参/出参形状。
  *
@@ -595,6 +615,7 @@ export type AgentToolSet = {
   "memory-delete": Tool<MemoryDeleteInput, MemoryDeleteOutput>;
   "search-transcripts": Tool<SearchTranscriptsInput, SearchTranscriptsOutput>;
   "read-transcript": Tool<ReadTranscriptInput, ReadTranscriptOutput>;
+  "present-artifact": Tool<PresentArtifactInput, PresentArtifactOutput>;
 };
 
 /** Built-in tools represented as statically typed `tool-<name>` protocol parts. */
@@ -633,4 +654,5 @@ export const BUILTIN_STATIC_TOOL_NAMES: ReadonlySet<string> = new Set<
   "memory-delete",
   "search-transcripts",
   "read-transcript",
+  "present-artifact",
 ]);

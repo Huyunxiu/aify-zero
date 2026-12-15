@@ -13,6 +13,7 @@ import { JobsStep } from "./jobs";
 import { LoadSkillStep } from "./load-skill";
 import { MemoryStep } from "./memory";
 import { NoteStep } from "./note";
+import { PresentArtifactStep } from "./present-artifact";
 import { QuestionnaireStep } from "./questionnaire";
 import { ReadFileStep } from "./read-file";
 import { ReasoningStep } from "./reasoning";
@@ -73,6 +74,7 @@ export const stepViews: StepViews = {
   "tool-read-transcript": MemoryStep,
   "tool-search-transcripts": MemoryStep,
   "tool-powershell": ShellToolStep,
+  "tool-present-artifact": PresentArtifactStep,
   "tool-questionnaire": QuestionnaireStep,
   "tool-read-file": ReadFileStep,
   "tool-search-tools": FallbackToolStep,

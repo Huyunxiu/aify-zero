@@ -23,6 +23,7 @@ import type { ModelRef } from "@workspace/shared/model";
 
 import { AgentSession } from "../agent-session";
 import type { Agent } from "../agents";
+import type { ArtifactStorePort } from "../artifacts";
 import type {
   SubagentCreateRequest,
   SubagentCreated,
@@ -109,6 +110,8 @@ export interface SubagentSupervisorOptions {
   jobs?: JobRegistry;
   /** The steering signal a Delegated Bot's waits listen to. */
   steering?: (sessionId: string) => SteeringSignal;
+  /** Artifact store port used to attach structured deliverables to settlement notices. */
+  artifacts?: ArtifactStorePort;
 }
 
 /** A host a continuation run uses, and the hold that keeps it alive. */
@@ -314,6 +317,7 @@ export class SubagentSupervisor {
     | undefined;
   readonly #jobs: JobRegistry | undefined;
   readonly #steering: ((sessionId: string) => SteeringSignal) | undefined;
+  readonly #artifacts: ArtifactStorePort | undefined;
 
   /** When each live child run started, so `list-agents` can report its age. */
   readonly #started = new Map<string, number>();
@@ -382,6 +386,7 @@ export class SubagentSupervisor {
     this.#resolveDelegatedBotLabel = options.resolveDelegatedBotLabel;
     this.#jobs = options.jobs;
     this.#steering = options.steering;
+    this.#artifacts = options.artifacts;
   }
 
   /**
@@ -1348,6 +1353,11 @@ export class SubagentSupervisor {
         // A parked child has not finished its work: a notice now would wake the
         // parent and say the opposite of what happened.
         if (!silent && !parked) {
+          const artifacts = this.#artifacts
+            ? await this.#artifacts
+                .listSubagentArtifacts(child.sessionId)
+                .catch(() => [])
+            : [];
           void this.#notices?.write(
             subagentNoticeRequest({
               parentSessionId,
@@ -1358,6 +1368,7 @@ export class SubagentSupervisor {
               report,
               dropped,
               runKey: childAgent.session.turns.at(-1)?.id,
+              ...(artifacts.length > 0 ? { artifacts } : {}),
               ...(await this.#settlementOf(child.delegateBotId)),
             })
           );

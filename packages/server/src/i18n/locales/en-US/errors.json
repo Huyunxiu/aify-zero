@@ -50,5 +50,8 @@
   "WORKSPACE_TOO_LARGE": "The content is larger than the size limit. Please use another way to view it.",
   "MEMORY_FILE_NOT_FOUND": "The requested memory file was not found.",
   "MEMORY_FILE_INVALID": "The memory file path or body is not valid.",
-  "MEMORY_CONSOLIDATION_BUSY": "Memory consolidation cannot start while this Bot has a running session or another pass is active."
+  "MEMORY_CONSOLIDATION_BUSY": "Memory consolidation cannot start while this Bot has a running session or another pass is active.",
+  "ARTIFACT_NOT_FOUND": "The requested Artifact was not found.",
+  "ARTIFACT_REVISION_NOT_FOUND": "The requested Artifact Revision was not found.",
+  "ARTIFACT_RESTORE_NO_TARGET": "This Artifact Revision has no original workspace path. Specify a target path to restore it."
 }

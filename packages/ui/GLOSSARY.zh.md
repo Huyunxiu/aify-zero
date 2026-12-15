@@ -91,6 +91,16 @@ Composer 上方的一行，说明会话在自己身后跑着什么。点一个�
 行末的动作打开后台活动视图。
 _Avoid_: 活动条、状态栏、任务栏
 
+**产物视图 (Artifacts View)**:
+会话面板里的一个视图，按最新优先列出会话的 **Artifact**，支持切换 **Artifact Revision**、
+渲染预览，并提供导出、恢复到工作区、归档和删除操作。
+_Avoid_: 成果面板、预览工作台、canvas
+
+**产物卡片条 (Artifact Strip)**:
+在呈现或更新了一个或多个 **Artifact** 的 assistant 回合底部显示的紧凑卡片行。点击卡片会在
+**产物视图**里打开对应的 **Artifact**。
+_Avoid_: 成果条、交付栏、附件条
+
 **块 (Block)**:
 界面的一段，由组件拼成，并拥有算自己那段内容的代码。侧栏、一节设置、一步的视图都是块。
 _Avoid_: element、element 组件、widget

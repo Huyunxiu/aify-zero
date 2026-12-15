@@ -249,6 +249,15 @@ export class Agent {
       ...(this.context.automations === undefined
         ? {}
         : { automations: this.context.automations }),
+      ...(this.context.artifacts === undefined
+        ? {}
+        : { artifacts: this.context.artifacts }),
+      ...(this.context.blobOwnerSessionId === undefined
+        ? {}
+        : { blobOwnerSessionId: this.context.blobOwnerSessionId }),
+      ...(this.context.isSubagent === undefined
+        ? {}
+        : { isSubagent: this.context.isSubagent }),
       model: this.context.model,
       ...(this.context.modelEffort === undefined
         ? {}

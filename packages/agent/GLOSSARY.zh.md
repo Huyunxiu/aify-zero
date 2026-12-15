@@ -134,6 +134,12 @@ _Avoid_: 操作、点击、用户事件
 记录。分叉之后，两条会话互不改变对方。
 _Avoid_: 分支、副本、克隆
 
+**分叉产物引用 (Fork Artifact Reference)**:
+从某个祖先 **Artifact** 的 id 到 **Fork** 复制出的 **Artifact** 的 id 的映射。Fork 为每个
+可继承的 **Artifact** id 记录一条；读取继承回合时通过它解析来源 id，从而打开 Fork 自己的
+**Artifact** 和 **Artifact Revision**。它不含字节，也不是 **Artifact Revision**。
+_Avoid_: 别名、ID 映射、reference map
+
 **运行 (Run)**:
 一次从起跑到结束的模型执行，用一个运行 id 标识：它在起点领取收件箱里的全部待办项，
 让它们成为 user 回合，再驱动挂在最后一条之后的那条 assistant 回合；当插话或运行中
@@ -400,3 +406,14 @@ _Avoid_: 裁剪框、crop、视口
 与 `Region` 指同一个范围的源像素版本：方向应用后盒子从哪里开始、多大。区域是调用方要的，裁剪框
 是读取真正做的。
 _Avoid_: 矩形、rect、bounding box
+
+**Artifact (产物)**:
+助理在会话中向操作者正式呈现、供检视或导出的带版本交付成果。它在所属会话内拥有稳定的
+`key`，由单个文件或一组文件包构成。它不是资源（归属者按名覆盖的可变文件），也不是附件
+（一次读取留下的不可变记录）。
+_Avoid_: 成果、成品、交付物、deliverable、output
+
+**Artifact Revision (产物版本)**:
+某个 **Artifact** 的一次带编号的不可变快照（`v1`、`v2`……），由其所含文件的内容摘要标识，
+并可选记录它来自哪个工作区路径。后续用同一 `key` 再次呈现会追加下一版本，不改写旧版本。
+_Avoid_: 快照、版本副本、snapshot

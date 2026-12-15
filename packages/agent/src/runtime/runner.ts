@@ -34,6 +34,7 @@ import type {
 } from "../agent-factory";
 import { AgentSession } from "../agent-session";
 import type { Agent } from "../agents";
+import type { ArtifactStorePort } from "../artifacts";
 import { TaskTracker } from "../extensions/lifecycle";
 import { resolveDeliverAt } from "../inbox/delivery";
 import { InboxItemNotFoundError } from "../inbox/errors";
@@ -209,6 +210,8 @@ export type AgentRunnerOptions = {
   resolveDelegatedBotLabel?: (
     botId: string
   ) => Promise<{ name: string; avatarPath: string | null } | null>;
+  /** Host-owned Artifact store port forwarded to subagent settlement notices. */
+  artifacts?: ArtifactStorePort;
 };
 
 /** Outcome of starting a batch of inbox items. */
@@ -238,6 +241,7 @@ export class AgentRunner {
   readonly #logger: AgentRunnerLogger;
   readonly #events: SessionEventRegistry<AgentToolSet>;
   readonly #subagents: SubagentSupervisor;
+  readonly #artifacts: ArtifactStorePort | undefined;
   readonly #unsubscribeJobs: (() => void) | undefined;
 
   /** Sessions waiting for the next microtask batch; the inbox itself is the queue. */
@@ -269,6 +273,7 @@ export class AgentRunner {
     this.#jobs = options.jobs;
     this.#timers = options.timers;
     this.#outbox = options.outbox;
+    this.#artifacts = options.artifacts;
     this.#logger = options.logger ?? {
       warn: (message, error) => {
         console.warn(message, error);
@@ -317,6 +322,9 @@ export class AgentRunner {
       resolveContinuationHost: async (input) =>
         await this.#resolveContinuationHost(input),
       ...(options.jobs === undefined ? {} : { jobs: options.jobs }),
+      ...(options.artifacts === undefined
+        ? {}
+        : { artifacts: options.artifacts }),
       warn: (message, error) => {
         this.#logger.warn(message, error);
       },
@@ -1332,6 +1340,19 @@ export class AgentRunner {
         ? { allowRules: source.allowRules }
         : {}),
     });
+
+    if (this.#artifacts?.copyForFork) {
+      const upToTurnIds = new Set(
+        branchTurns.slice(0, pointIndex + 1).map((turn) => turn.id)
+      );
+      await this.#artifacts.copyForFork({
+        sourceSessionId: source.id,
+        targetSessionId: newSessionId,
+        targetBotId: source.botId,
+        upToTurnIds,
+        forkedAt: point.createdAt.getTime(),
+      });
+    }
 
     return { sessionId: newSessionId };
   }

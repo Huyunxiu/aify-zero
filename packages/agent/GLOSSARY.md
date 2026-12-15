@@ -156,6 +156,13 @@ owns it, and the source keeps its own record. After the fork, neither session ch
 other.
 _Avoid_: 分支、副本、克隆
 
+**Fork Artifact Reference (分叉产物引用)**:
+The mapping from one ancestral Artifact id to the Artifact that a Fork copied it to. A Fork
+records one for every Artifact id it can inherit, and a reader of an inherited turn resolves
+the source id through it, so the reader opens the Fork's Artifact and revision. It holds no
+bytes and is not an Artifact Revision.
+_Avoid_: alias、ID 映射、reference map
+
 **Run (运行)**:
 One model execution from start to end, identified by a run id. At its start, the run claims
 every inbox item, makes each item a user turn, and then drives the assistant turn that
@@ -469,3 +476,15 @@ _Avoid_: 裁剪框、crop、视口
 The same region as `Region`, in source pixels: where the box starts and how large it is after
 orientation. A region is what a caller asks for; a crop box is what the read did.
 _Avoid_: 矩形、rect、bounding box
+
+**Artifact (产物)**:
+A versioned deliverable that an Assistant presents in a session for the Operator to inspect or
+export. It holds a stable `key` within its session and consists of one file or a bundle of files.
+It is not an Asset (a mutable owner file) or an Attachment (an immutable read record).
+_Avoid_: 成果、成品、交付物、deliverable、output
+
+**Artifact Revision (产物版本)**:
+One numbered immutable snapshot (`v1`, `v2`, …) of an **Artifact**, identified by the content
+digests of its files and optionally recording the workspace path it came from. A later
+presentation with the same `key` appends the next revision without changing earlier ones.
+_Avoid_: 快照、版本副本、snapshot

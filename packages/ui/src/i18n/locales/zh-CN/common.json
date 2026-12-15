@@ -547,6 +547,7 @@
     "closeNewTab": "关闭新标签页",
     "closeTab": "关闭 {{name}} 标签",
     "tabs": {
+      "artifacts": "产物",
       "files": "文件",
       "new": "新标签页",
       "terminal": "终端",
@@ -642,7 +643,8 @@
       "delegation": "委派",
       "mcp": "MCP 服务器",
       "runtime": "工具与运行环境",
-      "memory": "记忆"
+      "memory": "记忆",
+      "artifacts": "产物库"
     },
     "fields": {
       "avatar": "头像",
@@ -736,7 +738,8 @@
         "timers": "定时器",
         "subagent": "子会话",
         "bots": "Bot 管理",
-        "automations": "自动化"
+        "automations": "自动化",
+        "artifacts": "产物呈现"
       },
       "sandboxTitle": "审批策略与沙箱",
       "approvalPolicy": "默认审批策略",
@@ -960,5 +963,56 @@
     "deleteConfirm": "删除",
     "deleteCancel": "取消",
     "runNoModel": "这个自动化任务没有可用的模型。请为它或 Bot 设置默认模型。"
+  },
+  "artifacts": {
+    "title": "产物",
+    "empty": "这个会话还没有产物。",
+    "emptyHint": "助手呈交的网页预览、图片、报告和交付物会显示在这里。",
+    "missing": "这个产物已不可用。",
+    "missingHint": "它可能已被删除，请从列表里选择其他产物。",
+    "botEmpty": "这个 Bot 还没有生成过产物。",
+    "botEmptyHint": "该 Bot 下主会话和自动化任务呈交的交付物都会汇总在这里。",
+    "showArchived": "显示已归档",
+    "archivedBadge": "已归档",
+    "allKinds": "全部",
+    "kinds": {
+      "image": "图片",
+      "gallery": "图集",
+      "html": "交互预览",
+      "video": "视频",
+      "markdown": "Markdown",
+      "pdf": "PDF",
+      "csv": "表格",
+      "office": "Office 文档",
+      "bundle": "文件包",
+      "file": "文件"
+    },
+    "modePreview": "预览",
+    "modeSource": "源码",
+    "reload": "刷新",
+    "zoomOut": "缩小",
+    "zoomIn": "放大",
+    "zoomReset": "重置缩放",
+    "restore": "恢复到工作区",
+    "restored": "已恢复 {{path}}（{{count}} 个文件）",
+    "download": "下载",
+    "openExternal": "用系统应用打开",
+    "archive": "归档",
+    "unarchive": "取消归档",
+    "deleteRevision": "删除此版本",
+    "deleteArtifact": "删除产物",
+    "openSession": "打开原会话",
+    "continueInNewSession": "在新会话中继续",
+    "automationBadge": "自动化",
+    "filesCount": "{{count}} 个文件",
+    "loading": "正在加载预览…",
+    "unavailable": "暂时无法预览该文件。",
+    "previousImage": "上一张",
+    "nextImage": "下一张",
+    "hideList": "隐藏列表",
+    "showList": "显示列表",
+    "stripLabel": "本轮产物",
+    "stepTitle": "呈交产物",
+    "stepAction": "呈交"
   }
 }
