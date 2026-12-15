@@ -48,6 +48,7 @@ import type {
 } from "@workspace/agent-client";
 import { ModelEffort } from "@workspace/shared/constants";
 import { logger as defaultLogger } from "@workspace/shared/logger";
+import { modelSupportsReasoning } from "@workspace/shared/model";
 import type { ModelRef } from "@workspace/shared/model";
 
 import { ApiError } from "../errors";
@@ -302,15 +303,15 @@ export interface SessionHost {
 /**
  * Reasoning effort accepted by a model.
  *
- * Effort is a preference rather than content: when the model explicitly disables
- * reasoning, drop the value instead of failing the turn because the client may
- * carry a prior selection. Omitted `reasoning` counts as supported.
+ * Only a model that declares reasoning takes an effort. A model without the
+ * declaration drops the value instead of failing the turn: the client may carry
+ * a prior selection.
  */
 export function acceptedEffort(
   configured: ConfiguredModel,
   effort: ModelEffort | undefined
 ): ModelEffort | undefined {
-  return configured.model.reasoning === false ? undefined : effort;
+  return modelSupportsReasoning(configured.model) ? effort : undefined;
 }
 
 /** Accept a client effort string only when it names a known effort tier. */
