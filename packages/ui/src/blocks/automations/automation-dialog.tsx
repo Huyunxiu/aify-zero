@@ -769,7 +769,7 @@ export function AutomationDialog({
           </div>
         </div>
 
-        <DialogFooter className="mx-0 mb-0 shrink-0 rounded-none px-4 py-2">
+        <DialogFooter className="mx-0 mb-0 shrink-0 rounded-none p-4">
           <DialogClose render={<Button type="button" variant="ghost" />}>
             {t("automations.cancel")}
           </DialogClose>

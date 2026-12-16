@@ -986,7 +986,7 @@ function ProviderWorkbench(props: {
             </section>
           </div>
 
-          <footer className="flex shrink-0 items-center gap-2 border-t px-5 py-2">
+          <footer className="flex shrink-0 items-center gap-2 border-t px-5 py-3">
             {props.onDelete ? (
               confirmingDelete ? (
                 <div className="flex items-center gap-2 text-xs">
@@ -1123,7 +1123,7 @@ function ProviderWorkbench(props: {
                 unavailableIds={draft.models.map((model) => model.id)}
               />
             </div>
-            <footer className="flex shrink-0 items-center justify-end gap-2 border-t px-5 py-2">
+            <footer className="flex shrink-0 items-center justify-end gap-2 border-t px-5 py-3">
               <Button onClick={closeAdd} type="button" variant="outline">
                 {t("settings.provider.cancel")}
               </Button>
