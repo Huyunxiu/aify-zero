@@ -2,12 +2,6 @@ import { ModelLogo } from "@workspace/ui/blocks/model-logo";
 import { Button } from "@workspace/ui/components/button";
 import { Checkbox } from "@workspace/ui/components/checkbox";
 import { Input } from "@workspace/ui/components/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-} from "@workspace/ui/components/select";
 import { Spinner } from "@workspace/ui/components/spinner";
 import { formatContext } from "@workspace/ui/lib/context-window";
 import { client } from "@workspace/ui/lib/orpc";
@@ -136,10 +130,6 @@ export function ProviderModelPicker(props: {
   unavailableIds?: readonly string[];
   selected: readonly ProviderModelRow[];
   onSelectedChange: (models: ProviderModelRow[]) => void;
-  defaultModel?: {
-    readonly value?: string;
-    readonly onChange: (modelId: string) => void;
-  };
   providerIcon?: string;
   searchRef?: RefObject<HTMLInputElement | null>;
 }) {
@@ -167,9 +157,6 @@ export function ProviderModelPicker(props: {
   const showManual = needle.length > 0 && !knownIds.has(needle);
   const allVisibleSelected =
     visible.length > 0 && visible.every((model) => selectedIds.has(model.id));
-  const currentDefault = props.selected.find(
-    (model) => model.id === props.defaultModel?.value
-  );
 
   const toggle = (model: ListedModel) => {
     if (selectedIds.has(model.id)) {
@@ -283,41 +270,6 @@ export function ProviderModelPicker(props: {
             </li>
           ))}
         </ul>
-      ) : null}
-
-      {props.defaultModel && props.selected.length > 0 ? (
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-muted-foreground text-xs">
-            {t("settings.provider.defaultModelForNewSessions")}
-          </span>
-          <Select
-            items={props.selected.map((model) => ({
-              label: model.name,
-              value: model.id,
-            }))}
-            onValueChange={(value) => {
-              if (typeof value === "string") {
-                props.defaultModel?.onChange(value);
-              }
-            }}
-            value={currentDefault?.id}
-          >
-            <SelectTrigger
-              aria-label={t("settings.provider.defaultModelForNewSessions")}
-              className="h-7 max-w-56"
-              size="sm"
-            >
-              <span className="truncate">{currentDefault?.name}</span>
-            </SelectTrigger>
-            <SelectContent align="end">
-              {props.selected.map((model) => (
-                <SelectItem key={model.id} label={model.name} value={model.id}>
-                  {model.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
       ) : null}
 
       {phase === "loading" ? (

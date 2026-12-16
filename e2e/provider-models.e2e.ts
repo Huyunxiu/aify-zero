@@ -81,13 +81,9 @@ test("a provider and its models are created on one page", async ({ page }) => {
       page.getByRole("button", { name: "Create provider (2 models)" })
     ).toBeVisible();
 
-    const defaultSelect = page.getByRole("combobox", {
-      name: "Default model for new sessions",
-    });
-    await expect(defaultSelect).toContainText(MODEL);
-    await defaultSelect.click();
-    await page.getByRole("option", { name: OTHER_MODEL, exact: true }).click();
-    await expect(defaultSelect).toContainText(OTHER_MODEL);
+    await expect(
+      page.getByRole("combobox", { name: "Default model for new sessions" })
+    ).toHaveCount(0);
 
     await page
       .getByRole("button", { name: "Create provider (2 models)" })
@@ -127,10 +123,7 @@ test("a provider and its models are created on one page", async ({ page }) => {
       expect(savedModel).not.toHaveProperty("modalities");
       expect(savedModel).not.toHaveProperty("limit");
     }
-    expect(settings?.defaultModel).toEqual({
-      modelId: OTHER_MODEL,
-      providerId: provider?.id,
-    });
+    expect(settings?.defaultModel).toBeNull();
   } catch (error) {
     failed = true;
     throw error;

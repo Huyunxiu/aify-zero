@@ -124,7 +124,6 @@
       "selectAllResults": "Select all results",
       "selectedModels": "Selected models",
       "removeModel": "Remove {{name}}",
-      "defaultModelForNewSessions": "Default model for new sessions",
       "fetchingModels": "Fetching models…",
       "retry": "Retry",
       "useModelId": "Use “{{id}}” as a model id",

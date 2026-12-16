@@ -4,7 +4,7 @@ import {
   PROVIDER_PRESETS,
   slugifyProviderId,
 } from "@workspace/shared/model";
-import type { ModelProtocol, ModelRef } from "@workspace/shared/model";
+import type { ModelProtocol } from "@workspace/shared/model";
 import { providerKeyReference } from "@workspace/shared/provider-key";
 import { ModelLogo } from "@workspace/ui/blocks/model-logo";
 import { ProviderLogo } from "@workspace/ui/blocks/provider-logo";
@@ -71,9 +71,7 @@ import {
 
 type SettingsData = Awaited<ReturnType<typeof client.setting.get>>;
 type ProviderRow = SettingsData["providers"][number];
-type ProviderSaveValues = Omit<ProviderRow, "id"> & {
-  defaultModelId?: string;
-};
+type ProviderSaveValues = Omit<ProviderRow, "id">;
 
 const MODALITIES = ["text", "audio", "image", "video", "pdf"] as const;
 type Modality = (typeof MODALITIES)[number];
@@ -216,10 +214,8 @@ export function ProviderSettings() {
     // 每次保存都提交整份 providers。同作用域的保存排队执行，否则乱序落地时
     // 旧快照会把新改动盖回去。
     scope: { id: "settings-save" },
-    mutationFn: async (input: {
-      providers: ProviderRow[];
-      defaultModel?: ModelRef | null;
-    }) => await client.setting.update(input),
+    mutationFn: async (input: { providers: ProviderRow[] }) =>
+      await client.setting.update(input),
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ["settings"] });
     },
@@ -236,11 +232,8 @@ export function ProviderSettings() {
     },
   });
 
-  const save = async (next: ProviderRow[], defaultModel?: ModelRef | null) => {
-    await saveMutation.mutateAsync({
-      providers: next,
-      ...(defaultModel === undefined ? {} : { defaultModel }),
-    });
+  const save = async (next: ProviderRow[]) => {
+    await saveMutation.mutateAsync({ providers: next });
   };
 
   /** 列表上的开关：先改缓存，再排队存。连续切换读的是最新缓存，不会互相覆盖。 */
@@ -382,33 +375,20 @@ export function ProviderSettings() {
                 }
               : undefined
           }
-          canChooseDefault={
-            editing === undefined && settingsQuery.data?.defaultModel === null
-          }
           onSave={async (values) => {
-            const { defaultModelId, ...providerValues } = values;
             const id =
               editing?.id ??
               uniqueProviderId(
-                providerValues.name,
+                values.name,
                 providers.map((provider) => provider.id)
               );
-            const saved: ProviderRow = { ...providerValues, id };
+            const saved: ProviderRow = { ...values, id };
             const next = editing
               ? providers.map((provider) =>
                   provider.id === editing.id ? saved : provider
                 )
               : [...providers, saved];
-            const chosenDefault =
-              defaultModelId === undefined
-                ? undefined
-                : { providerId: id, modelId: defaultModelId };
-            await save(
-              next,
-              (settingsQuery.data?.defaultModel ?? null) === null
-                ? chosenDefault
-                : undefined
-            );
+            await save(next);
             setEditor(null);
           }}
           provider={editing}
@@ -420,7 +400,6 @@ export function ProviderSettings() {
 
 function ProviderWorkbench(props: {
   provider: ProviderRow | undefined;
-  canChooseDefault: boolean;
   onClose: () => void;
   onSave: (values: ProviderSaveValues) => Promise<void>;
   onDelete?: () => Promise<void>;
@@ -455,7 +434,6 @@ function ProviderWorkbench(props: {
       PROVIDER_PRESETS.find((entry) => entry.baseURL === provider?.baseURL)?.id
   );
   const [editingModelId, setEditingModelId] = useState<string | null>(null);
-  const [defaultModelId, setDefaultModelId] = useState<string | undefined>();
   const [addOpen, setAddOpen] = useState(false);
   const [addSelection, setAddSelection] = useState<ProviderModelRow[]>([]);
   const [showHeaders, setShowHeaders] = useState(
@@ -507,11 +485,6 @@ function ProviderWorkbench(props: {
     ensure: ensureModelList,
     reset: resetModelList,
   } = useProviderModelList(modelSource);
-  const selectedDefaultId =
-    provider === undefined && props.canChooseDefault
-      ? (draft.models.find((model) => model.id === defaultModelId)?.id ??
-        draft.models[0]?.id)
-      : undefined;
 
   useEffect(() => {
     if (editingModelId) {
@@ -535,9 +508,6 @@ function ProviderWorkbench(props: {
       ...values,
       ...(provider === undefined ? { models: [] } : {}),
     }));
-    if (provider === undefined) {
-      setDefaultModelId(undefined);
-    }
     setAddOpen(false);
     setAddSelection([]);
     resetModelList();
@@ -625,9 +595,6 @@ function ProviderWorkbench(props: {
         headers,
         active: draft.active,
         models: draft.models,
-        ...(provider === undefined && selectedDefaultId !== undefined
-          ? { defaultModelId: selectedDefaultId }
-          : {}),
       });
     } catch (saveError) {
       // 保存失败时保留弹窗，让用户改完再存。
@@ -917,14 +884,6 @@ function ProviderWorkbench(props: {
                 modelList.phase === "idle" ? null : (
                   <ProviderModelPicker
                     modelList={modelList}
-                    defaultModel={
-                      props.canChooseDefault
-                        ? {
-                            value: selectedDefaultId,
-                            onChange: setDefaultModelId,
-                          }
-                        : undefined
-                    }
                     onSelectedChange={changeModels}
                     providerIcon={preset?.icon}
                     selected={draft.models}
