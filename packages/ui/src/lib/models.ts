@@ -1,4 +1,7 @@
-import { modelSupportsReasoning } from "@workspace/shared/model";
+import {
+  modelAcceptsImage,
+  modelSupportsReasoning,
+} from "@workspace/shared/model";
 import type { ModelRef } from "@workspace/shared/model";
 
 /** 设置里的供应商，只取选择器和会话用得到的字段。 */
@@ -50,7 +53,7 @@ export function flattenModels(
         providerId: provider.id,
         providerName: provider.name,
         reasoning: modelSupportsReasoning(model),
-        acceptsImage: model.modalities?.input.includes("image") === true,
+        acceptsImage: modelAcceptsImage(model),
         ...(model.limit?.context === undefined
           ? {}
           : { context: model.limit.context }),

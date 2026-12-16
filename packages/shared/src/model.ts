@@ -24,6 +24,12 @@ export function modelSupportsReasoning(model: {
   return model.reasoning === true;
 }
 
+export function modelAcceptsImage(model: {
+  modalities?: { input: readonly string[] };
+}): boolean {
+  return model.modalities?.input.includes("image") === true;
+}
+
 /** 名字 → id。只留小写字母、数字和连字符：id 会出现在引用和 metadata 里。 */
 export function slugifyProviderId(name: string): string {
   const slug = name

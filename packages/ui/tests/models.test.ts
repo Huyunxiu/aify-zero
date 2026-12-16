@@ -24,4 +24,34 @@ describe(flattenModels, () => {
       },
     ]);
   });
+
+  test("a declared capability is reported as supported", () => {
+    const options = flattenModels([
+      {
+        active: true,
+        id: "provider",
+        models: [
+          {
+            active: true,
+            id: "model",
+            name: "Model",
+            modalities: { input: ["text", "image"], output: ["text"] },
+            reasoning: true,
+          },
+        ],
+        name: "Provider",
+      },
+    ]);
+
+    expect(options).toStrictEqual([
+      {
+        acceptsImage: true,
+        name: "Model",
+        providerId: "provider",
+        providerName: "Provider",
+        reasoning: true,
+        ref: { modelId: "model", providerId: "provider" },
+      },
+    ]);
+  });
 });
