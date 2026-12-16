@@ -548,6 +548,7 @@
     "closeNewTab": "关闭新标签页",
     "closeTab": "关闭 {{name}} 标签",
     "tabs": {
+      "artifact": "产物详情",
       "artifacts": "产物",
       "files": "文件",
       "new": "新标签页",

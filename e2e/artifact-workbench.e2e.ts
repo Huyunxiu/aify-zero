@@ -71,29 +71,27 @@ test("Artifacts workbench follows revisions, opens a portfolio artifact, and kee
     const artifactsPanel = page.getByRole("tabpanel", { name: /Artifacts/u });
     await expect(artifactsPanel).toBeVisible();
     await expect(
-      artifactsPanel.locator('[data-part="artifact-detail"]')
+      page.locator('[data-part="artifact-detail"]:visible')
     ).toHaveCount(0);
 
-    // The first turn presented the gallery first and the report second. The list
-    // opens first; choosing the report opens its detail view beside the list.
+    // The first turn presented the gallery first and the report second. The
+    // Artifacts tab is only the list; choosing the report opens a sibling tab.
     await expect(
       artifactsPanel.locator('[data-part="artifact-list"] button')
     ).toHaveCount(2);
     await artifactsPanel.getByRole("button", { name: /E2E Report/u }).click();
+    await expect(page.getByRole("tab", { name: /E2E Report/u })).toBeVisible();
+    await expect(page.getByRole("tab", { name: /Artifacts/u })).toBeVisible();
     await expect(
-      artifactsPanel.locator('[data-part="artifact-list"]')
+      page
+        .locator('[data-part="artifact-detail"]:visible')
+        .getByText("first line second line", { exact: true })
     ).toBeVisible();
     await expect(
-      artifactsPanel.locator('[data-part="artifact-detail"]')
-    ).toBeVisible();
-    await expect(
-      artifactsPanel.getByText("first line second line", { exact: true })
-    ).toBeVisible();
-    await expect(
-      artifactsPanel.getByRole("button", { name: "v1", exact: true })
+      page.getByRole("button", { name: "v1", exact: true })
     ).toHaveCount(0);
 
-    // A second turn edits the report and presents v2 while the tab is active.
+    // A second turn edits the report and presents v2 while the detail tab is active.
     await composer.click();
     await page.keyboard.type("Update the artifact");
     await page.getByRole("button", { name: "Send" }).click();
@@ -101,46 +99,56 @@ test("Artifacts workbench follows revisions, opens a portfolio artifact, and kee
 
     // Auto-follow advances to v2 and loads its bytes without a revision pill.
     await expect(
-      artifactsPanel.getByText("first line second line edited", { exact: true })
+      page
+        .locator('[data-part="artifact-detail"]:visible')
+        .getByText("first line second line edited", { exact: true })
     ).toBeVisible();
     await expect(
-      artifactsPanel.getByRole("button", { name: "v2", exact: true })
+      page.getByRole("button", { name: "v2", exact: true })
     ).toHaveCount(0);
 
     // Source mode uses the URL fetch path, and Preview restores the rendered view.
-    await artifactsPanel
+    await page
+      .locator('[data-part="artifact-detail"]:visible')
       .getByRole("button", { name: "Source", exact: true })
       .click();
     await expect(
-      artifactsPanel.getByText("# Notes", { exact: true })
+      page
+        .locator('[data-part="artifact-detail"]:visible')
+        .getByText("# Notes", { exact: true })
     ).toBeVisible();
     expect(
       artifactRequests.some((url) =>
         new URL(url).pathname.endsWith("/notes.md")
       )
     ).toBe(true);
-    await artifactsPanel
+    await page
+      .locator('[data-part="artifact-detail"]:visible')
       .getByRole("button", { name: "Preview", exact: true })
       .click();
     await expect(
-      artifactsPanel.getByText("first line second line edited", { exact: true })
+      page
+        .locator('[data-part="artifact-detail"]:visible')
+        .getByText("first line second line edited", { exact: true })
     ).toBeVisible();
 
-    // Gallery opens as a second detail tab beside the still-visible list.
+    // Return to the list tab and open the gallery as another sibling detail tab.
+    await page.getByRole("tab", { name: /Artifacts/u }).click();
+    await expect(artifactsPanel).toBeVisible();
     await artifactsPanel.getByRole("button", { name: /E2E Gallery/u }).click();
+    await expect(page.getByRole("tab", { name: /E2E Report/u })).toBeVisible();
+    await expect(page.getByRole("tab", { name: /E2E Gallery/u })).toBeVisible();
+    const galleryDetail = page.locator('[data-part="artifact-detail"]:visible');
     await expect(
-      artifactsPanel.locator('[data-part="artifact-detail-tabs"] [role="tab"]')
-    ).toHaveCount(2);
-    await expect(
-      artifactsPanel.getByText("1 / 2", { exact: true })
+      galleryDetail.getByText("1 / 2", { exact: true })
     ).toBeVisible();
-    await artifactsPanel.getByRole("button", { name: "Zoom in" }).click();
+    await galleryDetail.getByRole("button", { name: "Zoom in" }).click();
     await expect(
-      artifactsPanel.getByRole("button", { name: "Reset zoom" })
+      galleryDetail.getByRole("button", { name: "Reset zoom" })
     ).toHaveText("125%");
     await page.keyboard.press("ArrowRight");
     await expect(
-      artifactsPanel.getByText("2 / 2", { exact: true })
+      galleryDetail.getByText("2 / 2", { exact: true })
     ).toBeVisible();
 
     // The Bot portfolio collects the artifact and continues it in a new session.
@@ -164,14 +172,16 @@ test("Artifacts workbench follows revisions, opens a portfolio artifact, and kee
       adoptedPanel.getByRole("button", { name: /E2E Report/u })
     ).toBeVisible();
     await expect(
-      adoptedPanel.locator('[data-part="artifact-detail"]')
+      page.locator('[data-part="artifact-detail"]:visible')
     ).toHaveCount(0);
     await adoptedPanel.getByRole("button", { name: /E2E Report/u }).click();
     await expect(
-      adoptedPanel.getByText("first line second line edited", { exact: true })
+      page
+        .locator('[data-part="artifact-detail"]:visible')
+        .getByText("first line second line edited", { exact: true })
     ).toBeVisible();
     await expect(
-      adoptedPanel.getByRole("button", { name: "v1", exact: true })
+      page.getByRole("button", { name: "v1", exact: true })
     ).toHaveCount(0);
 
     // Return to the source session. Clicking the pinned v1 strip card shows the
@@ -186,9 +196,9 @@ test("Artifacts workbench follows revisions, opens a portfolio artifact, and kee
     await v1Card.click();
     const reopened = page.getByRole("tabpanel", { name: /Artifacts/u });
     await expect(reopened).toBeVisible();
-    await expect(reopened.locator('[data-part="artifact-detail"]')).toHaveCount(
-      0
-    );
+    await expect(
+      page.locator('[data-part="artifact-detail"]:visible')
+    ).toHaveCount(0);
     await expect(
       reopened.locator(
         '[data-part="artifact-list"] button[aria-current="true"]'
@@ -196,16 +206,17 @@ test("Artifacts workbench follows revisions, opens a portfolio artifact, and kee
     ).toContainText("E2E Report");
     await reopened.getByRole("button", { name: /E2E Report/u }).click();
     await expect(
-      reopened.locator('[data-part="artifact-detail-tabs"] [role="tab"]')
-    ).toContainText("v1");
+      page.getByRole("tab", { name: /E2E Report.*v1/u }).first()
+    ).toBeVisible();
+    const pinnedDetail = page.locator('[data-part="artifact-detail"]:visible');
     await expect(
-      reopened.getByText("first line second line", { exact: true })
+      pinnedDetail.getByText("first line second line", { exact: true })
     ).toBeVisible();
     await expect(
-      reopened.getByText("first line second line edited", { exact: true })
+      pinnedDetail.getByText("first line second line edited", { exact: true })
     ).toHaveCount(0);
     await expect(
-      reopened.getByRole("button", { name: "v1", exact: true })
+      page.getByRole("button", { name: "v1", exact: true })
     ).toHaveCount(0);
 
     // Fork at the second answer. The inherited strip cards must resolve to the
@@ -227,7 +238,7 @@ test("Artifacts workbench follows revisions, opens a portfolio artifact, and kee
     await inheritedV1.click();
     const forkPanel = page.getByRole("tabpanel", { name: /Artifacts/u });
     await expect(
-      forkPanel.locator('[data-part="artifact-detail"]')
+      page.locator('[data-part="artifact-detail"]:visible')
     ).toHaveCount(0);
     await expect(
       forkPanel.locator(
@@ -236,23 +247,26 @@ test("Artifacts workbench follows revisions, opens a portfolio artifact, and kee
     ).toContainText("E2E Report");
     await forkPanel.getByRole("button", { name: /E2E Report/u }).click();
     await expect(
-      forkPanel.getByText("first line second line", { exact: true })
+      page.getByRole("tab", { name: /E2E Report.*v1/u }).first()
     ).toBeVisible();
     await expect(
-      forkPanel.locator('[data-part="artifact-detail-tabs"] [role="tab"]')
-    ).toContainText("v1");
+      page
+        .locator('[data-part="artifact-detail"]:visible')
+        .getByText("first line second line", { exact: true })
+    ).toBeVisible();
     await expect(
-      forkPanel.getByRole("button", { name: "v1", exact: true })
+      page.getByRole("button", { name: "v1", exact: true })
     ).toHaveCount(0);
 
-    // A new strip request while details are open returns to the list first.
+    // A new strip request while a detail tab is active returns to the list first.
     await page
       .locator('[data-part="artifact-strip"]')
       .getByRole("button", { name: /E2E Gallery/u })
       .first()
       .click();
+    await expect(forkPanel).toBeVisible();
     await expect(
-      forkPanel.locator('[data-part="artifact-detail"]')
+      page.locator('[data-part="artifact-detail"]:visible')
     ).toHaveCount(0);
     await expect(
       forkPanel.locator(
@@ -260,7 +274,11 @@ test("Artifacts workbench follows revisions, opens a portfolio artifact, and kee
       )
     ).toContainText("E2E Gallery");
     await forkPanel.getByRole("button", { name: /E2E Gallery/u }).click();
-    await expect(forkPanel.getByText("1 / 2", { exact: true })).toBeVisible();
+    await expect(
+      page
+        .locator('[data-part="artifact-detail"]:visible')
+        .getByText("1 / 2", { exact: true })
+    ).toBeVisible();
   } catch (error) {
     failed = true;
     throw error;
@@ -337,14 +355,14 @@ test("loads locally hosted @ui-sdk/web inside opaque sandbox, reloads, edits the
     const artifactsPanel = page.getByRole("tabpanel", { name: /Artifacts/u });
     await expect(artifactsPanel).toBeVisible();
     await expect(
-      artifactsPanel.locator('[data-part="artifact-detail"]')
+      page.locator('[data-part="artifact-detail"]:visible')
     ).toHaveCount(0);
     await artifactsPanel
       .getByRole("button", { name: /E2E Interactive HTML/u })
       .click();
-    await expect(
-      artifactsPanel.locator('[data-part="artifact-list"]')
-    ).toBeVisible();
+    const detailPanel = page.locator('[data-part="artifact-detail"]:visible');
+    await expect(detailPanel).toBeVisible();
+    await expect(page.getByRole("tab", { name: /Artifacts/u })).toBeVisible();
 
     const htmlRequests: string[] = [];
     page.on("request", (request) => {
@@ -354,7 +372,7 @@ test("loads locally hosted @ui-sdk/web inside opaque sandbox, reloads, edits the
     });
 
     // Verify @ui-sdk/web upgraded <ui-tabs> inside the opaque-origin sandbox iframe.
-    const panelFrame = artifactsPanel.frameLocator(
+    const panelFrame = detailPanel.frameLocator(
       '[data-part="artifact-html-frame"]'
     );
     await expect(
@@ -365,8 +383,8 @@ test("loads locally hosted @ui-sdk/web inside opaque sandbox, reloads, edits the
       panelFrame.getByText("Details panel body", { exact: true })
     ).toBeVisible();
 
-    const frame = artifactsPanel.locator('[data-part="artifact-html-frame"]');
-    const htmlUrlInput = artifactsPanel.getByRole("textbox", {
+    const frame = detailPanel.locator('[data-part="artifact-html-frame"]');
+    const htmlUrlInput = detailPanel.getByRole("textbox", {
       name: "HTML URL",
     });
     const firstHtmlUrl = await frame.getAttribute("src");
@@ -384,7 +402,7 @@ test("loads locally hosted @ui-sdk/web inside opaque sandbox, reloads, edits the
       "Source",
     ]) {
       await expect(
-        artifactsPanel.getByRole("button", { name: hiddenAction, exact: true })
+        detailPanel.getByRole("button", { name: hiddenAction, exact: true })
       ).toHaveCount(0);
     }
 
@@ -401,7 +419,7 @@ test("loads locally hosted @ui-sdk/web inside opaque sandbox, reloads, edits the
     const requestsBeforeReload = htmlRequests.filter((url) =>
       url.includes("via=address")
     ).length;
-    await artifactsPanel.getByRole("button", { name: "Reload" }).click();
+    await detailPanel.getByRole("button", { name: "Reload" }).click();
     await expect
       .poll(
         () => htmlRequests.filter((url) => url.includes("via=address")).length

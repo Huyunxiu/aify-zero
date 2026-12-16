@@ -27,6 +27,7 @@ import { useTranslation } from "react-i18next";
 import { ActivityView } from "../background-activity/activity-view";
 import type { FileOpenTarget } from "../markdown-link";
 import { SubagentOpenerProvider } from "../subagent-open";
+import { ArtifactTabView } from "./artifact-tab-view";
 import { ArtifactsView } from "./artifacts-view";
 import type { ArtifactOpenRequest } from "./artifacts-view";
 import { FilesView } from "./files-view";
@@ -231,7 +232,7 @@ export function SessionPanel({
       <TitleBar className="sticky top-0 flex h-12 shrink-0 items-center gap-1 border-b pl-2 pr-4">
         <TabStripList className="[-webkit-app-region:no-drag]">
           {panel.tabs.map((tab) => {
-            const { closeLabel, icon, label } = describeTab(tab, t);
+            const { closeLabel, content, icon, label } = describeTab(tab, t);
 
             return (
               <TabStripTrigger
@@ -244,7 +245,7 @@ export function SessionPanel({
                 }}
                 value={tab.id}
               >
-                {label}
+                {content ?? label}
               </TabStripTrigger>
             );
           })}
@@ -284,6 +285,9 @@ export function SessionPanel({
           hostModelEffort={hostModelEffort}
           key={tab.id}
           nextId={nextId}
+          onCloseTab={() => {
+            closeTab(tab.id);
+          }}
           onSideDropped={onSideDropped}
           sessionId={sessionId}
           tab={tab}
@@ -306,6 +310,7 @@ type TabContentProps = {
   readonly hostModel: ModelRef | undefined;
   readonly hostModelEffort: ModelEffort | undefined;
   readonly nextId: () => string;
+  readonly onCloseTab: () => void;
   readonly onSideDropped?: (sessionId: string) => void;
   readonly sessionId: string;
   readonly tab: PanelTab;
@@ -324,6 +329,7 @@ function TabContent({
   hostModel,
   hostModelEffort,
   nextId,
+  onCloseTab,
   onSideDropped,
   sessionId,
   tab,
@@ -351,11 +357,32 @@ function TabContent({
     );
   }
 
+  if (tab.view === "artifact") {
+    return (
+      <TabsContent className={className} keepMounted value={tab.id}>
+        {tab.artifact === null ? null : (
+          <ArtifactTabView
+            active={active}
+            artifact={tab.artifact}
+            onCloseTab={onCloseTab}
+            onPinCleared={() => {
+              dispatch({ id: tab.id, type: "clearArtifactPin" });
+            }}
+            sessionId={sessionId}
+          />
+        )}
+      </TabsContent>
+    );
+  }
+
   if (tab.view === "artifacts") {
     return (
       <TabsContent className={className} keepMounted value={tab.id}>
         <ArtifactsView
           active={active}
+          onOpenArtifact={(artifact) => {
+            dispatch({ artifact, id: nextId(), type: "openArtifact" });
+          }}
           request={artifactRequest}
           sessionId={sessionId}
         />

@@ -13,6 +13,7 @@ const subagentTab = (
   title?: string,
   delegateBot?: SubagentDelegateBot
 ): PanelTab => ({
+  artifact: null,
   files: null,
   id: "agent",
   side: null,
@@ -29,6 +30,7 @@ const delegatedTab = (title?: string): PanelTab =>
 
 /** A Side Session tab; the title is absent until a list or a creation names it. */
 const sideTab = (title?: string): PanelTab => ({
+  artifact: null,
   files: null,
   id: "side",
   side: {

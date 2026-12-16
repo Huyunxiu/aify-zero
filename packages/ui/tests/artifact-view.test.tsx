@@ -19,7 +19,9 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { BotArtifactsSection } from "../src/blocks/bots/bot-artifacts-section";
 import type * as BotSettingsModule from "../src/blocks/bots/bot-settings-context";
 import { artifactHtmlAddressUrl } from "../src/blocks/preview/artifact-url";
+import { ArtifactTabView } from "../src/blocks/session-panel/artifact-tab-view";
 import { ArtifactsView } from "../src/blocks/session-panel/artifacts-view";
+import type { ArtifactTabState } from "../src/blocks/session-panel/tabs";
 import { invalidateArtifacts } from "../src/lib/artifacts-changed";
 import "../src/i18n";
 
@@ -303,21 +305,6 @@ function mountWithQuery(
   };
 }
 
-function typeInto(input: HTMLInputElement, value: string) {
-  act(() => {
-    Reflect.set(HTMLInputElement.prototype, "value", value, input);
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-}
-
-function submitForm(input: HTMLInputElement) {
-  act(() => {
-    input
-      .closest("form")!
-      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-  });
-}
-
 function listRows(container: HTMLElement, part = "artifact-list") {
   return [
     ...container.querySelectorAll<HTMLButtonElement>(
@@ -507,284 +494,131 @@ describe("Artifacts list-first workspace", () => {
     document.body.innerHTML = "";
   });
 
-  test("opens on a full-width list without details, selection, or version badges", async () => {
-    setupHtmlArtifacts([makeDetail("art-1", [1, 2])]);
-    const mounted = mountWithQuery(<ArtifactsView active sessionId="sess-1" />);
-    await waitForRows(mounted.container, 1);
+  test("the Artifacts tab is a full-width list without details, selection, or version badges", async () => {
+    setupHtmlArtifacts([
+      makeDetail("art-1", [1, 2], { title: "Landing Page" }),
+      makeDetail("art-2", [1], { title: "Notes", kind: "markdown" }),
+    ]);
+    const onOpenArtifact = vi.fn<(artifact: ArtifactTabState) => void>();
+    const mounted = mountWithQuery(
+      <ArtifactsView
+        active
+        onOpenArtifact={onOpenArtifact}
+        sessionId="sess-1"
+      />
+    );
+    await waitForRows(mounted.container, 2);
     await settleUi();
-    const row = listRow(mounted.container, "Artifact art-1");
+    const rows = listRows(mounted.container);
+    expect({
+      detailsInsideList: mounted.container.querySelectorAll(
+        '[data-part="artifact-detail"], [data-part="artifact-detail-tabs"]'
+      ).length,
+      selectedRows: mounted.container.querySelectorAll('[aria-current="true"]')
+        .length,
+      rowHasTitles: rows.every((row, index) =>
+        row.textContent?.includes(["Landing Page", "Notes"][index] ?? "")
+      ),
+      rowHasKindAndSize: rows.every((row, index) =>
+        row.textContent?.includes(
+          ["Interactive · 240 B", "Markdown · 120 B"][index] ?? ""
+        )
+      ),
+      rowHasVersionBadge: rows.some(
+        (row) =>
+          row.textContent?.includes("v1") || row.textContent?.includes("v2")
+      ),
+      tabsOpened: onOpenArtifact.mock.calls.length,
+    }).toStrictEqual({
+      detailsInsideList: 0,
+      selectedRows: 0,
+      rowHasTitles: true,
+      rowHasKindAndSize: true,
+      rowHasVersionBadge: false,
+      tabsOpened: 0,
+    });
+    mounted.unmount();
+  });
+
+  test("clicking a list row asks the session panel to open a sibling artifact detail tab", async () => {
+    setupHtmlArtifacts([
+      makeDetail("art-1", [1, 2], { title: "Landing Page" }),
+    ]);
+    const onOpenArtifact = vi.fn<(artifact: ArtifactTabState) => void>();
+    const mounted = mountWithQuery(
+      <ArtifactsView
+        active
+        onOpenArtifact={onOpenArtifact}
+        sessionId="sess-1"
+      />
+    );
+    await waitForRows(mounted.container, 1);
+    click(listRow(mounted.container, "Landing Page"));
+    await waitForUi(() => {
+      expect(onOpenArtifact).toHaveBeenCalledOnce();
+    });
+    expect(onOpenArtifact.mock.calls[0]?.[0]).toStrictEqual({
+      artifactId: "art-1",
+      kind: "html",
+      title: "Landing Page",
+    });
     expect({
       details: detailElements(mounted.container).length,
-      iframe: mounted.container.querySelector("iframe"),
-      listClass: mounted.container
-        .querySelector('[data-part="artifact-list"]')
-        ?.className.includes("flex-1"),
-      schemaVersion:
-        row.textContent?.includes("v1") || row.textContent?.includes("v2"),
       selectedRows: mounted.container.querySelectorAll('[aria-current="true"]')
         .length,
-    }).toStrictEqual({
-      details: 0,
-      iframe: null,
-      listClass: true,
-      schemaVersion: false,
-      selectedRows: 0,
-    });
+    }).toStrictEqual({ details: 0, selectedRows: 0 });
     mounted.unmount();
   });
 
-  test("clicking a row opens an HTML detail beside the list with the existing actions", async () => {
-    setupHtmlArtifacts([makeDetail("art-1", [1, 2])]);
-    const mounted = mountWithQuery(<ArtifactsView active sessionId="sess-1" />);
-    await waitForRows(mounted.container, 1);
-    click(listRow(mounted.container, "Artifact art-1"));
-    await waitForIframe(
-      mounted.container,
-      "/api/artifact/sess-1/art-1-rev-2/index.html"
-    );
-    const detail = activeDetail(mounted.container);
-    const query = (selector: string) => detail.querySelector(selector);
-    expect({
-      activeDetail: detail.dataset.artifactId,
-      iframeSrc: detailIframeSrc(mounted.container),
-      htmlUrl: htmlUrlInput(mounted.container).value,
-      listStillVisible:
-        mounted.container.querySelector('[data-part="artifact-list"]') !== null,
-      selectedRow: listRow(mounted.container, "Artifact art-1").getAttribute(
-        "aria-current"
-      ),
-      download: query('a[aria-label="Download"]') !== null,
-      deleteRevision:
-        query('button[aria-label="Delete this revision"]') !== null,
-      hiddenActions: [
-        "Restore to workspace",
-        "Archive",
-        "Show archived",
-        "Hide list",
-        "Full screen",
-        "Open in new tab",
-      ].filter((name) => query(`[aria-label="${name}"]`) !== null),
-      reload: query('button[aria-label="Reload"]') !== null,
-      buttonsText: [...detail.querySelectorAll("button")].map(
-        (button) => button.textContent ?? ""
-      ),
-    }).toStrictEqual({
-      activeDetail: "art-1",
-      iframeSrc:
-        "http://localhost:3000/api/artifact/sess-1/art-1-rev-2/index.html",
-      htmlUrl:
-        "http://localhost:3000/api/artifact/sess-1/art-1-rev-2/index.html",
-      listStillVisible: true,
-      selectedRow: "true",
-      download: true,
-      deleteRevision: true,
-      hiddenActions: [],
-      reload: true,
-      buttonsText: ["", ""],
-    });
-    mounted.unmount();
-  });
-
-  test("each new artifact adds a tab, repeat clicks reuse it, and per-tab URL state survives switches", async () => {
-    setupHtmlArtifacts([makeDetail("art-1", [1]), makeDetail("art-2", [1])]);
-    const mounted = mountWithQuery(<ArtifactsView active sessionId="sess-1" />);
-    await waitForRows(mounted.container, 2);
-    click(listRow(mounted.container, "Artifact art-1"));
-    await waitForIframe(mounted.container, "art-1-rev-1");
-    const input = htmlUrlInput(mounted.container);
-    typeInto(input, "http://localhost:9999/custom.html");
-    submitForm(input);
-    await waitForUi(() => {
-      expect(detailIframeSrc(mounted.container)).toBe(
-        "http://localhost:9999/custom.html"
-      );
-    });
-
-    click(listRow(mounted.container, "Artifact art-2"));
-    await waitForIframe(mounted.container, "art-2-rev-1");
-    click(tabButton(mounted.container, "Artifact art-1"));
-    await waitForUi(() => {
-      expect(detailIframeSrc(mounted.container)).toBe(
-        "http://localhost:9999/custom.html"
-      );
-    });
-    expect(htmlUrlInput(mounted.container).value).toBe(
-      "http://localhost:9999/custom.html"
-    );
-
-    click(listRow(mounted.container, "Artifact art-1"));
-    click(listRow(mounted.container, "Artifact art-2"));
-    click(tabButton(mounted.container, "Artifact art-1"));
-    expect({
-      tabs: tabButtons(mounted.container).map((tab) => tab.textContent),
-      activeTab: tabButtons(mounted.container).find(
-        (tab) => tab.getAttribute("aria-selected") === "true"
-      )?.textContent,
-      activeDetail: activeDetail(mounted.container).dataset.artifactId,
-      selectedRow: listRows(mounted.container)
-        .find((row) => row.getAttribute("aria-current") === "true")
-        ?.textContent?.includes("Artifact art-1"),
-      detailCount: detailElements(mounted.container).length,
-    }).toStrictEqual({
-      tabs: ["Artifact art-1", "Artifact art-2"],
-      activeTab: "Artifact art-1",
-      activeDetail: "art-1",
-      selectedRow: true,
-      detailCount: 2,
-    });
-    mounted.unmount();
-  });
-
-  test("closing tabs activates the right neighbor, then the left, and the last closure returns the full list", async () => {
+  test("a request for an old revision highlights its list row first, then opens a pinned target", async () => {
     setupHtmlArtifacts([
-      makeDetail("art-1", [1]),
-      makeDetail("art-2", [1]),
-      makeDetail("art-3", [1]),
+      makeDetail("art-1", [1, 2, 3], { title: "Landing Page" }),
+      makeDetail("art-2", [1], { title: "Other" }),
     ]);
-    const mounted = mountWithQuery(<ArtifactsView active sessionId="sess-1" />);
-    await waitForRows(mounted.container, 3);
-    click(listRow(mounted.container, "Artifact art-1"));
-    click(listRow(mounted.container, "Artifact art-2"));
-    click(listRow(mounted.container, "Artifact art-3"));
-    await waitForIframe(mounted.container, "art-3-rev-1");
-
-    click(tabButton(mounted.container, "Artifact art-2"));
-    await waitForUi(() => {
-      expect(activeDetail(mounted.container).dataset.artifactId).toBe("art-2");
-    });
-    click(closeTabButton(mounted.container, "Artifact art-2"));
-    await waitForUi(() => {
-      expect(activeDetail(mounted.container).dataset.artifactId).toBe("art-3");
-    });
-    click(closeTabButton(mounted.container, "Artifact art-3"));
-    await waitForUi(() => {
-      expect(activeDetail(mounted.container).dataset.artifactId).toBe("art-1");
-    });
-    click(closeTabButton(mounted.container, "Artifact art-1"));
-    await waitForDetailCount(mounted.container, 0);
-    expect({
-      tabs: tabButtons(mounted.container).length,
-      listFullWidth: mounted.container
-        .querySelector('[data-part="artifact-list"]')
-        ?.className.includes("flex-1"),
-      rowSelected: mounted.container.querySelectorAll('[aria-current="true"]')
-        .length,
-    }).toStrictEqual({ tabs: 0, listFullWidth: true, rowSelected: 0 });
-    mounted.unmount();
-  });
-
-  test("leaving and re-entering the Artifacts view resets details to the list", async () => {
-    setupHtmlArtifacts([makeDetail("art-1", [1])]);
-    const mounted = mountWithQuery(<ArtifactsView active sessionId="sess-1" />);
-    await waitForRows(mounted.container, 1);
-    click(listRow(mounted.container, "Artifact art-1"));
-    await waitForIframe(mounted.container, "art-1-rev-1");
-
-    mounted.render(<ArtifactsView active={false} sessionId="sess-1" />);
-    mounted.render(<ArtifactsView active sessionId="sess-1" />);
-    await waitForDetailCount(mounted.container, 0);
-    expect({
-      tabs: tabButtons(mounted.container).length,
-      selectedRows: mounted.container.querySelectorAll('[aria-current="true"]')
-        .length,
-      listFullWidth: mounted.container
-        .querySelector('[data-part="artifact-list"]')
-        ?.className.includes("flex-1"),
-    }).toStrictEqual({ tabs: 0, selectedRows: 0, listFullWidth: true });
-    mounted.unmount();
-  });
-
-  test("pinned old revision request highlights the list first, then opens v1 with a tab badge until closed", async () => {
-    const ui = setupHtmlArtifacts([makeDetail("art-1", [1, 2, 3])]);
+    const onOpenArtifact = vi.fn<(artifact: ArtifactTabState) => void>();
     const mounted = mountWithQuery(
       <ArtifactsView
         active
+        onOpenArtifact={onOpenArtifact}
         request={{ artifactId: "art-1", nonce: 1, revisionNumber: 1 }}
         sessionId="sess-1"
       />
     );
-    await waitForRows(mounted.container, 1);
+    await waitForRows(mounted.container, 2);
     await waitForUi(() => {
       expect(
-        listRow(mounted.container, "Artifact art-1").getAttribute(
-          "aria-current"
-        )
+        listRow(mounted.container, "Landing Page").getAttribute("aria-current")
       ).toBe("true");
     });
-    expect(detailElements(mounted.container)).toHaveLength(0);
-
-    click(listRow(mounted.container, "Artifact art-1"));
-    await waitForIframe(mounted.container, "/art-1-rev-1/index.html");
     expect({
-      tab: tabButton(mounted.container, "Artifact art-1").textContent,
-      activeDetail: activeDetail(mounted.container).dataset.artifactId,
-    }).toStrictEqual({
-      tab: "Artifact art-1v1",
-      activeDetail: "art-1",
-    });
+      otherSelected:
+        listRow(mounted.container, "Other").getAttribute("aria-current") ??
+        null,
+      tabs: onOpenArtifact.mock.calls.length,
+    }).toStrictEqual({ otherSelected: null, tabs: 0 });
 
-    ui.setDetails([makeDetail("art-1", [1, 2, 3, 4])]);
-    act(() => {
-      invalidateArtifacts(mounted.queryClient, {
-        artifactId: "art-1",
-        sessionId: "sess-1",
-      });
+    click(listRow(mounted.container, "Landing Page"));
+    await waitForUi(() => {
+      expect(onOpenArtifact).toHaveBeenCalledOnce();
     });
-    await settleUi();
-    expect({
-      iframe: detailIframeSrc(mounted.container),
-      tab: tabButton(mounted.container, "Artifact art-1").textContent,
-    }).toStrictEqual({
-      iframe:
-        "http://localhost:3000/api/artifact/sess-1/art-1-rev-1/index.html",
-      tab: "Artifact art-1v1",
+    expect(onOpenArtifact.mock.calls[0]?.[0]).toStrictEqual({
+      artifactId: "art-1",
+      kind: "html",
+      pinnedRevisionNumber: 1,
+      title: "Landing Page",
     });
-
-    click(closeTabButton(mounted.container, "Artifact art-1"));
-    await waitForDetailCount(mounted.container, 0);
-    click(listRow(mounted.container, "Artifact art-1"));
-    await waitForIframe(mounted.container, "/art-1-rev-4/index.html");
-    expect(tabButton(mounted.container, "Artifact art-1").textContent).toBe(
-      "Artifact art-1"
-    );
     mounted.unmount();
   });
 
-  test("a request for a deleted old revision opens latest and reports the missing version", async () => {
-    setupHtmlArtifacts([makeDetail("art-1", [2, 3])]);
+  test("a request for the current latest revision opens without a pinned old revision", async () => {
+    setupHtmlArtifacts([
+      makeDetail("art-1", [1, 2], { title: "Report", kind: "markdown" }),
+    ]);
+    const onOpenArtifact = vi.fn<(artifact: ArtifactTabState) => void>();
     const mounted = mountWithQuery(
       <ArtifactsView
         active
-        request={{ artifactId: "art-1", nonce: 1, revisionNumber: 1 }}
-        sessionId="sess-1"
-      />
-    );
-    await waitForRows(mounted.container, 1);
-    await waitForUi(() => {
-      expect(
-        listRow(mounted.container, "Artifact art-1").getAttribute(
-          "aria-current"
-        )
-      ).toBe("true");
-    });
-    click(listRow(mounted.container, "Artifact art-1"));
-    await waitForIframe(mounted.container, "/art-1-rev-3/index.html");
-    await waitForUi(() => {
-      expect(tabButton(mounted.container, "Artifact art-1").textContent).toBe(
-        "Artifact art-1"
-      );
-    });
-    expect(toastErrorMock).toHaveBeenCalledWith(
-      "That revision is no longer available. Opened the latest revision."
-    );
-    mounted.unmount();
-  });
-
-  test("a request for the current latest behaves as a normal latest view and auto-follows", async () => {
-    const ui = setupHtmlArtifacts([makeDetail("art-1", [1, 2])]);
-    const mounted = mountWithQuery(
-      <ArtifactsView
-        active
+        onOpenArtifact={onOpenArtifact}
         request={{ artifactId: "art-1", nonce: 1, revisionNumber: 2 }}
         sessionId="sess-1"
       />
@@ -792,36 +626,28 @@ describe("Artifacts list-first workspace", () => {
     await waitForRows(mounted.container, 1);
     await waitForUi(() => {
       expect(
-        listRow(mounted.container, "Artifact art-1").getAttribute(
-          "aria-current"
-        )
+        listRow(mounted.container, "Report").getAttribute("aria-current")
       ).toBe("true");
     });
-    click(listRow(mounted.container, "Artifact art-1"));
-    await waitForIframe(mounted.container, "/art-1-rev-2/index.html");
-    expect(tabButton(mounted.container, "Artifact art-1").textContent).toBe(
-      "Artifact art-1"
-    );
-
-    ui.setDetails([makeDetail("art-1", [1, 2, 3])]);
-    act(() => {
-      invalidateArtifacts(mounted.queryClient, {
-        artifactId: "art-1",
-        sessionId: "sess-1",
-      });
+    click(listRow(mounted.container, "Report"));
+    await waitForUi(() => {
+      expect(onOpenArtifact).toHaveBeenCalledOnce();
     });
-    await waitForIframe(mounted.container, "/art-1-rev-3/index.html");
-    expect(tabButton(mounted.container, "Artifact art-1").textContent).toBe(
-      "Artifact art-1"
-    );
+    expect(onOpenArtifact.mock.calls[0]?.[0]).toStrictEqual({
+      artifactId: "art-1",
+      kind: "markdown",
+      title: "Report",
+    });
     mounted.unmount();
   });
 
   test("a request for a deleted artifact shows the list and reports it unavailable", async () => {
     setupHtmlArtifacts([makeDetail("art-1", [1])]);
+    const onOpenArtifact = vi.fn<(artifact: ArtifactTabState) => void>();
     const mounted = mountWithQuery(
       <ArtifactsView
         active
+        onOpenArtifact={onOpenArtifact}
         request={{ artifactId: "art-gone", nonce: 1, revisionNumber: 1 }}
         sessionId="sess-1"
       />
@@ -833,30 +659,179 @@ describe("Artifacts list-first workspace", () => {
       );
     });
     expect({
-      details: detailElements(mounted.container).length,
       selectedRows: mounted.container.querySelectorAll('[aria-current="true"]')
         .length,
       rows: listRows(mounted.container).length,
-    }).toStrictEqual({ details: 0, selectedRows: 0, rows: 1 });
+      tabs: onOpenArtifact.mock.calls.length,
+    }).toStrictEqual({ selectedRows: 0, rows: 1, tabs: 0 });
     mounted.unmount();
   });
 
-  test("a background detail waits for activation before following its new revision", async () => {
-    const ui = setupHtmlArtifacts([
-      makeDetail("art-1", [1]),
-      makeDetail("art-2", [1]),
-    ]);
-    const mounted = mountWithQuery(<ArtifactsView active sessionId="sess-1" />);
-    await waitForRows(mounted.container, 2);
-    click(listRow(mounted.container, "Artifact art-1"));
-    await waitForIframe(mounted.container, "art-1-rev-1");
-    click(listRow(mounted.container, "Artifact art-2"));
-    await waitForIframe(mounted.container, "art-2-rev-1");
-    const callsBefore = getArtifactMock.mock.calls.filter(
-      ([input]) => input.artifactId === "art-1"
-    ).length;
+  test("returning to the Artifacts tab clears an unclicked request highlight", async () => {
+    setupHtmlArtifacts([makeDetail("art-1", [1, 2], { title: "Landing" })]);
+    const onOpenArtifact = vi.fn<(artifact: ArtifactTabState) => void>();
+    const mounted = mountWithQuery(
+      <ArtifactsView
+        active
+        onOpenArtifact={onOpenArtifact}
+        request={{ artifactId: "art-1", nonce: 1, revisionNumber: 1 }}
+        sessionId="sess-1"
+      />
+    );
+    await waitForRows(mounted.container, 1);
+    await waitForUi(() => {
+      expect(
+        listRow(mounted.container, "Landing").getAttribute("aria-current")
+      ).toBe("true");
+    });
+    mounted.render(
+      <ArtifactsView
+        active={false}
+        onOpenArtifact={onOpenArtifact}
+        request={{ artifactId: "art-1", nonce: 1, revisionNumber: 1 }}
+        sessionId="sess-1"
+      />
+    );
+    mounted.render(
+      <ArtifactsView
+        active
+        onOpenArtifact={onOpenArtifact}
+        request={{ artifactId: "art-1", nonce: 1, revisionNumber: 1 }}
+        sessionId="sess-1"
+      />
+    );
+    await waitForUi(() => {
+      expect(
+        mounted.container.querySelectorAll('[aria-current="true"]')
+      ).toHaveLength(0);
+    });
+    mounted.unmount();
+  });
 
-    ui.setDetails([makeDetail("art-1", [1, 2]), makeDetail("art-2", [1])]);
+  test("a newly requested artifact while the list is active replaces the highlight", async () => {
+    setupHtmlArtifacts([
+      makeDetail("art-1", [1], { title: "One" }),
+      makeDetail("art-2", [1], { title: "Two" }),
+    ]);
+    const onOpenArtifact = vi.fn<(artifact: ArtifactTabState) => void>();
+    const mounted = mountWithQuery(
+      <ArtifactsView
+        active
+        onOpenArtifact={onOpenArtifact}
+        request={{ artifactId: "art-1", nonce: 1, revisionNumber: 1 }}
+        sessionId="sess-1"
+      />
+    );
+    await waitForUi(() => {
+      expect(
+        listRow(mounted.container, "One").getAttribute("aria-current")
+      ).toBe("true");
+    });
+    mounted.render(
+      <ArtifactsView
+        active
+        onOpenArtifact={onOpenArtifact}
+        request={{ artifactId: "art-2", nonce: 2, revisionNumber: 1 }}
+        sessionId="sess-1"
+      />
+    );
+    await waitForUi(() => {
+      expect(
+        listRow(mounted.container, "Two").getAttribute("aria-current")
+      ).toBe("true");
+    });
+    expect(
+      listRow(mounted.container, "One").getAttribute("aria-current")
+    ).toBeNull();
+    mounted.unmount();
+  });
+});
+
+describe("Artifact detail as a sibling panel tab", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    delete window.aifyDesktop;
+    prepareLocalOpenMock.mockResolvedValue({ path: "/tmp/open" });
+    restoreMock.mockResolvedValue({ fileCount: 1, restoredPath: "site" });
+    archiveMock.mockResolvedValue();
+  });
+
+  afterEach(() => {
+    delete window.aifyDesktop;
+    document.body.innerHTML = "";
+  });
+
+  test("renders the existing HTML detail controls and actions at panel level", async () => {
+    setupHtmlArtifacts([
+      makeDetail("art-1", [1, 2], { title: "Landing Page" }),
+    ]);
+    const onCloseTab = vi.fn<() => void>();
+    const onPinCleared = vi.fn<() => void>();
+    const mounted = mountWithQuery(
+      <ArtifactTabView
+        active
+        artifact={{ artifactId: "art-1", kind: "html", title: "Landing Page" }}
+        onCloseTab={onCloseTab}
+        onPinCleared={onPinCleared}
+        sessionId="sess-1"
+      />
+    );
+    await waitForIframe(
+      mounted.container,
+      "/api/artifact/sess-1/art-1-rev-2/index.html"
+    );
+    const detail = activeDetail(mounted.container);
+    const query = (selector: string) => detail.querySelector(selector);
+    expect({
+      part: detail.dataset.part,
+      iframeSrc: detailIframeSrc(mounted.container),
+      htmlUrl: htmlUrlInput(mounted.container).value,
+      download: query('a[aria-label="Download"]') !== null,
+      deleteRevision:
+        query('button[aria-label="Delete this revision"]') !== null,
+      reload: query('button[aria-label="Reload"]') !== null,
+      hiddenActions: [
+        "Restore to workspace",
+        "Archive",
+        "Show archived",
+        "Hide list",
+        "Full screen",
+        "Open in new tab",
+      ].filter((name) => query(`[aria-label="${name}"]`) !== null),
+    }).toStrictEqual({
+      part: "artifact-detail",
+      iframeSrc:
+        "http://localhost:3000/api/artifact/sess-1/art-1-rev-2/index.html",
+      htmlUrl:
+        "http://localhost:3000/api/artifact/sess-1/art-1-rev-2/index.html",
+      download: true,
+      deleteRevision: true,
+      reload: true,
+      hiddenActions: [],
+    });
+    mounted.unmount();
+  });
+
+  test("a pinned old revision stays on that version while newer revisions arrive", async () => {
+    const ui = setupHtmlArtifacts([makeDetail("art-1", [1, 2, 3])]);
+    const onCloseTab = vi.fn<() => void>();
+    const onPinCleared = vi.fn<() => void>();
+    const mounted = mountWithQuery(
+      <ArtifactTabView
+        active
+        artifact={{
+          artifactId: "art-1",
+          kind: "html",
+          pinnedRevisionNumber: 1,
+          title: "Artifact art-1",
+        }}
+        onCloseTab={onCloseTab}
+        onPinCleared={onPinCleared}
+        sessionId="sess-1"
+      />
+    );
+    await waitForIframe(mounted.container, "/art-1-rev-1/index.html");
+    ui.setDetails([makeDetail("art-1", [1, 2, 3, 4])]);
     act(() => {
       invalidateArtifacts(mounted.queryClient, {
         artifactId: "art-1",
@@ -865,17 +840,70 @@ describe("Artifacts list-first workspace", () => {
     });
     await settleUi();
     expect({
-      calls: getArtifactMock.mock.calls.filter(
-        ([input]) => input.artifactId === "art-1"
-      ).length,
-      activeIframe: detailIframeSrc(mounted.container),
+      iframe: detailIframeSrc(mounted.container),
+      cleared: onPinCleared.mock.calls.length,
     }).toStrictEqual({
-      calls: callsBefore,
-      activeIframe:
-        "http://localhost:3000/api/artifact/sess-1/art-2-rev-1/index.html",
+      iframe:
+        "http://localhost:3000/api/artifact/sess-1/art-1-rev-1/index.html",
+      cleared: 0,
     });
+    mounted.unmount();
+  });
 
-    click(tabButton(mounted.container, "Artifact art-1"));
+  test("a missing pinned revision falls back to latest and clears the pin once", async () => {
+    setupHtmlArtifacts([makeDetail("art-1", [2, 3])]);
+    const onPinCleared = vi.fn<() => void>();
+    const mounted = mountWithQuery(
+      <ArtifactTabView
+        active
+        artifact={{
+          artifactId: "art-1",
+          kind: "html",
+          pinnedRevisionNumber: 1,
+          title: "Artifact art-1",
+        }}
+        onCloseTab={vi.fn<() => void>()}
+        onPinCleared={onPinCleared}
+        sessionId="sess-1"
+      />
+    );
+    await waitForIframe(mounted.container, "/art-1-rev-3/index.html");
+    await waitForUi(() => {
+      expect(onPinCleared).toHaveBeenCalledOnce();
+    });
+    expect(toastErrorMock).toHaveBeenCalledWith(
+      "That revision is no longer available. Opened the latest revision."
+    );
+    mounted.unmount();
+  });
+
+  test("an inactive detail tab waits for activation before refetching a new latest revision", async () => {
+    const ui = setupHtmlArtifacts([makeDetail("art-1", [1])]);
+    const props = {
+      artifact: {
+        artifactId: "art-1",
+        kind: "html" as const,
+        title: "Artifact art-1",
+      },
+      onCloseTab: vi.fn<() => void>(),
+      onPinCleared: vi.fn<() => void>(),
+      sessionId: "sess-1",
+    };
+    const mounted = mountWithQuery(<ArtifactTabView active {...props} />);
+    await waitForIframe(mounted.container, "art-1-rev-1");
+    mounted.render(<ArtifactTabView active={false} {...props} />);
+    ui.setDetails([makeDetail("art-1", [1, 2])]);
+    act(() => {
+      invalidateArtifacts(mounted.queryClient, {
+        artifactId: "art-1",
+        sessionId: "sess-1",
+      });
+    });
+    await settleUi();
+    expect(detailIframeSrc(mounted.container)).toBe(
+      "http://localhost:3000/api/artifact/sess-1/art-1-rev-1/index.html"
+    );
+    mounted.render(<ArtifactTabView active {...props} />);
     await waitForIframe(mounted.container, "art-1-rev-2");
     expect(detailIframeSrc(mounted.container)).toBe(
       "http://localhost:3000/api/artifact/sess-1/art-1-rev-2/index.html"
@@ -883,62 +911,40 @@ describe("Artifacts list-first workspace", () => {
     mounted.unmount();
   });
 
-  test("deleting one revision keeps the detail tab open on the remaining latest revision", async () => {
+  test("deleting a revision stays in the detail and deleting the last artifact closes its tab", async () => {
     setupHtmlArtifacts([makeDetail("art-1", [1, 2])]);
-    const mounted = mountWithQuery(<ArtifactsView active sessionId="sess-1" />);
-    await waitForRows(mounted.container, 1);
-    click(listRow(mounted.container, "Artifact art-1"));
+    const onCloseTab = vi.fn<() => void>();
+    const onPinCleared = vi.fn<() => void>();
+    const mounted = mountWithQuery(
+      <ArtifactTabView
+        active
+        artifact={{
+          artifactId: "art-1",
+          kind: "html",
+          title: "Artifact art-1",
+        }}
+        onCloseTab={onCloseTab}
+        onPinCleared={onPinCleared}
+        sessionId="sess-1"
+      />
+    );
     await waitForIframe(mounted.container, "/art-1-rev-2/index.html");
-    const deleteButton = activeDetail(
-      mounted.container
-    ).querySelector<HTMLButtonElement>(
-      'button[aria-label="Delete this revision"]'
-    )!;
-    click(deleteButton);
+    click(
+      activeDetail(mounted.container).querySelector<HTMLButtonElement>(
+        'button[aria-label="Delete this revision"]'
+      )!
+    );
     await waitForIframe(mounted.container, "/art-1-rev-1/index.html");
     expect({
-      deleteCalls: deleteRevisionMock.mock.calls.map(([input]) => input),
-      tabs: tabButtons(mounted.container).length,
-      detail: activeDetail(mounted.container).dataset.artifactId,
-      deleteLabel: activeDetail(mounted.container)
-        .querySelector("button[aria-label^='Delete']")
-        ?.getAttribute("aria-label"),
+      closeCalls: onCloseTab.mock.calls.length,
+      detailPresent:
+        mounted.container.querySelector('[data-part="artifact-detail"]') !==
+        null,
+      deleteRevisionCalls: deleteRevisionMock.mock.calls.length,
     }).toStrictEqual({
-      deleteCalls: [{ artifactId: "art-1", revisionId: "art-1-rev-2" }],
-      tabs: 1,
-      detail: "art-1",
-      deleteLabel: "Delete artifact",
-    });
-    mounted.unmount();
-  });
-
-  test("deleting a whole artifact closes its tab, focuses the right neighbor, and the last close returns the list", async () => {
-    setupHtmlArtifacts([makeDetail("art-1", [1]), makeDetail("art-2", [1])]);
-    const mounted = mountWithQuery(<ArtifactsView active sessionId="sess-1" />);
-    await waitForRows(mounted.container, 2);
-    click(listRow(mounted.container, "Artifact art-1"));
-    click(listRow(mounted.container, "Artifact art-2"));
-    await waitForIframe(mounted.container, "art-2-rev-1");
-    click(tabButton(mounted.container, "Artifact art-1"));
-    await waitForUi(() => {
-      expect(activeDetail(mounted.container).dataset.artifactId).toBe("art-1");
-    });
-    const deleteArtifact = activeDetail(
-      mounted.container
-    ).querySelector<HTMLButtonElement>('button[aria-label="Delete artifact"]')!;
-    click(deleteArtifact);
-    await waitForUi(() => {
-      expect(activeDetail(mounted.container).dataset.artifactId).toBe("art-2");
-    });
-    await waitForRows(mounted.container, 1);
-    expect({
-      tabs: tabButtons(mounted.container).map((tab) => tab.textContent),
-      rows: listRows(mounted.container).map((row) =>
-        row.textContent?.includes("Artifact art-1")
-      ),
-    }).toStrictEqual({
-      tabs: ["Artifact art-2"],
-      rows: [false],
+      closeCalls: 0,
+      detailPresent: true,
+      deleteRevisionCalls: 1,
     });
 
     click(
@@ -946,14 +952,20 @@ describe("Artifacts list-first workspace", () => {
         'button[aria-label="Delete artifact"]'
       )!
     );
-    await waitForDetailCount(mounted.container, 0);
+    await waitForUi(() => {
+      expect(onCloseTab).toHaveBeenCalledOnce();
+    });
     expect({
-      tabs: tabButtons(mounted.container).length,
-      rows: listRows(mounted.container).length,
-      listFullWidth: mounted.container
-        .querySelector('[data-part="artifact-list"]')
-        ?.className.includes("flex-1"),
-    }).toStrictEqual({ tabs: 0, rows: 0, listFullWidth: true });
+      deleteArtifactCalls: deleteArtifactMock.mock.calls.map(
+        ([input]) => input
+      ),
+      deleteRevisionCalls: deleteRevisionMock.mock.calls.map(
+        ([input]) => input
+      ),
+    }).toStrictEqual({
+      deleteArtifactCalls: [{ artifactId: "art-1" }],
+      deleteRevisionCalls: [{ artifactId: "art-1", revisionId: "art-1-rev-2" }],
+    });
     mounted.unmount();
   });
 
