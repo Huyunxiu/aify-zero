@@ -87,13 +87,17 @@ export const ErrorMap = {
     message: "The memory file path or body is not valid.",
     data: z.object({ path: z.string(), reason: z.string() }),
   },
-  MEMORY_CONSOLIDATION_BUSY: {
+  MEMORY_PINNED_PROTECTED: {
+    status: 403,
+    message: "Pinned memory cannot be modified by Dreaming.",
+    data: z.object({ scope: z.string(), path: z.string() }),
+  },
+  MEMORY_DREAM_BUSY: {
     status: 409,
-    message:
-      "Memory consolidation cannot start while this Bot has a running session or another pass is active.",
+    message: "Another Dreaming run is already active for this scope.",
     data: z.object({
-      botId: z.string(),
-      reason: z.enum(["session-running", "consolidating"]),
+      scope: z.string(),
+      scopeId: z.string(),
     }),
   },
   CANNOT_DELETE_DEFAULT_BOT: {

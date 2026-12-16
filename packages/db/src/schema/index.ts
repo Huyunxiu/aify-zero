@@ -972,41 +972,78 @@ export const auth_api_key_table = sqliteTable(
 export type AuthApiKeyModel = InferSelectModel<typeof auth_api_key_table>;
 
 /**
- * One Memory Consolidation pass of one Bot.
+ * Per-session Memory Snapshot freeze state and Dreaming turn watermark.
  *
- * The row records what the pass read, what it changed, and what it cost. The
- * watermark is the Session `Last Activity` cutoff: the next pass reads only main
- * Sessions that changed after it, so repeated passes do not read old history
- * again. A failed pass keeps the previous watermark and records the reason.
- *
- * The shapes of `status`, `trigger`, `changed_files`, and `usage` align with
- * `@workspace/agent-client` (`memory.ts`); this package does not depend on the
- * protocol package, so the literals stay here. Change both together.
+ * The Memory Adapter owns the content inside `snapshot_text`; the host keeps
+ * only the frozen priority-110 tail block, its per-scope token shares, the
+ * upstream prefix digest, and the highest settled turn sequence processed by
+ * Dreaming. Forked and promoted sessions initialize `dreamed_until_turn_seq`
+ * to their fork point so parent turns are never re-processed.
  */
-export const bot_memory_consolidation_table = sqliteTable(
-  "bot_memory_consolidation",
+export const session_memory_state_table = sqliteTable("session_memory_state", {
+  sessionId: text("session_id").primaryKey(),
+  snapshotText: text("snapshot_text"),
+  snapshotBreakdown: text("snapshot_breakdown", {
+    mode: "json",
+  }).$type<{
+    operatorTokens: number;
+    botTokens: number;
+    projectTokens: number;
+  } | null>(),
+  snapshotPrefixDigest: text("snapshot_prefix_digest"),
+  snapshotFrozenAt: integer("snapshot_frozen_at", { mode: "timestamp_ms" }),
+  snapshotLastUsedAt: integer("snapshot_last_used_at", {
+    mode: "timestamp_ms",
+  }),
+  dreamedUntilTurnSeq: integer("dreamed_until_turn_seq").notNull().default(0),
+  memoryEnabled: integer("memory_enabled", { mode: "boolean" })
+    .notNull()
+    .default(true),
+});
+
+export type SessionMemoryStateModel = InferSelectModel<
+  typeof session_memory_state_table
+>;
+export type SessionMemoryStateInsertModel = InferInsertModel<
+  typeof session_memory_state_table
+>;
+
+/**
+ * Audit record for one background or manual Dreaming run.
+ *
+ * The shapes of `scope`, `trigger`, `status`, `changed_files`, and `usage`
+ * align with `@workspace/agent-client` (`memory.ts`); this package does not
+ * depend on the protocol package, so the literals stay here. Change both
+ * together.
+ */
+export const memory_dream_run_table = sqliteTable(
+  "memory_dream_run",
   {
     id: text("id")
       .primaryKey()
       .$defaultFn(() => randomUUID()),
-    botId: text("bot_id").notNull(),
-    /** `manual` today; `auto` is reserved for v2 automatic consolidation. */
-    trigger: text("trigger", { enum: ["manual", "auto"] })
-      .notNull()
-      .default("manual"),
-    status: text("status", { enum: ["running", "done", "failed"] })
+    scope: text("scope", {
+      enum: ["operator", "bot", "project", "batch"],
+    }).notNull(),
+    scopeId: text("scope_id").notNull(),
+    trigger: text("trigger", {
+      enum: ["idle", "pre_compact", "manual"],
+    }).notNull(),
+    status: text("status", {
+      enum: ["running", "done", "skipped", "failed"],
+    })
       .notNull()
       .default("running"),
-    /** The cutoff of the last successful pass; null on the first pass. */
-    watermarkBefore: integer("watermark_before", { mode: "timestamp_ms" }),
-    /** The cutoff this pass read up to; written only when the pass is `done`. */
-    watermarkAfter: integer("watermark_after", { mode: "timestamp_ms" }),
-    /** Relative paths of the memory files this pass added, changed, or removed. */
+    sessionIds: text("session_ids", { mode: "json" })
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'`),
     changedFiles: text("changed_files", { mode: "json" })
       .$type<string[]>()
       .notNull()
       .default(sql`'[]'`),
-    summary: text("summary"),
+    modelProviderId: text("model_provider_id"),
+    modelId: text("model_id"),
     usage: text("usage", {
       mode: "json",
     }).$type<{
@@ -1014,21 +1051,26 @@ export const bot_memory_consolidation_table = sqliteTable(
       outputTokens: number;
       totalTokens: number;
     } | null>(),
+    summary: text("summary"),
     error: text("error"),
     startedAt: integer("started_at", { mode: "timestamp_ms" }).notNull(),
     finishedAt: integer("finished_at", { mode: "timestamp_ms" }),
   },
   (table) => [
-    // The history list reads one Bot newest first; the watermark lookup does too.
-    index("idx_bot_memory_consolidation_bot_started").on(
-      table.botId,
+    index("idx_memory_dream_run_scope_started").on(
+      table.scope,
+      table.scopeId,
       table.startedAt
     ),
+    index("idx_memory_dream_run_started").on(table.startedAt),
   ]
 );
 
-export type BotMemoryConsolidationModel = InferSelectModel<
-  typeof bot_memory_consolidation_table
+export type MemoryDreamRunModel = InferSelectModel<
+  typeof memory_dream_run_table
+>;
+export type MemoryDreamRunInsertModel = InferInsertModel<
+  typeof memory_dream_run_table
 >;
 
 /**

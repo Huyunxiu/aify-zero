@@ -4,6 +4,7 @@ import { join } from "node:path";
 export { resolveDataDir } from "@workspace/db";
 
 const SAFE_BOT_ID = /^[a-zA-Z0-9_-]+$/;
+const SAFE_PROJECT_ID = /^[a-zA-Z0-9_-]+$/;
 
 /** Validate a Bot identifier before deriving filesystem paths from it. */
 export function assertSafeBotId(botId: string): string {
@@ -11,6 +12,14 @@ export function assertSafeBotId(botId: string): string {
     throw new Error(`Invalid bot id: "${botId}".`);
   }
   return botId;
+}
+
+/** Validate a Project identifier before deriving filesystem paths from it. */
+export function assertSafeProjectId(projectId: string): string {
+  if (!SAFE_PROJECT_ID.test(projectId)) {
+    throw new Error(`Invalid project id: "${projectId}".`);
+  }
+  return projectId;
 }
 
 export interface EnsuredBotDirs {
@@ -25,6 +34,8 @@ export interface EnsuredBotDirs {
 export interface DataPaths {
   readonly dataDir: string;
   getSessionDir(sessionId: string): string;
+  getOperatorMemoryDir(): string;
+  getProjectMemoryDir(projectId: string): string;
   getBotsRootDir(): string;
   getBotHomeDir(botId: string): string;
   getBotWorkspaceDir(botId: string): string;
@@ -43,6 +54,11 @@ export interface DataPaths {
 export function createDataPaths(dataDir: string): DataPaths {
   const getSessionDir = (sessionId: string): string =>
     join(dataDir, "sessions", sessionId);
+
+  const getOperatorMemoryDir = (): string => join(dataDir, "memory");
+
+  const getProjectMemoryDir = (projectId: string): string =>
+    join(dataDir, "projects", assertSafeProjectId(projectId), "memory");
 
   const getBotsRootDir = (): string => join(dataDir, "bots");
 
@@ -92,6 +108,8 @@ export function createDataPaths(dataDir: string): DataPaths {
   return {
     dataDir,
     getSessionDir,
+    getOperatorMemoryDir,
+    getProjectMemoryDir,
     getBotsRootDir,
     getBotHomeDir,
     getBotWorkspaceDir,

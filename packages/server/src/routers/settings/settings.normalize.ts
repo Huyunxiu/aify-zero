@@ -245,6 +245,15 @@ export function normalizeUserSettings(
       merged.approvalJudgeModel,
       providers
     ),
+    memoryEnabled:
+      typeof merged.memoryEnabled === "boolean"
+        ? merged.memoryEnabled
+        : defaults.memoryEnabled,
+    memoryAutoDream:
+      typeof merged.memoryAutoDream === "boolean"
+        ? merged.memoryAutoDream
+        : defaults.memoryAutoDream,
+    memoryModel: normalizeDefaultModel(merged.memoryModel, providers),
     timeZone: normalizeTimeZone(merged.timeZone),
     shortcuts: normalizeShortcutOverrides(merged.shortcuts),
   });
