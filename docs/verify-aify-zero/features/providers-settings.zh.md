@@ -1,3 +1,5 @@
+> 中文副本。以 [providers-settings.md](./providers-settings.md) 为准。
+
 # 供应商与设置
 
 设置里放着供应商、MCP 服务器和全局选择。这一页讲供应商列表、供应商下面的模型列表，以及
@@ -7,10 +9,12 @@
 
 - 全局设置分五节：`General`、`Appearance`、`Shortcuts`、`Providers`、`MCP servers`。每节是
   `/settings/` 下的一个路由。
-- 供应商：`Add provider` 打开对话框，有预设选择、`Protocol`、`API URL` 和 `API key`。
-  供应商行点开就在原地编辑；启用和删除都在那个编辑器里。
-- 模型：`Add models` 打开添加面板，`Fetch` 拉供应商的列表，再按 `Add all <n>` 或
-  `Add <n>` 加入。模型带自己的输入种类；会话会拒绝模型不接受的输入种类。
+- 供应商：`Add provider` 打开一个对话框，里面有预设选择、`Protocol`、`API URL`、`API key`
+  和模型区。按 `Fetch models` 在同一张对话框里拉供应商的模型列表。供应商行点开就在原地
+  编辑；启用和删除都在那个编辑器里。
+- 模型：新建和编辑共用同一个选择器。新建在 `Fetch models` 后内联显示；编辑的 `Add models`
+  用对话框打开。搜索框过滤列表，没有精确匹配时也可以直接填模型 id。模型带自己的输入种类；
+  会话会拒绝模型不接受的输入种类。
 - 密钥可以来自环境变量。编辑器会在 `API key` 下写 `Key from environment: <名字>`，库里
   不存密钥。
 - Bot 设置：Bot 的行菜单提供 `Configure`。分区是「通用」「模型与提示词」「Skills」「记忆」
@@ -22,8 +26,9 @@
 写着 `Fake` 和 `1 model`，两个都是启用状态。点开这一行才看得到 `fake-fast`。
 
 `Add provider` 打开对话框。挑一个预设，或者留在 `Custom`，填 `Name`、`API URL` 和
-`API key`，然后 `Add`。`Add models` 打开添加面板，`Fetch` 拉列表；留下要的，再按
-`Add all <n>` 或 `Add <n>`。
+`API key`，然后按 `Fetch models`。留下要的模型，再按 `Create provider (<n> models)`。
+没有模型时，`Save without models` 先把连接存下来。编辑里，`Add models` 打开对话框并
+拉列表；留下要的，再按 `Add <n>`。
 
 Bot 那条路从侧栏的 Bot 名字开始：打开它的行菜单，选 `Configure`。
 
@@ -42,11 +47,16 @@ vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario edit-then-answer
 3. 按 `Add provider`。`getByPlaceholder("e.g. OpenRouter")` 是供应商名，
    `getByPlaceholder("https://api.example.com/v1")` 是 API URL，
    `getByPlaceholder("e.g. sk-...")` 是密钥。
-4. 按 `Add`。新行出现，名字就是你填的那个。
-5. 点开这一行。没有模型的供应商打开时添加面板已经展开（开关写的是 `Collapse`）；按
-   `Fetch`，地址答得上的话拉到的列表会出现。地址答不上是预期的失败路径，不是通过。
+4. 按 `Save without models`。新行出现，名字是你填的，没有模型。
+5. 点开这一行。按 `Add models`，对话框拉列表。勾 `fake-fast`，按 `Add 1`，再按 `Save`。
+   行上写 `1 model`。
 6. 在编辑器底部按 `Delete provider`，再按 `Delete`。没有模型时底部问
    `Delete this provider?`，有模型时问 `Delete it with <n> models?`。
+
+主路径再建一个供应商：按 `Fetch models`，勾一个模型，按 `Create provider (1 model)`。
+如果 API 地址答不上，列表会显示错误；在搜索框里填一个模型 id 就能继续。
+
+添加对话框也接受手填模型 id。点遮罩或按 Esc 关闭时，不会添加本次勾选的模型。
 
 一趟算对的样子：每个改动刷新之后都还在，而现场写好的 `fake-fast` 供应商和模型仍然在，
 下一个会话还能发消息。
@@ -57,6 +67,7 @@ vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario edit-then-answer
 vp exec playwright test --config e2e/playwright.config.ts e2e/settings-keepalive.e2e.ts
 vp exec playwright test --config e2e/playwright.config.ts e2e/bots-settings.e2e.ts
 vp exec playwright test --config e2e/playwright.config.ts e2e/provider-settings.e2e.ts
+vp exec playwright test --config e2e/playwright.config.ts e2e/provider-models.e2e.ts
 ```
 
 ## 坑
