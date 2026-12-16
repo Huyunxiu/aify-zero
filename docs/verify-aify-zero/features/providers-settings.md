@@ -59,10 +59,11 @@ Manual path:
 
 For the primary path, create another provider: press `Fetch models`, select a model, and
 press `Create provider (1 model)`. If the API URL does not answer, the list shows an error.
-Type a model id into the search field to continue.
+Type a model id into the search field to continue. An empty list is an error, and the
+search field still accepts a model id.
 
-The add dialog also accepts manual model ids. Click the mask or press Esc to close it
-without adding the selected models.
+The add dialog also accepts manual model ids. Click outside the dialog or press Esc to
+close it without adding the selected models.
 
 Right for a pass: every mutation survives a reload, and the seeded `fake-fast` provider and
 model still exist, so the next session can send.

@@ -52,7 +52,7 @@ import { useTranslation } from "react-i18next";
 
 import {
   ProviderModelPicker,
-  useProviderModelCatalog,
+  useProviderModelList,
 } from "./provider-model-picker";
 import type { ProviderModelRow } from "./provider-model-picker";
 import { ProviderPresetSelect } from "./provider-preset-select";
@@ -71,7 +71,6 @@ import {
 
 type SettingsData = Awaited<ReturnType<typeof client.setting.get>>;
 type ProviderRow = SettingsData["providers"][number];
-type ModelRow = ProviderModelRow;
 type ProviderSaveValues = Omit<ProviderRow, "id"> & {
   defaultModelId?: string;
 };
@@ -119,7 +118,7 @@ interface Draft {
   apiKeyEnv?: string;
   headersText: string;
   active: boolean;
-  models: ModelRow[];
+  models: ProviderModelRow[];
 }
 
 /** 隐藏密钥时留在两头的字符数。 */
@@ -458,7 +457,7 @@ function ProviderWorkbench(props: {
   const [editingModelId, setEditingModelId] = useState<string | null>(null);
   const [defaultModelId, setDefaultModelId] = useState<string | undefined>();
   const [addOpen, setAddOpen] = useState(false);
-  const [addSelection, setAddSelection] = useState<ModelRow[]>([]);
+  const [addSelection, setAddSelection] = useState<ProviderModelRow[]>([]);
   const [showHeaders, setShowHeaders] = useState(
     Object.keys(provider?.headers ?? {}).length > 0
   );
@@ -504,10 +503,10 @@ function ProviderWorkbench(props: {
     [draft.baseURL, draft.apiKey, keyEnv, headers]
   );
   const {
-    catalog: modelCatalog,
-    ensure: ensureModelCatalog,
-    reset: resetModelCatalog,
-  } = useProviderModelCatalog(modelSource);
+    modelList,
+    ensure: ensureModelList,
+    reset: resetModelList,
+  } = useProviderModelList(modelSource);
   const selectedDefaultId =
     provider === undefined && props.canChooseDefault
       ? (draft.models.find((model) => model.id === defaultModelId)?.id ??
@@ -541,7 +540,7 @@ function ProviderWorkbench(props: {
     }
     setAddOpen(false);
     setAddSelection([]);
-    resetModelCatalog();
+    resetModelList();
   };
 
   /**
@@ -571,7 +570,7 @@ function ProviderWorkbench(props: {
     });
   };
 
-  const patchModel = (id: string, values: Partial<ModelRow>) => {
+  const patchModel = (id: string, values: Partial<ProviderModelRow>) => {
     setDraft((current) => ({
       ...current,
       models: current.models.map((model) =>
@@ -580,7 +579,11 @@ function ProviderWorkbench(props: {
     }));
   };
 
-  const addModels = (models: ModelRow[]) => {
+  const toggleModelEditor = (id: string) => {
+    setEditingModelId((current) => (current === id ? null : id));
+  };
+
+  const addModels = (models: ProviderModelRow[]) => {
     setDraft((current) => ({
       ...current,
       models: [
@@ -593,13 +596,13 @@ function ProviderWorkbench(props: {
     }));
   };
 
-  const changeModels = (models: ModelRow[]) => {
+  const changeModels = (models: ProviderModelRow[]) => {
     setDraft((current) => ({ ...current, models }));
   };
 
   const openAddModels = () => {
-    resetModelCatalog();
-    ensureModelCatalog();
+    resetModelList();
+    ensureModelList();
     setAddSelection([]);
     setAddOpen(true);
   };
@@ -899,14 +902,11 @@ function ProviderWorkbench(props: {
               </div>
 
               {provider === undefined ? (
-                modelCatalog.phase === "idle" ? (
-                  <div className="flex flex-col items-start gap-2 py-2">
-                    <p className="text-muted-foreground text-xs">
-                      {t("settings.provider.fetchModelsHint")}
-                    </p>
+                modelList.phase === "idle" ? (
+                  <div className="py-2">
                     <Button
                       disabled={!canFetch}
-                      onClick={() => ensureModelCatalog()}
+                      onClick={() => ensureModelList()}
                       size="sm"
                       type="button"
                       variant="outline"
@@ -917,13 +917,18 @@ function ProviderWorkbench(props: {
                   </div>
                 ) : (
                   <ProviderModelPicker
-                    catalog={modelCatalog}
-                    defaultModelId={selectedDefaultId}
-                    onDefaultModelIdChange={setDefaultModelId}
+                    modelList={modelList}
+                    defaultModel={
+                      props.canChooseDefault
+                        ? {
+                            value: selectedDefaultId,
+                            onChange: setDefaultModelId,
+                          }
+                        : undefined
+                    }
                     onSelectedChange={changeModels}
                     providerIcon={preset?.icon}
                     selected={draft.models}
-                    showDefault={props.canChooseDefault}
                   />
                 )
               ) : (
@@ -944,11 +949,7 @@ function ProviderWorkbench(props: {
                             />
                             <button
                               className="min-w-0 flex-1 text-left focus-visible:underline"
-                              onClick={() =>
-                                setEditingModelId((current) =>
-                                  current === model.id ? null : model.id
-                                )
-                              }
+                              onClick={() => toggleModelEditor(model.id)}
                               type="button"
                             >
                               <span className="flex min-w-0 items-center gap-1.5">
@@ -985,11 +986,7 @@ function ProviderWorkbench(props: {
                             />
                             <Button
                               aria-label={t("settings.provider.editModelTitle")}
-                              onClick={() =>
-                                setEditingModelId((current) =>
-                                  current === model.id ? null : model.id
-                                )
-                              }
+                              onClick={() => toggleModelEditor(model.id)}
                               size="icon-sm"
                               variant="ghost"
                             >
@@ -1077,7 +1074,7 @@ function ProviderWorkbench(props: {
                 onClick={() => void submit()}
                 size="sm"
                 type="button"
-                variant="ghost"
+                variant="secondary"
               >
                 {t("settings.provider.saveWithoutModels")}
               </Button>
@@ -1158,7 +1155,7 @@ function ProviderWorkbench(props: {
             </DialogHeader>
             <div className="min-h-0 flex-1 scroll-fade overflow-y-auto px-5 py-4">
               <ProviderModelPicker
-                catalog={modelCatalog}
+                modelList={modelList}
                 onSelectedChange={setAddSelection}
                 providerIcon={preset?.icon}
                 searchRef={addSearchRef}
@@ -1226,8 +1223,8 @@ function ModalityPicker(props: {
 
 /** 模型的就地编辑器：改动写回弹窗草稿。 */
 function ModelEditor(props: {
-  model: ModelRow;
-  onChange: (patch: Partial<ModelRow>) => void;
+  model: ProviderModelRow;
+  onChange: (patch: Partial<ProviderModelRow>) => void;
   onDone: () => void;
 }) {
   const { t } = useTranslation();

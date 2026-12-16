@@ -22,11 +22,7 @@ export type ProviderModelRow =
 type ListedModel = Awaited<
   ReturnType<typeof client.setting.listModels>
 >["models"][number];
-export type ProviderModelRequest = Parameters<
-  typeof client.setting.listModels
->[0];
-
-export type ProviderModelCatalog = {
+export type ProviderModelList = {
   error: string;
   models: readonly ListedModel[];
   phase: "idle" | "loading" | "ready" | "error";
@@ -58,12 +54,14 @@ function manualModelRow(id: string): ProviderModelRow {
   return { active: true, id, name: id };
 }
 
-export function useProviderModelCatalog(source: ProviderModelRequest): {
-  catalog: ProviderModelCatalog;
+export function useProviderModelList(
+  source: Parameters<typeof client.setting.listModels>[0]
+): {
+  modelList: ProviderModelList;
   ensure: () => void;
   reset: () => void;
 } {
-  const [phase, setPhase] = useState<ProviderModelCatalog["phase"]>("idle");
+  const [phase, setPhase] = useState<ProviderModelList["phase"]>("idle");
   const [models, setModels] = useState<ListedModel[]>([]);
   const [error, setError] = useState("");
   const requestSeq = useRef(0);
@@ -127,27 +125,28 @@ export function useProviderModelCatalog(source: ProviderModelRequest): {
   );
 
   return {
-    catalog: { error, models, phase, retry },
+    modelList: { error, models, phase, retry },
     ensure,
     reset,
   };
 }
 
 export function ProviderModelPicker(props: {
-  catalog: ProviderModelCatalog;
+  modelList: ProviderModelList;
   unavailableIds?: readonly string[];
   selected: readonly ProviderModelRow[];
   onSelectedChange: (models: ProviderModelRow[]) => void;
-  showDefault?: boolean;
-  defaultModelId?: string;
-  onDefaultModelIdChange?: (modelId: string) => void;
+  defaultModel?: {
+    readonly value?: string;
+    readonly onChange: (modelId: string) => void;
+  };
   providerIcon?: string;
   searchRef?: RefObject<HTMLInputElement | null>;
 }) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
-  const { catalog } = props;
-  const { error, models, phase, retry } = catalog;
+  const { modelList } = props;
+  const { error, models, phase, retry } = modelList;
 
   const unavailable = new Set(props.unavailableIds);
   const selectedIds = new Set(props.selected.map((model) => model.id));
@@ -169,7 +168,7 @@ export function ProviderModelPicker(props: {
   const allVisibleSelected =
     visible.length > 0 && visible.every((model) => selectedIds.has(model.id));
   const currentDefault = props.selected.find(
-    (model) => model.id === props.defaultModelId
+    (model) => model.id === props.defaultModel?.value
   );
 
   const toggle = (model: ListedModel) => {
@@ -286,9 +285,7 @@ export function ProviderModelPicker(props: {
         </ul>
       ) : null}
 
-      {props.showDefault &&
-      props.selected.length > 0 &&
-      props.onDefaultModelIdChange ? (
+      {props.defaultModel && props.selected.length > 0 ? (
         <div className="flex items-center justify-between gap-3">
           <span className="text-muted-foreground text-xs">
             {t("settings.provider.defaultModelForNewSessions")}
@@ -300,7 +297,7 @@ export function ProviderModelPicker(props: {
             }))}
             onValueChange={(value) => {
               if (typeof value === "string") {
-                props.onDefaultModelIdChange?.(value);
+                props.defaultModel?.onChange(value);
               }
             }}
             value={currentDefault?.id}
@@ -341,9 +338,11 @@ export function ProviderModelPicker(props: {
       ) : visible.length === 0 ? (
         showManual ? null : (
           <p className="py-2 text-muted-foreground text-xs">
-            {listed.length === 0
-              ? t("settings.provider.allAdded")
-              : t("settings.provider.noMatches")}
+            {models.length === 0
+              ? t("settings.provider.noModelsReturned")
+              : listed.length === 0
+                ? t("settings.provider.allAdded")
+                : t("settings.provider.noMatches")}
           </p>
         )
       ) : (

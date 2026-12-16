@@ -54,9 +54,10 @@ vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario edit-then-answer
    `Delete this provider?`，有模型时问 `Delete it with <n> models?`。
 
 主路径再建一个供应商：按 `Fetch models`，勾一个模型，按 `Create provider (1 model)`。
-如果 API 地址答不上，列表会显示错误；在搜索框里填一个模型 id 就能继续。
+如果 API 地址答不上，列表会显示错误；在搜索框里填一个模型 id 就能继续。空列表会
+报错，但搜索框同样可以填模型 id。
 
-添加对话框也接受手填模型 id。点遮罩或按 Esc 关闭时，不会添加本次勾选的模型。
+添加对话框也接受手填模型 id。点弹窗外或按 Esc 关闭时，不会添加本次勾选的模型。
 
 一趟算对的样子：每个改动刷新之后都还在，而现场写好的 `fake-fast` 供应商和模型仍然在，
 下一个会话还能发消息。
