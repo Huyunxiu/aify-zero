@@ -8,6 +8,7 @@ import { createAuthRouter } from "./auth/auth.router";
 import { createAutomationRouter } from "./automation/automation.router";
 import { createBotRouter } from "./bot/bot.router";
 import { createMcpRouter } from "./mcp/mcp.router";
+import { createMemoryRouter } from "./memory/memory.router";
 import { createOutboxRouter } from "./outbox/outbox.router";
 import { createProjectRouter } from "./project/project.router";
 import { createReviewRouter } from "./review/review.router";
@@ -26,6 +27,7 @@ export function createAppRouter(runtime: ServerRuntime) {
     automation: createAutomationRouter(runtime),
     bot: createBotRouter(runtime),
     mcp: createMcpRouter(runtime),
+    memory: createMemoryRouter(runtime),
     outbox: createOutboxRouter(runtime),
     project: createProjectRouter(runtime),
     review: createReviewRouter(runtime),

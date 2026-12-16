@@ -9,6 +9,7 @@
  */
 
 import type { Extension, SessionKind } from "@workspace/agent";
+import { MEMORY_NOTE_MAX_BYTES } from "@workspace/agent-client";
 import type {
   MemoryDreamRun,
   MemoryDreamTrigger,
@@ -21,6 +22,37 @@ import type {
   MemoryState,
   MemoryWriteResult,
 } from "@workspace/agent-client";
+
+/** The requested memory file does not exist. */
+export class MemoryFileNotFoundError extends Error {
+  constructor(path: string) {
+    super(`Memory file not found: ${path}`);
+    this.name = "MemoryFileNotFoundError";
+  }
+}
+
+/** The requested write exceeds the single-note byte cap. */
+export class MemoryFileTooLargeError extends Error {
+  constructor(path: string, bytes: number) {
+    super(
+      `The memory file ${path} would be ${bytes} bytes; the limit is ${MEMORY_NOTE_MAX_BYTES}.`
+    );
+    this.name = "MemoryFileTooLargeError";
+  }
+}
+
+/** Dreaming attempted to write, edit, or delete `PINNED.md`. */
+export class PinnedMemoryProtectedError extends Error {
+  readonly scope: MemoryScope;
+  readonly path: string;
+
+  constructor(scope: MemoryScope, path: string) {
+    super(`Pinned memory (${scope}/${path}) cannot be modified by Dreaming.`);
+    this.name = "PinnedMemoryProtectedError";
+    this.scope = scope;
+    this.path = path;
+  }
+}
 
 /** Session context passed to a Memory Adapter when assembling one Run. */
 export interface MemoryMountInput {

@@ -51,42 +51,22 @@ import type {
 } from "@workspace/agent-client";
 
 import type { DataPaths } from "../../config";
+import {
+  MemoryFileNotFoundError,
+  MemoryFileTooLargeError,
+  PinnedMemoryProtectedError,
+} from "../adapter";
 import { serialQueueForKey } from "./serial-queue";
 import type { SerialQueue } from "./serial-queue";
 
 /** Who initiated a mutating call; Dreaming is barred from changing `PINNED.md`. */
 export type MemoryWriteCaller = "main" | "dream" | "operator";
 
-/** The requested memory file does not exist. */
-export class MemoryFileNotFoundError extends Error {
-  constructor(path: string) {
-    super(`Memory file not found: ${path}`);
-    this.name = "MemoryFileNotFoundError";
-  }
-}
-
-/** The requested write exceeds the single-note byte cap. */
-export class MemoryFileTooLargeError extends Error {
-  constructor(path: string, bytes: number) {
-    super(
-      `The memory file ${path} would be ${bytes} bytes; the limit is ${MEMORY_NOTE_MAX_BYTES}.`
-    );
-    this.name = "MemoryFileTooLargeError";
-  }
-}
-
-/** Dreaming attempted to write, edit, or delete `PINNED.md`. */
-export class PinnedMemoryProtectedError extends Error {
-  readonly scope: MemoryScope;
-  readonly path: string;
-
-  constructor(scope: MemoryScope, path: string) {
-    super(`Pinned memory (${scope}/${path}) cannot be modified by Dreaming.`);
-    this.name = "PinnedMemoryProtectedError";
-    this.scope = scope;
-    this.path = path;
-  }
-}
+export {
+  MemoryFileNotFoundError,
+  MemoryFileTooLargeError,
+  PinnedMemoryProtectedError,
+};
 
 const TRUNCATION_NOTICE =
   "[This Memory Index reached its size budget. Move details into Memory Notes and keep MEMORY.md a short map.]";

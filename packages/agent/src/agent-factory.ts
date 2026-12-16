@@ -212,14 +212,13 @@ export interface SessionModel {
  * A `turn` assembly is the full agent: tools, MCP, skills, context, and the
  * title task. A `compaction` assembly runs one manual compaction, which needs
  * the compaction extension and nothing else: mounting MCP would cold-start
- * servers that the summary never calls. A `memory-consolidation` assembly is an
- * offline pass: it mounts only the Bot Memory extension, so it can change memory
- * and read transcripts and cannot run a command or touch a workspace file.
+ * servers that the summary never calls. A `memory-dreaming` assembly is a
+ * background Dreaming pass: it mounts `CompactionExtension` and the host's
+ * Memory extension so it can review large session batches and update Memory
+ * Notes without running shell commands, touching workspace files, or spawning
+ * subagents.
  */
-export type SessionAssemblyPurpose =
-  | "turn"
-  | "compaction"
-  | "memory-consolidation";
+export type SessionAssemblyPurpose = "turn" | "compaction" | "memory-dreaming";
 
 /**
  * Host-owned environment facts for assembling one session agent.
@@ -518,9 +517,13 @@ export async function createSessionAgent(
       await agent.registerExtension(
         new CompactionExtension({ id: "compaction" })
       );
-    } else if (purpose === "memory-consolidation") {
-      // The host supplies the Bot Memory extension, and nothing else joins it:
-      // an offline pass has no shell, workspace, web, MCP, timer, or subagent.
+    } else if (purpose === "memory-dreaming") {
+      // Mount CompactionExtension alongside the host-supplied MemoryExtension
+      // so large multi-session Dreaming reviews never overflow context, while
+      // leaving out shell, workspace files, web, MCP, timers, and subagents.
+      await agent.registerExtension(
+        new CompactionExtension({ id: "compaction" })
+      );
     } else {
       await agent.registerExtension(
         new EnvironmentExtension({ id: "environment" })
@@ -621,10 +624,9 @@ export async function createSessionAgent(
     );
     agent.context.instructionsSections = [];
   } else {
-    // An offline pass reads its own task prompt, not the rules of a turn: it
-    // has none of the tools those rules speak about.
+    // An offline Dreaming pass reads its own task prompt, not the turn rules.
     agent.instructions =
-      purpose === "memory-consolidation"
+      purpose === "memory-dreaming"
         ? (options.instructions ?? "")
         : (options.instructions ??
           options.botInstructions ??

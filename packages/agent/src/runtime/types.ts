@@ -130,24 +130,26 @@ export type AgentRunnerLogger = {
   warn(message: string, error?: unknown): void;
 };
 
-/** One Memory Consolidation pass, as the runner runs it. */
-export type ConsolidateMemoryInput = {
-  /** The Bot whose memory the pass reads and changes. */
+/** One Dreaming pass, as the runner runs it. */
+export type RunDreamingInput = {
+  /** The Bot whose run configuration hosts the Dreaming pass. */
   botId: string;
+  /** Optional attached Project scope for the Dreaming pass. */
+  projectId?: string;
   model: ModelRef;
   effort?: ModelEffort;
-  /** The task the pass reads: the sessions to review and the rules to follow. */
+  /** The task prompt naming sessions, scopes, and Dreaming rules. */
   prompt: string;
   /** Stops the pass; the caller records it as canceled. */
   signal?: AbortSignal;
 };
 
-/** What one Memory Consolidation pass did. */
-export type MemoryConsolidationOutcome = {
+/** What one Dreaming pass did. */
+export type MemoryDreamOutcome = {
   /** The hidden session that held the pass; it is removed before this returns. */
   sessionId: string;
   status: "done" | "failed" | "canceled";
-  /** The assistant's closing text, when the pass produced one. */
+  /** The assistant's closing summary text, when the pass produced one. */
   text: string;
   usage: {
     inputTokens: number;

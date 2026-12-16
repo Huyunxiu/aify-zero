@@ -2,14 +2,21 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { AgentSession, createSessionAgent, McpManager } from "@workspace/agent";
+import {
+  AgentSession,
+  createSessionAgent,
+  McpManager,
+  MemoryExtension,
+} from "@workspace/agent";
 import type { AgentStore } from "@workspace/agent";
 import { CUSTOM_BOT_TOOL_GROUPS } from "@workspace/agent-client";
+import type { MemoryScopeRef } from "@workspace/agent-client";
 import type { BotModel } from "@workspace/db";
 import { createHostSandbox } from "@workspace/sandbox";
 import type { Sandbox } from "@workspace/sandbox";
 import { describe, expect, test } from "vitest";
 
+import { ScopedMemoryStore } from "../src/memory/markdown-dreaming/scoped-memory-store";
 import type { BotRepository } from "../src/routers/bot/bot.repository";
 import { normalizeBotRow } from "../src/routers/bot/bot.service";
 import type {
@@ -23,7 +30,6 @@ import {
   clampSandbox,
   createSubagentHostResolver,
 } from "../src/session/subagent-host";
-import type { SQLiteStore } from "../src/storage/sqlite-store";
 
 /** A Bot sandbox choice with the defaults this test does not care about. */
 const sandbox = (
@@ -181,12 +187,74 @@ async function resolveFor(input: {
     paths: {
       getSessionDir: (id) => path.join(tempDir, "sessions", id),
       getBotWorkspaceDir: (id) => `/bots/${id}/workspace`,
-      getBotMemoryDir: (id) => path.join(tempDir, "memory", id),
     },
-    transcripts: {
-      search: () => Promise.resolve({ hits: [], total: 0 }),
-      read: () => Promise.resolve(null),
-    } as unknown as SQLiteStore["transcripts"],
+    memoryAdapter: {
+      mountSession: (mount) => {
+        const memoryStore = new ScopedMemoryStore({
+          paths: {
+            getOperatorMemoryDir: () => path.join(tempDir, "operator-memory"),
+            getBotMemoryDir: (id) => path.join(tempDir, "memory", id),
+            getProjectMemoryDir: (id) =>
+              path.join(tempDir, "project-memory", id),
+          },
+        });
+        const refs: MemoryScopeRef[] = [
+          { scope: "operator", scopeId: "operator" },
+          { scope: "bot", scopeId: mount.botId },
+          ...(mount.projectId === undefined
+            ? []
+            : [{ scope: "project" as const, scopeId: mount.projectId }]),
+        ];
+        const findRef = (
+          resolved: "operator" | "bot" | "project" = "bot"
+        ): MemoryScopeRef => {
+          const ref = refs.find((entry) => entry.scope === resolved);
+          if (!ref) {
+            throw new Error(`Memory scope "${resolved}" is unavailable.`);
+          }
+          return ref;
+        };
+        return Promise.resolve(
+          new MemoryExtension({
+            id: "memory",
+            mode: mount.mode,
+            caller: mount.caller,
+            memory: {
+              scopes: refs.map((ref) => ref.scope),
+              list: (query) =>
+                Promise.resolve(
+                  query?.scope
+                    ? memoryStore.list(findRef(query.scope))
+                    : refs.flatMap((ref) => memoryStore.list(ref))
+                ),
+              read: (query) =>
+                Promise.resolve(memoryStore.read(findRef(query.scope), query)),
+              snapshot: () =>
+                Promise.resolve(memoryStore.buildSnapshot(refs).text),
+              write: () => {
+                throw new Error("read-only");
+              },
+              edit: () => {
+                throw new Error("read-only");
+              },
+              remove: () => {
+                throw new Error("read-only");
+              },
+            },
+            recall: {
+              search: () => Promise.resolve({ hits: [], total: 0 }),
+              read: () =>
+                Promise.resolve({
+                  title: "",
+                  turns: [],
+                  total: 0,
+                  nextOffset: null,
+                }),
+            },
+          })
+        );
+      },
+    },
     env: {},
   });
 

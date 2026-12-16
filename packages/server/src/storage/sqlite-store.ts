@@ -438,14 +438,6 @@ export class SQLiteStore
     return await this.#sessions.liveSessionIdOf(botId);
   }
 
-  async listSessionsForConsolidation(input: {
-    botId: string;
-    after: number | null;
-    cutoff: number;
-  }): Promise<StoredSessionModel[]> {
-    return await this.#sessions.listSessionsForConsolidation(input);
-  }
-
   async getSessionById(sessionId: string): Promise<StoredSessionModel | null> {
     return await this.#sessions.getSessionById(sessionId);
   }

@@ -301,15 +301,15 @@ describe("bot session integration", () => {
     // directory to answer.
     expect(compactionHost.extensions).toStrictEqual([]);
 
-    const consolidationHost = await server.runtime.resolveSessionHost({
-      sessionId: "assembly-consolidation-s1",
+    const dreamingHost = await server.runtime.resolveSessionHost({
+      sessionId: "assembly-dreaming-s1",
       model: TEST_MODEL,
-      purpose: "memory-consolidation",
+      purpose: "memory-dreaming",
     });
 
-    // An offline pass mounts memory and nothing else.
+    // A Dreaming pass mounts memory and nothing else.
     expect(
-      consolidationHost.extensions?.map((extension) => extension.id)
+      dreamingHost.extensions?.map((extension) => extension.id)
     ).toStrictEqual(["memory"]);
   });
 

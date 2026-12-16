@@ -133,7 +133,7 @@ class Store {
   }
 }
 
-describe("a Memory Consolidation run", () => {
+describe("a Dreaming run", () => {
   test("uses a hidden Session and removes it before it returns", async () => {
     const provider = await startFakeProvider({
       scenario: {
@@ -163,10 +163,10 @@ describe("a Memory Consolidation run", () => {
     });
 
     try {
-      const outcome = await runner.consolidateMemory({
+      const outcome = await runner.runDreaming({
         botId: "bot-1",
         model: { providerId: "test-provider", modelId: "test-model" },
-        prompt: "Consolidate the memory.",
+        prompt: "Dream over recent sessions.",
       });
 
       expect({

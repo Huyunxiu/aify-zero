@@ -33,7 +33,6 @@ import {
   isNotNull,
   isNull,
   lt,
-  lte,
   or,
 } from "drizzle-orm";
 
@@ -355,34 +354,6 @@ export class SessionStore implements Pick<
     return session?.id ?? null;
   }
 
-  /**
-   * The main Sessions of one Bot with activity in `(after, cutoff]`.
-   *
-   * The watermark makes this a range read, so a pass never loads the Bot's
-   * whole history to find the few Sessions it may read.
-   */
-  async listSessionsForConsolidation(input: {
-    botId: string;
-    after: number | null;
-    cutoff: number;
-  }): Promise<StoredSessionModel[]> {
-    const conditions = [
-      eq(session_table.botId, input.botId),
-      eq(session_table.kind, "main"),
-      isNull(session_table.deletedAt),
-      lte(session_table.updatedAt, new Date(input.cutoff)),
-    ];
-    if (input.after !== null) {
-      conditions.push(gt(session_table.updatedAt, new Date(input.after)));
-    }
-
-    const rows = await this.#db
-      .select()
-      .from(session_table)
-      .where(and(...conditions))
-      .orderBy(asc(session_table.updatedAt));
-    return rows.map(normalizeSessionRow);
-  }
   async getSessionById(sessionId: string): Promise<StoredSessionModel | null> {
     const [session] = await this.#db
       .select()

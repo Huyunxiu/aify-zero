@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 
 import {
@@ -7,7 +8,6 @@ import {
   mcpApprovalClass,
   McpExtension,
   mcpServerNameForTool,
-  MemoryExtension,
   SkillExtension,
   strictestApprovalPolicy,
   timeZoneOrHost,
@@ -33,7 +33,7 @@ import { skillReadOnlyDirs } from "@workspace/agent/skill";
 
 import type { DataPaths } from "../config";
 import { resolveEffectiveMcpServers } from "../mcp/effective";
-import { createBotMemoryPorts } from "../memory/ports";
+import type { MemoryAdapter } from "../memory/adapter";
 import type { BotRepository } from "../routers/bot/bot.repository";
 import {
   resolveBotForRun,
@@ -120,12 +120,9 @@ export interface SubagentHostResolverDeps {
   readonly resolveDirectories: SessionDirectoryResolver;
   readonly sandboxes: Pick<SandboxRegistry, "acquire">;
   readonly mcpManager: McpManager;
-  readonly paths: Pick<
-    DataPaths,
-    "getSessionDir" | "getBotWorkspaceDir" | "getBotMemoryDir"
-  >;
-  /** The recall index, so the Bot Memory tools can search earlier sessions. */
-  readonly transcripts: SQLiteStore["transcripts"];
+  readonly paths: Pick<DataPaths, "getSessionDir" | "getBotWorkspaceDir">;
+  /** Cross-session Memory Adapter mounted for the Delegated Bot in read mode. */
+  readonly memoryAdapter: Pick<MemoryAdapter, "mountSession">;
   /** Host Artifact persistence port. */
   readonly artifacts?: SQLiteArtifactStore;
   readonly env: NodeJS.ProcessEnv;
@@ -242,11 +239,37 @@ export function createSubagentHostResolver(deps: SubagentHostResolverDeps) {
     const compactionOverrides = target.compaction
       ? { ...settings.compaction, ...target.compaction }
       : settings.compaction;
-    const memoryPorts = createBotMemoryPorts({
-      paths: deps.paths,
-      transcripts: deps.transcripts,
-      botId: target.id,
+    const timeZone = timeZoneOrHost(settings.timeZone);
+    const effectiveApprovalPolicy = strictestApprovalPolicy(
+      request.parentApprovalPolicy,
+      target.defaultApprovalPolicy
+    );
+    const prefixDigest = createHash("sha256")
+      .update(
+        JSON.stringify({
+          model: model.ref,
+          effort: model.effort ?? null,
+          botId: target.id,
+          instructions: target.instructions ?? "",
+          timeZone,
+          approvalPolicy: effectiveApprovalPolicy,
+          projectDirs: dirs.projectDirs,
+          mcpServers: [...effectiveMcpServerIds].toSorted(),
+          toolGroups: target.toolGroups,
+        })
+      )
+      .digest("hex");
+    // A Delegated Bot reads the target Bot's scopes without inheriting the
+    // parent session's frozen snapshot.
+    const memoryExtension = await deps.memoryAdapter.mountSession({
       sessionId: request.childSessionId,
+      botId: target.id,
+      ...(dirs.hasProject && projectId !== undefined ? { projectId } : {}),
+      kind: "subagent",
+      mode: "read",
+      caller: "main",
+      prefixDigest,
+      enabled: settings.memoryEnabled,
     });
 
     const host: SessionHostConfig = {
@@ -270,7 +293,7 @@ export function createSubagentHostResolver(deps: SubagentHostResolverDeps) {
           }),
       compactionOverrides,
       modelContextWindows: modelContextWindows(settings),
-      timeZone: timeZoneOrHost(settings.timeZone),
+      timeZone,
       sandbox,
       toolApprovalPattern: createMcpToolApprovalPattern(
         deps.mcpManager,
@@ -310,23 +333,14 @@ export function createSubagentHostResolver(deps: SubagentHostResolverDeps) {
           id: "filesystem-context",
           sources: [createBotContextSource(dirs)],
         }),
-        // A Delegated Bot reads its own memory and never writes it.
-        new MemoryExtension({
-          id: "memory",
-          mode: "read",
-          memory: memoryPorts.memory,
-          recall: memoryPorts.recall,
-        }),
+        ...(memoryExtension === null ? [] : [memoryExtension]),
       ],
     };
 
     return {
       host,
       model,
-      approvalPolicy: strictestApprovalPolicy(
-        request.parentApprovalPolicy,
-        target.defaultApprovalPolicy
-      ),
+      approvalPolicy: effectiveApprovalPolicy,
       botName: target.name,
       botAvatarPath: target.avatarPath,
     };
