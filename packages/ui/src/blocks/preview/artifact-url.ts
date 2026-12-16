@@ -52,6 +52,77 @@ export function artifactFileUrl(
   return url.href;
 }
 
+/** Accept an absolute HTTP(S) URL typed into the inline HTML address bar. */
+export function resolveHtmlPreviewUrl(value: string): string | null {
+  const trimmed = value.trim();
+  if (trimmed === "") {
+    return null;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return null;
+    }
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
+/** Address shown in the inline HTML bar: the server HTTP URL when Desktop reports one. */
+export function artifactHtmlAddressUrl(
+  sessionId: string,
+  revisionId: string,
+  relativePath: string
+): string {
+  const origin =
+    typeof window !== "undefined"
+      ? window.aifyDesktop?.getServerStatus()?.origin
+      : undefined;
+  if (origin !== undefined) {
+    const external = artifactExternalFileUrl(
+      origin,
+      sessionId,
+      revisionId,
+      relativePath
+    );
+    if (external !== null) {
+      return external;
+    }
+  }
+  return artifactFileUrl(sessionId, revisionId, relativePath);
+}
+
+/**
+ * Keep an optional inline HTML address override for one Artifact Revision.
+ * Changing the revision or Artifact changes `defaultUrl` and drops the override.
+ */
+export function useHtmlPreviewLocation(
+  defaultUrl: string | undefined,
+  defaultDisplayUrl: string | undefined = defaultUrl
+): {
+  readonly url: string | undefined;
+  readonly displayUrl: string | undefined;
+  readonly navigate: (url: string) => void;
+} {
+  const [override, setOverride] = React.useState<{
+    readonly base: string | undefined;
+    readonly url: string;
+  } | null>(null);
+  const overridden = override !== null && override.base === defaultUrl;
+  const url = overridden ? override.url : defaultUrl;
+  const displayUrl = overridden
+    ? override.url
+    : (defaultDisplayUrl ?? defaultUrl);
+  const navigate = React.useCallback(
+    (next: string) => {
+      setOverride({ base: defaultUrl, url: next });
+    },
+    [defaultUrl]
+  );
+  return { displayUrl, navigate, url };
+}
+
 /** Build a direct HTTP(S) Artifact file URL for the system browser from the server origin. */
 export function artifactExternalFileUrl(
   origin: string,

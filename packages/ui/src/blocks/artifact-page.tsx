@@ -17,9 +17,13 @@ import {
   ArtifactExportControls,
   ArtifactRevisionControls,
 } from "./preview/artifact-toolbar";
+import { ARTIFACT_UI_FEATURES } from "./preview/artifact-ui-features";
 import {
   artifactFileUrl,
+  artifactHtmlAddressUrl,
   buildArtifactExternalOpener,
+  primaryArtifactFile,
+  useHtmlPreviewLocation,
 } from "./preview/artifact-url";
 import { Hint } from "./session-panel/hint";
 
@@ -103,6 +107,30 @@ export function ArtifactPage({
     activeRevision !== undefined
       ? detail?.localEntryPaths[activeRevision.id]
       : undefined;
+  const primaryFile =
+    detail?.kind === "html" && activeRevision !== undefined
+      ? primaryArtifactFile(activeRevision.files, activeRevision.entryPath)
+      : undefined;
+  const defaultHtmlUrl =
+    detail?.kind === "html" && activeRevision !== undefined && primaryFile
+      ? artifactFileUrl(
+          detail.sessionId,
+          activeRevision.id,
+          primaryFile.relativePath
+        )
+      : undefined;
+  const defaultHtmlAddress =
+    detail?.kind === "html" && activeRevision !== undefined && primaryFile
+      ? artifactHtmlAddressUrl(
+          detail.sessionId,
+          activeRevision.id,
+          primaryFile.relativePath
+        )
+      : undefined;
+  const htmlLocation = useHtmlPreviewLocation(
+    defaultHtmlUrl,
+    defaultHtmlAddress
+  );
   const router = useRouter({ warn: false }) as
     | { readonly history?: RouterHistory }
     | undefined;
@@ -130,7 +158,12 @@ export function ArtifactPage({
           isDesktop ? "pl-20" : "pl-3"
         )}
       >
-        <div className="flex min-w-0 items-center gap-2 overflow-x-auto [-webkit-app-region:no-drag]">
+        <div
+          className={cn(
+            "flex min-w-0 flex-1 items-center gap-2 [-webkit-app-region:no-drag]",
+            detail?.kind === "html" ? "overflow-visible" : "overflow-x-auto"
+          )}
+        >
           {canGoBack && routerHistory ? (
             <Button
               onClick={() => routerHistory.back()}
@@ -163,15 +196,22 @@ export function ArtifactPage({
                   {detail.title}
                 </span>
               </div>
-              <div className="flex items-center gap-1.5 border-l pl-2">
+              <div
+                className={cn(
+                  "flex items-center gap-1.5 border-l pl-2",
+                  detail.kind === "html" && "min-w-0 flex-1"
+                )}
+              >
                 <ArtifactRevisionControls
                   activeRevision={activeRevision}
+                  htmlUrl={htmlLocation.displayUrl}
                   kind={detail.kind}
                   mode={mode}
                   onModeChange={(nextMode) => {
                     setMode(nextMode);
                     onModeChange?.(nextMode);
                   }}
+                  onNavigateHtml={htmlLocation.navigate}
                   onReload={() => setReloadKey((k) => k + 1)}
                   onSelectRevision={(rev) => {
                     const nextPinned =
@@ -189,7 +229,8 @@ export function ArtifactPage({
         <div className="flex shrink-0 items-center gap-1.5 [-webkit-app-region:no-drag]">
           {detail && activeRevision && !requestedRevisionMissing ? (
             <>
-              {activeRevision.sourcePath !== null ? (
+              {ARTIFACT_UI_FEATURES.restoreToWorkspace &&
+              activeRevision.sourcePath !== null ? (
                 <Button
                   aria-label={t("artifacts.restore")}
                   disabled={restoreMutation.isPending}
@@ -238,6 +279,9 @@ export function ArtifactPage({
             entryPath={activeRevision.entryPath}
             fileCount={activeRevision.fileCount}
             files={activeRevision.files}
+            htmlPreviewUrl={
+              detail.kind === "html" ? htmlLocation.url : undefined
+            }
             kind={detail.kind}
             localEntryPath={localEntryPath}
             mode={mode}

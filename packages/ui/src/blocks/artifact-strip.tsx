@@ -10,6 +10,7 @@ import { ChevronRightIcon, Maximize2Icon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { ArtifactKindIcon } from "./preview/artifact-kind-icon";
+import { ARTIFACT_UI_FEATURES } from "./preview/artifact-ui-features";
 import { useOpenArtifactPage } from "./preview/artifact-url";
 
 /** Collect unique Artifact pointers from persisted `TurnSummary` and live streaming step parts. */
@@ -106,7 +107,7 @@ export function ArtifactStrip({
             </Badge>
             <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground" />
           </button>
-          {sessionId ? (
+          {ARTIFACT_UI_FEATURES.fullscreenPage && sessionId ? (
             <button
               aria-label={openPageLabel}
               className="inline-flex shrink-0 cursor-pointer items-center justify-center border-l border-border px-2 py-1.5 text-muted-foreground transition-colors hover:text-foreground"

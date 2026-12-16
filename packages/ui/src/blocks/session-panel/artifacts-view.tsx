@@ -13,28 +13,27 @@ import {
   ArchiveRestoreIcon,
   LayersIcon,
   Maximize2Icon,
-  PanelRightIcon,
   RotateCcwIcon,
   Trash2Icon,
 } from "lucide-react";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
+import {
+  ArtifactDetailTab,
+  ArtifactDetailTabStrip,
+  useArtifactDetailTabs,
+} from "../preview/artifact-detail";
+import type { ArtifactDetailTabDescriptor } from "../preview/artifact-detail";
 import { ArtifactKindIcon } from "../preview/artifact-kind-icon";
-import { ArtifactPreview } from "../preview/artifact-preview";
+import { ArtifactExportControls } from "../preview/artifact-toolbar";
+import { ARTIFACT_UI_FEATURES } from "../preview/artifact-ui-features";
 import {
-  ArtifactExportControls,
-  ArtifactRevisionControls,
-} from "../preview/artifact-toolbar";
-import {
-  artifactFileUrl,
-  buildArtifactExternalOpener,
   formatArtifactBytes,
   useOpenArtifactPage,
 } from "../preview/artifact-url";
 import { RelativeTime } from "../relative-time";
 import { Hint } from "./hint";
-import { SplitLayout, useTreePanel } from "./split-layout";
 
 export type ArtifactOpenRequest = {
   readonly artifactId: string;
@@ -49,15 +48,17 @@ export type ArtifactsViewProps = {
   readonly sessionId: string;
 };
 
-function latestVersionStamp(items: readonly ArtifactSummary[]): string {
-  const [newest] = items;
-  if (!newest) {
-    return "";
-  }
-  return `${newest.id}:${newest.latestRevision}:${newest.updatedAt}`;
-}
+type PendingArtifactRequest = {
+  readonly artifactId: string;
+  readonly nonce: number;
+  readonly pinnedRevisionId?: string;
+  readonly pinnedRevisionNumber?: number;
+  readonly rawRevisionId?: string;
+  readonly rawRevisionNumber?: number;
+  readonly resolved: boolean;
+};
 
-/** Session workbench tab for inspecting, switching revisions, restoring, and managing Artifacts. */
+/** Session workbench tab for browsing, inspecting, and managing Artifacts. */
 export function ArtifactsView({
   active,
   request,
@@ -66,30 +67,21 @@ export function ArtifactsView({
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [includeArchived, setIncludeArchived] = React.useState(false);
-  const [showList, setShowList] = React.useState(true);
-  const [selectedArtifactId, setSelectedArtifactId] = React.useState<
-    string | null
-  >(null);
-  const [selectedRevisionId, setSelectedRevisionId] = React.useState<
-    string | null
-  >(null);
-  const [requestedRevisionNumber, setRequestedRevisionNumber] = React.useState<
-    number | null
-  >(null);
-  const [pinnedSelection, setPinnedSelection] = React.useState(false);
-  const [requestedArtifactMissing, setRequestedArtifactMissing] =
-    React.useState(false);
-  const [mode, setMode] = React.useState<"preview" | "source">("preview");
-  const [reloadKey, setReloadKey] = React.useState(0);
-  const lastStampRef = React.useRef("");
-  const treeRef = useTreePanel(showList);
+  const [detailWorkspace, dispatchDetail] = useArtifactDetailTabs();
+  const [pendingRequest, setPendingRequest] =
+    React.useState<PendingArtifactRequest | null>(null);
+  const lastRequestNonceRef = React.useRef<number | null>(null);
+  const wasActiveRef = React.useRef(false);
 
+  const archiveUiEnabled = ARTIFACT_UI_FEATURES.archive;
+  const archivedFilter = archiveUiEnabled ? includeArchived : true;
   const listQuery = useQuery({
-    queryKey: ["artifacts", sessionId, includeArchived],
+    queryKey: ["artifacts", sessionId, archivedFilter],
     queryFn: () =>
       client.artifact.list({
         sessionId,
-        includeArchived,
+        // While archive controls are hidden, archived Artifacts stay listed.
+        includeArchived: archivedFilter,
       }),
   });
 
@@ -97,120 +89,96 @@ export function ArtifactsView({
     () => listQuery.data?.artifacts ?? [],
     [listQuery.data?.artifacts]
   );
-  const requestedArtifactId = request?.artifactId ?? null;
 
+  // Opening the view, or a new request from the chat, starts on the list only.
   React.useEffect(() => {
-    if (request === undefined) {
+    const becameActive = active && !wasActiveRef.current;
+    wasActiveRef.current = active;
+    if (!active) {
       return;
     }
-    setSelectedArtifactId(request.artifactId);
-    setSelectedRevisionId(request.revisionId ?? null);
-    setRequestedRevisionNumber(request.revisionNumber ?? null);
-    setPinnedSelection(
-      request.revisionId !== undefined || request.revisionNumber !== undefined
-    );
-    setRequestedArtifactMissing(false);
-    setMode("preview");
-  }, [request]);
+    const hasNewRequest =
+      request !== undefined && request.nonce !== lastRequestNonceRef.current;
+    if (!becameActive && !hasNewRequest) {
+      return;
+    }
+    dispatchDetail({ type: "reset" });
+    if (hasNewRequest && request !== undefined) {
+      lastRequestNonceRef.current = request.nonce;
+      setPendingRequest({
+        artifactId: request.artifactId,
+        nonce: request.nonce,
+        resolved: false,
+        ...(request.revisionId === undefined
+          ? {}
+          : { rawRevisionId: request.revisionId }),
+        ...(request.revisionNumber === undefined
+          ? {}
+          : { rawRevisionNumber: request.revisionNumber }),
+      });
+    } else {
+      setPendingRequest(null);
+    }
+  }, [active, dispatchDetail, request]);
 
-  // Select the newest Artifact on first load, and auto-follow new presentations only when this tab is active.
+  // Resolve a chat request against the list, or report an Artifact that is gone.
   React.useEffect(() => {
-    if (artifacts.length === 0) {
-      // Keep the Artifact Strip's requested artifact while a first list load is pending.
-      setSelectedRevisionId(null);
-      setRequestedArtifactMissing(false);
+    if (pendingRequest === null || listQuery.isPending || listQuery.isError) {
       return;
     }
-
-    const exists = artifacts.some((item) => item.id === selectedArtifactId);
-    const stamp = latestVersionStamp(artifacts);
-    const changed = stamp !== lastStampRef.current;
-
-    if (!exists) {
-      if (
-        requestedArtifactId !== null &&
-        selectedArtifactId === requestedArtifactId
-      ) {
-        // The card names an Artifact that this session no longer holds. Keep the
-        // request visible instead of opening a different deliverable.
-        setRequestedArtifactMissing(true);
-        setSelectedRevisionId(null);
-        setRequestedRevisionNumber(null);
-        setPinnedSelection(false);
-        lastStampRef.current = stamp;
-        return;
-      }
-      setRequestedArtifactMissing(false);
-      setSelectedArtifactId(artifacts[0]!.id);
-      setSelectedRevisionId(null);
-      setRequestedRevisionNumber(null);
-      setPinnedSelection(false);
-      lastStampRef.current = stamp;
-      return;
-    }
-
-    setRequestedArtifactMissing(false);
-    if (active && changed && !pinnedSelection) {
-      setSelectedArtifactId(artifacts[0]!.id);
-      setSelectedRevisionId(null);
-      setRequestedRevisionNumber(null);
-      setMode("preview");
-    }
-    lastStampRef.current = stamp;
-  }, [
-    active,
-    artifacts,
-    pinnedSelection,
-    requestedArtifactId,
-    selectedArtifactId,
-  ]);
-
-  const selectedArtifact =
-    artifacts.find((item) => item.id === selectedArtifactId) ?? null;
-  const effectiveArtifact =
-    selectedArtifact ??
-    (requestedArtifactMissing ? null : (artifacts[0] ?? null));
-  const effectiveArtifactId = effectiveArtifact?.id ?? null;
-  const effectiveLatestRevision = effectiveArtifact?.latestRevision ?? 0;
-
-  const detailQuery = useQuery({
-    queryKey: ["artifact-detail", effectiveArtifactId, effectiveLatestRevision],
-    queryFn: () =>
-      client.artifact.get({ artifactId: effectiveArtifactId ?? "" }),
-    enabled: effectiveArtifactId !== null,
-  });
-
-  const detail = detailQuery.data;
-  const revisions = detail?.revisions ?? [];
-  const activeRevision =
-    (selectedRevisionId !== null
-      ? revisions.find((rev) => rev.id === selectedRevisionId)
-      : undefined) ??
-    (requestedRevisionNumber !== null
-      ? revisions.find((rev) => rev.revisionNumber === requestedRevisionNumber)
-      : undefined) ??
-    revisions.at(-1) ??
-    detail?.currentRevision;
-  const requestedRevisionMissing =
-    detail !== undefined &&
-    requestedRevisionNumber !== null &&
-    !revisions.some(
-      (revision) => revision.revisionNumber === requestedRevisionNumber
+    const artifact = artifacts.find(
+      (item) => item.id === pendingRequest.artifactId
     );
+    if (artifact === undefined) {
+      setPendingRequest(null);
+      toast.error(t("artifacts.missing"));
+      return;
+    }
+    if (pendingRequest.resolved) {
+      return;
+    }
+    const requestedNumber = pendingRequest.rawRevisionNumber;
+    const pinnedRevisionNumber =
+      requestedNumber !== undefined &&
+      requestedNumber !== artifact.latestRevision
+        ? requestedNumber
+        : undefined;
+    const pinnedRevisionId =
+      requestedNumber === undefined &&
+      pendingRequest.rawRevisionId !== undefined
+        ? pendingRequest.rawRevisionId
+        : undefined;
+    setPendingRequest({
+      ...pendingRequest,
+      resolved: true,
+      ...(pinnedRevisionId === undefined ? {} : { pinnedRevisionId }),
+      ...(pinnedRevisionNumber === undefined ? {} : { pinnedRevisionNumber }),
+    });
+  }, [artifacts, listQuery.isError, listQuery.isPending, pendingRequest, t]);
 
-  const invalidateArtifacts = async () => {
+  const activeTab =
+    detailWorkspace.tabs.find(
+      (tab) => tab.artifactId === detailWorkspace.activeTabId
+    ) ?? null;
+  const highlightedArtifactId =
+    activeTab?.artifactId ?? pendingRequest?.artifactId ?? null;
+
+  const invalidateArtifact = async (artifactId: string) => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["artifacts", sessionId] }),
       queryClient.invalidateQueries({
-        queryKey: ["artifact-detail", effectiveArtifactId],
+        queryKey: ["artifact-detail", artifactId],
       }),
+      queryClient.invalidateQueries({ queryKey: ["bot-artifacts"] }),
     ]);
   };
 
   const archiveMutation = useMutation({
     mutationFn: (input: { artifactId: string; archived: boolean }) =>
       client.artifact.archive(input),
-    onSuccess: invalidateArtifacts,
+    onSuccess: async (_data, input) => {
+      await invalidateArtifact(input.artifactId);
+    },
     onError: (error) => {
       toast.error(t("requestFailed"), { description: getErrorMessage(error) });
     },
@@ -219,10 +187,9 @@ export function ArtifactsView({
   const deleteRevisionMutation = useMutation({
     mutationFn: (input: { artifactId: string; revisionId: string }) =>
       client.artifact.deleteRevision(input),
-    onSuccess: async () => {
-      setSelectedRevisionId(null);
-      setRequestedRevisionNumber(null);
-      await invalidateArtifacts();
+    onSuccess: async (_data, input) => {
+      dispatchDetail({ artifactId: input.artifactId, type: "clearPin" });
+      await invalidateArtifact(input.artifactId);
     },
     onError: (error) => {
       toast.error(t("requestFailed"), { description: getErrorMessage(error) });
@@ -231,11 +198,12 @@ export function ArtifactsView({
 
   const deleteArtifactMutation = useMutation({
     mutationFn: (artifactId: string) => client.artifact.delete({ artifactId }),
-    onSuccess: async () => {
-      setSelectedArtifactId(null);
-      setSelectedRevisionId(null);
-      setRequestedRevisionNumber(null);
-      await invalidateArtifacts();
+    onSuccess: async (_data, artifactId) => {
+      setPendingRequest((current) =>
+        current?.artifactId === artifactId ? null : current
+      );
+      dispatchDetail({ artifactId, type: "close" });
+      await invalidateArtifact(artifactId);
     },
     onError: (error) => {
       toast.error(t("requestFailed"), { description: getErrorMessage(error) });
@@ -258,223 +226,226 @@ export function ArtifactsView({
     },
   });
 
-  const localEntryPath =
-    activeRevision !== undefined
-      ? detail?.localEntryPaths[activeRevision.id]
-      : undefined;
   const openArtifactPage = useOpenArtifactPage();
   const openPageLabel = hasDesktopBridge()
     ? t("artifacts.openFullScreen")
     : t("artifacts.openInNewTab");
-  const openExternal =
-    detail && activeRevision
-      ? buildArtifactExternalOpener({
-          artifactId: detail.id,
-          sessionId,
-          revision: activeRevision,
-          kind: detail.kind,
-        })
-      : undefined;
+
+  const handleSelectTab = (artifactId: string) => {
+    dispatchDetail({ artifactId, type: "select" });
+  };
+
+  const handleCloseTab = (artifactId: string) => {
+    dispatchDetail({ artifactId, type: "close" });
+  };
+
+  const handlePinnedRevisionUnavailable = (artifactId: string) => {
+    dispatchDetail({ artifactId, type: "clearPin" });
+    toast.error(t("artifacts.revisionUnavailable"));
+  };
+
+  const handleOpenArtifact = (item: ArtifactSummary) => {
+    const existing = detailWorkspace.tabs.find(
+      (tab) => tab.artifactId === item.id
+    );
+    if (existing) {
+      dispatchDetail({ artifactId: item.id, type: "select" });
+      setPendingRequest(null);
+      return;
+    }
+    const fromRequest =
+      pendingRequest?.artifactId === item.id ? pendingRequest : null;
+    setPendingRequest(null);
+    const fallbackPinnedNumber =
+      fromRequest !== null &&
+      !fromRequest.resolved &&
+      fromRequest.rawRevisionNumber !== undefined &&
+      fromRequest.rawRevisionNumber !== item.latestRevision
+        ? fromRequest.rawRevisionNumber
+        : undefined;
+    const pinnedRevisionNumber =
+      fromRequest?.pinnedRevisionNumber ?? fallbackPinnedNumber;
+    const pinnedRevisionId =
+      fromRequest?.pinnedRevisionId ??
+      (fromRequest !== null &&
+      !fromRequest.resolved &&
+      fromRequest.rawRevisionNumber === undefined
+        ? fromRequest.rawRevisionId
+        : undefined);
+    const tab: ArtifactDetailTabDescriptor = {
+      artifactId: item.id,
+      kind: item.kind,
+      title: item.title,
+      ...(pinnedRevisionId === undefined ? {} : { pinnedRevisionId }),
+      ...(pinnedRevisionNumber === undefined ? {} : { pinnedRevisionNumber }),
+    };
+    dispatchDetail({ tab, type: "open" });
+  };
+
+  const hasDetails = detailWorkspace.tabs.length > 0;
 
   return (
-    <div className="flex h-full flex-col" data-part="artifacts-view">
-      <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b pl-2 pr-3">
-        <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto">
-          {detail &&
-          activeRevision &&
-          !requestedArtifactMissing &&
-          !requestedRevisionMissing ? (
-            <ArtifactRevisionControls
-              activeRevision={activeRevision}
-              kind={detail.kind}
-              mode={mode}
-              onModeChange={setMode}
-              onReload={() => setReloadKey((k) => k + 1)}
-              onSelectRevision={(rev) => {
-                setSelectedRevisionId(rev.id);
-                setRequestedRevisionNumber(rev.revisionNumber);
-                setPinnedSelection(rev.id !== revisions.at(-1)?.id);
-              }}
-              revisions={revisions}
-            />
-          ) : null}
+    <div className="flex h-full min-h-0" data-part="artifacts-view">
+      {hasDetails ? (
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <ArtifactDetailTabStrip
+            activeTabId={detailWorkspace.activeTabId}
+            onCloseTab={handleCloseTab}
+            onSelectTab={handleSelectTab}
+            tabs={detailWorkspace.tabs}
+          />
+          <div className="min-h-0 flex-1">
+            {detailWorkspace.tabs.map((tab) => {
+              const isActive = tab.artifactId === detailWorkspace.activeTabId;
+              return (
+                <div
+                  className={cn(
+                    "h-full min-h-0",
+                    isActive ? "block" : "hidden"
+                  )}
+                  key={tab.artifactId}
+                >
+                  <ArtifactDetailTab
+                    active={active && isActive}
+                    artifactId={tab.artifactId}
+                    onPinnedRevisionUnavailable={() =>
+                      handlePinnedRevisionUnavailable(tab.artifactId)
+                    }
+                    pinnedRevisionId={tab.pinnedRevisionId}
+                    pinnedRevisionNumber={tab.pinnedRevisionNumber}
+                    renderActions={({ activeRevision, detail, mode }) => (
+                      <>
+                        {ARTIFACT_UI_FEATURES.restoreToWorkspace &&
+                        activeRevision.sourcePath !== null ? (
+                          <Button
+                            aria-label={t("artifacts.restore")}
+                            disabled={restoreMutation.isPending}
+                            onClick={() =>
+                              restoreMutation.mutate({
+                                artifactId: detail.id,
+                                revisionId: activeRevision.id,
+                              })
+                            }
+                            size="icon-xs"
+                            title={t("artifacts.restore")}
+                            type="button"
+                            variant="ghost"
+                          >
+                            <RotateCcwIcon className="size-3.5" />
+                          </Button>
+                        ) : null}
+                        <ArtifactExportControls
+                          artifactId={detail.id}
+                          kind={detail.kind}
+                          revision={activeRevision}
+                          sessionId={detail.sessionId}
+                          title={detail.title}
+                        />
+                        {ARTIFACT_UI_FEATURES.fullscreenPage ? (
+                          <Button
+                            aria-label={openPageLabel}
+                            onClick={() =>
+                              openArtifactPage({
+                                sessionId: detail.sessionId,
+                                artifactId: detail.id,
+                                ...(tab.pinnedRevisionNumber === undefined
+                                  ? {}
+                                  : {
+                                      revisionNumber:
+                                        activeRevision.revisionNumber,
+                                    }),
+                                ...(mode === "source" ? { mode } : {}),
+                              })
+                            }
+                            size="icon-xs"
+                            title={openPageLabel}
+                            type="button"
+                            variant="ghost"
+                          >
+                            <Maximize2Icon className="size-3.5" />
+                          </Button>
+                        ) : null}
+                        {ARTIFACT_UI_FEATURES.archive ? (
+                          <Button
+                            aria-label={
+                              detail.archivedAt === null
+                                ? t("artifacts.archive")
+                                : t("artifacts.unarchive")
+                            }
+                            disabled={archiveMutation.isPending}
+                            onClick={() =>
+                              archiveMutation.mutate({
+                                artifactId: detail.id,
+                                archived: detail.archivedAt === null,
+                              })
+                            }
+                            size="icon-xs"
+                            title={
+                              detail.archivedAt === null
+                                ? t("artifacts.archive")
+                                : t("artifacts.unarchive")
+                            }
+                            type="button"
+                            variant="ghost"
+                          >
+                            {detail.archivedAt === null ? (
+                              <ArchiveIcon className="size-3.5" />
+                            ) : (
+                              <ArchiveRestoreIcon className="size-3.5" />
+                            )}
+                          </Button>
+                        ) : null}
+                        {detail.revisions.length > 1 ? (
+                          <Button
+                            aria-label={t("artifacts.deleteRevision")}
+                            disabled={deleteRevisionMutation.isPending}
+                            onClick={() =>
+                              deleteRevisionMutation.mutate({
+                                artifactId: detail.id,
+                                revisionId: activeRevision.id,
+                              })
+                            }
+                            size="icon-xs"
+                            title={t("artifacts.deleteRevision")}
+                            type="button"
+                            variant="ghost"
+                          >
+                            <Trash2Icon className="size-3.5" />
+                          </Button>
+                        ) : (
+                          <Button
+                            aria-label={t("artifacts.deleteArtifact")}
+                            disabled={deleteArtifactMutation.isPending}
+                            onClick={() =>
+                              deleteArtifactMutation.mutate(detail.id)
+                            }
+                            size="icon-xs"
+                            title={t("artifacts.deleteArtifact")}
+                            type="button"
+                            variant="ghost"
+                          >
+                            <Trash2Icon className="size-3.5" />
+                          </Button>
+                        )}
+                      </>
+                    )}
+                  />
+                </div>
+              );
+            })}
+          </div>
         </div>
+      ) : null}
 
-        <div className="flex shrink-0 items-center gap-1">
-          {detail &&
-          activeRevision &&
-          !requestedArtifactMissing &&
-          !requestedRevisionMissing ? (
-            <>
-              {activeRevision.sourcePath !== null ? (
-                <Button
-                  aria-label={t("artifacts.restore")}
-                  disabled={restoreMutation.isPending}
-                  onClick={() =>
-                    restoreMutation.mutate({
-                      artifactId: detail.id,
-                      revisionId: activeRevision.id,
-                    })
-                  }
-                  size="icon-xs"
-                  title={t("artifacts.restore")}
-                  type="button"
-                  variant="ghost"
-                >
-                  <RotateCcwIcon className="size-3.5" />
-                </Button>
-              ) : null}
-              <ArtifactExportControls
-                artifactId={detail.id}
-                kind={detail.kind}
-                revision={activeRevision}
-                sessionId={sessionId}
-                title={detail.title}
-              />
-              <Button
-                aria-label={openPageLabel}
-                onClick={() =>
-                  openArtifactPage({
-                    sessionId,
-                    artifactId: detail.id,
-                    ...(pinnedSelection
-                      ? { revisionNumber: activeRevision.revisionNumber }
-                      : {}),
-                    ...(mode === "source" ? { mode } : {}),
-                  })
-                }
-                size="icon-xs"
-                title={openPageLabel}
-                type="button"
-                variant="ghost"
-              >
-                <Maximize2Icon className="size-3.5" />
-              </Button>
-              <Button
-                aria-label={
-                  detail.archivedAt === null
-                    ? t("artifacts.archive")
-                    : t("artifacts.unarchive")
-                }
-                disabled={archiveMutation.isPending}
-                onClick={() =>
-                  archiveMutation.mutate({
-                    artifactId: detail.id,
-                    archived: detail.archivedAt === null,
-                  })
-                }
-                size="icon-xs"
-                title={
-                  detail.archivedAt === null
-                    ? t("artifacts.archive")
-                    : t("artifacts.unarchive")
-                }
-                type="button"
-                variant="ghost"
-              >
-                {detail.archivedAt === null ? (
-                  <ArchiveIcon className="size-3.5" />
-                ) : (
-                  <ArchiveRestoreIcon className="size-3.5" />
-                )}
-              </Button>
-              {revisions.length > 1 ? (
-                <Button
-                  aria-label={t("artifacts.deleteRevision")}
-                  disabled={deleteRevisionMutation.isPending}
-                  onClick={() =>
-                    deleteRevisionMutation.mutate({
-                      artifactId: detail.id,
-                      revisionId: activeRevision.id,
-                    })
-                  }
-                  size="icon-xs"
-                  title={t("artifacts.deleteRevision")}
-                  type="button"
-                  variant="ghost"
-                >
-                  <Trash2Icon className="size-3.5" />
-                </Button>
-              ) : (
-                <Button
-                  aria-label={t("artifacts.deleteArtifact")}
-                  disabled={deleteArtifactMutation.isPending}
-                  onClick={() => deleteArtifactMutation.mutate(detail.id)}
-                  size="icon-xs"
-                  title={t("artifacts.deleteArtifact")}
-                  type="button"
-                  variant="ghost"
-                >
-                  <Trash2Icon className="size-3.5" />
-                </Button>
-              )}
-            </>
-          ) : null}
-
-          <Button
-            aria-label={
-              showList ? t("artifacts.hideList") : t("artifacts.showList")
-            }
-            aria-pressed={showList}
-            onClick={() => setShowList((visible) => !visible)}
-            size="icon-xs"
-            type="button"
-            variant="ghost"
-          >
-            <PanelRightIcon className="size-3.5" />
-          </Button>
-        </div>
-      </div>
-
-      <SplitLayout
-        left={
-          listQuery.isPending ? (
-            <Hint>{t("artifacts.loading")}</Hint>
-          ) : detail && activeRevision && !requestedRevisionMissing ? (
-            <ArtifactPreview
-              buildFileUrl={(relPath, opts) =>
-                artifactFileUrl(sessionId, activeRevision.id, relPath, opts)
-              }
-              description={activeRevision.description}
-              entryPath={activeRevision.entryPath}
-              fileCount={activeRevision.fileCount}
-              files={activeRevision.files}
-              kind={detail.kind}
-              localEntryPath={localEntryPath}
-              mode={mode}
-              onOpenExternal={openExternal}
-              reloadKey={reloadKey}
-              title={detail.title}
-              totalBytes={activeRevision.totalBytes}
-            />
-          ) : requestedArtifactMissing || requestedRevisionMissing ? (
-            <div
-              className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center"
-              data-part="artifact-missing"
-            >
-              <LayersIcon className="size-7 text-muted-foreground" />
-              <p className="font-medium text-foreground text-sm">
-                {t("artifacts.missing")}
-              </p>
-              <p className="max-w-xs text-muted-foreground text-xs">
-                {t("artifacts.missingHint")}
-              </p>
-            </div>
-          ) : (
-            <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
-              <LayersIcon className="size-7 text-muted-foreground" />
-              <p className="font-medium text-foreground text-sm">
-                {t("artifacts.empty")}
-              </p>
-              <p className="max-w-xs text-muted-foreground text-xs">
-                {t("artifacts.emptyHint")}
-              </p>
-            </div>
-          )
-        }
-        showTree={showList}
-        tree={
-          <div className="flex h-full flex-col">
+      <aside
+        className={cn(
+          "flex min-h-0 flex-col",
+          hasDetails ? "w-52 shrink-0 border-l border-border" : "min-w-0 flex-1"
+        )}
+        data-part="artifact-list"
+      >
+        <div className="flex h-full min-h-0 flex-col">
+          {ARTIFACT_UI_FEATURES.archive ? (
             <div className="flex shrink-0 items-center justify-between gap-2 border-b px-3 py-2 text-xs">
               <span className="font-medium text-muted-foreground">
                 {t("artifacts.showArchived")}
@@ -485,75 +456,71 @@ export function ArtifactsView({
                 onCheckedChange={(checked) => setIncludeArchived(checked)}
               />
             </div>
+          ) : null}
 
-            {artifacts.length === 0 ? (
-              <p className="px-3 py-4 text-muted-foreground text-xs">
+          {listQuery.isPending ? (
+            <Hint>{t("artifacts.loading")}</Hint>
+          ) : artifacts.length === 0 ? (
+            <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
+              <LayersIcon className="size-7 text-muted-foreground" />
+              <p className="font-medium text-foreground text-sm">
                 {t("artifacts.empty")}
               </p>
-            ) : (
-              <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
-                {artifacts.map((item) => {
-                  const selected = item.id === effectiveArtifactId;
-                  return (
-                    <button
-                      className={cn(
-                        "flex w-full cursor-pointer flex-col gap-1 rounded-md px-2.5 py-2 text-left transition-colors",
-                        selected
-                          ? "bg-accent text-accent-foreground"
-                          : "hover:bg-accent/50"
-                      )}
-                      key={item.id}
-                      onClick={() => {
-                        setSelectedArtifactId(item.id);
-                        setSelectedRevisionId(null);
-                        setRequestedRevisionNumber(null);
-                        setPinnedSelection(false);
-                        setRequestedArtifactMissing(false);
-                        setMode("preview");
-                      }}
-                      type="button"
-                    >
-                      <div className="flex items-center gap-1.5">
-                        <ArtifactKindIcon
-                          className="size-3.5 shrink-0 text-muted-foreground"
-                          kind={item.kind}
-                        />
-                        <span className="min-w-0 flex-1 truncate font-medium text-foreground text-xs">
-                          {item.title}
-                        </span>
-                        <Badge
-                          className="h-4 px-1.5 text-[10px]"
-                          variant="secondary"
-                        >
-                          v{item.latestRevision}
-                        </Badge>
-                      </div>
-                      <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-                        <span className="truncate">
-                          {t(`artifacts.kinds.${item.kind}`)} ·{" "}
-                          {formatArtifactBytes(item.currentRevision.totalBytes)}
-                        </span>
-                        <span className="flex items-center gap-1">
-                          {item.archivedAt !== null ? (
-                            <Badge
-                              className="h-4 px-1 text-[10px]"
-                              variant="outline"
-                            >
-                              {t("artifacts.archivedBadge")}
-                            </Badge>
-                          ) : null}
-                          <RelativeTime at={new Date(item.updatedAt)} />
-                        </span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        }
-        treeRef={treeRef}
-      />
+              <p className="max-w-xs text-muted-foreground text-xs">
+                {t("artifacts.emptyHint")}
+              </p>
+            </div>
+          ) : (
+            <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
+              {artifacts.map((item) => {
+                const selected = item.id === highlightedArtifactId;
+                return (
+                  <button
+                    aria-current={selected ? "true" : undefined}
+                    className={cn(
+                      "flex w-full cursor-pointer flex-col gap-1 rounded-md px-2.5 py-2 text-left transition-colors",
+                      selected
+                        ? "bg-accent text-accent-foreground"
+                        : "hover:bg-accent/50"
+                    )}
+                    key={item.id}
+                    onClick={() => handleOpenArtifact(item)}
+                    type="button"
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <ArtifactKindIcon
+                        className="size-3.5 shrink-0 text-muted-foreground"
+                        kind={item.kind}
+                      />
+                      <span className="min-w-0 flex-1 truncate font-medium text-foreground text-xs">
+                        {item.title}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                      <span className="truncate">
+                        {t(`artifacts.kinds.${item.kind}`)} ·{" "}
+                        {formatArtifactBytes(item.currentRevision.totalBytes)}
+                      </span>
+                      <span className="flex items-center gap-1">
+                        {ARTIFACT_UI_FEATURES.archive &&
+                        item.archivedAt !== null ? (
+                          <Badge
+                            className="h-4 px-1 text-[10px]"
+                            variant="outline"
+                          >
+                            {t("artifacts.archivedBadge")}
+                          </Badge>
+                        ) : null}
+                        <RelativeTime at={new Date(item.updatedAt)} />
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </aside>
     </div>
   );
 }
