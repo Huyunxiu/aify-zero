@@ -19,6 +19,7 @@ import {
   automation_table,
   inbox_item_table,
   outbox_item_table,
+  session_memory_state_table,
   session_table,
   timer_table,
 } from "@workspace/db";
@@ -329,7 +330,7 @@ export class SessionStore implements Pick<
   }
 
   /**
-   * The Session that blocks a Memory Consolidation pass, if one exists.
+   * The Session that blocks a Memory Dreaming pass, if one exists.
    *
    * A live run, a Side Session, or a Delegated Bot run all use the memory
    * tools, so any of them keeps the pass out. The answer is one indexed row,
@@ -435,6 +436,9 @@ export class SessionStore implements Pick<
       await tx
         .delete(timer_table)
         .where(inArray(timer_table.sessionId, sessionIds));
+      await tx
+        .delete(session_memory_state_table)
+        .where(inArray(session_memory_state_table.sessionId, sessionIds));
       // A deleted run is no longer a merged target. The Automation keeps its
       // configuration and names a new one on the next firing.
       await tx
