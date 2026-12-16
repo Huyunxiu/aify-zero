@@ -16,9 +16,13 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { ArtifactPage } from "../src/blocks/artifact-page";
 import { BotArtifactsSection } from "../src/blocks/bots/bot-artifacts-section";
 import type * as BotSettingsModule from "../src/blocks/bots/bot-settings-context";
-import { artifactHtmlAddressUrl } from "../src/blocks/preview/artifact-url";
+import {
+  artifactHtmlAddressUrl,
+  artifactPageUrl,
+} from "../src/blocks/preview/artifact-url";
 import { ArtifactTabView } from "../src/blocks/session-panel/artifact-tab-view";
 import { ArtifactsView } from "../src/blocks/session-panel/artifacts-view";
 import type { ArtifactTabState } from "../src/blocks/session-panel/tabs";
@@ -100,6 +104,26 @@ vi.mock(
   import("@tanstack/react-router"),
   () =>
     ({
+      Link: ({
+        children,
+        params,
+        to,
+        ...rest
+      }: {
+        readonly children: React.ReactNode;
+        readonly params?: Record<string, string>;
+        readonly to: string;
+        readonly className?: string;
+      }) => {
+        const href = params?.sessionId
+          ? to.replace("$sessionId", encodeURIComponent(params.sessionId))
+          : to;
+        return (
+          <a href={href} {...rest}>
+            {children}
+          </a>
+        );
+      },
       useNavigate: () => navigateMock,
       useRouter: () => ({}),
     }) as unknown as typeof RouterModule
@@ -413,6 +437,26 @@ async function waitForDetailCount(container: HTMLElement, count: number) {
 function click(element: HTMLElement) {
   act(() => {
     element.click();
+  });
+}
+
+function buttonWithText(container: HTMLElement, text: string) {
+  const button = [
+    ...container.querySelectorAll<HTMLButtonElement>("button"),
+  ].find((candidate) => candidate.textContent === text);
+  if (!button) {
+    throw new Error(`Missing button: ${text}`);
+  }
+  return button;
+}
+
+function pageIframeSrc(container: HTMLElement): string {
+  return container.querySelector("iframe")?.getAttribute("src") ?? "";
+}
+
+async function waitForPageIframe(container: HTMLElement, fragment: string) {
+  await waitForUi(() => {
+    expect(pageIframeSrc(container)).toContain(fragment);
   });
 }
 
@@ -812,6 +856,42 @@ describe("Artifact detail as a sibling panel tab", () => {
     mounted.unmount();
   });
 
+  test("HTML details keep the preview/source switch", async () => {
+    setupHtmlArtifacts([
+      makeDetail("art-1", [1, 2], { title: "Landing Page" }),
+    ]);
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(
+        new Response("<html><body>Source body</body></html>", { status: 200 })
+      );
+    const mounted = mountWithQuery(
+      <ArtifactTabView
+        active
+        artifact={{ artifactId: "art-1", kind: "html", title: "Landing Page" }}
+        onCloseTab={vi.fn<() => void>()}
+        onPinCleared={vi.fn<() => void>()}
+        sessionId="sess-1"
+      />
+    );
+    try {
+      await waitForIframe(mounted.container, "/art-1-rev-2/index.html");
+      expect(buttonWithText(mounted.container, "Preview")).toBeDefined();
+      click(buttonWithText(mounted.container, "Source"));
+      await waitForUi(() => {
+        expect(mounted.container.querySelector("iframe")).toBeNull();
+        expect(fetchSpy).toHaveBeenCalledWith(
+          expect.stringContaining("/art-1-rev-2/index.html")
+        );
+      });
+      click(buttonWithText(mounted.container, "Preview"));
+      await waitForIframe(mounted.container, "/art-1-rev-2/index.html");
+    } finally {
+      fetchSpy.mockRestore();
+      mounted.unmount();
+    }
+  });
+
   test("a pinned old revision stays on that version while newer revisions arrive", async () => {
     const ui = setupHtmlArtifacts([makeDetail("art-1", [1, 2, 3])]);
     const onCloseTab = vi.fn<() => void>();
@@ -1014,7 +1094,7 @@ describe("Artifact detail as a sibling panel tab", () => {
       activeDetail: "art-2",
       listPresent: true,
       download: true,
-      labels: ["Open session", "Continue in new session"],
+      labels: ["Preview", "Source", "Open session", "Continue in new session"],
     });
 
     click(tabButton(mounted.container, "Bot One"));
@@ -1053,5 +1133,120 @@ describe("Artifact detail as a sibling panel tab", () => {
       new URL("api/artifact/sess-1/art-1-rev-2/index.html", document.baseURI)
         .href
     );
+  });
+});
+
+describe(ArtifactPage, () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    delete window.aifyDesktop;
+    prepareLocalOpenMock.mockResolvedValue({ path: "/tmp/open" });
+    restoreMock.mockResolvedValue({ fileCount: 1, restoredPath: "site" });
+    archiveMock.mockResolvedValue();
+    adoptIntoSessionMock.mockResolvedValue({ sessionId: "sess-new" });
+    navigateMock.mockResolvedValue();
+  });
+
+  afterEach(() => {
+    delete window.aifyDesktop;
+    document.body.innerHTML = "";
+  });
+
+  test("builds standalone URLs with optional revision and mode", () => {
+    expect(
+      artifactPageUrl({
+        sessionId: "s/1",
+        artifactId: "a-1",
+        revisionNumber: 2,
+        mode: "source",
+      })
+    ).toBe(
+      `${window.location.origin}/artifacts/s%2F1/a-1?revision=2&mode=source`
+    );
+  });
+
+  test("auto-follows latest revisions and holds a requested older revision", async () => {
+    const ui = setupHtmlArtifacts([makeDetail("art-1", [1])]);
+    const latest = mountWithQuery(
+      <ArtifactPage artifactId="art-1" sessionId="sess-1" />
+    );
+    await waitForPageIframe(latest.container, "/art-1-rev-1/index.html");
+    ui.setDetails([makeDetail("art-1", [1, 2])]);
+    act(() => {
+      void invalidateArtifacts(latest.queryClient, {
+        sessionId: "sess-1",
+        artifactId: "art-1",
+      });
+    });
+    await waitForPageIframe(latest.container, "/art-1-rev-2/index.html");
+    latest.unmount();
+
+    const pinned = mountWithQuery(
+      <ArtifactPage
+        artifactId="art-1"
+        requestedRevision={1}
+        sessionId="sess-1"
+      />
+    );
+    await waitForPageIframe(pinned.container, "/art-1-rev-1/index.html");
+    ui.setDetails([makeDetail("art-1", [1, 2, 3])]);
+    act(() => {
+      void invalidateArtifacts(pinned.queryClient, {
+        sessionId: "sess-1",
+        artifactId: "art-1",
+      });
+    });
+    await settleUi();
+    expect(pageIframeSrc(pinned.container)).toContain(
+      "/art-1-rev-1/index.html"
+    );
+    pinned.unmount();
+  });
+
+  test("rejects a path session id that does not own the Artifact", async () => {
+    setupHtmlArtifacts([makeDetail("art-1", [1])]);
+    const mounted = mountWithQuery(
+      <ArtifactPage artifactId="art-1" sessionId="other-session" />
+    );
+    await waitForUi(() => {
+      expect(
+        mounted.container.querySelector('[data-part="artifact-missing"]')
+      ).not.toBeNull();
+      expect(mounted.container.querySelector("iframe")).toBeNull();
+    });
+    mounted.unmount();
+  });
+
+  test("toggles HTML source and reports the mode change", async () => {
+    setupHtmlArtifacts([
+      makeDetail("art-1", [1, 2], { title: "Landing Page" }),
+    ]);
+    const onModeChange = vi.fn<(mode: "preview" | "source") => void>();
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(
+        new Response("<html><body>Page source</body></html>", { status: 200 })
+      );
+    const mounted = mountWithQuery(
+      <ArtifactPage
+        artifactId="art-1"
+        onModeChange={onModeChange}
+        sessionId="sess-1"
+      />
+    );
+    try {
+      await waitForPageIframe(mounted.container, "/art-1-rev-2/index.html");
+      click(buttonWithText(mounted.container, "Source"));
+      await waitForUi(() => {
+        expect(onModeChange).toHaveBeenLastCalledWith("source");
+        expect(mounted.container.querySelector("iframe")).toBeNull();
+      });
+      click(buttonWithText(mounted.container, "Preview"));
+      await waitForPageIframe(mounted.container, "/art-1-rev-2/index.html");
+      expect(onModeChange).toHaveBeenLastCalledWith("preview");
+    } finally {
+      fetchSpy.mockRestore();
+      mounted.unmount();
+    }
   });
 });

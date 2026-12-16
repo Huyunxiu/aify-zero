@@ -121,11 +121,38 @@ export function ArtifactRevisionControls({
       ))}
     </div>
   ) : null;
+  const sourceToggle = supportsSourceToggle(kind) ? (
+    <div
+      className={
+        ARTIFACT_UI_FEATURES.revisionPills
+          ? "flex items-center gap-1 border-l pl-1.5"
+          : "flex items-center gap-1"
+      }
+    >
+      <Button
+        onClick={() => onModeChange("preview")}
+        size="xs"
+        type="button"
+        variant={mode === "preview" ? "secondary" : "ghost"}
+      >
+        {t("artifacts.modePreview")}
+      </Button>
+      <Button
+        onClick={() => onModeChange("source")}
+        size="xs"
+        type="button"
+        variant={mode === "source" ? "secondary" : "ghost"}
+      >
+        {t("artifacts.modeSource")}
+      </Button>
+    </div>
+  ) : null;
 
   if (kind === "html") {
     return (
       <>
         {revisionPills}
+        {sourceToggle}
         <HtmlAddressControls
           onNavigate={onNavigateHtml}
           onReload={onReload}
@@ -138,32 +165,7 @@ export function ArtifactRevisionControls({
   return (
     <>
       {revisionPills}
-      {supportsSourceToggle(kind) ? (
-        <div
-          className={
-            ARTIFACT_UI_FEATURES.revisionPills
-              ? "flex items-center gap-1 border-l pl-1.5"
-              : "flex items-center gap-1"
-          }
-        >
-          <Button
-            onClick={() => onModeChange("preview")}
-            size="xs"
-            type="button"
-            variant={mode === "preview" ? "secondary" : "ghost"}
-          >
-            {t("artifacts.modePreview")}
-          </Button>
-          <Button
-            onClick={() => onModeChange("source")}
-            size="xs"
-            type="button"
-            variant={mode === "source" ? "secondary" : "ghost"}
-          >
-            {t("artifacts.modeSource")}
-          </Button>
-        </div>
-      ) : null}
+      {sourceToggle}
     </>
   );
 }

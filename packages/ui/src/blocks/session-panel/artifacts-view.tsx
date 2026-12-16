@@ -223,7 +223,7 @@ export function ArtifactsView({
                     {item.title}
                   </span>
                 </div>
-                <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
                   <span className="truncate">
                     {t(`artifacts.kinds.${item.kind}`)} ·{" "}
                     {formatArtifactBytes(item.currentRevision.totalBytes)}
@@ -231,7 +231,7 @@ export function ArtifactsView({
                   <span className="flex items-center gap-1">
                     {ARTIFACT_UI_FEATURES.archive &&
                     item.archivedAt !== null ? (
-                      <Badge className="h-4 px-1 text-[10px]" variant="outline">
+                      <Badge className="h-4 px-1 text-xs" variant="outline">
                         {t("artifacts.archivedBadge")}
                       </Badge>
                     ) : null}

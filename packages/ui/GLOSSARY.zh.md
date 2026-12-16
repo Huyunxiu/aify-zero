@@ -97,13 +97,18 @@ Composer 上方的一行，说明会话在自己身后跑着什么。点一个�
 _Avoid_: 活动条、状态栏、任务栏
 
 **产物视图 (Artifacts View)**:
-会话面板里的一个视图，按最新优先列出会话的 **Artifact**，支持切换 **Artifact Revision**、
-渲染预览，并提供导出、恢复到工作区、归档和删除操作。
+会话面板里的一个视图，按最新优先列出会话的 **Artifact**。点击一行会在一个 **产物详情标签**中
+打开该 **Artifact**。
 _Avoid_: 成果面板、预览工作台、canvas
+
+**产物详情标签 (Artifact Detail Tab)**:
+位于 **产物视图**旁的会话面板标签，显示单个 **Artifact**。它切换 **Artifact Revision**，
+渲染预览，并提供导出、恢复、归档和删除该 Artifact 的操作。
+_Avoid_: 产物详情视图、产物预览标签
 
 **产物卡片条 (Artifact Strip)**:
 在呈现或更新了一个或多个 **Artifact** 的 assistant 回合底部显示的紧凑卡片行。点击卡片会在
-**产物视图**里打开对应的 **Artifact**。
+**产物视图**里选中对应的 **Artifact**；点击它所在的行会打开 **产物详情标签**。
 _Avoid_: 成果条、交付栏、附件条
 
 **产物页 (Artifact Page)**:

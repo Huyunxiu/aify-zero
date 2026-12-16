@@ -156,7 +156,7 @@ export function describeTab(tab: PanelTab, t: TFunction): TabDescription {
       content: (
         <>
           <span className="min-w-0 truncate">{label}</span>
-          <Badge className="h-4 shrink-0 px-1 text-[10px]" variant="secondary">
+          <Badge className="h-4 shrink-0 px-1 text-xs" variant="secondary">
             v{pinned}
           </Badge>
         </>

@@ -1,5 +1,6 @@
 import { useRouter } from "@tanstack/react-router";
 import type {
+  ArtifactDetail,
   ArtifactFileEntry,
   ArtifactKind,
   ArtifactRevision,
@@ -121,6 +122,60 @@ export function useHtmlPreviewLocation(
     [defaultUrl]
   );
   return { displayUrl, navigate, url };
+}
+
+type ArtifactDetailWithLocalPaths = ArtifactDetail & {
+  readonly localEntryPaths?: Readonly<Record<string, string>>;
+};
+
+/** Build the shared preview inputs for the active Artifact Revision. */
+export function useArtifactPreviewLinks(
+  detail: ArtifactDetailWithLocalPaths | undefined,
+  activeRevision: ArtifactRevision | undefined
+): {
+  readonly htmlLocation: ReturnType<typeof useHtmlPreviewLocation>;
+  readonly localEntryPath: string | undefined;
+  readonly openExternal: (() => void) | undefined;
+} {
+  const localEntryPath =
+    activeRevision !== undefined
+      ? detail?.localEntryPaths?.[activeRevision.id]
+      : undefined;
+  const primaryFile =
+    detail?.kind === "html" && activeRevision !== undefined
+      ? primaryArtifactFile(activeRevision.files, activeRevision.entryPath)
+      : undefined;
+  const defaultHtmlUrl =
+    detail?.kind === "html" && activeRevision !== undefined && primaryFile
+      ? artifactFileUrl(
+          detail.sessionId,
+          activeRevision.id,
+          primaryFile.relativePath
+        )
+      : undefined;
+  const defaultHtmlAddress =
+    detail?.kind === "html" && activeRevision !== undefined && primaryFile
+      ? artifactHtmlAddressUrl(
+          detail.sessionId,
+          activeRevision.id,
+          primaryFile.relativePath
+        )
+      : undefined;
+  const htmlLocation = useHtmlPreviewLocation(
+    defaultHtmlUrl,
+    defaultHtmlAddress
+  );
+  const openExternal =
+    detail !== undefined && activeRevision !== undefined
+      ? buildArtifactExternalOpener({
+          artifactId: detail.id,
+          sessionId: detail.sessionId,
+          revision: activeRevision,
+          kind: detail.kind,
+        })
+      : undefined;
+
+  return { htmlLocation, localEntryPath, openExternal };
 }
 
 /** Build a direct HTTP(S) Artifact file URL for the system browser from the server origin. */

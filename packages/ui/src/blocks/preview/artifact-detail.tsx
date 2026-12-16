@@ -15,13 +15,7 @@ import { Hint } from "../session-panel/hint";
 import { ArtifactKindIcon } from "./artifact-kind-icon";
 import { ArtifactPreview } from "./artifact-preview";
 import { ArtifactRevisionControls } from "./artifact-toolbar";
-import {
-  artifactFileUrl,
-  artifactHtmlAddressUrl,
-  buildArtifactExternalOpener,
-  primaryArtifactFile,
-  useHtmlPreviewLocation,
-} from "./artifact-url";
+import { artifactFileUrl, useArtifactPreviewLinks } from "./artifact-url";
 
 export type ArtifactDetailTabDescriptor = {
   readonly artifactId: string;
@@ -167,7 +161,7 @@ export function ArtifactDetailTabStrip({
               />
               <span className="max-w-36 truncate font-medium">{tab.title}</span>
               {tab.pinnedRevisionNumber !== undefined ? (
-                <Badge className="h-4 px-1 text-[10px]" variant="secondary">
+                <Badge className="h-4 px-1 text-xs" variant="secondary">
                   v{tab.pinnedRevisionNumber}
                 </Badge>
               ) : null}
@@ -272,43 +266,8 @@ export function ArtifactDetailTab({
     onPinnedRevisionUnavailable();
   }, [detail, onPinnedRevisionUnavailable, pinnedKey, pinnedRevision]);
 
-  const localEntryPath =
-    activeRevision !== undefined
-      ? detail?.localEntryPaths?.[activeRevision.id]
-      : undefined;
-  const primaryFile =
-    detail?.kind === "html" && activeRevision !== undefined
-      ? primaryArtifactFile(activeRevision.files, activeRevision.entryPath)
-      : undefined;
-  const defaultHtmlUrl =
-    detail?.kind === "html" && activeRevision !== undefined && primaryFile
-      ? artifactFileUrl(
-          detail.sessionId,
-          activeRevision.id,
-          primaryFile.relativePath
-        )
-      : undefined;
-  const defaultHtmlAddress =
-    detail?.kind === "html" && activeRevision !== undefined && primaryFile
-      ? artifactHtmlAddressUrl(
-          detail.sessionId,
-          activeRevision.id,
-          primaryFile.relativePath
-        )
-      : undefined;
-  const htmlLocation = useHtmlPreviewLocation(
-    defaultHtmlUrl,
-    defaultHtmlAddress
-  );
-  const openExternal =
-    detail && activeRevision
-      ? buildArtifactExternalOpener({
-          artifactId: detail.id,
-          sessionId: detail.sessionId,
-          revision: activeRevision,
-          kind: detail.kind,
-        })
-      : undefined;
+  const { htmlLocation, localEntryPath, openExternal } =
+    useArtifactPreviewLinks(detail, activeRevision);
 
   if (detailQuery.isPending && detail === undefined) {
     return <Hint>{t("artifacts.loading")}</Hint>;

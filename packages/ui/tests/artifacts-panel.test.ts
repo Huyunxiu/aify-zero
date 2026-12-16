@@ -92,6 +92,44 @@ describe("Artifacts workbench registration", () => {
     });
   });
 
+  test("reusing an artifact detail tab applies the newly requested revision pin", () => {
+    let state = panelReducer(initialPanelState("new"), {
+      artifact: {
+        artifactId: "art-1",
+        kind: "html" as const,
+        title: "Landing Page",
+      },
+      id: "detail-a",
+      type: "openArtifact",
+    });
+    state = panelReducer(state, {
+      artifact: {
+        artifactId: "art-1",
+        kind: "html" as const,
+        pinnedRevisionNumber: 1,
+        title: "Landing Page",
+      },
+      id: "detail-b",
+      type: "openArtifact",
+    });
+    const [pinned] = state.tabs;
+    state = panelReducer(state, {
+      artifact: {
+        artifactId: "art-1",
+        kind: "html" as const,
+        title: "Landing Page",
+      },
+      id: "detail-c",
+      type: "openArtifact",
+    });
+    const [latest] = state.tabs;
+    expect({
+      pinned: pinned?.artifact?.pinnedRevisionNumber ?? null,
+      pinnedTabCount: state.tabs.length,
+      latest: latest?.artifact?.pinnedRevisionNumber ?? null,
+    }).toStrictEqual({ pinned: 1, pinnedTabCount: 1, latest: null });
+  });
+
   test("labels an artifact tab by title and clears its pinned version badge", () => {
     const artifact = {
       artifactId: "art-1",

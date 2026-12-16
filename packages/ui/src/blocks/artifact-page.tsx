@@ -20,10 +20,7 @@ import {
 import { ARTIFACT_UI_FEATURES } from "./preview/artifact-ui-features";
 import {
   artifactFileUrl,
-  artifactHtmlAddressUrl,
-  buildArtifactExternalOpener,
-  primaryArtifactFile,
-  useHtmlPreviewLocation,
+  useArtifactPreviewLinks,
 } from "./preview/artifact-url";
 import { Hint } from "./session-panel/hint";
 
@@ -103,50 +100,14 @@ export function ArtifactPage({
     pinnedRevisionNumber !== null &&
     activeRevision === undefined;
 
-  const localEntryPath =
-    activeRevision !== undefined
-      ? detail?.localEntryPaths[activeRevision.id]
-      : undefined;
-  const primaryFile =
-    detail?.kind === "html" && activeRevision !== undefined
-      ? primaryArtifactFile(activeRevision.files, activeRevision.entryPath)
-      : undefined;
-  const defaultHtmlUrl =
-    detail?.kind === "html" && activeRevision !== undefined && primaryFile
-      ? artifactFileUrl(
-          detail.sessionId,
-          activeRevision.id,
-          primaryFile.relativePath
-        )
-      : undefined;
-  const defaultHtmlAddress =
-    detail?.kind === "html" && activeRevision !== undefined && primaryFile
-      ? artifactHtmlAddressUrl(
-          detail.sessionId,
-          activeRevision.id,
-          primaryFile.relativePath
-        )
-      : undefined;
-  const htmlLocation = useHtmlPreviewLocation(
-    defaultHtmlUrl,
-    defaultHtmlAddress
-  );
+  const { htmlLocation, localEntryPath, openExternal } =
+    useArtifactPreviewLinks(detail, activeRevision);
   const router = useRouter({ warn: false }) as
     | { readonly history?: RouterHistory }
     | undefined;
   const routerHistory = router?.history;
   const isDesktop = hasDesktopBridge();
   const canGoBack = isDesktop && Boolean(routerHistory?.canGoBack());
-  const openExternal =
-    detail && activeRevision
-      ? buildArtifactExternalOpener({
-          artifactId: detail.id,
-          sessionId: detail.sessionId,
-          revision: activeRevision,
-          kind: detail.kind,
-        })
-      : undefined;
-
   return (
     <div
       className="flex h-svh flex-col bg-background"

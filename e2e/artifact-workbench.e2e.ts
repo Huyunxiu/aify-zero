@@ -391,20 +391,32 @@ test("loads locally hosted @ui-sdk/web inside opaque sandbox, reloads, edits the
     expect(firstHtmlUrl).toBeTruthy();
     await expect(htmlUrlInput).toHaveValue(firstHtmlUrl!);
 
-    // The HTML viewer has no fullscreen entry, revision pills, or mode switch.
+    // The HTML viewer has no fullscreen entry or revision pills.
     for (const hiddenAction of [
       "Full screen",
       "Open in new tab",
       "Restore to workspace",
       "v1",
       "v2",
-      "Preview",
-      "Source",
     ]) {
       await expect(
         detailPanel.getByRole("button", { name: hiddenAction, exact: true })
       ).toHaveCount(0);
     }
+
+    // The HTML viewer keeps its preview/source switch.
+    await detailPanel
+      .getByRole("button", { name: "Source", exact: true })
+      .click();
+    await expect(
+      detailPanel.getByText("Overview panel body", { exact: false })
+    ).toBeVisible();
+    await detailPanel
+      .getByRole("button", { name: "Preview", exact: true })
+      .click();
+    await expect(
+      panelFrame.getByText("Overview panel body", { exact: true })
+    ).toBeVisible();
 
     // The address bar loads a typed HTTP URL inside the sandboxed preview.
     const editedHtmlUrl = `${firstHtmlUrl!}?via=address`;

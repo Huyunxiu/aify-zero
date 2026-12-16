@@ -257,7 +257,14 @@ export function panelReducer(
       );
 
       if (open !== undefined) {
-        return { ...state, activeId: open.id };
+        return {
+          ...state,
+          activeId: open.id,
+          tabs: replaceTab(state.tabs, {
+            ...open,
+            artifact: action.artifact,
+          }),
+        };
       }
 
       return {

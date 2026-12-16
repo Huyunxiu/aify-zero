@@ -7,22 +7,23 @@ import type { ArtifactsChangedData } from "@workspace/shared/ws-protocol";
 
 import { useChannelStore } from "../stores/channel";
 
-/** Invalidate session Artifact queries when the server reports an Artifact change. */
-export function invalidateArtifacts(
+/** Invalidate the Artifact queries for one session change. */
+export async function invalidateArtifacts(
   queryClient: QueryClient,
   data: ArtifactsChangedData
-): void {
-  void queryClient.invalidateQueries({
-    queryKey: ["artifacts", data.sessionId],
-  });
-  if (data.artifactId !== undefined) {
-    void queryClient.invalidateQueries({
-      queryKey: ["artifact-detail", data.artifactId],
-    });
-  } else {
-    void queryClient.invalidateQueries({ queryKey: ["artifact-detail"] });
-  }
-  void queryClient.invalidateQueries({ queryKey: ["bot-artifacts"] });
+): Promise<void> {
+  await Promise.all([
+    queryClient.invalidateQueries({
+      queryKey: ["artifacts", data.sessionId],
+    }),
+    queryClient.invalidateQueries({
+      queryKey:
+        data.artifactId === undefined
+          ? ["artifact-detail"]
+          : ["artifact-detail", data.artifactId],
+    }),
+    queryClient.invalidateQueries({ queryKey: ["bot-artifacts"] }),
+  ]);
 }
 
 /** Listen for `artifacts.changed` broadcasts over the app WebSocket channel. */
@@ -41,6 +42,6 @@ export function subscribeArtifactsChanged(
       return;
     }
 
-    invalidateArtifacts(queryClient, data);
+    void invalidateArtifacts(queryClient, data);
   });
 }

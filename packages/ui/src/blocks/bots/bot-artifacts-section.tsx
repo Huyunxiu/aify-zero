@@ -213,14 +213,14 @@ export function BotArtifactsSection() {
                           {item.title}
                         </span>
                       </div>
-                      <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                      <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
                         <span className="truncate">
                           {item.sessionTitle || t("sessions.untitled")}
                         </span>
                         <div className="flex shrink-0 items-center gap-1">
                           {item.sessionKind === "automation" ? (
                             <Badge
-                              className="h-4 px-1 text-[10px]"
+                              className="h-4 px-1 text-xs"
                               variant="outline"
                             >
                               {t("artifacts.automationBadge")}

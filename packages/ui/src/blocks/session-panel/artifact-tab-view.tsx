@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { getErrorMessage } from "@workspace/shared/errors";
 import { Button } from "@workspace/ui/components/button";
 import { toast } from "@workspace/ui/components/toast";
+import { invalidateArtifacts } from "@workspace/ui/lib/artifacts-changed";
 import { hasDesktopBridge } from "@workspace/ui/lib/desktop";
 import { client } from "@workspace/ui/lib/orpc";
 import {
@@ -42,15 +43,8 @@ export function ArtifactTabView({
     ? t("artifacts.openFullScreen")
     : t("artifacts.openInNewTab");
 
-  const invalidateArtifact = async (artifactId: string) => {
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ["artifacts", sessionId] }),
-      queryClient.invalidateQueries({
-        queryKey: ["artifact-detail", artifactId],
-      }),
-      queryClient.invalidateQueries({ queryKey: ["bot-artifacts"] }),
-    ]);
-  };
+  const invalidateArtifact = (artifactId: string) =>
+    invalidateArtifacts(queryClient, { artifactId, sessionId });
 
   const archiveMutation = useMutation({
     mutationFn: (input: { artifactId: string; archived: boolean }) =>
