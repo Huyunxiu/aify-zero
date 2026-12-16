@@ -16,7 +16,6 @@ import {
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
-import { createBotMemoryPorts } from "../src/memory/ports";
 import { SQLiteStore } from "../src/storage/sqlite-store";
 
 let directory: string;
@@ -308,26 +307,29 @@ describe("transcript recall", () => {
       expect(page.hits).toHaveLength(1);
     });
 
-    test("the read port returns a bounded page and refuses the asking session", async () => {
+    test("TranscriptIndex.read returns a bounded page and excludes the asking session", async () => {
       await store.saveSession({ id: "s1", title: "Page", botId: "bot-a" });
       await saveTurn("s1", userTurn("t1", "first memory turn"));
       await saveTurn("s1", assistantTurn("t2", "second memory turn"));
 
-      const ports = createBotMemoryPorts({
-        paths: { getBotMemoryDir: () => path.join(directory, "memory") },
-        transcripts: store.transcripts,
+      const page = await store.transcripts.read({
         botId: "bot-a",
-        sessionId: "current",
+        currentSessionId: "current",
+        sessionId: "s1",
+        offset: 0,
+        limit: 1,
       });
+      expect(page?.turns).toHaveLength(1);
+      expect(page?.total).toBe(2);
 
-      const page = await ports.recall.read({ sessionId: "s1", limit: 1 });
-      expect(page.turns).toHaveLength(1);
-      expect(page.total).toBe(2);
-      expect(page.nextOffset).toBe(1);
-
-      await expect(
-        ports.recall.read({ sessionId: "current", limit: 1 })
-      ).rejects.toThrow(/not a settled main session/);
+      const selfPage = await store.transcripts.read({
+        botId: "bot-a",
+        currentSessionId: "current",
+        sessionId: "current",
+        offset: 0,
+        limit: 1,
+      });
+      expect(selfPage).toBeNull();
     });
 
     test("backfills sessions that were never indexed", async () => {
@@ -484,6 +486,169 @@ describe("transcript recall", () => {
         hits: found.total,
         stale: stale.rows.length,
       }).toStrictEqual({ rows: false, hits: 0, stale: 0 });
+    });
+
+    test("indexes concise tool-action skeletons while keeping huge raw outputs out", async () => {
+      await store.saveSession({
+        id: "s-tools",
+        title: "Tool session",
+        botId: "bot-a",
+      });
+      const giantLog = "noise ".repeat(500);
+      const toolTurn = {
+        id: "t-tool",
+        type: "assistant",
+        createdAt: Date.now(),
+        completedAt: Date.now(),
+        status: "done",
+        content: [
+          {
+            id: "step-1",
+            type: "assistant",
+            createdAt: Date.now(),
+            status: "done",
+            content: [
+              { type: "text", text: "Fixed the migration.", state: "done" },
+              {
+                type: "tool-call",
+                toolCallId: "c1",
+                toolName: "edit-file",
+                input: { path: "packages/db/src/schema/index.ts" },
+              },
+              {
+                type: "tool-result",
+                toolCallId: "c1",
+                toolName: "edit-file",
+                output: { type: "text", value: giantLog },
+              },
+            ],
+          },
+        ],
+      } as unknown as AgentTurn<AgentToolSet>;
+
+      await saveTurn("s-tools", toolTurn);
+
+      const byToolPath = await store.transcripts.search({
+        botId: "bot-a",
+        currentSessionId: "current",
+        query: "edit-file schema/index.ts",
+        limit: 10,
+      });
+      const byNoise = await store.transcripts.search({
+        botId: "bot-a",
+        currentSessionId: "current",
+        query: "noise",
+        limit: 10,
+      });
+
+      expect(byToolPath.hits).toHaveLength(1);
+      expect(byNoise.hits).toHaveLength(0);
+    });
+
+    test("supports cross-Bot recall within a shared Project", async () => {
+      await store.saveSession({
+        id: "s-bot-a",
+        title: "Bot A work",
+        botId: "bot-a",
+        projectId: "proj-shared",
+      });
+      await saveTurn("s-bot-a", userTurn("t1", "shared drizzle decision"));
+
+      const hits = await store.transcripts.search({
+        botId: "bot-b",
+        scope: "project",
+        projectId: "proj-shared",
+        currentSessionId: "current",
+        query: "drizzle decision",
+        limit: 10,
+      });
+      const readPage = await store.transcripts.read({
+        botId: "bot-b",
+        projectId: "proj-shared",
+        currentSessionId: "current",
+        sessionId: "s-bot-a",
+        offset: 0,
+        limit: 5,
+      });
+
+      expect(hits.hits.map((hit) => hit.sessionId)).toStrictEqual(["s-bot-a"]);
+      expect(readPage?.turns).toHaveLength(1);
+    });
+
+    test("indexes steering-split turns via claimSteeringTurns and promoted Side Sessions", async () => {
+      await store.saveSession({
+        id: "s-steer",
+        title: "Steered",
+        botId: "bot-a",
+      });
+      const runningAssistant = assistantTurn("a-running", "halfway reply");
+      await store.saveTurn({
+        id: "a-running",
+        sessionId: "s-steer",
+        type: "assistant",
+        parentId: null,
+        createdAt: new Date(1000),
+        content: { ...runningAssistant, status: "streaming" },
+        runId: "run-1",
+      });
+
+      await store.insertInboxItem({
+        sessionId: "s-steer",
+        kind: "user-message",
+        dedupeKey: "steer-1",
+        deliverAt: "step-boundary",
+        content: userTurn("u-steer", "steering priority message") as never,
+        payload: {
+          model: { providerId: "p", modelId: "m" },
+        },
+      });
+      const inbox = await store.listInboxItems("s-steer");
+      await store.claimSteeringTurns({
+        sessionId: "s-steer",
+        assistantTurn: runningAssistant,
+        streamId: "run-1",
+        messageIds: inbox.map((item) => item.id),
+        settledAt: 2000,
+      });
+
+      const foundSteer = await store.transcripts.search({
+        botId: "bot-a",
+        currentSessionId: "current",
+        query: "steering priority",
+        limit: 10,
+      });
+      expect(foundSteer.hits.map((h) => h.sessionId)).toStrictEqual([
+        "s-steer",
+      ]);
+
+      // Promote a Side Session with an own settled turn and verify recall + event.
+      const promotedEvents: number[] = [];
+      store.setMemoryLifecycleListener((event) => {
+        if (event.type === "session.promoted") {
+          promotedEvents.push(event.forkTurnSeq);
+        }
+      });
+
+      await store.saveSession({
+        id: "s-side",
+        title: "Side",
+        botId: "bot-a",
+        kind: "side",
+        parentSessionId: "s-steer",
+        forkedFromSessionId: "s-steer",
+        activeHeadId: "u-steer",
+      });
+      await saveTurn("s-side", userTurn("u-side-1", "promoted side finding"));
+      await store.promoteSession("s-side");
+
+      const foundSide = await store.transcripts.search({
+        botId: "bot-a",
+        currentSessionId: "current",
+        query: "promoted side finding",
+        limit: 10,
+      });
+      expect(foundSide.hits.map((h) => h.sessionId)).toStrictEqual(["s-side"]);
+      expect(promotedEvents).toStrictEqual([2]);
     });
   });
 });

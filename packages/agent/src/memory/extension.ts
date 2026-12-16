@@ -1,20 +1,20 @@
 /**
- * The extension that gives one session its Bot Memory.
+ * The extension that gives one session its cross-session Memory.
  *
- * The extension loads one snapshot of `MEMORY.md` in `init`, so a write during a
- * Run reaches the prompt on the next Run and never inside the current one. The
- * section runs at priority 110: after `This session` at 100, so both values that
- * change on their own sit at the tail of the prompt and the prefix before them
- * stays cacheable (ADR 0029, ADR 0061).
+ * The extension resolves one frozen Memory Snapshot in `init` so writes during
+ * a Run never mutate the active System Prompt prefix. The section renders at
+ * priority 110—after `This session` at 100—preserving the upstream prefix cache
+ * (ADR 0029, ADR 0072).
  *
- * A main session mounts it in write mode. A built-in Subagent and a Delegated
- * Bot read the index and the notes and get no write tool, so only a main
- * session and a Memory Consolidation pass change memory files.
+ * Main Sessions and Dreaming mount it in `write` mode; built-in Subagents,
+ * Delegated Bots, Side Sessions, and Automation Sessions mount it in `read`
+ * mode.
  *
  * @module
  */
 
 import { MEMORY_SECTION_ID } from "@workspace/agent-client";
+import type { MemoryScope } from "@workspace/agent-client";
 
 import type { ExtensionAPI, ExtensionOptions } from "../extensions/types";
 import { Extension } from "../extensions/types";
@@ -24,96 +24,98 @@ import type { MemoryPort, TranscriptRecallPort } from "./types";
 /** The section runs after `environment:session` at priority 100. */
 export const MEMORY_SECTION_PRIORITY = 110;
 
-/** What the session may do with Bot Memory. */
+/** What the session may do with Memory. */
 export type MemoryExtensionMode = "read" | "write";
+
+/** Who mounted the Memory Extension. */
+export type MemoryExtensionCaller = "main" | "dream";
 
 export interface MemoryExtensionOptions extends ExtensionOptions {
   readonly memory: MemoryPort;
   readonly recall: TranscriptRecallPort;
-  /** `write` on a main session and a consolidation pass; `read` everywhere else. */
+  /** `write` on a Main Session and Dreaming; `read` everywhere else. */
   readonly mode: MemoryExtensionMode;
+  readonly caller?: MemoryExtensionCaller;
+  /** Asynchronous non-blocking hook notified before compaction runs. */
+  readonly onPreCompact?: (sessionId: string) => Promise<void> | void;
 }
 
 /**
- * Render one Bot Memory block.
+ * Render one Memory Snapshot block.
  *
- * The guidance explains what belongs in memory and what does not. The index is
- * the snapshot the extension loaded, not the file on disk: one Run reads one
- * body of bytes.
- * @param input.index - the index snapshot, or null when the file is absent.
- * @param input.mode - whether this session may change the files.
- * @returns the block text.
+ * Guidance stays lightweight and names precedence across scopes without rigid
+ * save-only rules. The snapshot text is frozen for the session; empty snapshots
+ * render a brief absence note so tools remain discoverable.
  */
 export function renderMemoryBlock(input: {
-  index: string | null;
+  snapshot: string | null;
+  scopes: readonly MemoryScope[];
   mode: MemoryExtensionMode;
+  caller?: MemoryExtensionCaller;
 }): string {
+  const scopeList = input.scopes.join(", ");
   const writeLines =
     input.mode === "write"
-      ? [
-          "- Use memory-write to create or replace a file, memory-edit to change one exact string, and memory-delete to remove a stale note.",
-          "- Keep MEMORY.md a short map of the notes. Put the full text of a topic in its note.",
-        ]
+      ? input.caller === "dream"
+        ? [
+            "- Update MEMORY.md and topic Memory Notes using memory-write, memory-edit, and memory-delete. PINNED.md is read-only during Dreaming.",
+          ]
+        : [
+            "- When you learn something clearly worth keeping across sessions—or when the Operator asks to remember a rule—save it with memory-write or memory-edit in the matching scope (PINNED.md for explicit standing rules).",
+            "- Keep MEMORY.md a compact map of topic notes; move detailed explanations or playbooks into topic .md files.",
+          ]
       : [
-          "- This session reads memory only. It cannot change a file. Report a durable item to the session that started it.",
+          "- This session reads memory only. It cannot change a file. Report durable findings to the session that started it.",
         ];
 
   const missingLines =
-    input.index === null
+    input.snapshot === null
       ? [
-          "- MEMORY.md does not exist yet.",
-          ...(input.mode === "write"
+          "- No Memory Index or Pinned Memory exists yet for these scopes.",
+          ...(input.mode === "write" && input.caller !== "dream"
             ? [
-                "- Create it with memory-write when you learn something that must stay true across sessions.",
+                "- Create MEMORY.md in the appropriate scope when durable knowledge worth preserving across sessions emerges.",
               ]
             : []),
         ]
       : [];
 
   return [
-    "## Bot Memory",
+    "## Memory",
     "",
-    "Bot Memory is this Bot's durable knowledge. It holds preferences, verified facts, recurring decisions, and lessons that stay true across sessions.",
+    `Active Memory Scopes (${scopeList}) hold durable cross-session knowledge. Precedence when rules conflict: AGENTS.md / Bot instructions > PINNED.md > project > bot > operator.`,
     "",
-    "- Read MEMORY.md first. It is the Memory Index and maps the notes.",
-    "- Read a note with memory-read when its topic applies to the task.",
-    "- Keep each item short. Do not copy project source code, command output, or the state of the current task.",
+    "- Use memory-read when a topic listed in MEMORY.md applies to the task, and search-transcripts / read-transcript to recover past session details.",
     ...writeLines,
     ...missingLines,
-    ...(input.index === null
-      ? []
-      : [
-          "",
-          '<memory_index path="MEMORY.md">',
-          input.index.trimEnd(),
-          "</memory_index>",
-        ]),
+    ...(input.snapshot === null ? [] : ["", input.snapshot.trimEnd()]),
   ].join("\n");
 }
 
 /**
- * Bot Memory for one session.
- *
- * `render` states what this session may do. `renderForSubagent` keeps the same
- * index and states the read-only limit: a built-in Subagent inherits the
- * sections of its parent, not its extensions.
+ * Cross-session Memory for one session.
  */
 export class MemoryExtension extends Extension {
   readonly #memory: MemoryPort;
   readonly #recall: TranscriptRecallPort;
   readonly #mode: MemoryExtensionMode;
-  #index: string | null = null;
+  readonly #caller: MemoryExtensionCaller;
+  readonly #onPreCompact:
+    | ((sessionId: string) => Promise<void> | void)
+    | undefined;
+  #snapshot: string | null = null;
 
   constructor(options: MemoryExtensionOptions) {
     super(options);
     this.#memory = options.memory;
     this.#recall = options.recall;
     this.#mode = options.mode;
+    this.#caller = options.caller ?? "main";
+    this.#onPreCompact = options.onPreCompact;
   }
 
   async init(api: ExtensionAPI): Promise<void> {
-    // One snapshot per Run: a tool that writes now must not change this prompt.
-    this.#index = await this.#memory.snapshotIndex();
+    this.#snapshot = await this.#memory.snapshot();
 
     for (const [name, memoryTool] of Object.entries(
       createMemoryReadTools({ memory: this.#memory, recall: this.#recall })
@@ -127,14 +129,31 @@ export class MemoryExtension extends Extension {
       )) {
         api.tool(name, memoryTool);
       }
+
+      if (this.#onPreCompact !== undefined) {
+        const notify = this.#onPreCompact;
+        api.on("pre_compact", (event) => {
+          void Promise.resolve(notify(event.sessionId)).catch(() => null);
+        });
+      }
     }
 
     api.instructionsSection({
       id: MEMORY_SECTION_ID,
       priority: MEMORY_SECTION_PRIORITY,
-      render: () => renderMemoryBlock({ index: this.#index, mode: this.#mode }),
+      render: () =>
+        renderMemoryBlock({
+          snapshot: this.#snapshot,
+          scopes: this.#memory.scopes,
+          mode: this.#mode,
+          caller: this.#caller,
+        }),
       renderForSubagent: () =>
-        renderMemoryBlock({ index: this.#index, mode: "read" }),
+        renderMemoryBlock({
+          snapshot: this.#snapshot,
+          scopes: this.#memory.scopes,
+          mode: "read",
+        }),
     });
   }
 }

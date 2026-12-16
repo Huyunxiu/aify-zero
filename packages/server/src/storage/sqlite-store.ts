@@ -41,6 +41,7 @@ import { session_table } from "@workspace/db";
 import { logger } from "@workspace/shared/logger";
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
 
+import type { MemoryLifecycleEvent } from "../memory/adapter";
 import type {
   OutboxCandidate,
   OutboxStore as OutboxPort,
@@ -133,6 +134,9 @@ export class SQLiteStore
     | ((sessionId: string) => Promise<ForkArtifactReferences>)
     | undefined;
   readonly #db: Database;
+  #memoryListener:
+    | ((event: MemoryLifecycleEvent) => Promise<void> | void)
+    | undefined;
 
   constructor(db: Database, options: SQLiteStoreOptions = {}) {
     this.#db = db;
@@ -143,12 +147,24 @@ export class SQLiteStore
       options.compressIdleDays ?? DEFAULT_COMPRESS_IDLE_DAYS;
     this.#transcripts = new TranscriptIndex(db);
     this.#sessions = new SessionStore(db);
+    const onTurnSettled = async (settled: {
+      sessionId: string;
+      turnId: string;
+      turn: AgentTurn<AgentToolSet>;
+      settledAt: number;
+    }): Promise<void> => {
+      await this.#transcripts.indexSettledTurn(settled);
+      await this.#emitMemoryEvent({
+        type: "turn.settled",
+        sessionId: settled.sessionId,
+        turnId: settled.turnId,
+        turnSeq: 0,
+      });
+    };
     this.#turns = new TurnStore(db, {
       events: this.#eventLog,
       locks: this.#locks,
-      onSettled: async (settled) => {
-        await this.#transcripts.indexSettledTurn(settled);
-      },
+      onSettled: onTurnSettled,
     });
     this.#branch = new TurnBranch(db, this.#eventLog);
     this.#steps = new StepStore(db, {
@@ -164,10 +180,31 @@ export class SQLiteStore
     this.#inbox = new InboxStore(db, {
       events: this.#eventLog,
       locks: this.#locks,
+      onSettled: onTurnSettled,
     });
     this.#outbox = new OutboxStore(db, this.#eventLog);
     this.#timers = new TimerStore(db);
     this.#runs = new RunStore({ events: this.#eventLog, locks: this.#locks });
+  }
+
+  /** Register a Memory Adapter listener for neutral store lifecycle events. */
+  setMemoryLifecycleListener(
+    listener:
+      | ((event: MemoryLifecycleEvent) => Promise<void> | void)
+      | undefined
+  ): void {
+    this.#memoryListener = listener;
+  }
+
+  async #emitMemoryEvent(event: MemoryLifecycleEvent): Promise<void> {
+    if (this.#memoryListener === undefined) {
+      return;
+    }
+    try {
+      await this.#memoryListener(event);
+    } catch (error) {
+      logger.warn(`[memory] lifecycle event ${event.type} failed`, error);
+    }
   }
 
   /** The recall index, for the Bot Memory tools. */
@@ -335,7 +372,29 @@ export class SQLiteStore
   }
 
   async promoteSession(sessionId: string): Promise<number> {
-    return await this.#sessions.promoteSession(sessionId);
+    const before = await this.#sessions.getSessionById(sessionId);
+    const affected = await this.#sessions.promoteSession(sessionId);
+    if (affected > 0) {
+      const ownTurns = await this.rebuildTurns(sessionId);
+      if (ownTurns.length > 0) {
+        await this.#transcripts.indexSessionTurns(sessionId, ownTurns);
+      }
+      let forkTurnSeq = 0;
+      if (
+        before?.forkedFromSessionId !== null &&
+        before?.forkedFromSessionId !== undefined
+      ) {
+        const allBranch = await this.getBranchTurns(sessionId);
+        const ownIds = new Set(ownTurns.map((turn) => turn.id));
+        forkTurnSeq = allBranch.filter((turn) => !ownIds.has(turn.id)).length;
+      }
+      await this.#emitMemoryEvent({
+        type: "session.promoted",
+        sessionId,
+        forkTurnSeq,
+      });
+    }
+    return affected;
   }
 
   async listInterruptedSessions(): Promise<StoredSessionModel[]> {
@@ -347,7 +406,22 @@ export class SQLiteStore
   }
 
   async saveSession(session: SessionInsertModel): Promise<boolean> {
-    return await this.#sessions.saveSession(session);
+    const inserted = await this.#sessions.saveSession(session);
+    if (
+      inserted &&
+      session.forkedFromSessionId !== null &&
+      session.forkedFromSessionId !== undefined &&
+      session.id !== undefined
+    ) {
+      const inherited = await this.getBranchTurns(session.id);
+      await this.#emitMemoryEvent({
+        type: "session.forked",
+        sessionId: session.id,
+        parentSessionId: session.forkedFromSessionId,
+        forkTurnSeq: inherited.length,
+      });
+    }
+    return inserted;
   }
 
   async listSessionsByBotId(botId: string): Promise<StoredSessionModel[]> {
@@ -400,6 +474,10 @@ export class SQLiteStore
     // would never be read again: drop them here instead of keeping the words.
     for (const removedId of result.sessionIds) {
       await this.#transcripts.removeSession(removedId);
+      await this.#emitMemoryEvent({
+        type: "session.deleted",
+        sessionId: removedId,
+      });
     }
 
     return result;

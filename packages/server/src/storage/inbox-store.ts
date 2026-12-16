@@ -19,6 +19,7 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 
 import type { SessionEventLog } from "./event-log/types";
 import type { SessionLocks } from "./session-lock";
+import type { SettledTurn } from "./turn-store";
 import {
   appendTurnSettleOnceFacts,
   appendWholeTurnFacts,
@@ -81,6 +82,8 @@ export type InboxStoreOptions = {
   readonly events: SessionEventLog;
   /** The per-session lock that serializes one session's writes. */
   readonly locks: SessionLocks;
+  /** Called after steering settles the active assistant turn and claimed turns. */
+  readonly onSettled?: (turn: SettledTurn) => Promise<void>;
 };
 
 /**
@@ -115,11 +118,13 @@ export class InboxStore implements Pick<
   readonly #db: Database;
   readonly #deps: EventWriteDeps;
   readonly #locks: SessionLocks;
+  readonly #onSettled: ((turn: SettledTurn) => Promise<void>) | undefined;
 
   constructor(db: Database, options: InboxStoreOptions) {
     this.#db = db;
     this.#deps = { db, events: options.events };
     this.#locks = options.locks;
+    this.#onSettled = options.onSettled;
   }
 
   async listInboxItems(
@@ -203,7 +208,7 @@ export class InboxStore implements Pick<
         return [];
       }
 
-      const settledAssistant: AgentTurn = {
+      const settledAssistant: AgentTurn<AgentToolSet> = {
         ...assistantTurn,
         status: "done",
         completedAt: settledAt,
@@ -285,6 +290,23 @@ export class InboxStore implements Pick<
         }
         await setHeadIn(tx, sessionId, parentId);
       });
+
+      if (this.#onSettled !== undefined) {
+        await this.#onSettled({
+          sessionId,
+          turnId: assistantTurn.id,
+          turn: settledAssistant,
+          settledAt,
+        }).catch(() => null);
+        for (const entry of claimedTurns) {
+          await this.#onSettled({
+            sessionId,
+            turnId: entry.turn.id,
+            turn: entry.turn,
+            settledAt: entry.turn.completedAt ?? entry.turn.createdAt,
+          }).catch(() => null);
+        }
+      }
 
       return claimedTurns;
     });
