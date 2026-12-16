@@ -156,8 +156,8 @@ test("Artifacts workbench follows revisions, opens a portfolio artifact, and kee
     await expect(portfolioReport).toBeVisible();
     await portfolioReport.click();
     await page.getByRole("button", { name: "Continue in new session" }).click();
+    await expect(page).not.toHaveURL(sessionUrl);
     await expect(page).toHaveURL(/\/sessions\/[^/?]+/u);
-    expect(page.url()).not.toBe(sessionUrl);
 
     await page.getByLabel("Files", { exact: true }).click();
     await page.getByRole("button", { name: "Artifacts", exact: true }).click();
@@ -197,9 +197,8 @@ test("Artifacts workbench follows revisions, opens a portfolio artifact, and kee
       .filter({ hasText: "Second artifact is ready." });
     await secondAnswer.hover();
     await secondAnswer.getByRole("button", { name: "Fork" }).click();
+    await expect(page).not.toHaveURL(sessionUrl);
     await expect(page).toHaveURL(/\/sessions\/[^/?]+/u);
-    const forkUrl = page.url();
-    expect(forkUrl).not.toBe(sessionUrl);
     await expect(page.getByText("First artifact is ready.")).toBeVisible();
 
     const inheritedV1 = page
