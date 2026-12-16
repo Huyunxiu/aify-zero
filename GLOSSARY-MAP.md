@@ -75,12 +75,11 @@ and the other contexts use the same word.
 - **packages/server → packages/agent, packages/ui**: `Bot`, `Default Bot`, `Bot Home`, and
   `Bot Workspace` are defined in `packages/server/GLOSSARY.md`. They are distinct from the
   model loop (`packages/agent/GLOSSARY.md`), and UI views use `Bot` rather than `Agent`.
-- **packages/server → packages/agent, packages/ui**: `Bot Memory`, `Memory Directory`,
-  `Memory Index`, `Memory Note`, and `Memory Consolidation` are defined in
-  `packages/server/GLOSSARY.md`. The memory extension and its tools use those words, and the
-  Context Breakdown's `Memory` category shows the Memory Index under the same name.
-  `Transcript Recall` is defined in `packages/agent/GLOSSARY.md`; the server indexes what it
-  reads and does not make a second word.
+- **packages/server → packages/agent, packages/ui**: `Memory`, `Memory Scope`, `Pinned Memory`,
+  `Memory Index`, `Memory Note`, `Memory Adapter`, `Dreaming`, and `Memory Model` are defined in
+  `packages/server/GLOSSARY.md`. `Memory Snapshot`, `Transcript Recall`, and `Memory Tool` are
+  defined in `packages/agent/GLOSSARY.md`. The memory extension and the Context Breakdown's `Memory`
+  category follow these terms, and the server keeps the storage engine behind the `Memory Adapter`.
 - **packages/agent → packages/ui, packages/server**: `Artifact` and `Artifact Revision` are
   defined in `packages/agent/GLOSSARY.md`. The `Artifacts View`, `Artifact Strip`, and
   `Artifact Page` (`packages/ui/GLOSSARY.md`) and the server's artifact routes use those words and

@@ -42,33 +42,48 @@ The persistent cross-session working directory of one Bot, located by default at
 root when a project is attached.
 _Avoid_: 项目目录, 会话目录, 临时目录
 
-**Bot Memory (Bot 记忆)**:
-The durable knowledge of one Bot that stays true across sessions: preferences, verified facts,
-recurring decisions, and lessons. It is stored as Markdown files in the Bot's Memory Directory,
-not in SQLite and not in a vector store. Every Bot, including the Default Bot, has one.
-_Avoid_: 长期记忆、记忆库、知识库
+**Memory (记忆)**:
+The durable cross-session knowledge of one **Operator**, **Bot**, or **Project**: preferences,
+verified facts, recurring decisions, and linked topic records. It lives outside the Sandbox and
+never enters a repository working tree.
+_Avoid_: Bot 记忆, 长期记忆, 记忆库, 知识库
 
-**Memory Directory (记忆目录)**:
-The directory `<botHome>/memory` that holds one Bot's Memory Index and Memory Notes. It is
-separate from the Bot Workspace and from the human-authored `AGENTS.md` files, and it is not in
-the Sandbox mount set. A session reaches it only through the memory tools.
-_Avoid_: 记忆库目录、缓存目录
+**Memory Scope (记忆作用域)**:
+One of the three storage boundaries for **Memory**: `operator` (shared across all Bots), `bot`
+(private to one **Bot**), and `project` (shared across all Bots attached to one Project).
+_Avoid_: 记忆目录, 记忆层级, scope
+
+**Pinned Memory (钉选记忆)**:
+The `PINNED.md` file inside a **Memory Scope** that holds explicit rules set by the **Operator**.
+The Assistant can read it and update it when asked, while **Dreaming** reads it only and never
+changes or removes it.
+_Avoid_: 铁律文件, 置顶笔记, pinned rule
 
 **Memory Index (记忆索引)**:
-The file `MEMORY.md` in the Memory Directory. It is a short map of the Memory Notes, and it is
-the one memory body that enters the System Prompt at the start of a Run.
-_Avoid_: 记忆目录、总索引、记忆摘要
+The `MEMORY.md` file inside a **Memory Scope**. It is a short map of the **Memory Notes** in that
+scope and enters the **Memory Snapshot** at the start of a session.
+_Avoid_: 总索引, 记忆摘要
 
 **Memory Note (记忆笔记)**:
-Any `.md` file in the Memory Directory other than the Memory Index. It holds one topic, and the
-Assistant reads it on demand with `memory-read`.
-_Avoid_: 记忆条目、记忆片段、笔记文件
+Any `.md` file in a **Memory Scope** other than **Pinned Memory** and the **Memory Index**. It
+holds one topic or linked reference, and the Assistant reads it on demand with `memory-read`.
+_Avoid_: 记忆条目, 记忆片段, 笔记文件
 
-**Memory Consolidation (记忆整理)**:
-The offline pass that reads the main Sessions of one Bot with new activity since the previous
-successful pass, checks the Memory Notes against them, and rewrites the memory. It runs off the
-session list with a per-Bot watermark, and it mounts only the memory tools.
-_Avoid_: 记忆清理、记忆压缩、自动 dreaming
+**Memory Adapter (记忆适配器)**:
+The host boundary between the session loop and a concrete **Memory** engine: it mounts the
+session extension and receives lifecycle events without exposing storage or consolidation internals.
+_Avoid_: 记忆提供方, Memory Provider, 记忆后端
+
+**Dreaming (做梦)**:
+The background pass that reads settled **Main Session** transcripts and tool-action skeletons after
+a session watermark, verifies and corrects **Memory Notes**, trims the **Memory Index**, and never
+alters **Pinned Memory**.
+_Avoid_: 记忆整理, Memory Consolidation, 记忆清理
+
+**Memory Model (记忆模型)**:
+The optional lightweight **Model Ref** configured for **Dreaming**. When unset, **Dreaming** falls
+back to the target **Bot** default model or the global default model.
+_Avoid_: 整理模型, 后台模型, observer model
 
 **Subagent Host (子代理宿主)**:
 The server resolver that gathers one Delegated Bot run's host facts: the target Bot's directories,
@@ -111,7 +126,7 @@ _Avoid_: 日程, Schedule, 周期定时器, cron, 定时任务
 
 **Automation Session (自动化会话)**:
 The session of one Automation firing, with `kind = "automation"` and an `automationId`. It holds a
-full transcript and reads Bot Memory, and every session list and every memory read keeps it out by
+full transcript and reads **Memory**, and every session list and every memory read keeps it out by
 naming `kind = "main"`.
 _Avoid_: 定时任务会话, 后台会话, 周期会话
 
