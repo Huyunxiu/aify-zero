@@ -23,6 +23,10 @@ export type ProviderModelList = {
   retry: () => void;
 };
 
+function providerModelRow(id: string, name: string): ProviderModelRow {
+  return { active: true, id, name };
+}
+
 function listedModelRow(listed: ListedModel): ProviderModelRow {
   // The model schema needs both modality lists. A partial answer stays unset.
   const modalities =
@@ -34,9 +38,7 @@ function listedModelRow(listed: ListedModel): ProviderModelRow {
         };
 
   return {
-    active: true,
-    id: listed.id,
-    name: listed.name,
+    ...providerModelRow(listed.id, listed.name),
     ...(modalities === undefined ? {} : { modalities }),
     ...(listed.context === undefined
       ? {}
@@ -45,31 +47,22 @@ function listedModelRow(listed: ListedModel): ProviderModelRow {
 }
 
 function manualModelRow(id: string): ProviderModelRow {
-  return { active: true, id, name: id };
+  return providerModelRow(id, id);
 }
 
 export function useProviderModelList(
   source: Parameters<typeof client.setting.listModels>[0]
 ): {
   modelList: ProviderModelList;
-  ensure: () => void;
   reset: () => void;
 } {
   const [phase, setPhase] = useState<ProviderModelList["phase"]>("idle");
   const [models, setModels] = useState<ListedModel[]>([]);
   const [error, setError] = useState("");
   const requestSeq = useRef(0);
-  const loadedKey = useRef<string | null>(null);
-  const configKey = JSON.stringify([
-    source.baseURL,
-    source.apiKey,
-    source.apiKeyEnv,
-    source.headers ?? {},
-  ]);
 
   const load = useCallback(async () => {
     const sequence = ++requestSeq.current;
-    loadedKey.current = configKey;
     setPhase("loading");
     setError("");
     try {
@@ -88,14 +81,7 @@ export function useProviderModelList(
       );
       setPhase("error");
     }
-  }, [configKey, source]);
-
-  const ensure = useCallback(() => {
-    if (loadedKey.current === configKey) {
-      return;
-    }
-    void load();
-  }, [configKey, load]);
+  }, [source]);
 
   const retry = useCallback(() => {
     void load();
@@ -103,7 +89,6 @@ export function useProviderModelList(
 
   const reset = useCallback(() => {
     requestSeq.current += 1;
-    loadedKey.current = null;
     setModels([]);
     setError("");
     setPhase("idle");
@@ -112,15 +97,12 @@ export function useProviderModelList(
   useEffect(
     () => () => {
       requestSeq.current += 1;
-      // StrictMode remounts effects; let the next ensure fetch again.
-      loadedKey.current = null;
     },
     []
   );
 
   return {
     modelList: { error, models, phase, retry },
-    ensure,
     reset,
   };
 }
@@ -149,12 +131,14 @@ export function ProviderModelPicker(props: {
       model.id.toLowerCase().includes(needleLower) ||
       model.name.toLowerCase().includes(needleLower)
   );
-  const knownIds = new Set([
-    ...models.map((model) => model.id),
-    ...unavailable,
-    ...selectedIds,
+  const knownKeys = new Set([
+    ...[...models, ...props.selected].flatMap((model) => [
+      model.id.toLowerCase(),
+      model.name.toLowerCase(),
+    ]),
+    ...[...unavailable].map((id) => id.toLowerCase()),
   ]);
-  const showManual = needle.length > 0 && !knownIds.has(needle);
+  const showManual = needle.length > 0 && !knownKeys.has(needleLower);
   const allVisibleSelected =
     visible.length > 0 && visible.every((model) => selectedIds.has(model.id));
 
@@ -199,7 +183,6 @@ export function ProviderModelPicker(props: {
       <div className="flex items-center gap-2">
         <Input
           aria-label={t("settings.provider.searchModels")}
-          autoFocus
           ref={props.searchRef}
           className="h-8"
           onChange={(event) => setQuery(event.target.value)}

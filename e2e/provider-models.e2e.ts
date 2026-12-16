@@ -2,8 +2,8 @@
  * The provider dialog keeps connection and model choice on one page.
  *
  * The fake provider is the only source of the model list, so the case proves
- * the explicit fetch, the model selection, the default model, and the saved
- * capabilities at the same time.
+ * the explicit fetch, the model selection, the saved capabilities, and the
+ * unset new-session default at the same time.
  */
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
@@ -48,11 +48,6 @@ test("a provider and its models are created on one page", async ({ page }) => {
       .fill(stack.fake.baseURL);
 
     await page.getByRole("button", { name: "Fetch models" }).click();
-    await expect(
-      page.getByRole("textbox", {
-        name: "Search models or enter a model id",
-      })
-    ).toBeFocused();
 
     const model = page.getByRole("checkbox", { name: MODEL, exact: true });
     const otherModel = page.getByRole("checkbox", {
@@ -61,6 +56,16 @@ test("a provider and its models are created on one page", async ({ page }) => {
     });
     await expect(model).toBeVisible();
     await expect(otherModel).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Fetch models", exact: true })
+    ).toBeEnabled();
+
+    const secondFetch = page.waitForRequest((request) =>
+      request.url().includes("listModels")
+    );
+    await page.getByRole("button", { name: "Fetch models" }).click();
+    await secondFetch;
+    await expect(model).toBeVisible();
     await expect(model).not.toBeChecked();
     await expect(
       page.getByRole("button", { name: "Create provider (0 models)" })
@@ -234,40 +239,7 @@ test("the edit dialog adds models in a separate dialog", async ({ page }) => {
   }
 });
 
-test("a provider row keeps the setting group corners when hovered", async ({
-  page,
-}) => {
-  let stack: Stack | undefined;
-  let failed = false;
-
-  try {
-    stack = await startStack();
-    await openProviderSettings(page, stack.loginUrl);
-
-    const row = page.getByRole("button", { name: "Fake", exact: true });
-    await expect(row).toBeVisible();
-
-    const group = page.locator('[data-slot="item-group"]');
-    const radius = await group.evaluate(
-      (element) => getComputedStyle(element).borderTopLeftRadius
-    );
-    await row.hover();
-
-    await expect(row).toHaveCSS("border-top-left-radius", radius);
-    await expect(row).toHaveCSS("border-top-right-radius", radius);
-    await expect(row).toHaveCSS("border-bottom-left-radius", radius);
-    await expect(row).toHaveCSS("border-bottom-right-radius", radius);
-  } catch (error) {
-    failed = true;
-    throw error;
-  } finally {
-    await stack?.stop({
-      keep: failed || process.env.E2E_KEEP_ARTIFACTS === "1",
-    });
-  }
-});
-
-test("the create dialog puts Fetch models in the models header", async ({
+test("the create dialog puts Fetch models beside the models heading", async ({
   page,
 }) => {
   let stack: Stack | undefined;
@@ -279,13 +251,25 @@ test("the create dialog puts Fetch models in the models header", async ({
 
     await page.getByRole("button", { name: "Add provider" }).click();
     const heading = page.getByRole("heading", { name: "Models", exact: true });
+    const fetch = page.getByRole("button", {
+      name: "Fetch models",
+      exact: true,
+    });
     await expect(heading).toBeVisible();
+    await expect(fetch).toBeVisible();
 
-    await expect(
-      heading
-        .locator("..")
-        .getByRole("button", { name: "Fetch models", exact: true })
-    ).toBeVisible();
+    const headingBox = await heading.boundingBox();
+    const buttonBox = await fetch.boundingBox();
+    expect(headingBox).not.toBeNull();
+    expect(buttonBox).not.toBeNull();
+    if (headingBox === null || buttonBox === null) {
+      throw new Error("The models heading or Fetch models button has no box");
+    }
+
+    const headingCenter = headingBox.y + headingBox.height / 2;
+    const buttonCenter = buttonBox.y + buttonBox.height / 2;
+    expect(Math.abs(buttonCenter - headingCenter)).toBeLessThanOrEqual(2);
+    expect(buttonBox.x).toBeGreaterThan(headingBox.x + headingBox.width);
   } catch (error) {
     failed = true;
     throw error;

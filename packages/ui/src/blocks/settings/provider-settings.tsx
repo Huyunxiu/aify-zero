@@ -454,7 +454,7 @@ function ProviderWorkbench(props: {
   const lastCount = useRef(draft.models.length);
 
   const preset = PROVIDER_PRESETS.find((entry) => entry.id === presetId);
-  // 选了预设之后，新建弹窗的头部就和编辑弹窗一样：图标、名字、模型数、控制台。
+  // A preset gives the create dialog the header icon and name of the editor.
   const hasIdentity = provider !== undefined || preset !== undefined;
   const headerName = draft.name || provider?.name || preset?.name || "";
   // 密钥的三种状态：失焦是遮罩预览，聚焦后的隐藏态是密码模式，点眼睛才是明文。
@@ -480,11 +480,8 @@ function ProviderWorkbench(props: {
     }),
     [draft.baseURL, draft.apiKey, keyEnv, headers]
   );
-  const {
-    modelList,
-    ensure: ensureModelList,
-    reset: resetModelList,
-  } = useProviderModelList(modelSource);
+  const { modelList, reset: resetModelList } =
+    useProviderModelList(modelSource);
 
   useEffect(() => {
     if (editingModelId) {
@@ -572,7 +569,7 @@ function ProviderWorkbench(props: {
 
   const openAddModels = () => {
     resetModelList();
-    ensureModelList();
+    modelList.retry();
     setAddSelection([]);
     setAddOpen(true);
   };
@@ -856,8 +853,8 @@ function ProviderWorkbench(props: {
                 {provider === undefined ? (
                   <Button
                     className="ml-auto"
-                    disabled={!canFetch}
-                    onClick={() => ensureModelList()}
+                    disabled={!canFetch || modelList.phase === "loading"}
+                    onClick={() => modelList.retry()}
                     size="xs"
                     type="button"
                     variant="ghost"
