@@ -397,9 +397,11 @@ function activeDetail(container: HTMLElement) {
 }
 
 function detailIframeSrc(container: HTMLElement): string {
-  return (
-    activeDetail(container).querySelector("iframe")?.getAttribute("src") ?? ""
-  );
+  return iframeSrcIn(activeDetail(container));
+}
+
+function iframeSrcIn(root: ParentNode): string {
+  return root.querySelector("iframe")?.getAttribute("src") ?? "";
 }
 
 function htmlUrlInput(container: HTMLElement) {
@@ -422,10 +424,14 @@ async function waitForRows(
   });
 }
 
-async function waitForIframe(container: HTMLElement, fragment: string) {
+async function waitForIframeIn(getRoot: () => ParentNode, fragment: string) {
   await waitForUi(() => {
-    expect(detailIframeSrc(container)).toContain(fragment);
+    expect(iframeSrcIn(getRoot())).toContain(fragment);
   });
+}
+
+async function waitForIframe(container: HTMLElement, fragment: string) {
+  await waitForIframeIn(() => activeDetail(container), fragment);
 }
 
 async function waitForDetailCount(container: HTMLElement, count: number) {
@@ -448,16 +454,6 @@ function buttonWithText(container: HTMLElement, text: string) {
     throw new Error(`Missing button: ${text}`);
   }
   return button;
-}
-
-function pageIframeSrc(container: HTMLElement): string {
-  return container.querySelector("iframe")?.getAttribute("src") ?? "";
-}
-
-async function waitForPageIframe(container: HTMLElement, fragment: string) {
-  await waitForUi(() => {
-    expect(pageIframeSrc(container)).toContain(fragment);
-  });
 }
 
 function setupHtmlArtifacts(
@@ -834,6 +830,12 @@ describe("Artifact detail as a sibling panel tab", () => {
       deleteRevision:
         query('button[aria-label="Delete this revision"]') !== null,
       reload: query('button[aria-label="Reload"]') !== null,
+      previewMode: buttonWithText(mounted.container, "Preview").getAttribute(
+        "aria-pressed"
+      ),
+      sourceMode: buttonWithText(mounted.container, "Source").getAttribute(
+        "aria-pressed"
+      ),
       hiddenActions: [
         "Restore to workspace",
         "Archive",
@@ -851,45 +853,11 @@ describe("Artifact detail as a sibling panel tab", () => {
       download: true,
       deleteRevision: true,
       reload: true,
+      previewMode: "true",
+      sourceMode: "false",
       hiddenActions: [],
     });
     mounted.unmount();
-  });
-
-  test("HTML details keep the preview/source switch", async () => {
-    setupHtmlArtifacts([
-      makeDetail("art-1", [1, 2], { title: "Landing Page" }),
-    ]);
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(
-        new Response("<html><body>Source body</body></html>", { status: 200 })
-      );
-    const mounted = mountWithQuery(
-      <ArtifactTabView
-        active
-        artifact={{ artifactId: "art-1", kind: "html", title: "Landing Page" }}
-        onCloseTab={vi.fn<() => void>()}
-        onPinCleared={vi.fn<() => void>()}
-        sessionId="sess-1"
-      />
-    );
-    try {
-      await waitForIframe(mounted.container, "/art-1-rev-2/index.html");
-      expect(buttonWithText(mounted.container, "Preview")).toBeDefined();
-      click(buttonWithText(mounted.container, "Source"));
-      await waitForUi(() => {
-        expect(mounted.container.querySelector("iframe")).toBeNull();
-        expect(fetchSpy).toHaveBeenCalledWith(
-          expect.stringContaining("/art-1-rev-2/index.html")
-        );
-      });
-      click(buttonWithText(mounted.container, "Preview"));
-      await waitForIframe(mounted.container, "/art-1-rev-2/index.html");
-    } finally {
-      fetchSpy.mockRestore();
-      mounted.unmount();
-    }
   });
 
   test("a pinned old revision stays on that version while newer revisions arrive", async () => {
@@ -1170,7 +1138,7 @@ describe(ArtifactPage, () => {
     const latest = mountWithQuery(
       <ArtifactPage artifactId="art-1" sessionId="sess-1" />
     );
-    await waitForPageIframe(latest.container, "/art-1-rev-1/index.html");
+    await waitForIframeIn(() => latest.container, "/art-1-rev-1/index.html");
     ui.setDetails([makeDetail("art-1", [1, 2])]);
     act(() => {
       void invalidateArtifacts(latest.queryClient, {
@@ -1178,7 +1146,7 @@ describe(ArtifactPage, () => {
         artifactId: "art-1",
       });
     });
-    await waitForPageIframe(latest.container, "/art-1-rev-2/index.html");
+    await waitForIframeIn(() => latest.container, "/art-1-rev-2/index.html");
     latest.unmount();
 
     const pinned = mountWithQuery(
@@ -1188,7 +1156,7 @@ describe(ArtifactPage, () => {
         sessionId="sess-1"
       />
     );
-    await waitForPageIframe(pinned.container, "/art-1-rev-1/index.html");
+    await waitForIframeIn(() => pinned.container, "/art-1-rev-1/index.html");
     ui.setDetails([makeDetail("art-1", [1, 2, 3])]);
     act(() => {
       void invalidateArtifacts(pinned.queryClient, {
@@ -1196,10 +1164,16 @@ describe(ArtifactPage, () => {
         artifactId: "art-1",
       });
     });
-    await settleUi();
-    expect(pageIframeSrc(pinned.container)).toContain(
-      "/art-1-rev-1/index.html"
-    );
+    await waitForUi(() => {
+      const detail = pinned.queryClient.getQueryData<ArtifactDetail>([
+        "artifact-detail",
+        "art-1",
+      ]);
+      expect(
+        detail?.revisions.map((revision) => revision.revisionNumber)
+      ).toStrictEqual([1, 2, 3]);
+    });
+    expect(iframeSrcIn(pinned.container)).toContain("/art-1-rev-1/index.html");
     pinned.unmount();
   });
 
@@ -1215,6 +1189,134 @@ describe(ArtifactPage, () => {
       expect(mounted.container.querySelector("iframe")).toBeNull();
     });
     mounted.unmount();
+  });
+
+  test("shows the missing state when artifact.get fails", async () => {
+    getArtifactMock.mockRejectedValue(new Error("not found"));
+    const mounted = mountWithQuery(
+      <ArtifactPage artifactId="art-1" sessionId="sess-1" />
+    );
+    await waitForUi(() => {
+      expect(
+        mounted.container.querySelector('[data-part="artifact-missing"]')
+      ).not.toBeNull();
+      expect(mounted.container.querySelector("iframe")).toBeNull();
+    });
+    mounted.unmount();
+  });
+
+  test("opens HTML and local Desktop Artifacts through their external paths", async () => {
+    const openExternalMock = vi
+      .fn<(url: string) => Promise<void>>()
+      .mockResolvedValue();
+    const openPathMock = vi
+      .fn<(targetPath: string) => Promise<string>>()
+      .mockResolvedValue("");
+    window.aifyDesktop = {
+      platform: "darwin",
+      useServer: vi.fn<() => Promise<string>>().mockResolvedValue(""),
+      getServerStatus: () => ({
+        state: "ready",
+        origin: "http://127.0.0.1:43123",
+      }),
+      onServerStatus: () => 1,
+      offServerStatus: vi.fn<() => void>(),
+      openExternal: openExternalMock,
+      openPath: openPathMock,
+    };
+    setupHtmlArtifacts([
+      makeDetail("art-1", [1, 2], { title: "Landing Page" }),
+    ]);
+    const html = mountWithQuery(
+      <ArtifactPage artifactId="art-1" sessionId="sess-1" />
+    );
+    await waitForUi(() => {
+      expect(
+        html.container.querySelector(
+          'button[aria-label="Open with system app"]'
+        )
+      ).not.toBeNull();
+    });
+    click(
+      html.container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Open with system app"]'
+      )!
+    );
+    await waitForUi(() => {
+      expect(openExternalMock).toHaveBeenCalledWith(
+        "http://127.0.0.1:43123/api/artifact/sess-1/art-1-rev-2/index.html"
+      );
+    });
+    expect(prepareLocalOpenMock).not.toHaveBeenCalled();
+    html.unmount();
+
+    openExternalMock.mockClear();
+    const baseDetail = makeDetail("art-1", [1, 2]);
+    const officeRevision: ArtifactRevision = {
+      ...baseDetail.currentRevision,
+      entryPath: "deck.pptx",
+      files: [
+        {
+          relativePath: "deck.pptx",
+          sha256: "f".repeat(64),
+          bytes: 512,
+          mediaType:
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        },
+      ],
+    };
+    getArtifactMock.mockResolvedValue({
+      ...baseDetail,
+      title: "Q4 Deck",
+      kind: "office",
+      currentRevision: officeRevision,
+      revisions: [baseDetail.revisions[0]!, officeRevision],
+    });
+    prepareLocalOpenMock.mockResolvedValue({
+      path: "/tmp/sessions/sess-1/artifacts/open/art-1-rev-2/deck.pptx",
+    });
+    const office = mountWithQuery(
+      <ArtifactPage artifactId="art-1" sessionId="sess-1" />
+    );
+    await waitForUi(() => {
+      expect(
+        office.container.querySelector(
+          'button[aria-label="Open with system app"]'
+        )
+      ).not.toBeNull();
+    });
+    click(
+      office.container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Open with system app"]'
+      )!
+    );
+    await waitForUi(() => {
+      expect(prepareLocalOpenMock).toHaveBeenCalledWith({
+        artifactId: "art-1",
+        revisionId: "art-1-rev-2",
+      });
+      expect(openPathMock).toHaveBeenCalledWith(
+        "/tmp/sessions/sess-1/artifacts/open/art-1-rev-2/deck.pptx"
+      );
+    });
+    expect(openExternalMock).not.toHaveBeenCalled();
+    office.unmount();
+  });
+
+  test("invalidates the session, Detail, and Bot Artifact queries", async () => {
+    const queryClient = new QueryClient();
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    await invalidateArtifacts(queryClient, {
+      sessionId: "sess-1",
+      artifactId: "art-1",
+    });
+    expect(
+      invalidate.mock.calls.map(([filters]) => filters?.queryKey)
+    ).toStrictEqual([
+      ["artifacts", "sess-1"],
+      ["artifact-detail", "art-1"],
+      ["bot-artifacts"],
+    ]);
   });
 
   test("toggles HTML source and reports the mode change", async () => {
@@ -1235,14 +1337,30 @@ describe(ArtifactPage, () => {
       />
     );
     try {
-      await waitForPageIframe(mounted.container, "/art-1-rev-2/index.html");
+      await waitForIframeIn(() => mounted.container, "/art-1-rev-2/index.html");
+      expect(
+        buttonWithText(mounted.container, "Preview").getAttribute(
+          "aria-pressed"
+        )
+      ).toBe("true");
+      expect(
+        buttonWithText(mounted.container, "Source").getAttribute("aria-pressed")
+      ).toBe("false");
       click(buttonWithText(mounted.container, "Source"));
       await waitForUi(() => {
         expect(onModeChange).toHaveBeenLastCalledWith("source");
         expect(mounted.container.querySelector("iframe")).toBeNull();
       });
+      expect(
+        buttonWithText(mounted.container, "Source").getAttribute("aria-pressed")
+      ).toBe("true");
+      expect(
+        buttonWithText(mounted.container, "Preview").getAttribute(
+          "aria-pressed"
+        )
+      ).toBe("false");
       click(buttonWithText(mounted.container, "Preview"));
-      await waitForPageIframe(mounted.container, "/art-1-rev-2/index.html");
+      await waitForIframeIn(() => mounted.container, "/art-1-rev-2/index.html");
       expect(onModeChange).toHaveBeenLastCalledWith("preview");
     } finally {
       fetchSpy.mockRestore();

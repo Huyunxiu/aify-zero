@@ -130,6 +130,7 @@ export function ArtifactRevisionControls({
       }
     >
       <Button
+        aria-pressed={mode === "preview"}
         onClick={() => onModeChange("preview")}
         size="xs"
         type="button"
@@ -138,6 +139,7 @@ export function ArtifactRevisionControls({
         {t("artifacts.modePreview")}
       </Button>
       <Button
+        aria-pressed={mode === "source"}
         onClick={() => onModeChange("source")}
         size="xs"
         type="button"

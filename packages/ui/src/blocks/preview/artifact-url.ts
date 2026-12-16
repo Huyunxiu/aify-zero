@@ -1,6 +1,5 @@
 import { useRouter } from "@tanstack/react-router";
 import type {
-  ArtifactDetail,
   ArtifactFileEntry,
   ArtifactKind,
   ArtifactRevision,
@@ -124,9 +123,9 @@ export function useHtmlPreviewLocation(
   return { displayUrl, navigate, url };
 }
 
-type ArtifactDetailWithLocalPaths = ArtifactDetail & {
-  readonly localEntryPaths?: Readonly<Record<string, string>>;
-};
+type ArtifactDetailWithLocalPaths = Awaited<
+  ReturnType<typeof client.artifact.get>
+>;
 
 /** Build the shared preview inputs for the active Artifact Revision. */
 export function useArtifactPreviewLinks(
@@ -139,7 +138,7 @@ export function useArtifactPreviewLinks(
 } {
   const localEntryPath =
     activeRevision !== undefined
-      ? detail?.localEntryPaths?.[activeRevision.id]
+      ? detail?.localEntryPaths[activeRevision.id]
       : undefined;
   const primaryFile =
     detail?.kind === "html" && activeRevision !== undefined

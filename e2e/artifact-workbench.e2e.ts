@@ -409,6 +409,9 @@ test("loads locally hosted @ui-sdk/web inside opaque sandbox, reloads, edits the
       .getByRole("button", { name: "Source", exact: true })
       .click();
     await expect(
+      detailPanel.getByRole("button", { name: "Source", exact: true })
+    ).toHaveAttribute("aria-pressed", "true");
+    await expect(
       detailPanel.getByText("Overview panel body", { exact: false })
     ).toBeVisible();
     await detailPanel
