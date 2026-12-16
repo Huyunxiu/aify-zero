@@ -113,7 +113,10 @@ function SelectInput({
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.SelectInput>) {
   return (
-    <InputGroup className={cn("w-auto", className)}>
+    <InputGroup
+      className={cn("w-auto rounded-md", className)}
+      focusRing={false}
+    >
       <SelectPrimitive.SelectInput
         render={
           <input
