@@ -16,13 +16,20 @@ export type MemoryToolPartName =
   | "tool-search-transcripts"
   | "tool-read-transcript";
 
-/** The one field of a memory tool's input that names its subject. */
+/** The scope and subject fields of a memory tool's input. */
 function detailOf(part: { input?: unknown }): string | undefined {
-  const input = part.input as { path?: unknown; query?: unknown } | undefined;
+  const input = part.input as
+    | { path?: unknown; query?: unknown; scope?: unknown }
+    | undefined;
+  const scope = typeof input?.scope === "string" ? input.scope : undefined;
   const path = typeof input?.path === "string" ? input.path : undefined;
   const query = typeof input?.query === "string" ? input.query : undefined;
+  const target = path ?? query;
 
-  return path ?? query;
+  if (scope && target) {
+    return `${scope} · ${target}`;
+  }
+  return target ?? scope;
 }
 
 /** The verb of one memory tool. */

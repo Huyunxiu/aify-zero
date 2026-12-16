@@ -211,6 +211,48 @@
       "delete": "删除",
       "deleteConfirm": "删除这个服务器？",
       "deleteDescription": "来自「{{name}}」的工具将不再可用。"
+    },
+    "memory": {
+      "title": "记忆",
+      "enabled": "启用跨会话记忆",
+      "autoDream": "后台自动 Dreaming",
+      "model": "Dreaming 模型",
+      "modelAuto": "自动（跟随 Bot / 默认模型）",
+      "dreamNow": "立即 Dream",
+      "export": "导出 Markdown",
+      "scopeLabel": "记忆作用域",
+      "scopes": {
+        "operator": "Operator（我）",
+        "bot": "Bot",
+        "project": "项目"
+      },
+      "tabs": {
+        "notes": "笔记",
+        "history": "Dreaming 记录"
+      },
+      "pinnedBadge": "已钉住 · Dream 不可修改",
+      "open": "打开",
+      "newPath": "新笔记路径",
+      "newPathPlaceholder": "topic/note.md",
+      "create": "新建",
+      "save": "保存",
+      "delete": "删除文件",
+      "move": "移动",
+      "emptyNotes": "该作用域下暂无笔记。",
+      "emptyHistory": "暂无 Dreaming 运行记录。",
+      "noProjectSelected": "请先创建项目以管理项目记忆。",
+      "runStats": "改动 {{files}} 个文件 · {{tokens}} tokens",
+      "status": {
+        "running": "进行中",
+        "done": "完成",
+        "skipped": "已跳过",
+        "failed": "失败"
+      },
+      "triggers": {
+        "idle": "空闲",
+        "pre_compact": "压缩前",
+        "manual": "手动"
+      }
     }
   },
   "modelEffort": {
@@ -357,8 +399,14 @@
           "assistantReplies": "助理回复",
           "toolCalls": "工具调用与结果",
           "attachments": "附件与媒体",
-          "memoryIndex": "Bot 记忆索引"
+          "memoryIndex": "记忆索引"
         },
+        "memoryScopes": {
+          "operator": "Operator 记忆",
+          "bot": "Bot 记忆",
+          "project": "项目记忆"
+        },
+        "openMemorySettings": "打开记忆设置",
         "sections": {
           "coreRules": "核心规则",
           "environment": "环境",
@@ -463,6 +511,7 @@
     "empty": "暂无项目",
     "create": "新建项目",
     "edit": "编辑项目",
+    "memory": "记忆",
     "actions": "项目操作",
     "newSession": "在此项目中新建会话",
     "noSessions": "暂无会话",
@@ -766,30 +815,6 @@
       "remove": "移除",
       "uploadFailed": "这张图片没有被接受。",
       "removeFailed": "头像没有被移除。"
-    },
-    "memory": {
-      "title": "Bot 记忆",
-      "description": "这些 Markdown 文件存放在该 Bot 的记忆目录中，跨会话保留，并且可以直接在磁盘上查看和编辑。",
-      "filesTitle": "记忆文件",
-      "empty": "该 Bot 还没有记忆文件。",
-      "open": "打开",
-      "newPath": "新文件路径",
-      "newPathPlaceholder": "topics/note.md",
-      "create": "新建",
-      "save": "保存",
-      "delete": "删除文件",
-      "pathLabel": "路径：{{path}}",
-      "consolidateTitle": "记忆整理",
-      "consolidateDescription": "回顾最近的会话并修正记忆。",
-      "consolidateHint": "整理在会话列表之外运行。Bot 需要空闲，并且已配置模型。",
-      "consolidate": "整理记忆",
-      "latestSummary": "改动 {{files}} 个文件 · {{tokens}} tokens",
-      "status": {
-        "running": "进行中",
-        "done": "完成",
-        "failed": "失败"
-      },
-      "changedFiles": "改动：{{files}}"
     }
   },
   "backgroundActivity": {

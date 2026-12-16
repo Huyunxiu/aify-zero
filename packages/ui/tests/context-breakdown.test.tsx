@@ -397,4 +397,29 @@ describe("the item labels", () => {
 
     await i18n.changeLanguage("en-US");
   });
+
+  test("localizes per-scope memoryIndex items", async () => {
+    const operatorItem = {
+      kind: "memoryIndex" as const,
+      name: "operator",
+      share: 0.01,
+      tokens: 100,
+    };
+    const projectItem = {
+      kind: "memoryIndex" as const,
+      name: "project",
+      share: 0.02,
+      tokens: 200,
+    };
+
+    await i18n.changeLanguage("en-US");
+    expect(itemLabel(operatorItem, i18n.t)).toBe("Operator memory");
+    expect(itemLabel(projectItem, i18n.t)).toBe("Project memory");
+
+    await i18n.changeLanguage("zh-CN");
+    expect(itemLabel(operatorItem, i18n.t)).toBe("Operator 记忆");
+    expect(itemLabel(projectItem, i18n.t)).toBe("项目记忆");
+
+    await i18n.changeLanguage("en-US");
+  });
 });
