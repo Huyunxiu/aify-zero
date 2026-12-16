@@ -256,7 +256,7 @@ function Sidebar({
           data-sidebar="sidebar"
           data-slot="sidebar-inner"
           className={cn(
-            "flex min-h-0 w-full flex-1 flex-col bg-sidebar group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:shadow-sm group-data-[variant=floating]:ring-1 group-data-[variant=floating]:ring-sidebar-border p-2",
+            "flex min-h-0 w-full flex-1 flex-col bg-sidebar group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:shadow-sm group-data-[variant=floating]:ring-1 group-data-[variant=floating]:ring-sidebar-border py-2 pl-2",
             // 有拖拽区时，顶端的留白由它提供，这里不能再叠一层。
             isDesktopShell && "pt-0"
           )}

@@ -17,6 +17,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "../components/dropdown-menu";
+import { cn } from "../lib/utils";
 import { ComposerButton } from "./composer";
 
 /** One mark for each posture, so the toolbar reads at a glance and each row repeats it. */
@@ -55,7 +56,7 @@ export function ApprovalPolicySelect({
         <CurrentIcon className="size-4" />
         <span>{t(`approvalPolicy.values.${approvalPolicy}`)}</span>
       </DropdownMenuTrigger>
-      <DropdownMenuContent className="min-w-64">
+      <DropdownMenuContent className="w-[32rem] max-w-[calc(100vw-1rem)] font-normal">
         <DropdownMenuRadioGroup
           onValueChange={(value) => {
             if (APPROVAL_POLICIES.includes(value as ApprovalPolicy)) {
@@ -64,23 +65,44 @@ export function ApprovalPolicySelect({
           }}
           value={approvalPolicy}
         >
-          <DropdownMenuLabel>{t("approvalPolicy.label")}</DropdownMenuLabel>
+          <DropdownMenuLabel className="font-normal">
+            {t("approvalPolicy.label")}
+          </DropdownMenuLabel>
           {APPROVAL_POLICIES.map((policy) => {
             const PolicyIcon = POLICY_ICONS[policy];
+            const isUnrestricted = policy === "unrestricted";
 
             return (
               <DropdownMenuRadioItem
-                className="items-start py-1.5"
+                className={cn(
+                  "items-start py-1.5",
+                  isUnrestricted &&
+                    "text-destructive focus:text-destructive focus:**:text-destructive"
+                )}
                 // `Menu.RadioItem` keeps the menu open by default, unlike
                 // `Menu.Item`; a picker closes on the pick.
                 closeOnSelect
                 key={policy}
                 value={policy}
               >
-                <PolicyIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                <PolicyIcon
+                  className={cn(
+                    "mt-0.5 size-4 shrink-0",
+                    isUnrestricted
+                      ? "text-destructive"
+                      : "text-muted-foreground"
+                  )}
+                />
                 <div className="flex flex-col gap-0.5">
                   <span>{t(`approvalPolicy.values.${policy}`)}</span>
-                  <span className="text-muted-foreground text-xs">
+                  <span
+                    className={cn(
+                      "text-xs",
+                      isUnrestricted
+                        ? "text-muted-foreground!"
+                        : "text-muted-foreground"
+                    )}
+                  >
                     {t(`approvalPolicy.hints.${policy}`)}
                   </span>
                 </div>
