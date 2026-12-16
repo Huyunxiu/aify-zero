@@ -299,7 +299,7 @@ export function ProviderSettings() {
             <Fragment key={provider.id}>
               {index > 0 ? <SettingSeparator /> : null}
               <SettingItem
-                className="pr-2 text-left hover:bg-accent"
+                className="pr-2 text-left"
                 variant="muted"
                 render={<button aria-label={provider.name} type="button" />}
                 onClick={() =>
@@ -886,7 +886,19 @@ function ProviderWorkbench(props: {
                 <span className="text-muted-foreground text-xs tabular-nums">
                   {draft.models.length}
                 </span>
-                {provider === undefined ? null : (
+                {provider === undefined ? (
+                  <Button
+                    className="ml-auto"
+                    disabled={!canFetch}
+                    onClick={() => ensureModelList()}
+                    size="xs"
+                    type="button"
+                    variant="ghost"
+                  >
+                    <RefreshCw />
+                    {t("settings.provider.fetchModels")}
+                  </Button>
+                ) : (
                   <Button
                     className="ml-auto"
                     disabled={!canFetch}
@@ -902,20 +914,7 @@ function ProviderWorkbench(props: {
               </div>
 
               {provider === undefined ? (
-                modelList.phase === "idle" ? (
-                  <div className="py-2">
-                    <Button
-                      disabled={!canFetch}
-                      onClick={() => ensureModelList()}
-                      size="sm"
-                      type="button"
-                      variant="outline"
-                    >
-                      <RefreshCw />
-                      {t("settings.provider.fetchModels")}
-                    </Button>
-                  </div>
-                ) : (
+                modelList.phase === "idle" ? null : (
                   <ProviderModelPicker
                     modelList={modelList}
                     defaultModel={

@@ -241,6 +241,68 @@ test("the edit dialog adds models in a separate dialog", async ({ page }) => {
   }
 });
 
+test("a provider row keeps the setting group corners when hovered", async ({
+  page,
+}) => {
+  let stack: Stack | undefined;
+  let failed = false;
+
+  try {
+    stack = await startStack();
+    await openProviderSettings(page, stack.loginUrl);
+
+    const row = page.getByRole("button", { name: "Fake", exact: true });
+    await expect(row).toBeVisible();
+
+    const group = page.locator('[data-slot="item-group"]');
+    const radius = await group.evaluate(
+      (element) => getComputedStyle(element).borderTopLeftRadius
+    );
+    await row.hover();
+
+    await expect(row).toHaveCSS("border-top-left-radius", radius);
+    await expect(row).toHaveCSS("border-top-right-radius", radius);
+    await expect(row).toHaveCSS("border-bottom-left-radius", radius);
+    await expect(row).toHaveCSS("border-bottom-right-radius", radius);
+  } catch (error) {
+    failed = true;
+    throw error;
+  } finally {
+    await stack?.stop({
+      keep: failed || process.env.E2E_KEEP_ARTIFACTS === "1",
+    });
+  }
+});
+
+test("the create dialog puts Fetch models in the models header", async ({
+  page,
+}) => {
+  let stack: Stack | undefined;
+  let failed = false;
+
+  try {
+    stack = await startStack();
+    await openProviderSettings(page, stack.loginUrl);
+
+    await page.getByRole("button", { name: "Add provider" }).click();
+    const heading = page.getByRole("heading", { name: "Models", exact: true });
+    await expect(heading).toBeVisible();
+
+    await expect(
+      heading
+        .locator("..")
+        .getByRole("button", { name: "Fetch models", exact: true })
+    ).toBeVisible();
+  } catch (error) {
+    failed = true;
+    throw error;
+  } finally {
+    await stack?.stop({
+      keep: failed || process.env.E2E_KEEP_ARTIFACTS === "1",
+    });
+  }
+});
+
 test("a failed model list still accepts a model id entered by hand", async ({
   page,
 }) => {
