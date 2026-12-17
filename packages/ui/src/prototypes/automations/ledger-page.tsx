@@ -441,7 +441,7 @@ export function LedgerPage({
           </Button>
         </div>
       </header>
-      <div className="mx-auto flex w-full max-w-5xl flex-col px-[clamp(0.75rem,3vw,2.5rem)] pb-10">
+      <div className="mx-auto flex w-full max-w-6xl flex-col px-[clamp(0.75rem,3vw,2.5rem)] pt-5 pb-10">
         {waitingRuns > 0 ? (
           <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-info/20 bg-info/10 px-4 py-3 text-info">
             <InfoIcon aria-hidden className="size-4 shrink-0" />
