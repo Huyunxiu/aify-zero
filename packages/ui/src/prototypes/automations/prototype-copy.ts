@@ -13,7 +13,6 @@ export type PrototypeCopy = {
   readonly show: string;
   readonly sortLabel: string;
   readonly sortRuns: string;
-  readonly subtitle: string;
   readonly today: string;
   readonly tomorrow: string;
 };
@@ -33,7 +32,6 @@ const ENGLISH: PrototypeCopy = {
   show: "Show",
   sortLabel: "Sort automations",
   sortRuns: "Most runs",
-  subtitle: "Run Bot work on a schedule and review each run in one place.",
   today: "Today",
   tomorrow: "Tomorrow",
 };
@@ -53,7 +51,6 @@ const CHINESE: PrototypeCopy = {
   show: "查看",
   sortLabel: "排序自动化任务",
   sortRuns: "运行最多",
-  subtitle: "按计划运行 Bot 工作，并集中查看每次运行结果。",
   today: "今天",
   tomorrow: "明天",
 };
