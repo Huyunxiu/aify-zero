@@ -14,9 +14,9 @@ import { useTranslation } from "react-i18next";
 
 import { LedgerPage } from "./ledger-page";
 import type { LedgerLayout } from "./ledger-page";
+import { PrototypeAutomationDialog } from "./prototype-automation-dialog";
 import { createPrototypeAutomations, nextDueFor } from "./prototype-data";
 import type { PrototypeAutomation, PrototypeModel } from "./prototype-data";
-import { AutomationFormDialog } from "./prototype-form-dialog";
 import { PrototypeFrame } from "./prototype-frame";
 import { usePrototypeCopy } from "./prototype-shared";
 
@@ -138,7 +138,6 @@ export function AutomationsPrototype({
           )
         : [...previous, next]
     );
-    setEditor(null);
     toast({
       description: isNew ? copy.created : copy.saved,
       type: "success",
@@ -179,7 +178,7 @@ export function AutomationsPrototype({
       </PrototypeFrame>
 
       {editor === null ? null : (
-        <AutomationFormDialog
+        <PrototypeAutomationDialog
           automation={editor.automation}
           onClose={() => {
             setEditor(null);
