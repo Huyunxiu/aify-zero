@@ -22,6 +22,7 @@ import { Route as ShellSettingsGeneralRouteImport } from "./routes/_shell/settin
 import { Route as ShellSettingsMcpRouteImport } from "./routes/_shell/settings/mcp"
 import { Route as ShellSettingsProviderRouteImport } from "./routes/_shell/settings/provider"
 import { Route as ShellSettingsShortcutsRouteImport } from "./routes/_shell/settings/shortcuts"
+import { Route as ArtifactsSessionIdArtifactIdRouteImport } from "./routes/artifacts/$sessionId/$artifactId"
 import { Route as ShellBotsBotIdIndexRouteImport } from "./routes/_shell/bots/$botId/index"
 import { Route as ShellBotsBotIdSettingsIndexRouteImport } from "./routes/_shell/bots/$botId/settings/index"
 import { Route as ShellBotsBotIdSettingsArtifactsRouteImport } from "./routes/_shell/bots/$botId/settings/artifacts"
@@ -97,6 +98,12 @@ const ShellSettingsShortcutsRoute = ShellSettingsShortcutsRouteImport.update({
   path: "/shortcuts",
   getParentRoute: () => ShellSettingsRoute,
 } as any)
+const ArtifactsSessionIdArtifactIdRoute =
+  ArtifactsSessionIdArtifactIdRouteImport.update({
+    id: "/artifacts/$sessionId/$artifactId",
+    path: "/artifacts/$sessionId/$artifactId",
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ShellBotsBotIdIndexRoute = ShellBotsBotIdIndexRouteImport.update({
   id: "/",
   path: "/",
@@ -168,6 +175,7 @@ export interface FileRoutesByFullPath {
   "/settings/mcp": typeof ShellSettingsMcpRoute
   "/settings/provider": typeof ShellSettingsProviderRoute
   "/settings/shortcuts": typeof ShellSettingsShortcutsRoute
+  "/artifacts/$sessionId/$artifactId": typeof ArtifactsSessionIdArtifactIdRoute
   "/sessions/": typeof ShellSessionsIndexRoute
   "/settings/": typeof ShellSettingsIndexRoute
   "/bots/$botId/": typeof ShellBotsBotIdIndexRoute
@@ -190,6 +198,7 @@ export interface FileRoutesByTo {
   "/settings/mcp": typeof ShellSettingsMcpRoute
   "/settings/provider": typeof ShellSettingsProviderRoute
   "/settings/shortcuts": typeof ShellSettingsShortcutsRoute
+  "/artifacts/$sessionId/$artifactId": typeof ArtifactsSessionIdArtifactIdRoute
   "/sessions": typeof ShellSessionsIndexRoute
   "/settings": typeof ShellSettingsIndexRoute
   "/bots/$botId": typeof ShellBotsBotIdIndexRoute
@@ -216,6 +225,7 @@ export interface FileRoutesById {
   "/_shell/settings/mcp": typeof ShellSettingsMcpRoute
   "/_shell/settings/provider": typeof ShellSettingsProviderRoute
   "/_shell/settings/shortcuts": typeof ShellSettingsShortcutsRoute
+  "/artifacts/$sessionId/$artifactId": typeof ArtifactsSessionIdArtifactIdRoute
   "/_shell/sessions/": typeof ShellSessionsIndexRoute
   "/_shell/settings/": typeof ShellSettingsIndexRoute
   "/_shell/bots/$botId/": typeof ShellBotsBotIdIndexRoute
@@ -242,6 +252,7 @@ export interface FileRouteTypes {
     | "/settings/mcp"
     | "/settings/provider"
     | "/settings/shortcuts"
+    | "/artifacts/$sessionId/$artifactId"
     | "/sessions/"
     | "/settings/"
     | "/bots/$botId/"
@@ -264,6 +275,7 @@ export interface FileRouteTypes {
     | "/settings/mcp"
     | "/settings/provider"
     | "/settings/shortcuts"
+    | "/artifacts/$sessionId/$artifactId"
     | "/sessions"
     | "/settings"
     | "/bots/$botId"
@@ -289,6 +301,7 @@ export interface FileRouteTypes {
     | "/_shell/settings/mcp"
     | "/_shell/settings/provider"
     | "/_shell/settings/shortcuts"
+    | "/artifacts/$sessionId/$artifactId"
     | "/_shell/sessions/"
     | "/_shell/settings/"
     | "/_shell/bots/$botId/"
@@ -306,6 +319,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ShellRoute: typeof ShellRouteWithChildren
+  ArtifactsSessionIdArtifactIdRoute: typeof ArtifactsSessionIdArtifactIdRoute
 }
 
 declare module "@tanstack/react-router" {
@@ -400,6 +414,13 @@ declare module "@tanstack/react-router" {
       fullPath: "/settings/shortcuts"
       preLoaderRoute: typeof ShellSettingsShortcutsRouteImport
       parentRoute: typeof ShellSettingsRoute
+    }
+    "/artifacts/$sessionId/$artifactId": {
+      id: "/artifacts/$sessionId/$artifactId"
+      path: "/artifacts/$sessionId/$artifactId"
+      fullPath: "/artifacts/$sessionId/$artifactId"
+      preLoaderRoute: typeof ArtifactsSessionIdArtifactIdRouteImport
+      parentRoute: typeof rootRouteImport
     }
     "/_shell/bots/$botId/": {
       id: "/_shell/bots/$botId/"
@@ -547,6 +568,7 @@ const ShellRouteWithChildren = ShellRoute._addFileChildren(ShellRouteChildren)
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ShellRoute: ShellRouteWithChildren,
+  ArtifactsSessionIdArtifactIdRoute: ArtifactsSessionIdArtifactIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

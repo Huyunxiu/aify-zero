@@ -1,3 +1,5 @@
+import { createElement, Fragment } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vitest";
 
 import { BOT_SECTIONS } from "../src/blocks/bots/bot-sections";
@@ -17,6 +19,7 @@ import { i18n } from "../src/i18n";
 describe("Artifacts workbench registration", () => {
   test("registers artifacts view in SessionPanel pickable views and tab reducer", () => {
     const tab: PanelTab = {
+      artifact: null,
       files: null,
       id: "art-tab",
       side: null,
@@ -38,5 +41,128 @@ describe("Artifacts workbench registration", () => {
   test("registers Bot artifacts portfolio route and tool-present-artifact step view", () => {
     expect(BOT_SECTIONS.map((section) => section.key)).toContain("artifacts");
     expect(stepViews["tool-present-artifact"]).toBeTypeOf("function");
+  });
+
+  test("opens one top-level artifact detail tab per artifact beside the list tab", () => {
+    let state = panelReducer(initialPanelState("new"), {
+      id: "list",
+      type: "showView",
+      view: "artifacts",
+    });
+    const artifact = {
+      artifactId: "art-1",
+      kind: "html" as const,
+      title: "Landing Page",
+    };
+    state = panelReducer(state, {
+      artifact,
+      id: "detail-a",
+      type: "openArtifact",
+    });
+    state = panelReducer(state, {
+      artifact: {
+        artifactId: "art-2",
+        kind: "markdown" as const,
+        title: "Notes",
+      },
+      id: "detail-b",
+      type: "openArtifact",
+    });
+    const opened = {
+      active: state.activeId,
+      tabs: state.tabs.map((tab) => [tab.id, tab.view]),
+    };
+    state = panelReducer(state, { id: "list", type: "select" });
+    state = panelReducer(state, {
+      artifact,
+      id: "detail-dup",
+      type: "openArtifact",
+    });
+    expect(opened).toStrictEqual({
+      active: "detail-b",
+      tabs: [
+        ["list", "artifacts"],
+        ["detail-a", "artifact"],
+        ["detail-b", "artifact"],
+      ],
+    });
+    expect({ active: state.activeId, count: state.tabs.length }).toStrictEqual({
+      active: "detail-a",
+      count: 3,
+    });
+  });
+
+  test("reusing an artifact detail tab applies the newly requested revision pin", () => {
+    let state = panelReducer(initialPanelState("new"), {
+      artifact: {
+        artifactId: "art-1",
+        kind: "html" as const,
+        title: "Landing Page",
+      },
+      id: "detail-a",
+      type: "openArtifact",
+    });
+    state = panelReducer(state, {
+      artifact: {
+        artifactId: "art-1",
+        kind: "html" as const,
+        pinnedRevisionNumber: 1,
+        title: "Landing Page",
+      },
+      id: "detail-b",
+      type: "openArtifact",
+    });
+    const [pinned] = state.tabs;
+    state = panelReducer(state, {
+      artifact: {
+        artifactId: "art-1",
+        kind: "html" as const,
+        title: "Landing Page",
+      },
+      id: "detail-c",
+      type: "openArtifact",
+    });
+    const [latest] = state.tabs;
+    expect({
+      pinned: pinned?.artifact?.pinnedRevisionNumber ?? null,
+      pinnedTabCount: state.tabs.length,
+      latest: latest?.artifact?.pinnedRevisionNumber ?? null,
+    }).toStrictEqual({ pinned: 1, pinnedTabCount: 1, latest: null });
+  });
+
+  test("labels an artifact tab by title and clears its pinned version badge", () => {
+    const artifact = {
+      artifactId: "art-1",
+      kind: "html" as const,
+      pinnedRevisionNumber: 1,
+      title: "Landing Page",
+    };
+    let state = panelReducer(initialPanelState("new"), {
+      artifact,
+      id: "detail-a",
+      type: "openArtifact",
+    });
+    const [pinned] = state.tabs;
+    const pinnedDescription = describeTab(pinned!, i18n.t);
+    state = panelReducer(state, { id: "detail-a", type: "clearArtifactPin" });
+    const [cleared] = state.tabs;
+    const clearedDescription = describeTab(cleared!, i18n.t);
+    expect({
+      clearedLabel: clearedDescription.label,
+      clearedPin: cleared?.artifact?.pinnedRevisionNumber ?? null,
+      pinnedLabel: pinnedDescription.label,
+      pinnedContent: renderToStaticMarkup(
+        createElement(Fragment, null, pinnedDescription.content)
+      ),
+      pinnedIcon: renderToStaticMarkup(
+        createElement(Fragment, null, pinnedDescription.icon)
+      ),
+    }).toStrictEqual({
+      clearedLabel: "Landing Page",
+      clearedPin: null,
+      pinnedLabel: "Landing Page",
+      pinnedContent: expect.stringContaining("v1"),
+      pinnedIcon: expect.stringContaining("<svg"),
+    });
   });
 });

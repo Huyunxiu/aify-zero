@@ -14,6 +14,7 @@ import {
 } from "node:fs/promises";
 import {
   basename,
+  dirname,
   isAbsolute,
   join,
   posix,
@@ -49,6 +50,7 @@ export interface SaveArtifactSnapshotInput {
   readonly allowedRoots: readonly string[];
   readonly primaryProjectDir: string;
   readonly entryPath?: string;
+  readonly baseSourcePath?: string | null;
   readonly limits?: SnapshotLimits;
 }
 
@@ -274,18 +276,60 @@ function resolveEntryPath(
     return match.relativePath;
   }
 
+  return defaultArtifactEntryPath(files);
+}
+
+/**
+ * Pick the default entry file of an Artifact Revision when the caller names none.
+ *
+ * @param files - The files in one revision.
+ * @returns The single file, the root HTML file, or `null`.
+ */
+export function defaultArtifactEntryPath(
+  files: readonly Pick<ArtifactFileEntry, "relativePath">[]
+): string | null {
   if (files.length === 1) {
     return files[0]?.relativePath ?? null;
   }
-
-  const rootHtml = files.find(
-    (f) => f.relativePath === "index.html" || f.relativePath === "index.htm"
-  );
-  if (rootHtml) {
-    return rootHtml.relativePath;
+  if (files.some((file) => file.relativePath === "index.html")) {
+    return "index.html";
   }
-
+  if (files.some((file) => file.relativePath === "index.htm")) {
+    return "index.htm";
+  }
   return null;
+}
+
+async function resolveBaseSourceDirectory(
+  baseSourcePath: string | null | undefined,
+  primaryProjectDir: string,
+  realRoots: readonly string[]
+): Promise<string | null> {
+  if (baseSourcePath === null || baseSourcePath === undefined) {
+    return null;
+  }
+  const { absolute } = resolveToolPath(baseSourcePath, primaryProjectDir);
+  let real: string;
+  try {
+    real = await realpath(absolute);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `Cannot align incremental artifact paths: base source path "${baseSourcePath}" is unavailable (${reason})`,
+      { cause: error }
+    );
+  }
+  assertWithinRoots(real, realRoots, baseSourcePath);
+  const info = await stat(real);
+  if (info.isDirectory()) {
+    return real;
+  }
+  if (info.isFile()) {
+    return dirname(real);
+  }
+  throw new Error(
+    `Cannot align incremental artifact paths: base source path "${baseSourcePath}" is not a file or directory`
+  );
 }
 
 /**
@@ -307,6 +351,11 @@ export async function saveArtifactSnapshot(
   const realRoots = await resolveAllowedRoots(input.allowedRoots);
   const primaryRealDir = await realpath(input.primaryProjectDir).catch(() =>
     resolvePath(input.primaryProjectDir)
+  );
+  const baseSourceRealDir = await resolveBaseSourceDirectory(
+    input.baseSourcePath,
+    input.primaryProjectDir,
+    realRoots
   );
 
   const discovered: DiscoveredFile[] = [];
@@ -330,9 +379,13 @@ export async function saveArtifactSnapshot(
       if (!multipleInputs) {
         singleResolvedAbsolute = absolute;
       }
+      let dirPrefix = multipleInputs ? basename(real) : "";
+      if (baseSourceRealDir !== null && isWithinRoot(baseSourceRealDir, real)) {
+        dirPrefix = toPosixPath(relative(baseSourceRealDir, real));
+      }
       await collectDirectoryFiles({
         dirRealPath: real,
-        prefix: multipleInputs ? basename(real) : "",
+        prefix: dirPrefix,
         realRoots,
         maxFiles,
         out: discovered,
@@ -345,9 +398,14 @@ export async function saveArtifactSnapshot(
       if (!multipleInputs) {
         singleResolvedAbsolute = absolute;
       }
+      const relativeToBase =
+        baseSourceRealDir !== null && isWithinRoot(baseSourceRealDir, real)
+          ? toPosixPath(relative(baseSourceRealDir, real))
+          : "";
       discovered.push({
         realPath: real,
-        relativePath: basename(absolute),
+        relativePath:
+          relativeToBase !== "" ? relativeToBase : basename(absolute),
         size: targetStat.size,
       });
     } else {

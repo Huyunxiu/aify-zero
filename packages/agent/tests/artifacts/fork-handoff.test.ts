@@ -93,6 +93,7 @@ describe("AgentRunner.fork artifact inheritance", () => {
     const artifacts: ArtifactStorePort = {
       present: vi.fn<ArtifactStorePort["present"]>(),
       adoptFromSubagent: vi.fn<ArtifactStorePort["adoptFromSubagent"]>(),
+      getLatestByKey: vi.fn<ArtifactStorePort["getLatestByKey"]>(),
       listSessionArtifacts: vi.fn<ArtifactStorePort["listSessionArtifacts"]>(),
       listSubagentArtifacts:
         vi.fn<ArtifactStorePort["listSubagentArtifacts"]>(),

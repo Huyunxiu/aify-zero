@@ -38,6 +38,7 @@ describe("panel tabs", () => {
     expect(state.activeId).toBe("agent");
     expect(state.tabs).toStrictEqual([
       {
+        artifact: null,
         files: null,
         id: "agent",
         side: null,
@@ -69,6 +70,7 @@ describe("panel tabs", () => {
     expect(state.activeId).toBe("activity");
     expect(state.tabs).toStrictEqual([
       {
+        artifact: null,
         files: null,
         id: "activity",
         side: null,
@@ -87,7 +89,14 @@ describe("panel tabs", () => {
 
     expect(state.activeId).toBe("new");
     expect(state.tabs).toStrictEqual([
-      { files: null, id: "new", side: null, subagent: null, view: "files" },
+      {
+        artifact: null,
+        files: null,
+        id: "new",
+        side: null,
+        subagent: null,
+        view: "files",
+      },
     ]);
   });
 
@@ -154,6 +163,7 @@ describe("panel tabs", () => {
     expect(state.activeId).toBe("a");
     expect(state.tabs).toStrictEqual([
       {
+        artifact: null,
         files: null,
         id: "a",
         side: { sessionId: "side-1" },
@@ -216,7 +226,14 @@ describe("panel tabs", () => {
     );
 
     expect(state.tabs).toStrictEqual([
-      { files: null, id: "a", side: null, subagent: null, view: null },
+      {
+        artifact: null,
+        files: null,
+        id: "a",
+        side: null,
+        subagent: null,
+        view: null,
+      },
     ]);
     expect(state.activeId).toBe("a");
   });

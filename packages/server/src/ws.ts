@@ -392,7 +392,8 @@ export const attachWebSocket = (
             upgradeChannel(
               websocket,
               runtime.outboxChannels,
-              runtime.botsChanged
+              runtime.botsChanged,
+              runtime.artifactsChanged
             );
           } catch (error) {
             logger.error("[ws] upgrade failed", error);

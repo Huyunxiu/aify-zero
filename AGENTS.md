@@ -55,6 +55,10 @@ Multi-context: a root `GLOSSARY-MAP.md` points at one `GLOSSARY.md` per app and 
 
 Use Conventional Commits. The `commit-msg` hook rejects a message that breaks the rules. Put the Linear key in the `Refs:` footer, not in the subject. Do not use `git commit --no-verify`. See `docs/agents/commit-message.md`.
 
+### Pull request evidence
+
+The Evidence section must include `- **Uncovered:**` copied from the latest acceptance report's `Uncovered Scope`.
+
 ### Language
 
 Every document is English and has a Chinese copy. A new or changed code comment is English; a comment a change does not touch keeps the language of its file. See `docs/agents/language.md`.

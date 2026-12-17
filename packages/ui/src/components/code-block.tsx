@@ -60,7 +60,7 @@ function CodeBlockTitle({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="code-block-title"
       className={cn(
-        "min-w-0 truncate font-mono text-[11px] tracking-[0.12em] text-muted-foreground uppercase group-data-[variant=destructive]/code-block:text-destructive",
+        "min-w-0 truncate font-mono text-xs tracking-[0.12em] text-muted-foreground uppercase group-data-[variant=destructive]/code-block:text-destructive",
         className
       )}
       {...props}
@@ -185,7 +185,7 @@ function CodeBlockContent({
         dir="ltr"
         style={{ counterReset: `line ${startLine - 1}`, ...style }}
         className={cn(
-          "min-h-0 min-w-0 px-3 py-3 text-start font-mono text-xs leading-[1.6] outline-none data-wrap:wrap-break-word data-wrap:whitespace-pre-wrap",
+          "min-h-0 min-w-0 px-3 py-3 text-start font-mono text-xs outline-none data-wrap:wrap-break-word data-wrap:whitespace-pre-wrap",
           className
         )}
         {...props}

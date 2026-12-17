@@ -569,4 +569,38 @@ describe("artifact oRPC router & store lifecycle", () => {
       server.client.artifact.list({ sessionId: "s-last-rev" })
     ).resolves.toStrictEqual({ artifacts: [] });
   });
+
+  test("prepareLocalOpen materializes named files with real extensions and cleans them on delete", async () => {
+    const seeded = await seedSessionArtifact({
+      sessionId: "s-local-open",
+      key: "brief",
+      title: "Architecture Brief",
+      relPath: "docs/architecture-brief.md",
+      content: "# Architecture\n\nReady to open.",
+      turnId: "t1",
+    });
+    const artifactId = seeded.presented.artifact.id;
+    const revisionId = seeded.presented.artifact.currentRevision.id;
+
+    const first = await server.client.artifact.prepareLocalOpen({
+      artifactId,
+      revisionId,
+    });
+    const second = await server.client.artifact.prepareLocalOpen({
+      artifactId,
+      revisionId,
+    });
+
+    expect(first.path).toBe(second.path);
+    expect(first.path.endsWith("/architecture-brief.md")).toBeTruthy();
+    expect(readFileSync(first.path, "utf-8")).toBe(
+      "# Architecture\n\nReady to open."
+    );
+
+    await server.client.artifact.delete({ artifactId });
+    await expect(stat(first.path)).rejects.toThrow(/ENOENT/i);
+    await expect(
+      stat(artifactObjectPath(seeded.sessionDir, seeded.sha256))
+    ).rejects.toThrow(/ENOENT/i);
+  });
 });

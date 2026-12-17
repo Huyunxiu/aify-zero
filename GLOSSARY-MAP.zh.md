@@ -57,5 +57,5 @@
   「记忆」类目也用它显示记忆索引。「历史检索」定义在 `packages/agent/GLOSSARY.md`；server 只为它
   建索引，不另造词。
 - **packages/agent → packages/ui, packages/server**：「Artifact（产物）」与「Artifact Revision
-  （产物版本）」定义在 `packages/agent/GLOSSARY.md`。「产物视图」「产物卡片条」
+  （产物版本）」定义在 `packages/agent/GLOSSARY.md`。「产物视图」「产物卡片条」「产物页」
   （`packages/ui/GLOSSARY.md`）以及服务端的产物路由都沿用这两个词，不再为交付物或快照另造词。

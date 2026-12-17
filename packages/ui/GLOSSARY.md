@@ -115,15 +115,28 @@ units of its kind in a popover, and the row's action opens the `Activity View`.
 _Avoid_: Activity bar, status bar, jobs bar
 
 **Artifacts View**:
-A view in the session panel that lists a session's **Artifacts** newest first, switches between
-**Artifact Revisions**, renders their preview, and offers actions to export, restore, archive, or
-delete them.
+A view in the session panel that lists a session's **Artifacts** newest first. Clicking a row opens
+that **Artifact** in an **Artifact Detail Tab**.
 _Avoid_: Deliverables panel, preview workbench, canvas
+
+**Artifact Detail Tab**:
+A session panel tab beside the **Artifacts View** that shows one **Artifact**. It switches between
+**Artifact Revisions**, renders their previews, and offers actions to export, restore, archive, or
+delete the Artifact.
+_Avoid_: Artifact detail view, artifact preview tab
 
 **Artifact Strip**:
 The compact row of **Artifact** cards at the bottom of an assistant turn that presented or updated
-one or more **Artifacts**. Clicking a card opens that **Artifact** in the **Artifacts View**.
+one or more **Artifacts**. Clicking a card selects that **Artifact** in the **Artifacts View**;
+clicking its row opens the **Artifact Detail Tab**.
 _Avoid_: Output bar, deliverables strip, attachment bar
+
+**Artifact Page**:
+A standalone full-viewport screen at `/artifacts/$sessionId/$artifactId` that displays one
+**Artifact** and its **Artifact Revisions** outside the sidebar shell and without mounting a
+**Session Host**. Opening it from a browser launches a new tab; opening it from the desktop shell
+navigates the current window to full screen.
+_Avoid_: Fullscreen canvas, standalone preview, artifact popup
 
 **Block**:
 One segment of the interface, made of components, that owns the code computing its own

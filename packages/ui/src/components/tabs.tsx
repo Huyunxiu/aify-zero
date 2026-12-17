@@ -142,7 +142,11 @@ function TabStripTrigger({
         )}
       >
         {icon}
-        <span className="min-w-0 truncate">{children}</span>
+        {typeof children === "string" ? (
+          <span className="min-w-0 truncate">{children}</span>
+        ) : (
+          <span className="flex min-w-0 items-center gap-1">{children}</span>
+        )}
       </span>
       {onClose === undefined ? null : (
         <button

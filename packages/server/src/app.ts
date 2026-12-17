@@ -18,6 +18,7 @@ import type { MiddlewareHandler } from "hono";
 import { languageDetector } from "hono/language";
 import { requestId } from "hono/request-id";
 
+import { registerArtifactAssetRoutes } from "./artifact/artifact-assets.route";
 import { registerArtifactRoutes } from "./artifact/artifact.route";
 import {
   registerAssetRoutes,
@@ -161,6 +162,8 @@ export const createApp = ({
   registerAttachmentRoutes(app, { paths: runtime.paths });
   // Versioned Artifact snapshots: immutable opaque-sandbox preview & Range byte outlet.
   registerArtifactRoutes(app, runtime.artifactStore);
+  // Version-pinned @ui-sdk/web runtime assets for interactive HTML Artifacts.
+  registerArtifactAssetRoutes(app);
 
   // An Access Token covers `/api/*` only, so the app shell loads unauthenticated.
   app.use("/api/*", requireAuth);

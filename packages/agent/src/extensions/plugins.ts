@@ -1,8 +1,9 @@
 import { renderProjectContext } from "../context-files";
 import type { ContextFile } from "../context-files";
-import { loadContextFiles, loadSkills } from "../resources";
+import { loadContextFiles, loadSkillManager } from "../resources";
 import type { ContextSource, SkillSource } from "../resources/types";
-import { SKILL_DIRS, SkillManager } from "../skill/skill-manager";
+import { SKILL_DIRS } from "../skill/skill-manager";
+import type { SkillManager } from "../skill/skill-manager";
 import { createLoadSkillTool } from "../tools/load-skill";
 import type {
   ExtensionAPI,
@@ -61,10 +62,11 @@ export class SkillExtension extends Extension {
   }
 
   async init(api: ExtensionAPI): Promise<void> {
-    const skills = await loadSkills(this.#sources, {
-      projectDir: primaryProjectDir(api.agent),
-    });
-    const manager = SkillManager.fromSkills(skills, { dirs: this.#dirs });
+    const manager = await loadSkillManager(
+      this.#sources,
+      { projectDir: primaryProjectDir(api.agent) },
+      this.#dirs
+    );
     this.#manager = manager;
 
     api.tool(

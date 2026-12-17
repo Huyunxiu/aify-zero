@@ -37,6 +37,11 @@ export const restoreArtifactInput = z.object({
   targetPath: z.string().min(1).optional(),
 });
 
+export const prepareLocalOpenArtifactInput = z.object({
+  artifactId: z.string().min(1),
+  revisionId: z.string().min(1),
+});
+
 export const adoptArtifactIntoSessionInput = z.object({
   sourceArtifactId: z.string().min(1),
   sourceRevisionId: z.string().min(1).optional(),

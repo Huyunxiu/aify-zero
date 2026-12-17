@@ -6,7 +6,10 @@
  * tab carries the session it reads, so that state follows the tab and two tabs
  * never share it. Only what a unit test can reach belongs here.
  */
-import type { SubagentDelegateBot } from "@workspace/agent-client";
+import type {
+  ArtifactKind,
+  SubagentDelegateBot,
+} from "@workspace/agent-client";
 
 import type { FileOpenTarget } from "../markdown-link";
 import { targetAfterSelect } from "./target";
@@ -14,12 +17,23 @@ import { targetAfterSelect } from "./target";
 /** 面板能打开的视图类型。 */
 export type SessionPanelView =
   | "activity"
+  | "artifact"
   | "artifacts"
   | "files"
   | "review"
   | "side"
   | "subagent"
   | "terminal";
+
+/** The state of one artifact detail tab, a sibling of the Artifacts list tab. */
+export type ArtifactTabState = {
+  readonly artifactId: string;
+  readonly kind: ArtifactKind;
+  /** The old revision to keep showing from a chat request; absent for latest. */
+  readonly pinnedRevisionId?: string;
+  readonly pinnedRevisionNumber?: number;
+  readonly title: string;
+};
 
 /** 文件标签自己的状态。 */
 export type FilesTabState = {
@@ -65,6 +79,8 @@ export type SideTabState = {
 
 /** 标签栏里的一个标签；`view` 为 null 时是新标签页。 */
 export type PanelTab = {
+  /** The state of an artifact detail tab; null for every other tab. */
+  readonly artifact: ArtifactTabState | null;
   /** 文件标签的状态；其他标签为 null。 */
   readonly files: FilesTabState | null;
   readonly id: string;
@@ -84,7 +100,13 @@ export type PanelState = {
 /** 面板操作；新标签的 id 由调用方生成，reducer 保持纯函数。 */
 export type PanelAction =
   | { readonly id: string; readonly type: "addTab" }
+  | { readonly id: string; readonly type: "clearArtifactPin" }
   | { readonly id: string; readonly type: "close" }
+  | {
+      readonly artifact: ArtifactTabState;
+      readonly id: string;
+      readonly type: "openArtifact";
+    }
   | {
       readonly id: string;
       readonly request: FileOpenTarget;
@@ -130,7 +152,14 @@ export type PanelAction =
 
 /** 一个空的新标签页。 */
 function newTab(id: string): PanelTab {
-  return { files: null, id, side: null, subagent: null, view: null };
+  return {
+    artifact: null,
+    files: null,
+    id,
+    side: null,
+    subagent: null,
+    view: null,
+  };
 }
 
 /**
@@ -220,10 +249,65 @@ export function panelReducer(
         tabs: [...state.tabs, newTab(action.id)],
       };
     }
+    case "openArtifact": {
+      const open = state.tabs.find(
+        (tab) =>
+          tab.view === "artifact" &&
+          tab.artifact?.artifactId === action.artifact.artifactId
+      );
+
+      if (open !== undefined) {
+        return {
+          ...state,
+          activeId: open.id,
+          tabs: replaceTab(state.tabs, {
+            ...open,
+            artifact: action.artifact,
+          }),
+        };
+      }
+
+      return {
+        activeId: action.id,
+        tabs: placeTab(state.tabs, {
+          artifact: action.artifact,
+          files: null,
+          id: action.id,
+          side: null,
+          subagent: null,
+          view: "artifact",
+        }),
+      };
+    }
+    case "clearArtifactPin": {
+      const tab = state.tabs.find(
+        (item) =>
+          item.id === action.id &&
+          item.view === "artifact" &&
+          item.artifact !== null
+      );
+
+      if (tab?.artifact === null || tab?.artifact === undefined) {
+        return state;
+      }
+
+      return {
+        ...state,
+        tabs: replaceTab(state.tabs, {
+          ...tab,
+          artifact: {
+            artifactId: tab.artifact.artifactId,
+            kind: tab.artifact.kind,
+            title: tab.artifact.title,
+          },
+        }),
+      };
+    }
     case "openView": {
       return {
         activeId: action.id,
         tabs: placeTab(state.tabs, {
+          artifact: null,
           files: null,
           id: action.id,
           // A Side Session view needs a session to read; the chooser page is
@@ -254,6 +338,7 @@ export function panelReducer(
           ? active
           : state.tabs.find((tab) => tab.view === "files");
       const tab: PanelTab = existing ?? {
+        artifact: null,
         files: null,
         id: action.id,
         side: null,
@@ -298,6 +383,7 @@ export function panelReducer(
       return {
         activeId: action.id,
         tabs: placeTab(state.tabs, {
+          artifact: null,
           files: null,
           id: action.id,
           side: null,
@@ -336,6 +422,7 @@ export function panelReducer(
       return {
         activeId: action.id,
         tabs: placeTab(state.tabs, {
+          artifact: null,
           files: null,
           id: action.id,
           side: action.side,

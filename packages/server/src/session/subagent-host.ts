@@ -43,7 +43,10 @@ import type { SettingsService } from "../routers/settings/settings.service";
 import type { SandboxRegistry } from "../sandbox/registry";
 import type { SQLiteArtifactStore } from "../storage/artifact-store";
 import type { SQLiteStore } from "../storage/sqlite-store";
-import { createBotContextSource, createBotSkillSource } from "./directories";
+import {
+  createBotContextSource,
+  createSessionSkillSources,
+} from "./directories";
 import type { SessionDirectoryResolver } from "./directories";
 import { acceptedEffort } from "./host";
 import {
@@ -301,7 +304,7 @@ export function createSubagentHostResolver(deps: SubagentHostResolverDeps) {
         }),
         new SkillExtension({
           id: "filesystem-skills",
-          sources: [createBotSkillSource(dirs)],
+          sources: createSessionSkillSources(dirs),
         }),
         new ContextExtension({
           id: "filesystem-context",

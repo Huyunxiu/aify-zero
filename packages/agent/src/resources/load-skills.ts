@@ -37,6 +37,23 @@ export async function loadSkills(
   return skills;
 }
 
+/**
+ * Load every skill source and build the manager that ranks the result.
+ *
+ * @param sources - The Skill sources to load.
+ * @param context - The resource load context.
+ * @param dirs - The directory order used to rank skills.
+ * @returns The initialized SkillManager.
+ */
+export async function loadSkillManager(
+  sources: readonly SkillSource[],
+  context: ResourceLoadContext,
+  dirs: readonly string[] = SKILL_DIRS
+): Promise<SkillManager> {
+  const skills = await loadSkills(sources, context);
+  return SkillManager.fromSkills(skills, { dirs });
+}
+
 export type FileSystemSkillSourceOptions = {
   dirs?: readonly string[];
   botSkillsDir?: string;

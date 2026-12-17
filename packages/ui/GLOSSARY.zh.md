@@ -97,14 +97,25 @@ Composer 上方的一行，说明会话在自己身后跑着什么。点一个�
 _Avoid_: 活动条、状态栏、任务栏
 
 **产物视图 (Artifacts View)**:
-会话面板里的一个视图，按最新优先列出会话的 **Artifact**，支持切换 **Artifact Revision**、
-渲染预览，并提供导出、恢复到工作区、归档和删除操作。
+会话面板里的一个视图，按最新优先列出会话的 **Artifact**。点击一行会在一个 **产物详情标签**中
+打开该 **Artifact**。
 _Avoid_: 成果面板、预览工作台、canvas
+
+**产物详情标签 (Artifact Detail Tab)**:
+位于 **产物视图**旁的会话面板标签，显示单个 **Artifact**。它切换 **Artifact Revision**，
+渲染预览，并提供导出、恢复、归档和删除该 Artifact 的操作。
+_Avoid_: 产物详情视图、产物预览标签
 
 **产物卡片条 (Artifact Strip)**:
 在呈现或更新了一个或多个 **Artifact** 的 assistant 回合底部显示的紧凑卡片行。点击卡片会在
-**产物视图**里打开对应的 **Artifact**。
+**产物视图**里选中对应的 **Artifact**；点击它所在的行会打开 **产物详情标签**。
 _Avoid_: 成果条、交付栏、附件条
+
+**产物页 (Artifact Page)**:
+位于 `/artifacts/$sessionId/$artifactId` 的独立全屏视口页面，在侧栏外壳之外、且不挂载
+**Session Host** 的前提下展示单个 **Artifact** 及其 **Artifact Revision**。在浏览器中打开会
+启动新标签页；在桌面外壳中打开会在当前窗口内切到全屏视图。
+_Avoid_: 全屏画布、独立预览、产物弹窗
 
 **块 (Block)**:
 界面的一段，由组件拼成，并拥有算自己那段内容的代码。侧栏、一节设置、一步的视图都是块。

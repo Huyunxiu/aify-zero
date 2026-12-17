@@ -5,10 +5,13 @@ import type {
   TurnSummary,
 } from "@workspace/agent-client";
 import { Badge } from "@workspace/ui/components/badge";
-import { ChevronRightIcon } from "lucide-react";
+import { hasDesktopBridge } from "@workspace/ui/lib/desktop";
+import { ChevronRightIcon, Maximize2Icon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { ArtifactKindIcon } from "./preview/artifact-kind-icon";
+import { ARTIFACT_UI_FEATURES } from "./preview/artifact-ui-features";
+import { useOpenArtifactPage } from "./preview/artifact-url";
 
 /** Collect unique Artifact pointers from persisted `TurnSummary` and live streaming step parts. */
 export function collectTurnArtifacts(
@@ -48,6 +51,7 @@ export function collectTurnArtifacts(
 
 export type ArtifactStripProps = {
   readonly artifacts: readonly TurnArtifactSummary[];
+  readonly sessionId?: string;
   readonly onOpenArtifact?: (target: {
     readonly artifactId: string;
     readonly revisionNumber?: number;
@@ -57,9 +61,14 @@ export type ArtifactStripProps = {
 /** Compact horizontal row of Artifact cards displayed at the bottom of an assistant turn. */
 export function ArtifactStrip({
   artifacts,
+  sessionId,
   onOpenArtifact,
 }: ArtifactStripProps) {
   const { t } = useTranslation();
+  const openArtifactPage = useOpenArtifactPage();
+  const openPageLabel = hasDesktopBridge()
+    ? t("artifacts.openFullScreen")
+    : t("artifacts.openInNewTab");
 
   if (artifacts.length === 0) {
     return null;
@@ -72,29 +81,50 @@ export function ArtifactStrip({
       data-part="artifact-strip"
     >
       {artifacts.map((item) => (
-        <button
-          className="inline-flex max-w-full cursor-pointer items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-1.5 text-left transition-colors hover:bg-accent hover:text-accent-foreground active:scale-[0.98]"
+        <div
+          className="inline-flex max-w-full items-center overflow-hidden rounded-lg border border-border bg-card transition-colors hover:bg-accent/60"
           key={`${item.artifactId}:${item.revisionNumber}`}
-          onClick={() =>
-            onOpenArtifact?.({
-              artifactId: item.artifactId,
-              revisionNumber: item.revisionNumber,
-            })
-          }
-          type="button"
         >
-          <ArtifactKindIcon
-            className="size-4 shrink-0 text-muted-foreground"
-            kind={item.kind}
-          />
-          <span className="max-w-48 truncate font-medium text-foreground text-xs">
-            {item.title}
-          </span>
-          <Badge className="h-4 px-1.5 text-[10px]" variant="secondary">
-            v{item.revisionNumber}
-          </Badge>
-          <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground" />
-        </button>
+          <button
+            className="inline-flex min-w-0 cursor-pointer items-center gap-2 px-2.5 py-1.5 text-left transition-colors hover:text-accent-foreground active:scale-[0.98]"
+            onClick={() =>
+              onOpenArtifact?.({
+                artifactId: item.artifactId,
+                revisionNumber: item.revisionNumber,
+              })
+            }
+            type="button"
+          >
+            <ArtifactKindIcon
+              className="size-4 shrink-0 text-muted-foreground"
+              kind={item.kind}
+            />
+            <span className="max-w-48 truncate font-medium text-foreground text-xs">
+              {item.title}
+            </span>
+            <Badge className="h-4 px-1.5 text-xs" variant="secondary">
+              v{item.revisionNumber}
+            </Badge>
+            <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground" />
+          </button>
+          {ARTIFACT_UI_FEATURES.fullscreenPage && sessionId ? (
+            <button
+              aria-label={openPageLabel}
+              className="inline-flex shrink-0 cursor-pointer items-center justify-center border-l border-border px-2 py-1.5 text-muted-foreground transition-colors hover:text-foreground"
+              onClick={() =>
+                openArtifactPage({
+                  sessionId,
+                  artifactId: item.artifactId,
+                  revisionNumber: item.revisionNumber,
+                })
+              }
+              title={openPageLabel}
+              type="button"
+            >
+              <Maximize2Icon className="size-3.5" />
+            </button>
+          ) : null}
+        </div>
       ))}
     </div>
   );

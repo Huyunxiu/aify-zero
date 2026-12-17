@@ -85,6 +85,9 @@ contextBridge.exposeInMainWorld("aifyDesktop", {
   /** Open a local directory or file in the OS file manager; returns "" on success. */
   openPath: (targetPath: string): Promise<string> =>
     ipcRenderer.invoke(IPC_CHANNELS.OPEN_PATH, targetPath) as Promise<string>,
+  /** Open an HTTP(S) URL in the system browser. */
+  openExternal: (targetUrl: string): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.OPEN_EXTERNAL, targetUrl) as Promise<void>,
 });
 
 window.addEventListener("message", (event) => {

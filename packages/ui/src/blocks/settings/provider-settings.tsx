@@ -892,7 +892,7 @@ function ProviderWorkbench(props: {
                           <span className="truncate text-sm">{model.name}</span>
                           {(model.reasoning ?? true) ? (
                             <Badge
-                              className="h-4 shrink-0 px-1 text-[10px]"
+                              className="h-4 shrink-0 px-1 text-xs"
                               variant="outline"
                             >
                               {t("modelCapability.reasoning")}
@@ -900,7 +900,7 @@ function ProviderWorkbench(props: {
                           ) : null}
                         </span>
                         {model.name === model.id ? null : (
-                          <span className="block truncate font-mono text-[11px] text-muted-foreground">
+                          <span className="block truncate font-mono text-xs text-muted-foreground">
                             {model.id}
                           </span>
                         )}

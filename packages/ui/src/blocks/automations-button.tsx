@@ -44,14 +44,14 @@ export function AutomationsButton() {
       <span>{t("automations.open")}</span>
       {waitReview > 0 ? (
         <span
-          className="ml-auto flex h-4 min-w-4 items-center justify-center rounded-full bg-warning px-1 font-medium text-[10px] text-warning-foreground tabular-nums"
+          className="ml-auto flex h-4 min-w-4 items-center justify-center rounded-full bg-warning px-1 font-medium text-xs text-warning-foreground tabular-nums"
           title={t("automations.badgeWaitReview", { count: waitReview })}
         >
           {waitReview}
         </span>
       ) : unread > 0 ? (
         <span
-          className="ml-auto flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 font-medium text-[10px] text-primary-foreground tabular-nums"
+          className="ml-auto flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 font-medium text-xs text-primary-foreground tabular-nums"
           title={t("automations.badgeUnread", { count: unread })}
         >
           {unread}

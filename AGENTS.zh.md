@@ -62,6 +62,10 @@ Issue 在 Linear，workspace `Aify0`，team `AIFY0`。见 `docs/agents/issue-tra
 用 Conventional Commits。`commit-msg` 钩子会拦住不合规则的信息。Linear key 放在 `Refs:`
 footer，不放在 subject。不要用 `git commit --no-verify`。见 `docs/agents/commit-message.md`。
 
+### PR 证据
+
+Evidence 一节必须包含 `- **Uncovered:**`，内容抄自最近一次验收报告的 `Uncovered Scope`。
+
 ### 语言
 
 每份文档都是英文，并且有一份中文副本。新写或改动到的代码注释是英文；改动没碰到的注释沿用

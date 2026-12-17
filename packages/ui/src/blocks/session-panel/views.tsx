@@ -7,6 +7,7 @@
  * branch in `TabContent`, which ends in an exhaustive check.
  */
 import { FolderIcon } from "@workspace/ui/blocks/folder-icon";
+import { Badge } from "@workspace/ui/components/badge";
 import { fileNameOf } from "@workspace/ui/lib/workspace-path";
 import type { TFunction } from "i18next";
 import {
@@ -20,11 +21,13 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { ArtifactKindIcon } from "../preview/artifact-kind-icon";
 import type { PanelTab, SessionPanelView } from "./tabs";
 
 /** The icon of each view. A new view adds one line here. */
 export const TAB_ICONS: Record<SessionPanelView, ReactNode> = {
   activity: <ActivityIcon className="size-3.5" />,
+  artifact: <LayersIcon className="size-3.5" />,
   artifacts: <LayersIcon className="size-3.5" />,
   files: <FolderIcon size={14} />,
   review: <FileDiffIcon size={14} />,
@@ -41,6 +44,7 @@ export const TAB_ICONS: Record<SessionPanelView, ReactNode> = {
  */
 export const TAB_LABEL_KEYS = {
   activity: "panel.tabs.activity",
+  artifact: "panel.tabs.artifact",
   artifacts: "panel.tabs.artifacts",
   files: "panel.tabs.files",
   review: "panel.tabs.review",
@@ -67,6 +71,7 @@ export const PICKABLE_VIEWS = [
 
 type TabDescription = {
   readonly closeLabel: string;
+  readonly content?: ReactNode;
   readonly icon: ReactNode;
   readonly label: string;
 };
@@ -85,6 +90,10 @@ type TabDescription = {
 function tabLabel(tab: PanelTab, t: TFunction): string {
   if (tab.view === null) {
     return t("panel.tabs.new");
+  }
+
+  if (tab.view === "artifact") {
+    return tab.artifact?.title ?? t(TAB_LABEL_KEYS.artifact);
   }
 
   if (tab.view === "side") {
@@ -126,6 +135,34 @@ function tabLabel(tab: PanelTab, t: TFunction): string {
  */
 export function describeTab(tab: PanelTab, t: TFunction): TabDescription {
   const label = tabLabel(tab, t);
+
+  if (tab.view === "artifact") {
+    const pinned = tab.artifact?.pinnedRevisionNumber;
+    const description: TabDescription = {
+      closeLabel: t("panel.closeTab", { name: label }),
+      icon:
+        tab.artifact === null ? (
+          TAB_ICONS.artifact
+        ) : (
+          <ArtifactKindIcon className="size-3.5" kind={tab.artifact.kind} />
+        ),
+      label,
+    };
+    if (pinned === undefined) {
+      return description;
+    }
+    return {
+      ...description,
+      content: (
+        <>
+          <span className="min-w-0 truncate">{label}</span>
+          <Badge className="h-4 shrink-0 px-1 text-xs" variant="secondary">
+            v{pinned}
+          </Badge>
+        </>
+      ),
+    };
+  }
 
   return {
     closeLabel:

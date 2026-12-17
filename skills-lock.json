@@ -1,8 +1,8 @@
 {
   "skills": {
     "accept": {
-      "commit": "8b4979b6c6fb39b71ab385ef791f62a22687ec31",
-      "computedHash": "a1378a8e041dbc2f8a8345d18895fd69e74f8b18603ee525e66ffabb9380fce9",
+      "commit": "8899fb7583456d986a8f107a1ed7f75fe85887c2",
+      "computedHash": "edaefd30cecf44f04363a603b2e0cfe084c0c043f63e00020d6d975aea5fe038",
       "skillPath": "skills/accept/SKILL.md",
       "source": "Huyunxiu/hstack",
       "sourceType": "github"
@@ -127,8 +127,8 @@
       "sourceType": "github"
     },
     "dev-loop": {
-      "commit": "8b4979b6c6fb39b71ab385ef791f62a22687ec31",
-      "computedHash": "8c6e5ffe16c07983202349f92a61028201b63d88ae5cb26cf745b2c9f64e40d3",
+      "commit": "8899fb7583456d986a8f107a1ed7f75fe85887c2",
+      "computedHash": "9f952451735538f7ff13df109d06a67959b0dac7896856115c28d561e8d85a34",
       "skillPath": "skills/dev-loop/SKILL.md",
       "source": "Huyunxiu/hstack",
       "sourceType": "github"
@@ -218,15 +218,15 @@
       "sourceType": "github"
     },
     "hstack-auto-mode": {
-      "commit": "8b4979b6c6fb39b71ab385ef791f62a22687ec31",
-      "computedHash": "23b500b16e4049636bfa07fa43d3d84265edb445e3b3d27e983e026974dfd711",
+      "commit": "8899fb7583456d986a8f107a1ed7f75fe85887c2",
+      "computedHash": "2a5bbe09394eb99fad66d1d970f87de019b661a5c254015717507e31f3aca3fe",
       "skillPath": "skills/hstack-auto-mode/SKILL.md",
       "source": "Huyunxiu/hstack",
       "sourceType": "github"
     },
     "hstack-mode": {
-      "commit": "8b4979b6c6fb39b71ab385ef791f62a22687ec31",
-      "computedHash": "653922e5f8244b8fc9851d7286eed1f1ef1faf57afd932f517597dd5adc6ddc1",
+      "commit": "8899fb7583456d986a8f107a1ed7f75fe85887c2",
+      "computedHash": "1afb68e7d44d182bb420d45da7879e68d103d8a34cbd8b02f659139aeb89529f",
       "skillPath": "skills/hstack-mode/SKILL.md",
       "source": "Huyunxiu/hstack",
       "sourceType": "github"
@@ -330,8 +330,8 @@
       "sourceType": "github"
     },
     "remediate": {
-      "commit": "8b4979b6c6fb39b71ab385ef791f62a22687ec31",
-      "computedHash": "05966d3a8799b9af980f89441890312bfece57f7b3e31ad7d3ae294dc0856015",
+      "commit": "8899fb7583456d986a8f107a1ed7f75fe85887c2",
+      "computedHash": "02aa5bf50909a922e1b7cdd00d49fc715e911e5ff81247b8eb6b988f30fc9e75",
       "skillPath": "skills/remediate/SKILL.md",
       "source": "Huyunxiu/hstack",
       "sourceType": "github"
