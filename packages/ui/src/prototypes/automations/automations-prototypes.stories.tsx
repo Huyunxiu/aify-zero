@@ -24,24 +24,3 @@ export const List: Story = {
     layout: "list",
   },
 };
-
-export const Workspace: Story = {
-  name: "History: automation workspace",
-  args: {
-    variant: "workspace",
-  },
-};
-
-export const Inline: Story = {
-  name: "History: inline on the list",
-  args: {
-    variant: "inline",
-  },
-};
-
-export const RunsFeed: Story = {
-  name: "History: runs feed",
-  args: {
-    variant: "activity",
-  },
-};

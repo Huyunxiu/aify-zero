@@ -3,9 +3,6 @@ import type {
   RecurrenceRule,
 } from "@workspace/agent-client";
 
-import { createPrototypeRuns } from "./prototype-runs";
-import type { PrototypeRun } from "./prototype-runs";
-
 export const PROTOTYPE_BOTS = ["Aify", "Review Bot", "Docs Bot"] as const;
 
 export const PROTOTYPE_PROJECTS = [
@@ -29,8 +26,6 @@ export type PrototypeAutomation = {
   waitReview: number;
   unread: number;
   sessionCount: number;
-  runCount: number;
-  runs: PrototypeRun[];
   lastActivity: number;
   sourceSessionId: string | null;
 };
@@ -39,7 +34,6 @@ export type PrototypeModel = {
   readonly automations: PrototypeAutomation[];
   readonly now: number;
   readonly runningIds: ReadonlySet<string>;
-  onApproveRun: (runId: string) => void;
   onCreate: () => void;
   onDelete: (automation: PrototypeAutomation) => void;
   onEdit: (automation: PrototypeAutomation) => void;
@@ -98,25 +92,6 @@ export const nextDueFor = (rule: RecurrenceRule, now = Date.now()): number => {
   return next.getTime();
 };
 
-/**
- * Keeps the list counts that the screens read in step with the run records.
- *
- * A merged Automation writes many runs into one session, so `sessionCount`
- * counts sessions and `runCount` counts runs. The screens must not call both
- * "runs".
- */
-export const applyRuns = (
-  automation: PrototypeAutomation,
-  runs: PrototypeRun[]
-): PrototypeAutomation => ({
-  ...automation,
-  runs,
-  runCount: runs.length,
-  sessionCount: new Set(runs.map((run) => run.sessionId)).size,
-  waitReview: runs.filter((run) => run.status === "wait_review").length,
-  lastActivity: runs[0]?.startedAt ?? automation.lastActivity,
-});
-
 export const orderAutomations = (
   automations: readonly PrototypeAutomation[]
 ): PrototypeAutomation[] =>
@@ -136,7 +111,7 @@ export const createPrototypeAutomations = (
   const docs = interval(21_600);
   const followUp = weekly([1], "09:00");
 
-  const base: Omit<PrototypeAutomation, "runs" | "runCount">[] = [
+  return [
     {
       id: "nightly-build-check",
       name: "Nightly build check",
@@ -226,7 +201,7 @@ export const createPrototypeAutomations = (
       id: "customer-follow-up",
       name: "Customer follow-up",
       prompt:
-        "Draft a follow-up for each open customer conversation that has waited more than two days.",
+        "Draft a follow-up for each open customer thread that has waited more than two days.",
       botName: "Aify",
       projectName: "Design System",
       outputMode: "merged",
@@ -239,32 +214,5 @@ export const createPrototypeAutomations = (
       lastActivity: hoursAgo(74),
       sourceSessionId: "session-customer-follow-up",
     },
-    {
-      id: "security-digest",
-      name: "Security digest",
-      prompt:
-        "Review new security advisories for the workspace dependencies and list the ones that need action.",
-      botName: "Review Bot",
-      projectName: "Infrastructure",
-      outputMode: "isolated",
-      recurrence: weekly([1], "07:30"),
-      enabled: true,
-      dueAt: nextDueFor(weekly([1], "07:30"), now),
-      waitReview: 0,
-      unread: 0,
-      sessionCount: 0,
-      lastActivity: now,
-      sourceSessionId: null,
-    },
   ];
-
-  return base.map((automation) => {
-    const withRuns: PrototypeAutomation = {
-      ...automation,
-      runCount: 0,
-      runs: [],
-    };
-
-    return applyRuns(withRuns, createPrototypeRuns(withRuns, now));
-  });
 };
