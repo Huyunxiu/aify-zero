@@ -239,6 +239,12 @@ export function itemLabel(item: ContextBreakdownItem, t: TFunction): string {
   ) {
     return item.name ?? t(`metrics.context.breakdown.kinds.${item.kind}`);
   }
+  if (
+    item.kind === "memoryIndex" &&
+    (item.name === "operator" || item.name === "bot" || item.name === "project")
+  ) {
+    return t(`metrics.context.breakdown.memoryScopes.${item.name}`);
+  }
 
   return t(`metrics.context.breakdown.kinds.${item.kind}`);
 }
@@ -308,6 +314,7 @@ export const ContextCategoryList = ({
   hoveredKey,
   maxTokens,
   onHover,
+  onOpenMemory,
   onSelect,
   open = true,
   selectedKey,
@@ -320,6 +327,7 @@ export const ContextCategoryList = ({
   hoveredKey?: ContextRowKey;
   unusedTokens: number;
   onHover?: (key?: ContextRowKey) => void;
+  onOpenMemory?: () => void;
   onSelect: (key: ContextBreakdownCategoryKey) => void;
 }) => {
   const { t } = useTranslation();
@@ -419,6 +427,17 @@ export const ContextCategoryList = ({
                     </li>
                   );
                 })}
+                {category.key === "memory" && onOpenMemory !== undefined ? (
+                  <li className="py-1 pl-7">
+                    <button
+                      className="text-muted-foreground text-xs underline-offset-4 hover:text-foreground hover:underline"
+                      onClick={onOpenMemory}
+                      type="button"
+                    >
+                      {t("metrics.context.breakdown.openMemorySettings")}
+                    </button>
+                  </li>
+                ) : null}
               </ul>
             ) : null}
           </li>

@@ -17,6 +17,7 @@ import {
   TRANSCRIPT_INDEX_MAX_CHARS,
   TRANSCRIPT_INDEX_TAIL_CHARS,
   TRANSCRIPT_SEARCH_TOTAL_CAP,
+  TRANSCRIPT_TOOL_SKELETON_MAX_CHARS,
   TRANSCRIPT_TURN_MAX_CHARS,
 } from "@workspace/agent-client";
 import type { AgentToolSet, AgentTurn } from "@workspace/agent-client";
@@ -49,6 +50,7 @@ export type TranscriptSearchHit = {
 /** The filters one search applies. */
 export type TranscriptSearchInput = {
   botId: string;
+  scope?: "bot" | "project";
   query: string;
   /** The session that asks; it never matches itself. */
   currentSessionId: string;
@@ -66,12 +68,110 @@ export type TranscriptReadRow = {
   text: string;
 };
 
+function summarizeToolTarget(input: unknown): string {
+  if (typeof input !== "object" || input === null) {
+    return "";
+  }
+  const record = input as Record<string, unknown>;
+  for (const key of ["path", "command", "query", "url", "skill", "sessionId"]) {
+    const val = record[key];
+    if (typeof val === "string" && val.trim().length > 0) {
+      const compact = val.trim().replace(/\s+/gu, " ");
+      return compact.length > 40 ? `${compact.slice(0, 39)}…` : compact;
+    }
+  }
+  return "";
+}
+
+function toolSkeletonOf(turn: AgentTurn<AgentToolSet>): string {
+  if (turn.type !== "assistant") {
+    return "";
+  }
+
+  const order: string[] = [];
+  const calls = new Map<
+    string,
+    { toolName: string; target: string; outcome: string }
+  >();
+
+  for (const step of turn.content) {
+    for (const rawPart of step.content) {
+      const part = rawPart as {
+        type?: unknown;
+        toolCallId?: unknown;
+        toolName?: unknown;
+        input?: unknown;
+        output?: unknown;
+      };
+      if (
+        part.type === "tool-call" &&
+        typeof part.toolCallId === "string" &&
+        typeof part.toolName === "string"
+      ) {
+        if (!calls.has(part.toolCallId)) {
+          order.push(part.toolCallId);
+        }
+        calls.set(part.toolCallId, {
+          toolName: part.toolName,
+          target: summarizeToolTarget(part.input),
+          outcome: "call",
+        });
+        continue;
+      }
+      if (part.type === "tool-result" && typeof part.toolCallId === "string") {
+        const held = calls.get(part.toolCallId);
+        const output = part.output as { type?: unknown } | null | undefined;
+        const outcome =
+          output?.type === "error-text"
+            ? "err"
+            : output?.type === "execution-denied"
+              ? "denied"
+              : "ok";
+        if (held !== undefined) {
+          held.outcome = outcome;
+        } else if (typeof part.toolName === "string") {
+          order.push(part.toolCallId);
+          calls.set(part.toolCallId, {
+            toolName: part.toolName,
+            target: "",
+            outcome,
+          });
+        }
+      }
+    }
+  }
+
+  if (order.length === 0) {
+    return "";
+  }
+
+  const segments: string[] = [];
+  for (const id of order) {
+    const entry = calls.get(id);
+    if (entry === undefined) {
+      continue;
+    }
+    const label =
+      entry.target.length > 0
+        ? `${entry.toolName}(${entry.target})`
+        : entry.toolName;
+    segments.push(`${label} ${entry.outcome}`);
+  }
+
+  const raw = `[tools: ${segments.join("; ")}]`;
+  if (raw.length <= TRANSCRIPT_TOOL_SKELETON_MAX_CHARS) {
+    return raw;
+  }
+  return `${raw.slice(0, TRANSCRIPT_TOOL_SKELETON_MAX_CHARS - 2)}…]`;
+}
+
 /**
- * Extract the text a Turn contributes to recall.
+ * Extract the text and a concise tool-action skeleton a Turn contributes to
+ * recall.
  *
- * Only user text and assistant text enter the index. Tool inputs and outputs
- * are large, they repeat what the transcript already holds, and one command
- * output could outweigh the whole conversation.
+ * Raw tool inputs and outputs remain in the Session Event Log so large outputs
+ * never bloat the trigram index, while the bounded skeleton lets recall and
+ * Dreaming see which files, commands, and queries ran.
  */
 export function recallTextOf(turn: AgentTurn<AgentToolSet>): string {
   if (turn.type !== "user" && turn.type !== "assistant") {
@@ -85,6 +185,11 @@ export function recallTextOf(turn: AgentTurn<AgentToolSet>): string {
         parts.push(part.text);
       }
     }
+  }
+
+  const skeleton = toolSkeletonOf(turn);
+  if (skeleton.length > 0) {
+    parts.push(skeleton);
   }
 
   return parts.join("\n\n").trim();
@@ -230,7 +335,7 @@ export class TranscriptIndex {
     });
   }
 
-  /** Search one Bot's settled main-session turns. */
+  /** Search settled main-session turns scoped to a Bot or shared Project. */
   async search(input: TranscriptSearchInput): Promise<{
     hits: TranscriptSearchHit[];
     total: number;
@@ -240,20 +345,25 @@ export class TranscriptIndex {
       return { hits: [], total: 0 };
     }
 
+    const projectScope = input.scope === "project";
+    const scopeTargetId = projectScope ? input.projectId : input.botId;
+    if (scopeTargetId === undefined) {
+      return { hits: [], total: 0 };
+    }
+
     const filters: string[] = [
-      "tt.bot_id = ?",
+      ...(projectScope ? ["s.project_id = ?"] : ["tt.bot_id = ?"]),
       "s.kind = 'main'",
       "s.deleted_at is null",
       "s.id <> ?",
       // A fork copies an ancestor turn and its id, so one logical turn can sit
       // under two sessions. Keep the earliest session of the copies: a search
-      // must not report the same words twice. The lookup reads the
-      // `(bot_id, turn_id)` index.
+      // must not report the same words twice.
       `not exists (
         select 1
         from transcript_turn as other
         join session as other_session on other_session.id = other.session_id
-        where other.bot_id = tt.bot_id
+        where ${projectScope ? "other_session.project_id = s.project_id" : "other.bot_id = tt.bot_id"}
           and other.turn_id = tt.turn_id
           and other_session.kind = 'main'
           and other_session.deleted_at is null
@@ -266,7 +376,7 @@ export class TranscriptIndex {
           )
       )`,
     ];
-    const args: (string | number)[] = [input.botId, input.currentSessionId];
+    const args: (string | number)[] = [scopeTargetId, input.currentSessionId];
 
     if (input.from !== undefined) {
       filters.push("tt.settled_at >= ?");
@@ -276,7 +386,7 @@ export class TranscriptIndex {
       filters.push("tt.settled_at <= ?");
       args.push(input.to);
     }
-    if (input.projectId !== undefined) {
+    if (!projectScope && input.projectId !== undefined) {
       filters.push("s.project_id = ?");
       args.push(input.projectId);
     }
@@ -337,6 +447,7 @@ export class TranscriptIndex {
   /** Read one page of one actionable session's indexed turns. */
   async read(input: {
     botId: string;
+    projectId?: string;
     currentSessionId: string;
     sessionId: string;
     offset: number;
@@ -347,19 +458,30 @@ export class TranscriptIndex {
     total: number;
   } | null> {
     const [session] = await this.#db
-      .select({ id: session_table.id, title: session_table.title })
+      .select({
+        id: session_table.id,
+        title: session_table.title,
+        botId: session_table.botId,
+        projectId: session_table.projectId,
+      })
       .from(session_table)
       .where(
         and(
           eq(session_table.id, input.sessionId),
           eq(session_table.kind, "main"),
-          eq(session_table.botId, input.botId),
           isNull(session_table.deletedAt)
         )
       )
       .limit(1);
 
-    if (session === undefined || session.id === input.currentSessionId) {
+    const sameBot = session?.botId === input.botId;
+    const sameProject =
+      input.projectId !== undefined && session?.projectId === input.projectId;
+    if (
+      session === undefined ||
+      session.id === input.currentSessionId ||
+      (!sameBot && !sameProject)
+    ) {
       return null;
     }
 

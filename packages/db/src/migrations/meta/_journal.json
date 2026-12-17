@@ -253,6 +253,13 @@
       "when": 1797313267625,
       "tag": "0035_windy_energizer",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1797439472276,
+      "tag": "0036_right_energizer",
+      "breakpoints": true
     }
   ]
 }

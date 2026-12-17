@@ -16,6 +16,7 @@ import type {
   ContextBreakdownCategoryKey,
   ContextBreakdownItem,
   ContextBreakdownItemKind,
+  MemorySnapshotBreakdown,
 } from "@workspace/agent-client";
 import {
   CONTEXT_BREAKDOWN_CATEGORY_KEYS,
@@ -53,6 +54,8 @@ export type ComputeContextBreakdownInput = {
   messages: readonly ModelMessage[];
   /** Whether the projection starts at a compaction checkpoint. */
   hasCompactionSummary: boolean;
+  /** Stored per-scope token shares for the Memory Snapshot, when known. */
+  memoryBreakdown?: MemorySnapshotBreakdown;
 };
 
 /** One leaf before the integer reduction. */
@@ -483,11 +486,43 @@ function addRequestLeaves(
       continue;
     }
     if (section.id === MEMORY_SECTION_ID) {
-      leaves.push({
-        category: "memory",
-        kind: "memoryIndex",
-        tokens: estimateBreakdownTextTokens(section.text),
-      });
+      const mb = input.memoryBreakdown;
+      const totalMemoryTokens =
+        mb === undefined
+          ? 0
+          : mb.operatorTokens + mb.botTokens + mb.projectTokens;
+      if (mb !== undefined && totalMemoryTokens > 0) {
+        if (mb.operatorTokens > 0) {
+          leaves.push({
+            category: "memory",
+            kind: "memoryIndex",
+            name: "operator",
+            tokens: mb.operatorTokens,
+          });
+        }
+        if (mb.botTokens > 0) {
+          leaves.push({
+            category: "memory",
+            kind: "memoryIndex",
+            name: "bot",
+            tokens: mb.botTokens,
+          });
+        }
+        if (mb.projectTokens > 0) {
+          leaves.push({
+            category: "memory",
+            kind: "memoryIndex",
+            name: "project",
+            tokens: mb.projectTokens,
+          });
+        }
+      } else {
+        leaves.push({
+          category: "memory",
+          kind: "memoryIndex",
+          tokens: estimateBreakdownTextTokens(section.text),
+        });
+      }
       continue;
     }
     if (CONTEXT_SECTION.test(section.id)) {

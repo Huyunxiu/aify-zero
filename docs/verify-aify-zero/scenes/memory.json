@@ -1,0 +1,189 @@
+{
+  "name": "memory",
+  "models": ["fake-fast"],
+  "rules": [
+    {
+      "when": { "stream": true, "bodyContains": "PROJECT_SOURCE_TOKEN" },
+      "usage": { "inputTokens": 1000, "outputTokens": 50 },
+      "answer": "The shared architecture uses project-orchid-815."
+    },
+    {
+      "when": { "stream": true, "bodyContains": "FOREIGN_PROJECT_TOKEN" },
+      "usage": { "inputTokens": 1000, "outputTokens": 50 },
+      "answer": "The foreign project uses foreign-cedar-999."
+    },
+    {
+      "when": { "stream": true, "bodyContains": "PROJECT_RECALL_TOKEN" },
+      "usage": { "inputTokens": 1000, "outputTokens": 50 },
+      "toolCall": {
+        "name": "search-transcripts",
+        "args": {
+          "query": "project-orchid-815",
+          "scope": "project",
+          "limit": 10
+        }
+      }
+    },
+    {
+      "when": { "stream": true, "bodyContains": "PROJECT_RECALL_TOKEN" },
+      "usage": { "inputTokens": 1000, "outputTokens": 50 },
+      "toolCall": {
+        "name": "search-transcripts",
+        "args": {
+          "query": "foreign-cedar-999",
+          "scope": "project",
+          "limit": 10
+        }
+      }
+    },
+    {
+      "when": { "stream": true, "bodyContains": "PROJECT_RECALL_TOKEN" },
+      "usage": { "inputTokens": 1000, "outputTokens": 50 },
+      "answer": "Project recall checked."
+    },
+    {
+      "when": { "stream": true, "bodyContains": "TTL_REFRESH_TOKEN" },
+      "usage": { "inputTokens": 1000, "outputTokens": 50 },
+      "answer": "The idle TTL refreshed the Memory Snapshot."
+    },
+    {
+      "when": { "stream": true, "bodyContains": "IDLE_AUTO_TOKEN" },
+      "usage": { "inputTokens": 1000, "outputTokens": 50 },
+      "answer": "The idle source session was recorded."
+    },
+    {
+      "when": { "stream": true, "bodyContains": "IDLE_AUTO_TOKEN" },
+      "usage": { "inputTokens": 1000, "outputTokens": 50 },
+      "toolCall": {
+        "name": "memory-write",
+        "args": {
+          "scope": "operator",
+          "path": "IDLE.md",
+          "content": "# Idle dream\n\nidle-dreamed-491\n"
+        }
+      }
+    },
+    {
+      "when": { "stream": true, "bodyContains": "IDLE_AUTO_TOKEN" },
+      "usage": { "inputTokens": 1000, "outputTokens": 50 },
+      "answer": "Automatic idle Dreaming updated IDLE.md."
+    },
+    { "when": { "stream": false }, "answer": "Memory recall source" },
+    {
+      "when": { "stream": true },
+      "usage": { "inputTokens": 1000, "outputTokens": 50 },
+      "answer": "The lighthouse password is marigold-742."
+    },
+    { "when": { "stream": false }, "answer": "Memory tools check" },
+    {
+      "when": { "stream": true },
+      "usage": { "inputTokens": 1000, "outputTokens": 50 },
+      "toolCall": { "name": "memory-list", "args": { "scope": "operator" } }
+    },
+    {
+      "when": { "stream": true },
+      "usage": { "inputTokens": 1000, "outputTokens": 50 },
+      "toolCall": {
+        "name": "memory-read",
+        "args": { "scope": "operator", "path": "MEMORY.md" }
+      }
+    },
+    {
+      "when": { "stream": true },
+      "usage": { "inputTokens": 1000, "outputTokens": 50 },
+      "toolCall": {
+        "name": "memory-write",
+        "args": {
+          "scope": "operator",
+          "path": "LIVE.md",
+          "content": "# Live note\n\nmarigold-742\n"
+        }
+      }
+    },
+    {
+      "when": { "stream": true },
+      "usage": { "inputTokens": 1000, "outputTokens": 50 },
+      "toolCall": {
+        "name": "memory-delete",
+        "args": {
+          "scope": "operator",
+          "path": "seed.md",
+          "reason": "The live verification no longer needs this seed."
+        }
+      }
+    },
+    {
+      "when": { "stream": true },
+      "usage": { "inputTokens": 1000, "outputTokens": 50 },
+      "toolCall": {
+        "name": "memory-edit",
+        "args": {
+          "scope": "operator",
+          "path": "LIVE.md",
+          "oldText": "marigold-742",
+          "newText": "marigold-743"
+        }
+      }
+    },
+    {
+      "when": { "stream": true },
+      "usage": { "inputTokens": 1000, "outputTokens": 50 },
+      "toolCall": {
+        "name": "search-transcripts",
+        "args": { "query": "marigold-742", "scope": "bot" }
+      }
+    },
+    {
+      "when": { "stream": true },
+      "usage": { "inputTokens": 1000, "outputTokens": 50 },
+      "toolCall": {
+        "name": "read-transcript",
+        "args": {
+          "sessionId": "memory-recall-source",
+          "offset": 0,
+          "limit": 5
+        }
+      }
+    },
+    {
+      "when": { "stream": true },
+      "usage": { "inputTokens": 1000, "outputTokens": 50 },
+      "answer": "Memory tools and recall verified."
+    },
+    {
+      "when": { "stream": true },
+      "usage": { "inputTokens": 1000, "outputTokens": 50 },
+      "answer": "Second run keeps the frozen snapshot."
+    },
+    {
+      "when": { "stream": true },
+      "usage": { "inputTokens": 1000, "outputTokens": 50 },
+      "answer": "Approval change refreshes the snapshot."
+    },
+    {
+      "when": { "stream": true },
+      "usage": { "inputTokens": 1000, "outputTokens": 50 },
+      "toolCall": {
+        "name": "memory-write",
+        "args": {
+          "scope": "operator",
+          "path": "DREAM.md",
+          "content": "# Dreamed note\n\nmanual-dream-write\n"
+        }
+      }
+    },
+    {
+      "when": { "stream": true },
+      "usage": { "inputTokens": 1000, "outputTokens": 50 },
+      "answer": "Dreaming wrote DREAM.md."
+    },
+    {
+      "when": { "stream": true },
+      "usage": { "inputTokens": 1000, "outputTokens": 50 },
+      "answer": "Read-only tools verified."
+    },
+    { "when": { "stream": false }, "answer": "Memory verify" },
+    { "when": { "stream": false }, "answer": "Memory verify" },
+    { "answer": "Spare memory answer." }
+  ]
+}

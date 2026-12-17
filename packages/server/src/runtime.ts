@@ -24,9 +24,7 @@ import { createDataPaths } from "./config";
 import { createJobNoticeAdapter } from "./job-notices";
 import { parseBotMcpConfig } from "./mcp/effective";
 import { createMcpHost } from "./mcp/host";
-import { createBotMemoryService } from "./memory/bot-memory.service";
-import { createConsolidationRepository } from "./memory/consolidation.repository";
-import { createMemoryConsolidationService } from "./memory/consolidation.service";
+import { createMarkdownDreamingAdapter } from "./memory/markdown-dreaming";
 import { createOutboxChannels, createOutboxDispatcher } from "./outbox";
 import { createAutomationToolsPort } from "./routers/automation/automation-tools";
 import { createBotToolsPort } from "./routers/bot/bot-tools";
@@ -221,17 +219,41 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
       },
     });
   };
+  const memoryAdapter = createMarkdownDreamingAdapter({
+    db: options.db,
+    paths,
+    bots: botRepo,
+    projects: projectRepo,
+    settings: settingsService,
+    store,
+    runner: {
+      runDreaming: (input) => agentRunner.runDreaming(input),
+    },
+  });
+  store.setMemoryLifecycleListener((event) =>
+    memoryAdapter.onLifecycleEvent(event)
+  );
+
   const resolveSessionHost = createSessionHostResolver({
     settings: settingsService,
     resolveDirectories: resolveSessionDirectories,
     sandboxes,
     mcpManager: mcpHost.manager,
     paths,
-    transcripts: store.transcripts,
+    memoryAdapter,
     artifacts: artifactStore,
-    sessionKindOf: async (sessionId) => {
+    sessionMetaOf: async (sessionId) => {
       const session = await store.getSessionById(sessionId);
-      return session?.kind ?? "side";
+      if (session === null) {
+        return { kind: "side" };
+      }
+      return {
+        kind: session.kind,
+        ...(session.parentSessionId === null
+          ? {}
+          : { parentSessionId: session.parentSessionId }),
+        approvalPolicy: session.approvalPolicy,
+      };
     },
     resolveDelegatableBots: (botId) => resolveDelegatableBots(botRepo, botId),
     botTools: () => botTools.port,
@@ -246,7 +268,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     sandboxes,
     mcpManager: mcpHost.manager,
     paths,
-    transcripts: store.transcripts,
+    memoryAdapter,
     artifacts: artifactStore,
     env,
     loadAllowRules,
@@ -283,20 +305,19 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     resolveHost: resolveSessionHost,
     resolveSubagentHost,
     resolveDelegatedBotLabel,
-  });
-
-  const memoryConsolidation = createMemoryConsolidationService({
-    bots: botRepo,
-    settings: settingsService,
-    store,
-    paths,
-    runner: agentRunner,
-    repo: createConsolidationRepository(options.db),
-  });
-  const botMemoryService = createBotMemoryService({
-    bots: botRepo,
-    paths,
-    consolidation: memoryConsolidation,
+    onPreCompact: (sessionId) => {
+      void Promise.resolve(
+        memoryAdapter.onLifecycleEvent({
+          type: "session.pre_compact",
+          sessionId,
+        })
+      ).catch((error: unknown) => {
+        logger.warn(
+          `[memory] failed to queue pre-compact dreaming for ${sessionId}`,
+          error
+        );
+      });
+    },
   });
 
   // Deliver job completion notices to the owner inbox and wake idle sessions.
@@ -450,6 +471,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
       timerScheduler.start();
       automationScheduler.start();
       eventLogCompressor.start();
+      memoryAdapter.start();
       await outboxDispatcher.start();
       if (stopped) {
         return startup;
@@ -484,7 +506,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
         automationScheduler.stop(),
         eventLogCompressor.stop(),
         outboxDispatcher.stop(),
-        memoryConsolidation.stop(),
+        memoryAdapter.stop(),
       ]);
       // Close the MCP servers even when the drain or the sandbox clear fails.
       // One teardown failure must not leak the other resources.
@@ -525,8 +547,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     botRepo,
     projectRepo,
     botService,
-    botMemoryService,
-    memoryConsolidation,
+    memoryAdapter,
     projectService,
     settingsService,
     resolveSessionDirectories,

@@ -7,7 +7,6 @@ import {
   mcpApprovalClass,
   McpExtension,
   mcpServerNameForTool,
-  MemoryExtension,
   SkillExtension,
   timeZoneOrHost,
 } from "@workspace/agent";
@@ -25,16 +24,16 @@ import { persistentAllowRuleScope } from "@workspace/agent-client";
 import type {
   AllowRule,
   ApprovalJudgeEventPayload,
+  ApprovalPolicy,
 } from "@workspace/agent-client";
 import { skillReadOnlyDirs } from "@workspace/agent/skill";
 
 import type { DataPaths } from "../config";
 import { resolveEffectiveMcpServers } from "../mcp/effective";
-import { createBotMemoryPorts } from "../memory/ports";
+import type { MemoryAdapter } from "../memory/adapter";
 import type { SettingsService } from "../routers/settings/settings.service";
 import type { SandboxRegistry } from "../sandbox/registry";
 import type { SQLiteArtifactStore } from "../storage/artifact-store";
-import type { SQLiteStore } from "../storage/sqlite-store";
 import {
   createBotContextSource,
   createSessionSkillSources,
@@ -45,6 +44,7 @@ import {
   createModelTargetResolver,
   modelContextWindows,
 } from "./model-targets";
+import { buildPromptPrefixDigest } from "./prefix-digest";
 
 export interface SessionHostResolverDeps {
   readonly settings: Pick<
@@ -54,20 +54,22 @@ export interface SessionHostResolverDeps {
   readonly resolveDirectories: SessionDirectoryResolver;
   readonly sandboxes: Pick<SandboxRegistry, "acquire">;
   readonly mcpManager: McpManager;
-  readonly paths: Pick<
-    DataPaths,
-    "getSessionDir" | "getBotWorkspaceDir" | "getBotMemoryDir"
-  >;
-  /** The recall index, so the Bot Memory tools can search earlier sessions. */
-  readonly transcripts: SQLiteStore["transcripts"];
+  readonly paths: Pick<DataPaths, "getSessionDir" | "getBotWorkspaceDir">;
+  /** Cross-session Memory Adapter mounted per session Run. */
+  readonly memoryAdapter: Pick<MemoryAdapter, "mountSession">;
   /** Host Artifact persistence port, wired when artifact support is enabled. */
   readonly artifacts?: SQLiteArtifactStore;
   /**
-   * The kind of one session, so only a main session writes Bot Memory.
+   * Session metadata used to select snapshot inheritance and write permissions.
    *
-   * A Side Session is a full session, and it reads memory without changing it.
+   * Only a main session and Dreaming pass write memory files; a Side Session or
+   * built-in Subagent reads them and inherits its parent's frozen snapshot.
    */
-  readonly sessionKindOf: (sessionId: string) => Promise<SessionKind>;
+  readonly sessionMetaOf: (sessionId: string) => Promise<{
+    kind: SessionKind;
+    parentSessionId?: string;
+    approvalPolicy?: ApprovalPolicy;
+  }>;
   /** The custom Bots this session's Bot may start, from the Delegation policy. */
   readonly resolveDelegatableBots: (botId: string) => Promise<DelegatableBot[]>;
   /**
@@ -108,6 +110,7 @@ export function createSessionHostResolver(deps: SessionHostResolverDeps) {
     effort,
     botId,
     projectId,
+    memoryScopes,
     purpose,
   }: ResolveHostInput): Promise<SessionHostConfig> => {
     const configured = await deps.settings.findConfiguredModel(model);
@@ -165,28 +168,46 @@ export function createSessionHostResolver(deps: SessionHostResolverDeps) {
       : settings.compaction;
     const resolvedEffort = acceptedEffort(configured, effort);
 
-    const memoryPorts = createBotMemoryPorts({
-      paths: deps.paths,
-      transcripts: deps.transcripts,
-      botId: bot.id,
-      sessionId,
-    });
-    // Only a main session and the offline pass change memory files. A Side
-    // Session reads them: its edits belong to the host session it came from.
-    const sessionKind =
-      purpose === "compaction" || purpose === "memory-consolidation"
+    const sessionMeta =
+      purpose === "compaction" || purpose === "memory-dreaming"
         ? undefined
-        : await deps.sessionKindOf(sessionId);
-    const memoryMode =
-      purpose === "memory-consolidation" || sessionKind === "main"
-        ? "write"
-        : "read";
-    const memoryExtension = new MemoryExtension({
-      id: "memory",
-      mode: memoryMode,
-      memory: memoryPorts.memory,
-      recall: memoryPorts.recall,
+        : await deps.sessionMetaOf(sessionId);
+    const sessionKind = sessionMeta?.kind;
+    const effectiveApprovalPolicy =
+      sessionMeta?.approvalPolicy ?? bot.defaultApprovalPolicy;
+    const prefixDigest = buildPromptPrefixDigest({
+      model: configured.ref,
+      ...(resolvedEffort === undefined ? {} : { effort: resolvedEffort }),
+      botId: bot.id,
+      instructions: bot.instructions ?? "",
+      timeZone,
+      approvalPolicy: effectiveApprovalPolicy,
+      projectDirs: dirs.projectDirs,
+      mcpServers: [...effectiveMcpServerIds].toSorted(),
+      toolGroups: bot.toolGroups,
     });
+    const memoryExtension =
+      purpose === "compaction"
+        ? null
+        : await deps.memoryAdapter.mountSession({
+            sessionId,
+            botId: bot.id,
+            ...(dirs.hasProject && projectId !== undefined
+              ? { projectId }
+              : {}),
+            kind: sessionKind ?? "main",
+            mode:
+              purpose === "memory-dreaming" || sessionKind === "main"
+                ? "write"
+                : "read",
+            caller: purpose === "memory-dreaming" ? "dream" : "main",
+            ...(sessionMeta?.parentSessionId === undefined
+              ? {}
+              : { parentSessionId: sessionMeta.parentSessionId }),
+            ...(memoryScopes === undefined ? {} : { memoryScopes }),
+            prefixDigest,
+            enabled: purpose === "memory-dreaming" || settings.memoryEnabled,
+          });
 
     return {
       model: {
@@ -237,8 +258,10 @@ export function createSessionHostResolver(deps: SessionHostResolverDeps) {
       extensions:
         purpose === "compaction"
           ? []
-          : purpose === "memory-consolidation"
-            ? [memoryExtension]
+          : purpose === "memory-dreaming"
+            ? memoryExtension === null
+              ? []
+              : [memoryExtension]
             : [
                 new McpExtension({
                   id: "mcp",
@@ -253,7 +276,7 @@ export function createSessionHostResolver(deps: SessionHostResolverDeps) {
                   id: "filesystem-context",
                   sources: [createBotContextSource(dirs)],
                 }),
-                memoryExtension,
+                ...(memoryExtension === null ? [] : [memoryExtension]),
               ],
     };
   };

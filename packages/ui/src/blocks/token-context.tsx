@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
 import type {
   ContextBreakdown,
   ContextBreakdownCategory,
@@ -157,6 +158,8 @@ export type ContextOccupancyPanelProps = {
   maxTokens: number;
   /** Starts a compaction; absent when this view cannot compact. */
   onCompact?: () => void;
+  /** Opens `/settings/memory`; defaults to the router when mounted. */
+  onOpenMemory?: () => void;
   /** Whether the Compact action may run now. */
   compactDisabled?: boolean;
   /**
@@ -181,10 +184,19 @@ export const ContextOccupancyPanel = ({
   maxTokens,
   modelName,
   onCompact,
+  onOpenMemory,
   usedTokens,
 }: ContextOccupancyPanelProps) => {
   const { t } = useTranslation();
   const locale = useMetricsLocale();
+  const router = useRouter({ warn: false });
+  const resolvedOpenMemory =
+    onOpenMemory ??
+    (typeof router?.navigate === "function"
+      ? () => {
+          void router.navigate({ to: "/settings/memory" });
+        }
+      : undefined);
   const { label: percentLabel, usedPercent } = useOccupancy(
     usedTokens,
     maxTokens
@@ -296,6 +308,7 @@ export const ContextOccupancyPanel = ({
             hoveredKey={hoveredKey}
             maxTokens={maxTokens}
             onHover={hoverCategory}
+            onOpenMemory={resolvedOpenMemory}
             onSelect={selectCategory}
             open={open}
             selectedKey={selected?.key}

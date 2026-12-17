@@ -593,7 +593,17 @@ export const everyStepParts = (): StepPart[] => [
     {},
     {
       code: "ok",
-      output: { files: [{ path: "notes/one.md", kind: "note", bytes: 18 }] },
+      output: {
+        files: [
+          {
+            scope: "bot",
+            scopeId: "bot-1",
+            path: "notes/one.md",
+            kind: "note",
+            bytes: 18,
+          },
+        ],
+      },
       metadata: { count: 1 },
     }
   ),
@@ -604,6 +614,7 @@ export const everyStepParts = (): StepPart[] => [
       code: "ok",
       output: "# One\n\nThe note body.",
       metadata: {
+        scope: "bot",
         path: "notes/one.md",
         offset: 0,
         limit: 200,
@@ -619,7 +630,13 @@ export const everyStepParts = (): StepPart[] => [
     {
       code: "ok",
       output: "wrote 1 line",
-      metadata: { path: "notes/two.md", created: true, bytes: 4, lines: 1 },
+      metadata: {
+        scope: "bot",
+        path: "notes/two.md",
+        created: true,
+        bytes: 4,
+        lines: 1,
+      },
     }
   ),
   finishedToolPart(
@@ -628,7 +645,12 @@ export const everyStepParts = (): StepPart[] => [
     {
       code: "ok",
       output: "1 replacement",
-      metadata: { path: "notes/one.md", replacements: 1, bytes: 18 },
+      metadata: {
+        scope: "bot",
+        path: "notes/one.md",
+        replacements: 1,
+        bytes: 18,
+      },
     }
   ),
   finishedToolPart(
@@ -637,7 +659,7 @@ export const everyStepParts = (): StepPart[] => [
     {
       code: "ok",
       output: "removed",
-      metadata: { path: "notes/two.md", removed: true },
+      metadata: { scope: "bot", path: "notes/two.md", removed: true },
     }
   ),
   finishedToolPart(

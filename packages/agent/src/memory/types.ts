@@ -1,9 +1,8 @@
 /**
- * The ports a Bot Memory extension reads.
+ * The ports a scope-aware Memory Extension reads.
  *
- * The host owns the files and the transcript index, and this package must not
- * know either. The extension receives these two views: the Markdown files of
- * one Bot, and the cross-session search over that Bot's settled transcripts.
+ * The host owns the three scope directories (`operator`, `bot`, `project`) and
+ * the transcript recall index, and this package depends only on these ports.
  *
  * @module
  */
@@ -11,35 +10,53 @@
 import type {
   MemoryFileBody,
   MemoryFileEntry,
+  MemoryScope,
   MemoryWriteResult,
   TranscriptSearchHit,
   TranscriptTurnExcerpt,
 } from "@workspace/agent-client";
 
-/** The Markdown files of one Bot's Memory Directory. */
+/** Scope-aware Markdown Memory port supplied by a Memory Adapter. */
 export interface MemoryPort {
-  /** List every memory file, with `MEMORY.md` first. */
-  list(): Promise<MemoryFileEntry[]>;
-  /** Read one file, from `offset` (1-based) for at most `limit` lines. */
+  /** Which Memory Scopes are active for this session (`project` only when attached). */
+  readonly scopes: readonly MemoryScope[];
+  /** List files across all active scopes or inside one scope. */
+  list(input?: {
+    scope?: MemoryScope;
+    scopeId?: string;
+  }): Promise<(MemoryFileEntry & { scopeId: string })[]>;
+  /** Read one file from `offset` (1-based) for at most `limit` lines. */
   read(input: {
+    scope?: MemoryScope;
+    scopeId?: string;
     path: string;
     offset?: number;
     limit?: number;
   }): Promise<MemoryFileBody>;
   /**
-   * The `MEMORY.md` snapshot for one Run, cut to the budget.
+   * Return the frozen Memory Snapshot text for this session, or null if empty.
    *
-   * The extension calls it once in `init`, so a change by a tool reaches the
-   * prompt on the next Run and never inside the current one.
+   * Called once in `init`; writes during a Run never mutate the active prompt.
    */
-  snapshotIndex(): Promise<string | null>;
-  write(input: { path: string; content: string }): Promise<MemoryWriteResult>;
+  snapshot(input: { instructionsDigest: string }): Promise<string | null>;
+  write(input: {
+    scope?: MemoryScope;
+    scopeId?: string;
+    path: string;
+    content: string;
+  }): Promise<MemoryWriteResult>;
   edit(input: {
+    scope?: MemoryScope;
+    scopeId?: string;
     path: string;
     oldText: string;
     newText: string;
-  }): Promise<{ replacements: number; bytes: number }>;
-  remove(input: { path: string }): Promise<{ removed: boolean }>;
+  }): Promise<{ scope: MemoryScope; replacements: number; bytes: number }>;
+  remove(input: {
+    scope?: MemoryScope;
+    scopeId?: string;
+    path: string;
+  }): Promise<{ scope: MemoryScope; removed: boolean }>;
 }
 
 /** One page of transcript search hits. */
@@ -57,10 +74,11 @@ export type TranscriptReadPage = {
   nextOffset: number | null;
 };
 
-/** Cross-session recall over one Bot's settled main-session transcripts. */
+/** Cross-session recall over settled main-session transcripts. */
 export interface TranscriptRecallPort {
   search(input: {
     query: string;
+    scope?: "bot" | "project";
     /** Inclusive lower bound, milliseconds since the epoch. */
     from?: number;
     /** Inclusive upper bound, milliseconds since the epoch. */
