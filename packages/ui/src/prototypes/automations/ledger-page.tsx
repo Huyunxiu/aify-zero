@@ -81,7 +81,151 @@ const sortBy = (
   );
 };
 
+function LedgerMenu({
+  automation,
+  model,
+}: {
+  readonly automation: PrototypeAutomation;
+  readonly model: PrototypeModel;
+}) {
+  const { t } = useTranslation();
+  const copy = usePrototypeCopy();
+  const running = model.runningIds.has(automation.id);
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            aria-label={t("automations.actions")}
+            size="icon-sm"
+            type="button"
+            variant="ghost"
+          />
+        }
+      >
+        <EllipsisIcon />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-auto min-w-44">
+        <DropdownMenuItem
+          disabled={running}
+          onClick={() => {
+            model.onRunNow(automation);
+          }}
+        >
+          <PlayIcon />
+          {t("automations.runNow")}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onClick={() => {
+            model.onEdit(automation);
+          }}
+        >
+          <PencilIcon />
+          {copy.edit}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onClick={() => {
+            model.onDelete(automation);
+          }}
+          variant="destructive"
+        >
+          <TrashIcon />
+          {t("automations.delete")}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 function LedgerCard({
+  automation,
+  model,
+}: {
+  readonly automation: PrototypeAutomation;
+  readonly model: PrototypeModel;
+}) {
+  const { t, i18n } = useTranslation();
+  const copy = usePrototypeCopy();
+  const schedule = useSchedule(automation.recurrence);
+  const running = model.runningIds.has(automation.id);
+  const scheduleTitle =
+    schedule.secondary === null
+      ? schedule.primary
+      : `${schedule.primary} · ${schedule.secondary}`;
+
+  return (
+    <article className="flex h-full flex-col rounded-xl border border-border bg-card p-4">
+      <div className="flex items-center justify-between gap-2">
+        <Switch
+          aria-label={t("automations.enabled")}
+          checked={automation.enabled}
+          onCheckedChange={(checked) => {
+            model.onToggle(automation.id, checked);
+          }}
+        />
+        <LedgerMenu automation={automation} model={model} />
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1">
+        <h2 className="min-w-0 break-words font-medium text-sm">
+          {automation.name}
+        </h2>
+        {running ? (
+          <span className="inline-flex items-center gap-1 text-muted-foreground text-xs">
+            <Spinner aria-hidden className="size-3" />
+            {copy.running}
+          </span>
+        ) : null}
+        <ReviewBadge count={automation.waitReview} />
+      </div>
+
+      <p className="mt-1 line-clamp-2 break-words text-muted-foreground text-xs leading-5">
+        {automation.prompt}
+      </p>
+
+      <div className="mt-auto pt-4">
+        <div className="border-border border-t border-dashed pt-3">
+          <span
+            className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full bg-muted/70 px-2.5 py-1 text-muted-foreground text-xs"
+            title={scheduleTitle}
+          >
+            <CalendarClockIcon aria-hidden className="size-3.5 shrink-0" />
+            <span className="min-w-0 truncate">{schedule.primary}</span>
+          </span>
+
+          <div className="mt-2 flex items-center gap-1 text-muted-foreground text-xs tabular-nums">
+            {automation.enabled ? (
+              <>
+                <span>{t("automations.columnNext")}</span>
+                <span aria-hidden>·</span>
+                {dayLabel(automation.dueAt, model.now, i18n.language, copy)}
+                <span aria-hidden>·</span>
+                {formatClock(automation.dueAt, i18n.language)}
+              </>
+            ) : (
+              <>
+                <PauseIcon aria-hidden className="size-3.5" />
+                {t("automations.paused")}
+              </>
+            )}
+          </div>
+
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs">
+            <span className="min-w-0 truncate text-muted-foreground">
+              {automation.botName}
+              {" · "}
+              {automation.projectName ?? t("automations.noProject")}
+            </span>
+            <OutputBadge mode={automation.outputMode} />
+          </div>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function LedgerRow({
   automation,
   model,
 }: {
@@ -94,8 +238,8 @@ function LedgerCard({
   const running = model.runningIds.has(automation.id);
 
   return (
-    <article className="flex h-full flex-col rounded-xl border border-border bg-card p-5">
-      <div className="flex items-center justify-between gap-3">
+    <li className="px-4 py-3 transition-colors hover:bg-muted/30">
+      <div className="flex items-start gap-3">
         <Switch
           aria-label={t("automations.enabled")}
           checked={automation.enabled}
@@ -104,71 +248,26 @@ function LedgerCard({
           }}
         />
 
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                aria-label={t("automations.actions")}
-                size="icon-sm"
-                type="button"
-                variant="ghost"
-              />
-            }
-          >
-            <EllipsisIcon />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-auto min-w-44">
-            <DropdownMenuItem
-              disabled={running}
-              onClick={() => {
-                model.onRunNow(automation);
-              }}
-            >
-              <PlayIcon />
-              {t("automations.runNow")}
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={() => {
-                model.onEdit(automation);
-              }}
-            >
-              <PencilIcon />
-              {copy.edit}
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={() => {
-                model.onDelete(automation);
-              }}
-              variant="destructive"
-            >
-              <TrashIcon />
-              {t("automations.delete")}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <h2 className="min-w-0 break-words font-medium text-sm">
+              {automation.name}
+            </h2>
+            {running ? (
+              <span className="inline-flex items-center gap-1 text-muted-foreground text-xs">
+                <Spinner aria-hidden className="size-3" />
+                {copy.running}
+              </span>
+            ) : null}
+            <ReviewBadge count={automation.waitReview} />
+          </div>
 
-      <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1">
-        <h2 className="min-w-0 break-words font-medium text-base">
-          {automation.name}
-        </h2>
-        {running ? (
-          <span className="inline-flex items-center gap-1 text-muted-foreground text-xs">
-            <Spinner aria-hidden className="size-3" />
-            {copy.running}
-          </span>
-        ) : null}
-        <ReviewBadge count={automation.waitReview} />
-      </div>
+          <p className="mt-1 line-clamp-1 break-words text-muted-foreground text-sm">
+            {automation.prompt}
+          </p>
 
-      <p className="mt-1.5 line-clamp-2 break-words text-muted-foreground text-sm">
-        {automation.prompt}
-      </p>
-
-      <div className="mt-auto pt-5">
-        <div className="border-border border-t border-dashed pt-3">
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-            <span className="inline-flex min-w-0 items-center gap-1.5 rounded-full bg-muted/70 px-2.5 py-1 text-muted-foreground text-xs">
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
+            <span className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full bg-muted/70 px-2.5 py-1">
               <CalendarClockIcon aria-hidden className="size-3.5 shrink-0" />
               <span className="min-w-0 truncate">
                 {schedule.primary}
@@ -178,7 +277,7 @@ function LedgerCard({
               </span>
             </span>
 
-            <span className="inline-flex shrink-0 items-center gap-1 text-muted-foreground text-xs tabular-nums">
+            <span className="inline-flex items-center gap-1 tabular-nums">
               {automation.enabled ? (
                 <>
                   <span>{t("automations.columnNext")}</span>
@@ -194,23 +293,33 @@ function LedgerCard({
                 </>
               )}
             </span>
-          </div>
 
-          <div className="mt-3 flex items-center justify-between gap-3 text-xs">
-            <span className="min-w-0 truncate text-muted-foreground">
+            <span className="min-w-0 truncate">
               {automation.botName}
               {" · "}
               {automation.projectName ?? t("automations.noProject")}
             </span>
-            <OutputBadge mode={automation.outputMode} />
           </div>
         </div>
+
+        <div className="flex shrink-0 items-center gap-1">
+          <OutputBadge mode={automation.outputMode} />
+          <LedgerMenu automation={automation} model={model} />
+        </div>
       </div>
-    </article>
+    </li>
   );
 }
 
-export function LedgerPage({ model }: { readonly model: PrototypeModel }) {
+export type LedgerLayout = "cards" | "list";
+
+export function LedgerPage({
+  layout = "cards",
+  model,
+}: {
+  readonly layout?: LedgerLayout;
+  readonly model: PrototypeModel;
+}) {
   const { t, i18n } = useTranslation();
   const copy = usePrototypeCopy();
   const [view, setView] = useState<LedgerView>("all");
@@ -275,13 +384,27 @@ export function LedgerPage({ model }: { readonly model: PrototypeModel }) {
     setQuery("");
   };
 
-  const renderCards = (automations: PrototypeAutomation[]) => {
+  const renderAutomations = (automations: PrototypeAutomation[]) => {
     if (automations.length === 0) {
       return <EmptyNoMatches onClear={clearFilters} />;
     }
 
+    if (layout === "list") {
+      return (
+        <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
+          {automations.map((automation) => (
+            <LedgerRow
+              automation={automation}
+              key={automation.id}
+              model={model}
+            />
+          ))}
+        </ul>
+      );
+    }
+
     return (
-      <ul className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {automations.map((automation) => (
           <li className="min-w-0" key={automation.id}>
             <LedgerCard automation={automation} model={model} />
@@ -440,13 +563,13 @@ export function LedgerPage({ model }: { readonly model: PrototypeModel }) {
             </div>
 
             <TabsContent className="pt-2" value="all">
-              {renderCards(visibleFor("all"))}
+              {renderAutomations(visibleFor("all"))}
             </TabsContent>
             <TabsContent className="pt-2" value="review">
-              {renderCards(visibleFor("review"))}
+              {renderAutomations(visibleFor("review"))}
             </TabsContent>
             <TabsContent className="pt-2" value="paused">
-              {renderCards(visibleFor("paused"))}
+              {renderAutomations(visibleFor("paused"))}
             </TabsContent>
           </Tabs>
         )}
