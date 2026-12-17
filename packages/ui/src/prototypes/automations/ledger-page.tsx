@@ -71,7 +71,7 @@ const sortBy = (
   if (order === "runs") {
     return sorted.toSorted(
       (left, right) =>
-        right.sessionCount - left.sessionCount ||
+        right.runCount - left.runCount ||
         left.name.localeCompare(right.name, language)
     );
   }
