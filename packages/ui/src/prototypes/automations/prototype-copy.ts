@@ -4,6 +4,8 @@ export type PrototypeCopy = {
   readonly deleted: string;
   readonly edit: string;
   readonly everyHours: (hours: number) => string;
+  readonly gridView: string;
+  readonly listView: string;
   readonly noMatches: string;
   readonly reviewTab: string;
   readonly running: string;
@@ -20,6 +22,8 @@ const ENGLISH: PrototypeCopy = {
   deleted: "Automation deleted.",
   edit: "Edit",
   everyHours: (hours) => (hours === 1 ? "Every hour" : `Every ${hours} hours`),
+  gridView: "Grid view",
+  listView: "List view",
   noMatches: "No automations match these filters.",
   reviewTab: "Awaiting review",
   running: "Running",
@@ -36,6 +40,8 @@ const CHINESE: PrototypeCopy = {
   deleted: "已删除自动化任务。",
   edit: "编辑",
   everyHours: (hours) => `每 ${hours} 小时`,
+  gridView: "网格视图",
+  listView: "列表视图",
   noMatches: "没有符合条件的自动化任务。",
   reviewTab: "待审核",
   running: "运行中",
