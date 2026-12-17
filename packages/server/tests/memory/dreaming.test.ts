@@ -252,6 +252,74 @@ describe("DreamingService & MarkdownDreamingAdapter", () => {
     await expect(freezer.getDreamedWatermark("s-idle-2")).resolves.toBe(1);
   });
 
+  test("starts automatic idle dreaming from the scheduler timer", async () => {
+    await seedMainSession({
+      sessionId: "s-idle-timer",
+      turns: [
+        {
+          id: "timer-1",
+          type: "user",
+          text: "Remember that the release checklist needs two approvals from the on-call operators, and each approval must name the migration owner plus the rollback owner before any production change starts, so every deployment leaves a clear audit trail for the next reviewer and the overnight team.",
+        },
+      ],
+    });
+    const freezer = createMemorySnapshotFreezer(db);
+    const dreamRepo = createDreamRunRepository(db);
+    let calls = 0;
+    const service = createDreamingService({
+      repo: dreamRepo,
+      store: new ScopedMemoryStore({ paths }),
+      freezer,
+      bots,
+      settings: {
+        getUserSettings: () =>
+          Promise.resolve({
+            ...USER_SETTINGS_DEFAULTS,
+            defaultModel: DEFAULT_MODEL,
+          }),
+      },
+      sessions: store,
+      runner: {
+        runDreaming: () => {
+          calls += 1;
+          return Promise.resolve({
+            sessionId: "dream-idle-timer",
+            status: "done",
+            text: "Automatic idle Dreaming finished.",
+            usage: { inputTokens: 40, outputTokens: 10, totalTokens: 50 },
+          });
+        },
+      },
+      idleThresholdMs: 0,
+      scanIntervalMs: 20,
+      now: () => Date.now(),
+    });
+
+    service.start();
+    try {
+      for (let attempt = 0; attempt < 200; attempt += 1) {
+        if (calls > 0) {
+          break;
+        }
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 10);
+        });
+      }
+    } finally {
+      await service.stop();
+    }
+
+    expect(calls).toBe(1);
+    const runs = await dreamRepo.list({});
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toMatchObject({
+      trigger: "idle",
+      status: "done",
+      sessionIds: ["s-idle-timer"],
+    });
+    await expect(freezer.getDreamedWatermark("s-idle-timer")).resolves.toBe(1);
+  });
+
   test("skips trivial deltas below 200 chars with zero tool calls and zero LLM calls", async () => {
     await seedMainSession({
       sessionId: "s-tiny",
@@ -890,11 +958,30 @@ describe("DreamingService & MarkdownDreamingAdapter", () => {
     ).resolves.toMatchObject({ code: "ok", output: "alpha" });
   });
 
-  test("rejects a project-scoped recall that names a foreign Project", async () => {
+  test("recalls another Bot's project session and rejects foreign Projects", async () => {
+    await seedMainSession({
+      sessionId: "s-project-sibling",
+      botId: "bot-sibling",
+      projectId: "proj-home",
+      turns: [
+        {
+          id: "home-1",
+          type: "user",
+          text: "The shared architecture decision is architecture-alder-914.",
+        },
+      ],
+    });
     await seedMainSession({
       sessionId: "s-foreign",
+      botId: "bot-foreign",
       projectId: "proj-foreign",
-      turns: [{ id: "x1", type: "user", text: "foreign secret" }],
+      turns: [
+        {
+          id: "x1",
+          type: "user",
+          text: "The foreign project secret is foreign-secret-819.",
+        },
+      ],
     });
     const adapter = createMarkdownDreamingAdapter({
       db,
@@ -948,12 +1035,59 @@ describe("DreamingService & MarkdownDreamingAdapter", () => {
     }
     await expect(
       search.execute({
-        query: "foreign secret",
+        query: "architecture-alder-914",
+        scope: "project",
+        limit: 10,
+      })
+    ).resolves.toMatchObject({
+      code: "ok",
+      output: {
+        total: 1,
+        hits: [{ sessionId: "s-project-sibling" }],
+      },
+    });
+    await expect(
+      search.execute({
+        query: "foreign-secret-819",
+        scope: "project",
+        limit: 10,
+      })
+    ).resolves.toMatchObject({ code: "ok", output: { total: 0, hits: [] } });
+    await expect(
+      search.execute({
+        query: "foreign-secret-819",
         scope: "project",
         projectId: "proj-foreign",
         limit: 10,
       })
     ).resolves.toMatchObject({ code: "ok", output: { total: 0, hits: [] } });
+
+    const read = tools.get("read-transcript");
+    if (read === undefined) {
+      throw new Error("Expected read-transcript");
+    }
+    await expect(
+      read.execute({
+        sessionId: "s-project-sibling",
+        offset: 0,
+        limit: 5,
+      })
+    ).resolves.toMatchObject({
+      code: "ok",
+      output: {
+        title: "s-project-sibling",
+        turns: [
+          { text: expect.stringContaining("architecture-alder-914") as string },
+        ],
+      },
+    });
+    await expect(
+      read.execute({
+        sessionId: "s-foreign",
+        offset: 0,
+        limit: 5,
+      })
+    ).resolves.toMatchObject({ code: "error" });
   });
 
   test("closes Dreaming runs left running when a process starts again", async () => {

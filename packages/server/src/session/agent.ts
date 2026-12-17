@@ -34,7 +34,6 @@ import type { MemoryAdapter } from "../memory/adapter";
 import type { SettingsService } from "../routers/settings/settings.service";
 import type { SandboxRegistry } from "../sandbox/registry";
 import type { SQLiteArtifactStore } from "../storage/artifact-store";
-import type { SQLiteStore } from "../storage/sqlite-store";
 import {
   createBotContextSource,
   createSessionSkillSources,
