@@ -10,8 +10,6 @@ export type PrototypeCopy = {
   readonly saved: string;
   readonly search: string;
   readonly show: string;
-  readonly sortLabel: string;
-  readonly sortRuns: string;
   readonly today: string;
   readonly tomorrow: string;
 };
@@ -28,8 +26,6 @@ const ENGLISH: PrototypeCopy = {
   saved: "Automation saved.",
   search: "Search automations",
   show: "Show",
-  sortLabel: "Sort automations",
-  sortRuns: "Most runs",
   today: "Today",
   tomorrow: "Tomorrow",
 };
@@ -46,8 +42,6 @@ const CHINESE: PrototypeCopy = {
   saved: "已保存。",
   search: "搜索自动化任务",
   show: "查看",
-  sortLabel: "排序自动化任务",
-  sortRuns: "运行最多",
   today: "今天",
   tomorrow: "明天",
 };

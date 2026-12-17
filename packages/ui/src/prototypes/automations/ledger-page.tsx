@@ -12,17 +12,9 @@ import {
   SegmentedControl,
   SegmentedControlItem,
 } from "@workspace/ui/components/segmented-control";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@workspace/ui/components/select";
 import { Spinner } from "@workspace/ui/components/spinner";
 import { Switch } from "@workspace/ui/components/switch";
 import {
-  ArrowDownUpIcon,
   CalendarClockIcon,
   EllipsisVerticalIcon,
   InfoIcon,
@@ -48,36 +40,10 @@ import {
 } from "./prototype-shared";
 
 type LedgerView = "all" | "review" | "paused";
-type SortOrder = "next" | "name" | "runs";
-
 const avatarBotId = (name: string): string =>
   name === "Aify"
     ? DEFAULT_BOT_ID
     : `bot-${name.toLowerCase().replace(/\s+/gu, "-")}`;
-
-const sortBy = (
-  automations: readonly PrototypeAutomation[],
-  order: SortOrder,
-  language: string
-): PrototypeAutomation[] => {
-  if (order === "next") {
-    return orderAutomations(automations);
-  }
-
-  const sorted = [...automations];
-
-  if (order === "runs") {
-    return sorted.toSorted(
-      (left, right) =>
-        right.sessionCount - left.sessionCount ||
-        left.name.localeCompare(right.name, language)
-    );
-  }
-
-  return sorted.toSorted((left, right) =>
-    left.name.localeCompare(right.name, language)
-  );
-};
 
 function LedgerMenu({
   automation,
@@ -326,10 +292,9 @@ export function LedgerPage({
   readonly layout?: LedgerLayout;
   readonly model: PrototypeModel;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const copy = usePrototypeCopy();
   const [view, setView] = useState<LedgerView>("all");
-  const [sort, setSort] = useState<SortOrder>("next");
   const [query, setQuery] = useState("");
 
   const waitingRuns = model.automations.reduce(
@@ -343,12 +308,6 @@ export function LedgerPage({
     (automation) => !automation.enabled
   ).length;
   const needle = query.trim().toLocaleLowerCase();
-  const sortLabels = new Map<string, string>([
-    ["next", t("automations.columnNext")],
-    ["name", t("automations.columnName")],
-    ["runs", copy.sortRuns],
-  ]);
-
   const visibleFor = (nextView: LedgerView): PrototypeAutomation[] => {
     const visible = model.automations.filter((automation) => {
       if (nextView === "review" && automation.waitReview === 0) {
@@ -370,7 +329,7 @@ export function LedgerPage({
         .includes(needle);
     });
 
-    return sortBy(visible, sort, i18n.language);
+    return orderAutomations(visible);
   };
 
   const clearFilters = (): void => {
@@ -509,33 +468,6 @@ export function LedgerPage({
                     value={query}
                   />
                 </div>
-
-                <Select
-                  onValueChange={(value: string | null) => {
-                    if (
-                      value === "next" ||
-                      value === "name" ||
-                      value === "runs"
-                    ) {
-                      setSort(value);
-                    }
-                  }}
-                  value={sort}
-                >
-                  <SelectTrigger aria-label={copy.sortLabel} className="w-40">
-                    <ArrowDownUpIcon aria-hidden />
-                    <SelectValue>
-                      {({ value }) => sortLabels.get(String(value)) ?? ""}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {[...sortLabels.entries()].map(([value, label]) => (
-                      <SelectItem key={value} value={value}>
-                        {label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
               </div>
             </div>
 
