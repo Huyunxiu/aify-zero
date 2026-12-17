@@ -177,11 +177,15 @@ function LedgerCard({
 
   return (
     <article className="flex h-full flex-col rounded-xl border border-border bg-card p-4">
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <h2 className="min-w-0 break-words font-medium text-sm">
-            {automation.name}
-          </h2>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="min-w-0 flex-1 break-words font-medium text-sm">
+          {automation.name}
+        </h2>
+        <LedgerControls automation={automation} model={model} />
+      </div>
+
+      {running || automation.waitReview > 0 ? (
+        <div className="mt-1.5 flex flex-wrap items-center gap-2">
           {running ? (
             <span className="inline-flex items-center gap-1 text-muted-foreground text-xs">
               <Spinner aria-hidden className="size-3" />
@@ -190,50 +194,47 @@ function LedgerCard({
           ) : null}
           <ReviewBadge count={automation.waitReview} />
         </div>
-        <LedgerControls automation={automation} model={model} />
-      </div>
+      ) : null}
 
       <p className="mt-1 line-clamp-2 break-words text-muted-foreground text-xs leading-5">
         {automation.prompt}
       </p>
 
       <div className="mt-auto pt-4">
-        <div className="border-border border-t border-dashed pt-3">
-          <span
-            className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full bg-muted/70 px-2.5 py-1 text-muted-foreground text-xs"
-            title={scheduleTitle}
-          >
-            <CalendarClockIcon aria-hidden className="size-3.5 shrink-0" />
-            <span className="min-w-0 truncate">{schedule.primary}</span>
-          </span>
+        <span
+          className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full bg-muted/70 px-2.5 py-1 text-muted-foreground text-xs"
+          title={scheduleTitle}
+        >
+          <CalendarClockIcon aria-hidden className="size-3.5 shrink-0" />
+          <span className="min-w-0 truncate">{schedule.primary}</span>
+        </span>
 
-          <div className="mt-2 flex items-center gap-1 text-muted-foreground text-xs tabular-nums">
-            {automation.enabled ? (
-              <>
-                <span>{t("automations.columnNext")}</span>
-                <span aria-hidden>·</span>
-                {dayLabel(automation.dueAt, model.now, i18n.language, copy)}
-                <span aria-hidden>·</span>
-                {formatClock(automation.dueAt, i18n.language)}
-              </>
-            ) : (
-              <>
-                <PauseIcon aria-hidden className="size-3.5" />
-                {t("automations.paused")}
-              </>
-            )}
-          </div>
+        <div className="mt-2 flex items-center gap-1 text-muted-foreground text-xs tabular-nums">
+          {automation.enabled ? (
+            <>
+              <span>{t("automations.columnNext")}</span>
+              <span aria-hidden>·</span>
+              {dayLabel(automation.dueAt, model.now, i18n.language, copy)}
+              <span aria-hidden>·</span>
+              {formatClock(automation.dueAt, i18n.language)}
+            </>
+          ) : (
+            <>
+              <PauseIcon aria-hidden className="size-3.5" />
+              {t("automations.paused")}
+            </>
+          )}
+        </div>
 
-          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-            <span className="inline-flex min-w-0 items-center gap-1.5 text-muted-foreground">
-              <BotAvatar botId={avatarBotId(automation.botName)} size="xs" />
-              <span className="min-w-0 truncate">
-                {automation.botName}
-                {" · "}
-                {automation.projectName ?? t("automations.noProject")}
-              </span>
+        <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+          <span className="inline-flex min-w-0 items-center gap-1.5 text-muted-foreground">
+            <BotAvatar botId={avatarBotId(automation.botName)} size="xs" />
+            <span className="min-w-0 truncate">
+              {automation.botName}
+              {" · "}
+              {automation.projectName ?? t("automations.noProject")}
             </span>
-          </div>
+          </span>
         </div>
       </div>
     </article>
@@ -254,65 +255,63 @@ function LedgerRow({
 
   return (
     <li className="px-4 py-3 transition-colors hover:bg-muted/30">
-      <div className="flex items-start gap-3">
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <h2 className="min-w-0 break-words font-medium text-sm">
-              {automation.name}
-            </h2>
-            {running ? (
-              <span className="inline-flex items-center gap-1 text-muted-foreground text-xs">
-                <Spinner aria-hidden className="size-3" />
-                {copy.running}
-              </span>
-            ) : null}
-            <ReviewBadge count={automation.waitReview} />
-          </div>
-
-          <p className="mt-1 line-clamp-1 break-words text-muted-foreground text-sm">
-            {automation.prompt}
-          </p>
-
-          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-muted-foreground text-xs">
-            <span className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full bg-muted/70 px-2.5 py-1">
-              <CalendarClockIcon aria-hidden className="size-3.5 shrink-0" />
-              <span className="min-w-0 truncate">
-                {schedule.primary}
-                {schedule.secondary === null
-                  ? null
-                  : ` · ${schedule.secondary}`}
-              </span>
-            </span>
-
-            <span className="inline-flex items-center gap-1 tabular-nums">
-              {automation.enabled ? (
-                <>
-                  <span>{t("automations.columnNext")}</span>
-                  <span aria-hidden>·</span>
-                  {dayLabel(automation.dueAt, model.now, i18n.language, copy)}
-                  <span aria-hidden>·</span>
-                  {formatClock(automation.dueAt, i18n.language)}
-                </>
-              ) : (
-                <>
-                  <PauseIcon aria-hidden className="size-3.5" />
-                  {t("automations.paused")}
-                </>
-              )}
-            </span>
-
-            <span className="inline-flex min-w-0 items-center gap-1.5">
-              <BotAvatar botId={avatarBotId(automation.botName)} size="xs" />
-              <span className="min-w-0 truncate">
-                {automation.botName}
-                {" · "}
-                {automation.projectName ?? t("automations.noProject")}
-              </span>
-            </span>
-          </div>
-        </div>
-
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="min-w-0 flex-1 break-words font-medium text-sm">
+          {automation.name}
+        </h2>
         <LedgerControls automation={automation} model={model} />
+      </div>
+
+      {running || automation.waitReview > 0 ? (
+        <div className="mt-1.5 flex flex-wrap items-center gap-2">
+          {running ? (
+            <span className="inline-flex items-center gap-1 text-muted-foreground text-xs">
+              <Spinner aria-hidden className="size-3" />
+              {copy.running}
+            </span>
+          ) : null}
+          <ReviewBadge count={automation.waitReview} />
+        </div>
+      ) : null}
+
+      <p className="mt-1 line-clamp-1 break-words text-muted-foreground text-sm">
+        {automation.prompt}
+      </p>
+
+      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-muted-foreground text-xs">
+        <span className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full bg-muted/70 px-2.5 py-1">
+          <CalendarClockIcon aria-hidden className="size-3.5 shrink-0" />
+          <span className="min-w-0 truncate">
+            {schedule.primary}
+            {schedule.secondary === null ? null : ` · ${schedule.secondary}`}
+          </span>
+        </span>
+
+        <span className="inline-flex items-center gap-1 tabular-nums">
+          {automation.enabled ? (
+            <>
+              <span>{t("automations.columnNext")}</span>
+              <span aria-hidden>·</span>
+              {dayLabel(automation.dueAt, model.now, i18n.language, copy)}
+              <span aria-hidden>·</span>
+              {formatClock(automation.dueAt, i18n.language)}
+            </>
+          ) : (
+            <>
+              <PauseIcon aria-hidden className="size-3.5" />
+              {t("automations.paused")}
+            </>
+          )}
+        </span>
+
+        <span className="inline-flex min-w-0 items-center gap-1.5">
+          <BotAvatar botId={avatarBotId(automation.botName)} size="xs" />
+          <span className="min-w-0 truncate">
+            {automation.botName}
+            {" · "}
+            {automation.projectName ?? t("automations.noProject")}
+          </span>
+        </span>
       </div>
     </li>
   );
