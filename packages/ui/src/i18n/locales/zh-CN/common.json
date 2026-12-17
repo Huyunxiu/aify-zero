@@ -221,6 +221,9 @@
       "dreamNow": "立即做梦",
       "export": "导出 Markdown",
       "scopeLabel": "记忆作用域",
+      "target": "记忆目标",
+      "moveToScope": "移动目标作用域",
+      "moveToTarget": "移动目标",
       "scopes": {
         "operator": "操作者（我）",
         "bot": "Bot",

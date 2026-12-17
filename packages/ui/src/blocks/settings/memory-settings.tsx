@@ -9,6 +9,7 @@ import type {
   MemoryDreamRun,
   MemoryFileEntry,
   MemoryScope,
+  MemoryState,
 } from "@workspace/agent-client";
 import { getErrorMessage } from "@workspace/shared/errors";
 import type { ModelRef } from "@workspace/shared/model";
@@ -348,7 +349,10 @@ export const MemorySettingsView = ({
             }}
             value={scopeId}
           >
-            <SelectTrigger className="w-52">
+            <SelectTrigger
+              aria-label={t("settings.memory.target")}
+              className="w-52"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent alignItemWithTrigger>
@@ -376,7 +380,10 @@ export const MemorySettingsView = ({
             }}
             value={scopeId}
           >
-            <SelectTrigger className="w-52">
+            <SelectTrigger
+              aria-label={t("settings.memory.target")}
+              className="w-52"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent alignItemWithTrigger>
@@ -536,7 +543,10 @@ export const MemorySettingsView = ({
                     }}
                     value={moveTargetScope}
                   >
-                    <SelectTrigger className="w-32">
+                    <SelectTrigger
+                      aria-label={t("settings.memory.moveToScope")}
+                      className="w-32"
+                    >
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent alignItemWithTrigger>
@@ -564,7 +574,10 @@ export const MemorySettingsView = ({
                       }}
                       value={moveTargetScopeId}
                     >
-                      <SelectTrigger className="w-40">
+                      <SelectTrigger
+                        aria-label={t("settings.memory.moveToTarget")}
+                        className="w-40"
+                      >
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent alignItemWithTrigger>
@@ -807,6 +820,28 @@ export function MemorySettings({
     ]);
   };
 
+  const removeCachedFile = (path: string): void => {
+    queryClient.setQueryData<MemoryState>(
+      ["memory-state", scope, activeScopeId],
+      (current) =>
+        current === undefined
+          ? current
+          : {
+              ...current,
+              files: current.files.filter((file) => file.path !== path),
+            }
+    );
+  };
+
+  const refreshScope = async (): Promise<void> => {
+    await Promise.all([
+      queryClient.invalidateQueries({
+        queryKey: ["memory-state", scope, activeScopeId],
+      }),
+      queryClient.invalidateQueries({ queryKey: ["memory-runs"] }),
+    ]);
+  };
+
   const reportError = (error: unknown): void => {
     toast.error(t("requestFailed"), {
       description: getErrorMessage(error),
@@ -864,10 +899,11 @@ export function MemorySettings({
         ...(scope === "operator" ? {} : { scopeId: activeScopeId }),
         path,
       }),
-    onSuccess: async () => {
+    onSuccess: async (_result, path) => {
+      removeCachedFile(path);
       setSelectedPath(null);
       setDirty(false);
-      await refreshMemory();
+      await refreshScope();
     },
     onError: reportError,
   });
@@ -883,10 +919,19 @@ export function MemorySettings({
           ? {}
           : { toScopeId: moveTargetScopeId }),
       }),
-    onSuccess: async () => {
+    onSuccess: async (moved) => {
+      removeCachedFile(moved.fromPath);
       setSelectedPath(null);
       setDirty(false);
-      await refreshMemory();
+      await Promise.all([
+        refreshScope(),
+        queryClient.invalidateQueries({
+          queryKey: ["memory-state", moved.toScope, moved.toScopeId],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["memory-file", moved.toScope, moved.toScopeId],
+        }),
+      ]);
     },
     onError: reportError,
   });

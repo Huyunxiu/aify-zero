@@ -221,6 +221,9 @@
       "dreamNow": "Dream Now",
       "export": "Export Markdown",
       "scopeLabel": "Memory scope",
+      "target": "Memory target",
+      "moveToScope": "Move to scope",
+      "moveToTarget": "Move to target",
       "scopes": {
         "operator": "Operator",
         "bot": "Bot",
