@@ -41,25 +41,6 @@ export const formatClock = (value: number, language: string): string =>
     minute: "2-digit",
   }).format(value);
 
-export const formatDate = (value: number, language: string): string =>
-  new Intl.DateTimeFormat(language, {
-    day: "numeric",
-    month: "short",
-  }).format(value);
-
-export const formatLongDate = (value: number, language: string): string =>
-  new Intl.DateTimeFormat(language, {
-    day: "numeric",
-    month: "long",
-    weekday: "long",
-  }).format(value);
-
-export const formatLastActivity = (value: number, language: string): string =>
-  new Intl.DateTimeFormat(language, {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(value);
-
 export type ScheduleParts = {
   readonly primary: string;
   readonly secondary: string | null;

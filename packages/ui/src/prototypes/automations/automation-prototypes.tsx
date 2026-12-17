@@ -12,35 +12,15 @@ import { toast } from "@workspace/ui/components/toast";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
-import { AgendaPage } from "./agenda-page";
-import { DossierPage } from "./dossier-page";
 import { LedgerPage } from "./ledger-page";
 import { createPrototypeAutomations, nextDueFor } from "./prototype-data";
 import type { PrototypeAutomation, PrototypeModel } from "./prototype-data";
 import { AutomationFormDialog } from "./prototype-form-dialog";
 import { PrototypeFrame } from "./prototype-frame";
-import { PrototypePicker } from "./prototype-picker";
 import { usePrototypeCopy } from "./prototype-shared";
-
-const VARIANTS = [
-  { Page: AgendaPage, name: "Agenda" },
-  { Page: LedgerPage, name: "Ledger" },
-  { Page: DossierPage, name: "Dossier" },
-] as const;
 
 type EditorState = {
   readonly automation: PrototypeAutomation | null;
-};
-
-const readVariant = (): number => {
-  const value = Number.parseInt(
-    new URLSearchParams(window.location.search).get("v") ?? "",
-    10
-  );
-
-  return Number.isInteger(value) && value >= 1 && value <= VARIANTS.length
-    ? value - 1
-    : 0;
 };
 
 function DeleteAutomationDialog({
@@ -93,27 +73,10 @@ export function AutomationsPrototype() {
   const [runningIds, setRunningIds] = React.useState<Set<string>>(
     () => new Set()
   );
-  const [active, setActive] = React.useState(readVariant);
-  const [nonce, setNonce] = React.useState(0);
   const [editor, setEditor] = React.useState<EditorState | null>(null);
   const [deleting, setDeleting] = React.useState<PrototypeAutomation | null>(
     null
   );
-
-  React.useEffect(() => {
-    const url = new URL(window.location.href);
-    const value = String(active + 1);
-
-    if (url.searchParams.get("v") !== value) {
-      url.searchParams.set("v", value);
-      window.history.replaceState(null, "", url);
-    }
-  }, [active]);
-
-  const selectVariant = React.useCallback((index: number): void => {
-    setActive(index);
-    setNonce((value) => value + 1);
-  }, []);
 
   const openCreate = (): void => {
     setEditor({ automation: null });
@@ -204,20 +167,11 @@ export function AutomationsPrototype() {
     onToggle: toggle,
     runningIds,
   };
-  const variant = VARIANTS[active] ?? VARIANTS[0];
-  const { Page } = variant;
-
   return (
     <>
       <PrototypeFrame>
-        <Page key={`${active}-${nonce}`} model={model} />
+        <LedgerPage model={model} />
       </PrototypeFrame>
-
-      <PrototypePicker
-        active={active}
-        names={VARIANTS.map((item) => item.name)}
-        onSelect={selectVariant}
-      />
 
       {editor === null ? null : (
         <AutomationFormDialog

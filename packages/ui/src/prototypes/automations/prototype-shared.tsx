@@ -16,15 +16,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@workspace/ui/components/empty";
-import { Spinner } from "@workspace/ui/components/spinner";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@workspace/ui/components/tooltip";
-import { cn } from "@workspace/ui/lib/utils";
 import { AlertTriangleIcon, CalendarClockIcon, PlusIcon } from "lucide-react";
-import type * as React from "react";
 import { useTranslation } from "react-i18next";
 
 import { prototypeCopy } from "./prototype-copy";
@@ -50,13 +42,7 @@ export const useSchedule = (rule: RecurrenceRule): ScheduleParts => {
   return scheduleParts(rule, words, copy);
 };
 
-export function ReviewBadge({
-  compact = false,
-  count,
-}: {
-  readonly compact?: boolean;
-  readonly count: number;
-}) {
+export function ReviewBadge({ count }: { readonly count: number }) {
   const { t } = useTranslation();
 
   if (count <= 0) {
@@ -69,11 +55,10 @@ export function ReviewBadge({
     <Badge
       aria-label={label}
       className="border-warning/40 bg-warning/10 text-warning"
-      title={compact ? label : undefined}
       variant="outline"
     >
       <AlertTriangleIcon aria-hidden className="size-3 shrink-0" />
-      <span className="tabular-nums">{compact ? count : label}</span>
+      <span className="tabular-nums">{label}</span>
     </Badge>
   );
 }
@@ -85,46 +70,6 @@ export function OutputBadge({ mode }: { readonly mode: AutomationOutputMode }) {
     <Badge className="font-normal text-muted-foreground" variant="outline">
       {t(OUTPUT_MODE_KEYS[mode])}
     </Badge>
-  );
-}
-
-export function IconAction({
-  children,
-  destructive = false,
-  disabled = false,
-  label,
-  loading = false,
-  onClick,
-}: {
-  readonly children: React.ReactNode;
-  readonly destructive?: boolean;
-  readonly disabled?: boolean;
-  readonly label: string;
-  readonly loading?: boolean;
-  readonly onClick: () => void;
-}) {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            aria-label={label}
-            className={cn(
-              "text-muted-foreground",
-              destructive && "hover:text-destructive"
-            )}
-            disabled={disabled}
-            onClick={onClick}
-            size="icon-sm"
-            type="button"
-            variant="ghost"
-          />
-        }
-      >
-        {loading ? <Spinner className="size-3.5" /> : children}
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
   );
 }
 
