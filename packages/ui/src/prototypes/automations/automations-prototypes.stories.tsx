@@ -15,4 +15,12 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-export const Ledger: Story = {};
+export const Ledger: Story = {
+  name: "Cards",
+};
+
+export const List: Story = {
+  args: {
+    layout: "list",
+  },
+};
