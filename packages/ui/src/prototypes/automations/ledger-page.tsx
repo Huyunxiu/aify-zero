@@ -18,6 +18,8 @@ import {
   CalendarClockIcon,
   EllipsisVerticalIcon,
   InfoIcon,
+  LayoutGridIcon,
+  ListIcon,
   PauseIcon,
   PencilIcon,
   PlayIcon,
@@ -295,6 +297,7 @@ export function LedgerPage({
   const { t } = useTranslation();
   const copy = usePrototypeCopy();
   const [view, setView] = useState<LedgerView>("all");
+  const [activeLayout, setActiveLayout] = useState<LedgerLayout>(layout);
   const [query, setQuery] = useState("");
 
   const waitingRuns = model.automations.reduce(
@@ -347,7 +350,7 @@ export function LedgerPage({
       return <EmptyNoMatches onClear={clearFilters} />;
     }
 
-    if (layout === "list") {
+    if (activeLayout === "list") {
       return (
         <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
           {automations.map((automation) => (
@@ -414,6 +417,7 @@ export function LedgerPage({
               <div className="mr-auto min-w-0 max-w-full overflow-x-auto">
                 <SegmentedControl>
                   <SegmentedControlItem
+                    className="h-7 font-normal sm:h-7"
                     data-checked={view === "all" ? "" : undefined}
                     onClick={() => {
                       setView("all");
@@ -426,6 +430,7 @@ export function LedgerPage({
                     </span>
                   </SegmentedControlItem>
                   <SegmentedControlItem
+                    className="h-7 font-normal sm:h-7"
                     data-checked={view === "review" ? "" : undefined}
                     onClick={() => {
                       setView("review");
@@ -438,6 +443,7 @@ export function LedgerPage({
                     </span>
                   </SegmentedControlItem>
                   <SegmentedControlItem
+                    className="h-7 font-normal sm:h-7"
                     data-checked={view === "paused" ? "" : undefined}
                     onClick={() => {
                       setView("paused");
@@ -468,6 +474,35 @@ export function LedgerPage({
                     value={query}
                   />
                 </div>
+
+                <SegmentedControl>
+                  <SegmentedControlItem
+                    aria-label={copy.gridView}
+                    className="h-7 sm:h-7"
+                    aria-pressed={activeLayout === "cards"}
+                    data-checked={activeLayout === "cards" ? "" : undefined}
+                    onClick={() => {
+                      setActiveLayout("cards");
+                    }}
+                    title={copy.gridView}
+                    type="button"
+                  >
+                    <LayoutGridIcon aria-hidden className="size-4" />
+                  </SegmentedControlItem>
+                  <SegmentedControlItem
+                    aria-label={copy.listView}
+                    className="h-7 sm:h-7"
+                    aria-pressed={activeLayout === "list"}
+                    data-checked={activeLayout === "list" ? "" : undefined}
+                    onClick={() => {
+                      setActiveLayout("list");
+                    }}
+                    title={copy.listView}
+                    type="button"
+                  >
+                    <ListIcon aria-hidden className="size-4" />
+                  </SegmentedControlItem>
+                </SegmentedControl>
               </div>
             </div>
 
