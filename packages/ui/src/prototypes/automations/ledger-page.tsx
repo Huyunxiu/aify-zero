@@ -417,16 +417,16 @@ export function LedgerPage({
   return (
     <div className="scroll-fade h-full min-h-0 overflow-y-auto">
       <div className="mx-auto flex w-full max-w-4xl flex-col px-[clamp(0.75rem,3vw,2.5rem)] pb-10">
-        <header className="flex flex-wrap items-start justify-between gap-3 pt-6 pb-5 lg:flex-nowrap">
-          <div className="min-w-0">
-            <h1 className="font-semibold text-lg">{t("automations.title")}</h1>
-            <p className="mt-1 max-w-lg text-muted-foreground text-xs">
-              {copy.subtitle}
-            </p>
-          </div>
+        <header className="flex flex-col pt-6 pb-5 sm:grid sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start sm:gap-x-3">
+          <h1 className="font-semibold text-lg sm:col-start-1 sm:row-start-1">
+            {t("automations.title")}
+          </h1>
+          <p className="mt-1 max-w-lg text-muted-foreground text-xs sm:col-span-2 sm:row-start-2">
+            {copy.subtitle}
+          </p>
 
-          <div className="ml-auto flex shrink-0 items-center gap-2">
-            <div className="relative w-48">
+          <div className="mt-3 ml-auto flex shrink-0 items-center gap-2 sm:col-start-2 sm:row-start-1 sm:mt-0">
+            <div className="relative w-40 lg:w-48">
               <SearchIcon
                 aria-hidden
                 className="pointer-events-none absolute top-1/2 left-2 size-3 -translate-y-1/2 text-muted-foreground"
