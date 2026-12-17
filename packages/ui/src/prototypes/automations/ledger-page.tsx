@@ -24,7 +24,7 @@ import { Switch } from "@workspace/ui/components/switch";
 import {
   ArrowDownUpIcon,
   CalendarClockIcon,
-  EllipsisIcon,
+  EllipsisVerticalIcon,
   InfoIcon,
   PauseIcon,
   PencilIcon,
@@ -102,7 +102,7 @@ function LedgerMenu({
           />
         }
       >
-        <EllipsisIcon />
+        <EllipsisVerticalIcon />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-auto min-w-44">
         <DropdownMenuItem
@@ -136,7 +136,7 @@ function LedgerMenu({
   );
 }
 
-function LedgerActions({
+function LedgerControls({
   automation,
   model,
 }: {
@@ -146,7 +146,7 @@ function LedgerActions({
   const { t } = useTranslation();
 
   return (
-    <div className="mt-3 flex items-center justify-between gap-2">
+    <div className="flex shrink-0 items-center gap-1">
       <Switch
         aria-label={t("automations.enabled")}
         checked={automation.enabled}
@@ -177,17 +177,20 @@ function LedgerCard({
 
   return (
     <article className="flex h-full flex-col rounded-xl border border-border bg-card p-4">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <h2 className="min-w-0 break-words font-medium text-sm">
-          {automation.name}
-        </h2>
-        {running ? (
-          <span className="inline-flex items-center gap-1 text-muted-foreground text-xs">
-            <Spinner aria-hidden className="size-3" />
-            {copy.running}
-          </span>
-        ) : null}
-        <ReviewBadge count={automation.waitReview} />
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <h2 className="min-w-0 break-words font-medium text-sm">
+            {automation.name}
+          </h2>
+          {running ? (
+            <span className="inline-flex items-center gap-1 text-muted-foreground text-xs">
+              <Spinner aria-hidden className="size-3" />
+              {copy.running}
+            </span>
+          ) : null}
+          <ReviewBadge count={automation.waitReview} />
+        </div>
+        <LedgerControls automation={automation} model={model} />
       </div>
 
       <p className="mt-1 line-clamp-2 break-words text-muted-foreground text-xs leading-5">
@@ -233,7 +236,6 @@ function LedgerCard({
           </div>
         </div>
       </div>
-      <LedgerActions automation={automation} model={model} />
     </article>
   );
 }
@@ -252,61 +254,65 @@ function LedgerRow({
 
   return (
     <li className="px-4 py-3 transition-colors hover:bg-muted/30">
-      <div className="min-w-0">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <h2 className="min-w-0 break-words font-medium text-sm">
-            {automation.name}
-          </h2>
-          {running ? (
-            <span className="inline-flex items-center gap-1 text-muted-foreground text-xs">
-              <Spinner aria-hidden className="size-3" />
-              {copy.running}
+      <div className="flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <h2 className="min-w-0 break-words font-medium text-sm">
+              {automation.name}
+            </h2>
+            {running ? (
+              <span className="inline-flex items-center gap-1 text-muted-foreground text-xs">
+                <Spinner aria-hidden className="size-3" />
+                {copy.running}
+              </span>
+            ) : null}
+            <ReviewBadge count={automation.waitReview} />
+          </div>
+
+          <p className="mt-1 line-clamp-1 break-words text-muted-foreground text-sm">
+            {automation.prompt}
+          </p>
+
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-muted-foreground text-xs">
+            <span className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full bg-muted/70 px-2.5 py-1">
+              <CalendarClockIcon aria-hidden className="size-3.5 shrink-0" />
+              <span className="min-w-0 truncate">
+                {schedule.primary}
+                {schedule.secondary === null
+                  ? null
+                  : ` · ${schedule.secondary}`}
+              </span>
             </span>
-          ) : null}
-          <ReviewBadge count={automation.waitReview} />
+
+            <span className="inline-flex items-center gap-1 tabular-nums">
+              {automation.enabled ? (
+                <>
+                  <span>{t("automations.columnNext")}</span>
+                  <span aria-hidden>·</span>
+                  {dayLabel(automation.dueAt, model.now, i18n.language, copy)}
+                  <span aria-hidden>·</span>
+                  {formatClock(automation.dueAt, i18n.language)}
+                </>
+              ) : (
+                <>
+                  <PauseIcon aria-hidden className="size-3.5" />
+                  {t("automations.paused")}
+                </>
+              )}
+            </span>
+
+            <span className="inline-flex min-w-0 items-center gap-1.5">
+              <BotAvatar botId={avatarBotId(automation.botName)} size="xs" />
+              <span className="min-w-0 truncate">
+                {automation.botName}
+                {" · "}
+                {automation.projectName ?? t("automations.noProject")}
+              </span>
+            </span>
+          </div>
         </div>
 
-        <p className="mt-1 line-clamp-1 break-words text-muted-foreground text-sm">
-          {automation.prompt}
-        </p>
-
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-muted-foreground text-xs">
-          <span className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full bg-muted/70 px-2.5 py-1">
-            <CalendarClockIcon aria-hidden className="size-3.5 shrink-0" />
-            <span className="min-w-0 truncate">
-              {schedule.primary}
-              {schedule.secondary === null ? null : ` · ${schedule.secondary}`}
-            </span>
-          </span>
-
-          <span className="inline-flex items-center gap-1 tabular-nums">
-            {automation.enabled ? (
-              <>
-                <span>{t("automations.columnNext")}</span>
-                <span aria-hidden>·</span>
-                {dayLabel(automation.dueAt, model.now, i18n.language, copy)}
-                <span aria-hidden>·</span>
-                {formatClock(automation.dueAt, i18n.language)}
-              </>
-            ) : (
-              <>
-                <PauseIcon aria-hidden className="size-3.5" />
-                {t("automations.paused")}
-              </>
-            )}
-          </span>
-
-          <span className="inline-flex min-w-0 items-center gap-1.5">
-            <BotAvatar botId={avatarBotId(automation.botName)} size="xs" />
-            <span className="min-w-0 truncate">
-              {automation.botName}
-              {" · "}
-              {automation.projectName ?? t("automations.noProject")}
-            </span>
-          </span>
-        </div>
-
-        <LedgerActions automation={automation} model={model} />
+        <LedgerControls automation={automation} model={model} />
       </div>
     </li>
   );
@@ -489,14 +495,14 @@ export function LedgerPage({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <div className="relative w-40 lg:w-48">
+                <div className="relative w-48 lg:w-56">
                   <SearchIcon
                     aria-hidden
-                    className="pointer-events-none absolute top-1/2 left-2 size-3 -translate-y-1/2 text-muted-foreground"
+                    className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
                   />
                   <Input
                     aria-label={copy.search}
-                    className="h-7 pl-7 text-xs"
+                    className="h-8 pl-8 text-sm"
                     onChange={(event) => {
                       setQuery(event.target.value);
                     }}
