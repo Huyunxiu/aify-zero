@@ -157,8 +157,6 @@ const toPrototypeAutomation = (
     projectName: projectNameFromId(input.projectId),
     prompt: input.prompt,
     recurrence,
-    runCount: existing?.runCount ?? 0,
-    runs: existing?.runs ?? [],
     sessionCount: existing?.sessionCount ?? 0,
     sourceSessionId: existing?.sourceSessionId ?? null,
     unread: existing?.unread ?? 0,

@@ -15,21 +15,10 @@ import { useTranslation } from "react-i18next";
 import { LedgerPage } from "./ledger-page";
 import type { LedgerLayout } from "./ledger-page";
 import { PrototypeAutomationDialog } from "./prototype-automation-dialog";
-import {
-  applyRuns,
-  createPrototypeAutomations,
-  nextDueFor,
-} from "./prototype-data";
+import { createPrototypeAutomations, nextDueFor } from "./prototype-data";
 import type { PrototypeAutomation, PrototypeModel } from "./prototype-data";
 import { PrototypeFrame } from "./prototype-frame";
-import { completeManualRun, createRunningManualRun } from "./prototype-runs";
 import { usePrototypeCopy } from "./prototype-shared";
-import { RunHistoryFeedPage } from "./run-history-feed";
-import { RunHistoryInlinePage } from "./run-history-inline";
-import { RunHistoryListPage } from "./run-history-list";
-import { RunHistoryWorkspacePage } from "./run-history-workspace";
-
-export type PrototypeVariant = "ledger" | "workspace" | "inline" | "activity";
 
 type EditorState = {
   readonly automation: PrototypeAutomation | null;
@@ -60,7 +49,7 @@ function DeleteAutomationDialog({
           <AlertDialogTitle>{t("automations.deleteTitle")}</AlertDialogTitle>
           <AlertDialogDescription>
             {t("automations.deleteBody", {
-              count: automation.runCount,
+              count: automation.sessionCount,
             })}
           </AlertDialogDescription>
         </AlertDialogHeader>
@@ -77,10 +66,8 @@ function DeleteAutomationDialog({
 
 export function AutomationsPrototype({
   layout = "cards",
-  variant = "ledger",
 }: {
   readonly layout?: LedgerLayout;
-  readonly variant?: PrototypeVariant;
 }) {
   const { t } = useTranslation();
   const copy = usePrototypeCopy();
@@ -89,23 +76,10 @@ export function AutomationsPrototype({
     () => createPrototypeAutomations(now)
   );
   const [runningIds, setRunningIds] = React.useState<Set<string>>(
-    () =>
-      new Set(
-        automations
-          .filter((automation) =>
-            automation.runs.some((run) => run.status === "running")
-          )
-          .map((automation) => automation.id)
-      )
+    () => new Set()
   );
   const [editor, setEditor] = React.useState<EditorState | null>(null);
   const [deleting, setDeleting] = React.useState<PrototypeAutomation | null>(
-    null
-  );
-  const [surface, setSurface] = React.useState<"automations" | "runs">(
-    "automations"
-  );
-  const [feedAutomationId, setFeedAutomationId] = React.useState<string | null>(
     null
   );
 
@@ -133,93 +107,25 @@ export function AutomationsPrototype({
     );
   };
 
-  const runNow = (automationId: string): void => {
-    if (runningIds.has(automationId)) {
+  const runNow = (automation: PrototypeAutomation): void => {
+    if (runningIds.has(automation.id)) {
       return;
     }
 
-    const automation = automations.find(
-      (candidate) => candidate.id === automationId
-    );
-
-    if (automation === undefined) {
-      return;
-    }
-
-    const startedAt = Date.now();
-    const run = createRunningManualRun(automation, startedAt);
-
-    setAutomations((previous) =>
-      previous.map((candidate) =>
-        candidate.id === automationId
-          ? applyRuns(candidate, [run, ...candidate.runs])
-          : candidate
-      )
-    );
-    setRunningIds((previous) => new Set(previous).add(automationId));
-    toast({
-      description: t("automations.runStarted"),
-      type: "success",
-    });
-
+    setRunningIds((previous) => new Set(previous).add(automation.id));
     window.setTimeout(() => {
-      setAutomations((previous) =>
-        previous.map((candidate) => {
-          if (candidate.id !== automationId) {
-            return candidate;
-          }
-
-          return applyRuns(
-            candidate,
-            candidate.runs.map((existing) =>
-              existing.id === run.id
-                ? completeManualRun(candidate, existing)
-                : existing
-            )
-          );
-        })
-      );
       setRunningIds((previous) => {
         const next = new Set(previous);
 
-        next.delete(automationId);
+        next.delete(automation.id);
 
         return next;
       });
-    }, 900);
-  };
-
-  const approveRun = (runId: string): void => {
-    setAutomations((previous) =>
-      previous.map((automation) => {
-        if (!automation.runs.some((run) => run.id === runId)) {
-          return automation;
-        }
-
-        return applyRuns(
-          automation,
-          automation.runs.map((run) =>
-            run.id === runId
-              ? {
-                  ...run,
-                  approval: undefined,
-                  durationMs: 45_000,
-                  status: "done" as const,
-                  steps: run.steps.map((step) =>
-                    step.state === "wait_review"
-                      ? {
-                          label: "Approved by you",
-                          state: "done" as const,
-                        }
-                      : step
-                  ),
-                  summary: copy.approvedSummary,
-                }
-              : run
-          )
-        );
-      })
-    );
+      toast({
+        description: t("automations.runStarted"),
+        type: "success",
+      });
+    }, 650);
   };
 
   const save = (next: PrototypeAutomation): void => {
@@ -255,100 +161,21 @@ export function AutomationsPrototype({
     });
   };
 
-  const waitCount = automations.reduce(
-    (total, automation) => total + automation.waitReview,
-    0
-  );
-
   const model: PrototypeModel = {
     automations,
     now,
-    onApproveRun: approveRun,
     onCreate: openCreate,
     onDelete: setDeleting,
     onEdit: openEdit,
-    onRunNow: (automation) => {
-      runNow(automation.id);
-    },
+    onRunNow: runNow,
     onToggle: toggle,
     runningIds,
   };
-
-  const ledgerPage = (
-    <PrototypeFrame runBadge={waitCount}>
-      <LedgerPage layout={layout} model={model} />
-    </PrototypeFrame>
-  );
-
-  const workspacePage = (
-    <PrototypeFrame runBadge={waitCount}>
-      <RunHistoryWorkspacePage
-        automations={automations}
-        model={model}
-        onCreate={openCreate}
-      />
-    </PrototypeFrame>
-  );
-
-  const inlinePage = (
-    <PrototypeFrame runBadge={waitCount}>
-      <RunHistoryInlinePage
-        automations={automations}
-        model={model}
-        onCreate={openCreate}
-      />
-    </PrototypeFrame>
-  );
-
-  const activityPage = (
-    <PrototypeFrame
-      activeNav={surface}
-      onNavigate={(target) => {
-        setFeedAutomationId(null);
-        setSurface(target);
-      }}
-      runBadge={waitCount}
-      showRuns
-    >
-      {surface === "automations" ? (
-        <RunHistoryListPage
-          automations={automations}
-          mode="feed"
-          model={model}
-          onCreate={openCreate}
-          onOpenHistory={(automation) => {
-            setFeedAutomationId(automation.id);
-            setSurface("runs");
-          }}
-          onOpenRuns={() => {
-            setFeedAutomationId(null);
-            setSurface("runs");
-          }}
-        />
-      ) : (
-        <RunHistoryFeedPage
-          automations={automations}
-          filterAutomationId={feedAutomationId}
-          model={model}
-          onFilterAutomationChange={setFeedAutomationId}
-          onNavigateAutomations={() => {
-            setFeedAutomationId(null);
-            setSurface("automations");
-          }}
-        />
-      )}
-    </PrototypeFrame>
-  );
-
   return (
     <>
-      {variant === "workspace"
-        ? workspacePage
-        : variant === "inline"
-          ? inlinePage
-          : variant === "activity"
-            ? activityPage
-            : ledgerPage}
+      <PrototypeFrame>
+        <LedgerPage layout={layout} model={model} />
+      </PrototypeFrame>
 
       {editor === null ? null : (
         <PrototypeAutomationDialog
