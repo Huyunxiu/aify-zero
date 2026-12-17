@@ -15,4 +15,4 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-export const Picker: Story = {};
+export const Ledger: Story = {};
