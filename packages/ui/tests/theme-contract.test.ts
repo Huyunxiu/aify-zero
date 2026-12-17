@@ -1,4 +1,6 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
+import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { describe, expect, test } from "vitest";
 
@@ -237,5 +239,79 @@ describe("globals.css Tailwind and shadcn bridge", () => {
     expect(surfaces).toContain(
       '[data-theme] [data-part="dialog"] [data-part="code-block"]'
     );
+  });
+});
+
+const UI_SOURCE_ROOT = fileURLToPath(new URL("../src/", import.meta.url));
+const TYPE_SIZE_VALUE =
+  /^(?:length:)?(?:[+-]?(?:\d*\.?\d+)(?:px|rem|em|ch|ex|vw|vh|vmin|vmax|pt|%)|(?:calc|clamp|min|max)\(.+\))$/u;
+const ARBITRARY_TYPE_UTILITY = /\b(?:text|leading)-\[[^\]\n]+\]/gu;
+const ARBITRARY_TYPE_MODIFIER =
+  /\btext-(?:xs|sm|md|base|lg|xl|[2-9]xl)\/\[[^\]\n]+\]/gu;
+
+function uiSourceFiles(directory: string): { path: string; text: string }[] {
+  const entries = readdirSync(directory, { withFileTypes: true }).toSorted(
+    (left, right) => left.name.localeCompare(right.name)
+  );
+  return entries.flatMap((entry) => {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) {
+      return uiSourceFiles(path);
+    }
+    return /\.tsx?$/u.test(entry.name)
+      ? [
+          {
+            path: relative(UI_SOURCE_ROOT, path),
+            text: readFileSync(path, "utf-8"),
+          },
+        ]
+      : [];
+  });
+}
+
+describe("component type scale", () => {
+  const sources = uiSourceFiles(UI_SOURCE_ROOT);
+
+  test("uses only the DESIGN.md type tokens and their line heights", () => {
+    expect(sources.length).toBeGreaterThan(0);
+    const violations = sources.flatMap(({ path, text }) =>
+      text.split("\n").flatMap((line, index) => {
+        const matches = [
+          ...line.matchAll(ARBITRARY_TYPE_UTILITY),
+          ...line.matchAll(ARBITRARY_TYPE_MODIFIER),
+        ];
+        return matches
+          .filter(([token]) => {
+            if (token.startsWith("leading-")) {
+              return true;
+            }
+            const value = /\[([^\]]+)\]/u.exec(token)?.[1] ?? "";
+            return TYPE_SIZE_VALUE.test(value);
+          })
+          .map(([token]) => `${path}:${index + 1}: ${token}`);
+      })
+    );
+
+    expect(
+      violations,
+      "Use text-xs through text-9xl with their scale line heights. Do not set arbitrary font sizes or line heights (DESIGN.md)."
+    ).toStrictEqual([]);
+  });
+
+  test("uses no inline font-size or line-height values", () => {
+    const violations = sources.flatMap(({ path, text }) =>
+      text
+        .split("\n")
+        .flatMap((line, index) =>
+          /\b(?:fontSize|lineHeight)\s*:/u.test(line)
+            ? [`${path}:${index + 1}: ${line.trim()}`]
+            : []
+        )
+    );
+
+    expect(
+      violations,
+      "Use a text-* utility with a DESIGN.md type token for font sizes and line heights."
+    ).toStrictEqual([]);
   });
 });

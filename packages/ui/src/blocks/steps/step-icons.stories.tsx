@@ -143,7 +143,7 @@ const Cell = ({
       <span className="truncate font-mono text-muted-foreground text-xs">
         {name}
       </span>
-      <span className="truncate font-mono text-muted-foreground/70 text-[10px]">
+      <span className="truncate font-mono text-muted-foreground/70 text-xs">
         {uses}
       </span>
     </div>

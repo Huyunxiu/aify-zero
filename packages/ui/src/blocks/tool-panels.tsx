@@ -35,7 +35,7 @@ const EMPTY_TEXT = "Nothing to show";
 
 /** The language tag beside a section title: `json`, `tsx`, `text`. */
 const LANGUAGE_CLASS =
-  "font-mono text-[10px] leading-none text-muted-foreground/70";
+  "font-mono text-xs leading-none text-muted-foreground/70";
 
 function ToolCodeBody({
   value,

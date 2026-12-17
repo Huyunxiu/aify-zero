@@ -11,6 +11,10 @@ import type {
 } from "@workspace/agent-client";
 import type * as ToastModule from "@workspace/ui/components/toast";
 import type * as OrpcModule from "@workspace/ui/lib/orpc";
+import type {
+  Response as HappyDomResponse,
+  Window as HappyDomWindow,
+} from "happy-dom";
 import type * as React from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -166,6 +170,19 @@ vi.mock(
 );
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+// happy-dom does not load iframe pages by default. These tests only inspect the
+// iframe URL, so a stub page keeps the expected log noise out of the test run.
+const happyDom = (window as unknown as HappyDomWindow).happyDOM;
+happyDom.settings.enableIframePageLoading = true;
+happyDom.settings.fetch.interceptor = {
+  beforeAsyncRequest: () =>
+    Promise.resolve(
+      new Response("<!doctype html><html><body></body></html>", {
+        headers: { "content-type": "text/html" },
+      }) as unknown as HappyDomResponse
+    ),
+};
 
 type DetailOptions = {
   readonly kind?: ArtifactKind;

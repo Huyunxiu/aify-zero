@@ -86,6 +86,8 @@ npx tsx <driver>.mts
 | `subagent-continuation` | 委派之后，在第二轮里读一条排队的话                | 子代理续跑   |
 | `job-notice`            | 后台跑 `sleep 5; echo done`                       | 后台任务     |
 | `timer`                 | 排一个 60 秒后的跟进                              | 定时器       |
+| `artifact-workbench`    | 呈现图库和 Markdown 报告，然后修改报告并呈现 v2   | 产物         |
+| `artifact-v2-html`      | 呈现 UI SDK HTML 页面，然后修改 CSS 并呈现 v2     | 产物         |
 
 剧本在 `packages/agent/scenarios/`。`--scenario` 填那里的文件名，不带 `.json`。若取值是绝对路径、含 `/`
 或以 `.json` 结尾，则按当前目录解析成路径读取，因此一次性脚本可以放在 `/tmp`。
