@@ -43,6 +43,7 @@ export const formatClock = (value: number, language: string): string =>
 
 export type ScheduleParts = {
   readonly primary: string;
+  readonly rule: string;
   readonly secondary: string | null;
 };
 
@@ -55,6 +56,7 @@ export const scheduleParts = (
     case "daily": {
       return {
         primary: `${words.daily} ${rule.at}`,
+        rule: words.daily,
         secondary: rule.timeZone,
       };
     }
@@ -63,20 +65,24 @@ export const scheduleParts = (
 
       return {
         primary: `${words.weekly} ${days} ${rule.at}`,
+        rule: `${words.weekly} ${days}`,
         secondary: rule.timeZone,
       };
     }
     case "interval": {
+      const label =
+        rule.everySeconds % 3600 === 0
+          ? copy.everyHours(rule.everySeconds / 3600)
+          : `${words.interval} ${rule.everySeconds}s`;
+
       return {
-        primary:
-          rule.everySeconds % 3600 === 0
-            ? copy.everyHours(rule.everySeconds / 3600)
-            : `${words.interval} ${rule.everySeconds}s`,
+        primary: label,
+        rule: label,
         secondary: null,
       };
     }
     default: {
-      return { primary: "", secondary: null };
+      return { primary: "", rule: "", secondary: null };
     }
   }
 };

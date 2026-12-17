@@ -127,6 +127,65 @@ function LedgerControls({
   );
 }
 
+function LedgerMeta({
+  automation,
+  now,
+  variant,
+}: {
+  readonly automation: PrototypeAutomation;
+  readonly now: number;
+  readonly variant: "card" | "row";
+}) {
+  const { t, i18n } = useTranslation();
+  const copy = usePrototypeCopy();
+  const schedule = useSchedule(automation.recurrence);
+  const nextRun = `${dayLabel(
+    automation.dueAt,
+    now,
+    i18n.language,
+    copy
+  )} ${formatClock(automation.dueAt, i18n.language)}`;
+  const scheduleText = `${schedule.rule} → ${
+    automation.enabled ? nextRun : t("automations.paused")
+  }`;
+
+  return (
+    <div
+      className={
+        variant === "card"
+          ? "mt-auto flex flex-col gap-1.5 pt-4 text-xs"
+          : "mt-2 flex flex-col gap-1.5 text-xs"
+      }
+    >
+      <div className="flex items-center gap-1.5 text-muted-foreground">
+        {automation.enabled ? (
+          <CalendarClockIcon aria-hidden className="size-3.5 shrink-0" />
+        ) : (
+          <PauseIcon aria-hidden className="size-3.5 shrink-0" />
+        )}
+        <span className="min-w-0 truncate" title={scheduleText}>
+          {schedule.rule}
+          <span aria-hidden className="mx-1 text-muted-foreground/50">
+            →
+          </span>
+          {automation.enabled ? nextRun : t("automations.paused")}
+        </span>
+      </div>
+
+      <div className="flex items-center gap-1.5">
+        <BotAvatar botId={avatarBotId(automation.botName)} size="xs" />
+        <span className="min-w-0 truncate text-muted-foreground">
+          {automation.botName}
+          <span className="text-muted-foreground/60">
+            {" · "}
+            {automation.projectName ?? t("automations.noProject")}
+          </span>
+        </span>
+      </div>
+    </div>
+  );
+}
+
 function LedgerCard({
   automation,
   model,
@@ -134,14 +193,8 @@ function LedgerCard({
   readonly automation: PrototypeAutomation;
   readonly model: PrototypeModel;
 }) {
-  const { t, i18n } = useTranslation();
   const copy = usePrototypeCopy();
-  const schedule = useSchedule(automation.recurrence);
   const running = model.runningIds.has(automation.id);
-  const scheduleTitle =
-    schedule.secondary === null
-      ? schedule.primary
-      : `${schedule.primary} · ${schedule.secondary}`;
 
   return (
     <article className="flex h-full flex-col rounded-xl border border-border bg-card p-4">
@@ -168,43 +221,7 @@ function LedgerCard({
         {automation.prompt}
       </p>
 
-      <div className="mt-auto pt-4">
-        <span
-          className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full bg-muted/70 px-2.5 py-1 text-muted-foreground text-xs"
-          title={scheduleTitle}
-        >
-          <CalendarClockIcon aria-hidden className="size-3.5 shrink-0" />
-          <span className="min-w-0 truncate">{schedule.primary}</span>
-        </span>
-
-        <div className="mt-2 flex items-center gap-1 text-muted-foreground text-xs tabular-nums">
-          {automation.enabled ? (
-            <>
-              <span>{t("automations.columnNext")}</span>
-              <span aria-hidden>·</span>
-              {dayLabel(automation.dueAt, model.now, i18n.language, copy)}
-              <span aria-hidden>·</span>
-              {formatClock(automation.dueAt, i18n.language)}
-            </>
-          ) : (
-            <>
-              <PauseIcon aria-hidden className="size-3.5" />
-              {t("automations.paused")}
-            </>
-          )}
-        </div>
-
-        <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-          <span className="inline-flex min-w-0 items-center gap-1.5 text-muted-foreground">
-            <BotAvatar botId={avatarBotId(automation.botName)} size="xs" />
-            <span className="min-w-0 truncate">
-              {automation.botName}
-              {" · "}
-              {automation.projectName ?? t("automations.noProject")}
-            </span>
-          </span>
-        </div>
-      </div>
+      <LedgerMeta automation={automation} now={model.now} variant="card" />
     </article>
   );
 }
@@ -216,9 +233,7 @@ function LedgerRow({
   readonly automation: PrototypeAutomation;
   readonly model: PrototypeModel;
 }) {
-  const { t, i18n } = useTranslation();
   const copy = usePrototypeCopy();
-  const schedule = useSchedule(automation.recurrence);
   const running = model.runningIds.has(automation.id);
 
   return (
@@ -246,41 +261,7 @@ function LedgerRow({
         {automation.prompt}
       </p>
 
-      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-muted-foreground text-xs">
-        <span className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full bg-muted/70 px-2.5 py-1">
-          <CalendarClockIcon aria-hidden className="size-3.5 shrink-0" />
-          <span className="min-w-0 truncate">
-            {schedule.primary}
-            {schedule.secondary === null ? null : ` · ${schedule.secondary}`}
-          </span>
-        </span>
-
-        <span className="inline-flex items-center gap-1 tabular-nums">
-          {automation.enabled ? (
-            <>
-              <span>{t("automations.columnNext")}</span>
-              <span aria-hidden>·</span>
-              {dayLabel(automation.dueAt, model.now, i18n.language, copy)}
-              <span aria-hidden>·</span>
-              {formatClock(automation.dueAt, i18n.language)}
-            </>
-          ) : (
-            <>
-              <PauseIcon aria-hidden className="size-3.5" />
-              {t("automations.paused")}
-            </>
-          )}
-        </span>
-
-        <span className="inline-flex min-w-0 items-center gap-1.5">
-          <BotAvatar botId={avatarBotId(automation.botName)} size="xs" />
-          <span className="min-w-0 truncate">
-            {automation.botName}
-            {" · "}
-            {automation.projectName ?? t("automations.noProject")}
-          </span>
-        </span>
-      </div>
+      <LedgerMeta automation={automation} now={model.now} variant="row" />
     </li>
   );
 }
