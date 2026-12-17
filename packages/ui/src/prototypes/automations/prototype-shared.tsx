@@ -1,11 +1,5 @@
-import type {
-  AutomationOutputMode,
-  RecurrenceRule,
-} from "@workspace/agent-client";
-import {
-  OUTPUT_MODE_KEYS,
-  weekdayLabel,
-} from "@workspace/ui/blocks/automations/automation-format";
+import type { RecurrenceRule } from "@workspace/agent-client";
+import { weekdayLabel } from "@workspace/ui/blocks/automations/automation-format";
 import type { RecurrenceWords } from "@workspace/ui/blocks/automations/automation-format";
 import { Badge } from "@workspace/ui/components/badge";
 import { Button } from "@workspace/ui/components/button";
@@ -59,16 +53,6 @@ export function ReviewBadge({ count }: { readonly count: number }) {
     >
       <AlertTriangleIcon aria-hidden className="size-3 shrink-0" />
       <span className="tabular-nums">{label}</span>
-    </Badge>
-  );
-}
-
-export function OutputBadge({ mode }: { readonly mode: AutomationOutputMode }) {
-  const { t } = useTranslation();
-
-  return (
-    <Badge className="font-normal text-muted-foreground" variant="outline">
-      {t(OUTPUT_MODE_KEYS[mode])}
     </Badge>
   );
 }

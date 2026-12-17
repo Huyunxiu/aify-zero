@@ -1,4 +1,5 @@
-import type { AutomationOutputMode } from "@workspace/agent-client";
+import { DEFAULT_BOT_ID } from "@workspace/agent-client";
+import { BotAvatar } from "@workspace/ui/blocks/bot-avatar";
 import { Button } from "@workspace/ui/components/button";
 import {
   DropdownMenu,
@@ -21,12 +22,6 @@ import {
 import { Spinner } from "@workspace/ui/components/spinner";
 import { Switch } from "@workspace/ui/components/switch";
 import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@workspace/ui/components/tabs";
-import {
   ArrowDownUpIcon,
   CalendarClockIcon,
   EllipsisIcon,
@@ -47,15 +42,18 @@ import { dayLabel, formatClock } from "./prototype-format";
 import {
   EmptyAutomations,
   EmptyNoMatches,
-  OutputBadge,
   ReviewBadge,
   usePrototypeCopy,
   useSchedule,
 } from "./prototype-shared";
 
 type LedgerView = "all" | "review" | "paused";
-type OutputFilter = "all" | AutomationOutputMode;
 type SortOrder = "next" | "name" | "runs";
+
+const avatarBotId = (name: string): string =>
+  name === "Aify"
+    ? DEFAULT_BOT_ID
+    : `bot-${name.toLowerCase().replace(/\s+/gu, "-")}`;
 
 const sortBy = (
   automations: readonly PrototypeAutomation[],
@@ -138,6 +136,29 @@ function LedgerMenu({
   );
 }
 
+function LedgerActions({
+  automation,
+  model,
+}: {
+  readonly automation: PrototypeAutomation;
+  readonly model: PrototypeModel;
+}) {
+  const { t } = useTranslation();
+
+  return (
+    <div className="mt-3 flex items-center justify-between gap-2">
+      <Switch
+        aria-label={t("automations.enabled")}
+        checked={automation.enabled}
+        onCheckedChange={(checked) => {
+          model.onToggle(automation.id, checked);
+        }}
+      />
+      <LedgerMenu automation={automation} model={model} />
+    </div>
+  );
+}
+
 function LedgerCard({
   automation,
   model,
@@ -156,18 +177,7 @@ function LedgerCard({
 
   return (
     <article className="flex h-full flex-col rounded-xl border border-border bg-card p-4">
-      <div className="flex items-center justify-between gap-2">
-        <Switch
-          aria-label={t("automations.enabled")}
-          checked={automation.enabled}
-          onCheckedChange={(checked) => {
-            model.onToggle(automation.id, checked);
-          }}
-        />
-        <LedgerMenu automation={automation} model={model} />
-      </div>
-
-      <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <h2 className="min-w-0 break-words font-medium text-sm">
           {automation.name}
         </h2>
@@ -211,16 +221,19 @@ function LedgerCard({
             )}
           </div>
 
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs">
-            <span className="min-w-0 truncate text-muted-foreground">
-              {automation.botName}
-              {" · "}
-              {automation.projectName ?? t("automations.noProject")}
+          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+            <span className="inline-flex min-w-0 items-center gap-1.5 text-muted-foreground">
+              <BotAvatar botId={avatarBotId(automation.botName)} size="xs" />
+              <span className="min-w-0 truncate">
+                {automation.botName}
+                {" · "}
+                {automation.projectName ?? t("automations.noProject")}
+              </span>
             </span>
-            <OutputBadge mode={automation.outputMode} />
           </div>
         </div>
       </div>
+      <LedgerActions automation={automation} model={model} />
     </article>
   );
 }
@@ -239,73 +252,61 @@ function LedgerRow({
 
   return (
     <li className="px-4 py-3 transition-colors hover:bg-muted/30">
-      <div className="flex items-start gap-3">
-        <Switch
-          aria-label={t("automations.enabled")}
-          checked={automation.enabled}
-          onCheckedChange={(checked) => {
-            model.onToggle(automation.id, checked);
-          }}
-        />
-
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <h2 className="min-w-0 break-words font-medium text-sm">
-              {automation.name}
-            </h2>
-            {running ? (
-              <span className="inline-flex items-center gap-1 text-muted-foreground text-xs">
-                <Spinner aria-hidden className="size-3" />
-                {copy.running}
-              </span>
-            ) : null}
-            <ReviewBadge count={automation.waitReview} />
-          </div>
-
-          <p className="mt-1 line-clamp-1 break-words text-muted-foreground text-sm">
-            {automation.prompt}
-          </p>
-
-          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
-            <span className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full bg-muted/70 px-2.5 py-1">
-              <CalendarClockIcon aria-hidden className="size-3.5 shrink-0" />
-              <span className="min-w-0 truncate">
-                {schedule.primary}
-                {schedule.secondary === null
-                  ? null
-                  : ` · ${schedule.secondary}`}
-              </span>
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <h2 className="min-w-0 break-words font-medium text-sm">
+            {automation.name}
+          </h2>
+          {running ? (
+            <span className="inline-flex items-center gap-1 text-muted-foreground text-xs">
+              <Spinner aria-hidden className="size-3" />
+              {copy.running}
             </span>
+          ) : null}
+          <ReviewBadge count={automation.waitReview} />
+        </div>
 
-            <span className="inline-flex items-center gap-1 tabular-nums">
-              {automation.enabled ? (
-                <>
-                  <span>{t("automations.columnNext")}</span>
-                  <span aria-hidden>·</span>
-                  {dayLabel(automation.dueAt, model.now, i18n.language, copy)}
-                  <span aria-hidden>·</span>
-                  {formatClock(automation.dueAt, i18n.language)}
-                </>
-              ) : (
-                <>
-                  <PauseIcon aria-hidden className="size-3.5" />
-                  {t("automations.paused")}
-                </>
-              )}
+        <p className="mt-1 line-clamp-1 break-words text-muted-foreground text-sm">
+          {automation.prompt}
+        </p>
+
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-muted-foreground text-xs">
+          <span className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full bg-muted/70 px-2.5 py-1">
+            <CalendarClockIcon aria-hidden className="size-3.5 shrink-0" />
+            <span className="min-w-0 truncate">
+              {schedule.primary}
+              {schedule.secondary === null ? null : ` · ${schedule.secondary}`}
             </span>
+          </span>
 
+          <span className="inline-flex items-center gap-1 tabular-nums">
+            {automation.enabled ? (
+              <>
+                <span>{t("automations.columnNext")}</span>
+                <span aria-hidden>·</span>
+                {dayLabel(automation.dueAt, model.now, i18n.language, copy)}
+                <span aria-hidden>·</span>
+                {formatClock(automation.dueAt, i18n.language)}
+              </>
+            ) : (
+              <>
+                <PauseIcon aria-hidden className="size-3.5" />
+                {t("automations.paused")}
+              </>
+            )}
+          </span>
+
+          <span className="inline-flex min-w-0 items-center gap-1.5">
+            <BotAvatar botId={avatarBotId(automation.botName)} size="xs" />
             <span className="min-w-0 truncate">
               {automation.botName}
               {" · "}
               {automation.projectName ?? t("automations.noProject")}
             </span>
-          </div>
+          </span>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1">
-          <OutputBadge mode={automation.outputMode} />
-          <LedgerMenu automation={automation} model={model} />
-        </div>
+        <LedgerActions automation={automation} model={model} />
       </div>
     </li>
   );
@@ -323,7 +324,6 @@ export function LedgerPage({
   const { t, i18n } = useTranslation();
   const copy = usePrototypeCopy();
   const [view, setView] = useState<LedgerView>("all");
-  const [outputFilter, setOutputFilter] = useState<OutputFilter>("all");
   const [sort, setSort] = useState<SortOrder>("next");
   const [query, setQuery] = useState("");
 
@@ -354,10 +354,6 @@ export function LedgerPage({
         return false;
       }
 
-      if (outputFilter !== "all" && automation.outputMode !== outputFilter) {
-        return false;
-      }
-
       if (needle === "") {
         return true;
       }
@@ -374,13 +370,11 @@ export function LedgerPage({
 
   const clearFilters = (): void => {
     setView("all");
-    setOutputFilter("all");
     setQuery("");
   };
 
   const showReview = (): void => {
     setView("review");
-    setOutputFilter("all");
     setQuery("");
   };
 
@@ -420,27 +414,13 @@ export function LedgerPage({
         <h1 className="font-semibold text-base">{t("automations.title")}</h1>
 
         <div className="mt-3 ml-auto flex shrink-0 items-center gap-2 sm:mt-0">
-          <div className="relative w-40 lg:w-48">
-            <SearchIcon
-              aria-hidden
-              className="pointer-events-none absolute top-1/2 left-2 size-3 -translate-y-1/2 text-muted-foreground"
-            />
-            <Input
-              aria-label={copy.search}
-              className="h-7 pl-7 text-xs"
-              onChange={(event) => {
-                setQuery(event.target.value);
-              }}
-              placeholder={copy.search}
-              value={query}
-            />
-          </div>
           <Button onClick={model.onCreate} size="sm" type="button">
             <PlusIcon />
             {t("automations.newAutomation")}
           </Button>
         </div>
       </header>
+
       <div className="mx-auto flex w-full max-w-6xl flex-col px-[clamp(0.75rem,3vw,2.5rem)] pt-5 pb-10">
         {waitingRuns > 0 ? (
           <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-info/20 bg-info/10 px-4 py-3 text-info">
@@ -465,67 +445,65 @@ export function LedgerPage({
         {model.automations.length === 0 ? (
           <EmptyAutomations onCreate={model.onCreate} />
         ) : (
-          <Tabs
-            className="gap-0"
-            onValueChange={(value) => {
-              if (value === "all" || value === "review" || value === "paused") {
-                setView(value);
-              }
-            }}
-            value={view}
-          >
+          <>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-3 py-2">
-              <TabsList className="mr-auto" variant="line">
-                <TabsTrigger value="all">
-                  {t("automations.title")}
-                  <span className="text-muted-foreground text-xs tabular-nums">
-                    {model.automations.length}
-                  </span>
-                </TabsTrigger>
-                <TabsTrigger value="review">
-                  {copy.reviewTab}
-                  <span className="text-muted-foreground text-xs tabular-nums">
-                    {waitingAutomations}
-                  </span>
-                </TabsTrigger>
-                <TabsTrigger value="paused">
-                  {t("automations.paused")}
-                  <span className="text-muted-foreground text-xs tabular-nums">
-                    {pausedCount}
-                  </span>
-                </TabsTrigger>
-              </TabsList>
-
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="mr-auto min-w-0 max-w-full overflow-x-auto">
                 <SegmentedControl>
                   <SegmentedControlItem
-                    data-checked={outputFilter === "all" ? "" : undefined}
+                    data-checked={view === "all" ? "" : undefined}
                     onClick={() => {
-                      setOutputFilter("all");
+                      setView("all");
                     }}
                     type="button"
                   >
-                    {copy.all}
+                    {t("automations.title")}
+                    <span className="text-muted-foreground text-xs tabular-nums">
+                      {model.automations.length}
+                    </span>
                   </SegmentedControlItem>
                   <SegmentedControlItem
-                    data-checked={outputFilter === "merged" ? "" : undefined}
+                    data-checked={view === "review" ? "" : undefined}
                     onClick={() => {
-                      setOutputFilter("merged");
+                      setView("review");
                     }}
                     type="button"
                   >
-                    {t("automations.form.outputMerged")}
+                    {copy.reviewTab}
+                    <span className="text-muted-foreground text-xs tabular-nums">
+                      {waitingAutomations}
+                    </span>
                   </SegmentedControlItem>
                   <SegmentedControlItem
-                    data-checked={outputFilter === "isolated" ? "" : undefined}
+                    data-checked={view === "paused" ? "" : undefined}
                     onClick={() => {
-                      setOutputFilter("isolated");
+                      setView("paused");
                     }}
                     type="button"
                   >
-                    {t("automations.form.outputIsolated")}
+                    {t("automations.paused")}
+                    <span className="text-muted-foreground text-xs tabular-nums">
+                      {pausedCount}
+                    </span>
                   </SegmentedControlItem>
                 </SegmentedControl>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative w-40 lg:w-48">
+                  <SearchIcon
+                    aria-hidden
+                    className="pointer-events-none absolute top-1/2 left-2 size-3 -translate-y-1/2 text-muted-foreground"
+                  />
+                  <Input
+                    aria-label={copy.search}
+                    className="h-7 pl-7 text-xs"
+                    onChange={(event) => {
+                      setQuery(event.target.value);
+                    }}
+                    placeholder={copy.search}
+                    value={query}
+                  />
+                </div>
 
                 <Select
                   onValueChange={(value: string | null) => {
@@ -556,16 +534,8 @@ export function LedgerPage({
               </div>
             </div>
 
-            <TabsContent className="pt-2" value="all">
-              {renderAutomations(visibleFor("all"))}
-            </TabsContent>
-            <TabsContent className="pt-2" value="review">
-              {renderAutomations(visibleFor("review"))}
-            </TabsContent>
-            <TabsContent className="pt-2" value="paused">
-              {renderAutomations(visibleFor("paused"))}
-            </TabsContent>
-          </Tabs>
+            <div className="pt-2">{renderAutomations(visibleFor(view))}</div>
+          </>
         )}
       </div>
     </div>
