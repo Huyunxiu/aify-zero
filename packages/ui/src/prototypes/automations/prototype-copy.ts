@@ -1,5 +1,4 @@
 export type PrototypeCopy = {
-  readonly all: string;
   readonly clearFilters: string;
   readonly created: string;
   readonly deleted: string;
@@ -18,7 +17,6 @@ export type PrototypeCopy = {
 };
 
 const ENGLISH: PrototypeCopy = {
-  all: "All",
   clearFilters: "Clear filters",
   created: "Automation created.",
   deleted: "Automation deleted.",
@@ -37,7 +35,6 @@ const ENGLISH: PrototypeCopy = {
 };
 
 const CHINESE: PrototypeCopy = {
-  all: "全部",
   clearFilters: "清除筛选",
   created: "已创建自动化任务。",
   deleted: "已删除自动化任务。",
