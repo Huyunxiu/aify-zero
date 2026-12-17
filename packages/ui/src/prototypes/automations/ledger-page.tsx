@@ -416,38 +416,37 @@ export function LedgerPage({
 
   return (
     <div className="scroll-fade h-full min-h-0 overflow-y-auto">
-      <div className="mx-auto flex w-full max-w-4xl flex-col px-[clamp(0.75rem,3vw,2.5rem)] pb-10">
-        <header className="flex flex-col pt-6 pb-5 sm:grid sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start sm:gap-x-3">
-          <h1 className="font-semibold text-lg sm:col-start-1 sm:row-start-1">
-            {t("automations.title")}
-          </h1>
-          <p className="mt-1 max-w-lg text-muted-foreground text-xs sm:col-span-2 sm:row-start-2">
-            {copy.subtitle}
-          </p>
+      <header className="flex flex-col px-4 pt-4 pb-3 sm:grid sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start sm:gap-x-3">
+        <h1 className="font-semibold text-lg sm:col-start-1 sm:row-start-1">
+          {t("automations.title")}
+        </h1>
+        <p className="mt-1 max-w-lg text-muted-foreground text-xs sm:col-span-2 sm:row-start-2">
+          {copy.subtitle}
+        </p>
 
-          <div className="mt-3 ml-auto flex shrink-0 items-center gap-2 sm:col-start-2 sm:row-start-1 sm:mt-0">
-            <div className="relative w-40 lg:w-48">
-              <SearchIcon
-                aria-hidden
-                className="pointer-events-none absolute top-1/2 left-2 size-3 -translate-y-1/2 text-muted-foreground"
-              />
-              <Input
-                aria-label={copy.search}
-                className="h-7 pl-7 text-xs"
-                onChange={(event) => {
-                  setQuery(event.target.value);
-                }}
-                placeholder={copy.search}
-                value={query}
-              />
-            </div>
-            <Button onClick={model.onCreate} size="sm" type="button">
-              <PlusIcon />
-              {t("automations.newAutomation")}
-            </Button>
+        <div className="mt-3 ml-auto flex shrink-0 items-center gap-2 sm:col-start-2 sm:row-start-1 sm:mt-0">
+          <div className="relative w-40 lg:w-48">
+            <SearchIcon
+              aria-hidden
+              className="pointer-events-none absolute top-1/2 left-2 size-3 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              aria-label={copy.search}
+              className="h-7 pl-7 text-xs"
+              onChange={(event) => {
+                setQuery(event.target.value);
+              }}
+              placeholder={copy.search}
+              value={query}
+            />
           </div>
-        </header>
-
+          <Button onClick={model.onCreate} size="sm" type="button">
+            <PlusIcon />
+            {t("automations.newAutomation")}
+          </Button>
+        </div>
+      </header>
+      <div className="mx-auto flex w-full max-w-4xl flex-col px-[clamp(0.75rem,3vw,2.5rem)] pb-10">
         {waitingRuns > 0 ? (
           <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-info/20 bg-info/10 px-4 py-3 text-info">
             <InfoIcon aria-hidden className="size-4 shrink-0" />
