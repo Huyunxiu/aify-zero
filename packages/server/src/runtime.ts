@@ -305,6 +305,19 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     resolveHost: resolveSessionHost,
     resolveSubagentHost,
     resolveDelegatedBotLabel,
+    onPreCompact: (sessionId) => {
+      void Promise.resolve(
+        memoryAdapter.onLifecycleEvent({
+          type: "session.pre_compact",
+          sessionId,
+        })
+      ).catch((error: unknown) => {
+        logger.warn(
+          `[memory] failed to queue pre-compact dreaming for ${sessionId}`,
+          error
+        );
+      });
+    },
   });
 
   // Deliver job completion notices to the owner inbox and wake idle sessions.

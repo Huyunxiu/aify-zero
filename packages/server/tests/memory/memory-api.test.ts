@@ -137,6 +137,42 @@ describe("memory oRPC router", () => {
     ).rejects.toMatchObject({ code: "MEMORY_FILE_NOT_FOUND" });
   });
 
+  test("refuses to overwrite an existing file through move or create-only write", async () => {
+    await client.memory.writeFile({
+      scope: "operator",
+      path: "collision.md",
+      content: "existing",
+    });
+    await client.memory.writeFile({
+      scope: "bot",
+      scopeId: DEFAULT_BOT_ID,
+      path: "collision.md",
+      content: "source",
+    });
+
+    await expect(
+      client.memory.moveFile({
+        fromScope: "bot",
+        fromScopeId: DEFAULT_BOT_ID,
+        fromPath: "collision.md",
+        toScope: "operator",
+        toPath: "collision.md",
+      })
+    ).rejects.toMatchObject({ code: "MEMORY_FILE_EXISTS" });
+    await expect(
+      client.memory.writeFile({
+        scope: "operator",
+        path: "collision.md",
+        content: "",
+        createOnly: true,
+      })
+    ).rejects.toMatchObject({ code: "MEMORY_FILE_EXISTS" });
+
+    await expect(
+      client.memory.readFile({ scope: "operator", path: "collision.md" })
+    ).resolves.toMatchObject({ content: "existing" });
+  });
+
   test("runs manual Dreaming and lists Dreaming history", async () => {
     const result = await client.memory.dream({
       scope: "bot",

@@ -223,9 +223,12 @@ async function resolveFor(input: {
               scopes: refs.map((ref) => ref.scope),
               list: (query) =>
                 Promise.resolve(
-                  query?.scope
-                    ? memoryStore.list(findRef(query.scope))
-                    : refs.flatMap((ref) => memoryStore.list(ref))
+                  (query?.scope ? [findRef(query.scope)] : refs).flatMap(
+                    (ref) =>
+                      memoryStore
+                        .list(ref)
+                        .map((file) => ({ ...file, scopeId: ref.scopeId }))
+                  )
                 ),
               read: (query) =>
                 Promise.resolve(memoryStore.read(findRef(query.scope), query)),

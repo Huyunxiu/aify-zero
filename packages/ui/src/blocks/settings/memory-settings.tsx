@@ -767,6 +767,8 @@ export function MemorySettings({
     enabled: scopeReady,
     queryFn: async () =>
       await client.memory.listRuns({
+        scope,
+        ...(scope === "operator" ? {} : { scopeId: activeScopeId }),
         limit: 20,
       }),
   });
@@ -845,6 +847,7 @@ export function MemorySettings({
         ...(scope === "operator" ? {} : { scopeId: activeScopeId }),
         path,
         content: "",
+        createOnly: true,
       }),
     onSuccess: async (created) => {
       setNewPath("");

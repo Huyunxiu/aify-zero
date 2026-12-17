@@ -3,10 +3,12 @@ import path from "node:path";
 
 import { AgentSession, createSessionAgent } from "@workspace/agent";
 import { DEFAULT_BOT_ID } from "@workspace/agent-client";
+import type { MemoryScopeRef } from "@workspace/agent-client";
 import { startFakeProvider } from "@workspace/agent/testing";
 import type { FakeProvider } from "@workspace/agent/testing";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
+import { ScopedMemoryStore } from "../src/memory/markdown-dreaming/scoped-memory-store";
 import type { AppRouterClient } from "../src/routers/index";
 import type { SQLiteStore } from "../src/storage/sqlite-store";
 import { createTestServer } from "./helpers";
@@ -311,6 +313,109 @@ describe("bot session integration", () => {
     expect(
       dreamingHost.extensions?.map((extension) => extension.id)
     ).toStrictEqual(["memory"]);
+  });
+
+  test("resolveSessionHost forwards explicit Dreaming Memory scopes into its tools", async () => {
+    const memoryStore = new ScopedMemoryStore({ paths: server.runtime.paths });
+    const scopeRefs: MemoryScopeRef[] = [
+      { scope: "operator", scopeId: "operator" },
+      { scope: "bot", scopeId: DEFAULT_BOT_ID },
+      { scope: "project", scopeId: "dream-project-a" },
+      { scope: "project", scopeId: "dream-project-b" },
+    ];
+    const projectA = { scope: "project", scopeId: "dream-project-a" } as const;
+    const projectB = { scope: "project", scopeId: "dream-project-b" } as const;
+    await memoryStore.write(projectA, {
+      path: "note.md",
+      content: "alpha",
+      caller: "operator",
+    });
+    await memoryStore.write(projectB, {
+      path: "note.md",
+      content: "beta",
+      caller: "operator",
+    });
+
+    const host = await server.runtime.resolveSessionHost({
+      sessionId: "memory-scope-host",
+      botId: DEFAULT_BOT_ID,
+      model: TEST_MODEL,
+      purpose: "memory-dreaming",
+      memoryScopes: scopeRefs,
+    });
+    const agent = await createSessionAgent({
+      ...host,
+      sessionId: "memory-scope-host",
+      store,
+      session: new AgentSession({ turns: [] }),
+      model: host.model ?? { ref: TEST_MODEL },
+      approvalPolicy: "edit",
+      purpose: "memory-dreaming",
+    });
+    const execute = async (
+      name: string,
+      input: Record<string, unknown>
+    ): Promise<{ code: string; output: unknown }> =>
+      await (
+        agent.tools[name] as unknown as {
+          execute: (
+            value: Record<string, unknown>
+          ) => Promise<{ code: string; output: unknown }>;
+        }
+      ).execute(input);
+
+    const listed = await execute("memory-list", {});
+    const read = await execute("memory-read", {
+      scope: "project",
+      scopeId: "dream-project-b",
+      path: "note.md",
+    });
+    const write = await execute("memory-write", {
+      scope: "project",
+      scopeId: "dream-project-a",
+      path: "added.md",
+      content: "added",
+    });
+    const edit = await execute("memory-edit", {
+      scope: "project",
+      scopeId: "dream-project-b",
+      path: "note.md",
+      oldText: "beta",
+      newText: "gamma",
+    });
+    const removed = await execute("memory-delete", {
+      scope: "project",
+      scopeId: "dream-project-b",
+      path: "note.md",
+    });
+
+    expect({
+      listed: (listed.output as { files: { scopeId: string; path: string }[] })
+        .files,
+      read: read.output,
+      write: write.code,
+      edit: edit.code,
+      removed: removed.code,
+      saved: memoryStore.readWhole(projectA, "added.md").content,
+      remainingB: memoryStore.list(projectB),
+    }).toStrictEqual({
+      listed: expect.arrayContaining([
+        expect.objectContaining({
+          scopeId: "dream-project-a",
+          path: "note.md",
+        }),
+        expect.objectContaining({
+          scopeId: "dream-project-b",
+          path: "note.md",
+        }),
+      ]),
+      read: "beta",
+      write: "ok",
+      edit: "ok",
+      removed: "ok",
+      saved: "added",
+      remainingB: [],
+    });
   });
 
   test("createSession allows explicitly detaching a project when the Bot has a defaultProjectId", async () => {

@@ -595,7 +595,13 @@ export const everyStepParts = (): StepPart[] => [
       code: "ok",
       output: {
         files: [
-          { scope: "bot", path: "notes/one.md", kind: "note", bytes: 18 },
+          {
+            scope: "bot",
+            scopeId: "bot-1",
+            path: "notes/one.md",
+            kind: "note",
+            bytes: 18,
+          },
         ],
       },
       metadata: { count: 1 },

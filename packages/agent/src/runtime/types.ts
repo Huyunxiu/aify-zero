@@ -1,6 +1,7 @@
 import type {
   AgentUserTurn,
   ApprovalPolicy,
+  MemoryScopeRef,
   TextStreamToolApprovalResponseEvent,
   NoticeForm,
 } from "@workspace/agent-client";
@@ -116,6 +117,8 @@ export type ResolveHostInput = {
   effort?: ModelEffort;
   botId?: string;
   projectId?: string;
+  /** Explicit Memory scopes for a Dreaming batch; absent on ordinary Runs. */
+  memoryScopes?: readonly MemoryScopeRef[];
   /**
    * What the assembly is for.
    *
@@ -140,6 +143,8 @@ export type RunDreamingInput = {
   effort?: ModelEffort;
   /** The task prompt naming sessions, scopes, and Dreaming rules. */
   prompt: string;
+  /** The exact Memory scopes the pass may read and change. */
+  memoryScopes?: readonly MemoryScopeRef[];
   /** Stops the pass; the caller records it as canceled. */
   signal?: AbortSignal;
 };

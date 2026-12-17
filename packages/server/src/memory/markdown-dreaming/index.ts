@@ -50,14 +50,7 @@ export interface MarkdownDreamingAdapterDeps {
   readonly minDeltaChars?: number;
 }
 
-function buildScopeRefs(
-  botId: string,
-  projectId?: string
-): {
-  scopes: MemoryScope[];
-  byScope: Map<MemoryScope, MemoryScopeRef>;
-  list: MemoryScopeRef[];
-} {
+function buildScopeRefs(botId: string, projectId?: string): MemoryScopeRef[] {
   const list: MemoryScopeRef[] = [
     { scope: "operator", scopeId: "operator" },
     { scope: "bot", scopeId: botId },
@@ -65,27 +58,34 @@ function buildScopeRefs(
   if (projectId !== undefined) {
     list.push({ scope: "project", scopeId: projectId });
   }
-  const byScope = new Map<MemoryScope, MemoryScopeRef>(
-    list.map((ref) => [ref.scope, ref])
-  );
-  return {
-    scopes: list.map((ref) => ref.scope),
-    byScope,
-    list,
-  };
+  return list;
 }
 
 function requireScopeRef(
-  byScope: ReadonlyMap<MemoryScope, MemoryScopeRef>,
-  resolvedScope: MemoryScope | undefined = "bot"
+  refs: readonly MemoryScopeRef[],
+  resolvedScope: MemoryScope | undefined = "bot",
+  scopeId?: string
 ): MemoryScopeRef {
-  const ref = byScope.get(resolvedScope);
-  if (ref === undefined) {
-    throw new Error(
-      `Memory scope "${resolvedScope}" is unavailable in this session.`
-    );
+  const candidates = refs.filter((ref) => ref.scope === resolvedScope);
+  if (scopeId === undefined) {
+    const [only] = candidates;
+    if (candidates.length === 1 && only !== undefined) {
+      return only;
+    }
+    if (candidates.length > 1) {
+      throw new Error(
+        `Memory scope "${resolvedScope}" has multiple targets (${candidates.map((ref) => ref.scopeId).join(", ")}). Pass scopeId.`
+      );
+    }
+  } else {
+    const match = candidates.find((ref) => ref.scopeId === scopeId);
+    if (match !== undefined) {
+      return match;
+    }
   }
-  return ref;
+  throw new Error(
+    `Memory scope "${resolvedScope}" is unavailable in this session.`
+  );
 }
 
 /** Create the default Markdown + Dreaming Memory Adapter. */
@@ -122,10 +122,12 @@ export function createMarkdownDreamingAdapter(
     mount: MemoryMountInput,
     caller: MemoryWriteCaller
   ): MemoryPort => {
-    const { scopes, byScope, list } = buildScopeRefs(
-      mount.botId,
-      mount.projectId
-    );
+    const hostRefs = buildScopeRefs(mount.botId, mount.projectId);
+    const list =
+      mount.caller === "dream" && mount.memoryScopes !== undefined
+        ? mount.memoryScopes
+        : hostRefs;
+    const scopes = [...new Set(list.map((ref) => ref.scope))];
     const inheritParent =
       mount.kind === "side" ||
       (mount.kind === "subagent" && mount.parentSessionId !== undefined);
@@ -133,55 +135,81 @@ export function createMarkdownDreamingAdapter(
     return {
       scopes,
       list: (input) => {
-        if (input?.scope !== undefined) {
-          const ref = requireScopeRef(byScope, input.scope);
-          return Promise.resolve(fileStore.list(ref));
+        if (input?.scope === undefined) {
+          return Promise.resolve(
+            list.flatMap((ref) =>
+              fileStore
+                .list(ref)
+                .map((file) => ({ ...file, scopeId: ref.scopeId }))
+            )
+          );
         }
-        return Promise.resolve(list.flatMap((ref) => fileStore.list(ref)));
+        const ref = requireScopeRef(list, input.scope, input.scopeId);
+        return Promise.resolve(
+          fileStore.list(ref).map((file) => ({ ...file, scopeId: ref.scopeId }))
+        );
       },
-      read: (input) =>
-        Promise.resolve(
-          fileStore.read(requireScopeRef(byScope, input.scope), input)
-        ),
-      snapshot: async () => {
+      read: (input) => {
+        const ref = requireScopeRef(list, input.scope, input.scopeId);
+        return Promise.resolve(fileStore.read(ref, input));
+      },
+      snapshot: async (input) => {
         if (caller === "dream") {
           return null;
         }
+        const prefixDigest = `${mount.prefixDigest}:${input.instructionsDigest}`;
         const resolved = await freezer.resolveFrozenSnapshot({
           sessionId: mount.sessionId,
           ...(mount.parentSessionId === undefined
             ? {}
             : { parentSessionId: mount.parentSessionId }),
           inheritParent,
-          prefixDigest: mount.prefixDigest,
+          prefixDigest,
           buildFresh: () => fileStore.buildSnapshot(list),
         });
         return resolved.text;
       },
-      write: (input) =>
-        fileStore.write(requireScopeRef(byScope, input.scope), {
+      write: (input) => {
+        const ref = requireScopeRef(list, input.scope, input.scopeId);
+        return fileStore.write(ref, {
           path: input.path,
           content: input.content,
           caller,
-        }),
-      edit: (input) =>
-        fileStore.edit(requireScopeRef(byScope, input.scope), {
+        });
+      },
+      edit: (input) => {
+        const ref = requireScopeRef(list, input.scope, input.scopeId);
+        return fileStore.edit(ref, {
           path: input.path,
           oldText: input.oldText,
           newText: input.newText,
           caller,
-        }),
-      remove: (input) =>
-        fileStore.remove(requireScopeRef(byScope, input.scope), {
+        });
+      },
+      remove: (input) => {
+        const ref = requireScopeRef(list, input.scope, input.scopeId);
+        return fileStore.remove(ref, {
           path: input.path,
           caller,
-        }),
+        });
+      },
     };
   };
 
   const createRecallPort = (mount: MemoryMountInput): TranscriptRecallPort => ({
     search: async (input) => {
-      const requestedProjectId = input.projectId ?? mount.projectId;
+      if (
+        input.scope === "project" &&
+        (mount.projectId === undefined ||
+          (input.projectId !== undefined &&
+            input.projectId !== mount.projectId))
+      ) {
+        return { hits: [], total: 0 };
+      }
+      const requestedProjectId =
+        input.scope === "project"
+          ? mount.projectId
+          : (input.projectId ?? mount.projectId);
       return await deps.store.transcripts.search({
         botId: mount.botId,
         ...(input.scope === undefined ? {} : { scope: input.scope }),
@@ -276,7 +304,7 @@ export function createMarkdownDreamingAdapter(
           break;
         }
         case "session.idle": {
-          await dreaming.runForSession(event.sessionId, "idle");
+          dreaming.schedulePendingPreCompact(event.sessionId);
           break;
         }
         case "turn.settled":
@@ -293,9 +321,9 @@ export function createMarkdownDreamingAdapter(
     getSessionSnapshotBreakdown: async (sessionId) =>
       await freezer.getBreakdown(sessionId),
 
-    triggerMaintenance: async (input) => await dreaming.triggerManual(input),
+    triggerDreaming: async (input) => await dreaming.triggerManual(input),
 
-    listRuns: async (input) => await dreamRepo.list(input),
+    listDreamingRuns: async (input) => await dreamRepo.list(input),
 
     exportMarkdown: async (input) => {
       if (input?.scope !== undefined) {
@@ -343,8 +371,13 @@ export function createMarkdownDreamingAdapter(
     readScopeFile: (ref, path) =>
       Promise.resolve(fileStore.readWhole(ref, path)),
 
-    writeScopeFile: async (ref, path, content) =>
-      await fileStore.write(ref, { path, content, caller: "operator" }),
+    writeScopeFile: async (ref, path, content, options) =>
+      await fileStore.write(ref, {
+        path,
+        content,
+        caller: "operator",
+        ...(options?.createOnly === true ? { exclusive: true } : {}),
+      }),
 
     deleteScopeFile: async (ref, path) => {
       const result = await fileStore.remove(ref, { path, caller: "operator" });

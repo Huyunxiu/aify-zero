@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 
 import {
@@ -46,6 +45,7 @@ import {
   createModelTargetResolver,
   modelContextWindows,
 } from "./model-targets";
+import { buildPromptPrefixDigest } from "./prefix-digest";
 
 export interface SessionHostResolverDeps {
   readonly settings: Pick<
@@ -111,6 +111,7 @@ export function createSessionHostResolver(deps: SessionHostResolverDeps) {
     effort,
     botId,
     projectId,
+    memoryScopes,
     purpose,
   }: ResolveHostInput): Promise<SessionHostConfig> => {
     const configured = await deps.settings.findConfiguredModel(model);
@@ -175,21 +176,17 @@ export function createSessionHostResolver(deps: SessionHostResolverDeps) {
     const sessionKind = sessionMeta?.kind;
     const effectiveApprovalPolicy =
       sessionMeta?.approvalPolicy ?? bot.defaultApprovalPolicy;
-    const prefixDigest = createHash("sha256")
-      .update(
-        JSON.stringify({
-          model: configured.ref,
-          effort: resolvedEffort ?? null,
-          botId: bot.id,
-          instructions: bot.instructions ?? "",
-          timeZone,
-          approvalPolicy: effectiveApprovalPolicy,
-          projectDirs: dirs.projectDirs,
-          mcpServers: [...effectiveMcpServerIds].toSorted(),
-          toolGroups: bot.toolGroups,
-        })
-      )
-      .digest("hex");
+    const prefixDigest = buildPromptPrefixDigest({
+      model: configured.ref,
+      ...(resolvedEffort === undefined ? {} : { effort: resolvedEffort }),
+      botId: bot.id,
+      instructions: bot.instructions ?? "",
+      timeZone,
+      approvalPolicy: effectiveApprovalPolicy,
+      projectDirs: dirs.projectDirs,
+      mcpServers: [...effectiveMcpServerIds].toSorted(),
+      toolGroups: bot.toolGroups,
+    });
     const memoryExtension =
       purpose === "compaction"
         ? null
@@ -208,6 +205,7 @@ export function createSessionHostResolver(deps: SessionHostResolverDeps) {
             ...(sessionMeta?.parentSessionId === undefined
               ? {}
               : { parentSessionId: sessionMeta.parentSessionId }),
+            ...(memoryScopes === undefined ? {} : { memoryScopes }),
             prefixDigest,
             enabled: purpose === "memory-dreaming" || settings.memoryEnabled,
           });

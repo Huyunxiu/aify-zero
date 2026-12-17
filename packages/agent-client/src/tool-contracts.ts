@@ -356,11 +356,15 @@ export type SearchToolsOutput = {
   unavailable?: CatalogUnavailable[];
 };
 
-export type MemoryListInput = { scope?: "operator" | "bot" | "project" };
+export type MemoryListInput = {
+  scope?: "operator" | "bot" | "project";
+  scopeId?: string;
+};
 export type MemoryListOutput = ToolOutput<
   {
     files: {
       scope: "operator" | "bot" | "project";
+      scopeId: string;
       path: string;
       kind: "pinned" | "index" | "note";
       bytes: number;
@@ -371,12 +375,14 @@ export type MemoryListOutput = ToolOutput<
 
 export type MemoryReadInput = {
   scope?: "operator" | "bot" | "project";
+  scopeId?: string;
   path: string;
   offset?: number;
   limit?: number;
 };
 export type MemoryReadMetadata = {
   scope: "operator" | "bot" | "project";
+  scopeId?: string;
   path: string;
   offset: number;
   limit: number;
@@ -388,11 +394,13 @@ export type MemoryReadOutput = ToolOutput<string, MemoryReadMetadata>;
 
 export type MemoryWriteInput = {
   scope?: "operator" | "bot" | "project";
+  scopeId?: string;
   path: string;
   content: string;
 };
 export type MemoryWriteMetadata = {
   scope: "operator" | "bot" | "project";
+  scopeId?: string;
   path: string;
   created: boolean;
   bytes: number;
@@ -402,12 +410,14 @@ export type MemoryWriteOutput = ToolOutput<string, MemoryWriteMetadata>;
 
 export type MemoryEditInput = {
   scope?: "operator" | "bot" | "project";
+  scopeId?: string;
   path: string;
   oldText: string;
   newText: string;
 };
 export type MemoryEditMetadata = {
   scope: "operator" | "bot" | "project";
+  scopeId?: string;
   path: string;
   replacements: number;
   bytes: number;
@@ -416,11 +426,13 @@ export type MemoryEditOutput = ToolOutput<string, MemoryEditMetadata>;
 
 export type MemoryDeleteInput = {
   scope?: "operator" | "bot" | "project";
+  scopeId?: string;
   path: string;
   reason?: string;
 };
 export type MemoryDeleteMetadata = {
   scope: "operator" | "bot" | "project";
+  scopeId?: string;
   path: string;
   removed: boolean;
 };

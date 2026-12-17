@@ -16,6 +16,7 @@ import type {
   InboxItem,
   InboxPayload,
   JobOutputStreamEvent,
+  MemoryScopeRef,
   RunResume,
   RunTrigger,
   SessionBackgroundActivities,
@@ -212,6 +213,8 @@ export type AgentRunnerOptions = {
   ) => Promise<{ name: string; avatarPath: string | null } | null>;
   /** Host-owned Artifact store port forwarded to subagent settlement notices. */
   artifacts?: ArtifactStorePort;
+  /** Host notification before a manual compaction starts. */
+  onPreCompact?: (sessionId: string) => void;
 };
 
 /** Outcome of starting a batch of inbox items. */
@@ -242,6 +245,7 @@ export class AgentRunner {
   readonly #events: SessionEventRegistry<AgentToolSet>;
   readonly #subagents: SubagentSupervisor;
   readonly #artifacts: ArtifactStorePort | undefined;
+  readonly #onPreCompact: ((sessionId: string) => void) | undefined;
   readonly #unsubscribeJobs: (() => void) | undefined;
 
   /** Sessions waiting for the next microtask batch; the inbox itself is the queue. */
@@ -274,6 +278,7 @@ export class AgentRunner {
     this.#timers = options.timers;
     this.#outbox = options.outbox;
     this.#artifacts = options.artifacts;
+    this.#onPreCompact = options.onPreCompact;
     this.#logger = options.logger ?? {
       warn: (message, error) => {
         console.warn(message, error);
@@ -1085,6 +1090,11 @@ export class AgentRunner {
     await this.#store.setActiveStream(sessionId, activeStreamId, {
       recordActivity: false,
     });
+    try {
+      this.#onPreCompact?.(sessionId);
+    } catch (error) {
+      this.#logger.warn("[compaction] pre-compact host hook failed", error);
+    }
 
     // `onFinish` can run before `agent.stream` resolves; it waits for the
     // handle so the agent is released before the run settles either way.
@@ -1185,6 +1195,9 @@ export class AgentRunner {
         ...(input.projectId === undefined
           ? {}
           : { projectId: input.projectId }),
+        ...(input.memoryScopes === undefined
+          ? {}
+          : { memoryScopes: input.memoryScopes }),
         approvalPolicy: "edit",
         purpose: "memory-dreaming",
       });
@@ -1656,6 +1669,7 @@ export class AgentRunner {
     effort?: ModelEffort;
     botId?: string;
     projectId?: string;
+    memoryScopes?: readonly MemoryScopeRef[];
     approvalPolicy: ApprovalPolicy;
     /** Defaults to a full turn; a compaction mounts only what a summary needs. */
     purpose?: SessionAssemblyPurpose;
@@ -1668,6 +1682,9 @@ export class AgentRunner {
       ...(input.effort === undefined ? {} : { effort: input.effort }),
       ...(input.botId === undefined ? {} : { botId: input.botId }),
       ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
+      ...(input.memoryScopes === undefined
+        ? {}
+        : { memoryScopes: input.memoryScopes }),
     });
 
     const resolvedModel: SessionModel = host.model ?? {

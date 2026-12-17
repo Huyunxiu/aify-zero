@@ -41,6 +41,17 @@ export class MemoryFileTooLargeError extends Error {
   }
 }
 
+/** The requested create or move destination already exists. */
+export class MemoryFileExistsError extends Error {
+  readonly path: string;
+
+  constructor(path: string) {
+    super(`Memory file already exists: ${path}`);
+    this.name = "MemoryFileExistsError";
+    this.path = path;
+  }
+}
+
 /** Dreaming attempted to write, edit, or delete `PINNED.md`. */
 export class PinnedMemoryProtectedError extends Error {
   readonly scope: MemoryScope;
@@ -65,6 +76,8 @@ export interface MemoryMountInput {
   readonly parentSessionId?: string;
   /** Digest of upstream prompt sections so upstream changes free-ride a refresh. */
   readonly prefixDigest: string;
+  /** The exact Memory scopes a Dreaming batch may use instead of the host's. */
+  readonly memoryScopes?: readonly MemoryScopeRef[];
   /** Whether Memory is enabled in global settings. */
   readonly enabled: boolean;
 }
@@ -84,8 +97,6 @@ export type MemoryLifecycleEvent =
   | {
       readonly type: "session.pre_compact";
       readonly sessionId: string;
-      readonly botId: string;
-      readonly projectId?: string;
     }
   | {
       readonly type: "session.forked";
@@ -126,15 +137,15 @@ export interface MemoryAdapter {
     sessionId: string
   ): Promise<MemorySnapshotBreakdown | null>;
 
-  /** Trigger a maintenance / Dreaming pass manually or programmatically. */
-  triggerMaintenance(input?: {
+  /** Trigger a Dreaming pass manually or programmatically. */
+  triggerDreaming(input?: {
     scope?: MemoryScope;
     scopeId?: string;
     trigger?: MemoryDreamTrigger;
   }): Promise<MemoryDreamRun | null>;
 
-  /** List recent maintenance / Dreaming runs. */
-  listRuns(input?: {
+  /** List recent Dreaming runs. */
+  listDreamingRuns(input?: {
     scope?: MemoryScope;
     scopeId?: string;
     limit?: number;
@@ -159,7 +170,8 @@ export interface MemoryAdapter {
   writeScopeFile(
     ref: MemoryScopeRef,
     path: string,
-    content: string
+    content: string,
+    options?: { createOnly?: boolean }
   ): Promise<MemoryWriteResult>;
 
   /** Delete one file in a scope from the settings UI. */

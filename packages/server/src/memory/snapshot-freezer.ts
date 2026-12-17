@@ -66,33 +66,16 @@ export function createMemorySnapshotFreezer(
     const idleRefreshMs =
       input.idleRefreshMs ?? MEMORY_SNAPSHOT_IDLE_REFRESH_MS;
 
-    // Side Sessions and built-in Subagents reuse their parent session's frozen
-    // snapshot so they stay aligned and share prefix-cache bytes with the host.
-    if (input.inheritParent && input.parentSessionId !== undefined) {
-      const parent = await getRow(input.parentSessionId);
-      if (
-        parent?.snapshotFrozenAt !== null &&
-        parent?.snapshotFrozenAt !== undefined
-      ) {
-        return {
-          text: parent.snapshotText ?? null,
-          breakdown: parent.snapshotBreakdown ?? EMPTY_BREAKDOWN,
-          reused: true,
-        };
-      }
-    }
-
     const existing = await getRow(input.sessionId);
-    const hasSnapshot = existing !== null && existing.snapshotFrozenAt !== null;
-    const lastUsedMs =
-      existing?.snapshotLastUsedAt?.getTime() ??
-      existing?.snapshotFrozenAt?.getTime() ??
-      0;
-    const withinIdleWindow = currentMs - lastUsedMs < idleRefreshMs;
-    const sameUpstreamPrefix =
-      existing?.snapshotPrefixDigest === input.prefixDigest;
+    const isReusable = (row: Awaited<ReturnType<typeof getRow>>): boolean =>
+      row !== null &&
+      row.snapshotFrozenAt !== null &&
+      currentMs -
+        (row.snapshotLastUsedAt?.getTime() ?? row.snapshotFrozenAt.getTime()) <
+        idleRefreshMs &&
+      row.snapshotPrefixDigest === input.prefixDigest;
 
-    if (hasSnapshot && withinIdleWindow && sameUpstreamPrefix) {
+    if (existing !== null && isReusable(existing)) {
       await db
         .update(session_memory_state_table)
         .set({ snapshotLastUsedAt: new Date(currentMs) })
@@ -103,6 +86,38 @@ export function createMemorySnapshotFreezer(
         breakdown: existing.snapshotBreakdown ?? EMPTY_BREAKDOWN,
         reused: true,
       };
+    }
+
+    // Side Sessions and built-in Subagents reuse their parent session's frozen
+    // snapshot so they stay aligned and share prefix-cache bytes with the host.
+    if (input.inheritParent && input.parentSessionId !== undefined) {
+      const parent = await getRow(input.parentSessionId);
+      if (parent !== null && isReusable(parent)) {
+        const breakdown = parent.snapshotBreakdown ?? EMPTY_BREAKDOWN;
+        const stamp = new Date(currentMs);
+        const snapshot = {
+          snapshotText: parent.snapshotText ?? null,
+          snapshotBreakdown: breakdown,
+          snapshotPrefixDigest: input.prefixDigest,
+          snapshotFrozenAt: stamp,
+          snapshotLastUsedAt: stamp,
+        };
+        await db
+          .insert(session_memory_state_table)
+          .values({
+            sessionId: input.sessionId,
+            ...snapshot,
+          })
+          .onConflictDoUpdate({
+            target: session_memory_state_table.sessionId,
+            set: snapshot,
+          });
+        return {
+          text: snapshot.snapshotText,
+          breakdown,
+          reused: true,
+        };
+      }
     }
 
     const fresh = await input.buildFresh();
@@ -158,33 +173,42 @@ export function createMemorySnapshotFreezer(
     sessionId: string,
     turnSeq: number
   ): Promise<void> => {
-    const clamped = Math.max(0, Math.floor(turnSeq));
-    const existing = await getRow(sessionId);
-    if (existing !== null) {
-      if (existing.dreamedUntilTurnSeq < clamped) {
-        await db
-          .update(session_memory_state_table)
-          .set({ dreamedUntilTurnSeq: clamped })
-          .where(eq(session_memory_state_table.sessionId, sessionId));
-      }
-      return;
-    }
-
-    await db
-      .insert(session_memory_state_table)
-      .values({
-        sessionId,
-        dreamedUntilTurnSeq: clamped,
-      })
-      .onConflictDoNothing();
+    await upsertDreamedWatermark(sessionId, turnSeq, false);
   };
 
-  /** Advance one session's Dreaming watermark monotonically. */
+  /** Advance one live session's Dreaming watermark monotonically. */
   const advanceDreamedWatermark = async (
     sessionId: string,
     turnSeq: number
   ): Promise<void> => {
-    await initializeDreamedWatermark(sessionId, turnSeq);
+    await upsertDreamedWatermark(sessionId, turnSeq, true);
+  };
+
+  const upsertDreamedWatermark = async (
+    sessionId: string,
+    turnSeq: number,
+    requireLiveSession: boolean
+  ): Promise<void> => {
+    const clamped = Math.max(0, Math.floor(turnSeq));
+    const liveGuard = requireLiveSession
+      ? `where exists (
+          select 1 from session
+          where id = ? and deleted_at is null
+        )`
+      : "";
+    await db.$client.execute({
+      sql: `insert into session_memory_state (session_id, dreamed_until_turn_seq)
+        select ?, ?
+        ${liveGuard}
+        on conflict(session_id) do update set
+          dreamed_until_turn_seq = max(
+            session_memory_state.dreamed_until_turn_seq,
+            excluded.dreamed_until_turn_seq
+          )`,
+      args: requireLiveSession
+        ? [sessionId, clamped, sessionId]
+        : [sessionId, clamped],
+    });
   };
 
   /** Delete state row for a removed session if needed. */

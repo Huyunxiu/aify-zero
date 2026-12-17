@@ -82,6 +82,11 @@ export const ErrorMap = {
     message: "The requested memory file was not found.",
     data: z.object({ path: z.string() }),
   },
+  MEMORY_FILE_EXISTS: {
+    status: 409,
+    message: "A memory file already exists at this path.",
+    data: z.object({ path: z.string() }),
+  },
   MEMORY_FILE_INVALID: {
     status: 400,
     message: "The memory file path or body is not valid.",

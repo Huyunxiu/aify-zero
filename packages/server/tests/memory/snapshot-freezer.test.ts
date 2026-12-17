@@ -2,7 +2,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { closeDb, createDb, migrateDb } from "@workspace/db";
+import { closeDb, createDb, migrateDb, session_table } from "@workspace/db";
+import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import { createMemorySnapshotFreezer } from "../../src/memory/snapshot-freezer";
@@ -145,20 +146,163 @@ describe("MemorySnapshotFreezer", () => {
       botTokens: 8,
       projectTokens: 4,
     });
+    await expect(freezer.getBreakdown("side-1")).resolves.toStrictEqual({
+      operatorTokens: 12,
+      botTokens: 8,
+      projectTokens: 4,
+    });
+  });
+
+  test("keeps an inherited snapshot frozen until the child's own idle TTL expires", async () => {
+    const freezer = createMemorySnapshotFreezer(db, { now: () => clockMs });
+    let version = 1;
+    const build = () => ({
+      text: `snapshot-v${version}`,
+      breakdown: { operatorTokens: 1, botTokens: 1, projectTokens: 1 },
+    });
+
+    await freezer.resolveFrozenSnapshot({
+      sessionId: "host-inherited",
+      prefixDigest: "policy:edit",
+      buildFresh: build,
+    });
+    clockMs += 10 * 60 * 1000;
+    const first = await freezer.resolveFrozenSnapshot({
+      sessionId: "side-inherited",
+      parentSessionId: "host-inherited",
+      inheritParent: true,
+      prefixDigest: "policy:edit",
+      buildFresh: build,
+    });
+
+    clockMs += 51 * 60 * 1000;
+    version = 2;
+    await freezer.resolveFrozenSnapshot({
+      sessionId: "host-inherited",
+      prefixDigest: "policy:edit",
+      buildFresh: build,
+    });
+    clockMs += 60 * 1000;
+    const active = await freezer.resolveFrozenSnapshot({
+      sessionId: "side-inherited",
+      parentSessionId: "host-inherited",
+      inheritParent: true,
+      prefixDigest: "policy:edit",
+      buildFresh: build,
+    });
+
+    expect([first, active]).toMatchObject([
+      { reused: true, text: "snapshot-v1" },
+      { reused: true, text: "snapshot-v1" },
+    ]);
+
+    clockMs += 61 * 60 * 1000;
+    const refreshed = await freezer.resolveFrozenSnapshot({
+      sessionId: "side-inherited",
+      parentSessionId: "host-inherited",
+      inheritParent: true,
+      prefixDigest: "policy:edit",
+      buildFresh: build,
+    });
+    expect(refreshed).toMatchObject({
+      reused: false,
+      text: "snapshot-v2",
+    });
+  });
+
+  test("does not inherit an expired parent snapshot", async () => {
+    const freezer = createMemorySnapshotFreezer(db, { now: () => clockMs });
+
+    await freezer.resolveFrozenSnapshot({
+      sessionId: "host-expired",
+      prefixDigest: "policy:edit",
+      buildFresh: () => ({
+        text: "old",
+        breakdown: { operatorTokens: 1, botTokens: 1, projectTokens: 1 },
+      }),
+    });
+    clockMs += 61 * 60 * 1000;
+
+    const child = await freezer.resolveFrozenSnapshot({
+      sessionId: "side-expired",
+      parentSessionId: "host-expired",
+      inheritParent: true,
+      prefixDigest: "policy:edit",
+      buildFresh: () => ({
+        text: "fresh",
+        breakdown: { operatorTokens: 2, botTokens: 2, projectTokens: 2 },
+      }),
+    });
+
+    expect(child.reused).toBeFalsy();
+    expect(child.text).toBe("fresh");
+  });
+
+  test("does not inherit a snapshot whose upstream prefix changed", async () => {
+    const freezer = createMemorySnapshotFreezer(db, { now: () => clockMs });
+
+    await freezer.resolveFrozenSnapshot({
+      sessionId: "host-digest",
+      prefixDigest: "policy:edit",
+      buildFresh: () => ({
+        text: "old",
+        breakdown: { operatorTokens: 1, botTokens: 1, projectTokens: 1 },
+      }),
+    });
+
+    const child = await freezer.resolveFrozenSnapshot({
+      sessionId: "side-digest",
+      parentSessionId: "host-digest",
+      inheritParent: true,
+      prefixDigest: "policy:auto",
+      buildFresh: () => ({
+        text: "fresh",
+        breakdown: { operatorTokens: 2, botTokens: 2, projectTokens: 2 },
+      }),
+    });
+
+    expect(child.reused).toBeFalsy();
+    expect(child.text).toBe("fresh");
   });
 
   test("initializes and advances dreamed watermark monotonically", async () => {
     const freezer = createMemorySnapshotFreezer(db, { now: () => clockMs });
 
-    await expect(freezer.getDreamedWatermark("fork-1")).resolves.toBe(0);
+    const before = await freezer.getDreamedWatermark("fork-1");
     await freezer.initializeDreamedWatermark("fork-1", 12);
-    await expect(freezer.getDreamedWatermark("fork-1")).resolves.toBe(12);
+    const initialized = await freezer.getDreamedWatermark("fork-1");
 
     // Lower initialization cannot regress an existing watermark.
     await freezer.initializeDreamedWatermark("fork-1", 5);
-    await expect(freezer.getDreamedWatermark("fork-1")).resolves.toBe(12);
+    const afterLower = await freezer.getDreamedWatermark("fork-1");
+    expect([before, initialized, afterLower]).toStrictEqual([0, 12, 12]);
 
+    await db.insert(session_table).values({ id: "fork-1", title: "Fork" });
+    const [fork] = await db
+      .select({ id: session_table.id })
+      .from(session_table)
+      .where(eq(session_table.id, "fork-1"));
+    expect(fork).toStrictEqual({ id: "fork-1" });
     await freezer.advanceDreamedWatermark("fork-1", 19);
     await expect(freezer.getDreamedWatermark("fork-1")).resolves.toBe(19);
+
+    await Promise.all([
+      freezer.advanceDreamedWatermark("fork-1", 7),
+      freezer.advanceDreamedWatermark("fork-1", 24),
+    ]);
+    await expect(freezer.getDreamedWatermark("fork-1")).resolves.toBe(24);
+  });
+
+  test("does not recreate state for a deleted session", async () => {
+    const freezer = createMemorySnapshotFreezer(db, { now: () => clockMs });
+    await db.insert(session_table).values({
+      id: "gone-1",
+      title: "Gone",
+      deletedAt: new Date(clockMs),
+    });
+
+    await freezer.advanceDreamedWatermark("gone-1", 7);
+
+    await expect(freezer.getDreamedWatermark("gone-1")).resolves.toBe(0);
   });
 });

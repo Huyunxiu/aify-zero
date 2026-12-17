@@ -52,6 +52,7 @@ import type {
 
 import type { DataPaths } from "../../config";
 import {
+  MemoryFileExistsError,
   MemoryFileNotFoundError,
   MemoryFileTooLargeError,
   PinnedMemoryProtectedError,
@@ -63,6 +64,7 @@ import type { SerialQueue } from "./serial-queue";
 export type MemoryWriteCaller = "main" | "dream" | "operator";
 
 export {
+  MemoryFileExistsError,
   MemoryFileNotFoundError,
   MemoryFileTooLargeError,
   PinnedMemoryProtectedError,
@@ -489,11 +491,20 @@ export class ScopedMemoryStore {
   /** Create or replace one file atomically. */
   async write(
     ref: MemoryScopeRef,
-    input: { path: string; content: string; caller: MemoryWriteCaller }
+    input: {
+      path: string;
+      content: string;
+      caller: MemoryWriteCaller;
+      /** Refuse to replace an existing file. */
+      exclusive?: boolean;
+    }
   ): Promise<MemoryWriteResult> {
     return await this.#queueFor(scopeKey(ref)).run(() => {
-      const { path } = this.resolveFile(ref, input.path);
+      const { absolute, path } = this.resolveFile(ref, input.path);
       this.#assertWritable(ref.scope, path, input.caller);
+      if (input.exclusive === true && existsSync(absolute)) {
+        throw new MemoryFileExistsError(path);
+      }
       return this.#writeDirect(ref, path, input.content, true);
     });
   }
@@ -580,6 +591,9 @@ export class ScopedMemoryStore {
           toPath: dest.path,
         };
       }
+      if (existsSync(dest.absolute)) {
+        throw new MemoryFileExistsError(dest.path);
+      }
 
       const content = readFileSync(source.absolute, "utf-8");
       this.#writeDirect(input.to, dest.path, content, true);
@@ -642,7 +656,12 @@ export class ScopedMemoryStore {
     path: string,
     caller: MemoryWriteCaller
   ): void {
-    if (caller === "dream" && path === MEMORY_PINNED_FILE) {
+    // File systems can be case-insensitive. Compare the reserved basename the
+    // same way so `pinned.md` cannot alias the protected `PINNED.md` file.
+    if (
+      caller === "dream" &&
+      path.toLowerCase() === MEMORY_PINNED_FILE.toLowerCase()
+    ) {
       throw new PinnedMemoryProtectedError(scope, path);
     }
   }

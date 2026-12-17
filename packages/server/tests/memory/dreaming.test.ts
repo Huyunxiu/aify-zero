@@ -3,10 +3,20 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import type { MemoryDreamOutcome, RunDreamingInput } from "@workspace/agent";
-import type { AgentToolSet, AgentTurn } from "@workspace/agent-client";
+import type {
+  AgentToolSet,
+  AgentTurn,
+  MemoryScopeRef,
+} from "@workspace/agent-client";
 import { DEFAULT_BOT_ID } from "@workspace/agent-client";
-import { closeDb, createDb, migrateDb } from "@workspace/db";
+import {
+  closeDb,
+  createDb,
+  migrateDb,
+  session_memory_state_table,
+} from "@workspace/db";
 import type { ModelRef } from "@workspace/shared/model";
+import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import { createDataPaths } from "../../src/config";
@@ -467,17 +477,10 @@ describe("DreamingService & MarkdownDreamingAdapter", () => {
     });
   });
 
-  test("triggers non-blocking pre_compact Dreaming and initializes fork watermark past inherited turns", async () => {
+  test("queues a pre_compact request while the Run is active and drains it after settlement", async () => {
     await seedMainSession({
       sessionId: "s-compact",
       turns: [{ id: "c1", type: "user", text: "k".repeat(250) }],
-    });
-    await seedMainSession({
-      sessionId: "s-fork",
-      turns: [
-        { id: "f1", type: "user", text: "inherited ".repeat(40) },
-        { id: "f2", type: "assistant", text: "inherited reply ".repeat(40) },
-      ],
     });
 
     const dreamedPrompts: string[] = [];
@@ -507,42 +510,553 @@ describe("DreamingService & MarkdownDreamingAdapter", () => {
       },
       now: () => clockMs,
     });
+    store.setMemoryLifecycleListener((event) =>
+      adapter.onLifecycleEvent(event)
+    );
 
-    await adapter.onLifecycleEvent({
-      type: "session.forked",
-      sessionId: "s-fork",
-      parentSessionId: "s-parent",
-      forkTurnSeq: 2,
+    await store.setActiveStream("s-compact", "stream-1", {
+      recordActivity: true,
     });
     await adapter.onLifecycleEvent({
       type: "session.pre_compact",
       sessionId: "s-compact",
-      botId: DEFAULT_BOT_ID,
+    });
+    expect(dreamedPrompts).toHaveLength(0);
+
+    await store.clearActiveStream("s-compact", "stream-1", "done", {
+      recordActivity: true,
     });
     await adapter.stop();
 
-    const runs = await adapter.listRuns();
+    const runs = await adapter.listDreamingRuns();
     expect(runs[0]?.trigger).toBe("pre_compact");
     expect(runs[0]?.status).toBe("done");
     expect(dreamedPrompts[0]).toContain("s-compact");
+  });
 
-    // Append a post-fork turn and check idle run sees only the new turn.
+  test("clears a queued pre_compact request when the session has no new turns", async () => {
+    await seedMainSession({ sessionId: "s-compact-empty", turns: [] });
+    let dreamedPrompts = 0;
+    const service = createDreamingService({
+      repo: createDreamRunRepository(db),
+      store: new ScopedMemoryStore({ paths }),
+      freezer: createMemorySnapshotFreezer(db, { now: () => clockMs }),
+      bots,
+      settings: {
+        getUserSettings: () =>
+          Promise.resolve({
+            ...USER_SETTINGS_DEFAULTS,
+            defaultModel: DEFAULT_MODEL,
+          }),
+      },
+      sessions: store,
+      runner: {
+        runDreaming: () => {
+          dreamedPrompts += 1;
+          return Promise.resolve({
+            sessionId: "d-empty",
+            status: "done",
+            text: "",
+            usage: null,
+          });
+        },
+      },
+      now: () => clockMs,
+    });
+
+    service.enqueuePreCompact("s-compact-empty");
+    await expect(
+      service.runPendingPreCompact("s-compact-empty")
+    ).resolves.toBeNull();
+
+    await store.saveTurn(
+      {
+        id: "late-user",
+        sessionId: "s-compact-empty",
+        type: "user",
+        parentId: null,
+        createdAt: new Date(clockMs),
+        content: textTurn("late-user", "user", "late ".repeat(50)),
+      },
+      { head: true }
+    );
+    await expect(
+      service.runPendingPreCompact("s-compact-empty")
+    ).resolves.toBeNull();
+    expect(dreamedPrompts).toBe(0);
+  });
+
+  test("combines the host and rendered upstream digest for the frozen snapshot", async () => {
+    const adapter = createMarkdownDreamingAdapter({
+      db,
+      paths,
+      bots,
+      projects,
+      settings: {
+        getUserSettings: () =>
+          Promise.resolve({
+            ...USER_SETTINGS_DEFAULTS,
+            defaultModel: DEFAULT_MODEL,
+          }),
+      },
+      store,
+      runner: { runDreaming: () => Promise.resolve(null as never) },
+    });
+    const extension = await adapter.mountSession({
+      sessionId: "s-digest",
+      botId: DEFAULT_BOT_ID,
+      kind: "main",
+      mode: "write",
+      caller: "main",
+      prefixDigest: "host-digest",
+      enabled: true,
+    });
+    if (extension === null) {
+      throw new Error("Expected the Memory extension");
+    }
+    await extension.init({
+      tool: () => {},
+      instructionsSection: () => {},
+      instructionsDigest: () => "rendered-digest",
+      on: () => {},
+    } as never);
+
+    const rows = await db
+      .select({ digest: session_memory_state_table.snapshotPrefixDigest })
+      .from(session_memory_state_table)
+      .where(eq(session_memory_state_table.sessionId, "s-digest"));
+    expect(rows).toStrictEqual([{ digest: "host-digest:rendered-digest" }]);
+  });
+
+  test("initializes a real fork watermark over non-settled branch rows", async () => {
+    await seedMainSession({
+      sessionId: "s-parent",
+      turns: [
+        { id: "f1", type: "user", text: "inherited ".repeat(40) },
+        { id: "f2", type: "assistant", text: "inherited reply ".repeat(40) },
+      ],
+    });
+    const parent = await store.getSessionById("s-parent");
+    const errorTurn = textTurn("f-error", "assistant", "failed attempt");
+    errorTurn.status = "error";
+    Object.assign(errorTurn.content, { status: "error" });
+    await store.saveTurn(
+      {
+        id: errorTurn.id,
+        sessionId: "s-parent",
+        type: errorTurn.type,
+        parentId: parent?.activeHeadId ?? "f2",
+        createdAt: new Date(clockMs),
+        content: errorTurn,
+      },
+      { head: false }
+    );
+    const compactionTurn = {
+      id: "f-compaction",
+      type: "compaction",
+      createdAt: clockMs,
+      status: "done",
+      content: [],
+    } as unknown as AgentTurn<AgentToolSet>;
+    await store.saveTurn(
+      {
+        id: compactionTurn.id,
+        sessionId: "s-parent",
+        type: "compaction",
+        parentId: "f-error",
+        createdAt: new Date(clockMs),
+        content: compactionTurn,
+      },
+      { head: true }
+    );
+    const last = textTurn("f-last", "assistant", "inherited final reply");
+    await store.saveTurn(
+      {
+        id: last.id,
+        sessionId: "s-parent",
+        type: last.type,
+        parentId: "f-compaction",
+        createdAt: new Date(clockMs),
+        content: last,
+      },
+      { head: true }
+    );
+
+    const dreamedPrompts: string[] = [];
+    const adapter = createMarkdownDreamingAdapter({
+      db,
+      paths,
+      bots,
+      projects,
+      settings: {
+        getUserSettings: () =>
+          Promise.resolve({
+            ...USER_SETTINGS_DEFAULTS,
+            defaultModel: DEFAULT_MODEL,
+          }),
+      },
+      store,
+      runner: {
+        runDreaming: (input) => {
+          dreamedPrompts.push(input.prompt);
+          return Promise.resolve({
+            sessionId: "d-fork",
+            status: "done",
+            text: "fork note",
+            usage: null,
+          });
+        },
+      },
+      now: () => clockMs,
+    });
+    store.setMemoryLifecycleListener((event) =>
+      adapter.onLifecycleEvent(event)
+    );
+
+    await store.saveSession({
+      id: "s-fork",
+      title: "Fork",
+      metadata: {},
+      kind: "main",
+      forkedFromSessionId: "s-parent",
+      activeHeadId: "f-last",
+    });
+    await expect(
+      createMemorySnapshotFreezer(db, {
+        now: () => clockMs,
+      }).getDreamedWatermark("s-fork")
+    ).resolves.toBe(5);
+
+    await adapter.triggerDreaming({
+      scope: "bot",
+      scopeId: DEFAULT_BOT_ID,
+      trigger: "manual",
+    });
+    expect(dreamedPrompts).toHaveLength(1);
+
     await store.saveTurn(
       {
         id: "f3",
         sessionId: "s-fork",
         type: "user",
-        parentId: "f2",
+        parentId: "f-last",
         createdAt: new Date(clockMs),
         content: textTurn("f3", "user", "post-fork-only ".repeat(30)),
       },
       { head: true }
     );
-    await adapter.onLifecycleEvent({
-      type: "session.idle",
-      sessionId: "s-fork",
+    await adapter.triggerDreaming({
+      scope: "bot",
+      scopeId: DEFAULT_BOT_ID,
+      trigger: "manual",
     });
     expect(dreamedPrompts[1]).toContain("post-fork-only");
     expect(dreamedPrompts[1]).not.toContain("inherited reply");
+  });
+
+  test("gives a multi-Project manual pass every advertised scope", async () => {
+    await seedMainSession({
+      sessionId: "s-project-a",
+      projectId: "proj-a",
+      turns: [{ id: "a1", type: "user", text: "a".repeat(250) }],
+    });
+    await seedMainSession({
+      sessionId: "s-project-b",
+      projectId: "proj-b",
+      turns: [{ id: "b1", type: "user", text: "b".repeat(250) }],
+    });
+    let seenScopes: readonly MemoryScopeRef[] | undefined;
+
+    const adapter = createMarkdownDreamingAdapter({
+      db,
+      paths,
+      bots,
+      projects,
+      settings: {
+        getUserSettings: () =>
+          Promise.resolve({
+            ...USER_SETTINGS_DEFAULTS,
+            defaultModel: DEFAULT_MODEL,
+          }),
+      },
+      store,
+      runner: {
+        runDreaming: (input) => {
+          seenScopes = input.memoryScopes;
+          return Promise.resolve({
+            sessionId: "d-batch",
+            status: "done",
+            text: "",
+            usage: null,
+          });
+        },
+      },
+      now: () => clockMs,
+    });
+
+    await adapter.triggerDreaming({ scope: "operator", trigger: "manual" });
+
+    expect(
+      seenScopes?.map((ref) => `${ref.scope}:${ref.scopeId}`)
+    ).toStrictEqual(
+      expect.arrayContaining([
+        "operator:operator",
+        `bot:${DEFAULT_BOT_ID}`,
+        "project:proj-a",
+        "project:proj-b",
+      ])
+    );
+    await adapter.writeScopeFile(
+      { scope: "project", scopeId: "proj-a" },
+      "alpha.md",
+      "alpha"
+    );
+    await adapter.writeScopeFile(
+      { scope: "project", scopeId: "proj-b" },
+      "beta.md",
+      "beta"
+    );
+
+    const extension = await adapter.mountSession({
+      sessionId: "s-dream-host",
+      botId: DEFAULT_BOT_ID,
+      kind: "main",
+      mode: "write",
+      caller: "dream",
+      prefixDigest: "digest",
+      enabled: true,
+      memoryScopes: seenScopes ?? [],
+    });
+    if (extension === null) {
+      throw new Error("Expected the Memory extension");
+    }
+    const tools = new Map<
+      string,
+      { execute: (input: Record<string, unknown>) => Promise<unknown> }
+    >();
+    await extension.init({
+      tool: (name: string, value: unknown) => {
+        tools.set(
+          name,
+          value as {
+            execute: (input: Record<string, unknown>) => Promise<unknown>;
+          }
+        );
+      },
+      instructionsSection: () => {},
+      instructionsDigest: () => "test-digest",
+      on: () => {},
+    } as never);
+    const list = tools.get("memory-list");
+    if (list === undefined) {
+      throw new Error("Expected memory-list");
+    }
+    await expect(list.execute({})).resolves.toMatchObject({
+      code: "ok",
+      output: {
+        files: expect.arrayContaining([
+          {
+            scope: "project",
+            scopeId: "proj-a",
+            path: "alpha.md",
+            kind: "note",
+            bytes: 5,
+          },
+          {
+            scope: "project",
+            scopeId: "proj-b",
+            path: "beta.md",
+            kind: "note",
+            bytes: 4,
+          },
+        ]),
+      },
+    });
+    await expect(list.execute({ scope: "project" })).resolves.toMatchObject({
+      code: "error",
+      message: expect.stringContaining("Pass scopeId"),
+    });
+
+    const read = tools.get("memory-read");
+    if (read === undefined) {
+      throw new Error("Expected memory-read");
+    }
+    await expect(
+      read.execute({
+        scope: "project",
+        scopeId: "proj-a",
+        path: "alpha.md",
+      })
+    ).resolves.toMatchObject({ code: "ok", output: "alpha" });
+  });
+
+  test("rejects a project-scoped recall that names a foreign Project", async () => {
+    await seedMainSession({
+      sessionId: "s-foreign",
+      projectId: "proj-foreign",
+      turns: [{ id: "x1", type: "user", text: "foreign secret" }],
+    });
+    const adapter = createMarkdownDreamingAdapter({
+      db,
+      paths,
+      bots,
+      projects,
+      settings: {
+        getUserSettings: () =>
+          Promise.resolve({
+            ...USER_SETTINGS_DEFAULTS,
+            defaultModel: DEFAULT_MODEL,
+          }),
+      },
+      store,
+      runner: { runDreaming: () => Promise.resolve(null as never) },
+    });
+    const extension = await adapter.mountSession({
+      sessionId: "s-asker",
+      botId: DEFAULT_BOT_ID,
+      projectId: "proj-home",
+      kind: "main",
+      mode: "read",
+      caller: "main",
+      prefixDigest: "digest",
+      enabled: true,
+    });
+    if (extension === null) {
+      throw new Error("Expected the Memory extension");
+    }
+    const tools = new Map<
+      string,
+      { execute: (input: Record<string, unknown>) => Promise<unknown> }
+    >();
+    await extension.init({
+      tool: (name: string, value: unknown) => {
+        tools.set(
+          name,
+          value as {
+            execute: (input: Record<string, unknown>) => Promise<unknown>;
+          }
+        );
+      },
+      instructionsSection: () => {},
+      instructionsDigest: () => "test-digest",
+      on: () => {},
+    } as never);
+
+    const search = tools.get("search-transcripts");
+    if (search === undefined) {
+      throw new Error("Expected search-transcripts");
+    }
+    await expect(
+      search.execute({
+        query: "foreign secret",
+        scope: "project",
+        projectId: "proj-foreign",
+        limit: 10,
+      })
+    ).resolves.toMatchObject({ code: "ok", output: { total: 0, hits: [] } });
+  });
+
+  test("closes Dreaming runs left running when a process starts again", async () => {
+    const repo = createDreamRunRepository(db);
+    await repo.create({
+      scope: "operator",
+      scopeId: "operator",
+      trigger: "idle",
+      sessionIds: [],
+      startedAt: new Date(clockMs),
+    });
+    const adapter = createMarkdownDreamingAdapter({
+      db,
+      paths,
+      bots,
+      projects,
+      settings: {
+        getUserSettings: () =>
+          Promise.resolve({
+            ...USER_SETTINGS_DEFAULTS,
+            defaultModel: DEFAULT_MODEL,
+          }),
+      },
+      store,
+      runner: {
+        runDreaming: () =>
+          Promise.resolve({
+            sessionId: "unused",
+            status: "done",
+            text: "",
+            usage: null,
+          }),
+      },
+    });
+
+    adapter.start();
+    await adapter.stop();
+
+    await expect(adapter.listDreamingRuns()).resolves.toMatchObject([
+      { status: "failed", error: expect.stringContaining("interrupted") },
+    ]);
+  });
+
+  test("reserves the scopes before an awaited model resolution", async () => {
+    await seedMainSession({
+      sessionId: "s-race",
+      turns: [{ id: "r1", type: "user", text: "r".repeat(250) }],
+    });
+    let releaseModel!: () => void;
+    const modelGate = new Promise<void>((resolve) => {
+      releaseModel = resolve;
+    });
+    let reachedModel!: () => void;
+    const firstModelResolution = new Promise<void>((resolve) => {
+      reachedModel = resolve;
+    });
+    let waitingForModel = false;
+    const adapter = createMarkdownDreamingAdapter({
+      db,
+      paths,
+      bots,
+      projects,
+      settings: {
+        getUserSettings: async () => {
+          if (!waitingForModel) {
+            waitingForModel = true;
+            reachedModel();
+            await modelGate;
+          }
+          return {
+            ...USER_SETTINGS_DEFAULTS,
+            defaultModel: DEFAULT_MODEL,
+          };
+        },
+      },
+      store,
+      runner: {
+        runDreaming: () =>
+          Promise.resolve({
+            sessionId: "d-race",
+            status: "done",
+            text: "",
+            usage: null,
+          }),
+      },
+    });
+
+    const first = adapter.triggerDreaming({
+      scope: "bot",
+      scopeId: DEFAULT_BOT_ID,
+      trigger: "manual",
+    });
+    await firstModelResolution;
+
+    await expect(
+      adapter.triggerDreaming({
+        scope: "bot",
+        scopeId: DEFAULT_BOT_ID,
+        trigger: "manual",
+      })
+    ).rejects.toMatchObject({ code: "MEMORY_DREAM_BUSY" });
+
+    releaseModel();
+    await expect(first).resolves.toMatchObject({ status: "done" });
   });
 });

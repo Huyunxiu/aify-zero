@@ -24,6 +24,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import { createDataPaths } from "../../src/config";
 import {
   diffScopedHashes,
+  MemoryFileExistsError,
   MemoryFileNotFoundError,
   PinnedMemoryProtectedError,
   ScopedMemoryStore,
@@ -157,6 +158,75 @@ describe(ScopedMemoryStore, () => {
     });
     expect(store.readWhole(projectRef, "architecture.md").content).toBe(
       "# Architecture"
+    );
+  });
+
+  test("treats PINNED.md case aliases as the protected file for Dreaming", async () => {
+    const store = createStore();
+    await store.write(botRef, {
+      path: "PINNED.md",
+      content: "PROTECTED",
+      caller: "operator",
+    });
+
+    await expect(
+      store.write(botRef, {
+        path: "pinned.md",
+        content: "bypassed",
+        caller: "dream",
+      })
+    ).rejects.toBeInstanceOf(PinnedMemoryProtectedError);
+    await expect(
+      store.edit(botRef, {
+        path: "PINNED.MD",
+        oldText: "PROTECTED",
+        newText: "bypassed",
+        caller: "dream",
+      })
+    ).rejects.toBeInstanceOf(PinnedMemoryProtectedError);
+    await expect(
+      store.remove(botRef, { path: "pinned.md", caller: "dream" })
+    ).rejects.toBeInstanceOf(PinnedMemoryProtectedError);
+
+    expect(store.readWhole(botRef, "PINNED.md").content).toBe("PROTECTED");
+  });
+
+  test("refuses a move over an existing destination and an exclusive create", async () => {
+    const store = createStore();
+    await store.write(botRef, {
+      path: "source.md",
+      content: "source",
+      caller: "operator",
+    });
+    await store.write(projectRef, {
+      path: "source.md",
+      content: "destination",
+      caller: "operator",
+    });
+
+    await expect(
+      store.moveFile({
+        from: botRef,
+        fromPath: "source.md",
+        to: projectRef,
+        caller: "operator",
+      })
+    ).rejects.toBeInstanceOf(MemoryFileExistsError);
+    expect(store.readWhole(botRef, "source.md").content).toBe("source");
+    expect(store.readWhole(projectRef, "source.md").content).toBe(
+      "destination"
+    );
+
+    await expect(
+      store.write(projectRef, {
+        path: "source.md",
+        content: "",
+        caller: "operator",
+        exclusive: true,
+      })
+    ).rejects.toBeInstanceOf(MemoryFileExistsError);
+    expect(store.readWhole(projectRef, "source.md").content).toBe(
+      "destination"
     );
   });
 

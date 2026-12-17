@@ -216,7 +216,7 @@
       "title": "Memory",
       "enabled": "Enable Memory",
       "autoDream": "Automatic Dreaming",
-      "model": "Dreaming model",
+      "model": "Memory model",
       "modelAuto": "Auto (Bot / default model)",
       "dreamNow": "Dream Now",
       "export": "Export Markdown",
@@ -230,7 +230,7 @@
         "notes": "Notes",
         "history": "Dreaming History"
       },
-      "pinnedBadge": "Pinned · Dream-protected",
+      "pinnedBadge": "Pinned Memory · Dream-protected",
       "open": "Open",
       "newPath": "New note path",
       "newPathPlaceholder": "topic/note.md",

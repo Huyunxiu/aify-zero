@@ -22,6 +22,7 @@
 | [侧边会话](side-session.zh.md)            | 输入框里的 `/btw`、面板标签或 `?side=`        | `docs/verify-aify-zero/scenes/side-session.json`                  | `drive.ts --feature side-session`、`e2e/side-session.e2e.ts`                                                                                               |
 | [自动化任务](automations.zh.md)           | `New Session` 下面的「自动化」                | `docs/verify-aify-zero/scenes/automations.json`                   | `drive.ts --feature automations`、`e2e/automation.e2e.ts`                                                                                                  |
 | [产物](artifacts.zh.md)                   | 会话面板的 `Files` → `Artifacts`              | `artifact-workbench`；`artifact-v2-html`                          | `e2e/artifact-workbench.e2e.ts`                                                                                                                            |
+| [记忆](memory.zh.md)                      | 设置、项目菜单、Bot 设置或上下文窗口中的「记忆」 | `docs/verify-aify-zero/scenes/memory.json`                        | `docs/verify-aify-zero/scripts/memory.ts`                                                                                                                  |
 
 ## 让地图保持诚实
 

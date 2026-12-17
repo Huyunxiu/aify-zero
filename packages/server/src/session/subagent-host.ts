@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 
 import {
@@ -53,6 +52,7 @@ import {
   createModelTargetResolver,
   modelContextWindows,
 } from "./model-targets";
+import { buildPromptPrefixDigest } from "./prefix-digest";
 
 /** The adapter names the registry knows, ranked by how much they isolate. */
 const ADAPTER_RANK = {
@@ -244,21 +244,17 @@ export function createSubagentHostResolver(deps: SubagentHostResolverDeps) {
       request.parentApprovalPolicy,
       target.defaultApprovalPolicy
     );
-    const prefixDigest = createHash("sha256")
-      .update(
-        JSON.stringify({
-          model: model.ref,
-          effort: model.effort ?? null,
-          botId: target.id,
-          instructions: target.instructions ?? "",
-          timeZone,
-          approvalPolicy: effectiveApprovalPolicy,
-          projectDirs: dirs.projectDirs,
-          mcpServers: [...effectiveMcpServerIds].toSorted(),
-          toolGroups: target.toolGroups,
-        })
-      )
-      .digest("hex");
+    const prefixDigest = buildPromptPrefixDigest({
+      model: model.ref,
+      ...(model.effort === undefined ? {} : { effort: model.effort }),
+      botId: target.id,
+      instructions: target.instructions ?? "",
+      timeZone,
+      approvalPolicy: effectiveApprovalPolicy,
+      projectDirs: dirs.projectDirs,
+      mcpServers: [...effectiveMcpServerIds].toSorted(),
+      toolGroups: target.toolGroups,
+    });
     // A Delegated Bot reads the target Bot's scopes without inheriting the
     // parent session's frozen snapshot.
     const memoryExtension = await deps.memoryAdapter.mountSession({

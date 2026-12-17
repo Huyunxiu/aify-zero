@@ -25,6 +25,8 @@ export const memoryWriteInputSchema = z.object({
   scopeId: z.string().min(1).optional(),
   path: z.string().min(1),
   content: z.string().max(MAX_MEMORY_FILE_BYTES),
+  /** Refuse to replace an existing file when the settings UI creates a note. */
+  createOnly: z.boolean().optional(),
 });
 
 export const memoryMoveInputSchema = z.object({

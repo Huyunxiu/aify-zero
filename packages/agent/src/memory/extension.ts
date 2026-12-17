@@ -115,7 +115,9 @@ export class MemoryExtension extends Extension {
   }
 
   async init(api: ExtensionAPI): Promise<void> {
-    this.#snapshot = await this.#memory.snapshot();
+    this.#snapshot = await this.#memory.snapshot({
+      instructionsDigest: api.instructionsDigest(),
+    });
 
     for (const [name, memoryTool] of Object.entries(
       createMemoryReadTools({ memory: this.#memory, recall: this.#recall })

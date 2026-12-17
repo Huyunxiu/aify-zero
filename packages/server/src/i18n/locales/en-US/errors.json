@@ -49,6 +49,7 @@
   "WORKSPACE_NOT_DIRECTORY": "That path is not a directory, so it has no entries to list.",
   "WORKSPACE_TOO_LARGE": "The content is larger than the size limit. Please use another way to view it.",
   "MEMORY_FILE_NOT_FOUND": "The requested memory file was not found.",
+  "MEMORY_FILE_EXISTS": "A memory file already exists at this path.",
   "MEMORY_FILE_INVALID": "The memory file path or body is not valid.",
   "MEMORY_PINNED_PROTECTED": "Pinned memory cannot be modified by Dreaming.",
   "MEMORY_DREAM_BUSY": "Another Dreaming run is already active for this scope.",

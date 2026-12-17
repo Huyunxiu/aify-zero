@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { BUILTIN_STATIC_TOOL_NAMES } from "@workspace/agent-client";
 import type {
   AssemblerContext,
@@ -383,6 +385,16 @@ export class ExtensionManager {
         record.sections.push(entry);
         this.#sections.push(entry);
       },
+      instructionsDigest: () =>
+        createHash("sha256")
+          .update(
+            renderSections(
+              this.listSections().filter(
+                (section) => section.excludeFromPrefixDigest !== true
+              )
+            )
+          )
+          .digest("hex"),
       on: <K extends HookEventName>(
         name: K,
         handler: HooksMap[K],

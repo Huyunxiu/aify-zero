@@ -673,12 +673,16 @@ export class SQLiteStore
     status: SessionEndStatus,
     options: StreamActivityOption
   ): Promise<number> {
-    return await this.#sessions.clearActiveStream(
+    const affected = await this.#sessions.clearActiveStream(
       sessionId,
       streamId,
       status,
       options
     );
+    if (affected > 0) {
+      await this.#emitMemoryEvent({ type: "session.idle", sessionId });
+    }
+    return affected;
   }
 
   async markSessionRead(sessionId: string): Promise<number> {

@@ -3,6 +3,7 @@ import type { MemoryScope, MemoryScopeRef } from "@workspace/agent-client";
 import { ApiError, ErrorMap } from "../../errors";
 import { publicProcedure } from "../../index";
 import {
+  MemoryFileExistsError,
   MemoryFileNotFoundError,
   PinnedMemoryProtectedError,
 } from "../../memory/adapter";
@@ -56,6 +57,12 @@ function mapStoreError(error: unknown, path: string): never {
   if (error instanceof PinnedMemoryProtectedError) {
     throw new ApiError("MEMORY_PINNED_PROTECTED", {
       data: { scope: error.scope, path: error.path },
+      cause: error,
+    });
+  }
+  if (error instanceof MemoryFileExistsError) {
+    throw new ApiError("MEMORY_FILE_EXISTS", {
+      data: { path: error.path },
       cause: error,
     });
   }
@@ -114,6 +121,7 @@ export function createMemoryRouter(runtime: ServerRuntime) {
       BOT_NOT_FOUND: ErrorMap.BOT_NOT_FOUND,
       PROJECT_NOT_FOUND: ErrorMap.PROJECT_NOT_FOUND,
       MEMORY_PINNED_PROTECTED: ErrorMap.MEMORY_PINNED_PROTECTED,
+      MEMORY_FILE_EXISTS: ErrorMap.MEMORY_FILE_EXISTS,
       MEMORY_FILE_INVALID: ErrorMap.MEMORY_FILE_INVALID,
     })
     .input(memoryWriteInputSchema)
@@ -123,7 +131,8 @@ export function createMemoryRouter(runtime: ServerRuntime) {
         return await memoryAdapter.writeScopeFile(
           ref,
           input.path,
-          input.content
+          input.content,
+          input.createOnly === true ? { createOnly: true } : undefined
         );
       } catch (error) {
         mapStoreError(error, input.path);
@@ -159,6 +168,7 @@ export function createMemoryRouter(runtime: ServerRuntime) {
       BOT_NOT_FOUND: ErrorMap.BOT_NOT_FOUND,
       PROJECT_NOT_FOUND: ErrorMap.PROJECT_NOT_FOUND,
       MEMORY_FILE_NOT_FOUND: ErrorMap.MEMORY_FILE_NOT_FOUND,
+      MEMORY_FILE_EXISTS: ErrorMap.MEMORY_FILE_EXISTS,
       MEMORY_PINNED_PROTECTED: ErrorMap.MEMORY_PINNED_PROTECTED,
       MEMORY_FILE_INVALID: ErrorMap.MEMORY_FILE_INVALID,
     })
@@ -205,7 +215,7 @@ export function createMemoryRouter(runtime: ServerRuntime) {
                 ? {}
                 : { scopeId: input.scopeId }),
             });
-      const run = await memoryAdapter.triggerMaintenance({
+      const run = await memoryAdapter.triggerDreaming({
         ...(ref === undefined
           ? {}
           : { scope: ref.scope, scopeId: ref.scopeId }),
@@ -231,7 +241,7 @@ export function createMemoryRouter(runtime: ServerRuntime) {
                 ? {}
                 : { scopeId: input.scopeId }),
             });
-      const runs = await memoryAdapter.listRuns({
+      const runs = await memoryAdapter.listDreamingRuns({
         ...(ref === undefined
           ? {}
           : { scope: ref.scope, scopeId: ref.scopeId }),

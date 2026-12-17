@@ -21,6 +21,7 @@ no longer opens is a doc bug, not a pass.
 | [Side sessions](side-session.md)                  | `/btw` in the composer, the panel tab, or `?side=`             | `docs/verify-aify-zero/scenes/side-session.json`                         | `drive.ts --feature side-session`, `e2e/side-session.e2e.ts`                                                                                               |
 | [Automations](automations.md)                     | `Automations` under `New Session`                              | `docs/verify-aify-zero/scenes/automations.json`                          | `drive.ts --feature automations`, `e2e/automation.e2e.ts`                                                                                                  |
 | [Artifacts](artifacts.md)                         | `Files` → `Artifacts` in the session panel                     | `artifact-workbench`; `artifact-v2-html`                                 | `e2e/artifact-workbench.e2e.ts`                                                                                                                            |
+| [Memory](memory.md)                               | `Memory` in Settings, the Project menu, Bot settings, or the Context Window | `docs/verify-aify-zero/scenes/memory.json`                               | `docs/verify-aify-zero/scripts/memory.ts`                                                                                                                  |
 
 ## Keep the map honest
 

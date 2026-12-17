@@ -215,22 +215,22 @@
     "memory": {
       "title": "记忆",
       "enabled": "启用跨会话记忆",
-      "autoDream": "后台自动 Dreaming",
-      "model": "Dreaming 模型",
+      "autoDream": "后台自动做梦",
+      "model": "记忆模型",
       "modelAuto": "自动（跟随 Bot / 默认模型）",
-      "dreamNow": "立即 Dream",
+      "dreamNow": "立即做梦",
       "export": "导出 Markdown",
       "scopeLabel": "记忆作用域",
       "scopes": {
-        "operator": "Operator（我）",
+        "operator": "操作者（我）",
         "bot": "Bot",
         "project": "项目"
       },
       "tabs": {
         "notes": "笔记",
-        "history": "Dreaming 记录"
+        "history": "做梦记录"
       },
-      "pinnedBadge": "已钉住 · Dream 不可修改",
+      "pinnedBadge": "钉选记忆 · 做梦不可修改",
       "open": "打开",
       "newPath": "新笔记路径",
       "newPathPlaceholder": "topic/note.md",
@@ -239,7 +239,7 @@
       "delete": "删除文件",
       "move": "移动",
       "emptyNotes": "该作用域下暂无笔记。",
-      "emptyHistory": "暂无 Dreaming 运行记录。",
+      "emptyHistory": "暂无做梦运行记录。",
       "noProjectSelected": "请先创建项目以管理项目记忆。",
       "runStats": "改动 {{files}} 个文件 · {{tokens}} tokens",
       "status": {
@@ -402,7 +402,7 @@
           "memoryIndex": "记忆索引"
         },
         "memoryScopes": {
-          "operator": "Operator 记忆",
+          "operator": "操作者记忆",
           "bot": "Bot 记忆",
           "project": "项目记忆"
         },

@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import type { ApprovalPolicy, MemoryScope } from "@workspace/agent-client";
 import { describe, expect, test } from "vitest";
 
@@ -28,45 +30,61 @@ import { unusedSubagents } from "../helpers/unused-subagents.js";
 const memoryPort = (
   snapshotText: string | null,
   scopes: readonly MemoryScope[] = ["operator", "bot"]
-): MemoryPort => ({
-  scopes,
-  list: () =>
-    Promise.resolve(
-      snapshotText === null
-        ? []
-        : [
-            {
-              scope: "bot",
-              path: "MEMORY.md",
-              kind: "index",
-              bytes: snapshotText.length,
-              updatedAt: 0,
-            },
-          ]
-    ),
-  read: ({ scope }) =>
-    Promise.resolve({
-      scope: scope ?? "bot",
-      path: "MEMORY.md",
-      content: snapshotText ?? "",
-      truncated: false,
-      totalLines: 1,
-      bytes: snapshotText?.length ?? 0,
-    }),
-  snapshot: () => Promise.resolve(snapshotText),
-  write: ({ scope, path }) =>
-    Promise.resolve({
-      scope: scope ?? "bot",
-      path,
-      created: false,
-      bytes: 0,
-      lines: 0,
-    }),
-  edit: ({ scope }) =>
-    Promise.resolve({ scope: scope ?? "bot", replacements: 1, bytes: 0 }),
-  remove: ({ scope }) =>
-    Promise.resolve({ scope: scope ?? "bot", removed: true }),
-});
+): MemoryPort => {
+  const availableScope = (
+    target: MemoryScope | undefined = "bot"
+  ): MemoryScope => {
+    if (!scopes.includes(target)) {
+      throw new Error(`Memory scope "${target}" is unavailable.`);
+    }
+    return target;
+  };
+
+  return {
+    scopes,
+    list: () =>
+      Promise.resolve(
+        snapshotText === null
+          ? []
+          : [
+              {
+                scope: "bot",
+                scopeId: "test-bot",
+                path: "MEMORY.md",
+                kind: "index",
+                bytes: snapshotText.length,
+                updatedAt: 0,
+              },
+            ]
+      ),
+    read: ({ scope }) =>
+      Promise.resolve({
+        scope: availableScope(scope),
+        path: "MEMORY.md",
+        content: snapshotText ?? "",
+        truncated: false,
+        totalLines: 1,
+        bytes: snapshotText?.length ?? 0,
+      }),
+    snapshot: () => Promise.resolve(snapshotText),
+    write: ({ scope, path }) =>
+      Promise.resolve({
+        scope: availableScope(scope),
+        path,
+        created: false,
+        bytes: 0,
+        lines: 0,
+      }),
+    edit: ({ scope }) =>
+      Promise.resolve({
+        scope: availableScope(scope),
+        replacements: 1,
+        bytes: 0,
+      }),
+    remove: ({ scope }) =>
+      Promise.resolve({ scope: availableScope(scope), removed: true }),
+  };
+};
 
 const recall: TranscriptRecallPort = {
   search: () => Promise.resolve({ hits: [], total: 0 }),
@@ -81,7 +99,8 @@ const makeAgent = async (
     | null = '<memory_index scope="bot" path="MEMORY.md">\n# Memory\n- use tabs\n</memory_index>',
   approvalPolicy: ApprovalPolicy = "edit",
   memory: MemoryPort = memoryPort(snapshotText),
-  onPreCompact?: (sessionId: string) => Promise<void> | void
+  onPreCompact?: (sessionId: string) => Promise<void> | void,
+  sessionId = "session-1"
 ) => {
   const extension = new MemoryExtension({
     id: "memory",
@@ -92,14 +111,14 @@ const makeAgent = async (
   });
 
   return await createSessionAgent({
-    sessionId: "session-1",
+    sessionId,
     store: {} as AgentStore,
     session: new AgentSession({ turns: [] }),
     model: { ref: testModel() },
     resolveModel: testResolveModel,
     projectDirs: ["/tmp"],
-    sessionDir: "/tmp/session-1",
-    sandbox: testSandbox("/tmp", "/tmp/session-1"),
+    sessionDir: `/tmp/${sessionId}`,
+    sandbox: testSandbox("/tmp", `/tmp/${sessionId}`),
     subagentFactory: unusedSubagents(),
     approvalPolicy,
     extensions: [extension],
@@ -155,6 +174,67 @@ describe("the Memory prompt section", () => {
     expect(reads).toBe(1);
     expect(first).toContain("- version 1");
     expect(second).toBe(first);
+  });
+
+  test("passes the rendered upstream prompt digest to the snapshot reader", async () => {
+    let received: { instructionsDigest?: string } | undefined;
+    const tracking: MemoryPort = {
+      ...memoryPort(null),
+      snapshot: (input) => {
+        received = input;
+        return Promise.resolve(null);
+      },
+    };
+    const agent = await makeAgent("write", null, "edit", tracking);
+    const upstream = renderSections(
+      agent.extensions
+        .listSections()
+        .filter(
+          (section) =>
+            section.id !== "memory:index" &&
+            section.excludeFromPrefixDigest !== true
+        )
+    );
+
+    expect(received?.instructionsDigest).toBe(
+      createHash("sha256").update(upstream).digest("hex")
+    );
+  });
+
+  test("keeps the upstream digest equal across session directories", async () => {
+    const digests: string[] = [];
+    const tracking: MemoryPort = {
+      ...memoryPort(null),
+      snapshot: (input) => {
+        digests.push(input.instructionsDigest);
+        return Promise.resolve(null);
+      },
+    };
+    const first = await makeAgent(
+      "write",
+      null,
+      "edit",
+      tracking,
+      undefined,
+      "session-1"
+    );
+    const second = await makeAgent(
+      "write",
+      null,
+      "edit",
+      tracking,
+      undefined,
+      "session-2"
+    );
+
+    expect(renderSections(first.context.instructionsSections)).toContain(
+      "/tmp/session-1"
+    );
+    expect(renderSections(second.context.instructionsSections)).toContain(
+      "/tmp/session-2"
+    );
+    expect(digests).toHaveLength(2);
+    expect(digests[0]).toBe(digests[1]);
   });
 
   test("tells a subagent that it reads memory only", async () => {

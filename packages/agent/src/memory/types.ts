@@ -21,10 +21,14 @@ export interface MemoryPort {
   /** Which Memory Scopes are active for this session (`project` only when attached). */
   readonly scopes: readonly MemoryScope[];
   /** List files across all active scopes or inside one scope. */
-  list(input?: { scope?: MemoryScope }): Promise<MemoryFileEntry[]>;
+  list(input?: {
+    scope?: MemoryScope;
+    scopeId?: string;
+  }): Promise<(MemoryFileEntry & { scopeId: string })[]>;
   /** Read one file from `offset` (1-based) for at most `limit` lines. */
   read(input: {
     scope?: MemoryScope;
+    scopeId?: string;
     path: string;
     offset?: number;
     limit?: number;
@@ -34,20 +38,23 @@ export interface MemoryPort {
    *
    * Called once in `init`; writes during a Run never mutate the active prompt.
    */
-  snapshot(): Promise<string | null>;
+  snapshot(input: { instructionsDigest: string }): Promise<string | null>;
   write(input: {
     scope?: MemoryScope;
+    scopeId?: string;
     path: string;
     content: string;
   }): Promise<MemoryWriteResult>;
   edit(input: {
     scope?: MemoryScope;
+    scopeId?: string;
     path: string;
     oldText: string;
     newText: string;
   }): Promise<{ scope: MemoryScope; replacements: number; bytes: number }>;
   remove(input: {
     scope?: MemoryScope;
+    scopeId?: string;
     path: string;
   }): Promise<{ scope: MemoryScope; removed: boolean }>;
 }

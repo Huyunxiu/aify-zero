@@ -195,6 +195,7 @@ export function createDreamingService(deps: DreamingServiceDeps) {
   const activeScopes = new Set<string>();
   const activeControllers = new Set<AbortController>();
   const pendingTasks = new Set<Promise<unknown>>();
+  const pendingPreCompact = new Set<string>();
   let timer: ReturnType<typeof setInterval> | null = null;
   let scanning = false;
 
@@ -249,13 +250,14 @@ export function createDreamingService(deps: DreamingServiceDeps) {
     }
 
     const branch = await deps.sessions.getBranchTurns(candidate.id);
-    const settled = branch.filter(
-      (record) =>
-        record.status === "done" &&
-        (record.type === "user" || record.type === "assistant")
-    );
     const watermark = await deps.freezer.getDreamedWatermark(candidate.id);
-    const undreamed = settled.slice(watermark);
+    const undreamed = branch
+      .slice(watermark)
+      .filter(
+        (record) =>
+          record.status === "done" &&
+          (record.type === "user" || record.type === "assistant")
+      );
     if (undreamed.length === 0) {
       return null;
     }
@@ -263,7 +265,7 @@ export function createDreamingService(deps: DreamingServiceDeps) {
     const formatted = formatDeltaTurns(undreamed);
     return {
       session: candidate,
-      newWatermark: settled.length,
+      newWatermark: branch.length,
       ...formatted,
     };
   };
@@ -289,130 +291,139 @@ export function createDreamingService(deps: DreamingServiceDeps) {
       return null;
     }
 
-    // Apply minimum delta gate for automatic triggers to avoid empty/trivial LLM calls.
-    if (input.trigger !== "manual") {
-      const totalChars = input.deltas.reduce(
-        (sum, item) => sum + item.effectiveChars,
-        0
-      );
-      const totalTools = input.deltas.reduce(
-        (sum, item) => sum + item.toolCalls,
-        0
-      );
-      if (totalChars < minDeltaChars && totalTools === 0) {
-        const created = await deps.repo.create({
-          scope: input.runScope,
-          scopeId: input.runScopeId,
-          trigger: input.trigger,
-          sessionIds: input.deltas.map((d) => d.session.id),
-          startedAt: new Date(now()),
-        });
-        for (const delta of input.deltas) {
-          await deps.freezer.advanceDreamedWatermark(
-            delta.session.id,
-            delta.newWatermark
-          );
-        }
-        return await deps.repo.finish(created.id, {
-          status: "skipped",
-          changedFiles: [],
-          summary: "Skipped below minimum content threshold.",
-          finishedAt: new Date(now()),
-        });
-      }
-    }
-
-    const modelConfig = await resolveModelForBatch(input.hostBotId);
-    if (modelConfig === null) {
-      if (input.trigger === "manual") {
-        throw new ApiError("MODEL_NOT_FOUND", {
-          data: { providerId: "", modelId: "" },
-        });
-      }
-      return null;
-    }
-
     for (const key of keys) {
       activeScopes.add(key);
     }
     const controller = new AbortController();
     activeControllers.add(controller);
 
-    const runRow = await deps.repo.create({
-      scope: input.runScope,
-      scopeId: input.runScopeId,
-      trigger: input.trigger,
-      sessionIds: input.deltas.map((d) => d.session.id),
-      modelProviderId: modelConfig.model.providerId,
-      modelId: modelConfig.model.modelId,
-      startedAt: new Date(now()),
-    });
-
-    const beforeHashes = deps.store.snapshotHashes(scopeRefs);
-
     try {
-      const prompt = buildDreamPrompt({
-        deltas: input.deltas,
-        scopes: scopeRefs,
-        timeZone: modelConfig.timeZone,
-      });
-
-      const outcome = await deps.runner.runDreaming({
-        botId: input.hostBotId,
-        ...(input.hostProjectId === undefined
-          ? {}
-          : { projectId: input.hostProjectId }),
-        model: modelConfig.model,
-        ...(modelConfig.effort === undefined
-          ? {}
-          : { effort: modelConfig.effort }),
-        prompt,
-        signal: controller.signal,
-      });
-
-      const afterHashes = deps.store.snapshotHashes(scopeRefs);
-      const changedFiles = diffScopedHashes(beforeHashes, afterHashes);
-
-      if (outcome.status === "done") {
-        for (const delta of input.deltas) {
-          await deps.freezer.advanceDreamedWatermark(
-            delta.session.id,
-            delta.newWatermark
-          );
+      // Apply minimum delta gate for automatic triggers to avoid empty/trivial LLM calls.
+      if (input.trigger !== "manual") {
+        const totalChars = input.deltas.reduce(
+          (sum, item) => sum + item.effectiveChars,
+          0
+        );
+        const totalTools = input.deltas.reduce(
+          (sum, item) => sum + item.toolCalls,
+          0
+        );
+        if (totalChars < minDeltaChars && totalTools === 0) {
+          const created = await deps.repo.create({
+            scope: input.runScope,
+            scopeId: input.runScopeId,
+            trigger: input.trigger,
+            sessionIds: input.deltas.map((d) => d.session.id),
+            startedAt: new Date(now()),
+          });
+          for (const delta of input.deltas) {
+            await deps.freezer.advanceDreamedWatermark(
+              delta.session.id,
+              delta.newWatermark
+            );
+          }
+          return await deps.repo.finish(created.id, {
+            status: "skipped",
+            changedFiles: [],
+            summary: "Skipped below minimum content threshold.",
+            finishedAt: new Date(now()),
+          });
         }
+      }
+
+      const modelConfig = await resolveModelForBatch(input.hostBotId);
+      if (modelConfig === null) {
+        if (input.trigger === "manual") {
+          throw new ApiError("MODEL_NOT_FOUND", {
+            data: { providerId: "", modelId: "" },
+          });
+        }
+        return null;
+      }
+
+      const runRow = await deps.repo.create({
+        scope: input.runScope,
+        scopeId: input.runScopeId,
+        trigger: input.trigger,
+        sessionIds: input.deltas.map((d) => d.session.id),
+        modelProviderId: modelConfig.model.providerId,
+        modelId: modelConfig.model.modelId,
+        startedAt: new Date(now()),
+      });
+
+      let beforeHashes: Map<string, string> | undefined;
+      try {
+        beforeHashes = deps.store.snapshotHashes(scopeRefs);
+        const prompt = buildDreamPrompt({
+          deltas: input.deltas,
+          scopes: scopeRefs,
+          timeZone: modelConfig.timeZone,
+        });
+
+        const outcome = await deps.runner.runDreaming({
+          botId: input.hostBotId,
+          ...(input.hostProjectId === undefined
+            ? {}
+            : { projectId: input.hostProjectId }),
+          model: modelConfig.model,
+          ...(modelConfig.effort === undefined
+            ? {}
+            : { effort: modelConfig.effort }),
+          prompt,
+          memoryScopes: scopeRefs,
+          signal: controller.signal,
+        });
+
+        const afterHashes = deps.store.snapshotHashes(scopeRefs);
+        const changedFiles = diffScopedHashes(beforeHashes, afterHashes);
+
+        if (outcome.status === "done") {
+          for (const delta of input.deltas) {
+            await deps.freezer.advanceDreamedWatermark(
+              delta.session.id,
+              delta.newWatermark
+            );
+          }
+          return await deps.repo.finish(runRow.id, {
+            status: "done",
+            changedFiles,
+            usage: outcome.usage,
+            summary: outcome.text || null,
+            finishedAt: new Date(now()),
+          });
+        }
+
         return await deps.repo.finish(runRow.id, {
-          status: "done",
+          status: "failed",
           changedFiles,
           usage: outcome.usage,
           summary: outcome.text || null,
+          error:
+            outcome.error ?? `Dreaming ended with status ${outcome.status}.`,
+          finishedAt: new Date(now()),
+        });
+      } catch (error) {
+        const changedFiles =
+          beforeHashes === undefined
+            ? []
+            : diffScopedHashes(
+                beforeHashes,
+                deps.store.snapshotHashes(scopeRefs)
+              );
+        const message =
+          error instanceof PinnedMemoryProtectedError
+            ? error.message
+            : error instanceof Error
+              ? error.message
+              : String(error);
+
+        return await deps.repo.finish(runRow.id, {
+          status: "failed",
+          changedFiles,
+          error: message,
           finishedAt: new Date(now()),
         });
       }
-
-      return await deps.repo.finish(runRow.id, {
-        status: "failed",
-        changedFiles,
-        usage: outcome.usage,
-        summary: outcome.text || null,
-        error: outcome.error ?? `Dreaming ended with status ${outcome.status}.`,
-        finishedAt: new Date(now()),
-      });
-    } catch (error) {
-      const afterHashes = deps.store.snapshotHashes(scopeRefs);
-      const changedFiles = diffScopedHashes(beforeHashes, afterHashes);
-      const message =
-        error instanceof PinnedMemoryProtectedError
-          ? error.message
-          : error instanceof Error
-            ? error.message
-            : String(error);
-
-      return await deps.repo.finish(runRow.id, {
-        status: "failed",
-        changedFiles,
-        error: message,
-        finishedAt: new Date(now()),
-      });
     } finally {
       activeControllers.delete(controller);
       for (const key of keys) {
@@ -430,14 +441,23 @@ export function createDreamingService(deps: DreamingServiceDeps) {
     try {
       const settings = await deps.settings.getUserSettings();
       if (!settings.memoryEnabled || !settings.memoryAutoDream) {
+        pendingPreCompact.clear();
         return [];
+      }
+
+      const runs: MemoryDreamRun[] = [];
+      for (const sessionId of pendingPreCompact) {
+        const run = await runPendingPreCompact(sessionId);
+        if (run !== null) {
+          runs.push(run);
+        }
       }
 
       const candidates = await deps.repo.listIdleMainSessions({
         idleBeforeMs: now() - idleThresholdMs,
       });
       if (candidates.length === 0) {
-        return [];
+        return runs;
       }
 
       const groups = new Map<string, SessionDelta[]>();
@@ -452,7 +472,6 @@ export function createDreamingService(deps: DreamingServiceDeps) {
         groups.set(groupKey, list);
       }
 
-      const runs: MemoryDreamRun[] = [];
       for (const deltas of groups.values()) {
         const [first] = deltas;
         if (first === undefined) {
@@ -483,25 +502,24 @@ export function createDreamingService(deps: DreamingServiceDeps) {
     }
   };
 
-  /** Run Dreaming for one specific session (used by idle/pre_compact events). */
-  const runForSession = async (
+  const runForSessionOutcome = async (
     sessionId: string,
     trigger: Exclude<MemoryDreamTrigger, "manual">
-  ): Promise<MemoryDreamRun | null> => {
+  ): Promise<{ run: MemoryDreamRun | null; retry: boolean }> => {
     const settings = await deps.settings.getUserSettings();
     if (!settings.memoryEnabled || !settings.memoryAutoDream) {
-      return null;
+      return { run: null, retry: false };
     }
     const row = await deps.sessions.getSessionById(sessionId);
+    if (row === null || row.kind !== "main" || row.deletedAt !== null) {
+      return { run: null, retry: false };
+    }
     if (
-      row === null ||
-      row.kind !== "main" ||
-      row.deletedAt !== null ||
       row.activeStreamId !== null ||
       row.status === "running" ||
       row.status === "wait_review"
     ) {
-      return null;
+      return { run: null, retry: true };
     }
 
     const delta = await computeDelta({
@@ -512,10 +530,10 @@ export function createDreamingService(deps: DreamingServiceDeps) {
       updatedAt: row.updatedAt,
     });
     if (delta === null) {
-      return null;
+      return { run: null, retry: false };
     }
 
-    return await executeBatch({
+    const run = await executeBatch({
       trigger,
       deltas: [delta],
       runScope: row.projectId !== null ? "project" : "bot",
@@ -523,12 +541,35 @@ export function createDreamingService(deps: DreamingServiceDeps) {
       hostBotId: row.botId,
       ...(row.projectId === null ? {} : { hostProjectId: row.projectId }),
     });
+    return { run, retry: run === null };
+  };
+
+  /** Run a pre-compaction request after the session has left its active Run. */
+  const runPendingPreCompact = async (
+    sessionId: string
+  ): Promise<MemoryDreamRun | null> => {
+    if (!pendingPreCompact.has(sessionId)) {
+      return null;
+    }
+    const outcome = await runForSessionOutcome(sessionId, "pre_compact");
+    if (!outcome.retry) {
+      pendingPreCompact.delete(sessionId);
+    }
+    return outcome.run;
   };
 
   /** Enqueue a non-blocking pre-compaction Dreaming pass for one session. */
   const enqueuePreCompact = (sessionId: string): void => {
+    pendingPreCompact.add(sessionId);
+  };
+
+  /** Drain one queued pre-compaction pass without blocking the Run teardown. */
+  const schedulePendingPreCompact = (sessionId: string): void => {
+    if (!pendingPreCompact.has(sessionId)) {
+      return;
+    }
     void track(
-      runForSession(sessionId, "pre_compact").catch((error: unknown) => {
+      runPendingPreCompact(sessionId).catch((error: unknown) => {
         logger.warn(
           `[memory] pre-compact dreaming failed for ${sessionId}`,
           error
@@ -588,6 +629,15 @@ export function createDreamingService(deps: DreamingServiceDeps) {
     if (timer !== null) {
       return;
     }
+    void track(
+      deps.repo.failRunning(new Date(now())).catch((error: unknown) => {
+        logger.warn(
+          "[memory] failed to close interrupted Dreaming runs",
+          error
+        );
+        return 0;
+      })
+    );
     timer = setInterval(() => {
       void track(scanIdle());
     }, scanIntervalMs);
@@ -611,8 +661,9 @@ export function createDreamingService(deps: DreamingServiceDeps) {
     start,
     stop,
     scanIdle,
-    runForSession,
+    runPendingPreCompact,
     enqueuePreCompact,
+    schedulePendingPreCompact,
     triggerManual,
   };
 }

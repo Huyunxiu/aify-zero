@@ -23,7 +23,6 @@ import type {
   MemoryListOutput,
   MemoryReadInput,
   MemoryReadOutput,
-  MemoryScope,
   MemoryWriteInput,
   MemoryWriteOutput,
   ReadTranscriptInput,
@@ -44,17 +43,13 @@ const scopeSchema = z
     "Memory scope: 'operator' (all Bots), 'bot' (this Bot, default), or 'project' (shared across Bots on this Project)."
   );
 
-function resolveScope(
-  store: MemoryPort,
-  scope: MemoryScope | undefined = "bot"
-): MemoryScope {
-  if (!store.scopes.includes(scope)) {
-    throw new Error(
-      `Memory scope "${scope}" is unavailable in this session (available: ${store.scopes.join(", ")}).`
-    );
-  }
-  return scope;
-}
+const scopeIdSchema = z
+  .string()
+  .min(1)
+  .optional()
+  .describe(
+    "Target id from the Dreaming prompt, required when that scope has more than one target."
+  );
 
 const LIST_DESCRIPTION = `
 List files across Memory Scopes or inside one scope.
@@ -104,19 +99,25 @@ const LIST_LIMIT = 500;
 
 const memoryListInput = z.object({
   scope: scopeSchema,
+  scopeId: scopeIdSchema,
 }) satisfies z.ZodType<MemoryListInput>;
 
 const createMemoryListTool = (store: MemoryPort) =>
   tool({
     description: LIST_DESCRIPTION,
     inputSchema: memoryListInput,
-    execute: async ({ scope }): Promise<MemoryListOutput> => {
+    execute: async ({ scope, scopeId }): Promise<MemoryListOutput> => {
       try {
-        if (scope !== undefined) {
-          resolveScope(store, scope);
+        if (scope === undefined && scopeId !== undefined) {
+          throw new Error("Pass scope when you pass scopeId.");
         }
         const files = await store.list(
-          scope === undefined ? undefined : { scope }
+          scope === undefined
+            ? undefined
+            : {
+                scope,
+                ...(scopeId === undefined ? {} : { scopeId }),
+              }
         );
 
         return {
@@ -124,6 +125,7 @@ const createMemoryListTool = (store: MemoryPort) =>
           output: {
             files: files.slice(0, LIST_LIMIT).map((file) => ({
               scope: file.scope,
+              scopeId: file.scopeId,
               path: file.path,
               kind: file.kind,
               bytes: file.bytes,
@@ -144,6 +146,7 @@ const createMemoryListTool = (store: MemoryPort) =>
 
 const memoryReadInputSchema = z.object({
   scope: scopeSchema,
+  scopeId: scopeIdSchema,
   path: z.string().min(1).describe("Relative path inside the Memory Scope."),
   offset: z.number().int().min(1).optional().describe("First line, 1-based."),
   limit: z
@@ -161,15 +164,16 @@ const createMemoryReadTool = (store: MemoryPort) =>
     inputSchema: memoryReadInputSchema,
     execute: async ({
       scope,
+      scopeId,
       path,
       offset,
       limit,
     }): Promise<MemoryReadOutput> => {
       const targetScope = scope ?? "bot";
       try {
-        resolveScope(store, targetScope);
         const view = await store.read({
           scope: targetScope,
+          ...(scopeId === undefined ? {} : { scopeId }),
           path,
           ...(offset === undefined ? {} : { offset }),
           ...(limit === undefined ? {} : { limit }),
@@ -181,6 +185,7 @@ const createMemoryReadTool = (store: MemoryPort) =>
           output: view.content,
           metadata: {
             scope: view.scope,
+            ...(scopeId === undefined ? {} : { scopeId }),
             path: view.path,
             offset: start,
             limit: view.content.split("\n").length,
@@ -195,6 +200,7 @@ const createMemoryReadTool = (store: MemoryPort) =>
           output: error instanceof Error ? error.message : String(error),
           metadata: {
             scope: targetScope,
+            ...(scopeId === undefined ? {} : { scopeId }),
             path,
             offset: offset ?? 1,
             limit: 0,
@@ -209,6 +215,7 @@ const createMemoryReadTool = (store: MemoryPort) =>
 
 const memoryWriteInputSchema = z.object({
   scope: scopeSchema,
+  scopeId: scopeIdSchema,
   path: z.string().min(1).describe("Relative path inside the Memory Scope."),
   content: z.string().describe("The whole file body."),
 }) satisfies z.ZodType<MemoryWriteInput>;
@@ -217,12 +224,17 @@ const createMemoryWriteTool = (store: MemoryPort) =>
   tool({
     description: WRITE_DESCRIPTION,
     inputSchema: memoryWriteInputSchema,
-    execute: async ({ scope, path, content }): Promise<MemoryWriteOutput> => {
+    execute: async ({
+      scope,
+      scopeId,
+      path,
+      content,
+    }): Promise<MemoryWriteOutput> => {
       const targetScope = scope ?? "bot";
       try {
-        resolveScope(store, targetScope);
         const result = await store.write({
           scope: targetScope,
+          ...(scopeId === undefined ? {} : { scopeId }),
           path,
           content,
         });
@@ -232,6 +244,7 @@ const createMemoryWriteTool = (store: MemoryPort) =>
           output: `${result.created ? "Created" : "Updated"} ${result.scope}:${result.path} (${result.lines} lines).`,
           metadata: {
             scope: result.scope,
+            ...(scopeId === undefined ? {} : { scopeId }),
             path: result.path,
             created: result.created,
             bytes: result.bytes,
@@ -244,6 +257,7 @@ const createMemoryWriteTool = (store: MemoryPort) =>
           output: error instanceof Error ? error.message : String(error),
           metadata: {
             scope: targetScope,
+            ...(scopeId === undefined ? {} : { scopeId }),
             path,
             created: false,
             bytes: 0,
@@ -256,6 +270,7 @@ const createMemoryWriteTool = (store: MemoryPort) =>
 
 const memoryEditInputSchema = z.object({
   scope: scopeSchema,
+  scopeId: scopeIdSchema,
   path: z.string().min(1).describe("Relative path inside the Memory Scope."),
   oldText: z.string().min(1).describe("The exact text to replace."),
   newText: z.string().describe("The replacement text."),
@@ -267,15 +282,16 @@ const createMemoryEditTool = (store: MemoryPort) =>
     inputSchema: memoryEditInputSchema,
     execute: async ({
       scope,
+      scopeId,
       path,
       oldText,
       newText,
     }): Promise<MemoryEditOutput> => {
       const targetScope = scope ?? "bot";
       try {
-        resolveScope(store, targetScope);
         const result = await store.edit({
           scope: targetScope,
+          ...(scopeId === undefined ? {} : { scopeId }),
           path,
           oldText,
           newText,
@@ -286,6 +302,7 @@ const createMemoryEditTool = (store: MemoryPort) =>
           output: `Replaced ${result.replacements} occurrence(s) in ${result.scope}:${path}.`,
           metadata: {
             scope: result.scope,
+            ...(scopeId === undefined ? {} : { scopeId }),
             path,
             replacements: result.replacements,
             bytes: result.bytes,
@@ -295,7 +312,13 @@ const createMemoryEditTool = (store: MemoryPort) =>
         return {
           code: "error",
           output: error instanceof Error ? error.message : String(error),
-          metadata: { scope: targetScope, path, replacements: 0, bytes: 0 },
+          metadata: {
+            scope: targetScope,
+            ...(scopeId === undefined ? {} : { scopeId }),
+            path,
+            replacements: 0,
+            bytes: 0,
+          },
         };
       }
     },
@@ -303,6 +326,7 @@ const createMemoryEditTool = (store: MemoryPort) =>
 
 const memoryDeleteInputSchema = z.object({
   scope: scopeSchema,
+  scopeId: scopeIdSchema,
   path: z.string().min(1).describe("Relative path inside the Memory Scope."),
   reason: z.string().optional().describe("Why the file is obsolete."),
 }) satisfies z.ZodType<MemoryDeleteInput>;
@@ -311,24 +335,37 @@ const createMemoryDeleteTool = (store: MemoryPort) =>
   tool({
     description: DELETE_DESCRIPTION,
     inputSchema: memoryDeleteInputSchema,
-    execute: async ({ scope, path }): Promise<MemoryDeleteOutput> => {
+    execute: async ({ scope, scopeId, path }): Promise<MemoryDeleteOutput> => {
       const targetScope = scope ?? "bot";
       try {
-        resolveScope(store, targetScope);
-        const result = await store.remove({ scope: targetScope, path });
+        const result = await store.remove({
+          scope: targetScope,
+          ...(scopeId === undefined ? {} : { scopeId }),
+          path,
+        });
 
         return {
           code: "ok",
           output: result.removed
             ? `Deleted ${result.scope}:${path}.`
             : `${result.scope}:${path} was not found.`,
-          metadata: { scope: result.scope, path, removed: result.removed },
+          metadata: {
+            scope: result.scope,
+            ...(scopeId === undefined ? {} : { scopeId }),
+            path,
+            removed: result.removed,
+          },
         };
       } catch (error) {
         return {
           code: "error",
           output: error instanceof Error ? error.message : String(error),
-          metadata: { scope: targetScope, path, removed: false },
+          metadata: {
+            scope: targetScope,
+            ...(scopeId === undefined ? {} : { scopeId }),
+            path,
+            removed: false,
+          },
         };
       }
     },

@@ -6,6 +6,7 @@ import type {
   SessionWrite,
   TurnWrite,
 } from "@workspace/agent";
+import type { MemoryScopeRef } from "@workspace/agent-client";
 import { startFakeProvider } from "@workspace/agent/testing/fake-provider";
 import { createHostSandbox } from "@workspace/sandbox";
 import { describe, expect, test } from "vitest";
@@ -33,7 +34,7 @@ const session = (id: string, kind: SessionRecord["kind"]): SessionRecord => ({
 });
 
 /**
- * The smallest store that a consolidation pass touches.
+ * The smallest store that a Dreaming pass touches.
  *
  * Every method answers as the real store does for this run: the pass writes one
  * hidden Session row, keeps its turns, and removes the row when it ends.
@@ -137,36 +138,45 @@ describe("a Dreaming run", () => {
   test("uses a hidden Session and removes it before it returns", async () => {
     const provider = await startFakeProvider({
       scenario: {
-        name: "consolidation",
+        name: "dreaming",
         rules: [{ when: { stream: true }, answer: "kept the notes short" }],
       },
     });
     const store = new Store();
+    let receivedScopes: readonly MemoryScopeRef[] | undefined;
     const runner: AgentRunner = createAgentRunner({
       store: store as unknown as AgentRunnerStore,
-      resolveHost: ({ sessionId }) => ({
-        resolveModel: (ref) => ({
-          ref,
-          name: "test-provider",
-          protocol: "openai-chat",
-          baseURL: provider.baseURL,
-          apiKey: "test-key",
-        }),
-        projectDirs: ["/tmp"],
-        sessionDir: `/tmp/sessions/${sessionId}`,
-        sandbox: createHostSandbox({
-          id: sessionId,
+      resolveHost: ({ sessionId, memoryScopes }) => {
+        receivedScopes = memoryScopes;
+        return {
+          resolveModel: (ref) => ({
+            ref,
+            name: "test-provider",
+            protocol: "openai-chat",
+            baseURL: provider.baseURL,
+            apiKey: "test-key",
+          }),
           projectDirs: ["/tmp"],
           sessionDir: `/tmp/sessions/${sessionId}`,
-        }),
-      }),
+          sandbox: createHostSandbox({
+            id: sessionId,
+            projectDirs: ["/tmp"],
+            sessionDir: `/tmp/sessions/${sessionId}`,
+          }),
+        };
+      },
     });
+    const scopeRefs: readonly MemoryScopeRef[] = [
+      { scope: "operator", scopeId: "operator" },
+      { scope: "project", scopeId: "project-a" },
+    ];
 
     try {
       const outcome = await runner.runDreaming({
         botId: "bot-1",
         model: { providerId: "test-provider", modelId: "test-model" },
         prompt: "Dream over recent sessions.",
+        memoryScopes: scopeRefs,
       });
 
       expect({
@@ -184,6 +194,7 @@ describe("a Dreaming run", () => {
         []
       );
       await expect(store.getSessionById(outcome.sessionId)).resolves.toBeNull();
+      expect(receivedScopes).toStrictEqual(scopeRefs);
     } finally {
       await runner.shutdown();
       await provider.close();

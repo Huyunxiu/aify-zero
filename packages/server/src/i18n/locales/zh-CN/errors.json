@@ -49,6 +49,7 @@
   "WORKSPACE_NOT_DIRECTORY": "该路径不是目录，无法列出内容。",
   "WORKSPACE_TOO_LARGE": "文件内容超出大小上限，请换一种方式查看。",
   "MEMORY_FILE_NOT_FOUND": "找不到请求的记忆文件。",
+  "MEMORY_FILE_EXISTS": "该路径已存在记忆文件。",
   "MEMORY_FILE_INVALID": "记忆文件的路径或内容不合法。",
   "MEMORY_PINNED_PROTECTED": "做梦过程不能修改钉选记忆。",
   "MEMORY_DREAM_BUSY": "当前作用域已有正在运行的做梦任务，请稍后再试。",

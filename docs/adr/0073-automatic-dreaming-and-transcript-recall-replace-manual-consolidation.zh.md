@@ -3,8 +3,8 @@
 > 中文副本。以 `0073-automatic-dreaming-and-transcript-recall-replace-manual-consolidation.md` 为准。
 
 后台自动**做梦**取代过去纯手动的记忆整理（已废除旧 ADR 0062）。**做梦**为每条主会话维护回合水位
-（`dreamed_until_turn_seq`），在主会话闲置（静默 15 分钟且存在超过最低增量门槛的未整理内容）、触发
-压缩前（`pre_compact`）或从 `/settings/memory` 手动触发时运行。每批只读取一次原始已结算会话记录作为
+（`dreamed_until_turn_seq`），在主会话闲置（静默 15 分钟且存在超过最低增量门槛的未整理内容）、
+活跃运行释放会话后执行已排队的 `pre_compact` 请求，或从 `/settings/memory` 手动触发时运行。每批只读取一次原始已结算会话记录作为
 事实依据，同时路由更新 `operator`、`bot` 与 `project` 作用域的笔记，并在隔离运行中同时挂载
 `MemoryExtension` 与 `CompactionExtension`，优先使用可选配置的**记忆模型**。
 
@@ -22,5 +22,6 @@
 
 - **分叉**与转正后的**侧边会话**把 `dreamed_until_turn_seq` 初始化为分叉点序号，不会重复整理父会话已覆盖的
   历史回合。
+- `pre_compact` 请求在会话活跃时排队，并在会话回到闲置后运行。
 - **自动化会话**、未转正的**侧边会话**、内置**子代理**与**委派 Bot** 保持只读，不参与**做梦**与**历史检索**。
 - 每次**做梦**运行都在 `memory_dream_run` 中记录触发方式、所用模型、变动文件与独立 Token 消耗。

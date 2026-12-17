@@ -133,6 +133,20 @@ export function createDreamRunRepository(db: Database) {
     return rows.map(toDreamRun);
   };
 
+  /** Close runs left `running` by a process that stopped before finishing. */
+  const failRunning = async (finishedAt: Date): Promise<number> => {
+    const rows = await db
+      .update(memory_dream_run_table)
+      .set({
+        status: "failed",
+        error: "Dreaming was interrupted.",
+        finishedAt,
+      })
+      .where(eq(memory_dream_run_table.status, "running"))
+      .returning({ id: memory_dream_run_table.id });
+    return rows.length;
+  };
+
   const listIdleMainSessions = async (input: {
     idleBeforeMs: number;
     limit?: number;
@@ -194,6 +208,7 @@ export function createDreamRunRepository(db: Database) {
   return {
     create,
     finish,
+    failRunning,
     list,
     listIdleMainSessions,
     listManualMainSessions,

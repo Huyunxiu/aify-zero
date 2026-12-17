@@ -417,7 +417,7 @@ describe("the item labels", () => {
     expect(itemLabel(projectItem, i18n.t)).toBe("Project memory");
 
     await i18n.changeLanguage("zh-CN");
-    expect(itemLabel(operatorItem, i18n.t)).toBe("Operator 记忆");
+    expect(itemLabel(operatorItem, i18n.t)).toBe("操作者记忆");
     expect(itemLabel(projectItem, i18n.t)).toBe("项目记忆");
 
     await i18n.changeLanguage("en-US");
