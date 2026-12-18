@@ -129,6 +129,7 @@ catalog:
   ws: ^8.21.1
   zod: ^4.5.4
   zustand: ^5.0.14
+  kubai-icons-react: 0.28.2
 minimumReleaseAgeExclude:
   - "@ai-sdk/devtools@1.0.9"
   - "@ai-sdk/mcp@2.0.19"
@@ -141,3 +142,5 @@ minimumReleaseAgeExclude:
   - ai@7.0.138
   - pele@1.10.0
   - "@pierre/diffs@1.6.4"
+  - kubai-icons-react@0.28.2
+  - kubai-icons@0.28.2
