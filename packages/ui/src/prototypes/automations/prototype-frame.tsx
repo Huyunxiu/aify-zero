@@ -32,14 +32,12 @@ function SidebarRow({
       <span className="[&_svg]:size-4 [&_svg]:shrink-0">{icon}</span>
       <span className="min-w-0 flex-1 truncate">{children}</span>
       {badge === undefined ? null : (
-        <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-warning px-1 font-medium text-[10px] text-warning-foreground tabular-nums">
+        <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-warning px-1 font-medium text-warning-foreground text-xs tabular-nums">
           {badge}
         </span>
       )}
       {shortcut === undefined ? null : (
-        <span className="text-[11px] text-sidebar-foreground/40">
-          {shortcut}
-        </span>
+        <span className="text-sidebar-foreground/40 text-xs">{shortcut}</span>
       )}
     </div>
   );
