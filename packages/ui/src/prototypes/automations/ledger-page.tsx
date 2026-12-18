@@ -28,6 +28,7 @@ import {
   PlayIcon,
   PlusIcon,
   SearchIcon,
+  Table2Icon,
   TableIcon,
   TrashIcon,
 } from "lucide-react";
@@ -273,9 +274,11 @@ function LedgerRow({
 function LedgerTableRow({
   automation,
   model,
+  variant = "grouped",
 }: {
   readonly automation: PrototypeAutomation;
   readonly model: PrototypeModel;
+  readonly variant?: "grouped" | "flat";
 }) {
   const { t, i18n } = useTranslation();
   const copy = usePrototypeCopy();
@@ -292,7 +295,13 @@ function LedgerTableRow({
   }`;
 
   return (
-    <tr className="transition-colors hover:bg-muted/30">
+    <tr
+      className={
+        variant === "flat"
+          ? "border-b border-border transition-colors last:border-b-0 hover:bg-muted/30"
+          : "transition-colors hover:bg-muted/30"
+      }
+    >
       <th
         className="min-w-56 px-3 py-2.5 text-left align-top font-normal"
         scope="row"
@@ -322,6 +331,14 @@ function LedgerTableRow({
       >
         {schedule.rule}
       </td>
+      {variant === "flat" ? (
+        <td className="hidden px-3 py-2.5 align-top sm:table-cell">
+          <span className="flex items-center gap-1.5 text-muted-foreground text-xs">
+            <BotAvatar botId={avatarBotId(automation.botName)} size="xs" />
+            <span className="truncate">{automation.botName}</span>
+          </span>
+        </td>
+      ) : null}
       <td className="hidden px-3 py-2.5 align-top text-muted-foreground text-xs lg:table-cell">
         {automation.projectName ?? t("automations.noProject")}
       </td>
@@ -340,6 +357,73 @@ function LedgerTableRow({
         </div>
       </td>
     </tr>
+  );
+}
+
+function LedgerFlatTable({
+  automations,
+  model,
+}: {
+  readonly automations: PrototypeAutomation[];
+  readonly model: PrototypeModel;
+}) {
+  const copy = usePrototypeCopy();
+
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full border-collapse text-left">
+        <thead>
+          <tr className="border-b border-border text-muted-foreground text-xs">
+            <th className="px-3 py-2 font-normal" scope="col">
+              {copy.tableName}
+            </th>
+            <th
+              className="hidden px-3 py-2 font-normal md:table-cell"
+              scope="col"
+            >
+              {copy.tableSchedule}
+            </th>
+            <th
+              className="hidden px-3 py-2 font-normal sm:table-cell"
+              scope="col"
+            >
+              {copy.tableBot}
+            </th>
+            <th
+              className="hidden px-3 py-2 font-normal lg:table-cell"
+              scope="col"
+            >
+              {copy.tableProject}
+            </th>
+            <th
+              className="hidden px-3 py-2 text-right font-normal sm:table-cell"
+              scope="col"
+            >
+              {copy.tableRuns}
+            </th>
+            <th
+              className="hidden px-3 py-2 font-normal lg:table-cell"
+              scope="col"
+            >
+              {copy.tableLastRun}
+            </th>
+            <th className="px-3 py-2" scope="col">
+              <span className="sr-only">{copy.tableActions}</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {automations.map((automation) => (
+            <LedgerTableRow
+              automation={automation}
+              key={automation.id}
+              model={model}
+              variant="flat"
+            />
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -477,7 +561,7 @@ function LedgerTable({
   );
 }
 
-export type LedgerLayout = "cards" | "list" | "table";
+export type LedgerLayout = "cards" | "list" | "table" | "flat";
 
 export function LedgerPage({
   layout = "cards",
@@ -557,6 +641,10 @@ export function LedgerPage({
   const renderAutomations = (automations: PrototypeAutomation[]) => {
     if (automations.length === 0) {
       return <EmptyNoMatches onClear={clearFilters} />;
+    }
+
+    if (activeLayout === "flat") {
+      return <LedgerFlatTable automations={automations} model={model} />;
     }
 
     if (activeLayout === "table") {
@@ -723,17 +811,30 @@ export function LedgerPage({
                     <ListIcon aria-hidden className="size-4" />
                   </SegmentedControlItem>
                   <SegmentedControlItem
-                    aria-label={copy.tableView}
+                    aria-label={copy.groupedTableView}
                     className="h-7 sm:h-7"
                     aria-pressed={activeLayout === "table"}
                     data-checked={activeLayout === "table" ? "" : undefined}
                     onClick={() => {
                       setActiveLayout("table");
                     }}
-                    title={copy.tableView}
+                    title={copy.groupedTableView}
                     type="button"
                   >
                     <TableIcon aria-hidden className="size-4" />
+                  </SegmentedControlItem>
+                  <SegmentedControlItem
+                    aria-label={copy.tableView}
+                    className="h-7 sm:h-7"
+                    aria-pressed={activeLayout === "flat"}
+                    data-checked={activeLayout === "flat" ? "" : undefined}
+                    onClick={() => {
+                      setActiveLayout("flat");
+                    }}
+                    title={copy.tableView}
+                    type="button"
+                  >
+                    <Table2Icon aria-hidden className="size-4" />
                   </SegmentedControlItem>
                 </SegmentedControl>
               </div>

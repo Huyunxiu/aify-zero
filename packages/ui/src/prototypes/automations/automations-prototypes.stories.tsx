@@ -31,3 +31,10 @@ export const Table: Story = {
     layout: "table",
   },
 };
+
+export const FlatTable: Story = {
+  name: "Table",
+  args: {
+    layout: "flat",
+  },
+};

@@ -5,6 +5,7 @@ export type PrototypeCopy = {
   readonly edit: string;
   readonly everyHours: (hours: number) => string;
   readonly gridView: string;
+  readonly groupedTableView: string;
   readonly listView: string;
   readonly noMatches: string;
   readonly reviewTab: string;
@@ -13,6 +14,7 @@ export type PrototypeCopy = {
   readonly search: string;
   readonly show: string;
   readonly tableActions: string;
+  readonly tableBot: string;
   readonly tableLastRun: string;
   readonly tableName: string;
   readonly tableProject: string;
@@ -30,6 +32,7 @@ const ENGLISH: PrototypeCopy = {
   edit: "Edit",
   everyHours: (hours) => (hours === 1 ? "Every hour" : `Every ${hours} hours`),
   gridView: "Grid view",
+  groupedTableView: "Grouped table view",
   listView: "List view",
   noMatches: "No automations match these filters.",
   reviewTab: "Awaiting review",
@@ -38,6 +41,7 @@ const ENGLISH: PrototypeCopy = {
   search: "Search automations",
   show: "Show",
   tableActions: "Actions",
+  tableBot: "Bot",
   tableLastRun: "Last run",
   tableName: "Name",
   tableProject: "Project",
@@ -55,6 +59,7 @@ const CHINESE: PrototypeCopy = {
   edit: "编辑",
   everyHours: (hours) => `每 ${hours} 小时`,
   gridView: "网格视图",
+  groupedTableView: "分组表格视图",
   listView: "列表视图",
   noMatches: "没有符合条件的自动化任务。",
   reviewTab: "待审核",
@@ -63,6 +68,7 @@ const CHINESE: PrototypeCopy = {
   search: "搜索自动化任务",
   show: "查看",
   tableActions: "操作",
+  tableBot: "机器人",
   tableLastRun: "最近运行",
   tableName: "名称",
   tableProject: "项目",
