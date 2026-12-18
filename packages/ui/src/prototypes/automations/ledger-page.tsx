@@ -267,12 +267,15 @@ function LedgerRow({
 }
 
 export type LedgerLayout = "cards" | "list";
+export type LedgerListSurface = "card" | "transparent";
 
 export function LedgerPage({
   layout = "cards",
+  listSurface = "card",
   model,
 }: {
   readonly layout?: LedgerLayout;
+  readonly listSurface?: LedgerListSurface;
   readonly model: PrototypeModel;
 }) {
   const { t } = useTranslation();
@@ -333,7 +336,11 @@ export function LedgerPage({
 
     if (activeLayout === "list") {
       return (
-        <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
+        <ul
+          className={`divide-y divide-border overflow-hidden rounded-xl border border-border ${
+            listSurface === "transparent" ? "bg-transparent" : "bg-card"
+          }`}
+        >
           {automations.map((automation) => (
             <LedgerRow
               automation={automation}

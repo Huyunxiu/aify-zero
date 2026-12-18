@@ -24,3 +24,11 @@ export const List: Story = {
     layout: "list",
   },
 };
+
+export const ListTransparent: Story = {
+  name: "List (transparent)",
+  args: {
+    layout: "list",
+    listSurface: "transparent",
+  },
+};
