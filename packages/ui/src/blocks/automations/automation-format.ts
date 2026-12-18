@@ -1,9 +1,5 @@
 import { deriveAutomationName } from "@workspace/agent-client";
-import type {
-  Automation,
-  AutomationOutputMode,
-  RecurrenceRule,
-} from "@workspace/agent-client";
+import type { Automation, RecurrenceRule } from "@workspace/agent-client";
 
 // The protocol owns the rule; this file only names the call the interface makes.
 export { deriveAutomationName } from "@workspace/agent-client";
@@ -19,12 +15,6 @@ export const WEEKDAY_LABELS = [
   { day: 7, key: "automations.weekdays.sun" },
 ] as const;
 
-/** The keys that name one output mode. */
-export const OUTPUT_MODE_KEYS = {
-  merged: "automations.form.outputMerged",
-  isolated: "automations.form.outputIsolated",
-} as const satisfies Record<AutomationOutputMode, string>;
-
 /** The words that describe a rule, already translated by the caller. */
 export type RecurrenceWords = {
   daily: string;
@@ -33,39 +23,92 @@ export type RecurrenceWords = {
   weekday: (day: number) => string;
 };
 
+/** The words that name the relative days of the next run. */
+export type NextRunWords = {
+  readonly today: string;
+  readonly tomorrow: string;
+};
+
 /** The name a row shows: the Operator's, or the one the protocol derives. */
 export const automationName = (automation: Automation): string =>
   automation.name ?? deriveAutomationName(automation.prompt);
 
 /**
- * The rule in words, from the translation of its parts.
+ * The rule in short words for the overview.
  *
- * The rule is stored with its time zone, so the words carry that zone: a reader
- * who travels still sees what the row will do.
+ * The overview does not show the time zone or the clock time of a rule: the next
+ * run column carries the firing time.
  * @param rule - The stored rule.
  * @param words - The translated words a rule is built from.
- * @returns For example `Daily 09:00 Asia/Shanghai`.
+ * @param everyHours - Names an interval of whole hours, for example `Every 6 hours`.
+ * @returns For example `Daily`, `Weekly Thu`, or `Every 6 hours`.
  */
-export function describeRecurrence(
+export function describeRule(
   rule: RecurrenceRule,
-  words: RecurrenceWords
+  words: RecurrenceWords,
+  everyHours: (hours: number) => string
 ): string {
   switch (rule.type) {
     case "daily": {
-      return `${words.daily} ${rule.at} ${rule.timeZone}`;
+      return words.daily;
     }
     case "weekly": {
       const days = rule.weekdays.map((day) => words.weekday(day)).join(", ");
 
-      return `${words.weekly} ${days} ${rule.at} ${rule.timeZone}`;
+      return `${words.weekly} ${days}`;
     }
     case "interval": {
-      return `${words.interval} ${rule.everySeconds}s`;
+      return rule.everySeconds % 3600 === 0
+        ? everyHours(rule.everySeconds / 3600)
+        : `${words.interval} ${rule.everySeconds}s`;
     }
     default: {
       return "";
     }
   }
+}
+
+/** The start of a local calendar day, as a UTC value that only compares days. */
+const startOfLocalDay = (value: number): number => {
+  const date = new Date(value);
+
+  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+};
+
+/**
+ * The next run as a short day and local clock.
+ * @param dueAt - The next scheduled firing.
+ * @param now - The current time.
+ * @param language - The locale for the date and clock words.
+ * @param words - The translated words for today and tomorrow.
+ * @returns For example `Today 22:00`, `Tomorrow 09:00`, or `Thu, Dec 25 08:30`.
+ */
+export function describeNextRun(
+  dueAt: number,
+  now: number,
+  language: string,
+  words: NextRunWords
+): string {
+  const dayDifference = Math.round(
+    (startOfLocalDay(dueAt) - startOfLocalDay(now)) / 86_400_000
+  );
+  const day =
+    dayDifference === 0
+      ? words.today
+      : dayDifference === 1
+        ? words.tomorrow
+        : new Intl.DateTimeFormat(language, {
+            day: "numeric",
+            month: "short",
+            weekday: "short",
+          }).format(dueAt);
+  const clock = new Intl.DateTimeFormat(language, {
+    hour: "2-digit",
+    hourCycle: "h23",
+    minute: "2-digit",
+  }).format(dueAt);
+
+  return `${day} ${clock}`;
 }
 
 /** The weekday label of one ISO day. */
