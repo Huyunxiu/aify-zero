@@ -370,59 +370,61 @@ function LedgerFlatTable({
   const copy = usePrototypeCopy();
 
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full border-collapse text-left">
-        <thead>
-          <tr className="border-b border-border text-muted-foreground text-xs">
-            <th className="px-3 py-2 font-normal" scope="col">
-              {copy.tableName}
-            </th>
-            <th
-              className="hidden px-3 py-2 font-normal md:table-cell"
-              scope="col"
-            >
-              {copy.tableSchedule}
-            </th>
-            <th
-              className="hidden px-3 py-2 font-normal sm:table-cell"
-              scope="col"
-            >
-              {copy.tableBot}
-            </th>
-            <th
-              className="hidden px-3 py-2 font-normal lg:table-cell"
-              scope="col"
-            >
-              {copy.tableProject}
-            </th>
-            <th
-              className="hidden px-3 py-2 text-right font-normal sm:table-cell"
-              scope="col"
-            >
-              {copy.tableRuns}
-            </th>
-            <th
-              className="hidden px-3 py-2 font-normal lg:table-cell"
-              scope="col"
-            >
-              {copy.tableLastRun}
-            </th>
-            <th className="px-3 py-2" scope="col">
-              <span className="sr-only">{copy.tableActions}</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {automations.map((automation) => (
-            <LedgerTableRow
-              automation={automation}
-              key={automation.id}
-              model={model}
-              variant="flat"
-            />
-          ))}
-        </tbody>
-      </table>
+    <div className="overflow-hidden rounded-xl border border-border bg-card">
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse text-left">
+          <thead>
+            <tr className="border-b border-border text-muted-foreground text-xs">
+              <th className="px-3 py-2 font-normal" scope="col">
+                {copy.tableName}
+              </th>
+              <th
+                className="hidden px-3 py-2 font-normal md:table-cell"
+                scope="col"
+              >
+                {copy.tableSchedule}
+              </th>
+              <th
+                className="hidden px-3 py-2 font-normal sm:table-cell"
+                scope="col"
+              >
+                {copy.tableBot}
+              </th>
+              <th
+                className="hidden px-3 py-2 font-normal lg:table-cell"
+                scope="col"
+              >
+                {copy.tableProject}
+              </th>
+              <th
+                className="hidden px-3 py-2 text-right font-normal sm:table-cell"
+                scope="col"
+              >
+                {copy.tableRuns}
+              </th>
+              <th
+                className="hidden px-3 py-2 font-normal lg:table-cell"
+                scope="col"
+              >
+                {copy.tableLastRun}
+              </th>
+              <th className="px-3 py-2" scope="col">
+                <span className="sr-only">{copy.tableActions}</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {automations.map((automation) => (
+              <LedgerTableRow
+                automation={automation}
+                key={automation.id}
+                model={model}
+                variant="flat"
+              />
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
