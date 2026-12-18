@@ -12,6 +12,13 @@ export type PrototypeCopy = {
   readonly saved: string;
   readonly search: string;
   readonly show: string;
+  readonly tableActions: string;
+  readonly tableLastRun: string;
+  readonly tableName: string;
+  readonly tableProject: string;
+  readonly tableRuns: string;
+  readonly tableSchedule: string;
+  readonly tableView: string;
   readonly today: string;
   readonly tomorrow: string;
 };
@@ -30,6 +37,13 @@ const ENGLISH: PrototypeCopy = {
   saved: "Automation saved.",
   search: "Search automations",
   show: "Show",
+  tableActions: "Actions",
+  tableLastRun: "Last run",
+  tableName: "Name",
+  tableProject: "Project",
+  tableRuns: "Runs",
+  tableSchedule: "Schedule",
+  tableView: "Table view",
   today: "Today",
   tomorrow: "Tomorrow",
 };
@@ -48,6 +62,13 @@ const CHINESE: PrototypeCopy = {
   saved: "已保存。",
   search: "搜索自动化任务",
   show: "查看",
+  tableActions: "操作",
+  tableLastRun: "最近运行",
+  tableName: "名称",
+  tableProject: "项目",
+  tableRuns: "运行次数",
+  tableSchedule: "计划",
+  tableView: "表格视图",
   today: "今天",
   tomorrow: "明天",
 };

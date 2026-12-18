@@ -13,7 +13,7 @@ import * as React from "react";
 import { useTranslation } from "react-i18next";
 
 import { LedgerPage } from "./ledger-page";
-import type { LedgerLayout, LedgerListSurface } from "./ledger-page";
+import type { LedgerLayout } from "./ledger-page";
 import { PrototypeAutomationDialog } from "./prototype-automation-dialog";
 import { createPrototypeAutomations, nextDueFor } from "./prototype-data";
 import type { PrototypeAutomation, PrototypeModel } from "./prototype-data";
@@ -66,10 +66,8 @@ function DeleteAutomationDialog({
 
 export function AutomationsPrototype({
   layout = "cards",
-  listSurface = "card",
 }: {
   readonly layout?: LedgerLayout;
-  readonly listSurface?: LedgerListSurface;
 }) {
   const { t } = useTranslation();
   const copy = usePrototypeCopy();
@@ -176,7 +174,7 @@ export function AutomationsPrototype({
   return (
     <>
       <PrototypeFrame>
-        <LedgerPage layout={layout} listSurface={listSurface} model={model} />
+        <LedgerPage layout={layout} model={model} />
       </PrototypeFrame>
 
       {editor === null ? null : (

@@ -25,10 +25,9 @@ export const List: Story = {
   },
 };
 
-export const ListTransparent: Story = {
-  name: "List (transparent)",
+export const Table: Story = {
+  name: "Data table",
   args: {
-    layout: "list",
-    listSurface: "transparent",
+    layout: "table",
   },
 };
