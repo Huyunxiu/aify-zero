@@ -35,6 +35,7 @@ import * as React from "react";
 import { useTranslation } from "react-i18next";
 
 import type { ToolApprovalAnswer } from "../blocks/chain-of-turn";
+import { SidebarTriggerSlot, useSidebar } from "../components/sidebar";
 import { toast } from "../components/toast";
 import type { SubagentApprovalRequest } from "../lib/session-client";
 import { useAgentSession } from "../hooks/use-agent-session";
@@ -50,6 +51,7 @@ import {
 import { client, queryClient } from "../lib/orpc";
 import { takeComposerFocusRequest } from "../lib/composer-focus";
 import { contextUsedTokens } from "../lib/context-used-tokens";
+import { isDesktopShell } from "../lib/desktop";
 import {
   orpcSessionTransport,
   sessionTranscriptQueryKey,
@@ -57,6 +59,7 @@ import {
 import { buildSessionOutline } from "../lib/session-outline";
 import type { SessionOutlineSection } from "../lib/session-outline";
 import type { ModelOption } from "../lib/models";
+import { cn } from "../lib/utils";
 import type { ProjectSummary } from "./project-dialog";
 import type { BackgroundActivityValue } from "./background-activity/context";
 import { useBackgroundActivityControls } from "./background-activity/use-activity-actions";
@@ -238,6 +241,13 @@ export function Conversation({
   sessionKey,
 }: ConversationProps) {
   const { t, i18n } = useTranslation();
+  const { state: sidebarState } = useSidebar();
+  const isMainConversation = mode === "main";
+  const sidebarCollapsed = sidebarState === "collapsed";
+  const clearsWindowControls =
+    isMainConversation && isDesktopShell && sidebarCollapsed;
+  const showsSidebarTrigger =
+    isMainConversation && (!isDesktopShell || sidebarCollapsed);
   const lang = isLang(i18n.language) ? i18n.language : DEFAULT_LANG;
   const configuration = suppliedConfiguration ?? SIDE_CONFIGURATION;
 
@@ -824,7 +834,15 @@ export function Conversation({
     <FileLinkProvider openFile={onOpenFile ?? (() => undefined)}>
       <div className="relative h-full">
           <div className="@container flex h-full min-w-0 flex-col">
-            <TitleBar className="sticky top-0 flex h-12 items-center gap-2 px-4">
+            <TitleBar
+              className={cn(
+                "sticky top-0 flex h-12 items-center gap-2 px-4 motion-safe:transition-[padding-left] motion-safe:ease-[cubic-bezier(0.23,1,0.32,1)]",
+                clearsWindowControls
+                  ? "pl-20 motion-safe:duration-[200ms]"
+                  : "motion-safe:duration-[250ms]"
+              )}
+            >
+              <SidebarTriggerSlot shown={showsSidebarTrigger} />
               {header}
             </TitleBar>
             <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">

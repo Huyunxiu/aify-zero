@@ -33,8 +33,14 @@ import {
   SegmentedControl,
   SegmentedControlItem,
 } from "@workspace/ui/components/segmented-control";
+import {
+  SidebarTriggerSlot,
+  useSidebar,
+} from "@workspace/ui/components/sidebar";
 import { Switch } from "@workspace/ui/components/switch";
 import { toast } from "@workspace/ui/components/toast";
+import { isDesktopShell } from "@workspace/ui/lib/desktop";
+import { cn } from "@workspace/ui/lib/utils";
 import {
   AlertTriangleIcon,
   CalendarClockIcon,
@@ -441,6 +447,10 @@ function EmptyNoMatches({ onClear }: { readonly onClear: () => void }) {
  */
 export function AutomationsPage() {
   const { t, i18n } = useTranslation();
+  const { state: sidebarState } = useSidebar();
+  const sidebarCollapsed = sidebarState === "collapsed";
+  const clearsWindowControls = isDesktopShell && sidebarCollapsed;
+  const showsSidebarTrigger = !isDesktopShell || sidebarCollapsed;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const search: Record<string, unknown> = useSearch({ strict: false });
@@ -694,8 +704,20 @@ export function AutomationsPage() {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="scroll-fade h-full min-h-0 overflow-y-auto">
-        <header className="flex flex-col px-4 pt-4 pb-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
-          <h1 className="font-semibold text-base">{t("automations.title")}</h1>
+        <header
+          className={cn(
+            "flex flex-col px-4 pt-4 pb-3 motion-safe:transition-[padding-left] motion-safe:ease-[cubic-bezier(0.23,1,0.32,1)] sm:flex-row sm:items-center sm:justify-between sm:gap-3",
+            clearsWindowControls
+              ? "pl-20 motion-safe:duration-[200ms]"
+              : "motion-safe:duration-[250ms]"
+          )}
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <SidebarTriggerSlot shown={showsSidebarTrigger} />
+            <h1 className="font-semibold text-base">
+              {t("automations.title")}
+            </h1>
+          </div>
 
           <div className="mt-3 ml-auto flex shrink-0 items-center gap-2 sm:mt-0">
             <Button onClick={openCreate} size="sm" type="button">
