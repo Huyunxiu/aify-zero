@@ -74,12 +74,6 @@ describe("session host assembly", () => {
             { id: "target-model", name: "Target", active: true },
             { id: "judge-model", name: "Judge", active: true },
             { id: "off-model", name: "Off", active: false },
-            {
-              id: "text-model",
-              name: "Text",
-              active: true,
-              reasoning: false,
-            },
           ],
         },
         {
@@ -140,11 +134,16 @@ describe("session host assembly", () => {
         providerId: "off-provider",
         modelId: "off-provider-model",
       });
-      expect([textTarget?.inputKinds, offModel, offProvider]).toStrictEqual([
-        ["text"],
-        undefined,
-        undefined,
-      ]);
+      const missingModel = host.resolveModel({
+        providerId: "test-provider",
+        modelId: "missing-model",
+      });
+      expect([
+        textTarget?.inputKinds,
+        offModel,
+        offProvider,
+        missingModel,
+      ]).toStrictEqual([["text"], undefined, undefined, undefined]);
 
       const envRef: ModelRef = {
         providerId: "env-provider",

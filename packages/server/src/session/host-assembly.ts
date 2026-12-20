@@ -73,7 +73,7 @@ export interface HostAssemblyDeps {
   readonly resolveDirectories: SessionDirectoryResolver;
   readonly sandboxes: Pick<SandboxRegistry, "acquire">;
   readonly mcpManager: McpManager;
-  readonly paths: Pick<DataPaths, "getSessionDir" | "getBotWorkspaceDir">;
+  readonly paths: Pick<DataPaths, "getSessionDir">;
   /** Cross-session Memory Adapter mounted per session Run. */
   readonly memoryAdapter: Pick<MemoryAdapter, "mountSession">;
   /** Host Artifact persistence port, wired when artifact support is enabled. */
@@ -132,6 +132,12 @@ interface HostAssemblyInput {
   readonly bot: NormalizedBot;
   readonly directories: SessionDirectoryResolution;
   readonly projectId: string | undefined;
+  /**
+   * Keep the projectId key when no Project is attached.
+   *
+   * The runner reads the key's presence to clear a detached Project, so the
+   * main host keeps `projectId: undefined` while a Delegated Bot omits it.
+   */
   readonly includeProjectId: boolean;
   readonly modelRef: ModelRef;
   readonly requestedEffort: ModelEffort | undefined;
@@ -159,7 +165,6 @@ interface PromptPrefixDigestInput {
   readonly toolGroups: BotToolGroups;
 }
 
-/** Hash the host-owned prompt inputs shared by main and delegated runs. */
 function buildPromptPrefixDigest(input: PromptPrefixDigestInput): string {
   return createHash("sha256")
     .update(
@@ -178,7 +183,6 @@ function buildPromptPrefixDigest(input: PromptPrefixDigestInput): string {
     .digest("hex");
 }
 
-/** Turn one settings snapshot into the gateway target resolver. */
 function createModelTargetResolver(
   settings: UserSettings
 ): ModelTargetResolver {
@@ -192,7 +196,6 @@ function createModelTargetResolver(
       return;
     }
     const model = provider.models.find((entry) => entry.id === ref.modelId);
-    // A disabled model can still reach this resolver through a patch path.
     if (!model?.active) {
       return;
     }
@@ -203,13 +206,11 @@ function createModelTargetResolver(
       baseURL: provider.baseURL,
       apiKey: providerKey(provider),
       ...(provider.headers ? { headers: provider.headers } : {}),
-      // An unconfigured route declares nothing, so it reads text only.
       inputKinds: model.modalities?.input ?? TEXT_ONLY_INPUT_KINDS,
     };
   };
 }
 
-/** Provider id -> model id -> positive context window. */
 function modelContextWindows(
   settings: UserSettings
 ): Record<string, Record<string, number>> {
@@ -479,7 +480,8 @@ export function createHostAssembly(deps: HostAssemblyDeps) {
         ? undefined
         : await resolveBotForRun(deps.bots, request.parentBotId);
 
-    const projectId = request.projectId ?? target.defaultProjectId ?? undefined;
+    const parentProjectId = request.projectId;
+    const projectId = parentProjectId ?? target.defaultProjectId ?? undefined;
     const directories = await deps.resolveDirectories({
       botId: target.id,
       ...(projectId === undefined ? {} : { projectId }),
@@ -499,11 +501,11 @@ export function createHostAssembly(deps: HostAssemblyDeps) {
       : hasProject
         ? []
         : owningBotRules;
-    // A Bot-scoped rule is offered when the parent session has no Project, even
-    // if the child runs in the target Bot's default Project.
+    const owningBotRulesForTargetProject =
+      parentProjectId === undefined && hasProject ? owningBotRules : [];
     const allowRules = dedupeAllowRules([
       ...loadedAllowRules,
-      ...(request.projectId === undefined && hasProject ? owningBotRules : []),
+      ...owningBotRulesForTargetProject,
     ]);
     const sandboxConfig = clampSandbox(
       parentBot?.sandbox ?? { adapter: "inherit", isolateHome: false },
@@ -525,9 +527,7 @@ export function createHostAssembly(deps: HostAssemblyDeps) {
       approvalPolicy,
       sandboxConfig,
       allowRules,
-      // The card is answered in the parent session, so its persistent scope
-      // follows the parent's Project, not a Project the target Bot defaults to.
-      persistentRuleScopeProjectId: request.projectId,
+      persistentRuleScopeProjectId: parentProjectId,
       purpose: undefined,
       memory: {
         kind: "subagent",

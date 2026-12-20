@@ -45,7 +45,7 @@ function knownAdapter(name: string, fromEnv: boolean): EffectiveAdapter {
  * `inherit` follows the runtime environment table. Unknown names fail as
  * ADR-0008 requires; this function never degrades to `host`.
  */
-export function effectiveAdapter(
+function effectiveAdapter(
   sandbox: BotSandboxConfig | undefined,
   env: NodeJS.ProcessEnv
 ): EffectiveAdapter {
@@ -75,7 +75,6 @@ export function clampSandbox(
 
   return {
     adapter,
-    // The image only matters for a container, and the target Bot brought it.
     ...(adapter === APPLE_CONTAINER_ADAPTER && target.image !== undefined
       ? { image: target.image }
       : {}),
@@ -165,9 +164,6 @@ export function createSandboxRegistry(
 
   const readEnv = (): NodeJS.ProcessEnv => options.env ?? process.env;
 
-  const resolveAdapterName = (sandbox?: BotSandboxConfig): EffectiveAdapter =>
-    effectiveAdapter(sandbox, readEnv());
-
   const resolveContainerImage = (
     sandbox?: BotSandboxConfig
   ): string | undefined => {
@@ -214,7 +210,7 @@ export function createSandboxRegistry(
     },
 
     async acquire(input: AcquireSessionSandboxInput): Promise<Sandbox> {
-      const adapterName = resolveAdapterName(input.sandbox);
+      const adapterName = effectiveAdapter(input.sandbox, readEnv());
       const image =
         adapterName === APPLE_CONTAINER_ADAPTER
           ? resolveContainerImage(input.sandbox)
