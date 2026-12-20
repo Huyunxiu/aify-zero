@@ -12,6 +12,7 @@ import { ThemeProvider, useTheme } from "../src/blocks/theme-provider";
 import * as icons from "../src/icons";
 import { BotIcon, SearchIcon } from "../src/icons";
 import { ICON_STYLES } from "../src/theme";
+import { installStorage, memoryStorage } from "./support/memory-storage";
 
 vi.mock(import("kubai-icons-react/line"), async (importOriginal) => {
   const actual = await importOriginal();
@@ -46,6 +47,9 @@ const EXPECTED_VARIANT = {
   solid: "fill",
   "solid-tint": "solid-tint",
 } as const;
+
+const originalLocalStorage = (globalThis as { localStorage?: unknown })
+  .localStorage;
 
 function IconStyleHarness() {
   const theme = useTheme();
@@ -102,11 +106,16 @@ function mountHarness() {
 
 describe("icon style", () => {
   beforeEach(() => {
-    localStorage.clear();
+    // Node 26 exposes a global localStorage that is undefined without a storage
+    // file. Install the test storage explicitly so the provider reads it.
+    installStorage(memoryStorage());
   });
 
   afterEach(() => {
-    localStorage.clear();
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: originalLocalStorage,
+    });
     document.documentElement.className = "";
   });
 
