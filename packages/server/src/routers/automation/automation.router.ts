@@ -47,7 +47,12 @@ function asApiError(error: unknown): never {
 
 /** Create Automation procedures bound to one server runtime. */
 export function createAutomationRouter(runtime: ServerRuntime) {
-  const { automationStore, automationScheduler, settingsService } = runtime;
+  const {
+    automationStore,
+    automationScheduler,
+    automationService,
+    settingsService,
+  } = runtime;
 
   /** All Automations, newest change first. */
   const list = publicProcedure
@@ -140,24 +145,26 @@ export function createAutomationRouter(runtime: ServerRuntime) {
     });
 
   /**
-   * Delete one Automation and its runs.
+   * Delete one Automation and its runs through the Delete Session lifecycle.
    *
-   * The answer counts the runs, so the interface can say what went with it.
+   * The answer lists the sessions that went with it, so no separate run query
+   * can disagree with what the deletion actually removed.
    */
   const remove = publicProcedure
     .route({ method: "DELETE", path: "/automations/{automationId}" })
     .input(z.object({ automationId: z.string() }))
     .handler(async ({ input }) => {
-      const runs = await automationStore.sessions(input.automationId);
-      const deleted = await automationStore.delete(input.automationId);
+      const result = await automationService.deleteAutomation(
+        input.automationId
+      );
 
-      if (!deleted) {
+      if (!result.deleted) {
         throw new ApiError("AUTOMATION_NOT_FOUND", {
           data: { automationId: input.automationId },
         });
       }
 
-      return { deleted, sessions: runs.length };
+      return result;
     });
 
   /**

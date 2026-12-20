@@ -22,13 +22,7 @@ import {
 } from "@workspace/agent/store";
 import type { FiredAutomation, RecurrenceDraft } from "@workspace/agent/store";
 import type { AutomationModel, Database } from "@workspace/db";
-import {
-  automation_table,
-  inbox_item_table,
-  outbox_item_table,
-  session_table,
-  timer_table,
-} from "@workspace/db";
+import { automation_table, session_table } from "@workspace/db";
 import { logger } from "@workspace/shared/logger";
 import type { ModelRef } from "@workspace/shared/model";
 import {
@@ -365,59 +359,19 @@ export class AutomationStore {
   }
 
   /**
-   * Delete one Automation and soft-delete its runs.
+   * Delete the Automation row only.
    *
-   * The row and every session it owns go together, and the future-facing rows of
-   * those sessions go with them (ADR 0022). The chat it was created from is not a
-   * run, so it stays.
+   * The Automation deletion service removes its run sessions through the
+   * Delete Session lifecycle before this call (ADR 0022, ADR 0031).
    * @param automationId - The Automation to delete.
    * @returns Whether a row was deleted.
    */
-  async delete(automationId: string): Promise<boolean> {
-    return await this.#db.transaction(async (tx) => {
-      const [existing] = await tx
-        .select({ id: automation_table.id })
-        .from(automation_table)
-        .where(eq(automation_table.id, automationId));
+  async deleteRow(automationId: string): Promise<boolean> {
+    const result = await this.#db
+      .delete(automation_table)
+      .where(eq(automation_table.id, automationId));
 
-      if (existing === undefined) {
-        return false;
-      }
-
-      const sessions = await tx
-        .select({ id: session_table.id })
-        .from(session_table)
-        .where(
-          and(
-            eq(session_table.automationId, automationId),
-            isNull(session_table.deletedAt)
-          )
-        );
-
-      const sessionIds = sessions.map((session) => session.id);
-
-      if (sessionIds.length > 0) {
-        await tx
-          .update(session_table)
-          .set({ deletedAt: new Date(this.#now()) })
-          .where(inArray(session_table.id, sessionIds));
-        await tx
-          .delete(outbox_item_table)
-          .where(inArray(outbox_item_table.sessionId, sessionIds));
-        await tx
-          .delete(inbox_item_table)
-          .where(inArray(inbox_item_table.sessionId, sessionIds));
-        await tx
-          .delete(timer_table)
-          .where(inArray(timer_table.sessionId, sessionIds));
-      }
-
-      await tx
-        .delete(automation_table)
-        .where(eq(automation_table.id, automationId));
-
-      return true;
-    });
+    return result.rowsAffected > 0;
   }
 
   /**

@@ -27,6 +27,7 @@ import { createMcpHost } from "./mcp/host";
 import { createMarkdownDreamingAdapter } from "./memory/markdown-dreaming";
 import { createOutboxChannels, createOutboxDispatcher } from "./outbox";
 import { createAutomationToolsPort } from "./routers/automation/automation-tools";
+import { createAutomationService } from "./routers/automation/automation.service";
 import { createBotToolsPort } from "./routers/bot/bot-tools";
 import { createBotRepository } from "./routers/bot/bot.repository";
 import {
@@ -397,6 +398,11 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     },
   });
 
+  const automationService = createAutomationService({
+    store: automationStore,
+    sessionHost,
+  });
+
   botTools.port = createBotToolsPort({
     bots: botService,
     projects: projectRepo,
@@ -407,6 +413,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     store: automationStore,
     projects: projectRepo,
     settings: settingsService,
+    deleteAutomation: automationService.deleteAutomation,
   });
 
   let starting: Promise<RunnerStartReport> | undefined;
@@ -538,6 +545,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     outboxDispatcher,
     timerScheduler,
     automationStore,
+    automationService,
     automationScheduler,
     eventLogCompressor,
     agentRunner,
