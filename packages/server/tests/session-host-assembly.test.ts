@@ -621,6 +621,14 @@ describe("session host assembly", () => {
         kind: "main",
         approvalPolicy: "edit",
       });
+      await server.runtime.store.saveSession({
+        id: "digest-session-copy",
+        title: "Digest session copy",
+        botId: bot.id,
+        projectId: project.id,
+        kind: "main",
+        approvalPolicy: "edit",
+      });
       let input: {
         sessionId: string;
         botId: string;
@@ -635,9 +643,12 @@ describe("session host assembly", () => {
         projectId: project.id,
       };
 
-      const readDigest = async (): Promise<string> => {
-        const host: SessionHostConfig =
-          await server.runtime.resolveSessionHost(input);
+      const readDigest = async (
+        sessionId = "digest-session"
+      ): Promise<string> => {
+        const host: SessionHostConfig = await server.runtime.resolveSessionHost(
+          { ...input, sessionId }
+        );
         const memory = host.extensions?.find(
           (extension) => extension.id === "memory"
         );
@@ -653,7 +664,7 @@ describe("session host assembly", () => {
         const [row] = await server.db
           .select({ digest: session_memory_state_table.snapshotPrefixDigest })
           .from(session_memory_state_table)
-          .where(eq(session_memory_state_table.sessionId, "digest-session"));
+          .where(eq(session_memory_state_table.sessionId, sessionId));
         if (row?.digest === null || row?.digest === undefined) {
           throw new Error("the memory snapshot did not store a prefix digest");
         }
@@ -662,6 +673,7 @@ describe("session host assembly", () => {
 
       let digest = await readDigest();
       await expect(readDigest()).resolves.toBe(digest);
+      await expect(readDigest("digest-session-copy")).resolves.toBe(digest);
       const expectChange = async (prepare: () => void | Promise<void>) => {
         await prepare();
         const next = await readDigest();
