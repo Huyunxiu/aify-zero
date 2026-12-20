@@ -26,6 +26,7 @@
     "check:docs": "tsx scripts/check-doc-pairs.ts",
     "check:docs:paths": "tsx scripts/check-doc-paths.ts",
     "check:stories": "tsx scripts/check-stories.ts",
+    "check:glossary": "tsx scripts/check-provider-glossary.ts",
     "check:comments": "tsx scripts/check-comment-language.ts",
     "icons": "tsx scripts/generate-icons.ts",
     "build:artifact-assets": "tsx scripts/build-artifact-runtime-assets.ts",

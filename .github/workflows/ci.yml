@@ -68,6 +68,11 @@ jobs:
       - name: Every new dialog has a story
         run: vp run check:stories --base "${{ steps.base.outputs.sha }}"
 
+      # A new ThemeProvider setting is a new concept. It needs its word in the package
+      # glossary before the code uses that word.
+      - name: New provider settings have a glossary term
+        run: vp run check:glossary --base "${{ steps.base.outputs.sha }}"
+
       - name: Format and lint
         run: vp check
 
