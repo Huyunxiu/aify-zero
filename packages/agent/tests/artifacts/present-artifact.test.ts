@@ -15,8 +15,6 @@ import { afterEach, describe, expect, test } from "vitest";
 import { z } from "zod";
 
 import type { AgentContext } from "../../src/agent-context";
-import { classifyTool } from "../../src/approval-classes";
-import { policyAnswer } from "../../src/approval-policy";
 import type {
   AdoptArtifactRecordInput,
   ArtifactStorePort,
@@ -352,12 +350,6 @@ describe("present-artifact tool", () => {
       "tc-child-2"
     );
     expect(denied.code).toBe("error");
-  });
-
-  test("classifies present-artifact as read so readonly policy allows it", () => {
-    const toolClass = classifyTool("present-artifact");
-    expect(toolClass).toBe("read");
-    expect(policyAnswer("readonly", toolClass)).toBeUndefined();
   });
 
   test("keeps serialized present-artifact tool definition under 3 KB", () => {

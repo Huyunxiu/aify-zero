@@ -82,18 +82,21 @@ that is the rule in [Code comments](#code-comments), as a check.
 
 `vp staged` runs it on a commit that stages a TypeScript file, together with formatting and
 lint (`vite.config.ts`). CI runs it against the change's base commit too, because a hook can
-be skipped or never installed. `vp run check:comments --base main` is the same read before
-committing, and it answers in under a second: reach for it while writing a comment, not after
-the commit is refused.
+be skipped or never installed. `vp run check:comments --base main` reads the working tree,
+including untracked files, against that ref. It answers in under a second: reach for it while
+writing a comment, not after the commit is refused.
 
 ## The document check
 
-CI runs `vp run check:docs`. The check reads the manifest. It reports five defects:
+CI runs `vp run check:docs --base <ref>`. The check reads the manifest and the
+documents the working tree changed against that ref. It reports six defects:
 
 - a Markdown file is not in the manifest, and its copy is absent
 - a copy has no document
 - the manifest keeps a document that already has a copy
 - the manifest names a document that does not exist
 - the manifest names a copy
+- a document in the manifest changed since the base commit
 
-No check reads the language of a document. A person reads that.
+`vp run ready` runs the check against `main`. No check reads the language of a document.
+A person reads that.

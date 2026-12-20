@@ -50,10 +50,10 @@ jobs:
       - name: Migrations match the schema
         run: vp run db#db:check
 
-      # The check reads `scripts/doc-pairs.manifest.json`. It asks only whether a file
-      # exists.
+      # The check reads `scripts/doc-pairs.manifest.json`. A changed document that is
+      # still in the manifest must be translated and removed from the manifest.
       - name: Documents have their copies
-        run: vp run check:docs
+        run: vp run check:docs --base "${{ steps.base.outputs.sha }}"
 
       # 新写的注释必须是英文。提交钩子跑的是同一条规则，但钩子可以被绕过，也可以
       # 根本没装；这一条让它在合并之前一定跑过。

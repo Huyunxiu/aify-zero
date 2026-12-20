@@ -20,7 +20,7 @@ Four rules:
   "a user said no" and "nobody was asked" — the one distinction this feature keeps.
 - **The session says what its tier refuses.** `ApprovalPolicyExtension` adds one section
   to the prompt, naming the classes the stored tier refuses and what to do with a
-  refusal. It asks `policyAnswer`, so a tier that refuses nothing adds nothing. A sub
+  refusal. It reads the policy's refusal table, so a tier that refuses nothing adds nothing. A sub
   session re-renders the parent's sections and needs no registration of its own.
 
 ## Considered Options

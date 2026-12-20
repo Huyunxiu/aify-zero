@@ -1,16 +1,16 @@
 import { logger } from "@workspace/shared/logger";
 import { describe, expect, test, vi } from "vitest";
 
-import type { ToolCallHookEvent } from "../src/hooks-manager.js";
-import { resolveToolStartDecision } from "../src/hooks-manager.js";
 import type {
   ToolApprovalDecision,
   ToolApprovalPattern,
-} from "../src/tool-approval.js";
+} from "../../src/approval/index.js";
 import {
   evaluateToolApproval,
   resolveCallDecision,
-} from "../src/tool-approval.js";
+} from "../../src/approval/index.js";
+import type { ToolCallHookEvent } from "../../src/hooks-manager.js";
+import { resolveToolStartDecision } from "../../src/hooks-manager.js";
 
 const DEFAULT_INPUT = { path: "notes.md" };
 
@@ -27,7 +27,7 @@ const request = (
   messages: [],
 });
 
-/** 一次异步拒绝，用来证明函数可以返回 promise。 */
+/** An async refusal proves that the function can return a promise. */
 const asyncDeny: ToolApprovalPattern = () =>
   Promise.resolve({ decision: "deny", reason: "blocked" });
 

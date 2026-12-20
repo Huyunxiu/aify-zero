@@ -12,6 +12,8 @@ import type {
 import { createToolModelOutput } from "ai/internal";
 
 import type { AgentContext } from "../agent-context";
+import { resolveCallDecision } from "../approval";
+import type { ToolApprovalPattern } from "../approval";
 import type {
   HookContext,
   HooksManager,
@@ -19,8 +21,6 @@ import type {
   ToolStartDecision,
 } from "../hooks-manager";
 import { collectApprovalExtensions, TOOL_DENIED_TEXT } from "../hooks-manager";
-import { resolveCallDecision } from "../tool-approval";
-import type { ToolApprovalPattern } from "../tool-approval";
 import type { AgentToolSet, ToolExposure } from "../types";
 import { getOwn } from "../utils/get-own";
 import { generateEventId } from "../utils/id-util";

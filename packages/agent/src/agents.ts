@@ -5,6 +5,8 @@ import type { Tool, ToolSet } from "ai";
 
 import type { AgentContext } from "./agent-context";
 import type { AgentSession } from "./agent-session";
+import { evaluateToolApproval } from "./approval";
+import type { ToolApprovalPattern } from "./approval";
 import { Capabilities } from "./extensions/capabilities";
 import type {
   EventWriter,
@@ -33,8 +35,6 @@ import { createModelGateway } from "./model/gateway";
 import { routeOf } from "./model/route";
 import type { ModelRoute } from "./model/route";
 import type { AgentStore } from "./storage";
-import { evaluateToolApproval } from "./tool-approval";
-import type { ToolApprovalPattern } from "./tool-approval";
 import type { CallTargetResolver } from "./tools/execution";
 import type { ToolExposure } from "./types";
 
