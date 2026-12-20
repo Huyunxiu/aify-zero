@@ -11,6 +11,9 @@ Do not use `gh issue` for this repo.
   another person. Pass `project: "Aify Zero"` only when the user names a project.
 - **Title language**: write the title in the language of the request. The team mixes both.
 - **Read an issue**: `get_issue` with `AIFY0-<n>`. Add `includeRelations: true` when blocking matters.
+- **Record the accepted requirement**: when a Plan Gate or a user correction changes the plan,
+  write the accepted points into the issue description or one comment before implementation
+  continues. The issue is the Accepted Requirement for review and acceptance.
 - **List issues**: `list_issues` with `team: "AIFY0"`, plus `state`, `label`, `assignee`, `project`,
   `parentId`, or `query`. Results paginate: follow `cursor` while `hasNextPage` is true.
 - **Comment**: `list_comments` reads the discussion. `save_comment` with `issueId` adds a top-level
