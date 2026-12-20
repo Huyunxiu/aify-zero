@@ -715,6 +715,10 @@ const transcriptIdsOf = (response: { json: unknown }): string[] =>
  */
 const driveSideSession = async (context: DriveContext): Promise<void> => {
   const { page, state } = context;
+  const sideSwitcher = () =>
+    page.locator(
+      '[role="tabpanel"][data-selected] button[aria-label="Side sessions"]'
+    );
 
   const before = sessionsOf(
     await postRpc(state, "session/listSessions", { direction: "desc" })
@@ -816,7 +820,7 @@ const driveSideSession = async (context: DriveContext): Promise<void> => {
 
   // A second side, started after the host settled, inherits the host's branch
   // through the pointer: the same turn ids in the same order, not a copy.
-  await page.getByRole("button", { name: "Side sessions" }).click();
+  await sideSwitcher().click();
   await page
     .getByRole("menuitem", { name: "New side session", exact: true })
     .click();
@@ -845,13 +849,19 @@ const driveSideSession = async (context: DriveContext): Promise<void> => {
       `the settled side did not inherit the host's turns: ${JSON.stringify({ hostTurns, inheritedTurns })}`
     );
   }
+  await expect(page).toHaveURL(new RegExp(`side=${inheritedSide.id}`, "u"), {
+    timeout: 20_000,
+  });
   record(
     `a side started after the host settled inherits ${hostTurns.length} host turn(s)`
   );
 
   // Back to the first side, which holds the question this pass will promote.
-  await page.getByRole("button", { name: "Side sessions" }).click();
-  await page.getByRole("menuitem").nth(1).click();
+  await sideSwitcher().click();
+  await page
+    .getByRole("menuitem")
+    .filter({ hasText: side.title.trim() || "Untitled" })
+    .click();
   await expect(page.getByText(SIDE_QUESTION)).toBeVisible({ timeout: 20_000 });
 
   // A settled side session on screen is read, so its notice would not fire.

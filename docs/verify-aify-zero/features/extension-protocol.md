@@ -91,11 +91,11 @@ title` while the page marker lives; the record must hold the silent step and par
   frame is `BLOCKED` (this build has no producer), and a frame is `FAIL` until the check learns
   to prove delivery and zero persistence together.
 
-The workbench has its own helper, with the workbench running on port 6007:
+The workbench has its own helper, with the workbench running on port 6006:
 
 ```bash
 vp exec tsx docs/verify-aify-zero/scripts/storybook-check.ts \
-  --base http://localhost:6007
+  --base http://localhost:6006
 ```
 
 It checks the facts the fixture holds: the fallback card (`PR Review`, `1 finding in
