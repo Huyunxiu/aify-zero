@@ -4,7 +4,7 @@ import { cva } from "class-variance-authority"
 
 import { cn } from "@workspace/ui/lib/utils"
 import { Button } from "@workspace/ui/components/button"
-import { XIcon } from "lucide-react"
+import { XIcon } from "@workspace/ui/icons"
 
 /**
  * True inside a dialog whose visible child panel, not the content, is the

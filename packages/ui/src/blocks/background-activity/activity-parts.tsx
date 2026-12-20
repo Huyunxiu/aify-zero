@@ -10,7 +10,7 @@ import type {
   JobStatus,
   SessionStatus as SessionStatusValue,
 } from "@workspace/agent-client";
-import { ClockIcon } from "lucide-react";
+import { ClockIcon } from "@workspace/ui/icons";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 

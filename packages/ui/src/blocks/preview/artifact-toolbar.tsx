@@ -1,8 +1,12 @@
 import type { ArtifactKind, ArtifactRevision } from "@workspace/agent-client";
 import { Button, buttonVariants } from "@workspace/ui/components/button";
 import { Input } from "@workspace/ui/components/input";
+import {
+  DownloadIcon,
+  ExternalLinkIcon,
+  RotateCwIcon,
+} from "@workspace/ui/icons";
 import { hasDesktopBridge } from "@workspace/ui/lib/desktop";
-import { DownloadIcon, ExternalLinkIcon, RotateCwIcon } from "lucide-react";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 

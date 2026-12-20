@@ -3,6 +3,8 @@ export const LOCAL_STORAGE_KEYS = {
   LANGUAGE: "lang",
   THEME: "theme",
   UI_THEME: "ui-theme",
+  /** The Icon Style that the interface uses for its icons. */
+  ICON_STYLE: "icon-style",
   MODEL_ID: "model-id",
   MODEL_EFFORT: "model-effort",
   /** 运行中按 Enter 的默认投递方式：steering 或 followup。 */

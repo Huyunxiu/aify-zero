@@ -1,4 +1,4 @@
-import { LayersIcon } from "lucide-react";
+import { LayersIcon } from "@workspace/ui/icons";
 import { useTranslation } from "react-i18next";
 
 import { ToolPanels } from "../tool-panels";

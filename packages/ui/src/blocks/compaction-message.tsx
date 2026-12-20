@@ -1,5 +1,5 @@
 import type { CompactionRecord } from "@workspace/agent-client";
-import { ArrowUpRightIcon, Minimize2Icon } from "lucide-react";
+import { ArrowUpRightIcon, Minimize2Icon } from "@workspace/ui/icons";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 

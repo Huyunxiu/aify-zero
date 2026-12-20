@@ -1,6 +1,6 @@
 import { MODEL_EFFORT_LABELS, ModelEffort } from "@workspace/shared/constants";
 import type { ModelRef } from "@workspace/shared/model";
-import { SparklesIcon } from "lucide-react";
+import { SparklesIcon } from "@workspace/ui/icons";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 

@@ -10,7 +10,11 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@workspace/ui/components/empty";
-import { AlertTriangleIcon, CalendarClockIcon, PlusIcon } from "lucide-react";
+import {
+  AlertTriangleIcon,
+  CalendarClockIcon,
+  PlusIcon,
+} from "@workspace/ui/icons";
 import { useTranslation } from "react-i18next";
 
 import { prototypeCopy } from "./prototype-copy";

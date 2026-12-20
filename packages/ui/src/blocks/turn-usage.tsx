@@ -3,7 +3,7 @@ import {
   totalTokensOf,
 } from "@workspace/agent-client";
 import type { AgentAssistantTurn, AgentToolSet } from "@workspace/agent-client";
-import { CoinsIcon } from "lucide-react";
+import { CoinsIcon } from "@workspace/ui/icons";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "../components/button";

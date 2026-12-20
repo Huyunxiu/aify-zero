@@ -1,4 +1,4 @@
-import { GlobeIcon } from "lucide-react";
+import { GlobeIcon } from "@workspace/ui/icons";
 import type { ReactNode } from "react";
 
 import { ToolPanels } from "../tool-panels";

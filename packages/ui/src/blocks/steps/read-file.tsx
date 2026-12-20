@@ -1,5 +1,5 @@
 import type { AttachmentRef, FileReadMetadata } from "@workspace/agent-client";
-import { EyeIcon } from "lucide-react";
+import { EyeIcon } from "@workspace/ui/icons";
 import type { ReactNode } from "react";
 
 import { ToolPanels } from "../tool-panels";

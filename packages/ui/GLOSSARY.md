@@ -66,6 +66,11 @@ The brand image of the model maker, independent of the model version: two versio
 one maker draw the same image.
 _Avoid_: Model avatar, model logo
 
+**Icon Style**:
+The ink and fill treatment of the interface icons: Line, Line two-tone, Solid, or Solid tint.
+The ThemeProvider holds the active Icon Style, and every icon reads it.
+_Avoid_: icon drawing, icon variant, icon theme
+
 **Step**:
 One segment of a turn: a piece of content that the model wrote, or one tool call. Every
 row in the chain is a step.

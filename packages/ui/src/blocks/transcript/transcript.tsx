@@ -13,7 +13,7 @@ import type {
   TurnSummary,
 } from "@workspace/agent-client";
 import { getErrorMessage } from "@workspace/shared/errors";
-import { MessageSquareIcon } from "lucide-react";
+import { MessageSquareIcon } from "@workspace/ui/icons";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 

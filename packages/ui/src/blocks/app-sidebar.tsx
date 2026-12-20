@@ -14,7 +14,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@workspace/ui/components/sidebar";
-import { PlusIcon } from "lucide-react";
+import { PlusIcon } from "@workspace/ui/icons";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 

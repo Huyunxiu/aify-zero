@@ -5,8 +5,8 @@ import type {
   TurnSummary,
 } from "@workspace/agent-client";
 import { Badge } from "@workspace/ui/components/badge";
+import { ChevronRightIcon, Maximize2Icon } from "@workspace/ui/icons";
 import { hasDesktopBridge } from "@workspace/ui/lib/desktop";
-import { ChevronRightIcon, Maximize2Icon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { ArtifactKindIcon } from "./preview/artifact-kind-icon";

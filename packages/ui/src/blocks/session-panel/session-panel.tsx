@@ -20,7 +20,7 @@ import {
   Tabs,
   TabsContent,
 } from "@workspace/ui/components/tabs";
-import { PanelRightIcon, PlusIcon } from "lucide-react";
+import { PanelRightIcon, PlusIcon } from "@workspace/ui/icons";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 

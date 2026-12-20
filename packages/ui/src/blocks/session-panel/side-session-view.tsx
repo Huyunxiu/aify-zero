@@ -29,13 +29,13 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@workspace/ui/components/alert-dialog";
-import type { TFunction } from "i18next";
 import {
   ArrowUpRightIcon,
   ChevronsUpDownIcon,
   PlusIcon,
   TrashIcon,
-} from "lucide-react";
+} from "@workspace/ui/icons";
+import type { TFunction } from "i18next";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 

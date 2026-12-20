@@ -1,6 +1,6 @@
 import { getToolName } from "@workspace/agent-client";
 import type { AgentToolPart, AgentToolSet } from "@workspace/agent-client";
-import { WrenchIcon } from "lucide-react";
+import { WrenchIcon } from "@workspace/ui/icons";
 
 import { ToolPanels } from "../tool-panels";
 import { StepFrame, StepLabel, StepShell } from "./shell";

@@ -17,7 +17,6 @@ import {
   DialogTrigger,
 } from "@workspace/ui/components/dialog";
 import { Spinner } from "@workspace/ui/components/spinner";
-import { cn } from "@workspace/ui/lib/utils";
 import {
   ArrowUpRightIcon,
   ChevronDownIcon,
@@ -25,7 +24,8 @@ import {
   CircleStopIcon,
   CircleXIcon,
   ShieldQuestionIcon,
-} from "lucide-react";
+} from "@workspace/ui/icons";
+import { cn } from "@workspace/ui/lib/utils";
 import type { ComponentProps, ReactNode } from "react";
 import {
   createContext,

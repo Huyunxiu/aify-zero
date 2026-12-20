@@ -1,4 +1,4 @@
-import { PuzzleIcon } from "lucide-react";
+import { PuzzleIcon } from "@workspace/ui/icons";
 import type { ComponentType } from "react";
 
 import { RenderedSection } from "../tool-panels";

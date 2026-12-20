@@ -4,7 +4,7 @@ import {
   DropdownMenuTrigger,
 } from "@workspace/ui/components/dropdown-menu";
 import { SidebarMenuAction } from "@workspace/ui/components/sidebar";
-import { EllipsisIcon } from "lucide-react";
+import { EllipsisIcon } from "@workspace/ui/icons";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 

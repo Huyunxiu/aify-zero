@@ -1,6 +1,6 @@
 import type { Button as ButtonPrimitive } from "@ui-sdk/react/button";
 import type * as React from "react";
-import { CheckIcon, CopyIcon } from "lucide-react";
+import { CheckIcon, CopyIcon } from "@workspace/ui/icons";
 import { Button, buttonVariants } from "./button";
 import { useCopyToClipboard } from "../hooks/use-copy-to-clipboard";
 import type { VariantProps } from "class-variance-authority";

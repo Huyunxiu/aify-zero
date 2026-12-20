@@ -8,8 +8,6 @@
  */
 import { FolderIcon } from "@workspace/ui/blocks/folder-icon";
 import { Badge } from "@workspace/ui/components/badge";
-import { fileNameOf } from "@workspace/ui/lib/workspace-path";
-import type { TFunction } from "i18next";
 import {
   ActivityIcon,
   BotIcon,
@@ -18,7 +16,9 @@ import {
   MessagesSquareIcon,
   PlusIcon,
   SquareTerminalIcon,
-} from "lucide-react";
+} from "@workspace/ui/icons";
+import { fileNameOf } from "@workspace/ui/lib/workspace-path";
+import type { TFunction } from "i18next";
 import type { ReactNode } from "react";
 
 import { ArtifactKindIcon } from "../preview/artifact-kind-icon";

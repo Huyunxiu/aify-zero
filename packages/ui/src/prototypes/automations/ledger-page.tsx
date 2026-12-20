@@ -31,7 +31,7 @@ import {
   Table2Icon,
   TableIcon,
   TrashIcon,
-} from "lucide-react";
+} from "@workspace/ui/icons";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 

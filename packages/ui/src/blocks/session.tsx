@@ -15,7 +15,7 @@ import type { SubagentDelegateBot } from "@workspace/agent-client";
 import type { ForkSessionType } from "@workspace/server/routers/session/session.schema";
 import { getErrorMessage } from "@workspace/shared/errors";
 import { BotAvatar } from "@workspace/ui/blocks/bot-avatar";
-import { PanelRightIcon } from "lucide-react";
+import { PanelRightIcon } from "@workspace/ui/icons";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 import { usePanelRef } from "react-resizable-panels";

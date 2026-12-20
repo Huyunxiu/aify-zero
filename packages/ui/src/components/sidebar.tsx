@@ -22,7 +22,7 @@ import {
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 import { cn } from "@workspace/ui/lib/utils";
 import { cva, type VariantProps } from "class-variance-authority";
-import { PanelLeftIcon } from "lucide-react";
+import { PanelLeftIcon } from "@workspace/ui/icons";
 import * as React from "react";
 
 import { DesktopTitleBar } from "../blocks/title-bar";

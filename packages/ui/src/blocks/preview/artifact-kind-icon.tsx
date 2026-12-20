@@ -8,7 +8,7 @@ import {
   ImagesIcon,
   PackageIcon,
   PresentationIcon,
-} from "lucide-react";
+} from "@workspace/ui/icons";
 
 /** Semantic icon representing one Artifact presentation kind. */
 export function ArtifactKindIcon({

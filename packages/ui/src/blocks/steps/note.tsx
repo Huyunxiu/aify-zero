@@ -1,4 +1,4 @@
-import { TextIcon } from "lucide-react";
+import { TextIcon } from "@workspace/ui/icons";
 
 import { MarkdownStep } from "./markdown-step";
 import type { StepViewProps } from "./types";

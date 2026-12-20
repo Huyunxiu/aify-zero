@@ -30,13 +30,6 @@ import { Spinner } from "@workspace/ui/components/spinner";
 import { Switch } from "@workspace/ui/components/switch";
 import { Textarea } from "@workspace/ui/components/textarea";
 import {
-  formatContext,
-  fromKilotokens,
-  toKilotokens,
-} from "@workspace/ui/lib/context-window";
-import { client } from "@workspace/ui/lib/orpc";
-import { cn } from "@workspace/ui/lib/utils";
-import {
   ChevronRight,
   Eye,
   EyeOff,
@@ -45,7 +38,14 @@ import {
   RefreshCw,
   Trash,
   X,
-} from "lucide-react";
+} from "@workspace/ui/icons";
+import {
+  formatContext,
+  fromKilotokens,
+  toKilotokens,
+} from "@workspace/ui/lib/context-window";
+import { client } from "@workspace/ui/lib/orpc";
+import { cn } from "@workspace/ui/lib/utils";
 import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 

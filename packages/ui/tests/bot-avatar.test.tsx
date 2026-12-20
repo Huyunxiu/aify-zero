@@ -102,7 +102,7 @@ describe("消息头像", () => {
   test("Bot 元数据到达之前仍是图标", () => {
     const html = renderToStaticMarkup(<AssistantAvatar bot={null} />);
 
-    expect(html).toContain("lucide-bot");
+    expect(html).toContain("<svg");
     expect(html).toContain('aria-label="Assistant"');
   });
 });

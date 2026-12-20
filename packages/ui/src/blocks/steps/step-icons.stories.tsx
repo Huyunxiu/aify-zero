@@ -18,7 +18,7 @@ import {
   TextIcon,
   Trash2Icon,
   WrenchIcon,
-} from "lucide-react";
+} from "@workspace/ui/icons";
 import type { ReactNode } from "react";
 
 /**

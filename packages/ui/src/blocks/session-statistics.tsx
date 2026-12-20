@@ -4,7 +4,7 @@ import type {
   BranchMetrics,
 } from "@workspace/agent-client";
 import { totalTokensOf } from "@workspace/agent-client";
-import { GaugeIcon } from "lucide-react";
+import { GaugeIcon } from "@workspace/ui/icons";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "../components/button";

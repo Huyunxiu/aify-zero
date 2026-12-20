@@ -1,7 +1,6 @@
 import type { ArtifactKind } from "@workspace/agent-client";
 import { Badge } from "@workspace/ui/components/badge";
 import { Button, buttonVariants } from "@workspace/ui/components/button";
-import { hasDesktopBridge, openLocalPath } from "@workspace/ui/lib/desktop";
 import {
   DownloadIcon,
   ExternalLinkIcon,
@@ -9,7 +8,8 @@ import {
   FileTextIcon,
   PackageIcon,
   PresentationIcon,
-} from "lucide-react";
+} from "@workspace/ui/icons";
+import { hasDesktopBridge, openLocalPath } from "@workspace/ui/lib/desktop";
 import { useTranslation } from "react-i18next";
 
 import { extensionOfPath, formatArtifactBytes } from "./artifact-url";

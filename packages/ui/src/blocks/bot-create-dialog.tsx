@@ -26,7 +26,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@workspace/ui/components/select";
-import { XIcon } from "lucide-react";
+import { XIcon } from "@workspace/ui/icons";
 import { useId, useMemo, useState } from "react";
 import type { SyntheticEvent } from "react";
 import { useTranslation } from "react-i18next";

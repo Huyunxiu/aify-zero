@@ -1,6 +1,6 @@
 import type { AllowRule } from "@workspace/agent-client";
 import { allowRuleKey } from "@workspace/agent-client";
-import { ShieldCheckIcon, Trash2Icon } from "lucide-react";
+import { ShieldCheckIcon, Trash2Icon } from "@workspace/ui/icons";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "../components/button";

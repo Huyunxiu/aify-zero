@@ -8,8 +8,8 @@ import {
   isAllShellRule,
   splitMcpToolName,
 } from "@workspace/agent-client";
+import { ArrowRightIcon, CheckIcon, XIcon } from "@workspace/ui/icons";
 import type { TFunction } from "i18next";
-import { ArrowRightIcon, CheckIcon, XIcon } from "lucide-react";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 

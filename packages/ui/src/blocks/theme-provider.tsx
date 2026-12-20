@@ -1,14 +1,14 @@
 import { LOCAL_STORAGE_KEYS } from "@workspace/shared/constants";
-import type { Mode, ThemeId } from "@workspace/ui/theme";
+import type { IconStyle, Mode, ThemeId } from "@workspace/ui/theme";
 import {
+  DEFAULT_ICON_STYLE,
   DEFAULT_THEME_ID,
-  ICON_STROKE_WIDTH,
+  isIconStyle,
   isThemeId,
   lockedThemeMode,
   THEME_ATTR,
   themeIds,
 } from "@workspace/ui/theme";
-import { LucideProvider } from "lucide-react";
 import {
   createContext,
   useCallback,
@@ -41,6 +41,9 @@ type ThemeProviderState = {
   themeId: ThemeId;
   themes: readonly ThemeId[];
   setThemeId: (themeId: ThemeId) => void;
+  /** Active Icon Style for the interface icons. */
+  iconStyle: IconStyle;
+  setIconStyle: (iconStyle: IconStyle) => void;
 };
 
 const COLOR_SCHEME_QUERY = "(prefers-color-scheme: dark)";
@@ -122,6 +125,12 @@ export function ThemeProvider({
     return isThemeId(storedThemeId) ? storedThemeId : defaultThemeId;
   });
 
+  const [iconStyle, setIconStyleState] = useState<IconStyle>(() => {
+    const storedIconStyle = localStorage.getItem(LOCAL_STORAGE_KEYS.ICON_STYLE);
+
+    return isIconStyle(storedIconStyle) ? storedIconStyle : DEFAULT_ICON_STYLE;
+  });
+
   const [resolvedMode, setResolvedMode] = useState<ResolvedMode>(() =>
     resolveMode(themeId, modePreference)
   );
@@ -187,6 +196,11 @@ export function ThemeProvider({
     [applyDocumentTheme, storageKey, themeId]
   );
 
+  const setIconStyle = useCallback((nextIconStyle: IconStyle) => {
+    localStorage.setItem(LOCAL_STORAGE_KEYS.ICON_STYLE, nextIconStyle);
+    setIconStyleState(nextIconStyle);
+  }, []);
+
   useEffect(() => {
     applyDocumentTheme(themeId, modePreference, false);
 
@@ -229,6 +243,13 @@ export function ThemeProvider({
         setThemeIdState(
           isThemeId(event.newValue) ? event.newValue : defaultThemeId
         );
+        return;
+      }
+
+      if (event.key === LOCAL_STORAGE_KEYS.ICON_STYLE) {
+        setIconStyleState(
+          isIconStyle(event.newValue) ? event.newValue : DEFAULT_ICON_STYLE
+        );
       }
     };
 
@@ -243,17 +264,21 @@ export function ThemeProvider({
 
   const value = useMemo(
     () => ({
+      iconStyle,
       modePreference,
       modePreferences: MODE_PREFERENCES,
       resolvedMode,
+      setIconStyle,
       setModePreference,
       setThemeId,
       themeId,
       themes,
     }),
     [
+      iconStyle,
       modePreference,
       resolvedMode,
+      setIconStyle,
       setModePreference,
       setThemeId,
       themeId,
@@ -263,9 +288,7 @@ export function ThemeProvider({
 
   return (
     <ThemeProviderContext.Provider {...props} value={value}>
-      <LucideProvider strokeWidth={ICON_STROKE_WIDTH}>
-        {children}
-      </LucideProvider>
+      {children}
     </ThemeProviderContext.Provider>
   );
 }

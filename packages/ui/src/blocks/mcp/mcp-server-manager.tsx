@@ -53,8 +53,6 @@ import {
 import { Spinner } from "@workspace/ui/components/spinner";
 import { Switch } from "@workspace/ui/components/switch";
 import { Textarea } from "@workspace/ui/components/textarea";
-import type { client } from "@workspace/ui/lib/orpc";
-import { cn } from "@workspace/ui/lib/utils";
 import {
   ChevronDown,
   KeyRound,
@@ -63,7 +61,9 @@ import {
   PlugZap,
   PlusIcon,
   Trash,
-} from "lucide-react";
+} from "@workspace/ui/icons";
+import type { client } from "@workspace/ui/lib/orpc";
+import { cn } from "@workspace/ui/lib/utils";
 import { Fragment, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 

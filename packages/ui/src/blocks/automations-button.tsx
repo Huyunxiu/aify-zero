@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMatchRoute, useNavigate } from "@tanstack/react-router";
 import { SidebarMenuButton } from "@workspace/ui/components/sidebar";
-import { CalendarClockIcon } from "lucide-react";
+import { CalendarClockIcon } from "@workspace/ui/icons";
 import { useTranslation } from "react-i18next";
 
 import {

@@ -31,6 +31,7 @@ import { VideoPreview } from "@workspace/ui/blocks/preview/video-preview";
 import { useTheme } from "@workspace/ui/blocks/theme-provider";
 import { Button } from "@workspace/ui/components/button";
 import { InputCopyButton } from "@workspace/ui/components/input-copy-button";
+import { FolderTreeIcon } from "@workspace/ui/icons";
 import { client } from "@workspace/ui/lib/orpc";
 import { useContentVersion } from "@workspace/ui/lib/use-content-version";
 import {
@@ -39,7 +40,6 @@ import {
   isDirectoryPath,
   treePathOf,
 } from "@workspace/ui/lib/workspace-path";
-import { FolderTreeIcon } from "lucide-react";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 

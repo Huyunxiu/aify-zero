@@ -1,6 +1,6 @@
 import type { Button as ButtonPrimitive } from "@ui-sdk/react/button";
 import type * as React from "react";
-import { CheckIcon, CopyIcon } from "lucide-react";
+import { CheckIcon, CopyIcon } from "@workspace/ui/icons";
 
 import { cn } from "@workspace/ui/lib/utils";
 

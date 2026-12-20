@@ -1,4 +1,4 @@
-import { RotateCwIcon } from "lucide-react";
+import { RotateCwIcon } from "@workspace/ui/icons";
 
 import { RenderedSection } from "../tool-panels";
 import { MarkdownBody } from "./markdown-body";

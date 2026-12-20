@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { FilePenIcon } from "lucide-react";
+import { FilePenIcon } from "@workspace/ui/icons";
 import type { ReactNode } from "react";
 
 import {

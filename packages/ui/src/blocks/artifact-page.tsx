@@ -4,10 +4,10 @@ import { Link, useRouter } from "@tanstack/react-router";
 import { getErrorMessage } from "@workspace/shared/errors";
 import { Button, buttonVariants } from "@workspace/ui/components/button";
 import { toast } from "@workspace/ui/components/toast";
+import { ArrowLeftIcon, LayersIcon, RotateCcwIcon } from "@workspace/ui/icons";
 import { hasDesktopBridge } from "@workspace/ui/lib/desktop";
 import { client } from "@workspace/ui/lib/orpc";
 import { cn } from "@workspace/ui/lib/utils";
-import { ArrowLeftIcon, LayersIcon, RotateCcwIcon } from "lucide-react";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
