@@ -17,7 +17,7 @@ Docs are local at `node_modules/vite-plus/docs` or online at https://viteplus.de
 ## Review Checklist
 
 - [ ] Run `vp install` after pulling remote changes and before getting started.
-- [ ] Run `vp check` and `vp test` to format, lint, type check and test changes.
+- [ ] Run `vp check`, `vp run typecheck`, and `vp test` to format, lint, type-check, and test changes. Or run `vp run ready` to mirror CI locally.
 - [ ] Check if there are `vite.config.ts` tasks or `package.json` scripts necessary for validation, run via `vp run <script>`.
 - [ ] If setup, runtime, or package-manager behavior looks wrong, run `vp env doctor` and include its output when asking for help.
 
@@ -33,9 +33,10 @@ that fixes it. See `docs/development/environment.md`.
 What a person must prove in a browser, and the scene each proof needs:
 `docs/testing/subagent-acceptance.md` and `docs/testing/session-client-acceptance.md`.
 
-To run a browser: `docs/testing/e2e.md` for an end-to-end case (the browser and its
-libraries live under `.e2e/` and need two variables), `docs/development/storybook.md` for the
-workbench and a story screenshot.
+To run one end-to-end case: `vp run e2e e2e/<file>.e2e.ts` (do not put `--` between the task
+and the path). The browser and its libraries live under `.e2e/` and need two variables; see
+`docs/testing/e2e.md`. For the workbench and a story screenshot, see
+`docs/development/storybook.md`.
 
 ## Agent skills
 

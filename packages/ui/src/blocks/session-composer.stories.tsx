@@ -19,6 +19,7 @@ import {
 } from "../../.storybook/fixtures/session";
 import { i18n } from "../i18n";
 import { cn } from "../lib/utils";
+import { BackgroundActivityProvider } from "./background-activity/context";
 import type { SessionComposerProps } from "./session-composer";
 import { SessionComposer } from "./session-composer";
 
@@ -104,40 +105,41 @@ const SessionComposerStory = ({
         )}
       >
         <div className="sticky bottom-0 z-1 w-full">
-          <SessionComposer
-            {...actions}
-            activity={
-              hasBackgroundUnits ? backgroundActivity() : idleActivity()
-            }
-            approvalPolicy="edit"
-            breakdown={breakdown}
-            commands={commands}
-            compactDisabled={generating}
-            draft={draft}
-            maxTokens={100_000}
-            metrics={metrics}
-            missingModel={
-              hasMissingModel
-                ? { modelId: "deepseek-v4", providerId: "deepseek" }
-                : undefined
-            }
-            model={selectedModel}
-            modelEffort={effort}
-            models={models}
-            pendingMessages={hasPendingMessages ? inboxItems : []}
-            pendingQuestionnaire={
-              hasQuestionnaire ? pendingQuestionnaire() : undefined
-            }
-            projectId={projects[0]?.id}
-            projectLocked={projectLocked}
-            projects={projects}
-            revisionKey="story-revision"
-            skills={skills}
-            status={status}
-            turns={[]}
-            unloadedTurnCount={0}
-            usedTokens={usedTokens}
-          />
+          <BackgroundActivityProvider
+            value={hasBackgroundUnits ? backgroundActivity() : idleActivity()}
+          >
+            <SessionComposer
+              {...actions}
+              approvalPolicy="edit"
+              breakdown={breakdown}
+              commands={commands}
+              compactDisabled={generating}
+              draft={draft}
+              maxTokens={100_000}
+              metrics={metrics}
+              missingModel={
+                hasMissingModel
+                  ? { modelId: "deepseek-v4", providerId: "deepseek" }
+                  : undefined
+              }
+              model={selectedModel}
+              modelEffort={effort}
+              models={models}
+              pendingMessages={hasPendingMessages ? inboxItems : []}
+              pendingQuestionnaire={
+                hasQuestionnaire ? pendingQuestionnaire() : undefined
+              }
+              projectId={projects[0]?.id}
+              projectLocked={projectLocked}
+              projects={projects}
+              revisionKey="story-revision"
+              skills={skills}
+              status={status}
+              turns={[]}
+              unloadedTurnCount={0}
+              usedTokens={usedTokens}
+            />
+          </BackgroundActivityProvider>
         </div>
       </div>
     </div>

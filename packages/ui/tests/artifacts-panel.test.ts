@@ -19,11 +19,8 @@ import { i18n } from "../src/i18n";
 describe("Artifacts workbench registration", () => {
   test("registers artifacts view in SessionPanel pickable views and tab reducer", () => {
     const tab: PanelTab = {
-      artifact: null,
-      files: null,
+      artifacts: {},
       id: "art-tab",
-      side: null,
-      subagent: null,
       view: "artifacts",
     };
     const state = panelReducer(initialPanelState("new"), {
@@ -124,9 +121,15 @@ describe("Artifacts workbench registration", () => {
     });
     const [latest] = state.tabs;
     expect({
-      pinned: pinned?.artifact?.pinnedRevisionNumber ?? null,
+      pinned:
+        pinned?.view === "artifact"
+          ? (pinned.artifact.pinnedRevisionNumber ?? null)
+          : null,
       pinnedTabCount: state.tabs.length,
-      latest: latest?.artifact?.pinnedRevisionNumber ?? null,
+      latest:
+        latest?.view === "artifact"
+          ? (latest.artifact.pinnedRevisionNumber ?? null)
+          : null,
     }).toStrictEqual({ pinned: 1, pinnedTabCount: 1, latest: null });
   });
 
@@ -149,7 +152,10 @@ describe("Artifacts workbench registration", () => {
     const clearedDescription = describeTab(cleared!, i18n.t);
     expect({
       clearedLabel: clearedDescription.label,
-      clearedPin: cleared?.artifact?.pinnedRevisionNumber ?? null,
+      clearedPin:
+        cleared?.view === "artifact"
+          ? (cleared.artifact.pinnedRevisionNumber ?? null)
+          : null,
       pinnedLabel: pinnedDescription.label,
       pinnedContent: renderToStaticMarkup(
         createElement(Fragment, null, pinnedDescription.content)

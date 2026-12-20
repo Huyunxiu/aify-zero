@@ -45,6 +45,12 @@ export type UseAgentSessionOptions = {
   transport: SessionTransport;
   /** Whether to hydrate turns on mount (`true` by default; `false` for drafts). */
   hydrate?: boolean;
+  /**
+   * Whether to start the stream (`true` by default).
+   *
+   * A disabled client keeps its initial state and opens no read or connection.
+   */
+  enabled?: boolean;
   throttleMs?: number;
   /** Called for every stream event as it arrives, before folding into turns. */
   onEvent?: (event: AgentStreamEvent<AgentToolSet>) => void;
@@ -100,15 +106,20 @@ export type UseAgentSessionResponse = {
 };
 
 /**
- * Thin React binding over {@link createSessionClient}.
+ * Owns one session client for the lifetime of the calling component.
+ *
+ * The caller gets a stable store but no subscriptions. Use this when one
+ * surface owns the stream and the surfaces beside it bind only the slices they
+ * read.
  */
-export function useAgentSession({
-  id,
-  transport,
+export function useSessionClient({
+  enabled = true,
   hydrate = true,
-  throttleMs,
+  id,
   onEvent,
-}: UseAgentSessionOptions): UseAgentSessionResponse {
+  throttleMs,
+  transport,
+}: UseAgentSessionOptions): SessionClient {
   const clientRef = React.useRef<SessionClient | null>(null);
   const clientIdRef = React.useRef(id);
   const onEventRef = React.useRef(onEvent);
@@ -133,12 +144,37 @@ export function useAgentSession({
 
   // Bind connection lifetime to the mounted component; StrictMode unmounts and
   // remounts once in development, so `start` must re-open cleanly after `destroy`.
+  // A disabled client stays idle.
   React.useEffect(() => {
+    if (!enabled) {
+      return;
+    }
+
     sessionClient.start();
 
     return () => sessionClient.destroy();
-  }, [sessionClient]);
+  }, [enabled, sessionClient]);
 
+  return sessionClient;
+}
+
+/** The slices of a conversation body; the page owns the activity value. */
+export type ConversationSession = Omit<
+  UseAgentSessionResponse,
+  "activities" | "hasLoadedActivities"
+>;
+
+/**
+ * Binds the record slices of one session client to React.
+ *
+ * This binds every slice that the conversation body reads, but not the
+ * background activity. The page that owns the activity value subscribes to
+ * those slices at the same client, so a body that does not draw the activity
+ * does not re-render when it changes.
+ */
+export function useConversationSession(
+  sessionClient: SessionClient
+): ConversationSession {
   const turns = React.useSyncExternalStore(
     sessionClient.subscribe,
     sessionClient.getTurns,
@@ -189,16 +225,6 @@ export function useAgentSession({
     sessionClient.getInbox,
     sessionClient.getInbox
   );
-  const activities = React.useSyncExternalStore(
-    sessionClient.subscribe,
-    sessionClient.getActivities,
-    sessionClient.getActivities
-  );
-  const hasLoadedActivities = React.useSyncExternalStore(
-    sessionClient.subscribe,
-    sessionClient.hasLoadedActivities,
-    sessionClient.hasLoadedActivities
-  );
   const hydrated = React.useSyncExternalStore(
     sessionClient.subscribe,
     sessionClient.isHydrated,
@@ -214,8 +240,6 @@ export function useAgentSession({
     hasMoreTurns,
     loadingOlderTurns,
     pendingMessages,
-    activities,
-    hasLoadedActivities,
     hydrated,
     loadOlderTurns: sessionClient.loadOlderTurns,
     loadTurnSteps: sessionClient.loadTurnSteps,
@@ -237,4 +261,34 @@ export function useAgentSession({
     error,
     status,
   };
+}
+
+/**
+ * Binds every slice of one session client to React, activity included.
+ */
+export function useAgentSessionSnapshot(
+  sessionClient: SessionClient
+): UseAgentSessionResponse {
+  const conversation = useConversationSession(sessionClient);
+  const activities = React.useSyncExternalStore(
+    sessionClient.subscribe,
+    sessionClient.getActivities,
+    sessionClient.getActivities
+  );
+  const hasLoadedActivities = React.useSyncExternalStore(
+    sessionClient.subscribe,
+    sessionClient.hasLoadedActivities,
+    sessionClient.hasLoadedActivities
+  );
+
+  return { ...conversation, activities, hasLoadedActivities };
+}
+
+/**
+ * Thin React binding over {@link createSessionClient}.
+ */
+export function useAgentSession(
+  options: UseAgentSessionOptions
+): UseAgentSessionResponse {
+  return useAgentSessionSnapshot(useSessionClient(options));
 }

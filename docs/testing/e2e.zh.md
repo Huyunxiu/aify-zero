@@ -99,7 +99,15 @@ Linux 把 DejaVu 排在彩色 emoji 字体前面，而 DejaVu 里有几个单色
 
 ### 跑一条
 
-位置参数按**文件路径**过滤。传名字（`outbox`）不报错，但整套会全部跑一遍：
+把**文件路径**直接写在任务名后面，就只跑这个文件：
+
+```bash
+vp run e2e e2e/outbox.e2e.ts
+```
+
+传名字（`outbox`）不报错，但整套会全部跑一遍。不要把 `--` 放在任务名和路径之间：
+Playwright 会把 `--` 后面的参数从过滤条件里去掉，所以 `vp run e2e -- e2e/outbox.e2e.ts`
+也会跑整套。长写法是：
 
 ```bash
 vp exec playwright test --config e2e/playwright.config.ts e2e/outbox.e2e.ts
@@ -138,6 +146,18 @@ worktree 的；浏览器就住在里面，删掉 worktree 会连浏览器一起�
 
 浏览器的 locale 固定成 `en-US`；应用自己的语言走 i18n 默认值——每个用例都是新的
 context，`localStorage` 是空的。
+
+## 按界面找用例
+
+改动下面某个界面时，可以先跑这些用例：
+
+| 界面                                 | 用例                                               |
+| ------------------------------------ | -------------------------------------------------- |
+| 会话面板的折叠与布局                 | `session-panel-collapse.e2e.ts`                    |
+| 侧边会话（打开、刷新、重定向、转正） | `side-session.e2e.ts`                              |
+| 子代理视图与审批                     | `subagent-view.e2e.ts`、`subagent-approval.e2e.ts` |
+| 产物工作台与固定版本                 | `artifact-workbench.e2e.ts`                        |
+| 会话列表与侧栏                       | `sidebar-collapse.e2e.ts`、`session-order.e2e.ts`  |
 
 ## 用例做什么
 

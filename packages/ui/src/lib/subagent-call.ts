@@ -32,6 +32,12 @@ export const delegateBotOf = (
   part: SubagentCallPart
 ): SubagentDelegateBot | undefined => part.output?.metadata?.delegateBot;
 
+/** The name and face that the `create-subagent` call wrote for a subagent. */
+export type SubagentIdentity = {
+  readonly title?: string;
+  readonly delegateBot?: SubagentDelegateBot;
+};
+
 /**
  * Names the subagent that the `create-subagent` call which started it wrote.
  *
@@ -50,10 +56,7 @@ export const delegateBotOf = (
 export function findSubagentIdentity(
   turns: readonly AgentTurn<AgentToolSet>[],
   subagentSessionId: string
-): {
-  title?: string;
-  delegateBot?: SubagentDelegateBot;
-} {
+): SubagentIdentity {
   for (const turn of turns) {
     if (turn.type !== "assistant") {
       continue;

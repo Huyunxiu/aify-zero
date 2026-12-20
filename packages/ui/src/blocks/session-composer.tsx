@@ -38,8 +38,6 @@ import { cn } from "../lib/utils";
 import { AllowRulesList } from "./allow-rules-list";
 import { ApprovalPolicySelect } from "./approval-policy-select";
 import { ActivityDock } from "./background-activity/activity-dock";
-import { BackgroundActivityProvider } from "./background-activity/context";
-import type { BackgroundActivityValue } from "./background-activity/context";
 import { SubagentApprovalBar } from "./background-activity/subagent-approval-bar";
 import type { ToolApprovalAnswer } from "./chain-of-turn";
 import {
@@ -75,8 +73,6 @@ import { ContextOccupancy } from "./token-context";
  * only draws it and reports one event for each reader action.
  */
 export type SessionComposerProps = {
-  /** The background activity the `Background Dock` draws. */
-  activity: BackgroundActivityValue;
   /**
    * Whether the selected Model takes an image.
    *
@@ -312,7 +308,6 @@ function BusyFooterActions({
  */
 export function SessionComposer({
   acceptsImage,
-  activity,
   allowRules,
   approvalPolicy,
   breakdown,
@@ -360,164 +355,160 @@ export function SessionComposer({
   const selectedModel = models.find((option) => sameModel(option.ref, model));
 
   return (
-    <BackgroundActivityProvider value={activity}>
-      <Column>
-        {missingModel === undefined ? null : (
-          <div
-            className="flex items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-warning text-xs"
-            role="alert"
-          >
-            <div className="flex items-center gap-2">
-              <AlertTriangleIcon className="size-4 shrink-0" />
-              <span>
-                {t("bots.model.missingWarning", {
-                  model: `${missingModel.providerId}/${missingModel.modelId}`,
-                })}
-              </span>
-            </div>
-            <Button
-              onClick={onConfigureModel}
-              size="xs"
-              type="button"
-              variant="ghost"
-            >
-              {t("bots.actions.configure")}
-            </Button>
+    <Column>
+      {missingModel === undefined ? null : (
+        <div
+          className="flex items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-warning text-xs"
+          role="alert"
+        >
+          <div className="flex items-center gap-2">
+            <AlertTriangleIcon className="size-4 shrink-0" />
+            <span>
+              {t("bots.model.missingWarning", {
+                model: `${missingModel.providerId}/${missingModel.modelId}`,
+              })}
+            </span>
           </div>
-        )}
-        <InboxDock
-          busy={isGenerating}
-          messages={pendingMessages}
-          onCancel={onQueueCancel}
-          onClear={onQueueClear}
-          onSend={onQueueSend}
-        />
-        <SubagentApprovalBar />
-        <ActivityDock />
-        {pendingQuestionnaire === undefined ? (
-          <>
-            <Composer
-              canSubmit={model !== undefined}
-              draft={draft}
-              multiple
-              onSubmit={onSubmit}
-            >
-              <ComposerAttachments />
-              <ComposerEditor
-                commands={commands}
-                focusRequest={focusRequest}
-                skills={skills}
-              />
-              <ComposerFooter className="flex-wrap">
-                <ComposerTools className="flex-wrap gap-0">
-                  <DropdownMenu>
-                    <DropdownMenuTrigger render={<ComposerButton />}>
-                      <PlusIcon className="size-4" />
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="start" className="min-w-max">
-                      <ComposerAddAttachments
-                        disabled={
-                          !(acceptsImage ?? selectedModel?.acceptsImage)
-                        }
-                      />
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                  {showConfiguration ? (
-                    <>
-                      <ModelSelect
-                        models={models}
-                        model={model}
-                        modelEffort={modelEffort}
-                        onModelChange={onModelChange}
-                        onModelEffortChange={onModelEffortChange}
-                      />
-                      <ApprovalPolicySelect
-                        approvalPolicy={approvalPolicy}
-                        onApprovalPolicyChange={onApprovalPolicyChange}
-                      />
-                      {allowRules &&
-                      allowRules.length > 0 &&
-                      onAllowRulesChange ? (
-                        <Popover>
-                          <PopoverTrigger
-                            render={
-                              <ComposerButton
-                                aria-label={t("allowRules.count", {
-                                  count: allowRules.length,
-                                })}
-                              />
-                            }
-                          >
-                            <ShieldCheckIcon className="size-4" />
-                            <span className="tabular-nums">
-                              {allowRules.length}
-                            </span>
-                          </PopoverTrigger>
-                          <PopoverContent align="start" className="w-80 p-3">
-                            <div className="mb-2 font-medium text-sm">
-                              {t("allowRules.sessionTitle")}
-                            </div>
-                            <AllowRulesList
-                              onChange={onAllowRulesChange}
-                              rules={allowRules}
+          <Button
+            onClick={onConfigureModel}
+            size="xs"
+            type="button"
+            variant="ghost"
+          >
+            {t("bots.actions.configure")}
+          </Button>
+        </div>
+      )}
+      <InboxDock
+        busy={isGenerating}
+        messages={pendingMessages}
+        onCancel={onQueueCancel}
+        onClear={onQueueClear}
+        onSend={onQueueSend}
+      />
+      <SubagentApprovalBar />
+      <ActivityDock />
+      {pendingQuestionnaire === undefined ? (
+        <>
+          <Composer
+            canSubmit={model !== undefined}
+            draft={draft}
+            multiple
+            onSubmit={onSubmit}
+          >
+            <ComposerAttachments />
+            <ComposerEditor
+              commands={commands}
+              focusRequest={focusRequest}
+              skills={skills}
+            />
+            <ComposerFooter className="flex-wrap">
+              <ComposerTools className="flex-wrap gap-0">
+                <DropdownMenu>
+                  <DropdownMenuTrigger render={<ComposerButton />}>
+                    <PlusIcon className="size-4" />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" className="min-w-max">
+                    <ComposerAddAttachments
+                      disabled={!(acceptsImage ?? selectedModel?.acceptsImage)}
+                    />
+                  </DropdownMenuContent>
+                </DropdownMenu>
+                {showConfiguration ? (
+                  <>
+                    <ModelSelect
+                      models={models}
+                      model={model}
+                      modelEffort={modelEffort}
+                      onModelChange={onModelChange}
+                      onModelEffortChange={onModelEffortChange}
+                    />
+                    <ApprovalPolicySelect
+                      approvalPolicy={approvalPolicy}
+                      onApprovalPolicyChange={onApprovalPolicyChange}
+                    />
+                    {allowRules &&
+                    allowRules.length > 0 &&
+                    onAllowRulesChange ? (
+                      <Popover>
+                        <PopoverTrigger
+                          render={
+                            <ComposerButton
+                              aria-label={t("allowRules.count", {
+                                count: allowRules.length,
+                              })}
                             />
-                          </PopoverContent>
-                        </Popover>
-                      ) : null}
-                    </>
-                  ) : null}
-                </ComposerTools>
-                <div className="ml-auto flex shrink-0 items-center gap-2">
-                  <SessionStatistics
-                    metrics={metrics}
-                    modelName={selectedModel?.name}
-                    turns={turns}
-                    unloadedTurnCount={unloadedTurnCount}
-                  />
-                  <ContextOccupancy
-                    breakdown={breakdown}
-                    compactDisabled={compactDisabled}
-                    maxTokens={maxTokens}
-                    modelName={selectedModel?.name}
-                    onCompact={onCompact}
-                    revisionKey={revisionKey}
-                    sessionId={sessionId}
-                    usedTokens={usedTokens}
-                  />
-                  {isGenerating ? (
-                    <BusyFooterActions
-                      onModeChange={onBusyModeChange}
-                      onSubmit={onSubmit}
-                      onStop={onStop}
-                      onStopReplyOnly={onStopReplyOnly}
-                    />
-                  ) : (
-                    <ComposerSubmit
-                      label={t("composer.send.default")}
-                      status={status}
-                    />
-                  )}
-                </div>
-              </ComposerFooter>
-            </Composer>
-            {showConfiguration ? (
-              <div className="flex">
-                <ProjectSelect
-                  locked={projectLocked}
-                  onProjectChange={onProjectChange}
-                  projectId={projectId}
-                  projects={projects}
+                          }
+                        >
+                          <ShieldCheckIcon className="size-4" />
+                          <span className="tabular-nums">
+                            {allowRules.length}
+                          </span>
+                        </PopoverTrigger>
+                        <PopoverContent align="start" className="w-80 p-3">
+                          <div className="mb-2 font-medium text-sm">
+                            {t("allowRules.sessionTitle")}
+                          </div>
+                          <AllowRulesList
+                            onChange={onAllowRulesChange}
+                            rules={allowRules}
+                          />
+                        </PopoverContent>
+                      </Popover>
+                    ) : null}
+                  </>
+                ) : null}
+              </ComposerTools>
+              <div className="ml-auto flex shrink-0 items-center gap-2">
+                <SessionStatistics
+                  metrics={metrics}
+                  modelName={selectedModel?.name}
+                  turns={turns}
+                  unloadedTurnCount={unloadedTurnCount}
                 />
+                <ContextOccupancy
+                  breakdown={breakdown}
+                  compactDisabled={compactDisabled}
+                  maxTokens={maxTokens}
+                  modelName={selectedModel?.name}
+                  onCompact={onCompact}
+                  revisionKey={revisionKey}
+                  sessionId={sessionId}
+                  usedTokens={usedTokens}
+                />
+                {isGenerating ? (
+                  <BusyFooterActions
+                    onModeChange={onBusyModeChange}
+                    onSubmit={onSubmit}
+                    onStop={onStop}
+                    onStopReplyOnly={onStopReplyOnly}
+                  />
+                ) : (
+                  <ComposerSubmit
+                    label={t("composer.send.default")}
+                    status={status}
+                  />
+                )}
               </div>
-            ) : null}
-          </>
-        ) : (
-          <QuestionnaireComposer
-            onRespond={onRespond}
-            part={pendingQuestionnaire}
-          />
-        )}
-      </Column>
-    </BackgroundActivityProvider>
+            </ComposerFooter>
+          </Composer>
+          {showConfiguration ? (
+            <div className="flex">
+              <ProjectSelect
+                locked={projectLocked}
+                onProjectChange={onProjectChange}
+                projectId={projectId}
+                projects={projects}
+              />
+            </div>
+          ) : null}
+        </>
+      ) : (
+        <QuestionnaireComposer
+          onRespond={onRespond}
+          part={pendingQuestionnaire}
+        />
+      )}
+    </Column>
   );
 }

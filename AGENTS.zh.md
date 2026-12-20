@@ -22,7 +22,7 @@
 ## 评审清单
 
 - [ ] 拉取远端改动之后、开始干活之前跑 `vp install`。
-- [ ] 跑 `vp check` 与 `vp test`，格式化、lint、类型检查并测试改动。
+- [ ] 跑 `vp check`、`vp run typecheck` 与 `vp test`，格式化、lint、类型检查并测试改动。也可以在本地跑 `vp run ready` 对齐 CI。
 - [ ] 看 `vite.config.ts` 里有没有任务、`package.json` 里有没有验证要用的脚本，用 `vp run
 <script>` 跑它们。
 - [ ] 若安装、运行时或包管理的行为不对，跑 `vp env doctor`，求助时带上它的输出。
@@ -38,8 +38,7 @@
 需要人在浏览器里证明的事，以及每件事要的现场：`docs/testing/subagent-acceptance.md` 和
 `docs/testing/session-client-acceptance.md`。
 
-要在浏览器里跑：端到端用例看 `docs/testing/e2e.md`（浏览器和它的库都在 `.e2e/` 下，需要两
-个环境变量），工作台和截图看 `docs/development/storybook.md`。
+要跑一条端到端用例：`vp run e2e e2e/<file>.e2e.ts`（任务名和路径之间不要加 `--`）。浏览器和它的库都在 `.e2e/` 下，需要两个环境变量；详见 `docs/testing/e2e.md`。工作台和截图看 `docs/development/storybook.md`。
 
 ## Agent skills
 
