@@ -6,7 +6,7 @@
  * because a Side Session draws the same thing under the host's Model. This file
  * owns what is only true of a top-level session: the session row's
  * configuration, the panel controller, the conversation client, and the address
- * that names a subagent or a Side Session.
+ * that names a subagent or a Side Session. See ADR 0075.
  */
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";

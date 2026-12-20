@@ -6,7 +6,7 @@
  * address hook is the only place that writes a selection to the query string.
  * A selection that the address already names when the session mounts opens its
  * tab at once; a later address change opens the named tab too, without a
- * request prop or an effect that copies it into the tab state.
+ * request prop or an effect that copies it into the tab state. See ADR 0075.
  */
 import * as React from "react";
 

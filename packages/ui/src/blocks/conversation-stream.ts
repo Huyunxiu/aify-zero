@@ -4,7 +4,7 @@
  * One client owns the stream and the background activity of a session. The page
  * that mounts it owns the client near the top of its tree; the body and the
  * session panel read only the slices they need, so no state travels back up
- * from the body with an effect.
+ * from the body with an effect. See ADR 0075.
  */
 import { TITLE_PART_KIND, TITLE_PLUGIN_ID } from "@workspace/agent-client";
 import type { AgentStreamEvent, AgentToolSet } from "@workspace/agent-client";

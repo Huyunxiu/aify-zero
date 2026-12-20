@@ -5,7 +5,7 @@
  * renders that state and calls the controller's commands; it has no request
  * props and no effects that copy a request into a tab. A view added to the
  * panel joins `SessionPanelView`, its icon and label tables, and its own branch
- * in `TabContent`, which ends in an exhaustive check.
+ * in `TabContent`, which ends in an exhaustive check. See ADR 0075.
  */
 import type { BotSummary } from "@workspace/agent-client";
 import type { ModelEffort } from "@workspace/shared/constants";
