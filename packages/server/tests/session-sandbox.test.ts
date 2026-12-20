@@ -1,12 +1,80 @@
+import type { BotSandboxConfig } from "@workspace/agent-client";
 import { HOST_BACKEND } from "@workspace/sandbox";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { createSandboxRegistry } from "../src/sandbox/registry";
+import { clampSandbox, createSandboxRegistry } from "../src/sandbox/registry";
 
 const input = (sessionId: string) => ({
   sessionId,
   projectDirs: ["/tmp"],
   sessionDir: "/tmp/sessions",
+});
+
+const sandboxConfig = (
+  adapter: "inherit" | "host" | "isolated" | "apple-container",
+  options: { image?: string; isolateHome?: boolean } = {}
+): BotSandboxConfig => ({
+  adapter,
+  isolateHome: options.isolateHome ?? false,
+  ...(options.image === undefined ? {} : { image: options.image }),
+});
+
+describe(clampSandbox, () => {
+  test("keeps the target Bot's level when the parent is weaker", () => {
+    expect(
+      clampSandbox(sandboxConfig("host"), sandboxConfig("isolated"), {})
+    ).toStrictEqual(sandboxConfig("isolated"));
+  });
+
+  test("takes the parent's level when the target Bot is weaker", () => {
+    expect(
+      clampSandbox(sandboxConfig("isolated"), sandboxConfig("host"), {})
+    ).toStrictEqual(sandboxConfig("isolated"));
+  });
+
+  test("resolves inherit before comparing", () => {
+    expect(
+      clampSandbox(sandboxConfig("inherit"), sandboxConfig("host"), {
+        AIFY_SANDBOX_ADAPTER: "isolated",
+      })
+    ).toStrictEqual(sandboxConfig("isolated"));
+  });
+
+  test("keeps the target Bot's image and isolated home", () => {
+    expect(
+      clampSandbox(
+        sandboxConfig("host"),
+        sandboxConfig("apple-container", {
+          image: "alpine",
+          isolateHome: true,
+        }),
+        {}
+      )
+    ).toStrictEqual({
+      adapter: "apple-container",
+      image: "alpine",
+      isolateHome: true,
+    });
+  });
+
+  test("rejects an unknown environment adapter instead of falling back", () => {
+    expect(() =>
+      clampSandbox(sandboxConfig("inherit"), sandboxConfig("host"), {
+        AIFY_SANDBOX_ADAPTER: "docker",
+      })
+    ).toThrow('Unknown AIFY_SANDBOX_ADAPTER: "docker"');
+  });
+
+  test("rejects an unknown explicit adapter instead of falling back", () => {
+    const unknown = {
+      adapter: "docker",
+      isolateHome: false,
+    } as unknown as BotSandboxConfig;
+
+    expect(() => clampSandbox(sandboxConfig("host"), unknown, {})).toThrow(
+      'Unknown sandbox adapter: "docker"'
+    );
+  });
 });
 
 describe(createSandboxRegistry, () => {
