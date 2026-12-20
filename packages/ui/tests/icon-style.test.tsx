@@ -2,7 +2,7 @@
 
 import { LOCAL_STORAGE_KEYS } from "@workspace/shared/constants";
 import type * as LineIcons from "kubai-icons-react/line";
-import type { ComponentType } from "react";
+import type { ComponentProps, ComponentType } from "react";
 import { act, createElement, forwardRef } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -48,11 +48,18 @@ const EXPECTED_VARIANT = {
 } as const;
 
 function IconStyleHarness() {
-  const { iconStyle, setIconStyle } = useTheme();
+  const theme = useTheme();
+  const { iconStyle, setIconStyle } = theme;
 
   return (
     <div>
       <span data-testid="icon-style">{iconStyle}</span>
+      <span data-testid="icon-keys">
+        {Object.keys(theme)
+          .filter((key) => key.toLowerCase().includes("icon"))
+          .toSorted()
+          .join(",")}
+      </span>
       <BotIcon data-testid="bot-icon" />
       {ICON_STYLES.map((style) => (
         <button
@@ -120,6 +127,28 @@ describe("icon style", () => {
     } finally {
       unmount();
     }
+  });
+
+  test("exposes only the accepted Icon Style API", () => {
+    const { container, unmount } = mountHarness();
+
+    try {
+      expect(
+        container.querySelector('[data-testid="icon-keys"]')?.textContent
+      ).toBe("iconStyle,setIconStyle");
+    } finally {
+      unmount();
+    }
+  });
+
+  test("does not accept a default Icon Style prop", () => {
+    const providerProps: ComponentProps<typeof ThemeProvider> = {
+      children: null,
+      // @ts-expect-error The accepted provider API has no defaultIconStyle prop.
+      defaultIconStyle: "solid",
+    };
+
+    expect(providerProps).toBeDefined();
   });
 
   test("changes the Icon Style through the provider", () => {
