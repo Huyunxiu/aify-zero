@@ -13,9 +13,14 @@ covers the page, the form, the firing, and the delete path.
   full-screen overlay, and the session that was open stays mounted behind it.
 - The page is one card in the main pane, the same Island card that a session and the
   Settings screens use. The header stays, and the list scrolls inside the card.
-- The overview lists every Automation with its name, Bot, Project, Output Mode, rule,
-  next run, and the `Run now` / `Edit automation` / `Delete automation` actions. Bot and
-  Project hide in a narrow window (`sm` and `md` breakpoints). A paused row says `Paused`.
+- The overview defaults to Table view and has a Grid/Table toggle, a search over name,
+  prompt, Bot, and Project, and `Awaiting review` / `Paused` filters. Table rows show
+  Name, Schedule, Bot, Project, Runs, Next run, the Enabled switch, and the row
+  `Automation actions` menu (`Run now`, `Edit automation`, `Created from` when the
+  Automation came from a chat, `Delete automation`). Cards show name, prompt, schedule,
+  Bot, and Project. In Table view, Schedule hides below `md`, Bot and Runs below `sm`,
+  and Project and Next run below `lg`; a paused row says `Paused`. A filtered-empty list
+  says `No automations match these filters.` and offers `Clear filters`.
 - The form takes an optional Name, Prompt, Bot, Project, Model and effort, Approval
   Policy, Output Mode (`Merged output` / `Isolated output`), and a rule (`daily` /
   `weekly` / `interval`). Model, effort, and policy say `Use the Bot default` when left
@@ -23,7 +28,9 @@ covers the page, the form, the firing, and the delete path.
 - The Time Zone line names the zone the rule freezes, or says the rule follows this
   machine's clock when the setting is empty. A calendar rule keeps the zone it was
   written in.
-- `Run now` fires immediately and leaves the scheduled time alone.
+- `Run now` fires immediately and leaves the scheduled time alone. With Isolated output,
+  a run whose previous run is still active is skipped and the toast says
+  `The previous run is still going, so this run was skipped.`
 - The first run creates the sidebar folder: the name, and one count at the right edge. A
   run that waits for review replaces the count with its review badge. An Automation with
   no run has no folder. A run's row reads `YYYY-MM-DD HH:mm · <summary>`.
@@ -31,8 +38,12 @@ covers the page, the form, the firing, and the delete path.
   `/automations` and marks it.
 - Pausing keeps the configured time; re-enabling computes the next strictly future
   firing, so a pause never fires a backlog.
-- Deleting asks first, names how many runs go with it, and soft-deletes those runs. The
-  chat it was created from stays.
+- Deleting asks first and names how many runs go with it. The run sessions go through
+  the same Delete Session lifecycle as a session (subtree, memory state, inbox/outbox,
+  timers, background work, Sandboxes); the API answers `{ deleted, deletedSessionIds }`.
+  Any running run (or busy Side Session) refuses the whole delete with `SESSION_BUSY`
+  before a session is removed, and the Automation stays. The chat it was created from
+  stays.
 
 ## How to get to it (user POV)
 
@@ -40,7 +51,8 @@ Open the app and press `Automations` under `New Session`. Press `New automation`
 Prompt, pick a Model, choose a rule, and press `Create`. The row appears in the overview and
 the sidebar has no folder yet.
 
-Press `Run now`. The toast says the Automation is running, a folder grows in the sidebar,
+Open the row's `Automation actions` menu and choose `Run now`. The toast says the
+Automation is running, a folder grows in the sidebar,
 and the run appears inside it after a few seconds. Press the run row to read the notice
 (`Automation fired`) and the answer beside it. Go back with `Automations`, or use the
 folder's `Open automation`.
@@ -82,5 +94,7 @@ vp exec playwright test --config e2e/playwright.config.ts e2e/automation.e2e.ts
   took the overlay path that Settings uses.
 - A run that waits for approval keeps the badge on the approval count, which wins over the
   unread count.
+- Deleting an Automation while any of its runs is running answers `SESSION_BUSY` and
+  changes nothing. Wait for the run to finish, then delete.
 - The row a deep link names carries `aria-current="true"`. Assert the row, not a count:
   with one Automation a count proves nothing about which row is marked.

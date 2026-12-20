@@ -956,7 +956,7 @@ const driveAutomations = async (context: DriveContext): Promise<void> => {
   await screenshot(context, "02-page-empty");
 
   // The form: Prompt, Model, and an interval rule.
-  await page.getByRole("button", { name: "New automation" }).click();
+  await page.getByRole("button", { name: "New automation" }).first().click();
   await page.getByLabel("Prompt").fill(AUTOMATION_PROMPT);
   await page.locator("#automation-model").click();
   await page.getByRole("option", { name: /fake-fast/u }).click();
@@ -995,7 +995,14 @@ const driveAutomations = async (context: DriveContext): Promise<void> => {
   const dueBefore = (
     beforeRun.json as { json?: { automation?: { dueAt?: number } } }
   ).json?.automation?.dueAt;
-  await page.getByRole("button", { name: "Run now" }).first().click();
+  const automationRow = page
+    .getByRole("row")
+    .filter({ hasText: AUTOMATION_PROMPT })
+    .first();
+  await automationRow
+    .getByRole("button", { name: "Automation actions" })
+    .click();
+  await page.getByRole("menuitem", { name: "Run now" }).click();
   await expect(page.getByText("The automation is running.")).toBeVisible({
     timeout: 20_000,
   });
@@ -1101,7 +1108,9 @@ const driveAutomations = async (context: DriveContext): Promise<void> => {
   await screenshot(context, "07-marked");
 
   // Delete the Automation: the row and its runs go, through the confirmation.
-  await page.getByRole("button", { name: "Delete automation" }).first().click();
+  const markedRow = page.locator('[aria-current="true"]');
+  await markedRow.getByRole("button", { name: "Automation actions" }).click();
+  await page.getByRole("menuitem", { name: "Delete automation" }).click();
   const confirm = page.getByRole("button", { name: "Delete", exact: true });
   await expect(confirm).toBeVisible({ timeout: 20_000 });
   await confirm.click();

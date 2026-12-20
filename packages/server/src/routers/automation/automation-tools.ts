@@ -19,11 +19,13 @@ import {
 import type { AutomationStore } from "../../storage/automation-store";
 import type { ProjectRepository } from "../project/project.repository";
 import type { SettingsService } from "../settings/settings.service";
+import type { AutomationService } from "./automation.service";
 
 export interface AutomationToolsPortDeps {
   readonly store: AutomationStore;
   readonly projects: Pick<ProjectRepository, "findById">;
   readonly settings: Pick<SettingsService, "findConfiguredModel">;
+  readonly deleteAutomation: AutomationService["deleteAutomation"];
 }
 
 /** The instruction every refused reference ends with. */
@@ -230,8 +232,9 @@ export function createAutomationToolsPort(
 
     delete: async ({ botId, automationId }) => {
       await owned(automationId, botId);
+      const result = await deps.deleteAutomation(automationId);
 
-      return await deps.store.delete(automationId);
+      return result.deleted;
     },
   };
 }

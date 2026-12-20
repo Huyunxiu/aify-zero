@@ -150,10 +150,14 @@ function createDeps(overrides: Partial<SessionHostDependencies> = {}) {
         approvalPolicy: "edit" as const,
         activeStreamId: null,
         allowRules: [],
+        status: "idle" as const,
       })
     ),
     findSessionRow: vi.fn<SessionHostStore["findSessionRow"]>(() =>
       Promise.resolve(null)
+    ),
+    listSideSessions: vi.fn<SessionHostStore["listSideSessions"]>(() =>
+      Promise.resolve([])
     ),
     updateSessionById: vi.fn<SessionHostStore["updateSessionById"]>(() =>
       Promise.resolve(1)
@@ -405,6 +409,7 @@ describe("session host", () => {
         approvalPolicy: "edit",
         activeStreamId: null,
         allowRules: [],
+        status: "idle",
       });
       await host.enqueueInboxItem({
         sessionId: "s-attached",
@@ -424,6 +429,7 @@ describe("session host", () => {
         approvalPolicy: "edit",
         activeStreamId: null,
         allowRules: [],
+        status: "idle",
       });
       await host.enqueueInboxItem({
         sessionId: "s-detached",
@@ -634,6 +640,88 @@ describe("session host", () => {
       expect(sandboxMocks.release).not.toHaveBeenCalled();
     });
 
+    test("deleteSessions refuses before any write when a later root is running", async () => {
+      const { host, runnerMocks, storeMocks, sandboxMocks } = createDeps();
+      storeMocks.getSessionById
+        .mockResolvedValueOnce({
+          botId: "default",
+          projectId: null,
+          approvalPolicy: "edit",
+          activeStreamId: null,
+          allowRules: [],
+          status: "idle",
+        })
+        .mockResolvedValueOnce({
+          botId: "default",
+          projectId: null,
+          approvalPolicy: "edit",
+          activeStreamId: "run-2",
+          allowRules: [],
+          status: "running",
+        });
+
+      await expect(
+        host.deleteSessions(["root-1", "root-2"])
+      ).rejects.toMatchObject({ code: "SESSION_BUSY" });
+
+      expect(runnerMocks.delete).not.toHaveBeenCalled();
+      expect(sandboxMocks.release).not.toHaveBeenCalled();
+    });
+
+    test("deleteSessions refuses a busy Side Session before any write", async () => {
+      const { host, runnerMocks, storeMocks } = createDeps();
+      storeMocks.listSideSessions.mockResolvedValueOnce([
+        { id: "side-1", status: "wait_review", activeStreamId: null },
+      ]);
+
+      await expect(host.deleteSessions(["root-1"])).rejects.toMatchObject({
+        code: "SESSION_BUSY",
+      });
+
+      expect(runnerMocks.delete).not.toHaveBeenCalled();
+    });
+
+    test("deleteSessions refuses a live run whose session row looks idle", async () => {
+      const { host, runnerMocks, sandboxMocks } = createDeps();
+      runnerMocks.isSessionBusy.mockReturnValueOnce(true);
+
+      await expect(host.deleteSessions(["root-1"])).rejects.toMatchObject({
+        code: "SESSION_BUSY",
+      });
+
+      expect(runnerMocks.delete).not.toHaveBeenCalled();
+      expect(sandboxMocks.release).not.toHaveBeenCalled();
+    });
+
+    test("deleteSessions deletes each root once and releases every removed subtree", async () => {
+      const { host, runnerMocks, sandboxMocks } = createDeps();
+      runnerMocks.delete
+        .mockResolvedValueOnce({
+          removed: true,
+          sessionIds: ["root-1", "child-1"],
+        })
+        .mockResolvedValueOnce({
+          removed: true,
+          sessionIds: ["root-2"],
+        });
+
+      const result = await host.deleteSessions(["root-1", "child-1", "root-2"]);
+
+      expect(result).toStrictEqual({
+        removed: true,
+        sessionIds: ["root-1", "child-1", "root-2"],
+      });
+      expect(runnerMocks.delete.mock.calls).toStrictEqual([
+        ["root-1"],
+        ["root-2"],
+      ]);
+      expect(sandboxMocks.release.mock.calls).toStrictEqual([
+        ["root-1"],
+        ["child-1"],
+        ["root-2"],
+      ]);
+    });
+
     test("shutdown drains the runner before clearing session sandboxes", async () => {
       const order: string[] = [];
       let releaseRunner!: () => void;
@@ -702,6 +790,7 @@ describe("session host", () => {
         approvalPolicy: "edit",
         activeStreamId: "run-1",
         allowRules: [],
+        status: "running",
       });
 
       await host.stopSession("s-stop");
