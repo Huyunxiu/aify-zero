@@ -5,13 +5,13 @@ import type {
   InboxItem,
 } from "@workspace/agent-client";
 import { APICallError } from "ai";
-import type * as AiModule from "ai";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 import { AgentContext } from "../src/agent-context.js";
 import { AgentSession } from "../src/agent-session.js";
 import { Agent } from "../src/agents.js";
 import type { AgentInbox } from "../src/inbox/agent-inbox.js";
+import type { ModelGateway } from "../src/kernel/model-gateway.js";
 import type { AgentStore } from "../src/storage/index.js";
 import type { SessionRecord } from "../src/storage/types.js";
 import { executeToolCalls } from "../src/tools/execution.js";
@@ -20,24 +20,8 @@ import type { AgentToolSet } from "../src/types.js";
 import { asTurns, userTurn } from "./compaction/fixtures.js";
 import { testModel, testResolveModel } from "./helpers/model-target.js";
 import { testSandbox } from "./helpers/sandbox.js";
-import {
-  script,
-  stepResult,
-  streamTextMock,
-} from "./helpers/stream-harness.js";
-
-// `streamText` is the only place the turn loop talks to a model. The test feeds
-// it scripted steps so the loop's decision table can be exercised without a
-// provider.
-vi.mock(import("ai"), async (importOriginal) => {
-  const actual = await importOriginal<typeof AiModule>();
-  return {
-    ...actual,
-    streamText: vi.fn<
-      typeof AiModule.streamText
-    >() as unknown as typeof actual.streamText,
-  };
-});
+import { scriptedGateway, stepResult } from "./helpers/scripted-gateway.js";
+import type { ScriptedGateway } from "./helpers/scripted-gateway.js";
 
 // 重试之间的等待由 `wait-for` 自己的测试盯住；这里不让它花真实时间。
 vi.mock(import("../src/utils/wait-for.js"), () => ({
@@ -180,7 +164,7 @@ const steeringMessage = (id: string, text: string): InboxItem => ({
   createdAt: 1,
 });
 
-const makeAgent = (inbox: FakeInbox) => {
+const makeAgent = (inbox: FakeInbox, gateway: ModelGateway) => {
   const store = new FakeStore();
   const session = new AgentSession({ turns: [] });
   const context = new AgentContext({
@@ -202,6 +186,7 @@ const makeAgent = (inbox: FakeInbox) => {
     context,
     model: testModel(),
     resolveModel: testResolveModel,
+    gateway,
   });
 
   return { agent, store, session };
@@ -237,13 +222,14 @@ const runTurn = async (
   return events;
 };
 
-const lastUserMessageText = (callIndex: number): string | undefined => {
-  const call = streamTextMock.mock.calls[callIndex]?.[0] as
-    | { messages?: { role: string; content: unknown }[] }
-    | undefined;
-  // `streamText` 拿到的是本轮历史数组的引用，后续 step 会继续往同一个数组里
-  // push，所以这里按角色找最后一条 user 消息，而不是取数组末尾。
-  const message = call?.messages?.findLast(
+const lastUserMessageText = (
+  gateway: ScriptedGateway,
+  callIndex: number
+): string | undefined => {
+  const call = gateway.streamCalls[callIndex]?.request;
+  // The scripted gateway records a shallow copy of the messages at call time,
+  // so find the last user message in that snapshot.
+  const message = call?.messages.findLast(
     (candidate) => candidate.role === "user"
   );
   if (message?.role !== "user" || !Array.isArray(message.content)) {
@@ -255,7 +241,6 @@ const lastUserMessageText = (callIndex: number): string | undefined => {
 
 describe("agent steering", () => {
   beforeEach(() => {
-    streamTextMock.mockReset();
     executeToolCallsMock.mockReset();
     // 没有工具调用时，真实的执行器返回的就是这份空结果；这里必须显式给默认值，
     // 否则被 mock 的函数会返回 undefined。
@@ -270,9 +255,10 @@ describe("agent steering", () => {
   test("splits into a new user turn and assistant turn on step-boundary steering", async () => {
     const inbox = new FakeInbox();
     inbox.messages = [steeringMessage("steer-1", "Try the other path.")];
-    const { agent, session, store } = makeAgent(inbox);
+    const gateway = scriptedGateway();
+    const { agent, session, store } = makeAgent(inbox, gateway);
 
-    script(
+    gateway.script(
       stepResult({ text: "First answer." }),
       stepResult({ text: "Second answer." })
     );
@@ -280,8 +266,8 @@ describe("agent steering", () => {
     const events = await runTurn(agent, asTurns(userTurn("u1", "Start.")));
 
     expect({
-      calls: streamTextMock.mock.calls.length,
-      lastUser: lastUserMessageText(1),
+      calls: gateway.streamCalls.length,
+      lastUser: lastUserMessageText(gateway, 1),
       hasSteer: events.some((event) => event.type === "turn.steer"),
       starts: events.filter((event) => event.type === "turn.start").length,
       finishes: events.filter((event) => event.type === "turn.finish").length,
@@ -303,9 +289,10 @@ describe("agent steering", () => {
   test("delivers the final assistant turn after a steering split to onFinish", async () => {
     const inbox = new FakeInbox();
     inbox.messages = [steeringMessage("steer-1", "Try the other path.")];
-    const { agent, session } = makeAgent(inbox);
+    const gateway = scriptedGateway();
+    const { agent, session } = makeAgent(inbox, gateway);
 
-    script(
+    gateway.script(
       stepResult({ text: "First answer." }),
       stepResult({ text: "Final answer." })
     );
@@ -329,13 +316,14 @@ describe("agent steering", () => {
       inbox.messages = [];
       return Promise.resolve([]);
     };
-    const { agent, session } = makeAgent(inbox);
+    const gateway = scriptedGateway();
+    const { agent, session } = makeAgent(inbox, gateway);
 
-    script(stepResult({ text: "Only answer." }));
+    gateway.script(stepResult({ text: "Only answer." }));
 
     const events = await runTurn(agent, asTurns(userTurn("u1", "Start.")));
 
-    expect(streamTextMock).toHaveBeenCalledOnce();
+    expect(gateway.streamCalls).toHaveLength(1);
     expect(events.some((event) => event.type === "turn.steer")).toBeFalsy();
     expect(events.filter((event) => event.type === "turn.start")).toHaveLength(
       1
@@ -349,9 +337,10 @@ describe("agent steering", () => {
   test("does not rewrite already-settled steering or split turns at run end", async () => {
     const inbox = new FakeInbox();
     inbox.messages = [steeringMessage("steer-1", "Try the other path.")];
-    const { agent, store } = makeAgent(inbox);
+    const gateway = scriptedGateway();
+    const { agent, store } = makeAgent(inbox, gateway);
 
-    script(
+    gateway.script(
       stepResult({ text: "First answer." }),
       stepResult({ text: "Second answer." })
     );
@@ -373,18 +362,17 @@ describe("agent steering", () => {
   test("does not hand a steering message to the retry step", async () => {
     const inbox = new FakeInbox();
     inbox.messages = [steeringMessage("steer-1", "Try the other path.")];
-    const { agent } = makeAgent(inbox);
+    const gateway = scriptedGateway();
+    const { agent } = makeAgent(inbox, gateway);
 
-    streamTextMock.mockImplementationOnce(() => {
-      throw new APICallError({
+    gateway.script(
+      new APICallError({
         message: "Too Many Requests",
         url: "https://example.test/v1/chat",
         requestBodyValues: {},
         statusCode: 429,
         isRetryable: true,
-      });
-    });
-    script(
+      }),
       stepResult({ text: "Recovered." }),
       stepResult({ text: "With steering." })
     );
@@ -401,22 +389,24 @@ describe("agent steering", () => {
 
   test("ends the turn when no steering message is waiting", async () => {
     const inbox = new FakeInbox();
-    const { agent } = makeAgent(inbox);
+    const gateway = scriptedGateway();
+    const { agent } = makeAgent(inbox, gateway);
 
-    script(stepResult({ text: "Only answer." }));
+    gateway.script(stepResult({ text: "Only answer." }));
 
     const events = await runTurn(agent, asTurns(userTurn("u1", "Start.")));
 
-    expect(streamTextMock).toHaveBeenCalledOnce();
+    expect(gateway.streamCalls).toHaveLength(1);
     expect(events.some((event) => event.type === "turn.steer")).toBeFalsy();
   });
 
   test("keeps steering queued when the step left an invalid tool call", async () => {
     const inbox = new FakeInbox();
     inbox.messages = [steeringMessage("steer-1", "Try the other path.")];
-    const { agent } = makeAgent(inbox);
+    const gateway = scriptedGateway();
+    const { agent } = makeAgent(inbox, gateway);
 
-    script(
+    gateway.script(
       stepResult({
         toolCalls: [
           {
@@ -433,7 +423,7 @@ describe("agent steering", () => {
 
     const events = await runTurn(agent, asTurns(userTurn("u1", "Start.")));
 
-    expect(streamTextMock).toHaveBeenCalledOnce();
+    expect(gateway.streamCalls).toHaveLength(1);
     expect(events.some((event) => event.type === "turn.steer")).toBeFalsy();
     expect(inbox.messages).toHaveLength(1);
   });
@@ -441,7 +431,8 @@ describe("agent steering", () => {
   test("keeps steering queued when the step is held for approval", async () => {
     const inbox = new FakeInbox();
     inbox.messages = [steeringMessage("steer-1", "Try the other path.")];
-    const { agent } = makeAgent(inbox);
+    const gateway = scriptedGateway();
+    const { agent } = makeAgent(inbox, gateway);
 
     executeToolCallsMock.mockResolvedValueOnce({
       awaitingApproval: true,
@@ -450,7 +441,7 @@ describe("agent steering", () => {
       toolMessages: [],
     } as never);
 
-    script(
+    gateway.script(
       stepResult({
         toolCalls: [
           {
@@ -478,7 +469,7 @@ describe("agent steering", () => {
 
     const events = await runTurn(agent, asTurns(userTurn("u1", "Start.")));
 
-    expect(streamTextMock).toHaveBeenCalledOnce();
+    expect(gateway.streamCalls).toHaveLength(1);
     expect(events.some((event) => event.type === "turn.steer")).toBeFalsy();
     expect(inbox.messages).toHaveLength(1);
   });
@@ -486,7 +477,8 @@ describe("agent steering", () => {
   test("applies steering after a tool round completes", async () => {
     const inbox = new FakeInbox();
     inbox.messages = [steeringMessage("steer-1", "Try the other path.")];
-    const { agent } = makeAgent(inbox);
+    const gateway = scriptedGateway();
+    const { agent } = makeAgent(inbox, gateway);
 
     executeToolCallsMock.mockResolvedValueOnce({
       awaitingApproval: false,
@@ -495,7 +487,7 @@ describe("agent steering", () => {
       toolMessages: [{ role: "tool", content: [] }],
     } as never);
 
-    script(
+    gateway.script(
       stepResult({
         toolCalls: [
           {
@@ -524,16 +516,17 @@ describe("agent steering", () => {
 
     await runTurn(agent, asTurns(userTurn("u1", "Start.")));
 
-    expect(streamTextMock).toHaveBeenCalledTimes(2);
-    expect(lastUserMessageText(1)).toBe("Try the other path.");
+    expect(gateway.streamCalls).toHaveLength(2);
+    expect(lastUserMessageText(gateway, 1)).toBe("Try the other path.");
   });
 
   test("does not leak previous turn usage when a post-steering turn fails early", async () => {
     const inbox = new FakeInbox();
     inbox.messages = [steeringMessage("steer-1", "Try the other path.")];
-    const { agent } = makeAgent(inbox);
+    const gateway = scriptedGateway();
+    const { agent } = makeAgent(inbox, gateway);
 
-    script(
+    gateway.script(
       stepResult({ text: "First answer." }),
       stepResult({ error: new Error("upstream failed") })
     );

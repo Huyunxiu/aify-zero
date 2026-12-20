@@ -1,4 +1,3 @@
-import type * as AiModule from "ai";
 import type { ModelMessage } from "ai";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -9,11 +8,8 @@ import type {
 } from "../../src/kernel/model-gateway.js";
 import { executeToolCalls } from "../../src/tools/execution.js";
 import type * as ExecutionModule from "../../src/tools/execution.js";
-import {
-  script,
-  stepResult,
-  streamTextMock,
-} from "../helpers/stream-harness.js";
+import { scriptedGateway, stepResult } from "../helpers/scripted-gateway.js";
+import type { ScriptedGateway } from "../helpers/scripted-gateway.js";
 import { FakeStore, makeAgent, runTurn } from "../helpers/turn-agent.js";
 
 /**
@@ -25,16 +21,6 @@ import { FakeStore, makeAgent, runTurn } from "../helpers/turn-agent.js";
  * the tool are both replaced, so a case runs in milliseconds and covers the branches the
  * wire cannot reach: a model that reads no image, and the responses protocol.
  */
-vi.mock(import("ai"), async (importOriginal) => {
-  const actual = await importOriginal<typeof AiModule>();
-  return {
-    ...actual,
-    streamText: vi.fn<
-      typeof AiModule.streamText
-    >() as unknown as typeof actual.streamText,
-  };
-});
-
 vi.mock(import("../../src/tools/execution.js"), async (importOriginal) => {
   const actual = await importOriginal<typeof ExecutionModule>();
   return {
@@ -116,12 +102,10 @@ const toolStep = () =>
     ],
   });
 
-const messagesOf = (callIndex: number): ModelMessage[] => {
-  const call = streamTextMock.mock.calls[callIndex]?.[0] as
-    | { messages: ModelMessage[] }
-    | undefined;
-  return call?.messages ?? [];
-};
+const messagesOf = (
+  gateway: ScriptedGateway,
+  callIndex: number
+): ModelMessage[] => gateway.streamCalls[callIndex]?.request.messages ?? [];
 
 /** The parts of the single tool result in the request. */
 const resultParts = (messages: ModelMessage[]): unknown[] => {
@@ -146,17 +130,17 @@ const messagesAfterTheRead = async (
   resolveModel: ModelTargetResolver
 ): Promise<ModelMessage[]> => {
   executeToolCallsMock.mockResolvedValue(imageResult() as never);
-  script(toolStep(), stepResult({ text: "Done." }));
-  const { agent } = makeAgent(new FakeStore(), { resolveModel });
+  const gateway = scriptedGateway();
+  gateway.script(toolStep(), stepResult({ text: "Done." }));
+  const { agent } = makeAgent(new FakeStore(), { resolveModel, gateway });
 
   await runTurn(agent, "Look at a.png.");
 
-  return messagesOf(1);
+  return messagesOf(gateway, 1);
 };
 
 describe("images in a request", () => {
   beforeEach(() => {
-    streamTextMock.mockReset();
     executeToolCallsMock.mockReset();
   });
 

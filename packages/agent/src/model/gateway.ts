@@ -1,7 +1,8 @@
 import { createOpenAI } from "@ai-sdk/openai";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
+import { ModelEffort } from "@workspace/shared/constants";
 import type { ModelRef } from "@workspace/shared/model";
-import { generateText } from "ai";
+import { generateText, isStepCount, streamText } from "ai";
 import type {
   FinishReason,
   InferGenerateOutput,
@@ -17,7 +18,10 @@ import type {
   ModelGateway,
   ModelTarget,
   ModelTargetResolver,
+  StreamStepRequest,
+  StreamStepResult,
 } from "../kernel/model-gateway";
+import { stripToolExecution } from "../tools/execution";
 import { withOpencodeHeaders } from "./opencode";
 
 export interface ModelGatewayOptions {
@@ -56,6 +60,15 @@ function toGeneratedText<OUTPUT>(
     ...(output === undefined ? {} : { output }),
   };
 }
+
+const MODEL_EFFORT_TO_REASONING = {
+  [ModelEffort.Default]: "provider-default",
+  [ModelEffort.Off]: "none",
+  [ModelEffort.Low]: "low",
+  [ModelEffort.Medium]: "medium",
+  [ModelEffort.High]: "high",
+  [ModelEffort.Ultra]: "xhigh",
+} as const;
 
 /**
  * 按协议构造模型的 {@link ModelGateway}。
@@ -107,7 +120,32 @@ export function createModelGateway(options: ModelGatewayOptions): ModelGateway {
   };
 
   return {
-    languageModel,
+    streamStep(ref: ModelRef, request: StreamStepRequest): StreamStepResult {
+      const result = streamText({
+        instructions: request.instructions,
+        model: languageModel(ref),
+        // The SDK receives tools it can only describe. An `execute` here would
+        // run the call outside `pre_tool_call`; execution stays in the step loop.
+        tools: stripToolExecution(request.tools),
+        stopWhen: isStepCount(1),
+        // Retry belongs to the step loop. Turn off both SDK retry layers so
+        // every failed request is one visible step that the loop can decide
+        // whether to retry.
+        maxRetries: 0,
+        streamRetries: 0,
+        reasoning: request.effort
+          ? MODEL_EFFORT_TO_REASONING[request.effort]
+          : undefined,
+        messages: request.messages,
+        abortSignal: request.abortSignal,
+      });
+
+      return {
+        stream: result.stream,
+        finalStep: result.finalStep,
+        responseMessages: result.responseMessages,
+      };
+    },
     async generateText<OUTPUT extends OutputInterface = OutputInterface>(
       ref: ModelRef,
       request: GenerateTextRequest<OUTPUT>

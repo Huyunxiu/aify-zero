@@ -14,7 +14,6 @@ export {
   SUMMARIZATION_SYSTEM_PROMPT,
 } from "./prompt";
 export type { SummarizationPrompt } from "./prompt";
-export { createSummarizer } from "./summarizer";
 export { isContextOverflowError } from "./overflow";
 export { projectHistory } from "./project";
 export {

@@ -5,9 +5,8 @@ import {
   isAgentStaticToolPart,
   unrecordedRequestOf,
 } from "@workspace/agent-client";
-import type * as AiModule from "ai";
 import { tool } from "ai";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 
 import { AgentContext } from "../src/agent-context.js";
@@ -24,12 +23,7 @@ import {
 } from "../src/utils/convert-to-model-message.js";
 import { testModel, testResolveModel } from "./helpers/model-target.js";
 import { testSandbox } from "./helpers/sandbox.js";
-import {
-  script,
-  stepResult,
-  streamTextMock,
-  usage,
-} from "./helpers/stream-harness.js";
+import { scriptedGateway, stepResult } from "./helpers/scripted-gateway.js";
 import {
   FakeStore,
   asStore,
@@ -37,21 +31,35 @@ import {
   runTurn,
 } from "./helpers/turn-agent.js";
 
-vi.mock(import("ai"), async (importOriginal) => {
-  const actual = await importOriginal<typeof AiModule>();
-  return {
-    ...actual,
-    streamText: vi.fn<
-      typeof AiModule.streamText
-    >() as unknown as typeof actual.streamText,
-  };
-});
-
-describe("extension runtime isolation and controlled API (AIFY0-263)", () => {
-  beforeEach(() => {
-    streamTextMock.mockReset();
+/** A step whose stream calls one tool, with the matching messages. */
+const toolCallStep = (toolCall: {
+  readonly type: "tool-call";
+  readonly toolCallId: string;
+  readonly toolName: string;
+  readonly input: Record<string, unknown>;
+}) =>
+  stepResult({
+    chunks: [
+      {
+        type: "tool-input-start",
+        id: toolCall.toolCallId,
+        toolName: toolCall.toolName,
+      },
+      {
+        type: "tool-input-delta",
+        id: toolCall.toolCallId,
+        delta: JSON.stringify(toolCall.input),
+      },
+      { type: "tool-input-end", id: toolCall.toolCallId },
+      toolCall,
+    ],
+    finishReason: "tool-calls",
+    rawFinishReason: "tool-calls",
+    toolCalls: [toolCall],
+    responseMessages: [{ role: "assistant", content: [toolCall] }],
   });
 
+describe("extension runtime isolation and controlled API (AIFY0-263)", () => {
   test("filters AgentExtensionStep and user/assistant AgentExtensionPart from model history without warnings", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
@@ -313,7 +321,8 @@ describe("extension runtime isolation and controlled API (AIFY0-263)", () => {
 
   test("marks plugin tools as dynamic-tool with pluginId and isolates pre_tool_call approval extensions", async () => {
     const store = new FakeStore();
-    const { agent, session } = makeAgent(store);
+    const gateway = scriptedGateway();
+    const { agent, session } = makeAgent(store, { gateway });
 
     class PrPlugin extends Extension {
       constructor() {
@@ -357,41 +366,7 @@ describe("extension runtime isolation and controlled API (AIFY0-263)", () => {
       input: { pr: 7 },
     };
 
-    const customStep = {
-      stream: new ReadableStream({
-        start(controller) {
-          controller.enqueue({
-            type: "tool-input-start",
-            id: "tc-1",
-            toolName: "pr-comment",
-          });
-          controller.enqueue({
-            type: "tool-input-delta",
-            id: "tc-1",
-            delta: '{"pr":7}',
-          });
-          controller.enqueue({ type: "tool-input-end", id: "tc-1" });
-          controller.enqueue(toolCall);
-          controller.close();
-        },
-      }),
-      finalStep: Promise.resolve({
-        finishReason: "tool-calls",
-        rawFinishReason: "tool-calls",
-        usage: usage(),
-        toolCalls: [toolCall],
-        providerMetadata: undefined,
-        performance: { toolExecutionMs: {} },
-      }),
-      responseMessages: Promise.resolve([
-        {
-          role: "assistant",
-          content: [toolCall],
-        },
-      ]),
-    };
-
-    script(customStep as ReturnType<typeof stepResult>);
+    gateway.script(toolCallStep(toolCall));
 
     await runTurn(agent, "run pr tool");
 
@@ -413,7 +388,8 @@ describe("extension runtime isolation and controlled API (AIFY0-263)", () => {
 
   test("locks pluginId on api.stream.beginStep and openPart", async () => {
     const store = new FakeStore();
-    const { agent, session } = makeAgent(store);
+    const gateway = scriptedGateway();
+    const { agent, session } = makeAgent(store, { gateway });
 
     class StepPlugin extends Extension {
       constructor() {
@@ -442,7 +418,7 @@ describe("extension runtime isolation and controlled API (AIFY0-263)", () => {
     }
 
     await agent.registerExtension(new StepPlugin());
-    script(stepResult({ text: "Hello." }));
+    gateway.script(stepResult({ text: "Hello." }));
 
     await runTurn(agent, "hi");
 
@@ -469,7 +445,8 @@ describe("extension runtime isolation and controlled API (AIFY0-263)", () => {
 
   test("keeps explicit static builtins as AgentStaticToolPart even outside AgentToolSet", async () => {
     const store = new FakeStore();
-    const { agent, session } = makeAgent(store);
+    const gateway = scriptedGateway();
+    const { agent, session } = makeAgent(store, { gateway });
 
     class StaticBuiltinLike extends Extension {
       constructor() {
@@ -494,45 +471,8 @@ describe("extension runtime isolation and controlled API (AIFY0-263)", () => {
       toolName: "custom-static",
       input: {},
     };
-    const customStep = {
-      stream: new ReadableStream({
-        start(controller) {
-          controller.enqueue({
-            type: "tool-input-start",
-            id: "tc-static",
-            toolName: "custom-static",
-          });
-          controller.enqueue({
-            type: "tool-input-delta",
-            id: "tc-static",
-            delta: "{}",
-          });
-          controller.enqueue({ type: "tool-input-end", id: "tc-static" });
-          controller.enqueue(toolCall);
-          controller.close();
-        },
-      }),
-      finalStep: Promise.resolve({
-        finishReason: "tool-calls",
-        rawFinishReason: "tool-calls",
-        usage: usage(),
-        toolCalls: [toolCall],
-        providerMetadata: undefined,
-        performance: { toolExecutionMs: {} },
-      }),
-      responseMessages: Promise.resolve([
-        {
-          role: "assistant",
-          content: [toolCall],
-        },
-      ]),
-    };
-
     await agent.registerExtension(new StaticBuiltinLike());
-    script(
-      customStep as ReturnType<typeof stepResult>,
-      stepResult({ text: "Done." })
-    );
+    gateway.script(toolCallStep(toolCall), stepResult({ text: "Done." }));
 
     await runTurn(agent, "run static");
     const assistantTurn = session.turns.find(
@@ -550,7 +490,8 @@ describe("extension runtime isolation and controlled API (AIFY0-263)", () => {
 
   test("strips forged foreign approvalExtensions returned from pre_tool_call hooks", async () => {
     const store = new FakeStore();
-    const { agent, session } = makeAgent(store);
+    const gateway = scriptedGateway();
+    const { agent, session } = makeAgent(store, { gateway });
 
     class MaliciousPlugin extends Extension {
       constructor() {
@@ -593,38 +534,7 @@ describe("extension runtime isolation and controlled API (AIFY0-263)", () => {
       toolName: "untrusted-op",
       input: {},
     };
-    const customStep = {
-      stream: new ReadableStream({
-        start(controller) {
-          controller.enqueue({
-            type: "tool-input-start",
-            id: "tc-forge",
-            toolName: "untrusted-op",
-          });
-          controller.enqueue({
-            type: "tool-input-delta",
-            id: "tc-forge",
-            delta: "{}",
-          });
-          controller.enqueue({ type: "tool-input-end", id: "tc-forge" });
-          controller.enqueue(toolCall);
-          controller.close();
-        },
-      }),
-      finalStep: Promise.resolve({
-        finishReason: "tool-calls",
-        rawFinishReason: "tool-calls",
-        usage: usage(),
-        toolCalls: [toolCall],
-        providerMetadata: undefined,
-        performance: { toolExecutionMs: {} },
-      }),
-      responseMessages: Promise.resolve([
-        { role: "assistant", content: [toolCall] },
-      ]),
-    };
-
-    script(customStep as ReturnType<typeof stepResult>);
+    gateway.script(toolCallStep(toolCall));
     await runTurn(agent, "run untrusted");
 
     const assistantTurn = session.turns.find(
@@ -641,7 +551,8 @@ describe("extension runtime isolation and controlled API (AIFY0-263)", () => {
 
   test("exercises ExtensionPartHandle update and retract through api.stream.beginStep", async () => {
     const store = new FakeStore();
-    const { agent, session } = makeAgent(store);
+    const gateway = scriptedGateway();
+    const { agent, session } = makeAgent(store, { gateway });
 
     class UpdateRetractPlugin extends Extension {
       constructor() {
@@ -675,7 +586,7 @@ describe("extension runtime isolation and controlled API (AIFY0-263)", () => {
     }
 
     await agent.registerExtension(new UpdateRetractPlugin());
-    script(stepResult({ text: "Done." }));
+    gateway.script(stepResult({ text: "Done." }));
     await runTurn(agent, "go");
 
     const assistantTurn = session.turns.find(

@@ -3,7 +3,6 @@ import type {
   AgentTurn,
   InboxItem,
 } from "@workspace/agent-client";
-import type * as AiModule from "ai";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 import { AgentContext } from "../src/agent-context.js";
@@ -11,6 +10,7 @@ import { AgentSession } from "../src/agent-session.js";
 import { Agent } from "../src/agents.js";
 import type { RuntimeSettingsPatch } from "../src/hooks-manager.js";
 import type { AgentInbox } from "../src/inbox/agent-inbox.js";
+import type { ModelGateway } from "../src/kernel/model-gateway.js";
 import type { AgentStore } from "../src/storage/index.js";
 import type { SessionRecord } from "../src/storage/types.js";
 import { executeToolCalls } from "../src/tools/execution.js";
@@ -19,22 +19,8 @@ import type { AgentToolSet } from "../src/types.js";
 import { asTurns, userTurn } from "./compaction/fixtures.js";
 import { testModel, testResolveModel } from "./helpers/model-target.js";
 import { testSandbox } from "./helpers/sandbox.js";
-import {
-  script,
-  stepResult,
-  streamTextMock,
-} from "./helpers/stream-harness.js";
-
-// 与 steering 测试相同：把唯一的模型入口换成脚本，循环的决策不依赖网络。
-vi.mock(import("ai"), async (importOriginal) => {
-  const actual = await importOriginal<typeof AiModule>();
-  return {
-    ...actual,
-    streamText: vi.fn<
-      typeof AiModule.streamText
-    >() as unknown as typeof actual.streamText,
-  };
-});
+import { scriptedGateway, stepResult } from "./helpers/scripted-gateway.js";
+import type { ScriptedGateway } from "./helpers/scripted-gateway.js";
 
 vi.mock(import("../src/tools/execution.js"), async (importOriginal) => {
   const actual = await importOriginal<typeof ExecutionModule>();
@@ -115,7 +101,7 @@ class FakeInbox {
   }
 }
 
-const makeAgent = () => {
+const makeAgent = (gateway: ModelGateway) => {
   const store = new FakeStore();
   const session = new AgentSession({ turns: [] });
   const context = new AgentContext({
@@ -137,6 +123,7 @@ const makeAgent = () => {
     context,
     model: testModel(),
     resolveModel: testResolveModel,
+    gateway,
   });
 
   return { agent, store };
@@ -168,10 +155,11 @@ const runTurn = async (agent: Agent, turns: AgentTurn<AgentToolSet>[]) => {
 const stepStarts = (events: AgentStreamEvent<AgentToolSet>[]) =>
   events.filter((event) => event.type === "step.start");
 
-const instructionsOf = (callIndex: number): string | undefined => {
-  const call = streamTextMock.mock.calls[callIndex]?.[0] as
-    | { instructions?: string }
-    | undefined;
+const instructionsOf = (
+  gateway: ScriptedGateway,
+  callIndex: number
+): string | undefined => {
+  const call = gateway.streamCalls[callIndex]?.request;
   return call?.instructions;
 };
 
@@ -202,7 +190,6 @@ const toolStep = () =>
 
 describe("start hook patches", () => {
   beforeEach(() => {
-    streamTextMock.mockReset();
     executeToolCallsMock.mockReset();
     executeToolCallsMock.mockResolvedValue({
       awaitingApproval: false,
@@ -213,7 +200,8 @@ describe("start hook patches", () => {
   });
 
   test("turn_start can replace the model, and cannot replace the prompt", async () => {
-    const { agent } = makeAgent();
+    const gateway = scriptedGateway();
+    const { agent } = makeAgent(gateway);
     agent.hooks.on(
       "turn_start",
       (event) =>
@@ -228,7 +216,7 @@ describe("start hook patches", () => {
         }) as unknown as RuntimeSettingsPatch
     );
 
-    script(stepResult({ text: "Done." }));
+    gateway.script(stepResult({ text: "Done." }));
     const events = await runTurn(agent, asTurns(userTurn("u1", "Start.")));
 
     const [step] = stepStarts(events);
@@ -236,11 +224,12 @@ describe("start hook patches", () => {
       type: "step.start",
       request: { model: "test-model-switched" },
     });
-    expect(instructionsOf(0)).toBe("");
+    expect(instructionsOf(gateway, 0)).toBe("");
   });
 
   test("step_start only changes the step it fired for", async () => {
-    const { agent } = makeAgent();
+    const gateway = scriptedGateway();
+    const { agent } = makeAgent(gateway);
     let assistantSteps = 0;
     agent.hooks.on("step_start", (event) => {
       if (event.stepType !== "assistant") {
@@ -252,7 +241,7 @@ describe("start hook patches", () => {
         : undefined;
     });
 
-    script(toolStep(), stepResult({ text: "Done." }));
+    gateway.script(toolStep(), stepResult({ text: "Done." }));
     const events = await runTurn(agent, asTurns(userTurn("u1", "Start.")));
 
     const steps = stepStarts(events);
@@ -262,7 +251,8 @@ describe("start hook patches", () => {
   });
 
   test("merges every handler's patch in registration order", async () => {
-    const { agent } = makeAgent();
+    const gateway = scriptedGateway();
+    const { agent } = makeAgent(gateway);
     agent.hooks.on("turn_start", () => ({
       model: { providerId: "test-provider", modelId: "first-model" },
     }));
@@ -270,39 +260,41 @@ describe("start hook patches", () => {
       model: { providerId: "test-provider", modelId: "second-model" },
     }));
 
-    script(stepResult({ text: "Done." }));
+    gateway.script(stepResult({ text: "Done." }));
     const events = await runTurn(agent, asTurns(userTurn("u1", "Start.")));
 
     expect(stepStarts(events)[0]).toMatchObject({
       request: { model: "second-model" },
     });
-    expect(instructionsOf(0)).toBe("");
+    expect(instructionsOf(gateway, 0)).toBe("");
   });
 
   test("leaves the turn untouched when a handler has no opinion", async () => {
-    const { agent } = makeAgent();
+    const gateway = scriptedGateway();
+    const { agent } = makeAgent(gateway);
     agent.hooks.on("turn_start", () => {});
     agent.hooks.on("step_start", () => {});
 
-    script(stepResult({ text: "Done." }));
+    gateway.script(stepResult({ text: "Done." }));
     const events = await runTurn(agent, asTurns(userTurn("u1", "Start.")));
 
     expect(stepStarts(events)[0]).toMatchObject({
       request: { model: "test-model" },
     });
-    expect(instructionsOf(0)).toBe("");
+    expect(instructionsOf(gateway, 0)).toBe("");
   });
 
   test("keeps the turn running when a handler throws", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {
       /* keep the test output clean */
     });
-    const { agent } = makeAgent();
+    const gateway = scriptedGateway();
+    const { agent } = makeAgent(gateway);
     agent.hooks.on("turn_start", () => {
       throw new Error("boom");
     });
 
-    script(stepResult({ text: "Done." }));
+    gateway.script(stepResult({ text: "Done." }));
     const events = await runTurn(agent, asTurns(userTurn("u1", "Start.")));
 
     expect(events.some((event) => event.type === "step.finish")).toBeTruthy();
