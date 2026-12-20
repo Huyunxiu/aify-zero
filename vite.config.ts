@@ -91,6 +91,12 @@ export default defineConfig({
       "typescript/no-empty-interface": "allow",
       "unicorn/filename-case": "allow",
       "unicorn/empty-brace-spaces": "allow",
+      // An explicit `undefined` argument can be required by a React type or
+      // change a call's arity. Do not erase arguments or arrow-function bodies.
+      "unicorn/no-useless-undefined": [
+        "error",
+        { checkArguments: false, checkArrowFunctionBody: false },
+      ],
     },
   },
   test: {
