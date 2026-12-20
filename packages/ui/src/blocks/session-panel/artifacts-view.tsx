@@ -3,9 +3,9 @@ import type { ArtifactSummary } from "@workspace/agent-client";
 import { Badge } from "@workspace/ui/components/badge";
 import { Switch } from "@workspace/ui/components/switch";
 import { toast } from "@workspace/ui/components/toast";
+import { LayersIcon } from "@workspace/ui/icons";
 import { client } from "@workspace/ui/lib/orpc";
 import { cn } from "@workspace/ui/lib/utils";
-import { LayersIcon } from "lucide-react";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 

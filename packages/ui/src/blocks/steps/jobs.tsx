@@ -1,4 +1,4 @@
-import { SquareActivityIcon } from "lucide-react";
+import { SquareActivityIcon } from "@workspace/ui/icons";
 import type { ReactNode } from "react";
 
 import { ToolPartError, ToolSection } from "../tool-panels";

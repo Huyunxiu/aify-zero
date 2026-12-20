@@ -5,7 +5,7 @@ import type {
   SessionStatus,
   TurnSummary,
 } from "@workspace/agent-client";
-import { SplitIcon } from "lucide-react";
+import { SplitIcon } from "@workspace/ui/icons";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 

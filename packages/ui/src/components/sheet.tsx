@@ -5,7 +5,7 @@ import * as SheetPrimitive from "@ui-sdk/react/dialog"
 
 import { cn } from "@workspace/ui/lib/utils"
 import { Button } from "@workspace/ui/components/button"
-import { XIcon } from "lucide-react"
+import { XIcon } from "@workspace/ui/icons"
 
 function Sheet({ ...props }: React.ComponentProps<typeof SheetPrimitive.Dialog>) {
   return <SheetPrimitive.Dialog {...props} />

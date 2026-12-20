@@ -1,4 +1,4 @@
-import { SearchIcon } from "lucide-react";
+import { SearchIcon } from "@workspace/ui/icons";
 import type { ReactNode } from "react";
 
 import { ToolPanels } from "../tool-panels";

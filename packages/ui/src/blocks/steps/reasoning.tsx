@@ -1,4 +1,4 @@
-import { BrainIcon } from "lucide-react";
+import { BrainIcon } from "@workspace/ui/icons";
 
 import { MarkdownStep } from "./markdown-step";
 import type { StepViewProps } from "./types";

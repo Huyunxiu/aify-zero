@@ -2,16 +2,16 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { getErrorMessage } from "@workspace/shared/errors";
 import { Button } from "@workspace/ui/components/button";
 import { toast } from "@workspace/ui/components/toast";
-import { invalidateArtifacts } from "@workspace/ui/lib/artifacts-changed";
-import { hasDesktopBridge } from "@workspace/ui/lib/desktop";
-import { client } from "@workspace/ui/lib/orpc";
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
   Maximize2Icon,
   RotateCcwIcon,
   Trash2Icon,
-} from "lucide-react";
+} from "@workspace/ui/icons";
+import { invalidateArtifacts } from "@workspace/ui/lib/artifacts-changed";
+import { hasDesktopBridge } from "@workspace/ui/lib/desktop";
+import { client } from "@workspace/ui/lib/orpc";
 import { useTranslation } from "react-i18next";
 
 import { ArtifactDetailTab } from "../preview/artifact-detail";

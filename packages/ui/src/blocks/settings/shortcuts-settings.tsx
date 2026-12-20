@@ -2,7 +2,7 @@ import { formatShortcut, SHORTCUT_IDS } from "@workspace/shared/shortcut";
 import type { ShortcutId, ShortcutProblem } from "@workspace/shared/shortcut";
 import { Button } from "@workspace/ui/components/button";
 import { Kbd } from "@workspace/ui/components/kbd";
-import { XIcon } from "lucide-react";
+import { XIcon } from "@workspace/ui/icons";
 import { Fragment } from "react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";

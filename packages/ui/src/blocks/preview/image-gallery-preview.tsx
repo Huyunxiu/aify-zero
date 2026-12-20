@@ -1,12 +1,12 @@
 import type { ArtifactFileEntry } from "@workspace/agent-client";
 import { Button } from "@workspace/ui/components/button";
-import { cn } from "@workspace/ui/lib/utils";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
   ZoomInIcon,
   ZoomOutIcon,
-} from "lucide-react";
+} from "@workspace/ui/icons";
+import { cn } from "@workspace/ui/lib/utils";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 

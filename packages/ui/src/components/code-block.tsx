@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
-import { CheckIcon, CopyIcon, WrapTextIcon } from "lucide-react"
+import { CheckIcon, CopyIcon, WrapTextIcon } from "@workspace/ui/icons"
 
 import { cn } from "@workspace/ui/lib/utils"
 

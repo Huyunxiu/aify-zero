@@ -5,9 +5,9 @@ import type {
   ArtifactRevision,
 } from "@workspace/agent-client";
 import { Badge } from "@workspace/ui/components/badge";
+import { LayersIcon, XIcon } from "@workspace/ui/icons";
 import { client } from "@workspace/ui/lib/orpc";
 import { cn } from "@workspace/ui/lib/utils";
-import { LayersIcon, XIcon } from "lucide-react";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 

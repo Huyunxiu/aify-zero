@@ -1,4 +1,4 @@
-import type { LucideIcon } from "lucide-react";
+import type { IconComponent } from "@workspace/ui/icons";
 import {
   BookOpen,
   Keyboard,
@@ -6,10 +6,10 @@ import {
   Palette,
   Plug,
   UserCog,
-} from "lucide-react";
+} from "@workspace/ui/icons";
 
 export type SettingsSection = {
-  readonly icon: LucideIcon;
+  readonly icon: IconComponent;
   readonly titleKey:
     | "settings.general.title"
     | "settings.appearance.title"

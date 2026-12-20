@@ -10,8 +10,8 @@ import {
   SelectTrigger,
 } from "@workspace/ui/components/select";
 import { SelectScrollArea } from "@workspace/ui/components/select-scroll-area";
+import { Pencil } from "@workspace/ui/icons";
 import { cn } from "@workspace/ui/lib/utils";
-import { Pencil } from "lucide-react";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 

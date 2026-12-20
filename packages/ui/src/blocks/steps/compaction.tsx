@@ -1,4 +1,4 @@
-import { Minimize2Icon } from "lucide-react";
+import { Minimize2Icon } from "@workspace/ui/icons";
 
 import { formatTokens } from "../compaction-message";
 import { RenderedSection } from "../tool-panels";

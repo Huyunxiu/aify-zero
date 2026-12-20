@@ -4,9 +4,9 @@ import {
   InputGroupButton,
 } from "@workspace/ui/components/input-group";
 import { Spinner } from "@workspace/ui/components/spinner";
+import { CornerDownLeftIcon, ImageIcon, XIcon } from "@workspace/ui/icons";
 import { cn } from "@workspace/ui/lib/utils";
 import type { ChatStatus } from "ai";
-import { CornerDownLeftIcon, ImageIcon, XIcon } from "lucide-react";
 import type { ComponentProps } from "react";
 import { useCallback } from "react";
 

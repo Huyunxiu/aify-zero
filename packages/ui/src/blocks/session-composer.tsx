@@ -9,7 +9,6 @@ import type {
 } from "@workspace/agent-client";
 import type { ModelEffort } from "@workspace/shared/constants";
 import type { ModelRef } from "@workspace/shared/model";
-import type { ChatStatus } from "ai";
 import {
   AlertTriangleIcon,
   ChevronDownIcon,
@@ -17,7 +16,8 @@ import {
   PlusIcon,
   Rows3Icon,
   ShieldCheckIcon,
-} from "lucide-react";
+} from "@workspace/ui/icons";
+import type { ChatStatus } from "ai";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 

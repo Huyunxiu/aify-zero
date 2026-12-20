@@ -1,4 +1,4 @@
-import { ListChecksIcon } from "lucide-react";
+import { ListChecksIcon } from "@workspace/ui/icons";
 import type { ReactNode } from "react";
 
 import { QuestionnaireCard, QuestionnaireSummary } from "../questionnaire";

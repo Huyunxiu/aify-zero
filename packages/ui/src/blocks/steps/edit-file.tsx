@@ -1,4 +1,4 @@
-import { FilePenIcon } from "lucide-react";
+import { FilePenIcon } from "@workspace/ui/icons";
 import type { ReactNode } from "react";
 
 import { ToolPanels, RenderedSection } from "../tool-panels";

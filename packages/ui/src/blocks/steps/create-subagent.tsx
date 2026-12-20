@@ -2,7 +2,7 @@ import type {
   SessionStatus as ChildSessionStatus,
   SubagentDelegateBot,
 } from "@workspace/agent-client";
-import { ArrowUpRightIcon, BotIcon } from "lucide-react";
+import { ArrowUpRightIcon, BotIcon } from "@workspace/ui/icons";
 import type { ReactNode } from "react";
 
 import {

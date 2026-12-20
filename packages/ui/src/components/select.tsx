@@ -1,6 +1,6 @@
 import type * as React from "react"
 import * as SelectPrimitive from "@ui-sdk/react/select"
-import { CheckIcon, ChevronDownIcon } from "lucide-react"
+import { CheckIcon, ChevronDownIcon } from "@workspace/ui/icons"
 
 import { InputGroup } from "@workspace/ui/components/input-group"
 import { cn } from "@workspace/ui/lib/utils"

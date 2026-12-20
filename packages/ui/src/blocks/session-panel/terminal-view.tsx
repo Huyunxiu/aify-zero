@@ -17,11 +17,11 @@ import {
 } from "@workspace/shared/terminal-protocol";
 import type { TerminalClientControl } from "@workspace/shared/terminal-protocol";
 import { Button } from "@workspace/ui/components/button";
+import { RotateCcwIcon } from "@workspace/ui/icons";
 import type { WTerm } from "@wterm/dom";
 import { GhosttyCore } from "@wterm/ghostty";
 import ghosttyWasmUrl from "@wterm/ghostty/ghostty-vt.wasm?url";
 import { Terminal, useTerminal } from "@wterm/react";
-import { RotateCcwIcon } from "lucide-react";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 

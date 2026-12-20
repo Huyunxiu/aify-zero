@@ -1,5 +1,5 @@
 import { redirect } from "@tanstack/react-router";
-import type { LucideIcon } from "lucide-react";
+import type { IconComponent } from "@workspace/ui/icons";
 import {
   BotIcon,
   BrainCircuitIcon,
@@ -8,7 +8,7 @@ import {
   ShieldCheckIcon,
   SparklesIcon,
   UsersIcon,
-} from "lucide-react";
+} from "@workspace/ui/icons";
 
 export type BotSectionKey =
   | "general"
@@ -24,7 +24,7 @@ export type BotSectionPath = `/bots/$botId/settings/${BotSectionKey}`;
 
 export type BotSection = {
   readonly key: BotSectionKey;
-  readonly icon: LucideIcon;
+  readonly icon: IconComponent;
   readonly titleKey: `bots.sections.${BotSectionKey}`;
   readonly to: BotSectionPath;
 };

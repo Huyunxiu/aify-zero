@@ -5,8 +5,8 @@ import type {
   ContextBreakdownItem,
 } from "@workspace/agent-client";
 import { CONTEXT_BREAKDOWN_CATEGORY_KEYS } from "@workspace/agent-client";
+import { ChevronRightIcon } from "@workspace/ui/icons";
 import type { TFunction } from "i18next";
-import { ChevronRightIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { cn } from "../lib/utils";

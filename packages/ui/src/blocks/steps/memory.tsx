@@ -1,5 +1,5 @@
 import type { AgentToolPart, AgentToolSet } from "@workspace/agent-client";
-import { BookOpenIcon } from "lucide-react";
+import { BookOpenIcon } from "@workspace/ui/icons";
 
 import { ToolPanels } from "../tool-panels";
 import { StepFrame, StepLabel, StepShell } from "./shell";

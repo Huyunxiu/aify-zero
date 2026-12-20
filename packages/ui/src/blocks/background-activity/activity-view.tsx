@@ -7,7 +7,7 @@
  * output under itself. The view owns which job is open, so a job that settles
  * while the reader watches it keeps its log.
  */
-import { ActivityIcon, RefreshCwIcon } from "lucide-react";
+import { ActivityIcon, RefreshCwIcon } from "@workspace/ui/icons";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 

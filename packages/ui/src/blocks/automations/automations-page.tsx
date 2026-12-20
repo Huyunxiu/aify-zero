@@ -39,8 +39,6 @@ import {
 } from "@workspace/ui/components/sidebar";
 import { Switch } from "@workspace/ui/components/switch";
 import { toast } from "@workspace/ui/components/toast";
-import { isDesktopShell } from "@workspace/ui/lib/desktop";
-import { cn } from "@workspace/ui/lib/utils";
 import {
   AlertTriangleIcon,
   CalendarClockIcon,
@@ -55,7 +53,9 @@ import {
   SearchIcon,
   Table2Icon,
   TrashIcon,
-} from "lucide-react";
+} from "@workspace/ui/icons";
+import { isDesktopShell } from "@workspace/ui/lib/desktop";
+import { cn } from "@workspace/ui/lib/utils";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 

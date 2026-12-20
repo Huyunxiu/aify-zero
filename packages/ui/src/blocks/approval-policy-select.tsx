@@ -1,12 +1,12 @@
 import type { ApprovalPolicy } from "@workspace/agent-client";
 import { APPROVAL_POLICIES } from "@workspace/agent-client";
-import type { LucideIcon } from "lucide-react";
+import type { IconComponent } from "@workspace/ui/icons";
 import {
   LockIcon,
   PencilLineIcon,
   ShieldOffIcon,
   SparklesIcon,
-} from "lucide-react";
+} from "@workspace/ui/icons";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -21,7 +21,7 @@ import { cn } from "../lib/utils";
 import { ComposerButton } from "./composer";
 
 /** One mark for each posture, so the toolbar reads at a glance and each row repeats it. */
-const POLICY_ICONS: Record<ApprovalPolicy, LucideIcon> = {
+const POLICY_ICONS: Record<ApprovalPolicy, IconComponent> = {
   readonly: LockIcon,
   edit: PencilLineIcon,
   auto: SparklesIcon,

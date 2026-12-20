@@ -4,7 +4,7 @@ import {
   Checkbox as CheckboxPrimitive,
 } from "@ui-sdk/react/checkbox"
 import { cn } from "cn"
-import { CheckIcon } from "lucide-react"
+import { CheckIcon } from "@workspace/ui/icons"
 
 function Checkbox({
   className,

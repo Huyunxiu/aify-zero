@@ -1,6 +1,6 @@
 import * as TabsPrimitive from "@ui-sdk/react/tabs"
 import { cva, type VariantProps } from "class-variance-authority"
-import { X as XIcon } from "lucide-react"
+import { X as XIcon } from "@workspace/ui/icons"
 import type * as React from "react"
 import type { ReactNode } from "react"
 

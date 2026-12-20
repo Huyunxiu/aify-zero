@@ -6,7 +6,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@workspace/ui/components/sidebar";
-import { Bolt } from "lucide-react";
+import { Bolt } from "@workspace/ui/icons";
 import { useTranslation } from "react-i18next";
 
 export function NavBottom() {

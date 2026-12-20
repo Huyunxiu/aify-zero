@@ -4,7 +4,7 @@ import {
   FolderIcon,
   PlusIcon,
   SettingsIcon,
-} from "lucide-react";
+} from "@workspace/ui/icons";
 import type * as React from "react";
 import { useTranslation } from "react-i18next";
 

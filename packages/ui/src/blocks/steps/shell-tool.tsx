@@ -1,4 +1,4 @@
-import { SquareTerminalIcon } from "lucide-react";
+import { SquareTerminalIcon } from "@workspace/ui/icons";
 import type { ReactNode } from "react";
 
 import { ToolPanels } from "../tool-panels";

@@ -28,10 +28,6 @@ import { Spinner } from "@workspace/ui/components/spinner";
 import { Switch } from "@workspace/ui/components/switch";
 import { Textarea } from "@workspace/ui/components/textarea";
 import { toast } from "@workspace/ui/components/toast";
-import { flattenModels, parseModelRef } from "@workspace/ui/lib/models";
-import type { ModelOption } from "@workspace/ui/lib/models";
-import { client } from "@workspace/ui/lib/orpc";
-import type { TFunction } from "i18next";
 import {
   ArrowRightLeftIcon,
   DownloadIcon,
@@ -40,7 +36,11 @@ import {
   PlusIcon,
   SparklesIcon,
   Trash2Icon,
-} from "lucide-react";
+} from "@workspace/ui/icons";
+import { flattenModels, parseModelRef } from "@workspace/ui/lib/models";
+import type { ModelOption } from "@workspace/ui/lib/models";
+import { client } from "@workspace/ui/lib/orpc";
+import type { TFunction } from "i18next";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 

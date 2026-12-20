@@ -16,11 +16,11 @@ import {
   SelectValue,
 } from "@workspace/ui/components/select";
 import { toast } from "@workspace/ui/components/toast";
+import { FolderOpenIcon, Trash2Icon } from "@workspace/ui/icons";
 import { accessTokenHeaders } from "@workspace/ui/lib/access-token";
 import { assetEndpoint, assetUrl } from "@workspace/ui/lib/asset-url";
 import { openLocalPath } from "@workspace/ui/lib/desktop";
 import { client } from "@workspace/ui/lib/orpc";
-import { FolderOpenIcon, Trash2Icon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 

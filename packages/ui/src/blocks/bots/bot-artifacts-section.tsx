@@ -7,15 +7,15 @@ import { Badge } from "@workspace/ui/components/badge";
 import { Button } from "@workspace/ui/components/button";
 import { Switch } from "@workspace/ui/components/switch";
 import { toast } from "@workspace/ui/components/toast";
-import { hasDesktopBridge } from "@workspace/ui/lib/desktop";
-import { client } from "@workspace/ui/lib/orpc";
-import { cn } from "@workspace/ui/lib/utils";
 import {
   ArrowUpRightIcon,
   LayersIcon,
   Maximize2Icon,
   PlayIcon,
-} from "lucide-react";
+} from "@workspace/ui/icons";
+import { hasDesktopBridge } from "@workspace/ui/lib/desktop";
+import { client } from "@workspace/ui/lib/orpc";
+import { cn } from "@workspace/ui/lib/utils";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 

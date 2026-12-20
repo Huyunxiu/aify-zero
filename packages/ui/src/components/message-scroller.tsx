@@ -8,7 +8,7 @@ import {
 
 import { cn } from "@workspace/ui/lib/utils"
 import { Button } from "@workspace/ui/components/button"
-import { ArrowDownIcon } from "lucide-react"
+import { ArrowDownIcon } from "@workspace/ui/icons"
 
 function MessageScrollerProvider(
   props: React.ComponentProps<typeof MessageScrollerPrimitive.Provider>
