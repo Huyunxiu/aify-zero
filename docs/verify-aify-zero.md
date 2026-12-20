@@ -159,20 +159,20 @@ Feature files live in `docs/verify-aify-zero/features/`. Start at [features/READ
 
 Stable selectors, shared by both passes:
 
-| Surface           | Selector                                                                             |
-| ----------------- | ------------------------------------------------------------------------------------ |
-| Composer          | `getByRole("textbox", { name: "What would you like to know?" })`                     |
-| Send              | `getByRole("button", { name: "Send", exact: true })`; queue mode renames it          |
-| Stop              | `getByRole("button", { name: "Stop", exact: true })` (`Stop options` is beside it)   |
-| New Session       | `getByText("New Session", { exact: true })`                                          |
-| Session row       | `getByRole("button", { name: /<title>/ })`                                           |
-| Delete menu       | `getByRole("menuitem", { name: "Delete" })`                                          |
-| Empty state       | `getByText("Start a session", { exact: true })`                                      |
-| Settled turn      | `[data-slot="assistant-message"][data-turn-status="done"]`                           |
-| Step-chain header | `getByRole("button", { name: /^Worked for / })`; only when the turn ran steps        |
-| Surfaced subagent | `[data-slot="surfaced-subagent"]`                                                    |
-| Approval policy   | `getByRole("button", { name: "Edit", exact: true })`                                 |
-| Model picker      | `getByRole("combobox").filter({ hasText: "<model id>" })`; it has no name of its own |
+| Surface           | Selector                                                                                                                 |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Composer          | `getByRole("textbox", { name: "What would you like to know?" })`                                                         |
+| Send              | `getByRole("button", { name: "Send", exact: true })`; while generating a non-empty draft, `Queue` and `Steer` replace it |
+| Stop              | `getByRole("button", { name: "Stop", exact: true })` (`Stop options` is beside it)                                       |
+| New Session       | `getByText("New Session", { exact: true })`                                                                              |
+| Session row       | `getByRole("button", { name: /<title>/ })`                                                                               |
+| Delete menu       | `getByRole("menuitem", { name: "Delete" })`                                                                              |
+| Empty state       | `getByText("Start a session", { exact: true })`                                                                          |
+| Settled turn      | `[data-slot="assistant-message"][data-turn-status="done"]`                                                               |
+| Step-chain header | `getByRole("button", { name: /^Worked for / })`; only when the turn ran steps                                            |
+| Surfaced subagent | `[data-slot="surfaced-subagent"]`                                                                                        |
+| Approval policy   | `getByRole("button", { name: "Edit", exact: true })`                                                                     |
+| Model picker      | `getByRole("combobox").filter({ hasText: "<model id>" })`; it has no name of its own                                     |
 
 ## Evidence
 

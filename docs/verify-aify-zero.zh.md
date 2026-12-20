@@ -146,20 +146,20 @@ vp exec tsx docs/verify-aify-zero/scripts/drive.ts --feature session-lifecycle
 
 两种走法共用的稳定选择器：
 
-| 位置         | 选择器                                                                          |
-| ------------ | ------------------------------------------------------------------------------- |
-| 输入框       | `getByRole("textbox", { name: "What would you like to know?" })`                |
-| 发送         | `getByRole("button", { name: "Send", exact: true })`；队列模式会改名            |
-| 停止         | `getByRole("button", { name: "Stop", exact: true })`（旁边还有 `Stop options`） |
-| 新建会话     | `getByText("New Session", { exact: true })`                                     |
-| 会话行       | `getByRole("button", { name: /<标题>/ })`                                       |
-| 删除菜单     | `getByRole("menuitem", { name: "Delete" })`                                     |
-| 空白态       | `getByText("Start a session", { exact: true })`                                 |
-| 回合收尾     | `[data-slot="assistant-message"][data-turn-status="done"]`                      |
-| 步骤链标题   | `getByRole("button", { name: /^Worked for / })`；只有跑过步骤的回合才有         |
-| 浮出的子代理 | `[data-slot="surfaced-subagent"]`                                               |
-| 审批档位     | `getByRole("button", { name: "Edit", exact: true })`                            |
-| 模型选择器   | `getByRole("combobox").filter({ hasText: "<模型 id>" })`；它自己没有名字        |
+| 位置         | 选择器                                                                                               |
+| ------------ | ---------------------------------------------------------------------------------------------------- |
+| 输入框       | `getByRole("textbox", { name: "What would you like to know?" })`                                     |
+| 发送         | `getByRole("button", { name: "Send", exact: true })`；生成中且草稿非空时，由 `Queue` 和 `Steer` 取代 |
+| 停止         | `getByRole("button", { name: "Stop", exact: true })`（旁边还有 `Stop options`）                      |
+| 新建会话     | `getByText("New Session", { exact: true })`                                                          |
+| 会话行       | `getByRole("button", { name: /<标题>/ })`                                                            |
+| 删除菜单     | `getByRole("menuitem", { name: "Delete" })`                                                          |
+| 空白态       | `getByText("Start a session", { exact: true })`                                                      |
+| 回合收尾     | `[data-slot="assistant-message"][data-turn-status="done"]`                                           |
+| 步骤链标题   | `getByRole("button", { name: /^Worked for / })`；只有跑过步骤的回合才有                              |
+| 浮出的子代理 | `[data-slot="surfaced-subagent"]`                                                                    |
+| 审批档位     | `getByRole("button", { name: "Edit", exact: true })`                                                 |
+| 模型选择器   | `getByRole("combobox").filter({ hasText: "<模型 id>" })`；它自己没有名字                             |
 
 ## 取证
 
