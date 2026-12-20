@@ -21,6 +21,7 @@ export { composeSubagentNotice, waitingItems } from "./notice";
 export {
   SubagentApprovalNotFoundError,
   SubagentHostUnavailableError,
+  SubagentLimitReachedError,
   SubagentNotFoundError,
   SubagentUnavailableError,
   type SubagentApprovalAnswer,
@@ -32,4 +33,3 @@ export type {
   SubagentHostRequest,
   SubagentHostResolution,
 } from "./delegation";
-export * from "./factory";

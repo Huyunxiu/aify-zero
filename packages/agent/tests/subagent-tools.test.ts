@@ -7,7 +7,7 @@ import {
   SubagentLimitReachedError,
   SubagentNotFoundError,
   SubagentUnavailableError,
-} from "../src/subagent/factory.js";
+} from "../src/subagent/errors.js";
 import { createCreateSubagentTool } from "../src/tools/create-subagent.js";
 import { createListAgentsTool } from "../src/tools/list-agents.js";
 import { createSendMessageTool } from "../src/tools/send-message.js";

@@ -7,7 +7,7 @@ import type { Subagents } from "../extensions/capabilities";
 import {
   SubagentNotFoundError,
   SubagentUnavailableError,
-} from "../subagent/factory";
+} from "../subagent/errors";
 import type { ToolOutput } from "./types";
 
 export type SendMessageToolRuntime = {

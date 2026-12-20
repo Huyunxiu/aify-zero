@@ -25,8 +25,8 @@ This decision merges the two registries into one `SessionEventRegistry` in
   source closes. `finishRun` never emits it, and it is safe to call twice.
 - `AgentRunner` owns the one registry. `createSessionAgent` no longer falls back to a
   process global: when the subagent tool group is enabled, the caller must pass
-  `subagentFactory`. `AgentRunner` does; a standalone caller uses `createSubagentFactory`
-  with its own registry.
+  `subagentFactory`. `AgentRunner` does; a standalone caller binds a `SubagentSupervisor`
+  to its own registry.
 
 ## Considered Options
 

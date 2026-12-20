@@ -21,8 +21,8 @@
 - 通道的 `run.end` 仍是运行的边界：源流关闭时由抽流循环发出。`finishRun` 永不发它，并且可以
   安全地调用两次。
 - `AgentRunner` 持有这一个注册表。`createSessionAgent` 不再回落到进程全局：子代理工具组开启
-  时，调用方必须传入 `subagentFactory`。`AgentRunner` 会传；独立调用方用
-  `createSubagentFactory` 配上自己的注册表。
+  时，调用方必须传入 `subagentFactory`。`AgentRunner` 会传；独立调用方把
+  `SubagentSupervisor` 绑定到自己的注册表。
 
 ## 曾考虑的选项
 
