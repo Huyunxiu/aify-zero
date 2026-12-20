@@ -75,3 +75,46 @@ export function useSelectionAddress(key: SelectionKey): SelectionAddress {
 
   return { clear, select, selectedId };
 }
+
+export type SideAddress = {
+  /** The Side Session the address names; undefined when it names none. */
+  readonly selectedSideSessionId: string | undefined;
+  /** Points the address at a Side Session. */
+  readonly select: (sideSessionId: string) => void;
+  /** Takes the choice back. */
+  readonly clear: () => void;
+};
+
+/**
+ * Reads which Side Session the session panel shows, and changes that choice.
+ *
+ * It shares the address rule with the subagent selection: the choice stands in
+ * the query string, so a notification for a Side Session can point at its host
+ * and name the side in one address.
+ */
+export function useSideAddress(): SideAddress {
+  const { clear, select, selectedId } = useSelectionAddress("side");
+
+  return { clear, select, selectedSideSessionId: selectedId };
+}
+
+export type SubagentAddress = {
+  /** The subagent the address names; undefined when it names none. */
+  readonly selectedSubagentSessionId: string | undefined;
+  /** Points the address at a subagent. */
+  readonly select: (subagentSessionId: string) => void;
+  /** Takes the choice back. */
+  readonly clear: () => void;
+};
+
+/**
+ * Reads which subagent the session panel shows, and changes that choice.
+ *
+ * The choice lives in the address, so the panel opens the named tab from here.
+ * The address rule is the same one the Side Session selection uses.
+ */
+export function useSubagentAddress(): SubagentAddress {
+  const { clear, select, selectedId } = useSelectionAddress("subagent");
+
+  return { clear, select, selectedSubagentSessionId: selectedId };
+}

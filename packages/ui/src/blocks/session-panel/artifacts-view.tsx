@@ -14,45 +14,26 @@ import { ARTIFACT_UI_FEATURES } from "../preview/artifact-ui-features";
 import { formatArtifactBytes } from "../preview/artifact-url";
 import { RelativeTime } from "../relative-time";
 import { Hint } from "./hint";
-import type { ArtifactTabState } from "./tabs";
-
-export type ArtifactOpenRequest = {
-  readonly artifactId: string;
-  readonly revisionId?: string;
-  readonly revisionNumber?: number;
-  readonly nonce: number;
-};
+import type { ArtifactRequest, ArtifactTabState } from "./tabs";
 
 export type ArtifactsViewProps = {
-  readonly active: boolean;
+  /** Clear the request once it is consumed or cannot be satisfied. */
+  readonly onDismissRequest: () => void;
   readonly onOpenArtifact: (artifact: ArtifactTabState) => void;
-  readonly request?: ArtifactOpenRequest;
+  /** The Artifact a chat link asked the reader to find. */
+  readonly request?: ArtifactRequest;
   readonly sessionId: string;
-};
-
-type PendingArtifactRequest = {
-  readonly artifactId: string;
-  readonly nonce: number;
-  readonly pinnedRevisionId?: string;
-  readonly pinnedRevisionNumber?: number;
-  readonly rawRevisionId?: string;
-  readonly rawRevisionNumber?: number;
-  readonly resolved: boolean;
 };
 
 /** Session workbench tab listing this session's Artifacts. */
 export function ArtifactsView({
-  active,
+  onDismissRequest,
   onOpenArtifact,
   request,
   sessionId,
 }: ArtifactsViewProps) {
   const { t } = useTranslation();
   const [includeArchived, setIncludeArchived] = React.useState(false);
-  const [pendingRequest, setPendingRequest] =
-    React.useState<PendingArtifactRequest | null>(null);
-  const lastRequestNonceRef = React.useRef<number | null>(null);
-  const wasActiveRef = React.useRef(false);
 
   const archiveUiEnabled = ARTIFACT_UI_FEATURES.archive;
   const archivedFilter = archiveUiEnabled ? includeArchived : true;
@@ -71,93 +52,48 @@ export function ArtifactsView({
     [listQuery.data?.artifacts]
   );
 
-  // Opening the list, or a new request from the chat, starts with no selection.
-  React.useEffect(() => {
-    const becameActive = active && !wasActiveRef.current;
-    wasActiveRef.current = active;
-    if (!active) {
-      return;
-    }
-    const hasNewRequest =
-      request !== undefined && request.nonce !== lastRequestNonceRef.current;
-    if (!becameActive && !hasNewRequest) {
-      return;
-    }
-    if (hasNewRequest && request !== undefined) {
-      lastRequestNonceRef.current = request.nonce;
-      setPendingRequest({
-        artifactId: request.artifactId,
-        nonce: request.nonce,
-        resolved: false,
-        ...(request.revisionId === undefined
-          ? {}
-          : { rawRevisionId: request.revisionId }),
-        ...(request.revisionNumber === undefined
-          ? {}
-          : { rawRevisionNumber: request.revisionNumber }),
-      });
-    } else {
-      setPendingRequest(null);
-    }
-  }, [active, request]);
+  const requested =
+    request === undefined
+      ? undefined
+      : artifacts.find((item) => item.id === request.artifactId);
+  const missing =
+    request !== undefined &&
+    !listQuery.isPending &&
+    !listQuery.isError &&
+    requested === undefined;
+  const reportedRequest = React.useRef<ArtifactRequest | null>(null);
 
-  // Resolve a chat request against the list, or report an Artifact that is gone.
+  // A chat link can name an Artifact that is gone. Report it once and let the
+  // request go; the list still shows what is left.
   React.useEffect(() => {
-    if (pendingRequest === null || listQuery.isPending || listQuery.isError) {
+    if (request === undefined) {
+      reportedRequest.current = null;
       return;
     }
-    const artifact = artifacts.find(
-      (item) => item.id === pendingRequest.artifactId
-    );
-    if (artifact === undefined) {
-      setPendingRequest(null);
-      toast.error(t("artifacts.missing"));
+
+    if (!missing || reportedRequest.current === request) {
       return;
     }
-    if (pendingRequest.resolved) {
-      return;
-    }
-    const requestedNumber = pendingRequest.rawRevisionNumber;
+
+    reportedRequest.current = request;
+    toast.error(t("artifacts.missing"));
+    onDismissRequest();
+  }, [missing, onDismissRequest, request, t]);
+
+  const highlightedArtifactId = requested?.id ?? null;
+
+  const handleOpenArtifact = (item: ArtifactSummary) => {
+    const fromRequest = request?.artifactId === item.id ? request : undefined;
+    const requestedNumber = fromRequest?.revisionNumber;
     const pinnedRevisionNumber =
-      requestedNumber !== undefined &&
-      requestedNumber !== artifact.latestRevision
+      requestedNumber !== undefined && requestedNumber !== item.latestRevision
         ? requestedNumber
         : undefined;
     const pinnedRevisionId =
-      requestedNumber === undefined &&
-      pendingRequest.rawRevisionId !== undefined
-        ? pendingRequest.rawRevisionId
+      fromRequest !== undefined && requestedNumber === undefined
+        ? fromRequest.revisionId
         : undefined;
-    setPendingRequest({
-      ...pendingRequest,
-      resolved: true,
-      ...(pinnedRevisionId === undefined ? {} : { pinnedRevisionId }),
-      ...(pinnedRevisionNumber === undefined ? {} : { pinnedRevisionNumber }),
-    });
-  }, [artifacts, listQuery.isError, listQuery.isPending, pendingRequest, t]);
 
-  const highlightedArtifactId = pendingRequest?.artifactId ?? null;
-
-  const handleOpenArtifact = (item: ArtifactSummary) => {
-    const fromRequest =
-      pendingRequest?.artifactId === item.id ? pendingRequest : null;
-    setPendingRequest(null);
-    const fallbackPinnedNumber =
-      fromRequest !== null &&
-      !fromRequest.resolved &&
-      fromRequest.rawRevisionNumber !== undefined &&
-      fromRequest.rawRevisionNumber !== item.latestRevision
-        ? fromRequest.rawRevisionNumber
-        : undefined;
-    const pinnedRevisionNumber =
-      fromRequest?.pinnedRevisionNumber ?? fallbackPinnedNumber;
-    const pinnedRevisionId =
-      fromRequest?.pinnedRevisionId ??
-      (fromRequest !== null &&
-      !fromRequest.resolved &&
-      fromRequest.rawRevisionNumber === undefined
-        ? fromRequest.rawRevisionId
-        : undefined);
     onOpenArtifact({
       artifactId: item.id,
       kind: item.kind,

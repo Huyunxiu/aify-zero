@@ -5,13 +5,12 @@
  * The body — the record, the docks, and the Composer — lives in `Conversation`,
  * because a Side Session draws the same thing under the host's Model. This file
  * owns what is only true of a top-level session: the session row's
- * configuration, the panel state, and the address that names a subagent or a
- * Side Session.
+ * configuration, the panel controller, the conversation client, and the address
+ * that names a subagent or a Side Session.
  */
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { DEFAULT_BOT_ID, generateSessionId } from "@workspace/agent-client";
-import type { SubagentDelegateBot } from "@workspace/agent-client";
 import type { ForkSessionType } from "@workspace/server/routers/session/session.schema";
 import { getErrorMessage } from "@workspace/shared/errors";
 import { BotAvatar } from "@workspace/ui/blocks/bot-avatar";
@@ -29,51 +28,18 @@ import {
 } from "../components/resizable";
 import { toast } from "../components/toast";
 import { useSessionConfig } from "../hooks/use-session-config";
-import { useSideAddress } from "../hooks/use-side-address";
-import { useSubagentAddress } from "../hooks/use-subagent-address";
-import {
-  backgroundActivityCounts,
-  emptyBackgroundActivities,
-  groupBackgroundActivitiesByKind,
-} from "../lib/background-activity";
 import { flattenModels, sameModel } from "../lib/models";
 import { client, queryClient } from "../lib/orpc";
 import { validateSessionSearch } from "../lib/session-search";
 import { BackgroundActivityProvider } from "./background-activity/context";
-import type { BackgroundActivityValue } from "./background-activity/context";
+import { useSessionActivityValue } from "./background-activity/use-session-activity";
 import { Conversation } from "./conversation";
 import type { ConversationConfiguration } from "./conversation";
-import type { FileOpenTarget } from "./markdown-link";
+import { useConversationClient } from "./conversation-stream";
 import type { QuestionnairePlacement } from "./questionnaire";
-import type { ArtifactOpenRequest } from "./session-panel/artifacts-view";
 import { SessionPanel } from "./session-panel/session-panel";
-import type { SideTabState } from "./session-panel/tabs";
+import { usePanelController } from "./session-panel/use-panel-controller";
 import { SubagentOpenerProvider } from "./subagent-open";
-
-/** A placeholder for an action that nobody can take before the first report. */
-const noAction = (): void => void 0;
-
-/** The activity a page holds until the conversation reports its own. */
-const EMPTY_ACTIVITY: BackgroundActivityValue = {
-  activities: undefined,
-  counts: backgroundActivityCounts(emptyBackgroundActivities()),
-  controls: {
-    cancelTimer: noAction,
-    killJob: noAction,
-    pending: new Set(),
-    respondSubagentApproval: () => Promise.resolve(false),
-    stopSubagent: noAction,
-  },
-  groups: groupBackgroundActivitiesByKind(emptyBackgroundActivities()),
-  loaded: false,
-  // A page asks for a job output only from a row of the real snapshot, so this
-  // placeholder is never the one that answers.
-  openJobOutput: () =>
-    Promise.reject(new Error("the background activity has not loaded yet")),
-  openPanel: noAction,
-  refresh: noAction,
-  selectSubagent: noAction,
-};
 
 export type SessionProps = React.ComponentProps<"div"> & {
   sessionId: string | undefined;
@@ -229,43 +195,56 @@ export function Session({
     [config.model, models]
   );
 
-  // The panel starts collapsed: it is an auxiliary view, and it must not take
-  // width from the conversation all the time. An address that names a Side
-  // Session or a subagent is the exception: that record is what the reader came
-  // for, so its panel starts open.
-  //
-  // The library reads `defaultSize` once, when the panel mounts, and the group
-  // applies it again after its first measure. The default must therefore match
-  // the starting state; an imperative collapse alone loses that race.
-  const [startsOpen] = React.useState(() => {
-    const selection = validateSessionSearch(search);
-    return selection.side !== undefined || selection.subagent !== undefined;
-  });
-  const [panelOpen, setPanelOpen] = React.useState(startsOpen);
-  // The panel draws the background activity too, and it sits outside the
-  // conversation's body. One provider around both surfaces keeps them on one
-  // snapshot; the body reports the value it holds.
-  const [activity, setActivity] =
-    React.useState<BackgroundActivityValue>(EMPTY_ACTIVITY);
-
-  const [activityRequest, setActivityRequest] = React.useState<number>();
-
-  /** Ask the panel for the background activity view, and show the panel. */
-  const openActivityPanel = React.useCallback(() => {
-    setActivityRequest((current) => (current ?? 0) + 1);
-    setPanelOpen(true);
-  }, []);
-
-  // The target a file link in the chat opens. Every click makes a new object, so
-  // clicking the same file again replays the request too.
-  const [fileOpenRequest, setFileOpenRequest] =
-    React.useState<FileOpenTarget>();
-  const [artifactOpenRequest, setArtifactOpenRequest] = React.useState<
-    ArtifactOpenRequest | undefined
-  >();
+  // The panel controller holds the tab state, the open state, and every
+  // command that opens a view. It opens a tab for an address that names one
+  // while the session mounts, and for an address that names one later.
+  const panel = usePanelController(sessionId);
+  const { open: panelOpen, openSide, setOpen: setPanelOpen } = panel;
   const panelRef = usePanelRef();
 
-  // The panel's size and `panelOpen` are one truth, read from both sides: the
+  const handleSettled = React.useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ["list_sessions"] });
+
+    if (sessionId) {
+      void queryClient.invalidateQueries({
+        queryKey: ["listSideSessions", sessionId],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["artifacts", sessionId],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["artifact-detail"],
+      });
+    }
+  }, [sessionId]);
+
+  // The conversation client is owned here, so the panel reads the same
+  // activity and the same parent record as the body without a state copy.
+  const conversationClient = useConversationClient({
+    enabled: !isSideUnderHost,
+    hydrate: sessionId !== undefined,
+    onSettled: handleSettled,
+    sessionId,
+    sessionKey,
+  });
+
+  const activity = useSessionActivityValue({
+    botId: effectiveBotId,
+    client: conversationClient,
+    openPanel: panel.openActivity,
+    selectSubagent: panel.openSubagent,
+    sessionId,
+  });
+
+  const subagentOpener = React.useMemo(
+    () => ({
+      select: panel.openSubagent,
+      selectedSubagentSessionId: panel.selectedSubagentSessionId,
+    }),
+    [panel.openSubagent, panel.selectedSubagentSessionId]
+  );
+
+  // The panel's size and `panel.open` are one truth, read from both sides: the
   // state decides the size, and a drag of the separator decides the state.
   //
   // `isUserInteraction` is what tells the two apart. A drag or a key is the
@@ -285,136 +264,37 @@ export function Session({
         return;
       }
 
-      const panel = panelRef.current;
-      if (panel !== null) {
+      const view = panelRef.current;
+      if (view !== null) {
         if (panelOpen) {
-          panel.expand();
+          view.expand();
         } else {
-          panel.collapse();
+          view.collapse();
         }
       }
     },
-    [panelOpen, panelRef]
+    [panelOpen, panelRef, setPanelOpen]
   );
 
-  // `panelOpen` decides the size, and the panel follows it: a layout effect
+  // `panel.open` decides the size, and the panel follows it: a layout effect
   // applies the change before paint, so a closed panel never shows for a frame.
   // `sessionId` runs it again when the panel first mounts.
   React.useLayoutEffect(() => {
-    const panel = panelRef.current;
-    if (sessionId === undefined || panel === null) {
+    const view = panelRef.current;
+    if (sessionId === undefined || view === null) {
       return;
     }
 
-    if (panelOpen) {
-      panel.expand();
+    if (panel.open) {
+      view.expand();
     } else {
-      panel.collapse();
+      view.collapse();
     }
-  }, [panelOpen, panelRef, sessionId]);
-
-  // A file link expands the panel and hands the request to it. A session with no
-  // id has no panel, so the link does nothing.
-  const openFileInPanel = React.useCallback(
-    (target: FileOpenTarget) => {
-      if (!sessionId) {
-        return;
-      }
-
-      setFileOpenRequest(target);
-      setPanelOpen(true);
-    },
-    [sessionId]
-  );
-
-  const openArtifactInPanel = React.useCallback(
-    (target: {
-      readonly artifactId: string;
-      readonly revisionNumber?: number;
-    }) => {
-      if (!sessionId) {
-        return;
-      }
-
-      setArtifactOpenRequest((current) => ({
-        artifactId: target.artifactId,
-        ...(target.revisionNumber === undefined
-          ? {}
-          : { revisionNumber: target.revisionNumber }),
-        nonce: (current?.nonce ?? 0) + 1,
-      }));
-      setPanelOpen(true);
-    },
-    [sessionId]
-  );
+  }, [panel.open, panelRef, sessionId]);
 
   const projects = React.useMemo(
     () => listProjectsQuery.data?.projects ?? [],
     [listProjectsQuery.data?.projects]
-  );
-
-  // The subagent the address names. It is the reader's standing choice, not the
-  // active tab, so the panel builds that tab when it mounts.
-  const subagentAddress = useSubagentAddress();
-  const namedSubagentSessionId = subagentAddress.selectedSubagentSessionId;
-
-  const sideAddress = useSideAddress();
-  const namedSideSessionId = sideAddress.selectedSideSessionId;
-
-  // The description that the `task` call wrote is also the title of that
-  // session, and its Bot's face is the one the tab shows. The record supplies
-  // both, so the panel does not make a second request for them.
-  const [namedSubagentIdentity, setNamedSubagentIdentity] = React.useState<
-    { title?: string; delegateBot?: SubagentDelegateBot } | undefined
-  >();
-
-  const handleNamedSubagent = React.useCallback(
-    (identity: {
-      sessionId: string;
-      title?: string;
-      delegateBot?: SubagentDelegateBot;
-    }) => {
-      setNamedSubagentIdentity({
-        ...(identity.title === undefined ? {} : { title: identity.title }),
-        ...(identity.delegateBot === undefined
-          ? {}
-          : { delegateBot: identity.delegateBot }),
-      });
-    },
-    []
-  );
-
-  const namedSubagent = React.useMemo(
-    () =>
-      namedSubagentSessionId === undefined
-        ? undefined
-        : {
-            sessionId: namedSubagentSessionId,
-            ...(namedSubagentIdentity?.title === undefined
-              ? {}
-              : { title: namedSubagentIdentity.title }),
-            ...(namedSubagentIdentity?.delegateBot === undefined
-              ? {}
-              : { delegateBot: namedSubagentIdentity.delegateBot }),
-          },
-    [namedSubagentIdentity, namedSubagentSessionId]
-  );
-
-  // A selection the panel cannot show is a dead one: the address names a
-  // subagent or a Side Session, so the panel opens. Closing that tab is what
-  // takes the choice back.
-  React.useEffect(() => {
-    if (namedSubagent !== undefined || namedSideSessionId !== undefined) {
-      setPanelOpen(true);
-    }
-  }, [namedSideSessionId, namedSubagent]);
-
-  const sideRequest = React.useMemo<SideTabState | undefined>(
-    () =>
-      namedSideSessionId === undefined
-        ? undefined
-        : { sessionId: namedSideSessionId },
-    [namedSideSessionId]
   );
 
   // A project is fixed once the session exists: later turns have to keep
@@ -431,7 +311,8 @@ export function Session({
    * Start a Side Session with the `/btw` prompt.
    *
    * The host is the page's own session, and the new Side Session opens in the
-   * panel: the address names it, so the tab and a reload agree.
+   * panel: the controller opens its tab and names it in the address, so the tab
+   * and a reload agree.
    */
   const handleBtw = React.useCallback(
     async ({
@@ -472,9 +353,9 @@ export function Session({
       await queryClient.invalidateQueries({
         queryKey: ["listSideSessions", sessionId],
       });
-      sideAddress.select(created);
+      openSide(created);
     },
-    [config.model, config.modelEffort, sessionId, sideAddress]
+    [config.model, config.modelEffort, openSide, sessionId]
   );
 
   const header = (
@@ -551,12 +432,12 @@ export function Session({
   }
 
   return (
-    <SubagentOpenerProvider value={subagentAddress}>
+    <SubagentOpenerProvider value={subagentOpener}>
       <BackgroundActivityProvider value={activity}>
         <div className="relative h-full">
           <ResizablePanelGroup
             className="overflow-hidden"
-            data-panel-open={panelOpen}
+            data-panel-open={panel.open}
             onLayoutChanged={handlePanelLayoutChanged}
             orientation="horizontal"
           >
@@ -565,6 +446,7 @@ export function Session({
                 acceptsImage={Boolean(selectedModelOption?.acceptsImage)}
                 bot={activeBot}
                 botId={effectiveBotId}
+                client={conversationClient}
                 configuration={configuration}
                 contextWindow={contextWindow}
                 covered={covered}
@@ -576,7 +458,6 @@ export function Session({
                 mode="main"
                 model={config.model}
                 modelEffort={config.modelEffort}
-                namedSubagentSessionId={namedSubagentSessionId}
                 {...(sessionId === undefined
                   ? { btwBlocked: "no-host" as const }
                   : { onBtw: handleBtw })}
@@ -591,28 +472,10 @@ export function Session({
                       onFork: (turnId: string) =>
                         forkSessionMutation.mutate({ sessionId, turnId }),
                     })}
-                onNamedSubagent={handleNamedSubagent}
-                onActivity={setActivity}
-                onOpenActivity={openActivityPanel}
-                onOpenArtifact={openArtifactInPanel}
-                onOpenFile={openFileInPanel}
+                onOpenArtifact={panel.openArtifact}
+                onOpenFile={panel.openFile}
                 onRowSaved={markRowSaved}
-                onSettled={() => {
-                  void queryClient.invalidateQueries({
-                    queryKey: ["list_sessions"],
-                  });
-                  if (sessionId) {
-                    void queryClient.invalidateQueries({
-                      queryKey: ["listSideSessions", sessionId],
-                    });
-                    void queryClient.invalidateQueries({
-                      queryKey: ["artifacts", sessionId],
-                    });
-                    void queryClient.invalidateQueries({
-                      queryKey: ["artifact-detail"],
-                    });
-                  }
-                }}
+                onSettled={handleSettled}
                 projectId={
                   config.projectPicked || config.projectId !== undefined
                     ? (config.projectId ?? null)
@@ -620,13 +483,12 @@ export function Session({
                 }
                 questionnairePlacement={questionnairePlacement}
                 sessionId={sessionId}
-                sessionKey={sessionKey}
               />
             </ResizablePanel>
             {sessionId && (
               <>
                 <ResizableHandle
-                  className={panelOpen ? undefined : "hidden"}
+                  className={panel.open ? undefined : "hidden"}
                   variant="gutter"
                 />
                 <ResizablePanel
@@ -636,7 +498,7 @@ export function Session({
                   // applies it again after its first measure, so an open default
                   // would undo a collapse, and a closed default would undo an
                   // expand.
-                  defaultSize={startsOpen ? "50%" : "0%"}
+                  defaultSize={panel.initiallyOpen ? "50%" : "0%"}
                   id="session-panel"
                   maxSize="80%"
                   minSize="50%"
@@ -644,36 +506,18 @@ export function Session({
                 >
                   {/* Collapse only; do not unmount. The state inside must
                   survive until the panel opens again. */}
-                  <div className="h-full" inert={!panelOpen}>
+                  <div className="h-full" inert={!panel.open}>
                     <SessionPanel
                       acceptsImage={Boolean(selectedModelOption?.acceptsImage)}
-                      activityRequest={activityRequest}
-                      artifactRequest={artifactOpenRequest}
                       bot={activeBot}
                       botId={effectiveBotId}
+                      client={conversationClient}
                       contextWindow={contextWindow}
+                      controller={panel}
                       hostCovered={covered}
                       hostModel={config.model}
                       hostModelEffort={config.modelEffort}
-                      key={sessionId}
-                      onClose={() => setPanelOpen(false)}
-                      onSideDropped={(droppedSessionId) => {
-                        if (droppedSessionId === namedSideSessionId) {
-                          sideAddress.clear();
-                        }
-                      }}
-                      onSubagentDropped={(droppedSessionId) => {
-                        // The tab is gone, so the address must stop naming it;
-                        // otherwise a reload brings back a tab just closed.
-                        if (droppedSessionId === namedSubagentSessionId) {
-                          subagentAddress.clear();
-                        }
-                      }}
-                      open={panelOpen}
-                      openRequest={fileOpenRequest}
                       sessionId={sessionId}
-                      sideRequest={sideRequest}
-                      subagentRequest={namedSubagent}
                     />
                   </div>
                 </ResizablePanel>
@@ -683,11 +527,13 @@ export function Session({
           {/* The entry button stays at the top right of the session, outside the
       animating area: the chat column changes width when the panel opens and
       closes, so a button inside it would slide. This one keeps its place. */}
-          {sessionId && !panelOpen && (
+          {sessionId && !panel.open && (
             <div className="absolute top-0 right-4 z-10 flex h-12 items-center [-webkit-app-region:no-drag]">
               <Button
                 aria-label={t("panel.tabs.files")}
-                onClick={() => setPanelOpen(true)}
+                onClick={() => {
+                  panel.setOpen(true);
+                }}
                 size="icon-sm"
                 variant="ghost"
               >

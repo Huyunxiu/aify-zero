@@ -9,12 +9,12 @@
 import { Button } from "@workspace/ui/components/button";
 import { useTranslation } from "react-i18next";
 
-import type { SessionPanelView } from "./tabs";
+import type { OpenablePanelView } from "./tabs";
 import { PICKABLE_VIEWS, TAB_ICONS, TAB_LABEL_KEYS } from "./views";
 
 export type NewTabViewProps = {
-  /** 打开一个视图标签。 */
-  readonly onCreate: (view: SessionPanelView) => void;
+  /** Open a view tab. */
+  readonly onCreate: (view: OpenablePanelView) => void;
 };
 
 export function NewTabView({ onCreate }: NewTabViewProps) {

@@ -535,6 +535,8 @@ function setupHtmlArtifacts(
   };
 }
 
+const noopRequest = (): void => undefined;
+
 describe("Artifacts list-first workspace", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -559,7 +561,7 @@ describe("Artifacts list-first workspace", () => {
     const onOpenArtifact = vi.fn<(artifact: ArtifactTabState) => void>();
     const mounted = mountWithQuery(
       <ArtifactsView
-        active
+        onDismissRequest={noopRequest}
         onOpenArtifact={onOpenArtifact}
         sessionId="sess-1"
       />
@@ -604,7 +606,7 @@ describe("Artifacts list-first workspace", () => {
     const onOpenArtifact = vi.fn<(artifact: ArtifactTabState) => void>();
     const mounted = mountWithQuery(
       <ArtifactsView
-        active
+        onDismissRequest={noopRequest}
         onOpenArtifact={onOpenArtifact}
         sessionId="sess-1"
       />
@@ -635,9 +637,9 @@ describe("Artifacts list-first workspace", () => {
     const onOpenArtifact = vi.fn<(artifact: ArtifactTabState) => void>();
     const mounted = mountWithQuery(
       <ArtifactsView
-        active
+        onDismissRequest={noopRequest}
         onOpenArtifact={onOpenArtifact}
-        request={{ artifactId: "art-1", nonce: 1, revisionNumber: 1 }}
+        request={{ artifactId: "art-1", revisionNumber: 1 }}
         sessionId="sess-1"
       />
     );
@@ -674,9 +676,9 @@ describe("Artifacts list-first workspace", () => {
     const onOpenArtifact = vi.fn<(artifact: ArtifactTabState) => void>();
     const mounted = mountWithQuery(
       <ArtifactsView
-        active
+        onDismissRequest={noopRequest}
         onOpenArtifact={onOpenArtifact}
-        request={{ artifactId: "art-1", nonce: 1, revisionNumber: 2 }}
+        request={{ artifactId: "art-1", revisionNumber: 2 }}
         sessionId="sess-1"
       />
     );
@@ -701,11 +703,12 @@ describe("Artifacts list-first workspace", () => {
   test("a request for a deleted artifact shows the list and reports it unavailable", async () => {
     setupHtmlArtifacts([makeDetail("art-1", [1])]);
     const onOpenArtifact = vi.fn<(artifact: ArtifactTabState) => void>();
+    const onDismissRequest = vi.fn<() => void>();
     const mounted = mountWithQuery(
       <ArtifactsView
-        active
+        onDismissRequest={onDismissRequest}
         onOpenArtifact={onOpenArtifact}
-        request={{ artifactId: "art-gone", nonce: 1, revisionNumber: 1 }}
+        request={{ artifactId: "art-gone", revisionNumber: 1 }}
         sessionId="sess-1"
       />
     );
@@ -716,22 +719,28 @@ describe("Artifacts list-first workspace", () => {
       );
     });
     expect({
+      dismissed: onDismissRequest.mock.calls.length,
       selectedRows: mounted.container.querySelectorAll('[aria-current="true"]')
         .length,
       rows: listRows(mounted.container).length,
       tabs: onOpenArtifact.mock.calls.length,
-    }).toStrictEqual({ selectedRows: 0, rows: 1, tabs: 0 });
+    }).toStrictEqual({
+      dismissed: 1,
+      selectedRows: 0,
+      rows: 1,
+      tabs: 0,
+    });
     mounted.unmount();
   });
 
-  test("returning to the Artifacts tab clears an unclicked request highlight", async () => {
+  test("removing the request clears an unclicked request highlight", async () => {
     setupHtmlArtifacts([makeDetail("art-1", [1, 2], { title: "Landing" })]);
     const onOpenArtifact = vi.fn<(artifact: ArtifactTabState) => void>();
     const mounted = mountWithQuery(
       <ArtifactsView
-        active
+        onDismissRequest={noopRequest}
         onOpenArtifact={onOpenArtifact}
-        request={{ artifactId: "art-1", nonce: 1, revisionNumber: 1 }}
+        request={{ artifactId: "art-1", revisionNumber: 1 }}
         sessionId="sess-1"
       />
     );
@@ -743,17 +752,8 @@ describe("Artifacts list-first workspace", () => {
     });
     mounted.render(
       <ArtifactsView
-        active={false}
+        onDismissRequest={noopRequest}
         onOpenArtifact={onOpenArtifact}
-        request={{ artifactId: "art-1", nonce: 1, revisionNumber: 1 }}
-        sessionId="sess-1"
-      />
-    );
-    mounted.render(
-      <ArtifactsView
-        active
-        onOpenArtifact={onOpenArtifact}
-        request={{ artifactId: "art-1", nonce: 1, revisionNumber: 1 }}
         sessionId="sess-1"
       />
     );
@@ -773,9 +773,9 @@ describe("Artifacts list-first workspace", () => {
     const onOpenArtifact = vi.fn<(artifact: ArtifactTabState) => void>();
     const mounted = mountWithQuery(
       <ArtifactsView
-        active
+        onDismissRequest={noopRequest}
         onOpenArtifact={onOpenArtifact}
-        request={{ artifactId: "art-1", nonce: 1, revisionNumber: 1 }}
+        request={{ artifactId: "art-1", revisionNumber: 1 }}
         sessionId="sess-1"
       />
     );
@@ -786,9 +786,9 @@ describe("Artifacts list-first workspace", () => {
     });
     mounted.render(
       <ArtifactsView
-        active
+        onDismissRequest={noopRequest}
         onOpenArtifact={onOpenArtifact}
-        request={{ artifactId: "art-2", nonce: 2, revisionNumber: 1 }}
+        request={{ artifactId: "art-2", revisionNumber: 1 }}
         sessionId="sess-1"
       />
     );

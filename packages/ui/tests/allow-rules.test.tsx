@@ -5,6 +5,7 @@ import { describe, expect, test, vi } from "vitest";
 
 import { AllowRulesList } from "../src/blocks/allow-rules-list";
 import { ApprovalPolicySelect } from "../src/blocks/approval-policy-select";
+import { BackgroundActivityProvider } from "../src/blocks/background-activity/context";
 import { SessionComposer } from "../src/blocks/session-composer";
 import "../src/i18n";
 import { createComposerDraft } from "../src/lib/composer-draft";
@@ -59,51 +60,52 @@ describe("ApprovalPolicySelect and composer Allow Rules indicator", () => {
     );
     const selectedModel = modelOption();
     const composerHtml = renderToStaticMarkup(
-      <SessionComposer
-        acceptsImage
-        activity={emptyActivity()}
-        allowRules={[{ kind: "tool", toolName: "web-fetch" }]}
-        approvalPolicy="auto"
-        commands={commands}
-        compactDisabled
-        draft={createComposerDraft({
-          accept: "image/png",
-          maxFileSize: 1024,
-          ports: {
-            createObjectUrl: () => "blob:test",
-            readAsDataUrl: () => Promise.resolve(null),
-            revokeObjectUrl: noop,
-          },
-        })}
-        maxTokens={128_000}
-        metrics={emptyBranchMetrics()}
-        model={selectedModel.ref}
-        models={[selectedModel]}
-        onAllowRulesChange={vi.fn<() => void>()}
-        onApprovalPolicyChange={vi.fn<() => void>()}
-        onBusyModeChange={noop}
-        onConfigureModel={noop}
-        onModelChange={noop}
-        onModelEffortChange={noop}
-        onProjectChange={noop}
-        onQueueCancel={noop}
-        onQueueClear={noop}
-        onQueueSend={noop}
-        onRespond={noop}
-        onStop={noop}
-        onStopReplyOnly={noop}
-        onSubmit={noop}
-        pendingMessages={[]}
-        projectLocked={false}
-        projects={[project()]}
-        revisionKey="0"
-        showConfiguration
-        skills={skills}
-        status="ready"
-        turns={[]}
-        unloadedTurnCount={0}
-        usedTokens={0}
-      />
+      <BackgroundActivityProvider value={emptyActivity()}>
+        <SessionComposer
+          acceptsImage
+          allowRules={[{ kind: "tool", toolName: "web-fetch" }]}
+          approvalPolicy="auto"
+          commands={commands}
+          compactDisabled
+          draft={createComposerDraft({
+            accept: "image/png",
+            maxFileSize: 1024,
+            ports: {
+              createObjectUrl: () => "blob:test",
+              readAsDataUrl: () => Promise.resolve(null),
+              revokeObjectUrl: noop,
+            },
+          })}
+          maxTokens={128_000}
+          metrics={emptyBranchMetrics()}
+          model={selectedModel.ref}
+          models={[selectedModel]}
+          onAllowRulesChange={vi.fn<() => void>()}
+          onApprovalPolicyChange={vi.fn<() => void>()}
+          onBusyModeChange={noop}
+          onConfigureModel={noop}
+          onModelChange={noop}
+          onModelEffortChange={noop}
+          onProjectChange={noop}
+          onQueueCancel={noop}
+          onQueueClear={noop}
+          onQueueSend={noop}
+          onRespond={noop}
+          onStop={noop}
+          onStopReplyOnly={noop}
+          onSubmit={noop}
+          pendingMessages={[]}
+          projectLocked={false}
+          projects={[project()]}
+          revisionKey="0"
+          showConfiguration
+          skills={skills}
+          status="ready"
+          turns={[]}
+          unloadedTurnCount={0}
+          usedTokens={0}
+        />
+      </BackgroundActivityProvider>
     );
 
     expect(policyHtml).toContain("Auto");
