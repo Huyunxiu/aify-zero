@@ -103,8 +103,15 @@ interface loads Geist, so its text does not change.
 
 ### Run one case
 
-A positional argument filters by **file path**. A name (`outbox`) reports no error, but the
-whole suite runs:
+Put the **file path** after the task. The suite then runs only that file:
+
+```bash
+vp run e2e e2e/outbox.e2e.ts
+```
+
+A name (`outbox`) reports no error, but the whole suite runs. Do not put `--` between
+the task and the path. Playwright removes the arguments after `--` from the test filters,
+so `vp run e2e -- e2e/outbox.e2e.ts` also runs the whole suite. The long form is:
 
 ```bash
 vp exec playwright test --config e2e/playwright.config.ts e2e/outbox.e2e.ts
@@ -144,6 +151,18 @@ removing the worktree removes the browser. Install it once and point
 
 The browser locale is fixed to `en-US`. The application uses the i18n default for its own
 language, because each case gets a new context and its `localStorage` is empty.
+
+## Cases by surface
+
+Use these cases as a starting point for a change to one surface:
+
+| Surface                                        | Cases                                              |
+| ---------------------------------------------- | -------------------------------------------------- |
+| Session panel collapse and layout              | `session-panel-collapse.e2e.ts`                    |
+| Side Session (open, reload, redirect, promote) | `side-session.e2e.ts`                              |
+| Subagent view and approvals                    | `subagent-view.e2e.ts`, `subagent-approval.e2e.ts` |
+| Artifacts workbench and pinned revisions       | `artifact-workbench.e2e.ts`                        |
+| Session list and sidebar                       | `sidebar-collapse.e2e.ts`, `session-order.e2e.ts`  |
 
 ## What the cases do
 
