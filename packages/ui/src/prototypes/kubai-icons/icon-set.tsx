@@ -1,3 +1,13 @@
+/**
+ * The icons of the interface, in the Kubai line style and in Lucide.
+ *
+ * The map covers every Lucide icon the interface imports. Each Kubai line icon
+ * takes the place of one Lucide glyph; the line style is the only Kubai style
+ * that has the generic controls (plus, check, chevron) that the interface uses.
+ *
+ * Some Lucide glyphs have no same-named Kubai glyph. The map uses the closest
+ * line icon; Sidebar replaces PanelLeft, and Sliders replaces Settings2.
+ */
 import type { KubaiIconComponent } from "kubai-icons-react/line";
 import {
   Activity as KubaiActivity,
@@ -72,7 +82,7 @@ import {
   Music2 as KubaiMusic2,
   Package as KubaiPackage,
   Palette as KubaiPalette,
-  PanelLeftOpen as KubaiPanelLeft,
+  Sidebar as KubaiPanelLeft,
   PanelRight as KubaiPanelRight,
   Paperclip as KubaiPaperclip,
   Pause as KubaiPause,
@@ -92,7 +102,7 @@ import {
   Search as KubaiSearch,
   Send as KubaiSend,
   Settings as KubaiSettings,
-  Settings as KubaiSettings2,
+  Sliders as KubaiSettings2,
   ShieldCheck as KubaiShieldCheck,
   ShieldOff as KubaiShieldOff,
   ShieldQuestionMark as KubaiShieldQuestion,
@@ -115,15 +125,6 @@ import {
   ZoomIn as KubaiZoomIn,
   ZoomOut as KubaiZoomOut,
 } from "kubai-icons-react/line";
-/**
- * The icons of the interface, in the Kubai line style and in Lucide.
- *
- * The map covers every Lucide icon the interface imports. Each Kubai line icon
- * takes the place of one Lucide glyph; the line style is the only Kubai style
- * that has the generic controls (plus, check, chevron) that the interface uses.
- *
- * Generated from the imports in packages/ui/src. Edit the generator, not this file.
- */
 import type { LucideIcon } from "lucide-react";
 import {
   Activity as LucideActivity,
@@ -807,7 +808,7 @@ export const ICONS: Record<IconName, IconSource> = {
   },
   "panel-left": {
     kubai: KubaiPanelLeft,
-    kubaiName: "PanelLeftOpen",
+    kubaiName: "Sidebar",
     lucide: LucidePanelLeft,
     lucideName: "PanelLeft",
   },
@@ -927,7 +928,7 @@ export const ICONS: Record<IconName, IconSource> = {
   },
   "settings-2": {
     kubai: KubaiSettings2,
-    kubaiName: "Settings",
+    kubaiName: "Sliders",
     lucide: LucideSettings2,
     lucideName: "Settings2",
   },
