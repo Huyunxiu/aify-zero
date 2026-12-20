@@ -209,7 +209,9 @@ const preloadScriptPath = (): string => {
 
 const baseWindowOptions = () => ({
   titleBarStyle: "hiddenInset" as const,
-  trafficLightPosition: { x: 18, y: 16 },
+  // The main title bar row centres at y=32: an 8px island inset plus a 48px
+  // bar. The lights are 14px high, so y=25 puts their centre on that row.
+  trafficLightPosition: { x: 18, y: 25 },
   vibrancy: "under-window" as const,
   visualEffectState: "active" as const,
   webPreferences: {
