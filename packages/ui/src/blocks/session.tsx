@@ -556,6 +556,7 @@ export function Session({
         <div className="relative h-full">
           <ResizablePanelGroup
             className="overflow-hidden"
+            data-panel-open={panelOpen}
             onLayoutChanged={handlePanelLayoutChanged}
             orientation="horizontal"
           >

@@ -168,6 +168,11 @@ function Sidebar({
 }) {
   const { isMobile, state, openMobile, setOpenMobile } = useSidebar();
   const { layout } = useLayout();
+  // The close move is shorter, like the one in the right panel.
+  const motionDuration =
+    state === "collapsed"
+      ? "motion-safe:duration-[200ms]"
+      : "motion-safe:duration-[250ms]";
 
   if (collapsible === "none") {
     return (
@@ -226,7 +231,8 @@ function Sidebar({
       <div
         data-slot="sidebar-gap"
         className={cn(
-          "relative w-(--sidebar-width) bg-transparent transition-[width] duration-200 ease-linear",
+          "relative w-(--sidebar-width) bg-transparent motion-safe:transition-[width] motion-safe:ease-[cubic-bezier(0.23,1,0.32,1)]",
+          motionDuration,
           "group-data-[collapsible=offcanvas]:w-0",
           "group-data-[side=right]:rotate-180",
           variant === "floating" || variant === "inset"
@@ -238,7 +244,8 @@ function Sidebar({
         data-slot="sidebar-container"
         data-side={side}
         className={cn(
-          "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) transition-[left,right,width] duration-200 ease-linear data-[side=left]:left-0 data-[side=left]:group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)] data-[side=right]:right-0 data-[side=right]:group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)] md:flex md:flex-col",
+          "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) motion-safe:transition-[left,right,width] motion-safe:ease-[cubic-bezier(0.23,1,0.32,1)] data-[side=left]:left-0 data-[side=left]:group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)] data-[side=right]:right-0 data-[side=right]:group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)] md:flex md:flex-col",
+          motionDuration,
           // Adjust the padding for floating and inset variants.
           variant === "floating" || variant === "inset"
             ? "group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]"
@@ -248,21 +255,28 @@ function Sidebar({
         )}
         {...props}
       >
-        <DesktopTitleBar className="bg-sidebar" />
-        {/* 有拖拽区时，本层与它同级且高度固定，所以本层只能占剩余空间。
-            若用 size-full，内容变高时 min-height: auto 会阻止收缩，本层会
-            溢出标题栏的高度，把 footer 顶出视口。 */}
+        <DesktopTitleBar className="flex h-14 items-center justify-end bg-sidebar px-2 pt-2">
+          <SidebarTrigger
+            className="[-webkit-app-region:no-drag]"
+            inert={state === "collapsed"}
+          />
+        </DesktopTitleBar>
+        {/* The drag region has a fixed height. This layer fills only the
+            remaining height. With size-full, min-height: auto prevents
+            shrinking when the content grows. The layer can then overflow the
+            title bar and push the footer out of the viewport. */}
         <div
           data-sidebar="sidebar"
           data-slot="sidebar-inner"
           className={cn(
             "flex min-h-0 w-full flex-1 flex-col bg-sidebar group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:shadow-sm group-data-[variant=floating]:ring-1 group-data-[variant=floating]:ring-sidebar-border py-2 pl-2",
-            // 有拖拽区时，顶端的留白由它提供，这里不能再叠一层。
+            // The drag region supplies the top space. Do not add it again.
             isDesktopShell && "pt-0"
           )}
         >
           {children}
         </div>
+        <SidebarRail />
       </div>
     </div>
   );
@@ -291,6 +305,40 @@ function SidebarTrigger({
       <PanelLeftIcon />
       <span className="sr-only">Toggle Sidebar</span>
     </Button>
+  );
+}
+
+/**
+ * Animates the space for a sidebar trigger.
+ *
+ * The trigger stays mounted so a collapse can hide it in place. The slot
+ * starts at zero width and cancels the parent gap, so a hidden slot takes no
+ * space. This lets the title row move with the sidebar instead of jumping.
+ */
+function SidebarTriggerSlot({
+  className,
+  shown,
+}: {
+  readonly className?: string;
+  readonly shown: boolean;
+}) {
+  return (
+    <span
+      aria-hidden={!shown}
+      className={cn(
+        "flex h-7 min-w-0 shrink-0 items-center overflow-hidden motion-safe:transition-[width,opacity,margin] motion-safe:ease-[cubic-bezier(0.23,1,0.32,1)]",
+        shown
+          ? "w-7 opacity-100 motion-safe:duration-[200ms]"
+          : "-me-2 w-0 opacity-0 motion-safe:duration-[250ms]",
+        className
+      )}
+      data-slot="sidebar-trigger-slot"
+    >
+      <SidebarTrigger
+        className="[-webkit-app-region:no-drag]"
+        inert={!shown}
+      />
+    </span>
   );
 }
 
@@ -746,5 +794,6 @@ export {
   SidebarRail,
   SidebarSeparator,
   SidebarTrigger,
+  SidebarTriggerSlot,
   useSidebar,
 };

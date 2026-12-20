@@ -56,7 +56,7 @@ export function SplitLayout({
   treeRef,
 }: SplitLayoutProps) {
   return (
-    <ResizablePanelGroup orientation="horizontal">
+    <ResizablePanelGroup data-panel-open={showTree} orientation="horizontal">
       <ResizablePanel defaultSize={320} minSize={160}>
         <div className="flex h-full min-w-0 flex-col">
           {/* 正文再长也不参与高度：`contain: size` 让这一格的尺寸只由 flex
