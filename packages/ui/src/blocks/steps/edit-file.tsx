@@ -1,10 +1,19 @@
 import { FilePenIcon } from "@workspace/ui/icons";
 import type { ReactNode } from "react";
 
+import { fileNameOfInput } from "../../lib/workspace-path";
 import { ToolPanels, RenderedSection } from "../tool-panels";
 import { StepFrame, StepLabel, StepShell } from "./shell";
 import { summarizeTool } from "./summary";
-import type { StepPartOf, StepViewProps } from "./types";
+import type { StepPartOf } from "./types";
+import { defineStepView } from "./view";
+
+const ACTION = "Edit";
+
+const editFileLabel = (part: StepPartOf<"tool-edit-file">): string => {
+  const name = fileNameOfInput(part.input?.path);
+  return name ? `${ACTION} ${name}` : `${ACTION} file`;
+};
 
 /** Flattens one replacement block into `-` and `+` rows, so a step reads as a diff. */
 const diffLines = (oldString: string, newString: string) => [
@@ -79,50 +88,48 @@ export const editFileSummary = (
  * The diff is drawn between the input and the output: what was asked for, what
  * it actually wrote, and what came back.
  */
-export const EditFileStep = ({
-  part,
-  status,
-  duration,
-  onRespond,
-}: StepViewProps<"tool-edit-file">) => (
-  <StepShell
-    approvalPart={part}
-    body={
-      <StepFrame
-        detail={part.input?.path}
-        duration={duration}
-        status={status}
-        summary={editFileSummary(part)}
-        title="Edit"
-      >
-        <ToolPanels part={part}>
-          <RenderedSection copyValue={editDiffText(part)} label="Diff">
-            <div className="wrap-break-word font-mono text-xs whitespace-pre-wrap">
-              {editDiffRows(part).map((row, index) => (
-                <div
-                  key={index}
-                  className={
-                    row.sign === "-"
-                      ? "text-destructive"
-                      : row.sign === "+"
-                        ? "text-green-600"
-                        : "text-muted-foreground"
-                  }
-                >
-                  {row.sign}
-                  {row.text}
-                </div>
-              ))}
-            </div>
-          </RenderedSection>
-        </ToolPanels>
-      </StepFrame>
-    }
-    duration={duration}
-    icon={<FilePenIcon />}
-    label={<StepLabel action="Edit" detail={part.input?.path} />}
-    onRespond={onRespond}
-    status={status}
-    summary={editFileSummary(part)}
-  />
+export const EditFileStep = defineStepView<"tool-edit-file">(
+  ({ part, status, duration, onRespond }) => (
+    <StepShell
+      approvalPart={part}
+      body={
+        <StepFrame
+          detail={part.input?.path}
+          duration={duration}
+          status={status}
+          summary={editFileSummary(part)}
+          title={ACTION}
+        >
+          <ToolPanels part={part}>
+            <RenderedSection copyValue={editDiffText(part)} label="Diff">
+              <div className="wrap-break-word font-mono text-xs whitespace-pre-wrap">
+                {editDiffRows(part).map((row, index) => (
+                  <div
+                    key={index}
+                    className={
+                      row.sign === "-"
+                        ? "text-destructive"
+                        : row.sign === "+"
+                          ? "text-green-600"
+                          : "text-muted-foreground"
+                    }
+                  >
+                    {row.sign}
+                    {row.text}
+                  </div>
+                ))}
+              </div>
+            </RenderedSection>
+          </ToolPanels>
+        </StepFrame>
+      }
+      duration={duration}
+      icon={<FilePenIcon />}
+      label={<StepLabel action={ACTION} detail={part.input?.path} />}
+      onRespond={onRespond}
+      status={status}
+      summary={editFileSummary(part)}
+    />
+  ),
+  { activeLabel: editFileLabel }
 );

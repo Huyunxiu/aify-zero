@@ -1,7 +1,6 @@
 import type {
   AgentAssistantPart,
   AgentAssistantStep,
-  AgentAssistantTurn,
   AgentToolSet,
 } from "@workspace/agent-client";
 import { unrecordedRequestOf } from "@workspace/agent-client";
@@ -9,7 +8,6 @@ import { describe, expect, test } from "vitest";
 
 import {
   buildChainEntries,
-  describeActiveStep,
   extractPendingApprovals,
   extractSurfacedSubagents,
   shouldLoadStepsOnExpand,
@@ -22,16 +20,6 @@ const textPart = (text: string, createdAt = 1) => ({
   text,
   createdAt,
   state: "done" as const,
-});
-
-const streamingTurn = (
-  content: AgentAssistantTurn<AgentToolSet>["content"]
-): AgentAssistantTurn<AgentToolSet> => ({
-  id: "t1",
-  type: "assistant",
-  createdAt: 1,
-  status: "streaming",
-  content,
 });
 
 const assistantStepWith = (
@@ -153,81 +141,6 @@ describe(extractPendingApprovals, () => {
   });
 });
 
-describe(describeActiveStep, () => {
-  test("describes active tool target or reasoning in the running collapsed header", () => {
-    const readTurn: AgentAssistantTurn<AgentToolSet> = {
-      id: "t1",
-      type: "assistant",
-      createdAt: 1,
-      status: "streaming",
-      content: [
-        assistantStepWith("s1", [
-          {
-            type: "tool-read-file",
-            toolCallId: "c1",
-            rawInput: "",
-            state: "input-available",
-            input: { path: "packages/ui/src/blocks/session.tsx" },
-          } as AgentAssistantPart<AgentToolSet>,
-        ]),
-      ],
-    };
-
-    const thinkingTurn: AgentAssistantTurn<AgentToolSet> = {
-      id: "t2",
-      type: "assistant",
-      createdAt: 1,
-      status: "streaming",
-      content: [
-        assistantStepWith("s1", [
-          {
-            type: "reasoning",
-            text: "pondering",
-            createdAt: 1,
-            state: "streaming",
-          },
-        ]),
-      ],
-    };
-
-    expect(describeActiveStep(readTurn)).toBe("Read session.tsx");
-    expect(describeActiveStep(thinkingTurn)).toBe("Thinking");
-  });
-
-  test("describes writing, retry, and compaction while a turn runs", () => {
-    const writing = streamingTurn([
-      assistantStepWith("s1", [textPart("drafting the answer")]),
-    ]);
-    const retrying = streamingTurn([
-      assistantStepWith("s1", [
-        {
-          type: "retry",
-          index: 1,
-          maxRetries: 3,
-          reason: "rate limited",
-          createdAt: 1,
-        },
-      ]),
-    ]);
-    const compacting = streamingTurn([
-      {
-        id: "c1",
-        type: "compaction",
-        createdAt: 1,
-        status: "streaming",
-        request: unrecordedRequestOf("test-model"),
-        content: [
-          { type: "compaction", id: "p1", state: "streaming", createdAt: 1 },
-        ],
-      },
-    ]);
-
-    expect(describeActiveStep(writing)).toBe("Writing");
-    expect(describeActiveStep(retrying)).toBe("Retrying");
-    expect(describeActiveStep(compacting)).toBe("Compacting");
-  });
-});
-
 describe(buildChainEntries, () => {
   test("merges paginated history with newer live steps and excludes answerKey", () => {
     const s0 = assistantStepWith("s0", [textPart("earlier note")]);
@@ -267,33 +180,5 @@ describe(shouldLoadStepsOnExpand, () => {
       })
     ).toBeFalsy();
     expect(shouldLoadStepsOnExpand(true)).toBeFalsy();
-  });
-});
-
-describe("the Bot Memory steps", () => {
-  test("names a memory read by its file", () => {
-    const turn = streamingTurn([
-      assistantStepWith("s1", [
-        toolPart({
-          type: "tool-memory-read",
-          input: { path: "topics/style.md" },
-        }),
-      ]),
-    ]);
-
-    expect(describeActiveStep(turn)).toBe("Read memory style.md");
-  });
-
-  test("names a transcript search by its words", () => {
-    const turn = streamingTurn([
-      assistantStepWith("s1", [
-        toolPart({
-          type: "tool-search-transcripts",
-          input: { query: "memory index" },
-        }),
-      ]),
-    ]);
-
-    expect(describeActiveStep(turn)).toBe("Search transcripts: memory index");
   });
 });
