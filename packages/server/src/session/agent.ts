@@ -1,17 +1,13 @@
 import { mkdirSync } from "node:fs";
 
 import {
-  classifyTool,
   ContextExtension,
-  createMcpToolApprovalPattern,
-  mcpApprovalClass,
+  createMcpApprovalAdapter,
   McpExtension,
-  mcpServerNameForTool,
   SkillExtension,
   timeZoneOrHost,
 } from "@workspace/agent";
 import type {
-  ApprovalClassResolver,
   AutomationToolsPort,
   BotToolsPort,
   DelegatableBot,
@@ -228,19 +224,13 @@ export function createSessionHostResolver(deps: SessionHostResolverDeps) {
       modelContextWindows: modelContextWindows(settings),
       timeZone,
       sandbox,
-      toolApprovalPattern: createMcpToolApprovalPattern(
-        deps.mcpManager,
-        effectiveMcpServerIds
-      ),
-      resolveApprovalClass: resolveApprovalClass(
+      approvalAdapter: createMcpApprovalAdapter(
         deps.mcpManager,
         effectiveMcpServerIds
       ),
       allowRules,
       persistentRuleScope: persistentAllowRuleScope(projectId),
       approvalJudgeModel,
-      resolveMcpServerName: (toolName) =>
-        mcpServerNameForTool(deps.mcpManager, toolName, effectiveMcpServerIds),
       ...(deps.onJudgeEvent
         ? {
             onJudgeEvent: (event: ApprovalJudgeEventPayload) =>
@@ -280,13 +270,4 @@ export function createSessionHostResolver(deps: SessionHostResolverDeps) {
               ],
     };
   };
-}
-
-function resolveApprovalClass(
-  mcpManager: McpManager,
-  serverIds: ReadonlySet<string>
-): ApprovalClassResolver {
-  return (request) =>
-    mcpApprovalClass(mcpManager, request.toolName, serverIds) ??
-    classifyTool(request.toolName);
 }

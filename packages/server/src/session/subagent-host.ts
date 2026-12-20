@@ -1,18 +1,14 @@
 import { mkdirSync } from "node:fs";
 
 import {
-  classifyTool,
   ContextExtension,
-  createMcpToolApprovalPattern,
-  mcpApprovalClass,
+  createMcpApprovalAdapter,
   McpExtension,
-  mcpServerNameForTool,
   SkillExtension,
   strictestApprovalPolicy,
   timeZoneOrHost,
 } from "@workspace/agent";
 import type {
-  ApprovalClassResolver,
   McpManager,
   SessionHostConfig,
   SessionModel,
@@ -290,11 +286,7 @@ export function createSubagentHostResolver(deps: SubagentHostResolverDeps) {
       modelContextWindows: modelContextWindows(settings),
       timeZone,
       sandbox,
-      toolApprovalPattern: createMcpToolApprovalPattern(
-        deps.mcpManager,
-        effectiveMcpServerIds
-      ),
-      resolveApprovalClass: resolveApprovalClass(
+      approvalAdapter: createMcpApprovalAdapter(
         deps.mcpManager,
         effectiveMcpServerIds
       ),
@@ -303,8 +295,6 @@ export function createSubagentHostResolver(deps: SubagentHostResolverDeps) {
       // follows the parent's Project, not a Project the delegated Bot defaults to.
       persistentRuleScope: persistentAllowRuleScope(request.projectId),
       approvalJudgeModel,
-      resolveMcpServerName: (toolName) =>
-        mcpServerNameForTool(deps.mcpManager, toolName, effectiveMcpServerIds),
       ...(deps.onJudgeEvent
         ? {
             onJudgeEvent: (event: ApprovalJudgeEventPayload) =>
@@ -340,13 +330,4 @@ export function createSubagentHostResolver(deps: SubagentHostResolverDeps) {
       botAvatarPath: target.avatarPath,
     };
   };
-}
-
-function resolveApprovalClass(
-  mcpManager: McpManager,
-  serverIds: ReadonlySet<string>
-): ApprovalClassResolver {
-  return (request) =>
-    mcpApprovalClass(mcpManager, request.toolName, serverIds) ??
-    classifyTool(request.toolName);
 }

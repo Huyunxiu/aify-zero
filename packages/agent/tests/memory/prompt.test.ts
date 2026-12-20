@@ -5,6 +5,7 @@ import { describe, expect, test } from "vitest";
 
 import { createSessionAgent } from "../../src/agent-factory.js";
 import { AgentSession } from "../../src/agent-session.js";
+import { evaluateToolApproval } from "../../src/approval/index.js";
 import { computeContextBreakdown } from "../../src/context-breakdown/compute.js";
 import { renderSections } from "../../src/extensions/manager.js";
 import type { ToolCallHookEvent } from "../../src/hooks-manager.js";
@@ -22,7 +23,6 @@ import {
   selectSubagentTools,
 } from "../../src/subagent/create.js";
 import { SUBAGENT_DEFINITIONS } from "../../src/subagent/definitions.js";
-import { evaluateToolApproval } from "../../src/tool-approval.js";
 import { testModel, testResolveModel } from "../helpers/model-target.js";
 import { testSandbox } from "../helpers/sandbox.js";
 import { unusedSubagents } from "../helpers/unused-subagents.js";

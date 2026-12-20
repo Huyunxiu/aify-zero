@@ -4,28 +4,30 @@ import type {
   PreToolCallResult,
   ToolCallHookEvent,
   ToolStartDecision,
-} from "./hooks-manager";
-import { resolveToolStartDecision } from "./hooks-manager";
+} from "../hooks-manager.js";
+import { resolveToolStartDecision } from "../hooks-manager.js";
 
-/** 审批函数可以弃权：null 和 undefined 都表示没有意见。 */
+/** An approval function can abstain: null and undefined both mean no opinion. */
 export type ToolApprovalDecision = ToolStartDecision | null | undefined;
 
 /**
- * 决定一次工具调用的权限模式。
+ * The approval answer for one Tool call.
  *
- * 收到与 `pre_tool_call` 相同的调用信息：工具名、模型给出的入参和历史。
- * 返回 `allow`、`ask`、`deny`，或弃权（null / undefined）。函数可以是异步的。
- * 它和 `pre_tool_call` 的决策一起折叠，deny 最优先。
+ * It receives the same call facts as `pre_tool_call`: the Tool name, the input
+ * from the model, and the history. It returns `allow`, `ask`, `deny`, or abstains
+ * (null / undefined). The function can be async. It folds with the `pre_tool_call`
+ * decisions, and a refusal wins.
  */
 export type ToolApprovalPattern = (
   request: ToolCallHookEvent
 ) => ToolApprovalDecision | Promise<ToolApprovalDecision>;
 
 /**
- * 求一次调用的审批决策。
+ * Evaluate the approval decision for one call.
  *
- * 没有注册函数时返回 undefined。函数抛错只告警并视为弃权：一个坏规则不能
- * 中断回合，也不能静默放行。
+ * It returns undefined when no function is registered. A function that throws
+ * logs a warning and abstains: a bad rule cannot stop the Turn, and it cannot
+ * silently pass the call.
  */
 export async function evaluateToolApproval(
   pattern: ToolApprovalPattern | undefined,

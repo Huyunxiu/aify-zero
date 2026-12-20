@@ -5,17 +5,18 @@ in `session.approval_policy`, and every run uses it as it is, whichever run star
 `createSessionAgent` turns the policy into a `ToolApprovalPattern`. That pattern folds with
 the host rules (the MCP annotations), and the executor receives the result. The executor and
 the decision layer still see three answers only: allow, ask, and deny. One place reads the
-policy: the `ANSWERS` table answers "what does a policy say for a class". The executor does
-not know the policy.
+policy: the refusal table in `approval/policy.ts` answers which class a policy refuses; the
+decision order gives the rest of the posture. The executor does not know the policy.
 
 The policy answers by **approval class** (read, mutate, exec, interact, unknown), not by
 tool name. The class table is the one list of built-in tools. An MCP tool uses the
 annotations of its server; a tool without a known annotation is unknown, which is safer
 than reading it as read. This table replaces `DEFAULT_TOOL_APPROVAL_TOOLS`, so one place
-answers who gets asked for a built-in tool. The host's `createMcpToolApprovalPattern` still
-answers for MCP tools: only the manager can read those annotations. To merge the two, that
-module would need to import the manager, and the pure table would depend on a process-wide
-singleton.
+answers who gets asked for a built-in tool. The host's MCP approval adapter
+(`createMcpApprovalAdapter`) still answers for MCP tools: only the adapter can read those
+annotations. The adapter sits at the `approvalAdapter` seam of `SessionHostConfig`, so the
+approval module never imports the manager, and the pure policy table stays free of a
+process-wide singleton.
 
 Five rules that must not change:
 
@@ -37,7 +38,8 @@ Five rules that must not change:
 - **No policy closes a questionnaire.** A questionnaire is a call whose content is the
   question: the user's answers travel back on the approval. A policy that allowed it would
   not be quieter, it would be broken — the tool reads the approval for answers, finds none,
-  and fails. So `interact` has no row, and `policyAnswer` answers it before it reads one.
+  and fails. So `interact` has no refusal row, and the decision order answers its ask before
+  it reads a policy refusal.
 - **A sub session inherits the effective policy.** A subagent row and a fork row copy the
   value of the parent or the source. Without the copy they fall back to the default, and the
   calls that the parent allowed ask again in another session.

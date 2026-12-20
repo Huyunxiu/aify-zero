@@ -17,13 +17,14 @@ export interface McpExtensionOptions extends ExtensionOptions {
 }
 
 /**
- * MCP 扩展。
+ * The MCP extension.
  *
- * 装配时向管理器借一份工具快照，把每个工具以前缀 `服务器名__工具名` 注册成
- * 本地工具。连不上的服务器跳过，不打断装配；会话结束时只归还租约，连接留给
- * 管理器按空闲时间收。
+ * At assembly, it borrows a snapshot of the tools from the manager and registers
+ * each tool as a local tool with the prefix `serverName__toolName`. It skips a
+ * server it cannot reach and continues assembly. At session end it returns only
+ * the leases; the manager closes idle connections.
  *
- * 审批不在这里：见 `createMcpToolApprovalPattern` 的说明。
+ * Approval does not live here: see `createMcpApprovalAdapter`.
  */
 export class McpExtension extends Extension {
   readonly #manager: McpManager;
