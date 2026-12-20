@@ -122,29 +122,35 @@ interface MemoryPlan {
   readonly kind: SessionKind;
   readonly mode: "read" | "write";
   readonly caller: "main" | "dream";
-  readonly enabled: "settings" | "always";
+  readonly enabledBy: "settings" | "always";
   readonly parentSessionId?: string;
   readonly memoryScopes?: readonly MemoryScopeRef[];
 }
 
-interface HostAssemblyInput {
-  readonly sessionId: string;
-  readonly bot: NormalizedBot;
-  readonly directories: SessionDirectoryResolution;
-  readonly projectId: string | undefined;
+interface HostProject {
+  /** The attached Project id, when this Run has one. */
+  readonly id: string | undefined;
   /**
    * Keep the projectId key when no Project is attached.
    *
    * The runner reads the key's presence to clear a detached Project, so the
    * main host keeps `projectId: undefined` while a Delegated Bot omits it.
    */
-  readonly includeProjectId: boolean;
+  readonly keepKey: boolean;
+  /** The Project whose persistent Allow Rule scope the approval card follows. */
+  readonly ruleScopeId: string | undefined;
+}
+
+interface HostAssemblyInput {
+  readonly sessionId: string;
+  readonly bot: NormalizedBot;
+  readonly directories: SessionDirectoryResolution;
+  readonly project: HostProject;
   readonly modelRef: ModelRef;
   readonly requestedEffort: ModelEffort | undefined;
   readonly approvalPolicy: ApprovalPolicy;
   readonly sandboxConfig: BotSandboxConfig;
   readonly allowRules: readonly AllowRule[];
-  readonly persistentRuleScopeProjectId: string | undefined;
   readonly purpose: SessionAssemblyPurpose | undefined;
   readonly memory: MemoryPlan | null;
   readonly hostBotId?: string;
@@ -277,6 +283,7 @@ async function assembleHost(
     ...(effort === undefined ? {} : { effort }),
   };
   const { bot, directories } = input;
+  const projectId = directories.hasProject ? input.project.id : undefined;
   const sessionDir = deps.paths.getSessionDir(input.sessionId);
   mkdirSync(sessionDir, { recursive: true });
 
@@ -313,9 +320,7 @@ async function assembleHost(
       : await deps.memoryAdapter.mountSession({
           sessionId: input.sessionId,
           botId: bot.id,
-          ...(directories.hasProject && input.projectId !== undefined
-            ? { projectId: input.projectId }
-            : {}),
+          ...(projectId === undefined ? {} : { projectId }),
           kind: input.memory.kind,
           mode: input.memory.mode,
           caller: input.memory.caller,
@@ -326,7 +331,8 @@ async function assembleHost(
             ? {}
             : { memoryScopes: input.memory.memoryScopes }),
           prefixDigest,
-          enabled: input.memory.enabled === "always" || settings.memoryEnabled,
+          enabled:
+            input.memory.enabledBy === "always" || settings.memoryEnabled,
         });
   const sandbox = await deps.sandboxes.acquire({
     sessionId: input.sessionId,
@@ -351,7 +357,7 @@ async function assembleHost(
     resolveModel: createModelTargetResolver(settings),
     projectDirs: directories.projectDirs,
     sessionDir,
-    ...(input.includeProjectId ? { projectId: input.projectId } : {}),
+    ...(input.project.keepKey ? { projectId } : {}),
     ...(input.hostBotId === undefined ? {} : { botId: input.hostBotId }),
     botWorkspaceDir: directories.botWorkspaceDir,
     enabledToolGroups: bot.toolGroups,
@@ -367,9 +373,7 @@ async function assembleHost(
       effectiveMcpServerIds
     ),
     allowRules: input.allowRules,
-    persistentRuleScope: persistentAllowRuleScope(
-      input.persistentRuleScopeProjectId
-    ),
+    persistentRuleScope: persistentAllowRuleScope(input.project.ruleScopeId),
     approvalJudgeModel,
     ...(deps.onJudgeEvent
       ? {
@@ -437,7 +441,7 @@ export function createHostAssembly(deps: HostAssemblyDeps) {
                 ? "write"
                 : "read",
             caller: input.purpose === "memory-dreaming" ? "dream" : "main",
-            enabled:
+            enabledBy:
               input.purpose === "memory-dreaming" ? "always" : "settings",
             ...(sessionMeta?.parentSessionId === undefined
               ? {}
@@ -452,14 +456,16 @@ export function createHostAssembly(deps: HostAssemblyDeps) {
       sessionId: input.sessionId,
       bot,
       directories,
-      projectId: directories.hasProject ? input.projectId : undefined,
-      includeProjectId: true,
+      project: {
+        id: directories.hasProject ? input.projectId : undefined,
+        keepKey: true,
+        ruleScopeId: input.projectId,
+      },
       modelRef: input.model,
       requestedEffort: input.effort,
       approvalPolicy,
       sandboxConfig: bot.sandbox,
       allowRules,
-      persistentRuleScopeProjectId: input.projectId,
       purpose: input.purpose,
       memory,
       hostBotId: bot.id,
@@ -520,20 +526,22 @@ export function createHostAssembly(deps: HostAssemblyDeps) {
       sessionId: request.childSessionId,
       bot: target,
       directories,
-      projectId: hasProject ? projectId : undefined,
-      includeProjectId: hasProject,
+      project: {
+        id: hasProject ? projectId : undefined,
+        keepKey: hasProject,
+        ruleScopeId: parentProjectId,
+      },
       modelRef: target.defaultModel ?? request.fallbackModel,
       requestedEffort: target.defaultEffort ?? request.fallbackEffort,
       approvalPolicy,
       sandboxConfig,
       allowRules,
-      persistentRuleScopeProjectId: parentProjectId,
       purpose: undefined,
       memory: {
         kind: "subagent",
         mode: "read",
         caller: "main",
-        enabled: "settings",
+        enabledBy: "settings",
       },
       ...(request.parentBotId === undefined
         ? {}

@@ -1,3 +1,4 @@
+import { BOT_SANDBOX_ADAPTERS } from "@workspace/agent-client";
 import type { BotSandboxConfig } from "@workspace/agent-client";
 import {
   APPLE_CONTAINER_ADAPTER,
@@ -15,7 +16,14 @@ const ADAPTER_ENV = "AIFY_SANDBOX_ADAPTER";
 const IMAGE_ENV = "AIFY_SANDBOX_IMAGE";
 const DEFAULT_ADAPTER = "host";
 
-type EffectiveAdapter = "host" | "isolated" | typeof APPLE_CONTAINER_ADAPTER;
+type EffectiveAdapter = Exclude<
+  (typeof BOT_SANDBOX_ADAPTERS)[number],
+  "inherit"
+>;
+
+const EFFECTIVE_ADAPTERS = BOT_SANDBOX_ADAPTERS.filter(
+  (adapter): adapter is EffectiveAdapter => adapter !== "inherit"
+);
 
 const ADAPTER_RANK: Record<EffectiveAdapter, number> = {
   host: 0,
@@ -24,12 +32,9 @@ const ADAPTER_RANK: Record<EffectiveAdapter, number> = {
 };
 
 function knownAdapter(name: string, fromEnv: boolean): EffectiveAdapter {
-  if (
-    name === "host" ||
-    name === "isolated" ||
-    name === APPLE_CONTAINER_ADAPTER
-  ) {
-    return name;
+  const match = EFFECTIVE_ADAPTERS.find((adapter) => adapter === name);
+  if (match !== undefined) {
+    return match;
   }
   const choices = `Use "host", "isolated" or "${APPLE_CONTAINER_ADAPTER}".`;
   throw new Error(

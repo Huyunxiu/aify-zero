@@ -5,13 +5,17 @@ import { AgentSession, createSessionAgent } from "@workspace/agent";
 import type { SessionHostConfig } from "@workspace/agent";
 import type { AllowRule } from "@workspace/agent-client";
 import { CUSTOM_BOT_TOOL_GROUPS } from "@workspace/agent-client";
-import { session_memory_state_table, session_table } from "@workspace/db";
+import { session_memory_state_table } from "@workspace/db";
+import { createHostSandbox } from "@workspace/sandbox";
 import type { ModelEffort } from "@workspace/shared/constants";
 import type { ModelRef } from "@workspace/shared/model";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
+import { resolveDelegatableBots } from "../src/routers/bot/bot.service";
 import type { AppRouterClient } from "../src/routers/index";
+import type { AcquireSessionSandboxInput } from "../src/sandbox/registry";
+import { createHostAssembly } from "../src/session/host-assembly";
 import { createTestServer } from "./helpers";
 import type { TestServer } from "./helpers";
 
@@ -108,6 +112,12 @@ describe("session host assembly", () => {
 
   describe("the shared host assembly", () => {
     test("exposes provider access through the host model resolver", async () => {
+      await server.runtime.store.saveSession({
+        id: "model-resolution",
+        title: "Model resolution",
+        kind: "main",
+        approvalPolicy: "edit",
+      });
       const host = await server.runtime.resolveSessionHost({
         sessionId: "model-resolution",
         model: MAIN_MODEL,
@@ -153,13 +163,35 @@ describe("session host assembly", () => {
       vi.stubEnv(PROVIDER_KEY_ENV, "rotated-key");
       const rotatedKey = host.resolveModel(envRef)?.apiKey;
       expect([firstKey, rotatedKey]).toStrictEqual(["env-key", "rotated-key"]);
-      vi.stubEnv(PROVIDER_KEY_ENV, "");
-      expect(() => host.resolveModel(envRef)).toThrow(PROVIDER_KEY_ENV);
-      vi.stubEnv(PROVIDER_KEY_ENV, "env-key");
 
       expect(host.modelContextWindows?.["test-provider"]?.["main-model"]).toBe(
         128_000
       );
+    });
+
+    test("a provider with a missing env key does not block another provider", async () => {
+      await server.runtime.store.saveSession({
+        id: "model-isolation",
+        title: "Model isolation",
+        kind: "main",
+        approvalPolicy: "edit",
+      });
+      const host = await server.runtime.resolveSessionHost({
+        sessionId: "model-isolation",
+        model: MAIN_MODEL,
+      });
+      vi.stubEnv(PROVIDER_KEY_ENV, "");
+      try {
+        expect(() =>
+          host.resolveModel({
+            providerId: "env-provider",
+            modelId: "env-model",
+          })
+        ).toThrow(PROVIDER_KEY_ENV);
+        expect(host.resolveModel(MAIN_MODEL)?.apiKey).toBe("stored-key");
+      } finally {
+        vi.stubEnv(PROVIDER_KEY_ENV, "env-key");
+      }
     });
 
     test("both resolvers assemble the same Bot facts through one core", async () => {
@@ -219,8 +251,42 @@ describe("session host assembly", () => {
         extensionIds: host.extensions?.map((extension) => extension.id),
         resolveModel: host.resolveModel(MAIN_MODEL),
       });
+      const settings = await client.setting.get();
+      const workspaceDir = server.runtime.paths.getBotWorkspaceDir(target.id);
+      const expectedSharedFacts = {
+        model: { ref: TARGET_MODEL, effort: "high" },
+        projectDirs: [project.primaryDir, workspaceDir],
+        projectId: project.id,
+        botWorkspaceDir: workspaceDir,
+        enabledToolGroups: target.toolGroups,
+        compactionOverrides: settings.compaction,
+        modelContextWindows: {
+          "test-provider": { "main-model": 128_000 },
+          "env-provider": {},
+          "off-provider": {},
+        },
+        timeZone: "Asia/Shanghai",
+        approvalJudgeModel: JUDGE_MODEL,
+        botInstructions: "Shared rules.",
+        extensionIds: [
+          "mcp",
+          "filesystem-skills",
+          "filesystem-context",
+          "memory",
+        ],
+        resolveModel: {
+          ref: MAIN_MODEL,
+          name: "test-provider",
+          protocol: "openai-chat",
+          baseURL: "https://provider.test/v1",
+          apiKey: "stored-key",
+          headers: { "X-Trace": "on" },
+          inputKinds: ["text", "image"],
+        },
+      };
 
-      expect(sharedFacts(childHost)).toStrictEqual(sharedFacts(mainHost));
+      expect(sharedFacts(childHost)).toStrictEqual(expectedSharedFacts);
+      expect(sharedFacts(mainHost)).toStrictEqual(expectedSharedFacts);
       expect({
         childBotId: childHost.botId,
         mainBotId: mainHost.botId,
@@ -278,6 +344,13 @@ describe("session host assembly", () => {
       expect("projectId" in resolution.host).toBeFalsy();
       expect(resolution.host.botId).toBeUndefined();
 
+      await server.runtime.store.saveSession({
+        id: "explicit-no-project",
+        title: "Explicit no project",
+        botId: target.id,
+        kind: "main",
+        approvalPolicy: "edit",
+      });
       const mainHost = await server.runtime.resolveSessionHost({
         sessionId: "explicit-no-project",
         botId: target.id,
@@ -437,6 +510,66 @@ describe("session host assembly", () => {
       });
     });
 
+    test("the main path mounts Memory with write tools for a Main Session and read tools for a Side Session", async () => {
+      const { bot } = await client.bot.create({
+        name: "Main memory bot",
+        toolGroups: { ...CUSTOM_BOT_TOOL_GROUPS, subagent: false },
+      });
+      await server.runtime.store.saveSession({
+        id: "main-memory",
+        title: "Main memory",
+        botId: bot.id,
+        kind: "main",
+        approvalPolicy: "edit",
+      });
+      await server.runtime.store.saveSession({
+        id: "side-memory",
+        title: "Side memory",
+        botId: bot.id,
+        parentSessionId: "main-memory",
+        kind: "side",
+        approvalPolicy: "edit",
+      });
+      const mainHost = await server.runtime.resolveSessionHost({
+        sessionId: "main-memory",
+        botId: bot.id,
+        model: MAIN_MODEL,
+      });
+      const sideHost = await server.runtime.resolveSessionHost({
+        sessionId: "side-memory",
+        botId: bot.id,
+        model: MAIN_MODEL,
+      });
+      const mainAgent = await createSessionAgent({
+        ...mainHost,
+        sessionId: "main-memory",
+        store: server.runtime.store,
+        session: new AgentSession({ turns: [] }),
+        model: mainHost.model ?? { ref: MAIN_MODEL },
+        approvalPolicy: "edit",
+      });
+      const sideAgent = await createSessionAgent({
+        ...sideHost,
+        sessionId: "side-memory",
+        store: server.runtime.store,
+        session: new AgentSession({ turns: [] }),
+        model: sideHost.model ?? { ref: MAIN_MODEL },
+        approvalPolicy: "edit",
+      });
+
+      expect({
+        mainWrite: mainAgent.tools["memory-write"] !== undefined,
+        mainRead: mainAgent.tools["memory-read"] !== undefined,
+        sideRead: sideAgent.tools["memory-read"] !== undefined,
+        sideWrite: sideAgent.tools["memory-write"] !== undefined,
+      }).toStrictEqual({
+        mainWrite: true,
+        mainRead: true,
+        sideRead: true,
+        sideWrite: false,
+      });
+    });
+
     test("the host prefix digest changes with every upstream input that affects the prompt", async () => {
       const project = await createProject("digest-project");
       const { bot } = await client.bot.create({
@@ -517,10 +650,10 @@ describe("session host assembly", () => {
         await client.setting.update({ timeZone: "Europe/Berlin" });
       });
       await expectChange(async () => {
-        await server.db
-          .update(session_table)
-          .set({ approvalPolicy: "auto" })
-          .where(eq(session_table.id, "digest-session"));
+        await client.session.setApprovalPolicy({
+          sessionId: "digest-session",
+          approvalPolicy: "auto",
+        });
       });
       await expectChange(() => {
         input = { ...input, projectId: undefined };
@@ -558,6 +691,69 @@ describe("session host assembly", () => {
         });
       });
       await client.setting.update({ timeZone: "Asia/Shanghai" });
+    });
+
+    test("a Delegated Bot acquires the sandbox config clamped from the parent and target", async () => {
+      const { bot: parent } = await client.bot.create({
+        name: "Sandbox parent",
+        sandbox: { adapter: "isolated", isolateHome: false },
+      });
+      const { bot: target } = await client.bot.create({
+        name: "Sandbox target",
+        sandbox: { adapter: "host", isolateHome: true },
+      });
+      const acquired: AcquireSessionSandboxInput[] = [];
+      const { resolveSubagentHost } = createHostAssembly({
+        bots: server.runtime.botRepo,
+        settings: server.runtime.settingsService,
+        resolveDirectories: server.runtime.resolveSessionDirectories,
+        sandboxes: {
+          acquire: (input) => {
+            acquired.push(input);
+            return Promise.resolve(
+              createHostSandbox({
+                id: input.sessionId,
+                projectDirs: input.projectDirs,
+                sessionDir: input.sessionDir,
+              })
+            );
+          },
+        },
+        mcpManager: server.runtime.mcpHost.manager,
+        paths: server.runtime.paths,
+        memoryAdapter: server.runtime.memoryAdapter,
+        artifacts: server.runtime.artifactStore,
+        env: server.runtime.env,
+        resolveDelegatableBots: (botId) =>
+          resolveDelegatableBots(server.runtime.botRepo, botId),
+        sessionMetaOf: async (sessionId) => {
+          const session = await server.runtime.store.getSessionById(sessionId);
+          return session === null
+            ? { kind: "side" as const }
+            : {
+                kind: session.kind,
+                ...(session.parentSessionId === null
+                  ? {}
+                  : { parentSessionId: session.parentSessionId }),
+                approvalPolicy: session.approvalPolicy,
+              };
+        },
+        botTools: () => undefined,
+        automationTools: () => undefined,
+      });
+
+      await resolveSubagentHost({
+        childSessionId: "child-clamped-sandbox",
+        botId: target.id,
+        parentBotId: parent.id,
+        fallbackModel: MAIN_MODEL,
+        parentApprovalPolicy: "edit",
+      });
+
+      expect(acquired[0]?.sandbox).toStrictEqual({
+        adapter: "isolated",
+        isolateHome: true,
+      });
     });
   });
 
