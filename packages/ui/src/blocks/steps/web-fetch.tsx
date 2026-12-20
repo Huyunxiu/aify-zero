@@ -4,7 +4,10 @@ import type { ReactNode } from "react";
 import { ToolPanels } from "../tool-panels";
 import { StepFrame, StepLabel, StepShell } from "./shell";
 import { summarizeTool } from "./summary";
-import type { StepPartOf, StepViewProps } from "./types";
+import type { StepPartOf } from "./types";
+import { defineStepView } from "./view";
+
+const ACTION = "Fetch";
 
 export const webFetchSummary = (
   part: StepPartOf<"tool-web-fetch">
@@ -19,30 +22,28 @@ export const webFetchSummary = (
   });
 
 /** A page the model fetched: the URL it asked for, and what the page calls itself. */
-export const WebFetchStep = ({
-  part,
-  status,
-  duration,
-  onRespond,
-}: StepViewProps<"tool-web-fetch">) => (
-  <StepShell
-    approvalPart={part}
-    body={
-      <StepFrame
-        detail={part.input?.url}
-        duration={duration}
-        status={status}
-        summary={webFetchSummary(part)}
-        title="Fetch"
-      >
-        <ToolPanels part={part} />
-      </StepFrame>
-    }
-    duration={duration}
-    icon={<GlobeIcon />}
-    label={<StepLabel action="Fetch" detail={part.input?.url} />}
-    onRespond={onRespond}
-    status={status}
-    summary={webFetchSummary(part)}
-  />
+export const WebFetchStep = defineStepView<"tool-web-fetch">(
+  ({ part, status, duration, onRespond }) => (
+    <StepShell
+      approvalPart={part}
+      body={
+        <StepFrame
+          detail={part.input?.url}
+          duration={duration}
+          status={status}
+          summary={webFetchSummary(part)}
+          title={ACTION}
+        >
+          <ToolPanels part={part} />
+        </StepFrame>
+      }
+      duration={duration}
+      icon={<GlobeIcon />}
+      label={<StepLabel action={ACTION} detail={part.input?.url} />}
+      onRespond={onRespond}
+      status={status}
+      summary={webFetchSummary(part)}
+    />
+  ),
+  { activeLabel: () => ACTION }
 );

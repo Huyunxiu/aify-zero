@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import {
   ancestorDirectories,
+  fileNameOfInput,
   linkPathOf,
   treePathOf,
 } from "../src/lib/workspace-path";
@@ -50,5 +51,19 @@ describe("file tree ancestors", () => {
 
   test("stops at the root for a top-level file", () => {
     expect(ancestorDirectories("c.ts")).toStrictEqual([]);
+  });
+});
+
+describe("file name of a tool input", () => {
+  test("reads the last segment with either separator", () => {
+    expect(fileNameOfInput("a/b/c.ts")).toBe("c.ts");
+    expect(fileNameOfInput("a\\b\\c.ts")).toBe("c.ts");
+  });
+
+  test("ignores a trailing slash and rejects a value that names no file", () => {
+    expect(fileNameOfInput("a/b/")).toBe("b");
+    expect(fileNameOfInput("")).toBeUndefined();
+    expect(fileNameOfInput("/")).toBeUndefined();
+    expect(fileNameOfInput(undefined)).toBeUndefined();
   });
 });

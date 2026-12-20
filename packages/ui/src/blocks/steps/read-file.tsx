@@ -2,10 +2,19 @@ import type { AttachmentRef, FileReadMetadata } from "@workspace/agent-client";
 import { EyeIcon } from "@workspace/ui/icons";
 import type { ReactNode } from "react";
 
+import { fileNameOfInput } from "../../lib/workspace-path";
 import { ToolPanels } from "../tool-panels";
 import { StepFrame, StepLabel, StepShell } from "./shell";
 import { summarizeTool } from "./summary";
-import type { StepPartOf, StepViewProps } from "./types";
+import type { StepPartOf } from "./types";
+import { defineStepView } from "./view";
+
+const ACTION = "Read";
+
+const readFileLabel = (part: StepPartOf<"tool-read-file">): string => {
+  const name = fileNameOfInput(part.input?.path);
+  return name ? `${ACTION} ${name}` : `${ACTION} file`;
+};
 
 /** One region fraction as a whole percentage. */
 const pct = (value: number): string => `${Math.round(value * 100)}%`;
@@ -182,31 +191,29 @@ const ReadAttachment = ({ part }: { part: StepPartOf<"tool-read-file"> }) => {
 };
 
 /** A file the model read: what it was asked for, and what came back. */
-export const ReadFileStep = ({
-  part,
-  status,
-  duration,
-  onRespond,
-}: StepViewProps<"tool-read-file">) => (
-  <StepShell
-    approvalPart={part}
-    body={
-      <StepFrame
-        detail={part.input?.path}
-        duration={duration}
-        status={status}
-        summary={readFileSummary(part)}
-        title="Read"
-      >
-        <ReadAttachment part={part} />
-        <ToolPanels outputLanguage={outputLanguageOf(part)} part={part} />
-      </StepFrame>
-    }
-    duration={duration}
-    icon={<EyeIcon />}
-    label={<StepLabel action="Read" detail={part.input?.path} />}
-    onRespond={onRespond}
-    status={status}
-    summary={readFileSummary(part)}
-  />
+export const ReadFileStep = defineStepView<"tool-read-file">(
+  ({ part, status, duration, onRespond }) => (
+    <StepShell
+      approvalPart={part}
+      body={
+        <StepFrame
+          detail={part.input?.path}
+          duration={duration}
+          status={status}
+          summary={readFileSummary(part)}
+          title={ACTION}
+        >
+          <ReadAttachment part={part} />
+          <ToolPanels outputLanguage={outputLanguageOf(part)} part={part} />
+        </StepFrame>
+      }
+      duration={duration}
+      icon={<EyeIcon />}
+      label={<StepLabel action={ACTION} detail={part.input?.path} />}
+      onRespond={onRespond}
+      status={status}
+      summary={readFileSummary(part)}
+    />
+  ),
+  { activeLabel: readFileLabel }
 );

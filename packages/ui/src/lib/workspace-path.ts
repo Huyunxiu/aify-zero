@@ -90,6 +90,26 @@ export function fileNameOf(path: string): string {
 }
 
 /**
+ * The file name in a tool input path.
+ *
+ * The input can be partial while it streams, so the value is not yet a string.
+ * Windows separators and a trailing slash do not change the file name.
+ *
+ * @param value - the tool input value.
+ * @returns the file name, or undefined when the value names no file.
+ */
+export function fileNameOfInput(value: unknown): string | undefined {
+  if (typeof value !== "string" || value.length === 0) {
+    return undefined;
+  }
+  const normalized = value.replaceAll("\\", "/").replace(/\/+$/u, "");
+  if (normalized.length === 0) {
+    return undefined;
+  }
+  return fileNameOf(normalized) || undefined;
+}
+
+/**
  * 这个路径在树里是不是目录。
  *
  * 树用结尾的 `/` 区分目录和文件，判断只写这一处。

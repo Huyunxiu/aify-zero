@@ -4,7 +4,8 @@ import type { ReactNode } from "react";
 import { ToolPanels } from "../tool-panels";
 import { StepFrame, StepLabel, StepShell } from "./shell";
 import { summarizeTool } from "./summary";
-import type { StepPartOf, StepViewPropsOf } from "./types";
+import type { StepPartOf } from "./types";
+import { defineStepView } from "./view";
 
 /** The status facts both shell tools report. */
 type ShellSummaryMetadata = {
@@ -53,6 +54,9 @@ const summarizeShell = (
 
 type ShellPart = StepPartOf<"tool-bash" | "tool-powershell">;
 
+const shellAction = (part: ShellPart): string =>
+  part.type === "tool-powershell" ? "PowerShell" : "Bash";
+
 export const shellSummary = (part: ShellPart): ReactNode | undefined =>
   summarizeTool(part, ({ metadata }) => summarizeShell(metadata));
 
@@ -62,35 +66,35 @@ export const shellSummary = (part: ShellPart): ReactNode | undefined =>
  * The two differ in the noun the row uses and in nothing else, so one view
  * serves both names.
  */
-export const ShellToolStep = ({
-  part,
-  status,
-  duration,
-  onRespond,
-}: StepViewPropsOf<"tool-bash" | "tool-powershell">) => {
-  const action = part.type === "tool-powershell" ? "PowerShell" : "Bash";
-  const label = <StepLabel action={action} detail={part.input?.description} />;
+export const ShellToolStep = defineStepView<"tool-bash" | "tool-powershell">(
+  ({ part, status, duration, onRespond }) => {
+    const action = shellAction(part);
+    const label = (
+      <StepLabel action={action} detail={part.input?.description} />
+    );
 
-  return (
-    <StepShell
-      approvalPart={part}
-      body={
-        <StepFrame
-          detail={part.input?.description}
-          duration={duration}
-          status={status}
-          summary={shellSummary(part)}
-          title={action}
-        >
-          <ToolPanels part={part} />
-        </StepFrame>
-      }
-      duration={duration}
-      icon={<SquareTerminalIcon />}
-      label={label}
-      onRespond={onRespond}
-      status={status}
-      summary={shellSummary(part)}
-    />
-  );
-};
+    return (
+      <StepShell
+        approvalPart={part}
+        body={
+          <StepFrame
+            detail={part.input?.description}
+            duration={duration}
+            status={status}
+            summary={shellSummary(part)}
+            title={action}
+          >
+            <ToolPanels part={part} />
+          </StepFrame>
+        }
+        duration={duration}
+        icon={<SquareTerminalIcon />}
+        label={label}
+        onRespond={onRespond}
+        status={status}
+        summary={shellSummary(part)}
+      />
+    );
+  },
+  { activeLabel: shellAction }
+);

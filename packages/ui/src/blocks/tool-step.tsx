@@ -95,9 +95,10 @@ export const getPartStatus = (
     if (part.state === "output-available" && part.preliminary) {
       return turnStatus && TURN_SETTLED.has(turnStatus) ? "aborted" : "running";
     }
-    // 子 agent 被中断：父会话一停，signal 传导下去把它一起停了，`task` 于是
-    // 拿着一份"没有报告"回来。这不是失败——`code: "error"` 在这里说的是"没拿到
-    // 结果"，不是"子 agent 出错了"。
+    // A stopped sub-agent reaches a stored `task` call as "no result": its
+    // metadata status is aborted. The old `task` name stays in the protocol for
+    // transcripts written before the split, so this branch remains for those
+    // records. The code means "no result", not "the sub-agent failed".
     if (
       part.type === "tool-task" &&
       part.state === "output-available" &&
