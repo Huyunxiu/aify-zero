@@ -1,4 +1,11 @@
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -71,7 +78,9 @@ describe(SkillManager, () => {
   let projectDir = "";
 
   beforeEach(async () => {
-    projectDir = await mkdtemp(path.join(tmpdir(), "skill-manager-"));
+    projectDir = await realpath(
+      await mkdtemp(path.join(tmpdir(), "skill-manager-"))
+    );
   });
 
   afterEach(async () => {
