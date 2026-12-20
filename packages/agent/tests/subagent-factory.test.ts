@@ -1547,31 +1547,111 @@ describe("a stop during settlement", () => {
     return { ...value, child, finishing, releaseEnd };
   };
 
-  test("stopChildren keeps the silence mark after the run left the registry", async () => {
-    const { child, finishing, releaseEnd, store, supervisor } =
-      await startSettling();
+  const startStopping = async (
+    stop: (value: ReturnType<typeof fixture>) => Promise<unknown>
+  ) => {
+    const value = fixture();
+    let startEnd!: () => void;
+    const endStarted = new Promise<void>((resolve) => {
+      startEnd = resolve;
+    });
+    let releaseEnd!: () => void;
+    const endGate = new Promise<void>((resolve) => {
+      releaseEnd = resolve;
+    });
+    value.store.endRun = async () => {
+      startEnd();
+      await endGate;
+    };
 
-    await supervisor.stopChildren("parent-1");
+    await start(value.subagents);
+    const child = children.made[0]!;
+    child.finishOnAbort = true;
+    let stopped = false;
+    const stopping = stop(value).then(() => {
+      stopped = true;
+    });
+    await endStarted;
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 0);
+    });
+
+    return {
+      ...value,
+      blockedBySettlement: !stopped,
+      child,
+      releaseEnd,
+      stopping,
+    };
+  };
+
+  test("stopChildren waits for settlement and keeps the silence mark", async () => {
+    const { blockedBySettlement, child, releaseEnd, store, stopping } =
+      await startStopping((value) => value.supervisor.stopChildren("parent-1"));
+
     releaseEnd();
-    await finishing;
+    await stopping;
 
     expect({
+      blockedBySettlement,
       notices: notices.written,
       status: store.sessions.get(child.sessionId)?.status,
-    }).toStrictEqual({ notices: [], status: "canceled" });
+    }).toStrictEqual({
+      blockedBySettlement: true,
+      notices: [],
+      status: "canceled",
+    });
   });
 
-  test("stopOneByUser keeps the silence mark after the run left the registry", async () => {
-    const { child, finishing, releaseEnd, store, supervisor } =
-      await startSettling();
+  test("stopOneByUser waits for settlement and keeps the silence mark", async () => {
+    const { blockedBySettlement, child, releaseEnd, store, stopping } =
+      await startStopping((value) =>
+        value.supervisor.stopOneByUser("parent-1", children.made[0]!.sessionId)
+      );
 
-    await supervisor.stopOneByUser("parent-1", child.sessionId);
     releaseEnd();
-    await finishing;
+    await stopping;
 
     expect({
+      blockedBySettlement,
       notices: notices.written,
       status: store.sessions.get(child.sessionId)?.status,
-    }).toStrictEqual({ notices: [], status: "canceled" });
+    }).toStrictEqual({
+      blockedBySettlement: true,
+      notices: [],
+      status: "canceled",
+    });
+  });
+
+  test("a handoff waits for the old run to settle before it starts the next", async () => {
+    const { finishing, releaseEnd, subagents } = await startSettling();
+
+    let handedOff = false;
+    const handoff = subagents
+      .handoff({ name: "AGENT-1", text: "Next.", dedupeKey: "call-2" })
+      .then((result) => {
+        handedOff = true;
+        return result;
+      });
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    const blockedBySettlement = !handedOff;
+
+    releaseEnd();
+    await finishing;
+    const result = await handoff;
+
+    expect({
+      blockedBySettlement,
+      result,
+      children: children.made.length,
+    }).toStrictEqual({
+      blockedBySettlement: true,
+      result: "started",
+      children: 2,
+    });
+
+    await children.made[1]!.finish("canceled");
   });
 });

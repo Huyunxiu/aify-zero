@@ -102,6 +102,13 @@ export type LaunchRunInput = {
     status: SessionEndStatus;
     turn: AgentTurn<AgentToolSet> | undefined;
   }) => Promise<void> | void;
+  /**
+   * Hold this owner's lock around the whole settlement: the release, the end
+   * record, the marker clear, and `afterSettle`. A caller that serializes other
+   * decisions by the same session uses this to keep them out of the window
+   * where the registry no longer has the run.
+   */
+  serializeSettle?: (work: () => Promise<void>) => Promise<void>;
   /** Work after a failed start cleared its records, before the error is rethrown. */
   afterStartError?: (error: unknown) => Promise<void> | void;
   /** Extra release work when the stream cannot start. */
@@ -157,7 +164,7 @@ export class RunLifecycle {
       input.clearOnStartError ?? input.marker === "before-stream";
     const registration = pendingRun();
     let previous: RunHandle | undefined;
-    let registered = false;
+    let registeredRun: RunHandle | undefined;
 
     const finish = async (
       status: SessionEndStatus,
@@ -167,33 +174,40 @@ export class RunLifecycle {
       if (run === undefined) {
         return;
       }
-      const settledStatus = input.mapStatus?.(status) ?? status;
-      try {
-        await this.#registry.finishRun(run);
-      } catch (error) {
-        this.#warn("[runner] failed to release the run", error);
+      const settle = async (): Promise<void> => {
+        const settledStatus = input.mapStatus?.(status) ?? status;
+        try {
+          await this.#registry.finishRun(run);
+        } catch (error) {
+          this.#warn("[runner] failed to release the run", error);
+        }
+        try {
+          await this.#store.endRun({
+            sessionId,
+            runId,
+            outcome: outcome(settledStatus),
+            at: Date.now(),
+          });
+        } catch (error) {
+          this.#warn("[runner] failed to record the run end", error);
+        }
+        try {
+          await this.#store.clearActiveStream(
+            sessionId,
+            runId,
+            clearStatus(settledStatus),
+            { recordActivity: input.recordActivity }
+          );
+        } catch (error) {
+          this.#warn("[runner] failed to clear the active stream", error);
+        }
+        await input.afterSettle?.({ status: settledStatus, turn });
+      };
+      if (input.serializeSettle === undefined) {
+        await settle();
+      } else {
+        await input.serializeSettle(settle);
       }
-      try {
-        await this.#store.endRun({
-          sessionId,
-          runId,
-          outcome: outcome(settledStatus),
-          at: Date.now(),
-        });
-      } catch (error) {
-        this.#warn("[runner] failed to record the run end", error);
-      }
-      try {
-        await this.#store.clearActiveStream(
-          sessionId,
-          runId,
-          clearStatus(settledStatus),
-          { recordActivity: input.recordActivity }
-        );
-      } catch (error) {
-        this.#warn("[runner] failed to clear the active stream", error);
-      }
-      await input.afterSettle?.({ status: settledStatus, turn });
     };
 
     try {
@@ -213,17 +227,27 @@ export class RunLifecycle {
       const started = input.started === undefined ? {} : await input.started();
       previous = this.#registry.liveRun(sessionId);
       const run = this.#registry.registerRun(runId, agent, stream, started);
-      registered = true;
-      registration.resolve(run);
+      registeredRun = run;
       await input.afterRegister?.(previous);
       if (input.marker === "after-register") {
         await this.#store.setActiveStream(sessionId, runId, {
           recordActivity: input.recordActivity,
         });
       }
+      // Resolve only after the post-register work lands. A fast finish waits
+      // here, so the marker cannot be written after the run has cleared it.
+      registration.resolve(run);
     } catch (error) {
-      if (!registered) {
-        registration.cancel();
+      registration.cancel();
+      if (registeredRun !== undefined) {
+        try {
+          await this.#registry.finishRun(registeredRun);
+        } catch (releaseError) {
+          this.#warn(
+            "[runner] failed to release the run after a failed start",
+            releaseError
+          );
+        }
       }
       try {
         await agent.dispose();

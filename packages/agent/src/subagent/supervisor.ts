@@ -1279,86 +1279,84 @@ export class SubagentSupervisor {
       // Settling and deciding who reads what next are one locked step so a
       // concurrent delegation does not count an evicted slot before the next
       // turn opens.
-      await this.#withLock(parentSessionId, async () => {
-        // A stopped or failed run drops unread items and reports how many went;
-        // `wait_review` is parked rather than finished, and `done` opens the next
-        // turn for them below.
-        const dropped =
-          status === "done" || parked
-            ? 0
-            : await this.#store.deleteInboxItems(child.sessionId);
+      // A stopped or failed run drops unread items and reports how many went;
+      // `wait_review` is parked rather than finished, and `done` opens the next
+      // turn for them below.
+      const dropped =
+        status === "done" || parked
+          ? 0
+          : await this.#store.deleteInboxItems(child.sessionId);
 
-        // Consume the silence mark regardless of status; a run that still finished
-        // cleanly before abort took effect still reports to its parent.
-        const silent =
-          this.#silenced.delete(child.sessionId) && status !== "done";
+      // Consume the silence mark regardless of status; a run that still finished
+      // cleanly before abort took effect still reports to its parent.
+      const silent =
+        this.#silenced.delete(child.sessionId) && status !== "done";
 
-        // A parked child has not finished its work: a notice now would wake the
-        // parent and say the opposite of what happened.
-        if (!silent && !parked) {
-          const artifacts = this.#artifacts
-            ? await this.#artifacts
-                .listSubagentArtifacts(child.sessionId)
-                .catch(() => [])
-            : [];
-          void this.#notices?.write(
-            subagentNoticeRequest({
-              parentSessionId,
-              sessionId: child.sessionId,
-              name: child.name ?? child.sessionId,
-              subagentType: child.definition.name,
-              status: settled,
-              report,
-              dropped,
-              runKey: childAgent.session.turns.at(-1)?.id,
-              ...(artifacts.length > 0 ? { artifacts } : {}),
-              ...(await this.#settlementOf(child.delegateBotId)),
-            })
-          );
-        }
-
-        await this.#broadcastIfPresent(parentSessionId, child.sessionId);
-
-        if (status !== "done") {
-          return;
-        }
-
-        if (this.#stopping) {
-          return;
-        }
-
-        const stillWaiting = await this.#store.listInboxItems(child.sessionId);
-        if (stillWaiting.length === 0) {
-          return;
-        }
-
-        try {
-          const continuation = await this.#continuationFor(
-            input.parentAgent,
+      // A parked child has not finished its work: a notice now would wake the
+      // parent and say the opposite of what happened.
+      if (!silent && !parked) {
+        const artifacts = this.#artifacts
+          ? await this.#artifacts
+              .listSubagentArtifacts(child.sessionId)
+              .catch(() => [])
+          : [];
+        void this.#notices?.write(
+          subagentNoticeRequest({
             parentSessionId,
-            child.sessionId
-          );
-          if (continuation === undefined) {
-            return;
-          }
-          // A shutdown that started while the host was assembled wins: the
-          // lease goes back and no run opens.
-          if (this.#stopping) {
-            await continuation.release();
-            return;
-          }
-          await this.#runChild({
-            child,
-            continuation,
-            owner,
-          });
-        } catch (error) {
-          this.#warn(
-            "[subagent] failed to start the run behind a waiting item",
-            error
-          );
+            sessionId: child.sessionId,
+            name: child.name ?? child.sessionId,
+            subagentType: child.definition.name,
+            status: settled,
+            report,
+            dropped,
+            runKey: childAgent.session.turns.at(-1)?.id,
+            ...(artifacts.length > 0 ? { artifacts } : {}),
+            ...(await this.#settlementOf(child.delegateBotId)),
+          })
+        );
+      }
+
+      await this.#broadcastIfPresent(parentSessionId, child.sessionId);
+
+      if (status !== "done") {
+        return;
+      }
+
+      if (this.#stopping) {
+        return;
+      }
+
+      const stillWaiting = await this.#store.listInboxItems(child.sessionId);
+      if (stillWaiting.length === 0) {
+        return;
+      }
+
+      try {
+        const continuation = await this.#continuationFor(
+          input.parentAgent,
+          parentSessionId,
+          child.sessionId
+        );
+        if (continuation === undefined) {
+          return;
         }
-      });
+        // A shutdown that started while the host was assembled wins: the
+        // lease goes back and no run opens.
+        if (this.#stopping) {
+          await continuation.release();
+          return;
+        }
+        await this.#runChild({
+          child,
+          continuation,
+          owner,
+        });
+      } catch (error) {
+        this.#warn(
+          "[subagent] failed to start the run behind a waiting item",
+          error
+        );
+      }
     } finally {
       if (this.#active.get(child.sessionId) === held) {
         this.#active.delete(child.sessionId);
@@ -1523,6 +1521,8 @@ export class SubagentSupervisor {
       at: Date.now(),
       marker: "before-stream",
       recordActivity: true,
+      serializeSettle: async (work) =>
+        await this.#withLock(owner.parentSessionId, work),
       mapStatus: (status) =>
         timedOut && status === "canceled" ? "timed-out" : status,
       stream: async (onFinish) =>

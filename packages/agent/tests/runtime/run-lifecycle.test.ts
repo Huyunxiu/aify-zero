@@ -164,6 +164,83 @@ describe(RunLifecycle, () => {
     });
   });
 
+  test("rolls back a registered run when work after registration fails", async () => {
+    const { agent, lifecycle, registry, store } = setup();
+    const afterSettle = vi.fn<AfterSettle>();
+    let finish!: OnFinish;
+    let close!: () => void;
+    const stream = new ReadableStream<AgentStreamEvent<AgentToolSet>>({
+      start(controller) {
+        close = () => {
+          controller.close();
+        };
+      },
+    });
+
+    await expect(
+      lifecycle.launch({
+        ...baseInput(agent),
+        stream: (onFinish) => {
+          finish = onFinish;
+          return Promise.resolve(stream);
+        },
+        afterRegister: () => Promise.reject(new Error("after failed")),
+        afterSettle,
+      })
+    ).rejects.toThrow("after failed");
+
+    await finish("done", undefined);
+    expect({
+      ended: store.endRun.mock.calls.length,
+      settled: afterSettle.mock.calls.length,
+      live: registry.liveRun("s1"),
+    }).toStrictEqual({ ended: 1, settled: 0, live: undefined });
+
+    close();
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 0);
+    });
+  });
+
+  test("waits for the after-register marker before settlement begins", async () => {
+    const { agent, lifecycle, store } = setup();
+    let markStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    let releaseMark!: () => void;
+    const markGate = new Promise<void>((resolve) => {
+      releaseMark = resolve;
+    });
+    let activeMarker: string | undefined;
+    store.setActiveStream.mockImplementation(async () => {
+      markStarted();
+      await markGate;
+      activeMarker = "run-1";
+      return 1;
+    });
+    store.clearActiveStream.mockImplementation(() => {
+      activeMarker = undefined;
+      return Promise.resolve(1);
+    });
+
+    let finish!: OnFinish;
+    const launching = lifecycle.launch({
+      ...baseInput(agent),
+      stream: (onFinish) => {
+        finish = onFinish;
+        return Promise.resolve(closedStream());
+      },
+    });
+    await started;
+    const finishing = finish("done", undefined);
+    releaseMark();
+    await launching;
+    await finishing;
+
+    expect(activeMarker).toBeUndefined();
+  });
+
   test("finishes rollback cleanup when disposing the agent rejects", async () => {
     const { agent, dispose, lifecycle, store, warn } = setup();
     dispose.mockRejectedValue(new Error("dispose failed"));
