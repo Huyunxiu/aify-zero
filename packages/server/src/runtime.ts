@@ -42,10 +42,9 @@ import { createProjectService } from "./routers/project/project.service";
 import { createSettingsService } from "./routers/settings/settings.service";
 import { createWorkspaceService } from "./routers/workspace/workspace.service";
 import { createSandboxRegistry } from "./sandbox/registry";
-import { createSessionHostResolver } from "./session/agent";
 import { createSessionDirectoryResolver } from "./session/directories";
 import { createSessionHost } from "./session/host";
-import { createSubagentHostResolver } from "./session/subagent-host";
+import { createHostAssembly } from "./session/host-assembly";
 import { SQLiteArtifactStore } from "./storage/artifact-store";
 import { AutomationStore } from "./storage/automation-store";
 import {
@@ -235,7 +234,8 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     memoryAdapter.onLifecycleEvent(event)
   );
 
-  const resolveSessionHost = createSessionHostResolver({
+  const { resolveSessionHost, resolveSubagentHost } = createHostAssembly({
+    bots: botRepo,
     settings: settingsService,
     resolveDirectories: resolveSessionDirectories,
     sandboxes,
@@ -243,6 +243,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     paths,
     memoryAdapter,
     artifacts: artifactStore,
+    env,
     sessionMetaOf: async (sessionId) => {
       const session = await store.getSessionById(sessionId);
       if (session === null) {
@@ -259,19 +260,6 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     resolveDelegatableBots: (botId) => resolveDelegatableBots(botRepo, botId),
     botTools: () => botTools.port,
     automationTools: () => automationTools.port,
-    loadAllowRules,
-    onJudgeEvent,
-  });
-  const resolveSubagentHost = createSubagentHostResolver({
-    bots: botRepo,
-    settings: settingsService,
-    resolveDirectories: resolveSessionDirectories,
-    sandboxes,
-    mcpManager: mcpHost.manager,
-    paths,
-    memoryAdapter,
-    artifacts: artifactStore,
-    env,
     loadAllowRules,
     onJudgeEvent,
   });
