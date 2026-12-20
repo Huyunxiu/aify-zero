@@ -104,8 +104,8 @@ Order:
 1. Write `step.start`. The event carries the retry number, so a hook sees which retry it is.
 2. Write `step.retry`. The assembler opens one `retry` part on this step.
 3. Wait for `delayMs` and listen to `abortSignal`.
-4. `streamText`, with `maxRetries: 0` and `streamRetries: 0` in the arguments
-   (`step-runner.ts:346-363`).
+4. `gateway.streamStep`, with `maxRetries: 0` and `streamRetries: 0` set in
+   `packages/agent/src/model/gateway.ts`.
 
 The wait comes after `step.start`: the screen gets the step first, and only then can it
 draw the row.
@@ -156,17 +156,18 @@ uses them to build the part on this step.
 
 ## Modules
 
-| Path                                                   | Work                                                                       |
-| ------------------------------------------------------ | -------------------------------------------------------------------------- |
-| `packages/agent/src/kernel/retry-policy.ts`            | New. The test, the backoff, the constants, and the `Retry-After` parse     |
-| `packages/agent/src/kernel/step-runner.ts`             | Turns off the SDK retry; takes the retry input; writes `step.retry`; waits |
-| `packages/agent/src/kernel/turn-runner.ts`             | The turn-level budget; on a failure it continues or ends                   |
-| `packages/agent/src/hooks-manager.ts`                  | `StepStartEvent` gains `retryIndex`                                        |
-| `packages/agent-client/src/types.ts`                   | `AgentRetryPart`, `step.retry`, `isAgentRetryPart`                         |
-| `packages/agent-client/src/agent-turn-assembler.ts`    | Handles `step.retry`                                                       |
-| `packages/agent/src/utils/convert-to-model-message.ts` | Skips the retry part                                                       |
-| `packages/ui/src/blocks/assistant-message.tsx`         | One retry record line                                                      |
-| `packages/ui/src/blocks/tool-step.tsx`                 | `getPartStatus` knows `retry`                                              |
+| Path                                                   | Work                                                                          |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------- |
+| `packages/agent/src/kernel/retry-policy.ts`            | New. The test, the backoff, the constants, and the `Retry-After` parse        |
+| `packages/agent/src/kernel/step-runner.ts`             | Calls `gateway.streamStep`; takes the retry input; writes `step.retry`; waits |
+| `packages/agent/src/model/gateway.ts`                  | Turns off the SDK retry for streamed steps                                    |
+| `packages/agent/src/kernel/turn-runner.ts`             | The turn-level budget; on a failure it continues or ends                      |
+| `packages/agent/src/hooks-manager.ts`                  | `StepStartEvent` gains `retryIndex`                                           |
+| `packages/agent-client/src/types.ts`                   | `AgentRetryPart`, `step.retry`, `isAgentRetryPart`                            |
+| `packages/agent-client/src/agent-turn-assembler.ts`    | Handles `step.retry`                                                          |
+| `packages/agent/src/utils/convert-to-model-message.ts` | Skips the retry part                                                          |
+| `packages/ui/src/blocks/assistant-message.tsx`         | One retry record line                                                         |
+| `packages/ui/src/blocks/tool-step.tsx`                 | `getPartStatus` knows `retry`                                                 |
 
 ## What this plan does not do
 
@@ -207,5 +208,4 @@ uses them to build the part on this step.
 4. `TurnRunner`: the budget and the loop continuation, and the steering skip.
 5. The projection skips the retry part, with a test.
 6. One line in the UI.
-7. Test coverage: `tests/helpers/stream-harness.ts` can make a successful step only now
-   (`stepResult()` fixes `finishReason: "stop"`). It must be able to make a failed step.
+7. Test coverage: `tests/helpers/scripted-gateway.ts` can make a failed step.

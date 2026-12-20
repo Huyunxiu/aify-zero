@@ -95,7 +95,7 @@ break;
 1. 写 `step.start`，第几次重试随事件发出，钩子看到这是第几次重试。
 2. 写 `step.retry`，装配器在这一步上开一个 `retry` part。
 3. 按 `delayMs` 等待，听 `abortSignal`。
-4. `streamText`，参数加 `maxRetries: 0`、`streamRetries: 0`（`step-runner.ts:346-363`）。
+4. `gateway.streamStep`，`maxRetries: 0` 与 `streamRetries: 0` 由 `packages/agent/src/model/gateway.ts` 设置。
 
 等待放在 `step.start` 之后：屏幕上先有一步，行才画得出来。
 
@@ -141,17 +141,18 @@ export type AgentRetryPart = AgentRetryAttempt & {
 
 ## 模块
 
-| 路径                                                   | 职责                                                |
-| ------------------------------------------------------ | --------------------------------------------------- |
-| `packages/agent/src/kernel/retry-policy.ts`            | 新增。判定、退避、常量、`Retry-After` 解析          |
-| `packages/agent/src/kernel/step-runner.ts`             | 关掉 SDK 重试；接 retry 输入；写 `step.retry`；等待 |
-| `packages/agent/src/kernel/turn-runner.ts`             | 回合级预算；失败时继续或结束                        |
-| `packages/agent/src/hooks-manager.ts`                  | `StepStartEvent` 加 `retryIndex`                    |
-| `packages/agent-client/src/types.ts`                   | `AgentRetryPart`、`step.retry`、`isAgentRetryPart`  |
-| `packages/agent-client/src/agent-turn-assembler.ts`    | 处理 `step.retry`                                   |
-| `packages/agent/src/utils/convert-to-model-message.ts` | 跳过 retry part                                     |
-| `packages/ui/src/blocks/assistant-message.tsx`         | 一行重试记录                                        |
-| `packages/ui/src/blocks/tool-step.tsx`                 | `getPartStatus` 认 `retry`                          |
+| 路径                                                   | 职责                                                          |
+| ------------------------------------------------------ | ------------------------------------------------------------- |
+| `packages/agent/src/kernel/retry-policy.ts`            | 新增。判定、退避、常量、`Retry-After` 解析                    |
+| `packages/agent/src/kernel/step-runner.ts`             | 调 `gateway.streamStep`；接 retry 输入；写 `step.retry`；等待 |
+| `packages/agent/src/model/gateway.ts`                  | 为流式步骤关掉 SDK 重试                                       |
+| `packages/agent/src/kernel/turn-runner.ts`             | 回合级预算；失败时继续或结束                                  |
+| `packages/agent/src/hooks-manager.ts`                  | `StepStartEvent` 加 `retryIndex`                              |
+| `packages/agent-client/src/types.ts`                   | `AgentRetryPart`、`step.retry`、`isAgentRetryPart`            |
+| `packages/agent-client/src/agent-turn-assembler.ts`    | 处理 `step.retry`                                             |
+| `packages/agent/src/utils/convert-to-model-message.ts` | 跳过 retry part                                               |
+| `packages/ui/src/blocks/assistant-message.tsx`         | 一行重试记录                                                  |
+| `packages/ui/src/blocks/tool-step.tsx`                 | `getPartStatus` 认 `retry`                                    |
 
 ## 不做什么
 
@@ -184,5 +185,4 @@ export type AgentRetryPart = AgentRetryAttempt & {
 4. `TurnRunner`：预算与循环继续，跳过 steering。
 5. 投影跳过 retry part，加测试。
 6. UI 一行。
-7. 测试补全：`tests/helpers/stream-harness.ts` 现在只能造成功步
-   （`stepResult()` 固定 `finishReason: "stop"`），要能造失败步。
+7. 测试补全：`tests/helpers/scripted-gateway.ts` 能造失败步。

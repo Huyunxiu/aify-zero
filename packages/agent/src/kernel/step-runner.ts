@@ -2,12 +2,9 @@ import { findToolPartByToolCallId } from "@workspace/agent-client";
 import type {
   AgentRetryAttempt,
   ApprovalPolicy,
-  AgentRuntimeContext,
   AgentStep,
   AgentStreamEvent,
 } from "@workspace/agent-client";
-import { ModelEffort } from "@workspace/shared/constants";
-import { isStepCount, streamText } from "ai";
 import type {
   FinishReason,
   LanguageModelUsage,
@@ -37,15 +34,11 @@ import type { ModelRoute } from "../model/route";
 import { liftToolResultFiles } from "../model/tool-result-media";
 import { buildStepRequest } from "../requests/store";
 import type { CallTargetResolver } from "../tools/execution";
-import {
-  declaredTools,
-  executeToolCalls,
-  stripToolExecution,
-} from "../tools/execution";
+import { declaredTools, executeToolCalls } from "../tools/execution";
 import type { AgentToolSet, ToolExposure } from "../types";
 import { toAgentEvent } from "../utils/to-agent-stream-event";
 import { waitFor } from "../utils/wait-for";
-import type { ModelGateway } from "./model-gateway";
+import type { ModelGateway, StreamStepResult } from "./model-gateway";
 import type { TranscriptJournal } from "./transcript-journal";
 
 /** What one completed step of the model loop reported back. */
@@ -153,21 +146,12 @@ export interface StepRunnerDeps {
   route(): ModelRoute;
 }
 
-/** Maps effort levels to the AI SDK's reasoning levels. */
-const MODEL_EFFORT_TO_REASONING = {
-  [ModelEffort.Default]: "provider-default",
-  [ModelEffort.Off]: "none",
-  [ModelEffort.Low]: "low",
-  [ModelEffort.Medium]: "medium",
-  [ModelEffort.High]: "high",
-  [ModelEffort.Ultra]: "xhigh",
-} as const;
-
 /**
- * 一个模型步的执行器。
+ * Runs one model step.
  *
- * 它只做三件事：发起一次 `streamText`，把流映射成协议事件，运行这一步的
- * 工具调用。turn 的循环、结束规则和压缩策略都在它之外。
+ * It does three things only: starts one streamed step, maps the stream to
+ * protocol events, and runs this step's tool calls. The turn loop, the end
+ * rules, and the compaction policy stay outside it.
  */
 export class StepRunner {
   readonly #deps: StepRunnerDeps;
@@ -224,9 +208,9 @@ export class StepRunner {
   }
 
   /**
-   * Issues a single `streamText` call, pipes its chunks into the open UI
-   * message, and folds the step's assistant and tool messages back into the
-   * history so the next step sees them.
+   * Issues a single streamed step through the model gateway, pipes its chunks
+   * into the open UI message, and folds the step's assistant and tool messages
+   * back into the history so the next step sees them.
    *
    * Reports how the step ended rather than failing the stream: an aborted or
    * failed step is an ending the turn has to record, not a reason for the reader
@@ -248,7 +232,6 @@ export class StepRunner {
       journal,
     } = this.#deps;
     const { turnId, stepId } = input;
-    const model = gateway.languageModel(runtime.model);
     const messages = session.modelMessages;
     const declared = declaredTools(tools, toolExposure);
     // The input facts land with the step, before the model is asked anything:
@@ -433,39 +416,32 @@ export class StepRunner {
       route.protocol
     );
 
-    // 大模型调用
-    let result;
+    let result: StreamStepResult;
     try {
-      result = streamText<ToolSet, AgentRuntimeContext>({
+      result = gateway.streamStep(runtime.model, {
         instructions: runtime.instructions,
-        model,
-        // The SDK is given tools it can only describe: an `execute` in this set
-        // would have it run the calls itself, out of `pre_tool_call`'s reach.
-        // Deferred tools are left out altogether — the model has to search for
-        // them first, so they are not declared on every step.
-        tools: stripToolExecution(declared),
-        stopWhen: isStepCount(1),
-        // 重试只在这一层发生：关掉 SDK 自己的两处重试，否则一次失败会被暗中
-        // 重试，请求次数和记录都对不上。判定、退避和预算都在回合循环里。
-        maxRetries: 0,
-        streamRetries: 0,
-        reasoning: context.modelEffort
-          ? MODEL_EFFORT_TO_REASONING[context.modelEffort]
-          : undefined,
+        tools: declared,
         messages: requestMessages,
-        abortSignal: context.abortSignal,
-        include: {
-          requestBody: true,
-        },
+        ...(context.modelEffort === undefined
+          ? {}
+          : { effort: context.modelEffort }),
+        ...(context.abortSignal === undefined
+          ? {}
+          : { abortSignal: context.abortSignal }),
       });
     } catch (error) {
       console.error(
-        "agent#runStep streamText error.",
+        "agent#runStep stream error.",
         context.abortSignal?.aborted,
         error
       );
       return await this.#stepFailure(error, turnId);
     }
+
+    // The SDK starts both promises when `streamStep` returns. A reader error
+    // below returns without awaiting them, so settle them here: a rejection
+    // must not go unhandled while the step outcome already reports the error.
+    void Promise.allSettled([result.finalStep, result.responseMessages]);
 
     // A provider that fails mid-stream reports it as an `error` chunk, which the
     // protocol forwards as a part; keeping the last one lets the turn carry the
@@ -488,8 +464,8 @@ export class StepRunner {
             value.error
           );
         }
-        // `streamText` is called with the plain `ToolSet`, so its chunks are
-        // typed that way; the protocol wants them as the agent's own tool set.
+        // The gateway types its chunks against the plain `ToolSet`, so the
+        // protocol wants them as the agent's own tool set.
         const event = toAgentEvent<AgentToolSet>(
           turnId,
           stepId,

@@ -1,44 +1,60 @@
-# 编码标准
+# Coding standards
 
-实现 agent 不读这一页：它按 `AGENTS.md` 工作。这里是**评审**用的判断规则。
+The implementation agent does not read this page: it works from `AGENTS.md`. This page
+holds the judgement rules for review.
 
-机械的那些不写在这：格式、lint、类型、迁移漂移都由 `vp check` 与 `vp run ready`
-拦，写成文字只会漂。留下的都是 linter 判不了的。
+Mechanical rules do not live here: `vp check` and `vp run ready` stop format, lint,
+type, and migration drift. Written text for those rules would only go stale. What remains
+is what a linter cannot judge.
 
-## 名字先查 glossary
+## Check the glossary first for a name
 
-一个新概念先在对应包的 `GLOSSARY.md` 里给它一个词，再在代码里用那个词。评审要问的
-是「这个词在 glossary 里吗」，不是「这个词好不好」。
+Give a new concept one word in the matching package `GLOSSARY.md` first, then use that
+word in code. The review question is "is this word in the glossary", not "is this word
+good".
 
-同一个东西不许有两个词。发件箱里 `交付` 是入站，`投递` 是出站；混着用的地方就是
-错。改名要连测试名、文档与注释一起改——留下半旧的词比留错更糟。
+One thing must not have two words. In the session loop, `handoff` is inbound and
+`delivery` is outbound; a place that mixes them is wrong. A rename covers test names,
+documents, and comments too. A half-old word is worse than a wrong one.
 
-## 一个目录一个概念
+## One directory, one concept
 
-目录名说的是它装什么。装不下的时候先问「是不是把两个概念塞进了同一个目录」，而不是
-给目录起一个更宽的名字。
+A directory name says what it holds. When it stops fitting, first ask "did two concepts
+get put in one directory", not "can the directory get a wider name".
 
-反例：托盘曾放在 `notifications/` 下，而它不是一条通知。
+Counterexample: the tray once lived under `notifications/`, but it is not a notification.
 
-## 一个判断只有一个权威
+## One authority per judgement
 
-同一条规则在两处各写一遍时，评审要问哪一处是权威。能删一处的删掉；必须分开的，在
-代码里写清为什么两处不能合并。
+When the same rule is written in two places, review asks which place is the authority.
+Delete the copy when one can go. When two places must stay, state in the code why they
+cannot merge.
 
-反例：投递条件只写在一条 SQL 里，投递器不再判断第二次。
+Counterexample: the delivery condition exists only in one SQL query; the dispatcher does
+not judge it a second time.
 
-## 测试对着接缝写
+## Tests against the seam
 
-一条测试证明它名字里那个接缝。用手搓的数据喂被测函数时，问一句「真实输入长这样吗」
-——发件箱的正文读错层级，就是这个问题的代价：假数据是对的，真实数据是错的。
+A test proves the seam in its name. When hand-made data feeds the function under test,
+ask "does the real input look like this" — the outbox body read at the wrong level is the
+cost of this mistake: the fake data is right, and the real data is wrong.
 
-断言在值缺失时必须会失败。`a?.b !== null` 在 `a` 为 `undefined` 时也成立；可空的值
-配一个缺失的反例，否则这一行只是装饰。
+An assertion must fail when the value is missing. `a?.b !== null` is true also when `a`
+is `undefined`; a nullable value needs a missing counterexample, or that line is
+decoration.
 
-用例靠加长一个延时、或直接往库里写一行来存活时，把前提写出来并断言它：前提是测试的
-一部分，前提破了要红在前提上，而不是红在一个看似无关的等待上。
+When a case stays alive by a longer delay or by writing a row directly into the database,
+state the premise and assert it: the premise is part of the test, and a broken premise
+must fail on the premise, not on an unrelated wait.
 
-## 决定记在 ADR 里
+A seam that returns promises can leave one rejected when a caller returns early. Attach
+a rejection handler to every returned promise before the caller starts to read a stream
+or await another result. A regression test for that path must delay the rejection until
+the read starts and must assert that no `unhandledRejection` event occurs; a helper that
+attaches the handler before the test reaches the path hides the defect.
 
-有两个以上候选、并且选了一个的决定，写进 `docs/adr/`，包含被否决的选项与理由。评审
-看的是「理由还成立吗」，不是「结论对不对」。
+## Decisions live in ADRs
+
+Write a decision with two or more candidates and one chosen candidate into `docs/adr/`,
+with the rejected options and the reason. Review asks "does the reason still hold", not
+"is the conclusion right".

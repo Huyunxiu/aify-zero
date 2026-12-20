@@ -1,26 +1,9 @@
 import { tool } from "ai";
-import type * as AiModule from "ai";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 import { z } from "zod";
 
-import {
-  script,
-  stepResult,
-  streamTextMock,
-} from "../helpers/stream-harness.js";
+import { scriptedGateway, stepResult } from "../helpers/scripted-gateway.js";
 import { FakeStore, makeAgent, runTurn } from "../helpers/turn-agent.js";
-
-// `streamText` is the only model call the loop makes; the scripted steps below
-// keep this test on the turn/step machinery.
-vi.mock(import("ai"), async (importOriginal) => {
-  const actual = await importOriginal<typeof AiModule>();
-  return {
-    ...actual,
-    streamText: vi.fn<
-      typeof AiModule.streamText
-    >() as unknown as typeof actual.streamText,
-  };
-});
 
 const echoTool = () =>
   tool({
@@ -31,15 +14,12 @@ const echoTool = () =>
   });
 
 describe("turn stream characterization", () => {
-  beforeEach(() => {
-    streamTextMock.mockReset();
-  });
-
   test("a text-only step ends the turn and is journaled once", async () => {
     const store = new FakeStore();
-    const { agent } = makeAgent(store);
+    const gateway = scriptedGateway();
+    const { agent } = makeAgent(store, { gateway });
 
-    script(stepResult({ text: "Hello." }));
+    gateway.script(stepResult({ text: "Hello." }));
 
     const { events, finished } = await runTurn(agent, "Hi.");
 
@@ -66,10 +46,11 @@ describe("turn stream characterization", () => {
 
   test("a resolved tool call runs another step before the turn ends", async () => {
     const store = new FakeStore();
-    const { agent } = makeAgent(store);
+    const gateway = scriptedGateway();
+    const { agent } = makeAgent(store, { gateway });
     agent.registerTool("echo", echoTool());
 
-    script(
+    gateway.script(
       stepResult({
         toolCalls: [
           {
@@ -114,16 +95,17 @@ describe("turn stream characterization", () => {
     expect(finished).toStrictEqual(["done"]);
   });
   test("declares only the tools that are not deferred", async () => {
-    const { agent } = makeAgent(new FakeStore());
+    const gateway = scriptedGateway();
+    const { agent } = makeAgent(new FakeStore(), { gateway });
     agent.registerTool("host-tool", echoTool());
     agent.registerTool("linear__list_issues", echoTool(), "deferred");
 
-    script(stepResult({ text: "Done." }));
+    gateway.script(stepResult({ text: "Done." }));
 
     await runTurn(agent, "Say hi.");
 
     // 这一步交给 SDK 的工具集里没有 deferred 的那个，但它仍在工具集里。
-    const call = streamTextMock.mock.calls[0]?.[0];
+    const call = gateway.streamCalls[0]?.request;
     expect(Object.keys(call?.tools ?? {})).toStrictEqual(["host-tool"]);
     expect(agent.tools.linear__list_issues).toBeDefined();
   });

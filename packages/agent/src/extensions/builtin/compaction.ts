@@ -1,5 +1,4 @@
 import { resolvePolicy } from "../../compaction/policy";
-import { createSummarizer } from "../../compaction/summarizer";
 import type { CompactionStrategy } from "../../kernel/compaction-strategy";
 import { Capabilities } from "../capabilities";
 import type { ExtensionAPI } from "../types";
@@ -17,7 +16,21 @@ export class CompactionExtension extends Extension {
     const gateway = api.use(Capabilities.model);
     const strategy: CompactionStrategy = {
       policy: (input) => resolvePolicy(input),
-      summarize: (model) => createSummarizer(gateway.languageModel(model)),
+      summarize: (model) => async (input) => {
+        const result = await gateway.generateText(model, {
+          system: input.system,
+          prompt: input.prompt,
+          temperature: 0,
+          maxOutputTokens: input.maxOutputTokens,
+          ...(input.signal === undefined ? {} : { abortSignal: input.signal }),
+        });
+
+        return {
+          text: result.text,
+          finishReason: result.finishReason,
+          usage: result.usage,
+        };
+      },
     };
 
     api.provide(Capabilities.compaction, strategy);

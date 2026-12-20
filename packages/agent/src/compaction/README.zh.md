@@ -314,8 +314,8 @@ The model's context window was exceeded. The history has been compacted; retry t
 
 `SummarizeFn` 是流水线唯一的模型调用，注入的目的是让测试不需要 provider，也允许宿主以后换更小的模型（[types.ts](./types.ts#L95-L99)）。
 
-摘要器由压缩策略给出（`CompactionStrategy.summarize`）。默认实现是一次
-`generateText`（[summarizer.ts](./summarizer.ts#L6-L28)）：
+摘要器由压缩策略给出（`CompactionStrategy.summarize`）。默认实现由 `CompactionExtension` 直接调用
+`ModelGateway.generateText`（[compaction.ts](../extensions/builtin/compaction.ts)）：
 
 - 使用会话模型；
 - `temperature: 0`；
@@ -470,25 +470,24 @@ UI 在提交前解析 `/compact`；它不接受额外文本。POST 返回后立�
 
 ## 模块地图
 
-| 文件                             | 职责                                | 是否产生副作用           |
-| -------------------------------- | ----------------------------------- | ------------------------ |
-| [types.ts](./types.ts)           | 记录、策略、投影结构、`SummarizeFn` | 否                       |
-| [policy.ts](./policy.ts)         | 阈值/保留预算解析、`shouldCompact`  | 否                       |
-| [estimate.ts](./estimate.ts)     | 统一的 token 估算口径               | 否                       |
-| [prune.ts](./prune.ts)           | 模型无关的工具结果剪枝              | 否                       |
-| [prompt.ts](./prompt.ts)         | checkpoint framing、摘要 prompt     | 否                       |
-| [summarizer.ts](./summarizer.ts) | 默认摘要调用（`generateText`）      | 是（模型调用）           |
-| [project.ts](./project.ts)       | turns → 模型消息 + 锚点             | 否（只做转换）           |
-| [select.ts](./select.ts)         | placement、手工 planner、上下文测量 | 否                       |
-| [compact.ts](./compact.ts)       | 摘要 + 校验 + 生成 record           | 是（通过注入的摘要函数） |
-| [marker.ts](./marker.ts)         | 构造 compaction step / turn         | 否                       |
-| [overflow.ts](./overflow.ts)     | 识别 provider 的上下文超限错误      | 否                       |
-| [index.ts](./index.ts)           | 公共导出                            | 否                       |
+| 文件                         | 职责                                | 是否产生副作用           |
+| ---------------------------- | ----------------------------------- | ------------------------ |
+| [types.ts](./types.ts)       | 记录、策略、投影结构、`SummarizeFn` | 否                       |
+| [policy.ts](./policy.ts)     | 阈值/保留预算解析、`shouldCompact`  | 否                       |
+| [estimate.ts](./estimate.ts) | 统一的 token 估算口径               | 否                       |
+| [prune.ts](./prune.ts)       | 模型无关的工具结果剪枝              | 否                       |
+| [prompt.ts](./prompt.ts)     | checkpoint framing、摘要 prompt     | 否                       |
+| [project.ts](./project.ts)   | turns → 模型消息 + 锚点             | 否（只做转换）           |
+| [select.ts](./select.ts)     | placement、手工 planner、上下文测量 | 否                       |
+| [compact.ts](./compact.ts)   | 摘要 + 校验 + 生成 record           | 是（通过注入的摘要函数） |
+| [marker.ts](./marker.ts)     | 构造 compaction step / turn         | 否                       |
+| [overflow.ts](./overflow.ts) | 识别 provider 的上下文超限错误      | 否                       |
+| [index.ts](./index.ts)       | 公共导出                            | 否                       |
 
 建议阅读顺序：
 
 ```text
-types → policy / estimate → project → select → compact → prompt / summarizer
+types → policy / estimate → project → select → compact → prompt
       → marker → overflow → agents.ts 的 #maybeCompact → server 的 compactSession
 ```
 

@@ -1,34 +1,15 @@
-import type * as AiModule from "ai";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import { TitleExtension } from "../../src/extensions/builtin/title.js";
 import { TaskTracker } from "../../src/extensions/lifecycle.js";
 import type {
   GenerateTextRequest,
   GeneratedText,
-  ModelGateway,
 } from "../../src/kernel/model-gateway.js";
 import { ZERO_USAGE } from "../../src/kernel/usage.js";
-import { createModelGateway } from "../../src/model/gateway.js";
-import { testResolveModel } from "../helpers/model-target.js";
-import {
-  script,
-  stepResult,
-  streamTextMock,
-} from "../helpers/stream-harness.js";
+import { scriptedGateway, stepResult } from "../helpers/scripted-gateway.js";
+import type { ScriptedGateway } from "../helpers/scripted-gateway.js";
 import { FakeStore, makeAgent, runTurn } from "../helpers/turn-agent.js";
-
-// The turn loop's only model call is `streamText`; the title task goes through
-// the injected gateway, so the two do not share a mock.
-vi.mock(import("ai"), async (importOriginal) => {
-  const actual = await importOriginal<typeof AiModule>();
-  return {
-    ...actual,
-    streamText: vi.fn<
-      typeof AiModule.streamText
-    >() as unknown as typeof actual.streamText,
-  };
-});
 
 /** A gate one test opens; the title model call waits on it. */
 const gate = () => {
@@ -72,16 +53,8 @@ const titleGateway = (
   title: GeneratedText,
   answer: Promise<void>,
   onCall?: (request: GenerateTextRequest) => void
-): ModelGateway => {
-  // The turn loop needs a language model object; `streamText` is the mock. Only
-  // the title's one-shot call is replaced here.
-  const base = createModelGateway({
-    resolve: testResolveModel,
-    sessionId: "session-1",
-  });
-
-  return {
-    languageModel: (ref) => base.languageModel(ref),
+): ScriptedGateway =>
+  scriptedGateway({
     generateText: (_ref, request) =>
       new Promise<GeneratedText>((resolve, reject) => {
         onCall?.(request);
@@ -104,8 +77,7 @@ const titleGateway = (
           }
         })();
       }),
-  };
-};
+  });
 
 const generated = (text: string): GeneratedText => ({
   text,
@@ -114,10 +86,6 @@ const generated = (text: string): GeneratedText => ({
 });
 
 describe("a title generated after its run ended", () => {
-  beforeEach(() => {
-    streamTextMock.mockReset();
-  });
-
   test("settles the step and delivers the hook after run.end", async () => {
     const store = new TitleStore();
     const tracker = new TaskTracker();
@@ -130,7 +98,7 @@ describe("a title generated after its run ended", () => {
     });
     await agent.registerExtension(new TitleExtension());
 
-    script(stepResult({ text: "Hello." }));
+    gateway.script(stepResult({ text: "Hello." }));
 
     const { finished } = await runTurn(agent, "hi");
     expect(finished).toStrictEqual(["done"]);
@@ -172,7 +140,7 @@ describe("a title generated after its run ended", () => {
     });
     await agent.registerExtension(new TitleExtension());
 
-    script(stepResult({ text: "Hello." }));
+    gateway.script(stepResult({ text: "Hello." }));
     await runTurn(agent, "hi");
 
     // A delete or a shutdown cancels every task of the session.

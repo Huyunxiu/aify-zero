@@ -6,13 +6,13 @@ import type {
   TextStreamFinishTurnEvent,
 } from "@workspace/agent-client";
 import { APICallError } from "ai";
-import type * as AiModule from "ai";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 import { AgentContext } from "../../src/agent-context.js";
 import { AgentSession } from "../../src/agent-session.js";
 import { Agent } from "../../src/agents.js";
 import type { AgentInbox } from "../../src/inbox/agent-inbox.js";
+import type { ModelGateway } from "../../src/kernel/model-gateway.js";
 import type { AgentStore } from "../../src/storage/index.js";
 import type { SessionRecord } from "../../src/storage/types.js";
 import { executeToolCalls } from "../../src/tools/execution.js";
@@ -22,21 +22,10 @@ import { asTurns, userTurn } from "../compaction/fixtures.js";
 import { testModel, testResolveModel } from "../helpers/model-target.js";
 import { testSandbox } from "../helpers/sandbox.js";
 import {
-  script,
+  scriptedGateway,
   stepResult,
-  streamTextMock,
   usage,
-} from "../helpers/stream-harness.js";
-
-vi.mock(import("ai"), async (importOriginal) => {
-  const actual = await importOriginal<typeof AiModule>();
-  return {
-    ...actual,
-    streamText: vi.fn<
-      typeof AiModule.streamText
-    >() as unknown as typeof actual.streamText,
-  };
-});
+} from "../helpers/scripted-gateway.js";
 
 vi.mock(import("../../src/utils/wait-for.js"), () => ({
   waitFor: () => Promise.resolve(),
@@ -190,7 +179,7 @@ const toolCallMessage = {
   content: [toolCall],
 };
 
-const makeAgent = (inbox = new FakeInbox()) => {
+const makeAgent = (gateway: ModelGateway, inbox = new FakeInbox()) => {
   const store = new FakeStore();
   const session = new AgentSession({ turns: [] });
   const context = new AgentContext({
@@ -211,6 +200,7 @@ const makeAgent = (inbox = new FakeInbox()) => {
     context,
     model: testModel(),
     resolveModel: testResolveModel,
+    gateway,
   });
 
   return { agent, context, inbox, session, store };
@@ -248,7 +238,6 @@ const finishesOf = (
 
 describe("a turn's settled numbers", () => {
   beforeEach(() => {
-    streamTextMock.mockReset();
     executeToolCallsMock.mockReset();
     executeToolCallsMock.mockResolvedValue({
       awaitingApproval: false,
@@ -259,10 +248,11 @@ describe("a turn's settled numbers", () => {
   });
 
   test("sums the usage and the timing of every completed step", async () => {
-    const { agent, session } = makeAgent();
+    const gateway = scriptedGateway();
+    const { agent, session } = makeAgent(gateway);
     executeToolCallsMock.mockResolvedValueOnce(toolRound() as never);
 
-    script(
+    gateway.script(
       stepResult({
         performance: {
           outputTokensPerSecond: 5,
@@ -318,10 +308,11 @@ describe("a turn's settled numbers", () => {
   });
 
   test("leaves a failed retry attempt out of the turn", async () => {
-    const { agent } = makeAgent();
+    const gateway = scriptedGateway();
+    const { agent } = makeAgent(gateway);
     executeToolCallsMock.mockResolvedValueOnce(toolRound() as never);
 
-    script(
+    gateway.script(
       stepResult({
         text: "",
         toolCalls: [toolCall],
@@ -353,8 +344,9 @@ describe("a turn's settled numbers", () => {
   });
 
   test("draws no timing for a turn whose steps reported none", async () => {
-    const { agent, session } = makeAgent();
-    script(stepResult({ text: "Only answer." }));
+    const gateway = scriptedGateway();
+    const { agent, session } = makeAgent(gateway);
+    gateway.script(stepResult({ text: "Only answer." }));
 
     const events = await runTurn(agent, asTurns(userTurn("u1", "Start.")));
     const [finish] = finishesOf(events);
@@ -367,9 +359,10 @@ describe("a turn's settled numbers", () => {
   test("a steering split settles each turn with its own numbers", async () => {
     const inbox = new FakeInbox();
     inbox.messages = [steeringMessage("steer-1", "Try the other path.")];
-    const { agent, session } = makeAgent(inbox);
+    const gateway = scriptedGateway();
+    const { agent, session } = makeAgent(gateway, inbox);
 
-    script(
+    gateway.script(
       stepResult({
         performance: { responseTimeMs: 800, stepTimeMs: 1000 },
         text: "First answer.",

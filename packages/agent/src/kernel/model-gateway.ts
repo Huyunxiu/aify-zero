@@ -1,11 +1,16 @@
+import type { ModelEffort } from "@workspace/shared/constants";
 import type { ModelProtocol, ModelRef } from "@workspace/shared/model";
 import type {
   FinishReason,
   InferGenerateOutput,
-  LanguageModel,
   LanguageModelUsage,
+  ModelMessage,
   OutputInterface,
   ProviderMetadata,
+  StepResultPerformance,
+  TextStreamPart,
+  ToolSet,
+  TypedToolCall,
 } from "ai";
 
 /**
@@ -70,17 +75,45 @@ export interface ModelTarget {
 /** 把模型引用解析成调用目标；没配置时返回 `undefined`。 */
 export type ModelTargetResolver = (ref: ModelRef) => ModelTarget | undefined;
 
+/** One request for a single streamed step. */
+export interface StreamStepRequest {
+  readonly instructions: string;
+  /** The declared tools. The gateway strips their execution before the call. */
+  readonly tools: ToolSet;
+  readonly messages: ModelMessage[];
+  readonly effort?: ModelEffort;
+  readonly abortSignal?: AbortSignal;
+}
+
+/** The final facts of one streamed step that the kernel reads. */
+export interface StreamStepFinalStep {
+  readonly finishReason: FinishReason;
+  readonly rawFinishReason: string | undefined;
+  readonly usage: LanguageModelUsage;
+  readonly toolCalls: TypedToolCall<ToolSet>[];
+  readonly providerMetadata: ProviderMetadata | undefined;
+  readonly performance: StepResultPerformance;
+}
+
+/** The open stream of one step and the promises that settle it. */
+export interface StreamStepResult {
+  readonly stream: ReadableStream<TextStreamPart<ToolSet>>;
+  readonly finalStep: PromiseLike<StreamStepFinalStep>;
+  readonly responseMessages: PromiseLike<ModelMessage[]>;
+}
+
 /**
- * 模型调用的端口。
+ * The model-call port.
  *
- * 内核和扩展都通过它拿模型、发一次性的文本生成请求；具体连哪家供应商、用
- * 什么协议和鉴权是组合根的事。
+ * The kernel and extensions use it to generate text and to start a streamed
+ * step. The composition root and the adapter own the provider, the protocol,
+ * the authentication, and the SDK step and retry settings.
  *
- * 入参是模型引用而不是裸 id：运行中的补丁可以把模型换到另一家供应商，地址
- * 和密钥必须跟着换。
+ * A call names a model reference, not a bare id: a mid-run patch can move the
+ * session to another provider, and the address and credential must move too.
  */
 export interface ModelGateway {
-  languageModel(ref: ModelRef): LanguageModel;
+  streamStep(ref: ModelRef, request: StreamStepRequest): StreamStepResult;
   generateText<OUTPUT extends OutputInterface = OutputInterface>(
     ref: ModelRef,
     request: GenerateTextRequest<OUTPUT>

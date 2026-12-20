@@ -14,9 +14,14 @@ export * from "./resources";
 export * from "./tools";
 export * from "./hooks-manager";
 export type {
+  GenerateTextRequest,
+  GeneratedText,
   ModelGateway,
   ModelTarget,
   ModelTargetResolver,
+  StreamStepFinalStep,
+  StreamStepRequest,
+  StreamStepResult,
 } from "./kernel/model-gateway";
 export * from "./jobs";
 export * from "./mcp";

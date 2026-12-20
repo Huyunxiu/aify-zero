@@ -1,29 +1,20 @@
 import { APICallError, StreamProviderError } from "ai";
-import type * as AiModule from "ai";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import type { ModelMessage, TextStreamPart, ToolSet } from "ai";
+import { describe, expect, test, vi } from "vitest";
 
+import type {
+  StreamStepFinalStep,
+  StreamStepResult,
+} from "../../src/kernel/model-gateway.js";
+import { createModelGateway } from "../../src/model/gateway.js";
 import { convertAgentTurnToModalMessage } from "../../src/utils/convert-to-model-message.js";
-import {
-  script,
-  stepResult,
-  streamTextMock,
-} from "../helpers/stream-harness.js";
+import { scriptedGateway, stepResult } from "../helpers/scripted-gateway.js";
 import { FakeStore, makeAgent, runTurn } from "../helpers/turn-agent.js";
 
 // 等待由 `wait-for` 的单元测试盯住；这里只走循环与记录，不花真实时间。
 vi.mock(import("../../src/utils/wait-for.js"), () => ({
   waitFor: () => Promise.resolve(),
 }));
-
-vi.mock(import("ai"), async (importOriginal) => {
-  const actual = await importOriginal<typeof AiModule>();
-  return {
-    ...actual,
-    streamText: vi.fn<
-      typeof AiModule.streamText
-    >() as unknown as typeof actual.streamText,
-  };
-});
 
 const apiCallError = (statusCode: number, isRetryable: boolean) =>
   new APICallError({
@@ -43,18 +34,12 @@ const streamFailure = () =>
   });
 
 describe("retry steps", () => {
-  beforeEach(() => {
-    streamTextMock.mockReset();
-  });
-
   test("retries a retryable failure in the same turn", async () => {
     const store = new FakeStore();
-    const { agent, session } = makeAgent(store);
+    const gateway = scriptedGateway();
+    const { agent, session } = makeAgent(store, { gateway });
 
-    streamTextMock.mockImplementationOnce(() => {
-      throw apiCallError(429, true);
-    });
-    script(stepResult({ text: "recovered" }));
+    gateway.script(apiCallError(429, true), stepResult({ text: "recovered" }));
 
     const { events, finished } = await runTurn(agent, "Hi.");
 
@@ -92,16 +77,14 @@ describe("retry steps", () => {
   });
 
   test("tells the step hooks which retry this is", async () => {
-    const { agent } = makeAgent(new FakeStore());
+    const gateway = scriptedGateway();
+    const { agent } = makeAgent(new FakeStore(), { gateway });
     const seen: (number | undefined)[] = [];
     agent.hooks.on("step_start", (event) => {
       seen.push(event.retryIndex);
     });
 
-    streamTextMock.mockImplementationOnce(() => {
-      throw apiCallError(429, true);
-    });
-    script(stepResult({ text: "ok" }));
+    gateway.script(apiCallError(429, true), stepResult({ text: "ok" }));
 
     await runTurn(agent, "Hi.");
 
@@ -109,24 +92,12 @@ describe("retry steps", () => {
     expect(seen).toStrictEqual([undefined, 1]);
   });
 
-  test("leaves the SDK's own retries off", async () => {
-    const { agent } = makeAgent(new FakeStore());
-
-    script(stepResult({ text: "Hello." }));
-    await runTurn(agent, "Hi.");
-
-    const call = streamTextMock.mock.calls[0]?.[0];
-    expect(call?.maxRetries).toBe(0);
-    expect(call?.streamRetries).toBe(0);
-  });
-
   test("does not retry a request the provider refused", async () => {
     const store = new FakeStore();
-    const { agent } = makeAgent(store);
+    const gateway = scriptedGateway();
+    const { agent } = makeAgent(store, { gateway });
 
-    streamTextMock.mockImplementationOnce(() => {
-      throw apiCallError(401, false);
-    });
+    gateway.script(apiCallError(401, false));
 
     const { events, finished } = await runTurn(agent, "Hi.");
 
@@ -139,9 +110,10 @@ describe("retry steps", () => {
 
   test("closes the failed attempt and keeps it out of history", async () => {
     const store = new FakeStore();
-    const { agent, session } = makeAgent(store);
+    const gateway = scriptedGateway();
+    const { agent, session } = makeAgent(store, { gateway });
 
-    script(
+    gateway.script(
       stepResult({ text: "partial ", error: streamFailure() }),
       stepResult({ text: "" })
     );
@@ -173,13 +145,95 @@ describe("retry steps", () => {
     ).resolves.toStrictEqual([]);
   });
 
+  test("does not retry an unconfigured model and ends the step with error", async () => {
+    const store = new FakeStore();
+    const gateway = createModelGateway({
+      resolve: () => {},
+      sessionId: "session-1",
+    });
+    const { agent } = makeAgent(store, { gateway });
+    const stepEnds: { status?: string }[] = [];
+    agent.hooks.on("step_end", (event) => {
+      stepEnds.push(event);
+    });
+
+    const { events, finished } = await runTurn(agent, "Hi.");
+
+    expect(events).toStrictEqual(["turn.start", "step.start", "turn.finish"]);
+    expect(finished).toStrictEqual(["error"]);
+    expect(stepEnds).toHaveLength(1);
+    expect(stepEnds[0]?.status).toBe("error");
+    expect(store.savedSteps).toStrictEqual([]);
+  });
+
+  test("settles both SDK promises when the stream reader fails", async () => {
+    const store = new FakeStore();
+    const gateway = scriptedGateway();
+    const { agent } = makeAgent(store, { gateway });
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+
+    try {
+      let rejectFinal!: (reason: unknown) => void;
+      let rejectMessages!: (reason: unknown) => void;
+      const step: StreamStepResult = {
+        stream: new ReadableStream<TextStreamPart<ToolSet>>(
+          {
+            pull(controller) {
+              rejectFinal(new Error("final step failed"));
+              rejectMessages(new Error("messages failed"));
+              controller.enqueue({
+                type: "text-delta",
+                id: "text-1",
+                text: "partial ",
+              });
+              controller.error(new Error("stream reader failed"));
+            },
+          },
+          // The error waits for the first read, after the step has the result.
+          { highWaterMark: 0 }
+        ),
+        finalStep: new Promise<StreamStepFinalStep>((_resolve, reject) => {
+          rejectFinal = reject;
+        }),
+        responseMessages: new Promise<ModelMessage[]>((_resolve, reject) => {
+          rejectMessages = reject;
+        }),
+      };
+      gateway.script(step);
+      const stepEnds: { status?: string }[] = [];
+      agent.hooks.on("step_end", (event) => {
+        stepEnds.push(event);
+      });
+
+      const { finished } = await runTurn(agent, "Hi.");
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+
+      expect({
+        finished,
+        stepStatus: stepEnds[0]?.status,
+        unhandled: unhandled.length,
+      }).toStrictEqual({
+        finished: ["error"],
+        stepStatus: "error",
+        unhandled: 0,
+      });
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
   test("stops at the budget, numbering the retries 1 to 5", async () => {
     const store = new FakeStore();
-    const { agent, session } = makeAgent(store);
+    const gateway = scriptedGateway();
+    const { agent, session } = makeAgent(store, { gateway });
 
-    streamTextMock.mockImplementation(() => {
-      throw apiCallError(429, true);
-    });
+    gateway.alwaysThrow(apiCallError(429, true));
 
     const { events, finished } = await runTurn(agent, "Hi.");
 
