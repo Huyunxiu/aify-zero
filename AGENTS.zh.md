@@ -22,7 +22,7 @@
 ## 评审清单
 
 - [ ] 拉取远端改动之后、开始干活之前跑 `vp install`。
-- [ ] 跑 `vp check` 与 `vp test`，格式化、lint、类型检查并测试改动。
+- [ ] 跑 `vp check`、`vp run typecheck` 与 `vp test`，格式化、lint、类型检查并测试改动。也可以在本地跑 `vp run ready` 对齐 CI。
 - [ ] 看 `vite.config.ts` 里有没有任务、`package.json` 里有没有验证要用的脚本，用 `vp run
 <script>` 跑它们。
 - [ ] 若安装、运行时或包管理的行为不对，跑 `vp env doctor`，求助时带上它的输出。
