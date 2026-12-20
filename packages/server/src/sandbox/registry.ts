@@ -36,7 +36,7 @@ function knownAdapter(name: string, fromEnv: boolean): EffectiveAdapter {
   if (match !== undefined) {
     return match;
   }
-  const choices = `Use "host", "isolated" or "${APPLE_CONTAINER_ADAPTER}".`;
+  const choices = `Use ${EFFECTIVE_ADAPTERS.map((adapter) => `"${adapter}"`).join(", ")}.`;
   throw new Error(
     fromEnv
       ? `Unknown ${ADAPTER_ENV}: "${name}". ${choices}`
