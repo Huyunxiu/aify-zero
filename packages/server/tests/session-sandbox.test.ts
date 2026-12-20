@@ -57,6 +57,51 @@ describe(clampSandbox, () => {
     });
   });
 
+  test("drops the target image when the clamped adapter is not a container", () => {
+    expect(
+      clampSandbox(
+        sandboxConfig("host"),
+        sandboxConfig("isolated", { image: "alpine", isolateHome: true }),
+        {}
+      )
+    ).toStrictEqual({ adapter: "isolated", isolateHome: true });
+  });
+
+  test("ranks apple-container above isolated in both directions", () => {
+    expect(
+      clampSandbox(
+        sandboxConfig("apple-container", { image: "parent-image" }),
+        sandboxConfig("isolated"),
+        {}
+      )
+    ).toStrictEqual({ adapter: "apple-container", isolateHome: false });
+    expect(
+      clampSandbox(
+        sandboxConfig("isolated"),
+        sandboxConfig("apple-container", {
+          image: "alpine",
+          isolateHome: true,
+        }),
+        {}
+      )
+    ).toStrictEqual({
+      adapter: "apple-container",
+      image: "alpine",
+      isolateHome: true,
+    });
+  });
+
+  test("treats a blank inherited adapter as the host default", () => {
+    expect(
+      clampSandbox(sandboxConfig("inherit"), sandboxConfig("host"), {
+        AIFY_SANDBOX_ADAPTER: "   ",
+      })
+    ).toStrictEqual(sandboxConfig("host"));
+    expect(
+      clampSandbox(sandboxConfig("inherit"), sandboxConfig("host"), {})
+    ).toStrictEqual(sandboxConfig("host"));
+  });
+
   test("rejects an unknown environment adapter instead of falling back", () => {
     expect(() =>
       clampSandbox(sandboxConfig("inherit"), sandboxConfig("host"), {
@@ -139,6 +184,22 @@ describe(createSandboxRegistry, () => {
         },
       })
     ).rejects.toThrow('Unknown sandbox adapter: "docker"');
+  });
+
+  test("should use its configured env table and let an explicit Bot adapter override it", async () => {
+    const registry = createSandboxRegistry({
+      env: { AIFY_SANDBOX_ADAPTER: "docker" },
+    });
+    registries.push(registry);
+
+    await expect(registry.acquire(input("env-table"))).rejects.toThrow(
+      'Unknown AIFY_SANDBOX_ADAPTER: "docker"'
+    );
+    const sandbox = await registry.acquire({
+      ...input("explicit-adapter"),
+      sandbox: { adapter: "host", isolateHome: false },
+    });
+    expect(sandbox.describe().cwd).toBe("/tmp");
   });
 
   test("should rebuild only the session whose Bot sandbox config changed", async () => {

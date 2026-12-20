@@ -148,12 +148,17 @@ describe("session host assembly", () => {
         providerId: "test-provider",
         modelId: "missing-model",
       });
+      const missingProvider = host.resolveModel({
+        providerId: "missing-provider",
+        modelId: "main-model",
+      });
       expect([
         textTarget?.inputKinds,
         offModel,
         offProvider,
         missingModel,
-      ]).toStrictEqual([["text"], undefined, undefined, undefined]);
+        missingProvider,
+      ]).toStrictEqual([["text"], undefined, undefined, undefined, undefined]);
 
       const envRef: ModelRef = {
         providerId: "env-provider",
@@ -418,21 +423,48 @@ describe("session host assembly", () => {
     test("a Delegated Bot mounts the parent Project first, under the parent rule scope", async () => {
       const parentProject = await createProject("parent-project");
       const targetProject = await createProject("target-project");
+      const botRule: AllowRule = { kind: "tool", toolName: "bot-rule" };
+      const sessionRule: AllowRule = {
+        kind: "tool",
+        toolName: "session-rule",
+      };
+      const projectRule: AllowRule = {
+        kind: "tool",
+        toolName: "project-rule",
+      };
       const { bot: parent } = await client.bot.create({
         name: "Project parent",
         defaultProjectId: parentProject.id,
+        allowRules: [botRule],
       });
       const { bot: target } = await client.bot.create({
         name: "Project target",
         defaultProjectId: targetProject.id,
         instructions: "Target rules.",
       });
+      await server.runtime.store.saveSession({
+        id: "parent-allow-session",
+        title: "Parent allow session",
+        botId: parent.id,
+        projectId: parentProject.id,
+        kind: "main",
+        approvalPolicy: "edit",
+      });
+      await client.session.setAllowRules({
+        sessionId: "parent-allow-session",
+        allowRules: [sessionRule],
+      });
+      await server.runtime.projectRepo.addAllowRule(
+        parentProject.id,
+        projectRule
+      );
 
       const resolution = await server.runtime.resolveSubagentHost({
         childSessionId: "child-project",
         botId: target.id,
         fallbackModel: MAIN_MODEL,
         parentBotId: parent.id,
+        parentSessionId: "parent-allow-session",
         projectId: parentProject.id,
         parentApprovalPolicy: "edit",
       });
@@ -444,6 +476,7 @@ describe("session host assembly", () => {
         botInstructions: resolution.host.botInstructions,
         botId: resolution.host.botId,
         botName: resolution.botName,
+        allowRules: resolution.host.allowRules,
       }).toStrictEqual({
         projectId: parentProject.id,
         projectDirs: [
@@ -454,6 +487,7 @@ describe("session host assembly", () => {
         botInstructions: "Target rules.",
         botId: parent.id,
         botName: "Project target",
+        allowRules: [sessionRule, projectRule],
       });
     });
 
@@ -627,6 +661,7 @@ describe("session host assembly", () => {
       };
 
       let digest = await readDigest();
+      await expect(readDigest()).resolves.toBe(digest);
       const expectChange = async (prepare: () => void | Promise<void>) => {
         await prepare();
         const next = await readDigest();
@@ -702,6 +737,7 @@ describe("session host assembly", () => {
         name: "Sandbox target",
         sandbox: { adapter: "host", isolateHome: true },
       });
+      const judged: { sessionId: string; toolName: string }[] = [];
       const acquired: AcquireSessionSandboxInput[] = [];
       const { resolveSubagentHost } = createHostAssembly({
         bots: server.runtime.botRepo,
@@ -740,20 +776,31 @@ describe("session host assembly", () => {
         },
         botTools: () => undefined,
         automationTools: () => undefined,
+        onJudgeEvent: (sessionId, event) => {
+          judged.push({ sessionId, toolName: event.toolName });
+        },
       });
 
-      await resolveSubagentHost({
+      const resolution = await resolveSubagentHost({
         childSessionId: "child-clamped-sandbox",
         botId: target.id,
         parentBotId: parent.id,
         fallbackModel: MAIN_MODEL,
         parentApprovalPolicy: "edit",
       });
+      await resolution.host.onJudgeEvent?.({
+        callId: "judge-call",
+        toolName: "echo",
+        decision: "allow",
+      });
 
       expect(acquired[0]?.sandbox).toStrictEqual({
         adapter: "isolated",
         isolateHome: true,
       });
+      expect(judged).toStrictEqual([
+        { sessionId: "child-clamped-sandbox", toolName: "echo" },
+      ]);
     });
   });
 
