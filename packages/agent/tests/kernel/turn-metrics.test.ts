@@ -1,7 +1,6 @@
 import type {
   AgentStreamEvent,
   AgentTurn,
-  AgentUserTurn,
   InboxItem,
   TextStreamFinishTurnEvent,
 } from "@workspace/agent-client";
@@ -18,6 +17,7 @@ import { executeToolCalls } from "../../src/tools/execution.js";
 import type * as ExecutionModule from "../../src/tools/execution.js";
 import type { AgentToolSet } from "../../src/types.js";
 import { asTurns, userTurn } from "../compaction/fixtures.js";
+import { FakeInbox, InboxStoreFake } from "../helpers/fake-inbox.js";
 import { testModel, testResolveModel } from "../helpers/model-target.js";
 import { testSandbox } from "../helpers/sandbox.js";
 import {
@@ -64,24 +64,9 @@ const sessionRow: SessionRecord = {
   updatedAt: new Date(0),
 };
 
-class FakeStore {
+class FakeStore extends InboxStoreFake {
   readonly begun: unknown[] = [];
   readonly updated: { id: string; turn: AgentTurn<AgentToolSet> }[] = [];
-  readonly inbox: FakeInbox;
-
-  constructor(inbox: FakeInbox = new FakeInbox()) {
-    this.inbox = inbox;
-  }
-
-  listInboxItems(): Promise<InboxItem[]> {
-    return this.inbox.listSteering();
-  }
-
-  claimSteeringTurns(
-    input: Parameters<AgentStore["claimSteeringTurns"]>[0]
-  ): ReturnType<AgentStore["claimSteeringTurns"]> {
-    return this.inbox.claimSteeringTurns(input);
-  }
 
   getSessionById(): Promise<SessionRecord> {
     return Promise.resolve(sessionRow);
@@ -107,58 +92,6 @@ class FakeStore {
   ): Promise<number> {
     this.updated.push({ id, turn });
     return Promise.resolve(1);
-  }
-}
-
-class FakeInbox {
-  messages: InboxItem[] = [];
-  readonly settledAssistants: AgentTurn<AgentToolSet>[] = [];
-
-  listSteering(): Promise<InboxItem[]> {
-    return Promise.resolve(
-      this.messages.filter((message) => message.deliverAt === "step-boundary")
-    );
-  }
-
-  claimSteeringTurns({
-    assistantTurn,
-    messageIds,
-    settledAt,
-  }: {
-    sessionId: string;
-    assistantTurn: AgentTurn<AgentToolSet>;
-    streamId: string;
-    messageIds: string[];
-    settledAt: number;
-  }): Promise<{ inboxItemId: string; turn: AgentUserTurn }[]> {
-    const claimed = this.messages.filter((message) =>
-      messageIds.includes(message.id)
-    );
-    this.messages = this.messages.filter(
-      (message) => !messageIds.includes(message.id)
-    );
-
-    if (claimed.length === 0) {
-      return Promise.resolve([]);
-    }
-
-    this.settledAssistants.push({
-      ...assistantTurn,
-      status: "done",
-      completedAt: settledAt,
-    });
-
-    return Promise.resolve(
-      claimed.map((message) => ({
-        inboxItemId: message.id,
-        turn: {
-          ...message.content,
-          createdAt: message.createdAt,
-          completedAt: message.createdAt,
-          status: "done" as const,
-        },
-      }))
-    );
   }
 }
 

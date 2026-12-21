@@ -1,7 +1,6 @@
 import type {
   AgentStreamEvent,
   AgentTurn,
-  AgentUserTurn,
   InboxItem,
 } from "@workspace/agent-client";
 import { APICallError } from "ai";
@@ -17,6 +16,7 @@ import { executeToolCalls } from "../src/tools/execution.js";
 import type * as ExecutionModule from "../src/tools/execution.js";
 import type { AgentToolSet } from "../src/types.js";
 import { asTurns, userTurn } from "./compaction/fixtures.js";
+import { FakeInbox, InboxStoreFake } from "./helpers/fake-inbox.js";
 import { testModel, testResolveModel } from "./helpers/model-target.js";
 import { testSandbox } from "./helpers/sandbox.js";
 import { scriptedGateway, stepResult } from "./helpers/scripted-gateway.js";
@@ -64,25 +64,10 @@ const sessionRow: SessionRecord = {
 };
 
 /** FakeStore tracking begun, settled, and updated turns. */
-class FakeStore {
+class FakeStore extends InboxStoreFake {
   readonly savedSteps: unknown[] = [];
   readonly begun: unknown[] = [];
   readonly updated: { id: string; stepIds: ReadonlySet<string> }[] = [];
-  readonly inbox: FakeInbox;
-
-  constructor(inbox: FakeInbox = new FakeInbox()) {
-    this.inbox = inbox;
-  }
-
-  listInboxItems(): Promise<InboxItem[]> {
-    return this.inbox.listSteering();
-  }
-
-  claimSteeringTurns(
-    input: Parameters<AgentStore["claimSteeringTurns"]>[0]
-  ): ReturnType<AgentStore["claimSteeringTurns"]> {
-    return this.inbox.claimSteeringTurns(input);
-  }
 
   getSessionById(): Promise<SessionRecord> {
     return Promise.resolve(sessionRow);
@@ -110,59 +95,6 @@ class FakeStore {
   ): Promise<number> {
     this.updated.push({ id, stepIds: stepIds ?? new Set() });
     return Promise.resolve(1);
-  }
-}
-
-/** FakeInbox claiming step-boundary items into standalone user turns. */
-class FakeInbox {
-  messages: InboxItem[] = [];
-  readonly settledAssistants: AgentTurn<AgentToolSet>[] = [];
-
-  listSteering(): Promise<InboxItem[]> {
-    return Promise.resolve(
-      this.messages.filter((message) => message.deliverAt === "step-boundary")
-    );
-  }
-
-  claimSteeringTurns({
-    assistantTurn,
-    messageIds,
-    settledAt,
-  }: {
-    sessionId: string;
-    assistantTurn: AgentTurn<AgentToolSet>;
-    streamId: string;
-    messageIds: string[];
-    settledAt: number;
-  }): Promise<{ inboxItemId: string; turn: AgentUserTurn }[]> {
-    const claimed = this.messages.filter((message) =>
-      messageIds.includes(message.id)
-    );
-    this.messages = this.messages.filter(
-      (message) => !messageIds.includes(message.id)
-    );
-
-    if (claimed.length === 0) {
-      return Promise.resolve([]);
-    }
-
-    this.settledAssistants.push({
-      ...assistantTurn,
-      status: "done",
-      completedAt: settledAt,
-    });
-
-    return Promise.resolve(
-      claimed.map((message) => ({
-        inboxItemId: message.id,
-        turn: {
-          ...message.content,
-          createdAt: message.createdAt,
-          completedAt: message.createdAt,
-          status: "done" as const,
-        },
-      }))
-    );
   }
 }
 
@@ -299,6 +231,36 @@ describe("agent steering", () => {
     });
   });
 
+  test("keeps run-boundary messages for the next run", async () => {
+    const inbox = new FakeInbox();
+    inbox.messages = [
+      steeringMessage("steer-1", "Try the other path."),
+      {
+        ...steeringMessage("next-run", "Next run."),
+        deliverAt: "run-boundary",
+      },
+    ];
+    const gateway = scriptedGateway();
+    const { agent } = makeAgent(inbox, gateway);
+
+    gateway.script(
+      stepResult({ text: "First answer." }),
+      stepResult({ text: "Second answer." })
+    );
+
+    const events = await runTurn(agent, asTurns(userTurn("u1", "Start.")));
+
+    expect({
+      steers: events.filter((event) => event.type === "turn.steer").length,
+      lastUser: lastUserMessageText(gateway, 1),
+      remaining: inbox.messages.map((message) => message.id),
+    }).toStrictEqual({
+      steers: 1,
+      lastUser: "Try the other path.",
+      remaining: ["next-run"],
+    });
+  });
+
   test("delivers the final assistant turn after a steering split to onFinish", async () => {
     const inbox = new FakeInbox();
     inbox.messages = [steeringMessage("steer-1", "Try the other path.")];
@@ -324,7 +286,7 @@ describe("agent steering", () => {
   test("keeps the running assistant turn open when steering was canceled before claim", async () => {
     const inbox = new FakeInbox();
     inbox.messages = [steeringMessage("steer-1", "Canceled.")];
-    // Simulate a concurrent cancel between listSteering and claimSteeringTurns.
+    // Simulate a concurrent cancel between listInboxItems and claimSteeringTurns.
     inbox.claimSteeringTurns = () => {
       inbox.messages = [];
       return Promise.resolve([]);

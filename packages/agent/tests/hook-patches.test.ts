@@ -1,8 +1,4 @@
-import type {
-  AgentStreamEvent,
-  AgentTurn,
-  InboxItem,
-} from "@workspace/agent-client";
+import type { AgentStreamEvent, AgentTurn } from "@workspace/agent-client";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 import { AgentContext } from "../src/agent-context.js";
@@ -16,6 +12,7 @@ import { executeToolCalls } from "../src/tools/execution.js";
 import type * as ExecutionModule from "../src/tools/execution.js";
 import type { AgentToolSet } from "../src/types.js";
 import { asTurns, userTurn } from "./compaction/fixtures.js";
+import { InboxStoreFake } from "./helpers/fake-inbox.js";
 import { testModel, testResolveModel } from "./helpers/model-target.js";
 import { testSandbox } from "./helpers/sandbox.js";
 import { scriptedGateway, stepResult } from "./helpers/scripted-gateway.js";
@@ -55,18 +52,10 @@ const sessionRow: SessionRecord = {
   updatedAt: new Date(0),
 };
 
-class FakeStore {
+class FakeStore extends InboxStoreFake {
   readonly savedSteps: unknown[] = [];
   readonly begun: unknown[] = [];
   readonly updated: { id: string; stepIds: ReadonlySet<string> }[] = [];
-
-  listInboxItems(): Promise<InboxItem[]> {
-    return Promise.resolve([]);
-  }
-
-  claimSteeringTurns(): Promise<never[]> {
-    return Promise.resolve([]);
-  }
 
   getSessionById(): Promise<SessionRecord> {
     return Promise.resolve(sessionRow);
