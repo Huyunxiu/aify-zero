@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 /**
- * Serialize the writes of one session.
+ * Serialize the writes that must not interleave on one key.
  *
  * A write path reads the record, decides what to append, and writes the rows
  * that the facts imply. Two of them at once would read the same last `seq` or

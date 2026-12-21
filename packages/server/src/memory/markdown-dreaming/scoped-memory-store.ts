@@ -609,7 +609,7 @@ export class ScopedMemoryStore {
       return await this.#locks.run(fromKey, execute);
     }
 
-    // Acquire the two scope queues in canonical lexicographical order to avoid deadlock.
+    // Acquire the two scope locks in canonical lexicographical order to avoid deadlock.
     const [firstKey, secondKey] =
       fromKey < toKey ? [fromKey, toKey] : [toKey, fromKey];
     return await this.#locks.run(firstKey, () =>

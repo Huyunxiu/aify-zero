@@ -63,6 +63,8 @@ describe("store maintenance passes", () => {
     await saveMainSession("s-idle");
     await saveTurn("s-idle", "t-idle", "the idle session");
 
+    // No store call leaves a turn row behind its record; deleting the rows
+    // directly is the only way to set the state recovery reads.
     await db.delete(turn_table).where(eq(turn_table.sessionId, "s-active"));
     await db.delete(turn_table).where(eq(turn_table.sessionId, "s-idle"));
 

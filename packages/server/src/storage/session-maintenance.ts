@@ -37,14 +37,7 @@ export class SessionMaintenance {
     this.#compressIdleDays = deps.compressIdleDays;
   }
 
-  /**
-   * Compress the hot logs of idle sessions.
-   *
-   * `now` is a parameter, so a test proves the idle window without sleeping.
-   * A session that runs now is never sealed: its run still writes the file.
-   * @param options - the clock to measure idle time with.
-   * @returns how many sessions became cold.
-   */
+  /** Compress the hot logs of idle sessions. See the facade for the contract. */
   async compressIdleEventLogs(options: { now?: number } = {}): Promise<number> {
     if (this.#compressIdleDays <= 0 || !isColdEventLog(this.#eventLog)) {
       return 0;
@@ -80,13 +73,7 @@ export class SessionMaintenance {
     return sealed;
   }
 
-  /**
-   * Converge the rows of interrupted sessions back to their record.
-   *
-   * The startup path runs this before it settles interrupted runs, so recovery
-   * reads rows that the record explains.
-   * @returns how many rows this pass wrote.
-   */
+  /** Converge the turn rows of interrupted sessions. See the facade for the contract. */
   async reconcileInterruptedEventLogs(): Promise<number> {
     const sessions = await this.#sessions.listInterruptedSessions();
 
@@ -107,17 +94,7 @@ export class SessionMaintenance {
     return written;
   }
 
-  /**
-   * Index the main sessions that the recall index does not hold yet.
-   *
-   * A session with no indexed row predates this feature, or a rebuild removed
-   * its rows. The Session Event Log is the source of truth, so the turns are
-   * rebuilt from it. A second run finds the rows and does nothing.
-   *
-   * A pass that stopped halfway leaves a session with some rows. The normal
-   * run skips it; `force` drops the session's rows and rebuilds them from the
-   * log, so a full rebuild is always one call away.
-   */
+  /** Backfill the recall index for main sessions. See the facade for the contract. */
   async backfillTranscriptIndex(
     options: { force?: boolean } = {}
   ): Promise<number> {
