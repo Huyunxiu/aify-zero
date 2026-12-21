@@ -13,24 +13,26 @@ import {
   Maximize2Icon,
   PlayIcon,
 } from "@workspace/ui/icons";
-import { hasDesktopBridge } from "@workspace/ui/lib/desktop";
 import { client } from "@workspace/ui/lib/orpc";
 import { cn } from "@workspace/ui/lib/utils";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
-import {
-  ArtifactDetailTab,
-  ArtifactDetailTabStrip,
-  useArtifactDetailTabs,
-} from "../preview/artifact-detail";
-import type { ArtifactDetailTabDescriptor } from "../preview/artifact-detail";
+import { ArtifactDetailTab } from "../preview/artifact-detail";
 import { ArtifactKindIcon } from "../preview/artifact-kind-icon";
 import { ArtifactExportControls } from "../preview/artifact-toolbar";
-import { ARTIFACT_UI_FEATURES } from "../preview/artifact-ui-features";
-import { useOpenArtifactPage } from "../preview/artifact-url";
+import {
+  ARTIFACT_UI_FEATURES,
+  artifactArchivedFilter,
+} from "../preview/artifact-ui-features";
+import {
+  useArtifactPageActionLabel,
+  useOpenArtifactPage,
+} from "../preview/artifact-url";
 import { RelativeTime } from "../relative-time";
 import { Hint } from "../session-panel/hint";
+import { BotArtifactTabStrip, useBotArtifactTabs } from "./bot-artifact-tabs";
+import type { BotArtifactTabDescriptor } from "./bot-artifact-tabs";
 import { useBotSettings } from "./bot-settings-context";
 
 /** Read-only Bot Artifacts portfolio aggregating deliverables across all active sessions. */
@@ -43,14 +45,13 @@ export function BotArtifactsSection() {
     ArtifactKind | undefined
   >();
   const [includeArchived, setIncludeArchived] = React.useState(false);
-  const [detailWorkspace, dispatchDetail] = useArtifactDetailTabs();
+  const [detailWorkspace, dispatchDetail] = useBotArtifactTabs();
 
   React.useEffect(() => {
     dispatchDetail({ type: "reset" });
   }, [bot.id, dispatchDetail]);
 
-  const archiveUiEnabled = ARTIFACT_UI_FEATURES.archive;
-  const archivedFilter = archiveUiEnabled ? includeArchived : true;
+  const archivedFilter = artifactArchivedFilter(includeArchived);
   const portfolioQuery = useQuery({
     queryKey: ["bot-artifacts", bot.id, selectedKind, archivedFilter],
     queryFn: () =>
@@ -92,9 +93,7 @@ export function BotArtifactsSection() {
   });
 
   const openArtifactPage = useOpenArtifactPage();
-  const openPageLabel = hasDesktopBridge()
-    ? t("artifacts.openFullScreen")
-    : t("artifacts.openInNewTab");
+  const openPageLabel = useArtifactPageActionLabel();
 
   const handleSelectTab = (artifactId: string) => {
     dispatchDetail({ artifactId, type: "select" });
@@ -102,11 +101,6 @@ export function BotArtifactsSection() {
 
   const handleCloseTab = (artifactId: string) => {
     dispatchDetail({ artifactId, type: "close" });
-  };
-
-  const handlePinnedRevisionUnavailable = (artifactId: string) => {
-    dispatchDetail({ artifactId, type: "clearPin" });
-    toast.error(t("artifacts.revisionUnavailable"));
   };
 
   const handleOpenArtifact = (item: BotArtifactItem) => {
@@ -117,7 +111,7 @@ export function BotArtifactsSection() {
       dispatchDetail({ artifactId: item.id, type: "select" });
       return;
     }
-    const tab: ArtifactDetailTabDescriptor = {
+    const tab: BotArtifactTabDescriptor = {
       artifactId: item.id,
       kind: item.kind,
       title: item.title,
@@ -238,7 +232,7 @@ export function BotArtifactsSection() {
 
           {hasDetails ? (
             <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card">
-              <ArtifactDetailTabStrip
+              <BotArtifactTabStrip
                 activeTabId={detailWorkspace.activeTabId}
                 onCloseTab={handleCloseTab}
                 onSelectTab={handleSelectTab}
@@ -259,11 +253,6 @@ export function BotArtifactsSection() {
                       <ArtifactDetailTab
                         active={isActive}
                         artifactId={tab.artifactId}
-                        onPinnedRevisionUnavailable={() =>
-                          handlePinnedRevisionUnavailable(tab.artifactId)
-                        }
-                        pinnedRevisionId={tab.pinnedRevisionId}
-                        pinnedRevisionNumber={tab.pinnedRevisionNumber}
                         renderActions={({ activeRevision, detail, mode }) => (
                           <>
                             <ArtifactExportControls

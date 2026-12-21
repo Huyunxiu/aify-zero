@@ -14,6 +14,7 @@ import {
 } from "@workspace/ui/lib/desktop";
 import { client } from "@workspace/ui/lib/orpc";
 import * as React from "react";
+import { useTranslation } from "react-i18next";
 
 import { i18n } from "../../i18n";
 
@@ -270,6 +271,14 @@ export function openArtifactPage(input: ArtifactPageLocationInput): void {
     return;
   }
   window.open(artifactPageUrl(input), "_blank", "noopener,noreferrer");
+}
+
+/** Label for the action that opens the standalone Artifact Page. */
+export function useArtifactPageActionLabel(): string {
+  const { t } = useTranslation();
+  return hasDesktopBridge()
+    ? t("artifacts.openFullScreen")
+    : t("artifacts.openInNewTab");
 }
 
 type ArtifactNavigationRouter = {

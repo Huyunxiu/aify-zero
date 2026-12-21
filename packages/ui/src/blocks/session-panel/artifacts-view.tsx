@@ -10,7 +10,10 @@ import * as React from "react";
 import { useTranslation } from "react-i18next";
 
 import { ArtifactKindIcon } from "../preview/artifact-kind-icon";
-import { ARTIFACT_UI_FEATURES } from "../preview/artifact-ui-features";
+import {
+  ARTIFACT_UI_FEATURES,
+  artifactArchivedFilter,
+} from "../preview/artifact-ui-features";
 import { formatArtifactBytes } from "../preview/artifact-url";
 import { RelativeTime } from "../relative-time";
 import { Hint } from "./hint";
@@ -35,8 +38,7 @@ export function ArtifactsView({
   const { t } = useTranslation();
   const [includeArchived, setIncludeArchived] = React.useState(false);
 
-  const archiveUiEnabled = ARTIFACT_UI_FEATURES.archive;
-  const archivedFilter = archiveUiEnabled ? includeArchived : true;
+  const archivedFilter = artifactArchivedFilter(includeArchived);
   const listQuery = useQuery({
     queryKey: ["artifacts", sessionId, archivedFilter],
     queryFn: () =>
