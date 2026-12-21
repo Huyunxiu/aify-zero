@@ -41,6 +41,8 @@ The helper starts one isolated stack with the `memory` scene. It drives the real
 the real `/settings/memory` page, then stops the stack and keeps the evidence.
 
 ```bash
+PLAYWRIGHT_BROWSERS_PATH=.e2e/browsers \
+LD_LIBRARY_PATH=.e2e/sysroot/usr/lib/x86_64-linux-gnu \
 vp exec tsx docs/verify-aify-zero/scripts/memory.ts
 ```
 

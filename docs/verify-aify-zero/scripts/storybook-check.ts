@@ -22,8 +22,13 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { chromium, expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
+
+import { configurePlaywrightEnv } from "../../../scripts/playwright-env.js";
+
+configurePlaywrightEnv();
+// Configure the browser paths before `@playwright/test` loads.
+const { chromium, expect } = await import("@playwright/test");
 
 const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 

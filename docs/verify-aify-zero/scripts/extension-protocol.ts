@@ -24,13 +24,17 @@ import {
   eventIteratorToUnproxiedDataStream,
 } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
-import { chromium } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { generateSessionId } from "@workspace/agent-client";
 import type { AppRouterClient } from "@workspace/server/routers/index";
 
 import { postRpc, startStack } from "../../../e2e/harness";
 import type { Stack } from "../../../e2e/harness";
+import { configurePlaywrightEnv } from "../../../scripts/playwright-env.js";
+
+configurePlaywrightEnv();
+// Configure the browser paths before `@playwright/test` loads.
+const { chromium } = await import("@playwright/test");
 
 const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const GUIDE_DIR = join(REPO_ROOT, "docs", "verify-aify-zero");

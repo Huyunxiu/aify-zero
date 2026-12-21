@@ -3,9 +3,9 @@
  *
  * Every path is relative, ends in `.md`, and resolves inside its scope root
  * after following symlinks. Writes land atomically via a temporary file rename
- * inside the same directory, and mutations serialize per `(scope, scopeId)`
- * queue. When `caller === "dream"`, any write, edit, or delete targeting
- * `PINNED.md` is rejected in code.
+ * inside the same directory, and mutations serialize per `(scope, scopeId)`.
+ * When `caller === "dream"`, any write, edit, or delete targeting `PINNED.md`
+ * is rejected in code.
  *
  * @module
  */
@@ -51,15 +51,13 @@ import type {
 } from "@workspace/agent-client";
 
 import type { DataPaths } from "../../config";
+import { createSessionLocks } from "../../storage/session-lock";
 import {
   MemoryFileExistsError,
   MemoryFileNotFoundError,
   MemoryFileTooLargeError,
   PinnedMemoryProtectedError,
 } from "../adapter";
-import { serialQueueForKey } from "./serial-queue";
-import type { SerialQueue } from "./serial-queue";
-
 /** Who initiated a mutating call; Dreaming is barred from changing `PINNED.md`. */
 export type MemoryWriteCaller = "main" | "dream" | "operator";
 
@@ -227,17 +225,15 @@ export class ScopedMemoryStore {
     DataPaths,
     "getOperatorMemoryDir" | "getBotMemoryDir" | "getProjectMemoryDir"
   >;
-  readonly #queueFor: (key: string) => SerialQueue;
+  readonly #locks = createSessionLocks();
 
   constructor(input: {
     paths: Pick<
       DataPaths,
       "getOperatorMemoryDir" | "getBotMemoryDir" | "getProjectMemoryDir"
     >;
-    queueFor?: (key: string) => SerialQueue;
   }) {
     this.#paths = input.paths;
-    this.#queueFor = input.queueFor ?? serialQueueForKey;
   }
 
   /** Resolve the absolute directory path for one Memory Scope. */
@@ -499,7 +495,7 @@ export class ScopedMemoryStore {
       exclusive?: boolean;
     }
   ): Promise<MemoryWriteResult> {
-    return await this.#queueFor(scopeKey(ref)).run(() => {
+    return await this.#locks.run(scopeKey(ref), () => {
       const { absolute, path } = this.resolveFile(ref, input.path);
       this.#assertWritable(ref.scope, path, input.caller);
       if (input.exclusive === true && existsSync(absolute)) {
@@ -519,7 +515,7 @@ export class ScopedMemoryStore {
       caller: MemoryWriteCaller;
     }
   ): Promise<{ scope: MemoryScope; replacements: number; bytes: number }> {
-    return await this.#queueFor(scopeKey(ref)).run(() => {
+    return await this.#locks.run(scopeKey(ref), () => {
       const { absolute, path } = this.resolveFile(ref, input.path);
       this.#assertWritable(ref.scope, path, input.caller);
       if (!existsSync(absolute)) {
@@ -548,7 +544,7 @@ export class ScopedMemoryStore {
     ref: MemoryScopeRef,
     input: { path: string; caller: MemoryWriteCaller }
   ): Promise<{ scope: MemoryScope; removed: boolean }> {
-    return await this.#queueFor(scopeKey(ref)).run(() => {
+    return await this.#locks.run(scopeKey(ref), () => {
       const { absolute, path } = this.resolveFile(ref, input.path);
       this.#assertWritable(ref.scope, path, input.caller);
       if (!existsSync(absolute)) {
@@ -610,14 +606,14 @@ export class ScopedMemoryStore {
     };
 
     if (fromKey === toKey) {
-      return await this.#queueFor(fromKey).run(execute);
+      return await this.#locks.run(fromKey, execute);
     }
 
-    // Acquire the two scope queues in canonical lexicographical order to avoid deadlock.
+    // Acquire the two scope locks in canonical lexicographical order to avoid deadlock.
     const [firstKey, secondKey] =
       fromKey < toKey ? [fromKey, toKey] : [toKey, fromKey];
-    return await this.#queueFor(firstKey).run(() =>
-      this.#queueFor(secondKey).run(execute)
+    return await this.#locks.run(firstKey, () =>
+      this.#locks.run(secondKey, execute)
     );
   }
 

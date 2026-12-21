@@ -16,12 +16,16 @@ import {
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
+import type { MemoryLifecycleEvent } from "../src/memory/adapter";
 import { SQLiteStore } from "../src/storage/sqlite-store";
 
 let directory: string;
 let store: SQLiteStore;
 let db: ReturnType<typeof createDb>;
 let close: () => void;
+let memoryLifecycleEvent:
+  | ((event: MemoryLifecycleEvent) => Promise<void> | void)
+  | undefined;
 
 const userTurn = (id: string, text: string): AgentTurn<AgentToolSet> =>
   ({
@@ -77,7 +81,10 @@ describe("transcript recall", () => {
     directory = mkdtempSync(path.join(tmpdir(), "aify-recall-"));
     db = createDb({ url: `file:${path.join(directory, "test.db")}` });
     await migrateDb(db);
-    store = new SQLiteStore(db);
+    memoryLifecycleEvent = undefined;
+    store = new SQLiteStore(db, {
+      onMemoryLifecycleEvent: (event) => memoryLifecycleEvent?.(event),
+    });
     close = () => {
       closeDb(db);
     };
@@ -623,11 +630,11 @@ describe("transcript recall", () => {
 
       // Promote a Side Session with an own settled turn and verify recall + event.
       const promotedEvents: number[] = [];
-      store.setMemoryLifecycleListener((event) => {
+      memoryLifecycleEvent = (event) => {
         if (event.type === "session.promoted") {
           promotedEvents.push(event.forkTurnSeq);
         }
-      });
+      };
 
       await store.saveSession({
         id: "s-side",

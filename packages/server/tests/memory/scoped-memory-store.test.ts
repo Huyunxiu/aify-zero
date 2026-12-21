@@ -8,7 +8,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 
 import {
   MEMORY_INDEX_FILE,
@@ -29,7 +28,6 @@ import {
   PinnedMemoryProtectedError,
   ScopedMemoryStore,
 } from "../../src/memory/markdown-dreaming/scoped-memory-store";
-import { SerialQueue } from "../../src/memory/markdown-dreaming/serial-queue";
 
 let tempDir: string | undefined;
 
@@ -336,22 +334,8 @@ describe(ScopedMemoryStore, () => {
     expect(existsSync(path.join(store.dirOf(botRef), "huge.md"))).toBeFalsy();
   });
 
-  test("tracks content hashes and serializes concurrent queue tasks", async () => {
+  test("tracks content hashes across writes", async () => {
     const store = createStore();
-    const queue = new SerialQueue();
-    const order: number[] = [];
-
-    await Promise.all([
-      queue.run(async () => {
-        await delay(10);
-        order.push(1);
-      }),
-      queue.run(() => {
-        order.push(2);
-      }),
-    ]);
-    expect(order).toStrictEqual([1, 2]);
-
     const before = store.snapshotHashes([botRef]);
     await store.write(botRef, {
       path: "note.md",

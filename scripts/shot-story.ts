@@ -19,32 +19,10 @@
  * machine without root needs no variable at the call site. See
  * `docs/development/storybook.md`.
  */
-import { mkdirSync, readdirSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import path from "node:path";
 
-import { findInRepository } from "./repo-paths.js";
-
-/** The repository copy of the browser, when one is installed. */
-function repositoryBrowser(): string | undefined {
-  if (process.env.PLAYWRIGHT_BROWSERS_PATH !== undefined) {
-    return undefined;
-  }
-  const directory = findInRepository(path.join(".e2e", "browsers"));
-  if (directory === undefined) {
-    return undefined;
-  }
-  const found = readdirSync(directory).some((entry) =>
-    entry.startsWith("chromium-")
-  );
-  return found ? directory : undefined;
-}
-
-/** The unpacked system libraries, when a machine without root needs them. */
-function unpackedLibraries(): string | undefined {
-  return findInRepository(
-    path.join(".e2e", "sysroot", "usr", "lib", "x86_64-linux-gnu")
-  );
-}
+import { configurePlaywrightEnv } from "./playwright-env.js";
 
 /** The value of one `--name value` pair, or undefined. */
 function option(args: readonly string[], name: string): string | undefined {
@@ -77,19 +55,8 @@ async function main(): Promise<void> {
   const scale = Number(option(args, "scale") ?? 2);
   const settle = Number(option(args, "wait") ?? 700);
 
-  const browser = repositoryBrowser();
-  if (browser !== undefined) {
-    process.env.PLAYWRIGHT_BROWSERS_PATH = browser;
-  }
-
-  const libraries = unpackedLibraries();
-  if (libraries !== undefined) {
-    process.env.LD_LIBRARY_PATH = [libraries, process.env.LD_LIBRARY_PATH]
-      .filter((part): part is string => part !== undefined && part.length > 0)
-      .join(path.delimiter);
-  }
-
   // The variables must be set before the browser starts, so load it here.
+  configurePlaywrightEnv();
   const { chromium } = await import("@playwright/test");
 
   const server = await fetch(`${base}/index.json`).catch(() => null);

@@ -1,55 +1,61 @@
-# 假供应商
+# Fake provider
 
-按 chat completions 协议应答的本地服务。手动能点着看，测试能起它跑，两边读同一份
-场景。它替的是供应商，不是内核。
+A local service that answers with the chat completions protocol. A person can start it and
+read the responses, and a test can start it and drive it. Both sides read the same scenario.
+It stands in for the provider, not for the kernel.
 
-**怎么用它测**——手动流程、七个场景的预期、录制回放、诊断——见
-[docs/testing/fake-provider.md](../../../../../docs/testing/fake-provider.md)。
-这一页只讲场景格式、动作表和参数。
+**How to test with it** — the manual flow, the expected behavior of the seven scenarios,
+recording and replay, and diagnosis are in
+[docs/testing/fake-provider.md](../../../../../docs/testing/fake-provider.md). This page
+covers the scenario format, the action table, and the parameters.
 
 ```bash
-# 手动：起服务，然后在设置里加一个自定义供应商，baseURL 指向打印出来的地址
+# Manual: start the service, then add a custom provider in Settings with the printed baseURL
 vp run fake:provider -- --scenario retry-then-succeed
 
-# 测试：自己 listen(0)，结束关闭
+# Test: call listen(0) itself, and close when the test ends
 const provider = await startFakeProvider({ scenario: "retry-then-succeed" });
 ```
 
-## 场景
+## Scenarios
 
-场景是 `packages/agent/scenarios/*.json`，协议无关：只说第几次请求做什么。
+A scenario is a file in `packages/agent/scenarios/*.json`. The protocol does not shape it:
+it only says what each request gets.
 
 ```json
 {
   "name": "retry-then-succeed",
   "rules": [
-    { "when": { "stream": false }, "answer": "假标题" },
+    { "when": { "stream": false }, "answer": "Fake title" },
     { "when": { "stream": true }, "fail": 429, "retryAfter": 2 },
-    { "when": { "stream": true }, "answer": "重试成功。" }
+    { "when": { "stream": true }, "answer": "The retry succeeded." }
   ]
 }
 ```
 
-规则按文件顺序消费；条件对不上的不消费，留着等下一次请求。
+Rules are consumed in file order. A rule whose condition does not match is not consumed; it
+waits for a later request.
 
-| 结果            | 线上发生什么                                           |
-| --------------- | ------------------------------------------------------ |
-| `answer`        | 流式请求按字符分块发；非流式请求回一条 JSON completion |
-| `fail`          | 回状态码，可带 `retryAfter` / `retryAfterMs`           |
-| `failMidStream` | 先发 `text`，再发 `{"error":{...}}`                    |
-| `replay`        | 从录制里取下一条响应，原样写出；可反复用，直到录制用完 |
-| `reset`         | 直接断连接                                             |
-| `corrupt`       | 发一段非法 JSON                                        |
-| `toolCall`      | 不回答，改要一个工具：`{name, args?, id?}`             |
+| Outcome         | What happens on the wire                                                                                   |
+| --------------- | ---------------------------------------------------------------------------------------------------------- |
+| `answer`        | A streaming request gets the text in chunks; a non-streaming request gets one JSON completion.             |
+| `fail`          | Returns a status code, with optional `retryAfter` / `retryAfterMs`.                                        |
+| `failMidStream` | Sends `text`, then `{"error":{...}}`.                                                                      |
+| `replay`        | Takes the next response from a recording and writes it unchanged; reusable until the recording is used up. |
+| `reset`         | Closes the connection directly.                                                                            |
+| `corrupt`       | Sends invalid JSON.                                                                                        |
+| `toolCall`      | Does not answer; asks for a tool instead: `{name, args?, id?}`.                                            |
 
-`toolCall` 只在流式请求上表达得出来：`arguments` 会按 8 个字符一段发出去，客户端
-拼回 JSON。把这条规则留给非流式请求时，写手回 500 说明不支持，不做静默降级。工具
-的结果作为下一次请求的一部分回来，下一条规则接着走。`failMidStream` 同样只在流上
-成形，非流式请求拿到 500。
+`toolCall` exists only on a streaming request: the writer sends `arguments` in 8-character
+chunks and the client joins them back into JSON. A non-streaming request that gets this rule
+receives a 500 that states it is unsupported; the writer does not fall back silently. The
+tool result returns as part of the next request, and the next rule continues.
+`failMidStream` also exists only on a stream; a non-streaming request receives a 500.
 
-修饰：`slow.firstChunkMs`、`slow.chunkMs`、`when.stream`、`when.model`。
+Modifiers: `slow.firstChunkMs`, `slow.chunkMs`, `hold`, `when.stream`, `when.model`. A rule
+with `hold: true` keeps its response open until the test calls `provider.releaseHeld()`.
 
-## 录制
+## Recording
 
 ```bash
 vp run fake:provider -- \
@@ -58,23 +64,31 @@ vp run fake:provider -- \
   --out packages/agent/scenarios/recorded/deepseek-429.json
 ```
 
-代理模式把响应体原样转发并落盘，一条一条写；落盘在结束响应之前完成，所以客户端
-拿到完整响应的那一刻，文件里已经有这一条。由连接决定长度的头（`content-length`、
-`transfer-encoding` 等）不跟着走，代理自己分帧。录完把场景里的规则换成
-`{ "replay": "recorded/deepseek-429.json" }`，就不再请求真供应商。录制默认落在
-`.gitignore` 的目录里：它带着你的提示词与答案。
+Proxy mode forwards the response body unchanged and writes it to disk one response at a
+time. The write finishes before the response ends, so the file already holds the entry when
+the client receives the full response. Headers that determine the length of a connection
+(`content-length`, `transfer-encoding`, and others) are not forwarded; the proxy frames the
+response itself. After recording, replace the rule in the scenario with
+`{ "replay": "recorded/deepseek-429.json" }` and the provider stops calling the real
+provider. Recordings go to a directory that `.gitignore` excludes by default: they contain
+your prompts and answers.
 
-## 四个坑
+## Four pitfalls
 
-1. **标题请求会吃掉失败次数。** 会话标题也用同一个供应商，是非流式的。用
-   `when: { stream: true }` 把对话的规则和非流式的规则分开。
-2. **流中途的错误必须是 `data: {"error":{...}}`。** 只有这样 SDK 才会把它归一成
-   `StreamProviderError` 并按 `statusCode` / 消息文本分类；发别的形状会变成另一种错误。
-3. **审批 id 不是供应商给的。** 它是内核自己生成的（`tools/execution.ts`），所以回放
-   不需要保持它。
-4. **回放会重跑副作用。** 工具会在宿主机上再执行一次。要没有副作用，把工具也换成假的。
+1. **The title request consumes failures.** Session titles use the same provider and are
+   non-streaming. Use `when: { stream: true }` to separate the conversation rules from the
+   non-streaming rules.
+2. **A mid-stream error must be `data: {"error":{...}}`.** Only then does the SDK normalize
+   it into `StreamProviderError` and classify it by `statusCode` and message text; another
+   shape becomes a different error.
+3. **The approval id does not come from the provider.** The kernel generates it
+   (`tools/execution.ts`), so a replay does not need to keep it.
+4. **A replay repeats side effects.** Tools run again on the host. To avoid that, replace
+   the tools with fakes too.
 
-## 为什么没有 `raw`
+## Why there is no `raw`
 
-扩展的单位是「加一个动作」。`raw` 看起来省事，实际会把场景变成没人愿意读的协议草图，
-而场景可读是它存在的理由。取舍见 `docs/adr/0011-fake-provider-decouples-scenarios-from-protocols.md`。
+The extension unit is "add one action". `raw` looks easier, but it turns the scenario into a
+protocol sketch that no one wants to read, and readable scenarios are why the file exists.
+The tradeoff is in
+[ADR-0011](../../../../../docs/adr/0011-fake-provider-decouples-scenarios-from-protocols.md).

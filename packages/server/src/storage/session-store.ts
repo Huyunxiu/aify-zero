@@ -330,29 +330,31 @@ export class SessionStore implements Pick<
   }
 
   /**
-   * The Session that blocks a Memory Dreaming pass, if one exists.
+   * Every session row's stream marker, for the idle compression pass.
    *
-   * A live run, a Side Session, or a Delegated Bot run all use the memory
-   * tools, so any of them keeps the pass out. The answer is one indexed row,
-   * not a list of every Session the Bot ever had.
+   * A soft-deleted session is included on purpose: its log still takes disk
+   * space, and no reader waits for it.
    */
-  async liveSessionIdOf(botId: string): Promise<string | null> {
-    const [session] = await this.#db
+  async listSessionStreamStates(): Promise<
+    { id: string; activeStreamId: string | null }[]
+  > {
+    return await this.#db
+      .select({
+        id: session_table.id,
+        activeStreamId: session_table.activeStreamId,
+      })
+      .from(session_table);
+  }
+
+  /** Non-deleted main session ids, for the recall index backfill. */
+  async listMainSessionIds(): Promise<string[]> {
+    const rows = await this.#db
       .select({ id: session_table.id })
       .from(session_table)
       .where(
-        and(
-          eq(session_table.botId, botId),
-          isNull(session_table.deletedAt),
-          or(
-            isNotNull(session_table.activeStreamId),
-            inArray(session_table.status, ["running", "wait_review"])
-          )
-        )
-      )
-      .limit(1);
-
-    return session?.id ?? null;
+        and(eq(session_table.kind, "main"), isNull(session_table.deletedAt))
+      );
+    return rows.map((row) => row.id);
   }
 
   async getSessionById(sessionId: string): Promise<StoredSessionModel | null> {
