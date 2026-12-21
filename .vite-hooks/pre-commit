@@ -1,1 +1,3 @@
+#!/usr/bin/env sh
 vp staged
+tsx scripts/check-doc-paths.ts --base HEAD
