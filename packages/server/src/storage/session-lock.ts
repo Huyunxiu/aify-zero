@@ -15,12 +15,16 @@ import { AsyncLocalStorage } from "node:async_hooks";
  */
 export type SessionLocks = {
   /**
-   * Run `task` alone for one session.
-   * @param sessionId - the session whose record the task changes.
-   * @param task - the work to run while no other task holds the session.
+   * Run `task` alone for one key.
+   *
+   * A Memory Scope write uses the same registry as a Session record write: its
+   * read-modify-write of one scope must not interleave either.
+   *
+   * @param sessionId - the session or scope key whose work must not interleave.
+   * @param task - the work to run while no other task holds the key.
    * @returns the value the task returns.
    */
-  run<T>(sessionId: string, task: () => Promise<T>): Promise<T>;
+  run<T>(sessionId: string, task: () => T | Promise<T>): Promise<T>;
 };
 
 /** Create one lock registry. One runtime owns one registry. */
@@ -29,7 +33,7 @@ export function createSessionLocks(): SessionLocks {
   const tails = new Map<string, Promise<void>>();
 
   return {
-    async run<T>(sessionId: string, task: () => Promise<T>): Promise<T> {
+    async run<T>(sessionId: string, task: () => T | Promise<T>): Promise<T> {
       if (held.getStore()?.has(sessionId) === true) {
         return await task();
       }
