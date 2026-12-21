@@ -87,6 +87,27 @@ jobs:
       - name: Build
         run: vp run -r build
 
+  desktop-package:
+    name: Desktop package check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: voidzero-dev/setup-vp@v1.22.0
+        with:
+          cache: true
+          node-version-file: .node-version
+          run-install: false
+
+      - name: Install dependencies
+        run: CI=true vp install --frozen-lockfile
+
+      - name: Package desktop shell (unsigned)
+        run: vp run package:desktop
+
+      - name: Verify desktop package structure
+        run: vp run verify:desktop
+
   e2e:
     # 七条用例跑在真实的 API 进程、真实的浏览器和真实的 ws 连接上。它们不进
     # `vp run ready`（那是提交前几秒跑完的东西），所以只能在这里跑。

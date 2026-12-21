@@ -22,6 +22,8 @@ allowBuilds:
   # dependencies and declares no install script.
   electron-winstaller: true
   esbuild: true
+  fs-xattr: true
+  macos-alias: true
   msw: true
 catalog:
   "@ai-sdk/devtools": 1.0.42
@@ -36,6 +38,7 @@ catalog:
   "@commitlint/config-conventional": ^21.2.4
   "@electron-forge/cli": ^8.0.1
   "@electron-forge/maker-deb": ^8.0.1
+  "@electron-forge/maker-dmg": ^8.0.1
   "@electron-forge/maker-rpm": ^8.0.1
   "@electron-forge/maker-squirrel": ^8.0.1
   "@electron-forge/maker-zip": ^8.0.1

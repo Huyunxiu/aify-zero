@@ -14,6 +14,14 @@
   "press": "Press",
   "toToggleDarkMode": "to toggle dark mode",
   "toToggleLangMode": "to toggle lang mode",
+  "sidebar": {
+    "update": {
+      "available": "Update to {{version}}",
+      "downloading": "Downloading {{percent}}%",
+      "verifying": "Verifying…",
+      "ready": "Restart to update"
+    }
+  },
   "settings": {
     "title": "Settings",
     "description": "Customize your settings here",
@@ -34,6 +42,31 @@
         "title": "Approval Judge model",
         "description": "Model that reviews tool calls under the Auto Approval Policy.",
         "followSession": "Follow session model"
+      },
+      "updates": {
+        "title": "Updates",
+        "version": "Version {{version}}",
+        "check": "Check for updates",
+        "checking": "Checking…",
+        "upToDate": "Up to date",
+        "available": "Update {{version}} available",
+        "download": "Update",
+        "downloading": "Downloading {{version}}",
+        "verifying": "Verifying…",
+        "cancel": "Cancel",
+        "ready": "Update ready",
+        "restartNow": "Restart now",
+        "retry": "Retry",
+        "mode": {
+          "title": "Update mode",
+          "automatic": "Automatic",
+          "manual": "Manual"
+        },
+        "channel": {
+          "title": "Update channel",
+          "stable": "Stable",
+          "beta": "Beta"
+        }
       }
     },
     "appearance": {

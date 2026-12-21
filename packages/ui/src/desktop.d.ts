@@ -1,4 +1,5 @@
 import type { ApiServerStatus } from "@workspace/shared/api-status";
+import type { DesktopUpdatesBridge } from "@workspace/shared/desktop-update";
 
 declare global {
   interface Window {
@@ -22,6 +23,8 @@ declare global {
       openPath?(targetPath: string): Promise<string>;
       /** Open an HTTP(S) URL in the system browser. */
       openExternal?(targetUrl: string): Promise<void>;
+      /** Auto-updater bridge; present only in the desktop shell. */
+      updates?: DesktopUpdatesBridge;
     };
   }
 }

@@ -29,6 +29,7 @@ import {
   SettingItemTitle,
   SettingSeparator,
 } from "./setting-frame";
+import { UpdateSettings } from "./update-settings";
 
 /** The value that means "no Approval Judge model: follow the session model". */
 const FOLLOW_SESSION_VALUE = "__follow_session__";
@@ -241,6 +242,7 @@ export function GeneralSettings() {
           </SettingItem>
         )}
       </SettingGroup>
+      <UpdateSettings />
     </div>
   );
 }

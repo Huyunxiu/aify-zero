@@ -80,4 +80,7 @@ export const desktopLanguage = (): DesktopLanguage => current;
  *
  * @param key - 文案键；只能是 locale 文件里有的那几个。
  */
-export const t = (key: DesktopStringKey): string => translate(key);
+export const t = (
+  key: DesktopStringKey,
+  options?: Record<string, string | number>
+): string => (options === undefined ? translate(key) : translate(key, options));

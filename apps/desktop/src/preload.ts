@@ -1,5 +1,9 @@
 import type { ApiServerStatus } from "@workspace/shared/api-status";
 import { IPC_CHANNELS } from "@workspace/shared/constants";
+import type {
+  DesktopUpdateSnapshot,
+  UpdatePreferencesPatch,
+} from "@workspace/shared/desktop-update";
 import { contextBridge, ipcRenderer } from "electron";
 
 // See the Electron documentation for details on how to use preload scripts:
@@ -32,6 +36,21 @@ ipcRenderer.on(IPC_CHANNELS.OPEN_SESSION, (_event, sessionId: string) => {
     listener(sessionId);
   }
 });
+
+let nextUpdateListenerId = 0;
+const updateListeners = new Map<
+  number,
+  (snapshot: DesktopUpdateSnapshot) => void
+>();
+
+ipcRenderer.on(
+  IPC_CHANNELS.UPDATE_STATE,
+  (_event, snapshot: DesktopUpdateSnapshot) => {
+    for (const listener of updateListeners.values()) {
+      listener(snapshot);
+    }
+  }
+);
 
 // 渲染端用它判断自己是否运行在桌面壳里。只暴露非敏感的静态信息，
 // 真正的原生能力仍然走下面的 message-port IPC。
@@ -88,6 +107,43 @@ contextBridge.exposeInMainWorld("aifyDesktop", {
   /** Open an HTTP(S) URL in the system browser. */
   openExternal: (targetUrl: string): Promise<void> =>
     ipcRenderer.invoke(IPC_CHANNELS.OPEN_EXTERNAL, targetUrl) as Promise<void>,
+  /** Auto-updater bridge for the desktop shell. */
+  updates: {
+    getState: (): Promise<DesktopUpdateSnapshot> =>
+      ipcRenderer.invoke(
+        IPC_CHANNELS.UPDATE_GET_STATE
+      ) as Promise<DesktopUpdateSnapshot>,
+    onState: (listener: (snapshot: DesktopUpdateSnapshot) => void): number => {
+      nextUpdateListenerId += 1;
+      updateListeners.set(nextUpdateListenerId, listener);
+
+      return nextUpdateListenerId;
+    },
+    offState: (id: number): void => {
+      updateListeners.delete(id);
+    },
+    check: (): Promise<DesktopUpdateSnapshot> =>
+      ipcRenderer.invoke(
+        IPC_CHANNELS.UPDATE_CHECK
+      ) as Promise<DesktopUpdateSnapshot>,
+    download: (): Promise<DesktopUpdateSnapshot> =>
+      ipcRenderer.invoke(
+        IPC_CHANNELS.UPDATE_DOWNLOAD
+      ) as Promise<DesktopUpdateSnapshot>,
+    cancelDownload: (): Promise<DesktopUpdateSnapshot> =>
+      ipcRenderer.invoke(
+        IPC_CHANNELS.UPDATE_CANCEL_DOWNLOAD
+      ) as Promise<DesktopUpdateSnapshot>,
+    install: (): Promise<void> =>
+      ipcRenderer.invoke(IPC_CHANNELS.UPDATE_INSTALL) as Promise<void>,
+    setPreferences: (
+      patch: UpdatePreferencesPatch
+    ): Promise<DesktopUpdateSnapshot> =>
+      ipcRenderer.invoke(
+        IPC_CHANNELS.UPDATE_SET_PREFERENCES,
+        patch
+      ) as Promise<DesktopUpdateSnapshot>,
+  },
 });
 
 window.addEventListener("message", (event) => {

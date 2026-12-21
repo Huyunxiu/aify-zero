@@ -77,7 +77,11 @@ const electron = vi.hoisted(() => {
   };
 });
 
-type Template = readonly { readonly label?: string }[];
+type Template = readonly {
+  readonly label?: string;
+  readonly enabled?: boolean;
+  readonly click?: () => void;
+}[];
 type TrayDouble = InstanceType<typeof electron.FakeTray>;
 
 // @ts-expect-error -- the fake implements only the members the tray uses
@@ -183,6 +187,90 @@ describe("tray", () => {
 
       expect(tray.menus).toHaveLength(1);
       expect(tray.listeners.size).toBe(0);
+    });
+  });
+
+  it("shows update status items and invokes the matching update actions", () => {
+    onPlatform("darwin", () => {
+      const events: string[] = [];
+      const tray = create();
+      const baseActions = {
+        onOpen: () => events.push("open"),
+        onQuit: () => events.push("quit"),
+      };
+      const snapshot: Record<string, unknown> = {};
+
+      updateTrayMenu(tray as unknown as Tray, {
+        ...baseActions,
+        update: {
+          status: { state: "idle" },
+          onCheckForUpdates: () => events.push("check"),
+          onDownloadUpdate: () => events.push("download"),
+          onInstallUpdate: () => events.push("install"),
+        },
+      });
+      tray.rightClick();
+      snapshot.idle = labels(tray.popped.at(-1));
+      tray.popped.at(-1)?.[1]?.click?.();
+
+      updateTrayMenu(tray as unknown as Tray, {
+        ...baseActions,
+        update: {
+          status: { state: "available", version: "0.0.1-beta.2" },
+          onCheckForUpdates: () => events.push("check"),
+          onDownloadUpdate: () => events.push("download"),
+          onInstallUpdate: () => events.push("install"),
+        },
+      });
+      tray.rightClick();
+      snapshot.available = labels(tray.popped.at(-1));
+      tray.popped.at(-1)?.[1]?.click?.();
+
+      updateTrayMenu(tray as unknown as Tray, {
+        ...baseActions,
+        update: {
+          status: {
+            state: "downloading",
+            version: "0.0.1-beta.2",
+            progress: {
+              downloadedBytes: 50,
+              totalBytes: 100,
+              percent: 50,
+              bytesPerSecond: 1024,
+            },
+          },
+          onCheckForUpdates: () => events.push("check"),
+          onDownloadUpdate: () => events.push("download"),
+          onInstallUpdate: () => events.push("install"),
+        },
+      });
+      tray.rightClick();
+      snapshot.downloading = labels(tray.popped.at(-1));
+      snapshot.downloadingEnabled = tray.popped.at(-1)?.[1]?.enabled;
+
+      updateTrayMenu(tray as unknown as Tray, {
+        ...baseActions,
+        update: {
+          status: { state: "ready", version: "0.0.1-beta.2" },
+          onCheckForUpdates: () => events.push("check"),
+          onDownloadUpdate: () => events.push("download"),
+          onInstallUpdate: () => events.push("install"),
+        },
+      });
+      tray.rightClick();
+      snapshot.ready = labels(tray.popped.at(-1));
+      tray.popped.at(-1)?.[1]?.click?.();
+
+      expect({ snapshot, events }).toStrictEqual({
+        snapshot: {
+          idle: ["Open Aify Zero", "Check for Updates", "Quit"],
+          available: ["Open Aify Zero", "Update to 0.0.1-beta.2", "Quit"],
+          downloading: ["Open Aify Zero", "Downloading Update (50%)", "Quit"],
+          downloadingEnabled: false,
+          ready: ["Open Aify Zero", "Restart to Update (0.0.1-beta.2)", "Quit"],
+        },
+        events: ["check", "download", "install"],
+      });
     });
   });
 });
