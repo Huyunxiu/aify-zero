@@ -16,6 +16,7 @@ import {
   formatDownloadSpeed,
   useDesktopUpdate,
 } from "@workspace/ui/hooks/use-desktop-update";
+import type { UseDesktopUpdateResult } from "@workspace/ui/hooks/use-desktop-update";
 import {
   DownloadIcon,
   LoaderCircleIcon,
@@ -36,13 +37,24 @@ import {
 } from "./setting-frame";
 
 /** Desktop-only update card rendered below General Settings. */
-export function UpdateSettings() {
-  const { t } = useTranslation();
-  const updater = useDesktopUpdate();
-
-  if (updater === null) {
+export function UpdateSettings({
+  updater,
+}: {
+  readonly updater?: UseDesktopUpdateResult | null;
+} = {}) {
+  const resolvedUpdater = useDesktopUpdate(updater);
+  if (resolvedUpdater === null) {
     return null;
   }
+  return <UpdateSettingsContent updater={resolvedUpdater} />;
+}
+
+function UpdateSettingsContent({
+  updater,
+}: {
+  readonly updater: UseDesktopUpdateResult;
+}) {
+  const { t } = useTranslation();
 
   const { snapshot } = updater;
   const { status, preferences } = snapshot;
@@ -119,15 +131,19 @@ export function UpdateSettings() {
       </h2>
       <SettingGroup>
         <SettingItem variant="muted">
-          <SettingItemContent>
-            <SettingItemTitle className="tabular-nums">
+          <SettingItemContent className="min-w-0">
+            <SettingItemTitle className="block max-w-full truncate tabular-nums">
               {t("settings.general.updates.version", {
                 version: snapshot.currentVersion,
               })}
             </SettingItemTitle>
             {statusLabel === null ? null : (
               <SettingItemDescription
-                className={isError ? "text-destructive" : undefined}
+                className={
+                  isError
+                    ? "line-clamp-none wrap-break-word text-destructive"
+                    : undefined
+                }
               >
                 {statusLabel}
               </SettingItemDescription>

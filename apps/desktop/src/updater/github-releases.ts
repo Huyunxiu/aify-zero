@@ -82,7 +82,7 @@ function assertAllowedArchiveUrl(url: string, allowHttp: boolean): void {
 }
 
 /** Normalize a tag or version string by stripping an optional leading `v`. */
-function normalizeVersionTag(value: string): string {
+export function normalizeVersionTag(value: string): string {
   const trimmed = value.trim();
   return trimmed.startsWith("v") ? trimmed.slice(1) : trimmed;
 }

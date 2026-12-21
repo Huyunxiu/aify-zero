@@ -133,6 +133,9 @@ jobs:
       - name: End-to-end cases
         run: vp run e2e
 
+      - name: Storybook update story smoke
+        run: vp run e2e:storybook
+
       # 用例只在失败时留 trace 与截图（见 `e2e/playwright.config.ts`）。把它们
       # 带出这次运行，失败才有人能查。
       - name: Upload the failure scene

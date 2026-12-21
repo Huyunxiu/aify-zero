@@ -56,6 +56,41 @@ agent 的解析顺序是 `AIFY_RIPGREP_PATH` -> 随包的 `bin/rg` -> `PATH` 上
 - **本地更新源覆盖**：将环境变量 `AIFY_UPDATE_API_URL` 指向本地模拟的 GitHub Releases JSON 接口，可在不发真版的情况下演练进度百分比、网速、取消下载、通道过滤和撤回止损。
 - **PR 防回归检查**：`.github/workflows/ci.yml` 在每次推送与 PR 上执行免签名 `vp run package:desktop` 与 `vp run verify:desktop`。
 
+## 本地更新 UI 工作台
+
+用 Storybook 查看桌面端更新的各个状态，不需要启动 Electron 窗口：
+
+```sh
+vp run storybook
+```
+
+打开 `Blocks/Settings/UpdateSettings` 或 `Blocks/SidebarUpdateItem`。工具栏可切换主题、亮/暗模式与语言。`UpdateSettings/InteractiveFlow` 可通过卡片上的按钮，依次演练检查、发现新版本、下载、取消或重试、校验和已就绪状态。
+
+## 本地更新源
+
+`vp run mock:desktop-update` 在 `127.0.0.1:4321` 启动一个模拟 GitHub Releases JSON 接口。启动后会打印当前模拟场景，以及让桌面端接入该更新源的命令：
+
+```sh
+vp run mock:desktop-update
+AIFY_UPDATE_API_URL=http://127.0.0.1:4321/releases vp run dev:desktop
+```
+
+模拟服务提供 arm64 与 x64 两种架构的更新清单，并以默认 1500 KB/s 的速度流式发送安装包。执行 `vp run mock:desktop-update --help` 可查看全部参数。常见演练场景：
+
+```sh
+# 减缓检查响应，并以 1024 KB/s 下载。
+vp run mock:desktop-update --version 0.0.2-beta.2 --check-delay-ms 1000 --throttle-kbps 1024
+
+# 同时提供一个体验版和一个正式版。
+vp run mock:desktop-update --version 0.0.2-beta.1 --stable-version 0.0.1
+
+# 用草稿模拟撤回，或返回错误的 SHA-256 以演练重试。
+vp run mock:desktop-update --draft true
+vp run mock:desktop-update --corrupt-sha256 true
+```
+
+模拟服务不会发起任何外部请求。按 Ctrl+C 即可停止。
+
 ## 回滚 SOP
 
 1. **发布前检查**：正式发布前先检查 Draft GitHub Release 里的产物，确认 `.dmg` 能正常打开。

@@ -27,6 +27,15 @@ so these cases use no network, spend no money, and give the same result each tim
 vp run e2e
 ```
 
+The desktop update Storybook smoke test has its own command because it starts
+Storybook:
+
+```bash
+vp run e2e:storybook
+```
+
+It runs in CI after the other end-to-end cases. `vp run e2e` does not run it.
+
 The first run installs the browser. macOS and Windows ship the library set with it. Linux
 needs that set as separate packages, and installing them needs root:
 

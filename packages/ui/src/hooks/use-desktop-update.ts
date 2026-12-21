@@ -42,12 +42,16 @@ export type UseDesktopUpdateResult = {
 };
 
 /**
- * Subscribe to the desktop auto-updater bridge.
- * Returns `null` when running in a browser without `window.aifyDesktop.updates`.
+ * Use an explicit updater when provided, or subscribe to the desktop auto-updater bridge.
+ * Without an explicit updater and without `window.aifyDesktop.updates`, it returns `null`.
  */
-export function useDesktopUpdate(): UseDesktopUpdateResult | null {
+export function useDesktopUpdate(
+  explicitUpdater?: UseDesktopUpdateResult | null
+): UseDesktopUpdateResult | null {
   const bridge =
-    typeof window === "undefined" ? undefined : window.aifyDesktop?.updates;
+    explicitUpdater === undefined && typeof window !== "undefined"
+      ? window.aifyDesktop?.updates
+      : undefined;
   const [snapshot, setSnapshot] = useState<DesktopUpdateSnapshot | null>(null);
 
   useEffect(() => {
@@ -77,6 +81,10 @@ export function useDesktopUpdate(): UseDesktopUpdateResult | null {
       bridge.offState(listenerId);
     };
   }, [bridge]);
+
+  if (explicitUpdater !== undefined) {
+    return explicitUpdater;
+  }
 
   if (bridge === undefined || snapshot === null) {
     return null;

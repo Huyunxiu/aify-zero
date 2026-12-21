@@ -27,6 +27,14 @@
 vp run e2e
 ```
 
+桌面端更新的 Storybook 冒烟测试有自己的命令，因为它会启动 Storybook：
+
+```bash
+vp run e2e:storybook
+```
+
+它在 CI 中接在其余端到端用例之后运行。`vp run e2e` 不运行它。
+
 第一次要装浏览器。macOS 和 Windows 的浏览器自带依赖库；Linux 的库是单独的包，
 装它们要 root：
 

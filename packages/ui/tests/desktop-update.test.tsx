@@ -6,8 +6,6 @@ import type {
   UpdatePreferencesPatch,
 } from "@workspace/shared/desktop-update";
 import { changeLanguage } from "i18next";
-import { act } from "react";
-import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { SidebarUpdateItem } from "../src/blocks/nav-bottom";
@@ -18,6 +16,7 @@ import {
   formatDownloadSpeed,
 } from "../src/hooks/use-desktop-update";
 import "../src/i18n";
+import { findButton, flushAct, mount } from "./support/desktop-update-dom";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -88,37 +87,6 @@ const installDesktopUpdates = (bridge: DesktopUpdatesBridge | undefined) => {
     updates: bridge,
   };
 };
-
-const flushAct = (run: () => void): Promise<void> =>
-  act(() => {
-    run();
-    return Promise.resolve();
-  });
-
-const mount = async (node: React.ReactNode) => {
-  const container = document.createElement("div");
-  document.body.append(container);
-  const root = createRoot(container);
-
-  await flushAct(() => {
-    root.render(node);
-  });
-
-  return {
-    container,
-    unmount: async () => {
-      await flushAct(() => {
-        root.unmount();
-      });
-      container.remove();
-    },
-  };
-};
-
-const findButton = (container: HTMLElement, text: string) =>
-  [...container.querySelectorAll("button")].find((btn) =>
-    btn.textContent?.includes(text)
-  );
 
 describe("desktop update formatters", () => {
   afterEach(async () => {

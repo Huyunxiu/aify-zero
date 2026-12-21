@@ -84,6 +84,45 @@ Local builds and PR CI checks run unsigned when these secrets are absent.
 - **PR regression check**: `.github/workflows/ci.yml` runs unsigned `vp run package:desktop` and
   `vp run verify:desktop` on every push and pull request.
 
+## Local update UI workbench
+
+Run Storybook to see the desktop update states without an Electron window:
+
+```sh
+vp run storybook
+```
+
+Open `Blocks/Settings/UpdateSettings` or `Blocks/SidebarUpdateItem`. The toolbar changes the theme,
+the light or dark mode, and the language. `UpdateSettings/InteractiveFlow` moves through checking,
+available, downloading, cancel or retry, verifying, and ready with the card buttons.
+
+## Local update feed
+
+`vp run mock:desktop-update` starts a GitHub Releases JSON feed on `127.0.0.1:4321`. The server
+prints the current scenario and a command that starts the desktop app against this feed:
+
+```sh
+vp run mock:desktop-update
+AIFY_UPDATE_API_URL=http://127.0.0.1:4321/releases vp run dev:desktop
+```
+
+The mock serves arm64 and x64 Update Manifests. It also streams archive downloads at 1500 KB/s by
+default. Run `vp run mock:desktop-update --help` to see all options. Some common scenarios are:
+
+```sh
+# A slower check and a 1024 KB/s download.
+vp run mock:desktop-update --version 0.0.2-beta.2 --check-delay-ms 1000 --throttle-kbps 1024
+
+# One beta release and one final release.
+vp run mock:desktop-update --version 0.0.2-beta.1 --stable-version 0.0.1
+
+# A draft release, or a manifest with a wrong SHA-256.
+vp run mock:desktop-update --draft true
+vp run mock:desktop-update --corrupt-sha256 true
+```
+
+The mock server makes no external requests. Stop it with Ctrl+C.
+
 ## Rollback SOP
 
 1. **Pre-release gate**: Inspect the Draft GitHub Release artifacts and verify the `.dmg` opens
