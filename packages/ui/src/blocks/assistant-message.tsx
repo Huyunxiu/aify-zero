@@ -1,4 +1,4 @@
-import { isAgentTextPart, summarizeSteps } from "@workspace/agent-client";
+import { summarizeSteps } from "@workspace/agent-client";
 import type {
   AgentAssistantTurn,
   AgentToolSet,
@@ -27,7 +27,6 @@ import { cn } from "../lib/utils";
 import { ArtifactStrip, collectTurnArtifacts } from "./artifact-strip";
 import {
   buildChainEntries,
-  describeActiveStep,
   extractPendingApprovals,
   extractSurfacedSubagents,
   shouldLoadStepsOnExpand,
@@ -44,7 +43,11 @@ import { AssistantAvatar } from "./message-avatar";
 import type { BotIdentity } from "./message-avatar";
 import type { QuestionnairePlacement } from "./questionnaire";
 import { SurfacedSubagentCard } from "./steps/create-subagent";
-import { StepView } from "./steps/registry";
+import {
+  describeActiveStep,
+  isVisibleStepPart,
+  StepView,
+} from "./steps/registry";
 import { formatDuration, getPartDurationMs, getPartStatus } from "./tool-step";
 import { TurnUsagePopover } from "./turn-usage";
 
@@ -155,20 +158,20 @@ function hasTurnChain(
     return true;
   }
   // Streaming turns carry live steps in `turn.content` before `TurnSummary` catches up.
+  const { answerKey } = splitAssistantSteps(turn.content);
   for (const step of turn.content) {
-    if (step.type === "compaction") {
-      return true;
+    if (step.type === "steering") {
+      continue;
     }
-    for (const part of step.content) {
-      if (part.type === "reasoning" || part.type === "retry") {
-        return true;
-      }
+    for (const [partIndex, part] of step.content.entries()) {
       if (
-        !isAgentTextPart(part) &&
-        part.type !== "custom" &&
-        part.type !== "session.title" &&
-        !(part.type === "extension" && part.visibility === "silent")
+        answerKey !== undefined &&
+        step.id === answerKey.stepId &&
+        partIndex === answerKey.partIndex
       ) {
+        continue;
+      }
+      if (isVisibleStepPart(part)) {
         return true;
       }
     }

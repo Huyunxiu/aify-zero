@@ -6,12 +6,14 @@ import type {
 } from "@workspace/agent-client";
 import { Badge } from "@workspace/ui/components/badge";
 import { ChevronRightIcon, Maximize2Icon } from "@workspace/ui/icons";
-import { hasDesktopBridge } from "@workspace/ui/lib/desktop";
 import { useTranslation } from "react-i18next";
 
 import { ArtifactKindIcon } from "./preview/artifact-kind-icon";
 import { ARTIFACT_UI_FEATURES } from "./preview/artifact-ui-features";
-import { useOpenArtifactPage } from "./preview/artifact-url";
+import {
+  useArtifactPageActionLabel,
+  useOpenArtifactPage,
+} from "./preview/artifact-url";
 
 /** Collect unique Artifact pointers from persisted `TurnSummary` and live streaming step parts. */
 export function collectTurnArtifacts(
@@ -66,9 +68,7 @@ export function ArtifactStrip({
 }: ArtifactStripProps) {
   const { t } = useTranslation();
   const openArtifactPage = useOpenArtifactPage();
-  const openPageLabel = hasDesktopBridge()
-    ? t("artifacts.openFullScreen")
-    : t("artifacts.openInNewTab");
+  const openPageLabel = useArtifactPageActionLabel();
 
   if (artifacts.length === 0) {
     return null;

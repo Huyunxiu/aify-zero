@@ -1,6 +1,5 @@
 import type {
   AgentStepStatus,
-  AssemblerModule,
   ExtensionPartFallback,
   JSONValue,
   StepMetadata,
@@ -15,7 +14,7 @@ import type {
 
 import type { HookEventName, HookOptions, HooksMap } from "../hooks-manager";
 import type { CallTargetResolver } from "../tools/execution";
-import type { AgentToolSet, ToolExposure } from "../types";
+import type { ToolExposure } from "../types";
 import type { CapabilityToken, ToolEnvironment } from "./capabilities";
 
 export interface ExtensionAgentInfo {
@@ -205,12 +204,6 @@ export interface ExtensionAPI {
     handler: HooksMap[K],
     options?: HookOptions
   ): void;
-
-  /**
-   * Legacy assembler hook; prefer `api.stream` with declarative
-   * `AgentExtensionPart`.
-   */
-  assembler(module: AssemblerModule<AgentToolSet>): void;
 }
 
 export interface ExtensionOptions {

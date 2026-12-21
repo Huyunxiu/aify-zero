@@ -22,7 +22,6 @@ import type { ToolRegistrationMeta } from "./extensions/manager";
 import type { Extension } from "./extensions/types";
 import type { HookContext } from "./hooks-manager";
 import { HooksManager } from "./hooks-manager";
-import { AgentInbox } from "./inbox/agent-inbox";
 import type { NoticeWriter } from "./inbox/notice-writer";
 import { CompactionController } from "./kernel/compaction-controller";
 import type { ModelGateway, ModelTargetResolver } from "./kernel/model-gateway";
@@ -79,10 +78,6 @@ export type AgentOptions = {
    * 自己的 `abort()` 是并集而不是替代，所以子 agent 仍然能被单独停掉。
    */
   abortSignal?: AbortSignal;
-  /**
-   * 会话待发送消息的入口。默认用同一个 store 构造；测试可以注入替身。
-   */
-  inbox?: AgentInbox;
   /**
    * 由组合根注入的子会话工厂。
    *
@@ -147,7 +142,6 @@ export class Agent {
   toolMeta: Map<string, ToolRegistrationMeta>;
 
   store: AgentStore;
-  readonly inbox: AgentInbox;
   hooks: HooksManager;
   extensionApi: HookContext;
 
@@ -208,7 +202,6 @@ export class Agent {
     this.toolRoute = new Map(options.toolRoute);
     this.toolMeta = new Map(options.toolMeta);
     this.store = options.store;
-    this.inbox = options.inbox ?? new AgentInbox(options.store);
     this.hooks = options.hooks ?? new HooksManager();
     this.extensionApi = options.extensionApi ?? {};
     this.resolveModel = options.resolveModel;
@@ -393,7 +386,7 @@ export class Agent {
     this.#turnRunner = new TurnRunner({
       session: this.session,
       context: this.context,
-      inbox: this.inbox,
+      store: this.store,
       sessionId: this.sessionId,
       stepRunner: this.#stepRunner,
       compaction: this.#compaction,

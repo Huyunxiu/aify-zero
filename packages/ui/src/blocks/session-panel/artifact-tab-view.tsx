@@ -10,14 +10,17 @@ import {
   Trash2Icon,
 } from "@workspace/ui/icons";
 import { invalidateArtifacts } from "@workspace/ui/lib/artifacts-changed";
-import { hasDesktopBridge } from "@workspace/ui/lib/desktop";
 import { client } from "@workspace/ui/lib/orpc";
 import { useTranslation } from "react-i18next";
 
 import { ArtifactDetailTab } from "../preview/artifact-detail";
+import { useRestoreArtifact } from "../preview/artifact-detail-hooks";
 import { ArtifactExportControls } from "../preview/artifact-toolbar";
 import { ARTIFACT_UI_FEATURES } from "../preview/artifact-ui-features";
-import { useOpenArtifactPage } from "../preview/artifact-url";
+import {
+  useArtifactPageActionLabel,
+  useOpenArtifactPage,
+} from "../preview/artifact-url";
 import type { ArtifactTabState } from "./tabs";
 
 export type ArtifactTabViewProps = {
@@ -39,9 +42,8 @@ export function ArtifactTabView({
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const openArtifactPage = useOpenArtifactPage();
-  const openPageLabel = hasDesktopBridge()
-    ? t("artifacts.openFullScreen")
-    : t("artifacts.openInNewTab");
+  const openPageLabel = useArtifactPageActionLabel();
+  const restoreMutation = useRestoreArtifact();
 
   const invalidateArtifact = (artifactId: string) =>
     invalidateArtifacts(queryClient, { artifactId, sessionId });
@@ -74,22 +76,6 @@ export function ArtifactTabView({
     onSuccess: async (_data, artifactId) => {
       onCloseTab();
       await invalidateArtifact(artifactId);
-    },
-    onError: (error) => {
-      toast.error(t("requestFailed"), { description: getErrorMessage(error) });
-    },
-  });
-
-  const restoreMutation = useMutation({
-    mutationFn: (input: { artifactId: string; revisionId: string }) =>
-      client.artifact.restore(input),
-    onSuccess: (res) => {
-      toast.success(
-        t("artifacts.restored", {
-          count: res.fileCount,
-          path: res.restoredPath,
-        })
-      );
     },
     onError: (error) => {
       toast.error(t("requestFailed"), { description: getErrorMessage(error) });

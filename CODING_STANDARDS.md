@@ -39,6 +39,19 @@ A test proves the seam in its name. When hand-made data feeds the function under
 ask "does the real input look like this" — the outbox body read at the wrong level is the
 cost of this mistake: the fake data is right, and the real data is wrong.
 
+Use the public client, service, or API call when it can create the same state. Write a
+row directly only when no seam exists, and say why the test premise needs the direct write.
+Server tests start from `packages/server/tests/helpers.ts`. A storage-unit test opens its
+database and store with `openTestStore` from that file.
+
+A listener, callback, or port wired at the composition root is proven through that root: at
+least one test exercises each wired event path, not only a callback handed directly to the
+unit.
+
+When a change deletes a module or a test fixture, read every branch in the old module and
+every caller that used it. A replacement test file does not prove those branches still
+have a test.
+
 An assertion must fail when the value is missing. `a?.b !== null` is true also when `a`
 is `undefined`; a nullable value needs a missing counterexample, or that line is
 decoration.

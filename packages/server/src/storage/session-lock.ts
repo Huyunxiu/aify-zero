@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 /**
- * Serialize the writes of one session.
+ * Serialize the writes that must not interleave on one key.
  *
  * A write path reads the record, decides what to append, and writes the rows
  * that the facts imply. Two of them at once would read the same last `seq` or
@@ -15,45 +15,46 @@ import { AsyncLocalStorage } from "node:async_hooks";
  */
 export type SessionLocks = {
   /**
-   * Run `task` alone for one session.
-   * @param sessionId - the session whose record the task changes.
-   * @param task - the work to run while no other task holds the session.
+   * Run `task` alone for one key.
+   *
+   * A Memory Scope write uses this lock type for its own registry: its
+   * read-modify-write of one scope must not interleave either.
+   *
+   * @param key - the session or scope key whose work must not interleave.
+   * @param task - the work to run while no other task holds the key.
    * @returns the value the task returns.
    */
-  run<T>(sessionId: string, task: () => Promise<T>): Promise<T>;
+  run<T>(key: string, task: () => T | Promise<T>): Promise<T>;
 };
 
-/** Create one lock registry. One runtime owns one registry. */
+/** Create one lock registry. Each owner keeps its own; no registry is shared. */
 export function createSessionLocks(): SessionLocks {
   const held = new AsyncLocalStorage<ReadonlySet<string>>();
   const tails = new Map<string, Promise<void>>();
 
   return {
-    async run<T>(sessionId: string, task: () => Promise<T>): Promise<T> {
-      if (held.getStore()?.has(sessionId) === true) {
+    async run<T>(key: string, task: () => T | Promise<T>): Promise<T> {
+      if (held.getStore()?.has(key) === true) {
         return await task();
       }
 
-      const previous = tails.get(sessionId) ?? Promise.resolve();
+      const previous = tails.get(key) ?? Promise.resolve();
       let release!: () => void;
       const gate = new Promise<void>((resolve) => {
         release = resolve;
       });
       const mine = previous.then(async () => await gate);
-      tails.set(sessionId, mine);
+      tails.set(key, mine);
 
       try {
         await previous;
-        return await held.run(
-          new Set([...(held.getStore() ?? []), sessionId]),
-          task
-        );
+        return await held.run(new Set([...(held.getStore() ?? []), key]), task);
       } finally {
         release();
         // The last waiter removes the entry, so a long-lived server does not
-        // keep one promise for every session it ever wrote.
-        if (tails.get(sessionId) === mine) {
-          tails.delete(sessionId);
+        // keep one promise for every key it ever locked.
+        if (tails.get(key) === mine) {
+          tails.delete(key);
         }
       }
     },

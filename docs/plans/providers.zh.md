@@ -99,7 +99,7 @@ OpenCode 的网关要求额外的请求头，缺 `x-opencode-session` 直接 400
 | `packages/server/src/routers/settings/settings.normalize.ts` | 旧设置归一化与 API 地址规范化                   |
 | `packages/server/src/routers/settings/settings.service.ts`   | 读写设置、按引用找模型                          |
 | `packages/server/src/routers/settings/model-list.ts`         | 拉取并解析 `/models`                            |
-| `packages/server/src/session/agent.ts`                       | 把供应商配置解析成网关目标                      |
+| `packages/server/src/session/host-assembly.ts`               | 把供应商配置解析成网关目标                      |
 | `packages/agent/src/model/gateway.ts`                        | 两种协议的适配器与 OpenCode 请求头              |
 | `packages/ui/src/blocks/settings/provider-settings.tsx`      | 供应商页                                        |
 

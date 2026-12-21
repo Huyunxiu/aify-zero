@@ -13,3 +13,8 @@ export const ARTIFACT_UI_FEATURES: {
   restoreToWorkspace: false,
   revisionPills: false,
 };
+
+/** Keep archived Artifacts listed while the archive control is hidden. */
+export function artifactArchivedFilter(includeArchived: boolean): boolean {
+  return ARTIFACT_UI_FEATURES.archive ? includeArchived : true;
+}

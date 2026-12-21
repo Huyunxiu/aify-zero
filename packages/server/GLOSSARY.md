@@ -163,6 +163,12 @@ Model Ref and Input Kind rules, maps Runner errors to transport errors, releases
 on Delete Session, clears Sandboxes on shutdown, and guards active session writes against deleted rows.
 _Avoid_: 会话服务, 会话管理器, 生命周期网关, session service
 
+**Host Assembly (宿主装配)**:
+The server module that gathers the host-owned facts of one Run. One dependency bundle and
+one core produce the main-session host config and the Subagent Host resolution. It is not
+the Session Host and not the runner's Assembly Generation.
+_Avoid_: 会话工厂, host builder, 宿主解析器
+
 **Provider (供应商)**:
 One party that provides model invocation service; it holds the API URL, protocol, and either the key
 itself or the name of the environment variable that provides it. One provider can hold multiple

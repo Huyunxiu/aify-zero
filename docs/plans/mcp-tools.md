@@ -59,7 +59,7 @@ directly, so there is one definition.
 | `packages/agent/src/mcp/tool.ts`                           | Wrap an MCP tool as a local tool: prefix, read annotations, normalize the result, truncate                                                              |
 | `packages/agent/src/extensions/mcp.ts`                     | `McpExtension`: borrow a lease and register tools in `init`; `dispose` only returns the reference                                                       |
 | `packages/server/src/mcp/host.ts`                          | Host: credentials, pending authorization flows, process-level manager, change reconciliation                                                            |
-| `packages/server/src/session/agent.ts`                     | Pass the configuration and the singleton to the `extensions` of `createSessionAgent`                                                                    |
+| `packages/server/src/session/host-assembly.ts`             | Assemble host facts and pass the MCP manager and effective servers to the `extensions` of `createSessionAgent`                                          |
 | `packages/server/src/serve.ts`                             | Close the manager at shutdown and collect the child processes                                                                                           |
 | `packages/server/src/routers/settings/settings.schema.ts`  | The `mcpServers` field                                                                                                                                  |
 | `packages/server/src/routers/settings/settings.service.ts` | Hand the save to the host for the cross-scope check and the reconciliation                                                                              |

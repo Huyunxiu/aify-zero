@@ -4,6 +4,7 @@ import type {
   AgentToolSet,
   SessionStatus,
 } from "@workspace/agent-client";
+import type { ReactNode } from "react";
 
 import type {
   AgentStepStatus,
@@ -29,10 +30,11 @@ export type ToolRespond = (
 ) => void;
 
 /** The part a view for `TYPE` draws. */
-export type StepPartOf<TYPE extends StepPart["type"]> = Extract<
-  StepPart,
-  { type: TYPE }
->;
+type StepPartByType = {
+  [TYPE in StepPart["type"]]: Extract<StepPart, { type: TYPE }>;
+};
+
+export type StepPartOf<TYPE extends StepPart["type"]> = StepPartByType[TYPE];
 
 /**
  * What every view receives.
@@ -58,12 +60,16 @@ export type StepViewProps<TYPE extends StepPart["type"] = StepPart["type"]> = {
 };
 
 /**
- * The props of a view that serves several names, one union of their props.
+ * A step view and the judgments that belong to its part.
  *
- * The union matters: a view declared with `StepViewProps<A | B>` describes one
- * object whose `part` is the union, and the registry cannot place it in a slot
- * that names a single part. Written this way, a slot for `A` receives exactly
- * the props it declares.
+ * The row wording and visibility are decided beside the component that draws
+ * them. `activeLabel` is the concise text a running chain header shows while
+ * this part is the active step. `isVisible` says whether the view draws the
+ * part at all; absent means it always draws.
  */
-export type StepViewPropsOf<NAMES extends StepPart["type"]> =
-  NAMES extends StepPart["type"] ? StepViewProps<NAMES> : never;
+export type StepViewComponent<TYPE extends StepPart["type"]> = ((
+  props: StepViewProps<TYPE>
+) => ReactNode) & {
+  readonly activeLabel?: (part: StepPartOf<TYPE>) => string | undefined;
+  readonly isVisible?: (part: StepPartOf<TYPE>) => boolean;
+};

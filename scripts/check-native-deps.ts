@@ -23,6 +23,8 @@ interface Requirement {
   readonly prefix: string;
   /** The commands that install it, one per line. */
   readonly fix: readonly string[];
+  /** A runtime check when the package exists. Returns a warning, or undefined. */
+  readonly probe?: () => Promise<string | undefined>;
 }
 
 const INSTALL = ["CI=true vp install --frozen-lockfile"];
@@ -67,6 +69,28 @@ const BROWSER_FIX: readonly string[] =
       ]
     : ["vp exec playwright install chromium"];
 
+/** Start and stop one shell PTY to catch a sandbox that blocks the native call. */
+async function probeTerminalPty(): Promise<string | undefined> {
+  if (process.platform === "win32") {
+    return undefined;
+  }
+  try {
+    const { spawnShellPty } =
+      await import("../packages/server/src/terminal/pty.js");
+    const pty = spawnShellPty({
+      args: ["-c", "true"],
+      cols: 80,
+      cwd: process.cwd(),
+      rows: 24,
+      shell: "/bin/sh",
+    });
+    pty.kill();
+    return undefined;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
+
 const REQUIREMENTS: readonly Requirement[] = [
   {
     name: "sharp platform package (image decoding)",
@@ -85,6 +109,7 @@ const REQUIREMENTS: readonly Requirement[] = [
     directories: [path.join("node_modules", "@lydell")],
     prefix: `node-pty-${process.platform}`,
     fix: INSTALL,
+    probe: probeTerminalPty,
   },
   {
     name: "Playwright Chromium (e2e)",
@@ -105,22 +130,37 @@ function present(requirement: Requirement): boolean {
 }
 
 let missing = 0;
+const runtimeWarnings: string[] = [];
 
 for (const requirement of REQUIREMENTS) {
-  if (present(requirement)) {
-    console.log(`ok    ${requirement.name}`);
+  if (!present(requirement)) {
+    missing += 1;
+    console.error(`MISS  ${requirement.name}`);
+    console.error(`      ${requirement.directories.join(" or ")}`);
+    for (const line of requirement.fix) {
+      console.error(`      fix: ${line}`);
+    }
     continue;
   }
-  missing += 1;
-  console.error(`MISS  ${requirement.name}`);
-  console.error(`      ${requirement.directories.join(" or ")}`);
-  for (const line of requirement.fix) {
-    console.error(`      fix: ${line}`);
+
+  console.log(`ok    ${requirement.name}`);
+  const problem = await requirement.probe?.();
+  if (problem !== undefined) {
+    runtimeWarnings.push(`${requirement.name}: ${problem}`);
   }
+}
+
+for (const warning of runtimeWarnings) {
+  console.warn(`WARN  ${warning}`);
 }
 
 if (missing === 0) {
   console.log("[doctor] every native package and the browser are in place");
+  if (runtimeWarnings.length > 0) {
+    console.log(
+      "[doctor] the terminal PTY is blocked here; the terminal tests skip in this shell"
+    );
+  }
 } else {
   console.error(
     `[doctor] ${missing} requirement(s) missing. See docs/development/environment.md, ` +

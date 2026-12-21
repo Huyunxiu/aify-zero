@@ -1,0 +1,561 @@
+import { createHash } from "node:crypto";
+import { mkdirSync } from "node:fs";
+
+import {
+  ContextExtension,
+  createMcpApprovalAdapter,
+  McpExtension,
+  SkillExtension,
+  strictestApprovalPolicy,
+  TEXT_ONLY_INPUT_KINDS,
+  timeZoneOrHost,
+} from "@workspace/agent";
+import type {
+  AutomationToolsPort,
+  BotToolsPort,
+  DelegatableBot,
+  Extension,
+  McpManager,
+  McpServerConfig,
+  ModelTargetResolver,
+  ResolveHostInput,
+  SessionAssemblyPurpose,
+  SessionHostConfig,
+  SessionKind,
+  SessionModel,
+  SubagentHostRequest,
+  SubagentHostResolution,
+} from "@workspace/agent";
+import {
+  dedupeAllowRules,
+  persistentAllowRuleScope,
+} from "@workspace/agent-client";
+import type {
+  AllowRule,
+  ApprovalJudgeEventPayload,
+  ApprovalPolicy,
+  BotSandboxConfig,
+  BotToolGroups,
+  MemoryScopeRef,
+} from "@workspace/agent-client";
+import { skillReadOnlyDirs } from "@workspace/agent/skill";
+import type { ModelEffort } from "@workspace/shared/constants";
+import type { ModelRef } from "@workspace/shared/model";
+
+import type { DataPaths } from "../config";
+import { resolveEffectiveMcpServers } from "../mcp/effective";
+import type { MemoryAdapter } from "../memory/adapter";
+import type { BotRepository } from "../routers/bot/bot.repository";
+import { resolveBotForRun } from "../routers/bot/bot.service";
+import type { NormalizedBot } from "../routers/bot/bot.service";
+import { providerKey } from "../routers/settings/provider-key";
+import type { UserSettings } from "../routers/settings/settings.schema";
+import type { SettingsService } from "../routers/settings/settings.service";
+import { clampSandbox } from "../sandbox/registry";
+import type { SandboxRegistry } from "../sandbox/registry";
+import type { SQLiteArtifactStore } from "../storage/artifact-store";
+import {
+  createBotContextSource,
+  createSessionSkillSources,
+} from "./directories";
+import type {
+  SessionDirectoryResolution,
+  SessionDirectoryResolver,
+} from "./directories";
+import { acceptedEffort } from "./host";
+
+export interface HostAssemblyDeps {
+  readonly bots: BotRepository;
+  readonly settings: Pick<
+    SettingsService,
+    "findConfiguredModel" | "getUserSettings"
+  >;
+  readonly resolveDirectories: SessionDirectoryResolver;
+  readonly sandboxes: Pick<SandboxRegistry, "acquire">;
+  readonly mcpManager: McpManager;
+  readonly paths: Pick<DataPaths, "getSessionDir">;
+  /** Cross-session Memory Adapter mounted per session Run. */
+  readonly memoryAdapter: Pick<MemoryAdapter, "mountSession">;
+  /** Host Artifact persistence port, wired when artifact support is enabled. */
+  readonly artifacts?: SQLiteArtifactStore;
+  readonly env: NodeJS.ProcessEnv;
+  /** Load active session and persistent Allow Rules for one Run. */
+  readonly loadAllowRules?: (input: {
+    sessionId?: string;
+    botId: string;
+    projectId?: string;
+  }) => Promise<AllowRule[]>;
+  /** Record one Approval Judge audit event on the session event log. */
+  readonly onJudgeEvent?: (
+    sessionId: string,
+    event: ApprovalJudgeEventPayload
+  ) => Promise<void> | void;
+  /** The custom Bots a session's Bot may start as Delegated Bots. */
+  readonly resolveDelegatableBots: (botId: string) => Promise<DelegatableBot[]>;
+  /**
+   * Session metadata used to select snapshot inheritance and write permissions.
+   *
+   * Only a main session and Dreaming pass write memory files; a Side Session or
+   * built-in Subagent reads them and inherits its parent's frozen snapshot.
+   */
+  readonly sessionMetaOf: (sessionId: string) => Promise<{
+    kind: SessionKind;
+    parentSessionId?: string;
+    approvalPolicy?: ApprovalPolicy;
+  }>;
+  /**
+   * The Bot management port, resolved late.
+   *
+   * A run manages the Bots of its own Bot, and the Bot service needs the
+   * session host, so the runtime binds the port here after it builds both.
+   */
+  readonly botTools: () => BotToolsPort | undefined;
+  /**
+   * The Automation management port, resolved late for the same reason.
+   *
+   * A run manages the Automations of the Bot it belongs to, not of the session.
+   */
+  readonly automationTools: () => AutomationToolsPort | undefined;
+}
+
+interface MemoryPlan {
+  readonly kind: SessionKind;
+  readonly mode: "read" | "write";
+  readonly caller: "main" | "dream";
+  readonly enabledBy: "settings" | "always";
+  readonly parentSessionId?: string;
+  readonly memoryScopes?: readonly MemoryScopeRef[];
+}
+
+interface HostProject {
+  /** The attached Project id, when this Run has one. */
+  readonly id: string | undefined;
+  /**
+   * Keep the projectId key when no Project is attached.
+   *
+   * The runner reads the key's presence to clear a detached Project, so the
+   * main host keeps `projectId: undefined` while a Delegated Bot omits it.
+   */
+  readonly keepKey: boolean;
+  /** The Project whose persistent Allow Rule scope the approval card follows. */
+  readonly ruleScopeId: string | undefined;
+}
+
+interface HostAssemblyInput {
+  readonly sessionId: string;
+  readonly bot: NormalizedBot;
+  readonly directories: SessionDirectoryResolution;
+  readonly project: HostProject;
+  readonly modelRef: ModelRef;
+  readonly requestedEffort: ModelEffort | undefined;
+  readonly approvalPolicy: ApprovalPolicy;
+  readonly sandboxConfig: BotSandboxConfig;
+  readonly allowRules: readonly AllowRule[];
+  readonly purpose: SessionAssemblyPurpose | undefined;
+  readonly memory: MemoryPlan | null;
+  readonly hostBotId?: string;
+  readonly delegatableBots?: readonly DelegatableBot[];
+  readonly botTools?: BotToolsPort;
+  readonly automationTools?: AutomationToolsPort;
+}
+
+interface PromptPrefixDigestInput {
+  readonly model: ModelRef;
+  readonly effort?: ModelEffort;
+  readonly botId: string;
+  readonly instructions: string;
+  readonly timeZone: string | null;
+  readonly approvalPolicy: ApprovalPolicy;
+  readonly projectDirs: readonly string[];
+  readonly mcpServers: readonly string[];
+  readonly toolGroups: BotToolGroups;
+}
+
+function buildPromptPrefixDigest(input: PromptPrefixDigestInput): string {
+  return createHash("sha256")
+    .update(
+      JSON.stringify({
+        model: input.model,
+        effort: input.effort ?? null,
+        botId: input.botId,
+        instructions: input.instructions,
+        timeZone: input.timeZone,
+        approvalPolicy: input.approvalPolicy,
+        projectDirs: input.projectDirs,
+        mcpServers: input.mcpServers,
+        toolGroups: input.toolGroups,
+      })
+    )
+    .digest("hex");
+}
+
+function createModelTargetResolver(
+  settings: UserSettings
+): ModelTargetResolver {
+  const providers = new Map(
+    settings.providers.map((provider) => [provider.id, provider])
+  );
+
+  return (ref) => {
+    const provider = providers.get(ref.providerId);
+    if (!provider?.active) {
+      return;
+    }
+    const model = provider.models.find((entry) => entry.id === ref.modelId);
+    if (!model?.active) {
+      return;
+    }
+    return {
+      ref,
+      name: provider.id,
+      protocol: provider.protocol,
+      baseURL: provider.baseURL,
+      apiKey: providerKey(provider),
+      ...(provider.headers ? { headers: provider.headers } : {}),
+      inputKinds: model.modalities?.input ?? TEXT_ONLY_INPUT_KINDS,
+    };
+  };
+}
+
+function modelContextWindows(
+  settings: UserSettings
+): Record<string, Record<string, number>> {
+  return Object.fromEntries(
+    settings.providers.map((provider) => [
+      provider.id,
+      Object.fromEntries(
+        provider.models
+          .filter((model) => (model.limit?.context ?? 0) > 0)
+          .map((model) => [model.id, model.limit?.context ?? 0])
+      ),
+    ])
+  );
+}
+
+function hostExtensions(input: {
+  readonly purpose: SessionAssemblyPurpose | undefined;
+  readonly mcpManager: McpManager;
+  readonly effectiveMcpServers: readonly McpServerConfig[];
+  readonly directories: SessionDirectoryResolution;
+  readonly memoryExtension: Extension | null;
+}): Extension[] {
+  const memory = input.memoryExtension === null ? [] : [input.memoryExtension];
+
+  if (input.purpose === "compaction") {
+    return [];
+  }
+  if (input.purpose === "memory-dreaming") {
+    return memory;
+  }
+  return [
+    new McpExtension({
+      id: "mcp",
+      manager: input.mcpManager,
+      servers: input.effectiveMcpServers,
+    }),
+    new SkillExtension({
+      id: "filesystem-skills",
+      sources: createSessionSkillSources(input.directories),
+    }),
+    new ContextExtension({
+      id: "filesystem-context",
+      sources: [createBotContextSource(input.directories)],
+    }),
+    ...memory,
+  ];
+}
+
+async function assembleHost(
+  deps: HostAssemblyDeps,
+  input: HostAssemblyInput
+): Promise<{ host: SessionHostConfig; model: SessionModel }> {
+  const configured = await deps.settings.findConfiguredModel(input.modelRef);
+  if (!configured) {
+    throw new Error(
+      `model is not configured: ${input.modelRef.providerId}/${input.modelRef.modelId}`
+    );
+  }
+
+  const settings = await deps.settings.getUserSettings();
+  const effort = acceptedEffort(configured, input.requestedEffort);
+  const model: SessionModel = {
+    ref: configured.ref,
+    ...(effort === undefined ? {} : { effort }),
+  };
+  const { bot, directories } = input;
+  const projectId = directories.hasProject ? input.project.id : undefined;
+  const sessionDir = deps.paths.getSessionDir(input.sessionId);
+  mkdirSync(sessionDir, { recursive: true });
+
+  const configuredJudge = settings.approvalJudgeModel
+    ? await deps.settings.findConfiguredModel(settings.approvalJudgeModel)
+    : undefined;
+  const approvalJudgeModel = configuredJudge?.ref ?? configured.ref;
+  const timeZone = timeZoneOrHost(settings.timeZone);
+  const effectiveMcpServers = resolveEffectiveMcpServers(
+    bot.mcp,
+    { env: bot.env, workspaceDir: directories.botWorkspaceDir },
+    settings.mcpServers
+  );
+  const effectiveMcpServerIds = new Set(
+    effectiveMcpServers.map((server) => server.id)
+  );
+  const compactionOverrides = bot.compaction
+    ? { ...settings.compaction, ...bot.compaction }
+    : settings.compaction;
+  const prefixDigest = buildPromptPrefixDigest({
+    model: model.ref,
+    ...(model.effort === undefined ? {} : { effort: model.effort }),
+    botId: bot.id,
+    instructions: bot.instructions ?? "",
+    timeZone,
+    approvalPolicy: input.approvalPolicy,
+    projectDirs: directories.projectDirs,
+    mcpServers: [...effectiveMcpServerIds].toSorted(),
+    toolGroups: bot.toolGroups,
+  });
+  const sandbox = await deps.sandboxes.acquire({
+    sessionId: input.sessionId,
+    projectDirs: directories.projectDirs,
+    sessionDir,
+    sandbox: input.sandboxConfig,
+    readOnlyDirs: skillReadOnlyDirs(directories.botSkillsDir),
+    env: bot.env,
+    ...(directories.botIsolatedHomeDir === undefined
+      ? {}
+      : { homeDir: directories.botIsolatedHomeDir }),
+  });
+  const memoryExtension =
+    input.memory === null
+      ? null
+      : await deps.memoryAdapter.mountSession({
+          sessionId: input.sessionId,
+          botId: bot.id,
+          ...(projectId === undefined ? {} : { projectId }),
+          kind: input.memory.kind,
+          mode: input.memory.mode,
+          caller: input.memory.caller,
+          ...(input.memory.parentSessionId === undefined
+            ? {}
+            : { parentSessionId: input.memory.parentSessionId }),
+          ...(input.memory.memoryScopes === undefined
+            ? {}
+            : { memoryScopes: input.memory.memoryScopes }),
+          prefixDigest,
+          enabled:
+            input.memory.enabledBy === "always" || settings.memoryEnabled,
+        });
+  const extensions = hostExtensions({
+    purpose: input.purpose,
+    mcpManager: deps.mcpManager,
+    effectiveMcpServers,
+    directories,
+    memoryExtension,
+  });
+  const host: SessionHostConfig = {
+    model,
+    resolveModel: createModelTargetResolver(settings),
+    projectDirs: directories.projectDirs,
+    sessionDir,
+    ...(input.project.keepKey ? { projectId } : {}),
+    ...(input.hostBotId === undefined ? {} : { botId: input.hostBotId }),
+    botWorkspaceDir: directories.botWorkspaceDir,
+    enabledToolGroups: bot.toolGroups,
+    ...(deps.artifacts === undefined
+      ? {}
+      : { artifacts: deps.artifacts, blobOwnerSessionId: input.sessionId }),
+    compactionOverrides,
+    modelContextWindows: modelContextWindows(settings),
+    timeZone,
+    sandbox,
+    approvalAdapter: createMcpApprovalAdapter(
+      deps.mcpManager,
+      effectiveMcpServerIds
+    ),
+    allowRules: input.allowRules,
+    persistentRuleScope: persistentAllowRuleScope(input.project.ruleScopeId),
+    approvalJudgeModel,
+    ...(deps.onJudgeEvent
+      ? {
+          onJudgeEvent: (event: ApprovalJudgeEventPayload) =>
+            deps.onJudgeEvent?.(input.sessionId, event),
+        }
+      : {}),
+    ...(bot.instructions?.trim() ? { botInstructions: bot.instructions } : {}),
+    ...(input.delegatableBots === undefined
+      ? {}
+      : { delegatableBots: input.delegatableBots }),
+    ...(input.botTools === undefined ? {} : { bots: input.botTools }),
+    ...(input.automationTools === undefined
+      ? {}
+      : { automations: input.automationTools }),
+    extensions,
+  };
+
+  return { host, model };
+}
+
+/**
+ * Create the resolvers that assemble a main session and a Delegated Bot run.
+ *
+ * One dependency bundle and one assembly core produce both host shapes. The
+ * main resolver answers each Run's Bot plus the `compaction` and
+ * `memory-dreaming` purposes; the Subagent Host resolver answers a Delegated Bot
+ * child under its parent's safety floors.
+ */
+export function createHostAssembly(deps: HostAssemblyDeps) {
+  const resolveSessionHost = async (
+    input: ResolveHostInput
+  ): Promise<SessionHostConfig> => {
+    const directories = await deps.resolveDirectories({
+      botId: input.botId,
+      projectId: input.projectId,
+    });
+    const { bot } = directories;
+    const sessionMeta =
+      input.purpose === "compaction" || input.purpose === "memory-dreaming"
+        ? undefined
+        : await deps.sessionMetaOf(input.sessionId);
+    const [delegatableBots, allowRules] = await Promise.all([
+      deps.resolveDelegatableBots(bot.id),
+      deps.loadAllowRules
+        ? deps.loadAllowRules({
+            sessionId: input.sessionId,
+            botId: bot.id,
+            ...(directories.hasProject && input.projectId !== undefined
+              ? { projectId: input.projectId }
+              : {}),
+          })
+        : Promise.resolve([]),
+    ]);
+    const approvalPolicy =
+      sessionMeta?.approvalPolicy ?? bot.defaultApprovalPolicy;
+    const sessionKind = sessionMeta?.kind;
+    const memory: MemoryPlan | null =
+      input.purpose === "compaction"
+        ? null
+        : {
+            kind: sessionKind ?? "main",
+            mode:
+              input.purpose === "memory-dreaming" || sessionKind === "main"
+                ? "write"
+                : "read",
+            caller: input.purpose === "memory-dreaming" ? "dream" : "main",
+            enabledBy:
+              input.purpose === "memory-dreaming" ? "always" : "settings",
+            ...(sessionMeta?.parentSessionId === undefined
+              ? {}
+              : { parentSessionId: sessionMeta.parentSessionId }),
+            ...(input.memoryScopes === undefined
+              ? {}
+              : { memoryScopes: input.memoryScopes }),
+          };
+    const botTools = deps.botTools();
+    const automationTools = deps.automationTools();
+    const { host } = await assembleHost(deps, {
+      sessionId: input.sessionId,
+      bot,
+      directories,
+      project: {
+        id: directories.hasProject ? input.projectId : undefined,
+        keepKey: true,
+        ruleScopeId: input.projectId,
+      },
+      modelRef: input.model,
+      requestedEffort: input.effort,
+      approvalPolicy,
+      sandboxConfig: bot.sandbox,
+      allowRules,
+      purpose: input.purpose,
+      memory,
+      hostBotId: bot.id,
+      delegatableBots,
+      ...(botTools === undefined ? {} : { botTools }),
+      ...(automationTools === undefined ? {} : { automationTools }),
+    });
+
+    return host;
+  };
+
+  const resolveSubagentHost = async (
+    request: SubagentHostRequest
+  ): Promise<SubagentHostResolution> => {
+    const target = await resolveBotForRun(deps.bots, request.botId);
+    const parentBot =
+      request.parentBotId === undefined
+        ? undefined
+        : await resolveBotForRun(deps.bots, request.parentBotId);
+
+    const parentProjectId = request.projectId;
+    const projectId = parentProjectId ?? target.defaultProjectId ?? undefined;
+    const directories = await deps.resolveDirectories({
+      botId: target.id,
+      ...(projectId === undefined ? {} : { projectId }),
+    });
+    const hasProject = directories.hasProject && projectId !== undefined;
+
+    const owningBotId = request.parentBotId ?? target.id;
+    const owningBotRules = dedupeAllowRules((parentBot ?? target).allowRules);
+    const loadedAllowRules = deps.loadAllowRules
+      ? await deps.loadAllowRules({
+          ...(request.parentSessionId === undefined
+            ? {}
+            : { sessionId: request.parentSessionId }),
+          botId: owningBotId,
+          ...(hasProject ? { projectId } : {}),
+        })
+      : hasProject
+        ? []
+        : owningBotRules;
+    const owningBotRulesForTargetProject =
+      parentProjectId === undefined && hasProject ? owningBotRules : [];
+    const allowRules = dedupeAllowRules([
+      ...loadedAllowRules,
+      ...owningBotRulesForTargetProject,
+    ]);
+    const sandboxConfig = clampSandbox(
+      parentBot?.sandbox ?? { adapter: "inherit", isolateHome: false },
+      target.sandbox,
+      deps.env
+    );
+    const approvalPolicy = strictestApprovalPolicy(
+      request.parentApprovalPolicy,
+      target.defaultApprovalPolicy
+    );
+    const { host, model } = await assembleHost(deps, {
+      sessionId: request.childSessionId,
+      bot: target,
+      directories,
+      project: {
+        id: hasProject ? projectId : undefined,
+        keepKey: hasProject,
+        ruleScopeId: parentProjectId,
+      },
+      modelRef: target.defaultModel ?? request.fallbackModel,
+      requestedEffort: target.defaultEffort ?? request.fallbackEffort,
+      approvalPolicy,
+      sandboxConfig,
+      allowRules,
+      purpose: undefined,
+      memory: {
+        kind: "subagent",
+        mode: "read",
+        caller: "main",
+        enabledBy: "settings",
+      },
+      ...(request.parentBotId === undefined
+        ? {}
+        : { hostBotId: request.parentBotId }),
+    });
+
+    return {
+      host,
+      model,
+      approvalPolicy,
+      botName: target.name,
+      botAvatarPath: target.avatarPath,
+    };
+  };
+
+  return { resolveSessionHost, resolveSubagentHost };
+}

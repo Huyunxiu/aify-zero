@@ -8,12 +8,7 @@ import { describe, expect, test } from "vitest";
 
 import { spawnShellPty } from "../src/terminal/pty";
 import type { TerminalPty } from "../src/terminal/pty";
-
-/** 受限沙箱会禁用 `/dev/ptmx`；这时跳过，而不是把环境限制当成代码失败。 */
-const isPtyUnavailable = (error: unknown): boolean =>
-  error instanceof Error &&
-  (error.message.includes("posix_openpt") ||
-    error.message.includes("out of pty devices"));
+import { isPtyUnavailable } from "./helpers/pty";
 
 describe.skipIf(process.platform === "win32")("terminal pty adapter", () => {
   test("streams output and reports the exit code", async (context) => {

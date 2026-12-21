@@ -12,9 +12,9 @@ import type { Extension, SessionKind } from "@workspace/agent";
 import { MEMORY_NOTE_MAX_BYTES } from "@workspace/agent-client";
 import type {
   MemoryDreamRun,
+  MemoryDreamRunScope,
   MemoryDreamTrigger,
   MemoryFileBody,
-  MemoryFileEntry,
   MemoryMoveResult,
   MemoryScope,
   MemoryScopeRef,
@@ -52,6 +52,27 @@ export class MemoryFileExistsError extends Error {
   }
 }
 
+/** Another Dreaming run is already active for the requested scope. */
+export class MemoryDreamBusyError extends Error {
+  readonly scope: MemoryDreamRunScope;
+  readonly scopeId: string;
+
+  constructor(scope: MemoryDreamRunScope, scopeId: string) {
+    super(`Another Dreaming run is already active for ${scope}/${scopeId}.`);
+    this.name = "MemoryDreamBusyError";
+    this.scope = scope;
+    this.scopeId = scopeId;
+  }
+}
+
+/** No model is configured for Dreaming. */
+export class MemoryModelNotFoundError extends Error {
+  constructor() {
+    super("No model is configured for Dreaming.");
+    this.name = "MemoryModelNotFoundError";
+  }
+}
+
 /** Dreaming attempted to write, edit, or delete `PINNED.md`. */
 export class PinnedMemoryProtectedError extends Error {
   readonly scope: MemoryScope;
@@ -85,12 +106,6 @@ export interface MemoryMountInput {
 /** Pure host lifecycle events emitted independently of any Memory engine. */
 export type MemoryLifecycleEvent =
   | {
-      readonly type: "turn.settled";
-      readonly sessionId: string;
-      readonly turnId: string;
-      readonly turnSeq: number;
-    }
-  | {
       readonly type: "session.idle";
       readonly sessionId: string;
     }
@@ -112,14 +127,6 @@ export type MemoryLifecycleEvent =
   | {
       readonly type: "session.deleted";
       readonly sessionId: string;
-    }
-  | {
-      readonly type: "bot.deleted";
-      readonly botId: string;
-    }
-  | {
-      readonly type: "project.deleted";
-      readonly projectId: string;
     };
 
 /** Host-facing contract for any cross-session Memory implementation. */
@@ -159,9 +166,6 @@ export interface MemoryAdapter {
 
   /** Read the current state of one scope for the settings UI. */
   getScopeState(ref: MemoryScopeRef): Promise<MemoryState>;
-
-  /** List files in one scope for the settings UI. */
-  listScopeFiles(ref: MemoryScopeRef): Promise<MemoryFileEntry[]>;
 
   /** Read one whole file in a scope for the settings UI. */
   readScopeFile(ref: MemoryScopeRef, path: string): Promise<MemoryFileBody>;

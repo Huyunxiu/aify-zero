@@ -224,3 +224,26 @@ describe("AgentTurnAssembler#changedSteps", () => {
     expect(assembler.changedSteps).toStrictEqual([]);
   });
 });
+
+describe("AgentTurnAssembler custom events", () => {
+  test("keeps an unclaimed kind as an opaque custom part", async () => {
+    const assembler = new AgentTurnAssembler<ToolSet>({ turns: [] });
+    await startTurnAndStep(assembler);
+
+    await assembler.push({
+      type: "custom",
+      kind: "other.thing",
+      turnId: "turn-1",
+      stepId: "step-1",
+      createdAt: 3,
+    });
+
+    expect(assembler.turns[0]?.content[0]?.content).toStrictEqual([
+      {
+        type: "custom",
+        kind: "other.thing",
+        providerMetadata: undefined,
+      },
+    ]);
+  });
+});

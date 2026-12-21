@@ -25,12 +25,12 @@ import type { ModelEffort } from "@workspace/shared/constants";
 import { logger as defaultLogger } from "@workspace/shared/logger";
 import type { ModelRef } from "@workspace/shared/model";
 
-import { ApiError } from "../../errors";
 import type { BotRepository } from "../../routers/bot/bot.repository";
 import { resolveBotForRun } from "../../routers/bot/bot.service";
 import type { SettingsService } from "../../routers/settings/settings.service";
 import type { SQLiteStore } from "../../storage/sqlite-store";
 import { recallTextOf } from "../../storage/transcript-index";
+import { MemoryDreamBusyError, MemoryModelNotFoundError } from "../adapter";
 import type { MemorySnapshotFreezer } from "../snapshot-freezer";
 import type {
   DreamCandidateSession,
@@ -284,9 +284,7 @@ export function createDreamingService(deps: DreamingServiceDeps) {
     const busyKey = keys.find((key) => activeScopes.has(key));
     if (busyKey !== undefined) {
       if (input.trigger === "manual") {
-        throw new ApiError("MEMORY_DREAM_BUSY", {
-          data: { scope: input.runScope, scopeId: input.runScopeId },
-        });
+        throw new MemoryDreamBusyError(input.runScope, input.runScopeId);
       }
       return null;
     }
@@ -334,9 +332,7 @@ export function createDreamingService(deps: DreamingServiceDeps) {
       const modelConfig = await resolveModelForBatch(input.hostBotId);
       if (modelConfig === null) {
         if (input.trigger === "manual") {
-          throw new ApiError("MODEL_NOT_FOUND", {
-            data: { providerId: "", modelId: "" },
-          });
+          throw new MemoryModelNotFoundError();
         }
         return null;
       }

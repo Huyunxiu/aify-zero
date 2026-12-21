@@ -15,6 +15,8 @@ import type { HonoEnv } from "../src/hono-env";
 import type { AppRouterClient } from "../src/routers/index";
 import { createServerRuntime } from "../src/runtime";
 import type { ServerRuntime } from "../src/runtime";
+import { SQLiteStore } from "../src/storage/sqlite-store";
+import type { SQLiteStoreOptions } from "../src/storage/sqlite-store";
 
 /** A migrated database, a runtime, and one Access Token to drive both. */
 export interface TestServer {
@@ -106,5 +108,37 @@ export async function createTestServer(
     runtime,
     token,
     tokenId,
+  };
+}
+
+/** A migrated database and the store a storage-unit test drives. */
+export interface TestStore {
+  readonly dir: string;
+  readonly db: Database;
+  readonly store: SQLiteStore;
+  close(): void;
+}
+
+/**
+ * Open one isolated temp database and a SQLiteStore over it.
+ *
+ * A storage-unit test starts here instead of assembling its own migrated
+ * database, and closes the database and the directory with `close()`.
+ */
+export async function openTestStore(
+  prefix: string,
+  options: SQLiteStoreOptions = {}
+): Promise<TestStore> {
+  const dir = mkdtempSync(path.join(tmpdir(), prefix));
+  const db = createDb({ url: `file:${path.join(dir, "test.db")}` });
+  await migrateDb(db);
+  return {
+    dir,
+    db,
+    store: new SQLiteStore(db, options),
+    close: () => {
+      closeDb(db);
+      rmSync(dir, { recursive: true, force: true });
+    },
   };
 }

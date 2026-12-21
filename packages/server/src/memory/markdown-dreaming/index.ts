@@ -307,11 +307,6 @@ export function createMarkdownDreamingAdapter(
           dreaming.schedulePendingPreCompact(event.sessionId);
           break;
         }
-        case "turn.settled":
-        case "bot.deleted":
-        case "project.deleted": {
-          break;
-        }
         default: {
           break;
         }
@@ -365,8 +360,6 @@ export function createMarkdownDreamingAdapter(
         dreams,
       };
     },
-
-    listScopeFiles: (ref) => Promise.resolve(fileStore.list(ref)),
 
     readScopeFile: (ref, path) =>
       Promise.resolve(fileStore.readWhole(ref, path)),

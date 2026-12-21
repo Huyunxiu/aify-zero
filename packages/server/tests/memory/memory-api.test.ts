@@ -1,5 +1,6 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
 import { DEFAULT_BOT_ID } from "@workspace/agent-client";
 import { startFakeProvider } from "@workspace/agent/testing";
@@ -189,6 +190,71 @@ describe("memory oRPC router", () => {
     expect(
       listed.runs.some((entry) => entry.id === result.run?.id)
     ).toBeTruthy();
+  });
+
+  test("maps a manual Dreaming run with no model to MODEL_NOT_FOUND", async () => {
+    const empty = await createTestServer("aify-memory-no-model-");
+    try {
+      await expect(
+        empty.client.memory.dream({ scope: "operator" })
+      ).rejects.toMatchObject({
+        code: "MODEL_NOT_FOUND",
+        data: { providerId: "", modelId: "" },
+      });
+    } finally {
+      await empty.close();
+    }
+  });
+
+  test("maps a concurrent manual Dreaming run on one scope to MEMORY_DREAM_BUSY", async () => {
+    const provider = await startFakeProvider({
+      scenario: {
+        name: "memory-busy",
+        rules: [{ when: { stream: true }, answer: "Held dream.", hold: true }],
+      },
+    });
+    const busyServer = await createTestServer("aify-memory-busy-");
+    try {
+      await busyServer.client.setting.update({
+        providers: [
+          {
+            id: "busy-provider",
+            name: "Busy",
+            protocol: "openai-chat",
+            baseURL: provider.baseURL,
+            apiKey: "test",
+            active: true,
+            models: [{ id: "busy-model", name: "Busy", active: true }],
+          },
+        ],
+        defaultModel: { providerId: "busy-provider", modelId: "busy-model" },
+      });
+
+      const first = busyServer.client.memory.dream({ scope: "operator" });
+      const firstSettled = first.then(
+        (value) => ({ ok: true as const, value }),
+        (error: unknown) => ({ ok: false as const, error })
+      );
+      const deadline = Date.now() + 5000;
+      while (provider.requests.length === 0 && Date.now() < deadline) {
+        await delay(10);
+      }
+      await expect(
+        busyServer.client.memory.dream({ scope: "operator" })
+      ).rejects.toMatchObject({
+        code: "MEMORY_DREAM_BUSY",
+        data: { scope: "operator", scopeId: "operator" },
+      });
+      provider.releaseHeld();
+      const settled = await firstSettled;
+      expect(
+        settled.ok ? settled.value.run?.status : String(settled.error)
+      ).toBe("done");
+    } finally {
+      provider.releaseHeld();
+      await busyServer.close();
+      await provider.close();
+    }
   });
 
   test("maps invalid paths, missing files, and missing scopes to typed API errors", async () => {

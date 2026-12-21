@@ -4,7 +4,8 @@ import type { ReactNode } from "react";
 import { ToolPartError, ToolSection } from "../tool-panels";
 import { StepFrame, StepShell } from "./shell";
 import { summarizeTool } from "./summary";
-import type { StepPartOf, StepViewPropsOf } from "./types";
+import type { StepPartOf } from "./types";
+import { defineStepView } from "./view";
 
 type JobPart = StepPartOf<
   "tool-job-output" | "tool-job-list" | "tool-job-kill"
@@ -42,34 +43,34 @@ export const jobsSummary = (part: JobPart): ReactNode | undefined => {
  * They share one body — a plain output block, not the input and output cards of
  * a call that touches the workspace — and differ in the noun the row uses.
  */
-export const JobsStep = ({
-  part,
-  status,
-  duration,
-  onRespond,
-}: StepViewPropsOf<"tool-job-output" | "tool-job-list" | "tool-job-kill">) => (
-  <StepShell
-    approvalPart={part}
-    body={
-      <StepFrame
-        duration={duration}
-        status={status}
-        summary={jobsSummary(part)}
-        title={jobLabel(part)}
-      >
-        <ToolSection
-          label="Output"
-          language="text"
-          value={part.output?.output ?? ""}
-        />
-        <ToolPartError part={part} />
-      </StepFrame>
-    }
-    duration={duration}
-    icon={<SquareActivityIcon />}
-    label={jobLabel(part)}
-    onRespond={onRespond}
-    status={status}
-    summary={jobsSummary(part)}
-  />
+export const JobsStep = defineStepView<
+  "tool-job-output" | "tool-job-list" | "tool-job-kill"
+>(
+  ({ part, status, duration, onRespond }) => (
+    <StepShell
+      approvalPart={part}
+      body={
+        <StepFrame
+          duration={duration}
+          status={status}
+          summary={jobsSummary(part)}
+          title={jobLabel(part)}
+        >
+          <ToolSection
+            label="Output"
+            language="text"
+            value={part.output?.output ?? ""}
+          />
+          <ToolPartError part={part} />
+        </StepFrame>
+      }
+      duration={duration}
+      icon={<SquareActivityIcon />}
+      label={jobLabel(part)}
+      onRespond={onRespond}
+      status={status}
+      summary={jobsSummary(part)}
+    />
+  ),
+  { activeLabel: jobLabel }
 );

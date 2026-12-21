@@ -137,14 +137,14 @@ Set `DATABASE_URL` to target another database.
 
 ### Checks
 
-| Command              | Checks                                         |
-| -------------------- | ---------------------------------------------- |
-| `vp check`           | Format, lint, type check                       |
-| `vp check --fix`     | The same, and applies fixes                    |
-| `vp test`            | Every test suite                               |
-| `vp test watch`      | Every suite, again on change                   |
-| `vp test run <path>` | The tests that match a path                    |
-| `vp run ready`       | `db:check`, `check`, `test`, then a full build |
+| Command              | Checks                                                                          |
+| -------------------- | ------------------------------------------------------------------------------- |
+| `vp check`           | Format, lint, type check                                                        |
+| `vp check --fix`     | The same, and applies fixes                                                     |
+| `vp test`            | Every test suite                                                                |
+| `vp test watch`      | Every suite, again on change                                                    |
+| `vp test run <path>` | The tests that match a path                                                     |
+| `vp run ready`       | `db:check`, documentation checks, `check`, tests, type checks, and a full build |
 
 ## Read more
 

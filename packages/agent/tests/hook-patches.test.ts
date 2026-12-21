@@ -1,15 +1,10 @@
-import type {
-  AgentStreamEvent,
-  AgentTurn,
-  InboxItem,
-} from "@workspace/agent-client";
+import type { AgentStreamEvent, AgentTurn } from "@workspace/agent-client";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 import { AgentContext } from "../src/agent-context.js";
 import { AgentSession } from "../src/agent-session.js";
 import { Agent } from "../src/agents.js";
 import type { RuntimeSettingsPatch } from "../src/hooks-manager.js";
-import type { AgentInbox } from "../src/inbox/agent-inbox.js";
 import type { ModelGateway } from "../src/kernel/model-gateway.js";
 import type { AgentStore } from "../src/storage/index.js";
 import type { SessionRecord } from "../src/storage/types.js";
@@ -17,6 +12,7 @@ import { executeToolCalls } from "../src/tools/execution.js";
 import type * as ExecutionModule from "../src/tools/execution.js";
 import type { AgentToolSet } from "../src/types.js";
 import { asTurns, userTurn } from "./compaction/fixtures.js";
+import { InboxStoreFake } from "./helpers/fake-inbox.js";
 import { testModel, testResolveModel } from "./helpers/model-target.js";
 import { testSandbox } from "./helpers/sandbox.js";
 import { scriptedGateway, stepResult } from "./helpers/scripted-gateway.js";
@@ -56,7 +52,7 @@ const sessionRow: SessionRecord = {
   updatedAt: new Date(0),
 };
 
-class FakeStore {
+class FakeStore extends InboxStoreFake {
   readonly savedSteps: unknown[] = [];
   readonly begun: unknown[] = [];
   readonly updated: { id: string; stepIds: ReadonlySet<string> }[] = [];
@@ -90,17 +86,6 @@ class FakeStore {
   }
 }
 
-/** 空的 Inbox：这些测试不关心引导消息。 */
-class FakeInbox {
-  listSteering(): Promise<InboxItem[]> {
-    return Promise.resolve([]);
-  }
-
-  claimSteeringTurns(): Promise<never[]> {
-    return Promise.resolve([]);
-  }
-}
-
 const makeAgent = (gateway: ModelGateway) => {
   const store = new FakeStore();
   const session = new AgentSession({ turns: [] });
@@ -119,7 +104,6 @@ const makeAgent = (gateway: ModelGateway) => {
     sessionId: "session-1",
     session,
     store: store as unknown as AgentStore,
-    inbox: new FakeInbox() as unknown as AgentInbox,
     context,
     model: testModel(),
     resolveModel: testResolveModel,

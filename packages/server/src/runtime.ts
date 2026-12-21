@@ -24,6 +24,7 @@ import { createDataPaths } from "./config";
 import { createJobNoticeAdapter } from "./job-notices";
 import { parseBotMcpConfig } from "./mcp/effective";
 import { createMcpHost } from "./mcp/host";
+import type { MemoryLifecycleEvent } from "./memory/adapter";
 import { createMarkdownDreamingAdapter } from "./memory/markdown-dreaming";
 import { createOutboxChannels, createOutboxDispatcher } from "./outbox";
 import { createAutomationToolsPort } from "./routers/automation/automation-tools";
@@ -42,10 +43,9 @@ import { createProjectService } from "./routers/project/project.service";
 import { createSettingsService } from "./routers/settings/settings.service";
 import { createWorkspaceService } from "./routers/workspace/workspace.service";
 import { createSandboxRegistry } from "./sandbox/registry";
-import { createSessionHostResolver } from "./session/agent";
 import { createSessionDirectoryResolver } from "./session/directories";
 import { createSessionHost } from "./session/host";
-import { createSubagentHostResolver } from "./session/subagent-host";
+import { createHostAssembly } from "./session/host-assembly";
 import { SQLiteArtifactStore } from "./storage/artifact-store";
 import { AutomationStore } from "./storage/automation-store";
 import {
@@ -127,12 +127,23 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
   const artifactStore = new SQLiteArtifactStore(options.db, paths, {
     onChanged: (event) => artifactsChanged.emit(event),
   });
+  /**
+   * The Memory Adapter lifecycle sink, bound after the adapter exists.
+   *
+   * The store emits neutral session lifecycle events, and the adapter reads
+   * from the store, so the composition root binds this holder after it builds
+   * the adapter.
+   */
+  const memoryLifecycle: {
+    onEvent?: (event: MemoryLifecycleEvent) => Promise<void> | void;
+  } = {};
   const store = new SQLiteStore(options.db, {
     eventLog,
     locks,
     compressIdleDays: eventLogSettings.compressIdleDays,
     forkArtifactReferences: (sessionId) =>
       artifactStore.listForkArtifactReferences(sessionId),
+    onMemoryLifecycleEvent: (event) => memoryLifecycle.onEvent?.(event),
   });
   const jobs = new JobRegistry();
   const sandboxes = createSandboxRegistry({ env });
@@ -231,11 +242,9 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
       runDreaming: (input) => agentRunner.runDreaming(input),
     },
   });
-  store.setMemoryLifecycleListener((event) =>
-    memoryAdapter.onLifecycleEvent(event)
-  );
-
-  const resolveSessionHost = createSessionHostResolver({
+  memoryLifecycle.onEvent = (event) => memoryAdapter.onLifecycleEvent(event);
+  const { resolveSessionHost, resolveSubagentHost } = createHostAssembly({
+    bots: botRepo,
     settings: settingsService,
     resolveDirectories: resolveSessionDirectories,
     sandboxes,
@@ -243,6 +252,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     paths,
     memoryAdapter,
     artifacts: artifactStore,
+    env,
     sessionMetaOf: async (sessionId) => {
       const session = await store.getSessionById(sessionId);
       if (session === null) {
@@ -259,19 +269,6 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     resolveDelegatableBots: (botId) => resolveDelegatableBots(botRepo, botId),
     botTools: () => botTools.port,
     automationTools: () => automationTools.port,
-    loadAllowRules,
-    onJudgeEvent,
-  });
-  const resolveSubagentHost = createSubagentHostResolver({
-    bots: botRepo,
-    settings: settingsService,
-    resolveDirectories: resolveSessionDirectories,
-    sandboxes,
-    mcpManager: mcpHost.manager,
-    paths,
-    memoryAdapter,
-    artifacts: artifactStore,
-    env,
     loadAllowRules,
     onJudgeEvent,
   });

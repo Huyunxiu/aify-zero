@@ -4,6 +4,7 @@ import type { ComponentType } from "react";
 import { RenderedSection } from "../tool-panels";
 import { StepFrame, StepLabel, StepShell } from "./shell";
 import type { StepViewProps } from "./types";
+import { defineStepView } from "./view";
 
 /** Props received by a custom extension part view component. */
 export type ExtensionPartViewProps = StepViewProps<"extension">;
@@ -53,13 +54,17 @@ export function getExtensionPartView(
   return extensionPartViews.get(extensionViewKey(pluginId, kind));
 }
 
+/** The title a fallback row uses when no title came with the part. */
+const extensionTitle = (part: StepViewProps<"extension">["part"]): string =>
+  part.fallback?.title ?? `${part.pluginId} · ${part.kind}`;
+
 /** Fallback Step View rendered when an extension is uninstalled or has no custom view. */
 export const ExtensionFallbackStep = ({
   part,
   status,
   duration,
 }: ExtensionPartViewProps) => {
-  const title = part.fallback?.title ?? `${part.pluginId} · ${part.kind}`;
+  const title = extensionTitle(part);
   const text = part.fallback?.text;
 
   return (
@@ -91,16 +96,24 @@ export const ExtensionFallbackStep = ({
  * Dispatches an `AgentExtensionPart` to its registered view, hides silent parts,
  * and falls back cleanly for visible parts without a registered view.
  */
-export const ExtensionStepView = (props: ExtensionPartViewProps) => {
-  const { part } = props;
-  const CustomView = getExtensionPartView(part.pluginId, part.kind);
-  if (CustomView) {
-    return <CustomView {...props} />;
-  }
+export const ExtensionStepView = defineStepView<"extension">(
+  (props) => {
+    const { part } = props;
+    const CustomView = getExtensionPartView(part.pluginId, part.kind);
+    if (CustomView) {
+      return <CustomView {...props} />;
+    }
 
-  if (part.visibility === "silent") {
-    return null;
-  }
+    if (part.visibility === "silent") {
+      return null;
+    }
 
-  return <ExtensionFallbackStep {...props} />;
-};
+    return <ExtensionFallbackStep {...props} />;
+  },
+  {
+    activeLabel: extensionTitle,
+    isVisible: (part) =>
+      part.visibility === "visible" ||
+      getExtensionPartView(part.pluginId, part.kind) !== undefined,
+  }
+);

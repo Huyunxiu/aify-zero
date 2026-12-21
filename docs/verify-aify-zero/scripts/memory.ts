@@ -12,7 +12,6 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { chromium, expect } from "@playwright/test";
 import type { AgentUserTurn } from "@workspace/agent-client";
 import { eq } from "drizzle-orm";
 
@@ -25,6 +24,11 @@ import {
   session_memory_state_table,
   session_table,
 } from "../../../packages/db/src/index.js";
+import { configurePlaywrightEnv } from "../../../scripts/playwright-env.js";
+
+configurePlaywrightEnv();
+// Configure the browser paths before `@playwright/test` loads.
+const { chromium, expect } = await import("@playwright/test");
 
 const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const SCENARIO = "docs/verify-aify-zero/scenes/memory.json";

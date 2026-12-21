@@ -1,16 +1,16 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
 import type { RouterHistory } from "@tanstack/react-router";
 import { Link, useRouter } from "@tanstack/react-router";
-import { getErrorMessage } from "@workspace/shared/errors";
 import { Button, buttonVariants } from "@workspace/ui/components/button";
-import { toast } from "@workspace/ui/components/toast";
 import { ArrowLeftIcon, LayersIcon, RotateCcwIcon } from "@workspace/ui/icons";
 import { hasDesktopBridge } from "@workspace/ui/lib/desktop";
-import { client } from "@workspace/ui/lib/orpc";
 import { cn } from "@workspace/ui/lib/utils";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
+import {
+  useArtifactDetail,
+  useRestoreArtifact,
+} from "./preview/artifact-detail-hooks";
 import { ArtifactKindIcon } from "./preview/artifact-kind-icon";
 import { ArtifactPreview } from "./preview/artifact-preview";
 import {
@@ -18,10 +18,7 @@ import {
   ArtifactRevisionControls,
 } from "./preview/artifact-toolbar";
 import { ARTIFACT_UI_FEATURES } from "./preview/artifact-ui-features";
-import {
-  artifactFileUrl,
-  useArtifactPreviewLinks,
-} from "./preview/artifact-url";
+import { artifactFileUrl } from "./preview/artifact-url";
 import { Hint } from "./session-panel/hint";
 
 export type ArtifactPageProps = {
@@ -48,60 +45,34 @@ export function ArtifactPage({
   const [pinnedRevisionNumber, setPinnedRevisionNumber] = React.useState<
     number | null
   >(requestedRevision ?? null);
-  const [mode, setMode] = React.useState<"preview" | "source">(initialMode);
-  const [reloadKey, setReloadKey] = React.useState(0);
 
   React.useEffect(() => {
     setPinnedRevisionNumber(requestedRevision ?? null);
   }, [requestedRevision]);
 
-  React.useEffect(() => {
-    setMode(initialMode);
-  }, [initialMode]);
-
-  const detailQuery = useQuery({
-    queryKey: ["artifact-detail", artifactId],
-    queryFn: () => client.artifact.get({ artifactId }),
+  const {
+    activeRevision,
+    detail,
+    detailQuery,
+    htmlLocation,
+    latestRevision,
+    localEntryPath,
+    mode,
+    openExternal,
+    reload,
+    reloadKey,
+    requestedRevisionMissing,
+    revisions,
+    setMode,
+  } = useArtifactDetail({
+    artifactId,
+    expectedSessionId: sessionId,
+    initialMode,
+    onModeChange,
+    pinnedRevisionNumber: pinnedRevisionNumber ?? undefined,
     refetchOnWindowFocus: true,
   });
-
-  const restoreMutation = useMutation({
-    mutationFn: (input: { artifactId: string; revisionId: string }) =>
-      client.artifact.restore(input),
-    onSuccess: (res) => {
-      toast.success(
-        t("artifacts.restored", {
-          count: res.fileCount,
-          path: res.restoredPath,
-        })
-      );
-    },
-    onError: (error) => {
-      toast.error(t("requestFailed"), { description: getErrorMessage(error) });
-    },
-  });
-
-  const detail = detailQuery.data;
-  const revisions = detail?.revisions ?? [];
-  const latestRevision = revisions.at(-1);
-  const sessionMismatch =
-    detail !== undefined && detail.sessionId !== sessionId;
-  const activeRevision = sessionMismatch
-    ? undefined
-    : ((pinnedRevisionNumber !== null
-        ? revisions.find((rev) => rev.revisionNumber === pinnedRevisionNumber)
-        : undefined) ??
-      (pinnedRevisionNumber === null
-        ? (latestRevision ?? detail?.currentRevision)
-        : undefined));
-
-  const requestedRevisionMissing =
-    detail !== undefined &&
-    pinnedRevisionNumber !== null &&
-    activeRevision === undefined;
-
-  const { htmlLocation, localEntryPath, openExternal } =
-    useArtifactPreviewLinks(detail, activeRevision);
+  const restoreMutation = useRestoreArtifact();
   const router = useRouter({ warn: false }) as
     | { readonly history?: RouterHistory }
     | undefined;
@@ -168,12 +139,9 @@ export function ArtifactPage({
                   htmlUrl={htmlLocation.displayUrl}
                   kind={detail.kind}
                   mode={mode}
-                  onModeChange={(nextMode) => {
-                    setMode(nextMode);
-                    onModeChange?.(nextMode);
-                  }}
+                  onModeChange={setMode}
                   onNavigateHtml={htmlLocation.navigate}
-                  onReload={() => setReloadKey((k) => k + 1)}
+                  onReload={reload}
                   onSelectRevision={(rev) => {
                     const nextPinned =
                       rev.id === latestRevision?.id ? null : rev.revisionNumber;

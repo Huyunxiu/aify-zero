@@ -10,7 +10,7 @@ import { APICallError } from "ai";
 import type { AgentContext } from "../agent-context";
 import type { AgentSession } from "../agent-session";
 import type { HookContext, HooksManager } from "../hooks-manager";
-import type { AgentInbox } from "../inbox/agent-inbox";
+import type { AgentStore } from "../storage";
 import type { AgentToolSet } from "../types";
 import { convertStepToModelMessages } from "../utils/convert-to-model-message";
 import { generateStepId, generateTurnId } from "../utils/id-util";
@@ -35,7 +35,7 @@ export type TurnInput = {
 export interface TurnRunnerDeps {
   session: AgentSession;
   context: AgentContext;
-  inbox: AgentInbox;
+  store: AgentStore;
   sessionId: string;
   stepRunner: StepRunner;
   compaction: CompactionController;
@@ -306,7 +306,7 @@ export class TurnRunner {
     turnId: string,
     settledTurnIds: Set<string>
   ): Promise<{ nextTurnId: string; nextParentId: string } | undefined> {
-    const { session, context, inbox, sessionId } = this.#deps;
+    const { session, context, store, sessionId } = this.#deps;
     if (context.abortSignal?.aborted) {
       return undefined;
     }
@@ -316,7 +316,9 @@ export class TurnRunner {
       return undefined;
     }
 
-    const pending = await inbox.listSteering(sessionId);
+    const pending = await store.listInboxItems(sessionId, {
+      deliverAt: "step-boundary",
+    });
     if (pending.length === 0) {
       return undefined;
     }
@@ -339,7 +341,7 @@ export class TurnRunner {
 
     // Claim atomically: if all pending rows were canceled or claimed elsewhere,
     // `claimed` is empty and the current assistant turn stays open.
-    const claimed = await inbox.claimSteeringTurns({
+    const claimed = await store.claimSteeringTurns({
       sessionId,
       assistantTurn: { ...settlement, ...metrics },
       streamId,

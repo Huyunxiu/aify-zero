@@ -324,11 +324,14 @@ describe("artifact references in a fork", () => {
     const branch = await server.runtime.store.getBranchTurns(forkId);
     const branchA1 = branch.find((turn) => turn.id === "a-1");
     const branchA3 = branch.find((turn) => turn.id === "a-3");
+    const summaries = await server.runtime.store.listTurnSummaries(forkId);
+    const summaryA1 = summaries.find((entry) => entry.id === "a-1");
+    const summaryA3 = summaries.find((entry) => entry.id === "a-3");
     const rpcTurns = await server.client.session.listSessionTurns({
       sessionId: forkId,
     });
     const rpcA1 = rpcTurns.find((turn) => turn.id === "a-1");
-    if (!branchA1 || !branchA3 || !rpcA1) {
+    if (!branchA1 || !branchA3 || !summaryA1 || !summaryA3 || !rpcA1) {
       throw new Error("the fork read must include its inherited turns");
     }
 
@@ -355,6 +358,8 @@ describe("artifact references in a fork", () => {
       branchSummary: normalizeRefs(branchA1.summary?.artifacts ?? []),
       branchContent: normalizeRefs(artifactRefsOfTurn(branchA1.content)),
       rpcContent: normalizeRefs(artifactRefsOfTurn(rpcA1)),
+      summariesA1: normalizeRefs(summaryA1.summary?.artifacts ?? []),
+      summariesA3: normalizeRefs(summaryA3.summary?.artifacts ?? []),
     }).toStrictEqual({
       latest: ["acme:v3", "sales:v1"],
       transcriptSummary: expected,
@@ -362,6 +367,14 @@ describe("artifact references in a fork", () => {
       branchSummary: expected,
       branchContent: expected,
       rpcContent: expected,
+      summariesA1: expected,
+      summariesA3: normalizeRefs([
+        {
+          ...acmeV3,
+          artifactId: forkAcme.id,
+          revisionNumber: 3,
+        },
+      ]),
     });
 
     expect(normalizeRefs(artifactRefsOfTurn(branchA3.content))).toStrictEqual(

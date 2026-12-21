@@ -28,6 +28,7 @@ import {
 } from "../components/resizable";
 import { toast } from "../components/toast";
 import { useSessionConfig } from "../hooks/use-session-config";
+import { invalidateArtifacts } from "../lib/artifacts-changed";
 import { flattenModels, sameModel } from "../lib/models";
 import { client, queryClient } from "../lib/orpc";
 import { validateSessionSearch } from "../lib/session-search";
@@ -209,12 +210,7 @@ export function Session({
       void queryClient.invalidateQueries({
         queryKey: ["listSideSessions", sessionId],
       });
-      void queryClient.invalidateQueries({
-        queryKey: ["artifacts", sessionId],
-      });
-      void queryClient.invalidateQueries({
-        queryKey: ["artifact-detail"],
-      });
+      void invalidateArtifacts(queryClient, { sessionId });
     }
   }, [sessionId]);
 

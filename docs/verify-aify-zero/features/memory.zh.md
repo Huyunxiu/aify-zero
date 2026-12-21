@@ -35,6 +35,8 @@
 保留证据。
 
 ```bash
+PLAYWRIGHT_BROWSERS_PATH=.e2e/browsers \
+LD_LIBRARY_PATH=.e2e/sysroot/usr/lib/x86_64-linux-gnu \
 vp exec tsx docs/verify-aify-zero/scripts/memory.ts
 ```
 
