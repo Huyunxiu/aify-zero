@@ -207,16 +207,10 @@ describe("memory oRPC router", () => {
   });
 
   test("maps a concurrent manual Dreaming run on one scope to MEMORY_DREAM_BUSY", async () => {
-    const slow = await startFakeProvider({
+    const provider = await startFakeProvider({
       scenario: {
         name: "memory-busy",
-        rules: [
-          {
-            when: { stream: true },
-            answer: "Slow dream.",
-            slow: { firstChunkMs: 800, chunkMs: 50 },
-          },
-        ],
+        rules: [{ when: { stream: true }, answer: "Held dream.", hold: true }],
       },
     });
     const busyServer = await createTestServer("aify-memory-busy-");
@@ -227,7 +221,7 @@ describe("memory oRPC router", () => {
             id: "busy-provider",
             name: "Busy",
             protocol: "openai-chat",
-            baseURL: slow.baseURL,
+            baseURL: provider.baseURL,
             apiKey: "test",
             active: true,
             models: [{ id: "busy-model", name: "Busy", active: true }],
@@ -242,7 +236,7 @@ describe("memory oRPC router", () => {
         (error: unknown) => ({ ok: false as const, error })
       );
       const deadline = Date.now() + 5000;
-      while (slow.requests.length === 0 && Date.now() < deadline) {
+      while (provider.requests.length === 0 && Date.now() < deadline) {
         await delay(10);
       }
       await expect(
@@ -251,13 +245,15 @@ describe("memory oRPC router", () => {
         code: "MEMORY_DREAM_BUSY",
         data: { scope: "operator", scopeId: "operator" },
       });
+      provider.releaseHeld();
       const settled = await firstSettled;
       expect(
         settled.ok ? settled.value.run?.status : String(settled.error)
       ).toBe("done");
     } finally {
+      provider.releaseHeld();
       await busyServer.close();
-      await slow.close();
+      await provider.close();
     }
   });
 
