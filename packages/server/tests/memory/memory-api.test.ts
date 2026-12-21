@@ -1,5 +1,6 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
 import { DEFAULT_BOT_ID } from "@workspace/agent-client";
 import { startFakeProvider } from "@workspace/agent/testing";
@@ -202,6 +203,61 @@ describe("memory oRPC router", () => {
       });
     } finally {
       await empty.close();
+    }
+  });
+
+  test("maps a concurrent manual Dreaming run on one scope to MEMORY_DREAM_BUSY", async () => {
+    const slow = await startFakeProvider({
+      scenario: {
+        name: "memory-busy",
+        rules: [
+          {
+            when: { stream: true },
+            answer: "Slow dream.",
+            slow: { firstChunkMs: 800, chunkMs: 50 },
+          },
+        ],
+      },
+    });
+    const busyServer = await createTestServer("aify-memory-busy-");
+    try {
+      await busyServer.client.setting.update({
+        providers: [
+          {
+            id: "busy-provider",
+            name: "Busy",
+            protocol: "openai-chat",
+            baseURL: slow.baseURL,
+            apiKey: "test",
+            active: true,
+            models: [{ id: "busy-model", name: "Busy", active: true }],
+          },
+        ],
+        defaultModel: { providerId: "busy-provider", modelId: "busy-model" },
+      });
+
+      const first = busyServer.client.memory.dream({ scope: "operator" });
+      const firstSettled = first.then(
+        (value) => ({ ok: true as const, value }),
+        (error: unknown) => ({ ok: false as const, error })
+      );
+      const deadline = Date.now() + 5000;
+      while (slow.requests.length === 0 && Date.now() < deadline) {
+        await delay(10);
+      }
+      await expect(
+        busyServer.client.memory.dream({ scope: "operator" })
+      ).rejects.toMatchObject({
+        code: "MEMORY_DREAM_BUSY",
+        data: { scope: "operator", scopeId: "operator" },
+      });
+      const settled = await firstSettled;
+      expect(
+        settled.ok ? settled.value.run?.status : String(settled.error)
+      ).toBe("done");
+    } finally {
+      await busyServer.close();
+      await slow.close();
     }
   });
 
