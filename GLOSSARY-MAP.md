@@ -84,3 +84,7 @@ and the other contexts use the same word.
   defined in `packages/agent/GLOSSARY.md`. The `Artifacts View`, `Artifact Strip`, and
   `Artifact Page` (`packages/ui/GLOSSARY.md`) and the server's artifact routes use those words and
   do not make a second word for a deliverable or a snapshot.
+- **packages/agent ↔ packages/server → packages/ui**: `Skill`, `Built-in Skill`, and `MCP Server`
+  stay in `packages/agent/GLOSSARY.md`, `MCP Host` stays in `packages/server/GLOSSARY.md`, and the
+  `Capabilities Page` (`packages/ui/GLOSSARY.md`) gathers them by kind without renaming them to
+  `Extension` or `Plugin`.

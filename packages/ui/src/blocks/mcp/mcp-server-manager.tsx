@@ -258,6 +258,11 @@ export type McpServerManagerProps = {
   takenNames?: readonly string[];
   cwdPlaceholder?: string;
   emptyText?: string;
+  /** Display-only filter query; mutations always operate on the full `servers` list. */
+  searchQuery?: string;
+  headerStart?: React.ReactNode;
+  hideHeader?: boolean;
+  renderServerExtra?: (server: McpServerRow) => React.ReactNode;
   isSaving?: boolean;
   onSaveServers: (nextServers: McpServerRow[]) => Promise<void>;
   onTestServer: (server: McpServerRow) => Promise<McpTestResult>;
@@ -270,7 +275,7 @@ export type McpServerManagerProps = {
 /**
  * Shared MCP server list, OAuth action menu, and add/edit/test dialog.
  *
- * Reused across global Settings and per-Bot private MCP configuration.
+ * Reused across global Capabilities and per-Bot private MCP configuration.
  */
 export function McpServerManager({
   title,
@@ -279,6 +284,10 @@ export function McpServerManager({
   takenNames = [],
   cwdPlaceholder,
   emptyText,
+  searchQuery = "",
+  headerStart,
+  hideHeader = false,
+  renderServerExtra,
   isSaving = false,
   onSaveServers,
   onTestServer,
@@ -369,23 +378,45 @@ export function McpServerManager({
     await testMutation.mutateAsync(toServer(value, editingId ?? "test"));
   };
 
+  const needle = searchQuery.trim().toLocaleLowerCase();
+  const visibleServers =
+    needle === ""
+      ? servers
+      : servers.filter((server) => {
+          const target =
+            server.transport.type === "stdio"
+              ? server.transport.command
+              : server.transport.url;
+          return `${server.name} ${server.transport.type} ${target}`
+            .toLocaleLowerCase()
+            .includes(needle);
+        });
+
   return (
     <div className="flex flex-col">
-      <SettingGroupHeader className="flex-row items-center justify-between">
-        <SettingGroupTitle className="text-base">{title}</SettingGroupTitle>
-        <Button size="sm" onClick={openCreate}>
-          <PlusIcon />
-          {t("settings.mcp.addServer")}
-        </Button>
-      </SettingGroupHeader>
+      {hideHeader ? null : (
+        <SettingGroupHeader className="flex-row items-center justify-between gap-2">
+          {headerStart ?? (
+            <SettingGroupTitle className="text-base">{title}</SettingGroupTitle>
+          )}
+          <Button size="sm" onClick={openCreate}>
+            <PlusIcon />
+            {t("settings.mcp.addServer")}
+          </Button>
+        </SettingGroupHeader>
+      )}
 
       <SettingGroup>
         {servers.length === 0 ? (
           <div className="flex h-20 items-center justify-center text-muted-foreground text-sm">
             {emptyText ?? t("settings.mcp.empty")}
           </div>
+        ) : visibleServers.length === 0 ? (
+          <div className="flex h-20 items-center justify-center text-muted-foreground text-sm">
+            {t("capabilities.noMatches")}
+          </div>
         ) : (
-          servers.map((server, index) => {
+          visibleServers.map((server, index) => {
             const status = statusOf(server.id);
             const label: McpServerStatus = status?.status ?? "idle";
             const isOAuth = mcpAuthType(server) === "oauth";
@@ -471,6 +502,7 @@ export function McpServerManager({
                     ) : null}
                   </SettingItemContent>
                   <SettingItemActions>
+                    {renderServerExtra ? renderServerExtra(server) : null}
                     <Switch
                       aria-label={`${t("settings.mcp.enabled")} ${server.name}`}
                       checked={server.enabled ?? true}

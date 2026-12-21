@@ -79,6 +79,8 @@ export interface HostAssemblyDeps {
   /** Host Artifact persistence port, wired when artifact support is enabled. */
   readonly artifacts?: SQLiteArtifactStore;
   readonly env: NodeJS.ProcessEnv;
+  /** Override the host home directory containing global skill roots (used by tests). */
+  readonly skillHomeDir?: string;
   /** Load active session and persistent Allow Rules for one Run. */
   readonly loadAllowRules?: (input: {
     sessionId?: string;
@@ -237,6 +239,8 @@ function hostExtensions(input: {
   readonly mcpManager: McpManager;
   readonly effectiveMcpServers: readonly McpServerConfig[];
   readonly directories: SessionDirectoryResolution;
+  readonly disabledGlobalSkills: readonly string[];
+  readonly skillHomeDir?: string;
   readonly memoryExtension: Extension | null;
 }): Extension[] {
   const memory = input.memoryExtension === null ? [] : [input.memoryExtension];
@@ -255,7 +259,12 @@ function hostExtensions(input: {
     }),
     new SkillExtension({
       id: "filesystem-skills",
-      sources: createSessionSkillSources(input.directories),
+      sources: createSessionSkillSources(input.directories, {
+        disabledGlobalSkills: input.disabledGlobalSkills,
+        ...(input.skillHomeDir === undefined
+          ? {}
+          : { homeDir: input.skillHomeDir }),
+      }),
     }),
     new ContextExtension({
       id: "filesystem-context",
@@ -350,6 +359,10 @@ async function assembleHost(
     mcpManager: deps.mcpManager,
     effectiveMcpServers,
     directories,
+    disabledGlobalSkills: settings.disabledGlobalSkills,
+    ...(deps.skillHomeDir === undefined
+      ? {}
+      : { skillHomeDir: deps.skillHomeDir }),
     memoryExtension,
   });
   const host: SessionHostConfig = {

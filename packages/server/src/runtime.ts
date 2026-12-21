@@ -94,6 +94,8 @@ export interface CreateServerRuntimeOptions {
   readonly eventStore?: SessionEventLogBackend;
   /** Overrides `AIFY_EVENT_COMPRESS_IDLE_DAYS`; 0 disables cold compression. */
   readonly compressIdleDays?: number;
+  /** Override the host home directory containing global skill roots (used by tests). */
+  readonly skillHomeDir?: string;
 }
 
 /**
@@ -253,6 +255,9 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     memoryAdapter,
     artifacts: artifactStore,
     env,
+    ...(options.skillHomeDir === undefined
+      ? {}
+      : { skillHomeDir: options.skillHomeDir }),
     sessionMetaOf: async (sessionId) => {
       const session = await store.getSessionById(sessionId);
       if (session === null) {
@@ -390,6 +395,9 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     sessionHost,
     mcpHost,
     paths,
+    ...(options.skillHomeDir === undefined
+      ? {}
+      : { skillHomeDir: options.skillHomeDir }),
     notifyBotsChanged: (data) => {
       botsChanged.emit(data);
     },
@@ -531,6 +539,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     // The environment this runtime was built from. A route that answers with an
     // address needs it, and ADR-0045 keeps `createAppRouter` at one argument.
     env,
+    skillHomeDir: options.skillHomeDir,
     paths,
     store,
     artifactStore,

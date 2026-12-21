@@ -217,6 +217,24 @@ function normalizeTimeZone(input: unknown): string | null {
   return typeof input === "string" && isTimeZone(input) ? input : null;
 }
 
+/** Normalize disabled global skill names to a sorted, unique, non-empty list. */
+function normalizeDisabledGlobalSkills(input: unknown): string[] {
+  if (!Array.isArray(input)) {
+    return [];
+  }
+  const names = new Set<string>();
+  for (const item of input) {
+    if (typeof item !== "string") {
+      continue;
+    }
+    const trimmed = item.trim();
+    if (trimmed.length > 0) {
+      names.add(trimmed);
+    }
+  }
+  return [...names].toSorted();
+}
+
 /**
  * 把存下来的设置收敛成当前形状。
  *
@@ -258,5 +276,8 @@ export function normalizeUserSettings(
     memoryModel: normalizeDefaultModel(merged.memoryModel, providers),
     timeZone: normalizeTimeZone(merged.timeZone),
     shortcuts: normalizeShortcutOverrides(merged.shortcuts),
+    disabledGlobalSkills: normalizeDisabledGlobalSkills(
+      merged.disabledGlobalSkills
+    ),
   });
 }

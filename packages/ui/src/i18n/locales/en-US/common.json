@@ -746,6 +746,7 @@
     "skills": {
       "globalTitle": "Global skills",
       "privateTitle": "Bot skills",
+      "globallyDisabled": "Disabled globally",
       "refresh": "Refresh",
       "noGlobalSkills": "No global skills found.",
       "noPrivateSkills": "Place skill folders with SKILL.md inside this directory.",
@@ -1070,5 +1071,46 @@
     "stripLabel": "Artifacts presented",
     "stepTitle": "Present artifact",
     "stepAction": "Present"
+  },
+  "capabilities": {
+    "open": "Capabilities",
+    "title": "Capabilities",
+    "loading": "Loading…",
+    "noMatches": "No items match your filter.",
+    "sections": {
+      "skills": "Skills",
+      "mcp": "MCP Servers"
+    },
+    "skills": {
+      "search": "Search skills",
+      "filters": {
+        "all": "All",
+        "host": "Global",
+        "builtin": "Built-in"
+      },
+      "originBuiltin": "Built-in",
+      "alwaysOn": "Always on",
+      "enabled": "Enable skill",
+      "openGlobalFolders": "Open folder",
+      "openFolder": "Open folder",
+      "folderMissing": "Not created",
+      "overriddenBy": "Overridden by global skill in {{dir}}",
+      "builtinAppliesAll": "Built-in Skills stay available to every Bot.",
+      "contentTitle": "SKILL.md",
+      "emptyContent": "This skill has no body content."
+    },
+    "mcp": {
+      "search": "Search MCP servers"
+    },
+    "bots": {
+      "assignTitle": "Used by Bots",
+      "allCount": "All Bots",
+      "noneCount": "No Bots",
+      "count_one": "{{count}} Bot",
+      "count_other": "{{count}} Bots",
+      "allMode": "All",
+      "empty": "No Bots found.",
+      "convertedFromAll": "{{bot}} switched to selected mode so other global items stay enabled."
+    }
   }
 }

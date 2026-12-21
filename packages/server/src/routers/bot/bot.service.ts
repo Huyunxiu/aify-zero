@@ -103,12 +103,16 @@ function normalizeToolGroups(
  * One loader answers both the settings screen and the Bot management tools, so
  * a name the model sets is a name the screen shows.
  */
-async function scanGlobalSkills(): Promise<{
+async function scanGlobalSkills(homeDir?: string): Promise<{
   skills: SkillInfo[];
   diagnostics: SkillDiagnostic[];
 }> {
   const manager = new SkillManager({ dirs: SKILL_DIRS });
-  await manager.loadSkills({ scanProject: false, globalMode: "all" });
+  await manager.loadSkills({
+    scanProject: false,
+    globalMode: "all",
+    ...(homeDir === undefined ? {} : { homeDir }),
+  });
 
   return {
     skills: manager.listUserAvailableSkills(),
@@ -116,8 +120,8 @@ async function scanGlobalSkills(): Promise<{
   };
 }
 
-async function listGlobalSkills(): Promise<SkillInfo[]> {
-  const global = await scanGlobalSkills();
+async function listGlobalSkills(homeDir?: string): Promise<SkillInfo[]> {
+  const global = await scanGlobalSkills(homeDir);
 
   return global.skills;
 }
@@ -286,6 +290,8 @@ export interface BotServiceDeps {
   readonly sessionHost: Pick<SessionHost, "isSessionBusy" | "deleteSession">;
   readonly mcpHost: McpHost;
   readonly paths: DataPaths;
+  /** Override the host home directory containing global skill roots (used by tests). */
+  readonly skillHomeDir?: string;
 }
 
 /**
@@ -333,6 +339,55 @@ export function createBotService(deps: BotServiceDeps) {
     await ensureDefaultBot(deps.bots);
     const rows = await deps.bots.listActive();
     return rows.map((row) => toBotSummary(normalizeBotRow(row)));
+  };
+
+  /**
+   * Minimal Bot rows for Capabilities assignment UIs.
+   *
+   * Omits private `mcp.servers` and `env` so Capabilities never reads or
+   * round-trips Bot-private credentials when assigning global items.
+   */
+  const listCapabilityAssignments = async () => {
+    await ensureDefaultBot(deps.bots);
+    const rows = await deps.bots.listActive();
+    return rows.map((row) => {
+      const bot = normalizeBotRow(row);
+      return {
+        id: bot.id,
+        isDefault: bot.isDefault,
+        name: bot.name,
+        avatarPath: bot.avatarPath,
+        skills: bot.skills,
+        mcp: {
+          globalMode: bot.mcp.globalMode,
+          globalServerIds: bot.mcp.globalServerIds,
+        },
+      };
+    });
+  };
+
+  /** Update only a Bot's global MCP inheritance while preserving its private servers server-side. */
+  const updateBotGlobalMcp = async (input: {
+    botId: string;
+    globalMode: BotMcpConfig["globalMode"];
+    globalServerIds: string[];
+  }) => {
+    const current = await resolveBotForRun(deps.bots, input.botId);
+    const updated = await updateBot({
+      botId: current.id,
+      mcp: {
+        globalMode: input.globalMode,
+        globalServerIds: [...new Set(input.globalServerIds)],
+        servers: current.mcp.servers,
+      },
+    });
+    return {
+      id: updated.id,
+      mcp: {
+        globalMode: updated.mcp.globalMode,
+        globalServerIds: updated.mcp.globalServerIds,
+      },
+    };
   };
 
   /**
@@ -643,6 +698,7 @@ export function createBotService(deps: BotServiceDeps) {
   ): Promise<{
     botSkills: SkillInfo[];
     globalSkills: SkillInfo[];
+    disabledGlobalSkills: string[];
     /** Problems the scan met that belong to no single skill. */
     diagnostics: SkillDiagnostic[];
     skillsDir: string;
@@ -655,7 +711,7 @@ export function createBotService(deps: BotServiceDeps) {
 
     const botManager = new SkillManager({ dirs: SKILL_DIRS });
 
-    const [botSkills, global] = await Promise.all([
+    const [botSkills, global, settings] = await Promise.all([
       botManager
         .loadSkills({
           projectDir: dirs.workspaceDir,
@@ -664,12 +720,14 @@ export function createBotService(deps: BotServiceDeps) {
           globalMode: "none",
         })
         .then(() => botManager.listUserAvailableSkills()),
-      scanGlobalSkills(),
+      scanGlobalSkills(deps.skillHomeDir),
+      deps.settings.getUserSettings(),
     ]);
 
     return {
       botSkills,
       globalSkills: global.skills,
+      disabledGlobalSkills: settings.disabledGlobalSkills,
       diagnostics: [...botManager.scanDiagnostics, ...global.diagnostics],
       skillsDir: dirs.skillsDir,
       homeDir: dirs.homeDir,
@@ -721,14 +779,16 @@ export function createBotService(deps: BotServiceDeps) {
     resolveBotForRun: (botId?: string) => resolveBotForRun(deps.bots, botId),
     listBots,
     listBotDetails,
+    listCapabilityAssignments,
     readBot,
     getBot,
     listDelegationCandidates,
     createBot,
     updateBot,
+    updateBotGlobalMcp,
     deleteBot,
     listBotSkills,
-    listGlobalSkills,
+    listGlobalSkills: () => listGlobalSkills(deps.skillHomeDir),
     getBotMcpStatuses,
     testBotMcp,
     findActiveBotMcpServer,

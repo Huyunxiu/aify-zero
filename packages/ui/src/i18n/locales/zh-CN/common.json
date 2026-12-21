@@ -746,6 +746,7 @@
     "skills": {
       "globalTitle": "全局 Skills",
       "privateTitle": "Bot Skills",
+      "globallyDisabled": "全局已关闭",
       "refresh": "刷新",
       "noGlobalSkills": "未发现全局 Skills。",
       "noPrivateSkills": "将包含 SKILL.md 的技能目录放到此文件夹下。",
@@ -1070,5 +1071,46 @@
     "stripLabel": "本轮产物",
     "stepTitle": "呈交产物",
     "stepAction": "呈交"
+  },
+  "capabilities": {
+    "open": "能力",
+    "title": "能力",
+    "loading": "加载中…",
+    "noMatches": "没有符合条件的条目。",
+    "sections": {
+      "skills": "Skills",
+      "mcp": "MCP 服务器"
+    },
+    "skills": {
+      "search": "搜索 Skills",
+      "filters": {
+        "all": "全部",
+        "host": "全局",
+        "builtin": "内置"
+      },
+      "originBuiltin": "内置",
+      "alwaysOn": "常开",
+      "enabled": "启用 Skill",
+      "openGlobalFolders": "打开目录",
+      "openFolder": "打开目录",
+      "folderMissing": "未创建",
+      "overriddenBy": "已被 {{dir}} 中的同名全局 Skill 覆盖",
+      "builtinAppliesAll": "内置 Skill 对所有 Bot 保持可用。",
+      "contentTitle": "SKILL.md",
+      "emptyContent": "此 Skill 没有正文内容。"
+    },
+    "mcp": {
+      "search": "搜索 MCP 服务器"
+    },
+    "bots": {
+      "assignTitle": "使用的 Bot",
+      "allCount": "全部 Bot",
+      "noneCount": "未分配",
+      "count_one": "{{count}} 个 Bot",
+      "count_other": "{{count}} 个 Bot",
+      "allMode": "全部",
+      "empty": "暂无 Bot。",
+      "convertedFromAll": "{{bot}} 已切换为按需勾选模式，其余全局项仍保持启用。"
+    }
   }
 }

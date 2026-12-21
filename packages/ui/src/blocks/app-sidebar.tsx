@@ -1,4 +1,5 @@
 import { AutomationsButton } from "@workspace/ui/blocks/automations-button";
+import { CapabilitiesButton } from "@workspace/ui/blocks/capabilities-button";
 import { NavAutomations } from "@workspace/ui/blocks/nav-automations";
 import { NavBots } from "@workspace/ui/blocks/nav-bots";
 import { NavBottom } from "@workspace/ui/blocks/nav-bottom";
@@ -38,6 +39,9 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           </SidebarMenuItem>
           <SidebarMenuItem>
             <AutomationsButton />
+          </SidebarMenuItem>
+          <SidebarMenuItem>
+            <CapabilitiesButton />
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>

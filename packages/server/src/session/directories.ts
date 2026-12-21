@@ -104,38 +104,55 @@ export type SessionDirectoryResolver = ReturnType<
   typeof createSessionDirectoryResolver
 >;
 
+export interface SessionSkillOptions {
+  /** Host global skill names disabled across every Bot. */
+  readonly disabledGlobalSkills?: readonly string[];
+  /** Override the host home directory containing global skill roots (used by tests). */
+  readonly homeDir?: string;
+}
+
 /**
  * The Bot scope that a session's skills resolve against. Both the loader options
  * and the file system source read it here, so the mapping is stated once.
  */
-function botSkillScope(dirs: SessionDirectoryResolution) {
+function botSkillScope(
+  dirs: SessionDirectoryResolution,
+  options: SessionSkillOptions = {}
+) {
   return {
     botSkillsDir: dirs.botSkillsDir,
     scanProject: dirs.hasProject,
     globalMode: dirs.bot.skills.globalMode,
     globalNames: dirs.bot.skills.globalNames,
+    ...(options.disabledGlobalSkills === undefined
+      ? {}
+      : { disabledGlobalNames: options.disabledGlobalSkills }),
+    ...(options.homeDir === undefined ? {} : { homeDir: options.homeDir }),
   };
 }
 
 /** Create the filesystem skill source matching a Bot session's directory scope. */
 export function createBotSkillSource(
-  dirs: SessionDirectoryResolution
+  dirs: SessionDirectoryResolution,
+  options?: SessionSkillOptions
 ): FileSystemSkillSource {
-  return new FileSystemSkillSource(botSkillScope(dirs));
+  return new FileSystemSkillSource(botSkillScope(dirs, options));
 }
 
 /** Every skill source a session reads: filesystem scopes plus Built-in Skills. */
 export function createSessionSkillSources(
-  dirs: SessionDirectoryResolution
+  dirs: SessionDirectoryResolution,
+  options?: SessionSkillOptions
 ): readonly SkillSource[] {
-  return [createBotSkillSource(dirs), new BuiltinSkillSource()];
+  return [createBotSkillSource(dirs, options), new BuiltinSkillSource()];
 }
 
 /** Build the skill manager visible to one session, including Built-in Skills. */
 export async function loadSessionSkillManager(
-  dirs: SessionDirectoryResolution
+  dirs: SessionDirectoryResolution,
+  options?: SessionSkillOptions
 ): Promise<SkillManager> {
-  return await loadSkillManager(createSessionSkillSources(dirs), {
+  return await loadSkillManager(createSessionSkillSources(dirs, options), {
     projectDir: dirs.primaryDir,
   });
 }

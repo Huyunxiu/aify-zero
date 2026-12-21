@@ -143,13 +143,14 @@ export const userSettingsSchema = z.object({
    * 跑在 UTC 服务器上时宿主时区不是用户的时区，这里给用户一个能写死的地方。
    */
   timeZone: z.string().nullable(),
-  /**
-   * Custom Shortcut bindings.
+  /** Custom Shortcut bindings.
    *
    * Only a difference from the built-in default is stored, so a Shortcut added
    * later inherits its default without a migration.
    */
   shortcuts: shortcutOverridesSchema,
+  /** Host global skill names disabled across all Bots (preserves Bot selections). */
+  disabledGlobalSkills: z.array(z.string()),
 });
 
 export type UserSettings = z.infer<typeof userSettingsSchema>;
@@ -175,6 +176,7 @@ export const USER_SETTINGS_DEFAULTS: UserSettings = {
   },
   timeZone: null,
   shortcuts: DEFAULT_SHORTCUT_OVERRIDES,
+  disabledGlobalSkills: [],
 };
 
 /**
