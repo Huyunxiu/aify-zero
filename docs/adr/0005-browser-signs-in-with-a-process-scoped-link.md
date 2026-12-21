@@ -1,6 +1,6 @@
 # The browser signs in with a process-scoped link
 
-> Superseded by [ADR-0052](0052-a-device-holds-its-own-access-token.md): a device holds its own Access
+> Superseded by [ADR-0077](0077-a-device-holds-its-own-access-token.md): a device holds its own Access
 > Token, and there is no cookie, no Sign-in Ticket and no Trusted Origin Set.
 
 The browser no longer depends on a proxy injecting the Access Token. The server prints a sign-in link

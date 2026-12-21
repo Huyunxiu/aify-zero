@@ -3,7 +3,7 @@
 One session runs `Subagent` rows, `Job` entries, and `Timer` rows outside its current
 request. The backend reads all three in one call, streams one live snapshot per change, and
 stops, kills, or cancels one unit without a completion notice
-([ADR 0077](./0077-background-activity-control-and-stream.md)).
+([ADR 0052](./0052-background-activity-control-and-stream.md)).
 
 Three places can hold that work on screen. Each one answers a different question:
 

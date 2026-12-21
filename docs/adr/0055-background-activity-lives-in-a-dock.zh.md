@@ -2,7 +2,7 @@
 
 一个会话会在当前请求之外运行 `Subagent` 行、`Job` 条目和 `Timer` 行。后端用一次调用
 读出三者，每次变化推一条实时快照，并且能在不写完成通知的情况下停下、终止或取消其中
-一个单元（[ADR 0077](./0077-background-activity-control-and-stream.zh.md)）。
+一个单元（[ADR 0052](./0052-background-activity-control-and-stream.zh.md)）。
 
 有三个位置可以把这些工作放在屏幕上。每个回答的问题不同：
 

@@ -1,13 +1,13 @@
 # A ticket buys one device, once
 
-ADR-0052 gave every device a long-lived Access Token and minted one only while the table was empty.
+ADR-0077 gave every device a long-lived Access Token and minted one only while the table was empty.
 Three consequences followed. A device that missed that mint could not join at all: the only recovery
 was an environment variable the window never mentions. A sign-in link carried a long-lived
 credential, so a copy of a link stayed a working credential forever. And a standalone server wrote
 that credential into its own log.
 
 The link must be cheap to leave behind, and joining must work on every start. This ADR keeps the
-Access Token of ADR-0052 and adds the credential that buys it.
+Access Token of ADR-0077 and adds the credential that buys it.
 
 ## Decision
 

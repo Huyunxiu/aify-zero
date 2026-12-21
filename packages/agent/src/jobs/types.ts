@@ -213,7 +213,7 @@ export type JobEvent =
       awaited: boolean;
       /**
        * Whether cancellation came from the model's `job-kill` tool rather than a
-       * human stop or teardown (explicit kills always suppress notices per ADR 0077).
+       * human stop or teardown (explicit kills always suppress notices per ADR 0052).
        */
       killedByModel: boolean;
     }
