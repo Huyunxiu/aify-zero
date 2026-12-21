@@ -1,6 +1,6 @@
-> 中文副本。以 [providers-settings.md](./providers-settings.md) 为准。
-
 # 供应商与设置
+
+> 中文副本。以 [providers-settings.md](./providers-settings.md) 为准。
 
 设置里放着供应商、MCP 服务器和全局选择。这一页讲供应商列表、供应商下面的模型列表，以及
 人到达它们的两条路。

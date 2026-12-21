@@ -482,8 +482,8 @@ function ProviderWorkbench(props: {
   );
   const {
     modelList,
-    reload: reloadModelList,
     reset: resetModelList,
+    resetAndFetch,
   } = useProviderModelList(modelSource);
 
   useEffect(() => {
@@ -571,7 +571,7 @@ function ProviderWorkbench(props: {
   };
 
   const openAddModels = () => {
-    reloadModelList();
+    resetAndFetch();
     setAddSelection([]);
     setAddOpen(true);
   };
@@ -856,7 +856,7 @@ function ProviderWorkbench(props: {
                   <Button
                     className="ml-auto"
                     disabled={!canFetch || modelList.phase === "loading"}
-                    onClick={() => modelList.retry()}
+                    onClick={() => modelList.fetch()}
                     size="xs"
                     type="button"
                     variant="ghost"
@@ -880,14 +880,12 @@ function ProviderWorkbench(props: {
               </div>
 
               {provider === undefined ? (
-                modelList.phase === "idle" ? null : (
-                  <ProviderModelPicker
-                    modelList={modelList}
-                    onSelectedChange={changeModels}
-                    providerIcon={preset?.icon}
-                    selected={draft.models}
-                  />
-                )
+                <ProviderModelPicker
+                  modelList={modelList}
+                  onSelectedChange={changeModels}
+                  providerIcon={preset?.icon}
+                  selected={draft.models}
+                />
               ) : (
                 <>
                   {draft.models.length === 0 ? (

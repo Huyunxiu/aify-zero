@@ -28,7 +28,7 @@ function mountPicker() {
   act(() => {
     root.render(
       <ProviderModelPicker
-        modelList={{ error: "", models, phase: "ready", retry: () => {} }}
+        modelList={{ error: "", fetch: () => {}, models, phase: "ready" }}
         onSelectedChange={onSelectedChange}
         selected={[]}
       />

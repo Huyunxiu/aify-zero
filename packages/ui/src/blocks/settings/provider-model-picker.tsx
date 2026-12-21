@@ -18,9 +18,9 @@ type ListedModel = Awaited<
 >["models"][number];
 export type ProviderModelList = {
   error: string;
+  fetch: () => void;
   models: readonly ListedModel[];
   phase: "idle" | "loading" | "ready" | "error";
-  retry: () => void;
 };
 
 function providerModelRow(id: string, name: string): ProviderModelRow {
@@ -65,8 +65,8 @@ export function useProviderModelList(
   source: Parameters<typeof client.setting.listModels>[0]
 ): {
   modelList: ProviderModelList;
-  reload: () => void;
   reset: () => void;
+  resetAndFetch: () => void;
 } {
   const [phase, setPhase] = useState<ProviderModelList["phase"]>("idle");
   const [models, setModels] = useState<ListedModel[]>([]);
@@ -95,7 +95,7 @@ export function useProviderModelList(
     }
   }, [source]);
 
-  const retry = useCallback(() => {
+  const fetchModels = useCallback(() => {
     void load();
   }, [load]);
 
@@ -106,7 +106,7 @@ export function useProviderModelList(
     setPhase("idle");
   }, []);
 
-  const reload = useCallback(() => {
+  const resetAndFetch = useCallback(() => {
     reset();
     void load();
   }, [load, reset]);
@@ -119,9 +119,9 @@ export function useProviderModelList(
   );
 
   return {
-    modelList: { error, models, phase, retry },
-    reload,
+    modelList: { error, fetch: fetchModels, models, phase },
     reset,
+    resetAndFetch,
   };
 }
 
@@ -136,7 +136,7 @@ export function ProviderModelPicker(props: {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
   const { modelList } = props;
-  const { error, models, phase, retry } = modelList;
+  const { error, fetch: fetchModels, models, phase } = modelList;
 
   const unavailable = new Set(props.unavailableIds);
   const selectedIds = new Set(props.selected.map((model) => model.id));
@@ -278,7 +278,7 @@ export function ProviderModelPicker(props: {
           <p className="min-w-0 flex-1 text-destructive text-xs" role="alert">
             {error}
           </p>
-          <Button onClick={retry} size="xs" type="button" variant="ghost">
+          <Button onClick={fetchModels} size="xs" type="button" variant="ghost">
             <RefreshCw />
             {t("settings.provider.retry")}
           </Button>
