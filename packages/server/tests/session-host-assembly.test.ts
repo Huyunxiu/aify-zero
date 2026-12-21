@@ -111,7 +111,12 @@ describe("session host assembly", () => {
               modalities: { input: ["text", "image"], output: ["text"] },
               limit: { context: 128_000 },
             },
-            { id: "target-model", name: "Target", active: true },
+            {
+              id: "target-model",
+              name: "Target",
+              active: true,
+              reasoning: true,
+            },
             { id: "judge-model", name: "Judge", active: true },
             { id: "off-model", name: "Off", active: false },
           ],
