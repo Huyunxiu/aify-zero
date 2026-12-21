@@ -12,10 +12,12 @@ import type { ModelRef } from "@workspace/shared/model";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
+import type { MemoryMountInput } from "../src/memory/adapter";
 import { resolveDelegatableBots } from "../src/routers/bot/bot.service";
 import type { AppRouterClient } from "../src/routers/index";
 import type { AcquireSessionSandboxInput } from "../src/sandbox/registry";
 import { createHostAssembly } from "../src/session/host-assembly";
+import type { HostAssemblyDeps } from "../src/session/host-assembly";
 import { createTestServer } from "./helpers";
 import type { TestServer } from "./helpers";
 
@@ -45,6 +47,40 @@ async function createProject(name: string) {
     throw new Error(`failed to create project ${name}`);
   }
   return project;
+}
+
+/** Dependencies for direct assembly tests that control the sandbox or Memory seam. */
+function directAssemblyDeps(
+  overrides: Partial<HostAssemblyDeps> = {}
+): HostAssemblyDeps {
+  return {
+    bots: server.runtime.botRepo,
+    settings: server.runtime.settingsService,
+    resolveDirectories: server.runtime.resolveSessionDirectories,
+    sandboxes: server.runtime.sandboxes,
+    mcpManager: server.runtime.mcpHost.manager,
+    paths: server.runtime.paths,
+    memoryAdapter: server.runtime.memoryAdapter,
+    artifacts: server.runtime.artifactStore,
+    env: server.runtime.env,
+    resolveDelegatableBots: (botId) =>
+      resolveDelegatableBots(server.runtime.botRepo, botId),
+    sessionMetaOf: async (sessionId) => {
+      const session = await server.runtime.store.getSessionById(sessionId);
+      return session === null
+        ? { kind: "side" as const }
+        : {
+            kind: session.kind,
+            ...(session.parentSessionId === null
+              ? {}
+              : { parentSessionId: session.parentSessionId }),
+            approvalPolicy: session.approvalPolicy,
+          };
+    },
+    botTools: () => undefined,
+    automationTools: () => undefined,
+    ...overrides,
+  };
 }
 
 describe("session host assembly", () => {
@@ -751,47 +787,25 @@ describe("session host assembly", () => {
       });
       const judged: { sessionId: string; toolName: string }[] = [];
       const acquired: AcquireSessionSandboxInput[] = [];
-      const { resolveSubagentHost } = createHostAssembly({
-        bots: server.runtime.botRepo,
-        settings: server.runtime.settingsService,
-        resolveDirectories: server.runtime.resolveSessionDirectories,
-        sandboxes: {
-          acquire: (input) => {
-            acquired.push(input);
-            return Promise.resolve(
-              createHostSandbox({
-                id: input.sessionId,
-                projectDirs: input.projectDirs,
-                sessionDir: input.sessionDir,
-              })
-            );
+      const { resolveSubagentHost } = createHostAssembly(
+        directAssemblyDeps({
+          sandboxes: {
+            acquire: (input) => {
+              acquired.push(input);
+              return Promise.resolve(
+                createHostSandbox({
+                  id: input.sessionId,
+                  projectDirs: input.projectDirs,
+                  sessionDir: input.sessionDir,
+                })
+              );
+            },
           },
-        },
-        mcpManager: server.runtime.mcpHost.manager,
-        paths: server.runtime.paths,
-        memoryAdapter: server.runtime.memoryAdapter,
-        artifacts: server.runtime.artifactStore,
-        env: server.runtime.env,
-        resolveDelegatableBots: (botId) =>
-          resolveDelegatableBots(server.runtime.botRepo, botId),
-        sessionMetaOf: async (sessionId) => {
-          const session = await server.runtime.store.getSessionById(sessionId);
-          return session === null
-            ? { kind: "side" as const }
-            : {
-                kind: session.kind,
-                ...(session.parentSessionId === null
-                  ? {}
-                  : { parentSessionId: session.parentSessionId }),
-                approvalPolicy: session.approvalPolicy,
-              };
-        },
-        botTools: () => undefined,
-        automationTools: () => undefined,
-        onJudgeEvent: (sessionId, event) => {
-          judged.push({ sessionId, toolName: event.toolName });
-        },
-      });
+          onJudgeEvent: (sessionId, event) => {
+            judged.push({ sessionId, toolName: event.toolName });
+          },
+        })
+      );
 
       const resolution = await resolveSubagentHost({
         childSessionId: "child-clamped-sandbox",
@@ -813,6 +827,87 @@ describe("session host assembly", () => {
       expect(judged).toStrictEqual([
         { sessionId: "child-clamped-sandbox", toolName: "echo" },
       ]);
+    });
+
+    test("a failed sandbox acquisition does not mount Memory", async () => {
+      const { bot } = await client.bot.create({
+        name: "Sandbox failure bot",
+      });
+      await server.runtime.store.saveSession({
+        id: "sandbox-failure-session",
+        title: "Sandbox failure",
+        botId: bot.id,
+        kind: "main",
+        approvalPolicy: "edit",
+      });
+      const mounted: MemoryMountInput[] = [];
+      const { resolveSessionHost } = createHostAssembly(
+        directAssemblyDeps({
+          memoryAdapter: {
+            mountSession: (input) => {
+              mounted.push(input);
+              return server.runtime.memoryAdapter.mountSession(input);
+            },
+          },
+          sandboxes: {
+            acquire: () => Promise.reject(new Error("sandbox unavailable")),
+          },
+        })
+      );
+
+      await expect(
+        resolveSessionHost({
+          botId: bot.id,
+          model: MAIN_MODEL,
+          sessionId: "sandbox-failure-session",
+        })
+      ).rejects.toThrow("sandbox unavailable");
+      expect(mounted).toStrictEqual([]);
+    });
+
+    test("a Delegated Bot mounts read-only Memory without a parent session id", async () => {
+      const { bot: parent } = await client.bot.create({
+        name: "Delegated memory parent",
+      });
+      const { bot: target } = await client.bot.create({
+        name: "Delegated memory target",
+      });
+      const mounted: MemoryMountInput[] = [];
+      const { resolveSubagentHost } = createHostAssembly(
+        directAssemblyDeps({
+          memoryAdapter: {
+            mountSession: (input) => {
+              mounted.push(input);
+              return server.runtime.memoryAdapter.mountSession(input);
+            },
+          },
+        })
+      );
+
+      await resolveSubagentHost({
+        childSessionId: "child-memory-mount",
+        botId: target.id,
+        parentBotId: parent.id,
+        parentSessionId: "parent-memory-session",
+        fallbackModel: MAIN_MODEL,
+        parentApprovalPolicy: "edit",
+      });
+
+      expect(mounted).toHaveLength(1);
+      const [mount] = mounted;
+      expect({
+        kind: mount?.kind,
+        mode: mount?.mode,
+        caller: mount?.caller,
+        enabled: mount?.enabled,
+        hasParentSessionId: mount !== undefined && "parentSessionId" in mount,
+      }).toStrictEqual({
+        kind: "subagent",
+        mode: "read",
+        caller: "main",
+        enabled: true,
+        hasParentSessionId: false,
+      });
     });
   });
 

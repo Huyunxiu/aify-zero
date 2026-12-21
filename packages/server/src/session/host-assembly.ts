@@ -314,6 +314,17 @@ async function assembleHost(
     mcpServers: [...effectiveMcpServerIds].toSorted(),
     toolGroups: bot.toolGroups,
   });
+  const sandbox = await deps.sandboxes.acquire({
+    sessionId: input.sessionId,
+    projectDirs: directories.projectDirs,
+    sessionDir,
+    sandbox: input.sandboxConfig,
+    readOnlyDirs: skillReadOnlyDirs(directories.botSkillsDir),
+    env: bot.env,
+    ...(directories.botIsolatedHomeDir === undefined
+      ? {}
+      : { homeDir: directories.botIsolatedHomeDir }),
+  });
   const memoryExtension =
     input.memory === null
       ? null
@@ -334,17 +345,6 @@ async function assembleHost(
           enabled:
             input.memory.enabledBy === "always" || settings.memoryEnabled,
         });
-  const sandbox = await deps.sandboxes.acquire({
-    sessionId: input.sessionId,
-    projectDirs: directories.projectDirs,
-    sessionDir,
-    sandbox: input.sandboxConfig,
-    readOnlyDirs: skillReadOnlyDirs(directories.botSkillsDir),
-    env: bot.env,
-    ...(directories.botIsolatedHomeDir === undefined
-      ? {}
-      : { homeDir: directories.botIsolatedHomeDir }),
-  });
   const extensions = hostExtensions({
     purpose: input.purpose,
     mcpManager: deps.mcpManager,
