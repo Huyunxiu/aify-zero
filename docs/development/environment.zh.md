@@ -42,6 +42,16 @@ ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY
 
 这些文件没有一处是这次改动。`vp run doctor` 会点名缺的那个包，以及装它的命令。
 
+## 终端的 PTY
+
+受限沙箱可能在 `@lydell/node-pty` 已安装时仍然阻止创建 PTY。终端测试这时会因为
+`posix_openpt`、`out of pty devices` 或 `forkpty(3) failed` 而无法启动 shell。它们遇到这些
+错误会跳过，因为被测代码没有失败。要在沙箱外运行终端测试，或者让 CI 运行它们，才能
+证明终端路径。
+
+包里存在时，`vp run doctor` 会启动并关掉一个短 PTY。PTY 被阻止时它报告运行时警告，
+不把它当成缺包。
+
 ## 浏览器
 
 `vp run e2e` 要 Chromium。它不在 `node_modules` 里；Playwright 把它放在自己的缓存里，设了
@@ -55,5 +65,5 @@ vp exec playwright install chromium
 
 ## doctor 不查什么
 
-它只读目录。它不跑模型、不起服务、不看配置。干净的 CI 安装什么都不缺，所以 CI 不跑它；
-本地和 CI 说法不一致时，它才有用。
+它读包目录，并启动一个短探针检查 PTY。它不跑模型、不起服务、不看配置。干净的 CI
+安装什么都不缺，所以 CI 不跑它；本地和 CI 说法不一致时，它才有用。

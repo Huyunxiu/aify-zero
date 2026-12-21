@@ -43,6 +43,16 @@ and reports no error. The same gap then looks like four unrelated failures:
 None of those files is the change. `vp run doctor` names the absent package and the command
 that installs it.
 
+## The terminal PTY
+
+A restricted sandbox can block PTY creation even when `@lydell/node-pty` is installed.
+The terminal tests then fail to start a shell with `posix_openpt`, `out of pty devices`, or
+`forkpty(3) failed`. They skip on those errors, because the code under test did not fail.
+Run the terminal tests outside the sandbox, or let CI run them, to prove the terminal path.
+
+`vp run doctor` starts and stops one short PTY when the package is present. It reports a
+blocked PTY as a runtime warning, not a missing package.
+
 ## The browser
 
 `vp run e2e` needs Chromium. It does not live in `node_modules`; Playwright keeps it in its
@@ -58,6 +68,6 @@ A Linux machine that cannot install the browser needs the manual steps in
 
 ## What doctor does not check
 
-It reads directories. It does not run a model, start a server, or look at configuration. A
-fresh CI install has every package, so CI does not run it; a local machine that disagrees
-with CI is where it helps.
+It reads package directories and starts one short PTY probe. It does not run a model, start
+a server, or look at configuration. A fresh CI install has every package, so CI does not
+run it; a local machine that disagrees with CI is where it helps.
