@@ -66,6 +66,18 @@ or await another result. A regression test for that path must delay the rejectio
 the read starts and must assert that no `unhandledRejection` event occurs; a helper that
 attaches the handler before the test reaches the path hides the defect.
 
+When a change moves a lock, registration, or settlement boundary, list each failure
+window around it before the change and test every window: `onFinish` before
+registration, a rejection before registration and after registration but before the
+marker lands, and a peer decision while the run has left the registry but settlement is
+not done. Each window asserts which owner holds the lock or handle, which write
+survives, and which release runs once. A peer decision is a start, handoff, approval,
+or stop. Live acceptance does not replace these tests.
+
+For each new branch or guard, run one mutation in a scratch copy: a branch whose removal
+keeps the tests green is a test gap. Assert the owner and the final state, not only that
+the promise resolves.
+
 ## Decisions live in ADRs
 
 Write a decision with two or more candidates and one chosen candidate into `docs/adr/`,

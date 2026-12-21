@@ -21,7 +21,6 @@ import type {
   DelegatedAgentInput,
   SubagentHostRequest,
 } from "../src/subagent/delegation.js";
-import { createSubagentFactory } from "../src/subagent/factory.js";
 import {
   SubagentSupervisor,
   SubagentUnavailableError,
@@ -518,14 +517,12 @@ describe("Bot Delegation authority", () => {
     expect(builds[0]?.turns).toHaveLength(1);
   });
 
-  test("the capability is created by the factory too", async () => {
-    const subagents = createSubagentFactory({
-      agent: parentAgent(delegateBots),
+  test("a capability bound to the parent refuses the same Bot", async () => {
+    const subagents = new SubagentSupervisor({
       store: storeWith(),
       registry: new SessionEventRegistry<AgentToolSet>(),
-    });
+    }).forParent(parentAgent(delegateBots));
 
-    // A factory-made capability refuses the same Bot the bound one refuses.
     await expect(
       subagents.create({
         botId: "bot-revoked",

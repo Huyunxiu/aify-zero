@@ -22,10 +22,7 @@ import type {
 import type * as CreateModule from "../src/subagent/create.js";
 import type { SubagentHost } from "../src/subagent/create.js";
 import { SUBAGENT_DEFINITIONS } from "../src/subagent/definitions.js";
-import {
-  createSubagentFactory,
-  SubagentLimitReachedError,
-} from "../src/subagent/factory.js";
+import { SubagentLimitReachedError } from "../src/subagent/errors.js";
 import { SubagentSupervisor } from "../src/subagent/supervisor.js";
 import type { AgentToolSet } from "../src/types.js";
 import { testModel } from "./helpers/model-target.js";
@@ -59,7 +56,10 @@ type FakeChild = {
   finish(status: SessionEndStatus): Promise<void>;
 };
 
-const children = vi.hoisted(() => ({ made: [] as FakeChild[] }));
+const children = vi.hoisted(() => ({
+  made: [] as FakeChild[],
+  make: null as ((sessionId: string) => FakeChild) | null,
+}));
 
 // The child agent is the kernel's end of the seam. The supervisor is what the tests
 // read, so the agent is replaced by one whose stream the test can end.
@@ -68,7 +68,8 @@ vi.mock(import("../src/subagent/create.js"), async (importOriginal) => {
   return {
     ...actual,
     buildSubagent: (_parent: unknown, options: { sessionId: string }) => {
-      const child = fakeChild(options.sessionId);
+      const child =
+        children.make?.(options.sessionId) ?? fakeChild(options.sessionId);
       children.made.push(child);
       return child as unknown as Agent;
     },
@@ -96,7 +97,14 @@ const noticeWriter = (): NoticeWriter => ({
  * A claim deletes its row here, the way the kernel's `saveClaimedTurns` deletes
  * it in the transaction that writes the turn.
  */
-function fakeChild(sessionId: string): FakeChild {
+function fakeChild(
+  sessionId: string,
+  hooks: {
+    earlyFinish?: boolean;
+    streamReady?: Promise<void>;
+    rejectStream?: boolean;
+  } = {}
+): FakeChild {
   const runs: FakeRun[] = [];
   let settle: ((status: SessionEndStatus) => Promise<void>) | undefined;
   let close: (() => void) | undefined;
@@ -152,6 +160,15 @@ function fakeChild(sessionId: string): FakeChild {
         void settle("canceled");
       }
 
+      if (hooks.earlyFinish === true) {
+        void input.onFinish("done");
+      }
+      if (hooks.streamReady !== undefined) {
+        return hooks.streamReady.then(() => body);
+      }
+      if (hooks.rejectStream === true) {
+        return Promise.reject(new Error("no stream"));
+      }
       return Promise.resolve(body);
     },
     finish: async (status) => {
@@ -434,15 +451,14 @@ const supervisorOver = (
   });
 
 const standaloneOver = (store: FakeStore, limit = 4, timeoutMs = 0) =>
-  createSubagentFactory({
-    agent: parentAgent(),
+  new SubagentSupervisor({
     store: asStore(store),
     registry,
     notices: noticeWriter(),
     limit,
     timeoutMs,
     now: () => 1000,
-  });
+  }).forParent(parentAgent());
 
 /** The same rows in a new process: no live stream, a new supervisor. */
 const restarted = (store: FakeStore, limit = 4) => {
@@ -455,6 +471,7 @@ const fixture = (limit = 4, timeoutMs = 0, artifacts?: ArtifactStorePort) => {
   active = new FakeStore();
   registry = newRegistry();
   children.made.length = 0;
+  children.make = null;
   notices.written.length = 0;
 
   const supervisor = supervisorOver(
@@ -1410,5 +1427,229 @@ describe("stopping every child", () => {
     expect(store.sessions.get(second.sessionId)?.activeStreamId).toBeNull();
     expect(store.sessions.get(first.sessionId)?.status).toBe("canceled");
     expect(store.sessions.get(second.sessionId)?.status).toBe("canceled");
+  });
+});
+
+describe("a child stream that finishes before it resolves", () => {
+  test("waits for registration before it records the run end", async () => {
+    const { store, subagents } = fixture();
+    const ended = vi.fn<() => Promise<void>>(() => Promise.resolve());
+    store.endRun = ended;
+
+    let openStream!: () => void;
+    const streamReady = new Promise<void>((resolve) => {
+      openStream = resolve;
+    });
+    children.make = (sessionId) =>
+      fakeChild(sessionId, { earlyFinish: true, streamReady });
+
+    const created = start(subagents);
+    await vi.waitFor(() => expect(children.made).toHaveLength(1));
+    const child = children.made[0]!;
+    await vi.waitFor(() => expect(child.runs).toHaveLength(1));
+
+    // `onFinish` ran before the stream promise resolved. It must wait for the
+    // run to register; otherwise the end lands for a run that never started.
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(ended).not.toHaveBeenCalled();
+    expect(notices.written).toStrictEqual([]);
+
+    openStream();
+    await created;
+
+    await vi.waitFor(() => expect(ended).toHaveBeenCalledOnce());
+    expect(ended).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionId: child.sessionId,
+        outcome: "done",
+      })
+    );
+    await vi.waitFor(() => expect(notices.written).toHaveLength(1));
+    expect(store.sessions.get(child.sessionId)?.activeStreamId).toBeNull();
+  });
+});
+
+describe("a child stream that rejects before registration", () => {
+  test("releases its hold and records the failed end without an unhandled rejection", async () => {
+    const { dispose, generation, store, supervisor, subagents } = heldFixture();
+    const ended = vi.fn<(input?: { outcome?: string }) => Promise<void>>(() =>
+      Promise.resolve()
+    );
+    store.endRun = (input?: { outcome?: string }) => ended(input);
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+
+    try {
+      children.make = (sessionId) =>
+        fakeChild(sessionId, { earlyFinish: true, rejectStream: true });
+
+      const failure = await start(subagents).catch((error: unknown) => error);
+      const child = store.sessions.get(children.made[0]!.sessionId);
+
+      // The failed start released the hold that kept the parent assembly alive.
+      await generation.retire();
+      await supervisor.stopAll();
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 0);
+      });
+
+      expect({
+        failure: failure instanceof Error ? failure.message : String(failure),
+        ended: ended.mock.calls.map(([input]) => input?.outcome),
+        notices: notices.written,
+        child: {
+          status: child?.status,
+          activeStreamId: child?.activeStreamId,
+        },
+        disposed: dispose.mock.calls.length,
+        unhandled,
+      }).toStrictEqual({
+        failure: "no stream",
+        ended: ["failed"],
+        notices: [],
+        child: { status: "error", activeStreamId: null },
+        disposed: 1,
+        unhandled: [],
+      });
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+});
+
+describe("a stop during settlement", () => {
+  const startSettling = async () => {
+    const value = fixture();
+    let startEnd!: () => void;
+    const endStarted = new Promise<void>((resolve) => {
+      startEnd = resolve;
+    });
+    let releaseEnd!: () => void;
+    const endGate = new Promise<void>((resolve) => {
+      releaseEnd = resolve;
+    });
+    value.store.endRun = async () => {
+      startEnd();
+      await endGate;
+    };
+
+    await start(value.subagents);
+    const child = children.made[0]!;
+    const finishing = child.finish("canceled");
+    await endStarted;
+
+    return { ...value, child, finishing, releaseEnd };
+  };
+
+  const startStopping = async (
+    stop: (value: ReturnType<typeof fixture>) => Promise<unknown>
+  ) => {
+    const value = fixture();
+    let startEnd!: () => void;
+    const endStarted = new Promise<void>((resolve) => {
+      startEnd = resolve;
+    });
+    let releaseEnd!: () => void;
+    const endGate = new Promise<void>((resolve) => {
+      releaseEnd = resolve;
+    });
+    value.store.endRun = async () => {
+      startEnd();
+      await endGate;
+    };
+
+    await start(value.subagents);
+    const child = children.made[0]!;
+    child.finishOnAbort = true;
+    let stopped = false;
+    const stopping = stop(value).then(() => {
+      stopped = true;
+    });
+    await endStarted;
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 0);
+    });
+
+    return {
+      ...value,
+      blockedBySettlement: !stopped,
+      child,
+      releaseEnd,
+      stopping,
+    };
+  };
+
+  test("stopChildren waits for settlement and keeps the silence mark", async () => {
+    const { blockedBySettlement, child, releaseEnd, store, stopping } =
+      await startStopping((value) => value.supervisor.stopChildren("parent-1"));
+
+    releaseEnd();
+    await stopping;
+
+    expect({
+      blockedBySettlement,
+      notices: notices.written,
+      status: store.sessions.get(child.sessionId)?.status,
+    }).toStrictEqual({
+      blockedBySettlement: true,
+      notices: [],
+      status: "canceled",
+    });
+  });
+
+  test("stopOneByUser waits for settlement and keeps the silence mark", async () => {
+    const { blockedBySettlement, child, releaseEnd, store, stopping } =
+      await startStopping((value) =>
+        value.supervisor.stopOneByUser("parent-1", children.made[0]!.sessionId)
+      );
+
+    releaseEnd();
+    await stopping;
+
+    expect({
+      blockedBySettlement,
+      notices: notices.written,
+      status: store.sessions.get(child.sessionId)?.status,
+    }).toStrictEqual({
+      blockedBySettlement: true,
+      notices: [],
+      status: "canceled",
+    });
+  });
+
+  test("a handoff waits for the old run to settle before it starts the next", async () => {
+    const { finishing, releaseEnd, subagents } = await startSettling();
+
+    let handedOff = false;
+    const handoff = subagents
+      .handoff({ name: "AGENT-1", text: "Next.", dedupeKey: "call-2" })
+      .then((result) => {
+        handedOff = true;
+        return result;
+      });
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    const blockedBySettlement = !handedOff;
+
+    releaseEnd();
+    await finishing;
+    const result = await handoff;
+
+    expect({
+      blockedBySettlement,
+      result,
+      children: children.made.length,
+    }).toStrictEqual({
+      blockedBySettlement: true,
+      result: "started",
+      children: 2,
+    });
+
+    await children.made[1]!.finish("canceled");
   });
 });

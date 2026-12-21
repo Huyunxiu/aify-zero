@@ -501,6 +501,8 @@ const fixture = (
     botLabel?: (
       botId: string
     ) => { name: string; avatarPath: string | null } | null;
+    /** Release the continuation host that a resumed approval acquired. */
+    releaseContinuation?: () => Promise<void>;
   } = {}
 ) => {
   active = new FakeStore();
@@ -522,7 +524,7 @@ const fixture = (
     resolveContinuationHost: () =>
       Promise.resolve({
         host: continuationHost(),
-        release: () => Promise.resolve(),
+        release: options.releaseContinuation ?? (() => Promise.resolve()),
       }),
     // A Delegated Bot child assembles through the host, so the fixture answers
     // the two calls that build one, with the same fake child.
@@ -726,7 +728,21 @@ describe("a Subagent that asks for approval", () => {
       { approvalId: "approval-1", approved: true },
     ]);
 
-    expect(held).toStrictEqual({ status: "held", awaitingToolApprovals: 1 });
+    expect({
+      held,
+      actions: store.actions,
+    }).toStrictEqual({
+      held: { status: "held", awaitingToolApprovals: 1 },
+      // The supervisor records an action for every answer, including a partial one.
+      actions: [
+        expect.objectContaining({
+          action: {
+            decisions: [{ callId: "call-a", decision: "approved" }],
+            kind: "approve",
+          },
+        }),
+      ],
+    });
     expect(children.made).toStrictEqual([]);
     // The answered item leaves the list; the open one stays.
     const items = await supervisor.listForSession("parent-1");
@@ -740,6 +756,32 @@ describe("a Subagent that asks for approval", () => {
 
     expect(resumed).toStrictEqual({ status: "resumed" });
     expect(children.made).toHaveLength(1);
+  });
+
+  test("releases the continuation host when writing the approval fails", async () => {
+    const release = vi.fn<() => Promise<void>>(() => Promise.resolve());
+    const { subagents, store, supervisor } = fixture({
+      releaseContinuation: release,
+    });
+    await parkedChild(store);
+    await subagents.create({
+      definition,
+      description: "guarded child",
+      prompt: "Act on the record.",
+      toolCallId: CALL,
+    });
+    await children.made[0]!.finish("wait_review");
+    children.made.length = 0;
+    store.updateTurn = () => Promise.reject(new Error("db busy"));
+
+    await expect(
+      supervisor.respondApproval("parent-1", "child-1", [
+        { approvalId: APPROVAL, approved: true },
+      ])
+    ).rejects.toThrow("db busy");
+
+    expect(release).toHaveBeenCalledOnce();
+    expect(store.actions).toStrictEqual([]);
   });
 
   test("refuses an answer while the child already runs", async () => {

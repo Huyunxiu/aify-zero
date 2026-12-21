@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import type { AgentContext } from "../agent-context";
 import type { Subagents } from "../extensions/capabilities";
-import { SubagentNotFoundError } from "../subagent/factory";
+import { SubagentNotFoundError } from "../subagent/errors";
 import { waitingItems } from "../subagent/notice";
 import type { ToolOutput } from "./types";
 

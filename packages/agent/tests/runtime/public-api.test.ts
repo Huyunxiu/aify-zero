@@ -297,6 +297,7 @@ describe("public API", () => {
 
     expect(pkg.createSessionAgent).toBe(createSessionAgent);
     expect(pkg.SessionEventRegistry).toBeTypeOf("function");
+    expect(pkg.SubagentLimitReachedError).toBeTypeOf("function");
     for (const internal of [
       "readSubagentResult",
       "settledStatus",

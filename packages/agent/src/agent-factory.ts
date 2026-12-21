@@ -199,7 +199,7 @@ export interface SessionAgentOptions extends SessionHostConfig {
    * Required when the subagent tool group is enabled: a child run must register
    * in the same session event registry as its parent, and only the caller that
    * owns that registry can build the factory. `AgentRunner` supplies one; a
-   * standalone caller uses `createSubagentFactory` with its own registry.
+   * standalone caller supplies one bound to its own registry.
    */
   subagentFactory?: (agent: Agent) => Subagents;
   /** The notice writer this run may use; the runner builds it. */
@@ -265,7 +265,7 @@ export async function createSessionAgent(
     subagentFactory === undefined
   ) {
     throw new Error(
-      "createSessionAgent needs a subagentFactory when the subagent tool group is enabled; AgentRunner supplies one, or call createSubagentFactory with an explicit SessionEventRegistry."
+      "createSessionAgent needs a subagentFactory when the subagent tool group is enabled; AgentRunner supplies one, or a standalone caller binds a SubagentSupervisor to its own SessionEventRegistry."
     );
   }
 

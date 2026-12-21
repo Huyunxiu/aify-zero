@@ -1,5 +1,4 @@
 import {
-  addToolApprovalResponse,
   answeredPendingCalls,
   findToolApprovalRequests,
   findTurnWithoutToolResult,
@@ -66,7 +65,6 @@ import {
 import type { RecoveryOutcome } from "../storage/recovery";
 import { buildPromptTurn, subagentHostOf } from "../subagent/create";
 import type {
-  DelegatedAgentInput,
   SubagentHostRequest,
   SubagentHostResolution,
 } from "../subagent/delegation";
@@ -80,8 +78,10 @@ import { toBackgroundTimerItem } from "../timers/types";
 import type { FiredTimer, TimerStore } from "../timers/types";
 import type { AgentToolSet } from "../types";
 import { generateSessionId } from "../utils/id-util";
+import { settleApprovalAnswers } from "./approval-resume";
 import { AgentRunnerError } from "./errors";
 import { cutsPendingWork } from "./fork-window";
+import { RunLifecycle } from "./run-lifecycle";
 import type {
   AgentRunnerLogger,
   AgentRunnerStore,
@@ -158,33 +158,6 @@ function usageTotals(usage: {
   };
 }
 
-/**
- * The tool call an approval belongs to.
- *
- * The approval's own id names the question; the tool call id names the thing the
- * model asked to run, and a person's decision is recorded against that.
- */
-function toolCallIdOfApproval(
-  turns: readonly AgentTurn<AgentToolSet>[],
-  approvalId: string
-): string | undefined {
-  for (const turn of turns) {
-    for (const step of turn.content) {
-      for (const part of step.content as readonly {
-        type?: string;
-        toolCallId?: string;
-        approval?: { id?: string };
-      }[]) {
-        if (part.approval?.id === approvalId) {
-          return part.toolCallId;
-        }
-      }
-    }
-  }
-
-  return undefined;
-}
-
 export type AgentRunnerOptions = {
   store: AgentRunnerStore;
   /** Host resolver returning only host-owned facts; assembly stays in the runner. */
@@ -243,6 +216,7 @@ export class AgentRunner {
   readonly #outbox: OutboxRecorder | undefined;
   readonly #logger: AgentRunnerLogger;
   readonly #events: SessionEventRegistry<AgentToolSet>;
+  readonly #runLifecycle: RunLifecycle;
   readonly #subagents: SubagentSupervisor;
   readonly #artifacts: ArtifactStorePort | undefined;
   readonly #onPreCompact: ((sessionId: string) => void) | undefined;
@@ -286,6 +260,13 @@ export class AgentRunner {
     };
 
     this.#events = new SessionEventRegistry<AgentToolSet>();
+    this.#runLifecycle = new RunLifecycle({
+      store: this.#store,
+      registry: this.#events,
+      warn: (message, error) => {
+        this.#logger.warn(message, error);
+      },
+    });
     this.#notifyingTimers =
       options.timers === undefined
         ? undefined
@@ -310,8 +291,6 @@ export class AgentRunner {
       ...(options.resolveSubagentHost === undefined
         ? {}
         : { resolveSubagentHost: options.resolveSubagentHost }),
-      createDelegatedAgent: async (input: DelegatedAgentInput) =>
-        await this.#buildDelegatedAgent(input),
       ...(options.resolveDelegatedBotLabel === undefined
         ? {}
         : { resolveDelegatedBotLabel: options.resolveDelegatedBotLabel }),
@@ -736,61 +715,28 @@ export class AgentRunner {
       turns: AgentSession.toAgentTurns(previousMessages),
     });
 
-    const changedTurns = addToolApprovalResponse(
-      session.turns,
-      input.approvals
-    );
-    // Update only the steps that received answers so large tool results on
-    // untouched steps are not rewritten.
-    const stepIds = new Set(input.approvals.map((approval) => approval.stepId));
-    for (const turn of changedTurns) {
-      const changed = await this.#store.updateTurn(
-        input.sessionId,
-        turn.id,
-        turn,
-        {
-          stepIds,
-        }
-      );
-      // The turn that holds the question must belong to this session. A fork
-      // reads the turns of the session it came from, so an answer written
-      // through the fork would never reach the row that holds the question.
-      if (changed === 0) {
-        throw new AgentRunnerError("TURN_NOT_FOUND", {
-          sessionId: input.sessionId,
-          turnId: turn.id,
+    // The turn that holds the question must belong to this session. A fork
+    // reads the turns of the session it came from, so an answer written
+    // through the fork would never reach the row that holds the question.
+    const [firstApproval] = input.approvals;
+    const { openApprovals, decisions } = await settleApprovalAnswers({
+      store: this.#store,
+      sessionId: input.sessionId,
+      turns: session.turns,
+      events: input.approvals,
+      at: Date.now(),
+      requireChangedTurns: true,
+      beforeAction: async () => {
+        this.#paused.delete(input.sessionId);
+        await this.#rememberModel(input.sessionId, {
+          model: input.model,
+          ...(input.effort === undefined ? {} : { modelEffort: input.effort }),
         });
-      }
-    }
-
-    const toolParts = findToolApprovalRequests(session.turns);
-    if (toolParts.length > 0) {
-      return { status: "held", awaitingToolApprovals: toolParts.length };
-    }
-
-    this.#paused.delete(input.sessionId);
-    await this.#rememberModel(input.sessionId, {
-      model: input.model,
-      ...(input.effort === undefined ? {} : { modelEffort: input.effort }),
+      },
     });
 
-    const [firstApproval] = input.approvals;
-    const decisions = input.approvals.map((approval) => ({
-      callId:
-        toolCallIdOfApproval(session.turns, approval.approvalId) ??
-        approval.approvalId,
-      decision: approval.approved ? ("approved" as const) : ("denied" as const),
-    }));
-
-    // One click is one action, even when it answers several calls of one step.
-    if (decisions.length > 0 && firstApproval !== undefined) {
-      await this.#store.appendAction({
-        sessionId: input.sessionId,
-        action: { kind: "approve", decisions },
-        at: Date.now(),
-        turnId: firstApproval.turnId,
-        stepId: firstApproval.stepId,
-      });
+    if (openApprovals > 0) {
+      return { status: "held", awaitingToolApprovals: openApprovals };
     }
 
     const started = await this.#startRun({
@@ -1076,76 +1022,38 @@ export class AgentRunner {
     });
 
     const activeStreamId = generateSessionId();
-    await this.#store.startRun({
-      sessionId,
-      runId: activeStreamId,
-      trigger: "compaction",
-      at: Date.now(),
-    });
-    // Write `activeStreamId` before starting the stream so a fast `onFinish`
-    // compare-and-clear still matches this run.
     const previousStatus =
       session.status === "running" ? "error" : session.status;
     // Compaction is not a user/assistant turn, so it leaves activity and status untouched.
-    await this.#store.setActiveStream(sessionId, activeStreamId, {
+    await this.#runLifecycle.launch({
+      sessionId,
+      runId: activeStreamId,
+      agent,
+      trigger: "compaction",
+      at: Date.now(),
+      marker: "before-stream",
       recordActivity: false,
+      outcome: () => "done",
+      clearStatus: () => previousStatus,
+      errorStatus: previousStatus,
+      stream: async (onFinish) => {
+        try {
+          this.#onPreCompact?.(sessionId);
+        } catch (error) {
+          this.#logger.warn("[compaction] pre-compact host hook failed", error);
+        }
+        return await agent.stream({
+          turns,
+          model,
+          streamId: activeStreamId,
+          signal: { type: "compaction", trigger: "manual" },
+          onFinish,
+        });
+      },
+      afterSettle: () => {
+        this.wake(sessionId);
+      },
     });
-    try {
-      this.#onPreCompact?.(sessionId);
-    } catch (error) {
-      this.#logger.warn("[compaction] pre-compact host hook failed", error);
-    }
-
-    // `onFinish` can run before `agent.stream` resolves; it waits for the
-    // handle so the agent is released before the run settles either way.
-    const registration = pendingRun();
-    let stream: Awaited<ReturnType<Agent["stream"]>>;
-    try {
-      stream = await agent.stream({
-        turns,
-        model,
-        streamId: activeStreamId,
-        signal: { type: "compaction", trigger: "manual" },
-        onFinish: async () => {
-          const run = await registration.promise;
-          if (run !== undefined) {
-            await this.#events.finishRun(run);
-          }
-          await this.#recordRunEnd({
-            sessionId,
-            runId: activeStreamId,
-            outcome: "done",
-          });
-          await this.#store.clearActiveStream(
-            sessionId,
-            activeStreamId,
-            previousStatus,
-            { recordActivity: false }
-          );
-          this.wake(sessionId);
-        },
-      });
-    } catch (error) {
-      registration.cancel();
-      await this.#recordRunEnd({
-        sessionId,
-        runId: activeStreamId,
-        outcome: "failed",
-        failure: getErrorMessage(error),
-      });
-      await this.#store.clearActiveStream(
-        sessionId,
-        activeStreamId,
-        previousStatus,
-        { recordActivity: false }
-      );
-      await agent.dispose();
-      throw error;
-    }
-
-    registration.resolve(
-      this.#events.registerRun(activeStreamId, agent, stream)
-    );
 
     return { activeStreamId };
   }
@@ -1515,11 +1423,7 @@ export class AgentRunner {
     outcome: "done" | "failed" | "canceled" | "superseded";
     failure?: string;
   }): Promise<void> {
-    try {
-      await this.#store.endRun({ ...input, at: Date.now() });
-    } catch (error) {
-      this.#logger.warn("[runner] failed to record the run end", error);
-    }
+    await this.#runLifecycle.recordRunEnd(input);
   }
 
   /**
@@ -1635,30 +1539,6 @@ export class AgentRunner {
         });
       }
     }
-  }
-
-  /**
-   * Build one Delegated Bot run through the single composition root.
-   *
-   * The supervisor gathers the child's facts and never imports this root: the
-   * root imports the built-in extensions, and the delegation tools sit behind
-   * them, so that import would close a cycle.
-   */
-  async #buildDelegatedAgent(input: DelegatedAgentInput): Promise<Agent> {
-    return await createSessionAgent({
-      ...input.host,
-      sessionId: input.sessionId,
-      name: input.name,
-      role: "subagent",
-      store: input.store,
-      session: new AgentSession({ turns: input.turns }),
-      model: input.model,
-      approvalPolicy: input.approvalPolicy,
-      isCurrentRun: input.isCurrentRun,
-      ...(input.jobs === undefined ? {} : { jobs: input.jobs }),
-      ...(input.steering === undefined ? {} : { steering: input.steering }),
-      ...(input.notices === undefined ? {} : { notices: input.notices }),
-    });
   }
 
   /** Resolve host facts and assemble a session agent with runner-owned internals. */
@@ -1812,110 +1692,66 @@ export class AgentRunner {
     });
 
     const activeStreamId = generateSessionId();
-
-    // The run's start lands before its events, so the timeline opens with it.
-    // The registry's gate keeps a superseded run out of the record; this run is
-    // the one that is current when it starts, so it records itself.
-    await this.#store.startRun({
-      sessionId,
-      runId: activeStreamId,
-      trigger: input.trigger ?? (claims === undefined ? "approval" : "inbox"),
-      at: Date.now(),
-      ...(input.resume === undefined ? {} : { resume: input.resume }),
-    });
-
     let settleRun!: (status: SessionEndStatus) => void;
     const settled = new Promise<SessionEndStatus>((resolve) => {
       settleRun = resolve;
     });
 
-    // `onFinish` can run before `agent.stream` resolves; it waits for the
-    // handle so the agent is released before the run settles either way.
-    const registration = pendingRun();
-    let stream: Awaited<ReturnType<Agent["stream"]>>;
     let claimedTurnIds: readonly string[] = [];
-    try {
-      stream = await agent.stream({
-        turns,
-        model,
-        streamId: activeStreamId,
-        signal: { type: "turn" },
-        ...(claims === undefined ? {} : { claims }),
-        onClaimed: (turnIds) => {
-          claimedTurnIds = turnIds;
-        },
-        onFinish: async (status, turn) => {
-          try {
-            const run = await registration.promise;
-            if (run !== undefined) {
-              await this.#events.finishRun(run);
-            }
-            await this.#recordRunEnd({
-              sessionId,
-              runId: activeStreamId,
-              outcome:
-                status === "error"
-                  ? "failed"
-                  : status === "canceled" || status === "timed-out"
-                    ? "canceled"
-                    : "done",
-            });
-            await this.#store.clearActiveStream(
-              sessionId,
-              activeStreamId,
-              status,
-              { recordActivity: true }
-            );
-            await this.#recordOutboxItem({ status, sessionId, turn });
-          } finally {
-            settleRun(status);
-          }
-        },
-      });
-    } catch (error) {
-      registration.cancel();
-      await this.#recordRunEnd({
-        sessionId,
-        runId: activeStreamId,
-        outcome: "failed",
-        failure: getErrorMessage(error),
-      });
-      await agent.dispose();
-      throw error;
-    }
-
-    // Reorder claimed turns by `claimedTurnIds` so canceled items do not enter `run.start`.
-    const claimed = claimedTurnIds.map((id) =>
-      (claims ?? []).find((claim) => claim.turn.id === id)
-    );
-    const previous = this.#events.liveRun(sessionId);
-    registration.resolve(
-      this.#events.registerRun(
-        activeStreamId,
-        agent,
-        stream,
-        claimedTurnIds.length === 0
+    await this.#runLifecycle.launch({
+      sessionId,
+      runId: activeStreamId,
+      agent,
+      trigger: input.trigger ?? (claims === undefined ? "approval" : "inbox"),
+      at: Date.now(),
+      ...(input.resume === undefined ? {} : { resume: input.resume }),
+      marker: "after-register",
+      recordActivity: true,
+      stream: async (onFinish) =>
+        await agent.stream({
+          turns,
+          model,
+          streamId: activeStreamId,
+          signal: { type: "turn" },
+          ...(claims === undefined ? {} : { claims }),
+          onClaimed: (turnIds) => {
+            claimedTurnIds = turnIds;
+          },
+          onFinish,
+        }),
+      // Reorder claimed turns by `claimedTurnIds` so canceled items do not enter `run.start`.
+      started: () => {
+        const claimed = claimedTurnIds.map((id) =>
+          (claims ?? []).find((claim) => claim.turn.id === id)
+        );
+        return claimedTurnIds.length === 0
           ? {}
           : {
               turnIds: claimedTurnIds,
               turns: claimed
                 .map((claim) => claim?.turn)
                 .filter((turn): turn is AgentUserTurn => turn !== undefined),
-            }
-      )
-    );
-    // The run that was replaced cannot report its own end: the channel drops
-    // it at the gate. Its successor writes the end, so an unpaired start keeps
-    // exactly one meaning, a crash.
-    if (previous !== undefined && previous.streamId !== activeStreamId) {
-      await this.#recordRunEnd({
-        sessionId,
-        runId: previous.streamId,
-        outcome: "superseded",
-      });
-    }
-    await this.#store.setActiveStream(sessionId, activeStreamId, {
-      recordActivity: true,
+            };
+      },
+      // The run that was replaced cannot report its own end: the channel drops
+      // it at the gate. Its successor writes the end, so an unpaired start keeps
+      // exactly one meaning, a crash.
+      afterRegister: async (previous) => {
+        if (previous !== undefined && previous.streamId !== activeStreamId) {
+          await this.#recordRunEnd({
+            sessionId,
+            runId: previous.streamId,
+            outcome: "superseded",
+          });
+        }
+      },
+      afterSettle: async ({ status, turn }) => {
+        try {
+          await this.#recordOutboxItem({ status, sessionId, turn });
+        } finally {
+          settleRun(status);
+        }
+      },
     });
 
     return { status: "running", activeStreamId, settled };
@@ -2186,30 +2022,6 @@ function modelEffortOf(payload: InboxPayload): ModelEffort | undefined {
 
 export function createAgentRunner(options: AgentRunnerOptions): AgentRunner {
   return new AgentRunner(options);
-}
-
-/**
- * A promise for the run handle that settles before the handle exists.
- *
- * `onFinish` can run before `agent.stream` resolves. It waits on this promise
- * so the agent is released before the run settles; `cancel` settles it when the
- * stream never starts, so the wait cannot hang.
- */
-function pendingRun(): {
-  cancel: () => void;
-  promise: Promise<RunHandle | undefined>;
-  resolve: (run: RunHandle) => void;
-} {
-  let settle!: (run: RunHandle | undefined) => void;
-  const promise = new Promise<RunHandle | undefined>((_resolve) => {
-    settle = _resolve;
-  });
-
-  return {
-    cancel: () => settle(undefined),
-    promise,
-    resolve: (run) => settle(run),
-  };
 }
 
 function failureOf(error: unknown): { error: string } {

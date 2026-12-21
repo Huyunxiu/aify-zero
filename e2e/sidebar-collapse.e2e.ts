@@ -230,17 +230,38 @@ test("a sidebar toggle can reverse from partway", async ({ page }) => {
     await expect(sidebar).toHaveAttribute("data-state", "expanded");
     await clickActiveToggle();
     await expect(sidebar).toHaveAttribute("data-state", "collapsed");
-    await page.waitForFunction(() => {
-      const gap = document.querySelector('[data-slot="sidebar-gap"]');
-      const width = gap?.getBoundingClientRect().width ?? 0;
-      return width > 60 && width < 220;
-    });
 
     // Reverse in the middle of the collapse. The running transition retargets
-    // from its current width and returns to the expanded end state.
+    // from its current width and returns to the expanded end state. The page
+    // waits for a partway width and measures it in one task, because a second
+    // round trip lets the width fall below the partway range before it is read.
     const reversal = await page.evaluate(async () => {
-      const element = document.querySelector('[data-slot="sidebar-gap"]');
-      const before = element?.getBoundingClientRect().width ?? 0;
+      const element = document.querySelector<HTMLElement>(
+        '[data-slot="sidebar-gap"]'
+      );
+      if (!element) {
+        throw new Error("The sidebar gap is missing.");
+      }
+      const width = (): number => element.getBoundingClientRect().width;
+      await new Promise<void>((resolve, reject) => {
+        const started = performance.now();
+        const tick = (): void => {
+          const current = width();
+          if (current > 60 && current < 220) {
+            resolve();
+            return;
+          }
+          if (performance.now() - started > 5000) {
+            reject(
+              new Error("The sidebar did not pass through a partway width.")
+            );
+            return;
+          }
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      });
+      const before = width();
       const button = document.querySelector<HTMLElement>(
         '[data-sidebar="trigger"]:not([inert])'
       );
@@ -249,12 +270,15 @@ test("a sidebar toggle can reverse from partway", async ({ page }) => {
       await new Promise<void>((resolve) => {
         const started = performance.now();
         const tick = (): void => {
-          const width = element?.getBoundingClientRect().width ?? 0;
-          samples.push(width);
+          const current = width();
+          samples.push(current);
           const sidebarElement = document.querySelector<HTMLElement>(
             '[data-slot="sidebar"][data-state]'
           );
-          if (sidebarElement?.dataset.state === "expanded" && width >= 255.5) {
+          if (
+            sidebarElement?.dataset.state === "expanded" &&
+            current >= 255.5
+          ) {
             resolve();
             return;
           }

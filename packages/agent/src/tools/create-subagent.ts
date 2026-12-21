@@ -10,7 +10,7 @@ import type { DelegatableBot } from "../subagent/delegation";
 import {
   SubagentLimitReachedError,
   SubagentUnavailableError,
-} from "../subagent/factory";
+} from "../subagent/errors";
 import type { ToolOutput } from "./types";
 
 export type CreateSubagentToolRuntime = {

@@ -36,7 +36,7 @@ import type {
   TurnRecord,
 } from "../../src/storage";
 import { getSubagentDefinition } from "../../src/subagent/definitions";
-import { SubagentLimitReachedError } from "../../src/subagent/factory";
+import { SubagentLimitReachedError } from "../../src/subagent/supervisor";
 import type { TimerStore } from "../../src/timers/types";
 import type { AgentToolSet } from "../../src/types";
 import { testResolveModel } from "../helpers/model-target";
@@ -512,6 +512,30 @@ describe("AgentRunner", () => {
     expect(store.endedRuns).toStrictEqual([
       { runId: store.startedRuns[0]?.runId, outcome: "done" },
     ]);
+
+    await runner.shutdown();
+  });
+
+  test("clears the active stream marker when recording the run end fails", async () => {
+    const store = new FakeStore([session("s1")]);
+    store.endRun = () => Promise.reject(new Error("db busy"));
+    const calls = captureAssembly();
+    const runner = createAgentRunner({
+      store: asRunnerStore(store),
+      resolveHost: ({ sessionId }) => hostConfig(sessionId),
+      logger: { warn: () => {} },
+    });
+
+    await runner.createSession({ sessionId: "s1" });
+    await runner.enqueue({ sessionId: "s1", turn: userTurn("turn-1"), model });
+    await vi.waitFor(() => {
+      expect(calls).toHaveLength(1);
+      expect(runner.state().running).toHaveLength(0);
+    });
+
+    expect(store.cleared).toHaveLength(1);
+    expect(store.cleared[0]?.status).toBe("done");
+    expect(store.sessions.get("s1")?.activeStreamId).toBeNull();
 
     await runner.shutdown();
   });
@@ -2162,7 +2186,14 @@ describe("AgentRunner.resume", () => {
       model,
     });
 
-    expect(held).toStrictEqual({ status: "held", awaitingToolApprovals: 1 });
+    expect({
+      held,
+      actions: store.actions,
+    }).toStrictEqual({
+      held: { status: "held", awaitingToolApprovals: 1 },
+      // A partial answer is a write to the turn, not a completed approval action.
+      actions: [],
+    });
     expect(assembled).toHaveLength(0);
     expect(store.updatedTurns[0]?.stepIds).toStrictEqual(new Set(["step-1"]));
 
@@ -2370,6 +2401,33 @@ describe("AgentRunner.compact", () => {
     await finishCompaction();
     await stopping;
     expect(shutdownDone).toBeTruthy();
+  });
+
+  test("keeps the previous status when a compaction stream fails to start", async () => {
+    const store = new FakeStore([session("s1", { status: "done" })]);
+    captureAssembly(
+      (sessionId) =>
+        ({
+          sessionId,
+          stream: () => Promise.reject(new Error("no compaction")),
+          dispose: () => Promise.resolve(),
+        }) as unknown as Agent
+    );
+    const runner = createAgentRunner({
+      store: asRunnerStore(store),
+      resolveHost: ({ sessionId }) => hostConfig(sessionId),
+    });
+
+    await expect(runner.compact("s1", { model })).rejects.toThrow(
+      "no compaction"
+    );
+
+    expect(store.cleared).toStrictEqual([
+      expect.objectContaining({ status: "done", recordActivity: false }),
+    ]);
+    expect(store.endedRuns[0]?.outcome).toBe("failed");
+
+    await runner.shutdown();
   });
 });
 
