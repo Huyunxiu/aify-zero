@@ -27,9 +27,9 @@ Desktop packaging stays on Electron Forge 8 (`apps/desktop/forge.config.ts`) and
   fail fast when the target architecture does not match `process.arch`.
 - `apps/desktop/vite.main.config.mts` bundles `partysocket` and `ws` into the main-process bundle
   so the packaged app does not fail with a missing `ws` module.
-- `packagerConfig.asar.unpack` unpacks both `@lydell` (for `spawn-helper`, with `chmod 0o755`) and
-  `@img` (for `libvips` `.dylib` libraries, which `AutoUnpackNativesPlugin` does not unpack on its
-  own).
+- `packagerConfig.asar.unpack` unpacks both `@lydell` (to keep the macOS `spawn-helper` executable
+  with `chmod 0o755`) and `@img` (for `libvips` `.dylib` libraries, which
+  `AutoUnpackNativesPlugin` does not unpack on its own).
 - `packagerConfig.extendInfo` enables `NSAppTransportSecurity.NSAllowsLocalNetworking` so
   Squirrel.Mac can read the ephemeral `127.0.0.1` loopback feed.
 

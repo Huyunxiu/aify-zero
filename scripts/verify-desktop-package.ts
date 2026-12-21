@@ -157,21 +157,37 @@ export async function verifyDesktopPackage(
     archChecks.push(...libsqlNodes);
   }
 
-  // Verify @lydell/node-pty spawn-helper and execute bit.
-  const spawnHelper = path.join(
-    unpackedModules,
-    "@lydell",
-    `node-pty-${platform}-${arch}`,
-    "prebuilds",
-    `${platform}-${arch}`,
-    "spawn-helper"
+  const ptyFiles = await listFilesRecursive(
+    path.join(unpackedModules, "@lydell")
   );
-  if (!existsSync(spawnHelper)) {
-    problems.push(`Missing unpacked node-pty spawn-helper at ${spawnHelper}`);
-  } else if (!(await isExecutable(spawnHelper))) {
-    problems.push(`spawn-helper is not executable at ${spawnHelper}`);
+  const ptyNodes = ptyFiles.filter(
+    (file) => file.endsWith(".node") && file.includes(`${platform}-${arch}`)
+  );
+  if (ptyNodes.length === 0) {
+    problems.push(
+      `Missing unpacked @lydell node-pty .node binary for ${platform}-${arch}`
+    );
   } else {
-    archChecks.push(spawnHelper);
+    archChecks.push(...ptyNodes);
+  }
+
+  // node-pty produces its spawn-helper only on macOS.
+  if (platform === "darwin") {
+    const spawnHelper = path.join(
+      unpackedModules,
+      "@lydell",
+      `node-pty-${platform}-${arch}`,
+      "prebuilds",
+      `${platform}-${arch}`,
+      "spawn-helper"
+    );
+    if (!existsSync(spawnHelper)) {
+      problems.push(`Missing unpacked node-pty spawn-helper at ${spawnHelper}`);
+    } else if (!(await isExecutable(spawnHelper))) {
+      problems.push(`spawn-helper is not executable at ${spawnHelper}`);
+    } else {
+      archChecks.push(spawnHelper);
+    }
   }
 
   // Verify @img (sharp) native addon and shared libvips library.

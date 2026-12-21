@@ -90,7 +90,7 @@ const config: ForgeConfig = {
   packagerConfig: {
     appBundleId: "com.aifyzero.desktop",
     appCategoryType: "public.app-category.developer-tools",
-    // Unpack full `@lydell` (for `spawn-helper`) and `@img` (for `libvips` `.dylib` files).
+    // Unpack full `@lydell` (macOS `spawn-helper`) and `@img` (for `libvips` `.dylib` files).
     asar: { unpack: "{**/node_modules/@lydell/**,**/node_modules/@img/**}" },
     // `../../packages/db/src/migrations` is copied to Resources/migrations
     // and applied by the packaged main process on startup.
@@ -222,8 +222,8 @@ const config: ForgeConfig = {
         })
       );
 
-      // Preserve execute permission on node-pty's spawn-helper after copying.
-      if (platform === "darwin" || platform === "linux") {
+      // Preserve execute permission on macOS node-pty's spawn-helper after copying.
+      if (platform === "darwin") {
         const spawnHelper = path.join(
           destNodeModulesPath,
           "@lydell",

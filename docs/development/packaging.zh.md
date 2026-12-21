@@ -15,7 +15,7 @@ agent 的解析顺序是 `AIFY_RIPGREP_PATH` -> 随包的 `bin/rg` -> `PATH` 上
 
 - 4 个原生依赖（`@libsql`、`@lydell/node-pty`、`@img/sharp`、`@vscode/ripgrep`）只安装宿主机架构的 `optionalDependencies`。`prePackage` 与 `packageAfterCopy` 会在目标架构与 `process.arch` 不一致时直接失败。
 - `apps/desktop/vite.main.config.mts` 将 `partysocket` 和 `ws` 打进主进程 bundle，避免打包产物启动时报缺失 `ws`。
-- `packagerConfig.asar.unpack` 同时解包 `@lydell`（补回 `spawn-helper` 的 `0o755` 可执行权限）和 `@img`（含 `libvips` `.dylib` 动态库，`AutoUnpackNativesPlugin` 不会自动解包它）。
+- `packagerConfig.asar.unpack` 同时解包 `@lydell`（补回 macOS `spawn-helper` 的 `0o755` 可执行权限）和 `@img`（含 `libvips` `.dylib` 动态库，`AutoUnpackNativesPlugin` 不会自动解包它）。
 - `packagerConfig.extendInfo` 开启 `NSAppTransportSecurity.NSAllowsLocalNetworking`，使 Squirrel.Mac 能读取临时的 `127.0.0.1` 回环更新源。
 
 执行 `vp run package:desktop` 后运行 `vp run verify:desktop`，可校验 bundle 入口、原生模块、动态库、可执行权限、`rg`、SQL 迁移文件、`Info.plist` 和 Mach-O 架构。
