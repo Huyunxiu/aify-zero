@@ -154,12 +154,6 @@ export class SQLiteStore
       settledAt: number;
     }): Promise<void> => {
       await this.#transcripts.indexSettledTurn(settled);
-      await this.#emitMemoryEvent({
-        type: "turn.settled",
-        sessionId: settled.sessionId,
-        turnId: settled.turnId,
-        turnSeq: 0,
-      });
     };
     this.#turns = new TurnStore(db, {
       events: this.#eventLog,
@@ -432,10 +426,6 @@ export class SQLiteStore
     botId: string
   ): Promise<StoredSessionModel[]> {
     return await this.#sessions.listSessionsByBotOrDelegateBotId(botId);
-  }
-
-  async liveSessionIdOf(botId: string): Promise<string | null> {
-    return await this.#sessions.liveSessionIdOf(botId);
   }
 
   async getSessionById(sessionId: string): Promise<StoredSessionModel | null> {

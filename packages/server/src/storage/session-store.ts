@@ -329,32 +329,6 @@ export class SessionStore implements Pick<
     return rows.map(normalizeSessionRow);
   }
 
-  /**
-   * The Session that blocks a Memory Dreaming pass, if one exists.
-   *
-   * A live run, a Side Session, or a Delegated Bot run all use the memory
-   * tools, so any of them keeps the pass out. The answer is one indexed row,
-   * not a list of every Session the Bot ever had.
-   */
-  async liveSessionIdOf(botId: string): Promise<string | null> {
-    const [session] = await this.#db
-      .select({ id: session_table.id })
-      .from(session_table)
-      .where(
-        and(
-          eq(session_table.botId, botId),
-          isNull(session_table.deletedAt),
-          or(
-            isNotNull(session_table.activeStreamId),
-            inArray(session_table.status, ["running", "wait_review"])
-          )
-        )
-      )
-      .limit(1);
-
-    return session?.id ?? null;
-  }
-
   async getSessionById(sessionId: string): Promise<StoredSessionModel | null> {
     const [session] = await this.#db
       .select()
