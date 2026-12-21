@@ -1,6 +1,6 @@
 # 技能正文留在消息历史里
 
-> 中文副本。以 [`0067-a-skill-body-stays-in-the-message-history.md`](./0067-a-skill-body-stays-in-the-message-history.md) 为准。
+> 中文副本。以 [`0083-a-skill-body-stays-in-the-message-history.md`](./0083-a-skill-body-stays-in-the-message-history.md) 为准。
 
 技能是给整条任务用的指令，模型在决定照它做的那一刻读一次。上下文生命周期里有两个环节会
 不声不响地把它抹掉。剪枝把超过 8192 字符的正文中间切掉，只留下开头和结尾的标签，于是正文

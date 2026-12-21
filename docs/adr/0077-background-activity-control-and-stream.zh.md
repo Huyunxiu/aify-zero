@@ -1,6 +1,6 @@
 # 后台活动控制与实时事件流
 
-> 中文副本。以 `0052-background-activity-control-and-stream.md` 为准。
+> 中文副本。以 `0077-background-activity-control-and-stream.md` 为准。
 
 单个会话在单次请求之外可以持有或运行三类 `Background Activity（后台活动）`：落在 `session` 表里的 `Subagent`、由内存 `JobRegistry` 管理的 `Job`，以及落在 `timer` 表里待触发的 `Timer`。此前只有模型循环能列举或停止它们。在会话面板中，用户需要一个统一入口查看全部三类活动，在主会话空闲时也能收到实时状态变化，实时查看 `Job` 输出流，并由人工手动停止、终止或取消单个单元。
 

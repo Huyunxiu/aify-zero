@@ -67,4 +67,4 @@ tsx scripts/generate-icons.ts path/to/app-icon.svg --tray path/to/tray-icon.svg
 `sips` 与 `iconutil`，macOS 自带。因此命令只在 macOS 上跑，也不进 CI。换源之后由人运行，
 并提交二进制。没有检查会报告图标过期。
 
-每条规则的理由写在 [ADR 0036](../adr/0036-an-icon-is-generated-from-its-logo-source.md)。
+每条规则的理由写在 [ADR 0076](../adr/0076-an-icon-is-generated-from-its-logo-source.md)。

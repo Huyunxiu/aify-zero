@@ -1,6 +1,6 @@
 # 跨会话记忆采用记忆适配器隔离的三层 Markdown 作用域
 
-> 中文副本。以 `0071-cross-session-memory-uses-three-markdown-scopes-behind-a-memory-adapter.md` 为准。
+> 中文副本。以 `0085-cross-session-memory-uses-three-markdown-scopes-behind-a-memory-adapter.md` 为准。
 
 跨会话**记忆**以 Markdown 文件的形式存放在沙箱挂载集合之外的三层宿主侧**记忆作用域**（`operator`、
 `bot`、`project`）中，同时原样保留现有的单会话压缩流水线。每层包含可选的 `PINNED.md`（**钉选记忆**）、

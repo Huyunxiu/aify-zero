@@ -1,7 +1,7 @@
 # Replace generated color ramps with declarative CSS themes, `--aify-*` tokens, and `data-part` UI hooks
 
-Previously, [ADR-0052](./0052-generated-theme-pipeline.md) and
-[ADR-0053](./0053-single-mode-palettes-and-surface-linkage.md) generated themes at build
+Previously, [ADR-0078](./0078-generated-theme-pipeline.md) and
+[ADR-0079](./0079-single-mode-palettes-and-surface-linkage.md) generated themes at build
 time from LCH ramps and a single shared recipe (`theme.generated.css`). While that model
 kept contrast uniform, it forced every look through one fixed surface ladder, one border
 formula, and one shadow geometry, making it hard to author distinct UI aesthetics (such as
