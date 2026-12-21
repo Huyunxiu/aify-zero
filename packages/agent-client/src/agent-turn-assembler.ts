@@ -57,69 +57,37 @@ export interface PartRef {
  * 类型里，泛型未定的时候取不到字面量，整张表的键会塌成 `never`。`any`
  * 把它展开成具体的并集，handler 因此能按 key 收到确切的事件类型。
  */
-export type AgentEventType = AgentStreamEvent<any>["type"];
+type AgentEventType = AgentStreamEvent<any>["type"];
 
-/** 事件联合里某个类型的事件。 */
-export type EventOf<K extends AgentEventType> = Extract<
+type EventOf<K extends AgentEventType> = Extract<
   AgentStreamEvent<any>,
   { type: K }
 >;
 
-/** 一个模块声明处理的事件类型。 */
+/** The event types one handler group declares. */
 type CoveredEvents<M> = M extends { events: infer E } ? keyof E : never;
 
 /** 缺的 handler：属性名是事件类型，值永远不存在。 */
 type MissingHandlers<M extends string> = Record<M, never>;
 
-/**
- * 一个事件键一个 handler；参数由类型自动收窄。
- *
- * 键有两种：协议事件类型，或模块自己的 `custom:<kind>`。后者认领的是
- * `custom` 事件里的一种 kind，所以参数类型是 `custom` 事件本身。
- */
-export type AssemblerHandlerMap<TOOLS extends ToolSet> = {
+type AssemblerHandlerMap<TOOLS extends ToolSet> = {
   [K in AgentEventType]: (
     ctx: AssemblerContext<TOOLS>,
     event: EventOf<K>
   ) => void | Promise<void>;
-} & Partial<
-  Record<
-    `custom:${string}`,
-    (
-      ctx: AssemblerContext<TOOLS>,
-      event: EventOf<"custom">
-    ) => void | Promise<void>
-  >
->;
+};
 
-/**
- * 一个模块向装配器贡献的事件处理。
- *
- * 模块只拿到 {@link AssemblerContext}：它不能触发分发，也不能替换整棵
- * transcript。这样模块的边界就是它真正需要的写操作。
- */
-export interface AssemblerModule<TOOLS extends ToolSet> {
-  /** 模块名。重复注册会抛错，注销时按它定位。 */
-  readonly name: string;
-  /** 这个模块处理的事件；没列出来的事件归别的模块。 */
+type CoreHandlerGroup<TOOLS extends ToolSet> = {
   readonly events: Readonly<Partial<AssemblerHandlerMap<TOOLS>>>;
-  /**
-   * 流中断时收尾模块自己的、不挂在 part 上的状态。
-   *
-   * 模块打开的 part 不需要这个钩子：`ctx.openPart` 时登记的收尾动作会被
-   * 执行。只有状态不落在 part 上的模块才需要它。
-   */
-  readonly settle?: (outcome: "aborted" | "error") => void;
-}
+};
 
 /**
- * 模块能拿到的全部能力。
+ * Everything a core handler can use.
  *
- * 方法按用途分段：树的位置、流式 part、工具调用索引、变更记账。分段只用
- * 注释表达，不再套一层命名空间——`ctx.findStep` 只是多一次跳转，方法
- * 总数一个不少。名字本身已经说明用途，扁平之后 handler 也更好读。
+ * The methods are flat and named by purpose: tree location, streaming parts,
+ * the tool index, and change tracking.
  */
-export interface AssemblerContext<TOOLS extends ToolSet> {
+interface AssemblerContext<TOOLS extends ToolSet> {
   findTurn(id: string): AgentTurn<TOOLS> | undefined;
   findStep(id: string): AgentStep<TOOLS> | undefined;
   /** 按 id 插入一条 turn；已存在时只更新索引。 */
@@ -171,23 +139,19 @@ export interface AssemblerContext<TOOLS extends ToolSet> {
     stepId: string,
     toolCallId: string
   ): AgentToolPart<TOOLS> | undefined;
-
-  /** 记录一条 turn 被改动。 */
-  markChanged(turnId: string | undefined): void;
 }
 
-/** 存进 handler 表的签名。单个事件的具体参数在注册处收窄。 */
+/** The handler signature stored in the table. Each handler narrows its event type. */
 type StoredHandler<TOOLS extends ToolSet> = (
   ctx: AssemblerContext<TOOLS>,
   event: AgentStreamEvent<any>
 ) => void | Promise<void>;
 
 /**
- * 把流事件装配成 turn / step / part 树。
+ * Builds the turn / step / part tree from stream events.
  *
- * 分发是一张表：每个事件类型一个 handler，handler 按模块注册。装配器本身
- * 只知道 turn 与 step 的索引、开着的 part 和变更记账；具体 part 怎么长、
- * 怎么收尾，由注册进来的模块决定。
+ * The handler table is fixed: the assembler always uses the same core handlers.
+ * The assembler owns the turn and step indexes, open parts, and change tracking.
  */
 export class AgentTurnAssembler<TOOLS extends ToolSet> {
   turns: AgentTurn<TOOLS>[];
@@ -226,14 +190,7 @@ export class AgentTurnAssembler<TOOLS extends ToolSet> {
   changedSteps: { turnId: string; stepId: string }[] = [];
   private readonly changedStepIds = new Set<string>();
 
-  private readonly handlers = new Map<string, StoredHandler<TOOLS>>();
-  /** 事件类型归哪个模块；注销和冲突检查都用它。 */
-  private readonly handlerOwners = new Map<string, string>();
-  private readonly moduleSettlers = new Map<
-    string,
-    (outcome: "aborted" | "error") => void
-  >();
-  private readonly modules = new Map<string, AssemblerModule<TOOLS>>();
+  private readonly handlers: Map<string, StoredHandler<TOOLS>>;
   /** 未知事件只警告一次：版本偏移时不要让同一句话刷满日志。 */
   private readonly warnedTypes = new Set<string>();
 
@@ -267,14 +224,9 @@ export class AgentTurnAssembler<TOOLS extends ToolSet> {
     }
   }
 
-  constructor({
-    turns,
-    assemblers = [],
-  }: {
-    turns: AgentTurn<TOOLS>[];
-    assemblers?: readonly AssemblerModule<TOOLS>[];
-  }) {
+  constructor({ turns }: { turns: AgentTurn<TOOLS>[] }) {
     this.turns = turns;
+    this.handlers = coreHandlers<TOOLS>();
     this.toolPartMap = new Map<string, AgentToolPart<TOOLS>>();
     this.openPartMap = new Map();
     this.turnsMap = new Map<string, AgentTurn<TOOLS>>();
@@ -347,89 +299,11 @@ export class AgentTurnAssembler<TOOLS extends ToolSet> {
       },
       findToolPart: (turnId, stepId, toolCallId) =>
         this.toolPartMap.get(toolPartKey(turnId, stepId, toolCallId)),
-      markChanged: (turnId) => {
-        this.markChanged(turnId);
-      },
     };
-
-    // 内置模块走和外部模块同一条路：只有一个注册入口。
-    for (const assembler of coreAssemblers<TOOLS>()) {
-      this.registerAssembler(assembler);
-    }
-    for (const assembler of assemblers) {
-      this.registerAssembler(assembler);
-    }
-  }
-
-  /**
-   * 注册一个模块。
-   *
-   * 重复的模块名，或两个模块抢同一个事件类型，都会抛错：这两种错误都只能
-   * 在注册时发现，等到流跑到一半才发现就已经晚了。返回注销函数。
-   */
-  registerAssembler(
-    module: AssemblerModule<TOOLS>,
-    { replace = false }: { replace?: boolean } = {}
-  ): () => void {
-    if (!replace && this.modules.has(module.name)) {
-      throw new Error(
-        `AgentTurnAssembler#registerAssembler module "${module.name}" is already registered`
-      );
-    }
-    if (replace) {
-      this.unregisterAssembler(module.name);
-    }
-
-    for (const [type, handler] of Object.entries(module.events)) {
-      // 键的类型由模块声明保证；这里只防住不是函数的输入。
-      if (typeof handler !== "function") {
-        continue;
-      }
-
-      const owner = this.handlerOwners.get(type);
-      if (owner && !replace) {
-        throw new Error(
-          `AgentTurnAssembler#registerAssembler event "${type}" is already handled by module "${owner}"`
-        );
-      }
-
-      // 注册时 handler 的参数是确切的事件，表按 key 存、按 key 取，所以
-      // 这里放宽一次；收窄发生在注册处，不在分发处。
-      this.handlers.set(type, handler as StoredHandler<TOOLS>);
-      this.handlerOwners.set(type, module.name);
-    }
-
-    if (module.settle) {
-      this.moduleSettlers.set(module.name, module.settle);
-    }
-    this.modules.set(module.name, module);
-
-    return () => {
-      this.unregisterAssembler(module.name);
-    };
-  }
-
-  private unregisterAssembler(name: string): void {
-    const module = this.modules.get(name);
-    if (!module) {
-      return;
-    }
-
-    for (const type of Object.keys(module.events)) {
-      if (this.handlerOwners.get(type) === name) {
-        this.handlers.delete(type);
-        this.handlerOwners.delete(type);
-      }
-    }
-    this.moduleSettlers.delete(name);
-    this.modules.delete(name);
   }
 
   async push(event: AgentStreamEvent<TOOLS>): Promise<void> {
-    // 模块自己的 custom kind 优先：认领之后，这个 kind 不再落成不透明的
-    // custom part；没人认领的 kind 仍然走核心的 `custom` handler。
-    const key = event.type === "custom" ? `custom:${event.kind}` : event.type;
-    const handler = this.handlers.get(key) ?? this.handlers.get(event.type);
+    const handler = this.handlers.get(event.type);
 
     if (!handler) {
       this.warnUnhandled(event.type);
@@ -475,12 +349,6 @@ export class AgentTurnAssembler<TOOLS extends ToolSet> {
 
     for (const step of this.stepsMap.values()) {
       this.settleStepStatus(step, outcome);
-    }
-
-    // 模块自己的状态先收尾，它可能顺带用 `ctx.abandonPart` 撤掉 part；
-    // 剩下的 part 再统一执行打开时登记的收尾动作。
-    for (const settle of this.moduleSettlers.values()) {
-      settle(outcome);
     }
 
     this.closeOpenParts(this.openPartMap.keys());
@@ -710,41 +578,44 @@ function toolPartKey(
   return [turnId, stepId, toolCallId].join("\u0000");
 }
 
-/**
- * 内置模块；名字和注册顺序都只在这里出现。
- *
- * 返回类型写成 `AssemblerModule<TOOLS>[]` 不行：那会把每个模块的键抹成
- * `Partial<...>`，下面的完整性断言就读不到它们。所以数组保持字面量类型，
- * 由每个模块自己的 `satisfies` 保证形状。
- */
-function coreAssemblers<TOOLS extends ToolSet>(): AssemblerModule<TOOLS>[] {
-  const modules = [
-    turnModule<TOOLS>(),
-    stepModule<TOOLS>(),
-    textModule<TOOLS>(),
-    reasoningModule<TOOLS>(),
-    customModule<TOOLS>(),
-    sessionTitleModule<TOOLS>(),
-    extensionPartModule<TOOLS>(),
-    toolModule<TOOLS>(),
-    compactionModule<TOOLS>(),
-    lifecycleModule<TOOLS>(),
+/** Build the fixed handler table from the core handler groups. */
+function coreHandlers<TOOLS extends ToolSet>(): Map<
+  string,
+  StoredHandler<TOOLS>
+> {
+  const groups = [
+    turnHandlers<TOOLS>(),
+    stepHandlers<TOOLS>(),
+    textHandlers<TOOLS>(),
+    reasoningHandlers<TOOLS>(),
+    customHandlers<TOOLS>(),
+    sessionTitleHandlers<TOOLS>(),
+    extensionPartHandlers<TOOLS>(),
+    toolHandlers<TOOLS>(),
+    compactionHandlers<TOOLS>(),
+    lifecycleHandlers<TOOLS>(),
   ];
 
-  // 加一个事件类型却没人处理时，Missing 不是 never，这一行编译失败。
   type Missing = Exclude<
     AgentEventType,
-    CoveredEvents<(typeof modules)[number]>
+    CoveredEvents<(typeof groups)[number]>
   >;
 
-  // 缺哪个事件，这里就要求哪个属性：报错信息直接点名事件类型。
-  return modules satisfies AssemblerModule<TOOLS>[] & MissingHandlers<Missing>;
+  const checked = groups satisfies CoreHandlerGroup<TOOLS>[] &
+    MissingHandlers<Missing>;
+
+  const handlers = new Map<string, StoredHandler<TOOLS>>();
+  for (const group of checked) {
+    for (const [type, handler] of Object.entries(group.events)) {
+      handlers.set(type, handler as StoredHandler<TOOLS>);
+    }
+  }
+  return handlers;
 }
 
 /** turn 的生命周期，以及回合运行中插入的引导消息。 */
-function turnModule<TOOLS extends ToolSet>() {
+function turnHandlers<TOOLS extends ToolSet>() {
   return {
-    name: "turn",
     events: {
       "turn.start": (ctx, event) => {
         const existing = ctx.findTurn(event.turnId);
@@ -796,13 +667,12 @@ function turnModule<TOOLS extends ToolSet>() {
         ctx.insertTurn(event.turn);
       },
     },
-  } satisfies AssemblerModule<TOOLS>;
+  } satisfies CoreHandlerGroup<TOOLS>;
 }
 
 /** step 的生命周期。 */
-function stepModule<TOOLS extends ToolSet>() {
+function stepHandlers<TOOLS extends ToolSet>() {
   return {
-    name: "step",
     events: {
       "step.start": (ctx, event) => {
         const existing = ctx.findStep(event.stepId);
@@ -876,13 +746,12 @@ function stepModule<TOOLS extends ToolSet>() {
         }
       },
     },
-  } satisfies AssemblerModule<TOOLS>;
+  } satisfies CoreHandlerGroup<TOOLS>;
 }
 
 /** 模型写出的文本。 */
-function textModule<TOOLS extends ToolSet>() {
+function textHandlers<TOOLS extends ToolSet>() {
   return {
-    name: "text",
     events: {
       "text.start": (ctx, event) => {
         const part: AgentTextPart = {
@@ -924,13 +793,12 @@ function textModule<TOOLS extends ToolSet>() {
         ctx.closePart(event);
       },
     },
-  } satisfies AssemblerModule<TOOLS>;
+  } satisfies CoreHandlerGroup<TOOLS>;
 }
 
 /** 模型的推理文本。 */
-function reasoningModule<TOOLS extends ToolSet>() {
+function reasoningHandlers<TOOLS extends ToolSet>() {
   return {
-    name: "reasoning",
     events: {
       "reasoning.start": (ctx, event) => {
         const part: AgentReasoningPart = {
@@ -970,13 +838,12 @@ function reasoningModule<TOOLS extends ToolSet>() {
         ctx.closePart(event);
       },
     },
-  } satisfies AssemblerModule<TOOLS>;
+  } satisfies CoreHandlerGroup<TOOLS>;
 }
 
 /** provider 自带的、装配器不解释的内容。 */
-function customModule<TOOLS extends ToolSet>() {
+function customHandlers<TOOLS extends ToolSet>() {
   return {
-    name: "custom",
     events: {
       custom: (ctx, event) => {
         const part: AgentCustomContentPart = {
@@ -987,13 +854,12 @@ function customModule<TOOLS extends ToolSet>() {
         ctx.appendPart(event.stepId, part);
       },
     },
-  } satisfies AssemblerModule<TOOLS>;
+  } satisfies CoreHandlerGroup<TOOLS>;
 }
 
 /** 会话标题。 */
-function sessionTitleModule<TOOLS extends ToolSet>() {
+function sessionTitleHandlers<TOOLS extends ToolSet>() {
   return {
-    name: "session-title",
     events: {
       "session.title.start": (ctx, event) => {
         const part: AgentSessionTitlePart = {
@@ -1019,13 +885,12 @@ function sessionTitleModule<TOOLS extends ToolSet>() {
         ctx.closePart(event);
       },
     },
-  } satisfies AssemblerModule<TOOLS>;
+  } satisfies CoreHandlerGroup<TOOLS>;
 }
 
 /** 工具调用的状态机。 */
-function toolModule<TOOLS extends ToolSet>() {
+function toolHandlers<TOOLS extends ToolSet>() {
   return {
-    name: "tool",
     events: {
       "tool.input-start": (ctx, event) => {
         if (event.dynamic) {
@@ -1266,13 +1131,12 @@ function toolModule<TOOLS extends ToolSet>() {
         }
       },
     },
-  } satisfies AssemblerModule<TOOLS>;
+  } satisfies CoreHandlerGroup<TOOLS>;
 }
 
 /** 压缩标记：开始即可见，失败不留痕迹。 */
-function compactionModule<TOOLS extends ToolSet>() {
+function compactionHandlers<TOOLS extends ToolSet>() {
   return {
-    name: "compaction",
     events: {
       "compaction.start": (ctx, event) => {
         const step = ctx.findStep(event.stepId);
@@ -1332,11 +1196,11 @@ function compactionModule<TOOLS extends ToolSet>() {
         ctx.abandonPart(event.id);
       },
     },
-  } satisfies AssemblerModule<TOOLS>;
+  } satisfies CoreHandlerGroup<TOOLS>;
 }
 
 /** Declarative extension content part lifecycle. */
-function extensionPartModule<TOOLS extends ToolSet>() {
+function extensionPartHandlers<TOOLS extends ToolSet>() {
   const findPartInStep = (
     ctx: AssemblerContext<TOOLS>,
     stepId: string,
@@ -1355,7 +1219,6 @@ function extensionPartModule<TOOLS extends ToolSet>() {
   };
 
   return {
-    name: "extension-part",
     events: {
       "extension.part.upsert": (ctx, event) => {
         const open = ctx.findOpenPart(event);
@@ -1460,13 +1323,12 @@ function extensionPartModule<TOOLS extends ToolSet>() {
         ctx.retractPart(event.turnId, event.stepId, event.id, "extension");
       },
     },
-  } satisfies AssemblerModule<TOOLS>;
+  } satisfies CoreHandlerGroup<TOOLS>;
 }
 
 /** 不改变 transcript 的事件。 */
-function lifecycleModule<TOOLS extends ToolSet>() {
+function lifecycleHandlers<TOOLS extends ToolSet>() {
   return {
-    name: "lifecycle",
     events: {
       error: (_ctx, event) => {
         console.error("AgentTurnAssembler#push error", event.error);
@@ -1475,7 +1337,7 @@ function lifecycleModule<TOOLS extends ToolSet>() {
         // 不改变任何东西
       },
     },
-  } satisfies AssemblerModule<TOOLS>;
+  } satisfies CoreHandlerGroup<TOOLS>;
 }
 
 function createTurn<TOOLS extends ToolSet>(

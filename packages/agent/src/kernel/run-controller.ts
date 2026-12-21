@@ -377,7 +377,6 @@ export class RunController {
 
         const turnId = await session.startTurn({
           turns: originalTurns,
-          assemblers: extensions.listAssemblers(),
         });
 
         const turn = await turnRunner.run({

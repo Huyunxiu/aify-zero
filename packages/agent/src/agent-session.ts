@@ -1,9 +1,5 @@
 import { AgentTurnAssembler, heldApprovalTurn } from "@workspace/agent-client";
-import type {
-  AgentTurn,
-  AssemblerModule,
-  CompactionRecord,
-} from "@workspace/agent-client";
+import type { AgentTurn, CompactionRecord } from "@workspace/agent-client";
 import type { LanguageModelUsage, ModelMessage } from "ai";
 
 import { projectHistory } from "./compaction/project";
@@ -15,14 +11,6 @@ import { generateTurnId } from "./utils/id-util";
 
 export type AgentSessionOptions = {
   turns: AgentTurn<AgentToolSet>[];
-  assembler?: AgentTurnAssembler<AgentToolSet>;
-  /**
-   * 这个 turn 可用的装配模块。
-   *
-   * 扩展在会话级收集，turn 开始时注入一次：turn 中途变化只影响下一个
-   * turn，重放才有确定的结果。
-   */
-  assemblers?: readonly AssemblerModule<AgentToolSet>[];
 };
 
 export class AgentSession {
@@ -57,14 +45,10 @@ export class AgentSession {
     this.lastUsage = this.projected.usageAnchor;
   }
 
-  async startTurn({
-    turns,
-    assemblers = [],
-  }: AgentSessionOptions): Promise<string> {
+  async startTurn({ turns }: AgentSessionOptions): Promise<string> {
     await this.loadTurns({ turns });
     this.assembler = new AgentTurnAssembler<AgentToolSet>({
       turns: this.turns,
-      assemblers,
     });
     // A run continues the turn it holds at the head, and starts a new one
     // otherwise. A turn that ended earlier is history: writing it again would
