@@ -191,6 +191,20 @@ describe("memory oRPC router", () => {
     ).toBeTruthy();
   });
 
+  test("maps a manual Dreaming run with no model to MODEL_NOT_FOUND", async () => {
+    const empty = await createTestServer("aify-memory-no-model-");
+    try {
+      await expect(
+        empty.client.memory.dream({ scope: "operator" })
+      ).rejects.toMatchObject({
+        code: "MODEL_NOT_FOUND",
+        data: { providerId: "", modelId: "" },
+      });
+    } finally {
+      await empty.close();
+    }
+  });
+
   test("maps invalid paths, missing files, and missing scopes to typed API errors", async () => {
     await expect(
       client.memory.state({ scope: "bot", scopeId: "missing-bot" })
