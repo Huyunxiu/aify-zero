@@ -15,6 +15,23 @@ import type { Stack } from "./harness";
 const ADDED = "Probe provider";
 const MODEL = "fake-fast";
 const OTHER_MODEL = "fake-other";
+const UPDATED_MODEL = "fake-new";
+
+type SettingsSnapshot = {
+  defaultModel?: { providerId: string; modelId: string } | null;
+  providers?: {
+    id: string;
+    models: Record<string, unknown>[];
+    name: string;
+  }[];
+};
+
+async function savedSettings(
+  stack: Stack
+): Promise<SettingsSnapshot | undefined> {
+  const saved = await postRpc(stack, "setting/get", {});
+  return (saved.json as { json?: SettingsSnapshot }).json;
+}
 
 async function openProviderSettings(
   page: Page,
@@ -32,13 +49,12 @@ test("a provider and its models are created on one page", async ({ page }) => {
   let failed = false;
 
   try {
-    stack = await startStack({
-      scenario: {
-        models: [MODEL, OTHER_MODEL],
-        name: "provider-models",
-        rules: [{ answer: "OK" }],
-      },
-    });
+    const scenario = {
+      models: [MODEL, OTHER_MODEL],
+      name: "provider-models",
+      rules: [{ answer: "OK" }],
+    };
+    stack = await startStack({ scenario });
     await openProviderSettings(page, stack.loginUrl);
 
     await page.getByRole("button", { name: "Add provider" }).click();
@@ -66,12 +82,19 @@ test("a provider and its models are created on one page", async ({ page }) => {
       page.getByRole("button", { name: "Create provider (1 model)" })
     ).toBeEnabled();
 
+    scenario.models = [MODEL, UPDATED_MODEL];
+    const updatedModel = page.getByRole("checkbox", {
+      name: UPDATED_MODEL,
+      exact: true,
+    });
     const secondFetch = page.waitForRequest((request) =>
       request.url().includes("listModels")
     );
     await fetchModels.click();
     await secondFetch;
     await expect(fetchModels).toBeEnabled();
+    await expect(updatedModel).toBeVisible();
+    await expect(otherModel).toHaveCount(0);
     await expect(model).toBeVisible();
     await expect(model).toBeChecked();
     await expect(
@@ -80,22 +103,18 @@ test("a provider and its models are created on one page", async ({ page }) => {
 
     await page.getByRole("button", { name: "Select all results" }).click();
     await expect(model).toBeChecked();
-    await expect(otherModel).toBeChecked();
+    await expect(updatedModel).toBeChecked();
 
-    await page.getByRole("button", { name: `Remove ${OTHER_MODEL}` }).click();
-    await expect(otherModel).not.toBeChecked();
+    await page.getByRole("button", { name: `Remove ${UPDATED_MODEL}` }).click();
+    await expect(updatedModel).not.toBeChecked();
     await expect(
       page.getByRole("button", { name: "Create provider (1 model)" })
     ).toBeVisible();
-    await otherModel.check();
-    await expect(otherModel).toBeChecked();
+    await updatedModel.check();
+    await expect(updatedModel).toBeChecked();
     await expect(
       page.getByRole("button", { name: "Create provider (2 models)" })
     ).toBeVisible();
-
-    await expect(
-      page.getByRole("combobox", { name: "Default model for new sessions" })
-    ).toHaveCount(0);
 
     await page
       .getByRole("button", { name: "Create provider (2 models)" })
@@ -104,19 +123,7 @@ test("a provider and its models are created on one page", async ({ page }) => {
       page.getByRole("button", { name: ADDED, exact: true })
     ).toBeVisible();
 
-    const saved = await postRpc(stack, "setting/get", {});
-    const settings = (
-      saved.json as {
-        json?: {
-          providers?: {
-            id: string;
-            name: string;
-            models: Record<string, unknown>[];
-          }[];
-          defaultModel?: { providerId: string; modelId: string } | null;
-        };
-      }
-    ).json;
+    const settings = await savedSettings(stack);
     const provider = settings?.providers?.find((entry) => entry.name === ADDED);
     expect(provider).toBeDefined();
     expect(provider?.models).toHaveLength(2);
@@ -125,8 +132,8 @@ test("a provider and its models are created on one page", async ({ page }) => {
         expect.objectContaining({ active: true, id: MODEL, name: MODEL }),
         expect.objectContaining({
           active: true,
-          id: OTHER_MODEL,
-          name: OTHER_MODEL,
+          id: UPDATED_MODEL,
+          name: UPDATED_MODEL,
         }),
       ])
     );
@@ -203,6 +210,7 @@ test("the edit dialog adds models in a separate dialog", async ({ page }) => {
         name: "Search models or enter a model id",
       })
     ).toHaveCount(0);
+    await expect(addModels).toBeFocused();
     await expect(page.getByRole("button", { name: "Edit model" })).toHaveCount(
       0
     );
@@ -216,9 +224,32 @@ test("the edit dialog adds models in a separate dialog", async ({ page }) => {
       })
     ).toHaveCount(0);
     await expect(addModels).toBeVisible();
+    await expect(addModels).toBeFocused();
     await expect(page.getByRole("button", { name: "Edit model" })).toHaveCount(
       0
     );
+
+    await addModels.click();
+    await page.getByRole("checkbox", { name: MODEL, exact: true }).check();
+    await page.getByRole("button", { name: "Add 1" }).click();
+    await expect(
+      page.getByRole("button", { name: "Edit model" })
+    ).toBeVisible();
+
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(
+      page.getByRole("button", { name: "Edit target", exact: true })
+    ).toBeVisible();
+    const beforeSave = await savedSettings(stack);
+    expect(
+      beforeSave?.providers?.find((entry) => entry.name === "Edit target")
+        ?.models
+    ).toHaveLength(0);
+
+    await page
+      .getByRole("button", { name: "Edit target", exact: true })
+      .click();
+    await expect(addModels).toBeVisible();
 
     await addModels.click();
     await page.getByRole("checkbox", { name: MODEL, exact: true }).check();
@@ -236,6 +267,31 @@ test("the edit dialog adds models in a separate dialog", async ({ page }) => {
     await expect(
       page.getByRole("button", { name: "Edit target", exact: true })
     ).toContainText("1 model");
+
+    await page
+      .getByRole("button", { name: "Edit target", exact: true })
+      .click();
+    await page
+      .getByPlaceholder("https://api.example.com/v1")
+      .fill("http://127.0.0.1:1/v1");
+    await expect(
+      page.getByRole("button", { name: "Edit model" })
+    ).toBeVisible();
+
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(
+      page.getByRole("button", { name: "Edit target", exact: true })
+    ).toContainText("1 model");
+
+    const afterEdit = await savedSettings(stack);
+    const editedProvider = afterEdit?.providers?.find(
+      (entry) => entry.name === "Edit target"
+    );
+    expect(editedProvider?.models).toHaveLength(1);
+    expect(editedProvider?.models?.[0]).toMatchObject({
+      id: MODEL,
+      name: MODEL,
+    });
   } catch (error) {
     failed = true;
     throw error;
@@ -268,7 +324,14 @@ test("a failed model list still accepts a model id entered by hand", async ({
         .getByRole("alert")
         .filter({ hasText: /model list could not be read/u })
     ).toBeVisible();
-    await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
+    const retry = page.getByRole("button", { name: "Retry" });
+    await expect(retry).toBeVisible();
+    const retryRequest = page.waitForRequest((request) =>
+      request.url().includes("listModels")
+    );
+    await retry.click();
+    await retryRequest;
+    await expect(retry).toBeVisible();
 
     const search = page.getByRole("textbox", {
       name: "Search models or enter a model id",
@@ -297,7 +360,9 @@ test("a failed model list still accepts a model id entered by hand", async ({
   }
 });
 
-test("changing the endpoint clears the fetched models", async ({ page }) => {
+test("changing a connection field clears the fetched models", async ({
+  page,
+}) => {
   let stack: Stack | undefined;
   let failed = false;
 
@@ -310,37 +375,67 @@ test("changing the endpoint clears the fetched models", async ({ page }) => {
     await page
       .getByPlaceholder("https://api.example.com/v1")
       .fill(stack.fake.baseURL);
-    await page.getByRole("button", { name: "Fetch models" }).click();
 
     const model = page.getByRole("checkbox", { name: MODEL, exact: true });
-    await expect(model).toBeVisible();
-    await model.check();
-    await expect(
-      page.getByRole("button", { name: `Remove ${MODEL}` })
-    ).toBeVisible();
+    const fetchModels = page.getByRole("button", { name: "Fetch models" });
+    const expectModelsCleared = async () => {
+      await expect(
+        page.getByRole("button", { name: `Remove ${MODEL}` })
+      ).toHaveCount(0);
+      await expect(page.getByRole("checkbox")).toHaveCount(0);
+      await expect(
+        page.getByRole("button", { name: "Create provider (0 models)" })
+      ).toBeDisabled();
+    };
+    const fetchAndSelect = async () => {
+      await fetchModels.click();
+      await expect(model).toBeVisible();
+      await model.check();
+      await expect(
+        page.getByRole("button", { name: `Remove ${MODEL}` })
+      ).toBeVisible();
+    };
 
-    // A name change keeps the selected models.
+    await fetchAndSelect();
+
+    // A name change keeps the fetched rows and the selected models.
     await page
       .getByPlaceholder("e.g. OpenRouter")
       .fill("Back provider renamed");
     await expect(
       page.getByRole("button", { name: `Remove ${MODEL}` })
     ).toBeVisible();
+    await expect(model).toBeVisible();
 
+    await page.getByRole("button", { name: "Responses", exact: true }).click();
+    await expectModelsCleared();
+    await page
+      .getByRole("button", { name: "Chat Completions", exact: true })
+      .click();
+
+    await fetchAndSelect();
+    const apiKey = page.getByPlaceholder("e.g. sk-...");
+    await apiKey.click();
+    await apiKey.fill("probe-key");
+    await expectModelsCleared();
+
+    await fetchAndSelect();
+    await page
+      .getByRole("button", { name: "Extra headers", exact: true })
+      .click();
+    await page
+      .getByRole("textbox", { name: "Extra headers" })
+      .fill("X-Probe: yes");
+    await expectModelsCleared();
+
+    await fetchAndSelect();
     await page
       .getByPlaceholder("https://api.example.com/v1")
       .fill("http://127.0.0.1:1/v1");
-    await expect(
-      page.getByRole("button", { name: `Remove ${MODEL}` })
-    ).toHaveCount(0);
-    await expect(
-      page.getByRole("button", { name: "Create provider (0 models)" })
-    ).toBeDisabled();
-    await expect(
-      page.getByRole("button", { name: "Fetch models" })
-    ).toBeVisible();
+    await expectModelsCleared();
+    await expect(fetchModels).toBeVisible();
 
-    await page.getByRole("button", { name: "Fetch models" }).click();
+    await fetchModels.click();
     await expect(
       page
         .getByRole("alert")

@@ -19,7 +19,10 @@ const models: ProviderModelList["models"] = [
 
 let unmount: (() => void) | undefined;
 
-function mountPicker() {
+function mountPicker(options?: {
+  modelList?: ProviderModelList["models"];
+  selected?: ProviderModelRow[];
+}) {
   const onSelectedChange = vi.fn<(models: ProviderModelRow[]) => void>();
   const container = document.createElement("div");
   document.body.append(container);
@@ -28,9 +31,14 @@ function mountPicker() {
   act(() => {
     root.render(
       <ProviderModelPicker
-        modelList={{ error: "", fetch: () => {}, models, phase: "ready" }}
+        modelList={{
+          error: "",
+          fetch: () => {},
+          models: options?.modelList ?? models,
+          phase: "ready",
+        }}
         onSelectedChange={onSelectedChange}
-        selected={[]}
+        selected={options?.selected ?? []}
       />
     );
   });
@@ -61,6 +69,17 @@ function manualModelButton(
   return [...container.querySelectorAll<HTMLButtonElement>("button")].find(
     (button) => button.textContent?.includes("as a model id")
   );
+}
+
+function modelCheckboxes(container: HTMLElement): HTMLElement[] {
+  return [...container.querySelectorAll<HTMLElement>('[role="checkbox"]')];
+}
+
+async function checkModel(element: HTMLElement): Promise<void> {
+  await act(async () => {
+    element.click();
+    await Promise.resolve();
+  });
 }
 
 async function typeSearch(
@@ -99,6 +118,7 @@ describe(ProviderModelPicker, () => {
     const { container, onSelectedChange } = mountPicker();
     const field = await typeSearch(container, "FAKE-FAST");
 
+    expect(modelCheckboxes(container)).toHaveLength(1);
     expect(manualModelButton(container)).toBeUndefined();
     await pressEnter(field);
     expect(onSelectedChange).not.toHaveBeenCalled();
@@ -108,15 +128,58 @@ describe(ProviderModelPicker, () => {
     const { container, onSelectedChange } = mountPicker();
     const field = await typeSearch(container, "fake fast");
 
+    expect(modelCheckboxes(container)).toHaveLength(1);
     expect(manualModelButton(container)).toBeUndefined();
     await pressEnter(field);
     expect(onSelectedChange).not.toHaveBeenCalled();
+  });
+
+  test("a returned model keeps its declared capabilities and context", async () => {
+    const { container, onSelectedChange } = mountPicker({
+      modelList: [
+        {
+          context: 128_000,
+          id: "capable",
+          input: ["text", "image"],
+          name: "Capable",
+          output: ["text"],
+        },
+        {
+          id: "partial",
+          input: ["text", "image"],
+          name: "Partial",
+        },
+      ],
+    });
+    const checkboxes = modelCheckboxes(container);
+    expect(checkboxes).toHaveLength(2);
+    const [capable, partial] = checkboxes;
+    if (capable === undefined || partial === undefined) {
+      throw new Error("The picker did not render two model checkboxes");
+    }
+
+    await checkModel(capable);
+    expect(onSelectedChange).toHaveBeenLastCalledWith([
+      {
+        active: true,
+        id: "capable",
+        limit: { context: 128_000 },
+        modalities: { input: ["text", "image"], output: ["text"] },
+        name: "Capable",
+      },
+    ]);
+
+    await checkModel(partial);
+    expect(onSelectedChange).toHaveBeenLastCalledWith([
+      { active: true, id: "partial", name: "Partial" },
+    ]);
   });
 
   test("an unknown search value is offered as a manual model", async () => {
     const { container, onSelectedChange } = mountPicker();
     const field = await typeSearch(container, "new-model");
 
+    expect(modelCheckboxes(container)).toHaveLength(0);
     expect(manualModelButton(container)).toBeDefined();
     await pressEnter(field);
     expect(onSelectedChange).toHaveBeenCalledWith([
