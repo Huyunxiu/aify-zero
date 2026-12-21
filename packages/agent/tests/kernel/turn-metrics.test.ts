@@ -11,7 +11,6 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { AgentContext } from "../../src/agent-context.js";
 import { AgentSession } from "../../src/agent-session.js";
 import { Agent } from "../../src/agents.js";
-import type { AgentInbox } from "../../src/inbox/agent-inbox.js";
 import type { ModelGateway } from "../../src/kernel/model-gateway.js";
 import type { AgentStore } from "../../src/storage/index.js";
 import type { SessionRecord } from "../../src/storage/types.js";
@@ -68,6 +67,21 @@ const sessionRow: SessionRecord = {
 class FakeStore {
   readonly begun: unknown[] = [];
   readonly updated: { id: string; turn: AgentTurn<AgentToolSet> }[] = [];
+  readonly inbox: FakeInbox;
+
+  constructor(inbox: FakeInbox = new FakeInbox()) {
+    this.inbox = inbox;
+  }
+
+  listInboxItems(): Promise<InboxItem[]> {
+    return this.inbox.listSteering();
+  }
+
+  claimSteeringTurns(
+    input: Parameters<AgentStore["claimSteeringTurns"]>[0]
+  ): ReturnType<AgentStore["claimSteeringTurns"]> {
+    return this.inbox.claimSteeringTurns(input);
+  }
 
   getSessionById(): Promise<SessionRecord> {
     return Promise.resolve(sessionRow);
@@ -180,7 +194,7 @@ const toolCallMessage = {
 };
 
 const makeAgent = (gateway: ModelGateway, inbox = new FakeInbox()) => {
-  const store = new FakeStore();
+  const store = new FakeStore(inbox);
   const session = new AgentSession({ turns: [] });
   const context = new AgentContext({
     sandbox: testSandbox("/tmp", "/tmp/session-1"),
@@ -196,7 +210,6 @@ const makeAgent = (gateway: ModelGateway, inbox = new FakeInbox()) => {
     sessionId: "session-1",
     session,
     store: store as unknown as AgentStore,
-    inbox: inbox as unknown as AgentInbox,
     context,
     model: testModel(),
     resolveModel: testResolveModel,

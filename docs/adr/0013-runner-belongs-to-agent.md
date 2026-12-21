@@ -5,7 +5,7 @@ resumed tool approvals, stopped runs, compacted history, and forked sessions; `S
 claimed inbox items, paused, and woke sessions; and `serve.ts` ran startup recovery.
 `packages/agent` held only a single-run loop. As a result, callers that wanted to embed the
 agent had to rewrite those three layers, while the server reached deep into agent internals
-(`AgentSession`, `STREAM_REGISTRY`, `AgentInbox`, and recovery).
+(`AgentSession`, `STREAM_REGISTRY`, the inbox, and recovery).
 
 This decision moves session progression into `packages/agent` behind one entry point:
 `AgentRunner`. It owns the inbox loop, pause and wake control, startup recovery, session

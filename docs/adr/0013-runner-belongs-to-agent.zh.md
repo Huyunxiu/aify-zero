@@ -5,7 +5,7 @@
 会话的推进过去放在 `packages/server`：`SessionLifecycle` 负责开回合、恢复审批、停止、压缩和
 fork，`SessionRunner` 负责从收件箱取件、暂停和唤醒，启动恢复写在 `serve.ts`。`packages/agent`
 只包含单次运行的循环。结果是想复用 agent 的调用方必须把这三层重写一遍，而服务端又反过来深
-引用 agent 的内部对象（`AgentSession`、`STREAM_REGISTRY`、`AgentInbox` 与恢复模块）。
+引用 agent 的内部对象（`AgentSession`、`STREAM_REGISTRY`、收件箱与恢复模块）。
 
 这个决定把会话的推进收回 `packages/agent`，对外只留一个入口：`AgentRunner`。它拥有收件箱循环、
 暂停与唤醒控制、启动恢复、会话操作（`createSession`、`resume`、`stop`、`compact`、`fork`、
