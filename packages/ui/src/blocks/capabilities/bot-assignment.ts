@@ -10,7 +10,6 @@ export type BotGlobalMcpSelection = {
 
 export type CapabilityAssignmentBot = {
   readonly id: string;
-  readonly isDefault: boolean;
   readonly name: string;
   readonly avatarPath: string | null;
   readonly skills: BotSkillsConfig;

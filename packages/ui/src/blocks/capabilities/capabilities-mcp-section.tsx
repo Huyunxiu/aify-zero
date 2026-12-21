@@ -13,7 +13,6 @@ import { computeNextBotMcpConfig, isBotUsingGlobalMcp } from "./bot-assignment";
 import type { CapabilityAssignmentBot } from "./bot-assignment";
 import { BotAssignmentPopover } from "./bot-assignment-popover";
 
-/** Global MCP Servers section inside `/capabilities/mcp`. */
 export function CapabilitiesMcpSection() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();

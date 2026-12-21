@@ -19,7 +19,6 @@ const hostSkill: CapabilitySkillRow = {
   origin: { kind: "host", dir: ".aify-studio" },
   enabled: true,
   toggleable: true,
-  metadata: {},
 };
 
 const disabledHostSkill: CapabilitySkillRow = {
@@ -31,7 +30,6 @@ const disabledHostSkill: CapabilitySkillRow = {
   origin: { kind: "host", dir: ".agents" },
   enabled: false,
   toggleable: true,
-  metadata: {},
 };
 
 const builtinSkill: CapabilitySkillRow = {
@@ -44,7 +42,6 @@ const builtinSkill: CapabilitySkillRow = {
   enabled: true,
   toggleable: false,
   overriddenBy: { kind: "host", dir: ".agents" },
-  metadata: {},
 };
 
 describe("Capabilities Skills view", () => {
@@ -72,7 +69,6 @@ describe("Capabilities Skills view", () => {
         bots={[
           {
             id: "default",
-            isDefault: true,
             name: "Default Bot",
             avatarPath: null,
             skills: { globalMode: "all", globalNames: [] },
@@ -83,7 +79,7 @@ describe("Capabilities Skills view", () => {
         onOpenRoot={noop}
         onRefresh={noop}
         onSearchChange={noop}
-        onSelectSkill={noop}
+        onSelectSkillKey={noop}
         onSourceFilterChange={noop}
         onToggleBot={noop}
         onToggleEnabled={noop}
@@ -120,7 +116,7 @@ describe("Capabilities Skills view", () => {
         onOpenRoot={noop}
         onRefresh={noop}
         onSearchChange={noop}
-        onSelectSkill={noop}
+        onSelectSkillKey={noop}
         onSourceFilterChange={noop}
         onToggleBot={noop}
         onToggleEnabled={noop}

@@ -1091,7 +1091,6 @@
       "originBuiltin": "Built-in",
       "alwaysOn": "Always on",
       "enabled": "Enable skill",
-      "openGlobalFolders": "Open folder",
       "openFolder": "Open folder",
       "folderMissing": "Not created",
       "overriddenBy": "Overridden by global skill in {{dir}}",

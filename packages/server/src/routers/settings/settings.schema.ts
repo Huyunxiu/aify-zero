@@ -143,7 +143,8 @@ export const userSettingsSchema = z.object({
    * 跑在 UTC 服务器上时宿主时区不是用户的时区，这里给用户一个能写死的地方。
    */
   timeZone: z.string().nullable(),
-  /** Custom Shortcut bindings.
+  /**
+   * Custom Shortcut bindings.
    *
    * Only a difference from the built-in default is stored, so a Shortcut added
    * later inherits its default without a migration.

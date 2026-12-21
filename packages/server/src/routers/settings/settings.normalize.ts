@@ -217,7 +217,6 @@ function normalizeTimeZone(input: unknown): string | null {
   return typeof input === "string" && isTimeZone(input) ? input : null;
 }
 
-/** Normalize disabled global skill names to a sorted, unique, non-empty list. */
 function normalizeDisabledGlobalSkills(input: unknown): string[] {
   if (!Array.isArray(input)) {
     return [];

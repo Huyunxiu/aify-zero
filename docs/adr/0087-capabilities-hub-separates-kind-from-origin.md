@@ -29,7 +29,6 @@ Skills, Project Skills, and **Built-in Skills** intact.
   and updates global MCP inheritance through `updateGlobalMcp`, so private `mcp.servers` and `env`
   credentials never leave the server for global assignment actions.
 - `disabledGlobalSkills` suppresses only `category === "global"` inside `SkillManager.scan`, so
-  disabling a global override of a **Built-in Skill** cleanly restores the built-in copy
-  (ADR-0071).
+  disabling a global override of a **Built-in Skill** restores the built-in copy (ADR-0071).
 - `McpHost` remains the single authority for uniqueness checks and reconciliation before save
   (ADR-0047).

@@ -261,7 +261,6 @@ export type McpServerManagerProps = {
   /** Display-only filter query; mutations always operate on the full `servers` list. */
   searchQuery?: string;
   headerStart?: React.ReactNode;
-  hideHeader?: boolean;
   renderServerExtra?: (server: McpServerRow) => React.ReactNode;
   isSaving?: boolean;
   onSaveServers: (nextServers: McpServerRow[]) => Promise<void>;
@@ -286,7 +285,6 @@ export function McpServerManager({
   emptyText,
   searchQuery = "",
   headerStart,
-  hideHeader = false,
   renderServerExtra,
   isSaving = false,
   onSaveServers,
@@ -394,17 +392,15 @@ export function McpServerManager({
 
   return (
     <div className="flex flex-col">
-      {hideHeader ? null : (
-        <SettingGroupHeader className="flex-row items-center justify-between gap-2">
-          {headerStart ?? (
-            <SettingGroupTitle className="text-base">{title}</SettingGroupTitle>
-          )}
-          <Button size="sm" onClick={openCreate}>
-            <PlusIcon />
-            {t("settings.mcp.addServer")}
-          </Button>
-        </SettingGroupHeader>
-      )}
+      <SettingGroupHeader className="flex-row items-center justify-between gap-2">
+        {headerStart ?? (
+          <SettingGroupTitle className="text-base">{title}</SettingGroupTitle>
+        )}
+        <Button size="sm" onClick={openCreate}>
+          <PlusIcon />
+          {t("settings.mcp.addServer")}
+        </Button>
+      </SettingGroupHeader>
 
       <SettingGroup>
         {servers.length === 0 ? (

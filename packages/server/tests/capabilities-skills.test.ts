@@ -153,7 +153,6 @@ describe("Capabilities global skills and MCP assignment", () => {
       firstDisable.disabledGlobalSkills
     );
 
-    // Unrelated settings patch must preserve disabledGlobalSkills.
     await server.client.setting.update({ language: "zh-CN" });
     const settings = await server.client.setting.get();
     expect(settings.disabledGlobalSkills).toStrictEqual([
@@ -201,7 +200,6 @@ describe("Capabilities global skills and MCP assignment", () => {
       enabled: false,
     });
 
-    // Bot settings still list selected global skills while flagging them globally disabled.
     const botSkills = await server.client.bot.listSkills({ botId: bot.id });
     expect(botSkills.disabledGlobalSkills).toStrictEqual([
       "only-global",
@@ -211,7 +209,6 @@ describe("Capabilities global skills and MCP assignment", () => {
       "only-global"
     );
 
-    // Session resources omit globally disabled skills, keep Bot-private and Built-in skills.
     const resources = await server.client.session.listSessionResources({
       sessionId: "uncreated-preview",
       botId: bot.id,
@@ -221,7 +218,6 @@ describe("Capabilities global skills and MCP assignment", () => {
       ARTIFACT_HTML_SKILL_NAME,
     ]);
 
-    // Run assembly omits globally disabled skills while keeping Bot-private and Built-in skills.
     await server.client.setting.update({
       providers: [
         {
@@ -261,7 +257,6 @@ describe("Capabilities global skills and MCP assignment", () => {
         skillsSection.includes(`**${ARTIFACT_HTML_SKILL_NAME}**`)
     ).toBeTruthy();
 
-    // Re-enabling restores the Bot's preserved selection automatically.
     await server.client.skill.setGlobalEnabled({
       name: "only-global",
       enabled: true,
@@ -319,7 +314,6 @@ describe("Capabilities global skills and MCP assignment", () => {
       data: { kind: "duplicate-name", value: "docs" },
     });
 
-    // Assignment projection omits private servers and env credentials.
     const assignments = await server.client.bot.listCapabilityAssignments();
     const row = assignments.bots.find((entry) => entry.id === bot.id);
     expect(row?.mcp).toStrictEqual({

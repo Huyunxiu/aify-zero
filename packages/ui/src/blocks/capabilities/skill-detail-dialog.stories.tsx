@@ -7,7 +7,6 @@ import { SkillDetailDialog } from "./skill-detail-dialog";
 const bots = [
   {
     id: DEFAULT_BOT_ID,
-    isDefault: true,
     name: "Aify",
     avatarPath: null,
     skills: { globalMode: "all" as const, globalNames: [] },
@@ -15,7 +14,6 @@ const bots = [
   },
   {
     id: "bot-review",
-    isDefault: false,
     name: "Review Bot",
     avatarPath: null,
     skills: { globalMode: "selected" as const, globalNames: ["tdd"] },
@@ -38,7 +36,6 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-/** A host global Skill with path actions, Bot assignment, and SKILL.md body. */
 export const HostGlobal: Story = {
   args: {
     skill: {
@@ -50,12 +47,10 @@ export const HostGlobal: Story = {
       origin: { kind: "host", dir: ".agents" },
       enabled: true,
       toggleable: true,
-      metadata: {},
     },
   },
 };
 
-/** A Built-in Skill that is currently overridden by a host global copy. */
 export const BuiltinOverridden: Story = {
   args: {
     skill: {
@@ -68,7 +63,6 @@ export const BuiltinOverridden: Story = {
       enabled: true,
       toggleable: false,
       overriddenBy: { kind: "host", dir: ".agents" },
-      metadata: {},
     },
   },
 };

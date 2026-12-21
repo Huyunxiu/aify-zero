@@ -1091,7 +1091,6 @@
       "originBuiltin": "内置",
       "alwaysOn": "常开",
       "enabled": "启用 Skill",
-      "openGlobalFolders": "打开目录",
       "openFolder": "打开目录",
       "folderMissing": "未创建",
       "overriddenBy": "已被 {{dir}} 中的同名全局 Skill 覆盖",

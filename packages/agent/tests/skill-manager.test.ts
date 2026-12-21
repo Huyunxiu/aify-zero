@@ -21,7 +21,6 @@ import type { SkillCategory, SkillInfo } from "../src/skill/skill-types.js";
 
 const DIRS = [".agents"];
 
-/** Writes a SKILL.md into `<homeDir>/<dir>/skills/<skillDir>/`. */
 const writeHomeSkill = async (
   homeDir: string,
   dir: string,

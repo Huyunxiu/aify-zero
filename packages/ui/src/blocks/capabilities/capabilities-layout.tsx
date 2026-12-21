@@ -13,12 +13,6 @@ import { useTranslation } from "react-i18next";
 
 import { CAPABILITY_SECTIONS } from "./sections";
 
-/**
- * Shell of the top-level `/capabilities` page.
- *
- * Uses the same main-pane Island layout as Automations so the sidebar stays
- * visible and the active Session Host remains mounted behind it.
- */
 export function CapabilitiesLayout() {
   const { t } = useTranslation();
   const { state: sidebarState } = useSidebar();

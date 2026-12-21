@@ -57,7 +57,11 @@ import {
   normalizeDelegation,
 } from "./bot-delegation";
 import type { BotRepository } from "./bot.repository";
-import type { CreateBotInput, UpdateBotInput } from "./bot.schema";
+import type {
+  CreateBotInput,
+  UpdateBotGlobalMcpInput,
+  UpdateBotInput,
+} from "./bot.schema";
 
 export interface NormalizedBot {
   id: string;
@@ -354,7 +358,6 @@ export function createBotService(deps: BotServiceDeps) {
       const bot = normalizeBotRow(row);
       return {
         id: bot.id,
-        isDefault: bot.isDefault,
         name: bot.name,
         avatarPath: bot.avatarPath,
         skills: bot.skills,
@@ -367,11 +370,7 @@ export function createBotService(deps: BotServiceDeps) {
   };
 
   /** Update only a Bot's global MCP inheritance while preserving its private servers server-side. */
-  const updateBotGlobalMcp = async (input: {
-    botId: string;
-    globalMode: BotMcpConfig["globalMode"];
-    globalServerIds: string[];
-  }) => {
+  const updateBotGlobalMcp = async (input: UpdateBotGlobalMcpInput) => {
     const current = await resolveBotForRun(deps.bots, input.botId);
     const updated = await updateBot({
       botId: current.id,

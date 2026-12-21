@@ -22,7 +22,6 @@ export type BotAssignmentChecklistProps = {
   readonly onToggle: (bot: CapabilityAssignmentBot, checked: boolean) => void;
 };
 
-/** Reusable checklist showing which Bots inherit or select one global capability. */
 export function BotAssignmentChecklist({
   bots,
   isUsing,
@@ -84,7 +83,6 @@ export type BotAssignmentPopoverProps = BotAssignmentChecklistProps & {
   readonly label?: string;
 };
 
-/** Compact row trigger displaying active Bot count and opening the assignment popover. */
 export function BotAssignmentPopover({
   bots,
   isUsing,

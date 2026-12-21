@@ -7,7 +7,7 @@ import {
   SKILL_DIRS,
   SkillManager,
 } from "@workspace/agent/skill";
-import type { SkillDiagnostic, SkillMetadata } from "@workspace/agent/skill";
+import type { SkillDiagnostic } from "@workspace/agent/skill";
 import z from "zod";
 
 import { publicProcedure } from "../../index";
@@ -28,7 +28,6 @@ export interface CapabilitySkillItem {
   readonly toggleable: boolean;
   readonly overriddenBy?: { readonly kind: "host"; readonly dir: string };
   readonly diagnostics?: readonly SkillDiagnostic[];
-  readonly metadata: SkillMetadata;
 }
 
 export interface GlobalSkillRootInfo {
@@ -39,7 +38,6 @@ export interface GlobalSkillRootInfo {
 
 /** Create global skill listing and toggle procedures bound to one server runtime. */
 export function createSkillRouter(runtime: ServerRuntime) {
-  // GET /skills — list all skills (legacy endpoint)
   const list = publicProcedure
     .route({ method: "GET", path: "/skills" })
     .handler(async () => {
@@ -56,7 +54,6 @@ export function createSkillRouter(runtime: ServerRuntime) {
       };
     });
 
-  // GET /skills/global — list host global skills and Built-in Skills with origin and enable state
   const listGlobal = publicProcedure
     .route({ method: "GET", path: "/skills/global" })
     .handler(
@@ -64,7 +61,6 @@ export function createSkillRouter(runtime: ServerRuntime) {
         skills: CapabilitySkillItem[];
         roots: GlobalSkillRootInfo[];
         diagnostics: SkillDiagnostic[];
-        disabledGlobalSkills: string[];
       }> => {
         const manager = new SkillManager({ dirs: SKILL_DIRS });
         const [builtinSkills, settings] = await Promise.all([
@@ -99,7 +95,6 @@ export function createSkillRouter(runtime: ServerRuntime) {
           ...(skill.diagnostics === undefined
             ? {}
             : { diagnostics: skill.diagnostics }),
-          metadata: skill.metadata,
         }));
 
         const builtinItems: CapabilitySkillItem[] = builtinSkills.map(
@@ -122,7 +117,6 @@ export function createSkillRouter(runtime: ServerRuntime) {
               ...(skill.diagnostics === undefined
                 ? {}
                 : { diagnostics: skill.diagnostics }),
-              metadata: skill.metadata,
             };
           }
         );
@@ -139,12 +133,10 @@ export function createSkillRouter(runtime: ServerRuntime) {
           skills: [...hostItems, ...builtinItems],
           roots,
           diagnostics: manager.scanDiagnostics,
-          disabledGlobalSkills: settings.disabledGlobalSkills,
         };
       }
     );
 
-  // POST /skills/global/toggle — atomically enable or disable one host global skill
   const setGlobalEnabled = publicProcedure
     .route({ method: "POST", path: "/skills/global/toggle" })
     .input(

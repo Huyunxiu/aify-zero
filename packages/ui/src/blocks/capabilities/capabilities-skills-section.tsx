@@ -64,12 +64,12 @@ export type CapabilitiesSkillsViewProps = {
   readonly isFetching?: boolean;
   readonly isToggling?: boolean;
   readonly busyBotId?: string | null;
-  readonly selectedSkillName?: string | null;
+  readonly selectedSkillKey?: string | null;
   readonly onSearchChange: (value: string) => void;
   readonly onSourceFilterChange: (value: SkillSourceFilter) => void;
   readonly onRefresh: () => void;
   readonly onOpenRoot: (root: GlobalSkillRootRow) => void;
-  readonly onSelectSkill: (name: string | null) => void;
+  readonly onSelectSkillKey: (key: string | null) => void;
   readonly onToggleEnabled: (name: string, enabled: boolean) => void;
   readonly onToggleBot: (
     skillName: string,
@@ -100,7 +100,6 @@ export function filterCapabilitySkills(
   });
 }
 
-/** Presentational view for the `/capabilities/skills` section. */
 export function CapabilitiesSkillsView({
   skills,
   roots,
@@ -112,12 +111,12 @@ export function CapabilitiesSkillsView({
   isFetching = false,
   isToggling = false,
   busyBotId,
-  selectedSkillName = null,
+  selectedSkillKey = null,
   onSearchChange,
   onSourceFilterChange,
   onRefresh,
   onOpenRoot,
-  onSelectSkill,
+  onSelectSkillKey,
   onToggleEnabled,
   onToggleBot,
 }: CapabilitiesSkillsViewProps) {
@@ -135,11 +134,11 @@ export function CapabilitiesSkillsView({
     (skill) => skill.origin.kind === "builtin"
   ).length;
   const selectedSkill =
-    selectedSkillName === null
+    selectedSkillKey === null
       ? null
       : (skills.find((skill) => {
           const key = `${skill.origin.kind}:${skill.name}`;
-          return key === selectedSkillName;
+          return key === selectedSkillKey;
         }) ?? null);
 
   return (
@@ -207,7 +206,7 @@ export function CapabilitiesSkillsView({
             render={<Button size="sm" type="button" variant="outline" />}
           >
             <FolderOpenIcon />
-            {t("capabilities.skills.openGlobalFolders")}
+            {t("capabilities.skills.openFolder")}
             <ChevronDown />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-72">
@@ -282,7 +281,7 @@ export function CapabilitiesSkillsView({
                   <button
                     className="flex min-w-0 flex-1 cursor-pointer flex-col gap-1 text-left focus-visible:rounded-sm focus-visible:outline-1 focus-visible:outline-ring"
                     onClick={() => {
-                      onSelectSkill(rowKey);
+                      onSelectSkillKey(rowKey);
                     }}
                     type="button"
                   >
@@ -374,7 +373,7 @@ export function CapabilitiesSkillsView({
         isToggling={isToggling}
         onOpenChange={(open) => {
           if (!open) {
-            onSelectSkill(null);
+            onSelectSkillKey(null);
           }
         }}
         onToggleBot={onToggleBot}
@@ -385,15 +384,12 @@ export function CapabilitiesSkillsView({
   );
 }
 
-/** Container connecting `/capabilities/skills` to server queries and mutations. */
 export function CapabilitiesSkillsSection() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [searchQuery, setSearchQuery] = useState("");
   const [sourceFilter, setSourceFilter] = useState<SkillSourceFilter>("all");
-  const [selectedSkillName, setSelectedSkillName] = useState<string | null>(
-    null
-  );
+  const [selectedSkillKey, setSelectedSkillKey] = useState<string | null>(null);
   const [busyBotId, setBusyBotId] = useState<string | null>(null);
 
   const skillsQuery = useQuery({
@@ -484,7 +480,7 @@ export function CapabilitiesSkillsSection() {
         void skillsQuery.refetch();
       }}
       onSearchChange={setSearchQuery}
-      onSelectSkill={setSelectedSkillName}
+      onSelectSkillKey={setSelectedSkillKey}
       onSourceFilterChange={setSourceFilter}
       onToggleBot={(skillName, bot, checked) => {
         void handleToggleBot(skillName, bot, checked);
@@ -494,7 +490,7 @@ export function CapabilitiesSkillsSection() {
       }}
       roots={roots}
       searchQuery={searchQuery}
-      selectedSkillName={selectedSkillName}
+      selectedSkillKey={selectedSkillKey}
       skills={skills}
       sourceFilter={sourceFilter}
     />

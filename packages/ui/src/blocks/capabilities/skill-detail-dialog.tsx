@@ -1,4 +1,4 @@
-import type { SkillDiagnostic, SkillMetadata } from "@workspace/agent-client";
+import type { SkillDiagnostic } from "@workspace/agent-client";
 import { Badge } from "@workspace/ui/components/badge";
 import { Button } from "@workspace/ui/components/button";
 import {
@@ -33,7 +33,6 @@ export type CapabilitySkillRow = {
   readonly toggleable: boolean;
   readonly overriddenBy?: { readonly kind: "host"; readonly dir: string };
   readonly diagnostics?: readonly SkillDiagnostic[];
-  readonly metadata: SkillMetadata;
 };
 
 export type SkillDetailDialogProps = {
@@ -50,7 +49,6 @@ export type SkillDetailDialogProps = {
   ) => void;
 };
 
-/** Inspect one global or Built-in Skill: origin, path, diagnostics, body, and Bot assignment. */
 export function SkillDetailDialog({
   skill,
   bots,
