@@ -1,17 +1,12 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
-
-import type { Database } from "@workspace/db";
-import { closeDb, createDb, migrateDb } from "@workspace/db";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test } from "vitest";
 
 import type { MemoryLifecycleEvent } from "../../src/memory/adapter";
-import { SQLiteStore } from "../../src/storage/sqlite-store";
+import type { SQLiteStore } from "../../src/storage/sqlite-store";
+import { openTestStore } from "../helpers";
+import type { TestStore } from "../helpers";
 import { userTurn } from "../helpers/compaction-fixtures";
 
-let directory: string;
-let db: Database;
+let opened: TestStore | undefined;
 let store: SQLiteStore;
 
 async function saveTurn(
@@ -31,15 +26,9 @@ async function saveTurn(
 }
 
 describe("session lifecycle events", () => {
-  beforeEach(async () => {
-    directory = mkdtempSync(path.join(tmpdir(), "aify-lifecycle-events-"));
-    db = createDb({ url: `file:${path.join(directory, "test.db")}` });
-    await migrateDb(db);
-  });
-
   afterEach(() => {
-    closeDb(db);
-    rmSync(directory, { force: true, recursive: true });
+    opened?.close();
+    opened = undefined;
   });
 
   test("reports fork, idle, promote, and delete writes and skips no-op writes", async () => {
@@ -47,7 +36,7 @@ describe("session lifecycle events", () => {
     // Every listener reads the row back at event time, so the assertion fails
     // if an event is emitted before its write lands.
     const observed: unknown[] = [];
-    store = new SQLiteStore(db, {
+    opened = await openTestStore("aify-lifecycle-events-", {
       onMemoryLifecycleEvent: async (event) => {
         events.push(event);
         switch (event.type) {
@@ -96,6 +85,7 @@ describe("session lifecycle events", () => {
         }
       },
     });
+    ({ store } = opened);
 
     await store.saveSession({
       id: "s-parent",
@@ -179,30 +169,55 @@ describe("session lifecycle events", () => {
     });
   });
 
-  test("a failing lifecycle listener does not fail the session write", async () => {
+  test("a failing lifecycle listener does not fail any session write", async () => {
     const seen: string[] = [];
-    store = new SQLiteStore(db, {
+    opened = await openTestStore("aify-lifecycle-events-", {
       onMemoryLifecycleEvent: (event) => {
         seen.push(event.type);
         throw new Error("memory adapter unavailable");
       },
     });
+    ({ store } = opened);
 
     await store.saveSession({
-      id: "s-fail",
-      title: "Fail",
+      id: "s-parent",
+      title: "Parent",
       metadata: {},
       kind: "main",
     });
-    await store.setActiveStream("s-fail", "stream-1", {
+    await saveTurn("s-parent", "u1", "first");
+    const forked = await store.saveSession({
+      id: "s-fork",
+      title: "Fork",
+      metadata: {},
+      kind: "side",
+      parentSessionId: "s-parent",
+      forkedFromSessionId: "s-parent",
+      activeHeadId: "u1",
+    });
+    const promoted = await store.promoteSession("s-fork");
+    await store.setActiveStream("s-fork", "stream-1", {
       recordActivity: false,
     });
+    const cleared = await store.clearActiveStream(
+      "s-fork",
+      "stream-1",
+      "done",
+      { recordActivity: false }
+    );
+    const deleted = await store.deleteSession("s-fork", new Date());
 
-    await expect(
-      store.clearActiveStream("s-fail", "stream-1", "done", {
-        recordActivity: false,
-      })
-    ).resolves.toBe(1);
-    expect(seen).toStrictEqual(["session.idle"]);
+    expect({ forked, promoted, cleared, deleted, seen }).toStrictEqual({
+      forked: true,
+      promoted: 1,
+      cleared: 1,
+      deleted: { removed: true, sessionIds: ["s-fork"] },
+      seen: [
+        "session.forked",
+        "session.promoted",
+        "session.idle",
+        "session.deleted",
+      ],
+    });
   });
 });

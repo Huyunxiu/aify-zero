@@ -1,16 +1,20 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 
 import type { Database } from "@workspace/db";
-import { closeDb, createDb, migrateDb, turn_table } from "@workspace/db";
+import { turn_table } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
+import { createSessionEventLog } from "../../src/storage/event-log";
+import { EVENT_LOG_FILE } from "../../src/storage/event-log/codec";
+import { createSessionLocks } from "../../src/storage/session-lock";
 import { SQLiteStore } from "../../src/storage/sqlite-store";
+import { openTestStore } from "../helpers";
+import type { TestStore } from "../helpers";
 import { userTurn } from "../helpers/compaction-fixtures";
 
-let directory: string;
+let opened: TestStore;
 let db: Database;
 let store: SQLiteStore;
 
@@ -42,15 +46,13 @@ const turnIdsOf = async (sessionId: string): Promise<string[]> => {
 
 describe("store maintenance passes", () => {
   beforeEach(async () => {
-    directory = mkdtempSync(path.join(tmpdir(), "aify-store-maintenance-"));
-    db = createDb({ url: `file:${path.join(directory, "test.db")}` });
-    await migrateDb(db);
-    store = new SQLiteStore(db);
+    opened = await openTestStore("aify-store-maintenance-");
+    ({ db } = opened);
+    ({ store } = opened);
   });
 
   afterEach(() => {
-    closeDb(db);
-    rmSync(directory, { force: true, recursive: true });
+    opened.close();
   });
 
   test("reconcileInterruptedEventLogs restores rows of sessions with an active stream only", async () => {
@@ -78,6 +80,71 @@ describe("store maintenance passes", () => {
       written: 1,
       active: ["t-active"],
       idle: [],
+    });
+  });
+
+  test("reconcileInterruptedEventLogs keeps going past an unreadable session log", async () => {
+    const sessionsDir = path.join(opened.dir, "sessions");
+    const jsonlStore = new SQLiteStore(opened.db, {
+      eventLog: createSessionEventLog({
+        db: opened.db,
+        settings: { backend: "jsonl", compressIdleDays: 0 },
+        sessionDirOf: (sessionId) => path.join(sessionsDir, sessionId),
+        locks: createSessionLocks(),
+      }),
+    });
+    await jsonlStore.saveSession({
+      id: "s-broken",
+      title: "Broken",
+      metadata: {},
+      kind: "main",
+    });
+    await jsonlStore.saveTurn({
+      id: "t-broken",
+      sessionId: "s-broken",
+      type: "user",
+      createdAt: new Date(1),
+      content: userTurn("t-broken", "broken log"),
+    });
+    await jsonlStore.setActiveStream("s-broken", "stream-broken", {
+      recordActivity: false,
+    });
+    await jsonlStore.saveSession({
+      id: "s-good",
+      title: "Good",
+      metadata: {},
+      kind: "main",
+    });
+    await jsonlStore.saveTurn({
+      id: "t-good",
+      sessionId: "s-good",
+      type: "user",
+      createdAt: new Date(1),
+      content: userTurn("t-good", "good log"),
+    });
+    await jsonlStore.setActiveStream("s-good", "stream-good", {
+      recordActivity: false,
+    });
+
+    await db.delete(turn_table).where(eq(turn_table.sessionId, "s-broken"));
+    await db.delete(turn_table).where(eq(turn_table.sessionId, "s-good"));
+
+    // A directory where the hot log file belongs makes the read fail with an
+    // error that no parser can turn into an empty record.
+    const brokenLog = path.join(sessionsDir, "s-broken", EVENT_LOG_FILE);
+    rmSync(brokenLog, { force: true });
+    mkdirSync(brokenLog, { recursive: true });
+
+    const written = await jsonlStore.reconcileInterruptedEventLogs();
+
+    expect({
+      written,
+      broken: await turnIdsOf("s-broken"),
+      good: await turnIdsOf("s-good"),
+    }).toStrictEqual({
+      written: 1,
+      broken: [],
+      good: ["t-good"],
     });
   });
 });
