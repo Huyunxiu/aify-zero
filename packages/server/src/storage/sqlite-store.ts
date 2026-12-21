@@ -43,16 +43,11 @@ import type {
   OutboxCandidate,
   OutboxStore as OutboxPort,
 } from "../outbox/types";
-import {
-  mapTranscriptPageArtifactReferences,
-  mapTurnRecordArtifactReferences,
-  mapTurnStepPageArtifactReferences,
-  mapTurnSummaryEntryArtifactReferences,
-} from "./artifact-fork-references";
 import type { ForkArtifactReferences } from "./artifact-fork-references";
 import { SqliteEventLog } from "./event-log/sqlite";
 import type { SessionEventLog } from "./event-log/types";
 import { DEFAULT_COMPRESS_IDLE_DAYS } from "./event-log/types";
+import { ForkReferencedReads } from "./fork-referenced-reads";
 import { InboxStore } from "./inbox-store";
 import { OutboxStore } from "./outbox-store";
 import { RunStore } from "./run-store";
@@ -77,8 +72,6 @@ export {
   MAX_TURN_STEP_PAGE_SIZE,
 } from "./step-store";
 export { MAX_TRANSCRIPT_PAGE_SIZE } from "./turn-branch";
-
-const NO_FORK_ARTIFACT_REFERENCES: ForkArtifactReferences = new Map();
 
 /** What one store instance composes over its database. */
 export type SQLiteStoreOptions = {
@@ -136,14 +129,11 @@ export class SQLiteStore
   readonly #timers: TimerStore;
   readonly #runs: RunStore;
   readonly #transcripts: TranscriptIndex;
-  readonly #forkArtifactReferences:
-    | ((sessionId: string) => Promise<ForkArtifactReferences>)
-    | undefined;
+  readonly #reads: ForkReferencedReads;
   readonly #lifecycle: SessionLifecycle;
   readonly #maintenance: SessionMaintenance;
 
   constructor(db: Database, options: SQLiteStoreOptions = {}) {
-    this.#forkArtifactReferences = options.forkArtifactReferences;
     const locks = options.locks ?? createSessionLocks();
     const eventLog = options.eventLog ?? new SqliteEventLog(db, locks);
     this.#transcripts = new TranscriptIndex(db);
@@ -162,6 +152,13 @@ export class SQLiteStore
       locks,
       resolveTurnOwner: (sessionId, turnId) =>
         this.#branch.findTurnOwnerSessionId(sessionId, turnId),
+    });
+    this.#reads = new ForkReferencedReads({
+      branch: this.#branch,
+      steps: this.#steps,
+      ...(options.forkArtifactReferences === undefined
+        ? {}
+        : { forkArtifactReferences: options.forkArtifactReferences }),
     });
     this.#events = new SessionEventStore({
       events: eventLog,
@@ -350,29 +347,11 @@ export class SQLiteStore
     return await this.#sessions.addSessionAllowRule(sessionId, rule);
   }
 
-  /**
-   * Every turn and step reader below resolves Fork Artifact References through
-   * this one map. The raw Session Event Log reader does not: it returns facts,
-   * not a turn for a reader to open.
-   */
-  async #readForkArtifactReferences(
-    sessionId: string
-  ): Promise<ForkArtifactReferences> {
-    return (
-      (await this.#forkArtifactReferences?.(sessionId)) ??
-      NO_FORK_ARTIFACT_REFERENCES
-    );
-  }
-
   async getBranchTurns(
     sessionId: string,
     options?: TurnBranchRead
   ): Promise<TurnRecord[]> {
-    const turns = await this.#branch.getBranchTurns(sessionId, options);
-    const forkReferences = await this.#readForkArtifactReferences(sessionId);
-    return turns.map((turn) =>
-      mapTurnRecordArtifactReferences(turn, forkReferences)
-    );
+    return await this.#reads.getBranchTurns(sessionId, options);
   }
 
   /**
@@ -395,11 +374,7 @@ export class SQLiteStore
     afterStepSeq?: number;
     limit?: number;
   }): Promise<TurnStepPage> {
-    const page = await this.#steps.listTurnSteps(input);
-    const forkReferences = await this.#readForkArtifactReferences(
-      input.sessionId
-    );
-    return mapTurnStepPageArtifactReferences(page, forkReferences);
+    return await this.#reads.listTurnSteps(input);
   }
 
   async listTranscriptPage(input: {
@@ -408,19 +383,11 @@ export class SQLiteStore
     limit?: number;
     activeStreamId?: string;
   }): Promise<TranscriptPage> {
-    const page = await this.#branch.listTranscriptPage(input);
-    const forkReferences = await this.#readForkArtifactReferences(
-      input.sessionId
-    );
-    return mapTranscriptPageArtifactReferences(page, forkReferences);
+    return await this.#reads.listTranscriptPage(input);
   }
 
   async listTurnSummaries(sessionId: string): Promise<TurnSummaryEntry[]> {
-    const entries = await this.#branch.listTurnSummaries(sessionId);
-    const forkReferences = await this.#readForkArtifactReferences(sessionId);
-    return entries.map((entry) =>
-      mapTurnSummaryEntryArtifactReferences(entry, forkReferences)
-    );
+    return await this.#reads.listTurnSummaries(sessionId);
   }
 
   async listSessionEvents(input: {
