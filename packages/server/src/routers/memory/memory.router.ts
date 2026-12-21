@@ -3,8 +3,10 @@ import type { MemoryScope, MemoryScopeRef } from "@workspace/agent-client";
 import { ApiError, ErrorMap } from "../../errors";
 import { publicProcedure } from "../../index";
 import {
+  MemoryDreamBusyError,
   MemoryFileExistsError,
   MemoryFileNotFoundError,
+  MemoryModelNotFoundError,
   PinnedMemoryProtectedError,
 } from "../../memory/adapter";
 import type { ServerRuntime } from "../../runtime";
@@ -75,6 +77,22 @@ function mapStoreError(error: unknown, path: string): never {
   if (error instanceof Error) {
     throw new ApiError("MEMORY_FILE_INVALID", {
       data: { path, reason: error.message },
+      cause: error,
+    });
+  }
+  throw error;
+}
+
+function mapDreamError(error: unknown): never {
+  if (error instanceof MemoryDreamBusyError) {
+    throw new ApiError("MEMORY_DREAM_BUSY", {
+      data: { scope: error.scope, scopeId: error.scopeId },
+      cause: error,
+    });
+  }
+  if (error instanceof MemoryModelNotFoundError) {
+    throw new ApiError("MODEL_NOT_FOUND", {
+      data: { providerId: "", modelId: "" },
       cause: error,
     });
   }
@@ -215,13 +233,17 @@ export function createMemoryRouter(runtime: ServerRuntime) {
                 ? {}
                 : { scopeId: input.scopeId }),
             });
-      const run = await memoryAdapter.triggerDreaming({
-        ...(ref === undefined
-          ? {}
-          : { scope: ref.scope, scopeId: ref.scopeId }),
-        trigger: "manual",
-      });
-      return { run };
+      try {
+        const run = await memoryAdapter.triggerDreaming({
+          ...(ref === undefined
+            ? {}
+            : { scope: ref.scope, scopeId: ref.scopeId }),
+          trigger: "manual",
+        });
+        return { run };
+      } catch (error) {
+        mapDreamError(error);
+      }
     });
 
   const listRuns = publicProcedure

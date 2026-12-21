@@ -12,6 +12,7 @@ import type { Extension, SessionKind } from "@workspace/agent";
 import { MEMORY_NOTE_MAX_BYTES } from "@workspace/agent-client";
 import type {
   MemoryDreamRun,
+  MemoryDreamRunScope,
   MemoryDreamTrigger,
   MemoryFileBody,
   MemoryMoveResult,
@@ -48,6 +49,27 @@ export class MemoryFileExistsError extends Error {
     super(`Memory file already exists: ${path}`);
     this.name = "MemoryFileExistsError";
     this.path = path;
+  }
+}
+
+/** Another Dreaming run is already active for the requested scope. */
+export class MemoryDreamBusyError extends Error {
+  readonly scope: MemoryDreamRunScope;
+  readonly scopeId: string;
+
+  constructor(scope: MemoryDreamRunScope, scopeId: string) {
+    super(`Another Dreaming run is already active for ${scope}/${scopeId}.`);
+    this.name = "MemoryDreamBusyError";
+    this.scope = scope;
+    this.scopeId = scopeId;
+  }
+}
+
+/** No model is configured for Dreaming. */
+export class MemoryModelNotFoundError extends Error {
+  constructor() {
+    super("No model is configured for Dreaming.");
+    this.name = "MemoryModelNotFoundError";
   }
 }
 

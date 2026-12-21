@@ -21,7 +21,10 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import { createDataPaths } from "../../src/config";
 import type { MemoryLifecycleEvent } from "../../src/memory/adapter";
-import { PinnedMemoryProtectedError } from "../../src/memory/adapter";
+import {
+  MemoryDreamBusyError,
+  PinnedMemoryProtectedError,
+} from "../../src/memory/adapter";
 import { createMarkdownDreamingAdapter } from "../../src/memory/markdown-dreaming";
 import { createDreamRunRepository } from "../../src/memory/markdown-dreaming/dream-run.repository";
 import { createDreamingService } from "../../src/memory/markdown-dreaming/dreaming.service";
@@ -1191,7 +1194,7 @@ describe("DreamingService & MarkdownDreamingAdapter", () => {
         scopeId: DEFAULT_BOT_ID,
         trigger: "manual",
       })
-    ).rejects.toMatchObject({ code: "MEMORY_DREAM_BUSY" });
+    ).rejects.toBeInstanceOf(MemoryDreamBusyError);
 
     releaseModel();
     await expect(first).resolves.toMatchObject({ status: "done" });
