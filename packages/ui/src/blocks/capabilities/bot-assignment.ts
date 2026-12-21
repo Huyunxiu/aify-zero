@@ -127,7 +127,7 @@ export function computeNextBotMcpConfig(
     return {
       mcp: {
         globalMode: "selected",
-        globalServerIds: [...remaining],
+        globalServerIds: [...remaining].toSorted(),
       },
       modeChangedFromAll: true,
     };
@@ -142,7 +142,7 @@ export function computeNextBotMcpConfig(
   return {
     mcp: {
       globalMode: "selected",
-      globalServerIds: [...next],
+      globalServerIds: [...next].toSorted(),
     },
     modeChangedFromAll: false,
   };

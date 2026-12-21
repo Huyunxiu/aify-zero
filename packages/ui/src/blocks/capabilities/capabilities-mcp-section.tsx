@@ -1,7 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getErrorMessage } from "@workspace/shared/errors";
 import { Input } from "@workspace/ui/components/input";
-import { toast } from "@workspace/ui/components/toast";
 import { SearchIcon } from "@workspace/ui/icons";
 import { client } from "@workspace/ui/lib/orpc";
 import { useState } from "react";
@@ -10,14 +8,15 @@ import { useTranslation } from "react-i18next";
 import { McpServerManager } from "../mcp/mcp-server-manager";
 import type { McpServerRow } from "../mcp/mcp-server-manager";
 import { computeNextBotMcpConfig, isBotUsingGlobalMcp } from "./bot-assignment";
-import type { CapabilityAssignmentBot } from "./bot-assignment";
-import { BotAssignmentPopover } from "./bot-assignment-popover";
+import {
+  BotAssignmentPopover,
+  useCapabilityBotToggle,
+} from "./bot-assignment-popover";
 
 export function CapabilitiesMcpSection() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [searchQuery, setSearchQuery] = useState("");
-  const [busyBotId, setBusyBotId] = useState<string | null>(null);
 
   const serversQuery = useQuery({
     queryKey: ["settings"],
@@ -67,43 +66,23 @@ export function CapabilitiesMcpSection() {
   const bots = assignmentsQuery.data?.bots ?? [];
   const allServerIds = servers.map((server) => server.id);
 
-  const handleToggleBot = async (
-    serverId: string,
-    bot: CapabilityAssignmentBot,
-    checked: boolean
-  ) => {
-    const { mcp: nextMcp, modeChangedFromAll } = computeNextBotMcpConfig(
-      bot.mcp,
-      serverId,
-      checked,
-      allServerIds
-    );
-    setBusyBotId(bot.id);
-    try {
+  const { busyBotIds, toggle: toggleBot } = useCapabilityBotToggle({
+    botQueryKey: "bot-mcp-status",
+    save: async (serverId, bot, checked) => {
+      const { mcp: nextMcp, modeChangedFromAll } = computeNextBotMcpConfig(
+        bot.mcp,
+        serverId,
+        checked,
+        allServerIds
+      );
       await client.bot.updateGlobalMcp({
         botId: bot.id,
         globalMode: nextMcp.globalMode,
         globalServerIds: nextMcp.globalServerIds,
       });
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["capability-assignments"] }),
-        queryClient.invalidateQueries({ queryKey: ["bots"] }),
-        queryClient.invalidateQueries({ queryKey: ["bot-mcp-status", bot.id] }),
-      ]);
-      if (modeChangedFromAll) {
-        toast({
-          description: t("capabilities.bots.convertedFromAll", {
-            bot: bot.name,
-          }),
-          type: "info",
-        });
-      }
-    } catch (error) {
-      toast({ description: getErrorMessage(error), type: "error" });
-    } finally {
-      setBusyBotId(null);
-    }
-  };
+      return { modeChangedFromAll };
+    },
+  });
 
   return (
     <McpServerManager
@@ -136,12 +115,12 @@ export function CapabilitiesMcpSection() {
       renderServerExtra={(server) => (
         <BotAssignmentPopover
           bots={bots}
-          busyBotId={busyBotId}
+          busyBotIds={busyBotIds}
           isAllMode={(bot) => bot.mcp.globalMode === "all"}
           isUsing={(bot) => isBotUsingGlobalMcp(bot.mcp, server.id)}
           label={`${t("capabilities.bots.assignTitle")} ${server.name}`}
           onToggle={(bot, checked) => {
-            void handleToggleBot(server.id, bot, checked);
+            void toggleBot(server.id, bot, checked);
           }}
         />
       )}

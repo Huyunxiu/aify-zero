@@ -32,8 +32,6 @@ import {
   SettingGroup,
   SettingItem,
   SettingItemActions,
-  SettingItemDescription,
-  SettingItemTitle,
   SettingSeparator,
 } from "../settings/setting-frame";
 import {
@@ -41,8 +39,14 @@ import {
   isBotUsingGlobalSkill,
 } from "./bot-assignment";
 import type { CapabilityAssignmentBot } from "./bot-assignment";
-import { BotAssignmentPopover } from "./bot-assignment-popover";
-import { SkillDetailDialog } from "./skill-detail-dialog";
+import {
+  BotAssignmentPopover,
+  useCapabilityBotToggle,
+} from "./bot-assignment-popover";
+import {
+  SkillDetailDialog,
+  SkillDiagnosticsBanner,
+} from "./skill-detail-dialog";
 import type { CapabilitySkillRow } from "./skill-detail-dialog";
 
 export type SkillSourceFilter = "all" | "host" | "builtin";
@@ -63,7 +67,7 @@ export type CapabilitiesSkillsViewProps = {
   readonly isLoading?: boolean;
   readonly isFetching?: boolean;
   readonly isToggling?: boolean;
-  readonly busyBotId?: string | null;
+  readonly busyBotIds?: ReadonlySet<string>;
   readonly selectedSkillKey?: string | null;
   readonly onSearchChange: (value: string) => void;
   readonly onSourceFilterChange: (value: SkillSourceFilter) => void;
@@ -110,7 +114,7 @@ export function CapabilitiesSkillsView({
   isLoading = false,
   isFetching = false,
   isToggling = false,
-  busyBotId,
+  busyBotIds,
   selectedSkillKey = null,
   onSearchChange,
   onSourceFilterChange,
@@ -235,23 +239,7 @@ export function CapabilitiesSkillsView({
         </DropdownMenu>
       </div>
 
-      {diagnostics.length > 0 ? (
-        <div className="flex flex-col gap-1 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-warning text-xs">
-          {diagnostics.map((diagnostic) => (
-            <div
-              className="flex items-center gap-1.5"
-              key={`${diagnostic.code}:${diagnostic.name ?? ""}:${diagnostic.detail ?? ""}`}
-            >
-              <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0" />
-              <span>
-                {diagnostic.name ? `${diagnostic.name}: ` : ""}
-                {t(`bots.skills.diagnostics.${diagnostic.code}`)}
-                {diagnostic.detail ? ` (${diagnostic.detail})` : ""}
-              </span>
-            </div>
-          ))}
-        </div>
-      ) : null}
+      <SkillDiagnosticsBanner diagnostics={diagnostics} rounded="lg" />
 
       <SettingGroup>
         {isLoading ? (
@@ -267,9 +255,15 @@ export function CapabilitiesSkillsView({
         ) : (
           visibleSkills.map((skill, index) => {
             const rowKey = `${skill.origin.kind}:${skill.name}`;
-            const hasWarning =
-              Boolean(skill.overriddenBy) ||
-              (skill.diagnostics?.length ?? 0) > 0;
+            const warningLabel = skill.overriddenBy
+              ? t("capabilities.skills.overriddenBy", {
+                  dir: skill.overriddenBy.dir,
+                })
+              : skill.diagnostics && skill.diagnostics.length > 0
+                ? t("bots.skills.diagnostics.count", {
+                    count: skill.diagnostics.length,
+                  })
+                : undefined;
 
             return (
               <Fragment key={rowKey}>
@@ -285,7 +279,7 @@ export function CapabilitiesSkillsView({
                     }}
                     type="button"
                   >
-                    <SettingItemTitle className="flex flex-wrap items-center gap-2">
+                    <span className="line-clamp-1 flex w-fit flex-wrap items-center gap-2 text-sm leading-snug">
                       <span
                         className={
                           skill.enabled
@@ -300,25 +294,20 @@ export function CapabilitiesSkillsView({
                           ? t("capabilities.skills.originBuiltin")
                           : skill.origin.dir}
                       </Badge>
-                      {hasWarning ? (
+                      {warningLabel ? (
                         <span
                           className="inline-flex items-center gap-1 text-warning text-xs"
-                          title={
-                            skill.overriddenBy
-                              ? t("capabilities.skills.overriddenBy", {
-                                  dir: skill.overriddenBy.dir,
-                                })
-                              : undefined
-                          }
+                          title={warningLabel}
                         >
                           <TriangleAlertIcon aria-hidden className="size-3.5" />
+                          <span className="sr-only">{warningLabel}</span>
                         </span>
                       ) : null}
-                    </SettingItemTitle>
+                    </span>
                     {skill.description ? (
-                      <SettingItemDescription className="truncate">
+                      <span className="line-clamp-2 truncate text-left font-normal text-muted-foreground text-xs leading-normal">
                         {skill.description}
-                      </SettingItemDescription>
+                      </span>
                     ) : null}
                   </button>
 
@@ -339,7 +328,7 @@ export function CapabilitiesSkillsView({
                       <>
                         <BotAssignmentPopover
                           bots={bots}
-                          busyBotId={busyBotId}
+                          busyBotIds={busyBotIds}
                           isAllMode={(bot) => bot.skills.globalMode === "all"}
                           isUsing={(bot) =>
                             isBotUsingGlobalSkill(bot.skills, skill.name)
@@ -369,7 +358,7 @@ export function CapabilitiesSkillsView({
 
       <SkillDetailDialog
         bots={bots}
-        busyBotId={busyBotId}
+        busyBotIds={busyBotIds}
         isToggling={isToggling}
         onOpenChange={(open) => {
           if (!open) {
@@ -390,7 +379,6 @@ export function CapabilitiesSkillsSection() {
   const [searchQuery, setSearchQuery] = useState("");
   const [sourceFilter, setSourceFilter] = useState<SkillSourceFilter>("all");
   const [selectedSkillKey, setSelectedSkillKey] = useState<string | null>(null);
-  const [busyBotId, setBusyBotId] = useState<string | null>(null);
 
   const skillsQuery = useQuery({
     queryKey: ["capabilities-skills"],
@@ -430,45 +418,25 @@ export function CapabilitiesSkillsSection() {
     }
   };
 
-  const handleToggleBot = async (
-    skillName: string,
-    bot: CapabilityAssignmentBot,
-    checked: boolean
-  ) => {
-    const { skills: nextSkills, modeChangedFromAll } =
-      computeNextBotSkillsConfig(
-        bot.skills,
-        skillName,
-        checked,
-        allHostSkillNames
-      );
-    setBusyBotId(bot.id);
-    try {
+  const { busyBotIds, toggle: toggleBot } = useCapabilityBotToggle({
+    botQueryKey: "bot-skills",
+    save: async (skillName, bot, checked) => {
+      const { skills: nextSkills, modeChangedFromAll } =
+        computeNextBotSkillsConfig(
+          bot.skills,
+          skillName,
+          checked,
+          allHostSkillNames
+        );
       await client.bot.update({ botId: bot.id, skills: nextSkills });
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["capability-assignments"] }),
-        queryClient.invalidateQueries({ queryKey: ["bots"] }),
-        queryClient.invalidateQueries({ queryKey: ["bot-skills", bot.id] }),
-      ]);
-      if (modeChangedFromAll) {
-        toast({
-          description: t("capabilities.bots.convertedFromAll", {
-            bot: bot.name,
-          }),
-          type: "info",
-        });
-      }
-    } catch (error) {
-      toast({ description: getErrorMessage(error), type: "error" });
-    } finally {
-      setBusyBotId(null);
-    }
-  };
+      return { modeChangedFromAll };
+    },
+  });
 
   return (
     <CapabilitiesSkillsView
       bots={bots}
-      busyBotId={busyBotId}
+      busyBotIds={busyBotIds}
       diagnostics={diagnostics}
       isFetching={skillsQuery.isFetching}
       isLoading={skillsQuery.isLoading}
@@ -483,7 +451,7 @@ export function CapabilitiesSkillsSection() {
       onSelectSkillKey={setSelectedSkillKey}
       onSourceFilterChange={setSourceFilter}
       onToggleBot={(skillName, bot, checked) => {
-        void handleToggleBot(skillName, bot, checked);
+        void toggleBot(skillName, bot, checked);
       }}
       onToggleEnabled={(name, enabled) => {
         toggleGlobalMutation.mutate({ name, enabled });

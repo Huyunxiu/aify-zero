@@ -1,3 +1,5 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { isRedirect } from "@tanstack/react-router";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vitest";
 
@@ -5,8 +7,15 @@ import {
   CapabilitiesSkillsView,
   filterCapabilitySkills,
 } from "../src/blocks/capabilities/capabilities-skills-section";
+import { SkillDetailDialog } from "../src/blocks/capabilities/skill-detail-dialog";
 import type { CapabilitySkillRow } from "../src/blocks/capabilities/skill-detail-dialog";
+import {
+  filterMcpServers,
+  McpServerManager,
+} from "../src/blocks/mcp/mcp-server-manager";
+import type { McpServerRow } from "../src/blocks/mcp/mcp-server-manager";
 import { SETTINGS_SECTIONS } from "../src/blocks/settings/sections";
+import { Route as LegacySettingsMcpRoute } from "../src/routes/_shell/settings/mcp";
 
 const noop = () => {};
 
@@ -137,5 +146,125 @@ describe("Capabilities Skills view", () => {
   test("removes legacy MCP section from Settings navigation", () => {
     const paths = SETTINGS_SECTIONS.map((section) => section.to);
     expect(paths).not.toContain("/settings/mcp");
+  });
+
+  test("redirects legacy /settings/mcp route to /capabilities/mcp", () => {
+    let caught: unknown;
+    try {
+      LegacySettingsMcpRoute.options.beforeLoad?.({} as never);
+    } catch (error) {
+      caught = error;
+    }
+    expect(isRedirect(caught)).toBeTruthy();
+    expect(caught).toMatchObject({
+      options: {
+        to: "/capabilities/mcp",
+        replace: true,
+      },
+    });
+  });
+});
+
+describe(SkillDetailDialog, () => {
+  test("renders host skill path, body, and global switch", () => {
+    const html = renderToStaticMarkup(
+      <SkillDetailDialog
+        bots={[]}
+        onOpenChange={noop}
+        onToggleBot={noop}
+        onToggleEnabled={noop}
+        skill={hostSkill}
+      />
+    );
+
+    expect(html).toContain(hostSkill.location);
+    expect(html).toContain("# Alpha");
+    expect(html).toContain('aria-label="Enable skill alpha"');
+  });
+
+  test("renders Built-in Skill as read-only with override notice", () => {
+    const html = renderToStaticMarkup(
+      <SkillDetailDialog
+        bots={[]}
+        onOpenChange={noop}
+        onToggleBot={noop}
+        onToggleEnabled={noop}
+        skill={builtinSkill}
+      />
+    );
+
+    expect(html).toContain("Always on");
+    expect(html).toContain("Overridden by global skill in .agents");
+    expect(html).toContain("# Builtin");
+    expect(html).not.toContain('aria-label="Enable skill artifact-html"');
+  });
+});
+
+describe("McpServerManager display-only search", () => {
+  const docsServer: McpServerRow = {
+    id: "global-docs",
+    name: "docs",
+    enabled: true,
+    autoApprove: false,
+    transport: {
+      type: "http",
+      url: "https://docs.example.com/mcp",
+      headers: {},
+    },
+  };
+  const fsServer: McpServerRow = {
+    id: "global-fs",
+    name: "files",
+    enabled: true,
+    autoApprove: false,
+    transport: { type: "stdio", command: "npx", args: ["fs-mcp"], env: {} },
+  };
+
+  test("filters displayed rows without mutating the source array", () => {
+    const all = [docsServer, fsServer];
+
+    expect(filterMcpServers(all, "docs").map((s) => s.id)).toStrictEqual([
+      "global-docs",
+    ]);
+    expect(filterMcpServers(all, "npx").map((s) => s.id)).toStrictEqual([
+      "global-fs",
+    ]);
+    expect(all).toHaveLength(2);
+  });
+
+  test("shows matching servers only and renders empty filter copy when none match", () => {
+    const queryClient = new QueryClient();
+    const filteredHtml = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <McpServerManager
+          onAuthorize={() => Promise.resolve()}
+          onRevoke={() => Promise.resolve()}
+          onSaveServers={() => Promise.resolve()}
+          onTestServer={() => Promise.resolve({ ok: true, toolCount: 0 })}
+          searchQuery="docs"
+          servers={[docsServer, fsServer]}
+          statuses={[]}
+          title="MCP Servers"
+        />
+      </QueryClientProvider>
+    );
+    expect(filteredHtml).toContain("docs");
+    expect(filteredHtml).not.toContain("files");
+
+    const emptyHtml = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <McpServerManager
+          onAuthorize={() => Promise.resolve()}
+          onRevoke={() => Promise.resolve()}
+          onSaveServers={() => Promise.resolve()}
+          onTestServer={() => Promise.resolve({ ok: true, toolCount: 0 })}
+          searchQuery="missing-server"
+          servers={[docsServer, fsServer]}
+          statuses={[]}
+          title="MCP Servers"
+        />
+      </QueryClientProvider>
+    );
+    expect(emptyHtml).toContain("No items match your filter.");
   });
 });

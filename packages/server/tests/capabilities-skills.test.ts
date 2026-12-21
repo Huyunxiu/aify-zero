@@ -161,6 +161,37 @@ describe("Capabilities global skills and MCP assignment", () => {
     ]);
   });
 
+  test("serializes concurrent global skill toggles and trims input names", async () => {
+    server = await createTestServer("aify-cap-concurrent-", {
+      skillHomeDir: tempHome,
+    });
+    await server.runtime.botService.ensureDefaultBot();
+
+    await Promise.all([
+      server.client.skill.setGlobalEnabled({
+        name: " alpha ",
+        enabled: false,
+      }),
+      server.client.skill.setGlobalEnabled({
+        name: "beta",
+        enabled: false,
+      }),
+    ]);
+
+    const afterDisable = await server.client.setting.get();
+    expect(afterDisable.disabledGlobalSkills).toStrictEqual(["alpha", "beta"]);
+
+    const afterEnable = await server.client.skill.setGlobalEnabled({
+      name: " alpha ",
+      enabled: true,
+    });
+    expect(afterEnable).toStrictEqual({
+      name: "alpha",
+      enabled: true,
+      disabledGlobalSkills: ["beta"],
+    });
+  });
+
   test("filters session resources and Run assembly without touching Bot or Built-in skills", async () => {
     await writeSkillFile(
       path.join(tempHome, ".agents", "skills"),

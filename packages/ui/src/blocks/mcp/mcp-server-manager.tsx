@@ -271,6 +271,26 @@ export type McpServerManagerProps = {
   isRevoking?: boolean;
 };
 
+/** Filter MCP servers for display only; mutations always operate on the full list. */
+export function filterMcpServers<T extends McpServerRow>(
+  servers: readonly T[],
+  searchQuery: string
+): readonly T[] {
+  const needle = searchQuery.trim().toLocaleLowerCase();
+  if (needle === "") {
+    return servers;
+  }
+  return servers.filter((server) => {
+    const target =
+      server.transport.type === "stdio"
+        ? server.transport.command
+        : server.transport.url;
+    return `${server.name} ${server.transport.type} ${target}`
+      .toLocaleLowerCase()
+      .includes(needle);
+  });
+}
+
 /**
  * Shared MCP server list, OAuth action menu, and add/edit/test dialog.
  *
@@ -376,19 +396,7 @@ export function McpServerManager({
     await testMutation.mutateAsync(toServer(value, editingId ?? "test"));
   };
 
-  const needle = searchQuery.trim().toLocaleLowerCase();
-  const visibleServers =
-    needle === ""
-      ? servers
-      : servers.filter((server) => {
-          const target =
-            server.transport.type === "stdio"
-              ? server.transport.command
-              : server.transport.url;
-          return `${server.name} ${server.transport.type} ${target}`
-            .toLocaleLowerCase()
-            .includes(needle);
-        });
+  const visibleServers = filterMcpServers(servers, searchQuery);
 
   return (
     <div className="flex flex-col">

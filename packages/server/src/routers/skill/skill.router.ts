@@ -77,25 +77,30 @@ export function createSkillRouter(runtime: ServerRuntime) {
 
         const disabledSet = new Set(settings.disabledGlobalSkills);
         const hostWinners = manager.listUserAvailableSkills();
-        const enabledHostByName = new Map(
-          hostWinners
-            .filter((skill) => !disabledSet.has(skill.name))
-            .map((skill) => [skill.name, skill] as const)
-        );
-
-        const hostItems: CapabilitySkillItem[] = hostWinners.map((skill) => ({
-          name: skill.name,
-          description: skill.description,
-          content: skill.content,
-          location: skill.location,
-          dirPath: path.dirname(skill.location),
-          origin: { kind: "host", dir: skill.dir },
-          enabled: !disabledSet.has(skill.name),
-          toggleable: true,
-          ...(skill.diagnostics === undefined
-            ? {}
-            : { diagnostics: skill.diagnostics }),
-        }));
+        const hostItems: CapabilitySkillItem[] = [];
+        const enabledHostByName = new Map<
+          string,
+          (typeof hostWinners)[number]
+        >();
+        for (const skill of hostWinners) {
+          const enabled = !disabledSet.has(skill.name);
+          if (enabled) {
+            enabledHostByName.set(skill.name, skill);
+          }
+          hostItems.push({
+            name: skill.name,
+            description: skill.description,
+            content: skill.content,
+            location: skill.location,
+            dirPath: path.dirname(skill.location),
+            origin: { kind: "host", dir: skill.dir },
+            enabled,
+            toggleable: true,
+            ...(skill.diagnostics === undefined
+              ? {}
+              : { diagnostics: skill.diagnostics }),
+          });
+        }
 
         const builtinItems: CapabilitySkillItem[] = builtinSkills.map(
           (skill) => {
@@ -141,21 +146,22 @@ export function createSkillRouter(runtime: ServerRuntime) {
     .route({ method: "POST", path: "/skills/global/toggle" })
     .input(
       z.object({
-        name: z.string().min(1),
+        name: z.string().trim().min(1),
         enabled: z.boolean(),
       })
     )
     .handler(async ({ input }) => {
-      const settings = await runtime.settingsService.getUserSettings();
-      const next = new Set(settings.disabledGlobalSkills);
-      if (input.enabled) {
-        next.delete(input.name);
-      } else {
-        next.add(input.name);
-      }
-      const updated = await runtime.settingsService.updateUserSettings({
-        disabledGlobalSkills: [...next].toSorted(),
-      });
+      const updated = await runtime.settingsService.mutateUserSettings(
+        (settings) => {
+          const next = new Set(settings.disabledGlobalSkills);
+          if (input.enabled) {
+            next.delete(input.name);
+          } else {
+            next.add(input.name);
+          }
+          return { disabledGlobalSkills: [...next].toSorted() };
+        }
+      );
       return {
         name: input.name,
         enabled: input.enabled,
