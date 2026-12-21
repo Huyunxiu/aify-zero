@@ -85,7 +85,7 @@ type CoreHandlerGroup<TOOLS extends ToolSet> = {
  * Everything a core handler can use.
  *
  * The methods are flat and named by purpose: tree location, streaming parts,
- * the tool index, and change tracking.
+ * and the tool index.
  */
 interface AssemblerContext<TOOLS extends ToolSet> {
   findTurn(id: string): AgentTurn<TOOLS> | undefined;
