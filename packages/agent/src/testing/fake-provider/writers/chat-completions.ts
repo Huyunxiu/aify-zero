@@ -122,8 +122,10 @@ export async function writeChatCompletions(options: {
    * endpoint sends only when it carries `stream_options.include_usage`.
    */
   streamUsage: boolean;
+  /** Releases a response held by a rule that sets `hold`. */
+  hold?: () => Promise<void>;
 }): Promise<void> {
-  const { response, rule, model, replay, stream, streamUsage } = options;
+  const { response, rule, model, replay, stream, streamUsage, hold } = options;
 
   if (!rule) {
     response.writeHead(500, { "content-type": "application/json" });
@@ -133,6 +135,10 @@ export async function writeChatCompletions(options: {
       })
     );
     return;
+  }
+
+  if (rule.hold === true && hold !== undefined) {
+    await hold();
   }
 
   if (rule.fail !== undefined) {

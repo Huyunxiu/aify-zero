@@ -68,6 +68,8 @@ export const ruleSchema = z
     /** `retry-after-ms`，单位毫秒；比 `retryAfter` 优先。 */
     retryAfterMs: z.number().nonnegative().optional(),
     slow: slowSchema.optional(),
+    /** Hold this response until the provider's `releaseHeld()` is called. */
+    hold: z.boolean().optional(),
     answer: z.string().optional(),
     fail: z.number().int().min(400).max(599).optional(),
     failMidStream: z

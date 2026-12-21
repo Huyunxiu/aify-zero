@@ -45,6 +45,13 @@ export type FakeProvider = {
   readonly baseURL: string;
   /** 到目前为止收到的请求，按顺序。断言「真的发了几次」用。 */
   readonly requests: readonly FakeProviderRequest[];
+  /**
+   * Release every response a `hold` rule is waiting on.
+   *
+   * A test uses this after it observes the held request and drives the
+   * behavior that needs the request in flight.
+   */
+  releaseHeld(): void;
   close(): Promise<void>;
 };
 
@@ -96,6 +103,18 @@ export async function startFakeProvider(
       }
     : undefined;
   const requests: FakeProviderRequest[] = [];
+  const held = new Set<() => void>();
+  const hold = async (): Promise<void> => {
+    await new Promise<void>((resolve) => {
+      held.add(resolve);
+    });
+  };
+  const releaseHeld = (): void => {
+    for (const release of held) {
+      release();
+    }
+    held.clear();
+  };
   const fallbackModel = scenario?.models?.[0] ?? scenario?.name ?? "fake-model";
 
   const server = createServer((request, response) => {
@@ -196,6 +215,7 @@ export async function startFakeProvider(
       streamUsage:
         (parsed.stream_options as { include_usage?: unknown } | undefined)
           ?.include_usage === true,
+      hold,
     });
   };
 
@@ -269,6 +289,7 @@ export async function startFakeProvider(
   return {
     baseURL: `http://127.0.0.1:${port}/v1`,
     requests,
+    releaseHeld,
     close: async () => {
       await new Promise<void>((resolve) => {
         server.close(() => resolve());
