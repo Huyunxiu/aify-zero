@@ -44,9 +44,56 @@ describe("session lifecycle events", () => {
 
   test("reports fork, idle, promote, and delete writes and skips no-op writes", async () => {
     const events: MemoryLifecycleEvent[] = [];
+    // Every listener reads the row back at event time, so the assertion fails
+    // if an event is emitted before its write lands.
+    const observed: unknown[] = [];
     store = new SQLiteStore(db, {
-      onMemoryLifecycleEvent: (event) => {
+      onMemoryLifecycleEvent: async (event) => {
         events.push(event);
+        switch (event.type) {
+          case "session.forked": {
+            const row = await store.getSessionById(event.sessionId);
+            const turns = await store.getBranchTurns(event.sessionId);
+            observed.push({
+              type: event.type,
+              sessionExists: row !== null,
+              branchTurns: turns.length,
+            });
+            break;
+          }
+          case "session.idle": {
+            const row = await store.getSessionById(event.sessionId);
+            observed.push({
+              type: event.type,
+              sessionExists: row !== null,
+              activeStreamId: row?.activeStreamId,
+            });
+            break;
+          }
+          case "session.promoted": {
+            const row = await store.getSessionById(event.sessionId);
+            observed.push({
+              type: event.type,
+              sessionExists: row !== null,
+              kind: row?.kind,
+            });
+            break;
+          }
+          case "session.deleted": {
+            const row = await store.getSessionById(event.sessionId);
+            observed.push({
+              type: event.type,
+              sessionExists: row !== null,
+            });
+            break;
+          }
+          case "session.pre_compact": {
+            break;
+          }
+          default: {
+            break;
+          }
+        }
       },
     });
 
@@ -100,6 +147,7 @@ describe("session lifecycle events", () => {
       deleted,
       deletedAgain,
       events,
+      observed,
     }).toStrictEqual({
       wrongStream: 0,
       cleared: 1,
@@ -117,6 +165,16 @@ describe("session lifecycle events", () => {
         { type: "session.idle", sessionId: "s-side" },
         { type: "session.promoted", sessionId: "s-side", forkTurnSeq: 2 },
         { type: "session.deleted", sessionId: "s-parent" },
+      ],
+      observed: [
+        { type: "session.forked", sessionExists: true, branchTurns: 2 },
+        {
+          type: "session.idle",
+          sessionExists: true,
+          activeStreamId: null,
+        },
+        { type: "session.promoted", sessionExists: true, kind: "main" },
+        { type: "session.deleted", sessionExists: false },
       ],
     });
   });
