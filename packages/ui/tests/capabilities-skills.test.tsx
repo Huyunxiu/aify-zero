@@ -1,8 +1,16 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { isRedirect } from "@tanstack/react-router";
+import {
+  DEFAULT_BOT_DELEGATION_CONFIG,
+  DEFAULT_BOT_SANDBOX_CONFIG,
+  DEFAULT_BOT_TOOL_GROUPS,
+} from "@workspace/agent-client";
+import type { BotDetail } from "@workspace/agent-client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vitest";
 
+import { BotSettingsProvider } from "../src/blocks/bots/bot-settings-context";
+import { BotSkillsSection } from "../src/blocks/bots/bot-skills-section";
 import {
   CapabilitiesSkillsView,
   filterCapabilitySkills,
@@ -15,6 +23,9 @@ import {
 } from "../src/blocks/mcp/mcp-server-manager";
 import type { McpServerRow } from "../src/blocks/mcp/mcp-server-manager";
 import { SETTINGS_SECTIONS } from "../src/blocks/settings/sections";
+import { isHidingMatch } from "../src/lib/route-static-data";
+import { Route as CapabilitiesRoute } from "../src/routes/_shell/capabilities";
+import { Route as CapabilitiesIndexRoute } from "../src/routes/_shell/capabilities/index";
 import { Route as LegacySettingsMcpRoute } from "../src/routes/_shell/settings/mcp";
 
 const noop = () => {};
@@ -162,6 +173,104 @@ describe("Capabilities Skills view", () => {
         replace: true,
       },
     });
+  });
+
+  test("marks /capabilities as HIDES_SESSION and redirects /capabilities/ to /capabilities/skills", () => {
+    expect(
+      isHidingMatch({
+        staticData: CapabilitiesRoute.options.staticData,
+      } as never)
+    ).toBeTruthy();
+
+    let caught: unknown;
+    try {
+      CapabilitiesIndexRoute.options.beforeLoad?.({} as never);
+    } catch (error) {
+      caught = error;
+    }
+    expect(isRedirect(caught)).toBeTruthy();
+    expect(caught).toMatchObject({
+      options: {
+        to: "/capabilities/skills",
+        replace: true,
+      },
+    });
+  });
+
+  test("shows Disabled globally badge in BotSkillsSection only for globally disabled skills", () => {
+    const queryClient = new QueryClient();
+    const bot: BotDetail = {
+      id: "bot-1",
+      isDefault: false,
+      name: "Skill Bot",
+      avatarPath: null,
+      description: null,
+      instructions: null,
+      defaultModel: null,
+      defaultEffort: null,
+      defaultProjectId: null,
+      defaultApprovalPolicy: "edit",
+      allowRules: [],
+      toolGroups: DEFAULT_BOT_TOOL_GROUPS,
+      sandbox: DEFAULT_BOT_SANDBOX_CONFIG,
+      skills: {
+        globalMode: "selected",
+        globalNames: ["alpha", "beta"],
+      },
+      mcp: {
+        globalMode: "all",
+        globalServerIds: [],
+        servers: [],
+      },
+      delegation: DEFAULT_BOT_DELEGATION_CONFIG,
+      includeGlobalContext: true,
+      compaction: null,
+      envKeys: [],
+      homeDir: "/tmp/bot-1",
+      workspaceDir: "/tmp/bot-1/workspace",
+      skillsDir: "/tmp/bot-1/skills",
+      createdAt: 0,
+      updatedAt: 0,
+    };
+
+    queryClient.setQueryData(["bot-skills", bot.id], {
+      skillsDir: bot.skillsDir,
+      botSkills: [],
+      globalSkills: [
+        {
+          name: "alpha",
+          description: "Enabled skill.",
+          location: "/tmp/.agents/skills/alpha/SKILL.md",
+        },
+        {
+          name: "beta",
+          description: "Disabled skill.",
+          location: "/tmp/.agents/skills/beta/SKILL.md",
+        },
+      ],
+      disabledGlobalSkills: ["beta"],
+      diagnostics: [],
+    });
+
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <BotSettingsProvider
+          value={{
+            bot,
+            isSaving: false,
+            onUpdate: () => Promise.resolve(),
+          }}
+        >
+          <BotSkillsSection />
+        </BotSettingsProvider>
+      </QueryClientProvider>
+    );
+
+    const badgeMatches = html.match(/Disabled globally/g) ?? [];
+    expect(badgeMatches).toHaveLength(1);
+    expect(html.indexOf("Disabled globally")).toBeGreaterThan(
+      html.indexOf("beta")
+    );
   });
 });
 

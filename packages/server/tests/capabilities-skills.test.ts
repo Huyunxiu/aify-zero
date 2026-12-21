@@ -7,6 +7,7 @@ import { CUSTOM_BOT_TOOL_GROUPS } from "@workspace/agent-client";
 import { ARTIFACT_HTML_SKILL_NAME } from "@workspace/agent/skill";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
+import { SqliteMcpCredentialStore } from "../src/mcp/credentials";
 import { createTestServer } from "./helpers";
 import type { TestServer } from "./helpers";
 
@@ -285,7 +286,10 @@ describe("Capabilities global skills and MCP assignment", () => {
     expect(
       !skillsSection.includes("**only-global**") &&
         skillsSection.includes("**shared**: Bot private shared.") &&
-        skillsSection.includes(`**${ARTIFACT_HTML_SKILL_NAME}**`)
+        skillsSection.includes(`**${ARTIFACT_HTML_SKILL_NAME}**`) &&
+        !skillsSection.includes("Bot body") &&
+        !skillsSection.includes("Global body") &&
+        !skillsSection.includes("Only global body")
     ).toBeTruthy();
 
     await server.client.skill.setGlobalEnabled({
@@ -352,5 +356,216 @@ describe("Capabilities global skills and MCP assignment", () => {
       globalServerIds: [],
     });
     expect("servers" in (row?.mcp ?? {})).toBeFalsy();
+  });
+
+  test("recovers serialized settings writes after a rejected update", async () => {
+    server = await createTestServer("aify-cap-write-recover-", {
+      skillHomeDir: tempHome,
+    });
+    await server.runtime.botService.ensureDefaultBot();
+
+    const [dupResult, toggleResult, langResult] = await Promise.allSettled([
+      server.client.setting.update({
+        mcpServers: [
+          {
+            id: "dup-1",
+            name: "dup",
+            enabled: true,
+            autoApprove: false,
+            transport: { type: "http", url: "https://one.example.com/mcp" },
+          },
+          {
+            id: "dup-2",
+            name: "dup",
+            enabled: true,
+            autoApprove: false,
+            transport: { type: "http", url: "https://two.example.com/mcp" },
+          },
+        ],
+      }),
+      server.client.skill.setGlobalEnabled({ name: "gamma", enabled: false }),
+      server.client.setting.update({ language: "zh-CN" }),
+    ]);
+
+    expect(dupResult).toMatchObject({
+      status: "rejected",
+      reason: { code: "MCP_SERVER_DUPLICATE" },
+    });
+    expect([toggleResult.status, langResult.status]).toStrictEqual([
+      "fulfilled",
+      "fulfilled",
+    ]);
+
+    const settings = await server.client.setting.get();
+    expect({
+      disabledGlobalSkills: settings.disabledGlobalSkills,
+      language: settings.language,
+    }).toStrictEqual({
+      disabledGlobalSkills: ["gamma"],
+      language: "zh-CN",
+    });
+  });
+
+  test("preserves Bot private MCP servers, secrets, and OAuth tokens on updateGlobalMcp and rejects globalMode=all conflicts", async () => {
+    server = await createTestServer("aify-cap-mcp-secrets-", {
+      skillHomeDir: tempHome,
+    });
+    await server.runtime.botService.ensureDefaultBot();
+
+    await server.client.setting.update({
+      mcpServers: [
+        {
+          id: "global-docs",
+          name: "docs",
+          enabled: true,
+          autoApprove: false,
+          transport: { type: "http", url: "https://global.example.com/mcp" },
+        },
+        {
+          id: "global-other",
+          name: "other",
+          enabled: true,
+          autoApprove: false,
+          transport: { type: "http", url: "https://other.example.com/mcp" },
+        },
+      ],
+    });
+
+    const botSecret = "super-secret-bot-key";
+    const headerSecret = "priv-header-secret";
+    const stdioSecret = "stdio-secret-val";
+    const oauthSecret = "oauth-secret-tok";
+
+    const { bot } = await server.client.bot.create({
+      name: "Secret Bot",
+      env: { BOT_API_KEY: botSecret },
+      mcp: {
+        globalMode: "selected",
+        globalServerIds: [],
+        servers: [
+          {
+            id: "bot-oauth",
+            name: "docs",
+            enabled: true,
+            autoApprove: false,
+            transport: {
+              type: "http",
+              url: "https://bot.example.com/mcp",
+              headers: { Authorization: `Bearer ${headerSecret}` },
+            },
+          },
+          {
+            id: "bot-stdio",
+            name: "priv-stdio",
+            enabled: true,
+            autoApprove: false,
+            transport: {
+              type: "stdio",
+              command: "node",
+              args: ["server.js"],
+              env: { STDIO_SECRET: stdioSecret },
+            },
+          },
+        ],
+      },
+    });
+
+    const credentials = new SqliteMcpCredentialStore(server.db);
+    await credentials.write("bot-oauth", "tokens", {
+      access_token: oauthSecret,
+      token_type: "bearer",
+    });
+
+    const assignments = await server.client.bot.listCapabilityAssignments();
+    const assignmentsJson = JSON.stringify(assignments);
+    const assignedBot = assignments.bots.find((entry) => entry.id === bot.id);
+    expect({
+      hasAnySecret: [botSecret, headerSecret, stdioSecret, oauthSecret].some(
+        (secret) => assignmentsJson.includes(secret)
+      ),
+      hasEnv: "env" in (assignedBot ?? {}),
+      hasServers: "servers" in (assignedBot?.mcp ?? {}),
+    }).toStrictEqual({
+      hasAnySecret: false,
+      hasEnv: false,
+      hasServers: false,
+    });
+
+    const updated = await server.client.bot.updateGlobalMcp({
+      botId: bot.id,
+      globalMode: "selected",
+      globalServerIds: ["global-other", "global-other"],
+    });
+    const updatedJson = JSON.stringify(updated);
+    expect({
+      mcp: updated.mcp,
+      hasAnySecret: [botSecret, headerSecret, stdioSecret, oauthSecret].some(
+        (secret) => updatedJson.includes(secret)
+      ),
+      hasServers: "servers" in updated.mcp,
+    }).toStrictEqual({
+      mcp: { globalMode: "selected", globalServerIds: ["global-other"] },
+      hasAnySecret: false,
+      hasServers: false,
+    });
+
+    const reloaded = await server.client.bot.get({ botId: bot.id });
+    const storedToken = await credentials.read<{ access_token: string }>(
+      "bot-oauth",
+      "tokens"
+    );
+    expect({
+      envKeys: reloaded.bot.envKeys,
+      privateServerIds: reloaded.bot.mcp.servers.map((row) => row.id),
+      globalServerIds: reloaded.bot.mcp.globalServerIds,
+      token: storedToken?.value.access_token,
+    }).toStrictEqual({
+      envKeys: ["BOT_API_KEY"],
+      privateServerIds: ["bot-oauth", "bot-stdio"],
+      globalServerIds: ["global-other"],
+      token: oauthSecret,
+    });
+
+    await expect(
+      server.client.bot.updateGlobalMcp({
+        botId: bot.id,
+        globalMode: "all",
+        globalServerIds: [],
+      })
+    ).rejects.toMatchObject({
+      code: "MCP_SERVER_DUPLICATE",
+      data: { kind: "duplicate-name", value: "docs" },
+    });
+  });
+
+  test("applies disabledGlobalSkills in legacy GET /skills endpoint", async () => {
+    await writeSkillFile(
+      path.join(tempHome, ".agents", "skills"),
+      "legacy-alpha",
+      "---\nname: legacy-alpha\ndescription: Legacy check.\n---\n# Body\n"
+    );
+
+    server = await createTestServer("aify-cap-legacy-", {
+      skillHomeDir: tempHome,
+    });
+    await server.runtime.botService.ensureDefaultBot();
+
+    await server.client.skill.setGlobalEnabled({
+      name: "legacy-alpha",
+      enabled: false,
+    });
+    const disabledList = await server.client.skill.list();
+    expect(disabledList.data.map((skill) => skill.name)).not.toContain(
+      "legacy-alpha"
+    );
+
+    await server.client.skill.setGlobalEnabled({
+      name: "legacy-alpha",
+      enabled: true,
+    });
+    const enabledList = await server.client.skill.list();
+    expect(enabledList.data.map((skill) => skill.name)).toContain(
+      "legacy-alpha"
+    );
   });
 });

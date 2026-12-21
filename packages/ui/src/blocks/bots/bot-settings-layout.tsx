@@ -87,6 +87,7 @@ export const BotSettingsLayout = () => {
         queryClient.invalidateQueries({ queryKey: ["bot", botId] }),
         queryClient.invalidateQueries({ queryKey: ["list_bots"] }),
         queryClient.invalidateQueries({ queryKey: ["listSessionResources"] }),
+        queryClient.invalidateQueries({ queryKey: ["capability-assignments"] }),
       ]);
     },
     onError: (error) => {

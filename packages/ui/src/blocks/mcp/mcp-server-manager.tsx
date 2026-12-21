@@ -522,6 +522,7 @@ export function McpServerManager({
                       }}
                     />
                     <Button
+                      aria-label={`${t("edit")} ${server.name}`}
                       variant="ghost"
                       size="icon-sm"
                       disabled={isSaving}
@@ -539,7 +540,11 @@ export function McpServerManager({
                     >
                       <AlertDialogTrigger
                         render={
-                          <Button variant="ghost" size="icon-sm">
+                          <Button
+                            aria-label={`${t("settings.mcp.delete")} ${server.name}`}
+                            variant="ghost"
+                            size="icon-sm"
+                          >
                             <Trash />
                           </Button>
                         }

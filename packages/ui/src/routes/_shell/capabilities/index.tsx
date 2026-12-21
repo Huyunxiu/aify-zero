@@ -1,5 +1,6 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { DEFAULT_CAPABILITY_SECTION } from "@workspace/ui/blocks/capabilities/sections";
+
+import { DEFAULT_CAPABILITY_SECTION } from "../../../blocks/capabilities/sections";
 
 /** One section owns the plain `/capabilities` address. */
 export const Route = createFileRoute("/_shell/capabilities/")({

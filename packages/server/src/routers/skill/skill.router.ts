@@ -41,10 +41,14 @@ export function createSkillRouter(runtime: ServerRuntime) {
   const list = publicProcedure
     .route({ method: "GET", path: "/skills" })
     .handler(async () => {
-      const projectDir = await runtime.projectService.getPrimaryProjectDir();
+      const [projectDir, settings] = await Promise.all([
+        runtime.projectService.getPrimaryProjectDir(),
+        runtime.settingsService.getUserSettings(),
+      ]);
       const skillManager = new SkillManager({ dirs: SKILL_DIRS });
       await skillManager.loadSkills({
         projectDir,
+        disabledGlobalNames: settings.disabledGlobalSkills,
         ...(runtime.skillHomeDir === undefined
           ? {}
           : { homeDir: runtime.skillHomeDir }),

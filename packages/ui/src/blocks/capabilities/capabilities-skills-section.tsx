@@ -397,6 +397,9 @@ export function CapabilitiesSkillsSection() {
       void queryClient.invalidateQueries({ queryKey: ["capabilities-skills"] });
       void queryClient.invalidateQueries({ queryKey: ["settings"] });
       void queryClient.invalidateQueries({ queryKey: ["bot-skills"] });
+      void queryClient.invalidateQueries({
+        queryKey: ["listSessionResources"],
+      });
     },
     onError: (error: unknown) => {
       toast({ description: getErrorMessage(error), type: "error" });

@@ -54,9 +54,13 @@ export function useCapabilityBotToggle(options: {
           queryClient.invalidateQueries({
             queryKey: ["capability-assignments"],
           }),
-          queryClient.invalidateQueries({ queryKey: ["bots"] }),
+          queryClient.invalidateQueries({ queryKey: ["list_bots"] }),
+          queryClient.invalidateQueries({ queryKey: ["bot", bot.id] }),
           queryClient.invalidateQueries({
             queryKey: [botQueryKey, bot.id],
+          }),
+          queryClient.invalidateQueries({
+            queryKey: ["listSessionResources"],
           }),
         ]);
         if (modeChangedFromAll) {

@@ -10,9 +10,10 @@ import { useChannelStore } from "../stores/channel";
 /**
  * Make every Bot view stale when a Bot changed.
  *
- * The list, the Delegation candidates, and the open settings view read one Bot
- * each, so a change to any of them must refresh all three. A create or delete
- * moves the candidates too, which is why the key has no to-Bot part here.
+ * The list, the Delegation candidates, the Capabilities assignments, and the
+ * open settings view read one Bot each, so a change to any of them must
+ * refresh all four. A create or delete moves the candidates too, which is why
+ * the key has no to-Bot part here.
  */
 export function invalidateBots(
   queryClient: QueryClient,
@@ -21,6 +22,9 @@ export function invalidateBots(
   void queryClient.invalidateQueries({ queryKey: ["list_bots"] });
   void queryClient.invalidateQueries({
     queryKey: ["bot-delegation-candidates"],
+  });
+  void queryClient.invalidateQueries({
+    queryKey: ["capability-assignments"],
   });
 
   if (data.botId !== undefined) {
