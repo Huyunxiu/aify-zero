@@ -16,7 +16,7 @@ import {
   SidebarMenuItem,
   SidebarMenuSubButton,
 } from "@workspace/ui/components/sidebar";
-import { AlertTriangleIcon, CalendarClockIcon } from "lucide-react";
+import { AlertTriangleIcon, CalendarClockIcon } from "@workspace/ui/icons";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 

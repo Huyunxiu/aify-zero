@@ -23,6 +23,7 @@ import type {
 } from "@workspace/agent-client";
 import { contextUsedTokens } from "@workspace/agent-client";
 
+import type { MemoryAdapter } from "../memory/adapter";
 import type { ServerRuntime } from "../runtime";
 
 /** One assistant step that carries a readable request. */
@@ -78,7 +79,9 @@ function latestRequestedStep(
  * zero, or the request bodies of the newest step cannot be read.
  */
 export async function readSessionContextBreakdown(
-  runtime: Pick<ServerRuntime, "store" | "paths">,
+  runtime: Pick<ServerRuntime, "store" | "paths"> & {
+    readonly memoryAdapter?: Pick<MemoryAdapter, "getSessionSnapshotBreakdown">;
+  },
   sessionId: string
 ): Promise<ContextBreakdown | null> {
   const { paths, store } = runtime;
@@ -118,6 +121,9 @@ export async function readSessionContextBreakdown(
   }
 
   const projected = await projectHistory(turns);
+  const memoryBreakdown = runtime.memoryAdapter
+    ? await runtime.memoryAdapter.getSessionSnapshotBreakdown(sessionId)
+    : null;
 
   return computeContextBreakdown({
     totalTokens,
@@ -126,5 +132,6 @@ export async function readSessionContextBreakdown(
     declaredToolsJson: bodies.declaredToolsJson,
     messages: projected.messages,
     hasCompactionSummary: projected.checkpoint !== undefined,
+    ...(memoryBreakdown === null ? {} : { memoryBreakdown }),
   });
 }

@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "ready": "vp run db#db:check && vp run check:docs && vp check && vp run -r typecheck && vp test && vp run -r build",
+    "ready": "vp run db#db:check && vp run check:docs --base main && vp run check:comments --base main && vp run check:docs:paths --base main && vp run check:stories --base main && vp run check:glossary --base main && vp check && vp run -r typecheck && vp test && vp run -r build",
+    "typecheck": "vp run -r typecheck",
     "dev": "vp run --filter @workspace/server-app --filter web --parallel dev",
     "dev:server": "vp run @workspace/server-app#dev",
     "dev:api": "vp run @workspace/server-app#dev",
@@ -26,8 +27,10 @@
     "check:docs": "tsx scripts/check-doc-pairs.ts",
     "check:docs:paths": "tsx scripts/check-doc-paths.ts",
     "check:stories": "tsx scripts/check-stories.ts",
+    "check:glossary": "tsx scripts/check-provider-glossary.ts",
     "check:comments": "tsx scripts/check-comment-language.ts",
     "icons": "tsx scripts/generate-icons.ts",
+    "build:artifact-assets": "tsx scripts/build-artifact-runtime-assets.ts",
     "skills:install": "npx --yes skills@1.9.0 install --frozen-lockfile --agent universal",
     "prepare": "vp config",
     "storybook": "vp run @workspace/ui#storybook"
@@ -41,6 +44,7 @@
     "@orpc/client": "catalog:",
     "@playwright/test": "catalog:",
     "@types/ws": "catalog:",
+    "@ui-sdk/web": "catalog:",
     "@workspace/agent": "workspace:*",
     "@workspace/agent-client": "workspace:*",
     "@workspace/config": "workspace:*",

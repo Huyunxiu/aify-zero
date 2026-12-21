@@ -16,6 +16,7 @@ import type {
   InboxItem,
   InboxPayload,
   JobOutputStreamEvent,
+  MemoryScopeRef,
   RunResume,
   RunTrigger,
   SessionBackgroundActivities,
@@ -84,13 +85,13 @@ import { cutsPendingWork } from "./fork-window";
 import type {
   AgentRunnerLogger,
   AgentRunnerStore,
-  ConsolidateMemoryInput,
   CreateSessionInput,
   EnqueueInput,
-  MemoryConsolidationOutcome,
+  MemoryDreamOutcome,
   PauseReason,
   ResolveHostInput,
   ResumeInput,
+  RunDreamingInput,
   RunnerStartReport,
   RunnerState,
   RunStart,
@@ -110,8 +111,8 @@ const SETTLED_TURN_STATUSES: ReadonlySet<TurnStatus> = new Set([
   "error",
 ]);
 
-/** Map a run ending to the result a consolidation pass reports. */
-function consolidationStatusOf(
+/** Map a run ending to the result a Dreaming pass reports. */
+function dreamStatusOf(
   status: SessionEndStatus
 ): "done" | "failed" | "canceled" {
   if (status === "done" || status === "idle") {
@@ -212,6 +213,8 @@ export type AgentRunnerOptions = {
   ) => Promise<{ name: string; avatarPath: string | null } | null>;
   /** Host-owned Artifact store port forwarded to subagent settlement notices. */
   artifacts?: ArtifactStorePort;
+  /** Host notification before a manual compaction starts. */
+  onPreCompact?: (sessionId: string) => void;
 };
 
 /** Outcome of starting a batch of inbox items. */
@@ -242,6 +245,7 @@ export class AgentRunner {
   readonly #events: SessionEventRegistry<AgentToolSet>;
   readonly #subagents: SubagentSupervisor;
   readonly #artifacts: ArtifactStorePort | undefined;
+  readonly #onPreCompact: ((sessionId: string) => void) | undefined;
   readonly #unsubscribeJobs: (() => void) | undefined;
 
   /** Sessions waiting for the next microtask batch; the inbox itself is the queue. */
@@ -274,6 +278,7 @@ export class AgentRunner {
     this.#timers = options.timers;
     this.#outbox = options.outbox;
     this.#artifacts = options.artifacts;
+    this.#onPreCompact = options.onPreCompact;
     this.#logger = options.logger ?? {
       warn: (message, error) => {
         console.warn(message, error);
@@ -1085,6 +1090,11 @@ export class AgentRunner {
     await this.#store.setActiveStream(sessionId, activeStreamId, {
       recordActivity: false,
     });
+    try {
+      this.#onPreCompact?.(sessionId);
+    } catch (error) {
+      this.#logger.warn("[compaction] pre-compact host hook failed", error);
+    }
 
     // `onFinish` can run before `agent.stream` resolves; it waits for the
     // handle so the agent is released before the run settles either way.
@@ -1141,23 +1151,20 @@ export class AgentRunner {
   }
 
   /**
-   * Run one Memory Consolidation pass for a Bot.
+   * Run one hidden Dreaming pass.
    *
-   * The pass is hidden: its session row is `kind: "subagent"`, so it never
-   * enters the session list, and the row is removed before this call returns.
-   * The pass mounts only the Bot Memory extension (purpose
-   * `memory-consolidation`), so it cannot run a command or change a workspace
-   * file. It does not join the run registry: no reader watches it.
+   * The pass uses a `kind: "subagent"` session row removed before returning and
+   * mounts only `CompactionExtension` and the host-supplied `MemoryExtension`
+   * (`purpose: "memory-dreaming"`).
    */
-  async consolidateMemory(
-    input: ConsolidateMemoryInput
-  ): Promise<MemoryConsolidationOutcome> {
+  async runDreaming(input: RunDreamingInput): Promise<MemoryDreamOutcome> {
     const sessionId = generateSessionId();
     await this.#store.saveSession({
       id: sessionId,
-      title: "Memory consolidation",
+      title: "Memory dreaming",
       kind: "subagent",
       botId: input.botId,
+      ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
       approvalPolicy: "edit",
     });
 
@@ -1185,8 +1192,14 @@ export class AgentRunner {
         model: input.model,
         ...(input.effort === undefined ? {} : { effort: input.effort }),
         botId: input.botId,
+        ...(input.projectId === undefined
+          ? {}
+          : { projectId: input.projectId }),
+        ...(input.memoryScopes === undefined
+          ? {}
+          : { memoryScopes: input.memoryScopes }),
         approvalPolicy: "edit",
-        purpose: "memory-consolidation",
+        purpose: "memory-dreaming",
       });
       ({ agent } = assembled);
 
@@ -1237,7 +1250,7 @@ export class AgentRunner {
 
       return {
         sessionId,
-        status: consolidationStatusOf(settled),
+        status: dreamStatusOf(settled),
         text: assistant === undefined ? "" : assistantTextOf(assistant),
         usage:
           assistant?.usage === undefined ? null : usageTotals(assistant.usage),
@@ -1256,7 +1269,7 @@ export class AgentRunner {
         await agent?.dispose();
       } catch (error) {
         this.#logger.warn(
-          "[memory] failed to dispose the consolidation agent",
+          "[memory] failed to dispose the dreaming agent",
           error
         );
       }
@@ -1264,7 +1277,7 @@ export class AgentRunner {
         await this.#store.deleteSession(sessionId, new Date());
       } catch (error) {
         this.#logger.warn(
-          "[memory] failed to remove the consolidation session",
+          "[memory] failed to remove the dreaming session",
           error
         );
       }
@@ -1656,6 +1669,7 @@ export class AgentRunner {
     effort?: ModelEffort;
     botId?: string;
     projectId?: string;
+    memoryScopes?: readonly MemoryScopeRef[];
     approvalPolicy: ApprovalPolicy;
     /** Defaults to a full turn; a compaction mounts only what a summary needs. */
     purpose?: SessionAssemblyPurpose;
@@ -1668,6 +1682,9 @@ export class AgentRunner {
       ...(input.effort === undefined ? {} : { effort: input.effort }),
       ...(input.botId === undefined ? {} : { botId: input.botId }),
       ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
+      ...(input.memoryScopes === undefined
+        ? {}
+        : { memoryScopes: input.memoryScopes }),
     });
 
     const resolvedModel: SessionModel = host.model ?? {
@@ -1688,9 +1705,9 @@ export class AgentRunner {
       model: resolvedModel,
       approvalPolicy: input.approvalPolicy,
       purpose,
-      // An offline pass reads its own task prompt. The main instructions speak
-      // about tools that the pass does not have.
-      ...(purpose === "memory-consolidation" ? { instructions: "" } : {}),
+      // An offline Dreaming pass reads its own task prompt. The main
+      // instructions speak about tools that the pass does not have.
+      ...(purpose === "memory-dreaming" ? { instructions: "" } : {}),
       tasks: this.#taskTracker(input.sessionId),
       subagentFactory: (owner) => this.#subagents.forParent(owner),
       notices: this.#notices,

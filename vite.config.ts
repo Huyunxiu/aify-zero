@@ -14,6 +14,7 @@ export default defineConfig({
       ".agents/**",
       "packages/ui/src/routeTree.gen.ts",
       "packages/db/src/migrations",
+      "packages/server/src/artifact/ui-sdk-web.generated.ts",
       // 冒烟测试用的 MCP 服务器是独立运行脚本，保持自己的写法，不参与格式化。
       "packages/agent/tests/mcp/fixtures/**",
       // The end-to-end MCP server is a standalone script too.
@@ -35,6 +36,7 @@ export default defineConfig({
       // 归属到任何项目；格式化仍然覆盖它。
       "apps/desktop/vite.renderer.config.mts",
       "packages/db/src/migrations",
+      "packages/server/src/artifact/ui-sdk-web.generated.ts",
       // 冒烟测试用的 MCP 服务器是运行脚本，不参与类型感知检查。
       "packages/agent/tests/mcp/fixtures/**",
       // The end-to-end MCP server is a script: it has no types to read.
@@ -89,6 +91,12 @@ export default defineConfig({
       "typescript/no-empty-interface": "allow",
       "unicorn/filename-case": "allow",
       "unicorn/empty-brace-spaces": "allow",
+      // An explicit `undefined` argument can be required by a React type or
+      // change a call's arity. Do not erase arguments or arrow-function bodies.
+      "unicorn/no-useless-undefined": [
+        "error",
+        { checkArguments: false, checkArrowFunctionBody: false },
+      ],
     },
   },
   test: {

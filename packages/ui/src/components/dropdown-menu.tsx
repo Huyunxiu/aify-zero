@@ -4,7 +4,7 @@ import * as React from "react"
 import * as MenuPrimitive from "@ui-sdk/react/menu"
 
 import { cn } from "@workspace/ui/lib/utils"
-import { ChevronRightIcon, CheckIcon } from "lucide-react"
+import { ChevronRightIcon, CheckIcon } from "@workspace/ui/icons"
 
 function DropdownMenu({
   ...props

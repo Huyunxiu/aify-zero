@@ -57,10 +57,8 @@ function ThemeCard({
           justifyContent: "space-between",
         }}
       >
-        <strong style={{ fontSize: 14 }}>{themeId}</strong>
-        <span style={{ color: "var(--aify-text-muted)", fontSize: 12 }}>
-          {mode}
-        </span>
+        <strong className="text-md">{themeId}</strong>
+        <span className="text-muted-foreground text-xs">{mode}</span>
       </header>
       <div
         style={{
@@ -71,14 +69,13 @@ function ThemeCard({
       >
         {SWATCH_TOKENS.map(({ fill, ink, label }) => (
           <div
+            className="text-xs font-medium"
             key={label}
             style={{
               background: `var(${fill})`,
               border: "1px solid var(--aify-border)",
               borderRadius: 6,
               color: `var(${ink})`,
-              fontSize: 11,
-              fontWeight: 500,
               padding: "8px 10px",
             }}
           >

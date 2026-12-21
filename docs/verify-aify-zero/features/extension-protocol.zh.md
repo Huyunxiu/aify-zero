@@ -81,11 +81,11 @@ vp exec tsx docs/verify-aify-zero/scripts/extension-protocol.ts --case plain
   收到的计数判断：0 帧记 `BLOCKED`（本版本没有生产者），出现帧记 `FAIL`，直到这条检查学会
   同时证明送达与零落盘。
 
-workbench 有自己的辅助脚本，先让 workbench 跑在 6007 端口：
+workbench 有自己的辅助脚本，先让 workbench 跑在 6006 端口：
 
 ```bash
 vp exec tsx docs/verify-aify-zero/scripts/storybook-check.ts \
-  --base http://localhost:6007
+  --base http://localhost:6006
 ```
 
 它检查 fixture 真的持有的东西：降级卡片（`PR Review`、`1 finding in auth.ts`、展开后正文里的

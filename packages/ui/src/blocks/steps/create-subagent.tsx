@@ -2,7 +2,7 @@ import type {
   SessionStatus as ChildSessionStatus,
   SubagentDelegateBot,
 } from "@workspace/agent-client";
-import { ArrowUpRightIcon, BotIcon } from "lucide-react";
+import { ArrowUpRightIcon, BotIcon } from "@workspace/ui/icons";
 import type { ReactNode } from "react";
 
 import {
@@ -22,7 +22,15 @@ import { ToolPanels } from "../tool-panels";
 import { MarkdownBody } from "./markdown-body";
 import { StepFrame, StepLabel, StepShell } from "./shell";
 import { summarizeTool } from "./summary";
-import type { StepPartOf, StepViewProps } from "./types";
+import type { StepPartOf } from "./types";
+import { defineStepView } from "./view";
+
+const ACTION = "Subagent";
+
+const activeLabel = (part: StepPartOf<"tool-create-subagent">): string => {
+  const description = part.input?.description;
+  return description ? `${ACTION} ${description}` : ACTION;
+};
 
 const SUBAGENT_STEP_STATUS: Record<ChildSessionStatus, AgentStepStatus> = {
   idle: "complete",
@@ -40,7 +48,9 @@ const SUBAGENT_STEP_STATUS: Record<ChildSessionStatus, AgentStepStatus> = {
 export const createSubagentSummary = (
   part: StepPartOf<"tool-create-subagent">
 ): ReactNode | undefined =>
-  summarizeTool(part, () => part.input?.subagent_type);
+  part.state === "input-available"
+    ? part.input?.subagent_type
+    : summarizeTool(part, () => part.input?.subagent_type);
 
 export type SurfacedSubagentCardProps = {
   readonly subagentSessionId: string;
@@ -117,73 +127,70 @@ export const SurfacedSubagentCard = ({
  * sit in a dialog. A call that never got that far has only its own answer to
  * show, and the dialog is where that answer is readable.
  */
-export const CreateSubagentStep = ({
-  part,
-  status,
-  duration,
-  onRespond,
-  subagentStatus,
-}: StepViewProps<"tool-create-subagent">) => {
-  const { select, selectedSubagentSessionId } = useSubagentOpener();
+export const CreateSubagentStep = defineStepView<"tool-create-subagent">(
+  ({ part, status, duration, onRespond, subagentStatus }) => {
+    const { select, selectedSubagentSessionId } = useSubagentOpener();
 
-  const result = part.output?.output ?? "";
-  const subagentSessionId = subagentSessionIdOf(part);
-  // A call that failed before it made a subagent answers with the reason and
-  // nothing else; one that failed outright has no answer at all, and an empty
-  // panel under INPUT is worse than none.
-  const showResult = result.length > 0;
-  const summary = createSubagentSummary(part);
-  const resolvedStatus =
-    subagentSessionId && subagentStatus !== undefined
-      ? SUBAGENT_STEP_STATUS[subagentStatus]
-      : status;
-  const label = (
-    <StepLabel action="Subagent" detail={part.input?.description} />
-  );
-
-  if (subagentSessionId) {
-    return (
-      <AgentStepButton
-        onClick={() => {
-          select(subagentSessionId);
-        }}
-        selected={selectedSubagentSessionId === subagentSessionId}
-      >
-        <AgentStepRow duration={duration} status={resolvedStatus}>
-          <AgentStepIcon>
-            <BotIcon />
-          </AgentStepIcon>
-          <AgentStepTitle>{label}</AgentStepTitle>
-          {summary && <AgentStepDescription>{summary}</AgentStepDescription>}
-        </AgentStepRow>
-      </AgentStepButton>
+    const result = part.output?.output ?? "";
+    const subagentSessionId = subagentSessionIdOf(part);
+    // A call that failed before it made a subagent answers with the reason and
+    // nothing else; one that failed outright has no answer at all, and an empty
+    // panel under INPUT is worse than none.
+    const showResult = result.length > 0;
+    const summary = createSubagentSummary(part);
+    const resolvedStatus =
+      subagentSessionId && subagentStatus !== undefined
+        ? SUBAGENT_STEP_STATUS[subagentStatus]
+        : status;
+    const label = (
+      <StepLabel action={ACTION} detail={part.input?.description} />
     );
-  }
 
-  return (
-    <StepShell
-      approvalPart={part}
-      body={
-        <StepFrame
-          detail={part.input?.description}
-          duration={duration}
-          status={resolvedStatus}
-          summary={summary}
-          title="Subagent"
+    if (subagentSessionId) {
+      return (
+        <AgentStepButton
+          onClick={() => {
+            select(subagentSessionId);
+          }}
+          selected={selectedSubagentSessionId === subagentSessionId}
         >
-          <ToolPanels
-            hideOutput={!showResult}
-            part={part}
-            renderOutput={(text) => <MarkdownBody text={text} />}
-          />
-        </StepFrame>
-      }
-      duration={duration}
-      icon={<BotIcon />}
-      label={label}
-      onRespond={onRespond}
-      status={status}
-      summary={summary}
-    />
-  );
-};
+          <AgentStepRow duration={duration} status={resolvedStatus}>
+            <AgentStepIcon>
+              <BotIcon />
+            </AgentStepIcon>
+            <AgentStepTitle>{label}</AgentStepTitle>
+            {summary && <AgentStepDescription>{summary}</AgentStepDescription>}
+          </AgentStepRow>
+        </AgentStepButton>
+      );
+    }
+
+    return (
+      <StepShell
+        approvalPart={part}
+        body={
+          <StepFrame
+            detail={part.input?.description}
+            duration={duration}
+            status={resolvedStatus}
+            summary={summary}
+            title={ACTION}
+          >
+            <ToolPanels
+              hideOutput={!showResult}
+              part={part}
+              renderOutput={(text) => <MarkdownBody text={text} />}
+            />
+          </StepFrame>
+        }
+        duration={duration}
+        icon={<BotIcon />}
+        label={label}
+        onRespond={onRespond}
+        status={status}
+        summary={summary}
+      />
+    );
+  },
+  { activeLabel }
+);

@@ -15,6 +15,7 @@ import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 
 import "@workspace/ui/styles/globals.css";
+import { subscribeArtifactsChanged } from "./lib/artifacts-changed";
 import { subscribeBotsChanged } from "./lib/bots-changed";
 import { isDesktopShell } from "./lib/desktop";
 import { queryClient } from "./lib/orpc";
@@ -49,6 +50,9 @@ export default function App() {
   // A Bot change from any client refreshes the Bot list, the Delegation
   // candidates, and the open Bot settings without a page reload.
   useEffect(() => subscribeBotsChanged(queryClient), []);
+
+  // An Artifact change from any client refreshes open Artifacts Views and standalone Artifact Pages.
+  useEffect(() => subscribeArtifactsChanged(queryClient), []);
 
   // 用户点了发件箱的通知：主进程把会话 id 送进来，这里负责切过去。浏览器里
   // 没有这个桥，所以整段跳过。

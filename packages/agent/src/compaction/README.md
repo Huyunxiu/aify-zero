@@ -312,8 +312,8 @@ The code measures again after the pruning, and it calls the summary model only i
 
 `SummarizeFn` is the only model call in the pipeline. The code injects it so that a test needs no provider, and so that the host can use a smaller model later ([types.ts](./types.ts#L95-L99)).
 
-The compaction policy supplies the summarizer (`CompactionStrategy.summarize`). The default implementation is one
-`generateText` call ([summarizer.ts](./summarizer.ts#L6-L28)):
+The compaction policy supplies the summarizer (`CompactionStrategy.summarize`). The default implementation
+calls `ModelGateway.generateText` in [compaction.ts](../extensions/builtin/compaction.ts):
 
 - It uses the session model.
 - `temperature: 0`
@@ -468,25 +468,24 @@ The preparation step tests the claim at its start. `createSession` returns `SESS
 
 ## Module map
 
-| File                             | Responsibility                                                           | Side effect                                   |
-| -------------------------------- | ------------------------------------------------------------------------ | --------------------------------------------- |
-| [types.ts](./types.ts)           | The records, the policy, the projection structures, `SummarizeFn`        | No                                            |
-| [policy.ts](./policy.ts)         | The resolution of the threshold and the retained budget, `shouldCompact` | No                                            |
-| [estimate.ts](./estimate.ts)     | The single token estimate rule                                           | No                                            |
-| [prune.ts](./prune.ts)           | The model-independent pruning of tool results                            | No                                            |
-| [prompt.ts](./prompt.ts)         | The checkpoint framing and the summary prompt                            | No                                            |
-| [summarizer.ts](./summarizer.ts) | The default summary call (`generateText`)                                | Yes (a model call)                            |
-| [project.ts](./project.ts)       | Turns to model messages and anchors                                      | No (it only converts)                         |
-| [select.ts](./select.ts)         | The placements, the manual planner, and the context measurement          | No                                            |
-| [compact.ts](./compact.ts)       | The summary, the validation, and the record                              | Yes (through the injected summarize function) |
-| [marker.ts](./marker.ts)         | The construction of a compaction step and turn                           | No                                            |
-| [overflow.ts](./overflow.ts)     | The recognition of a provider context overflow error                     | No                                            |
-| [index.ts](./index.ts)           | The public exports                                                       | No                                            |
+| File                         | Responsibility                                                           | Side effect                                   |
+| ---------------------------- | ------------------------------------------------------------------------ | --------------------------------------------- |
+| [types.ts](./types.ts)       | The records, the policy, the projection structures, `SummarizeFn`        | No                                            |
+| [policy.ts](./policy.ts)     | The resolution of the threshold and the retained budget, `shouldCompact` | No                                            |
+| [estimate.ts](./estimate.ts) | The single token estimate rule                                           | No                                            |
+| [prune.ts](./prune.ts)       | The model-independent pruning of tool results                            | No                                            |
+| [prompt.ts](./prompt.ts)     | The checkpoint framing and the summary prompt                            | No                                            |
+| [project.ts](./project.ts)   | Turns to model messages and anchors                                      | No (it only converts)                         |
+| [select.ts](./select.ts)     | The placements, the manual planner, and the context measurement          | No                                            |
+| [compact.ts](./compact.ts)   | The summary, the validation, and the record                              | Yes (through the injected summarize function) |
+| [marker.ts](./marker.ts)     | The construction of a compaction step and turn                           | No                                            |
+| [overflow.ts](./overflow.ts) | The recognition of a provider context overflow error                     | No                                            |
+| [index.ts](./index.ts)       | The public exports                                                       | No                                            |
 
 A suggested reading order:
 
 ```text
-types → policy / estimate → project → select → compact → prompt / summarizer
+types → policy / estimate → project → select → compact → prompt
       → marker → overflow → #maybeCompact in agents.ts → compactSession in the server
 ```
 

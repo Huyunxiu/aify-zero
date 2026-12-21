@@ -1,0 +1,49 @@
+{
+  "name": "artifact-v2-html",
+  "models": ["fake-fast"],
+  "rules": [
+    { "when": { "stream": false }, "answer": "Interactive HTML artifact" },
+    {
+      "when": { "stream": true },
+      "toolCall": {
+        "id": "call_html_v1",
+        "name": "present-artifact",
+        "args": {
+          "key": "e2e-ui-sdk",
+          "title": "E2E Interactive HTML",
+          "paths": ["site"]
+        }
+      }
+    },
+    { "when": { "stream": true }, "answer": "Interactive v1 is ready." },
+    {
+      "when": { "stream": true },
+      "toolCall": {
+        "id": "call_edit_html_css",
+        "name": "edit-file",
+        "args": {
+          "path": "site/styles/theme.css",
+          "edits": [
+            { "oldText": "rgb(15, 23, 42)", "newText": "rgb(20, 83, 45)" }
+          ]
+        }
+      }
+    },
+    {
+      "when": { "stream": true },
+      "toolCall": {
+        "id": "call_html_v2",
+        "name": "present-artifact",
+        "args": {
+          "key": "e2e-ui-sdk",
+          "title": "E2E Interactive HTML",
+          "paths": ["site/styles/theme.css"],
+          "carryFromPrevious": true,
+          "baseRevision": 1,
+          "description": "incremental css tweak"
+        }
+      }
+    },
+    { "when": { "stream": true }, "answer": "Interactive v2 is ready." }
+  ]
+}

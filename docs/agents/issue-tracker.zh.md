@@ -11,6 +11,8 @@
   `"Backlog"`。除用户点名别人，否则传 `assignee: "me"`。只有用户点名项目时才传 `project: "Aify Zero"`。
 - **标题语言**：按请求的语言写标题。这个团队的标题中英文都有。
 - **读取 issue**：`get_issue`，参数为 `AIFY0-<n>`。需要看阻塞关系时加 `includeRelations: true`。
+- **记录已接受的规格**：Plan Gate 或用户修正改变方案时，在继续实现前把已接受的点写进 issue 描述或
+  一条评论。评审和验收以该 issue 为 Accepted Requirement。
 - **列出 issue**：`list_issues`，传 `team: "AIFY0"`，再加 `state`、`label`、`assignee`、`project`、
   `parentId` 或 `query`。结果是分页的：`hasNextPage` 为 true 时，用 `cursor` 继续取下一页。
 - **评论**：`list_comments` 读讨论。`save_comment` 传 `issueId` 发顶层评论。传 `parentId` 是回复某条评论。

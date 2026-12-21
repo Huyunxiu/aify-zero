@@ -7,7 +7,7 @@ import {
   LoaderCircleIcon,
   TriangleAlertIcon,
   XIcon,
-} from "lucide-react"
+} from "@workspace/ui/icons"
 
 import { Button } from "@workspace/ui/components/button"
 import { cn } from "@workspace/ui/lib/utils"

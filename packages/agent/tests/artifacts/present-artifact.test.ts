@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -12,10 +12,9 @@ import type {
 import { createFakeSandbox } from "@workspace/sandbox";
 import type { Tool } from "ai";
 import { afterEach, describe, expect, test } from "vitest";
+import { z } from "zod";
 
 import type { AgentContext } from "../../src/agent-context";
-import { classifyTool } from "../../src/approval-classes";
-import { policyAnswer } from "../../src/approval-policy";
 import type {
   AdoptArtifactRecordInput,
   ArtifactStorePort,
@@ -23,7 +22,11 @@ import type {
   PresentedArtifactResult,
 } from "../../src/artifacts";
 import type { Subagents } from "../../src/extensions/capabilities";
-import { createPresentArtifactTool } from "../../src/tools/present-artifact";
+import {
+  PRESENT_ARTIFACT_DESCRIPTION,
+  PRESENT_ARTIFACT_INPUT_SCHEMA,
+  createPresentArtifactTool,
+} from "../../src/tools/present-artifact";
 
 const tempDirs: string[] = [];
 
@@ -36,8 +39,10 @@ function createTempDir(prefix: string): string {
 class InMemoryArtifactStore implements ArtifactStorePort {
   readonly artifacts = new Map<string, ArtifactSummary>();
   readonly byToolCall = new Map<string, PresentedArtifactResult>();
+  readonly recordedInputs: PresentArtifactRecordInput[] = [];
 
   present(input: PresentArtifactRecordInput): Promise<PresentedArtifactResult> {
+    this.recordedInputs.push(input);
     if (input.toolCallId) {
       const existing = this.byToolCall.get(
         `${input.sessionId}:${input.toolCallId}`
@@ -122,6 +127,13 @@ class InMemoryArtifactStore implements ArtifactStorePort {
       stepId: input.stepId,
       toolCallId: input.toolCallId,
     });
+  }
+
+  getLatestByKey(
+    sessionId: string,
+    key: string
+  ): Promise<ArtifactSummary | null> {
+    return Promise.resolve(this.artifacts.get(`${sessionId}:${key}`) ?? null);
   }
 
   listSessionArtifacts(sessionId: string): Promise<readonly ArtifactSummary[]> {
@@ -340,9 +352,173 @@ describe("present-artifact tool", () => {
     expect(denied.code).toBe("error");
   });
 
-  test("classifies present-artifact as read so readonly policy allows it", () => {
-    const toolClass = classifyTool("present-artifact");
-    expect(toolClass).toBe("read");
-    expect(policyAnswer("readonly", toolClass)).toBeUndefined();
+  test("keeps serialized present-artifact tool definition under 3 KB", () => {
+    const serialized = JSON.stringify({
+      description: PRESENT_ARTIFACT_DESCRIPTION,
+      inputSchema: z.toJSONSchema(PRESENT_ARTIFACT_INPUT_SCHEMA),
+    });
+    expect(Buffer.byteLength(serialized, "utf-8")).toBeLessThan(3072);
+  });
+
+  test("validates incremental and adoptFrom option combinations", async () => {
+    const workspace = createTempDir("tool-ws-");
+    const sessionDir = createTempDir("tool-sess-");
+    writeFileSync(join(workspace, "a.html"), "<h1>a</h1>");
+    const store = new InMemoryArtifactStore();
+    const sandbox = createFakeSandbox({
+      cwd: workspace,
+      roots: [workspace, sessionDir],
+    });
+    const tool = createPresentArtifactTool({
+      sessionId: "sess-1",
+      botId: "default",
+      sessionDir,
+      primaryProjectDir: workspace,
+      projectDirs: [workspace],
+      sandbox,
+      artifacts: store,
+      isSubagent: false,
+    });
+
+    const missingInputs = await runPresentTool(
+      tool,
+      { key: "k", title: "K" },
+      "tc-empty"
+    );
+
+    const removeWithoutCarry = await runPresentTool(
+      tool,
+      { key: "k", title: "K", removePaths: ["old.css"] },
+      "tc-no-carry"
+    );
+
+    const adoptWithCarry = await runPresentTool(
+      tool,
+      {
+        key: "k",
+        title: "K",
+        carryFromPrevious: true,
+        adoptFrom: { subagentName: "A", key: "k" },
+      },
+      "tc-adopt-carry"
+    );
+
+    const deleteOnly = await runPresentTool(
+      tool,
+      {
+        key: "k",
+        title: "K",
+        carryFromPrevious: true,
+        removePaths: ["old.css"],
+        baseRevision: 1,
+      },
+      "tc-delete-only"
+    );
+    const pureCarry = await runPresentTool(
+      tool,
+      {
+        key: "k",
+        title: "K",
+        carryFromPrevious: true,
+        baseRevision: 1,
+      },
+      "tc-carry-only"
+    );
+
+    expect({
+      missingCode: missingInputs.code,
+      removeNoCarryCode: removeWithoutCarry.code,
+      removeNoCarryHasHint:
+        removeWithoutCarry.output.includes("carryFromPrevious"),
+      adoptWithCarryCode: adoptWithCarry.code,
+      deleteOnlyCode: deleteOnly.code,
+      pureCarryCode: pureCarry.code,
+    }).toStrictEqual({
+      missingCode: "error",
+      removeNoCarryCode: "error",
+      removeNoCarryHasHint: true,
+      adoptWithCarryCode: "error",
+      deleteOnlyCode: "ok",
+      pureCarryCode: "ok",
+    });
+    expect(store.recordedInputs.at(-1)).toMatchObject({
+      carryFromPrevious: true,
+      baseRevision: 1,
+      files: [],
+    });
+  });
+
+  test("aligns nested file paths against previous directory sourcePath when carryFromPrevious is true", async () => {
+    const workspace = createTempDir("tool-ws-");
+    const sessionDir = createTempDir("tool-sess-");
+    mkdirSync(join(workspace, "site", "styles"), { recursive: true });
+    writeFileSync(join(workspace, "site", "index.html"), "<h1>Hi</h1>");
+    writeFileSync(join(workspace, "site", "styles", "main.css"), "body{}");
+
+    const store = new InMemoryArtifactStore();
+    const sandbox = createFakeSandbox({
+      cwd: workspace,
+      roots: [workspace, sessionDir],
+    });
+    const tool = createPresentArtifactTool({
+      sessionId: "sess-1",
+      botId: "default",
+      sessionDir,
+      primaryProjectDir: workspace,
+      projectDirs: [workspace],
+      sandbox,
+      artifacts: store,
+      isSubagent: false,
+    });
+
+    await runPresentTool(
+      tool,
+      { key: "site", title: "Site", paths: ["site"] },
+      "tc-v1"
+    );
+    writeFileSync(
+      join(workspace, "site", "styles", "main.css"),
+      "body{color:red}"
+    );
+    const v2 = await runPresentTool(
+      tool,
+      {
+        key: "site",
+        title: "Site",
+        paths: ["site/styles/main.css"],
+        carryFromPrevious: true,
+        baseRevision: 1,
+      },
+      "tc-v2"
+    );
+
+    expect({
+      code: v2.code,
+      relativePath: store.recordedInputs.at(-1)?.files[0]?.relativePath,
+      entryPath: store.recordedInputs.at(-1)?.entryPath,
+    }).toStrictEqual({
+      code: "ok",
+      relativePath: "styles/main.css",
+      entryPath: null,
+    });
+
+    const v3 = await runPresentTool(
+      tool,
+      {
+        key: "site",
+        title: "Site",
+        paths: ["site/styles/main.css"],
+        carryFromPrevious: true,
+        entryPath: "index.html",
+      },
+      "tc-v3-explicit-entry"
+    );
+    expect({
+      code: v3.code,
+      entryPath: store.recordedInputs.at(-1)?.entryPath,
+    }).toStrictEqual({
+      code: "ok",
+      entryPath: "index.html",
+    });
   });
 });

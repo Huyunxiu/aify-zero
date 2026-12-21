@@ -52,10 +52,10 @@
 - **packages/server → packages/agent, packages/ui**：「Bot」「默认 Bot」「Bot 主目录」「Bot 工作目录」
   定义在 `packages/server/GLOSSARY.md`。它们区别于模型循环（`packages/agent/GLOSSARY.md`），
   界面统一使用 `Bot`，不叫「Agent」或「智能体」。
-- **packages/server → packages/agent, packages/ui**：「Bot 记忆」「记忆目录」「记忆索引」「记忆笔记」
-  「记忆整理」定义在 `packages/server/GLOSSARY.md`。记忆扩展和它的工具沿用这些词，上下文构成里的
-  「记忆」类目也用它显示记忆索引。「历史检索」定义在 `packages/agent/GLOSSARY.md`；server 只为它
-  建索引，不另造词。
+- **packages/server → packages/agent, packages/ui**：「记忆」「记忆作用域」「钉选记忆」「记忆索引」
+  「记忆笔记」「记忆适配器」「做梦」「记忆模型」定义在 `packages/server/GLOSSARY.md`。「记忆快照」
+  「历史检索」「记忆工具」定义在 `packages/agent/GLOSSARY.md`。记忆扩展与上下文构成里的「记忆」
+  类目沿用这些词，服务端把底层存储实现隔离在「记忆适配器」后面。
 - **packages/agent → packages/ui, packages/server**：「Artifact（产物）」与「Artifact Revision
-  （产物版本）」定义在 `packages/agent/GLOSSARY.md`。「产物视图」「产物卡片条」
+  （产物版本）」定义在 `packages/agent/GLOSSARY.md`。「产物视图」「产物卡片条」「产物页」
   （`packages/ui/GLOSSARY.md`）以及服务端的产物路由都沿用这两个词，不再为交付物或快照另造词。

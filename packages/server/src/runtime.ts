@@ -24,11 +24,10 @@ import { createDataPaths } from "./config";
 import { createJobNoticeAdapter } from "./job-notices";
 import { parseBotMcpConfig } from "./mcp/effective";
 import { createMcpHost } from "./mcp/host";
-import { createBotMemoryService } from "./memory/bot-memory.service";
-import { createConsolidationRepository } from "./memory/consolidation.repository";
-import { createMemoryConsolidationService } from "./memory/consolidation.service";
+import { createMarkdownDreamingAdapter } from "./memory/markdown-dreaming";
 import { createOutboxChannels, createOutboxDispatcher } from "./outbox";
 import { createAutomationToolsPort } from "./routers/automation/automation-tools";
+import { createAutomationService } from "./routers/automation/automation.service";
 import { createBotToolsPort } from "./routers/bot/bot-tools";
 import { createBotRepository } from "./routers/bot/bot.repository";
 import {
@@ -43,10 +42,9 @@ import { createProjectService } from "./routers/project/project.service";
 import { createSettingsService } from "./routers/settings/settings.service";
 import { createWorkspaceService } from "./routers/workspace/workspace.service";
 import { createSandboxRegistry } from "./sandbox/registry";
-import { createSessionHostResolver } from "./session/agent";
 import { createSessionDirectoryResolver } from "./session/directories";
 import { createSessionHost } from "./session/host";
-import { createSubagentHostResolver } from "./session/subagent-host";
+import { createHostAssembly } from "./session/host-assembly";
 import { SQLiteArtifactStore } from "./storage/artifact-store";
 import { AutomationStore } from "./storage/automation-store";
 import {
@@ -57,7 +55,10 @@ import { createEventLogCompressor } from "./storage/event-log-compressor";
 import type { SessionEventLogBackend } from "./storage/event-log/types";
 import { createSessionLocks } from "./storage/session-lock";
 import { SQLiteStore } from "./storage/sqlite-store";
-import { createBotsChangedChannel } from "./ws-channel";
+import {
+  createArtifactsChangedChannel,
+  createBotsChangedChannel,
+} from "./ws-channel";
 
 const SCAN_MS_ENV = "AIFY_TIMER_SCAN_MS";
 const SUBAGENT_LIMIT_ENV = "AIFY_SUBAGENT_LIMIT";
@@ -119,7 +120,12 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     sessionDirOf: (sessionId) => paths.getSessionDir(sessionId),
     locks,
   });
-  const artifactStore = new SQLiteArtifactStore(options.db, paths);
+  const outboxChannels = createOutboxChannels();
+  const botsChanged = createBotsChangedChannel();
+  const artifactsChanged = createArtifactsChangedChannel();
+  const artifactStore = new SQLiteArtifactStore(options.db, paths, {
+    onChanged: (event) => artifactsChanged.emit(event),
+  });
   const store = new SQLiteStore(options.db, {
     eventLog,
     locks,
@@ -129,8 +135,6 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
   });
   const jobs = new JobRegistry();
   const sandboxes = createSandboxRegistry({ env });
-  const outboxChannels = createOutboxChannels();
-  const botsChanged = createBotsChangedChannel();
   /**
    * The Bot management port, bound after the Bot service exists.
    *
@@ -215,34 +219,47 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
       },
     });
   };
-  const resolveSessionHost = createSessionHostResolver({
-    settings: settingsService,
-    resolveDirectories: resolveSessionDirectories,
-    sandboxes,
-    mcpManager: mcpHost.manager,
+  const memoryAdapter = createMarkdownDreamingAdapter({
+    db: options.db,
     paths,
-    transcripts: store.transcripts,
-    artifacts: artifactStore,
-    sessionKindOf: async (sessionId) => {
-      const session = await store.getSessionById(sessionId);
-      return session?.kind ?? "side";
+    bots: botRepo,
+    projects: projectRepo,
+    settings: settingsService,
+    store,
+    runner: {
+      runDreaming: (input) => agentRunner.runDreaming(input),
     },
-    resolveDelegatableBots: (botId) => resolveDelegatableBots(botRepo, botId),
-    botTools: () => botTools.port,
-    automationTools: () => automationTools.port,
-    loadAllowRules,
-    onJudgeEvent,
   });
-  const resolveSubagentHost = createSubagentHostResolver({
+  store.setMemoryLifecycleListener((event) =>
+    memoryAdapter.onLifecycleEvent(event)
+  );
+
+  const { resolveSessionHost, resolveSubagentHost } = createHostAssembly({
     bots: botRepo,
     settings: settingsService,
     resolveDirectories: resolveSessionDirectories,
     sandboxes,
     mcpManager: mcpHost.manager,
     paths,
-    transcripts: store.transcripts,
+    memoryAdapter,
     artifacts: artifactStore,
     env,
+    sessionMetaOf: async (sessionId) => {
+      const session = await store.getSessionById(sessionId);
+      if (session === null) {
+        return { kind: "side" };
+      }
+      return {
+        kind: session.kind,
+        ...(session.parentSessionId === null
+          ? {}
+          : { parentSessionId: session.parentSessionId }),
+        approvalPolicy: session.approvalPolicy,
+      };
+    },
+    resolveDelegatableBots: (botId) => resolveDelegatableBots(botRepo, botId),
+    botTools: () => botTools.port,
+    automationTools: () => automationTools.port,
     loadAllowRules,
     onJudgeEvent,
   });
@@ -277,20 +294,19 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     resolveHost: resolveSessionHost,
     resolveSubagentHost,
     resolveDelegatedBotLabel,
-  });
-
-  const memoryConsolidation = createMemoryConsolidationService({
-    bots: botRepo,
-    settings: settingsService,
-    store,
-    paths,
-    runner: agentRunner,
-    repo: createConsolidationRepository(options.db),
-  });
-  const botMemoryService = createBotMemoryService({
-    bots: botRepo,
-    paths,
-    consolidation: memoryConsolidation,
+    onPreCompact: (sessionId) => {
+      void Promise.resolve(
+        memoryAdapter.onLifecycleEvent({
+          type: "session.pre_compact",
+          sessionId,
+        })
+      ).catch((error: unknown) => {
+        logger.warn(
+          `[memory] failed to queue pre-compact dreaming for ${sessionId}`,
+          error
+        );
+      });
+    },
   });
 
   // Deliver job completion notices to the owner inbox and wake idle sessions.
@@ -370,6 +386,11 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     },
   });
 
+  const automationService = createAutomationService({
+    store: automationStore,
+    sessionHost,
+  });
+
   botTools.port = createBotToolsPort({
     bots: botService,
     projects: projectRepo,
@@ -380,6 +401,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     store: automationStore,
     projects: projectRepo,
     settings: settingsService,
+    deleteAutomation: automationService.deleteAutomation,
   });
 
   let starting: Promise<RunnerStartReport> | undefined;
@@ -444,6 +466,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
       timerScheduler.start();
       automationScheduler.start();
       eventLogCompressor.start();
+      memoryAdapter.start();
       await outboxDispatcher.start();
       if (stopped) {
         return startup;
@@ -478,7 +501,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
         automationScheduler.stop(),
         eventLogCompressor.stop(),
         outboxDispatcher.stop(),
-        memoryConsolidation.stop(),
+        memoryAdapter.stop(),
       ]);
       // Close the MCP servers even when the drain or the sandbox clear fails.
       // One teardown failure must not leak the other resources.
@@ -506,9 +529,11 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     sandboxes,
     outboxChannels,
     botsChanged,
+    artifactsChanged,
     outboxDispatcher,
     timerScheduler,
     automationStore,
+    automationService,
     automationScheduler,
     eventLogCompressor,
     agentRunner,
@@ -518,8 +543,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     botRepo,
     projectRepo,
     botService,
-    botMemoryService,
-    memoryConsolidation,
+    memoryAdapter,
     projectService,
     settingsService,
     resolveSessionDirectories,

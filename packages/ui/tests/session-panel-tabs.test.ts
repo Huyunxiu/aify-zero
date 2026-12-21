@@ -4,9 +4,14 @@ import {
   initialPanelState,
   panelReducer,
 } from "../src/blocks/session-panel/tabs";
-import type { PanelAction, PanelState } from "../src/blocks/session-panel/tabs";
+import type {
+  FilesTabState,
+  PanelAction,
+  PanelState,
+  SideTabState,
+} from "../src/blocks/session-panel/tabs";
 
-/** 依次执行多个操作。 */
+/** Apply several operations in order. */
 function run(state: PanelState, ...actions: PanelAction[]): PanelState {
   let current = state;
 
@@ -17,12 +22,19 @@ function run(state: PanelState, ...actions: PanelAction[]): PanelState {
   return current;
 }
 
-/** 一个标签的文件状态。 */
-function filesOf(state: PanelState, id: string) {
-  return state.tabs.find((tab) => tab.id === id)?.files;
+/** The files state of one tab; undefined when the tab is not a files tab. */
+function filesOf(state: PanelState, id: string): FilesTabState | undefined {
+  const tab = state.tabs.find((item) => item.id === id);
+  return tab?.view === "files" ? tab.files : undefined;
 }
 
-/** 标签栏当前的值。 */
+/** The side state of one tab; undefined when the tab is not a side tab. */
+function sideOf(state: PanelState, id: string): SideTabState | undefined {
+  const tab = state.tabs.find((item) => item.id === id);
+  return tab?.view === "side" ? tab.side : undefined;
+}
+
+/** The tab strip ids in order. */
 function idsOf(state: PanelState): string[] {
   return state.tabs.map((tab) => tab.id);
 }
@@ -31,19 +43,13 @@ describe("panel tabs", () => {
   test("clicking a subagent opens a tab for it", () => {
     const state = panelReducer(initialPanelState("new"), {
       id: "agent",
-      subagent: { sessionId: "child-1", title: "Explore the parser" },
+      subagent: { sessionId: "child-1" },
       type: "openSubagent",
     });
 
     expect(state.activeId).toBe("agent");
     expect(state.tabs).toStrictEqual([
-      {
-        files: null,
-        id: "agent",
-        side: null,
-        subagent: { sessionId: "child-1", title: "Explore the parser" },
-        view: "subagent",
-      },
+      { id: "agent", subagent: { sessionId: "child-1" }, view: "subagent" },
     ]);
   });
 
@@ -67,15 +73,7 @@ describe("panel tabs", () => {
     });
 
     expect(state.activeId).toBe("activity");
-    expect(state.tabs).toStrictEqual([
-      {
-        files: null,
-        id: "activity",
-        side: null,
-        subagent: null,
-        view: "activity",
-      },
-    ]);
+    expect(state.tabs).toStrictEqual([{ id: "activity", view: "activity" }]);
   });
 
   test("choosing a view turns the new-tab page into that view", () => {
@@ -87,7 +85,11 @@ describe("panel tabs", () => {
 
     expect(state.activeId).toBe("new");
     expect(state.tabs).toStrictEqual([
-      { files: null, id: "new", side: null, subagent: null, view: "files" },
+      {
+        files: { rootName: null, target: null },
+        id: "new",
+        view: "files",
+      },
     ]);
   });
 
@@ -109,39 +111,23 @@ describe("panel tabs", () => {
       initialPanelState("new"),
       {
         id: "a",
-        subagent: { sessionId: "child-1", title: "Explore the parser" },
+        subagent: { sessionId: "child-1" },
         type: "openSubagent",
       },
       {
         id: "b",
-        subagent: { sessionId: "child-2", title: "Review the tests" },
+        subagent: { sessionId: "child-2" },
         type: "openSubagent",
       },
       {
         id: "c",
-        subagent: { sessionId: "child-1", title: "Explore the parser" },
+        subagent: { sessionId: "child-1" },
         type: "openSubagent",
       }
     );
 
     expect(idsOf(state)).toStrictEqual(["a", "b"]);
     expect(state.activeId).toBe("a");
-  });
-
-  test("a tab opened cold picks up the name when the record supplies it", () => {
-    const state = run(
-      initialPanelState("new"),
-      { id: "a", subagent: { sessionId: "child-1" }, type: "openSubagent" },
-      {
-        id: "b",
-        subagent: { sessionId: "child-1", title: "Explore the parser" },
-        type: "openSubagent",
-      }
-    );
-
-    expect(idsOf(state)).toStrictEqual(["a"]);
-    expect(state.activeId).toBe("a");
-    expect(state.tabs[0]?.subagent?.title).toBe("Explore the parser");
   });
 
   test("a Side Session opens its own tab", () => {
@@ -153,13 +139,7 @@ describe("panel tabs", () => {
 
     expect(state.activeId).toBe("a");
     expect(state.tabs).toStrictEqual([
-      {
-        files: null,
-        id: "a",
-        side: { sessionId: "side-1" },
-        subagent: null,
-        view: "side",
-      },
+      { id: "a", side: { sessionId: "side-1" }, view: "side" },
     ]);
   });
 
@@ -172,7 +152,7 @@ describe("panel tabs", () => {
 
     expect(idsOf(state)).toStrictEqual(["new"]);
     expect(state.activeId).toBe("new");
-    expect(state.tabs[0]?.side).toStrictEqual({ sessionId: "side-1" });
+    expect(sideOf(state, "new")).toStrictEqual({ sessionId: "side-1" });
   });
 
   test("clicking the same Side Session returns to its own tab", () => {
@@ -185,6 +165,32 @@ describe("panel tabs", () => {
 
     expect(idsOf(state)).toStrictEqual(["a", "b"]);
     expect(state.activeId).toBe("a");
+  });
+
+  test("naming an open Side Session again keeps its title", () => {
+    const state = run(
+      initialPanelState("new"),
+      { id: "a", side: { sessionId: "side-1" }, type: "openSide" },
+      { id: "a", title: "Cache warm-up", type: "setSideTitle" },
+      { id: "a", side: { sessionId: "side-1" }, type: "openSide" }
+    );
+
+    expect(sideOf(state, "a")).toStrictEqual({
+      sessionId: "side-1",
+      title: "Cache warm-up",
+    });
+  });
+
+  test("a Side Session title updates without changing the active tab", () => {
+    const state = run(
+      initialPanelState("new"),
+      { id: "a", side: { sessionId: "side-1" }, type: "openSide" },
+      { id: "b", type: "openView", view: "files" },
+      { id: "a", title: "Cache warm-up", type: "setSideTitle" }
+    );
+
+    expect(state.activeId).toBe("b");
+    expect(sideOf(state, "a")?.title).toBe("Cache warm-up");
   });
 
   test("addTab keeps a single empty page", () => {
@@ -215,9 +221,7 @@ describe("panel tabs", () => {
       { id: "a", type: "close" }
     );
 
-    expect(state.tabs).toStrictEqual([
-      { files: null, id: "a", side: null, subagent: null, view: null },
-    ]);
+    expect(state.tabs).toStrictEqual([{ id: "a", view: null }]);
     expect(state.activeId).toBe("a");
   });
 
@@ -249,7 +253,8 @@ describe("panel tabs", () => {
     expect(idsOf(state)).toStrictEqual(["a", "b"]);
     expect(state.activeId).toBe("a");
     expect(filesOf(state, "a")?.request).toBe(request);
-    expect(filesOf(state, "b")).toBeNull();
+    expect(filesOf(state, "b")).toBeUndefined();
+    expect(state.tabs[1]?.view).toBe("terminal");
   });
 
   test("a file link opens a files tab when none exists", () => {
@@ -287,7 +292,10 @@ describe("panel tabs", () => {
     );
 
     expect(filesOf(state, "a")?.target).toStrictEqual({ path: "src/a.ts" });
-    expect(filesOf(state, "b")).toBeNull();
+    expect(filesOf(state, "b")).toStrictEqual({
+      rootName: null,
+      target: null,
+    });
   });
 
   test("selecting the same file keeps its range", () => {
@@ -302,6 +310,32 @@ describe("panel tabs", () => {
     expect(filesOf(state, "a")?.target).toBe(request);
   });
 
+  test("selecting a file from the tree clears the previous range", () => {
+    const state = run(
+      initialPanelState("new"),
+      { id: "a", type: "openView", view: "files" },
+      {
+        id: "next",
+        request: { endLine: 3, line: 1, path: "src/a.ts" },
+        type: "openFile",
+      },
+      { id: "a", path: "src/b.ts", type: "selectFile" }
+    );
+
+    expect(filesOf(state, "a")?.target).toStrictEqual({ path: "src/b.ts" });
+  });
+
+  test("clearing the tree selection clears the target", () => {
+    const state = run(
+      initialPanelState("new"),
+      { id: "a", type: "openView", view: "files" },
+      { id: "a", path: "src/a.ts", type: "selectFile" },
+      { id: "a", path: null, type: "selectFile" }
+    );
+
+    expect(filesOf(state, "a")?.target).toBeNull();
+  });
+
   test("closing a files tab drops its state", () => {
     const state = run(
       initialPanelState("new"),
@@ -313,5 +347,105 @@ describe("panel tabs", () => {
 
     expect(idsOf(state)).toStrictEqual(["b"]);
     expect(filesOf(state, "a")).toBeUndefined();
+  });
+});
+
+describe("artifact requests", () => {
+  test("a request opens the Artifacts list tab with the request", () => {
+    const request = { artifactId: "art-1", revisionNumber: 1 };
+    const state = panelReducer(initialPanelState("new"), {
+      id: "list",
+      request,
+      type: "requestArtifact",
+    });
+
+    expect(state.activeId).toBe("list");
+    expect(state.tabs).toStrictEqual([
+      {
+        artifacts: { request },
+        id: "list",
+        view: "artifacts",
+      },
+    ]);
+  });
+
+  test("a new request replaces the highlight on the open Artifacts tab", () => {
+    const state = run(
+      initialPanelState("new"),
+      {
+        id: "list",
+        request: { artifactId: "art-1", revisionNumber: 1 },
+        type: "requestArtifact",
+      },
+      { id: "detail", type: "openView", view: "files" },
+      {
+        id: "again",
+        request: { artifactId: "art-2" },
+        type: "requestArtifact",
+      }
+    );
+
+    expect(idsOf(state)).toStrictEqual(["list", "detail"]);
+    expect(state.activeId).toBe("list");
+    expect(state.tabs[0]).toStrictEqual({
+      artifacts: { request: { artifactId: "art-2" } },
+      id: "list",
+      view: "artifacts",
+    });
+  });
+
+  test("leaving the Artifacts tab clears its unopened request", () => {
+    const state = run(
+      initialPanelState("new"),
+      {
+        id: "list",
+        request: { artifactId: "art-1" },
+        type: "requestArtifact",
+      },
+      { id: "detail", type: "openView", view: "files" },
+      { id: "list", type: "select" }
+    );
+
+    expect(state.tabs[0]).toStrictEqual({
+      artifacts: {},
+      id: "list",
+      view: "artifacts",
+    });
+  });
+
+  test("a dismissed request no longer highlights a row", () => {
+    const state = run(
+      initialPanelState("new"),
+      {
+        id: "list",
+        request: { artifactId: "art-gone" },
+        type: "requestArtifact",
+      },
+      { id: "list", type: "clearArtifactRequest" }
+    );
+
+    expect(state.tabs[0]).toStrictEqual({
+      artifacts: {},
+      id: "list",
+      view: "artifacts",
+    });
+  });
+
+  test("closing the panel discards every unopened request", () => {
+    const state = run(
+      initialPanelState("new"),
+      {
+        id: "list",
+        request: { artifactId: "art-1" },
+        type: "requestArtifact",
+      },
+      { type: "clearArtifactRequests" }
+    );
+
+    expect(state.tabs[0]).toStrictEqual({
+      artifacts: {},
+      id: "list",
+      view: "artifacts",
+    });
   });
 });

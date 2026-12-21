@@ -31,7 +31,7 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "@workspace/ui/components/input-group";
-import { EllipsisIcon, PlusIcon } from "lucide-react";
+import { EllipsisIcon, PlusIcon } from "@workspace/ui/icons";
 import { nanoid } from "nanoid";
 import type { SyntheticEvent } from "react";
 import { useState } from "react";

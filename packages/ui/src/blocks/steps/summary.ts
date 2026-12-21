@@ -22,28 +22,10 @@ import type { ReactNode } from "react";
  */
 export const pendingSummary = (
   part: AgentToolPart<AgentToolSet>
-): string | undefined => {
-  if (part.state === "approval-requested") {
-    if (part.approval.isAutomatic) {
-      return undefined;
-    }
-    return part.type === "tool-questionnaire"
-      ? "awaiting answers"
-      : "awaiting approval";
-  }
-
-  // A `create-subagent` call is the one row worth reading before it has
-  // finished: its label holds the description the model wrote, which does not
-  // say which subagent is at work.
-  if (
-    part.type === "tool-create-subagent" &&
-    part.state === "input-available"
-  ) {
-    return part.input?.subagent_type;
-  }
-
-  return undefined;
-};
+): string | undefined =>
+  part.state === "approval-requested" && !part.approval.isAutomatic
+    ? "awaiting approval"
+    : undefined;
 
 /** The answered half of a tool part's state union. */
 type Answered<P extends AgentStaticToolPart<AgentToolSet>> = Extract<

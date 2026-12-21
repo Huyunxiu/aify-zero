@@ -23,9 +23,12 @@ export type ArtifactPreviewProps = {
     options?: { readonly download?: boolean }
   ) => string;
   readonly localEntryPath?: string;
+  readonly onOpenExternal?: () => void;
   readonly mode: "preview" | "source";
   readonly reloadKey?: number;
   readonly text?: string;
+  /** URL the HTML frame loads. The toolbar may display a different HTTP address. */
+  readonly htmlPreviewUrl?: string;
 };
 
 /** Return whether an Artifact kind supports toggling between rendered preview and source code. */
@@ -44,14 +47,16 @@ export function ArtifactPreview({
   description,
   buildFileUrl,
   localEntryPath,
+  onOpenExternal,
   mode,
   reloadKey = 0,
   text,
+  htmlPreviewUrl,
 }: ArtifactPreviewProps) {
   const primary = primaryArtifactFile(files, entryPath);
   const relPath = primary?.relativePath ?? title;
   const filename = fileNameOf(relPath) || title;
-  const url = buildFileUrl(relPath);
+  const url = htmlPreviewUrl ?? buildFileUrl(relPath);
   const downloadUrl = buildFileUrl(relPath, { download: true });
 
   switch (kind) {
@@ -109,6 +114,7 @@ export function ArtifactPreview({
           filename={filename}
           kind={kind}
           localPath={localEntryPath}
+          onOpenExternal={onOpenExternal}
           title={title}
           totalBytes={totalBytes}
         />

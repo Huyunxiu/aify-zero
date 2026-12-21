@@ -1,13 +1,13 @@
 import { formatShortcut } from "@workspace/shared/shortcut";
 import type { ShortcutId } from "@workspace/shared/shortcut";
-import { Kbd } from "@workspace/ui/components/kbd";
+import { cn } from "@workspace/ui/lib/utils";
 
 import { useShortcut } from "./shortcut-context";
 
 /**
  * The keys that act for one Shortcut, drawn beside the action that owns them.
  *
- * The badge is `aria-hidden`: the button keeps its own name for a screen
+ * The hint is `aria-hidden`: the button keeps its own name for a screen
  * reader, and the Shortcuts Settings Section is where the keys are read.
  */
 export function ShortcutHint({
@@ -25,8 +25,14 @@ export function ShortcutHint({
   }
 
   return (
-    <Kbd aria-hidden className={className}>
+    <kbd
+      aria-hidden
+      className={cn(
+        "pointer-events-none inline-flex shrink-0 items-center font-sans font-normal text-muted-foreground text-xs tabular-nums select-none",
+        className
+      )}
+    >
       {formatShortcut(binding, platform)}
-    </Kbd>
+    </kbd>
   );
 }

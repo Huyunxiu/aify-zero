@@ -33,10 +33,14 @@ import {
   SegmentedControl,
   SegmentedControlItem,
 } from "@workspace/ui/components/segmented-control";
+import {
+  FolderTreeIcon,
+  RefreshCwIcon,
+  Settings2Icon,
+} from "@workspace/ui/icons";
 import { client } from "@workspace/ui/lib/orpc";
 import { useContentVersion } from "@workspace/ui/lib/use-content-version";
 import { isDirectoryPath } from "@workspace/ui/lib/workspace-path";
-import { FolderTreeIcon, RefreshCwIcon, Settings2Icon } from "lucide-react";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 

@@ -8,34 +8,20 @@ import { describeTab, PICKABLE_VIEWS } from "../src/blocks/session-panel/views";
 import { i18n } from "../src/i18n";
 import { delegatedBot } from "./support/delegated-bot";
 
-/** A subagent tab; the title is absent when the record cannot name the call. */
-const subagentTab = (
-  title?: string,
-  delegateBot?: SubagentDelegateBot
-): PanelTab => ({
-  files: null,
+/** A subagent tab; its name and face come from the parent record. */
+const subagentTab = (): PanelTab => ({
   id: "agent",
-  side: null,
-  subagent: {
-    sessionId: "child-1",
-    ...(title === undefined ? {} : { title }),
-    ...(delegateBot === undefined ? {} : { delegateBot }),
-  },
+  subagent: { sessionId: "child-1" },
   view: "subagent",
 });
 
-const delegatedTab = (title?: string): PanelTab =>
-  subagentTab(title, delegatedBot);
-
 /** A Side Session tab; the title is absent until a list or a creation names it. */
 const sideTab = (title?: string): PanelTab => ({
-  files: null,
   id: "side",
   side: {
     sessionId: "side-1",
     ...(title === undefined ? {} : { title }),
   },
-  subagent: null,
   view: "side",
 });
 
@@ -57,17 +43,20 @@ describe("a Side Session tab", () => {
 
 describe("a subagent tab", () => {
   test("is named after the call that started the subagent", () => {
-    expect(describeTab(subagentTab("Explore the parser"), i18n.t).label).toBe(
-      "Explore the parser"
-    );
+    expect(
+      describeTab(subagentTab(), i18n.t, { title: "Explore the parser" }).label
+    ).toBe("Explore the parser");
   });
 
   test("falls back to the name of its view when no record names it", () => {
     expect(describeTab(subagentTab(), i18n.t).label).toBe("Subagent");
+    expect(describeTab(subagentTab(), i18n.t, {}).label).toBe("Subagent");
   });
 
   test("draws an icon", () => {
-    const { icon } = describeTab(subagentTab("Explore the parser"), i18n.t);
+    const { icon } = describeTab(subagentTab(), i18n.t, {
+      title: "Explore the parser",
+    });
 
     expect(renderToStaticMarkup(createElement(Fragment, null, icon))).not.toBe(
       ""
@@ -75,12 +64,19 @@ describe("a subagent tab", () => {
   });
 
   test("puts the Delegated Bot's name before the call", () => {
-    expect(describeTab(delegatedTab("Explore the parser"), i18n.t).label).toBe(
+    const identity: {
+      delegateBot: SubagentDelegateBot;
+      title: string;
+    } = { delegateBot: delegatedBot, title: "Explore the parser" };
+
+    expect(describeTab(subagentTab(), i18n.t, identity).label).toBe(
       "Reviewer · Explore the parser"
     );
   });
 
   test("is named after the Delegated Bot when no record names the call", () => {
-    expect(describeTab(delegatedTab(), i18n.t).label).toBe("Reviewer");
+    expect(
+      describeTab(subagentTab(), i18n.t, { delegateBot: delegatedBot }).label
+    ).toBe("Reviewer");
   });
 });

@@ -4,7 +4,8 @@ export type Reason =
   | "has a copy; delete the manifest entry"
   | "manifest entry has no document"
   | "manifest entry is a copy"
-  | "missing copy";
+  | "missing copy"
+  | "manifest document changed; translate it and delete the manifest entry";
 
 /** A defect in one document or in one copy. */
 export type Problem = {
@@ -73,6 +74,11 @@ export const findProblems = (input: {
   files: string[];
   /** The documents that are still Chinese. */
   manifest: string[];
+  /**
+   * The documents this change touched, when read against a base. A changed
+   * document in the manifest must leave it in the same change.
+   */
+  changed?: readonly string[];
 }): Problem[] => {
   const files = new Set(input.files.filter((file) => !isExcluded(file)));
   const manifest = new Set(input.manifest);
@@ -106,6 +112,19 @@ export const findProblems = (input: {
 
     if (files.has(copyOf(file))) {
       problems.push({ file, reason: "has a copy; delete the manifest entry" });
+    }
+  }
+
+  for (const file of input.changed ?? []) {
+    if (isExcluded(file) || isCopy(file)) {
+      continue;
+    }
+    if (manifest.has(file) && files.has(file) && !files.has(copyOf(file))) {
+      problems.push({
+        file,
+        reason:
+          "manifest document changed; translate it and delete the manifest entry",
+      });
     }
   }
 

@@ -2,7 +2,7 @@ import { mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { AllowRule, InboxItem } from "@workspace/agent-client";
+import type { InboxItem } from "@workspace/agent-client";
 import { tool } from "ai";
 import type { Tool } from "ai";
 import { describe, expect, test } from "vitest";
@@ -10,13 +10,13 @@ import { z } from "zod";
 
 import { createSessionAgent } from "../src/agent-factory.js";
 import { AgentSession } from "../src/agent-session.js";
+import { evaluateToolApproval } from "../src/approval/index.js";
 import { resolvePolicy } from "../src/compaction/policy.js";
 import { Capabilities } from "../src/extensions/capabilities.js";
 import type {
   AutomationToolsPort,
   BotToolsPort,
 } from "../src/extensions/capabilities.js";
-import { renderSections } from "../src/extensions/manager.js";
 import type { ExtensionAPI } from "../src/extensions/types.js";
 import { Extension } from "../src/extensions/types.js";
 import type { ToolCallHookEvent } from "../src/hooks-manager.js";
@@ -24,7 +24,6 @@ import type { NoticeWriter } from "../src/inbox/notice-writer.js";
 import type { CompactionStrategy } from "../src/kernel/compaction-strategy.js";
 import type { AgentStore } from "../src/storage/index.js";
 import type { TimerStore } from "../src/timers/types.js";
-import { evaluateToolApproval } from "../src/tool-approval.js";
 import { catalogEntries } from "../src/tool-catalog/catalog.js";
 import { testModel, testResolveModel } from "./helpers/model-target.js";
 import { testSandbox } from "./helpers/sandbox.js";
@@ -111,24 +110,14 @@ const decide = async (
     approvalRequest(toolName, input)
   );
 
-describe("the approval notice in the prompt", () => {
-  test("a read-only session tells the model what it refuses", async () => {
-    const agent = await makeAgent({ approvalPolicy: "readonly" });
-    const rendered = renderSections(agent.context.instructionsSections);
-
-    expect(rendered).toContain(
-      "This session refuses writes to disk and shell commands"
-    );
-  });
-});
-
-describe("a memory-consolidation assembly", () => {
-  test("mounts the host extensions and no built-in tool group", async () => {
-    const agent = await makeAgent({ purpose: "memory-consolidation" });
+describe("a memory-dreaming assembly", () => {
+  test("mounts CompactionExtension and host extensions without built-in workspace tools", async () => {
+    const agent = await makeAgent({ purpose: "memory-dreaming" });
 
     expect(agent.tools.bash).toBeUndefined();
     expect(agent.tools["read-file"]).toBeUndefined();
     expect(agent.tools["create-subagent"]).toBeUndefined();
+    expect(agent.extensions.capability(Capabilities.compaction)).toBeDefined();
     expect(agent.instructions).toBe("");
   });
 });
@@ -227,24 +216,6 @@ describe(createSessionAgent, () => {
         "questionnaire",
       ])
     );
-
-    // Default edit passes workspace writes; questionnaires still ask.
-    await expect(
-      decide(agent, "write-file", { path: "notes.md" })
-    ).resolves.toStrictEqual({
-      decision: "allow",
-    });
-    await expect(
-      decide(agent, "edit-file", { path: "notes.md" })
-    ).resolves.toStrictEqual({
-      decision: "allow",
-    });
-    await expect(decide(agent, "delete-file")).resolves.toStrictEqual({
-      decision: "ask",
-    });
-    await expect(decide(agent, "questionnaire")).resolves.toStrictEqual({
-      decision: "ask",
-    });
   });
 
   test("registers the timer tools only when the session has timers", async () => {
@@ -258,17 +229,47 @@ describe(createSessionAgent, () => {
     );
   });
 
-  test("registers host rules for its own tools", async () => {
-    const agent = await makeAgent({
-      toolApprovalPattern: ({ toolName }) =>
-        toolName === "host-tool" ? { decision: "deny" } : undefined,
-    });
+  test("passes the host approval adapter to the composed pattern", async () => {
+    const approvalAdapter = {
+      classifyTool: (toolName: string) =>
+        toolName === "host-mutate" ? ("mutate" as const) : undefined,
+      serverName: (toolName: string) =>
+        toolName === "host-mcp" ? "svc" : undefined,
+      decide: ({ toolName }: { toolName: string }) =>
+        toolName === "host-deny" ? ({ decision: "deny" } as const) : undefined,
+    };
+    const agent = await makeAgent({ approvalAdapter });
 
-    await expect(decide(agent, "host-tool")).resolves.toStrictEqual({
+    await expect(decide(agent, "host-deny")).resolves.toStrictEqual({
       decision: "deny",
     });
     await expect(decide(agent, "read-file")).resolves.toStrictEqual({
       decision: "allow",
+    });
+    await expect(decide(agent, "host-mutate")).resolves.toMatchObject({
+      decision: "ask",
+      descriptor: {
+        suggestion: {
+          rule: { kind: "tool", toolName: "host-mutate" },
+        },
+      },
+    });
+    await expect(decide(agent, "host-mcp")).resolves.toMatchObject({
+      decision: "ask",
+      descriptor: {
+        suggestion: {
+          rule: { kind: "mcp", toolName: "host-mcp", serverName: "svc" },
+        },
+      },
+    });
+
+    const readonly = await makeAgent({
+      approvalPolicy: "readonly",
+      approvalAdapter,
+    });
+    await expect(decide(readonly, "host-mutate")).resolves.toStrictEqual({
+      decision: "deny",
+      reason: "This session's approval policy refuses writes to disk.",
     });
   });
 
@@ -375,164 +376,6 @@ describe(createSessionAgent, () => {
 
     // 已经注册的扩展在装配失败时也要收掉，半成品 agent 不留在内存里。
     expect(disposed).toBeTruthy();
-  });
-});
-
-describe("approval policy", () => {
-  test("edit approves workspace edits, asks commands/external writes, and asks the interview", async () => {
-    const agent = await makeAgent({ approvalPolicy: "edit" });
-
-    await expect(
-      decide(agent, "write-file", { path: "notes.md" })
-    ).resolves.toStrictEqual({
-      decision: "allow",
-    });
-    await expect(
-      decide(agent, "write-file", { path: ".git/hooks/pre-commit" })
-    ).resolves.toMatchObject({ decision: "ask" });
-    await expect(
-      decide(agent, "bash", { command: "pnpm test" })
-    ).resolves.toMatchObject({
-      decision: "ask",
-      descriptor: {
-        suggestion: {
-          rule: {
-            kind: "command",
-            tool: "bash",
-            command: "pnpm test",
-            cwd: PROJECT_DIR,
-          },
-        },
-      },
-    });
-    await expect(decide(agent, "questionnaire")).resolves.toStrictEqual({
-      decision: "ask",
-    });
-    await expect(decide(agent, "read-file")).resolves.toStrictEqual({
-      decision: "allow",
-    });
-  });
-
-  test("allow rules outrank edit ask but never override readonly refusal", async () => {
-    const allowBash = {
-      kind: "command" as const,
-      tool: "bash" as const,
-      command: "pnpm test",
-      cwd: PROJECT_DIR,
-    };
-
-    const editAgent = await makeAgent({
-      approvalPolicy: "edit",
-      allowRules: [allowBash],
-    });
-    await expect(
-      decide(editAgent, "bash", { command: "pnpm test" })
-    ).resolves.toStrictEqual({ decision: "allow" });
-    await expect(
-      decide(editAgent, "bash", { command: "pnpm test packages/agent" })
-    ).resolves.toMatchObject({ decision: "ask" });
-
-    const readonlyAgent = await makeAgent({
-      approvalPolicy: "readonly",
-      allowRules: [allowBash],
-    });
-    await expect(
-      decide(readonlyAgent, "bash", { command: "pnpm test" })
-    ).resolves.toStrictEqual({
-      decision: "deny",
-      reason: "This session's approval policy refuses shell commands.",
-    });
-  });
-
-  test("fails closed to ask when the approval engine throws", async () => {
-    const throwingRule = {
-      get kind(): never {
-        throw new Error("boom");
-      },
-    } as unknown as AllowRule;
-    const agent = await makeAgent({ allowRules: [throwingRule] });
-
-    await expect(
-      decide(agent, "bash", { command: "echo hi" })
-    ).resolves.toMatchObject({
-      decision: "ask",
-      reason: "The approval engine failed, so this call needs your review.",
-    });
-  });
-
-  test("read-only denies a mutation and a command", async () => {
-    const agent = await makeAgent({ approvalPolicy: "readonly" });
-
-    await expect(decide(agent, "write-file")).resolves.toStrictEqual({
-      decision: "deny",
-      reason: "This session's approval policy refuses writes to disk.",
-    });
-    await expect(decide(agent, "bash")).resolves.toStrictEqual({
-      decision: "deny",
-      reason: "This session's approval policy refuses shell commands.",
-    });
-    await expect(decide(agent, "read-file")).resolves.toBeUndefined();
-  });
-
-  test("unrestricted relaxes the host's ask but not its denial", async () => {
-    const agent = await makeAgent({
-      approvalPolicy: "unrestricted",
-      toolApprovalPattern: ({ toolName }) => {
-        if (toolName === "host-ask") {
-          return { decision: "ask" };
-        }
-
-        return toolName === "host-deny"
-          ? { decision: "deny", reason: "blocked" }
-          : undefined;
-      },
-    });
-
-    await expect(decide(agent, "host-ask")).resolves.toStrictEqual({
-      decision: "allow",
-    });
-    await expect(decide(agent, "host-deny")).resolves.toStrictEqual({
-      decision: "deny",
-      reason: "blocked",
-    });
-  });
-
-  test("spawning a subagent is not an interview", async () => {
-    const agent = await makeAgent();
-
-    await expect(decide(agent, "create-subagent")).resolves.toStrictEqual({
-      decision: "allow",
-    });
-  });
-
-  test("unrestricted closes the host's ask for a destructive tool", async () => {
-    const destructive = "mcp__linear__delete_issue";
-    const agent = await makeAgent({
-      approvalPolicy: "unrestricted",
-      toolApprovalPattern: ({ toolName }) =>
-        toolName === destructive ? { decision: "ask" } : undefined,
-      resolveApprovalClass: ({ toolName }) =>
-        toolName === destructive ? "mutate" : "unknown",
-    });
-
-    // The policy leads where it speaks: "never ask" also covers a tool the
-    // server itself calls destructive. A refusal would still stand.
-    await expect(decide(agent, destructive)).resolves.toStrictEqual({
-      decision: "allow",
-    });
-  });
-
-  test("a read-only session refuses a call the host allowed", async () => {
-    const agent = await makeAgent({
-      approvalPolicy: "readonly",
-      toolApprovalPattern: ({ toolName }) =>
-        toolName === "write-file" ? { decision: "allow" } : undefined,
-    });
-
-    await expect(decide(agent, "write-file")).resolves.toStrictEqual({
-      decision: "deny",
-      reason: "This session's approval policy refuses writes to disk.",
-    });
   });
 });
 

@@ -1,18 +1,20 @@
-import { ListChecksIcon } from "lucide-react";
+import { ListChecksIcon } from "@workspace/ui/icons";
 import type { ReactNode } from "react";
 
 import { QuestionnaireCard, QuestionnaireSummary } from "../questionnaire";
 import { ToolPartError } from "../tool-panels";
 import { StepFrame, StepLabel, StepShell } from "./shell";
-import { finishedOutput, pendingSummary } from "./summary";
-import type { StepPartOf, StepViewProps } from "./types";
+import { finishedOutput } from "./summary";
+import type { StepPartOf } from "./types";
+import { defineStepView } from "./view";
+
+const ACTION = "Questionnaire";
 
 export const questionnaireSummary = (
   part: StepPartOf<"tool-questionnaire">
 ): ReactNode | undefined => {
-  const pending = pendingSummary(part);
-  if (pending !== undefined) {
-    return pending;
+  if (part.state === "approval-requested" && !part.approval.isAutomatic) {
+    return "awaiting answers";
   }
   if (part.state === "approval-responded") {
     return part.approval.approved ? "answers submitted" : "declined";
@@ -37,39 +39,42 @@ export const questionnaireSummary = (
  * decision with no answers attached. So this view is the one tool step with no
  * approval strip, and it takes the whole row back from the shell for its card.
  */
-export const QuestionnaireStep = ({
-  part,
-  status,
-  duration,
-  onRespond,
-  questionnairePlacement = "inline",
-}: StepViewProps<"tool-questionnaire">) => (
-  <>
-    <StepShell
-      body={
-        <StepFrame
-          duration={duration}
-          status={status}
-          summary={questionnaireSummary(part)}
-          title="Questionnaire"
-        >
-          <QuestionnaireSummary headless part={part} />
-          <ToolPartError part={part} />
-        </StepFrame>
-      }
-      duration={duration}
-      icon={<ListChecksIcon />}
-      label={
-        <StepLabel
-          action="Questionnaire"
-          detail={part.input?.title ?? part.input?.questions?.[0]?.prompt}
-        />
-      }
-      status={status}
-      summary={questionnaireSummary(part)}
-    />
-    {questionnairePlacement === "inline" && (
-      <QuestionnaireCard onRespond={onRespond} part={part} />
-    )}
-  </>
+export const QuestionnaireStep = defineStepView<"tool-questionnaire">(
+  ({
+    part,
+    status,
+    duration,
+    onRespond,
+    questionnairePlacement = "inline",
+  }) => (
+    <>
+      <StepShell
+        body={
+          <StepFrame
+            duration={duration}
+            status={status}
+            summary={questionnaireSummary(part)}
+            title={ACTION}
+          >
+            <QuestionnaireSummary headless part={part} />
+            <ToolPartError part={part} />
+          </StepFrame>
+        }
+        duration={duration}
+        icon={<ListChecksIcon />}
+        label={
+          <StepLabel
+            action={ACTION}
+            detail={part.input?.title ?? part.input?.questions?.[0]?.prompt}
+          />
+        }
+        status={status}
+        summary={questionnaireSummary(part)}
+      />
+      {questionnairePlacement === "inline" && (
+        <QuestionnaireCard onRespond={onRespond} part={part} />
+      )}
+    </>
+  ),
+  { activeLabel: () => ACTION }
 );

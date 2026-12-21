@@ -12,20 +12,14 @@ import {
   generateStepId,
   generateTurnId,
   sessionMetricsOf,
-  TITLE_PART_KIND,
-  TITLE_PLUGIN_ID,
 } from "@workspace/agent-client";
 import type {
-  AgentToolSet,
-  AgentStreamEvent,
   AgentUserPart,
   AgentUserTurn,
   AllowRule,
   AllowRuleScope,
   ApprovalPolicy,
   BotSummary,
-  SubagentDelegateBot,
-  SubagentApprovalOutcome,
 } from "@workspace/agent-client";
 import { LOCAL_STORAGE_KEYS } from "@workspace/shared/constants";
 import type { ModelEffort } from "@workspace/shared/constants";
@@ -35,34 +29,26 @@ import * as React from "react";
 import { useTranslation } from "react-i18next";
 
 import type { ToolApprovalAnswer } from "../blocks/chain-of-turn";
+import { SidebarTriggerSlot, useSidebar } from "../components/sidebar";
 import { toast } from "../components/toast";
-import type { SubagentApprovalRequest } from "../lib/session-client";
-import { useAgentSession } from "../hooks/use-agent-session";
+import { useConversationSession } from "../hooks/use-agent-session";
 import type { SubmitMode } from "../hooks/use-agent-session";
 import { useReadMark } from "../hooks/use-read-mark";
-import { useSubagentOpener } from "./subagent-open";
 import { DEFAULT_LANG, isLang } from "../i18n";
-import {
-  backgroundActivityCounts,
-  emptyBackgroundActivities,
-  groupBackgroundActivitiesByKind,
-} from "../lib/background-activity";
+import { invalidateAllowRuleTargets } from "../lib/allow-rule-targets";
 import { client, queryClient } from "../lib/orpc";
+import type { SessionClient } from "../lib/session-client";
 import { takeComposerFocusRequest } from "../lib/composer-focus";
 import { contextUsedTokens } from "../lib/context-used-tokens";
-import {
-  orpcSessionTransport,
-  sessionTranscriptQueryKey,
-} from "../lib/session-orpc-transport";
+import { isDesktopShell } from "../lib/desktop";
+import { sessionTranscriptQueryKey } from "../lib/session-orpc-transport";
 import { buildSessionOutline } from "../lib/session-outline";
 import type { SessionOutlineSection } from "../lib/session-outline";
 import type { ModelOption } from "../lib/models";
+import { cn } from "../lib/utils";
 import type { ProjectSummary } from "./project-dialog";
-import type { BackgroundActivityValue } from "./background-activity/context";
-import { useBackgroundActivityControls } from "./background-activity/use-activity-actions";
 import { useComposerDraft } from "./composer";
 import type { AgentCommand, ComposerQuestion } from "./composer";
-import { findSubagentIdentity } from "../lib/subagent-call";
 import { FileLinkProvider } from "./markdown-link";
 import type { FileOpenTarget } from "./markdown-link";
 import { parseBtwPrompt, parseLeadingCommand } from "./prompt-tag";
@@ -119,13 +105,8 @@ const SIDE_CONFIGURATION: ConversationConfiguration = {
 export type ConversationProps = {
   /** The persisted session; absent while the session list shows a draft. */
   sessionId: string | undefined;
-  /**
-   * The id the client keys on.
-   *
-   * A draft has no row yet, so the page mints one and keeps it for the life of
-   * the screen. Every other conversation uses its session id.
-   */
-  sessionKey: string;
+  /** The conversation client that the page owns and starts. */
+  client: SessionClient;
   bot?: BotSummary | null;
   botId: string;
   /** The model a new turn uses; absent until one is chosen. */
@@ -161,19 +142,6 @@ export type ConversationProps = {
   focusRequest?: number;
   /** Forks at one answer. Left out when the page cannot fork. */
   onFork?: (turnId: string) => void;
-  /**
-   * The subagent the page's address names.
-   *
-   * The record holds the name and face of the `task` call that started it, so
-   * the panel's tab can show them without another request.
-   */
-  namedSubagentSessionId?: string;
-  /** Reports what the record says about the named subagent. */
-  onNamedSubagent?: (identity: {
-    sessionId: string;
-    title?: string;
-    delegateBot?: SubagentDelegateBot;
-  }) => void;
   /** Starts a Side Session with this prompt. Left out where `/btw` is not allowed. */
   onBtw?: (prompt: { files: ComposerQuestion["files"]; text: string }) => Promise<void>;
   /** Why `/btw` is not available here, when it is not. */
@@ -185,16 +153,6 @@ export type ConversationProps = {
     readonly artifactId: string;
     readonly revisionNumber?: number;
   }) => void;
-  /** Opens the background activity view of the page. */
-  onOpenActivity?: () => void;
-  /**
-   * Reports the background activity this body holds.
-   *
-   * A page that draws the panel keeps one provider around both surfaces, and
-   * the panel is outside this body; the report is what lets it read the same
-   * snapshot.
-   */
-  onActivity?: (value: BackgroundActivityValue) => void;
   /** Called when a run settles, so lists outside this body can refresh. */
   onSettled?: () => void;
   /** Called the first time a turn is written, so the page can refresh a list. */
@@ -210,6 +168,7 @@ export function Conversation({
   bot,
   botId,
   btwBlocked,
+  client: conversationClient,
   commands = [],
   configuration: suppliedConfiguration,
   contextWindow,
@@ -220,13 +179,9 @@ export function Conversation({
   mode,
   model,
   modelEffort,
-  namedSubagentSessionId,
   onBtw,
-  onNamedSubagent,
-  onActivity,
   onFirstSend,
   onFork,
-  onOpenActivity,
   onOpenArtifact,
   onOpenFile,
   onRowSaved,
@@ -235,9 +190,15 @@ export function Conversation({
   readMarkRefresh,
   questionnairePlacement = "composer",
   sessionId,
-  sessionKey,
 }: ConversationProps) {
   const { t, i18n } = useTranslation();
+  const { state: sidebarState } = useSidebar();
+  const isMainConversation = mode === "main";
+  const sidebarCollapsed = sidebarState === "collapsed";
+  const clearsWindowControls =
+    isMainConversation && isDesktopShell && sidebarCollapsed;
+  const showsSidebarTrigger =
+    isMainConversation && (!isDesktopShell || sidebarCollapsed);
   const lang = isLang(i18n.language) ? i18n.language : DEFAULT_LANG;
   const configuration = suppliedConfiguration ?? SIDE_CONFIGURATION;
 
@@ -286,23 +247,6 @@ export function Conversation({
     setFallbackFocusRequest((request) => request + 1);
   }, [covered]);
 
-  const onEvent = React.useCallback(
-    (event: AgentStreamEvent<AgentToolSet>) => {
-      const isTitleEnd =
-        event.type === "session.title.end" ||
-        (event.type === "extension.part.end" &&
-          event.pluginId === TITLE_PLUGIN_ID &&
-          event.kind === TITLE_PART_KIND);
-      if (isTitleEnd && sessionId) {
-        // The generated title replaces the placeholder in every list that names
-        // this session, and the header reads the same row.
-        void queryClient.invalidateQueries({ queryKey: ["getSession", sessionId] });
-        onSettled?.();
-      }
-    },
-    [onSettled, sessionId]
-  );
-
   const {
     turns,
     turnSummaries,
@@ -312,17 +256,9 @@ export function Conversation({
     hasMoreTurns,
     loadingOlderTurns,
     pendingMessages,
-    activities,
-    hasLoadedActivities,
     hydrated,
     loadOlderTurns,
     loadTurnSteps,
-    refreshActivities,
-    stopSubagent,
-    respondSubagentApproval,
-    killJob,
-    cancelTimer,
-    openJobOutput,
     submit,
     sendPending,
     cancelPending,
@@ -331,91 +267,14 @@ export function Conversation({
     status,
     stop,
     addToolApprovalResponse,
-  } = useAgentSession({
-    id: sessionKey,
-    transport: orpcSessionTransport,
-    hydrate: sessionId !== undefined,
-    onEvent,
-  });
+  } = useConversationSession(conversationClient);
 
   const invalidateRuleTargets = React.useCallback(
     (scope?: AllowRuleScope) => {
-      if (!scope) {
-        return;
-      }
-      if (sessionId) {
-        void queryClient.invalidateQueries({
-          queryKey: ["getSession", sessionId],
-        });
-      }
-      if (scope === "project") {
-        void queryClient.invalidateQueries({ queryKey: ["list_projects"] });
-      }
-      if (scope === "bot") {
-        void queryClient.invalidateQueries({ queryKey: ["list_bots"] });
-        void queryClient.invalidateQueries({ queryKey: ["bot", botId] });
-      }
+      invalidateAllowRuleTargets({ botId, queryClient, scope, sessionId });
     },
     [botId, sessionId]
   );
-
-  const subagentOpener = useSubagentOpener();
-  /*
-   * This identity must not change on every render. `useBackgroundActivityControls`
-   * memoizes its controls against the ports it receives, the value memoizes
-   * against those controls, and an effect reports the value up on every change.
-   * A fresh function here makes the report fire on each render, the caller sets
-   * state, and the tree re-renders without end.
-   */
-  const handleRespondSubagentApproval = React.useCallback(
-    async (input: SubagentApprovalRequest): Promise<SubagentApprovalOutcome> => {
-      const outcome = await respondSubagentApproval(input);
-      invalidateRuleTargets(input.allowRuleScope);
-
-      return outcome;
-    },
-    [invalidateRuleTargets, respondSubagentApproval]
-  );
-  const activityControls = useBackgroundActivityControls({
-    cancelTimer,
-    killJob,
-    respondSubagentApproval: handleRespondSubagentApproval,
-    stopSubagent,
-  });
-  const activitySnapshot = React.useMemo(
-    () => activities ?? emptyBackgroundActivities(),
-    [activities]
-  );
-  const refreshActivity = React.useCallback(() => {
-    void refreshActivities();
-  }, [refreshActivities]);
-  const activityValue = React.useMemo<BackgroundActivityValue>(
-    () => ({
-      activities,
-      controls: activityControls,
-      counts: backgroundActivityCounts(activitySnapshot),
-      groups: groupBackgroundActivitiesByKind(activitySnapshot),
-      loaded: hasLoadedActivities,
-      openJobOutput,
-      openPanel: onOpenActivity ?? (() => undefined),
-      refresh: refreshActivity,
-      selectSubagent: subagentOpener.select,
-    }),
-    [
-      activities,
-      activityControls,
-      activitySnapshot,
-      hasLoadedActivities,
-      onOpenActivity,
-      openJobOutput,
-      refreshActivity,
-      subagentOpener.select,
-    ]
-  );
-
-  React.useEffect(() => {
-    onActivity?.(activityValue);
-  }, [activityValue, onActivity]);
 
   const artifactCount = React.useMemo(() => {
     let count = 0;
@@ -526,41 +385,6 @@ export function Conversation({
   );
 
   const hasOutline = outlineSections.length > 0;
-
-  // The record names any subagent the address points at. The tab label and face
-  // change only when that name does, so the page is not rebuilt on every token.
-  const namedSubagentIdentity = React.useMemo(
-    () =>
-      namedSubagentSessionId === undefined
-        ? undefined
-        : findSubagentIdentity(turns, namedSubagentSessionId),
-    [namedSubagentSessionId, turns]
-  );
-  const namedSubagentKey = [
-    namedSubagentSessionId ?? "",
-    namedSubagentIdentity?.title ?? "",
-    namedSubagentIdentity?.delegateBot?.id ?? "",
-  ].join("|");
-  const onNamedSubagentRef = React.useRef(onNamedSubagent);
-  onNamedSubagentRef.current = onNamedSubagent;
-
-  React.useEffect(() => {
-    if (namedSubagentSessionId === undefined) {
-      return;
-    }
-
-    onNamedSubagentRef.current?.({
-      sessionId: namedSubagentSessionId,
-      ...(namedSubagentIdentity?.title === undefined
-        ? {}
-        : { title: namedSubagentIdentity.title }),
-      ...(namedSubagentIdentity?.delegateBot === undefined
-        ? {}
-        : { delegateBot: namedSubagentIdentity.delegateBot }),
-    });
-    // The key holds every fact the identity can change, so an identical record
-    // does not rebuild the page's tab state.
-  }, [namedSubagentKey, namedSubagentSessionId, namedSubagentIdentity]);
 
   const contextTokens = React.useMemo(() => contextUsedTokens(turns), [turns]);
 
@@ -824,7 +648,15 @@ export function Conversation({
     <FileLinkProvider openFile={onOpenFile ?? (() => undefined)}>
       <div className="relative h-full">
           <div className="@container flex h-full min-w-0 flex-col">
-            <TitleBar className="sticky top-0 flex h-12 items-center gap-2 px-4">
+            <TitleBar
+              className={cn(
+                "sticky top-0 flex h-12 items-center gap-2 px-4 motion-safe:transition-[padding-left] motion-safe:ease-[cubic-bezier(0.23,1,0.32,1)]",
+                clearsWindowControls
+                  ? "pl-20 motion-safe:duration-[200ms]"
+                  : "motion-safe:duration-[250ms]"
+              )}
+            >
+              <SidebarTriggerSlot shown={showsSidebarTrigger} />
               {header}
             </TitleBar>
             <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -851,6 +683,7 @@ export function Conversation({
                       : undefined
                   }
                   questionnairePlacement={questionnairePlacement}
+                  {...(sessionId === undefined ? {} : { sessionId })}
                   subagentStatuses={subagentStatuses}
                   turnSteps={turnSteps}
                   turnSummaries={turnSummaries}
@@ -861,7 +694,6 @@ export function Conversation({
               <div className="sticky bottom-0 z-1 w-full">
                 <SessionComposer
                   acceptsImage={acceptsImage}
-                  activity={activityValue}
                   allowRules={configuration.allowRules}
                   approvalPolicy={configuration.approvalPolicy}
                   commands={promptCommands}

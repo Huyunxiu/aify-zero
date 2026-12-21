@@ -6,6 +6,20 @@
 export const isDesktopShell =
   typeof window !== "undefined" && window.aifyDesktop !== undefined;
 
+/** Check dynamically whether the Electron preload bridge is attached. */
+export function hasDesktopBridge(): boolean {
+  return typeof window !== "undefined" && window.aifyDesktop !== undefined;
+}
+
+/** Open an HTTP(S) URL in the system browser through the Desktop bridge. */
+export async function openExternalUrl(url: string): Promise<boolean> {
+  if (typeof window !== "undefined" && window.aifyDesktop?.openExternal) {
+    await window.aifyDesktop.openExternal(url);
+    return true;
+  }
+  return false;
+}
+
 /**
  * Open a local path in the OS file manager inside Desktop, or copy it to the
  * clipboard in Web environments.

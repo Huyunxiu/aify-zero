@@ -13,7 +13,7 @@ import type {
   TurnSummary,
 } from "@workspace/agent-client";
 import { getErrorMessage } from "@workspace/shared/errors";
-import { MessageSquareIcon } from "lucide-react";
+import { MessageSquareIcon } from "@workspace/ui/icons";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
@@ -107,6 +107,8 @@ export type TranscriptProps = {
    * that asked. `"composer"` leaves it to the page that owns the Composer.
    */
   readonly questionnairePlacement?: QuestionnairePlacement;
+  /** Session owning the transcript, used by Artifact Strip new-tab triggers. */
+  readonly sessionId?: string;
   /** The outline beside the record. Left out for a read-only one. */
   readonly outline?: TranscriptOutline;
 };
@@ -181,6 +183,7 @@ export function Transcript({
   onRespondToolApproval,
   outline,
   questionnairePlacement,
+  sessionId,
   subagentStatuses,
   turnSteps,
   turnSummaries,
@@ -245,6 +248,7 @@ export function Transcript({
                             onOpenArtifact={onOpenArtifact}
                             onRespondToolApproval={onRespondToolApproval}
                             questionnairePlacement={questionnairePlacement}
+                            sessionId={sessionId}
                             subagentStatuses={subagentStatuses}
                             summary={turnSummaries?.[turn.id]}
                             turn={turn}
@@ -320,6 +324,7 @@ type TurnProps = {
   readonly onFork?: (turnId: string) => void;
   readonly onOpenArtifact?: TranscriptProps["onOpenArtifact"];
   readonly questionnairePlacement?: QuestionnairePlacement;
+  readonly sessionId?: string;
 };
 
 /** One turn: a question the reader asked, or what the model wrote. */
@@ -330,6 +335,7 @@ function Turn({
   onOpenArtifact,
   onRespondToolApproval,
   questionnairePlacement,
+  sessionId,
   subagentStatuses,
   summary,
   turn,
@@ -356,6 +362,7 @@ function Turn({
         onOpenArtifact={onOpenArtifact}
         onRespondToolApproval={onRespondToolApproval}
         questionnairePlacement={questionnairePlacement}
+        sessionId={sessionId}
         subagentStatuses={subagentStatuses}
         summary={summary}
         turn={turn}

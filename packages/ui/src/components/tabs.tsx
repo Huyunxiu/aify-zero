@@ -1,6 +1,6 @@
 import * as TabsPrimitive from "@ui-sdk/react/tabs"
 import { cva, type VariantProps } from "class-variance-authority"
-import { X as XIcon } from "lucide-react"
+import { X as XIcon } from "@workspace/ui/icons"
 import type * as React from "react"
 import type { ReactNode } from "react"
 
@@ -142,7 +142,11 @@ function TabStripTrigger({
         )}
       >
         {icon}
-        <span className="min-w-0 truncate">{children}</span>
+        {typeof children === "string" ? (
+          <span className="min-w-0 truncate">{children}</span>
+        ) : (
+          <span className="flex min-w-0 items-center gap-1">{children}</span>
+        )}
       </span>
       {onClose === undefined ? null : (
         <button

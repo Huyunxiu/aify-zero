@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -27,7 +27,9 @@ describe("one skill, two tools", () => {
   let projectDir = "";
 
   beforeEach(async () => {
-    projectDir = await mkdtemp(path.join(tmpdir(), "skill-parity-"));
+    projectDir = await realpath(
+      await mkdtemp(path.join(tmpdir(), "skill-parity-"))
+    );
   });
 
   afterEach(async () => {

@@ -1,6 +1,6 @@
 import type * as React from "react"
 import * as SelectPrimitive from "@ui-sdk/react/select"
-import { CheckIcon, ChevronDownIcon } from "lucide-react"
+import { CheckIcon, ChevronDownIcon } from "@workspace/ui/icons"
 
 import { InputGroup } from "@workspace/ui/components/input-group"
 import { cn } from "@workspace/ui/lib/utils"
@@ -113,7 +113,10 @@ function SelectInput({
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.SelectInput>) {
   return (
-    <InputGroup className={cn("w-auto", className)}>
+    <InputGroup
+      className={cn("w-auto rounded-md", className)}
+      focusRing={false}
+    >
       <SelectPrimitive.SelectInput
         render={
           <input

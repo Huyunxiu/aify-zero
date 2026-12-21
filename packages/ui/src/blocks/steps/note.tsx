@@ -1,7 +1,9 @@
-import { TextIcon } from "lucide-react";
+import { TextIcon } from "@workspace/ui/icons";
 
 import { MarkdownStep } from "./markdown-step";
-import type { StepViewProps } from "./types";
+import { defineStepView } from "./view";
+
+const ACTION = "Note";
 
 /**
  * A note the model wrote on its way to the answer.
@@ -9,12 +11,19 @@ import type { StepViewProps } from "./types";
  * It is a step of the chain, not the turn's answer: the answer is the last text
  * of the turn, drawn below the chain.
  */
-export const NoteStep = ({ part, status, duration }: StepViewProps<"text">) => (
-  <MarkdownStep
-    action="Note"
-    duration={duration}
-    icon={<TextIcon />}
-    part={part}
-    status={status}
-  />
+export const NoteStep = defineStepView<"text">(
+  ({ part, status, duration }) => (
+    <MarkdownStep
+      action={ACTION}
+      duration={duration}
+      icon={<TextIcon />}
+      part={part}
+      status={status}
+    />
+  ),
+  {
+    isVisible: (part) => part.text.trim().length > 0,
+    activeLabel: (part) =>
+      part.text.trim().length > 0 ? "Writing" : undefined,
+  }
 );

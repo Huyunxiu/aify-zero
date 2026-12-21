@@ -13,7 +13,7 @@ import {
   InputGroup,
   InputGroupAddon,
 } from "@workspace/ui/components/input-group"
-import { SearchIcon, CheckIcon } from "lucide-react"
+import { SearchIcon, CheckIcon } from "@workspace/ui/icons"
 
 const Command = React.forwardRef<
   React.ComponentRef<typeof CommandPrimitive>,

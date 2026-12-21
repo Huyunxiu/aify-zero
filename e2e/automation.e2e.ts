@@ -102,7 +102,7 @@ test("Automation: the sidebar opens the page → a manual run creates the folder
 
     // 3. Create one by hand. The model is the only field a run cannot inherit
     //    here: this Bot has no default model.
-    await page.getByRole("button", { name: NEW_AUTOMATION }).click();
+    await page.getByRole("button", { name: NEW_AUTOMATION }).first().click();
     const promptBox = page.getByRole("textbox", { name: "Prompt" });
     await promptBox.click();
     await page.keyboard.type(PROMPT);
@@ -219,15 +219,41 @@ test("Automation: the sidebar opens the page → a manual run creates the folder
     await page.getByRole("button", { name: "Create", exact: true }).click();
 
     // 4. The Automation is in the overview, and it has no folder yet: an
-    //    Automation with no run has nothing to open.
+    //    Automation with no run has nothing to open. The default view is the
+    //    Table: it names the next run and has no vertical split between columns.
     await expect(
       page.getByRole("main").getByText(PROMPT, { exact: true }).first()
     ).toBeVisible();
+    await expect(
+      page.getByRole("columnheader", { name: "Next run", exact: true })
+    ).toBeVisible();
+    await expect(
+      page.getByRole("columnheader", { name: "Name", exact: true })
+    ).toHaveCSS("border-right-width", "0px");
     expect(await readFolders(stack)).toHaveLength(0);
 
+    // The Grid view shows the same Automation as a card, and Table returns.
+    await page.getByRole("button", { name: "Grid view" }).click();
+    await expect(
+      page.locator("article").filter({ hasText: PROMPT })
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Table view" }).click();
+    await expect(
+      page.getByRole("columnheader", { name: "Next run", exact: true })
+    ).toBeVisible();
+
     // 5. Run it now. The firing starts a run session and moves nothing else.
-    await page.getByRole("button", { name: "Run now" }).click();
-    await expect(page.getByText("The automation is running.")).toBeVisible();
+    const automationRow = page
+      .getByRole("row")
+      .filter({ hasText: PROMPT })
+      .first();
+    await automationRow
+      .getByRole("button", { name: "Automation actions" })
+      .click();
+    await page.getByRole("menuitem", { name: "Run now" }).click();
+    await expect(
+      page.getByText("The automation is running.").first()
+    ).toBeVisible();
 
     // 6. The sidebar grows an `Automations` group, with the run inside it.
     const folders = await waitForFolders(stack, 1);

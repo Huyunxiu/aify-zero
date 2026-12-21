@@ -17,11 +17,7 @@ import { spawnShellPty } from "../src/terminal/pty";
 import { attachWebSocket } from "../src/ws";
 import { createTestServer } from "./helpers";
 import type { TestServer } from "./helpers";
-
-const isPtyUnavailable = (error: unknown): boolean =>
-  error instanceof Error &&
-  (error.message.includes("posix_openpt") ||
-    error.message.includes("out of pty devices"));
+import { isPtyUnavailable } from "./helpers/pty";
 
 interface Frame {
   readonly data: NodeWebSocket.RawData;

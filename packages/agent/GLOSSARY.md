@@ -48,20 +48,27 @@ parent session, tracks live run ages, silences children stopped with their paren
 crashed child runs at startup.
 _Avoid_: 子代理工厂、监管服务、全局锁
 
+**Memory Snapshot (记忆快照)**:
+The frozen tail block of the **System Prompt** holding the top-level **Pinned Memory** and
+**Memory Index** across the active **Memory Scopes**. It stays identical across consecutive Runs in
+one session to preserve the provider prefix cache, refreshing only after an idle timeout or when an
+upstream prefix change already invalidates the cache.
+_Avoid_: 记忆块, prompt memory, 静态记忆
+
 **Transcript Recall (历史检索)**:
-The search and the bounded read over one Bot's settled main-session Turns. The Assistant uses it
-to recover a detail that a Memory Note does not hold. It is scoped to the Bot, it excludes the
-session that asks, Subagent Sessions, and soft-deleted Sessions, and it reads a derived SQLite
-FTS5 index, never the authority.
-_Avoid_: 会话搜索、历史记录、全文检索
+The search and the bounded read over settled main-session **Transcripts** (including concise
+tool-action skeletons). The Assistant uses it to recover details absent from **Memory Notes**,
+scoped to a Bot or shared Project, excluding the calling session, Subagent sessions, and
+soft-deleted sessions.
+_Avoid_: 会话搜索, 历史记录, 全文检索
 
 **Memory Tool (记忆工具)**:
-A host-side tool that reads or writes Bot Memory: `memory-list`, `memory-read`, `memory-write`,
-`memory-edit`, `memory-delete`, `search-transcripts`, and `read-transcript`. The write tools
-exist only in a main session and a Memory Consolidation pass; a built-in Subagent and a Delegated
-Bot read only. These tools are not in the `mutate` Approval Class, so a `readonly` session can
-still use them.
-_Avoid_: 文件工具、记忆 API
+A host-side scope-aware tool that reads or writes **Memory**: `memory-list`, `memory-read`,
+`memory-write`, `memory-edit`, `memory-delete`, `search-transcripts`, and `read-transcript`. The
+write tools mount only in a main session and in **Dreaming**; a built-in **Subagent**, a
+**Delegated Bot**, a **Side Session**, and an **Automation Session** read only. These tools stay
+outside the `mutate` **Approval Class**, so a `readonly` session can still use them.
+_Avoid_: 文件工具, 记忆 API
 
 **Turn (回合)**:
 One message unit in the order of a session. A user turn holds one input (a user message, a
@@ -266,8 +273,8 @@ _Avoid_: 会话策略、复用模式
 
 **Automation Session (自动化会话)**:
 The session of one Automation firing, with `kind = "automation"`. It holds a full
-transcript and reads Bot Memory. It never appears in a Bot or Project session list, and it
-is outside Memory Consolidation and Transcript Recall.
+transcript and reads **Memory**. It never appears in a Bot or Project session list, and it
+is outside **Dreaming** and **Transcript Recall**.
 _Avoid_: 定时任务会话、后台会话
 
 **Recurrence Rule (周期规则)**:
@@ -381,11 +388,17 @@ block means the subagent does not read it at all.
 _Avoid_: 提示片段、prompt fragment
 
 **Skill (技能)**:
-A set of instructions stored as a `SKILL.md` file in a skill directory, which one session loads on
-demand with the `load-skill` tool or by reading the file. The system prompt lists the available
-skills with their descriptions; the body enters the conversation only when the model loads it, and
-it stays there for the rest of the task.
+A set of instructions stored as a `SKILL.md` file in a skill directory or bundled as a
+**Built-in Skill**, which one session loads on demand with the `load-skill` tool or by reading
+the file. The system prompt lists the available skills with their descriptions; the body enters the
+conversation only when the model loads it, and it stays there for the rest of the task.
 _Avoid_: 提示模板、prompt template、插件
+
+**Built-in Skill (内置技能)**:
+A **Skill** shipped inside the application rather than scanned from project, Bot, or global
+directories. It ranks below project, Bot, and global skills so user skills of the same name
+override it, and it stays available even when a Bot disables global host skills.
+_Avoid_: 系统技能、默认技能、system skill、default skill
 
 **Retry (重试)**:
 One new request with the same history in the same turn, after a step fails. A retry is a

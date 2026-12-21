@@ -19,6 +19,7 @@ import {
   automation_table,
   inbox_item_table,
   outbox_item_table,
+  session_memory_state_table,
   session_table,
   timer_table,
 } from "@workspace/db";
@@ -33,7 +34,6 @@ import {
   isNotNull,
   isNull,
   lt,
-  lte,
   or,
 } from "drizzle-orm";
 
@@ -330,7 +330,7 @@ export class SessionStore implements Pick<
   }
 
   /**
-   * The Session that blocks a Memory Consolidation pass, if one exists.
+   * The Session that blocks a Memory Dreaming pass, if one exists.
    *
    * A live run, a Side Session, or a Delegated Bot run all use the memory
    * tools, so any of them keeps the pass out. The answer is one indexed row,
@@ -355,34 +355,6 @@ export class SessionStore implements Pick<
     return session?.id ?? null;
   }
 
-  /**
-   * The main Sessions of one Bot with activity in `(after, cutoff]`.
-   *
-   * The watermark makes this a range read, so a pass never loads the Bot's
-   * whole history to find the few Sessions it may read.
-   */
-  async listSessionsForConsolidation(input: {
-    botId: string;
-    after: number | null;
-    cutoff: number;
-  }): Promise<StoredSessionModel[]> {
-    const conditions = [
-      eq(session_table.botId, input.botId),
-      eq(session_table.kind, "main"),
-      isNull(session_table.deletedAt),
-      lte(session_table.updatedAt, new Date(input.cutoff)),
-    ];
-    if (input.after !== null) {
-      conditions.push(gt(session_table.updatedAt, new Date(input.after)));
-    }
-
-    const rows = await this.#db
-      .select()
-      .from(session_table)
-      .where(and(...conditions))
-      .orderBy(asc(session_table.updatedAt));
-    return rows.map(normalizeSessionRow);
-  }
   async getSessionById(sessionId: string): Promise<StoredSessionModel | null> {
     const [session] = await this.#db
       .select()
@@ -464,6 +436,9 @@ export class SessionStore implements Pick<
       await tx
         .delete(timer_table)
         .where(inArray(timer_table.sessionId, sessionIds));
+      await tx
+        .delete(session_memory_state_table)
+        .where(inArray(session_memory_state_table.sessionId, sessionIds));
       // A deleted run is no longer a merged target. The Automation keeps its
       // configuration and names a new one on the next firing.
       await tx

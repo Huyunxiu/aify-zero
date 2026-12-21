@@ -2,6 +2,7 @@ import type { BranchMetrics, ContextBreakdown } from "@workspace/agent-client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vitest";
 
+import { BackgroundActivityProvider } from "../src/blocks/background-activity/context";
 import { SessionComposer } from "../src/blocks/session-composer";
 import type { SessionComposerProps } from "../src/blocks/session-composer";
 import { createComposerDraft } from "../src/lib/composer-draft";
@@ -88,7 +89,6 @@ const breakdown: ContextBreakdown = {
 const props = (
   overrides: Partial<SessionComposerProps> = {}
 ): SessionComposerProps => ({
-  activity: emptyActivity(),
   approvalPolicy: "edit",
   breakdown,
   commands,
@@ -126,6 +126,16 @@ const props = (
   ...overrides,
 });
 
+const renderComposer = (
+  overrides: Partial<SessionComposerProps> = {},
+  activity = emptyActivity()
+): string =>
+  renderToStaticMarkup(
+    <BackgroundActivityProvider value={activity}>
+      <SessionComposer {...props(overrides)} />
+    </BackgroundActivityProvider>
+  );
+
 const text = (html: string): string => html.replaceAll(/<[^>]*>/gu, "");
 
 /** Every snippet the render must include, as one readable failure. */
@@ -134,7 +144,7 @@ const missingFrom = (html: string, snippets: readonly string[]): string[] =>
 
 describe("the Session Composer", () => {
   test("draws the footer toolbar of an idle turn", () => {
-    const html = renderToStaticMarkup(<SessionComposer {...props()} />);
+    const html = renderComposer();
 
     expect(
       missingFrom(html, [
@@ -149,7 +159,7 @@ describe("the Session Composer", () => {
   });
 
   test("leaves out the controls a busy turn adds", () => {
-    const html = renderToStaticMarkup(<SessionComposer {...props()} />);
+    const html = renderComposer();
 
     expect(html).not.toContain('aria-label="Stop"');
     expect(html).not.toContain('aria-label="Stop options"');
@@ -158,9 +168,7 @@ describe("the Session Composer", () => {
   });
 
   test("offers only Stop and its options while a turn runs with an empty Draft", () => {
-    const html = renderToStaticMarkup(
-      <SessionComposer {...props({ status: "streaming" })} />
-    );
+    const html = renderComposer({ status: "streaming" });
 
     expect(
       missingFrom(html, [
@@ -181,14 +189,10 @@ describe("the Session Composer", () => {
   });
 
   test("offers Queue and Steer while a turn runs with a Draft", () => {
-    const html = renderToStaticMarkup(
-      <SessionComposer
-        {...props({
-          draft: draft({ text: "Keep the workbench local." }),
-          status: "streaming",
-        })}
-      />
-    );
+    const html = renderComposer({
+      draft: draft({ text: "Keep the workbench local." }),
+      status: "streaming",
+    });
 
     expect(
       missingFrom(html, [
@@ -222,13 +226,9 @@ describe("the Session Composer", () => {
   });
 
   test("warns when the Bot's Model no longer resolves", () => {
-    const html = renderToStaticMarkup(
-      <SessionComposer
-        {...props({
-          missingModel: { modelId: "deepseek-v4", providerId: "deepseek" },
-        })}
-      />
-    );
+    const html = renderComposer({
+      missingModel: { modelId: "deepseek-v4", providerId: "deepseek" },
+    });
 
     expect(
       missingFrom(html, ['role="alert"', "deepseek/deepseek-v4", "Configure"])
@@ -236,13 +236,9 @@ describe("the Session Composer", () => {
   });
 
   test("shows the queue and the running work above the Composer", () => {
-    const html = renderToStaticMarkup(
-      <SessionComposer
-        {...props({
-          activity: runningActivity(),
-          pendingMessages: queuedMessages(),
-        })}
-      />
+    const html = renderComposer(
+      { pendingMessages: queuedMessages() },
+      runningActivity()
     );
 
     expect(
@@ -258,11 +254,7 @@ describe("the Session Composer", () => {
   });
 
   test("gives the Composer's place to a held questionnaire", () => {
-    const html = renderToStaticMarkup(
-      <SessionComposer
-        {...props({ pendingQuestionnaire: questionnairePart() })}
-      />
-    );
+    const html = renderComposer({ pendingQuestionnaire: questionnairePart() });
 
     expect(text(html)).toContain("How should the change land?");
     expect(html).not.toContain('aria-label="Send"');

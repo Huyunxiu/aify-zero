@@ -1,10 +1,13 @@
-import { Minimize2Icon } from "lucide-react";
+import { Minimize2Icon } from "@workspace/ui/icons";
 
 import { formatTokens } from "../compaction-message";
 import { RenderedSection } from "../tool-panels";
 import { MarkdownBody } from "./markdown-body";
 import { StepFrame, StepLabel, StepShell } from "./shell";
-import type { StepPartOf, StepViewProps } from "./types";
+import type { StepPartOf } from "./types";
+import { defineStepView } from "./view";
+
+const ACTION = "Compact";
 
 /**
  * How the compaction was triggered, beside the row's action and in its body's
@@ -35,37 +38,36 @@ export const compactionSummary = (
  * and shows its summary behind the row. A manual compaction is a turn of its
  * own and uses `CompactionMessage` instead.
  */
-export const CompactionStep = ({
-  part,
-  status,
-  duration,
-}: StepViewProps<"compaction">) => {
-  const { record } = part;
-  const trigger = record ? TRIGGER_LABEL[record.trigger] : undefined;
-  const tokens =
-    record &&
-    `${formatTokens(record.tokensBefore)} → ${formatTokens(record.tokensAfter)} tokens`;
+export const CompactionStep = defineStepView<"compaction">(
+  ({ part, status, duration }) => {
+    const { record } = part;
+    const trigger = record ? TRIGGER_LABEL[record.trigger] : undefined;
+    const tokens =
+      record &&
+      `${formatTokens(record.tokensBefore)} → ${formatTokens(record.tokensAfter)} tokens`;
 
-  return (
-    <StepShell
-      body={
-        <StepFrame
-          detail={trigger}
-          duration={duration}
-          status={status}
-          summary={tokens}
-          title="Compact"
-        >
-          <RenderedSection label="Summary">
-            <MarkdownBody text={record?.summary ?? ""} />
-          </RenderedSection>
-        </StepFrame>
-      }
-      duration={duration}
-      icon={<Minimize2Icon />}
-      label={<StepLabel action="Compact" detail={trigger} />}
-      status={status}
-      summary={tokens || compactionSummary(part)}
-    />
-  );
-};
+    return (
+      <StepShell
+        body={
+          <StepFrame
+            detail={trigger}
+            duration={duration}
+            status={status}
+            summary={tokens}
+            title={ACTION}
+          >
+            <RenderedSection label="Summary">
+              <MarkdownBody text={record?.summary ?? ""} />
+            </RenderedSection>
+          </StepFrame>
+        }
+        duration={duration}
+        icon={<Minimize2Icon />}
+        label={<StepLabel action={ACTION} detail={trigger} />}
+        status={status}
+        summary={tokens || compactionSummary(part)}
+      />
+    );
+  },
+  { activeLabel: () => "Compacting" }
+);

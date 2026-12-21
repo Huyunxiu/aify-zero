@@ -82,15 +82,17 @@ the scene overwrites it, and the value a pass needs is in `current.json`.
 
 One scene keeps one script for its whole life. Pick the script that the feature needs.
 
-| Scenario                | What the fake model does                                      | Feature that needs it |
-| ----------------------- | ------------------------------------------------------------- | --------------------- |
-| `edit-then-answer`      | edits `notes.md`, then answers                                | approvals, settings   |
-| `session-delete`        | titles the first two sessions `Session one` and `Session two` | session lifecycle     |
-| `slow-answer`           | waits 3 s before the first chunk                              | composer and queue    |
-| `subagent`              | starts one delegation, reports 1.5 s later                    | subagent view         |
-| `subagent-continuation` | delegates, then answers a queued sentence in a second run     | subagent continuation |
-| `job-notice`            | runs `sleep 5; echo done` in the background                   | background jobs       |
-| `timer`                 | sets a 60 s follow-up                                         | timers                |
+| Scenario                | What the fake model does                                                        | Feature that needs it |
+| ----------------------- | ------------------------------------------------------------------------------- | --------------------- |
+| `edit-then-answer`      | edits `notes.md`, then answers                                                  | approvals, settings   |
+| `session-delete`        | titles the first two sessions `Session one` and `Session two`                   | session lifecycle     |
+| `slow-answer`           | waits 3 s before the first chunk                                                | composer and queue    |
+| `subagent`              | starts one delegation, reports 1.5 s later                                      | subagent view         |
+| `subagent-continuation` | delegates, then answers a queued sentence in a second run                       | subagent continuation |
+| `job-notice`            | runs `sleep 5; echo done` in the background                                     | background jobs       |
+| `timer`                 | sets a 60 s follow-up                                                           | timers                |
+| `artifact-workbench`    | presents a gallery and a Markdown report, then edits the report and presents v2 | Artifacts             |
+| `artifact-v2-html`      | presents a UI SDK HTML page, then edits its CSS and presents v2                 | Artifacts             |
 
 The scripts live in `packages/agent/scenarios/`. `--scenario` names one there without
 `.json`. A value that is an absolute path, holds `/`, or ends in `.json` is read from disk as
@@ -157,20 +159,20 @@ Feature files live in `docs/verify-aify-zero/features/`. Start at [features/READ
 
 Stable selectors, shared by both passes:
 
-| Surface           | Selector                                                                             |
-| ----------------- | ------------------------------------------------------------------------------------ |
-| Composer          | `getByRole("textbox", { name: "What would you like to know?" })`                     |
-| Send              | `getByRole("button", { name: "Send", exact: true })`; queue mode renames it          |
-| Stop              | `getByRole("button", { name: "Stop", exact: true })` (`Stop options` is beside it)   |
-| New Session       | `getByText("New Session", { exact: true })`                                          |
-| Session row       | `getByRole("button", { name: /<title>/ })`                                           |
-| Delete menu       | `getByRole("menuitem", { name: "Delete" })`                                          |
-| Empty state       | `getByText("Start a session", { exact: true })`                                      |
-| Settled turn      | `[data-slot="assistant-message"][data-turn-status="done"]`                           |
-| Step-chain header | `getByRole("button", { name: /^Worked for / })`; only when the turn ran steps        |
-| Surfaced subagent | `[data-slot="surfaced-subagent"]`                                                    |
-| Approval policy   | `getByRole("button", { name: "Edit", exact: true })`                                 |
-| Model picker      | `getByRole("combobox").filter({ hasText: "<model id>" })`; it has no name of its own |
+| Surface           | Selector                                                                                                                 |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Composer          | `getByRole("textbox", { name: "What would you like to know?" })`                                                         |
+| Send              | `getByRole("button", { name: "Send", exact: true })`; while generating a non-empty draft, `Queue` and `Steer` replace it |
+| Stop              | `getByRole("button", { name: "Stop", exact: true })` (`Stop options` is beside it)                                       |
+| New Session       | `getByText("New Session", { exact: true })`                                                                              |
+| Session row       | `getByRole("button", { name: /<title>/ })`                                                                               |
+| Delete menu       | `getByRole("menuitem", { name: "Delete" })`                                                                              |
+| Empty state       | `getByText("Start a session", { exact: true })`                                                                          |
+| Settled turn      | `[data-slot="assistant-message"][data-turn-status="done"]`                                                               |
+| Step-chain header | `getByRole("button", { name: /^Worked for / })`; only when the turn ran steps                                            |
+| Surfaced subagent | `[data-slot="surfaced-subagent"]`                                                                                        |
+| Approval policy   | `getByRole("button", { name: "Edit", exact: true })`                                                                     |
+| Model picker      | `getByRole("combobox").filter({ hasText: "<model id>" })`; it has no name of its own                                     |
 
 ## Evidence
 

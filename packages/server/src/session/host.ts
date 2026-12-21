@@ -43,6 +43,7 @@ import type {
   JobOutputStreamEvent,
   SessionBackgroundActivities,
   SessionCursor,
+  SessionStatus,
   SessionStreamEvent,
   TextStreamToolApprovalResponseEvent,
 } from "@workspace/agent-client";
@@ -112,8 +113,16 @@ export interface SessionHostStore {
     approvalPolicy: ApprovalPolicy;
     activeStreamId: string | null;
     allowRules: AllowRule[];
+    status: SessionStatus;
   } | null>;
   findSessionRow(sessionId: string): Promise<{ deletedAt: Date | null } | null>;
+  listSideSessions(hostSessionId: string): Promise<
+    {
+      id: string;
+      status: SessionStatus;
+      activeStreamId: string | null;
+    }[]
+  >;
   updateSessionById(sessionId: string, title: string): Promise<number>;
   setSessionApprovalPolicy(
     sessionId: string,
@@ -244,6 +253,18 @@ export interface SessionHost {
   ): Promise<{ activeStreamId: string }>;
   deleteSession(sessionId: string): Promise<{
     sessionId: string;
+    removed: boolean;
+    sessionIds: string[];
+  }>;
+  /**
+   * Delete several session roots through the same Delete Session lifecycle.
+   *
+   * Every root and its unpromoted Side Sessions are checked before the first
+   * write, so a busy session refuses the whole call. Each removed root then
+   * gets the subtree, task, Sandbox, and memory cleanup that deleteSession
+   * gives a single session.
+   */
+  deleteSessions(sessionIds: readonly string[]): Promise<{
     removed: boolean;
     sessionIds: string[];
   }>;
@@ -608,6 +629,68 @@ export function createSessionHost(deps: SessionHostDependencies): SessionHost {
     }
   }
 
+  async function deleteOneSession(
+    sessionId: string
+  ): Promise<{ removed: boolean; sessionIds: string[] }> {
+    let result: { removed: boolean; sessionIds: string[] };
+    try {
+      result = await runner.delete(sessionId);
+    } catch (error) {
+      toApiError(error);
+    }
+
+    if (result.removed) {
+      for (const id of result.sessionIds) {
+        // Only the host knows about sandbox handles; log release failures so committed deletion stays intact.
+        await sandboxes.release(id).catch((error: unknown) => {
+          logger.warn("[session] failed to release the sandbox", error);
+        });
+      }
+    }
+
+    return result;
+  }
+
+  // A multi-root delete must refuse before it removes the first root. The
+  // runner's busy check runs per root, after earlier roots may be gone, so
+  // this preflight repeats its rule for the whole set. A `wait_review` root
+  // is not busy: ADR 0022 keeps its answer in the session record.
+  async function assertSessionsIdle(
+    sessionIds: readonly string[]
+  ): Promise<void> {
+    for (const sessionId of sessionIds) {
+      const session = await store.getSessionById(sessionId);
+
+      if (session === null) {
+        continue;
+      }
+
+      if (
+        runner.isSessionBusy(sessionId) ||
+        session.activeStreamId !== null ||
+        session.status === "running"
+      ) {
+        throw new ApiError("SESSION_BUSY", {
+          data: { sessionId, reason: "running" },
+        });
+      }
+
+      for (const side of await store.listSideSessions(sessionId)) {
+        const busy =
+          runner.isSessionBusy(side.id) ||
+          side.activeStreamId !== null ||
+          side.status === "running" ||
+          side.status === "wait_review";
+
+        if (busy) {
+          throw new ApiError("SESSION_BUSY", {
+            data: { sessionId: side.id, reason: "running" },
+          });
+        }
+      }
+    }
+  }
+
   return {
     async start() {
       return await runner.start();
@@ -864,26 +947,35 @@ export function createSessionHost(deps: SessionHostDependencies): SessionHost {
     },
 
     async deleteSession(sessionId) {
-      let result: { removed: boolean; sessionIds: string[] };
-      try {
-        result = await runner.delete(sessionId);
-      } catch (error) {
-        toApiError(error);
-      }
-
-      if (result.removed) {
-        for (const id of result.sessionIds) {
-          // Only the host knows about sandbox handles; log release failures so committed deletion stays intact.
-          await sandboxes.release(id).catch((error: unknown) => {
-            logger.warn("[session] failed to release the sandbox", error);
-          });
-        }
-      }
+      const result = await deleteOneSession(sessionId);
 
       return {
         sessionId,
         removed: result.removed,
         sessionIds: result.sessionIds,
+      };
+    },
+
+    async deleteSessions(sessionIds) {
+      await assertSessionsIdle(sessionIds);
+
+      const removedSessionIds = new Set<string>();
+
+      for (const sessionId of sessionIds) {
+        if (removedSessionIds.has(sessionId)) {
+          continue;
+        }
+
+        const result = await deleteOneSession(sessionId);
+
+        for (const id of result.sessionIds) {
+          removedSessionIds.add(id);
+        }
+      }
+
+      return {
+        removed: removedSessionIds.size > 0,
+        sessionIds: [...removedSessionIds],
       };
     },
 

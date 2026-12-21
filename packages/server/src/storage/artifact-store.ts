@@ -1,11 +1,21 @@
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { copyFile, lstat, mkdir, realpath, stat } from "node:fs/promises";
+import {
+  copyFile,
+  link,
+  lstat,
+  mkdir,
+  realpath,
+  rm,
+  stat,
+} from "node:fs/promises";
 import path from "node:path";
 
 import {
   artifactObjectPath,
+  defaultArtifactEntryPath,
   deleteUnreferencedArtifactObjects,
+  inferArtifactKind,
 } from "@workspace/agent";
 import type {
   AdoptArtifactRecordInput,
@@ -14,7 +24,11 @@ import type {
   PresentArtifactRecordInput,
   PresentedArtifactResult,
 } from "@workspace/agent";
-import { generateSessionId } from "@workspace/agent-client";
+import {
+  ARTIFACT_MAX_FILES,
+  ARTIFACT_MAX_REVISION_BYTES,
+  generateSessionId,
+} from "@workspace/agent-client";
 import type {
   ArtifactDetail,
   ArtifactFileEntry,
@@ -36,6 +50,7 @@ import {
   artifact_table,
   session_table,
 } from "@workspace/db";
+import type { ArtifactsChangedData } from "@workspace/shared/ws-protocol";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import type { DataPaths } from "../config";
@@ -125,6 +140,13 @@ function entryFileOf(
   return revision.files[0];
 }
 
+function fileOwnerSessionId(
+  file: ArtifactFileEntry,
+  revision: Pick<ArtifactRevisionModel, "blobOwnerSessionId">
+): string {
+  return file.blobOwnerSessionId ?? revision.blobOwnerSessionId;
+}
+
 function normalizeRelativeUrlPath(raw: string): string | null {
   const normalized = path.posix
     .normalize(raw.replaceAll("\\", "/"))
@@ -140,6 +162,134 @@ function normalizeRelativeUrlPath(raw: string): string | null {
   return normalized;
 }
 
+function resolveMergedEntryPath(
+  mergedMap: ReadonlyMap<string, ArtifactFileEntry>,
+  mergedFiles: readonly ArtifactFileEntry[],
+  requestedEntryPath: string | null,
+  previousEntryPath: string | null
+): string | null {
+  if (requestedEntryPath !== null) {
+    const normalized = normalizeRelativeUrlPath(
+      requestedEntryPath.replace(/^\.\/+/, "")
+    );
+    if (normalized === null || !mergedMap.has(normalized)) {
+      throw new Error(
+        `Artifact entryPath "${requestedEntryPath}" was not found in merged files`
+      );
+    }
+    return normalized;
+  }
+
+  if (previousEntryPath !== null && mergedMap.has(previousEntryPath)) {
+    return previousEntryPath;
+  }
+
+  return defaultArtifactEntryPath(mergedFiles);
+}
+
+function mergeIncrementalRevision(input: {
+  readonly key: string;
+  readonly previousRevision: ArtifactRevisionModel;
+  readonly incomingFiles: readonly ArtifactFileEntry[];
+  readonly incomingOwnerSessionId: string;
+  readonly removePaths?: readonly string[];
+  readonly requestedEntryPath: string | null;
+  readonly incomingSourcePath: string | null;
+}): {
+  readonly files: ArtifactFileEntry[];
+  readonly entryPath: string | null;
+  readonly sourcePath: string | null;
+  readonly totalBytes: number;
+  readonly fileCount: number;
+  readonly kind: ArtifactKind;
+} {
+  const merged = new Map<string, ArtifactFileEntry>();
+  for (const file of input.previousRevision.files) {
+    const normalized =
+      normalizeRelativeUrlPath(file.relativePath) ?? file.relativePath;
+    merged.set(normalized, {
+      ...file,
+      relativePath: normalized,
+      blobOwnerSessionId: fileOwnerSessionId(file, input.previousRevision),
+    });
+  }
+
+  if (input.removePaths && input.removePaths.length > 0) {
+    const missing: string[] = [];
+    const toDelete: string[] = [];
+    for (const rawPath of input.removePaths) {
+      const normalized = normalizeRelativeUrlPath(
+        rawPath.replace(/^\.\/+/, "")
+      );
+      if (normalized === null || !merged.has(normalized)) {
+        missing.push(rawPath);
+      } else {
+        toDelete.push(normalized);
+      }
+    }
+    if (missing.length > 0) {
+      const available = [...merged.keys()];
+      const preview = available.slice(0, 20).join(", ");
+      const suffix = available.length > 20 ? ", ..." : "";
+      throw new Error(
+        `Cannot remove missing path(s) from "${input.key}": ${missing.join(", ")}. Available paths: ${preview}${suffix}.`
+      );
+    }
+    for (const key of toDelete) {
+      merged.delete(key);
+    }
+  }
+
+  for (const file of input.incomingFiles) {
+    const normalized =
+      normalizeRelativeUrlPath(file.relativePath) ?? file.relativePath;
+    merged.set(normalized, {
+      ...file,
+      relativePath: normalized,
+      blobOwnerSessionId:
+        file.blobOwnerSessionId ?? input.incomingOwnerSessionId,
+    });
+  }
+
+  const files = [...merged.values()];
+  if (files.length === 0) {
+    throw new Error(
+      `Incremental revision cannot remove all files from "${input.key}".`
+    );
+  }
+  if (files.length > ARTIFACT_MAX_FILES) {
+    throw new Error(
+      `Artifact exceeds maximum file limit (${ARTIFACT_MAX_FILES})`
+    );
+  }
+
+  const totalBytes = files.reduce((sum, file) => sum + file.bytes, 0);
+  if (totalBytes > ARTIFACT_MAX_REVISION_BYTES) {
+    throw new Error(
+      `Artifact revision exceeds total size limit (${ARTIFACT_MAX_REVISION_BYTES} bytes)`
+    );
+  }
+
+  const entryPath = resolveMergedEntryPath(
+    merged,
+    files,
+    input.requestedEntryPath,
+    input.previousRevision.entryPath
+  );
+  const kind = inferArtifactKind(files, entryPath);
+  const sourcePath =
+    input.previousRevision.sourcePath ?? input.incomingSourcePath;
+
+  return {
+    files,
+    entryPath,
+    sourcePath,
+    totalBytes,
+    fileCount: files.length,
+    kind,
+  };
+}
+
 async function copyFileCloneOrFallback(
   src: string,
   dest: string
@@ -149,6 +299,42 @@ async function copyFileCloneOrFallback(
     await copyFile(src, dest, constants.COPYFILE_FICLONE);
   } catch {
     await copyFile(src, dest);
+  }
+}
+
+async function linkOrCopyFile(
+  src: string,
+  dest: string,
+  expectedBytes: number
+): Promise<void> {
+  await mkdir(path.dirname(dest), { recursive: true });
+  const existing = await stat(dest).catch(() => null);
+  if (
+    existing !== null &&
+    existing.isFile() &&
+    existing.size === expectedBytes
+  ) {
+    return;
+  }
+
+  try {
+    await link(src, dest);
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === "EEXIST") {
+      return;
+    }
+    if (
+      code === "EXDEV" ||
+      code === "EPERM" ||
+      code === "EACCES" ||
+      code === "ENOTSUP" ||
+      code === "EMLINK"
+    ) {
+      await copyFileCloneOrFallback(src, dest);
+      return;
+    }
+    throw error;
   }
 }
 
@@ -199,20 +385,30 @@ async function assertRestoreDestinationSafe(
   }
 }
 
+export interface SQLiteArtifactStoreOptions {
+  readonly onChanged?: (event: ArtifactsChangedData) => void;
+}
+
 /** SQLite + filesystem implementation of the Artifact store port. */
 export class SQLiteArtifactStore implements ArtifactStorePort {
   readonly #db: Database;
   readonly #paths: Pick<DataPaths, "getSessionDir">;
+  readonly #onChanged: ((event: ArtifactsChangedData) => void) | undefined;
 
-  constructor(db: Database, paths: Pick<DataPaths, "getSessionDir">) {
+  constructor(
+    db: Database,
+    paths: Pick<DataPaths, "getSessionDir">,
+    options?: SQLiteArtifactStoreOptions
+  ) {
     this.#db = db;
     this.#paths = paths;
+    this.#onChanged = options?.onChanged;
   }
 
   async present(
     input: PresentArtifactRecordInput
   ): Promise<PresentedArtifactResult> {
-    return await this.#db.transaction(async (tx) => {
+    const outcome = await this.#db.transaction(async (tx) => {
       if (input.toolCallId !== null) {
         const existingRevRows = await tx
           .select()
@@ -240,9 +436,12 @@ export class SQLiteArtifactStore implements ArtifactStorePort {
           const [existingArtifact] = artifactRows;
           if (existingArtifact) {
             return {
-              artifact: toSummary(existingArtifact, existingRev),
-              turnSummary: toTurnSummary(existingArtifact, existingRev),
-              created: false,
+              idempotent: true as const,
+              result: {
+                artifact: toSummary(existingArtifact, existingRev),
+                turnSummary: toTurnSummary(existingArtifact, existingRev),
+                created: false,
+              },
             };
           }
         }
@@ -262,6 +461,67 @@ export class SQLiteArtifactStore implements ArtifactStorePort {
         .limit(1);
       const [existing] = existingArtifacts;
 
+      let prevRev: ArtifactRevisionModel | undefined;
+      if (existing) {
+        const prevRevRows = await tx
+          .select()
+          .from(artifact_revision_table)
+          .where(
+            and(
+              eq(artifact_revision_table.artifactId, existing.id),
+              isNull(artifact_revision_table.deletedAt)
+            )
+          )
+          .orderBy(desc(artifact_revision_table.revisionNumber))
+          .limit(1);
+        [prevRev] = prevRevRows;
+      }
+
+      const currentLatest = existing?.latestRevision ?? 0;
+      if (
+        input.baseRevision !== undefined &&
+        input.baseRevision !== currentLatest
+      ) {
+        if (currentLatest === 0) {
+          throw new Error(
+            `Artifact "${input.key}" does not exist yet (expected baseRevision v${input.baseRevision}, current is v0).`
+          );
+        }
+        throw new Error(
+          `Artifact "${input.key}" revision conflict: expected baseRevision v${input.baseRevision}, but latest revision is v${currentLatest}. Inspect the latest revision before retrying.`
+        );
+      }
+
+      let finalKind = input.kind;
+      let finalFiles = [...input.files];
+      let finalEntryPath = input.entryPath;
+      let finalSourcePath = input.sourcePath;
+      let finalTotalBytes = input.totalBytes;
+      let finalFileCount = input.fileCount;
+
+      if (input.carryFromPrevious === true) {
+        if (!existing || !prevRev) {
+          throw new Error(
+            `Cannot use carryFromPrevious on "${input.key}" because no previous revision exists.`
+          );
+        }
+        const merged = mergeIncrementalRevision({
+          key: input.key,
+          previousRevision: prevRev,
+          incomingFiles: input.files,
+          incomingOwnerSessionId: input.blobOwnerSessionId,
+          removePaths: input.removePaths,
+          requestedEntryPath: input.entryPath,
+          incomingSourcePath: input.sourcePath,
+        });
+        finalKind = merged.kind;
+        finalFiles = merged.files;
+        finalEntryPath = merged.entryPath;
+        finalSourcePath = merged.sourcePath;
+        finalTotalBytes = merged.totalBytes;
+        finalFileCount = merged.fileCount;
+      }
+
       let artifactRow: ArtifactModel;
       let revisionNumber: number;
       let created = false;
@@ -280,7 +540,7 @@ export class SQLiteArtifactStore implements ArtifactStorePort {
           .update(artifact_table)
           .set({
             title: input.title,
-            kind: input.kind,
+            kind: finalKind,
             latestRevision: revisionNumber,
             archivedAt: null,
             updatedAt: now,
@@ -302,7 +562,7 @@ export class SQLiteArtifactStore implements ArtifactStorePort {
             botId: input.botId,
             key: input.key,
             title: input.title,
-            kind: input.kind,
+            kind: finalKind,
             latestRevision: 1,
             createdAt: now,
             updatedAt: now,
@@ -325,11 +585,11 @@ export class SQLiteArtifactStore implements ArtifactStorePort {
           stepId: input.stepId,
           toolCallId: input.toolCallId,
           description: input.description,
-          entryPath: input.entryPath,
-          sourcePath: input.sourcePath,
-          totalBytes: input.totalBytes,
-          fileCount: input.fileCount,
-          files: [...input.files],
+          entryPath: finalEntryPath,
+          sourcePath: finalSourcePath,
+          totalBytes: finalTotalBytes,
+          fileCount: finalFileCount,
+          files: finalFiles,
           blobOwnerSessionId: input.blobOwnerSessionId,
           createdAt: now,
         })
@@ -339,11 +599,22 @@ export class SQLiteArtifactStore implements ArtifactStorePort {
       }
 
       return {
-        artifact: toSummary(artifactRow, revisionRow),
-        turnSummary: toTurnSummary(artifactRow, revisionRow),
-        created,
+        idempotent: false as const,
+        result: {
+          artifact: toSummary(artifactRow, revisionRow),
+          turnSummary: toTurnSummary(artifactRow, revisionRow),
+          created,
+        },
       };
     });
+
+    if (!outcome.idempotent) {
+      this.#onChanged?.({
+        sessionId: input.sessionId,
+        artifactId: outcome.result.artifact.id,
+      });
+    }
+    return outcome.result;
   }
 
   async adoptFromSubagent(
@@ -399,10 +670,36 @@ export class SQLiteArtifactStore implements ArtifactStorePort {
       fileCount: sourceRevision.fileCount,
       blobOwnerSessionId: sourceRevision.blobOwnerSessionId,
       description: input.description,
+      ...(input.baseRevision === undefined
+        ? {}
+        : { baseRevision: input.baseRevision }),
       turnId: input.turnId,
       stepId: input.stepId,
       toolCallId: input.toolCallId,
     });
+  }
+
+  async getLatestByKey(
+    sessionId: string,
+    key: string
+  ): Promise<ArtifactSummary | null> {
+    const rows = await this.#db
+      .select()
+      .from(artifact_table)
+      .where(
+        and(
+          eq(artifact_table.sessionId, sessionId),
+          eq(artifact_table.key, key),
+          isNull(artifact_table.deletedAt)
+        )
+      )
+      .limit(1);
+    const [artifact] = rows;
+    if (!artifact) {
+      return null;
+    }
+    const [summary] = await this.#attachLatestRevisions([artifact]);
+    return summary ?? null;
   }
 
   async listSessionArtifacts(
@@ -534,7 +831,7 @@ export class SQLiteArtifactStore implements ArtifactStorePort {
       const entry = entryFileOf(rev);
       if (entry) {
         localEntryPaths[rev.id] = artifactObjectPath(
-          this.#paths.getSessionDir(rev.blobOwnerSessionId),
+          this.#paths.getSessionDir(fileOwnerSessionId(entry, rev)),
           entry.sha256
         );
       }
@@ -563,13 +860,18 @@ export class SQLiteArtifactStore implements ArtifactStorePort {
           isNull(artifact_table.deletedAt)
         )
       )
-      .returning({ id: artifact_table.id });
+      .returning({
+        id: artifact_table.id,
+        sessionId: artifact_table.sessionId,
+      });
 
-    if (updated.length === 0) {
+    const [row] = updated;
+    if (!row) {
       throw new ApiError("ARTIFACT_NOT_FOUND", {
         data: { artifactId: input.artifactId },
       });
     }
+    this.#onChanged?.({ sessionId: row.sessionId, artifactId: row.id });
   }
 
   async deleteRevision(input: {
@@ -632,16 +934,30 @@ export class SQLiteArtifactStore implements ArtifactStorePort {
       return rev;
     });
 
-    await this.#cleanupUnreferencedDigests(
-      removed.blobOwnerSessionId,
-      removed.files.map((file) => file.sha256)
-    );
+    const digestsByOwner = new Map<string, string[]>();
+    for (const file of removed.files) {
+      const owner = fileOwnerSessionId(file, removed);
+      const list = digestsByOwner.get(owner) ?? [];
+      list.push(file.sha256);
+      digestsByOwner.set(owner, list);
+    }
+    await this.#cleanupRevisionOpenCache(removed.sessionId, removed.id);
+    for (const [ownerSessionId, digests] of digestsByOwner) {
+      await this.#cleanupUnreferencedDigests(ownerSessionId, digests);
+    }
+    this.#onChanged?.({
+      sessionId: removed.sessionId,
+      artifactId: input.artifactId,
+    });
   }
 
   async deleteArtifact(artifactId: string): Promise<void> {
-    const removedRevs = await this.#db.transaction(async (tx) => {
+    const deleted = await this.#db.transaction(async (tx) => {
       const artifactRows = await tx
-        .select({ id: artifact_table.id })
+        .select({
+          id: artifact_table.id,
+          sessionId: artifact_table.sessionId,
+        })
         .from(artifact_table)
         .where(
           and(
@@ -650,7 +966,8 @@ export class SQLiteArtifactStore implements ArtifactStorePort {
           )
         )
         .limit(1);
-      if (artifactRows.length === 0) {
+      const [artifact] = artifactRows;
+      if (!artifact) {
         throw new ApiError("ARTIFACT_NOT_FOUND", { data: { artifactId } });
       }
 
@@ -679,21 +996,26 @@ export class SQLiteArtifactStore implements ArtifactStorePort {
         .set({ deletedAt: now, updatedAt: now })
         .where(eq(artifact_table.id, artifactId));
 
-      return activeRevs;
+      return { sessionId: artifact.sessionId, activeRevs };
     });
 
     const digestsByOwner = new Map<string, string[]>();
-    for (const rev of removedRevs) {
-      const list = digestsByOwner.get(rev.blobOwnerSessionId) ?? [];
+    for (const rev of deleted.activeRevs) {
       for (const file of rev.files) {
+        const owner = fileOwnerSessionId(file, rev);
+        const list = digestsByOwner.get(owner) ?? [];
         list.push(file.sha256);
+        digestsByOwner.set(owner, list);
       }
-      digestsByOwner.set(rev.blobOwnerSessionId, list);
     }
 
+    for (const rev of deleted.activeRevs) {
+      await this.#cleanupRevisionOpenCache(rev.sessionId, rev.id);
+    }
     for (const [ownerSessionId, digests] of digestsByOwner) {
       await this.#cleanupUnreferencedDigests(ownerSessionId, digests);
     }
+    this.#onChanged?.({ sessionId: deleted.sessionId, artifactId });
   }
 
   async copyForFork(input: CopyArtifactsForForkInput): Promise<void> {
@@ -882,13 +1204,91 @@ export class SQLiteArtifactStore implements ArtifactStorePort {
 
     return {
       absolutePath: artifactObjectPath(
-        this.#paths.getSessionDir(revision.blobOwnerSessionId),
+        this.#paths.getSessionDir(fileOwnerSessionId(file, revision)),
         file.sha256
       ),
       mediaType: file.mediaType,
       bytes: file.bytes,
       filename: path.basename(file.relativePath),
     };
+  }
+
+  /** Materialize a revision into named files so system apps open the real extension. */
+  async prepareLocalOpen(input: {
+    artifactId: string;
+    revisionId: string;
+  }): Promise<{ path: string }> {
+    const revRows = await this.#db
+      .select({
+        revision: artifact_revision_table,
+        artifact: artifact_table,
+      })
+      .from(artifact_revision_table)
+      .innerJoin(
+        artifact_table,
+        eq(artifact_revision_table.artifactId, artifact_table.id)
+      )
+      .where(
+        and(
+          eq(artifact_revision_table.id, input.revisionId),
+          eq(artifact_revision_table.artifactId, input.artifactId),
+          isNull(artifact_revision_table.deletedAt),
+          isNull(artifact_table.deletedAt)
+        )
+      )
+      .limit(1);
+
+    const [row] = revRows;
+    if (!row || path.basename(row.revision.id) !== row.revision.id) {
+      throw new ApiError("ARTIFACT_REVISION_NOT_FOUND", {
+        data: { artifactId: input.artifactId, revisionId: input.revisionId },
+      });
+    }
+
+    const entry = entryFileOf(row.revision);
+    if (!entry) {
+      throw new ApiError("ARTIFACT_REVISION_NOT_FOUND", {
+        data: { artifactId: input.artifactId, revisionId: input.revisionId },
+      });
+    }
+
+    const safeEntryRel = normalizeRelativeUrlPath(entry.relativePath);
+    if (safeEntryRel === null) {
+      throw new ApiError("ARTIFACT_REVISION_NOT_FOUND", {
+        data: { artifactId: input.artifactId, revisionId: input.revisionId },
+      });
+    }
+
+    const revisionOpenDir = path.resolve(
+      this.#paths.getSessionDir(row.artifact.sessionId),
+      "artifacts",
+      "open",
+      row.revision.id
+    );
+
+    for (const file of row.revision.files) {
+      const safeRel = normalizeRelativeUrlPath(file.relativePath);
+      if (safeRel === null) {
+        continue;
+      }
+      const destFile = path.resolve(revisionOpenDir, safeRel);
+      if (!pathContains(revisionOpenDir, destFile)) {
+        continue;
+      }
+      const ownerSessionDir = this.#paths.getSessionDir(
+        fileOwnerSessionId(file, row.revision)
+      );
+      const objectPath = artifactObjectPath(ownerSessionDir, file.sha256);
+      await linkOrCopyFile(objectPath, destFile, file.bytes);
+    }
+
+    const entryDestPath = path.resolve(revisionOpenDir, safeEntryRel);
+    if (!pathContains(revisionOpenDir, entryDestPath)) {
+      throw new ApiError("ARTIFACT_REVISION_NOT_FOUND", {
+        data: { artifactId: input.artifactId, revisionId: input.revisionId },
+      });
+    }
+    return { path: entryDestPath };
   }
 
   async restoreRevision(input: {
@@ -935,9 +1335,6 @@ export class SQLiteArtifactStore implements ArtifactStorePort {
     const targetAbsolute = normalizeInputPath(workspace, destination);
     await assertRestoreDestinationSafe(workspace, targetAbsolute);
 
-    const ownerSessionDir = this.#paths.getSessionDir(
-      row.revision.blobOwnerSessionId
-    );
     const isSingleFileTarget =
       row.revision.files.length === 1 &&
       !destination.endsWith("/") &&
@@ -949,6 +1346,9 @@ export class SQLiteArtifactStore implements ArtifactStorePort {
     if (isSingleFileTarget) {
       const [onlyFile] = row.revision.files;
       if (onlyFile) {
+        const ownerSessionDir = this.#paths.getSessionDir(
+          fileOwnerSessionId(onlyFile, row.revision)
+        );
         const objectPath = artifactObjectPath(ownerSessionDir, onlyFile.sha256);
         await copyFileCloneOrFallback(objectPath, targetAbsolute);
       }
@@ -966,6 +1366,9 @@ export class SQLiteArtifactStore implements ArtifactStorePort {
         throw new ApiError("WORKSPACE_OUTSIDE", { data: { path: destFile } });
       }
       await assertRestoreDestinationSafe(workspace, destFile);
+      const ownerSessionDir = this.#paths.getSessionDir(
+        fileOwnerSessionId(file, row.revision)
+      );
       const objectPath = artifactObjectPath(ownerSessionDir, file.sha256);
       await copyFileCloneOrFallback(objectPath, destFile);
     }
@@ -1127,6 +1530,26 @@ export class SQLiteArtifactStore implements ArtifactStorePort {
     return out;
   }
 
+  async #cleanupRevisionOpenCache(
+    sessionId: string,
+    revisionId: string
+  ): Promise<void> {
+    if (path.basename(revisionId) !== revisionId) {
+      return;
+    }
+    const revisionOpenDir = path.join(
+      this.#paths.getSessionDir(sessionId),
+      "artifacts",
+      "open",
+      revisionId
+    );
+    try {
+      await rm(revisionOpenDir, { recursive: true, force: true });
+    } catch {
+      // Ignore cleanup failures so revision deletion still completes.
+    }
+  }
+
   async #cleanupUnreferencedDigests(
     blobOwnerSessionId: string,
     candidateDigests: readonly string[]
@@ -1136,19 +1559,19 @@ export class SQLiteArtifactStore implements ArtifactStorePort {
     }
 
     const remainingRows = await this.#db
-      .select({ files: artifact_revision_table.files })
+      .select({
+        files: artifact_revision_table.files,
+        blobOwnerSessionId: artifact_revision_table.blobOwnerSessionId,
+      })
       .from(artifact_revision_table)
-      .where(
-        and(
-          eq(artifact_revision_table.blobOwnerSessionId, blobOwnerSessionId),
-          isNull(artifact_revision_table.deletedAt)
-        )
-      );
+      .where(isNull(artifact_revision_table.deletedAt));
 
     const referenced = new Set<string>();
     for (const row of remainingRows) {
       for (const file of row.files) {
-        referenced.add(file.sha256);
+        if (fileOwnerSessionId(file, row) === blobOwnerSessionId) {
+          referenced.add(file.sha256);
+        }
       }
     }
 

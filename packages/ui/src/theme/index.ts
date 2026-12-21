@@ -21,6 +21,8 @@ export type {
   UiPart,
 } from "./contract";
 export { ICON_STROKE_WIDTH } from "./icon-stroke";
+export { DEFAULT_ICON_STYLE, ICON_STYLES, isIconStyle } from "./icon-style";
+export type { IconStyle } from "./icon-style";
 export {
   DEFAULT_SYNTAX_THEMES,
   DEFAULT_THEME_ID,

@@ -212,6 +212,51 @@
       "delete": "Delete",
       "deleteConfirm": "Delete this server?",
       "deleteDescription": "Tools from \"{{name}}\" will no longer be available."
+    },
+    "memory": {
+      "title": "Memory",
+      "enabled": "Enable Memory",
+      "autoDream": "Automatic Dreaming",
+      "model": "Memory model",
+      "modelAuto": "Auto (Bot / default model)",
+      "dreamNow": "Dream Now",
+      "export": "Export Markdown",
+      "scopeLabel": "Memory scope",
+      "target": "Memory target",
+      "moveToScope": "Move to scope",
+      "moveToTarget": "Move to target",
+      "scopes": {
+        "operator": "Operator",
+        "bot": "Bot",
+        "project": "Project"
+      },
+      "tabs": {
+        "notes": "Notes",
+        "history": "Dreaming History"
+      },
+      "pinnedBadge": "Pinned Memory · Dream-protected",
+      "open": "Open",
+      "newPath": "New note path",
+      "newPathPlaceholder": "topic/note.md",
+      "create": "Create",
+      "save": "Save",
+      "delete": "Delete file",
+      "move": "Move",
+      "emptyNotes": "No notes in this scope yet.",
+      "emptyHistory": "No Dreaming runs recorded yet.",
+      "noProjectSelected": "Create a project to browse Project memory.",
+      "runStats": "{{files}} file(s) changed · {{tokens}} tokens",
+      "status": {
+        "running": "Running",
+        "done": "Done",
+        "skipped": "Skipped",
+        "failed": "Failed"
+      },
+      "triggers": {
+        "idle": "Idle",
+        "pre_compact": "Pre-compact",
+        "manual": "Manual"
+      }
     }
   },
   "modelEffort": {
@@ -358,8 +403,14 @@
           "assistantReplies": "Assistant replies",
           "toolCalls": "Tool calls & results",
           "attachments": "Attachments & media",
-          "memoryIndex": "Bot Memory index"
+          "memoryIndex": "Memory index"
         },
+        "memoryScopes": {
+          "operator": "Operator memory",
+          "bot": "Bot memory",
+          "project": "Project memory"
+        },
+        "openMemorySettings": "Open memory settings",
         "sections": {
           "coreRules": "Core rules",
           "environment": "Environment",
@@ -464,6 +515,7 @@
     "empty": "No projects",
     "create": "New project",
     "edit": "Edit project",
+    "memory": "Memory",
     "actions": "Project actions",
     "newSession": "New session in this project",
     "noSessions": "No sessions",
@@ -549,6 +601,7 @@
     "closeNewTab": "Close the new tab",
     "closeTab": "Close the {{name}} tab",
     "tabs": {
+      "artifact": "Artifact",
       "artifacts": "Artifacts",
       "files": "Files",
       "new": "New tab",
@@ -766,30 +819,6 @@
       "remove": "Remove",
       "uploadFailed": "The image was not accepted.",
       "removeFailed": "The avatar was not removed."
-    },
-    "memory": {
-      "title": "Bot Memory",
-      "description": "Markdown files in this Bot's Memory Directory. They stay across sessions, and every file is on disk where you can read and edit it.",
-      "filesTitle": "Memory files",
-      "empty": "This Bot has no memory files yet.",
-      "open": "Open",
-      "newPath": "New file path",
-      "newPathPlaceholder": "topic/note.md",
-      "create": "Create",
-      "save": "Save",
-      "delete": "Delete file",
-      "pathLabel": "Path: {{path}}",
-      "consolidateTitle": "Consolidation",
-      "consolidateDescription": "Review recent sessions and correct the memory.",
-      "consolidateHint": "The pass runs off the session list. It needs an idle Bot and a configured model.",
-      "consolidate": "Consolidate Memory",
-      "latestSummary": "{{files}} file(s) changed · {{tokens}} tokens",
-      "status": {
-        "running": "Running",
-        "done": "Done",
-        "failed": "Failed"
-      },
-      "changedFiles": "Changed: {{files}}"
     }
   },
   "backgroundActivity": {
@@ -909,6 +938,19 @@
     "columnRule": "Repeats",
     "columnNext": "Next run",
     "columnSource": "Created from",
+    "columnSchedule": "Schedule",
+    "columnRuns": "Runs",
+    "search": "Search automations",
+    "show": "Show",
+    "reviewTab": "Awaiting review",
+    "gridView": "Grid view",
+    "tableView": "Table view",
+    "noMatches": "No automations match these filters.",
+    "clearFilters": "Clear filters",
+    "today": "Today",
+    "tomorrow": "Tomorrow",
+    "everyHours_one": "Every hour",
+    "everyHours_other": "Every {{count}} hours",
     "paused": "Paused",
     "enabled": "Enabled",
     "nextRun": "in {{age}}",
@@ -997,6 +1039,9 @@
     "modePreview": "Preview",
     "modeSource": "Source",
     "reload": "Reload",
+    "htmlUrl": "HTML URL",
+    "revisionUnavailable": "That revision is no longer available. Opened the latest revision.",
+    "openViews": "Open artifact views",
     "zoomOut": "Zoom out",
     "zoomIn": "Zoom in",
     "zoomReset": "Reset zoom",
@@ -1004,6 +1049,10 @@
     "restored": "Restored {{path}} ({{count}} file(s))",
     "download": "Download",
     "openExternal": "Open with system app",
+    "openFullScreen": "Full screen",
+    "openInNewTab": "Open in new tab",
+    "back": "Back",
+    "backToSession": "Back to session",
     "archive": "Archive",
     "unarchive": "Unarchive",
     "deleteRevision": "Delete this revision",

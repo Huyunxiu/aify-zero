@@ -41,6 +41,8 @@ export interface InstructionsSection {
   id: string;
   /** Lower runs first. Defaults to 0. */
   priority?: number;
+  /** Leave this section out of an upstream digest when its text differs for each session. */
+  excludeFromPrefixDigest?: boolean;
   /** This section's text. An empty string means the section does not appear. */
   render(): string;
   /**
@@ -189,6 +191,14 @@ export interface ExtensionAPI {
   ): void;
 
   instructionsSection(section: InstructionsSection): void;
+
+  /**
+   * Hash of every instructions section registered so far, rendered in order.
+   *
+   * Memory reads this during `init`, before registering its own section, to
+   * detect upstream prompt changes without re-listing those inputs by hand.
+   */
+  instructionsDigest(): string;
 
   on<K extends HookEventName>(
     name: K,

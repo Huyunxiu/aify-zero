@@ -2240,6 +2240,7 @@ describe("AgentRunner.compact", () => {
   test("runs manual compaction without recording activity and wakes queued items on finish", async () => {
     const store = new FakeStore([session("s1", { status: "idle" })]);
     const signals: unknown[] = [];
+    const preCompact: string[] = [];
     let finishCompaction!: () => Promise<void>;
 
     const calls = captureAssembly(
@@ -2278,10 +2279,14 @@ describe("AgentRunner.compact", () => {
     const runner = createAgentRunner({
       store: asRunnerStore(store),
       resolveHost: ({ sessionId }) => hostConfig(sessionId),
+      onPreCompact: (sessionId) => preCompact.push(sessionId),
     });
 
     const { activeStreamId } = await runner.compact("s1", { model });
-    expect(activeStreamId).toBeTruthy();
+    expect({
+      activeStreamId: Boolean(activeStreamId),
+      preCompact,
+    }).toStrictEqual({ activeStreamId: true, preCompact: ["s1"] });
     expect(signals).toStrictEqual([{ type: "compaction", trigger: "manual" }]);
     // Manual compaction asks the host for a compaction-only assembly.
     expect(calls[0]?.purpose).toBe("compaction");

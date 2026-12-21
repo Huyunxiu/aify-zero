@@ -2,9 +2,14 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { saveArtifactSnapshot } from "@workspace/agent";
+import {
+  ARTIFACT_UI_SDK_WEB_VERSION,
+  artifactUiSdkWebUrls,
+} from "@workspace/agent-client";
 import { session_table } from "@workspace/db";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
+import { UI_SDK_WEB_VERSION } from "../src/artifact/ui-sdk-web.generated";
 import { createTestServer } from "./helpers";
 import type { TestServer } from "./helpers";
 
@@ -128,10 +133,12 @@ describe("artifact byte route", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
     expect({
+      csp: res.headers.get("content-security-policy"),
       nosniff: res.headers.get("x-content-type-options"),
       acao: res.headers.get("access-control-allow-origin"),
       cache: res.headers.get("cache-control"),
     }).toStrictEqual({
+      csp: expect.stringContaining("sandbox allow-scripts;"),
       nosniff: "nosniff",
       acao: "*",
       cache: "private, max-age=31536000, immutable",
@@ -140,6 +147,30 @@ describe("artifact byte route", () => {
       "form-action 'none'"
     );
     expect(body).toContain("assets/app.js");
+  });
+
+  test("omits sandbox directive for downloads and non-document assets", async () => {
+    const jsRes = await server.app.request(
+      artifactUrl(sessionId, htmlRevisionId, "assets/app.js"),
+      { method: "HEAD" }
+    );
+    const dlRes = await server.app.request(
+      artifactUrl(sessionId, htmlRevisionId, "index.html", true)
+    );
+    const videoRes = await server.app.request(
+      artifactUrl(sessionId, videoRevisionId, "clip.mp4"),
+      { method: "HEAD" }
+    );
+
+    expect({
+      jsCsp: jsRes.headers.get("content-security-policy"),
+      dlCsp: dlRes.headers.get("content-security-policy"),
+      videoCsp: videoRes.headers.get("content-security-policy"),
+    }).toStrictEqual({
+      jsCsp: expect.not.stringContaining("sandbox allow-scripts"),
+      dlCsp: expect.not.stringContaining("sandbox allow-scripts"),
+      videoCsp: expect.not.stringContaining("sandbox allow-scripts"),
+    });
   });
 
   test("serves nested bundle assets and supports HEAD and download disposition", async () => {
@@ -214,5 +245,70 @@ describe("artifact byte route", () => {
     expect(res.headers.get("content-security-policy")).toBe(
       "sandbox; default-src 'none'"
     );
+  });
+
+  test("serves version-pinned @ui-sdk/web runtime assets unauthenticated with immutable CORS headers", async () => {
+    expect(UI_SDK_WEB_VERSION).toBe(ARTIFACT_UI_SDK_WEB_VERSION);
+    const urls = artifactUiSdkWebUrls();
+
+    const jsRes = await server.app.request(urls.scriptUrl);
+    const cssRes = await server.app.request(urls.styleUrl);
+    const chunkRes = await server.app.request(`${urls.baseUrl}tabs.js`);
+    const headRes = await server.app.request(urls.scriptUrl, {
+      method: "HEAD",
+    });
+
+    const [jsText, cssText, chunkText, headBytes] = await Promise.all([
+      jsRes.text(),
+      cssRes.text(),
+      chunkRes.text(),
+      headRes.arrayBuffer(),
+    ]);
+
+    expect({
+      jsStatus: jsRes.status,
+      jsType: jsRes.headers.get("content-type"),
+      jsCors: jsRes.headers.get("access-control-allow-origin"),
+      jsCache: jsRes.headers.get("cache-control"),
+      jsNoSniff: jsRes.headers.get("x-content-type-options"),
+      jsHasUi: jsText.includes("ui-"),
+      cssStatus: cssRes.status,
+      cssType: cssRes.headers.get("content-type"),
+      cssHasUi: cssText.includes("ui-"),
+      chunkStatus: chunkRes.status,
+      chunkType: chunkRes.headers.get("content-type"),
+      chunkHasTabs: chunkText.includes("ui-tabs"),
+      headStatus: headRes.status,
+      headByteLength: headBytes.byteLength,
+    }).toStrictEqual({
+      jsStatus: 200,
+      jsType: "text/javascript; charset=utf-8",
+      jsCors: "*",
+      jsCache: "public, max-age=31536000, immutable",
+      jsNoSniff: "nosniff",
+      jsHasUi: true,
+      cssStatus: 200,
+      cssType: "text/css; charset=utf-8",
+      cssHasUi: true,
+      chunkStatus: 200,
+      chunkType: "text/javascript; charset=utf-8",
+      chunkHasTabs: true,
+      headStatus: 200,
+      headByteLength: 0,
+    });
+
+    const wrongVersion = await server.app.request(
+      "/api/artifact-assets/ui-sdk-web@0.0.0-wrong/web.js"
+    );
+    const traversal = await server.app.request(
+      `/api/artifact-assets/ui-sdk-web@${ARTIFACT_UI_SDK_WEB_VERSION}/..%2Fsecret.js`
+    );
+    expect({
+      wrongVersionStatus: wrongVersion.status,
+      traversalStatus: traversal.status,
+    }).toStrictEqual({
+      wrongVersionStatus: 404,
+      traversalStatus: 404,
+    });
   });
 });

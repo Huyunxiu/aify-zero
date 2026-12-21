@@ -49,8 +49,10 @@
   "WORKSPACE_NOT_DIRECTORY": "该路径不是目录，无法列出内容。",
   "WORKSPACE_TOO_LARGE": "文件内容超出大小上限，请换一种方式查看。",
   "MEMORY_FILE_NOT_FOUND": "找不到请求的记忆文件。",
+  "MEMORY_FILE_EXISTS": "该路径已存在记忆文件。",
   "MEMORY_FILE_INVALID": "记忆文件的路径或内容不合法。",
-  "MEMORY_CONSOLIDATION_BUSY": "该 Bot 有正在运行的会话或另一个记忆整理任务，暂时不能开始整理。",
+  "MEMORY_PINNED_PROTECTED": "做梦过程不能修改钉选记忆。",
+  "MEMORY_DREAM_BUSY": "当前作用域已有正在运行的做梦任务，请稍后再试。",
   "ARTIFACT_NOT_FOUND": "未找到该产物，可能已被删除。",
   "ARTIFACT_REVISION_NOT_FOUND": "未找到该产物版本，可能已被删除。",
   "ARTIFACT_RESTORE_NO_TARGET": "该产物版本没有原始工作区路径，请指定恢复目标路径。"

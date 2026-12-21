@@ -1,0 +1,90 @@
+import { describe, expect, test } from "vitest";
+
+import {
+  describeNextRun,
+  describeRule,
+} from "../src/blocks/automations/automation-format";
+import type {
+  NextRunWords,
+  RecurrenceWords,
+} from "../src/blocks/automations/automation-format";
+
+const words: RecurrenceWords = {
+  daily: "Daily",
+  weekly: "Weekly",
+  interval: "Interval",
+  weekday: (day) => `D${day}`,
+};
+
+const nextRunWords: NextRunWords = {
+  today: "Today",
+  tomorrow: "Tomorrow",
+};
+
+describe(describeRule, () => {
+  test("names a daily rule without the clock time or time zone", () => {
+    expect(
+      describeRule(
+        { type: "daily", at: "09:00", timeZone: "Asia/Shanghai" },
+        words,
+        (hours) => `Every ${hours} hours`
+      )
+    ).toBe("Daily");
+  });
+
+  test("names a weekly rule with its weekdays", () => {
+    expect(
+      describeRule(
+        {
+          type: "weekly",
+          at: "09:00",
+          weekdays: [1, 4],
+          timeZone: "Asia/Shanghai",
+        },
+        words,
+        (hours) => `Every ${hours} hours`
+      )
+    ).toBe("Weekly D1, D4");
+  });
+
+  test("names a whole-hour interval and keeps a short interval in seconds", () => {
+    expect(
+      describeRule(
+        { type: "interval", everySeconds: 21_600 },
+        words,
+        (hours) => `Every ${hours} hours`
+      )
+    ).toBe("Every 6 hours");
+    expect(
+      describeRule(
+        { type: "interval", everySeconds: 300 },
+        words,
+        (hours) => `Every ${hours} hours`
+      )
+    ).toBe("Interval 300s");
+  });
+});
+
+describe(describeNextRun, () => {
+  const now = new Date(2026, 11, 18, 12, 0, 0).getTime();
+
+  test("names today and tomorrow, then shows the clock time", () => {
+    const today = new Date(2026, 11, 18, 22, 0, 0).getTime();
+    const tomorrow = new Date(2026, 11, 19, 9, 30, 0).getTime();
+
+    expect(describeNextRun(today, now, "en-US", nextRunWords)).toBe(
+      "Today 22:00"
+    );
+    expect(describeNextRun(tomorrow, now, "en-US", nextRunWords)).toBe(
+      "Tomorrow 09:30"
+    );
+  });
+
+  test("names a later day by date and shows the clock time", () => {
+    const later = new Date(2026, 11, 25, 8, 30, 0).getTime();
+
+    expect(describeNextRun(later, now, "en-US", nextRunWords)).toBe(
+      "Fri, Dec 25 08:30"
+    );
+  });
+});

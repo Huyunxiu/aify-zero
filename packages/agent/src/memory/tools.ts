@@ -1,9 +1,8 @@
 /**
- * The tools that read and write Bot Memory.
+ * Scope-aware host-side tools that read and write cross-session Memory.
  *
- * Each tool names one operation on the two ports, and the host does the rest.
- * The tools that change a file are separate from the tools that read: a
- * built-in Subagent inherits the read tools and never the write ones.
+ * Read and recall tools mount for every session and Subagent; write tools mount
+ * only in a Main Session or a Dreaming run.
  *
  * @module
  */
@@ -11,6 +10,7 @@
 import {
   MEMORY_READ_DEFAULT_LIMIT,
   MEMORY_READ_MAX_LIMIT,
+  MEMORY_SCOPES,
   TRANSCRIPT_READ_MAX_TURNS,
   TRANSCRIPT_SEARCH_TOTAL_CAP,
 } from "@workspace/agent-client";
@@ -19,6 +19,7 @@ import type {
   MemoryDeleteOutput,
   MemoryEditInput,
   MemoryEditOutput,
+  MemoryListInput,
   MemoryListOutput,
   MemoryReadInput,
   MemoryReadOutput,
@@ -35,81 +36,118 @@ import { z } from "zod";
 
 import type { MemoryPort, TranscriptRecallPort } from "./types";
 
-const LIST_DESCRIPTION = `
-List every file in this Bot's Memory Directory.
+const scopeSchema = z
+  .enum(MEMORY_SCOPES)
+  .optional()
+  .describe(
+    "Memory scope: 'operator' (all Bots), 'bot' (this Bot, default), or 'project' (shared across Bots on this Project)."
+  );
 
-MEMORY.md is the Memory Index. Every other Markdown file is a Memory Note. Read a note with memory-read when its topic applies to the task.
+const scopeIdSchema = z
+  .string()
+  .min(1)
+  .optional()
+  .describe(
+    "Target id from the Dreaming prompt, required when that scope has more than one target."
+  );
+
+const LIST_DESCRIPTION = `
+List files across Memory Scopes or inside one scope.
+
+Each scope holds optional PINNED.md (explicit Operator rules), MEMORY.md (Memory Index), and topic Memory Notes. Read a note with memory-read when its topic applies.
 `;
 
 const READ_DESCRIPTION = `
-Read one file from this Bot's Memory Directory.
+Read one file from a Memory Scope ('operator', 'bot', or 'project').
 
-Read MEMORY.md first: it maps the notes. The path is relative to the Memory Directory. Use offset and limit to page through a long note.
+Read MEMORY.md first to see topic links. Defaults to 'bot' when scope is omitted. Use offset and limit to page through long notes.
 `;
 
 const WRITE_DESCRIPTION = `
-Create or replace one file in this Bot's Memory Directory.
+Create or replace a Memory Note, Memory Index, or PINNED.md file in a Memory Scope.
 
-Use it for a durable preference, a verified fact, a recurring decision, or a lesson that stays true across sessions. Do not copy project source code, command output, or the state of the current task. Keep each item short.
-
-The path must end in .md. MEMORY.md is the index: keep it a short map of the notes.
+Choose scope carefully: 'operator' for personal preferences across Bots, 'bot' for Bot-specific methods, and 'project' for repository architecture, rules, and findings shared across Bots. Keep MEMORY.md as a compact map of topic notes, and use PINNED.md only when the Operator asks to pin a standing rule.
 `;
 
 const EDIT_DESCRIPTION = `
-Replace one exact string in a memory file.
+Replace one exact string in a memory file within a Memory Scope.
 
-The old text must appear exactly once; the tool refuses a missing or ambiguous match. Read the file first. This tool keeps the rest of the file as it is, so it is safer than writing the whole file again.
+The old text must appear exactly once. Read the file first.
 `;
 
 const DELETE_DESCRIPTION = `
-Delete one file from this Bot's Memory Directory.
+Delete one obsolete Memory Note in a Memory Scope.
 
-Use it when a note is stale or wrong and no correct replacement exists. To correct one item, use memory-edit.
+Prefer memory-edit when updating an item; delete only when a note is wholly superseded or wrong.
 `;
 
 const SEARCH_TRANSCRIPTS_DESCRIPTION = `
-Search the settled transcripts of this Bot's earlier sessions.
+Search settled main-session transcripts (including concise tool-action skeletons).
 
-Use it to recover a detail that a Memory Note does not hold. It searches the main sessions of this Bot, in Chinese or English. It does not search the current session, subagents, or other Bots.
+Use scope='bot' (default) to search this Bot's sessions, or scope='project' to search across all Bots on the attached Project. Excludes the current session, subagents, and deleted sessions.
 
-Each hit names a session, a title, a time, a role, and a short excerpt. Read more with read-transcript.
-
-The total counts at most ${TRANSCRIPT_SEARCH_TOTAL_CAP} hits; ${TRANSCRIPT_SEARCH_TOTAL_CAP} means at least that many.
+Total counts at most ${TRANSCRIPT_SEARCH_TOTAL_CAP} hits.
 `;
 
 const READ_TRANSCRIPT_DESCRIPTION = `
-Read a page of turns from one earlier session of this Bot.
+Read a page of turns from an earlier main session found via search-transcripts.
 
-Pass a session id from search-transcripts. Set limit to keep the page small. The answer gives the next offset; stop when it is null.
+Pass a session id and paginate with offset/limit until nextOffset is null.
 `;
 
 const LIST_LIMIT = 500;
 
-const memoryListInput = z.object({});
+const memoryListInput = z.object({
+  scope: scopeSchema,
+  scopeId: scopeIdSchema,
+}) satisfies z.ZodType<MemoryListInput>;
 
 const createMemoryListTool = (store: MemoryPort) =>
   tool({
     description: LIST_DESCRIPTION,
     inputSchema: memoryListInput,
-    execute: async (): Promise<MemoryListOutput> => {
-      const files = await store.list();
+    execute: async ({ scope, scopeId }): Promise<MemoryListOutput> => {
+      try {
+        if (scope === undefined && scopeId !== undefined) {
+          throw new Error("Pass scope when you pass scopeId.");
+        }
+        const files = await store.list(
+          scope === undefined
+            ? undefined
+            : {
+                scope,
+                ...(scopeId === undefined ? {} : { scopeId }),
+              }
+        );
 
-      return {
-        code: "ok",
-        output: {
-          files: files.slice(0, LIST_LIMIT).map((file) => ({
-            path: file.path,
-            kind: file.kind,
-            bytes: file.bytes,
-          })),
-        },
-        metadata: { count: files.length },
-      };
+        return {
+          code: "ok",
+          output: {
+            files: files.slice(0, LIST_LIMIT).map((file) => ({
+              scope: file.scope,
+              scopeId: file.scopeId,
+              path: file.path,
+              kind: file.kind,
+              bytes: file.bytes,
+            })),
+          },
+          metadata: { count: files.length },
+        };
+      } catch (error) {
+        return {
+          code: "error",
+          message: error instanceof Error ? error.message : String(error),
+          output: { files: [] },
+          metadata: { count: 0 },
+        };
+      }
     },
   });
 
 const memoryReadInputSchema = z.object({
-  path: z.string().min(1).describe("Path inside the Memory Directory."),
+  scope: scopeSchema,
+  scopeId: scopeIdSchema,
+  path: z.string().min(1).describe("Relative path inside the Memory Scope."),
   offset: z.number().int().min(1).optional().describe("First line, 1-based."),
   limit: z
     .number()
@@ -124,9 +162,18 @@ const createMemoryReadTool = (store: MemoryPort) =>
   tool({
     description: READ_DESCRIPTION,
     inputSchema: memoryReadInputSchema,
-    execute: async ({ path, offset, limit }): Promise<MemoryReadOutput> => {
+    execute: async ({
+      scope,
+      scopeId,
+      path,
+      offset,
+      limit,
+    }): Promise<MemoryReadOutput> => {
+      const targetScope = scope ?? "bot";
       try {
         const view = await store.read({
+          scope: targetScope,
+          ...(scopeId === undefined ? {} : { scopeId }),
           path,
           ...(offset === undefined ? {} : { offset }),
           ...(limit === undefined ? {} : { limit }),
@@ -137,6 +184,8 @@ const createMemoryReadTool = (store: MemoryPort) =>
           code: "ok",
           output: view.content,
           metadata: {
+            scope: view.scope,
+            ...(scopeId === undefined ? {} : { scopeId }),
             path: view.path,
             offset: start,
             limit: view.content.split("\n").length,
@@ -150,6 +199,8 @@ const createMemoryReadTool = (store: MemoryPort) =>
           code: "error",
           output: error instanceof Error ? error.message : String(error),
           metadata: {
+            scope: targetScope,
+            ...(scopeId === undefined ? {} : { scopeId }),
             path,
             offset: offset ?? 1,
             limit: 0,
@@ -163,7 +214,9 @@ const createMemoryReadTool = (store: MemoryPort) =>
   });
 
 const memoryWriteInputSchema = z.object({
-  path: z.string().min(1).describe("Path inside the Memory Directory."),
+  scope: scopeSchema,
+  scopeId: scopeIdSchema,
+  path: z.string().min(1).describe("Relative path inside the Memory Scope."),
   content: z.string().describe("The whole file body."),
 }) satisfies z.ZodType<MemoryWriteInput>;
 
@@ -171,14 +224,27 @@ const createMemoryWriteTool = (store: MemoryPort) =>
   tool({
     description: WRITE_DESCRIPTION,
     inputSchema: memoryWriteInputSchema,
-    execute: async ({ path, content }): Promise<MemoryWriteOutput> => {
+    execute: async ({
+      scope,
+      scopeId,
+      path,
+      content,
+    }): Promise<MemoryWriteOutput> => {
+      const targetScope = scope ?? "bot";
       try {
-        const result = await store.write({ path, content });
+        const result = await store.write({
+          scope: targetScope,
+          ...(scopeId === undefined ? {} : { scopeId }),
+          path,
+          content,
+        });
 
         return {
           code: "ok",
-          output: `${result.created ? "Created" : "Updated"} ${result.path} (${result.lines} lines).`,
+          output: `${result.created ? "Created" : "Updated"} ${result.scope}:${result.path} (${result.lines} lines).`,
           metadata: {
+            scope: result.scope,
+            ...(scopeId === undefined ? {} : { scopeId }),
             path: result.path,
             created: result.created,
             bytes: result.bytes,
@@ -189,14 +255,23 @@ const createMemoryWriteTool = (store: MemoryPort) =>
         return {
           code: "error",
           output: error instanceof Error ? error.message : String(error),
-          metadata: { path, created: false, bytes: 0, lines: 0 },
+          metadata: {
+            scope: targetScope,
+            ...(scopeId === undefined ? {} : { scopeId }),
+            path,
+            created: false,
+            bytes: 0,
+            lines: 0,
+          },
         };
       }
     },
   });
 
 const memoryEditInputSchema = z.object({
-  path: z.string().min(1).describe("Path inside the Memory Directory."),
+  scope: scopeSchema,
+  scopeId: scopeIdSchema,
+  path: z.string().min(1).describe("Relative path inside the Memory Scope."),
   oldText: z.string().min(1).describe("The exact text to replace."),
   newText: z.string().describe("The replacement text."),
 }) satisfies z.ZodType<MemoryEditInput>;
@@ -205,14 +280,29 @@ const createMemoryEditTool = (store: MemoryPort) =>
   tool({
     description: EDIT_DESCRIPTION,
     inputSchema: memoryEditInputSchema,
-    execute: async ({ path, oldText, newText }): Promise<MemoryEditOutput> => {
+    execute: async ({
+      scope,
+      scopeId,
+      path,
+      oldText,
+      newText,
+    }): Promise<MemoryEditOutput> => {
+      const targetScope = scope ?? "bot";
       try {
-        const result = await store.edit({ path, oldText, newText });
+        const result = await store.edit({
+          scope: targetScope,
+          ...(scopeId === undefined ? {} : { scopeId }),
+          path,
+          oldText,
+          newText,
+        });
 
         return {
           code: "ok",
-          output: `Replaced ${result.replacements} occurrence(s) in ${path}.`,
+          output: `Replaced ${result.replacements} occurrence(s) in ${result.scope}:${path}.`,
           metadata: {
+            scope: result.scope,
+            ...(scopeId === undefined ? {} : { scopeId }),
             path,
             replacements: result.replacements,
             bytes: result.bytes,
@@ -222,14 +312,22 @@ const createMemoryEditTool = (store: MemoryPort) =>
         return {
           code: "error",
           output: error instanceof Error ? error.message : String(error),
-          metadata: { path, replacements: 0, bytes: 0 },
+          metadata: {
+            scope: targetScope,
+            ...(scopeId === undefined ? {} : { scopeId }),
+            path,
+            replacements: 0,
+            bytes: 0,
+          },
         };
       }
     },
   });
 
 const memoryDeleteInputSchema = z.object({
-  path: z.string().min(1).describe("Path inside the Memory Directory."),
+  scope: scopeSchema,
+  scopeId: scopeIdSchema,
+  path: z.string().min(1).describe("Relative path inside the Memory Scope."),
   reason: z.string().optional().describe("Why the file is obsolete."),
 }) satisfies z.ZodType<MemoryDeleteInput>;
 
@@ -237,22 +335,37 @@ const createMemoryDeleteTool = (store: MemoryPort) =>
   tool({
     description: DELETE_DESCRIPTION,
     inputSchema: memoryDeleteInputSchema,
-    execute: async ({ path }): Promise<MemoryDeleteOutput> => {
+    execute: async ({ scope, scopeId, path }): Promise<MemoryDeleteOutput> => {
+      const targetScope = scope ?? "bot";
       try {
-        const result = await store.remove({ path });
+        const result = await store.remove({
+          scope: targetScope,
+          ...(scopeId === undefined ? {} : { scopeId }),
+          path,
+        });
 
         return {
           code: "ok",
           output: result.removed
-            ? `Deleted ${path}.`
-            : `${path} was not found.`,
-          metadata: { path, removed: result.removed },
+            ? `Deleted ${result.scope}:${path}.`
+            : `${result.scope}:${path} was not found.`,
+          metadata: {
+            scope: result.scope,
+            ...(scopeId === undefined ? {} : { scopeId }),
+            path,
+            removed: result.removed,
+          },
         };
       } catch (error) {
         return {
           code: "error",
           output: error instanceof Error ? error.message : String(error),
-          metadata: { path, removed: false },
+          metadata: {
+            scope: targetScope,
+            ...(scopeId === undefined ? {} : { scopeId }),
+            path,
+            removed: false,
+          },
         };
       }
     },
@@ -260,6 +373,12 @@ const createMemoryDeleteTool = (store: MemoryPort) =>
 
 const searchTranscriptsInputSchema = z.object({
   query: z.string().min(2).describe("Words to find, in Chinese or English."),
+  scope: z
+    .enum(["bot", "project"])
+    .optional()
+    .describe(
+      "Search this Bot's sessions ('bot', default) or all Bots on the attached Project ('project')."
+    ),
   from: z.string().optional().describe("Earliest date, YYYY-MM-DD."),
   to: z.string().optional().describe("Latest date, YYYY-MM-DD."),
   projectId: z.string().optional().describe("Only sessions of this project."),
@@ -283,6 +402,7 @@ const createSearchTranscriptsTool = (recall: TranscriptRecallPort) =>
     inputSchema: searchTranscriptsInputSchema,
     execute: async ({
       query,
+      scope,
       from,
       to,
       projectId,
@@ -293,6 +413,7 @@ const createSearchTranscriptsTool = (recall: TranscriptRecallPort) =>
         const toAt = dateBound(to);
         const page = await recall.search({
           query,
+          ...(scope === undefined ? {} : { scope }),
           ...(fromAt === undefined ? {} : { from: fromAt }),
           ...(toAt === undefined ? {} : { to: toAt + 86_400_000 - 1 }),
           ...(projectId === undefined ? {} : { projectId }),
@@ -373,7 +494,7 @@ const createReadTranscriptTool = (recall: TranscriptRecallPort) =>
     },
   });
 
-/** The tools every session with Bot Memory can call. */
+/** The tools every session with Memory can call. */
 export const createMemoryReadTools = (input: {
   memory: MemoryPort;
   recall: TranscriptRecallPort;
@@ -384,7 +505,7 @@ export const createMemoryReadTools = (input: {
   "read-transcript": createReadTranscriptTool(input.recall),
 });
 
-/** The tools only a main session and a consolidation pass can call. */
+/** The tools only a Main Session or Dreaming pass can call. */
 export const createMemoryWriteTools = (memory: MemoryPort): ToolSet => ({
   "memory-write": createMemoryWriteTool(memory),
   "memory-edit": createMemoryEditTool(memory),

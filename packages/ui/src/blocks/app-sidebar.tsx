@@ -14,7 +14,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@workspace/ui/components/sidebar";
-import { PlusIcon } from "lucide-react";
+import { PlusIcon } from "@workspace/ui/icons";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
@@ -31,7 +31,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
               <PlusIcon />
               <span>{t("sessions.create")}</span>
               <ShortcutHint
-                className="ml-auto bg-card opacity-0 shadow-2xs transition-opacity group-hover/menu-button:opacity-100"
+                className="ml-auto opacity-0 transition-opacity group-hover/menu-button:opacity-100"
                 id="new-session"
               />
             </SidebarMenuButton>

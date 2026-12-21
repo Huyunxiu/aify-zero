@@ -135,6 +135,8 @@ export type SkillFile = {
   location: string;
   /** The instructions: the text after the front matter. */
   body: string;
+  /** Built-in skills do not live in a directory on disk. */
+  isBuiltin?: boolean;
 };
 
 /** The directory a skill's relative paths resolve against. */
@@ -214,12 +216,14 @@ export function renderSkillContent(
   skill: SkillFile,
   resources: readonly string[]
 ): string {
-  const lines = [
-    skillBlockOpener(skill.name),
-    skill.body.trim(),
-    `Skill directory: ${skillDirectory(skill.location)}`,
-    "Relative paths in this skill resolve against that directory.",
-  ];
+  const lines = [skillBlockOpener(skill.name), skill.body.trim()];
+
+  if (!skill.isBuiltin) {
+    lines.push(
+      `Skill directory: ${skillDirectory(skill.location)}`,
+      "Relative paths in this skill resolve against that directory."
+    );
+  }
 
   if (resources.length > 0) {
     lines.push("<skill_resources>", ...resources, "</skill_resources>");

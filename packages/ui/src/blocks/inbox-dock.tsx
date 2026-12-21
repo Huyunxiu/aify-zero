@@ -4,7 +4,7 @@ import {
   isNoticeInboxKind,
   TIMER_INBOX_KIND,
 } from "@workspace/agent-client";
-import { SendIcon, XIcon } from "lucide-react";
+import { SendIcon, XIcon } from "@workspace/ui/icons";
 import { useTranslation } from "react-i18next";
 
 import { Badge } from "../components/badge";

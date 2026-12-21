@@ -356,20 +356,33 @@ export type SearchToolsOutput = {
   unavailable?: CatalogUnavailable[];
 };
 
-export type MemoryListInput = Record<string, never>;
+export type MemoryListInput = {
+  scope?: "operator" | "bot" | "project";
+  scopeId?: string;
+};
 export type MemoryListOutput = ToolOutput<
   {
-    files: { path: string; kind: "index" | "note"; bytes: number }[];
+    files: {
+      scope: "operator" | "bot" | "project";
+      scopeId: string;
+      path: string;
+      kind: "pinned" | "index" | "note";
+      bytes: number;
+    }[];
   },
   { count: number }
 >;
 
 export type MemoryReadInput = {
+  scope?: "operator" | "bot" | "project";
+  scopeId?: string;
   path: string;
   offset?: number;
   limit?: number;
 };
 export type MemoryReadMetadata = {
+  scope: "operator" | "bot" | "project";
+  scopeId?: string;
   path: string;
   offset: number;
   limit: number;
@@ -379,8 +392,15 @@ export type MemoryReadMetadata = {
 };
 export type MemoryReadOutput = ToolOutput<string, MemoryReadMetadata>;
 
-export type MemoryWriteInput = { path: string; content: string };
+export type MemoryWriteInput = {
+  scope?: "operator" | "bot" | "project";
+  scopeId?: string;
+  path: string;
+  content: string;
+};
 export type MemoryWriteMetadata = {
+  scope: "operator" | "bot" | "project";
+  scopeId?: string;
   path: string;
   created: boolean;
   bytes: number;
@@ -389,23 +409,38 @@ export type MemoryWriteMetadata = {
 export type MemoryWriteOutput = ToolOutput<string, MemoryWriteMetadata>;
 
 export type MemoryEditInput = {
+  scope?: "operator" | "bot" | "project";
+  scopeId?: string;
   path: string;
   oldText: string;
   newText: string;
 };
 export type MemoryEditMetadata = {
+  scope: "operator" | "bot" | "project";
+  scopeId?: string;
   path: string;
   replacements: number;
   bytes: number;
 };
 export type MemoryEditOutput = ToolOutput<string, MemoryEditMetadata>;
 
-export type MemoryDeleteInput = { path: string; reason?: string };
-export type MemoryDeleteMetadata = { path: string; removed: boolean };
+export type MemoryDeleteInput = {
+  scope?: "operator" | "bot" | "project";
+  scopeId?: string;
+  path: string;
+  reason?: string;
+};
+export type MemoryDeleteMetadata = {
+  scope: "operator" | "bot" | "project";
+  scopeId?: string;
+  path: string;
+  removed: boolean;
+};
 export type MemoryDeleteOutput = ToolOutput<string, MemoryDeleteMetadata>;
 
 export type SearchTranscriptsInput = {
   query: string;
+  scope?: "bot" | "project";
   from?: string;
   to?: string;
   projectId?: string;
@@ -556,6 +591,9 @@ export type PresentArtifactInput = {
   paths?: string[];
   entryPath?: string;
   description?: string;
+  baseRevision?: number;
+  carryFromPrevious?: boolean;
+  removePaths?: string[];
   adoptFrom?: {
     subagentName: string;
     key: string;

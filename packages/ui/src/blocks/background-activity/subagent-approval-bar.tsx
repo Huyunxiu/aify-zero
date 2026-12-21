@@ -16,7 +16,7 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   ChevronUpIcon,
-} from "lucide-react";
+} from "@workspace/ui/icons";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 

@@ -6,6 +6,35 @@ import { findProblems, readManifest } from "./doc-pairs.js";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const MANIFEST = path.join(ROOT, "scripts/doc-pairs.manifest.json");
+const baseIndex = process.argv.indexOf("--base");
+const base = baseIndex === -1 ? undefined : process.argv[baseIndex + 1];
+
+function git(args: string[]): string {
+  return execFileSync("git", args, { cwd: ROOT, encoding: "utf-8" });
+}
+
+/**
+ * Markdown documents the working tree changed against the base ref. Untracked
+ * documents count: a file written but not committed is still this change's file.
+ */
+function changedDocuments(): string[] {
+  if (base === undefined) {
+    return [];
+  }
+  const tracked = git(["diff", base, "--name-only", "--diff-filter=ACMR"])
+    .split("\n")
+    .filter((file) => file.endsWith(".md"));
+  const untracked = git([
+    "ls-files",
+    "--others",
+    "--exclude-standard",
+    "--",
+    "*.md",
+  ])
+    .split("\n")
+    .filter((file) => file.length > 0);
+  return [...new Set([...tracked, ...untracked])];
+}
 
 /**
  * Every Markdown file that git tracks, plus the new ones that git does not ignore.
@@ -25,6 +54,7 @@ const listMarkdown = (): string[] =>
 const problems = findProblems({
   files: listMarkdown(),
   manifest: readManifest(readFileSync(MANIFEST, "utf-8")),
+  changed: changedDocuments(),
 });
 
 if (problems.length === 0) {

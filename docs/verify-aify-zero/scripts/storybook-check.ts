@@ -13,7 +13,7 @@
  * Usage:
  *   vp run storybook
  *   vp exec tsx docs/verify-aify-zero/scripts/storybook-check.ts \
- *     --base http://localhost:6007
+ *     --base http://localhost:6006
  *
  * Evidence: .e2e/verify/evidence/<stamp>/storybook/.
  * Exit: 0 when every check passes, 1 when one fails.
@@ -33,7 +33,7 @@ const valueOf = (name: string): string | undefined => {
   return index === -1 ? undefined : argv[index + 1];
 };
 
-const base = valueOf("base") ?? "http://localhost:6007";
+const base = valueOf("base") ?? "http://localhost:6006";
 const stamp =
   valueOf("stamp") ?? new Date().toISOString().replace(/[:.]/gu, "-");
 const outDir = resolvePath(

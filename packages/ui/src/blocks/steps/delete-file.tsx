@@ -1,10 +1,19 @@
-import { Trash2Icon } from "lucide-react";
+import { Trash2Icon } from "@workspace/ui/icons";
 import type { ReactNode } from "react";
 
+import { fileNameOfInput } from "../../lib/workspace-path";
 import { ToolPanels } from "../tool-panels";
 import { StepFrame, StepLabel, StepShell } from "./shell";
 import { summarizeTool } from "./summary";
-import type { StepPartOf, StepViewProps } from "./types";
+import type { StepPartOf } from "./types";
+import { defineStepView } from "./view";
+
+const ACTION = "Delete";
+
+const deleteFileLabel = (part: StepPartOf<"tool-delete-file">): string => {
+  const name = fileNameOfInput(part.input?.path);
+  return name ? `${ACTION} ${name}` : `${ACTION} file`;
+};
 
 export const deleteFileSummary = (
   part: StepPartOf<"tool-delete-file">
@@ -18,30 +27,28 @@ export const deleteFileSummary = (
   });
 
 /** A path a call removed, file or directory. */
-export const DeleteFileStep = ({
-  part,
-  status,
-  duration,
-  onRespond,
-}: StepViewProps<"tool-delete-file">) => (
-  <StepShell
-    approvalPart={part}
-    body={
-      <StepFrame
-        detail={part.input?.path}
-        duration={duration}
-        status={status}
-        summary={deleteFileSummary(part)}
-        title="Delete"
-      >
-        <ToolPanels part={part} />
-      </StepFrame>
-    }
-    duration={duration}
-    icon={<Trash2Icon />}
-    label={<StepLabel action="Delete" detail={part.input?.path} />}
-    onRespond={onRespond}
-    status={status}
-    summary={deleteFileSummary(part)}
-  />
+export const DeleteFileStep = defineStepView<"tool-delete-file">(
+  ({ part, status, duration, onRespond }) => (
+    <StepShell
+      approvalPart={part}
+      body={
+        <StepFrame
+          detail={part.input?.path}
+          duration={duration}
+          status={status}
+          summary={deleteFileSummary(part)}
+          title={ACTION}
+        >
+          <ToolPanels part={part} />
+        </StepFrame>
+      }
+      duration={duration}
+      icon={<Trash2Icon />}
+      label={<StepLabel action={ACTION} detail={part.input?.path} />}
+      onRespond={onRespond}
+      status={status}
+      summary={deleteFileSummary(part)}
+    />
+  ),
+  { activeLabel: deleteFileLabel }
 );

@@ -382,10 +382,11 @@ describe("deleting a session", () => {
       .filter((table) => "sessionId" in getTableColumns(table))
       .map((table) => getTableName(table));
 
-    // Purged with the session: future work, plus the derived index a rebuild restores.
+    // Purged with the session: future work, plus derived snapshot and recall state.
     const purged = new Set([
       "inbox_item",
       "outbox_item",
+      "session_memory_state",
       "timer",
       "transcript_turn",
     ]);

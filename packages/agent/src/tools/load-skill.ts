@@ -114,11 +114,19 @@ const createLoadSkillTool = ({ skills }: LoadSkillToolProps) =>
         };
       }
 
-      const resources = await listSkillResources(info.location);
+      const isBuiltin = info.source === "builtin";
+      const resources = isBuiltin
+        ? []
+        : await listSkillResources(info.location);
 
       return {
         output: renderSkillContent(
-          { name: info.name, location: info.location, body: info.content },
+          {
+            name: info.name,
+            location: info.location,
+            body: info.content,
+            isBuiltin,
+          },
           resources
         ),
         code: "ok",

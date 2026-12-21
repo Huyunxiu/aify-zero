@@ -93,7 +93,7 @@ export function ProviderLogo({ name, icon, className }: ProviderLogoProps) {
     <span
       aria-hidden="true"
       className={cn(
-        "flex size-4 shrink-0 items-center justify-center rounded-md bg-muted font-medium text-[10px] text-foreground/70",
+        "flex size-4 shrink-0 items-center justify-center rounded-md bg-muted font-medium text-xs text-foreground/70",
         className
       )}
     >

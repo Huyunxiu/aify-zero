@@ -9,9 +9,9 @@ import { describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 
 import type { AgentContext } from "../../src/agent-context.js";
+import type { ToolApprovalPattern } from "../../src/approval/index.js";
 import type { ToolStartDecision } from "../../src/hooks-manager.js";
 import { HooksManager, TOOL_DENIED_TEXT } from "../../src/hooks-manager.js";
-import type { ToolApprovalPattern } from "../../src/tool-approval.js";
 import { resolveCatalogCall } from "../../src/tools/call-tool.js";
 import type {
   AgentToolCall,

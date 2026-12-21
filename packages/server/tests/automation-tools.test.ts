@@ -398,6 +398,95 @@ describe("Automation tools", () => {
     ).toBeUndefined();
   });
 
+  test.each([
+    "automation-create",
+    "automation-update",
+    "automation-delete",
+  ] as const)("readonly refuses %s before the tool runs", async (toolName) => {
+    let automationId = "";
+    let args: Record<string, unknown>;
+    if (toolName === "automation-create") {
+      args = {
+        prompt: "Must not be created.",
+        name: "Blocked by read-only",
+        recurrence: { type: "daily", at: "09:00" },
+      };
+    } else {
+      const automation = await server.runtime.automationStore.create({
+        botId: DEFAULT_BOT_ID,
+        prompt: "Original prompt.",
+        model: MODEL,
+        recurrence: { type: "interval", everySeconds: 300 },
+      });
+      automationId = automation.id;
+      args =
+        toolName === "automation-update"
+          ? { automationId, prompt: "Must not be updated." }
+          : { automationId };
+    }
+
+    const provider = await useProvider({
+      name: `automation-readonly-${toolName}`,
+      rules: [
+        { when: { stream: false }, answer: "Title" },
+        {
+          when: { stream: true },
+          toolCall: { name: toolName, args },
+        },
+        {
+          when: { stream: true, bodyContains: "refuses writes to disk" },
+          answer: "Refused.",
+        },
+        { when: { stream: true }, answer: "Stopped." },
+      ],
+    });
+    const sessionId = `s-readonly-${toolName}`;
+    await startSession({
+      sessionId,
+      approvalPolicy: "readonly",
+      prompt: "Use the Automation tool.",
+    });
+
+    const { session } = await waitForAsync(
+      async () => {
+        const result = await client.session.getSession({ sessionId });
+        return result.session?.status === "done" ? result : undefined;
+      },
+      () => `session never settled after the read-only ${toolName} refusal`
+    );
+    const latest = provider.requests.at(-1)?.body as Record<string, unknown>;
+    const toolText = textOfRole(latest, "tool");
+
+    expect(session?.status).toBe("done");
+    expect(toolText).toContain(
+      "This session's approval policy refuses writes to disk."
+    );
+
+    let observation: Record<string, unknown>;
+    if (toolName === "automation-create") {
+      const list = await client.automation.list({});
+      observation = {
+        created: list.automations.some(
+          (row) => row.name === "Blocked by read-only"
+        ),
+      };
+    } else {
+      const after = await client.automation.get({ automationId });
+      observation =
+        toolName === "automation-update"
+          ? { prompt: after.automation.prompt }
+          : { id: after.automation.id };
+    }
+    const expected =
+      toolName === "automation-create"
+        ? { created: false }
+        : toolName === "automation-update"
+          ? { prompt: "Original prompt." }
+          : { id: automationId };
+
+    expect(observation).toStrictEqual(expected);
+  });
+
   test("automation-create and automation-update refuse a looser policy than the session", async () => {
     const automation = await server.runtime.automationStore.create({
       botId: DEFAULT_BOT_ID,
@@ -502,13 +591,13 @@ describe("Automation tools", () => {
     await server.runtime.store.saveSession({
       id: "s-automation-stored-ceiling",
       title: "stored ceiling",
-      approvalPolicy: "readonly",
+      approvalPolicy: "edit",
       allowRules: [{ kind: "tool", toolName: "automation-update" }],
       metadata: {},
     });
     await startSession({
       sessionId: "s-automation-stored-ceiling",
-      approvalPolicy: "readonly",
+      approvalPolicy: "edit",
       prompt: "Rewrite the stored policy.",
     });
 
@@ -557,13 +646,13 @@ describe("Automation tools", () => {
     await server.runtime.store.saveSession({
       id: "s-automation-disable",
       title: "disable",
-      approvalPolicy: "readonly",
+      approvalPolicy: "edit",
       allowRules: [{ kind: "tool", toolName: "automation-update" }],
       metadata: {},
     });
     await startSession({
       sessionId: "s-automation-disable",
-      approvalPolicy: "readonly",
+      approvalPolicy: "edit",
       prompt: "Disable the loose one.",
     });
 

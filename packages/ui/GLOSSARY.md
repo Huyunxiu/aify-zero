@@ -66,6 +66,11 @@ The brand image of the model maker, independent of the model version: two versio
 one maker draw the same image.
 _Avoid_: Model avatar, model logo
 
+**Icon Style**:
+The ink and fill treatment of the interface icons: Line, Line two-tone, Solid, or Solid tint.
+The ThemeProvider holds the active Icon Style, and every icon reads it.
+_Avoid_: icon drawing, icon variant, icon theme
+
 **Step**:
 One segment of a turn: a piece of content that the model wrote, or one tool call. Every
 row in the chain is a step.
@@ -115,15 +120,28 @@ units of its kind in a popover, and the row's action opens the `Activity View`.
 _Avoid_: Activity bar, status bar, jobs bar
 
 **Artifacts View**:
-A view in the session panel that lists a session's **Artifacts** newest first, switches between
-**Artifact Revisions**, renders their preview, and offers actions to export, restore, archive, or
-delete them.
+A view in the session panel that lists a session's **Artifacts** newest first. Clicking a row opens
+that **Artifact** in an **Artifact Detail Tab**.
 _Avoid_: Deliverables panel, preview workbench, canvas
+
+**Artifact Detail Tab**:
+A session panel tab beside the **Artifacts View** that shows one **Artifact**. It switches between
+**Artifact Revisions**, renders their previews, and offers actions to export, restore, archive, or
+delete the Artifact.
+_Avoid_: Artifact detail view, artifact preview tab
 
 **Artifact Strip**:
 The compact row of **Artifact** cards at the bottom of an assistant turn that presented or updated
-one or more **Artifacts**. Clicking a card opens that **Artifact** in the **Artifacts View**.
+one or more **Artifacts**. Clicking a card selects that **Artifact** in the **Artifacts View**;
+clicking its row opens the **Artifact Detail Tab**.
 _Avoid_: Output bar, deliverables strip, attachment bar
+
+**Artifact Page**:
+A standalone full-viewport screen at `/artifacts/$sessionId/$artifactId` that displays one
+**Artifact** and its **Artifact Revisions** outside the sidebar shell and without mounting a
+**Session Host**. Opening it from a browser launches a new tab; opening it from the desktop shell
+navigates the current window to full screen.
+_Avoid_: Fullscreen canvas, standalone preview, artifact popup
 
 **Block**:
 One segment of the interface, made of components, that owns the code computing its own
@@ -154,10 +172,10 @@ _Avoid_: Context usage, token count, context size
 **Context Breakdown**:
 The parts of the Context Occupancy in the Composer Popover: six categories, each with a share
 of the window and its details on demand. The categories are System Prompt, Context Files,
-Skills, Tools, Memory, and Messages. Memory is the Bot Memory Index the prompt carries at its
-tail. The word is defined in `packages/agent/GLOSSARY.md`; the Popover shows the categories as
-short labels — Files for Context Files, Conversation for Messages — and draws the window as a
-composition grid.
+Skills, Tools, Memory, and Messages. Memory is the **Memory Snapshot** the prompt carries at its
+tail, broken down by **Memory Scope** (`operator`, `bot`, and `project`). The word is defined in
+`packages/agent/GLOSSARY.md`; the Popover shows the categories as short labels — Files for Context
+Files, Conversation for Messages — and draws the window as a composition grid.
 _Avoid_: Context usage detail, token chart, context composition
 
 **Session Statistics**:

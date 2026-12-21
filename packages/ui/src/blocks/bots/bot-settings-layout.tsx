@@ -31,9 +31,9 @@ import {
 } from "@workspace/ui/components/sidebar";
 import { Spinner } from "@workspace/ui/components/spinner";
 import { toast } from "@workspace/ui/components/toast";
+import { BookOpenIcon, ChevronLeft } from "@workspace/ui/icons";
 import { isDesktopShell } from "@workspace/ui/lib/desktop";
 import { client } from "@workspace/ui/lib/orpc";
-import { ChevronLeft } from "lucide-react";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
@@ -187,6 +187,19 @@ export const BotSettingsLayout = () => {
                       </SidebarMenuButton>
                     </SidebarMenuItem>
                   ))}
+                  <SidebarMenuItem>
+                    <SidebarMenuButton
+                      onClick={() => {
+                        void navigate({
+                          to: "/settings/memory",
+                          search: { scope: "bot", id: botId },
+                        });
+                      }}
+                    >
+                      <BookOpenIcon />
+                      <span>{t("bots.sections.memory")}</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
                 </SidebarMenu>
               </SidebarGroupContent>
             </SidebarGroup>

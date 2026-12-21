@@ -22,11 +22,12 @@ import {
   TooltipTrigger,
 } from "@workspace/ui/components/tooltip";
 import {
+  BookOpenIcon,
   ChevronDownIcon,
   FolderPlusIcon,
   PencilIcon,
   PlusIcon,
-} from "lucide-react";
+} from "@workspace/ui/icons";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -89,6 +90,17 @@ function ProjectItem({ project, onEdit }: ProjectItemProps) {
           </TooltipContent>
         </Tooltip>
         <SidebarRowMenu label={t("projects.actions")}>
+          <DropdownMenuItem
+            onClick={() => {
+              void navigate({
+                to: "/settings/memory",
+                search: { scope: "project", id: project.id },
+              });
+            }}
+          >
+            <BookOpenIcon />
+            {t("projects.memory")}
+          </DropdownMenuItem>
           <DropdownMenuItem
             onClick={() => {
               onEdit();

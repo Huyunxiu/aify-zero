@@ -154,6 +154,7 @@ export function SubagentView({
       onRespondToolApproval={
         controls === undefined ? undefined : handleRespondToolApproval
       }
+      sessionId={sessionId}
       subagentStatuses={subagentStatuses}
       turnSteps={turnSteps}
       turnSummaries={turnSummaries}

@@ -22,8 +22,8 @@ import {
   SidebarMenuItem,
   SidebarProvider,
 } from "@workspace/ui/components/sidebar";
+import { ChevronLeft } from "@workspace/ui/icons";
 import { isDesktopShell } from "@workspace/ui/lib/desktop";
-import { ChevronLeft } from "lucide-react";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 

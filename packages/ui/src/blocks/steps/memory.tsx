@@ -1,10 +1,12 @@
 import type { AgentToolPart, AgentToolSet } from "@workspace/agent-client";
-import { BookOpenIcon } from "lucide-react";
+import { BookOpenIcon } from "@workspace/ui/icons";
 
+import { fileNameOfInput } from "../../lib/workspace-path";
 import { ToolPanels } from "../tool-panels";
 import { StepFrame, StepLabel, StepShell } from "./shell";
 import { pendingSummary } from "./summary";
-import type { StepViewPropsOf } from "./types";
+import type { StepPartOf } from "./types";
+import { defineStepView } from "./view";
 
 /** The seven tools that read or change Bot Memory. */
 export type MemoryToolPartName =
@@ -16,13 +18,20 @@ export type MemoryToolPartName =
   | "tool-search-transcripts"
   | "tool-read-transcript";
 
-/** The one field of a memory tool's input that names its subject. */
+/** The scope and subject fields of a memory tool's input. */
 function detailOf(part: { input?: unknown }): string | undefined {
-  const input = part.input as { path?: unknown; query?: unknown } | undefined;
+  const input = part.input as
+    | { path?: unknown; query?: unknown; scope?: unknown }
+    | undefined;
+  const scope = typeof input?.scope === "string" ? input.scope : undefined;
   const path = typeof input?.path === "string" ? input.path : undefined;
   const query = typeof input?.query === "string" ? input.query : undefined;
+  const target = path ?? query;
 
-  return path ?? query;
+  if (scope && target) {
+    return `${scope} · ${target}`;
+  }
+  return target ?? scope;
 }
 
 /** The verb of one memory tool. */
@@ -52,6 +61,18 @@ function actionOf(part: { type: string }): string {
   }
 }
 
+const activeLabel = (part: StepPartOf<MemoryToolPartName>): string => {
+  const action = actionOf(part);
+  if (part.type === "tool-search-transcripts") {
+    const input = part.input as { query?: unknown } | undefined;
+    const query = typeof input?.query === "string" ? input.query : undefined;
+    return query ? `${action}: ${query}` : action;
+  }
+  const input = part.input as { path?: unknown } | undefined;
+  const name = fileNameOfInput(input?.path);
+  return name ? `${action} ${name}` : action;
+};
+
 /**
  * One Bot Memory step.
  *
@@ -59,35 +80,33 @@ function actionOf(part: { type: string }): string {
  * chain shows when the Assistant consulted or changed its memory without a raw
  * tool name and a wall of JSON.
  */
-export const MemoryStep = ({
-  part,
-  status,
-  duration,
-  onRespond,
-}: StepViewPropsOf<MemoryToolPartName>) => {
-  const action = actionOf(part);
-  const detail = detailOf(part);
+export const MemoryStep = defineStepView<MemoryToolPartName>(
+  ({ part, status, duration, onRespond }) => {
+    const action = actionOf(part);
+    const detail = detailOf(part);
 
-  return (
-    <StepShell
-      approvalPart={part}
-      body={
-        <StepFrame
-          detail={detail}
-          duration={duration}
-          status={status}
-          summary={pendingSummary(part as AgentToolPart<AgentToolSet>)}
-          title={action}
-        >
-          <ToolPanels part={part as AgentToolPart<AgentToolSet>} />
-        </StepFrame>
-      }
-      duration={duration}
-      icon={<BookOpenIcon />}
-      label={<StepLabel action={action} detail={detail} />}
-      onRespond={onRespond}
-      status={status}
-      summary={pendingSummary(part as AgentToolPart<AgentToolSet>)}
-    />
-  );
-};
+    return (
+      <StepShell
+        approvalPart={part}
+        body={
+          <StepFrame
+            detail={detail}
+            duration={duration}
+            status={status}
+            summary={pendingSummary(part as AgentToolPart<AgentToolSet>)}
+            title={action}
+          >
+            <ToolPanels part={part as AgentToolPart<AgentToolSet>} />
+          </StepFrame>
+        }
+        duration={duration}
+        icon={<BookOpenIcon />}
+        label={<StepLabel action={action} detail={detail} />}
+        onRespond={onRespond}
+        status={status}
+        summary={pendingSummary(part as AgentToolPart<AgentToolSet>)}
+      />
+    );
+  },
+  { activeLabel }
+);

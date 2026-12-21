@@ -211,6 +211,7 @@ export class EnvironmentExtension extends Extension {
     api.instructionsSection({
       id: `${this.id}:session`,
       priority: SESSION_SECTION_PRIORITY,
+      excludeFromPrefixDigest: true,
       render: () => renderSessionSection(sessionDir, this.#clock()),
     });
   }

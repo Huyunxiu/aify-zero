@@ -1,11 +1,12 @@
-import { getToolName } from "@workspace/agent-client";
+import { getToolName, splitMcpToolName } from "@workspace/agent-client";
 import type { AgentToolPart, AgentToolSet } from "@workspace/agent-client";
-import { WrenchIcon } from "lucide-react";
+import { WrenchIcon } from "@workspace/ui/icons";
 
 import { ToolPanels } from "../tool-panels";
 import { StepFrame, StepLabel, StepShell } from "./shell";
 import { pendingSummary } from "./summary";
-import type { StepPart, StepViewPropsOf } from "./types";
+import type { StepPart } from "./types";
+import { defineStepView } from "./view";
 
 /**
  * Which tool this row is about.
@@ -25,6 +26,13 @@ export const getDisplayedToolName = (
   return part.input?.name || getToolName(part);
 };
 
+/** The name a fallback row shows: `server · tool` for a host call. */
+const formattedToolName = (part: AgentToolPart<AgentToolSet>): string => {
+  const toolName = getDisplayedToolName(part);
+  const mcp = splitMcpToolName(toolName);
+  return mcp === undefined ? toolName : `${mcp.serverName} · ${mcp.toolName}`;
+};
+
 /**
  * Every call without a view of its own: the two catalog tools, and any tool the
  * host adds at run time.
@@ -32,42 +40,33 @@ export const getDisplayedToolName = (
  * The routing tools name another tool in their input, and a dynamic tool is a
  * name this package has never heard of, so both read the name off the part.
  */
-export const FallbackToolStep = ({
-  part,
-  status,
-  duration,
-  onRespond,
-}: StepViewPropsOf<
+export const FallbackToolStep = defineStepView<
   "dynamic-tool" | Extract<StepPart["type"], `tool-${string}`>
->) => {
-  const toolName = getDisplayedToolName(part);
-  const separator = toolName.indexOf("__");
-  const serverName = separator > 0 ? toolName.slice(0, separator) : undefined;
-  const shortName = separator > 0 ? toolName.slice(separator + 2) : toolName;
+>(
+  ({ part, status, duration, onRespond }) => {
+    const title = formattedToolName(part);
 
-  return (
-    <StepShell
-      approvalPart={part}
-      body={
-        <StepFrame
-          duration={duration}
-          status={status}
-          summary={pendingSummary(part)}
-          title={serverName ? `${serverName} · ${shortName}` : shortName}
-        >
-          <ToolPanels part={part} />
-        </StepFrame>
-      }
-      duration={duration}
-      icon={<WrenchIcon />}
-      label={
-        <StepLabel
-          action={serverName ? `${serverName} · ${shortName}` : shortName}
-        />
-      }
-      onRespond={onRespond}
-      status={status}
-      summary={pendingSummary(part)}
-    />
-  );
-};
+    return (
+      <StepShell
+        approvalPart={part}
+        body={
+          <StepFrame
+            duration={duration}
+            status={status}
+            summary={pendingSummary(part)}
+            title={title}
+          >
+            <ToolPanels part={part} />
+          </StepFrame>
+        }
+        duration={duration}
+        icon={<WrenchIcon />}
+        label={<StepLabel action={title} />}
+        onRespond={onRespond}
+        status={status}
+        summary={pendingSummary(part)}
+      />
+    );
+  },
+  { activeLabel: formattedToolName }
+);

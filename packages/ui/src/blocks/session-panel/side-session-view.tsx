@@ -29,13 +29,13 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@workspace/ui/components/alert-dialog";
-import type { TFunction } from "i18next";
 import {
   ArrowUpRightIcon,
   ChevronsUpDownIcon,
   PlusIcon,
   TrashIcon,
-} from "lucide-react";
+} from "@workspace/ui/icons";
+import type { TFunction } from "i18next";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
@@ -48,12 +48,15 @@ import {
   DropdownMenuTrigger,
 } from "../../components/dropdown-menu";
 import { toast } from "../../components/toast";
-import { useSideAddress } from "../../hooks/use-side-address";
 import { client, queryClient } from "../../lib/orpc";
 import { sessionTranscriptQueryKey } from "../../lib/session-orpc-transport";
+import { BackgroundActivityProvider } from "../background-activity/context";
+import { useSessionActivityValue } from "../background-activity/use-session-activity";
 import { Conversation } from "../conversation";
+import { useConversationClient } from "../conversation-stream";
 import type { FileOpenTarget } from "../markdown-link";
 import { SessionStatus } from "../session-status";
+import { useSubagentOpener } from "../subagent-open";
 import { TitleBar } from "../title-bar";
 
 /** What a Side Session list row needs: the row itself states the rest. */
@@ -82,6 +85,8 @@ export type SideSessionViewProps = {
   readonly onOpenFile: (target: FileOpenTarget) => void;
   /** Opens the background activity view of this panel. */
   readonly onOpenActivity: () => void;
+  /** Opens or selects a Side Session tab in this panel, and names it in the address. */
+  readonly onOpenSide: (sideSessionId: string) => void;
   /** What the tab is called now; absent until a list or a creation names it. */
   readonly tabTitle?: string;
   /** Reports a title the host's list learned, so the tab can show it too. */
@@ -115,15 +120,13 @@ export function SideSessionView({
   onCloseTab,
   onOpenActivity,
   onOpenFile,
+  onOpenSide,
   onTitle,
   sideSessionId,
   tabTitle,
 }: SideSessionViewProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  // The address is the standing choice, so the switcher writes it and the panel
-  // opens the tab from it. A reload then lands on the same Side Session.
-  const sideAddress = useSideAddress();
   const [confirmingDelete, setConfirmingDelete] = React.useState(false);
 
   const listQuery = useQuery({
@@ -166,12 +169,32 @@ export function SideSessionView({
     });
   }, [hostSessionId]);
 
+  // The side record gets its own client. The chooser page has none, so its
+  // client stays idle until the reader picks a Side Session.
+  const conversationClient = useConversationClient({
+    enabled: sideSessionId !== null,
+    hydrate: sideSessionId !== null,
+    onSettled: () => {
+      void refreshList();
+    },
+    sessionId: sideSessionId ?? undefined,
+    sessionKey: sideSessionId ?? `side-chooser-${hostSessionId}`,
+  });
+  const subagentOpener = useSubagentOpener();
+  const activity = useSessionActivityValue({
+    botId,
+    client: conversationClient,
+    openPanel: onOpenActivity,
+    selectSubagent: subagentOpener.select,
+    sessionId: sideSessionId ?? undefined,
+  });
+
   const create = useMutation({
     mutationFn: async () =>
       await client.session.createSideSession({ sessionId: hostSessionId }),
     onSuccess: async ({ sessionId }) => {
       await refreshList();
-      sideAddress.select(sessionId);
+      onOpenSide(sessionId);
     },
     onError: (error: unknown) => {
       toast.error(t("sideSession.failed"), {
@@ -195,7 +218,6 @@ export function SideSessionView({
         queryClient.invalidateQueries({ queryKey: ["list_sessions"] }),
         refreshList(),
       ]);
-      sideAddress.clear();
       onCloseTab();
       await navigate({
         params: { sessionId },
@@ -228,7 +250,7 @@ export function SideSessionView({
       // stays mounted on a row that no longer exists.
       onCloseTab();
       if (next) {
-        sideAddress.select(next.id);
+        onOpenSide(next.id);
       }
     },
     onError: (error: unknown) => {
@@ -262,10 +284,7 @@ export function SideSessionView({
           </div>
         ) : (
           sides.map((side) => (
-            <DropdownMenuItem
-              key={side.id}
-              onClick={() => sideAddress.select(side.id)}
-            >
+            <DropdownMenuItem key={side.id} onClick={() => onOpenSide(side.id)}>
               <SessionStatus status={side.status} />
               <span className="min-w-0 flex-1 truncate">
                 {sideLabel(side, t)}
@@ -347,32 +366,33 @@ export function SideSessionView({
           </div>
         </div>
       ) : (
-        <Conversation
-          acceptsImage={acceptsImage}
-          bot={bot}
-          botId={botId}
-          btwBlocked="nested"
-          commands={[]}
-          contextWindow={contextWindow}
-          covered={hostCovered || !active}
-          empty={{
-            description: t("sideSession.empty.description"),
-            title: t("sideSession.empty.title"),
-          }}
-          header={header}
-          key={sideSessionId}
-          mode="side"
-          model={hostModel}
-          modelEffort={hostModelEffort}
-          onOpenActivity={onOpenActivity}
-          onOpenFile={onOpenFile}
-          onSettled={() => {
-            void refreshList();
-          }}
-          readMarkRefresh={refreshList}
-          sessionId={sideSessionId}
-          sessionKey={sideSessionId}
-        />
+        <BackgroundActivityProvider value={activity}>
+          <Conversation
+            acceptsImage={acceptsImage}
+            bot={bot}
+            botId={botId}
+            btwBlocked="nested"
+            client={conversationClient}
+            commands={[]}
+            contextWindow={contextWindow}
+            covered={hostCovered || !active}
+            empty={{
+              description: t("sideSession.empty.description"),
+              title: t("sideSession.empty.title"),
+            }}
+            header={header}
+            key={sideSessionId}
+            mode="side"
+            model={hostModel}
+            modelEffort={hostModelEffort}
+            onOpenFile={onOpenFile}
+            onSettled={() => {
+              void refreshList();
+            }}
+            readMarkRefresh={refreshList}
+            sessionId={sideSessionId}
+          />
+        </BackgroundActivityProvider>
       )}
       <AlertDialog onOpenChange={setConfirmingDelete} open={confirmingDelete}>
         <AlertDialogContent>

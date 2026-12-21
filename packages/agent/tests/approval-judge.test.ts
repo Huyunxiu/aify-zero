@@ -1,10 +1,4 @@
-import type { ModelRef } from "@workspace/shared/model";
-import type {
-  InferGenerateOutput,
-  LanguageModelUsage,
-  ModelMessage,
-  OutputInterface,
-} from "ai";
+import type { LanguageModelUsage, ModelMessage } from "ai";
 import { describe, expect, test, vi } from "vitest";
 
 import {
@@ -13,9 +7,9 @@ import {
 } from "../src/approval/judge.js";
 import type {
   GenerateTextRequest,
-  GeneratedText,
   ModelGateway,
 } from "../src/kernel/model-gateway.js";
+import { scriptedGateway } from "./helpers/scripted-gateway.js";
 
 const JUDGE_USAGE: LanguageModelUsage = {
   inputTokens: 120,
@@ -40,14 +34,8 @@ function makeFakeGateway(
   responder: (prompt: string, system: string) => Promise<string> | string,
   onRequest?: (request: GenerateTextRequest) => void
 ): ModelGateway {
-  return {
-    languageModel: () => {
-      throw new Error("not used");
-    },
-    async generateText<OUTPUT extends OutputInterface = OutputInterface>(
-      _ref: ModelRef,
-      request: GenerateTextRequest<OUTPUT>
-    ): Promise<GeneratedText<InferGenerateOutput<OUTPUT>>> {
+  return scriptedGateway({
+    async generateText(_ref, request) {
       onRequest?.(request);
       const text = await responder(request.prompt, request.system ?? "");
       if (request.output === undefined) {
@@ -63,7 +51,7 @@ function makeFakeGateway(
       );
       return { text, usage: JUDGE_USAGE, finishReason: "stop", output };
     },
-  };
+  });
 }
 
 function makeJudgeDeps() {
@@ -446,10 +434,7 @@ describe(createApprovalJudge, () => {
     // signal is what tells a wired deadline from no deadline.
     let received: AbortSignal | undefined;
     const judge = createApprovalJudge({
-      gateway: {
-        languageModel: () => {
-          throw new Error("not used");
-        },
+      gateway: scriptedGateway({
         generateText: async (_ref, request) => {
           received = request.abortSignal;
           await new Promise((_resolve, reject) => {
@@ -467,7 +452,7 @@ describe(createApprovalJudge, () => {
           });
           throw new Error("unreachable");
         },
-      },
+      }),
       resolveJudgeModel: () => deps.model,
       projectDirs: deps.projectDirs,
       sandboxDescription: deps.sandboxDescription,

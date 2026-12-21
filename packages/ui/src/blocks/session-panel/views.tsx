@@ -7,8 +7,7 @@
  * branch in `TabContent`, which ends in an exhaustive check.
  */
 import { FolderIcon } from "@workspace/ui/blocks/folder-icon";
-import { fileNameOf } from "@workspace/ui/lib/workspace-path";
-import type { TFunction } from "i18next";
+import { Badge } from "@workspace/ui/components/badge";
 import {
   ActivityIcon,
   BotIcon,
@@ -17,14 +16,19 @@ import {
   MessagesSquareIcon,
   PlusIcon,
   SquareTerminalIcon,
-} from "lucide-react";
+} from "@workspace/ui/icons";
+import { fileNameOf } from "@workspace/ui/lib/workspace-path";
+import type { TFunction } from "i18next";
 import type { ReactNode } from "react";
 
-import type { PanelTab, SessionPanelView } from "./tabs";
+import type { SubagentIdentity } from "../../lib/subagent-call";
+import { ArtifactKindIcon } from "../preview/artifact-kind-icon";
+import type { OpenablePanelView, PanelTab, SessionPanelView } from "./tabs";
 
 /** The icon of each view. A new view adds one line here. */
 export const TAB_ICONS: Record<SessionPanelView, ReactNode> = {
   activity: <ActivityIcon className="size-3.5" />,
+  artifact: <LayersIcon className="size-3.5" />,
   artifacts: <LayersIcon className="size-3.5" />,
   files: <FolderIcon size={14} />,
   review: <FileDiffIcon size={14} />,
@@ -41,6 +45,7 @@ export const TAB_ICONS: Record<SessionPanelView, ReactNode> = {
  */
 export const TAB_LABEL_KEYS = {
   activity: "panel.tabs.activity",
+  artifact: "panel.tabs.artifact",
   artifacts: "panel.tabs.artifacts",
   files: "panel.tabs.files",
   review: "panel.tabs.review",
@@ -52,9 +57,9 @@ export const TAB_LABEL_KEYS = {
 /**
  * The views the new-tab page can create.
  *
- * A subagent is not one of them: its view needs a session id, and that page has
- * no way to ask for one. The only way into a subagent record is the `task` row
- * that started it.
+ * A subagent view needs a session id and an artifact detail view needs an
+ * artifact; that page has no input for either. The `task` row and the Artifacts
+ * list row are the ways into those views.
  */
 export const PICKABLE_VIEWS = [
   "activity",
@@ -63,10 +68,11 @@ export const PICKABLE_VIEWS = [
   "review",
   "side",
   "terminal",
-] as const satisfies readonly SessionPanelView[];
+] as const satisfies readonly OpenablePanelView[];
 
 type TabDescription = {
   readonly closeLabel: string;
+  readonly content?: ReactNode;
   readonly icon: ReactNode;
   readonly label: string;
 };
@@ -75,46 +81,62 @@ type TabDescription = {
  * The name of one tab.
  *
  * A files tab says which file is open, and falls back to the name of the
- * workspace root. A subagent tab says what that `task` call asked for. Every
- * other tab says what its view is called.
+ * workspace root. A subagent tab says what that `task` call asked for, from the
+ * identity the parent record holds. Every other tab says what its view is
+ * called.
  *
  * @param tab - The tab.
  * @param t - The translation function.
+ * @param identity - What the parent record says about a subagent tab.
  * @returns The name of the tab.
  */
-function tabLabel(tab: PanelTab, t: TFunction): string {
-  if (tab.view === null) {
-    return t("panel.tabs.new");
-  }
-
-  if (tab.view === "side") {
-    return tab.side?.title ?? t(TAB_LABEL_KEYS.side);
-  }
-
-  if (tab.view === "subagent") {
-    const title = tab.subagent?.title;
-    const bot = tab.subagent?.delegateBot;
-
-    // A Delegated Bot is named in its own tab: the record is the Bot's work,
-    // and the description alone does not say who did it.
-    if (bot !== undefined) {
-      return title === undefined ? bot.name : `${bot.name} · ${title}`;
+function tabLabel(
+  tab: PanelTab,
+  t: TFunction,
+  identity?: SubagentIdentity
+): string {
+  switch (tab.view) {
+    case null: {
+      return t("panel.tabs.new");
     }
+    case "artifact": {
+      return tab.artifact.title;
+    }
+    case "side": {
+      return tab.side.title ?? t(TAB_LABEL_KEYS.side);
+    }
+    case "subagent": {
+      const title = identity?.title;
+      const bot = identity?.delegateBot;
 
-    return title ?? t(TAB_LABEL_KEYS.subagent);
+      // A Delegated Bot is named in its own tab: the record is the Bot's work,
+      // and the description alone does not say who did it.
+      if (bot !== undefined) {
+        return title === undefined ? bot.name : `${bot.name} · ${title}`;
+      }
+
+      return title ?? t(TAB_LABEL_KEYS.subagent);
+    }
+    case "files": {
+      const path = tab.files.target?.path ?? null;
+
+      if (path !== null) {
+        return fileNameOf(path);
+      }
+
+      return tab.files.rootName ?? t(TAB_LABEL_KEYS.files);
+    }
+    case "activity":
+    case "artifacts":
+    case "review":
+    case "terminal": {
+      return t(TAB_LABEL_KEYS[tab.view]);
+    }
+    default: {
+      const unhandled: never = tab;
+      return unhandled;
+    }
   }
-
-  if (tab.view !== "files") {
-    return t(TAB_LABEL_KEYS[tab.view]);
-  }
-
-  const path = tab.files?.target?.path ?? null;
-
-  if (path !== null) {
-    return fileNameOf(path);
-  }
-
-  return tab.files?.rootName ?? t(TAB_LABEL_KEYS.files);
 }
 
 /**
@@ -122,10 +144,38 @@ function tabLabel(tab: PanelTab, t: TFunction): string {
  *
  * @param tab - The tab.
  * @param t - The translation function.
+ * @param identity - What the parent record says about a subagent tab.
  * @returns The icon, the name, and the close prompt.
  */
-export function describeTab(tab: PanelTab, t: TFunction): TabDescription {
-  const label = tabLabel(tab, t);
+export function describeTab(
+  tab: PanelTab,
+  t: TFunction,
+  identity?: SubagentIdentity
+): TabDescription {
+  const label = tabLabel(tab, t, identity);
+
+  if (tab.view === "artifact") {
+    const pinned = tab.artifact.pinnedRevisionNumber;
+    const description: TabDescription = {
+      closeLabel: t("panel.closeTab", { name: label }),
+      icon: <ArtifactKindIcon className="size-3.5" kind={tab.artifact.kind} />,
+      label,
+    };
+    if (pinned === undefined) {
+      return description;
+    }
+    return {
+      ...description,
+      content: (
+        <>
+          <span className="min-w-0 truncate">{label}</span>
+          <Badge className="h-4 shrink-0 px-1 text-xs" variant="secondary">
+            v{pinned}
+          </Badge>
+        </>
+      ),
+    };
+  }
 
   return {
     closeLabel:

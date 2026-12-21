@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { PlusIcon } from "@workspace/ui/icons";
 import type { ChatStatus } from "ai";
-import { PlusIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { fn } from "storybook/test";
 

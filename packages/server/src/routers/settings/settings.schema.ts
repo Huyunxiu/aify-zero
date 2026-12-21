@@ -125,6 +125,12 @@ export const userSettingsSchema = z.object({
   defaultModel: modelRefSchema.nullable(),
   /** Optional model for the Approval Judge under `auto`; null falls back to the session model. */
   approvalJudgeModel: modelRefSchema.nullable(),
+  /** Enable cross-session Memory snapshot injection and tools. */
+  memoryEnabled: z.boolean(),
+  /** Enable automatic background Dreaming on idle and pre-compaction triggers. */
+  memoryAutoDream: z.boolean(),
+  /** Optional lightweight model for Dreaming; null falls back to Bot or global default model. */
+  memoryModel: modelRefSchema.nullable(),
   /** 已配置的供应商，模型内嵌在它们下面。 */
   providers: z.array(providerSchema),
   /** MCP 服务器；连接由进程共享，配置只存在这里。 */
@@ -154,6 +160,9 @@ export const USER_SETTINGS_DEFAULTS: UserSettings = {
   language: "en-US",
   defaultModel: null,
   approvalJudgeModel: null,
+  memoryEnabled: true,
+  memoryAutoDream: true,
+  memoryModel: null,
   providers: [],
   mcpServers: [],
   compaction: {

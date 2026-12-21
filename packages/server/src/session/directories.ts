@@ -1,8 +1,11 @@
 import {
+  BuiltinSkillSource,
   FileSystemContextSource,
   FileSystemSkillSource,
+  loadSkillManager,
 } from "@workspace/agent";
-import type { SkillScanOptions } from "@workspace/agent/skill";
+import type { SkillSource } from "@workspace/agent";
+import type { SkillManager } from "@workspace/agent/skill";
 
 import type { DataPaths } from "../config";
 import type { BotRepository } from "../routers/bot/bot.repository";
@@ -114,18 +117,27 @@ function botSkillScope(dirs: SessionDirectoryResolution) {
   };
 }
 
-/** Build Bot-scoped skill loading options for `SkillManager.loadSkills`. */
-export function buildBotSkillLoadOptions(
-  dirs: SessionDirectoryResolution
-): SkillScanOptions {
-  return { projectDir: dirs.primaryDir, ...botSkillScope(dirs) };
-}
-
 /** Create the filesystem skill source matching a Bot session's directory scope. */
 export function createBotSkillSource(
   dirs: SessionDirectoryResolution
 ): FileSystemSkillSource {
   return new FileSystemSkillSource(botSkillScope(dirs));
+}
+
+/** Every skill source a session reads: filesystem scopes plus Built-in Skills. */
+export function createSessionSkillSources(
+  dirs: SessionDirectoryResolution
+): readonly SkillSource[] {
+  return [createBotSkillSource(dirs), new BuiltinSkillSource()];
+}
+
+/** Build the skill manager visible to one session, including Built-in Skills. */
+export async function loadSessionSkillManager(
+  dirs: SessionDirectoryResolution
+): Promise<SkillManager> {
+  return await loadSkillManager(createSessionSkillSources(dirs), {
+    projectDir: dirs.primaryDir,
+  });
 }
 
 /** Create the filesystem context source matching a Bot session's inheritance rules. */

@@ -104,7 +104,7 @@ header of the provider can override it.
 | `packages/server/src/routers/settings/settings.normalize.ts` | Old settings normalization and API URL normalization       |
 | `packages/server/src/routers/settings/settings.service.ts`   | Read and write settings, and find a model by its ref       |
 | `packages/server/src/routers/settings/model-list.ts`         | Fetch and parse `/models`                                  |
-| `packages/server/src/session/agent.ts`                       | Resolve a provider config to a gateway target              |
+| `packages/server/src/session/host-assembly.ts`               | Resolve a provider config to a gateway target              |
 | `packages/agent/src/model/gateway.ts`                        | The adapters of the two protocols and the OpenCode headers |
 | `packages/ui/src/blocks/settings/provider-settings.tsx`      | The provider page                                          |
 

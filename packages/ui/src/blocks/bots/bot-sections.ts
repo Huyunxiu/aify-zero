@@ -1,7 +1,6 @@
 import { redirect } from "@tanstack/react-router";
-import type { LucideIcon } from "lucide-react";
+import type { IconComponent } from "@workspace/ui/icons";
 import {
-  BookOpenIcon,
   BotIcon,
   BrainCircuitIcon,
   LayersIcon,
@@ -9,13 +8,12 @@ import {
   ShieldCheckIcon,
   SparklesIcon,
   UsersIcon,
-} from "lucide-react";
+} from "@workspace/ui/icons";
 
 export type BotSectionKey =
   | "general"
   | "model"
   | "skills"
-  | "memory"
   | "artifacts"
   | "delegation"
   | "mcp"
@@ -26,7 +24,7 @@ export type BotSectionPath = `/bots/$botId/settings/${BotSectionKey}`;
 
 export type BotSection = {
   readonly key: BotSectionKey;
-  readonly icon: LucideIcon;
+  readonly icon: IconComponent;
   readonly titleKey: `bots.sections.${BotSectionKey}`;
   readonly to: BotSectionPath;
 };
@@ -55,12 +53,6 @@ export const BOT_SECTIONS: readonly BotSection[] = [
     icon: SparklesIcon,
     titleKey: "bots.sections.skills",
     to: "/bots/$botId/settings/skills",
-  },
-  {
-    key: "memory",
-    icon: BookOpenIcon,
-    titleKey: "bots.sections.memory",
-    to: "/bots/$botId/settings/memory",
   },
   {
     key: "artifacts",

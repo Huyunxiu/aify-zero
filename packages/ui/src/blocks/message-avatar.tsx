@@ -1,5 +1,5 @@
 import { BotAvatar } from "@workspace/ui/blocks/bot-avatar";
-import { BotIcon } from "lucide-react";
+import { BotIcon } from "@workspace/ui/icons";
 
 import { Avatar, AvatarFallback } from "../components/avatar";
 

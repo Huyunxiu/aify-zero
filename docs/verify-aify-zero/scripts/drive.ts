@@ -715,6 +715,10 @@ const transcriptIdsOf = (response: { json: unknown }): string[] =>
  */
 const driveSideSession = async (context: DriveContext): Promise<void> => {
   const { page, state } = context;
+  const sideSwitcher = () =>
+    page.locator(
+      '[role="tabpanel"][data-selected] button[aria-label="Side sessions"]'
+    );
 
   const before = sessionsOf(
     await postRpc(state, "session/listSessions", { direction: "desc" })
@@ -816,7 +820,7 @@ const driveSideSession = async (context: DriveContext): Promise<void> => {
 
   // A second side, started after the host settled, inherits the host's branch
   // through the pointer: the same turn ids in the same order, not a copy.
-  await page.getByRole("button", { name: "Side sessions" }).click();
+  await sideSwitcher().click();
   await page
     .getByRole("menuitem", { name: "New side session", exact: true })
     .click();
@@ -845,13 +849,19 @@ const driveSideSession = async (context: DriveContext): Promise<void> => {
       `the settled side did not inherit the host's turns: ${JSON.stringify({ hostTurns, inheritedTurns })}`
     );
   }
+  await expect(page).toHaveURL(new RegExp(`side=${inheritedSide.id}`, "u"), {
+    timeout: 20_000,
+  });
   record(
     `a side started after the host settled inherits ${hostTurns.length} host turn(s)`
   );
 
   // Back to the first side, which holds the question this pass will promote.
-  await page.getByRole("button", { name: "Side sessions" }).click();
-  await page.getByRole("menuitem").nth(1).click();
+  await sideSwitcher().click();
+  await page
+    .getByRole("menuitem")
+    .filter({ hasText: side.title.trim() || "Untitled" })
+    .click();
   await expect(page.getByText(SIDE_QUESTION)).toBeVisible({ timeout: 20_000 });
 
   // A settled side session on screen is read, so its notice would not fire.
@@ -956,7 +966,7 @@ const driveAutomations = async (context: DriveContext): Promise<void> => {
   await screenshot(context, "02-page-empty");
 
   // The form: Prompt, Model, and an interval rule.
-  await page.getByRole("button", { name: "New automation" }).click();
+  await page.getByRole("button", { name: "New automation" }).first().click();
   await page.getByLabel("Prompt").fill(AUTOMATION_PROMPT);
   await page.locator("#automation-model").click();
   await page.getByRole("option", { name: /fake-fast/u }).click();
@@ -995,7 +1005,14 @@ const driveAutomations = async (context: DriveContext): Promise<void> => {
   const dueBefore = (
     beforeRun.json as { json?: { automation?: { dueAt?: number } } }
   ).json?.automation?.dueAt;
-  await page.getByRole("button", { name: "Run now" }).first().click();
+  const automationRow = page
+    .getByRole("row")
+    .filter({ hasText: AUTOMATION_PROMPT })
+    .first();
+  await automationRow
+    .getByRole("button", { name: "Automation actions" })
+    .click();
+  await page.getByRole("menuitem", { name: "Run now" }).click();
   await expect(page.getByText("The automation is running.")).toBeVisible({
     timeout: 20_000,
   });
@@ -1101,7 +1118,9 @@ const driveAutomations = async (context: DriveContext): Promise<void> => {
   await screenshot(context, "07-marked");
 
   // Delete the Automation: the row and its runs go, through the confirmation.
-  await page.getByRole("button", { name: "Delete automation" }).first().click();
+  const markedRow = page.locator('[aria-current="true"]');
+  await markedRow.getByRole("button", { name: "Automation actions" }).click();
+  await page.getByRole("menuitem", { name: "Delete automation" }).click();
   const confirm = page.getByRole("button", { name: "Delete", exact: true });
   await expect(confirm).toBeVisible({ timeout: 20_000 });
   await confirm.click();

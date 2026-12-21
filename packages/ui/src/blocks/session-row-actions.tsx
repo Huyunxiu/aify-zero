@@ -1,6 +1,6 @@
 import type { SessionStatus } from "@workspace/agent-client";
 import { DropdownMenuItem } from "@workspace/ui/components/dropdown-menu";
-import { PencilIcon, Trash2Icon } from "lucide-react";
+import { PencilIcon, Trash2Icon } from "@workspace/ui/icons";
 import { useTranslation } from "react-i18next";
 
 /** 行操作只需要这几个字段，列表里拿到的会话够用。 */

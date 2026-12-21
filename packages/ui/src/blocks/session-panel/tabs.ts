@@ -4,16 +4,17 @@
  * A tab is an instance, not a view type: one view can open more than one tab. A
  * files tab carries the file it has open and the name of its root, and a subagent
  * tab carries the session it reads, so that state follows the tab and two tabs
- * never share it. Only what a unit test can reach belongs here.
+ * never share it. Each view variant carries only the state it owns. Only what a
+ * unit test can reach belongs here.
  */
-import type { SubagentDelegateBot } from "@workspace/agent-client";
+import type { ArtifactKind } from "@workspace/agent-client";
 
 import type { FileOpenTarget } from "../markdown-link";
-import { targetAfterSelect } from "./target";
 
-/** 面板能打开的视图类型。 */
+/** The views the panel can show. */
 export type SessionPanelView =
   | "activity"
+  | "artifact"
   | "artifacts"
   | "files"
   | "review"
@@ -21,13 +22,53 @@ export type SessionPanelView =
   | "subagent"
   | "terminal";
 
-/** 文件标签自己的状态。 */
+/**
+ * The views that open from the New Tab page with no other input.
+ *
+ * An artifact detail needs an artifact, and a subagent needs a session id.
+ * Their commands carry that input, so the New Tab page does not offer them.
+ */
+export type OpenablePanelView = Exclude<
+  SessionPanelView,
+  "artifact" | "subagent"
+>;
+
+/** The state of one artifact detail tab, a sibling of the Artifacts list tab. */
+export type ArtifactTabState = {
+  readonly artifactId: string;
+  readonly kind: ArtifactKind;
+  /** The old revision to keep showing from a chat request; absent for latest. */
+  readonly pinnedRevisionId?: string;
+  readonly pinnedRevisionNumber?: number;
+  readonly title: string;
+};
+
+/**
+ * A chat link's request to find one Artifact in the Artifacts view.
+ *
+ * The list highlights that Artifact and applies the requested revision when the
+ * reader opens it. A new request is a new object, so it needs no sequence
+ * number.
+ */
+export type ArtifactRequest = {
+  readonly artifactId: string;
+  readonly revisionId?: string;
+  readonly revisionNumber?: number;
+};
+
+/** The state of the Artifacts list tab. */
+export type ArtifactsTabState = {
+  /** The Artifact a chat link asked the reader to find; absent otherwise. */
+  readonly request?: ArtifactRequest;
+};
+
+/** The state of one files tab. */
 export type FilesTabState = {
-  /** 最近一次来自聊天链接的打开请求；树据此展开并选中。 */
+  /** The last open request from a chat link; the tree opens and selects it. */
   readonly request?: FileOpenTarget;
-  /** 工作区根的目录名；没有打开文件时标签显示它。 */
+  /** The directory name of the workspace root; absent until the tree reads it. */
   readonly rootName: string | null;
-  /** 当前打开的文件和高亮区间；路径相对工作区根。 */
+  /** The open file and its highlighted range; the path is relative to the root. */
   readonly target: FileOpenTarget | null;
 };
 
@@ -35,19 +76,6 @@ export type FilesTabState = {
 export type SubagentTabState = {
   /** The session id of the subagent. */
   readonly sessionId: string;
-  /**
-   * What this tab is called.
-   *
-   * It is the description of the `task` call, which became the title of the
-   * subagent's row, so naming the tab costs no request.
-   *
-   * It is absent when the record cannot name the call — an address opened cold,
-   * or one whose call is no longer in the record. The selection still stands, so
-   * the tab falls back to the name of the view.
-   */
-  readonly title?: string;
-  /** The custom Bot that ran it, so the record keeps its face and name. */
-  readonly delegateBot?: SubagentDelegateBot;
 };
 
 /**
@@ -63,28 +91,52 @@ export type SideTabState = {
   readonly title?: string;
 };
 
-/** 标签栏里的一个标签；`view` 为 null 时是新标签页。 */
-export type PanelTab = {
-  /** 文件标签的状态；其他标签为 null。 */
-  readonly files: FilesTabState | null;
-  readonly id: string;
-  /** The state of a Side Session tab; null for every other tab. */
-  readonly side: SideTabState | null;
-  /** The state of a subagent tab; null for every other tab. */
-  readonly subagent: SubagentTabState | null;
-  readonly view: SessionPanelView | null;
-};
+/** One tab in the tab strip; `view: null` is a new-tab page. */
+export type PanelTab =
+  | { readonly id: string; readonly view: null }
+  | { readonly id: string; readonly view: "activity" }
+  | {
+      readonly artifact: ArtifactTabState;
+      readonly id: string;
+      readonly view: "artifact";
+    }
+  | {
+      readonly artifacts: ArtifactsTabState;
+      readonly id: string;
+      readonly view: "artifacts";
+    }
+  | {
+      readonly files: FilesTabState;
+      readonly id: string;
+      readonly view: "files";
+    }
+  | { readonly id: string; readonly view: "review" }
+  | { readonly id: string; readonly side: SideTabState; readonly view: "side" }
+  | {
+      readonly id: string;
+      readonly subagent: SubagentTabState;
+      readonly view: "subagent";
+    }
+  | { readonly id: string; readonly view: "terminal" };
 
-/** 面板状态：标签按打开顺序排列，`activeId` 是当前标签。 */
+/** The panel state: tabs in open order, and the id of the active tab. */
 export type PanelState = {
   readonly activeId: string;
   readonly tabs: readonly PanelTab[];
 };
 
-/** 面板操作；新标签的 id 由调用方生成，reducer 保持纯函数。 */
+/** The panel operations; the caller makes the id of a new tab, so the reducer stays pure. */
 export type PanelAction =
   | { readonly id: string; readonly type: "addTab" }
+  | { readonly id: string; readonly type: "clearArtifactPin" }
+  | { readonly id: string; readonly type: "clearArtifactRequest" }
+  | { readonly type: "clearArtifactRequests" }
   | { readonly id: string; readonly type: "close" }
+  | {
+      readonly artifact: ArtifactTabState;
+      readonly id: string;
+      readonly type: "openArtifact";
+    }
   | {
       readonly id: string;
       readonly request: FileOpenTarget;
@@ -104,7 +156,17 @@ export type PanelAction =
   | {
       readonly id: string;
       readonly type: "openView";
-      readonly view: SessionPanelView;
+      readonly view: OpenablePanelView;
+    }
+  | {
+      readonly id: string;
+      readonly request: ArtifactRequest;
+      readonly type: "requestArtifact";
+    }
+  | {
+      readonly id: string;
+      readonly title: string;
+      readonly type: "setSideTitle";
     }
   | {
       /**
@@ -115,7 +177,7 @@ export type PanelAction =
        */
       readonly id: string;
       readonly type: "showView";
-      readonly view: SessionPanelView;
+      readonly view: OpenablePanelView;
     }
   | {
       readonly id: string;
@@ -128,27 +190,74 @@ export type PanelAction =
       readonly type: "setRootName";
     };
 
-/** 一个空的新标签页。 */
+type FilesPanelTab = Extract<PanelTab, { readonly view: "files" }>;
+type ArtifactPanelTab = Extract<PanelTab, { readonly view: "artifact" }>;
+type ArtifactsPanelTab = Extract<PanelTab, { readonly view: "artifacts" }>;
+type SidePanelTab = Extract<PanelTab, { readonly view: "side" }>;
+type SubagentPanelTab = Extract<PanelTab, { readonly view: "subagent" }>;
+
+/** A new-tab page. */
 function newTab(id: string): PanelTab {
-  return { files: null, id, side: null, subagent: null, view: null };
+  return { id, view: null };
+}
+
+/** The state of a files tab with nothing open yet. */
+function emptyFiles(): FilesTabState {
+  return { rootName: null, target: null };
 }
 
 /**
- * 面板的初始状态：一个空的新标签页。
+ * Build the tab for a view that opens with no other input.
  *
- * @param id - 这个新标签页的 id。
- * @returns 初始状态。
+ * @param id - The tab's id.
+ * @param view - The view to show.
+ * @returns The new tab.
+ */
+function tabForView(id: string, view: OpenablePanelView): PanelTab {
+  switch (view) {
+    case "activity": {
+      return { id, view };
+    }
+    case "artifacts": {
+      return { artifacts: {}, id, view };
+    }
+    case "files": {
+      return { files: emptyFiles(), id, view };
+    }
+    case "review": {
+      return { id, view };
+    }
+    case "side": {
+      // A Side Session view needs a session to read; the chooser page is
+      // what the new-tab menu opens, and it asks for one.
+      return { id, side: { sessionId: null }, view };
+    }
+    case "terminal": {
+      return { id, view };
+    }
+    default: {
+      const unhandled: never = view;
+      return unhandled;
+    }
+  }
+}
+
+/**
+ * The panel's initial state: one new-tab page.
+ *
+ * @param id - The id of that new-tab page.
+ * @returns The initial state.
  */
 export function initialPanelState(id: string): PanelState {
   return { activeId: id, tabs: [newTab(id)] };
 }
 
 /**
- * 把标签放到第一个空闲的新标签页上；没有空闲位置就排到最后。
+ * Put a tab in the first empty new-tab page; append it when there is none.
  *
- * @param tabs - 当前标签列表。
- * @param tab - 要放入的标签。
- * @returns 新的标签列表；原数组不改。
+ * @param tabs - The current tab list.
+ * @param tab - The tab to put in.
+ * @returns A new tab list; the input array is not changed.
  */
 function placeTab(
   tabs: readonly PanelTab[],
@@ -168,11 +277,11 @@ function placeTab(
 }
 
 /**
- * 换掉列表里的一个标签。
+ * Replace one tab in a list.
  *
- * @param tabs - 当前标签列表。
- * @param tab - 用来替换的标签，按 id 匹配。
- * @returns 新的标签列表；找不到时返回原列表。
+ * @param tabs - The current tab list.
+ * @param tab - The replacement, matched by id.
+ * @returns A new tab list; the input list when no tab has that id.
  */
 function replaceTab(
   tabs: readonly PanelTab[],
@@ -191,22 +300,64 @@ function replaceTab(
   return next;
 }
 
-/** 文件标签的当前状态；还没写过时是一个空状态。 */
-function filesOf(tab: PanelTab): FilesTabState {
-  return tab.files ?? { rootName: null, target: null };
+/**
+ * The target after the tree selects a file.
+ *
+ * Path and range change together. Selecting the same file again keeps its
+ * range: a link jump also selects the file in the tree, and must not clear the
+ * range the link just set. Another file carries only its path.
+ */
+function targetAfterSelect(
+  current: FileOpenTarget | null,
+  path: string | null
+): FileOpenTarget | null {
+  if (path === null) {
+    return null;
+  }
+
+  return current?.path === path ? current : { path };
+}
+
+/** Clear the request of every artifacts tab that is not active. */
+function keepActiveArtifactRequest(state: PanelState): PanelState {
+  const hasInactiveRequest = state.tabs.some(
+    (tab) =>
+      tab.view === "artifacts" &&
+      tab.id !== state.activeId &&
+      tab.artifacts.request !== undefined
+  );
+
+  if (!hasInactiveRequest) {
+    return state;
+  }
+
+  return {
+    ...state,
+    tabs: state.tabs.map((tab) =>
+      tab.view === "artifacts" &&
+      tab.id !== state.activeId &&
+      tab.artifacts.request !== undefined
+        ? { ...tab, artifacts: {} }
+        : tab
+    ),
+  };
 }
 
 /**
- * 处理一次面板操作。
+ * Apply one panel operation.
  *
- * @param state - 当前状态。
- * @param action - 要执行的操作。
- * @returns 新的状态；操作不适用时返回原状态。
+ * @param state - The current state.
+ * @param action - The operation to apply.
+ * @returns The new state; the input state when the operation does not apply.
  */
 export function panelReducer(
   state: PanelState,
   action: PanelAction
 ): PanelState {
+  return keepActiveArtifactRequest(reducePanel(state, action));
+}
+
+function reducePanel(state: PanelState, action: PanelAction): PanelState {
   switch (action.type) {
     case "addTab": {
       const placeholder = state.tabs.find((tab) => tab.view === null);
@@ -220,17 +371,113 @@ export function panelReducer(
         tabs: [...state.tabs, newTab(action.id)],
       };
     }
-    case "openView": {
+    case "openArtifact": {
+      const open = state.tabs.find(
+        (tab): tab is ArtifactPanelTab =>
+          tab.view === "artifact" &&
+          tab.artifact.artifactId === action.artifact.artifactId
+      );
+
+      if (open !== undefined) {
+        return {
+          ...state,
+          activeId: open.id,
+          tabs: replaceTab(state.tabs, { ...open, artifact: action.artifact }),
+        };
+      }
+
       return {
         activeId: action.id,
         tabs: placeTab(state.tabs, {
-          files: null,
+          artifact: action.artifact,
           id: action.id,
-          // A Side Session view needs a session to read; the chooser page is
-          // what the new-tab menu opens, and it asks for one.
-          side: action.view === "side" ? { sessionId: null } : null,
-          subagent: null,
-          view: action.view,
+          view: "artifact",
+        }),
+      };
+    }
+    case "clearArtifactPin": {
+      const tab = state.tabs.find(
+        (item): item is ArtifactPanelTab =>
+          item.id === action.id && item.view === "artifact"
+      );
+
+      if (tab === undefined) {
+        return state;
+      }
+
+      return {
+        ...state,
+        tabs: replaceTab(state.tabs, {
+          ...tab,
+          artifact: {
+            artifactId: tab.artifact.artifactId,
+            kind: tab.artifact.kind,
+            title: tab.artifact.title,
+          },
+        }),
+      };
+    }
+    case "clearArtifactRequest": {
+      const tab = state.tabs.find(
+        (item): item is ArtifactsPanelTab =>
+          item.id === action.id && item.view === "artifacts"
+      );
+
+      if (tab === undefined || tab.artifacts.request === undefined) {
+        return state;
+      }
+
+      return {
+        ...state,
+        tabs: replaceTab(state.tabs, { ...tab, artifacts: {} }),
+      };
+    }
+    case "clearArtifactRequests": {
+      if (
+        !state.tabs.some(
+          (tab) =>
+            tab.view === "artifacts" && tab.artifacts.request !== undefined
+        )
+      ) {
+        return state;
+      }
+
+      return {
+        ...state,
+        tabs: state.tabs.map((tab) =>
+          tab.view === "artifacts" && tab.artifacts.request !== undefined
+            ? { ...tab, artifacts: {} }
+            : tab
+        ),
+      };
+    }
+    case "openView": {
+      return {
+        activeId: action.id,
+        tabs: placeTab(state.tabs, tabForView(action.id, action.view)),
+      };
+    }
+    case "requestArtifact": {
+      const open = state.tabs.find(
+        (tab): tab is ArtifactsPanelTab => tab.view === "artifacts"
+      );
+
+      if (open !== undefined) {
+        return {
+          activeId: open.id,
+          tabs: replaceTab(state.tabs, {
+            ...open,
+            artifacts: { request: action.request },
+          }),
+        };
+      }
+
+      return {
+        activeId: action.id,
+        tabs: placeTab(state.tabs, {
+          artifacts: { request: action.request },
+          id: action.id,
+          view: "artifacts",
         }),
       };
     }
@@ -241,7 +488,7 @@ export function panelReducer(
         return { ...state, activeId: open.id };
       }
 
-      return panelReducer(state, {
+      return reducePanel(state, {
         id: action.id,
         type: "openView",
         view: action.view,
@@ -249,21 +496,23 @@ export function panelReducer(
     }
     case "openFile": {
       const active = state.tabs.find((tab) => tab.id === state.activeId);
-      const existing =
+      const existing: FilesPanelTab | undefined =
         active?.view === "files"
           ? active
-          : state.tabs.find((tab) => tab.view === "files");
-      const tab: PanelTab = existing ?? {
-        files: null,
-        id: action.id,
-        side: null,
-        subagent: null,
-        view: "files",
-      };
-      const opened: PanelTab = {
-        ...tab,
+          : state.tabs.find(
+              (tab): tab is FilesPanelTab => tab.view === "files"
+            );
+      const base: FilesPanelTab =
+        existing ??
+        ({
+          files: emptyFiles(),
+          id: action.id,
+          view: "files",
+        } satisfies FilesPanelTab);
+      const opened: FilesPanelTab = {
+        ...base,
         files: {
-          ...filesOf(tab),
+          ...base.files,
           request: action.request,
           target: action.request,
         },
@@ -279,16 +528,21 @@ export function panelReducer(
     }
     case "openSubagent": {
       // One tab per subagent: an open one is selected instead of opened again,
-      // the same rule a file link follows, so a reader never collects two tabs
-      // for one subagent. Its state is replaced with the one just asked for, so
-      // a tab opened cold picks up the name as soon as the record supplies it.
+      // so a reader never collects two tabs for one subagent.
       const open = state.tabs.find(
-        (tab) =>
+        (tab): tab is SubagentPanelTab =>
           tab.view === "subagent" &&
-          tab.subagent?.sessionId === action.subagent.sessionId
+          tab.subagent.sessionId === action.subagent.sessionId
       );
 
       if (open !== undefined) {
+        if (
+          open.id === state.activeId &&
+          open.subagent.sessionId === action.subagent.sessionId
+        ) {
+          return state;
+        }
+
         return {
           activeId: open.id,
           tabs: replaceTab(state.tabs, { ...open, subagent: action.subagent }),
@@ -298,9 +552,7 @@ export function panelReducer(
       return {
         activeId: action.id,
         tabs: placeTab(state.tabs, {
-          files: null,
           id: action.id,
-          side: null,
           subagent: action.subagent,
           view: "subagent",
         }),
@@ -311,36 +563,60 @@ export function panelReducer(
       // tab becomes the chosen session instead of collecting a second tab, so
       // picking from the new-tab page leaves nothing behind.
       const open = state.tabs.find(
-        (tab) =>
-          tab.view === "side" && tab.side?.sessionId === action.side.sessionId
+        (tab): tab is SidePanelTab =>
+          tab.view === "side" && tab.side.sessionId === action.side.sessionId
       );
 
       if (open !== undefined) {
         return {
           activeId: open.id,
-          tabs: replaceTab(state.tabs, { ...open, side: action.side }),
+          tabs: replaceTab(state.tabs, {
+            ...open,
+            // A request that only names the session keeps a known title.
+            side: { ...open.side, ...action.side },
+          }),
         };
       }
 
       const chooser = state.tabs.find(
-        (tab) => tab.view === "side" && tab.side?.sessionId === null
+        (tab): tab is SidePanelTab =>
+          tab.view === "side" && tab.side.sessionId === null
       );
 
       if (chooser !== undefined) {
         return {
           activeId: chooser.id,
-          tabs: replaceTab(state.tabs, { ...chooser, side: action.side }),
+          tabs: replaceTab(state.tabs, {
+            ...chooser,
+            side: { ...chooser.side, ...action.side },
+          }),
         };
       }
 
       return {
         activeId: action.id,
         tabs: placeTab(state.tabs, {
-          files: null,
           id: action.id,
           side: action.side,
-          subagent: null,
           view: "side",
+        }),
+      };
+    }
+    case "setSideTitle": {
+      const tab = state.tabs.find(
+        (item): item is SidePanelTab =>
+          item.id === action.id && item.view === "side"
+      );
+
+      if (tab === undefined || tab.side.title === action.title) {
+        return state;
+      }
+
+      return {
+        ...state,
+        tabs: replaceTab(state.tabs, {
+          ...tab,
+          side: { ...tab.side, title: action.title },
         }),
       };
     }
@@ -361,7 +637,7 @@ export function panelReducer(
       const tabs = state.tabs.filter((tab) => tab.id !== action.id);
 
       if (tabs.length === 0) {
-        // 所有标签都关闭了：回到一个空的新标签页。
+        // All tabs closed: return to one new-tab page.
         return initialPanelState(action.id);
       }
 
@@ -380,7 +656,7 @@ export function panelReducer(
         return state;
       }
 
-      const files = filesOf(tab);
+      const { files } = tab;
       const target = targetAfterSelect(files.target, action.path);
 
       if (target === files.target) {
@@ -402,7 +678,7 @@ export function panelReducer(
         return state;
       }
 
-      const files = filesOf(tab);
+      const { files } = tab;
 
       if (files.rootName === action.name) {
         return state;

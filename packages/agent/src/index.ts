@@ -14,9 +14,14 @@ export * from "./resources";
 export * from "./tools";
 export * from "./hooks-manager";
 export type {
+  GenerateTextRequest,
+  GeneratedText,
   ModelGateway,
   ModelTarget,
   ModelTargetResolver,
+  StreamStepFinalStep,
+  StreamStepRequest,
+  StreamStepResult,
 } from "./kernel/model-gateway";
 export * from "./jobs";
 export * from "./mcp";
@@ -29,9 +34,7 @@ export * from "./subagent";
 export * from "./automations";
 export * from "./timers";
 export * from "./utils/time-zone";
-export * from "./approval-policy";
-export * from "./approval-classes";
-export * from "./tool-approval";
+export * from "./approval";
 export * from "./runtime";
 export type * from "./storage";
 export type { ModelRef } from "@workspace/shared/model";

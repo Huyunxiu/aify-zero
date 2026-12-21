@@ -32,8 +32,18 @@ const BASE_PREVIEW_HEADERS = {
   "Cache-Control": "private, max-age=31536000, immutable",
   "Access-Control-Allow-Origin": "*",
   "Accept-Ranges": "bytes",
-  "Content-Security-Policy": PREVIEW_CSP,
 } as const;
+
+const SANDBOXED_DOCUMENT_MEDIA_TYPES = new Set([
+  "text/html",
+  "application/xhtml+xml",
+  "image/svg+xml",
+]);
+
+function isSandboxedDocumentMediaType(mediaType: string): boolean {
+  const mimeType = mediaType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  return SANDBOXED_DOCUMENT_MEDIA_TYPES.has(mimeType);
+}
 
 type ParsedRange =
   | { readonly kind: "range"; readonly start: number; readonly end: number }
@@ -159,8 +169,13 @@ export function registerArtifactRoutes(
 
       const totalSize = fileStat.size;
       const download = url.searchParams.get("download") === "1";
+      const csp =
+        !download && isSandboxedDocumentMediaType(resolved.mediaType)
+          ? `sandbox allow-scripts; ${PREVIEW_CSP}`
+          : PREVIEW_CSP;
       const headers: Record<string, string> = {
         ...BASE_PREVIEW_HEADERS,
+        "Content-Security-Policy": csp,
         "Content-Type": resolved.mediaType,
         ...(download
           ? {

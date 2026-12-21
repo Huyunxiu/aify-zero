@@ -7,6 +7,8 @@ const panelMotionClasses = [
   "motion-safe:[&_[data-slot=resizable-panel]]:transition-[flex-grow]",
   "motion-safe:[&_[data-slot=resizable-panel]]:duration-[250ms]",
   "motion-safe:[&_[data-slot=resizable-panel]]:ease-[cubic-bezier(0.23,1,0.32,1)]",
+  // Closing gives the space back sooner than opening takes it.
+  "motion-safe:[&[data-panel-open=false]_[data-slot=resizable-panel]]:duration-[200ms]",
   // 拖动分隔条时尺寸要 1:1 跟手，过渡会带来迟滞。
   "[&:has([data-separator=active])_[data-slot=resizable-panel]]:transition-none",
 ]

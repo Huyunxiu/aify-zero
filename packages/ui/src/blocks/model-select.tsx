@@ -1,6 +1,6 @@
 import { MODEL_EFFORT_LABELS, ModelEffort } from "@workspace/shared/constants";
 import type { ModelRef } from "@workspace/shared/model";
-import { SparklesIcon } from "lucide-react";
+import { SparklesIcon } from "@workspace/ui/icons";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -244,7 +244,7 @@ export function ModelSelect({
       <SelectContent
         align="start"
         alignItemWithTrigger={false}
-        className="flex w-88 flex-col overflow-hidden"
+        className="flex w-88 flex-col overflow-hidden font-normal"
       >
         <SelectInput
           aria-label={t("modelSelect.search")}
@@ -259,7 +259,7 @@ export function ModelSelect({
           {groups.map((group) => (
             <SelectGroup key={group.providerName || "inherit"}>
               {group.providerName ? (
-                <SelectLabel className="sticky top-0 z-1 bg-popover">
+                <SelectLabel className="sticky top-0 z-1 bg-popover font-medium">
                   {group.providerName}
                 </SelectLabel>
               ) : null}
@@ -309,7 +309,7 @@ function EffortRow({
 
   return (
     <div className="-mx-1.5 -mb-1.5 mt-1 flex shrink-0 flex-col gap-1.5 border-t p-2">
-      <span className="text-muted-foreground text-xs">
+      <span className="font-medium text-muted-foreground text-xs">
         {t("modelEffort.effort")}
       </span>
       <SegmentedControl

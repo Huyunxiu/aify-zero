@@ -114,7 +114,7 @@ test("the Context Breakdown and the speed chart in both themes", async ({
       contextPanel.getByText(/System Prompt · .* of the window/u)
     ).toBeVisible();
     // Every other row fades while the pointer names this one.
-    await expect(contextPanel.locator("li.opacity-40")).toHaveCount(5);
+    await expect(contextPanel.locator("li.opacity-40")).toHaveCount(6);
     await page.mouse.move(0, 0);
     await expect(selected).toContainText("Tools");
     await expect(contextPanel.locator("li.opacity-40")).toHaveCount(0);
@@ -123,7 +123,7 @@ test("the Context Breakdown and the speed chart in both themes", async ({
     const grid = contextPanel.locator('[data-slot="context-grid"]');
     await grid.locator("span").first().hover();
     await expect(selected).toContainText("System Prompt");
-    await expect(contextPanel.locator("li.opacity-40")).toHaveCount(5);
+    await expect(contextPanel.locator("li.opacity-40")).toHaveCount(6);
     await page.mouse.move(0, 0);
     await expect(contextPanel.locator("li.opacity-40")).toHaveCount(0);
 

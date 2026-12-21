@@ -10,8 +10,13 @@
 import path from "node:path";
 
 import { DEFAULT_BOT_ID } from "@workspace/agent-client";
-import { automation_table, session_table } from "@workspace/db";
-import { and, eq, isNull } from "drizzle-orm";
+import {
+  automation_table,
+  outbox_item_table,
+  session_memory_state_table,
+  session_table,
+} from "@workspace/db";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
 import { resolveBotForRun } from "../src/routers/bot/bot.service";
@@ -19,6 +24,7 @@ import type { AppRouterClient } from "../src/routers/index";
 import { AutomationStore } from "../src/storage/automation-store";
 import { createTestServer } from "./helpers";
 import type { TestServer } from "./helpers";
+import { userTurn } from "./helpers/compaction-fixtures";
 
 vi.setConfig({ hookTimeout: 30_000, testTimeout: 20_000 });
 
@@ -87,6 +93,19 @@ async function settle(sessionId: string | null): Promise<void> {
   await server.runtime.store.clearActiveStream(sessionId ?? "", "run", "idle", {
     recordActivity: false,
   });
+}
+
+async function waitForIdle(sessionId: string | null): Promise<void> {
+  if (sessionId === null) {
+    return;
+  }
+
+  await vi.waitFor(
+    () => {
+      expect(server.runtime.sessionHost.isSessionBusy(sessionId)).toBeFalsy();
+    },
+    { timeout: 5000 }
+  );
 }
 
 describe("automation routes", () => {
@@ -751,6 +770,8 @@ describe("automation routes", () => {
       metadata: {},
       approvalPolicy: "edit",
     });
+    const [run] = await allRuns(automation.id);
+    await waitForIdle(run?.id ?? null);
 
     const removed = await client.automation.remove({
       automationId: automation.id,
@@ -768,6 +789,271 @@ describe("automation routes", () => {
       runs: 1,
       softDeleted: true,
       sourceKept: true,
+    });
+    expect(removed.deletedSessionIds.toSorted()).toStrictEqual(
+      runs.map((row) => row.id).toSorted()
+    );
+  });
+
+  test("deleting an Automation clears the run subtree and its memory state", async () => {
+    const automation = await create({ outputMode: "isolated" });
+    const fired = await client.automation.runNow({
+      automationId: automation.id,
+    });
+    const runId = fired.sessionId ?? "";
+    const childId = `child-${automation.id}`;
+
+    await waitForIdle(runId);
+    await server.runtime.store.saveSession({
+      id: childId,
+      title: "child",
+      metadata: {},
+      status: "done",
+      kind: "subagent",
+      parentSessionId: runId,
+      parentToolCallId: `call-${automation.id}`,
+    });
+    await server.db
+      .insert(session_memory_state_table)
+      .values([{ sessionId: runId }, { sessionId: childId }]);
+    await server.runtime.store.insertTimer({
+      sessionId: childId,
+      toolCallId: `timer-${automation.id}`,
+      note: "reminder",
+      dueAt: Date.now() + 60_000,
+      payload: { model: MODEL },
+    });
+
+    const seededMemory = await server.db
+      .select({ sessionId: session_memory_state_table.sessionId })
+      .from(session_memory_state_table)
+      .where(inArray(session_memory_state_table.sessionId, [runId, childId]));
+    const seededTimers = await server.runtime.store.listTimers(childId);
+    expect({
+      memory: seededMemory.map((row) => row.sessionId).toSorted(),
+      timers: seededTimers.length,
+    }).toStrictEqual({
+      memory: [runId, childId].toSorted(),
+      timers: 1,
+    });
+
+    const removed = await client.automation.remove({
+      automationId: automation.id,
+    });
+
+    const child = await server.runtime.store.findSessionRow(childId);
+    const memory = await server.db
+      .select({ sessionId: session_memory_state_table.sessionId })
+      .from(session_memory_state_table)
+      .where(inArray(session_memory_state_table.sessionId, [runId, childId]));
+    const timers = await server.runtime.store.listTimers(childId);
+
+    expect({
+      deleted: removed.deleted,
+      removedSessions: removed.deletedSessionIds.toSorted(),
+      childDeleted: child?.deletedAt instanceof Date,
+      memory,
+      timers,
+    }).toStrictEqual({
+      deleted: true,
+      removedSessions: [runId, childId].toSorted(),
+      childDeleted: true,
+      memory: [],
+      timers: [],
+    });
+  });
+
+  test("deleting an Automation stops its jobs and releases its sandboxes", async () => {
+    const automation = await create({ outputMode: "isolated" });
+    const fired = await client.automation.runNow({
+      automationId: automation.id,
+    });
+    const runId = fired.sessionId ?? "";
+    const childId = `child-${automation.id}`;
+
+    await waitForIdle(runId);
+    await server.runtime.store.saveSession({
+      id: childId,
+      title: "child",
+      metadata: {},
+      status: "done",
+      kind: "subagent",
+      parentSessionId: runId,
+      parentToolCallId: `call-${automation.id}`,
+    });
+
+    let cancelled = false;
+    let finishJob!: (outcome: { status: "killed"; detail: string }) => void;
+    const done = new Promise<{ status: "killed"; detail: string }>(
+      (resolve) => {
+        finishJob = resolve;
+      }
+    );
+    server.runtime.jobs.start({
+      kind: "bash",
+      label: "sleep 60",
+      owner: runId,
+      run: () => ({
+        cancel: (reason) => {
+          cancelled = true;
+          finishJob({ status: "killed", detail: reason ?? "" });
+        },
+        done,
+      }),
+    });
+
+    const acquire = async (sessionId: string) =>
+      await server.runtime.sandboxes.acquire({
+        sessionId,
+        projectDirs: [server.dataDir],
+        sessionDir: path.join(server.dataDir, "sessions", sessionId),
+      });
+    const runBox = await acquire(runId);
+    const childBox = await acquire(childId);
+
+    await client.automation.remove({ automationId: automation.id });
+
+    expect(cancelled).toBeTruthy();
+    expect(server.runtime.jobs.list(runId)).toStrictEqual([]);
+    await expect(acquire(runId)).resolves.not.toBe(runBox);
+    await expect(acquire(childId)).resolves.not.toBe(childBox);
+  });
+
+  test("deleting an Automation refuses while one of its runs is running", async () => {
+    const automation = await create({ outputMode: "isolated" });
+    const fired = await client.automation.runNow({
+      automationId: automation.id,
+    });
+    const runId = fired.sessionId ?? "";
+    await server.runtime.store.setActiveStream(runId, "run", {
+      recordActivity: false,
+    });
+
+    await expect(
+      client.automation.remove({ automationId: automation.id })
+    ).rejects.toMatchObject({ code: "SESSION_BUSY" });
+
+    const rows = await server.db
+      .select()
+      .from(automation_table)
+      .where(eq(automation_table.id, automation.id));
+    const run = await server.runtime.store.findSessionRow(runId);
+    expect(rows).toHaveLength(1);
+    expect(run?.deletedAt).toBeNull();
+  });
+
+  test("deleting an Automation refuses before any write when a later run is busy", async () => {
+    const automation = await create({ outputMode: "isolated" });
+    const first = await client.automation.runNow({
+      automationId: automation.id,
+    });
+    await waitForIdle(first.sessionId);
+    const second = await client.automation.runNow({
+      automationId: automation.id,
+    });
+    await waitForIdle(second.sessionId);
+    const runIds = [first.sessionId ?? "", second.sessionId ?? ""];
+    const queuedKeys = runIds.map(
+      (_, index) => `queued-${index}-${automation.id}`
+    );
+
+    for (const [index, runId] of runIds.entries()) {
+      await server.runtime.store.insertInboxItem({
+        sessionId: runId,
+        kind: "user-message",
+        dedupeKey: queuedKeys[index] ?? "",
+        deliverAt: "run-boundary",
+        content: userTurn(
+          `turn-queued-${index}-${automation.id}`,
+          "still queued"
+        ),
+        payload: { model: MODEL },
+      });
+      await server.runtime.store.recordOutboxItem({
+        sessionId: runId,
+        turnId: `turn-done-${index}-${automation.id}`,
+      });
+    }
+    await server.db
+      .insert(session_memory_state_table)
+      .values(runIds.map((sessionId) => ({ sessionId })));
+    await server.runtime.store.setActiveStream(runIds[1] ?? "", "run-2", {
+      recordActivity: false,
+    });
+
+    const inboxBefore = await Promise.all(
+      runIds.map(
+        async (sessionId) => await client.session.listInboxItems({ sessionId })
+      )
+    );
+    const outboxBefore = await server.db
+      .select({ sessionId: outbox_item_table.sessionId })
+      .from(outbox_item_table)
+      .where(inArray(outbox_item_table.sessionId, runIds));
+    const memoryBefore = await server.db
+      .select({ sessionId: session_memory_state_table.sessionId })
+      .from(session_memory_state_table)
+      .where(inArray(session_memory_state_table.sessionId, runIds));
+    expect({
+      inbox: inboxBefore.map(({ items }, index) =>
+        items.some((item) => item.dedupeKey === queuedKeys[index])
+      ),
+      outbox: runIds.map((sessionId) =>
+        outboxBefore.some((item) => item.sessionId === sessionId)
+      ),
+      memory: memoryBefore.map((row) => row.sessionId).toSorted(),
+    }).toStrictEqual({
+      inbox: [true, true],
+      outbox: [true, true],
+      memory: runIds.toSorted(),
+    });
+
+    await expect(
+      client.automation.remove({ automationId: automation.id })
+    ).rejects.toMatchObject({ code: "SESSION_BUSY" });
+
+    const automationRows = await server.db
+      .select()
+      .from(automation_table)
+      .where(eq(automation_table.id, automation.id));
+    const runRows = await Promise.all(
+      runIds.map(
+        async (sessionId) =>
+          await server.runtime.store.findSessionRow(sessionId)
+      )
+    );
+    const inboxAfter = await Promise.all(
+      runIds.map(
+        async (sessionId) => await client.session.listInboxItems({ sessionId })
+      )
+    );
+    const outboxAfter = await server.db
+      .select({ sessionId: outbox_item_table.sessionId })
+      .from(outbox_item_table)
+      .where(inArray(outbox_item_table.sessionId, runIds));
+    const memoryAfter = await server.db
+      .select({ sessionId: session_memory_state_table.sessionId })
+      .from(session_memory_state_table)
+      .where(inArray(session_memory_state_table.sessionId, runIds));
+
+    expect({
+      automationRows: automationRows.length,
+      deletedAt: runRows.map((row) =>
+        row === null ? "missing" : row.deletedAt === null ? "kept" : "deleted"
+      ),
+      inbox: inboxAfter.map(({ items }, index) =>
+        items.some((item) => item.dedupeKey === queuedKeys[index])
+      ),
+      outbox: runIds.map((sessionId) =>
+        outboxAfter.some((item) => item.sessionId === sessionId)
+      ),
+      memory: memoryAfter.map((row) => row.sessionId).toSorted(),
+    }).toStrictEqual({
+      automationRows: 1,
+      deletedAt: ["kept", "kept"],
+      inbox: [true, true],
+      outbox: [true, true],
+      memory: runIds.toSorted(),
     });
   });
 

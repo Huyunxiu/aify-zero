@@ -212,6 +212,51 @@
       "delete": "删除",
       "deleteConfirm": "删除这个服务器？",
       "deleteDescription": "来自「{{name}}」的工具将不再可用。"
+    },
+    "memory": {
+      "title": "记忆",
+      "enabled": "启用跨会话记忆",
+      "autoDream": "后台自动做梦",
+      "model": "记忆模型",
+      "modelAuto": "自动（跟随 Bot / 默认模型）",
+      "dreamNow": "立即做梦",
+      "export": "导出 Markdown",
+      "scopeLabel": "记忆作用域",
+      "target": "记忆目标",
+      "moveToScope": "移动目标作用域",
+      "moveToTarget": "移动目标",
+      "scopes": {
+        "operator": "操作者（我）",
+        "bot": "Bot",
+        "project": "项目"
+      },
+      "tabs": {
+        "notes": "笔记",
+        "history": "做梦记录"
+      },
+      "pinnedBadge": "钉选记忆 · 做梦不可修改",
+      "open": "打开",
+      "newPath": "新笔记路径",
+      "newPathPlaceholder": "topic/note.md",
+      "create": "新建",
+      "save": "保存",
+      "delete": "删除文件",
+      "move": "移动",
+      "emptyNotes": "该作用域下暂无笔记。",
+      "emptyHistory": "暂无做梦运行记录。",
+      "noProjectSelected": "请先创建项目以管理项目记忆。",
+      "runStats": "改动 {{files}} 个文件 · {{tokens}} tokens",
+      "status": {
+        "running": "进行中",
+        "done": "完成",
+        "skipped": "已跳过",
+        "failed": "失败"
+      },
+      "triggers": {
+        "idle": "空闲",
+        "pre_compact": "压缩前",
+        "manual": "手动"
+      }
     }
   },
   "modelEffort": {
@@ -358,8 +403,14 @@
           "assistantReplies": "助理回复",
           "toolCalls": "工具调用与结果",
           "attachments": "附件与媒体",
-          "memoryIndex": "Bot 记忆索引"
+          "memoryIndex": "记忆索引"
         },
+        "memoryScopes": {
+          "operator": "操作者记忆",
+          "bot": "Bot 记忆",
+          "project": "项目记忆"
+        },
+        "openMemorySettings": "打开记忆设置",
         "sections": {
           "coreRules": "核心规则",
           "environment": "环境",
@@ -464,6 +515,7 @@
     "empty": "暂无项目",
     "create": "新建项目",
     "edit": "编辑项目",
+    "memory": "记忆",
     "actions": "项目操作",
     "newSession": "在此项目中新建会话",
     "noSessions": "暂无会话",
@@ -549,6 +601,7 @@
     "closeNewTab": "关闭新标签页",
     "closeTab": "关闭 {{name}} 标签",
     "tabs": {
+      "artifact": "产物详情",
       "artifacts": "产物",
       "files": "文件",
       "new": "新标签页",
@@ -766,30 +819,6 @@
       "remove": "移除",
       "uploadFailed": "这张图片没有被接受。",
       "removeFailed": "头像没有被移除。"
-    },
-    "memory": {
-      "title": "Bot 记忆",
-      "description": "这些 Markdown 文件存放在该 Bot 的记忆目录中，跨会话保留，并且可以直接在磁盘上查看和编辑。",
-      "filesTitle": "记忆文件",
-      "empty": "该 Bot 还没有记忆文件。",
-      "open": "打开",
-      "newPath": "新文件路径",
-      "newPathPlaceholder": "topics/note.md",
-      "create": "新建",
-      "save": "保存",
-      "delete": "删除文件",
-      "pathLabel": "路径：{{path}}",
-      "consolidateTitle": "记忆整理",
-      "consolidateDescription": "回顾最近的会话并修正记忆。",
-      "consolidateHint": "整理在会话列表之外运行。Bot 需要空闲，并且已配置模型。",
-      "consolidate": "整理记忆",
-      "latestSummary": "改动 {{files}} 个文件 · {{tokens}} tokens",
-      "status": {
-        "running": "进行中",
-        "done": "完成",
-        "failed": "失败"
-      },
-      "changedFiles": "改动：{{files}}"
     }
   },
   "backgroundActivity": {
@@ -909,6 +938,19 @@
     "columnRule": "重复",
     "columnNext": "下次运行",
     "columnSource": "来源会话",
+    "columnSchedule": "计划",
+    "columnRuns": "运行次数",
+    "search": "搜索自动化任务",
+    "show": "查看",
+    "reviewTab": "待审核",
+    "gridView": "网格视图",
+    "tableView": "表格视图",
+    "noMatches": "没有符合条件的自动化任务。",
+    "clearFilters": "清除筛选",
+    "today": "今天",
+    "tomorrow": "明天",
+    "everyHours_one": "每小时",
+    "everyHours_other": "每 {{count}} 小时",
     "paused": "已暂停",
     "enabled": "已启用",
     "nextRun": "{{age}}后",
@@ -997,6 +1039,9 @@
     "modePreview": "预览",
     "modeSource": "源码",
     "reload": "刷新",
+    "htmlUrl": "HTML 地址",
+    "revisionUnavailable": "该版本已不可用，已打开最新版。",
+    "openViews": "已打开的产物视图",
     "zoomOut": "缩小",
     "zoomIn": "放大",
     "zoomReset": "重置缩放",
@@ -1004,6 +1049,10 @@
     "restored": "已恢复 {{path}}（{{count}} 个文件）",
     "download": "下载",
     "openExternal": "用系统应用打开",
+    "openFullScreen": "全屏查看",
+    "openInNewTab": "在新标签页打开",
+    "back": "返回",
+    "backToSession": "返回会话",
     "archive": "归档",
     "unarchive": "取消归档",
     "deleteRevision": "删除此版本",

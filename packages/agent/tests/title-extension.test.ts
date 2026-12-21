@@ -23,6 +23,7 @@ import type { AgentStore } from "../src/storage/index.js";
 import type { AgentToolSet } from "../src/types.js";
 import { asTurns, userTurn } from "./compaction/fixtures.js";
 import { testSandbox } from "./helpers/sandbox.js";
+import { scriptedGateway } from "./helpers/scripted-gateway.js";
 
 const generated = (text: string): GeneratedText => ({
   text,
@@ -133,12 +134,9 @@ describe(TitleExtension, () => {
   test("writes the generated title and its protocol events", async () => {
     const { store, titles } = makeStore("");
     const events: AgentStreamEvent<AgentToolSet>[] = [];
-    const model: ModelGateway = {
-      languageModel: () => {
-        throw new Error("the title task does not stream");
-      },
+    const model: ModelGateway = scriptedGateway({
       generateText: () => Promise.resolve(generated("Weather in NYC")),
-    };
+    });
     const hooks = new HooksManager();
 
     const installer = await install(
@@ -197,15 +195,12 @@ describe(TitleExtension, () => {
   test("titles external human channel turns (origin: user) and skips external system turns (origin: system)", async () => {
     const { store, titles } = makeStore("");
     const prompts: string[] = [];
-    const model: ModelGateway = {
-      languageModel: () => {
-        throw new Error("the title task does not stream");
-      },
+    const model: ModelGateway = scriptedGateway({
       generateText: (_ref, request) => {
         prompts.push(request.prompt);
         return Promise.resolve(generated("Feishu question"));
       },
-    };
+    });
 
     const installer = await install(
       new TitleExtension(),
@@ -249,15 +244,12 @@ describe(TitleExtension, () => {
   test("skips a timer notice and takes the earlier user turn", async () => {
     const { store } = makeStore("");
     const prompts: string[] = [];
-    const model: ModelGateway = {
-      languageModel: () => {
-        throw new Error("the title task does not stream");
-      },
+    const model: ModelGateway = scriptedGateway({
       generateText: (_ref, request) => {
         prompts.push(request.prompt);
         return Promise.resolve(generated("Weather in NYC"));
       },
-    };
+    });
 
     const installer = await install(
       new TitleExtension(),
@@ -292,17 +284,14 @@ describe(TitleExtension, () => {
 
   test("keeps the title inside the limit the prompt asks for", async () => {
     const { store, titles } = makeStore("");
-    const model: ModelGateway = {
-      languageModel: () => {
-        throw new Error("the title task does not stream");
-      },
+    const model: ModelGateway = scriptedGateway({
       generateText: () =>
         Promise.resolve(
           generated(
             "  User   asking about\n the weather in New York City, in detail  "
           )
         ),
-    };
+    });
 
     const installer = await install(
       new TitleExtension(),
@@ -344,12 +333,9 @@ describe(TitleExtension, () => {
       new Map<string, unknown>([
         [
           Capabilities.model.id,
-          {
-            languageModel: () => {
-              throw new Error("the title task does not stream");
-            },
+          scriptedGateway({
             generateText,
-          },
+          }),
         ],
         [Capabilities.store.id, store],
         [Capabilities.events.id, { write: () => Promise.resolve() }],
@@ -375,15 +361,12 @@ describe("the title task outliving its run", () => {
   test("starts in the background and does not delay the turn", async () => {
     const { store, titles } = makeStore("");
     const answer = gate();
-    const model: ModelGateway = {
-      languageModel: () => {
-        throw new Error("the title task does not stream");
-      },
+    const model: ModelGateway = scriptedGateway({
       generateText: async () => {
         await answer.promise;
         return generated("Weather in NYC");
       },
-    };
+    });
 
     const installer = await install(
       new TitleExtension(),
@@ -416,15 +399,12 @@ describe("the title task outliving its run", () => {
       titlesHeard.push(event.title);
     });
     const answer = gate();
-    const model: ModelGateway = {
-      languageModel: () => {
-        throw new Error("the title task does not stream");
-      },
+    const model: ModelGateway = scriptedGateway({
       generateText: async () => {
         await answer.promise;
         return generated("Weather in NYC");
       },
-    };
+    });
     const events: AgentStreamEvent<AgentToolSet>[] = [];
 
     const installer = await install(
@@ -466,10 +446,7 @@ describe("the title task outliving its run", () => {
     const { store, titles } = makeStore("");
     const tracker = new TaskTracker();
     const events: AgentStreamEvent<AgentToolSet>[] = [];
-    const model: ModelGateway = {
-      languageModel: () => {
-        throw new Error("the title task does not stream");
-      },
+    const model: ModelGateway = scriptedGateway({
       generateText: (_model, request) =>
         new Promise<GeneratedText>((_resolve, reject) => {
           request.abortSignal?.addEventListener(
@@ -478,7 +455,7 @@ describe("the title task outliving its run", () => {
             { once: true }
           );
         }),
-    };
+    });
 
     const installer = await install(
       new TitleExtension(),
@@ -518,16 +495,13 @@ describe("the title task outliving its run", () => {
   test("does not store a title the stop overtook", async () => {
     const { store, titles } = makeStore("");
     const controller = new AbortController();
-    const model: ModelGateway = {
-      languageModel: () => {
-        throw new Error("the title task does not stream");
-      },
+    const model: ModelGateway = scriptedGateway({
       generateText: () => {
         // The answer arrives, and the stop arrives in the same moment.
         controller.abort();
         return Promise.resolve(generated("Late title"));
       },
-    };
+    });
 
     const installer = await install(
       new TitleExtension(),
@@ -555,15 +529,12 @@ describe("the title task outliving its run", () => {
     const controller = new AbortController();
     const answer = gate();
     const events: AgentStreamEvent<AgentToolSet>[] = [];
-    const model: ModelGateway = {
-      languageModel: () => {
-        throw new Error("the title task does not stream");
-      },
+    const model: ModelGateway = scriptedGateway({
       generateText: async () => {
         await answer.promise;
         return generated("Late title");
       },
-    };
+    });
 
     const installer = await install(
       new TitleExtension(),

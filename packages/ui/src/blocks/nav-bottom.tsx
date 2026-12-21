@@ -6,7 +6,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@workspace/ui/components/sidebar";
-import { Bolt } from "lucide-react";
+import { Bolt } from "@workspace/ui/icons";
 import { useTranslation } from "react-i18next";
 
 export function NavBottom() {
@@ -24,7 +24,7 @@ export function NavBottom() {
           <Bolt strokeWidth={1.5} />
           <span>{t("settings.title")}</span>
           <ShortcutHint
-            className="ml-auto bg-card opacity-0 shadow-2xs transition-opacity group-hover/menu-button:opacity-100"
+            className="ml-auto opacity-0 transition-opacity group-hover/menu-button:opacity-100"
             id="open-settings"
           />
         </SidebarMenuButton>
