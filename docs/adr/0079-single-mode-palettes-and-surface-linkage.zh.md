@@ -2,7 +2,7 @@
 
 > 已被 [ADR-0067](./0067-declarative-css-themes-and-ui-parts.zh.md) 取代。
 
-[ADR-0052](./0052-generated-theme-pipeline.zh.md) 将**调色板（palette）**与**配方（recipe）**分离，让所有调色板共享同一套抬升语言，并以预编译类名落到页面上。Dracula 和 Catppuccin 这类经典调色板带来了初版管线尚未覆盖的三个诉求：只发布单个**模式（mode）**的调色板、用主题自身深浅墨色替代纯黑纯白的填充控件文字，以及跟随当前调色板一起切换的代码块、Diff 与终端颜色。
+[ADR-0078](./0078-generated-theme-pipeline.zh.md) 将**调色板（palette）**与**配方（recipe）**分离，让所有调色板共享同一套抬升语言，并以预编译类名落到页面上。Dracula 和 Catppuccin 这类经典调色板带来了初版管线尚未覆盖的三个诉求：只发布单个**模式（mode）**的调色板、用主题自身深浅墨色替代纯黑纯白的填充控件文字，以及跟随当前调色板一起切换的代码块、Diff 与终端颜色。
 
 ## 允许单模式调色板锁定当前模式
 

@@ -2,7 +2,7 @@
 
 > 中文副本。以 [`0067-declarative-css-themes-and-ui-parts.md`](./0067-declarative-css-themes-and-ui-parts.md) 为准。
 
-此前 [ADR-0052](./0052-generated-theme-pipeline.zh.md) 与 [ADR-0053](./0053-single-mode-palettes-and-surface-linkage.zh.md) 采用构建期 LCH 色阶与单一共用配方生成主题（`theme.generated.css`）。这套方案虽然保证了一致的对比度，却把所有皮肤都绑死在同一套表面阶梯、同一条边框公式和同一种阴影几何上，很难做出烟熏玻璃、磨砂瓷白、自定义边框粗细或零阴影纯扁平风格，也不利于为未来插件和样式片段开放清晰契约。
+此前 [ADR-0078](./0078-generated-theme-pipeline.zh.md) 与 [ADR-0079](./0079-single-mode-palettes-and-surface-linkage.zh.md) 采用构建期 LCH 色阶与单一共用配方生成主题（`theme.generated.css`）。这套方案虽然保证了一致的对比度，却把所有皮肤都绑死在同一套表面阶梯、同一条边框公式和同一种阴影几何上，很难做出烟熏玻璃、磨砂瓷白、自定义边框粗细或零阴影纯扁平风格，也不利于为未来插件和样式片段开放清晰契约。
 
 ## 直接通过 `--aify-*` 主题令牌声明主题
 

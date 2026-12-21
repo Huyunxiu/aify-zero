@@ -1,6 +1,6 @@
 # 装配比一次运行活得更久，靠的是持有
 
-中文副本。以 `0056-an-assembly-outlives-its-run-through-holds.md` 为准。
+中文副本。以 `0080-an-assembly-outlives-its-run-through-holds.md` 为准。
 
 会话的扩展在每次运行开始时装配，在运行结束时立刻拆掉。子代理、后台任务、定时器，以及标题
 生成这类扩展工作都比一次运行活得更久，于是这个拆解造成四类故障：

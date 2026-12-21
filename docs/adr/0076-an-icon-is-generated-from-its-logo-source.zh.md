@@ -1,6 +1,6 @@
 # 图标由它的 logo 源生成
 
-> 中文副本。以 `0036-an-icon-is-generated-from-its-logo-source.md` 为准。
+> 中文副本。以 `0076-an-icon-is-generated-from-its-logo-source.md` 为准。
 
 旧命令接受一张 PNG，把 `icon.icns`、`icon.png` 和 `icon.ico` 写进 `scripts/`。没有任何应用读
 这三个文件。应用真正读的文件靠人手工维护，于是它们漂移了：`packages/ui/src/assets/app-icon.svg`

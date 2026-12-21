@@ -2,7 +2,7 @@
 
 > 中文副本。以 [`0005-browser-signs-in-with-a-process-scoped-link.md`](./0005-browser-signs-in-with-a-process-scoped-link.md) 为准。
 
-> 已被 [ADR-0052](./0052-a-device-holds-its-own-access-token.zh.md) 取代：一台设备持有自己的访问令牌，不再有 cookie、登录票据和来源白名单。
+> 已被 [ADR-0077](./0077-a-device-holds-its-own-access-token.zh.md) 取代：一台设备持有自己的访问令牌，不再有 cookie、登录票据和来源白名单。
 
 浏览器不再依赖代理注入访问令牌：server 每次启动打印一条登录链接
 （`/?token=…`，落在 web 源上），页面把票据 POST 给 `/api/auth/login`，换到

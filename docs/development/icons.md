@@ -75,4 +75,4 @@ does not run in CI. A person runs it after a source change and commits the binar
 reports a stale icon.
 
 The reason for each rule is in
-[ADR 0036](../adr/0036-an-icon-is-generated-from-its-logo-source.md).
+[ADR 0076](../adr/0076-an-icon-is-generated-from-its-logo-source.md).

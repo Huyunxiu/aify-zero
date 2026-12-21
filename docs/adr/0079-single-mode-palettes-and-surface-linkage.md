@@ -2,7 +2,7 @@
 
 > Superseded by [ADR-0067](./0067-declarative-css-themes-and-ui-parts.md).
 
-[ADR-0052](./0052-generated-theme-pipeline.md) split **palette** from **recipe** so every palette shares one elevation language and reaches the page as compiled classes. Classic palettes such as Dracula and Catppuccin bring three requirements that the first version did not answer: a palette that only authors one **mode**, filled controls that use the theme's dark ink instead of stark black, and code blocks, diffs, and terminals that belong to the same palette.
+[ADR-0078](./0078-generated-theme-pipeline.md) split **palette** from **recipe** so every palette shares one elevation language and reaches the page as compiled classes. Classic palettes such as Dracula and Catppuccin bring three requirements that the first version did not answer: a palette that only authors one **mode**, filled controls that use the theme's dark ink instead of stark black, and code blocks, diffs, and terminals that belong to the same palette.
 
 ## Allow single-mode palettes to lock the active mode
 
