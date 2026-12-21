@@ -27,7 +27,7 @@ export type SessionLocks = {
   run<T>(key: string, task: () => T | Promise<T>): Promise<T>;
 };
 
-/** Create one lock registry. One runtime owns one registry. */
+/** Create one lock registry. Each owner keeps its own; no registry is shared. */
 export function createSessionLocks(): SessionLocks {
   const held = new AsyncLocalStorage<ReadonlySet<string>>();
   const tails = new Map<string, Promise<void>>();
