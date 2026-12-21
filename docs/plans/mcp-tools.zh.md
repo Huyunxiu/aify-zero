@@ -52,18 +52,18 @@ type McpServerConfig = {
 
 ## 模块
 
-| 路径                                                       | 职责                                                                              |
-| ---------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `packages/agent/src/mcp/config.ts`                         | `McpServerConfig` 的 zod schema 与默认值                                          |
-| `packages/agent/src/mcp/connection.ts`                     | 一个服务器：建连、握手、列工具、调用、关闭、初始化超时                            |
-| `packages/agent/src/mcp/manager.ts`                        | 进程级管理器：懒连接、租约式引用计数、状态表、空闲 5 分钟断开、失败缓存、配置失效 |
-| `packages/agent/src/mcp/tool.ts`                           | 把 MCP 工具包成本地工具：加前缀、读注解、规范化结果、截断                         |
-| `packages/agent/src/extensions/mcp.ts`                     | `McpExtension`：`init` 里借租约并注册工具，`dispose` 只归还引用                   |
-| `packages/server/src/mcp/host.ts`                          | 宿主：凭据、待完成授权流程、进程级管理器、变更对账                                |
-| `packages/server/src/session/agent.ts`                     | 把配置与单例传给 `createSessionAgent` 的 `extensions`                             |
-| `packages/server/src/serve.ts`                             | shutdown 时关闭管理器，收掉子进程                                                 |
-| `packages/server/src/routers/settings/settings.schema.ts`  | `mcpServers` 字段                                                                 |
-| `packages/server/src/routers/settings/settings.service.ts` | 保存前后交给宿主做跨范围校验与对账                                                |
+| 路径                                                       | 职责                                                                               |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `packages/agent/src/mcp/config.ts`                         | `McpServerConfig` 的 zod schema 与默认值                                           |
+| `packages/agent/src/mcp/connection.ts`                     | 一个服务器：建连、握手、列工具、调用、关闭、初始化超时                             |
+| `packages/agent/src/mcp/manager.ts`                        | 进程级管理器：懒连接、租约式引用计数、状态表、空闲 5 分钟断开、失败缓存、配置失效  |
+| `packages/agent/src/mcp/tool.ts`                           | 把 MCP 工具包成本地工具：加前缀、读注解、规范化结果、截断                          |
+| `packages/agent/src/extensions/mcp.ts`                     | `McpExtension`：`init` 里借租约并注册工具，`dispose` 只归还引用                    |
+| `packages/server/src/mcp/host.ts`                          | 宿主：凭据、待完成授权流程、进程级管理器、变更对账                                 |
+| `packages/server/src/session/host-assembly.ts`             | 装配宿主事实，并把 MCP 管理器与有效服务器传给 `createSessionAgent` 的 `extensions` |
+| `packages/server/src/serve.ts`                             | shutdown 时关闭管理器，收掉子进程                                                  |
+| `packages/server/src/routers/settings/settings.schema.ts`  | `mcpServers` 字段                                                                  |
+| `packages/server/src/routers/settings/settings.service.ts` | 保存前后交给宿主做跨范围校验与对账                                                 |
 
 ## 请求流
 

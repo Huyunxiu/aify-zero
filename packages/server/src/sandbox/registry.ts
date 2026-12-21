@@ -1,3 +1,4 @@
+import { BOT_SANDBOX_ADAPTERS } from "@workspace/agent-client";
 import type { BotSandboxConfig } from "@workspace/agent-client";
 import {
   APPLE_CONTAINER_ADAPTER,
@@ -14,6 +15,87 @@ import type {
 const ADAPTER_ENV = "AIFY_SANDBOX_ADAPTER";
 const IMAGE_ENV = "AIFY_SANDBOX_IMAGE";
 const DEFAULT_ADAPTER = "host";
+
+type EffectiveAdapter = Exclude<
+  (typeof BOT_SANDBOX_ADAPTERS)[number],
+  "inherit"
+>;
+
+const EFFECTIVE_ADAPTERS = BOT_SANDBOX_ADAPTERS.filter(
+  (adapter): adapter is EffectiveAdapter => adapter !== "inherit"
+);
+
+const ADAPTER_RANK: Record<EffectiveAdapter, number> = {
+  host: 0,
+  isolated: 1,
+  [APPLE_CONTAINER_ADAPTER]: 2,
+};
+
+function knownAdapter(name: string, fromEnv: boolean): EffectiveAdapter {
+  const match = EFFECTIVE_ADAPTERS.find((adapter) => adapter === name);
+  if (match !== undefined) {
+    return match;
+  }
+  const choices = `Use ${EFFECTIVE_ADAPTERS.map((adapter) => `"${adapter}"`).join(", ")}.`;
+  throw new Error(
+    fromEnv
+      ? `Unknown ${ADAPTER_ENV}: "${name}". ${choices}`
+      : `Unknown sandbox adapter: "${name}". ${choices}`
+  );
+}
+
+/**
+ * Resolve one Bot's effective adapter without acquiring a sandbox.
+ *
+ * `inherit` follows the runtime environment table. Unknown names fail as
+ * ADR-0008 requires; this function never degrades to `host`.
+ */
+function effectiveAdapter(
+  sandbox: BotSandboxConfig | undefined,
+  env: NodeJS.ProcessEnv
+): EffectiveAdapter {
+  if (sandbox !== undefined && sandbox.adapter !== "inherit") {
+    return knownAdapter(sandbox.adapter, false);
+  }
+  const name = (env[ADAPTER_ENV] ?? DEFAULT_ADAPTER).trim() || DEFAULT_ADAPTER;
+  return knownAdapter(name, true);
+}
+
+/**
+ * The stricter of two isolation levels, with the target Bot's container facts.
+ *
+ * Delegating can keep the parent's isolation or tighten it, never loosen it.
+ */
+export function clampSandbox(
+  parent: BotSandboxConfig,
+  target: BotSandboxConfig,
+  env: NodeJS.ProcessEnv
+): BotSandboxConfig {
+  const parentAdapter = effectiveAdapter(parent, env);
+  const targetAdapter = effectiveAdapter(target, env);
+  const adapter =
+    ADAPTER_RANK[parentAdapter] >= ADAPTER_RANK[targetAdapter]
+      ? parentAdapter
+      : targetAdapter;
+
+  return {
+    adapter,
+    ...(adapter === APPLE_CONTAINER_ADAPTER && target.image !== undefined
+      ? { image: target.image }
+      : {}),
+    isolateHome: target.isolateHome,
+  };
+}
+
+const ADAPTER_FACTORIES: Record<
+  EffectiveAdapter,
+  (image: string | undefined) => SandboxAdapter
+> = {
+  host: () => createHostSandboxAdapter(),
+  isolated: () => createIsolatedSandboxAdapter(),
+  [APPLE_CONTAINER_ADAPTER]: (image) =>
+    createAppleContainerSandboxAdapter(image === undefined ? {} : { image }),
+};
 
 interface CachedSandbox {
   readonly configKey: string;
@@ -87,17 +169,6 @@ export function createSandboxRegistry(
 
   const readEnv = (): NodeJS.ProcessEnv => options.env ?? process.env;
 
-  const resolveAdapterName = (
-    sandbox?: BotSandboxConfig
-  ): { adapterName: string; fromEnv: boolean } => {
-    if (sandbox && sandbox.adapter !== "inherit") {
-      return { adapterName: sandbox.adapter, fromEnv: false };
-    }
-    const envName =
-      (readEnv()[ADAPTER_ENV] ?? DEFAULT_ADAPTER).trim() || DEFAULT_ADAPTER;
-    return { adapterName: envName, fromEnv: true };
-  };
-
   const resolveContainerImage = (
     sandbox?: BotSandboxConfig
   ): string | undefined => {
@@ -110,9 +181,8 @@ export function createSandboxRegistry(
   };
 
   const getAdapter = (
-    name: string,
-    image: string | undefined,
-    fromEnv: boolean
+    name: EffectiveAdapter,
+    image: string | undefined
   ): SandboxAdapter => {
     const key =
       name === APPLE_CONTAINER_ADAPTER ? `${name}:${image ?? ""}` : name;
@@ -121,34 +191,7 @@ export function createSandboxRegistry(
       return cached;
     }
 
-    let adapter: SandboxAdapter;
-    switch (name) {
-      case "host": {
-        adapter = createHostSandboxAdapter();
-        break;
-      }
-      case "isolated": {
-        adapter = createIsolatedSandboxAdapter();
-        break;
-      }
-      case APPLE_CONTAINER_ADAPTER: {
-        adapter = createAppleContainerSandboxAdapter(
-          image === undefined ? {} : { image }
-        );
-        break;
-      }
-      default: {
-        if (fromEnv) {
-          throw new Error(
-            `Unknown ${ADAPTER_ENV}: "${name}". Use "host", "isolated" or "${APPLE_CONTAINER_ADAPTER}".`
-          );
-        }
-        throw new Error(
-          `Unknown sandbox adapter: "${name}". Use "host", "isolated" or "${APPLE_CONTAINER_ADAPTER}".`
-        );
-      }
-    }
-
+    const adapter = ADAPTER_FACTORIES[name](image);
     adapters.set(key, adapter);
     return adapter;
   };
@@ -172,7 +215,7 @@ export function createSandboxRegistry(
     },
 
     async acquire(input: AcquireSessionSandboxInput): Promise<Sandbox> {
-      const { adapterName, fromEnv } = resolveAdapterName(input.sandbox);
+      const adapterName = effectiveAdapter(input.sandbox, readEnv());
       const image =
         adapterName === APPLE_CONTAINER_ADAPTER
           ? resolveContainerImage(input.sandbox)
@@ -199,7 +242,7 @@ export function createSandboxRegistry(
         await disposeHandle(existing.handle);
       }
 
-      const adapter = getAdapter(adapterName, image, fromEnv);
+      const adapter = getAdapter(adapterName, image);
       const pending = adapter.acquire({
         id: input.sessionId,
         projectDirs: input.projectDirs,
