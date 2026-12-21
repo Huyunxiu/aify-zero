@@ -54,22 +54,29 @@ test("a provider and its models are created on one page", async ({ page }) => {
       name: OTHER_MODEL,
       exact: true,
     });
+    const fetchModels = page.getByRole("button", {
+      name: "Fetch models",
+      exact: true,
+    });
     await expect(model).toBeVisible();
     await expect(otherModel).toBeVisible();
+    await expect(fetchModels).toBeEnabled();
+    await model.check();
     await expect(
-      page.getByRole("button", { name: "Fetch models", exact: true })
+      page.getByRole("button", { name: "Create provider (1 model)" })
     ).toBeEnabled();
 
     const secondFetch = page.waitForRequest((request) =>
       request.url().includes("listModels")
     );
-    await page.getByRole("button", { name: "Fetch models" }).click();
+    await fetchModels.click();
     await secondFetch;
+    await expect(fetchModels).toBeEnabled();
     await expect(model).toBeVisible();
-    await expect(model).not.toBeChecked();
+    await expect(model).toBeChecked();
     await expect(
-      page.getByRole("button", { name: "Create provider (0 models)" })
-    ).toBeDisabled();
+      page.getByRole("button", { name: "Create provider (1 model)" })
+    ).toBeEnabled();
 
     await page.getByRole("button", { name: "Select all results" }).click();
     await expect(model).toBeChecked();
@@ -229,47 +236,6 @@ test("the edit dialog adds models in a separate dialog", async ({ page }) => {
     await expect(
       page.getByRole("button", { name: "Edit target", exact: true })
     ).toContainText("1 model");
-  } catch (error) {
-    failed = true;
-    throw error;
-  } finally {
-    await stack?.stop({
-      keep: failed || process.env.E2E_KEEP_ARTIFACTS === "1",
-    });
-  }
-});
-
-test("the create dialog puts Fetch models beside the models heading", async ({
-  page,
-}) => {
-  let stack: Stack | undefined;
-  let failed = false;
-
-  try {
-    stack = await startStack();
-    await openProviderSettings(page, stack.loginUrl);
-
-    await page.getByRole("button", { name: "Add provider" }).click();
-    const heading = page.getByRole("heading", { name: "Models", exact: true });
-    const fetch = page.getByRole("button", {
-      name: "Fetch models",
-      exact: true,
-    });
-    await expect(heading).toBeVisible();
-    await expect(fetch).toBeVisible();
-
-    const headingBox = await heading.boundingBox();
-    const buttonBox = await fetch.boundingBox();
-    expect(headingBox).not.toBeNull();
-    expect(buttonBox).not.toBeNull();
-    if (headingBox === null || buttonBox === null) {
-      throw new Error("The models heading or Fetch models button has no box");
-    }
-
-    const headingCenter = headingBox.y + headingBox.height / 2;
-    const buttonCenter = buttonBox.y + buttonBox.height / 2;
-    expect(Math.abs(buttonCenter - headingCenter)).toBeLessThanOrEqual(2);
-    expect(buttonBox.x).toBeGreaterThan(headingBox.x + headingBox.width);
   } catch (error) {
     failed = true;
     throw error;

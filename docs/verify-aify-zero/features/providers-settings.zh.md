@@ -10,11 +10,12 @@
 - 全局设置分五节：`General`、`Appearance`、`Shortcuts`、`Providers`、`MCP servers`。每节是
   `/settings/` 下的一个路由。
 - 供应商：`Add provider` 打开一个对话框，里面有预设选择、`Protocol`、`API URL`、`API key`
-  和模型区。按 `Fetch models` 在同一张对话框里拉供应商的模型列表。供应商行点开就在原地
-  编辑；启用和删除都在那个编辑器里。
+  和模型区。按 `Fetch models` 在同一张对话框里拉供应商的模型列表；按钮一直可用，再按
+  一次会刷新列表。供应商行点开就在原地编辑；启用和删除都在那个编辑器里。
 - 模型：新建和编辑共用同一个选择器。新建在 `Fetch models` 后内联显示；编辑的 `Add models`
-  用对话框打开。搜索框过滤列表，没有精确匹配时也可以直接填模型 id。模型带自己的输入种类；
-  会话会拒绝模型不接受的输入种类。
+  用对话框打开。再次拉取后保留已选模型。搜索按模型 id 或显示名过滤，忽略大小写；没有 id
+  或显示名精确匹配（忽略大小写）时，也可以直接填模型 id。模型带自己的输入种类；会话会
+  拒绝模型不接受的输入种类。
 - 密钥可以来自环境变量。编辑器会在 `API key` 下写 `Key from environment: <名字>`，库里
   不存密钥。
 - Bot 设置：Bot 的行菜单提供 `Configure`。分区是「通用」「模型与提示词」「Skills」「记忆」
@@ -54,8 +55,8 @@ vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario edit-then-answer
    `Delete this provider?`，有模型时问 `Delete it with <n> models?`。
 
 主路径再建一个供应商：按 `Fetch models`，勾一个模型，按 `Create provider (1 model)`。
-如果 API 地址答不上，列表会显示错误；在搜索框里填一个模型 id 就能继续。空列表会
-报错，但搜索框同样可以填模型 id。
+再按一次 `Fetch models` 会刷新列表，已选模型仍保持选中。如果 API 地址答不上，列表会显示
+错误；在搜索框里填一个模型 id 就能继续。空列表会报错，但搜索框同样可以填模型 id。
 
 添加对话框也接受手填模型 id。点弹窗外或按 Esc 关闭时，不会添加本次勾选的模型。
 

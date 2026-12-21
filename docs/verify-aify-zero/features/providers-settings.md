@@ -9,12 +9,13 @@ the provider list, the model list under a provider, and the two ways a person re
   `MCP servers`. Each is a route under `/settings/`.
 - Providers: `Add provider` opens one dialog with the preset picker, `Protocol`, `API URL`,
   `API key`, and the models. `Fetch models` loads the provider's model list in the same
-  dialog. A provider row opens its editor in place; that editor switches the provider active
-  and deletes it.
+  dialog. The button stays available; use it again to refresh the list. A provider row opens
+  its editor in place; that editor switches the provider active and deletes it.
 - Models: Create and edit share one picker. Create shows it inline after `Fetch models`; the
-  editor's `Add models` opens it in a dialog. It filters from the search field and accepts a
-  model id when the list has no exact match. A model carries its input kinds; the session
-  refuses an input kind that the model does not accept.
+  editor's `Add models` opens it in a dialog. A refresh keeps the selected models. The search
+  matches a model id or name and ignores case. When no model has an id or name that matches
+  the typed text exactly, the picker shows the typed text as a model id. A model carries its
+  input kinds; the session refuses an input kind that the model does not accept.
 - A key can come from the environment. The editor then says
   `Key from environment: <NAME>` under `API key`, and no key is stored.
 - Bot settings: a Bot's row menu offers `Configure`. The sections are `General`, `Model &
@@ -58,7 +59,8 @@ Manual path:
    does.
 
 For the primary path, create another provider: press `Fetch models`, select a model, and
-press `Create provider (1 model)`. If the API URL does not answer, the list shows an error.
+press `Create provider (1 model)`. Press `Fetch models` again to refresh the list; the
+selected model stays selected. If the API URL does not answer, the list shows an error.
 Type a model id into the search field to continue. An empty list is an error, and the
 search field still accepts a model id.
 

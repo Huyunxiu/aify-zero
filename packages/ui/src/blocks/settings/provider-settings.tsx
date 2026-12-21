@@ -480,8 +480,11 @@ function ProviderWorkbench(props: {
     }),
     [draft.baseURL, draft.apiKey, keyEnv, headers]
   );
-  const { modelList, reset: resetModelList } =
-    useProviderModelList(modelSource);
+  const {
+    modelList,
+    reload: reloadModelList,
+    reset: resetModelList,
+  } = useProviderModelList(modelSource);
 
   useEffect(() => {
     if (editingModelId) {
@@ -568,8 +571,7 @@ function ProviderWorkbench(props: {
   };
 
   const openAddModels = () => {
-    resetModelList();
-    modelList.retry();
+    reloadModelList();
     setAddSelection([]);
     setAddOpen(true);
   };

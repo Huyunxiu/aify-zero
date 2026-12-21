@@ -27,6 +27,17 @@ function providerModelRow(id: string, name: string): ProviderModelRow {
   return { active: true, id, name };
 }
 
+function modelTextKeys(model: Pick<ListedModel, "id" | "name">): string[] {
+  return [model.id.toLowerCase(), model.name.toLowerCase()];
+}
+
+function modelMatchesText(
+  model: Pick<ListedModel, "id" | "name">,
+  needle: string
+): boolean {
+  return modelTextKeys(model).some((key) => key.includes(needle));
+}
+
 function listedModelRow(listed: ListedModel): ProviderModelRow {
   // The model schema needs both modality lists. A partial answer stays unset.
   const modalities =
@@ -54,6 +65,7 @@ export function useProviderModelList(
   source: Parameters<typeof client.setting.listModels>[0]
 ): {
   modelList: ProviderModelList;
+  reload: () => void;
   reset: () => void;
 } {
   const [phase, setPhase] = useState<ProviderModelList["phase"]>("idle");
@@ -94,6 +106,11 @@ export function useProviderModelList(
     setPhase("idle");
   }, []);
 
+  const reload = useCallback(() => {
+    reset();
+    void load();
+  }, [load, reset]);
+
   useEffect(
     () => () => {
       requestSeq.current += 1;
@@ -103,6 +120,7 @@ export function useProviderModelList(
 
   return {
     modelList: { error, models, phase, retry },
+    reload,
     reset,
   };
 }
@@ -125,17 +143,12 @@ export function ProviderModelPicker(props: {
   const needle = query.trim();
   const needleLower = needle.toLowerCase();
   const listed = models.filter((model) => !unavailable.has(model.id));
-  const visible = listed.filter(
-    (model) =>
-      needleLower.length === 0 ||
-      model.id.toLowerCase().includes(needleLower) ||
-      model.name.toLowerCase().includes(needleLower)
+  const visible = listed.filter((model) =>
+    modelMatchesText(model, needleLower)
   );
   const knownKeys = new Set([
-    ...[...models, ...props.selected].flatMap((model) => [
-      model.id.toLowerCase(),
-      model.name.toLowerCase(),
-    ]),
+    ...models.flatMap((model) => modelTextKeys(model)),
+    ...props.selected.flatMap((model) => modelTextKeys(model)),
     ...[...unavailable].map((id) => id.toLowerCase()),
   ]);
   const showManual = needle.length > 0 && !knownKeys.has(needleLower);
