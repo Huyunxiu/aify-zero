@@ -3,9 +3,9 @@
  *
  * Every path is relative, ends in `.md`, and resolves inside its scope root
  * after following symlinks. Writes land atomically via a temporary file rename
- * inside the same directory, and mutations serialize per `(scope, scopeId)`
- * queue. When `caller === "dream"`, any write, edit, or delete targeting
- * `PINNED.md` is rejected in code.
+ * inside the same directory, and mutations serialize per `(scope, scopeId)`.
+ * When `caller === "dream"`, any write, edit, or delete targeting `PINNED.md`
+ * is rejected in code.
  *
  * @module
  */

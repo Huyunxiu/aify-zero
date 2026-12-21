@@ -9,14 +9,13 @@ import type { MemoryLifecycleEvent } from "../memory/adapter";
 import type { SessionStore } from "./session-store";
 import type { TranscriptIndex } from "./transcript-index";
 import type { TurnBranch } from "./turn-branch";
-import type { SettledTurn, TurnStore } from "./turn-store";
+import type { TurnStore } from "./turn-store";
 
 export type SessionLifecycleDeps = {
   readonly sessions: SessionStore;
   readonly turns: TurnStore;
   readonly branch: TurnBranch;
   readonly transcripts: TranscriptIndex;
-  /** Receives one neutral lifecycle event after the session write lands. */
   readonly onMemoryLifecycleEvent?: (
     event: MemoryLifecycleEvent
   ) => Promise<void> | void;
@@ -55,11 +54,6 @@ export class SessionLifecycle {
     } catch (error) {
       logger.warn(`[memory] lifecycle event ${event.type} failed`, error);
     }
-  }
-
-  /** Index one settled turn for recall. */
-  async turnSettled(settled: SettledTurn): Promise<void> {
-    await this.#transcripts.indexSettledTurn(settled);
   }
 
   async promoteSession(sessionId: string): Promise<number> {
@@ -112,8 +106,6 @@ export class SessionLifecycle {
     deletedAt: Date
   ): Promise<{ removed: boolean; sessionIds: string[] }> {
     const result = await this.#sessions.deleteSession(sessionId, deletedAt);
-    // A soft delete hides the sessions from every query, so their recall rows
-    // would never be read again: drop them here instead of keeping the words.
     for (const removedId of result.sessionIds) {
       await this.#transcripts.removeSession(removedId);
       await this.#emitMemoryEvent({

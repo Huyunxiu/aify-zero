@@ -149,7 +149,7 @@ export class SQLiteStore
     this.#transcripts = new TranscriptIndex(db);
     this.#sessions = new SessionStore(db);
     const onTurnSettled = async (settled: SettledTurn): Promise<void> => {
-      await this.#lifecycle.turnSettled(settled);
+      await this.#transcripts.indexSettledTurn(settled);
     };
     this.#turns = new TurnStore(db, {
       events: eventLog,
