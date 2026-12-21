@@ -1,8 +1,8 @@
 import type { AgentStreamEvent } from "@workspace/agent-client";
 import type { Sandbox } from "@workspace/sandbox";
+import type { ModelEffort } from "@workspace/shared/constants";
+import type { ModelRef } from "@workspace/shared/model";
 
-import { AgentState } from "./agent-state";
-import type { AgentStateOptions } from "./agent-state";
 import type { ArtifactStorePort } from "./artifacts";
 import type {
   CompactionPolicyOverrides,
@@ -36,7 +36,9 @@ export interface AgentStreamEventController {
   error: (error: unknown) => void;
 }
 
-export type AgentContextOptions = AgentStateOptions & {
+export type AgentContextOptions = {
+  model: ModelRef;
+  modelEffort?: ModelEffort;
   /**
    * 当前会话 id。后台任务的归属、以及取消和执行器回写都以它为界。
    */
@@ -132,7 +134,9 @@ export type AgentContextOptions = AgentStateOptions & {
    */
   sandbox: Sandbox;
 };
-export class AgentContext extends AgentState {
+export class AgentContext {
+  model: ModelRef;
+  modelEffort?: ModelEffort;
   projectDirs: readonly string[];
   /** 主目录，即 `projectDirs[0]`。构造时保证存在。 */
   readonly primaryProjectDir: string;
@@ -171,13 +175,14 @@ export class AgentContext extends AgentState {
   readonly sandbox: Sandbox;
 
   constructor(options: AgentContextOptions) {
-    super(options);
     // 主目录是数组的约定，不是独立字段：这里拆出来让类型收窄，避免每个
     // 消费点都对 `projectDirs[0]` 做一次 undefined 判断。
     const [primaryProjectDir, ...otherProjectDirs] = options.projectDirs;
     if (!primaryProjectDir) {
       throw new Error("AgentContext requires at least one project directory");
     }
+    this.model = options.model;
+    this.modelEffort = options.modelEffort;
     this.projectDirs = [primaryProjectDir, ...otherProjectDirs];
     this.primaryProjectDir = primaryProjectDir;
     this.sessionId = options.sessionId;
