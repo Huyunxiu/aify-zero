@@ -1208,6 +1208,24 @@ describe(ArtifactPage, () => {
     mounted.unmount();
   });
 
+  test("shows the missing state when the requested revision is gone", async () => {
+    setupHtmlArtifacts([makeDetail("art-1", [2, 3])]);
+    const mounted = mountWithQuery(
+      <ArtifactPage
+        artifactId="art-1"
+        requestedRevision={1}
+        sessionId="sess-1"
+      />
+    );
+    await waitForUi(() => {
+      expect(
+        mounted.container.querySelector('[data-part="artifact-missing"]')
+      ).not.toBeNull();
+      expect(mounted.container.querySelector("iframe")).toBeNull();
+    });
+    mounted.unmount();
+  });
+
   test("shows the missing state when artifact.get fails", async () => {
     getArtifactMock.mockRejectedValue(new Error("not found"));
     const mounted = mountWithQuery(
@@ -1332,6 +1350,19 @@ describe(ArtifactPage, () => {
     ).toStrictEqual([
       ["artifacts", "sess-1"],
       ["artifact-detail", "art-1"],
+      ["bot-artifacts"],
+    ]);
+  });
+
+  test("invalidates every Detail and Bot Artifacts for a session change", async () => {
+    const queryClient = new QueryClient();
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    await invalidateArtifacts(queryClient, { sessionId: "sess-1" });
+    expect(
+      invalidate.mock.calls.map(([filters]) => filters?.queryKey)
+    ).toStrictEqual([
+      ["artifacts", "sess-1"],
+      ["artifact-detail"],
       ["bot-artifacts"],
     ]);
   });

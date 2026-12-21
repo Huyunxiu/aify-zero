@@ -36,6 +36,7 @@ import type { SubmitMode } from "../hooks/use-agent-session";
 import { useReadMark } from "../hooks/use-read-mark";
 import { DEFAULT_LANG, isLang } from "../i18n";
 import { invalidateAllowRuleTargets } from "../lib/allow-rule-targets";
+import { invalidateArtifacts } from "../lib/artifacts-changed";
 import { client, queryClient } from "../lib/orpc";
 import type { SessionClient } from "../lib/session-client";
 import { takeComposerFocusRequest } from "../lib/composer-focus";
@@ -302,10 +303,7 @@ export function Conversation({
 
   React.useEffect(() => {
     if (sessionId && artifactCount > 0) {
-      void Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["artifacts", sessionId] }),
-        queryClient.invalidateQueries({ queryKey: ["artifact-detail"] }),
-      ]);
+      void invalidateArtifacts(queryClient, { sessionId });
     }
   }, [artifactCount, sessionId]);
 

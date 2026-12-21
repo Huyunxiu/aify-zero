@@ -1,185 +1,14 @@
-import { useQuery } from "@tanstack/react-query";
-import type {
-  ArtifactDetail,
-  ArtifactKind,
-  ArtifactRevision,
-} from "@workspace/agent-client";
-import { Badge } from "@workspace/ui/components/badge";
-import { LayersIcon, XIcon } from "@workspace/ui/icons";
-import { client } from "@workspace/ui/lib/orpc";
+import type { ArtifactDetail, ArtifactRevision } from "@workspace/agent-client";
+import { LayersIcon } from "@workspace/ui/icons";
 import { cn } from "@workspace/ui/lib/utils";
-import * as React from "react";
+import type * as React from "react";
 import { useTranslation } from "react-i18next";
 
 import { Hint } from "../session-panel/hint";
-import { ArtifactKindIcon } from "./artifact-kind-icon";
+import { useArtifactDetail } from "./artifact-detail-hooks";
 import { ArtifactPreview } from "./artifact-preview";
 import { ArtifactRevisionControls } from "./artifact-toolbar";
-import { artifactFileUrl, useArtifactPreviewLinks } from "./artifact-url";
-
-export type ArtifactDetailTabDescriptor = {
-  readonly artifactId: string;
-  readonly kind: ArtifactKind;
-  readonly pinnedRevisionId?: string;
-  readonly pinnedRevisionNumber?: number;
-  readonly title: string;
-};
-
-type ArtifactDetailTabsState = {
-  readonly activeTabId: string | null;
-  readonly tabs: readonly ArtifactDetailTabDescriptor[];
-};
-
-type ArtifactDetailTabsAction =
-  | { readonly type: "clearPin"; readonly artifactId: string }
-  | { readonly type: "close"; readonly artifactId: string }
-  | { readonly type: "open"; readonly tab: ArtifactDetailTabDescriptor }
-  | { readonly type: "reset" }
-  | { readonly type: "select"; readonly artifactId: string };
-
-function artifactDetailTabsReducer(
-  state: ArtifactDetailTabsState,
-  action: ArtifactDetailTabsAction
-): ArtifactDetailTabsState {
-  switch (action.type) {
-    case "reset": {
-      return state.tabs.length === 0 && state.activeTabId === null
-        ? state
-        : { activeTabId: null, tabs: [] };
-    }
-    case "open": {
-      if (state.tabs.some((tab) => tab.artifactId === action.tab.artifactId)) {
-        return state.activeTabId === action.tab.artifactId
-          ? state
-          : { ...state, activeTabId: action.tab.artifactId };
-      }
-      return {
-        activeTabId: action.tab.artifactId,
-        tabs: [...state.tabs, action.tab],
-      };
-    }
-    case "select": {
-      if (
-        state.activeTabId === action.artifactId ||
-        !state.tabs.some((tab) => tab.artifactId === action.artifactId)
-      ) {
-        return state;
-      }
-      return { ...state, activeTabId: action.artifactId };
-    }
-    case "close": {
-      const index = state.tabs.findIndex(
-        (tab) => tab.artifactId === action.artifactId
-      );
-      if (index === -1) {
-        return state;
-      }
-      const tabs = state.tabs.filter(
-        (tab) => tab.artifactId !== action.artifactId
-      );
-      const activeTabId =
-        state.activeTabId === action.artifactId
-          ? ((tabs[index] ?? tabs[index - 1] ?? null)?.artifactId ?? null)
-          : state.activeTabId;
-      return { activeTabId, tabs };
-    }
-    case "clearPin": {
-      return {
-        ...state,
-        tabs: state.tabs.map((tab) =>
-          tab.artifactId === action.artifactId
-            ? {
-                ...tab,
-                pinnedRevisionId: undefined,
-                pinnedRevisionNumber: undefined,
-              }
-            : tab
-        ),
-      };
-    }
-    default: {
-      const unhandled: never = action;
-      return unhandled;
-    }
-  }
-}
-
-/** Tabs and active selection for artifact detail views beside the list. */
-export function useArtifactDetailTabs() {
-  return React.useReducer(artifactDetailTabsReducer, {
-    activeTabId: null,
-    tabs: [],
-  });
-}
-
-export type ArtifactDetailTabStripProps = {
-  readonly activeTabId: string | null;
-  readonly onCloseTab: (artifactId: string) => void;
-  readonly onSelectTab: (artifactId: string) => void;
-  readonly tabs: readonly ArtifactDetailTabDescriptor[];
-};
-
-/** Tabs for the open artifact detail views beside the artifact list. */
-export function ArtifactDetailTabStrip({
-  activeTabId,
-  onCloseTab,
-  onSelectTab,
-  tabs,
-}: ArtifactDetailTabStripProps) {
-  const { t } = useTranslation();
-
-  return (
-    <div
-      aria-label={t("artifacts.openViews")}
-      className="flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-b px-2"
-      data-part="artifact-detail-tabs"
-      role="tablist"
-    >
-      {tabs.map((tab) => {
-        const active = tab.artifactId === activeTabId;
-        return (
-          <div
-            className={cn(
-              "flex max-w-60 shrink-0 items-center rounded-md border text-xs transition-colors",
-              active
-                ? "border-border bg-accent text-accent-foreground"
-                : "border-transparent text-muted-foreground hover:bg-accent/50"
-            )}
-            key={tab.artifactId}
-          >
-            <button
-              aria-selected={active}
-              className="flex min-w-0 items-center gap-1.5 px-2 py-1 text-left"
-              onClick={() => onSelectTab(tab.artifactId)}
-              role="tab"
-              title={tab.title}
-              type="button"
-            >
-              <ArtifactKindIcon
-                className="size-3.5 shrink-0 text-muted-foreground"
-                kind={tab.kind}
-              />
-              <span className="max-w-36 truncate font-medium">{tab.title}</span>
-              {tab.pinnedRevisionNumber !== undefined ? (
-                <Badge className="h-4 px-1 text-xs" variant="secondary">
-                  v{tab.pinnedRevisionNumber}
-                </Badge>
-              ) : null}
-            </button>
-            <button
-              aria-label={t("panel.closeTab", { name: tab.title })}
-              className="mr-1 inline-flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-background/60 hover:text-foreground"
-              onClick={() => onCloseTab(tab.artifactId)}
-              type="button"
-            >
-              <XIcon className="size-3" />
-            </button>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
+import { artifactFileUrl } from "./artifact-url";
 
 export type ArtifactDetailActionsContext = {
   readonly activeRevision: ArtifactRevision;
@@ -190,7 +19,7 @@ export type ArtifactDetailActionsContext = {
 export type ArtifactDetailTabProps = {
   readonly active: boolean;
   readonly artifactId: string;
-  readonly onPinnedRevisionUnavailable: () => void;
+  readonly onPinnedRevisionUnavailable?: () => void;
   readonly pinnedRevisionId?: string;
   readonly pinnedRevisionNumber?: number;
   readonly renderActions: (
@@ -211,63 +40,26 @@ export function ArtifactDetailTab({
   renderActions,
 }: ArtifactDetailTabProps) {
   const { t } = useTranslation();
-  const [mode, setMode] = React.useState<"preview" | "source">("preview");
-  const [reloadKey, setReloadKey] = React.useState(0);
-  const [selectedRevisionId, setSelectedRevisionId] = React.useState<
-    string | null
-  >(null);
-  const reportedMissingRef = React.useRef<string | null>(null);
-
-  const detailQuery = useQuery({
-    queryKey: ["artifact-detail", artifactId],
-    queryFn: () => client.artifact.get({ artifactId }),
+  const {
+    activeRevision,
+    detail,
+    detailQuery,
+    htmlLocation,
+    localEntryPath,
+    mode,
+    openExternal,
+    reload,
+    reloadKey,
+    revisions,
+    selectRevision,
+    setMode,
+  } = useArtifactDetail({
+    artifactId,
     enabled: active,
+    onPinnedRevisionUnavailable,
+    pinnedRevisionId,
+    pinnedRevisionNumber,
   });
-
-  const detail = detailQuery.data;
-  const revisions = detail?.revisions ?? [];
-  const latestRevision = revisions.at(-1) ?? detail?.currentRevision;
-  const selectedRevision =
-    selectedRevisionId !== null
-      ? revisions.find((revision) => revision.id === selectedRevisionId)
-      : undefined;
-  const pinnedKey =
-    pinnedRevisionNumber !== undefined
-      ? `number:${pinnedRevisionNumber}`
-      : pinnedRevisionId !== undefined
-        ? `id:${pinnedRevisionId}`
-        : null;
-  const pinnedRevision =
-    pinnedRevisionNumber !== undefined
-      ? revisions.find(
-          (revision) => revision.revisionNumber === pinnedRevisionNumber
-        )
-      : pinnedRevisionId !== undefined
-        ? revisions.find((revision) => revision.id === pinnedRevisionId)
-        : undefined;
-  const activeRevision = selectedRevision ?? pinnedRevision ?? latestRevision;
-
-  React.useEffect(() => {
-    reportedMissingRef.current = null;
-  }, [pinnedKey]);
-
-  React.useEffect(() => {
-    if (
-      detail === undefined ||
-      pinnedKey === null ||
-      pinnedRevision !== undefined
-    ) {
-      return;
-    }
-    if (reportedMissingRef.current === pinnedKey) {
-      return;
-    }
-    reportedMissingRef.current = pinnedKey;
-    onPinnedRevisionUnavailable();
-  }, [detail, onPinnedRevisionUnavailable, pinnedKey, pinnedRevision]);
-
-  const { htmlLocation, localEntryPath, openExternal } =
-    useArtifactPreviewLinks(detail, activeRevision);
 
   if (detailQuery.isPending && detail === undefined) {
     return <Hint>{t("artifacts.loading")}</Hint>;
@@ -311,12 +103,8 @@ export function ArtifactDetailTab({
             mode={mode}
             onModeChange={setMode}
             onNavigateHtml={htmlLocation.navigate}
-            onReload={() => setReloadKey((key) => key + 1)}
-            onSelectRevision={(revision) => {
-              setSelectedRevisionId(
-                revision.id === latestRevision?.id ? null : revision.id
-              );
-            }}
+            onReload={reload}
+            onSelectRevision={selectRevision}
             revisions={revisions}
           />
         </div>
