@@ -329,6 +329,34 @@ export class SessionStore implements Pick<
     return rows.map(normalizeSessionRow);
   }
 
+  /**
+   * Every session row's stream marker, for the idle compression pass.
+   *
+   * A soft-deleted session is included on purpose: its log still takes disk
+   * space, and no reader waits for it.
+   */
+  async listSessionStreamStates(): Promise<
+    { id: string; activeStreamId: string | null }[]
+  > {
+    return await this.#db
+      .select({
+        id: session_table.id,
+        activeStreamId: session_table.activeStreamId,
+      })
+      .from(session_table);
+  }
+
+  /** Non-deleted main session ids, for the recall index backfill. */
+  async listMainSessionIds(): Promise<string[]> {
+    const rows = await this.#db
+      .select({ id: session_table.id })
+      .from(session_table)
+      .where(
+        and(eq(session_table.kind, "main"), isNull(session_table.deletedAt))
+      );
+    return rows.map((row) => row.id);
+  }
+
   async getSessionById(sessionId: string): Promise<StoredSessionModel | null> {
     const [session] = await this.#db
       .select()

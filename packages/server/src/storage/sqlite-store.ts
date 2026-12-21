@@ -37,9 +37,6 @@ import type {
   TurnWrite,
 } from "@workspace/agent/store";
 import type { Database, SessionInsertModel, SessionModel } from "@workspace/db";
-import { session_table } from "@workspace/db";
-import { logger } from "@workspace/shared/logger";
-import { and, eq, isNotNull, isNull } from "drizzle-orm";
 
 import type { MemoryLifecycleEvent } from "../memory/adapter";
 import type {
@@ -55,13 +52,15 @@ import {
 import type { ForkArtifactReferences } from "./artifact-fork-references";
 import { SqliteEventLog } from "./event-log/sqlite";
 import type { SessionEventLog } from "./event-log/types";
-import { DEFAULT_COMPRESS_IDLE_DAYS, isColdEventLog } from "./event-log/types";
+import { DEFAULT_COMPRESS_IDLE_DAYS } from "./event-log/types";
 import { InboxStore } from "./inbox-store";
 import { OutboxStore } from "./outbox-store";
 import { RunStore } from "./run-store";
 import { SessionEventStore } from "./session-event-store";
+import { SessionLifecycle } from "./session-lifecycle";
 import { createSessionLocks } from "./session-lock";
 import type { SessionLocks } from "./session-lock";
+import { SessionMaintenance } from "./session-maintenance";
 import { SessionStore } from "./session-store";
 import type { StoredSessionModel } from "./session-store";
 import { StepStore } from "./step-store";
@@ -69,6 +68,7 @@ import { TimerStore } from "./timer-store";
 import { TranscriptIndex } from "./transcript-index";
 import { TurnBranch } from "./turn-branch";
 import { TurnStore } from "./turn-store";
+import type { SettledTurn } from "./turn-store";
 
 export { DEFAULT_SESSION_PAGE_SIZE } from "./session-store";
 export { DEFAULT_SESSION_EVENT_PAGE_SIZE } from "./session-event-store";
@@ -94,6 +94,15 @@ export type SQLiteStoreOptions = {
   readonly locks?: SessionLocks;
   /** The idle days before a hot log becomes cold; 0 disables compression. */
   readonly compressIdleDays?: number;
+  /**
+   * Receives one neutral lifecycle event after a session write lands.
+   *
+   * The composition root binds the Memory Adapter here at construction: the
+   * adapter reads from this store, so it exists after the store does.
+   */
+  readonly onMemoryLifecycleEvent?: (
+    event: MemoryLifecycleEvent
+  ) => Promise<void> | void;
   /**
    * The source Artifact ids of a Fork and the Fork's own Artifact ids.
    *
@@ -122,83 +131,66 @@ export class SQLiteStore
   readonly #branch: TurnBranch;
   readonly #steps: StepStore;
   readonly #events: SessionEventStore;
-  readonly #eventLog: SessionEventLog;
   readonly #inbox: InboxStore;
   readonly #outbox: OutboxStore;
   readonly #timers: TimerStore;
   readonly #runs: RunStore;
   readonly #transcripts: TranscriptIndex;
-  readonly #locks: SessionLocks;
-  readonly #compressIdleDays: number;
   readonly #forkArtifactReferences:
     | ((sessionId: string) => Promise<ForkArtifactReferences>)
     | undefined;
-  readonly #db: Database;
-  #memoryListener:
-    | ((event: MemoryLifecycleEvent) => Promise<void> | void)
-    | undefined;
+  readonly #lifecycle: SessionLifecycle;
+  readonly #maintenance: SessionMaintenance;
 
   constructor(db: Database, options: SQLiteStoreOptions = {}) {
-    this.#db = db;
     this.#forkArtifactReferences = options.forkArtifactReferences;
-    this.#locks = options.locks ?? createSessionLocks();
-    this.#eventLog = options.eventLog ?? new SqliteEventLog(db, this.#locks);
-    this.#compressIdleDays =
-      options.compressIdleDays ?? DEFAULT_COMPRESS_IDLE_DAYS;
+    const locks = options.locks ?? createSessionLocks();
+    const eventLog = options.eventLog ?? new SqliteEventLog(db, locks);
     this.#transcripts = new TranscriptIndex(db);
     this.#sessions = new SessionStore(db);
-    const onTurnSettled = async (settled: {
-      sessionId: string;
-      turnId: string;
-      turn: AgentTurn<AgentToolSet>;
-      settledAt: number;
-    }): Promise<void> => {
-      await this.#transcripts.indexSettledTurn(settled);
+    const onTurnSettled = async (settled: SettledTurn): Promise<void> => {
+      await this.#lifecycle.turnSettled(settled);
     };
     this.#turns = new TurnStore(db, {
-      events: this.#eventLog,
-      locks: this.#locks,
+      events: eventLog,
+      locks,
       onSettled: onTurnSettled,
     });
-    this.#branch = new TurnBranch(db, this.#eventLog);
+    this.#branch = new TurnBranch(db, eventLog);
     this.#steps = new StepStore(db, {
-      events: this.#eventLog,
-      locks: this.#locks,
+      events: eventLog,
+      locks,
       resolveTurnOwner: (sessionId, turnId) =>
         this.#branch.findTurnOwnerSessionId(sessionId, turnId),
     });
     this.#events = new SessionEventStore({
-      events: this.#eventLog,
-      locks: this.#locks,
+      events: eventLog,
+      locks,
     });
     this.#inbox = new InboxStore(db, {
-      events: this.#eventLog,
-      locks: this.#locks,
+      events: eventLog,
+      locks,
       onSettled: onTurnSettled,
     });
-    this.#outbox = new OutboxStore(db, this.#eventLog);
+    this.#outbox = new OutboxStore(db, eventLog);
     this.#timers = new TimerStore(db);
-    this.#runs = new RunStore({ events: this.#eventLog, locks: this.#locks });
-  }
-
-  /** Register a Memory Adapter listener for neutral store lifecycle events. */
-  setMemoryLifecycleListener(
-    listener:
-      | ((event: MemoryLifecycleEvent) => Promise<void> | void)
-      | undefined
-  ): void {
-    this.#memoryListener = listener;
-  }
-
-  async #emitMemoryEvent(event: MemoryLifecycleEvent): Promise<void> {
-    if (this.#memoryListener === undefined) {
-      return;
-    }
-    try {
-      await this.#memoryListener(event);
-    } catch (error) {
-      logger.warn(`[memory] lifecycle event ${event.type} failed`, error);
-    }
+    this.#runs = new RunStore({ events: eventLog, locks });
+    this.#lifecycle = new SessionLifecycle({
+      sessions: this.#sessions,
+      turns: this.#turns,
+      branch: this.#branch,
+      transcripts: this.#transcripts,
+      ...(options.onMemoryLifecycleEvent === undefined
+        ? {}
+        : { onMemoryLifecycleEvent: options.onMemoryLifecycleEvent }),
+    });
+    this.#maintenance = new SessionMaintenance({
+      sessions: this.#sessions,
+      turns: this.#turns,
+      transcripts: this.#transcripts,
+      eventLog,
+      compressIdleDays: options.compressIdleDays ?? DEFAULT_COMPRESS_IDLE_DAYS,
+    });
   }
 
   /** The recall index, for the Bot Memory tools. */
@@ -215,43 +207,7 @@ export class SQLiteStore
    * @returns how many sessions became cold.
    */
   async compressIdleEventLogs(options: { now?: number } = {}): Promise<number> {
-    if (this.#compressIdleDays <= 0 || !isColdEventLog(this.#eventLog)) {
-      return 0;
-    }
-    const eventLog = this.#eventLog;
-
-    const now = options.now ?? Date.now();
-    const sessions = await this.#db
-      .select({
-        id: session_table.id,
-        activeStreamId: session_table.activeStreamId,
-      })
-      .from(session_table);
-
-    let sealed = 0;
-    for (const session of sessions) {
-      if (session.activeStreamId !== null) {
-        continue;
-      }
-      try {
-        const cold = await eventLog.seal({
-          sessionId: session.id,
-          idleDays: this.#compressIdleDays,
-          now,
-        });
-        if (cold) {
-          sealed += 1;
-        }
-      } catch (error) {
-        // One unreadable file must not stop the pass over the other sessions.
-        logger.warn(
-          `[event-log] failed to compress session ${session.id}`,
-          error
-        );
-      }
-    }
-
-    return sealed;
+    return await this.#maintenance.compressIdleEventLogs(options);
   }
 
   /**
@@ -262,26 +218,7 @@ export class SQLiteStore
    * @returns how many rows this pass wrote.
    */
   async reconcileInterruptedEventLogs(): Promise<number> {
-    const sessions = await this.#db
-      .select({ id: session_table.id })
-      .from(session_table)
-      .where(isNotNull(session_table.activeStreamId));
-
-    let written = 0;
-    for (const session of sessions) {
-      try {
-        written += await this.#turns.reconcile(session.id);
-      } catch (error) {
-        // A session whose file this build cannot read keeps its rows as they
-        // are, and the next start tries again.
-        logger.warn(
-          `[event-log] failed to reconcile session ${session.id}`,
-          error
-        );
-      }
-    }
-
-    return written;
+    return await this.#maintenance.reconcileInterruptedEventLogs();
   }
 
   /**
@@ -298,36 +235,7 @@ export class SQLiteStore
   async backfillTranscriptIndex(
     options: { force?: boolean } = {}
   ): Promise<number> {
-    const sessions = await this.#db
-      .select({ id: session_table.id })
-      .from(session_table)
-      .where(
-        and(eq(session_table.kind, "main"), isNull(session_table.deletedAt))
-      );
-
-    // One read tells which sessions already hold a row, so the loop does not
-    // ask once per session: a large database must not pay a query per session.
-    const indexedSessions = await this.#transcripts.indexedSessionIds();
-
-    let indexed = 0;
-    for (const session of sessions) {
-      const hasRows = indexedSessions.has(session.id);
-      if (hasRows && options.force !== true) {
-        continue;
-      }
-      const turns: TurnRecord[] = await this.rebuildTurns(session.id);
-      // A forced rebuild clears stale rows even when the log holds no turn.
-      if (hasRows) {
-        await this.#transcripts.removeSession(session.id);
-      }
-      if (turns.length === 0) {
-        continue;
-      }
-      await this.#transcripts.indexSessionTurns(session.id, turns);
-      indexed += 1;
-    }
-
-    return indexed;
+    return await this.#maintenance.backfillTranscriptIndex(options);
   }
 
   async listSessions(input: {
@@ -366,29 +274,7 @@ export class SQLiteStore
   }
 
   async promoteSession(sessionId: string): Promise<number> {
-    const before = await this.#sessions.getSessionById(sessionId);
-    const affected = await this.#sessions.promoteSession(sessionId);
-    if (affected > 0) {
-      const ownTurns = await this.rebuildTurns(sessionId);
-      if (ownTurns.length > 0) {
-        await this.#transcripts.indexSessionTurns(sessionId, ownTurns);
-      }
-      let forkTurnSeq = 0;
-      if (
-        before?.forkedFromSessionId !== null &&
-        before?.forkedFromSessionId !== undefined
-      ) {
-        const allBranch = await this.getBranchTurns(sessionId);
-        const ownIds = new Set(ownTurns.map((turn) => turn.id));
-        forkTurnSeq = allBranch.filter((turn) => !ownIds.has(turn.id)).length;
-      }
-      await this.#emitMemoryEvent({
-        type: "session.promoted",
-        sessionId,
-        forkTurnSeq,
-      });
-    }
-    return affected;
+    return await this.#lifecycle.promoteSession(sessionId);
   }
 
   async listInterruptedSessions(): Promise<StoredSessionModel[]> {
@@ -400,22 +286,7 @@ export class SQLiteStore
   }
 
   async saveSession(session: SessionInsertModel): Promise<boolean> {
-    const inserted = await this.#sessions.saveSession(session);
-    if (
-      inserted &&
-      session.forkedFromSessionId !== null &&
-      session.forkedFromSessionId !== undefined &&
-      session.id !== undefined
-    ) {
-      const inherited = await this.getBranchTurns(session.id);
-      await this.#emitMemoryEvent({
-        type: "session.forked",
-        sessionId: session.id,
-        parentSessionId: session.forkedFromSessionId,
-        forkTurnSeq: inherited.length,
-      });
-    }
-    return inserted;
+    return await this.#lifecycle.saveSession(session);
   }
 
   async listSessionsByBotId(botId: string): Promise<StoredSessionModel[]> {
@@ -451,18 +322,7 @@ export class SQLiteStore
     sessionId: string,
     deletedAt: Date
   ): Promise<{ removed: boolean; sessionIds: string[] }> {
-    const result = await this.#sessions.deleteSession(sessionId, deletedAt);
-    // A soft delete hides the sessions from every query, so their recall rows
-    // would never be read again: drop them here instead of keeping the words.
-    for (const removedId of result.sessionIds) {
-      await this.#transcripts.removeSession(removedId);
-      await this.#emitMemoryEvent({
-        type: "session.deleted",
-        sessionId: removedId,
-      });
-    }
-
-    return result;
+    return await this.#lifecycle.deleteSession(sessionId, deletedAt);
   }
 
   async updateSessionById(sessionId: string, title: string): Promise<number> {
@@ -663,16 +523,12 @@ export class SQLiteStore
     status: SessionEndStatus,
     options: StreamActivityOption
   ): Promise<number> {
-    const affected = await this.#sessions.clearActiveStream(
+    return await this.#lifecycle.clearActiveStream(
       sessionId,
       streamId,
       status,
       options
     );
-    if (affected > 0) {
-      await this.#emitMemoryEvent({ type: "session.idle", sessionId });
-    }
-    return affected;
   }
 
   async markSessionRead(sessionId: string): Promise<number> {

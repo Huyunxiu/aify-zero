@@ -20,6 +20,7 @@ import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import { createDataPaths } from "../../src/config";
+import type { MemoryLifecycleEvent } from "../../src/memory/adapter";
 import { PinnedMemoryProtectedError } from "../../src/memory/adapter";
 import { createMarkdownDreamingAdapter } from "../../src/memory/markdown-dreaming";
 import { createDreamRunRepository } from "../../src/memory/markdown-dreaming/dream-run.repository";
@@ -40,6 +41,9 @@ let bots: BotRepository;
 let projects: ReturnType<typeof createProjectRepository>;
 let paths: ReturnType<typeof createDataPaths>;
 let clockMs = 1_700_000_000_000;
+let memoryLifecycleEvent:
+  | ((event: MemoryLifecycleEvent) => Promise<void> | void)
+  | undefined;
 
 type BotRepository = ReturnType<typeof createBotRepository>;
 
@@ -114,7 +118,10 @@ describe("DreamingService & MarkdownDreamingAdapter", () => {
     paths = createDataPaths(dataDir);
     db = createDb({ url: `file:${path.join(tempDir, "test.db")}` });
     await migrateDb(db);
-    store = new SQLiteStore(db);
+    memoryLifecycleEvent = undefined;
+    store = new SQLiteStore(db, {
+      onMemoryLifecycleEvent: (event) => memoryLifecycleEvent?.(event),
+    });
     bots = createBotRepository(db);
     projects = createProjectRepository(db);
 
@@ -578,9 +585,7 @@ describe("DreamingService & MarkdownDreamingAdapter", () => {
       },
       now: () => clockMs,
     });
-    store.setMemoryLifecycleListener((event) =>
-      adapter.onLifecycleEvent(event)
-    );
+    memoryLifecycleEvent = (event) => adapter.onLifecycleEvent(event);
 
     await store.setActiveStream("s-compact", "stream-1", {
       recordActivity: true,
@@ -777,9 +782,7 @@ describe("DreamingService & MarkdownDreamingAdapter", () => {
       },
       now: () => clockMs,
     });
-    store.setMemoryLifecycleListener((event) =>
-      adapter.onLifecycleEvent(event)
-    );
+    memoryLifecycleEvent = (event) => adapter.onLifecycleEvent(event);
 
     await store.saveSession({
       id: "s-fork",

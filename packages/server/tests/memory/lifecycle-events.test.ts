@@ -35,7 +35,6 @@ describe("session lifecycle events", () => {
     directory = mkdtempSync(path.join(tmpdir(), "aify-lifecycle-events-"));
     db = createDb({ url: `file:${path.join(directory, "test.db")}` });
     await migrateDb(db);
-    store = new SQLiteStore(db);
   });
 
   afterEach(() => {
@@ -45,8 +44,10 @@ describe("session lifecycle events", () => {
 
   test("reports fork, idle, promote, and delete writes and skips no-op writes", async () => {
     const events: MemoryLifecycleEvent[] = [];
-    store.setMemoryLifecycleListener((event) => {
-      events.push(event);
+    store = new SQLiteStore(db, {
+      onMemoryLifecycleEvent: (event) => {
+        events.push(event);
+      },
     });
 
     await store.saveSession({
@@ -122,9 +123,11 @@ describe("session lifecycle events", () => {
 
   test("a failing lifecycle listener does not fail the session write", async () => {
     const seen: string[] = [];
-    store.setMemoryLifecycleListener((event) => {
-      seen.push(event.type);
-      throw new Error("memory adapter unavailable");
+    store = new SQLiteStore(db, {
+      onMemoryLifecycleEvent: (event) => {
+        seen.push(event.type);
+        throw new Error("memory adapter unavailable");
+      },
     });
 
     await store.saveSession({
