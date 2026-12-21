@@ -95,6 +95,8 @@ function providersFromLegacyModels(models: unknown): Provider[] {
     const entry = parsed.data;
     const key = [entry.provider, entry.apiUrl, entry.apiKey].join("\u0000");
     const baseURL = normalizeBaseURL(entry.apiUrl, "openai-chat");
+    // Legacy rows have no explicit capabilities. Keep the old import defaults
+    // so imported models keep the behavior they had before these fields.
     const model = {
       id: entry.model,
       name: entry.name || entry.model,

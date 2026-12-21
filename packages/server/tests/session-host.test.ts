@@ -360,7 +360,7 @@ describe("session host", () => {
       );
     });
 
-    test("forwards effort only for a known tier and a reasoning-capable model", async () => {
+    test("forwards effort only for a known tier and a model that declares reasoning", async () => {
       const { host, runnerMocks } = createDeps({
         findConfiguredModel: vi.fn<
           NonNullable<SessionHostDependencies["findConfiguredModel"]>
@@ -383,7 +383,7 @@ describe("session host", () => {
         expect.not.objectContaining({ effort: expect.anything() })
       );
 
-      // A model that omits `reasoning` counts as reasoning-capable.
+      // A model that omits `reasoning` does not take an effort.
       const { host: defaultHost, runnerMocks: defaultRunner } = createDeps();
 
       await defaultHost.enqueueInboxItem({
@@ -396,7 +396,7 @@ describe("session host", () => {
       });
 
       expect(defaultRunner.enqueue).toHaveBeenLastCalledWith(
-        expect.objectContaining({ effort: ModelEffort.Low })
+        expect.not.objectContaining({ effort: expect.anything() })
       );
     });
 
