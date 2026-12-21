@@ -18,12 +18,16 @@ import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { chromium, expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { FORBIDDEN_SUBAGENT_TOOLS } from "@workspace/agent";
 import { SUBAGENT_NOTICE_STEP_SOURCE } from "@workspace/agent-client";
 
 import { waitFor, postRpc } from "../../../e2e/harness";
+import { configurePlaywrightEnv } from "../../../scripts/playwright-env.js";
+
+configurePlaywrightEnv();
+// Configure the browser paths before `@playwright/test` loads.
+const { chromium, expect } = await import("@playwright/test");
 
 const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const STATE_PATH = join(REPO_ROOT, ".e2e", "verify", "current.json");
