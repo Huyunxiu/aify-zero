@@ -1,7 +1,6 @@
 import type {
   AgentStreamEvent,
   AgentTurn,
-  AgentUserTurn,
   InboxItem,
   TextStreamFinishTurnEvent,
 } from "@workspace/agent-client";
@@ -11,7 +10,6 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { AgentContext } from "../../src/agent-context.js";
 import { AgentSession } from "../../src/agent-session.js";
 import { Agent } from "../../src/agents.js";
-import type { AgentInbox } from "../../src/inbox/agent-inbox.js";
 import type { ModelGateway } from "../../src/kernel/model-gateway.js";
 import type { AgentStore } from "../../src/storage/index.js";
 import type { SessionRecord } from "../../src/storage/types.js";
@@ -19,6 +17,7 @@ import { executeToolCalls } from "../../src/tools/execution.js";
 import type * as ExecutionModule from "../../src/tools/execution.js";
 import type { AgentToolSet } from "../../src/types.js";
 import { asTurns, userTurn } from "../compaction/fixtures.js";
+import { FakeInbox, InboxStoreFake } from "../helpers/fake-inbox.js";
 import { testModel, testResolveModel } from "../helpers/model-target.js";
 import { testSandbox } from "../helpers/sandbox.js";
 import {
@@ -65,7 +64,7 @@ const sessionRow: SessionRecord = {
   updatedAt: new Date(0),
 };
 
-class FakeStore {
+class FakeStore extends InboxStoreFake {
   readonly begun: unknown[] = [];
   readonly updated: { id: string; turn: AgentTurn<AgentToolSet> }[] = [];
 
@@ -93,58 +92,6 @@ class FakeStore {
   ): Promise<number> {
     this.updated.push({ id, turn });
     return Promise.resolve(1);
-  }
-}
-
-class FakeInbox {
-  messages: InboxItem[] = [];
-  readonly settledAssistants: AgentTurn<AgentToolSet>[] = [];
-
-  listSteering(): Promise<InboxItem[]> {
-    return Promise.resolve(
-      this.messages.filter((message) => message.deliverAt === "step-boundary")
-    );
-  }
-
-  claimSteeringTurns({
-    assistantTurn,
-    messageIds,
-    settledAt,
-  }: {
-    sessionId: string;
-    assistantTurn: AgentTurn<AgentToolSet>;
-    streamId: string;
-    messageIds: string[];
-    settledAt: number;
-  }): Promise<{ inboxItemId: string; turn: AgentUserTurn }[]> {
-    const claimed = this.messages.filter((message) =>
-      messageIds.includes(message.id)
-    );
-    this.messages = this.messages.filter(
-      (message) => !messageIds.includes(message.id)
-    );
-
-    if (claimed.length === 0) {
-      return Promise.resolve([]);
-    }
-
-    this.settledAssistants.push({
-      ...assistantTurn,
-      status: "done",
-      completedAt: settledAt,
-    });
-
-    return Promise.resolve(
-      claimed.map((message) => ({
-        inboxItemId: message.id,
-        turn: {
-          ...message.content,
-          createdAt: message.createdAt,
-          completedAt: message.createdAt,
-          status: "done" as const,
-        },
-      }))
-    );
   }
 }
 
@@ -180,7 +127,7 @@ const toolCallMessage = {
 };
 
 const makeAgent = (gateway: ModelGateway, inbox = new FakeInbox()) => {
-  const store = new FakeStore();
+  const store = new FakeStore(inbox);
   const session = new AgentSession({ turns: [] });
   const context = new AgentContext({
     sandbox: testSandbox("/tmp", "/tmp/session-1"),
@@ -196,7 +143,6 @@ const makeAgent = (gateway: ModelGateway, inbox = new FakeInbox()) => {
     sessionId: "session-1",
     session,
     store: store as unknown as AgentStore,
-    inbox: inbox as unknown as AgentInbox,
     context,
     model: testModel(),
     resolveModel: testResolveModel,

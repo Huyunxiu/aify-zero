@@ -64,7 +64,6 @@ function createApi() {
       sections.push(section);
     },
     on: () => () => {},
-    assembler: () => {},
   } as unknown as ExtensionAPI;
 
   return { api, tools, sections, capabilities, route };

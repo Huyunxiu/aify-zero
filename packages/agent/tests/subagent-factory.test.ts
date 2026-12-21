@@ -11,7 +11,6 @@ import { describe, expect, test, vi } from "vitest";
 import type { Agent } from "../src/agents.js";
 import type { ArtifactStorePort } from "../src/artifacts/index.js";
 import { AssemblyGeneration } from "../src/extensions/lifecycle.js";
-import { AgentInbox } from "../src/inbox/agent-inbox.js";
 import type { NoticeWriter } from "../src/inbox/notice-writer.js";
 import { SessionEventRegistry } from "../src/session-events.js";
 import type { AgentStore } from "../src/storage/index.js";
@@ -176,7 +175,6 @@ const parentAgent = (generation?: AssemblyGeneration): Agent =>
       throw new Error("the child build is faked; the resolver is not reached");
     },
     approvalPolicy: "edit",
-    inbox: new AgentInbox(asStore(active)),
     extensions: {
       capability: () => {},
     },
