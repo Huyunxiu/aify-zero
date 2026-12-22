@@ -18,6 +18,7 @@ const recordVideo = process.env.E2E_VIDEO === "1";
 export default defineConfig({
   testDir: import.meta.dirname,
   testMatch: /.*\.e2e\.ts$/u,
+  testIgnore: /storybook-desktop-update\.e2e\.ts$/u,
   outputDir: "../.e2e/results",
   // 一条用例的上限；超过就是坏，不重试——重试会盖住 flaky 的根因。
   timeout: 120_000,

@@ -15,7 +15,16 @@ It answers on `http://localhost:6006`. The toolbar switches the Palette, the mod
 language. A story sits next to the block that it demonstrates, and its id is in the workbench
 URL after `/story/`, or in `http://localhost:6006/index.json`.
 
-The workbench is a developer tool. It is not in `vp run ready`, and it is not in CI.
+The workbench is a developer tool. It is not in `vp run ready`. One CI smoke test starts
+it for the desktop update stories:
+
+```bash
+vp run e2e:storybook
+```
+
+The test checks the 18 update stories, the interactive click flow, the worst-case
+layouts, one English light-mode view with the system theme, and one Chinese dark-mode
+view with the Slate theme. The rest of the workbench stays local.
 
 ## Screenshot a story
 

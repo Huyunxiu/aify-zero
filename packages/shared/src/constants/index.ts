@@ -92,6 +92,20 @@ export const IPC_CHANNELS = {
   OPEN_PATH: "open-path",
   /** Renderer -> main process: open an external HTTP(S) URL in the system browser. */
   OPEN_EXTERNAL: "open-external",
+  /** Main -> renderer push: current desktop update state snapshot. */
+  UPDATE_STATE: "update-state",
+  /** Renderer -> main: fetch the latest desktop update state snapshot. */
+  UPDATE_GET_STATE: "update-get-state",
+  /** Renderer -> main: check for a newer desktop release. */
+  UPDATE_CHECK: "update-check",
+  /** Renderer -> main: start downloading the available update archive. */
+  UPDATE_DOWNLOAD: "update-download",
+  /** Renderer -> main: cancel the active update archive download. */
+  UPDATE_CANCEL_DOWNLOAD: "update-cancel-download",
+  /** Renderer -> main: quit and install the verified update. */
+  UPDATE_INSTALL: "update-install",
+  /** Renderer -> main: persist desktop update mode or channel preferences. */
+  UPDATE_SET_PREFERENCES: "update-set-preferences",
 };
 
 /**

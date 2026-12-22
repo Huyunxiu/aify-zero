@@ -26,3 +26,21 @@ _Avoid_: app logo, brand image
 The flat monochrome glyph that the menu bar shows while the process lives. It has its own Logo
 Source, because it has no background and macOS tints it.
 _Avoid_: tray logo, status icon, menu bar icon
+
+**Update Channel**:
+The release track (`stable` or `beta`) chosen locally on the machine. `stable` accepts only
+final releases; `beta` accepts both prereleases and final releases. Switching from `beta` to
+`stable` never downgrades the installed build.
+_Avoid_: release track, build ring, flavor
+
+**Update Mode**:
+The local download policy (`automatic` or `manual`) stored on the machine. `automatic`
+downloads eligible updates quietly in the background; `manual` waits for the operator to
+click to start the download.
+_Avoid_: download policy, update behavior
+
+**Update Manifest**:
+The architecture-specific static JSON file (`update-darwin-arm64.json` or
+`update-darwin-x64.json`) attached to a GitHub Release. It names the archive URL, version,
+SHA-256 digest, byte size, publication date, and optional release notes.
+_Avoid_: feed file, release metadata JSON

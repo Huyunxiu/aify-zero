@@ -1,11 +1,23 @@
+import type { DesktopUpdateStatus } from "@workspace/shared/desktop-update";
 import { app, Menu, nativeImage, Tray } from "electron";
+import type { MenuItemConstructorOptions } from "electron";
 
 import { t } from "./i18n";
+
+/** Update menu state and handlers shown inside the tray context menu. */
+export type TrayUpdateActions = {
+  readonly status: DesktopUpdateStatus;
+  readonly onCheckForUpdates: () => void;
+  readonly onDownloadUpdate: () => void;
+  readonly onInstallUpdate: () => void;
+};
 
 /** 托盘菜单的两件事；语言换了要重画菜单，所以动作单独给出。 */
 export type TrayActions = {
   /** 左键点图标，或菜单里的「打开」。 */
   onOpen: () => void;
+  /** Optional update menu entry rendered above Quit. */
+  update?: TrayUpdateActions;
   /** 菜单里的「退出」：它是唯一能真正结束应用的入口。 */
   onQuit: () => void;
 };
@@ -25,9 +37,57 @@ type TrayState = {
 /** 菜单跟着托盘走，所以状态挂在托盘上，不另开一份全局表。 */
 const states = new WeakMap<Tray, TrayState>();
 
+const buildUpdateItem = (
+  update: TrayUpdateActions
+): MenuItemConstructorOptions => {
+  switch (update.status.state) {
+    case "checking": {
+      return { enabled: false, label: t("tray.checkingForUpdates") };
+    }
+    case "available": {
+      return {
+        click: update.onDownloadUpdate,
+        label: t("tray.updateAvailable", { version: update.status.version }),
+      };
+    }
+    case "downloading": {
+      return {
+        enabled: false,
+        label: t("tray.downloadingUpdate", {
+          percent: Math.round(update.status.progress.percent),
+        }),
+      };
+    }
+    case "verifying": {
+      return { enabled: false, label: t("tray.verifyingUpdate") };
+    }
+    case "ready": {
+      return {
+        click: update.onInstallUpdate,
+        label: t("tray.restartToUpdate", { version: update.status.version }),
+      };
+    }
+    case "idle":
+    case "up-to-date":
+    case "error": {
+      return {
+        click: update.onCheckForUpdates,
+        label: t("tray.checkForUpdates"),
+      };
+    }
+    default: {
+      return {
+        click: update.onCheckForUpdates,
+        label: t("tray.checkForUpdates"),
+      };
+    }
+  }
+};
+
 const buildMenu = (actions: TrayActions): Menu =>
   Menu.buildFromTemplate([
     { click: actions.onOpen, label: t("tray.open") },
+    ...(actions.update === undefined ? [] : [buildUpdateItem(actions.update)]),
     { type: "separator" },
     { click: actions.onQuit, label: t("tray.quit") },
   ]);

@@ -1,4 +1,10 @@
 {
   "tray.open": "打开 Aify Zero",
+  "tray.checkForUpdates": "检查更新",
+  "tray.checkingForUpdates": "正在检查更新…",
+  "tray.updateAvailable": "更新至 {{version}}",
+  "tray.downloadingUpdate": "正在下载更新（{{percent}}%）",
+  "tray.verifyingUpdate": "正在校验更新…",
+  "tray.restartToUpdate": "重启以更新（{{version}}）",
   "tray.quit": "退出"
 }

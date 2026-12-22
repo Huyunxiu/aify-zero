@@ -10,8 +10,17 @@ import {
   inDevelopment,
   RIPGREP_PATH_ENV,
 } from "@workspace/shared/constants";
+import { UpdatePreferencesPatchSchema } from "@workspace/shared/desktop-update";
+import type { DesktopUpdateSnapshot } from "@workspace/shared/desktop-update";
 import { logger as Logger } from "@workspace/shared/logger";
-import { app, BrowserWindow, dialog, protocol, shell } from "electron";
+import {
+  app,
+  autoUpdater,
+  BrowserWindow,
+  dialog,
+  protocol,
+  shell,
+} from "electron";
 import {
   installExtension,
   REACT_DEVELOPER_TOOLS,
@@ -32,6 +41,7 @@ import { readShellToken, rememberShellToken } from "./shell-token";
 import { startupTokenEnvironment } from "./startup-token";
 import { createTray, updateTrayMenu } from "./tray";
 import type { TrayActions } from "./tray";
+import { DesktopUpdateManager } from "./updater";
 import { installWindowPoliciesForApp } from "./window-guards";
 
 /** 退出中：托盘和窗口的关闭处理都看它，别把清理阶段当成用户操作。 */
@@ -283,6 +293,8 @@ const createWindow = (): BrowserWindow => {
 /** 托盘和通知连接；两者都随应用活到退出。 */
 let tray: ReturnType<typeof createTray> | undefined;
 let notifier: OutboxConnection | undefined;
+let updater: DesktopUpdateManager | undefined;
+let lastTrayUpdateKey = "";
 
 /**
  * 一个图标文件的落点。
@@ -349,12 +361,127 @@ const openSession = (sessionId: string): void => {
   }
 };
 
-/** 托盘菜单的两个动作；语言一变，菜单要按新文案重画。 */
-const trayActions: TrayActions = {
+const trayUpdateKey = (snapshot: DesktopUpdateSnapshot): string => {
+  const { status } = snapshot;
+  if (status.state === "downloading") {
+    return `downloading:${status.version}:${Math.round(status.progress.percent)}`;
+  }
+  if (
+    status.state === "available" ||
+    status.state === "verifying" ||
+    status.state === "ready"
+  ) {
+    return `${status.state}:${status.version}`;
+  }
+  return status.state;
+};
+
+const currentTrayActions = (): TrayActions => ({
   onOpen: showExistingWindow,
   onQuit: () => {
     app.quit();
   },
+  ...(updater === undefined
+    ? {}
+    : {
+        update: {
+          status: updater.getSnapshot().status,
+          onCheckForUpdates: () => {
+            showExistingWindow();
+            void updater?.check().catch((error: unknown) => {
+              logger.warn("Tray update check failed", error);
+            });
+          },
+          onDownloadUpdate: () => {
+            void updater?.download().catch((error: unknown) => {
+              logger.warn("Tray update download failed", error);
+            });
+          },
+          onInstallUpdate: () => {
+            void updater?.install().catch((error: unknown) => {
+              logger.warn("Tray update install failed", error);
+            });
+          },
+        },
+      }),
+});
+
+const publishUpdateSnapshot = (snapshot: DesktopUpdateSnapshot): void => {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) {
+      window.webContents.send(IPC_CHANNELS.UPDATE_STATE, snapshot);
+    }
+  }
+
+  if (tray !== undefined) {
+    const nextKey = trayUpdateKey(snapshot);
+    if (nextKey !== lastTrayUpdateKey) {
+      lastTrayUpdateKey = nextKey;
+      updateTrayMenu(tray, currentTrayActions());
+    }
+  }
+};
+
+/** Stop background services before normal quit or Squirrel.Mac relaunch. */
+const stopBackgroundServices = async (): Promise<void> => {
+  updater?.stop();
+  notifier?.stop();
+  notifier = undefined;
+  tray?.destroy();
+  tray = undefined;
+
+  try {
+    await server.stop();
+  } catch (error) {
+    logger.error("Failed to stop the API server", error);
+  }
+};
+
+/** Assert that an IPC call comes from a trusted main frame. */
+const assertTrustedFrame = (
+  event: Electron.IpcMainInvokeEvent,
+  action: string
+): void => {
+  const frame = event.senderFrame;
+  if (
+    frame === null ||
+    frame !== event.sender.mainFrame ||
+    !isTrustedDocument(frame.url)
+  ) {
+    throw new Error(`Rejected ${action} from an untrusted renderer`);
+  }
+};
+
+/** Register desktop auto-updater IPC handlers. */
+const installUpdateIpc = (manager: DesktopUpdateManager): void => {
+  ipcMain.handle(IPC_CHANNELS.UPDATE_GET_STATE, (event) => {
+    assertTrustedFrame(event, "update getState request");
+    return manager.getSnapshot();
+  });
+  ipcMain.handle(IPC_CHANNELS.UPDATE_CHECK, async (event) => {
+    assertTrustedFrame(event, "update check request");
+    return await manager.check();
+  });
+  ipcMain.handle(IPC_CHANNELS.UPDATE_DOWNLOAD, async (event) => {
+    assertTrustedFrame(event, "update download request");
+    return await manager.download();
+  });
+  ipcMain.handle(IPC_CHANNELS.UPDATE_CANCEL_DOWNLOAD, async (event) => {
+    assertTrustedFrame(event, "update cancelDownload request");
+    return await manager.cancelDownload();
+  });
+  ipcMain.handle(IPC_CHANNELS.UPDATE_INSTALL, async (event) => {
+    assertTrustedFrame(event, "update install request");
+    await manager.install();
+  });
+  ipcMain.handle(
+    IPC_CHANNELS.UPDATE_SET_PREFERENCES,
+    async (event, patch: unknown) => {
+      assertTrustedFrame(event, "update setPreferences request");
+      const validated = UpdatePreferencesPatchSchema.parse(patch);
+      return await manager.setPreferences(validated);
+    }
+  );
 };
 
 /**
@@ -378,7 +505,7 @@ const installLanguageIpc = (): void => {
     setDesktopLanguage(language);
 
     if (tray !== undefined) {
-      updateTrayMenu(tray, trayActions);
+      updateTrayMenu(tray, currentTrayActions());
     }
   });
 };
@@ -715,6 +842,30 @@ const onElectronReady = async () => {
   installShellOpenPathIpc();
   installShellOpenExternalIpc();
   installChannelIpc(waitForOrigin);
+
+  // Register update IPC before loading the window so a fast renderer never races it.
+  updater = new DesktopUpdateManager({
+    userDataDir: app.getPath("userData"),
+    currentVersion: app.getVersion(),
+    platform: process.platform,
+    arch: process.arch,
+    isPackaged: app.isPackaged,
+    autoUpdater:
+      process.platform === "darwin" && app.isPackaged ? autoUpdater : undefined,
+    onStateChange: publishUpdateSnapshot,
+    prepareQuitAndInstall: async () => {
+      // Mark quitting before Squirrel.Mac emits before-quit so quit is not prevented.
+      isQuitting = true;
+      await stopBackgroundServices();
+    },
+    log: (message) => {
+      logger.warn(message);
+    },
+  });
+  await updater.init();
+  installUpdateIpc(updater);
+  lastTrayUpdateKey = trayUpdateKey(updater.getSnapshot());
+
   showWindow(mainWindow);
 
   // 托盘是「壳开着就算在线」的落点：没有它，Windows 和 Linux 上关窗就等于退出。
@@ -723,12 +874,13 @@ const onElectronReady = async () => {
   installLanguageIpc();
 
   tray = createTray({
-    ...trayActions,
+    ...currentTrayActions(),
     iconPath: iconPath("tray.png"),
     log: (message) => {
       logger.warn(message);
     },
   });
+  updater.startPeriodicChecks();
 
   // 发件箱的通知从主进程弹：窗口关掉了渲染进程就不在了，而通知恰好要在那时出现。
   notifier = new OutboxConnection({
@@ -840,6 +992,17 @@ if (!hasSingleInstanceLock) {
 
   // 只有自启的内置 server 会被停掉；attach 到外部 server 时这里不碰它。
   // 退出必须等子进程收尾：否则端口、SQLite 句柄和迁移都可能被半途砍掉。
+  app.on("browser-window-created", (_event, window) => {
+    window.webContents.on("did-finish-load", () => {
+      if (updater !== undefined && !window.isDestroyed()) {
+        window.webContents.send(
+          IPC_CHANNELS.UPDATE_STATE,
+          updater.getSnapshot()
+        );
+      }
+    });
+  });
+
   app.on("before-quit", (event) => {
     if (isQuitting) {
       return;
@@ -848,19 +1011,9 @@ if (!hasSingleInstanceLock) {
     isQuitting = true;
     event.preventDefault();
 
-    notifier?.stop();
-    notifier = undefined;
-    tray?.destroy();
-    tray = undefined;
-
-    void server
-      .stop()
-      .catch((error: unknown) => {
-        logger.error("Failed to stop the API server", error);
-      })
-      .finally(() => {
-        app.quit();
-      });
+    void stopBackgroundServices().finally(() => {
+      app.quit();
+    });
   });
 
   // macOS 上点 dock 图标走这里。窗口通常还在，只是被关进了托盘——关窗不再销毁

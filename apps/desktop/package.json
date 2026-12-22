@@ -1,8 +1,8 @@
 {
   "name": "desktop",
-  "version": "1.0.0",
+  "version": "0.0.1-beta.1",
   "private": true,
-  "description": "My Electron application description",
+  "description": "Aify Zero desktop application",
   "keywords": [],
   "license": "MIT",
   "author": {
@@ -40,6 +40,7 @@
   "devDependencies": {
     "@electron-forge/cli": "catalog:",
     "@electron-forge/maker-deb": "catalog:",
+    "@electron-forge/maker-dmg": "catalog:",
     "@electron-forge/maker-rpm": "catalog:",
     "@electron-forge/maker-squirrel": "catalog:",
     "@electron-forge/maker-zip": "catalog:",

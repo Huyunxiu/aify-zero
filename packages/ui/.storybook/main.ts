@@ -7,7 +7,8 @@ import tailwindcss from "@tailwindcss/vite";
  * Storybook: the local workbench of this package.
  *
  * The workbench renders a block or a component from plain values. It is not
- * part of `vp run ready` and not part of CI. See
+ * part of `vp run ready`. The desktop update story smoke test is the one CI
+ * exception. See
  * `docs/adr/0058-storybook-is-a-local-workbench-in-the-ui-package.md`.
  */
 const config: StorybookConfig = {

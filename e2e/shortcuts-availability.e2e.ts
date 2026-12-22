@@ -51,11 +51,13 @@ test("A browser gives the new defaults to the page", async ({ page }) => {
 
     // The Settings default also acts, and Settings shows both defaults.
     const settingsButton = page.getByRole("button", { name: "Settings" });
+    await expect(settingsButton).not.toHaveAttribute("data-active", "");
     await settingsButton.hover();
     await expect(settingsButton.getByText(MOD_ALT_COMMA)).toBeVisible();
 
     await page.keyboard.press(`${MOD}+Alt+,`);
     await expect(page).toHaveURL(/\/settings\/general$/u);
+    await expect(settingsButton).toHaveAttribute("data-active", "");
 
     const settings = page.locator('[data-slot="dialog-content"]');
     await settings.getByRole("button", { name: "Shortcuts" }).click();

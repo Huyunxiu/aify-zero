@@ -13,10 +13,9 @@ export default defineConfig(({ command }) => ({
   build: {
     sourcemap: command === "serve" ? "inline" : false,
     rollupOptions: {
-      // 发件箱的通知连接用 `ws`（Node 的全局 WebSocket 不能带请求头）和
-      // `partysocket`（重连）。两个都是运行时依赖，留在 node_modules 里，不打包
-      // 进 bundle。
-      external: ["partysocket", "ws"],
+      // Bundle `partysocket` and `ws` so packaged apps do not fail when node_modules is pruned.
+      // Keep `ws` optional native addons external.
+      external: ["bufferutil", "utf-8-validate"],
     },
   },
   optimizeDeps: {

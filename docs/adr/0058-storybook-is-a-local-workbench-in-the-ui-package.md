@@ -18,9 +18,11 @@ slow. A developer must see an error state, a near-full window, a narrow layout, 
 - **Fixtures stay in the configuration area.** Shared builders live in
   `packages/ui/.storybook`, not in the production source. They never enter a production
   export or bundle.
-- **The workbench is local.** `storybook` runs from the repository root and delegates to
-  the UI package. `build-storybook`, Storybook test runners, and visual snapshots stay
-  out of `vp run ready` and out of CI.
+- **The workbench is local, with one CI exception.** `storybook` runs from the repository
+  root and delegates to the UI package. `build-storybook`, Storybook test runners, and
+  visual snapshots stay out of `vp run ready` and out of CI. Because the desktop update
+  stories cover many visible states, the e2e CI job starts the workbench for one
+  Playwright smoke test of them.
 - **`vp check` covers the configuration and the stories.** The UI package TypeScript
   configuration includes both, so a renamed prop or a changed signature fails the check.
 - **Core tools and the accessibility addon only.** Controls, Actions, and Viewport come
@@ -36,8 +38,9 @@ slow. A developer must see an error state, a near-full window, a narrow layout, 
 - **Network and router mocks in stories.** A mock lets a connected view render. It also
   hides the coupling that makes the view hard to test, and each mock becomes a second
   definition of the protocol.
-- **Storybook in CI.** A story build and its test runner add minutes to every change, and
-  they fail on bundling problems that a developer finds in one local run.
+- **Every Storybook check in CI.** A story build and a test runner for every story add
+  minutes to every change, and they fail on bundling problems that a developer finds in
+  one local run.
 - **The documentation addon.** MDX pages cost a heavier build and a second place to
   describe one block.
 
@@ -50,5 +53,5 @@ slow. A developer must see an error state, a near-full window, a narrow layout, 
   render offline.
 - A new story uses the shipping global stylesheet and the theme, language, tooltip, and
   toast providers. The toolbar switches the `Palette`, the mode, and the language.
-- Storybook is a developer tool. It is not a deployment target, and it is not a test
-  suite.
+- Storybook is a developer tool. It is not a deployment target, and it is not a general
+  test suite.

@@ -16,7 +16,15 @@ vp run storybook
 边，它的 id 就是工作台 URL 里 `/story/` 之后那一段，或者在
 `http://localhost:6006/index.json` 里。
 
-工作台是开发工具：它不在 `vp run ready` 里，也不在 CI 里。
+工作台是开发工具：它不在 `vp run ready` 里。有一个 CI 冒烟测试会启动工作台，检查桌面端
+更新故事：
+
+```bash
+vp run e2e:storybook
+```
+
+这个测试检查 18 个更新故事、真实点击的交互流程、最坏情况布局、一个用系统主题的英文浅色
+模式画面，以及一个用 Slate 主题的中文深色模式画面。工作台的其余部分仍只在本地。
 
 ## 截一个故事
 

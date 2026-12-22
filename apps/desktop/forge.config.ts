@@ -1,7 +1,9 @@
-import { cp, mkdir } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { chmod, cp, mkdir } from "node:fs/promises";
 import path from "node:path";
 
 import { MakerDeb } from "@electron-forge/maker-deb";
+import { MakerDMG } from "@electron-forge/maker-dmg";
 import { MakerRpm } from "@electron-forge/maker-rpm";
 import { MakerSquirrel } from "@electron-forge/maker-squirrel";
 import { MakerZIP } from "@electron-forge/maker-zip";
@@ -24,23 +26,103 @@ const copyRipgrep = async (): Promise<void> => {
   await stageRipgrep(path.resolve(import.meta.dirname, "resources", "bin"));
 };
 
+// Native dependencies (`@libsql`, `@lydell/node-pty`, `@img/sharp`, and `@vscode/ripgrep`)
+// only install optional binaries for the host architecture. Fail fast on mismatch.
+const assertHostArchMatches = (platform: string, arch: string): void => {
+  if (
+    platform === process.platform &&
+    arch !== "all" &&
+    arch !== process.arch
+  ) {
+    throw new Error(
+      `Cannot package ${platform}-${arch} on a ${process.platform}-${process.arch} host: native dependencies only match the host architecture.`
+    );
+  }
+};
+
+const macSigningIdentity =
+  process.env.APPLE_IDENTITY?.trim() || process.env.CSC_IDENTITY?.trim();
+
+const shouldSignMac =
+  process.platform === "darwin" &&
+  (process.env.APPLE_SIGN === "1" || Boolean(macSigningIdentity));
+
+const resolveNotarizeConfig = () => {
+  if (!shouldSignMac) {
+    return;
+  }
+
+  const appleApiKey = process.env.APPLE_API_KEY_PATH?.trim();
+  const appleApiKeyId = process.env.APPLE_API_KEY_ID?.trim();
+  const appleApiIssuer = process.env.APPLE_API_ISSUER?.trim();
+
+  if (appleApiKey && appleApiKeyId) {
+    return {
+      appleApiKey,
+      appleApiKeyId,
+      ...(appleApiIssuer ? { appleApiIssuer } : {}),
+    };
+  }
+
+  const appleId = process.env.APPLE_ID?.trim();
+  const appleIdPassword = process.env.APPLE_PASSWORD?.trim();
+  const teamId = process.env.APPLE_TEAM_ID?.trim();
+
+  if (appleId && appleIdPassword && teamId) {
+    return {
+      appleId,
+      appleIdPassword,
+      teamId,
+    };
+  }
+};
+
+const osxNotarize = resolveNotarizeConfig();
+
 const config: ForgeConfig = {
   makers: [
     new MakerSquirrel({}),
     new MakerZIP({}, ["darwin"]),
+    new MakerDMG({ format: "ULFO" }, ["darwin"]),
     new MakerRpm({}),
     new MakerDeb({}),
   ],
   packagerConfig: {
-    // `spawn-helper` 不是 `.node` 文件，AutoUnpackNativesPlugin 不会解包它；
-    // 整个 `@lydell` 目录一起解包，node-pty 才能 exec 这个辅助程序。
-    asar: { unpack: "**/node_modules/@lydell/**" },
+    appBundleId: "com.aifyzero.desktop",
+    appCategoryType: "public.app-category.developer-tools",
+    // Unpack full `@lydell` (macOS `spawn-helper`) and `@img` (for `libvips` `.dylib` files).
+    asar: { unpack: "{**/node_modules/@lydell/**,**/node_modules/@img/**}" },
     // `../../packages/db/src/migrations` is copied to Resources/migrations
     // and applied by the packaged main process on startup.
     extraResource: ["./resources", "../../packages/db/src/migrations"],
+    // Allow Squirrel.Mac to read the ephemeral 127.0.0.1 loopback update feed.
+    extendInfo: {
+      NSAppTransportSecurity: {
+        NSAllowsLocalNetworking: true,
+      },
+    },
     // electron-packager adds the extension to this base name: icon.icns on macOS,
     // icon.ico on Windows, and icon.png on Linux.
     icon: "resources/icons/icon",
+    ...(shouldSignMac
+      ? {
+          osxSign: {
+            continueOnError: false,
+            ...(macSigningIdentity ? { identity: macSigningIdentity } : {}),
+            ...(process.env.APPLE_KEYCHAIN?.trim()
+              ? { keychain: process.env.APPLE_KEYCHAIN.trim() }
+              : {}),
+            optionsForFile: () => ({
+              entitlements: path.resolve(
+                import.meta.dirname,
+                "entitlements.mac.plist"
+              ),
+              hardenedRuntime: true,
+            }),
+          },
+        }
+      : {}),
+    ...(osxNotarize !== undefined ? { osxNotarize } : {}),
   },
   plugins: [
     // libsql（`@libsql/<platform>/index.node`）是原生模块，不能从 asar 里
@@ -91,7 +173,10 @@ const config: ForgeConfig = {
   ],
   rebuildConfig: {},
   hooks: {
-    prePackage: copyRipgrep,
+    async prePackage(_forgeConfig, platform, arch) {
+      assertHostArchMatches(platform, arch);
+      await copyRipgrep();
+    },
     async preStart() {
       await copyRipgrep();
       // The Dock reads the name of the running bundle, so the development bundle takes the
@@ -101,8 +186,16 @@ const config: ForgeConfig = {
       // 通知。每次 start 之前修一次，重装依赖之后也能自愈。
       ensureElectronSignature();
     },
-    async packageAfterCopy(_forgeConfig, buildPath) {
-      const requiredNativePackages = ["@libsql", "@lydell"];
+    async packageAfterCopy(
+      _forgeConfig,
+      buildPath,
+      _electronVersion,
+      platform,
+      arch
+    ) {
+      assertHostArchMatches(platform, arch);
+
+      const requiredNativePackages = ["@libsql", "@lydell", "@img"];
       const sourceNodeModulesPath = path.resolve(
         import.meta.dirname,
         "..",
@@ -110,9 +203,16 @@ const config: ForgeConfig = {
         "node_modules"
       );
       const destNodeModulesPath = path.resolve(buildPath, "node_modules");
+
       await Promise.all(
         requiredNativePackages.map(async (packageName) => {
           const sourcePath = path.join(sourceNodeModulesPath, packageName);
+          if (!existsSync(sourcePath)) {
+            throw new Error(
+              `Missing required native package "${packageName}" at ${sourcePath}; run \`vp install\` first.`
+            );
+          }
+
           const destPath = path.join(destNodeModulesPath, packageName);
           await mkdir(path.dirname(destPath), { recursive: true });
           await cp(sourcePath, destPath, {
@@ -121,6 +221,24 @@ const config: ForgeConfig = {
           });
         })
       );
+
+      // Preserve execute permission on macOS node-pty's spawn-helper after copying.
+      if (platform === "darwin") {
+        const spawnHelper = path.join(
+          destNodeModulesPath,
+          "@lydell",
+          `node-pty-${platform}-${arch}`,
+          "prebuilds",
+          `${platform}-${arch}`,
+          "spawn-helper"
+        );
+        if (!existsSync(spawnHelper)) {
+          throw new Error(
+            `Missing node-pty spawn-helper at ${spawnHelper} for ${platform}-${arch}.`
+          );
+        }
+        await chmod(spawnHelper, 0o755);
+      }
     },
   },
 };

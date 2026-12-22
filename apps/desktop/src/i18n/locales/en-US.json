@@ -1,4 +1,10 @@
 {
   "tray.open": "Open Aify Zero",
+  "tray.checkForUpdates": "Check for Updates",
+  "tray.checkingForUpdates": "Checking for Updates...",
+  "tray.updateAvailable": "Update to {{version}}",
+  "tray.downloadingUpdate": "Downloading Update ({{percent}}%)",
+  "tray.verifyingUpdate": "Verifying Update...",
+  "tray.restartToUpdate": "Restart to Update ({{version}})",
   "tray.quit": "Quit"
 }
