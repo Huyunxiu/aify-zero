@@ -227,6 +227,12 @@ their rule, their next run, and their actions. The sidebar stays beside it, and 
 stays hidden behind it.
 _Avoid_: Automation settings, schedule page, automation overlay
 
+**Capabilities Page**:
+The `/capabilities` screen in the main pane that centralizes shared capabilities by kind
+(`Skills`, `MCP Servers`, and future Agent Plugins or App Plugins) while showing each item's
+origin and Bot assignments. The sidebar stays beside it, and the session stays hidden behind it.
+_Avoid_: Plugin settings, extension hub, MCP settings page
+
 **Automation Folder**:
 The sidebar row of one Automation that has at least one run. It opens on its runs, newest
 first, and its menu has one item: `Open Automation`. An Automation with no run has no

@@ -16,6 +16,7 @@ import { Label } from "@workspace/ui/components/label";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { removeBotQueries } from "../lib/bots-changed";
 import { client } from "../lib/orpc";
 import { sessionTranscriptQueryKey } from "../lib/session-orpc-transport";
 
@@ -47,21 +48,6 @@ export function BotDeleteDialog({ bot, onOpenChange }: BotDeleteDialogProps) {
 
       await queryClient.invalidateQueries({ queryKey: ["list_bots"] });
       await queryClient.invalidateQueries({ queryKey: ["list_sessions"] });
-      queryClient.removeQueries({ queryKey: ["bot", variables.botId] });
-      queryClient.removeQueries({ queryKey: ["bot-skills", variables.botId] });
-      queryClient.removeQueries({
-        queryKey: ["bot-mcp-status", variables.botId],
-      });
-
-      for (const sessionId of deletedSessionSet) {
-        queryClient.removeQueries({ queryKey: ["getSession", sessionId] });
-        queryClient.removeQueries({
-          queryKey: sessionTranscriptQueryKey(sessionId),
-        });
-        queryClient.removeQueries({
-          queryKey: ["listSessionResources", sessionId],
-        });
-      }
 
       // Fuzzy: every section of the Bot is its own address under the same layout,
       // so an exact match would miss a reader who is in one of them.
@@ -83,6 +69,21 @@ export function BotDeleteDialog({ bot, onOpenChange }: BotDeleteDialogProps) {
 
       if (viewingBot || viewingDeletedSession) {
         await navigate({ to: "/sessions" });
+      }
+
+      // Remove the deleted Bot after the settings route unmounts. Removing an
+      // active query earlier makes its mounted observer fetch the deleted Bot
+      // again, and that failed request shows an error Toast.
+      removeBotQueries(queryClient, variables.botId);
+
+      for (const sessionId of deletedSessionSet) {
+        queryClient.removeQueries({ queryKey: ["getSession", sessionId] });
+        queryClient.removeQueries({
+          queryKey: sessionTranscriptQueryKey(sessionId),
+        });
+        queryClient.removeQueries({
+          queryKey: ["listSessionResources", sessionId],
+        });
       }
     },
   });

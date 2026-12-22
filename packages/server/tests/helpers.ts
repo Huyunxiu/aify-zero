@@ -45,6 +45,8 @@ export interface CreateTestServerOptions {
   readonly dir?: string;
   readonly dataDir?: string;
   readonly env?: EnvTable;
+  /** Override the host home directory containing global skill roots. */
+  readonly skillHomeDir?: string;
   /** Opens one MCP connection; tests pass a fake transport. */
   readonly createMcpConnection?: (
     server: McpServerConfig
@@ -71,6 +73,9 @@ export async function createTestServer(
     db,
     dataDir,
     ...(options.env === undefined ? {} : { env: { ...options.env } }),
+    ...(options.skillHomeDir === undefined
+      ? {}
+      : { skillHomeDir: options.skillHomeDir }),
     ...(options.createMcpConnection === undefined
       ? {}
       : { createMcpConnection: options.createMcpConnection }),

@@ -8,11 +8,28 @@ import type { BotsChangedData } from "@workspace/shared/ws-protocol";
 import { useChannelStore } from "../stores/channel";
 
 /**
- * Make every Bot view stale when a Bot changed.
+ * Remove cached views of a Bot.
  *
- * The list, the Delegation candidates, and the open settings view read one Bot
- * each, so a change to any of them must refresh all three. A create or delete
- * moves the candidates too, which is why the key has no to-Bot part here.
+ * `inactive` leaves a mounted view in place. Use it for a delete event so a
+ * mounted settings view does not refetch a Bot that no longer exists.
+ */
+export function removeBotQueries(
+  queryClient: QueryClient,
+  botId: string,
+  type: "all" | "inactive" = "all"
+): void {
+  queryClient.removeQueries({ queryKey: ["bot", botId], type });
+  queryClient.removeQueries({ queryKey: ["bot-skills", botId], type });
+  queryClient.removeQueries({ queryKey: ["bot-mcp-status", botId], type });
+}
+
+/**
+ * Refresh Bot views when a Bot changes.
+ *
+ * A created or updated Bot invalidates the list, the Delegation candidates,
+ * the Capabilities assignments, and the open Bot settings. A deleted Bot
+ * removes inactive Bot caches instead of invalidating them, because an
+ * invalidated query would request a Bot that no longer exists.
  */
 export function invalidateBots(
   queryClient: QueryClient,
@@ -22,10 +39,20 @@ export function invalidateBots(
   void queryClient.invalidateQueries({
     queryKey: ["bot-delegation-candidates"],
   });
+  void queryClient.invalidateQueries({
+    queryKey: ["capability-assignments"],
+  });
 
-  if (data.botId !== undefined) {
-    void queryClient.invalidateQueries({ queryKey: ["bot", data.botId] });
+  if (data.botId === undefined) {
+    return;
   }
+
+  if (data.action === "deleted") {
+    removeBotQueries(queryClient, data.botId, "inactive");
+    return;
+  }
+
+  void queryClient.invalidateQueries({ queryKey: ["bot", data.botId] });
 }
 
 /**

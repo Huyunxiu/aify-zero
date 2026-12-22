@@ -59,3 +59,6 @@
 - **packages/agent → packages/ui, packages/server**：「Artifact（产物）」与「Artifact Revision
   （产物版本）」定义在 `packages/agent/GLOSSARY.md`。「产物视图」「产物卡片条」「产物页」
   （`packages/ui/GLOSSARY.md`）以及服务端的产物路由都沿用这两个词，不再为交付物或快照另造词。
+- **packages/agent ↔ packages/server → packages/ui**：「Skill」「内置技能」与「MCP 服务器」保留在
+  `packages/agent/GLOSSARY.md`，「MCP 宿主」保留在 `packages/server/GLOSSARY.md`；「能力页面」
+  （`packages/ui/GLOSSARY.md`）按类型汇集这些共享能力，不把它们改名为 `Extension` 或 `Plugin`。

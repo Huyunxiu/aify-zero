@@ -45,6 +45,10 @@ export type SkillScanOptions = {
   globalMode?: BotGlobalSkillsMode;
   /** Allowed host global skill names when `globalMode === "selected"`. */
   globalNames?: readonly string[];
+  /** Host global skill names disabled across every Bot. Does not affect Bot, Project, or Built-in skills. */
+  disabledGlobalNames?: readonly string[];
+  /** Home directory containing global skill roots. Defaults to `os.homedir()`. */
+  homeDir?: string;
   /** How many SKILL.md files this scan may read. Defaults to 2000. */
   maxSkillFiles?: number;
 };
@@ -267,16 +271,22 @@ export class SkillManager {
       pattern: string;
       roots: readonly { dir: string; root: string }[];
       allowedNames?: ReadonlySet<string>;
+      excludedNames?: ReadonlySet<string>;
     };
 
     const levels: ScanLevel[] = [];
 
     if (globalMode !== "none") {
+      const excludedGlobal =
+        options.disabledGlobalNames && options.disabledGlobalNames.length > 0
+          ? new Set(options.disabledGlobalNames)
+          : undefined;
       levels.push({
         category: "global",
         pattern: SKILL_PATTERN,
-        roots: getGlobalResourceRoots(this.dirs),
+        roots: getGlobalResourceRoots(this.dirs, options.homeDir),
         allowedNames: selectedGlobal,
+        excludedNames: excludedGlobal,
       });
     }
 
@@ -380,6 +390,9 @@ export class SkillManager {
           const name = declaredName ?? directory;
 
           if (level.allowedNames && !level.allowedNames.has(name)) {
+            continue;
+          }
+          if (level.excludedNames?.has(name)) {
             continue;
           }
 

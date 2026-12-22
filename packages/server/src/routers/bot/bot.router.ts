@@ -6,6 +6,7 @@ import {
   createBotInputSchema,
   deleteBotInputSchema,
   testBotMcpInputSchema,
+  updateBotGlobalMcpInputSchema,
   updateBotInputSchema,
 } from "./bot.schema";
 
@@ -16,6 +17,12 @@ export function createBotRouter(runtime: ServerRuntime) {
   const list = publicProcedure
     .route({ method: "GET", path: "/bots" })
     .handler(async () => ({ bots: await botService.listBots() }));
+
+  const listCapabilityAssignments = publicProcedure
+    .route({ method: "GET", path: "/bots/capability-assignments" })
+    .handler(async () => ({
+      bots: await botService.listCapabilityAssignments(),
+    }));
 
   const get = publicProcedure
     .route({ method: "GET", path: "/bots/{botId}" })
@@ -89,12 +96,30 @@ export function createBotRouter(runtime: ServerRuntime) {
         await botService.testBotMcp(input.botId, input.server)
     );
 
+  const updateGlobalMcp = publicProcedure
+    .route({ method: "PUT", path: "/bots/{botId}/mcp/global" })
+    .errors({
+      BOT_NOT_FOUND: ErrorMap.BOT_NOT_FOUND,
+      MCP_SERVER_DUPLICATE: ErrorMap.MCP_SERVER_DUPLICATE,
+    })
+    .input(updateBotGlobalMcpInputSchema)
+    .handler(
+      async ({ input }) =>
+        await botService.updateBotGlobalMcp({
+          botId: input.botId,
+          globalMode: input.globalMode,
+          globalServerIds: input.globalServerIds,
+        })
+    );
+
   return {
     list,
+    listCapabilityAssignments,
     get,
     delegationCandidates,
     create,
     update,
+    updateGlobalMcp,
     delete: remove,
     listSkills,
     mcpStatuses,

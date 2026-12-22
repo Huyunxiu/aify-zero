@@ -54,10 +54,21 @@ export function createSettingsService(deps: {
     return parsed;
   };
 
+  // Serialize read-modify-write updates so concurrent patches never lose edits.
+  let writeChain: Promise<unknown> = Promise.resolve();
+  const serializeWrite = <T>(work: () => Promise<T>): Promise<T> => {
+    const next = writeChain.then(work, work);
+    writeChain = next.then(
+      () => undefined,
+      () => undefined
+    );
+    return next;
+  };
+
   const getUserSettings = async (): Promise<UserSettings> =>
     await ensureUserSettings();
 
-  const updateUserSettings = async (
+  const applyUserSettingsPatch = async (
     input: UpdateUserSettingsInput
   ): Promise<UserSettings> => {
     const current = await ensureUserSettings();
@@ -82,6 +93,22 @@ export function createSettingsService(deps: {
 
     return await saveUserSettings(merged);
   };
+
+  const updateUserSettings = (
+    input: UpdateUserSettingsInput
+  ): Promise<UserSettings> =>
+    serializeWrite(async () => await applyUserSettingsPatch(input));
+
+  const mutateUserSettings = (
+    updater: (
+      current: UserSettings
+    ) => UpdateUserSettingsInput | Promise<UpdateUserSettingsInput>
+  ): Promise<UserSettings> =>
+    serializeWrite(async () => {
+      const current = await ensureUserSettings();
+      const patch = await updater(current);
+      return await applyUserSettingsPatch(patch);
+    });
 
   /** Resolve the effective IANA Time Zone: configured setting first, otherwise host time zone. */
   const resolveTimeZone = async (): Promise<string> => {
@@ -109,6 +136,7 @@ export function createSettingsService(deps: {
   return {
     getUserSettings,
     updateUserSettings,
+    mutateUserSettings,
     resolveTimeZone,
     findConfiguredModel,
   };

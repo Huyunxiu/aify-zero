@@ -278,3 +278,31 @@ describe("时区", () => {
     expect(settings.timeZone).toBeNull();
   });
 });
+
+describe("disabledGlobalSkills", () => {
+  test("defaults missing field to an empty array", () => {
+    const settings = normalizeUserSettings({}, USER_SETTINGS_DEFAULTS);
+
+    expect(settings.disabledGlobalSkills).toStrictEqual([]);
+  });
+
+  test("trims, drops empty entries, deduplicates, and sorts names", () => {
+    const settings = normalizeUserSettings(
+      {
+        disabledGlobalSkills: ["beta", "", "  ", "alpha", " beta ", 42, null],
+      },
+      USER_SETTINGS_DEFAULTS
+    );
+
+    expect(settings.disabledGlobalSkills).toStrictEqual(["alpha", "beta"]);
+  });
+
+  test("falls back to empty array when stored value is not an array", () => {
+    const settings = normalizeUserSettings(
+      { disabledGlobalSkills: "alpha" },
+      USER_SETTINGS_DEFAULTS
+    );
+
+    expect(settings.disabledGlobalSkills).toStrictEqual([]);
+  });
+});

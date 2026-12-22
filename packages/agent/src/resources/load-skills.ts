@@ -60,6 +60,8 @@ export type FileSystemSkillSourceOptions = {
   scanProject?: boolean;
   globalMode?: BotGlobalSkillsMode;
   globalNames?: readonly string[];
+  disabledGlobalNames?: readonly string[];
+  homeDir?: string;
 };
 
 /** 从文件系统加载技能，包住现有的 `SkillManager.scan`。 */
@@ -80,6 +82,8 @@ export class FileSystemSkillSource implements SkillSource {
       botSkillsDir: this.#options.botSkillsDir,
       globalMode: this.#options.globalMode,
       globalNames: this.#options.globalNames,
+      disabledGlobalNames: this.#options.disabledGlobalNames,
+      homeDir: this.#options.homeDir,
     });
   }
 }

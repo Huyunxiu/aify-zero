@@ -138,6 +138,11 @@ LD_LIBRARY_PATH=$PWD/.e2e/sysroot/usr/lib/x86_64-linux-gnu \
 vp exec tsx /tmp/probe.ts
 ```
 
+When a probe writes acceptance evidence, compute every narrative field from the
+captured observation, not from a string fixed at authoring time. Write each run to
+a new directory, or archive the earlier evidence before clearing the output
+directory. Record the checked commit in the report.
+
 ### The browser is installed elsewhere
 
 Set `PLAYWRIGHT_BROWSERS_PATH` to that installation. On Linux, also point `LD_LIBRARY_PATH`
@@ -172,6 +177,7 @@ Use these cases as a starting point for a change to one surface:
 | Subagent view and approvals                    | `subagent-view.e2e.ts`, `subagent-approval.e2e.ts` |
 | Artifacts workbench and pinned revisions       | `artifact-workbench.e2e.ts`                        |
 | Session list and sidebar                       | `sidebar-collapse.e2e.ts`, `session-order.e2e.ts`  |
+| Bot delete (settings, sidebar, hidden Session) | `bot-delete.e2e.ts`                                |
 
 ## What the cases do
 
@@ -190,6 +196,19 @@ Use these cases as a starting point for a change to one surface:
 
 The sidebar state takes no part in the assertions: after a turn, it returns to `Idle`, not
 `Done`. The only final state is the `Finished` in the page.
+
+### Bot delete (`bot-delete.e2e.ts`)
+
+Four cases delete a Bot while its view or Session observer is mounted: from Bot
+settings with and without an owned Session, and from the sidebar while an idle
+Session or a draft Session is hidden behind Capabilities. After the delete
+confirm, they assert that no `bot/get`, `session/getSession`, transcript, or
+resource read carries a deleted Bot or Session id, and that there is no non-2xx
+response, error Toast, console error, or page error.
+
+Each case waits for the `bots.changed` `deleted` WebSocket frame, then for the
+`bot/list` response that follows it, before it asserts a clean console. Do not
+replace that synchronization with a fixed delay.
 
 The request sequence is also an assertion: exactly 1 non-streaming title request and 2
 streaming body requests (first the tool, then the answer). The title request and the main

@@ -1,5 +1,6 @@
 import {
   allowRuleSchema,
+  BOT_GLOBAL_MCP_MODES,
   botCompactionOverrideSchema,
   botDelegationConfigSchema,
   botEffortSchema,
@@ -72,5 +73,14 @@ export const testBotMcpInputSchema = z.object({
   server: mcpServerSchema,
 });
 
+export const updateBotGlobalMcpInputSchema = z.object({
+  botId: z.string().min(1),
+  globalMode: z.enum(BOT_GLOBAL_MCP_MODES),
+  globalServerIds: z.array(z.string().min(1)),
+});
+
 export type CreateBotInput = z.infer<typeof createBotInputSchema>;
 export type UpdateBotInput = z.infer<typeof updateBotInputSchema>;
+export type UpdateBotGlobalMcpInput = z.infer<
+  typeof updateBotGlobalMcpInputSchema
+>;

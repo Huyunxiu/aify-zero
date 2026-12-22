@@ -258,6 +258,10 @@ export type McpServerManagerProps = {
   takenNames?: readonly string[];
   cwdPlaceholder?: string;
   emptyText?: string;
+  /** Display-only filter query; mutations always operate on the full `servers` list. */
+  searchQuery?: string;
+  headerStart?: React.ReactNode;
+  renderServerExtra?: (server: McpServerRow) => React.ReactNode;
   isSaving?: boolean;
   onSaveServers: (nextServers: McpServerRow[]) => Promise<void>;
   onTestServer: (server: McpServerRow) => Promise<McpTestResult>;
@@ -267,10 +271,30 @@ export type McpServerManagerProps = {
   isRevoking?: boolean;
 };
 
+/** Filter MCP servers for display only; mutations always operate on the full list. */
+export function filterMcpServers<T extends McpServerRow>(
+  servers: readonly T[],
+  searchQuery: string
+): readonly T[] {
+  const needle = searchQuery.trim().toLocaleLowerCase();
+  if (needle === "") {
+    return servers;
+  }
+  return servers.filter((server) => {
+    const target =
+      server.transport.type === "stdio"
+        ? server.transport.command
+        : server.transport.url;
+    return `${server.name} ${server.transport.type} ${target}`
+      .toLocaleLowerCase()
+      .includes(needle);
+  });
+}
+
 /**
  * Shared MCP server list, OAuth action menu, and add/edit/test dialog.
  *
- * Reused across global Settings and per-Bot private MCP configuration.
+ * Reused across global Capabilities and per-Bot private MCP configuration.
  */
 export function McpServerManager({
   title,
@@ -279,6 +303,9 @@ export function McpServerManager({
   takenNames = [],
   cwdPlaceholder,
   emptyText,
+  searchQuery = "",
+  headerStart,
+  renderServerExtra,
   isSaving = false,
   onSaveServers,
   onTestServer,
@@ -369,10 +396,14 @@ export function McpServerManager({
     await testMutation.mutateAsync(toServer(value, editingId ?? "test"));
   };
 
+  const visibleServers = filterMcpServers(servers, searchQuery);
+
   return (
     <div className="flex flex-col">
-      <SettingGroupHeader className="flex-row items-center justify-between">
-        <SettingGroupTitle className="text-base">{title}</SettingGroupTitle>
+      <SettingGroupHeader className="flex-row items-center justify-between gap-2">
+        {headerStart ?? (
+          <SettingGroupTitle className="text-base">{title}</SettingGroupTitle>
+        )}
         <Button size="sm" onClick={openCreate}>
           <PlusIcon />
           {t("settings.mcp.addServer")}
@@ -384,8 +415,12 @@ export function McpServerManager({
           <div className="flex h-20 items-center justify-center text-muted-foreground text-sm">
             {emptyText ?? t("settings.mcp.empty")}
           </div>
+        ) : visibleServers.length === 0 ? (
+          <div className="flex h-20 items-center justify-center text-muted-foreground text-sm">
+            {t("capabilities.noMatches")}
+          </div>
         ) : (
-          servers.map((server, index) => {
+          visibleServers.map((server, index) => {
             const status = statusOf(server.id);
             const label: McpServerStatus = status?.status ?? "idle";
             const isOAuth = mcpAuthType(server) === "oauth";
@@ -471,6 +506,7 @@ export function McpServerManager({
                     ) : null}
                   </SettingItemContent>
                   <SettingItemActions>
+                    {renderServerExtra ? renderServerExtra(server) : null}
                     <Switch
                       aria-label={`${t("settings.mcp.enabled")} ${server.name}`}
                       checked={server.enabled ?? true}
@@ -486,6 +522,7 @@ export function McpServerManager({
                       }}
                     />
                     <Button
+                      aria-label={`${t("edit")} ${server.name}`}
                       variant="ghost"
                       size="icon-sm"
                       disabled={isSaving}
@@ -503,7 +540,11 @@ export function McpServerManager({
                     >
                       <AlertDialogTrigger
                         render={
-                          <Button variant="ghost" size="icon-sm">
+                          <Button
+                            aria-label={`${t("settings.mcp.delete")} ${server.name}`}
+                            variant="ghost"
+                            size="icon-sm"
+                          >
                             <Trash />
                           </Button>
                         }

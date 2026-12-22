@@ -150,6 +150,8 @@ export const userSettingsSchema = z.object({
    * later inherits its default without a migration.
    */
   shortcuts: shortcutOverridesSchema,
+  /** Host global skill names disabled across all Bots (preserves Bot selections). */
+  disabledGlobalSkills: z.array(z.string()),
 });
 
 export type UserSettings = z.infer<typeof userSettingsSchema>;
@@ -175,6 +177,7 @@ export const USER_SETTINGS_DEFAULTS: UserSettings = {
   },
   timeZone: null,
   shortcuts: DEFAULT_SHORTCUT_OVERRIDES,
+  disabledGlobalSkills: [],
 };
 
 /**

@@ -4,6 +4,7 @@ import type {
   BotGlobalSkillsMode,
   SkillDiagnostic,
 } from "@workspace/agent-client";
+import { Badge } from "@workspace/ui/components/badge";
 import { Button } from "@workspace/ui/components/button";
 import { Checkbox } from "@workspace/ui/components/checkbox";
 import {
@@ -78,6 +79,7 @@ export function BotSkillsSection() {
 
   const botSkills = skillsQuery.data?.botSkills ?? [];
   const globalSkills = skillsQuery.data?.globalSkills ?? [];
+  const disabledGlobalSet = new Set(skillsQuery.data?.disabledGlobalSkills);
   const skillsDir = skillsQuery.data?.skillsDir ?? bot.skillsDir;
   const scanDiagnostics = skillsQuery.data?.diagnostics ?? [];
   const problemCount =
@@ -168,7 +170,14 @@ export function BotSkillsSection() {
                     {index > 0 ? <SettingSeparator /> : null}
                     <SettingItem variant="muted">
                       <SettingItemContent className="min-w-0">
-                        <SettingItemTitle>{skill.name}</SettingItemTitle>
+                        <SettingItemTitle>
+                          <span>{skill.name}</span>
+                          {disabledGlobalSet.has(skill.name) ? (
+                            <Badge className="font-normal" variant="outline">
+                              {t("bots.skills.globallyDisabled")}
+                            </Badge>
+                          ) : null}
+                        </SettingItemTitle>
                         {skill.description ? (
                           <SettingItemDescription>
                             {skill.description}

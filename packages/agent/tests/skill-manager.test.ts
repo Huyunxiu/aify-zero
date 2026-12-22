@@ -11,10 +11,26 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
+import {
+  FileSystemSkillSource,
+  loadSkillManager,
+} from "../src/resources/load-skills.js";
+import { BuiltinSkillSource } from "../src/skill/builtin/index.js";
 import { SkillManager } from "../src/skill/skill-manager.js";
 import type { SkillCategory, SkillInfo } from "../src/skill/skill-types.js";
 
 const DIRS = [".agents"];
+
+const writeHomeSkill = async (
+  homeDir: string,
+  dir: string,
+  skillDir: string,
+  source: string
+) => {
+  const location = path.join(homeDir, dir, "skills", skillDir, "SKILL.md");
+  await mkdir(path.dirname(location), { recursive: true });
+  await writeFile(location, source);
+};
 
 /** Writes a SKILL.md into `.agents/skills/<skillDir>/` of the projectDir. */
 const writeSkill = async (
@@ -685,6 +701,138 @@ describe(SkillManager, () => {
       });
 
       expect(skills).toStrictEqual([]);
+    });
+  });
+
+  describe("disabledGlobalNames", () => {
+    test("excludes disabled global skills across all global directories while keeping others", async () => {
+      const homeDir = path.join(projectDir, "home");
+      await writeHomeSkill(
+        homeDir,
+        ".aify-studio",
+        "alpha",
+        "---\nname: alpha\ndescription: Global alpha primary.\n---\n"
+      );
+      await writeHomeSkill(
+        homeDir,
+        ".agents",
+        "alpha",
+        "---\nname: alpha\ndescription: Global alpha fallback.\n---\n"
+      );
+      await writeHomeSkill(
+        homeDir,
+        ".agents",
+        "beta",
+        "---\nname: beta\ndescription: Global beta.\n---\n"
+      );
+
+      const manager = new SkillManager({ dirs: ALL_DIRS });
+      const skills = await manager.scan({
+        homeDir,
+        scanProject: false,
+        globalMode: "all",
+        disabledGlobalNames: ["alpha"],
+      });
+
+      expect(skills.map((skill) => skill.name)).toStrictEqual(["beta"]);
+    });
+
+    test("does not exclude Bot-private or Project skills of the same name", async () => {
+      const homeDir = path.join(projectDir, "home");
+      const botSkillsDir = path.join(projectDir, "bot-skills");
+      await writeHomeSkill(
+        homeDir,
+        ".agents",
+        "shared",
+        "---\nname: shared\ndescription: Global shared.\n---\n"
+      );
+      const botSkillPath = path.join(botSkillsDir, "shared", "SKILL.md");
+      await mkdir(path.dirname(botSkillPath), { recursive: true });
+      await writeFile(
+        botSkillPath,
+        "---\nname: shared\ndescription: Bot shared.\n---\n"
+      );
+      await writeSkill(
+        projectDir,
+        "shared",
+        "---\nname: shared\ndescription: Project shared.\n---\n"
+      );
+
+      const manager = new SkillManager({ dirs: ALL_DIRS });
+      const botOnly = await manager.scan({
+        homeDir,
+        botSkillsDir,
+        scanProject: false,
+        globalMode: "all",
+        disabledGlobalNames: ["shared"],
+      });
+      expect(botOnly).toHaveLength(1);
+      expect(botOnly[0]).toMatchObject({
+        name: "shared",
+        category: "bot",
+        description: "Bot shared.",
+      });
+
+      const withProject = await manager.scan({
+        homeDir,
+        projectDir,
+        scanProject: true,
+        globalMode: "all",
+        disabledGlobalNames: ["shared"],
+      });
+      expect(withProject).toHaveLength(1);
+      expect(withProject[0]).toMatchObject({
+        name: "shared",
+        category: "project",
+        description: "Project shared.",
+      });
+    });
+
+    test("falls back to Built-in Skill when a global override with the same name is disabled", async () => {
+      const homeDir = path.join(projectDir, "home");
+      await writeHomeSkill(
+        homeDir,
+        ".agents",
+        "artifact-html",
+        "---\nname: artifact-html\ndescription: Custom global override.\n---\nCustom body\n"
+      );
+
+      const enabled = await loadSkillManager(
+        [
+          new FileSystemSkillSource({
+            dirs: ALL_DIRS,
+            homeDir,
+            scanProject: false,
+            globalMode: "all",
+          }),
+          new BuiltinSkillSource(),
+        ],
+        { projectDir },
+        ALL_DIRS
+      );
+      expect(enabled.getByName("artifact-html")).toMatchObject({
+        category: "global",
+        description: "Custom global override.",
+      });
+
+      const disabled = await loadSkillManager(
+        [
+          new FileSystemSkillSource({
+            dirs: ALL_DIRS,
+            homeDir,
+            scanProject: false,
+            globalMode: "all",
+            disabledGlobalNames: ["artifact-html"],
+          }),
+          new BuiltinSkillSource(),
+        ],
+        { projectDir },
+        ALL_DIRS
+      );
+      expect(disabled.getByName("artifact-html")).toMatchObject({
+        category: "builtin",
+        source: "builtin",
+      });
     });
   });
 });

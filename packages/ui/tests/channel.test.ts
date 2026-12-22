@@ -1,9 +1,9 @@
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { WS_AUTH_SUBPROTOCOL } from "@workspace/shared/constants";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { storeAccessToken } from "../src/lib/access-token";
-import { subscribeBotsChanged } from "../src/lib/bots-changed";
+import { invalidateBots, subscribeBotsChanged } from "../src/lib/bots-changed";
 import { openChannel } from "../src/lib/channel";
 import type { Channel } from "../src/lib/channel";
 import { useChannelStore } from "../src/stores/channel";
@@ -423,5 +423,54 @@ describe("channel store", () => {
       stop();
       queryClient.clear();
     }
+  });
+
+  test("a deleted Bot removes inactive caches without refetching an active Bot", async () => {
+    const queryClient = new QueryClient();
+    let fetches = 0;
+    const observer = new QueryObserver(queryClient, {
+      queryKey: ["bot", "b1"],
+      queryFn: () => {
+        fetches += 1;
+        return Promise.resolve({ id: "b1" });
+      },
+    });
+    const unsubscribe = observer.subscribe(() => {});
+    queryClient.setQueryData(["capability-assignments"], { bots: [] });
+    queryClient.setQueryData(["bot", "b2"], { id: "b2" });
+    queryClient.setQueryData(["bot-skills", "b2"], {});
+    queryClient.setQueryData(["bot-mcp-status", "b2"], {});
+
+    await vi.waitFor(() => {
+      expect(queryClient.getQueryState(["bot", "b1"])?.data).toStrictEqual({
+        id: "b1",
+      });
+    });
+
+    invalidateBots(queryClient, { action: "deleted", botId: "b1" });
+    invalidateBots(queryClient, { action: "deleted", botId: "b2" });
+
+    expect(fetches).toBe(1);
+    expect({
+      activeInvalidated: queryClient.getQueryState(["bot", "b1"])
+        ?.isInvalidated,
+      activeData: queryClient.getQueryState(["bot", "b1"])?.data,
+      bot: queryClient.getQueryState(["bot", "b2"]),
+      skills: queryClient.getQueryState(["bot-skills", "b2"]),
+      mcp: queryClient.getQueryState(["bot-mcp-status", "b2"]),
+      assignmentsInvalidated: queryClient.getQueryState([
+        "capability-assignments",
+      ])?.isInvalidated,
+    }).toStrictEqual({
+      activeInvalidated: false,
+      activeData: { id: "b1" },
+      bot: undefined,
+      skills: undefined,
+      mcp: undefined,
+      assignmentsInvalidated: true,
+    });
+
+    unsubscribe();
+    queryClient.clear();
   });
 });

@@ -133,6 +133,9 @@ LD_LIBRARY_PATH=$PWD/.e2e/sysroot/usr/lib/x86_64-linux-gnu \
 vp exec tsx /tmp/probe.ts
 ```
 
+探针脚本写验收证据时，叙述字段必须由本次捕获的观测计算，不能使用写作时固定的字符串。
+每次运行写入新目录，或在清空输出目录前归档旧证据。报告要记录所检查的提交。
+
 ### 浏览器装在别处
 
 `PLAYWRIGHT_BROWSERS_PATH` 指到那份安装。Linux 上再把 `LD_LIBRARY_PATH` 指到解包
@@ -166,6 +169,7 @@ context，`localStorage` 是空的。
 | 子代理视图与审批                     | `subagent-view.e2e.ts`、`subagent-approval.e2e.ts` |
 | 产物工作台与固定版本                 | `artifact-workbench.e2e.ts`                        |
 | 会话列表与侧栏                       | `sidebar-collapse.e2e.ts`、`session-order.e2e.ts`  |
+| Bot 删除（设置页、侧栏、隐藏会话）   | `bot-delete.e2e.ts`                                |
 
 ## 用例做什么
 
@@ -183,6 +187,16 @@ context，`localStorage` 是空的。
 
 侧栏状态不参与断言：一个回合结束后它回到 `Idle`，不是 `Done`。终态只认页面里的
 `Finished`。
+
+### Bot 删除（`bot-delete.e2e.ts`）
+
+四条用例都在视图或会话的 observer 仍挂载时删除 Bot：分别从 Bot 设置页删除有、无归属
+会话的 Bot，以及在 Capabilities 隐藏空闲会话或草稿会话时从侧栏删除。确认删除后，它们
+断言没有携带已删除 Bot 或 Session id 的 `bot/get`、`session/getSession`、transcript
+或 resource 读取请求，并且没有非 2xx 响应、错误 Toast、console error 或 page error。
+
+每条用例先等 `bots.changed` 的 `deleted` WebSocket frame，再等随后的 `bot/list` 响应
+完成，然后断言控制台干净。不要用固定延迟替代这个同步。
 
 请求序列也是一条断言：恰好 1 次非流式的标题请求、2 次流式的正文请求（先要工具、再回答）。标题和主回合并发，所以只数次数，不咬死顺序。
 
