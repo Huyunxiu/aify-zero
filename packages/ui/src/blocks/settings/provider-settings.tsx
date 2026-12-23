@@ -7,7 +7,11 @@ import {
 import type { ModelProtocol } from "@workspace/shared/model";
 import { providerKeyReference } from "@workspace/shared/provider-key";
 import { ModelLogo } from "@workspace/ui/blocks/model-logo";
-import { ProviderLogo } from "@workspace/ui/blocks/provider-logo";
+import {
+  presetIconFor,
+  ProviderLogo,
+  providerIconKey,
+} from "@workspace/ui/blocks/provider-logo";
 import { Badge } from "@workspace/ui/components/badge";
 import { Button } from "@workspace/ui/components/button";
 import { Checkbox } from "@workspace/ui/components/checkbox";
@@ -83,11 +87,6 @@ const MODALITY_KEYS = {
   video: "modelCapability.modalities.video",
   pdf: "modelCapability.modalities.pdf",
 } as const;
-
-/** 保存后只剩地址和名字：地址对得上预设就用预设的图标。 */
-function presetIconFor(baseURL: string): string | undefined {
-  return PROVIDER_PRESETS.find((entry) => entry.baseURL === baseURL)?.icon;
-}
 
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 
@@ -304,6 +303,7 @@ export function ProviderSettings() {
                     className="size-5"
                     icon={presetIconFor(provider.baseURL)}
                     name={provider.name}
+                    protocol={provider.protocol}
                   />
                 </SettingItemMedia>
                 <SettingItemContent>
@@ -458,6 +458,11 @@ function ProviderWorkbench(props: {
   // A preset gives the create dialog the header icon and name of the editor.
   const hasIdentity = provider !== undefined || preset !== undefined;
   const headerName = draft.name || provider?.name || preset?.name || "";
+  const draftIcon = providerIconKey({
+    name: headerName,
+    icon: presetIconFor(draft.baseURL),
+    protocol: draft.protocol,
+  });
   // 密钥的三种状态：失焦是遮罩预览，聚焦后的隐藏态是密码模式，点眼睛才是明文。
   const keyPreviewed = !(keyRevealed || keyFocused);
   const canSubmit =
@@ -646,7 +651,7 @@ function ProviderWorkbench(props: {
                   {hasIdentity ? (
                     <ProviderLogo
                       className="size-5"
-                      icon={preset?.icon}
+                      icon={draftIcon}
                       name={headerName}
                     />
                   ) : null}
@@ -883,7 +888,7 @@ function ProviderWorkbench(props: {
                 <ProviderModelPicker
                   modelList={modelList}
                   onSelectedChange={changeModels}
-                  providerIcon={preset?.icon}
+                  providerIcon={draftIcon}
                   selected={draft.models}
                 />
               ) : (
@@ -900,7 +905,7 @@ function ProviderWorkbench(props: {
                             <ModelLogo
                               className="size-4"
                               model={model.name}
-                              providerIcon={preset?.icon}
+                              providerIcon={draftIcon}
                             />
                             <button
                               className="min-w-0 flex-1 text-left focus-visible:underline"
@@ -1108,7 +1113,7 @@ function ProviderWorkbench(props: {
               <ProviderModelPicker
                 modelList={modelList}
                 onSelectedChange={setAddSelection}
-                providerIcon={preset?.icon}
+                providerIcon={draftIcon}
                 searchRef={addSearchRef}
                 selected={addSelection}
                 unavailableIds={draft.models.map((model) => model.id)}

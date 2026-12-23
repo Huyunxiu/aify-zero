@@ -23,7 +23,7 @@ import { sameModel } from "../lib/models";
 import type { ModelOption } from "../lib/models";
 import { ComposerButton } from "./composer";
 import { ModelLogo } from "./model-logo";
-import { providerKeyFor } from "./provider-logo";
+import { presetIconFor, providerIconKey } from "./provider-logo";
 
 export type ModelSelectProps = {
   models: ModelOption[];
@@ -82,6 +82,15 @@ function matchesQuery(option: ModelOption, query: string): boolean {
   );
 }
 
+/** The provider icon that a model row falls back to. */
+function optionProviderIcon(option: ModelOption): string {
+  return providerIconKey({
+    name: option.providerName,
+    icon: presetIconFor(option.providerBaseURL),
+    protocol: option.providerProtocol,
+  });
+}
+
 /**
  * The model picker of the composer.
  *
@@ -115,8 +124,10 @@ export function ModelSelect({
         : {
             acceptsImage: false,
             name: inheritLabel,
+            providerBaseURL: "",
             providerId: "",
             providerName: "",
+            providerProtocol: "openai-chat",
             reasoning: false,
             ref: INHERIT_REF,
           },
@@ -226,7 +237,7 @@ export function ModelSelect({
             ) : (
               <ModelLogo
                 model={picked.name}
-                providerIcon={providerKeyFor(picked.providerName)}
+                providerIcon={optionProviderIcon(picked)}
               />
             )}
             <span className="truncate">{picked.name}</span>
@@ -274,7 +285,7 @@ export function ModelSelect({
                   ) : (
                     <ModelLogo
                       model={option.name}
-                      providerIcon={providerKeyFor(option.providerName)}
+                      providerIcon={optionProviderIcon(option)}
                     />
                   )}
                   <span className="truncate">{option.name}</span>

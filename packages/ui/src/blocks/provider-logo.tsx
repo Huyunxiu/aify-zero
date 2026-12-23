@@ -1,4 +1,6 @@
-import { cn } from "../lib/utils";
+import { PROVIDER_PRESETS, PROTOCOL_ICONS } from "@workspace/shared/model";
+import type { ModelProtocol } from "@workspace/shared/model";
+
 import { BrandIcon, hasIcon } from "./brand-icon";
 
 /** 名字里的品牌词 → 图标键。顺序即优先级。 */
@@ -60,44 +62,58 @@ export function providerKeyFor(name: string): string | undefined {
   );
 }
 
-/** 供应商能定下的图标键：显式键优先，其次按名字找。 */
+/** The icon key of the preset whose API URL is this address. */
+export function presetIconFor(baseURL: string): string | undefined {
+  return PROVIDER_PRESETS.find((entry) => entry.baseURL === baseURL)?.icon;
+}
+
+/**
+ * The icon key of a provider.
+ *
+ * A matched preset icon comes first. The provider name is next, then the
+ * protocol. A provider with no match gets the neutral image.
+ */
 export function providerIconKey(input: {
   name: string;
   icon?: string;
-}): string | undefined {
+  protocol?: ModelProtocol;
+}): string {
   if (input.icon && hasIcon(input.icon)) {
     return input.icon;
   }
-  return providerKeyFor(input.name);
+  const byName = providerKeyFor(input.name);
+  if (byName && hasIcon(byName)) {
+    return byName;
+  }
+  const byProtocol = input.protocol
+    ? PROTOCOL_ICONS[input.protocol]
+    : undefined;
+  if (byProtocol && hasIcon(byProtocol)) {
+    return byProtocol;
+  }
+  return "generic";
 }
 
 interface ProviderLogoProps {
   name: string;
-  /** 直接指定图标键，优先于名字匹配。 */
+  /** The icon key of a matched preset. It takes priority over the name. */
   icon?: string;
+  /** The protocol gives the last brand image. */
+  protocol?: ModelProtocol;
   className?: string;
 }
 
-/**
- * 供应商的图标。
- *
- * 认不出品牌时画名字首字母：供应商的名字是用户自己填的，首字母比一个中性的图
- * 标更有信息。模型那一层不这样做，见 `ModelLogo`。
- */
-export function ProviderLogo({ name, icon, className }: ProviderLogoProps) {
-  const key = providerIconKey({ name, icon });
-  if (key) {
-    return <BrandIcon className={className} name={key} />;
-  }
+/** The image of a provider. A provider with no match gets the neutral image. */
+export function ProviderLogo({
+  name,
+  icon,
+  protocol,
+  className,
+}: ProviderLogoProps) {
   return (
-    <span
-      aria-hidden="true"
-      className={cn(
-        "flex size-4 shrink-0 items-center justify-center rounded-md bg-muted font-medium text-xs text-foreground/70",
-        className
-      )}
-    >
-      {name.trim().slice(0, 1).toUpperCase()}
-    </span>
+    <BrandIcon
+      className={className}
+      name={providerIconKey({ name, icon, protocol })}
+    />
   );
 }

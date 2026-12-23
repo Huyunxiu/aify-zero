@@ -25,6 +25,8 @@ const option = (modelRef: ModelRef): ModelOption => ({
   name: modelRef.modelId,
   providerId: modelRef.providerId,
   providerName: modelRef.providerId,
+  providerBaseURL: "",
+  providerProtocol: "openai-chat",
   reasoning: true,
   ref: modelRef,
 });

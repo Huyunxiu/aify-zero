@@ -27,6 +27,8 @@ export const modelOption = (
   name: "DeepSeek V4",
   providerId: "deepseek",
   providerName: "DeepSeek",
+  providerBaseURL: "",
+  providerProtocol: "openai-chat",
   reasoning: true,
   ref: { modelId: "deepseek-v4", providerId: "deepseek" },
   ...overrides,
