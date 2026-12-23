@@ -225,15 +225,15 @@
       "sourceType": "github"
     },
     "hstack-help": {
-      "commit": "92ee586b4fbd3f129a49ad9f0826c00abb5aeca4",
-      "computedHash": "33dc2b0c489d76d6cbf77ad548a627bd80035f7b50ecb3c8a7a04971f17bd1ac",
+      "commit": "0158d035da24356a652b2277b98be115eb302a43",
+      "computedHash": "47300fb91c59856aa649aad8f2142293a9537823c8d551dd80a3cbb57de5f55d",
       "skillPath": "skills/hstack-help/SKILL.md",
       "source": "Huyunxiu/hstack",
       "sourceType": "github"
     },
     "hstack-mode": {
-      "commit": "0e6827076a508842ecc917710434f505ab6758f5",
-      "computedHash": "ca42d5f8fe2e4d427c130cfe9f6b4168d175f5ae93d6f2e5b707299156b66f4c",
+      "commit": "0158d035da24356a652b2277b98be115eb302a43",
+      "computedHash": "1726ffb8e644687fd35a045e7ef574212776cc7c92c895f1a33dbb4f1984e4d6",
       "skillPath": "skills/hstack-mode/SKILL.md",
       "source": "Huyunxiu/hstack",
       "sourceType": "github"
