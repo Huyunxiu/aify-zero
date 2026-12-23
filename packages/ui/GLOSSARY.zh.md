@@ -46,7 +46,7 @@ _Avoid_: Bot 摘要、头像模型、Bot 信息
 _Avoid_: logo 名、图标 id
 
 **供应商图标 (Provider Icon)**:
-供应商这一方的品牌图，取自供应商自己的身份。
+供应商这一方的品牌图。匹配到预设时取预设的图，否则取**供应商**名称对应的图，再取**协议**对应的图，最后取中性 `generic` 图。
 _Avoid_: 品牌头像、provider logo
 
 **模型出品方 (Model Maker)**:

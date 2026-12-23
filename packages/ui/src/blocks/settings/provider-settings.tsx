@@ -46,6 +46,7 @@ import {
   toKilotokens,
 } from "@workspace/ui/lib/context-window";
 import { client } from "@workspace/ui/lib/orpc";
+import { providerIconKey } from "@workspace/ui/lib/provider-icon";
 import { cn } from "@workspace/ui/lib/utils";
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -83,11 +84,6 @@ const MODALITY_KEYS = {
   video: "modelCapability.modalities.video",
   pdf: "modelCapability.modalities.pdf",
 } as const;
-
-/** 保存后只剩地址和名字：地址对得上预设就用预设的图标。 */
-function presetIconFor(baseURL: string): string | undefined {
-  return PROVIDER_PRESETS.find((entry) => entry.baseURL === baseURL)?.icon;
-}
 
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 
@@ -301,9 +297,10 @@ export function ProviderSettings() {
               >
                 <SettingItemMedia>
                   <ProviderLogo
+                    baseURL={provider.baseURL}
                     className="size-5"
-                    icon={presetIconFor(provider.baseURL)}
                     name={provider.name}
+                    protocol={provider.protocol}
                   />
                 </SettingItemMedia>
                 <SettingItemContent>
@@ -455,9 +452,12 @@ function ProviderWorkbench(props: {
   const lastCount = useRef(draft.models.length);
 
   const preset = PROVIDER_PRESETS.find((entry) => entry.id === presetId);
-  // A preset gives the create dialog the header icon and name of the editor.
-  const hasIdentity = provider !== undefined || preset !== undefined;
-  const headerName = draft.name || provider?.name || preset?.name || "";
+  const headerName = draft.name || provider?.name || "";
+  const draftIcon = providerIconKey({
+    name: headerName,
+    baseURL: draft.baseURL,
+    protocol: draft.protocol,
+  });
   // 密钥的三种状态：失焦是遮罩预览，聚焦后的隐藏态是密码模式，点眼睛才是明文。
   const keyPreviewed = !(keyRevealed || keyFocused);
   const canSubmit =
@@ -643,17 +643,14 @@ function ProviderWorkbench(props: {
             <div className="flex items-center gap-3">
               <div className="min-w-0 flex-1">
                 <DialogTitle className="flex min-w-0 items-center gap-2">
-                  {hasIdentity ? (
-                    <ProviderLogo
-                      className="size-5"
-                      icon={preset?.icon}
-                      name={headerName}
-                    />
-                  ) : null}
+                  <ProviderLogo
+                    baseURL={draft.baseURL}
+                    className="size-5"
+                    name={headerName}
+                    protocol={draft.protocol}
+                  />
                   <span className="truncate">
-                    {hasIdentity
-                      ? headerName
-                      : t("settings.provider.createTitle")}
+                    {headerName || t("settings.provider.createTitle")}
                   </span>
                 </DialogTitle>
               </div>
@@ -883,7 +880,7 @@ function ProviderWorkbench(props: {
                 <ProviderModelPicker
                   modelList={modelList}
                   onSelectedChange={changeModels}
-                  providerIcon={preset?.icon}
+                  providerIcon={draftIcon}
                   selected={draft.models}
                 />
               ) : (
@@ -900,7 +897,7 @@ function ProviderWorkbench(props: {
                             <ModelLogo
                               className="size-4"
                               model={model.name}
-                              providerIcon={preset?.icon}
+                              providerIcon={draftIcon}
                             />
                             <button
                               className="min-w-0 flex-1 text-left focus-visible:underline"
@@ -1108,7 +1105,7 @@ function ProviderWorkbench(props: {
               <ProviderModelPicker
                 modelList={modelList}
                 onSelectedChange={setAddSelection}
-                providerIcon={preset?.icon}
+                providerIcon={draftIcon}
                 searchRef={addSearchRef}
                 selected={addSelection}
                 unavailableIds={draft.models.map((model) => model.id)}

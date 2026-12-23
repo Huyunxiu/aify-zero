@@ -23,7 +23,6 @@ import { sameModel } from "../lib/models";
 import type { ModelOption } from "../lib/models";
 import { ComposerButton } from "./composer";
 import { ModelLogo } from "./model-logo";
-import { providerKeyFor } from "./provider-logo";
 
 export type ModelSelectProps = {
   models: ModelOption[];
@@ -115,6 +114,7 @@ export function ModelSelect({
         : {
             acceptsImage: false,
             name: inheritLabel,
+            providerIcon: "generic",
             providerId: "",
             providerName: "",
             reasoning: false,
@@ -226,7 +226,7 @@ export function ModelSelect({
             ) : (
               <ModelLogo
                 model={picked.name}
-                providerIcon={providerKeyFor(picked.providerName)}
+                providerIcon={picked.providerIcon}
               />
             )}
             <span className="truncate">{picked.name}</span>
@@ -274,7 +274,7 @@ export function ModelSelect({
                   ) : (
                     <ModelLogo
                       model={option.name}
-                      providerIcon={providerKeyFor(option.providerName)}
+                      providerIcon={option.providerIcon}
                     />
                   )}
                   <span className="truncate">{option.name}</span>

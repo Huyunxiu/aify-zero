@@ -19,7 +19,6 @@ import { useTranslation } from "react-i18next";
 interface PresetOption {
   id: string;
   name: string;
-  icon?: string;
   preset?: ProviderPreset;
 }
 
@@ -27,11 +26,17 @@ interface PresetOption {
 const CUSTOM_ID = "__custom__";
 
 /** 预设的图标；自定义行没有品牌图，用铅笔表示自己填。 */
-function PresetMark(props: { icon?: string; name: string }) {
-  if (!props.icon) {
+function PresetMark(props: { preset?: ProviderPreset; name: string }) {
+  if (!props.preset) {
     return <Pencil className="size-4 shrink-0 text-muted-foreground" />;
   }
-  return <ProviderLogo icon={props.icon} name={props.name} />;
+  return (
+    <ProviderLogo
+      baseURL={props.preset.baseURL}
+      name={props.name}
+      protocol={props.preset.protocol}
+    />
+  );
 }
 
 /**
@@ -55,7 +60,6 @@ export function ProviderPresetSelect(props: {
       ...PROVIDER_PRESETS.map((preset) => ({
         id: preset.id,
         name: preset.name,
-        icon: preset.icon,
         preset,
       })),
       custom,
@@ -113,7 +117,7 @@ export function ProviderPresetSelect(props: {
         aria-label={`${t("settings.provider.preset")}: ${value.name}`}
         className="w-full justify-start gap-2 hover:bg-muted/40"
       >
-        <PresetMark icon={value.icon} name={value.name} />
+        <PresetMark name={value.name} preset={value.preset} />
         <span
           className={cn(
             "min-w-0 flex-1 truncate text-left",
@@ -136,7 +140,7 @@ export function ProviderPresetSelect(props: {
         <SelectScrollArea>
           {items.map((item) => (
             <SelectItem key={item.id} label={item.name} value={item.id}>
-              <PresetMark icon={item.icon} name={item.name} />
+              <PresetMark name={item.name} preset={item.preset} />
               <span
                 className={cn(
                   "truncate",

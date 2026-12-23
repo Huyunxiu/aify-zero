@@ -8,18 +8,18 @@
 
 ## 决策
 
-| 决策     | 结论                                                                           |
-| -------- | ------------------------------------------------------------------------------ |
-| 概念     | 供应商图标与模型图标是两个概念，两个组件，共享一个渲染器                       |
-| 渲染器   | `BrandIcon`：彩色图走 `<img>`，单色图走 mask 跟随文字色                        |
-| 键契约   | 键名就是品牌名，`-color` 后缀表示彩色；后缀自带信息，删掉 `monochrome` 布尔    |
-| 键来源   | 不新增持久化字段；供应商键来自 `ProviderPreset.icon`，模型键按 id 前缀推出品方 |
-| 解析顺序 | 显式键 → 模型 id 家族前缀 → 所属供应商的键 → 兜底                              |
-| 迁移     | 一次性改成新键，不留兼容别名；没有持久化数据存着旧键                           |
-| 清单     | 40 个品牌图，覆盖预置供应商与模型家族；不含 PNG                                |
-| 兜底     | 供应商：名字首字母方块；模型：中性 `generic` 图标                              |
-| 资源引入 | `import.meta.glob` 取 `?url`，键名从文件名推导，加图不改代码                   |
-| 出处     | 不做第三方声明；来源与约定记在本文档                                           |
+| 决策     | 结论                                                                                                                  |
+| -------- | --------------------------------------------------------------------------------------------------------------------- |
+| 概念     | 供应商图标与模型图标是两个概念，两个组件，共享一个渲染器                                                              |
+| 渲染器   | `BrandIcon`：彩色图走 `<img>`，单色图走 mask 跟随文字色                                                               |
+| 键契约   | 键名就是品牌名，`-color` 后缀表示彩色；后缀自带信息，删掉 `monochrome` 布尔                                           |
+| 键来源   | 不新增持久化字段；供应商键依次来自匹配的预设、供应商名称和协议，模型键按 id 前缀推出品方                              |
+| 解析顺序 | 供应商：按 API 地址匹配的预设 → 名称别名 → 协议 → `generic`。模型：显式键 → 模型 id 家族前缀 → 供应商图标 → `generic` |
+| 迁移     | 一次性改成新键，不留兼容别名；没有持久化数据存着旧键                                                                  |
+| 清单     | 40 个品牌图，覆盖预置供应商与模型家族；不含 PNG                                                                       |
+| 兜底     | 供应商与模型：中性 `generic` 图标                                                                                     |
+| 资源引入 | `import.meta.glob` 取 `?url`，键名从文件名推导，加图不改代码                                                          |
+| 出处     | 不做第三方声明；来源与约定记在本文档                                                                                  |
 
 ## 术语
 
@@ -109,10 +109,9 @@ const ICONS = import.meta.glob("../assets/icons/*.svg", {
 ## 渲染
 
 ```
-ProviderLogo({ name, icon?, className? })
-  key = icon ?? 按名字/别名找键
-  有键 → <BrandIcon name={key} />
-  无键 → 首字母方块
+ProviderLogo({ name, baseURL, protocol, className? })
+  key = baseURL 匹配的预置 → 名称别名 → 协议图标 → "generic"
+  <BrandIcon name={key} />
 
 ModelLogo({ model, providerIcon?, className? })
   key = 显式? → 模型 id 家族前缀
@@ -135,7 +134,8 @@ BrandIcon({ name, className? })
 | `packages/ui/src/assets/icons/*.svg`                         | 40 个品牌图                               |
 | `packages/ui/src/assets/app-icon.svg`                        | 应用自身的图标，不跟品牌图混在一起        |
 | `packages/ui/src/blocks/brand-icon.tsx`                      | 键表、`BrandIcon`、`hasIcon`、`ICON_KEYS` |
-| `packages/ui/src/blocks/provider-logo.tsx`                   | `ProviderLogo`、别名表、`providerKeyFor`  |
+| `packages/ui/src/blocks/provider-logo.tsx`                   | `ProviderLogo`                            |
+| `packages/ui/src/lib/provider-icon.ts`                       | 键顺序、别名表、`providerIconKey`         |
 | `packages/ui/src/blocks/model-logo.tsx`                      | `ModelLogo`、`makerKeyFor`、家族前缀表    |
 | `packages/ui/src/blocks/settings/provider-settings.tsx`      | 供应商行与模型行用新组件                  |
 | `packages/ui/src/blocks/settings/provider-preset-select.tsx` | 预设行用 `ProviderLogo`                   |
@@ -152,6 +152,7 @@ BrandIcon({ name, className? })
 3. 每条家族前缀都能解析到存在的键。
 4. `anthropic/claude-x` 这类带 `/` 的模型 id 取后半段再匹配。
 5. 认不出的模型退到 `generic`，有供应商键时退到供应商。
+6. 供应商键依次取匹配的预设、名称、协议，最后取 `generic`。
 
 ## 出处
 

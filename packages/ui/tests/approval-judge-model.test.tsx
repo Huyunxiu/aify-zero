@@ -10,6 +10,7 @@ const storedModel = modelOption({
   name: "GPT-5",
   providerId: "openai",
   providerName: "OpenAI",
+  providerIcon: "openai",
   ref: { modelId: "gpt-5", providerId: "openai" },
 });
 

@@ -7,9 +7,11 @@ describe(flattenModels, () => {
     const options = flattenModels([
       {
         active: true,
+        baseURL: "",
         id: "provider",
         models: [{ active: true, id: "model", name: "Model" }],
         name: "Provider",
+        protocol: "openai-chat",
       },
     ]);
 
@@ -17,6 +19,7 @@ describe(flattenModels, () => {
       {
         acceptsImage: false,
         name: "Model",
+        providerIcon: "openai",
         providerId: "provider",
         providerName: "Provider",
         reasoning: false,
@@ -29,6 +32,7 @@ describe(flattenModels, () => {
     const options = flattenModels([
       {
         active: true,
+        baseURL: "https://api.example.com/v1",
         id: "provider",
         models: [
           {
@@ -40,6 +44,7 @@ describe(flattenModels, () => {
           },
         ],
         name: "Provider",
+        protocol: "openai-responses",
       },
     ]);
 
@@ -47,6 +52,7 @@ describe(flattenModels, () => {
       {
         acceptsImage: true,
         name: "Model",
+        providerIcon: "openai",
         providerId: "provider",
         providerName: "Provider",
         reasoning: true,

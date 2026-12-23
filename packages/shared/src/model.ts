@@ -7,6 +7,12 @@ export const MODEL_PROTOCOLS = ["openai-chat", "openai-responses"] as const;
 
 export type ModelProtocol = (typeof MODEL_PROTOCOLS)[number];
 
+/** The image key that each protocol gives a provider. A new protocol must add its key. */
+export const PROTOCOL_ICONS: Record<ModelProtocol, string> = {
+  "openai-chat": "openai",
+  "openai-responses": "openai",
+};
+
 /**
  * 唯一确定一个可调用模型的引用。
  *
