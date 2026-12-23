@@ -54,7 +54,8 @@ _Avoid_: Logo name, icon id
 
 **Provider Icon**:
 The brand image of the provider side. It comes from the provider preset when one
-matches, otherwise from the **Provider** name, then from its **Protocol**.
+matches, otherwise from the **Provider** name, then its **Protocol**, then the
+neutral `generic` image.
 _Avoid_: Brand avatar, provider logo
 
 **Model Maker**:

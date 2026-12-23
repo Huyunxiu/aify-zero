@@ -8,18 +8,18 @@ the brand, it drew the OpenAI image.
 
 ## Decision
 
-| Decision          | Result                                                                                                                                                 |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Concept           | Provider Icon and Model Icon are two concepts and two components. They share one renderer.                                                             |
-| Renderer          | `BrandIcon`: a colored image uses `<img>`, and a monochrome image uses a mask that follows the text color.                                             |
-| Icon Key contract | The key name is the brand name. The `-color` suffix marks a colored image. The suffix carries the information, so the `monochrome` boolean is removed. |
-| Key source        | The change adds no persisted field. A provider key comes from `ProviderPreset.icon`. For a model key, the id prefix gives the Model Maker.             |
-| Resolution order  | Explicit key → model id family prefix → key of the provider that serves the model → fallback                                                           |
-| Migration         | One change to the new keys. No compatible alias stays. No persisted data holds an old key.                                                             |
-| Manifest          | 40 brand images that cover the preset providers and the model families. The set holds no PNG.                                                          |
-| Fallback          | Provider: a square with the first letter of the name. Model: the neutral `generic` icon.                                                               |
-| Asset import      | `import.meta.glob` gets `?url`. The code derives the key name from the file name, so an added image needs no code change.                              |
-| Source            | The project creates no third-party notice. This document records the source and the convention.                                                        |
+| Decision          | Result                                                                                                                                                                                |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Concept           | Provider Icon and Model Icon are two concepts and two components. They share one renderer.                                                                                            |
+| Renderer          | `BrandIcon`: a colored image uses `<img>`, and a monochrome image uses a mask that follows the text color.                                                                            |
+| Icon Key contract | The key name is the brand name. The `-color` suffix marks a colored image. The suffix carries the information, so the `monochrome` boolean is removed.                                |
+| Key source        | The change adds no persisted field. A provider key comes from the matching preset, then the provider name, then the protocol. A model key comes from the Model Maker in the model id. |
+| Resolution order  | Provider: preset by API URL → name alias → protocol → `generic`. Model: explicit key → model id family prefix → provider icon → `generic`.                                            |
+| Migration         | One change to the new keys. No compatible alias stays. No persisted data holds an old key.                                                                                            |
+| Manifest          | 40 brand images that cover the preset providers and the model families. The set holds no PNG.                                                                                         |
+| Fallback          | Provider and model: the neutral `generic` icon.                                                                                                                                       |
+| Asset import      | `import.meta.glob` gets `?url`. The code derives the key name from the file name, so an added image needs no code change.                                                             |
+| Source            | The project creates no third-party notice. This document records the source and the convention.                                                                                       |
 
 ## Terms
 
@@ -117,10 +117,9 @@ Therefore no data migration occurs.
 ## Rendering
 
 ```
-ProviderLogo({ name, icon?, className? })
-  key = icon ?? find the key by name or alias
-  key found → <BrandIcon name={key} />
-  no key    → square with the first letter
+ProviderLogo({ name, baseURL, protocol, className? })
+  key = preset for baseURL → name alias → protocol icon → "generic"
+  <BrandIcon name={key} />
 
 ModelLogo({ model, providerIcon?, className? })
   key = explicit? → model id family prefix
@@ -143,7 +142,8 @@ The default size is `size-4`, and `className` overrides it; one call site uses `
 | `packages/ui/src/assets/icons/*.svg`                         | 40 brand images                                              |
 | `packages/ui/src/assets/app-icon.svg`                        | The icon of the app itself, kept apart from the brand images |
 | `packages/ui/src/blocks/brand-icon.tsx`                      | The key table, `BrandIcon`, `hasIcon`, `ICON_KEYS`           |
-| `packages/ui/src/blocks/provider-logo.tsx`                   | `ProviderLogo`, the alias table, `providerKeyFor`            |
+| `packages/ui/src/blocks/provider-logo.tsx`                   | `ProviderLogo`                                               |
+| `packages/ui/src/lib/provider-icon.ts`                       | The key order, the alias table, `providerIconKey`            |
 | `packages/ui/src/blocks/model-logo.tsx`                      | `ModelLogo`, `makerKeyFor`, the family prefix table          |
 | `packages/ui/src/blocks/settings/provider-settings.tsx`      | The provider row and the model row use the new components    |
 | `packages/ui/src/blocks/settings/provider-preset-select.tsx` | The preset row uses `ProviderLogo`                           |
@@ -161,6 +161,7 @@ The default size is `size-4`, and `className` overrides it; one call site uses `
 4. A model id with `/`, such as `anthropic/claude-x`, matches on the second half.
 5. An unknown model falls back to `generic`; when a provider key exists, it falls back to the
    provider.
+6. A provider key uses the matching preset, then the name, then the protocol, then `generic`.
 
 ## Source
 

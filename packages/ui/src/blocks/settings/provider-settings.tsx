@@ -7,11 +7,7 @@ import {
 import type { ModelProtocol } from "@workspace/shared/model";
 import { providerKeyReference } from "@workspace/shared/provider-key";
 import { ModelLogo } from "@workspace/ui/blocks/model-logo";
-import {
-  presetIconFor,
-  ProviderLogo,
-  providerIconKey,
-} from "@workspace/ui/blocks/provider-logo";
+import { ProviderLogo } from "@workspace/ui/blocks/provider-logo";
 import { Badge } from "@workspace/ui/components/badge";
 import { Button } from "@workspace/ui/components/button";
 import { Checkbox } from "@workspace/ui/components/checkbox";
@@ -50,6 +46,7 @@ import {
   toKilotokens,
 } from "@workspace/ui/lib/context-window";
 import { client } from "@workspace/ui/lib/orpc";
+import { providerIconKey } from "@workspace/ui/lib/provider-icon";
 import { cn } from "@workspace/ui/lib/utils";
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -300,8 +297,8 @@ export function ProviderSettings() {
               >
                 <SettingItemMedia>
                   <ProviderLogo
+                    baseURL={provider.baseURL}
                     className="size-5"
-                    icon={presetIconFor(provider.baseURL)}
                     name={provider.name}
                     protocol={provider.protocol}
                   />
@@ -455,10 +452,10 @@ function ProviderWorkbench(props: {
   const lastCount = useRef(draft.models.length);
 
   const preset = PROVIDER_PRESETS.find((entry) => entry.id === presetId);
-  const headerName = draft.name || provider?.name || preset?.name || "";
+  const headerName = draft.name || provider?.name || "";
   const draftIcon = providerIconKey({
     name: headerName,
-    icon: presetIconFor(draft.baseURL),
+    baseURL: draft.baseURL,
     protocol: draft.protocol,
   });
   // 密钥的三种状态：失焦是遮罩预览，聚焦后的隐藏态是密码模式，点眼睛才是明文。
@@ -647,9 +644,10 @@ function ProviderWorkbench(props: {
               <div className="min-w-0 flex-1">
                 <DialogTitle className="flex min-w-0 items-center gap-2">
                   <ProviderLogo
+                    baseURL={draft.baseURL}
                     className="size-5"
-                    icon={draftIcon}
                     name={headerName}
+                    protocol={draft.protocol}
                   />
                   <span className="truncate">
                     {headerName || t("settings.provider.createTitle")}

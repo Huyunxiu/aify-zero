@@ -7,7 +7,7 @@ import {
   makerKeyFor,
   modelIconKey,
 } from "../src/blocks/model-logo";
-import { providerKeyFor } from "../src/blocks/provider-logo";
+import { providerKeyFor } from "../src/lib/provider-icon";
 
 describe("图标键", () => {
   test("每个键都能取到资源地址", () => {

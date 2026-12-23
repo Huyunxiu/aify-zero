@@ -10,10 +10,9 @@ import type { ModelOption } from "../src/lib/models";
 const customModel: ModelOption = {
   acceptsImage: false,
   name: "my-finetune-v1",
-  providerBaseURL: "https://api.example.com/v1",
+  providerIcon: "openai",
   providerId: "custom",
   providerName: "My relay",
-  providerProtocol: "openai-chat",
   reasoning: false,
   ref: { modelId: "my-finetune-v1", providerId: "custom" },
 };
@@ -34,6 +33,5 @@ describe(ModelSelect, () => {
     );
 
     expect(html).toContain("OpenAI");
-    expect(html).not.toContain("M8 2.2");
   });
 });

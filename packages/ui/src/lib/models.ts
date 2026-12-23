@@ -4,6 +4,8 @@ import {
 } from "@workspace/shared/model";
 import type { ModelProtocol, ModelRef } from "@workspace/shared/model";
 
+import { providerIconKey } from "./provider-icon";
+
 /** 设置里的供应商，只取选择器和会话用得到的字段。 */
 export interface ProviderLike {
   id: string;
@@ -27,8 +29,7 @@ export interface ModelOption {
   name: string;
   providerId: string;
   providerName: string;
-  providerBaseURL: string;
-  providerProtocol: ModelProtocol;
+  providerIcon: string;
   reasoning: boolean;
   acceptsImage: boolean;
   context?: number;
@@ -56,8 +57,11 @@ export function flattenModels(
         name: model.name,
         providerId: provider.id,
         providerName: provider.name,
-        providerBaseURL: provider.baseURL,
-        providerProtocol: provider.protocol,
+        providerIcon: providerIconKey({
+          name: provider.name,
+          baseURL: provider.baseURL,
+          protocol: provider.protocol,
+        }),
         reasoning: modelSupportsReasoning(model),
         acceptsImage: modelAcceptsImage(model),
         ...(model.limit?.context === undefined

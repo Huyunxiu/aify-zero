@@ -19,10 +19,9 @@ describe(flattenModels, () => {
       {
         acceptsImage: false,
         name: "Model",
-        providerBaseURL: "",
+        providerIcon: "openai",
         providerId: "provider",
         providerName: "Provider",
-        providerProtocol: "openai-chat",
         reasoning: false,
         ref: { modelId: "model", providerId: "provider" },
       },
@@ -53,10 +52,9 @@ describe(flattenModels, () => {
       {
         acceptsImage: true,
         name: "Model",
-        providerBaseURL: "https://api.example.com/v1",
+        providerIcon: "openai",
         providerId: "provider",
         providerName: "Provider",
-        providerProtocol: "openai-responses",
         reasoning: true,
         ref: { modelId: "model", providerId: "provider" },
       },

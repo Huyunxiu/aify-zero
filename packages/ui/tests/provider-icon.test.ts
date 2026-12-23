@@ -6,7 +6,7 @@ import {
 import { describe, expect, test } from "vitest";
 
 import { hasIcon } from "../src/blocks/brand-icon";
-import { presetIconFor, providerIconKey } from "../src/blocks/provider-logo";
+import { providerIconKey } from "../src/lib/provider-icon";
 
 describe("provider icon", () => {
   test("every protocol gives an existing icon", () => {
@@ -16,51 +16,53 @@ describe("provider icon", () => {
     expect(missing).toStrictEqual([]);
   });
 
-  test("the protocol map covers every protocol", () => {
-    expect(Object.keys(PROTOCOL_ICONS).toSorted()).toStrictEqual(
-      [...MODEL_PROTOCOLS].toSorted()
-    );
-  });
-
   test("a matched preset icon comes first", () => {
+    const [preset] = PROVIDER_PRESETS;
+    if (preset === undefined) {
+      throw new Error("a preset is required");
+    }
     expect(
       providerIconKey({
         name: "DeepSeek",
-        icon: "openrouter",
+        baseURL: preset.baseURL,
         protocol: "openai-responses",
       })
-    ).toBe("openrouter");
+    ).toBe(preset.icon);
   });
 
   test("a provider name comes before its protocol", () => {
     expect(
       providerIconKey({
         name: "DeepSeek",
-        icon: presetIconFor("https://api.example.com"),
+        baseURL: "https://api.example.com/v1",
         protocol: "openai-responses",
       })
     ).toBe("deepseek-color");
   });
 
   test("the protocol is the fallback for an unknown name", () => {
-    expect(providerIconKey({ name: "My relay", protocol: "openai-chat" })).toBe(
-      "openai"
-    );
     expect(
-      providerIconKey({ name: "My relay", protocol: "openai-responses" })
+      providerIconKey({
+        name: "My relay",
+        baseURL: "https://api.example.com/v1",
+        protocol: "openai-chat",
+      })
+    ).toBe("openai");
+    expect(
+      providerIconKey({
+        name: "My relay",
+        baseURL: "https://api.example.com/v1",
+        protocol: "openai-responses",
+      })
     ).toBe("openai");
   });
 
   test("a provider with no match uses the neutral icon", () => {
-    expect(providerIconKey({ name: "My relay" })).toBe("generic");
-  });
-
-  test("a preset matches by its exact API URL", () => {
-    const [preset] = PROVIDER_PRESETS;
-    if (preset === undefined) {
-      throw new Error("a preset is required");
-    }
-    expect(presetIconFor(preset.baseURL)).toBe(preset.icon);
-    expect(presetIconFor("https://api.example.com")).toBeUndefined();
+    expect(
+      providerIconKey({
+        name: "My relay",
+        baseURL: "https://api.example.com/v1",
+      })
+    ).toBe("generic");
   });
 });
