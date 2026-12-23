@@ -455,8 +455,6 @@ function ProviderWorkbench(props: {
   const lastCount = useRef(draft.models.length);
 
   const preset = PROVIDER_PRESETS.find((entry) => entry.id === presetId);
-  // A preset gives the create dialog the header icon and name of the editor.
-  const hasIdentity = provider !== undefined || preset !== undefined;
   const headerName = draft.name || provider?.name || preset?.name || "";
   const draftIcon = providerIconKey({
     name: headerName,
@@ -648,17 +646,13 @@ function ProviderWorkbench(props: {
             <div className="flex items-center gap-3">
               <div className="min-w-0 flex-1">
                 <DialogTitle className="flex min-w-0 items-center gap-2">
-                  {hasIdentity ? (
-                    <ProviderLogo
-                      className="size-5"
-                      icon={draftIcon}
-                      name={headerName}
-                    />
-                  ) : null}
+                  <ProviderLogo
+                    className="size-5"
+                    icon={draftIcon}
+                    name={headerName}
+                  />
                   <span className="truncate">
-                    {hasIdentity
-                      ? headerName
-                      : t("settings.provider.createTitle")}
+                    {headerName || t("settings.provider.createTitle")}
                   </span>
                 </DialogTitle>
               </div>
