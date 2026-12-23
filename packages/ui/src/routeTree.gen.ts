@@ -18,6 +18,7 @@ import { Route as ShellBotsBotIdRouteImport } from "./routes/_shell/bots/$botId"
 import { Route as ShellCapabilitiesIndexRouteImport } from "./routes/_shell/capabilities/index"
 import { Route as ShellCapabilitiesMcpRouteImport } from "./routes/_shell/capabilities/mcp"
 import { Route as ShellCapabilitiesSkillsRouteImport } from "./routes/_shell/capabilities/skills"
+import { Route as ShellPrototypeAutomationsRouteImport } from "./routes/_shell/prototype/automations"
 import { Route as ShellSessionsIndexRouteImport } from "./routes/_shell/sessions/index"
 import { Route as ShellSessionsSessionIdRouteImport } from "./routes/_shell/sessions/$sessionId"
 import { Route as ShellSettingsIndexRouteImport } from "./routes/_shell/settings/index"
@@ -82,6 +83,12 @@ const ShellCapabilitiesSkillsRoute = ShellCapabilitiesSkillsRouteImport.update({
   path: "/skills",
   getParentRoute: () => ShellCapabilitiesRoute,
 } as any)
+const ShellPrototypeAutomationsRoute =
+  ShellPrototypeAutomationsRouteImport.update({
+    id: "/prototype/automations",
+    path: "/prototype/automations",
+    getParentRoute: () => ShellRoute,
+  } as any)
 const ShellSessionsIndexRoute = ShellSessionsIndexRouteImport.update({
   id: "/sessions/",
   path: "/sessions/",
@@ -195,6 +202,7 @@ export interface FileRoutesByFullPath {
   "/bots/$botId": typeof ShellBotsBotIdRouteWithChildren
   "/capabilities/mcp": typeof ShellCapabilitiesMcpRoute
   "/capabilities/skills": typeof ShellCapabilitiesSkillsRoute
+  "/prototype/automations": typeof ShellPrototypeAutomationsRoute
   "/sessions/$sessionId": typeof ShellSessionsSessionIdRoute
   "/settings/appearance": typeof ShellSettingsAppearanceRoute
   "/settings/general": typeof ShellSettingsGeneralRoute
@@ -221,6 +229,7 @@ export interface FileRoutesByTo {
   "/automations": typeof ShellAutomationsRoute
   "/capabilities/mcp": typeof ShellCapabilitiesMcpRoute
   "/capabilities/skills": typeof ShellCapabilitiesSkillsRoute
+  "/prototype/automations": typeof ShellPrototypeAutomationsRoute
   "/sessions/$sessionId": typeof ShellSessionsSessionIdRoute
   "/settings/appearance": typeof ShellSettingsAppearanceRoute
   "/settings/general": typeof ShellSettingsGeneralRoute
@@ -252,6 +261,7 @@ export interface FileRoutesById {
   "/_shell/bots/$botId": typeof ShellBotsBotIdRouteWithChildren
   "/_shell/capabilities/mcp": typeof ShellCapabilitiesMcpRoute
   "/_shell/capabilities/skills": typeof ShellCapabilitiesSkillsRoute
+  "/_shell/prototype/automations": typeof ShellPrototypeAutomationsRoute
   "/_shell/sessions/$sessionId": typeof ShellSessionsSessionIdRoute
   "/_shell/settings/appearance": typeof ShellSettingsAppearanceRoute
   "/_shell/settings/general": typeof ShellSettingsGeneralRoute
@@ -283,6 +293,7 @@ export interface FileRouteTypes {
     | "/bots/$botId"
     | "/capabilities/mcp"
     | "/capabilities/skills"
+    | "/prototype/automations"
     | "/sessions/$sessionId"
     | "/settings/appearance"
     | "/settings/general"
@@ -309,6 +320,7 @@ export interface FileRouteTypes {
     | "/automations"
     | "/capabilities/mcp"
     | "/capabilities/skills"
+    | "/prototype/automations"
     | "/sessions/$sessionId"
     | "/settings/appearance"
     | "/settings/general"
@@ -339,6 +351,7 @@ export interface FileRouteTypes {
     | "/_shell/bots/$botId"
     | "/_shell/capabilities/mcp"
     | "/_shell/capabilities/skills"
+    | "/_shell/prototype/automations"
     | "/_shell/sessions/$sessionId"
     | "/_shell/settings/appearance"
     | "/_shell/settings/general"
@@ -431,6 +444,13 @@ declare module "@tanstack/react-router" {
       fullPath: "/capabilities/skills"
       preLoaderRoute: typeof ShellCapabilitiesSkillsRouteImport
       parentRoute: typeof ShellCapabilitiesRoute
+    }
+    "/_shell/prototype/automations": {
+      id: "/_shell/prototype/automations"
+      path: "/prototype/automations"
+      fullPath: "/prototype/automations"
+      preLoaderRoute: typeof ShellPrototypeAutomationsRouteImport
+      parentRoute: typeof ShellRoute
     }
     "/_shell/sessions/": {
       id: "/_shell/sessions/"
@@ -640,6 +660,7 @@ interface ShellRouteChildren {
   ShellCapabilitiesRoute: typeof ShellCapabilitiesRouteWithChildren
   ShellSettingsRoute: typeof ShellSettingsRouteWithChildren
   ShellBotsBotIdRoute: typeof ShellBotsBotIdRouteWithChildren
+  ShellPrototypeAutomationsRoute: typeof ShellPrototypeAutomationsRoute
   ShellSessionsSessionIdRoute: typeof ShellSessionsSessionIdRoute
   ShellSessionsIndexRoute: typeof ShellSessionsIndexRoute
 }
@@ -649,6 +670,7 @@ const ShellRouteChildren: ShellRouteChildren = {
   ShellCapabilitiesRoute: ShellCapabilitiesRouteWithChildren,
   ShellSettingsRoute: ShellSettingsRouteWithChildren,
   ShellBotsBotIdRoute: ShellBotsBotIdRouteWithChildren,
+  ShellPrototypeAutomationsRoute: ShellPrototypeAutomationsRoute,
   ShellSessionsSessionIdRoute: ShellSessionsSessionIdRoute,
   ShellSessionsIndexRoute: ShellSessionsIndexRoute,
 }

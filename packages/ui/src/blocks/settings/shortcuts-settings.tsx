@@ -95,7 +95,6 @@ function ShortcutRow({ id }: { readonly id: ShortcutId }) {
             onClick={() => {
               reset(id);
             }}
-            size="sm"
             variant="ghost"
           >
             {t("settings.shortcuts.reset")}
@@ -107,7 +106,7 @@ function ShortcutRow({ id }: { readonly id: ShortcutId }) {
             onClick={() => {
               clear(id);
             }}
-            size="icon-sm"
+            size="icon"
             variant="ghost"
           >
             <XIcon className="size-3.5" />
@@ -127,7 +126,6 @@ function ShortcutRow({ id }: { readonly id: ShortcutId }) {
           onClick={() => {
             startRecording(id);
           }}
-          size="sm"
           variant="outline"
         >
           {control}
@@ -157,7 +155,6 @@ export function ShortcutsSettings() {
             onClick={() => {
               resetAll();
             }}
-            size="sm"
             variant="ghost"
           >
             {t("settings.shortcuts.resetAll")}

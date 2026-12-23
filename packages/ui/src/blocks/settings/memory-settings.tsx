@@ -17,6 +17,10 @@ import { Badge } from "@workspace/ui/components/badge";
 import { Button } from "@workspace/ui/components/button";
 import { Input } from "@workspace/ui/components/input";
 import {
+  SegmentedControl,
+  SegmentedControlItem,
+} from "@workspace/ui/components/segmented-control";
+import {
   Select,
   SelectContent,
   SelectGroup,
@@ -230,7 +234,6 @@ export const MemorySettingsView = ({
             <Button
               disabled={exporting}
               onClick={onExportMarkdown}
-              size="sm"
               variant="outline"
             >
               {exporting ? <Spinner /> : <DownloadIcon className="size-4" />}
@@ -239,7 +242,6 @@ export const MemorySettingsView = ({
             <Button
               disabled={dreamBusy || !memoryEnabled || scopeMissingTarget}
               onClick={onDreamNow}
-              size="sm"
             >
               {dreamBusy ? <Spinner /> : <SparklesIcon className="size-4" />}
               {t("settings.memory.dreamNow")}
@@ -260,6 +262,7 @@ export const MemorySettingsView = ({
                 checked={memoryEnabled}
                 disabled={updatingSettings}
                 onCheckedChange={onToggleEnabled}
+                size="sm"
               />
             </SettingItemActions>
           </SettingItem>
@@ -276,6 +279,7 @@ export const MemorySettingsView = ({
                 checked={memoryAutoDream}
                 disabled={updatingSettings || !memoryEnabled}
                 onCheckedChange={onToggleAutoDream}
+                size="sm"
               />
             </SettingItemActions>
           </SettingItem>
@@ -317,27 +321,23 @@ export const MemorySettingsView = ({
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div
+        <SegmentedControl
           aria-label={t("settings.memory.scopeLabel")}
-          className="inline-flex rounded-lg border border-border bg-muted p-0.5"
-          role="tablist"
+          size="lg"
         >
           {MEMORY_SCOPES.map((candidate) => (
-            <Button
-              aria-selected={scope === candidate}
+            <SegmentedControlItem
+              aria-pressed={scope === candidate}
+              data-checked={scope === candidate ? "" : undefined}
               key={candidate}
               onClick={() => {
                 onChangeScope(candidate);
               }}
-              role="tab"
-              size="sm"
-              tabIndex={0}
-              variant={scope === candidate ? "secondary" : "ghost"}
             >
               {t(`settings.memory.scopes.${candidate}`)}
-            </Button>
+            </SegmentedControlItem>
           ))}
-        </div>
+        </SegmentedControl>
 
         {scope === "bot" && bots.length > 0 ? (
           <Select
@@ -398,26 +398,26 @@ export const MemorySettingsView = ({
           </Select>
         ) : null}
 
-        <div className="inline-flex rounded-lg border border-border bg-muted p-0.5">
-          <Button
+        <SegmentedControl size="lg">
+          <SegmentedControlItem
+            aria-pressed={tab === "notes"}
+            data-checked={tab === "notes" ? "" : undefined}
             onClick={() => {
               onChangeTab("notes");
             }}
-            size="sm"
-            variant={tab === "notes" ? "secondary" : "ghost"}
           >
             {t("settings.memory.tabs.notes")}
-          </Button>
-          <Button
+          </SegmentedControlItem>
+          <SegmentedControlItem
+            aria-pressed={tab === "history"}
+            data-checked={tab === "history" ? "" : undefined}
             onClick={() => {
               onChangeTab("history");
             }}
-            size="sm"
-            variant={tab === "history" ? "secondary" : "ghost"}
           >
             {t("settings.memory.tabs.history")}
-          </Button>
-        </div>
+          </SegmentedControlItem>
+        </SegmentedControl>
       </div>
 
       {scopeMissingTarget ? (
@@ -465,7 +465,6 @@ export const MemorySettingsView = ({
                       onClick={() => {
                         onOpenFile(file.path);
                       }}
-                      size="sm"
                       variant={activePath === file.path ? "secondary" : "ghost"}
                     >
                       {t("settings.memory.open")}
@@ -491,7 +490,6 @@ export const MemorySettingsView = ({
                 onClick={() => {
                   onCreate(newPath.trim());
                 }}
-                size="sm"
                 variant="ghost"
               >
                 <PlusIcon className="size-4" />
@@ -595,7 +593,6 @@ export const MemorySettingsView = ({
                   <Button
                     disabled={!canMove}
                     onClick={onMoveFile}
-                    size="sm"
                     variant="outline"
                   >
                     <ArrowRightLeftIcon className="size-4" />
@@ -604,11 +601,7 @@ export const MemorySettingsView = ({
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <Button
-                    disabled={!dirty || saving}
-                    onClick={onSave}
-                    size="sm"
-                  >
+                  <Button disabled={!dirty || saving} onClick={onSave}>
                     {t("settings.memory.save")}
                   </Button>
                   <Button
@@ -617,7 +610,7 @@ export const MemorySettingsView = ({
                     onClick={() => {
                       onDelete(activePath);
                     }}
-                    size="sm"
+                    size="icon"
                     variant="ghost"
                   >
                     <Trash2Icon className="size-4" />
