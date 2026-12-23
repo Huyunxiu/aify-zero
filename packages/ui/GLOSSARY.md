@@ -231,8 +231,9 @@ _Avoid_: Automation settings, schedule page, automation overlay
 
 **Capabilities Page**:
 The `/capabilities` screen in the main pane that centralizes shared capabilities by kind
-(`Skills`, `MCP Servers`, and future Agent Plugins or App Plugins) while showing each item's
-origin and Bot assignments. The sidebar stays beside it, and the session stays hidden behind it.
+(`Plugins`, `Skills`, and `MCP Servers`) while showing each item's Capability Origin (`builtin`,
+`host`, `registry`, or `plugin`), `Local / Dev` state, and Bot assignments. The sidebar stays
+beside it, and the session stays hidden behind it.
 _Avoid_: Plugin settings, extension hub, MCP settings page
 
 **Automation Folder**:
@@ -271,11 +272,25 @@ macOS and Control on Windows and Linux.
 _Avoid_: Hotkey, keybinding, accelerator
 
 **Theme**:
-A declarative CSS stylesheet under `packages/ui/src/theme/themes/` that defines all `--aify-*`
-Theme Tokens and optional `UI Part` rules for one or both `Modes`. It answers "how does this
-interface look and feel", including color, surface optics, corner radius, border weight,
-typography, and density.
+A declarative CSS stylesheet—either built in under `packages/ui/src/theme/themes/` or externally
+managed and recompiled by the host strictly from `--aify-*` **Theme Tokens**—that defines one or
+both `Modes`. Built-in themes may also include `UI Part` rules, while external themes stay
+token-only. It answers "how does this interface look and feel", including color, surface optics,
+corner radius, border weight, typography, and density.
 _Avoid_: Skin, palette, recipe, color scheme
+
+**Plugin View (插件视图)**:
+A third-party interactive interface running inside a sandboxed iframe—unifying MCP Apps `ui://`
+resources and plugin-bundled static `./ui/` views—mounted as an in-transcript tool card, a session
+panel tab, a standalone main-pane page (`HIDES_SESSION`), or an on-demand fullscreen view,
+degrading to plain text when unavailable.
+_Avoid_: 插件小组件, App Widget, Extension Step View
+
+**Sandbox Proxy (沙箱代理)**:
+A read-only static relay container served from an origin isolated from the host (Desktop
+`aify-sandbox://<canonical-hash>/`, Web `AIFY_SANDBOX_ORIGIN`, or the default opaque sandbox) that
+enforces a strict `default-src 'none'` CSP and bridges JSON-RPC `postMessage` for a **Plugin View**.
+_Avoid_: 预览壳, iframe 包装器, preview wrapper
 
 **Theme Token**:
 A public CSS custom property with the `--aify-` prefix defined by a `Theme` (for example

@@ -344,11 +344,17 @@ third-party server. The second only proves that the request comes from the local
 _Avoid_: 密钥、apiKey
 
 **Extension (扩展)**:
-One piece of code that registers tools, hooks, or instructions sections at session assembly. An
-extension can register more than one tool. An MCP server is not an extension. The Assembly
-Generation owns the extension and disposes it when the generation retires and the last
-holder releases the hold.
+One piece of internal kernel code that registers tools, hooks, or instructions sections at session
+assembly; third parties never define an Extension. An extension can register more than one tool,
+and an MCP server is not an extension. The Assembly Generation owns the extension and disposes it
+when the generation retires and the last holder releases the hold.
 _Avoid_: 插件、模块、集成
+
+**Plugin Hook (插件钩子)**:
+An external short-lived subprocess hook declared by a **Plugin** that runs inside the session
+Sandbox over `stdin`/`stdout` JSON. It can tighten an **Approval Policy** or add context, and is
+distinct from in-process hooks registered by an **Extension**.
+_Avoid_: 扩展钩子、脚本扩展、extension hook
 
 **Assembly Generation (装配代际)**:
 One assembled `Agent` and everything it mounted: its tools, MCP leases, prompt sections, and
