@@ -81,7 +81,7 @@ import {
   Play as KubaiPlay,
   Plug as KubaiPlug,
   PlugZap as KubaiPlugZap,
-  Plus as KubaiPlus,
+  PlusSmall as KubaiPlusSmall,
   Presentation as KubaiPresentation,
   Puzzle as KubaiPuzzle,
   RotateCcw as KubaiRotateCcw,
@@ -108,7 +108,7 @@ import {
   Video as KubaiVideo,
   WrapText as KubaiWrapText,
   Wrench as KubaiWrench,
-  X as KubaiX,
+  XSmall as KubaiXSmall,
   Zap as KubaiZap,
   ZoomIn as KubaiZoomIn,
   ZoomOut as KubaiZoomOut,
@@ -259,7 +259,7 @@ export const PlayIcon = createIcon("PlayIcon", KubaiPlay);
 export const Plug = createIcon("Plug", KubaiPlug);
 export const PlugIcon = createIcon("PlugIcon", KubaiPlug);
 export const PlugZap = createIcon("PlugZap", KubaiPlugZap);
-export const PlusIcon = createIcon("PlusIcon", KubaiPlus);
+export const PlusIcon = createIcon("PlusIcon", KubaiPlusSmall);
 export const PresentationIcon = createIcon(
   "PresentationIcon",
   KubaiPresentation
@@ -305,7 +305,7 @@ export const UsersIcon = createIcon("UsersIcon", KubaiUsers);
 export const VideoIcon = createIcon("VideoIcon", KubaiVideo);
 export const WrapTextIcon = createIcon("WrapTextIcon", KubaiWrapText);
 export const WrenchIcon = createIcon("WrenchIcon", KubaiWrench);
-export const X = createIcon("X", KubaiX);
-export const XIcon = createIcon("XIcon", KubaiX);
+export const X = createIcon("X", KubaiXSmall);
+export const XIcon = createIcon("XIcon", KubaiXSmall);
 export const ZoomInIcon = createIcon("ZoomInIcon", KubaiZoomIn);
 export const ZoomOutIcon = createIcon("ZoomOutIcon", KubaiZoomOut);

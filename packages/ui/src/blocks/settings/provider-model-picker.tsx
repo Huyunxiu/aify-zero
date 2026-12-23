@@ -213,7 +213,6 @@ export function ProviderModelPicker(props: {
           <Button
             disabled={allVisibleSelected}
             onClick={selectAll}
-            size="xs"
             type="button"
             variant="ghost"
           >
@@ -226,7 +225,6 @@ export function ProviderModelPicker(props: {
         <Button
           className="w-full justify-start"
           onClick={addManual}
-          size="sm"
           type="button"
           variant="ghost"
         >
@@ -278,7 +276,7 @@ export function ProviderModelPicker(props: {
           <p className="min-w-0 flex-1 text-destructive text-xs" role="alert">
             {error}
           </p>
-          <Button onClick={fetchModels} size="xs" type="button" variant="ghost">
+          <Button onClick={fetchModels} type="button" variant="ghost">
             <RefreshCw />
             {t("settings.provider.retry")}
           </Button>

@@ -276,7 +276,7 @@ export function ProviderSettings() {
     <div className="mx-auto flex w-2xl flex-col">
       <SettingGroupHeader className="flex-row items-center justify-between">
         <SettingGroupTitle>{t("settings.provider.title")}</SettingGroupTitle>
-        <Button size="sm" onClick={() => setEditor({ mode: "create" })}>
+        <Button onClick={() => setEditor({ mode: "create" })}>
           <PlusIcon />
           {t("settings.provider.addProvider")}
         </Button>
@@ -343,6 +343,7 @@ export function ProviderSettings() {
                       // 开关只切换启用状态，不要冒泡成整行的点击
                       event.stopPropagation();
                     }}
+                    size="sm"
                   />
                   <ChevronRight
                     aria-hidden="true"
@@ -674,6 +675,7 @@ function ProviderWorkbench(props: {
                   aria-label={`${t("settings.provider.active")} ${provider.name}`}
                   checked={draft.active}
                   onCheckedChange={(active) => patch({ active })}
+                  size="sm"
                 />
               ) : null}
             </div>
@@ -857,7 +859,6 @@ function ProviderWorkbench(props: {
                     className="ml-auto"
                     disabled={!canFetch || modelList.phase === "loading"}
                     onClick={() => modelList.fetch()}
-                    size="xs"
                     type="button"
                     variant="ghost"
                   >
@@ -869,7 +870,6 @@ function ProviderWorkbench(props: {
                     className="ml-auto"
                     disabled={!canFetch}
                     onClick={openAddModels}
-                    size="xs"
                     type="button"
                     variant="ghost"
                   >
@@ -942,7 +942,7 @@ function ProviderWorkbench(props: {
                             <Button
                               aria-label={t("settings.provider.editModelTitle")}
                               onClick={() => toggleModelEditor(model.id)}
-                              size="icon-sm"
+                              size="icon"
                               variant="ghost"
                             >
                               <Pencil />
@@ -957,7 +957,7 @@ function ProviderWorkbench(props: {
                                   ),
                                 }))
                               }
-                              size="icon-sm"
+                              size="icon"
                               variant="ghost"
                             >
                               <Trash />
@@ -996,7 +996,6 @@ function ProviderWorkbench(props: {
                   </span>
                   <Button
                     onClick={() => setConfirmingDelete(false)}
-                    size="xs"
                     type="button"
                     variant="ghost"
                   >
@@ -1005,7 +1004,6 @@ function ProviderWorkbench(props: {
                   <Button
                     disabled={saving}
                     onClick={() => void remove()}
-                    size="xs"
                     type="button"
                     variant="destructive"
                   >
@@ -1016,7 +1014,6 @@ function ProviderWorkbench(props: {
                 <Button
                   className="text-destructive hover:bg-destructive/10 hover:text-destructive"
                   onClick={() => setConfirmingDelete(true)}
-                  size="sm"
                   type="button"
                   variant="ghost"
                 >
@@ -1027,7 +1024,6 @@ function ProviderWorkbench(props: {
               <Button
                 disabled={!canSubmit || saving}
                 onClick={() => void submit()}
-                size="sm"
                 type="button"
                 variant="secondary"
               >
@@ -1071,7 +1067,6 @@ function ProviderWorkbench(props: {
                   <Button
                     disabled={saving}
                     onClick={props.onClose}
-                    size="sm"
                     type="button"
                     variant="outline"
                   >
@@ -1081,7 +1076,6 @@ function ProviderWorkbench(props: {
                     disabled={!canSubmit || saving}
                     loading={saving}
                     onClick={() => void submit()}
-                    size="sm"
                     type="button"
                   >
                     {t("settings.provider.update")}
@@ -1273,7 +1267,7 @@ function ModelEditor(props: {
           />
           {t("modelCapability.reasoning")}
         </label>
-        <Button size="xs" variant="ghost" onClick={props.onDone}>
+        <Button variant="ghost" onClick={props.onDone}>
           {t("settings.provider.done")}
         </Button>
       </div>

@@ -225,7 +225,6 @@ export function GeneralSettings() {
               onClick={() => {
                 void createLoginLink();
               }}
-              size="sm"
               variant="secondary"
             >
               {creating

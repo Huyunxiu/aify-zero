@@ -151,7 +151,7 @@ function UpdateSettingsContent({
           </SettingItemContent>
           <SettingItemActions>
             {status.state === "checking" || status.state === "verifying" ? (
-              <Button disabled size="sm" variant="secondary">
+              <Button disabled variant="secondary">
                 <LoaderCircleIcon className="animate-spin" />
                 {status.state === "checking"
                   ? t("settings.general.updates.checking")
@@ -162,7 +162,6 @@ function UpdateSettingsContent({
                 onClick={() => {
                   void updater.download();
                 }}
-                size="sm"
                 variant="default"
               >
                 <DownloadIcon />
@@ -173,7 +172,6 @@ function UpdateSettingsContent({
                 onClick={() => {
                   void updater.cancelDownload();
                 }}
-                size="sm"
                 variant="outline"
               >
                 <XIcon />
@@ -184,7 +182,6 @@ function UpdateSettingsContent({
                 onClick={() => {
                   void updater.install();
                 }}
-                size="sm"
                 variant="default"
               >
                 <RefreshCwIcon />
@@ -197,7 +194,6 @@ function UpdateSettingsContent({
                     ? updater.check()
                     : updater.download());
                 }}
-                size="sm"
                 variant="secondary"
               >
                 {t("settings.general.updates.retry")}
@@ -207,7 +203,6 @@ function UpdateSettingsContent({
                 onClick={() => {
                   void updater.check();
                 }}
-                size="sm"
                 variant="secondary"
               >
                 {t("settings.general.updates.check")}
