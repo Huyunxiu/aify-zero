@@ -953,6 +953,7 @@
   },
   "automations": {
     "title": "Automations",
+    "myAutomations": "My automations",
     "open": "Automations",
     "empty": "No automations yet",
     "emptyFolders": "No automation runs yet",
@@ -999,6 +1000,44 @@
     "badgeWaitReview": "{{count}} automation run(s) wait for your answer",
     "badgeUnread": "{{count}} automation run(s) are unread",
     "waitReviewCount": "{{count}} awaiting review",
+    "detail": {
+      "back": "Back to automations",
+      "backToRuns": "Back to run history",
+      "loadingRuns": "Loading run history…",
+      "noRuns": "No runs yet",
+      "noRunsHint": "Press Run now to start the first run.",
+      "notFound": "Automation not found",
+      "notFoundHint": "It may have been deleted.",
+      "overview": "Overview",
+      "runs": "Run history"
+    },
+    "overview": {
+      "capabilities": "Capabilities & access",
+      "collapse": "Collapse",
+      "expand": "Expand",
+      "instructions": "Instructions",
+      "lastUpdate": "Last update",
+      "model": "Model",
+      "on": "On",
+      "ownedBy": "Owned by",
+      "starting": "Starting",
+      "trigger": "Trigger",
+      "unsaved": "You have unsaved changes",
+      "at": "at",
+      "every": "every",
+      "units": {
+        "day_one": "day",
+        "day_other": "days",
+        "hour_one": "hour",
+        "hour_other": "hours",
+        "minute_one": "minute",
+        "minute_other": "minutes",
+        "second_one": "second",
+        "second_other": "seconds",
+        "week_one": "week",
+        "week_other": "weeks"
+      }
+    },
     "form": {
       "name": "Name",
       "namePlaceholder": "Automation name",

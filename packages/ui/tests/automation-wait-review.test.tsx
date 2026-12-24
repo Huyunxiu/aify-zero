@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vitest";
 
-import { WaitReviewBadge } from "../src/blocks/automations/automations-page";
+import { WaitReviewBadge } from "../src/blocks/automations/automation-wait-review";
 import "../src/i18n";
 
 describe(WaitReviewBadge, () => {

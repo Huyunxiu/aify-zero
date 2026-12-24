@@ -120,8 +120,9 @@ function AutomationFolderItem({ folder }: { folder: AutomationFolder }) {
           <DropdownMenuItem
             onClick={() => {
               void navigate({
-                search: { automationId: folder.automation.id },
-                to: "/automations",
+                params: { automationId: folder.automation.id },
+                search: {},
+                to: "/automations/$automationId",
               });
             }}
           >

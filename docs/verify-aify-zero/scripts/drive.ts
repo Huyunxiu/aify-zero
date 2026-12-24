@@ -931,8 +931,8 @@ const AUTOMATIONS_SCENARIO = "docs/verify-aify-zero/scenes/automations.json";
 const AUTOMATION_PROMPT = "Check that the nightly build passed.";
 
 /**
- * Automations: the sidebar button opens the page, the form creates one, Run now
- * lands a run the folder shows, and delete takes both away.
+ * Automations: the subpage creates one, Run now opens its run in the Session
+ * Island, and delete takes both away.
  *
  * Needs the `automations` scene: it answers the title pass and one run.
  */
@@ -989,9 +989,13 @@ const driveAutomations = async (context: DriveContext): Promise<void> => {
   await screenshot(context, "03-form");
 
   await page.getByRole("button", { name: "Create", exact: true }).click();
-  await expect(page.getByText(AUTOMATION_PROMPT).first()).toBeVisible({
+  await expect(page).toHaveURL(/\/automations\/[0-9a-f-]+$/u, {
     timeout: 20_000,
   });
+  await expect(
+    page.getByRole("heading", { name: AUTOMATION_PROMPT, exact: true })
+  ).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("No runs yet")).toBeVisible();
 
   const created = await postRpc(state, "automation/list", {});
   const automations =
@@ -1009,14 +1013,7 @@ const driveAutomations = async (context: DriveContext): Promise<void> => {
   const dueBefore = (
     beforeRun.json as { json?: { automation?: { dueAt?: number } } }
   ).json?.automation?.dueAt;
-  const automationRow = page
-    .getByRole("row")
-    .filter({ hasText: AUTOMATION_PROMPT })
-    .first();
-  await automationRow
-    .getByRole("button", { name: "Automation actions" })
-    .click();
-  await page.getByRole("menuitem", { name: "Run now" }).click();
+  await page.getByRole("button", { name: "Run now", exact: true }).click();
   await expect(page.getByText("The automation is running.")).toBeVisible({
     timeout: 20_000,
   });
@@ -1085,45 +1082,54 @@ const driveAutomations = async (context: DriveContext): Promise<void> => {
   }
   record(`badge unread ${String(counts?.unread)}`);
 
-  // The run opens like any other session.
-  await page.getByRole("button", { name: "Automations" }).first().click();
-  await page
-    .getByRole("button", { name: new RegExp(AUTOMATION_PROMPT, "u") })
-    .first()
-    .click();
-  // The status icon contributes its own label first, so the date is not the
-  // start of the accessible name.
+  // The selected run opens in the Run history tab, in a Session Island of its
+  // own beside the Automation page.
   const runRow = page
     .getByRole("button", { name: /\d{4}-\d{2}-\d{2} \d{2}:\d{2} · /u })
     .first();
   await expect(runRow).toBeVisible({ timeout: 30_000 });
   await runRow.click();
+  await expect(page).toHaveURL(/[?&]run=/u, { timeout: 20_000 });
+  await expect(page.locator(".island:visible")).toHaveCount(2);
   await expect(page.getByText("Automation fired")).toBeVisible({
     timeout: 30_000,
   });
-  record("the run shows its notice");
+  record("the run shows its notice in its own Session Island");
   await screenshot(context, "06-run");
 
-  // The folder menu opens the row on the page and marks only it.
-  const folderRow = page
+  // The folder menu opens the Automation page.
+  await page.getByRole("button", { name: "Automations" }).first().click();
+  await expect(page).toHaveURL(/\/automations$/u, { timeout: 20_000 });
+  const sidebar = page.locator('[data-slot="sidebar"]').first();
+  const folderRow = sidebar
     .getByRole("button")
     .filter({ hasText: AUTOMATION_PROMPT })
     .first();
   await folderRow.hover();
-  await page
-    .getByRole("button", { name: "Automation actions" })
-    .first()
-    .click();
+  await sidebar.getByRole("button", { name: "Automation actions" }).click();
   const opened = page.getByRole("menuitem", { name: "Open automation" });
   await expect(opened).toBeVisible();
   await opened.click();
-  await expect(page).toHaveURL(/automationId=/u, { timeout: 20_000 });
-  await expect(page.locator('[aria-current="true"]')).toHaveCount(1);
-  await screenshot(context, "07-marked");
+  await expect(page).toHaveURL(
+    new RegExp(`/automations/${automationId}$`, "u"),
+    { timeout: 20_000 }
+  );
+  await expect(page.locator(".island:visible")).toHaveCount(1);
+  await expect(
+    page
+      .getByRole("button", { name: /\d{4}-\d{2}-\d{2} \d{2}:\d{2} · /u })
+      .first()
+  ).not.toHaveAttribute("aria-current", "true");
+  await screenshot(context, "07-opened");
 
   // Delete the Automation: the row and its runs go, through the confirmation.
-  const markedRow = page.locator('[aria-current="true"]');
-  await markedRow.getByRole("button", { name: "Automation actions" }).click();
+  await page.getByRole("button", { name: "Automations" }).first().click();
+  await expect(page).toHaveURL(/\/automations$/u, { timeout: 20_000 });
+  const deletingRow = page
+    .getByRole("row")
+    .filter({ hasText: AUTOMATION_PROMPT })
+    .first();
+  await deletingRow.getByRole("button", { name: "Automation actions" }).click();
   await page.getByRole("menuitem", { name: "Delete automation" }).click();
   const confirm = page.getByRole("button", { name: "Delete", exact: true });
   await expect(confirm).toBeVisible({ timeout: 20_000 });

@@ -953,6 +953,7 @@
   },
   "automations": {
     "title": "自动化",
+    "myAutomations": "我的自动化",
     "open": "自动化",
     "empty": "还没有自动化任务",
     "emptyFolders": "还没有运行记录",
@@ -999,6 +1000,44 @@
     "badgeWaitReview": "{{count}} 次自动化运行等待你的确认",
     "badgeUnread": "{{count}} 次自动化运行未读",
     "waitReviewCount": "{{count}} 项待审核",
+    "detail": {
+      "back": "返回自动化任务",
+      "backToRuns": "返回运行历史",
+      "loadingRuns": "正在加载运行历史…",
+      "noRuns": "还没有运行记录",
+      "noRunsHint": "点击“立即运行”开始第一次运行。",
+      "notFound": "找不到这个自动化任务",
+      "notFoundHint": "它可能已被删除。",
+      "overview": "概览",
+      "runs": "运行历史"
+    },
+    "overview": {
+      "capabilities": "能力与访问",
+      "collapse": "收起",
+      "expand": "展开",
+      "instructions": "指令",
+      "lastUpdate": "最近更新",
+      "model": "模型",
+      "on": "星期",
+      "ownedBy": "所属 Bot",
+      "starting": "开始于",
+      "trigger": "触发器",
+      "unsaved": "有未保存的更改",
+      "at": "于",
+      "every": "每",
+      "units": {
+        "day_one": "天",
+        "day_other": "天",
+        "hour_one": "小时",
+        "hour_other": "小时",
+        "minute_one": "分钟",
+        "minute_other": "分钟",
+        "second_one": "秒",
+        "second_other": "秒",
+        "week_one": "周",
+        "week_other": "周"
+      }
+    },
     "form": {
       "name": "名称",
       "namePlaceholder": "自动化任务名称",

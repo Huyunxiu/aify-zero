@@ -31,7 +31,7 @@ export function AutomationsButton() {
 
   const waitReview = data?.waitReview ?? 0;
   const unread = data?.unread ?? 0;
-  const active = Boolean(matchRoute({ to: "/automations" }));
+  const active = Boolean(matchRoute({ fuzzy: true, to: "/automations" }));
 
   return (
     <SidebarMenuButton

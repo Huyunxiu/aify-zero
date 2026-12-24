@@ -13,7 +13,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@workspace/ui/components/alert-dialog";
-import { Badge } from "@workspace/ui/components/badge";
 import { Button } from "@workspace/ui/components/button";
 import {
   DropdownMenu,
@@ -38,9 +37,16 @@ import {
   useSidebar,
 } from "@workspace/ui/components/sidebar";
 import { Switch } from "@workspace/ui/components/switch";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@workspace/ui/components/table";
 import { toast } from "@workspace/ui/components/toast";
 import {
-  AlertTriangleIcon,
   CalendarClockIcon,
   EllipsisVerticalIcon,
   InfoIcon,
@@ -64,7 +70,10 @@ import {
   AUTOMATION_QUERY_KEYS,
 } from "../../lib/automation-queries";
 import { client } from "../../lib/orpc";
-import { AutomationDialog } from "./automation-dialog";
+import {
+  AUTOMATION_RUN_NOW_NOTICES,
+  invalidateAutomationReads,
+} from "./automation-actions";
 import {
   automationName,
   describeNextRun,
@@ -72,24 +81,13 @@ import {
   weekdayLabel,
 } from "./automation-format";
 import type { RecurrenceWords } from "./automation-format";
-
-/**
- * What `Run now` says, keyed by the answer it brings back.
- *
- * Three answers, one line each: a run that started, an Automation with no Model to
- * run on, and a run that is still going.
- */
-const RUN_NOW_NOTICES = {
-  started: { description: "automations.runStarted", type: "success" },
-  "no-model": { description: "automations.runNoModel", type: "error" },
-  "previous-run-active": {
-    description: "automations.runSkipped",
-    type: "info",
-  },
-} as const;
+import { WaitReviewBadge } from "./automation-wait-review";
 
 type OverviewView = "all" | "review" | "paused";
 type OverviewLayout = "cards" | "table";
+
+const ITEM_INTERACTIVE =
+  'a, button, input, select, textarea, [role="menu"], [role="menuitem"], [role="switch"], [data-part="menu"], [data-automation-controls]';
 
 /** One Automation with the names and counts that the overview shows. */
 type AutomationItem = {
@@ -101,6 +99,7 @@ type AutomationItem = {
   readonly nextRun: string;
   readonly onDelete: () => void;
   readonly onEdit: () => void;
+  readonly onOpen: () => void;
   readonly onOpenSource: (() => void) | null;
   readonly onRunNow: () => void;
   readonly onToggle: (enabled: boolean) => void;
@@ -110,27 +109,6 @@ type AutomationItem = {
   readonly sessionCount: number;
   readonly waitReview: number;
 };
-
-/**
- * The count of Sessions that await review, for one Automation.
- */
-export function WaitReviewBadge({ count }: { count: number }) {
-  const { t } = useTranslation();
-
-  if (count <= 0) {
-    return null;
-  }
-
-  return (
-    <Badge
-      className="border-warning/40 bg-warning/10 text-warning"
-      variant="outline"
-    >
-      <AlertTriangleIcon aria-hidden className="size-3 shrink-0" />
-      <span>{t("automations.waitReviewCount", { count })}</span>
-    </Badge>
-  );
-}
 
 function useRecurrenceWords(): RecurrenceWords {
   const { t } = useTranslation();
@@ -188,7 +166,10 @@ function AutomationControls({ item }: { readonly item: AutomationItem }) {
   const { t } = useTranslation();
 
   return (
-    <div className="flex shrink-0 items-center gap-1">
+    <div
+      className="relative z-10 flex shrink-0 items-center gap-1"
+      data-automation-controls=""
+    >
       <Switch
         aria-label={t("automations.enabled")}
         checked={item.automation.enabled}
@@ -208,16 +189,19 @@ function AutomationCard({ item }: { readonly item: AutomationItem }) {
   }`;
 
   return (
-    <article className="flex h-full flex-col rounded-xl border border-border bg-card p-4">
+    <article className="relative flex h-full cursor-pointer flex-col rounded-xl border border-border bg-card p-4">
       <div className="flex items-center justify-between gap-2">
-        <h2
-          className={
-            item.focused
-              ? "min-w-0 flex-1 break-words font-medium text-primary text-sm"
-              : "min-w-0 flex-1 break-words font-medium text-sm"
-          }
-        >
-          {automationName(automation)}
+        <h2 className="min-w-0 flex-1 break-words">
+          <button
+            className={cn(
+              "text-left font-medium text-sm after:absolute after:inset-0 after:content-[''] hover:underline focus-visible:outline-1 focus-visible:outline-primary",
+              item.focused && "text-primary"
+            )}
+            onClick={item.onOpen}
+            type="button"
+          >
+            {automationName(automation)}
+          </button>
         </h2>
         <AutomationControls item={item} />
       </div>
@@ -274,25 +258,27 @@ function AutomationTableRow({ item }: { readonly item: AutomationItem }) {
   const { automation, botName, projectName, waitReview } = item;
 
   return (
-    <tr
+    <TableRow
       aria-current={item.focused ? "true" : undefined}
-      className="border-b border-border transition-colors last:border-b-0 hover:bg-muted/30"
+      className="cursor-pointer"
+      data-automation-id={automation.id}
       id={`automation-row-${automation.id}`}
     >
-      <th
-        className="min-w-56 px-3 py-2.5 text-left align-top font-normal"
+      <TableHead
+        className="h-auto min-w-56 whitespace-normal py-2.5 font-normal text-foreground"
         scope="row"
       >
         <div className="flex flex-wrap items-center gap-2">
-          <span
-            className={
-              item.focused
-                ? "font-medium text-primary text-sm"
-                : "font-medium text-sm"
-            }
+          <button
+            className={cn(
+              "text-left font-medium text-sm hover:underline focus-visible:outline-1 focus-visible:outline-primary",
+              item.focused && "text-primary"
+            )}
+            onClick={item.onOpen}
+            type="button"
           >
             {automationName(automation)}
-          </span>
+          </button>
           <WaitReviewBadge count={waitReview} />
           {automation.enabled ? null : (
             <span className="text-muted-foreground text-xs">
@@ -300,19 +286,19 @@ function AutomationTableRow({ item }: { readonly item: AutomationItem }) {
             </span>
           )}
         </div>
-        <p className="mt-0.5 line-clamp-2 max-w-md break-words text-muted-foreground text-xs leading-5">
+        <p className="mt-0.5 line-clamp-2 max-w-md break-words text-muted-foreground text-xs font-normal leading-5">
           {automation.prompt}
         </p>
-      </th>
-      <td
-        className="hidden px-3 py-2.5 align-top text-muted-foreground text-xs md:table-cell"
+      </TableHead>
+      <TableCell
+        className="hidden py-2.5 text-muted-foreground text-xs md:table-cell"
         title={`${item.schedule} → ${
           automation.enabled ? item.nextRun : t("automations.paused")
         }`}
       >
         {item.schedule}
-      </td>
-      <td className="hidden px-3 py-2.5 align-top sm:table-cell">
+      </TableCell>
+      <TableCell className="hidden py-2.5 sm:table-cell">
         <span className="flex items-center gap-1.5 text-muted-foreground text-xs">
           <BotAvatar
             avatarPath={item.botAvatarPath}
@@ -323,80 +309,82 @@ function AutomationTableRow({ item }: { readonly item: AutomationItem }) {
           />
           <span className="truncate">{botName}</span>
         </span>
-      </td>
-      <td className="hidden px-3 py-2.5 align-top text-muted-foreground text-xs lg:table-cell">
+      </TableCell>
+      <TableCell className="hidden py-2.5 text-muted-foreground text-xs lg:table-cell">
         {projectName ?? t("automations.noProject")}
-      </td>
-      <td className="hidden px-3 py-2.5 text-right align-top text-muted-foreground text-xs tabular-nums sm:table-cell">
+      </TableCell>
+      <TableCell className="hidden py-2.5 text-muted-foreground text-xs tabular-nums sm:table-cell">
         {item.sessionCount}
-      </td>
-      <td className="hidden px-3 py-2.5 align-top text-muted-foreground text-xs lg:table-cell">
+      </TableCell>
+      <TableCell className="hidden py-2.5 text-muted-foreground text-xs lg:table-cell">
         {automation.enabled ? item.nextRun : t("automations.paused")}
-      </td>
-      <td className="px-3 py-2.5 align-top">
+      </TableCell>
+      <TableCell className="py-2.5">
         <div className="flex justify-end">
           <AutomationControls item={item} />
         </div>
-      </td>
-    </tr>
+      </TableCell>
+    </TableRow>
   );
 }
 
 function AutomationTable({ items }: { readonly items: AutomationItem[] }) {
   const { t } = useTranslation();
+  const openRow = (event: React.MouseEvent<HTMLTableElement>): void => {
+    if (
+      !(event.target instanceof Element) ||
+      event.target.closest(ITEM_INTERACTIVE) !== null
+    ) {
+      return;
+    }
+
+    const row = event.target.closest<HTMLTableRowElement>(
+      "tr[data-automation-id]"
+    );
+    if (row === null) {
+      return;
+    }
+
+    items
+      .find((item) => item.automation.id === row.dataset.automationId)
+      ?.onOpen();
+  };
 
   return (
-    <div className="overflow-hidden rounded-xl border border-border bg-card">
-      <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-left">
-          <thead>
-            <tr className="border-b border-border text-muted-foreground text-xs">
-              <th className="px-3 py-2 font-normal" scope="col">
-                {t("automations.columnName")}
-              </th>
-              <th
-                className="hidden px-3 py-2 font-normal md:table-cell"
-                scope="col"
-              >
-                {t("automations.columnSchedule")}
-              </th>
-              <th
-                className="hidden px-3 py-2 font-normal sm:table-cell"
-                scope="col"
-              >
-                {t("automations.columnBot")}
-              </th>
-              <th
-                className="hidden px-3 py-2 font-normal lg:table-cell"
-                scope="col"
-              >
-                {t("automations.columnProject")}
-              </th>
-              <th
-                className="hidden px-3 py-2 text-right font-normal sm:table-cell"
-                scope="col"
-              >
-                {t("automations.columnRuns")}
-              </th>
-              <th
-                className="hidden px-3 py-2 font-normal lg:table-cell"
-                scope="col"
-              >
-                {t("automations.columnNext")}
-              </th>
-              <th className="px-3 py-2" scope="col">
-                <span className="sr-only">{t("automations.actions")}</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((item) => (
-              <AutomationTableRow item={item} key={item.automation.id} />
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
+    <Table
+      className="text-left [&_td]:border-r-0 [&_th]:border-r-0"
+      containerClassName="rounded-xl bg-card"
+      onClick={openRow}
+    >
+      <TableHeader>
+        <TableRow>
+          <TableHead scope="col">{t("automations.columnName")}</TableHead>
+          <TableHead className="hidden md:table-cell" scope="col">
+            {t("automations.columnSchedule")}
+          </TableHead>
+          <TableHead className="hidden sm:table-cell" scope="col">
+            {t("automations.columnBot")}
+          </TableHead>
+          <TableHead className="hidden lg:table-cell" scope="col">
+            {t("automations.columnProject")}
+          </TableHead>
+          <TableHead className="hidden sm:table-cell" scope="col">
+            {t("automations.columnRuns")}
+          </TableHead>
+          <TableHead className="hidden lg:table-cell" scope="col">
+            {t("automations.columnNext")}
+          </TableHead>
+          <TableHead scope="col">
+            <span className="sr-only">{t("automations.actions")}</span>
+          </TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {items.map((item) => (
+          <AutomationTableRow item={item} key={item.automation.id} />
+        ))}
+      </TableBody>
+    </Table>
   );
 }
 
@@ -457,9 +445,6 @@ export function AutomationsPage() {
   const focusedId =
     typeof search.automationId === "string" ? search.automationId : undefined;
   const words = useRecurrenceWords();
-  const [editing, setEditing] = React.useState<Automation | null>(null);
-  const [dialogOpen, setDialogOpen] = React.useState(false);
-  const [dialogKey, setDialogKey] = React.useState(0);
   const [pendingId, setPendingId] = React.useState<string | null>(null);
   const [deleting, setDeleting] = React.useState<Automation | null>(null);
   const [view, setView] = React.useState<OverviewView>("all");
@@ -487,20 +472,12 @@ export function AutomationsPage() {
     queryFn: async () => await client.project.list(),
   });
 
-  const invalidate = async (): Promise<void> => {
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: AUTOMATION_QUERY_KEYS.list }),
-      queryClient.invalidateQueries({
-        queryKey: AUTOMATION_QUERY_KEYS.folders,
-      }),
-      queryClient.invalidateQueries({ queryKey: AUTOMATION_QUERY_KEYS.badge }),
-    ]);
-  };
-
   const toggleMutation = useMutation({
     mutationFn: async (input: { automationId: string; enabled: boolean }) =>
       await client.automation.update(input),
-    onSuccess: async () => await invalidate(),
+    onSuccess: async (_, input) => {
+      await invalidateAutomationReads(queryClient, input.automationId);
+    },
     onError: (error: unknown) => {
       toast({
         description: getErrorMessage(error),
@@ -512,9 +489,9 @@ export function AutomationsPage() {
   const deleteMutation = useMutation({
     mutationFn: async (automationId: string) =>
       await client.automation.remove({ automationId }),
-    onSuccess: async () => {
+    onSuccess: async (_, automationId) => {
       setDeleting(null);
-      await invalidate();
+      await invalidateAutomationReads(queryClient, automationId);
     },
     onError: (error: unknown) => {
       toast({
@@ -527,9 +504,9 @@ export function AutomationsPage() {
   const runNowMutation = useMutation({
     mutationFn: async (automationId: string) =>
       await client.automation.runNow({ automationId }),
-    onSuccess: async (fired) => {
-      await invalidate();
-      const notice = RUN_NOW_NOTICES[fired.skipped ?? "started"];
+    onSuccess: async (fired, automationId) => {
+      await invalidateAutomationReads(queryClient, automationId);
+      const notice = AUTOMATION_RUN_NOW_NOTICES[fired.skipped ?? "started"];
       toast({
         description: t(notice.description),
         type: notice.type,
@@ -571,9 +548,15 @@ export function AutomationsPage() {
   }, [focusedId, automations.length]);
 
   const openCreate = (): void => {
-    setEditing(null);
-    setDialogKey((key) => key + 1);
-    setDialogOpen(true);
+    void navigate({ to: "/automations/new" });
+  };
+
+  const openAutomation = (automation: Automation): void => {
+    void navigate({
+      params: { automationId: automation.id },
+      search: {},
+      to: "/automations/$automationId",
+    });
   };
 
   const requestDelete = (automation: Automation): void => {
@@ -581,9 +564,11 @@ export function AutomationsPage() {
   };
 
   const openEdit = (automation: Automation): void => {
-    setEditing(automation);
-    setDialogKey((key) => key + 1);
-    setDialogOpen(true);
+    void navigate({
+      params: { automationId: automation.id },
+      search: { tab: "overview" },
+      to: "/automations/$automationId",
+    });
   };
 
   const startRunNow = (automation: Automation): void => {
@@ -632,6 +617,9 @@ export function AutomationsPage() {
       },
       onEdit: () => {
         openEdit(automation);
+      },
+      onOpen: () => {
+        openAutomation(automation);
       },
       onOpenSource:
         automation.sourceSessionId === null
@@ -918,19 +906,6 @@ export function AutomationsPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-
-      <AutomationDialog
-        automation={editing}
-        key={dialogKey}
-        onOpenChange={setDialogOpen}
-        onSaved={() => {
-          // The folder list follows the new run, so a fresh Automation appears
-          // there after its first firing, not before.
-          void invalidate();
-          void navigate({ to: "/automations" });
-        }}
-        open={dialogOpen}
-      />
     </div>
   );
 }

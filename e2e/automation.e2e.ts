@@ -1,10 +1,10 @@
 /**
- * Automations: the Operator creates one by hand, runs it now, and reads the run.
+ * Automations: one page owns the editable overview and the run history.
  *
- * This case replaces the old Schedule case and keeps its seam: browser, local
- * API, real database, real Runner, and a fake provider. It proves the operator
- * path that the Schedule never had — one screen inside the main pane, a form, a
- * folder in the sidebar, and a run that opens like any other session.
+ * This case keeps the stack seam — browser, local API, real database, real
+ * Runner, and a fake provider — and proves the subpage path: a new Automation
+ * opens on its own page, Run history shows the run in a separate Session
+ * Island, the sidebar menu opens that page, and delete removes both.
  *
  * `Run now` is the firing it waits for: the scheduled path is the same
  * transaction, and it would need a real wall-clock wait here.
@@ -19,6 +19,7 @@ import type { Stack } from "./harness";
 const PAGE_TITLE = "Automations";
 const NEW_AUTOMATION = "New automation";
 const PROMPT = "Check that the nightly build passed.";
+const AUTOMATION_NAME = "Nightly check";
 const ANSWER = "The automation ran; I will stop here.";
 const TITLE = "Nightly build check";
 
@@ -48,7 +49,7 @@ const ANSWERS_PER_KIND = 8;
 
 test.setTimeout(180_000);
 
-test("Automation: the sidebar opens the page → a manual run creates the folder → the run opens", async ({
+test("Automation: the subpage creates one → a run opens beside it → the folder menu finds it", async ({
   page,
 }) => {
   let stack: Stack | undefined;
@@ -218,31 +219,130 @@ test("Automation: the sidebar opens the page → a manual run creates the folder
     );
     await page.getByRole("button", { name: "Create", exact: true }).click();
 
-    // 4. The Automation is in the overview, and it has no folder yet: an
-    //    Automation with no run has nothing to open. The default view is the
-    //    Table: it names the next run and has no vertical split between columns.
+    // 4. A new Automation opens on its own page, on Run history. No run exists
+    //    yet, so there is one Island and no Session beside it.
+    await expect(page).toHaveURL(/\/automations\/[0-9a-f-]+$/u, {
+      timeout: 20_000,
+    });
+    const automationId = new URL(page.url()).pathname.split("/").pop() ?? "";
+    await expect(
+      page.getByRole("heading", { name: PROMPT, exact: true })
+    ).toBeVisible();
+    await expect(
+      page.getByRole("tab", { name: /Run history/u })
+    ).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByText("No runs yet", { exact: true })).toBeVisible();
+    await expect(page.locator(".island:visible")).toHaveCount(1);
+
+    // The page has an Overview tab. Its content is a narrow reading column with
+    // the schedule, the instructions, and the access of this Automation.
+    await page.getByRole("tab", { name: "Overview", exact: true }).click();
+    await expect(page).toHaveURL(
+      new RegExp(`/automations/${automationId}\\?tab=overview$`, "u")
+    );
+    await expect(
+      page.getByRole("heading", { name: PROMPT, exact: true })
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Trigger", exact: true })
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Instructions", exact: true })
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Capabilities & access", exact: true })
+    ).toBeVisible();
+    await expect(page.locator('[data-slot="automation-overview"]')).toHaveClass(
+      /max-w-3xl/u
+    );
+    await page.getByRole("tab", { name: /Run history/u }).click();
+    await expect(
+      page.getByRole("tab", { name: /Run history/u })
+    ).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByText("No runs yet", { exact: true })).toBeVisible();
+
+    // 5. The Automations page holds the new Automation, and it has no folder yet:
+    //    an Automation with no run has nothing to open. The default view is the
+    //    shared Table on a card surface, with no column dividers: data columns
+    //    align left and rows center vertically.
+    await page.getByRole("link", { name: "My automations" }).click();
+    await expect(page).toHaveURL(/\/automations$/u);
     await expect(
       page.getByRole("main").getByText(PROMPT, { exact: true }).first()
     ).toBeVisible();
     await expect(
       page.getByRole("columnheader", { name: "Next run", exact: true })
     ).toBeVisible();
+    await expect(page.getByRole("table").first()).toHaveAttribute(
+      "data-slot",
+      "table"
+    );
+    const tableSurface = page
+      .getByRole("table")
+      .first()
+      .locator("xpath=ancestor::*[@data-slot='scroll-area'][1]");
+    await expect(tableSurface).toHaveClass(/bg-card/u);
+    await expect(tableSurface).not.toHaveCSS(
+      "background-color",
+      "rgba(0, 0, 0, 0)"
+    );
+    const nameHeader = page.getByRole("columnheader", {
+      name: "Name",
+      exact: true,
+    });
+    await expect(nameHeader).toHaveAttribute("data-slot", "table-head");
+    await expect(nameHeader).toHaveCSS("text-align", "left");
+    await expect(nameHeader).toHaveCSS("border-right-width", "0px");
     await expect(
-      page.getByRole("columnheader", { name: "Name", exact: true })
-    ).toHaveCSS("border-right-width", "0px");
+      page.getByRole("columnheader", { name: "Runs", exact: true })
+    ).toHaveCSS("text-align", "left");
+    const tableRow = page.getByRole("row").filter({ hasText: PROMPT }).first();
+    await expect(tableRow.locator("th").first()).toHaveCSS(
+      "vertical-align",
+      "middle"
+    );
+    await expect(tableRow.locator("td").first()).toHaveCSS(
+      "vertical-align",
+      "middle"
+    );
+    await expect(tableRow.locator("td").first()).toHaveCSS(
+      "border-right-width",
+      "0px"
+    );
     expect(await readFolders(stack)).toHaveLength(0);
 
-    // The Grid view shows the same Automation as a card, and Table returns.
+    // The Grid view shows the same Automation as a card. Clicking the card
+    // body opens Run history without a selected run, and Back returns.
     await page.getByRole("button", { name: "Grid view" }).click();
-    await expect(
-      page.locator("article").filter({ hasText: PROMPT })
-    ).toBeVisible();
+    const cardPrompt = page
+      .locator("article")
+      .filter({ hasText: PROMPT })
+      .locator("p")
+      .filter({ hasText: PROMPT })
+      .first();
+    await expect(cardPrompt).toBeVisible();
+    const cardPromptBox = await cardPrompt.boundingBox();
+    expect(cardPromptBox).not.toBeNull();
+    if (cardPromptBox === null) {
+      throw new Error("the Automation card has no prompt box");
+    }
+    await page.mouse.click(
+      cardPromptBox.x + cardPromptBox.width / 2,
+      cardPromptBox.y + cardPromptBox.height / 2
+    );
+    await expect(page).toHaveURL(
+      new RegExp(`/automations/${automationId}$`, "u")
+    );
+    await expect(page.locator(".island:visible")).toHaveCount(1);
+    await page.getByRole("link", { name: "My automations" }).click();
+    await expect(page).toHaveURL(/\/automations$/u);
     await page.getByRole("button", { name: "Table view" }).click();
     await expect(
       page.getByRole("columnheader", { name: "Next run", exact: true })
     ).toBeVisible();
 
-    // 5. Run it now. The firing starts a run session and moves nothing else.
+    // 6. Edit automation opens the editable Overview. A change floats the
+    //    unsaved bar; Save keeps the page in place.
     const automationRow = page
       .getByRole("row")
       .filter({ hasText: PROMPT })
@@ -250,19 +350,58 @@ test("Automation: the sidebar opens the page → a manual run creates the folder
     await automationRow
       .getByRole("button", { name: "Automation actions" })
       .click();
+    await page.getByRole("menuitem", { name: "Edit automation" }).click();
+    await expect(page).toHaveURL(
+      new RegExp(`/automations/${automationId}\\?tab=overview$`, "u")
+    );
+    await expect(page.getByRole("tab", { name: "Overview" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+    await expect(page.getByRole("textbox", { name: "Prompt" })).toHaveValue(
+      PROMPT
+    );
+    const unsavedBar = page.locator('[data-slot="automation-unsaved-bar"]');
+    await expect(unsavedBar).toHaveCount(0);
+    await page.getByRole("textbox", { name: "Name" }).fill(AUTOMATION_NAME);
+    await expect(unsavedBar).toBeVisible();
+    await expect(unsavedBar).toHaveClass(/sticky/u);
+    await expect(unsavedBar).toContainText("You have unsaved changes");
+    await unsavedBar.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(unsavedBar).toHaveCount(0);
+    await expect(page).toHaveURL(
+      new RegExp(`/automations/${automationId}\\?tab=overview$`, "u")
+    );
+    await expect(
+      page.getByRole("heading", { name: AUTOMATION_NAME, exact: true })
+    ).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Overview" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+    await page.getByRole("link", { name: "My automations" }).click();
+    await expect(page).toHaveURL(/\/automations$/u);
+
+    // 7. Run it now. The firing starts a run session and moves nothing else.
+    const refreshedRow = page
+      .getByRole("row")
+      .filter({ hasText: PROMPT })
+      .first();
+    await refreshedRow
+      .getByRole("button", { name: "Automation actions" })
+      .click();
     await page.getByRole("menuitem", { name: "Run now" }).click();
     await expect(
       page.getByText("The automation is running.").first()
     ).toBeVisible();
 
-    // 6. The sidebar grows an `Automations` group, with the run inside it.
+    // 8. The sidebar grows an `Automations` group, with the run inside it.
     const folders = await waitForFolders(stack, 1);
     expect(folders[0]?.sessionCount).toBe(1);
 
     // A run is short, and the page opens it by address: wait until it settles so
     // this case reads a finished transcript. The live stream is covered by
     // `session-reconnect.e2e.ts`, not by an Automation case.
-    const automationId = folders[0]?.automation.id ?? "";
     await waitForSettledRun(stack, automationId);
 
     // A run that settles on its own is unread until the Operator reads it, so the
@@ -274,25 +413,56 @@ test("Automation: the sidebar opens the page → a manual run creates the folder
 
     expect(unread).toBeGreaterThanOrEqual(1);
 
+    // 9. Clicking the row opens Run history with no run selected. Choosing a
+    //    run shows its Session in a second Island beside the page.
+    const openedRow = page.getByRole("row").filter({ hasText: PROMPT }).first();
+    await openedRow.getByText(PROMPT, { exact: true }).click();
+    await expect(page).toHaveURL(
+      new RegExp(`/automations/${automationId}$`, "u")
+    );
+    await expect(
+      page.getByRole("heading", { name: AUTOMATION_NAME, exact: true })
+    ).toBeVisible();
+    await expect(page.locator(".island:visible")).toHaveCount(1);
+
+    const runRow = page.getByRole("button", { name: SESSION_TITLE }).first();
+    await expect(runRow).toBeVisible({ timeout: 30_000 });
+    await expect(runRow).not.toHaveAttribute("aria-current", "true");
+    await runRow.click();
+    await expect(page).toHaveURL(/[?&]run=/u);
+    await expect(page.locator(".island:visible")).toHaveCount(2);
+    await expect(page.getByText(ANSWER)).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText(NOTICE_MARKER)).toBeVisible();
+
+    // The draft lives above the Island layout: it survives a tab switch and the
+    // selected run that remounts the panes.
+    await page.getByRole("tab", { name: "Overview" }).click();
+    const overviewName = page.getByRole("textbox", { name: "Name" });
+    await expect(overviewName).toHaveValue(AUTOMATION_NAME);
+    await overviewName.fill("Draft name");
+    const draftBar = page.locator('[data-slot="automation-unsaved-bar"]');
+    await expect(draftBar).toBeVisible();
+    await page.getByRole("tab", { name: /Run history/u }).click();
+    await expect(page.locator(".island:visible")).toHaveCount(2);
+    await page.getByRole("tab", { name: "Overview" }).click();
+    await expect(page.getByRole("textbox", { name: "Name" })).toHaveValue(
+      "Draft name"
+    );
+    await expect(draftBar).toBeVisible();
+    await draftBar.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(page.getByRole("textbox", { name: "Name" })).toHaveValue(
+      AUTOMATION_NAME
+    );
+    await expect(draftBar).toHaveCount(0);
+
+    // 10. The folder menu has exactly one action, and it opens that Automation.
+    await page.getByRole("link", { name: "My automations" }).click();
+    await expect(page).toHaveURL(/\/automations$/u);
     const folderRow = sidebar
       .getByRole("button")
-      .filter({ hasText: PROMPT })
+      .filter({ hasText: AUTOMATION_NAME })
       .first();
     await expect(folderRow).toBeVisible();
-    await folderRow.click();
-
-    const runRow = sidebar.getByRole("button", { name: SESSION_TITLE }).first();
-    await expect(runRow).toBeVisible({ timeout: 30_000 });
-
-    // 7. A run opens like any other session: the transcript holds the notice and
-    //    the answer the run produced.
-    await runRow.click();
-    await expect(page.getByText(NOTICE_MARKER)).toBeVisible();
-    await expect(page.getByText(ANSWER)).toBeVisible({ timeout: 60_000 });
-
-    // 8. The folder menu has exactly one action, and it opens that Automation.
-    //    The case starts from the run session, so the page can only appear by the
-    //    menu's own navigation.
     await folderRow.hover();
     await sidebar.getByRole("button", { name: "Automation actions" }).click();
     const opened = page.getByRole("menuitem", { name: "Open automation" });
@@ -301,27 +471,37 @@ test("Automation: the sidebar opens the page → a manual run creates the folder
     await opened.click();
 
     await expect(page).toHaveURL(
-      new RegExp(`automationId=${automationId}`, "u")
+      new RegExp(`/automations/${automationId}$`, "u")
     );
+    await expect(page.locator(".island:visible")).toHaveCount(1);
     await expect(
-      page.getByRole("heading", { name: PAGE_TITLE, exact: true })
-    ).toBeVisible();
-    await expect(
-      page.getByRole("main").getByText(PROMPT, { exact: true }).first()
-    ).toBeVisible();
-    // The deep link marks the row it names, and only that row.
-    const marked = page.locator('[aria-current="true"]');
-    await expect(marked).toHaveCount(1);
-    await expect(marked).toContainText(PROMPT);
+      page.getByRole("button", { name: SESSION_TITLE }).first()
+    ).not.toHaveAttribute("aria-current", "true");
 
-    // 9. The page takes the main pane, and the run the case came from stays
-    //    mounted but hidden: pressing its row again shows it without a reload.
-    const notice = page.getByText(NOTICE_MARKER);
-    await expect(notice).toHaveCount(1);
-    await expect(notice).not.toBeVisible();
+    // 11. Delete the Automation: the row and its runs go, through the
+    //     confirmation.
+    await page.getByRole("link", { name: "My automations" }).click();
+    await expect(page).toHaveURL(/\/automations$/u);
+    const deletingRow = page
+      .getByRole("row")
+      .filter({ hasText: PROMPT })
+      .first();
+    await deletingRow
+      .getByRole("button", { name: "Automation actions" })
+      .click();
+    await page.getByRole("menuitem", { name: "Delete automation" }).click();
+    const confirm = page.getByRole("button", { name: "Delete", exact: true });
+    await expect(confirm).toBeVisible({ timeout: 20_000 });
+    await confirm.click();
+    await expect(page.getByText("No automations yet")).toBeVisible({
+      timeout: 20_000,
+    });
 
-    await runRow.click();
-    await expect(notice).toBeVisible();
+    const afterDelete = await fetch(
+      `${stack.apiUrl}/api/openapi/automations/${automationId}`,
+      { headers: { authorization: `Bearer ${stack.token}` } }
+    );
+    expect(afterDelete.status).not.toBe(200);
   } catch (error) {
     failed = true;
     throw error;
