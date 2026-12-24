@@ -42,6 +42,11 @@ describe(resolveStandaloneHostVersion, () => {
         bundledVersion: "2.0.0",
         desktopPackagePath,
       }),
+      bundledWhitespace: resolveStandaloneHostVersion({
+        env: {},
+        bundledVersion: "   ",
+        desktopPackagePath,
+      }),
       desktop: resolveStandaloneHostVersion({
         env: { AIFY_HOST_VERSION: " " },
         desktopPackagePath,
@@ -53,6 +58,7 @@ describe(resolveStandaloneHostVersion, () => {
     }).toStrictEqual({
       env: undefined,
       bundled: "2.0.0",
+      bundledWhitespace: "0.9.0",
       desktop: "0.9.0",
       missing: undefined,
     });
@@ -61,9 +67,16 @@ describe(resolveStandaloneHostVersion, () => {
   test("reads only non-empty package versions", () => {
     expect({
       valid: readPackageVersion(writeDesktopPackage("1.2.3")),
+      empty: readPackageVersion(writeDesktopPackage("")),
+      whitespace: readPackageVersion(writeDesktopPackage("   ")),
       missing: readPackageVersion(
         path.join(tmpdir(), "does-not-exist-aify-307.json")
       ),
-    }).toStrictEqual({ valid: "1.2.3", missing: undefined });
+    }).toStrictEqual({
+      valid: "1.2.3",
+      empty: undefined,
+      whitespace: undefined,
+      missing: undefined,
+    });
   });
 });

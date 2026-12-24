@@ -1162,6 +1162,10 @@ describe("local-link plugins, three-way separation, and hot reload", () => {
         skills: [],
         files: [path.join(pluginDir, "mcp.json")],
       });
+      await new Promise((resolve) => {
+        setTimeout(resolve, 150);
+      });
+      changes = 0;
       writeFileSync(outsideFile, JSON.stringify({ changed: true }));
       await new Promise((resolve) => {
         setTimeout(resolve, 250);
