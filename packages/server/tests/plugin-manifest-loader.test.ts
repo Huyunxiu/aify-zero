@@ -294,6 +294,186 @@ describe(loadPluginDirectory, () => {
     });
   });
 
+  test("collects default, explicit, inline, and standalone watch paths at the loader seam", () => {
+    const defaultRoot = makeTempDir("aify-watch-default-");
+    writeFileSync(
+      path.join(defaultRoot, "aify-plugin.json"),
+      JSON.stringify({
+        manifestVersion: 1,
+        name: "watch-default",
+        version: "1.0.0",
+      })
+    );
+    mkdirSync(path.join(defaultRoot, "skills", "writer"), { recursive: true });
+    writeFileSync(
+      path.join(defaultRoot, "skills", "writer", "SKILL.md"),
+      "---\nname: writer\ndescription: Write text\n---\nWrite."
+    );
+    const defaultResult = loadPluginDirectory(defaultRoot, {
+      pluginDataDir: makeTempDir("aify-plugin-data-"),
+    });
+    const defaultRootReal = realpathSync(defaultRoot);
+    expect(defaultResult).toMatchObject({
+      ok: true,
+      watchPaths: {
+        skills: [
+          { path: path.join(defaultRootReal, "skills"), singleSkill: false },
+        ],
+        files: [
+          path.join(defaultRootReal, "hooks.json"),
+          path.join(defaultRootReal, "mcp.json"),
+        ],
+      },
+    });
+
+    const inlineRoot = makeTempDir("aify-watch-inline-");
+    mkdirSync(path.join(inlineRoot, "custom-skills", "writer"), {
+      recursive: true,
+    });
+    writeFileSync(
+      path.join(inlineRoot, "aify-plugin.json"),
+      JSON.stringify({
+        manifestVersion: 1,
+        name: "watch-inline",
+        version: "1.0.0",
+        skills: "./custom-skills",
+        mcp: { echo: { command: "node" } },
+        hooks: { PostToolUse: [{ command: "node" }] },
+      })
+    );
+    writeFileSync(
+      path.join(inlineRoot, "custom-skills", "writer", "SKILL.md"),
+      "---\nname: writer\ndescription: Write text\n---\nWrite."
+    );
+    writeFileSync(path.join(inlineRoot, "mcp.json"), "{}");
+    writeFileSync(path.join(inlineRoot, "hooks.json"), "{}");
+    const inlineResult = loadPluginDirectory(inlineRoot, {
+      pluginDataDir: makeTempDir("aify-plugin-data-"),
+    });
+    expect(inlineResult).toMatchObject({
+      ok: true,
+      watchPaths: {
+        skills: [
+          {
+            path: path.join(realpathSync(inlineRoot), "custom-skills"),
+            singleSkill: false,
+          },
+        ],
+        files: [],
+      },
+    });
+
+    const standaloneRoot = makeTempDir("aify-watch-standalone-");
+    writeFileSync(
+      path.join(standaloneRoot, "SKILL.md"),
+      "---\nname: solo\ndescription: Solo skill\n---\nBody"
+    );
+    const standaloneResult = loadPluginDirectory(standaloneRoot, {
+      pluginDataDir: makeTempDir("aify-plugin-data-"),
+      allowStandaloneSkill: true,
+    });
+    expect(standaloneResult).toMatchObject({
+      ok: true,
+      watchPaths: { skills: [], files: [] },
+    });
+  });
+
+  test("keeps tentative in-root watch paths for explicit mcp and hooks failures", () => {
+    const missingMcpRoot = makeTempDir("aify-watch-missing-mcp-");
+    writeFileSync(
+      path.join(missingMcpRoot, "aify-plugin.json"),
+      JSON.stringify({
+        manifestVersion: 1,
+        name: "watch-missing-mcp",
+        version: "1.0.0",
+        mcp: "./config/missing-mcp.json",
+      })
+    );
+    mkdirSync(path.join(missingMcpRoot, "skills", "writer"), {
+      recursive: true,
+    });
+    writeFileSync(
+      path.join(missingMcpRoot, "skills", "writer", "SKILL.md"),
+      "---\nname: writer\ndescription: Write text\n---\nWrite."
+    );
+    const missingMcp = loadPluginDirectory(missingMcpRoot, {
+      pluginDataDir: makeTempDir("aify-plugin-data-"),
+    });
+    const missingMcpRootReal = realpathSync(missingMcpRoot);
+    expect(missingMcp).toMatchObject({
+      ok: false,
+      code: "PATH_CONTAINMENT_VIOLATION",
+      watchPaths: {
+        files: [path.join(missingMcpRootReal, "config", "missing-mcp.json")],
+      },
+    });
+
+    const missingHooksRoot = makeTempDir("aify-watch-missing-hooks-");
+    writeFileSync(
+      path.join(missingHooksRoot, "aify-plugin.json"),
+      JSON.stringify({
+        manifestVersion: 1,
+        name: "watch-missing-hooks",
+        version: "1.0.0",
+        hooks: "./config/missing-hooks.json",
+      })
+    );
+    mkdirSync(path.join(missingHooksRoot, "skills", "writer"), {
+      recursive: true,
+    });
+    writeFileSync(
+      path.join(missingHooksRoot, "skills", "writer", "SKILL.md"),
+      "---\nname: writer\ndescription: Write text\n---\nWrite."
+    );
+    const missingHooks = loadPluginDirectory(missingHooksRoot, {
+      pluginDataDir: makeTempDir("aify-plugin-data-"),
+    });
+    const missingHooksRootReal = realpathSync(missingHooksRoot);
+    expect(missingHooks).toMatchObject({
+      ok: false,
+      code: "PATH_CONTAINMENT_VIOLATION",
+      watchPaths: {
+        files: [
+          path.join(missingHooksRootReal, "config", "missing-hooks.json"),
+          path.join(missingHooksRootReal, "mcp.json"),
+        ],
+      },
+    });
+  });
+
+  test("retains the contained symlink path rather than an outside target in watch paths", () => {
+    const root = makeTempDir("aify-watch-escape-path-");
+    const outsideDir = makeTempDir("aify-watch-escape-outside-");
+    const outsideFile = path.join(outsideDir, "mcp.json");
+    writeFileSync(outsideFile, "{}");
+    writeFileSync(
+      path.join(root, "aify-plugin.json"),
+      JSON.stringify({
+        manifestVersion: 1,
+        name: "watch-escape",
+        version: "1.0.0",
+        mcp: "./mcp.json",
+      })
+    );
+    mkdirSync(path.join(root, "skills", "writer"), { recursive: true });
+    writeFileSync(
+      path.join(root, "skills", "writer", "SKILL.md"),
+      "---\nname: writer\ndescription: Write text\n---\nWrite."
+    );
+    symlinkSync(outsideFile, path.join(root, "mcp.json"));
+    const result = loadPluginDirectory(root, {
+      pluginDataDir: makeTempDir("aify-plugin-data-"),
+    });
+    const rootReal = realpathSync(root);
+    expect(result).toMatchObject({
+      ok: false,
+      code: "PATH_CONTAINMENT_VIOLATION",
+      watchPaths: {
+        files: [path.join(rootReal, "mcp.json")],
+      },
+    });
+  });
+
   test("rejects escaping symlinks in manifest references and skill directories", () => {
     const outsideDir = makeTempDir("aify-outside-secret-");
     writeFileSync(

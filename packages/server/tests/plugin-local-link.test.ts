@@ -1172,6 +1172,166 @@ describe("local-link plugins, three-way separation, and hot reload", () => {
     }
   });
 
+  test("auto-recovers when a dangling in-root mcp symlink target is restored", async () => {
+    const server = await createTestServer("aify-dangling-mcp-", {
+      skillHomeDir: makeTempDir("aify-home-"),
+    });
+    servers.push(server);
+    await server.runtime.start();
+
+    const pluginDir = makeTempDir("aify-dangling-plugin-");
+    const realMcpPath = path.join(pluginDir, "real-mcp.json");
+    writeFileSync(
+      path.join(pluginDir, "aify-plugin.json"),
+      JSON.stringify({
+        manifestVersion: 1,
+        name: "dangling-mcp",
+        version: "1.0.0",
+        mcp: "./mcp.json",
+      })
+    );
+    const validMcp = JSON.stringify({
+      mcpServers: { echo: { command: "node", args: ["v1.mjs"] } },
+    });
+    writeFileSync(realMcpPath, validMcp);
+    symlinkSync(realMcpPath, path.join(pluginDir, "mcp.json"));
+
+    const linked = await server.client.plugin.linkLocal({ path: pluginDir });
+    const { installId } = linked.record;
+    expect(linked.record.status).toBe("active");
+
+    rmSync(realMcpPath);
+    await waitFor(async () => {
+      const overview = await server.client.plugin.get({ installId });
+      return overview.record.status === "broken";
+    });
+    writeFileSync(realMcpPath, validMcp);
+    await waitFor(async () => {
+      const overview = await server.client.plugin.get({ installId });
+      return overview.record.status === "active";
+    });
+    const restored = await server.client.plugin.get({ installId });
+    expect({
+      status: restored.record.status,
+      mcpCount: restored.mcpServers.length,
+    }).toStrictEqual({ status: "active", mcpCount: 1 });
+  });
+
+  test("auto-recovers when an escaping skills symlink is replaced by a valid directory", async () => {
+    const server = await createTestServer("aify-escape-container-", {
+      skillHomeDir: makeTempDir("aify-home-"),
+    });
+    servers.push(server);
+    await server.runtime.start();
+
+    const pluginDir = makeTempDir("aify-escape-container-plugin-");
+    const outsideDir = makeTempDir("aify-escape-container-outside-");
+    const skillsDir = path.join(pluginDir, "custom-skills");
+    writeFileSync(
+      path.join(pluginDir, "aify-plugin.json"),
+      JSON.stringify({
+        manifestVersion: 1,
+        name: "escape-container",
+        version: "1.0.0",
+        skills: "./custom-skills",
+        mcp: {
+          echo: { command: "node", args: ["server.mjs"] },
+        },
+      })
+    );
+    mkdirSync(path.join(skillsDir, "writer"), { recursive: true });
+    writeFileSync(
+      path.join(skillsDir, "writer", "SKILL.md"),
+      "---\nname: writer\ndescription: Draft notes\n---\nInitial"
+    );
+    const linked = await server.client.plugin.linkLocal({ path: pluginDir });
+    const { installId } = linked.record;
+    expect(linked.record.status).toBe("active");
+
+    rmSync(skillsDir, { recursive: true, force: true });
+    symlinkSync(outsideDir, skillsDir);
+    await waitFor(async () => {
+      const overview = await server.client.plugin.get({ installId });
+      return overview.record.status === "broken";
+    });
+
+    rmSync(skillsDir, { force: true });
+    mkdirSync(skillsDir);
+    await waitFor(async () => {
+      const overview = await server.client.plugin.get({ installId });
+      return overview.record.status === "active";
+    });
+    mkdirSync(path.join(skillsDir, "writer"));
+    writeFileSync(
+      path.join(skillsDir, "writer", "SKILL.md"),
+      "---\nname: writer\ndescription: Draft notes\n---\nRebuilt"
+    );
+    await waitFor(async () => {
+      const overview = await server.client.plugin.get({ installId });
+      return overview.skills.length === 1;
+    });
+    const recovered = await server.client.plugin.get({ installId });
+    expect({
+      status: recovered.record.status,
+      skillName: recovered.skills[0]?.name,
+    }).toStrictEqual({ status: "active", skillName: "writer" });
+  });
+
+  test("auto-recovers when an escaping skill child symlink is replaced", async () => {
+    const server = await createTestServer("aify-escape-child-", {
+      skillHomeDir: makeTempDir("aify-home-"),
+    });
+    servers.push(server);
+    await server.runtime.start();
+
+    const pluginDir = makeTempDir("aify-escape-child-plugin-");
+    const outsideDir = makeTempDir("aify-escape-child-outside-");
+    writeFileSync(
+      path.join(pluginDir, "aify-plugin.json"),
+      JSON.stringify({
+        manifestVersion: 1,
+        name: "escape-child",
+        version: "1.0.0",
+      })
+    );
+    mkdirSync(path.join(pluginDir, "skills", "writer"), { recursive: true });
+    writeFileSync(
+      path.join(pluginDir, "skills", "writer", "SKILL.md"),
+      "---\nname: writer\ndescription: Draft notes\n---\nWriter"
+    );
+    mkdirSync(path.join(outsideDir, "escaped"), { recursive: true });
+    writeFileSync(
+      path.join(outsideDir, "escaped", "SKILL.md"),
+      "---\nname: escaped\ndescription: Escaped skill\n---\nOutside"
+    );
+    const linked = await server.client.plugin.linkLocal({ path: pluginDir });
+    const { installId } = linked.record;
+    expect(linked.record.status).toBe("active");
+
+    const escapedLink = path.join(pluginDir, "skills", "escaped");
+    symlinkSync(path.join(outsideDir, "escaped"), escapedLink);
+    await waitFor(async () => {
+      const overview = await server.client.plugin.get({ installId });
+      return overview.record.status === "broken";
+    });
+
+    rmSync(escapedLink, { force: true });
+    mkdirSync(escapedLink);
+    writeFileSync(
+      path.join(escapedLink, "SKILL.md"),
+      "---\nname: escaped\ndescription: Escaped skill\n---\nRebuilt"
+    );
+    await waitFor(async () => {
+      const overview = await server.client.plugin.get({ installId });
+      return overview.record.status === "active";
+    });
+    const recovered = await server.client.plugin.get({ installId });
+    expect(recovered.skills.map((skill) => skill.name)).toStrictEqual([
+      "escaped",
+      "writer",
+    ]);
+  });
+
   test.skipIf(typeof process.getuid === "function" && process.getuid() === 0)(
     "marks unreadable plugin directories broken and recovers after permissions are restored",
     async () => {

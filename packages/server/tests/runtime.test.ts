@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -316,6 +316,84 @@ const startOn = (
   });
 
 describe(startServer, () => {
+  test("forwards hostVersion to Plugin manifest checks", async () => {
+    await withTempDb(
+      "aify-start-server-host-version-",
+      async ({ db, dataDir, dir }) => {
+        const handle = await startServer({
+          host: "127.0.0.1",
+          db,
+          dataDir,
+          migrate: false,
+          webRoot: null,
+          hostVersion: "2.0.0",
+          env: { AIFY_API_PORT: "0" },
+        });
+        try {
+          const ticket = new URL(
+            String(await handle.signInUrl())
+          ).searchParams.get("ticket");
+          const exchanged = await fetch(`${handle.origin}/api/auth/redeem`, {
+            body: "{}",
+            headers: {
+              authorization: `Bearer ${String(ticket)}`,
+              "content-type": "application/json",
+            },
+            method: "POST",
+          });
+          const { token } = (await exchanged.json()) as { token: string };
+          const writePlugin = (name: string, minHostVersion: string) => {
+            const pluginDir = path.join(dir, name);
+            mkdirSync(path.join(pluginDir, "skills", `${name}-skill`), {
+              recursive: true,
+            });
+            writeFileSync(
+              path.join(pluginDir, "aify-plugin.json"),
+              JSON.stringify({
+                manifestVersion: 1,
+                name,
+                version: "1.0.0",
+                minHostVersion,
+              })
+            );
+            writeFileSync(
+              path.join(pluginDir, "skills", `${name}-skill`, "SKILL.md"),
+              `---\nname: ${name}-skill\ndescription: ${name}\n---\nBody`
+            );
+            return pluginDir;
+          };
+          const linkPlugin = async (pluginDir: string) => {
+            const response = await fetch(
+              `${handle.origin}/api/rpc/plugin/linkLocal`,
+              {
+                method: "POST",
+                headers: {
+                  authorization: `Bearer ${token}`,
+                  "content-type": "application/json",
+                },
+                body: JSON.stringify({ json: { path: pluginDir } }),
+              }
+            );
+            return { status: response.status, body: await response.text() };
+          };
+          const ok = await linkPlugin(writePlugin("host-ok", "2.0.0"));
+          const tooNew = await linkPlugin(writePlugin("host-new", "2.0.1"));
+          expect({
+            okStatus: ok.status,
+            tooNewStatus: tooNew.status,
+            tooNewCode: tooNew.body.includes("PLUGIN_UNSUPPORTED_VERSION"),
+          }).toStrictEqual({
+            okStatus: 200,
+            tooNewStatus: 400,
+            tooNewCode: true,
+          });
+        } finally {
+          await handle.close();
+        }
+      }
+    );
+  });
+
   test("serves /health with caller-owned db and leaves it open after close()", async () => {
     await withTempDb("aify-start-server-", async ({ db, dataDir }) => {
       const handle = await startOn(db, dataDir);

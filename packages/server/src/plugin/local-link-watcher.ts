@@ -84,19 +84,7 @@ interface WatchEntry {
 function normalizeWatchTargets(
   targets: PluginWatchPaths | undefined
 ): PluginWatchPaths {
-  if (targets === undefined) {
-    return { skills: [], files: [] };
-  }
-  const skills = new Map<string, PluginSkillWatchTarget>();
-  for (const skill of targets.skills) {
-    skills.set(skill.path, skill);
-  }
-  return {
-    skills: [...skills.values()].toSorted((a, b) =>
-      a.path.localeCompare(b.path)
-    ),
-    files: [...new Set(targets.files)].toSorted(),
-  };
+  return targets ?? { skills: [], files: [] };
 }
 
 function closeWatcherHandle(handle: FSWatcher | null): null {
@@ -225,17 +213,32 @@ function computeTargetFingerprint(entry: WatchEntry): string {
   if (!existsSync(entry.dirPath)) {
     return "missing";
   }
+  let rootReal: string;
+  try {
+    rootReal = realpathSync(entry.dirPath);
+  } catch {
+    return "missing";
+  }
   const targets = listTargetWatches(entry);
   const parts: string[] = ["exists"];
   for (const [targetPath, kind] of targets) {
     const rel =
       path.relative(entry.dirPath, targetPath).replaceAll("\\", "/") || ".";
     try {
-      const stat = lstatSync(targetPath);
       if (kind === "file") {
-        parts.push(`f:${rel}:${stat.size}:${Math.trunc(stat.mtimeMs)}`);
+        const resolved = resolveContainedReal(rootReal, targetPath);
+        const stat =
+          resolved === null ? lstatSync(targetPath) : lstatSync(resolved);
+        const type = resolved === null && stat.isSymbolicLink() ? "l" : "f";
+        parts.push(`${type}:${rel}:${stat.size}:${Math.trunc(stat.mtimeMs)}`);
       } else {
-        parts.push(`d:${rel}`);
+        const stat = lstatSync(targetPath);
+        const type = stat.isDirectory()
+          ? "d"
+          : stat.isSymbolicLink()
+            ? "l"
+            : "f";
+        parts.push(`${type}:${rel}:${stat.size}:${Math.trunc(stat.mtimeMs)}`);
       }
     } catch {
       parts.push(`x:${rel}`);

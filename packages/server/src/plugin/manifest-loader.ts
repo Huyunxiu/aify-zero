@@ -36,6 +36,7 @@ import type {
 
 import {
   assertExistingPathContained,
+  isWithinRoot,
   lstatExists,
   PathContainmentError,
   PLUGIN_DATA_TOKEN,
@@ -96,14 +97,14 @@ export type PluginLoadFailureCode =
   | "FILESYSTEM_ERROR"
   | "NO_PHASE1_CAPABILITIES";
 
-/** One resolved Skill location to watch for changes. */
+/** One Skill location to monitor; a failed load may carry tentative in-root candidates. */
 export interface PluginSkillWatchTarget {
   readonly path: string;
   /** True when the path is one Skill (its directory or its `SKILL.md` file). */
   readonly singleSkill: boolean;
 }
 
-/** Absolute filesystem targets that a local-link watcher must monitor. */
+/** Watch targets for one package, including tentative in-root candidates on failed loads. */
 export interface PluginWatchPaths {
   readonly skills: readonly PluginSkillWatchTarget[];
   readonly files: readonly string[];
@@ -163,11 +164,7 @@ function tentativeWatchPath(
       return null;
     }
     const candidate = path.resolve(pluginRootReal, ref);
-    const rel = path.relative(pluginRootReal, candidate);
-    if (rel === "" || rel.startsWith("..") || path.isAbsolute(rel)) {
-      return null;
-    }
-    return candidate;
+    return isWithinRoot(pluginRootReal, candidate) ? candidate : null;
   }
 }
 
