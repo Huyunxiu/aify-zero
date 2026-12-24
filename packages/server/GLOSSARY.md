@@ -124,6 +124,17 @@ Automation Session, and the store writes the run session, the inbox item, and th
 one transaction.
 _Avoid_: 日程, Schedule, 周期定时器, cron, 定时任务
 
+**Recurrence Rule (重复规则)**:
+The rule that gives the firing times of an **Automation**: a fixed interval, a time on each day,
+selected days of the week, or a day of each month. A calendar rule freezes the user's
+**Time Zone** when it is written.
+_Avoid_: Schedule, cron, 调度规则, 周期表达式
+
+**Firing Window (触发窗口)**:
+The optional time range of an **Automation**, with a start and an end; a firing at either end is
+inside the range. After the window ends, the **Automation** pauses and stays in the list.
+_Avoid_: 有效期, 活动时间, Schedule window
+
 **Automation Session (自动化会话)**:
 The session of one Automation firing, with `kind = "automation"` and an `automationId`. It holds a
 full transcript and reads **Memory**, and every session list and every memory read keeps it out by
