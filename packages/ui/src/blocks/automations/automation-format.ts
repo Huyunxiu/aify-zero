@@ -19,6 +19,7 @@ export const WEEKDAY_LABELS = [
 export type RecurrenceWords = {
   daily: string;
   weekly: string;
+  monthly: string;
   interval: string;
   weekday: (day: number) => string;
 };
@@ -40,13 +41,13 @@ export const automationName = (automation: Automation): string =>
  * run column carries the firing time.
  * @param rule - The stored rule.
  * @param words - The translated words a rule is built from.
- * @param everyHours - Names an interval of whole hours, for example `Every 6 hours`.
+ * @param every - Names an interval in whole hours or minutes.
  * @returns For example `Daily`, `Weekly Thu`, or `Every 6 hours`.
  */
 export function describeRule(
   rule: RecurrenceRule,
   words: RecurrenceWords,
-  everyHours: (hours: number) => string
+  every: (unit: "hour" | "minute", count: number) => string
 ): string {
   switch (rule.type) {
     case "daily": {
@@ -57,10 +58,19 @@ export function describeRule(
 
       return `${words.weekly} ${days}`;
     }
+    case "monthly": {
+      return `${words.monthly} ${rule.day}`;
+    }
     case "interval": {
-      return rule.everySeconds % 3600 === 0
-        ? everyHours(rule.everySeconds / 3600)
-        : `${words.interval} ${rule.everySeconds}s`;
+      if (rule.everySeconds % 3600 === 0) {
+        return every("hour", rule.everySeconds / 3600);
+      }
+
+      if (rule.everySeconds % 60 === 0) {
+        return every("minute", rule.everySeconds / 60);
+      }
+
+      return `${words.interval} ${rule.everySeconds}s`;
     }
     default: {
       return "";

@@ -163,6 +163,8 @@ describe("the session Context Breakdown API", () => {
       scenario: {
         models: [TEST_MODEL.modelId],
         name: "context-breakdown",
+        // The total is large enough that every row of this request keeps a
+        // token after the largest-remainder reduction.
         rules: [
           {
             answer: "Load the skill",
@@ -176,7 +178,7 @@ describe("the session Context Breakdown API", () => {
           },
           {
             answer: "The skill is loaded.",
-            usage: { inputTokens: 260, outputTokens: 40 },
+            usage: { inputTokens: 560, outputTokens: 40 },
             when: { stream: true },
           },
         ],
@@ -326,7 +328,7 @@ describe("the session Context Breakdown API", () => {
     const skills = itemsOf(breakdown, "skills");
 
     expectExactSums(breakdown);
-    expect(breakdown?.totalTokens).toBe(300);
+    expect(breakdown?.totalTokens).toBe(600);
     expect({
       categories: breakdown?.categories.map((category) => category.key),
       contextFiles: itemsOf(breakdown, "contextFiles").length,
@@ -415,7 +417,7 @@ describe("the session Context Breakdown API", () => {
     });
 
     expectExactSums(breakdown);
-    expect(breakdown?.totalTokens).toBe(300);
+    expect(breakdown?.totalTokens).toBe(600);
     expect(categoryOf(breakdown, "contextFiles")).toBeDefined();
   });
 

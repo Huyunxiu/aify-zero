@@ -969,22 +969,27 @@ const driveAutomations = async (context: DriveContext): Promise<void> => {
   await expect(page.getByText("No automations yet")).toBeVisible();
   await screenshot(context, "02-page-empty");
 
-  // The Overview: Prompt, Model, and an interval rule.
   await page.getByRole("button", { name: "New automation" }).first().click();
   await page.getByLabel("Prompt").fill(AUTOMATION_PROMPT);
   await page.locator("#automation-model").click();
   await page.getByRole("option", { name: /fake-fast/u }).click();
-  await page.locator("#automation-recurrence").click();
-  await page.getByRole("option", { name: "Interval", exact: true }).click();
-  await page.getByLabel("Every (seconds)").fill("3600");
+  const schedule = page.getByRole("radiogroup");
+  await schedule.getByRole("radio", { name: "Monthly", exact: true }).click();
+  await page.getByLabel("Day of month", { exact: true }).fill("15");
+  await page
+    .getByRole("switch", { name: "Limit to a date range", exact: true })
+    .click();
+  await page.getByLabel("Starts", { exact: true }).fill("2099-01-01T00:00");
+  await page.getByLabel("Ends", { exact: true }).fill("2099-12-31T23:59");
 
   // A trigger reads the label a person picked, and the Time Zone line never
   // prints a raw setting.
   // The trigger prints the model id only; the provider shows as its icon.
   await expect(page.locator("#automation-model")).toContainText("fake-fast");
-  await expect(page.locator("#automation-recurrence")).toContainText(
-    "Interval"
-  );
+  await expect(
+    schedule.getByRole("radio", { name: "Monthly", exact: true })
+  ).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByText(/Next run/u).first()).toBeVisible();
   await expect(page.getByText(/Time zone/u).first()).not.toContainText("null");
   await screenshot(context, "03-overview");
 
@@ -999,13 +1004,36 @@ const driveAutomations = async (context: DriveContext): Promise<void> => {
 
   const created = await postRpc(state, "automation/list", {});
   const automations =
-    (created.json as { json?: { automations?: { id?: string }[] } }).json
-      ?.automations ?? [];
-  const automationId = automations[0]?.id;
+    (
+      created.json as {
+        json?: {
+          automations?: {
+            id?: string;
+            recurrence?: { day?: number; type?: string };
+            startsAt?: number | null;
+            endsAt?: number | null;
+          }[];
+        };
+      }
+    ).json?.automations ?? [];
+  const [automation] = automations;
+  const automationId = automation?.id;
   if (automationId === undefined) {
     throw new DriveFailedError("the API lists no Automation after create");
   }
-  record(`created Automation ${automationId}`);
+  if (
+    automation?.recurrence?.type !== "monthly" ||
+    automation.recurrence.day !== 15 ||
+    typeof automation.startsAt !== "number" ||
+    typeof automation.endsAt !== "number"
+  ) {
+    throw new DriveFailedError(
+      "the created Automation did not keep its monthly rule and Firing Window"
+    );
+  }
+  record(
+    `created Automation ${automationId} with its monthly rule and Firing Window`
+  );
   await screenshot(context, "04-created");
 
   // Run now fires without moving the cadence, and the sidebar grows a folder.

@@ -103,6 +103,8 @@ const toDialogAutomation = (
   prompt: automation.prompt,
   recurrence: automation.recurrence,
   sourceSessionId: automation.sourceSessionId,
+  startsAt: null,
+  endsAt: null,
   updatedAt: now,
 });
 
@@ -126,6 +128,15 @@ const toRecurrenceRule = (
       timeZone,
       type: "weekly",
       weekdays: recurrence.weekdays,
+    };
+  }
+
+  if (recurrence.type === "monthly") {
+    return {
+      at: recurrence.at,
+      day: recurrence.day,
+      timeZone,
+      type: "monthly",
     };
   }
 

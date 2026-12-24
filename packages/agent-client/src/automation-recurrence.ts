@@ -1,15 +1,15 @@
-import {
-  AUTOMATION_CLOCK_TIME_PATTERN,
-  MIN_AUTOMATION_INTERVAL_SECONDS,
-} from "@workspace/agent-client";
-import type {
-  RecurrenceDraft as RecurrenceDraftShape,
-  RecurrenceRule,
-} from "@workspace/agent-client";
 import { Temporal } from "temporal-polyfill";
 import { z } from "zod";
 
-import { isTimeZone } from "../utils/time-zone";
+import {
+  AUTOMATION_CLOCK_TIME_PATTERN,
+  MIN_AUTOMATION_INTERVAL_SECONDS,
+} from "./automation";
+import type {
+  RecurrenceDraft as RecurrenceDraftShape,
+  RecurrenceRule,
+} from "./automation";
+import { isTimeZone } from "./time-zone";
 
 /**
  * A recurrence rule and its arithmetic.
@@ -49,6 +49,15 @@ const weeklyRuleSchema = z
   })
   .strict();
 
+const monthlyRuleSchema = z
+  .object({
+    type: z.literal("monthly"),
+    at: clockTimeSchema,
+    day: z.number().int().min(1).max(31),
+    timeZone: timeZoneSchema,
+  })
+  .strict();
+
 const intervalRuleSchema = z
   .object({
     type: z.literal("interval"),
@@ -66,10 +75,9 @@ const intervalRuleSchema = z
 export const recurrenceRuleSchema = z.discriminatedUnion("type", [
   dailyRuleSchema,
   weeklyRuleSchema,
+  monthlyRuleSchema,
   intervalRuleSchema,
 ]) satisfies z.ZodType<RecurrenceRule>;
-
-export type { RecurrenceRule };
 
 /**
  * The recurrence rule as a caller writes it.
@@ -109,6 +117,25 @@ export const recurrenceDraftSchema = z.discriminatedUnion("type", [
     .strict(),
   z
     .object({
+      type: z.literal("monthly").describe("Fire on one day of every month."),
+      at: clockTimeSchema.describe(
+        'Local time of day, 24-hour "HH:MM", for example "09:00".'
+      ),
+      day: z
+        .number()
+        .int()
+        .min(1)
+        .max(31)
+        .describe(
+          "Day of the month, 1 to 31. A month without that day uses its last day."
+        ),
+      timeZone: timeZoneSchema
+        .optional()
+        .describe("IANA time zone. Omit it to use the user's own."),
+    })
+    .strict(),
+  z
+    .object({
       type: z
         .literal("interval")
         .describe("Fire on an absolute cadence, not on the wall clock."),
@@ -123,8 +150,6 @@ export const recurrenceDraftSchema = z.discriminatedUnion("type", [
     .strict(),
 ]) satisfies z.ZodType<RecurrenceDraftShape>;
 
-export type RecurrenceDraft = z.infer<typeof recurrenceDraftSchema>;
-
 const normalizeWeekdays = (days: readonly number[]): number[] =>
   [...new Set(days)].toSorted((left, right) => left - right);
 
@@ -138,7 +163,7 @@ const normalizeWeekdays = (days: readonly number[]): number[] =>
  * @returns The rule with a known time zone.
  */
 export const resolveRecurrence = (
-  draft: RecurrenceDraft,
+  draft: RecurrenceDraftShape,
   fallbackTimeZone: string
 ): RecurrenceRule => {
   switch (draft.type) {
@@ -154,6 +179,14 @@ export const resolveRecurrence = (
         type: "weekly",
         at: draft.at,
         weekdays: normalizeWeekdays(draft.weekdays),
+        timeZone: draft.timeZone ?? fallbackTimeZone,
+      };
+    }
+    case "monthly": {
+      return {
+        type: "monthly",
+        at: draft.at,
+        day: draft.day,
         timeZone: draft.timeZone ?? fallbackTimeZone,
       };
     }
@@ -273,6 +306,25 @@ export const nextOccurrence = (
 
       throw new Error(`weekly rule produced no instant after ${after}`);
     }
+    case "monthly": {
+      const start = localDateOf(after, rule.timeZone);
+
+      for (let offset = 0; offset <= 2; offset += 1) {
+        const month = start.with({ day: 1 }).add({ months: offset });
+        const day = Math.min(rule.day, month.daysInMonth);
+        const instant = wallClockInstant(
+          month.with({ day }),
+          rule.at,
+          rule.timeZone
+        );
+
+        if (instant > after) {
+          return instant;
+        }
+      }
+
+      throw new Error(`monthly rule produced no instant after ${after}`);
+    }
     default: {
       throw new Error(`unknown recurrence rule: ${JSON.stringify(rule)}`);
     }
@@ -304,9 +356,13 @@ const intervalLabel = (seconds: number): string => {
     return hours === 1 ? "every hour" : `every ${hours} hours`;
   }
 
-  const minutes = seconds / 60;
+  if (seconds % 60 === 0) {
+    const minutes = seconds / 60;
 
-  return minutes === 1 ? "every minute" : `every ${minutes} minutes`;
+    return minutes === 1 ? "every minute" : `every ${minutes} minutes`;
+  }
+
+  return seconds === 1 ? "every second" : `every ${seconds} seconds`;
 };
 
 /**
@@ -335,6 +391,9 @@ export const renderRecurrence = (rule: RecurrenceRule): string => {
 
       return `${label} ${rule.at} ${rule.timeZone}`;
     }
+    case "monthly": {
+      return `monthly on day ${rule.day} at ${rule.at} ${rule.timeZone}`;
+    }
     case "interval": {
       return intervalLabel(rule.everySeconds);
     }
@@ -345,4 +404,97 @@ export const renderRecurrence = (rule: RecurrenceRule): string => {
       return "an unknown rule";
     }
   }
+};
+
+/** Whether two stored rules describe the same schedule. */
+export const sameRecurrence = (
+  left: RecurrenceRule,
+  right: RecurrenceRule
+): boolean => {
+  if (left.type === "daily" && right.type === "daily") {
+    return left.at === right.at && left.timeZone === right.timeZone;
+  }
+
+  if (left.type === "weekly" && right.type === "weekly") {
+    const leftDays = [...left.weekdays].toSorted((a, b) => a - b);
+    const rightDays = [...right.weekdays].toSorted((a, b) => a - b);
+
+    return (
+      left.at === right.at &&
+      left.timeZone === right.timeZone &&
+      leftDays.length === rightDays.length &&
+      leftDays.every((day, index) => day === rightDays[index])
+    );
+  }
+
+  if (left.type === "monthly" && right.type === "monthly") {
+    return (
+      left.at === right.at &&
+      left.day === right.day &&
+      left.timeZone === right.timeZone
+    );
+  }
+
+  if (left.type === "interval" && right.type === "interval") {
+    return left.everySeconds === right.everySeconds;
+  }
+
+  return false;
+};
+
+/** The rule, its Firing Window, and the next firing they allow. */
+export type AutomationSchedule = {
+  readonly recurrence: RecurrenceRule;
+  readonly startsAt: number | null;
+  readonly endsAt: number | null;
+};
+
+/** The next firing of one Automation. */
+export type NextAutomationFiring = {
+  /** The next firing inside the Firing Window, or null when none is left in it. */
+  readonly inWindow: number | null;
+  /** The next firing the rule alone allows; the row keeps it as `dueAt` while paused. */
+  readonly candidate: number;
+};
+
+/**
+ * The next firing of one Automation, with its Firing Window applied.
+ *
+ * A start bound anchors an interval: a future start is the first firing, and a
+ * past start keeps the grid that starts there. Other rules look for the first
+ * occurrence at or after the start. Both window ends count.
+ * @param schedule - The rule and its optional window bounds.
+ * @param input.from - The current due time.
+ * @param input.after - Find the next firing after this instant.
+ * @returns The next firing inside the window and the next firing of the rule.
+ */
+export const nextAutomationFiring = (
+  schedule: AutomationSchedule,
+  { from, after }: { from: number; after: number }
+): NextAutomationFiring => {
+  const { recurrence, startsAt, endsAt } = schedule;
+  let candidate: number;
+
+  if (recurrence.type === "interval") {
+    const step = recurrence.everySeconds * 1000;
+
+    if (startsAt !== null) {
+      candidate =
+        startsAt > after
+          ? startsAt
+          : startsAt + (Math.floor((after - startsAt) / step) + 1) * step;
+    } else {
+      candidate = nextOccurrence(recurrence, { from, after });
+    }
+  } else {
+    const searchAfter =
+      startsAt !== null && startsAt > after ? startsAt - 1 : after;
+
+    candidate = nextOccurrence(recurrence, { from, after: searchAfter });
+  }
+
+  return {
+    candidate,
+    inWindow: endsAt !== null && candidate > endsAt ? null : candidate,
+  };
 };

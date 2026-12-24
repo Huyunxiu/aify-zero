@@ -12,9 +12,13 @@ import type {
 const words: RecurrenceWords = {
   daily: "Daily",
   weekly: "Weekly",
+  monthly: "Monthly",
   interval: "Interval",
   weekday: (day) => `D${day}`,
 };
+
+const every = (unit: "hour" | "minute", count: number): string =>
+  unit === "hour" ? `Every ${count} hours` : `Every ${count} minutes`;
 
 const nextRunWords: NextRunWords = {
   today: "Today",
@@ -27,7 +31,7 @@ describe(describeRule, () => {
       describeRule(
         { type: "daily", at: "09:00", timeZone: "Asia/Shanghai" },
         words,
-        (hours) => `Every ${hours} hours`
+        every
       )
     ).toBe("Daily");
   });
@@ -42,26 +46,36 @@ describe(describeRule, () => {
           timeZone: "Asia/Shanghai",
         },
         words,
-        (hours) => `Every ${hours} hours`
+        every
       )
     ).toBe("Weekly D1, D4");
   });
 
-  test("names a whole-hour interval and keeps a short interval in seconds", () => {
+  test("names a monthly rule with its day", () => {
     expect(
       describeRule(
-        { type: "interval", everySeconds: 21_600 },
+        {
+          type: "monthly",
+          at: "09:00",
+          day: 15,
+          timeZone: "Asia/Shanghai",
+        },
         words,
-        (hours) => `Every ${hours} hours`
+        every
       )
+    ).toBe("Monthly 15");
+  });
+
+  test("names whole-hour, whole-minute, and second intervals", () => {
+    expect(
+      describeRule({ type: "interval", everySeconds: 21_600 }, words, every)
     ).toBe("Every 6 hours");
     expect(
-      describeRule(
-        { type: "interval", everySeconds: 300 },
-        words,
-        (hours) => `Every ${hours} hours`
-      )
-    ).toBe("Interval 300s");
+      describeRule({ type: "interval", everySeconds: 300 }, words, every)
+    ).toBe("Every 5 minutes");
+    expect(
+      describeRule({ type: "interval", everySeconds: 90 }, words, every)
+    ).toBe("Interval 90s");
   });
 });
 

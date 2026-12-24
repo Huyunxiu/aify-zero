@@ -260,6 +260,13 @@
       "when": 1797439472276,
       "tag": "0036_right_energizer",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "6",
+      "when": 1798114815812,
+      "tag": "0037_overrated_synch",
+      "breakpoints": true
     }
   ]
 }

@@ -239,6 +239,68 @@ describe("Automation tools", () => {
     });
   });
 
+  test("automation-create takes a monthly rule and ISO window bounds", async () => {
+    const startsAt = "2099-01-01T00:00:00+08:00";
+    const endsAt = "2099-02-01T00:00:00+08:00";
+    await useProvider({
+      name: "automation-create-window",
+      rules: [
+        { when: { stream: false }, answer: "Title" },
+        {
+          when: { stream: true },
+          toolCall: {
+            name: "automation-create",
+            args: {
+              prompt: "Check the middle of the month.",
+              name: "Monthly Window",
+              recurrence: {
+                type: "monthly",
+                at: "09:00",
+                day: 15,
+                timeZone: "UTC",
+              },
+              startsAt,
+              endsAt,
+            },
+          },
+        },
+        { when: { stream: true }, answer: "Created." },
+      ],
+    });
+    await startSession({
+      sessionId: "s-automation-create-window",
+      approvalPolicy: "unrestricted",
+    });
+
+    const automation = await waitForAsync(
+      async () => {
+        const { automations } = await client.automation.list({});
+
+        return automations.find((row) => row.name === "Monthly Window");
+      },
+      () => "the tool never created the windowed Automation"
+    );
+
+    expect({
+      recurrence: automation.recurrence,
+      startsAt: automation.startsAt,
+      endsAt: automation.endsAt,
+      dueAt: automation.dueAt,
+      enabled: automation.enabled,
+    }).toStrictEqual({
+      recurrence: {
+        type: "monthly",
+        at: "09:00",
+        day: 15,
+        timeZone: "UTC",
+      },
+      startsAt: Date.parse(startsAt),
+      endsAt: Date.parse(endsAt),
+      dueAt: Date.parse("2099-01-15T09:00:00Z"),
+      enabled: true,
+    });
+  });
+
   test("the tools change the calling Bot's own Automation", async () => {
     const automation = await server.runtime.automationStore.create({
       botId: DEFAULT_BOT_ID,

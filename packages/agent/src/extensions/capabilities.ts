@@ -8,6 +8,8 @@ import type {
   GetBotToolMetadata,
   JSONValue,
   ListBotsToolMetadata,
+  RecurrenceDraft,
+  RecurrenceRule,
   SubagentArtifactSummary,
   SubagentDelegateBot,
   UpdateBotToolInput,
@@ -17,10 +19,6 @@ import type { Sandbox } from "@workspace/sandbox";
 import type { ModelRef } from "@workspace/shared/model";
 
 import type { ArtifactStorePort } from "../artifacts";
-import type {
-  RecurrenceDraft,
-  RecurrenceRule,
-} from "../automations/recurrence";
 import type { HooksManager } from "../hooks-manager";
 import type { NoticeWriter } from "../inbox/notice-writer";
 import type { SteeringSignal } from "../inbox/steering";
@@ -244,6 +242,8 @@ export type AutomationToolSummary = {
   readonly projectId: string | null;
   readonly outputMode: AutomationOutputMode;
   readonly recurrence: RecurrenceRule;
+  readonly startsAt: number | null;
+  readonly endsAt: number | null;
   readonly enabled: boolean;
   /** The next scheduled firing. */
   readonly dueAt: number;
@@ -259,6 +259,8 @@ export type AutomationCreateRequest = {
   readonly approvalPolicy?: ApprovalPolicy;
   readonly outputMode?: AutomationOutputMode;
   readonly recurrence: RecurrenceDraft;
+  readonly startsAt?: number | null;
+  readonly endsAt?: number | null;
 };
 
 /**
@@ -280,6 +282,8 @@ export type AutomationUpdateRequest = {
   readonly approvalPolicy?: ApprovalPolicy;
   readonly outputMode?: AutomationOutputMode;
   readonly recurrence?: RecurrenceDraft;
+  readonly startsAt?: number | null;
+  readonly endsAt?: number | null;
   readonly enabled?: boolean;
 };
 

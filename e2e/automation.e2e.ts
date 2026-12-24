@@ -180,55 +180,31 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     ).toBeVisible();
     await page.keyboard.press("Escape");
 
-    // The popup keeps the trigger's left edge, and the selected row covers the
-    // trigger.
-    const scheduleTrigger = page.locator("#automation-recurrence");
-    await scheduleTrigger.evaluate((element) => {
-      element.scrollIntoView({ block: "center" });
-    });
-    const scheduleTriggerBox = await scheduleTrigger.boundingBox();
-    await scheduleTrigger.click();
-    await page.waitForTimeout(200);
-    const schedulePopupBox = await page
-      .locator('[data-slot="select-content"]:visible')
-      .boundingBox();
-    const scheduleSelectedBox = await page
-      .locator(
-        '[data-slot="select-content"]:visible [data-slot="select-item"][data-selected]'
-      )
-      .boundingBox();
-    expect(scheduleTriggerBox).not.toBeNull();
-    expect(schedulePopupBox).not.toBeNull();
-    expect(scheduleSelectedBox).not.toBeNull();
-    if (
-      scheduleTriggerBox === null ||
-      schedulePopupBox === null ||
-      scheduleSelectedBox === null
-    ) {
-      throw new Error("the Schedule select has no box");
-    }
-    expect(
-      Math.abs(schedulePopupBox.x - scheduleTriggerBox.x)
-    ).toBeLessThanOrEqual(1);
-    expect(scheduleSelectedBox.y).toBeGreaterThanOrEqual(
-      scheduleTriggerBox.y - 1
-    );
-    expect(scheduleSelectedBox.y).toBeLessThan(
-      scheduleTriggerBox.y + scheduleTriggerBox.height
-    );
-    await page.getByRole("option", { name: "Interval", exact: true }).click();
+    const schedule = page.getByRole("radiogroup");
+    await schedule.getByRole("radio", { name: "Monthly", exact: true }).click();
+    await page.getByLabel("Day of month", { exact: true }).fill("15");
+    await expect(
+      page.getByText("A month without that day uses its last day.", {
+        exact: true,
+      })
+    ).toBeVisible();
+    await page
+      .getByRole("switch", { name: "Limit to a date range", exact: true })
+      .click();
+    await page.getByLabel("Starts", { exact: true }).fill("2099-01-01T00:00");
+    await page.getByLabel("Ends", { exact: true }).fill("2099-12-31T23:59");
+    await expect(page.getByText(/Next run/u).first()).toBeVisible();
 
     await page.locator("#automation-model").click();
     await page.getByRole("option", { name: /fake-fast/u }).click();
     await expect(missingModel).toHaveCount(0);
-    await page.getByLabel("Every (seconds)").fill("300");
 
     // A trigger reads the label a person picked, not the value the wire carries,
     // and the Time Zone line never prints a raw setting.
     await expect(page.locator("#automation-model")).toContainText("fake-fast");
-    await expect(page.locator("#automation-recurrence")).toContainText(
-      "Interval"
-    );
+    await expect(
+      schedule.getByRole("radio", { name: "Monthly", exact: true })
+    ).toBeVisible();
     await expect(page.locator("#automation-output")).toContainText(
       "Merged output"
     );
@@ -247,6 +223,33 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
       timeout: 20_000,
     });
     const automationId = new URL(page.url()).pathname.split("/").pop() ?? "";
+    const createdResponse = await fetch(
+      `${stack.apiUrl}/api/openapi/automations/${automationId}`,
+      { headers: { authorization: `Bearer ${stack.token}` } }
+    );
+    const created = (await createdResponse.json()) as {
+      automation?: {
+        recurrence?: { type?: string; day?: number };
+        startsAt?: number | null;
+        endsAt?: number | null;
+        enabled?: boolean;
+      };
+    };
+    expect({
+      day: created.automation?.recurrence?.day,
+      enabled: created.automation?.enabled,
+      hasEnd: typeof created.automation?.endsAt === "number",
+      hasStart: typeof created.automation?.startsAt === "number",
+      ok: createdResponse.ok,
+      type: created.automation?.recurrence?.type,
+    }).toStrictEqual({
+      day: 15,
+      enabled: true,
+      hasEnd: true,
+      hasStart: true,
+      ok: true,
+      type: "monthly",
+    });
     await expect(
       page.getByRole("heading", { name: PROMPT, exact: true })
     ).toBeVisible();
@@ -388,6 +391,21 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     await expect(page.getByRole("radio", { name: "Overview" })).toHaveAttribute(
       "aria-checked",
       "true"
+    );
+    await expect(
+      page.getByRole("radio", { name: "Monthly", exact: true })
+    ).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByLabel("Day of month", { exact: true })).toHaveValue(
+      "15"
+    );
+    await expect(
+      page.getByRole("switch", { name: "Limit to a date range", exact: true })
+    ).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByLabel("Starts", { exact: true })).toHaveValue(
+      "2099-01-01T00:00"
+    );
+    await expect(page.getByLabel("Ends", { exact: true })).toHaveValue(
+      "2099-12-31T23:59"
     );
     await expect(page.getByRole("textbox", { name: "Prompt" })).toContainText(
       PROMPT

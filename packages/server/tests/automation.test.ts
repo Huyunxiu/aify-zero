@@ -10,6 +10,7 @@
 import path from "node:path";
 
 import { DEFAULT_BOT_ID } from "@workspace/agent-client";
+import type { RecurrenceDraft } from "@workspace/agent-client";
 import {
   automation_table,
   outbox_item_table,
@@ -42,17 +43,24 @@ async function create(
     prompt: string;
     name: string | null;
     outputMode: "merged" | "isolated";
+    recurrence: RecurrenceDraft;
+    startsAt: number | null;
+    endsAt: number | null;
   }> = {}
 ) {
   const { automation } = await client.automation.create({
     botId: "default",
     model: MODEL,
     prompt: overrides.prompt ?? "Check that the nightly build passed.",
-    recurrence: INTERVAL,
+    recurrence: overrides.recurrence ?? INTERVAL,
     ...(overrides.name === undefined ? {} : { name: overrides.name }),
     ...(overrides.outputMode === undefined
       ? {}
       : { outputMode: overrides.outputMode }),
+    ...(overrides.startsAt === undefined
+      ? {}
+      : { startsAt: overrides.startsAt }),
+    ...(overrides.endsAt === undefined ? {} : { endsAt: overrides.endsAt }),
   });
 
   return automation;
@@ -93,6 +101,14 @@ async function settle(sessionId: string | null): Promise<void> {
   await server.runtime.store.clearActiveStream(sessionId ?? "", "run", "idle", {
     recordActivity: false,
   });
+}
+
+/** Stop a test Automation without changing its plan. */
+async function stop(automationId: string): Promise<void> {
+  await server.db
+    .update(automation_table)
+    .set({ enabled: false })
+    .where(eq(automation_table.id, automationId));
 }
 
 async function waitForIdle(sessionId: string | null): Promise<void> {
@@ -576,6 +592,245 @@ describe("automation routes", () => {
       type: "daily",
       at: "09:00",
       timeZone: "Asia/Shanghai",
+    });
+  });
+
+  test("an update that leaves out a calendar Time Zone uses the current setting", async () => {
+    await client.setting.update({ timeZone: "Asia/Shanghai" });
+    const { automation } = await client.automation.create({
+      botId: DEFAULT_BOT_ID,
+      model: MODEL,
+      prompt: "Move the daily check.",
+      recurrence: { type: "daily", at: "09:00" },
+    });
+    await client.setting.update({ timeZone: "Europe/Berlin" });
+    const { automation: updated } = await client.automation.update({
+      automationId: automation.id,
+      recurrence: { type: "daily", at: "10:00" },
+    });
+    await stop(automation.id);
+
+    expect({
+      created: automation.recurrence,
+      updated: updated.recurrence,
+    }).toMatchObject({
+      created: {
+        type: "daily",
+        at: "09:00",
+        timeZone: "Asia/Shanghai",
+      },
+      updated: {
+        type: "daily",
+        at: "10:00",
+        timeZone: "Europe/Berlin",
+      },
+    });
+  });
+
+  test("refuses a Firing Window that ends before it starts", async () => {
+    const now = Date.now();
+    const startsAt = now + 10 * 60_000;
+    const endsAt = now + 5 * 60_000;
+    const refusedCreate = await client.automation
+      .create({
+        botId: DEFAULT_BOT_ID,
+        model: MODEL,
+        prompt: "This window ends before it starts.",
+        recurrence: INTERVAL,
+        startsAt,
+        endsAt,
+      })
+      .catch((error: unknown) => error);
+    const automation = await create();
+    const refusedUpdate = await client.automation
+      .update({ automationId: automation.id, startsAt, endsAt })
+      .catch((error: unknown) => error);
+    const after = await client.automation.get({ automationId: automation.id });
+    const rows = await client.automation.list({});
+    await stop(automation.id);
+
+    expect({
+      create: (refusedCreate as { code?: string }).code,
+      createWrote: rows.automations.some(
+        (row) => row.prompt === "This window ends before it starts."
+      ),
+      update: (refusedUpdate as { code?: string }).code,
+      startsAt: after.automation.startsAt,
+      endsAt: after.automation.endsAt,
+    }).toStrictEqual({
+      create: "AUTOMATION_WINDOW_INVALID",
+      createWrote: false,
+      update: "AUTOMATION_WINDOW_INVALID",
+      startsAt: null,
+      endsAt: null,
+    });
+  });
+
+  test("a future start is the first firing and no scan fires before it", async () => {
+    const startsAt = Date.now() + 10 * 60_000;
+    const automation = await create({
+      startsAt,
+      endsAt: startsAt + 60 * 60_000,
+    });
+    const fired = await server.runtime.automationStore.fireDueAutomations(
+      startsAt - 1000
+    );
+    const runs = await allRuns(automation.id);
+    await stop(automation.id);
+
+    expect({
+      dueAt: automation.dueAt,
+      enabled: automation.enabled,
+      firedBeforeStart: fired.some((row) => row.automationId === automation.id),
+      runs: runs.length,
+    }).toStrictEqual({
+      dueAt: startsAt,
+      enabled: true,
+      firedBeforeStart: false,
+      runs: 0,
+    });
+  });
+
+  test("the last firing inside a window pauses at the next firing outside it", async () => {
+    const automation = await create();
+    const firstAt = automation.dueAt;
+    const endsAt = firstAt + 60_000;
+    const scheduled = await client.automation.update({
+      automationId: automation.id,
+      endsAt,
+    });
+    const fired =
+      await server.runtime.automationStore.fireDueAutomations(firstAt);
+    const after = await client.automation.get({ automationId: automation.id });
+    const runs = await allRuns(automation.id);
+
+    expect({
+      dueAtBefore: scheduled.automation.dueAt,
+      fired: fired.some(
+        (row) => row.automationId === automation.id && row.sessionId !== null
+      ),
+      runs: runs.length,
+      enabled: after.automation.enabled,
+      dueAt: after.automation.dueAt,
+    }).toStrictEqual({
+      dueAtBefore: firstAt,
+      fired: true,
+      runs: 1,
+      enabled: false,
+      dueAt: firstAt + 300_000,
+    });
+  });
+
+  test("a missed firing after the window ended does not run and pauses the row", async () => {
+    const automation = await create();
+    const firstAt = automation.dueAt;
+    const endsAt = firstAt + 60_000;
+    await client.automation.update({ automationId: automation.id, endsAt });
+    const fired = await server.runtime.automationStore.fireDueAutomations(
+      endsAt + 1
+    );
+    const after = await client.automation.get({ automationId: automation.id });
+    const runs = await allRuns(automation.id);
+
+    expect({
+      fired: fired.some((row) => row.automationId === automation.id),
+      runs: runs.length,
+      enabled: after.automation.enabled,
+      dueAt: after.automation.dueAt,
+    }).toStrictEqual({
+      fired: false,
+      runs: 0,
+      enabled: false,
+      dueAt: firstAt + 300_000,
+    });
+  });
+
+  test("Run Now starts before a future window and keeps the plan", async () => {
+    const startsAt = Date.now() + 10 * 60_000;
+    const automation = await create({
+      startsAt,
+      endsAt: startsAt + 60 * 60_000,
+    });
+    const fired = await client.automation.runNow({
+      automationId: automation.id,
+    });
+    const after = await client.automation.get({ automationId: automation.id });
+    const runs = await allRuns(automation.id);
+    await stop(automation.id);
+
+    expect({
+      sessionId: fired.sessionId,
+      runId: runs[0]?.id,
+      dueAt: after.automation.dueAt,
+      enabled: after.automation.enabled,
+    }).toStrictEqual({
+      sessionId: runs[0]?.id,
+      runId: runs[0]?.id,
+      dueAt: startsAt,
+      enabled: true,
+    });
+  });
+
+  test("an unchanged rule keeps the interval phase and a changed rule plans again", async () => {
+    const automation = await create();
+    const { dueAt } = automation;
+    const saved = await client.automation.update({
+      automationId: automation.id,
+      prompt: "Keep the interval phase.",
+    });
+    const sameRule = await client.automation.update({
+      automationId: automation.id,
+      recurrence: INTERVAL,
+    });
+    const changedRule = await client.automation.update({
+      automationId: automation.id,
+      recurrence: { type: "interval", everySeconds: 120 },
+    });
+    await stop(automation.id);
+
+    expect({
+      saved: saved.automation.dueAt,
+      sameRule: sameRule.automation.dueAt,
+      changedRule: changedRule.automation.dueAt < dueAt,
+    }).toStrictEqual({
+      saved: dueAt,
+      sameRule: dueAt,
+      changedRule: true,
+    });
+    expect(changedRule.automation.recurrence).toMatchObject({
+      type: "interval",
+      everySeconds: 120,
+    });
+  });
+
+  test("a monthly rule on day 31 uses the last day and then the next month", async () => {
+    let now = Date.UTC(2099, 1, 1, 0, 0, 0);
+    const store = new AutomationStore({
+      db: server.db,
+      now: () => now,
+      resolveBot: (botId) => resolveBotForRun(server.runtime.botRepo, botId),
+      resolveTimeZone: () => Promise.resolve("UTC"),
+    });
+    const automation = await store.create({
+      botId: DEFAULT_BOT_ID,
+      prompt: "Check the last day of the month.",
+      model: MODEL,
+      recurrence: { type: "monthly", at: "09:00", day: 31, timeZone: "UTC" },
+    });
+    const februaryDue = automation.dueAt;
+    now = Date.UTC(2099, 1, 28, 9, 0, 0);
+    await store.update(automation.id, { enabled: false });
+    const resumed = await store.update(automation.id, { enabled: true });
+    await store.deleteRow(automation.id);
+
+    expect({
+      februaryDue,
+      marchDue: resumed.dueAt,
+      enabled: resumed.enabled,
+    }).toStrictEqual({
+      februaryDue: Date.UTC(2099, 1, 28, 9),
+      marchDue: Date.UTC(2099, 2, 31, 9),
+      enabled: true,
     });
   });
 

@@ -28,10 +28,9 @@ export const AUTOMATION_DERIVED_NAME_MAX_LENGTH = 40;
 /**
  * The smallest fixed interval an Automation accepts, in seconds.
  *
- * The scan runs once a minute, so a shorter cadence buys no accuracy and starts a
- * run every minute.
+ * The scan runs once a minute, so a shorter cadence buys no accuracy.
  */
-export const MIN_AUTOMATION_INTERVAL_SECONDS = 300;
+export const MIN_AUTOMATION_INTERVAL_SECONDS = 60;
 
 /** A local time of day, `09:00`, as a calendar rule writes it. */
 export const AUTOMATION_CLOCK_TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/u;
@@ -135,6 +134,7 @@ export function automationRunStamp(current: string, stamp: string): string {
 export type RecurrenceRule =
   | { type: "daily"; at: string; timeZone: string }
   | { type: "weekly"; at: string; weekdays: number[]; timeZone: string }
+  | { type: "monthly"; at: string; day: number; timeZone: string }
   | { type: "interval"; everySeconds: number };
 
 /**
@@ -146,7 +146,24 @@ export type RecurrenceRule =
 export type RecurrenceDraft =
   | { type: "daily"; at: string; timeZone?: string }
   | { type: "weekly"; at: string; weekdays: number[]; timeZone?: string }
+  | { type: "monthly"; at: string; day: number; timeZone?: string }
   | { type: "interval"; everySeconds: number };
+
+/**
+ * The bounds of one Firing Window, as epoch milliseconds.
+ *
+ * A null bound is open on its side.
+ */
+export type AutomationWindow = {
+  startsAt: number | null;
+  endsAt: number | null;
+};
+
+/** Whether the bounds of a Firing Window are in a valid order. */
+export const isValidAutomationWindow = (window: AutomationWindow): boolean =>
+  window.startsAt === null ||
+  window.endsAt === null ||
+  window.startsAt <= window.endsAt;
 
 /**
  * One recurring task, owned by a Bot.
@@ -168,6 +185,10 @@ export type Automation = {
   approvalPolicy: ApprovalPolicy;
   outputMode: AutomationOutputMode;
   recurrence: RecurrenceRule;
+  /** The optional start of the Firing Window, as epoch milliseconds. */
+  startsAt: number | null;
+  /** The optional end of the Firing Window, as epoch milliseconds. */
+  endsAt: number | null;
   enabled: boolean;
   /** The next scheduled firing; a `Run Now` does not move it. */
   dueAt: number;
@@ -178,6 +199,12 @@ export type Automation = {
   createdAt: number;
   updatedAt: number;
 };
+
+/** Whether the Firing Window has ended at `now`. */
+export const isAutomationWindowEnded = (
+  automation: Pick<Automation, "endsAt">,
+  now: number
+): boolean => automation.endsAt !== null && automation.endsAt < now;
 
 /** One run session of an Automation, as a folder row shows it. */
 export type AutomationSessionSummary = {

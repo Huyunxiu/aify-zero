@@ -4,6 +4,8 @@ export * from "./artifact";
 export * from "./asset";
 export * from "./attachment";
 export * from "./automation";
+export * from "./automation-recurrence";
+export * from "./time-zone";
 export type * from "./background-activity";
 export * from "./bot";
 export * from "./context-breakdown";

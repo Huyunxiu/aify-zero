@@ -210,6 +210,7 @@ export type ProjectInsertModel = InferInsertModel<typeof project_table>;
 export type AutomationRecurrenceColumn =
   | { type: "daily"; at: string; timeZone: string }
   | { type: "weekly"; at: string; weekdays: number[]; timeZone: string }
+  | { type: "monthly"; at: string; day: number; timeZone: string }
   | { type: "interval"; everySeconds: number };
 
 /**
@@ -263,6 +264,10 @@ export const automation_table = sqliteTable(
     recurrence: text("recurrence", { mode: "json" })
       .$type<AutomationRecurrenceColumn>()
       .notNull(),
+    /** The optional start of the Firing Window, as a millisecond timestamp. */
+    startsAt: integer("starts_at", { mode: "timestamp_ms" }),
+    /** The optional end of the Firing Window, as a millisecond timestamp. */
+    endsAt: integer("ends_at", { mode: "timestamp_ms" }),
     enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
     /** The next scheduled firing, as a millisecond timestamp. */
     dueAt: integer("due_at", { mode: "timestamp_ms" }).notNull(),

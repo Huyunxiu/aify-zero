@@ -1,17 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  AUTOMATION_CLOCK_TIME_PATTERN as CLOCK_TIME_PATTERN,
   AUTOMATION_NAME_MAX_LENGTH,
   DEFAULT_APPROVAL_POLICY,
   DEFAULT_AUTOMATION_OUTPUT_MODE,
   DEFAULT_BOT_ID,
-  MIN_AUTOMATION_INTERVAL_SECONDS,
+  timeZoneOrHost,
 } from "@workspace/agent-client";
 import type {
   ApprovalPolicy,
   Automation,
   AutomationOutputMode,
-  RecurrenceDraft,
 } from "@workspace/agent-client";
 import type { ModelEffort } from "@workspace/shared/constants";
 import { getErrorMessage } from "@workspace/shared/errors";
@@ -30,11 +28,10 @@ import {
 } from "@workspace/ui/components/select";
 import { Switch } from "@workspace/ui/components/switch";
 import { toast } from "@workspace/ui/components/toast";
-import { AlertTriangleIcon, CalendarClockIcon } from "@workspace/ui/icons";
+import { AlertTriangleIcon } from "@workspace/ui/icons";
 import { flattenModels, sameModel } from "@workspace/ui/lib/models";
 import type { ModelOption } from "@workspace/ui/lib/models";
 import { client } from "@workspace/ui/lib/orpc";
-import { cn } from "@workspace/ui/lib/utils";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
@@ -49,70 +46,59 @@ import type { AgentCommand, AgentSkill, ComposerQuestion } from "../composer";
 import { ProjectSelect } from "../project-select";
 import { textToJSONContent } from "../prompt-tag";
 import { invalidateAutomationReads } from "./automation-actions";
-import { WEEKDAY_LABELS } from "./automation-format";
 import { automationPromptIssues } from "./automation-prompt";
+import { AutomationTriggerEditor } from "./automation-trigger";
+import {
+  DEFAULT_TRIGGER_DRAFT,
+  triggerDraftFromAutomation,
+  triggerDraftProblems,
+  triggerDraftRecurrence,
+  triggerDraftWindow,
+} from "./automation-trigger-state";
+import type { TriggerDraft } from "./automation-trigger-state";
 import { WaitReviewBadge } from "./automation-wait-review";
 
 const INHERIT = "inherit";
 const NO_PROJECT = "__none__";
 
-type RecurrenceKind = RecurrenceDraft["type"];
-
-type Draft = {
+type Draft = TriggerDraft & {
   readonly approvalPolicy: ApprovalPolicy | null;
-  readonly at: string;
   readonly botId: string;
   readonly effort: string;
   readonly enabled: boolean;
-  readonly everySeconds: number;
   readonly modelKey: string;
   readonly name: string;
   readonly outputMode: AutomationOutputMode;
   readonly projectId: string;
   readonly prompt: string;
-  readonly recurrenceKind: RecurrenceKind;
-  readonly weekdays: number[];
 };
 
 type FormErrors = {
-  at?: string;
-  interval?: string;
   prompt?: string;
-  weekdays?: string;
 };
 
 const DEFAULT_DRAFT: Draft = {
+  ...DEFAULT_TRIGGER_DRAFT,
   approvalPolicy: null,
-  at: "09:00",
   botId: DEFAULT_BOT_ID,
   effort: INHERIT,
   enabled: true,
-  everySeconds: 3600,
   modelKey: INHERIT,
   name: "",
   outputMode: DEFAULT_AUTOMATION_OUTPUT_MODE,
   projectId: NO_PROJECT,
   prompt: "",
-  recurrenceKind: "daily",
-  weekdays: [1, 2, 3, 4, 5],
 };
 
 const toDraft = (automation: Automation | null): Draft =>
   automation === null
     ? DEFAULT_DRAFT
     : {
+        ...triggerDraftFromAutomation(automation),
         approvalPolicy: automation.approvalPolicy,
-        at:
-          automation.recurrence.type === "interval"
-            ? "09:00"
-            : automation.recurrence.at,
         botId: automation.botId,
         effort: automation.modelEffort ?? INHERIT,
         enabled: automation.enabled,
-        everySeconds:
-          automation.recurrence.type === "interval"
-            ? automation.recurrence.everySeconds
-            : 3600,
         modelKey:
           automation.model === null
             ? INHERIT
@@ -121,11 +107,6 @@ const toDraft = (automation: Automation | null): Draft =>
         outputMode: automation.outputMode,
         projectId: automation.projectId ?? NO_PROJECT,
         prompt: automation.prompt,
-        recurrenceKind: automation.recurrence.type,
-        weekdays:
-          automation.recurrence.type === "weekly"
-            ? automation.recurrence.weekdays
-            : [1, 2, 3, 4, 5],
       };
 
 const serialize = (draft: Draft): string =>
@@ -138,40 +119,6 @@ const labelOf = (labels: ReadonlyMap<string, string>, value: unknown): string =>
   labels.get(String(value)) ?? "";
 
 const NO_COMMANDS: AgentCommand[] = [];
-
-function Token({ children }: { readonly children: React.ReactNode }) {
-  return (
-    <span className="inline-flex h-8 min-w-8 items-center justify-center rounded-md border border-border bg-background px-2.5 text-sm tabular-nums">
-      {children}
-    </span>
-  );
-}
-
-function DayButton({
-  children,
-  onClick,
-  selected,
-}: {
-  readonly children: React.ReactNode;
-  readonly onClick: () => void;
-  readonly selected: boolean;
-}) {
-  return (
-    <button
-      aria-pressed={selected}
-      className={cn(
-        "inline-flex size-8 items-center justify-center rounded-full border text-sm transition-colors duration-150 ease-out focus-visible:outline-1 focus-visible:outline-primary",
-        selected
-          ? "border-primary bg-primary text-primary-foreground"
-          : "border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground"
-      )}
-      onClick={onClick}
-      type="button"
-    >
-      {children}
-    </button>
-  );
-}
 
 /** One setting row in the access card. */
 function SettingRow({
@@ -274,13 +221,6 @@ function InstructionsComposer({
   );
 }
 
-const buildRecurrence = (draft: Draft): RecurrenceDraft =>
-  draft.recurrenceKind === "interval"
-    ? { everySeconds: draft.everySeconds, type: "interval" }
-    : draft.recurrenceKind === "weekly"
-      ? { at: draft.at, type: "weekly", weekdays: draft.weekdays }
-      : { at: draft.at, type: "daily" };
-
 type OverviewDraftState = {
   readonly baseline: Draft;
   readonly draft: Draft;
@@ -359,7 +299,7 @@ export function AutomationOverview({
   readonly onSaved?: (automation: Automation) => void;
   readonly waiting: number;
 }) {
-  const { i18n, t } = useTranslation();
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const {
     baseline,
@@ -450,27 +390,8 @@ export function AutomationOverview({
     ["isolated", t("automations.form.outputIsolated")],
     ["merged", t("automations.form.outputMerged")],
   ]);
-  const recurrenceLabels = new Map<string, string>([
-    ["daily", t("automations.form.recurrenceDaily")],
-    ["weekly", t("automations.form.recurrenceWeekly")],
-    ["interval", t("automations.form.recurrenceInterval")],
-  ]);
-
-  const updateDraft = (
-    patch: Partial<Draft>,
-    error?: keyof FormErrors
-  ): void => {
+  const updateDraft = (patch: Partial<Draft>): void => {
     setDraft((previous) => ({ ...previous, ...patch }));
-
-    if (error === undefined) {
-      return;
-    }
-
-    setErrors((previous) =>
-      previous[error] === undefined
-        ? previous
-        : { ...previous, [error]: undefined }
-    );
   };
 
   const handlePromptChange = React.useCallback(
@@ -487,19 +408,11 @@ export function AutomationOverview({
     [setDraft, setErrors]
   );
 
-  const toggleWeekday = (day: number): void => {
-    setDraft((previous) => ({
-      ...previous,
-      weekdays: previous.weekdays.includes(day)
-        ? previous.weekdays.filter((value) => value !== day)
-        : [...previous.weekdays, day].toSorted((left, right) => left - right),
-    }));
-    setErrors((previous) =>
-      previous.weekdays === undefined
-        ? previous
-        : { ...previous, weekdays: undefined }
-    );
-  };
+  const scheduleTimeZone =
+    automation !== null && automation.recurrence.type !== "interval"
+      ? automation.recurrence.timeZone
+      : settingsQuery.data?.timeZone;
+  const effectiveTimeZone = timeZoneOrHost(scheduleTimeZone);
 
   const saveMutation = useMutation({
     mutationFn: async (next: Draft) => {
@@ -507,6 +420,7 @@ export function AutomationOverview({
         next.approvalPolicy === null
           ? {}
           : { approvalPolicy: next.approvalPolicy };
+      const window = triggerDraftWindow(next);
       const common = {
         model:
           next.modelKey === INHERIT
@@ -520,7 +434,9 @@ export function AutomationOverview({
         outputMode: next.outputMode,
         projectId: next.projectId === NO_PROJECT ? null : next.projectId,
         prompt: next.prompt.trim(),
-        recurrence: buildRecurrence(next),
+        recurrence: triggerDraftRecurrence(next, effectiveTimeZone),
+        startsAt: window.startsAt,
+        endsAt: window.endsAt,
       };
 
       if (automation === null) {
@@ -565,21 +481,6 @@ export function AutomationOverview({
     if (next.prompt.trim() === "") {
       nextErrors.prompt = t("automations.form.promptRequired");
     }
-    if (
-      next.recurrenceKind !== "interval" &&
-      !CLOCK_TIME_PATTERN.test(next.at)
-    ) {
-      nextErrors.at = t("automations.form.invalidTime");
-    }
-    if (next.recurrenceKind === "weekly" && next.weekdays.length === 0) {
-      nextErrors.weekdays = t("automations.form.invalidWeekdays");
-    }
-    if (
-      next.recurrenceKind === "interval" &&
-      next.everySeconds < MIN_AUTOMATION_INTERVAL_SECONDS
-    ) {
-      nextErrors.interval = t("automations.form.invalidInterval");
-    }
 
     return nextErrors;
   };
@@ -600,7 +501,8 @@ export function AutomationOverview({
 
     if (
       candidatePromptError !== undefined ||
-      Object.keys(nextErrors).length > 0
+      Object.keys(nextErrors).length > 0 ||
+      triggerDraftProblems(candidate).length > 0
     ) {
       throw new Error("The Automation form is not valid.");
     }
@@ -627,10 +529,6 @@ export function AutomationOverview({
     setPromptRevision((value) => value + 1);
   };
 
-  const scheduleTimeZone =
-    automation !== null && automation.recurrence.type !== "interval"
-      ? automation.recurrence.timeZone
-      : settingsQuery.data?.timeZone;
   const submitLabel =
     automation === null ? t("automations.create") : t("automations.save");
 
@@ -689,157 +587,12 @@ export function AutomationOverview({
         </div>
       </header>
 
-      <section className="flex flex-col gap-2">
-        <h2 className="font-medium text-muted-foreground text-xs">
-          {t("automations.overview.trigger")}
-        </h2>
-        <div className="flex flex-col gap-4 rounded-xl border border-border bg-card p-4">
-          <div className="flex">
-            <Select
-              onValueChange={(value: string | null) => {
-                if (
-                  value === "daily" ||
-                  value === "weekly" ||
-                  value === "interval"
-                ) {
-                  updateDraft({ recurrenceKind: value });
-                  setErrors((previous) => ({
-                    ...previous,
-                    at: undefined,
-                    interval: undefined,
-                    weekdays: undefined,
-                  }));
-                }
-              }}
-              value={draft.recurrenceKind}
-            >
-              <SelectTrigger
-                aria-label={t("automations.form.recurrence")}
-                className="w-auto"
-                id="automation-recurrence"
-              >
-                <CalendarClockIcon aria-hidden className="size-4" />
-                <SelectValue>
-                  {({ value }) => labelOf(recurrenceLabels, value)}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent alignItemWithTrigger>
-                <SelectItem value="daily">
-                  {t("automations.form.recurrenceDaily")}
-                </SelectItem>
-                <SelectItem value="weekly">
-                  {t("automations.form.recurrenceWeekly")}
-                </SelectItem>
-                <SelectItem value="interval">
-                  {t("automations.form.recurrenceInterval")}
-                </SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            {automation === null ? null : (
-              <>
-                <span className="text-muted-foreground">
-                  {t("automations.overview.starting")}
-                </span>
-                <Token>
-                  {new Intl.DateTimeFormat(i18n.language, {
-                    day: "2-digit",
-                    month: "2-digit",
-                    year: "numeric",
-                  }).format(automation.createdAt)}
-                </Token>
-              </>
-            )}
-            <span className="text-muted-foreground">
-              {t("automations.overview.every")}
-            </span>
-            {draft.recurrenceKind === "interval" ? (
-              <>
-                <Input
-                  aria-invalid={Boolean(errors.interval)}
-                  aria-label={t("automations.form.everySeconds")}
-                  className="h-8 w-24 text-center tabular-nums"
-                  id="automation-interval"
-                  min={MIN_AUTOMATION_INTERVAL_SECONDS}
-                  onChange={(event) => {
-                    updateDraft(
-                      { everySeconds: Number(event.target.value) || 0 },
-                      "interval"
-                    );
-                  }}
-                  step={60}
-                  type="number"
-                  value={draft.everySeconds}
-                />
-                <Token>
-                  {t("automations.overview.units.second", {
-                    count: draft.everySeconds,
-                  })}
-                </Token>
-              </>
-            ) : (
-              <>
-                <Token>1</Token>
-                <Token>
-                  {draft.recurrenceKind === "weekly"
-                    ? t("automations.overview.units.week", { count: 1 })
-                    : t("automations.overview.units.day", { count: 1 })}
-                </Token>
-                <span className="text-muted-foreground">
-                  {t("automations.overview.at")}
-                </span>
-                <Input
-                  aria-invalid={Boolean(errors.at)}
-                  aria-label={t("automations.form.time")}
-                  className="h-8 w-auto tabular-nums"
-                  id="automation-at"
-                  onChange={(event) => {
-                    updateDraft({ at: event.target.value }, "at");
-                  }}
-                  type="time"
-                  value={draft.at}
-                />
-              </>
-            )}
-          </div>
-          {errors.interval === undefined ? null : (
-            <FieldError errors={[{ message: errors.interval }]} />
-          )}
-          {errors.at === undefined ? null : (
-            <FieldError errors={[{ message: errors.at }]} />
-          )}
-          {draft.recurrenceKind === "weekly" ? (
-            <div className="flex flex-wrap items-center gap-2 text-sm">
-              <span className="text-muted-foreground">
-                {t("automations.overview.on")}
-              </span>
-              {WEEKDAY_LABELS.map((entry) => (
-                <DayButton
-                  key={entry.day}
-                  onClick={() => {
-                    toggleWeekday(entry.day);
-                  }}
-                  selected={draft.weekdays.includes(entry.day)}
-                >
-                  {t(entry.key)}
-                </DayButton>
-              ))}
-            </div>
-          ) : null}
-          {errors.weekdays === undefined ? null : (
-            <FieldError errors={[{ message: errors.weekdays }]} />
-          )}
-          <p className="text-muted-foreground text-xs">
-            {t("automations.form.timeZone")}
-            {scheduleTimeZone === undefined
-              ? ""
-              : scheduleTimeZone === null
-                ? `: ${t("automations.form.timeZoneHost")}`
-                : `: ${scheduleTimeZone} · ${t("automations.form.timeZoneHint")}`}
-          </p>
-        </div>
-      </section>
+      <AutomationTriggerEditor
+        automation={automation}
+        draft={draft}
+        onChange={updateDraft}
+        timeZone={scheduleTimeZone}
+      />
 
       <section className="flex flex-col gap-2">
         <h2 className="font-medium text-muted-foreground text-xs">

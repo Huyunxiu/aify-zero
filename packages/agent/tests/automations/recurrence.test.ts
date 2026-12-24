@@ -1,12 +1,14 @@
-import { describe, expect, test } from "vitest";
-
 import {
+  hostTimeZone,
+  isTimeZone,
+  nextAutomationFiring,
   nextOccurrence,
   renderRecurrence,
   resolveRecurrence,
-} from "../../src/automations/recurrence.js";
-import type { RecurrenceRule } from "../../src/automations/recurrence.js";
-import { hostTimeZone, isTimeZone } from "../../src/utils/time-zone.js";
+  sameRecurrence,
+} from "@workspace/agent-client";
+import type { RecurrenceRule } from "@workspace/agent-client";
+import { describe, expect, test } from "vitest";
 
 /** Write the expected value as an ISO instant, so a reader does not decode milliseconds. */
 const instant = (iso: string): number => Date.parse(iso);
@@ -83,6 +85,28 @@ describe(nextOccurrence, () => {
     );
 
     expect(next).toBe(instant("2026-11-23T09:00:00+08:00"));
+  });
+
+  test("monthly lands on its day, and clamps a missing day to the month end", () => {
+    const monthly = (day: number): RecurrenceRule => ({
+      type: "monthly",
+      at: "09:00",
+      day,
+      timeZone: SHANGHAI,
+    });
+
+    expect(
+      nextOccurrence(monthly(15), {
+        from: instant("2026-11-17T00:00:00Z"),
+        after: instant("2026-11-17T00:00:00Z"),
+      })
+    ).toBe(instant("2026-12-15T09:00:00+08:00"));
+    expect(
+      nextOccurrence(monthly(31), {
+        from: instant("2026-02-01T00:00:00Z"),
+        after: instant("2026-02-01T00:00:00Z"),
+      })
+    ).toBe(instant("2026-02-28T09:00:00+08:00"));
   });
 
   test("weekly with weekdays skips the weekend", () => {
@@ -163,6 +187,17 @@ describe(resolveRecurrence, () => {
       resolveRecurrence({ type: "interval", everySeconds: 600 }, SHANGHAI)
     ).toStrictEqual({ type: "interval", everySeconds: 600 });
   });
+
+  test("monthly fills the session time zone and keeps the day", () => {
+    expect(
+      resolveRecurrence({ type: "monthly", at: "09:00", day: 15 }, SHANGHAI)
+    ).toStrictEqual({
+      type: "monthly",
+      at: "09:00",
+      day: 15,
+      timeZone: SHANGHAI,
+    });
+  });
 });
 
 describe(renderRecurrence, () => {
@@ -212,7 +247,7 @@ describe(renderRecurrence, () => {
     ).toBe("every Monday, Wednesday 09:00 Asia/Shanghai");
   });
 
-  test("writes an interval in hours or minutes", () => {
+  test("writes an interval in hours, minutes, or seconds", () => {
     expect(renderRecurrence({ type: "interval", everySeconds: 7200 })).toBe(
       "every 2 hours"
     );
@@ -222,6 +257,103 @@ describe(renderRecurrence, () => {
     expect(renderRecurrence({ type: "interval", everySeconds: 5400 })).toBe(
       "every 90 minutes"
     );
+    expect(renderRecurrence({ type: "interval", everySeconds: 60 })).toBe(
+      "every minute"
+    );
+    expect(renderRecurrence({ type: "interval", everySeconds: 90 })).toBe(
+      "every 90 seconds"
+    );
+  });
+
+  test("writes a monthly rule", () => {
+    expect(
+      renderRecurrence({
+        type: "monthly",
+        at: "09:00",
+        day: 15,
+        timeZone: SHANGHAI,
+      })
+    ).toBe("monthly on day 15 at 09:00 Asia/Shanghai");
+  });
+});
+
+describe(nextAutomationFiring, () => {
+  const minute = 60_000;
+
+  test("starts an interval at a future start and keeps a past start as its phase", () => {
+    const start = instant("2026-12-25T09:00:00+08:00");
+    const rule: RecurrenceRule = { type: "interval", everySeconds: 600 };
+
+    expect(
+      nextAutomationFiring(
+        { recurrence: rule, startsAt: start, endsAt: null },
+        { from: start - minute, after: start - minute }
+      )
+    ).toStrictEqual({ candidate: start, inWindow: start });
+    expect(
+      nextAutomationFiring(
+        { recurrence: rule, startsAt: start, endsAt: null },
+        { from: start, after: start + 25 * minute }
+      )
+    ).toStrictEqual({
+      candidate: start + 30 * minute,
+      inWindow: start + 30 * minute,
+    });
+  });
+
+  test("includes an occurrence exactly at either window bound", () => {
+    const rule = daily();
+    const start = instant("2026-11-17T09:00:00+08:00");
+    const end = instant("2026-11-18T09:00:00+08:00");
+    const before = instant("2026-11-16T00:00:00Z");
+
+    expect(
+      nextAutomationFiring(
+        { recurrence: rule, startsAt: start, endsAt: end },
+        { from: before, after: before }
+      )
+    ).toStrictEqual({ candidate: start, inWindow: start });
+    expect(
+      nextAutomationFiring(
+        { recurrence: rule, startsAt: start, endsAt: start },
+        { from: before, after: before }
+      )
+    ).toStrictEqual({ candidate: start, inWindow: start });
+    expect(
+      nextAutomationFiring(
+        { recurrence: rule, startsAt: start, endsAt: end },
+        { from: start, after: end + minute }
+      )
+    ).toStrictEqual({
+      candidate: end + 24 * 60 * minute,
+      inWindow: null,
+    });
+  });
+
+  test("accepts an open window and no window", () => {
+    const rule = daily();
+    const before = instant("2026-11-17T10:00:00+08:00");
+    const next = instant("2026-11-18T09:00:00+08:00");
+
+    expect(
+      nextAutomationFiring(
+        { recurrence: rule, startsAt: null, endsAt: null },
+        { from: before, after: before }
+      )
+    ).toStrictEqual({ candidate: next, inWindow: next });
+  });
+});
+
+describe(sameRecurrence, () => {
+  test("compares rules by their meaning", () => {
+    expect(sameRecurrence(daily(), daily())).toBeTruthy();
+    expect(sameRecurrence(daily(), daily("10:00"))).toBeFalsy();
+    expect(
+      sameRecurrence(
+        { type: "weekly", at: "09:00", weekdays: [5, 1], timeZone: SHANGHAI },
+        { type: "weekly", at: "09:00", weekdays: [1, 5], timeZone: SHANGHAI }
+      )
+    ).toBeTruthy();
   });
 });
 

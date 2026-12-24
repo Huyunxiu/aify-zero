@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
+import { isAutomationWindowEnded } from "@workspace/agent-client";
 import type { Automation } from "@workspace/agent-client";
 import { getErrorMessage } from "@workspace/shared/errors";
 import { BotAvatar } from "@workspace/ui/blocks/bot-avatar";
@@ -97,6 +98,7 @@ type AutomationItem = {
   readonly botVersion: number | undefined;
   readonly focused: boolean;
   readonly nextRun: string;
+  readonly stateLabel: string;
   readonly onDelete: () => void;
   readonly onEdit: () => void;
   readonly onOpen: () => void;
@@ -116,6 +118,7 @@ function useRecurrenceWords(): RecurrenceWords {
   return {
     daily: t("automations.form.recurrenceDaily"),
     weekly: t("automations.form.recurrenceWeekly"),
+    monthly: t("automations.form.recurrenceMonthly"),
     interval: t("automations.form.recurrenceInterval"),
     weekday: (day) => t(weekdayLabel(day)),
   };
@@ -184,9 +187,7 @@ function AutomationControls({ item }: { readonly item: AutomationItem }) {
 function AutomationCard({ item }: { readonly item: AutomationItem }) {
   const { t } = useTranslation();
   const { automation, botName, projectName, waitReview } = item;
-  const scheduleText = `${item.schedule} → ${
-    automation.enabled ? item.nextRun : t("automations.paused")
-  }`;
+  const scheduleText = `${item.schedule} → ${item.stateLabel}`;
 
   return (
     <article className="relative flex h-full cursor-pointer flex-col rounded-xl border border-border bg-card p-4">
@@ -228,7 +229,7 @@ function AutomationCard({ item }: { readonly item: AutomationItem }) {
             <span aria-hidden className="mx-1 text-muted-foreground/50">
               →
             </span>
-            {automation.enabled ? item.nextRun : t("automations.paused")}
+            {item.stateLabel}
           </span>
         </div>
 
@@ -282,7 +283,7 @@ function AutomationTableRow({ item }: { readonly item: AutomationItem }) {
           <WaitReviewBadge count={waitReview} />
           {automation.enabled ? null : (
             <span className="text-muted-foreground text-xs">
-              {t("automations.paused")}
+              {item.stateLabel}
             </span>
           )}
         </div>
@@ -292,9 +293,7 @@ function AutomationTableRow({ item }: { readonly item: AutomationItem }) {
       </TableHead>
       <TableCell
         className="hidden py-2.5 text-muted-foreground text-xs md:table-cell"
-        title={`${item.schedule} → ${
-          automation.enabled ? item.nextRun : t("automations.paused")
-        }`}
+        title={`${item.schedule} → ${item.stateLabel}`}
       >
         {item.schedule}
       </TableCell>
@@ -317,7 +316,7 @@ function AutomationTableRow({ item }: { readonly item: AutomationItem }) {
         {item.sessionCount}
       </TableCell>
       <TableCell className="hidden py-2.5 text-muted-foreground text-xs lg:table-cell">
-        {automation.enabled ? item.nextRun : t("automations.paused")}
+        {item.stateLabel}
       </TableCell>
       <TableCell className="py-2.5">
         <div className="flex justify-end">
@@ -602,16 +601,24 @@ export function AutomationsPage() {
         ? null
         : (projectNames.get(automation.projectId) ?? null);
 
+    const nextRun = describeNextRun(automation.dueAt, now, i18n.language, {
+      today: t("automations.today"),
+      tomorrow: t("automations.tomorrow"),
+    });
+    const stateLabel = automation.enabled
+      ? nextRun
+      : isAutomationWindowEnded(automation, now)
+        ? t("automations.ended")
+        : t("automations.paused");
+
     return {
       automation,
       botAvatarPath: bot?.avatarPath ?? null,
       botName,
       botVersion: bot?.updatedAt,
       focused: automation.id === focusedId,
-      nextRun: describeNextRun(automation.dueAt, now, i18n.language, {
-        today: t("automations.today"),
-        tomorrow: t("automations.tomorrow"),
-      }),
+      nextRun,
+      stateLabel,
       onDelete: () => {
         requestDelete(automation);
       },
@@ -637,8 +644,13 @@ export function AutomationsPage() {
       },
       pending: pendingId === automation.id,
       projectName,
-      schedule: describeRule(automation.recurrence, words, (hours) =>
-        t("automations.everyHours", { count: hours })
+      schedule: describeRule(automation.recurrence, words, (unit, count) =>
+        t(
+          unit === "hour"
+            ? "automations.everyHours"
+            : "automations.everyMinutes",
+          { count }
+        )
       ),
       sessionCount: folder?.sessionCount ?? 0,
       waitReview: folder?.waitReview ?? 0,

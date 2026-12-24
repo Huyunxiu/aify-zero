@@ -1,0 +1,171 @@
+import type { Automation } from "@workspace/agent-client";
+import { describe, expect, test } from "vitest";
+
+import {
+  triggerDraftFromAutomation,
+  triggerDraftProblems,
+  triggerDraftRecurrence,
+  triggerDraftWindow,
+  triggerPreviewFrom,
+} from "../src/blocks/automations/automation-trigger-state";
+
+const fixture = (overrides: Partial<Automation> = {}): Automation => ({
+  approvalPolicy: "edit",
+  botId: "default",
+  createdAt: 0,
+  dueAt: Date.parse("2026-12-25T01:00:00Z"),
+  enabled: true,
+  endsAt: null,
+  id: "automation-1",
+  mergedSessionId: null,
+  model: null,
+  modelEffort: null,
+  name: null,
+  outputMode: "merged",
+  projectId: null,
+  prompt: "Check the build.",
+  recurrence: {
+    at: "09:00",
+    timeZone: "Asia/Shanghai",
+    type: "daily",
+  },
+  sourceSessionId: null,
+  startsAt: null,
+  updatedAt: 0,
+  ...overrides,
+});
+
+describe(triggerDraftFromAutomation, () => {
+  test("reads a monthly rule and its two window bounds", () => {
+    const startsAt = Date.parse("2026-12-01T01:00:00Z");
+    const endsAt = Date.parse("2027-01-01T10:00:00Z");
+    const draft = triggerDraftFromAutomation(
+      fixture({
+        endsAt,
+        recurrence: {
+          at: "10:30",
+          day: 15,
+          timeZone: "Asia/Shanghai",
+          type: "monthly",
+        },
+        startsAt,
+      })
+    );
+
+    expect(draft).toMatchObject({
+      at: "10:30",
+      monthlyDay: 15,
+      recurrenceKind: "monthly",
+      windowEnabled: true,
+    });
+    expect(triggerDraftWindow(draft)).toStrictEqual({ endsAt, startsAt });
+    expect(triggerDraftRecurrence(draft, "Asia/Shanghai")).toStrictEqual({
+      at: "10:30",
+      day: 15,
+      timeZone: "Asia/Shanghai",
+      type: "monthly",
+    });
+  });
+
+  test("keeps a legacy interval that is not a whole hour", () => {
+    const draft = triggerDraftFromAutomation(
+      fixture({
+        recurrence: { everySeconds: 450, type: "interval" },
+      })
+    );
+
+    expect(draft.recurrenceKind).toBe("interval");
+    expect(draft.intervalUnit).toBe("minute");
+    expect(draft.intervalValue).toBe(7.5);
+    expect(triggerDraftRecurrence(draft, "Asia/Shanghai")).toStrictEqual({
+      everySeconds: 450,
+      type: "interval",
+    });
+  });
+});
+
+describe(triggerDraftProblems, () => {
+  test("accepts one open window end and no window at all", () => {
+    const base = triggerDraftFromAutomation(null);
+
+    expect(
+      triggerDraftProblems({
+        ...base,
+        startsAt: "2026-12-25T09:00",
+        windowEnabled: true,
+      })
+    ).toStrictEqual([]);
+    expect(triggerDraftProblems(base)).toStrictEqual([]);
+  });
+
+  test("refuses a window that ends before it starts", () => {
+    const base = triggerDraftFromAutomation(null);
+
+    expect(
+      triggerDraftProblems({
+        ...base,
+        endsAt: "2026-12-25T08:00",
+        startsAt: "2026-12-25T09:00",
+        windowEnabled: true,
+      })
+    ).toContain("window");
+  });
+
+  test("refuses an unreadable window value", () => {
+    const base = triggerDraftFromAutomation(null);
+
+    expect(
+      triggerDraftProblems({
+        ...base,
+        startsAt: "not-a-date",
+        windowEnabled: true,
+      })
+    ).toContain("window");
+  });
+
+  test("enforces one minute and the monthly day range", () => {
+    const base = triggerDraftFromAutomation(null);
+
+    expect(
+      triggerDraftProblems({
+        ...base,
+        intervalUnit: "minute",
+        intervalValue: 0.5,
+        recurrenceKind: "interval",
+      })
+    ).toContain("interval");
+    expect(
+      triggerDraftProblems({
+        ...base,
+        intervalUnit: "minute",
+        intervalValue: 1,
+        recurrenceKind: "interval",
+      })
+    ).toStrictEqual([]);
+    expect(
+      triggerDraftProblems({
+        ...base,
+        monthlyDay: 32,
+        recurrenceKind: "monthly",
+      })
+    ).toContain("monthlyDay");
+  });
+});
+
+describe(triggerPreviewFrom, () => {
+  test("keeps the phase of an enabled interval that did not change", () => {
+    const automation = fixture({
+      recurrence: { everySeconds: 3600, type: "interval" },
+    });
+    const draft = triggerDraftFromAutomation(automation);
+    const now = Date.parse("2026-12-25T02:00:00Z");
+
+    expect(triggerPreviewFrom(draft, automation, now)).toBe(automation.dueAt);
+    expect(
+      triggerPreviewFrom({ ...draft, intervalValue: 2 }, automation, now)
+    ).toBe(now);
+    expect(
+      triggerPreviewFrom(draft, { ...automation, enabled: false }, now)
+    ).toBe(now);
+  });
+});
