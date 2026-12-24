@@ -12,6 +12,7 @@ import { createMemoryRouter } from "./memory/memory.router";
 import { createOutboxRouter } from "./outbox/outbox.router";
 import { createPluginRouter } from "./plugin/plugin.router";
 import { createProjectRouter } from "./project/project.router";
+import { createRegistryRouter } from "./registry/registry.router";
 import { createReviewRouter } from "./review/review.router";
 import { createRunnerRouter } from "./runner/runner.router";
 import { createSessionRouter } from "./session/session.router";
@@ -32,6 +33,7 @@ export function createAppRouter(runtime: ServerRuntime) {
     outbox: createOutboxRouter(runtime),
     plugin: createPluginRouter(runtime),
     project: createProjectRouter(runtime),
+    registry: createRegistryRouter(runtime),
     review: createReviewRouter(runtime),
     runner: createRunnerRouter(runtime),
     skill: createSkillRouter(runtime),

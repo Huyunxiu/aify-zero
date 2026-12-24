@@ -20,11 +20,11 @@ internal representation.
   `skills/`, `mcp.json`, and `hooks.json` when omitted. All package-relative `./` paths must
   resolve inside `realpath(pluginRoot)`.
 - **One `Registry` abstraction and one read-only `Install Record` ledger.** Four adapter classes
-  (Aify `@namespace` static JSON stores, Official MCP Registry `v0.1`, standard Skill indexes and
-  GitHub repos, and community marketplaces / Git / local directories) share `discover` and
-  `resolve`. Whole **Plugins** and standalone **Registry Items** share one host-managed ledger
-  with three-way physical separation: immutable **Install Revision** directories on disk
-  (`~/.aify-zero/plugins/<installId>/<revision>/`), persistent `${PLUGIN_DATA}`
+  (Aify `@namespace` static JSON stores, Official MCP Registry `v0.1`, standard Skill sources
+  including `skills.sh` / GitHub repos / Well-Known indexes, and direct Git repositories or local
+  directories) share `discover` and `resolve`. Whole **Plugins** and standalone **Registry Items**
+  share one host-managed ledger with three-way physical separation: immutable **Install Revision**
+  directories on disk (`~/.aify-zero/plugins/<installId>/<revision>/`), persistent `${PLUGIN_DATA}`
   (`~/.aify-zero/plugin-data/<installId>/`), and host SQLite metadata. Remote installs pin
   immutable versions and integrity digests, run offline, disable lifecycle scripts, prohibit
   `headersHelper` shell auth, and never auto-upgrade silently. Managed items do not support Eject
@@ -73,6 +73,11 @@ internal representation.
 - **Allow external `Themes` to author arbitrary CSS or `[data-part]` rules, or allow custom
   `/settings` iframes.** Rejected because arbitrary selectors can obscure **Approval Cards** or
   break across DOM refactors, and settings iframes risk **Managed Secret** exposure.
+- **Support Claude Code `.claude-plugin/marketplace.json` catalogs.** Rejected because Claude
+  marketplaces bundle proprietary capabilities (`lspServers`, `outputStyles`, `agents`, and legacy
+  `commands`) that Aify Zero does not execute, which would create partial installs and mislead
+  Operators. Standard packages enter through Aify `@namespace` static JSON stores, `skills.sh`,
+  Well-Known indexes, direct Git URLs, or local directories.
 - **Allow `Plugin Hooks` to bypass `Approval Policy` or mutate tool inputs (`updatedInput`).**
   Rejected because a hook must never weaken the **Operator**'s policy or execute arguments that
   differ from what the **Approval Card** displayed.

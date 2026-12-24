@@ -159,10 +159,10 @@ interface RegistryAdapter {
 
 1. **Aify `@namespace` 静态 JSON 商店（一等公民）**：托管静态 `registry.json`（小源可内联条目，大源配合 `https://acme.com/r/{name}.json` 模板），以 `@namespace/name` 天然消解跨源同名冲突。
 2. **Official MCP Registry（`v0.1`）**：对接 `GET /v0.1/servers`、`/versions`、`/versions/{version}`（`server.json` `2025-12-11`），从 `_meta["io.modelcontextprotocol.registry/official"]` 读取生命周期状态。
-3. **标准 Skill 源**：支持 `/.well-known/agent-skills/index.json`（及 `discovery/0.2.0` 的 `/.well-known/skills/index.json`）与 GitHub `owner/repo` 直连；`skills.sh` 因 API 未冻结仅作可选/实验适配器。
-4. **社区 Plugin Marketplace 与直装源**：兼容 `.claude-plugin/marketplace.json`，支持直接填写 Git 仓库 URL 或本地目录。
+3. **标准 Skill 源**：通过 `skills` 库接入 `skills.sh` 与 GitHub `owner/repo`（预解析 40 位 `commitSha` 锁版、关闭遥测、拒绝符号链接），并通过统一安全 HTTP 客户端支持 `/.well-known/agent-skills/index.json`（及 `discovery/0.2.0` 的 `/.well-known/skills/index.json`）。
+4. **直连 Git 与本地目录源**：直接填写 Git 仓库 URL（锁定 40 位 `commitSha` 并禁用 Git hooks 与递归子模块）或本地目录（`managed-copy` 只读快照）。
 
-`RegistryItemKind` 一期支持 `plugin`、`skill`、`mcp-server`，协议层预留 `theme` 与 `template`。内置只读预设源 `@mcp` 与未来的 `@official` 可停用不可删除；**操作者**可自由增删自定义 `@namespace` 静态源、Marketplace 与 Git 源。
+`RegistryItemKind` 一期支持 `plugin`、`skill`、`mcp-server`，协议层预留 `theme` 与 `template`。内置只读预设源 `@skills`（默认启用）、`@mcp`（默认关闭）与未来的 `@official`（默认关闭）可启停不可删除；**操作者**可自由增删自定义 `@namespace` 静态源、Skill 源及直连 Git/本地源。
 
 ### 3.2 私有源鉴权、锁版、离线缓存与显式升级
 
@@ -446,7 +446,7 @@ interface RegistryAdapter {
 ### 8.1 SQLite 表结构增量（`packages/db`）
 
 - `plugin_install_record`：`install_id`（PK）、`canonical_id`（唯一）、`kind`、`format`、`source_json`、`pin_json`、`active_revision`、`previous_revision`、`install_mode`、`local_path`、`runtime_name`、`enabled`、`default_for_all_bots`、`disabled_components_json`、`installed_by`、`dependents_json`、`status`、`error_summary`、`installed_at`、`updated_at`。
-- `plugin_registry_source`：自定义 `@namespace` / Marketplace / Git 注册源配置，以及内置预设源（`@mcp`、`@official`）停用覆盖状态。
+- `plugin_registry_source`：自定义 `@namespace` / Skill / Git / 本地注册源配置，以及内置预设源（`@skills`、`@mcp`、`@official`）启停覆盖状态。
 - `plugin_config`：`(scope, scope_id, canonical_id, key)` 复合主键、`value_json`、`updated_at`。
 - `plugin_managed_secret`：`(scope, scope_id, canonical_id, key)` 复合主键、`mode`（`encrypted` | `env`）、`ciphertext_blob`、`iv_blob`、`auth_tag_blob`、`env_var_name`、`updated_at`。
 - `workspace_trust`：`primary_dir`（PK，规范化路径）、`state`（`untrusted` | `trusted` | `safe-mode`）、`fingerprint`、`reviewed_summary_json`、`updated_at`。

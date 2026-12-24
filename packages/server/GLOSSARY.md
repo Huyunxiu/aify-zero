@@ -263,7 +263,7 @@ _Avoid_: 插件配置, plugin config
 
 **Registry (注册源)**:
 An external or local distribution channel (`@namespace` static JSON store, Official MCP Registry,
-Skill index, community marketplace, Git repository, or local directory) that discovers and resolves
+Skill source, Git repository, or local directory) that discovers and resolves
 installable capabilities; distinct from the model-side Tool Catalog.
 _Avoid_: 商店索引, Tool Catalog, 工具目录, 插件库
 

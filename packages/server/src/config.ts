@@ -63,8 +63,14 @@ export interface DataPaths {
   getSessionAssetsDir(sessionId: string): string;
   /** Root directory holding immutable Install Revision snapshots (`<dataDir>/plugins`). */
   getPluginsRootDir(): string;
+  /** Parent directory holding all Install Revisions for one Install Record (`<dataDir>/plugins/<installId>`). */
+  getPluginInstallDir(installId: string): string;
   /** Immutable read-only Install Revision directory (`<dataDir>/plugins/<installId>/<revision>`). */
   getPluginRevisionDir(installId: string, revision: string): string;
+  /** Staging root directory used during atomic Registry installs (`<dataDir>/plugins/.staging`). */
+  getPluginStagingRootDir(): string;
+  /** Local disk cache directory for offline Registry index responses (`<dataDir>/registry-cache`). */
+  getRegistryCacheDir(): string;
   /** Persistent writable `${PLUGIN_DATA}` directory (`<dataDir>/plugin-data/<installId>`). */
   getPluginDataDir(installId: string): string;
   /** Create and return the persistent `${PLUGIN_DATA}` directory for an Install Record. */
@@ -110,12 +116,19 @@ export function createDataPaths(dataDir: string): DataPaths {
 
   const getPluginsRootDir = (): string => join(dataDir, "plugins");
 
+  const getPluginInstallDir = (installId: string): string =>
+    join(getPluginsRootDir(), assertSafePluginSegment(installId, "installId"));
+
   const getPluginRevisionDir = (installId: string, revision: string): string =>
     join(
-      getPluginsRootDir(),
-      assertSafePluginSegment(installId, "installId"),
+      getPluginInstallDir(installId),
       assertSafePluginSegment(revision, "revision")
     );
+
+  const getPluginStagingRootDir = (): string =>
+    join(getPluginsRootDir(), ".staging");
+
+  const getRegistryCacheDir = (): string => join(dataDir, "registry-cache");
 
   const getPluginDataDir = (installId: string): string =>
     join(
@@ -166,7 +179,10 @@ export function createDataPaths(dataDir: string): DataPaths {
     getBotAssetsDir,
     getSessionAssetsDir,
     getPluginsRootDir,
+    getPluginInstallDir,
     getPluginRevisionDir,
+    getPluginStagingRootDir,
+    getRegistryCacheDir,
     getPluginDataDir,
     ensurePluginDataDir,
     ensureBotDirs,

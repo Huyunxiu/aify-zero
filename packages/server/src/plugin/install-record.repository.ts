@@ -12,7 +12,7 @@ import type {
   InstalledBy,
   ResolvedPin,
 } from "@workspace/shared/plugin";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, inArray } from "drizzle-orm";
 
 export interface CreateInstallRecordInput {
   readonly installId?: string;
@@ -203,6 +203,85 @@ export function createInstallRecordRepository(db: Database) {
         .where(eq(plugin_install_record_table.installId, installId))
         .returning({ installId: plugin_install_record_table.installId });
       return deleted.length > 0;
+    },
+
+    /** Atomically insert newly installed Install Records and update `dependents` on reused ones. */
+    async commitInstallBatch(batch: {
+      readonly inserts: readonly CreateInstallRecordInput[];
+      readonly dependentUpdates: readonly {
+        readonly installId: string;
+        readonly dependents: readonly string[];
+      }[];
+    }): Promise<void> {
+      const now = new Date();
+      await db.transaction(async (tx) => {
+        for (const input of batch.inserts) {
+          await tx.insert(plugin_install_record_table).values({
+            installId: input.installId ?? randomUUID(),
+            canonicalId: input.canonicalId,
+            kind: input.kind,
+            format: input.format,
+            sourceJson: input.source,
+            pinJson: input.pin,
+            activeRevision: input.activeRevision,
+            previousRevision: input.previousRevision,
+            installMode: input.installMode,
+            localPath: input.localPath,
+            runtimeName: input.runtimeName,
+            enabled: input.enabled,
+            defaultForAllBots: input.defaultForAllBots,
+            disabledComponentsJson: [...input.disabledComponents],
+            installedBy: input.installedBy,
+            dependentsJson: [...input.dependents],
+            status: input.status,
+            errorSummary: input.errorSummary,
+            installedAt: now,
+            updatedAt: now,
+          });
+        }
+
+        for (const update of batch.dependentUpdates) {
+          await tx
+            .update(plugin_install_record_table)
+            .set({
+              dependentsJson: [...update.dependents],
+              updatedAt: now,
+            })
+            .where(eq(plugin_install_record_table.installId, update.installId));
+        }
+      });
+    },
+
+    /** Atomically decrement `dependents` on surviving records and delete removed Install Records. */
+    async commitUninstallBatch(batch: {
+      readonly deleteIds: readonly string[];
+      readonly dependentUpdates: readonly {
+        readonly installId: string;
+        readonly dependents: readonly string[];
+      }[];
+    }): Promise<void> {
+      const now = new Date();
+      await db.transaction(async (tx) => {
+        for (const update of batch.dependentUpdates) {
+          await tx
+            .update(plugin_install_record_table)
+            .set({
+              dependentsJson: [...update.dependents],
+              updatedAt: now,
+            })
+            .where(eq(plugin_install_record_table.installId, update.installId));
+        }
+
+        if (batch.deleteIds.length > 0) {
+          await tx
+            .delete(plugin_install_record_table)
+            .where(
+              inArray(plugin_install_record_table.installId, [
+                ...batch.deleteIds,
+              ])
+            );
+        }
+      });
     },
   };
 }

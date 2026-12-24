@@ -27,6 +27,7 @@
     "better-auth": "catalog:",
     "hono": "catalog:",
     "nanoid": "catalog:",
+    "skills": "catalog:",
     "ws": "catalog:",
     "zod": "catalog:"
   },

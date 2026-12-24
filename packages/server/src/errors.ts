@@ -284,6 +284,83 @@ export const ErrorMap = {
       "This Plugin declares no supported capabilities (Skills, MCP Servers, Plugin Hooks, or registry dependencies) and cannot be installed.",
     data: z.object({ path: z.string(), reason: z.string() }),
   },
+  REGISTRY_NOT_FOUND: {
+    status: 404,
+    message: "The requested Registry was not found.",
+    data: z.object({ identifier: z.string() }),
+  },
+  REGISTRY_ALREADY_EXISTS: {
+    status: 409,
+    message: "A Registry with this namespace already exists.",
+    data: z.object({ namespace: z.string() }),
+  },
+  REGISTRY_PRESET_READONLY: {
+    status: 400,
+    message: "Built-in Registry presets cannot be deleted or redirected.",
+    data: z.object({ namespace: z.string() }),
+  },
+  REGISTRY_AUTH_INVALID: {
+    status: 400,
+    message: "The Registry authentication header configuration is invalid.",
+    data: z.object({ reason: z.string() }),
+  },
+  REGISTRY_UNAVAILABLE: {
+    status: 502,
+    message: "The Registry could not be reached and no cached index exists.",
+    data: z.object({ namespace: z.string(), reason: z.string() }),
+  },
+  REGISTRY_ITEM_NOT_FOUND: {
+    status: 404,
+    message: "The requested Registry Item was not found.",
+    data: z.object({ identifier: z.string() }),
+  },
+  PLUGIN_PIN_INVALID: {
+    status: 400,
+    message: "The requested version or commit pin is not an immutable lock.",
+    data: z.object({ canonicalId: z.string(), reason: z.string() }),
+  },
+  PLUGIN_INTEGRITY_MISMATCH: {
+    status: 400,
+    message: "The downloaded package failed integrity verification.",
+    data: z.object({
+      canonicalId: z.string(),
+      expected: z.string(),
+      actual: z.string(),
+    }),
+  },
+  PLUGIN_DISTRIBUTION_UNSUPPORTED: {
+    status: 400,
+    message:
+      "The selected MCP Server distribution is not available on this host.",
+    data: z.object({
+      canonicalId: z.string(),
+      distribution: z.string(),
+      reason: z.string(),
+    }),
+  },
+  PLUGIN_DEPENDENCY_CYCLE: {
+    status: 400,
+    message: "A circular registry dependency was detected.",
+    data: z.object({ cycle: z.array(z.string()) }),
+  },
+  PLUGIN_DEPENDENCY_CONFLICT: {
+    status: 409,
+    message: "A registry dependency version conflict blocks installation.",
+    data: z.object({
+      canonicalId: z.string(),
+      reason: z.string(),
+      conflictingPlugins: z.array(z.string()),
+    }),
+  },
+  PLUGIN_HAS_DEPENDENTS: {
+    status: 409,
+    message:
+      "This Install Record is still required by other installed Plugins.",
+    data: z.object({
+      installId: z.string(),
+      dependents: z.array(z.string()),
+    }),
+  },
 } satisfies ErrorMapType;
 
 /** Every code above, i.e. the whole set a throw site may use. */

@@ -33,7 +33,17 @@ import type { MemoryLifecycleEvent } from "./memory/adapter";
 import { createMarkdownDreamingAdapter } from "./memory/markdown-dreaming";
 import { createOutboxChannels, createOutboxDispatcher } from "./outbox";
 import { createInstallRecordRepository } from "./plugin/install-record.repository";
+import { createPluginInstallManager } from "./plugin/installer/install-manager";
 import { createPluginService } from "./plugin/plugin.service";
+import { createRegistryIndexCache } from "./plugin/registry/registry-index-cache";
+import { createRegistrySourceRepository } from "./plugin/registry/registry-source.repository";
+import { createRegistryService } from "./plugin/registry/registry.service";
+import type {
+  GitRunnerPort,
+  RegistryFetchFn,
+  RuntimeProbePort,
+  SkillsClientPort,
+} from "./plugin/registry/types";
 import { createAutomationToolsPort } from "./routers/automation/automation-tools";
 import { createAutomationService } from "./routers/automation/automation.service";
 import { createBotToolsPort } from "./routers/bot/bot-tools";
@@ -105,6 +115,16 @@ export interface CreateServerRuntimeOptions {
   readonly skillHomeDir?: string;
   /** Host application version for Plugin `minHostVersion` checks. */
   readonly hostVersion?: string;
+  /** Injectable HTTP fetch used by Registry adapters (tests override for offline replay). */
+  readonly registryFetch?: RegistryFetchFn;
+  /** Injectable Git transport port used by Registry adapters. */
+  readonly registryGit?: GitRunnerPort;
+  /** Injectable host runtime probe used by MCP Registry distribution checks. */
+  readonly registryRuntimeProbe?: RuntimeProbePort;
+  /** Injectable `skills` client port used by `skills.sh` and GitHub Skill adapters. */
+  readonly registrySkillsClient?: SkillsClientPort;
+  /** Optional secret lookup callback for `${secret.<key>}` Registry headers. */
+  readonly registrySecretLookup?: (key: string) => string | undefined;
 }
 
 /**
@@ -198,6 +218,35 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     repo: installRecordRepo,
     paths,
     mcpHost,
+    currentHostVersion: hostVersion,
+  });
+  const registrySourceRepo = createRegistrySourceRepository(options.db);
+  const registryCache = createRegistryIndexCache({
+    cacheDir: paths.getRegistryCacheDir(),
+  });
+  const registryService = createRegistryService({
+    repo: registrySourceRepo,
+    cache: registryCache,
+    env,
+    ...(options.registryFetch === undefined
+      ? {}
+      : { fetch: options.registryFetch }),
+    ...(options.registryGit === undefined ? {} : { git: options.registryGit }),
+    ...(options.registryRuntimeProbe === undefined
+      ? {}
+      : { runtimeProbe: options.registryRuntimeProbe }),
+    ...(options.registrySkillsClient === undefined
+      ? {}
+      : { skillsClient: options.registrySkillsClient }),
+    ...(options.registrySecretLookup === undefined
+      ? {}
+      : { secretLookup: options.registrySecretLookup }),
+  });
+  const pluginInstallManager = createPluginInstallManager({
+    repo: installRecordRepo,
+    paths,
+    registryService,
+    pluginService,
     currentHostVersion: hostVersion,
   });
   const auth = createAuthService({
@@ -592,6 +641,10 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     mcpHost,
     installRecordRepo,
     pluginService,
+    registrySourceRepo,
+    registryCache,
+    registryService,
+    pluginInstallManager,
     auth,
     botRepo,
     projectRepo,

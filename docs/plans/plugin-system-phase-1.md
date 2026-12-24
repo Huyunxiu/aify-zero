@@ -207,16 +207,18 @@ Four built-in adapter classes ship in Phase 1:
 2. **Official MCP Registry (`v0.1`)**: `GET /v0.1/servers`, `/versions`, `/versions/{version}`
    (`server.json` schema `2025-12-11`), reading lifecycle status from
    `_meta["io.modelcontextprotocol.registry/official"]`.
-3. **Standard Skill Sources**: `/.well-known/agent-skills/index.json` (and
-   `/.well-known/skills/index.json` per `discovery/0.2.0`) plus direct GitHub `owner/repo`.
-   `skills.sh` is optional/experimental only because its API is not yet frozen.
-4. **Community Plugin Marketplace & Direct Sources**: `.claude-plugin/marketplace.json`, direct Git
-   repository URLs, and local directories.
+3. **Standard Skill Sources**: `skills.sh` and GitHub `owner/repo` via the `skills` library
+   (with pre-resolved 40-char Git `commitSha` locking, telemetry disabled, and symlink rejection),
+   plus `/.well-known/agent-skills/index.json` (and `/.well-known/skills/index.json` per
+   `discovery/0.2.0`) over the unified authenticated HTTP client.
+4. **Direct Git & Local Sources**: direct Git repository URLs (pinned to a 40-char `commitSha`
+   with hooks and recursive submodules disabled) and local directories (`managed-copy` snapshots).
 
 `RegistryItemKind` supports `plugin`, `skill`, and `mcp-server` in Phase 1, reserving `theme` and
-`template` for Phase 2. Built-in presets `@mcp` and future `@official` are read-only presets that
-can be disabled but not deleted; **Operators** can add and remove custom `@namespace` stores,
-marketplaces, and Git sources.
+`template` for Phase 2. Built-in presets `@skills` (enabled by default), `@mcp` (disabled by
+default), and future `@official` (disabled by default) are read-only presets that can be toggled
+but not deleted; **Operators** can add and remove custom `@namespace` stores, Skill sources, and
+direct Git or local sources.
 
 ### 3.2 Authentication, Pinning, Offline Cache & Upgrades
 
@@ -714,8 +716,8 @@ Reference prototype: `packages/ui/src/prototypes/plugins/plugin-view.stories.tsx
   `source_json`, `pin_json`, `active_revision`, `previous_revision`, `install_mode`, `local_path`,
   `runtime_name`, `enabled`, `default_for_all_bots`, `disabled_components_json`, `installed_by`,
   `dependents_json`, `status`, `error_summary`, `installed_at`, `updated_at`.
-- `plugin_registry_source`: custom `@namespace` / marketplace / Git registry configurations and
-  preset enablement overrides (`@mcp`, `@official`).
+- `plugin_registry_source`: custom `@namespace` / Skill / Git / local registry configurations and
+  preset enablement overrides (`@skills`, `@mcp`, `@official`).
 - `plugin_config`: `(scope, scope_id, canonical_id, key)` PK, `value_json`, `updated_at`.
 - `plugin_managed_secret`: `(scope, scope_id, canonical_id, key)` PK, `mode`
   (`encrypted` | `env`), `ciphertext_blob`, `iv_blob`, `auth_tag_blob`, `env_var_name`,
