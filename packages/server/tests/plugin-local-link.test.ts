@@ -643,7 +643,7 @@ describe("local-link plugins, three-way separation, and hot reload", () => {
     });
   });
 
-  test("reloads persisted local-link records on server restart, wires HostAssembly MCP, and preserves OAuth credentials when disabled", async () => {
+  test("reloads persisted local-link records on server restart and preserves OAuth credentials when disabled", async () => {
     const sharedDir = makeTempDir("aify-plugin-restart-");
     const pluginDir = makeTempDir("aify-plugin-oauth-");
     writeFileSync(
@@ -1238,9 +1238,7 @@ describe("local-link plugins, three-way separation, and hot reload", () => {
         path.join(pluginDir, "SKILL.md"),
         "---\nname: probe\ndescription: Probe\n---\nBody"
       );
-      await new Promise((resolve) => {
-        setTimeout(resolve, 250);
-      });
+      await waitFor(() => changes > 0);
       expect(changes).toBeGreaterThan(0);
     } finally {
       watcher.close();

@@ -15,6 +15,7 @@ import type { McpServerProblem } from "@workspace/agent/mcp";
 import type { Database } from "@workspace/db";
 
 import { ApiError } from "../errors";
+import { pluginMcpServerIdPrefix } from "../plugin/mcp-server-id";
 import { SqliteMcpCredentialStore } from "./credentials";
 import { selectInheritedGlobalMcpServers } from "./effective";
 import { createMcpAuthProviderFactory } from "./oauth";
@@ -94,6 +95,8 @@ export interface CreateMcpHostOptions {
   readonly db: Database;
   /** Opens one MCP connection; the default uses the real transport. */
   readonly createConnection?: (server: McpServerConfig) => McpConnectionHandle;
+  /** Optional pending-authorization registry; tests inject one to inspect cleanup. */
+  readonly flows?: McpAuthorizationFlows;
 }
 
 /** Whether stored tokens still address the resource the next configuration names. */
@@ -151,7 +154,7 @@ function assertUniqueServers(servers: readonly McpServerConfig[]): void {
 /** Create an isolated MCP host bound to an explicit database handle (ADR-0001, ADR-0047). */
 export function createMcpHost(options: CreateMcpHostOptions): McpHost {
   const credentials = new SqliteMcpCredentialStore(options.db);
-  const flows = new McpAuthorizationFlows();
+  const flows = options.flows ?? new McpAuthorizationFlows();
 
   /** Drop every trace of a server's authorization: stored tokens and pending flows. */
   const forgetCredentials = async (serverId: string): Promise<void> => {
@@ -238,7 +241,7 @@ export function createMcpHost(options: CreateMcpHostOptions): McpHost {
     },
     forgetPlugin: async (installId) => {
       const serverIds = await credentials.deleteByServerIdPrefix(
-        `plugin:${installId}:`
+        pluginMcpServerIdPrefix(installId)
       );
       for (const serverId of serverIds) {
         flows.forget(serverId);

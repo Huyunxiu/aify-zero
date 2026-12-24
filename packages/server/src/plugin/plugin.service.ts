@@ -28,6 +28,7 @@ import type {
   PluginLoadFailureCode,
   PluginWatchPaths,
 } from "./manifest-loader";
+import { pluginMcpServerId } from "./mcp-server-id";
 import { PluginSkillSource } from "./plugin-skill-source";
 import type { PluginSkillEntry } from "./plugin-skill-source";
 
@@ -70,10 +71,6 @@ export interface CreatePluginServiceOptions {
   readonly paths: DataPaths;
   readonly mcpHost: Pick<McpHost, "reconcile" | "forgetPlugin">;
   readonly currentHostVersion?: string;
-}
-
-function pluginMcpServerId(installId: string, serverKey: string): string {
-  return `plugin:${installId}:${serverKey}`;
 }
 
 function slugifySegment(raw: string): string {
