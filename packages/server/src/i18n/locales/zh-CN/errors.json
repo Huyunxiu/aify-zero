@@ -55,5 +55,12 @@
   "MEMORY_DREAM_BUSY": "当前作用域已有正在运行的做梦任务，请稍后再试。",
   "ARTIFACT_NOT_FOUND": "未找到该产物，可能已被删除。",
   "ARTIFACT_REVISION_NOT_FOUND": "未找到该产物版本，可能已被删除。",
-  "ARTIFACT_RESTORE_NO_TARGET": "该产物版本没有原始工作区路径，请指定恢复目标路径。"
+  "ARTIFACT_RESTORE_NO_TARGET": "该产物版本没有原始工作区路径，请指定恢复目标路径。",
+  "PLUGIN_NOT_FOUND": "未找到该插件安装记录。",
+  "PLUGIN_DIRECTORY_NOT_FOUND": "未找到请求的插件目录。",
+  "PLUGIN_ALREADY_INSTALLED": "该插件已安装。",
+  "PLUGIN_PATH_CONTAINMENT_VIOLATION": "插件路径引用超出了包根目录范围。",
+  "PLUGIN_MANIFEST_INVALID": "插件清单格式不合法。",
+  "PLUGIN_UNSUPPORTED_VERSION": "该插件需要更新版本的 Aify Zero，请升级后再加载。",
+  "PLUGIN_NO_PHASE1_CAPABILITIES": "该插件未声明一期可运行能力，暂不支持安装。"
 }

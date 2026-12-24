@@ -27,6 +27,8 @@ import { createMcpHost } from "./mcp/host";
 import type { MemoryLifecycleEvent } from "./memory/adapter";
 import { createMarkdownDreamingAdapter } from "./memory/markdown-dreaming";
 import { createOutboxChannels, createOutboxDispatcher } from "./outbox";
+import { createInstallRecordRepository } from "./plugin/install-record.repository";
+import { createPluginService } from "./plugin/plugin.service";
 import { createAutomationToolsPort } from "./routers/automation/automation-tools";
 import { createAutomationService } from "./routers/automation/automation.service";
 import { createBotToolsPort } from "./routers/bot/bot-tools";
@@ -96,6 +98,10 @@ export interface CreateServerRuntimeOptions {
   readonly compressIdleDays?: number;
   /** Override the host home directory containing global skill roots (used by tests). */
   readonly skillHomeDir?: string;
+  /** Override current host SemVer used to check Plugin `minHostVersion`. */
+  readonly hostVersion?: string;
+  /** Override debounce window (ms) for `local-link` file watchers (used by tests). */
+  readonly pluginWatchDebounceMs?: number;
 }
 
 /**
@@ -173,6 +179,18 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     ...(options.createMcpConnection === undefined
       ? {}
       : { createConnection: options.createMcpConnection }),
+  });
+  const installRecordRepo = createInstallRecordRepository(options.db);
+  const pluginService = createPluginService({
+    repo: installRecordRepo,
+    paths,
+    mcpHost,
+    ...(options.hostVersion === undefined
+      ? {}
+      : { currentHostVersion: options.hostVersion }),
+    ...(options.pluginWatchDebounceMs === undefined
+      ? {}
+      : { watchDebounceMs: options.pluginWatchDebounceMs }),
   });
   const auth = createAuthService({
     dataDir: options.dataDir,
@@ -253,6 +271,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     mcpManager: mcpHost.manager,
     paths,
     memoryAdapter,
+    plugins: pluginService,
     artifacts: artifactStore,
     env,
     ...(options.skillHomeDir === undefined
@@ -484,6 +503,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
       automationScheduler.start();
       eventLogCompressor.start();
       memoryAdapter.start();
+      await pluginService.start();
       await outboxDispatcher.start();
       if (stopped) {
         return startup;
@@ -519,6 +539,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
         eventLogCompressor.stop(),
         outboxDispatcher.stop(),
         memoryAdapter.stop(),
+        pluginService.stop(),
       ]);
       // Close the MCP servers even when the drain or the sandbox clear fails.
       // One teardown failure must not leak the other resources.
@@ -557,6 +578,8 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     agentRunner,
     sessionHost,
     mcpHost,
+    installRecordRepo,
+    pluginService,
     auth,
     botRepo,
     projectRepo,

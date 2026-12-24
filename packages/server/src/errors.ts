@@ -247,6 +247,43 @@ export const ErrorMap = {
       "This Artifact Revision has no original workspace path. Specify a target path to restore it.",
     data: z.object({ artifactId: z.string(), revisionId: z.string() }),
   },
+  PLUGIN_NOT_FOUND: {
+    status: 404,
+    message: "The requested Plugin Install Record was not found.",
+    data: z.object({ installId: z.string() }),
+  },
+  PLUGIN_DIRECTORY_NOT_FOUND: {
+    status: 404,
+    message: "The requested Plugin directory was not found.",
+    data: z.object({ path: z.string() }),
+  },
+  PLUGIN_ALREADY_INSTALLED: {
+    status: 409,
+    message: "This Plugin is already installed.",
+    data: z.object({ canonicalId: z.string() }),
+  },
+  PLUGIN_PATH_CONTAINMENT_VIOLATION: {
+    status: 400,
+    message: "A Plugin path reference escapes the package root.",
+    data: z.object({ path: z.string(), reason: z.string() }),
+  },
+  PLUGIN_MANIFEST_INVALID: {
+    status: 400,
+    message: "The Plugin Manifest is invalid.",
+    data: z.object({ code: z.string(), reason: z.string() }),
+  },
+  PLUGIN_UNSUPPORTED_VERSION: {
+    status: 400,
+    message:
+      "This Plugin requires a newer version of Aify Zero. Upgrade Aify Zero to load it.",
+    data: z.object({ code: z.string(), reason: z.string() }),
+  },
+  PLUGIN_NO_PHASE1_CAPABILITIES: {
+    status: 400,
+    message:
+      "This Plugin declares no Phase 1 runnable capabilities and cannot be installed yet.",
+    data: z.object({ path: z.string(), reason: z.string() }),
+  },
 } satisfies ErrorMapType;
 
 /** Every code above, i.e. the whole set a throw site may use. */

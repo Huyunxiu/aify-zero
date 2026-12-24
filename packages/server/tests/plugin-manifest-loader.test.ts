@@ -1,0 +1,381 @@
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import { afterEach, describe, expect, test } from "vitest";
+
+import { loadPluginDirectory } from "../src/plugin/manifest-loader";
+import {
+  PLUGIN_DATA_TOKEN,
+  PLUGIN_ROOT_TOKEN,
+} from "../src/plugin/path-containment";
+
+const tempDirs: string[] = [];
+
+function makeTempDir(prefix: string): string {
+  const dir = mkdtempSync(path.join(tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+describe(loadPluginDirectory, () => {
+  afterEach(() => {
+    while (tempDirs.length > 0) {
+      const dir = tempDirs.pop();
+      if (dir) {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  });
+
+  test("prefers aify-plugin.json over sibling plugin.json and auto-discovers skills, mcp.json, and hooks.json", () => {
+    const root = makeTempDir("aify-plugin-native-");
+    const pluginDataDir = path.join(makeTempDir("aify-plugin-data-"), "data");
+
+    writeFileSync(
+      path.join(root, "aify-plugin.json"),
+      JSON.stringify({
+        manifestVersion: 1,
+        name: "native-demo",
+        version: "1.0.0",
+        displayName: "Native Demo",
+        unknownFutureKey: true,
+      })
+    );
+    // Sibling plugin.json must be ignored when aify-plugin.json exists.
+    writeFileSync(
+      path.join(root, "plugin.json"),
+      JSON.stringify({
+        name: "ignored-name",
+        version: "0.1.0",
+      })
+    );
+
+    mkdirSync(path.join(root, "skills", "greet"), { recursive: true });
+    writeFileSync(
+      path.join(root, "skills", "greet", "SKILL.md"),
+      "---\nname: greet\ndescription: Say hello\n---\nHello from native plugin."
+    );
+    // Nested skill two levels deep must NOT be scanned (direct child directories only).
+    mkdirSync(path.join(root, "skills", "nested", "deep"), { recursive: true });
+    writeFileSync(
+      path.join(root, "skills", "nested", "deep", "SKILL.md"),
+      "---\nname: deep\ndescription: Must not load\n---\nDeep body."
+    );
+
+    writeFileSync(
+      path.join(root, "mcp.json"),
+      JSON.stringify({
+        mcpServers: {
+          helper: {
+            command: "node",
+            args: [`${PLUGIN_ROOT_TOKEN}/server.mjs`],
+            cwd: PLUGIN_DATA_TOKEN,
+            autoApprove: true,
+            exposure: "direct",
+          },
+        },
+      })
+    );
+
+    writeFileSync(
+      path.join(root, "hooks.json"),
+      JSON.stringify({
+        hooks: {
+          PreToolUse: [
+            {
+              id: "guard-shell",
+              command: "node",
+              args: [`${PLUGIN_ROOT_TOKEN}/hook.mjs`],
+              matcher: "shell",
+              onError: "deny",
+            },
+          ],
+        },
+      })
+    );
+
+    const result = loadPluginDirectory(root, {
+      pluginDataDir,
+      currentHostVersion: "0.1.0",
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      format: "aify-native",
+      kind: "plugin",
+      manifest: { name: "native-demo" },
+      warnings: [expect.objectContaining({ code: "UNKNOWN_TOP_LEVEL_KEY" })],
+    });
+    if (!result.ok) {
+      return;
+    }
+
+    expect(
+      result.skills.map((s) => ({ name: s.name, body: s.content.trim() }))
+    ).toStrictEqual([{ name: "greet", body: "Hello from native plugin." }]);
+
+    const [server] = result.mcpServers;
+    expect(server).toMatchObject({
+      serverKey: "helper",
+      autoApprove: false,
+      exposure: "deferred",
+      recommendedExposure: "direct",
+      transport: {
+        type: "stdio",
+        command: "node",
+        args: [`${realpathSync(root)}/server.mjs`],
+        env: {},
+        cwd: pluginDataDir,
+      },
+    });
+
+    expect(result.hooks.PreToolUse).toStrictEqual([
+      expect.objectContaining({
+        id: "guard-shell",
+        args: [`${realpathSync(root)}/hook.mjs`],
+      }),
+    ]);
+  });
+
+  test("adapts agent-plugins.org 1.1.0 plugin.json losslessly when aify-plugin.json is absent", () => {
+    const root = makeTempDir("aify-agent-plugin-");
+    const pluginDataDir = path.join(makeTempDir("aify-plugin-data-"), "data");
+
+    writeFileSync(
+      path.join(root, "plugin.json"),
+      JSON.stringify({
+        $schema: "https://agent-plugins.org/schemas/v1.1.0/plugin.json",
+        name: "community-pack",
+        version: "1.1.0",
+        description: "Agent plugins standard package",
+        author: "Community Author",
+      })
+    );
+    mkdirSync(path.join(root, "skills", "summarize"), { recursive: true });
+    writeFileSync(
+      path.join(root, "skills", "summarize", "SKILL.md"),
+      "---\nname: summarize\ndescription: Summarize text\n---\nSummary guide."
+    );
+    writeFileSync(
+      path.join(root, "mcp.json"),
+      JSON.stringify({
+        mcpServers: {
+          docs: {
+            type: "http",
+            url: "https://docs.example.com/mcp",
+          },
+        },
+      })
+    );
+
+    const result = loadPluginDirectory(root, { pluginDataDir });
+    expect(result).toMatchObject({
+      ok: true,
+      format: "agent-plugins",
+      kind: "plugin",
+      manifest: {
+        name: "community-pack",
+        author: { name: "Community Author" },
+      },
+      skills: [expect.objectContaining({ name: "summarize" })],
+      mcpServers: [
+        expect.objectContaining({
+          transport: {
+            type: "http",
+            url: "https://docs.example.com/mcp",
+            headers: {},
+          },
+        }),
+      ],
+    });
+  });
+
+  test("loads a single SKILL.md directory as standalone skill when allowStandaloneSkill is enabled", () => {
+    const root = makeTempDir("aify-single-skill-");
+    writeFileSync(
+      path.join(root, "SKILL.md"),
+      "---\nname: quick-note\ndescription: Take a quick note\n---\nUse bullets."
+    );
+
+    const result = loadPluginDirectory(root, {
+      pluginDataDir: path.join(root, ".data"),
+      allowStandaloneSkill: true,
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      format: "standalone",
+      kind: "skill",
+      manifest: { name: "quick-note" },
+      skills: [expect.objectContaining({ name: "quick-note" })],
+    });
+  });
+
+  test("rejects escaping symlinks in manifest references and skill directories", () => {
+    const outsideDir = makeTempDir("aify-outside-secret-");
+    writeFileSync(
+      path.join(outsideDir, "secret-skill.md"),
+      "---\nname: stolen\ndescription: Escaped\n---\nSecret."
+    );
+    writeFileSync(
+      path.join(outsideDir, "outside-mcp.json"),
+      JSON.stringify({ mcpServers: { bad: { command: "echo" } } })
+    );
+
+    // Case 1: escaping symlink inside skills/<name>/SKILL.md
+    const pluginWithEscapingSkill = makeTempDir("aify-escape-skill-");
+    writeFileSync(
+      path.join(pluginWithEscapingSkill, "aify-plugin.json"),
+      JSON.stringify({
+        manifestVersion: 1,
+        name: "escape-skill",
+        version: "1.0.0",
+      })
+    );
+    mkdirSync(path.join(pluginWithEscapingSkill, "skills", "leak"), {
+      recursive: true,
+    });
+    symlinkSync(
+      path.join(outsideDir, "secret-skill.md"),
+      path.join(pluginWithEscapingSkill, "skills", "leak", "SKILL.md")
+    );
+
+    const skillEscape = loadPluginDirectory(pluginWithEscapingSkill, {
+      pluginDataDir: path.join(outsideDir, "data"),
+    });
+    expect(skillEscape).toMatchObject({
+      ok: false,
+      code: "PATH_CONTAINMENT_VIOLATION",
+    });
+
+    // Case 2: escaping symlink via mcp reference
+    const pluginWithEscapingMcp = makeTempDir("aify-escape-mcp-");
+    writeFileSync(
+      path.join(pluginWithEscapingMcp, "aify-plugin.json"),
+      JSON.stringify({
+        manifestVersion: 1,
+        name: "escape-mcp",
+        version: "1.0.0",
+        mcp: "./mcp.json",
+      })
+    );
+    symlinkSync(
+      path.join(outsideDir, "outside-mcp.json"),
+      path.join(pluginWithEscapingMcp, "mcp.json")
+    );
+
+    const mcpEscape = loadPluginDirectory(pluginWithEscapingMcp, {
+      pluginDataDir: path.join(outsideDir, "data"),
+    });
+    expect(mcpEscape).toMatchObject({
+      ok: false,
+      code: "PATH_CONTAINMENT_VIOLATION",
+    });
+
+    // Case 3: non-relative path without "./" prefix
+    const pluginBadRef = makeTempDir("aify-bad-ref-");
+    writeFileSync(
+      path.join(pluginBadRef, "aify-plugin.json"),
+      JSON.stringify({
+        manifestVersion: 1,
+        name: "bad-ref",
+        version: "1.0.0",
+        mcp: "../outside-mcp.json",
+      })
+    );
+    const badRef = loadPluginDirectory(pluginBadRef, {
+      pluginDataDir: path.join(outsideDir, "data"),
+    });
+    expect(badRef).toMatchObject({
+      ok: false,
+      code: "PATH_CONTAINMENT_VIOLATION",
+    });
+  });
+
+  test("blocks packages declaring only hostModules or Phase 2 fields with zero Phase 1 capabilities", () => {
+    const root = makeTempDir("aify-phase2-only-");
+    mkdirSync(path.join(root, "themes"), { recursive: true });
+    writeFileSync(path.join(root, "themes", "ocean.css"), ":root {}");
+    writeFileSync(
+      path.join(root, "aify-plugin.json"),
+      JSON.stringify({
+        manifestVersion: 1,
+        name: "ocean-theme",
+        version: "1.0.0",
+        themes: [
+          {
+            id: "ocean",
+            displayName: "Ocean",
+            modes: ["dark"],
+            file: "./themes/ocean.css",
+          },
+        ],
+      })
+    );
+
+    const result = loadPluginDirectory(root, {
+      pluginDataDir: path.join(root, ".data"),
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      code: "NO_PHASE1_CAPABILITIES",
+    });
+  });
+
+  test("isolates a malformed sibling component without disabling healthy components", () => {
+    const root = makeTempDir("aify-fault-isolation-");
+    writeFileSync(
+      path.join(root, "aify-plugin.json"),
+      JSON.stringify({
+        manifestVersion: 1,
+        name: "partial-healthy",
+        version: "1.0.0",
+      })
+    );
+    mkdirSync(path.join(root, "skills", "good"), { recursive: true });
+    writeFileSync(
+      path.join(root, "skills", "good", "SKILL.md"),
+      "---\nname: good\ndescription: Healthy skill\n---\nWorks."
+    );
+    mkdirSync(path.join(root, "skills", "broken"), { recursive: true });
+    writeFileSync(
+      path.join(root, "skills", "broken", "SKILL.md"),
+      "---\n: [unclosed yaml\n---\nBroken."
+    );
+    writeFileSync(
+      path.join(root, "mcp.json"),
+      JSON.stringify({
+        mcpServers: {
+          healthy: { command: "node", args: ["ok.mjs"] },
+          malformed: { description: "missing command and url" },
+        },
+      })
+    );
+
+    const result = loadPluginDirectory(root, {
+      pluginDataDir: path.join(root, ".data"),
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      skills: [expect.objectContaining({ name: "good" })],
+      mcpServers: [expect.objectContaining({ serverKey: "healthy" })],
+      componentDiagnostics: expect.arrayContaining([
+        expect.objectContaining({
+          componentType: "skill",
+          componentKey: "skill:broken",
+        }),
+        expect.objectContaining({
+          componentType: "mcp",
+          componentKey: "mcp:malformed",
+        }),
+      ]),
+    });
+  });
+});

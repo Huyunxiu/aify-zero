@@ -10,6 +10,7 @@ import { createBotRouter } from "./bot/bot.router";
 import { createMcpRouter } from "./mcp/mcp.router";
 import { createMemoryRouter } from "./memory/memory.router";
 import { createOutboxRouter } from "./outbox/outbox.router";
+import { createPluginRouter } from "./plugin/plugin.router";
 import { createProjectRouter } from "./project/project.router";
 import { createReviewRouter } from "./review/review.router";
 import { createRunnerRouter } from "./runner/runner.router";
@@ -29,6 +30,7 @@ export function createAppRouter(runtime: ServerRuntime) {
     mcp: createMcpRouter(runtime),
     memory: createMemoryRouter(runtime),
     outbox: createOutboxRouter(runtime),
+    plugin: createPluginRouter(runtime),
     project: createProjectRouter(runtime),
     review: createReviewRouter(runtime),
     runner: createRunnerRouter(runtime),
