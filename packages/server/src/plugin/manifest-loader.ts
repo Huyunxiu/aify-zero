@@ -14,6 +14,7 @@ import {
   countPluginHooks,
   DEFAULT_HOST_VERSION,
   hasPhase1RunnableCapabilities,
+  isPackageRelativePath,
   isValidPluginName,
   pluginHookEventSchema,
   pluginHookHandlerSpecSchema,
@@ -95,10 +96,10 @@ export type PluginLoadFailureCode =
   | "FILESYSTEM_ERROR"
   | "NO_PHASE1_CAPABILITIES";
 
-/** One resolved Skill container or single-Skill directory to watch for changes. */
+/** One resolved Skill location to watch for changes. */
 export interface PluginSkillWatchTarget {
   readonly path: string;
-  /** True when the path itself is one Skill directory with a direct `SKILL.md`. */
+  /** True when the path is one Skill (its directory or its `SKILL.md` file). */
   readonly singleSkill: boolean;
 }
 
@@ -136,6 +137,7 @@ export type LoadPluginDirectoryResult =
       readonly code: PluginLoadFailureCode;
       readonly message: string;
       readonly warnings: readonly ManifestWarning[];
+      readonly watchPaths?: PluginWatchPaths;
     };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -146,6 +148,27 @@ function substitutePlaceholders(value: string, ctx: PluginPathContext): string {
   return value
     .replaceAll(PLUGIN_ROOT_TOKEN, ctx.rootReal)
     .replaceAll(PLUGIN_DATA_TOKEN, ctx.dataDir);
+}
+
+function tentativeWatchPath(
+  pluginRootReal: string,
+  ref: string
+): string | null {
+  try {
+    return resolveContainedPackagePath(pluginRootReal, ref, {
+      allowMissing: true,
+    });
+  } catch {
+    if (!isPackageRelativePath(ref)) {
+      return null;
+    }
+    const candidate = path.resolve(pluginRootReal, ref);
+    const rel = path.relative(pluginRootReal, candidate);
+    if (rel === "" || rel.startsWith("..") || path.isAbsolute(rel)) {
+      return null;
+    }
+    return candidate;
+  }
 }
 
 function substituteRecord(
@@ -234,6 +257,7 @@ function loadJsonComponentMap(input: {
   readonly defaultFilename: string;
   readonly wrapperKey: string;
   readonly componentDiagnostics: PluginComponentDiagnostic[];
+  readonly onWatchFile: (filePath: string) => void;
 }): Record<string, unknown> | undefined {
   if (input.inlineMap !== undefined) {
     const unwrapped = input.inlineMap[input.wrapperKey];
@@ -244,19 +268,29 @@ function loadJsonComponentMap(input: {
   let label: string;
 
   if (input.fileRef !== undefined) {
-    fileReal = resolveContainedPackagePath(
-      input.pluginRootReal,
-      input.fileRef,
-      {
-        allowMissing: false,
+    try {
+      fileReal = resolveContainedPackagePath(
+        input.pluginRootReal,
+        input.fileRef,
+        {
+          allowMissing: false,
+        }
+      );
+    } catch (error) {
+      const tentative = tentativeWatchPath(input.pluginRootReal, input.fileRef);
+      if (tentative !== null) {
+        input.onWatchFile(tentative);
       }
-    );
+      throw error;
+    }
+    input.onWatchFile(fileReal);
     label = input.fileRef;
   } else {
     const defaultCandidate = path.join(
       input.pluginRootReal,
       input.defaultFilename
     );
+    input.onWatchFile(defaultCandidate);
     if (!lstatExists(defaultCandidate)) {
       return undefined;
     }
@@ -299,7 +333,8 @@ function loadJsonComponentMap(input: {
 function loadSkillsFromRoot(
   pluginRootReal: string,
   skillsField: string | readonly string[] | undefined,
-  componentDiagnostics: PluginComponentDiagnostic[]
+  componentDiagnostics: PluginComponentDiagnostic[],
+  watchTargets: PluginSkillWatchTarget[]
 ): LoadedPluginSkill[] {
   const skills: LoadedPluginSkill[] = [];
   const seenLocations = new Set<string>();
@@ -335,15 +370,24 @@ function loadSkillsFromRoot(
   const scanSkillsContainer = (containerRef: string, explicit: boolean) => {
     let containerReal: string;
     if (explicit) {
-      containerReal = resolveContainedPackagePath(
-        pluginRootReal,
-        containerRef,
-        {
-          allowMissing: false,
+      try {
+        containerReal = resolveContainedPackagePath(
+          pluginRootReal,
+          containerRef,
+          {
+            allowMissing: false,
+          }
+        );
+      } catch (error) {
+        const tentative = tentativeWatchPath(pluginRootReal, containerRef);
+        if (tentative !== null) {
+          watchTargets.push({ path: tentative, singleSkill: false });
         }
-      );
+        throw error;
+      }
     } else {
       const candidate = path.join(pluginRootReal, DEFAULT_SKILLS_DIRNAME);
+      watchTargets.push({ path: candidate, singleSkill: false });
       if (!lstatExists(candidate)) {
         return;
       }
@@ -352,6 +396,10 @@ function loadSkillsFromRoot(
 
     const stat = lstatSync(containerReal);
     if (stat.isFile()) {
+      watchTargets.push({
+        path: containerReal,
+        singleSkill: path.basename(containerReal) === SKILL_FILENAME,
+      });
       if (path.basename(containerReal) === SKILL_FILENAME) {
         const dirName = path.basename(path.dirname(containerReal));
         const parsed = parseSkillFile(containerReal, dirName);
@@ -373,7 +421,10 @@ function loadSkillsFromRoot(
       return;
     }
 
-    if (explicit && lstatExists(path.join(containerReal, SKILL_FILENAME))) {
+    const singleSkill =
+      explicit && lstatExists(path.join(containerReal, SKILL_FILENAME));
+    watchTargets.push({ path: containerReal, singleSkill });
+    if (singleSkill) {
       loadOneSkillDir(containerReal);
       return;
     }
@@ -458,7 +509,8 @@ function loadMcpFromRoot(
   ctx: PluginPathContext,
   mcpField: string | Record<string, PluginMcpServerSpec> | undefined,
   rawInlineMcp: Record<string, unknown> | undefined,
-  componentDiagnostics: PluginComponentDiagnostic[]
+  componentDiagnostics: PluginComponentDiagnostic[],
+  onWatchFile: (filePath: string) => void
 ): LoadedPluginMcpServer[] {
   const rawEntries = loadJsonComponentMap({
     pluginRootReal: ctx.rootReal,
@@ -469,6 +521,7 @@ function loadMcpFromRoot(
     defaultFilename: DEFAULT_MCP_FILENAME,
     wrapperKey: "mcpServers",
     componentDiagnostics,
+    onWatchFile,
   });
   if (!rawEntries) {
     return [];
@@ -528,7 +581,8 @@ function loadHooksFromRoot(
   ctx: PluginPathContext,
   hooksField: string | PluginHooksSpec | undefined,
   rawInlineHooks: Record<string, unknown> | undefined,
-  componentDiagnostics: PluginComponentDiagnostic[]
+  componentDiagnostics: PluginComponentDiagnostic[],
+  onWatchFile: (filePath: string) => void
 ): PluginHooksSpec {
   const rawEvents = loadJsonComponentMap({
     pluginRootReal: ctx.rootReal,
@@ -542,6 +596,7 @@ function loadHooksFromRoot(
     defaultFilename: DEFAULT_HOOKS_FILENAME,
     wrapperKey: "hooks",
     componentDiagnostics,
+    onWatchFile,
   });
   if (!rawEvents) {
     return {};
@@ -657,64 +712,19 @@ function validateReservedPhase2Paths(
   }
 }
 
-function resolveWatchPaths(input: {
-  readonly pluginRootReal: string;
-  readonly manifest: PluginManifest;
-  readonly rawInlineMcp: Record<string, unknown> | undefined;
-  readonly rawInlineHooks: Record<string, unknown> | undefined;
-  readonly allowHooksDiscovery: boolean;
-}): PluginWatchPaths {
-  const { pluginRootReal, manifest } = input;
-  const skillTargets = new Map<string, PluginSkillWatchTarget>();
-
-  const skillRefs: string[] = [];
-  if (manifest.skills === undefined) {
-    skillRefs.push(path.join(pluginRootReal, DEFAULT_SKILLS_DIRNAME));
-  } else if (typeof manifest.skills === "string") {
-    skillRefs.push(
-      resolveContainedPackagePath(pluginRootReal, manifest.skills)
-    );
-  } else {
-    for (const ref of manifest.skills) {
-      skillRefs.push(resolveContainedPackagePath(pluginRootReal, ref));
-    }
+function buildWatchPaths(
+  skillTargets: readonly PluginSkillWatchTarget[],
+  fileTargets: ReadonlySet<string>
+): PluginWatchPaths {
+  const skills = new Map<string, PluginSkillWatchTarget>();
+  for (const target of skillTargets) {
+    skills.set(target.path, target);
   }
-  for (const resolved of skillRefs) {
-    let singleSkill = false;
-    try {
-      const stat = lstatSync(resolved);
-      if (stat.isFile()) {
-        singleSkill = path.basename(resolved) === SKILL_FILENAME;
-      } else if (stat.isDirectory()) {
-        singleSkill = lstatExists(path.join(resolved, SKILL_FILENAME));
-      }
-    } catch {
-      singleSkill = false;
-    }
-    skillTargets.set(resolved, { path: resolved, singleSkill });
-  }
-
-  const files = new Set<string>();
-  if (input.rawInlineMcp === undefined) {
-    if (typeof manifest.mcp === "string") {
-      files.add(resolveContainedPackagePath(pluginRootReal, manifest.mcp));
-    } else if (manifest.mcp === undefined) {
-      files.add(path.join(pluginRootReal, DEFAULT_MCP_FILENAME));
-    }
-  }
-  if (input.allowHooksDiscovery && input.rawInlineHooks === undefined) {
-    if (typeof manifest.hooks === "string") {
-      files.add(resolveContainedPackagePath(pluginRootReal, manifest.hooks));
-    } else if (manifest.hooks === undefined) {
-      files.add(path.join(pluginRootReal, DEFAULT_HOOKS_FILENAME));
-    }
-  }
-
   return {
-    skills: [...skillTargets.values()].toSorted((a, b) =>
+    skills: [...skills.values()].toSorted((a, b) =>
       a.path.localeCompare(b.path)
     ),
-    files: [...files].toSorted(),
+    files: [...fileTargets].toSorted(),
   };
 }
 
@@ -788,6 +798,15 @@ export function loadPluginDirectory(
     AGENT_PLUGIN_MANIFEST_FILENAME
   );
   const rootSkillCandidate = path.join(pluginRootReal, SKILL_FILENAME);
+  const watchSkillTargets: PluginSkillWatchTarget[] = [];
+  const watchFileTargets = new Set<string>();
+  const collectWatchFile = (filePath: string) => {
+    watchFileTargets.add(filePath);
+  };
+  const partialWatchPaths = (): PluginWatchPaths | undefined =>
+    watchSkillTargets.length === 0 && watchFileTargets.size === 0
+      ? undefined
+      : buildWatchPaths(watchSkillTargets, watchFileTargets);
 
   try {
     let format: InstallRecordFormat;
@@ -925,20 +944,23 @@ export function loadPluginDirectory(
     const skills = loadSkillsFromRoot(
       pluginRootReal,
       manifest.skills,
-      componentDiagnostics
+      componentDiagnostics,
+      watchSkillTargets
     );
     const mcpServers = loadMcpFromRoot(
       ctx,
       manifest.mcp,
       rawInlineMcp,
-      componentDiagnostics
+      componentDiagnostics,
+      collectWatchFile
     );
     const hooks = allowHooksDiscovery
       ? loadHooksFromRoot(
           ctx,
           manifest.hooks,
           rawInlineHooks,
-          componentDiagnostics
+          componentDiagnostics,
+          collectWatchFile
         )
       : {};
 
@@ -947,13 +969,7 @@ export function loadPluginDirectory(
       mcpCount: mcpServers.length,
       hookCount: countPluginHooks(hooks),
     });
-    const watchPaths = resolveWatchPaths({
-      pluginRootReal,
-      manifest,
-      rawInlineMcp,
-      rawInlineHooks,
-      allowHooksDiscovery,
-    });
+    const watchPaths = buildWatchPaths(watchSkillTargets, watchFileTargets);
 
     if (!hasRunnable && componentDiagnostics.length === 0) {
       return {
@@ -961,6 +977,7 @@ export function loadPluginDirectory(
         code: "NO_PHASE1_CAPABILITIES",
         message: `Plugin "${manifest.name}" declares no supported capabilities (Skills, MCP Servers, Plugin Hooks, or registry dependencies).`,
         warnings,
+        watchPaths,
       };
     }
 
@@ -978,12 +995,14 @@ export function loadPluginDirectory(
       watchPaths,
     };
   } catch (error) {
+    const watchPaths = partialWatchPaths();
     if (error instanceof PathContainmentError) {
       return {
         ok: false,
         code: "PATH_CONTAINMENT_VIOLATION",
         message: error.message,
         warnings,
+        ...(watchPaths === undefined ? {} : { watchPaths }),
       };
     }
     if (isFilesystemError(error)) {
@@ -992,6 +1011,7 @@ export function loadPluginDirectory(
         code: "FILESYSTEM_ERROR",
         message: `Filesystem error while loading Plugin: ${error.message}`,
         warnings,
+        ...(watchPaths === undefined ? {} : { watchPaths }),
       };
     }
     throw error;

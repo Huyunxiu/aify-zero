@@ -90,6 +90,19 @@ async function withTwoRuntimes(
 }
 
 describe(createServerRuntime, () => {
+  test("rejects a malformed AIFY_HOST_VERSION", async () => {
+    await withTempDb("aify-runtime-host-version-", ({ db, dataDir }) => {
+      expect(() =>
+        createServerRuntime({
+          db,
+          dataDir,
+          env: { AIFY_HOST_VERSION: "not-semver" },
+        })
+      ).toThrow("Invalid host version");
+      return Promise.resolve();
+    });
+  });
+
   test("isolates bots and Bot Home paths across two runtime instances", async () => {
     await withTwoRuntimes(async ({ dirA, runtimeA, runtimeB }) => {
       const botA = await runtimeA.botService.createBot({ name: "Bot A" });

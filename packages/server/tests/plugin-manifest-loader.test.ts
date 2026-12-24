@@ -280,12 +280,15 @@ describe(loadPluginDirectory, () => {
     );
 
     const result = loadPluginDirectory(root, { pluginDataDir });
+    const rootReal = realpathSync(root);
     expect(result).toMatchObject({
       ok: true,
       skills: [
         expect.objectContaining({
           name: "summarize",
           content: "Summary guide.",
+          location: path.join(rootReal, "real", "summarize", "SKILL.md"),
+          dirPath: path.join(rootReal, "real", "summarize"),
         }),
       ],
     });

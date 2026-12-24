@@ -24,6 +24,8 @@ import { mcp_credential_table } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, test } from "vitest";
 
+import { SqliteMcpCredentialStore } from "../src/mcp/credentials";
+import { createLocalLinkWatcher } from "../src/plugin/local-link-watcher";
 import {
   PLUGIN_DATA_TOKEN,
   PLUGIN_ROOT_TOKEN,
@@ -905,20 +907,13 @@ describe("local-link plugins, three-way separation, and hot reload", () => {
     );
     writeFileSync(dataFile, JSON.stringify({ keep: true }));
 
+    const credentials = new SqliteMcpCredentialStore(server.db);
     const seedCredential = async () => {
-      await server.db.insert(mcp_credential_table).values({
-        serverId,
-        kind: "tokens",
-        generation: 1,
-        content: { access_token: "tok-123" },
-      });
+      await credentials.write(serverId, "tokens", { access_token: "tok-123" });
     };
     const credentialCount = async () => {
-      const rows = await server.db
-        .select()
-        .from(mcp_credential_table)
-        .where(eq(mcp_credential_table.serverId, serverId));
-      return rows.length;
+      const record = await credentials.read(serverId, "tokens");
+      return record === undefined ? 0 : 1;
     };
     const acquireAndRelease = async () => {
       const [active] = server.runtime.pluginService.getActiveMcpServers();
@@ -997,6 +992,184 @@ describe("local-link plugins, three-way separation, and hot reload", () => {
       lastEvent: "connect",
       status: "active",
     });
+  });
+
+  test("auto-recovers a broken-at-startup custom skill path after the directory is restored", async () => {
+    const sharedDir = makeTempDir("aify-broken-custom-");
+    const pluginDir = makeTempDir("aify-broken-custom-plugin-");
+    const skillPath = path.join(
+      pluginDir,
+      "custom-skills",
+      "writer",
+      "SKILL.md"
+    );
+    writeFileSync(
+      path.join(pluginDir, "aify-plugin.json"),
+      JSON.stringify({
+        manifestVersion: 1,
+        name: "broken-custom",
+        version: "1.0.0",
+        skills: "./custom-skills",
+      })
+    );
+    mkdirSync(path.dirname(skillPath), { recursive: true });
+    writeFileSync(
+      skillPath,
+      "---\nname: writer\ndescription: Draft notes\n---\nBefore break"
+    );
+
+    const server1 = await createTestServer("aify-broken-custom-1-", {
+      dir: sharedDir,
+      skillHomeDir: makeTempDir("aify-home-"),
+    });
+    await server1.runtime.start();
+    const linked = await server1.client.plugin.linkLocal({ path: pluginDir });
+    const { installId } = linked.record;
+    await server1.close();
+
+    rmSync(path.join(pluginDir, "custom-skills"), {
+      recursive: true,
+      force: true,
+    });
+
+    const server2 = await createTestServer("aify-broken-custom-2-", {
+      dir: sharedDir,
+      skillHomeDir: makeTempDir("aify-home-"),
+    });
+    servers.push(server2);
+    await server2.runtime.start();
+    const broken = await server2.client.plugin.get({ installId });
+    expect(broken.record.status).toBe("broken");
+
+    mkdirSync(path.dirname(skillPath), { recursive: true });
+    writeFileSync(
+      skillPath,
+      "---\nname: writer\ndescription: Draft notes\n---\nRestored"
+    );
+    await waitFor(async () => {
+      const overview = await server2.client.plugin.get({ installId });
+      return overview.record.status === "active";
+    });
+    const skills = await server2.runtime.pluginService.skillSource.load();
+    expect(
+      skills.find((skill) => skill.name === "writer")?.content.trim()
+    ).toBe("Restored");
+  });
+
+  test("reloads edits through an in-root symlinked skill directory", async () => {
+    const server = await createTestServer("aify-watch-symlink-skill-", {
+      skillHomeDir: makeTempDir("aify-home-"),
+    });
+    servers.push(server);
+    await server.runtime.start();
+
+    const pluginDir = makeTempDir("aify-watch-symlink-plugin-");
+    const realSkillDir = path.join(pluginDir, "real", "summarize");
+    mkdirSync(realSkillDir, { recursive: true });
+    mkdirSync(path.join(pluginDir, "skills"), { recursive: true });
+    writeFileSync(
+      path.join(pluginDir, "aify-plugin.json"),
+      JSON.stringify({
+        manifestVersion: 1,
+        name: "symlink-skill",
+        version: "1.0.0",
+      })
+    );
+    const skillPath = path.join(realSkillDir, "SKILL.md");
+    writeFileSync(
+      skillPath,
+      "---\nname: summarize\ndescription: Summarize text\n---\nLinked v1"
+    );
+    symlinkSync(realSkillDir, path.join(pluginDir, "skills", "summarize"));
+
+    await server.client.plugin.linkLocal({ path: pluginDir });
+    writeFileSync(
+      skillPath,
+      "---\nname: summarize\ndescription: Summarize text\n---\nLinked v2"
+    );
+    await waitFor(async () => {
+      const skills = await server.runtime.pluginService.skillSource.load();
+      return (
+        skills.find((skill) => skill.name === "summarize")?.content.trim() ===
+        "Linked v2"
+      );
+    });
+    const skills = await server.runtime.pluginService.skillSource.load();
+    expect(
+      skills.find((skill) => skill.name === "summarize")?.content.trim()
+    ).toBe("Linked v2");
+  });
+
+  test("reloads edits in an explicit single-skill container", async () => {
+    const server = await createTestServer("aify-watch-single-skill-", {
+      skillHomeDir: makeTempDir("aify-home-"),
+    });
+    servers.push(server);
+    await server.runtime.start();
+
+    const pluginDir = makeTempDir("aify-watch-single-plugin-");
+    const skillDir = path.join(pluginDir, "my-skill");
+    mkdirSync(skillDir, { recursive: true });
+    writeFileSync(
+      path.join(pluginDir, "aify-plugin.json"),
+      JSON.stringify({
+        manifestVersion: 1,
+        name: "single-skill",
+        version: "1.0.0",
+        skills: "./my-skill",
+      })
+    );
+    const skillPath = path.join(skillDir, "SKILL.md");
+    writeFileSync(
+      skillPath,
+      "---\nname: solo\ndescription: Solo skill\n---\nSolo v1"
+    );
+
+    await server.client.plugin.linkLocal({ path: pluginDir });
+    writeFileSync(
+      skillPath,
+      "---\nname: solo\ndescription: Solo skill\n---\nSolo v2"
+    );
+    await waitFor(async () => {
+      const skills = await server.runtime.pluginService.skillSource.load();
+      return (
+        skills.find((skill) => skill.name === "solo")?.content.trim() ===
+        "Solo v2"
+      );
+    });
+    const skills = await server.runtime.pluginService.skillSource.load();
+    expect(skills.find((skill) => skill.name === "solo")?.content.trim()).toBe(
+      "Solo v2"
+    );
+  });
+
+  test("does not follow an escaping symlink file target in the watcher", async () => {
+    const pluginDir = makeTempDir("aify-watch-escape-");
+    const outsideDir = makeTempDir("aify-watch-outside-");
+    const outsideFile = path.join(outsideDir, "mcp.json");
+    writeFileSync(outsideFile, "{}");
+    symlinkSync(outsideFile, path.join(pluginDir, "mcp.json"));
+    let changes = 0;
+    const watcher = createLocalLinkWatcher({
+      debounceMs: 30,
+      fallbackPollMs: 50,
+      onChange: () => {
+        changes += 1;
+      },
+    });
+    try {
+      watcher.watchDirectory("install-escape", pluginDir, {
+        skills: [],
+        files: [path.join(pluginDir, "mcp.json")],
+      });
+      writeFileSync(outsideFile, JSON.stringify({ changed: true }));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 250);
+      });
+      expect(changes).toBe(0);
+    } finally {
+      watcher.close();
+    }
   });
 
   test.skipIf(typeof process.getuid === "function" && process.getuid() === 0)(

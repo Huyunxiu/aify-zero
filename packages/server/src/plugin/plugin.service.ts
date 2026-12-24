@@ -175,6 +175,7 @@ export function createPluginService(options: CreatePluginServiceOptions) {
 
   const recordsById = new Map<string, InstallRecord>();
   const snapshotsById = new Map<string, LoadedPluginSnapshot>();
+  const watchPathsById = new Map<string, PluginWatchPaths>();
   /** Last known MCP server configs per installId so broken/disabled plugins close connections without wiping stored OAuth tokens. */
   const lastKnownMcpByInstallId = new Map<string, McpServerConfig[]>();
   let resolvedMcpNamesById = new Map<string, string>();
@@ -349,6 +350,7 @@ export function createPluginService(options: CreatePluginServiceOptions) {
     if (!existing) {
       recordsById.delete(installId);
       snapshotsById.delete(installId);
+      watchPathsById.delete(installId);
       lastKnownMcpByInstallId.delete(installId);
       await reconcileMcp();
       return null;
@@ -376,6 +378,10 @@ export function createPluginService(options: CreatePluginServiceOptions) {
 
     if (!loaded.ok) {
       snapshotsById.delete(existing.installId);
+      if (loaded.watchPaths !== undefined) {
+        watchPathsById.set(existing.installId, loaded.watchPaths);
+        watcher.updateWatchTargets(existing.installId, loaded.watchPaths);
+      }
       const updated =
         (await repo.update(existing.installId, {
           status: "broken",
@@ -396,6 +402,7 @@ export function createPluginService(options: CreatePluginServiceOptions) {
       componentDiagnostics: loaded.componentDiagnostics,
       watchPaths: loaded.watchPaths,
     });
+    watchPathsById.set(existing.installId, loaded.watchPaths);
 
     const updated =
       (await repo.update(existing.installId, {
@@ -447,6 +454,7 @@ export function createPluginService(options: CreatePluginServiceOptions) {
         const all = await repo.listAll();
         recordsById.clear();
         snapshotsById.clear();
+        watchPathsById.clear();
         lastKnownMcpByInstallId.clear();
 
         for (const record of all) {
@@ -456,7 +464,8 @@ export function createPluginService(options: CreatePluginServiceOptions) {
             watcher.watchDirectory(
               record.installId,
               record.localPath,
-              snapshotsById.get(record.installId)?.watchPaths
+              snapshotsById.get(record.installId)?.watchPaths ??
+                watchPathsById.get(record.installId)
             );
           }
         }
@@ -553,6 +562,7 @@ export function createPluginService(options: CreatePluginServiceOptions) {
           componentDiagnostics: loaded.componentDiagnostics,
           watchPaths: loaded.watchPaths,
         });
+        watchPathsById.set(record.installId, loaded.watchPaths);
 
         watcher.watchDirectory(
           record.installId,
@@ -616,6 +626,7 @@ export function createPluginService(options: CreatePluginServiceOptions) {
         await repo.delete(installId);
         recordsById.delete(installId);
         snapshotsById.delete(installId);
+        watchPathsById.delete(installId);
         lastKnownMcpByInstallId.delete(installId);
         await reconcileMcp();
 
