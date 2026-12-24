@@ -14,9 +14,12 @@ import path from "node:path";
 import {
   AgentSession,
   createSessionAgent,
+  McpExtension,
   SkillExtension,
 } from "@workspace/agent";
 import type { McpConnectionHandle, McpServerConfig } from "@workspace/agent";
+import { mcp_credential_table } from "@workspace/db";
+import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, test } from "vitest";
 
 import {
@@ -158,6 +161,7 @@ describe("local-link plugins, three-way separation, and hot reload", () => {
       server: McpServerConfig;
     }[] = [];
     const server = await createTestServer("aify-plugin-local-link-", {
+      skillHomeDir: makeTempDir("aify-home-"),
       createMcpConnection: createFakeMcpConnection(mcpLog),
     });
     servers.push(server);
@@ -312,6 +316,7 @@ describe("local-link plugins, three-way separation, and hot reload", () => {
       server: McpServerConfig;
     }[] = [];
     const server = await createTestServer("aify-plugin-hot-reload-", {
+      skillHomeDir: makeTempDir("aify-home-"),
       createMcpConnection: createFakeMcpConnection(mcpLog),
     });
     servers.push(server);
@@ -365,9 +370,14 @@ describe("local-link plugins, three-way separation, and hot reload", () => {
       "---\nname: writer\ndescription: Draft notes\n---\nVersion 2 body"
     );
     await waitFor(async () => {
-      const skills = await resolveLoadedSkillNames(server, "session-run-2");
-      return skills.get("writer") === "Version 2 body";
+      const loaded = await server.runtime.pluginService.skillSource.load();
+      return (
+        loaded.find((s) => s.name === "writer")?.content.trim() ===
+        "Version 2 body"
+      );
     });
+    const skillsRun2 = await resolveLoadedSkillNames(server, "session-run-2");
+    expect(skillsRun2.get("writer")).toBe("Version 2 body");
 
     // 2. Edit mcp.json -> triggers McpHost.reconcile -> next acquire opens updated connection.
     writeFileSync(
@@ -455,7 +465,9 @@ describe("local-link plugins, three-way separation, and hot reload", () => {
   });
 
   test("marks missing directory broken without deleting ledger or PLUGIN_DATA, auto-recovers on restore, and supports toggle/uninstall", async () => {
-    const server = await createTestServer("aify-plugin-lifecycle-");
+    const server = await createTestServer("aify-plugin-lifecycle-", {
+      skillHomeDir: makeTempDir("aify-home-"),
+    });
     servers.push(server);
     await server.runtime.start();
     await configureDefaultModel(server);
@@ -540,6 +552,143 @@ describe("local-link plugins, three-way separation, and hot reload", () => {
       deleted: true,
       dataStillExists: true,
       remainingCount: 0,
+    });
+  });
+
+  test("auto-detects directory deletion and restoration via watcher without manual reload", async () => {
+    const server = await createTestServer("aify-plugin-watch-dir-", {
+      skillHomeDir: makeTempDir("aify-home-"),
+    });
+    servers.push(server);
+    await server.runtime.start();
+
+    const parent = makeTempDir("aify-watch-parent-");
+    const pluginDir = path.join(parent, "watched-skill");
+    mkdirSync(pluginDir, { recursive: true });
+    writeFileSync(
+      path.join(pluginDir, "SKILL.md"),
+      "---\nname: watched\ndescription: Watched skill\n---\nInitial"
+    );
+
+    const linked = await server.client.plugin.linkLocal({ path: pluginDir });
+    const { installId } = linked.record;
+
+    rmSync(pluginDir, { recursive: true, force: true });
+    await waitFor(async () => {
+      const item = await server.client.plugin.get({ installId });
+      return item.record.status === "broken";
+    });
+    const brokenItem = await server.client.plugin.get({ installId });
+
+    mkdirSync(pluginDir, { recursive: true });
+    writeFileSync(
+      path.join(pluginDir, "SKILL.md"),
+      "---\nname: watched\ndescription: Watched skill\n---\nRestored"
+    );
+    await waitFor(async () => {
+      const item = await server.client.plugin.get({ installId });
+      return item.record.status === "active";
+    });
+    const recoveredItem = await server.client.plugin.get({ installId });
+
+    expect({
+      brokenStatus: brokenItem.record.status,
+      recoveredStatus: recoveredItem.record.status,
+    }).toStrictEqual({
+      brokenStatus: "broken",
+      recoveredStatus: "active",
+    });
+  });
+
+  test("reloads persisted local-link records on server restart, wires HostAssembly MCP, and preserves OAuth credentials when disabled", async () => {
+    const sharedDir = makeTempDir("aify-plugin-restart-");
+    const pluginDir = makeTempDir("aify-plugin-oauth-");
+    writeFileSync(
+      path.join(pluginDir, "aify-plugin.json"),
+      JSON.stringify({
+        manifestVersion: 1,
+        name: "remote-oauth",
+        version: "1.0.0",
+        mcp: {
+          api: {
+            type: "http",
+            url: "https://api.example.com/mcp",
+            auth: { type: "oauth" },
+          },
+        },
+      })
+    );
+
+    const server1 = await createTestServer("aify-restart-1-", {
+      dir: sharedDir,
+      skillHomeDir: makeTempDir("aify-home-"),
+    });
+    await server1.runtime.start();
+    const linked = await server1.client.plugin.linkLocal({ path: pluginDir });
+    const { installId } = linked.record;
+    await expect(
+      server1.client.plugin.linkLocal({ path: pluginDir })
+    ).rejects.toMatchObject({ code: "PLUGIN_ALREADY_INSTALLED" });
+
+    // Seed an OAuth credential row for this plugin's MCP server.
+    const serverId = `plugin:${installId}:api`;
+    await server1.db.insert(mcp_credential_table).values({
+      serverId,
+      kind: "tokens",
+      generation: 1,
+      content: { access_token: "tok-123" },
+    });
+
+    // Disabling must preserve stored OAuth credentials while closing connections.
+    await server1.client.plugin.setEnabled({ installId, enabled: false });
+    const credsAfterDisable = await server1.db
+      .select()
+      .from(mcp_credential_table)
+      .where(eq(mcp_credential_table.serverId, serverId));
+    await server1.client.plugin.setEnabled({ installId, enabled: true });
+    await server1.close();
+
+    // Restart second server against the same DB: pluginService.start() reloads the record.
+    const server2 = await createTestServer("aify-restart-2-", {
+      dir: sharedDir,
+      skillHomeDir: makeTempDir("aify-home-"),
+    });
+    servers.push(server2);
+    await server2.runtime.start();
+    await configureDefaultModel(server2);
+
+    const host = await server2.runtime.resolveSessionHost({
+      sessionId: "restart-session",
+      botId: "default",
+      model: { providerId: "test-provider", modelId: "test-model" },
+    });
+    const mcpExt = host.extensions?.find(
+      (ext): ext is McpExtension => ext instanceof McpExtension
+    );
+    const overview = await server2.client.plugin.get({ installId });
+
+    // Uninstalling with deleteData: true deletes both OAuth credentials and PLUGIN_DATA.
+    const dataDir = server2.runtime.paths.getPluginDataDir(installId);
+    await server2.client.plugin.uninstall({ installId, deleteData: true });
+    const credsAfterUninstall = await server2.db
+      .select()
+      .from(mcp_credential_table)
+      .where(eq(mcp_credential_table.serverId, serverId));
+
+    expect({
+      credsPreservedOnDisable: credsAfterDisable.length,
+      reloadedStatus: overview.record.status,
+      hasMcpExtension: mcpExt !== undefined,
+      activeMcpCountAfterRestart: overview.mcpServers.length,
+      credsClearedOnUninstall: credsAfterUninstall.length,
+      dataDeletedOnUninstall: !existsSync(dataDir),
+    }).toStrictEqual({
+      credsPreservedOnDisable: 1,
+      reloadedStatus: "active",
+      hasMcpExtension: true,
+      activeMcpCountAfterRestart: 1,
+      credsClearedOnUninstall: 0,
+      dataDeletedOnUninstall: true,
     });
   });
 });

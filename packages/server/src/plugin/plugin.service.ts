@@ -4,7 +4,10 @@ import path from "node:path";
 
 import type { McpServerConfig } from "@workspace/agent";
 import { isValidMcpServerName } from "@workspace/agent/mcp";
-import { DEFAULT_HOST_VERSION } from "@workspace/shared/plugin";
+import {
+  countPluginHooks,
+  DEFAULT_HOST_VERSION,
+} from "@workspace/shared/plugin";
 import type {
   InstallRecord,
   ManifestWarning,
@@ -65,7 +68,10 @@ export interface CreatePluginServiceOptions {
   readonly paths: DataPaths;
   readonly mcpHost: Pick<McpHost, "reconcile">;
   readonly currentHostVersion?: string;
-  readonly watchDebounceMs?: number;
+}
+
+function pluginMcpServerId(installId: string, serverKey: string): string {
+  return `plugin:${installId}:${serverKey}`;
 }
 
 function slugifySegment(raw: string): string {
@@ -74,6 +80,12 @@ function slugifySegment(raw: string): string {
     .replaceAll(/[^a-z0-9-]+/g, "-")
     .replaceAll(/--+/g, "-")
     .replaceAll(/^-+|-+$/g, "");
+}
+
+function suffixWithHash(base: string, hashSeed: string): string {
+  const hash = createHash("sha256").update(hashSeed).digest("hex").slice(0, 4);
+  const prefix = base.slice(0, 27).replaceAll(/[-_]+$/g, "") || "plugin";
+  return `${prefix}-${hash}`;
 }
 
 /**
@@ -97,12 +109,7 @@ export function buildPluginMcpServerName(input: {
     return base;
   }
 
-  const hash = createHash("sha256")
-    .update(`${input.canonicalId}:${input.serverKey}`)
-    .digest("hex")
-    .slice(0, 4);
-  const prefix = base.slice(0, 27).replaceAll(/[-_]+$/g, "") || "plugin";
-  return `${prefix}-${hash}`;
+  return suffixWithHash(base, `${input.canonicalId}:${input.serverKey}`);
 }
 
 function mapLoadFailureToApiError(
@@ -155,15 +162,8 @@ function mapLoadFailureToApiError(
   }
 }
 
-function countHooks(hooks: PluginHooksSpec): number {
-  return Object.values(hooks).reduce(
-    (sum, handlers) => sum + (handlers?.length ?? 0),
-    0
-  );
-}
-
 /**
- * Host service owning Plugin Install Records, immutable/local-link loading,
+ * Host service owning Install Records, immutable/local-link loading,
  * debounced hot reload, and MCP Host reconciliation.
  */
 export function createPluginService(options: CreatePluginServiceOptions) {
@@ -172,6 +172,11 @@ export function createPluginService(options: CreatePluginServiceOptions) {
 
   const recordsById = new Map<string, InstallRecord>();
   const snapshotsById = new Map<string, LoadedPluginSnapshot>();
+  /** Last known MCP server configs per installId so broken/disabled plugins close connections without wiping stored OAuth tokens. */
+  const lastKnownMcpByInstallId = new Map<string, McpServerConfig[]>();
+  /** Single authoritative map of resolved runtime MCP server names keyed by `plugin:<installId>:<serverKey>`. */
+  let resolvedMcpNamesById = new Map<string, string>();
+  let reconcileMcpSnapshot: McpServerConfig[] = [];
   let activeMcpSnapshot: McpServerConfig[] = [];
   let mutationQueue: Promise<void> = Promise.resolve();
 
@@ -184,66 +189,118 @@ export function createPluginService(options: CreatePluginServiceOptions) {
     return next;
   };
 
-  const resolveRecordDir = (record: InstallRecord): string => {
+  const resolveRecordDir = (record: InstallRecord): string | null => {
     if (record.installMode === "local-link") {
-      return record.localPath ?? "";
+      return record.localPath;
     }
     return paths.getPluginRevisionDir(record.installId, record.activeRevision);
   };
 
-  const computeActiveMcpServers = (): McpServerConfig[] => {
-    const servers: McpServerConfig[] = [];
-    const seenNames = new Set<string>();
-
+  const activeSnapshots = (): {
+    readonly record: InstallRecord;
+    readonly snapshot: LoadedPluginSnapshot;
+  }[] => {
+    const active: {
+      readonly record: InstallRecord;
+      readonly snapshot: LoadedPluginSnapshot;
+    }[] = [];
     for (const record of recordsById.values()) {
       if (!record.enabled || record.status !== "active") {
         continue;
       }
       const snapshot = snapshotsById.get(record.installId);
-      if (!snapshot) {
+      if (snapshot) {
+        active.push({ record, snapshot });
+      }
+    }
+    return active;
+  };
+
+  /**
+   * Recompute authoritative MCP server runtime names and reconciliation snapshots.
+   *
+   * - Active, enabled servers enter both `activeMcpSnapshot` and `reconcileMcpSnapshot` (`enabled: true`).
+   * - Disabled or broken plugins emit their last-known servers with `enabled: false` in `reconcileMcpSnapshot`
+   *   so `McpHost.reconcile` closes connections while preserving stored OAuth credentials.
+   * - Uninstalled plugins are omitted so `McpHost.reconcile` cleans up both connections and credentials.
+   */
+  const rebuildMcpSnapshots = (): {
+    readonly active: McpServerConfig[];
+    readonly reconcile: McpServerConfig[];
+    readonly namesById: Map<string, string>;
+  } => {
+    const active: McpServerConfig[] = [];
+    const reconcile: McpServerConfig[] = [];
+    const namesById = new Map<string, string>();
+    const seenNames = new Set<string>();
+
+    for (const record of recordsById.values()) {
+      const snapshot = snapshotsById.get(record.installId);
+      if (snapshot) {
+        const disabled = new Set(record.disabledComponents);
+        const pluginConfigs: McpServerConfig[] = [];
+
+        for (const spec of snapshot.mcpServers) {
+          const id = pluginMcpServerId(record.installId, spec.serverKey);
+          let name = buildPluginMcpServerName({
+            canonicalId: record.canonicalId,
+            pluginName: snapshot.manifest.name,
+            serverKey: spec.serverKey,
+            serverCount: snapshot.mcpServers.length,
+          });
+          if (seenNames.has(name)) {
+            name = suffixWithHash(
+              name,
+              `${record.installId}:${spec.serverKey}`
+            );
+          }
+          seenNames.add(name);
+          namesById.set(id, name);
+
+          const isEnabled =
+            record.enabled &&
+            record.status === "active" &&
+            !disabled.has(`mcp:${spec.serverKey}`);
+          const config: McpServerConfig = {
+            id,
+            name,
+            enabled: isEnabled,
+            autoApprove: false,
+            exposure: "deferred",
+            ...(spec.auth === undefined ? {} : { auth: spec.auth }),
+            transport: spec.transport,
+          };
+          pluginConfigs.push(config);
+          reconcile.push(config);
+          if (isEnabled) {
+            active.push(config);
+          }
+        }
+
+        lastKnownMcpByInstallId.set(record.installId, pluginConfigs);
         continue;
       }
-      const disabled = new Set(record.disabledComponents);
-      for (const spec of snapshot.mcpServers) {
-        if (disabled.has(`mcp:${spec.serverKey}`)) {
-          continue;
-        }
-        let name = buildPluginMcpServerName({
-          canonicalId: record.canonicalId,
-          pluginName: snapshot.manifest.name,
-          serverKey: spec.serverKey,
-          serverCount: snapshot.mcpServers.length,
-        });
-        if (seenNames.has(name)) {
-          const suffix = createHash("sha256")
-            .update(`${record.installId}:${spec.serverKey}`)
-            .digest("hex")
-            .slice(0, 4);
-          const trimmed =
-            name.slice(0, 27).replaceAll(/[-_]+$/g, "") || "plugin";
-          name = `${trimmed}-${suffix}`;
-        }
-        seenNames.add(name);
 
-        servers.push({
-          id: `plugin:${record.installId}:${spec.serverKey}`,
-          name,
-          enabled: true,
-          autoApprove: false,
-          exposure: "deferred",
-          transport: spec.transport,
-        });
+      // Broken record: keep last-known MCP configs with `enabled: false` so
+      // McpHost closes live connections without wiping stored OAuth tokens.
+      const previousKnown = lastKnownMcpByInstallId.get(record.installId);
+      if (previousKnown) {
+        for (const known of previousKnown) {
+          reconcile.push({ ...known, enabled: false });
+        }
       }
     }
 
-    return servers;
+    return { active, reconcile, namesById };
   };
 
   const reconcileMcp = async (): Promise<void> => {
-    const previous = activeMcpSnapshot;
-    const next = computeActiveMcpServers();
-    activeMcpSnapshot = next;
-    await mcpHost.reconcile(previous, next);
+    const previous = reconcileMcpSnapshot;
+    const next = rebuildMcpSnapshots();
+    activeMcpSnapshot = next.active;
+    reconcileMcpSnapshot = next.reconcile;
+    resolvedMcpNamesById = next.namesById;
+    await mcpHost.reconcile(previous, next.reconcile);
   };
 
   const toOverview = (record: InstallRecord): PluginOverviewItem => {
@@ -257,21 +314,27 @@ export function createPluginService(options: CreatePluginServiceOptions) {
         description: skill.description,
         location: skill.location,
       })),
-      mcpServers: (snapshot?.mcpServers ?? []).map((server) => ({
-        serverKey: server.serverKey,
-        runtimeName: buildPluginMcpServerName({
-          canonicalId: record.canonicalId,
-          pluginName: snapshot?.manifest.name ?? record.canonicalId,
+      mcpServers: (snapshot?.mcpServers ?? []).map((server) => {
+        const id = pluginMcpServerId(record.installId, server.serverKey);
+        const runtimeName =
+          resolvedMcpNamesById.get(id) ??
+          buildPluginMcpServerName({
+            canonicalId: record.canonicalId,
+            pluginName: snapshot?.manifest.name ?? record.canonicalId,
+            serverKey: server.serverKey,
+            serverCount: snapshot?.mcpServers.length ?? 1,
+          });
+        return {
           serverKey: server.serverKey,
-          serverCount: snapshot?.mcpServers.length ?? 1,
-        }),
-        exposure: server.exposure,
-        ...(server.recommendedExposure === undefined
-          ? {}
-          : { recommendedExposure: server.recommendedExposure }),
-        transportType: server.transport.type,
-      })),
-      hookCount: snapshot ? countHooks(snapshot.hooks) : 0,
+          runtimeName,
+          exposure: server.exposure,
+          ...(server.recommendedExposure === undefined
+            ? {}
+            : { recommendedExposure: server.recommendedExposure }),
+          transportType: server.transport.type,
+        };
+      }),
+      hookCount: snapshot ? countPluginHooks(snapshot.hooks) : 0,
       warnings: snapshot?.warnings ?? [],
       componentDiagnostics: snapshot?.componentDiagnostics ?? [],
     };
@@ -284,11 +347,24 @@ export function createPluginService(options: CreatePluginServiceOptions) {
     if (!existing) {
       recordsById.delete(installId);
       snapshotsById.delete(installId);
+      lastKnownMcpByInstallId.delete(installId);
       await reconcileMcp();
       return null;
     }
 
     const dirPath = resolveRecordDir(existing);
+    if (dirPath === null) {
+      snapshotsById.delete(existing.installId);
+      const updated =
+        (await repo.update(existing.installId, {
+          status: "broken",
+          errorSummary: "Install Record is missing its localPath.",
+        })) ?? existing;
+      recordsById.set(updated.installId, updated);
+      await reconcileMcp();
+      return toOverview(updated);
+    }
+
     const dataDir = paths.ensurePluginDataDir(existing.installId);
     const loaded = loadPluginDirectory(dirPath, {
       pluginDataDir: dataDir,
@@ -308,7 +384,7 @@ export function createPluginService(options: CreatePluginServiceOptions) {
       return toOverview(updated);
     }
 
-    const nextSnapshot: LoadedPluginSnapshot = {
+    snapshotsById.set(existing.installId, {
       rootPath: loaded.rootPath,
       manifest: loaded.manifest,
       skills: loaded.skills,
@@ -316,8 +392,7 @@ export function createPluginService(options: CreatePluginServiceOptions) {
       hooks: loaded.hooks,
       warnings: loaded.warnings,
       componentDiagnostics: loaded.componentDiagnostics,
-    };
-    snapshotsById.set(existing.installId, nextSnapshot);
+    });
 
     const updated =
       (await repo.update(existing.installId, {
@@ -333,9 +408,6 @@ export function createPluginService(options: CreatePluginServiceOptions) {
   };
 
   const watcher = createLocalLinkWatcher({
-    ...(options.watchDebounceMs === undefined
-      ? {}
-      : { debounceMs: options.watchDebounceMs }),
     onChange: async (installId) => {
       await serialize(async () => {
         await reloadOneLocked(installId);
@@ -345,14 +417,7 @@ export function createPluginService(options: CreatePluginServiceOptions) {
 
   const getActiveSkillEntries = (): PluginSkillEntry[] => {
     const entries: PluginSkillEntry[] = [];
-    for (const record of recordsById.values()) {
-      if (!record.enabled || record.status !== "active") {
-        continue;
-      }
-      const snapshot = snapshotsById.get(record.installId);
-      if (!snapshot) {
-        continue;
-      }
+    for (const { record, snapshot } of activeSnapshots()) {
       const disabled = new Set(record.disabledComponents);
       for (const skill of snapshot.skills) {
         if (disabled.has(`skill:${skill.name}`)) {
@@ -378,6 +443,7 @@ export function createPluginService(options: CreatePluginServiceOptions) {
         const all = await repo.listAll();
         recordsById.clear();
         snapshotsById.clear();
+        lastKnownMcpByInstallId.clear();
 
         for (const record of all) {
           recordsById.set(record.installId, record);
@@ -396,10 +462,7 @@ export function createPluginService(options: CreatePluginServiceOptions) {
 
     async list(): Promise<PluginOverviewItem[]> {
       const records = await repo.listAll();
-      return records.map((record) => {
-        recordsById.set(record.installId, record);
-        return toOverview(record);
-      });
+      return records.map((record) => toOverview(record));
     },
 
     async get(installId: string): Promise<PluginOverviewItem> {
@@ -407,7 +470,6 @@ export function createPluginService(options: CreatePluginServiceOptions) {
       if (!record) {
         throw new ApiError("PLUGIN_NOT_FOUND", { data: { installId } });
       }
-      recordsById.set(record.installId, record);
       return toOverview(record);
     },
 
@@ -541,6 +603,7 @@ export function createPluginService(options: CreatePluginServiceOptions) {
         await repo.delete(installId);
         recordsById.delete(installId);
         snapshotsById.delete(installId);
+        lastKnownMcpByInstallId.delete(installId);
         await reconcileMcp();
 
         if (uninstallOptions.deleteData) {
@@ -559,12 +622,8 @@ export function createPluginService(options: CreatePluginServiceOptions) {
 
     getActiveReadOnlyDirs(): string[] {
       const dirs: string[] = [];
-      for (const record of recordsById.values()) {
-        if (!record.enabled || record.status !== "active") {
-          continue;
-        }
-        const snapshot = snapshotsById.get(record.installId);
-        if (snapshot && existsSync(snapshot.rootPath)) {
+      for (const { snapshot } of activeSnapshots()) {
+        if (existsSync(snapshot.rootPath)) {
           dirs.push(snapshot.rootPath);
         }
       }
@@ -581,19 +640,32 @@ export function createPluginService(options: CreatePluginServiceOptions) {
         readonly canonicalId: string;
         readonly hooks: PluginHooksSpec;
       }[] = [];
-      for (const record of recordsById.values()) {
-        if (!record.enabled || record.status !== "active") {
-          continue;
+      for (const { record, snapshot } of activeSnapshots()) {
+        const disabled = new Set(record.disabledComponents);
+        const filtered: Record<
+          string,
+          NonNullable<PluginHooksSpec["PreToolUse"]>
+        > = {};
+        for (const [event, handlers] of Object.entries(snapshot.hooks)) {
+          if (!handlers) {
+            continue;
+          }
+          const kept = handlers.filter(
+            (handler) =>
+              handler.id === undefined || !disabled.has(`hook:${handler.id}`)
+          );
+          if (kept.length > 0) {
+            filtered[event] = kept;
+          }
         }
-        const snapshot = snapshotsById.get(record.installId);
-        if (!snapshot || countHooks(snapshot.hooks) === 0) {
-          continue;
+        const hooksSpec = filtered as PluginHooksSpec;
+        if (countPluginHooks(hooksSpec) > 0) {
+          result.push({
+            installId: record.installId,
+            canonicalId: record.canonicalId,
+            hooks: hooksSpec,
+          });
         }
-        result.push({
-          installId: record.installId,
-          canonicalId: record.canonicalId,
-          hooks: snapshot.hooks,
-        });
       }
       return result;
     },

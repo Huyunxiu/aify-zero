@@ -7,10 +7,11 @@ import {
 } from "node:fs";
 import path from "node:path";
 
-import type { McpServerTransport } from "@workspace/agent";
-import { getStringField, parseSkillSource } from "@workspace/agent/skill";
+import type { McpAuth, McpServerTransport } from "@workspace/agent";
+import { parseSkillDocument } from "@workspace/agent/skill";
 import type { SkillDiagnostic, SkillMetadata } from "@workspace/agent/skill";
 import {
+  countPluginHooks,
   DEFAULT_HOST_VERSION,
   hasPhase1RunnableCapabilities,
   isValidPluginName,
@@ -23,6 +24,7 @@ import {
 import type {
   InstallRecordFormat,
   InstallRecordKind,
+  ManifestValidationError,
   ManifestWarning,
   PluginHookEvent,
   PluginHookHandlerSpec,
@@ -33,12 +35,14 @@ import type {
 
 import {
   assertExistingPathContained,
+  lstatExists,
   PathContainmentError,
   PLUGIN_DATA_TOKEN,
   PLUGIN_ROOT_TOKEN,
   resolveContainedPackagePath,
   resolveStdioCwd,
 } from "./path-containment";
+import type { PluginPathContext } from "./path-containment";
 
 export const AIFY_MANIFEST_FILENAME = "aify-plugin.json";
 export const AGENT_PLUGIN_MANIFEST_FILENAME = "plugin.json";
@@ -67,6 +71,7 @@ export interface LoadedPluginMcpServer {
   readonly exposure: "deferred";
   /** Optional UI recommendation when the manifest declared `exposure: "direct"`. */
   readonly recommendedExposure?: "direct";
+  readonly auth?: McpAuth;
   readonly description?: string;
   readonly transport: McpServerTransport;
 }
@@ -122,34 +127,22 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function toSkillMetadata(data: unknown): SkillMetadata {
-  if (!isRecord(data)) {
-    return {};
-  }
-  return data;
-}
-
-function substitutePlaceholders(
-  value: string,
-  pluginRootReal: string,
-  pluginDataDir: string
-): string {
+function substitutePlaceholders(value: string, ctx: PluginPathContext): string {
   return value
-    .replaceAll(PLUGIN_ROOT_TOKEN, pluginRootReal)
-    .replaceAll(PLUGIN_DATA_TOKEN, pluginDataDir);
+    .replaceAll(PLUGIN_ROOT_TOKEN, ctx.rootReal)
+    .replaceAll(PLUGIN_DATA_TOKEN, ctx.dataDir);
 }
 
 function substituteRecord(
   record: Record<string, string> | undefined,
-  pluginRootReal: string,
-  pluginDataDir: string
+  ctx: PluginPathContext
 ): Record<string, string> {
   if (!record) {
     return {};
   }
   const result: Record<string, string> = {};
   for (const [key, val] of Object.entries(record)) {
-    result[key] = substitutePlaceholders(val, pluginRootReal, pluginDataDir);
+    result[key] = substitutePlaceholders(val, ctx);
   }
   return result;
 }
@@ -194,43 +187,95 @@ function parseSkillFile(
     };
   }
 
-  const parsedResult = parseSkillSource(source);
-  if (!parsedResult) {
+  const document = parseSkillDocument(source, fallbackName);
+  if (!document) {
     return {
       ok: false,
       message: `Unparsable SKILL.md front matter at "${skillFilePath}".`,
     };
   }
 
-  const { parsed, recovered } = parsedResult;
-  const metadata = toSkillMetadata(parsed.data);
-  const declaredName = getStringField(metadata.name);
-  const name = declaredName ?? fallbackName;
-  const description = getStringField(metadata.description) ?? "";
-
-  const diagnostics: SkillDiagnostic[] = [];
-  if (recovered) {
-    diagnostics.push({ code: "front-matter-recovered" });
-  }
-  if (declaredName && declaredName !== fallbackName) {
-    diagnostics.push({ code: "name-mismatch", detail: fallbackName });
-  }
-  if (description === "") {
-    diagnostics.push({ code: "missing-description" });
-  }
-
   return {
     ok: true,
     skill: {
-      name,
-      description,
-      content: parsed.content,
+      name: document.name,
+      description: document.description,
+      content: document.content,
       location: skillFilePath,
       dirPath: path.dirname(skillFilePath),
-      metadata,
-      ...(diagnostics.length > 0 ? { diagnostics } : {}),
+      metadata: document.metadata,
+      ...(document.diagnostics === undefined
+        ? {}
+        : { diagnostics: document.diagnostics }),
     },
   };
+}
+
+/**
+ * Load one JSON component map (`mcp.json` or `hooks.json`) from an inline map,
+ * an explicit `./` manifest file reference, or an auto-discovered sibling file.
+ */
+function loadJsonComponentMap(input: {
+  readonly pluginRootReal: string;
+  readonly componentType: "mcp" | "hook";
+  readonly inlineMap: Record<string, unknown> | undefined;
+  readonly fileRef: string | undefined;
+  readonly defaultFilename: string;
+  readonly wrapperKey: string;
+  readonly componentDiagnostics: PluginComponentDiagnostic[];
+}): Record<string, unknown> | undefined {
+  if (input.inlineMap !== undefined) {
+    const unwrapped = input.inlineMap[input.wrapperKey];
+    return isRecord(unwrapped) ? unwrapped : input.inlineMap;
+  }
+
+  let fileReal: string;
+  let label: string;
+
+  if (input.fileRef !== undefined) {
+    fileReal = resolveContainedPackagePath(
+      input.pluginRootReal,
+      input.fileRef,
+      {
+        allowMissing: false,
+      }
+    );
+    label = input.fileRef;
+  } else {
+    const defaultCandidate = path.join(
+      input.pluginRootReal,
+      input.defaultFilename
+    );
+    if (!lstatExists(defaultCandidate)) {
+      return undefined;
+    }
+    fileReal = assertExistingPathContained(
+      input.pluginRootReal,
+      defaultCandidate
+    );
+    label = input.defaultFilename;
+  }
+
+  const parsed = readJsonFile(fileReal);
+  if (!parsed.ok) {
+    input.componentDiagnostics.push({
+      componentType: input.componentType,
+      componentKey: `${input.componentType}:${label}`,
+      message: `Failed to parse "${label}": ${parsed.message}`,
+    });
+    return undefined;
+  }
+  if (!isRecord(parsed.value)) {
+    input.componentDiagnostics.push({
+      componentType: input.componentType,
+      componentKey: `${input.componentType}:${label}`,
+      message: `"${label}" must be a JSON object.`,
+    });
+    return undefined;
+  }
+
+  const wrapped = parsed.value[input.wrapperKey];
+  return isRecord(wrapped) ? wrapped : parsed.value;
 }
 
 /**
@@ -250,14 +295,7 @@ function loadSkillsFromRoot(
 
   const loadOneSkillDir = (dirPathReal: string) => {
     const skillMdCandidate = path.join(dirPathReal, SKILL_FILENAME);
-    let hasSkillMd = false;
-    try {
-      lstatSync(skillMdCandidate);
-      hasSkillMd = true;
-    } catch {
-      hasSkillMd = false;
-    }
-    if (!hasSkillMd) {
+    if (!lstatExists(skillMdCandidate)) {
       return;
     }
 
@@ -295,15 +333,12 @@ function loadSkillsFromRoot(
       );
     } else {
       const candidate = path.join(pluginRootReal, DEFAULT_SKILLS_DIRNAME);
-      try {
-        lstatSync(candidate);
-      } catch {
+      if (!lstatExists(candidate)) {
         return;
       }
       containerReal = assertExistingPathContained(pluginRootReal, candidate);
     }
 
-    // If an explicit entry points directly to a directory with SKILL.md (or SKILL.md itself)
     const stat = lstatSync(containerReal);
     if (stat.isFile()) {
       if (path.basename(containerReal) === SKILL_FILENAME) {
@@ -327,15 +362,7 @@ function loadSkillsFromRoot(
       return;
     }
 
-    const directSkillCandidate = path.join(containerReal, SKILL_FILENAME);
-    let hasDirectSkill = false;
-    try {
-      lstatSync(directSkillCandidate);
-      hasDirectSkill = true;
-    } catch {
-      hasDirectSkill = false;
-    }
-    if (explicit && hasDirectSkill) {
+    if (explicit && lstatExists(path.join(containerReal, SKILL_FILENAME))) {
       loadOneSkillDir(containerReal);
       return;
     }
@@ -347,8 +374,7 @@ function loadSkillsFromRoot(
     for (const entry of entries) {
       const childPath = path.join(containerReal, entry.name);
       const childReal = assertExistingPathContained(pluginRootReal, childPath);
-      const childStat = lstatSync(childReal);
-      if (!childStat.isDirectory()) {
+      if (!lstatSync(childReal).isDirectory()) {
         continue;
       }
       loadOneSkillDir(childReal);
@@ -371,29 +397,18 @@ function loadSkillsFromRoot(
 function normalizeMcpServerEntry(
   serverKey: string,
   spec: PluginMcpServerSpec,
-  pluginRootReal: string,
-  pluginDataDir: string
+  ctx: PluginPathContext
 ): LoadedPluginMcpServer {
   const recommendedExposure =
     spec.exposure === "direct" ? ("direct" as const) : undefined;
 
   if (spec.command !== undefined) {
-    const resolvedCwd = resolveStdioCwd(
-      pluginRootReal,
-      pluginDataDir,
-      spec.cwd
-    );
+    const resolvedCwd = resolveStdioCwd(ctx, spec.cwd);
     const transport: McpServerTransport = {
       type: "stdio",
-      command: substitutePlaceholders(
-        spec.command,
-        pluginRootReal,
-        pluginDataDir
-      ),
-      args: (spec.args ?? []).map((arg) =>
-        substitutePlaceholders(arg, pluginRootReal, pluginDataDir)
-      ),
-      env: substituteRecord(spec.env, pluginRootReal, pluginDataDir),
+      command: substitutePlaceholders(spec.command, ctx),
+      args: (spec.args ?? []).map((arg) => substitutePlaceholders(arg, ctx)),
+      env: substituteRecord(spec.env, ctx),
       ...(resolvedCwd === undefined ? {} : { cwd: resolvedCwd }),
     };
 
@@ -410,16 +425,10 @@ function normalizeMcpServerEntry(
   }
 
   const remoteType = spec.type === "sse" ? "sse" : "http";
-  const resolvedUrl = substitutePlaceholders(
-    spec.url ?? "",
-    pluginRootReal,
-    pluginDataDir
-  );
-  // Validate URL format after placeholder resolution (allow placeholder templates like ${config.url} as-is until config injection in Slice 3).
   const transport: McpServerTransport = {
     type: remoteType,
-    url: resolvedUrl,
-    headers: substituteRecord(spec.headers, pluginRootReal, pluginDataDir),
+    url: substitutePlaceholders(spec.url ?? "", ctx),
+    headers: substituteRecord(spec.headers, ctx),
   };
 
   return {
@@ -427,6 +436,7 @@ function normalizeMcpServerEntry(
     autoApprove: false,
     exposure: "deferred",
     ...(recommendedExposure === undefined ? {} : { recommendedExposure }),
+    ...(spec.auth === undefined ? {} : { auth: spec.auth }),
     ...(spec.description === undefined
       ? {}
       : { description: spec.description }),
@@ -435,75 +445,23 @@ function normalizeMcpServerEntry(
 }
 
 function loadMcpFromRoot(
-  pluginRootReal: string,
-  pluginDataDir: string,
+  ctx: PluginPathContext,
   mcpField: string | Record<string, PluginMcpServerSpec> | undefined,
+  rawInlineMcp: Record<string, unknown> | undefined,
   componentDiagnostics: PluginComponentDiagnostic[]
 ): LoadedPluginMcpServer[] {
-  let rawEntries: Record<string, unknown> | undefined;
-
-  if (typeof mcpField === "string") {
-    const fileReal = resolveContainedPackagePath(pluginRootReal, mcpField, {
-      allowMissing: false,
-    });
-    const parsed = readJsonFile(fileReal);
-    if (!parsed.ok) {
-      componentDiagnostics.push({
-        componentType: "mcp",
-        componentKey: `mcp:${mcpField}`,
-        message: `Failed to parse MCP config "${mcpField}": ${parsed.message}`,
-      });
-      return [];
-    }
-    if (!isRecord(parsed.value)) {
-      componentDiagnostics.push({
-        componentType: "mcp",
-        componentKey: `mcp:${mcpField}`,
-        message: `MCP config "${mcpField}" must be a JSON object.`,
-      });
-      return [];
-    }
-    rawEntries = isRecord(parsed.value.mcpServers)
-      ? parsed.value.mcpServers
-      : parsed.value;
-  } else if (mcpField !== undefined) {
-    rawEntries = mcpField;
-  } else {
-    const defaultCandidate = path.join(pluginRootReal, DEFAULT_MCP_FILENAME);
-    let exists = false;
-    try {
-      lstatSync(defaultCandidate);
-      exists = true;
-    } catch {
-      exists = false;
-    }
-    if (!exists) {
-      return [];
-    }
-    const fileReal = assertExistingPathContained(
-      pluginRootReal,
-      defaultCandidate
-    );
-    const parsed = readJsonFile(fileReal);
-    if (!parsed.ok) {
-      componentDiagnostics.push({
-        componentType: "mcp",
-        componentKey: `mcp:${DEFAULT_MCP_FILENAME}`,
-        message: `Failed to parse ${DEFAULT_MCP_FILENAME}: ${parsed.message}`,
-      });
-      return [];
-    }
-    if (!isRecord(parsed.value)) {
-      componentDiagnostics.push({
-        componentType: "mcp",
-        componentKey: `mcp:${DEFAULT_MCP_FILENAME}`,
-        message: `${DEFAULT_MCP_FILENAME} must be a JSON object.`,
-      });
-      return [];
-    }
-    rawEntries = isRecord(parsed.value.mcpServers)
-      ? parsed.value.mcpServers
-      : parsed.value;
+  const rawEntries = loadJsonComponentMap({
+    pluginRootReal: ctx.rootReal,
+    componentType: "mcp",
+    inlineMap:
+      rawInlineMcp ?? (typeof mcpField === "object" ? mcpField : undefined),
+    fileRef: typeof mcpField === "string" ? mcpField : undefined,
+    defaultFilename: DEFAULT_MCP_FILENAME,
+    wrapperKey: "mcpServers",
+    componentDiagnostics,
+  });
+  if (!rawEntries) {
+    return [];
   }
 
   const servers: LoadedPluginMcpServer[] = [];
@@ -522,14 +480,7 @@ function loadMcpFromRoot(
     }
 
     // Path containment violations on stdio cwd propagate as package errors.
-    servers.push(
-      normalizeMcpServerEntry(
-        serverKey,
-        validated.data,
-        pluginRootReal,
-        pluginDataDir
-      )
-    );
+    servers.push(normalizeMcpServerEntry(serverKey, validated.data, ctx));
   }
 
   return servers;
@@ -565,75 +516,26 @@ function normalizeRawHookEntry(
 }
 
 function loadHooksFromRoot(
-  pluginRootReal: string,
-  pluginDataDir: string,
+  ctx: PluginPathContext,
   hooksField: string | PluginHooksSpec | undefined,
+  rawInlineHooks: Record<string, unknown> | undefined,
   componentDiagnostics: PluginComponentDiagnostic[]
 ): PluginHooksSpec {
-  let rawEvents: Record<string, unknown> | undefined;
-
-  if (typeof hooksField === "string") {
-    const fileReal = resolveContainedPackagePath(pluginRootReal, hooksField, {
-      allowMissing: false,
-    });
-    const parsed = readJsonFile(fileReal);
-    if (!parsed.ok) {
-      componentDiagnostics.push({
-        componentType: "hook",
-        componentKey: `hook:${hooksField}`,
-        message: `Failed to parse hooks file "${hooksField}": ${parsed.message}`,
-      });
-      return {};
-    }
-    if (!isRecord(parsed.value)) {
-      componentDiagnostics.push({
-        componentType: "hook",
-        componentKey: `hook:${hooksField}`,
-        message: `Hooks file "${hooksField}" must be a JSON object.`,
-      });
-      return {};
-    }
-    rawEvents = isRecord(parsed.value.hooks)
-      ? parsed.value.hooks
-      : parsed.value;
-  } else if (hooksField !== undefined) {
-    rawEvents = hooksField as Record<string, unknown>;
-  } else {
-    const defaultCandidate = path.join(pluginRootReal, DEFAULT_HOOKS_FILENAME);
-    let exists = false;
-    try {
-      lstatSync(defaultCandidate);
-      exists = true;
-    } catch {
-      exists = false;
-    }
-    if (!exists) {
-      return {};
-    }
-    const fileReal = assertExistingPathContained(
-      pluginRootReal,
-      defaultCandidate
-    );
-    const parsed = readJsonFile(fileReal);
-    if (!parsed.ok) {
-      componentDiagnostics.push({
-        componentType: "hook",
-        componentKey: `hook:${DEFAULT_HOOKS_FILENAME}`,
-        message: `Failed to parse ${DEFAULT_HOOKS_FILENAME}: ${parsed.message}`,
-      });
-      return {};
-    }
-    if (!isRecord(parsed.value)) {
-      componentDiagnostics.push({
-        componentType: "hook",
-        componentKey: `hook:${DEFAULT_HOOKS_FILENAME}`,
-        message: `${DEFAULT_HOOKS_FILENAME} must be a JSON object.`,
-      });
-      return {};
-    }
-    rawEvents = isRecord(parsed.value.hooks)
-      ? parsed.value.hooks
-      : parsed.value;
+  const rawEvents = loadJsonComponentMap({
+    pluginRootReal: ctx.rootReal,
+    componentType: "hook",
+    inlineMap:
+      rawInlineHooks ??
+      (typeof hooksField === "object"
+        ? (hooksField as Record<string, unknown>)
+        : undefined),
+    fileRef: typeof hooksField === "string" ? hooksField : undefined,
+    defaultFilename: DEFAULT_HOOKS_FILENAME,
+    wrapperKey: "hooks",
+    componentDiagnostics,
+  });
+  if (!rawEvents) {
+    return {};
   }
 
   const hooks: Record<string, PluginHookHandlerSpec[]> = {};
@@ -672,30 +574,18 @@ function loadHooksFromRoot(
       }
 
       const { handler } = normalized;
-      const resolvedCwd = resolveStdioCwd(
-        pluginRootReal,
-        pluginDataDir,
-        handler.cwd
-      );
+      const resolvedCwd = resolveStdioCwd(ctx, handler.cwd);
       validHandlers.push({
         ...handler,
-        command: substitutePlaceholders(
-          handler.command,
-          pluginRootReal,
-          pluginDataDir
-        ),
+        command: substitutePlaceholders(handler.command, ctx),
         ...(handler.args === undefined
           ? {}
           : {
-              args: handler.args.map((arg) =>
-                substitutePlaceholders(arg, pluginRootReal, pluginDataDir)
-              ),
+              args: handler.args.map((arg) => substitutePlaceholders(arg, ctx)),
             }),
         ...(handler.env === undefined
           ? {}
-          : {
-              env: substituteRecord(handler.env, pluginRootReal, pluginDataDir),
-            }),
+          : { env: substituteRecord(handler.env, ctx) }),
         ...(resolvedCwd === undefined ? {} : { cwd: resolvedCwd }),
       });
     }
@@ -758,10 +648,13 @@ function validateReservedPhase2Paths(
   }
 }
 
-function countHooks(hooks: PluginHooksSpec): number {
-  return Object.values(hooks).reduce(
-    (sum, handlers) => sum + (handlers?.length ?? 0),
-    0
+function hasPathContainmentIssue(
+  errors: readonly ManifestValidationError[]
+): boolean {
+  return errors.some(
+    (err) =>
+      err.message.includes('start with "./"') ||
+      err.message.includes("package-relative")
   );
 }
 
@@ -804,6 +697,11 @@ export function loadPluginDirectory(
     };
   }
 
+  const ctx: PluginPathContext = {
+    rootReal: pluginRootReal,
+    dataDir: options.pluginDataDir,
+  };
+
   const aifyCandidate = path.join(pluginRootReal, AIFY_MANIFEST_FILENAME);
   const agentPluginCandidate = path.join(
     pluginRootReal,
@@ -811,37 +709,15 @@ export function loadPluginDirectory(
   );
   const rootSkillCandidate = path.join(pluginRootReal, SKILL_FILENAME);
 
-  const hasAifyManifest = (() => {
-    try {
-      lstatSync(aifyCandidate);
-      return true;
-    } catch {
-      return false;
-    }
-  })();
-  const hasAgentPluginManifest = (() => {
-    try {
-      lstatSync(agentPluginCandidate);
-      return true;
-    } catch {
-      return false;
-    }
-  })();
-  const hasRootSkill = (() => {
-    try {
-      lstatSync(rootSkillCandidate);
-      return true;
-    } catch {
-      return false;
-    }
-  })();
-
   try {
     let format: InstallRecordFormat;
     const kind: InstallRecordKind = "plugin";
     let manifest: PluginManifest;
+    let rawInlineMcp: Record<string, unknown> | undefined;
+    let rawInlineHooks: Record<string, unknown> | undefined;
+    let allowHooksDiscovery = true;
 
-    if (hasAifyManifest) {
+    if (lstatExists(aifyCandidate)) {
       const manifestReal = assertExistingPathContained(
         pluginRootReal,
         aifyCandidate
@@ -857,6 +733,7 @@ export function loadPluginDirectory(
       }
       const validated = validateAifyPluginManifest(rawJson.value, {
         currentHostVersion: options.currentHostVersion ?? DEFAULT_HOST_VERSION,
+        isolateInlineComponents: true,
       });
       warnings.push(...validated.warnings);
       if (!validated.ok) {
@@ -866,7 +743,9 @@ export function loadPluginDirectory(
             ? "UNSUPPORTED_MANIFEST_VERSION"
             : first?.code === "HOST_VERSION_TOO_LOW"
               ? "HOST_VERSION_TOO_LOW"
-              : "MANIFEST_VALIDATION_FAILED";
+              : hasPathContainmentIssue(validated.errors)
+                ? "PATH_CONTAINMENT_VIOLATION"
+                : "MANIFEST_VALIDATION_FAILED";
         return {
           ok: false,
           code,
@@ -875,8 +754,8 @@ export function loadPluginDirectory(
         };
       }
       format = "aify-native";
-      ({ manifest } = validated);
-    } else if (hasAgentPluginManifest) {
+      ({ manifest, rawInlineMcp, rawInlineHooks } = validated);
+    } else if (lstatExists(agentPluginCandidate)) {
       const manifestReal = assertExistingPathContained(
         pluginRootReal,
         agentPluginCandidate
@@ -890,14 +769,18 @@ export function loadPluginDirectory(
           warnings,
         };
       }
-      const validated = validateAgentPluginManifest(rawJson.value);
+      const validated = validateAgentPluginManifest(rawJson.value, {
+        isolateInlineComponents: true,
+      });
       warnings.push(...validated.warnings);
       if (!validated.ok) {
         const [first] = validated.errors;
         const code: PluginLoadFailureCode =
           first?.code === "UNSUPPORTED_SCHEMA_VERSION"
             ? "UNSUPPORTED_SCHEMA_VERSION"
-            : "MANIFEST_VALIDATION_FAILED";
+            : hasPathContainmentIssue(validated.errors)
+              ? "PATH_CONTAINMENT_VIOLATION"
+              : "MANIFEST_VALIDATION_FAILED";
         return {
           ok: false,
           code,
@@ -906,8 +789,12 @@ export function loadPluginDirectory(
         };
       }
       format = "agent-plugins";
-      ({ manifest } = validated);
-    } else if (options.allowStandaloneSkill && hasRootSkill) {
+      allowHooksDiscovery = validated.schemaVersion === "1.1.0";
+      ({ manifest, rawInlineMcp, rawInlineHooks } = validated);
+    } else if (
+      options.allowStandaloneSkill &&
+      lstatExists(rootSkillCandidate)
+    ) {
       const skillReal = assertExistingPathContained(
         pluginRootReal,
         rootSkillCandidate
@@ -960,29 +847,31 @@ export function loadPluginDirectory(
       componentDiagnostics
     );
     const mcpServers = loadMcpFromRoot(
-      pluginRootReal,
-      options.pluginDataDir,
+      ctx,
       manifest.mcp,
+      rawInlineMcp,
       componentDiagnostics
     );
-    const hooks = loadHooksFromRoot(
-      pluginRootReal,
-      options.pluginDataDir,
-      manifest.hooks,
-      componentDiagnostics
-    );
+    const hooks = allowHooksDiscovery
+      ? loadHooksFromRoot(
+          ctx,
+          manifest.hooks,
+          rawInlineHooks,
+          componentDiagnostics
+        )
+      : {};
 
     const hasRunnable = hasPhase1RunnableCapabilities(manifest, {
       skillCount: skills.length,
       mcpCount: mcpServers.length,
-      hookCount: countHooks(hooks),
+      hookCount: countPluginHooks(hooks),
     });
 
     if (!hasRunnable && componentDiagnostics.length === 0) {
       return {
         ok: false,
         code: "NO_PHASE1_CAPABILITIES",
-        message: `Plugin "${manifest.name}" declares no Phase 1 runnable capabilities (skills, mcp, hooks, or registryDependencies). Phase 2 declarations and hostModules alone cannot be installed in Phase 1.`,
+        message: `Plugin "${manifest.name}" declares no supported capabilities (Skills, MCP Servers, Plugin Hooks, or registry dependencies).`,
         warnings,
       };
     }

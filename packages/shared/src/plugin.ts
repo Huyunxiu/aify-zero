@@ -117,6 +117,47 @@ export function isValidPluginName(name: string): boolean {
   return !name.includes("--") && !name.includes("..");
 }
 
+/**
+ * Whether a manifest file reference uses a strict `./` package-relative prefix
+ * without null bytes, backslashes, or upward `..` traversal segments.
+ */
+export function isPackageRelativePath(ref: string): boolean {
+  if (!ref.startsWith("./") || ref.includes("\0") || ref.includes("\\")) {
+    return false;
+  }
+  let depth = 0;
+  for (const segment of ref.slice(2).split("/")) {
+    if (segment === "" || segment === ".") {
+      continue;
+    }
+    if (segment === "..") {
+      depth -= 1;
+      if (depth < 0) {
+        return false;
+      }
+      continue;
+    }
+    depth += 1;
+  }
+  return true;
+}
+
+const packageRelativePathSchema = z
+  .string()
+  .min(2)
+  .refine(
+    isPackageRelativePath,
+    'Package-relative reference must start with "./" and stay inside the package root.'
+  );
+
+const uiEntryReferenceSchema = z
+  .string()
+  .min(2)
+  .refine(
+    (value) => value.startsWith("ui://") || isPackageRelativePath(value),
+    'UI entry must be a "ui://" URI or a contained "./" package-relative path.'
+  );
+
 const SEMVER_PATTERN =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
 
@@ -146,7 +187,7 @@ export function isValidSemver(version: string): boolean {
 }
 
 /**
- * Compare two SemVer 2.0.0 strings per precedence rules.
+ * Compare two SemVer 2.0.0 strings per precedence rules (ASCII order for prerelease).
  *
  * Returns a negative number when `a < b`, `0` when equal, and a positive
  * number when `a > b`. Throws when either argument is not valid SemVer.
@@ -197,9 +238,8 @@ export function compareSemver(a: string, b: string): number {
     if (numA !== numB) {
       return numA ? -1 : 1;
     }
-    const cmp = idA.localeCompare(idB);
-    if (cmp !== 0) {
-      return cmp;
+    if (idA !== idB) {
+      return idA < idB ? -1 : 1;
     }
   }
   return 0;
@@ -248,6 +288,7 @@ export const pluginMcpServerSpecSchema = z
     cwd: z.string().min(1).optional(),
     url: z.string().min(1).optional(),
     headers: z.record(z.string(), z.string()).optional(),
+    auth: z.object({ type: z.enum(["none", "headers", "oauth"]) }).optional(),
     exposure: z.enum(["direct", "deferred"]).optional(),
     autoApprove: z.boolean().optional(),
     description: z.string().optional(),
@@ -327,12 +368,20 @@ export const pluginHooksSpecSchema = z.object({
 });
 export type PluginHooksSpec = z.infer<typeof pluginHooksSpecSchema>;
 
+/** Count total Plugin Hook handlers across all five lifecycle events. */
+export function countPluginHooks(hooks: PluginHooksSpec): number {
+  return Object.values(hooks).reduce(
+    (sum, handlers) => sum + (handlers?.length ?? 0),
+    0
+  );
+}
+
 /** Phase 2 reserved external Theme declaration. */
 export const themeDeclarationSchema = z.object({
   id: z.string().min(1),
   displayName: z.string().min(1),
   modes: z.array(z.enum(["light", "dark"])).min(1),
-  file: z.string().min(1),
+  file: packageRelativePathSchema,
   syntax: z
     .object({
       light: z.string().min(1).optional(),
@@ -348,35 +397,29 @@ export const toolViewDeclarationSchema = z.object({
   title: z.string().min(1),
   server: z.string().min(1),
   tools: z.array(z.string().min(1)).min(1),
-  entry: z.string().min(1),
+  entry: uiEntryReferenceSchema,
   csp: z.record(z.string(), z.unknown()).optional(),
   permissions: z.array(z.string().min(1)).optional(),
   prefersBorder: z.boolean().optional(),
 });
 export type ToolViewDeclaration = z.infer<typeof toolViewDeclarationSchema>;
 
-/** Phase 2 reserved Session Panel tab Plugin View declaration. */
-export const panelTabDeclarationSchema = z.object({
+const pluginSurfaceViewSchema = z.object({
   id: z.string().min(1),
   title: z.string().min(1),
   icon: z.string().min(1).optional(),
   server: z.string().min(1).optional(),
-  entry: z.string().min(1),
+  entry: uiEntryReferenceSchema,
   csp: z.record(z.string(), z.unknown()).optional(),
   permissions: z.array(z.string().min(1)).optional(),
 });
+
+/** Phase 2 reserved Session Panel tab Plugin View declaration. */
+export const panelTabDeclarationSchema = pluginSurfaceViewSchema;
 export type PanelTabDeclaration = z.infer<typeof panelTabDeclarationSchema>;
 
 /** Phase 2 reserved standalone main-pane page Plugin View declaration. */
-export const pageDeclarationSchema = z.object({
-  id: z.string().min(1),
-  title: z.string().min(1),
-  icon: z.string().min(1).optional(),
-  server: z.string().min(1).optional(),
-  entry: z.string().min(1),
-  csp: z.record(z.string(), z.unknown()).optional(),
-  permissions: z.array(z.string().min(1)).optional(),
-});
+export const pageDeclarationSchema = pluginSurfaceViewSchema;
 export type PageDeclaration = z.infer<typeof pageDeclarationSchema>;
 
 /** Phase 2 reserved UI slot declarations. */
@@ -387,16 +430,40 @@ export const pluginUiSpecSchema = z.object({
 });
 export type PluginUiSpec = z.infer<typeof pluginUiSpecSchema>;
 
+const templateEntrySchema = z.union([
+  packageRelativePathSchema,
+  z
+    .record(z.string(), z.unknown())
+    .refine(
+      (obj) =>
+        obj.avatar === undefined ||
+        (typeof obj.avatar === "string" && isPackageRelativePath(obj.avatar)),
+      'Template avatar must be a contained "./" package-relative path.'
+    ),
+]);
+
 /** Phase 2 reserved Bot Template and Automation Template declarations. */
 export const pluginTemplatesSpecSchema = z.object({
-  bots: z
-    .array(z.union([z.string().min(1), z.record(z.string(), z.unknown())]))
-    .optional(),
-  automations: z
-    .array(z.union([z.string().min(1), z.record(z.string(), z.unknown())]))
-    .optional(),
+  bots: z.array(templateEntrySchema).optional(),
+  automations: z.array(templateEntrySchema).optional(),
 });
 export type PluginTemplatesSpec = z.infer<typeof pluginTemplatesSpecSchema>;
+
+const pluginNameFieldSchema = z
+  .string()
+  .refine(
+    isValidPluginName,
+    'Plugin name must be 1-64 lowercase characters matching /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/ without "--" or "..".'
+  );
+
+const pluginVersionFieldSchema = z
+  .string()
+  .refine(isValidSemver, "Plugin version must be valid SemVer.");
+
+const skillsFieldSchema = z.union([
+  packageRelativePathSchema,
+  z.array(packageRelativePathSchema),
+]);
 
 const KNOWN_AIFY_MANIFEST_V1_KEYS = new Set([
   "$schema",
@@ -425,15 +492,8 @@ const KNOWN_AIFY_MANIFEST_V1_KEYS = new Set([
 /** Unified internal Plugin Manifest (`manifestVersion: 1`). */
 export const pluginManifestSchema = z.object({
   manifestVersion: z.literal(1),
-  name: z
-    .string()
-    .refine(
-      isValidPluginName,
-      'Plugin name must be 1-64 lowercase characters matching /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/ without "--" or "..".'
-    ),
-  version: z
-    .string()
-    .refine(isValidSemver, "Plugin version must be valid SemVer."),
+  name: pluginNameFieldSchema,
+  version: pluginVersionFieldSchema,
   displayName: z.string().min(1).optional(),
   description: z.string().optional(),
   author: pluginAuthorSchema.optional(),
@@ -447,11 +507,14 @@ export const pluginManifestSchema = z.object({
     .optional(),
 
   // Phase 1 active capabilities
-  skills: z.union([z.string().min(1), z.array(z.string().min(1))]).optional(),
+  skills: skillsFieldSchema.optional(),
   mcp: z
-    .union([z.string().min(1), z.record(z.string(), pluginMcpServerSpecSchema)])
+    .union([
+      packageRelativePathSchema,
+      z.record(z.string(), pluginMcpServerSpecSchema),
+    ])
     .optional(),
-  hooks: z.union([z.string().min(1), pluginHooksSpecSchema]).optional(),
+  hooks: z.union([packageRelativePathSchema, pluginHooksSpecSchema]).optional(),
   config: z.record(z.string(), configFieldSpecSchema).optional(),
   registryDependencies: z.record(z.string(), z.string().min(1)).optional(),
 
@@ -464,6 +527,15 @@ export const pluginManifestSchema = z.object({
   hostModules: z.unknown().optional(),
 });
 export type PluginManifest = z.infer<typeof pluginManifestSchema>;
+
+const pluginManifestLenientComponentsSchema = pluginManifestSchema.extend({
+  mcp: z
+    .union([packageRelativePathSchema, z.record(z.string(), z.unknown())])
+    .optional(),
+  hooks: z
+    .union([packageRelativePathSchema, z.record(z.string(), z.unknown())])
+    .optional(),
+});
 
 export type ManifestValidationErrorCode =
   | "INVALID_MANIFEST_OBJECT"
@@ -492,12 +564,20 @@ export interface ManifestWarning {
 export interface ValidateManifestOptions {
   /** Current Aify Zero host SemVer used to check `minHostVersion`. */
   readonly currentHostVersion?: string;
+  /**
+   * Defer per-entry validation of inline `mcp` and `hooks` objects so the
+   * runtime loader can isolate malformed sibling components instead of
+   * rejecting the whole package.
+   */
+  readonly isolateInlineComponents?: boolean;
 }
 
 export type ManifestValidationResult =
   | {
       readonly ok: true;
       readonly manifest: PluginManifest;
+      readonly rawInlineMcp?: Record<string, unknown>;
+      readonly rawInlineHooks?: Record<string, unknown>;
       readonly warnings: readonly ManifestWarning[];
       readonly hasPhase2Declarations: boolean;
       readonly hasHostModules: boolean;
@@ -515,6 +595,8 @@ export type AgentPluginValidationResult =
       readonly ok: true;
       readonly schemaVersion: AgentPluginSchemaVersion;
       readonly manifest: PluginManifest;
+      readonly rawInlineMcp?: Record<string, unknown>;
+      readonly rawInlineHooks?: Record<string, unknown>;
       readonly warnings: readonly ManifestWarning[];
     }
   | {
@@ -525,6 +607,30 @@ export type AgentPluginValidationResult =
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function filterKnownKeys(
+  raw: Record<string, unknown>,
+  knownKeys: ReadonlySet<string>,
+  label: string,
+  warnings: ManifestWarning[],
+  omitKeys: ReadonlySet<string> = new Set()
+): Record<string, unknown> {
+  const filtered: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (knownKeys.has(key)) {
+      if (!omitKeys.has(key)) {
+        filtered[key] = value;
+      }
+      continue;
+    }
+    warnings.push({
+      code: "UNKNOWN_TOP_LEVEL_KEY",
+      key,
+      message: `Unknown top-level key "${key}" in ${label} was ignored.`,
+    });
+  }
+  return filtered;
 }
 
 function hasPhase2Fields(manifest: PluginManifest): boolean {
@@ -554,15 +660,17 @@ export function hasPhase1RunnableCapabilities(
     readonly hookCount?: number;
   }
 ): boolean {
+  const hasDeps =
+    manifest.registryDependencies !== undefined &&
+    Object.keys(manifest.registryDependencies).length > 0;
+
   if (discovered !== undefined) {
-    const hasDiscovered =
+    return (
       (discovered.skillCount ?? 0) > 0 ||
       (discovered.mcpCount ?? 0) > 0 ||
-      (discovered.hookCount ?? 0) > 0;
-    const hasDeps =
-      manifest.registryDependencies !== undefined &&
-      Object.keys(manifest.registryDependencies).length > 0;
-    return hasDiscovered || hasDeps;
+      (discovered.hookCount ?? 0) > 0 ||
+      hasDeps
+    );
   }
 
   const hasSkills =
@@ -574,12 +682,7 @@ export function hasPhase1RunnableCapabilities(
   const hasHooks =
     manifest.hooks !== undefined &&
     (typeof manifest.hooks === "string" ||
-      Object.values(manifest.hooks).some(
-        (list) => Array.isArray(list) && list.length > 0
-      ));
-  const hasDeps =
-    manifest.registryDependencies !== undefined &&
-    Object.keys(manifest.registryDependencies).length > 0;
+      countPluginHooks(manifest.hooks) > 0);
 
   return hasSkills || hasMcp || hasHooks || hasDeps;
 }
@@ -588,6 +691,7 @@ export function hasPhase1RunnableCapabilities(
  * Validate a native `aify-plugin.json` manifest completely offline.
  *
  * - Rejects `manifestVersion > 1` and `minHostVersion > currentHostVersion`.
+ * - Enforces `./` relative path rules on all package-relative references.
  * - Warns and skips unknown top-level keys under `manifestVersion: 1`.
  * - Warns on reserved `hostModules` and Phase 2 declarations.
  */
@@ -629,22 +733,18 @@ export function validateAifyPluginManifest(
     };
   }
 
-  const knownPayload: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(raw)) {
-    if (KNOWN_AIFY_MANIFEST_V1_KEYS.has(key)) {
-      if (key !== "$schema") {
-        knownPayload[key] = value;
-      }
-      continue;
-    }
-    warnings.push({
-      code: "UNKNOWN_TOP_LEVEL_KEY",
-      key,
-      message: `Unknown top-level key "${key}" was ignored under manifestVersion 1.`,
-    });
-  }
+  const knownPayload = filterKnownKeys(
+    raw,
+    KNOWN_AIFY_MANIFEST_V1_KEYS,
+    "aify-plugin.json",
+    warnings,
+    new Set(["$schema"])
+  );
 
-  const parsed = pluginManifestSchema.safeParse(knownPayload);
+  const schema = options.isolateInlineComponents
+    ? pluginManifestLenientComponentsSchema
+    : pluginManifestSchema;
+  const parsed = schema.safeParse(knownPayload);
   if (!parsed.success) {
     return {
       ok: false,
@@ -657,7 +757,22 @@ export function validateAifyPluginManifest(
     };
   }
 
-  const manifest = parsed.data;
+  const parsedData = parsed.data;
+  const rawInlineMcp =
+    options.isolateInlineComponents && isRecord(parsedData.mcp)
+      ? parsedData.mcp
+      : undefined;
+  const rawInlineHooks =
+    options.isolateInlineComponents && isRecord(parsedData.hooks)
+      ? parsedData.hooks
+      : undefined;
+
+  const manifest: PluginManifest = {
+    ...parsedData,
+    ...(rawInlineMcp === undefined ? {} : { mcp: undefined }),
+    ...(rawInlineHooks === undefined ? {} : { hooks: undefined }),
+  } as PluginManifest;
+
   const hostVersion = options.currentHostVersion ?? DEFAULT_HOST_VERSION;
   if (
     manifest.minHostVersion !== undefined &&
@@ -699,6 +814,8 @@ export function validateAifyPluginManifest(
   return {
     ok: true,
     manifest,
+    ...(rawInlineMcp === undefined ? {} : { rawInlineMcp }),
+    ...(rawInlineHooks === undefined ? {} : { rawInlineHooks }),
     warnings,
     hasPhase2Declarations,
     hasHostModules,
@@ -714,7 +831,7 @@ const AGENT_PLUGINS_SCHEMA_VERSIONS: Readonly<
   "https://agent-plugins.org/schemas/1.1.0/plugin.json": "1.1.0",
 };
 
-const KNOWN_AGENT_PLUGIN_KEYS = new Set([
+const KNOWN_AGENT_PLUGIN_1_0_KEYS = new Set([
   "$schema",
   "name",
   "version",
@@ -728,20 +845,51 @@ const KNOWN_AGENT_PLUGIN_KEYS = new Set([
   "skills",
   "mcp",
   "mcpServers",
+]);
+
+const KNOWN_AGENT_PLUGIN_1_1_KEYS = new Set([
+  ...KNOWN_AGENT_PLUGIN_1_0_KEYS,
   "hooks",
 ]);
 
-const agentPluginRawSchema = z.object({
+/** Convert `agent-plugins.org` hook `timeout` (seconds) into `timeoutMs` without stripping it. */
+function normalizeAgentHookHandler(raw: unknown): unknown {
+  if (!isRecord(raw)) {
+    return raw;
+  }
+  if (
+    typeof raw.timeout === "number" &&
+    raw.timeout > 0 &&
+    raw.timeoutMs === undefined
+  ) {
+    const rest = { ...raw };
+    delete rest.timeout;
+    return {
+      ...rest,
+      timeoutMs: Math.min(Math.round(raw.timeout * 1000), 120_000),
+    };
+  }
+  return raw;
+}
+
+function normalizeAgentInlineHooks(raw: unknown): unknown {
+  if (!isRecord(raw)) {
+    return raw;
+  }
+  const source = isRecord(raw.hooks) ? raw.hooks : raw;
+  const out: Record<string, unknown> = {};
+  for (const [event, handlers] of Object.entries(source)) {
+    out[event] = Array.isArray(handlers)
+      ? handlers.map(normalizeAgentHookHandler)
+      : handlers;
+  }
+  return out;
+}
+
+const agentPluginBaseSchema = z.object({
   $schema: z.string().min(1).optional(),
-  name: z
-    .string()
-    .refine(
-      isValidPluginName,
-      'Plugin name must be 1-64 lowercase characters matching /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/ without "--" or "..".'
-    ),
-  version: z
-    .string()
-    .refine(isValidSemver, "Plugin version must be valid SemVer."),
+  name: pluginNameFieldSchema,
+  version: pluginVersionFieldSchema,
   displayName: z.string().min(1).optional(),
   description: z.string().optional(),
   author: z.union([z.string().min(1), pluginAuthorSchema]).optional(),
@@ -751,12 +899,34 @@ const agentPluginRawSchema = z.object({
     .union([z.string().min(1), z.object({ url: z.string().min(1) })])
     .optional(),
   keywords: z.array(z.string().min(1)).optional(),
-  skills: z.union([z.string().min(1), z.array(z.string().min(1))]).optional(),
+  skills: skillsFieldSchema.optional(),
+});
+
+const agentPluginStrict10Schema = agentPluginBaseSchema.extend({
   mcp: z
-    .union([z.string().min(1), z.record(z.string(), pluginMcpServerSpecSchema)])
+    .union([
+      packageRelativePathSchema,
+      z.record(z.string(), pluginMcpServerSpecSchema),
+    ])
     .optional(),
   mcpServers: z.record(z.string(), pluginMcpServerSpecSchema).optional(),
-  hooks: z.union([z.string().min(1), pluginHooksSpecSchema]).optional(),
+});
+
+const agentPluginStrict11Schema = agentPluginStrict10Schema.extend({
+  hooks: z.union([packageRelativePathSchema, pluginHooksSpecSchema]).optional(),
+});
+
+const agentPluginLenient10Schema = agentPluginBaseSchema.extend({
+  mcp: z
+    .union([packageRelativePathSchema, z.record(z.string(), z.unknown())])
+    .optional(),
+  mcpServers: z.record(z.string(), z.unknown()).optional(),
+});
+
+const agentPluginLenient11Schema = agentPluginLenient10Schema.extend({
+  hooks: z
+    .union([packageRelativePathSchema, z.record(z.string(), z.unknown())])
+    .optional(),
 });
 
 function resolveAgentPluginSchemaVersion(
@@ -784,10 +954,12 @@ function resolveAgentPluginSchemaVersion(
  * Validate and losslessly adapt an `agent-plugins.org` (`1.0.0`/`1.1.0`)
  * `plugin.json` manifest into the unified `PluginManifest` offline.
  *
- * Bundled schema rules are selected by `$schema` without any network access.
+ * Bundled schema rules are selected by `$schema` (`1.0.0` vs `1.1.0`) without
+ * any network access.
  */
 export function validateAgentPluginManifest(
-  raw: unknown
+  raw: unknown,
+  options: Pick<ValidateManifestOptions, "isolateInlineComponents"> = {}
 ): AgentPluginValidationResult {
   const warnings: ManifestWarning[] = [];
 
@@ -821,20 +993,30 @@ export function validateAgentPluginManifest(
     };
   }
 
-  const knownPayload: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(raw)) {
-    if (KNOWN_AGENT_PLUGIN_KEYS.has(key)) {
-      knownPayload[key] = value;
-    } else {
-      warnings.push({
-        code: "UNKNOWN_TOP_LEVEL_KEY",
-        key,
-        message: `Unknown top-level key "${key}" in plugin.json was ignored.`,
-      });
-    }
+  const knownKeys =
+    schemaVersion === "1.0.0"
+      ? KNOWN_AGENT_PLUGIN_1_0_KEYS
+      : KNOWN_AGENT_PLUGIN_1_1_KEYS;
+  const knownPayload = filterKnownKeys(
+    raw,
+    knownKeys,
+    `plugin.json (${schemaVersion})`,
+    warnings
+  );
+  if (schemaVersion === "1.1.0" && isRecord(knownPayload.hooks)) {
+    knownPayload.hooks = normalizeAgentInlineHooks(knownPayload.hooks);
   }
 
-  const parsed = agentPluginRawSchema.safeParse(knownPayload);
+  const schema =
+    schemaVersion === "1.0.0"
+      ? options.isolateInlineComponents
+        ? agentPluginLenient10Schema
+        : agentPluginStrict10Schema
+      : options.isolateInlineComponents
+        ? agentPluginLenient11Schema
+        : agentPluginStrict11Schema;
+
+  const parsed = schema.safeParse(knownPayload);
   if (!parsed.success) {
     return {
       ok: false,
@@ -852,7 +1034,17 @@ export function validateAgentPluginManifest(
     typeof data.author === "string" ? { name: data.author } : data.author;
   const repository =
     typeof data.repository === "object" ? data.repository.url : data.repository;
-  const mcp = data.mcp ?? data.mcpServers;
+
+  const rawMcpCandidate = data.mcp ?? data.mcpServers;
+  const rawInlineMcp =
+    options.isolateInlineComponents && isRecord(rawMcpCandidate)
+      ? rawMcpCandidate
+      : undefined;
+  const rawHooksCandidate = "hooks" in data ? data.hooks : undefined;
+  const rawInlineHooks =
+    options.isolateInlineComponents && isRecord(rawHooksCandidate)
+      ? rawHooksCandidate
+      : undefined;
 
   const manifest: PluginManifest = {
     manifestVersion: 1,
@@ -870,14 +1062,22 @@ export function validateAgentPluginManifest(
     ...(repository === undefined ? {} : { repository }),
     ...(data.keywords === undefined ? {} : { keywords: data.keywords }),
     ...(data.skills === undefined ? {} : { skills: data.skills }),
-    ...(mcp === undefined ? {} : { mcp }),
-    ...(data.hooks === undefined ? {} : { hooks: data.hooks }),
+    ...(rawInlineMcp === undefined && rawMcpCandidate !== undefined
+      ? {
+          mcp: rawMcpCandidate as string | Record<string, PluginMcpServerSpec>,
+        }
+      : {}),
+    ...(rawInlineHooks === undefined && rawHooksCandidate !== undefined
+      ? { hooks: rawHooksCandidate as string | PluginHooksSpec }
+      : {}),
   };
 
   return {
     ok: true,
     schemaVersion,
     manifest,
+    ...(rawInlineMcp === undefined ? {} : { rawInlineMcp }),
+    ...(rawInlineHooks === undefined ? {} : { rawInlineHooks }),
     warnings,
   };
 }

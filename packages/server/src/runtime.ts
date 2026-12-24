@@ -98,10 +98,6 @@ export interface CreateServerRuntimeOptions {
   readonly compressIdleDays?: number;
   /** Override the host home directory containing global skill roots (used by tests). */
   readonly skillHomeDir?: string;
-  /** Override current host SemVer used to check Plugin `minHostVersion`. */
-  readonly hostVersion?: string;
-  /** Override debounce window (ms) for `local-link` file watchers (used by tests). */
-  readonly pluginWatchDebounceMs?: number;
 }
 
 /**
@@ -185,12 +181,6 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     repo: installRecordRepo,
     paths,
     mcpHost,
-    ...(options.hostVersion === undefined
-      ? {}
-      : { currentHostVersion: options.hostVersion }),
-    ...(options.pluginWatchDebounceMs === undefined
-      ? {}
-      : { watchDebounceMs: options.pluginWatchDebounceMs }),
   });
   const auth = createAuthService({
     dataDir: options.dataDir,
@@ -480,6 +470,13 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
         logger.warn("[startup] the event log reconciliation failed", error);
       }
 
+      // Load persisted Install Records and start local-link watchers before
+      // resuming sessions so recovered runs see installed plugins immediately.
+      await pluginService.start();
+      if (stopped) {
+        return { recovered: [], woken: [], failures: [] };
+      }
+
       const startup = await sessionHost.start();
       if (stopped) {
         return startup;
@@ -503,7 +500,6 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
       automationScheduler.start();
       eventLogCompressor.start();
       memoryAdapter.start();
-      await pluginService.start();
       await outboxDispatcher.start();
       if (stopped) {
         return startup;

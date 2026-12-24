@@ -56,11 +56,11 @@
   "ARTIFACT_NOT_FOUND": "The requested Artifact was not found.",
   "ARTIFACT_REVISION_NOT_FOUND": "The requested Artifact Revision was not found.",
   "ARTIFACT_RESTORE_NO_TARGET": "This Artifact Revision has no original workspace path. Specify a target path to restore it.",
-  "PLUGIN_NOT_FOUND": "The requested Plugin Install Record was not found.",
+  "PLUGIN_NOT_FOUND": "The requested Install Record was not found.",
   "PLUGIN_DIRECTORY_NOT_FOUND": "The requested Plugin directory was not found.",
   "PLUGIN_ALREADY_INSTALLED": "This Plugin is already installed.",
   "PLUGIN_PATH_CONTAINMENT_VIOLATION": "A Plugin path reference escapes the package root.",
   "PLUGIN_MANIFEST_INVALID": "The Plugin Manifest is invalid.",
   "PLUGIN_UNSUPPORTED_VERSION": "This Plugin requires a newer version of Aify Zero. Upgrade Aify Zero to load it.",
-  "PLUGIN_NO_PHASE1_CAPABILITIES": "This Plugin declares no Phase 1 runnable capabilities and cannot be installed yet."
+  "PLUGIN_NO_PHASE1_CAPABILITIES": "This Plugin declares no supported capabilities (Skills, MCP Servers, Plugin Hooks, or registry dependencies) and cannot be installed."
 }

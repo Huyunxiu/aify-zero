@@ -378,4 +378,118 @@ describe(loadPluginDirectory, () => {
       ]),
     });
   });
+
+  test("isolates malformed inline mcp and hooks entries without rejecting healthy siblings", () => {
+    const root = makeTempDir("aify-inline-isolation-");
+    writeFileSync(
+      path.join(root, "aify-plugin.json"),
+      JSON.stringify({
+        manifestVersion: 1,
+        name: "inline-partial",
+        version: "1.0.0",
+        mcp: {
+          good: { command: "node", args: ["srv.mjs"], cwd: "./" },
+          bad: { description: "missing command and url" },
+        },
+        hooks: {
+          PreToolUse: [
+            { id: "ok-hook", command: "node", args: ["hook.mjs"] },
+            { id: "bad-hook" },
+          ],
+        },
+      })
+    );
+
+    const result = loadPluginDirectory(root, {
+      pluginDataDir: path.join(root, ".data"),
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      mcpServers: [
+        expect.objectContaining({
+          serverKey: "good",
+          transport: expect.objectContaining({ cwd: realpathSync(root) }),
+        }),
+      ],
+      hooks: {
+        PreToolUse: [expect.objectContaining({ id: "ok-hook" })],
+      },
+      componentDiagnostics: expect.arrayContaining([
+        expect.objectContaining({
+          componentType: "mcp",
+          componentKey: "mcp:bad",
+        }),
+        expect.objectContaining({
+          componentType: "hook",
+          componentKey: "hook:PreToolUse[1]",
+        }),
+      ]),
+    });
+  });
+
+  test("rejects missing explicit skill paths, dangling symlinks, and escaping PLUGIN_DATA cwd", () => {
+    const missingSkillRoot = makeTempDir("aify-missing-skill-");
+    mkdirSync(path.join(missingSkillRoot, "skills"), { recursive: true });
+    writeFileSync(
+      path.join(missingSkillRoot, "aify-plugin.json"),
+      JSON.stringify({
+        manifestVersion: 1,
+        name: "missing-skill",
+        version: "1.0.0",
+        skills: "./skills/nonexistent",
+      })
+    );
+    const missingSkill = loadPluginDirectory(missingSkillRoot, {
+      pluginDataDir: path.join(missingSkillRoot, ".data"),
+    });
+
+    const danglingRoot = makeTempDir("aify-dangling-");
+    writeFileSync(
+      path.join(danglingRoot, "aify-plugin.json"),
+      JSON.stringify({
+        manifestVersion: 1,
+        name: "dangling",
+        version: "1.0.0",
+        mcp: "./mcp.json",
+      })
+    );
+    symlinkSync(
+      "/nonexistent/outside/mcp.json",
+      path.join(danglingRoot, "mcp.json")
+    );
+    const dangling = loadPluginDirectory(danglingRoot, {
+      pluginDataDir: path.join(danglingRoot, ".data"),
+    });
+
+    const badDataCwdRoot = makeTempDir("aify-bad-data-cwd-");
+    writeFileSync(
+      path.join(badDataCwdRoot, "aify-plugin.json"),
+      JSON.stringify({
+        manifestVersion: 1,
+        name: "bad-data-cwd",
+        version: "1.0.0",
+        mcp: {
+          esc: { command: "node", cwd: `${PLUGIN_DATA_TOKEN}/../outside` },
+        },
+      })
+    );
+    const badDataCwd = loadPluginDirectory(badDataCwdRoot, {
+      pluginDataDir: path.join(badDataCwdRoot, ".data"),
+    });
+
+    expect([missingSkill, dangling, badDataCwd]).toStrictEqual([
+      expect.objectContaining({
+        ok: false,
+        code: "PATH_CONTAINMENT_VIOLATION",
+      }),
+      expect.objectContaining({
+        ok: false,
+        code: "PATH_CONTAINMENT_VIOLATION",
+      }),
+      expect.objectContaining({
+        ok: false,
+        code: "PATH_CONTAINMENT_VIOLATION",
+      }),
+    ]);
+  });
 });

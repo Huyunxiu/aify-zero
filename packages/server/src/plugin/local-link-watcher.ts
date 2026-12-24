@@ -1,4 +1,4 @@
-import { existsSync, watch } from "node:fs";
+import { existsSync, lstatSync, readdirSync, watch } from "node:fs";
 import type { FSWatcher } from "node:fs";
 import path from "node:path";
 
@@ -43,40 +43,163 @@ export function isWatchedPluginFileEvent(filename: string | null): boolean {
 export interface LocalLinkWatcherOptions {
   /** Debounce window in milliseconds before firing `onChange`. Defaults to 120ms. */
   readonly debounceMs?: number;
+  /** Safety-net stat sweep interval (ms) while at least one local-link is active. Defaults to 500ms. */
+  readonly fallbackPollMs?: number;
   /** Invoked when a watched local-link directory changes. */
   readonly onChange: (installId: string) => Promise<void> | void;
 }
 
+type WatchTargetKind = "root-dir" | "skills-dir" | "skill-child-dir" | "file";
+
 interface WatchEntry {
   readonly dirPath: string;
-  watcher: FSWatcher | null;
-  mode: "direct" | "parent";
+  lastExists: boolean;
+  lastFingerprint: string;
+  parentWatcher: FSWatcher | null;
+  /** Non-recursive watchers for directories and target manifest/skill files. */
+  watchers: Map<string, FSWatcher>;
   timer: ReturnType<typeof setTimeout> | null;
 }
 
-function closeSingleWatcher(entry: WatchEntry): void {
-  if (entry.watcher !== null) {
+function closeWatcherHandle(handle: FSWatcher | null): null {
+  if (handle !== null) {
     try {
-      entry.watcher.close();
+      handle.close();
     } catch {
       // Ignore errors on already-closed OS watchers.
     }
-    entry.watcher = null;
   }
+  return null;
+}
+
+function closeAllWatchers(entry: WatchEntry): void {
+  for (const handle of entry.watchers.values()) {
+    closeWatcherHandle(handle);
+  }
+  entry.watchers.clear();
+}
+
+/**
+ * Enumerate every directory and file that belongs to one `local-link` target.
+ *
+ * Watching directories catches create/delete/rename (including atomic editor saves),
+ * while watching the exact manifest/skill files directly catches in-place overwrites.
+ */
+function listTargetWatches(pluginRoot: string): Map<string, WatchTargetKind> {
+  const targets = new Map<string, WatchTargetKind>();
+  if (!existsSync(pluginRoot)) {
+    return targets;
+  }
+
+  targets.set(pluginRoot, "root-dir");
+
+  for (const rootFile of WATCHED_BASENAMES) {
+    const candidate = path.join(pluginRoot, rootFile);
+    if (existsSync(candidate)) {
+      try {
+        if (lstatSync(candidate).isFile()) {
+          targets.set(candidate, "file");
+        }
+      } catch {
+        // Ignore transient races.
+      }
+    }
+  }
+
+  const skillsDir = path.join(pluginRoot, DEFAULT_SKILLS_DIRNAME);
+  if (existsSync(skillsDir)) {
+    try {
+      if (lstatSync(skillsDir).isDirectory()) {
+        targets.set(skillsDir, "skills-dir");
+        for (const child of readdirSync(skillsDir, { withFileTypes: true })) {
+          if (!child.isDirectory()) {
+            continue;
+          }
+          const childDir = path.join(skillsDir, child.name);
+          targets.set(childDir, "skill-child-dir");
+          const skillFile = path.join(childDir, SKILL_FILENAME);
+          if (existsSync(skillFile)) {
+            try {
+              if (lstatSync(skillFile).isFile()) {
+                targets.set(skillFile, "file");
+              }
+            } catch {
+              // Ignore transient races.
+            }
+          }
+        }
+      }
+    } catch {
+      // Ignore races if skillsDir disappears while enumerating.
+    }
+  }
+
+  return targets;
+}
+
+/** Lightweight `(path, size, mtimeMs)` fingerprint of a local-link target's watched files. */
+function computeTargetFingerprint(pluginRoot: string): string {
+  if (!existsSync(pluginRoot)) {
+    return "missing";
+  }
+  const targets = listTargetWatches(pluginRoot);
+  const parts: string[] = ["exists"];
+  for (const [targetPath, kind] of targets) {
+    if (kind !== "file") {
+      continue;
+    }
+    try {
+      const stat = lstatSync(targetPath);
+      parts.push(
+        `${path.relative(pluginRoot, targetPath)}:${stat.size}:${Math.trunc(stat.mtimeMs)}`
+      );
+    } catch {
+      parts.push(`${path.relative(pluginRoot, targetPath)}:gone`);
+    }
+  }
+  return parts.toSorted().join("|");
 }
 
 /**
  * Debounced filesystem watcher for `local-link` Plugin and standalone Skill directories.
  *
- * Watches `aify-plugin.json`, `plugin.json`, `mcp.json`, `hooks.json`, and
- * `SKILL.md` directly on the local directory without creating OS symlinks.
- * When a watched directory is temporarily removed, falls back to watching its
- * parent directory so restoring the directory triggers automatic recovery.
+ * Uses OS `fs.watch` for immediate reload on file edits and directory changes, paired
+ * with a lightweight `stat` fingerprint sweep (active only when at least one `local-link`
+ * directory is registered) so dropped FSEvents or virtual-FS misses still recover cleanly.
  */
 export function createLocalLinkWatcher(options: LocalLinkWatcherOptions) {
   const debounceMs = options.debounceMs ?? 120;
+  const fallbackPollMs = options.fallbackPollMs ?? 500;
   const entries = new Map<string, WatchEntry>();
+  let pollTimer: ReturnType<typeof setInterval> | null = null;
   let closed = false;
+
+  const stopPollIfIdle = () => {
+    if (entries.size === 0 && pollTimer !== null) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+  };
+
+  const ensurePollRunning = () => {
+    if (closed || pollTimer !== null || entries.size === 0) {
+      return;
+    }
+    pollTimer = setInterval(() => {
+      if (closed) {
+        return;
+      }
+      for (const [installId, entry] of entries) {
+        const fingerprint = computeTargetFingerprint(entry.dirPath);
+        if (fingerprint !== entry.lastFingerprint) {
+          entry.lastFingerprint = fingerprint;
+          entry.lastExists = existsSync(entry.dirPath);
+          schedule(installId);
+        }
+      }
+    }, fallbackPollMs);
+    pollTimer.unref?.();
+  };
 
   const schedule = (installId: string) => {
     if (closed) {
@@ -94,12 +217,9 @@ export function createLocalLinkWatcher(options: LocalLinkWatcherOptions) {
       if (closed || !entries.has(installId)) {
         return;
       }
-      // If the directory came back while watching its parent, switch back to direct watch.
-      if (entry.mode === "parent" && existsSync(entry.dirPath)) {
-        attachWatcher(installId, entry);
-      } else if (entry.mode === "direct" && !existsSync(entry.dirPath)) {
-        attachWatcher(installId, entry);
-      }
+      entry.lastExists = existsSync(entry.dirPath);
+      entry.lastFingerprint = computeTargetFingerprint(entry.dirPath);
+      syncWatchers(installId, entry);
       void Promise.resolve(options.onChange(installId)).catch(
         (error: unknown) => {
           logger.warn(
@@ -111,57 +231,111 @@ export function createLocalLinkWatcher(options: LocalLinkWatcherOptions) {
     }, debounceMs);
   };
 
-  const attachWatcher = (installId: string, entry: WatchEntry) => {
-    closeSingleWatcher(entry);
-    if (closed) {
-      return;
-    }
-
-    if (existsSync(entry.dirPath)) {
-      try {
-        const watcher = watch(
-          entry.dirPath,
-          { recursive: true },
-          (_eventType, filename) => {
-            if (isWatchedPluginFileEvent(filename)) {
-              schedule(installId);
-            }
+  const attachSingleTarget = (
+    installId: string,
+    entry: WatchEntry,
+    targetPath: string,
+    kind: WatchTargetKind
+  ) => {
+    try {
+      const handle = watch(targetPath, (eventType, filename) => {
+        if (!existsSync(entry.dirPath)) {
+          entry.lastExists = false;
+          closeAllWatchers(entry);
+          schedule(installId);
+          return;
+        }
+        if (kind === "file") {
+          if (eventType === "rename") {
+            closeWatcherHandle(handle);
+            entry.watchers.delete(targetPath);
           }
-        );
-        watcher.on("error", () => {
-          // Directory may have been removed; fall back to parent watch and trigger reload.
-          if (entries.get(installId) === entry && !closed) {
-            attachWatcher(installId, entry);
+          schedule(installId);
+          return;
+        }
+        if (kind === "skills-dir") {
+          syncWatchers(installId, entry);
+          schedule(installId);
+          return;
+        }
+        if (kind === "root-dir") {
+          if (isWatchedPluginFileEvent(filename)) {
+            syncWatchers(installId, entry);
             schedule(installId);
           }
-        });
-        entry.watcher = watcher;
-        entry.mode = "direct";
-        return;
-      } catch {
-        // Fall through to parent watch below.
-      }
-    }
-
-    const parentDir = path.dirname(entry.dirPath);
-    const targetName = path.basename(entry.dirPath);
-    if (!existsSync(parentDir)) {
-      entry.mode = "parent";
-      return;
-    }
-    try {
-      const watcher = watch(parentDir, (_eventType, filename) => {
-        if (filename === null || filename === targetName) {
+          return;
+        }
+        if (
+          filename === null ||
+          filename === "" ||
+          filename === SKILL_FILENAME
+        ) {
+          syncWatchers(installId, entry);
           schedule(installId);
         }
       });
-      watcher.on("error", () => {
-        closeSingleWatcher(entry);
+      handle.on("error", () => {
+        closeWatcherHandle(handle);
+        entry.watchers.delete(targetPath);
+        if (entries.get(installId) === entry && !closed) {
+          schedule(installId);
+        }
       });
-      entry.watcher = watcher;
-      entry.mode = "parent";
+      entry.watchers.set(targetPath, handle);
     } catch {
-      entry.mode = "parent";
+      // Ignore paths that disappear before watch attaches.
+    }
+  };
+
+  const syncWatchers = (installId: string, entry: WatchEntry) => {
+    if (closed) {
+      return;
+    }
+    const desired = listTargetWatches(entry.dirPath);
+
+    for (const [watchedPath, handle] of entry.watchers) {
+      if (!desired.has(watchedPath)) {
+        closeWatcherHandle(handle);
+        entry.watchers.delete(watchedPath);
+      }
+    }
+
+    for (const [targetPath, kind] of desired) {
+      if (entry.watchers.has(targetPath)) {
+        continue;
+      }
+      attachSingleTarget(installId, entry, targetPath, kind);
+    }
+  };
+
+  const attachParentWatcher = (installId: string, entry: WatchEntry) => {
+    entry.parentWatcher = closeWatcherHandle(entry.parentWatcher);
+    if (closed) {
+      return;
+    }
+    const parentDir = path.dirname(entry.dirPath);
+    const targetName = path.basename(entry.dirPath);
+    if (!existsSync(parentDir)) {
+      return;
+    }
+    try {
+      const handle = watch(parentDir, (_eventType, filename) => {
+        const nowExists = existsSync(entry.dirPath);
+        if (
+          filename === null ||
+          filename === targetName ||
+          nowExists !== entry.lastExists
+        ) {
+          entry.lastExists = nowExists;
+          schedule(installId);
+        }
+      });
+      handle.on("error", () => {
+        entry.parentWatcher = closeWatcherHandle(entry.parentWatcher);
+      });
+      entry.parentWatcher = handle;
+    } catch {
+      entry.parentWatcher = null;
     }
   };
 
@@ -172,23 +346,32 @@ export function createLocalLinkWatcher(options: LocalLinkWatcherOptions) {
       }
       const existing = entries.get(installId);
       if (existing) {
-        if (existing.dirPath === dirPath && existing.watcher !== null) {
+        if (existing.dirPath === dirPath) {
+          existing.lastExists = existsSync(dirPath);
+          existing.lastFingerprint = computeTargetFingerprint(dirPath);
+          syncWatchers(installId, existing);
+          ensurePollRunning();
           return;
         }
         if (existing.timer !== null) {
           clearTimeout(existing.timer);
         }
-        closeSingleWatcher(existing);
+        closeAllWatchers(existing);
+        existing.parentWatcher = closeWatcherHandle(existing.parentWatcher);
       }
 
       const entry: WatchEntry = {
         dirPath,
-        watcher: null,
-        mode: "direct",
+        lastExists: existsSync(dirPath),
+        lastFingerprint: computeTargetFingerprint(dirPath),
+        parentWatcher: null,
+        watchers: new Map(),
         timer: null,
       };
       entries.set(installId, entry);
-      attachWatcher(installId, entry);
+      attachParentWatcher(installId, entry);
+      syncWatchers(installId, entry);
+      ensurePollRunning();
     },
 
     unwatch(installId: string): void {
@@ -199,17 +382,24 @@ export function createLocalLinkWatcher(options: LocalLinkWatcherOptions) {
       if (entry.timer !== null) {
         clearTimeout(entry.timer);
       }
-      closeSingleWatcher(entry);
+      closeAllWatchers(entry);
+      entry.parentWatcher = closeWatcherHandle(entry.parentWatcher);
       entries.delete(installId);
+      stopPollIfIdle();
     },
 
     close(): void {
       closed = true;
+      if (pollTimer !== null) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
       for (const entry of entries.values()) {
         if (entry.timer !== null) {
           clearTimeout(entry.timer);
         }
-        closeSingleWatcher(entry);
+        closeAllWatchers(entry);
+        entry.parentWatcher = closeWatcherHandle(entry.parentWatcher);
       }
       entries.clear();
     },

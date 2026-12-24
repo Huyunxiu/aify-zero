@@ -42,12 +42,14 @@ describe("plugin domain primitives", () => {
     expect(invalid.some(isValidPluginName)).toBeFalsy();
   });
 
-  test("compares SemVer strings including prereleases", () => {
-    expect(compareSemver("1.2.3", "1.2.3")).toBe(0);
-    expect(compareSemver("1.2.4", "1.2.3")).toBeGreaterThan(0);
-    expect(compareSemver("1.10.0", "1.2.0")).toBeGreaterThan(0);
-    expect(compareSemver("0.1.0-beta.1", "0.1.0")).toBeLessThan(0);
-    expect(compareSemver("0.1.0-beta.2", "0.1.0-beta.1")).toBeGreaterThan(0);
+  test("compares SemVer strings including ASCII prerelease order", () => {
+    expect([
+      compareSemver("1.2.3", "1.2.3"),
+      Math.sign(compareSemver("1.2.4", "1.2.3")),
+      Math.sign(compareSemver("1.10.0", "1.2.0")),
+      Math.sign(compareSemver("0.1.0-beta.1", "0.1.0")),
+      Math.sign(compareSemver("1.0.0-B", "1.0.0-a")),
+    ]).toStrictEqual([0, 1, 1, -1, -1]);
   });
 
   test("validates InstallRecord schema with three-way separation fields", () => {
@@ -249,10 +251,47 @@ describe(validateAifyPluginManifest, () => {
         hasPhase1RunnableCapabilities(hostModulesOnly.manifest),
     ]).toStrictEqual([false, false]);
   });
+
+  test("rejects non-./ and traversing paths in offline static validation", () => {
+    const absMcp = validateAifyPluginManifest({
+      manifestVersion: 1,
+      name: "bad-abs",
+      version: "1.0.0",
+      mcp: "/etc/passwd",
+    });
+    const escapeTheme = validateAifyPluginManifest({
+      manifestVersion: 1,
+      name: "bad-theme",
+      version: "1.0.0",
+      skills: "./skills",
+      themes: [
+        {
+          id: "t",
+          displayName: "T",
+          modes: ["dark"],
+          file: "./themes/../../outside.css",
+        },
+      ],
+    });
+    const badUi = validateAifyPluginManifest({
+      manifestVersion: 1,
+      name: "bad-ui",
+      version: "1.0.0",
+      skills: "./skills",
+      ui: {
+        pages: [{ id: "p", title: "P", entry: "http://evil.example/app" }],
+      },
+    });
+    expect([absMcp.ok, escapeTheme.ok, badUi.ok]).toStrictEqual([
+      false,
+      false,
+      false,
+    ]);
+  });
 });
 
 describe(validateAgentPluginManifest, () => {
-  test("losslessly adapts agent-plugins.org 1.0.0 and 1.1.0 plugin.json offline", () => {
+  test("losslessly adapts agent-plugins.org 1.1.0 plugin.json including hook timeout seconds offline", () => {
     const result = validateAgentPluginManifest({
       $schema: "https://agent-plugins.org/schemas/v1.1.0/plugin.json",
       name: "ext-tools",
@@ -260,6 +299,9 @@ describe(validateAgentPluginManifest, () => {
       description: "Community plugin",
       author: "Alice",
       keywords: ["git", "review"],
+      hooks: {
+        PreToolUse: [{ command: "node", args: ["guard.mjs"], timeout: 15 }],
+      },
     });
 
     expect(result).toMatchObject({
@@ -269,8 +311,34 @@ describe(validateAgentPluginManifest, () => {
         manifestVersion: 1,
         name: "ext-tools",
         author: { name: "Alice" },
+        hooks: {
+          PreToolUse: [
+            expect.objectContaining({ command: "node", timeoutMs: 15_000 }),
+          ],
+        },
       },
     });
+  });
+
+  test("differentiates agent-plugins.org 1.0.0 schema by ignoring 1.1.0 hooks with a warning", () => {
+    const result = validateAgentPluginManifest({
+      $schema: "https://agent-plugins.org/schemas/v1.0.0/plugin.json",
+      name: "legacy-v1",
+      version: "1.0.0",
+      hooks: { PreToolUse: [{ command: "node" }] },
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      schemaVersion: "1.0.0",
+      warnings: [
+        expect.objectContaining({
+          code: "UNKNOWN_TOP_LEVEL_KEY",
+          key: "hooks",
+        }),
+      ],
+    });
+    expect(result.ok && result.manifest.hooks).toBeUndefined();
   });
 
   test("rejects unsupported future agent-plugins.org $schema version offline", () => {

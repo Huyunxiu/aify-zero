@@ -249,7 +249,7 @@ export const ErrorMap = {
   },
   PLUGIN_NOT_FOUND: {
     status: 404,
-    message: "The requested Plugin Install Record was not found.",
+    message: "The requested Install Record was not found.",
     data: z.object({ installId: z.string() }),
   },
   PLUGIN_DIRECTORY_NOT_FOUND: {
@@ -281,7 +281,7 @@ export const ErrorMap = {
   PLUGIN_NO_PHASE1_CAPABILITIES: {
     status: 400,
     message:
-      "This Plugin declares no Phase 1 runnable capabilities and cannot be installed yet.",
+      "This Plugin declares no supported capabilities (Skills, MCP Servers, Plugin Hooks, or registry dependencies) and cannot be installed.",
     data: z.object({ path: z.string(), reason: z.string() }),
   },
 } satisfies ErrorMapType;
