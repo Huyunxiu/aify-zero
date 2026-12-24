@@ -969,7 +969,7 @@ const driveAutomations = async (context: DriveContext): Promise<void> => {
   await expect(page.getByText("No automations yet")).toBeVisible();
   await screenshot(context, "02-page-empty");
 
-  // The form: Prompt, Model, and an interval rule.
+  // The Overview: Prompt, Model, and an interval rule.
   await page.getByRole("button", { name: "New automation" }).first().click();
   await page.getByLabel("Prompt").fill(AUTOMATION_PROMPT);
   await page.locator("#automation-model").click();
@@ -986,7 +986,7 @@ const driveAutomations = async (context: DriveContext): Promise<void> => {
     "Interval"
   );
   await expect(page.getByText(/Time zone/u).first()).not.toContainText("null");
-  await screenshot(context, "03-form");
+  await screenshot(context, "03-overview");
 
   await page.getByRole("button", { name: "Create", exact: true }).click();
   await expect(page).toHaveURL(/\/automations\/[0-9a-f-]+$/u, {

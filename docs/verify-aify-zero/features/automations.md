@@ -3,7 +3,7 @@
 An Automation is a recurring task that belongs to a Bot, not to a chat. A person creates
 one by hand on `/automations` or asks a chat to create it, and every firing runs in an
 **Automation Session** the sidebar collects in its own `Automations` group. This file
-covers the overview, the Automation page, the form, the firing, and the delete path.
+covers the overview, the Automation page, the editor, the firing, and the delete path.
 
 ## Sub-features
 
@@ -20,12 +20,13 @@ covers the overview, the Automation page, the form, the firing, and the delete p
   `My automations` breadcrumb and the Automation name. The next row holds the tabs and
   `Run now`. `Overview` is a narrow centered column with the name, the enabled switch, the
   Bot, the last update, `Trigger`, `Instructions`, and `Capabilities & access`. The name
-  and prompt are text fields, the rule has a kind, a time or interval, and weekdays,
-  `Capabilities & access` has the Bot, Project, Model, Effort, Approval Policy, and Output
-  Mode selectors, and the enabled switch changes the draft. A change shows a sticky
-  `You have unsaved changes` bar at the bottom with `Cancel` and `Save`. `Cancel` restores
-  the saved values. `Save` updates the Automation and keeps the Overview open. The draft
-  stays while another tab is open.
+  is a text field. `Instructions` uses the Composer: its prompt is the editor, the
+  Composer's ModelSelect picks the Model and Effort, and the ProjectSelect sits under it.
+  The rule has a kind, a time or interval, and weekdays. `Capabilities & access` has the
+  Bot, Approval Policy, and Output Mode selectors. The enabled switch changes the draft. A
+  change shows a sticky `You have unsaved changes` bar at the bottom with `Cancel` and
+  `Save`. `Cancel` restores the saved values. `Save` updates the Automation and keeps the
+  Overview open. The draft stays while another tab is open.
 - `Run history` starts with no run selected. It lists the runs on the left, and choosing a
   run shows its Session in a separate Island on the right. On narrow windows the Session
   replaces the list and a back button returns to it.
@@ -39,10 +40,12 @@ covers the overview, the Automation page, the form, the firing, and the delete p
   says `No automations match these filters.` and offers `Clear filters`. The table uses
   the shared `Table` component on a card surface: cells center vertically, data columns
   align left, column dividers are omitted, and the action column sits at the right edge.
-- The New Automation page shows the full form. `Overview` edits the same fields in place.
-  The form takes an optional Name, Prompt, Bot, Project, Model and effort, Approval Policy,
-  Output Mode (`Merged output` / `Isolated output`), and a rule (`daily` / `weekly` /
-  `interval`). Model, effort, and policy say `Use the Bot default` when left alone.
+- The New Automation page uses the same page header and `Overview` editor as an existing
+  Automation. Its bar offers `Create` after a change, and `Create` opens the new
+  Automation on `Run history`. It takes an optional Name, Prompt, Bot, Project, Model and
+  effort, Approval Policy, Output Mode (`Merged output` / `Isolated output`), and a rule
+  (`daily` / `weekly` / `interval`). Model, effort, and policy inherit the Bot default
+  when left alone.
 - The Time Zone line names the zone the rule freezes, or says the rule follows this
   machine's clock when the setting is empty. A calendar rule keeps the zone it was
   written in.
@@ -85,9 +88,9 @@ vp exec tsx docs/verify-aify-zero/scripts/drive.ts --feature automations
 
 The scene answers the title pass and one run. The driver asserts, in this order: the scene
 holds no Automation, the sidebar button opens `/automations` with `New Session` still
-there, the empty state shows, the form shows the labels a person picked rather than wire
-values, the Time Zone line prints no raw setting, the form creates one with a Model and an
-`interval` rule, the new Automation opens on `Run history` with no runs, `Run now` leaves
+there, the empty state shows, the Overview shows the labels a person picked rather than
+wire values, the Time Zone line prints no raw setting, the Overview creates one with a
+Model and an `interval` rule, the new Automation opens on `Run history` with no runs, `Run now` leaves
 `dueAt` alone, the sidebar gains its folder, the run settles with a
 `YYYY-MM-DD HH:mm · <summary>` title, the badge counts it unread, the run row opens in the
 separate Session Island, the folder's `Open automation` returns to `Run history` with no
@@ -106,8 +109,8 @@ vp exec playwright test --config e2e/playwright.config.ts e2e/automation.e2e.ts
 ## Gotchas
 
 - A Bot with no default Model refuses an Automation that names none, with
-  `AUTOMATION_MODEL_REQUIRED`. The form must state a Model for such a Bot; this is a 400
-  with copy, not an internal error.
+  `AUTOMATION_MODEL_REQUIRED`. The Overview must state a Model for such a Bot; this is a
+  400 with copy, not an internal error.
 - A scene serves one pass: the fake provider consumes each rule once. Start a fresh scene
   for every drive, and stop the old one first.
 - `Run now` does not move the next scheduled time. If `dueAt` changed, the streaming path

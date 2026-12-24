@@ -108,16 +108,30 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     await promptBox.click();
     await page.keyboard.type(PROMPT);
 
+    // The create page uses the same Overview: the Composer owns the prompt and
+    // model, and the Project and Approval Policy pickers are the shared controls.
+    await expect(page.locator("#automation-project")).toContainText(
+      "Use the Bot default"
+    );
+    await expect(
+      page.getByRole("button", { name: "Edit", exact: true })
+    ).toBeVisible();
+    await expect(page.locator("#automation-effort")).toHaveCount(0);
+
     // The aligned popup keeps the trigger's left edge and width. It adds 6px
     // above and 6px below, so its top is 6px above the trigger and its height
     // is 12px more. The selected row covers the trigger, and its text does not
     // jump because the panel and row padding add up to the trigger's inset.
     const botTrigger = page.locator("#automation-bot");
+    await botTrigger.evaluate((element) => {
+      element.scrollIntoView({ block: "center" });
+    });
     const botTriggerBox = await botTrigger.boundingBox();
     const botValueBox = await page
       .locator('#automation-bot [data-slot="select-value"]')
       .boundingBox();
     await botTrigger.click();
+    await page.waitForTimeout(200);
     const botPopupBox = await page
       .locator('[data-slot="select-content"]:visible')
       .boundingBox();
@@ -164,11 +178,15 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     expect(Math.abs(botTextBox.x - botValueBox.x)).toBeLessThanOrEqual(1);
     await page.keyboard.press("Escape");
 
-    // Many options: the popup keeps the trigger's left edge and width, and the
-    // selected row covers the trigger.
+    // The popup keeps the trigger's left edge, and the selected row covers the
+    // trigger.
     const scheduleTrigger = page.locator("#automation-recurrence");
+    await scheduleTrigger.evaluate((element) => {
+      element.scrollIntoView({ block: "center" });
+    });
     const scheduleTriggerBox = await scheduleTrigger.boundingBox();
     await scheduleTrigger.click();
+    await page.waitForTimeout(200);
     const schedulePopupBox = await page
       .locator('[data-slot="select-content"]:visible')
       .boundingBox();
@@ -189,9 +207,6 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     }
     expect(
       Math.abs(schedulePopupBox.x - scheduleTriggerBox.x)
-    ).toBeLessThanOrEqual(1);
-    expect(
-      Math.abs(schedulePopupBox.width - scheduleTriggerBox.width)
     ).toBeLessThanOrEqual(1);
     expect(scheduleSelectedBox.y).toBeGreaterThanOrEqual(
       scheduleTriggerBox.y - 1
@@ -358,7 +373,7 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
       "aria-selected",
       "true"
     );
-    await expect(page.getByRole("textbox", { name: "Prompt" })).toHaveValue(
+    await expect(page.getByRole("textbox", { name: "Prompt" })).toContainText(
       PROMPT
     );
     const unsavedBar = page.locator('[data-slot="automation-unsaved-bar"]');

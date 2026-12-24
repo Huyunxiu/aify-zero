@@ -1,9 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  APPROVAL_POLICIES,
   AUTOMATION_CLOCK_TIME_PATTERN as CLOCK_TIME_PATTERN,
   AUTOMATION_NAME_MAX_LENGTH,
   AUTOMATION_PROMPT_MAX_LENGTH,
+  DEFAULT_APPROVAL_POLICY,
+  DEFAULT_AUTOMATION_OUTPUT_MODE,
+  DEFAULT_BOT_ID,
   MIN_AUTOMATION_INTERVAL_SECONDS,
 } from "@workspace/agent-client";
 import type {
@@ -12,9 +14,9 @@ import type {
   AutomationOutputMode,
   RecurrenceDraft,
 } from "@workspace/agent-client";
-import { MODEL_EFFORT_LABELS } from "@workspace/shared/constants";
 import type { ModelEffort } from "@workspace/shared/constants";
 import { getErrorMessage } from "@workspace/shared/errors";
+import type { ModelRef } from "@workspace/shared/model";
 import { BotAvatar } from "@workspace/ui/blocks/bot-avatar";
 import { RelativeTime } from "@workspace/ui/blocks/relative-time";
 import { Button } from "@workspace/ui/components/button";
@@ -28,27 +30,38 @@ import {
   SelectValue,
 } from "@workspace/ui/components/select";
 import { Switch } from "@workspace/ui/components/switch";
-import { Textarea } from "@workspace/ui/components/textarea";
 import { toast } from "@workspace/ui/components/toast";
 import { CalendarClockIcon } from "@workspace/ui/icons";
 import { flattenModels } from "@workspace/ui/lib/models";
+import type { ModelOption } from "@workspace/ui/lib/models";
 import { client } from "@workspace/ui/lib/orpc";
 import { cn } from "@workspace/ui/lib/utils";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
+import { ApprovalPolicySelect } from "../approval-policy-select";
+import {
+  Composer,
+  ComposerEditor,
+  ComposerFooter,
+  ComposerTools,
+  useComposerDraft,
+  useComposerState,
+} from "../composer";
+import type { AgentCommand, AgentSkill, ComposerQuestion } from "../composer";
+import { ModelSelect } from "../model-select";
+import { ProjectSelect } from "../project-select";
 import { invalidateAutomationReads } from "./automation-actions";
 import { WEEKDAY_LABELS } from "./automation-format";
 import { WaitReviewBadge } from "./automation-wait-review";
 
 const INHERIT = "inherit";
 const NO_PROJECT = "__none__";
-const PROMPT_PREVIEW_CHARS = 260;
 
 type RecurrenceKind = RecurrenceDraft["type"];
 
 type Draft = {
-  readonly approvalPolicy: ApprovalPolicy;
+  readonly approvalPolicy: ApprovalPolicy | null;
   readonly at: string;
   readonly botId: string;
   readonly effort: string;
@@ -70,33 +83,52 @@ type FormErrors = {
   weekdays?: string;
 };
 
-const toDraft = (automation: Automation): Draft => ({
-  approvalPolicy: automation.approvalPolicy,
-  at:
-    automation.recurrence.type === "interval"
-      ? "09:00"
-      : automation.recurrence.at,
-  botId: automation.botId,
-  effort: automation.modelEffort ?? INHERIT,
-  enabled: automation.enabled,
-  everySeconds:
-    automation.recurrence.type === "interval"
-      ? automation.recurrence.everySeconds
-      : 3600,
-  modelKey:
-    automation.model === null
-      ? INHERIT
-      : `${automation.model.providerId}/${automation.model.modelId}`,
-  name: automation.name ?? "",
-  outputMode: automation.outputMode,
-  projectId: automation.projectId ?? NO_PROJECT,
-  prompt: automation.prompt,
-  recurrenceKind: automation.recurrence.type,
-  weekdays:
-    automation.recurrence.type === "weekly"
-      ? automation.recurrence.weekdays
-      : [1, 2, 3, 4, 5],
-});
+const DEFAULT_DRAFT: Draft = {
+  approvalPolicy: null,
+  at: "09:00",
+  botId: DEFAULT_BOT_ID,
+  effort: INHERIT,
+  enabled: true,
+  everySeconds: 3600,
+  modelKey: INHERIT,
+  name: "",
+  outputMode: DEFAULT_AUTOMATION_OUTPUT_MODE,
+  projectId: NO_PROJECT,
+  prompt: "",
+  recurrenceKind: "daily",
+  weekdays: [1, 2, 3, 4, 5],
+};
+
+const toDraft = (automation: Automation | null): Draft =>
+  automation === null
+    ? DEFAULT_DRAFT
+    : {
+        approvalPolicy: automation.approvalPolicy,
+        at:
+          automation.recurrence.type === "interval"
+            ? "09:00"
+            : automation.recurrence.at,
+        botId: automation.botId,
+        effort: automation.modelEffort ?? INHERIT,
+        enabled: automation.enabled,
+        everySeconds:
+          automation.recurrence.type === "interval"
+            ? automation.recurrence.everySeconds
+            : 3600,
+        modelKey:
+          automation.model === null
+            ? INHERIT
+            : `${automation.model.providerId}/${automation.model.modelId}`,
+        name: automation.name ?? "",
+        outputMode: automation.outputMode,
+        projectId: automation.projectId ?? NO_PROJECT,
+        prompt: automation.prompt,
+        recurrenceKind: automation.recurrence.type,
+        weekdays:
+          automation.recurrence.type === "weekly"
+            ? automation.recurrence.weekdays
+            : [1, 2, 3, 4, 5],
+      };
 
 const serialize = (draft: Draft): string =>
   JSON.stringify({
@@ -107,23 +139,24 @@ const serialize = (draft: Draft): string =>
 const labelOf = (labels: ReadonlyMap<string, string>, value: unknown): string =>
   labels.get(String(value)) ?? "";
 
-/** A readable value for an entry that the stored Automation still names. */
-function fallback(
-  labels: ReadonlyMap<string, string>,
-  value: unknown,
-  fallbackLabel = String(value)
-): string {
-  return labels.get(String(value)) ?? fallbackLabel;
-}
+const NO_COMMANDS: AgentCommand[] = [];
+const NO_SKILLS: AgentSkill[] = [];
+const PROMPT_PARAGRAPH = /\r?\n/u;
 
-/** A calendar date, without the browser's weekday decoration. */
-function formatDate(value: number, language: string): string {
-  return new Intl.DateTimeFormat(language, {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  }).format(value);
-}
+/** Turns a stored plain-text prompt into the paragraph document the Composer reads. */
+const toParentDocument = (text: string): unknown => {
+  if (text === "") {
+    return undefined;
+  }
+
+  return {
+    content: text.split(PROMPT_PARAGRAPH).map((line) => ({
+      ...(line === "" ? {} : { content: [{ text: line, type: "text" }] }),
+      type: "paragraph",
+    })),
+    type: "doc",
+  };
+};
 
 function Token({ children }: { readonly children: React.ReactNode }) {
   return (
@@ -175,6 +208,89 @@ function SettingRow({
   );
 }
 
+type PromptComposerProps = {
+  readonly initialPrompt: string;
+  readonly invalid: boolean;
+  readonly models: ModelOption[];
+  readonly onModelChange: (model: ModelRef) => void;
+  readonly onModelEffortChange: (effort: ModelEffort) => void;
+  readonly onModelInherit: () => void;
+  readonly onPromptChange: (prompt: string) => void;
+  readonly onSubmit: (question: ComposerQuestion) => Promise<void>;
+  readonly pending: boolean;
+  readonly model: ModelRef | undefined;
+  readonly modelEffort: ModelEffort | undefined;
+};
+
+/**
+ * The prompt of an Automation, in the Composer that a session uses.
+ *
+ * The Composer is mounted with the current prompt once. Later prompt changes
+ * come from the editor, so a parent render never rewrites the reader's caret.
+ */
+function PromptComposer({
+  initialPrompt,
+  invalid,
+  models,
+  model,
+  modelEffort,
+  onModelChange,
+  onModelEffortChange,
+  onModelInherit,
+  onPromptChange,
+  onSubmit,
+  pending,
+}: PromptComposerProps) {
+  const { t } = useTranslation();
+  const [initial] = React.useState(() => ({
+    doc: toParentDocument(initialPrompt),
+    text: initialPrompt,
+  }));
+  const draft = useComposerDraft({
+    initialDoc: initial.doc,
+    initialText: initial.text,
+  });
+  const state = useComposerState(draft);
+
+  React.useEffect(() => {
+    onPromptChange(state.text);
+  }, [onPromptChange, state.text]);
+
+  return (
+    <Composer
+      attachments={false}
+      canSubmit={!pending}
+      className="w-full"
+      draft={draft}
+      inputGroupClassName="bg-card"
+      onSubmit={onSubmit}
+    >
+      <ComposerEditor
+        ariaLabel={t("automations.form.prompt")}
+        className="max-h-80 min-h-32 overflow-y-auto"
+        commands={NO_COMMANDS}
+        invalid={invalid}
+        placeholder={t("automations.form.promptPlaceholder")}
+        skills={NO_SKILLS}
+      />
+      <ComposerFooter>
+        <ComposerTools>
+          <ModelSelect
+            inheritLabel={t("automations.form.inheritBot")}
+            model={model}
+            modelEffort={modelEffort}
+            models={models}
+            onInherit={onModelInherit}
+            onModelChange={onModelChange}
+            onModelEffortChange={onModelEffortChange}
+            triggerId="automation-model"
+          />
+        </ComposerTools>
+      </ComposerFooter>
+    </Composer>
+  );
+}
+
 const buildRecurrence = (draft: Draft): RecurrenceDraft =>
   draft.recurrenceKind === "interval"
     ? { everySeconds: draft.everySeconds, type: "interval" }
@@ -186,11 +302,11 @@ type OverviewDraftState = {
   readonly baseline: Draft;
   readonly draft: Draft;
   readonly errors: FormErrors;
-  readonly expanded: boolean;
+  readonly promptRevision: number;
   readonly setBaseline: React.Dispatch<React.SetStateAction<Draft>>;
   readonly setDraft: React.Dispatch<React.SetStateAction<Draft>>;
   readonly setErrors: React.Dispatch<React.SetStateAction<FormErrors>>;
-  readonly setExpanded: React.Dispatch<React.SetStateAction<boolean>>;
+  readonly setPromptRevision: React.Dispatch<React.SetStateAction<number>>;
 };
 
 const OverviewDraftContext = React.createContext<OverviewDraftState | null>(
@@ -207,7 +323,7 @@ export function AutomationOverviewDraftProvider({
   automation,
   children,
 }: {
-  readonly automation: Automation;
+  readonly automation: Automation | null;
   readonly children: React.ReactNode;
 }) {
   const [baseline, setBaseline] = React.useState<Draft>(() =>
@@ -215,7 +331,7 @@ export function AutomationOverviewDraftProvider({
   );
   const [draft, setDraft] = React.useState<Draft>(baseline);
   const [errors, setErrors] = React.useState<FormErrors>({});
-  const [expanded, setExpanded] = React.useState(false);
+  const [promptRevision, setPromptRevision] = React.useState(0);
 
   return (
     <OverviewDraftContext.Provider
@@ -223,11 +339,11 @@ export function AutomationOverviewDraftProvider({
         baseline,
         draft,
         errors,
-        expanded,
+        promptRevision,
         setBaseline,
         setDraft,
         setErrors,
-        setExpanded,
+        setPromptRevision,
       }}
     >
       {children}
@@ -250,9 +366,14 @@ function useOverviewDraft(): OverviewDraftState {
 /** One Automation in its editable Overview. */
 export function AutomationOverview({
   automation,
+  onCancel,
+  onSaved,
   waiting,
 }: {
-  readonly automation: Automation;
+  readonly automation: Automation | null;
+  /** A create page leaves the page instead of restoring empty fields. */
+  readonly onCancel?: () => void;
+  readonly onSaved?: (automation: Automation) => void;
   readonly waiting: number;
 }) {
   const { i18n, t } = useTranslation();
@@ -261,11 +382,11 @@ export function AutomationOverview({
     baseline,
     draft,
     errors,
-    expanded,
+    promptRevision,
     setBaseline,
     setDraft,
     setErrors,
-    setExpanded,
+    setPromptRevision,
   } = useOverviewDraft();
   const draftRef = React.useRef(draft);
   React.useEffect(() => {
@@ -291,36 +412,21 @@ export function AutomationOverview({
   const bot = bots.find((item) => item.id === draft.botId);
   const botName = bot?.name ?? draft.botId;
   const dirty = serialize(draft) !== serialize(baseline);
-  const isLong = draft.prompt.length > PROMPT_PREVIEW_CHARS;
+  const modelRef =
+    draft.modelKey === INHERIT
+      ? undefined
+      : {
+          modelId: draft.modelKey.split("/").slice(1).join("/"),
+          providerId: draft.modelKey.split("/")[0] ?? "",
+        };
+  const modelEffort =
+    draft.effort === INHERIT ? undefined : (draft.effort as ModelEffort);
+  const effectiveApprovalPolicy =
+    draft.approvalPolicy ??
+    bot?.defaultApprovalPolicy ??
+    DEFAULT_APPROVAL_POLICY;
 
   const botLabels = new Map(bots.map((item) => [item.id, item.name]));
-  const projectLabels = new Map<string, string>([
-    [NO_PROJECT, t("automations.noProject")],
-    ...projects.map((item) => [item.id, item.name] as [string, string]),
-  ]);
-  const modelLabels = new Map<string, string>([
-    [INHERIT, t("automations.form.inheritBot")],
-    ...models.map((item): [string, string] => [
-      `${item.ref.providerId}/${item.ref.modelId}`,
-      item.name,
-    ]),
-  ]);
-  if (draft.modelKey !== INHERIT && !modelLabels.has(draft.modelKey)) {
-    modelLabels.set(draft.modelKey, draft.modelKey);
-  }
-  const effortLabels = new Map<string, string>([
-    [INHERIT, t("automations.form.inheritBot")],
-    ...MODEL_EFFORT_LABELS.map((value): [string, string] => [
-      value,
-      t(`modelEffort.values.${value}`),
-    ]),
-  ]);
-  const approvalLabels = new Map<string, string>(
-    APPROVAL_POLICIES.map((policy) => [
-      policy,
-      t(`approvalPolicy.values.${policy}`),
-    ])
-  );
   const outputLabels = new Map<string, string>([
     ["isolated", t("automations.form.outputIsolated")],
     ["merged", t("automations.form.outputMerged")],
@@ -348,6 +454,20 @@ export function AutomationOverview({
     );
   };
 
+  const handlePromptChange = React.useCallback(
+    (prompt: string): void => {
+      setDraft((previous) =>
+        previous.prompt === prompt ? previous : { ...previous, prompt }
+      );
+      setErrors((previous) =>
+        previous.prompt === undefined
+          ? previous
+          : { ...previous, prompt: undefined }
+      );
+    },
+    [setDraft, setErrors]
+  );
+
   const toggleWeekday = (day: number): void => {
     setDraft((previous) => ({
       ...previous,
@@ -363,12 +483,12 @@ export function AutomationOverview({
   };
 
   const saveMutation = useMutation({
-    mutationFn: async (next: Draft) =>
-      await client.automation.update({
-        approvalPolicy: next.approvalPolicy,
-        automationId: automation.id,
-        botId: next.botId,
-        enabled: next.enabled,
+    mutationFn: async (next: Draft) => {
+      const approvalPolicy =
+        next.approvalPolicy === null
+          ? {}
+          : { approvalPolicy: next.approvalPolicy };
+      const common = {
         model:
           next.modelKey === INHERIT
             ? null
@@ -376,14 +496,30 @@ export function AutomationOverview({
                 modelId: next.modelKey.split("/").slice(1).join("/"),
                 providerId: next.modelKey.split("/")[0] ?? "",
               },
-        modelEffort:
-          next.effort === INHERIT ? null : (next.effort as ModelEffort),
+        modelEffort: next.effort === INHERIT ? null : next.effort,
         name: next.name.trim() === "" ? null : next.name.trim(),
         outputMode: next.outputMode,
         projectId: next.projectId === NO_PROJECT ? null : next.projectId,
         prompt: next.prompt.trim(),
         recurrence: buildRecurrence(next),
-      }),
+      };
+
+      if (automation === null) {
+        return await client.automation.create({
+          ...approvalPolicy,
+          ...common,
+          botId: next.botId,
+        });
+      }
+
+      return await client.automation.update({
+        ...approvalPolicy,
+        ...common,
+        automationId: automation.id,
+        botId: next.botId,
+        enabled: next.enabled,
+      });
+    },
     onError: (error: unknown) => {
       toast({
         description: getErrorMessage(error),
@@ -397,38 +533,57 @@ export function AutomationOverview({
       setErrors({});
       if (serialize(draftRef.current) === serialize(submitted)) {
         setDraft(next);
+        setPromptRevision((value) => value + 1);
       }
-      await invalidateAutomationReads(queryClient, automation.id);
+      await invalidateAutomationReads(queryClient, saved.automation.id);
+      onSaved?.(saved.automation);
     },
   });
 
-  const validate = (): FormErrors => {
-    const next: FormErrors = {};
+  const validate = (next: Draft): FormErrors => {
+    const nextErrors: FormErrors = {};
 
-    if (draft.prompt.trim() === "") {
-      next.prompt = t("automations.form.promptRequired");
-    } else if (draft.prompt.trim().length > AUTOMATION_PROMPT_MAX_LENGTH) {
-      next.prompt = t("automations.form.promptTooLong", {
+    if (next.prompt.trim() === "") {
+      nextErrors.prompt = t("automations.form.promptRequired");
+    } else if (next.prompt.trim().length > AUTOMATION_PROMPT_MAX_LENGTH) {
+      nextErrors.prompt = t("automations.form.promptTooLong", {
         max: AUTOMATION_PROMPT_MAX_LENGTH,
       });
     }
     if (
-      draft.recurrenceKind !== "interval" &&
-      !CLOCK_TIME_PATTERN.test(draft.at)
+      next.recurrenceKind !== "interval" &&
+      !CLOCK_TIME_PATTERN.test(next.at)
     ) {
-      next.at = t("automations.form.invalidTime");
+      nextErrors.at = t("automations.form.invalidTime");
     }
-    if (draft.recurrenceKind === "weekly" && draft.weekdays.length === 0) {
-      next.weekdays = t("automations.form.invalidWeekdays");
+    if (next.recurrenceKind === "weekly" && next.weekdays.length === 0) {
+      nextErrors.weekdays = t("automations.form.invalidWeekdays");
     }
     if (
-      draft.recurrenceKind === "interval" &&
-      draft.everySeconds < MIN_AUTOMATION_INTERVAL_SECONDS
+      next.recurrenceKind === "interval" &&
+      next.everySeconds < MIN_AUTOMATION_INTERVAL_SECONDS
     ) {
-      next.interval = t("automations.form.invalidInterval");
+      nextErrors.interval = t("automations.form.invalidInterval");
     }
 
-    return next;
+    return nextErrors;
+  };
+
+  /** Validates and saves one draft, so the Composer can restore a refused send. */
+  const persist = async (candidate: Draft): Promise<void> => {
+    if (saveMutation.isPending) {
+      throw new Error("An Automation save is already in progress.");
+    }
+
+    const nextErrors = validate(candidate);
+
+    setErrors(nextErrors);
+
+    if (Object.keys(nextErrors).length > 0) {
+      throw new Error("The Automation form is not valid.");
+    }
+
+    await saveMutation.mutateAsync(candidate);
   };
 
   const submit = (): void => {
@@ -436,36 +591,33 @@ export function AutomationOverview({
       return;
     }
 
-    const nextErrors = validate();
-
-    setErrors(nextErrors);
-
-    if (Object.keys(nextErrors).length > 0) {
-      return;
-    }
-
-    saveMutation.mutate(draft);
+    void persist(draftRef.current).catch(() => undefined);
   };
 
   const cancel = (): void => {
+    if (onCancel !== undefined) {
+      onCancel();
+      return;
+    }
+
     setDraft(baseline);
     setErrors({});
+    setPromptRevision((value) => value + 1);
   };
 
+  const scheduleTimeZone =
+    automation !== null && automation.recurrence.type !== "interval"
+      ? automation.recurrence.timeZone
+      : settingsQuery.data?.timeZone;
+  const submitLabel =
+    automation === null ? t("automations.create") : t("automations.save");
+
   return (
-    <form
+    <div
       className="mx-auto flex min-h-full w-full max-w-3xl flex-col gap-8 px-6 py-10"
       data-slot="automation-overview"
-      noValidate
-      onSubmit={(event) => {
-        event.preventDefault();
-        submit();
-      }}
     >
-      <header className="flex flex-col gap-3">
-        <span className="grid size-8 place-items-center rounded-lg bg-info/10 text-info">
-          <CalendarClockIcon aria-hidden className="size-4" />
-        </span>
+      <header className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <Input
             aria-label={t("automations.form.name")}
@@ -480,17 +632,19 @@ export function AutomationOverview({
           {waiting > 0 ? <WaitReviewBadge count={waiting} /> : null}
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-muted-foreground text-xs">
-          <span className="inline-flex items-center gap-2">
-            <span>{t("automations.enabled")}</span>
-            <Switch
-              aria-label={t("automations.enabled")}
-              checked={draft.enabled}
-              onCheckedChange={(enabled) => {
-                updateDraft({ enabled });
-              }}
-              size="sm"
-            />
-          </span>
+          {automation === null ? null : (
+            <span className="inline-flex items-center gap-2">
+              <span>{t("automations.enabled")}</span>
+              <Switch
+                aria-label={t("automations.enabled")}
+                checked={draft.enabled}
+                onCheckedChange={(enabled) => {
+                  updateDraft({ enabled });
+                }}
+                size="sm"
+              />
+            </span>
+          )}
           <span className="inline-flex items-center gap-1.5">
             <span>{t("automations.overview.ownedBy")}</span>
             <BotAvatar
@@ -501,13 +655,15 @@ export function AutomationOverview({
             />
             <span className="text-foreground">{botName}</span>
           </span>
-          <span className="inline-flex items-center gap-1">
-            <span>{t("automations.overview.lastUpdate")}</span>
-            <RelativeTime
-              at={new Date(automation.updatedAt)}
-              className="text-muted-foreground"
-            />
-          </span>
+          {automation === null ? null : (
+            <span className="inline-flex items-center gap-1">
+              <span>{t("automations.overview.lastUpdate")}</span>
+              <RelativeTime
+                at={new Date(automation.updatedAt)}
+                className="text-muted-foreground"
+              />
+            </span>
+          )}
         </div>
       </header>
 
@@ -524,7 +680,7 @@ export function AutomationOverview({
                   value === "weekly" ||
                   value === "interval"
                 ) {
-                  updateDraft({ recurrenceKind: value }, "at");
+                  updateDraft({ recurrenceKind: value });
                   setErrors((previous) => ({
                     ...previous,
                     at: undefined,
@@ -538,7 +694,7 @@ export function AutomationOverview({
               <SelectTrigger
                 aria-label={t("automations.form.recurrence")}
                 className="w-auto"
-                id="automation-overview-recurrence"
+                id="automation-recurrence"
               >
                 <CalendarClockIcon aria-hidden className="size-4" />
                 <SelectValue>
@@ -559,10 +715,20 @@ export function AutomationOverview({
             </Select>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="text-muted-foreground">
-              {t("automations.overview.starting")}
-            </span>
-            <Token>{formatDate(automation.createdAt, i18n.language)}</Token>
+            {automation === null ? null : (
+              <>
+                <span className="text-muted-foreground">
+                  {t("automations.overview.starting")}
+                </span>
+                <Token>
+                  {new Intl.DateTimeFormat(i18n.language, {
+                    day: "2-digit",
+                    month: "2-digit",
+                    year: "numeric",
+                  }).format(automation.createdAt)}
+                </Token>
+              </>
+            )}
             <span className="text-muted-foreground">
               {t("automations.overview.every")}
             </span>
@@ -572,7 +738,7 @@ export function AutomationOverview({
                   aria-invalid={Boolean(errors.interval)}
                   aria-label={t("automations.form.everySeconds")}
                   className="h-8 w-24 text-center tabular-nums"
-                  id="automation-overview-interval"
+                  id="automation-interval"
                   min={MIN_AUTOMATION_INTERVAL_SECONDS}
                   onChange={(event) => {
                     updateDraft(
@@ -605,7 +771,7 @@ export function AutomationOverview({
                   aria-invalid={Boolean(errors.at)}
                   aria-label={t("automations.form.time")}
                   className="h-8 w-auto tabular-nums"
-                  id="automation-overview-at"
+                  id="automation-at"
                   onChange={(event) => {
                     updateDraft({ at: event.target.value }, "at");
                   }}
@@ -642,6 +808,14 @@ export function AutomationOverview({
           {errors.weekdays === undefined ? null : (
             <FieldError errors={[{ message: errors.weekdays }]} />
           )}
+          <p className="text-muted-foreground text-xs">
+            {t("automations.form.timeZone")}
+            {scheduleTimeZone === undefined
+              ? ""
+              : scheduleTimeZone === null
+                ? `: ${t("automations.form.timeZoneHost")}`
+                : `: ${scheduleTimeZone} · ${t("automations.form.timeZoneHint")}`}
+          </p>
         </div>
       </section>
 
@@ -649,46 +823,44 @@ export function AutomationOverview({
         <h2 className="font-medium text-muted-foreground text-xs">
           {t("automations.overview.instructions")}
         </h2>
-        <div
-          className={cn(
-            "rounded-xl border bg-card p-5",
-            errors.prompt === undefined ? "border-border" : "border-destructive"
-          )}
-        >
-          <Textarea
-            aria-invalid={Boolean(errors.prompt)}
-            aria-label={t("automations.form.prompt")}
-            className={cn(
-              "min-h-20 resize-none border-0 bg-transparent p-0 text-sm leading-6 shadow-none dark:bg-transparent",
-              !expanded && isLong && "max-h-40 overflow-y-auto"
-            )}
-            onChange={(event) => {
-              updateDraft({ prompt: event.target.value }, "prompt");
-            }}
-            value={draft.prompt}
-          />
-          {isLong ? (
-            <div className="mt-4 flex justify-center">
-              <Button
-                aria-expanded={expanded}
-                className="rounded-full px-4"
-                onClick={() => {
-                  setExpanded((value) => !value);
-                }}
-                size="xs"
-                type="button"
-                variant="outline"
-              >
-                {expanded
-                  ? t("automations.overview.collapse")
-                  : t("automations.overview.expand")}
-              </Button>
-            </div>
-          ) : null}
-        </div>
+        <PromptComposer
+          initialPrompt={draft.prompt}
+          invalid={Boolean(errors.prompt)}
+          key={promptRevision}
+          model={modelRef}
+          modelEffort={modelEffort}
+          models={models}
+          onModelChange={(next) => {
+            updateDraft({ modelKey: `${next.providerId}/${next.modelId}` });
+          }}
+          onModelEffortChange={(next) => {
+            updateDraft({ effort: next });
+          }}
+          onModelInherit={() => {
+            updateDraft({ modelKey: INHERIT });
+          }}
+          onPromptChange={handlePromptChange}
+          onSubmit={async (question) => {
+            await persist({ ...draftRef.current, prompt: question.text });
+          }}
+          pending={saveMutation.isPending}
+        />
         {errors.prompt === undefined ? null : (
           <FieldError errors={[{ message: errors.prompt }]} />
         )}
+        <div className="flex">
+          <ProjectSelect
+            noneLabel={t("automations.form.inheritBot")}
+            onProjectChange={(next) => {
+              updateDraft({ projectId: next ?? NO_PROJECT });
+            }}
+            projectId={
+              draft.projectId === NO_PROJECT ? undefined : draft.projectId
+            }
+            projects={projects}
+            triggerId="automation-project"
+          />
+        </div>
       </section>
 
       <section className="flex flex-col gap-2">
@@ -708,10 +880,10 @@ export function AutomationOverview({
               <SelectTrigger
                 aria-label={t("automations.form.bot")}
                 className="w-full"
-                id="automation-overview-bot"
+                id="automation-bot"
               >
                 <SelectValue>
-                  {({ value }) => fallback(botLabels, value)}
+                  {({ value }) => labelOf(botLabels, value)}
                 </SelectValue>
               </SelectTrigger>
               <SelectContent alignItemWithTrigger>
@@ -723,130 +895,13 @@ export function AutomationOverview({
               </SelectContent>
             </Select>
           </SettingRow>
-          <SettingRow label={t("automations.columnProject")}>
-            <Select
-              onValueChange={(value: string | null) => {
-                if (value !== null) {
-                  updateDraft({ projectId: value });
-                }
-              }}
-              value={draft.projectId}
-            >
-              <SelectTrigger
-                aria-label={t("automations.columnProject")}
-                className="w-full"
-                id="automation-overview-project"
-              >
-                <SelectValue>
-                  {({ value }) => fallback(projectLabels, value)}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent alignItemWithTrigger>
-                <SelectItem value={NO_PROJECT}>
-                  {t("automations.noProject")}
-                </SelectItem>
-                {projects.map((item) => (
-                  <SelectItem key={item.id} value={item.id}>
-                    {item.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </SettingRow>
-          <SettingRow label={t("automations.overview.model")}>
-            <Select
-              onValueChange={(value: string | null) => {
-                if (value !== null) {
-                  updateDraft({ modelKey: value });
-                }
-              }}
-              value={draft.modelKey}
-            >
-              <SelectTrigger
-                aria-label={t("automations.overview.model")}
-                className="w-full"
-                id="automation-overview-model"
-              >
-                <SelectValue>
-                  {({ value }) => fallback(modelLabels, value)}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent alignItemWithTrigger>
-                <SelectItem value={INHERIT}>
-                  {t("automations.form.inheritBot")}
-                </SelectItem>
-                {models.map((item) => (
-                  <SelectItem
-                    key={`${item.ref.providerId}/${item.ref.modelId}`}
-                    value={`${item.ref.providerId}/${item.ref.modelId}`}
-                  >
-                    {item.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </SettingRow>
-          <SettingRow label={t("automations.form.effort")}>
-            <Select
-              onValueChange={(value: string | null) => {
-                if (value !== null) {
-                  updateDraft({ effort: value });
-                }
-              }}
-              value={draft.effort}
-            >
-              <SelectTrigger
-                aria-label={t("automations.form.effort")}
-                className="w-full"
-                id="automation-overview-effort"
-              >
-                <SelectValue>
-                  {({ value }) => fallback(effortLabels, value)}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent alignItemWithTrigger>
-                <SelectItem value={INHERIT}>
-                  {t("automations.form.inheritBot")}
-                </SelectItem>
-                {MODEL_EFFORT_LABELS.map((value) => (
-                  <SelectItem key={value} value={value}>
-                    {t(`modelEffort.values.${value}`)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </SettingRow>
           <SettingRow label={t("automations.form.approvalPolicy")}>
-            <Select
-              onValueChange={(value: string | null) => {
-                if (
-                  value === "readonly" ||
-                  value === "edit" ||
-                  value === "auto" ||
-                  value === "unrestricted"
-                ) {
-                  updateDraft({ approvalPolicy: value });
-                }
+            <ApprovalPolicySelect
+              approvalPolicy={effectiveApprovalPolicy}
+              onApprovalPolicyChange={(next) => {
+                updateDraft({ approvalPolicy: next });
               }}
-              value={draft.approvalPolicy}
-            >
-              <SelectTrigger
-                aria-label={t("automations.form.approvalPolicy")}
-                className="w-full"
-                id="automation-overview-approval"
-              >
-                <SelectValue>
-                  {({ value }) => fallback(approvalLabels, value)}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent alignItemWithTrigger>
-                {APPROVAL_POLICIES.map((policy) => (
-                  <SelectItem key={policy} value={policy}>
-                    {t(`approvalPolicy.values.${policy}`)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            />
           </SettingRow>
           <SettingRow label={t("automations.form.outputMode")}>
             <Select
@@ -860,10 +915,10 @@ export function AutomationOverview({
               <SelectTrigger
                 aria-label={t("automations.form.outputMode")}
                 className="w-full"
-                id="automation-overview-output"
+                id="automation-output"
               >
                 <SelectValue>
-                  {({ value }) => fallback(outputLabels, value)}
+                  {({ value }) => labelOf(outputLabels, value)}
                 </SelectValue>
               </SelectTrigger>
               <SelectContent alignItemWithTrigger>
@@ -901,14 +956,15 @@ export function AutomationOverview({
             <Button
               disabled={saveMutation.isPending}
               loading={saveMutation.isPending}
+              onClick={submit}
               size="sm"
-              type="submit"
+              type="button"
             >
-              {t("automations.save")}
+              {submitLabel}
             </Button>
           </div>
         </div>
       ) : null}
-    </form>
+    </div>
   );
 }

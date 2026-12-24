@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import type { AutomationSessionSummary } from "@workspace/agent-client";
 import { getErrorMessage } from "@workspace/shared/errors";
 import { Island, IslandGroup, IslandHandle } from "@workspace/ui/blocks/island";
@@ -8,18 +8,7 @@ import {
   STATUS_LABEL_KEYS,
   SessionStatus,
 } from "@workspace/ui/blocks/session-status";
-import {
-  Breadcrumb,
-  BreadcrumbItem,
-  BreadcrumbList,
-  BreadcrumbPage,
-  BreadcrumbSeparator,
-} from "@workspace/ui/components/breadcrumb";
 import { Button } from "@workspace/ui/components/button";
-import {
-  SidebarTriggerSlot,
-  useSidebar,
-} from "@workspace/ui/components/sidebar";
 import { toast } from "@workspace/ui/components/toast";
 import {
   ArrowLeftIcon,
@@ -27,7 +16,6 @@ import {
   PlayIcon,
 } from "@workspace/ui/icons";
 import { AUTOMATION_QUERY_KEYS } from "@workspace/ui/lib/automation-queries";
-import { isDesktopShell } from "@workspace/ui/lib/desktop";
 import { client } from "@workspace/ui/lib/orpc";
 import { cn } from "@workspace/ui/lib/utils";
 import * as React from "react";
@@ -47,6 +35,7 @@ import {
   AutomationOverview,
   AutomationOverviewDraftProvider,
 } from "./automation-overview";
+import { AutomationPageHeader } from "./automation-page-header";
 
 const WIDE_MIN_WIDTH = 1120;
 const RUN_POLL_MS = 5000;
@@ -220,10 +209,6 @@ export function AutomationDetailPage({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const isWide = useIsWide();
-  const { state: sidebarState } = useSidebar();
-  const sidebarCollapsed = sidebarState === "collapsed";
-  const clearsWindowControls = isDesktopShell && sidebarCollapsed;
-  const showsSidebarTrigger = !isDesktopShell || sidebarCollapsed;
   const search: AutomationDetailSearch = validateAutomationDetailSearch(
     useSearch({ strict: false })
   );
@@ -305,26 +290,11 @@ export function AutomationDetailPage({
       <IslandGroup orientation="horizontal">
         <Island className="overflow-hidden" defaultSize="100%">
           <div className="flex h-full flex-col">
-            <header className="flex items-start gap-2 border-b border-border px-4 py-3.5 sm:px-5">
-              <Button
-                aria-label={t("automations.detail.back")}
-                onClick={() => {
-                  void navigate({ to: "/automations" });
-                }}
-                size="icon-sm"
-                type="button"
-                variant="ghost"
-              >
-                <ArrowLeftIcon />
-              </Button>
-            </header>
+            <AutomationPageHeader title={t("automations.detail.notFound")} />
             <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1.5 px-6 text-center">
-              <span className="grid size-9 place-items-center rounded-lg bg-muted text-muted-foreground">
-                <CalendarClockIcon className="size-4" />
-              </span>
-              <h1 className="font-medium text-sm">
+              <p className="font-medium text-sm">
                 {t("automations.detail.notFound")}
-              </h1>
+              </p>
               <p className="text-muted-foreground text-xs">
                 {t("automations.detail.notFoundHint")}
               </p>
@@ -377,35 +347,7 @@ export function AutomationDetailPage({
 
   const automationPane = (
     <div className="flex h-full min-h-0 flex-col" data-slot="automation-detail">
-      <header
-        className={cn(
-          "flex h-14 shrink-0 items-center gap-2 border-b border-border px-4 sm:px-5",
-          clearsWindowControls ? "pl-20" : undefined
-        )}
-      >
-        <SidebarTriggerSlot shown={showsSidebarTrigger} />
-        <Breadcrumb className="min-w-0 flex-1">
-          <BreadcrumbList className="flex-nowrap gap-1">
-            <BreadcrumbItem className="shrink-0">
-              <Link
-                className="transition-colors hover:text-foreground"
-                search={{}}
-                to="/automations"
-              >
-                {t("automations.myAutomations")}
-              </Link>
-            </BreadcrumbItem>
-            <BreadcrumbSeparator />
-            <BreadcrumbItem className="min-w-0">
-              <CalendarClockIcon aria-hidden className="size-3.5 shrink-0" />
-              <BreadcrumbPage className="truncate font-medium">
-                {name}
-              </BreadcrumbPage>
-            </BreadcrumbItem>
-          </BreadcrumbList>
-        </Breadcrumb>
-        <h1 className="sr-only">{name}</h1>
-      </header>
+      <AutomationPageHeader title={name} />
 
       <div className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-2 sm:px-5">
         <div
