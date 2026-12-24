@@ -134,6 +134,11 @@ export async function verifyDesktopPackage(
         );
       }
     }
+    if (!bundle.mainBundle.includes("AIFY_HOST_VERSION")) {
+      problems.push(
+        "main.cjs does not set AIFY_HOST_VERSION for the built-in server"
+      );
+    }
   } catch (error) {
     problems.push(
       `Failed to read app.asar: ${error instanceof Error ? error.message : String(error)}`

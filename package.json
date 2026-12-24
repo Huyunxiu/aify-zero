@@ -27,6 +27,7 @@
     "package:desktop": "vp run desktop#package",
     "package:server": "vp run @workspace/server-app#package",
     "verify:desktop": "tsx scripts/verify-desktop-package.ts",
+    "verify:server-package": "tsx scripts/verify-server-package.ts",
     "release:version": "bumpp apps/desktop/package.json --commit \"chore(desktop): v%s\" --tag \"v%s\" --no-push",
     "check:docs": "tsx scripts/check-doc-pairs.ts",
     "check:docs:paths": "tsx scripts/check-doc-paths.ts",
