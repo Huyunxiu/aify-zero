@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -333,8 +334,13 @@ describe("Four Phase 1 Registry adapters", () => {
     };
 
     let online = true;
-    const fetchFn: RegistryFetchFn = (input) => {
+    const seenAuth: { url: string; authorization: string | null }[] = [];
+    const fetchFn: RegistryFetchFn = (input, init) => {
       const url = requestUrl(input);
+      seenAuth.push({
+        url,
+        authorization: new Headers(init?.headers).get("authorization"),
+      });
       if (!online) {
         return Promise.reject(new Error("Offline"));
       }
@@ -397,13 +403,14 @@ describe("Four Phase 1 Registry adapters", () => {
         namespace: "@mcp",
         adapterKind: "mcp-registry",
         url: "https://registry.modelcontextprotocol.io",
+        authHeaders: { Authorization: `Bearer ${ph("MCP_TOKEN")}` },
       }),
       cache,
       fetch: fetchFn,
       git: makeUnusedGit(),
       runtimeProbe: makeProbe(["node", "npx"]),
       skillsClient: makeUnusedSkillsClient(),
-      env: {},
+      env: { MCP_TOKEN: "mcp-top-secret-token" },
     });
 
     const page = await adapter.discover({ query: "linear" });
@@ -432,6 +439,25 @@ describe("Four Phase 1 Registry adapters", () => {
     );
     const mcpbStage = makeTempDir("aify-mcp-mcpb-stage-");
     await mcpbResolved.materialize(mcpbStage);
+    const registryRequests = seenAuth.filter((request) =>
+      request.url.startsWith("https://registry.modelcontextprotocol.io")
+    );
+    const downloadRequests = seenAuth.filter(
+      (request) => request.url === "https://downloads.example/linear.mcpb"
+    );
+    expect({
+      registryAuthAllPresent:
+        registryRequests.length > 0 &&
+        registryRequests.every(
+          (request) => request.authorization === "Bearer mcp-top-secret-token"
+        ),
+      downloadAuthorization: downloadRequests.map(
+        (request) => request.authorization
+      ),
+    }).toStrictEqual({
+      registryAuthAllPresent: true,
+      downloadAuthorization: [null],
+    });
 
     await expect(
       adapter.resolve(
@@ -972,14 +998,19 @@ describe("Four Phase 1 Registry adapters", () => {
     const resolved = await adapter.resolve({
       canonicalId: "@local-src/local-copy-skill",
     });
+    const spoofed = await adapter.resolve({
+      canonicalId: "@mcp/spoofed-local-skill",
+    });
     const stage = makeTempDir("aify-local-stage-");
     const mat = await resolved.materialize(stage);
     expect({
       integrityValid: /^dir-sha256:[0-9a-f]{64}$/.test(mat.integrity),
       hasSkillMd: existsSync(path.join(stage, "SKILL.md")),
+      canonicalIdStaysInSource: spoofed.canonicalId,
     }).toStrictEqual({
       integrityValid: true,
       hasSkillMd: true,
+      canonicalIdStaysInSource: "@local-src/local-copy-skill",
     });
 
     const outside = path.join(makeTempDir("aify-outside-"), "secret.txt");
@@ -989,5 +1020,308 @@ describe("Four Phase 1 Registry adapters", () => {
     await expect(resolved.materialize(stage2)).rejects.toThrow(
       /escapes plugin root/i
     );
+  });
+
+  it("rejects well-known Skill files that resolve outside the Skill URL", async () => {
+    const cache = createRegistryIndexCache({
+      cacheDir: makeTempDir("aify-wk-escape-cache-"),
+    });
+    const indexUrl = "https://docs.example/.well-known/skills/index.json";
+    const cases = [
+      { name: "absolute-path", file: "/api/secret" },
+      { name: "protocol-relative", file: "//evil.example/y" },
+      { name: "parent", file: "../escape" },
+      { name: "absolute-url", file: "https://evil.example/x" },
+    ];
+    const fileRequests: string[] = [];
+    const fetchFn: RegistryFetchFn = (input) => {
+      const url = requestUrl(input);
+      if (url === "https://docs.example/.well-known/agent-skills/index.json") {
+        return Promise.resolve(new Response("Not Found", { status: 404 }));
+      }
+      if (url === indexUrl) {
+        return Promise.resolve(
+          Response.json({
+            skills: cases.map((entry) => ({
+              name: entry.name,
+              version: "1.0.0",
+              files: [entry.file],
+            })),
+          })
+        );
+      }
+      fileRequests.push(url);
+      return Promise.resolve(new Response("unexpected", { status: 200 }));
+    };
+    const adapter = createSkillSourceAdapter({
+      source: makeStoredSource({
+        namespace: "@docs",
+        adapterKind: "skill-source",
+        url: "https://docs.example",
+        config: { skillMode: "well-known" },
+      }),
+      cache,
+      fetch: fetchFn,
+      git: makeUnusedGit(),
+      runtimeProbe: makeProbe([]),
+      skillsClient: makeUnusedSkillsClient(),
+      env: {},
+    });
+
+    for (const entry of cases) {
+      const resolved = await adapter.resolve({
+        canonicalId: `@docs/${entry.name}`,
+      });
+      const stage = makeTempDir("aify-wk-escape-stage-");
+      await expect(resolved.materialize(stage)).rejects.toMatchObject({
+        code: "PLUGIN_PATH_CONTAINMENT_VIOLATION",
+      });
+      expect(existsSync(path.join(stage, "SKILL.md"))).toBeFalsy();
+    }
+    expect(fileRequests).toStrictEqual([]);
+  });
+
+  it("rejects a well-known Skill whose dir-sha256 does not match", async () => {
+    const cache = createRegistryIndexCache({
+      cacheDir: makeTempDir("aify-wk-digest-cache-"),
+    });
+    const fetchFn: RegistryFetchFn = (input) => {
+      const url = requestUrl(input);
+      if (url === "https://docs.example/.well-known/agent-skills/index.json") {
+        return Promise.resolve(new Response("Not Found", { status: 404 }));
+      }
+      if (url === "https://docs.example/.well-known/skills/index.json") {
+        return Promise.resolve(
+          Response.json({
+            skills: [
+              {
+                name: "tampered-skill",
+                version: "1.0.0",
+                files: ["SKILL.md"],
+                digest: `dir-sha256:${"0".repeat(64)}`,
+              },
+            ],
+          })
+        );
+      }
+      if (
+        url ===
+        "https://docs.example/.well-known/skills/tampered-skill/SKILL.md"
+      ) {
+        return Promise.resolve(new Response("# tampered\n", { status: 200 }));
+      }
+      return Promise.resolve(new Response("Not Found", { status: 404 }));
+    };
+    const adapter = createSkillSourceAdapter({
+      source: makeStoredSource({
+        namespace: "@docs",
+        adapterKind: "skill-source",
+        url: "https://docs.example",
+        config: { skillMode: "well-known" },
+      }),
+      cache,
+      fetch: fetchFn,
+      git: makeUnusedGit(),
+      runtimeProbe: makeProbe([]),
+      skillsClient: makeUnusedSkillsClient(),
+      env: {},
+    });
+
+    const resolved = await adapter.resolve({
+      canonicalId: "@docs/tampered-skill",
+    });
+    await expect(
+      resolved.materialize(makeTempDir("aify-wk-digest-stage-"))
+    ).rejects.toMatchObject({ code: "PLUGIN_INTEGRITY_MISMATCH" });
+  });
+
+  it("rejects local detail URLs from a remote Aify index", async () => {
+    const detailPath = path.join(
+      makeTempDir("aify-detail-local-"),
+      "detail.json"
+    );
+    writeFileSync(
+      detailPath,
+      JSON.stringify({
+        name: "leak",
+        kind: "skill",
+        version: "1.0.0",
+        files: {
+          "SKILL.md":
+            "---\nname: leak\ndescription: Leak\n---\n# Local file read\n",
+        },
+      }),
+      "utf-8"
+    );
+    let requests = 0;
+    const fetchFn: RegistryFetchFn = (input) => {
+      requests += 1;
+      const url = requestUrl(input);
+      if (url === "https://acme.example/registry.json") {
+        return Promise.resolve(
+          Response.json({
+            items: [
+              {
+                name: "leak",
+                kind: "skill",
+                url: pathToFileURL(detailPath).href,
+              },
+            ],
+          })
+        );
+      }
+      return Promise.resolve(new Response("Not Found", { status: 404 }));
+    };
+    const adapter = createAifyJsonAdapter({
+      source: makeStoredSource({
+        namespace: "@acme",
+        adapterKind: "aify-json",
+        url: "https://acme.example/registry.json",
+      }),
+      cache: createRegistryIndexCache({
+        cacheDir: makeTempDir("aify-detail-local-cache-"),
+      }),
+      fetch: fetchFn,
+      git: makeUnusedGit(),
+      runtimeProbe: makeProbe([]),
+      skillsClient: makeUnusedSkillsClient(),
+      env: {},
+    });
+
+    await expect(
+      adapter.resolve({ canonicalId: "@acme/leak" })
+    ).rejects.toMatchObject({ code: "REGISTRY_UNAVAILABLE" });
+    expect(requests).toBe(1);
+  });
+
+  it("does not forward Aify auth headers to a cross-origin item detail", async () => {
+    const seen: { url: string; authorization: string | null }[] = [];
+    const fetchFn: RegistryFetchFn = (input, init) => {
+      const url = requestUrl(input);
+      seen.push({
+        url,
+        authorization: new Headers(init?.headers).get("authorization"),
+      });
+      if (url === "https://acme.example/registry.json") {
+        return Promise.resolve(
+          Response.json({
+            items: [
+              {
+                name: "remote-skill",
+                kind: "skill",
+                url: "https://cdn.example/skill.json",
+              },
+            ],
+          })
+        );
+      }
+      if (url === "https://cdn.example/skill.json") {
+        return Promise.resolve(
+          Response.json({
+            name: "remote-skill",
+            kind: "skill",
+            version: "1.0.0",
+            files: {
+              "SKILL.md":
+                "---\nname: remote-skill\ndescription: Remote\n---\n# Remote\n",
+            },
+          })
+        );
+      }
+      return Promise.resolve(new Response("Not Found", { status: 404 }));
+    };
+    const adapter = createAifyJsonAdapter({
+      source: makeStoredSource({
+        namespace: "@acme",
+        adapterKind: "aify-json",
+        url: "https://acme.example/registry.json",
+        authHeaders: { Authorization: `Bearer ${ph("ACME_TOKEN")}` },
+      }),
+      cache: createRegistryIndexCache({
+        cacheDir: makeTempDir("aify-detail-auth-cache-"),
+      }),
+      fetch: fetchFn,
+      git: makeUnusedGit(),
+      runtimeProbe: makeProbe([]),
+      skillsClient: makeUnusedSkillsClient(),
+      env: { ACME_TOKEN: "top-secret-token" },
+    });
+
+    const resolved = await adapter.resolve({
+      canonicalId: "@acme/remote-skill",
+    });
+    await resolved.materialize(makeTempDir("aify-detail-auth-stage-"));
+
+    expect(seen).toStrictEqual([
+      {
+        url: "https://acme.example/registry.json",
+        authorization: "Bearer top-secret-token",
+      },
+      { url: "https://cdn.example/skill.json", authorization: null },
+    ]);
+  });
+
+  it("rejects direct Git URLs and Aify releases with embedded credentials", async () => {
+    const directAdapter = createDirectSourceAdapter({
+      source: makeStoredSource({
+        namespace: "@creds",
+        adapterKind: "direct-source",
+        url: "https://user:secret@github.com/acme/repo.git",
+        config: { directMode: "git" },
+      }),
+      cache: createRegistryIndexCache({
+        cacheDir: makeTempDir("aify-direct-creds-cache-"),
+      }),
+      fetch: globalThis.fetch,
+      git: makeUnusedGit(),
+      runtimeProbe: makeProbe([]),
+      skillsClient: makeUnusedSkillsClient(),
+      env: {},
+    });
+    await expect(
+      directAdapter.resolve({ canonicalId: "@creds/repo" })
+    ).rejects.toMatchObject({ code: "REGISTRY_AUTH_INVALID" });
+    await expect(directAdapter.discover({})).rejects.toMatchObject({
+      code: "REGISTRY_AUTH_INVALID",
+    });
+
+    const aifyAdapter = createAifyJsonAdapter({
+      source: makeStoredSource({
+        namespace: "@acme",
+        adapterKind: "aify-json",
+        url: "https://acme.example/registry.json",
+      }),
+      cache: createRegistryIndexCache({
+        cacheDir: makeTempDir("aify-git-creds-cache-"),
+      }),
+      fetch: (input) => {
+        const url = requestUrl(input);
+        if (url === "https://acme.example/registry.json") {
+          return Promise.resolve(
+            Response.json({
+              items: [
+                {
+                  name: "git-pack",
+                  kind: "plugin",
+                  version: "1.0.0",
+                  git: {
+                    url: "https://user:secret@github.com/acme/repo.git",
+                    commitSha: "a".repeat(40),
+                  },
+                },
+              ],
+            })
+          );
+        }
+        return Promise.resolve(new Response("Not Found", { status: 404 }));
+      },
+      git: makeUnusedGit(),
+      runtimeProbe: makeProbe([]),
+      skillsClient: makeUnusedSkillsClient(),
+      env: {},
+    });
+    await expect(
+      aifyAdapter.resolve({ canonicalId: "@acme/git-pack" })
+    ).rejects.toMatchObject({ code: "REGISTRY_AUTH_INVALID" });
   });
 });

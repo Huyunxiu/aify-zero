@@ -1,4 +1,11 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -186,6 +193,61 @@ function makeFixtureFetch(): RegistryFetchFn {
         },
       },
       {
+        name: "narrow-b",
+        kind: "plugin",
+        version: "1.0.0",
+        manifest: {
+          manifestVersion: 1,
+          name: "narrow-b",
+          version: "1.0.0",
+          registryDependencies: {
+            "@mcp/io.github.acme/tracker": ">=1.0.0 <1.2.0",
+          },
+        },
+      },
+      {
+        name: "narrow-c",
+        kind: "plugin",
+        version: "1.0.0",
+        manifest: {
+          manifestVersion: 1,
+          name: "narrow-c",
+          version: "1.0.0",
+          registryDependencies: {
+            "@mcp/io.github.acme/tracker": ">=1.0.0 <1.1.0",
+          },
+        },
+      },
+      {
+        name: "narrow-root",
+        kind: "plugin",
+        version: "1.0.0",
+        manifest: {
+          manifestVersion: 1,
+          name: "narrow-root",
+          version: "1.0.0",
+          registryDependencies: {
+            "@mcp/io.github.acme/tracker": "^1.0.0",
+            "@acme/narrow-b": "^1.0.0",
+            "@acme/narrow-c": "^1.0.0",
+          },
+        },
+      },
+      {
+        name: "fail-pack",
+        kind: "plugin",
+        version: "1.0.0",
+        manifest: {
+          manifestVersion: 1,
+          name: "fail-pack",
+          version: "1.0.0",
+          registryDependencies: {
+            "@acme/op-dep": "^1.0.0",
+            "@acme/bad-hash": "^1.0.0",
+          },
+        },
+      },
+      {
         name: "cyc-a",
         kind: "plugin",
         version: "1.0.0",
@@ -251,16 +313,61 @@ function makeFixtureFetch(): RegistryFetchFn {
       },
     },
   };
+  const mcpServerVersions = ["1.0.0", "1.1.0", "1.2.0"].map((version) => ({
+    server: { ...mcpServer.server, version },
+    _meta: {
+      "io.modelcontextprotocol.registry/official": {
+        status: "active",
+        isLatest: version === mcpServer.server.version,
+      },
+    },
+  }));
+  const mcpServerPrefix =
+    "https://registry.modelcontextprotocol.io/v0.1/servers";
 
   return (input) => {
     const url = requestUrl(input);
     if (url === "https://acme.example/registry.json") {
       return Promise.resolve(Response.json(acmeIndex));
     }
-    if (
-      url.startsWith("https://registry.modelcontextprotocol.io/v0.1/servers")
-    ) {
+    if (url.startsWith(`${mcpServerPrefix}?`) || url === mcpServerPrefix) {
       return Promise.resolve(Response.json({ servers: [mcpServer] }));
+    }
+    if (url.startsWith(`${mcpServerPrefix}/`)) {
+      const rest = url.slice(mcpServerPrefix.length + 1);
+      const [encodedName, versionsSuffix] = rest.split("/versions");
+      if (
+        encodedName === undefined ||
+        decodeURIComponent(encodedName) !== "io.github.acme/tracker" ||
+        versionsSuffix === undefined
+      ) {
+        return Promise.resolve(
+          Response.json({ error: "not found" }, { status: 404 })
+        );
+      }
+      if (versionsSuffix === "" || versionsSuffix === "/") {
+        return Promise.resolve(Response.json({ servers: mcpServerVersions }));
+      }
+      const version = decodeURIComponent(versionsSuffix.replace(/^\//, ""));
+      const envelope = mcpServerVersions.find(
+        (entry) => entry.server.version === version
+      );
+      if (envelope) {
+        return Promise.resolve(Response.json(envelope));
+      }
+    }
+    return Promise.resolve(
+      Response.json({ error: "not found" }, { status: 404 })
+    );
+  };
+}
+
+/** Build a deterministic Aify JSON Registry fetch for one inline index. */
+function makeAifyJsonFetch(index: unknown): RegistryFetchFn {
+  return (input) => {
+    const url = requestUrl(input);
+    if (url === "https://acme.example/registry.json") {
+      return Promise.resolve(Response.json(index));
     }
     return Promise.resolve(
       Response.json({ error: "not found" }, { status: 404 })
@@ -439,11 +546,30 @@ describe("Plugin Registry & DAG Installer integration", () => {
       await expect(
         server.client.plugin.install({ item: { canonicalId: "@acme/cyc-a" } })
       ).rejects.toThrow(/circular/i);
-      await expect(
-        server.client.plugin.install({
-          item: { canonicalId: "@acme/conflict-root" },
-        })
-      ).rejects.toThrow(/conflict/i);
+      const conflictError = await server.client.plugin
+        .install({ item: { canonicalId: "@acme/conflict-root" } })
+        .catch((error: unknown) => error);
+      const conflictData = conflictError as {
+        code: string;
+        data: {
+          canonicalId: string;
+          conflictingPlugins: string[];
+          reason: string;
+        };
+      };
+      expect({
+        code: conflictData.code,
+        canonicalId: conflictData.data.canonicalId,
+        conflictingPlugins: conflictData.data.conflictingPlugins.toSorted(),
+        reasonMentionsBoth:
+          conflictData.data.reason.includes("@acme/mid-b") &&
+          conflictData.data.reason.includes("@acme/mid-v2"),
+      }).toStrictEqual({
+        code: "PLUGIN_DEPENDENCY_CONFLICT",
+        canonicalId: "@acme/leaf-d",
+        conflictingPlugins: ["@acme/mid-b", "@acme/mid-v2"],
+        reasonMentionsBoth: true,
+      });
       await expect(
         server.client.plugin.install({
           item: { canonicalId: "@acme/leaf-d" },
@@ -458,6 +584,91 @@ describe("Plugin Registry & DAG Installer integration", () => {
 
       const afterFailures = await server.client.plugin.list();
       expect(afterFailures.items).toHaveLength(0);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("keeps unrelated pre-existing orphan dependencies out of an uninstall cascade", async () => {
+    const server = await createTestServer("aify-dag-orphan-", {
+      registryFetch: makeFixtureFetch(),
+      registryRuntimeProbe: probeWithNode,
+      createMcpConnection: makeFakeMcpConnection().createConnection,
+    });
+
+    try {
+      await server.runtime.start();
+      await server.client.registry.create({
+        namespace: "@acme",
+        displayName: "Acme Store",
+        adapterKind: "aify-json",
+        url: "https://acme.example/registry.json",
+      });
+
+      await server.client.plugin.install({
+        item: { canonicalId: "@acme/meta-pack" },
+      });
+      const withMeta = await server.client.plugin.list();
+      const metaId = withMeta.items.find(
+        (item) => item.record.canonicalId === "@acme/meta-pack"
+      )?.record.installId;
+      await server.client.plugin.uninstall({ installId: metaId! });
+
+      const afterMeta = await server.client.plugin.list();
+      const orphanIds = new Map(
+        afterMeta.items.map(
+          (item) => [item.record.canonicalId, item.record.installId] as const
+        )
+      );
+      const midCId = orphanIds.get("@acme/mid-c")!;
+      const leafId = orphanIds.get("@acme/leaf-d")!;
+
+      const other = await server.client.plugin.install({
+        item: { canonicalId: "@acme/other-root" },
+      });
+      const preview = await server.client.plugin.previewUninstall({
+        installId: other.root.record.installId,
+      });
+      const uninstalled = await server.client.plugin.uninstall({
+        installId: other.root.record.installId,
+        cleanupDependencyIds: [
+          ...preview.cleanupCandidates.map((candidate) => candidate.installId),
+          midCId,
+          leafId,
+        ],
+      });
+      const afterCascade = await server.client.plugin.list();
+      const leaf = afterCascade.items.find(
+        (item) => item.record.canonicalId === "@acme/leaf-d"
+      )?.record;
+
+      expect({
+        orphanCounts: Object.fromEntries(
+          afterMeta.items.map((item) => [
+            item.record.canonicalId,
+            item.record.dependents.length,
+          ])
+        ),
+        previewCandidates: preview.cleanupCandidates
+          .map((candidate) => candidate.canonicalId)
+          .toSorted(),
+        deletedIds: uninstalled.deletedIds.length,
+        remaining: afterCascade.items
+          .map((item) => item.record.canonicalId)
+          .toSorted(),
+        leafDependents: leaf?.dependents,
+      }).toStrictEqual({
+        orphanCounts: {
+          "@acme/leaf-d": 2,
+          "@acme/mid-b": 0,
+          "@acme/mid-c": 0,
+          "@acme/op-dep": 0,
+        },
+        previewCandidates: ["@acme/mid-b"],
+        deletedIds: 2,
+        remaining: ["@acme/leaf-d", "@acme/mid-c", "@acme/op-dep"],
+        leafDependents: [midCId],
+      });
     } finally {
       await server.close();
     }
@@ -483,9 +694,345 @@ describe("Plugin Registry & DAG Installer integration", () => {
         item: { canonicalId: "@acme/leaf-d" },
         pin: { version: "1.4.0" },
       });
-      await expect(
-        server.client.plugin.install({ item: { canonicalId: "@acme/mid-v2" } })
-      ).rejects.toThrow(/conflict/i);
+      const installedConflict = await server.client.plugin
+        .install({ item: { canonicalId: "@acme/mid-v2" } })
+        .catch((error: unknown) => error);
+      expect(installedConflict).toMatchObject({
+        code: "PLUGIN_DEPENDENCY_CONFLICT",
+        data: { canonicalId: "@acme/leaf-d" },
+      });
+      const installedConflictData = (
+        installedConflict as {
+          data: { conflictingPlugins: string[]; reason: string };
+        }
+      ).data;
+      expect(installedConflictData.conflictingPlugins.toSorted()).toStrictEqual(
+        ["@acme/leaf-d", "@acme/mid-v2"]
+      );
+      expect(installedConflictData.reason).toContain("@acme/mid-v2");
+      expect(installedConflictData.reason).toContain("1.4.0");
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("narrows the same MCP dependency more than once without a false conflict", async () => {
+    const server = await createTestServer("aify-mcp-narrow-", {
+      registryFetch: makeFixtureFetch(),
+      registryRuntimeProbe: probeWithNode,
+      createMcpConnection: makeFakeMcpConnection().createConnection,
+    });
+
+    try {
+      await server.runtime.start();
+      await server.client.registry.update({
+        sourceId: "preset:@mcp",
+        enabled: true,
+      });
+      await server.client.registry.create({
+        namespace: "@acme",
+        displayName: "Acme Store",
+        adapterKind: "aify-json",
+        url: "https://acme.example/registry.json",
+      });
+
+      const preview = await server.client.plugin.previewInstall({
+        item: { canonicalId: "@acme/narrow-root" },
+      });
+      const trackerPreview = preview.nodes.find(
+        (node) => node.canonicalId === "@mcp/io.github.acme/tracker"
+      );
+      expect(trackerPreview?.pin.version).toBe("1.0.0");
+
+      const result = await server.client.plugin.install({
+        item: { canonicalId: "@acme/narrow-root" },
+      });
+      const versions = Object.fromEntries(
+        result.installed.map((item) => [
+          item.record.canonicalId,
+          item.record.pin.version,
+        ])
+      );
+      const list = await server.client.plugin.list();
+      const tracker = list.items.find(
+        (item) => item.record.canonicalId === "@mcp/io.github.acme/tracker"
+      )?.record;
+
+      expect({
+        previewVersion: trackerPreview?.pin.version,
+        installedVersions: versions,
+        trackerVersion: tracker?.pin.version,
+        trackerInstalledBy: tracker?.installedBy,
+        trackerDistribution: tracker?.source.distribution,
+      }).toStrictEqual({
+        previewVersion: "1.0.0",
+        installedVersions: {
+          "@acme/narrow-b": "1.0.0",
+          "@acme/narrow-c": "1.0.0",
+          "@acme/narrow-root": "1.0.0",
+          "@mcp/io.github.acme/tracker": "1.0.0",
+        },
+        trackerVersion: "1.0.0",
+        trackerInstalledBy: "dependency",
+        trackerDistribution: "remote:streamable-http:0",
+      });
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("re-resolves a narrowed dependency and prunes stale edges and dependents", async () => {
+    const index = {
+      namespace: "@acme",
+      items: [
+        {
+          name: "new-dep",
+          kind: "skill",
+          version: "1.0.0",
+          files: {
+            "SKILL.md":
+              "---\nname: new-dep\ndescription: New dependency\n---\n# New\n",
+          },
+        },
+        {
+          name: "x",
+          kind: "skill",
+          versions: {
+            "1.0.0": {
+              files: {
+                "SKILL.md": "---\nname: x\ndescription: X1\n---\n# X1\n",
+              },
+            },
+            "2.0.0": {
+              files: {
+                "SKILL.md": "---\nname: x\ndescription: X2\n---\n# X2\n",
+              },
+            },
+          },
+        },
+        {
+          name: "a",
+          kind: "plugin",
+          versions: {
+            "1.0.0": {
+              manifest: {
+                manifestVersion: 1,
+                name: "a",
+                version: "1.0.0",
+                registryDependencies: { "@acme/new-dep": "^1.0.0" },
+              },
+            },
+            "1.1.0": {
+              manifest: {
+                manifestVersion: 1,
+                name: "a",
+                version: "1.1.0",
+                registryDependencies: { "@acme/x": "^1.0.0" },
+              },
+            },
+          },
+        },
+        {
+          name: "b",
+          kind: "plugin",
+          version: "1.0.0",
+          manifest: {
+            manifestVersion: 1,
+            name: "b",
+            version: "1.0.0",
+            registryDependencies: { "@acme/a": "^1.0.0 <1.1.0" },
+          },
+        },
+        {
+          name: "c",
+          kind: "plugin",
+          version: "1.0.0",
+          manifest: {
+            manifestVersion: 1,
+            name: "c",
+            version: "1.0.0",
+            registryDependencies: { "@acme/x": "^2.0.0" },
+          },
+        },
+        {
+          name: "root-stale",
+          kind: "plugin",
+          version: "1.0.0",
+          manifest: {
+            manifestVersion: 1,
+            name: "root-stale",
+            version: "1.0.0",
+            registryDependencies: {
+              "@acme/a": "^1.0.0",
+              "@acme/b": "^1.0.0",
+              "@acme/c": "^1.0.0",
+            },
+          },
+        },
+      ],
+    };
+    const server = await createTestServer("aify-dag-prune-", {
+      registryFetch: makeAifyJsonFetch(index),
+      registryRuntimeProbe: probeWithNode,
+      createMcpConnection: makeFakeMcpConnection().createConnection,
+    });
+
+    try {
+      await server.runtime.start();
+      await server.client.registry.create({
+        namespace: "@acme",
+        displayName: "Acme Store",
+        adapterKind: "aify-json",
+        url: "https://acme.example/registry.json",
+      });
+
+      const preview = await server.client.plugin.previewInstall({
+        item: { canonicalId: "@acme/root-stale" },
+      });
+      expect(
+        preview.nodes
+          .map((node) => `${node.canonicalId}@${node.pin.version}`)
+          .toSorted()
+      ).toStrictEqual([
+        "@acme/a@1.0.0",
+        "@acme/b@1.0.0",
+        "@acme/c@1.0.0",
+        "@acme/new-dep@1.0.0",
+        "@acme/root-stale@1.0.0",
+        "@acme/x@2.0.0",
+      ]);
+
+      await server.client.plugin.install({
+        item: { canonicalId: "@acme/root-stale" },
+      });
+      const list = await server.client.plugin.list();
+      const byCanonical = new Map(
+        list.items.map((item) => [item.record.canonicalId, item.record])
+      );
+      expect({
+        count: list.items.length,
+        versions: Object.fromEntries(
+          list.items.map((item) => [
+            item.record.canonicalId,
+            item.record.pin.version,
+          ])
+        ),
+        xDependents: byCanonical.get("@acme/x")?.dependents,
+      }).toStrictEqual({
+        count: 6,
+        versions: {
+          "@acme/a": "1.0.0",
+          "@acme/b": "1.0.0",
+          "@acme/c": "1.0.0",
+          "@acme/new-dep": "1.0.0",
+          "@acme/root-stale": "1.0.0",
+          "@acme/x": "2.0.0",
+        },
+        xDependents: [byCanonical.get("@acme/c")?.installId],
+      });
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("rolls back staged revisions, data dirs, and ledger rows when staging or commit fails", async () => {
+    const server = await createTestServer("aify-install-rollback-", {
+      registryFetch: makeFixtureFetch(),
+      registryRuntimeProbe: probeWithNode,
+      createMcpConnection: makeFakeMcpConnection().createConnection,
+    });
+
+    try {
+      await server.runtime.start();
+      await server.client.registry.create({
+        namespace: "@acme",
+        displayName: "Acme Store",
+        adapterKind: "aify-json",
+        url: "https://acme.example/registry.json",
+      });
+
+      const existing = await server.client.plugin.install({
+        item: { canonicalId: "@acme/op-dep" },
+      });
+      const existingId = existing.root.record.installId;
+      const { paths } = server.runtime;
+      const dataRoot = path.join(server.dataDir, "plugin-data");
+      const state = async () => {
+        const list = await server.client.plugin.list();
+        return {
+          records: list.items.map((item) => item.record.canonicalId).toSorted(),
+          existingDependents: list.items.find(
+            (item) => item.record.installId === existingId
+          )?.record.dependents,
+          installDirs: readdirSync(paths.getPluginsRootDir())
+            .filter((name) => name !== ".staging")
+            .toSorted(),
+          dataDirs: readdirSync(dataRoot).toSorted(),
+          stagingEntries: existsSync(paths.getPluginStagingRootDir())
+            ? readdirSync(paths.getPluginStagingRootDir()).toSorted()
+            : [],
+        };
+      };
+      const before = await state();
+      expect(before.records).toStrictEqual(["@acme/op-dep"]);
+
+      const stagingError = await server.client.plugin
+        .install({ item: { canonicalId: "@acme/fail-pack" } })
+        .catch((error: unknown) => error);
+      expect({
+        code: (stagingError as { code?: string }).code,
+        state: await state(),
+      }).toStrictEqual({
+        code: "PLUGIN_INTEGRITY_MISMATCH",
+        state: before,
+      });
+
+      const { installRecordRepo } = server.runtime;
+      const originalCommit =
+        installRecordRepo.commitInstallBatch.bind(installRecordRepo);
+      installRecordRepo.commitInstallBatch = () =>
+        Promise.reject(new Error("INJECTED DB COMMIT FAILURE"));
+      const commitError = await server.client.plugin
+        .install({ item: { canonicalId: "@acme/other-root" } })
+        .catch((error: unknown) => error);
+      installRecordRepo.commitInstallBatch = originalCommit;
+      const ledgerAfterFailure = await installRecordRepo.listAll();
+      expect({
+        commitFailed: commitError instanceof Error,
+        state: await state(),
+        ledgerRows: ledgerAfterFailure.length,
+      }).toStrictEqual({
+        commitFailed: true,
+        state: before,
+        ledgerRows: 1,
+      });
+
+      const retry = await server.client.plugin.install({
+        item: { canonicalId: "@acme/other-root" },
+        enabled: false,
+        defaultForAllBots: false,
+      });
+      const afterRetry = await server.client.plugin.list();
+      const root = afterRetry.items.find(
+        (item) => item.record.canonicalId === "@acme/other-root"
+      )?.record;
+      const dependencyFlags = afterRetry.items
+        .filter((item) => item.record.installedBy === "dependency")
+        .map((item) => [item.record.enabled, item.record.defaultForAllBots]);
+      expect({
+        retryInstalled: retry.installed
+          .map((item) => item.record.canonicalId)
+          .toSorted(),
+        rootFlags: [root?.enabled, root?.defaultForAllBots],
+        dependencyFlags,
+      }).toStrictEqual({
+        retryInstalled: ["@acme/leaf-d", "@acme/mid-b", "@acme/other-root"],
+        rootFlags: [false, false],
+        dependencyFlags: [
+          [true, true],
+          [true, true],
+        ],
+      });
     } finally {
       await server.close();
     }
@@ -652,10 +1199,36 @@ describe("Plugin Registry & DAG Installer integration", () => {
         resolvedVersion: resolved.pin.version,
         deleted: deleted.deleted,
       }).toStrictEqual({
-        discoveredCount: 12,
+        discoveredCount: 16,
         resolvedCanonical: "@acme/op-dep",
         resolvedVersion: "1.0.0",
         deleted: true,
+      });
+
+      const localDir = makeTempDir("aify-adhoc-local-");
+      mkdirSync(localDir, { recursive: true });
+      writeFileSync(
+        path.join(localDir, "SKILL.md"),
+        "---\nname: adhoc-local\ndescription: Ad-hoc local skill\n---\n# Local\n",
+        "utf-8"
+      );
+      const adhoc = await server.client.plugin.install({
+        item: { directLocalPath: localDir },
+      });
+      expect({
+        canonicalId: adhoc.root.record.canonicalId,
+        kind: adhoc.root.record.kind,
+        installMode: adhoc.root.record.installMode,
+        sourceKind: adhoc.root.record.source.kind,
+        status: adhoc.root.record.status,
+        skills: adhoc.root.skills.map((skill) => skill.name),
+      }).toStrictEqual({
+        canonicalId: "local/adhoc-local",
+        kind: "skill",
+        installMode: "managed-copy",
+        sourceKind: "local",
+        status: "active",
+        skills: ["adhoc-local"],
       });
     } finally {
       await server.close();

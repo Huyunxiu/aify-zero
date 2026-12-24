@@ -427,6 +427,7 @@ export function createPluginInstallManager(
         mkdirSync(txStageRoot, { recursive: true });
 
         const movedInstallDirs: string[] = [];
+        const createdDataDirs: string[] = [];
         let dbCommitted = false;
 
         try {
@@ -485,7 +486,12 @@ export function createPluginInstallManager(
             mkdirSync(installDir, { recursive: true });
             movedInstallDirs.push(installDir);
             renameSync(item.stageDir, revisionDir);
+            const dataDir = paths.getPluginDataDir(item.installId);
+            const dataDirExisted = existsSync(dataDir);
             paths.ensurePluginDataDir(item.installId);
+            if (!dataDirExisted) {
+              createdDataDirs.push(dataDir);
+            }
           }
 
           // 3. Commit all new Install Records and updated `dependents` in one repository transaction.
@@ -583,6 +589,11 @@ export function createPluginInstallManager(
           // Only roll back immutable revision dirs if SQLite did NOT commit.
           if (!dbCommitted) {
             for (const dir of movedInstallDirs) {
+              if (existsSync(dir)) {
+                rmSync(dir, { recursive: true, force: true });
+              }
+            }
+            for (const dir of createdDataDirs) {
               if (existsSync(dir)) {
                 rmSync(dir, { recursive: true, force: true });
               }

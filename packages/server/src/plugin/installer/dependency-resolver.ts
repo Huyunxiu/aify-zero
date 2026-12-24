@@ -129,6 +129,29 @@ export async function resolveInstallDag(params: {
   const constraintsByCanonical = new Map<string, ConstraintEntry[]>();
   const childrenByCanonical = new Map<string, Set<string>>();
   const parentsByCanonical = new Map<string, Set<string>>();
+  /**
+   * Keep every version seen for one canonical ID across re-resolutions.
+   * A narrowed adapter result can carry only the requested version, so using
+   * its list for the next narrowing would falsely reject a satisfiable DAG.
+   */
+  const availableVersionsByCanonical = new Map<string, Set<string>>();
+  const rememberAvailableVersions = (
+    canonicalId: string,
+    versions: readonly string[] | undefined
+  ): void => {
+    let known = availableVersionsByCanonical.get(canonicalId);
+    if (!known) {
+      known = new Set<string>();
+      availableVersionsByCanonical.set(canonicalId, known);
+    }
+    for (const version of versions ?? []) {
+      known.add(version);
+    }
+  };
+  rememberAvailableVersions(
+    rootArtifact.canonicalId,
+    rootArtifact.availableVersions
+  );
   const visiting: string[] = [];
 
   const recordEdge = (parent: string, child: string): void => {
@@ -240,7 +263,11 @@ export async function resolveInstallDag(params: {
             continue;
           }
 
-          const available = alreadyResolved.availableVersions ?? [];
+          const knownAvailableVersions =
+            availableVersionsByCanonical.get(depCanonicalId);
+          const available = knownAvailableVersions
+            ? [...knownAvailableVersions]
+            : [...(alreadyResolved.availableVersions ?? [])];
           const ranges = allConstraints.map((c) => c.constraint);
           const sharedVersion =
             available.length > 0 && ranges.every(isValidSemverRange)
@@ -269,6 +296,7 @@ export async function resolveInstallDag(params: {
           // Prune stale edges and constraints from the superseded version before re-expanding.
           pruneOutgoingEdges(depCanonicalId);
           artifactsByCanonical.set(depCanonicalId, unified);
+          rememberAvailableVersions(depCanonicalId, unified.availableVersions);
           await expand(depCanonicalId);
           continue;
         }
@@ -288,6 +316,10 @@ export async function resolveInstallDag(params: {
           });
         }
         artifactsByCanonical.set(depCanonicalId, resolvedDep);
+        rememberAvailableVersions(
+          depCanonicalId,
+          resolvedDep.availableVersions
+        );
         await expand(depCanonicalId);
       }
     } finally {

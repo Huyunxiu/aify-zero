@@ -32,6 +32,7 @@ import {
   resolveContainedPackagePath,
 } from "../path-containment";
 import { computeDirectoryIntegrity } from "./integrity";
+import { assertNoUrlCredentials } from "./registry-auth";
 import type {
   RegistryAdapter,
   RegistryAdapterContext,
@@ -178,6 +179,7 @@ export function createDirectSourceAdapter(
     kind: "direct-source",
 
     async discover(query: DiscoverQuery): Promise<DiscoverPage> {
+      assertNoUrlCredentials(source.url);
       const cached = await cache.getOrFetch<CachedDirectInspection>({
         key: `direct-source:${source.sourceId}:${source.url}:${source.config.branch ?? ""}:${source.config.subpath ?? ""}`,
         namespace: source.namespace,
@@ -269,6 +271,7 @@ export function createDirectSourceAdapter(
       itemRef: RegistryItemRef,
       pin?: RequestedPin
     ): Promise<ResolvedRegistryItem> {
+      assertNoUrlCredentials(source.url);
       if (pin?.version !== undefined && isFloatingVersionPin(pin.version)) {
         throw new ApiError("PLUGIN_PIN_INVALID", {
           data: {
@@ -283,11 +286,7 @@ export function createDirectSourceAdapter(
           ? fileURLToPath(source.url)
           : source.url;
         const { loaded, resolvedRoot } = inspectLocalDir(localDir);
-        const canonicalPrefix = source.namespace.startsWith("@")
-          ? source.namespace
-          : "local";
-        const canonicalId =
-          itemRef.canonicalId ?? `${canonicalPrefix}/${loaded.manifest.name}`;
+        const canonicalId = `${source.namespace}/${loaded.manifest.name}`;
         const kind = loaded.kind === "skill" ? "skill" : "plugin";
 
         return {
@@ -367,11 +366,7 @@ export function createDirectSourceAdapter(
       }
 
       const { loaded } = inspected;
-      const canonicalPrefix = source.namespace.startsWith("@")
-        ? source.namespace
-        : "git";
-      const canonicalId =
-        itemRef.canonicalId ?? `${canonicalPrefix}/${loaded.manifest.name}`;
+      const canonicalId = `${source.namespace}/${loaded.manifest.name}`;
       const kind = loaded.kind === "skill" ? "skill" : "plugin";
 
       return {

@@ -18,6 +18,7 @@ import {
   verifyBufferIntegrity,
   verifyDirectoryIntegrity,
 } from "../src/plugin/registry/integrity";
+import { fetchRegistryBuffer } from "../src/plugin/registry/ports";
 import {
   redactRegistrySecrets,
   resolveRegistryAuthHeaders,
@@ -28,6 +29,7 @@ import {
   createRegistrySourceRepository,
   toPublicRegistrySource,
 } from "../src/plugin/registry/registry-source.repository";
+import type { RegistryFetchFn } from "../src/plugin/registry/types";
 import { openTestStore } from "./helpers";
 
 const tempDirs: string[] = [];
@@ -39,6 +41,12 @@ function makeTempDir(prefix: string): string {
 }
 
 const ph = (expr: string): string => ["$", "{", expr, "}"].join("");
+
+function redirectTo(location: string): Promise<Response> {
+  return Promise.resolve(
+    new Response(null, { headers: { location }, status: 302 })
+  );
+}
 
 describe("Registry foundation (repository, auth, cache, integrity)", () => {
   afterEach(() => {
@@ -238,6 +246,128 @@ describe("Registry foundation (repository, auth, cache, integrity)", () => {
       containsKey: false,
       hasRedacted: true,
     });
+  });
+
+  it("strips auth headers on cross-origin redirects and keeps them on the auth origin", async () => {
+    const seen: { url: string; authorization: string | null }[] = [];
+    const fetchFn: RegistryFetchFn = (input, init) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input.url;
+      seen.push({
+        url,
+        authorization: new Headers(init?.headers).get("authorization"),
+      });
+      switch (url) {
+        case "https://acme.example/start": {
+          return redirectTo("/hop-one");
+        }
+        case "https://acme.example/hop-one": {
+          return redirectTo("https://cdn.example/other");
+        }
+        case "https://cdn.example/other": {
+          return redirectTo("/next");
+        }
+        case "https://cdn.example/next": {
+          return redirectTo("https://acme.example/final");
+        }
+        default: {
+          return Promise.resolve(Response.json({ ok: true }));
+        }
+      }
+    };
+
+    const result = await fetchRegistryBuffer({
+      url: "https://acme.example/start",
+      namespace: "@acme",
+      fetch: fetchFn,
+      authHeaders: { Authorization: `Bearer ${ph("ACME_TOKEN")}` },
+      allowedAuthOrigin: "https://acme.example",
+      env: { ACME_TOKEN: "top-secret-token" },
+    });
+
+    expect({
+      status: result.status,
+      urls: seen.map((hop) => hop.url),
+      authorizationByHop: seen.slice(0, 4).map((hop) => hop.authorization),
+    }).toStrictEqual({
+      status: 200,
+      urls: [
+        "https://acme.example/start",
+        "https://acme.example/hop-one",
+        "https://cdn.example/other",
+        "https://cdn.example/next",
+        "https://acme.example/final",
+      ],
+      authorizationByHop: [
+        "Bearer top-secret-token",
+        "Bearer top-secret-token",
+        null,
+        null,
+      ],
+    });
+  });
+
+  it("rejects redirects to URLs with embedded credentials", async () => {
+    await expect(
+      fetchRegistryBuffer({
+        url: "https://acme.example/start",
+        namespace: "@acme",
+        fetch: () =>
+          Promise.resolve(redirectTo("https://user:secret@acme.example/next")),
+        authHeaders: { Authorization: `Bearer ${ph("ACME_TOKEN")}` },
+        env: { ACME_TOKEN: "top-secret-token" },
+      })
+    ).rejects.toMatchObject({ code: "REGISTRY_AUTH_INVALID" });
+  });
+
+  it("redacts resolved auth values from a failed Registry request", async () => {
+    const secret = "top-secret-token";
+    const fetchFn: RegistryFetchFn = () =>
+      Promise.reject(
+        new Error(
+          `request failed for ${secret} (${encodeURIComponent(secret)})`
+        )
+      );
+
+    const failure = await fetchRegistryBuffer({
+      url: "https://acme.example/registry.json",
+      namespace: "@acme",
+      fetch: fetchFn,
+      authHeaders: { Authorization: `Bearer ${ph("ACME_TOKEN")}` },
+      env: { ACME_TOKEN: secret },
+    }).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(ApiError);
+    const registryError = failure as ApiError<"REGISTRY_UNAVAILABLE">;
+    expect(registryError.code).toBe("REGISTRY_UNAVAILABLE");
+    expect(registryError.data?.reason).toContain("[REDACTED]");
+    expect(registryError.data?.reason).not.toContain(secret);
+    expect(registryError.data?.reason).not.toContain(
+      encodeURIComponent(secret)
+    );
+  });
+
+  it("blocks the remaining host environment names", () => {
+    for (const name of [
+      "AIFY_SHELL_ACCESS_TOKEN",
+      "AIFY_MINT_ACCESS_TOKEN",
+      "AIFY_ACCESS_TOKEN",
+      "AIFY_AUTH_SECRET",
+      "AIFY_CUSTOM_SETTING",
+      "BETTER_AUTH_SECRET",
+      "DATABASE_URL",
+    ]) {
+      expect(() =>
+        validateRegistryAuthHeaders(
+          { Authorization: `Bearer ${ph(name)}` },
+          "https://acme.example"
+        )
+      ).toThrow(ApiError);
+    }
   });
 
   it("returns fresh cache within TTL and falls back to stale cache when offline", async () => {

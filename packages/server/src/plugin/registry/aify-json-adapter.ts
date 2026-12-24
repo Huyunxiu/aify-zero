@@ -47,6 +47,7 @@ import {
   verifyDirectoryIntegrity,
 } from "./integrity";
 import { fetchRegistryJson, tryOriginOf } from "./ports";
+import { assertNoUrlCredentials } from "./registry-auth";
 import type {
   RegistryAdapter,
   RegistryAdapterContext,
@@ -320,10 +321,37 @@ export function createAifyJsonAdapter(
     }
 
     if (detailUrl) {
-      const resolvedUrl =
-        isLocalPathOrFileUrl(detailUrl) || detailUrl.startsWith("http")
-          ? detailUrl
-          : new URL(detailUrl, source.url).toString();
+      let resolvedUrl: string;
+      if (isLocalPathOrFileUrl(source.url)) {
+        resolvedUrl =
+          isLocalPathOrFileUrl(detailUrl) || detailUrl.startsWith("http")
+            ? detailUrl
+            : new URL(detailUrl, source.url).toString();
+      } else {
+        let parsedDetailUrl: URL;
+        try {
+          parsedDetailUrl = new URL(detailUrl, source.url);
+        } catch {
+          throw new ApiError("REGISTRY_UNAVAILABLE", {
+            data: {
+              namespace: source.namespace,
+              reason: `Invalid Registry item URL "${detailUrl}" for a remote source.`,
+            },
+          });
+        }
+        if (
+          parsedDetailUrl.protocol !== "http:" &&
+          parsedDetailUrl.protocol !== "https:"
+        ) {
+          throw new ApiError("REGISTRY_UNAVAILABLE", {
+            data: {
+              namespace: source.namespace,
+              reason: `Registry item URL "${detailUrl}" must use http(s) for a remote source.`,
+            },
+          });
+        }
+        resolvedUrl = parsedDetailUrl.toString();
+      }
       const raw = await fetchJson(resolvedUrl);
       const parsed = aifyItemEntrySchema.safeParse(raw);
       if (!parsed.success) {
@@ -476,6 +504,9 @@ export function createAifyJsonAdapter(
       }
 
       const release = releases.get(chosenVersion)!;
+      if (release.git) {
+        assertNoUrlCredentials(release.git.url);
+      }
       const fileManifestDeps = (() => {
         const rawManifestFile =
           release.files?.[AIFY_MANIFEST_FILENAME] ??

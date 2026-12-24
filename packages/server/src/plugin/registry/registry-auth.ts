@@ -4,13 +4,8 @@ const PLACEHOLDER_PATTERN = /\$\{([^}]+)\}/g;
 const ENV_NAME_PATTERN = /^[A-Z_][A-Z0-9_]*$/;
 const SECRET_KEY_PATTERN = /^secret\.([a-zA-Z0-9._-]+)$/;
 
-const FORBIDDEN_ENV_PREFIXES = ["AIFY_PROVIDER_KEY_"];
-const FORBIDDEN_ENV_EXACT = new Set([
-  "AIFY_SECRET_MASTER_KEY",
-  "AIFY_ACCESS_TOKEN",
-  "AIFY_AUTH_SECRET",
-  "BETTER_AUTH_SECRET",
-]);
+const FORBIDDEN_ENV_PREFIXES = ["AIFY_"];
+const FORBIDDEN_ENV_EXACT = new Set(["BETTER_AUTH_SECRET", "DATABASE_URL"]);
 
 /** Whether an environment variable name belongs to host internals and is blocked from Registry auth headers. */
 export function isForbiddenRegistryEnvVar(name: string): boolean {

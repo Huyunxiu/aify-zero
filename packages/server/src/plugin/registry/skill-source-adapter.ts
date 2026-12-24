@@ -166,6 +166,58 @@ function detectSkillMode(
 }
 
 /**
+ * Resolve one well-known Skill file path and require the URL to stay inside the
+ * Skill's own directory. An absolute path, a scheme, a protocol-relative target,
+ * or an encoded traversal can otherwise fetch outside the Skill root.
+ */
+function resolveWellKnownSkillFileUrl(skillBaseUrl: URL, rel: string): URL {
+  const normalized = rel.startsWith("./") ? rel : `./${rel}`;
+  const hasScheme = /^[a-z][a-z\d+.-]*:/i.test(rel);
+  if (
+    rel.startsWith("/") ||
+    rel.includes("\\") ||
+    rel.includes("\0") ||
+    hasScheme ||
+    !isPackageRelativePath(normalized)
+  ) {
+    throw new ApiError("PLUGIN_PATH_CONTAINMENT_VIOLATION", {
+      data: {
+        path: rel,
+        reason: `Well-known Skill file path "${rel}" escapes the skill root.`,
+      },
+    });
+  }
+
+  const fileUrl = new URL(normalized, skillBaseUrl);
+  let basePath: string;
+  let filePath: string;
+  try {
+    basePath = path.posix.normalize(decodeURIComponent(skillBaseUrl.pathname));
+    filePath = path.posix.normalize(decodeURIComponent(fileUrl.pathname));
+  } catch {
+    throw new ApiError("PLUGIN_PATH_CONTAINMENT_VIOLATION", {
+      data: {
+        path: rel,
+        reason: `Well-known Skill file path "${rel}" cannot be decoded inside the skill root.`,
+      },
+    });
+  }
+  const basePrefix = basePath.endsWith("/") ? basePath : `${basePath}/`;
+  if (
+    fileUrl.origin !== skillBaseUrl.origin ||
+    !filePath.startsWith(basePrefix)
+  ) {
+    throw new ApiError("PLUGIN_PATH_CONTAINMENT_VIOLATION", {
+      data: {
+        path: rel,
+        reason: `Well-known Skill file path "${rel}" escapes the skill root.`,
+      },
+    });
+  }
+  return fileUrl;
+}
+
+/**
  * Adapter Class 3: Standard Skill Sources.
  *
  * - `skills.sh` and GitHub `owner/repo` delegate discovery and extraction to the
@@ -642,15 +694,7 @@ export function createSkillSourceAdapter(
           mkdirSync(stagingDir, { recursive: true });
           for (const rel of filesToFetch) {
             const normalized = rel.startsWith("./") ? rel : `./${rel}`;
-            if (!isPackageRelativePath(normalized)) {
-              throw new ApiError("PLUGIN_PATH_CONTAINMENT_VIOLATION", {
-                data: {
-                  path: rel,
-                  reason: `Well-known Skill file path "${rel}" escapes the skill root.`,
-                },
-              });
-            }
-            const fileUrl = new URL(rel.replace(/^\.\//, ""), skillBaseUrl);
+            const fileUrl = resolveWellKnownSkillFileUrl(skillBaseUrl, rel);
             const response = await fetchRegistryBuffer({
               url: fileUrl.toString(),
               namespace: source.namespace,
