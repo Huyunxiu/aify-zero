@@ -21,6 +21,9 @@ export function CapabilitiesLayout() {
   const showsSidebarTrigger = !isDesktopShell || sidebarCollapsed;
   const matchRoute = useMatchRoute();
   const navigate = useNavigate();
+  const activeSection = CAPABILITY_SECTIONS.find((section) =>
+    Boolean(matchRoute({ to: section.to }))
+  );
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -40,20 +43,26 @@ export function CapabilitiesLayout() {
             </h1>
           </div>
 
-          <SegmentedControl size="sm">
+          <SegmentedControl
+            onValueChange={(next) => {
+              const section = CAPABILITY_SECTIONS.find(
+                (item) => item.id === next
+              );
+              if (section !== undefined) {
+                void navigate({ to: section.to });
+              }
+            }}
+            size="sm"
+            value={activeSection?.id ?? null}
+          >
             {CAPABILITY_SECTIONS.map((section) => {
               const Icon = section.icon;
-              const active = Boolean(matchRoute({ to: section.to }));
+
               return (
                 <SegmentedControlItem
-                  aria-pressed={active}
                   className="gap-1.5"
-                  data-checked={active ? "" : undefined}
                   key={section.id}
-                  onClick={() => {
-                    void navigate({ to: section.to });
-                  }}
-                  type="button"
+                  value={section.id}
                 >
                   <Icon aria-hidden className="size-3.5" />
                   <span>{t(section.titleKey)}</span>

@@ -10,7 +10,6 @@ import type {
   RecurrenceDraft,
   RecurrenceRule,
 } from "@workspace/agent-client";
-import { AutomationDialog } from "@workspace/ui/blocks/automations/automation-dialog";
 import * as React from "react";
 
 import {
@@ -21,6 +20,7 @@ import {
 } from "./prototype-data";
 import type { PrototypeAutomation } from "./prototype-data";
 import { setPrototypeAutomationSaveHandler } from "./prototype-dialog-fetch";
+import { AutomationDialog } from "./prototype-editor-dialog";
 
 type DialogSaveInput = {
   readonly name: string | null;

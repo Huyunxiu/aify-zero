@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { useMatchRoute, useNavigate } from "@tanstack/react-router";
 import type { AutomationFolder } from "@workspace/agent-client";
 import {
   Collapsible,
@@ -7,16 +7,28 @@ import {
   CollapsibleTrigger,
 } from "@workspace/ui/components/collapsible";
 import { DropdownMenuItem } from "@workspace/ui/components/dropdown-menu";
+import { HoverScrollText } from "@workspace/ui/components/hover-scroll-text";
 import {
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
   SidebarMenu,
+  SidebarMenuAction,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSubButton,
 } from "@workspace/ui/components/sidebar";
-import { AlertTriangleIcon, CalendarClockIcon } from "@workspace/ui/icons";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@workspace/ui/components/tooltip";
+import {
+  AlertTriangleIcon,
+  CalendarClockIcon,
+  ChevronDownIcon,
+  PlusIcon,
+} from "@workspace/ui/icons";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -26,12 +38,15 @@ import {
 } from "../lib/automation-queries";
 import { client } from "../lib/orpc";
 import { automationName } from "./automations/automation-format";
+import { RelativeTime } from "./relative-time";
+import { SessionList } from "./session-list";
 import { SessionStatus } from "./session-status";
 import { SidebarRowMenu } from "./sidebar-row-menu";
 
 /** One Automation folder: the runs it owns, newest first. */
 function AutomationSessions({ automationId }: { automationId: string }) {
   const navigate = useNavigate();
+  const matchRoute = useMatchRoute();
   const { t } = useTranslation();
 
   const { data } = useQuery({
@@ -42,32 +57,44 @@ function AutomationSessions({ automationId }: { automationId: string }) {
   const sessions = data?.sessions ?? [];
 
   return (
-    <ul className="ml-3.5 flex flex-col gap-0.5 border-sidebar-border border-l pl-2">
-      {sessions.map((session) => (
-        <li key={session.id}>
-          <SidebarMenuSubButton
-            className="w-full cursor-pointer"
-            onClick={() => {
-              void navigate({ to: `/sessions/${session.id}` });
-            }}
-            render={<button type="button" />}
-          >
-            <SessionStatus
-              className="size-3.5 shrink-0"
-              status={session.status}
-            />
-            <span className="truncate">
-              {session.title || t("sessions.untitled")}
-            </span>
-          </SidebarMenuSubButton>
-        </li>
-      ))}
+    <SessionList>
+      {sessions.map((session) => {
+        const isCurrent = Boolean(
+          matchRoute({
+            to: "/sessions/$sessionId",
+            params: { sessionId: session.id },
+          })
+        );
+
+        return (
+          <SidebarMenuItem key={session.id} className="group/item">
+            <SidebarMenuSubButton
+              className="group/scroll w-full cursor-pointer transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none"
+              isActive={isCurrent}
+              onClick={() => {
+                void navigate({
+                  to: "/sessions/$sessionId",
+                  params: { sessionId: session.id },
+                });
+              }}
+              render={<button type="button" />}
+            >
+              <SessionStatus status={session.status} />
+              <HoverScrollText
+                className="flex-1"
+                value={session.title || t("sessions.untitled")}
+              />
+              <RelativeTime at={new Date(session.lastActivity)} />
+            </SidebarMenuSubButton>
+          </SidebarMenuItem>
+        );
+      })}
       {sessions.length === 0 ? (
         <li className="px-2 py-1 text-sidebar-foreground/50 text-xs">
           {t("automations.emptyFolders")}
         </li>
       ) : null}
-    </ul>
+    </SessionList>
   );
 }
 
@@ -87,10 +114,10 @@ function AutomationFolderItem({ folder }: { folder: AutomationFolder }) {
       <div className="group/item relative flex items-center">
         <CollapsibleTrigger
           render={
-            <SidebarMenuButton className="group/folder-row cursor-pointer pr-8" />
+            <SidebarMenuButton className="group/folder-row cursor-pointer transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none" />
           }
         >
-          <CalendarClockIcon className="size-4" />
+          <CalendarClockIcon className="size-5!" />
           <span className="truncate">{name}</span>
           {folder.waitReview > 0 ? (
             <span
@@ -111,17 +138,15 @@ function AutomationFolderItem({ folder }: { folder: AutomationFolder }) {
             </span>
           )}
         </CollapsibleTrigger>
-        <SidebarRowMenu
-          label={t("automations.actions")}
-          className="opacity-0 group-focus-within/item:opacity-100 group-hover/item:opacity-100"
-        >
+        <SidebarRowMenu label={t("automations.actions")}>
           {/* One action: the folder is a list of runs, and its owner is opened
               on its own page. */}
           <DropdownMenuItem
             onClick={() => {
               void navigate({
-                search: { automationId: folder.automation.id },
-                to: "/automations",
+                params: { automationId: folder.automation.id },
+                search: {},
+                to: "/automations/$automationId",
               });
             }}
           >
@@ -146,6 +171,7 @@ function AutomationFolderItem({ folder }: { folder: AutomationFolder }) {
  * the only place the reads appear.
  */
 export function NavAutomations() {
+  const navigate = useNavigate();
   const { t } = useTranslation();
 
   const { data } = useQuery({
@@ -167,15 +193,35 @@ export function NavAutomations() {
         <SidebarGroup className="group-data-[collapsible=icon]:hidden py-0" />
       }
     >
-      <CollapsibleTrigger
-        render={
-          <SidebarGroupLabel className="min-w-0 flex-1 cursor-pointer pr-8 font-normal" />
-        }
-      >
-        <span className="truncate">{t("automations.title")}</span>
-      </CollapsibleTrigger>
+      <div className="group/label relative flex items-center">
+        <CollapsibleTrigger
+          render={
+            <SidebarGroupLabel className="min-w-0 flex-1 cursor-pointer items-center pr-8 [&>svg]:-rotate-90 [&>svg]:opacity-0 [&>svg]:transition-all data-open:[&>svg]:rotate-0 group-hover/label:[&>svg]:opacity-100 focus-visible:[&>svg]:opacity-100 font-normal" />
+          }
+        >
+          <span className="truncate">{t("automations.title")}</span>
+          <ChevronDownIcon className="ml-1" />
+        </CollapsibleTrigger>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <SidebarMenuAction
+                aria-label={t("automations.newAutomation")}
+                onClick={() => {
+                  void navigate({ to: "/automations/new" });
+                }}
+              />
+            }
+          >
+            <PlusIcon />
+          </TooltipTrigger>
+          <TooltipContent side="bottom">
+            {t("automations.newAutomation")}
+          </TooltipContent>
+        </Tooltip>
+      </div>
       <CollapsibleContent>
-        <SidebarGroupContent>
+        <SidebarGroupContent className="scroll-fade scrollbar-none max-h-[40vh] overflow-y-auto">
           <SidebarMenu>
             {folders.map((folder) => (
               <AutomationFolderItem

@@ -715,6 +715,8 @@
     "noSessions": "No sessions",
     "backToApp": "Back to app",
     "notFound": "Bot not found.",
+    "search": "Search Bots...",
+    "noResults": "No Bots found.",
     "actions": {
       "menu": "Bot actions",
       "configure": "Configure",
@@ -953,6 +955,7 @@
   },
   "automations": {
     "title": "Automations",
+    "myAutomations": "My automations",
     "open": "Automations",
     "empty": "No automations yet",
     "emptyFolders": "No automation runs yet",
@@ -999,6 +1002,44 @@
     "badgeWaitReview": "{{count}} automation run(s) wait for your answer",
     "badgeUnread": "{{count}} automation run(s) are unread",
     "waitReviewCount": "{{count}} awaiting review",
+    "detail": {
+      "back": "Back to automations",
+      "backToRuns": "Back to run history",
+      "loadingRuns": "Loading run history…",
+      "noRuns": "No runs yet",
+      "noRunsHint": "Press Run now to start the first run.",
+      "notFound": "Automation not found",
+      "notFoundHint": "It may have been deleted.",
+      "overview": "Overview",
+      "runs": "Run history"
+    },
+    "overview": {
+      "capabilities": "Capabilities & access",
+      "collapse": "Collapse",
+      "expand": "Expand",
+      "instructions": "Instructions",
+      "lastUpdate": "Last update",
+      "model": "Model",
+      "on": "On",
+      "ownedBy": "Owned by",
+      "starting": "Starting",
+      "trigger": "Trigger",
+      "unsaved": "You have unsaved changes",
+      "at": "at",
+      "every": "every",
+      "units": {
+        "day_one": "day",
+        "day_other": "days",
+        "hour_one": "hour",
+        "hour_other": "hours",
+        "minute_one": "minute",
+        "minute_other": "minutes",
+        "second_one": "second",
+        "second_other": "seconds",
+        "week_one": "week",
+        "week_other": "weeks"
+      }
+    },
     "form": {
       "name": "Name",
       "namePlaceholder": "Automation name",
@@ -1028,7 +1069,9 @@
       "timeZoneHost": "Follows this machine's clock.",
       "enabled": "Enabled",
       "promptRequired": "Write what every run should do.",
-      "promptTooLong": "Use at most {{max}} characters.",
+      "promptTooLong": "Use at most {{max}} characters (currently {{length}}).",
+      "skillsUnavailable": "Remove these unavailable skills or select them again: {{skills}}.",
+      "modelUnavailable": "No available model. Select another model before you save.",
       "invalidTime": "Use a time like 09:00.",
       "invalidInterval": "Use at least 300 seconds.",
       "invalidWeekdays": "Choose at least one day."

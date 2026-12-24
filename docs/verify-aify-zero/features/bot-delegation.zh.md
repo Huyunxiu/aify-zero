@@ -17,7 +17,7 @@
 在侧栏对某个 Bot 用行菜单（或右键）选 `Configure`。设置对话框停在 `General`，再选
 `Delegation`。
 
-对的样子：新 Bot 的段上 `None` 处于按下状态。点 `All`，控件变成 `All` 按下，刷新后仍是
+对的样子：新 Bot 的段上 `None` 处于选中状态。点 `All`，控件变成 `All` 选中，刷新后仍是
 `All`。在只有一个 Bot 的场景里点 `Selected`，出现 `No other Bots.`。
 
 ## 用场景驱动
@@ -32,10 +32,10 @@ vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario slow-answer
 选择器：
 
 - 进入段：`getByRole("button", { name: "Delegation" })`。
-- 当前模式：`getByRole("button", { name: "None", pressed: true })`（`All`、`Selected` 同理）。
+- 当前模式：`getByRole("radio", { name: "None", checked: true })`（`All`、`Selected` 同理）。
 - 空名单：`getByText("No other Bots.")`。
 
-完整通过的样子：进来时 `None` 按下，点击后 `All` 按下，刷新后仍是 `All` 按下，`Selected`
+完整通过的样子：进来时 `None` 选中，点击后 `All` 选中，刷新后仍是 `All` 选中，`Selected`
 下出现 `No other Bots.`。
 
 同一条路径的无头用例：

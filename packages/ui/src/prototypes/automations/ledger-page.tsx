@@ -725,14 +725,17 @@ export function LedgerPage({
           <>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-3 py-2">
               <div className="mr-auto min-w-0 max-w-full overflow-x-auto">
-                <SegmentedControl>
+                <SegmentedControl
+                  onValueChange={(next) => {
+                    if (next !== null) {
+                      setView(next);
+                    }
+                  }}
+                  value={view}
+                >
                   <SegmentedControlItem
                     className="h-7 font-normal sm:h-7"
-                    data-checked={view === "all" ? "" : undefined}
-                    onClick={() => {
-                      setView("all");
-                    }}
-                    type="button"
+                    value="all"
                   >
                     {t("automations.title")}
                     <span className="text-muted-foreground text-xs tabular-nums">
@@ -741,11 +744,7 @@ export function LedgerPage({
                   </SegmentedControlItem>
                   <SegmentedControlItem
                     className="h-7 font-normal sm:h-7"
-                    data-checked={view === "review" ? "" : undefined}
-                    onClick={() => {
-                      setView("review");
-                    }}
-                    type="button"
+                    value="review"
                   >
                     {copy.reviewTab}
                     <span className="text-muted-foreground text-xs tabular-nums">
@@ -754,11 +753,7 @@ export function LedgerPage({
                   </SegmentedControlItem>
                   <SegmentedControlItem
                     className="h-7 font-normal sm:h-7"
-                    data-checked={view === "paused" ? "" : undefined}
-                    onClick={() => {
-                      setView("paused");
-                    }}
-                    type="button"
+                    value="paused"
                   >
                     {t("automations.paused")}
                     <span className="text-muted-foreground text-xs tabular-nums">
@@ -785,56 +780,43 @@ export function LedgerPage({
                   />
                 </div>
 
-                <SegmentedControl>
+                <SegmentedControl
+                  onValueChange={(next) => {
+                    if (next !== null) {
+                      setActiveLayout(next);
+                    }
+                  }}
+                  value={activeLayout}
+                >
                   <SegmentedControlItem
                     aria-label={copy.gridView}
                     className="h-7 sm:h-7"
-                    aria-pressed={activeLayout === "cards"}
-                    data-checked={activeLayout === "cards" ? "" : undefined}
-                    onClick={() => {
-                      setActiveLayout("cards");
-                    }}
                     title={copy.gridView}
-                    type="button"
+                    value="cards"
                   >
                     <LayoutGridIcon aria-hidden className="size-4" />
                   </SegmentedControlItem>
                   <SegmentedControlItem
                     aria-label={copy.listView}
                     className="h-7 sm:h-7"
-                    aria-pressed={activeLayout === "list"}
-                    data-checked={activeLayout === "list" ? "" : undefined}
-                    onClick={() => {
-                      setActiveLayout("list");
-                    }}
                     title={copy.listView}
-                    type="button"
+                    value="list"
                   >
                     <ListIcon aria-hidden className="size-4" />
                   </SegmentedControlItem>
                   <SegmentedControlItem
                     aria-label={copy.groupedTableView}
                     className="h-7 sm:h-7"
-                    aria-pressed={activeLayout === "table"}
-                    data-checked={activeLayout === "table" ? "" : undefined}
-                    onClick={() => {
-                      setActiveLayout("table");
-                    }}
                     title={copy.groupedTableView}
-                    type="button"
+                    value="table"
                   >
                     <TableIcon aria-hidden className="size-4" />
                   </SegmentedControlItem>
                   <SegmentedControlItem
                     aria-label={copy.tableView}
                     className="h-7 sm:h-7"
-                    aria-pressed={activeLayout === "flat"}
-                    data-checked={activeLayout === "flat" ? "" : undefined}
-                    onClick={() => {
-                      setActiveLayout("flat");
-                    }}
                     title={copy.tableView}
-                    type="button"
+                    value="flat"
                   >
                     <Table2Icon aria-hidden className="size-4" />
                   </SegmentedControlItem>

@@ -175,14 +175,21 @@ function ProtocolPicker(props: {
 }) {
   const { t } = useTranslation();
   return (
-    <SegmentedControl className="w-full" size="sm">
+    <SegmentedControl
+      className="w-full"
+      onValueChange={(next) => {
+        if (next !== null) {
+          props.onChange(next);
+        }
+      }}
+      size="sm"
+      value={props.value}
+    >
       {PROTOCOLS.map((option) => (
         <SegmentedControlItem
-          aria-pressed={props.value === option.value}
           className="flex-1"
-          data-checked={props.value === option.value ? "" : undefined}
           key={option.value}
-          onClick={() => props.onChange(option.value)}
+          value={option.value}
         >
           {t(option.label)}
         </SegmentedControlItem>

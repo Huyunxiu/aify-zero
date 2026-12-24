@@ -75,16 +75,20 @@ export function BotDelegationSection() {
               <SettingItemTitle>{t("bots.delegation.title")}</SettingItemTitle>
             </SettingItemContent>
             <SettingItemActions>
-              <SegmentedControl size="sm">
+              <SegmentedControl
+                onValueChange={(next) => {
+                  if (next !== null) {
+                    setMode(next);
+                  }
+                }}
+                size="sm"
+                value={bot.delegation.mode}
+              >
                 {BOT_DELEGATION_MODES.map((mode) => (
                   <SegmentedControlItem
-                    key={mode}
-                    aria-pressed={bot.delegation.mode === mode}
-                    data-checked={bot.delegation.mode === mode ? "" : undefined}
                     disabled={isSaving}
-                    onClick={() => {
-                      setMode(mode);
-                    }}
+                    key={mode}
+                    value={mode}
                   >
                     {t(`bots.delegation.modes.${mode}`)}
                   </SegmentedControlItem>

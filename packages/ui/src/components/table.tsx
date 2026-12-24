@@ -6,12 +6,19 @@ import { ScrollArea } from "./scroll-area"
 
 function Table({
   className,
+  containerClassName,
   viewportClassName,
   ...props
-}: React.ComponentProps<"table"> & { viewportClassName?: string }) {
+}: React.ComponentProps<"table"> & {
+  containerClassName?: string
+  viewportClassName?: string
+}) {
   return (
     <ScrollArea
-      className="w-full rounded-md border border-border"
+      className={cn(
+        "w-full rounded-md border border-border",
+        containerClassName
+      )}
       orientation="both"
       viewportClassName={cn("scroll-fade-both", viewportClassName)}
     >

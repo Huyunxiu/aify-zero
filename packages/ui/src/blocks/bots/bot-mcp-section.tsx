@@ -111,16 +111,20 @@ export function BotMcpSection() {
               <SettingItemTitle>{t("bots.mcp.globalTitle")}</SettingItemTitle>
             </SettingItemContent>
             <SettingItemActions>
-              <SegmentedControl size="sm">
+              <SegmentedControl
+                onValueChange={(next) => {
+                  if (next !== null) {
+                    setGlobalMode(next);
+                  }
+                }}
+                size="sm"
+                value={bot.mcp.globalMode}
+              >
                 {BOT_GLOBAL_MCP_MODES.map((mode) => (
                   <SegmentedControlItem
-                    key={mode}
-                    aria-pressed={bot.mcp.globalMode === mode}
-                    data-checked={bot.mcp.globalMode === mode ? "" : undefined}
                     disabled={isSaving}
-                    onClick={() => {
-                      setGlobalMode(mode);
-                    }}
+                    key={mode}
+                    value={mode}
                   >
                     {t(`bots.mcp.modes.${mode}`)}
                   </SegmentedControlItem>

@@ -323,17 +323,16 @@ export const MemorySettingsView = ({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <SegmentedControl
           aria-label={t("settings.memory.scopeLabel")}
+          onValueChange={(next) => {
+            if (next !== null) {
+              onChangeScope(next);
+            }
+          }}
           size="lg"
+          value={scope}
         >
           {MEMORY_SCOPES.map((candidate) => (
-            <SegmentedControlItem
-              aria-pressed={scope === candidate}
-              data-checked={scope === candidate ? "" : undefined}
-              key={candidate}
-              onClick={() => {
-                onChangeScope(candidate);
-              }}
-            >
+            <SegmentedControlItem key={candidate} value={candidate}>
               {t(`settings.memory.scopes.${candidate}`)}
             </SegmentedControlItem>
           ))}
@@ -398,23 +397,19 @@ export const MemorySettingsView = ({
           </Select>
         ) : null}
 
-        <SegmentedControl size="lg">
-          <SegmentedControlItem
-            aria-pressed={tab === "notes"}
-            data-checked={tab === "notes" ? "" : undefined}
-            onClick={() => {
-              onChangeTab("notes");
-            }}
-          >
+        <SegmentedControl
+          onValueChange={(next) => {
+            if (next !== null) {
+              onChangeTab(next);
+            }
+          }}
+          size="lg"
+          value={tab}
+        >
+          <SegmentedControlItem value="notes">
             {t("settings.memory.tabs.notes")}
           </SegmentedControlItem>
-          <SegmentedControlItem
-            aria-pressed={tab === "history"}
-            data-checked={tab === "history" ? "" : undefined}
-            onClick={() => {
-              onChangeTab("history");
-            }}
-          >
+          <SegmentedControlItem value="history">
             {t("settings.memory.tabs.history")}
           </SegmentedControlItem>
         </SegmentedControl>

@@ -21,7 +21,7 @@ import {
 import { SelectScrollArea } from "../components/select-scroll-area";
 import { sameModel } from "../lib/models";
 import type { ModelOption } from "../lib/models";
-import { ComposerButton } from "./composer";
+import { ComposerButton } from "./composer/button";
 import { ModelLogo } from "./model-logo";
 
 export type ModelSelectProps = {
@@ -314,15 +314,19 @@ function EffortRow({
       </span>
       <SegmentedControl
         className="w-full [&>button]:min-w-0 [&>button]:flex-1"
+        onValueChange={(next) => {
+          if (next !== null) {
+            onPick(next);
+          }
+        }}
         size="sm"
+        value={effort}
       >
         {MODEL_EFFORT_LABELS.map((value) => (
           <SegmentedControlItem
-            aria-pressed={value === effort}
             className="min-w-0 overflow-hidden px-1! text-ellipsis text-xs sm:text-xs"
-            data-checked={value === effort ? "" : undefined}
             key={value}
-            onClick={() => onPick(value)}
+            value={value}
           >
             {t(`modelEffort.values.${value}`)}
           </SegmentedControlItem>

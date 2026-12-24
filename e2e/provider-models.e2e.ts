@@ -407,10 +407,10 @@ test("changing a connection field clears the fetched models", async ({
     ).toBeVisible();
     await expect(model).toBeVisible();
 
-    await page.getByRole("button", { name: "Responses", exact: true }).click();
+    await page.getByRole("radio", { name: "Responses", exact: true }).click();
     await expectModelsCleared();
     await page
-      .getByRole("button", { name: "Chat Completions", exact: true })
+      .getByRole("radio", { name: "Chat Completions", exact: true })
       .click();
 
     await fetchAndSelect();

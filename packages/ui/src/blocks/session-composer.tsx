@@ -13,7 +13,6 @@ import {
   AlertTriangleIcon,
   ChevronDownIcon,
   CornerRightDownIcon,
-  PlusIcon,
   Rows3Icon,
   ShieldCheckIcon,
 } from "@workspace/ui/icons";
@@ -36,26 +35,19 @@ import { sameModel } from "../lib/models";
 import type { SubmitMode } from "../lib/session-client";
 import { cn } from "../lib/utils";
 import { AllowRulesList } from "./allow-rules-list";
-import { ApprovalPolicySelect } from "./approval-policy-select";
 import { ActivityDock } from "./background-activity/activity-dock";
 import { SubagentApprovalBar } from "./background-activity/subagent-approval-bar";
 import type { ToolApprovalAnswer } from "./chain-of-turn";
 import {
-  Composer,
-  ComposerAddAttachments,
-  ComposerAttachments,
   ComposerButton,
-  ComposerEditor,
-  ComposerFooter,
   ComposerStop,
   ComposerSubmit,
-  ComposerTools,
+  PromptComposer,
   useComposerRuntime,
   useComposerState,
 } from "./composer";
 import type { AgentCommand, AgentSkill, ComposerQuestion } from "./composer";
 import { InboxDock } from "./inbox-dock";
-import { ModelSelect } from "./model-select";
 import type { ProjectSummary } from "./project-dialog";
 import { ProjectSelect } from "./project-select";
 import { QuestionnaireComposer } from "./questionnaire";
@@ -353,6 +345,59 @@ export function SessionComposer({
   const { t } = useTranslation();
   const isGenerating = status === "submitted" || status === "streaming";
   const selectedModel = models.find((option) => sameModel(option.ref, model));
+  const toolsEnd =
+    allowRules && allowRules.length > 0 && onAllowRulesChange ? (
+      <Popover>
+        <PopoverTrigger
+          render={
+            <ComposerButton
+              aria-label={t("allowRules.count", {
+                count: allowRules.length,
+              })}
+            />
+          }
+        >
+          <ShieldCheckIcon className="size-4" />
+          <span className="tabular-nums">{allowRules.length}</span>
+        </PopoverTrigger>
+        <PopoverContent align="start" className="w-80 p-3">
+          <div className="mb-2 font-medium text-sm">
+            {t("allowRules.sessionTitle")}
+          </div>
+          <AllowRulesList onChange={onAllowRulesChange} rules={allowRules} />
+        </PopoverContent>
+      </Popover>
+    ) : null;
+  const footerEnd = (
+    <div className="ml-auto flex shrink-0 items-center gap-2">
+      <SessionStatistics
+        metrics={metrics}
+        modelName={selectedModel?.name}
+        turns={turns}
+        unloadedTurnCount={unloadedTurnCount}
+      />
+      <ContextOccupancy
+        breakdown={breakdown}
+        compactDisabled={compactDisabled}
+        maxTokens={maxTokens}
+        modelName={selectedModel?.name}
+        onCompact={onCompact}
+        revisionKey={revisionKey}
+        sessionId={sessionId}
+        usedTokens={usedTokens}
+      />
+      {isGenerating ? (
+        <BusyFooterActions
+          onModeChange={onBusyModeChange}
+          onSubmit={onSubmit}
+          onStop={onStop}
+          onStopReplyOnly={onStopReplyOnly}
+        />
+      ) : (
+        <ComposerSubmit label={t("composer.send.default")} status={status} />
+      )}
+    </div>
+  );
 
   return (
     <Column>
@@ -390,108 +435,29 @@ export function SessionComposer({
       <ActivityDock />
       {pendingQuestionnaire === undefined ? (
         <>
-          <Composer
+          <PromptComposer
+            acceptsImage={acceptsImage}
+            approvalPolicy={approvalPolicy}
+            attachments
             canSubmit={model !== undefined}
+            commands={commands}
             draft={draft}
+            focusRequest={focusRequest}
+            footerClassName="flex-wrap"
+            footerEnd={footerEnd}
+            model={model}
+            modelEffort={modelEffort}
+            models={models}
             multiple
+            onApprovalPolicyChange={onApprovalPolicyChange}
+            onModelChange={onModelChange}
+            onModelEffortChange={onModelEffortChange}
             onSubmit={onSubmit}
-          >
-            <ComposerAttachments />
-            <ComposerEditor
-              commands={commands}
-              focusRequest={focusRequest}
-              skills={skills}
-            />
-            <ComposerFooter className="flex-wrap">
-              <ComposerTools className="flex-wrap gap-0">
-                <DropdownMenu>
-                  <DropdownMenuTrigger render={<ComposerButton />}>
-                    <PlusIcon className="size-4" />
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start" className="min-w-max">
-                    <ComposerAddAttachments
-                      disabled={!(acceptsImage ?? selectedModel?.acceptsImage)}
-                    />
-                  </DropdownMenuContent>
-                </DropdownMenu>
-                {showConfiguration ? (
-                  <>
-                    <ModelSelect
-                      models={models}
-                      model={model}
-                      modelEffort={modelEffort}
-                      onModelChange={onModelChange}
-                      onModelEffortChange={onModelEffortChange}
-                    />
-                    <ApprovalPolicySelect
-                      approvalPolicy={approvalPolicy}
-                      onApprovalPolicyChange={onApprovalPolicyChange}
-                    />
-                    {allowRules &&
-                    allowRules.length > 0 &&
-                    onAllowRulesChange ? (
-                      <Popover>
-                        <PopoverTrigger
-                          render={
-                            <ComposerButton
-                              aria-label={t("allowRules.count", {
-                                count: allowRules.length,
-                              })}
-                            />
-                          }
-                        >
-                          <ShieldCheckIcon className="size-4" />
-                          <span className="tabular-nums">
-                            {allowRules.length}
-                          </span>
-                        </PopoverTrigger>
-                        <PopoverContent align="start" className="w-80 p-3">
-                          <div className="mb-2 font-medium text-sm">
-                            {t("allowRules.sessionTitle")}
-                          </div>
-                          <AllowRulesList
-                            onChange={onAllowRulesChange}
-                            rules={allowRules}
-                          />
-                        </PopoverContent>
-                      </Popover>
-                    ) : null}
-                  </>
-                ) : null}
-              </ComposerTools>
-              <div className="ml-auto flex shrink-0 items-center gap-2">
-                <SessionStatistics
-                  metrics={metrics}
-                  modelName={selectedModel?.name}
-                  turns={turns}
-                  unloadedTurnCount={unloadedTurnCount}
-                />
-                <ContextOccupancy
-                  breakdown={breakdown}
-                  compactDisabled={compactDisabled}
-                  maxTokens={maxTokens}
-                  modelName={selectedModel?.name}
-                  onCompact={onCompact}
-                  revisionKey={revisionKey}
-                  sessionId={sessionId}
-                  usedTokens={usedTokens}
-                />
-                {isGenerating ? (
-                  <BusyFooterActions
-                    onModeChange={onBusyModeChange}
-                    onSubmit={onSubmit}
-                    onStop={onStop}
-                    onStopReplyOnly={onStopReplyOnly}
-                  />
-                ) : (
-                  <ComposerSubmit
-                    label={t("composer.send.default")}
-                    status={status}
-                  />
-                )}
-              </div>
-            </ComposerFooter>
-          </Composer>
+            showConfiguration={showConfiguration}
+            skills={skills}
+            toolsClassName="flex-wrap gap-0"
+            toolsEnd={toolsEnd}
+          />
           {showConfiguration ? (
             <div className="flex">
               <ProjectSelect

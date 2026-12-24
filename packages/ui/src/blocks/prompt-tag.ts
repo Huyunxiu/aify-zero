@@ -129,6 +129,42 @@ export const PromptCommandTag: PromptTag<PromptCommand> = {
  */
 export const PROMPT_TAGS: PromptTag<any>[] = [PromptSkillTag, PromptCommandTag];
 
+/** Reads every skill link in a serialized prompt, in text order. */
+export function promptSkillsInText(text: string): PromptSkill[] {
+  const pattern = new RegExp(PromptSkillTag.pattern.source, "gu");
+  const skills: PromptSkill[] = [];
+
+  for (const match of text.matchAll(pattern)) {
+    skills.push(PromptSkillTag.extract(match[0]));
+  }
+
+  return skills;
+}
+
+/**
+ * The skills whose exact path the current Bot and Project no longer expose.
+ *
+ * A tag from another scope stays in the text: a same-named skill in the new
+ * scope can be a different file, so the tag has to be picked again.
+ */
+export function unavailablePromptSkills(
+  text: string,
+  availableLocations: ReadonlySet<string>
+): PromptSkill[] {
+  const seen = new Set<string>();
+  const unavailable: PromptSkill[] = [];
+
+  for (const skill of promptSkillsInText(text)) {
+    if (availableLocations.has(skill.path) || seen.has(skill.path)) {
+      continue;
+    }
+    seen.add(skill.path);
+    unavailable.push(skill);
+  }
+
+  return unavailable;
+}
+
 /**
  * Read the prompt of a `/btw` submit, from either way the reader can write it.
  *

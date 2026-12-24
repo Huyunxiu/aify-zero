@@ -225,9 +225,23 @@ _Avoid_: Unmounted, covered, closed
 
 **Automations Page**:
 The `/automations` screen in the main pane: the Automations of every Bot with their state,
-their rule, their next run, and their actions. The sidebar stays beside it, and the session
-stays hidden behind it.
+their rule, their next run, and their actions. A row opens the Automation Subpage. The
+sidebar stays beside it, and the session stays hidden behind it.
 _Avoid_: Automation settings, schedule page, automation overlay
+
+**Automation Subpage**:
+The `/automations/$automationId` screen for one Automation in the main pane. It has two
+views in a Segmented Control: `Overview` and `Run history`. `Overview` is a narrow
+centered reading column that
+edits the name, trigger, prompt, and access settings in place. Its prompt uses the shared
+Composer: `/` lists the skills of the selected Bot and Project, ModelSelect owns the Model
+and Effort, ApprovalPolicySelect sits in the toolbar, and BotSelect and ProjectSelect pick
+the Bot and the Project. A change shows a floating bar with `Cancel` and `Save`.
+`Run history` lists the runs and shows the selected run's Session in a separate Island
+beside them. The New
+Automation page uses this same page header and Overview editor. A row title or the folder
+menu opens the screen.
+_Avoid_: Automation detail, automation dialog, edit popup
 
 **Capabilities Page**:
 The `/capabilities` screen in the main pane that centralizes shared capabilities by kind
@@ -237,8 +251,8 @@ _Avoid_: Plugin settings, extension hub, MCP settings page
 
 **Automation Folder**:
 The sidebar row of one Automation that has at least one run. It opens on its runs, newest
-first, and its menu has one item: `Open Automation`. An Automation with no run has no
-folder.
+first, and its menu has one item: `Open Automation`, which opens the Automation Subpage on
+`Run history`. An Automation with no run has no folder.
 _Avoid_: Automation group, automation list, run list
 
 **Read Mark**:
