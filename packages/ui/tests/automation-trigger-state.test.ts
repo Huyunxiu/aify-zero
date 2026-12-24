@@ -172,6 +172,21 @@ describe(triggerDraftProblems, () => {
     ).toContain("window");
   });
 
+  test("keeps the stored instant when it validates a changed window", () => {
+    const automation = fixture({
+      endsAt: Date.parse("2026-12-01T02:00:00Z"),
+      startsAt: Date.parse("2026-12-01T01:00:30.500Z"),
+    });
+    const draft = triggerDraftFromAutomation(automation);
+
+    expect(
+      triggerDraftProblems({ ...draft, endsAt: draft.startsAt }, automation)
+    ).toContain("window");
+    expect(
+      triggerDraftProblems({ ...draft, endsAt: draft.startsAt }, null)
+    ).toStrictEqual([]);
+  });
+
   test("enforces one minute and the monthly day range", () => {
     const base = triggerDraftFromAutomation(null);
 
