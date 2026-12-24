@@ -1,15 +1,14 @@
 import {
+  intervalSecondsForInput,
   isValidAutomationWindow,
   recurrenceDraftSchema,
 } from "@workspace/agent-client";
 import type {
   Automation,
   AutomationWindow,
+  IntervalUnit,
   RecurrenceDraft,
 } from "@workspace/agent-client";
-
-/** The unit of an interval rule, as the editor shows it. */
-export type IntervalUnit = "minute" | "hour";
 
 /** The recurrence the editor builds, including the two interval units. */
 export type TriggerKind = "interval" | "daily" | "weekly" | "monthly";
@@ -57,11 +56,6 @@ const RULE_PROBLEMS: Readonly<Record<string, TriggerProblem>> = {
   day: "monthlyDay",
 };
 
-const UNIT_SECONDS: Record<IntervalUnit, number> = {
-  hour: 3600,
-  minute: 60,
-};
-
 const pad = (value: number): string => String(value).padStart(2, "0");
 
 /** A stored epoch time as the value of a datetime-local input. */
@@ -79,19 +73,6 @@ const timeInputValue = (value: string): number | null => {
   const timestamp = new Date(value).getTime();
 
   return Number.isNaN(timestamp) ? null : timestamp;
-};
-
-/** The whole seconds one interval draft describes. */
-const triggerIntervalSeconds = (draft: TriggerDraft): number =>
-  Math.round(draft.intervalValue * UNIT_SECONDS[draft.intervalUnit]);
-
-/** Whether the draft interval falls on a whole second. */
-const hasWholeIntervalSeconds = (draft: TriggerDraft): boolean => {
-  const seconds = draft.intervalValue * UNIT_SECONDS[draft.intervalUnit];
-
-  return (
-    Number.isFinite(seconds) && Math.abs(seconds - Math.round(seconds)) <= 1e-6
-  );
 };
 
 /** The trigger fields of one stored Automation. */
@@ -144,7 +125,10 @@ export const triggerDraftRecurrence = (
   if (draft.recurrenceKind === "interval") {
     return {
       type: "interval",
-      everySeconds: triggerIntervalSeconds(draft),
+      everySeconds: intervalSecondsForInput(
+        draft.intervalValue,
+        draft.intervalUnit
+      ).seconds,
     };
   }
 
@@ -185,7 +169,10 @@ export const triggerDraftWindow = (draft: TriggerDraft): AutomationWindow => {
 export const triggerDraftProblems = (draft: TriggerDraft): TriggerProblem[] => {
   const problems = new Set<TriggerProblem>();
 
-  if (draft.recurrenceKind === "interval" && !hasWholeIntervalSeconds(draft)) {
+  if (
+    draft.recurrenceKind === "interval" &&
+    !intervalSecondsForInput(draft.intervalValue, draft.intervalUnit).whole
+  ) {
     problems.add("interval");
   }
 
@@ -229,11 +216,17 @@ export const triggerPreviewFrom = (
   automation: Automation | null,
   now: number
 ): number => {
+  const interval = intervalSecondsForInput(
+    draft.intervalValue,
+    draft.intervalUnit
+  );
+
   if (
     automation !== null &&
     automation.recurrence.type === "interval" &&
     draft.recurrenceKind === "interval" &&
-    triggerIntervalSeconds(draft) === automation.recurrence.everySeconds
+    interval.whole &&
+    interval.seconds === automation.recurrence.everySeconds
   ) {
     return automation.dueAt;
   }

@@ -1,6 +1,9 @@
 import { describe, expect, test } from "vitest";
 
-import { isAutomationWindowEnded } from "../src/automation";
+import {
+  intervalSecondsForInput,
+  isAutomationWindowEnded,
+} from "../src/automation";
 import type { RecurrenceRule } from "../src/automation";
 import {
   nextAutomationFiring,
@@ -461,5 +464,31 @@ describe(isAutomationWindowEnded, () => {
     expect(isAutomationWindowEnded({ endsAt: 1000 }, 1000)).toBeFalsy();
     expect(isAutomationWindowEnded({ endsAt: 1000 }, 1001)).toBeTruthy();
     expect(isAutomationWindowEnded({ endsAt: null }, 1001)).toBeFalsy();
+  });
+});
+
+describe(intervalSecondsForInput, () => {
+  test("reads whole seconds from a value and its unit", () => {
+    expect(intervalSecondsForInput(1, "minute")).toStrictEqual({
+      seconds: 60,
+      whole: true,
+    });
+    expect(intervalSecondsForInput(1.5, "hour")).toStrictEqual({
+      seconds: 5400,
+      whole: true,
+    });
+  });
+
+  test("accepts the float noise of a stored minute value", () => {
+    expect(intervalSecondsForInput(62 / 60, "minute")).toStrictEqual({
+      seconds: 62,
+      whole: true,
+    });
+  });
+
+  test("refuses a value between whole seconds", () => {
+    expect(intervalSecondsForInput(1.01, "minute").whole).toBeFalsy();
+    expect(intervalSecondsForInput(0.999_999_99, "minute").whole).toBeFalsy();
+    expect(intervalSecondsForInput(1.000_000_01, "minute").whole).toBeFalsy();
   });
 });

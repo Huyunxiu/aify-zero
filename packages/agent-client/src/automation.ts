@@ -35,6 +35,37 @@ export const MIN_AUTOMATION_INTERVAL_SECONDS = 60;
 /** A local time of day, `09:00`, as a calendar rule writes it. */
 export const AUTOMATION_CLOCK_TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/u;
 
+/** The units in which the interface writes an interval. */
+export type IntervalUnit = "minute" | "hour";
+
+const INTERVAL_UNIT_SECONDS: Record<IntervalUnit, number> = {
+  hour: 3600,
+  minute: 60,
+};
+
+/**
+ * The seconds of one interval input, and whether it falls on a whole second.
+ *
+ * A minute or hour value that comes from a stored Recurrence Rule can carry
+ * floating-point noise. The relative tolerance accepts that noise only.
+ * @param value - The number the interface shows.
+ * @param unit - The unit the interface shows.
+ * @returns The nearest whole second and whether the input is a whole second.
+ */
+export const intervalSecondsForInput = (
+  value: number,
+  unit: IntervalUnit
+): { seconds: number; whole: boolean } => {
+  const exact = value * INTERVAL_UNIT_SECONDS[unit];
+  const seconds = Math.round(exact);
+  const tolerance = Number.EPSILON * Math.max(1, Math.abs(exact)) * 8;
+
+  return {
+    seconds,
+    whole: Number.isFinite(exact) && Math.abs(exact - seconds) <= tolerance,
+  };
+};
+
 /** Counts what a reader calls one character, so a name never cuts a grapheme. */
 const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 

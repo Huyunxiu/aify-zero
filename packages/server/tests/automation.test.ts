@@ -701,6 +701,41 @@ describe("automation routes", () => {
     });
   });
 
+  test("reads a row written before Firing Window values as unbounded", async () => {
+    const dueAt = Date.now() + 60_000;
+    const [row] = await server.db
+      .insert(automation_table)
+      .values({
+        prompt: "This row predates the Firing Window.",
+        recurrence: { type: "daily", at: "09:00", timeZone: "UTC" },
+        dueAt: new Date(dueAt),
+      })
+      .returning();
+
+    if (row === undefined) {
+      throw new Error("the old row did not return an id");
+    }
+
+    const automation = await client.automation.get({ automationId: row.id });
+    await server.db
+      .delete(automation_table)
+      .where(eq(automation_table.id, row.id));
+
+    expect({
+      startsAt: automation.automation.startsAt,
+      endsAt: automation.automation.endsAt,
+      enabled: automation.automation.enabled,
+      dueAt: automation.automation.dueAt,
+      recurrence: automation.automation.recurrence,
+    }).toStrictEqual({
+      startsAt: null,
+      endsAt: null,
+      enabled: true,
+      dueAt,
+      recurrence: { type: "daily", at: "09:00", timeZone: "UTC" },
+    });
+  });
+
   test("creates a paused Automation when no firing fits its window", async () => {
     const now = Date.now();
     const startsAt = now - 10_000;
