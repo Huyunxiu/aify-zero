@@ -215,4 +215,18 @@ describe(triggerPreviewFrom, () => {
       triggerPreviewFrom(draft, { ...automation, enabled: false }, now)
     ).toBe(automation.dueAt);
   });
+
+  test("does not keep the phase of an interval between whole seconds", () => {
+    const automation = fixture({
+      recurrence: { everySeconds: 3600, type: "interval" },
+    });
+    const draft = {
+      ...triggerDraftFromAutomation(automation),
+      intervalUnit: "minute" as const,
+      intervalValue: 60.000_000_1,
+    };
+    const now = Date.parse("2026-12-25T02:00:00Z");
+
+    expect(triggerPreviewFrom(draft, automation, now)).toBe(now);
+  });
 });

@@ -716,6 +716,18 @@ describe("automation routes", () => {
       throw new Error("the old row did not return an id");
     }
 
+    // The direct write is the premise: an old row has no Firing Window values.
+    // The migrations add both columns as NULL, so this is its storage shape.
+    const [storedWindow] = await server.db
+      .select({
+        startsAt: automation_table.startsAt,
+        endsAt: automation_table.endsAt,
+      })
+      .from(automation_table)
+      .where(eq(automation_table.id, row.id));
+
+    expect(storedWindow).toStrictEqual({ startsAt: null, endsAt: null });
+
     const automation = await client.automation.get({ automationId: row.id });
     await server.db
       .delete(automation_table)

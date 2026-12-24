@@ -484,11 +484,22 @@ describe(intervalSecondsForInput, () => {
       seconds: 62,
       whole: true,
     });
+    expect(intervalSecondsForInput(123 / 60, "minute")).toStrictEqual({
+      seconds: 123,
+      whole: true,
+    });
   });
 
   test("refuses a value between whole seconds", () => {
     expect(intervalSecondsForInput(1.01, "minute").whole).toBeFalsy();
     expect(intervalSecondsForInput(0.999_999_99, "minute").whole).toBeFalsy();
     expect(intervalSecondsForInput(1.000_000_01, "minute").whole).toBeFalsy();
+  });
+
+  test("refuses a non-finite value", () => {
+    expect(intervalSecondsForInput(Number.NaN, "minute").whole).toBeFalsy();
+    expect(
+      intervalSecondsForInput(Number.POSITIVE_INFINITY, "minute").whole
+    ).toBeFalsy();
   });
 });
