@@ -68,7 +68,7 @@ export interface PluginOverviewItem {
 export interface CreatePluginServiceOptions {
   readonly repo: InstallRecordRepository;
   readonly paths: DataPaths;
-  readonly mcpHost: Pick<McpHost, "reconcile">;
+  readonly mcpHost: Pick<McpHost, "reconcile" | "forgetPlugin">;
   readonly currentHostVersion?: string;
 }
 
@@ -628,6 +628,7 @@ export function createPluginService(options: CreatePluginServiceOptions) {
         snapshotsById.delete(installId);
         watchPathsById.delete(installId);
         lastKnownMcpByInstallId.delete(installId);
+        await mcpHost.forgetPlugin(installId);
         await reconcileMcp();
 
         if (uninstallOptions.deleteData) {

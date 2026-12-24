@@ -5,7 +5,7 @@ import type {
 } from "@workspace/agent";
 import { mcp_credential_table } from "@workspace/db";
 import type { Database } from "@workspace/db";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, like, sql } from "drizzle-orm";
 
 /** 读写 `mcp_credential`。写入方只有 server 进程，所以代次递增可以放在 SQL 里。 */
 export class SqliteMcpCredentialStore implements McpCredentialStore {
@@ -97,6 +97,15 @@ export class SqliteMcpCredentialStore implements McpCredentialStore {
     await this.#db
       .delete(mcp_credential_table)
       .where(eq(mcp_credential_table.serverId, serverId));
+  }
+
+  /** Delete every credential row whose server id starts with `prefix`. */
+  async deleteByServerIdPrefix(prefix: string): Promise<string[]> {
+    const rows = await this.#db
+      .delete(mcp_credential_table)
+      .where(like(mcp_credential_table.serverId, `${prefix}%`))
+      .returning({ serverId: mcp_credential_table.serverId });
+    return [...new Set(rows.map((row) => row.serverId))];
   }
 
   /** Whether this server has stored Authorization Tokens (used to enable revoke in settings). */

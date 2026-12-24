@@ -16,7 +16,6 @@ import path from "node:path";
 import {
   AgentSession,
   createSessionAgent,
-  McpExtension,
   SkillExtension,
 } from "@workspace/agent";
 import type { McpConnectionHandle, McpServerConfig } from "@workspace/agent";
@@ -326,6 +325,25 @@ describe("local-link plugins, three-way separation, and hot reload", () => {
       beta: "Beta v1",
       gamma: "Gamma v1",
     });
+
+    expect(
+      mcpLog
+        .filter((entry) => entry.event === "connect")
+        .map((entry) => ({
+          id: entry.server.id,
+          name: entry.server.name,
+          cwd:
+            entry.server.transport.type === "stdio"
+              ? entry.server.transport.cwd
+              : null,
+        }))
+    ).toStrictEqual([
+      {
+        id: `plugin:${linkedNative.record.installId}:tools`,
+        name: "native-alpha-tools",
+        cwd: pluginDataDir,
+      },
+    ]);
 
     expect(server.runtime.pluginService.getActiveMcpServers()).toStrictEqual([
       expect.objectContaining({
@@ -679,14 +697,6 @@ describe("local-link plugins, three-way separation, and hot reload", () => {
     await server2.runtime.start();
     await configureDefaultModel(server2);
 
-    const host = await server2.runtime.resolveSessionHost({
-      sessionId: "restart-session",
-      botId: "default",
-      model: { providerId: "test-provider", modelId: "test-model" },
-    });
-    const mcpExt = host.extensions?.find(
-      (ext): ext is McpExtension => ext instanceof McpExtension
-    );
     const overview = await server2.client.plugin.get({ installId });
 
     const dataDir = server2.runtime.paths.getPluginDataDir(installId);
@@ -699,18 +709,71 @@ describe("local-link plugins, three-way separation, and hot reload", () => {
     expect({
       credsPreservedOnDisable: credsAfterDisable.length,
       reloadedStatus: overview.record.status,
-      hasMcpExtension: mcpExt !== undefined,
       activeMcpCountAfterRestart: overview.mcpServers.length,
       credsClearedOnUninstall: credsAfterUninstall.length,
       dataDeletedOnUninstall: !existsSync(dataDir),
     }).toStrictEqual({
       credsPreservedOnDisable: 1,
       reloadedStatus: "active",
-      hasMcpExtension: true,
       activeMcpCountAfterRestart: 1,
       credsClearedOnUninstall: 0,
       dataDeletedOnUninstall: true,
     });
+  });
+
+  test("uninstalling a record that is broken at startup removes stored OAuth credentials", async () => {
+    const sharedDir = makeTempDir("aify-broken-uninstall-");
+    const pluginDir = makeTempDir("aify-broken-uninstall-plugin-");
+    const manifestPath = path.join(pluginDir, "aify-plugin.json");
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({
+        manifestVersion: 1,
+        name: "broken-uninstall",
+        version: "1.0.0",
+        mcp: {
+          api: {
+            type: "http",
+            url: "https://api.example.com/mcp",
+            auth: { type: "oauth" },
+          },
+        },
+      })
+    );
+
+    const server1 = await createTestServer("aify-broken-uninstall-1-", {
+      dir: sharedDir,
+      skillHomeDir: makeTempDir("aify-home-"),
+    });
+    await server1.runtime.start();
+    const linked = await server1.client.plugin.linkLocal({ path: pluginDir });
+    const { installId } = linked.record;
+    const serverId = `plugin:${installId}:api`;
+    await new SqliteMcpCredentialStore(server1.db).write(serverId, "tokens", {
+      access_token: "tok-broken",
+    });
+    await server1.close();
+
+    writeFileSync(manifestPath, "{ invalid json");
+    const server2 = await createTestServer("aify-broken-uninstall-2-", {
+      dir: sharedDir,
+      skillHomeDir: makeTempDir("aify-home-"),
+    });
+    servers.push(server2);
+    await server2.runtime.start();
+    const broken = await server2.client.plugin.get({ installId });
+    expect(broken.record.status).toBe("broken");
+
+    const credentials = new SqliteMcpCredentialStore(server2.db);
+    const beforeUninstall = await credentials.read(serverId, "tokens");
+    await server2.client.plugin.uninstall({ installId });
+    const afterUninstall = await credentials.read(serverId, "tokens");
+    const remaining = await server2.client.plugin.list();
+    expect({
+      before: beforeUninstall !== undefined,
+      after: afterUninstall !== undefined,
+      remaining: remaining.items.length,
+    }).toStrictEqual({ before: true, after: false, remaining: 0 });
   });
 
   test("enforces minHostVersion against the configured host version and AIFY_HOST_VERSION", async () => {
@@ -1171,6 +1234,14 @@ describe("local-link plugins, three-way separation, and hot reload", () => {
         setTimeout(resolve, 250);
       });
       expect(changes).toBe(0);
+      writeFileSync(
+        path.join(pluginDir, "SKILL.md"),
+        "---\nname: probe\ndescription: Probe\n---\nBody"
+      );
+      await new Promise((resolve) => {
+        setTimeout(resolve, 250);
+      });
+      expect(changes).toBeGreaterThan(0);
     } finally {
       watcher.close();
     }

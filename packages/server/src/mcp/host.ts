@@ -75,6 +75,8 @@ export interface McpHost {
   authorize(server: McpServerConfig): Promise<McpAuthorizeResult>;
   /** Revoke authorization: clear stored tokens, forget pending flows, and reset status. */
   revoke(server: McpServerConfig): Promise<void>;
+  /** Remove stored authorization and pending flows for every server of one Plugin install. */
+  forgetPlugin(installId: string): Promise<void>;
   /** Bind the loopback callback URL once the listening port is known. */
   setRedirectUrl(url: string): void;
   /** Complete an authorization from the loopback callback (ADR-0003). */
@@ -233,6 +235,14 @@ export function createMcpHost(options: CreateMcpHostOptions): McpHost {
     revoke: async (server) => {
       await forgetCredentials(server.id);
       manager.invalidateServer(server.id, { resetStatus: true });
+    },
+    forgetPlugin: async (installId) => {
+      const serverIds = await credentials.deleteByServerIdPrefix(
+        `plugin:${installId}:`
+      );
+      for (const serverId of serverIds) {
+        flows.forget(serverId);
+      }
     },
     setRedirectUrl: (url) => {
       oauth.setRedirectUrl(url);
