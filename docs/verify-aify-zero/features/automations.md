@@ -61,7 +61,11 @@ covers the overview, the Automation page, the editor, the firing, and the delete
   and the toast says `The previous run is still going, so this run was skipped.`
 - The first run creates the sidebar folder: the name, and one count at the right edge. A
   run that waits for review replaces the count with its review badge. An Automation with
-  no run has no folder. A run's row reads `YYYY-MM-DD HH:mm · <summary>`.
+  no run has no folder.
+- The `Automations` group uses the Bots and Projects group pattern. Its title folds the
+  list and has a `New automation` action. A folder row expands its runs, and an expanded
+  run is a session row with status, title, and relative time. A run row reads
+  `YYYY-MM-DD HH:mm · <summary>` and opens its Session.
 - The folder menu holds exactly one item, `Open automation`, which opens that Automation
   on `Run history` with no run selected.
 - Pausing keeps the configured time; re-enabling computes the next strictly future
@@ -108,7 +112,9 @@ The headless case also checks the Automations list Table/Grid views. It checks t
 unavailable-model alert and disabled `Create` before a Model is picked, picks a skill from
 `/` and saves its tag, proves that Enter inserts a newline and Control+Enter saves, opens
 `Overview`, changes the name, sees the unsaved bar, and saves the name in place. It checks
-that `Run now` uses the default Button and that the view row has no bottom divider.
+that `Run now` uses the default Button and that the view row has no bottom divider. In the
+sidebar, it checks that the group title's `New automation` action opens the New Automation
+page and that expanding a folder shows its run row.
 
 The same path as a headless case, on its own stack:
 

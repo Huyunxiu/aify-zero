@@ -37,6 +37,12 @@ const SESSION_TITLE = new RegExp(
   "u"
 );
 
+/** A run row in the sidebar: the same title, followed by the relative time. */
+const SIDEBAR_SESSION_TITLE = new RegExp(
+  `\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} · ${TITLE}`,
+  "u"
+);
+
 /**
  * How many answers the scenario gives for each kind.
  *
@@ -496,7 +502,8 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     );
     await expect(draftBar).toHaveCount(0);
 
-    // 10. The folder menu has exactly one action, and it opens that Automation.
+    // 10. The group header and folder follow the Bot/Project pattern, and the
+    //     folder menu opens that Automation.
     await page.getByRole("link", { name: "My automations" }).click();
     await expect(page).toHaveURL(/\/automations$/u);
     const folderRow = sidebar
@@ -504,7 +511,36 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
       .filter({ hasText: AUTOMATION_NAME })
       .first();
     await expect(folderRow).toBeVisible();
-    await folderRow.hover();
+
+    // The group title has the New automation action, like the Bot and Project
+    // headers.
+    const newAutomation = sidebar.getByRole("button", {
+      name: NEW_AUTOMATION,
+      exact: true,
+    });
+    await expect(newAutomation).toBeVisible();
+    await newAutomation.click();
+    await expect(page).toHaveURL(/\/automations\/new$/u);
+    await page
+      .getByRole("button", { name: PAGE_TITLE, exact: true })
+      .first()
+      .click();
+    await expect(page).toHaveURL(/\/automations$/u);
+
+    // Expanding the folder shows the run as the same session row as under a Bot
+    // or Project: status, title, and relative time.
+    const currentFolderRow = sidebar
+      .getByRole("button")
+      .filter({ hasText: AUTOMATION_NAME })
+      .first();
+    await currentFolderRow.click();
+    const sidebarRun = sidebar
+      .getByRole("button", { name: SIDEBAR_SESSION_TITLE })
+      .first();
+    await expect(sidebarRun).toBeVisible({ timeout: 30_000 });
+    await currentFolderRow.click();
+
+    await currentFolderRow.hover();
     await sidebar.getByRole("button", { name: "Automation actions" }).click();
     const opened = page.getByRole("menuitem", { name: "Open automation" });
     await expect(opened).toBeVisible();
