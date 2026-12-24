@@ -149,7 +149,15 @@ export function CapabilitiesSkillsView({
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
         <div className="mr-auto flex min-w-0 flex-wrap items-center gap-2">
-          <SegmentedControl size="sm">
+          <SegmentedControl
+            onValueChange={(next) => {
+              if (next !== null) {
+                onSourceFilterChange(next);
+              }
+            }}
+            size="sm"
+            value={sourceFilter}
+          >
             {(["all", "host", "builtin"] as const).map((filter) => {
               const count =
                 filter === "all"
@@ -157,17 +165,8 @@ export function CapabilitiesSkillsView({
                   : filter === "host"
                     ? hostCount
                     : builtinCount;
-              const active = sourceFilter === filter;
               return (
-                <SegmentedControlItem
-                  aria-pressed={active}
-                  data-checked={active ? "" : undefined}
-                  key={filter}
-                  onClick={() => {
-                    onSourceFilterChange(filter);
-                  }}
-                  type="button"
-                >
+                <SegmentedControlItem key={filter} value={filter}>
                   {t(`capabilities.skills.filters.${filter}`)}
                   <span className="text-muted-foreground text-xs tabular-nums">
                     {count}

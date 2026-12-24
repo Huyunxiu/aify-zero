@@ -19,8 +19,8 @@ covers the setting, not the run: the run has its own page.
 Right-click (or use the row menu of) a Bot in the sidebar and choose `Configure`. The
 settings dialog opens on `General`. Choose `Delegation`.
 
-Right: the section shows `None` pressed for a fresh Bot. Press `All`: the control shows
-`All` pressed, and a reload still shows `All`. Press `Selected` on a roster with a single
+Right: the section shows `None` selected for a fresh Bot. Choose `All`: the control shows
+`All` selected, and a reload still shows `All`. Choose `Selected` on a roster with a single
 Bot: `No other Bots.` appears, because the scene's Bot is the only one there.
 
 ## Driving it with the scene
@@ -35,12 +35,12 @@ vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario slow-answer
 Selectors:
 
 - Section entry: `getByRole("button", { name: "Delegation" })`.
-- The chosen mode: `getByRole("button", { name: "None", pressed: true })` (likewise `All`,
+- The chosen mode: `getByRole("radio", { name: "None", checked: true })` (likewise `All`,
   `Selected`).
 - Empty roster: `getByText("No other Bots.")`.
 
-Right for a full pass: `None` pressed on arrival, `All` pressed after the click, `All`
-pressed again after the reload, and `No other Bots.` on `Selected`.
+Right for a full pass: `None` selected on arrival, `All` selected after the click, `All`
+selected again after the reload, and `No other Bots.` on `Selected`.
 
 The same path as a headless case:
 

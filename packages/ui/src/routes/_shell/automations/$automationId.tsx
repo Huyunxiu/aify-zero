@@ -8,7 +8,7 @@ const AutomationDetailRoute = () => {
   return <AutomationDetailPage automationId={automationId} />;
 };
 
-/** One Automation, with its Settings and Run history tabs. */
+/** One Automation, with its Overview and Run history views. */
 export const Route = createFileRoute("/_shell/automations/$automationId")({
   component: AutomationDetailRoute,
   validateSearch: validateAutomationDetailSearch,

@@ -748,15 +748,17 @@ export function AutomationsPage() {
 
               <div className="flex flex-wrap items-center gap-x-3 gap-y-3 py-2">
                 <div className="mr-auto min-w-0 max-w-full overflow-x-auto">
-                  <SegmentedControl>
+                  <SegmentedControl
+                    onValueChange={(next) => {
+                      if (next !== null) {
+                        setView(next);
+                      }
+                    }}
+                    value={view}
+                  >
                     <SegmentedControlItem
-                      aria-pressed={view === "all"}
                       className="h-7 font-normal sm:h-7"
-                      data-checked={view === "all" ? "" : undefined}
-                      onClick={() => {
-                        setView("all");
-                      }}
-                      type="button"
+                      value="all"
                     >
                       {t("automations.title")}
                       <span className="text-muted-foreground text-xs tabular-nums">
@@ -764,13 +766,8 @@ export function AutomationsPage() {
                       </span>
                     </SegmentedControlItem>
                     <SegmentedControlItem
-                      aria-pressed={view === "review"}
                       className="h-7 font-normal sm:h-7"
-                      data-checked={view === "review" ? "" : undefined}
-                      onClick={() => {
-                        setView("review");
-                      }}
-                      type="button"
+                      value="review"
                     >
                       {t("automations.reviewTab")}
                       <span className="text-muted-foreground text-xs tabular-nums">
@@ -778,13 +775,8 @@ export function AutomationsPage() {
                       </span>
                     </SegmentedControlItem>
                     <SegmentedControlItem
-                      aria-pressed={view === "paused"}
                       className="h-7 font-normal sm:h-7"
-                      data-checked={view === "paused" ? "" : undefined}
-                      onClick={() => {
-                        setView("paused");
-                      }}
-                      type="button"
+                      value="paused"
                     >
                       {t("automations.paused")}
                       <span className="text-muted-foreground text-xs tabular-nums">
@@ -811,30 +803,27 @@ export function AutomationsPage() {
                     />
                   </div>
 
-                  <SegmentedControl>
+                  <SegmentedControl
+                    onValueChange={(next) => {
+                      if (next !== null) {
+                        setLayout(next);
+                      }
+                    }}
+                    value={layout}
+                  >
                     <SegmentedControlItem
                       aria-label={t("automations.gridView")}
-                      aria-pressed={layout === "cards"}
                       className="h-7 sm:h-7"
-                      data-checked={layout === "cards" ? "" : undefined}
-                      onClick={() => {
-                        setLayout("cards");
-                      }}
                       title={t("automations.gridView")}
-                      type="button"
+                      value="cards"
                     >
                       <LayoutGridIcon aria-hidden className="size-4" />
                     </SegmentedControlItem>
                     <SegmentedControlItem
                       aria-label={t("automations.tableView")}
-                      aria-pressed={layout === "table"}
                       className="h-7 sm:h-7"
-                      data-checked={layout === "table" ? "" : undefined}
-                      onClick={() => {
-                        setLayout("table");
-                      }}
                       title={t("automations.tableView")}
-                      type="button"
+                      value="table"
                     >
                       <Table2Icon aria-hidden className="size-4" />
                     </SegmentedControlItem>

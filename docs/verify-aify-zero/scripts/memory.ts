@@ -556,7 +556,7 @@ try {
     record("60 minute idle TTL refreshed the frozen Memory Snapshot");
 
     await page.goto(`${origin}/settings/memory`);
-    await page.getByRole("tab", { exact: true, name: "Bot" }).click();
+    await page.getByRole("radio", { exact: true, name: "Bot" }).click();
     const botPicker = page.getByRole("combobox", { name: "Memory target" });
     const { bots: listedBots } = await client.bot.list();
     const defaultBot = listedBots.find((bot) => bot.id === "default");
@@ -579,7 +579,7 @@ try {
       page.getByText("default-bot.md", { exact: true })
     ).toBeHidden();
 
-    await page.getByRole("tab", { exact: true, name: "Project" }).click();
+    await page.getByRole("radio", { exact: true, name: "Project" }).click();
     const projectPicker = page.getByRole("combobox", { name: "Memory target" });
     await expect(projectPicker).toBeVisible();
     await projectPicker.click();
@@ -706,7 +706,7 @@ try {
       path: join(evidenceDir, "03-dreaming.png"),
       fullPage: true,
     });
-    await page.getByRole("button", { name: "Dreaming History" }).click();
+    await page.getByRole("radio", { name: "Dreaming History" }).click();
     await expect(page.getByText("Manual", { exact: true })).toBeVisible({
       timeout: 20_000,
     });
@@ -892,7 +892,7 @@ try {
         timeout: 20_000,
       }
     );
-    await page.getByRole("button", { name: "Dreaming History" }).click();
+    await page.getByRole("radio", { name: "Dreaming History" }).click();
     await expect(page.getByText("Idle", { exact: true })).toBeVisible({
       timeout: 20_000,
     });

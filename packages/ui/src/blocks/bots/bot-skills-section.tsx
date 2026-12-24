@@ -137,18 +137,20 @@ export function BotSkillsSection() {
               </SettingItemTitle>
             </SettingItemContent>
             <SettingItemActions>
-              <SegmentedControl size="sm">
+              <SegmentedControl
+                onValueChange={(next) => {
+                  if (next !== null) {
+                    setGlobalMode(next);
+                  }
+                }}
+                size="sm"
+                value={bot.skills.globalMode}
+              >
                 {BOT_GLOBAL_SKILLS_MODES.map((mode) => (
                   <SegmentedControlItem
-                    key={mode}
-                    aria-pressed={bot.skills.globalMode === mode}
-                    data-checked={
-                      bot.skills.globalMode === mode ? "" : undefined
-                    }
                     disabled={isSaving}
-                    onClick={() => {
-                      setGlobalMode(mode);
-                    }}
+                    key={mode}
+                    value={mode}
                   >
                     {t(`bots.skills.modes.${mode}`)}
                   </SegmentedControlItem>

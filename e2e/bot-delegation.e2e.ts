@@ -68,7 +68,7 @@ test("Bot Delegation is a persisted Bot section", async ({ page }) => {
     await page.getByRole("button", { name: "Delegation" }).click();
     await expect(page).toHaveURL(/\/bots\/[^/]+\/settings\/delegation$/u);
     await expect(
-      page.getByRole("button", { name: "None", pressed: true })
+      page.getByRole("radio", { name: "None", checked: true })
     ).toBeVisible();
 
     // Choosing `all` writes the policy, and a reload reads it back. The reload
@@ -77,15 +77,15 @@ test("Bot Delegation is a persisted Bot section", async ({ page }) => {
       (response) =>
         response.url().includes("/api/rpc/bot/update") && response.ok()
     );
-    await page.getByRole("button", { name: "All" }).click();
+    await page.getByRole("radio", { name: "All" }).click();
     await saved;
     await page.reload();
     await expect(
-      page.getByRole("button", { name: "All", pressed: true })
+      page.getByRole("radio", { name: "All", checked: true })
     ).toBeVisible();
 
     // This scene holds one Bot, so `selected` has no other Bot to offer.
-    await page.getByRole("button", { name: "Selected" }).click();
+    await page.getByRole("radio", { name: "Selected" }).click();
     await expect(page.getByText("No other Bots.")).toBeVisible();
 
     // The dialog covers the transcript, so the stream behind it is read from the
@@ -96,7 +96,7 @@ test("Bot Delegation is a persisted Bot section", async ({ page }) => {
     // An address opened on its own keeps the choice that was written.
     await page.goto(new URL(`${botBase}/settings/delegation`, page.url()).href);
     await expect(
-      page.getByRole("button", { name: "Selected", pressed: true })
+      page.getByRole("radio", { name: "Selected", checked: true })
     ).toBeVisible();
   } catch (error) {
     failed = true;

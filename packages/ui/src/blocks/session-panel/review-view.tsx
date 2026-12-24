@@ -302,16 +302,21 @@ export function ReviewView({ active, sessionId }: ReviewViewProps) {
               <p className="font-medium text-muted-foreground text-xs">
                 {t("review.settings.layout")}
               </p>
-              <SegmentedControl className="w-full" size="sm">
+              <SegmentedControl
+                className="w-full"
+                onValueChange={(next) => {
+                  if (next !== null) {
+                    chooseLayout(next);
+                  }
+                }}
+                size="sm"
+                value={layout}
+              >
                 {LAYOUTS.map((option) => (
                   <SegmentedControlItem
-                    aria-pressed={layout === option.value}
                     className="flex-1"
-                    // 空串表示「有这个属性」，未选中时整个属性不出现：样式按属性
-                    // 是否存在来判断，写成 false 会留下 data-checked="false"。
-                    data-checked={layout === option.value ? "" : undefined}
                     key={option.value}
-                    onClick={() => chooseLayout(option.value)}
+                    value={option.value}
                   >
                     {t(option.label)}
                   </SegmentedControlItem>

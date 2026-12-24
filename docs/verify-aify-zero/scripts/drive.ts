@@ -1082,7 +1082,7 @@ const driveAutomations = async (context: DriveContext): Promise<void> => {
   }
   record(`badge unread ${String(counts?.unread)}`);
 
-  // The selected run opens in the Run history tab, in a Session Island of its
+  // The selected run opens in the Run history view, in a Session Island of its
   // own beside the Automation page.
   const runRow = page
     .getByRole("button", { name: /\d{4}-\d{2}-\d{2} \d{2}:\d{2} · /u })

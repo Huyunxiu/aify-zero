@@ -8,8 +8,8 @@ across scopes, but it cannot change `PINNED.md`.
 
 - `/settings/memory` shows the Memory switches, the Memory model, `Export Markdown`, and
   `Dream Now`.
-- The scope selector shows `Operator`, `Bot`, and `Project` tabs. The Bot and Project tabs
-  show a target picker when one or more targets exist.
+- The scope selector is a Segmented Control with `Operator`, `Bot`, and `Project`. The Bot
+  and Project options show a target picker when one or more targets exist.
 - Notes can be listed, opened, created, edited, saved, deleted, and moved between scopes.
   Create refuses an existing path with `409 MEMORY_FILE_EXISTS` and keeps the old body.
 - A Main Session can call `memory-list`, `memory-read`, `memory-write`, `memory-edit`, and
@@ -17,7 +17,7 @@ across scopes, but it cannot change `PINNED.md`.
 - `search-transcripts` and `read-transcript` recall settled turns from earlier Main
   Sessions. Project-scoped search stays on the attached Project.
 - The Context Window panel shows a `Memory` category with per-scope tokens.
-- `Dream Now` runs manual Dreaming. The run appears under the Dreaming History tab.
+- `Dream Now` runs manual Dreaming. The run appears under the Dreaming History view.
 - The Memory Snapshot is frozen for the session. A later memory write does not change it;
   the 60 minute idle TTL or a changed upstream prefix digest does.
 
@@ -27,7 +27,7 @@ Open `Settings` at the bottom left and choose `Memory`. The same page is at
 `/settings/memory`. The Project menu, a Bot settings link, and the Context Window's
 `Memory` category also open this page.
 
-Choose a scope tab, enter a new note path, and select `Create`. Edit the body and select
+Choose a scope, enter a new note path, and select `Create`. Edit the body and select
 `Save`. The `Open`, `Move`, and Delete controls act on the selected note. `Dream Now`
 starts a Dreaming pass for the selected scope. `Export Markdown` downloads the combined
 notes.
@@ -73,7 +73,7 @@ In Settings it switches between both Bot targets and both Project targets, then 
 the UI Move causes no failed Memory request and that the API export includes the moved
 note. It clicks `Export Markdown` and saves the download, then clicks `Dream Now` and
 asserts that the manual run is `done` and wrote `DREAM.md`. It opens the `Dreaming History`
-tab and checks the manual run badge.
+view and checks the manual run badge.
 
 It creates a disposable operator note, opens it, and deletes it with the Settings Delete
 control. It asserts that no Memory request fails and no `Request failed` toast appears

@@ -9,6 +9,10 @@ import {
   SessionStatus,
 } from "@workspace/ui/blocks/session-status";
 import { Button } from "@workspace/ui/components/button";
+import {
+  SegmentedControl,
+  SegmentedControlItem,
+} from "@workspace/ui/components/segmented-control";
 import { toast } from "@workspace/ui/components/toast";
 import {
   ArrowLeftIcon,
@@ -61,33 +65,6 @@ function useIsWide(): boolean {
   }, [query]);
 
   return wide;
-}
-
-function TabButton({
-  active,
-  children,
-  onClick,
-}: {
-  readonly active: boolean;
-  readonly children: React.ReactNode;
-  readonly onClick: () => void;
-}) {
-  return (
-    <button
-      aria-selected={active}
-      className={cn(
-        "flex items-center gap-1.5 rounded-full px-3 py-1.5 font-medium text-sm transition-colors duration-150 ease-out focus-visible:outline-1 focus-visible:outline-primary",
-        active
-          ? "bg-muted text-foreground"
-          : "text-muted-foreground hover:bg-accent hover:text-foreground"
-      )}
-      onClick={onClick}
-      role="tab"
-      type="button"
-    >
-      {children}
-    </button>
-  );
 }
 
 function SessionPane({ sessionId }: { readonly sessionId: string }) {
@@ -197,7 +174,7 @@ function LoadingPane({ message }: { readonly message: string }) {
  * One Automation: its editable overview and its run history on one page.
  *
  * The Overview is a narrow reading column. Its form saves in place and keeps
- * its draft while another tab is open. The Run history tab puts the selected
+ * its draft while another view is open. The Run history view puts the selected
  * run in a separate Session Island, so the Session keeps its own surface.
  */
 export function AutomationDetailPage({
@@ -349,30 +326,26 @@ export function AutomationDetailPage({
     <div className="flex h-full min-h-0 flex-col" data-slot="automation-detail">
       <AutomationPageHeader title={name} />
 
-      <div className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-2 sm:px-5">
-        <div
+      <div className="flex h-14 shrink-0 items-center justify-between gap-3 px-4 py-2 sm:px-5">
+        <SegmentedControl
           aria-label={name}
-          className="flex items-center gap-1"
-          role="tablist"
+          onValueChange={(next) => {
+            if (next !== null) {
+              if (next === "overview") {
+                setNarrowSessionOpen(false);
+              }
+              setDetailSearch(next, selectedRunId);
+            }
+          }}
+          value={tab}
         >
-          <TabButton
-            active={tab === "overview"}
-            onClick={() => {
-              setNarrowSessionOpen(false);
-              setDetailSearch("overview", selectedRunId);
-            }}
-          >
+          <SegmentedControlItem value="overview">
             {t("automations.detail.overview")}
-          </TabButton>
-          <TabButton
-            active={tab === "runs"}
-            onClick={() => {
-              setDetailSearch("runs", selectedRunId);
-            }}
-          >
+          </SegmentedControlItem>
+          <SegmentedControlItem value="runs">
             {t("automations.detail.runs")}
-          </TabButton>
-        </div>
+          </SegmentedControlItem>
+        </SegmentedControl>
         <Button
           loading={runNowMutation.isPending}
           onClick={() => {
@@ -380,34 +353,32 @@ export function AutomationDetailPage({
           }}
           size="sm"
           type="button"
-          variant="outline"
+          variant="default"
         >
           <PlayIcon />
           {t("automations.runNow")}
         </Button>
       </div>
 
-      <div
+      <section
         aria-label={t("automations.detail.overview")}
         className="min-h-0 flex-1 overflow-y-auto"
         hidden={tab !== "overview"}
-        role="tabpanel"
       >
         <AutomationOverview
           automation={automation}
           key={automation.id}
           waiting={waiting}
         />
-      </div>
+      </section>
 
       {tab === "runs" ? (
-        <div
+        <section
           aria-label={t("automations.detail.runs")}
           className="flex min-h-0 flex-1 flex-col"
-          role="tabpanel"
         >
           {runBody}
-        </div>
+        </section>
       ) : null}
     </div>
   );

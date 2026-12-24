@@ -16,9 +16,10 @@ covers the overview, the Automation page, the editor, the firing, and the delete
 - Clicking a row or card opens `/automations/$automationId` on `Run history`. The row
   menu's `Edit automation` opens `Overview` of the same page, and `New automation`
   opens `/automations/new`.
-- The Automation page has two tabs, `Overview` and `Run history`. The top row is a
-  `My automations` breadcrumb and the Automation name. The next row holds the tabs and
-  `Run now`. `Overview` is a narrow centered column with the name, the enabled switch, the
+- The Automation page has two views, `Overview` and `Run history`, in a Segmented
+  Control. The top row is a `My automations` breadcrumb and the Automation name. The next
+  row holds the Segmented Control and `Run now`, with no divider below it. `Overview` is a
+  narrow centered column with the name, the enabled switch, the
   Bot, the last update, `Trigger`, `Instructions`, and `Capabilities & access`. The name
   is a text field. `Instructions` uses the shared Composer: the editor holds the prompt, the
   `/` menu lists the skills available to the selected Bot and Project, and the toolbar
@@ -27,7 +28,7 @@ covers the overview, the Automation page, the editor, the firing, and the delete
   `Capabilities & access` has the Output Mode selector. The enabled switch changes the draft.
   A change shows a sticky `You have unsaved changes` bar at the bottom with `Cancel` and
   `Save`. `Cancel` restores the saved values. `Save` updates the Automation and keeps the
-  Overview open. The draft stays while another tab is open.
+  Overview open. The draft stays while another view is open.
 - In `Instructions`, a skill from the `/` menu is stored as a link in the prompt. A Bot or
   Project change refreshes the menu. When a skill path is not available, the Composer names
   the skill and blocks the save. The 4,000-character prompt limit counts the stored text,
@@ -55,7 +56,7 @@ covers the overview, the Automation page, the editor, the firing, and the delete
 - The Time Zone line names the zone the rule freezes, or says the rule follows this
   machine's clock when the setting is empty. A calendar rule keeps the zone it was
   written in.
-- `Run now` in the tab row or the row menu fires immediately and leaves the scheduled
+- `Run now` in the view row or the row menu fires immediately and leaves the scheduled
   time alone. With Isolated output, a run whose previous run is still active is skipped
   and the toast says `The previous run is still going, so this run was skipped.`
 - The first run creates the sidebar folder: the name, and one count at the right edge. A
@@ -78,7 +79,7 @@ Open the app and press `Automations` under `New Session`. Press `New automation`
 Prompt, pick a Model, choose a rule, and press `Create`. The new Automation opens on
 `Run history` with no runs, and the sidebar has no folder yet.
 
-Press `Run now` in the tab row. The toast says the Automation is running, the tab
+Press `Run now` in the view row. The toast says the Automation is running, the page
 shows the run, and the Session appears in the Island beside it after a few seconds. A
 folder grows in the sidebar. Use the `My automations` breadcrumb or the folder's
 `Open automation` to return.
@@ -106,7 +107,8 @@ API.
 The headless case also checks the Automations list Table/Grid views. It checks the
 unavailable-model alert and disabled `Create` before a Model is picked, picks a skill from
 `/` and saves its tag, proves that Enter inserts a newline and Control+Enter saves, opens
-`Overview`, changes the name, sees the unsaved bar, and saves the name in place.
+`Overview`, changes the name, sees the unsaved bar, and saves the name in place. It checks
+that `Run now` uses the default Button and that the view row has no bottom divider.
 
 The same path as a headless case, on its own stack:
 

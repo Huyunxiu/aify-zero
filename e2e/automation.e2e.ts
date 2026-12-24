@@ -245,14 +245,23 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
       page.getByRole("heading", { name: PROMPT, exact: true })
     ).toBeVisible();
     await expect(
-      page.getByRole("tab", { name: /Run history/u })
-    ).toHaveAttribute("aria-selected", "true");
+      page.getByRole("radio", { name: /Run history/u })
+    ).toHaveAttribute("aria-checked", "true");
     await expect(page.getByText("No runs yet", { exact: true })).toBeVisible();
+    const runNowButton = page.getByRole("button", {
+      name: "Run now",
+      exact: true,
+    });
+    await expect(runNowButton).toHaveClass(/bg-primary/u);
+    await expect(runNowButton.locator("xpath=..")).toHaveCSS(
+      "border-bottom-width",
+      "0px"
+    );
     await expect(page.locator(".island:visible")).toHaveCount(1);
 
-    // The page has an Overview tab. Its content is a narrow reading column with
+    // The page has an Overview view. Its content is a narrow reading column with
     // the schedule, the instructions, and the access of this Automation.
-    await page.getByRole("tab", { name: "Overview", exact: true }).click();
+    await page.getByRole("radio", { name: "Overview", exact: true }).click();
     await expect(page).toHaveURL(
       new RegExp(`/automations/${automationId}\\?tab=overview$`, "u")
     );
@@ -271,10 +280,10 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     await expect(page.locator('[data-slot="automation-overview"]')).toHaveClass(
       /max-w-3xl/u
     );
-    await page.getByRole("tab", { name: /Run history/u }).click();
+    await page.getByRole("radio", { name: /Run history/u }).click();
     await expect(
-      page.getByRole("tab", { name: /Run history/u })
-    ).toHaveAttribute("aria-selected", "true");
+      page.getByRole("radio", { name: /Run history/u })
+    ).toHaveAttribute("aria-checked", "true");
     await expect(page.getByText("No runs yet", { exact: true })).toBeVisible();
 
     // 5. The Automations page holds the new Automation, and it has no folder yet:
@@ -329,7 +338,7 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
 
     // The Grid view shows the same Automation as a card. Clicking the card
     // body opens Run history without a selected run, and Back returns.
-    await page.getByRole("button", { name: "Grid view" }).click();
+    await page.getByRole("radio", { name: "Grid view" }).click();
     const cardPrompt = page
       .locator("article")
       .filter({ hasText: PROMPT })
@@ -352,7 +361,7 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     await expect(page.locator(".island:visible")).toHaveCount(1);
     await page.getByRole("link", { name: "My automations" }).click();
     await expect(page).toHaveURL(/\/automations$/u);
-    await page.getByRole("button", { name: "Table view" }).click();
+    await page.getByRole("radio", { name: "Table view" }).click();
     await expect(
       page.getByRole("columnheader", { name: "Next run", exact: true })
     ).toBeVisible();
@@ -370,8 +379,8 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     await expect(page).toHaveURL(
       new RegExp(`/automations/${automationId}\\?tab=overview$`, "u")
     );
-    await expect(page.getByRole("tab", { name: "Overview" })).toHaveAttribute(
-      "aria-selected",
+    await expect(page.getByRole("radio", { name: "Overview" })).toHaveAttribute(
+      "aria-checked",
       "true"
     );
     await expect(page.getByRole("textbox", { name: "Prompt" })).toContainText(
@@ -391,8 +400,8 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     await expect(
       page.getByRole("heading", { name: AUTOMATION_NAME, exact: true })
     ).toBeVisible();
-    await expect(page.getByRole("tab", { name: "Overview" })).toHaveAttribute(
-      "aria-selected",
+    await expect(page.getByRole("radio", { name: "Overview" })).toHaveAttribute(
+      "aria-checked",
       "true"
     );
 
@@ -466,17 +475,17 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     await expect(page.getByText(ANSWER)).toBeVisible({ timeout: 60_000 });
     await expect(page.getByText(NOTICE_MARKER)).toBeVisible();
 
-    // The draft lives above the Island layout: it survives a tab switch and the
+    // The draft lives above the Island layout: it survives a view switch and the
     // selected run that remounts the panes.
-    await page.getByRole("tab", { name: "Overview" }).click();
+    await page.getByRole("radio", { name: "Overview" }).click();
     const overviewName = page.getByRole("textbox", { name: "Name" });
     await expect(overviewName).toHaveValue(AUTOMATION_NAME);
     await overviewName.fill("Draft name");
     const draftBar = page.locator('[data-slot="automation-unsaved-bar"]');
     await expect(draftBar).toBeVisible();
-    await page.getByRole("tab", { name: /Run history/u }).click();
+    await page.getByRole("radio", { name: /Run history/u }).click();
     await expect(page.locator(".island:visible")).toHaveCount(2);
-    await page.getByRole("tab", { name: "Overview" }).click();
+    await page.getByRole("radio", { name: "Overview" }).click();
     await expect(page.getByRole("textbox", { name: "Name" })).toHaveValue(
       "Draft name"
     );

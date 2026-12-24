@@ -314,15 +314,19 @@ function EffortRow({
       </span>
       <SegmentedControl
         className="w-full [&>button]:min-w-0 [&>button]:flex-1"
+        onValueChange={(next) => {
+          if (next !== null) {
+            onPick(next);
+          }
+        }}
         size="sm"
+        value={effort}
       >
         {MODEL_EFFORT_LABELS.map((value) => (
           <SegmentedControlItem
-            aria-pressed={value === effort}
             className="min-w-0 overflow-hidden px-1! text-ellipsis text-xs sm:text-xs"
-            data-checked={value === effort ? "" : undefined}
             key={value}
-            onClick={() => onPick(value)}
+            value={value}
           >
             {t(`modelEffort.values.${value}`)}
           </SegmentedControlItem>

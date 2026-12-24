@@ -231,7 +231,8 @@ _Avoid_: Automation settings, schedule page, automation overlay
 
 **Automation Subpage**:
 The `/automations/$automationId` screen for one Automation in the main pane. It has two
-tabs: `Overview` and `Run history`. `Overview` is a narrow centered reading column that
+views in a Segmented Control: `Overview` and `Run history`. `Overview` is a narrow
+centered reading column that
 edits the name, trigger, prompt, and access settings in place. Its prompt uses the shared
 Composer: `/` lists the skills of the selected Bot and Project, ModelSelect owns the Model
 and Effort, ApprovalPolicySelect sits in the toolbar, and BotSelect and ProjectSelect pick
