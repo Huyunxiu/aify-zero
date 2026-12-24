@@ -82,6 +82,21 @@ describe(triggerDraftFromAutomation, () => {
       type: "interval",
     });
   });
+
+  test("round-trips a stored interval that is not a whole minute", () => {
+    const automation = fixture({
+      recurrence: { everySeconds: 62, type: "interval" },
+    });
+    const draft = triggerDraftFromAutomation(automation);
+    const now = Date.parse("2026-12-25T02:00:00Z");
+
+    expect(triggerDraftProblems(draft)).toStrictEqual([]);
+    expect(triggerDraftRecurrence(draft, "Asia/Shanghai")).toStrictEqual({
+      everySeconds: 62,
+      type: "interval",
+    });
+    expect(triggerPreviewFrom(draft, automation, now)).toBe(automation.dueAt);
+  });
 });
 
 describe(triggerDraftProblems, () => {
@@ -149,6 +164,19 @@ describe(triggerDraftProblems, () => {
         recurrenceKind: "monthly",
       })
     ).toContain("monthlyDay");
+  });
+
+  test("refuses a fraction of a second", () => {
+    const base = triggerDraftFromAutomation(null);
+
+    expect(
+      triggerDraftProblems({
+        ...base,
+        intervalUnit: "minute",
+        intervalValue: 1.01,
+        recurrenceKind: "interval",
+      })
+    ).toContain("interval");
   });
 
   test("refuses an empty weekday set and a malformed time", () => {

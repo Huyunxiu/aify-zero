@@ -81,9 +81,18 @@ const timeInputValue = (value: string): number | null => {
   return Number.isNaN(timestamp) ? null : timestamp;
 };
 
-/** The seconds one interval draft describes. */
+/** The whole seconds one interval draft describes. */
 const triggerIntervalSeconds = (draft: TriggerDraft): number =>
-  draft.intervalValue * UNIT_SECONDS[draft.intervalUnit];
+  Math.round(draft.intervalValue * UNIT_SECONDS[draft.intervalUnit]);
+
+/** Whether the draft interval falls on a whole second. */
+const hasWholeIntervalSeconds = (draft: TriggerDraft): boolean => {
+  const seconds = draft.intervalValue * UNIT_SECONDS[draft.intervalUnit];
+
+  return (
+    Number.isFinite(seconds) && Math.abs(seconds - Math.round(seconds)) <= 1e-6
+  );
+};
 
 /** The trigger fields of one stored Automation. */
 export const triggerDraftFromAutomation = (
@@ -175,6 +184,11 @@ export const triggerDraftWindow = (draft: TriggerDraft): AutomationWindow => {
 /** What the trigger draft cannot accept. */
 export const triggerDraftProblems = (draft: TriggerDraft): TriggerProblem[] => {
   const problems = new Set<TriggerProblem>();
+
+  if (draft.recurrenceKind === "interval" && !hasWholeIntervalSeconds(draft)) {
+    problems.add("interval");
+  }
+
   const rule = recurrenceDraftSchema.safeParse(
     triggerDraftRecurrence(draft, "UTC")
   );
