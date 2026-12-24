@@ -420,7 +420,7 @@ export function AutomationOverview({
         next.approvalPolicy === null
           ? {}
           : { approvalPolicy: next.approvalPolicy };
-      const window = triggerDraftWindow(next);
+      const window = triggerDraftWindow(next, automation);
       const common = {
         model:
           next.modelKey === INHERIT
@@ -502,7 +502,7 @@ export function AutomationOverview({
     if (
       candidatePromptError !== undefined ||
       Object.keys(nextErrors).length > 0 ||
-      triggerDraftProblems(candidate).length > 0
+      triggerDraftProblems(candidate, automation).length > 0
     ) {
       throw new Error("The Automation form is not valid.");
     }

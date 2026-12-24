@@ -45,7 +45,7 @@ export function AutomationTriggerEditor({
   readonly timeZone: string | null | undefined;
 }) {
   const { i18n, t } = useTranslation();
-  const problems = triggerDraftProblems(draft);
+  const problems = triggerDraftProblems(draft, automation);
   const problemSet = new Set(problems);
   const previewZone = timeZoneOrHost(timeZone);
   const now = Date.now();
@@ -57,7 +57,7 @@ export function AutomationTriggerEditor({
       triggerDraftRecurrence(draft, previewZone),
       previewZone
     );
-    const window = triggerDraftWindow(draft);
+    const window = triggerDraftWindow(draft, automation);
 
     nextRun = nextAutomationFiring(
       { recurrence: rule, ...window },

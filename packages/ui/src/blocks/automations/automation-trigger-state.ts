@@ -75,6 +75,30 @@ const timeInputValue = (value: string): number | null => {
   return Number.isNaN(timestamp) ? null : timestamp;
 };
 
+/** The stored bounds that an unchanged window input can keep. */
+type StoredWindow = Pick<Automation, "startsAt" | "endsAt">;
+
+/**
+ * The epoch of one window input.
+ *
+ * An input that still shows the stored value keeps the stored instant, so a
+ * sub-minute bound survives an unrelated edit.
+ */
+const windowBoundValue = (
+  value: string,
+  stored: number | null
+): number | null => {
+  if (value === "") {
+    return null;
+  }
+
+  if (stored !== null && value === localDateTimeValue(stored)) {
+    return stored;
+  }
+
+  return timeInputValue(value);
+};
+
 /** The trigger fields of one stored Automation. */
 export const triggerDraftFromAutomation = (
   automation: Automation | null
@@ -154,19 +178,25 @@ export const triggerDraftRecurrence = (
 };
 
 /** The Firing Window one trigger draft writes. */
-export const triggerDraftWindow = (draft: TriggerDraft): AutomationWindow => {
+export const triggerDraftWindow = (
+  draft: TriggerDraft,
+  stored: StoredWindow | null
+): AutomationWindow => {
   if (!draft.windowEnabled) {
     return { startsAt: null, endsAt: null };
   }
 
   return {
-    startsAt: timeInputValue(draft.startsAt),
-    endsAt: timeInputValue(draft.endsAt),
+    startsAt: windowBoundValue(draft.startsAt, stored?.startsAt ?? null),
+    endsAt: windowBoundValue(draft.endsAt, stored?.endsAt ?? null),
   };
 };
 
 /** What the trigger draft cannot accept. */
-export const triggerDraftProblems = (draft: TriggerDraft): TriggerProblem[] => {
+export const triggerDraftProblems = (
+  draft: TriggerDraft,
+  stored: StoredWindow | null
+): TriggerProblem[] => {
   const problems = new Set<TriggerProblem>();
 
   if (
@@ -201,7 +231,7 @@ export const triggerDraftProblems = (draft: TriggerDraft): TriggerProblem[] => {
     if (
       startsInvalid ||
       endsInvalid ||
-      !isValidAutomationWindow(triggerDraftWindow(draft))
+      !isValidAutomationWindow(triggerDraftWindow(draft, stored))
     ) {
       problems.add("window");
     }

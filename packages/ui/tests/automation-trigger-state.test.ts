@@ -39,18 +39,17 @@ describe(triggerDraftFromAutomation, () => {
   test("reads a monthly rule and its two window bounds", () => {
     const startsAt = Date.parse("2026-12-01T01:00:00Z");
     const endsAt = Date.parse("2027-01-01T10:00:00Z");
-    const draft = triggerDraftFromAutomation(
-      fixture({
-        endsAt,
-        recurrence: {
-          at: "10:30",
-          day: 15,
-          timeZone: "Asia/Shanghai",
-          type: "monthly",
-        },
-        startsAt,
-      })
-    );
+    const automation = fixture({
+      endsAt,
+      recurrence: {
+        at: "10:30",
+        day: 15,
+        timeZone: "Asia/Shanghai",
+        type: "monthly",
+      },
+      startsAt,
+    });
+    const draft = triggerDraftFromAutomation(automation);
 
     expect(draft).toMatchObject({
       at: "10:30",
@@ -58,7 +57,10 @@ describe(triggerDraftFromAutomation, () => {
       recurrenceKind: "monthly",
       windowEnabled: true,
     });
-    expect(triggerDraftWindow(draft)).toStrictEqual({ endsAt, startsAt });
+    expect(triggerDraftWindow(draft, automation)).toStrictEqual({
+      endsAt,
+      startsAt,
+    });
     expect(triggerDraftRecurrence(draft, "Asia/Shanghai")).toStrictEqual({
       at: "10:30",
       day: 15,
@@ -90,7 +92,7 @@ describe(triggerDraftFromAutomation, () => {
     const draft = triggerDraftFromAutomation(automation);
     const now = Date.parse("2026-12-25T02:00:00Z");
 
-    expect(triggerDraftProblems(draft)).toStrictEqual([]);
+    expect(triggerDraftProblems(draft, automation)).toStrictEqual([]);
     expect(triggerDraftRecurrence(draft, "Asia/Shanghai")).toStrictEqual({
       everySeconds: 62,
       type: "interval",
@@ -99,30 +101,59 @@ describe(triggerDraftFromAutomation, () => {
   });
 });
 
+describe(triggerDraftWindow, () => {
+  test("keeps sub-minute bound instants that the input does not change", () => {
+    const startsAt = Date.parse("2026-12-01T01:00:30.500Z");
+    const endsAt = Date.parse("2026-12-02T03:04:05.600Z");
+    const automation = fixture({ endsAt, startsAt });
+    const draft = triggerDraftFromAutomation(automation);
+
+    expect(triggerDraftWindow(draft, automation)).toStrictEqual({
+      endsAt,
+      startsAt,
+    });
+    expect(
+      triggerDraftWindow({ ...draft, endsAt: "2026-12-03T04:05" }, automation)
+    ).toStrictEqual({
+      endsAt: new Date("2026-12-03T04:05").getTime(),
+      startsAt,
+    });
+    expect(
+      triggerDraftWindow({ ...draft, windowEnabled: false }, automation)
+    ).toStrictEqual({ endsAt: null, startsAt: null });
+  });
+});
+
 describe(triggerDraftProblems, () => {
   test("accepts one open window end and no window at all", () => {
     const base = triggerDraftFromAutomation(null);
 
     expect(
-      triggerDraftProblems({
-        ...base,
-        startsAt: "2026-12-25T09:00",
-        windowEnabled: true,
-      })
+      triggerDraftProblems(
+        {
+          ...base,
+          startsAt: "2026-12-25T09:00",
+          windowEnabled: true,
+        },
+        null
+      )
     ).toStrictEqual([]);
-    expect(triggerDraftProblems(base)).toStrictEqual([]);
+    expect(triggerDraftProblems(base, null)).toStrictEqual([]);
   });
 
   test("refuses a window that ends before it starts", () => {
     const base = triggerDraftFromAutomation(null);
 
     expect(
-      triggerDraftProblems({
-        ...base,
-        endsAt: "2026-12-25T08:00",
-        startsAt: "2026-12-25T09:00",
-        windowEnabled: true,
-      })
+      triggerDraftProblems(
+        {
+          ...base,
+          endsAt: "2026-12-25T08:00",
+          startsAt: "2026-12-25T09:00",
+          windowEnabled: true,
+        },
+        null
+      )
     ).toContain("window");
   });
 
@@ -130,11 +161,14 @@ describe(triggerDraftProblems, () => {
     const base = triggerDraftFromAutomation(null);
 
     expect(
-      triggerDraftProblems({
-        ...base,
-        startsAt: "not-a-date",
-        windowEnabled: true,
-      })
+      triggerDraftProblems(
+        {
+          ...base,
+          startsAt: "not-a-date",
+          windowEnabled: true,
+        },
+        null
+      )
     ).toContain("window");
   });
 
@@ -142,27 +176,36 @@ describe(triggerDraftProblems, () => {
     const base = triggerDraftFromAutomation(null);
 
     expect(
-      triggerDraftProblems({
-        ...base,
-        intervalUnit: "minute",
-        intervalValue: 0.5,
-        recurrenceKind: "interval",
-      })
+      triggerDraftProblems(
+        {
+          ...base,
+          intervalUnit: "minute",
+          intervalValue: 0.5,
+          recurrenceKind: "interval",
+        },
+        null
+      )
     ).toContain("interval");
     expect(
-      triggerDraftProblems({
-        ...base,
-        intervalUnit: "minute",
-        intervalValue: 1,
-        recurrenceKind: "interval",
-      })
+      triggerDraftProblems(
+        {
+          ...base,
+          intervalUnit: "minute",
+          intervalValue: 1,
+          recurrenceKind: "interval",
+        },
+        null
+      )
     ).toStrictEqual([]);
     expect(
-      triggerDraftProblems({
-        ...base,
-        monthlyDay: 32,
-        recurrenceKind: "monthly",
-      })
+      triggerDraftProblems(
+        {
+          ...base,
+          monthlyDay: 32,
+          recurrenceKind: "monthly",
+        },
+        null
+      )
     ).toContain("monthlyDay");
   });
 
@@ -170,12 +213,15 @@ describe(triggerDraftProblems, () => {
     const base = triggerDraftFromAutomation(null);
 
     expect(
-      triggerDraftProblems({
-        ...base,
-        intervalUnit: "minute",
-        intervalValue: 1.01,
-        recurrenceKind: "interval",
-      })
+      triggerDraftProblems(
+        {
+          ...base,
+          intervalUnit: "minute",
+          intervalValue: 1.01,
+          recurrenceKind: "interval",
+        },
+        null
+      )
     ).toContain("interval");
   });
 
@@ -183,18 +229,24 @@ describe(triggerDraftProblems, () => {
     const base = triggerDraftFromAutomation(null);
 
     expect(
-      triggerDraftProblems({
-        ...base,
-        recurrenceKind: "weekly",
-        weekdays: [],
-      })
+      triggerDraftProblems(
+        {
+          ...base,
+          recurrenceKind: "weekly",
+          weekdays: [],
+        },
+        null
+      )
     ).toContain("weekdays");
     expect(
-      triggerDraftProblems({
-        ...base,
-        at: "9:00",
-        recurrenceKind: "daily",
-      })
+      triggerDraftProblems(
+        {
+          ...base,
+          at: "9:00",
+          recurrenceKind: "daily",
+        },
+        null
+      )
     ).toContain("at");
   });
 });
