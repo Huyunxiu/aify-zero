@@ -227,8 +227,8 @@ _Avoid_：Agent Plugin、App Plugin、扩展、Extension
 _Avoid_：插件配置、plugin config
 
 **注册源 (Registry)**：
-外部或本地的能力进货渠道（`@namespace` 静态 JSON 商店、Official MCP Registry、Skill 索引、
-社区 Marketplace、Git 仓库或本地目录），用于发现并解析可安装能力；与模型侧工具目录严格区分。
+外部或本地的能力进货渠道（`@namespace` 静态 JSON 商店、Official MCP Registry、Skill 源、
+Git 仓库或本地目录），用于发现并解析可安装能力；与模型侧工具目录严格区分。
 _Avoid_：商店索引、Tool Catalog、工具目录、插件库
 
 **源条目 (Registry Item)**：

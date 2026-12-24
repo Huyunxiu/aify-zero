@@ -1259,7 +1259,7 @@ export const artifact_fork_reference_table = sqliteTable(
 
 /** Aligns with `ArtifactSource` in `@workspace/shared/plugin`. */
 export type PluginArtifactSourceColumn = {
-  kind: "local" | "registry" | "git" | "marketplace";
+  kind: "local" | "registry" | "git";
   locator: string;
   registryNamespace?: string;
   distribution?: string;
@@ -1348,4 +1348,68 @@ export type PluginInstallRecordModel = InferSelectModel<
 >;
 export type PluginInstallRecordInsertModel = InferInsertModel<
   typeof plugin_install_record_table
+>;
+
+/** Aligns with `RegistrySourceConfig` in `@workspace/shared/plugin`. */
+export type PluginRegistrySourceConfigColumn = {
+  skillMode?: "well-known" | "github" | "skills-sh";
+  directMode?: "git" | "local";
+  branch?: string;
+  subpath?: string;
+  cacheTtlMs?: number;
+};
+
+/**
+ * Host-managed Registry configurations and built-in preset enablement overrides (ADR 0089).
+ *
+ * Built-in presets (`@skills`, `@mcp`, `@official`) persist enablement overrides here and
+ * cannot be deleted or redirected. `auth_headers_json` stores placeholder templates only
+ * (`${ENV_VAR}` or `${secret.<key>}`); plaintext credentials never enter SQLite or URLs.
+ * Literal enums and JSON shapes align with `RegistrySourceRecord` in `@workspace/shared/plugin`.
+ */
+export const plugin_registry_source_table = sqliteTable(
+  "plugin_registry_source",
+  {
+    sourceId: text("source_id")
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    namespace: text("namespace").notNull(),
+    displayName: text("display_name").notNull(),
+    adapterKind: text("adapter_kind", {
+      enum: ["aify-json", "mcp-registry", "skill-source", "direct-source"],
+    }).notNull(),
+    url: text("url").notNull(),
+    enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
+    builtinPreset: integer("builtin_preset", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    authHeadersJson: text("auth_headers_json", { mode: "json" })
+      .$type<Record<string, string>>()
+      .notNull()
+      .default(sql`'{}'`),
+    configJson: text("config_json", { mode: "json" })
+      .$type<PluginRegistrySourceConfigColumn>()
+      .notNull()
+      .default(sql`'{}'`),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+  },
+  (table) => [
+    uniqueIndex("idx_plugin_registry_source_namespace").on(table.namespace),
+    index("idx_plugin_registry_source_enabled_kind").on(
+      table.enabled,
+      table.adapterKind
+    ),
+  ]
+);
+
+export type PluginRegistrySourceModel = InferSelectModel<
+  typeof plugin_registry_source_table
+>;
+export type PluginRegistrySourceInsertModel = InferInsertModel<
+  typeof plugin_registry_source_table
 >;

@@ -19,10 +19,10 @@ Aify Zero 只对外提供一套统一扩展包模型——**插件（Plugin）**
   `skills/`、`mcp.json`、`hooks.json`。所有 `./` 包内相对路径的 `realpath` 必须严格位于
   `realpath(pluginRoot)` 之内。
 - **统一 `Registry` 抽象与唯一只读 `Install Record` 账本。**
-  四类适配器（Aify `@namespace` 静态 JSON 商店、Official MCP Registry `v0.1`、标准 Skill 索引与
-  GitHub 仓库、社区 Marketplace / Git / 本地目录）共用 `discover` 与 `resolve`。整包**插件**与独立
-  **源条目**共用同一宿主托管账本并实现三者物理分离：磁盘上的不可变**安装修订版**目录
-  （`~/.aify-zero/plugins/<installId>/<revision>/`）、持久化 `${PLUGIN_DATA}`
+  四类适配器（Aify `@namespace` 静态 JSON 商店、Official MCP Registry `v0.1`、标准 Skill 源含
+  `skills.sh` / GitHub 仓库 / Well-Known 索引，以及直连 Git 仓库 / 本地目录）共用 `discover` 与
+  `resolve`。整包**插件**与独立**源条目**共用同一宿主托管账本并实现三者物理分离：磁盘上的不可变
+  **安装修订版**目录（`~/.aify-zero/plugins/<installId>/<revision>/`）、持久化 `${PLUGIN_DATA}`
   （`~/.aify-zero/plugin-data/<installId>/`）与 SQLite 宿主元数据。远程安装一律锁定不可变版本与完整性
   摘要、离线可用、禁用包管理器生命周期脚本、一期禁用 `headersHelper` 命令鉴权且禁止后台静默升级。
   托管条目不提供 Eject / 复制脱钩；`registryDependencies` 按 `canonicalId` 单版本共享并维护引用计数。
@@ -60,6 +60,10 @@ Aify Zero 只对外提供一套统一扩展包模型——**插件（Plugin）**
   放弃：复制脱钩会产生孤立副本与升级漂移；需要本地改写时可新建同名 `host` 技能主动覆盖。
 - **允许外部 `Theme` 编写任意 CSS / `[data-part]` 选择器，或开放自定义 `/settings` iframe。**
   放弃：任意选择器可能隐身遮挡**审批卡片**或在 DOM 重构时损坏，设置 iframe 存在**托管密钥**泄露风险。
+- **兼容 Claude Code `.claude-plugin/marketplace.json` 合集目录。**
+  放弃：Claude 市场条目普遍绑定 Aify Zero 引擎不运行的私有能力（`lspServers`、`outputStyles`、
+  `agents` 与旧版 `commands`），强行解析会导致阉割式安装并误导**操作者**。标准扩展包统一经由
+  Aify `@namespace` 静态 JSON 商店、`skills.sh`、Well-Known 索引、直连 Git 仓库或本地目录接入。
 - **允许 `Plugin Hook` 绕过 `Approval Policy` 或改写工具入参（`updatedInput`）。**
   放弃：钩子绝不能削弱**操作者**审批策略，也不能让实际执行参数与**审批卡片**展示内容脱节。
 

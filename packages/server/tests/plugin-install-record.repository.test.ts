@@ -109,4 +109,73 @@ describe("InstallRecordRepository", () => {
     await repo.create(base);
     await expect(repo.create(base)).rejects.toThrow(/UNIQUE/i);
   });
+
+  test("rolls back all install-batch inserts and dependent updates on one failure", async () => {
+    const repo = await openRepo();
+    const base = {
+      canonicalId: "local/existing",
+      kind: "plugin" as const,
+      format: "aify-native" as const,
+      source: { kind: "local" as const, locator: "/tmp/existing" },
+      pin: { version: "1.0.0" },
+      activeRevision: "local",
+      previousRevision: null,
+      installMode: "local-link" as const,
+      localPath: "/tmp/existing",
+      runtimeName: null,
+      enabled: true,
+      defaultForAllBots: true,
+      disabledComponents: [],
+      installedBy: "operator" as const,
+      dependents: [],
+      status: "active" as const,
+      errorSummary: null,
+    };
+    const existing = await repo.create(base);
+    const newId = "batch-new-install";
+    const duplicateId = "batch-duplicate-install";
+
+    await expect(
+      repo.commitInstallBatch({
+        inserts: [
+          {
+            ...base,
+            installId: newId,
+            canonicalId: "local/new",
+          },
+          {
+            ...base,
+            installId: duplicateId,
+            canonicalId: "local/existing",
+          },
+        ],
+        dependentUpdates: [
+          { installId: existing.installId, dependents: [newId] },
+        ],
+      })
+    ).rejects.toThrow(/plugin_install_record/i);
+
+    const afterFailure = await repo.listAll();
+    expect(
+      Object.fromEntries(
+        afterFailure.map((record) => [record.canonicalId, record.dependents])
+      )
+    ).toStrictEqual({ "local/existing": [] });
+
+    await repo.commitInstallBatch({
+      inserts: [{ ...base, installId: newId, canonicalId: "local/new" }],
+      dependentUpdates: [
+        { installId: existing.installId, dependents: [newId] },
+      ],
+    });
+    const afterSuccess = await repo.listAll();
+    expect(
+      Object.fromEntries(
+        afterSuccess.map((record) => [record.canonicalId, record.dependents])
+      )
+    ).toStrictEqual({
+      "local/existing": [newId],
+      "local/new": [],
+    });
+  });
 });

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync } from "node:fs";
 import path from "node:path";
 
 import type { McpServerConfig } from "@workspace/agent";
@@ -111,7 +111,37 @@ export function buildPluginMcpServerName(input: {
   return suffixWithHash(base, `${input.canonicalId}:${input.serverKey}`);
 }
 
-function mapLoadFailureToApiError(
+/**
+ * Resolve the authoritative runtime name for one Plugin or standalone MCP Server.
+ *
+ * Custom `runtimeName` applies only to standalone `mcp-server` Install Records.
+ */
+export function resolvePluginMcpRuntimeName(input: {
+  readonly kind: InstallRecord["kind"];
+  readonly canonicalId: string;
+  readonly pluginName: string;
+  readonly serverKey: string;
+  readonly serverCount: number;
+  readonly runtimeName?: string | null;
+}): string {
+  if (
+    input.kind === "mcp-server" &&
+    input.runtimeName !== undefined &&
+    input.runtimeName !== null &&
+    isValidMcpServerName(input.runtimeName)
+  ) {
+    return input.runtimeName;
+  }
+  return buildPluginMcpServerName({
+    canonicalId: input.canonicalId,
+    pluginName: input.pluginName,
+    serverKey: input.serverKey,
+    serverCount: input.serverCount,
+  });
+}
+
+/** Map a `loadPluginDirectory` failure code to its authoritative `ApiError`. */
+export function mapLoadFailureToApiError(
   code: PluginLoadFailureCode,
   message: string,
   targetPath: string
@@ -242,11 +272,13 @@ export function createPluginService(options: CreatePluginServiceOptions) {
 
         for (const spec of snapshot.mcpServers) {
           const id = pluginMcpServerId(record.installId, spec.serverKey);
-          let name = buildPluginMcpServerName({
+          let name = resolvePluginMcpRuntimeName({
+            kind: record.kind,
             canonicalId: record.canonicalId,
             pluginName: snapshot.manifest.name,
             serverKey: spec.serverKey,
             serverCount: snapshot.mcpServers.length,
+            runtimeName: record.runtimeName,
           });
           if (seenNames.has(name)) {
             name = suffixWithHash(
@@ -367,10 +399,19 @@ export function createPluginService(options: CreatePluginServiceOptions) {
     }
 
     const dataDir = paths.ensurePluginDataDir(existing.installId);
+    const standaloneSkillFallbackName =
+      existing.installMode === "managed-copy" && existing.kind === "skill"
+        ? existing.canonicalId.split("/").at(-1)
+        : undefined;
     const loaded = loadPluginDirectory(dirPath, {
       pluginDataDir: dataDir,
       currentHostVersion,
-      allowStandaloneSkill: existing.installMode === "local-link",
+      allowStandaloneSkill:
+        existing.installMode === "local-link" || existing.kind === "skill",
+      ...(standaloneSkillFallbackName === undefined
+        ? {}
+        : { standaloneSkillFallbackName }),
+      allowStandaloneMcp: existing.kind === "mcp-server",
     });
 
     if (!loaded.ok) {
@@ -402,15 +443,24 @@ export function createPluginService(options: CreatePluginServiceOptions) {
     watchPathsById.set(existing.installId, loaded.watchPaths);
 
     const updated =
-      (await repo.update(existing.installId, {
-        kind: loaded.kind,
-        format: loaded.format,
-        pin: { ...existing.pin, version: loaded.manifest.version },
-        status: "active",
-        errorSummary: null,
-      })) ?? existing;
+      existing.installMode === "local-link"
+        ? ((await repo.update(existing.installId, {
+            kind: loaded.kind,
+            format: loaded.format,
+            pin: { ...existing.pin, version: loaded.manifest.version },
+            status: "active",
+            errorSummary: null,
+          })) ?? existing)
+        : existing.status === "active" && existing.errorSummary === null
+          ? existing
+          : ((await repo.update(existing.installId, {
+              status: "active",
+              errorSummary: null,
+            })) ?? existing);
     recordsById.set(updated.installId, updated);
-    watcher.updateWatchTargets(existing.installId, loaded.watchPaths);
+    if (existing.installMode === "local-link") {
+      watcher.updateWatchTargets(existing.installId, loaded.watchPaths);
+    }
     await reconcileMcp();
     return toOverview(updated);
   };
@@ -610,32 +660,37 @@ export function createPluginService(options: CreatePluginServiceOptions) {
       });
     },
 
-    async uninstall(
-      installId: string,
-      uninstallOptions: { readonly deleteData?: boolean } = {}
-    ): Promise<{ readonly installId: string; readonly deleted: boolean }> {
-      return await serialize(async () => {
-        const existing = await repo.findById(installId);
-        if (!existing) {
-          throw new ApiError("PLUGIN_NOT_FOUND", { data: { installId } });
-        }
+    /** Run a mutation on the shared plugin lifecycle serialization queue. */
+    runSerialized: serialize,
+
+    /** Reload one record while already inside `runSerialized`. */
+    async reloadUnlocked(
+      installId: string
+    ): Promise<PluginOverviewItem | null> {
+      return await reloadOneLocked(installId);
+    },
+
+    /** Evict in-memory state, watcher, and MCP credentials for deleted records (caller holds serialization queue). */
+    async evictRecordsUnlocked(installIds: readonly string[]): Promise<void> {
+      for (const installId of installIds) {
         watcher.unwatch(installId);
-        await repo.delete(installId);
         recordsById.delete(installId);
         snapshotsById.delete(installId);
         watchPathsById.delete(installId);
         lastKnownMcpByInstallId.delete(installId);
         await mcpHost.forgetPlugin(installId);
-        await reconcileMcp();
+      }
+      await reconcileMcp();
+    },
 
-        if (uninstallOptions.deleteData) {
-          const dataDir = paths.getPluginDataDir(installId);
-          if (existsSync(dataDir)) {
-            rmSync(dataDir, { recursive: true, force: true });
-          }
+    /** Synchronize in-memory ledger cache for records whose metadata changed in DB (caller holds serialization queue). */
+    async refreshRecordsUnlocked(installIds: readonly string[]): Promise<void> {
+      for (const installId of installIds) {
+        const record = await repo.findById(installId);
+        if (record) {
+          recordsById.set(record.installId, record);
         }
-        return { installId, deleted: true };
-      });
+      }
     },
 
     getActiveMcpServers(): readonly McpServerConfig[] {

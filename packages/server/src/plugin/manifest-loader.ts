@@ -19,6 +19,7 @@ import {
   pluginHookEventSchema,
   pluginHookHandlerSpecSchema,
   pluginMcpServerSpecSchema,
+  standaloneMcpDescriptorSchema,
   validateAgentPluginManifest,
   validateAifyPluginManifest,
 } from "@workspace/shared/plugin";
@@ -52,6 +53,7 @@ export const DEFAULT_MCP_FILENAME = "mcp.json";
 export const DEFAULT_HOOKS_FILENAME = "hooks.json";
 export const DEFAULT_SKILLS_DIRNAME = "skills";
 export const SKILL_FILENAME = "SKILL.md";
+export const STANDALONE_MCP_FILENAME = "aify-standalone-mcp.json";
 
 /** One Skill loaded from a Plugin directory or standalone local-link Skill directory. */
 export interface LoadedPluginSkill {
@@ -115,8 +117,12 @@ export interface LoadPluginDirectoryOptions {
   readonly pluginDataDir: string;
   /** Current Aify Zero host SemVer for `minHostVersion` checks. */
   readonly currentHostVersion?: string;
-  /** Allow directories containing only a root `SKILL.md` (used by `local-link`). */
+  /** Allow directories containing only a root `SKILL.md` (used by `local-link` and standalone Skill installs). */
   readonly allowStandaloneSkill?: boolean;
+  /** Fallback Skill name for `managed-copy` standalone Skills whose revision folder is `rev-<hash>`. */
+  readonly standaloneSkillFallbackName?: string;
+  /** Allow directories containing a root `aify-standalone-mcp.json` (used by standalone MCP Server installs). */
+  readonly allowStandaloneMcp?: boolean;
 }
 
 export type LoadPluginDirectoryResult =
@@ -795,6 +801,10 @@ export function loadPluginDirectory(
     AGENT_PLUGIN_MANIFEST_FILENAME
   );
   const rootSkillCandidate = path.join(pluginRootReal, SKILL_FILENAME);
+  const standaloneMcpCandidate = path.join(
+    pluginRootReal,
+    STANDALONE_MCP_FILENAME
+  );
   const watchSkillTargets: PluginSkillWatchTarget[] = [];
   const watchFileTargets = new Set<string>();
   const collectWatchFile = (filePath: string) => {
@@ -895,7 +905,8 @@ export function loadPluginDirectory(
         pluginRootReal,
         rootSkillCandidate
       );
-      const dirName = path.basename(pluginRootReal);
+      const dirName =
+        options.standaloneSkillFallbackName ?? path.basename(pluginRootReal);
       const parsed = parseSkillFile(skillReal, dirName);
       if (!parsed.ok) {
         return {
@@ -921,6 +932,60 @@ export function loadPluginDirectory(
         },
         skills: [parsed.skill],
         mcpServers: [],
+        hooks: {},
+        warnings,
+        componentDiagnostics: [],
+        watchPaths: { skills: [], files: [] },
+      };
+    } else if (
+      options.allowStandaloneMcp &&
+      lstatExists(standaloneMcpCandidate)
+    ) {
+      const mcpReal = assertExistingPathContained(
+        pluginRootReal,
+        standaloneMcpCandidate
+      );
+      const rawJson = readJsonFile(mcpReal);
+      if (!rawJson.ok) {
+        return {
+          ok: false,
+          code: "MANIFEST_SYNTAX_ERROR",
+          message: `Invalid JSON in ${STANDALONE_MCP_FILENAME}: ${rawJson.message}`,
+          warnings,
+        };
+      }
+      const parsed = standaloneMcpDescriptorSchema.safeParse(rawJson.value);
+      if (!parsed.success) {
+        return {
+          ok: false,
+          code: "MANIFEST_VALIDATION_FAILED",
+          message: parsed.error.issues.map((i) => i.message).join("; "),
+          warnings,
+        };
+      }
+      const descriptor = parsed.data;
+      const normalizedName = sanitizeStandaloneName(descriptor.name);
+      const server = normalizeMcpServerEntry(
+        normalizedName,
+        descriptor.transport,
+        ctx
+      );
+      return {
+        ok: true,
+        rootPath: pluginRootReal,
+        kind: "mcp-server",
+        format: "standalone",
+        manifest: {
+          manifestVersion: 1,
+          name: normalizedName,
+          version: descriptor.version,
+          ...(descriptor.description
+            ? { description: descriptor.description }
+            : {}),
+          ...(descriptor.config ? { config: descriptor.config } : {}),
+        },
+        skills: [],
+        mcpServers: [server],
         hooks: {},
         warnings,
         componentDiagnostics: [],
