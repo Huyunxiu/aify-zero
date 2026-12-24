@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "verify:changed": "vp run db#db:check && vp run check:docs --base main && vp run check:comments --base main && vp run check:docs:paths --base main && vp run check:stories --base main && vp run check:glossary --base main && vp check && vp run -r typecheck && vp test --changed",
     "ready": "vp run db#db:check && vp run check:docs --base main && vp run check:comments --base main && vp run check:docs:paths --base main && vp run check:stories --base main && vp run check:glossary --base main && vp check && vp run -r typecheck && vp test && vp run -r build",
     "typecheck": "vp run -r typecheck",
     "dev": "vp run --filter @workspace/server-app --filter web --parallel dev",

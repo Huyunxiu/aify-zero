@@ -17,7 +17,14 @@ Docs are local at `node_modules/vite-plus/docs` or online at https://viteplus.de
 ## Review Checklist
 
 - [ ] Run `vp install` after pulling remote changes and before getting started.
-- [ ] Run `vp check`, `vp run typecheck`, and `vp test` to format, lint, type-check, and test changes. Or run `vp run ready` to mirror CI locally.
+- [ ] In the repair loop, run `vp run verify:changed` after each fix. It runs the migration,
+      document, comment, path, story, and glossary checks, `vp check`, type checks, and the changed
+      tests. It does not run the build, the full test suite, or e2e. It is not the final gate. See
+      [docs/agents/verification.md](docs/agents/verification.md).
+- [ ] Do not run `vp run ready` after each fix. Run it once after code freeze and before you mark
+      the PR Ready, or use a green CI run at the same HEAD. Run the e2e cases for a UI change. The
+      full checks, the relevant e2e cases, and live acceptance are all still required. Do not lower
+      the final gate.
 - [ ] Check if there are `vite.config.ts` tasks or `package.json` scripts necessary for validation, run via `vp run <script>`.
 - [ ] If setup, runtime, or package-manager behavior looks wrong, run `vp env doctor` and include its output when asking for help.
 
@@ -67,6 +74,10 @@ Every document is English and has a Chinese copy. A new or changed code comment 
 ### Review
 
 Judgement calls only: naming from the glossary, one concept per directory, one authoritative rule, tests against their seam. See `CODING_STANDARDS.md`.
+
+### Verification
+
+The verification policy is in [docs/agents/verification.md](docs/agents/verification.md).
 
 ### Design
 
