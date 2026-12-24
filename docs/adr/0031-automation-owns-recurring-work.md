@@ -44,7 +44,8 @@ These properties come from that one function:
   in the notice, but only if the catch-up is inside the Firing Window. The scan passes
   `after: now`, not the missed `dueAt`.
 - An `interval` keeps its phase: it counts from the old `dueAt`, so a late scan does not
-  move the cadence. An edit that does not change the rule or the start keeps the phase.
+  move the cadence. An edit or resume that does not change the rule or the start keeps the
+  phase.
 
 `dueAt` is the next scheduled firing. If no firing fits the Firing Window, the Automation
 pauses and `dueAt` keeps the next candidate. `Run now` bypasses the Firing Window, fires

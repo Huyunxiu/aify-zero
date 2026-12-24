@@ -111,6 +111,16 @@ async function stop(automationId: string): Promise<void> {
     .where(eq(automation_table.id, automationId));
 }
 
+/** A store with a fixed clock for exact window and phase checks. */
+function fixedStore(now: () => number): AutomationStore {
+  return new AutomationStore({
+    db: server.db,
+    now,
+    resolveBot: (botId) => resolveBotForRun(server.runtime.botRepo, botId),
+    resolveTimeZone: () => Promise.resolve("UTC"),
+  });
+}
+
 async function waitForIdle(sessionId: string | null): Promise<void> {
   if (sessionId === null) {
     return;
@@ -691,6 +701,25 @@ describe("automation routes", () => {
     });
   });
 
+  test("creates a paused Automation when no firing fits its window", async () => {
+    const now = Date.now();
+    const startsAt = now - 10_000;
+    const endsAt = now + 5000;
+    const automation = await create({
+      recurrence: { type: "interval", everySeconds: 60 },
+      startsAt,
+      endsAt,
+    });
+
+    expect({
+      dueAt: automation.dueAt,
+      enabled: automation.enabled,
+    }).toStrictEqual({
+      dueAt: startsAt + 60_000,
+      enabled: false,
+    });
+  });
+
   test("the last firing inside a window pauses at the next firing outside it", async () => {
     const automation = await create();
     const firstAt = automation.dueAt;
@@ -742,6 +771,37 @@ describe("automation routes", () => {
       runs: 0,
       enabled: false,
       dueAt: firstAt + 300_000,
+    });
+  });
+
+  test("an end-only update pauses when the window ended or excludes the next firing", async () => {
+    const dueOut = await create();
+    const dueEndsAt = dueOut.dueAt - 1000;
+    const pausedByDue = await client.automation.update({
+      automationId: dueOut.id,
+      endsAt: dueEndsAt,
+    });
+    const pastOut = await create();
+    const pastEndsAt = Date.now() - 1000;
+    const pausedByPast = await client.automation.update({
+      automationId: pastOut.id,
+      endsAt: pastEndsAt,
+    });
+
+    expect({
+      due: {
+        dueAt: pausedByDue.automation.dueAt,
+        enabled: pausedByDue.automation.enabled,
+        endsAt: pausedByDue.automation.endsAt,
+      },
+      past: {
+        dueAt: pausedByPast.automation.dueAt,
+        enabled: pausedByPast.automation.enabled,
+        endsAt: pausedByPast.automation.endsAt,
+      },
+    }).toStrictEqual({
+      due: { dueAt: dueOut.dueAt, enabled: false, endsAt: dueEndsAt },
+      past: { dueAt: pastOut.dueAt, enabled: false, endsAt: pastEndsAt },
     });
   });
 
@@ -805,12 +865,7 @@ describe("automation routes", () => {
 
   test("a monthly rule on day 31 uses the last day and then the next month", async () => {
     let now = Date.UTC(2099, 1, 1, 0, 0, 0);
-    const store = new AutomationStore({
-      db: server.db,
-      now: () => now,
-      resolveBot: (botId) => resolveBotForRun(server.runtime.botRepo, botId),
-      resolveTimeZone: () => Promise.resolve("UTC"),
-    });
+    const store = fixedStore(() => now);
     const automation = await store.create({
       botId: DEFAULT_BOT_ID,
       prompt: "Check the last day of the month.",
@@ -830,6 +885,53 @@ describe("automation routes", () => {
     }).toStrictEqual({
       februaryDue: Date.UTC(2099, 1, 28, 9),
       marchDue: Date.UTC(2099, 2, 31, 9),
+      enabled: true,
+    });
+  });
+
+  test("resuming an interval without a start keeps its phase", async () => {
+    let now = Date.UTC(2099, 0, 1, 0, 0, 0);
+    const store = fixedStore(() => now);
+    const automation = await store.create({
+      botId: DEFAULT_BOT_ID,
+      prompt: "Keep the interval phase across a pause.",
+      model: MODEL,
+      recurrence: { type: "interval", everySeconds: 300 },
+    });
+    await store.update(automation.id, { enabled: false });
+    now += 17 * 60_000;
+    const resumed = await store.update(automation.id, { enabled: true });
+    await store.deleteRow(automation.id);
+
+    expect({
+      initial: automation.dueAt,
+      resumed: resumed.dueAt,
+    }).toStrictEqual({
+      initial: Date.UTC(2099, 0, 1, 0, 5, 0),
+      resumed: Date.UTC(2099, 0, 1, 0, 20, 0),
+    });
+  });
+
+  test("clearing a future start keeps the pending interval firing", async () => {
+    let now = Date.UTC(2099, 0, 1, 0, 0, 0);
+    const store = fixedStore(() => now);
+    const startsAt = now + 10 * 60_000;
+    const automation = await store.create({
+      botId: DEFAULT_BOT_ID,
+      prompt: "Keep a scheduled interval firing.",
+      model: MODEL,
+      recurrence: { type: "interval", everySeconds: 300 },
+      startsAt,
+    });
+    now += 60_000;
+    const cleared = await store.update(automation.id, { startsAt: null });
+    await store.deleteRow(automation.id);
+
+    expect({
+      dueAt: cleared.dueAt,
+      enabled: cleared.enabled,
+    }).toStrictEqual({
+      dueAt: startsAt,
       enabled: true,
     });
   });

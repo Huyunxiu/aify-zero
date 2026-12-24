@@ -97,7 +97,6 @@ type AutomationItem = {
   readonly botName: string;
   readonly botVersion: number | undefined;
   readonly focused: boolean;
-  readonly nextRun: string;
   readonly stateLabel: string;
   readonly onDelete: () => void;
   readonly onEdit: () => void;
@@ -617,7 +616,6 @@ export function AutomationsPage() {
       botName,
       botVersion: bot?.updatedAt,
       focused: automation.id === focusedId,
-      nextRun,
       stateLabel,
       onDelete: () => {
         requestDelete(automation);

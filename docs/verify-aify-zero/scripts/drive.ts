@@ -1041,7 +1041,16 @@ const driveAutomations = async (context: DriveContext): Promise<void> => {
   const dueBefore = (
     beforeRun.json as { json?: { automation?: { dueAt?: number } } }
   ).json?.automation?.dueAt;
-  await page.getByRole("button", { name: "Run now", exact: true }).click();
+  await page.getByRole("link", { name: "My automations" }).click();
+  await expect(page).toHaveURL(/\/automations$/u, { timeout: 20_000 });
+  const automationRow = page
+    .getByRole("row")
+    .filter({ hasText: AUTOMATION_PROMPT })
+    .first();
+  await automationRow
+    .getByRole("button", { name: "Automation actions" })
+    .click();
+  await page.getByRole("menuitem", { name: "Run now" }).click();
   await expect(page.getByText("The automation is running.")).toBeVisible({
     timeout: 20_000,
   });
@@ -1074,10 +1083,7 @@ const driveAutomations = async (context: DriveContext): Promise<void> => {
           }
         ).json?.sessions ?? [];
       const settled =
-        rows.length > 0 &&
-        rows.every(
-          (row) => row.status !== "running" && row.status !== "wait_review"
-        );
+        rows.length > 0 && rows.every((row) => row.status === "done");
       return settled ? rows[0] : undefined;
     },
     `the run of ${automationId} to settle`,
@@ -1101,14 +1107,24 @@ const driveAutomations = async (context: DriveContext): Promise<void> => {
   }
   record("Run now left dueAt alone");
 
-  const badge = await postRpc(state, "automation/badge", {});
-  const counts = (badge.json as { json?: { unread?: number } }).json;
-  if ((counts?.unread ?? 0) < 1) {
-    throw new DriveFailedError(
-      `the badge counts ${String(counts?.unread)} unread run(s); expected at least 1`
-    );
-  }
-  record(`badge unread ${String(counts?.unread)}`);
+  const counts = await waitFor(
+    async () => {
+      const badge = await postRpc(state, "automation/badge", {});
+      const current = (badge.json as { json?: { unread?: number } }).json;
+      return (current?.unread ?? 0) >= 1 ? current : undefined;
+    },
+    "the badge to count the unread run",
+    30_000
+  );
+  record(`badge unread ${String(counts.unread)}`);
+
+  await automationRow
+    .getByRole("button", { name: AUTOMATION_PROMPT, exact: true })
+    .click();
+  await expect(page).toHaveURL(
+    new RegExp(`/automations/${automationId}$`, "u"),
+    { timeout: 20_000 }
+  );
 
   // The selected run opens in the Run history view, in a Session Island of its
   // own beside the Automation page.

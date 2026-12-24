@@ -258,11 +258,11 @@ longer exists. The run at that time uses the model that was set when the timer w
 _Avoid_: 提醒、一次性任务、超时
 
 **Automation (自动化)**:
-A recurring task of one Bot. It holds a prompt, a rule, a Bot, an optional Project, the run
-settings, an output mode, and an enabled flag. It is not a Session and it is not a Timer:
-it outlives the chat that made it, and every firing runs in an Automation Session. The
-Operator creates one on the Automations page, or a chat creates one with the
-`automation-*` tools.
+A recurring task of one Bot. It holds a prompt, a **Recurrence Rule**, an optional **Firing
+Window**, a Bot, an optional Project, the run settings, an output mode, and an enabled flag.
+It is not a Session and it is not a Timer: it outlives the chat that made it, and every
+firing runs in an Automation Session. The Operator creates one on the Automations page, or a
+chat creates one with the `automation-*` tools.
 _Avoid_: 日程、Schedule、周期定时器、cron、定时任务
 
 **Output Mode (输出方式)**:
@@ -277,11 +277,11 @@ transcript and reads **Memory**. It never appears in a Bot or Project session li
 is outside **Dreaming** and **Transcript Recall**.
 _Avoid_: 定时任务会话、后台会话
 
-**Recurrence Rule (周期规则)**:
-The rhythm of an Automation: every day, some days of the week, or a fixed interval. The
-first two count local wall-clock time. The third counts absolute milliseconds. A calendar
-rule holds the time zone it was written with.
-_Avoid_: cron 表达式、RRULE、重复规则
+**Recurrence Rule (重复规则)**:
+The rule that gives the firing times of an Automation: a fixed interval, a time on each
+day, selected days of the week, or a day of each month. A calendar rule holds the **Time
+Zone** it was written with.
+_Avoid_: cron 表达式、RRULE、Schedule、周期规则、周期表达式
 
 **Steering (插话)**:
 One message that a person or another agent adds during a run. It enters at the next step

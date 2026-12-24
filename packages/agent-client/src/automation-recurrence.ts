@@ -245,6 +245,16 @@ const wallClockInstant = (
   }).epochMilliseconds;
 };
 
+/** The first interval occurrence strictly later than `after`, on the grid at `anchor`. */
+const nextIntervalOccurrence = (
+  anchor: number,
+  step: number,
+  after: number
+): number =>
+  anchor > after
+    ? anchor
+    : anchor + (Math.floor((after - anchor) / step) + 1) * step;
+
 /**
  * The first occurrence strictly later than `after`, as a millisecond timestamp.
  *
@@ -264,10 +274,7 @@ export const nextOccurrence = (
 ): number => {
   switch (rule.type) {
     case "interval": {
-      const step = rule.everySeconds * 1000;
-      const elapsed = Math.max(0, after - from);
-
-      return from + (Math.floor(elapsed / step) + 1) * step;
+      return nextIntervalOccurrence(from, rule.everySeconds * 1000, after);
     }
     case "daily": {
       const start = localDateOf(after, rule.timeZone);
@@ -478,14 +485,10 @@ export const nextAutomationFiring = (
   if (recurrence.type === "interval") {
     const step = recurrence.everySeconds * 1000;
 
-    if (startsAt !== null) {
-      candidate =
-        startsAt > after
-          ? startsAt
-          : startsAt + (Math.floor((after - startsAt) / step) + 1) * step;
-    } else {
-      candidate = nextOccurrence(recurrence, { from, after });
-    }
+    candidate =
+      startsAt === null
+        ? nextOccurrence(recurrence, { from, after })
+        : nextIntervalOccurrence(startsAt, step, after);
   } else {
     const searchAfter =
       startsAt !== null && startsAt > after ? startsAt - 1 : after;

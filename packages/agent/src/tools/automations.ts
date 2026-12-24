@@ -109,6 +109,9 @@ const windowDateTimeSchema = z.iso
     'ISO 8601 date-time with a UTC offset, for example "2026-12-24T09:00:00+08:00".'
   );
 
+const windowBoundTimestamp = (value: string | null): number | null =>
+  value === null ? null : Date.parse(value);
+
 const AUTOMATION_CREATE_INPUT = z.object({
   prompt: z
     .string()
@@ -235,7 +238,7 @@ type AutomationUpdateInput = z.infer<typeof AUTOMATION_UPDATE_INPUT>;
 type AutomationDeleteInput = z.infer<typeof AUTOMATION_DELETE_INPUT>;
 
 /** The Firing Window of one Automation in words for the model. */
-const describeWindow = (automation: AutomationToolSummary): string => {
+const describeFiringWindow = (automation: AutomationToolSummary): string => {
   if (automation.startsAt === null && automation.endsAt === null) {
     return "";
   }
@@ -252,8 +255,8 @@ const describeWindow = (automation: AutomationToolSummary): string => {
   return `, window ${starts} to ${ends}`;
 };
 
-/** The state of a stopped Automation: its window ended, or it was paused. */
-const stoppedState = (
+/** The paused or ended state of an Automation. */
+const pausedOrEndedState = (
   automation: AutomationToolSummary,
   now: number
 ): "ended" | "paused" =>
@@ -266,11 +269,11 @@ const describeAutomation = (
 ): string => {
   const state = automation.enabled
     ? `in ${formatAge(automation.dueAt - now)}`
-    : stoppedState(automation, now);
+    : pausedOrEndedState(automation, now);
 
   return `${automation.id} — ${automation.name} — ${renderRecurrence(
     automation.recurrence
-  )}${describeWindow(automation)} — ${automation.outputMode} — ${state} — ${automation.prompt}`;
+  )}${describeFiringWindow(automation)} — ${automation.outputMode} — ${state} — ${automation.prompt}`;
 };
 
 type AutomationToolDeps = {
@@ -312,21 +315,16 @@ const createAutomationCreateTool = ({
           : { outputMode: input.outputMode }),
         ...(input.startsAt === undefined
           ? {}
-          : {
-              startsAt:
-                input.startsAt === null ? null : Date.parse(input.startsAt),
-            }),
+          : { startsAt: windowBoundTimestamp(input.startsAt) }),
         ...(input.endsAt === undefined
           ? {}
-          : {
-              endsAt: input.endsAt === null ? null : Date.parse(input.endsAt),
-            }),
+          : { endsAt: windowBoundTimestamp(input.endsAt) }),
       };
       const automation = await automations.create(request, context);
       const now = Date.now();
       const state = automation.enabled
         ? `first run in ${formatAge(automation.dueAt - now)}`
-        : stoppedState(automation, now);
+        : pausedOrEndedState(automation, now);
 
       return {
         output: `automation ${automation.id} created (${renderRecurrence(
@@ -414,22 +412,17 @@ const createAutomationUpdateTool = ({
           : { recurrence: patch.recurrence }),
         ...(patch.startsAt === undefined
           ? {}
-          : {
-              startsAt:
-                patch.startsAt === null ? null : Date.parse(patch.startsAt),
-            }),
+          : { startsAt: windowBoundTimestamp(patch.startsAt) }),
         ...(patch.endsAt === undefined
           ? {}
-          : {
-              endsAt: patch.endsAt === null ? null : Date.parse(patch.endsAt),
-            }),
+          : { endsAt: windowBoundTimestamp(patch.endsAt) }),
         ...(patch.enabled === undefined ? {} : { enabled: patch.enabled }),
       };
       const automation = await automations.update(request, context);
       const now = Date.now();
       const state = automation.enabled
         ? `next run in ${formatAge(automation.dueAt - now)}`
-        : stoppedState(automation, now);
+        : pausedOrEndedState(automation, now);
 
       return {
         output: `automation ${automation.id} updated (${renderRecurrence(

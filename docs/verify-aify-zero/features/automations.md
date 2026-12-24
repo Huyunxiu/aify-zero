@@ -44,8 +44,8 @@ covers the overview, the Automation page, the editor, the firing, and the delete
   `Automation actions` menu (`Run now`, `Edit automation`, `Created from` when the
   Automation came from a chat, `Delete automation`). Cards show name, prompt, schedule,
   Bot, and Project. In Table view, Schedule hides below `md`, Bot and Runs below `sm`,
-  and Project and Next run below `lg`; a stopped row says `Paused`, or `Ended` when its
-  window has ended. A filtered-empty list
+  and Project and Next run below `lg`; a row whose switch is off says `Paused`, or `Ended`
+  when its window has ended. A filtered-empty list
   says `No automations match these filters.` and offers `Clear filters`. The table uses
   the shared `Table` component on a card surface: cells center vertically, data columns
   align left, column dividers are omitted, and the action column sits at the right edge.
@@ -71,8 +71,9 @@ covers the overview, the Automation page, the editor, the firing, and the delete
   `YYYY-MM-DD HH:mm · <summary>` and opens its Session.
 - The folder menu holds exactly one item, `Open automation`, which opens that Automation
   on `Run history` with no run selected.
-- Pausing keeps the configured time; re-enabling computes the next strictly future
-  firing, so a pause never fires a backlog.
+- Pausing keeps the configured time; re-enabling computes the next strictly future firing
+  on the same interval grid, so a pause never fires a backlog and an interval keeps its
+  phase.
 - Deleting asks first and names how many runs go with it. The run sessions go through
   the same Delete Session lifecycle as a session (subtree, memory state, inbox/outbox,
   timers, background work, Sandboxes); the API answers `{ deleted, deletedSessionIds }`.

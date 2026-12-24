@@ -150,10 +150,29 @@ describe(triggerDraftProblems, () => {
       })
     ).toContain("monthlyDay");
   });
+
+  test("refuses an empty weekday set and a malformed time", () => {
+    const base = triggerDraftFromAutomation(null);
+
+    expect(
+      triggerDraftProblems({
+        ...base,
+        recurrenceKind: "weekly",
+        weekdays: [],
+      })
+    ).toContain("weekdays");
+    expect(
+      triggerDraftProblems({
+        ...base,
+        at: "9:00",
+        recurrenceKind: "daily",
+      })
+    ).toContain("at");
+  });
 });
 
 describe(triggerPreviewFrom, () => {
-  test("keeps the phase of an enabled interval that did not change", () => {
+  test("keeps the phase of an unchanged interval", () => {
     const automation = fixture({
       recurrence: { everySeconds: 3600, type: "interval" },
     });
@@ -166,6 +185,6 @@ describe(triggerPreviewFrom, () => {
     ).toBe(now);
     expect(
       triggerPreviewFrom(draft, { ...automation, enabled: false }, now)
-    ).toBe(now);
+    ).toBe(automation.dueAt);
   });
 });

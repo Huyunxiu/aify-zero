@@ -1,7 +1,6 @@
 import {
-  AUTOMATION_CLOCK_TIME_PATTERN,
-  MIN_AUTOMATION_INTERVAL_SECONDS,
   isValidAutomationWindow,
+  recurrenceDraftSchema,
 } from "@workspace/agent-client";
 import type {
   Automation,
@@ -51,6 +50,13 @@ export type TriggerProblem =
   | "monthlyDay"
   | "window";
 
+const RULE_PROBLEMS: Readonly<Record<string, TriggerProblem>> = {
+  everySeconds: "interval",
+  at: "at",
+  weekdays: "weekdays",
+  day: "monthlyDay",
+};
+
 const UNIT_SECONDS: Record<IntervalUnit, number> = {
   hour: 3600,
   minute: 60,
@@ -77,7 +83,7 @@ const timeInputValue = (value: string): number | null => {
 
 /** The seconds one interval draft describes. */
 const triggerIntervalSeconds = (draft: TriggerDraft): number =>
-  Math.round(draft.intervalValue * UNIT_SECONDS[draft.intervalUnit]);
+  draft.intervalValue * UNIT_SECONDS[draft.intervalUnit];
 
 /** The trigger fields of one stored Automation. */
 export const triggerDraftFromAutomation = (
@@ -168,38 +174,21 @@ export const triggerDraftWindow = (draft: TriggerDraft): AutomationWindow => {
 
 /** What the trigger draft cannot accept. */
 export const triggerDraftProblems = (draft: TriggerDraft): TriggerProblem[] => {
-  const problems: TriggerProblem[] = [];
+  const problems = new Set<TriggerProblem>();
+  const rule = recurrenceDraftSchema.safeParse(
+    triggerDraftRecurrence(draft, "UTC")
+  );
 
-  if (draft.recurrenceKind === "interval") {
-    const seconds = draft.intervalValue * UNIT_SECONDS[draft.intervalUnit];
+  if (!rule.success) {
+    for (const issue of rule.error.issues) {
+      const [field] = issue.path;
+      const problem =
+        typeof field === "string" ? RULE_PROBLEMS[field] : undefined;
 
-    if (
-      !Number.isFinite(seconds) ||
-      Math.abs(seconds - Math.round(seconds)) > 1e-6 ||
-      seconds < MIN_AUTOMATION_INTERVAL_SECONDS
-    ) {
-      problems.push("interval");
+      if (problem !== undefined) {
+        problems.add(problem);
+      }
     }
-  }
-
-  if (
-    draft.recurrenceKind !== "interval" &&
-    !AUTOMATION_CLOCK_TIME_PATTERN.test(draft.at)
-  ) {
-    problems.push("at");
-  }
-
-  if (draft.recurrenceKind === "weekly" && draft.weekdays.length === 0) {
-    problems.push("weekdays");
-  }
-
-  if (
-    draft.recurrenceKind === "monthly" &&
-    (!Number.isInteger(draft.monthlyDay) ||
-      draft.monthlyDay < 1 ||
-      draft.monthlyDay > 31)
-  ) {
-    problems.push("monthlyDay");
   }
 
   if (draft.windowEnabled) {
@@ -213,11 +202,11 @@ export const triggerDraftProblems = (draft: TriggerDraft): TriggerProblem[] => {
       endsInvalid ||
       !isValidAutomationWindow(triggerDraftWindow(draft))
     ) {
-      problems.push("window");
+      problems.add("window");
     }
   }
 
-  return problems;
+  return [...problems];
 };
 
 /** The due time an interval preview starts from. */
@@ -228,7 +217,6 @@ export const triggerPreviewFrom = (
 ): number => {
   if (
     automation !== null &&
-    automation.enabled &&
     automation.recurrence.type === "interval" &&
     draft.recurrenceKind === "interval" &&
     triggerIntervalSeconds(draft) === automation.recurrence.everySeconds

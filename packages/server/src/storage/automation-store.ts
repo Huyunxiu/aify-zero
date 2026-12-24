@@ -314,9 +314,10 @@ export class AutomationStore {
   /**
    * Change one Automation.
    *
-   * A new rule, or a resume, computes the next strictly future firing: an
-   * Automation that was paused must never fire a backlog (ADR 0031). Any other
-   * change keeps `dueAt`, because the cadence did not change.
+   * A new rule computes from now. A resume or a start change computes from the
+   * old due time: the phase of an interval survives, and `after: now` still drops
+   * missed firings, so a paused Automation never fires a backlog (ADR 0031). Any
+   * other change keeps `dueAt`, because the cadence did not change.
    *
    * The read, the check, and the write share one transaction. A firing that
    * commits between a separate read and write would otherwise lose the `dueAt`
@@ -377,7 +378,7 @@ export class AutomationStore {
         const next = nextAutomationFiring(
           { recurrence, ...window },
           {
-            from: resuming || ruleChanged ? now : current.dueAt,
+            from: ruleChanged ? now : current.dueAt,
             after: now,
           }
         );

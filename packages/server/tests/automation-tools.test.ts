@@ -301,6 +301,41 @@ describe("Automation tools", () => {
     });
   });
 
+  test("automation-create refuses a Firing Window that ends before it starts", async () => {
+    const provider = await useProvider({
+      name: "automation-create-bad-window",
+      rules: [
+        { when: { stream: false }, answer: "Title" },
+        {
+          when: { stream: true },
+          toolCall: {
+            name: "automation-create",
+            args: {
+              prompt: "This window ends before it starts.",
+              name: "Bad window",
+              recurrence: { type: "interval", everySeconds: 300 },
+              startsAt: "2099-01-02T00:00:00+08:00",
+              endsAt: "2099-01-01T00:00:00+08:00",
+            },
+          },
+        },
+        { when: { stream: true }, answer: "It was refused." },
+      ],
+    });
+    await startSession({
+      sessionId: "s-automation-create-bad-window",
+      approvalPolicy: "unrestricted",
+    });
+
+    await waitForRequestText(
+      provider,
+      "The Firing Window cannot end before it starts"
+    );
+
+    const { automations } = await client.automation.list({});
+    expect(automations.some((row) => row.name === "Bad window")).toBeFalsy();
+  });
+
   test("the tools change the calling Bot's own Automation", async () => {
     const automation = await server.runtime.automationStore.create({
       botId: DEFAULT_BOT_ID,

@@ -37,6 +37,11 @@ const refuse: (message: string) => never = (message) => {
   throw new AutomationToolsError(message);
 };
 
+const refuseWindowInvalid = (error: AutomationWindowInvalidError): never =>
+  refuse(
+    `The Firing Window cannot end before it starts: endsAt ${String(error.endsAt)}, startsAt ${String(error.startsAt)}.`
+  );
+
 /** One Automation as the management tools see it. */
 const toSummary = (automation: {
   id: string;
@@ -174,9 +179,7 @@ export function createAutomationToolsPort(
           );
         }
         if (error instanceof AutomationWindowInvalidError) {
-          return refuse(
-            `The Firing Window cannot end before it starts: endsAt ${String(error.endsAt)}, startsAt ${String(error.startsAt)}.`
-          );
+          return refuseWindowInvalid(error);
         }
         throw error;
       }
@@ -247,9 +250,7 @@ export function createAutomationToolsPort(
           );
         }
         if (error instanceof AutomationWindowInvalidError) {
-          return refuse(
-            `The Firing Window cannot end before it starts: endsAt ${String(error.endsAt)}, startsAt ${String(error.startsAt)}.`
-          );
+          return refuseWindowInvalid(error);
         }
         throw error;
       }

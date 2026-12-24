@@ -1,14 +1,16 @@
+import { describe, expect, test } from "vitest";
+
+import { isAutomationWindowEnded } from "../src/automation";
+import type { RecurrenceRule } from "../src/automation";
 import {
-  hostTimeZone,
-  isTimeZone,
   nextAutomationFiring,
   nextOccurrence,
+  recurrenceDraftSchema,
   renderRecurrence,
   resolveRecurrence,
   sameRecurrence,
-} from "@workspace/agent-client";
-import type { RecurrenceRule } from "@workspace/agent-client";
-import { describe, expect, test } from "vitest";
+} from "../src/automation-recurrence";
+import { hostTimeZone, isTimeZone } from "../src/time-zone";
 
 /** Write the expected value as an ISO instant, so a reader does not decode milliseconds. */
 const instant = (iso: string): number => Date.parse(iso);
@@ -154,6 +156,57 @@ describe(nextOccurrence, () => {
         { from, after: from + 3 * step + step / 2 }
       )
     ).toBe(from + 4 * step);
+  });
+
+  test("interval keeps a due time that is still ahead of after", () => {
+    const dueAt = 1000 + 600_000;
+
+    expect(
+      nextOccurrence(
+        { type: "interval", everySeconds: 600 },
+        { from: dueAt, after: 1000 }
+      )
+    ).toBe(dueAt);
+  });
+});
+
+describe("the recurrence draft schema", () => {
+  test("enforces the 60 second floor", () => {
+    expect(
+      recurrenceDraftSchema.safeParse({
+        type: "interval",
+        everySeconds: 59,
+      }).success
+    ).toBeFalsy();
+    expect(
+      recurrenceDraftSchema.safeParse({
+        type: "interval",
+        everySeconds: 60,
+      }).success
+    ).toBeTruthy();
+  });
+
+  test("rejects empty weekdays, an impossible day, and a malformed time", () => {
+    expect(
+      recurrenceDraftSchema.safeParse({
+        type: "weekly",
+        at: "09:00",
+        weekdays: [],
+      }).success
+    ).toBeFalsy();
+    expect(
+      recurrenceDraftSchema.safeParse({
+        type: "monthly",
+        at: "09:00",
+        day: 32,
+      }).success
+    ).toBeFalsy();
+    expect(
+      recurrenceDraftSchema.safeParse({
+        type: "daily",
+        at: "9:00",
+      }).success
+    ).toBeFalsy();
   });
 });
 
@@ -342,6 +395,18 @@ describe(nextAutomationFiring, () => {
       )
     ).toStrictEqual({ candidate: next, inWindow: next });
   });
+
+  test("keeps a pending interval due time when it is still ahead", () => {
+    const rule: RecurrenceRule = { type: "interval", everySeconds: 600 };
+    const dueAt = instant("2026-11-17T10:00:00+08:00");
+
+    expect(
+      nextAutomationFiring(
+        { recurrence: rule, startsAt: null, endsAt: null },
+        { from: dueAt, after: dueAt - minute }
+      )
+    ).toStrictEqual({ candidate: dueAt, inWindow: dueAt });
+  });
 });
 
 describe(sameRecurrence, () => {
@@ -355,6 +420,26 @@ describe(sameRecurrence, () => {
       )
     ).toBeTruthy();
   });
+
+  test("compares monthly and interval rules by their fields", () => {
+    const monthly = (day: number) =>
+      ({ type: "monthly", at: "09:00", day, timeZone: SHANGHAI }) as const;
+
+    expect(sameRecurrence(monthly(15), monthly(15))).toBeTruthy();
+    expect(sameRecurrence(monthly(15), monthly(16))).toBeFalsy();
+    expect(
+      sameRecurrence(
+        { type: "interval", everySeconds: 60 },
+        { type: "interval", everySeconds: 60 }
+      )
+    ).toBeTruthy();
+    expect(
+      sameRecurrence(
+        { type: "interval", everySeconds: 60 },
+        { type: "interval", everySeconds: 120 }
+      )
+    ).toBeFalsy();
+  });
 });
 
 describe(isTimeZone, () => {
@@ -367,5 +452,14 @@ describe(isTimeZone, () => {
 describe(hostTimeZone, () => {
   test("returns a zone the formatter accepts", () => {
     expect(isTimeZone(hostTimeZone())).toBeTruthy();
+  });
+});
+
+describe(isAutomationWindowEnded, () => {
+  test("ends only after the end bound", () => {
+    expect(isAutomationWindowEnded({ endsAt: 1000 }, 999)).toBeFalsy();
+    expect(isAutomationWindowEnded({ endsAt: 1000 }, 1000)).toBeFalsy();
+    expect(isAutomationWindowEnded({ endsAt: 1000 }, 1001)).toBeTruthy();
+    expect(isAutomationWindowEnded({ endsAt: null }, 1001)).toBeFalsy();
   });
 });
