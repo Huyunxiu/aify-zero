@@ -8,9 +8,12 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { resolveDevelopmentDatabaseUrl } from "@workspace/db/paths";
+import { resolveStandaloneHostVersion } from "@workspace/server/host-version";
 import { runServerProcess } from "@workspace/server/serve";
 import { RIPGREP_PATH_ENV } from "@workspace/shared/constants";
 import dotenv from "dotenv";
+
+declare const __AIFY_HOST_VERSION__: string | undefined;
 
 const sourceDirectory = import.meta.dirname;
 // Both `src/` and built `dist/` sit directly inside `apps/server/`.
@@ -43,4 +46,11 @@ if (
 // Pin the Development Database to this checkout root so git worktrees do not collide on `~/.aify-zero`.
 process.env.DATABASE_URL = resolveDevelopmentDatabaseUrl(workspaceRoot);
 
-await runServerProcess();
+const hostVersion = resolveStandaloneHostVersion({
+  env: process.env,
+  ...(typeof __AIFY_HOST_VERSION__ === "string"
+    ? { bundledVersion: __AIFY_HOST_VERSION__ }
+    : {}),
+  desktopPackagePath: resolve(appDirectory, "../desktop/package.json"),
+});
+await runServerProcess(hostVersion === undefined ? {} : { hostVersion });

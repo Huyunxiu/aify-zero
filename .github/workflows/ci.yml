@@ -87,6 +87,11 @@ jobs:
       - name: Build
         run: vp run -r build
 
+      # The staged server must read the desktop version baked in at build time
+      # and enforce it for Plugin minHostVersion.
+      - name: Packaged server host-version smoke
+        run: vp run verify:server-package
+
   desktop-package:
     name: Desktop package check
     runs-on: ubuntu-latest

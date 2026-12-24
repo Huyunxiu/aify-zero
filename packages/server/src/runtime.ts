@@ -18,6 +18,11 @@ import type {
 } from "@workspace/agent-client";
 import type { Database } from "@workspace/db";
 import { logger } from "@workspace/shared/logger";
+import {
+  DEFAULT_HOST_VERSION,
+  HOST_VERSION_ENV,
+  isValidSemver,
+} from "@workspace/shared/plugin";
 
 import { createAuthService } from "./auth";
 import { createDataPaths } from "./config";
@@ -27,6 +32,8 @@ import { createMcpHost } from "./mcp/host";
 import type { MemoryLifecycleEvent } from "./memory/adapter";
 import { createMarkdownDreamingAdapter } from "./memory/markdown-dreaming";
 import { createOutboxChannels, createOutboxDispatcher } from "./outbox";
+import { createInstallRecordRepository } from "./plugin/install-record.repository";
+import { createPluginService } from "./plugin/plugin.service";
 import { createAutomationToolsPort } from "./routers/automation/automation-tools";
 import { createAutomationService } from "./routers/automation/automation.service";
 import { createBotToolsPort } from "./routers/bot/bot-tools";
@@ -96,6 +103,8 @@ export interface CreateServerRuntimeOptions {
   readonly compressIdleDays?: number;
   /** Override the host home directory containing global skill roots (used by tests). */
   readonly skillHomeDir?: string;
+  /** Host application version for Plugin `minHostVersion` checks. */
+  readonly hostVersion?: string;
 }
 
 /**
@@ -107,6 +116,16 @@ export interface CreateServerRuntimeOptions {
 export function createServerRuntime(options: CreateServerRuntimeOptions) {
   const env = options.env ?? process.env;
   const paths = createDataPaths(options.dataDir);
+  const trimmedHostVersion = (
+    options.hostVersion ?? env[HOST_VERSION_ENV]
+  )?.trim();
+  const hostVersion =
+    trimmedHostVersion === undefined || trimmedHostVersion === ""
+      ? DEFAULT_HOST_VERSION
+      : trimmedHostVersion;
+  if (!isValidSemver(hostVersion)) {
+    throw new Error(`Invalid host version "${hostVersion}": expected SemVer.`);
+  }
   const eventLogSettings = readEventLogSettings({
     env,
     ...(options.eventStore === undefined
@@ -173,6 +192,13 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     ...(options.createMcpConnection === undefined
       ? {}
       : { createConnection: options.createMcpConnection }),
+  });
+  const installRecordRepo = createInstallRecordRepository(options.db);
+  const pluginService = createPluginService({
+    repo: installRecordRepo,
+    paths,
+    mcpHost,
+    currentHostVersion: hostVersion,
   });
   const auth = createAuthService({
     dataDir: options.dataDir,
@@ -253,6 +279,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     mcpManager: mcpHost.manager,
     paths,
     memoryAdapter,
+    plugins: pluginService,
     artifacts: artifactStore,
     env,
     ...(options.skillHomeDir === undefined
@@ -461,6 +488,11 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
         logger.warn("[startup] the event log reconciliation failed", error);
       }
 
+      await pluginService.start();
+      if (stopped) {
+        return { recovered: [], woken: [], failures: [] };
+      }
+
       const startup = await sessionHost.start();
       if (stopped) {
         return startup;
@@ -519,6 +551,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
         eventLogCompressor.stop(),
         outboxDispatcher.stop(),
         memoryAdapter.stop(),
+        pluginService.stop(),
       ]);
       // Close the MCP servers even when the drain or the sandbox clear fails.
       // One teardown failure must not leak the other resources.
@@ -557,6 +590,8 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     agentRunner,
     sessionHost,
     mcpHost,
+    installRecordRepo,
+    pluginService,
     auth,
     botRepo,
     projectRepo,

@@ -142,6 +142,9 @@ describe("verify-desktop-package", () => {
     expect(problems).toContain(
       'Unresolved external require("ws") found in .vite/build/main.cjs'
     );
+    expect(problems).toContain(
+      "main.cjs does not set AIFY_HOST_VERSION for the built-in server"
+    );
   });
 
   it("passes when all required native binaries, permissions, migrations, and bundles are present", async () => {
@@ -158,7 +161,7 @@ describe("verify-desktop-package", () => {
           ".vite/build/server-entry.cjs",
           ".vite/build/preload.cjs",
         ],
-        mainBundle: "/* ws bundled */",
+        mainBundle: '/* ws bundled */ const host = "AIFY_HOST_VERSION";',
       }),
     });
 
@@ -189,7 +192,7 @@ describe("verify-desktop-package", () => {
           ".vite/build/server-entry.cjs",
           ".vite/build/preload.cjs",
         ],
-        mainBundle: "/* ws bundled */",
+        mainBundle: '/* ws bundled */ const host = "AIFY_HOST_VERSION";',
       }),
     });
     const withoutHelper = await verifyDesktopPackage({
@@ -203,7 +206,7 @@ describe("verify-desktop-package", () => {
           ".vite/build/server-entry.cjs",
           ".vite/build/preload.cjs",
         ],
-        mainBundle: "/* ws bundled */",
+        mainBundle: '/* ws bundled */ const host = "AIFY_HOST_VERSION";',
       }),
     });
 
@@ -232,7 +235,7 @@ describe("verify-desktop-package", () => {
           ".vite/build/server-entry.cjs",
           ".vite/build/preload.cjs",
         ],
-        mainBundle: "/* ws bundled */",
+        mainBundle: '/* ws bundled */ const host = "AIFY_HOST_VERSION";',
       }),
     });
 

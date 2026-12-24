@@ -98,6 +98,12 @@ npx tsx <driver>.mts
 
 表里列的是已登记特性需要的剧本；目录里还有更多。
 
+只有 API、没有网页界面的特性也使用这份指南，通过它自己的辅助脚本运行。第一个是
+[插件 local-link](features/plugin-local-link.zh.md)：
+`vp exec tsx docs/verify-aify-zero/scripts/plugin-local-link.ts` 用特性地图里写明的剧本
+起自己的现场，走公开的 `plugin/*` RPC 路由，并把证据写到
+`.e2e/verify/evidence/`。它不需要 `scene.ts` 或浏览器。
+
 ## 体检
 
 ```bash

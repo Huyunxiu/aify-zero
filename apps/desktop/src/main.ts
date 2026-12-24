@@ -13,6 +13,7 @@ import {
 import { UpdatePreferencesPatchSchema } from "@workspace/shared/desktop-update";
 import type { DesktopUpdateSnapshot } from "@workspace/shared/desktop-update";
 import { logger as Logger } from "@workspace/shared/logger";
+import { HOST_VERSION_ENV } from "@workspace/shared/plugin";
 import {
   app,
   autoUpdater,
@@ -147,6 +148,7 @@ const serverEnvironment = (): NodeJS.ProcessEnv => {
     // present and the outbox upgrade answers 401.
     ...startupTokenEnvironment(readShellToken()),
     AIFY_MIGRATIONS_DIR: migrationsDirectory,
+    [HOST_VERSION_ENV]: app.getVersion(),
   };
 
   if (

@@ -23,6 +23,8 @@ no longer opens is a doc bug, not a pass.
 | [Artifacts](artifacts.md)                         | `Files` → `Artifacts` in the session panel                                  | `artifact-workbench`; `artifact-v2-html`                                 | `e2e/artifact-workbench.e2e.ts`                                                                                                                                                                                                                                                                            |
 | [Memory](memory.md)                               | `Memory` in Settings, the Project menu, Bot settings, or the Context Window | `docs/verify-aify-zero/scenes/memory.json`                               | `docs/verify-aify-zero/scripts/memory.ts`                                                                                                                                                                                                                                                                  |
 
+| [Plugin local-link](plugin-local-link.md) | API `plugin/linkLocal` (no UI yet) | `docs/verify-aify-zero/scenes/plugin-local-link.json` | `docs/verify-aify-zero/scripts/plugin-local-link.ts`; `vp run verify:server-package` (packaged server host version) |
+
 ## Keep the map honest
 
 - Add a file when a person can reach a new surface. A new route, a new panel, or a new
