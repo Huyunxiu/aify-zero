@@ -1,6 +1,6 @@
 const PLUGIN_MCP_ID_PREFIX = "plugin:";
 
-/** Stable runtime id of one MCP Server owned by a Plugin Install Record. */
+/** Stable runtime id of one MCP Server owned by an Install Record. */
 export function pluginMcpServerId(
   installId: string,
   serverKey: string
