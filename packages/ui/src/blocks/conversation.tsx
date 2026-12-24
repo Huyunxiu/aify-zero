@@ -7,7 +7,6 @@
  * selects the Composer carries, and which page opens when a file link is
  * clicked. Keeping one body keeps the two from drifting.
  */
-import { useQuery } from "@tanstack/react-query";
 import {
   generateStepId,
   generateTurnId,
@@ -48,7 +47,7 @@ import type { SessionOutlineSection } from "../lib/session-outline";
 import type { ModelOption } from "../lib/models";
 import { cn } from "../lib/utils";
 import type { ProjectSummary } from "./project-dialog";
-import { useComposerDraft } from "./composer";
+import { useComposerDraft, useComposerSkills } from "./composer";
 import type { AgentCommand, ComposerQuestion } from "./composer";
 import { FileLinkProvider } from "./markdown-link";
 import type { FileOpenTarget } from "./markdown-link";
@@ -203,14 +202,10 @@ export function Conversation({
   const lang = isLang(i18n.language) ? i18n.language : DEFAULT_LANG;
   const configuration = suppliedConfiguration ?? SIDE_CONFIGURATION;
 
-  const listSessionResourcesQuery = useQuery({
-    queryKey: ["listSessionResources", sessionId, botId, projectId],
-    queryFn: async () =>
-      await client.session.listSessionResources({
-        sessionId: sessionId ?? "",
-        botId,
-        ...(projectId ? { projectId } : {}),
-      }),
+  const { skills: composerSkills } = useComposerSkills({
+    botId,
+    projectId,
+    sessionId,
   });
 
   // The Draft outlives the Composer: a held questionnaire takes the Composer's
@@ -735,12 +730,7 @@ export function Conversation({
                   revisionKey={breakdownRevision}
                   sessionId={sessionId}
                   showConfiguration={mode === "main"}
-                  skills={
-                    listSessionResourcesQuery.data?.skills.map((entry) => ({
-                      ...entry,
-                      type: "skill" as const,
-                    })) ?? []
-                  }
+                  skills={composerSkills}
                   status={status}
                   turns={turns}
                   unloadedTurnCount={unloadedMetrics?.turnCount ?? 0}

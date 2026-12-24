@@ -715,6 +715,8 @@
     "noSessions": "No sessions",
     "backToApp": "Back to app",
     "notFound": "Bot not found.",
+    "search": "Search Bots...",
+    "noResults": "No Bots found.",
     "actions": {
       "menu": "Bot actions",
       "configure": "Configure",
@@ -1067,7 +1069,9 @@
       "timeZoneHost": "Follows this machine's clock.",
       "enabled": "Enabled",
       "promptRequired": "Write what every run should do.",
-      "promptTooLong": "Use at most {{max}} characters.",
+      "promptTooLong": "Use at most {{max}} characters (currently {{length}}).",
+      "skillsUnavailable": "Remove these unavailable skills or select them again: {{skills}}.",
+      "modelUnavailable": "No available model. Select another model before you save.",
       "invalidTime": "Use a time like 09:00.",
       "invalidInterval": "Use at least 300 seconds.",
       "invalidWeekdays": "Choose at least one day."

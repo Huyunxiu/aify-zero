@@ -20,13 +20,19 @@ covers the overview, the Automation page, the editor, the firing, and the delete
   `My automations` breadcrumb and the Automation name. The next row holds the tabs and
   `Run now`. `Overview` is a narrow centered column with the name, the enabled switch, the
   Bot, the last update, `Trigger`, `Instructions`, and `Capabilities & access`. The name
-  is a text field. `Instructions` uses the Composer: its prompt is the editor, the
-  Composer's ModelSelect picks the Model and Effort, and the ProjectSelect sits under it.
-  The rule has a kind, a time or interval, and weekdays. `Capabilities & access` has the
-  Bot, Approval Policy, and Output Mode selectors. The enabled switch changes the draft. A
-  change shows a sticky `You have unsaved changes` bar at the bottom with `Cancel` and
+  is a text field. `Instructions` uses the shared Composer: the editor holds the prompt, the
+  `/` menu lists the skills available to the selected Bot and Project, and the toolbar
+  holds ModelSelect and ApprovalPolicySelect. Under the Composer, the BotSelect sits on the
+  left of the ProjectSelect. The rule has a kind, a time or interval, and weekdays.
+  `Capabilities & access` has the Output Mode selector. The enabled switch changes the draft.
+  A change shows a sticky `You have unsaved changes` bar at the bottom with `Cancel` and
   `Save`. `Cancel` restores the saved values. `Save` updates the Automation and keeps the
   Overview open. The draft stays while another tab is open.
+- In `Instructions`, a skill from the `/` menu is stored as a link in the prompt. A Bot or
+  Project change refreshes the menu. When a skill path is not available, the Composer names
+  the skill and blocks the save. The 4,000-character prompt limit counts the stored text,
+  including skill links. Without an available Model, an alert shows and the save is disabled.
+  Enter inserts a newline; Command+Enter or Control+Enter saves.
 - `Run history` starts with no run selected. It lists the runs on the left, and choosing a
   run shows its Session in a separate Island on the right. On narrow windows the Session
   replaces the list and a back button returns to it.
@@ -97,8 +103,10 @@ separate Session Island, the folder's `Open automation` returns to `Run history`
 run selected, and the delete leaves both the Automation and its run unreadable through the
 API.
 
-The headless case also checks the Automations list Table/Grid views. It opens `Overview`,
-changes the name, sees the unsaved bar, and saves the name in place.
+The headless case also checks the Automations list Table/Grid views. It checks the
+unavailable-model alert and disabled `Create` before a Model is picked, picks a skill from
+`/` and saves its tag, proves that Enter inserts a newline and Control+Enter saves, opens
+`Overview`, changes the name, sees the unsaved bar, and saves the name in place.
 
 The same path as a headless case, on its own stack:
 
@@ -109,8 +117,8 @@ vp exec playwright test --config e2e/playwright.config.ts e2e/automation.e2e.ts
 ## Gotchas
 
 - A Bot with no default Model refuses an Automation that names none, with
-  `AUTOMATION_MODEL_REQUIRED`. The Overview must state a Model for such a Bot; this is a
-  400 with copy, not an internal error.
+  `AUTOMATION_MODEL_REQUIRED`. The Overview shows the unavailable-model alert and disables
+  the save until a Model is available. This is a 400 with copy, not an internal error.
 - A scene serves one pass: the fake provider consumes each rule once. Start a fresh scene
   for every drive, and stop the old one first.
 - `Run now` does not move the next scheduled time. If `dueAt` changed, the streaming path

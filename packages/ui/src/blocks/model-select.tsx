@@ -21,7 +21,7 @@ import {
 import { SelectScrollArea } from "../components/select-scroll-area";
 import { sameModel } from "../lib/models";
 import type { ModelOption } from "../lib/models";
-import { ComposerButton } from "./composer";
+import { ComposerButton } from "./composer/button";
 import { ModelLogo } from "./model-logo";
 
 export type ModelSelectProps = {

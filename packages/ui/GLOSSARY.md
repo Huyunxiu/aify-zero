@@ -232,10 +232,12 @@ _Avoid_: Automation settings, schedule page, automation overlay
 **Automation Subpage**:
 The `/automations/$automationId` screen for one Automation in the main pane. It has two
 tabs: `Overview` and `Run history`. `Overview` is a narrow centered reading column that
-edits the name, trigger, prompt, and access settings in place. Its prompt uses the
-Composer, its ModelSelect owns the Model and Effort, and its ProjectSelect picks the
-Project. A change shows a floating bar with `Cancel` and `Save`. `Run history` lists the
-runs and shows the selected run's Session in a separate Island beside them. The New
+edits the name, trigger, prompt, and access settings in place. Its prompt uses the shared
+Composer: `/` lists the skills of the selected Bot and Project, ModelSelect owns the Model
+and Effort, ApprovalPolicySelect sits in the toolbar, and BotSelect and ProjectSelect pick
+the Bot and the Project. A change shows a floating bar with `Cancel` and `Save`.
+`Run history` lists the runs and shows the selected run's Session in a separate Island
+beside them. The New
 Automation page uses this same page header and Overview editor. A row title or the folder
 menu opens the screen.
 _Avoid_: Automation detail, automation dialog, edit popup

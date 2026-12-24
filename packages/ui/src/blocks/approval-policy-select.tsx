@@ -18,7 +18,7 @@ import {
   DropdownMenuTrigger,
 } from "../components/dropdown-menu";
 import { cn } from "../lib/utils";
-import { ComposerButton } from "./composer";
+import { ComposerButton } from "./composer/button";
 
 /** One mark for each posture, so the toolbar reads at a glance and each row repeats it. */
 const POLICY_ICONS: Record<ApprovalPolicy, IconComponent> = {

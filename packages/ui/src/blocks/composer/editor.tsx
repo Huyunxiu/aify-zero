@@ -193,8 +193,12 @@ export type ComposerEditorProps = {
   focusRequest?: number;
   /** Marks the editor invalid, and the Input Group with it. */
   invalid?: boolean;
+  /** Runs on Cmd/Ctrl+Enter. The editor owns the key while the menu is closed. */
+  onSaveShortcut?: () => void;
   placeholder?: string;
   skills: AgentSkill[];
+  /** Whether Enter submits the Composer. A caller that saves a form says no. */
+  submitOnEnter?: boolean;
 };
 
 /**
@@ -210,8 +214,10 @@ export const ComposerEditor = ({
   commands,
   focusRequest = 0,
   invalid = false,
+  onSaveShortcut,
   placeholder = "What would you like to know?",
   skills,
+  submitOnEnter = true,
 }: ComposerEditorProps) => {
   const { canSubmit, draft, submit } = useComposerRuntime();
   const mentionRef = useRef(false);
@@ -238,7 +244,15 @@ export const ComposerEditor = ({
       }
 
       if (event.key === "Enter") {
-        if (composingRef.current || event.isComposing || event.shiftKey) {
+        if (composingRef.current || event.isComposing) {
+          return false;
+        }
+        if ((event.metaKey || event.ctrlKey) && onSaveShortcut !== undefined) {
+          event.preventDefault();
+          onSaveShortcut();
+          return true;
+        }
+        if (!submitOnEnter || event.shiftKey) {
           return false;
         }
         const { isEmpty } = draft.getState();
@@ -262,7 +276,7 @@ export const ComposerEditor = ({
 
       return false;
     },
-    [draft, submit]
+    [draft, onSaveShortcut, submit, submitOnEnter]
   );
 
   const handleKeyDownRef = useRef(handleKeyDown);

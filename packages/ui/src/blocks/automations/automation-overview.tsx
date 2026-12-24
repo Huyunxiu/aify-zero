@@ -2,7 +2,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AUTOMATION_CLOCK_TIME_PATTERN as CLOCK_TIME_PATTERN,
   AUTOMATION_NAME_MAX_LENGTH,
-  AUTOMATION_PROMPT_MAX_LENGTH,
   DEFAULT_APPROVAL_POLICY,
   DEFAULT_AUTOMATION_OUTPUT_MODE,
   DEFAULT_BOT_ID,
@@ -31,28 +30,27 @@ import {
 } from "@workspace/ui/components/select";
 import { Switch } from "@workspace/ui/components/switch";
 import { toast } from "@workspace/ui/components/toast";
-import { CalendarClockIcon } from "@workspace/ui/icons";
-import { flattenModels } from "@workspace/ui/lib/models";
+import { AlertTriangleIcon, CalendarClockIcon } from "@workspace/ui/icons";
+import { flattenModels, sameModel } from "@workspace/ui/lib/models";
 import type { ModelOption } from "@workspace/ui/lib/models";
 import { client } from "@workspace/ui/lib/orpc";
 import { cn } from "@workspace/ui/lib/utils";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
-import { ApprovalPolicySelect } from "../approval-policy-select";
+import { BotSelect } from "../bot-select";
 import {
-  Composer,
-  ComposerEditor,
-  ComposerFooter,
-  ComposerTools,
+  PromptComposer,
   useComposerDraft,
+  useComposerSkills,
   useComposerState,
 } from "../composer";
 import type { AgentCommand, AgentSkill, ComposerQuestion } from "../composer";
-import { ModelSelect } from "../model-select";
 import { ProjectSelect } from "../project-select";
+import { textToJSONContent } from "../prompt-tag";
 import { invalidateAutomationReads } from "./automation-actions";
 import { WEEKDAY_LABELS } from "./automation-format";
+import { automationPromptIssues } from "./automation-prompt";
 import { WaitReviewBadge } from "./automation-wait-review";
 
 const INHERIT = "inherit";
@@ -140,23 +138,6 @@ const labelOf = (labels: ReadonlyMap<string, string>, value: unknown): string =>
   labels.get(String(value)) ?? "";
 
 const NO_COMMANDS: AgentCommand[] = [];
-const NO_SKILLS: AgentSkill[] = [];
-const PROMPT_PARAGRAPH = /\r?\n/u;
-
-/** Turns a stored plain-text prompt into the paragraph document the Composer reads. */
-const toParentDocument = (text: string): unknown => {
-  if (text === "") {
-    return undefined;
-  }
-
-  return {
-    content: text.split(PROMPT_PARAGRAPH).map((line) => ({
-      ...(line === "" ? {} : { content: [{ text: line, type: "text" }] }),
-      type: "paragraph",
-    })),
-    type: "doc",
-  };
-};
 
 function Token({ children }: { readonly children: React.ReactNode }) {
   return (
@@ -208,42 +189,49 @@ function SettingRow({
   );
 }
 
-type PromptComposerProps = {
+type InstructionsComposerProps = {
+  readonly approvalPolicy: ApprovalPolicy;
   readonly initialPrompt: string;
   readonly invalid: boolean;
+  readonly model: ModelRef | undefined;
+  readonly modelEffort: ModelEffort | undefined;
   readonly models: ModelOption[];
+  readonly onApprovalPolicyChange: (policy: ApprovalPolicy) => void;
   readonly onModelChange: (model: ModelRef) => void;
   readonly onModelEffortChange: (effort: ModelEffort) => void;
   readonly onModelInherit: () => void;
   readonly onPromptChange: (prompt: string) => void;
+  readonly onSaveShortcut: () => void;
   readonly onSubmit: (question: ComposerQuestion) => Promise<void>;
-  readonly pending: boolean;
-  readonly model: ModelRef | undefined;
-  readonly modelEffort: ModelEffort | undefined;
+  readonly skills: AgentSkill[];
 };
 
 /**
- * The prompt of an Automation, in the Composer that a session uses.
+ * The prompt of an Automation, in the shared Composer surface.
  *
  * The Composer is mounted with the current prompt once. Later prompt changes
  * come from the editor, so a parent render never rewrites the reader's caret.
+ * The prompt is kept as serialized text, so a skill link restores as a tag.
  */
-function PromptComposer({
+function InstructionsComposer({
+  approvalPolicy,
   initialPrompt,
   invalid,
   models,
   model,
   modelEffort,
+  onApprovalPolicyChange,
   onModelChange,
   onModelEffortChange,
   onModelInherit,
   onPromptChange,
+  onSaveShortcut,
   onSubmit,
-  pending,
-}: PromptComposerProps) {
+  skills,
+}: InstructionsComposerProps) {
   const { t } = useTranslation();
   const [initial] = React.useState(() => ({
-    doc: toParentDocument(initialPrompt),
+    doc: textToJSONContent(initialPrompt),
     text: initialPrompt,
   }));
   const draft = useComposerDraft({
@@ -257,37 +245,32 @@ function PromptComposer({
   }, [onPromptChange, state.text]);
 
   return (
-    <Composer
+    <PromptComposer
+      approvalPolicy={approvalPolicy}
+      ariaLabel={t("automations.form.prompt")}
       attachments={false}
-      canSubmit={!pending}
+      canSubmit={false}
       className="w-full"
+      commands={NO_COMMANDS}
       draft={draft}
+      editorClassName="max-h-80 min-h-32 overflow-y-auto"
+      inheritLabel={t("automations.form.inheritBot")}
       inputGroupClassName="bg-card"
+      invalid={invalid}
+      model={model}
+      modelEffort={modelEffort}
+      models={models}
+      modelTriggerId="automation-model"
+      onApprovalPolicyChange={onApprovalPolicyChange}
+      onModelChange={onModelChange}
+      onModelEffortChange={onModelEffortChange}
+      onModelInherit={onModelInherit}
+      onSaveShortcut={onSaveShortcut}
       onSubmit={onSubmit}
-    >
-      <ComposerEditor
-        ariaLabel={t("automations.form.prompt")}
-        className="max-h-80 min-h-32 overflow-y-auto"
-        commands={NO_COMMANDS}
-        invalid={invalid}
-        placeholder={t("automations.form.promptPlaceholder")}
-        skills={NO_SKILLS}
-      />
-      <ComposerFooter>
-        <ComposerTools>
-          <ModelSelect
-            inheritLabel={t("automations.form.inheritBot")}
-            model={model}
-            modelEffort={modelEffort}
-            models={models}
-            onInherit={onModelInherit}
-            onModelChange={onModelChange}
-            onModelEffortChange={onModelEffortChange}
-            triggerId="automation-model"
-          />
-        </ComposerTools>
-      </ComposerFooter>
-    </Composer>
+      placeholder={t("automations.form.promptPlaceholder")}
+      skills={skills}
+      submitOnEnter={false}
+    />
   );
 }
 
@@ -409,6 +392,10 @@ export function AutomationOverview({
   const bots = botsQuery.data?.bots ?? [];
   const projects = projectsQuery.data?.projects ?? [];
   const models = flattenModels(settingsQuery.data?.providers ?? []);
+  const { isReady: skillsReady, skills } = useComposerSkills({
+    botId: draft.botId,
+    projectId: draft.projectId === NO_PROJECT ? undefined : draft.projectId,
+  });
   const bot = bots.find((item) => item.id === draft.botId);
   const botName = bot?.name ?? draft.botId;
   const dirty = serialize(draft) !== serialize(baseline);
@@ -425,8 +412,40 @@ export function AutomationOverview({
     draft.approvalPolicy ??
     bot?.defaultApprovalPolicy ??
     DEFAULT_APPROVAL_POLICY;
+  const resolvedModel = modelRef ?? bot?.defaultModel ?? undefined;
+  const modelUnavailable =
+    botsQuery.isSuccess &&
+    settingsQuery.isSuccess &&
+    (resolvedModel === undefined ||
+      !models.some((option) => sameModel(option.ref, resolvedModel)));
+  const availableSkillLocations = new Set(
+    skills.map((skill) => skill.location)
+  );
+  const promptIssueMessage = (
+    issues: ReturnType<typeof automationPromptIssues>
+  ): string | undefined =>
+    issues.length === 0
+      ? undefined
+      : issues
+          .map((issue) =>
+            issue.type === "tooLong"
+              ? t("automations.form.promptTooLong", {
+                  length: issue.length,
+                  max: issue.max,
+                })
+              : t("automations.form.skillsUnavailable", {
+                  skills: issue.names.join(", "),
+                })
+          )
+          .join(" ");
+  const promptIssueFor = (prompt: string): string | undefined =>
+    promptIssueMessage(
+      automationPromptIssues(prompt, availableSkillLocations, skillsReady)
+    );
+  const livePromptError = promptIssueFor(draft.prompt);
+  const promptError = livePromptError ?? errors.prompt;
+  const saveBlocked = modelUnavailable || livePromptError !== undefined;
 
-  const botLabels = new Map(bots.map((item) => [item.id, item.name]));
   const outputLabels = new Map<string, string>([
     ["isolated", t("automations.form.outputIsolated")],
     ["merged", t("automations.form.outputMerged")],
@@ -545,10 +564,6 @@ export function AutomationOverview({
 
     if (next.prompt.trim() === "") {
       nextErrors.prompt = t("automations.form.promptRequired");
-    } else if (next.prompt.trim().length > AUTOMATION_PROMPT_MAX_LENGTH) {
-      nextErrors.prompt = t("automations.form.promptTooLong", {
-        max: AUTOMATION_PROMPT_MAX_LENGTH,
-      });
     }
     if (
       next.recurrenceKind !== "interval" &&
@@ -574,12 +589,19 @@ export function AutomationOverview({
     if (saveMutation.isPending) {
       throw new Error("An Automation save is already in progress.");
     }
+    if (modelUnavailable) {
+      throw new Error("The Automation has no available model.");
+    }
 
     const nextErrors = validate(candidate);
+    const candidatePromptError = promptIssueFor(candidate.prompt);
 
     setErrors(nextErrors);
 
-    if (Object.keys(nextErrors).length > 0) {
+    if (
+      candidatePromptError !== undefined ||
+      Object.keys(nextErrors).length > 0
+    ) {
       throw new Error("The Automation form is not valid.");
     }
 
@@ -587,7 +609,7 @@ export function AutomationOverview({
   };
 
   const submit = (): void => {
-    if (!dirty || saveMutation.isPending) {
+    if (!dirty || saveMutation.isPending || saveBlocked) {
       return;
     }
 
@@ -823,13 +845,26 @@ export function AutomationOverview({
         <h2 className="font-medium text-muted-foreground text-xs">
           {t("automations.overview.instructions")}
         </h2>
-        <PromptComposer
+        {modelUnavailable ? (
+          <div
+            className="flex items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-warning text-xs"
+            role="alert"
+          >
+            <AlertTriangleIcon className="size-4 shrink-0" />
+            <span>{t("automations.form.modelUnavailable")}</span>
+          </div>
+        ) : null}
+        <InstructionsComposer
+          approvalPolicy={effectiveApprovalPolicy}
           initialPrompt={draft.prompt}
-          invalid={Boolean(errors.prompt)}
+          invalid={Boolean(promptError)}
           key={promptRevision}
           model={modelRef}
           modelEffort={modelEffort}
           models={models}
+          onApprovalPolicyChange={(next) => {
+            updateDraft({ approvalPolicy: next });
+          }}
           onModelChange={(next) => {
             updateDraft({ modelKey: `${next.providerId}/${next.modelId}` });
           }}
@@ -840,15 +875,24 @@ export function AutomationOverview({
             updateDraft({ modelKey: INHERIT });
           }}
           onPromptChange={handlePromptChange}
+          onSaveShortcut={submit}
           onSubmit={async (question) => {
             await persist({ ...draftRef.current, prompt: question.text });
           }}
-          pending={saveMutation.isPending}
+          skills={skills}
         />
-        {errors.prompt === undefined ? null : (
-          <FieldError errors={[{ message: errors.prompt }]} />
+        {promptError === undefined ? null : (
+          <FieldError errors={[{ message: promptError }]} />
         )}
-        <div className="flex">
+        <div className="flex flex-wrap items-center gap-1">
+          <BotSelect
+            botId={draft.botId}
+            bots={bots}
+            onBotChange={(next) => {
+              updateDraft({ botId: next });
+            }}
+            triggerId="automation-bot"
+          />
           <ProjectSelect
             noneLabel={t("automations.form.inheritBot")}
             onProjectChange={(next) => {
@@ -868,41 +912,6 @@ export function AutomationOverview({
           {t("automations.overview.capabilities")}
         </h2>
         <dl className="flex flex-col divide-y divide-border rounded-xl border border-border bg-card">
-          <SettingRow label={t("automations.form.bot")}>
-            <Select
-              onValueChange={(value: string | null) => {
-                if (value !== null) {
-                  updateDraft({ botId: value });
-                }
-              }}
-              value={draft.botId}
-            >
-              <SelectTrigger
-                aria-label={t("automations.form.bot")}
-                className="w-full"
-                id="automation-bot"
-              >
-                <SelectValue>
-                  {({ value }) => labelOf(botLabels, value)}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent alignItemWithTrigger>
-                {bots.map((item) => (
-                  <SelectItem key={item.id} value={item.id}>
-                    {item.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </SettingRow>
-          <SettingRow label={t("automations.form.approvalPolicy")}>
-            <ApprovalPolicySelect
-              approvalPolicy={effectiveApprovalPolicy}
-              onApprovalPolicyChange={(next) => {
-                updateDraft({ approvalPolicy: next });
-              }}
-            />
-          </SettingRow>
           <SettingRow label={t("automations.form.outputMode")}>
             <Select
               onValueChange={(value: string | null) => {
@@ -954,7 +963,7 @@ export function AutomationOverview({
               {t("automations.cancel")}
             </Button>
             <Button
-              disabled={saveMutation.isPending}
+              disabled={saveMutation.isPending || saveBlocked}
               loading={saveMutation.isPending}
               onClick={submit}
               size="sm"

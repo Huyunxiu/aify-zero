@@ -108,8 +108,39 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     await promptBox.click();
     await page.keyboard.type(PROMPT);
 
+    // The Bot has no default Model, so an inherited Model cannot save.
+    const missingModel = page.getByText(
+      "No available model. Select another model before you save.",
+      { exact: true }
+    );
+    await expect(missingModel).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Create", exact: true })
+    ).toBeDisabled();
+
+    // The Approval Policy sits in the Composer toolbar.
+    const composer = page.locator('[data-part="composer"]:visible');
+    await expect(
+      composer.getByRole("button", { name: "Edit", exact: true })
+    ).toBeVisible();
+
+    // `/` lists the skills that the selected Bot and Project expose.
+    await promptBox.click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" /");
+    const skillOption = page.getByRole("option", { name: "artifact-html" });
+    await expect(skillOption).toBeVisible();
+    await skillOption.click();
+    await expect(promptBox).toContainText("skill:artifact-html");
+
+    // Clear the skill probe, then prove that Enter does not save the form.
+    await promptBox.fill(PROMPT);
+    await promptBox.press("Enter");
+    await expect(page).toHaveURL(/\/automations\/new$/u);
+    await promptBox.fill(PROMPT);
+
     // The create page uses the same Overview: the Composer owns the prompt and
-    // model, and the Project and Approval Policy pickers are the shared controls.
+    // model, and the Bot and Project pickers sit under it.
     await expect(page.locator("#automation-project")).toContainText(
       "Use the Bot default"
     );
@@ -118,64 +149,29 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     ).toBeVisible();
     await expect(page.locator("#automation-effort")).toHaveCount(0);
 
-    // The aligned popup keeps the trigger's left edge and width. It adds 6px
-    // above and 6px below, so its top is 6px above the trigger and its height
-    // is 12px more. The selected row covers the trigger, and its text does not
-    // jump because the panel and row padding add up to the trigger's inset.
+    // The Bot picker is left of the Project picker on the same row under the
+    // Composer, and its popup can filter and pick a Bot.
     const botTrigger = page.locator("#automation-bot");
-    await botTrigger.evaluate((element) => {
-      element.scrollIntoView({ block: "center" });
-    });
+    const projectTrigger = page.locator("#automation-project");
+    await expect(botTrigger).toBeVisible();
+    await expect(projectTrigger).toBeVisible();
     const botTriggerBox = await botTrigger.boundingBox();
-    const botValueBox = await page
-      .locator('#automation-bot [data-slot="select-value"]')
-      .boundingBox();
-    await botTrigger.click();
-    await page.waitForTimeout(200);
-    const botPopupBox = await page
-      .locator('[data-slot="select-content"]:visible')
-      .boundingBox();
-    const botSelectedBox = await page
-      .locator(
-        '[data-slot="select-content"]:visible [data-slot="select-item"][data-selected]'
-      )
-      .boundingBox();
-    const botTextBox = await page
-      .locator(
-        '[data-slot="select-content"]:visible [data-slot="select-item"][data-selected] [data-slot="select-item-text"]'
-      )
-      .boundingBox();
-    expect(botTriggerBox).not.toBeNull();
-    expect(botValueBox).not.toBeNull();
-    expect(botPopupBox).not.toBeNull();
-    expect(botSelectedBox).not.toBeNull();
-    expect(botTextBox).not.toBeNull();
-    if (
-      botTriggerBox === null ||
-      botValueBox === null ||
-      botPopupBox === null ||
-      botSelectedBox === null ||
-      botTextBox === null
-    ) {
-      throw new Error("the Bot select has no box");
+    const projectTriggerBox = await projectTrigger.boundingBox();
+    if (botTriggerBox === null || projectTriggerBox === null) {
+      throw new Error("the Bot or Project picker has no box");
     }
-    expect(Math.abs(botPopupBox.x - botTriggerBox.x)).toBeLessThanOrEqual(1);
-    expect(
-      Math.abs(botPopupBox.width - botTriggerBox.width)
-    ).toBeLessThanOrEqual(1);
-    expect(Math.abs(botPopupBox.y - (botTriggerBox.y - 6))).toBeLessThanOrEqual(
-      1
+    expect(botTriggerBox.x).toBeLessThan(projectTriggerBox.x);
+    expect(Math.abs(botTriggerBox.y - projectTriggerBox.y)).toBeLessThanOrEqual(
+      2
     );
-    expect(
-      Math.abs(botPopupBox.height - (botTriggerBox.height + 12))
-    ).toBeLessThanOrEqual(1);
-    // The selected row covers the trigger, and its text sits on the trigger's
-    // value text.
-    expect(Math.abs(botSelectedBox.y - botTriggerBox.y)).toBeLessThanOrEqual(1);
-    expect(
-      Math.abs(botSelectedBox.height - botTriggerBox.height)
-    ).toBeLessThanOrEqual(1);
-    expect(Math.abs(botTextBox.x - botValueBox.x)).toBeLessThanOrEqual(1);
+
+    await botTrigger.click();
+    await expect(
+      page.getByRole("combobox", { name: "Search Bots..." })
+    ).toBeVisible();
+    await expect(
+      page.getByRole("option", { name: "Aify", exact: true })
+    ).toBeVisible();
     await page.keyboard.press("Escape");
 
     // The popup keeps the trigger's left edge, and the selected row covers the
@@ -218,6 +214,7 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
 
     await page.locator("#automation-model").click();
     await page.getByRole("option", { name: /fake-fast/u }).click();
+    await expect(missingModel).toHaveCount(0);
     await page.getByLabel("Every (seconds)").fill("300");
 
     // A trigger reads the label a person picked, not the value the wire carries,
@@ -232,7 +229,11 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     await expect(page.getByText(/Time zone/u).first()).not.toContainText(
       "null"
     );
-    await page.getByRole("button", { name: "Create", exact: true }).click();
+    await expect(
+      page.getByRole("button", { name: "Create", exact: true })
+    ).toBeEnabled();
+    await promptBox.click();
+    await page.keyboard.press("Control+Enter");
 
     // 4. A new Automation opens on its own page, on Run history. No run exists
     //    yet, so there is one Island and no Session beside it.
@@ -394,6 +395,22 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
       "aria-selected",
       "true"
     );
+
+    // The saved prompt keeps a skill link as a tag when the Overview reads it
+    // back. Restore the prompt before the run and delete checks.
+    await promptBox.click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" /");
+    await page.getByRole("option", { name: "artifact-html" }).click();
+    await expect(promptBox).toContainText("skill:artifact-html");
+    await unsavedBar.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(unsavedBar).toHaveCount(0);
+    await expect(promptBox).toContainText("skill:artifact-html");
+    await promptBox.fill(PROMPT);
+    await expect(unsavedBar).toBeVisible();
+    await unsavedBar.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(unsavedBar).toHaveCount(0);
+
     await page.getByRole("link", { name: "My automations" }).click();
     await expect(page).toHaveURL(/\/automations$/u);
 

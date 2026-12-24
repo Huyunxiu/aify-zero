@@ -16,3 +16,6 @@ export {
   ComposerSubmit,
   ComposerTools,
 } from "./parts";
+export { PromptComposer } from "./prompt-composer";
+export type { PromptComposerProps } from "./prompt-composer";
+export { useComposerSkills } from "./skills";
