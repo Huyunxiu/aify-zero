@@ -470,8 +470,6 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
         logger.warn("[startup] the event log reconciliation failed", error);
       }
 
-      // Load persisted Install Records and start local-link watchers before
-      // resuming sessions so recovered runs see installed plugins immediately.
       await pluginService.start();
       if (stopped) {
         return { recovered: [], woken: [], failures: [] };

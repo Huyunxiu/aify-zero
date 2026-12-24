@@ -505,8 +505,6 @@ export const pluginManifestSchema = z.object({
     .string()
     .refine(isValidSemver, "minHostVersion must be valid SemVer.")
     .optional(),
-
-  // Phase 1 active capabilities
   skills: skillsFieldSchema.optional(),
   mcp: z
     .union([
@@ -517,13 +515,9 @@ export const pluginManifestSchema = z.object({
   hooks: z.union([packageRelativePathSchema, pluginHooksSpecSchema]).optional(),
   config: z.record(z.string(), configFieldSpecSchema).optional(),
   registryDependencies: z.record(z.string(), z.string().min(1)).optional(),
-
-  // Phase 2 reserved seams
   themes: z.array(themeDeclarationSchema).optional(),
   ui: pluginUiSpecSchema.optional(),
   templates: pluginTemplatesSpecSchema.optional(),
-
-  // Future reserved
   hostModules: z.unknown().optional(),
 });
 export type PluginManifest = z.infer<typeof pluginManifestSchema>;

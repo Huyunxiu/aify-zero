@@ -49,7 +49,6 @@ describe(loadPluginDirectory, () => {
         unknownFutureKey: true,
       })
     );
-    // Sibling plugin.json must be ignored when aify-plugin.json exists.
     writeFileSync(
       path.join(root, "plugin.json"),
       JSON.stringify({
@@ -63,7 +62,6 @@ describe(loadPluginDirectory, () => {
       path.join(root, "skills", "greet", "SKILL.md"),
       "---\nname: greet\ndescription: Say hello\n---\nHello from native plugin."
     );
-    // Nested skill two levels deep must NOT be scanned (direct child directories only).
     mkdirSync(path.join(root, "skills", "nested", "deep"), { recursive: true });
     writeFileSync(
       path.join(root, "skills", "nested", "deep", "SKILL.md"),
@@ -229,7 +227,6 @@ describe(loadPluginDirectory, () => {
       JSON.stringify({ mcpServers: { bad: { command: "echo" } } })
     );
 
-    // Case 1: escaping symlink inside skills/<name>/SKILL.md
     const pluginWithEscapingSkill = makeTempDir("aify-escape-skill-");
     writeFileSync(
       path.join(pluginWithEscapingSkill, "aify-plugin.json"),
@@ -255,7 +252,6 @@ describe(loadPluginDirectory, () => {
       code: "PATH_CONTAINMENT_VIOLATION",
     });
 
-    // Case 2: escaping symlink via mcp reference
     const pluginWithEscapingMcp = makeTempDir("aify-escape-mcp-");
     writeFileSync(
       path.join(pluginWithEscapingMcp, "aify-plugin.json"),
@@ -279,7 +275,6 @@ describe(loadPluginDirectory, () => {
       code: "PATH_CONTAINMENT_VIOLATION",
     });
 
-    // Case 3: non-relative path without "./" prefix
     const pluginBadRef = makeTempDir("aify-bad-ref-");
     writeFileSync(
       path.join(pluginBadRef, "aify-plugin.json"),

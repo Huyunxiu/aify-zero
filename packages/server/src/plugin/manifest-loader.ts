@@ -211,10 +211,6 @@ function parseSkillFile(
   };
 }
 
-/**
- * Load one JSON component map (`mcp.json` or `hooks.json`) from an inline map,
- * an explicit `./` manifest file reference, or an auto-discovered sibling file.
- */
 function loadJsonComponentMap(input: {
   readonly pluginRootReal: string;
   readonly componentType: "mcp" | "hook";
@@ -367,7 +363,6 @@ function loadSkillsFromRoot(
       return;
     }
 
-    // Direct child directories only: ./skills/<skill-name>/SKILL.md (non-recursive).
     const entries = readdirSync(containerReal, {
       withFileTypes: true,
     }).toSorted((a, b) => a.name.localeCompare(b.name));
@@ -479,7 +474,6 @@ function loadMcpFromRoot(
       continue;
     }
 
-    // Path containment violations on stdio cwd propagate as package errors.
     servers.push(normalizeMcpServerEntry(serverKey, validated.data, ctx));
   }
 

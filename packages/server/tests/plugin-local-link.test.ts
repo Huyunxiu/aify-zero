@@ -364,7 +364,6 @@ describe("local-link plugins, three-way separation, and hot reload", () => {
     const lease = await server.runtime.mcpHost.manager.acquire(initialServer!);
     lease.release();
 
-    // 1. Edit SKILL.md -> debounced watcher reloads -> next Run sees Version 2 body.
     writeFileSync(
       skillPath,
       "---\nname: writer\ndescription: Draft notes\n---\nVersion 2 body"
@@ -379,7 +378,6 @@ describe("local-link plugins, three-way separation, and hot reload", () => {
     const skillsRun2 = await resolveLoadedSkillNames(server, "session-run-2");
     expect(skillsRun2.get("writer")).toBe("Version 2 body");
 
-    // 2. Edit mcp.json -> triggers McpHost.reconcile -> next acquire opens updated connection.
     writeFileSync(
       mcpPath,
       JSON.stringify({
@@ -410,7 +408,6 @@ describe("local-link plugins, three-way separation, and hot reload", () => {
       latestArgs: ["v2.mjs"],
     });
 
-    // 3. Corrupt aify-plugin.json -> status becomes "broken", ledger & ${PLUGIN_DATA} preserved, MCP removed.
     writeFileSync(manifestPath, "{ invalid json");
     await waitFor(async () => {
       const list = await server.client.plugin.list();
@@ -440,7 +437,6 @@ describe("local-link plugins, three-way separation, and hot reload", () => {
       hasSkill: false,
     });
 
-    // 4. Fix aify-plugin.json -> auto-recovers back to "active", ${PLUGIN_DATA} still intact.
     writeFileSync(manifestPath, validManifest);
     await waitFor(async () => {
       const list = await server.client.plugin.list();
@@ -630,7 +626,6 @@ describe("local-link plugins, three-way separation, and hot reload", () => {
       server1.client.plugin.linkLocal({ path: pluginDir })
     ).rejects.toMatchObject({ code: "PLUGIN_ALREADY_INSTALLED" });
 
-    // Seed an OAuth credential row for this plugin's MCP server.
     const serverId = `plugin:${installId}:api`;
     await server1.db.insert(mcp_credential_table).values({
       serverId,
@@ -639,7 +634,6 @@ describe("local-link plugins, three-way separation, and hot reload", () => {
       content: { access_token: "tok-123" },
     });
 
-    // Disabling must preserve stored OAuth credentials while closing connections.
     await server1.client.plugin.setEnabled({ installId, enabled: false });
     const credsAfterDisable = await server1.db
       .select()
@@ -648,7 +642,6 @@ describe("local-link plugins, three-way separation, and hot reload", () => {
     await server1.client.plugin.setEnabled({ installId, enabled: true });
     await server1.close();
 
-    // Restart second server against the same DB: pluginService.start() reloads the record.
     const server2 = await createTestServer("aify-restart-2-", {
       dir: sharedDir,
       skillHomeDir: makeTempDir("aify-home-"),
@@ -667,7 +660,6 @@ describe("local-link plugins, three-way separation, and hot reload", () => {
     );
     const overview = await server2.client.plugin.get({ installId });
 
-    // Uninstalling with deleteData: true deletes both OAuth credentials and PLUGIN_DATA.
     const dataDir = server2.runtime.paths.getPluginDataDir(installId);
     await server2.client.plugin.uninstall({ installId, deleteData: true });
     const credsAfterUninstall = await server2.db

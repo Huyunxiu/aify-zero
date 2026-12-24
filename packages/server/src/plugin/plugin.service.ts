@@ -174,7 +174,6 @@ export function createPluginService(options: CreatePluginServiceOptions) {
   const snapshotsById = new Map<string, LoadedPluginSnapshot>();
   /** Last known MCP server configs per installId so broken/disabled plugins close connections without wiping stored OAuth tokens. */
   const lastKnownMcpByInstallId = new Map<string, McpServerConfig[]>();
-  /** Single authoritative map of resolved runtime MCP server names keyed by `plugin:<installId>:<serverKey>`. */
   let resolvedMcpNamesById = new Map<string, string>();
   let reconcileMcpSnapshot: McpServerConfig[] = [];
   let activeMcpSnapshot: McpServerConfig[] = [];
