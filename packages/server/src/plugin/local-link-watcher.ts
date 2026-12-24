@@ -1,5 +1,12 @@
-import { existsSync, lstatSync, readdirSync, watch } from "node:fs";
-import type { FSWatcher } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  readdirSync,
+  realpathSync,
+  statSync,
+  watch,
+} from "node:fs";
+import type { Dirent, FSWatcher, Stats } from "node:fs";
 import path from "node:path";
 
 import { logger } from "@workspace/shared/logger";
@@ -12,6 +19,7 @@ import {
   DEFAULT_SKILLS_DIRNAME,
   SKILL_FILENAME,
 } from "./manifest-loader";
+import type { PluginSkillWatchTarget } from "./manifest-loader";
 
 const WATCHED_BASENAMES = new Set([
   AIFY_MANIFEST_FILENAME,
@@ -20,6 +28,12 @@ const WATCHED_BASENAMES = new Set([
   DEFAULT_HOOKS_FILENAME,
   SKILL_FILENAME,
 ]);
+
+const ROOT_MANIFEST_FILENAMES = [
+  AIFY_MANIFEST_FILENAME,
+  AGENT_PLUGIN_MANIFEST_FILENAME,
+  SKILL_FILENAME,
+];
 
 /** Whether a relative path emitted by `fs.watch` should trigger a plugin reload. */
 export function isWatchedPluginFileEvent(filename: string | null): boolean {
@@ -40,6 +54,12 @@ export function isWatchedPluginFileEvent(filename: string | null): boolean {
   return false;
 }
 
+/** Absolute filesystem targets watched for one `local-link` directory. */
+export interface LocalLinkWatchTargets {
+  readonly skills: readonly PluginSkillWatchTarget[];
+  readonly files: readonly string[];
+}
+
 export interface LocalLinkWatcherOptions {
   /** Debounce window in milliseconds before firing `onChange`. Defaults to 120ms. */
   readonly debounceMs?: number;
@@ -53,12 +73,53 @@ type WatchTargetKind = "root-dir" | "skills-dir" | "skill-child-dir" | "file";
 
 interface WatchEntry {
   readonly dirPath: string;
+  skills: readonly PluginSkillWatchTarget[];
+  watchFiles: readonly string[];
   lastExists: boolean;
   lastFingerprint: string;
   parentWatcher: FSWatcher | null;
   /** Non-recursive watchers for directories and target manifest/skill files. */
   watchers: Map<string, FSWatcher>;
   timer: ReturnType<typeof setTimeout> | null;
+}
+
+function defaultWatchTargets(dirPath: string): LocalLinkWatchTargets {
+  return {
+    skills: [
+      {
+        path: path.join(dirPath, DEFAULT_SKILLS_DIRNAME),
+        singleSkill: false,
+      },
+    ],
+    files: [
+      path.join(dirPath, DEFAULT_MCP_FILENAME),
+      path.join(dirPath, DEFAULT_HOOKS_FILENAME),
+    ],
+  };
+}
+
+function normalizeWatchTargets(
+  dirPath: string,
+  targets: LocalLinkWatchTargets | undefined
+): LocalLinkWatchTargets {
+  const source = targets ?? defaultWatchTargets(dirPath);
+  const skills = new Map<string, PluginSkillWatchTarget>();
+  for (const skill of source.skills) {
+    const resolved = path.isAbsolute(skill.path)
+      ? skill.path
+      : path.resolve(dirPath, skill.path);
+    skills.set(resolved, { ...skill, path: resolved });
+  }
+  const files = new Set<string>();
+  for (const file of source.files) {
+    files.add(path.isAbsolute(file) ? file : path.resolve(dirPath, file));
+  }
+  return {
+    skills: [...skills.values()].toSorted((a, b) =>
+      a.path.localeCompare(b.path)
+    ),
+    files: [...files].toSorted(),
+  };
 }
 
 function closeWatcherHandle(handle: FSWatcher | null): null {
@@ -79,85 +140,175 @@ function closeAllWatchers(entry: WatchEntry): void {
   entry.watchers.clear();
 }
 
+function lstatExists(targetPath: string): boolean {
+  try {
+    lstatSync(targetPath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Resolve `candidate` to a real path strictly inside `rootReal`, or null. */
+function resolveContainedReal(
+  rootReal: string,
+  candidate: string
+): string | null {
+  try {
+    const resolved = realpathSync(candidate);
+    const rel = path.relative(rootReal, resolved);
+    if (rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel))) {
+      return resolved;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Enumerate every directory and file that belongs to one `local-link` target.
  *
  * Watching directories catches create/delete/rename (including atomic editor saves),
  * while watching the exact manifest/skill files directly catches in-place overwrites.
  */
-function listTargetWatches(pluginRoot: string): Map<string, WatchTargetKind> {
+function listTargetWatches(entry: WatchEntry): Map<string, WatchTargetKind> {
   const targets = new Map<string, WatchTargetKind>();
-  if (!existsSync(pluginRoot)) {
+  if (!existsSync(entry.dirPath)) {
     return targets;
   }
 
-  targets.set(pluginRoot, "root-dir");
-
-  for (const rootFile of WATCHED_BASENAMES) {
-    const candidate = path.join(pluginRoot, rootFile);
-    if (existsSync(candidate)) {
-      try {
-        if (lstatSync(candidate).isFile()) {
-          targets.set(candidate, "file");
-        }
-      } catch {
-        // Ignore transient races.
-      }
-    }
+  let rootReal: string;
+  try {
+    rootReal = realpathSync(entry.dirPath);
+  } catch {
+    return targets;
   }
 
-  const skillsDir = path.join(pluginRoot, DEFAULT_SKILLS_DIRNAME);
-  if (existsSync(skillsDir)) {
+  targets.set(entry.dirPath, "root-dir");
+  for (const rootFile of ROOT_MANIFEST_FILENAMES) {
+    targets.set(path.join(entry.dirPath, rootFile), "file");
+  }
+  for (const file of entry.watchFiles) {
+    targets.set(file, "file");
+  }
+
+  for (const skillTarget of entry.skills) {
+    const containerPath = skillTarget.path;
+    if (!lstatExists(containerPath)) {
+      targets.set(containerPath, "skills-dir");
+      continue;
+    }
+    const containerReal = resolveContainedReal(rootReal, containerPath);
+    if (containerReal === null) {
+      continue;
+    }
+    let containerStat: Stats;
     try {
-      if (lstatSync(skillsDir).isDirectory()) {
-        targets.set(skillsDir, "skills-dir");
-        for (const child of readdirSync(skillsDir, { withFileTypes: true })) {
-          if (!child.isDirectory()) {
-            continue;
-          }
-          const childDir = path.join(skillsDir, child.name);
-          targets.set(childDir, "skill-child-dir");
-          const skillFile = path.join(childDir, SKILL_FILENAME);
-          if (existsSync(skillFile)) {
-            try {
-              if (lstatSync(skillFile).isFile()) {
-                targets.set(skillFile, "file");
-              }
-            } catch {
-              // Ignore transient races.
-            }
-          }
-        }
-      }
+      containerStat = statSync(containerReal);
     } catch {
-      // Ignore races if skillsDir disappears while enumerating.
+      continue;
+    }
+    if (containerStat.isFile()) {
+      targets.set(containerPath, "file");
+      continue;
+    }
+    if (!containerStat.isDirectory()) {
+      continue;
+    }
+    targets.set(containerReal, "skills-dir");
+
+    if (skillTarget.singleSkill) {
+      targets.set(path.join(containerReal, SKILL_FILENAME), "file");
+    }
+
+    let children: Dirent[];
+    try {
+      children = readdirSync(containerReal, { withFileTypes: true });
+    } catch {
+      // Ignore races if the skills container disappears while enumerating.
+      continue;
+    }
+    for (const child of children) {
+      const childPath = path.join(containerReal, child.name);
+      const childReal = resolveContainedReal(rootReal, childPath);
+      if (childReal === null) {
+        continue;
+      }
+      let childStat: Stats;
+      try {
+        childStat = statSync(childReal);
+      } catch {
+        continue;
+      }
+      if (!childStat.isDirectory()) {
+        continue;
+      }
+      targets.set(childPath, "skill-child-dir");
+      targets.set(path.join(childPath, SKILL_FILENAME), "file");
     }
   }
 
   return targets;
 }
 
-/** Lightweight `(path, size, mtimeMs)` fingerprint of a local-link target's watched files. */
-function computeTargetFingerprint(pluginRoot: string): string {
-  if (!existsSync(pluginRoot)) {
+/** Lightweight `(path, size, mtimeMs)` fingerprint of one local-link target's watched entries. */
+function computeTargetFingerprint(entry: WatchEntry): string {
+  if (!existsSync(entry.dirPath)) {
     return "missing";
   }
-  const targets = listTargetWatches(pluginRoot);
+  const targets = listTargetWatches(entry);
   const parts: string[] = ["exists"];
   for (const [targetPath, kind] of targets) {
-    if (kind !== "file") {
-      continue;
-    }
+    const rel =
+      path.relative(entry.dirPath, targetPath).replaceAll("\\", "/") || ".";
     try {
       const stat = lstatSync(targetPath);
-      parts.push(
-        `${path.relative(pluginRoot, targetPath)}:${stat.size}:${Math.trunc(stat.mtimeMs)}`
-      );
+      if (kind === "file") {
+        parts.push(`f:${rel}:${stat.size}:${Math.trunc(stat.mtimeMs)}`);
+      } else {
+        parts.push(`d:${rel}`);
+      }
     } catch {
-      parts.push(`${path.relative(pluginRoot, targetPath)}:gone`);
+      parts.push(`x:${rel}`);
     }
   }
   return parts.toSorted().join("|");
+}
+
+function isRelevantRootEvent(
+  entry: WatchEntry,
+  filename: string | null
+): boolean {
+  if (filename === null || filename === "") {
+    return true;
+  }
+  if (isWatchedPluginFileEvent(filename)) {
+    return true;
+  }
+  const normalized = filename.replaceAll("\\", "/");
+  const targets = [
+    ...entry.watchFiles,
+    ...entry.skills.map((skill) => skill.path),
+  ];
+  for (const target of targets) {
+    const rel = path.relative(entry.dirPath, target).replaceAll("\\", "/");
+    if (rel === "" || rel.startsWith("..") || path.isAbsolute(rel)) {
+      continue;
+    }
+    const [first] = rel.split("/");
+    if (first === undefined) {
+      continue;
+    }
+    if (
+      normalized === rel ||
+      normalized === first ||
+      normalized.startsWith(`${first}/`)
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -190,7 +341,7 @@ export function createLocalLinkWatcher(options: LocalLinkWatcherOptions) {
         return;
       }
       for (const [installId, entry] of entries) {
-        const fingerprint = computeTargetFingerprint(entry.dirPath);
+        const fingerprint = computeTargetFingerprint(entry);
         if (fingerprint !== entry.lastFingerprint) {
           entry.lastFingerprint = fingerprint;
           entry.lastExists = existsSync(entry.dirPath);
@@ -218,7 +369,7 @@ export function createLocalLinkWatcher(options: LocalLinkWatcherOptions) {
         return;
       }
       entry.lastExists = existsSync(entry.dirPath);
-      entry.lastFingerprint = computeTargetFingerprint(entry.dirPath);
+      entry.lastFingerprint = computeTargetFingerprint(entry);
       syncWatchers(installId, entry);
       void Promise.resolve(options.onChange(installId)).catch(
         (error: unknown) => {
@@ -259,7 +410,7 @@ export function createLocalLinkWatcher(options: LocalLinkWatcherOptions) {
           return;
         }
         if (kind === "root-dir") {
-          if (isWatchedPluginFileEvent(filename)) {
+          if (isRelevantRootEvent(entry, filename)) {
             syncWatchers(installId, entry);
             schedule(installId);
           }
@@ -291,7 +442,7 @@ export function createLocalLinkWatcher(options: LocalLinkWatcherOptions) {
     if (closed) {
       return;
     }
-    const desired = listTargetWatches(entry.dirPath);
+    const desired = listTargetWatches(entry);
 
     for (const [watchedPath, handle] of entry.watchers) {
       if (!desired.has(watchedPath)) {
@@ -340,15 +491,22 @@ export function createLocalLinkWatcher(options: LocalLinkWatcherOptions) {
   };
 
   return {
-    watchDirectory(installId: string, dirPath: string): void {
+    watchDirectory(
+      installId: string,
+      dirPath: string,
+      targets?: LocalLinkWatchTargets
+    ): void {
       if (closed) {
         return;
       }
+      const normalized = normalizeWatchTargets(dirPath, targets);
       const existing = entries.get(installId);
       if (existing) {
         if (existing.dirPath === dirPath) {
+          existing.skills = normalized.skills;
+          existing.watchFiles = normalized.files;
           existing.lastExists = existsSync(dirPath);
-          existing.lastFingerprint = computeTargetFingerprint(dirPath);
+          existing.lastFingerprint = computeTargetFingerprint(existing);
           syncWatchers(installId, existing);
           ensurePollRunning();
           return;
@@ -362,16 +520,35 @@ export function createLocalLinkWatcher(options: LocalLinkWatcherOptions) {
 
       const entry: WatchEntry = {
         dirPath,
+        skills: normalized.skills,
+        watchFiles: normalized.files,
         lastExists: existsSync(dirPath),
-        lastFingerprint: computeTargetFingerprint(dirPath),
+        lastFingerprint: "",
         parentWatcher: null,
         watchers: new Map(),
         timer: null,
       };
+      entry.lastFingerprint = computeTargetFingerprint(entry);
       entries.set(installId, entry);
       attachParentWatcher(installId, entry);
       syncWatchers(installId, entry);
       ensurePollRunning();
+    },
+
+    updateWatchTargets(
+      installId: string,
+      targets: LocalLinkWatchTargets
+    ): void {
+      const entry = entries.get(installId);
+      if (closed || !entry) {
+        return;
+      }
+      const normalized = normalizeWatchTargets(entry.dirPath, targets);
+      entry.skills = normalized.skills;
+      entry.watchFiles = normalized.files;
+      entry.lastExists = existsSync(entry.dirPath);
+      entry.lastFingerprint = computeTargetFingerprint(entry);
+      syncWatchers(installId, entry);
     },
 
     unwatch(installId: string): void {

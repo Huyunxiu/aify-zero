@@ -26,6 +26,7 @@ import type {
   LoadedPluginSkill,
   PluginComponentDiagnostic,
   PluginLoadFailureCode,
+  PluginWatchPaths,
 } from "./manifest-loader";
 import { PluginSkillSource } from "./plugin-skill-source";
 import type { PluginSkillEntry } from "./plugin-skill-source";
@@ -39,6 +40,7 @@ export interface LoadedPluginSnapshot {
   readonly hooks: PluginHooksSpec;
   readonly warnings: readonly ManifestWarning[];
   readonly componentDiagnostics: readonly PluginComponentDiagnostic[];
+  readonly watchPaths: PluginWatchPaths;
 }
 
 /** Combined ledger record and loaded runtime summary returned by the API. */
@@ -146,7 +148,8 @@ function mapLoadFailureToApiError(
     }
     case "MANIFEST_NOT_FOUND":
     case "MANIFEST_SYNTAX_ERROR":
-    case "MANIFEST_VALIDATION_FAILED": {
+    case "MANIFEST_VALIDATION_FAILED":
+    case "FILESYSTEM_ERROR": {
       return new ApiError("PLUGIN_MANIFEST_INVALID", {
         message,
         data: { code, reason: message },
@@ -391,6 +394,7 @@ export function createPluginService(options: CreatePluginServiceOptions) {
       hooks: loaded.hooks,
       warnings: loaded.warnings,
       componentDiagnostics: loaded.componentDiagnostics,
+      watchPaths: loaded.watchPaths,
     });
 
     const updated =
@@ -402,6 +406,7 @@ export function createPluginService(options: CreatePluginServiceOptions) {
         errorSummary: null,
       })) ?? existing;
     recordsById.set(updated.installId, updated);
+    watcher.updateWatchTargets(existing.installId, loaded.watchPaths);
     await reconcileMcp();
     return toOverview(updated);
   };
@@ -448,7 +453,11 @@ export function createPluginService(options: CreatePluginServiceOptions) {
           recordsById.set(record.installId, record);
           await reloadOneLocked(record.installId);
           if (record.installMode === "local-link" && record.localPath) {
-            watcher.watchDirectory(record.installId, record.localPath);
+            watcher.watchDirectory(
+              record.installId,
+              record.localPath,
+              snapshotsById.get(record.installId)?.watchPaths
+            );
           }
         }
       });
@@ -542,9 +551,14 @@ export function createPluginService(options: CreatePluginServiceOptions) {
           hooks: loaded.hooks,
           warnings: loaded.warnings,
           componentDiagnostics: loaded.componentDiagnostics,
+          watchPaths: loaded.watchPaths,
         });
 
-        watcher.watchDirectory(record.installId, loaded.rootPath);
+        watcher.watchDirectory(
+          record.installId,
+          loaded.rootPath,
+          loaded.watchPaths
+        );
         await reconcileMcp();
         return toOverview(record);
       });

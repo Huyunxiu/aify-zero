@@ -216,6 +216,81 @@ describe(loadPluginDirectory, () => {
     });
   });
 
+  test("ignores hooks.json for agent-plugins.org 1.0.0 packages at the loader seam", () => {
+    const root = makeTempDir("aify-agent-v10-");
+    const pluginDataDir = path.join(makeTempDir("aify-plugin-data-"), "data");
+    writeFileSync(
+      path.join(root, "plugin.json"),
+      JSON.stringify({
+        $schema: "https://agent-plugins.org/schemas/v1.0.0/plugin.json",
+        name: "legacy-pack",
+        version: "1.0.0",
+      })
+    );
+    mkdirSync(path.join(root, "skills", "writer"), { recursive: true });
+    writeFileSync(
+      path.join(root, "skills", "writer", "SKILL.md"),
+      "---\nname: writer\ndescription: Write text\n---\nWrite clearly."
+    );
+    writeFileSync(
+      path.join(root, "hooks.json"),
+      JSON.stringify({
+        hooks: {
+          PreToolUse: [{ command: "node", args: ["guard.mjs"] }],
+        },
+      })
+    );
+
+    const result = loadPluginDirectory(root, { pluginDataDir });
+    expect(result).toMatchObject({
+      ok: true,
+      format: "agent-plugins",
+      kind: "plugin",
+      manifest: { name: "legacy-pack", version: "1.0.0" },
+      hooks: {},
+      skills: [expect.objectContaining({ name: "writer" })],
+    });
+    expect(
+      result.ok
+        ? result.watchPaths.files.filter((file) => file.endsWith("hooks.json"))
+        : ["missing-result"]
+    ).toStrictEqual([]);
+  });
+
+  test("loads an in-root symlinked skill directory and reports its real path", () => {
+    const root = makeTempDir("aify-in-root-symlink-");
+    const pluginDataDir = path.join(makeTempDir("aify-plugin-data-"), "data");
+    writeFileSync(
+      path.join(root, "aify-plugin.json"),
+      JSON.stringify({
+        manifestVersion: 1,
+        name: "linked-skill",
+        version: "1.0.0",
+      })
+    );
+    mkdirSync(path.join(root, "real", "summarize"), { recursive: true });
+    mkdirSync(path.join(root, "skills"), { recursive: true });
+    writeFileSync(
+      path.join(root, "real", "summarize", "SKILL.md"),
+      "---\nname: summarize\ndescription: Summarize text\n---\nSummary guide."
+    );
+    symlinkSync(
+      path.join(root, "real", "summarize"),
+      path.join(root, "skills", "summarize")
+    );
+
+    const result = loadPluginDirectory(root, { pluginDataDir });
+    expect(result).toMatchObject({
+      ok: true,
+      skills: [
+        expect.objectContaining({
+          name: "summarize",
+          content: "Summary guide.",
+        }),
+      ],
+    });
+  });
+
   test("rejects escaping symlinks in manifest references and skill directories", () => {
     const outsideDir = makeTempDir("aify-outside-secret-");
     writeFileSync(

@@ -47,6 +47,8 @@ export interface CreateTestServerOptions {
   readonly env?: EnvTable;
   /** Override the host home directory containing global skill roots. */
   readonly skillHomeDir?: string;
+  /** Host application version for Plugin `minHostVersion` checks. */
+  readonly hostVersion?: string;
   /** Opens one MCP connection; tests pass a fake transport. */
   readonly createMcpConnection?: (
     server: McpServerConfig
@@ -76,6 +78,9 @@ export async function createTestServer(
     ...(options.skillHomeDir === undefined
       ? {}
       : { skillHomeDir: options.skillHomeDir }),
+    ...(options.hostVersion === undefined
+      ? {}
+      : { hostVersion: options.hostVersion }),
     ...(options.createMcpConnection === undefined
       ? {}
       : { createMcpConnection: options.createMcpConnection }),

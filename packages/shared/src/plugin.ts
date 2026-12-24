@@ -6,6 +6,9 @@ export const SUPPORTED_PLUGIN_MANIFEST_VERSION = 1;
 /** Fallback host version when a caller does not pass an explicit build version. */
 export const DEFAULT_HOST_VERSION = "0.0.1";
 
+/** Environment variable that carries the host application version into the API server. */
+export const HOST_VERSION_ENV = "AIFY_HOST_VERSION";
+
 /** Four-value attribution of a capability at runtime and on the Capabilities Page. */
 export const capabilityOriginSchema = z.enum([
   "builtin",

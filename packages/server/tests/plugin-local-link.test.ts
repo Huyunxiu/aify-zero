@@ -1,9 +1,11 @@
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -52,6 +54,18 @@ async function waitFor(
     });
   }
   throw new Error(`Timed out after ${timeoutMs}ms waiting for condition.`);
+}
+
+function oauthMcpBody(url: string): string {
+  return JSON.stringify({
+    mcpServers: {
+      api: {
+        type: "http",
+        url,
+        auth: { type: "oauth" },
+      },
+    },
+  });
 }
 
 function createFakeMcpConnection(
@@ -253,7 +267,6 @@ describe("local-link plugins, three-way separation, and hot reload", () => {
     const linkedStandalone = await server.client.plugin.linkLocal({
       path: standaloneSkillDir,
     });
-
     await expect(
       server.client.plugin.linkLocal({ path: maliciousDir })
     ).rejects.toMatchObject({
@@ -273,6 +286,14 @@ describe("local-link plugins, three-way separation, and hot reload", () => {
       ],
       standaloneKind: linkedStandalone.record.kind,
       installMode: linkedNative.record.installMode,
+      localPaths: [
+        linkedNative.record.localPath,
+        linkedAgent.record.localPath,
+        linkedStandalone.record.localPath,
+      ],
+      nativeLocalPathIsSymlink: lstatSync(
+        linkedNative.record.localPath ?? ""
+      ).isSymbolicLink(),
       noRevisionCopy: !existsSync(
         path.join(server.dataDir, "plugins", linkedNative.record.installId)
       ),
@@ -283,6 +304,12 @@ describe("local-link plugins, three-way separation, and hot reload", () => {
       formats: ["aify-native", "agent-plugins", "standalone"],
       standaloneKind: "skill",
       installMode: "local-link",
+      localPaths: [
+        realpathSync(nativeDir),
+        realpathSync(agentPluginDir),
+        realpathSync(standaloneSkillDir),
+      ],
+      nativeLocalPathIsSymlink: false,
       noRevisionCopy: true,
       dataDirReal: true,
     });
@@ -683,4 +710,344 @@ describe("local-link plugins, three-way separation, and hot reload", () => {
       dataDeletedOnUninstall: true,
     });
   });
+
+  test("enforces minHostVersion against the configured host version and AIFY_HOST_VERSION", async () => {
+    const writeVersionedPlugin = (name: string, minHostVersion: string) => {
+      const dir = makeTempDir(`aify-host-${name}-`);
+      writeFileSync(
+        path.join(dir, "aify-plugin.json"),
+        JSON.stringify({
+          manifestVersion: 1,
+          name,
+          version: "1.0.0",
+          minHostVersion,
+        })
+      );
+      mkdirSync(path.join(dir, "skills", `${name}-skill`), {
+        recursive: true,
+      });
+      writeFileSync(
+        path.join(dir, "skills", `${name}-skill`, "SKILL.md"),
+        `---\nname: ${name}-skill\ndescription: ${name}\n---\nBody`
+      );
+      return dir;
+    };
+
+    const server = await createTestServer("aify-plugin-host-version-", {
+      skillHomeDir: makeTempDir("aify-home-"),
+      hostVersion: "2.1.0",
+    });
+    servers.push(server);
+    await server.runtime.start();
+
+    const matching = await server.client.plugin.linkLocal({
+      path: writeVersionedPlugin("host-match", "2.1.0"),
+    });
+    expect(matching.record.status).toBe("active");
+    await expect(
+      server.client.plugin.linkLocal({
+        path: writeVersionedPlugin("host-too-new", "2.2.0"),
+      })
+    ).rejects.toMatchObject({ code: "PLUGIN_UNSUPPORTED_VERSION" });
+
+    const envServer = await createTestServer("aify-plugin-host-env-", {
+      skillHomeDir: makeTempDir("aify-home-"),
+      env: { AIFY_HOST_VERSION: "3.4.5" },
+    });
+    servers.push(envServer);
+    await envServer.runtime.start();
+    const envLinked = await envServer.client.plugin.linkLocal({
+      path: writeVersionedPlugin("host-env", "3.4.5"),
+    });
+    expect(envLinked.record.status).toBe("active");
+  });
+
+  test("hot reloads manifest-declared custom skills, mcp, and hooks paths", async () => {
+    const server = await createTestServer("aify-plugin-custom-paths-", {
+      skillHomeDir: makeTempDir("aify-home-"),
+    });
+    servers.push(server);
+    await server.runtime.start();
+
+    const pluginDir = makeTempDir("aify-custom-paths-");
+    const skillPath = path.join(
+      pluginDir,
+      "custom-skills",
+      "writer",
+      "SKILL.md"
+    );
+    const mcpPath = path.join(pluginDir, "config", "mcp.json");
+    const hooksPath = path.join(pluginDir, "config", "hooks.json");
+    writeFileSync(
+      path.join(pluginDir, "aify-plugin.json"),
+      JSON.stringify({
+        manifestVersion: 1,
+        name: "custom-paths",
+        version: "1.0.0",
+        skills: "./custom-skills",
+        mcp: "./config/mcp.json",
+        hooks: "./config/hooks.json",
+      })
+    );
+    mkdirSync(path.dirname(skillPath), { recursive: true });
+    mkdirSync(path.dirname(mcpPath), { recursive: true });
+    writeFileSync(
+      skillPath,
+      "---\nname: writer\ndescription: Draft notes\n---\nCustom v1"
+    );
+    writeFileSync(
+      mcpPath,
+      JSON.stringify({
+        mcpServers: {
+          echo: { command: "node", args: ["v1.mjs"] },
+        },
+      })
+    );
+    writeFileSync(
+      hooksPath,
+      JSON.stringify({
+        hooks: {
+          PostToolUse: [
+            { id: "custom-hook", command: "node", args: ["hook-v1.mjs"] },
+          ],
+        },
+      })
+    );
+
+    await server.client.plugin.linkLocal({ path: pluginDir });
+    const initialSkills = await server.runtime.pluginService.skillSource.load();
+    expect(
+      initialSkills.find((skill) => skill.name === "writer")?.content
+    ).toBe("Custom v1");
+    expect(
+      server.runtime.pluginService.getActiveHooks()[0]?.hooks.PostToolUse?.[0]
+        ?.args?.[0]
+    ).toBe("hook-v1.mjs");
+
+    writeFileSync(
+      skillPath,
+      "---\nname: writer\ndescription: Draft notes\n---\nCustom v2"
+    );
+    await waitFor(async () => {
+      const skills = await server.runtime.pluginService.skillSource.load();
+      return (
+        skills.find((skill) => skill.name === "writer")?.content.trim() ===
+        "Custom v2"
+      );
+    });
+
+    writeFileSync(
+      mcpPath,
+      JSON.stringify({
+        mcpServers: {
+          echo: { command: "node", args: ["v2.mjs"] },
+        },
+      })
+    );
+    await waitFor(() => {
+      const [active] = server.runtime.pluginService.getActiveMcpServers();
+      return (
+        active?.transport.type === "stdio" &&
+        active.transport.args[0] === "v2.mjs"
+      );
+    });
+
+    writeFileSync(
+      hooksPath,
+      JSON.stringify({
+        hooks: {
+          PostToolUse: [
+            { id: "custom-hook", command: "node", args: ["hook-v2.mjs"] },
+          ],
+        },
+      })
+    );
+    await waitFor(() => {
+      const hook =
+        server.runtime.pluginService.getActiveHooks()[0]?.hooks
+          .PostToolUse?.[0];
+      return hook?.args?.[0] === "hook-v2.mjs";
+    });
+  });
+
+  test("reconciles MCP edits and preserves stored OAuth credentials across disable and broken states", async () => {
+    const mcpLog: {
+      event: "connect" | "close";
+      server: McpServerConfig;
+    }[] = [];
+    const server = await createTestServer("aify-plugin-oauth-reconcile-", {
+      skillHomeDir: makeTempDir("aify-home-"),
+      createMcpConnection: createFakeMcpConnection(mcpLog),
+    });
+    servers.push(server);
+    await server.runtime.start();
+
+    const pluginDir = makeTempDir("aify-oauth-reconcile-");
+    const manifestPath = path.join(pluginDir, "aify-plugin.json");
+    const mcpPath = path.join(pluginDir, "mcp.json");
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({
+        manifestVersion: 1,
+        name: "oauth-reconcile",
+        version: "1.0.0",
+        mcp: "./mcp.json",
+      })
+    );
+    writeFileSync(mcpPath, oauthMcpBody("https://a.example/mcp"));
+
+    const linked = await server.client.plugin.linkLocal({ path: pluginDir });
+    const { installId } = linked.record;
+    const serverId = `plugin:${installId}:api`;
+    const dataFile = path.join(
+      server.runtime.paths.getPluginDataDir(installId),
+      "state.json"
+    );
+    writeFileSync(dataFile, JSON.stringify({ keep: true }));
+
+    const seedCredential = async () => {
+      await server.db.insert(mcp_credential_table).values({
+        serverId,
+        kind: "tokens",
+        generation: 1,
+        content: { access_token: "tok-123" },
+      });
+    };
+    const credentialCount = async () => {
+      const rows = await server.db
+        .select()
+        .from(mcp_credential_table)
+        .where(eq(mcp_credential_table.serverId, serverId));
+      return rows.length;
+    };
+    const acquireAndRelease = async () => {
+      const [active] = server.runtime.pluginService.getActiveMcpServers();
+      if (active === undefined) {
+        throw new Error("Expected an active Plugin MCP Server.");
+      }
+      const lease = await server.runtime.mcpHost.manager.acquire(active);
+      lease.release();
+    };
+
+    await acquireAndRelease();
+    await seedCredential();
+
+    writeFileSync(mcpPath, oauthMcpBody("https://b.example/mcp"));
+    await waitFor(async () => (await credentialCount()) === 0);
+    const [afterEdit] = server.runtime.pluginService.getActiveMcpServers();
+    expect({
+      credentials: await credentialCount(),
+      url:
+        afterEdit?.transport.type === "http" ? afterEdit.transport.url : null,
+    }).toStrictEqual({
+      credentials: 0,
+      url: "https://b.example/mcp",
+    });
+    await acquireAndRelease();
+
+    await seedCredential();
+    await server.client.plugin.setEnabled({ installId, enabled: false });
+    expect({
+      credentials: await credentialCount(),
+      lastEvent: mcpLog.at(-1)?.event,
+    }).toStrictEqual({ credentials: 1, lastEvent: "close" });
+    await server.client.plugin.setEnabled({ installId, enabled: true });
+    await acquireAndRelease();
+    expect({
+      credentials: await credentialCount(),
+      lastEvent: mcpLog.at(-1)?.event,
+    }).toStrictEqual({ credentials: 1, lastEvent: "connect" });
+
+    writeFileSync(manifestPath, "{ invalid json");
+    await waitFor(async () => {
+      const overview = await server.client.plugin.get({ installId });
+      return overview.record.status === "broken";
+    });
+    expect({
+      credentials: await credentialCount(),
+      lastEvent: mcpLog.at(-1)?.event,
+      data: JSON.parse(readFileSync(dataFile, "utf-8")),
+    }).toStrictEqual({
+      credentials: 1,
+      lastEvent: "close",
+      data: { keep: true },
+    });
+
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({
+        manifestVersion: 1,
+        name: "oauth-reconcile",
+        version: "1.0.0",
+        mcp: "./mcp.json",
+      })
+    );
+    await waitFor(async () => {
+      const overview = await server.client.plugin.get({ installId });
+      return overview.record.status === "active";
+    });
+    await acquireAndRelease();
+    const restored = await server.client.plugin.get({ installId });
+    expect({
+      credentials: await credentialCount(),
+      lastEvent: mcpLog.at(-1)?.event,
+      status: restored.record.status,
+    }).toStrictEqual({
+      credentials: 1,
+      lastEvent: "connect",
+      status: "active",
+    });
+  });
+
+  test.skipIf(typeof process.getuid === "function" && process.getuid() === 0)(
+    "marks unreadable plugin directories broken and recovers after permissions are restored",
+    async () => {
+      const server = await createTestServer("aify-plugin-fs-error-", {
+        skillHomeDir: makeTempDir("aify-home-"),
+      });
+      servers.push(server);
+      await server.runtime.start();
+
+      const pluginDir = makeTempDir("aify-fs-error-");
+      writeFileSync(
+        path.join(pluginDir, "aify-plugin.json"),
+        JSON.stringify({
+          manifestVersion: 1,
+          name: "fs-error",
+          version: "1.0.0",
+        })
+      );
+      mkdirSync(path.join(pluginDir, "skills", "writer"), { recursive: true });
+      writeFileSync(
+        path.join(pluginDir, "skills", "writer", "SKILL.md"),
+        "---\nname: writer\ndescription: Draft notes\n---\nBody"
+      );
+      const linked = await server.client.plugin.linkLocal({ path: pluginDir });
+      const { installId } = linked.record;
+      const dataFile = path.join(
+        server.runtime.paths.getPluginDataDir(installId),
+        "keep.txt"
+      );
+      writeFileSync(dataFile, "precious");
+
+      const skillsDir = path.join(pluginDir, "skills");
+      chmodSync(skillsDir, 0o000);
+      try {
+        const broken = await server.client.plugin.reload({ installId });
+        expect(broken.record.status).toBe("broken");
+        expect(broken.record.errorSummary).toMatch(/permission|EACCES|EPERM/iu);
+        expect(readFileSync(dataFile, "utf-8")).toBe("precious");
+        const listed = await server.client.plugin.list();
+        expect(
+          listed.items.some((item) => item.record.installId === installId)
+        ).toBeTruthy();
+      } finally {
+        chmodSync(skillsDir, 0o755);
+      }
+
+      const recovered = await server.client.plugin.reload({ installId });
+      expect(recovered.record.status).toBe("active");
+      expect(readFileSync(dataFile, "utf-8")).toBe("precious");
+    }
+  );
 });

@@ -296,27 +296,57 @@ describe(validateAgentPluginManifest, () => {
       $schema: "https://agent-plugins.org/schemas/v1.1.0/plugin.json",
       name: "ext-tools",
       version: "1.1.0",
+      displayName: "Ext Tools",
       description: "Community plugin",
       author: "Alice",
+      license: "MIT",
+      homepage: "https://example.com/ext",
+      repository: { url: "https://github.com/example/ext" },
       keywords: ["git", "review"],
+      skills: ["./skills/one", "./skills/two"],
+      mcp: {
+        docs: {
+          type: "http",
+          url: "https://docs.example.com/mcp",
+        },
+      },
       hooks: {
         PreToolUse: [{ command: "node", args: ["guard.mjs"], timeout: 15 }],
       },
     });
 
-    expect(result).toMatchObject({
+    expect(result).toStrictEqual({
       ok: true,
       schemaVersion: "1.1.0",
       manifest: {
         manifestVersion: 1,
         name: "ext-tools",
+        version: "1.1.0",
+        displayName: "Ext Tools",
+        description: "Community plugin",
         author: { name: "Alice" },
+        license: "MIT",
+        homepage: "https://example.com/ext",
+        repository: "https://github.com/example/ext",
+        keywords: ["git", "review"],
+        skills: ["./skills/one", "./skills/two"],
+        mcp: {
+          docs: {
+            type: "http",
+            url: "https://docs.example.com/mcp",
+          },
+        },
         hooks: {
           PreToolUse: [
-            expect.objectContaining({ command: "node", timeoutMs: 15_000 }),
+            {
+              command: "node",
+              args: ["guard.mjs"],
+              timeoutMs: 15_000,
+            },
           ],
         },
       },
+      warnings: [],
     });
   });
 

@@ -92,7 +92,21 @@ export type PluginLoadFailureCode =
   | "UNSUPPORTED_SCHEMA_VERSION"
   | "HOST_VERSION_TOO_LOW"
   | "PATH_CONTAINMENT_VIOLATION"
+  | "FILESYSTEM_ERROR"
   | "NO_PHASE1_CAPABILITIES";
+
+/** One resolved Skill container or single-Skill directory to watch for changes. */
+export interface PluginSkillWatchTarget {
+  readonly path: string;
+  /** True when the path itself is one Skill directory with a direct `SKILL.md`. */
+  readonly singleSkill: boolean;
+}
+
+/** Absolute filesystem targets that a local-link watcher must monitor. */
+export interface PluginWatchPaths {
+  readonly skills: readonly PluginSkillWatchTarget[];
+  readonly files: readonly string[];
+}
 
 export interface LoadPluginDirectoryOptions {
   /** Persistent `${PLUGIN_DATA}` directory assigned to this Install Record. */
@@ -115,6 +129,7 @@ export type LoadPluginDirectoryResult =
       readonly hooks: PluginHooksSpec;
       readonly warnings: readonly ManifestWarning[];
       readonly componentDiagnostics: readonly PluginComponentDiagnostic[];
+      readonly watchPaths: PluginWatchPaths;
     }
   | {
       readonly ok: false;
@@ -642,6 +657,77 @@ function validateReservedPhase2Paths(
   }
 }
 
+function resolveWatchPaths(input: {
+  readonly pluginRootReal: string;
+  readonly manifest: PluginManifest;
+  readonly rawInlineMcp: Record<string, unknown> | undefined;
+  readonly rawInlineHooks: Record<string, unknown> | undefined;
+  readonly allowHooksDiscovery: boolean;
+}): PluginWatchPaths {
+  const { pluginRootReal, manifest } = input;
+  const skillTargets = new Map<string, PluginSkillWatchTarget>();
+
+  const skillRefs: string[] = [];
+  if (manifest.skills === undefined) {
+    skillRefs.push(path.join(pluginRootReal, DEFAULT_SKILLS_DIRNAME));
+  } else if (typeof manifest.skills === "string") {
+    skillRefs.push(
+      resolveContainedPackagePath(pluginRootReal, manifest.skills)
+    );
+  } else {
+    for (const ref of manifest.skills) {
+      skillRefs.push(resolveContainedPackagePath(pluginRootReal, ref));
+    }
+  }
+  for (const resolved of skillRefs) {
+    let singleSkill = false;
+    try {
+      const stat = lstatSync(resolved);
+      if (stat.isFile()) {
+        singleSkill = path.basename(resolved) === SKILL_FILENAME;
+      } else if (stat.isDirectory()) {
+        singleSkill = lstatExists(path.join(resolved, SKILL_FILENAME));
+      }
+    } catch {
+      singleSkill = false;
+    }
+    skillTargets.set(resolved, { path: resolved, singleSkill });
+  }
+
+  const files = new Set<string>();
+  if (input.rawInlineMcp === undefined) {
+    if (typeof manifest.mcp === "string") {
+      files.add(resolveContainedPackagePath(pluginRootReal, manifest.mcp));
+    } else if (manifest.mcp === undefined) {
+      files.add(path.join(pluginRootReal, DEFAULT_MCP_FILENAME));
+    }
+  }
+  if (input.allowHooksDiscovery && input.rawInlineHooks === undefined) {
+    if (typeof manifest.hooks === "string") {
+      files.add(resolveContainedPackagePath(pluginRootReal, manifest.hooks));
+    } else if (manifest.hooks === undefined) {
+      files.add(path.join(pluginRootReal, DEFAULT_HOOKS_FILENAME));
+    }
+  }
+
+  return {
+    skills: [...skillTargets.values()].toSorted((a, b) =>
+      a.path.localeCompare(b.path)
+    ),
+    files: [...files].toSorted(),
+  };
+}
+
+function isFilesystemError(
+  error: unknown
+): error is Error & { readonly code: string } {
+  if (!(error instanceof Error)) {
+    return false;
+  }
+  const { code } = error as NodeJS.ErrnoException;
+  return typeof code === "string" && /^E[A-Z0-9]+$/u.test(code);
+}
+
 function hasPathContainmentIssue(
   errors: readonly ManifestValidationError[]
 ): boolean {
@@ -822,6 +908,7 @@ export function loadPluginDirectory(
         hooks: {},
         warnings,
         componentDiagnostics: [],
+        watchPaths: { skills: [], files: [] },
       };
     } else {
       return {
@@ -860,6 +947,13 @@ export function loadPluginDirectory(
       mcpCount: mcpServers.length,
       hookCount: countPluginHooks(hooks),
     });
+    const watchPaths = resolveWatchPaths({
+      pluginRootReal,
+      manifest,
+      rawInlineMcp,
+      rawInlineHooks,
+      allowHooksDiscovery,
+    });
 
     if (!hasRunnable && componentDiagnostics.length === 0) {
       return {
@@ -881,6 +975,7 @@ export function loadPluginDirectory(
       hooks,
       warnings,
       componentDiagnostics,
+      watchPaths,
     };
   } catch (error) {
     if (error instanceof PathContainmentError) {
@@ -888,6 +983,14 @@ export function loadPluginDirectory(
         ok: false,
         code: "PATH_CONTAINMENT_VIOLATION",
         message: error.message,
+        warnings,
+      };
+    }
+    if (isFilesystemError(error)) {
+      return {
+        ok: false,
+        code: "FILESYSTEM_ERROR",
+        message: `Filesystem error while loading Plugin: ${error.message}`,
         warnings,
       };
     }
