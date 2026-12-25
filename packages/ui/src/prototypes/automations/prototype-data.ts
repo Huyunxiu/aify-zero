@@ -1,3 +1,4 @@
+import { nextOccurrence } from "@workspace/agent-client";
 import type {
   AutomationOutputMode,
   RecurrenceRule,
@@ -59,38 +60,8 @@ const interval = (everySeconds: number): RecurrenceRule => ({
   everySeconds,
 });
 
-export const nextDueFor = (rule: RecurrenceRule, now = Date.now()): number => {
-  if (rule.type === "interval") {
-    return now + rule.everySeconds * 1000;
-  }
-
-  const [hour = 0, minute = 0] = rule.at.split(":").map(Number);
-  const next = new Date(now);
-  next.setHours(hour, minute, 0, 0);
-
-  if (rule.type === "daily") {
-    if (next.getTime() <= now) {
-      next.setDate(next.getDate() + 1);
-    }
-
-    return next.getTime();
-  }
-
-  const weekdays = new Set(rule.weekdays);
-
-  for (let offset = 0; offset < 8; offset += 1) {
-    const day = next.getDay() === 0 ? 7 : next.getDay();
-
-    if (weekdays.has(day) && next.getTime() > now) {
-      return next.getTime();
-    }
-
-    next.setDate(next.getDate() + 1);
-    next.setHours(hour, minute, 0, 0);
-  }
-
-  return next.getTime();
-};
+export const nextDueFor = (rule: RecurrenceRule, now = Date.now()): number =>
+  nextOccurrence(rule, { from: now, after: now });
 
 export const orderAutomations = (
   automations: readonly PrototypeAutomation[]

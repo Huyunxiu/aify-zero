@@ -16,8 +16,9 @@ This ADR supersedes ADR 0018.
 
 An Automation is a row in `automation`: `name`, `prompt` (up to 4,000 characters),
 `botId`, `projectId`, `model`, `modelEffort`, `approvalPolicy`, `outputMode`,
-`recurrence`, `enabled`, `dueAt`, `mergedSessionId`, and `sourceSessionId`. It is not a
-Session and it is not a Timer. Both remain, and each keeps one meaning.
+`recurrence`, `startsAt`, `endsAt`, `enabled`, `dueAt`, `mergedSessionId`, and
+`sourceSessionId`. It is not a Session and it is not a Timer. Both remain, and each keeps
+one meaning.
 
 A run of an Automation is a Session with `kind = "automation"` and `automationId` set.
 Every query that lists a Session for a person names `kind = "main"`, so a run never enters
@@ -29,25 +30,30 @@ and no delete cascades from it in either direction.
 
 ## The rule
 
-The recurrence engine is the one ADR 0018 wrote, unchanged: `daily`, `weekly`, and
-`interval`, one pure function `next(rule, { from, after })`, and the IANA time zone frozen
-into a calendar rule at write time. The time zone comes from the user setting. An
-Automation never reads the setting again after it is written.
+ADR 0088 extends the rule of ADR 0018 with a monthly rule and an optional Firing Window.
+The stored rule is `daily`, `weekly`, `monthly`, or `interval`, and one pure function finds
+the next firing. A calendar rule freezes the IANA Time Zone at write time. The time zone
+comes from the user setting. An interval rule has no Time Zone. ADR 0088 defines the
+Firing Window.
 
-Three properties come from that one function:
+These properties come from that one function:
 
-- The first firing is the first time the rule allows, after now. There is no "run once
-  immediately" exception.
+- The first firing is the first time the rule and the window allow, after now. There is no
+  "run once immediately" exception. A future `startsAt` is the first firing.
 - After downtime, missed occurrences collapse into one catch-up firing, with the lateness
-  in the notice. The scan passes `after: now`, not the missed `dueAt`.
+  in the notice, but only if the catch-up is inside the Firing Window. The scan passes
+  `after: now`, not the missed `dueAt`.
 - An `interval` keeps its phase: it counts from the old `dueAt`, so a late scan does not
-  move the cadence.
+  move the cadence. An edit or resume that does not change the rule or the start keeps the
+  phase.
 
-`dueAt` is always the next scheduled firing. `Run now` fires through the same path and
-leaves `dueAt` alone, so a test run cannot move the cadence.
+`dueAt` is the next scheduled firing. If no firing fits the Firing Window, the Automation
+pauses and `dueAt` keeps the next candidate. `Run now` bypasses the Firing Window, fires
+through the same path, and leaves `dueAt` alone, so a test run cannot move the cadence.
 
 Disabling an Automation is a pause, not a delete. Setting `enabled` back to true computes
-the next strictly future firing, so an unpause never runs a backlog.
+the next strictly future firing that fits the window. If no such firing exists, the row
+stays paused, so an unpause never runs a backlog.
 
 ## The run
 

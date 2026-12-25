@@ -15,6 +15,7 @@ import { deriveAutomationName } from "@workspace/agent-client";
 import {
   AutomationModelRequiredError,
   AutomationNotFoundError,
+  AutomationWindowInvalidError,
 } from "../../storage/automation-store";
 import type { AutomationStore } from "../../storage/automation-store";
 import type { ProjectRepository } from "../project/project.repository";
@@ -36,6 +37,11 @@ const refuse: (message: string) => never = (message) => {
   throw new AutomationToolsError(message);
 };
 
+const refuseWindowInvalid = (error: AutomationWindowInvalidError): never =>
+  refuse(
+    `The Firing Window cannot end before it starts: endsAt ${String(error.endsAt)}, startsAt ${String(error.startsAt)}.`
+  );
+
 /** One Automation as the management tools see it. */
 const toSummary = (automation: {
   id: string;
@@ -44,6 +50,8 @@ const toSummary = (automation: {
   projectId: string | null;
   outputMode: AutomationToolSummary["outputMode"];
   recurrence: AutomationToolSummary["recurrence"];
+  startsAt: AutomationToolSummary["startsAt"];
+  endsAt: AutomationToolSummary["endsAt"];
   enabled: boolean;
   dueAt: number;
 }): AutomationToolSummary => ({
@@ -53,6 +61,8 @@ const toSummary = (automation: {
   projectId: automation.projectId,
   outputMode: automation.outputMode,
   recurrence: automation.recurrence,
+  startsAt: automation.startsAt,
+  endsAt: automation.endsAt,
   enabled: automation.enabled,
   dueAt: automation.dueAt,
 });
@@ -154,6 +164,10 @@ export function createAutomationToolsPort(
           ...(request.outputMode === undefined
             ? {}
             : { outputMode: request.outputMode }),
+          ...(request.startsAt === undefined
+            ? {}
+            : { startsAt: request.startsAt }),
+          ...(request.endsAt === undefined ? {} : { endsAt: request.endsAt }),
           sourceSessionId: context.sessionId,
         });
 
@@ -163,6 +177,9 @@ export function createAutomationToolsPort(
           return refuse(
             `This Bot has no default Model, so pass one with "model". ${OPTIONS_HINT}`
           );
+        }
+        if (error instanceof AutomationWindowInvalidError) {
+          return refuseWindowInvalid(error);
         }
         throw error;
       }
@@ -181,6 +198,8 @@ export function createAutomationToolsPort(
         request.modelEffort !== undefined ||
         request.approvalPolicy !== undefined ||
         request.recurrence !== undefined ||
+        request.startsAt !== undefined ||
+        request.endsAt !== undefined ||
         request.enabled === true;
       if (changesExecution) {
         assertApprovalPolicy(
@@ -211,6 +230,10 @@ export function createAutomationToolsPort(
           ...(request.recurrence === undefined
             ? {}
             : { recurrence: request.recurrence }),
+          ...(request.startsAt === undefined
+            ? {}
+            : { startsAt: request.startsAt }),
+          ...(request.endsAt === undefined ? {} : { endsAt: request.endsAt }),
           ...(request.enabled === undefined
             ? {}
             : { enabled: request.enabled }),
@@ -225,6 +248,9 @@ export function createAutomationToolsPort(
           return refuse(
             `This Bot has no default Model, so pass one with "model". ${OPTIONS_HINT}`
           );
+        }
+        if (error instanceof AutomationWindowInvalidError) {
+          return refuseWindowInvalid(error);
         }
         throw error;
       }

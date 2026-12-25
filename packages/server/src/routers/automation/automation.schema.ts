@@ -42,6 +42,8 @@ export const automationCreateSchema = z
     approvalPolicy: z.enum(APPROVAL_POLICIES).optional(),
     outputMode: z.enum(AUTOMATION_OUTPUT_MODES).optional(),
     recurrence: automationRecurrenceSchema,
+    startsAt: z.number().int().nullable().optional(),
+    endsAt: z.number().int().nullable().optional(),
   })
   .strict();
 
@@ -62,6 +64,8 @@ export const automationUpdateSchema = z
     approvalPolicy: z.enum(APPROVAL_POLICIES).optional(),
     outputMode: z.enum(AUTOMATION_OUTPUT_MODES).optional(),
     recurrence: automationRecurrenceSchema.optional(),
+    startsAt: z.number().int().nullable().optional(),
+    endsAt: z.number().int().nullable().optional(),
     enabled: z.boolean().optional(),
   })
   .strict();

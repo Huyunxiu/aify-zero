@@ -69,6 +69,13 @@ export const scheduleParts = (
         secondary: rule.timeZone,
       };
     }
+    case "monthly": {
+      return {
+        primary: `${words.monthly} ${rule.day} ${rule.at}`,
+        rule: `${words.monthly} ${rule.day}`,
+        secondary: rule.timeZone,
+      };
+    }
     case "interval": {
       const label =
         rule.everySeconds % 3600 === 0

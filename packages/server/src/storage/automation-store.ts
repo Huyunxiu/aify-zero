@@ -7,6 +7,7 @@ import type {
   AutomationFolder,
   AutomationOutputMode,
   AutomationSessionSummary,
+  AutomationWindow,
   RecurrenceRule,
 } from "@workspace/agent-client";
 import {
@@ -14,11 +15,14 @@ import {
   automationRunTitle,
   DEFAULT_AUTOMATION_OUTPUT_MODE,
   deriveAutomationName,
+  isAutomationWindowEnded,
+  isValidAutomationWindow,
 } from "@workspace/agent-client";
 import {
   composeAutomationTurn,
-  nextOccurrence,
+  nextAutomationFiring,
   resolveRecurrence,
+  sameRecurrence,
 } from "@workspace/agent/store";
 import type { FiredAutomation, RecurrenceDraft } from "@workspace/agent/store";
 import type { AutomationModel, Database } from "@workspace/db";
@@ -101,6 +105,8 @@ function toAutomation(row: AutomationModel): Automation {
     approvalPolicy: row.approvalPolicy,
     outputMode: row.outputMode,
     recurrence: row.recurrence as RecurrenceRule,
+    startsAt: row.startsAt?.getTime() ?? null,
+    endsAt: row.endsAt?.getTime() ?? null,
     enabled: row.enabled,
     dueAt: row.dueAt.getTime(),
     mergedSessionId: row.mergedSessionId ?? null,
@@ -109,6 +115,13 @@ function toAutomation(row: AutomationModel): Automation {
     updatedAt: row.updatedAt.getTime(),
   };
 }
+
+/** Refuse a Firing Window whose end is before its start. */
+const assertValidWindow = (window: AutomationWindow): void => {
+  if (!isValidAutomationWindow(window)) {
+    throw new AutomationWindowInvalidError(window);
+  }
+};
 
 /** The fields a caller may set when it creates an Automation. */
 export type AutomationCreateInput = {
@@ -121,6 +134,8 @@ export type AutomationCreateInput = {
   approvalPolicy?: ApprovalPolicy;
   outputMode?: AutomationOutputMode;
   recurrence: RecurrenceDraft;
+  startsAt?: number | null;
+  endsAt?: number | null;
   enabled?: boolean;
   /** Provenance only: the chat that asked for it. */
   sourceSessionId?: string | null;
@@ -142,8 +157,23 @@ export type AutomationUpdateInput = {
   approvalPolicy?: ApprovalPolicy;
   outputMode?: AutomationOutputMode;
   recurrence?: RecurrenceDraft;
+  startsAt?: number | null;
+  endsAt?: number | null;
   enabled?: boolean;
 };
+
+/** Thrown when a Firing Window ends before it starts. */
+export class AutomationWindowInvalidError extends Error {
+  readonly startsAt: number | null;
+  readonly endsAt: number | null;
+
+  constructor(window: AutomationWindow) {
+    super("the Firing Window cannot end before it starts");
+    this.name = "AutomationWindowInvalidError";
+    this.startsAt = window.startsAt;
+    this.endsAt = window.endsAt;
+  }
+}
 
 /** Thrown when a named Automation does not exist or belongs to another Bot. */
 export class AutomationNotFoundError extends Error {
@@ -239,8 +269,18 @@ export class AutomationStore {
       throw new AutomationModelRequiredError(bot.id);
     }
 
-    const enabled = input.enabled ?? true;
-    const dueAt = nextOccurrence(recurrence, { from: now, after: now });
+    const window: AutomationWindow = {
+      startsAt: input.startsAt ?? null,
+      endsAt: input.endsAt ?? null,
+    };
+    assertValidWindow(window);
+
+    const next = nextAutomationFiring(
+      { recurrence, ...window },
+      { from: now, after: now }
+    );
+    const enabled = (input.enabled ?? true) && next.inWindow !== null;
+    const dueAt = next.inWindow ?? next.candidate;
 
     const [row] = await this.#db
       .insert(automation_table)
@@ -254,6 +294,8 @@ export class AutomationStore {
         approvalPolicy: input.approvalPolicy ?? bot.defaultApprovalPolicy,
         outputMode: input.outputMode ?? DEFAULT_AUTOMATION_OUTPUT_MODE,
         recurrence,
+        startsAt: window.startsAt === null ? null : new Date(window.startsAt),
+        endsAt: window.endsAt === null ? null : new Date(window.endsAt),
         enabled,
         dueAt: new Date(dueAt),
         sourceSessionId: input.sourceSessionId ?? null,
@@ -272,9 +314,10 @@ export class AutomationStore {
   /**
    * Change one Automation.
    *
-   * A new rule, or a resume, computes the next strictly future firing: an
-   * Automation that was paused must never fire a backlog (ADR 0031). Any other
-   * change keeps `dueAt`, because the cadence did not change.
+   * A new rule computes from now. A resume or a start change computes from the
+   * old due time: the phase of an interval survives, and `after: now` still drops
+   * missed firings, so a paused Automation never fires a backlog (ADR 0031). Any
+   * other change keeps `dueAt`, because the cadence did not change.
    *
    * The read, the check, and the write share one transaction. A firing that
    * commits between a separate read and write would otherwise lose the `dueAt`
@@ -316,12 +359,46 @@ export class AutomationStore {
         patch.recurrence === undefined
           ? current.recurrence
           : resolveRecurrence(patch.recurrence, timeZone);
+      const window: AutomationWindow = {
+        startsAt:
+          patch.startsAt === undefined ? current.startsAt : patch.startsAt,
+        endsAt: patch.endsAt === undefined ? current.endsAt : patch.endsAt,
+      };
+      assertValidWindow(window);
+
       const resuming = patch.enabled === true && !current.enabled;
-      const ruleChanged = patch.recurrence !== undefined;
-      const dueAt =
-        resuming || ruleChanged
-          ? nextOccurrence(recurrence, { from: now, after: now })
-          : current.dueAt;
+      const ruleChanged = !sameRecurrence(recurrence, current.recurrence);
+      const startChanged = window.startsAt !== current.startsAt;
+      const recompute = resuming || ruleChanged || startChanged;
+      const requestedEnabled = patch.enabled ?? current.enabled;
+      let enabled = requestedEnabled;
+      let dueAt: number;
+
+      if (recompute) {
+        const next = nextAutomationFiring(
+          { recurrence, ...window },
+          {
+            from: ruleChanged ? now : current.dueAt,
+            after: now,
+          }
+        );
+
+        dueAt = next.inWindow ?? next.candidate;
+
+        if (requestedEnabled && next.inWindow === null) {
+          enabled = false;
+        }
+      } else {
+        ({ dueAt } = current);
+
+        if (
+          requestedEnabled &&
+          (isAutomationWindowEnded(window, now) ||
+            (window.endsAt !== null && dueAt > window.endsAt))
+        ) {
+          enabled = false;
+        }
+      }
 
       const [row] = await tx
         .update(automation_table)
@@ -342,8 +419,10 @@ export class AutomationStore {
           ...(patch.outputMode === undefined
             ? {}
             : { outputMode: patch.outputMode }),
-          ...(patch.enabled === undefined ? {} : { enabled: patch.enabled }),
+          enabled,
           recurrence,
+          startsAt: window.startsAt === null ? null : new Date(window.startsAt),
+          endsAt: window.endsAt === null ? null : new Date(window.endsAt),
           dueAt: new Date(dueAt),
           updatedAt: new Date(now),
         })
@@ -492,9 +571,15 @@ export class AutomationStore {
     // skipped here instead of throwing inside the transaction and rolling back
     // every other firing.
     const runnable: { automation: Automation; firing: FiringModel }[] = [];
+    const pastWindow: Automation[] = [];
 
     for (const row of due) {
       const automation = toAutomation(row);
+
+      if (isAutomationWindowEnded(automation, now)) {
+        pastWindow.push(automation);
+        continue;
+      }
 
       try {
         const bot = await this.#resolveBot(automation.botId);
@@ -518,20 +603,45 @@ export class AutomationStore {
       }
     }
 
-    if (runnable.length === 0) {
+    if (runnable.length === 0 && pastWindow.length === 0) {
       return [];
     }
 
     return await this.#db.transaction(async (tx) => {
       const fired: FiredAutomation[] = [];
 
+      for (const automation of pastWindow) {
+        const next = nextAutomationFiring(
+          {
+            recurrence: automation.recurrence,
+            startsAt: automation.startsAt,
+            endsAt: automation.endsAt,
+          },
+          { from: automation.dueAt, after: now }
+        );
+
+        await tx
+          .update(automation_table)
+          .set({
+            dueAt: new Date(next.inWindow ?? next.candidate),
+            enabled: false,
+            updatedAt: new Date(now),
+          })
+          .where(eq(automation_table.id, automation.id));
+      }
+
       for (const { automation, firing } of runnable) {
         // Compute the next time from `now`, not from `dueAt`: after downtime the
         // missed occurrences collapse into this one firing (ADR 0031).
-        const nextDueAt = nextOccurrence(automation.recurrence, {
-          from: automation.dueAt,
-          after: now,
-        });
+        const next = nextAutomationFiring(
+          {
+            recurrence: automation.recurrence,
+            startsAt: automation.startsAt,
+            endsAt: automation.endsAt,
+          },
+          { from: automation.dueAt, after: now }
+        );
+        const nextDueAt = next.inWindow ?? next.candidate;
         const target = await this.#targetSession(tx, automation, now);
 
         if (target.kind === "session") {
@@ -545,7 +655,11 @@ export class AutomationStore {
 
         await tx
           .update(automation_table)
-          .set({ dueAt: new Date(nextDueAt), updatedAt: new Date(now) })
+          .set({
+            dueAt: new Date(nextDueAt),
+            ...(next.inWindow === null ? { enabled: false } : {}),
+            updatedAt: new Date(now),
+          })
           .where(eq(automation_table.id, automation.id));
         // The merged session the firing moved into is part of the same commit.
         if (target.kind === "session" && target.mergedSessionId !== null) {

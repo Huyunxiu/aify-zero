@@ -66,6 +66,14 @@ export const ErrorMap = {
       "This Bot has no default Model. Choose a Model for this Automation.",
     data: z.object({ botId: z.string() }),
   },
+  AUTOMATION_WINDOW_INVALID: {
+    status: 400,
+    message: "The Firing Window cannot end before it starts.",
+    data: z.object({
+      startsAt: z.number().nullable(),
+      endsAt: z.number().nullable(),
+    }),
+  },
   BOT_NOT_FOUND: {
     status: 404,
     message: "The requested Bot was not found.",

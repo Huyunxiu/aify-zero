@@ -1,10 +1,11 @@
-import { AUTOMATION_STEP_SOURCE } from "@workspace/agent-client";
-import type { AgentUserTurn } from "@workspace/agent-client";
+import {
+  AUTOMATION_STEP_SOURCE,
+  renderRecurrence,
+} from "@workspace/agent-client";
+import type { AgentUserTurn, RecurrenceRule } from "@workspace/agent-client";
 
 import { formatAge } from "../timers/notice";
 import { generateStepId, generateTurnId } from "../utils/id-util";
-import { renderRecurrence } from "./recurrence";
-import type { RecurrenceRule } from "./recurrence";
 
 /**
  * One firing of one Automation, as its inbox turn needs it.

@@ -67,8 +67,9 @@ and the other contexts use the same word.
   and when it reuses that adapter. "Sandbox" and "sandbox adapter" follow only
   `packages/sandbox/GLOSSARY.md`, and they are not "provider": that word already belongs to
   the model in `packages/server/GLOSSARY.md`.
-- **packages/server → packages/agent, packages/ui**: `Automation`, `Automation Session`, and
-  `Output Mode` are defined in `packages/server/GLOSSARY.md`. The `automation-*` tools, the
+- **packages/server → packages/agent, packages/ui**: `Automation`, `Automation Session`,
+  `Output Mode`, `Recurrence Rule`, and `Firing Window` are defined in
+  `packages/server/GLOSSARY.md`. The `automation-*` tools, the
   Automations page, and the sidebar folder use those words, and they do not make "schedule"
   or "recurring timer" a second name. `Timer` stays one one-shot wake-up in
   `packages/agent/GLOSSARY.md`.

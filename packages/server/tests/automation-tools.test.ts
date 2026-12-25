@@ -239,6 +239,202 @@ describe("Automation tools", () => {
     });
   });
 
+  test("automation-create takes a monthly rule and ISO window bounds", async () => {
+    const startsAt = "2099-01-01T00:00:00+08:00";
+    const endsAt = "2099-02-01T00:00:00+08:00";
+    await useProvider({
+      name: "automation-create-window",
+      rules: [
+        { when: { stream: false }, answer: "Title" },
+        {
+          when: { stream: true },
+          toolCall: {
+            name: "automation-create",
+            args: {
+              prompt: "Check the middle of the month.",
+              name: "Monthly Window",
+              recurrence: {
+                type: "monthly",
+                at: "09:00",
+                day: 15,
+                timeZone: "UTC",
+              },
+              startsAt,
+              endsAt,
+            },
+          },
+        },
+        { when: { stream: true }, answer: "Created." },
+      ],
+    });
+    await startSession({
+      sessionId: "s-automation-create-window",
+      approvalPolicy: "unrestricted",
+    });
+
+    const automation = await waitForAsync(
+      async () => {
+        const { automations } = await client.automation.list({});
+
+        return automations.find((row) => row.name === "Monthly Window");
+      },
+      () => "the tool never created the windowed Automation"
+    );
+
+    expect({
+      recurrence: automation.recurrence,
+      startsAt: automation.startsAt,
+      endsAt: automation.endsAt,
+      dueAt: automation.dueAt,
+      enabled: automation.enabled,
+    }).toStrictEqual({
+      recurrence: {
+        type: "monthly",
+        at: "09:00",
+        day: 15,
+        timeZone: "UTC",
+      },
+      startsAt: Date.parse(startsAt),
+      endsAt: Date.parse(endsAt),
+      dueAt: Date.parse("2099-01-15T09:00:00Z"),
+      enabled: true,
+    });
+  });
+
+  test("automation-create refuses a Firing Window that ends before it starts", async () => {
+    const provider = await useProvider({
+      name: "automation-create-bad-window",
+      rules: [
+        { when: { stream: false }, answer: "Title" },
+        {
+          when: { stream: true },
+          toolCall: {
+            name: "automation-create",
+            args: {
+              prompt: "This window ends before it starts.",
+              name: "Bad window",
+              recurrence: { type: "interval", everySeconds: 300 },
+              startsAt: "2099-01-02T00:00:00+08:00",
+              endsAt: "2099-01-01T00:00:00+08:00",
+            },
+          },
+        },
+        { when: { stream: true }, answer: "It was refused." },
+      ],
+    });
+    await startSession({
+      sessionId: "s-automation-create-bad-window",
+      approvalPolicy: "unrestricted",
+    });
+
+    await waitForRequestText(
+      provider,
+      "The Firing Window cannot end before it starts"
+    );
+
+    const { automations } = await client.automation.list({});
+    expect(automations.some((row) => row.name === "Bad window")).toBeFalsy();
+  });
+
+  test("the tools keep window bounds and list the window state", async () => {
+    const updated = await server.runtime.automationStore.create({
+      botId: DEFAULT_BOT_ID,
+      name: "Updated Window",
+      model: MODEL,
+      prompt: "Show the updated window.",
+      recurrence: { type: "daily", at: "09:00", timeZone: "UTC" },
+    });
+    await server.runtime.automationStore.create({
+      botId: DEFAULT_BOT_ID,
+      name: "Paused Window",
+      model: MODEL,
+      prompt: "Show the paused window.",
+      recurrence: { type: "daily", at: "09:00", timeZone: "UTC" },
+      startsAt: Date.parse("2099-05-01T00:00:00Z"),
+      endsAt: Date.parse("2099-06-01T00:00:00Z"),
+      enabled: false,
+    });
+    await server.runtime.automationStore.create({
+      botId: DEFAULT_BOT_ID,
+      name: "Ended Window",
+      model: MODEL,
+      prompt: "Show the ended window.",
+      recurrence: { type: "daily", at: "09:00", timeZone: "UTC" },
+      startsAt: Date.parse("2020-01-01T00:00:00Z"),
+      endsAt: Date.parse("2020-02-01T00:00:00Z"),
+    });
+    const startsAt = "2099-03-01T00:00:00+00:00";
+    const endsAt = "2099-04-01T00:00:00+00:00";
+    const provider = await useProvider({
+      name: "automation-update-window",
+      rules: [
+        { when: { stream: false }, answer: "Title" },
+        {
+          when: { stream: true },
+          toolCall: {
+            name: "automation-update",
+            args: { automationId: updated.id, startsAt, endsAt },
+          },
+        },
+        {
+          when: { stream: true },
+          toolCall: { name: "automation-list", args: {} },
+        },
+        { when: { stream: true }, answer: "Listed." },
+      ],
+    });
+    await startSession({
+      sessionId: "s-automation-tool-window",
+      approvalPolicy: "unrestricted",
+      prompt: "Update the window and list it.",
+    });
+
+    const listBody = await waitFor(
+      () =>
+        provider.requests
+          .map((request) => (request.body ?? {}) as Record<string, unknown>)
+          .find((body) => {
+            const toolText = textOfRole(body, "tool");
+
+            return ["Updated Window", "Paused Window", "Ended Window"].every(
+              (name) => toolText.includes(name)
+            );
+          }),
+      () => "the provider never received the window list"
+    );
+    await waitForAsync(
+      async () => {
+        const result = await client.session.getSession({
+          sessionId: "s-automation-tool-window",
+        });
+
+        return result.session?.status === "done" ? result.session : undefined;
+      },
+      () => "the session never settled after listing the windows"
+    );
+    const toolText = textOfRole(listBody, "tool");
+    const rowOf = (name: string): string =>
+      toolText.split("\n").find((line) => line.includes(name)) ?? "";
+    const after = await client.automation.get({ automationId: updated.id });
+
+    expect({
+      startsAt: after.automation.startsAt,
+      endsAt: after.automation.endsAt,
+    }).toStrictEqual({
+      startsAt: Date.parse(startsAt),
+      endsAt: Date.parse(endsAt),
+    });
+    expect(rowOf("Updated Window")).toContain(
+      "window 2099-03-01T00:00:00.000Z to 2099-04-01T00:00:00.000Z"
+    );
+    expect(rowOf("Paused Window")).toContain(
+      "window 2099-05-01T00:00:00.000Z to 2099-06-01T00:00:00.000Z — merged — paused —"
+    );
+    expect(rowOf("Ended Window")).toContain(
+      "window 2020-01-01T00:00:00.000Z to 2020-02-01T00:00:00.000Z — merged — ended —"
+    );
+  });
+
   test("the tools change the calling Bot's own Automation", async () => {
     const automation = await server.runtime.automationStore.create({
       botId: DEFAULT_BOT_ID,

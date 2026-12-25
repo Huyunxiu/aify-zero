@@ -350,16 +350,18 @@ of the woken turn.
 
 The scene `automation` answers the title pass and the run. The case proves the operator
 path that the Schedule never had, and it never waits for a wall clock: `Run now` fires
-through the same transaction as a scheduled firing.
+through the same transaction as a scheduled firing, even before the Firing Window opens.
 
 1. The `Automations` button under `New Session` opens the page in the main pane. The
    sidebar stays, so the session list is still there.
-2. The form creates one: prompt, model, an `interval` rule of 300 seconds. The model is
-   stated because this Bot has no default model.
-3. The overview lists it, and it has no folder yet: `GET
+2. The Compact trigger editor selects Monthly, sets day 15, and opens a Firing Window with a
+   start and an end in 2099. The model is stated because this Bot has no default model.
+3. The case reads the created row from the API: the rule is monthly on day 15, and both
+   window bounds are stored. The overview lists it, and it has no folder yet: `GET
 /api/openapi/automations/folders` answers with zero entries.
 4. `Run now` starts a run. The sidebar grows an `Automations` group, and the folder holds
-   one run titled `YYYY-MM-DD HH:mm · <summary>`.
+   one run titled `YYYY-MM-DD HH:mm · <summary>`. When the case edits the Automation, the
+   editable Overview shows the monthly rule and both window bounds again.
 5. The run settles on its own, so the folder counts it unread; the case reads that count
    from the API. The folder expands, and the run opens as a session: the transcript holds
    the notice (`Automation fired`) and the answer the run produced.

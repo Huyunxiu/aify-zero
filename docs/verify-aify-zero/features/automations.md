@@ -24,7 +24,8 @@ covers the overview, the Automation page, the editor, the firing, and the delete
   is a text field. `Instructions` uses the shared Composer: the editor holds the prompt, the
   `/` menu lists the skills available to the selected Bot and Project, and the toolbar
   holds ModelSelect and ApprovalPolicySelect. Under the Composer, the BotSelect sits on the
-  left of the ProjectSelect. The rule has a kind, a time or interval, and weekdays.
+  left of the ProjectSelect. The Trigger is the Compact editor: Minutes, Hours, Daily,
+  Weekly, and Monthly, plus an optional Firing Window.
   `Capabilities & access` has the Output Mode selector. The enabled switch changes the draft.
   A change shows a sticky `You have unsaved changes` bar at the bottom with `Cancel` and
   `Save`. `Cancel` restores the saved values. `Save` updates the Automation and keeps the
@@ -43,21 +44,23 @@ covers the overview, the Automation page, the editor, the firing, and the delete
   `Automation actions` menu (`Run now`, `Edit automation`, `Created from` when the
   Automation came from a chat, `Delete automation`). Cards show name, prompt, schedule,
   Bot, and Project. In Table view, Schedule hides below `md`, Bot and Runs below `sm`,
-  and Project and Next run below `lg`; a paused row says `Paused`. A filtered-empty list
+  and Project and Next run below `lg`; a row whose switch is off says `Paused`, or `Ended`
+  when its window has ended. A filtered-empty list
   says `No automations match these filters.` and offers `Clear filters`. The table uses
   the shared `Table` component on a card surface: cells center vertically, data columns
   align left, column dividers are omitted, and the action column sits at the right edge.
 - The New Automation page uses the same page header and `Overview` editor as an existing
   Automation. Its bar offers `Create` after a change, and `Create` opens the new
   Automation on `Run history`. It takes an optional Name, Prompt, Bot, Project, Model and
-  effort, Approval Policy, Output Mode (`Merged output` / `Isolated output`), and a rule
-  (`daily` / `weekly` / `interval`). Model, effort, and policy inherit the Bot default
-  when left alone.
+  effort, Approval Policy, Output Mode (`Merged output` / `Isolated output`), a recurrence
+  rule (Minutes, Hours, Daily, Weekly, or Monthly), and an optional Firing Window. Model,
+  effort, and policy inherit the Bot default when left alone.
 - The Time Zone line names the zone the rule freezes, or says the rule follows this
   machine's clock when the setting is empty. A calendar rule keeps the zone it was
   written in.
-- `Run now` in the view row or the row menu fires immediately and leaves the scheduled
-  time alone. With Isolated output, a run whose previous run is still active is skipped
+- `Run now` in the view row or the row menu fires immediately, ignores the Firing Window,
+  and leaves the scheduled time alone. With Isolated output, a run whose previous run is
+  still active is skipped
   and the toast says `The previous run is still going, so this run was skipped.`
 - The first run creates the sidebar folder: the name, and one count at the right edge. A
   run that waits for review replaces the count with its review badge. An Automation with
@@ -68,8 +71,9 @@ covers the overview, the Automation page, the editor, the firing, and the delete
   `YYYY-MM-DD HH:mm · <summary>` and opens its Session.
 - The folder menu holds exactly one item, `Open automation`, which opens that Automation
   on `Run history` with no run selected.
-- Pausing keeps the configured time; re-enabling computes the next strictly future
-  firing, so a pause never fires a backlog.
+- Pausing keeps the configured time; re-enabling computes the next strictly future firing
+  on the same interval grid, so a pause never fires a backlog and an interval keeps its
+  phase.
 - Deleting asks first and names how many runs go with it. The run sessions go through
   the same Delete Session lifecycle as a session (subtree, memory state, inbox/outbox,
   timers, background work, Sandboxes); the API answers `{ deleted, deletedSessionIds }`.
@@ -80,8 +84,8 @@ covers the overview, the Automation page, the editor, the firing, and the delete
 ## How to get to it (user POV)
 
 Open the app and press `Automations` under `New Session`. Press `New automation`, fill the
-Prompt, pick a Model, choose a rule, and press `Create`. The new Automation opens on
-`Run history` with no runs, and the sidebar has no folder yet.
+Prompt, pick a Model, choose a rule, optionally set a Firing Window, and press `Create`.
+The new Automation opens on `Run history` with no runs, and the sidebar has no folder yet.
 
 Press `Run now` in the view row. The toast says the Automation is running, the page
 shows the run, and the Session appears in the Island beside it after a few seconds. A
@@ -101,8 +105,9 @@ The scene answers the title pass and one run. The driver asserts, in this order:
 holds no Automation, the sidebar button opens `/automations` with `New Session` still
 there, the empty state shows, the Overview shows the labels a person picked rather than
 wire values, the Time Zone line prints no raw setting, the Overview creates one with a
-Model and an `interval` rule, the new Automation opens on `Run history` with no runs, `Run now` leaves
-`dueAt` alone, the sidebar gains its folder, the run settles with a
+Model, a monthly rule on day 15, and a Firing Window, and the driver reads back the monthly
+rule and both window bounds from the API, the new Automation opens on `Run history` with no
+runs, `Run now` leaves `dueAt` alone, the sidebar gains its folder, the run settles with a
 `YYYY-MM-DD HH:mm · <summary>` title, the badge counts it unread, the run row opens in the
 separate Session Island, the folder's `Open automation` returns to `Run history` with no
 run selected, and the delete leaves both the Automation and its run unreadable through the
@@ -110,8 +115,9 @@ API.
 
 The headless case also checks the Automations list Table/Grid views. It checks the
 unavailable-model alert and disabled `Create` before a Model is picked, picks a skill from
-`/` and saves its tag, proves that Enter inserts a newline and Control+Enter saves, opens
-`Overview`, changes the name, sees the unsaved bar, and saves the name in place. It checks
+`/` and saves its tag, proves that Enter inserts a newline and Control+Enter saves, selects
+the Monthly rule with a Firing Window, saves the name in place, and reads the rule and both
+bounds back in the editable Overview. It checks
 that `Run now` uses the default Button and that the view row has no bottom divider. In the
 sidebar, it checks that the group title's `New automation` action opens the New Automation
 page and that expanding a folder shows its run row.
@@ -129,8 +135,8 @@ vp exec playwright test --config e2e/playwright.config.ts e2e/automation.e2e.ts
   the save until a Model is available. This is a 400 with copy, not an internal error.
 - A scene serves one pass: the fake provider consumes each rule once. Start a fresh scene
   for every drive, and stop the old one first.
-- `Run now` does not move the next scheduled time. If `dueAt` changed, the streaming path
-  ran instead of the manual one.
+- `Run now` does not move the next scheduled time and ignores the Firing Window. If `dueAt`
+  changed, the streaming path ran instead of the manual one.
 - Opening `/automations` does not cover the sidebar. If the sidebar is gone, the route
   took the overlay path that Settings uses.
 - A run that waits for approval keeps the badge on the approval count, which wins over the

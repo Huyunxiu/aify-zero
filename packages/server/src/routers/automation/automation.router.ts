@@ -7,6 +7,7 @@ import type { AutomationStore } from "../../storage/automation-store";
 import {
   AutomationModelRequiredError,
   AutomationNotFoundError,
+  AutomationWindowInvalidError,
 } from "../../storage/automation-store";
 import {
   automationCreateSchema,
@@ -39,6 +40,11 @@ function asApiError(error: unknown): never {
   if (error instanceof AutomationModelRequiredError) {
     throw new ApiError("AUTOMATION_MODEL_REQUIRED", {
       data: { botId: error.botId },
+    });
+  }
+  if (error instanceof AutomationWindowInvalidError) {
+    throw new ApiError("AUTOMATION_WINDOW_INVALID", {
+      data: { endsAt: error.endsAt, startsAt: error.startsAt },
     });
   }
 
@@ -122,6 +128,10 @@ export function createAutomationRouter(runtime: ServerRuntime) {
             ...(input.outputMode === undefined
               ? {}
               : { outputMode: input.outputMode }),
+            ...(input.startsAt === undefined
+              ? {}
+              : { startsAt: input.startsAt }),
+            ...(input.endsAt === undefined ? {} : { endsAt: input.endsAt }),
           }),
         };
       } catch (error) {

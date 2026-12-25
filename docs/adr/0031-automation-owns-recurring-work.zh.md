@@ -16,8 +16,8 @@
 
 一条自动化任务是 `automation` 表的一行：`name`、`prompt`（最多 4,000 字）、`botId`、
 `projectId`、`model`、`modelEffort`、`approvalPolicy`、`outputMode`、`recurrence`、
-`enabled`、`dueAt`、`mergedSessionId`、`sourceSessionId`。它不是会话，也不是定时器。
-两者都还在，各自只有一个含义。
+`startsAt`、`endsAt`、`enabled`、`dueAt`、`mergedSessionId`、`sourceSessionId`。它
+不是会话，也不是定时器。两者都还在，各自只有一个含义。
 
 一次运行是 `kind = "automation"` 且 `automationId` 有值的会话。所有给人看的会话列表都
 写死 `kind = "main"`，所以运行不会进 Bot 列表或项目列表。侧栏有一个独立的「自动化」
@@ -27,22 +27,25 @@
 
 ## 规则
 
-周期引擎就是 ADR 0018 写的那一个，不变：`daily`、`weekly`、`interval`，一个纯函数
-`next(rule, { from, after })`，日历规则在写入时固化 IANA 时区。时区取自用户设置，
-写完以后这一行不再读设置。
+ADR 0088 在 ADR 0018 的规则上增加月度规则和可选的触发窗口。存储的规则是 `daily`、
+`weekly`、`monthly` 或 `interval`，由一个纯函数找出下一次触发。日历规则在写入时
+固化 IANA 时区；时区取自用户设置。间隔规则没有时区。触发窗口的定义在 ADR 0088。
 
-三条性质都来自这一个函数：
+这些性质来自这一个函数：
 
-- 首触发是规则在当下之后允许的第一次，没有「先立刻跑一次」的例外。
-- 停机期间错过多次只补一次，正文里带迟到；扫描传的是 `after: now`，不是错过的
-  `dueAt`。
-- `interval` 相位不漂：它从旧的 `dueAt` 算，晚扫一次不会移动节拍。
+- 首触发是规则和窗口在当下之后允许的第一次，没有「先立刻跑一次」的例外。未来的
+  `startsAt` 就是第一次触发。
+- 停机期间错过多次只补一次，正文里带迟到，但补触发必须落在触发窗口内；扫描传的是
+  `after: now`，不是错过的 `dueAt`。
+- `interval` 相位不漂：它从旧的 `dueAt` 算，晚扫一次不会移动节拍。没有改变规则或
+  开始时间的编辑或恢复保留相位。
 
-`dueAt` 永远是下一次计划触发。`Run now` 走同一条投递路径，但不动 `dueAt`，所以试跑
-不会打乱节奏。
+`dueAt` 是下一次计划触发。如果触发窗口里没有下一次能落进去，自动化任务暂停，`dueAt`
+保留下一个候选。`Run now` 不受触发窗口限制，走同一条投递路径，但不动 `dueAt`，所以
+试跑不会打乱节奏。
 
-停用即暂停，不是删除。把 `enabled` 设回 true 时重算严格晚于当下的下一次，所以恢复
-不会补跑积压。
+停用即暂停，不是删除。把 `enabled` 设回 true 时重算严格晚于当下、且落在窗口内的下一次
+触发。如果不存在，这一行保持暂停，所以恢复不会补跑积压。
 
 ## 运行
 

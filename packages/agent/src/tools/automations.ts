@@ -3,16 +3,15 @@ import {
   AUTOMATION_OUTPUT_MODES,
   AUTOMATION_PROMPT_MAX_LENGTH,
   APPROVAL_POLICIES,
+  isAutomationWindowEnded,
+  recurrenceDraftSchema,
+  renderRecurrence,
 } from "@workspace/agent-client";
 import type { ApprovalPolicy } from "@workspace/agent-client";
 import { tool } from "ai";
 import { z } from "zod";
 
 import type { AgentContext } from "../agent-context";
-import {
-  recurrenceDraftSchema,
-  renderRecurrence,
-} from "../automations/recurrence";
 import type {
   AutomationCreateRequest,
   AutomationToolSummary,
@@ -27,9 +26,11 @@ const AUTOMATION_CREATE_DESCRIPTION = `
 Create an Automation: a task that runs again and again on a cadence, without you watching it.
 
 - \`prompt\` is the whole instruction of every run. Write it for a fresh session that did not see this chat.
-- \`daily\` and \`weekly\` take a local time and an IANA time zone. Omit the time zone to use the user's own.
+- \`daily\`, \`weekly\`, and \`monthly\` take a local time and an IANA time zone. Omit the time zone to use the user's own.
 - \`weekly\` takes ISO weekdays; \`[1,2,3,4,5]\` is every weekday.
-- \`interval\` repeats on an absolute cadence, at least 300 seconds.
+- \`monthly\` takes \`day\` from 1 to 31. A month without the day uses its last day.
+- \`interval\` repeats on an absolute cadence, at least 60 seconds.
+- \`startsAt\` and \`endsAt\` optionally bound the Firing Window. Each is an ISO 8601 date-time with a UTC offset, and both ends count. A missing bound is open on that side.
 - \`outputMode\` is "merged" (one continuing session, the default) or "isolated" (a new session per run).
 - An omitted \`projectId\`, \`model\`, \`modelEffort\`, or \`approvalPolicy\` follows the current Bot.
 - The Automation belongs to this Bot, not to this chat. Deleting this chat keeps it.
@@ -39,7 +40,7 @@ Create an Automation: a task that runs again and again on a cadence, without you
 const AUTOMATION_LIST_DESCRIPTION = `
 List this Bot's Automations.
 
-- Every row shows its id, name, rule, state, and next firing.
+- Every row shows its id, name, rule, window, state, and next firing.
 - Use it before \`automation-update\` or \`automation-delete\` when you do not know the id.
 `;
 
@@ -48,8 +49,10 @@ Change one Automation of this Bot.
 
 - Send only the fields to change. An absent field keeps its value.
 - \`name: null\` goes back to the name derived from the prompt.
-- Changing \`recurrence\` moves the next firing to the first time the new rule allows.
+- Changing \`recurrence\` or \`startsAt\` moves the next firing to the first time the new rule allows.
+- A \`startsAt\` or \`endsAt\` of \`null\` clears that bound.
 - Setting \`enabled: true\` on a paused Automation skips the runs it missed and plans the next future one.
+- When no future firing fits the window, the Automation pauses and stays in the list.
 - A change that names another Bot is refused: an Automation belongs to the Bot that owns this chat.
 `;
 
@@ -100,6 +103,15 @@ const modelRefSchema = z
   })
   .strict();
 
+const windowDateTimeSchema = z.iso
+  .datetime({ offset: true })
+  .describe(
+    'ISO 8601 date-time with a UTC offset, for example "2026-12-24T09:00:00+08:00".'
+  );
+
+const windowBoundTimestamp = (value: string | null): number | null =>
+  value === null ? null : Date.parse(value);
+
 const AUTOMATION_CREATE_INPUT = z.object({
   prompt: z
     .string()
@@ -140,6 +152,14 @@ const AUTOMATION_CREATE_INPUT = z.object({
       'How the runs share a session: "merged" reuses one, "isolated" starts a clean one per run.'
     ),
   recurrence: recurrenceDraftSchema.describe("When to run."),
+  startsAt: windowDateTimeSchema
+    .nullable()
+    .optional()
+    .describe("Optional start of the Firing Window. Omit it for no start."),
+  endsAt: windowDateTimeSchema
+    .nullable()
+    .optional()
+    .describe("Optional end of the Firing Window. Omit it for no end."),
 });
 
 const AUTOMATION_LIST_INPUT = z.object({});
@@ -191,6 +211,14 @@ const AUTOMATION_UPDATE_INPUT = z.object({
     .optional()
     .describe("The new output mode. Changing it never deletes earlier runs."),
   recurrence: recurrenceDraftSchema.optional().describe("The new rule."),
+  startsAt: windowDateTimeSchema
+    .nullable()
+    .optional()
+    .describe("The new start of the Firing Window; null clears it."),
+  endsAt: windowDateTimeSchema
+    .nullable()
+    .optional()
+    .describe("The new end of the Firing Window; null clears it."),
   enabled: z
     .boolean()
     .optional()
@@ -209,6 +237,31 @@ type AutomationListInput = z.infer<typeof AUTOMATION_LIST_INPUT>;
 type AutomationUpdateInput = z.infer<typeof AUTOMATION_UPDATE_INPUT>;
 type AutomationDeleteInput = z.infer<typeof AUTOMATION_DELETE_INPUT>;
 
+/** The Firing Window of one Automation in words for the model. */
+const describeFiringWindow = (automation: AutomationToolSummary): string => {
+  if (automation.startsAt === null && automation.endsAt === null) {
+    return "";
+  }
+
+  const starts =
+    automation.startsAt === null
+      ? "open"
+      : new Date(automation.startsAt).toISOString();
+  const ends =
+    automation.endsAt === null
+      ? "open"
+      : new Date(automation.endsAt).toISOString();
+
+  return `, window ${starts} to ${ends}`;
+};
+
+/** The paused or ended state of an Automation. */
+const pausedOrEndedState = (
+  automation: AutomationToolSummary,
+  now: number
+): "ended" | "paused" =>
+  isAutomationWindowEnded(automation, now) ? "ended" : "paused";
+
 /** A row of the model-readable list. */
 const describeAutomation = (
   automation: AutomationToolSummary,
@@ -216,11 +269,11 @@ const describeAutomation = (
 ): string => {
   const state = automation.enabled
     ? `in ${formatAge(automation.dueAt - now)}`
-    : "paused";
+    : pausedOrEndedState(automation, now);
 
   return `${automation.id} — ${automation.name} — ${renderRecurrence(
     automation.recurrence
-  )} — ${automation.outputMode} — ${state} — ${automation.prompt}`;
+  )}${describeFiringWindow(automation)} — ${automation.outputMode} — ${state} — ${automation.prompt}`;
 };
 
 type AutomationToolDeps = {
@@ -260,15 +313,23 @@ const createAutomationCreateTool = ({
         ...(input.outputMode === undefined
           ? {}
           : { outputMode: input.outputMode }),
+        ...(input.startsAt === undefined
+          ? {}
+          : { startsAt: windowBoundTimestamp(input.startsAt) }),
+        ...(input.endsAt === undefined
+          ? {}
+          : { endsAt: windowBoundTimestamp(input.endsAt) }),
       };
       const automation = await automations.create(request, context);
+      const now = Date.now();
+      const state = automation.enabled
+        ? `first run in ${formatAge(automation.dueAt - now)}`
+        : pausedOrEndedState(automation, now);
 
       return {
         output: `automation ${automation.id} created (${renderRecurrence(
           automation.recurrence
-        )}, ${automation.outputMode}). First run in ${formatAge(
-          automation.dueAt - Date.now()
-        )}.`,
+        )}, ${automation.outputMode}). ${state}.`,
         code: "ok" as const,
         metadata: { automation },
       };
@@ -349,12 +410,19 @@ const createAutomationUpdateTool = ({
         ...(patch.recurrence === undefined
           ? {}
           : { recurrence: patch.recurrence }),
+        ...(patch.startsAt === undefined
+          ? {}
+          : { startsAt: windowBoundTimestamp(patch.startsAt) }),
+        ...(patch.endsAt === undefined
+          ? {}
+          : { endsAt: windowBoundTimestamp(patch.endsAt) }),
         ...(patch.enabled === undefined ? {} : { enabled: patch.enabled }),
       };
       const automation = await automations.update(request, context);
+      const now = Date.now();
       const state = automation.enabled
-        ? `next run in ${formatAge(automation.dueAt - Date.now())}`
-        : "paused";
+        ? `next run in ${formatAge(automation.dueAt - now)}`
+        : pausedOrEndedState(automation, now);
 
       return {
         output: `automation ${automation.id} updated (${renderRecurrence(

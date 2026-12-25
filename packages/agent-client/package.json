@@ -16,6 +16,7 @@
     "@workspace/shared": "workspace:*",
     "ai": "catalog:",
     "nanoid": "catalog:",
+    "temporal-polyfill": "catalog:",
     "uuid": "catalog:",
     "zod": "catalog:"
   },

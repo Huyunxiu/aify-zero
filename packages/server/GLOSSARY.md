@@ -118,11 +118,24 @@ the last activity; it is also where a run executes.
 _Avoid_: 对话, 线程, chat, thread
 
 **Automation (自动化)**:
-A recurring task that one Bot owns: a prompt, a rule, the run settings, and an enabled flag. It is
-not a Session and it is not a Timer; it outlives the chat that made it. Each firing runs in an
+A recurring task that one Bot owns: a prompt, a **Recurrence Rule**, an optional **Firing
+Window**, the run settings, and an enabled flag. It is not a Session and it is not a Timer; it
+outlives the chat that made it. Each firing runs in an
 Automation Session, and the store writes the run session, the inbox item, and the next due time in
 one transaction.
 _Avoid_: 日程, Schedule, 周期定时器, cron, 定时任务
+
+**Recurrence Rule (重复规则)**:
+The rule that gives the firing times of an **Automation**: a fixed interval, a time on each day,
+selected days of the week, or a day of each month. A calendar rule freezes the user's
+**Time Zone** when it is written.
+_Avoid_: Schedule, cron, 调度规则, 周期表达式
+
+**Firing Window (触发窗口)**:
+The optional time range of an **Automation**. The start and the end are each optional, and a
+firing exactly at a set bound is inside the range. When no next firing fits in the window, the
+**Automation** pauses and stays in the list.
+_Avoid_: 有效期, 活动时间, Schedule window
 
 **Automation Session (自动化会话)**:
 The session of one Automation firing, with `kind = "automation"` and an `automationId`. It holds a

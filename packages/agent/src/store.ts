@@ -19,11 +19,18 @@ export { composeTimerTurn } from "./timers/notice";
 export { composeAutomationTurn } from "./automations/notice";
 export type { AutomationFiring } from "./automations/notice";
 export {
+  nextAutomationFiring,
   nextOccurrence,
   renderRecurrence,
   resolveRecurrence,
-} from "./automations/recurrence";
-export type { RecurrenceDraft, RecurrenceRule } from "./automations/recurrence";
+  sameRecurrence,
+} from "@workspace/agent-client";
+export type {
+  AutomationSchedule,
+  NextAutomationFiring,
+  RecurrenceDraft,
+  RecurrenceRule,
+} from "@workspace/agent-client";
 export type {
   AutomationCounts,
   AutomationSchedulerState,

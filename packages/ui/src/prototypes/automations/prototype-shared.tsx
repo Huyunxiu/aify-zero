@@ -33,6 +33,7 @@ export const useSchedule = (rule: RecurrenceRule): ScheduleParts => {
   const words: RecurrenceWords = {
     daily: t("automations.form.recurrenceDaily"),
     interval: t("automations.form.recurrenceInterval"),
+    monthly: t("automations.form.recurrenceMonthly"),
     weekly: t("automations.form.recurrenceWeekly"),
     weekday: (day) => t(weekdayLabel(day)),
   };
