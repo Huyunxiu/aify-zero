@@ -239,7 +239,9 @@
         "idle": "Not connected",
         "connecting": "Connecting",
         "ready": "Connected",
+        "degraded": "Degraded",
         "failed": "Failed",
+        "circuitOpen": "Circuit open",
         "needsAuth": "Needs authorization"
       },
       "delete": "Delete",
@@ -797,6 +799,7 @@
         "missing-description": "No description, so the model cannot see this skill",
         "name-mismatch": "The name differs from its folder",
         "shadowed": "Hidden by another skill with the same name",
+        "disambiguated": "Renamed with a package prefix to avoid a name conflict",
         "unparsable-front-matter": "Front matter does not parse, so the file is skipped",
         "scan-truncated": "The scan stopped at its limit"
       }

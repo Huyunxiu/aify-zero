@@ -117,11 +117,6 @@ export const bot_table = sqliteTable(
     })
       .notNull()
       .default("edit"),
-    /** Structured Allow Rules scoped to this Bot; aligns with `AllowRule` in `@workspace/agent-client`. */
-    allowRules: text("allow_rules", { mode: "json" })
-      .$type<unknown[]>()
-      .notNull()
-      .default(sql`'[]'`),
     toolGroups: text("tool_groups", { mode: "json" })
       .$type<BotToolGroupsColumn>()
       .notNull()
@@ -208,11 +203,6 @@ export const project_table = sqliteTable(
       .notNull()
       .default(sql`'[]'`),
     config: text("config", { mode: "json" }),
-    /** Structured Allow Rules scoped to this Project; aligns with `AllowRule` in `@workspace/agent-client`. */
-    allowRules: text("allow_rules", { mode: "json" })
-      .$type<unknown[]>()
-      .notNull()
-      .default(sql`'[]'`),
     /** Local-only Project bindings to host Install Records (exempt from Workspace Trust). */
     plugins: text("plugins_json", { mode: "json" })
       .$type<ProjectPluginsColumn>()
@@ -415,11 +405,6 @@ export const session_table = sqliteTable(
     })
       .notNull()
       .default("edit"),
-    /** Structured Allow Rules scoped to this session; aligns with `AllowRule` in `@workspace/agent-client`. */
-    allowRules: text("allow_rules", { mode: "json" })
-      .$type<unknown[]>()
-      .notNull()
-      .default(sql`'[]'`),
     forkedFromSessionId: text("forked_from_session_id"),
     /**
      * 派生这行的父会话，以及父会话里派生它的那次工具调用的 id。
@@ -814,16 +799,78 @@ export type DictModel = InferSelectModel<typeof dict_table>;
 export type DictInsertModel = InferInsertModel<typeof dict_table>;
 
 /**
- * MCP 授权凭据。
+ * Normalized Allow Rules across session, Project, and Bot scopes (ADR 0089 §6.2).
  *
- * 一行一类：`tokens`、`client`（动态注册信息）、`verifier`（PKCE 与 state）。
- * `generation` 每次写入加一，删除时带上读到的代次——并发刷新时晚到的删除会
- * 落空，不会删掉别人刚换来的令牌。
+ * `server_identity` is nullable: new MCP Allow Rules bind `host:<serverId>`,
+ * `install:<installId>:<serverKey>`, or `repo:<canonicalId>:<serverKey>`, while
+ * legacy `NULL` MCP rows match `host` origin only. `transport_digest` pins the
+ * `(transport.type, url | command)` identity so offline changes cannot reuse a
+ * stale rule even outside `McpHost.reconcile`.
+ */
+export const allow_rule_table = sqliteTable(
+  "allow_rule",
+  {
+    id: text("id", { length: 36 })
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    /** Aligns with `AllowRuleScope` in `@workspace/agent-client`. */
+    scope: text("scope", {
+      enum: ["session", "project", "bot"],
+    }).notNull(),
+    scopeId: text("scope_id").notNull(),
+    /** Aligns with `AllowRule["kind"]` in `@workspace/agent-client`. */
+    kind: text("kind", {
+      enum: ["command", "mcp", "path", "host", "tool"],
+    }).notNull(),
+    ruleKey: text("rule_key").notNull(),
+    /** Nullable MCP server identity (`host:<id>`, `install:<installId>:<serverKey>`, `repo:<canonicalId>:<serverKey>`). */
+    serverIdentity: text("server_identity"),
+    /** Optional deterministic digest of `(transport.type, url | command)` for MCP Allow Rules. */
+    transportDigest: text("transport_digest"),
+    /** Serialized `AllowRule` JSON payload. */
+    ruleJson: text("rule_json", { mode: "json" }).notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+  },
+  (table) => [
+    uniqueIndex("idx_allow_rule_scope_key").on(
+      table.scope,
+      table.scopeId,
+      table.ruleKey
+    ),
+    index("idx_allow_rule_scope_created").on(
+      table.scope,
+      table.scopeId,
+      table.createdAt
+    ),
+    index("idx_allow_rule_server_identity").on(table.serverIdentity),
+    index("idx_allow_rule_kind_identity").on(table.kind, table.serverIdentity),
+  ]
+);
+
+export type AllowRuleRowModel = InferSelectModel<typeof allow_rule_table>;
+export type AllowRuleRowInsertModel = InferInsertModel<typeof allow_rule_table>;
+
+/**
+ * MCP Authorization credentials scoped by server, Capability Scope, and resource URL.
+ *
+ * One row per kind (`tokens`, `client`, `verifier`). `generation` increments in SQL on
+ * every write so late invalidations cannot erase a concurrently refreshed token.
  */
 export const mcp_credential_table = sqliteTable(
   "mcp_credential",
   {
     serverId: text("server_id").notNull(),
+    /** Aligns with `CapabilityScope` (`operator`, `bot`, `project`). */
+    scope: text("scope", {
+      enum: ["operator", "bot", "project"],
+    })
+      .notNull()
+      .default("operator"),
+    scopeId: text("scope_id").notNull().default("operator"),
+    /** Canonical remote URL so different endpoints never overwrite stored tokens. */
+    resourceKey: text("resource_key").notNull().default(""),
     kind: text("kind").notNull(),
     generation: integer("generation").notNull().default(0),
     content: text("content", { mode: "json" }).notNull(),
@@ -834,7 +881,18 @@ export const mcp_credential_table = sqliteTable(
       .notNull()
       .default(sql`(unixepoch() * 1000)`),
   },
-  (table) => [primaryKey({ columns: [table.serverId, table.kind] })]
+  (table) => [
+    primaryKey({
+      columns: [
+        table.serverId,
+        table.scope,
+        table.scopeId,
+        table.resourceKey,
+        table.kind,
+      ],
+    }),
+    index("idx_mcp_credential_scope").on(table.scope, table.scopeId),
+  ]
 );
 
 export type McpCredentialModel = InferSelectModel<typeof mcp_credential_table>;

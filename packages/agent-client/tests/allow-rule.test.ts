@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import {
+  allowRuleKey,
   allowRuleSchema,
   isAllShellRule,
   normalizeCommandText,
@@ -94,5 +95,32 @@ describe(readApprovalRequestDescriptor, () => {
     });
 
     expect(descriptor).toStrictEqual({ judgeEscalation: "error" });
+  });
+});
+
+describe("MCP allow rule identity and key", () => {
+  test("parses optional serverIdentity and transportDigest and separates keys by identity", () => {
+    const legacy = allowRuleSchema.parse({
+      kind: "mcp",
+      serverName: "github",
+      toolName: "github__create_issue",
+    });
+    const hostBound = allowRuleSchema.parse({
+      kind: "mcp",
+      serverName: "github",
+      toolName: "github__create_issue",
+      serverIdentity: "host:gh-1",
+      transportDigest: "abcd1234",
+    });
+    const pluginBound = allowRuleSchema.parse({
+      kind: "mcp",
+      serverName: "github",
+      toolName: "github__create_issue",
+      serverIdentity: "install:p-1:github",
+      transportDigest: "abcd1234",
+    });
+
+    expect(allowRuleKey(legacy)).not.toBe(allowRuleKey(hostBound));
+    expect(allowRuleKey(hostBound)).not.toBe(allowRuleKey(pluginBound));
   });
 });

@@ -2,13 +2,17 @@ import { z } from "zod";
 
 import type { ToolExposure } from "./tool-contracts";
 
-/** 一行状态，给设置页看。 */
+/** Runtime connection status shown on settings and capability views. */
 export type McpServerStatus =
   | "idle"
   | "connecting"
   | "ready"
+  /** Transient timeout or network fault; retries automatically on the next Turn. */
+  | "degraded"
   | "failed"
-  /** 等用户去设置页授权；和 `failed` 分开，因为它等的是人，不是重试。 */
+  /** Three consecutive deterministic launch failures tripped the fingerprint breaker. */
+  | "circuit-open"
+  /** Waiting for the Operator to complete OAuth authorization. */
   | "needs-auth";
 
 /** 工具名前缀与工具名之间的分隔符。 */

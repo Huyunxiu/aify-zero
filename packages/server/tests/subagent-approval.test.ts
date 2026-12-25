@@ -565,6 +565,8 @@ describe("a Subagent approval over the session API", () => {
         kind: "mcp",
         serverName: "guard",
         toolName: "guard__destroy",
+        serverIdentity: "host:approval-guard",
+        transportDigest: expect.any(String),
       });
     } finally {
       await scene.close();

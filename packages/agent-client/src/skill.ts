@@ -1,3 +1,5 @@
+import type { CapabilityOrigin } from "@workspace/shared/plugin";
+
 /**
  * The raw front matter of a SKILL.md, kept as it was written. Fields beyond
  * `name` and `description` (allowed-tools, license, metadata, ...) stay here
@@ -7,6 +9,17 @@ export type SkillMetadata = Record<string, unknown>;
 
 /** Where a skill is loaded from. Built-in skills live in application code. */
 export type SkillSourceKind = "filesystem" | "database" | "builtin";
+
+/** Capability Origin of one Skill at runtime (ADR 0087, ADR 0089). */
+export type SkillOrigin = CapabilityOrigin;
+
+/** Owning managed package metadata for a `plugin` or standalone `registry` Skill. */
+export type SkillPackageIdentity = {
+  readonly kind: "plugin" | "registry";
+  readonly canonicalId: string;
+  readonly pluginName: string;
+  readonly installId?: string;
+};
 
 export type SkillCategory = "project" | "bot" | "global" | "builtin";
 
@@ -23,6 +36,8 @@ export type SkillDiagnosticCode =
   | "name-mismatch"
   /** Another skill of the same name won the lookup, so this one is unreachable. */
   | "shadowed"
+  /** Managed skill received an automatic prefix because another active package used the same bare name. */
+  | "disambiguated"
   /** The front matter did not parse, so the file produced no skill. */
   | "unparsable-front-matter"
   /** The scan stopped at a bound before it read every directory. */
@@ -46,10 +61,17 @@ export type SkillInfo = {
   metadata: SkillMetadata;
   source: SkillSourceKind;
   /**
-   * 来源优先级，数字越小越优先。加载器按 source 顺序写入；数据源可以显式
-   * 覆盖，让数据库记录排到文件系统前面。
+   * Source priority, smaller numbers rank first within the same host scope.
    */
   priority?: number;
+  /** Explicit Capability Origin (`builtin`, `host`, `registry`, or `plugin`). */
+  origin?: SkillOrigin;
+  /** Owning package metadata for managed `plugin` and standalone `registry` Skills. */
+  packageIdentity?: SkillPackageIdentity;
+  /** Bare skill name before automatic prefix disambiguation. */
+  originalName?: string;
+  /** Fully qualified lookup aliases accepted by `load-skill` for an active managed Skill. */
+  qualifiedNames?: readonly string[];
   /** The problems the scan found in this skill. Absent when it found none. */
   diagnostics?: readonly SkillDiagnostic[];
 };

@@ -3,7 +3,7 @@ import type {
   McpAuthProvider,
   McpAuthorizationFlows,
   McpAuthorizeResult,
-  McpServerConfig,
+  RuntimeMcpServer,
 } from "@workspace/agent";
 import { getErrorMessage } from "@workspace/shared/errors";
 import { logger } from "@workspace/shared/logger";
@@ -16,9 +16,9 @@ export type McpAuthorizationCallbackResult = {
 /** Dependencies injected by the runtime or test harness for OAuth callbacks. */
 export type McpAuthorizationCallbackDeps = {
   flows: Pick<McpAuthorizationFlows, "take">;
-  createProvider: (server: McpServerConfig) => McpAuthProvider | undefined;
+  createProvider: (server: RuntimeMcpServer) => McpAuthProvider | undefined;
   complete: typeof completeMcpAuthorization;
-  authorize: (server: McpServerConfig) => Promise<McpAuthorizeResult>;
+  authorize: (server: RuntimeMcpServer) => Promise<McpAuthorizeResult>;
 };
 
 /** 回调页要显示的文本。只来自这里，不来自请求。 */

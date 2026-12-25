@@ -4,18 +4,27 @@ import type { McpServerStatus } from "@workspace/agent-client";
 import { getErrorMessage } from "@workspace/shared/errors";
 import { logger } from "@workspace/shared/logger";
 
-import type { McpServerConfig } from "./config";
 import { needsMcpAuthorization, splitMcpToolName } from "./config";
 import type { McpAuthProvider, McpToolDefinition } from "./connection";
 import { isAuthorizationRequiredError, McpConnection } from "./connection";
+import {
+  classifyMcpStartupError,
+  isSameMcpServerConfig,
+  mcpPoolKey,
+  resolveMcpRuntimeMeta,
+} from "./runtime";
+import type { RuntimeMcpServer } from "./runtime";
 
-/** 没有会话在用之后，连接再留一会儿；太短会让下个回合重新握手。 */
+/** Keep an idle connection briefly so the next Turn reuses the handshake. */
 const DEFAULT_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
 
-/** 建连失败后暂时不再重试的窗口，避免每回合都去撞一个坏命令。 */
+/** Cache a deterministic startup failure briefly to avoid repeating a bad command every Turn. */
 const DEFAULT_FAILURE_RETRY_MS = 60 * 1000;
 
-/** 一行状态，给设置页看。 */
+/** Consecutive deterministic launch failures that open the per-fingerprint circuit breaker. */
+const DEFAULT_CIRCUIT_BREAKER_THRESHOLD = 3;
+
+/** Status row reported to settings and capability views. */
 export type McpServerState = {
   id: string;
   name: string;
@@ -24,7 +33,12 @@ export type McpServerState = {
   error?: string;
 };
 
-/** 一次装配拿到的工具快照。 */
+/** Scope filter passed to `resolveTool`, `hasServer`, and `findServerByName`. */
+export type McpServerScope =
+  | ReadonlySet<string>
+  | { readonly poolKeys: ReadonlySet<string> };
+
+/** Tool snapshot returned when acquiring a lease. */
 export type McpServerSnapshot = {
   status: McpServerStatus;
   tools: readonly McpToolDefinition[];
@@ -32,36 +46,33 @@ export type McpServerSnapshot = {
 };
 
 /**
- * 一次装配借到的连接。
+ * One borrowed lease on an MCP Server connection generation.
  *
- * 引用计数跟着租约走，不跟着服务器 id 走：配置一改，旧连接会被新的一代取代，
- * 但正在跑的回合手里还拿着旧的租约。按 id 记账会让这次归还算到新连接头上，
- * 旧连接于是永远等不到「可以断开」的那一刻。
+ * Reference counts stay on the generation entry rather than the server id so a
+ * retiring generation waits for every active Turn to release before closing.
  */
 export type McpLease = McpServerSnapshot & {
-  /** 调用这个租约对应的连接；连接已经不在时抛错，由工具层转成工具错误。 */
   callTool(
     toolName: string,
     input: unknown,
     options?: { abortSignal?: AbortSignal }
   ): Promise<CallToolResult>;
-  /** 归还一次 `acquire`。重复调用安全。 */
+  /** Release one `acquire` hold. Safe to call more than once. */
   release(): void;
 };
 
-/** `authorize()` 的结果：要么连上了，要么等浏览器。 */
+/** Result of `authorize()`: either connected or waiting on browser OAuth. */
 export type McpAuthorizeResult = {
   status: McpServerStatus;
   toolCount: number;
   error?: string;
-  /** `needs-auth` 时浏览器该去的地方。 */
+  /** Authorization URL captured on 401 when status is `needs-auth`. */
   url?: string;
 };
 
-/** 管理器只依赖这几个方法，测试可以塞一个内存实现进来。 */
+/** Minimal connection seam so tests can inject an in-memory connection handle. */
 export interface McpConnectionHandle {
   listTools(): Promise<readonly McpToolDefinition[]>;
-  /** 授权流程捕获到的地址；管理器在 401 之后取走。 */
   authorizationUrl?(): string | undefined;
   callTool(
     toolName: string,
@@ -72,53 +83,76 @@ export interface McpConnectionHandle {
 }
 
 export interface McpManagerOptions {
-  /** 空闲多久之后断开，默认 5 分钟。 */
+  /** Idle disconnect timeout; defaults to 5 minutes. */
   idleTimeoutMs?: number;
-  /** 失败后多久重试，默认 60 秒。 */
+  /** Retry cache window for deterministic failures before circuit open; defaults to 60 seconds. */
   failureRetryMs?: number;
-  /** 建连超时，透传给连接。 */
+  /** Consecutive deterministic launch failures before opening the circuit breaker; defaults to 3. */
+  circuitBreakerThreshold?: number;
+  /** Handshake timeout forwarded to `McpConnection`. */
   connectTimeoutMs?: number;
-  /** 测试用：替换连接的构造方式。 */
-  createConnection?: (server: McpServerConfig) => McpConnectionHandle;
-  /** 试连用的连接；默认只带令牌、不发起授权。 */
-  createProbeConnection?: (server: McpServerConfig) => McpConnectionHandle;
-  /** 远程服务器的授权 provider；`oauth` 之外的配置返回 undefined。 */
-  createAuthProvider?: (server: McpServerConfig) => McpAuthProvider | undefined;
-  /** 授权服务器变了、旧凭据已经对不上时调用；宿主用它清库。 */
-  onAuthorizationServerMismatch?: (serverId: string) => Promise<void> | void;
+  /** Test seam: replace the live connection factory. */
+  createConnection?: (server: RuntimeMcpServer) => McpConnectionHandle;
+  /** Test seam: replace the throwaway probe connection factory. */
+  createProbeConnection?: (server: RuntimeMcpServer) => McpConnectionHandle;
+  /** OAuth provider factory for remote servers; returns undefined outside `oauth`. */
+  createAuthProvider?: (
+    server: RuntimeMcpServer
+  ) => McpAuthProvider | undefined;
+  /** Invoked when stored OAuth tokens no longer match the authorization server issuer. */
+  onAuthorizationServerMismatch?: (
+    serverId: string,
+    server: RuntimeMcpServer
+  ) => Promise<void> | void;
   /** Optional text redactor applied to connection errors, probe errors, and stdio stderr. */
   redactText?: (text: string) => string;
 }
 
+type CircuitBreakerState = {
+  readonly serverId: string;
+  readonly name: string;
+  readonly configFingerprint: string;
+  consecutiveFailures: number;
+  open: boolean;
+  lastError?: string;
+};
+
 type Entry = {
-  server: McpServerConfig;
+  readonly poolKey: string;
+  readonly configFingerprint: string;
+  server: RuntimeMcpServer;
   connection: McpConnectionHandle;
   status: McpServerStatus;
   tools: readonly McpToolDefinition[];
   error?: string;
   refs: number;
-  /** The configuration changed or `invalidateServer` ran: the next `acquire` starts a new generation. */
+  /** Marked stale by `invalidateServer`: the next `acquire` opens a new generation. */
   stale: boolean;
-  /** 已被新的一代取代：最后一个租约归还时才断开。 */
+  /** Replaced by a newer generation or removed: closes when `refs` hits 0. */
   retired: boolean;
   failedAt?: number;
-  /** 最近一次 401 之后捕获到的授权地址。 */
   authorizationUrl?: string;
   idleTimer?: ReturnType<typeof setTimeout>;
-  /** 正在进行的建连与列工具；并发 acquire 共用它。 */
   pending?: Promise<McpServerSnapshot>;
 };
 
-/** 模型看到的提示：说清「做什么」，不说「哪一层抛的」。 */
 function authorizationRequiredMessage(serverName: string): string {
   return `MCP server "${serverName}" needs authorization. Open Settings, MCP servers, and authorize it again.`;
 }
 
-function sameConfig(a: McpServerConfig, b: McpServerConfig): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
+function matchesScope(
+  entry: Entry,
+  scope: McpServerScope | undefined
+): boolean {
+  if (scope === undefined) {
+    return true;
+  }
+  if ("poolKeys" in scope) {
+    return scope.poolKeys.has(entry.poolKey);
+  }
+  return scope.has(entry.server.id);
 }
 
-/** 关闭失败不该打断退出：连接已经没有用了，记一笔就够。 */
 async function closeQuietly(
   connection: McpConnectionHandle,
   serverName: string,
@@ -139,39 +173,45 @@ async function closeQuietly(
 /**
  * The process-level MCP connection manager.
  *
- * A session assembles its agent every turn, so a connection lives here instead of being
- * started again each time. Lifecycle rules:
+ * Every MCP Server (`host`, `registry`, `plugin`) pools under the single key
+ * `(canonicalServerId, effectiveConfigFingerprint)`:
  *
- * - the first `acquire` connects, and later acquires reuse the same configuration;
- * - after the last lease `release`, wait `idleTimeoutMs` before disconnecting, so the next
- *   turn can reuse the connection;
- * - after the configuration changes or `invalidateServer` runs, the next `acquire` builds a
- *   new generation; the old one waits for the turn that holds it to release, and never
- *   disconnects mid-turn;
- * - a failure result is cached for a window, so a bad command does not slow every turn.
+ * - sessions with identical effective configuration share one connection;
+ * - sessions with different tokens, headers, endpoints, or environments stay strictly isolated;
+ * - transient timeouts mark `degraded` and retry automatically on the next Turn;
+ * - three consecutive deterministic launch failures open a per-fingerprint `circuit-open`
+ *   breaker without mutating `enabled` or affecting other fingerprints;
+ * - config edits (new fingerprint), manual retry, OAuth re-auth, reload/upgrade/rollback
+ *   (`invalidateServer` / `removeServer`), or host restart reset the breaker cleanly.
  */
 export class McpManager {
   readonly #entries = new Map<string, Entry>();
-  /** 被取代但还有租约没还的旧连接。 */
   readonly #retired = new Set<Entry>();
-  readonly #createConnection: (server: McpServerConfig) => McpConnectionHandle;
+  readonly #breakers = new Map<string, CircuitBreakerState>();
+  readonly #createConnection: (server: RuntimeMcpServer) => McpConnectionHandle;
   readonly #createProbeConnection: (
-    server: McpServerConfig
+    server: RuntimeMcpServer
   ) => McpConnectionHandle;
   readonly #createAuthProvider?: (
-    server: McpServerConfig
+    server: RuntimeMcpServer
   ) => McpAuthProvider | undefined;
   readonly #onAuthorizationServerMismatch?: (
-    serverId: string
+    serverId: string,
+    server: RuntimeMcpServer
   ) => Promise<void> | void;
   readonly #redactText?: (text: string) => string;
   readonly #idleTimeoutMs: number;
   readonly #failureRetryMs: number;
+  readonly #circuitBreakerThreshold: number;
   #closed = false;
 
   constructor(options: McpManagerOptions = {}) {
     this.#idleTimeoutMs = options.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
     this.#failureRetryMs = options.failureRetryMs ?? DEFAULT_FAILURE_RETRY_MS;
+    this.#circuitBreakerThreshold = Math.max(
+      1,
+      options.circuitBreakerThreshold ?? DEFAULT_CIRCUIT_BREAKER_THRESHOLD
+    );
     this.#createAuthProvider = options.createAuthProvider;
     this.#onAuthorizationServerMismatch = options.onAuthorizationServerMismatch;
     this.#redactText = options.redactText;
@@ -199,23 +239,15 @@ export class McpManager {
         }));
   }
 
-  /**
-   * 取一个服务器的工具快照，并借出一个租约。
-   *
-   * 调用方在会话结束时必须 `release`。建连失败也返回租约，只是 `status` 为
-   * `failed`、`tools` 为空；这样「失败」和「成功」走同一条归还路径，引用计数
-   * 不会因为分支不同而失衡。
-   */
-  async acquire(server: McpServerConfig): Promise<McpLease> {
+  async acquire(server: RuntimeMcpServer): Promise<McpLease> {
     if (this.#closed) {
-      // 进程正在退出：不再拉起子进程，但没有工具这件事不该变成异常。
       return {
         status: "failed",
         tools: [],
         error: "MCP manager is closed",
         callTool: () => Promise.reject(new Error("MCP manager is closed")),
         release: () => {
-          // 没有借到东西，不必归还。
+          // Nothing was borrowed.
         },
       };
     }
@@ -228,19 +260,14 @@ export class McpManager {
     return this.#lease(entry, snapshot);
   }
 
-  /**
-   * 为一个服务器发起授权。
-   *
-   * 先换代再建连：上一次的失败窗口与旧令牌都不该影响这一次。撞 401 时把
-   * provider 捕获的授权地址交回去，由界面打开浏览器；连上了就顺手把状态刷
-   * 成 `ready`，用户不用等下一个回合。
-   */
-  async authorize(server: McpServerConfig): Promise<McpAuthorizeResult> {
+  async authorize(server: RuntimeMcpServer): Promise<McpAuthorizeResult> {
     if (this.#closed) {
       return { status: "failed", toolCount: 0, error: "MCP manager is closed" };
     }
 
-    this.#retireCurrent(server.id);
+    const poolKey = mcpPoolKey(server);
+    this.#breakers.delete(poolKey);
+    this.#retireByPoolKey(poolKey);
     const entry = this.#entry(server);
     entry.refs += 1;
     this.#clearIdle(entry);
@@ -259,76 +286,109 @@ export class McpManager {
   }
 
   /**
-   * 让一个服务器换代。
-   *
-   * 撤销授权、改了地址这类事只影响一个服务器，不该把所有连接一起打上失效
-   * 标记——别的服务器正在跑的回合会因此白重连一次。
-   *
-   * @param options.resetStatus - 连状态一起清掉。撤销授权时要它：令牌已经
-   * 没了，界面上还写着「已连接」就是在骗人。
+   * Manually reset circuit-breaker state and retire failed or open slots so the
+   * next `acquire` reconnects cleanly.
+   */
+  retryServer(serverId: string, configFingerprint?: string): void {
+    this.#clearBreakers(serverId, configFingerprint);
+    for (const entry of this.#matchingEntries(serverId, configFingerprint)) {
+      this.#retire(entry);
+    }
+  }
+
+  /**
+   * Mark matching server slots stale so the next `acquire` builds a fresh generation,
+   * and reset their circuit breakers.
    */
   invalidateServer(
     serverId: string,
-    options: { resetStatus?: boolean } = {}
+    options: { resetStatus?: boolean; configFingerprint?: string } = {}
   ): void {
-    const entry = this.#entries.get(serverId);
-    if (entry === undefined) {
-      return;
-    }
+    this.#clearBreakers(serverId, options.configFingerprint);
 
-    entry.stale = true;
-    entry.failedAt = undefined;
+    for (const entry of this.#matchingEntries(
+      serverId,
+      options.configFingerprint
+    )) {
+      entry.stale = true;
+      entry.failedAt = undefined;
 
-    if (options.resetStatus === true) {
-      entry.status = "idle";
-      entry.tools = [];
-      entry.error = undefined;
-      entry.authorizationUrl = undefined;
+      if (options.resetStatus === true) {
+        entry.status = "idle";
+        entry.tools = [];
+        entry.error = undefined;
+        entry.authorizationUrl = undefined;
+      }
     }
   }
 
   /**
-   * Retire and remove a server entry.
-   *
-   * Closes immediately when no leases are active; otherwise marks it retired so
-   * the final lease release closes the connection cleanly.
+   * Retire and remove matching server slots (all fingerprints for `serverId`, or
+   * one specific `configFingerprint`), resetting their circuit breakers.
    */
-  async removeServer(serverId: string): Promise<void> {
-    const entry = this.#entries.get(serverId);
-    if (entry === undefined) {
-      return;
+  async removeServer(
+    serverId: string,
+    configFingerprint?: string
+  ): Promise<void> {
+    this.#clearBreakers(serverId, configFingerprint);
+    const matching = this.#matchingEntries(serverId, configFingerprint);
+    const idleToClose: Entry[] = [];
+
+    for (const entry of matching) {
+      entry.retired = true;
+      entry.stale = true;
+      this.#clearIdle(entry);
+      this.#entries.delete(entry.poolKey);
+
+      if (entry.refs === 0) {
+        idleToClose.push(entry);
+      } else {
+        this.#retired.add(entry);
+      }
     }
 
-    entry.retired = true;
-    entry.stale = true;
-    this.#clearIdle(entry);
-    this.#entries.delete(serverId);
-
-    if (entry.refs === 0) {
-      await this.#closeEntry(entry);
-      return;
-    }
-
-    this.#retired.add(entry);
+    await Promise.all(idleToClose.map((entry) => this.#closeEntry(entry)));
   }
 
   /**
-   * 从工具名找回它属于哪个服务器、带什么注解。
-   *
-   * 审批就靠这一眼：名字是唯一在调用时还带着的信息。旧一代的连接也要查，
-   * 否则配置保存后，正在跑的回合会突然「查不到注解」。
+   * Retire and remove every server slot whose `server.id` starts with `prefix`,
+   * resetting their circuit breakers.
    */
+  async removeServersByPrefix(prefix: string): Promise<void> {
+    for (const [poolKey, breaker] of this.#breakers.entries()) {
+      if (breaker.serverId.startsWith(prefix)) {
+        this.#breakers.delete(poolKey);
+      }
+    }
+    const idleToClose: Entry[] = [];
+    for (const entry of this.#entries.values()) {
+      if (!entry.server.id.startsWith(prefix)) {
+        continue;
+      }
+      entry.retired = true;
+      entry.stale = true;
+      this.#clearIdle(entry);
+      this.#entries.delete(entry.poolKey);
+      if (entry.refs === 0) {
+        idleToClose.push(entry);
+      } else {
+        this.#retired.add(entry);
+      }
+    }
+    await Promise.all(idleToClose.map((entry) => this.#closeEntry(entry)));
+  }
+
   resolveTool(
     fullName: string,
-    serverIds?: ReadonlySet<string>
-  ): { server: McpServerConfig; definition: McpToolDefinition } | undefined {
+    scope?: McpServerScope
+  ): { server: RuntimeMcpServer; definition: McpToolDefinition } | undefined {
     const parsed = splitMcpToolName(fullName);
     if (!parsed) {
       return undefined;
     }
 
     for (const entry of this.#knownEntries()) {
-      if (serverIds !== undefined && !serverIds.has(entry.server.id)) {
+      if (!matchesScope(entry, scope)) {
         continue;
       }
       if (entry.server.name !== parsed.serverName) {
@@ -346,36 +406,61 @@ export class McpManager {
     return undefined;
   }
 
-  /** 这个前缀是不是一个已知的服务器；用来区分「别人的工具」和「自己的旧工具」。 */
-  hasServer(serverName: string, serverIds?: ReadonlySet<string>): boolean {
-    return this.#knownEntries().some(
-      (entry) =>
-        entry.server.name === serverName &&
-        (serverIds === undefined || serverIds.has(entry.server.id))
-    );
+  /** Find one active or retiring server matching `serverName` within `scope`. */
+  findServerByName(
+    serverName: string,
+    scope?: McpServerScope
+  ): RuntimeMcpServer | undefined {
+    for (const entry of this.#knownEntries()) {
+      if (!matchesScope(entry, scope)) {
+        continue;
+      }
+      if (entry.server.name === serverName) {
+        return entry.server;
+      }
+    }
+    return undefined;
   }
 
-  /** 每个已配置服务器一行状态；没连过的算 `idle`。 */
-  statuses(servers: readonly McpServerConfig[] = []): McpServerState[] {
+  hasServer(serverName: string, scope?: McpServerScope): boolean {
+    return this.findServerByName(serverName, scope) !== undefined;
+  }
+
+  statuses(servers: readonly RuntimeMcpServer[] = []): McpServerState[] {
     return servers.map((server) => {
-      const entry = this.#entries.get(server.id);
+      const poolKey = mcpPoolKey(server);
+      const entry = this.#entries.get(poolKey);
+      if (entry !== undefined) {
+        return {
+          id: server.id,
+          name: server.name,
+          status: entry.status,
+          toolCount: entry.tools.length,
+          error: entry.error,
+        };
+      }
+      const breaker = this.#breakers.get(poolKey);
+      if (breaker?.open) {
+        return {
+          id: server.id,
+          name: server.name,
+          status: "circuit-open",
+          toolCount: 0,
+          error: breaker.lastError,
+        };
+      }
       return {
         id: server.id,
         name: server.name,
-        status: entry?.status ?? "idle",
-        toolCount: entry?.tools.length ?? 0,
-        error: entry?.error,
+        status: "idle",
+        toolCount: 0,
+        error: undefined,
       };
     });
   }
 
-  /**
-   * 试连一次：起一个临时连接，列工具，然后立刻收掉。
-   *
-   * 不改动已有连接，所以编辑弹窗里可以随便试。
-   */
   async test(
-    server: McpServerConfig
+    server: RuntimeMcpServer
   ): Promise<{ ok: boolean; toolCount: number; error?: string }> {
     const connection = this.#createProbeConnection(server);
 
@@ -395,19 +480,50 @@ export class McpManager {
     }
   }
 
-  /** 收掉所有连接。进程退出时调用。 */
   async close(): Promise<void> {
     this.#closed = true;
     const entries = [...this.#knownEntries()];
     this.#entries.clear();
     this.#retired.clear();
+    this.#breakers.clear();
 
     await Promise.all(entries.map((entry) => this.#closeEntry(entry)));
   }
 
-  /** 让某个服务器的当前一代退场；没有就什么都不做。 */
-  #retireCurrent(serverId: string): void {
-    const existing = this.#entries.get(serverId);
+  #matchingEntries(serverId: string, configFingerprint?: string): Entry[] {
+    const matches: Entry[] = [];
+    for (const entry of this.#entries.values()) {
+      if (entry.server.id !== serverId) {
+        continue;
+      }
+      if (
+        configFingerprint !== undefined &&
+        entry.configFingerprint !== configFingerprint
+      ) {
+        continue;
+      }
+      matches.push(entry);
+    }
+    return matches;
+  }
+
+  #clearBreakers(serverId: string, configFingerprint?: string): void {
+    for (const [poolKey, breaker] of this.#breakers.entries()) {
+      if (breaker.serverId !== serverId) {
+        continue;
+      }
+      if (
+        configFingerprint !== undefined &&
+        breaker.configFingerprint !== configFingerprint
+      ) {
+        continue;
+      }
+      this.#breakers.delete(poolKey);
+    }
+  }
+
+  #retireByPoolKey(poolKey: string): void {
+    const existing = this.#entries.get(poolKey);
     if (existing !== undefined) {
       this.#retire(existing);
     }
@@ -432,8 +548,10 @@ export class McpManager {
           return await entry.connection.callTool(toolName, input, options);
         } catch (error) {
           if (error instanceof AuthorizationServerMismatchError) {
-            // 运行期刷新时才发现授权服务器换了：旧凭据已经没用，删掉再等用户授权。
-            await this.#onAuthorizationServerMismatch?.(entry.server.id);
+            await this.#onAuthorizationServerMismatch?.(
+              entry.server.id,
+              entry.server
+            );
             this.#enterNeedsAuth(entry);
             throw new Error(authorizationRequiredMessage(entry.server.name), {
               cause: error,
@@ -462,20 +580,24 @@ export class McpManager {
     };
   }
 
-  /** 建连并取工具表；失败留在 entry 上，交给失败窗口。 */
   async #snapshot(entry: Entry): Promise<McpServerSnapshot> {
+    const breaker = this.#breakers.get(entry.poolKey);
+    if (breaker?.open) {
+      entry.status = "circuit-open";
+      entry.tools = [];
+      entry.error = breaker.lastError;
+      return { status: "circuit-open", tools: [], error: entry.error };
+    }
+
     if (entry.status === "ready") {
       return { status: "ready", tools: entry.tools };
     }
 
     if (entry.status === "connecting" && entry.pending) {
-      // 同一回合里两个会话同时装配：共用一次握手，不要再拉一个进程。
       return await entry.pending;
     }
 
     if (entry.status === "needs-auth") {
-      // 等用户动手，不按时间重试：重试会重新发现元数据、再注册一个客户端，
-      // 而用户根本没打算授权。换代只发生在点授权、撤销或改配置时。
       return { status: "needs-auth", tools: [], error: undefined };
     }
 
@@ -495,6 +617,7 @@ export class McpManager {
   async #connect(entry: Entry): Promise<McpServerSnapshot> {
     try {
       const tools = await entry.connection.listTools();
+      this.#breakers.delete(entry.poolKey);
       entry.tools = tools;
       entry.status = "ready";
       entry.error = undefined;
@@ -502,8 +625,11 @@ export class McpManager {
       return { status: "ready", tools };
     } catch (error) {
       if (error instanceof AuthorizationServerMismatchError) {
-        // 令牌认的授权服务器和新元数据不一致：删掉旧凭据，让用户重新授权。
-        await this.#onAuthorizationServerMismatch?.(entry.server.id);
+        this.#breakers.delete(entry.poolKey);
+        await this.#onAuthorizationServerMismatch?.(
+          entry.server.id,
+          entry.server
+        );
         this.#enterNeedsAuth(entry);
         await closeQuietly(
           entry.connection,
@@ -517,6 +643,7 @@ export class McpManager {
         needsMcpAuthorization(entry.server) &&
         isAuthorizationRequiredError(error)
       ) {
+        this.#breakers.delete(entry.poolKey);
         this.#enterNeedsAuth(entry);
         await closeQuietly(
           entry.connection,
@@ -526,27 +653,55 @@ export class McpManager {
         return { status: "needs-auth", tools: [], error: undefined };
       }
 
-      entry.status = "failed";
-      entry.failedAt = Date.now();
       const rawError = getErrorMessage(error);
-      entry.error =
+      const redactedError =
         rawError !== undefined && this.#redactText
           ? this.#redactText(rawError)
           : rawError;
+      const failureKind = classifyMcpStartupError(error);
+
+      if (failureKind === "transient") {
+        entry.status = "degraded";
+        entry.failedAt = undefined;
+        entry.error = redactedError;
+        logger.warn(
+          `[mcp] server "${entry.server.name}" degraded on transient error: ${entry.error}`
+        );
+        await closeQuietly(
+          entry.connection,
+          entry.server.name,
+          this.#redactText
+        );
+        return { status: "degraded", tools: [], error: entry.error };
+      }
+
+      const breaker = this.#breakers.get(entry.poolKey) ?? {
+        serverId: entry.server.id,
+        name: entry.server.name,
+        configFingerprint: entry.configFingerprint,
+        consecutiveFailures: 0,
+        open: false,
+      };
+      breaker.consecutiveFailures += 1;
+      breaker.lastError = redactedError;
+      if (breaker.consecutiveFailures >= this.#circuitBreakerThreshold) {
+        breaker.open = true;
+      }
+      this.#breakers.set(entry.poolKey, breaker);
+
+      entry.status = breaker.open ? "circuit-open" : "failed";
+      entry.failedAt = Date.now();
+      entry.error = redactedError;
       logger.warn(
-        `[mcp] server "${entry.server.name}" failed to start: ${entry.error}`
+        breaker.open
+          ? `[mcp] server "${entry.server.name}" circuit breaker opened after ${breaker.consecutiveFailures} deterministic failure(s): ${entry.error}`
+          : `[mcp] server "${entry.server.name}" failed to start: ${entry.error}`
       );
       await closeQuietly(entry.connection, entry.server.name, this.#redactText);
-      return { status: "failed", tools: [], error: entry.error };
+      return { status: entry.status, tools: [], error: entry.error };
     }
   }
 
-  /**
-   * 把一代连接标成「等用户授权」。
-   *
-   * 授权地址要在关闭连接之前取走：provider 活在连接对象上。状态自己说明问题，
-   * 错误一栏留给真正的失败，否则界面会用英文重复一遍。
-   */
   #enterNeedsAuth(entry: Entry): void {
     entry.authorizationUrl = entry.connection.authorizationUrl?.();
     entry.status = "needs-auth";
@@ -554,7 +709,6 @@ export class McpManager {
     logger.info(`[mcp] server "${entry.server.name}" needs authorization`);
   }
 
-  /** 归还一次借出。引用归零时，被取代的连接立刻断，其余等空闲计时。 */
   #release(entry: Entry): void {
     entry.refs = Math.max(0, entry.refs - 1);
     if (entry.refs > 0) {
@@ -569,17 +723,20 @@ export class McpManager {
     this.#scheduleIdle(entry);
   }
 
-  /** 取当前一代；配置变了或被标记失效就先换代。 */
-  #entry(server: McpServerConfig): Entry {
-    const existing = this.#entries.get(server.id);
+  #entry(server: RuntimeMcpServer): Entry {
+    const meta = resolveMcpRuntimeMeta(server);
+    const poolKey = mcpPoolKey(server);
+    const existing = this.#entries.get(poolKey);
     if (existing) {
-      if (!existing.stale && sameConfig(existing.server, server)) {
+      if (!existing.stale && isSameMcpServerConfig(existing.server, server)) {
         return existing;
       }
       this.#retire(existing);
     }
 
     const entry: Entry = {
+      poolKey,
+      configFingerprint: meta.configFingerprint,
       server,
       connection: this.#createConnection(server),
       status: "idle",
@@ -588,22 +745,16 @@ export class McpManager {
       stale: false,
       retired: false,
     };
-    this.#entries.set(server.id, entry);
+    this.#entries.set(poolKey, entry);
     return entry;
   }
 
-  /**
-   * 把一代连接标记为被取代。
-   *
-   * 没有租约时立刻断开；还有租约时只登记，等最后一个 `release` 再断——中途
-   * 断开会让正在跑的回合在调用工具时撞上「not connected」。
-   */
   #retire(entry: Entry): void {
     entry.retired = true;
     entry.stale = true;
     this.#clearIdle(entry);
-    if (this.#entries.get(entry.server.id) === entry) {
-      this.#entries.delete(entry.server.id);
+    if (this.#entries.get(entry.poolKey) === entry) {
+      this.#entries.delete(entry.poolKey);
     }
 
     if (entry.refs === 0) {
@@ -633,7 +784,6 @@ export class McpManager {
       }
       void this.#closeEntry(entry);
     }, this.#idleTimeoutMs);
-    // 不要让一个空闲计时器拖住进程退出。
     timer.unref?.();
     entry.idleTimer = timer;
   }
@@ -647,10 +797,10 @@ export class McpManager {
 
   async #closeEntry(entry: Entry): Promise<void> {
     this.#clearIdle(entry);
-    if (this.#entries.get(entry.server.id) === entry) {
-      this.#entries.delete(entry.server.id);
+    if (this.#entries.get(entry.poolKey) === entry) {
+      this.#entries.delete(entry.poolKey);
     }
     this.#retired.delete(entry);
-    await closeQuietly(entry.connection, entry.server.name);
+    await closeQuietly(entry.connection, entry.server.name, this.#redactText);
   }
 }

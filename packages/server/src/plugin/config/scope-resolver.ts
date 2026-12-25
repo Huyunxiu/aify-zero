@@ -21,6 +21,93 @@ export interface ResolveActiveInstallIdsInput {
 }
 
 /**
+ * Resolve every active Install Record together with its most specific activating
+ * Capability Scope (`project` > `bot` > `operator`).
+ *
+ * Used both for `Skill` scope precedence (ADR 0089 §6.1) and for scoped OAuth
+ * credential partitioning.
+ */
+export function resolveActiveInstallScopes(
+  input: ResolveActiveInstallIdsInput
+): Map<string, CapabilityScope> {
+  const botIncluded = new Set(input.botPlugins.installIds);
+  const botDisabled = new Set(input.botPlugins.disabledInstallIds);
+  const projectIncluded = new Set(input.projectPlugins?.installIds);
+  const projectDisabled = new Set(input.projectPlugins?.disabledInstallIds);
+  const repoCanonicals = new Set(input.trustedRepoCanonicalIds);
+
+  const scopeByInstallId = new Map<string, CapabilityScope>();
+
+  const promoteScope = (installId: string, candidate: CapabilityScope) => {
+    const existing = scopeByInstallId.get(installId);
+    if (
+      existing === undefined ||
+      SCOPE_RANK[candidate] > SCOPE_RANK[existing]
+    ) {
+      scopeByInstallId.set(installId, candidate);
+    }
+  };
+
+  for (const record of input.records) {
+    if (!record.enabled || record.status !== "active") {
+      continue;
+    }
+    if (projectDisabled.has(record.installId)) {
+      continue;
+    }
+
+    const enabledByProject =
+      projectIncluded.has(record.installId) ||
+      repoCanonicals.has(record.canonicalId);
+    if (enabledByProject) {
+      promoteScope(record.installId, "project");
+    }
+
+    if (!botDisabled.has(record.installId)) {
+      if (botIncluded.has(record.installId)) {
+        promoteScope(record.installId, "bot");
+      } else if (
+        input.botPlugins.mode === "all" &&
+        record.defaultForAllBots &&
+        record.installedBy !== "dependency"
+      ) {
+        promoteScope(record.installId, "operator");
+      }
+    }
+  }
+
+  // Transitively activate shared `registryDependencies`, inheriting the highest scope of their active dependents.
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const record of input.records) {
+      if (!record.enabled || record.status !== "active") {
+        continue;
+      }
+      if (
+        botDisabled.has(record.installId) ||
+        projectDisabled.has(record.installId)
+      ) {
+        continue;
+      }
+      for (const parentId of record.dependents) {
+        const parentScope = scopeByInstallId.get(parentId);
+        if (parentScope === undefined) {
+          continue;
+        }
+        const before = scopeByInstallId.get(record.installId);
+        promoteScope(record.installId, parentScope);
+        if (scopeByInstallId.get(record.installId) !== before) {
+          changed = true;
+        }
+      }
+    }
+  }
+
+  return scopeByInstallId;
+}
+
+/**
  * Single Install Library activation resolver across `Operator`, `Bot`, and `Project` scopes.
  *
  * Rules (ADR 0089 §5.4):
@@ -36,66 +123,9 @@ export interface ResolveActiveInstallIdsInput {
 export function resolveActiveInstallIds(
   input: ResolveActiveInstallIdsInput
 ): string[] {
-  const botIncluded = new Set(input.botPlugins.installIds);
-  const botDisabled = new Set(input.botPlugins.disabledInstallIds);
-  const projectIncluded = new Set(input.projectPlugins?.installIds);
-  const projectDisabled = new Set(input.projectPlugins?.disabledInstallIds);
-  const repoCanonicals = new Set(input.trustedRepoCanonicalIds);
-
-  const activeSet = new Set<string>();
-
-  for (const record of input.records) {
-    if (!record.enabled || record.status !== "active") {
-      continue;
-    }
-
-    let enabledByBot = false;
-    if (!botDisabled.has(record.installId)) {
-      if (input.botPlugins.mode === "all") {
-        enabledByBot =
-          (record.defaultForAllBots && record.installedBy !== "dependency") ||
-          botIncluded.has(record.installId);
-      } else {
-        enabledByBot = botIncluded.has(record.installId);
-      }
-    }
-
-    const enabledByProject =
-      projectIncluded.has(record.installId) ||
-      repoCanonicals.has(record.canonicalId);
-
-    const disabledByProject = projectDisabled.has(record.installId);
-    if ((enabledByBot || enabledByProject) && !disabledByProject) {
-      activeSet.add(record.installId);
-    }
-  }
-
-  // Transitively activate shared `registryDependencies` required by any active parent record.
-  let added = true;
-  while (added) {
-    added = false;
-    for (const record of input.records) {
-      if (activeSet.has(record.installId)) {
-        continue;
-      }
-      if (!record.enabled || record.status !== "active") {
-        continue;
-      }
-      if (
-        botDisabled.has(record.installId) ||
-        projectDisabled.has(record.installId)
-      ) {
-        continue;
-      }
-      if (record.dependents.some((parentId) => activeSet.has(parentId))) {
-        activeSet.add(record.installId);
-        added = true;
-      }
-    }
-  }
-
+  const scopeByInstallId = resolveActiveInstallScopes(input);
   return input.records
-    .filter((record) => activeSet.has(record.installId))
+    .filter((record) => scopeByInstallId.has(record.installId))
     .map((record) => record.installId);
 }
 

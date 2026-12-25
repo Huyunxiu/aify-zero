@@ -26,6 +26,7 @@ import type { LoadedPluginMcpServer } from "../manifest-loader";
 import {
   mapLoadFailureToApiError,
   resolvePluginMcpRuntimeName,
+  suggestFreeMcpRuntimeName,
 } from "../plugin.service";
 import type { PluginOverviewItem, PluginService } from "../plugin.service";
 import { assertImmutableLockPin } from "../registry/integrity";
@@ -42,6 +43,8 @@ export interface CreatePluginInstallManagerOptions {
     installId: string,
     botIds: readonly string[]
   ) => Promise<void>;
+  /** Optional host global MCP server names used to flag standalone `runtimeName` collisions in `previewInstall`. */
+  readonly listHostMcpNames?: () => Promise<readonly string[]>;
   readonly currentHostVersion?: string;
 }
 
@@ -98,6 +101,7 @@ function summarizeMcpServers(
   canonicalId: string,
   pluginName: string,
   servers: readonly LoadedPluginMcpServer[],
+  takenNames: ReadonlySet<string>,
   customRuntimeName?: string
 ) {
   return servers.map((server) => {
@@ -109,6 +113,15 @@ function summarizeMcpServers(
       serverCount: servers.length,
       runtimeName: customRuntimeName,
     });
+    const nameConflict = takenNames.has(runtimeName);
+    const suggestedRuntimeName =
+      nameConflict && kind === "mcp-server"
+        ? suggestFreeMcpRuntimeName(
+            runtimeName,
+            takenNames,
+            `${canonicalId}:${server.serverKey}`
+          )
+        : undefined;
     return {
       serverKey: server.serverKey,
       runtimeName,
@@ -116,6 +129,8 @@ function summarizeMcpServers(
       ...(server.transport.type === "stdio"
         ? { command: server.transport.command }
         : { url: server.transport.url }),
+      ...(nameConflict ? { nameConflict: true } : {}),
+      ...(suggestedRuntimeName === undefined ? {} : { suggestedRuntimeName }),
     };
   });
 }
@@ -274,6 +289,10 @@ export function createPluginInstallManager(
       input: Pick<InstallRegistryItemInput, "item" | "pin" | "runtimeName">
     ): Promise<InstallPlanPreview> {
       const existingRecords = await repo.listAll();
+      const takenMcpNames = new Set<string>(await options.listHostMcpNames?.());
+      for (const active of pluginService.getActiveMcpServers()) {
+        takenMcpNames.add(active.name);
+      }
       const dag = await resolveInstallDag({
         rootRef: input.item,
         rootPin: input.pin,
@@ -353,8 +372,12 @@ export function createPluginInstallManager(
             node.canonicalId,
             loaded.manifest.name,
             loaded.mcpServers,
+            takenMcpNames,
             customRuntimeName
           );
+          for (const srv of mcpServers) {
+            takenMcpNames.add(srv.runtimeName);
+          }
           const hooks = flattenHooks(loaded.hooks);
           const requiredConfigKeys = extractRequiredConfigKeys(
             loaded.manifest.config

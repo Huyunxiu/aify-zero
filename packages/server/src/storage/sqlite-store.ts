@@ -36,13 +36,14 @@ import type {
   TurnSummaryEntry,
   TurnWrite,
 } from "@workspace/agent/store";
-import type { Database, SessionInsertModel, SessionModel } from "@workspace/db";
+import type { Database, SessionModel } from "@workspace/db";
 
 import type { MemoryLifecycleEvent } from "../memory/adapter";
 import type {
   OutboxCandidate,
   OutboxStore as OutboxPort,
 } from "../outbox/types";
+import type { AllowRuleRepository } from "./allow-rule.repository";
 import type { ForkArtifactReferences } from "./artifact-fork-references";
 import { SqliteEventLog } from "./event-log/sqlite";
 import type { SessionEventLog } from "./event-log/types";
@@ -57,7 +58,7 @@ import { createSessionLocks } from "./session-lock";
 import type { SessionLocks } from "./session-lock";
 import { SessionMaintenance } from "./session-maintenance";
 import { SessionStore } from "./session-store";
-import type { StoredSessionModel } from "./session-store";
+import type { SaveSessionInput, StoredSessionModel } from "./session-store";
 import { StepStore } from "./step-store";
 import { TimerStore } from "./timer-store";
 import { TranscriptIndex } from "./transcript-index";
@@ -87,6 +88,8 @@ export type SQLiteStoreOptions = {
   readonly locks?: SessionLocks;
   /** The idle days before a hot log becomes cold; 0 disables compression. */
   readonly compressIdleDays?: number;
+  /** Shared normalized Allow Rule repository; defaults to one bound to `db`. */
+  readonly allowRules?: AllowRuleRepository;
   /**
    * Receives one neutral lifecycle event after a session write lands.
    *
@@ -137,7 +140,7 @@ export class SQLiteStore
     const locks = options.locks ?? createSessionLocks();
     const eventLog = options.eventLog ?? new SqliteEventLog(db, locks);
     this.#transcripts = new TranscriptIndex(db);
-    this.#sessions = new SessionStore(db);
+    this.#sessions = new SessionStore(db, options.allowRules);
     const onTurnSettled = async (settled: SettledTurn): Promise<void> => {
       await this.#transcripts.indexSettledTurn(settled);
     };
@@ -282,7 +285,7 @@ export class SQLiteStore
     return await this.#sessions.listSessionsHoldingAnAnswer();
   }
 
-  async saveSession(session: SessionInsertModel): Promise<boolean> {
+  async saveSession(session: SaveSessionInput): Promise<boolean> {
     return await this.#lifecycle.saveSession(session);
   }
 

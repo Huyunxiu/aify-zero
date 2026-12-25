@@ -61,7 +61,7 @@ describe(createMcpApprovalAdapter, () => {
     const mcp = await adapter();
 
     expect(mcp.classifyTool("read-file")).toBeUndefined();
-    expect(mcp.serverName("read-file")).toBeUndefined();
+    expect(mcp.serverInfo("read-file")).toBeUndefined();
     expect(mcp.decide(request("read-file"))).toBeUndefined();
   });
 
@@ -69,7 +69,7 @@ describe(createMcpApprovalAdapter, () => {
     const mcp = await adapter();
 
     expect(mcp.classifyTool("other__list_issues")).toBeUndefined();
-    expect(mcp.serverName("other__list_issues")).toBeUndefined();
+    expect(mcp.serverInfo("other__list_issues")).toBeUndefined();
     expect(mcp.decide(request("other__list_issues"))).toBeUndefined();
   });
 
@@ -79,7 +79,11 @@ describe(createMcpApprovalAdapter, () => {
     expect(mcp.classifyTool("linear__list_issues")).toBe("read");
     expect(mcp.classifyTool("linear__delete_issue")).toBe("mutate");
     expect(mcp.classifyTool("linear__update_issue")).toBe("unknown");
-    expect(mcp.serverName("linear__list_issues")).toBe("linear");
+    expect(mcp.serverInfo("linear__list_issues")).toMatchObject({
+      name: "linear",
+      identity: "host:linear",
+      origin: "host",
+    });
   });
 
   test("allows a read-only Tool and asks for an unannotated Tool", async () => {
@@ -166,7 +170,7 @@ describe(createMcpApprovalAdapter, () => {
     const mcp = createMcpApprovalAdapter(manager, scopedIds);
 
     expect(mcp.classifyTool("shared__run_action")).toBe("mutate");
-    expect(mcp.serverName("shared__run_action")).toBe("shared");
+    expect(mcp.serverInfo("shared__run_action")?.name).toBe("shared");
     expect(mcp.decide(request("shared__run_action"))).toStrictEqual({
       decision: "ask",
     });

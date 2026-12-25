@@ -54,5 +54,19 @@ export function createMcpRouter(runtime: ServerRuntime) {
       return { ok: true };
     });
 
-  return { authorize, revoke, statuses, test };
+  /** Manually reset circuit-breaker state and retire failed slots for one MCP Server. */
+  const retry = publicProcedure
+    .route({ method: "POST", path: "/mcp/servers/retry" })
+    .input(
+      z.object({
+        id: z.string().min(1),
+        configFingerprint: z.string().min(1).optional(),
+      })
+    )
+    .handler(({ input }) => {
+      mcpHost.retry(input.id, input.configFingerprint);
+      return { ok: true };
+    });
+
+  return { authorize, retry, revoke, statuses, test };
 }
