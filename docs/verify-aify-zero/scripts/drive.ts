@@ -18,7 +18,7 @@ import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { FORBIDDEN_SUBAGENT_TOOLS } from "@workspace/agent";
 import { SUBAGENT_NOTICE_STEP_SOURCE } from "@workspace/agent-client";
 
@@ -930,6 +930,20 @@ const AUTOMATIONS_SCENARIO = "docs/verify-aify-zero/scenes/automations.json";
 /** The Prompt this pass writes; the run notices it carries. */
 const AUTOMATION_PROMPT = "Check that the nightly build passed.";
 
+const typeTime = async (
+  page: Page,
+  group: Locator,
+  digits: string
+): Promise<void> => {
+  await group.getByRole("spinbutton").first().click();
+  await page.keyboard.type(digits);
+};
+
+const commitDate = async (input: Locator, text: string): Promise<void> => {
+  await input.fill(text);
+  await input.press("Enter");
+};
+
 /**
  * Automations: the subpage creates one, Run now opens its run in the Session
  * Island, and delete takes both away.
@@ -979,8 +993,22 @@ const driveAutomations = async (context: DriveContext): Promise<void> => {
   await page
     .getByRole("switch", { name: "Limit to a date range", exact: true })
     .click();
-  await page.getByLabel("Starts", { exact: true }).fill("2099-01-01T00:00");
-  await page.getByLabel("Ends", { exact: true }).fill("2099-12-31T23:59");
+  const startsDate = page.getByLabel("Starts date", { exact: true });
+  const endsDate = page.getByLabel("Ends date", { exact: true });
+  await expect(startsDate).not.toHaveValue("");
+  await expect(endsDate).not.toHaveValue("");
+  await commitDate(startsDate, "01/01/2099");
+  await commitDate(endsDate, "12/31/2099");
+  await typeTime(
+    page,
+    page.getByRole("group", { name: "Starts time", exact: true }),
+    "1200a"
+  );
+  await typeTime(
+    page,
+    page.getByRole("group", { name: "Ends time", exact: true }),
+    "1159p"
+  );
 
   // A trigger reads the label a person picked, and the Time Zone line never
   // prints a raw setting.
@@ -1000,7 +1028,9 @@ const driveAutomations = async (context: DriveContext): Promise<void> => {
   await expect(
     page.getByRole("heading", { name: AUTOMATION_PROMPT, exact: true })
   ).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByText("No runs yet")).toBeVisible();
+  await expect(
+    page.getByRole("radio", { name: "Overview", exact: true })
+  ).toHaveAttribute("aria-checked", "true");
 
   const created = await postRpc(state, "automation/list", {});
   const automations =
@@ -1125,6 +1155,14 @@ const driveAutomations = async (context: DriveContext): Promise<void> => {
     new RegExp(`/automations/${automationId}$`, "u"),
     { timeout: 20_000 }
   );
+  await expect(
+    page.getByRole("radio", { name: "Overview", exact: true })
+  ).toHaveAttribute("aria-checked", "true");
+
+  await page.getByRole("radio", { name: /Run history/u }).click();
+  await expect(
+    page.getByRole("radio", { name: /Run history/u })
+  ).toHaveAttribute("aria-checked", "true");
 
   // The selected run opens in the Run history view, in a Session Island of its
   // own beside the Automation page.
@@ -1158,12 +1196,10 @@ const driveAutomations = async (context: DriveContext): Promise<void> => {
     new RegExp(`/automations/${automationId}$`, "u"),
     { timeout: 20_000 }
   );
-  await expect(page.locator(".island:visible")).toHaveCount(1);
   await expect(
-    page
-      .getByRole("button", { name: /\d{4}-\d{2}-\d{2} \d{2}:\d{2} · /u })
-      .first()
-  ).not.toHaveAttribute("aria-current", "true");
+    page.getByRole("radio", { name: "Overview", exact: true })
+  ).toHaveAttribute("aria-checked", "true");
+  await expect(page.locator(".island:visible")).toHaveCount(1);
   await screenshot(context, "07-opened");
 
   // Delete the Automation: the row and its runs go, through the confirmation.
