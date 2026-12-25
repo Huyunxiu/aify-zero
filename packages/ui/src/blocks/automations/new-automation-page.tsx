@@ -14,7 +14,7 @@ export function NewAutomationPage() {
   const navigate = useNavigate();
 
   const leave = (): void => {
-    void navigate({ ignoreBlocker: true, to: "/automations" });
+    void navigate({ to: "/automations" });
   };
 
   return (

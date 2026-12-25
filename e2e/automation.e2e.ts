@@ -180,6 +180,24 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     await expect(leaveDialog).toHaveCount(0);
     await expect(page).toHaveURL(/\/automations\/new$/u);
 
+    const newUnsavedBar = page.locator('[data-slot="automation-unsaved-bar"]');
+    await expect(newUnsavedBar).toBeVisible();
+    await newUnsavedBar
+      .getByRole("button", { name: "Cancel", exact: true })
+      .click();
+    await expect(leaveDialog).toBeVisible();
+    await expect(
+      leaveDialog.getByRole("heading", {
+        name: "Save this automation?",
+        exact: true,
+      })
+    ).toBeVisible();
+    await leaveDialog
+      .getByRole("button", { name: "Cancel", exact: true })
+      .click();
+    await expect(leaveDialog).toHaveCount(0);
+    await expect(page).toHaveURL(/\/automations\/new$/u);
+
     // The create page uses the same Overview: the Composer owns the prompt and
     // model, and the Bot and Project pickers sit under it.
     await expect(page.locator("#automation-project")).toContainText(

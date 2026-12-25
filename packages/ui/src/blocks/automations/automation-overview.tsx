@@ -58,6 +58,10 @@ import type { AgentCommand, AgentSkill, ComposerQuestion } from "../composer";
 import { ProjectSelect } from "../project-select";
 import { textToJSONContent } from "../prompt-tag";
 import { invalidateAutomationReads } from "./automation-actions";
+import {
+  automationDetailTab,
+  validateAutomationDetailSearch,
+} from "./automation-detail-search";
 import { automationPromptIssues } from "./automation-prompt";
 import { AutomationTriggerEditor } from "./automation-trigger";
 import {
@@ -131,11 +135,12 @@ const labelOf = (labels: ReadonlyMap<string, string>, value: unknown): string =>
   labels.get(String(value)) ?? "";
 
 const leaveTabOf = (search: unknown): "overview" | "runs" => {
-  if (typeof search !== "object" || search === null || !("tab" in search)) {
-    return "overview";
-  }
+  const record =
+    typeof search === "object" && search !== null
+      ? (search as Record<string, unknown>)
+      : {};
 
-  return (search as { tab?: unknown }).tab === "runs" ? "runs" : "overview";
+  return automationDetailTab(validateAutomationDetailSearch(record));
 };
 
 const NO_COMMANDS: AgentCommand[] = [];
@@ -568,15 +573,19 @@ export function AutomationOverview({
     void persist(draftRef.current).catch(() => undefined);
   };
 
+  const resetDraft = (): void => {
+    setDraft(baseline);
+    setErrors({});
+    setPromptRevision((value) => value + 1);
+  };
+
   const cancel = (): void => {
     if (onCancel !== undefined) {
       onCancel();
       return;
     }
 
-    setDraft(baseline);
-    setErrors({});
-    setPromptRevision((value) => value + 1);
+    resetDraft();
   };
 
   const discardAndLeave = (): void => {
@@ -584,9 +593,7 @@ export function AutomationOverview({
       return;
     }
 
-    setDraft(baseline);
-    setErrors({});
-    setPromptRevision((value) => value + 1);
+    resetDraft();
     leaveBlocker.proceed();
   };
 

@@ -5,6 +5,11 @@ export type AutomationDetailSearch = {
   readonly tab?: AutomationDetailTab;
 };
 
+/** The selected Automation detail tab; an absent tab opens Overview. */
+export const automationDetailTab = (
+  search: AutomationDetailSearch
+): AutomationDetailTab => search.tab ?? "overview";
+
 /**
  * Read the two Automation-detail parameters from an untrusted search object.
  *

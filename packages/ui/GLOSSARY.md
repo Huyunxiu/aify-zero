@@ -253,7 +253,7 @@ _Avoid_: Plugin settings, extension hub, MCP settings page
 **Automation Folder**:
 The sidebar row of one Automation that has at least one run. It opens on its runs, newest
 first, and its menu has one item: `Open Automation`, which opens the Automation Subpage on
-`Run history`. An Automation with no run has no folder.
+`Overview`. An Automation with no run has no folder.
 _Avoid_: Automation group, automation list, run list
 
 **Read Mark**:

@@ -375,7 +375,7 @@ export function AutomationTriggerEditor({
                   {t("automations.form.windowHint")}
                 </p>
                 {windowInvalid ? (
-                  <p className="text-destructive" role="alert">
+                  <p className="ml-auto text-destructive" role="alert">
                     {problemMessages.window}
                   </p>
                 ) : null}
