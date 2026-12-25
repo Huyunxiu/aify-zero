@@ -1118,6 +1118,11 @@
       "sun": "日"
     },
     "cancel": "取消",
+    "discard": "放弃",
+    "leaveTitle": "保存对这个自动化任务的更改？",
+    "leaveTitleNew": "保存这个自动化任务？",
+    "leaveDescription": "如果直接离开，未保存的更改会丢失。",
+    "leaveDescriptionNew": "如果直接离开，这个自动化任务不会创建。",
     "deleteConfirm": "删除",
     "deleteCancel": "取消",
     "runNoModel": "这个自动化任务没有可用的模型。请为它或 Bot 设置默认模型。"

@@ -189,7 +189,7 @@ export function AutomationDetailPage({
   const search: AutomationDetailSearch = validateAutomationDetailSearch(
     useSearch({ strict: false })
   );
-  const tab: AutomationDetailTab = search.tab ?? "runs";
+  const tab: AutomationDetailTab = search.tab ?? "overview";
   const selectedRunId = search.run ?? null;
   const [narrowSessionOpen, setNarrowSessionOpen] = React.useState(false);
 
@@ -245,7 +245,7 @@ export function AutomationDetailPage({
       params: { automationId },
       replace: true,
       search: {
-        ...(nextTab === "runs" ? {} : { tab: nextTab }),
+        ...(nextTab === "overview" ? {} : { tab: nextTab }),
         ...(nextRun === null ? {} : { run: nextRun }),
       },
       to: "/automations/$automationId",

@@ -14,7 +14,7 @@ export function NewAutomationPage() {
   const navigate = useNavigate();
 
   const leave = (): void => {
-    void navigate({ to: "/automations" });
+    void navigate({ ignoreBlocker: true, to: "/automations" });
   };
 
   return (
@@ -35,6 +35,7 @@ export function NewAutomationPage() {
                 onCancel={leave}
                 onSaved={(saved) => {
                   void navigate({
+                    ignoreBlocker: true,
                     params: { automationId: saved.id },
                     replace: true,
                     search: {},
