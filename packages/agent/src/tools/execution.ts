@@ -1,5 +1,9 @@
 import { executeTool, isExecutableTool } from "@ai-sdk/provider-utils";
-import type { AgentStreamEvent, ExtensionBag } from "@workspace/agent-client";
+import type {
+  AgentStreamEvent,
+  ApprovalPolicy,
+  ExtensionBag,
+} from "@workspace/agent-client";
 import { getErrorMessage } from "@workspace/shared/errors";
 import { asSchema } from "ai";
 import type {
@@ -20,8 +24,13 @@ import type {
   ToolCallHookEvent,
   ToolStartDecision,
 } from "../hooks-manager";
-import { collectApprovalExtensions, TOOL_DENIED_TEXT } from "../hooks-manager";
+import {
+  collectApprovalExtensions,
+  resolveToolStartDecision,
+  TOOL_DENIED_TEXT,
+} from "../hooks-manager";
 import type { AgentToolSet, ToolExposure } from "../types";
+import { appendModelContextToToolOutput } from "../utils/convert-to-model-message";
 import { getOwn } from "../utils/get-own";
 import { generateEventId } from "../utils/id-util";
 
@@ -82,12 +91,16 @@ export type ExecuteToolCallsInput = {
   /**
    * The approval function the agent registered.
    *
-   * It sees the same call as `pre_tool_call`. The two answers fold together:
-   * a refusal from either side stands, and an `allow` from this function
-   * closes a hook's `ask`.
+   * It sees the same call as `pre_tool_call`. The two answers fold together
+   * monotonically: a refusal from either side stands, and a hook's `ask` only
+   * lowers to `allow` when `approvalPolicy` is `unrestricted`.
    */
   decideToolApproval?: ToolApprovalPattern;
+  /** Session Approval Policy used for monotonic narrowing in `resolveCallDecision`. */
+  approvalPolicy?: ApprovalPolicy;
   skipApproval?: boolean;
+  /** Pre-existing `PreToolUse` modelContext preserved on held tool parts across `wait_review`. */
+  initialModelContextByCallId?: ReadonlyMap<string, string>;
   /**
    * 把模型的调用解析成真正要跑的那次调用。
    *
@@ -190,16 +203,32 @@ export async function executeToolCalls(
   input.context.currentStepId = input.stepId;
 
   try {
+    if (input.abortSignal?.aborted) {
+      return toResult([], false);
+    }
+
     const plans: ToolCallPlan[] = input.skipApproval
-      ? input.toolCalls.map((toolCall) => ({
-          toolCall,
-          target: targetOf(toolCall, input.resolveCallTarget),
-          decision: { decision: "allow" },
-          startedAt: performance.now(),
-        }))
+      ? input.toolCalls.map((toolCall) => {
+          const initialContext = input.initialModelContextByCallId?.get(
+            toolCall.toolCallId
+          );
+          return {
+            toolCall,
+            target: targetOf(toolCall, input.resolveCallTarget),
+            decision: { decision: "allow" },
+            ...(initialContext === undefined
+              ? {}
+              : { modelContext: initialContext }),
+            startedAt: performance.now(),
+          };
+        })
       : await Promise.all(
           input.toolCalls.map((toolCall) => planToolCall(toolCall, input))
         );
+
+    if (input.abortSignal?.aborted) {
+      return toResult([], false);
+    }
 
     // One call to the user holds the batch, `allow` included: the user is asked
     // about the step's calls as a whole or not at all. The refusals still go out
@@ -272,9 +301,19 @@ type ToolCallPlan = {
   decision: ToolStartDecision | undefined;
   /** Namespace-isolated approval metadata contributed by extensions. */
   approvalExtensions?: ExtensionBag;
+  modelContext?: string;
   /** When the call was picked up, so its wall time still includes the hook. */
   startedAt: number;
 };
+
+function joinModelContexts(
+  parts: readonly (string | undefined)[]
+): string | undefined {
+  const nonEmpty = parts.filter(
+    (part): part is string => part !== undefined && part !== ""
+  );
+  return nonEmpty.length === 0 ? undefined : nonEmpty.join("\n\n");
+}
 
 /** 解析一次调用；没有解析结果时按模型发出的样子执行。 */
 function targetOf(
@@ -304,6 +343,9 @@ async function planToolCall(
     toolName: target.toolName,
     input: target.input,
     messages,
+    ...(input.abortSignal === undefined
+      ? {}
+      : { abortSignal: input.abortSignal }),
   };
 
   const decisions = await hooks.emitAsyncHooks(
@@ -311,20 +353,29 @@ async function planToolCall(
     request,
     extensionApi
   );
-  // The agent's own answer leads this call, and the hooks keep their veto: a
-  // refusal from either side is the answer. An `allow` from the agent closes a
-  // hook's `ask`, because the user asked for that policy in this session.
+  const hookDecision = resolveToolStartDecision(decisions);
+  const agentDecision =
+    hookDecision?.decision === "deny"
+      ? undefined
+      : ((await input.decideToolApproval?.(request)) ?? undefined);
   const decision = resolveCallDecision(
     decisions,
-    (await input.decideToolApproval?.(request)) ?? undefined
+    agentDecision,
+    input.approvalPolicy === undefined
+      ? undefined
+      : { policy: input.approvalPolicy }
   );
   const approvalExtensions = collectApprovalExtensions(decisions);
+  const modelContext = joinModelContexts(
+    decisions.map((item) => item.additionalContext)
+  );
 
   return {
     toolCall,
     target,
     decision,
     ...(approvalExtensions ? { approvalExtensions } : {}),
+    ...(modelContext ? { modelContext } : {}),
     startedAt,
   };
 }
@@ -356,6 +407,7 @@ async function writeApprovalRequest(
     ...(ask?.reason ? { reason: ask.reason } : {}),
     ...(ask?.descriptor ? { approvalDescriptor: ask.descriptor } : {}),
     ...(plan.approvalExtensions ? { extensions: plan.approvalExtensions } : {}),
+    ...(plan.modelContext ? { modelContext: plan.modelContext } : {}),
   });
 
   return approvalId;
@@ -418,6 +470,34 @@ async function runToolCall(
     toolName: target.toolName,
     input: target.input,
     messages,
+    ...(abortSignal === undefined ? {} : { abortSignal }),
+  };
+
+  const emitPostToolContext = async (
+    outcomeEvent:
+      | { outcome: "denied"; durationMs: number }
+      | {
+          input: unknown;
+          outcome: "result";
+          output: unknown;
+          durationMs: number;
+        }
+      | {
+          input: unknown;
+          outcome: "error";
+          errorText?: string;
+          durationMs: number;
+        }
+  ): Promise<string | undefined> => {
+    const postResults = await hooks.emitAsyncHooks(
+      "post_tool_call",
+      { ...hookEvent, ...outcomeEvent },
+      extensionApi
+    );
+    return joinModelContexts([
+      plan.modelContext,
+      ...postResults.map((item) => item.additionalContext),
+    ]);
   };
 
   if (decision?.decision === "deny") {
@@ -425,6 +505,10 @@ async function runToolCall(
     // The model reads this sentence alone: a refusal that says nothing leaves it
     // guessing, and a guess costs a tool call.
     const text = decision.reason ?? TOOL_DENIED_TEXT;
+    const modelContext = await emitPostToolContext({
+      outcome: "denied",
+      durationMs,
+    });
 
     await write({
       type: "tool.output-denied",
@@ -435,12 +519,11 @@ async function runToolCall(
       toolName,
       providerExecuted: false,
       errorText: text,
+      ...(plan.approvalExtensions
+        ? { extensions: plan.approvalExtensions }
+        : {}),
+      ...(modelContext ? { modelContext } : {}),
     } as AgentStreamEvent<AgentToolSet>);
-    await hooks.emit(
-      "post_tool_call",
-      { ...hookEvent, outcome: "denied", durationMs },
-      extensionApi
-    );
 
     return {
       outcome: { toolCallId, type: "denied", durationMs },
@@ -448,7 +531,10 @@ async function runToolCall(
         type: "tool-result",
         toolCallId,
         toolName,
-        output: { type: "error-text", value: text },
+        output: appendModelContextToToolOutput(
+          { type: "error-text", value: text },
+          modelContext
+        ),
       },
     };
   }
@@ -498,6 +584,12 @@ async function runToolCall(
       }
     );
     const durationMs = elapsed(startedAt);
+    const modelContext = await emitPostToolContext({
+      input: toolInput,
+      outcome: "result",
+      output,
+      durationMs,
+    });
 
     await write({
       type: "tool.result",
@@ -509,12 +601,8 @@ async function runToolCall(
       input: toolCall.input,
       output,
       providerExecuted: false,
+      ...(modelContext ? { modelContext } : {}),
     } as AgentStreamEvent<AgentToolSet>);
-    await hooks.emit(
-      "post_tool_call",
-      { ...hookEvent, input: toolInput, outcome: "result", output, durationMs },
-      extensionApi
-    );
 
     return {
       outcome: { toolCallId, type: "result", output, durationMs },
@@ -524,18 +612,27 @@ async function runToolCall(
         toolName,
         // The real tool is passed, `toModelOutput` included: it is what turns a
         // read-file result's attachments into model content.
-        output: await createToolModelOutput({
-          toolCallId,
-          input: runInput,
-          output,
-          tool,
-          errorMode: "none",
-        }),
+        output: appendModelContextToToolOutput(
+          await createToolModelOutput({
+            toolCallId,
+            input: runInput,
+            output,
+            tool,
+            errorMode: "none",
+          }),
+          modelContext
+        ),
       },
     };
   } catch (error) {
     const errorText = getErrorMessage(error);
     const durationMs = elapsed(startedAt);
+    const modelContext = await emitPostToolContext({
+      input: toolInput,
+      outcome: "error",
+      errorText,
+      durationMs,
+    });
 
     await write({
       type: "tool.error",
@@ -546,18 +643,8 @@ async function runToolCall(
       toolName,
       input: toolCall.input,
       error: errorText,
+      ...(modelContext ? { modelContext } : {}),
     } as AgentStreamEvent<AgentToolSet>);
-    await hooks.emit(
-      "post_tool_call",
-      {
-        ...hookEvent,
-        input: toolInput,
-        outcome: "error",
-        errorText,
-        durationMs,
-      },
-      extensionApi
-    );
 
     return {
       outcome: { toolCallId, type: "error", errorText, durationMs },
@@ -565,13 +652,16 @@ async function runToolCall(
         type: "tool-result",
         toolCallId,
         toolName,
-        output: await createToolModelOutput({
-          toolCallId,
-          input: toolInput,
-          output: errorText,
-          tool,
-          errorMode: "text",
-        }),
+        output: appendModelContextToToolOutput(
+          await createToolModelOutput({
+            toolCallId,
+            input: toolInput,
+            output: errorText,
+            tool,
+            errorMode: "text",
+          }),
+          modelContext
+        ),
       },
     };
   }

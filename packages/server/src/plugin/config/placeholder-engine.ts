@@ -1,12 +1,16 @@
 import { createHash } from "node:crypto";
 
 import type { McpServerTransport } from "@workspace/agent";
-import { isSafeSecretTransportUrl } from "@workspace/shared/plugin";
+import {
+  isFailClosedPluginHook,
+  isSafeSecretTransportUrl,
+} from "@workspace/shared/plugin";
 import type {
   ComponentConfigHealth,
   ConfigFieldValue,
   PluginHookEvent,
   PluginHookHandlerSpec,
+  PluginHookMatcher,
   PluginHooksSpec,
 } from "@workspace/shared/plugin";
 
@@ -271,13 +275,32 @@ export function resolvePluginMcpServer(
   };
 }
 
+export interface ResolvedPluginHookEntry {
+  readonly event: PluginHookEvent;
+  readonly hookKey: string;
+  readonly hookId?: string;
+  readonly manifestOrder: number;
+  readonly handler?: PluginHookHandlerSpec;
+  readonly needsConfigBlocking?: {
+    readonly missingKeys: readonly string[];
+    readonly blockedSecretKeys: readonly string[];
+    readonly reason?: string;
+    readonly matcher?: PluginHookMatcher;
+  };
+}
+
 export interface ResolvedHooksResult {
   readonly readyHooks: PluginHooksSpec;
+  readonly resolvedHooks: readonly ResolvedPluginHookEntry[];
   readonly health: readonly ComponentConfigHealth[];
   readonly usedSecrets: readonly string[];
 }
 
-function stableHookKey(
+/**
+ * Compute the deterministic component key for one Plugin Hook entry.
+ * Shared across config resolution and `Install Record.disabledComponents` filtering.
+ */
+export function stableHookKey(
   event: PluginHookEvent,
   handler: PluginHookHandlerSpec,
   index: number
@@ -301,11 +324,14 @@ function stableHookKey(
  */
 export function resolvePluginHooks(
   hooks: PluginHooksSpec,
-  ctx: PlaceholderResolutionContext
+  ctx: PlaceholderResolutionContext,
+  disabledHookKeys?: ReadonlySet<string>
 ): ResolvedHooksResult {
   const ready: Partial<Record<PluginHookEvent, PluginHookHandlerSpec[]>> = {};
+  const resolvedHooks: ResolvedPluginHookEntry[] = [];
   const health: ComponentConfigHealth[] = [];
   const usedSecrets: string[] = [];
+  let manifestOrder = 0;
 
   for (const [eventKey, handlers] of Object.entries(hooks)) {
     if (!handlers || handlers.length === 0) {
@@ -317,6 +343,9 @@ export function resolvePluginHooks(
     for (let idx = 0; idx < handlers.length; idx += 1) {
       const handler = handlers[idx]!;
       const componentKey = stableHookKey(event, handler, idx);
+      if (disabledHookKeys?.has(componentKey)) {
+        continue;
+      }
       const envRes =
         handler.env === undefined
           ? undefined
@@ -328,16 +357,32 @@ export function resolvePluginHooks(
       }
 
       if (uniqueMissing.length > 0 || uniqueBlocked.length > 0) {
-        const isFailClosedGuard =
-          event === "PreToolUse" && handler.onError === "deny";
+        const isFailClosedGuard = isFailClosedPluginHook(event, handler);
+        const reason = buildNeedsConfigReason(uniqueMissing, uniqueBlocked);
         health.push({
           componentType: "hook",
           componentKey,
           state: isFailClosedGuard ? "needs-config-blocking" : "needs-config",
           missingKeys: uniqueMissing,
           blockedSecretKeys: uniqueBlocked,
-          reason: buildNeedsConfigReason(uniqueMissing, uniqueBlocked),
+          reason,
         });
+        if (isFailClosedGuard) {
+          resolvedHooks.push({
+            event,
+            hookKey: componentKey,
+            ...(handler.id === undefined ? {} : { hookId: handler.id }),
+            manifestOrder: manifestOrder++,
+            needsConfigBlocking: {
+              missingKeys: uniqueMissing,
+              blockedSecretKeys: uniqueBlocked,
+              reason,
+              ...(handler.matcher === undefined
+                ? {}
+                : { matcher: handler.matcher }),
+            },
+          });
+        }
         continue;
       }
 
@@ -348,9 +393,19 @@ export function resolvePluginHooks(
         missingKeys: [],
         blockedSecretKeys: [],
       });
-      readyList.push({
+      const resolvedHandler: PluginHookHandlerSpec = {
         ...handler,
         ...(envRes === undefined ? {} : { env: envRes.value }),
+      };
+      readyList.push(resolvedHandler);
+      resolvedHooks.push({
+        event,
+        hookKey: componentKey,
+        ...(resolvedHandler.id === undefined
+          ? {}
+          : { hookId: resolvedHandler.id }),
+        manifestOrder: manifestOrder++,
+        handler: resolvedHandler,
       });
     }
 
@@ -361,6 +416,7 @@ export function resolvePluginHooks(
 
   return {
     readyHooks: ready,
+    resolvedHooks,
     health,
     usedSecrets,
   };

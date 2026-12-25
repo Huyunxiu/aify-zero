@@ -230,6 +230,28 @@ describe(createSandboxRegistry, () => {
     expect(sessionB2).toBe(sessionB1);
   });
 
+  test("should rebuild when writableDirs change and reuse when order differs", async () => {
+    const sandboxes = createRegistry();
+    const first = await sandboxes.acquire({
+      ...input("writable-dirs"),
+      writableDirs: ["/tmp/plugin-data/a", "/tmp/plugin-data/b"],
+      sandbox: { adapter: "host", isolateHome: false },
+    });
+    const sameSet = await sandboxes.acquire({
+      ...input("writable-dirs"),
+      writableDirs: ["/tmp/plugin-data/b", "/tmp/plugin-data/a"],
+      sandbox: { adapter: "host", isolateHome: false },
+    });
+    const changed = await sandboxes.acquire({
+      ...input("writable-dirs"),
+      writableDirs: ["/tmp/plugin-data/a"],
+      sandbox: { adapter: "host", isolateHome: false },
+    });
+
+    expect(sameSet).toBe(first);
+    expect(changed).not.toBe(first);
+  });
+
   test("should refuse the isolated backend when isolation is unavailable", async () => {
     const sandboxes = createRegistry();
     vi.stubEnv("AIFY_SANDBOX_ADAPTER", "isolated");

@@ -152,6 +152,8 @@ export const userSettingsSchema = z.object({
   shortcuts: shortcutOverridesSchema,
   /** Host global skill names disabled across all Bots (preserves Bot selections). */
   disabledGlobalSkills: z.array(z.string()),
+  /** Global emergency kill switch for all Plugin Hooks (default true). */
+  pluginHooksEnabled: z.boolean(),
 });
 
 export type UserSettings = z.infer<typeof userSettingsSchema>;
@@ -178,6 +180,7 @@ export const USER_SETTINGS_DEFAULTS: UserSettings = {
   timeZone: null,
   shortcuts: DEFAULT_SHORTCUT_OVERRIDES,
   disabledGlobalSkills: [],
+  pluginHooksEnabled: true,
 };
 
 /**

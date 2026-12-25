@@ -181,11 +181,44 @@ export interface MergeScopedConfigResult {
   readonly warnings: string[];
 }
 
-const SCOPE_RANK: Record<CapabilityScope, number> = {
+export const SCOPE_RANK: Record<CapabilityScope, number> = {
   operator: 0,
   bot: 1,
   project: 2,
 };
+
+/**
+ * Determine the most specific Capability Scope that activates an Install Record
+ * in the current session (ADR 0089 §5.4 & §6.3).
+ */
+export function resolveActiveInstallScope(input: {
+  readonly record: InstallRecord;
+  readonly botPlugins: BotPluginsConfig;
+  readonly projectPlugins?: ProjectPluginsConfig;
+  readonly trustedRepoCanonicalIds?: readonly string[];
+}): CapabilityScope {
+  const projectDisabled = new Set(input.projectPlugins?.disabledInstallIds);
+  const projectIncluded = new Set(input.projectPlugins?.installIds);
+  const repoCanonicals = new Set(input.trustedRepoCanonicalIds);
+  if (
+    !projectDisabled.has(input.record.installId) &&
+    (projectIncluded.has(input.record.installId) ||
+      repoCanonicals.has(input.record.canonicalId))
+  ) {
+    return "project";
+  }
+
+  const botDisabled = new Set(input.botPlugins.disabledInstallIds);
+  const botIncluded = new Set(input.botPlugins.installIds);
+  if (
+    !botDisabled.has(input.record.installId) &&
+    botIncluded.has(input.record.installId)
+  ) {
+    return "bot";
+  }
+
+  return "operator";
+}
 
 /**
  * Defense-in-depth sanitizer for repository config defaults passed directly to

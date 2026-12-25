@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { SandboxOperationUnsupportedError } from "../errors";
 import type {
   DirEntry,
+  ExecFileOptions,
   ExecOptions,
   ExecResult,
   FileStat,
@@ -30,10 +31,19 @@ export interface FakeExecCall {
   options?: ExecOptions;
 }
 
+/** One recorded `execFile` call. */
+export interface FakeExecFileCall {
+  file: string;
+  args: readonly string[];
+  options?: ExecFileOptions;
+}
+
 /** 内存沙箱加上测试用的观察点。 */
 export interface FakeSandbox extends Sandbox {
   /** 按发生顺序记录的 `exec` 调用。 */
   readonly calls: FakeExecCall[];
+  /** Recorded `execFile` calls in invocation order. */
+  readonly fileCalls: FakeExecFileCall[];
 }
 
 export interface FakeSandboxOptions {
@@ -51,6 +61,12 @@ export interface FakeSandboxOptions {
   readonly exec?: (
     command: string,
     options: ExecOptions
+  ) => ExecResult | Promise<ExecResult>;
+  /** Replace the default `execFile` behavior. */
+  readonly execFile?: (
+    file: string,
+    args: readonly string[],
+    options: ExecFileOptions
   ) => ExecResult | Promise<ExecResult>;
   /** 为 true 时不定义 `readTextStream`，用来测调用方的退化路径。 */
   readonly withoutStreaming?: boolean;
@@ -96,7 +112,9 @@ export function createFakeSandbox(
   const cwd = posix.resolve(options.cwd ?? "/workspace");
   const shells: readonly ShellKind[] = options.shells ?? ["bash"];
   const customExec = options.exec;
+  const customExecFile = options.execFile;
   const calls: FakeExecCall[] = [];
+  const fileCalls: FakeExecFileCall[] = [];
 
   const files = new Map<string, { bytes: Uint8Array; mtime: Date }>();
   const dirs = new Map<string, Date>([["/", new Date()]]);
@@ -218,6 +236,37 @@ export function createFakeSandbox(
       aborted: false,
       durationMs: 0,
       exitCode: exitMatch === null ? 0 : Number(exitMatch[1] ?? 0),
+      signal: null,
+      timedOut: false,
+    };
+  }
+
+  async function execFile(
+    file: string,
+    args: readonly string[] = [],
+    execFileOptions?: ExecFileOptions
+  ): Promise<ExecResult> {
+    fileCalls.push(
+      execFileOptions === undefined
+        ? { file, args: [...args] }
+        : { file, args: [...args], options: execFileOptions }
+    );
+    if (customExecFile !== undefined) {
+      return await customExecFile(file, args, execFileOptions ?? {});
+    }
+    if (execFileOptions?.signal?.aborted === true) {
+      return {
+        aborted: true,
+        durationMs: 0,
+        exitCode: null,
+        signal: null,
+        timedOut: false,
+      };
+    }
+    return {
+      aborted: false,
+      durationMs: 0,
+      exitCode: 0,
       signal: null,
       timedOut: false,
     };
@@ -406,7 +455,9 @@ export function createFakeSandbox(
     calls,
     describe,
     exec,
+    execFile,
     exists,
+    fileCalls,
     mkdir,
     readdir,
     readFile,

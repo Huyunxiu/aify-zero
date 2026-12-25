@@ -1,3 +1,4 @@
+export * from "./builtin/plugin-hook";
 export * from "./capabilities";
 export * from "./environment";
 export * from "./lifecycle";

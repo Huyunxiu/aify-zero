@@ -220,6 +220,8 @@ export type TextStreamToolApprovalRequestEvent = TextStreamEventBase & {
   isAutomatic?: boolean;
   signature?: string;
   extensions?: ExtensionBag;
+  /** Optional hidden model context contributed by `PreToolUse` Plugin Hooks. */
+  modelContext?: string;
 };
 export type TextStreamToolApprovalResponseEvent = TextStreamEventBase & {
   type: "tool.approval-response";
@@ -263,9 +265,15 @@ type RenameEventType<T, TYPE extends string> = T extends unknown
 type TextStreamToolCallEvent<TOOLS extends ToolSet> = TextStreamEventBase &
   RenameEventType<TypedToolCall<TOOLS>, "tool.call">;
 type TextStreamToolResultEvent<TOOLS extends ToolSet> = TextStreamEventBase &
-  RenameEventType<TypedToolResult<TOOLS>, "tool.result">;
+  RenameEventType<TypedToolResult<TOOLS>, "tool.result"> & {
+    /** Optional hidden model context contributed by `PreToolUse` / `PostToolUse` hooks. */
+    modelContext?: string;
+  };
 type TextStreamToolErrorEvent<TOOLS extends ToolSet> = TextStreamEventBase &
-  RenameEventType<TypedToolError<TOOLS>, "tool.error">;
+  RenameEventType<TypedToolError<TOOLS>, "tool.error"> & {
+    /** Optional hidden model context contributed by `PreToolUse` / `PostToolUse` hooks. */
+    modelContext?: string;
+  };
 type TextStreamToolOutputDeniedEvent<TOOLS extends ToolSet> =
   TextStreamEventBase &
     RenameEventType<StaticToolOutputDenied<TOOLS>, "tool.output-denied"> & {
@@ -274,6 +282,10 @@ type TextStreamToolOutputDeniedEvent<TOOLS extends ToolSet> =
        * rebuilt history repeats the same bytes instead of a generic sentence.
        */
       errorText?: string;
+      /** Namespace-isolated extension metadata persisted with the denial (such as guard escape hatch). */
+      extensions?: ExtensionBag;
+      /** Optional hidden model context contributed by `PreToolUse` / `PostToolUse` hooks. */
+      modelContext?: string;
     };
 export type TextStreamStartStepEvent = TextStreamEventBase & {
   type: "step.start";
@@ -804,6 +816,8 @@ type AgentToolInvocationBase<INPUT, OUTPUT> = {
   title?: string;
   toolMetadata?: JSONObject;
   extensions?: ExtensionBag;
+  /** Optional hidden model context contributed by `PreToolUse` / `PostToolUse` Plugin Hooks. */
+  modelContext?: string;
   /**
    * Whether the tool call was executed by the provider.
    */
@@ -1164,6 +1178,9 @@ export type AgentUserStep = AgentStepBase & {
    * 「用户插话」判定都要按它区分。
    */
   source?: StepSource;
+
+  /** Hidden model-side context appended after user content (never shown in the user bubble). */
+  modelContext?: string;
 
   content: AgentUserPart[];
 };

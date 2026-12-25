@@ -21,11 +21,14 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 
+import { resolveSandboxExecEnv } from "../env";
 import { runShell } from "../exec";
 import { resolveSandboxPath } from "../paths";
 import type {
   AcquireSandboxInput,
   DirEntry,
+  ExecCommonOptions,
+  ExecFileOptions,
   ExecOptions,
   ExecResult,
   ExistsOptions,
@@ -90,6 +93,7 @@ class HostSandbox implements Sandbox {
   readonly #cwd: string;
   readonly #roots: readonly string[];
   readonly #home: string;
+  readonly #isolatedHomeDir: string | undefined;
   readonly #baseEnv: NodeJS.ProcessEnv;
 
   constructor(input: AcquireSandboxInput) {
@@ -102,6 +106,7 @@ class HostSandbox implements Sandbox {
     for (const dir of [
       ...input.projectDirs,
       input.sessionDir,
+      ...(input.writableDirs ?? []),
       ...(input.readOnlyDirs ?? []),
       ...(input.homeDir === undefined ? [] : [input.homeDir]),
     ]) {
@@ -111,10 +116,21 @@ class HostSandbox implements Sandbox {
     }
     this.#roots = [...roots];
     this.#home = input.homeDir ?? homedir();
+    this.#isolatedHomeDir = input.homeDir;
     this.#baseEnv = {
       ...input.env,
       ...(input.homeDir === undefined ? {} : { HOME: input.homeDir }),
     };
+  }
+
+  #resolveEnv(options: ExecCommonOptions): NodeJS.ProcessEnv {
+    return resolveSandboxExecEnv({
+      options,
+      baseEnv: this.#baseEnv,
+      ...(this.#isolatedHomeDir === undefined
+        ? {}
+        : { isolatedHomeDir: this.#isolatedHomeDir }),
+    });
   }
 
   describe(): SandboxDescription {
@@ -132,13 +148,21 @@ class HostSandbox implements Sandbox {
       command
     );
 
-    // 本机适配器直接沿用进程环境；按白名单裁剪是后续适配器的事。
+    return await this.execFile(file, args, options);
+  }
+
+  async execFile(
+    file: string,
+    args: readonly string[] = [],
+    options: ExecFileOptions = {}
+  ): Promise<ExecResult> {
     return await runShell({
       file,
       args: [...args],
       cwd:
         options.cwd === undefined ? this.#cwd : this.resolvePath(options.cwd),
-      env: { ...process.env, ...this.#baseEnv, ...options.env },
+      env: this.#resolveEnv(options),
+      ...(options.stdin === undefined ? {} : { stdin: options.stdin }),
       timeoutMs: options.timeoutMs,
       signal: options.signal,
       onData: (channel, chunk) => {

@@ -8,6 +8,7 @@
  */
 import { homedir } from "node:os";
 
+import { resolveSandboxExecEnv } from "../env";
 import { SandboxPathDeniedError } from "../errors";
 import { runShell } from "../exec";
 import { createHostSandbox } from "../host/adapter";
@@ -17,6 +18,8 @@ import { resolveTargetPath } from "../roots";
 import type {
   AcquireSandboxInput,
   DirEntry,
+  ExecCommonOptions,
+  ExecFileOptions,
   ExecOptions,
   ExecResult,
   ExistsOptions,
@@ -155,6 +158,9 @@ export function createIsolatedSandboxAdapter(
         projectDirs: input.projectDirs,
         sessionDir: input.sessionDir,
         ...(input.homeDir === undefined ? {} : { homeDir: input.homeDir }),
+        ...(input.writableDirs === undefined
+          ? {}
+          : { writableDirs: input.writableDirs }),
         ...(options.extraWritableRoots === undefined
           ? {}
           : { extra: options.extraWritableRoots }),
@@ -180,6 +186,7 @@ class IsolatedSandbox implements Sandbox {
   readonly #backend: IsolationBackend;
   readonly #roots: readonly string[];
   readonly #home: string;
+  readonly #isolatedHomeDir: string | undefined;
   readonly #baseEnv: NodeJS.ProcessEnv;
 
   constructor(
@@ -192,10 +199,21 @@ class IsolatedSandbox implements Sandbox {
     this.#backend = backend;
     this.#roots = roots;
     this.#home = input.homeDir ?? homedir();
+    this.#isolatedHomeDir = input.homeDir;
     this.#baseEnv = {
       ...input.env,
       ...(input.homeDir === undefined ? {} : { HOME: input.homeDir }),
     };
+  }
+
+  #resolveEnv(options: ExecCommonOptions): NodeJS.ProcessEnv {
+    return resolveSandboxExecEnv({
+      options,
+      baseEnv: this.#baseEnv,
+      ...(this.#isolatedHomeDir === undefined
+        ? {}
+        : { isolatedHomeDir: this.#isolatedHomeDir }),
+    });
   }
 
   describe(): SandboxDescription {
@@ -208,24 +226,33 @@ class IsolatedSandbox implements Sandbox {
   }
 
   async exec(command: string, options: ExecOptions = {}): Promise<ExecResult> {
-    const cwd =
-      options.cwd === undefined
-        ? this.#host.describe().cwd
-        : this.resolvePath(options.cwd);
     const program = shellProgramArgv(
       options.shell ?? defaultShellProgram(),
       command
     );
-    const shellArgv = [program.file, ...program.args];
+    return await this.execFile(program.file, program.args, options);
+  }
+
+  async execFile(
+    file: string,
+    args: readonly string[] = [],
+    options: ExecFileOptions = {}
+  ): Promise<ExecResult> {
+    const cwd =
+      options.cwd === undefined
+        ? this.#host.describe().cwd
+        : this.resolvePath(options.cwd);
+    const targetArgv = [file, ...args];
     const invocation =
       this.#backend === "seatbelt"
-        ? buildSeatbeltInvocation(this.#roots, shellArgv)
-        : buildBwrapInvocation(this.#roots, cwd, shellArgv);
+        ? buildSeatbeltInvocation(this.#roots, targetArgv)
+        : buildBwrapInvocation(this.#roots, cwd, targetArgv);
     return await runShell({
       file: invocation.file,
       args: [...invocation.args],
       cwd,
-      env: { ...process.env, ...this.#baseEnv, ...options.env },
+      env: this.#resolveEnv(options),
+      ...(options.stdin === undefined ? {} : { stdin: options.stdin }),
       timeoutMs: options.timeoutMs,
       signal: options.signal,
       onData: (channel, chunk) => {

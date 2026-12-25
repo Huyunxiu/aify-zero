@@ -31,20 +31,39 @@ export interface SandboxDescription {
   readonly note?: string;
 }
 
-export interface ExecOptions {
-  /** 命令的工作目录；省略用 `describe().cwd`。 */
+/**
+ * Environment inheritance mode for a sandbox command.
+ *
+ * `inherit` preserves the adapter's default environment (host `process.env`
+ * plus sandbox base `env`). `clean` strips the host environment to a small OS
+ * allowlist and omits sandbox base `env`, passing only explicit per-call `env`.
+ */
+export type ExecEnvMode = "inherit" | "clean";
+
+export interface ExecCommonOptions {
+  /** Working directory for the command; defaults to `describe().cwd`. */
   cwd?: string;
-  /** 环境变量覆盖，合并到适配器的基础环境之上。 */
+  /** Environment overrides applied on top of the selected environment mode. */
   env?: NodeJS.ProcessEnv;
-  /** 截止时间，毫秒。到点终止进程，结果里 `timedOut` 为 true。 */
+  /** Environment isolation mode; defaults to `"inherit"`. */
+  envMode?: ExecEnvMode;
+  /** Optional stdin payload written and closed before waiting for exit. */
+  stdin?: string | Uint8Array;
+  /** Deadline in milliseconds. Sets `timedOut: true` when reached. */
   timeoutMs?: number;
-  /** 调用方取消。结果里 `aborted` 为 true，不抛——工具读这个字段。 */
+  /** Caller cancellation signal. Sets `aborted: true` without rejecting. */
   signal?: AbortSignal;
-  /** 方言，省略用适配器的默认（本机适配器：能跑 bash 用 bash，Windows 退回 cmd）。 */
-  shell?: ShellKind;
-  /** 输出增量。不传就只关心结局（退出码、超时、取消），输出不会进结果。 */
+  /** Incremental output callback. */
   onData?: (channel: "stdout" | "stderr", chunk: Buffer) => void;
 }
+
+export interface ExecOptions extends ExecCommonOptions {
+  /** Shell dialect; defaults to the adapter's default shell. */
+  shell?: ShellKind;
+}
+
+/** Options for direct argv execution (`execFile`), which never invokes a shell. */
+export type ExecFileOptions = ExecCommonOptions;
 
 /**
  * 一次命令的结局。
@@ -94,6 +113,13 @@ export interface Sandbox {
 
   /** 跑一条命令。 */
   exec(command: string, options?: ExecOptions): Promise<ExecResult>;
+
+  /** Run an executable directly with explicit argv, bypassing any shell. */
+  execFile(
+    file: string,
+    args?: readonly string[],
+    options?: ExecFileOptions
+  ): Promise<ExecResult>;
 
   /** 按 UTF-8 读整个文本文件。 */
   readFile(path: string): Promise<string>;
@@ -152,6 +178,8 @@ export interface AcquireSandboxInput {
   readonly sessionDir: string;
   /** Read-only directories visible to tools and commands (for example Bot skills). */
   readonly readOnlyDirs?: readonly string[];
+  /** Additional writable directories outside projectDirs (for example `${PLUGIN_DATA}`). */
+  readonly writableDirs?: readonly string[];
   /** Base environment overrides applied to shell commands unless overridden per call. */
   readonly env?: Readonly<Record<string, string>>;
   /** Isolated home directory overriding `HOME` and `~` resolution. */

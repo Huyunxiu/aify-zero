@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 
 import {
   OPERATOR_CREDENTIAL_SCOPE,
@@ -7,6 +7,7 @@ import {
 import type {
   McpCredentialScopeRef,
   McpServerOrigin,
+  PluginHookRuntimeEntry,
   RuntimeMcpServer,
   SessionKind,
 } from "@workspace/agent";
@@ -20,7 +21,10 @@ import type {
 
 import type { ProjectRepository } from "../routers/project/project.repository";
 import type { PluginConfigService } from "./config/plugin-config.service";
-import { resolveActiveInstallScopes } from "./config/scope-resolver";
+import {
+  SCOPE_RANK,
+  resolveActiveInstallScopes,
+} from "./config/scope-resolver";
 import type {
   LoadedPluginMcpServer,
   LoadedPluginSkill,
@@ -58,11 +62,18 @@ export interface McpNameConflictDiagnostic {
 export interface SessionPluginResolution {
   readonly mcpServers: readonly RuntimeMcpServer[];
   readonly skillSource: PluginSkillSource;
+  readonly pluginHooks: readonly PluginHookRuntimeEntry[];
   readonly readOnlyDirs: readonly string[];
+  readonly writableDirs: readonly string[];
   readonly activeSecretValues: readonly string[];
   readonly redactor: SecretRedactor;
   readonly trustEvaluation: WorkspaceTrustRunEvaluation;
   readonly componentHealth: readonly ComponentConfigHealth[];
+}
+
+interface OrderedHookEntry {
+  readonly entry: PluginHookRuntimeEntry;
+  readonly manifestOrder: number;
 }
 
 export interface CreateSessionPluginResolverOptions {
@@ -242,7 +253,12 @@ export function createSessionPluginResolver(
 
       const mcpServers: RuntimeMcpServer[] = [];
       const skillEntries: PluginSkillEntry[] = [];
+      const hookBundlesByCanonicalId = new Map<
+        string,
+        { scope: CapabilityScope; entries: OrderedHookEntry[] }
+      >();
       const readOnlyDirs: string[] = [];
+      const writableDirSet = new Set<string>();
       const activeSecrets = new Set<string>();
       const componentHealth: ComponentConfigHealth[] = [];
 
@@ -254,6 +270,8 @@ export function createSessionPluginResolver(
         readonly isRepoLocal: boolean;
         readonly activeScope: CapabilityScope;
         readonly rootPath: string;
+        readonly pluginDataDir: string;
+        readonly disabledComponents?: ReadonlySet<string>;
         readonly schema: Readonly<Record<string, ConfigFieldSpec>>;
         readonly mcpSpecs: readonly LoadedPluginMcpServer[];
         readonly hooks: PluginHooksSpec;
@@ -268,6 +286,9 @@ export function createSessionPluginResolver(
           schema: entry.schema,
           mcpServers: entry.mcpSpecs,
           hooks: entry.hooks,
+          ...(entry.disabledComponents === undefined
+            ? {}
+            : { disabledHookKeys: entry.disabledComponents }),
           botId: input.botId,
           ...(input.projectId === undefined
             ? {}
@@ -278,6 +299,43 @@ export function createSessionPluginResolver(
         componentHealth.push(...runtime.componentHealth);
         for (const secret of runtime.activeSecretValues) {
           activeSecrets.add(secret);
+        }
+
+        const pluginHookEntries: OrderedHookEntry[] = runtime.resolvedHooks.map(
+          (resolved) => ({
+            manifestOrder: resolved.manifestOrder,
+            entry: {
+              canonicalId: entry.canonicalId,
+              pluginName: entry.pluginName,
+              scope: entry.activeScope,
+              hookKey: resolved.hookKey,
+              ...(resolved.hookId === undefined
+                ? {}
+                : { hookId: resolved.hookId }),
+              event: resolved.event,
+              pluginRoot: entry.rootPath,
+              pluginDataDir: entry.pluginDataDir,
+              ...(resolved.handler === undefined
+                ? {}
+                : { handler: resolved.handler }),
+              ...(resolved.needsConfigBlocking === undefined
+                ? {}
+                : { needsConfigBlocking: resolved.needsConfigBlocking }),
+            },
+          })
+        );
+
+        if (pluginHookEntries.length > 0) {
+          const existing = hookBundlesByCanonicalId.get(entry.canonicalId);
+          if (
+            !existing ||
+            SCOPE_RANK[entry.activeScope] >= SCOPE_RANK[existing.scope]
+          ) {
+            hookBundlesByCanonicalId.set(entry.canonicalId, {
+              scope: entry.activeScope,
+              entries: pluginHookEntries,
+            });
+          }
         }
 
         const credentialScope = toCredentialScope(entry.activeScope, input);
@@ -319,6 +377,8 @@ export function createSessionPluginResolver(
         if (existsSync(entry.rootPath)) {
           readOnlyDirs.push(entry.rootPath);
         }
+        mkdirSync(entry.pluginDataDir, { recursive: true });
+        writableDirSet.add(entry.pluginDataDir);
       };
 
       for (const { record, snapshot } of loadedRecords) {
@@ -327,6 +387,7 @@ export function createSessionPluginResolver(
           continue;
         }
         const disabled = new Set(record.disabledComponents);
+
         await assemblePluginEntry({
           serverOwnerId: record.installId,
           canonicalId: record.canonicalId,
@@ -335,6 +396,8 @@ export function createSessionPluginResolver(
           isRepoLocal: false,
           activeScope,
           rootPath: snapshot.rootPath,
+          pluginDataDir: snapshot.dataDir,
+          disabledComponents: disabled,
           schema: snapshot.manifest.config ?? {},
           mcpSpecs: snapshot.mcpServers.filter(
             (s) => !disabled.has(`mcp:${s.serverKey}`)
@@ -365,6 +428,7 @@ export function createSessionPluginResolver(
             isRepoLocal: true,
             activeScope: "project",
             rootPath: local.rootPath,
+            pluginDataDir: local.pluginDataDir,
             schema: local.manifest.config ?? {},
             mcpSpecs: local.mcpServers,
             hooks: local.hooks,
@@ -380,11 +444,23 @@ export function createSessionPluginResolver(
         }
       }
 
+      const pluginHooks = [...hookBundlesByCanonicalId.values()]
+        .flatMap((bundle) => bundle.entries)
+        .toSorted(
+          (a, b) =>
+            SCOPE_RANK[a.entry.scope] - SCOPE_RANK[b.entry.scope] ||
+            a.entry.canonicalId.localeCompare(b.entry.canonicalId) ||
+            a.manifestOrder - b.manifestOrder
+        )
+        .map((item) => item.entry);
+
       const activeSecretValues = [...activeSecrets];
       return {
         mcpServers,
         skillSource: new PluginSkillSource(() => skillEntries),
+        pluginHooks,
         readOnlyDirs,
+        writableDirs: [...writableDirSet],
         activeSecretValues,
         redactor: createSecretRedactor(activeSecretValues),
         trustEvaluation,

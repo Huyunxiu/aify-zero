@@ -36,6 +36,7 @@ import { buildStepRequest } from "../requests/store";
 import type { CallTargetResolver } from "../tools/execution";
 import { declaredTools, executeToolCalls } from "../tools/execution";
 import type { AgentToolSet, ToolExposure } from "../types";
+import { appendModelContextToToolOutput } from "../utils/convert-to-model-message";
 import { toAgentEvent } from "../utils/to-agent-stream-event";
 import { waitFor } from "../utils/wait-for";
 import type { ModelGateway, StreamStepResult } from "./model-gateway";
@@ -332,6 +333,19 @@ export class StepRunner {
       const localToolContent: ToolContent = [];
 
       if (localApprovedToolApprovals.length > 0) {
+        const initialModelContextByCallId = new Map<string, string>();
+        for (const approval of localApprovedToolApprovals) {
+          const found = findToolPartByToolCallId(
+            session.turns,
+            approval.toolCall.toolCallId
+          );
+          if (found?.part.modelContext) {
+            initialModelContextByCallId.set(
+              approval.toolCall.toolCallId,
+              found.part.modelContext
+            );
+          }
+        }
         const execution = await executeToolCalls({
           tools,
           toolCalls: localApprovedToolApprovals.map(
@@ -345,9 +359,13 @@ export class StepRunner {
           hooks,
           extensionApi,
           abortSignal: context.abortSignal,
+          approvalPolicy: this.#deps.approvalPolicy(),
           write: (event) =>
             context.controller?.write(event) ?? Promise.resolve(),
           skipApproval: true,
+          ...(initialModelContextByCallId.size > 0
+            ? { initialModelContextByCallId }
+            : {}),
           resolveCallTarget: this.#deps.resolveCallTarget,
         });
 
@@ -380,14 +398,21 @@ export class StepRunner {
       // A refusal the user gave is reported to the model as an execution that
       // was turned down, which is what the SDK's own loop would have written.
       for (const toolApproval of localDeniedToolApprovalsWithoutResults) {
+        const found = findToolPartByToolCallId(
+          session.turns,
+          toolApproval.toolCall.toolCallId
+        );
         localToolContent.push({
           type: "tool-result",
           toolCallId: toolApproval.toolCall.toolCallId,
           toolName: toolApproval.toolCall.toolName,
-          output: {
-            type: "execution-denied",
-            reason: toolApproval.approvalResponse.reason,
-          },
+          output: appendModelContextToToolOutput(
+            {
+              type: "execution-denied",
+              reason: toolApproval.approvalResponse.reason,
+            },
+            found?.part.modelContext
+          ),
         });
       }
 
@@ -548,6 +573,7 @@ export class StepRunner {
         hooks,
         extensionApi,
         abortSignal: context.abortSignal,
+        approvalPolicy: this.#deps.approvalPolicy(),
         decideToolApproval: (request) => this.#deps.decideToolApproval(request),
         resolveCallTarget: this.#deps.resolveCallTarget,
         write: (event) => context.controller?.write(event) ?? Promise.resolve(),

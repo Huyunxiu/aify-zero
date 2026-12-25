@@ -42,6 +42,7 @@ export const PROJECT_PLUGINS_MANIFEST_RELPATH = path.join(
 export interface LoadedRepoLocalPlugin {
   readonly relativePath: string;
   readonly rootPath: string;
+  readonly pluginDataDir: string;
   readonly canonicalId: string;
   readonly dirDigest: string;
   readonly manifest: PluginManifest;
@@ -299,10 +300,11 @@ export function scanProjectPluginsManifest(
     }
 
     const dirDigest = computeDirectoryIntegrity(resolvedDir);
+    const pluginDataDir = input.paths.getPluginDataDir(
+      repoLocalDataId(primaryDirReal, item.id)
+    );
     const loaded = loadPluginDirectory(resolvedDir, {
-      pluginDataDir: input.paths.getPluginDataDir(
-        repoLocalDataId(primaryDirReal, item.id)
-      ),
+      pluginDataDir,
       currentHostVersion: input.currentHostVersion ?? DEFAULT_HOST_VERSION,
       allowStandaloneSkill: true,
     });
@@ -319,6 +321,7 @@ export function scanProjectPluginsManifest(
     repoLocalPlugins.push({
       relativePath: item.id,
       rootPath: loaded.rootPath,
+      pluginDataDir,
       canonicalId,
       dirDigest,
       manifest: loaded.manifest,

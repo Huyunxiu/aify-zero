@@ -36,6 +36,7 @@ function run(
       } else {
         stderr.push(chunk.toString("utf-8"));
       }
+      options.onData?.(channel, chunk);
     },
   }).then((result) => ({
     result,
@@ -209,6 +210,47 @@ describe(runShell, () => {
       const { result } = await run("exit 0", { timeoutMs: 5000 });
       expect(result.durationMs).toBeLessThan(1000);
       expect(result.timedOut).toBeFalsy();
+    }
+  );
+
+  test(
+    "should write stdin bytes to the child process and close stdin",
+    { skip: IS_WINDOWS },
+    async () => {
+      const { result, stdout } = await run("cat", {
+        stdin: '{"event":"PreToolUse","tool":"bash"}',
+      });
+
+      expect(result.exitCode).toBe(0);
+      expect(stdout).toBe('{"event":"PreToolUse","tool":"bash"}');
+    }
+  );
+
+  test(
+    "should terminate descendant processes on abortSignal",
+    { skip: IS_WINDOWS },
+    async () => {
+      const controller = new AbortController();
+      let grandchildPid: number | undefined;
+      const pending = run("sleep 30 & echo $!; wait", {
+        timeoutMs: 10_000,
+        graceMs: 100,
+        signal: controller.signal,
+        onData: (channel, chunk) => {
+          if (channel === "stdout" && grandchildPid === undefined) {
+            const parsed = Number.parseInt(chunk.toString("utf-8").trim(), 10);
+            if (Number.isFinite(parsed) && parsed > 0) {
+              grandchildPid = parsed;
+              controller.abort();
+            }
+          }
+        },
+      });
+
+      const { result } = await pending;
+      expect(result.aborted).toBeTruthy();
+      expect(grandchildPid).toBeDefined();
+      await expect(waitForGone(grandchildPid!)).resolves.toBeTruthy();
     }
   );
 });

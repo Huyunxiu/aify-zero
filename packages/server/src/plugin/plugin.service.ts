@@ -38,6 +38,7 @@ import type { PluginSkillEntry } from "./plugin-skill-source";
 /** Loaded runtime snapshot for one healthy Install Record. */
 export interface LoadedPluginSnapshot {
   readonly rootPath: string;
+  readonly dataDir: string;
   readonly manifest: PluginManifest;
   readonly skills: readonly LoadedPluginSkill[];
   readonly mcpServers: readonly LoadedPluginMcpServer[];
@@ -499,6 +500,7 @@ export function createPluginService(options: CreatePluginServiceOptions) {
 
     snapshotsById.set(existing.installId, {
       rootPath: loaded.rootPath,
+      dataDir,
       manifest: loaded.manifest,
       skills: loaded.skills,
       mcpServers: loaded.mcpServers,
@@ -673,6 +675,7 @@ export function createPluginService(options: CreatePluginServiceOptions) {
         recordsById.set(record.installId, record);
         snapshotsById.set(record.installId, {
           rootPath: loaded.rootPath,
+          dataDir: pluginDataDir,
           manifest: loaded.manifest,
           skills: loaded.skills,
           mcpServers: loaded.mcpServers,

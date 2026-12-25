@@ -278,5 +278,9 @@ export function normalizeUserSettings(
     disabledGlobalSkills: normalizeDisabledGlobalSkills(
       merged.disabledGlobalSkills
     ),
+    pluginHooksEnabled:
+      typeof merged.pluginHooksEnabled === "boolean"
+        ? merged.pluginHooksEnabled
+        : defaults.pluginHooksEnabled,
   });
 }

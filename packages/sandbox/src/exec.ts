@@ -18,6 +18,8 @@ export interface ShellRunOptions {
   cwd: string;
   /** The complete environment; the caller owns overrides and scrubbing. */
   env: NodeJS.ProcessEnv;
+  /** Optional stdin payload written and closed immediately after spawn. */
+  stdin?: string | Uint8Array;
   /** 截止时间，毫秒；省略表示不设截止时间，交给调用方自己取消。 */
   timeoutMs?: number;
   signal?: AbortSignal;
@@ -62,10 +64,15 @@ export function runShell(options: ShellRunOptions): Promise<ShellRunResult> {
   const child = spawn(options.file, options.args, {
     cwd: options.cwd,
     env: options.env,
-    stdio: ["ignore", "pipe", "pipe"],
+    stdio: [options.stdin === undefined ? "ignore" : "pipe", "pipe", "pipe"],
     detached: process.platform !== "win32",
     windowsHide: true,
   });
+  if (options.stdin !== undefined && child.stdin !== null) {
+    // Ignore EPIPE when the child exits before consuming all stdin bytes.
+    child.stdin.on("error", () => undefined);
+    child.stdin.end(options.stdin);
+  }
   const { pid } = child;
   if (pid !== undefined) {
     options.onSpawn?.(pid);
@@ -103,6 +110,7 @@ export function runShell(options: ShellRunOptions): Promise<ShellRunResult> {
         clearTimeout(killTimer);
       }
       options.signal?.removeEventListener("abort", onAbort);
+      child.stdin?.destroy();
       child.stdout?.destroy();
       child.stderr?.destroy();
     };

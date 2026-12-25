@@ -27,6 +27,7 @@ import { CompactionController } from "./kernel/compaction-controller";
 import type { ModelGateway, ModelTargetResolver } from "./kernel/model-gateway";
 import { RunController } from "./kernel/run-controller";
 import type { AgentStreamOptions, AgentStreamSignal } from "./kernel/run-types";
+import { resolveFrozenSessionStartContext } from "./kernel/session-start-hook";
 import { StepRunner } from "./kernel/step-runner";
 import { TranscriptJournal } from "./kernel/transcript-journal";
 import { TurnRunner } from "./kernel/turn-runner";
@@ -251,6 +252,7 @@ export class Agent {
       ...(this.context.isSubagent === undefined
         ? {}
         : { isSubagent: this.context.isSubagent }),
+      sessionKind: this.context.sessionKind,
       model: this.context.model,
       ...(this.context.modelEffort === undefined
         ? {}
@@ -358,6 +360,16 @@ export class Agent {
       journal: this.#journal,
       instructions: () => this.#runController.instructions(),
       approvalPolicy: () => this.approvalPolicy,
+      resolveSessionStartContext: (epochKey) =>
+        resolveFrozenSessionStartContext({
+          store: this.store,
+          hooks: this.hooks,
+          context: this.context,
+          extensionApi: this.extensionApi,
+          sessionId: this.sessionId,
+          approvalPolicy: this.approvalPolicy,
+          epochKey,
+        }),
     });
 
     this.#stepRunner = new StepRunner({
@@ -394,6 +406,7 @@ export class Agent {
       hooks: this.hooks,
       extensionApi: this.extensionApi,
       streamId: () => this.#runController.streamId,
+      approvalPolicy: () => this.approvalPolicy,
     });
 
     this.#runController = new RunController({

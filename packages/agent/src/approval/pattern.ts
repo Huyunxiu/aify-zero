@@ -1,3 +1,4 @@
+import type { ApprovalPolicy } from "@workspace/agent-client";
 import { logger } from "@workspace/shared/logger";
 
 import type {
@@ -45,18 +46,24 @@ export async function evaluateToolApproval(
   }
 }
 
+export interface ResolveCallDecisionOptions {
+  /** Active Approval Policy of the session; only `unrestricted` lowers a hook `ask`. */
+  readonly policy?: ApprovalPolicy;
+}
+
 /**
- * Folds the hooks' answers and the agent's own answer into the call's decision.
+ * Folds hook decisions and the session approval decision on a monotonic
+ * narrowing lattice (`allow` < `ask` < `deny`).
  *
- * One veto survives everything else: a refusal. A refusal from either side is
- * the answer, and no later allow talks it out of it. Otherwise the agent's
- * answer leads: when it says allow, the `ask` a hook raised closes with it;
- * when it says ask, the call still waits for the user. An agent that abstains
- * leaves the hooks' answer in place.
+ * A `deny` from either side always stands, including under `unrestricted`.
+ * A hook `ask` escalates `allow` (Fast Path, Allow Rule, or Approval Judge)
+ * unless the session policy is `unrestricted`. Allow Rule suggestions come
+ * only from the session policy's own `ask`, never from a hook-only escalation.
  */
 export function resolveCallDecision(
   hookDecisions: readonly PreToolCallResult[],
-  decision?: ToolStartDecision
+  decision?: ToolStartDecision,
+  options?: ResolveCallDecisionOptions
 ): ToolStartDecision | undefined {
   const hooks = resolveToolStartDecision(hookDecisions);
 
@@ -65,6 +72,22 @@ export function resolveCallDecision(
   }
 
   if (hooks?.decision === "deny") {
+    return hooks;
+  }
+
+  if (hooks?.decision === "ask") {
+    if (options?.policy === "unrestricted") {
+      return decision ?? { decision: "allow" };
+    }
+    if (decision?.decision === "ask") {
+      const reason = hooks.reason ?? decision.reason;
+      const descriptor = decision.descriptor ?? hooks.descriptor;
+      return {
+        decision: "ask",
+        ...(reason === undefined ? {} : { reason }),
+        ...(descriptor === undefined ? {} : { descriptor }),
+      };
+    }
     return hooks;
   }
 

@@ -22,6 +22,8 @@ export interface WritePolicyInput {
   readonly sessionDir: string;
   /** Optional isolated home directory allowed for writes. */
   readonly homeDir?: string;
+  /** Additional per-session writable directories (for example `${PLUGIN_DATA}`). */
+  readonly writableDirs?: readonly string[];
   /** 额外可写根，例如某个项目自己的构建缓存目录。 */
   readonly extra?: readonly string[];
 }
@@ -38,6 +40,7 @@ export function buildWritePolicy(input: WritePolicyInput): readonly string[] {
     ...input.projectDirs,
     input.sessionDir,
     input.homeDir,
+    ...(input.writableDirs ?? []),
     ...(input.extra ?? []),
     process.env.TMPDIR,
     "/tmp",

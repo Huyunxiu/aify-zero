@@ -1,3 +1,4 @@
+import { isAgentTextPart } from "@workspace/agent-client";
 import type {
   AgentCompactionTurn,
   ApprovalPolicy,
@@ -13,6 +14,7 @@ import { logger } from "@workspace/shared/logger";
 import type { AgentContext } from "../agent-context";
 import type { AgentSession } from "../agent-session";
 import { CompactionError, compactHistory } from "../compaction/compact";
+import { compactionRecordOf } from "../compaction/marker";
 import { SUMMARIZATION_SYSTEM_PROMPT } from "../compaction/prompt";
 import { planManualCompaction } from "../compaction/select";
 import type { ExtensionManager } from "../extensions/manager";
@@ -38,9 +40,15 @@ import type {
   InboxClaim,
 } from "./run-types";
 import { NothingToCompactError } from "./run-types";
+import { resolveFrozenSessionStartContext } from "./session-start-hook";
 import type { TranscriptJournal } from "./transcript-journal";
 import type { TurnRunner } from "./turn-runner";
 import { ZERO_USAGE } from "./usage";
+import {
+  applyUserPromptHook,
+  extractUserTurnText,
+  writeDeniedAssistantStep,
+} from "./user-prompt-hook";
 
 /** 一条 user 回合的写入形状；父链由调用方或 store 赋值。 */
 function userTurnWrite(
@@ -57,6 +65,43 @@ function userTurnWrite(
     content: turn,
     createdAt: new Date(),
   };
+}
+
+function extractAssistantReplyText(
+  turn: AgentTurn<AgentToolSet> | undefined
+): string {
+  if (!turn || turn.type !== "assistant") {
+    return "";
+  }
+  const texts: string[] = [];
+  for (const step of turn.content) {
+    if (step.type !== "assistant" || step.status === "error") {
+      continue;
+    }
+    for (const part of step.content) {
+      if (isAgentTextPart(part) && part.text.length > 0) {
+        texts.push(part.text);
+      }
+    }
+  }
+  return texts.join("\n");
+}
+
+function latestCompactionEpochKey(
+  turns: readonly AgentTurn<AgentToolSet>[]
+): string {
+  let latest: CompactionRecord | undefined;
+  for (const turn of turns) {
+    for (const step of turn.content) {
+      if (step.type === "compaction") {
+        const record = compactionRecordOf(step);
+        if (record) {
+          latest = record;
+        }
+      }
+    }
+  }
+  return latest ? String(latest.createdAt) : "";
 }
 
 // A session row borrows the ending the turn already recorded — `aborted` is the
@@ -341,6 +386,45 @@ export class RunController {
     const originalTurns = turns;
     let lastTurnId = turns.at(-2)?.id;
 
+    // Run `UserPromptSubmit` on newly submitted real Operator user turns only
+    // (excluding Timer, Completion Notice, and other system-originated steps).
+    const newUserTurns: AgentUserTurn[] =
+      claims.length > 0
+        ? claims
+            .filter((claim) => surviving.has(claim.turn.id))
+            .map((claim) => claim.turn)
+        : mostRecentTurn.type === "user"
+          ? [mostRecentTurn]
+          : [];
+
+    let promptDeniedReason: string | undefined;
+    for (const userTurn of newUserTurns) {
+      const promptOutcome = await applyUserPromptHook({
+        hooks,
+        extensionApi,
+        store,
+        sessionId: this.#deps.sessionId,
+        context,
+        approvalPolicy: this.#deps.approvalPolicy(),
+        userTurn,
+        persistTurn: claims.length > 0,
+      });
+      if (promptOutcome.deniedReason !== undefined) {
+        promptDeniedReason = promptOutcome.deniedReason;
+        break;
+      }
+    }
+
+    const sessionStartContext = await resolveFrozenSessionStartContext({
+      store,
+      hooks,
+      context,
+      extensionApi,
+      sessionId: this.#deps.sessionId,
+      approvalPolicy: this.#deps.approvalPolicy(),
+      epochKey: latestCompactionEpochKey(originalTurns),
+    });
+
     if (claims.length > 0) {
       // 父链和 head 由 store 按真正领到的那几条重算。
       lastTurnId = written.at(-1);
@@ -367,6 +451,7 @@ export class RunController {
       let outcome: SessionEndStatus = "error";
       // 交给调用方的落定回合：宿主靠它判断这一次运行说没说话。
       let endingTurn: AgentTurn<AgentToolSet> | undefined;
+      let promptDenied = promptDeniedReason !== undefined;
 
       try {
         context.controller = {
@@ -377,20 +462,63 @@ export class RunController {
 
         const turnId = await session.startTurn({
           turns: originalTurns,
+          ...(sessionStartContext === undefined ? {} : { sessionStartContext }),
         });
 
-        const turn = await turnRunner.run({
-          turnType: "assistant",
-          turnId,
-          parentId: lastTurnId,
-          startedFromUserTurn,
-        });
+        if (promptDeniedReason !== undefined) {
+          const startedAt = Date.now();
+          await this.#deps.journal.beginTurn({
+            turnId,
+            type: "assistant",
+            parentId: lastTurnId,
+            startedAt,
+          });
+          await write({
+            type: "turn.start",
+            turnId,
+            turnType: "assistant",
+            createdAt: startedAt,
+          });
+          await writeDeniedAssistantStep({
+            turnId,
+            reason: promptDeniedReason,
+            model: context.model,
+            approvalPolicy: this.#deps.approvalPolicy(),
+            write,
+            startedAt,
+          });
+          await write({
+            type: "turn.finish",
+            turnId,
+            status: "done",
+            createdAt: Date.now(),
+          });
+          const settled = await this.#deps.journal.settleTurn({
+            turnId,
+            status: { status: "done" },
+            parentId: lastTurnId,
+            settledTurnIds: new Set(),
+          });
+          session.finishTurn({ turn: settled });
+          outcome = "done";
+          endingTurn = settled;
+        } else {
+          const turn = await turnRunner.run({
+            turnType: "assistant",
+            turnId,
+            parentId: lastTurnId,
+            startedFromUserTurn,
+            onPromptDenied: () => {
+              promptDenied = true;
+            },
+          });
 
-        session.finishTurn({ turn });
+          session.finishTurn({ turn });
 
-        if (turn) {
-          outcome = TURN_END_TO_SESSION_STATUS[turn.status];
-          endingTurn = turn;
+          if (turn) {
+            outcome = TURN_END_TO_SESSION_STATUS[turn.status];
+            endingTurn = turn;
+          }
         }
       } catch (error) {
         // A step reports its own ending through the turn's finish event; this
@@ -402,9 +530,20 @@ export class RunController {
         // 先 settle 再关流：读者读到结尾时，会话行和 activeStreamId 已经一致。
         // 这和手工压缩的收尾顺序相同，`whenFinished` 因此不会早于落定。
         try {
+          const lastUserTurn = session.turns.findLast(
+            (turn): turn is AgentUserTurn =>
+              turn.type === "user" && turn.content.length > 0
+          );
           await hooks.emit(
             "turn_end",
-            { sessionId: this.#deps.sessionId },
+            {
+              sessionId: this.#deps.sessionId,
+              ...(promptDenied ? {} : { status: outcome }),
+              ...(lastUserTurn === undefined
+                ? {}
+                : { userText: extractUserTurnText(lastUserTurn) }),
+              assistantText: extractAssistantReplyText(endingTurn),
+            },
             extensionApi
           );
           await onFinish(outcome, endingTurn);

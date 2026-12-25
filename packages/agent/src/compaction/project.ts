@@ -14,6 +14,11 @@ import type {
   UsageAnchor,
 } from "./types";
 
+export interface ProjectHistoryOptions {
+  /** Frozen `SessionStart` Plugin Hook context replayed outside the System Prompt. */
+  readonly sessionStartContext?: string;
+}
+
 /**
  * 把持久化的 turns 投影成模型请求要用的消息历史，并同时记录消息位置锚点。
  *
@@ -38,7 +43,8 @@ import type {
  * @returns 模型消息、压缩 checkpoint，以及定位这些消息所需的 turn、step 和 usage 锚点。
  */
 export async function projectHistory<TOOLS extends ToolSet>(
-  turns: readonly AgentTurn<TOOLS>[]
+  turns: readonly AgentTurn<TOOLS>[],
+  options?: ProjectHistoryOptions
 ): Promise<ProjectedHistory> {
   let messages: ModelMessage[] = [];
   let turnAnchors: TurnAnchor[] = [];
@@ -83,6 +89,17 @@ export async function projectHistory<TOOLS extends ToolSet>(
     }
   }
 
+  const sessionStartContext = options?.sessionStartContext;
+  const sessionStartMessage = (): ModelMessage[] =>
+    sessionStartContext
+      ? [
+          {
+            role: "user",
+            content: [{ type: "text", text: sessionStartContext }],
+          },
+        ]
+      : [];
+
   if (linearCut) {
     messages = [
       {
@@ -92,11 +109,14 @@ export async function projectHistory<TOOLS extends ToolSet>(
           linearCut.record.retained
         ),
       },
+      ...sessionStartMessage(),
     ];
     checkpoint = linearCut.record;
     // 保留段里的 step 逻辑上位于 checkpoint 之后，即使它们的时间戳更早：
     // usage 锚点因此要接受它们，而不是被 marker 的 createdAt 挡掉。
     lastMarkerAt = Number.NEGATIVE_INFINITY;
+  } else {
+    messages = sessionStartMessage();
   }
 
   // checkpoint 会替代此前的历史；与被替代的消息相关联的锚点和 usage 也必须一并清空。
@@ -106,6 +126,7 @@ export async function projectHistory<TOOLS extends ToolSet>(
         role: "user",
         content: frameCheckpoint(record.summary, record.retained),
       },
+      ...sessionStartMessage(),
     ];
     turnAnchors = [];
     stepAnchors = [];

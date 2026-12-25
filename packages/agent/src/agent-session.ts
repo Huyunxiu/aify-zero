@@ -11,6 +11,7 @@ import { generateTurnId } from "./utils/id-util";
 
 export type AgentSessionOptions = {
   turns: AgentTurn<AgentToolSet>[];
+  sessionStartContext?: string;
 };
 
 export class AgentSession {
@@ -38,15 +39,27 @@ export class AgentSession {
    * 手工压缩没有模型回合，只需要投影和锚点；和 `startTurn` 共用同一段
    * 投影逻辑，避免两条路径对同一条 branch 得出不同的理解。
    */
-  async loadTurns({ turns }: AgentSessionOptions): Promise<void> {
+  async loadTurns({
+    turns,
+    sessionStartContext,
+  }: AgentSessionOptions): Promise<void> {
     this.turns = turns;
-    this.projected = await projectHistory(this.turns);
+    this.projected = await projectHistory(
+      this.turns,
+      sessionStartContext === undefined ? undefined : { sessionStartContext }
+    );
     this.modelMessages = this.projected.messages;
     this.lastUsage = this.projected.usageAnchor;
   }
 
-  async startTurn({ turns }: AgentSessionOptions): Promise<string> {
-    await this.loadTurns({ turns });
+  async startTurn({
+    turns,
+    sessionStartContext,
+  }: AgentSessionOptions): Promise<string> {
+    await this.loadTurns({
+      turns,
+      ...(sessionStartContext === undefined ? {} : { sessionStartContext }),
+    });
     this.assembler = new AgentTurnAssembler<AgentToolSet>({
       turns: this.turns,
     });

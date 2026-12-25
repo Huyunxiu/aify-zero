@@ -1,6 +1,7 @@
 import type {
   AgentTurn,
   AgentTurnStatus,
+  ApprovalPolicy,
   TurnMetrics,
 } from "@workspace/agent-client";
 import { turnMetricsOf } from "@workspace/agent-client";
@@ -23,6 +24,10 @@ import {
 } from "./retry-policy";
 import type { StepRetryInput, StepRunner } from "./step-runner";
 import type { TranscriptJournal } from "./transcript-journal";
+import {
+  applyUserPromptHook,
+  writeDeniedAssistantStep,
+} from "./user-prompt-hook";
 
 export type TurnInput = {
   readonly turnType: AgentTurn<AgentToolSet>["type"];
@@ -30,6 +35,8 @@ export type TurnInput = {
   readonly parentId?: string;
   /** 这一轮是否追加了新的 user turn；只有这种情况下才做回合前压缩。 */
   readonly startedFromUserTurn: boolean;
+  /** Called when a steering `UserPromptSubmit` hook blocks the turn before a model call. */
+  readonly onPromptDenied?: () => void;
 };
 
 export interface TurnRunnerDeps {
@@ -44,6 +51,8 @@ export interface TurnRunnerDeps {
   extensionApi: HookContext;
   /** 当前运行的 id；steering step 需要它。 */
   streamId(): string | undefined;
+  /** Active Approval Policy for UserPromptSubmit steering hooks. */
+  approvalPolicy(): ApprovalPolicy;
 }
 
 /**
@@ -112,6 +121,21 @@ export class TurnRunner {
           steeringAllowed = false;
           retriesUsed = 0;
           compaction.resetTurn();
+          if (next.deniedReason !== undefined) {
+            input.onPromptDenied?.();
+            const { controller } = this.#deps.context;
+            if (controller) {
+              await writeDeniedAssistantStep({
+                turnId: currentTurnId,
+                reason: next.deniedReason,
+                model: this.#deps.context.model,
+                approvalPolicy: this.#deps.approvalPolicy(),
+                write: (event) => controller.write(event),
+              });
+            }
+            status = { status: "done" };
+            break;
+          }
         } else if (ending) {
           status = ending;
           break;
@@ -305,7 +329,10 @@ export class TurnRunner {
   async #applySteering(
     turnId: string,
     settledTurnIds: Set<string>
-  ): Promise<{ nextTurnId: string; nextParentId: string } | undefined> {
+  ): Promise<
+    | { nextTurnId: string; nextParentId: string; deniedReason?: string }
+    | undefined
+  > {
     const { session, context, store, sessionId } = this.#deps;
     if (context.abortSignal?.aborted) {
       return undefined;
@@ -356,7 +383,24 @@ export class TurnRunner {
 
     await this.#finishTurn(turnId, { status: "done" }, settledAt);
 
+    let deniedReason: string | undefined;
     for (const { inboxItemId, turn } of claimed) {
+      if (deniedReason === undefined) {
+        const promptOutcome = await applyUserPromptHook({
+          hooks: this.#deps.hooks,
+          extensionApi: this.#deps.extensionApi,
+          store,
+          sessionId,
+          context,
+          approvalPolicy: this.#deps.approvalPolicy(),
+          userTurn: turn,
+          persistTurn: true,
+        });
+        if (promptOutcome.deniedReason !== undefined) {
+          ({ deniedReason } = promptOutcome);
+        }
+      }
+
       await context.controller?.write({
         type: "turn.steer",
         turnId: turn.id,
@@ -378,6 +422,10 @@ export class TurnRunner {
       parentId: nextParentId,
     });
 
-    return { nextTurnId, nextParentId };
+    return {
+      nextTurnId,
+      nextParentId,
+      ...(deniedReason === undefined ? {} : { deniedReason }),
+    };
   }
 }
