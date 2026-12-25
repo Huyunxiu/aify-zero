@@ -8,6 +8,9 @@
 export type {
   AcquireSandboxInput,
   DirEntry,
+  ExecCommonOptions,
+  ExecEnvMode,
+  ExecFileOptions,
   ExecOptions,
   ExecResult,
   ExistsOptions,
@@ -54,7 +57,12 @@ export type {
   IsolatedSandboxOptions,
 } from "./isolated/adapter";
 export { createFakeSandbox, createFakeSandboxAdapter } from "./testing/fake";
-export type { FakeSandbox, FakeSandboxOptions } from "./testing/fake";
+export type {
+  FakeExecCall,
+  FakeExecFileCall,
+  FakeSandbox,
+  FakeSandboxOptions,
+} from "./testing/fake";
 export {
   isInsideRoots,
   resolveDeepestExistingPath,

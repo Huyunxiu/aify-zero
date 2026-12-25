@@ -19,6 +19,7 @@ import type { CatalogUnavailable } from "../extensions/capabilities";
 import { Capabilities } from "../extensions/capabilities";
 import type { ToolRegistrationMeta } from "../extensions/manager";
 import type { InstructionsSection } from "../extensions/types";
+import type { HooksManager } from "../hooks-manager";
 import type { CompactionStrategy } from "../kernel/compaction-strategy";
 import type { ModelTargetResolver } from "../kernel/model-gateway";
 import type { AgentStore } from "../storage";
@@ -213,6 +214,8 @@ export type SubagentHost = {
    * agent，不随工具集复制给子 agent。
    */
   toolApprovalPattern?: ToolApprovalPattern;
+  /** Snapshot of parent hooks marked `inheritInSubagent: true`. */
+  inheritedHooks?: HooksManager;
   /** 父的压缩策略；子 agent 继承它解析出的策略和摘要器。 */
   compaction?: CompactionStrategy;
   /** Host-owned Artifact store port copied from parent. */
@@ -528,6 +531,7 @@ export function buildSubagent(
       : {}),
     blobOwnerSessionId: parent.context.blobOwnerSessionId ?? parent.sessionId,
     isSubagent: true,
+    sessionKind: "subagent",
   });
 
   const subagentTools = selectSubagentTools(tools ?? parent.tools, definition);
@@ -588,6 +592,9 @@ export function buildSubagent(
     model: resolvedModel,
     resolveModel: parent.resolveModel,
     modelEffort: parent.context.modelEffort,
+    ...(parent.inheritedHooks === undefined
+      ? {}
+      : { hooks: parent.inheritedHooks.cloneForSubagent() }),
     ...(isCurrentRun === undefined ? {} : { isCurrentRun }),
     // No inherited abort scope. A parent's stop has two answers — take the
     // children with it, or leave them running — and a signal fixed at
@@ -621,6 +628,7 @@ export function subagentHostOf(agent: Agent): SubagentHost {
   const catalogUnavailable = agent.extensions.capability(
     Capabilities.catalogUnavailable
   );
+  const inheritedHooks = agent.hooks?.cloneForSubagent();
 
   return {
     context: agent.context,
@@ -638,6 +646,7 @@ export function subagentHostOf(agent: Agent): SubagentHost {
     ...(agent.toolApprovalPattern === undefined
       ? {}
       : { toolApprovalPattern: agent.toolApprovalPattern }),
+    ...(inheritedHooks === undefined ? {} : { inheritedHooks }),
     ...(compaction === undefined ? {} : { compaction }),
     ...(agent.context.artifacts === undefined
       ? {}

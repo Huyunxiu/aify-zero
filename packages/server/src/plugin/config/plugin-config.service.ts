@@ -23,6 +23,7 @@ import {
   resolvePluginHooks,
   resolvePluginMcpServer,
 } from "./placeholder-engine";
+import type { ResolvedPluginHookEntry } from "./placeholder-engine";
 import type { PluginConfigRepository } from "./plugin-config.repository";
 import { mergeScopedConfigAndSecrets } from "./scope-resolver";
 
@@ -35,6 +36,7 @@ export interface ResolvedPluginRuntime {
   readonly canonicalId: string;
   readonly readyMcpServers: readonly LoadedPluginMcpServer[];
   readonly readyHooks: PluginHooksSpec;
+  readonly resolvedHooks: readonly ResolvedPluginHookEntry[];
   readonly componentHealth: readonly ComponentConfigHealth[];
   readonly urlCircuitBreaker: UrlSecretCircuitBreaker;
   readonly activeSecretValues: readonly string[];
@@ -435,6 +437,7 @@ export function createPluginConfigService(
       readonly botId?: string;
       readonly projectId?: string;
       readonly repoConfig?: Readonly<Record<string, unknown>>;
+      readonly disabledHookKeys?: ReadonlySet<string>;
     }): Promise<ResolvedPluginRuntime> {
       const targetScope: CapabilityScope =
         input.projectId !== undefined
@@ -479,7 +482,11 @@ export function createPluginConfigService(
         }
       }
 
-      const hooksRes = resolvePluginHooks(input.hooks, placeholderCtx);
+      const hooksRes = resolvePluginHooks(
+        input.hooks,
+        placeholderCtx,
+        input.disabledHookKeys
+      );
       componentHealth.push(...hooksRes.health);
       for (const s of hooksRes.usedSecrets) {
         secretValuesSet.add(s);
@@ -496,6 +503,7 @@ export function createPluginConfigService(
         canonicalId: input.canonicalId,
         readyMcpServers,
         readyHooks: hooksRes.readyHooks,
+        resolvedHooks: hooksRes.resolvedHooks,
         componentHealth,
         urlCircuitBreaker: merged.urlCircuitBreaker,
         activeSecretValues: [...secretValuesSet],

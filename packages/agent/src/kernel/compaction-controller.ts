@@ -59,6 +59,10 @@ export interface CompactionControllerDeps {
   instructions(): string;
   /** The Approval Policy the run is acting under, read at the step. */
   approvalPolicy(): ApprovalPolicy;
+  /** Resolves and freezes post-compaction `SessionStart` context for a new epoch. */
+  resolveSessionStartContext?: (
+    epochKey: string
+  ) => Promise<string | undefined>;
 }
 
 /**
@@ -333,8 +337,22 @@ export class CompactionController {
         turn.content.push(createCompactionStep(result.record, request));
       }
 
+      const postCompactionStart = await this.#deps.resolveSessionStartContext?.(
+        String(result.record.createdAt)
+      );
       // checkpoint 替代被摘要区间，区间之后的消息原样保留。
-      const nextMessages = [result.checkpoint, ...messages.slice(regionEnd)];
+      const nextMessages: ModelMessage[] = [
+        result.checkpoint,
+        ...(postCompactionStart
+          ? [
+              {
+                role: "user" as const,
+                content: [{ type: "text" as const, text: postCompactionStart }],
+              },
+            ]
+          : []),
+        ...messages.slice(regionEnd),
+      ];
       session.applyCompaction({
         checkpoint: result.record,
         messages: nextMessages,

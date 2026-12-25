@@ -84,10 +84,12 @@ describe(buildWritePolicy, () => {
       projectDirs: ["/work/alpha"],
       sessionDir: "/tmp/s1",
       extra: ["/work/cache"],
+      writableDirs: ["/work/plugin-data"],
       homeDir: "/work/bot-home",
     });
 
     expect(roots).toContain("/work/cache");
+    expect(roots).toContain("/work/plugin-data");
     expect(roots).toContain("/work/bot-home");
   });
 });
@@ -380,6 +382,61 @@ describe("isolated adapter", () => {
       });
       expect(res.exitCode).toBe(0);
       expect(stdout.join("")).toBe(`from-bot|${botHome}`);
+    }
+  );
+
+  test(
+    "should mount writableDirs for execFile with stdin and clean env",
+    { skip: !probe.available },
+    async () => {
+      const project = await createTempDir();
+      const pluginDataOutsideTmpdir = await mkdtemp(
+        join(homedir(), ".aify-sbx-data-")
+      );
+      tempDirs.push(pluginDataOutsideTmpdir);
+      const prevProviderKey = process.env.AIFY_PROVIDER_KEY_ISO_TEST;
+      process.env.AIFY_PROVIDER_KEY_ISO_TEST = "leaked-iso-key";
+
+      try {
+        const { sandbox } = await createIsolatedSandboxAdapter().acquire({
+          id: "s-plugin-data",
+          projectDirs: [project],
+          sessionDir: project,
+          writableDirs: [pluginDataOutsideTmpdir],
+        });
+
+        const outFile = join(pluginDataOutsideTmpdir, "state.json");
+        const out: string[] = [];
+        const result = await sandbox.execFile(
+          process.execPath,
+          [
+            "-e",
+            'const fs = require("node:fs"); const stdin = fs.readFileSync(0, "utf8"); fs.writeFileSync(process.argv[1], stdin); process.stdout.write((process.env.AIFY_PROVIDER_KEY_ISO_TEST ?? "") + "|" + (process.env.PLUGIN_DATA ?? ""));',
+            outFile,
+          ],
+          {
+            cwd: pluginDataOutsideTmpdir,
+            stdin: '{"saved":true}',
+            envMode: "clean",
+            env: { PLUGIN_DATA: pluginDataOutsideTmpdir },
+            onData: (channel, chunk) => {
+              if (channel === "stdout") {
+                out.push(chunk.toString("utf-8"));
+              }
+            },
+          }
+        );
+
+        expect(result.exitCode).toBe(0);
+        expect(out.join("")).toBe(`|${pluginDataOutsideTmpdir}`);
+        await expect(sandbox.readFile(outFile)).resolves.toBe('{"saved":true}');
+      } finally {
+        if (prevProviderKey === undefined) {
+          delete process.env.AIFY_PROVIDER_KEY_ISO_TEST;
+        } else {
+          process.env.AIFY_PROVIDER_KEY_ISO_TEST = prevProviderKey;
+        }
+      }
     }
   );
 });

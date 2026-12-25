@@ -13,6 +13,7 @@ import type { AutomationToolsPort } from "./extensions/capabilities";
 import type { InstructionsSection } from "./extensions/types";
 import type { SteeringSignal } from "./inbox/steering";
 import type { JobRegistry } from "./jobs/registry";
+import type { SessionKind } from "./storage/types";
 import type { DelegatableBot } from "./subagent/delegation";
 import type { SessionTimers } from "./timers/types";
 import type { AgentToolSet } from "./types";
@@ -127,6 +128,8 @@ export type AgentContextOptions = {
   blobOwnerSessionId?: string;
   /** Whether this context belongs to a child Subagent session. */
   isSubagent?: boolean;
+  /** Session kind (`main`, `subagent`, `side`, `automation`). */
+  sessionKind?: SessionKind;
   controller?: AgentStreamEventController;
   /**
    * 工具在其中读写文件和运行命令的环境。工具只认这个面，不认具体实现；
@@ -168,6 +171,7 @@ export class AgentContext {
   artifacts?: ArtifactStorePort;
   blobOwnerSessionId?: string;
   isSubagent?: boolean;
+  sessionKind: SessionKind;
   currentTurnId?: string;
   currentStepId?: string;
   controller?: AgentStreamEventController;
@@ -204,6 +208,8 @@ export class AgentContext {
     this.artifacts = options.artifacts;
     this.blobOwnerSessionId = options.blobOwnerSessionId;
     this.isSubagent = options.isSubagent;
+    this.sessionKind =
+      options.sessionKind ?? (options.isSubagent ? "subagent" : "main");
     this.controller = options.controller;
     this.sandbox = options.sandbox;
   }

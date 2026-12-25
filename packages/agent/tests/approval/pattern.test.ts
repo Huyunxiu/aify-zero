@@ -93,10 +93,25 @@ describe(resolveToolStartDecision, () => {
     ).toStrictEqual({ decision: "deny", reason: "blocked" });
   });
 
-  test("an ask stands over an allow", () => {
+  test("an ask stands over an allow and keeps reason and descriptor", () => {
+    const suggestion = {
+      rule: { kind: "tool" as const, toolName: "bash" },
+      persistentScope: "bot" as const,
+    };
     expect(
-      resolveToolStartDecision([{ decision: "allow" }, { decision: "ask" }])
-    ).toStrictEqual({ decision: "ask" });
+      resolveToolStartDecision([
+        { decision: "allow" },
+        {
+          decision: "ask",
+          reason: "requires operator confirmation",
+          descriptor: { suggestion },
+        },
+      ])
+    ).toStrictEqual({
+      decision: "ask",
+      reason: "requires operator confirmation",
+      descriptor: { suggestion },
+    });
   });
 
   test("an allow is the answer when nothing refused or asked", () => {
@@ -107,21 +122,69 @@ describe(resolveToolStartDecision, () => {
 });
 
 describe(resolveCallDecision, () => {
-  test("an allow from the agent closes a hook's ask", () => {
-    expect(
-      resolveCallDecision([{ decision: "ask" }], { decision: "allow" })
-    ).toStrictEqual({ decision: "allow" });
+  test("a hook ask escalates an agent allow under readonly, edit, auto, and default policy without adding Allow Rule suggestions", () => {
+    const hookAsk = { decision: "ask" as const, reason: "guard check" };
+    for (const policy of ["readonly", "edit", "auto", undefined] as const) {
+      expect(
+        resolveCallDecision(
+          [hookAsk],
+          { decision: "allow" },
+          policy === undefined ? undefined : { policy }
+        )
+      ).toStrictEqual(hookAsk);
+    }
   });
 
-  test("a refusal from either side stands", () => {
+  test("only unrestricted closes a hook ask when policy allows, without weakening a session ask", () => {
     expect(
-      resolveCallDecision([{ decision: "deny", reason: "hook" }], {
-        decision: "allow",
-      })
+      resolveCallDecision(
+        [{ decision: "ask", reason: "guard check" }],
+        { decision: "allow" },
+        { policy: "unrestricted" }
+      )
+    ).toStrictEqual({ decision: "allow" });
+    expect(
+      resolveCallDecision(
+        [{ decision: "ask", reason: "guard check" }],
+        { decision: "ask", reason: "questionnaire" },
+        { policy: "unrestricted" }
+      )
+    ).toStrictEqual({ decision: "ask", reason: "questionnaire" });
+  });
+
+  test("when both policy and hook ask, preserves policy Allow Rule suggestion and hook reason", () => {
+    const suggestion = {
+      rule: { kind: "tool" as const, toolName: "bash" },
+      persistentScope: "bot" as const,
+    };
+    expect(
+      resolveCallDecision(
+        [{ decision: "ask", reason: "guard check" }],
+        { decision: "ask", descriptor: { suggestion } },
+        { policy: "edit" }
+      )
+    ).toStrictEqual({
+      decision: "ask",
+      reason: "guard check",
+      descriptor: { suggestion },
+    });
+  });
+
+  test("a refusal from either side stands even under unrestricted", () => {
+    expect(
+      resolveCallDecision(
+        [{ decision: "deny", reason: "hook" }],
+        { decision: "allow" },
+        { policy: "unrestricted" }
+      )
     ).toStrictEqual({ decision: "deny", reason: "hook" });
     expect(
-      resolveCallDecision([{ decision: "allow" }], { decision: "deny" })
-    ).toStrictEqual({ decision: "deny" });
+      resolveCallDecision(
+        [{ decision: "allow" }],
+        { decision: "deny", reason: "readonly" },
+        { policy: "readonly" }
+      )
+    ).toStrictEqual({ decision: "deny", reason: "readonly" });
   });
 
   test("an abstaining agent leaves the hooks' answer", () => {

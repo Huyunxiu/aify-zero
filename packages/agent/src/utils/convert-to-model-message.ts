@@ -30,6 +30,75 @@ import { createToolModelOutput } from "ai/internal";
 import { TOOL_DENIED_TEXT } from "../hooks-manager";
 import { getOwn } from "./get-own";
 
+/**
+ * Appends hidden Plugin Hook `additional_context` to a model tool-result output
+ * without mutating the persisted structured `ToolOutput`.
+ *
+ * Shared by live `executeToolCalls` and replay `convertToModelMessages` so both
+ * paths produce byte-identical model history.
+ */
+export function appendModelContextToToolOutput(
+  output: ToolResultPart["output"],
+  modelContext?: string
+): ToolResultPart["output"] {
+  if (!modelContext) {
+    return output;
+  }
+
+  switch (output.type) {
+    case "text": {
+      return {
+        type: "text",
+        value:
+          output.value.length > 0
+            ? `${output.value}\n\n${modelContext}`
+            : modelContext,
+      };
+    }
+    case "error-text": {
+      return {
+        type: "error-text",
+        value:
+          output.value.length > 0
+            ? `${output.value}\n\n${modelContext}`
+            : modelContext,
+      };
+    }
+    case "json": {
+      return {
+        type: "content",
+        value: [
+          { type: "text", text: JSON.stringify(output.value) },
+          { type: "text", text: modelContext },
+        ],
+      };
+    }
+    case "error-json": {
+      return {
+        type: "error-text",
+        value: `${JSON.stringify(output.value)}\n\n${modelContext}`,
+      };
+    }
+    case "content": {
+      return {
+        type: "content",
+        value: [...output.value, { type: "text", text: modelContext }],
+      };
+    }
+    case "execution-denied": {
+      return {
+        type: "execution-denied",
+        reason: output.reason
+          ? `${output.reason}\n\n${modelContext}`
+          : modelContext,
+      };
+    }
+    default: {
+      return output;
+    }
+  }
+}
+
 type UserContentParts = Exclude<UserContent, string>;
 
 /**
@@ -160,6 +229,11 @@ export async function convertToModelMessages<TOOLS extends ToolSet>(
         const content = userPartsToModelContent(
           turn.content.flatMap((step) => step.content)
         );
+        for (const step of turn.content) {
+          if (step.modelContext) {
+            content.push({ type: "text", text: step.modelContext });
+          }
+        }
         if (content.length > 0) {
           modelMessages.push({
             role: "user",
@@ -345,10 +419,13 @@ export async function convertToModelMessages<TOOLS extends ToolSet>(
                     type: "tool-result",
                     toolCallId: toolPart.toolCallId,
                     toolName: getToolName(toolPart),
-                    output: {
-                      type: "execution-denied" as const,
-                      reason: toolPart.approval.reason,
-                    },
+                    output: appendModelContextToToolOutput(
+                      {
+                        type: "execution-denied" as const,
+                        reason: toolPart.approval.reason,
+                      },
+                      toolPart.modelContext
+                    ),
                     ...(toolPart.callProviderMetadata
                       ? { providerOptions: toolPart.callProviderMetadata }
                       : {}),
@@ -368,13 +445,16 @@ export async function convertToModelMessages<TOOLS extends ToolSet>(
                       type: "tool-result",
                       toolCallId: toolPart.toolCallId,
                       toolName: getToolName(toolPart),
-                      output: {
-                        type: "error-text" as const,
-                        value:
-                          toolPart.errorText ??
-                          toolPart.approval?.reason ??
-                          TOOL_DENIED_TEXT,
-                      },
+                      output: appendModelContextToToolOutput(
+                        {
+                          type: "error-text" as const,
+                          value:
+                            toolPart.errorText ??
+                            toolPart.approval?.reason ??
+                            TOOL_DENIED_TEXT,
+                        },
+                        toolPart.modelContext
+                      ),
                       ...(toolPart.callProviderMetadata
                         ? { providerOptions: toolPart.callProviderMetadata }
                         : {}),
@@ -389,17 +469,20 @@ export async function convertToModelMessages<TOOLS extends ToolSet>(
                       type: "tool-result",
                       toolCallId: toolPart.toolCallId,
                       toolName,
-                      output: await createToolModelOutput({
-                        toolCallId: toolPart.toolCallId,
-                        input: toolPart.input,
-                        output:
-                          toolPart.state === "output-error"
-                            ? toolPart.errorText
-                            : toolPart.output,
-                        tool: getOwn(options?.tools, toolName),
-                        errorMode:
-                          toolPart.state === "output-error" ? "text" : "none",
-                      }),
+                      output: appendModelContextToToolOutput(
+                        await createToolModelOutput({
+                          toolCallId: toolPart.toolCallId,
+                          input: toolPart.input,
+                          output:
+                            toolPart.state === "output-error"
+                              ? toolPart.errorText
+                              : toolPart.output,
+                          tool: getOwn(options?.tools, toolName),
+                          errorMode:
+                            toolPart.state === "output-error" ? "text" : "none",
+                        }),
+                        toolPart.modelContext
+                      ),
                       ...(toolPart.callProviderMetadata
                         ? { providerOptions: toolPart.callProviderMetadata }
                         : {}),

@@ -11,6 +11,7 @@ import {
   isAgentStaticToolPart,
   isAgentTextPart,
   isAgentToolPart,
+  mergeExtensionBags,
 } from "./types";
 import type {
   AgentAssistantStep,
@@ -976,6 +977,9 @@ function toolHandlers<TOOLS extends ToolSet>() {
           ...(event.extensions ? { extensions: event.extensions } : {}),
           createdAt: event.createdAt,
         };
+        if (event.modelContext !== undefined) {
+          part.modelContext = event.modelContext;
+        }
       },
 
       "tool.approval-response": (ctx, event) => {
@@ -1061,6 +1065,9 @@ function toolHandlers<TOOLS extends ToolSet>() {
           part.output = event.output;
           part.resultProviderMetadata = event.providerMetadata;
           part.preliminary = event.preliminary;
+          if (event.modelContext !== undefined) {
+            part.modelContext = event.modelContext;
+          }
         } else if (isAgentStaticToolPart(part)) {
           part.state = "output-available";
           part.errorText = undefined;
@@ -1072,6 +1079,9 @@ function toolHandlers<TOOLS extends ToolSet>() {
           part.output = event.output;
           part.resultProviderMetadata = event.providerMetadata;
           part.preliminary = event.preliminary;
+          if (event.modelContext !== undefined) {
+            part.modelContext = event.modelContext;
+          }
         }
       },
 
@@ -1091,11 +1101,29 @@ function toolHandlers<TOOLS extends ToolSet>() {
           part.toolCallId = event.toolCallId;
           part.toolName = event.toolName;
           part.providerExecuted = event.providerExecuted;
+          if (event.extensions !== undefined) {
+            part.extensions = mergeExtensionBags(
+              part.extensions,
+              event.extensions
+            );
+          }
+          if (event.modelContext !== undefined) {
+            part.modelContext = event.modelContext;
+          }
         } else if (isAgentStaticToolPart(part)) {
           part.state = "output-denied";
           part.errorText = event.errorText;
           part.toolCallId = event.toolCallId;
           part.providerExecuted = event.providerExecuted;
+          if (event.extensions !== undefined) {
+            part.extensions = mergeExtensionBags(
+              part.extensions,
+              event.extensions
+            );
+          }
+          if (event.modelContext !== undefined) {
+            part.modelContext = event.modelContext;
+          }
         }
       },
 
@@ -1119,6 +1147,9 @@ function toolHandlers<TOOLS extends ToolSet>() {
           part.toolName = event.toolName;
           part.providerExecuted = event.providerExecuted;
           part.resultProviderMetadata = event.providerMetadata;
+          if (event.modelContext !== undefined) {
+            part.modelContext = event.modelContext;
+          }
         } else if (isAgentStaticToolPart(part)) {
           part.state = "output-error";
           part.errorText = event.error ? (event.error as string) : undefined;
@@ -1128,6 +1159,9 @@ function toolHandlers<TOOLS extends ToolSet>() {
           part.toolMetadata = event.toolMetadata;
           part.providerExecuted = event.providerExecuted;
           part.resultProviderMetadata = event.providerMetadata;
+          if (event.modelContext !== undefined) {
+            part.modelContext = event.modelContext;
+          }
         }
       },
     },

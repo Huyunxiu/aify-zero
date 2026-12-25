@@ -25,7 +25,7 @@ import type { SteeringSignal } from "../inbox/steering";
 import type { JobRegistry } from "../jobs/registry";
 import type { CompactionStrategy } from "../kernel/compaction-strategy";
 import type { ModelGateway } from "../kernel/model-gateway";
-import type { AgentStore } from "../storage";
+import type { AgentStore, SessionKind } from "../storage";
 import type { SubagentDefinition } from "../subagent/definitions";
 import type { SessionTimers } from "../timers/types";
 import type { AgentToolSet } from "../types";
@@ -85,6 +85,8 @@ export interface ToolEnvironment {
   readonly blobOwnerSessionId?: string;
   /** Whether the running session is a Subagent child. */
   readonly isSubagent?: boolean;
+  /** Session kind (`main`, `subagent`, `side`, `automation`). */
+  readonly sessionKind?: SessionKind;
   /** 工具读写文件和运行命令的环境。 */
   readonly sandbox: Sandbox;
 }

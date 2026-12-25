@@ -1,6 +1,7 @@
 import { mergeExtensionBags } from "@workspace/agent-client";
 import type {
   AgentStep,
+  ApprovalPolicy,
   ApprovalRequestDescriptor,
   CompactionRecord,
   CompactionTrigger,
@@ -14,6 +15,8 @@ import type {
   ModelMessage,
   ToolSet,
 } from "ai";
+
+import type { SessionEndStatus, SessionKind } from "./storage/types";
 
 /**
  * 传给 hook 处理器的第二个参数。它属于插件系统而不是 Agent：故意保持独立
@@ -45,8 +48,38 @@ export type TurnCreatedEvent = {
   model: ModelRef;
 };
 
+export type SessionStartHookEvent = {
+  sessionId: string;
+  sessionKind: SessionKind;
+  approvalPolicy: ApprovalPolicy;
+  projectDir: string;
+  isPostCompaction: boolean;
+};
+
+export type SessionStartHookResult = {
+  additionalContext?: string;
+};
+
+export type UserPromptHookEvent = {
+  sessionId: string;
+  sessionKind: SessionKind;
+  approvalPolicy: ApprovalPolicy;
+  projectDir: string;
+  turnId: string;
+  userPrompt: string;
+};
+
+export type UserPromptHookResult = {
+  decision?: "continue" | "deny";
+  reason?: string;
+  additionalContext?: string;
+};
+
 export type TurnEndEvent = {
   sessionId: string;
+  status?: SessionEndStatus;
+  userText?: string;
+  assistantText?: string;
 };
 
 /**
@@ -160,6 +193,8 @@ export type ToolCallHookEvent = {
    * assistant message are not among them, matching what the tool itself sees.
    */
   messages: ModelMessage[];
+  /** Abort signal bound to the active run (parent or Subagent). */
+  abortSignal?: AbortSignal;
 };
 
 /**
@@ -183,11 +218,13 @@ export type ToolStartDecision = (
   approvalExtension?: JSONObject;
   /** Namespace-isolated approval metadata normalized by ExtensionManager. */
   approvalExtensions?: ExtensionBag;
+  /** Optional hidden model context contributed by a `PreToolUse` hook. */
+  additionalContext?: string;
 };
 
 /**
  * What a `pre_tool_call` hook handler may return: either a full decision or
- * metadata-only approval extensions without voting on allow/deny/ask.
+ * metadata/context contributions without voting on allow/deny/ask.
  */
 export type PreToolCallResult =
   | ToolStartDecision
@@ -195,7 +232,13 @@ export type PreToolCallResult =
       decision?: never;
       approvalExtension?: JSONObject;
       approvalExtensions?: ExtensionBag;
+      additionalContext?: string;
     };
+
+/** Optional hidden model context returned by a `post_tool_call` handler. */
+export type PostToolCallResult = {
+  additionalContext?: string;
+};
 
 /**
  * Collects namespace-isolated approval extensions across all `pre_tool_call` answers.
@@ -233,8 +276,9 @@ export function resolveToolStartDecision(
     return denial;
   }
 
-  if (decisions.some((decision) => decision.decision === "ask")) {
-    return { decision: "ask" };
+  const ask = decisions.find((decision) => decision.decision === "ask");
+  if (ask) {
+    return ask;
   }
 
   if (decisions.some((decision) => decision.decision === "allow")) {
@@ -282,6 +326,8 @@ export const TOOL_DENIED_TEXT = "Tool call execution denied.";
  * 名字只回答“什么时候”。处理器能改什么，由它的 `R` 回答。
  */
 export interface HooksMap {
+  session_start: HookHandler<SessionStartHookEvent, SessionStartHookResult>;
+  user_prompt: HookHandler<UserPromptHookEvent, UserPromptHookResult>;
   turn_start: HookHandler<TurnStartEvent, RuntimeSettingsPatch>;
   turn_created: HookHandler<TurnCreatedEvent>;
   turn_end: HookHandler<TurnEndEvent>;
@@ -296,7 +342,7 @@ export interface HooksMap {
    * the agent loop, not by the SDK, precisely so that this point exists.
    */
   pre_tool_call: HookHandler<ToolCallHookEvent, PreToolCallResult>;
-  post_tool_call: HookHandler<ToolEndEvent>;
+  post_tool_call: HookHandler<ToolEndEvent, PostToolCallResult>;
 }
 
 /**
@@ -316,6 +362,11 @@ export type HookOptions = {
    * sharing a priority run in registration order. Defaults to 0.
    */
   priority?: number;
+  /**
+   * Whether built-in Subagents inherit this listener from their parent Agent.
+   * Defaults to false so session-only hooks (such as Title) stay on the parent.
+   */
+  inheritInSubagent?: boolean;
 };
 
 export type HookEventName = keyof HooksMap & string;
@@ -433,6 +484,7 @@ type Listener = {
   run: (event: unknown, api: HookContext) => unknown;
   once: boolean;
   priority: number;
+  inheritInSubagent: boolean;
   source: unknown;
 };
 
@@ -562,6 +614,29 @@ export class HooksManager {
     ) as HookResultsOf<K>;
   }
 
+  /** Whether at least one listener is registered for `name`. */
+  hasListeners(name: HookEventName): boolean {
+    const listeners = this.listeners.get(name);
+    return listeners !== undefined && listeners.length > 0;
+  }
+
+  /**
+   * Returns a snapshot HooksManager containing only listeners explicitly marked
+   * with `inheritInSubagent: true`, preserving priority and registration order.
+   */
+  cloneForSubagent(): HooksManager {
+    const cloned = new HooksManager();
+    for (const [name, listeners] of this.listeners) {
+      const inherited = listeners.filter(
+        (listener) => listener.inheritInSubagent
+      );
+      if (inherited.length > 0) {
+        cloned.listeners.set(name, [...inherited]);
+      }
+    }
+    return cloned;
+  }
+
   /**
    * Runs the handlers of `name` in priority order and returns what each of
    * them returned, nullish values included. A handler that throws is reported
@@ -610,6 +685,7 @@ export class HooksManager {
       run,
       once,
       priority: options?.priority ?? DEFAULT_PRIORITY,
+      inheritInSubagent: options?.inheritInSubagent === true,
       source: handler,
     };
 

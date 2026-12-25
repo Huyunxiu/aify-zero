@@ -237,6 +237,92 @@ describe("host sandbox", () => {
         sandbox.exec("echo hi", { cwd: join(root, "missing") })
       ).rejects.toThrow(/ENOENT/);
     });
+
+    test.skipIf(IS_WINDOWS)(
+      "passes stdin and scrubs host secrets in clean env mode",
+      async () => {
+        const { root, session } = await createTempRoots();
+        const prevProviderKey = process.env.AIFY_PROVIDER_KEY_SANDBOX_TEST;
+        const prevMasterKey = process.env.AIFY_SECRET_MASTER_KEY;
+        process.env.AIFY_PROVIDER_KEY_SANDBOX_TEST = "leaked-provider-secret";
+        process.env.AIFY_SECRET_MASTER_KEY = "leaked-master-secret";
+        try {
+          const { sandbox } = await createHostSandboxAdapter().acquire({
+            id: "session-clean-env",
+            projectDirs: [root],
+            sessionDir: session,
+            env: { BOT_SECRET: "leaked-bot-secret" },
+          });
+          const out: string[] = [];
+          const result = await sandbox.exec(
+            'body=$(cat); printf "%s|%s|%s|%s|%s" "$body" "$AIFY_PROVIDER_KEY_SANDBOX_TEST" "$AIFY_SECRET_MASTER_KEY" "$BOT_SECRET" "$PLUGIN_SECRET"',
+            {
+              stdin: '{"ok":true}',
+              envMode: "clean",
+              env: { PLUGIN_SECRET: "own-secret" },
+              onData: (channel, chunk) => {
+                if (channel === "stdout") {
+                  out.push(chunk.toString("utf-8"));
+                }
+              },
+            }
+          );
+
+          expect(result.exitCode).toBe(0);
+          expect(out.join("")).toBe('{"ok":true}||||own-secret');
+        } finally {
+          if (prevProviderKey === undefined) {
+            delete process.env.AIFY_PROVIDER_KEY_SANDBOX_TEST;
+          } else {
+            process.env.AIFY_PROVIDER_KEY_SANDBOX_TEST = prevProviderKey;
+          }
+          if (prevMasterKey === undefined) {
+            delete process.env.AIFY_SECRET_MASTER_KEY;
+          } else {
+            process.env.AIFY_SECRET_MASTER_KEY = prevMasterKey;
+          }
+        }
+      }
+    );
+
+    test.skipIf(IS_WINDOWS)(
+      "runs execFile with direct argv without shell interpretation",
+      async () => {
+        const { root, session } = await createTempRoots();
+        const pluginData = join(root, "plugin-data");
+        await mkdir(pluginData, { recursive: true });
+        const { sandbox } = await createHostSandboxAdapter().acquire({
+          id: "session-exec-file",
+          projectDirs: [root],
+          sessionDir: session,
+          writableDirs: [pluginData],
+        });
+
+        expect(sandbox.describe().roots).toContain(pluginData);
+
+        const out: string[] = [];
+        const result = await sandbox.execFile(
+          process.execPath,
+          [
+            "-e",
+            'const fs = require("node:fs"); const input = fs.readFileSync(0, "utf8"); process.stdout.write(process.argv[1] + "::" + input);',
+            "$(echo injected)",
+          ],
+          {
+            stdin: "from-stdin",
+            envMode: "clean",
+            onData: (channel, chunk) => {
+              if (channel === "stdout") {
+                out.push(chunk.toString("utf-8"));
+              }
+            },
+          }
+        );
+
+        expect(result.exitCode).toBe(0);
+        expect(out.join("")).toBe("$(echo injected)::from-stdin");
+      }
+    );
   });
 
   describe("files", () => {

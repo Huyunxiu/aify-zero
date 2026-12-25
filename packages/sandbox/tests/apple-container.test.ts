@@ -4,8 +4,14 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, test } from "vitest";
 
-import { buildExecArgv } from "../src/apple-container/adapter";
-import { buildStartArgs } from "../src/apple-container/runtime";
+import {
+  buildExecArgv,
+  buildExecFileArgv,
+} from "../src/apple-container/adapter";
+import {
+  buildContainerExecArgs,
+  buildStartArgs,
+} from "../src/apple-container/runtime";
 import type {
   ContainerCommandOptions,
   ContainerRuntime,
@@ -92,6 +98,9 @@ function createHostRuntime(
         args: rest,
         cwd: process.cwd(),
         env: { ...process.env },
+        ...(commandOptions.stdin === undefined
+          ? {}
+          : { stdin: commandOptions.stdin }),
         ...(commandOptions.timeoutMs === undefined
           ? {}
           : { timeoutMs: commandOptions.timeoutMs }),
@@ -449,6 +458,88 @@ describe("apple container sandbox", () => {
     expect(execResult.exitCode).toBe(0);
     expect(out.join("")).toBe(`secret|call|${botHome}`);
   });
+
+  test("should mount writableDirs as writable and support execFile with stdin and host timeout margin", async () => {
+    const input = await createInput();
+    const pluginData = await createTempDir();
+    const seenOptions: ContainerCommandOptions[] = [];
+    const runtime = createHostRuntime();
+    const origExec = runtime.exec.bind(runtime);
+    runtime.exec = async (name, argv, options) => {
+      if (options !== undefined) {
+        seenOptions.push(options);
+      }
+      return await origExec(name, argv, options);
+    };
+
+    const sandbox = await sandboxFor(runtime, {
+      ...input,
+      writableDirs: [pluginData],
+      env: { BOT_ONLY: "hidden-in-clean" },
+    });
+
+    expect(first(runtime.started).mounts).toContainEqual({
+      hostPath: pluginData,
+      containerPath: pluginData,
+    });
+    await sandbox.writeFile(join(pluginData, "ok.txt"), "yes");
+    await expect(sandbox.readFile(join(pluginData, "ok.txt"))).resolves.toBe(
+      "yes"
+    );
+
+    const out: string[] = [];
+    const result = await sandbox.execFile(
+      process.execPath,
+      [
+        "-e",
+        'const fs = require("node:fs"); process.stdout.write(fs.readFileSync(0, "utf8") + "|" + (process.env.BOT_ONLY ?? "") + "|" + (process.env.PLUGIN_DATA ?? ""));',
+      ],
+      {
+        cwd: pluginData,
+        stdin: "hello-hook",
+        envMode: "clean",
+        env: { PLUGIN_DATA: pluginData },
+        onData: (channel, chunk) => {
+          if (channel === "stdout") {
+            out.push(chunk.toString("utf-8"));
+          }
+        },
+      }
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(out.join("")).toBe(`hello-hook||${pluginData}`);
+    expect(seenOptions[0]?.stdin).toBe("hello-hook");
+  });
+
+  test("should give the host runtime a grace margin above the in-container timeout", async () => {
+    const input = await createInput();
+    const stubSeen: ContainerCommandOptions[] = [];
+    const stubRuntime: ContainerRuntime = {
+      probe: () => Promise.resolve({ available: true, version: "stub" }),
+      start: () => Promise.resolve(),
+      exec: (_name, _argv, options) => {
+        if (options !== undefined) {
+          stubSeen.push(options);
+        }
+        return Promise.resolve({
+          exitCode: 0,
+          signal: null,
+          timedOut: false,
+          aborted: false,
+          durationMs: 1,
+        });
+      },
+      ready: () => Promise.resolve(true),
+      destroy: () => Promise.resolve(),
+    };
+    const stubSandbox = await sandboxFor(stubRuntime, input);
+    await stubSandbox.execFile("node", ["./hook.js"], {
+      stdin: "{}",
+      timeoutMs: 2000,
+    });
+    expect(stubSeen[0]?.timeoutMs).toBeGreaterThan(2000);
+  });
 });
 
 describe(buildExecArgv, () => {
@@ -513,6 +604,25 @@ describe(buildExecArgv, () => {
     expect(args).toContain(
       "type=bind,source=/bots/b1/skills,target=/bots/b1/skills,readonly"
     );
+  });
+
+  test("should build direct execFile argv without bash -c and pass -i for stdin", () => {
+    const argv = buildExecFileArgv(
+      "node",
+      ["./hook.js", "$(rm -rf /)"],
+      "/work/alpha",
+      { PLUGIN_DATA: "/data" },
+      3000
+    );
+
+    expect(argv).not.toContain("bash");
+    expect(argv.slice(-3)).toStrictEqual(["node", "./hook.js", "$(rm -rf /)"]);
+    expect(
+      buildContainerExecArgs("aify-s1", argv, true).slice(0, 3)
+    ).toStrictEqual(["exec", "-i", "aify-s1"]);
+    expect(
+      buildContainerExecArgs("aify-s1", argv, false).slice(0, 2)
+    ).toStrictEqual(["exec", "aify-s1"]);
   });
 });
 

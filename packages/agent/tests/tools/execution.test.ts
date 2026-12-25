@@ -2,7 +2,7 @@ import {
   AgentTurnAssembler,
   unrecordedRequestOf,
 } from "@workspace/agent-client";
-import type { AgentStreamEvent } from "@workspace/agent-client";
+import type { AgentStreamEvent, ApprovalPolicy } from "@workspace/agent-client";
 import { jsonSchema, tool } from "ai";
 import type { ToolSet } from "ai";
 import { describe, expect, test, vi } from "vitest";
@@ -97,7 +97,8 @@ function run(
   toolCalls: AgentToolCall[],
   hooks = new HooksManager(),
   decideToolApproval?: ToolApprovalPattern,
-  resolveCallTarget?: CallTargetResolver
+  resolveCallTarget?: CallTargetResolver,
+  approvalPolicy?: ApprovalPolicy
 ) {
   const events: AgentStreamEvent<AgentToolSet>[] = [];
 
@@ -113,6 +114,7 @@ function run(
     extensionApi: {},
     decideToolApproval,
     resolveCallTarget,
+    ...(approvalPolicy === undefined ? {} : { approvalPolicy }),
     write: (event) => {
       events.push(event);
       return Promise.resolve();
@@ -871,7 +873,7 @@ describe(executeToolCalls, () => {
       expect(asked.result.awaitingApproval).toBeTruthy();
     });
 
-    test("a policy's allow closes a hook's ask", async () => {
+    test("a non-unrestricted policy allow does not close a hook ask", async () => {
       const hooks = new HooksManager();
       hooks.on("pre_tool_call", () => ({ decision: "ask" }));
 
@@ -886,10 +888,35 @@ describe(executeToolCalls, () => {
           },
         ],
         hooks,
-        () => ({ decision: "allow" })
+        () => ({ decision: "allow" }),
+        undefined,
+        "edit"
       );
 
-      // The policy leads: it covers this class, so the hook's ask closes with it.
+      expect(ran).toStrictEqual([]);
+      expect(result.awaitingApproval).toBeTruthy();
+    });
+
+    test("unrestricted policy closes a hook ask", async () => {
+      const hooks = new HooksManager();
+      hooks.on("pre_tool_call", () => ({ decision: "ask" }));
+
+      const ran: string[] = [];
+      const { result } = await run(
+        { "write-file": recordingTool(ran) },
+        [
+          {
+            toolCallId: "call-1",
+            toolName: "write-file",
+            input: { value: "hi" },
+          },
+        ],
+        hooks,
+        () => ({ decision: "allow" }),
+        undefined,
+        "unrestricted"
+      );
+
       expect(ran).toStrictEqual(["hi"]);
       expect(result.awaitingApproval).toBeFalsy();
     });

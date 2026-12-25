@@ -185,6 +185,14 @@ export type ApprovalJudgeEventPayload = {
   };
 };
 
+/** Frozen `SessionStart` Plugin Hook context stored in the Session Event Log for replay. */
+export type HookSessionStartPayload = {
+  /** Combined attributed `additional_context`, or empty string when none was returned. */
+  context: string;
+  /** Compaction epoch key (`""` before any compaction, or checkpoint timestamp). */
+  epochKey?: string;
+};
+
 /** The payload each known type carries. */
 export type SessionEventPayloads<TOOLS extends ToolSet = ToolSet> = {
   "turn.begin": TurnBeginPayload;
@@ -195,6 +203,7 @@ export type SessionEventPayloads<TOOLS extends ToolSet = ToolSet> = {
   recovery: RecoveryPayload;
   action: ActionPayload;
   "approval.judge": ApprovalJudgeEventPayload;
+  "hook.session-start": HookSessionStartPayload;
 };
 
 /** A known event type. */

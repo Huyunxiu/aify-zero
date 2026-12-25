@@ -108,6 +108,7 @@ export interface AcquireSessionSandboxInput {
   sessionDir: string;
   sandbox?: BotSandboxConfig;
   readOnlyDirs?: readonly string[];
+  writableDirs?: readonly string[];
   env?: Readonly<Record<string, string>>;
   homeDir?: string;
 }
@@ -129,11 +130,15 @@ function buildConfigKey(input: {
   projectDirs: readonly string[];
   sessionDir: string;
   readOnlyDirs?: readonly string[];
+  writableDirs?: readonly string[];
   env?: Readonly<Record<string, string>>;
   homeDir?: string;
 }): string {
   const sortedEnv = input.env
     ? Object.entries(input.env).toSorted(([a], [b]) => a.localeCompare(b))
+    : [];
+  const sortedWritableDirs = input.writableDirs
+    ? [...new Set(input.writableDirs)].toSorted((a, b) => a.localeCompare(b))
     : [];
   return JSON.stringify({
     adapterName: input.adapterName,
@@ -142,6 +147,7 @@ function buildConfigKey(input: {
     projectDirs: input.projectDirs,
     sessionDir: input.sessionDir,
     readOnlyDirs: input.readOnlyDirs ?? [],
+    writableDirs: sortedWritableDirs,
     env: sortedEnv,
     homeDir: input.homeDir,
   });
@@ -227,6 +233,7 @@ export function createSandboxRegistry(
         projectDirs: input.projectDirs,
         sessionDir: input.sessionDir,
         readOnlyDirs: input.readOnlyDirs,
+        writableDirs: input.writableDirs,
         env: input.env,
         homeDir: input.homeDir,
       });
@@ -250,6 +257,9 @@ export function createSandboxRegistry(
         ...(input.readOnlyDirs === undefined
           ? {}
           : { readOnlyDirs: input.readOnlyDirs }),
+        ...(input.writableDirs === undefined
+          ? {}
+          : { writableDirs: input.writableDirs }),
         ...(input.env === undefined ? {} : { env: input.env }),
         ...(input.homeDir === undefined ? {} : { homeDir: input.homeDir }),
       });

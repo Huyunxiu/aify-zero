@@ -5,6 +5,7 @@ import {
   ContextExtension,
   createMcpApprovalAdapter,
   McpExtension,
+  PluginHookExtension,
   SkillExtension,
   strictestApprovalPolicy,
   TEXT_ONLY_INPUT_KINDS,
@@ -252,10 +253,13 @@ function hostExtensions(input: {
   readonly disabledGlobalSkills: readonly string[];
   readonly skillHomeDir?: string;
   readonly pluginSkillSource?: PluginService["skillSource"];
+  readonly pluginHookExtension: Extension | null;
   readonly redactMcpText?: (text: string) => string;
   readonly memoryExtension: Extension | null;
 }): Extension[] {
   const memory = input.memoryExtension === null ? [] : [input.memoryExtension];
+  const pluginHooks =
+    input.pluginHookExtension === null ? [] : [input.pluginHookExtension];
 
   if (input.purpose === "compaction") {
     return [];
@@ -290,6 +294,7 @@ function hostExtensions(input: {
       id: "filesystem-context",
       sources: [createBotContextSource(input.directories)],
     }),
+    ...pluginHooks,
     ...memory,
   ];
 }
@@ -343,6 +348,9 @@ async function assembleHost(
     : resolvedPlugins !== undefined
       ? resolvedPlugins.readOnlyDirs
       : (deps.plugins?.getActiveReadOnlyDirs() ?? []);
+  const pluginWritableDirs = skipPluginsForPurpose
+    ? []
+    : (resolvedPlugins?.writableDirs ?? []);
   const pluginSkillSource = skipPluginsForPurpose
     ? undefined
     : resolvedPlugins !== undefined
@@ -382,6 +390,9 @@ async function assembleHost(
       ...skillReadOnlyDirs(directories.botSkillsDir),
       ...pluginReadOnlyDirs,
     ],
+    ...(pluginWritableDirs.length > 0
+      ? { writableDirs: pluginWritableDirs }
+      : {}),
     env: bot.env,
     ...(directories.botIsolatedHomeDir === undefined
       ? {}
@@ -407,6 +418,24 @@ async function assembleHost(
           enabled:
             input.memory.enabledBy === "always" || settings.memoryEnabled,
         });
+  const pluginHookExtension =
+    !skipPluginsForPurpose &&
+    resolvedPlugins !== undefined &&
+    resolvedPlugins.pluginHooks.length > 0
+      ? new PluginHookExtension({
+          entries: resolvedPlugins.pluginHooks,
+          isEnabled: async () => {
+            const currentSettings = await deps.settings.getUserSettings();
+            return currentSettings.pluginHooksEnabled;
+          },
+          ...(resolvedPlugins.activeSecretValues.length > 0
+            ? {
+                redactText: (text: string) =>
+                  resolvedPlugins.redactor.redact(text),
+              }
+            : {}),
+        })
+      : null;
   const extensions = hostExtensions({
     purpose: input.purpose,
     mcpManager: deps.mcpManager,
@@ -417,6 +446,7 @@ async function assembleHost(
       ? {}
       : { skillHomeDir: deps.skillHomeDir }),
     ...(pluginSkillSource === undefined ? {} : { pluginSkillSource }),
+    pluginHookExtension,
     ...(resolvedPlugins !== undefined &&
     resolvedPlugins.activeSecretValues.length > 0
       ? {
@@ -431,6 +461,7 @@ async function assembleHost(
     resolveModel: createModelTargetResolver(settings),
     projectDirs: directories.projectDirs,
     sessionDir,
+    sessionKind: input.sessionKind,
     ...(input.project.keepKey ? { projectId } : {}),
     ...(input.hostBotId === undefined ? {} : { botId: input.hostBotId }),
     botWorkspaceDir: directories.botWorkspaceDir,

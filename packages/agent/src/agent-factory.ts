@@ -54,7 +54,7 @@ import type { NoticeWriter } from "./inbox/notice-writer";
 import type { SteeringSignal } from "./inbox/steering";
 import type { JobRegistry } from "./jobs/registry";
 import type { ModelTargetResolver } from "./kernel/model-gateway";
-import type { AgentStore } from "./storage";
+import type { AgentStore, SessionKind } from "./storage";
 import { renderSubagentInstructions } from "./subagent/create";
 import { SUBAGENT_PREAMBLE_TEXT } from "./subagent/definitions";
 import type { DelegatableBot } from "./subagent/delegation";
@@ -102,6 +102,8 @@ export interface SessionHostConfig {
   projectId?: string;
   /** Owning Bot identifier. */
   botId?: string;
+  /** Session kind (`main`, `subagent`, `side`, `automation`). */
+  sessionKind?: SessionKind;
   /** Persistent workspace directory of the owning Bot. */
   botWorkspaceDir?: string;
   /** Built-in tool groups enabled for this Bot; defaults to all enabled. */
@@ -317,6 +319,9 @@ export async function createSessionAgent(
       ? {}
       : { blobOwnerSessionId: options.blobOwnerSessionId }),
     ...(isSubagent ? { isSubagent: true } : {}),
+    ...(options.sessionKind === undefined
+      ? {}
+      : { sessionKind: options.sessionKind }),
     steering: options.steering,
     sandbox: options.sandbox,
   });

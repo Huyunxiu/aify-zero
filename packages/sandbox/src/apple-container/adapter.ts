@@ -19,6 +19,8 @@ import { isInsideRoots, resolveTargetPath } from "../roots";
 import type {
   AcquireSandboxInput,
   DirEntry,
+  ExecCommonOptions,
+  ExecFileOptions,
   ExecOptions,
   ExecResult,
   ExistsOptions,
@@ -46,6 +48,9 @@ const CONTAINER_SHELLS: readonly ShellKind[] = ["bash"];
 
 /** `timeout` 命令在超时之后发给内层进程的宽限。 */
 const TIMEOUT_KILL_AFTER = "5s";
+
+/** Extra host-side grace margin so in-container `timeout` can finish with exit 124. */
+const HOST_TIMEOUT_MARGIN_MS = 6000;
 
 export interface AppleContainerOptions {
   /** 容器镜像。默认 `node:22`。 */
@@ -145,6 +150,7 @@ function collectMounts(
     ...input.projectDirs,
     input.sessionDir,
     ...(input.homeDir === undefined ? [] : [input.homeDir]),
+    ...(input.writableDirs ?? []),
     ...extraMounts,
   ];
   for (const path of writableDirs) {
@@ -170,11 +176,11 @@ function containerName(prefix: string, id: string): string {
   return `${prefix}-${safe}`.slice(0, 63);
 }
 
-/** 容器里的一次执行：工作目录、环境变量、超时都摊成 argv。 */
-export function buildExecArgv(
-  command: string,
+/** Build container argv for direct executable invocation without shell parsing. */
+export function buildExecFileArgv(
+  file: string,
+  args: readonly string[],
   cwd: string,
-  shell: ShellKind,
   env?: NodeJS.ProcessEnv,
   timeoutMs?: number
 ): readonly string[] {
@@ -183,8 +189,6 @@ export function buildExecArgv(
   );
   const envPrefix = envArgs.length > 0 ? ["env", ...envArgs] : [];
 
-  // 超时交给容器里的 `timeout`：只杀 CLI 进程的话，容器里的命令会继续跑，
-  // 而工具已经告诉模型「超时了」。
   const timeoutArgs =
     timeoutMs === undefined
       ? []
@@ -197,7 +201,6 @@ export function buildExecArgv(
           `${Math.max(1, timeoutMs) / 1000}s`,
         ];
 
-  // `$1` 是工作目录，`$@` 是剩下的 argv：路径和命令都当参数传，不经字符串拼接。
   return [
     "sh",
     "-lc",
@@ -206,10 +209,20 @@ export function buildExecArgv(
     cwd,
     ...envPrefix,
     ...timeoutArgs,
-    shell,
-    "-c",
-    command,
+    file,
+    ...args,
   ];
+}
+
+/** Build container argv for one shell command invocation. */
+export function buildExecArgv(
+  command: string,
+  cwd: string,
+  shell: ShellKind,
+  env?: NodeJS.ProcessEnv,
+  timeoutMs?: number
+): readonly string[] {
+  return buildExecFileArgv(shell, ["-c", command], cwd, env, timeoutMs);
 }
 
 /** 包一层：命令进容器，文件动词在宿主上按挂载集校验。 */
@@ -225,6 +238,7 @@ class AppleContainerSandbox implements Sandbox {
   readonly #writeRoots: readonly string[];
   readonly #cwd: string;
   readonly #home: string;
+  readonly #isolatedHomeDir: string | undefined;
   readonly #baseEnv: NodeJS.ProcessEnv;
 
   constructor(
@@ -246,10 +260,48 @@ class AppleContainerSandbox implements Sandbox {
     this.#writeRoots = resolvedForms(writableMounts);
     this.#cwd = this.#mounts[0] ?? input.sessionDir;
     this.#home = input.homeDir ?? homedir();
+    this.#isolatedHomeDir = input.homeDir;
     this.#baseEnv = {
       ...input.env,
       ...(input.homeDir === undefined ? {} : { HOME: input.homeDir }),
     };
+  }
+
+  #resolveEnv(options: ExecCommonOptions): NodeJS.ProcessEnv | undefined {
+    const mergedEnv: NodeJS.ProcessEnv =
+      options.envMode === "clean"
+        ? {
+            ...(this.#isolatedHomeDir === undefined
+              ? {}
+              : { HOME: this.#isolatedHomeDir }),
+            ...options.env,
+          }
+        : { ...this.#baseEnv, ...options.env };
+    return Object.keys(mergedEnv).length > 0 ? mergedEnv : undefined;
+  }
+
+  async #runContainerArgv(
+    argv: readonly string[],
+    options: ExecCommonOptions
+  ): Promise<ExecResult> {
+    const result = await this.#runtime.exec(this.#container, argv, {
+      ...(options.stdin === undefined ? {} : { stdin: options.stdin }),
+      ...(options.timeoutMs === undefined
+        ? {}
+        : { timeoutMs: options.timeoutMs + HOST_TIMEOUT_MARGIN_MS }),
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+      onData: (channel, chunk) => {
+        options.onData?.(channel, chunk);
+      },
+    });
+
+    // GNU `timeout -k 5s` exits with 124 on SIGTERM timeout or 137 after SIGKILL.
+    const timedOut =
+      result.timedOut ||
+      (options.timeoutMs !== undefined &&
+        !result.aborted &&
+        (result.exitCode === 124 || result.exitCode === 137));
+    return timedOut === result.timedOut ? result : { ...result, timedOut };
   }
 
   describe(): SandboxDescription {
@@ -273,26 +325,33 @@ class AppleContainerSandbox implements Sandbox {
 
     const cwd =
       options.cwd === undefined ? this.#cwd : this.resolvePath(options.cwd);
-    const mergedEnv: NodeJS.ProcessEnv = { ...this.#baseEnv, ...options.env };
-    const env = Object.keys(mergedEnv).length > 0 ? mergedEnv : undefined;
-    const argv = buildExecArgv(command, cwd, shell, env, options.timeoutMs);
+    const argv = buildExecArgv(
+      command,
+      cwd,
+      shell,
+      this.#resolveEnv(options),
+      options.timeoutMs
+    );
 
-    const result = await this.#runtime.exec(this.#container, argv, {
-      ...(options.timeoutMs === undefined
-        ? {}
-        : { timeoutMs: options.timeoutMs }),
-      ...(options.signal === undefined ? {} : { signal: options.signal }),
-      onData: (channel, chunk) => {
-        options.onData?.(channel, chunk);
-      },
-    });
+    return await this.#runContainerArgv(argv, options);
+  }
 
-    // `timeout` 用 124 表示它自己超时。字段由我们补齐：CLI 进程是正常结束的，
-    // 但容器里的命令确实被截止时间停掉了。
-    const timedOut =
-      result.timedOut ||
-      (options.timeoutMs !== undefined && result.exitCode === 124);
-    return timedOut === result.timedOut ? result : { ...result, timedOut };
+  async execFile(
+    file: string,
+    args: readonly string[] = [],
+    options: ExecFileOptions = {}
+  ): Promise<ExecResult> {
+    const cwd =
+      options.cwd === undefined ? this.#cwd : this.resolvePath(options.cwd);
+    const argv = buildExecFileArgv(
+      file,
+      args,
+      cwd,
+      this.#resolveEnv(options),
+      options.timeoutMs
+    );
+
+    return await this.#runContainerArgv(argv, options);
   }
 
   async readFile(path: string): Promise<string> {

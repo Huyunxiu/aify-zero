@@ -87,9 +87,19 @@ export interface ContainerSpec {
 }
 
 export interface ContainerCommandOptions {
+  readonly stdin?: string | Uint8Array;
   readonly timeoutMs?: number;
   readonly signal?: AbortSignal;
   readonly onData?: (channel: "stdout" | "stderr", chunk: Buffer) => void;
+}
+
+/** Build `container exec` CLI arguments, enabling `-i` when stdin is supplied. */
+export function buildContainerExecArgs(
+  name: string,
+  argv: readonly string[],
+  hasStdin: boolean
+): string[] {
+  return hasStdin ? ["exec", "-i", name, ...argv] : ["exec", name, ...argv];
 }
 
 export interface ContainerRuntime {
@@ -146,6 +156,9 @@ export function createAppleContainerRuntime(
       args: [...args],
       cwd: cliCwd,
       env: { ...process.env },
+      ...(commandOptions.stdin === undefined
+        ? {}
+        : { stdin: commandOptions.stdin }),
       ...(commandOptions.timeoutMs === undefined
         ? {}
         : { timeoutMs: commandOptions.timeoutMs }),
@@ -227,7 +240,12 @@ export function createAppleContainerRuntime(
       argv: readonly string[],
       commandOptions: ContainerCommandOptions = {}
     ): Promise<ExecResult> => {
-      const { result } = await cli(["exec", name, ...argv], commandOptions);
+      const args = buildContainerExecArgs(
+        name,
+        argv,
+        commandOptions.stdin !== undefined
+      );
+      const { result } = await cli(args, commandOptions);
       return result;
     },
 
