@@ -55,14 +55,10 @@ apt-get download <package>            # one call per package
 dpkg-deb -x <package>.deb .e2e/sysroot
 ```
 
-`vp exec playwright install-deps --dry-run` prints the package list. At run time, point the
-loader at the unpacked libraries:
-
-```bash
-PLAYWRIGHT_BROWSERS_PATH=$PWD/.e2e/browsers \
-LD_LIBRARY_PATH=$PWD/.e2e/sysroot/usr/lib/x86_64-linux-gnu \
-vp run e2e
-```
+`vp exec playwright install-deps --dry-run` prints the package list. The e2e config and
+verification scripts find `.e2e/browsers` and, on Linux, `.e2e/sysroot/usr/lib/x86_64-linux-gnu`
+automatically in the current checkout or the main checkout. Run `vp run e2e` without extra
+environment variables.
 
 Both directories live under `.e2e/`, so neither enters the repository.
 
@@ -145,23 +141,17 @@ directory. Record the checked commit in the report.
 
 ### The browser is installed elsewhere
 
-Set `PLAYWRIGHT_BROWSERS_PATH` to that installation. On Linux, also point `LD_LIBRARY_PATH`
-at the unpacked `usr/lib/x86_64-linux-gnu`. macOS and Windows need only the first:
+The e2e config and verification scripts call `configurePlaywrightEnv()`. They use
+`.e2e/browsers` when it exists in the current checkout, then in the main checkout of a
+worktree. On Linux, they also add `.e2e/sysroot/usr/lib/x86_64-linux-gnu` to
+`LD_LIBRARY_PATH` when it exists. An explicit `PLAYWRIGHT_BROWSERS_PATH` or
+`LD_LIBRARY_PATH` value takes precedence; set it with the syntax of your shell (for example
+`$env:PLAYWRIGHT_BROWSERS_PATH = "..."` in PowerShell).
 
-```bash
-# Linux
-PLAYWRIGHT_BROWSERS_PATH=$PWD/.e2e/browsers \
-LD_LIBRARY_PATH=$PWD/.e2e/sysroot/usr/lib/x86_64-linux-gnu \
-vp run e2e
-
-# macOS and Windows: same variable, no LD_LIBRARY_PATH
-PLAYWRIGHT_BROWSERS_PATH=$PWD/.e2e/browsers vp run e2e
-```
-
-In a worktree, two things follow from the harness reading the repository root as the
-worktree itself. `.e2e/` belongs to the worktree, and the browser lives under it, so
-removing the worktree removes the browser. Install it once and point
-`PLAYWRIGHT_BROWSERS_PATH` at the copy in the main checkout to keep it.
+Each operating system needs its own Chromium install. Do not copy one operating system's
+browser files to another operating system. In a worktree, the search checks the worktree
+first and then the main checkout, so a browser in the main checkout remains available when
+the worktree is removed.
 
 The browser locale is fixed to `en-US`. The application uses the i18n default for its own
 language, because each case gets a new context and its `localStorage` is empty.
