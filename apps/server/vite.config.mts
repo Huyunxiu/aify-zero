@@ -1,4 +1,14 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
 import { defineConfig } from "vite";
+
+const desktopPackage = JSON.parse(
+  readFileSync(
+    fileURLToPath(new URL("../desktop/package.json", import.meta.url)),
+    "utf-8"
+  )
+) as { version?: string };
 
 // Vite only emits JS. The `build` script runs
 // `scripts/stage-server-dist.ts` afterwards to add the files a bundle cannot
@@ -9,6 +19,9 @@ export default defineConfig({
   // external: their `.node` files cannot be inlined, and the stage script puts
   // them next to the emitted entry.
   ssr: { noExternal: true, external: ["@lydell/node-pty"] },
+  define: {
+    __AIFY_HOST_VERSION__: JSON.stringify(desktopPackage.version ?? ""),
+  },
   build: {
     emptyOutDir: true,
     outDir: "dist",

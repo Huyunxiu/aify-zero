@@ -2,6 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { McpAuthorizationFlows } from "@workspace/agent";
 import type { McpConnectionHandle, McpServerConfig } from "@workspace/agent";
 import type { BotMcpConfig } from "@workspace/agent-client";
 import { closeDb, createDb, migrateDb } from "@workspace/db";
@@ -472,6 +473,46 @@ describe("MCP host", () => {
         status: "idle",
         toolCount: 0,
         authorized: false,
+      });
+    });
+
+    test("forgetPlugin removes credentials by plugin prefix and clears pending flows", async () => {
+      const flows = new McpAuthorizationFlows();
+      const server = oauthServer("plugin:install-one:api", "plugin-api");
+      flows.register("pending-state", server);
+      const host = createMcpHost({ db, flows });
+      hosts.push(host);
+      await credentials.write("plugin:install-one:api", "tokens", {
+        token: "drop",
+      });
+      await credentials.write("plugin:install-two:api", "tokens", {
+        token: "keep",
+      });
+      await credentials.write("PLUGIN:install-one:api", "tokens", {
+        token: "keep-case",
+      });
+
+      await host.forgetPlugin("install-one");
+
+      const dropped = await credentials.read(
+        "plugin:install-one:api",
+        "tokens"
+      );
+      const kept = await credentials.read("plugin:install-two:api", "tokens");
+      const keptCase = await credentials.read(
+        "PLUGIN:install-one:api",
+        "tokens"
+      );
+      expect({
+        dropped,
+        kept: kept?.value,
+        keptCase: keptCase?.value,
+        flows: flows.size,
+      }).toStrictEqual({
+        dropped: undefined,
+        kept: { token: "keep" },
+        keptCase: { token: "keep-case" },
+        flows: 0,
       });
     });
   });

@@ -105,6 +105,12 @@ it needs.
 
 The table names the scripts the mapped features need; the directory holds more.
 
+API-only features use the same guide through their own helper. The first is
+[Plugin local-link](features/plugin-local-link.md):
+`vp exec tsx docs/verify-aify-zero/scripts/plugin-local-link.ts` starts its own stack with
+the scene named in the feature map, drives the public `plugin/*` RPC routes, and writes
+evidence under `.e2e/verify/evidence/`. It does not need `scene.ts` or a browser.
+
 ## Doctor
 
 ```bash

@@ -15,6 +15,7 @@ import type { McpServerProblem } from "@workspace/agent/mcp";
 import type { Database } from "@workspace/db";
 
 import { ApiError } from "../errors";
+import { pluginMcpServerIdPrefix } from "../plugin/mcp-server-id";
 import { SqliteMcpCredentialStore } from "./credentials";
 import { selectInheritedGlobalMcpServers } from "./effective";
 import { createMcpAuthProviderFactory } from "./oauth";
@@ -75,6 +76,8 @@ export interface McpHost {
   authorize(server: McpServerConfig): Promise<McpAuthorizeResult>;
   /** Revoke authorization: clear stored tokens, forget pending flows, and reset status. */
   revoke(server: McpServerConfig): Promise<void>;
+  /** Remove stored authorization and pending flows for every server of one Plugin install. */
+  forgetPlugin(installId: string): Promise<void>;
   /** Bind the loopback callback URL once the listening port is known. */
   setRedirectUrl(url: string): void;
   /** Complete an authorization from the loopback callback (ADR-0003). */
@@ -92,6 +95,8 @@ export interface CreateMcpHostOptions {
   readonly db: Database;
   /** Opens one MCP connection; the default uses the real transport. */
   readonly createConnection?: (server: McpServerConfig) => McpConnectionHandle;
+  /** Optional pending-authorization registry; tests inject one to inspect cleanup. */
+  readonly flows?: McpAuthorizationFlows;
 }
 
 /** Whether stored tokens still address the resource the next configuration names. */
@@ -149,7 +154,7 @@ function assertUniqueServers(servers: readonly McpServerConfig[]): void {
 /** Create an isolated MCP host bound to an explicit database handle (ADR-0001, ADR-0047). */
 export function createMcpHost(options: CreateMcpHostOptions): McpHost {
   const credentials = new SqliteMcpCredentialStore(options.db);
-  const flows = new McpAuthorizationFlows();
+  const flows = options.flows ?? new McpAuthorizationFlows();
 
   /** Drop every trace of a server's authorization: stored tokens and pending flows. */
   const forgetCredentials = async (serverId: string): Promise<void> => {
@@ -233,6 +238,14 @@ export function createMcpHost(options: CreateMcpHostOptions): McpHost {
     revoke: async (server) => {
       await forgetCredentials(server.id);
       manager.invalidateServer(server.id, { resetStatus: true });
+    },
+    forgetPlugin: async (installId) => {
+      const serverIds = await credentials.deleteByServerIdPrefix(
+        pluginMcpServerIdPrefix(installId)
+      );
+      for (const serverId of serverIds) {
+        flows.forget(serverId);
+      }
     },
     setRedirectUrl: (url) => {
       oauth.setRedirectUrl(url);

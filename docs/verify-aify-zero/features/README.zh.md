@@ -24,6 +24,8 @@
 | [产物](artifacts.zh.md)                   | 会话面板的 `Files` → `Artifacts`                   | `artifact-workbench`；`artifact-v2-html`                          | `e2e/artifact-workbench.e2e.ts`                                                                                                                                                                                                     |
 | [记忆](memory.zh.md)                      | 设置、项目菜单、Bot 设置或上下文窗口中的「记忆」   | `docs/verify-aify-zero/scenes/memory.json`                        | `docs/verify-aify-zero/scripts/memory.ts`                                                                                                                                                                                           |
 
+| [插件 local-link](plugin-local-link.zh.md) | API `plugin/linkLocal`（暂无 UI） | `docs/verify-aify-zero/scenes/plugin-local-link.json` | `docs/verify-aify-zero/scripts/plugin-local-link.ts`；`vp run verify:server-package`（打包服务器 host version） |
+
 ## 让地图保持诚实
 
 - 人能看到新表面时加一个文件。新路由、新面板、输入框上的新控件都算。新加一个辅助函数

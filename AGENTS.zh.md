@@ -22,7 +22,12 @@
 ## 评审清单
 
 - [ ] 拉取远端改动之后、开始干活之前跑 `vp install`。
-- [ ] 跑 `vp check`、`vp run typecheck` 与 `vp test`，格式化、lint、类型检查并测试改动。也可以在本地跑 `vp run ready` 对齐 CI。
+- [ ] 修复循环里，每次修完跑 `vp run verify:changed`。它跑迁移、文档、注释、路径、story、术语
+      检查、`vp check`、类型检查，以及改动涉及的测试。它不跑构建、全量测试和 e2e。它不是最终门禁。
+      见 [docs/agents/verification.md](docs/agents/verification.md)。
+- [ ] 不要在每次修复后跑 `vp run ready`。代码冻结后、标 PR Ready 前跑一次，或者用同一 HEAD
+      上的绿灯 CI。UI 改动要跑对应的 e2e 用例。完整检查、相关 e2e 用例和 live acceptance 仍不可
+      省。不要降低最终门禁。
 - [ ] 看 `vite.config.ts` 里有没有任务、`package.json` 里有没有验证要用的脚本，用 `vp run
 <script>` 跑它们。
 - [ ] 若安装、运行时或包管理的行为不对，跑 `vp env doctor`，求助时带上它的输出。
@@ -74,6 +79,10 @@ Evidence 一节必须包含 `- **Uncovered:**`，内容抄自最近一次验收�
 
 只留判断题：名字按 glossary、一个目录一个概念、一个判断只有一个权威、测试对着接缝写。见
 `CODING_STANDARDS.md`。
+
+### 验证
+
+验证策略见 [docs/agents/verification.md](docs/agents/verification.md)。
 
 ### 设计
 

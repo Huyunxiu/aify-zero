@@ -1261,3 +1261,160 @@ export const artifact_fork_reference_table = sqliteTable(
     ),
   ]
 );
+
+/** Aligns with `ArtifactSource` in `@workspace/shared/plugin`. */
+export type PluginArtifactSourceColumn = {
+  kind: "local" | "registry" | "git";
+  locator: string;
+  registryNamespace?: string;
+  distribution?: string;
+};
+
+/** Aligns with `ResolvedPin` in `@workspace/shared/plugin`. */
+export type PluginResolvedPinColumn = {
+  version?: string;
+  commitSha?: string;
+  treeSha?: string;
+  integrity?: string;
+};
+
+/**
+ * Host-managed ledger for one installed Plugin or standalone Registry Item (ADR 0089).
+ *
+ * Metadata stays in SQLite while package files live in immutable Install Revisions
+ * (`~/.aify-zero/plugins/<installId>/<revision>/`) or `local_path`, and runtime
+ * state lives in `~/.aify-zero/plugin-data/<installId>/` (`${PLUGIN_DATA}`).
+ * Literal enums and JSON shapes align with `InstallRecord` in `@workspace/shared/plugin`.
+ */
+export const plugin_install_record_table = sqliteTable(
+  "plugin_install_record",
+  {
+    installId: text("install_id", { length: 36 })
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    canonicalId: text("canonical_id").notNull(),
+    kind: text("kind", {
+      enum: ["plugin", "skill", "mcp-server", "theme"],
+    }).notNull(),
+    format: text("format", {
+      enum: ["aify-native", "agent-plugins", "standalone"],
+    }).notNull(),
+    sourceJson: text("source_json", { mode: "json" })
+      .$type<PluginArtifactSourceColumn>()
+      .notNull(),
+    pinJson: text("pin_json", { mode: "json" })
+      .$type<PluginResolvedPinColumn>()
+      .notNull(),
+    activeRevision: text("active_revision").notNull(),
+    previousRevision: text("previous_revision"),
+    installMode: text("install_mode", {
+      enum: ["managed-copy", "local-link"],
+    }).notNull(),
+    localPath: text("local_path"),
+    runtimeName: text("runtime_name"),
+    enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
+    defaultForAllBots: integer("default_for_all_bots", { mode: "boolean" })
+      .notNull()
+      .default(true),
+    disabledComponentsJson: text("disabled_components_json", { mode: "json" })
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'`),
+    installedBy: text("installed_by", {
+      enum: ["operator", "dependency"],
+    })
+      .notNull()
+      .default("operator"),
+    dependentsJson: text("dependents_json", { mode: "json" })
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'`),
+    status: text("status", {
+      enum: ["active", "quarantined", "broken"],
+    })
+      .notNull()
+      .default("active"),
+    errorSummary: text("error_summary"),
+    installedAt: integer("installed_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+  },
+  (table) => [
+    uniqueIndex("idx_plugin_install_canonical").on(table.canonicalId),
+    index("idx_plugin_install_enabled_status").on(table.enabled, table.status),
+  ]
+);
+
+export type PluginInstallRecordModel = InferSelectModel<
+  typeof plugin_install_record_table
+>;
+export type PluginInstallRecordInsertModel = InferInsertModel<
+  typeof plugin_install_record_table
+>;
+
+/** Aligns with `RegistrySourceConfig` in `@workspace/shared/plugin`. */
+export type PluginRegistrySourceConfigColumn = {
+  skillMode?: "well-known" | "github" | "skills-sh";
+  directMode?: "git" | "local";
+  branch?: string;
+  subpath?: string;
+  cacheTtlMs?: number;
+};
+
+/**
+ * Host-managed Registry configurations and built-in preset enablement overrides (ADR 0089).
+ *
+ * Built-in presets (`@skills`, `@mcp`, `@official`) persist enablement overrides here and
+ * cannot be deleted or redirected. `auth_headers_json` stores placeholder templates only
+ * (`${ENV_VAR}` or `${secret.<key>}`); plaintext credentials never enter SQLite or URLs.
+ * Literal enums and JSON shapes align with `RegistrySourceRecord` in `@workspace/shared/plugin`.
+ */
+export const plugin_registry_source_table = sqliteTable(
+  "plugin_registry_source",
+  {
+    sourceId: text("source_id")
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    namespace: text("namespace").notNull(),
+    displayName: text("display_name").notNull(),
+    adapterKind: text("adapter_kind", {
+      enum: ["aify-json", "mcp-registry", "skill-source", "direct-source"],
+    }).notNull(),
+    url: text("url").notNull(),
+    enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
+    builtinPreset: integer("builtin_preset", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    authHeadersJson: text("auth_headers_json", { mode: "json" })
+      .$type<Record<string, string>>()
+      .notNull()
+      .default(sql`'{}'`),
+    configJson: text("config_json", { mode: "json" })
+      .$type<PluginRegistrySourceConfigColumn>()
+      .notNull()
+      .default(sql`'{}'`),
+    createdAt: integer("created_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+  },
+  (table) => [
+    uniqueIndex("idx_plugin_registry_source_namespace").on(table.namespace),
+    index("idx_plugin_registry_source_enabled_kind").on(
+      table.enabled,
+      table.adapterKind
+    ),
+  ]
+);
+
+export type PluginRegistrySourceModel = InferSelectModel<
+  typeof plugin_registry_source_table
+>;
+export type PluginRegistrySourceInsertModel = InferInsertModel<
+  typeof plugin_registry_source_table
+>;

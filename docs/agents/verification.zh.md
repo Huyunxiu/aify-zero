@@ -1,0 +1,123 @@
+# 验证策略
+
+> 中文副本。以 [`verification.md`](./verification.md) 为准。
+
+本文件是本仓库验证策略的唯一来源。`AGENTS.md` 指向这里。其他文档或技能概括这套策略，或给出
+不同默认时，以本文件为准。
+
+## 快检与完整门禁
+
+修复循环里用快检。代码冻结后用完整门禁。
+
+| 项目                          | `vp run verify:changed`  | `vp run ready`                                         |
+| :---------------------------- | :----------------------- | :----------------------------------------------------- |
+| 何时用                        | 修复循环里，每次修完     | 代码冻结后、标 Ready 前跑一次；或用同一 HEAD 的绿灯 CI |
+| 迁移                          | 有                       | 有                                                     |
+| 文档、注释、路径、story、术语 | 有                       | 有                                                     |
+| `vp check`                    | 有                       | 有                                                     |
+| 类型检查                      | 有                       | 有                                                     |
+| 测试                          | 只跑 `vp test --changed` | 跑全量 `vp test`                                       |
+| 构建                          | 无                       | 有 `vp run -r build`                                   |
+| E2E                           | 无                       | 无                                                     |
+| 最终门禁                      | 不是                     | 是（本地检查）                                         |
+
+### `vp run verify:changed`
+
+修复循环里，每次修完都跑这条命令：
+
+```bash
+vp run verify:changed
+```
+
+它按顺序运行：
+
+- `vp run db#db:check`
+- `vp run check:docs --base main`
+- `vp run check:comments --base main`
+- `vp run check:docs:paths --base main`
+- `vp run check:stories --base main`
+- `vp run check:glossary --base main`
+- `vp check`
+- `vp run -r typecheck`
+- `vp test --changed`
+
+它覆盖迁移漂移、文档副本、注释语言、文档路径、story、术语表、格式与 lint、类型检查，以及
+改动涉及的测试。它不跑 `vp run -r build`、全量 `vp test` 或 e2e。它不是最终门禁。
+
+### `vp run ready`
+
+`vp run ready` 跑同一组检查，但测试换成全量 `vp test`，并加上 `vp run -r build`。它不跑
+e2e。
+
+只在代码冻结后、标 PR Ready 前跑一次 `vp run ready`；或者用同一 HEAD 上的绿灯 CI。不要在
+每次修复后跑。
+
+UI 改动还可能需要跑覆盖它的 e2e 用例。单条命令是 `vp run e2e e2e/<file>.e2e.ts`。e2e 不在
+`verify:changed` 或 `ready` 里。
+
+不要降低最终门禁。完整检查、相关 e2e 用例和 live acceptance 都不能省。
+
+## 发现项与门禁轮次
+
+每条发现项归为 **blocking** 或 **follow-up**。只有 blocking 阻断门禁。
+
+以下情况属于 blocking：
+
+- 真实的产品缺陷；
+- 未满足的验收标准；
+- 数据丢失或安全问题；
+- 让改动后的行为得不到验证的缺口。
+
+follow-up 包括额外测试覆盖、命名、风格、可选重构和额外文档建议。记下每条 follow-up 后继续，
+不为它开评审轮。
+
+这个划分不降低 `CODING_STANDARDS.md` 或验收标准。
+
+每个门禁默认 1 轮评审，硬上限是 2 轮。
+
+修复后只复核原评审指出的 blocking findings，以及修复本身引入的回归。这个范围之外的新发现是
+follow-up，不增加轮次。
+
+`2/2` 止步规则保留。同一前提两次修复都失败时，跑 `/remediate` 的前提攻击测试；`2/2` 仍受阻
+就停下并向人升级。
+
+使用 `/remediate` 技能里的证据失效矩阵（Evidence Invalidation Matrix）。常见情况是：
+
+| 改动     | 要重跑的门禁                                                        |
+| :------- | :------------------------------------------------------------------ |
+| 只改测试 | 只跑 `Audit`                                                        |
+| 只改文档 | 不跑 `Audit` 或 `Accept`；改了可运行命令或验收指南时还要跑 `Accept` |
+| 产品代码 | 增量 `Review` -> `Audit` -> `Accept`                                |
+
+增量 `Review` 读 `<pre-remediate-sha>` 之后的改动。大范围产品改动先从限定范围的 `Clean` 起，
+再接增量 `Review`。其他情况以 `/remediate` 的完整矩阵为准。
+
+代码冻结后，`Audit` 和 `Accept` 可以在同一份 surface checklist 上并行。只有 `Audit` 发现必须
+修复项时，才重跑受影响的验收项。
+
+## 早开 Draft PR
+
+获得推送授权后（`auto-pr` 或明确指令），在第一个可构建提交后 push 分支并开 draft PR。完整
+CI 检查在那里与后续门禁并行运行。分支有变化就更新 draft PR。
+
+只有在所有门禁通过、且同一 HEAD 上 CI 绿灯后，才把 PR 标为 Ready。永远不自动 merge。
+
+## 子代理约束
+
+每条子代理 kickoff 都必须先让它读本文件，包括由通用技能发起的 subagent：
+
+> Read `docs/agents/verification.md` before anything else.
+
+除非 kickoff 明确要求，子代理不得跑 `vp run ready` 或全量 `vp test`。它只跑 kickoff 指定的
+检查。没有执行的检查标 `INCONCLUSIVE`。
+
+详细输出写到文件，只回传简短摘要。不扩大 kickoff 范围。范围外的新问题作为 follow-up 发现项
+上报。不要把长日志塞进主上下文；报告保持简短，避免反复上下文压缩。
+
+## 安全规则
+
+这些规则不变：
+
+- 不降低最终门禁。
+- 不自动合并。
+- 不跳过必要的验收。

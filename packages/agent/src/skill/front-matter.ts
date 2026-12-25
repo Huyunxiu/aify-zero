@@ -1,5 +1,7 @@
 import matter from "gray-matter";
 
+import type { SkillDiagnostic, SkillMetadata } from "./skill-types";
+
 /** One single-line entry of the front matter: `key: value`. */
 const FRONT_MATTER_ENTRY = /^([\w-]+):[ \t]+(.*)$/u;
 
@@ -93,4 +95,60 @@ export function parseSkillSource(
   } catch {
     return undefined;
   }
+}
+
+/** Parsed Skill document with normalized metadata and scanner diagnostics. */
+export interface ParsedSkillDocument {
+  readonly name: string;
+  readonly description: string;
+  readonly content: string;
+  readonly metadata: SkillMetadata;
+  readonly diagnostics?: readonly SkillDiagnostic[];
+}
+
+function coerceSkillMetadata(data: unknown): SkillMetadata {
+  if (typeof data !== "object" || data === null || Array.isArray(data)) {
+    return {};
+  }
+  return data as SkillMetadata;
+}
+
+/**
+ * Parse one `SKILL.md` body into normalized fields and scanner diagnostics.
+ *
+ * Single authority shared by `SkillManager` and the Plugin manifest loader.
+ */
+export function parseSkillDocument(
+  source: string,
+  directoryName: string
+): ParsedSkillDocument | undefined {
+  const result = parseSkillSource(source);
+  if (!result) {
+    return undefined;
+  }
+
+  const { parsed, recovered } = result;
+  const metadata = coerceSkillMetadata(parsed.data);
+  const declaredName = getStringField(metadata.name);
+  const name = declaredName ?? directoryName;
+  const description = getStringField(metadata.description) ?? "";
+
+  const diagnostics: SkillDiagnostic[] = [];
+  if (recovered) {
+    diagnostics.push({ code: "front-matter-recovered" });
+  }
+  if (declaredName && declaredName !== directoryName) {
+    diagnostics.push({ code: "name-mismatch", detail: directoryName });
+  }
+  if (description === "") {
+    diagnostics.push({ code: "missing-description" });
+  }
+
+  return {
+    name,
+    description,
+    content: parsed.content,
+    metadata,
+    ...(diagnostics.length > 0 ? { diagnostics } : {}),
+  };
 }

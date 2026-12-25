@@ -85,7 +85,12 @@ and the other contexts use the same word.
   defined in `packages/agent/GLOSSARY.md`. The `Artifacts View`, `Artifact Strip`, and
   `Artifact Page` (`packages/ui/GLOSSARY.md`) and the server's artifact routes use those words and
   do not make a second word for a deliverable or a snapshot.
-- **packages/agent ↔ packages/server → packages/ui**: `Skill`, `Built-in Skill`, and `MCP Server`
-  stay in `packages/agent/GLOSSARY.md`, `MCP Host` stays in `packages/server/GLOSSARY.md`, and the
-  `Capabilities Page` (`packages/ui/GLOSSARY.md`) gathers them by kind without renaming them to
-  `Extension` or `Plugin`.
+- **packages/agent ↔ packages/server → packages/ui**: `Skill`, `Built-in Skill`, `MCP Server`,
+  `Extension`, and `Plugin Hook` live in `packages/agent/GLOSSARY.md`; `MCP Host`, `Plugin`,
+  `Plugin Manifest`, `Registry`, `Registry Item`, `Install Record`, `Install Revision`,
+  `Capability Origin`, `Capability Scope`, `Managed Secret`, `Workspace Trust`, `Bot Template`,
+  and `Automation Template` live in `packages/server/GLOSSARY.md`. The `Capabilities Page`,
+  `Theme`, `Plugin View`, and `Sandbox Proxy` live in `packages/ui/GLOSSARY.md`. `Extension`
+  remains kernel-internal only; external capabilities enter solely through `Plugin` or `Registry`
+  and never mix with `Tool Catalog`, `Provider Key`, `Authorization Token`, `Access Token`, or
+  `Artifact Revision`.
