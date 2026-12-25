@@ -68,6 +68,22 @@ const SIDEBAR_SESSION_TITLE = new RegExp(
  * more than the case needs: an exhausted scenario answers 500, so the count has to
  * cover every request the case makes.
  */
+const deferred = (): {
+  readonly promise: Promise<void>;
+  readonly resolve: () => void;
+} => {
+  let settle: (() => void) | undefined;
+  const promise = new Promise<void>((resolve) => {
+    settle = resolve;
+  });
+  return {
+    promise,
+    resolve: () => {
+      settle?.();
+    },
+  };
+};
+
 const ANSWERS_PER_KIND = 8;
 
 test.setTimeout(180_000);
@@ -562,6 +578,23 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     await expect(leaveDialog).toContainText(
       "If you leave without saving, your changes will be lost."
     );
+    await expect(leaveDialog).toHaveAttribute("data-size", "default");
+    const [discardBox, cancelBox, saveBox] = await Promise.all([
+      leaveDialog
+        .getByRole("button", { name: "Discard", exact: true })
+        .boundingBox(),
+      leaveDialog
+        .getByRole("button", { name: "Cancel", exact: true })
+        .boundingBox(),
+      leaveDialog
+        .getByRole("button", { name: "Save", exact: true })
+        .boundingBox(),
+    ]);
+    if (discardBox === null || cancelBox === null || saveBox === null) {
+      throw new Error("the leave dialog has no footer button box");
+    }
+    expect(discardBox.x).toBeLessThan(cancelBox.x);
+    expect(cancelBox.x).toBeLessThan(saveBox.x);
     await leaveDialog
       .getByRole("button", { name: "Cancel", exact: true })
       .click();
@@ -570,15 +603,36 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
       new RegExp(`/automations/${automationId}\\?tab=overview$`, "u")
     );
     await expect(unsavedBar).toBeVisible();
+
+    const updateArrived = deferred();
+    const updateReleased = deferred();
+    const updateRoute = "**/api/rpc/automation/update";
+    await page.route(updateRoute, async (route) => {
+      updateArrived.resolve();
+      await updateReleased.promise;
+      await route.continue();
+    });
+
     await page.getByRole("radio", { name: /Run history/u }).click();
     await expect(leaveDialog).toBeVisible();
     await leaveDialog
       .getByRole("button", { name: "Save", exact: true })
       .click();
+    await updateArrived.promise;
+    await page.waitForTimeout(300);
+    await expect(leaveDialog).toBeVisible();
+    await expect(
+      leaveDialog.getByRole("button", { name: /Save/u })
+    ).toBeDisabled();
+    await expect(page).toHaveURL(
+      new RegExp(`/automations/${automationId}\\?tab=overview$`, "u")
+    );
+    updateReleased.resolve();
     await expect(leaveDialog).toHaveCount(0);
     await expect(
       page.getByRole("radio", { name: /Run history/u })
     ).toHaveAttribute("aria-checked", "true");
+    await page.unroute(updateRoute);
     await page.getByRole("radio", { name: "Overview", exact: true }).click();
     await expect(
       page.getByRole("heading", { name: AUTOMATION_NAME, exact: true })
