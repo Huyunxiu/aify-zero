@@ -248,6 +248,109 @@ export function compareSemver(a: string, b: string): number {
   return 0;
 }
 
+/** Allowed non-secret flat config values in Phase 1. */
+export const configFieldValueSchema = z.union([
+  z.string(),
+  z.number(),
+  z.boolean(),
+  z.array(z.string()),
+]);
+export type ConfigFieldValue = z.infer<typeof configFieldValueSchema>;
+
+/**
+ * Single authority validating one non-secret configuration value against its
+ * flat `ConfigFieldSpec` (used both by manifest schema defaults and host writes).
+ */
+export function validateConfigFieldValue(
+  spec: {
+    readonly type: "string" | "number" | "boolean" | "enum" | "string[]";
+    readonly values?: readonly string[];
+    readonly secret?: boolean;
+    readonly format?: "url" | "path" | "directory";
+  },
+  value: unknown
+):
+  | { readonly ok: true; readonly value: ConfigFieldValue }
+  | { readonly ok: false; readonly message: string } {
+  if (spec.secret === true) {
+    return {
+      ok: false,
+      message:
+        "A Managed Secret field must be stored through Managed Secret endpoints, not plain config.",
+    };
+  }
+
+  switch (spec.type) {
+    case "string": {
+      if (typeof value !== "string") {
+        return { ok: false, message: "Expected a string value." };
+      }
+      if (value.includes("\0")) {
+        return {
+          ok: false,
+          message: "String value must not contain null bytes.",
+        };
+      }
+      if (spec.format === "url") {
+        try {
+          const parsed = new URL(value);
+          if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+            return {
+              ok: false,
+              message: 'URL config field must use "http://" or "https://".',
+            };
+          }
+        } catch {
+          return {
+            ok: false,
+            message: "URL config field must be a valid URL.",
+          };
+        }
+      }
+      return { ok: true, value };
+    }
+    case "number": {
+      if (typeof value !== "number" || !Number.isFinite(value)) {
+        return { ok: false, message: "Expected a finite number value." };
+      }
+      return { ok: true, value };
+    }
+    case "boolean": {
+      if (typeof value !== "boolean") {
+        return { ok: false, message: "Expected a boolean value." };
+      }
+      return { ok: true, value };
+    }
+    case "enum": {
+      if (typeof value !== "string" || !spec.values?.includes(value)) {
+        return {
+          ok: false,
+          message: `Value must be one of: ${(spec.values ?? []).join(", ")}.`,
+        };
+      }
+      return { ok: true, value };
+    }
+    case "string[]": {
+      if (
+        !Array.isArray(value) ||
+        !value.every(
+          (entry) => typeof entry === "string" && !entry.includes("\0")
+        )
+      ) {
+        return { ok: false, message: "Expected an array of strings." };
+      }
+      return { ok: true, value: [...value] };
+    }
+    default: {
+      const unreachable: never = spec.type;
+      return {
+        ok: false,
+        message: `Unsupported config field type "${String(unreachable)}".`,
+      };
+    }
+  }
+}
+
 /** Flat declarative configuration field specification shared by plugins and MCP inputs. */
 export const configFieldSpecSchema = z
   .object({
@@ -256,9 +359,7 @@ export const configFieldSpecSchema = z
     secret: z.boolean().optional(),
     title: z.string().min(1).optional(),
     description: z.string().optional(),
-    default: z
-      .union([z.string(), z.number(), z.boolean(), z.array(z.string())])
-      .optional(),
+    default: configFieldValueSchema.optional(),
     required: z.boolean().optional(),
     format: z.enum(["url", "path", "directory"]).optional(),
   })
@@ -269,6 +370,25 @@ export const configFieldSpecSchema = z
         message: 'Enum config field requires a non-empty "values" list.',
         path: ["values"],
       });
+    }
+    if (field.default !== undefined) {
+      if (field.secret === true) {
+        ctx.addIssue({
+          code: "custom",
+          message:
+            'A Managed Secret field must not declare a plaintext "default" value.',
+          path: ["default"],
+        });
+        return;
+      }
+      const checked = validateConfigFieldValue(field, field.default);
+      if (!checked.ok) {
+        ctx.addIssue({
+          code: "custom",
+          message: checked.message,
+          path: ["default"],
+        });
+      }
     }
   });
 export type ConfigFieldSpec = z.infer<typeof configFieldSpecSchema>;

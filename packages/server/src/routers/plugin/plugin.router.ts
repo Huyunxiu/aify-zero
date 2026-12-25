@@ -1,12 +1,19 @@
-import { ErrorMap } from "../../errors";
+import { ApiError, ErrorMap } from "../../errors";
 import { publicProcedure } from "../../index";
 import type { ServerRuntime } from "../../runtime";
 import {
+  confirmUrlSecretInheritanceInputSchema,
+  deletePluginConfigInputSchema,
+  deletePluginSecretInputSchema,
+  getPluginConfigInputSchema,
   installPluginInputSchema,
   linkLocalPluginInputSchema,
   pluginInstallIdInputSchema,
   previewInstallPluginInputSchema,
+  resolveEffectiveScopeId,
+  setPluginConfigInputSchema,
   setPluginEnabledInputSchema,
+  setPluginSecretInputSchema,
   uninstallPluginInputSchema,
 } from "./plugin.schema";
 
@@ -30,7 +37,12 @@ const REGISTRY_INSTALL_ERRORS = {
 
 /** Create Plugin ledger, Registry install, and `local-link` procedures bound to one server runtime. */
 export function createPluginRouter(runtime: ServerRuntime) {
-  const { pluginService, pluginInstallManager } = runtime;
+  const {
+    pluginService,
+    pluginInstallManager,
+    pluginConfigService,
+    workspaceTrustService,
+  } = runtime;
 
   const list = publicProcedure
     .route({ method: "GET", path: "/plugins" })
@@ -119,6 +131,194 @@ export function createPluginRouter(runtime: ServerRuntime) {
       };
     });
 
+  const resolveConfigTarget = async (input: {
+    readonly installId?: string;
+    readonly canonicalId?: string;
+    readonly scope: "operator" | "bot" | "project";
+    readonly scopeId?: string;
+    readonly projectId?: string;
+  }) => {
+    const scopeId = resolveEffectiveScopeId(input);
+    const effectiveProjectId =
+      input.projectId ?? (input.scope === "project" ? scopeId : undefined);
+
+    if (input.installId !== undefined) {
+      const overview = await pluginService.get(input.installId);
+      const snapshot = pluginService.getLoadedSnapshot(input.installId);
+      return {
+        scopeId,
+        effectiveProjectId,
+        canonicalId: overview.record.canonicalId,
+        schema: snapshot?.manifest.config,
+        mcpServers: snapshot?.mcpServers,
+        hooks: snapshot?.hooks,
+      };
+    }
+
+    const canonicalId = input.canonicalId!;
+    const localPlugin =
+      effectiveProjectId === undefined
+        ? null
+        : await workspaceTrustService.findRepoLocalPlugin(
+            effectiveProjectId,
+            canonicalId
+          );
+    if (!localPlugin) {
+      throw new ApiError("PLUGIN_NOT_FOUND", {
+        data: { installId: canonicalId },
+      });
+    }
+    return {
+      scopeId,
+      effectiveProjectId,
+      canonicalId: localPlugin.canonicalId,
+      schema: localPlugin.manifest.config,
+      mcpServers: localPlugin.mcpServers,
+      hooks: localPlugin.hooks,
+    };
+  };
+
+  const getConfig = publicProcedure
+    .route({ method: "GET", path: "/plugins/config" })
+    .errors({
+      PLUGIN_NOT_FOUND: ErrorMap.PLUGIN_NOT_FOUND,
+      PROJECT_NOT_FOUND: ErrorMap.PROJECT_NOT_FOUND,
+    })
+    .input(getPluginConfigInputSchema)
+    .handler(async ({ input }) => {
+      const target = await resolveConfigTarget(input);
+      const repoConfigMap =
+        target.effectiveProjectId === undefined
+          ? undefined
+          : await workspaceTrustService.getTrustedRepoConfig(
+              target.effectiveProjectId
+            );
+      const repoConfig = repoConfigMap?.get(target.canonicalId);
+      return await pluginConfigService.getScopedConfigView({
+        canonicalId: target.canonicalId,
+        schema: target.schema ?? {},
+        scope: input.scope,
+        scopeId: target.scopeId,
+        ...(input.botId === undefined ? {} : { botId: input.botId }),
+        ...(target.effectiveProjectId === undefined
+          ? {}
+          : { projectId: target.effectiveProjectId }),
+        ...(repoConfig === undefined ? {} : { repoConfig }),
+        ...(target.mcpServers === undefined
+          ? {}
+          : { mcpServers: target.mcpServers }),
+        ...(target.hooks === undefined ? {} : { hooks: target.hooks }),
+      });
+    });
+
+  const setConfig = publicProcedure
+    .route({ method: "POST", path: "/plugins/config" })
+    .errors({
+      PLUGIN_NOT_FOUND: ErrorMap.PLUGIN_NOT_FOUND,
+      PLUGIN_CONFIG_INVALID: ErrorMap.PLUGIN_CONFIG_INVALID,
+    })
+    .input(setPluginConfigInputSchema)
+    .handler(async ({ input }) => {
+      const target = await resolveConfigTarget(input);
+      const value = await pluginConfigService.setConfigValue({
+        scope: input.scope,
+        scopeId: target.scopeId,
+        canonicalId: target.canonicalId,
+        key: input.key,
+        value: input.value,
+        ...(target.schema === undefined ? {} : { schema: target.schema }),
+      });
+      await pluginService.reconcileMcp();
+      return { key: input.key, value };
+    });
+
+  const deleteConfig = publicProcedure
+    .route({ method: "DELETE", path: "/plugins/config" })
+    .errors({ PLUGIN_NOT_FOUND: ErrorMap.PLUGIN_NOT_FOUND })
+    .input(deletePluginConfigInputSchema)
+    .handler(async ({ input }) => {
+      const target = await resolveConfigTarget(input);
+      const deleted = await pluginConfigService.deleteConfigValue({
+        scope: input.scope,
+        scopeId: target.scopeId,
+        canonicalId: target.canonicalId,
+        key: input.key,
+      });
+      await pluginService.reconcileMcp();
+      return { key: input.key, deleted };
+    });
+
+  const setSecret = publicProcedure
+    .route({ method: "POST", path: "/plugins/secrets" })
+    .errors({
+      PLUGIN_NOT_FOUND: ErrorMap.PLUGIN_NOT_FOUND,
+      PLUGIN_SECRET_INVALID: ErrorMap.PLUGIN_SECRET_INVALID,
+      PLUGIN_SECRET_MASTER_KEY_INVALID:
+        ErrorMap.PLUGIN_SECRET_MASTER_KEY_INVALID,
+    })
+    .input(setPluginSecretInputSchema)
+    .handler(async ({ input }) => {
+      const target = await resolveConfigTarget(input);
+      const status =
+        input.mode === "encrypted"
+          ? await pluginConfigService.setSecretValue({
+              scope: input.scope,
+              scopeId: target.scopeId,
+              canonicalId: target.canonicalId,
+              key: input.key,
+              value: input.value,
+              ...(target.schema === undefined ? {} : { schema: target.schema }),
+            })
+          : await pluginConfigService.bindSecretEnv({
+              scope: input.scope,
+              scopeId: target.scopeId,
+              canonicalId: target.canonicalId,
+              key: input.key,
+              envVarName: input.envVarName,
+              ...(target.schema === undefined ? {} : { schema: target.schema }),
+            });
+      await pluginService.reconcileMcp();
+      return status;
+    });
+
+  const deleteSecret = publicProcedure
+    .route({ method: "DELETE", path: "/plugins/secrets" })
+    .errors({ PLUGIN_NOT_FOUND: ErrorMap.PLUGIN_NOT_FOUND })
+    .input(deletePluginSecretInputSchema)
+    .handler(async ({ input }) => {
+      const target = await resolveConfigTarget(input);
+      const deleted = await pluginConfigService.deleteSecret({
+        scope: input.scope,
+        scopeId: target.scopeId,
+        canonicalId: target.canonicalId,
+        key: input.key,
+      });
+      await pluginService.reconcileMcp();
+      return { key: input.key, deleted };
+    });
+
+  const confirmUrlSecretInheritance = publicProcedure
+    .route({
+      method: "POST",
+      path: "/plugins/confirm-url-secret-inheritance",
+    })
+    .errors({
+      PLUGIN_NOT_FOUND: ErrorMap.PLUGIN_NOT_FOUND,
+      PLUGIN_CONFIG_INVALID: ErrorMap.PLUGIN_CONFIG_INVALID,
+    })
+    .input(confirmUrlSecretInheritanceInputSchema)
+    .handler(async ({ input }) => {
+      const target = await resolveConfigTarget(input);
+      await pluginConfigService.confirmUrlSecretInheritance({
+        scope: input.scope,
+        scopeId: target.scopeId,
+        canonicalId: target.canonicalId,
+        urlFingerprint: input.urlFingerprint,
+      });
+      await pluginService.reconcileMcp();
+      return { confirmed: true };
+    });
+
   return {
     list,
     get,
@@ -130,5 +330,11 @@ export function createPluginRouter(runtime: ServerRuntime) {
     reloadAll,
     setEnabled,
     uninstall,
+    getConfig,
+    setConfig,
+    deleteConfig,
+    setSecret,
+    deleteSecret,
+    confirmUrlSecretInheritance,
   };
 }

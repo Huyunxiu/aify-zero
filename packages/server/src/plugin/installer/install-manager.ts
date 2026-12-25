@@ -38,6 +38,10 @@ export interface CreatePluginInstallManagerOptions {
   readonly paths: DataPaths;
   readonly registryService: RegistryService;
   readonly pluginService: PluginService;
+  readonly assignPluginToBots?: (
+    installId: string,
+    botIds: readonly string[]
+  ) => Promise<void>;
   readonly currentHostVersion?: string;
 }
 
@@ -47,6 +51,8 @@ export interface InstallRegistryItemInput {
   readonly runtimeName?: string;
   readonly enabled?: boolean;
   readonly defaultForAllBots?: boolean;
+  readonly targetBotIds?: readonly string[];
+  readonly ephemeralRegistries?: ReadonlyMap<string, string>;
 }
 
 export interface InstallRegistryItemResult {
@@ -408,6 +414,9 @@ export function createPluginInstallManager(
           rootPin: input.pin,
           registryService,
           existingRecords,
+          ...(input.ephemeralRegistries === undefined
+            ? {}
+            : { ephemeralRegistries: input.ephemeralRegistries }),
         });
 
         const installIdByCanonical = new Map<string, string>();
@@ -575,6 +584,16 @@ export function createPluginInstallManager(
           }
 
           const rootInstallId = installIdByCanonical.get(dag.rootCanonicalId)!;
+          if (
+            input.defaultForAllBots === false &&
+            input.targetBotIds !== undefined &&
+            input.targetBotIds.length > 0
+          ) {
+            await options.assignPluginToBots?.(
+              rootInstallId,
+              input.targetBotIds
+            );
+          }
           const root =
             installedOverviews.find(
               (o) => o.record.installId === rootInstallId

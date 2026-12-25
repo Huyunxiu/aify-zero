@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { InferInsertModel, InferSelectModel } from "drizzle-orm";
 import {
+  blob,
   integer,
   index,
   primaryKey,
@@ -54,6 +55,19 @@ export type BotMcpColumn = {
   globalMode: "all" | "selected";
   globalServerIds: string[];
   servers: unknown[];
+};
+
+/** Aligns with `BotPluginsConfig` in `@workspace/agent-client`. */
+export type BotPluginsColumn = {
+  mode: "all" | "selected";
+  installIds: string[];
+  disabledInstallIds: string[];
+};
+
+/** Local-only Project bindings to host Install Records (no repository file changes). */
+export type ProjectPluginsColumn = {
+  installIds: string[];
+  disabledInstallIds: string[];
 };
 
 /** Aligns with `BotDelegationConfig` in `@workspace/agent-client`. */
@@ -132,6 +146,13 @@ export const bot_table = sqliteTable(
       .default(
         sql`'{"globalMode":"selected","globalServerIds":[],"servers":[]}'`
       ),
+    /** Single source of truth for Plugin activation on this Bot (ADR 0089). */
+    plugins: text("plugins_json", { mode: "json" })
+      .$type<BotPluginsColumn>()
+      .notNull()
+      .default(
+        sql`'{"mode":"selected","installIds":[],"disabledInstallIds":[]}'`
+      ),
     /** The Bot Delegation policy: which custom Bots this Bot's sessions may start. */
     delegation: text("delegation", { mode: "json" })
       .$type<BotDelegationColumn>()
@@ -192,6 +213,11 @@ export const project_table = sqliteTable(
       .$type<unknown[]>()
       .notNull()
       .default(sql`'[]'`),
+    /** Local-only Project bindings to host Install Records (exempt from Workspace Trust). */
+    plugins: text("plugins_json", { mode: "json" })
+      .$type<ProjectPluginsColumn>()
+      .notNull()
+      .default(sql`'{"installIds":[],"disabledInstallIds":[]}'`),
     createdAt: integer("created_at", { mode: "timestamp_ms" })
       .notNull()
       .default(sql`(unixepoch() * 1000)`),
@@ -1417,4 +1443,142 @@ export type PluginRegistrySourceModel = InferSelectModel<
 >;
 export type PluginRegistrySourceInsertModel = InferInsertModel<
   typeof plugin_registry_source_table
+>;
+
+/**
+ * Non-secret host configuration values for Plugins and standalone Registry Items
+ * across the three Capability Scopes (`operator`, `bot`, `project`) (ADR 0089).
+ */
+export const plugin_config_table = sqliteTable(
+  "plugin_config",
+  {
+    scope: text("scope", {
+      enum: ["operator", "bot", "project"],
+    }).notNull(),
+    scopeId: text("scope_id").notNull(),
+    canonicalId: text("canonical_id").notNull(),
+    key: text("key").notNull(),
+    valueJson: text("value_json", { mode: "json" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.scope, table.scopeId, table.canonicalId, table.key],
+    }),
+    index("idx_plugin_config_scope").on(table.scope, table.scopeId),
+    index("idx_plugin_config_canonical").on(table.canonicalId),
+  ]
+);
+
+export type PluginConfigModel = InferSelectModel<typeof plugin_config_table>;
+export type PluginConfigInsertModel = InferInsertModel<
+  typeof plugin_config_table
+>;
+
+/**
+ * Host-encrypted Managed Secrets or allowlisted local environment variable
+ * bindings for Plugins and standalone Registry Items (ADR 0089).
+ *
+ * Encrypted rows use AES-256-GCM with a random per-row IV and GCM AAD bound to
+ * `(scope, scopeId, canonicalId, key)` so ciphertext cannot be replayed across
+ * scopes or plugins.
+ */
+export const plugin_managed_secret_table = sqliteTable(
+  "plugin_managed_secret",
+  {
+    scope: text("scope", {
+      enum: ["operator", "bot", "project"],
+    }).notNull(),
+    scopeId: text("scope_id").notNull(),
+    canonicalId: text("canonical_id").notNull(),
+    key: text("key").notNull(),
+    mode: text("mode", { enum: ["encrypted", "env"] }).notNull(),
+    ciphertextBlob: blob("ciphertext_blob", { mode: "buffer" }),
+    ivBlob: blob("iv_blob", { mode: "buffer" }),
+    authTagBlob: blob("auth_tag_blob", { mode: "buffer" }),
+    envVarName: text("env_var_name"),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.scope, table.scopeId, table.canonicalId, table.key],
+    }),
+    index("idx_plugin_managed_secret_scope").on(table.scope, table.scopeId),
+    index("idx_plugin_managed_secret_canonical").on(table.canonicalId),
+  ]
+);
+
+export type PluginManagedSecretModel = InferSelectModel<
+  typeof plugin_managed_secret_table
+>;
+export type PluginManagedSecretInsertModel = InferInsertModel<
+  typeof plugin_managed_secret_table
+>;
+
+/**
+ * Explicit Operator confirmation allowing a lower Capability Scope to continue
+ * inheriting higher-scope Managed Secrets after overriding a `format: "url"` field.
+ *
+ * Bound to `url_fingerprint` so a later URL change trips the circuit breaker again.
+ */
+export const plugin_url_secret_ack_table = sqliteTable(
+  "plugin_url_secret_ack",
+  {
+    scope: text("scope", {
+      enum: ["operator", "bot", "project"],
+    }).notNull(),
+    scopeId: text("scope_id").notNull(),
+    canonicalId: text("canonical_id").notNull(),
+    urlFingerprint: text("url_fingerprint").notNull(),
+    confirmedAt: integer("confirmed_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.scope, table.scopeId, table.canonicalId],
+    }),
+    index("idx_plugin_url_secret_ack_scope").on(table.scope, table.scopeId),
+    index("idx_plugin_url_secret_ack_canonical").on(table.canonicalId),
+  ]
+);
+
+export type PluginUrlSecretAckModel = InferSelectModel<
+  typeof plugin_url_secret_ack_table
+>;
+export type PluginUrlSecretAckInsertModel = InferInsertModel<
+  typeof plugin_url_secret_ack_table
+>;
+
+/**
+ * Local Workspace Trust state and `dir-sha256` fingerprint for repository-declared
+ * capabilities under one Project's `primaryDir` (ADR 0089).
+ */
+export const workspace_trust_table = sqliteTable(
+  "workspace_trust",
+  {
+    primaryDir: text("primary_dir").primaryKey(),
+    state: text("state", {
+      enum: ["untrusted", "trusted", "safe-mode"],
+    })
+      .notNull()
+      .default("untrusted"),
+    fingerprint: text("fingerprint"),
+    reviewedSummaryJson: text("reviewed_summary_json", { mode: "json" }),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" })
+      .notNull()
+      .default(sql`(unixepoch() * 1000)`),
+  },
+  (table) => [index("idx_workspace_trust_state").on(table.state)]
+);
+
+export type WorkspaceTrustModel = InferSelectModel<
+  typeof workspace_trust_table
+>;
+export type WorkspaceTrustInsertModel = InferInsertModel<
+  typeof workspace_trust_table
 >;

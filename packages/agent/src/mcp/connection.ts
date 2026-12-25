@@ -53,6 +53,8 @@ export type McpConnectionOptions = {
   authProvider?: McpAuthProvider;
   /** 默认 `start`：可以由这次连接发起授权。 */
   authorization?: McpAuthorizationMode;
+  /** Optional text redactor; when set, stdio stderr is suppressed from host stderr and close logs are redacted. */
+  redactText?: (text: string) => string;
 };
 
 /**
@@ -87,6 +89,7 @@ export class McpConnection {
   readonly #connectTimeoutMs: number;
   readonly #authProvider?: McpAuthProvider;
   readonly #authorization: McpAuthorizationMode;
+  readonly #redactText?: (text: string) => string;
   #client?: MCPClient;
   /** 正在进行的握手；并发的装配共用同一次，不要各拉一个子进程。 */
   #connecting?: Promise<MCPClient>;
@@ -98,6 +101,7 @@ export class McpConnection {
       options.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS;
     this.#authProvider = options.authProvider;
     this.#authorization = options.authorization ?? "start";
+    this.#redactText = options.redactText;
   }
 
   /** 授权流程捕获到的地址；401 之后管理器读它。 */
@@ -195,7 +199,12 @@ export class McpConnection {
     try {
       await client.close();
     } catch (error) {
-      logger.warn(`[mcp] failed to close server "${this.#server.name}"`, error);
+      const msg = error instanceof Error ? error.message : String(error);
+      logger.warn(
+        `[mcp] failed to close server "${this.#server.name}": ${
+          this.#redactText ? this.#redactText(msg) : msg
+        }`
+      );
     }
   }
 
@@ -236,6 +245,8 @@ export class McpConnection {
         args: transport.args,
         env: transport.env,
         cwd: transport.cwd,
+        // Prevent raw child stderr from inheriting host stderr and bypassing Managed Secret redaction.
+        ...(this.#redactText === undefined ? {} : { stderr: "ignore" }),
       });
     }
 

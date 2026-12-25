@@ -18,12 +18,14 @@ import {
   parseChannelMessage,
   parseOutboxAck,
   WEBSOCKET_OPEN,
+  WORKSPACE_TRUST_NOTICE_MESSAGE_TYPE,
   WORLD_MESSAGE_TYPE,
 } from "@workspace/shared/ws-protocol";
 import type {
   ArtifactsChangedData,
   BotsChangedData,
   ChannelMessage,
+  WorkspaceTrustNoticeData,
 } from "@workspace/shared/ws-protocol";
 import type { WebSocket } from "ws";
 
@@ -41,6 +43,8 @@ export interface BroadcastChannel<T> {
 
 export type BotsChangedChannel = BroadcastChannel<BotsChangedData>;
 export type ArtifactsChangedChannel = BroadcastChannel<ArtifactsChangedData>;
+export type WorkspaceTrustNoticeChannel =
+  BroadcastChannel<WorkspaceTrustNoticeData>;
 
 function createBroadcastChannel<T>(eventType: string): BroadcastChannel<T> {
   const listeners = new Set<(data: T) => void>();
@@ -72,6 +76,13 @@ export const createBotsChangedChannel = (): BotsChangedChannel =>
 /** Create the Artifact change broadcast registry a runtime owns. */
 export const createArtifactsChangedChannel = (): ArtifactsChangedChannel =>
   createBroadcastChannel<ArtifactsChangedData>(ARTIFACTS_CHANGED_MESSAGE_TYPE);
+
+/** Create the Workspace Trust safe-mode notice broadcast registry a runtime owns. */
+export const createWorkspaceTrustNoticeChannel =
+  (): WorkspaceTrustNoticeChannel =>
+    createBroadcastChannel<WorkspaceTrustNoticeData>(
+      WORKSPACE_TRUST_NOTICE_MESSAGE_TYPE
+    );
 
 /**
  * 回答一条已经校验过的消息。
@@ -105,7 +116,8 @@ export const upgradeChannel = (
   websocket: WebSocket,
   outboxChannels: OutboxChannels,
   botsChanged: BotsChangedChannel,
-  artifactsChanged?: ArtifactsChangedChannel
+  artifactsChanged?: ArtifactsChangedChannel,
+  workspaceTrustNotices?: WorkspaceTrustNoticeChannel
 ): void => {
   /** 这条连接退出时取消订阅；没订阅过就是空的。 */
   let unsubscribe: (() => void) | undefined;
@@ -130,11 +142,25 @@ export const upgradeChannel = (
     );
   });
 
+  const unsubscribeTrustNotices = workspaceTrustNotices?.add((data) => {
+    if (websocket.readyState !== WEBSOCKET_OPEN) {
+      return;
+    }
+
+    websocket.send(
+      encodeChannelMessage({
+        data,
+        type: WORKSPACE_TRUST_NOTICE_MESSAGE_TYPE,
+      })
+    );
+  });
+
   websocket.on("close", () => {
     unsubscribe?.();
     unsubscribe = undefined;
     unsubscribeBots();
     unsubscribeArtifacts?.();
+    unsubscribeTrustNotices?.();
   });
 
   websocket.on("message", (data, isBinary) => {

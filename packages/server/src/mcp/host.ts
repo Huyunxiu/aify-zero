@@ -97,6 +97,8 @@ export interface CreateMcpHostOptions {
   readonly createConnection?: (server: McpServerConfig) => McpConnectionHandle;
   /** Optional pending-authorization registry; tests inject one to inspect cleanup. */
   readonly flows?: McpAuthorizationFlows;
+  /** Optional text redactor applied to MCP startup errors, probe errors, and stdio stderr. */
+  readonly redactText?: (text: string) => string;
 }
 
 /** Whether stored tokens still address the resource the next configuration names. */
@@ -169,6 +171,9 @@ export function createMcpHost(options: CreateMcpHostOptions): McpHost {
       : { createConnection: options.createConnection }),
     createAuthProvider: (server) => oauth.createAuthProvider(server),
     onAuthorizationServerMismatch: (serverId) => forgetCredentials(serverId),
+    ...(options.redactText === undefined
+      ? {}
+      : { redactText: options.redactText }),
   });
 
   const assertUnique: McpHost["assertUnique"] = ({ globalServers, bots }) => {
