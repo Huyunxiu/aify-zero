@@ -126,9 +126,9 @@ one transaction.
 _Avoid_: 日程, Schedule, 周期定时器, cron, 定时任务
 
 **Recurrence Rule (重复规则)**:
-The rule that gives the firing times of an **Automation**: a fixed interval, a time on each day,
-selected days of the week, or a day of each month. A calendar rule freezes the user's
-**Time Zone** when it is written.
+The rule that gives the firing times of an **Automation**: a fixed interval, a minute of
+each hour, a time on each day, selected days of the week, or a day of each month. A
+calendar rule freezes the user's **Time Zone** when it is written.
 _Avoid_: Schedule, cron, 调度规则, 周期表达式
 
 **Firing Window (触发窗口)**:

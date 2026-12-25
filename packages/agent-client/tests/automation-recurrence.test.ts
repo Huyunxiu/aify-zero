@@ -26,6 +26,12 @@ const daily = (at = "09:00", timeZone = SHANGHAI): RecurrenceRule => ({
   timeZone,
 });
 
+const hourly = (minute = 30, timeZone = SHANGHAI): RecurrenceRule => ({
+  type: "hourly",
+  minute,
+  timeZone,
+});
+
 describe(nextOccurrence, () => {
   test("picks today when the clock time is still ahead", () => {
     // At 08:30 in Shanghai, "daily at nine" means today at nine.
@@ -72,6 +78,47 @@ describe(nextOccurrence, () => {
     });
 
     expect(next).toBe(instant("2026-11-01T05:30:00Z"));
+  });
+
+  test("hourly lands on the next minute of the hour", () => {
+    // At 08:30 in Shanghai, "hourly at :30" means today at 09:30.
+    expect(
+      nextOccurrence(hourly(30), {
+        from: instant("2026-11-17T00:30:00Z"),
+        after: instant("2026-11-17T00:30:00Z"),
+      })
+    ).toBe(instant("2026-11-17T09:30:00+08:00"));
+  });
+
+  test("hourly is strict, so the current minute does not count", () => {
+    const nineThirty = instant("2026-11-17T09:30:00+08:00");
+
+    expect(
+      nextOccurrence(hourly(30), {
+        from: nineThirty,
+        after: nineThirty,
+      })
+    ).toBe(instant("2026-11-17T10:30:00+08:00"));
+  });
+
+  test("hourly follows the local clock across a spring-forward gap", () => {
+    // 2026-03-08 in New York has no 02:30, so it moves to 03:30 (-04:00 = 07:30Z).
+    expect(
+      nextOccurrence(hourly(30, "America/New_York"), {
+        from: instant("2026-03-08T06:45:00Z"),
+        after: instant("2026-03-08T06:45:00Z"),
+      })
+    ).toBe(instant("2026-03-08T07:30:00Z"));
+  });
+
+  test("hourly takes the first of two repeated local times", () => {
+    // 2026-11-01 in New York has 01:30 twice; take the first (-04:00 = 05:30Z).
+    expect(
+      nextOccurrence(hourly(30, "America/New_York"), {
+        from: instant("2026-11-01T05:00:00Z"),
+        after: instant("2026-11-01T05:00:00Z"),
+      })
+    ).toBe(instant("2026-11-01T05:30:00Z"));
   });
 
   test("weekly lands on the next listed weekday", () => {
@@ -189,6 +236,21 @@ describe("the recurrence draft schema", () => {
     ).toBeTruthy();
   });
 
+  test("accepts a minute of the hour and rejects one outside the hour", () => {
+    expect(
+      recurrenceDraftSchema.safeParse({ type: "hourly", minute: 0 }).success
+    ).toBeTruthy();
+    expect(
+      recurrenceDraftSchema.safeParse({ type: "hourly", minute: 59 }).success
+    ).toBeTruthy();
+    expect(
+      recurrenceDraftSchema.safeParse({ type: "hourly", minute: 60 }).success
+    ).toBeFalsy();
+    expect(
+      recurrenceDraftSchema.safeParse({ type: "hourly", minute: 1.5 }).success
+    ).toBeFalsy();
+  });
+
   test("rejects empty weekdays, an impossible day, and a malformed time", () => {
     expect(
       recurrenceDraftSchema.safeParse({
@@ -218,6 +280,12 @@ describe(resolveRecurrence, () => {
     expect(
       resolveRecurrence({ type: "daily", at: "09:00" }, SHANGHAI)
     ).toStrictEqual({ type: "daily", at: "09:00", timeZone: SHANGHAI });
+  });
+
+  test("fills the time zone of an hourly rule", () => {
+    expect(
+      resolveRecurrence({ type: "hourly", minute: 30 }, SHANGHAI)
+    ).toStrictEqual({ type: "hourly", minute: 30, timeZone: SHANGHAI });
   });
 
   test("keeps an explicit time zone", () => {
@@ -259,6 +327,10 @@ describe(resolveRecurrence, () => {
 describe(renderRecurrence, () => {
   test("names the clock time and the time zone", () => {
     expect(renderRecurrence(daily())).toBe("daily 09:00 Asia/Shanghai");
+  });
+
+  test("writes an hourly rule with its minute of the hour", () => {
+    expect(renderRecurrence(hourly(5))).toBe("every hour at :05 Asia/Shanghai");
   });
 
   test("calls the working week what the user calls it", () => {
@@ -422,6 +494,12 @@ describe(sameRecurrence, () => {
         { type: "weekly", at: "09:00", weekdays: [1, 5], timeZone: SHANGHAI }
       )
     ).toBeTruthy();
+  });
+
+  test("compares hourly rules by their minute and time zone", () => {
+    expect(sameRecurrence(hourly(30), hourly(30))).toBeTruthy();
+    expect(sameRecurrence(hourly(30), hourly(31))).toBeFalsy();
+    expect(sameRecurrence(hourly(30), hourly(30, "Europe/Berlin"))).toBeFalsy();
   });
 
   test("compares monthly and interval rules by their fields", () => {

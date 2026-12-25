@@ -40,6 +40,14 @@ const dailyRuleSchema = z
   })
   .strict();
 
+const hourlyRuleSchema = z
+  .object({
+    type: z.literal("hourly"),
+    minute: z.number().int().min(0).max(59),
+    timeZone: timeZoneSchema,
+  })
+  .strict();
+
 const weeklyRuleSchema = z
   .object({
     type: z.literal("weekly"),
@@ -73,6 +81,7 @@ const intervalRuleSchema = z
  * (ADR 0031).
  */
 export const recurrenceRuleSchema = z.discriminatedUnion("type", [
+  hourlyRuleSchema,
   dailyRuleSchema,
   weeklyRuleSchema,
   monthlyRuleSchema,
@@ -87,6 +96,22 @@ export const recurrenceRuleSchema = z.discriminatedUnion("type", [
  * have to know where the setting is.
  */
 export const recurrenceDraftSchema = z.discriminatedUnion("type", [
+  z
+    .object({
+      type: z
+        .literal("hourly")
+        .describe("Fire once every hour at a chosen minute."),
+      minute: z
+        .number()
+        .int()
+        .min(0)
+        .max(59)
+        .describe("Minute of the hour, 0 to 59."),
+      timeZone: timeZoneSchema
+        .optional()
+        .describe("IANA time zone. Omit it to use the user's own."),
+    })
+    .strict(),
   z
     .object({
       type: z.literal("daily").describe("Fire once every day."),
@@ -167,6 +192,13 @@ export const resolveRecurrence = (
   fallbackTimeZone: string
 ): RecurrenceRule => {
   switch (draft.type) {
+    case "hourly": {
+      return {
+        type: "hourly",
+        minute: draft.minute,
+        timeZone: draft.timeZone ?? fallbackTimeZone,
+      };
+    }
     case "daily": {
       return {
         type: "daily",
@@ -214,6 +246,9 @@ const parseClockTime = (at: string): { hour: number; minute: number } => {
 
   return { hour, minute };
 };
+
+/** Two digits of a clock field, as a clock time writes them. */
+const padClockPart = (value: number): string => String(value).padStart(2, "0");
 
 /** The local calendar date of one instant in one zone. */
 const localDateOf = (epochMs: number, timeZone: string): Temporal.PlainDate =>
@@ -275,6 +310,28 @@ export const nextOccurrence = (
   switch (rule.type) {
     case "interval": {
       return nextIntervalOccurrence(from, rule.everySeconds * 1000, after);
+    }
+    case "hourly": {
+      const start = localDateOf(after, rule.timeZone);
+
+      // Three days cover a daylight-saving shift and the next local hour.
+      for (let offset = 0; offset <= 2; offset += 1) {
+        const date = start.add({ days: offset });
+
+        for (let hour = 0; hour < 24; hour += 1) {
+          const instant = wallClockInstant(
+            date,
+            `${padClockPart(hour)}:${padClockPart(rule.minute)}`,
+            rule.timeZone
+          );
+
+          if (instant > after) {
+            return instant;
+          }
+        }
+      }
+
+      throw new Error(`hourly rule produced no instant after ${after}`);
     }
     case "daily": {
       const start = localDateOf(after, rule.timeZone);
@@ -383,6 +440,9 @@ const intervalLabel = (seconds: number): string => {
  */
 export const renderRecurrence = (rule: RecurrenceRule): string => {
   switch (rule.type) {
+    case "hourly": {
+      return `every hour at :${padClockPart(rule.minute)} ${rule.timeZone}`;
+    }
     case "daily": {
       return `daily ${rule.at} ${rule.timeZone}`;
     }
@@ -418,6 +478,10 @@ export const sameRecurrence = (
   left: RecurrenceRule,
   right: RecurrenceRule
 ): boolean => {
+  if (left.type === "hourly" && right.type === "hourly") {
+    return left.minute === right.minute && left.timeZone === right.timeZone;
+  }
+
   if (left.type === "daily" && right.type === "daily") {
     return left.at === right.at && left.timeZone === right.timeZone;
   }

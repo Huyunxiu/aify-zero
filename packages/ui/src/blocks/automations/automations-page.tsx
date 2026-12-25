@@ -115,6 +115,7 @@ function useRecurrenceWords(): RecurrenceWords {
   const { t } = useTranslation();
 
   return {
+    hourly: (minute) => t("automations.hourlyAt", { minute }),
     daily: t("automations.form.recurrenceDaily"),
     weekly: t("automations.form.recurrenceWeekly"),
     monthly: t("automations.form.recurrenceMonthly"),

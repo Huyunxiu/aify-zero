@@ -53,6 +53,15 @@ export const scheduleParts = (
   copy: PrototypeCopy
 ): ScheduleParts => {
   switch (rule.type) {
+    case "hourly": {
+      const label = words.hourly(String(rule.minute).padStart(2, "0"));
+
+      return {
+        primary: label,
+        rule: label,
+        secondary: rule.timeZone,
+      };
+    }
     case "daily": {
       return {
         primary: `${words.daily} ${rule.at}`,

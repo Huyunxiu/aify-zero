@@ -1,5 +1,7 @@
 # Automation rules and Firing Windows
 
+> Extended by [ADR-0090](0090-automation-hourly-rule.md): the rule set also includes an hourly rule.
+
 ADR 0031 gave each Automation a recurring rule with no end. The rule was `daily`, `weekly`, or
 `interval`. An Operator also needs a monthly task, a task that starts later, and a task that
 stops on a date. This ADR adds the monthly rule and an optional Firing Window.

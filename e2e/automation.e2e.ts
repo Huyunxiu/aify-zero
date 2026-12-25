@@ -181,6 +181,29 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     await page.keyboard.press("Escape");
 
     const schedule = page.getByRole("radiogroup");
+    const hourSegment = page.getByRole("spinbutton", {
+      name: "hour",
+      exact: true,
+    });
+    await expect(hourSegment).toBeVisible();
+    await hourSegment.click();
+    await page.keyboard.type("1030");
+    await expect(hourSegment).toHaveValue("10");
+    await expect(
+      page.getByRole("spinbutton", { name: "minute", exact: true })
+    ).toHaveValue("30");
+
+    await schedule.getByRole("radio", { name: "Hourly", exact: true }).click();
+    const hourlyMinute = page.getByLabel("Minute of the hour", {
+      exact: true,
+    });
+    await expect(hourlyMinute).toHaveValue("0");
+    await hourlyMinute.fill("30");
+    await expect(
+      schedule.getByRole("radio", { name: "Hourly", exact: true })
+    ).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByText(/Next run/u).first()).toBeVisible();
+
     await schedule.getByRole("radio", { name: "Monthly", exact: true }).click();
     await page.getByLabel("Day of month", { exact: true }).fill("15");
     await expect(

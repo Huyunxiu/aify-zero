@@ -10,6 +10,7 @@ import type {
 } from "../src/blocks/automations/automation-format";
 
 const words: RecurrenceWords = {
+  hourly: (minute) => `Hourly at :${minute}`,
   daily: "Daily",
   weekly: "Weekly",
   monthly: "Monthly",
@@ -26,6 +27,16 @@ const nextRunWords: NextRunWords = {
 };
 
 describe(describeRule, () => {
+  test("names an hourly rule with its minute of the hour", () => {
+    expect(
+      describeRule(
+        { type: "hourly", minute: 5, timeZone: "Asia/Shanghai" },
+        words,
+        every
+      )
+    ).toBe("Hourly at :05");
+  });
+
   test("names a daily rule without the clock time or time zone", () => {
     expect(
       describeRule(

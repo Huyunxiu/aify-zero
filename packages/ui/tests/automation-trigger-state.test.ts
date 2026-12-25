@@ -99,6 +99,22 @@ describe(triggerDraftFromAutomation, () => {
     });
     expect(triggerPreviewFrom(draft, automation, now)).toBe(automation.dueAt);
   });
+
+  test("reads and writes the minute of an hourly rule", () => {
+    const automation = fixture({
+      recurrence: { minute: 30, timeZone: "Asia/Shanghai", type: "hourly" },
+    });
+    const draft = triggerDraftFromAutomation(automation);
+
+    expect(draft.recurrenceKind).toBe("hourly");
+    expect(draft.minute).toBe(30);
+    expect(triggerDraftProblems(draft, automation)).toStrictEqual([]);
+    expect(triggerDraftRecurrence(draft, "Asia/Shanghai")).toStrictEqual({
+      minute: 30,
+      timeZone: "Asia/Shanghai",
+      type: "hourly",
+    });
+  });
 });
 
 describe(triggerDraftWindow, () => {
@@ -263,6 +279,23 @@ describe(triggerDraftProblems, () => {
         null
       )
     ).toContain("at");
+  });
+
+  test("accepts a minute of the hour and refuses one outside it", () => {
+    const base = triggerDraftFromAutomation(null);
+
+    expect(
+      triggerDraftProblems(
+        { ...base, minute: 30, recurrenceKind: "hourly" },
+        null
+      )
+    ).toStrictEqual([]);
+    expect(
+      triggerDraftProblems(
+        { ...base, minute: 60, recurrenceKind: "hourly" },
+        null
+      )
+    ).toContain("minute");
   });
 });
 
