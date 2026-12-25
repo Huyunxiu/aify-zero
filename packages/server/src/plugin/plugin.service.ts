@@ -2,7 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import path from "node:path";
 
-import type { McpServerConfig } from "@workspace/agent";
+import { OPERATOR_CREDENTIAL_SCOPE } from "@workspace/agent";
+import type { RuntimeMcpServer } from "@workspace/agent";
 import { isValidMcpServerName } from "@workspace/agent/mcp";
 import {
   countPluginHooks,
@@ -29,6 +30,7 @@ import type {
   PluginLoadFailureCode,
   PluginWatchPaths,
 } from "./manifest-loader";
+import { buildManagedRuntimeMcpServer } from "./mcp-runtime";
 import { pluginMcpServerId } from "./mcp-server-id";
 import { PluginSkillSource } from "./plugin-skill-source";
 import type { PluginSkillEntry } from "./plugin-skill-source";
@@ -90,11 +92,43 @@ function slugifySegment(raw: string): string {
     .replaceAll(/^-+|-+$/g, "");
 }
 
-/** Derive a deterministic 4-hex suffixed MCP server name within the 32-char limit. */
+/** Derive a deterministic 4-hex suffixed MCP server name guaranteed to satisfy `isValidMcpServerName`. */
 export function suffixMcpServerName(base: string, hashSeed: string): string {
   const hash = createHash("sha256").update(hashSeed).digest("hex").slice(0, 4);
-  const prefix = base.slice(0, 27).replaceAll(/[-_]+$/g, "") || "plugin";
+  const sanitized = slugifySegment(base) || "plugin";
+  const prefix = sanitized.slice(0, 27).replaceAll(/[-_]+$/g, "") || "plugin";
   return `${prefix}-${hash}`;
+}
+
+/** Suggest a conflict-free standalone `registry` MCP `runtimeName` outside `takenNames`. */
+export function suggestFreeMcpRuntimeName(
+  preferredName: string,
+  takenNames: ReadonlySet<string>,
+  hashSeed: string
+): string {
+  const cleanPreferred = slugifySegment(preferredName) || "mcp";
+  if (
+    cleanPreferred.length <= 32 &&
+    isValidMcpServerName(cleanPreferred) &&
+    !takenNames.has(cleanPreferred)
+  ) {
+    return cleanPreferred;
+  }
+  const prefixed = cleanPreferred.startsWith("mcp-")
+    ? cleanPreferred
+    : `mcp-${cleanPreferred}`;
+  if (
+    prefixed.length <= 32 &&
+    isValidMcpServerName(prefixed) &&
+    !takenNames.has(prefixed)
+  ) {
+    return prefixed;
+  }
+  const candidate = suffixMcpServerName(prefixed, hashSeed);
+  if (!takenNames.has(candidate)) {
+    return candidate;
+  }
+  return suffixMcpServerName(prefixed, `${hashSeed}:${takenNames.size}`);
 }
 
 /**
@@ -214,10 +248,10 @@ export function createPluginService(options: CreatePluginServiceOptions) {
   const snapshotsById = new Map<string, LoadedPluginSnapshot>();
   const watchPathsById = new Map<string, PluginWatchPaths>();
   /** Last known MCP server configs per installId so broken/disabled plugins close connections without wiping stored OAuth tokens. */
-  const lastKnownMcpByInstallId = new Map<string, McpServerConfig[]>();
+  const lastKnownMcpByInstallId = new Map<string, RuntimeMcpServer[]>();
   let resolvedMcpNamesById = new Map<string, string>();
-  let reconcileMcpSnapshot: McpServerConfig[] = [];
-  let activeMcpSnapshot: McpServerConfig[] = [];
+  let reconcileMcpSnapshot: RuntimeMcpServer[] = [];
+  let activeMcpSnapshot: RuntimeMcpServer[] = [];
   let mutationQueue: Promise<void> = Promise.resolve();
 
   const serialize = <T>(work: () => Promise<T>): Promise<T> => {
@@ -265,24 +299,24 @@ export function createPluginService(options: CreatePluginServiceOptions) {
    * - Uninstalled plugins are omitted so `McpHost.reconcile` cleans up both connections and credentials.
    */
   const rebuildMcpSnapshots = async (): Promise<{
-    readonly active: McpServerConfig[];
-    readonly reconcile: McpServerConfig[];
+    readonly active: RuntimeMcpServer[];
+    readonly reconcile: RuntimeMcpServer[];
     readonly namesById: Map<string, string>;
   }> => {
-    const active: McpServerConfig[] = [];
-    const reconcile: McpServerConfig[] = [];
+    const active: RuntimeMcpServer[] = [];
+    const reconcile: RuntimeMcpServer[] = [];
     const namesById = new Map<string, string>();
-    const seenNames = new Set<string>();
 
     for (const record of recordsById.values()) {
       const snapshot = snapshotsById.get(record.installId);
       if (snapshot) {
         const disabled = new Set(record.disabledComponents);
-        const pluginConfigs: McpServerConfig[] = [];
+        const pluginConfigs: RuntimeMcpServer[] = [];
         const resolvedByKey = new Map<
           string,
           LoadedPluginMcpServer | undefined
         >();
+        let effectiveFingerprint: string | undefined;
 
         if (configService !== undefined && snapshot.mcpServers.length > 0) {
           const runtime = await configService.resolvePluginRuntime({
@@ -291,6 +325,7 @@ export function createPluginService(options: CreatePluginServiceOptions) {
             mcpServers: snapshot.mcpServers,
             hooks: snapshot.hooks,
           });
+          effectiveFingerprint = runtime.effectiveConfigFingerprint;
           for (const ready of runtime.readyMcpServers) {
             resolvedByKey.set(ready.serverKey, ready);
           }
@@ -298,7 +333,7 @@ export function createPluginService(options: CreatePluginServiceOptions) {
 
         for (const rawSpec of snapshot.mcpServers) {
           const id = pluginMcpServerId(record.installId, rawSpec.serverKey);
-          let name = resolvePluginMcpRuntimeName({
+          const name = resolvePluginMcpRuntimeName({
             kind: record.kind,
             canonicalId: record.canonicalId,
             pluginName: snapshot.manifest.name,
@@ -306,13 +341,6 @@ export function createPluginService(options: CreatePluginServiceOptions) {
             serverCount: snapshot.mcpServers.length,
             runtimeName: record.runtimeName,
           });
-          if (seenNames.has(name)) {
-            name = suffixMcpServerName(
-              name,
-              `${record.installId}:${rawSpec.serverKey}`
-            );
-          }
-          seenNames.add(name);
           namesById.set(id, name);
 
           const resolvedSpec =
@@ -325,17 +353,23 @@ export function createPluginService(options: CreatePluginServiceOptions) {
             record.status === "active" &&
             !disabled.has(`mcp:${rawSpec.serverKey}`) &&
             resolvedSpec !== undefined;
-          const config: McpServerConfig = {
-            id,
+          const config = buildManagedRuntimeMcpServer({
+            serverOwnerId: record.installId,
+            canonicalId: record.canonicalId,
+            serverKey: rawSpec.serverKey,
             name,
+            recordKind: record.kind,
+            isRepoLocal: false,
             enabled: isEnabled,
-            autoApprove: false,
-            exposure: "deferred",
             ...(effectiveSpec.auth === undefined
               ? {}
               : { auth: effectiveSpec.auth }),
             transport: effectiveSpec.transport,
-          };
+            credentialScope: OPERATOR_CREDENTIAL_SCOPE,
+            ...(effectiveFingerprint === undefined
+              ? {}
+              : { effectiveConfigFingerprint: effectiveFingerprint }),
+          });
           pluginConfigs.push(config);
           reconcile.push(config);
           if (isEnabled) {
@@ -512,6 +546,8 @@ export function createPluginService(options: CreatePluginServiceOptions) {
     const entries: PluginSkillEntry[] = [];
     for (const { record, snapshot } of activeSnapshots()) {
       const disabled = new Set(record.disabledComponents);
+      const origin: "plugin" | "registry" =
+        record.kind === "skill" ? "registry" : "plugin";
       for (const skill of snapshot.skills) {
         if (disabled.has(`skill:${skill.name}`)) {
           continue;
@@ -519,6 +555,9 @@ export function createPluginService(options: CreatePluginServiceOptions) {
         entries.push({
           installId: record.installId,
           canonicalId: record.canonicalId,
+          pluginName: snapshot.manifest.name,
+          origin,
+          category: "global",
           skill,
         });
       }
@@ -696,6 +735,37 @@ export function createPluginService(options: CreatePluginServiceOptions) {
       });
     },
 
+    /** Update the custom runtime name of a standalone `mcp-server` Install Record to resolve name collisions. */
+    async setMcpRuntimeName(
+      installId: string,
+      runtimeName: string | null
+    ): Promise<PluginOverviewItem> {
+      return await serialize(async () => {
+        const existing = await repo.findById(installId);
+        if (!existing) {
+          throw new ApiError("PLUGIN_NOT_FOUND", { data: { installId } });
+        }
+        if (existing.kind !== "mcp-server") {
+          throw new ApiError("BAD_REQUEST", {
+            message:
+              'Custom "runtimeName" is supported only for standalone "mcp-server" Install Records.',
+          });
+        }
+        if (runtimeName !== null && !isValidMcpServerName(runtimeName)) {
+          throw new ApiError("BAD_REQUEST", {
+            message: `Invalid MCP runtimeName "${runtimeName}".`,
+          });
+        }
+        const updated = await repo.update(installId, { runtimeName });
+        if (!updated) {
+          throw new ApiError("PLUGIN_NOT_FOUND", { data: { installId } });
+        }
+        recordsById.set(updated.installId, updated);
+        await reconcileMcp();
+        return toOverview(updated);
+      });
+    },
+
     /** Run a mutation on the shared plugin lifecycle serialization queue. */
     runSerialized: serialize,
 
@@ -782,7 +852,7 @@ export function createPluginService(options: CreatePluginServiceOptions) {
       }
     },
 
-    getActiveMcpServers(): readonly McpServerConfig[] {
+    getActiveMcpServers(): readonly RuntimeMcpServer[] {
       return activeMcpSnapshot;
     },
 

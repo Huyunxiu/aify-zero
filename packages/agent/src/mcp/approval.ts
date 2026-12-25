@@ -1,12 +1,15 @@
 import type {
   ApprovalAdapter,
   ApprovalClass,
+  ApprovalServerInfo,
   ToolApprovalDecision,
 } from "../approval";
 import { classifyAnnotations } from "../approval";
 import type { ToolCallHookEvent } from "../hooks-manager";
 import { splitMcpToolName } from "./config";
-import type { McpManager } from "./manager";
+import type { McpManager, McpServerScope } from "./manager";
+import { mcpPoolKey, resolveMcpRuntimeMeta } from "./runtime";
+import type { RuntimeMcpServer } from "./runtime";
 
 /**
  * One Tool name lookup: is it our MCP Tool, and if so, the result can still be absent.
@@ -14,6 +17,36 @@ import type { McpManager } from "./manager";
 type McpToolLookup =
   | { owned: false }
   | { owned: true; resolved: ReturnType<McpManager["resolveTool"]> };
+
+function isRuntimeServerList(
+  scope: ReadonlySet<string> | readonly RuntimeMcpServer[]
+): scope is readonly RuntimeMcpServer[] {
+  return Array.isArray(scope);
+}
+
+function toManagerScope(
+  scope?: ReadonlySet<string> | readonly RuntimeMcpServer[]
+): {
+  readonly managerScope?: McpServerScope;
+  readonly serversByName?: ReadonlyMap<string, RuntimeMcpServer>;
+} {
+  if (scope === undefined) {
+    return {};
+  }
+  if (!isRuntimeServerList(scope)) {
+    return { managerScope: scope };
+  }
+  const poolKeys = new Set<string>();
+  const serversByName = new Map<string, RuntimeMcpServer>();
+  for (const server of scope) {
+    poolKeys.add(mcpPoolKey(server));
+    serversByName.set(server.name, server);
+  }
+  return {
+    managerScope: { poolKeys },
+    serversByName,
+  };
+}
 
 /**
  * First decide whether the server is one that we configured, then resolve.
@@ -26,38 +59,51 @@ type McpToolLookup =
 function lookupMcpTool(
   manager: McpManager,
   toolName: string,
-  serverIds?: ReadonlySet<string>
+  managerScope?: McpServerScope
 ): McpToolLookup {
   const parsed = splitMcpToolName(toolName);
-  if (!parsed || !manager.hasServer(parsed.serverName, serverIds)) {
+  if (!parsed || !manager.hasServer(parsed.serverName, managerScope)) {
     return { owned: false };
   }
 
-  return { owned: true, resolved: manager.resolveTool(toolName, serverIds) };
+  return {
+    owned: true,
+    resolved: manager.resolveTool(toolName, managerScope),
+  };
 }
 
 /**
  * The MCP adapter for the approval seam.
  *
  * It hides the manager and its server scope behind one interface: the class of an
- * MCP Tool, the server name an Allow Rule matches, and the answer for an MCP call.
- * It is mounted by the composition root, not as a `pre_tool_call` hook: a sub
- * session inherits the composed approval function but not extension hooks, so a
- * hook would let an MCP call in a sub session skip the question.
- *
- * An annotation is the server's own claim, so treat it as untrusted: only an
- * explicit "read only" is a read, an explicit "destructive" is a mutation, and the
- * rest is unknown. The adapter asks for a destructive Tool without an opt-in ask
- * from the policy, allows an unannotated Tool only when the server opts in, and
- * asks when the server is known but the Tool table has no entry (a Tool from an
- * older Turn, a replaced generation).
+ * MCP Tool, the server name/identity/origin/transportDigest an Allow Rule matches,
+ * and the answer for an MCP call. It is mounted by the composition root, not as a
+ * `pre_tool_call` hook: a sub session inherits the composed approval function but
+ * not extension hooks, so a hook would let an MCP call in a sub session skip the
+ * question.
  */
 export function createMcpApprovalAdapter(
   manager: McpManager,
-  serverIds?: ReadonlySet<string>
+  scope?: ReadonlySet<string> | readonly RuntimeMcpServer[]
 ): Required<ApprovalAdapter> {
+  const { managerScope, serversByName } = toManagerScope(scope);
+
+  const resolveOwningServer = (
+    toolName: string
+  ): RuntimeMcpServer | undefined => {
+    const parsed = splitMcpToolName(toolName);
+    if (!parsed) {
+      return undefined;
+    }
+    const direct = serversByName?.get(parsed.serverName);
+    if (direct !== undefined) {
+      return direct;
+    }
+    return manager.findServerByName(parsed.serverName, managerScope);
+  };
+
   const classifyTool = (toolName: string): ApprovalClass | undefined => {
-    const lookup = lookupMcpTool(manager, toolName, serverIds);
+    const lookup = lookupMcpTool(manager, toolName, managerScope);
     if (!lookup.owned) {
       return undefined;
     }
@@ -68,16 +114,22 @@ export function createMcpApprovalAdapter(
       : "unknown";
   };
 
-  const serverName = (toolName: string): string | undefined => {
-    const parsed = splitMcpToolName(toolName);
-    if (!parsed || !manager.hasServer(parsed.serverName, serverIds)) {
+  const serverInfo = (toolName: string): ApprovalServerInfo | undefined => {
+    const server = resolveOwningServer(toolName);
+    if (server === undefined) {
       return undefined;
     }
-    return parsed.serverName;
+    const meta = resolveMcpRuntimeMeta(server);
+    return {
+      name: server.name,
+      identity: meta.serverIdentity,
+      origin: meta.origin,
+      transportDigest: meta.transportDigest,
+    };
   };
 
   const decide = (request: ToolCallHookEvent): ToolApprovalDecision => {
-    const lookup = lookupMcpTool(manager, request.toolName, serverIds);
+    const lookup = lookupMcpTool(manager, request.toolName, managerScope);
     if (!lookup.owned) {
       // Not our Tool name shape: let the later rules answer.
       return undefined;
@@ -101,5 +153,9 @@ export function createMcpApprovalAdapter(
     return server.autoApprove ? { decision: "allow" } : { decision: "ask" };
   };
 
-  return { classifyTool, serverName, decide };
+  return {
+    classifyTool,
+    serverInfo,
+    decide,
+  };
 }

@@ -221,4 +221,67 @@ describe("load-skill", () => {
     expect(result.code).toBe("error");
     expect(result.output).toContain("Skill not found: absent");
   });
+
+  test("maintains 100% parity with disambiguated managed skills and rejects host-shadowed qualified names", async () => {
+    const hostSkill = await skillAt("deploy", "# Host Deploy\n");
+    const shadowedPluginSkill = {
+      ...(await skillAt("deploy", "# Plugin Deploy\n")),
+      origin: "plugin" as const,
+      category: "global" as const,
+      packageIdentity: {
+        kind: "plugin" as const,
+        canonicalId: "@acme/ops",
+        pluginName: "ops",
+      },
+    };
+    const pluginA = {
+      ...(await skillAt("review", "# Alpha Review\n")),
+      origin: "plugin" as const,
+      category: "global" as const,
+      packageIdentity: {
+        kind: "plugin" as const,
+        canonicalId: "@a/alpha",
+        pluginName: "alpha",
+      },
+    };
+    const pluginB = {
+      ...(await skillAt("review", "# Beta Review\n")),
+      location: path.join(dir, "other-plugin", "SKILL.md"),
+      origin: "plugin" as const,
+      category: "global" as const,
+      packageIdentity: {
+        kind: "plugin" as const,
+        canonicalId: "@b/beta",
+        pluginName: "beta",
+      },
+    };
+
+    const manager = SkillManager.fromSkills(
+      [hostSkill, shadowedPluginSkill, pluginA, pluginB],
+      { dirs: [".agents"] }
+    );
+    const run = command(manager);
+
+    // Shadowed plugin skill is neither listed nor callable by qualified backdoor.
+    const backdoor = await run("ops:deploy");
+    const hostLoaded = await run("deploy");
+    const ambiguous = await run("review");
+    const loadedA = await run("alpha:review");
+
+    expect({
+      backdoorCode: backdoor.code,
+      hostCode: hostLoaded.code,
+      hostHasBody: hostLoaded.output.includes("# Host Deploy"),
+      ambiguousCode: ambiguous.code,
+      loadedACode: loadedA.code,
+      loadedAHasBody: loadedA.output.includes("# Alpha Review"),
+    }).toStrictEqual({
+      backdoorCode: "error",
+      hostCode: "ok",
+      hostHasBody: true,
+      ambiguousCode: "error",
+      loadedACode: "ok",
+      loadedAHasBody: true,
+    });
+  });
 });

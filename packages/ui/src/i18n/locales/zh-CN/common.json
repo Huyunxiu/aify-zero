@@ -239,7 +239,9 @@
         "idle": "未连接",
         "connecting": "连接中",
         "ready": "已连接",
+        "degraded": "暂时降级",
         "failed": "失败",
+        "circuitOpen": "已熔断",
         "needsAuth": "需要授权"
       },
       "delete": "删除",
@@ -797,6 +799,7 @@
         "missing-description": "缺少 description，模型看不到这个技能",
         "name-mismatch": "name 与所在目录不一致",
         "shadowed": "同名技能覆盖了它",
+        "disambiguated": "为避免重名已自动加上包名前缀",
         "unparsable-front-matter": "front matter 无法解析，文件被跳过",
         "scan-truncated": "扫描到达上限后停止"
       }

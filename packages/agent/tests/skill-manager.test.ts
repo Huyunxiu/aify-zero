@@ -90,6 +90,29 @@ const managerWith = (...skills: SkillInfo[]): SkillManager => {
   return manager;
 };
 
+const makeManagedSkill = (input: {
+  name: string;
+  kind: "plugin" | "registry";
+  canonicalId: string;
+  pluginName: string;
+  category?: Exclude<SkillCategory, "builtin">;
+}): SkillInfo => ({
+  name: input.name,
+  description: `${input.canonicalId} ${input.name}`,
+  location: `/plugins/${input.canonicalId}/skills/${input.name}/SKILL.md`,
+  dir: `${input.kind}:${input.canonicalId}`,
+  content: `# ${input.canonicalId} ${input.name}`,
+  category: input.category ?? "global",
+  metadata: {},
+  source: "filesystem",
+  origin: input.kind,
+  packageIdentity: {
+    kind: input.kind,
+    canonicalId: input.canonicalId,
+    pluginName: input.pluginName,
+  },
+});
+
 describe(SkillManager, () => {
   let projectDir = "";
 
@@ -832,6 +855,183 @@ describe(SkillManager, () => {
       expect(disabled.getByName("artifact-html")).toMatchObject({
         category: "builtin",
         source: "builtin",
+      });
+    });
+  });
+
+  describe("managed plugin/registry precedence and auto-disambiguation", () => {
+    test("host actively shadows same-or-lower scope managed skills with no qualified backdoor", () => {
+      const hostGlobal = makeSkill("deploy", "global", ".agents");
+      const pluginGlobal = makeManagedSkill({
+        name: "deploy",
+        kind: "plugin",
+        canonicalId: "@acme/ops",
+        pluginName: "ops",
+        category: "global",
+      });
+
+      const manager = managerWith(hostGlobal, pluginGlobal);
+      const listed = manager.listUserAvailableSkills();
+
+      expect({
+        count: listed.length,
+        winnerLocation: listed[0]?.location,
+        promptHasHost: manager.promptBlock().includes("- **deploy**:"),
+        promptHasPlugin: manager.promptBlock().includes("ops:deploy"),
+        bareLookup: manager.getByName("deploy")?.location,
+        qualifiedBackdoor: manager.getByName("ops:deploy"),
+        canonicalBackdoor: manager.getByName("@acme/ops:deploy"),
+      }).toStrictEqual({
+        count: 1,
+        winnerLocation: hostGlobal.location,
+        promptHasHost: true,
+        promptHasPlugin: false,
+        bareLookup: hostGlobal.location,
+        qualifiedBackdoor: undefined,
+        canonicalBackdoor: undefined,
+      });
+    });
+
+    test("coexists when a higher-scope project plugin collides with a lower-scope operator host skill", () => {
+      const hostGlobal = makeSkill("review", "global", ".agents");
+      const projectPlugin = makeManagedSkill({
+        name: "review",
+        kind: "plugin",
+        canonicalId: "@acme/team-review",
+        pluginName: "team-review",
+        category: "project",
+      });
+
+      const manager = managerWith(hostGlobal, projectPlugin);
+      const names = manager
+        .listUserAvailableSkills()
+        .map((s) => s.name)
+        .toSorted();
+
+      expect({
+        names,
+        hostLookup: manager.getByName("review")?.location,
+        pluginLookup: manager.getByName("team-review:review")?.location,
+      }).toStrictEqual({
+        names: ["review", "team-review:review"],
+        hostLookup: hostGlobal.location,
+        pluginLookup: projectPlugin.location,
+      });
+    });
+
+    test("disambiguates two distinct plugins by <pluginName>:<skillName> and escalates duplicate pluginName to <canonicalId>:<skillName>", () => {
+      const p1 = makeManagedSkill({
+        name: "review",
+        kind: "plugin",
+        canonicalId: "@a/alpha",
+        pluginName: "alpha",
+      });
+      const p2 = makeManagedSkill({
+        name: "review",
+        kind: "plugin",
+        canonicalId: "@b/beta",
+        pluginName: "beta",
+      });
+
+      const distinctMgr = managerWith(p1, p2);
+      expect({
+        names: distinctMgr
+          .listUserAvailableSkills()
+          .map((s) => s.name)
+          .toSorted(),
+        bare: distinctMgr.getByName("review"),
+        shortA: distinctMgr.getByName("alpha:review")?.location,
+        canonicalA: distinctMgr.getByName("@a/alpha:review")?.location,
+      }).toStrictEqual({
+        names: ["alpha:review", "beta:review"],
+        bare: undefined,
+        shortA: p1.location,
+        canonicalA: p1.location,
+      });
+
+      // Two active plugins sharing the same pluginName escalate to <canonicalId>:<skillName>.
+      const dup1 = makeManagedSkill({
+        name: "review",
+        kind: "plugin",
+        canonicalId: "@ns1/shared",
+        pluginName: "shared",
+      });
+      const dup2 = makeManagedSkill({
+        name: "review",
+        kind: "plugin",
+        canonicalId: "@ns2/shared",
+        pluginName: "shared",
+      });
+
+      const dupMgr = managerWith(dup1, dup2);
+      expect({
+        names: dupMgr
+          .listUserAvailableSkills()
+          .map((s) => s.name)
+          .toSorted(),
+        ambiguous: dupMgr.getByName("shared:review"),
+        first: dupMgr.getByName("@ns1/shared:review")?.location,
+        second: dupMgr.getByName("@ns2/shared:review")?.location,
+      }).toStrictEqual({
+        names: ["@ns1/shared:review", "@ns2/shared:review"],
+        ambiguous: undefined,
+        first: dup1.location,
+        second: dup2.location,
+      });
+    });
+
+    test("disambiguates standalone registry skills using <canonicalId> when short name matches and <canonicalId>:<skillName> otherwise", () => {
+      const regMatching = makeManagedSkill({
+        name: "pdf",
+        kind: "registry",
+        canonicalId: "@skills/pdf",
+        pluginName: "pdf",
+      });
+      const regOther = makeManagedSkill({
+        name: "pdf",
+        kind: "registry",
+        canonicalId: "@acme/doc-pack",
+        pluginName: "doc-pack",
+      });
+
+      const manager = managerWith(regMatching, regOther);
+      expect({
+        names: manager
+          .listUserAvailableSkills()
+          .map((s) => s.name)
+          .toSorted(),
+        bare: manager.getByName("pdf"),
+        matching: manager.getByName("@skills/pdf")?.location,
+        other: manager.getByName("@acme/doc-pack:pdf")?.location,
+      }).toStrictEqual({
+        names: ["@acme/doc-pack:pdf", "@skills/pdf"],
+        bare: undefined,
+        matching: regMatching.location,
+        other: regOther.location,
+      });
+    });
+
+    test("uncontested managed skill keeps bare name and accepts qualified aliases in getByName", () => {
+      const solo = makeManagedSkill({
+        name: "lint",
+        kind: "plugin",
+        canonicalId: "@acme/quality",
+        pluginName: "quality",
+      });
+
+      const manager = managerWith(solo);
+      expect({
+        names: manager.listUserAvailableSkills().map((s) => s.name),
+        promptHasBare: manager.promptBlock().includes("- **lint**:"),
+        bare: manager.getByName("lint")?.location,
+        pluginQualified: manager.getByName("quality:lint")?.location,
+        canonicalQualified: manager.getByName("@acme/quality:lint")?.location,
+      }).toStrictEqual({
+        names: ["lint"],
+        promptHasBare: true,
+        bare: solo.location,
+        pluginQualified: solo.location,
+        canonicalQualified: solo.location,
       });
     });
   });

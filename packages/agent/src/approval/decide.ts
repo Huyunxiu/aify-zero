@@ -10,6 +10,7 @@ import type { ModelRef } from "@workspace/shared/model";
 
 import type { ToolCallHookEvent } from "../hooks-manager.js";
 import type { ModelGateway } from "../kernel/model-gateway.js";
+import type { McpServerOrigin } from "../mcp/runtime.js";
 import { matchesAnyAllowRule, suggestAllowRule } from "./allow-rules.js";
 import type { ApprovalClass } from "./classes.js";
 import { classifyTool } from "./classes.js";
@@ -19,19 +20,27 @@ import type { ToolApprovalDecision, ToolApprovalPattern } from "./pattern.js";
 import { evaluateToolApproval } from "./pattern.js";
 import { policyRefusal } from "./policy.js";
 
+/** Resolved MCP Server identity bundled for Allow Rule matching and suggestions. */
+export type ApprovalServerInfo = {
+  readonly name: string;
+  readonly identity?: string;
+  readonly origin?: McpServerOrigin;
+  readonly transportDigest?: string;
+};
+
 /**
  * The host's own Tools and rules, behind one seam.
  *
  * The MCP adapter is the current implementation: it classifies its Tools by
- * annotation, names its server for Allow Rule matching, and answers for its
- * Tools. A host can fill any of these roles without the approval module
+ * annotation, supplies server metadata for Allow Rule matching, and answers for
+ * its Tools. A host can fill any of these roles without the approval module
  * reading its state.
  */
 export type ApprovalAdapter = {
   /** The class of a host-owned Tool, or undefined when the host does not own it. */
   classifyTool?: (toolName: string) => ApprovalClass | undefined;
-  /** The source name of a host-owned Tool (an MCP server), for Allow Rule matching. */
-  serverName?: (toolName: string) => string | undefined;
+  /** Owning MCP Server metadata for Allow Rule matching and suggestions. */
+  serverInfo?: (toolName: string) => ApprovalServerInfo | undefined;
   /** The host's answer for its own Tool call; undefined abstains. */
   decide?: (
     request: ToolCallHookEvent
@@ -90,11 +99,20 @@ export function createApprovalPattern(
         return host;
       }
 
-      const serverName = input.adapter?.serverName?.(request.toolName);
+      const server = input.adapter?.serverInfo?.(request.toolName);
       const matchTarget = {
         toolName: request.toolName,
         input: request.input,
-        ...(serverName === undefined ? {} : { mcpServerName: serverName }),
+        ...(server === undefined ? {} : { mcpServerName: server.name }),
+        ...(server?.identity === undefined
+          ? {}
+          : { mcpServerIdentity: server.identity }),
+        ...(server?.origin === undefined
+          ? {}
+          : { mcpServerOrigin: server.origin }),
+        ...(server?.transportDigest === undefined
+          ? {}
+          : { mcpTransportDigest: server.transportDigest }),
       };
       const computeSuggestion = () =>
         suggestAllowRule(
@@ -102,7 +120,13 @@ export function createApprovalPattern(
           {
             persistentScope: input.persistentRuleScope,
             sandbox: input.sandbox,
-            ...(serverName === undefined ? {} : { mcpServerName: serverName }),
+            ...(server === undefined ? {} : { mcpServerName: server.name }),
+            ...(server?.identity === undefined
+              ? {}
+              : { mcpServerIdentity: server.identity }),
+            ...(server?.transportDigest === undefined
+              ? {}
+              : { mcpTransportDigest: server.transportDigest }),
           }
         );
 

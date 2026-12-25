@@ -423,6 +423,40 @@ export function resolvePluginHooks(
 }
 
 /**
+ * Interpolate only non-secret `${config.<key>}` placeholders inside an MCP
+ * Server's transport so transport-identity changes (`type`, `url`, `command`)
+ * remain detectable even when secret inheritance is blocked (`needs-config`).
+ */
+export function resolvePluginMcpTransportTemplate(
+  server: LoadedPluginMcpServer,
+  configValues: ReadonlyMap<string, ConfigFieldValue>
+): McpServerTransport {
+  const ctx: PlaceholderResolutionContext = {
+    configValues,
+    secretValues: new Map(),
+    blockedSecretKeys: new Set(),
+  };
+  if (server.transport.type === "stdio") {
+    return {
+      type: "stdio",
+      command: server.transport.command,
+      args: server.transport.args.map(
+        (arg) => interpolateString(arg, ctx).value
+      ),
+      env: interpolateRecord(server.transport.env, ctx).value,
+      ...(server.transport.cwd === undefined
+        ? {}
+        : { cwd: server.transport.cwd }),
+    };
+  }
+  return {
+    type: server.transport.type,
+    url: interpolateString(server.transport.url, ctx).value,
+    headers: interpolateRecord(server.transport.headers, ctx).value,
+  };
+}
+
+/**
  * Compute a deterministic fingerprint of one Plugin's effective resolved
  * configuration and secrets so `McpHost` can isolate connections cleanly.
  */

@@ -1,9 +1,4 @@
-import {
-  appendAllowRule,
-  dedupeAllowRules,
-  DEFAULT_BOT_ID,
-  parseAllowRules,
-} from "@workspace/agent-client";
+import { DEFAULT_BOT_ID } from "@workspace/agent-client";
 import type {
   AllowRule,
   ApprovalPolicy,
@@ -37,19 +32,18 @@ import {
   or,
 } from "drizzle-orm";
 
+import { createAllowRuleRepository } from "./allow-rule.repository";
+import type { AllowRuleRepository } from "./allow-rule.repository";
 import { parseSessionCursor } from "./session-cursor";
 import type { Selector } from "./types";
 
-export type StoredSessionModel = Omit<SessionModel, "allowRules"> & {
+export type StoredSessionModel = SessionModel & {
   allowRules: AllowRule[];
 };
 
-function normalizeSessionRow(row: SessionModel): StoredSessionModel {
-  return {
-    ...row,
-    allowRules: parseAllowRules(row.allowRules),
-  };
-}
+export type SaveSessionInput = SessionInsertModel & {
+  allowRules?: readonly AllowRule[];
+};
 
 /** The default page size of the session list. The route and the store use one number. */
 export const DEFAULT_SESSION_PAGE_SIZE = 20;
@@ -105,9 +99,38 @@ export class SessionStore implements Pick<
   | "markSessionRead"
 > {
   readonly #db: Database;
+  readonly #allowRules: AllowRuleRepository;
 
-  constructor(db: Database) {
+  constructor(
+    db: Database,
+    allowRules: AllowRuleRepository = createAllowRuleRepository(db)
+  ) {
     this.#db = db;
+    this.#allowRules = allowRules;
+  }
+
+  async #hydrateOne(
+    row: SessionModel | undefined
+  ): Promise<StoredSessionModel | null> {
+    if (!row) {
+      return null;
+    }
+    const rules = await this.#allowRules.listForScope("session", row.id);
+    return { ...row, allowRules: rules };
+  }
+
+  async #hydrateMany(rows: SessionModel[]): Promise<StoredSessionModel[]> {
+    if (rows.length === 0) {
+      return [];
+    }
+    const bySession = await this.#allowRules.listByScopeIds(
+      "session",
+      rows.map((row) => row.id)
+    );
+    return rows.map((row) => ({
+      ...row,
+      allowRules: bySession.get(row.id) ?? [],
+    }));
   }
 
   async listSessions({
@@ -165,7 +188,7 @@ export class SessionStore implements Pick<
       )
       .limit(limit ?? DEFAULT_SESSION_PAGE_SIZE);
 
-    return sessions.map(normalizeSessionRow);
+    return await this.#hydrateMany(sessions);
   }
   async findSessionByParentToolCall({
     parentSessionId,
@@ -185,7 +208,7 @@ export class SessionStore implements Pick<
       )
       .limit(1);
 
-    return session ? normalizeSessionRow(session) : null;
+    return await this.#hydrateOne(session);
   }
   async findSessionBySubagentName({
     parentSessionId,
@@ -205,7 +228,7 @@ export class SessionStore implements Pick<
       )
       .limit(1);
 
-    return session ? normalizeSessionRow(session) : null;
+    return await this.#hydrateOne(session);
   }
   async listChildSessions(
     parentSessionId: string
@@ -215,7 +238,7 @@ export class SessionStore implements Pick<
       .from(session_table)
       .where(eq(session_table.parentSessionId, parentSessionId));
 
-    return sessions.map(normalizeSessionRow);
+    return await this.#hydrateMany(sessions);
   }
   /**
    * The Side Sessions of one host session, newest activity first.
@@ -235,7 +258,7 @@ export class SessionStore implements Pick<
         )
       )
       .orderBy(desc(session_table.updatedAt), desc(session_table.id));
-    return rows.map(normalizeSessionRow);
+    return await this.#hydrateMany(rows);
   }
   /**
    * Promote a Side Session to a top-level session.
@@ -264,7 +287,7 @@ export class SessionStore implements Pick<
       .select()
       .from(session_table)
       .where(isNotNull(session_table.activeStreamId));
-    return rows.map(normalizeSessionRow);
+    return await this.#hydrateMany(rows);
   }
   /**
    * Startup recovery: the sessions that may still hold an answer nobody has run.
@@ -285,14 +308,28 @@ export class SessionStore implements Pick<
           isNull(session_table.deletedAt)
         )
       );
-    return rows.map(normalizeSessionRow);
+    return await this.#hydrateMany(rows);
   }
-  async saveSession(session: SessionInsertModel): Promise<boolean> {
-    const result = await this.#db.insert(session_table).values({
-      ...session,
-      botId: session.botId ?? DEFAULT_BOT_ID,
-    });
-    return result.rowsAffected > 0;
+  async saveSession(session: SaveSessionInput): Promise<boolean> {
+    const { allowRules: initialRules, ...row } = session;
+    const [created] = await this.#db
+      .insert(session_table)
+      .values({
+        ...row,
+        botId: row.botId ?? DEFAULT_BOT_ID,
+      })
+      .returning({ id: session_table.id });
+    if (!created) {
+      return false;
+    }
+    if (initialRules !== undefined && initialRules.length > 0) {
+      await this.#allowRules.replaceForScope(
+        "session",
+        created.id,
+        initialRules
+      );
+    }
+    return true;
   }
   /** Return all non-deleted sessions (main and subagent) belonging to a Bot. */
   async listSessionsByBotId(botId: string): Promise<StoredSessionModel[]> {
@@ -302,7 +339,7 @@ export class SessionStore implements Pick<
       .where(
         and(eq(session_table.botId, botId), isNull(session_table.deletedAt))
       );
-    return rows.map(normalizeSessionRow);
+    return await this.#hydrateMany(rows);
   }
   /**
    * Return every non-deleted session that names a Bot as owner or as delegated target.
@@ -326,7 +363,7 @@ export class SessionStore implements Pick<
           isNull(session_table.deletedAt)
         )
       );
-    return rows.map(normalizeSessionRow);
+    return await this.#hydrateMany(rows);
   }
 
   /**
@@ -365,11 +402,7 @@ export class SessionStore implements Pick<
         and(eq(session_table.id, sessionId), isNull(session_table.deletedAt))
       )
       .limit(1);
-    if (!session) {
-      return null;
-    }
-
-    return normalizeSessionRow(session);
+    return await this.#hydrateOne(session);
   }
   async findSessionRow(sessionId: string): Promise<StoredSessionModel | null> {
     const [session] = await this.#db
@@ -378,7 +411,7 @@ export class SessionStore implements Pick<
       .where(eq(session_table.id, sessionId))
       .limit(1);
 
-    return session ? normalizeSessionRow(session) : null;
+    return await this.#hydrateOne(session);
   }
   async setLastPayload(
     sessionId: string,
@@ -476,26 +509,35 @@ export class SessionStore implements Pick<
     sessionId: string,
     rules: readonly AllowRule[]
   ): Promise<number> {
-    const result = await this.#db
-      .update(session_table)
-      .set({ allowRules: dedupeAllowRules(rules) })
+    const [existing] = await this.#db
+      .select({ id: session_table.id })
+      .from(session_table)
       .where(
         and(eq(session_table.id, sessionId), isNull(session_table.deletedAt))
-      );
-    return result.rowsAffected;
+      )
+      .limit(1);
+    if (!existing) {
+      return 0;
+    }
+    await this.#allowRules.replaceForScope("session", sessionId, rules);
+    return 1;
   }
   async addSessionAllowRule(
     sessionId: string,
     rule: AllowRule
   ): Promise<number> {
-    const existing = await this.getSessionById(sessionId);
+    const [existing] = await this.#db
+      .select({ id: session_table.id })
+      .from(session_table)
+      .where(
+        and(eq(session_table.id, sessionId), isNull(session_table.deletedAt))
+      )
+      .limit(1);
     if (!existing) {
       return 0;
     }
-    return await this.setSessionAllowRules(
-      sessionId,
-      appendAllowRule(existing.allowRules, rule)
-    );
+    await this.#allowRules.addForScope("session", sessionId, rule);
+    return 1;
   }
   async setActiveStream(
     sessionId: string,

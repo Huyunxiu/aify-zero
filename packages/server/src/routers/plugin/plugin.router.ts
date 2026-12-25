@@ -1,5 +1,9 @@
 import { ApiError, ErrorMap } from "../../errors";
 import { publicProcedure } from "../../index";
+import {
+  reconcileScopedPluginTransports,
+  snapshotScopedPluginTransports,
+} from "../../plugin/mcp-runtime";
 import type { ServerRuntime } from "../../runtime";
 import {
   confirmUrlSecretInheritanceInputSchema,
@@ -13,6 +17,7 @@ import {
   resolveEffectiveScopeId,
   setPluginConfigInputSchema,
   setPluginEnabledInputSchema,
+  setPluginRuntimeNameInputSchema,
   setPluginSecretInputSchema,
   uninstallPluginInputSchema,
 } from "./plugin.schema";
@@ -91,6 +96,21 @@ export function createPluginRouter(runtime: ServerRuntime) {
         await pluginService.setEnabled(input.installId, input.enabled)
     );
 
+  const setRuntimeName = publicProcedure
+    .route({ method: "POST", path: "/plugins/{installId}/runtime-name" })
+    .errors({
+      BAD_REQUEST: ErrorMap.BAD_REQUEST,
+      PLUGIN_NOT_FOUND: ErrorMap.PLUGIN_NOT_FOUND,
+    })
+    .input(setPluginRuntimeNameInputSchema)
+    .handler(
+      async ({ input }) =>
+        await pluginService.setMcpRuntimeName(
+          input.installId,
+          input.runtimeName
+        )
+    );
+
   const previewInstall = publicProcedure
     .route({ method: "POST", path: "/plugins/install/preview" })
     .errors(REGISTRY_INSTALL_ERRORS)
@@ -148,6 +168,9 @@ export function createPluginRouter(runtime: ServerRuntime) {
       return {
         scopeId,
         effectiveProjectId,
+        installId: input.installId,
+        kind: overview.record.kind,
+        isRepoLocal: false,
         canonicalId: overview.record.canonicalId,
         schema: snapshot?.manifest.config,
         mcpServers: snapshot?.mcpServers,
@@ -171,6 +194,9 @@ export function createPluginRouter(runtime: ServerRuntime) {
     return {
       scopeId,
       effectiveProjectId,
+      installId: undefined,
+      kind: "plugin" as const,
+      isRepoLocal: true,
       canonicalId: localPlugin.canonicalId,
       schema: localPlugin.manifest.config,
       mcpServers: localPlugin.mcpServers,
@@ -220,6 +246,12 @@ export function createPluginRouter(runtime: ServerRuntime) {
     .input(setPluginConfigInputSchema)
     .handler(async ({ input }) => {
       const target = await resolveConfigTarget(input);
+      const beforeTransports = await snapshotScopedPluginTransports({
+        target,
+        scope: input.scope,
+        pluginConfigService,
+        workspaceTrustService,
+      });
       const value = await pluginConfigService.setConfigValue({
         scope: input.scope,
         scopeId: target.scopeId,
@@ -228,7 +260,15 @@ export function createPluginRouter(runtime: ServerRuntime) {
         value: input.value,
         ...(target.schema === undefined ? {} : { schema: target.schema }),
       });
-      await pluginService.reconcileMcp();
+      await reconcileScopedPluginTransports({
+        target,
+        scope: input.scope,
+        before: beforeTransports,
+        pluginConfigService,
+        workspaceTrustService,
+        mcpHost: runtime.mcpHost,
+        reconcileOperatorMcp: () => pluginService.reconcileMcp(),
+      });
       return { key: input.key, value };
     });
 
@@ -238,13 +278,27 @@ export function createPluginRouter(runtime: ServerRuntime) {
     .input(deletePluginConfigInputSchema)
     .handler(async ({ input }) => {
       const target = await resolveConfigTarget(input);
+      const beforeTransports = await snapshotScopedPluginTransports({
+        target,
+        scope: input.scope,
+        pluginConfigService,
+        workspaceTrustService,
+      });
       const deleted = await pluginConfigService.deleteConfigValue({
         scope: input.scope,
         scopeId: target.scopeId,
         canonicalId: target.canonicalId,
         key: input.key,
       });
-      await pluginService.reconcileMcp();
+      await reconcileScopedPluginTransports({
+        target,
+        scope: input.scope,
+        before: beforeTransports,
+        pluginConfigService,
+        workspaceTrustService,
+        mcpHost: runtime.mcpHost,
+        reconcileOperatorMcp: () => pluginService.reconcileMcp(),
+      });
       return { key: input.key, deleted };
     });
 
@@ -329,6 +383,7 @@ export function createPluginRouter(runtime: ServerRuntime) {
     reload,
     reloadAll,
     setEnabled,
+    setRuntimeName,
     uninstall,
     getConfig,
     setConfig,

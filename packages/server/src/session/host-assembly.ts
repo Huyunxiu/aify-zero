@@ -10,6 +10,7 @@ import {
   strictestApprovalPolicy,
   TEXT_ONLY_INPUT_KINDS,
   timeZoneOrHost,
+  toHostRuntimeMcpServer,
 } from "@workspace/agent";
 import type {
   AutomationToolsPort,
@@ -17,9 +18,9 @@ import type {
   DelegatableBot,
   Extension,
   McpManager,
-  McpServerConfig,
   ModelTargetResolver,
   ResolveHostInput,
+  RuntimeMcpServer,
   SessionAssemblyPurpose,
   SessionHostConfig,
   SessionKind,
@@ -47,6 +48,7 @@ import type { DataPaths } from "../config";
 import { resolveEffectiveMcpServers } from "../mcp/effective";
 import type { MemoryAdapter } from "../memory/adapter";
 import type { PluginService } from "../plugin/plugin.service";
+import { mergeHostAndManagedMcpServers } from "../plugin/session-plugins";
 import type { SessionPluginResolver } from "../plugin/session-plugins";
 import type { BotRepository } from "../routers/bot/bot.repository";
 import { resolveBotForRun } from "../routers/bot/bot.service";
@@ -248,7 +250,7 @@ function modelContextWindows(
 function hostExtensions(input: {
   readonly purpose: SessionAssemblyPurpose | undefined;
   readonly mcpManager: McpManager;
-  readonly effectiveMcpServers: readonly McpServerConfig[];
+  readonly effectiveMcpServers: readonly RuntimeMcpServer[];
   readonly directories: SessionDirectoryResolution;
   readonly disabledGlobalSkills: readonly string[];
   readonly skillHomeDir?: string;
@@ -356,14 +358,16 @@ async function assembleHost(
     : resolvedPlugins !== undefined
       ? resolvedPlugins.skillSource
       : deps.plugins?.skillSource;
-  const effectiveMcpServers = [
-    ...resolveEffectiveMcpServers(
-      bot.mcp,
-      { env: bot.env, workspaceDir: directories.botWorkspaceDir },
-      settings.mcpServers
-    ),
-    ...pluginMcpServers,
-  ];
+  const hostMcpServers = resolveEffectiveMcpServers(
+    bot.mcp,
+    { env: bot.env, workspaceDir: directories.botWorkspaceDir },
+    settings.mcpServers
+  ).map((server) => toHostRuntimeMcpServer(server));
+  const mergedMcp = mergeHostAndManagedMcpServers({
+    hostServers: hostMcpServers,
+    managedServers: pluginMcpServers,
+  });
+  const effectiveMcpServers = mergedMcp.effectiveServers;
   const effectiveMcpServerIds = new Set(
     effectiveMcpServers.map((server) => server.id)
   );
@@ -475,7 +479,7 @@ async function assembleHost(
     sandbox,
     approvalAdapter: createMcpApprovalAdapter(
       deps.mcpManager,
-      effectiveMcpServerIds
+      effectiveMcpServers
     ),
     allowRules: input.allowRules,
     persistentRuleScope: persistentAllowRuleScope(input.project.ruleScopeId),

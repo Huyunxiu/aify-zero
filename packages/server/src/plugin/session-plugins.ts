@@ -1,8 +1,14 @@
 import { existsSync, mkdirSync } from "node:fs";
 
+import {
+  OPERATOR_CREDENTIAL_SCOPE,
+  resolveMcpRuntimeMeta,
+} from "@workspace/agent";
 import type {
-  McpServerConfig,
+  McpCredentialScopeRef,
+  McpServerOrigin,
   PluginHookRuntimeEntry,
+  RuntimeMcpServer,
   SessionKind,
 } from "@workspace/agent";
 import type { BotPluginsConfig } from "@workspace/agent-client";
@@ -17,20 +23,20 @@ import type { ProjectRepository } from "../routers/project/project.repository";
 import type { PluginConfigService } from "./config/plugin-config.service";
 import {
   SCOPE_RANK,
-  resolveActiveInstallIds,
-  resolveActiveInstallScope,
+  resolveActiveInstallScopes,
 } from "./config/scope-resolver";
 import type {
   LoadedPluginMcpServer,
   LoadedPluginSkill,
 } from "./manifest-loader";
-import { pluginMcpServerId } from "./mcp-server-id";
+import { buildManagedRuntimeMcpServer } from "./mcp-runtime";
 import { PluginSkillSource } from "./plugin-skill-source";
 import type { PluginSkillEntry } from "./plugin-skill-source";
 import {
   buildPluginMcpServerName,
   resolvePluginMcpRuntimeName,
   suffixMcpServerName,
+  suggestFreeMcpRuntimeName,
 } from "./plugin.service";
 import type { PluginService } from "./plugin.service";
 import { createSecretRedactor } from "./secrets/redactor";
@@ -40,8 +46,21 @@ import type {
   WorkspaceTrustService,
 } from "./trust/workspace-trust.service";
 
+/** Structured runtime diagnostic emitted when a managed MCP Server collides on name with another identity. */
+export interface McpNameConflictDiagnostic {
+  readonly code: "name-conflict";
+  readonly runtimeName: string;
+  readonly winnerOrigin: McpServerOrigin;
+  readonly winnerIdentity: string;
+  readonly suspendedOrigin: Exclude<McpServerOrigin, "host">;
+  readonly suspendedIdentity: string;
+  readonly canonicalId: string;
+  readonly serverKey: string;
+  readonly suggestedRuntimeName?: string;
+}
+
 export interface SessionPluginResolution {
-  readonly mcpServers: readonly McpServerConfig[];
+  readonly mcpServers: readonly RuntimeMcpServer[];
   readonly skillSource: PluginSkillSource;
   readonly pluginHooks: readonly PluginHookRuntimeEntry[];
   readonly readOnlyDirs: readonly string[];
@@ -64,10 +83,135 @@ export interface CreateSessionPluginResolverOptions {
   readonly projects: Pick<ProjectRepository, "findById">;
 }
 
+function toSkillCategory(scope: CapabilityScope): "project" | "bot" | "global" {
+  return scope === "operator" ? "global" : scope;
+}
+
+function toCredentialScope(
+  scope: CapabilityScope,
+  input: { readonly botId: string; readonly projectId?: string }
+): McpCredentialScopeRef {
+  if (scope === "project" && input.projectId !== undefined) {
+    return { scope: "project", scopeId: input.projectId };
+  }
+  if (scope === "bot") {
+    return { scope: "bot", scopeId: input.botId };
+  }
+  return OPERATOR_CREDENTIAL_SCOPE;
+}
+
+/**
+ * Single authoritative merger between `host` MCP Servers and managed (`plugin` / `registry`) MCP Servers.
+ *
+ * Rules (ADR 0089 §6.2):
+ * - `host` servers are NEVER silently shadowed or replaced.
+ * - Any managed server whose runtime name collides with a `host` server (or with another
+ *   distinct standalone `registry` server) is suspended and produces a `name-conflict` diagnostic.
+ * - Two `plugin` servers whose derived names collide auto-suffix with a deterministic 4-hex hash;
+ *   if even the suffixed name collides, it suspends with `name-conflict`.
+ */
+export function mergeHostAndManagedMcpServers(input: {
+  readonly hostServers: readonly RuntimeMcpServer[];
+  readonly managedServers: readonly RuntimeMcpServer[];
+}): {
+  readonly effectiveServers: RuntimeMcpServer[];
+  readonly conflicts: McpNameConflictDiagnostic[];
+} {
+  const effectiveServers: RuntimeMcpServer[] = [...input.hostServers];
+  const conflicts: McpNameConflictDiagnostic[] = [];
+  const winnerByName = new Map<
+    string,
+    {
+      readonly origin: "host" | "registry" | "plugin";
+      readonly identity: string;
+    }
+  >();
+
+  for (const host of input.hostServers) {
+    const meta = resolveMcpRuntimeMeta(host);
+    winnerByName.set(host.name, {
+      origin: meta.origin,
+      identity: meta.serverIdentity,
+    });
+  }
+
+  for (const managed of input.managedServers) {
+    const meta = resolveMcpRuntimeMeta(managed);
+    const managedOrigin: "registry" | "plugin" =
+      meta.origin === "registry" ? "registry" : "plugin";
+    const existing = winnerByName.get(managed.name);
+
+    if (existing === undefined) {
+      winnerByName.set(managed.name, {
+        origin: managedOrigin,
+        identity: meta.serverIdentity,
+      });
+      effectiveServers.push(managed);
+      continue;
+    }
+
+    // Never shadow a `host` server. Suspend colliding managed servers with a structured diagnostic.
+    if (existing.origin === "host" || managedOrigin === "registry") {
+      const takenNames = new Set(winnerByName.keys());
+      const suggested =
+        managedOrigin === "registry"
+          ? suggestFreeMcpRuntimeName(
+              managed.name,
+              takenNames,
+              `${meta.canonicalId ?? managed.id}:${meta.serverKey ?? managed.name}`
+            )
+          : undefined;
+      conflicts.push({
+        code: "name-conflict",
+        runtimeName: managed.name,
+        winnerOrigin: existing.origin,
+        winnerIdentity: existing.identity,
+        suspendedOrigin: managedOrigin,
+        suspendedIdentity: meta.serverIdentity,
+        canonicalId: meta.canonicalId ?? managed.id,
+        serverKey: meta.serverKey ?? managed.name,
+        ...(suggested === undefined ? {} : { suggestedRuntimeName: suggested }),
+      });
+      continue;
+    }
+
+    // Two distinct plugins collided post-normalization: try deterministic 4-hex suffixing.
+    const suffixed = suffixMcpServerName(
+      managed.name,
+      `${meta.serverIdentity}:${meta.canonicalId ?? managed.id}`
+    );
+    const suffixedCollision = winnerByName.get(suffixed);
+    if (suffixedCollision !== undefined) {
+      conflicts.push({
+        code: "name-conflict",
+        runtimeName: managed.name,
+        winnerOrigin: suffixedCollision.origin,
+        winnerIdentity: suffixedCollision.identity,
+        suspendedOrigin: managedOrigin,
+        suspendedIdentity: meta.serverIdentity,
+        canonicalId: meta.canonicalId ?? managed.id,
+        serverKey: meta.serverKey ?? managed.name,
+      });
+      continue;
+    }
+
+    winnerByName.set(suffixed, {
+      origin: managedOrigin,
+      identity: meta.serverIdentity,
+    });
+    effectiveServers.push({
+      ...managed,
+      name: suffixed,
+    });
+  }
+
+  return { effectiveServers, conflicts };
+}
+
 /**
  * Per-session resolver that assembles the effective Plugin Skills, MCP Servers,
  * read-only package mounts, and active Managed Secret redactor for one Run
- * across the three Capability Scopes and Workspace Trust (ADR 0089 §5).
+ * across the three Capability Scopes and Workspace Trust (ADR 0089 §5, §6).
  */
 export function createSessionPluginResolver(
   options: CreateSessionPluginResolverOptions
@@ -96,21 +240,18 @@ export function createSessionPluginResolver(
       ]);
 
       const loadedRecords = pluginService.listLoadedRecords();
-      const activeIds = new Set(
-        resolveActiveInstallIds({
-          records: loadedRecords.map((item) => item.record),
-          botPlugins: input.botPlugins,
-          ...(project === null ? {} : { projectPlugins: project.plugins }),
-          ...(trustEvaluation.trusted
-            ? {
-                trustedRepoCanonicalIds:
-                  trustEvaluation.repoExternalCanonicalIds,
-              }
-            : {}),
-        })
-      );
+      const activeScopes = resolveActiveInstallScopes({
+        records: loadedRecords.map((item) => item.record),
+        botPlugins: input.botPlugins,
+        ...(project === null ? {} : { projectPlugins: project.plugins }),
+        ...(trustEvaluation.trusted
+          ? {
+              trustedRepoCanonicalIds: trustEvaluation.repoExternalCanonicalIds,
+            }
+          : {}),
+      });
 
-      const mcpServers: McpServerConfig[] = [];
+      const mcpServers: RuntimeMcpServer[] = [];
       const skillEntries: PluginSkillEntry[] = [];
       const hookBundlesByCanonicalId = new Map<
         string,
@@ -120,13 +261,14 @@ export function createSessionPluginResolver(
       const writableDirSet = new Set<string>();
       const activeSecrets = new Set<string>();
       const componentHealth: ComponentConfigHealth[] = [];
-      const seenMcpNames = new Set<string>();
 
       const assemblePluginEntry = async (entry: {
         readonly serverOwnerId: string;
         readonly canonicalId: string;
         readonly pluginName: string;
-        readonly scope: CapabilityScope;
+        readonly recordKind: "plugin" | "skill" | "mcp-server" | "theme";
+        readonly isRepoLocal: boolean;
+        readonly activeScope: CapabilityScope;
         readonly rootPath: string;
         readonly pluginDataDir: string;
         readonly disabledComponents?: ReadonlySet<string>;
@@ -165,7 +307,7 @@ export function createSessionPluginResolver(
             entry: {
               canonicalId: entry.canonicalId,
               pluginName: entry.pluginName,
-              scope: entry.scope,
+              scope: entry.activeScope,
               hookKey: resolved.hookKey,
               ...(resolved.hookId === undefined
                 ? {}
@@ -187,39 +329,46 @@ export function createSessionPluginResolver(
           const existing = hookBundlesByCanonicalId.get(entry.canonicalId);
           if (
             !existing ||
-            SCOPE_RANK[entry.scope] >= SCOPE_RANK[existing.scope]
+            SCOPE_RANK[entry.activeScope] >= SCOPE_RANK[existing.scope]
           ) {
             hookBundlesByCanonicalId.set(entry.canonicalId, {
-              scope: entry.scope,
+              scope: entry.activeScope,
               entries: pluginHookEntries,
             });
           }
         }
 
+        const credentialScope = toCredentialScope(entry.activeScope, input);
+
         for (const spec of runtime.readyMcpServers) {
-          let name = entry.buildServerName(spec.serverKey);
-          if (seenMcpNames.has(name)) {
-            name = suffixMcpServerName(
-              name,
-              `${entry.serverOwnerId}:${spec.serverKey}`
-            );
-          }
-          seenMcpNames.add(name);
-          mcpServers.push({
-            id: pluginMcpServerId(entry.serverOwnerId, spec.serverKey),
-            name,
-            enabled: true,
-            autoApprove: false,
-            exposure: "deferred",
-            ...(spec.auth === undefined ? {} : { auth: spec.auth }),
-            transport: spec.transport,
-          });
+          mcpServers.push(
+            buildManagedRuntimeMcpServer({
+              serverOwnerId: entry.serverOwnerId,
+              canonicalId: entry.canonicalId,
+              serverKey: spec.serverKey,
+              name: entry.buildServerName(spec.serverKey),
+              recordKind: entry.recordKind,
+              isRepoLocal: entry.isRepoLocal,
+              enabled: true,
+              ...(spec.auth === undefined ? {} : { auth: spec.auth }),
+              transport: spec.transport,
+              credentialScope,
+              effectiveConfigFingerprint: runtime.effectiveConfigFingerprint,
+            })
+          );
         }
+
+        const skillOrigin: "registry" | "plugin" =
+          entry.recordKind === "skill" ? "registry" : "plugin";
+        const skillCategory = toSkillCategory(entry.activeScope);
 
         for (const skill of entry.skills) {
           skillEntries.push({
             installId: entry.serverOwnerId,
             canonicalId: entry.canonicalId,
+            pluginName: entry.pluginName,
+            origin: skillOrigin,
+            category: skillCategory,
             skill,
           });
         }
@@ -232,27 +381,20 @@ export function createSessionPluginResolver(
         writableDirSet.add(entry.pluginDataDir);
       };
 
-      const trustedRepoCanonicalIds = trustEvaluation.trusted
-        ? trustEvaluation.repoExternalCanonicalIds
-        : [];
-
       for (const { record, snapshot } of loadedRecords) {
-        if (!activeIds.has(record.installId)) {
+        const activeScope = activeScopes.get(record.installId);
+        if (activeScope === undefined) {
           continue;
         }
         const disabled = new Set(record.disabledComponents);
-        const scope = resolveActiveInstallScope({
-          record,
-          botPlugins: input.botPlugins,
-          ...(project ? { projectPlugins: project.plugins } : {}),
-          trustedRepoCanonicalIds,
-        });
 
         await assemblePluginEntry({
           serverOwnerId: record.installId,
           canonicalId: record.canonicalId,
-          pluginName: snapshot.manifest.displayName ?? snapshot.manifest.name,
-          scope,
+          pluginName: snapshot.manifest.name,
+          recordKind: record.kind,
+          isRepoLocal: false,
+          activeScope,
           rootPath: snapshot.rootPath,
           pluginDataDir: snapshot.dataDir,
           disabledComponents: disabled,
@@ -281,8 +423,10 @@ export function createSessionPluginResolver(
           await assemblePluginEntry({
             serverOwnerId: local.canonicalId,
             canonicalId: local.canonicalId,
-            pluginName: local.manifest.displayName ?? local.manifest.name,
-            scope: "project",
+            pluginName: local.manifest.name,
+            recordKind: "plugin",
+            isRepoLocal: true,
+            activeScope: "project",
             rootPath: local.rootPath,
             pluginDataDir: local.pluginDataDir,
             schema: local.manifest.config ?? {},

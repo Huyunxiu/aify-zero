@@ -2,11 +2,10 @@ import type {
   SessionEndStatus,
   StreamActivityOption,
 } from "@workspace/agent/store";
-import type { SessionInsertModel } from "@workspace/db";
 import { logger } from "@workspace/shared/logger";
 
 import type { MemoryLifecycleEvent } from "../memory/adapter";
-import type { SessionStore } from "./session-store";
+import type { SaveSessionInput, SessionStore } from "./session-store";
 import type { TranscriptIndex } from "./transcript-index";
 import type { TurnBranch } from "./turn-branch";
 import type { TurnStore } from "./turn-store";
@@ -82,7 +81,7 @@ export class SessionLifecycle {
     return affected;
   }
 
-  async saveSession(session: SessionInsertModel): Promise<boolean> {
+  async saveSession(session: SaveSessionInput): Promise<boolean> {
     const inserted = await this.#sessions.saveSession(session);
     if (
       inserted &&

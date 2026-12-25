@@ -233,8 +233,8 @@ describe(createSessionAgent, () => {
     const approvalAdapter = {
       classifyTool: (toolName: string) =>
         toolName === "host-mutate" ? ("mutate" as const) : undefined,
-      serverName: (toolName: string) =>
-        toolName === "host-mcp" ? "svc" : undefined,
+      serverInfo: (toolName: string) =>
+        toolName === "host-mcp" ? { name: "svc" } : undefined,
       decide: ({ toolName }: { toolName: string }) =>
         toolName === "host-deny" ? ({ decision: "deny" } as const) : undefined,
     };

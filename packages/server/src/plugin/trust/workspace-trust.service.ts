@@ -33,6 +33,11 @@ export interface CreateWorkspaceTrustServiceOptions {
     readonly registry?: string;
     readonly projectRegistries: ReadonlyMap<string, string>;
   }) => Promise<void>;
+  /** Optional hook called when re-approving a stale Workspace Trust fingerprint (invalidates repo-local MCP Allow Rules). */
+  readonly onTrustFingerprintChanged?: (input: {
+    readonly projectId: string;
+    readonly repoLocalPlugins: readonly LoadedRepoLocalPlugin[];
+  }) => Promise<void> | void;
   /** Operator notification sink invoked when an unattended run downgrades to safe-mode. */
   readonly onSafeModeDowngrade?: (
     notice: WorkspaceTrustNoticeData
@@ -133,7 +138,11 @@ export function createWorkspaceTrustService(
       projectId: string,
       approveOptions: { readonly installMissingExternal?: boolean } = {}
     ): Promise<WorkspaceTrustStatus> {
-      const { scanned } = await inspectInternal(projectId);
+      const { scanned, stored } = await inspectInternal(projectId);
+      const fingerprintChanged =
+        stored?.state === "trusted" &&
+        stored.fingerprint !== null &&
+        stored.fingerprint !== scanned.fingerprint;
 
       // Install missing external items before marking the workspace trusted so a failed install never leaves partial trust.
       if (
@@ -163,6 +172,13 @@ export function createWorkspaceTrustService(
         fingerprint: scanned.fingerprint,
         reviewedSummary: scanned.summary,
       });
+
+      if (fingerprintChanged) {
+        await options.onTrustFingerprintChanged?.({
+          projectId,
+          repoLocalPlugins: scanned.repoLocalPlugins,
+        });
+      }
 
       const refreshed = await inspectInternal(projectId);
       return refreshed.status;

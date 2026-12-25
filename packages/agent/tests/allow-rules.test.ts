@@ -184,7 +184,7 @@ describe(matchesAllowRule, () => {
     ).resolves.toBeFalsy();
   });
 
-  test("matches an MCP rule only on the named server", async () => {
+  test("matches an MCP rule only on the named host server when serverIdentity is absent", async () => {
     const root = await makeTempDir();
     const sandbox = createFakeSandbox({ cwd: join(root, "repo") });
 
@@ -195,10 +195,31 @@ describe(matchesAllowRule, () => {
           toolName: "github__create_issue",
           input: {},
           mcpServerName: "github",
+          mcpServerOrigin: "host",
         },
         sandbox
       )
     ).resolves.toBeTruthy();
+
+    // Legacy rules without serverIdentity must never match plugin, registry, or unknown origins.
+    for (const origin of ["plugin", "registry", undefined] as const) {
+      await expect(
+        matchesAllowRule(
+          {
+            kind: "mcp",
+            toolName: "github__create_issue",
+            serverName: "github",
+          },
+          {
+            toolName: "github__create_issue",
+            input: {},
+            mcpServerName: "github",
+            ...(origin === undefined ? {} : { mcpServerOrigin: origin }),
+          },
+          sandbox
+        )
+      ).resolves.toBeFalsy();
+    }
 
     // The same tool name on another server is a different rule. Assert the
     // value is a boolean, so a missing return cannot pass as a refusal.
@@ -208,11 +229,85 @@ describe(matchesAllowRule, () => {
         toolName: "github__create_issue",
         input: {},
         mcpServerName: "gitlab",
+        mcpServerOrigin: "host",
       },
       sandbox
     );
     expect(otherServer).toBeDefined();
     expect(otherServer).toBeFalsy();
+  });
+
+  test("binds MCP allow rules to serverIdentity and transportDigest", async () => {
+    const root = await makeTempDir();
+    const sandbox = createFakeSandbox({ cwd: join(root, "repo") });
+
+    const pluginRule = {
+      kind: "mcp" as const,
+      toolName: "github__create_issue",
+      serverName: "github",
+      serverIdentity: "install:inst-1:github",
+      transportDigest: "digest-v1",
+    };
+
+    await expect(
+      matchesAllowRule(
+        pluginRule,
+        {
+          toolName: "github__create_issue",
+          input: {},
+          mcpServerName: "github",
+          mcpServerIdentity: "install:inst-1:github",
+          mcpServerOrigin: "plugin",
+          mcpTransportDigest: "digest-v1",
+        },
+        sandbox
+      )
+    ).resolves.toBeTruthy();
+
+    // Different serverIdentity with same serverName must never match.
+    await expect(
+      matchesAllowRule(
+        pluginRule,
+        {
+          toolName: "github__create_issue",
+          input: {},
+          mcpServerName: "github",
+          mcpServerIdentity: "install:inst-2:github",
+          mcpServerOrigin: "plugin",
+          mcpTransportDigest: "digest-v1",
+        },
+        sandbox
+      )
+    ).resolves.toBeFalsy();
+
+    // Changed transportDigest (e.g. offline URL/command swap) must never match.
+    await expect(
+      matchesAllowRule(
+        pluginRule,
+        {
+          toolName: "github__create_issue",
+          input: {},
+          mcpServerName: "github",
+          mcpServerIdentity: "install:inst-1:github",
+          mcpServerOrigin: "plugin",
+          mcpTransportDigest: "digest-v2",
+        },
+        sandbox
+      )
+    ).resolves.toBeFalsy();
+
+    // Suggesting a rule captures both serverIdentity and transportDigest.
+    const suggestion = await suggestAllowRule(
+      { toolName: "github__create_issue", input: {} },
+      {
+        persistentScope: "project",
+        sandbox,
+        mcpServerName: "github",
+        mcpServerIdentity: "install:inst-1:github",
+        mcpTransportDigest: "digest-v1",
+      }
+    );
+    expect(suggestion?.rule).toStrictEqual(pluginRule);
   });
 
   test("matches host and tool rules case-insensitively and by name", async () => {

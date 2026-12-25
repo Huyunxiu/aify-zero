@@ -1,4 +1,3 @@
-import { appendAllowRule, parseAllowRules } from "@workspace/agent-client";
 import type { AllowRule } from "@workspace/agent-client";
 import { project_table } from "@workspace/db";
 import type { Database, ProjectInsertModel, ProjectModel } from "@workspace/db";
@@ -9,16 +8,30 @@ import {
 import type { ProjectPluginsConfig } from "@workspace/shared/plugin";
 import { asc, eq } from "drizzle-orm";
 
-export type ProjectRecord = Omit<ProjectModel, "allowRules" | "plugins"> & {
+import { createAllowRuleRepository } from "../../storage/allow-rule.repository";
+import type { AllowRuleRepository } from "../../storage/allow-rule.repository";
+
+export type ProjectRecord = Omit<ProjectModel, "plugins"> & {
   allowRules: AllowRule[];
   plugins: ProjectPluginsConfig;
 };
 
-function normalizeProjectRow(row: ProjectModel): ProjectRecord {
+export type ProjectCreateInput = ProjectInsertModel & {
+  allowRules?: readonly AllowRule[];
+};
+
+export type ProjectUpdateInput = Partial<ProjectInsertModel> & {
+  allowRules?: readonly AllowRule[];
+};
+
+function normalizeProjectRow(
+  row: ProjectModel,
+  allowRules: AllowRule[]
+): ProjectRecord {
   const parsedPlugins = projectPluginsConfigSchema.safeParse(row.plugins);
   return {
     ...row,
-    allowRules: parseAllowRules(row.allowRules),
+    allowRules,
     plugins: parsedPlugins.success
       ? {
           installIds: [...new Set(parsedPlugins.data.installIds)],
@@ -31,13 +44,32 @@ function normalizeProjectRow(row: ProjectModel): ProjectRecord {
 }
 
 /** Create a project repository bound to an explicit database handle. */
-export function createProjectRepository(db: Database) {
+export function createProjectRepository(
+  db: Database,
+  allowRules: AllowRuleRepository = createAllowRuleRepository(db)
+) {
+  const hydrateOne = async (
+    row: ProjectModel | undefined
+  ): Promise<ProjectRecord | null> => {
+    if (!row) {
+      return null;
+    }
+    const rules = await allowRules.listForScope("project", row.id);
+    return normalizeProjectRow(row, rules);
+  };
+
   const list = async () => {
     const rows = await db
       .select()
       .from(project_table)
       .orderBy(asc(project_table.name));
-    return rows.map(normalizeProjectRow);
+    const rulesByProject = await allowRules.listByScopeIds(
+      "project",
+      rows.map((row) => row.id)
+    );
+    return rows.map((row) =>
+      normalizeProjectRow(row, rulesByProject.get(row.id) ?? [])
+    );
   };
 
   const findById = async (id: string) => {
@@ -46,7 +78,7 @@ export function createProjectRepository(db: Database) {
       .from(project_table)
       .where(eq(project_table.id, id))
       .limit(1);
-    return project ? normalizeProjectRow(project) : null;
+    return await hydrateOne(project);
   };
 
   /**
@@ -59,19 +91,34 @@ export function createProjectRepository(db: Database) {
       .from(project_table)
       .where(eq(project_table.primaryDir, primaryDir))
       .limit(1);
-    return project ? normalizeProjectRow(project) : null;
+    return await hydrateOne(project);
   };
 
-  const create = async (data: ProjectInsertModel) => {
-    const [project] = await db.insert(project_table).values(data).returning();
-    return project ? normalizeProjectRow(project) : null;
+  const create = async (data: ProjectCreateInput) => {
+    const { allowRules: initialRules, ...rowData } = data;
+    const [project] = await db
+      .insert(project_table)
+      .values(rowData)
+      .returning();
+    if (!project) {
+      return null;
+    }
+    const rules =
+      initialRules !== undefined && initialRules.length > 0
+        ? await allowRules.replaceForScope("project", project.id, initialRules)
+        : [];
+    return normalizeProjectRow(project, rules);
   };
 
-  const update = async (id: string, data: Partial<ProjectInsertModel>) => {
+  const update = async (id: string, data: ProjectUpdateInput) => {
+    const { allowRules: nextRules, ...rowData } = data;
     await db
       .update(project_table)
-      .set({ ...data, updatedAt: new Date() })
+      .set({ ...rowData, updatedAt: new Date() })
       .where(eq(project_table.id, id));
+    if (nextRules !== undefined) {
+      await allowRules.replaceForScope("project", id, nextRules);
+    }
     return await findById(id);
   };
 
@@ -80,8 +127,9 @@ export function createProjectRepository(db: Database) {
     if (!existing) {
       return null;
     }
-    const nextRules = appendAllowRule(existing.allowRules, rule);
-    return await update(id, { allowRules: nextRules });
+    await allowRules.addForScope("project", id, rule);
+    const rules = await allowRules.listForScope("project", id);
+    return { ...existing, allowRules: rules };
   };
 
   const deleteById = async (id: string): Promise<ProjectRecord | null> => {
@@ -90,6 +138,7 @@ export function createProjectRepository(db: Database) {
       return null;
     }
     await db.delete(project_table).where(eq(project_table.id, id));
+    await allowRules.deleteByScope("project", id);
     return existing;
   };
 

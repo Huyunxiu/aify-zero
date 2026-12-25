@@ -3,15 +3,15 @@ import {
   createAutomationScheduler,
   createTimerScheduler,
   JobRegistry,
+  repoMcpServerIdentity,
 } from "@workspace/agent";
 import type {
   AutomationToolsPort,
   BotToolsPort,
   McpConnectionHandle,
-  McpServerConfig,
   RunnerStartReport,
+  RuntimeMcpServer,
 } from "@workspace/agent";
-import { dedupeAllowRules } from "@workspace/agent-client";
 import type {
   AllowRule,
   ApprovalJudgeEventPayload,
@@ -72,6 +72,8 @@ import { createSandboxRegistry } from "./sandbox/registry";
 import { createSessionDirectoryResolver } from "./session/directories";
 import { createSessionHost } from "./session/host";
 import { createHostAssembly } from "./session/host-assembly";
+import { createAllowRuleRepository } from "./storage/allow-rule.repository";
+import type { AllowRuleScopeRef } from "./storage/allow-rule.repository";
 import { SQLiteArtifactStore } from "./storage/artifact-store";
 import { AutomationStore } from "./storage/automation-store";
 import {
@@ -115,7 +117,7 @@ export interface CreateServerRuntimeOptions {
   readonly env?: NodeJS.ProcessEnv;
   /** Opens one MCP connection; the default uses the real transport. */
   readonly createMcpConnection?: (
-    server: McpServerConfig
+    server: RuntimeMcpServer
   ) => McpConnectionHandle;
   /** Overrides `AIFY_EVENT_STORE`, so a test names the backend it proves. */
   readonly eventStore?: SessionEventLogBackend;
@@ -189,7 +191,9 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
   const memoryLifecycle: {
     onEvent?: (event: MemoryLifecycleEvent) => Promise<void> | void;
   } = {};
+  const allowRuleRepo = createAllowRuleRepository(options.db);
   const store = new SQLiteStore(options.db, {
+    allowRules: allowRuleRepo,
     eventLog,
     locks,
     compressIdleDays: eventLogSettings.compressIdleDays,
@@ -214,8 +218,8 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
    */
   const automationTools: { port?: AutomationToolsPort } = {};
 
-  const botRepo = createBotRepository(options.db);
-  const projectRepo = createProjectRepository(options.db);
+  const botRepo = createBotRepository(options.db, allowRuleRepo);
+  const projectRepo = createProjectRepository(options.db, allowRuleRepo);
   const dictRepo = createDictRepository(options.db);
   const projectService = createProjectService(projectRepo);
   const masterKeyProvider = createHostMasterKeyProvider({
@@ -229,6 +233,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
   });
   const mcpHost = createMcpHost({
     db: options.db,
+    allowRules: allowRuleRepo,
     redactText: (text) => secretManager.redactKnownSecrets(text),
     ...(options.createMcpConnection === undefined
       ? {}
@@ -294,6 +299,10 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     assignPluginToBots: async (installId, botIds) => {
       await botPluginHooks.assignToBots?.(installId, botIds);
     },
+    listHostMcpNames: async () => {
+      const settings = await settingsService.getUserSettings();
+      return settings.mcpServers.map((s) => s.name);
+    },
     currentHostVersion: hostVersion,
   });
   const workspaceTrustRepo = createWorkspaceTrustRepository(options.db);
@@ -335,6 +344,19 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
           ? {}
           : { ephemeralRegistries: projectRegistries }),
       });
+    },
+    onTrustFingerprintChanged: async ({ projectId, repoLocalPlugins }) => {
+      for (const local of repoLocalPlugins) {
+        for (const server of local.mcpServers) {
+          await allowRuleRepo.invalidateMcpByIdentity({
+            serverIdentity: repoMcpServerIdentity(
+              local.canonicalId,
+              server.serverKey
+            ),
+            scopeFilter: { scope: "project", scopeId: projectId },
+          });
+        }
+      }
     },
     onSafeModeDowngrade: async (notice) => {
       workspaceTrustNotices.emit(notice);
@@ -390,22 +412,16 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     botId: string;
     projectId?: string;
   }): Promise<AllowRule[]> => {
-    const [session, project, bot] = await Promise.all([
-      input.sessionId === undefined
-        ? Promise.resolve(null)
-        : store.getSessionById(input.sessionId),
-      input.projectId === undefined
-        ? Promise.resolve(null)
-        : projectRepo.findById(input.projectId),
-      input.projectId === undefined
-        ? resolveBotForRun(botRepo, input.botId)
-        : Promise.resolve(null),
-    ]);
-    const persistentRules = project?.allowRules ?? bot?.allowRules ?? [];
-    return dedupeAllowRules([
-      ...(session?.allowRules ?? []),
-      ...persistentRules,
-    ]);
+    const scopes: AllowRuleScopeRef[] = [];
+    if (input.sessionId !== undefined) {
+      scopes.push({ scope: "session", scopeId: input.sessionId });
+    }
+    if (input.projectId !== undefined) {
+      scopes.push({ scope: "project", scopeId: input.projectId });
+    } else {
+      scopes.push({ scope: "bot", scopeId: input.botId });
+    }
+    return await allowRuleRepo.listForScopes(scopes);
   };
   const onJudgeEvent = async (
     sessionId: string,
@@ -589,7 +605,11 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
       ? {}
       : { skillHomeDir: options.skillHomeDir }),
     onBotDeleted: async (botId) => {
-      await pluginConfigService.deleteByScope({ scope: "bot", scopeId: botId });
+      await Promise.all([
+        pluginConfigService.deleteByScope({ scope: "bot", scopeId: botId }),
+        allowRuleRepo.deleteByScope("bot", botId),
+        mcpHost.deleteScopeCredentials("bot", botId),
+      ]);
     },
     notifyBotsChanged: (data) => {
       botsChanged.emit(data);
@@ -743,6 +763,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     skillHomeDir: options.skillHomeDir,
     paths,
     store,
+    allowRuleRepo,
     artifactStore,
     jobs,
     sandboxes,

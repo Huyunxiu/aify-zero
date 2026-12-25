@@ -169,13 +169,23 @@ export function createSessionQueryProcedures(runtime: ServerRuntime) {
         ? (session.projectId ?? undefined)
         : input.projectId;
       const dirs = await resolveSessionDirectories({ botId, projectId });
-      const settings = await runtime.settingsService.getUserSettings();
+      const [settings, resolvedPlugins] = await Promise.all([
+        runtime.settingsService.getUserSettings(),
+        runtime.sessionPluginResolver.resolveForSession({
+          sessionId: input.sessionId,
+          botId: dirs.bot.id,
+          botPlugins: dirs.bot.plugins,
+          ...(dirs.hasProject && projectId !== undefined ? { projectId } : {}),
+          sessionKind: session?.kind ?? "main",
+        }),
+      ]);
 
       const skillManager = await loadSessionSkillManager(dirs, {
         disabledGlobalSkills: settings.disabledGlobalSkills,
         ...(runtime.skillHomeDir === undefined
           ? {}
           : { homeDir: runtime.skillHomeDir }),
+        extraSources: [resolvedPlugins.skillSource],
       });
 
       const context = await loadContextFiles([createBotContextSource(dirs)], {

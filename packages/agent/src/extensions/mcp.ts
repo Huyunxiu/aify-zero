@@ -2,8 +2,8 @@ import { getErrorMessage } from "@workspace/shared/errors";
 import { logger } from "@workspace/shared/logger";
 
 import { mcpExposureType, mcpToolName } from "../mcp/config";
-import type { McpServerConfig } from "../mcp/config";
 import type { McpLease, McpManager } from "../mcp/manager";
+import type { RuntimeMcpServer } from "../mcp/runtime";
 import { createMcpTool } from "../mcp/tool";
 import type { CatalogUnavailable } from "./capabilities";
 import { Capabilities } from "./capabilities";
@@ -11,9 +11,9 @@ import type { ExtensionAPI, ExtensionOptions } from "./types";
 import { Extension } from "./types";
 
 export interface McpExtensionOptions extends ExtensionOptions {
-  /** 进程级连接管理器，由宿主持有。 */
+  /** Process-level connection manager owned by the host. */
   manager: McpManager;
-  servers: readonly McpServerConfig[];
+  servers: readonly RuntimeMcpServer[];
   /** Optional text redactor applied to MCP tool output and error messages. */
   redactText?: (text: string) => string;
 }
@@ -30,7 +30,7 @@ export interface McpExtensionOptions extends ExtensionOptions {
  */
 export class McpExtension extends Extension {
   readonly #manager: McpManager;
-  readonly #servers: readonly McpServerConfig[];
+  readonly #servers: readonly RuntimeMcpServer[];
   readonly #redactText?: (text: string) => string;
   #leases: McpLease[] = [];
   /** 这次装配没就绪的服务器，给工具目录的搜索结果用。 */
@@ -63,14 +63,17 @@ export class McpExtension extends Extension {
       this.#leases.push(lease);
 
       if (lease.status !== "ready") {
-        // 「这台服务器上真的没有那个工具」和「这台服务器没连上」是两件事：
-        // 后者要出现在搜索结果里，否则模型会一直换词重搜。
+        let reason = "failed to start";
+        if (lease.status === "needs-auth") {
+          reason = "needs authorization";
+        } else if (lease.status === "circuit-open") {
+          reason = "circuit breaker open";
+        } else if (lease.status === "degraded") {
+          reason = "temporarily unavailable";
+        }
         this.#unavailable.push({
           server: server.name,
-          reason:
-            lease.status === "needs-auth"
-              ? "needs authorization"
-              : "failed to start",
+          reason,
         });
         continue;
       }

@@ -288,6 +288,13 @@
       "when": 1798174151946,
       "tag": "0040_ancient_fantastic_four",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "6",
+      "when": 1798175887532,
+      "tag": "0041_amusing_the_initiative",
+      "breakpoints": true
     }
   ]
 }

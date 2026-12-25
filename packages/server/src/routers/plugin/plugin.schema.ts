@@ -75,6 +75,11 @@ export const setPluginEnabledInputSchema = z.object({
   enabled: z.boolean(),
 });
 
+export const setPluginRuntimeNameInputSchema = z.object({
+  installId: z.string().trim().min(1),
+  runtimeName: z.string().trim().min(1).nullable(),
+});
+
 export const previewInstallPluginInputSchema = z.object({
   item: registryItemRefSchema,
   pin: requestedPinSchema.optional(),

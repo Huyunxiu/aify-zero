@@ -57,6 +57,10 @@ export const allowRuleSchema = z.discriminatedUnion("kind", [
     kind: z.literal("mcp"),
     toolName: z.string().min(1),
     serverName: z.string().min(1),
+    /** Stable identity of the owning MCP Server (`host:<id>`, `install:<installId>:<serverKey>`, or `repo:<canonicalId>:<serverKey>`). Legacy null/omitted rules match `host` origin only. */
+    serverIdentity: z.string().min(1).nullable().optional(),
+    /** Deterministic digest of `(transport.type, url | command)` captured at grant time. */
+    transportDigest: z.string().min(1).nullable().optional(),
   }),
   z.object({
     kind: z.literal("path"),
@@ -107,7 +111,9 @@ export function allowRuleKey(rule: AllowRule): string {
       return `command:${rule.tool}:${rule.cwd}\u0000${rule.command}`;
     }
     case "mcp": {
-      return `mcp:${rule.serverName}:${rule.toolName}`;
+      const identityPart = rule.serverIdentity ?? "";
+      const transportPart = rule.transportDigest ?? "";
+      return `mcp:${identityPart}:${transportPart}:${rule.serverName}:${rule.toolName}`;
     }
     case "path": {
       return `path:${rule.tool}:${rule.dir}`;
