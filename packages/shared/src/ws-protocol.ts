@@ -60,6 +60,18 @@ export type ArtifactsChangedData = {
   readonly artifactId?: string;
 };
 
+/** An unattended Automation Session downgraded a Project to safe-mode due to Workspace Trust. */
+export const WORKSPACE_TRUST_NOTICE_MESSAGE_TYPE = "workspace.trust.notice";
+
+/** Structured notice broadcast when an unattended run downgrades to safe-mode. */
+export type WorkspaceTrustNoticeData = {
+  readonly sessionId: string;
+  readonly projectId: string;
+  readonly primaryDir: string;
+  readonly reason: "untrusted" | "stale-fingerprint" | "safe-mode";
+  readonly message: string;
+};
+
 /** 一次投递的内容：标题、正文，以及它指向的会话与回合。 */
 export type OutboxDelivery = {
   /** 发件项 id；回执用它。 */
@@ -201,6 +213,40 @@ export function parseArtifactsChanged(data: unknown): ArtifactsChangedData {
   }
 
   return artifactId === undefined ? { sessionId } : { artifactId, sessionId };
+}
+
+/**
+ * Validate one `workspace.trust.notice` payload.
+ *
+ * @param data - The `data` of the message.
+ * @returns The checked payload.
+ * @throws {Error} When any required field is missing or invalid.
+ */
+export function parseWorkspaceTrustNotice(
+  data: unknown
+): WorkspaceTrustNoticeData {
+  if (!isRecord(data)) {
+    throw new Error("ws: workspace.trust.notice data must be an object");
+  }
+
+  const { sessionId, projectId, primaryDir, reason, message } = data;
+  if (
+    !isNonEmptyString(sessionId) ||
+    !isNonEmptyString(projectId) ||
+    !isNonEmptyString(primaryDir) ||
+    !isNonEmptyString(message)
+  ) {
+    throw new Error("ws: workspace.trust.notice has a bad string field");
+  }
+  if (
+    reason !== "untrusted" &&
+    reason !== "stale-fingerprint" &&
+    reason !== "safe-mode"
+  ) {
+    throw new Error("ws: workspace.trust.notice reason is invalid");
+  }
+
+  return { sessionId, projectId, primaryDir, reason, message };
 }
 
 /**

@@ -144,6 +144,34 @@ function isOAuthInput(spec: RawInputSpec): boolean {
   return name.includes("oauth") || desc.includes("oauth");
 }
 
+function coerceMcpDefault(
+  type: ConfigFieldSpec["type"],
+  raw: string | undefined,
+  choices: readonly string[] | undefined,
+  isSecret: boolean | undefined
+): ConfigFieldSpec["default"] {
+  if (raw === undefined || isSecret === true) {
+    return undefined;
+  }
+  if (type === "number") {
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  }
+  if (type === "boolean") {
+    if (raw === "true") {
+      return true;
+    }
+    if (raw === "false") {
+      return false;
+    }
+    return undefined;
+  }
+  if (type === "enum") {
+    return choices?.includes(raw) ? raw : undefined;
+  }
+  return raw;
+}
+
 function toConfigFieldSpec(label: string, spec: RawInputSpec): ConfigFieldSpec {
   const hasChoices = Array.isArray(spec.choices) && spec.choices.length > 0;
   const type: ConfigFieldSpec["type"] = hasChoices
@@ -153,6 +181,12 @@ function toConfigFieldSpec(label: string, spec: RawInputSpec): ConfigFieldSpec {
       : spec.format === "boolean"
         ? "boolean"
         : "string";
+  const coercedDefault = coerceMcpDefault(
+    type,
+    spec.default,
+    spec.choices,
+    spec.isSecret
+  );
 
   return {
     type,
@@ -163,7 +197,7 @@ function toConfigFieldSpec(label: string, spec: RawInputSpec): ConfigFieldSpec {
       : { description: spec.description }),
     ...(spec.isRequired ? { required: true } : {}),
     ...(spec.isSecret ? { secret: true } : {}),
-    ...(spec.default === undefined ? {} : { default: spec.default }),
+    ...(coercedDefault === undefined ? {} : { default: coercedDefault }),
     ...(spec.format === "filepath" ? { format: "path" } : {}),
   };
 }

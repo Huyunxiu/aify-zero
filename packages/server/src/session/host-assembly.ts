@@ -46,6 +46,7 @@ import type { DataPaths } from "../config";
 import { resolveEffectiveMcpServers } from "../mcp/effective";
 import type { MemoryAdapter } from "../memory/adapter";
 import type { PluginService } from "../plugin/plugin.service";
+import type { SessionPluginResolver } from "../plugin/session-plugins";
 import type { BotRepository } from "../routers/bot/bot.repository";
 import { resolveBotForRun } from "../routers/bot/bot.service";
 import type { NormalizedBot } from "../routers/bot/bot.service";
@@ -82,6 +83,8 @@ export interface HostAssemblyDeps {
     PluginService,
     "getActiveMcpServers" | "getActiveReadOnlyDirs" | "skillSource"
   >;
+  /** Three-tier Capability Scope and Workspace Trust resolver for per-session Plugins. */
+  readonly resolveSessionPlugins?: SessionPluginResolver["resolveForSession"];
   /** Host Artifact persistence port, wired when artifact support is enabled. */
   readonly artifacts?: SQLiteArtifactStore;
   readonly env: NodeJS.ProcessEnv;
@@ -160,6 +163,7 @@ interface HostAssemblyInput {
   readonly sandboxConfig: BotSandboxConfig;
   readonly allowRules: readonly AllowRule[];
   readonly purpose: SessionAssemblyPurpose | undefined;
+  readonly sessionKind: SessionKind;
   readonly memory: MemoryPlan | null;
   readonly hostBotId?: string;
   readonly delegatableBots?: readonly DelegatableBot[];
@@ -248,6 +252,7 @@ function hostExtensions(input: {
   readonly disabledGlobalSkills: readonly string[];
   readonly skillHomeDir?: string;
   readonly pluginSkillSource?: PluginService["skillSource"];
+  readonly redactMcpText?: (text: string) => string;
   readonly memoryExtension: Extension | null;
 }): Extension[] {
   const memory = input.memoryExtension === null ? [] : [input.memoryExtension];
@@ -263,6 +268,9 @@ function hostExtensions(input: {
       id: "mcp",
       manager: input.mcpManager,
       servers: input.effectiveMcpServers,
+      ...(input.redactMcpText === undefined
+        ? {}
+        : { redactText: input.redactMcpText }),
     }),
     new SkillExtension({
       id: "filesystem-skills",
@@ -313,13 +321,40 @@ async function assembleHost(
     : undefined;
   const approvalJudgeModel = configuredJudge?.ref ?? configured.ref;
   const timeZone = timeZoneOrHost(settings.timeZone);
+  const skipPluginsForPurpose =
+    input.purpose === "compaction" || input.purpose === "memory-dreaming";
+  const resolvedPlugins =
+    !skipPluginsForPurpose && deps.resolveSessionPlugins !== undefined
+      ? await deps.resolveSessionPlugins({
+          sessionId: input.sessionId,
+          botId: bot.id,
+          botPlugins: bot.plugins,
+          ...(projectId === undefined ? {} : { projectId }),
+          sessionKind: input.sessionKind,
+        })
+      : undefined;
+  const pluginMcpServers = skipPluginsForPurpose
+    ? []
+    : resolvedPlugins !== undefined
+      ? resolvedPlugins.mcpServers
+      : (deps.plugins?.getActiveMcpServers() ?? []);
+  const pluginReadOnlyDirs = skipPluginsForPurpose
+    ? []
+    : resolvedPlugins !== undefined
+      ? resolvedPlugins.readOnlyDirs
+      : (deps.plugins?.getActiveReadOnlyDirs() ?? []);
+  const pluginSkillSource = skipPluginsForPurpose
+    ? undefined
+    : resolvedPlugins !== undefined
+      ? resolvedPlugins.skillSource
+      : deps.plugins?.skillSource;
   const effectiveMcpServers = [
     ...resolveEffectiveMcpServers(
       bot.mcp,
       { env: bot.env, workspaceDir: directories.botWorkspaceDir },
       settings.mcpServers
     ),
-    ...(deps.plugins?.getActiveMcpServers() ?? []),
+    ...pluginMcpServers,
   ];
   const effectiveMcpServerIds = new Set(
     effectiveMcpServers.map((server) => server.id)
@@ -345,7 +380,7 @@ async function assembleHost(
     sandbox: input.sandboxConfig,
     readOnlyDirs: [
       ...skillReadOnlyDirs(directories.botSkillsDir),
-      ...(deps.plugins?.getActiveReadOnlyDirs() ?? []),
+      ...pluginReadOnlyDirs,
     ],
     env: bot.env,
     ...(directories.botIsolatedHomeDir === undefined
@@ -381,9 +416,14 @@ async function assembleHost(
     ...(deps.skillHomeDir === undefined
       ? {}
       : { skillHomeDir: deps.skillHomeDir }),
-    ...(deps.plugins === undefined
-      ? {}
-      : { pluginSkillSource: deps.plugins.skillSource }),
+    ...(pluginSkillSource === undefined ? {} : { pluginSkillSource }),
+    ...(resolvedPlugins !== undefined &&
+    resolvedPlugins.activeSecretValues.length > 0
+      ? {
+          redactMcpText: (text: string) =>
+            resolvedPlugins.redactor.redact(text),
+        }
+      : {}),
     memoryExtension,
   });
   const host: SessionHostConfig = {
@@ -501,6 +541,7 @@ export function createHostAssembly(deps: HostAssemblyDeps) {
       sandboxConfig: bot.sandbox,
       allowRules,
       purpose: input.purpose,
+      sessionKind: sessionKind ?? "main",
       memory,
       hostBotId: bot.id,
       delegatableBots,
@@ -571,6 +612,7 @@ export function createHostAssembly(deps: HostAssemblyDeps) {
       sandboxConfig,
       allowRules,
       purpose: undefined,
+      sessionKind: "subagent",
       memory: {
         kind: "subagent",
         mode: "read",

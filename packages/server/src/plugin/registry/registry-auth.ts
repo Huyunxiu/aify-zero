@@ -1,42 +1,15 @@
+import {
+  isForbiddenHostEnvVar,
+  isSafeSecretTransportUrl,
+  MANAGED_SECRET_ENV_NAME_PATTERN,
+} from "@workspace/shared/plugin";
+
 import { ApiError } from "../../errors";
+import { redactSecrets } from "../secrets/redactor";
 
 const PLACEHOLDER_PATTERN = /\$\{([^}]+)\}/g;
-const ENV_NAME_PATTERN = /^[A-Z_][A-Z0-9_]*$/;
+const ENV_NAME_PATTERN = MANAGED_SECRET_ENV_NAME_PATTERN;
 const SECRET_KEY_PATTERN = /^secret\.([a-zA-Z0-9._-]+)$/;
-
-const FORBIDDEN_ENV_PREFIXES = ["AIFY_"];
-const FORBIDDEN_ENV_EXACT = new Set(["BETTER_AUTH_SECRET", "DATABASE_URL"]);
-
-/** Whether an environment variable name belongs to host internals and is blocked from Registry auth headers. */
-export function isForbiddenRegistryEnvVar(name: string): boolean {
-  if (FORBIDDEN_ENV_EXACT.has(name)) {
-    return true;
-  }
-  return FORBIDDEN_ENV_PREFIXES.some((prefix) => name.startsWith(prefix));
-}
-
-/** Whether `url` uses HTTPS or a loopback host (`localhost`, `127.0.0.1`, `[::1]`). */
-export function isSafeAuthenticatedUrl(rawUrl: string): boolean {
-  let parsed: URL;
-  try {
-    parsed = new URL(rawUrl);
-  } catch {
-    return false;
-  }
-  if (parsed.protocol === "https:") {
-    return true;
-  }
-  if (parsed.protocol !== "http:") {
-    return false;
-  }
-  const host = parsed.hostname.toLowerCase();
-  return (
-    host === "localhost" ||
-    host === "127.0.0.1" ||
-    host === "::1" ||
-    host === "[::1]"
-  );
-}
 
 /** Reject URLs carrying embedded plaintext username/password credentials. */
 export function assertNoUrlCredentials(rawUrl: string): void {
@@ -125,7 +98,7 @@ export function validateRegistryAuthHeaders(
           },
         });
       }
-      if (isForbiddenRegistryEnvVar(expr)) {
+      if (isForbiddenHostEnvVar(expr)) {
         throw new ApiError("REGISTRY_AUTH_INVALID", {
           data: {
             reason: `Environment variable "${expr}" is reserved for host internals and cannot be referenced by a Registry header.`,
@@ -138,7 +111,7 @@ export function validateRegistryAuthHeaders(
   if (
     targetUrl !== undefined &&
     targetUrl.trim() !== "" &&
-    !isSafeAuthenticatedUrl(targetUrl)
+    !isSafeSecretTransportUrl(targetUrl)
   ) {
     throw new ApiError("REGISTRY_AUTH_INVALID", {
       data: {
@@ -216,21 +189,15 @@ export function resolveRegistryAuthHeaders(
   return { headers: resolved, secretValues };
 }
 
-/** Redact active secret values (length >= 4) and their URL-encoded forms from error text. */
+/**
+ * Redact active Registry auth header values and their URL-encoded forms.
+ *
+ * Uses `minLength: 4` for short header tokens while sharing the single
+ * redactor engine with Managed Secret runtime redaction (`minLength: 8`).
+ */
 export function redactRegistrySecrets(
   text: string,
   secretValues: readonly string[]
 ): string {
-  let output = text;
-  for (const secret of secretValues) {
-    if (secret.length < 4) {
-      continue;
-    }
-    output = output.replaceAll(secret, "[REDACTED]");
-    const encoded = encodeURIComponent(secret);
-    if (encoded !== secret) {
-      output = output.replaceAll(encoded, "[REDACTED]");
-    }
-  }
-  return output;
+  return redactSecrets(text, secretValues, { minLength: 4 });
 }

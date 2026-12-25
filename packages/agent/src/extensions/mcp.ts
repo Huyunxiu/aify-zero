@@ -14,6 +14,8 @@ export interface McpExtensionOptions extends ExtensionOptions {
   /** 进程级连接管理器，由宿主持有。 */
   manager: McpManager;
   servers: readonly McpServerConfig[];
+  /** Optional text redactor applied to MCP tool output and error messages. */
+  redactText?: (text: string) => string;
 }
 
 /**
@@ -29,6 +31,7 @@ export interface McpExtensionOptions extends ExtensionOptions {
 export class McpExtension extends Extension {
   readonly #manager: McpManager;
   readonly #servers: readonly McpServerConfig[];
+  readonly #redactText?: (text: string) => string;
   #leases: McpLease[] = [];
   /** 这次装配没就绪的服务器，给工具目录的搜索结果用。 */
   #unavailable: CatalogUnavailable[] = [];
@@ -37,6 +40,7 @@ export class McpExtension extends Extension {
     super(options);
     this.#manager = options.manager;
     this.#servers = options.servers;
+    this.#redactText = options.redactText;
   }
 
   async init(api: ExtensionAPI): Promise<void> {
@@ -81,6 +85,9 @@ export class McpExtension extends Extension {
               definition,
               call: (input, options) =>
                 lease.callTool(definition.name, input, options),
+              ...(this.#redactText === undefined
+                ? {}
+                : { redactText: this.#redactText }),
             }),
             {
               exposure: mcpExposureType(server),

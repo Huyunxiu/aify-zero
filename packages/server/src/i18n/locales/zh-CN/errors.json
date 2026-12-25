@@ -75,5 +75,9 @@
   "PLUGIN_DISTRIBUTION_UNSUPPORTED": "当前主机不支持所选的 MCP 服务器分发形态。",
   "PLUGIN_DEPENDENCY_CYCLE": "检测到循环注册源依赖，已阻止安装。",
   "PLUGIN_DEPENDENCY_CONFLICT": "存在注册源依赖版本冲突，已阻止安装。",
-  "PLUGIN_HAS_DEPENDENTS": "该安装记录仍被其他已安装插件依赖，无法直接卸载。"
+  "PLUGIN_HAS_DEPENDENTS": "该安装记录仍被其他已安装插件依赖，无法直接卸载。",
+  "PLUGIN_CONFIG_INVALID": "插件配置值不合法。",
+  "PLUGIN_SECRET_INVALID": "托管密钥绑定或传输方式不合法。",
+  "PLUGIN_SECRET_MASTER_KEY_INVALID": "托管密钥主密钥格式不合法。",
+  "WORKSPACE_TRUST_MANIFEST_INVALID": "仓库中的 .aify-zero/plugins.json 格式不合法。"
 }

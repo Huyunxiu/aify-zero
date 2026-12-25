@@ -198,6 +198,40 @@ export const botMcpConfigSchema = z
   })
   .strict();
 
+/** How a Bot activates installed Plugins and standalone Registry Items (ADR 0089). */
+export const BOT_PLUGIN_MODES = ["all", "selected"] as const;
+
+export type BotPluginMode = (typeof BOT_PLUGIN_MODES)[number];
+
+/** Single source of truth for Plugin activation on a Bot. */
+export type BotPluginsConfig = {
+  mode: BotPluginMode;
+  installIds: string[];
+  disabledInstallIds: string[];
+};
+
+/** Custom Bots start isolated with no Plugins activated until assigned. */
+export const CUSTOM_BOT_PLUGINS_CONFIG: BotPluginsConfig = {
+  mode: "selected",
+  installIds: [],
+  disabledInstallIds: [],
+};
+
+/** The Default Bot follows global installs (`defaultForAllBots: true`) and can disable individually. */
+export const DEFAULT_BOT_PLUGINS_CONFIG: BotPluginsConfig = {
+  mode: "all",
+  installIds: [],
+  disabledInstallIds: [],
+};
+
+export const botPluginsConfigSchema = z
+  .object({
+    mode: z.enum(BOT_PLUGIN_MODES),
+    installIds: z.array(z.string().min(1)),
+    disabledInstallIds: z.array(z.string().min(1)),
+  })
+  .strict();
+
 export const botCompactionOverrideSchema = z
   .object({
     auto: z.boolean().optional(),
@@ -284,6 +318,7 @@ export type BotConfig = {
   sandbox: BotSandboxConfig;
   skills: BotSkillsConfig;
   mcp: BotMcpConfig;
+  plugins: BotPluginsConfig;
   delegation: BotDelegationConfig;
   includeGlobalContext: boolean;
   compaction: BotCompactionOverride | null;

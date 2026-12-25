@@ -75,5 +75,9 @@
   "PLUGIN_DISTRIBUTION_UNSUPPORTED": "The selected MCP Server distribution is not available on this host.",
   "PLUGIN_DEPENDENCY_CYCLE": "A circular registry dependency was detected.",
   "PLUGIN_DEPENDENCY_CONFLICT": "A registry dependency version conflict blocks installation.",
-  "PLUGIN_HAS_DEPENDENTS": "This Install Record is still required by other installed Plugins."
+  "PLUGIN_HAS_DEPENDENTS": "This Install Record is still required by other installed Plugins.",
+  "PLUGIN_CONFIG_INVALID": "The Plugin configuration value is invalid.",
+  "PLUGIN_SECRET_INVALID": "The Managed Secret binding or transport is invalid.",
+  "PLUGIN_SECRET_MASTER_KEY_INVALID": "The Managed Secret master key is invalid.",
+  "WORKSPACE_TRUST_MANIFEST_INVALID": "The repository .aify-zero/plugins.json file is invalid."
 }

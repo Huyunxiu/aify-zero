@@ -9,6 +9,7 @@ import type {
   BotDelegationConfig,
   BotDetail,
   BotMcpConfig,
+  BotPluginsConfig,
   BotSandboxConfig,
   BotSkillsConfig,
   BotSummary,
@@ -18,15 +19,18 @@ import {
   botCompactionOverrideSchema,
   botDelegationConfigSchema,
   botEffortSchema,
+  botPluginsConfigSchema,
   botSandboxConfigSchema,
   botSkillsConfigSchema,
   botToolGroupsSchema,
+  CUSTOM_BOT_PLUGINS_CONFIG,
   CUSTOM_BOT_TOOL_GROUPS,
   dedupeAllowRules,
   DEFAULT_APPROVAL_POLICY,
   DEFAULT_BOT_ID,
   DEFAULT_BOT_MCP_CONFIG,
   DEFAULT_BOT_NAME,
+  DEFAULT_BOT_PLUGINS_CONFIG,
   DEFAULT_BOT_SANDBOX_CONFIG,
   DEFAULT_BOT_SKILLS_CONFIG,
   DEFAULT_BOT_TOOL_GROUPS,
@@ -81,6 +85,7 @@ export interface NormalizedBot {
   env: Record<string, string>;
   skills: BotSkillsConfig;
   mcp: BotMcpConfig;
+  plugins: BotPluginsConfig;
   delegation: BotDelegationConfig;
   includeGlobalContext: boolean;
   compaction: BotCompactionOverride | null;
@@ -135,12 +140,23 @@ export function normalizeBotRow(row: BotModel): NormalizedBot {
   const parsedEffort = botEffortSchema.safeParse(row.defaultEffort);
   const parsedSandbox = botSandboxConfigSchema.safeParse(row.sandbox);
   const parsedSkills = botSkillsConfigSchema.safeParse(row.skills);
+  const parsedPlugins = botPluginsConfigSchema.safeParse(row.plugins);
   const parsedDelegation = botDelegationConfigSchema.safeParse(row.delegation);
   const parsedCompaction = row.compaction
     ? botCompactionOverrideSchema.safeParse(row.compaction)
     : undefined;
 
   const isDefault = row.id === DEFAULT_BOT_ID;
+  const fallbackPlugins = isDefault
+    ? { ...DEFAULT_BOT_PLUGINS_CONFIG }
+    : { ...CUSTOM_BOT_PLUGINS_CONFIG };
+  const normalizedPlugins: BotPluginsConfig = parsedPlugins.success
+    ? {
+        mode: parsedPlugins.data.mode,
+        installIds: [...new Set(parsedPlugins.data.installIds)],
+        disabledInstallIds: [...new Set(parsedPlugins.data.disabledInstallIds)],
+      }
+    : fallbackPlugins;
 
   return {
     id: row.id,
@@ -169,6 +185,7 @@ export function normalizeBotRow(row: BotModel): NormalizedBot {
       ? parsedSkills.data
       : { ...DEFAULT_BOT_SKILLS_CONFIG },
     mcp: parseBotMcpConfig(row.mcp),
+    plugins: normalizedPlugins,
     delegation: parsedDelegation.success
       ? parsedDelegation.data
       : noneDelegation(),
@@ -220,6 +237,7 @@ export function toBotDetail(bot: NormalizedBot, paths: DataPaths): BotDetail {
     sandbox: bot.sandbox,
     skills: bot.skills,
     mcp: bot.mcp,
+    plugins: bot.plugins,
     delegation: bot.delegation,
     includeGlobalContext: bot.includeGlobalContext,
     compaction: bot.compaction,
@@ -248,6 +266,7 @@ export async function ensureDefaultBot(
     env: {},
     skills: { globalMode: "all", globalNames: [] },
     mcp: { globalMode: "all", globalServerIds: [], servers: [] },
+    plugins: { ...DEFAULT_BOT_PLUGINS_CONFIG },
     delegation: noneDelegation(),
     includeGlobalContext: true,
   });
@@ -296,6 +315,8 @@ export interface BotServiceDeps {
   readonly paths: DataPaths;
   /** Override the host home directory containing global skill roots (used by tests). */
   readonly skillHomeDir?: string;
+  /** Cascade hook invoked after a Bot is soft-deleted (clears Bot-scoped Plugin config/secrets). */
+  readonly onBotDeleted?: (botId: string) => Promise<void> | void;
 }
 
 /**
@@ -365,6 +386,7 @@ export function createBotService(deps: BotServiceDeps) {
           globalMode: bot.mcp.globalMode,
           globalServerIds: bot.mcp.globalServerIds,
         },
+        plugins: bot.plugins,
       };
     });
   };
@@ -475,6 +497,13 @@ export function createBotService(deps: BotServiceDeps) {
       includeGlobalContext: input.includeGlobalContext ?? false,
       skills,
       mcp,
+      plugins: input.plugins
+        ? {
+            mode: input.plugins.mode,
+            installIds: [...new Set(input.plugins.installIds)],
+            disabledInstallIds: [...new Set(input.plugins.disabledInstallIds)],
+          }
+        : { ...CUSTOM_BOT_PLUGINS_CONFIG },
       delegation: normalizeDelegation(input.delegation, id),
       toolGroups,
       sandbox,
@@ -574,6 +603,17 @@ export function createBotService(deps: BotServiceDeps) {
         : { includeGlobalContext: input.includeGlobalContext }),
       ...(input.skills === undefined ? {} : { skills: input.skills }),
       ...(input.mcp === undefined ? {} : { mcp: nextMcp }),
+      ...(input.plugins === undefined
+        ? {}
+        : {
+            plugins: {
+              mode: input.plugins.mode,
+              installIds: [...new Set(input.plugins.installIds)],
+              disabledInstallIds: [
+                ...new Set(input.plugins.disabledInstallIds),
+              ],
+            },
+          }),
       ...(input.delegation === undefined
         ? {}
         : { delegation: normalizeDelegation(input.delegation, current.id) }),
@@ -673,6 +713,7 @@ export function createBotService(deps: BotServiceDeps) {
     );
 
     await deps.bots.softDeleteRow(botId, new Date());
+    await deps.onBotDeleted?.(botId);
 
     if (deleteFiles === true) {
       const botsRoot = resolve(deps.paths.getBotsRootDir());
@@ -773,6 +814,68 @@ export function createBotService(deps: BotServiceDeps) {
     return undefined;
   };
 
+  /** Remove deleted Install Record ids from every active Bot's plugin bindings. */
+  const removePluginsFromAllBots = async (
+    installIds: readonly string[]
+  ): Promise<void> => {
+    if (installIds.length === 0) {
+      return;
+    }
+    const removed = new Set(installIds);
+    const rows = await deps.bots.listActive();
+    for (const row of rows) {
+      const bot = normalizeBotRow(row);
+      const nextInstallIds = bot.plugins.installIds.filter(
+        (id) => !removed.has(id)
+      );
+      const nextDisabledIds = bot.plugins.disabledInstallIds.filter(
+        (id) => !removed.has(id)
+      );
+      if (
+        nextInstallIds.length !== bot.plugins.installIds.length ||
+        nextDisabledIds.length !== bot.plugins.disabledInstallIds.length
+      ) {
+        await deps.bots.updateRow(bot.id, {
+          plugins: {
+            mode: bot.plugins.mode,
+            installIds: nextInstallIds,
+            disabledInstallIds: nextDisabledIds,
+          },
+        });
+        deps.notifyBotsChanged({ action: "updated", botId: bot.id });
+      }
+    }
+  };
+
+  /** Add an Install Record id directly onto targeted Bots (when `defaultForAllBots === false`). */
+  const assignPluginToBots = async (
+    installId: string,
+    botIds: readonly string[]
+  ): Promise<void> => {
+    const uniqueBotIds = [...new Set(botIds)];
+    for (const botId of uniqueBotIds) {
+      const row = await deps.bots.findById(botId);
+      if (!row) {
+        continue;
+      }
+      const bot = normalizeBotRow(row);
+      const nextInstallIds = [
+        ...new Set([...bot.plugins.installIds, installId]),
+      ];
+      const nextDisabledIds = bot.plugins.disabledInstallIds.filter(
+        (id) => id !== installId
+      );
+      await deps.bots.updateRow(bot.id, {
+        plugins: {
+          mode: bot.plugins.mode,
+          installIds: nextInstallIds,
+          disabledInstallIds: nextDisabledIds,
+        },
+      });
+      deps.notifyBotsChanged({ action: "updated", botId: bot.id });
+    }
+  };
+
   return {
     ensureDefaultBot: () => ensureDefaultBot(deps.bots),
     resolveBotForRun: (botId?: string) => resolveBotForRun(deps.bots, botId),
@@ -786,6 +889,8 @@ export function createBotService(deps: BotServiceDeps) {
     updateBot,
     updateBotGlobalMcp,
     deleteBot,
+    removePluginsFromAllBots,
+    assignPluginToBots,
     listBotSkills,
     listGlobalSkills: () => listGlobalSkills(deps.skillHomeDir),
     getBotMcpStatuses,

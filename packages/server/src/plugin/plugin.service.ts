@@ -18,6 +18,7 @@ import type {
 import type { DataPaths } from "../config";
 import { ApiError } from "../errors";
 import type { McpHost } from "../mcp/host";
+import type { PluginConfigService } from "./config/plugin-config.service";
 import type { InstallRecordRepository } from "./install-record.repository";
 import { createLocalLinkWatcher } from "./local-link-watcher";
 import { loadPluginDirectory } from "./manifest-loader";
@@ -70,6 +71,13 @@ export interface CreatePluginServiceOptions {
   readonly repo: InstallRecordRepository;
   readonly paths: DataPaths;
   readonly mcpHost: Pick<McpHost, "reconcile" | "forgetPlugin">;
+  readonly configService?: PluginConfigService;
+  readonly onRecordsEvicted?: (
+    evicted: readonly {
+      readonly installId: string;
+      readonly canonicalId: string;
+    }[]
+  ) => Promise<void> | void;
   readonly currentHostVersion?: string;
 }
 
@@ -81,7 +89,8 @@ function slugifySegment(raw: string): string {
     .replaceAll(/^-+|-+$/g, "");
 }
 
-function suffixWithHash(base: string, hashSeed: string): string {
+/** Derive a deterministic 4-hex suffixed MCP server name within the 32-char limit. */
+export function suffixMcpServerName(base: string, hashSeed: string): string {
   const hash = createHash("sha256").update(hashSeed).digest("hex").slice(0, 4);
   const prefix = base.slice(0, 27).replaceAll(/[-_]+$/g, "") || "plugin";
   return `${prefix}-${hash}`;
@@ -108,7 +117,7 @@ export function buildPluginMcpServerName(input: {
     return base;
   }
 
-  return suffixWithHash(base, `${input.canonicalId}:${input.serverKey}`);
+  return suffixMcpServerName(base, `${input.canonicalId}:${input.serverKey}`);
 }
 
 /**
@@ -197,7 +206,7 @@ export function mapLoadFailureToApiError(
  * debounced hot reload, and MCP Host reconciliation.
  */
 export function createPluginService(options: CreatePluginServiceOptions) {
-  const { repo, paths, mcpHost } = options;
+  const { repo, paths, mcpHost, configService, onRecordsEvicted } = options;
   const currentHostVersion = options.currentHostVersion ?? DEFAULT_HOST_VERSION;
 
   const recordsById = new Map<string, InstallRecord>();
@@ -254,11 +263,11 @@ export function createPluginService(options: CreatePluginServiceOptions) {
    *   so `McpHost.reconcile` closes connections while preserving stored OAuth credentials.
    * - Uninstalled plugins are omitted so `McpHost.reconcile` cleans up both connections and credentials.
    */
-  const rebuildMcpSnapshots = (): {
+  const rebuildMcpSnapshots = async (): Promise<{
     readonly active: McpServerConfig[];
     readonly reconcile: McpServerConfig[];
     readonly namesById: Map<string, string>;
-  } => {
+  }> => {
     const active: McpServerConfig[] = [];
     const reconcile: McpServerConfig[] = [];
     const namesById = new Map<string, string>();
@@ -269,38 +278,62 @@ export function createPluginService(options: CreatePluginServiceOptions) {
       if (snapshot) {
         const disabled = new Set(record.disabledComponents);
         const pluginConfigs: McpServerConfig[] = [];
+        const resolvedByKey = new Map<
+          string,
+          LoadedPluginMcpServer | undefined
+        >();
 
-        for (const spec of snapshot.mcpServers) {
-          const id = pluginMcpServerId(record.installId, spec.serverKey);
+        if (configService !== undefined && snapshot.mcpServers.length > 0) {
+          const runtime = await configService.resolvePluginRuntime({
+            canonicalId: record.canonicalId,
+            schema: snapshot.manifest.config ?? {},
+            mcpServers: snapshot.mcpServers,
+            hooks: snapshot.hooks,
+          });
+          for (const ready of runtime.readyMcpServers) {
+            resolvedByKey.set(ready.serverKey, ready);
+          }
+        }
+
+        for (const rawSpec of snapshot.mcpServers) {
+          const id = pluginMcpServerId(record.installId, rawSpec.serverKey);
           let name = resolvePluginMcpRuntimeName({
             kind: record.kind,
             canonicalId: record.canonicalId,
             pluginName: snapshot.manifest.name,
-            serverKey: spec.serverKey,
+            serverKey: rawSpec.serverKey,
             serverCount: snapshot.mcpServers.length,
             runtimeName: record.runtimeName,
           });
           if (seenNames.has(name)) {
-            name = suffixWithHash(
+            name = suffixMcpServerName(
               name,
-              `${record.installId}:${spec.serverKey}`
+              `${record.installId}:${rawSpec.serverKey}`
             );
           }
           seenNames.add(name);
           namesById.set(id, name);
 
+          const resolvedSpec =
+            configService === undefined
+              ? rawSpec
+              : resolvedByKey.get(rawSpec.serverKey);
+          const effectiveSpec = resolvedSpec ?? rawSpec;
           const isEnabled =
             record.enabled &&
             record.status === "active" &&
-            !disabled.has(`mcp:${spec.serverKey}`);
+            !disabled.has(`mcp:${rawSpec.serverKey}`) &&
+            resolvedSpec !== undefined;
           const config: McpServerConfig = {
             id,
             name,
             enabled: isEnabled,
             autoApprove: false,
             exposure: "deferred",
-            ...(spec.auth === undefined ? {} : { auth: spec.auth }),
-            transport: spec.transport,
+            ...(effectiveSpec.auth === undefined
+              ? {}
+              : { auth: effectiveSpec.auth }),
+            transport: effectiveSpec.transport,
           };
           pluginConfigs.push(config);
           reconcile.push(config);
@@ -328,7 +361,7 @@ export function createPluginService(options: CreatePluginServiceOptions) {
 
   const reconcileMcp = async (): Promise<void> => {
     const previous = reconcileMcpSnapshot;
-    const next = rebuildMcpSnapshots();
+    const next = await rebuildMcpSnapshots();
     activeMcpSnapshot = next.active;
     reconcileMcpSnapshot = next.reconcile;
     resolvedMcpNamesById = next.namesById;
@@ -672,7 +705,18 @@ export function createPluginService(options: CreatePluginServiceOptions) {
 
     /** Evict in-memory state, watcher, and MCP credentials for deleted records (caller holds serialization queue). */
     async evictRecordsUnlocked(installIds: readonly string[]): Promise<void> {
+      const evicted: {
+        readonly installId: string;
+        readonly canonicalId: string;
+      }[] = [];
       for (const installId of installIds) {
+        const record = recordsById.get(installId);
+        if (record) {
+          evicted.push({
+            installId: record.installId,
+            canonicalId: record.canonicalId,
+          });
+        }
         watcher.unwatch(installId);
         recordsById.delete(installId);
         snapshotsById.delete(installId);
@@ -680,7 +724,49 @@ export function createPluginService(options: CreatePluginServiceOptions) {
         lastKnownMcpByInstallId.delete(installId);
         await mcpHost.forgetPlugin(installId);
       }
+      if (evicted.length > 0) {
+        await onRecordsEvicted?.(evicted);
+      }
       await reconcileMcp();
+    },
+
+    /** Recompute Operator-scope MCP snapshots and reconcile `McpHost` after config or secret edits. */
+    async reconcileMcp(): Promise<void> {
+      await serialize(async () => {
+        await reconcileMcp();
+      });
+    },
+
+    /** Return loaded runtime snapshot for one Install Record, or null when broken/unloaded. */
+    getLoadedSnapshot(installId: string): LoadedPluginSnapshot | null {
+      return snapshotsById.get(installId) ?? null;
+    },
+
+    /** Return declared `config` schema for one installed canonicalId, if loaded. */
+    getManifestSchema(canonicalId: string) {
+      for (const record of recordsById.values()) {
+        if (record.canonicalId === canonicalId) {
+          return snapshotsById.get(record.installId)?.manifest.config;
+        }
+      }
+    },
+
+    /** Return all currently loaded Install Records with their parsed snapshots for per-session scope resolution. */
+    listLoadedRecords(): readonly {
+      readonly record: InstallRecord;
+      readonly snapshot: LoadedPluginSnapshot;
+    }[] {
+      const items: {
+        readonly record: InstallRecord;
+        readonly snapshot: LoadedPluginSnapshot;
+      }[] = [];
+      for (const record of recordsById.values()) {
+        const snapshot = snapshotsById.get(record.installId);
+        if (snapshot) {
+          items.push({ record, snapshot });
+        }
+      }
+      return items;
     },
 
     /** Synchronize in-memory ledger cache for records whose metadata changed in DB (caller holds serialization queue). */

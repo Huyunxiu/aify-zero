@@ -21,7 +21,9 @@ import { logger } from "@workspace/shared/logger";
 import {
   DEFAULT_HOST_VERSION,
   HOST_VERSION_ENV,
+  isValidGitCommitSha,
   isValidSemver,
+  isValidSemverRange,
 } from "@workspace/shared/plugin";
 
 import { createAuthService } from "./auth";
@@ -32,6 +34,8 @@ import { createMcpHost } from "./mcp/host";
 import type { MemoryLifecycleEvent } from "./memory/adapter";
 import { createMarkdownDreamingAdapter } from "./memory/markdown-dreaming";
 import { createOutboxChannels, createOutboxDispatcher } from "./outbox";
+import { createPluginConfigRepository } from "./plugin/config/plugin-config.repository";
+import { createPluginConfigService } from "./plugin/config/plugin-config.service";
 import { createInstallRecordRepository } from "./plugin/install-record.repository";
 import { createPluginInstallManager } from "./plugin/installer/install-manager";
 import { createPluginService } from "./plugin/plugin.service";
@@ -44,6 +48,11 @@ import type {
   RuntimeProbePort,
   SkillsClientPort,
 } from "./plugin/registry/types";
+import { createHostMasterKeyProvider } from "./plugin/secrets/master-key";
+import { createSecretManager } from "./plugin/secrets/secret-manager";
+import { createSessionPluginResolver } from "./plugin/session-plugins";
+import { createWorkspaceTrustRepository } from "./plugin/trust/workspace-trust.repository";
+import { createWorkspaceTrustService } from "./plugin/trust/workspace-trust.service";
 import { createAutomationToolsPort } from "./routers/automation/automation-tools";
 import { createAutomationService } from "./routers/automation/automation.service";
 import { createBotToolsPort } from "./routers/bot/bot-tools";
@@ -76,6 +85,7 @@ import { SQLiteStore } from "./storage/sqlite-store";
 import {
   createArtifactsChangedChannel,
   createBotsChangedChannel,
+  createWorkspaceTrustNoticeChannel,
 } from "./ws-channel";
 
 const SCAN_MS_ENV = "AIFY_TIMER_SCAN_MS";
@@ -165,6 +175,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
   const outboxChannels = createOutboxChannels();
   const botsChanged = createBotsChangedChannel();
   const artifactsChanged = createArtifactsChangedChannel();
+  const workspaceTrustNotices = createWorkspaceTrustNoticeChannel();
   const artifactStore = new SQLiteArtifactStore(options.db, paths, {
     onChanged: (event) => artifactsChanged.emit(event),
   });
@@ -207,17 +218,50 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
   const projectRepo = createProjectRepository(options.db);
   const dictRepo = createDictRepository(options.db);
   const projectService = createProjectService(projectRepo);
+  const masterKeyProvider = createHostMasterKeyProvider({
+    dataDir: options.dataDir,
+    env,
+  });
+  const secretManager = createSecretManager({
+    db: options.db,
+    masterKeyProvider,
+    env,
+  });
   const mcpHost = createMcpHost({
     db: options.db,
+    redactText: (text) => secretManager.redactKnownSecrets(text),
     ...(options.createMcpConnection === undefined
       ? {}
       : { createConnection: options.createMcpConnection }),
   });
   const installRecordRepo = createInstallRecordRepository(options.db);
+  const pluginConfigRepo = createPluginConfigRepository(options.db);
+  const pluginConfigService = createPluginConfigService({
+    configRepo: pluginConfigRepo,
+    secrets: secretManager,
+  });
+  const botPluginHooks: {
+    removeFromAllBots?: (installIds: readonly string[]) => Promise<void>;
+    assignToBots?: (
+      installId: string,
+      botIds: readonly string[]
+    ) => Promise<void>;
+  } = {};
   const pluginService = createPluginService({
     repo: installRecordRepo,
     paths,
     mcpHost,
+    configService: pluginConfigService,
+    onRecordsEvicted: async (evicted) => {
+      const installIds = evicted.map((e) => e.installId);
+      await Promise.all([
+        ...evicted.map((e) =>
+          pluginConfigService.deleteByCanonicalId(e.canonicalId)
+        ),
+        botPluginHooks.removeFromAllBots?.(installIds),
+        projectRepo.removePluginsFromAllProjects(installIds),
+      ]);
+    },
     currentHostVersion: hostVersion,
   });
   const registrySourceRepo = createRegistrySourceRepository(options.db);
@@ -247,7 +291,75 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     paths,
     registryService,
     pluginService,
+    assignPluginToBots: async (installId, botIds) => {
+      await botPluginHooks.assignToBots?.(installId, botIds);
+    },
     currentHostVersion: hostVersion,
+  });
+  const workspaceTrustRepo = createWorkspaceTrustRepository(options.db);
+  const workspaceTrustService = createWorkspaceTrustService({
+    trustRepo: workspaceTrustRepo,
+    projects: projectRepo,
+    installRecords: installRecordRepo,
+    registrySources: registrySourceRepo,
+    paths,
+    getPluginManifestSchema: (canonicalId) =>
+      pluginService.getManifestSchema(canonicalId),
+    currentHostVersion: hostVersion,
+    installExternalItem: async ({
+      canonicalId,
+      version,
+      registry,
+      projectRegistries,
+    }) => {
+      const pin =
+        version === undefined
+          ? undefined
+          : isValidGitCommitSha(version)
+            ? { commitSha: version }
+            : isValidSemver(version)
+              ? { version }
+              : isValidSemverRange(version)
+                ? { range: version }
+                : { version };
+      await pluginInstallManager.install({
+        item: {
+          canonicalId,
+          kind: "plugin",
+          ...(registry === undefined ? {} : { namespace: registry }),
+        },
+        // Project-declared installs stay scoped to Projects that declare them; never leak globally to Default Bot.
+        defaultForAllBots: false,
+        ...(pin === undefined ? {} : { pin }),
+        ...(projectRegistries.size === 0
+          ? {}
+          : { ephemeralRegistries: projectRegistries }),
+      });
+    },
+    onSafeModeDowngrade: async (notice) => {
+      workspaceTrustNotices.emit(notice);
+      try {
+        await store.appendSessionEvent({
+          sessionId: notice.sessionId,
+          event: {
+            type: "workspace.trust.safe_mode",
+            at: Date.now(),
+            payload: notice,
+          },
+        });
+      } catch (error) {
+        logger.warn(
+          `[workspace-trust] failed to record safe-mode event for session ${notice.sessionId}`,
+          error
+        );
+      }
+    },
+  });
+  const sessionPluginResolver = createSessionPluginResolver({
+    pluginService,
+    configService: pluginConfigService,
+    trustService: workspaceTrustService,
+    projects: projectRepo,
   });
   const auth = createAuthService({
     dataDir: options.dataDir,
@@ -329,6 +441,8 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     paths,
     memoryAdapter,
     plugins: pluginService,
+    resolveSessionPlugins: (input) =>
+      sessionPluginResolver.resolveForSession(input),
     artifacts: artifactStore,
     env,
     ...(options.skillHomeDir === undefined
@@ -474,10 +588,15 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     ...(options.skillHomeDir === undefined
       ? {}
       : { skillHomeDir: options.skillHomeDir }),
+    onBotDeleted: async (botId) => {
+      await pluginConfigService.deleteByScope({ scope: "bot", scopeId: botId });
+    },
     notifyBotsChanged: (data) => {
       botsChanged.emit(data);
     },
   });
+  botPluginHooks.removeFromAllBots = botService.removePluginsFromAllBots;
+  botPluginHooks.assignToBots = botService.assignPluginToBots;
 
   const automationService = createAutomationService({
     store: automationStore,
@@ -630,6 +749,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     outboxChannels,
     botsChanged,
     artifactsChanged,
+    workspaceTrustNotices,
     outboxDispatcher,
     timerScheduler,
     automationStore,
@@ -641,6 +761,13 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     mcpHost,
     installRecordRepo,
     pluginService,
+    masterKeyProvider,
+    secretManager,
+    pluginConfigRepo,
+    pluginConfigService,
+    workspaceTrustRepo,
+    workspaceTrustService,
+    sessionPluginResolver,
     registrySourceRepo,
     registryCache,
     registryService,

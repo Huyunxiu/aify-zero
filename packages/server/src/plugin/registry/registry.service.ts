@@ -177,7 +177,10 @@ export function createRegistryService(options: CreateRegistryServiceOptions) {
 
     async resolve(
       itemRef: RegistryItemRef,
-      pin?: RequestedPin
+      pin?: RequestedPin,
+      resolveOptions?: {
+        readonly ephemeralRegistries?: ReadonlyMap<string, string>;
+      }
     ): Promise<ResolvedRegistryItem> {
       // Ad-hoc direct local directory install (managed-copy).
       if (itemRef.directLocalPath !== undefined) {
@@ -226,6 +229,25 @@ export function createRegistryService(options: CreateRegistryServiceOptions) {
 
       const source = await options.repo.findStoredByNamespace(namespace);
       if (!source) {
+        const ephemeralUrl =
+          resolveOptions?.ephemeralRegistries?.get(namespace);
+        if (ephemeralUrl !== undefined) {
+          const synthetic: StoredRegistrySource = {
+            sourceId: `project-ephemeral:${namespace}`,
+            namespace,
+            displayName: `Project Registry ${namespace}`,
+            adapterKind: "aify-json",
+            url: ephemeralUrl,
+            enabled: true,
+            builtinPreset: false,
+            authHeaders: {},
+            config: {},
+            createdAt: 0,
+            updatedAt: 0,
+          };
+          const adapter = createAdapterForSource(synthetic);
+          return await adapter.resolve(itemRef, pin);
+        }
         throw new ApiError("REGISTRY_NOT_FOUND", {
           data: { identifier: namespace },
         });

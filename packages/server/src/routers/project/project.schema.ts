@@ -1,6 +1,7 @@
 import { isAbsolute, resolve } from "node:path";
 
 import { allowRuleSchema } from "@workspace/agent-client";
+import { projectPluginsConfigSchema } from "@workspace/shared/plugin";
 import z from "zod";
 
 /**
@@ -55,8 +56,18 @@ export const projectUpdateSchema = z
     projectId: z.string(),
     ...projectFields,
     allowRules: z.array(allowRuleSchema).optional(),
+    plugins: projectPluginsConfigSchema.optional(),
   })
   .refine(dirsAreDistinct, distinctDirsOptions);
+
+export const projectIdInputSchema = z.object({
+  projectId: z.string().trim().min(1),
+});
+
+export const approveWorkspaceTrustInputSchema = z.object({
+  projectId: z.string().trim().min(1),
+  installMissingExternal: z.boolean().optional(),
+});
 
 export type ProjectCreateInput = z.infer<typeof projectCreateSchema>;
 export type ProjectUpdateInput = z.infer<typeof projectUpdateSchema>;

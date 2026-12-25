@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { isRedirect } from "@tanstack/react-router";
 import {
+  CUSTOM_BOT_PLUGINS_CONFIG,
   DEFAULT_BOT_DELEGATION_CONFIG,
   DEFAULT_BOT_SANDBOX_CONFIG,
   DEFAULT_BOT_TOOL_GROUPS,
@@ -222,6 +223,7 @@ describe("Capabilities Skills view", () => {
         globalServerIds: [],
         servers: [],
       },
+      plugins: CUSTOM_BOT_PLUGINS_CONFIG,
       delegation: DEFAULT_BOT_DELEGATION_CONFIG,
       includeGlobalContext: true,
       compaction: null,

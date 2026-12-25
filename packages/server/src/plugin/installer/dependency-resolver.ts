@@ -107,14 +107,20 @@ export async function resolveInstallDag(params: {
   readonly rootPin?: RequestedPin;
   readonly registryService: Pick<RegistryService, "resolve">;
   readonly existingRecords: readonly InstallRecord[];
+  readonly ephemeralRegistries?: ReadonlyMap<string, string>;
 }): Promise<ResolvedInstallDag> {
   const existingByCanonical = new Map(
     params.existingRecords.map((record) => [record.canonicalId, record])
   );
+  const resolveOpts =
+    params.ephemeralRegistries === undefined
+      ? undefined
+      : { ephemeralRegistries: params.ephemeralRegistries };
 
   const rootArtifact = await params.registryService.resolve(
     params.rootRef,
-    params.rootPin
+    params.rootPin,
+    resolveOpts
   );
   if (existingByCanonical.has(rootArtifact.canonicalId)) {
     throw new ApiError("PLUGIN_ALREADY_INSTALLED", {
@@ -291,7 +297,8 @@ export async function resolveInstallDag(params: {
 
           const unified = await params.registryService.resolve(
             { canonicalId: depCanonicalId },
-            { version: sharedVersion }
+            { version: sharedVersion },
+            resolveOpts
           );
           // Prune stale edges and constraints from the superseded version before re-expanding.
           pruneOutgoingEdges(depCanonicalId);
@@ -304,7 +311,8 @@ export async function resolveInstallDag(params: {
         // 3. Newly discovered dependency: resolve and recurse.
         const resolvedDep = await params.registryService.resolve(
           { canonicalId: depCanonicalId },
-          depRequestedPin
+          depRequestedPin,
+          resolveOpts
         );
         if (!pinSatisfiesConstraint(resolvedDep.pin, rawConstraint)) {
           throw new ApiError("PLUGIN_DEPENDENCY_CONFLICT", {

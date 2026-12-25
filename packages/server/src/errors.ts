@@ -369,6 +369,39 @@ export const ErrorMap = {
       dependents: z.array(z.string()),
     }),
   },
+  PLUGIN_CONFIG_INVALID: {
+    status: 400,
+    message: "The Plugin configuration value is invalid.",
+    data: z.object({
+      canonicalId: z.string(),
+      key: z.string().optional(),
+      reason: z.string(),
+    }),
+  },
+  PLUGIN_SECRET_INVALID: {
+    status: 400,
+    message: "The Managed Secret binding or transport is invalid.",
+    data: z.object({
+      canonicalId: z.string().optional(),
+      key: z.string().optional(),
+      reason: z.string(),
+    }),
+  },
+  PLUGIN_SECRET_MASTER_KEY_INVALID: {
+    status: 500,
+    message: "The Managed Secret master key is invalid.",
+    data: z.object({
+      reason: z.string(),
+    }),
+  },
+  WORKSPACE_TRUST_MANIFEST_INVALID: {
+    status: 400,
+    message: "The repository .aify-zero/plugins.json file is invalid.",
+    data: z.object({
+      primaryDir: z.string(),
+      reason: z.string(),
+    }),
+  },
 } satisfies ErrorMapType;
 
 /** Every code above, i.e. the whole set a throw site may use. */

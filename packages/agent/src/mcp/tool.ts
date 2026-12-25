@@ -161,6 +161,8 @@ export type CreateMcpToolOptions = {
     input: unknown,
     options: { abortSignal?: AbortSignal }
   ) => Promise<CallToolResult>;
+  /** Optional text redactor applied to tool output and error messages. */
+  redactText?: (text: string) => string;
 };
 
 type JsonSchemaInput = Parameters<typeof jsonSchema>[0];
@@ -175,10 +177,13 @@ export function createMcpTool({
   server,
   definition,
   call,
+  redactText,
 }: CreateMcpToolOptions): Tool {
   const description =
     definition.description?.trim() ||
     `Tool "${definition.name}" from MCP server "${server.name}".`;
+  const sanitize = (text: string): string =>
+    redactText ? redactText(text) : text;
 
   return tool({
     description,
@@ -188,10 +193,16 @@ export function createMcpTool({
     execute: async (input: unknown, { abortSignal }) => {
       try {
         const result = await call(input, { abortSignal });
-        return summarizeResult(result, server, definition);
+        const summarized = summarizeResult(result, server, definition);
+        return {
+          ...summarized,
+          output: sanitize(summarized.output),
+        };
       } catch (error) {
         return {
-          output: `MCP tool "${definition.name}" on server "${server.name}" failed: ${getErrorMessage(error)}`,
+          output: sanitize(
+            `MCP tool "${definition.name}" on server "${server.name}" failed: ${getErrorMessage(error)}`
+          ),
           code: "error",
           metadata: {
             serverName: server.name,

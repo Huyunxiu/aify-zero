@@ -86,6 +86,8 @@ export interface McpManagerOptions {
   createAuthProvider?: (server: McpServerConfig) => McpAuthProvider | undefined;
   /** 授权服务器变了、旧凭据已经对不上时调用；宿主用它清库。 */
   onAuthorizationServerMismatch?: (serverId: string) => Promise<void> | void;
+  /** Optional text redactor applied to connection errors, probe errors, and stdio stderr. */
+  redactText?: (text: string) => string;
 }
 
 type Entry = {
@@ -119,12 +121,18 @@ function sameConfig(a: McpServerConfig, b: McpServerConfig): boolean {
 /** 关闭失败不该打断退出：连接已经没有用了，记一笔就够。 */
 async function closeQuietly(
   connection: McpConnectionHandle,
-  serverName: string
+  serverName: string,
+  redactText?: (text: string) => string
 ): Promise<void> {
   try {
     await connection.close();
   } catch (error) {
-    logger.warn(`[mcp] failed to close server "${serverName}"`, error);
+    const msg = getErrorMessage(error) ?? String(error);
+    logger.warn(
+      `[mcp] failed to close server "${serverName}": ${
+        redactText ? redactText(msg) : msg
+      }`
+    );
   }
 }
 
@@ -156,6 +164,7 @@ export class McpManager {
   readonly #onAuthorizationServerMismatch?: (
     serverId: string
   ) => Promise<void> | void;
+  readonly #redactText?: (text: string) => string;
   readonly #idleTimeoutMs: number;
   readonly #failureRetryMs: number;
   #closed = false;
@@ -165,12 +174,16 @@ export class McpManager {
     this.#failureRetryMs = options.failureRetryMs ?? DEFAULT_FAILURE_RETRY_MS;
     this.#createAuthProvider = options.createAuthProvider;
     this.#onAuthorizationServerMismatch = options.onAuthorizationServerMismatch;
+    this.#redactText = options.redactText;
     this.#createConnection =
       options.createConnection ??
       ((server) =>
         new McpConnection(server, {
           connectTimeoutMs: options.connectTimeoutMs,
           authProvider: this.#createAuthProvider?.(server),
+          ...(this.#redactText === undefined
+            ? {}
+            : { redactText: this.#redactText }),
         }));
     this.#createProbeConnection =
       options.createProbeConnection ??
@@ -180,6 +193,9 @@ export class McpManager {
           connectTimeoutMs: options.connectTimeoutMs,
           authProvider: this.#createAuthProvider?.(server),
           authorization: "reuse",
+          ...(this.#redactText === undefined
+            ? {}
+            : { redactText: this.#redactText }),
         }));
   }
 
@@ -367,9 +383,15 @@ export class McpManager {
       const tools = await connection.listTools();
       return { ok: true, toolCount: tools.length };
     } catch (error) {
-      return { ok: false, toolCount: 0, error: getErrorMessage(error) };
+      const raw = getErrorMessage(error);
+      return {
+        ok: false,
+        toolCount: 0,
+        error:
+          raw !== undefined && this.#redactText ? this.#redactText(raw) : raw,
+      };
     } finally {
-      await closeQuietly(connection, server.name);
+      await closeQuietly(connection, server.name, this.#redactText);
     }
   }
 
@@ -483,7 +505,11 @@ export class McpManager {
         // 令牌认的授权服务器和新元数据不一致：删掉旧凭据，让用户重新授权。
         await this.#onAuthorizationServerMismatch?.(entry.server.id);
         this.#enterNeedsAuth(entry);
-        await closeQuietly(entry.connection, entry.server.name);
+        await closeQuietly(
+          entry.connection,
+          entry.server.name,
+          this.#redactText
+        );
         return { status: "needs-auth", tools: [], error: undefined };
       }
 
@@ -492,17 +518,25 @@ export class McpManager {
         isAuthorizationRequiredError(error)
       ) {
         this.#enterNeedsAuth(entry);
-        await closeQuietly(entry.connection, entry.server.name);
+        await closeQuietly(
+          entry.connection,
+          entry.server.name,
+          this.#redactText
+        );
         return { status: "needs-auth", tools: [], error: undefined };
       }
 
       entry.status = "failed";
       entry.failedAt = Date.now();
-      entry.error = getErrorMessage(error);
+      const rawError = getErrorMessage(error);
+      entry.error =
+        rawError !== undefined && this.#redactText
+          ? this.#redactText(rawError)
+          : rawError;
       logger.warn(
         `[mcp] server "${entry.server.name}" failed to start: ${entry.error}`
       );
-      await closeQuietly(entry.connection, entry.server.name);
+      await closeQuietly(entry.connection, entry.server.name, this.#redactText);
       return { status: "failed", tools: [], error: entry.error };
     }
   }
