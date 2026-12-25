@@ -605,6 +605,23 @@ describe("automation routes", () => {
     });
   });
 
+  test("an hourly rule keeps its minute through the Automation API", async () => {
+    const created = await create({
+      name: "Hourly",
+      recurrence: { type: "hourly", minute: 30, timeZone: "Asia/Shanghai" },
+    });
+    const after = await client.automation.get({ automationId: created.id });
+    await client.automation.remove({ automationId: created.id });
+
+    expect({
+      created: created.recurrence,
+      stored: after.automation.recurrence,
+    }).toStrictEqual({
+      created: { type: "hourly", minute: 30, timeZone: "Asia/Shanghai" },
+      stored: { type: "hourly", minute: 30, timeZone: "Asia/Shanghai" },
+    });
+  });
+
   test("an update that leaves out a calendar Time Zone uses the current setting", async () => {
     await client.setting.update({ timeZone: "Asia/Shanghai" });
     const { automation } = await client.automation.create({
