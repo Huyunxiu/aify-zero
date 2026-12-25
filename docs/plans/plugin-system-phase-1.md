@@ -594,8 +594,7 @@ One built-in `PluginHookExtension` bridges five events aligned with `agent-plugi
 
 ### 7.1 Phase 1 `Capabilities Page` (`Drawer` Pattern — `AIFY0-304`)
 
-Reference prototype: branch `prototype/aify0-304-plugin-ui`
-(`packages/ui/src/prototypes/plugins/capabilities-hub.stories.tsx`).
+Reference prototype: the `AIFY0-304` Capabilities Page prototype.
 
 - Full-width `SettingGroup` list matching existing `Skills` and `MCP Servers` sections: origin
   filter (`builtin` / `host` / `registry` / `plugin`), search, `Workspace Trust` re-review banner,
@@ -645,8 +644,7 @@ Reference prototype: branch `prototype/aify0-304-plugin-ui`
 
 ### 7.3 Phase 2 Seam: UI Slots, External `Theme` & `Plugin View` / `Sandbox Proxy` (`AIFY0-300`, `AIFY0-304`)
 
-Reference prototype: `packages/ui/src/prototypes/plugins/plugin-view.stories.tsx`
-(`Framed + Dock (Plan A)`).
+Reference prototype: the `AIFY0-304` Plugin View prototype with the `Framed + Dock (Plan A)` layout.
 
 - **Slots (`3+1`)**:
   1. In-transcript tool cards (approval-gated).

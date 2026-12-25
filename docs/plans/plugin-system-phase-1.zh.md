@@ -389,7 +389,7 @@ interface RegistryAdapter {
 
 ### 7.1 一期 `Capabilities Page`（`Drawer` 方案——`AIFY0-304`）
 
-参考原型：分支 `prototype/aify0-304-plugin-ui`（`packages/ui/src/prototypes/plugins/capabilities-hub.stories.tsx`）。
+参考原型：`AIFY0-304` 的 Capabilities Page 原型。
 
 - 沿用现有 `Skills` / `MCP Servers` 的全宽 `SettingGroup` 列表节奏：四元来源筛选、搜索、`Workspace Trust` 变更重审横条、行内四元来源与 `Local / Dev` 徽标、版本号、健康/隔离态、诊断计数与快捷升级/总开关。
 - 点击任意插件行或「配置」打开右侧 `Sheet` 抽屉，承载 3 个标签页：
@@ -412,7 +412,7 @@ interface RegistryAdapter {
 
 ### 7.3 二期接缝：UI 插槽、外部 `Theme` 与 `Plugin View` / `Sandbox Proxy`（`AIFY0-300`、`AIFY0-304`）
 
-参考原型：`packages/ui/src/prototypes/plugins/plugin-view.stories.tsx`（`Framed + Dock (Plan A)`）。
+参考原型：`AIFY0-304` 的 Plugin View 原型，采用 `Framed + Dock (Plan A)` 布局。
 
 - **插槽清单（3+1）**：
   1. 对话内工具卡片（过审后挂载）。
