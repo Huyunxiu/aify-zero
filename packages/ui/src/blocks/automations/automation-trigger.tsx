@@ -4,6 +4,7 @@ import {
   timeZoneOrHost,
 } from "@workspace/agent-client";
 import type { Automation } from "@workspace/agent-client";
+import { DateTimeInput } from "@workspace/ui/components/date-time-input";
 import { FieldError } from "@workspace/ui/components/field";
 import { Input } from "@workspace/ui/components/input";
 import {
@@ -20,6 +21,7 @@ import {
   triggerDraftProblems,
   triggerDraftRecurrence,
   triggerDraftWindow,
+  triggerDraftWindowOn,
   triggerPreviewFrom,
 } from "./automation-trigger-state";
 import type { TriggerDraft, TriggerProblem } from "./automation-trigger-state";
@@ -55,6 +57,8 @@ export function AutomationTriggerEditor({
   const { i18n, t } = useTranslation();
   const problems = triggerDraftProblems(draft, automation);
   const problemSet = new Set(problems);
+  const windowInvalid = problemSet.has("window");
+  const shownProblems = problems.filter((problem) => problem !== "window");
   const previewZone = timeZoneOrHost(timeZone);
   const now = Date.now();
 
@@ -117,6 +121,11 @@ export function AutomationTriggerEditor({
         : `: ${timeZone} · ${t("automations.form.timeZoneHint")}`;
 
   const atWord = t("automations.form.at");
+  const windowCalendarLabels = {
+    chooseDate: t("automations.form.chooseDate"),
+    nextMonth: t("automations.form.nextMonth"),
+    previousMonth: t("automations.form.previousMonth"),
+  };
   const timeInput = (
     <TimeInput
       aria-invalid={problemSet.has("at")}
@@ -280,9 +289,9 @@ export function AutomationTriggerEditor({
           ) : null}
         </div>
 
-        {problems.length === 0 ? null : (
+        {shownProblems.length === 0 ? null : (
           <div className="flex flex-col gap-1" role="alert">
-            {problems.map((problem) => (
+            {shownProblems.map((problem) => (
               <FieldError
                 errors={[{ message: problemMessages[problem] }]}
                 key={problem}
@@ -319,7 +328,7 @@ export function AutomationTriggerEditor({
               onCheckedChange={(checked) => {
                 onChange(
                   checked
-                    ? { windowEnabled: true }
+                    ? triggerDraftWindowOn(draft, Date.now())
                     : { endsAt: "", startsAt: "", windowEnabled: false }
                 );
               }}
@@ -330,34 +339,47 @@ export function AutomationTriggerEditor({
           {draft.windowEnabled ? (
             <div className="flex flex-col gap-2">
               <div className="grid gap-2 sm:grid-cols-2">
-                <label className="flex flex-col gap-1 text-muted-foreground text-xs">
+                <div className="flex flex-col gap-1 text-muted-foreground text-xs">
                   {t("automations.form.windowStart")}
-                  <Input
-                    aria-invalid={problemSet.has("window")}
-                    aria-label={t("automations.form.windowStart")}
-                    onChange={(event) => {
-                      onChange({ startsAt: event.target.value });
+                  <DateTimeInput
+                    invalid={problemSet.has("window")}
+                    labels={{
+                      ...windowCalendarLabels,
+                      date: t("automations.form.windowStartDate"),
+                      time: t("automations.form.windowStartTime"),
                     }}
-                    type="datetime-local"
+                    onChange={(value) => {
+                      onChange({ startsAt: value });
+                    }}
                     value={draft.startsAt}
                   />
-                </label>
-                <label className="flex flex-col gap-1 text-muted-foreground text-xs">
+                </div>
+                <div className="flex flex-col gap-1 text-muted-foreground text-xs">
                   {t("automations.form.windowEnd")}
-                  <Input
-                    aria-invalid={problemSet.has("window")}
-                    aria-label={t("automations.form.windowEnd")}
-                    onChange={(event) => {
-                      onChange({ endsAt: event.target.value });
+                  <DateTimeInput
+                    invalid={problemSet.has("window")}
+                    labels={{
+                      ...windowCalendarLabels,
+                      date: t("automations.form.windowEndDate"),
+                      time: t("automations.form.windowEndTime"),
                     }}
-                    type="datetime-local"
+                    onChange={(value) => {
+                      onChange({ endsAt: value });
+                    }}
                     value={draft.endsAt}
                   />
-                </label>
+                </div>
               </div>
-              <p className="text-muted-foreground text-xs">
-                {t("automations.form.windowHint")}
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs">
+                <p className="text-muted-foreground">
+                  {t("automations.form.windowHint")}
+                </p>
+                {windowInvalid ? (
+                  <p className="text-destructive" role="alert">
+                    {problemMessages.window}
+                  </p>
+                ) : null}
+              </div>
             </div>
           ) : null}
         </div>

@@ -6,6 +6,7 @@ import {
   triggerDraftProblems,
   triggerDraftRecurrence,
   triggerDraftWindow,
+  triggerDraftWindowOn,
   triggerPreviewFrom,
 } from "../src/blocks/automations/automation-trigger-state";
 
@@ -137,6 +138,31 @@ describe(triggerDraftWindow, () => {
     expect(
       triggerDraftWindow({ ...draft, windowEnabled: false }, automation)
     ).toStrictEqual({ endsAt: null, startsAt: null });
+  });
+});
+
+describe(triggerDraftWindowOn, () => {
+  test("starts an empty window at the current local minute", () => {
+    const now = new Date(2026, 11, 25, 10, 3, 45).getTime();
+
+    expect(
+      triggerDraftWindowOn(triggerDraftFromAutomation(null), now)
+    ).toStrictEqual({
+      endsAt: "2026-12-25T10:03",
+      startsAt: "2026-12-25T10:03",
+      windowEnabled: true,
+    });
+  });
+
+  test("keeps a window that already has a bound", () => {
+    const draft = {
+      ...triggerDraftFromAutomation(null),
+      startsAt: "2026-12-25T09:00",
+    };
+
+    expect(triggerDraftWindowOn(draft, Date.now())).toStrictEqual({
+      windowEnabled: true,
+    });
   });
 });
 

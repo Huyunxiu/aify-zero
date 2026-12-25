@@ -216,6 +216,24 @@ export const triggerDraftWindow = (
   };
 };
 
+/**
+ * The trigger patch that turns the firing window on.
+ *
+ * When no bound is set, both bounds start at the current local minute.
+ */
+export const triggerDraftWindowOn = (
+  draft: TriggerDraft,
+  now: number
+): Partial<TriggerDraft> => {
+  if (draft.startsAt !== "" || draft.endsAt !== "") {
+    return { windowEnabled: true };
+  }
+
+  const current = localDateTimeValue(now);
+
+  return { endsAt: current, startsAt: current, windowEnabled: true };
+};
+
 /** What the trigger draft cannot accept. */
 export const triggerDraftProblems = (
   draft: TriggerDraft,

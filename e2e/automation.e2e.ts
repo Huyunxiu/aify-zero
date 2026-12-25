@@ -10,6 +10,7 @@
  * transaction, and it would need a real wall-clock wait here.
  */
 import { expect, test } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import type { AutomationFolder } from "@workspace/agent-client";
 
 import { postRpc, startStack, waitFor } from "./harness";
@@ -38,6 +39,22 @@ const SESSION_TITLE = new RegExp(
 );
 
 /** A run row in the sidebar: the same title, followed by the relative time. */
+/** Type a local time into the segment field, in en-US clock order. */
+async function typeTime(
+  page: Page,
+  group: Locator,
+  digits: string
+): Promise<void> {
+  await group.getByRole("spinbutton").first().click();
+  await page.keyboard.type(digits);
+}
+
+/** Commit a date typed in the locale's date order. */
+async function commitDate(input: Locator, text: string): Promise<void> {
+  await input.fill(text);
+  await input.press("Enter");
+}
+
 const SIDEBAR_SESSION_TITLE = new RegExp(
   `\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} · ${TITLE}`,
   "u"
@@ -214,8 +231,45 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     await page
       .getByRole("switch", { name: "Limit to a date range", exact: true })
       .click();
-    await page.getByLabel("Starts", { exact: true }).fill("2099-01-01T00:00");
-    await page.getByLabel("Ends", { exact: true }).fill("2099-12-31T23:59");
+    const startsDate = page.getByLabel("Starts date", { exact: true });
+    const endsDate = page.getByLabel("Ends date", { exact: true });
+    const today = new Intl.DateTimeFormat("en-US", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+    }).format(new Date());
+    await expect(startsDate).toHaveValue(today);
+    await expect(endsDate).toHaveValue(today);
+    await expect(
+      page
+        .getByRole("group", { name: "Starts time", exact: true })
+        .locator('input[type="hidden"]')
+    ).toHaveValue(/^\d{2}:\d{2}$/u);
+    await commitDate(startsDate, "01/01/2099");
+    await commitDate(endsDate, "12/31/2099");
+
+    // The calendar trigger opens the selected month, and a clicked day commits.
+    await page
+      .getByRole("button", { name: "Choose date", exact: true })
+      .first()
+      .click();
+    await expect(
+      page.locator('[data-slot="date-picker-content"]')
+    ).toBeVisible();
+    await page.locator('[data-value="2099-01-15"]').click();
+    await expect(startsDate).toHaveValue("01/15/2099");
+    await commitDate(startsDate, "01/01/2099");
+    await typeTime(
+      page,
+      page.getByRole("group", { name: "Starts time", exact: true }),
+      "1200a"
+    );
+
+    await typeTime(
+      page,
+      page.getByRole("group", { name: "Ends time", exact: true }),
+      "1159p"
+    );
     await expect(page.getByText(/Next run/u).first()).toBeVisible();
 
     await page.locator("#automation-model").click();
@@ -424,12 +478,22 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     await expect(
       page.getByRole("switch", { name: "Limit to a date range", exact: true })
     ).toHaveAttribute("aria-checked", "true");
-    await expect(page.getByLabel("Starts", { exact: true })).toHaveValue(
-      "2099-01-01T00:00"
+    await expect(page.getByLabel("Starts date", { exact: true })).toHaveValue(
+      "01/01/2099"
     );
-    await expect(page.getByLabel("Ends", { exact: true })).toHaveValue(
-      "2099-12-31T23:59"
+    await expect(page.getByLabel("Ends date", { exact: true })).toHaveValue(
+      "12/31/2099"
     );
+    await expect(
+      page
+        .getByRole("group", { name: "Starts time", exact: true })
+        .locator('input[type="hidden"]')
+    ).toHaveValue("00:00");
+    await expect(
+      page
+        .getByRole("group", { name: "Ends time", exact: true })
+        .locator('input[type="hidden"]')
+    ).toHaveValue("23:59");
     await expect(page.getByRole("textbox", { name: "Prompt" })).toContainText(
       PROMPT
     );
@@ -679,8 +743,7 @@ test("Automation: a sub-minute window keeps its bounds and drives the preview", 
       "aria-checked",
       "true"
     );
-    const starts = page.getByLabel("Starts", { exact: true });
-    await expect(starts).toBeVisible();
+    await expect(page.getByLabel("Starts date", { exact: true })).toBeVisible();
 
     const nextDue = Date.parse("2099-01-02T00:00:00Z");
     const nextDay = new Intl.DateTimeFormat("en-US", {
@@ -727,12 +790,21 @@ test("Automation: a sub-minute window keeps its bounds and drives the preview", 
       startsAt,
     });
 
-    await page
-      .getByLabel("Ends", { exact: true })
-      .fill(await starts.inputValue());
+    await commitDate(
+      page.getByLabel("Ends date", { exact: true }),
+      "01/01/2098"
+    );
+    const windowHintRow = page
+      .getByText("Both ends count. Leave a field empty to skip that bound.", {
+        exact: true,
+      })
+      .locator("xpath=..");
     await expect(
-      page.getByText("Check the dates. The end cannot be before the start.")
+      windowHintRow.getByText(
+        "Check the dates. The end cannot be before the start."
+      )
     ).toBeVisible();
+    await expect(windowHintRow).toHaveCSS("justify-content", "space-between");
   } catch (error) {
     failed = true;
     throw error;
