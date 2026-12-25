@@ -402,12 +402,26 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
       exact: true,
     });
     await expect(nameHeader).toHaveAttribute("data-slot", "table-head");
+    await expect(nameHeader).toHaveCSS("height", "40px");
     await expect(nameHeader).toHaveCSS("text-align", "left");
     await expect(nameHeader).toHaveCSS("border-right-width", "0px");
+    const headerRowBackground = await nameHeader
+      .locator("xpath=ancestor::tr[1]")
+      .evaluate((element) => getComputedStyle(element).backgroundColor);
+    const tableSurfaceBackground = await tableSurface.evaluate(
+      (element) => getComputedStyle(element).backgroundColor
+    );
+    expect(headerRowBackground).toBe(tableSurfaceBackground);
     await expect(
       page.getByRole("columnheader", { name: "Runs", exact: true })
     ).toHaveCSS("text-align", "left");
     const tableRow = page.getByRole("row").filter({ hasText: PROMPT }).first();
+    const tableSwitch = tableRow.getByRole("switch", {
+      name: "Enabled",
+      exact: true,
+    });
+    await expect(tableSwitch).toHaveCSS("height", "18px");
+    await expect(tableSwitch).toHaveCSS("width", "32px");
     await expect(tableRow.locator("th").first()).toHaveCSS(
       "vertical-align",
       "middle"
@@ -469,6 +483,12 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
       "aria-checked",
       "true"
     );
+    const enabledSwitch = page.getByRole("switch", {
+      name: "Enabled",
+      exact: true,
+    });
+    await expect(enabledSwitch).toHaveCSS("height", "16px");
+    await expect(enabledSwitch).toHaveCSS("width", "28px");
     await expect(
       page.getByRole("radio", { name: "Monthly", exact: true })
     ).toHaveAttribute("aria-checked", "true");
