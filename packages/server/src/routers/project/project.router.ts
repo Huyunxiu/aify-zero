@@ -91,6 +91,7 @@ export function createProjectRouter(runtime: ServerRuntime) {
           scopeId: deleted.id,
         }),
         workspaceTrustService.deleteForPrimaryDir(deleted.primaryDir),
+        runtime.mcpHost.deleteScopeCredentials("project", deleted.id),
       ]);
       return { projectId: deleted.id, deleted: true };
     });

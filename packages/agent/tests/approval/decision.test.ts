@@ -608,8 +608,8 @@ describe("the host adapter seam", () => {
     const adapter: ApprovalAdapter = {
       classifyTool: (toolName) =>
         toolName.startsWith("mcp__") ? "mutate" : undefined,
-      serverName: (toolName) =>
-        toolName.startsWith("mcp__") ? "linear" : undefined,
+      serverInfo: (toolName) =>
+        toolName.startsWith("mcp__") ? { name: "linear" } : undefined,
       decide: (req) =>
         req.toolName.startsWith("mcp__") ? { decision: "ask" } : undefined,
     };
@@ -640,12 +640,14 @@ describe("the host adapter seam", () => {
     });
   });
 
-  test("an MCP Allow Rule matches the adapter's server name", async () => {
+  test("an MCP Allow Rule matches the adapter's server name and origin", async () => {
     const adapter: ApprovalAdapter = {
       classifyTool: (toolName) =>
         toolName === "linear__delete_issue" ? "mutate" : undefined,
-      serverName: (toolName) =>
-        toolName.startsWith("linear__") ? "linear" : undefined,
+      serverInfo: (toolName) =>
+        toolName.startsWith("linear__")
+          ? { name: "linear", origin: "host" }
+          : undefined,
       decide: (req) =>
         req.toolName === "linear__delete_issue"
           ? { decision: "ask" }
@@ -669,7 +671,7 @@ describe("the host adapter seam", () => {
 
     const otherServer = build({
       policy: "edit",
-      adapter: { ...adapter, serverName: () => "github" },
+      adapter: { ...adapter, serverInfo: () => ({ name: "github" }) },
       allowRules: [rule],
     });
     await expect(

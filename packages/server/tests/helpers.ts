@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
-import type { McpConnectionHandle, McpServerConfig } from "@workspace/agent";
+import type { McpConnectionHandle, RuntimeMcpServer } from "@workspace/agent";
 import { closeDb, createDb, migrateDb } from "@workspace/db";
 import type { Database } from "@workspace/db";
 import type { EnvTable } from "@workspace/shared/web-origin";
@@ -57,7 +57,7 @@ export interface CreateTestServerOptions {
   readonly hostVersion?: string;
   /** Opens one MCP connection; tests pass a fake transport. */
   readonly createMcpConnection?: (
-    server: McpServerConfig
+    server: RuntimeMcpServer
   ) => McpConnectionHandle;
   /** Optional Registry adapter ports for offline deterministic integration tests. */
   readonly registryFetch?: RegistryFetchFn;

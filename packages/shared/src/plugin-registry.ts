@@ -505,6 +505,8 @@ export const installPlanNodeSchema = z.object({
       transportType: z.enum(["stdio", "http", "sse"]),
       command: z.string().optional(),
       url: z.string().optional(),
+      nameConflict: z.boolean().optional(),
+      suggestedRuntimeName: z.string().min(1).optional(),
     })
   ),
   hooks: z.array(
@@ -533,6 +535,8 @@ export const installPlanPreviewSchema = z.object({
         transportType: z.enum(["stdio", "http", "sse"]),
         command: z.string().optional(),
         url: z.string().optional(),
+        nameConflict: z.boolean().optional(),
+        suggestedRuntimeName: z.string().min(1).optional(),
       })
     ),
     hooks: z.array(

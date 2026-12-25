@@ -9,6 +9,7 @@ import { isShellToolName, normalizeCommandText } from "@workspace/agent-client";
 import type { Sandbox } from "@workspace/sandbox";
 import { isInsideRoots, resolveDeepestExistingPath } from "@workspace/sandbox";
 
+import type { McpServerOrigin } from "../mcp/runtime.js";
 import { resolveShellWorkdir } from "../tools/shell/workdir.js";
 
 /** Reject any path whose segments include `.git` (hooks, config, or worktree pointer files). */
@@ -95,8 +96,14 @@ function resolveCommandCwd(
 export type AllowRuleMatchTarget = {
   toolName: string;
   input: unknown;
-  /** The owning MCP server, when the caller resolved one. */
+  /** The owning MCP server name, when the caller resolved one. */
   mcpServerName?: string;
+  /** Stable identity of the owning MCP server (`host:<id>`, `install:<installId>:<serverKey>`, `repo:<canonicalId>:<serverKey>`). */
+  mcpServerIdentity?: string;
+  /** Capability Origin of the owning MCP server (`host`, `registry`, or `plugin`). */
+  mcpServerOrigin?: McpServerOrigin;
+  /** Deterministic digest of `(transport.type, url | command)` for the owning MCP server. */
+  mcpTransportDigest?: string;
 };
 
 /** Evaluate whether a single Allow Rule matches the resolved tool call. */
@@ -125,12 +132,32 @@ export async function matchesAllowRule(
     }
 
     case "mcp": {
-      // The server is part of the rule: the same tool name on another server is
-      // a different permission.
-      return (
-        target.toolName === rule.toolName &&
-        target.mcpServerName === rule.serverName
-      );
+      if (
+        target.toolName !== rule.toolName ||
+        target.mcpServerName !== rule.serverName
+      ) {
+        return false;
+      }
+
+      // Legacy rules without `serverIdentity` (NULL in SQLite) match `host` origin only.
+      if (rule.serverIdentity === undefined || rule.serverIdentity === null) {
+        if (target.mcpServerOrigin !== "host") {
+          return false;
+        }
+      } else if (target.mcpServerIdentity !== rule.serverIdentity) {
+        return false;
+      }
+
+      // When a rule records its transport digest, reject offline transport swaps.
+      if (
+        rule.transportDigest !== undefined &&
+        rule.transportDigest !== null &&
+        target.mcpTransportDigest !== rule.transportDigest
+      ) {
+        return false;
+      }
+
+      return true;
     }
 
     case "path": {
@@ -192,6 +219,8 @@ export type SuggestAllowRuleOptions = {
   persistentScope: PersistentAllowRuleScope;
   sandbox: Sandbox;
   mcpServerName?: string;
+  mcpServerIdentity?: string;
+  mcpTransportDigest?: string;
 };
 
 /**
@@ -205,7 +234,13 @@ export async function suggestAllowRule(
   options: SuggestAllowRuleOptions
 ): Promise<ApprovalRuleSuggestion | undefined> {
   const { toolName, input } = target;
-  const { persistentScope, sandbox, mcpServerName } = options;
+  const {
+    persistentScope,
+    sandbox,
+    mcpServerName,
+    mcpServerIdentity,
+    mcpTransportDigest,
+  } = options;
 
   if (toolName === "questionnaire") {
     return undefined;
@@ -257,6 +292,12 @@ export async function suggestAllowRule(
       kind: "mcp",
       toolName,
       serverName: mcpServerName,
+      ...(mcpServerIdentity === undefined
+        ? {}
+        : { serverIdentity: mcpServerIdentity }),
+      ...(mcpTransportDigest === undefined
+        ? {}
+        : { transportDigest: mcpTransportDigest }),
     };
   } else {
     rule = { kind: "tool", toolName };

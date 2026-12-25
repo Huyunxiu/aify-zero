@@ -1,13 +1,39 @@
 import type {
   McpCredentialKind,
   McpCredentialRecord,
+  McpCredentialScopeRef,
   McpCredentialStore,
 } from "@workspace/agent";
+import { OPERATOR_CREDENTIAL_SCOPE } from "@workspace/agent";
 import { mcp_credential_table } from "@workspace/db";
 import type { Database } from "@workspace/db";
 import { and, eq, sql } from "drizzle-orm";
 
-/** 读写 `mcp_credential`。写入方只有 server 进程，所以代次递增可以放在 SQL 里。 */
+/** Addressing slot for one OAuth credential partition in `mcp_credential`. */
+export interface McpCredentialSlot {
+  readonly scope: McpCredentialScopeRef["scope"];
+  readonly scopeId: string;
+  readonly resourceKey: string;
+}
+
+const DEFAULT_SLOT: McpCredentialSlot = {
+  scope: OPERATOR_CREDENTIAL_SCOPE.scope,
+  scopeId: OPERATOR_CREDENTIAL_SCOPE.scopeId,
+  resourceKey: "",
+};
+
+function normalizeSlot(slot?: Partial<McpCredentialSlot>): McpCredentialSlot {
+  return {
+    scope: slot?.scope ?? DEFAULT_SLOT.scope,
+    scopeId: slot?.scopeId ?? DEFAULT_SLOT.scopeId,
+    resourceKey: slot?.resourceKey ?? DEFAULT_SLOT.resourceKey,
+  };
+}
+
+/**
+ * SQLite-backed store for `mcp_credential`, isolated by
+ * `(server_id, scope, scope_id, resource_key, kind)`.
+ */
 export class SqliteMcpCredentialStore implements McpCredentialStore {
   readonly #db: Database;
 
@@ -15,16 +41,38 @@ export class SqliteMcpCredentialStore implements McpCredentialStore {
     this.#db = db;
   }
 
+  /** Return a `McpCredentialStore` view pinned to one `(scope, scopeId, resourceKey)` slot. */
+  scoped(slot: Partial<McpCredentialSlot>): McpCredentialStore {
+    const resolved = normalizeSlot(slot);
+    return {
+      read: <T>(serverId: string, kind: McpCredentialKind) =>
+        this.read<T>(serverId, kind, resolved),
+      write: <T>(serverId: string, kind: McpCredentialKind, value: T) =>
+        this.write<T>(serverId, kind, value, resolved),
+      delete: (
+        serverId: string,
+        kind: McpCredentialKind,
+        expectedGeneration?: number
+      ) => this.delete(serverId, kind, expectedGeneration, resolved),
+      deleteAll: (serverId: string) => this.deleteAll(serverId, resolved),
+    };
+  }
+
   async read<T>(
     serverId: string,
-    kind: McpCredentialKind
+    kind: McpCredentialKind,
+    slot?: Partial<McpCredentialSlot>
   ): Promise<McpCredentialRecord<T> | undefined> {
+    const resolved = normalizeSlot(slot);
     const [row] = await this.#db
       .select()
       .from(mcp_credential_table)
       .where(
         and(
           eq(mcp_credential_table.serverId, serverId),
+          eq(mcp_credential_table.scope, resolved.scope),
+          eq(mcp_credential_table.scopeId, resolved.scopeId),
+          eq(mcp_credential_table.resourceKey, resolved.resourceKey),
           eq(mcp_credential_table.kind, kind)
         )
       )
@@ -40,21 +88,32 @@ export class SqliteMcpCredentialStore implements McpCredentialStore {
   async write<T>(
     serverId: string,
     kind: McpCredentialKind,
-    value: T
+    value: T,
+    slot?: Partial<McpCredentialSlot>
   ): Promise<McpCredentialRecord<T>> {
+    const resolved = normalizeSlot(slot);
     const [row] = await this.#db
       .insert(mcp_credential_table)
       .values({
         serverId,
+        scope: resolved.scope,
+        scopeId: resolved.scopeId,
+        resourceKey: resolved.resourceKey,
         kind,
         content: value,
         updatedAt: new Date(),
       })
       .onConflictDoUpdate({
-        target: [mcp_credential_table.serverId, mcp_credential_table.kind],
+        target: [
+          mcp_credential_table.serverId,
+          mcp_credential_table.scope,
+          mcp_credential_table.scopeId,
+          mcp_credential_table.resourceKey,
+          mcp_credential_table.kind,
+        ],
         set: {
           content: value,
-          // 代次在 SQL 里加一：读改写两步之间可能有一次新的写入。
+          // Increment generation in SQL so concurrent refreshes never lose an update.
           generation: sql`${mcp_credential_table.generation} + 1`,
           updatedAt: new Date(),
         },
@@ -71,19 +130,21 @@ export class SqliteMcpCredentialStore implements McpCredentialStore {
   async delete(
     serverId: string,
     kind: McpCredentialKind,
-    expectedGeneration?: number
+    expectedGeneration?: number,
+    slot?: Partial<McpCredentialSlot>
   ): Promise<boolean> {
+    const resolved = normalizeSlot(slot);
+    const base = [
+      eq(mcp_credential_table.serverId, serverId),
+      eq(mcp_credential_table.scope, resolved.scope),
+      eq(mcp_credential_table.scopeId, resolved.scopeId),
+      eq(mcp_credential_table.resourceKey, resolved.resourceKey),
+      eq(mcp_credential_table.kind, kind),
+    ];
     const condition =
       expectedGeneration === undefined
-        ? and(
-            eq(mcp_credential_table.serverId, serverId),
-            eq(mcp_credential_table.kind, kind)
-          )
-        : and(
-            eq(mcp_credential_table.serverId, serverId),
-            eq(mcp_credential_table.kind, kind),
-            eq(mcp_credential_table.generation, expectedGeneration)
-          );
+        ? and(...base)
+        : and(...base, eq(mcp_credential_table.generation, expectedGeneration));
 
     const rows = await this.#db
       .delete(mcp_credential_table)
@@ -93,13 +154,36 @@ export class SqliteMcpCredentialStore implements McpCredentialStore {
     return rows.length > 0;
   }
 
-  async deleteAll(serverId: string): Promise<void> {
+  /**
+   * Delete stored credentials for `serverId`.
+   *
+   * When `slot` is provided, deletes only that `(scope, scopeId, resourceKey)` slot;
+   * when omitted, deletes every slot belonging to `serverId`.
+   */
+  async deleteAll(
+    serverId: string,
+    slot?: Partial<McpCredentialSlot>
+  ): Promise<void> {
+    if (slot === undefined) {
+      await this.#db
+        .delete(mcp_credential_table)
+        .where(eq(mcp_credential_table.serverId, serverId));
+      return;
+    }
+    const resolved = normalizeSlot(slot);
     await this.#db
       .delete(mcp_credential_table)
-      .where(eq(mcp_credential_table.serverId, serverId));
+      .where(
+        and(
+          eq(mcp_credential_table.serverId, serverId),
+          eq(mcp_credential_table.scope, resolved.scope),
+          eq(mcp_credential_table.scopeId, resolved.scopeId),
+          eq(mcp_credential_table.resourceKey, resolved.resourceKey)
+        )
+      );
   }
 
-  /** Delete every credential row whose server id starts with `prefix`. */
+  /** Delete every credential row whose `serverId` starts with `prefix`. */
   async deleteByServerIdPrefix(prefix: string): Promise<string[]> {
     const rows = await this.#db
       .delete(mcp_credential_table)
@@ -110,8 +194,44 @@ export class SqliteMcpCredentialStore implements McpCredentialStore {
     return [...new Set(rows.map((row) => row.serverId))];
   }
 
-  /** Whether this server has stored Authorization Tokens (used to enable revoke in settings). */
-  async hasTokens(serverId: string): Promise<boolean> {
-    return (await this.read(serverId, "tokens")) !== undefined;
+  /** Cascade-delete OAuth credentials scoped to a deleted Bot or Project. */
+  async deleteByScope(
+    scope: McpCredentialScopeRef["scope"],
+    scopeId: string
+  ): Promise<void> {
+    await this.#db
+      .delete(mcp_credential_table)
+      .where(
+        and(
+          eq(mcp_credential_table.scope, scope),
+          eq(mcp_credential_table.scopeId, scopeId)
+        )
+      );
+  }
+
+  /**
+   * Whether stored Authorization Tokens exist for `serverId`.
+   *
+   * Checks the exact `(scope, scopeId, resourceKey)` slot when `slot` is passed,
+   * or any stored token row for `serverId` when `slot` is omitted.
+   */
+  async hasTokens(
+    serverId: string,
+    slot?: Partial<McpCredentialSlot>
+  ): Promise<boolean> {
+    if (slot !== undefined) {
+      return (await this.read(serverId, "tokens", slot)) !== undefined;
+    }
+    const [row] = await this.#db
+      .select({ kind: mcp_credential_table.kind })
+      .from(mcp_credential_table)
+      .where(
+        and(
+          eq(mcp_credential_table.serverId, serverId),
+          eq(mcp_credential_table.kind, "tokens")
+        )
+      )
+      .limit(1);
+    return row !== undefined;
   }
 }

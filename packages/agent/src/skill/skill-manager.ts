@@ -13,7 +13,7 @@ import {
   getProjectResourceRoots,
 } from "../resource-dirs";
 import { parseSkillDocument } from "./front-matter";
-import type { SkillCategory, SkillInfo } from "./skill-types";
+import type { SkillCategory, SkillInfo, SkillOrigin } from "./skill-types";
 
 /** 技能目录，按优先级排列：越靠前优先级越高。 */
 export const SKILL_DIRS = [".aify-studio", ".agents", ".claude"];
@@ -157,27 +157,265 @@ function keepStrongest<T extends string>(
   return { kept: [...held.values()].toSorted(compareSkills), dropped, keyOf };
 }
 
-/** Splits the skills into the winners and the names that lost their skill. */
-function pickWinners(
-  skills: readonly SkillInfo[],
+function effectiveSkillOrigin(skill: SkillInfo): SkillOrigin {
+  if (skill.origin !== undefined) {
+    return skill.origin;
+  }
+  return skill.category === "builtin" || skill.source === "builtin"
+    ? "builtin"
+    : "host";
+}
+
+function isManagedOrigin(origin: SkillOrigin): origin is "plugin" | "registry" {
+  return origin === "plugin" || origin === "registry";
+}
+
+function standaloneShortName(canonicalId: string): string {
+  const parts = canonicalId.split("/");
+  return parts.at(-1) ?? canonicalId;
+}
+
+function managedAliasesFor(skill: SkillInfo, bareName: string): string[] {
+  const pkg = skill.packageIdentity;
+  if (pkg === undefined) {
+    return [];
+  }
+  if (pkg.kind === "plugin") {
+    return [
+      ...new Set([
+        `${pkg.pluginName}:${bareName}`,
+        `${pkg.canonicalId}:${bareName}`,
+      ]),
+    ];
+  }
+  const shortName = standaloneShortName(pkg.canonicalId);
+  return shortName === bareName
+    ? [...new Set([pkg.canonicalId, `${pkg.canonicalId}:${bareName}`])]
+    : [`${pkg.canonicalId}:${bareName}`];
+}
+
+function preferredDisambiguatedName(
+  skill: SkillInfo,
+  bareName: string,
+  duplicatePluginNames: ReadonlySet<string>
+): string {
+  const pkg = skill.packageIdentity;
+  if (pkg === undefined) {
+    return `${skill.dir}:${bareName}`;
+  }
+  if (pkg.kind === "plugin") {
+    return duplicatePluginNames.has(pkg.pluginName)
+      ? `${pkg.canonicalId}:${bareName}`
+      : `${pkg.pluginName}:${bareName}`;
+  }
+  const shortName = standaloneShortName(pkg.canonicalId);
+  return shortName === bareName
+    ? pkg.canonicalId
+    : `${pkg.canonicalId}:${bareName}`;
+}
+
+function canonicalDisambiguatedName(
+  skill: SkillInfo,
+  bareName: string
+): string {
+  const pkg = skill.packageIdentity;
+  if (pkg === undefined) {
+    return `${skill.dir}:${bareName}`;
+  }
+  return `${pkg.canonicalId}:${bareName}`;
+}
+
+/**
+ * Single authority resolving active Skills across `host`, `plugin`, `registry`, and `builtin`:
+ *
+ * - `host` (`project > bot > global`) actively shadows any `host`, `plugin`, `registry`, or
+ *   `builtin` skill at the same or lower scope; shadowed skills disappear completely from both
+ *   `Available Skills` and `load-skill`.
+ * - Any non-`builtin` origin shadows `builtin`.
+ * - Distinct managed packages (`plugin` / `registry`) never silently shadow each other, even
+ *   across scopes; collisions coexist via deterministic prefix disambiguation.
+ * - A higher-scope managed skill colliding with a lower-scope `host` skill (e.g. `project`
+ *   plugin vs `operator host`) also coexists: `host` keeps bare `<skillName>` and the managed
+ *   skill receives its disambiguated prefix.
+ */
+function resolveSkillCatalog(
+  rawSkills: readonly SkillInfo[],
   dirs: readonly string[]
 ): {
   winners: SkillInfo[];
   shadowed: { skill: SkillInfo; winner: SkillInfo }[];
+  disambiguated: { skill: SkillInfo; originalName: string }[];
 } {
-  const { kept, dropped } = keepStrongest(
-    skills,
-    dirs,
-    (entry) => entry.skill.name
-  );
+  const deduped = dedupeByLocation(rawSkills, dirs);
+  const byBareName = new Map<string, SkillInfo[]>();
 
-  return {
-    winners: kept.map((entry) => entry.skill),
-    shadowed: dropped.map(({ entry, keeper }) => ({
-      skill: entry.skill,
-      winner: keeper.skill,
-    })),
-  };
+  // Track active plugin canonicalIds per pluginName across the whole skill set so two
+  // active plugins sharing `pluginName` escalate to `<canonicalId>:<skillName>`.
+  const canonicalIdsByPluginName = new Map<string, Set<string>>();
+  for (const skill of deduped) {
+    const bareName = skill.originalName ?? skill.name;
+    const list = byBareName.get(bareName) ?? [];
+    list.push(skill);
+    byBareName.set(bareName, list);
+
+    if (skill.packageIdentity?.kind === "plugin") {
+      const set =
+        canonicalIdsByPluginName.get(skill.packageIdentity.pluginName) ??
+        new Set<string>();
+      set.add(skill.packageIdentity.canonicalId);
+      canonicalIdsByPluginName.set(skill.packageIdentity.pluginName, set);
+    }
+  }
+
+  const duplicatePluginNames = new Set<string>();
+  for (const [pluginName, ids] of canonicalIdsByPluginName.entries()) {
+    if (ids.size > 1) {
+      duplicatePluginNames.add(pluginName);
+    }
+  }
+
+  const winners: SkillInfo[] = [];
+  const shadowed: { skill: SkillInfo; winner: SkillInfo }[] = [];
+  const disambiguated: { skill: SkillInfo; originalName: string }[] = [];
+
+  for (const [bareName, group] of byBareName.entries()) {
+    const hostSkills: SkillInfo[] = [];
+    const managedSkills: SkillInfo[] = [];
+    const builtinSkills: SkillInfo[] = [];
+
+    for (const skill of group) {
+      const origin = effectiveSkillOrigin(skill);
+      if (origin === "host") {
+        hostSkills.push(skill);
+      } else if (isManagedOrigin(origin)) {
+        managedSkills.push(skill);
+      } else {
+        builtinSkills.push(skill);
+      }
+    }
+
+    // 1. Resolve strongest `host` skill (project > bot > global > priority > dirs > location).
+    let hostWinner: SkillInfo | undefined;
+    if (hostSkills.length > 0) {
+      const rankedHost = keepStrongest(hostSkills, dirs, () => bareName);
+      hostWinner = rankedHost.kept[0]?.skill;
+      for (const dropped of rankedHost.dropped) {
+        shadowed.push({
+          skill: dropped.entry.skill,
+          winner: dropped.keeper.skill,
+        });
+      }
+    }
+
+    // 2. Deduplicate managed skills from the same canonicalId, keeping strongest.
+    const managedByCanonical = keepStrongest(
+      managedSkills,
+      dirs,
+      (entry) =>
+        entry.skill.packageIdentity?.canonicalId ?? entry.skill.location
+    );
+    for (const dropped of managedByCanonical.dropped) {
+      shadowed.push({
+        skill: dropped.entry.skill,
+        winner: dropped.keeper.skill,
+      });
+    }
+
+    // 3. Apply `host` active override to same-or-lower scope managed skills.
+    const survivingManaged: SkillInfo[] = [];
+    for (const entry of managedByCanonical.kept) {
+      const managed = entry.skill;
+      if (
+        hostWinner !== undefined &&
+        categoryRank(hostWinner.category) <= categoryRank(managed.category)
+      ) {
+        shadowed.push({ skill: managed, winner: hostWinner });
+        continue;
+      }
+      survivingManaged.push(managed);
+    }
+
+    // 4. Builtin yields to any surviving host or managed skill.
+    if (hostWinner !== undefined || survivingManaged.length > 0) {
+      const builtinWinner = hostWinner ?? survivingManaged[0]!;
+      for (const builtin of builtinSkills) {
+        shadowed.push({ skill: builtin, winner: builtinWinner });
+      }
+    } else if (builtinSkills.length > 0) {
+      const rankedBuiltin = keepStrongest(builtinSkills, dirs, () => bareName);
+      const winner = rankedBuiltin.kept[0]?.skill;
+      if (winner) {
+        winners.push(winner);
+      }
+      for (const dropped of rankedBuiltin.dropped) {
+        shadowed.push({
+          skill: dropped.entry.skill,
+          winner: dropped.keeper.skill,
+        });
+      }
+    }
+
+    if (hostWinner !== undefined) {
+      winners.push(hostWinner);
+    }
+
+    if (survivingManaged.length === 0) {
+      continue;
+    }
+
+    // 5. Single uncontested managed skill keeps bare `<skillName>` plus qualified aliases.
+    if (survivingManaged.length === 1 && hostWinner === undefined) {
+      const only = survivingManaged[0]!;
+      const aliases = managedAliasesFor(only, bareName);
+      winners.push(
+        aliases.length > 0 ? { ...only, qualifiedNames: aliases } : only
+      );
+      continue;
+    }
+
+    // 6. Collision across distinct managed packages (or with lower-scope host): auto-disambiguate.
+    const proposed = survivingManaged.map((skill) => ({
+      skill,
+      name: preferredDisambiguatedName(skill, bareName, duplicatePluginNames),
+    }));
+    const nameCounts = new Map<string, number>();
+    for (const item of proposed) {
+      nameCounts.set(item.name, (nameCounts.get(item.name) ?? 0) + 1);
+    }
+
+    for (const item of proposed) {
+      const resolvedName =
+        (nameCounts.get(item.name) ?? 0) > 1 ||
+        (hostWinner !== undefined && item.name === hostWinner.name)
+          ? canonicalDisambiguatedName(item.skill, bareName)
+          : item.name;
+      const canonicalAlias = canonicalDisambiguatedName(item.skill, bareName);
+      const qualifiedNames = [...new Set([resolvedName, canonicalAlias])];
+      const nextDiagnostics: SkillDiagnostic[] = [
+        ...(item.skill.diagnostics ?? []),
+        { code: "disambiguated", name: resolvedName, detail: bareName },
+      ];
+      const resolvedSkill: SkillInfo = {
+        ...item.skill,
+        name: resolvedName,
+        originalName: bareName,
+        qualifiedNames,
+        diagnostics: nextDiagnostics,
+      };
+      winners.push(resolvedSkill);
+      disambiguated.push({ skill: resolvedSkill, originalName: bareName });
+    }
+  }
+
+  winners.sort((a, b) => {
+    const rankCmp = compareSkills(
+      { skill: a, rank: skillRank(a, dirs) },
+      { skill: b, rank: skillRank(b, dirs) }
+    );
+    return rankCmp !== 0 ? rankCmp : a.name.localeCompare(b.name);
+  });
+
+  return { winners, shadowed, disambiguated };
 }
 
 /** Keeps one skill per file: two directories can point at the same SKILL.md. */
@@ -383,7 +621,8 @@ export class SkillManager {
     }
 
     const deduped = dedupeByLocation(skills, this.dirs);
-    for (const { skill, winner } of pickWinners(deduped, this.dirs).shadowed) {
+    for (const { skill, winner } of resolveSkillCatalog(deduped, this.dirs)
+      .shadowed) {
       scanDiagnostics.push({
         code: "shadowed",
         name: skill.name,
@@ -412,7 +651,17 @@ export class SkillManager {
   }
 
   getByName(name: string): SkillInfo | undefined {
-    return this.listUserAvailableSkills().find((skill) => skill.name === name);
+    const available = this.listUserAvailableSkills();
+    const direct = available.find((skill) => skill.name === name);
+    if (direct !== undefined) {
+      return direct;
+    }
+    // Accept fully qualified names (`<pluginName>:<skillName>` / `<canonicalId>:<skillName>` / `<canonicalId>`)
+    // ONLY for active un-shadowed managed skills in `available` (never shadowed skills).
+    const aliasMatches = available.filter((skill) =>
+      skill.qualifiedNames?.includes(name)
+    );
+    return aliasMatches.length === 1 ? aliasMatches[0] : undefined;
   }
 
   listAll(): SkillInfo[] {
@@ -426,7 +675,7 @@ export class SkillManager {
    * result is the strongest-first snapshot of `skills`, not a copy.
    */
   listUserAvailableSkills(): SkillInfo[] {
-    return pickWinners(this.skills, this.dirs).winners;
+    return resolveSkillCatalog(this.skills, this.dirs).winners;
   }
 
   /**

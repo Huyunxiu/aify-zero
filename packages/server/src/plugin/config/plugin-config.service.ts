@@ -22,6 +22,7 @@ import {
   computeEffectiveConfigFingerprint,
   resolvePluginHooks,
   resolvePluginMcpServer,
+  resolvePluginMcpTransportTemplate,
 } from "./placeholder-engine";
 import type { PluginConfigRepository } from "./plugin-config.repository";
 import { mergeScopedConfigAndSecrets } from "./scope-resolver";
@@ -502,6 +503,44 @@ export function createPluginConfigService(
         effectiveConfigFingerprint,
         warnings: merged.warnings,
       };
+    },
+
+    /**
+     * Resolve effective non-secret transport templates for one Plugin at a scope.
+     *
+     * Used before/after config edits so URL/command identity changes invalidate
+     * bound Allow Rules even when secret inheritance is temporarily blocked (`needs-config`).
+     */
+    async resolveScopedTransportTemplates(input: {
+      readonly canonicalId: string;
+      readonly schema: Readonly<Record<string, ConfigFieldSpec>>;
+      readonly mcpServers: readonly LoadedPluginMcpServer[];
+      readonly targetScope: CapabilityScope;
+      readonly botId?: string;
+      readonly projectId?: string;
+      readonly repoConfig?: Readonly<Record<string, unknown>>;
+    }) {
+      const merged = await loadMergedLayers({
+        canonicalId: input.canonicalId,
+        schema: input.schema,
+        targetScope: input.targetScope,
+        ...(input.botId === undefined ? {} : { botId: input.botId }),
+        ...(input.projectId === undefined
+          ? {}
+          : { projectId: input.projectId }),
+        ...(input.repoConfig === undefined
+          ? {}
+          : { repoConfig: input.repoConfig }),
+      });
+
+      return input.mcpServers.map((server) => ({
+        serverKey: server.serverKey,
+        auth: server.auth,
+        transport: resolvePluginMcpTransportTemplate(
+          server,
+          merged.effectiveConfigValues
+        ),
+      }));
     },
 
     async deleteByScope(input: {

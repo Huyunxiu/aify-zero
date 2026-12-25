@@ -95,8 +95,8 @@ const createLoadSkillTool = ({ skills }: LoadSkillToolProps) =>
 
       const totalLines = info.content.split("\n").length;
 
-      if (holdsSkill(skill, options.messages)) {
-        const note = `Skill "${skill}" is already loaded above. Its instructions are still in force.`;
+      if (holdsSkill(info.name, options.messages)) {
+        const note = `Skill "${info.name}" is already loaded above. Its instructions are still in force.`;
 
         return {
           output: note,

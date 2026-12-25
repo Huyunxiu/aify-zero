@@ -38,7 +38,6 @@ import {
 } from "@workspace/agent-client";
 import { SKILL_DIRS, SkillManager } from "@workspace/agent/skill";
 import type { SkillDiagnostic, SkillInfo } from "@workspace/agent/skill";
-import type { BotModel } from "@workspace/db";
 import type { ModelEffort } from "@workspace/shared/constants";
 import type { ModelRef } from "@workspace/shared/model";
 import type { BotsChangedData } from "@workspace/shared/ws-protocol";
@@ -60,7 +59,7 @@ import {
   noneDelegation,
   normalizeDelegation,
 } from "./bot-delegation";
-import type { BotRepository } from "./bot.repository";
+import type { BotRecord, BotRepository } from "./bot.repository";
 import type {
   CreateBotInput,
   UpdateBotGlobalMcpInput,
@@ -136,7 +135,7 @@ async function listGlobalSkills(homeDir?: string): Promise<SkillInfo[]> {
 }
 
 /** Normalize a stored Bot row into a strictly typed domain object. */
-export function normalizeBotRow(row: BotModel): NormalizedBot {
+export function normalizeBotRow(row: BotRecord): NormalizedBot {
   const parsedEffort = botEffortSchema.safeParse(row.defaultEffort);
   const parsedSandbox = botSandboxConfigSchema.safeParse(row.sandbox);
   const parsedSkills = botSkillsConfigSchema.safeParse(row.skills);

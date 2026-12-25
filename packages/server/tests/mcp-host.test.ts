@@ -445,12 +445,21 @@ describe("MCP host", () => {
   describe("authorization", () => {
     test("reports stored tokens on the matching status row", async () => {
       const { host } = createHost();
-      await credentials.write("authorized", "tokens", { token: "secret" });
+      const authorized = oauthServer("authorized");
+      const anonymous = oauthServer("anonymous");
+      await credentials.write(
+        "authorized",
+        "tokens",
+        { token: "secret" },
+        {
+          resourceKey:
+            authorized.transport.type === "stdio"
+              ? ""
+              : authorized.transport.url,
+        }
+      );
 
-      const rows = await host.statusesWithAuth([
-        oauthServer("authorized"),
-        oauthServer("anonymous"),
-      ]);
+      const rows = await host.statusesWithAuth([authorized, anonymous]);
 
       expect(rows.map((row) => [row.id, row.authorized])).toStrictEqual([
         ["authorized", true],
@@ -461,12 +470,21 @@ describe("MCP host", () => {
     test("revoke clears tokens and resets the reported status", async () => {
       const { host } = createHost();
       const server = oauthServer("revoked");
-      await credentials.write("revoked", "tokens", { token: "secret" });
+      const resourceKey =
+        server.transport.type === "stdio" ? "" : server.transport.url;
+      await credentials.write(
+        "revoked",
+        "tokens",
+        { token: "secret" },
+        { resourceKey }
+      );
       await acquire(host, server);
 
       await host.revoke(server);
 
-      await expect(credentials.hasTokens("revoked")).resolves.toBeFalsy();
+      await expect(
+        credentials.hasTokens("revoked", { resourceKey })
+      ).resolves.toBeFalsy();
       const rows = await host.statusesWithAuth([server]);
       const [row] = rows;
       expect(row).toMatchObject({

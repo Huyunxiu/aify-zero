@@ -237,7 +237,9 @@ export const STATUS_DOT: Record<McpServerStatus, string> = {
   idle: "bg-muted-foreground/40",
   connecting: "bg-amber-500",
   ready: "bg-emerald-500",
+  degraded: "bg-warning",
   failed: "bg-destructive",
+  "circuit-open": "bg-destructive",
   "needs-auth": "bg-amber-500",
 };
 
@@ -245,7 +247,9 @@ export const STATUS_LABEL_KEY = {
   idle: "settings.mcp.status.idle",
   connecting: "settings.mcp.status.connecting",
   ready: "settings.mcp.status.ready",
+  degraded: "settings.mcp.status.degraded",
   failed: "settings.mcp.status.failed",
+  "circuit-open": "settings.mcp.status.circuitOpen",
   "needs-auth": "settings.mcp.status.needsAuth",
 } as const satisfies Record<McpServerStatus, string>;
 

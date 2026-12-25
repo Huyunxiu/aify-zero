@@ -147,12 +147,18 @@ export function createSessionSkillSources(
   return [createBotSkillSource(dirs, options), new BuiltinSkillSource()];
 }
 
-/** Build the skill manager visible to one session, including Built-in Skills. */
+/** Build the skill manager visible to one session, including Built-in and optional Plugin Skills. */
 export async function loadSessionSkillManager(
   dirs: SessionDirectoryResolution,
-  options?: SessionSkillOptions
+  options?: SessionSkillOptions & {
+    readonly extraSources?: readonly SkillSource[];
+  }
 ): Promise<SkillManager> {
-  return await loadSkillManager(createSessionSkillSources(dirs, options), {
+  const sources = [
+    ...createSessionSkillSources(dirs, options),
+    ...(options?.extraSources ?? []),
+  ];
+  return await loadSkillManager(sources, {
     projectDir: dirs.primaryDir,
   });
 }
