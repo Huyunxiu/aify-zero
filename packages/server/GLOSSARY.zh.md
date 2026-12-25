@@ -214,3 +214,61 @@ _Avoid_：就绪行、ready line、握手行
 会话的时间所指的那个时刻：它的回合开始或回合结束。改名和标记已读不算活动；
 开机恢复、清理残留标记、压缩也不算。它不是「这一行最后一次被写入」的时刻。
 _Avoid_：更新时间、最后修改时间、最近使用
+
+**插件 (Plugin)**：
+Aify Zero 唯一对外开放的可安装扩展包，由**插件清单**（`aify-plugin.json`，或由
+`agent-plugins.org` `plugin.json` 适配）声明，在同一生命周期下组合 Skill、MCP 服务器、
+插件钩子及可选的 UI、主题或模板声明。
+_Avoid_：Agent Plugin、App Plugin、扩展、Extension
+
+**插件清单 (Plugin Manifest)**：
+位于包根目录的声明式元数据文件（`aify-plugin.json`，或由 `agent-plugins.org` `plugin.json`
+归一化得到），定义**插件**的身份、组件、配置 Schema 与外部依赖。
+_Avoid_：插件配置、plugin config
+
+**注册源 (Registry)**：
+外部或本地的能力进货渠道（`@namespace` 静态 JSON 商店、Official MCP Registry、Skill 源、
+Git 仓库或本地目录），用于发现并解析可安装能力；与模型侧工具目录严格区分。
+_Avoid_：商店索引、Tool Catalog、工具目录、插件库
+
+**源条目 (Registry Item)**：
+**注册源**发布的单条可安装清单，按种类分为 `plugin`、`skill`、`mcp-server` 或未来的
+`theme`、`template`。
+_Avoid_：商店项、能力包、技能条目
+
+**安装记录 (Install Record)**：
+宿主托管账本中对应一条已安装**插件**或独立**源条目**的记录，保存规范标识、锁定源版本、
+安装模式、归属与依赖引用关系。
+_Avoid_：插件记录、Plugin Install Record、安装配置
+
+**安装修订版 (Install Revision)**：
+某条**安装记录**落在磁盘上的单个不可变版本快照目录（`<installId>/<revision>/`），用于原子升级、
+租约安全回收与离线回滚；与产物版本（Artifact Revision）严格区分。
+_Avoid_：插件快照、版本目录、Artifact Revision
+
+**能力来源 (Capability Origin)**：
+能力条目在运行时与能力页面中的四元归属标记：`builtin`、`host`、`registry` 或 `plugin`。
+_Avoid_：能力归属、来源类型、source kind
+
+**能力作用域 (Capability Scope)**：
+**插件**与独立**源条目**的三层激活与配置层级：`operator`、`bot` 与 `project`，与**记忆作用域**
+对齐。
+_Avoid_：插件作用域、配置层级、plugin scope
+
+**托管密钥 (Managed Secret)**：
+由宿主加密托管或由**操作者**绑定到本机环境变量名、按需注入**插件**或独立**源条目**的敏感凭据；
+与**供应商密钥**、授权令牌及**访问令牌**严格区分。
+_Avoid_：插件密钥、API key、secret config
+
+**工作区信任 (Workspace Trust)**：
+**操作者**针对某项目主目录（`primaryDir`）内仓库级能力声明授予的本机信任状态与内容指纹。
+_Avoid_：项目信任、仓库白名单、trust file
+
+**Bot 模板 (Bot Template)**：
+声明在**插件**或**注册源**中的只读创建蓝图，经**操作者**确认导入后实例化为完全独立的 **Bot**。
+_Avoid_：Bot 预设、Bot 配方、智能体模板
+
+**自动化模板 (Automation Template)**：
+声明在**插件**或**注册源**中的只读创建蓝图，经**操作者**确认导入并冻结本机**时区**后实例化为
+完全独立的**自动化任务**。
+_Avoid_：Routine 模板、定时预设、工作流模板

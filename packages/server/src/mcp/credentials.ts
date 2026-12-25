@@ -99,6 +99,17 @@ export class SqliteMcpCredentialStore implements McpCredentialStore {
       .where(eq(mcp_credential_table.serverId, serverId));
   }
 
+  /** Delete every credential row whose server id starts with `prefix`. */
+  async deleteByServerIdPrefix(prefix: string): Promise<string[]> {
+    const rows = await this.#db
+      .delete(mcp_credential_table)
+      .where(
+        sql`substr(${mcp_credential_table.serverId}, 1, length(${prefix})) = ${prefix}`
+      )
+      .returning({ serverId: mcp_credential_table.serverId });
+    return [...new Set(rows.map((row) => row.serverId))];
+  }
+
   /** Whether this server has stored Authorization Tokens (used to enable revoke in settings). */
   async hasTokens(serverId: string): Promise<boolean> {
     return (await this.read(serverId, "tokens")) !== undefined;

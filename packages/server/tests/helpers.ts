@@ -12,6 +12,12 @@ import type { Hono } from "hono";
 
 import { createApp } from "../src/app";
 import type { HonoEnv } from "../src/hono-env";
+import type {
+  GitRunnerPort,
+  RegistryFetchFn,
+  RuntimeProbePort,
+  SkillsClientPort,
+} from "../src/plugin/registry/types";
 import type { AppRouterClient } from "../src/routers/index";
 import { createServerRuntime } from "../src/runtime";
 import type { ServerRuntime } from "../src/runtime";
@@ -47,10 +53,18 @@ export interface CreateTestServerOptions {
   readonly env?: EnvTable;
   /** Override the host home directory containing global skill roots. */
   readonly skillHomeDir?: string;
+  /** Host application version for Plugin `minHostVersion` checks. */
+  readonly hostVersion?: string;
   /** Opens one MCP connection; tests pass a fake transport. */
   readonly createMcpConnection?: (
     server: McpServerConfig
   ) => McpConnectionHandle;
+  /** Optional Registry adapter ports for offline deterministic integration tests. */
+  readonly registryFetch?: RegistryFetchFn;
+  readonly registryGit?: GitRunnerPort;
+  readonly registryRuntimeProbe?: RuntimeProbePort;
+  readonly registrySkillsClient?: SkillsClientPort;
+  readonly registrySecretLookup?: (key: string) => string | undefined;
 }
 
 /**
@@ -76,9 +90,27 @@ export async function createTestServer(
     ...(options.skillHomeDir === undefined
       ? {}
       : { skillHomeDir: options.skillHomeDir }),
+    ...(options.hostVersion === undefined
+      ? {}
+      : { hostVersion: options.hostVersion }),
     ...(options.createMcpConnection === undefined
       ? {}
       : { createMcpConnection: options.createMcpConnection }),
+    ...(options.registryFetch === undefined
+      ? {}
+      : { registryFetch: options.registryFetch }),
+    ...(options.registryGit === undefined
+      ? {}
+      : { registryGit: options.registryGit }),
+    ...(options.registryRuntimeProbe === undefined
+      ? {}
+      : { registryRuntimeProbe: options.registryRuntimeProbe }),
+    ...(options.registrySkillsClient === undefined
+      ? {}
+      : { registrySkillsClient: options.registrySkillsClient }),
+    ...(options.registrySecretLookup === undefined
+      ? {}
+      : { registrySecretLookup: options.registrySecretLookup }),
   });
   const { id: tokenId, token } =
     await runtime.auth.mintAccessToken("test-server");

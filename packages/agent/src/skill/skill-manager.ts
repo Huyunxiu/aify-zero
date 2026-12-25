@@ -12,8 +12,8 @@ import {
   getGlobalResourceRoots,
   getProjectResourceRoots,
 } from "../resource-dirs";
-import { getStringField, parseSkillSource } from "./front-matter";
-import type { SkillCategory, SkillInfo, SkillMetadata } from "./skill-types";
+import { parseSkillDocument } from "./front-matter";
+import type { SkillCategory, SkillInfo } from "./skill-types";
 
 /** 技能目录，按优先级排列：越靠前优先级越高。 */
 export const SKILL_DIRS = [".aify-studio", ".agents", ".claude"];
@@ -53,15 +53,6 @@ export type SkillScanOptions = {
   maxSkillFiles?: number;
 };
 
-/** Front matter can parse to anything; only a mapping carries metadata. */
-function toMetadata(data: unknown): SkillMetadata {
-  if (typeof data !== "object" || data === null || Array.isArray(data)) {
-    return {};
-  }
-
-  return data as SkillMetadata;
-}
-
 /** The real path of a resource root, or the root itself when it does not exist. */
 function resolveRoot(root: string): string {
   try {
@@ -69,31 +60,6 @@ function resolveRoot(root: string): string {
   } catch {
     return root;
   }
-}
-
-/**
- * The problems this skill carries. An absent list means a clean skill, so the
- * caller can show a warning without asking whether the list is empty.
- */
-function diagnosticsFor(input: {
-  description: string;
-  declaredName: string | undefined;
-  directory: string;
-  recovered: boolean;
-}): SkillDiagnostic[] | undefined {
-  const diagnostics: SkillDiagnostic[] = [];
-
-  if (input.recovered) {
-    diagnostics.push({ code: "front-matter-recovered" });
-  }
-  if (input.declaredName && input.declaredName !== input.directory) {
-    diagnostics.push({ code: "name-mismatch", detail: input.directory });
-  }
-  if (input.description === "") {
-    diagnostics.push({ code: "missing-description" });
-  }
-
-  return diagnostics.length > 0 ? diagnostics : undefined;
 }
 
 /** A skill paired with the rank that decides where it sits in the lookup order. */
@@ -373,8 +339,9 @@ export class SkillManager {
             continue;
           }
 
-          const result = parseSkillSource(source);
-          if (!result) {
+          const directory = path.basename(path.dirname(location));
+          const document = parseSkillDocument(source, directory);
+          if (!document) {
             console.warn("[skill.scan] Failed to parse skill file:", location);
             scanDiagnostics.push({
               code: "unparsable-front-matter",
@@ -383,38 +350,27 @@ export class SkillManager {
             continue;
           }
 
-          const { parsed, recovered } = result;
-          const metadata = toMetadata(parsed.data);
-          const directory = path.basename(path.dirname(location));
-          const declaredName = getStringField(metadata.name);
-          const name = declaredName ?? directory;
-
-          if (level.allowedNames && !level.allowedNames.has(name)) {
+          if (level.allowedNames && !level.allowedNames.has(document.name)) {
             continue;
           }
-          if (level.excludedNames?.has(name)) {
+          if (level.excludedNames?.has(document.name)) {
             continue;
           }
-
-          const description = getStringField(metadata.description) ?? "";
 
           skills.push({
             // A skill is identified by its front matter name, or by the
             // directory it lives in when the field is missing.
-            name,
-            description,
+            name: document.name,
+            description: document.description,
             location,
             dir,
-            content: parsed.content,
+            content: document.content,
             category: level.category,
-            metadata,
+            metadata: document.metadata,
             source: "filesystem",
-            diagnostics: diagnosticsFor({
-              description,
-              declaredName,
-              directory,
-              recovered,
-            }),
+            ...(document.diagnostics === undefined
+              ? {}
+              : { diagnostics: document.diagnostics }),
           });
         }
         if (truncated) {

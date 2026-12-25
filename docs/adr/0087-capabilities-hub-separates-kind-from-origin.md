@@ -1,23 +1,26 @@
 # Capabilities Page separates capability kind from origin
 
-The **Capabilities Page** (`/capabilities`) organizes shared capabilities by **kind** (`Skills`,
-`MCP Servers`, and future Agent Plugins or App Plugins) in a declarative section registry inside
-the main pane (`HIDES_SESSION`), while tagging each item with its **origin** (`host` directory,
-`builtin`, or future `plugin`). Global **Skill** disablement is stored as `disabledGlobalSkills` in
-User Settings and filters only the host global scan layer, keeping Bot selections, Bot-private
-Skills, Project Skills, and **Built-in Skills** intact.
+The **Capabilities Page** (`/capabilities`) organizes shared capabilities by **kind** (`Plugins`,
+`Skills`, and `MCP Servers`) in a declarative section registry inside the main pane
+(`HIDES_SESSION`), while tagging each item with its four-value **Capability Origin** (`builtin`,
+`host`, `registry`, or `plugin`) plus an orthogonal `Local / Dev` state for `local-link` installs
+(see ADR-0089). Global **Skill** disablement is stored as `disabledGlobalSkills` in User Settings
+and filters only the host global scan layer, keeping Bot selections, Bot-private Skills, Project
+Skills, and **Built-in Skills** intact.
 
 ## Considered Options
 
 - **Keep global MCP Servers in Settings and add a separate global Skills tab in Settings.** That
   approach hides shared capabilities behind an overlay dialog (`COVERS_SESSION`) and duplicates
-  navigation when Agent Plugins and App Plugins arrive.
-- **Copy plugin-provided Skills and MCP Servers into user configuration on install.** Copying
-  creates stale duplicates, breaks clean uninstall, and hides which plugin owns a colliding name.
-- **Organize by kind with explicit origin attribution (chosen).** Future Agent Plugins own the
-  lifecycle of the Skills and MCP Servers they contribute, while the `Skills` and `MCP Servers`
-  sections display them read-only alongside host and built-in items with visible shadowing and
-  conflict diagnostics.
+  navigation when **Plugins** arrive.
+- **Copy plugin-provided or registry-installed Skills and MCP Servers into user configuration on
+  install.** Copying creates stale duplicates, breaks clean uninstall, and hides which **Plugin**
+  or **Registry** item owns a colliding name.
+- **Organize by kind with explicit origin attribution (chosen).** The unified `Plugins` section
+  manages whole **Plugin** installs, upgrades, configuration, and rollbacks, while the `Skills`
+  and `MCP Servers` sections display `builtin`, `host`, standalone `registry` (manageable in
+  place), and read-only `plugin` contributions side by side with shadowing and conflict
+  diagnostics.
 - **Mutate per-Bot `selected` lists when globally disabling a Skill.** That destroys the
   Operator's saved assignments; a separate global master switch lets re-enabling restore every Bot
   automatically.

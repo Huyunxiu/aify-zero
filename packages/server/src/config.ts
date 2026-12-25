@@ -5,6 +5,23 @@ export { resolveDataDir } from "@workspace/db";
 
 const SAFE_BOT_ID = /^[a-zA-Z0-9_-]+$/;
 const SAFE_PROJECT_ID = /^[a-zA-Z0-9_-]+$/;
+const SAFE_PLUGIN_SEGMENT = /^[a-zA-Z0-9._-]+$/;
+
+/** Validate a Plugin installId or revision key before deriving filesystem paths from it. */
+export function assertSafePluginSegment(
+  segment: string,
+  label: "installId" | "revision"
+): string {
+  if (
+    segment === "" ||
+    segment === "." ||
+    segment === ".." ||
+    !SAFE_PLUGIN_SEGMENT.test(segment)
+  ) {
+    throw new Error(`Invalid plugin ${label}: "${segment}".`);
+  }
+  return segment;
+}
 
 /** Validate a Bot identifier before deriving filesystem paths from it. */
 export function assertSafeBotId(botId: string): string {
@@ -44,6 +61,20 @@ export interface DataPaths {
   getBotIsolatedHomeDir(botId: string): string;
   getBotAssetsDir(botId: string): string;
   getSessionAssetsDir(sessionId: string): string;
+  /** Root directory holding immutable Install Revision snapshots (`<dataDir>/plugins`). */
+  getPluginsRootDir(): string;
+  /** Parent directory holding all Install Revisions for one Install Record (`<dataDir>/plugins/<installId>`). */
+  getPluginInstallDir(installId: string): string;
+  /** Immutable read-only Install Revision directory (`<dataDir>/plugins/<installId>/<revision>`). */
+  getPluginRevisionDir(installId: string, revision: string): string;
+  /** Staging root directory used during atomic Registry installs (`<dataDir>/plugins/.staging`). */
+  getPluginStagingRootDir(): string;
+  /** Local disk cache directory for offline Registry index responses (`<dataDir>/registry-cache`). */
+  getRegistryCacheDir(): string;
+  /** Persistent writable `${PLUGIN_DATA}` directory (`<dataDir>/plugin-data/<installId>`). */
+  getPluginDataDir(installId: string): string;
+  /** Create and return the persistent `${PLUGIN_DATA}` directory for an Install Record. */
+  ensurePluginDataDir(installId: string): string;
   ensureBotDirs(
     botId: string,
     options?: { isolateHome?: boolean }
@@ -83,6 +114,35 @@ export function createDataPaths(dataDir: string): DataPaths {
   const getSessionAssetsDir = (sessionId: string): string =>
     join(getSessionDir(sessionId), "assets");
 
+  const getPluginsRootDir = (): string => join(dataDir, "plugins");
+
+  const getPluginInstallDir = (installId: string): string =>
+    join(getPluginsRootDir(), assertSafePluginSegment(installId, "installId"));
+
+  const getPluginRevisionDir = (installId: string, revision: string): string =>
+    join(
+      getPluginInstallDir(installId),
+      assertSafePluginSegment(revision, "revision")
+    );
+
+  const getPluginStagingRootDir = (): string =>
+    join(getPluginsRootDir(), ".staging");
+
+  const getRegistryCacheDir = (): string => join(dataDir, "registry-cache");
+
+  const getPluginDataDir = (installId: string): string =>
+    join(
+      dataDir,
+      "plugin-data",
+      assertSafePluginSegment(installId, "installId")
+    );
+
+  const ensurePluginDataDir = (installId: string): string => {
+    const dir = getPluginDataDir(installId);
+    mkdirSync(dir, { recursive: true });
+    return dir;
+  };
+
   const ensureBotDirs = (
     botId: string,
     options?: { isolateHome?: boolean }
@@ -118,6 +178,13 @@ export function createDataPaths(dataDir: string): DataPaths {
     getBotIsolatedHomeDir,
     getBotAssetsDir,
     getSessionAssetsDir,
+    getPluginsRootDir,
+    getPluginInstallDir,
+    getPluginRevisionDir,
+    getPluginStagingRootDir,
+    getRegistryCacheDir,
+    getPluginDataDir,
+    ensurePluginDataDir,
     ensureBotDirs,
   };
 }

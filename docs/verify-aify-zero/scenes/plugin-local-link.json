@@ -1,0 +1,38 @@
+{
+  "name": "plugin-local-link",
+  "models": ["fake-fast"],
+  "rules": [
+    { "when": { "stream": false }, "answer": "Plugin local-link acceptance" },
+    { "when": { "stream": false }, "answer": "Plugin local-link acceptance" },
+    { "when": { "stream": false }, "answer": "Plugin local-link acceptance" },
+    { "when": { "stream": false }, "answer": "Plugin local-link acceptance" },
+    {
+      "when": { "stream": true, "bodyContains": "PLUGIN_ACCEPT_RUN_ONE" },
+      "toolCall": { "name": "load-skill", "args": { "skill": "alpha-skill" } }
+    },
+    {
+      "when": { "stream": true, "bodyContains": "PLUGIN_ACCEPT_RUN_ONE" },
+      "answer": "Run one saw alpha."
+    },
+    {
+      "when": { "stream": true, "bodyContains": "PLUGIN_ACCEPT_NEXT_RUN" },
+      "answer": "Run two used the edited description."
+    },
+    {
+      "when": { "stream": true, "bodyContains": "PLUGIN_ACCEPT_FRESH_SESSION" },
+      "toolCall": { "name": "load-skill", "args": { "skill": "alpha-skill" } }
+    },
+    {
+      "when": { "stream": true, "bodyContains": "PLUGIN_ACCEPT_FRESH_SESSION" },
+      "answer": "Fresh session saw alpha v2."
+    },
+    {
+      "when": { "stream": true, "bodyContains": "PLUGIN_ACCEPT_RECOVERY" },
+      "toolCall": { "name": "load-skill", "args": { "skill": "alpha-skill" } }
+    },
+    {
+      "when": { "stream": true, "bodyContains": "PLUGIN_ACCEPT_RECOVERY" },
+      "answer": "Recovered session saw alpha v2."
+    }
+  ]
+}

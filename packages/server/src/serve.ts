@@ -63,6 +63,8 @@ export interface ServerOptions {
   readonly webRoot?: string | null;
   /** Optional environment table override. */
   readonly env?: NodeJS.ProcessEnv;
+  /** Host application version for Plugin `minHostVersion` checks. */
+  readonly hostVersion?: string;
 }
 
 /** Handle to a running server instance. */
@@ -188,7 +190,14 @@ export async function startServer(
       });
     }
 
-    runtime = createServerRuntime({ db, dataDir, env });
+    runtime = createServerRuntime({
+      db,
+      dataDir,
+      env,
+      ...(options.hostVersion === undefined
+        ? {}
+        : { hostVersion: options.hostVersion }),
+    });
     await runtime.start();
     startedRuntime = true;
 
@@ -317,8 +326,10 @@ export async function startServer(
 /**
  * Run as a resident process: start the server, emit the Ready Message, and shut down on signals.
  */
-export async function runServerProcess(): Promise<void> {
-  const handle = await startServer();
+export async function runServerProcess(
+  options: ServerOptions = {}
+): Promise<void> {
+  const handle = await startServer(options);
 
   // Emit Ready Message before logging so Electron can forward requests immediately.
   postServerReadyMessage(handle.origin, handle.accessToken);

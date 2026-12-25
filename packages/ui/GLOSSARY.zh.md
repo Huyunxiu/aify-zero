@@ -200,8 +200,9 @@ _Avoid_：自动化设置、日程页面、自动化浮层
 _Avoid_：自动化详情、自动化弹窗、编辑浮层
 
 **能力页面 (Capabilities Page)**：
-主内容区里的 `/capabilities` 页面，按能力类型集中管理共享能力（`Skills`、`MCP 服务器`，以及
-未来的 Agent 插件与应用插件），并展示每一项的来源与 Bot 分配关系。侧栏留在旁边，会话收在它后面。
+主内容区里的 `/capabilities` 页面，按能力类型集中管理共享能力（`Plugins`、`Skills` 与
+`MCP 服务器`），并展示每一项的能力来源（`builtin`、`host`、`registry`、`plugin`）、
+`Local / Dev` 状态与 Bot 分配关系。侧栏留在旁边，会话收在它后面。
 _Avoid_：插件设置、扩展中心、MCP 设置页
 
 **自动化文件夹 (Automation Folder)**：
@@ -241,10 +242,23 @@ _Avoid_: 设置页、设置标签页、tab
 _Avoid_: 热键、键位、加速键
 
 **主题 (Theme)**:
-`packages/ui/src/theme/themes/` 下的声明式 CSS 样式表，为一种或两种**模式**定义全部
-`--aify-*` **主题令牌**及可选的**界面部件**规则。它回答「这个界面长什么样、是什么质感」，
+声明式 CSS 样式表——既包括 `packages/ui/src/theme/themes/` 下的内置主题，也包括仅声明
+`--aify-*` **主题令牌**并由宿主重编译挂载的外部托管主题——为一种或两种**模式**定义视觉外观。
+内置主题可附带**界面部件**规则，外部主题严格限定为纯令牌。它回答「这个界面长什么样、是什么质感」，
 涵盖色彩、表面光学（模糊）、圆角、边框粗细、字体排版与界面密度。
 _Avoid_: 皮肤、调色板、配方、配色方案
+
+**插件视图 (Plugin View)**:
+在受控沙箱 iframe 内运行的第三方交互界面（统一承接 MCP Apps `ui://` 资源与插件包内静态
+`./ui/` 视图），挂载于对话内工具卡片、会话面板标签、独立主视图页（`HIDES_SESSION`）或按需全屏
+视图，不可用时降级为文本结果。
+_Avoid_: 插件小组件、App Widget、Extension Step View
+
+**沙箱代理 (Sandbox Proxy)**:
+运行在与宿主隔离源（桌面端 `aify-sandbox://<canonical-hash>/`、Web 端 `AIFY_SANDBOX_ORIGIN`
+或默认单端口不透明沙箱）上的只读静态中继容器，负责以严格 `default-src 'none'` CSP 装载
+**插件视图**并中继 JSON-RPC `postMessage`。
+_Avoid_: 预览壳、iframe 包装器、preview wrapper
 
 **主题令牌 (Theme Token)**:
 由**主题**声明的公开 `--aify-` 前缀 CSS 自定义属性（例如 `--aify-bg-page`、`--aify-brand`、

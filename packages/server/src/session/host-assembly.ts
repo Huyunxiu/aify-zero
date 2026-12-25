@@ -45,6 +45,7 @@ import type { ModelRef } from "@workspace/shared/model";
 import type { DataPaths } from "../config";
 import { resolveEffectiveMcpServers } from "../mcp/effective";
 import type { MemoryAdapter } from "../memory/adapter";
+import type { PluginService } from "../plugin/plugin.service";
 import type { BotRepository } from "../routers/bot/bot.repository";
 import { resolveBotForRun } from "../routers/bot/bot.service";
 import type { NormalizedBot } from "../routers/bot/bot.service";
@@ -76,6 +77,11 @@ export interface HostAssemblyDeps {
   readonly paths: Pick<DataPaths, "getSessionDir">;
   /** Cross-session Memory Adapter mounted per session Run. */
   readonly memoryAdapter: Pick<MemoryAdapter, "mountSession">;
+  /** Installed Plugin and standalone Registry Item runtime provider. */
+  readonly plugins?: Pick<
+    PluginService,
+    "getActiveMcpServers" | "getActiveReadOnlyDirs" | "skillSource"
+  >;
   /** Host Artifact persistence port, wired when artifact support is enabled. */
   readonly artifacts?: SQLiteArtifactStore;
   readonly env: NodeJS.ProcessEnv;
@@ -241,6 +247,7 @@ function hostExtensions(input: {
   readonly directories: SessionDirectoryResolution;
   readonly disabledGlobalSkills: readonly string[];
   readonly skillHomeDir?: string;
+  readonly pluginSkillSource?: PluginService["skillSource"];
   readonly memoryExtension: Extension | null;
 }): Extension[] {
   const memory = input.memoryExtension === null ? [] : [input.memoryExtension];
@@ -259,12 +266,17 @@ function hostExtensions(input: {
     }),
     new SkillExtension({
       id: "filesystem-skills",
-      sources: createSessionSkillSources(input.directories, {
-        disabledGlobalSkills: input.disabledGlobalSkills,
-        ...(input.skillHomeDir === undefined
-          ? {}
-          : { homeDir: input.skillHomeDir }),
-      }),
+      sources: [
+        ...createSessionSkillSources(input.directories, {
+          disabledGlobalSkills: input.disabledGlobalSkills,
+          ...(input.skillHomeDir === undefined
+            ? {}
+            : { homeDir: input.skillHomeDir }),
+        }),
+        ...(input.pluginSkillSource === undefined
+          ? []
+          : [input.pluginSkillSource]),
+      ],
     }),
     new ContextExtension({
       id: "filesystem-context",
@@ -301,11 +313,14 @@ async function assembleHost(
     : undefined;
   const approvalJudgeModel = configuredJudge?.ref ?? configured.ref;
   const timeZone = timeZoneOrHost(settings.timeZone);
-  const effectiveMcpServers = resolveEffectiveMcpServers(
-    bot.mcp,
-    { env: bot.env, workspaceDir: directories.botWorkspaceDir },
-    settings.mcpServers
-  );
+  const effectiveMcpServers = [
+    ...resolveEffectiveMcpServers(
+      bot.mcp,
+      { env: bot.env, workspaceDir: directories.botWorkspaceDir },
+      settings.mcpServers
+    ),
+    ...(deps.plugins?.getActiveMcpServers() ?? []),
+  ];
   const effectiveMcpServerIds = new Set(
     effectiveMcpServers.map((server) => server.id)
   );
@@ -328,7 +343,10 @@ async function assembleHost(
     projectDirs: directories.projectDirs,
     sessionDir,
     sandbox: input.sandboxConfig,
-    readOnlyDirs: skillReadOnlyDirs(directories.botSkillsDir),
+    readOnlyDirs: [
+      ...skillReadOnlyDirs(directories.botSkillsDir),
+      ...(deps.plugins?.getActiveReadOnlyDirs() ?? []),
+    ],
     env: bot.env,
     ...(directories.botIsolatedHomeDir === undefined
       ? {}
@@ -363,6 +381,9 @@ async function assembleHost(
     ...(deps.skillHomeDir === undefined
       ? {}
       : { skillHomeDir: deps.skillHomeDir }),
+    ...(deps.plugins === undefined
+      ? {}
+      : { pluginSkillSource: deps.plugins.skillSource }),
     memoryExtension,
   });
   const host: SessionHostConfig = {

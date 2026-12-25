@@ -248,3 +248,68 @@ The moment a session's time refers to: when a turn starts or ends. Renaming and 
 not count as activity; startup recovery, stale marker cleanup, and compaction do not count either.
 It is not "the last time this row was written".
 _Avoid_: 更新时间, 最后修改时间, 最近使用
+
+**Plugin (插件)**:
+The sole installable external extension package in Aify Zero, declared by a **Plugin Manifest**
+(`aify-plugin.json`, or adapted from `agent-plugins.org` `plugin.json`). It bundles Skills, MCP
+Servers, Plugin Hooks, and optional UI, Theme, or template declarations under one lifecycle.
+_Avoid_: Agent Plugin, App Plugin, 扩展, Extension
+
+**Plugin Manifest (插件清单)**:
+The declarative root file (`aify-plugin.json`, or normalized from `agent-plugins.org`
+`plugin.json`) that defines a **Plugin**'s identity, components, configuration schema, and
+dependencies.
+_Avoid_: 插件配置, plugin config
+
+**Registry (注册源)**:
+An external or local distribution channel (`@namespace` static JSON store, Official MCP Registry,
+Skill source, Git repository, or local directory) that discovers and resolves
+installable capabilities; distinct from the model-side Tool Catalog.
+_Avoid_: 商店索引, Tool Catalog, 工具目录, 插件库
+
+**Registry Item (源条目)**:
+One installable entry published by a **Registry**, classified as a `plugin`, `skill`, `mcp-server`,
+or future `theme` or `template`.
+_Avoid_: 商店项, 能力包, 技能条目
+
+**Install Record (安装记录)**:
+The host-managed ledger row for one installed **Plugin** or standalone **Registry Item**, recording
+its canonical id, pinned source, install mode, ownership, and dependency references.
+_Avoid_: 插件记录, Plugin Install Record, 安装配置
+
+**Install Revision (安装修订版)**:
+One immutable versioned directory snapshot (`<installId>/<revision>/`) on disk belonging to an
+**Install Record**, used for atomic upgrades, lease-safe cleanup, and offline rollback; distinct
+from an Artifact Revision.
+_Avoid_: 插件快照, 版本目录, Artifact Revision
+
+**Capability Origin (能力来源)**:
+The four-value attribution of a capability at runtime and on the Capabilities Page: `builtin`,
+`host`, `registry`, or `plugin`.
+_Avoid_: 能力归属, 来源类型, source kind
+
+**Capability Scope (能力作用域)**:
+The three-tier activation and configuration hierarchy for **Plugins** and standalone **Registry
+Items**: `operator`, `bot`, and `project`, aligned with **Memory Scope**.
+_Avoid_: 插件作用域, 配置层级, plugin scope
+
+**Managed Secret (托管密钥)**:
+A sensitive credential encrypted by the host or bound by the **Operator** to a local environment
+variable name for on-demand injection into a **Plugin** or standalone **Registry Item**; distinct
+from a **Provider Key**, Authorization Token, and **Access Token**.
+_Avoid_: 插件密钥, API key, secret config
+
+**Workspace Trust (工作区信任)**:
+The local trust state and content fingerprint granted by the **Operator** for repository-declared
+capabilities under one Project's `primaryDir`.
+_Avoid_: 项目信任, 仓库白名单, trust file
+
+**Bot Template (Bot 模板)**:
+A read-only creation blueprint declared in a **Plugin** or **Registry** that instantiates into an
+independent **Bot** after **Operator** confirmation.
+_Avoid_: Bot 预设, Bot 配方, 智能体模板
+
+**Automation Template (自动化模板)**:
+A read-only creation blueprint declared in a **Plugin** or **Registry** that instantiates into an
+independent **Automation** with a frozen local **Time Zone** after **Operator** confirmation.
+_Avoid_: Routine 模板, 定时预设, 工作流模板

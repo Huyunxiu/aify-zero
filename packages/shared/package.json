@@ -35,7 +35,8 @@
     "./web-origin": "./src/web-origin.ts",
     "./ws-frame": "./src/ws-frame.ts",
     "./ws-protocol": "./src/ws-protocol.ts",
-    "./shortcut": "./src/shortcut.ts"
+    "./shortcut": "./src/shortcut.ts",
+    "./plugin": "./src/plugin.ts"
   },
   "publishConfig": {
     "access": "public"
