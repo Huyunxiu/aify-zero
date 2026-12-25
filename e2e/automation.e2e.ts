@@ -38,7 +38,6 @@ const SESSION_TITLE = new RegExp(
   "u"
 );
 
-/** A run row in the sidebar: the same title, followed by the relative time. */
 /** Type a local time into the segment field, in en-US clock order. */
 async function typeTime(
   page: Page,
@@ -55,6 +54,7 @@ async function commitDate(input: Locator, text: string): Promise<void> {
   await input.press("Enter");
 }
 
+/** A run row in the sidebar: the same title, followed by the relative time. */
 const SIDEBAR_SESSION_TITLE = new RegExp(
   `\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} · ${TITLE}`,
   "u"
@@ -163,7 +163,6 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     await expect(page).toHaveURL(/\/automations\/new$/u);
     await promptBox.fill(PROMPT);
 
-    // Leaving a new Automation with unsaved edits asks before it drops them.
     await page.getByRole("link", { name: "My automations" }).click();
     await expect(leaveDialog).toBeVisible();
     await expect(
@@ -267,7 +266,6 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     await commitDate(startsDate, "01/01/2099");
     await commitDate(endsDate, "12/31/2099");
 
-    // The calendar trigger opens the selected month, and a clicked day commits.
     await page
       .getByRole("button", { name: "Choose date", exact: true })
       .first()
@@ -313,8 +311,6 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     await promptBox.click();
     await page.keyboard.press("Control+Enter");
 
-    // 4. A new Automation opens on its own page, on the Overview. No run
-    //    exists yet, so there is one Island and no Session beside it.
     await expect(page).toHaveURL(/\/automations\/[0-9a-f-]+$/u, {
       timeout: 20_000,
     });
@@ -363,8 +359,6 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     );
     await expect(page.locator(".island:visible")).toHaveCount(1);
 
-    // The Overview content is a narrow reading column with the schedule, the
-    // instructions, and the access of this Automation.
     await expect(
       page.getByRole("heading", { name: "Trigger", exact: true })
     ).toBeVisible();
@@ -450,8 +444,6 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     );
     expect(await readFolders(stack)).toHaveLength(0);
 
-    // The Grid view shows the same Automation as a card. Clicking the card
-    // body opens the Overview, and Back returns.
     await page.getByRole("radio", { name: "Grid view" }).click();
     const cardPrompt = page
       .locator("article")
@@ -541,8 +533,6 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     await expect(unsavedBar).toHaveClass(/sticky/u);
     await expect(unsavedBar).toContainText("You have unsaved changes");
 
-    // Switching to Run history with unsaved edits asks first. Cancel stays and
-    // Save commits the edits before the tab changes.
     await page.getByRole("radio", { name: /Run history/u }).click();
     await expect(leaveDialog).toBeVisible();
     await expect(
@@ -595,8 +585,6 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     await unsavedBar.getByRole("button", { name: "Save", exact: true }).click();
     await expect(unsavedBar).toHaveCount(0);
 
-    // A dirty Overview offers Discard on a page change, and the saved name
-    // stays unchanged after the draft is dropped.
     await page.getByRole("textbox", { name: "Name" }).fill("Discarded name");
     await expect(unsavedBar).toBeVisible();
     await page.getByRole("link", { name: "My automations" }).click();
@@ -640,8 +628,6 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
 
     expect(unread).toBeGreaterThanOrEqual(1);
 
-    // 9. Clicking the row opens the Overview. Choosing Run history shows the
-    //    runs, and choosing a run shows its Session in a second Island.
     const openedRow = page.getByRole("row").filter({ hasText: PROMPT }).first();
     await openedRow.getByText(PROMPT, { exact: true }).click();
     await expect(page).toHaveURL(
@@ -668,8 +654,6 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     await expect(page.getByText(ANSWER)).toBeVisible({ timeout: 60_000 });
     await expect(page.getByText(NOTICE_MARKER)).toBeVisible();
 
-    // A dirty Overview asks before a view switch. Cancel keeps the draft on
-    // the page, and the unsaved bar can still revert it.
     await page.getByRole("radio", { name: "Overview" }).click();
     const overviewName = page.getByRole("textbox", { name: "Name" });
     await expect(overviewName).toHaveValue(AUTOMATION_NAME);

@@ -81,7 +81,6 @@ describe(nextOccurrence, () => {
   });
 
   test("hourly lands on the next minute of the hour", () => {
-    // At 08:30 in Shanghai, "hourly at :30" means today at 09:30.
     expect(
       nextOccurrence(hourly(30), {
         from: instant("2026-11-17T00:30:00Z"),

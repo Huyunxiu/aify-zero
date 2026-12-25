@@ -19,10 +19,6 @@ type DateTimeParts = {
 }
 
 const splitDateTime = (value: string): DateTimeParts => {
-  if (value === "") {
-    return { date: "", time: "" }
-  }
-
   const [date = "", time = ""] = value.split("T")
 
   return { date, time }
@@ -58,35 +54,35 @@ export function DateTimeInput({
       return
     }
 
-    emitted.current = value;
-    const next = splitDateTime(value);
-    setDate(next.date);
-    setTime(next.time);
-  }, [value]);
+    emitted.current = value
+    const next = splitDateTime(value)
+    setDate(next.date)
+    setTime(next.time)
+  }, [value])
 
   const emit = (nextDate: string, nextTime: string): void => {
-    const next = joinDateTime(nextDate, nextTime);
-    emitted.current = next;
-    onChange(next);
+    const next = joinDateTime(nextDate, nextTime)
+    emitted.current = next
+    onChange(next)
   }
 
   const changeDate = (nextDate: DatePickerValue): void => {
     const datePart =
-      nextDate === null ? "" : Array.isArray(nextDate) ? nextDate[0] : nextDate;
-    const timePart = time === "" ? "00:00" : time;
+      nextDate === null ? "" : Array.isArray(nextDate) ? nextDate[0] : nextDate
+    const timePart = time === "" ? "00:00" : time
 
-    setDate(datePart);
+    setDate(datePart)
     if (datePart !== "") {
-      setTime(timePart);
+      setTime(timePart)
     }
-    emit(datePart, datePart === "" ? "" : timePart);
+    emit(datePart, timePart)
   }
 
   const changeTime = (nextTime: string | null): void => {
-    const timePart = nextTime ?? "";
+    const timePart = nextTime ?? ""
 
-    setTime(timePart);
-    emit(date, timePart);
+    setTime(timePart)
+    emit(date, timePart)
   }
 
   return (

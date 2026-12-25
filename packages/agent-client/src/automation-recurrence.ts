@@ -247,7 +247,6 @@ const parseClockTime = (at: string): { hour: number; minute: number } => {
   return { hour, minute };
 };
 
-/** Two digits of a clock field, as a clock time writes them. */
 const padClockPart = (value: number): string => String(value).padStart(2, "0");
 
 /** The local calendar date of one instant in one zone. */
