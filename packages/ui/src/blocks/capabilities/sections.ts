@@ -1,24 +1,34 @@
 import type { IconComponent } from "@workspace/ui/icons";
-import { PlugIcon, SparklesIcon } from "@workspace/ui/icons";
+import { PlugIcon, PuzzleIcon, SparklesIcon } from "@workspace/ui/icons";
 
-export type CapabilitySectionId = "skills" | "mcp";
+export type CapabilitySectionId = "plugins" | "skills" | "mcp";
 
 export type CapabilitySection = {
   readonly id: CapabilitySectionId;
   readonly icon: IconComponent;
   readonly titleKey:
+    | "capabilities.sections.plugins"
     | "capabilities.sections.skills"
     | "capabilities.sections.mcp";
-  readonly to: "/capabilities/skills" | "/capabilities/mcp";
+  readonly to:
+    | "/capabilities/plugins"
+    | "/capabilities/skills"
+    | "/capabilities/mcp";
 };
 
 /**
  * Declarative registry of sections on the Capabilities Page.
  *
- * Future capability kinds (such as Agent Plugins or App Plugins) register an
- * entry here without rewriting the page shell or existing section code.
+ * Organizes shared capabilities by kind (`Plugins`, `Skills`, and `MCP Servers`)
+ * while tagging each item with its four-value Capability Origin (ADR 0087).
  */
 export const CAPABILITY_SECTIONS: readonly CapabilitySection[] = [
+  {
+    id: "plugins",
+    icon: PuzzleIcon,
+    titleKey: "capabilities.sections.plugins",
+    to: "/capabilities/plugins",
+  },
   {
     id: "skills",
     icon: SparklesIcon,

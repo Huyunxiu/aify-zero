@@ -1,7 +1,10 @@
 import type { ApprovalPolicy } from "@workspace/agent-client";
 import type { ExecResult } from "@workspace/sandbox";
 import { logger } from "@workspace/shared/logger";
-import { isFailClosedPluginHook } from "@workspace/shared/plugin";
+import {
+  isFailClosedPluginHook,
+  PLUGIN_HOOK_EXTENSION_ID,
+} from "@workspace/shared/plugin";
 import type {
   CapabilityScope,
   PluginHookDecision,
@@ -32,7 +35,7 @@ import { Capabilities } from "../capabilities";
 import { Extension } from "../types";
 import type { ExtensionAPI } from "../types";
 
-export const PLUGIN_HOOK_EXTENSION_ID = "plugin-hook";
+export { PLUGIN_HOOK_EXTENSION_ID };
 
 const DEFAULT_HOOK_TIMEOUT_MS = 30_000;
 const MAX_HOOK_TIMEOUT_MS = 120_000;

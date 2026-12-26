@@ -5,6 +5,7 @@ import {
   BrainCircuitIcon,
   LayersIcon,
   PlugIcon,
+  PuzzleIcon,
   ShieldCheckIcon,
   SparklesIcon,
   UsersIcon,
@@ -17,6 +18,7 @@ export type BotSectionKey =
   | "artifacts"
   | "delegation"
   | "mcp"
+  | "plugins"
   | "runtime";
 
 /** The address of a Bot section. The Bot id fills the `$botId` segment. */
@@ -71,6 +73,12 @@ export const BOT_SECTIONS: readonly BotSection[] = [
     icon: PlugIcon,
     titleKey: "bots.sections.mcp",
     to: "/bots/$botId/settings/mcp",
+  },
+  {
+    key: "plugins",
+    icon: PuzzleIcon,
+    titleKey: "bots.sections.plugins",
+    to: "/bots/$botId/settings/plugins",
   },
   {
     key: "runtime",

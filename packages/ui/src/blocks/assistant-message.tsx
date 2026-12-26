@@ -1,10 +1,11 @@
-import { summarizeSteps } from "@workspace/agent-client";
+import { isAgentToolPart, summarizeSteps } from "@workspace/agent-client";
 import type {
   AgentAssistantTurn,
   AgentToolSet,
   SessionStatus,
   TurnSummary,
 } from "@workspace/agent-client";
+import { extractPluginHookGuardFailure } from "@workspace/shared/plugin";
 import { SplitIcon } from "@workspace/ui/icons";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
@@ -32,6 +33,7 @@ import {
   shouldLoadStepsOnExpand,
   splitAssistantSteps,
 } from "./assistant-entries";
+import { PluginGuardEscapeBanner } from "./capabilities/plugins/plugin-guard-escape-banner";
 import {
   Message,
   MessageAction,
@@ -396,19 +398,35 @@ export const AssistantMessage = ({
           <div className="flex flex-col gap-2">
             {pendingApprovals.map(({ part, step }, index) => {
               const durationMs = getPartDurationMs(part, step);
+              // A guard-denied call has no approval record, so its view draws
+              // nothing in the collapsed slot; the escape banner is the row.
+              const guardFailure = isAgentToolPart(part)
+                ? extractPluginHookGuardFailure(
+                    part.extensions as
+                      | Readonly<Record<string, unknown>>
+                      | undefined
+                  )
+                : null;
               return (
-                <StepView
-                  duration={
-                    durationMs === undefined
-                      ? undefined
-                      : formatDuration(durationMs)
-                  }
-                  key={`${step.id}-pending-${index}`}
-                  onRespond={onRespondToolApproval}
-                  part={part}
-                  questionnairePlacement={questionnairePlacement}
-                  status={getPartStatus(part, turn.status)}
-                />
+                <React.Fragment key={`${step.id}-pending-${index}`}>
+                  {guardFailure ? (
+                    <div className="my-1.5">
+                      <PluginGuardEscapeBanner failure={guardFailure} />
+                    </div>
+                  ) : (
+                    <StepView
+                      duration={
+                        durationMs === undefined
+                          ? undefined
+                          : formatDuration(durationMs)
+                      }
+                      onRespond={onRespondToolApproval}
+                      part={part}
+                      questionnairePlacement={questionnairePlacement}
+                      status={getPartStatus(part, turn.status)}
+                    />
+                  )}
+                </React.Fragment>
               );
             })}
           </div>

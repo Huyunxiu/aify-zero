@@ -18,10 +18,35 @@ import { useTranslation } from "react-i18next";
 import { isBotUsingGlobalSkill } from "./bot-assignment";
 import type { CapabilityAssignmentBot } from "./bot-assignment";
 import { BotAssignmentChecklist } from "./bot-assignment-popover";
+import { CapabilityOriginBadge } from "./plugins/plugin-badges";
+import type { PluginOverviewItem } from "./plugins/plugin-queries";
 
-export type CapabilitySkillRow = Awaited<
+type HostOrBuiltinSkillRow = Awaited<
   ReturnType<typeof client.skill.listGlobal>
 >["skills"][number];
+
+export type CapabilitySkillOrigin =
+  | HostOrBuiltinSkillRow["origin"]
+  | {
+      readonly kind: "registry";
+      readonly canonicalId: string;
+      readonly installId: string;
+      readonly localDev?: boolean;
+    }
+  | {
+      readonly kind: "plugin";
+      readonly canonicalId: string;
+      readonly installId: string;
+      readonly pluginName: string;
+      readonly localDev?: boolean;
+    };
+
+export type CapabilitySkillRow = Omit<HostOrBuiltinSkillRow, "origin"> & {
+  readonly origin: CapabilitySkillOrigin;
+  readonly disambiguatedName?: string;
+  readonly shadowedBy?: string;
+  readonly managedPlugin?: PluginOverviewItem;
+};
 
 export function SkillDiagnosticsBanner({
   diagnostics,
@@ -105,11 +130,19 @@ export function SkillDetailDialog({
               <div className="min-w-0">
                 <DialogTitle className="flex flex-wrap items-center gap-2">
                   <span>{skill.name}</span>
-                  <Badge variant="secondary">
-                    {skill.origin.kind === "builtin"
-                      ? t("capabilities.skills.originBuiltin")
-                      : skill.origin.dir}
-                  </Badge>
+                  <CapabilityOriginBadge
+                    hostDir={
+                      skill.origin.kind === "host"
+                        ? skill.origin.dir
+                        : undefined
+                    }
+                    isLocalDev={
+                      (skill.origin.kind === "registry" ||
+                        skill.origin.kind === "plugin") &&
+                      Boolean(skill.origin.localDev)
+                    }
+                    origin={skill.origin.kind}
+                  />
                 </DialogTitle>
                 {skill.description ? (
                   <DialogDescription className="mt-1">
@@ -171,15 +204,20 @@ export function SkillDetailDialog({
               <SkillDiagnosticsBanner diagnostics={skill.diagnostics} />
             ) : null}
 
-            <section className="flex flex-col gap-2">
-              <h3 className="font-medium text-muted-foreground text-xs">
-                {t("capabilities.bots.assignTitle")}
-              </h3>
-              {skill.origin.kind === "builtin" ? (
+            {skill.origin.kind === "builtin" ? (
+              <section className="flex flex-col gap-2">
+                <h3 className="font-medium text-muted-foreground text-xs">
+                  {t("capabilities.bots.assignTitle")}
+                </h3>
                 <p className="text-muted-foreground text-xs">
                   {t("capabilities.skills.builtinAppliesAll")}
                 </p>
-              ) : (
+              </section>
+            ) : skill.origin.kind === "host" ? (
+              <section className="flex flex-col gap-2">
+                <h3 className="font-medium text-muted-foreground text-xs">
+                  {t("capabilities.bots.assignTitle")}
+                </h3>
                 <div className="rounded-md border border-border bg-card p-1.5">
                   <BotAssignmentChecklist
                     bots={bots}
@@ -193,8 +231,8 @@ export function SkillDetailDialog({
                     }}
                   />
                 </div>
-              )}
-            </section>
+              </section>
+            ) : null}
 
             <section className="flex flex-col gap-2">
               <h3 className="font-medium text-muted-foreground text-xs">

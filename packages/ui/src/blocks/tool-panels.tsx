@@ -14,6 +14,10 @@ import {
 import { useHighlightedCode } from "../hooks/use-highlighted-code";
 import { toolOutputText } from "../lib/tool-output-text";
 import { cn } from "../lib/utils";
+import {
+  extractPluginHookGuardFailure,
+  PluginGuardEscapeBanner,
+} from "./capabilities/plugins/plugin-guard-escape-banner";
 import { getPartError } from "./tool-step";
 
 /**
@@ -321,6 +325,11 @@ export function ToolPanels({
   // A refused call has no result to show: the reason is drawn under the input,
   // and an empty Output card reads like a result that went missing.
   const refused = part.state === "output-denied";
+  const guardFailure = refused
+    ? extractPluginHookGuardFailure(
+        part.extensions as Readonly<Record<string, unknown>> | undefined
+      )
+    : null;
 
   return (
     <ToolPanelsBody
@@ -333,6 +342,7 @@ export function ToolPanels({
       pending={part.state === "input-streaming"}
       renderOutput={renderOutput}
     >
+      {guardFailure ? <PluginGuardEscapeBanner failure={guardFailure} /> : null}
       {children}
     </ToolPanelsBody>
   );
@@ -341,8 +351,23 @@ export function ToolPanels({
 /** The end of a call that went wrong, on its own — no input or output cards. */
 export function ToolPartError({ part }: { part: AgentToolPart<AgentToolSet> }) {
   const error = getPartError(part);
+  const guardFailure =
+    part.state === "output-denied"
+      ? extractPluginHookGuardFailure(
+          part.extensions as Readonly<Record<string, unknown>> | undefined
+        )
+      : null;
 
-  return error === undefined ? null : (
-    <ToolErrorSection label={error.label} text={error.text} />
+  if (error === undefined && guardFailure === null) {
+    return null;
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      {error ? (
+        <ToolErrorSection label={error.label} text={error.text} />
+      ) : null}
+      {guardFailure ? <PluginGuardEscapeBanner failure={guardFailure} /> : null}
+    </div>
   );
 }

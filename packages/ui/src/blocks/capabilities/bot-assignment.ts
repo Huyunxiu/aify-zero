@@ -1,5 +1,6 @@
 import type {
   BotGlobalMcpMode,
+  BotPluginsConfig,
   BotSkillsConfig,
 } from "@workspace/agent-client";
 
@@ -14,6 +15,7 @@ export type CapabilityAssignmentBot = {
   readonly avatarPath: string | null;
   readonly skills: BotSkillsConfig;
   readonly mcp: BotGlobalMcpSelection;
+  readonly plugins?: BotPluginsConfig;
 };
 
 /** Whether a Bot currently inherits or selects one host global Skill. */
@@ -145,5 +147,73 @@ export function computeNextBotMcpConfig(
       globalServerIds: [...next].toSorted(),
     },
     modeChangedFromAll: false,
+  };
+}
+
+const FALLBACK_BOT_PLUGINS: BotPluginsConfig = {
+  mode: "selected",
+  installIds: [],
+  disabledInstallIds: [],
+};
+
+/**
+ * Whether a Bot's assignment config enables one managed Install Record.
+ *
+ * Intentionally evaluates only Bot-level assignment intent (not global record
+ * health or transitive `registryDependencies` activation, which `scope-resolver.ts`
+ * computes for runtime assembly) so the Operator can edit assignments even while
+ * a plugin is paused or broken.
+ */
+export function isBotUsingPlugin(
+  plugins: BotPluginsConfig | undefined,
+  installId: string,
+  defaultForAllBots: boolean,
+  installedBy: "operator" | "dependency" = "operator"
+): boolean {
+  const current = plugins ?? FALLBACK_BOT_PLUGINS;
+  if (current.disabledInstallIds.includes(installId)) {
+    return false;
+  }
+  if (current.installIds.includes(installId)) {
+    return true;
+  }
+  return (
+    current.mode === "all" && defaultForAllBots && installedBy !== "dependency"
+  );
+}
+
+/**
+ * Compute the next `BotPluginsConfig` when toggling one Install Record on a Bot.
+ *
+ * Preserves `mode === "all"` by recording per-plugin opt-outs in `disabledInstallIds`.
+ */
+export function computeNextBotPluginsConfig(
+  current: BotPluginsConfig | undefined,
+  installId: string,
+  checked: boolean,
+  defaultForAllBots: boolean
+): { plugins: BotPluginsConfig } {
+  const base = current ?? FALLBACK_BOT_PLUGINS;
+  const installIds = new Set(base.installIds);
+  const disabledInstallIds = new Set(base.disabledInstallIds);
+
+  if (checked) {
+    disabledInstallIds.delete(installId);
+    if (base.mode === "selected" || !defaultForAllBots) {
+      installIds.add(installId);
+    }
+  } else {
+    installIds.delete(installId);
+    if (base.mode === "all" && defaultForAllBots) {
+      disabledInstallIds.add(installId);
+    }
+  }
+
+  return {
+    plugins: {
+      mode: base.mode,
+      installIds: [...installIds].toSorted(),
+      disabledInstallIds: [...disabledInstallIds].toSorted(),
+    },
   };
 }

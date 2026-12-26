@@ -41,7 +41,10 @@ import { createPluginConfigService } from "./plugin/config/plugin-config.service
 import { createPluginDiagnosticsService } from "./plugin/diagnostics.service";
 import { createInstallRecordRepository } from "./plugin/install-record.repository";
 import { createPluginInstallManager } from "./plugin/installer/install-manager";
-import { parsePluginMcpServerId } from "./plugin/mcp-server-id";
+import {
+  parsePluginMcpServerId,
+  pluginMcpServerIdPrefix,
+} from "./plugin/mcp-server-id";
 import { createPluginService } from "./plugin/plugin.service";
 import { createRegistryIndexCache } from "./plugin/registry/registry-index-cache";
 import { createRegistrySourceRepository } from "./plugin/registry/registry-source.repository";
@@ -286,11 +289,15 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     configRepo: pluginConfigRepo,
     secrets: secretManager,
   });
-  const botPluginHooks: {
+  const runtimePluginCallbacks: {
     removeFromAllBots?: (installIds: readonly string[]) => Promise<void>;
     assignToBots?: (
       installId: string,
       botIds: readonly string[]
+    ) => Promise<void>;
+    listDirectExposureMcpIds?: () => Promise<readonly string[]>;
+    pruneDirectExposureMcpIds?: (
+      installIds: readonly string[]
     ) => Promise<void>;
   } = {};
   const pluginService = createPluginService({
@@ -298,6 +305,8 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     paths,
     mcpHost,
     configService: pluginConfigService,
+    listDirectExposureMcpIds: async () =>
+      (await runtimePluginCallbacks.listDirectExposureMcpIds?.()) ?? [],
     revisionLeases: pluginRevisionLeases,
     onRecordsEvicted: async (evicted) => {
       const installIds = evicted.map((e) => e.installId);
@@ -305,7 +314,8 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
         ...evicted.map((e) =>
           pluginConfigService.deleteByCanonicalId(e.canonicalId)
         ),
-        botPluginHooks.removeFromAllBots?.(installIds),
+        runtimePluginCallbacks.removeFromAllBots?.(installIds),
+        runtimePluginCallbacks.pruneDirectExposureMcpIds?.(installIds),
         projectRepo.removePluginsFromAllProjects(installIds),
       ]);
     },
@@ -342,7 +352,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     pluginService,
     revisionLeases: pluginRevisionLeases,
     assignPluginToBots: async (installId, botIds) => {
-      await botPluginHooks.assignToBots?.(installId, botIds);
+      await runtimePluginCallbacks.assignToBots?.(installId, botIds);
     },
     listHostMcpNames: async () => {
       const settings = await settingsService.getUserSettings();
@@ -461,6 +471,8 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     configService: pluginConfigService,
     trustService: workspaceTrustService,
     projects: projectRepo,
+    listDirectExposureMcpIds: async () =>
+      (await runtimePluginCallbacks.listDirectExposureMcpIds?.()) ?? [],
   });
   const auth = createAuthService({
     dataDir: options.dataDir,
@@ -475,7 +487,33 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
       return rows.map((row) => parseBotMcpConfig(row.mcp));
     },
     mcpHost,
+    onDirectExposureChanged: async () => {
+      await pluginService.reconcileMcp();
+    },
   });
+  runtimePluginCallbacks.listDirectExposureMcpIds = async () => {
+    const settings = await settingsService.getUserSettings();
+    return settings.directExposureMcpIds;
+  };
+  runtimePluginCallbacks.pruneDirectExposureMcpIds = async (installIds) => {
+    if (installIds.length === 0) {
+      return;
+    }
+    const prefixes = installIds.map((id) => pluginMcpServerIdPrefix(id));
+    await settingsService.mutateUserSettings(
+      (current) => {
+        const next = current.directExposureMcpIds.filter(
+          (entry) => !prefixes.some((prefix) => entry.startsWith(prefix))
+        );
+        if (next.length === current.directExposureMcpIds.length) {
+          return {};
+        }
+        return { directExposureMcpIds: next };
+      },
+      // Caller (`evictRecordsUnlocked`) already holds the plugin serialization lock and reconciles right after.
+      { skipDirectExposureCallback: true }
+    );
+  };
   const resolveSessionDirectories = createSessionDirectoryResolver({
     bots: botRepo,
     projects: projectService,
@@ -710,8 +748,9 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
       botsChanged.emit(data);
     },
   });
-  botPluginHooks.removeFromAllBots = botService.removePluginsFromAllBots;
-  botPluginHooks.assignToBots = botService.assignPluginToBots;
+  runtimePluginCallbacks.removeFromAllBots =
+    botService.removePluginsFromAllBots;
+  runtimePluginCallbacks.assignToBots = botService.assignPluginToBots;
 
   const automationService = createAutomationService({
     store: automationStore,

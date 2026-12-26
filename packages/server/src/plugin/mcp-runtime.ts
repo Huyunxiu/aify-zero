@@ -32,6 +32,8 @@ export interface BuildManagedRuntimeMcpServerInput {
   readonly recordKind: InstallRecord["kind"];
   readonly isRepoLocal: boolean;
   readonly enabled: boolean;
+  /** Defaults to `"deferred"` unless explicitly promoted by the Operator. */
+  readonly exposure?: "deferred" | "direct";
   readonly auth?: McpServerConfig["auth"];
   readonly transport: McpServerConfig["transport"];
   readonly credentialScope: McpCredentialScopeRef;
@@ -57,7 +59,7 @@ export function buildManagedRuntimeMcpServer(
     name: input.name,
     enabled: input.enabled,
     autoApprove: false,
-    exposure: "deferred",
+    exposure: input.exposure ?? "deferred",
     ...(input.auth === undefined ? {} : { auth: input.auth }),
     transport: input.transport,
   };

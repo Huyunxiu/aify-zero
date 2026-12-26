@@ -176,7 +176,7 @@ describe("Capabilities Skills view", () => {
     });
   });
 
-  test("marks /capabilities as HIDES_SESSION and redirects /capabilities/ to /capabilities/skills", () => {
+  test("marks /capabilities as HIDES_SESSION and redirects /capabilities/ to /capabilities/plugins", () => {
     expect(
       isHidingMatch({
         staticData: CapabilitiesRoute.options.staticData,
@@ -192,7 +192,7 @@ describe("Capabilities Skills view", () => {
     expect(isRedirect(caught)).toBeTruthy();
     expect(caught).toMatchObject({
       options: {
-        to: "/capabilities/skills",
+        to: "/capabilities/plugins",
         replace: true,
       },
     });

@@ -1,8 +1,10 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AllowRule } from "@workspace/agent-client";
 import { getErrorMessage } from "@workspace/shared/errors";
+import type { ProjectPluginsConfig } from "@workspace/shared/plugin";
 import { Badge } from "@workspace/ui/components/badge";
 import { Button } from "@workspace/ui/components/button";
+import { Checkbox } from "@workspace/ui/components/checkbox";
 import {
   Dialog,
   DialogClose,
@@ -39,6 +41,12 @@ import { useTranslation } from "react-i18next";
 
 import { client } from "../lib/orpc";
 import { AllowRulesList } from "./allow-rules-list";
+import { PluginContextDiagnostics } from "./capabilities/plugins/plugin-context-diagnostics";
+import { pluginDisplayName } from "./capabilities/plugins/plugin-queries";
+import {
+  WorkspaceTrustBanner,
+  WorkspaceTrustDialog,
+} from "./capabilities/plugins/workspace-trust-dialog";
 import { FolderIcon } from "./folder-icon";
 
 type DirRow = {
@@ -82,6 +90,7 @@ export type ProjectSummary = {
   primaryDir: string;
   additionalDirs: string[];
   allowRules?: AllowRule[];
+  plugins?: ProjectPluginsConfig;
 };
 
 type ProjectDialogProps = {
@@ -145,6 +154,27 @@ export function ProjectDialog({
   const [allowRules, setAllowRules] = useState<AllowRule[]>(
     () => project?.allowRules ?? []
   );
+  const [projectPlugins, setProjectPlugins] = useState<ProjectPluginsConfig>(
+    () =>
+      project?.plugins ?? {
+        installIds: [],
+        disabledInstallIds: [],
+      }
+  );
+  const [trustDialogOpen, setTrustDialogOpen] = useState(false);
+
+  const trustQuery = useQuery({
+    queryKey: ["project-trust", project?.id ?? ""],
+    enabled: open && Boolean(project?.id),
+    queryFn: async () =>
+      await client.project.inspectTrust({ projectId: project!.id }),
+  });
+
+  const installedPluginsQuery = useQuery({
+    queryKey: ["plugins"],
+    enabled: open && Boolean(project?.id),
+    queryFn: async () => await client.plugin.list(),
+  });
 
   const saveProjectMutation = useMutation({
     mutationFn: async (input: {
@@ -152,6 +182,7 @@ export function ProjectDialog({
       primaryDir: string;
       additionalDirs: string[];
       allowRules?: AllowRule[];
+      plugins?: ProjectPluginsConfig;
     }) =>
       project
         ? await client.project.update({ projectId: project.id, ...input })
@@ -306,7 +337,7 @@ export function ProjectDialog({
       name: resolvedName,
       primaryDir: trimmedDir,
       additionalDirs,
-      ...(project ? { allowRules } : {}),
+      ...(project ? { allowRules, plugins: projectPlugins } : {}),
     });
   }
 
@@ -447,15 +478,85 @@ export function ProjectDialog({
               </Field>
 
               {project ? (
-                <ProjectAllowRulesField
-                  disabled={saveProjectMutation.isPending}
-                  onChange={setAllowRules}
-                  rules={allowRules}
-                />
+                <>
+                  <ProjectAllowRulesField
+                    disabled={saveProjectMutation.isPending}
+                    onChange={setAllowRules}
+                    rules={allowRules}
+                  />
+
+                  {installedPluginsQuery.data &&
+                  installedPluginsQuery.data.items.length > 0 ? (
+                    <Field>
+                      <FieldLabel>
+                        {t("capabilities.plugins.context.projectPluginsTitle")}
+                      </FieldLabel>
+                      <div className="flex flex-col gap-1.5 rounded-md border border-border bg-card p-2">
+                        {installedPluginsQuery.data.items.map((item) => {
+                          const checked = projectPlugins.installIds.includes(
+                            item.record.installId
+                          );
+                          return (
+                            <label
+                              className="flex cursor-pointer items-center gap-2 text-xs"
+                              key={item.record.installId}
+                            >
+                              <Checkbox
+                                checked={checked}
+                                disabled={saveProjectMutation.isPending}
+                                onCheckedChange={(next) => {
+                                  setProjectPlugins((prev) => {
+                                    const nextIds = new Set(prev.installIds);
+                                    if (next === true) {
+                                      nextIds.add(item.record.installId);
+                                    } else {
+                                      nextIds.delete(item.record.installId);
+                                    }
+                                    return {
+                                      ...prev,
+                                      installIds: [...nextIds].toSorted(),
+                                    };
+                                  });
+                                }}
+                              />
+                              <span className="font-medium">
+                                {pluginDisplayName(item)}
+                              </span>
+                              <code className="font-mono text-muted-foreground">
+                                {item.record.canonicalId}
+                              </code>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </Field>
+                  ) : null}
+
+                  {trustQuery.data ? (
+                    <WorkspaceTrustBanner
+                      onReview={() => {
+                        setTrustDialogOpen(true);
+                      }}
+                      projectName={project.name}
+                      trust={trustQuery.data}
+                    />
+                  ) : null}
+
+                  <PluginContextDiagnostics projectId={project.id} />
+                </>
               ) : null}
             </FieldGroup>
           </form>
         </div>
+
+        {project && trustQuery.data ? (
+          <WorkspaceTrustDialog
+            onOpenChange={setTrustDialogOpen}
+            open={trustDialogOpen}
+            projectName={project.name}
+            trust={trustQuery.data}
+          />
+        ) : null}
 
         {saveProjectMutation.isError ? (
           <p className="text-destructive text-sm" role="alert">

@@ -1,5 +1,65 @@
 import type { PluginHookEvent, PluginHookHandlerSpec } from "./plugin-manifest";
 
+/** Canonical Extension ID under which `PluginHookExtension` writes `PluginHookGuardFailure` into `part.extensions`. */
+export const PLUGIN_HOOK_EXTENSION_ID = "plugin-hook";
+
+const PLUGIN_MCP_ID_PREFIX = "plugin:";
+
+/** Build the runtime MCP server id for one managed Plugin or standalone Registry MCP Server. */
+export function pluginMcpServerId(
+  installId: string,
+  serverKey: string
+): string {
+  return `${PLUGIN_MCP_ID_PREFIX}${installId}:${serverKey}`;
+}
+
+/** Return the prefix covering every runtime MCP server id owned by `installId`. */
+export function pluginMcpServerIdPrefix(installId: string): string {
+  return `${PLUGIN_MCP_ID_PREFIX}${installId}:`;
+}
+
+/** Extract a structured fail-closed `PluginHookGuardFailure` from a denied tool part's `extensions` bag. */
+export function extractPluginHookGuardFailure(
+  extensions: Readonly<Record<string, unknown>> | undefined
+): PluginHookGuardFailure | null {
+  if (!extensions || typeof extensions !== "object") {
+    return null;
+  }
+  const raw = extensions[PLUGIN_HOOK_EXTENSION_ID];
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return null;
+  }
+  const record = raw as Record<string, unknown>;
+  if (
+    (record.kind !== "guard-hook-error" &&
+      record.kind !== "needs-config-blocking") ||
+    typeof record.canonicalId !== "string" ||
+    typeof record.pluginName !== "string" ||
+    typeof record.hookKey !== "string" ||
+    typeof record.reason !== "string"
+  ) {
+    return null;
+  }
+  return {
+    kind: record.kind,
+    canonicalId: record.canonicalId,
+    pluginName: record.pluginName,
+    hookKey: record.hookKey,
+    ...(typeof record.hookId === "string" ? { hookId: record.hookId } : {}),
+    stderrExcerpt:
+      typeof record.stderrExcerpt === "string" ? record.stderrExcerpt : "",
+    reason: record.reason,
+    actions: Array.isArray(record.actions)
+      ? (record.actions.filter(
+          (item): item is PluginHookEscapeAction =>
+            item === "rollback" ||
+            item === "disable-hook" ||
+            item === "disable-all-hooks"
+        ) as PluginHookGuardFailure["actions"])
+      : ["rollback", "disable-hook", "disable-all-hooks"],
+  };
+}
+
 /** Standard tool profile categories sent to Plugin Hooks and matched by native matchers. */
 export type ToolProfile =
   | "file.read"

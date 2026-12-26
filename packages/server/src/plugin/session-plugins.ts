@@ -32,6 +32,7 @@ import type {
   LoadedPluginSkill,
 } from "./manifest-loader";
 import { buildManagedRuntimeMcpServer } from "./mcp-runtime";
+import { pluginMcpServerId } from "./mcp-server-id";
 import { PluginSkillSource } from "./plugin-skill-source";
 import type { PluginSkillEntry } from "./plugin-skill-source";
 import {
@@ -108,6 +109,9 @@ export interface CreateSessionPluginResolverOptions {
   readonly configService: PluginConfigService;
   readonly trustService: WorkspaceTrustService;
   readonly projects: Pick<ProjectRepository, "findById">;
+  readonly listDirectExposureMcpIds?: () =>
+    | Promise<readonly string[]>
+    | readonly string[];
 }
 
 function toSkillCategory(scope: CapabilityScope): "project" | "bot" | "global" {
@@ -249,7 +253,13 @@ export function mergeHostAndManagedMcpServers(input: {
 export function createSessionPluginResolver(
   options: CreateSessionPluginResolverOptions
 ) {
-  const { pluginService, configService, trustService, projects } = options;
+  const {
+    pluginService,
+    configService,
+    trustService,
+    projects,
+    listDirectExposureMcpIds,
+  } = options;
 
   return {
     async resolveForSession(input: {
@@ -259,7 +269,7 @@ export function createSessionPluginResolver(
       readonly projectId?: string;
       readonly sessionKind: SessionKind;
     }): Promise<SessionPluginResolution> {
-      const [trustEvaluation, project] = await Promise.all([
+      const [trustEvaluation, project, directExposureIds] = await Promise.all([
         trustService.evaluateForRun({
           ...(input.projectId === undefined
             ? {}
@@ -270,7 +280,9 @@ export function createSessionPluginResolver(
         input.projectId === undefined
           ? Promise.resolve(null)
           : projects.findById(input.projectId),
+        listDirectExposureMcpIds?.() ?? Promise.resolve([]),
       ]);
+      const directExposureSet = new Set(directExposureIds);
 
       const loadedRecords = pluginService.listLoadedRecords();
       const allRecords = pluginService.listAllRecords();
@@ -430,6 +442,10 @@ export function createSessionPluginResolver(
         const credentialScope = toCredentialScope(entry.activeScope, input);
 
         for (const spec of runtime.readyMcpServers) {
+          const serverId = pluginMcpServerId(
+            entry.serverOwnerId,
+            spec.serverKey
+          );
           mcpServers.push(
             buildManagedRuntimeMcpServer({
               serverOwnerId: entry.serverOwnerId,
@@ -439,6 +455,7 @@ export function createSessionPluginResolver(
               recordKind: entry.recordKind,
               isRepoLocal: entry.isRepoLocal,
               enabled: true,
+              exposure: directExposureSet.has(serverId) ? "direct" : "deferred",
               ...(spec.auth === undefined ? {} : { auth: spec.auth }),
               transport: spec.transport,
               credentialScope,
