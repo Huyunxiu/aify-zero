@@ -44,6 +44,7 @@ export interface PluginViewFrameProps {
   readonly snapshotId?: string;
   readonly bindingId?: string;
   readonly onMountState?: (active: boolean) => void;
+  readonly onCanActivate?: () => boolean;
   readonly title: string;
   readonly entry: string;
   readonly resourceUri?: string;
@@ -80,6 +81,7 @@ export function PluginViewFrame({
   snapshotId,
   bindingId,
   onMountState,
+  onCanActivate,
   title,
   trust,
   serverKey,
@@ -99,6 +101,10 @@ export function PluginViewFrame({
   const themeId = theme?.themeId ?? "system";
   const resolvedMode = theme?.resolvedMode ?? "light";
 
+  const onCanActivateRef = React.useRef(onCanActivate);
+  React.useLayoutEffect(() => {
+    onCanActivateRef.current = onCanActivate;
+  });
   const iframeRef = React.useRef<HTMLIFrameElement | null>(null);
   const [renderUrl, setRenderUrl] = React.useState<string | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
@@ -291,6 +297,16 @@ export function PluginViewFrame({
                 return;
               }
               try {
+                if (onCanActivateRef.current && !onCanActivateRef.current()) {
+                  reply(
+                    createJsonRpcError(
+                      req.id,
+                      JSON_RPC_ERROR_CODES.PERMISSION_DENIED,
+                      "The Plugin View must be visible to call a Tool."
+                    )
+                  );
+                  return;
+                }
                 const result = await client.plugin.canvas.callViewTool({
                   ...(sessionId === undefined ? {} : { sessionId }),
                   canonicalId,
@@ -356,6 +372,20 @@ export function PluginViewFrame({
                 );
                 return;
               }
+              if (
+                isStandalonePage ||
+                !onPrefillComposer ||
+                (onCanActivateRef.current && !onCanActivateRef.current())
+              ) {
+                reply(
+                  createJsonRpcError(
+                    req.id,
+                    JSON_RPC_ERROR_CODES.PERMISSION_DENIED,
+                    "The Plugin View must be visible to prefill the Composer."
+                  )
+                );
+                return;
+              }
               onPrefillComposer(text);
               reply(createJsonRpcResult(req.id, { accepted: true }));
               return;
@@ -408,6 +438,16 @@ export function PluginViewFrame({
                 return;
               }
               try {
+                if (onCanActivateRef.current && !onCanActivateRef.current()) {
+                  reply(
+                    createJsonRpcError(
+                      req.id,
+                      JSON_RPC_ERROR_CODES.PERMISSION_DENIED,
+                      "The Plugin View must be visible to update context."
+                    )
+                  );
+                  return;
+                }
                 await client.plugin.canvas.updateModelContext({
                   sessionId,
                   viewKey,

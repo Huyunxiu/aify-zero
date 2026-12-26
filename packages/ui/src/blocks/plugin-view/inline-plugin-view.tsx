@@ -37,39 +37,12 @@ export function InlinePluginView({
   const release = budget?.release;
   const [fullscreenOpen, setFullscreenOpen] = React.useState(false);
   const [docked, setDocked] = React.useState(false);
-  const channel = React.useRef<{
-    ref?: React.RefObject<HTMLIFrameElement | null>;
-    currentSource?: boolean;
-  } | null>(null);
+  // React reports a mount with no live iframe until the render URL exists.
+  const mountedLocally = React.useRef(false);
 
   const spec = React.useMemo(() => parseInlineViewFence(code), [code]);
   const uiRef = spec ? ctx?.viewsByHandle.get(spec.id) : undefined;
   const rawText = spec ? ctx?.rawTextByHandle.get(spec.id) : undefined;
-
-  React.useEffect(() => {
-    const el = containerRef.current;
-    if (!el || !uiRef || !budget || docked || expanded) {
-      return;
-    }
-    if (typeof IntersectionObserver === "undefined") {
-      budget.activate(uiRef.viewHandle);
-      return;
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          budget.activate(uiRef.viewHandle);
-        } else {
-          release?.(uiRef.viewHandle);
-        }
-      },
-      { rootMargin: "200px 0px" }
-    );
-    observer.observe(el);
-    return () => {
-      observer.disconnect();
-    };
-  }, [uiRef, budget, docked, expanded, release]);
 
   if (incomplete) {
     return (
@@ -97,6 +70,38 @@ export function InlinePluginView({
   }
 
   const isLive = budget ? budget.isActive(uiRef.viewHandle) : true;
+  const activate = budget?.activate;
+  const { viewHandle } = uiRef;
+  const inlineVisible = React.useRef(false);
+  const panelStillOpen = React.useRef(false);
+  React.useEffect(() => {
+    const el = containerRef.current;
+    if (!el || !activate || !viewHandle || docked || expanded) {
+      return;
+    }
+    inlineVisible.current = false;
+    if (typeof IntersectionObserver === "undefined") {
+      inlineVisible.current = true;
+      activate(viewHandle);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        inlineVisible.current = entries.some((entry) => entry.isIntersecting);
+        if (inlineVisible.current) {
+          activate(viewHandle);
+        }
+      },
+      { rootMargin: "200px 0px" }
+    );
+    observer.observe(el);
+    return () => {
+      panelStillOpen.current = Boolean(
+        el.querySelector('[data-part="plugin-view-iframe"]')
+      );
+      observer.disconnect();
+    };
+  }, [viewHandle, activate, docked, expanded]);
 
   if (docked) {
     return (
@@ -152,8 +157,15 @@ export function InlinePluginView({
           </Button>
         </div>
       </div>
-      {isLive ? (
+      {isLive || expanded ? (
         <PluginViewFrame
+          onCanActivate={() => {
+            if (!inlineVisible.current) {
+              return false;
+            }
+            activate?.(viewHandle);
+            return true;
+          }}
           canonicalId={uiRef.canonicalId}
           csp={uiRef.csp}
           displayMode="inline"
@@ -178,13 +190,27 @@ export function InlinePluginView({
           bindingId={uiRef.bindingId}
           onMountState={(active) => {
             if (active) {
-              setDocked(false);
-              budget?.activate(uiRef.viewHandle);
-            } else if (channel.current?.currentSource) {
-              // A panel or fullscreen instance now owns this view.
+              mountedLocally.current =
+                inlineVisible.current &&
+                Boolean(
+                  containerRef.current?.querySelector(
+                    '[data-part="plugin-view-iframe"]'
+                  )
+                );
+              if (!inlineVisible.current) {
+                release?.(viewHandle);
+              }
+              return;
+            }
+            if (!mountedLocally.current) {
+              return;
+            }
+            mountedLocally.current = false;
+            if (panelStillOpen.current) {
+              panelStillOpen.current = false;
               setDocked(true);
             } else if (release) {
-              release(uiRef.viewHandle);
+              release?.(viewHandle);
             }
           }}
           title={uiRef.title}
@@ -197,18 +223,12 @@ export function InlinePluginView({
           <span className="text-muted-foreground">
             {t("pluginCanvas.collapsedByBudget", "Collapsed to save memory")}
           </span>
-          <Button
-            onClick={() => {
-              budget?.activate(uiRef.viewHandle);
-              setExpanded(true);
-            }}
-            size="sm"
-            variant="outline"
-          >
+          <Button onClick={() => setExpanded(true)} size="sm" variant="outline">
             {t("pluginCanvas.expandView", "Expand")}
           </Button>
         </div>
       )}
+
       <PluginViewFullscreenDialog
         onModelContextUpdated={ctx?.onModelContextUpdated}
         onOpenChange={setFullscreenOpen}
@@ -363,34 +383,36 @@ export function FramedPluginViewStack({
   const [fullscreenOpen, setFullscreenOpen] = React.useState(false);
   const active = views.find((v) => v.viewHandle === selectedHandle) ?? views[0];
   const elRef = React.useRef<HTMLDivElement | null>(null);
+  const visible = React.useRef(false);
+  const activate = budget?.activate;
+  const viewHandle = active?.viewHandle;
   React.useEffect(() => {
     const el = elRef.current;
-    if (!el || !budget || !active?.viewHandle) {
+    if (!el || !activate || !viewHandle) {
       return;
     }
-    if (el.dataset.expensiveActive === active.viewHandle) {
-      return;
-    }
+    visible.current = false;
     if (typeof IntersectionObserver === "undefined") {
-      budget.activate(active.viewHandle);
+      visible.current = true;
+      activate(viewHandle);
       return;
     }
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          budget.activate(active.viewHandle);
-        } else {
-          release?.(active.viewHandle);
+        visible.current = entries.some((entry) => entry.isIntersecting);
+        // The frame mount must not evict the frame that the observer just activated.
+        if (visible.current) {
+          activate(viewHandle);
         }
       },
       { rootMargin: "200px 0px" }
     );
     observer.observe(el);
     return () => observer.disconnect();
-  }, [active?.viewHandle, active?.serverKey, budget, release]);
+  }, [viewHandle, active?.serverKey, activate]);
   React.useLayoutEffect(() => {
-    if (elRef.current && active?.viewHandle) {
-      elRef.current.dataset.expensiveActive = active.viewHandle;
+    if (elRef.current && viewHandle) {
+      elRef.current.dataset.expensiveActive = viewHandle;
     }
   });
   if (!active) {
@@ -479,7 +501,10 @@ export function FramedPluginViewStack({
           bindingId={active.bindingId}
           onMountState={(mounted) => {
             if (mounted) {
-              budget?.activate(active.viewHandle);
+              if (!visible.current) {
+                release?.(active.viewHandle);
+                return;
+              }
               setDockedHandles((prev) => {
                 const next = new Set(prev);
                 next.delete(active.viewHandle);
