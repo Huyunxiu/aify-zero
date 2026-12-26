@@ -66,11 +66,12 @@ export interface PluginOverviewItem {
     readonly location: string;
   }[];
   readonly mcpServers: readonly {
+    readonly serverId: string;
     readonly serverKey: string;
     readonly componentKey: string;
     readonly disabled: boolean;
     readonly runtimeName: string;
-    readonly exposure: "deferred";
+    readonly exposure: "deferred" | "direct";
     readonly recommendedExposure?: "direct";
     readonly transportType: "stdio" | "http" | "sse";
   }[];
@@ -107,6 +108,9 @@ export interface CreatePluginServiceOptions {
   readonly mcpHost: Pick<McpHost, "reconcile" | "forgetPlugin"> &
     Partial<Pick<McpHost, "resetPluginBreakers">>;
   readonly configService?: PluginConfigService;
+  readonly listDirectExposureMcpIds?: () =>
+    | Promise<readonly string[]>
+    | readonly string[];
   readonly onRecordsEvicted?: (
     evicted: readonly {
       readonly installId: string;
@@ -338,6 +342,7 @@ export function createPluginService(options: CreatePluginServiceOptions) {
     paths,
     mcpHost,
     configService,
+    listDirectExposureMcpIds,
     revisionLeases,
     onRecordsEvicted,
   } = options;
@@ -352,6 +357,7 @@ export function createPluginService(options: CreatePluginServiceOptions) {
   const launchVerifiedRevisions = new Set<string>();
   const transitioning = new Set<string>();
   let resolvedMcpNamesById = new Map<string, string>();
+  let directExposureMcpIdSet = new Set<string>();
   let reconcileMcpSnapshot: RuntimeMcpServer[] = [];
   let activeMcpSnapshot: RuntimeMcpServer[] = [];
   let mutationQueue: Promise<void> = Promise.resolve();
@@ -517,6 +523,8 @@ export function createPluginService(options: CreatePluginServiceOptions) {
     const active: RuntimeMcpServer[] = [];
     const reconcile: RuntimeMcpServer[] = [];
     const namesById = new Map<string, string>();
+    const directIds = new Set(await listDirectExposureMcpIds?.());
+    directExposureMcpIdSet = directIds;
 
     for (const record of recordsById.values()) {
       const snapshot = snapshotsById.get(record.installId);
@@ -572,6 +580,7 @@ export function createPluginService(options: CreatePluginServiceOptions) {
             recordKind: record.kind,
             isRepoLocal: false,
             enabled: isEnabled,
+            exposure: directIds.has(id) ? "direct" : "deferred",
             ...(effectiveSpec.auth === undefined
               ? {}
               : { auth: effectiveSpec.auth }),
@@ -665,11 +674,14 @@ export function createPluginService(options: CreatePluginServiceOptions) {
             serverCount: snapshot?.mcpServers.length ?? 1,
           });
         return {
+          serverId: id,
           serverKey: server.serverKey,
           componentKey,
           disabled: disabled.has(componentKey),
           runtimeName,
-          exposure: server.exposure,
+          // The Operator id set is authoritative; a snapshot captured before the
+          // setting changed must not keep showing the previous exposure.
+          exposure: directExposureMcpIdSet.has(id) ? "direct" : "deferred",
           ...(server.recommendedExposure === undefined
             ? {}
             : { recommendedExposure: server.recommendedExposure }),
@@ -923,11 +935,17 @@ export function createPluginService(options: CreatePluginServiceOptions) {
     },
 
     async list(): Promise<PluginOverviewItem[]> {
+      if (listDirectExposureMcpIds !== undefined) {
+        directExposureMcpIdSet = new Set(await listDirectExposureMcpIds());
+      }
       const records = await repo.listAll();
       return records.map((record) => toOverview(record));
     },
 
     async get(installId: string): Promise<PluginOverviewItem> {
+      if (listDirectExposureMcpIds !== undefined) {
+        directExposureMcpIdSet = new Set(await listDirectExposureMcpIds());
+      }
       const record = await repo.findById(installId);
       if (!record) {
         throw new ApiError("PLUGIN_NOT_FOUND", { data: { installId } });

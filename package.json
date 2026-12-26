@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "verify:changed": "vp run db#db:check && vp run check:docs --base main && vp run check:comments --base main && vp run check:docs:paths --base main && vp run check:stories --base main && vp run check:glossary --base main && vp check && vp run -r typecheck && vp test --changed",
-    "ready": "vp run db#db:check && vp run check:docs --base main && vp run check:comments --base main && vp run check:docs:paths --base main && vp run check:stories --base main && vp run check:glossary --base main && vp check && vp run -r typecheck && vp test && vp run -r build",
+    "verify:changed": "vp run db#db:check && vp run check:docs --base main && vp run check:comments --base main && vp run check:docs:paths --base main && vp run check:verify-guide --base main && vp run check:stories --base main && vp run check:glossary --base main && vp check && vp run -r typecheck && vp test --changed",
+    "ready": "vp run db#db:check && vp run check:docs --base main && vp run check:comments --base main && vp run check:docs:paths --base main && vp run check:verify-guide --base main && vp run check:stories --base main && vp run check:glossary --base main && vp check && vp run -r typecheck && vp test && vp run -r build",
     "typecheck": "vp run -r typecheck",
     "dev": "vp run --filter @workspace/server-app --filter web --parallel dev",
     "dev:server": "vp run @workspace/server-app#dev",
@@ -32,6 +32,7 @@
     "release:version": "bumpp apps/desktop/package.json --commit \"chore(desktop): v%s\" --tag \"v%s\" --no-push",
     "check:docs": "tsx scripts/check-doc-pairs.ts",
     "check:docs:paths": "tsx scripts/check-doc-paths.ts",
+    "check:verify-guide": "tsx scripts/check-verify-guide.ts",
     "check:stories": "tsx scripts/check-stories.ts",
     "check:glossary": "tsx scripts/check-provider-glossary.ts",
     "check:comments": "tsx scripts/check-comment-language.ts",

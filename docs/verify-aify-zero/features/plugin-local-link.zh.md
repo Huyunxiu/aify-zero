@@ -18,8 +18,14 @@
 
 ## 用户怎么走到这里
 
-这一切片还没有设置页。操作者使用 `plugin/*` RPC 路由。验收辅助脚本通过真实 API 走
-`plugin/linkLocal`、`plugin/list` 和 `plugin/get`，不需要浏览器。
+打开侧栏的 `能力`，停在 `插件` 分组，选择 `本地链接`，填入绝对目录路径并点击
+`添加链接`。新插件会在右侧 Drawer 中打开并显示 `Local / Dev` 徽标；改盘后用 `立即重载`
+（Reload now）重载，用开关启用或停用。需要信任审查的项目会在插件列表上方显示 Workspace
+Trust 横幅。
+
+`plugin/*` RPC 路由仍是该页面背后的接口。验收辅助脚本同时走浏览器路径
+（`docs/verify-aify-zero/scripts/drive-plugins.ts`）与账本路径
+（`docs/verify-aify-zero/scripts/plugin-local-link.ts`）。
 
 ## 用指南辅助脚本走一遍
 

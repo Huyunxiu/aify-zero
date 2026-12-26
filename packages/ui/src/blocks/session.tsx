@@ -14,13 +14,23 @@ import { DEFAULT_BOT_ID, generateSessionId } from "@workspace/agent-client";
 import type { ForkSessionType } from "@workspace/server/routers/session/session.schema";
 import { getErrorMessage } from "@workspace/shared/errors";
 import { BotAvatar } from "@workspace/ui/blocks/bot-avatar";
-import { PanelRightIcon } from "@workspace/ui/icons";
+import {
+  PanelRightIcon,
+  ShieldQuestionIcon,
+  TriangleAlertIcon,
+} from "@workspace/ui/icons";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 import { usePanelRef } from "react-resizable-panels";
 import type { Layout, LayoutChangedMeta } from "react-resizable-panels";
 
 import { Button } from "../components/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "../components/dialog";
 import {
   ResizableHandle,
   ResizablePanel,
@@ -34,6 +44,8 @@ import { client, queryClient } from "../lib/orpc";
 import { validateSessionSearch } from "../lib/session-search";
 import { BackgroundActivityProvider } from "./background-activity/context";
 import { useSessionActivityValue } from "./background-activity/use-session-activity";
+import { PluginContextDiagnostics } from "./capabilities/plugins/plugin-context-diagnostics";
+import { WorkspaceTrustDialog } from "./capabilities/plugins/workspace-trust-dialog";
 import { Conversation } from "./conversation";
 import type { ConversationConfiguration } from "./conversation";
 import { useConversationClient } from "./conversation-stream";
@@ -293,6 +305,45 @@ export function Session({
     [listProjectsQuery.data?.projects]
   );
 
+  const [trustDialogOpen, setTrustDialogOpen] = React.useState(false);
+  const [diagnosticsDialogOpen, setDiagnosticsDialogOpen] =
+    React.useState(false);
+
+  const activeProject = React.useMemo(
+    () => projects.find((item) => item.id === config.projectId),
+    [projects, config.projectId]
+  );
+
+  const projectTrustQuery = useQuery({
+    queryKey: ["project-trust", config.projectId ?? ""],
+    enabled: Boolean(config.projectId),
+    queryFn: async () =>
+      await client.project.inspectTrust({ projectId: config.projectId! }),
+  });
+
+  const sessionDiagnosticsQuery = useQuery({
+    queryKey: [
+      "plugin-diagnostics-context",
+      sessionId ?? "",
+      effectiveBotId,
+      config.projectId ?? "",
+    ],
+    enabled: Boolean(sessionId),
+    queryFn: async () =>
+      await client.plugin.diagnosticsContext({
+        ...(sessionId ? { sessionId } : {}),
+        botId: effectiveBotId,
+        ...(config.projectId ? { projectId: config.projectId } : {}),
+      }),
+  });
+
+  const projectTrust = projectTrustQuery.data ?? null;
+  const needsTrustAction =
+    projectTrust !== null &&
+    projectTrust.effectiveState !== "not-required" &&
+    projectTrust.effectiveState !== "trusted";
+  const sessionDiagCount = sessionDiagnosticsQuery.data?.summary.total ?? 0;
+
   // A project is fixed once the session exists: later turns have to keep
   // running in the directories its first turn was started with.
   const isProjectLocked = Boolean(loadedSession);
@@ -382,6 +433,38 @@ export function Session({
           {sessionTitle || t("sessions.untitled")}
         </div>
       )}
+      {needsTrustAction ? (
+        <Button
+          className="[-webkit-app-region:no-drag] h-7 gap-1 border-warning/40 bg-warning/10 px-2 text-warning text-xs hover:bg-warning/20"
+          onClick={() => {
+            setTrustDialogOpen(true);
+          }}
+          size="sm"
+          type="button"
+          variant="outline"
+        >
+          <ShieldQuestionIcon aria-hidden className="size-3.5" />
+          <span>{t("capabilities.plugins.context.sessionTrustAction")}</span>
+        </Button>
+      ) : null}
+      {sessionId && sessionDiagCount > 0 ? (
+        <Button
+          className="[-webkit-app-region:no-drag] h-7 gap-1 px-2 text-warning text-xs tabular-nums"
+          onClick={() => {
+            setDiagnosticsDialogOpen(true);
+          }}
+          size="sm"
+          type="button"
+          variant="ghost"
+        >
+          <TriangleAlertIcon aria-hidden className="size-3.5" />
+          <span>
+            {t("capabilities.plugins.context.sessionBadge", {
+              count: sessionDiagCount,
+            })}
+          </span>
+        </Button>
+      ) : null}
     </>
   );
 
@@ -537,6 +620,38 @@ export function Session({
               </Button>
             </div>
           )}
+
+          {activeProject && projectTrust ? (
+            <WorkspaceTrustDialog
+              onOpenChange={setTrustDialogOpen}
+              open={trustDialogOpen}
+              projectName={activeProject.name}
+              trust={projectTrust}
+            />
+          ) : null}
+
+          {sessionId ? (
+            <Dialog
+              onOpenChange={setDiagnosticsDialogOpen}
+              open={diagnosticsDialogOpen}
+            >
+              <DialogContent size="large">
+                <DialogHeader>
+                  <DialogTitle>
+                    {t("capabilities.plugins.context.title")}
+                  </DialogTitle>
+                </DialogHeader>
+                <div className="scroll-fade -mx-4 max-h-[60vh] overflow-y-auto px-4">
+                  <PluginContextDiagnostics
+                    botId={effectiveBotId}
+                    compact
+                    projectId={config.projectId}
+                    sessionId={sessionId}
+                  />
+                </div>
+              </DialogContent>
+            </Dialog>
+          ) : null}
         </div>
       </BackgroundActivityProvider>
     </SubagentOpenerProvider>

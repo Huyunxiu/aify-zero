@@ -20,6 +20,7 @@ import { Route as ShellAutomationsNewRouteImport } from "./routes/_shell/automat
 import { Route as ShellBotsBotIdRouteImport } from "./routes/_shell/bots/$botId"
 import { Route as ShellCapabilitiesIndexRouteImport } from "./routes/_shell/capabilities/index"
 import { Route as ShellCapabilitiesMcpRouteImport } from "./routes/_shell/capabilities/mcp"
+import { Route as ShellCapabilitiesPluginsRouteImport } from "./routes/_shell/capabilities/plugins"
 import { Route as ShellCapabilitiesSkillsRouteImport } from "./routes/_shell/capabilities/skills"
 import { Route as ShellSessionsIndexRouteImport } from "./routes/_shell/sessions/index"
 import { Route as ShellSessionsSessionIdRouteImport } from "./routes/_shell/sessions/$sessionId"
@@ -38,6 +39,7 @@ import { Route as ShellBotsBotIdSettingsDelegationRouteImport } from "./routes/_
 import { Route as ShellBotsBotIdSettingsGeneralRouteImport } from "./routes/_shell/bots/$botId/settings/general"
 import { Route as ShellBotsBotIdSettingsMcpRouteImport } from "./routes/_shell/bots/$botId/settings/mcp"
 import { Route as ShellBotsBotIdSettingsModelRouteImport } from "./routes/_shell/bots/$botId/settings/model"
+import { Route as ShellBotsBotIdSettingsPluginsRouteImport } from "./routes/_shell/bots/$botId/settings/plugins"
 import { Route as ShellBotsBotIdSettingsRuntimeRouteImport } from "./routes/_shell/bots/$botId/settings/runtime"
 import { Route as ShellBotsBotIdSettingsSkillsRouteImport } from "./routes/_shell/bots/$botId/settings/skills"
 
@@ -96,6 +98,12 @@ const ShellCapabilitiesMcpRoute = ShellCapabilitiesMcpRouteImport.update({
   path: "/mcp",
   getParentRoute: () => ShellCapabilitiesRoute,
 } as any)
+const ShellCapabilitiesPluginsRoute =
+  ShellCapabilitiesPluginsRouteImport.update({
+    id: "/plugins",
+    path: "/plugins",
+    getParentRoute: () => ShellCapabilitiesRoute,
+  } as any)
 const ShellCapabilitiesSkillsRoute = ShellCapabilitiesSkillsRouteImport.update({
   id: "/skills",
   path: "/skills",
@@ -193,6 +201,12 @@ const ShellBotsBotIdSettingsModelRoute =
     path: "/settings/model",
     getParentRoute: () => ShellBotsBotIdRoute,
   } as any)
+const ShellBotsBotIdSettingsPluginsRoute =
+  ShellBotsBotIdSettingsPluginsRouteImport.update({
+    id: "/settings/plugins",
+    path: "/settings/plugins",
+    getParentRoute: () => ShellBotsBotIdRoute,
+  } as any)
 const ShellBotsBotIdSettingsRuntimeRoute =
   ShellBotsBotIdSettingsRuntimeRouteImport.update({
     id: "/settings/runtime",
@@ -215,6 +229,7 @@ export interface FileRoutesByFullPath {
   "/automations/new": typeof ShellAutomationsNewRoute
   "/bots/$botId": typeof ShellBotsBotIdRouteWithChildren
   "/capabilities/mcp": typeof ShellCapabilitiesMcpRoute
+  "/capabilities/plugins": typeof ShellCapabilitiesPluginsRoute
   "/capabilities/skills": typeof ShellCapabilitiesSkillsRoute
   "/sessions/$sessionId": typeof ShellSessionsSessionIdRoute
   "/settings/appearance": typeof ShellSettingsAppearanceRoute
@@ -234,6 +249,7 @@ export interface FileRoutesByFullPath {
   "/bots/$botId/settings/general": typeof ShellBotsBotIdSettingsGeneralRoute
   "/bots/$botId/settings/mcp": typeof ShellBotsBotIdSettingsMcpRoute
   "/bots/$botId/settings/model": typeof ShellBotsBotIdSettingsModelRoute
+  "/bots/$botId/settings/plugins": typeof ShellBotsBotIdSettingsPluginsRoute
   "/bots/$botId/settings/runtime": typeof ShellBotsBotIdSettingsRuntimeRoute
   "/bots/$botId/settings/skills": typeof ShellBotsBotIdSettingsSkillsRoute
   "/bots/$botId/settings/": typeof ShellBotsBotIdSettingsIndexRoute
@@ -243,6 +259,7 @@ export interface FileRoutesByTo {
   "/automations/$automationId": typeof ShellAutomationsAutomationIdRoute
   "/automations/new": typeof ShellAutomationsNewRoute
   "/capabilities/mcp": typeof ShellCapabilitiesMcpRoute
+  "/capabilities/plugins": typeof ShellCapabilitiesPluginsRoute
   "/capabilities/skills": typeof ShellCapabilitiesSkillsRoute
   "/sessions/$sessionId": typeof ShellSessionsSessionIdRoute
   "/settings/appearance": typeof ShellSettingsAppearanceRoute
@@ -262,6 +279,7 @@ export interface FileRoutesByTo {
   "/bots/$botId/settings/general": typeof ShellBotsBotIdSettingsGeneralRoute
   "/bots/$botId/settings/mcp": typeof ShellBotsBotIdSettingsMcpRoute
   "/bots/$botId/settings/model": typeof ShellBotsBotIdSettingsModelRoute
+  "/bots/$botId/settings/plugins": typeof ShellBotsBotIdSettingsPluginsRoute
   "/bots/$botId/settings/runtime": typeof ShellBotsBotIdSettingsRuntimeRoute
   "/bots/$botId/settings/skills": typeof ShellBotsBotIdSettingsSkillsRoute
   "/bots/$botId/settings": typeof ShellBotsBotIdSettingsIndexRoute
@@ -277,6 +295,7 @@ export interface FileRoutesById {
   "/_shell/automations/new": typeof ShellAutomationsNewRoute
   "/_shell/bots/$botId": typeof ShellBotsBotIdRouteWithChildren
   "/_shell/capabilities/mcp": typeof ShellCapabilitiesMcpRoute
+  "/_shell/capabilities/plugins": typeof ShellCapabilitiesPluginsRoute
   "/_shell/capabilities/skills": typeof ShellCapabilitiesSkillsRoute
   "/_shell/sessions/$sessionId": typeof ShellSessionsSessionIdRoute
   "/_shell/settings/appearance": typeof ShellSettingsAppearanceRoute
@@ -296,6 +315,7 @@ export interface FileRoutesById {
   "/_shell/bots/$botId/settings/general": typeof ShellBotsBotIdSettingsGeneralRoute
   "/_shell/bots/$botId/settings/mcp": typeof ShellBotsBotIdSettingsMcpRoute
   "/_shell/bots/$botId/settings/model": typeof ShellBotsBotIdSettingsModelRoute
+  "/_shell/bots/$botId/settings/plugins": typeof ShellBotsBotIdSettingsPluginsRoute
   "/_shell/bots/$botId/settings/runtime": typeof ShellBotsBotIdSettingsRuntimeRoute
   "/_shell/bots/$botId/settings/skills": typeof ShellBotsBotIdSettingsSkillsRoute
   "/_shell/bots/$botId/settings/": typeof ShellBotsBotIdSettingsIndexRoute
@@ -311,6 +331,7 @@ export interface FileRouteTypes {
     | "/automations/new"
     | "/bots/$botId"
     | "/capabilities/mcp"
+    | "/capabilities/plugins"
     | "/capabilities/skills"
     | "/sessions/$sessionId"
     | "/settings/appearance"
@@ -330,6 +351,7 @@ export interface FileRouteTypes {
     | "/bots/$botId/settings/general"
     | "/bots/$botId/settings/mcp"
     | "/bots/$botId/settings/model"
+    | "/bots/$botId/settings/plugins"
     | "/bots/$botId/settings/runtime"
     | "/bots/$botId/settings/skills"
     | "/bots/$botId/settings/"
@@ -339,6 +361,7 @@ export interface FileRouteTypes {
     | "/automations/$automationId"
     | "/automations/new"
     | "/capabilities/mcp"
+    | "/capabilities/plugins"
     | "/capabilities/skills"
     | "/sessions/$sessionId"
     | "/settings/appearance"
@@ -358,6 +381,7 @@ export interface FileRouteTypes {
     | "/bots/$botId/settings/general"
     | "/bots/$botId/settings/mcp"
     | "/bots/$botId/settings/model"
+    | "/bots/$botId/settings/plugins"
     | "/bots/$botId/settings/runtime"
     | "/bots/$botId/settings/skills"
     | "/bots/$botId/settings"
@@ -372,6 +396,7 @@ export interface FileRouteTypes {
     | "/_shell/automations/new"
     | "/_shell/bots/$botId"
     | "/_shell/capabilities/mcp"
+    | "/_shell/capabilities/plugins"
     | "/_shell/capabilities/skills"
     | "/_shell/sessions/$sessionId"
     | "/_shell/settings/appearance"
@@ -391,6 +416,7 @@ export interface FileRouteTypes {
     | "/_shell/bots/$botId/settings/general"
     | "/_shell/bots/$botId/settings/mcp"
     | "/_shell/bots/$botId/settings/model"
+    | "/_shell/bots/$botId/settings/plugins"
     | "/_shell/bots/$botId/settings/runtime"
     | "/_shell/bots/$botId/settings/skills"
     | "/_shell/bots/$botId/settings/"
@@ -479,6 +505,13 @@ declare module "@tanstack/react-router" {
       path: "/mcp"
       fullPath: "/capabilities/mcp"
       preLoaderRoute: typeof ShellCapabilitiesMcpRouteImport
+      parentRoute: typeof ShellCapabilitiesRoute
+    }
+    "/_shell/capabilities/plugins": {
+      id: "/_shell/capabilities/plugins"
+      path: "/plugins"
+      fullPath: "/capabilities/plugins"
+      preLoaderRoute: typeof ShellCapabilitiesPluginsRouteImport
       parentRoute: typeof ShellCapabilitiesRoute
     }
     "/_shell/capabilities/skills": {
@@ -607,6 +640,13 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof ShellBotsBotIdSettingsModelRouteImport
       parentRoute: typeof ShellBotsBotIdRoute
     }
+    "/_shell/bots/$botId/settings/plugins": {
+      id: "/_shell/bots/$botId/settings/plugins"
+      path: "/settings/plugins"
+      fullPath: "/bots/$botId/settings/plugins"
+      preLoaderRoute: typeof ShellBotsBotIdSettingsPluginsRouteImport
+      parentRoute: typeof ShellBotsBotIdRoute
+    }
     "/_shell/bots/$botId/settings/runtime": {
       id: "/_shell/bots/$botId/settings/runtime"
       path: "/settings/runtime"
@@ -641,12 +681,14 @@ const ShellAutomationsRouteWithChildren =
 
 interface ShellCapabilitiesRouteChildren {
   ShellCapabilitiesMcpRoute: typeof ShellCapabilitiesMcpRoute
+  ShellCapabilitiesPluginsRoute: typeof ShellCapabilitiesPluginsRoute
   ShellCapabilitiesSkillsRoute: typeof ShellCapabilitiesSkillsRoute
   ShellCapabilitiesIndexRoute: typeof ShellCapabilitiesIndexRoute
 }
 
 const ShellCapabilitiesRouteChildren: ShellCapabilitiesRouteChildren = {
   ShellCapabilitiesMcpRoute: ShellCapabilitiesMcpRoute,
+  ShellCapabilitiesPluginsRoute: ShellCapabilitiesPluginsRoute,
   ShellCapabilitiesSkillsRoute: ShellCapabilitiesSkillsRoute,
   ShellCapabilitiesIndexRoute: ShellCapabilitiesIndexRoute,
 }
@@ -685,6 +727,7 @@ interface ShellBotsBotIdRouteChildren {
   ShellBotsBotIdSettingsGeneralRoute: typeof ShellBotsBotIdSettingsGeneralRoute
   ShellBotsBotIdSettingsMcpRoute: typeof ShellBotsBotIdSettingsMcpRoute
   ShellBotsBotIdSettingsModelRoute: typeof ShellBotsBotIdSettingsModelRoute
+  ShellBotsBotIdSettingsPluginsRoute: typeof ShellBotsBotIdSettingsPluginsRoute
   ShellBotsBotIdSettingsRuntimeRoute: typeof ShellBotsBotIdSettingsRuntimeRoute
   ShellBotsBotIdSettingsSkillsRoute: typeof ShellBotsBotIdSettingsSkillsRoute
   ShellBotsBotIdSettingsIndexRoute: typeof ShellBotsBotIdSettingsIndexRoute
@@ -697,6 +740,7 @@ const ShellBotsBotIdRouteChildren: ShellBotsBotIdRouteChildren = {
   ShellBotsBotIdSettingsGeneralRoute: ShellBotsBotIdSettingsGeneralRoute,
   ShellBotsBotIdSettingsMcpRoute: ShellBotsBotIdSettingsMcpRoute,
   ShellBotsBotIdSettingsModelRoute: ShellBotsBotIdSettingsModelRoute,
+  ShellBotsBotIdSettingsPluginsRoute: ShellBotsBotIdSettingsPluginsRoute,
   ShellBotsBotIdSettingsRuntimeRoute: ShellBotsBotIdSettingsRuntimeRoute,
   ShellBotsBotIdSettingsSkillsRoute: ShellBotsBotIdSettingsSkillsRoute,
   ShellBotsBotIdSettingsIndexRoute: ShellBotsBotIdSettingsIndexRoute,

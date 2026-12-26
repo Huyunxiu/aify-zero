@@ -486,3 +486,10 @@ To add an approval path (`write-file`, an MCP tool):
 
 End-to-end does not enter `vp run ready`. That command runs in the seconds before a commit.
 End-to-end takes three minutes. Mix the two, and both break.
+
+A changed browser surface still needs its browser case on CI. The Capabilities Page plugin
+UI (`packages/ui/src/blocks/capabilities/**`, `routes/_shell/capabilities/**`) has its own
+conditional job `Capabilities E2E` in `.github/workflows/ci-capabilities.yml`. It runs
+`vp run e2e e2e/plugin-capabilities.e2e.ts` only on pull requests that touch those paths.
+A local `vp exec tsx docs/verify-aify-zero/scripts/drive-plugins.ts` drives the same
+journey as a repeatable acceptance helper.

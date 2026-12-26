@@ -24,7 +24,8 @@
 | [产物](artifacts.zh.md)                   | 会话面板的 `Files` → `Artifacts`                   | `artifact-workbench`；`artifact-v2-html`                          | `e2e/artifact-workbench.e2e.ts`                                                                                                                                                                                                     |
 | [记忆](memory.zh.md)                      | 设置、项目菜单、Bot 设置或上下文窗口中的「记忆」   | `docs/verify-aify-zero/scenes/memory.json`                        | `docs/verify-aify-zero/scripts/memory.ts`                                                                                                                                                                                           |
 
-| [插件 local-link](plugin-local-link.zh.md) | API `plugin/linkLocal`（暂无 UI） | `docs/verify-aify-zero/scenes/plugin-local-link.json` | `docs/verify-aify-zero/scripts/plugin-local-link.ts`；`vp run verify:server-package`（打包服务器 host version） |
+| [插件 local-link](plugin-local-link.zh.md) | `能力` → `插件` → `本地链接`（背后是 API `plugin/linkLocal`） | `docs/verify-aify-zero/scenes/plugin-local-link.json`；浏览器用例用 `slow-answer` | `docs/verify-aify-zero/scripts/plugin-local-link.ts`；`docs/verify-aify-zero/scripts/drive-plugins.ts`；`e2e/plugin-capabilities.e2e.ts`；`vp run verify:server-package`（打包服务器 host version） |
+| [能力中心插件](capabilities-plugins.zh.md) | 侧栏 `能力` → `插件`、`Skills`、`MCP 服务器` | `slow-answer`（E2E）；`docs/verify-aify-zero/scenes/plugin-local-link.json`（RPC 账本） | `e2e/plugin-capabilities.e2e.ts`；`docs/verify-aify-zero/scripts/drive-plugins.ts` |
 
 ## 让地图保持诚实
 

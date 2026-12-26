@@ -9,6 +9,7 @@ import type {
   NumberedStep,
   SubagentDelegateBot,
 } from "@workspace/agent-client";
+import { extractPluginHookGuardFailure } from "@workspace/shared/plugin";
 
 import type { TurnStepsState } from "../lib/session-client";
 import { delegateBotOf, subagentSessionIdOf } from "../lib/subagent-call";
@@ -226,8 +227,11 @@ export function extractPendingApprovals(
     for (const part of step.content) {
       if (
         isAgentToolPart(part) &&
-        part.state === "approval-requested" &&
-        !part.approval.isAutomatic
+        ((part.state === "approval-requested" && !part.approval.isAutomatic) ||
+          (part.state === "output-denied" &&
+            extractPluginHookGuardFailure(
+              part.extensions as Readonly<Record<string, unknown>> | undefined
+            ) !== null))
       ) {
         pending.push({ part: part as StepPart, step });
       }

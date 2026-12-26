@@ -98,11 +98,14 @@ npx tsx <driver>.mts
 
 表里列的是已登记特性需要的剧本；目录里还有更多。
 
-只有 API、没有网页界面的特性也使用这份指南，通过它自己的辅助脚本运行。第一个是
-[插件 local-link](features/plugin-local-link.zh.md)：
-`vp exec tsx docs/verify-aify-zero/scripts/plugin-local-link.ts` 用特性地图里写明的剧本
-起自己的现场，走公开的 `plugin/*` RPC 路由，并把证据写到
-`.e2e/verify/evidence/`。它不需要 `scene.ts` 或浏览器。
+只有 API 的底层核验仍可使用辅助脚本。插件 local-link 现在也有网页入口
+（Capabilities → Plugins → Local link），其验收走浏览器与脚本两条路径：
+`vp exec tsx docs/verify-aify-zero/scripts/plugin-local-link.ts` 继续通过公开 RPC 验证
+账本与运行事实，而 `docs/verify-aify-zero/scripts/drive-plugins.ts` 通过真实浏览器验证
+引导与重载。两者的证据都写到 `.e2e/verify/evidence/`。
+
+驱动小贴士：登录链接只能兑换一次。在同一个现场重跑失败步骤时用 `scene.ts link` 重签；
+需要另一个假供应商剧本时，用 `--fresh` 启动一个干净现场（它先停止已记录的现场）。
 
 ## 体检
 

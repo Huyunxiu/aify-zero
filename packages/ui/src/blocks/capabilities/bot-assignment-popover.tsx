@@ -25,7 +25,7 @@ export function useCapabilityBotToggle(options: {
     bot: CapabilityAssignmentBot,
     checked: boolean
   ) => Promise<{
-    modeChangedFromAll: boolean;
+    modeChangedFromAll?: boolean;
   }>;
 }) {
   const { t } = useTranslation();

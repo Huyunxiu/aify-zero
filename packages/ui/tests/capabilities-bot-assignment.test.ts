@@ -2,9 +2,11 @@ import { describe, expect, test } from "vitest";
 
 import {
   computeNextBotMcpConfig,
+  computeNextBotPluginsConfig,
   computeNextBotSkillsConfig,
   isBotUsingGlobalMcp,
   isBotUsingGlobalSkill,
+  isBotUsingPlugin,
 } from "../src/blocks/capabilities/bot-assignment";
 
 describe("Bot global Skill assignment transitions", () => {
@@ -159,6 +161,81 @@ describe("Bot global MCP assignment transitions", () => {
     expect(removed).toStrictEqual({
       mcp: { globalMode: "selected", globalServerIds: ["s2"] },
       modeChangedFromAll: false,
+    });
+  });
+});
+
+describe("Bot Plugin assignment transitions", () => {
+  test("matches scope-resolver rules for all and selected modes", () => {
+    expect(
+      isBotUsingPlugin(
+        { mode: "all", installIds: [], disabledInstallIds: [] },
+        "p1",
+        true
+      )
+    ).toBeTruthy();
+    expect(
+      isBotUsingPlugin(
+        { mode: "all", installIds: [], disabledInstallIds: ["p1"] },
+        "p1",
+        true
+      )
+    ).toBeFalsy();
+    expect(
+      isBotUsingPlugin(
+        { mode: "all", installIds: [], disabledInstallIds: [] },
+        "p-dep",
+        true,
+        "dependency"
+      )
+    ).toBeFalsy();
+    expect(
+      isBotUsingPlugin(
+        { mode: "selected", installIds: ["p2"], disabledInstallIds: [] },
+        "p2",
+        false
+      )
+    ).toBeTruthy();
+  });
+
+  test("handles missing plugins config and disabledInstallIds precedence over installIds", () => {
+    expect(isBotUsingPlugin(undefined, "p1", true)).toBeFalsy();
+    expect(
+      isBotUsingPlugin(
+        { mode: "selected", installIds: ["p2"], disabledInstallIds: ["p2"] },
+        "p2",
+        false
+      )
+    ).toBeFalsy();
+  });
+
+  test("records per-plugin opt-out in disabledInstallIds without dropping all mode", () => {
+    const optOut = computeNextBotPluginsConfig(
+      { mode: "all", installIds: [], disabledInstallIds: [] },
+      "p1",
+      false,
+      true
+    );
+    expect(optOut).toStrictEqual({
+      plugins: {
+        mode: "all",
+        installIds: [],
+        disabledInstallIds: ["p1"],
+      },
+    });
+
+    const reEnable = computeNextBotPluginsConfig(
+      optOut.plugins,
+      "p1",
+      true,
+      true
+    );
+    expect(reEnable).toStrictEqual({
+      plugins: {
+        mode: "all",
+        installIds: [],
+        disabledInstallIds: [],
+      },
     });
   });
 });

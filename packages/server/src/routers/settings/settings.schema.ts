@@ -152,6 +152,8 @@ export const userSettingsSchema = z.object({
   shortcuts: shortcutOverridesSchema,
   /** Host global skill names disabled across all Bots (preserves Bot selections). */
   disabledGlobalSkills: z.array(z.string()),
+  /** Managed plugin or registry MCP server ids exposed directly to the model instead of deferred in the Tool Catalog. */
+  directExposureMcpIds: z.array(z.string()),
   /** Global emergency kill switch for all Plugin Hooks (default true). */
   pluginHooksEnabled: z.boolean(),
 });
@@ -180,6 +182,7 @@ export const USER_SETTINGS_DEFAULTS: UserSettings = {
   timeZone: null,
   shortcuts: DEFAULT_SHORTCUT_OVERRIDES,
   disabledGlobalSkills: [],
+  directExposureMcpIds: [],
   pluginHooksEnabled: true,
 };
 

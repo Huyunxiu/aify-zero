@@ -217,7 +217,7 @@ function normalizeTimeZone(input: unknown): string | null {
   return typeof input === "string" && isTimeZone(input) ? input : null;
 }
 
-function normalizeDisabledGlobalSkills(input: unknown): string[] {
+function normalizeUniqueStringList(input: unknown): string[] {
   if (!Array.isArray(input)) {
     return [];
   }
@@ -275,8 +275,11 @@ export function normalizeUserSettings(
     memoryModel: normalizeDefaultModel(merged.memoryModel, providers),
     timeZone: normalizeTimeZone(merged.timeZone),
     shortcuts: normalizeShortcutOverrides(merged.shortcuts),
-    disabledGlobalSkills: normalizeDisabledGlobalSkills(
+    disabledGlobalSkills: normalizeUniqueStringList(
       merged.disabledGlobalSkills
+    ),
+    directExposureMcpIds: normalizeUniqueStringList(
+      merged.directExposureMcpIds
     ),
     pluginHooksEnabled:
       typeof merged.pluginHooksEnabled === "boolean"

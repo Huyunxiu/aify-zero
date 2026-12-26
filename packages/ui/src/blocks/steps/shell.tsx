@@ -1,4 +1,5 @@
 import type { AgentToolPart, AgentToolSet } from "@workspace/agent-client";
+import { extractPluginHookGuardFailure } from "@workspace/shared/plugin";
 import type { ReactNode } from "react";
 
 import {
@@ -16,6 +17,7 @@ import type { AgentStepStatus } from "../../blocks/chain-of-turn";
 import { CodeBlockCopyButton } from "../../components/code-block";
 import { useDialogSurface } from "../../components/dialog";
 import { cn } from "../../lib/utils";
+import { PluginGuardEscapeBanner } from "../capabilities/plugins/plugin-guard-escape-banner";
 import type { ToolRespond } from "./types";
 
 /**
@@ -56,29 +58,45 @@ export const StepShell = ({
   body,
   approvalPart,
   onRespond,
-}: StepShellProps) => (
-  <>
-    <AgentStep>
-      <AgentStepTrigger>
-        <AgentStepRow duration={duration} status={status}>
-          <AgentStepIcon>{icon}</AgentStepIcon>
-          <AgentStepTitle>{label}</AgentStepTitle>
-          {summary && <AgentStepDescription>{summary}</AgentStepDescription>}
-        </AgentStepRow>
-      </AgentStepTrigger>
-      <AgentStepContent>{body}</AgentStepContent>
-    </AgentStep>
-    {/* A record nobody can answer draws no buttons. The step's own row still
-        says it is held, and its input sits below the row. The dialog is for
-        reading the call: a person closes it to answer. */}
-    {approvalPart === undefined || onRespond === undefined ? null : (
-      <AgentActivityApproval
-        part={approvalPart}
-        onRespondToolApproval={onRespond}
-      />
-    )}
-  </>
-);
+}: StepShellProps) => {
+  const guardFailure =
+    approvalPart?.state === "output-denied"
+      ? extractPluginHookGuardFailure(
+          approvalPart.extensions as
+            | Readonly<Record<string, unknown>>
+            | undefined
+        )
+      : null;
+
+  return (
+    <>
+      <AgentStep>
+        <AgentStepTrigger>
+          <AgentStepRow duration={duration} status={status}>
+            <AgentStepIcon>{icon}</AgentStepIcon>
+            <AgentStepTitle>{label}</AgentStepTitle>
+            {summary && <AgentStepDescription>{summary}</AgentStepDescription>}
+          </AgentStepRow>
+        </AgentStepTrigger>
+        <AgentStepContent>{body}</AgentStepContent>
+      </AgentStep>
+      {/* A record nobody can answer draws no buttons. The step's own row still
+          says it is held, and its input sits below the row. The dialog is for
+          reading the call: a person closes it to answer. */}
+      {approvalPart === undefined || onRespond === undefined ? null : (
+        <AgentActivityApproval
+          part={approvalPart}
+          onRespondToolApproval={onRespond}
+        />
+      )}
+      {guardFailure ? (
+        <div className="my-1.5">
+          <PluginGuardEscapeBanner failure={guardFailure} />
+        </div>
+      ) : null}
+    </>
+  );
+};
 
 /**
  * What the row says, in the two forms every row uses: an action, and — when

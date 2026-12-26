@@ -24,6 +24,7 @@ export function createSettingsService(deps: {
   readonly dict: DictRepository;
   readonly listBotMcpScopes: () => Promise<readonly BotMcpConfig[]>;
   readonly mcpHost: McpHost;
+  readonly onDirectExposureChanged?: () => Promise<void>;
 }) {
   /**
    * Ensure the user.settings dict entry exists, creating it with defaults if not.
@@ -69,7 +70,8 @@ export function createSettingsService(deps: {
     await ensureUserSettings();
 
   const applyUserSettingsPatch = async (
-    input: UpdateUserSettingsInput
+    input: UpdateUserSettingsInput,
+    options?: { readonly skipDirectExposureCallback?: boolean }
   ): Promise<UserSettings> => {
     const current = await ensureUserSettings();
     // Ignore explicit undefined fields so partial patches never clear saved values.
@@ -91,7 +93,14 @@ export function createSettingsService(deps: {
       await deps.mcpHost.reconcile(current.mcpServers, merged.mcpServers);
     }
 
-    return await saveUserSettings(merged);
+    const saved = await saveUserSettings(merged);
+    if (
+      input.directExposureMcpIds !== undefined &&
+      !options?.skipDirectExposureCallback
+    ) {
+      await deps.onDirectExposureChanged?.();
+    }
+    return saved;
   };
 
   const updateUserSettings = (
@@ -102,12 +111,13 @@ export function createSettingsService(deps: {
   const mutateUserSettings = (
     updater: (
       current: UserSettings
-    ) => UpdateUserSettingsInput | Promise<UpdateUserSettingsInput>
+    ) => UpdateUserSettingsInput | Promise<UpdateUserSettingsInput>,
+    options?: { readonly skipDirectExposureCallback?: boolean }
   ): Promise<UserSettings> =>
     serializeWrite(async () => {
       const current = await ensureUserSettings();
       const patch = await updater(current);
-      return await applyUserSettingsPatch(patch);
+      return await applyUserSettingsPatch(patch, options);
     });
 
   /** Resolve the effective IANA Time Zone: configured setting first, otherwise host time zone. */

@@ -8,6 +8,7 @@
  *
  * Usage:
  *   vp exec tsx docs/verify-aify-zero/scripts/scene.ts --scenario edit-then-answer
+ *   vp exec tsx docs/verify-aify-zero/scripts/scene.ts --fresh --scenario edit-then-answer
  *   vp exec tsx docs/verify-aify-zero/scripts/scene.ts link
  *   vp exec tsx docs/verify-aify-zero/scripts/scene.ts stop
  */
@@ -151,6 +152,12 @@ if (argv[0] === "stop") {
   await refreshLink();
 } else {
   const scenario = valueOf("scenario") ?? "edit-then-answer";
+
+  // `--fresh` stops the previously recorded scene first. Only the pid that the
+  // state file names is signalled, so a stale file never kills another process.
+  if (argv.includes("--fresh") && existsSync(STATE_PATH)) {
+    await stopRecordedScene();
+  }
 
   // A shell export must not point the scene at the real data directory or the
   // real database. The harness sets HOME and DATABASE_URL for the children.

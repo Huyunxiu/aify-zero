@@ -343,14 +343,19 @@ test("Bot delete: removing a Bot from the sidebar while its idle Session is hidd
     await page
       .getByRole("button", { name: "Capabilities", exact: true })
       .click();
-    await page.waitForURL(/\/capabilities\/skills$/u);
+    // The Capabilities Page owns `/capabilities` and opens its default section
+    // (Plugins); wait for that section instead of a hard-coded old tab.
+    await expect(
+      page.getByRole("heading", { name: "Capabilities", level: 1 })
+    ).toBeVisible();
+    await page.waitForURL(/\/capabilities\/plugins$/u);
     // The Session Host stays mounted, hidden behind Capabilities.
     await expect(page.locator(`[aria-label="${COMPOSER_NAME}"]`)).toHaveCount(
       1
     );
 
     await deleteBotFromSidebar(page, watcher, "Hidden session Bot");
-    await expect(page).toHaveURL(/\/capabilities\/skills$/u);
+    await expect(page).toHaveURL(/\/capabilities\/plugins$/u);
     await expect(botRow(page, "Hidden session Bot")).toHaveCount(0);
     await watcher.waitForDeletedEvent();
     await expectClean(page, watcher, [botId, sessionId]);
@@ -386,13 +391,16 @@ test("Bot delete: removing a Bot from the sidebar while its draft Session is hid
     await page
       .getByRole("button", { name: "Capabilities", exact: true })
       .click();
-    await page.waitForURL(/\/capabilities\/skills$/u);
+    await expect(
+      page.getByRole("heading", { name: "Capabilities", level: 1 })
+    ).toBeVisible();
+    await page.waitForURL(/\/capabilities\/plugins$/u);
     await expect(page.locator(`[aria-label="${COMPOSER_NAME}"]`)).toHaveCount(
       1
     );
 
     await deleteBotFromSidebar(page, watcher, "Hidden draft Bot");
-    await expect(page).toHaveURL(/\/capabilities\/skills$/u);
+    await expect(page).toHaveURL(/\/capabilities\/plugins$/u);
     await expect(botRow(page, "Hidden draft Bot")).toHaveCount(0);
     await watcher.waitForDeletedEvent();
     await expectClean(page, watcher, [botId]);

@@ -8,14 +8,17 @@ import type { ServerRuntime } from "../../runtime";
 
 /** Create MCP management procedures bound to one server runtime. */
 export function createMcpRouter(runtime: ServerRuntime) {
-  const { mcpHost, settingsService, botService } = runtime;
+  const { mcpHost, settingsService, botService, pluginService } = runtime;
 
-  /** One row per configured MCP Server: status, tool count, and failure reason. */
+  /** One row per configured or managed MCP Server: status, tool count, and failure reason. */
   const statuses = publicProcedure
     .route({ method: "GET", path: "/mcp/servers/status" })
     .handler(async () => {
       const settings = await settingsService.getUserSettings();
-      return await mcpHost.statusesWithAuth(settings.mcpServers);
+      return await mcpHost.statusesWithAuth([
+        ...settings.mcpServers,
+        ...pluginService.getActiveMcpServers(),
+      ]);
     });
 
   /** Test connecting once without mutating existing connections. */
@@ -28,7 +31,8 @@ export function createMcpRouter(runtime: ServerRuntime) {
     const settings = await settingsService.getUserSettings();
     const server =
       settings.mcpServers.find((row) => row.id === id) ??
-      (await botService.findActiveBotMcpServer(id));
+      (await botService.findActiveBotMcpServer(id)) ??
+      pluginService.getActiveMcpServers().find((row) => row.id === id);
 
     if (server === undefined) {
       throw new ApiError("MCP_SERVER_NOT_FOUND", { data: { id } });
