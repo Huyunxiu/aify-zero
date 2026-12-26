@@ -1,4 +1,8 @@
-import { defineConfig, devices } from "@playwright/test";
+import { configurePlaywrightEnv } from "../scripts/playwright-env.js";
+
+configurePlaywrightEnv();
+
+const { defineConfig, devices } = await import("@playwright/test");
 
 const keepArtifacts = process.env.E2E_KEEP_ARTIFACTS === "1";
 

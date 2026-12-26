@@ -38,12 +38,14 @@
 
 `CI=true vp install --frozen-lockfile` 不需要终端就能装；直接 `vp install` 在要重建
 `node_modules` 时会停下等确认。检查在改动没碰过的文件里失败时，跑 `vp run doctor`：它点名
-缺的原生包或浏览器，以及修好它的命令。见 `docs/development/environment.md`。
+缺的原生包或浏览器，以及修好它的命令。诊断用 `vp --version` 与 `vp run doctor`；生成清单里
+的 `vp env doctor` 在当前固定的 CLI 里不存在。如果构建任务通过全局 `vp` 载不到 TypeScript，
+改用 `pnpm exec vp` 跑它。见 `docs/development/environment.md`。
 
 需要人在浏览器里证明的事，以及每件事要的现场：`docs/testing/subagent-acceptance.md` 和
 `docs/testing/session-client-acceptance.md`。
 
-要跑一条端到端用例：`vp run e2e e2e/<file>.e2e.ts`（任务名和路径之间不要加 `--`）。浏览器和它的库都在 `.e2e/` 下，需要两个环境变量；详见 `docs/testing/e2e.md`。工作台和截图看 `docs/development/storybook.md`。
+要跑一条端到端用例：`vp run e2e e2e/<file>.e2e.ts`（任务名和路径之间不要加 `--`）。浏览器和它的库都在 `.e2e/` 下；e2e 配置会自动找到 worktree 里主检出的那份。详见 `docs/testing/e2e.md`。工作台和截图看 `docs/development/storybook.md`。
 
 ## Agent skills
 

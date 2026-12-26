@@ -228,13 +228,9 @@ test("a sidebar toggle can reverse from partway", async ({ page }) => {
     };
 
     await expect(sidebar).toHaveAttribute("data-state", "expanded");
-    await clickActiveToggle();
-    await expect(sidebar).toHaveAttribute("data-state", "collapsed");
 
-    // Reverse in the middle of the collapse. The running transition retargets
-    // from its current width and returns to the expanded end state. The page
-    // waits for a partway width and measures it in one task, because a second
-    // round trip lets the width fall below the partway range before it is read.
+    // Start the collapse and reverse it in the same browser task. A round trip
+    // to Playwright can outlast the short partway range of the collapse.
     const reversal = await page.evaluate(async () => {
       const element = document.querySelector<HTMLElement>(
         '[data-slot="sidebar-gap"]'
@@ -243,6 +239,13 @@ test("a sidebar toggle can reverse from partway", async ({ page }) => {
         throw new Error("The sidebar gap is missing.");
       }
       const width = (): number => element.getBoundingClientRect().width;
+      const button = document.querySelector<HTMLElement>(
+        '[data-sidebar="trigger"]:not([inert])'
+      );
+      if (!button) {
+        throw new Error("The sidebar trigger is missing.");
+      }
+      button.click();
       await new Promise<void>((resolve, reject) => {
         const started = performance.now();
         const tick = (): void => {
@@ -262,10 +265,7 @@ test("a sidebar toggle can reverse from partway", async ({ page }) => {
         requestAnimationFrame(tick);
       });
       const before = width();
-      const button = document.querySelector<HTMLElement>(
-        '[data-sidebar="trigger"]:not([inert])'
-      );
-      button?.click();
+      button.click();
       const samples: number[] = [];
       await new Promise<void>((resolve) => {
         const started = performance.now();

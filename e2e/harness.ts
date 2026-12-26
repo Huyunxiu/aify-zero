@@ -146,6 +146,11 @@ const startChild = (input: {
   child.stdout?.on("data", record);
   child.stderr?.on("data", record);
 
+  let closed = false;
+  child.once("close", () => {
+    closed = true;
+  });
+
   // A grandchild of the group keeps the inherited pipe, so it can still emit
   // after the direct child exits. Stop recording before the run directory goes
   // away, or that last chunk appends to a file that no longer exists.
@@ -158,7 +163,7 @@ const startChild = (input: {
     output: () => log.join(""),
     stop: async () => {
       const { pid } = child;
-      if (pid === undefined || child.exitCode !== null) {
+      if (pid === undefined || closed) {
         detach();
         return;
       }
@@ -185,10 +190,11 @@ const startChild = (input: {
           } catch {
             child.kill("SIGKILL");
           }
-          finish();
         }, 5000);
 
-        child.once("exit", () => {
+        // A direct child can exit while descendants still hold its pipes.
+        // Wait for the pipes to close before the scene directory is removed.
+        child.once("close", () => {
           clearTimeout(timer);
           finish();
         });

@@ -19,6 +19,17 @@ It asks for a terminal to confirm the removal, and an agent shell has none. `CI=
 answers that question once, for this command. `--frozen-lockfile` keeps the lock file as it
 is, so the install cannot change a dependency either.
 
+## Vite+ CLI
+
+Use `vp --version` and `vp run doctor` for setup diagnostics. The generated checklist names
+`vp env doctor`, but the currently pinned Vite+ CLI has no `env` command.
+
+If `vp run -r build` reports `Cannot find module 'typescript'` while
+`node_modules/typescript` exists, the global `vp` binary cannot load the project's optional
+TypeScript peer. Run the same task with the project-local binary:
+`pnpm exec vp run -r build` (or `pnpm exec vp run ready`). This command works on macOS,
+Linux, and Windows.
+
 ## Native packages
 
 Three dependencies ship one package per platform:
@@ -32,13 +43,13 @@ Three dependencies ship one package per platform:
 They are optional dependencies. An install that skips optional packages leaves them out
 and reports no error. The same gap then looks like four unrelated failures:
 
-| Symptom                                    | Where                                                                              |
-| ------------------------------------------ | ---------------------------------------------------------------------------------- |
-| around 120 type errors                     | `packages/agent/src/attachments/`                                                  |
-| 15 failed tests                            | `attachments/normalize.test.ts`, `tools/read-file.test.ts`                         |
-| a failed build task                        | `scripts/stage-server-dist.ts`, "sharp platform packages missing"                  |
-| `vp run -r build` cannot find `typescript` | a local install missing the package a build task imports; CI installs from scratch |
-| the database or the terminal cannot load   | at run time                                                                        |
+| Symptom                                    | Where                                                                                                                  |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| around 120 type errors                     | `packages/agent/src/attachments/`                                                                                      |
+| 15 failed tests                            | `attachments/normalize.test.ts`, `tools/read-file.test.ts`                                                             |
+| a failed build task                        | `scripts/stage-server-dist.ts`, "sharp platform packages missing"                                                      |
+| `vp run -r build` cannot find `typescript` | a local install missing TypeScript, or a global `vp` without its optional TypeScript peer (see [Vite+ CLI](#vite-cli)) |
+| the database or the terminal cannot load   | at run time                                                                                                            |
 
 None of those files is the change. `vp run doctor` names the absent package and the command
 that installs it.
@@ -59,6 +70,12 @@ blocked PTY as a runtime warning, not a missing package.
 own cache, or in `PLAYWRIGHT_BROWSERS_PATH` when that variable is set. `vp run doctor`
 reads the same two places.
 
+The e2e config and verification scripts call `configurePlaywrightEnv()`. They use
+`.e2e/browsers` when it exists in the current checkout, then in the main checkout of a
+worktree. On Linux, they also use `.e2e/sysroot/usr/lib/x86_64-linux-gnu` when it exists.
+An explicit `PLAYWRIGHT_BROWSERS_PATH` or `LD_LIBRARY_PATH` value takes precedence. Each
+operating system needs its own browser install.
+
 ```bash
 vp exec playwright install chromium
 ```
@@ -68,6 +85,7 @@ A Linux machine that cannot install the browser needs the manual steps in
 
 ## What doctor does not check
 
-It reads package directories and starts one short PTY probe. It does not run a model, start
-a server, or look at configuration. A fresh CI install has every package, so CI does not
+It reads package directories, starts one short PTY probe, and checks whether a global `vp`
+launcher can resolve TypeScript through its `NODE_PATH`. It does not run a model, start a
+server, or look at configuration. A fresh CI install has every package, so CI does not
 run it; a local machine that disagrees with CI is where it helps.

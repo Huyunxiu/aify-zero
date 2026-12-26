@@ -100,6 +100,9 @@ export default defineConfig({
     },
   },
   test: {
+    // Passing server tests print a line for each request. Show only failures and the
+    // summary so the full test output stays readable.
+    silent: "passed-only",
     // `.delta`、`.agents/worktrees` 和 `.pnpm-store` 里都有仓库的完整副本；测试
     // 扫描会连它们一起跑，结果是同一份测试在别人的代码上跑两遍（副本没有
     // node_modules，或对着旧代码）。排除掉这些副本。

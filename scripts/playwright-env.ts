@@ -18,8 +18,12 @@ function repositoryBrowser(): string | undefined {
   return found ? directory : undefined;
 }
 
-/** The unpacked system libraries, when a machine without root needs them. */
+/** The unpacked Linux system libraries, when a machine without root needs them. */
 function unpackedLibraries(): string | undefined {
+  if (process.platform !== "linux") {
+    return undefined;
+  }
+
   return findInRepository(
     path.join(".e2e", "sysroot", "usr", "lib", "x86_64-linux-gnu")
   );
@@ -39,8 +43,13 @@ export function configurePlaywrightEnv(): void {
 
   const libraries = unpackedLibraries();
   if (libraries !== undefined) {
-    process.env.LD_LIBRARY_PATH = [libraries, process.env.LD_LIBRARY_PATH]
-      .filter((part): part is string => part !== undefined && part.length > 0)
-      .join(path.delimiter);
+    const current = (process.env.LD_LIBRARY_PATH ?? "")
+      .split(path.delimiter)
+      .filter((part) => part.length > 0);
+    if (!current.includes(libraries)) {
+      process.env.LD_LIBRARY_PATH = [libraries, ...current].join(
+        path.delimiter
+      );
+    }
   }
 }

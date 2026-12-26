@@ -53,14 +53,9 @@ apt-get download <package>            # 每个包一次
 dpkg-deb -x <package>.deb .e2e/sysroot
 ```
 
-`vp exec playwright install-deps --dry-run` 会列出包清单。运行时把加载器指到解出来的
-库：
-
-```bash
-PLAYWRIGHT_BROWSERS_PATH=$PWD/.e2e/browsers \
-LD_LIBRARY_PATH=$PWD/.e2e/sysroot/usr/lib/x86_64-linux-gnu \
-vp run e2e
-```
+`vp exec playwright install-deps --dry-run` 会列出包清单。e2e 配置和验证脚本会在当前
+checkout、再到 worktree 的主 checkout 自动查找 `.e2e/browsers`，Linux 上还会查找
+`.e2e/sysroot/usr/lib/x86_64-linux-gnu`。直接跑 `vp run e2e`，不用额外设环境变量。
 
 两个目录都在 `.e2e/` 下，都不会进版本库。
 
@@ -138,22 +133,14 @@ vp exec tsx /tmp/probe.ts
 
 ### 浏览器装在别处
 
-`PLAYWRIGHT_BROWSERS_PATH` 指到那份安装。Linux 上再把 `LD_LIBRARY_PATH` 指到解包
-出来的 `usr/lib/x86_64-linux-gnu`；macOS 和 Windows 只要前一个：
+e2e 配置和验证脚本会调用 `configurePlaywrightEnv()`。当前 checkout 有 `.e2e/browsers` 时用它，
+否则在 worktree 的主 checkout 里找。Linux 上还有 `.e2e/sysroot/usr/lib/x86_64-linux-gnu` 时，
+脚本会把它加进 `LD_LIBRARY_PATH`。显式设置的 `PLAYWRIGHT_BROWSERS_PATH` 与
+`LD_LIBRARY_PATH` 优先；按你的 shell 语法设置（例如 PowerShell 里的
+`$env:PLAYWRIGHT_BROWSERS_PATH = "..."`）。
 
-```bash
-# Linux
-PLAYWRIGHT_BROWSERS_PATH=$PWD/.e2e/browsers \
-LD_LIBRARY_PATH=$PWD/.e2e/sysroot/usr/lib/x86_64-linux-gnu \
-vp run e2e
-
-# macOS 与 Windows：同一个变量，不要 LD_LIBRARY_PATH
-PLAYWRIGHT_BROWSERS_PATH=$PWD/.e2e/browsers vp run e2e
-```
-
-worktree 里有两件事跟着来：harness 把仓库根算成 worktree 自己，所以 `.e2e/` 也是
-worktree 的；浏览器就住在里面，删掉 worktree 会连浏览器一起删。装一份，用
-`PLAYWRIGHT_BROWSERS_PATH` 指到主 checkout 的那份，才不会丢。
+每个操作系统都要装自己的 Chromium，不要把某个系统的浏览器文件复制到另一个系统。worktree 里，
+查找先看 worktree，再看主 checkout，所以装在主 checkout 的浏览器在 worktree 删掉后仍可用。
 
 浏览器的 locale 固定成 `en-US`；应用自己的语言走 i18n 默认值——每个用例都是新的
 context，`localStorage` 是空的。

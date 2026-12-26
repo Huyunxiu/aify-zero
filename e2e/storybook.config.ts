@@ -1,8 +1,11 @@
 import path from "node:path";
 
-import { defineConfig } from "@playwright/test";
+import { configurePlaywrightEnv } from "../scripts/playwright-env.js";
 
-import base from "./playwright.config";
+configurePlaywrightEnv();
+
+const { defineConfig } = await import("@playwright/test");
+const { default: base } = await import("./playwright.config");
 
 export default defineConfig({
   ...base,

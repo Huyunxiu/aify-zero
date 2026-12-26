@@ -9,10 +9,13 @@
  * Usage: `vp run doctor`.
  */
 import { existsSync, readdirSync } from "node:fs";
+import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import path from "node:path";
 
 import { findInRepository } from "./repo-paths.js";
+
+const scriptRequire = createRequire(import.meta.url);
 
 interface Requirement {
   /** What the package is for, in the words of the symptom it causes. */
@@ -91,6 +94,27 @@ async function probeTerminalPty(): Promise<string | undefined> {
   }
 }
 
+/** A global vp launcher must find TypeScript through its own NODE_PATH. */
+function probeGlobalVitePlus(): string | undefined {
+  const nodePath = process.env.NODE_PATH;
+  if (
+    nodePath === undefined ||
+    nodePath === "" ||
+    !nodePath.includes("vite-plus")
+  ) {
+    return undefined;
+  }
+
+  try {
+    scriptRequire.resolve("typescript", {
+      paths: nodePath.split(path.delimiter),
+    });
+    return undefined;
+  } catch {
+    return "global vp cannot load TypeScript; run tasks with `pnpm exec vp` or install typescript for the global vp";
+  }
+}
+
 const REQUIREMENTS: readonly Requirement[] = [
   {
     name: "sharp platform package (image decoding)",
@@ -110,6 +134,12 @@ const REQUIREMENTS: readonly Requirement[] = [
     prefix: `node-pty-${process.platform}`,
     fix: INSTALL,
     probe: probeTerminalPty,
+  },
+  {
+    name: "typescript (package builds)",
+    directories: [path.join("node_modules", "typescript")],
+    prefix: "package.json",
+    fix: INSTALL,
   },
   {
     name: "Playwright Chromium (e2e)",
@@ -150,8 +180,13 @@ for (const requirement of REQUIREMENTS) {
   }
 }
 
+const globalVitePlusProblem = probeGlobalVitePlus();
+
 for (const warning of runtimeWarnings) {
   console.warn(`WARN  ${warning}`);
+}
+if (globalVitePlusProblem !== undefined) {
+  console.warn(`WARN  ${globalVitePlusProblem}`);
 }
 
 if (missing === 0) {
@@ -159,6 +194,11 @@ if (missing === 0) {
   if (runtimeWarnings.length > 0) {
     console.log(
       "[doctor] the terminal PTY is blocked here; the terminal tests skip in this shell"
+    );
+  }
+  if (globalVitePlusProblem !== undefined) {
+    console.log(
+      "[doctor] use the project-local vp for build tasks: `pnpm exec vp run ready`"
     );
   }
 } else {

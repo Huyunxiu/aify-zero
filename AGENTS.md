@@ -35,15 +35,18 @@ Docs are local at `node_modules/vite-plus/docs` or online at https://viteplus.de
 `CI=true vp install --frozen-lockfile` installs without a terminal; a plain `vp install`
 stops when it must rebuild `node_modules`. When a check fails in files the change did not
 touch, run `vp run doctor`: it names the missing native package or browser and the command
-that fixes it. See `docs/development/environment.md`.
+that fixes it. Use `vp --version` and `vp run doctor` for diagnostics; the generated
+checklist's `vp env doctor` command is not present in the pinned CLI. If a build task cannot
+load TypeScript through the global `vp`, run it with `pnpm exec vp`. See
+`docs/development/environment.md`.
 
 What a person must prove in a browser, and the scene each proof needs:
 `docs/testing/subagent-acceptance.md` and `docs/testing/session-client-acceptance.md`.
 
 To run one end-to-end case: `vp run e2e e2e/<file>.e2e.ts` (do not put `--` between the task
-and the path). The browser and its libraries live under `.e2e/` and need two variables; see
-`docs/testing/e2e.md`. For the workbench and a story screenshot, see
-`docs/development/storybook.md`.
+and the path). The browser and its libraries live under `.e2e/`; the e2e config finds the
+repository copy in worktrees automatically. See `docs/testing/e2e.md`. For the workbench and
+a story screenshot, see `docs/development/storybook.md`.
 
 ## Agent skills
 
