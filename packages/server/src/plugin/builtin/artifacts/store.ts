@@ -99,7 +99,13 @@ function normalizeRelativeFilePath(raw: string): string {
   return cleaned;
 }
 
-/** Validate and normalize a per-Artifact storage key (`<= 256` chars, no traversal). */
+const FORBIDDEN_STORAGE_KEY_SEGMENTS = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+
+/** Validate and normalize a per-Artifact storage key (`<= 256` chars, no traversal or prototype keys). */
 export function normalizeStorageKey(raw: string): string {
   const trimmed = raw.trim().replaceAll("\\", "/");
   if (!trimmed || trimmed.startsWith("/") || trimmed.includes("\0")) {
@@ -116,6 +122,13 @@ export function normalizeStorageKey(raw: string): string {
     normalized.startsWith("..") ||
     normalized.includes("/../") ||
     normalized.startsWith("/")
+  ) {
+    throw new Error(`Invalid storage key: "${raw}"`);
+  }
+  if (
+    normalized
+      .split("/")
+      .some((segment) => FORBIDDEN_STORAGE_KEY_SEGMENTS.has(segment))
   ) {
     throw new Error(`Invalid storage key: "${raw}"`);
   }
@@ -607,11 +620,13 @@ export class ArtifactsPluginStore {
     ownerSessionId: string,
     artifactKey: string
   ): Record<string, unknown> {
+    const bucket = Object.create(null) as Record<string, unknown>;
     const localPath = this.#storageFilePath(sessionId, artifactKey);
     if (existsSync(localPath)) {
-      return {
-        ...readJsonFile<StorageBucketFile | null>(localPath, null)?.records,
-      };
+      return Object.assign(
+        bucket,
+        readJsonFile<StorageBucketFile | null>(localPath, null)?.records
+      );
     }
     if (ownerSessionId !== sessionId) {
       const inherited = this.#readStorageBucketForRead(
@@ -619,9 +634,9 @@ export class ArtifactsPluginStore {
         ownerSessionId,
         artifactKey
       );
-      return { ...inherited };
+      return Object.assign(bucket, inherited);
     }
-    return {};
+    return bucket;
   }
 
   storageGet(input: {

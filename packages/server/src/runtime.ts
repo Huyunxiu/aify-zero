@@ -6,6 +6,7 @@ import {
   createAutomationScheduler,
   createTimerScheduler,
   JobRegistry,
+  mcpPoolKey,
   PluginHookExtension,
   repoMcpServerIdentity,
   resolveMcpRuntimeMeta,
@@ -463,16 +464,29 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
         return ext;
       };
 
+      const builtInDef = builtInPlugins.get(callInput.canonicalId);
+      const serverKey = callInput.serverKey ?? "main";
+      const builtInServer = builtInDef?.inProcessServers?.[serverKey]
+        ? await ensureBuiltInMcpServer(
+            callInput.canonicalId,
+            serverKey,
+            callInput.sessionId
+          )
+        : undefined;
+      const scope = builtInServer
+        ? { poolKeys: new Set([mcpPoolKey(builtInServer)]) }
+        : undefined;
+
       return await authorizeAndCallCanvasTool(
         {
           mcpManager: mcpHost.manager,
           getSession: async (id) => await store.getSessionById(id),
           loadAllowRules,
-          isBuiltInToolAutoApproved: (canonicalId, serverKey, toolName) =>
+          isBuiltInToolAutoApproved: (canonicalId, srvKey, toolName) =>
             builtInPlugins
               .get(canonicalId)
               ?.inProcessServers?.[
-                serverKey ?? "main"
+                srvKey ?? "main"
               ]?.autoApproveTools?.includes(toolName) ?? false,
           getRedactor: async (id) => {
             const bundle = await resolveSessionBundle(id);
@@ -483,6 +497,9 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
           },
           hooks: {
             runPreToolUse: async ({ sessionId, toolName, toolInput }) => {
+              if (!sessionId || sessionId === "standalone-page") {
+                return { decision: "allow" };
+              }
               const bundle = await resolveSessionBundle(sessionId);
               if (!bundle) {
                 return {
@@ -527,6 +544,9 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
               output,
               isError,
             }) => {
+              if (!sessionId || sessionId === "standalone-page") {
+                return;
+              }
               const hook = await buildHookExtension(sessionId);
               if (!hook) {
                 return;
@@ -543,7 +563,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
             },
           },
         },
-        { ...callInput, sessionId: callInput.sessionId ?? "standalone-page" }
+        scope === undefined ? callInput : { ...callInput, scope }
       );
     },
   });
@@ -1137,14 +1157,14 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     canonicalId: string,
     serverKey = "main",
     sessionId?: string
-  ): Promise<void> => {
+  ): Promise<RuntimeMcpServer | undefined> => {
     const def = builtInPlugins.get(canonicalId);
     if (!def || !builtInPlugins.isEnabled(canonicalId)) {
-      return;
+      return undefined;
     }
     const srv = def.inProcessServers?.[serverKey];
     if (!srv) {
-      return;
+      return undefined;
     }
     const installId = `builtin:${canonicalId}`;
     let botId = "default";
@@ -1153,21 +1173,21 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     if (sessionId !== undefined && sessionId !== "standalone-page") {
       const session = await store.getSessionById(sessionId);
       if (!session) {
-        return;
+        return undefined;
       }
       const botRow = await botRepo.findRowById(session.botId);
       if (!botRow) {
-        return;
+        return undefined;
       }
       const bot = normalizeBotRow(botRow);
       if (bot.plugins.disabledInstallIds.includes(installId)) {
-        return;
+        return undefined;
       }
       if (
         bot.plugins.mode === "selected" &&
         !bot.plugins.installIds.includes(installId)
       ) {
-        return;
+        return undefined;
       }
       botId = bot.id;
       projectId = session.projectId ?? undefined;
@@ -1191,6 +1211,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     });
     const lease = await mcpHost.manager.acquire(server);
     lease.release();
+    return server;
   };
 
   return {

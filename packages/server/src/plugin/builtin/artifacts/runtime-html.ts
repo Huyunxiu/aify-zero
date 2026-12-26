@@ -116,24 +116,28 @@ function buildBridgeScript(input: {
 </script>`;
 }
 
-const DEFAULT_THEME_BRIDGE_CSS = `<style type="text/tailwindcss">
+export const DEFAULT_THEME_BRIDGE_CSS = `<style type="text/tailwindcss">
 @custom-variant dark (&:where(.dark, .dark *));
 @theme {
-  --color-background: var(--aify-bg, var(--background, #ffffff));
-  --color-foreground: var(--aify-fg, var(--foreground, #111827));
-  --color-card: var(--aify-card, var(--card, #ffffff));
-  --color-card-foreground: var(--aify-card-fg, var(--card-foreground, #111827));
-  --color-muted: var(--aify-muted, var(--muted, #f3f4f6));
-  --color-muted-foreground: var(--aify-muted-fg, var(--muted-foreground, #6b7280));
-  --color-primary: var(--aify-primary, var(--primary, #18181b));
-  --color-primary-foreground: var(--aify-primary-fg, var(--primary-foreground, #ffffff));
+  --color-background: var(--aify-bg-page, var(--background, #ffffff));
+  --color-foreground: var(--aify-text-primary, var(--foreground, #111827));
+  --color-card: var(--aify-bg-card, var(--card, #ffffff));
+  --color-card-foreground: var(--aify-text-card, var(--card-foreground, #111827));
+  --color-muted: var(--aify-bg-muted, var(--muted, #f3f4f6));
+  --color-muted-foreground: var(--aify-text-muted, var(--muted-foreground, #6b7280));
+  --color-primary: var(--aify-brand, var(--primary, #18181b));
+  --color-primary-foreground: var(--aify-text-on-brand, var(--primary-foreground, #ffffff));
+  --color-accent: var(--aify-hover-wash, var(--accent, #e5e7eb));
+  --color-accent-foreground: var(--aify-text-hover, var(--accent-foreground, #111827));
+  --color-destructive: var(--aify-status-destructive, var(--destructive, #dc2626));
+  --color-destructive-foreground: var(--aify-text-on-destructive, var(--destructive-foreground, #ffffff));
   --color-border: var(--aify-border, var(--border, #e5e7eb));
 }
 </style>
 <style>
 :root {
-  color: var(--foreground, #111827);
-  background: var(--background, #ffffff);
+  color: var(--aify-text-primary, var(--foreground, #111827));
+  background: var(--aify-bg-page, var(--background, #ffffff));
   font-family: var(--font-sans, ui-sans-serif, system-ui, sans-serif);
 }
 html, body { margin: 0; padding: 0; box-sizing: border-box; }
@@ -169,8 +173,8 @@ export function buildArtifactRuntimeHtml(input: {
       input.files.find((f) => f.path === input.revision.entryPath) ??
       input.files[0];
     const html = entry?.content ?? "";
-    if (html.includes("</head>")) {
-      return html.replace("</head>", `${bridge}\n</head>`);
+    if (/<\/head>/iu.test(html)) {
+      return html.replace(/<\/head>/iu, () => `${bridge}\n</head>`);
     }
     return `${bridge}\n${html}`;
   }
@@ -209,7 +213,7 @@ const rootEl = document.getElementById("root");
 
 function showError(err) {
   const pre = document.createElement("pre");
-  pre.style.cssText = "margin:16px;padding:12px;border-radius:8px;border:1px solid #ef4444;color:#b91c1c;background:#fef2f2;font:12px/1.5 ui-monospace,monospace;white-space:pre-wrap";
+  pre.style.cssText = "margin:16px;padding:12px;border-radius:8px;border:1px solid var(--aify-status-destructive,var(--destructive,#dc2626));color:var(--aify-status-destructive,var(--destructive,#dc2626));background:var(--aify-bg-card,var(--card,#ffffff));font:12px/1.5 ui-monospace,monospace;white-space:pre-wrap";
   pre.textContent = err && err.stack ? String(err.stack) : String(err);
   rootEl.replaceChildren(pre);
 }
@@ -220,7 +224,7 @@ class ErrorBoundary extends React.Component {
   render() {
     if (this.state.error) {
       return React.createElement("pre", {
-        style: { margin: 16, padding: 12, borderRadius: 8, border: "1px solid #ef4444", color: "#b91c1c", background: "#fef2f2", font: "12px/1.5 ui-monospace,monospace", whiteSpace: "pre-wrap" }
+        style: { margin: 16, padding: 12, borderRadius: 8, border: "1px solid var(--aify-status-destructive, var(--destructive, #dc2626))", color: "var(--aify-status-destructive, var(--destructive, #dc2626))", background: "var(--aify-bg-card, var(--card, #ffffff))", font: "12px/1.5 ui-monospace,monospace", whiteSpace: "pre-wrap" }
       }, String(this.state.error));
     }
     return this.props.children;

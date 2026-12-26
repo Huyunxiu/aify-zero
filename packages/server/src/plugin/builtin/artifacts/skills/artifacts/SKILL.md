@@ -15,7 +15,7 @@ Use `@aify/artifacts` (`present_artifact`) for interactive creative applications
 ## Formats
 
 - `react` (`react-v1`): single-file `.tsx`/`.jsx` (or multi-file bundle) with default export component, transpiled offline by `sucrase` and styled by local `@tailwindcss/browser`.
-- `html` (`ui-sdk-web@0.1.0-beta.25`): interactive HTML using locally hosted `@ui-sdk/web` components.
+- `html` (`ui-sdk-web@0.1.0-beta.25`): interactive HTML using locally hosted `@ui-sdk/web` components (`/api/plugin-sandbox/builtin-assets/@aify/artifacts/ui-sdk-web@0.1.0-beta.25/web.js` and `web.css`).
 
 ## Inline Placement (`aify-view`)
 

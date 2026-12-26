@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { JSON_RPC_ERROR_CODES } from "@workspace/shared/plugin";
 import { link } from "@workspace/ui/lib/orpc";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -170,6 +171,149 @@ describe("PluginViewFrame SEP-1865 bridge", () => {
         input: { key: "tracker" },
       });
     } finally {
+      await act(() => {
+        root.unmount();
+        return Promise.resolve();
+      });
+    }
+  });
+
+  test("mediates ui/download-file safely while keeping sandbox strict", async () => {
+    vi.spyOn(link, "call").mockImplementation((path) => {
+      const procedure = path.at(-1);
+      if (procedure === "createRenderTicket") {
+        return Promise.resolve({
+          ticket: "t-dl",
+          renderUrl: "/api/plugin-sandbox/render/t-dl",
+          trust: "untrusted-content",
+          entry: "ui://aify-artifacts/preview",
+          expiresAt: Date.now() + 60_000,
+        });
+      }
+      return Promise.resolve({});
+    });
+
+    const originalUserActivation = Object.getOwnPropertyDescriptor(
+      navigator,
+      "userActivation"
+    );
+    const createObjectUrlSpy = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:test-download");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const clickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+
+    const root = createRoot(container);
+    try {
+      await act(async () => {
+        root.render(
+          <PluginViewFrame
+            canonicalId="@aify/artifacts"
+            displayMode="panel"
+            entry="ui://aify-artifacts/workbench"
+            sessionId="sess-dl"
+            title="Workbench"
+            trust="untrusted-content"
+            viewId="workbench"
+            viewKey="@aify/artifacts:workbench"
+          />
+        );
+        await new Promise((resolve) => {
+          setTimeout(resolve, 25);
+        });
+      });
+
+      const iframe = container.querySelector("iframe");
+      expect(iframe?.getAttribute("sandbox")).toBe("allow-scripts");
+      const postMessageSpy = vi.fn<() => void>();
+      Object.defineProperty(iframe, "contentWindow", {
+        configurable: true,
+        value: { postMessage: postMessageSpy },
+      });
+
+      Object.defineProperty(navigator, "userActivation", {
+        configurable: true,
+        value: { isActive: false },
+      });
+      await act(async () => {
+        window.dispatchEvent(
+          new MessageEvent("message", {
+            source: iframe!.contentWindow,
+            data: {
+              jsonrpc: "2.0",
+              id: 10,
+              method: "ui/download-file",
+              params: {
+                filename: "app.html",
+                mediaType: "text/html; charset=utf-8",
+                encoding: "utf-8",
+                content: "<h1>hi</h1>",
+              },
+            },
+          })
+        );
+        await new Promise((resolve) => {
+          setTimeout(resolve, 10);
+        });
+      });
+
+      const deniedMsg = (
+        postMessageSpy.mock.calls.at(-1) as unknown[]
+      )?.[0] as {
+        error?: { code?: number };
+      };
+      expect(deniedMsg?.error?.code).toBe(
+        JSON_RPC_ERROR_CODES.PERMISSION_DENIED
+      );
+
+      Object.defineProperty(navigator, "userActivation", {
+        configurable: true,
+        value: { isActive: true },
+      });
+      await act(async () => {
+        window.dispatchEvent(
+          new MessageEvent("message", {
+            source: iframe!.contentWindow,
+            data: {
+              jsonrpc: "2.0",
+              id: 11,
+              method: "ui/download-file",
+              params: {
+                filename: "app.html",
+                mediaType: "text/html; charset=utf-8",
+                encoding: "utf-8",
+                content: "<h1>hi</h1>",
+              },
+            },
+          })
+        );
+        await new Promise((resolve) => {
+          setTimeout(resolve, 10);
+        });
+      });
+
+      const okMsg = (postMessageSpy.mock.calls.at(-1) as unknown[])?.[0] as {
+        result?: { ok?: boolean };
+      };
+      expect({
+        ok: okMsg?.result?.ok,
+        createdUrl: createObjectUrlSpy.mock.calls.length,
+        clicked: clickSpy.mock.calls.length,
+      }).toStrictEqual({
+        ok: true,
+        createdUrl: 1,
+        clicked: 1,
+      });
+    } finally {
+      if (originalUserActivation) {
+        Object.defineProperty(
+          navigator,
+          "userActivation",
+          originalUserActivation
+        );
+      }
       await act(() => {
         root.unmount();
         return Promise.resolve();

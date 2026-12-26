@@ -168,10 +168,10 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     await promptBox.click();
     await page.keyboard.press("End");
     await page.keyboard.type(" /");
-    const skillOption = page.getByRole("option", { name: "artifact-html" });
+    const skillOption = page.getByRole("option", { name: "artifacts" });
     await expect(skillOption).toBeVisible();
     await skillOption.click();
-    await expect(promptBox).toContainText("skill:artifact-html");
+    await expect(promptBox).toContainText("skill:artifacts");
 
     // Clear the skill probe, then prove that Enter does not save the form.
     await promptBox.fill(PROMPT);
@@ -647,11 +647,11 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     await promptBox.click();
     await page.keyboard.press("End");
     await page.keyboard.type(" /");
-    await page.getByRole("option", { name: "artifact-html" }).click();
-    await expect(promptBox).toContainText("skill:artifact-html");
+    await page.getByRole("option", { name: "artifacts" }).click();
+    await expect(promptBox).toContainText("skill:artifacts");
     await unsavedBar.getByRole("button", { name: "Save", exact: true }).click();
     await expect(unsavedBar).toHaveCount(0);
-    await expect(promptBox).toContainText("skill:artifact-html");
+    await expect(promptBox).toContainText("skill:artifacts");
     await promptBox.fill(PROMPT);
     await expect(unsavedBar).toBeVisible();
     await unsavedBar.getByRole("button", { name: "Save", exact: true }).click();

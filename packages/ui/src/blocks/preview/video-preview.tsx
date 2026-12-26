@@ -8,7 +8,7 @@ export function VideoPreview({ url, title }: VideoPreviewProps) {
   return (
     <div
       className="flex h-full items-center justify-center p-4"
-      data-part="artifact-video-preview"
+      data-part="deliverable-video-preview"
     >
       <video
         aria-label={title}

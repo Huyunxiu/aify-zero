@@ -35,6 +35,12 @@ function makeTempDir(prefix: string): string {
   return dir;
 }
 
+function artifactKeysOf(res: unknown): string[] {
+  const sc = (res as { structuredContent?: { items?: { key: string }[] } })
+    .structuredContent;
+  return (sc?.items ?? []).map((i) => i.key).toSorted();
+}
+
 describe("@aify/artifacts Built-in Plugin", () => {
   afterEach(async () => {
     await server?.close();
@@ -421,7 +427,7 @@ describe("@aify/artifacts Built-in Plugin", () => {
 
     expect({
       hasImportMap: withoutStorage.includes("importmap"),
-      hasThemeToken: withoutStorage.includes("--aify-bg"),
+      hasThemeToken: withoutStorage.includes("--aify-bg-page"),
       omitsStorageWhenOptOut: !withoutStorage.includes("window.aify = {"),
       includesStorageWhenOptIn: withStorage.includes("window.aify = {"),
       exportIsHtml: exportedHtml.mediaType.includes("text/html"),
@@ -577,5 +583,217 @@ describe("@aify/artifacts Built-in Plugin", () => {
       globalSkill: false,
       globalMcp: false,
     });
+  });
+
+  test("isolates multi-session and forked callViewTool calls, serves standalone library, and blocks cross-session reads", async () => {
+    server = await createTestServer("aify-artifacts-isolation-");
+    const sessionAId = "s-iso-a";
+    const sessionBId = "s-iso-b";
+    const forkedAId = "s-iso-a-fork";
+    const now = new Date(1000);
+    await server.db.insert(session_table).values([
+      {
+        id: sessionAId,
+        title: "Session A",
+        botId: "default",
+        kind: "main",
+        status: "idle",
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: sessionBId,
+        title: "Session B",
+        botId: "default",
+        kind: "main",
+        status: "idle",
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: forkedAId,
+        title: "Fork A",
+        botId: "default",
+        kind: "main",
+        forkedFromSessionId: sessionAId,
+        status: "idle",
+        createdAt: now,
+        updatedAt: now,
+      },
+    ]);
+
+    const callTool = (args: {
+      sessionId?: string;
+      viewId: string;
+      toolName: string;
+      input: Record<string, unknown>;
+    }) =>
+      server!.client.plugin.canvas.callViewTool({
+        canonicalId: ARTIFACTS_CANONICAL_ID,
+        serverKey: "main",
+        ...args,
+      });
+
+    const dataDir = path.join(
+      server.runtime.dataDir,
+      "plugin-data",
+      "builtin-artifacts"
+    );
+    const directStore = new ArtifactsPluginStore(dataDir);
+    directStore.present({
+      sessionId: sessionAId,
+      ancestorSessionIds: [],
+      key: "alpha",
+      title: "Alpha",
+      format: "react",
+      runtimeVersion: "react-v1",
+      defaultEntryPath: "App.tsx",
+      files: [{ path: "App.tsx", content: "export default () => null;" }],
+    });
+    directStore.present({
+      sessionId: sessionBId,
+      ancestorSessionIds: [],
+      key: "beta",
+      title: "Beta",
+      format: "react",
+      runtimeVersion: "react-v1",
+      defaultEntryPath: "App.tsx",
+      files: [{ path: "App.tsx", content: "export default () => null;" }],
+    });
+
+    const listA = await callTool({
+      sessionId: sessionAId,
+      viewId: "workbench",
+      toolName: "artifact_list",
+      input: { scope: "session" },
+    });
+    const listB = await callTool({
+      sessionId: sessionBId,
+      viewId: "workbench",
+      toolName: "artifact_list",
+      input: { scope: "session" },
+    });
+    const listFork = await callTool({
+      sessionId: forkedAId,
+      viewId: "workbench",
+      toolName: "artifact_list",
+      input: { scope: "session" },
+    });
+    const listLibrary = await callTool({
+      viewId: "library",
+      toolName: "artifact_list",
+      input: { scope: "all" },
+    });
+    const crossList = await callTool({
+      sessionId: sessionBId,
+      viewId: "workbench",
+      toolName: "artifact_list",
+      input: { scope: "all" },
+    });
+    const crossGet = await callTool({
+      sessionId: sessionBId,
+      viewId: "workbench",
+      toolName: "artifact_get",
+      input: { key: "alpha", sessionId: sessionAId },
+    });
+
+    expect({
+      keysA: artifactKeysOf(listA),
+      keysB: artifactKeysOf(listB),
+      keysFork: artifactKeysOf(listFork),
+      keysLibrary: artifactKeysOf(listLibrary),
+      crossListError: (crossList as { isError?: boolean }).isError === true,
+      crossGetError: (crossGet as { isError?: boolean }).isError === true,
+    }).toStrictEqual({
+      keysA: ["alpha"],
+      keysB: ["beta"],
+      keysFork: ["alpha"],
+      keysLibrary: ["alpha", "beta"],
+      crossListError: true,
+      crossGetError: true,
+    });
+  });
+
+  test("sanitizes exported themeVariables, escapes title, includes @theme bridge, and rejects prototype storage keys", () => {
+    const manifest = loadArtifactRuntimeManifest();
+    const exported = exportArtifactRevision({
+      artifactKey: "theme-check",
+      title: 'A & B <"tag">',
+      revision: {
+        revision: 1,
+        format: "react",
+        runtimeVersion: manifest.reactRuntimeVersion,
+        entryPath: "App.tsx",
+        description: null,
+        capabilities: [],
+        files: [],
+        createdAt: 0,
+      },
+      files: [{ path: "App.tsx", content: "export default () => null;" }],
+      mode: "portable-html",
+      themeVariables: {
+        "--aify-bg-page": "#111827",
+        "--evil": "red; }</style><script>alert(1)</script>",
+        "not-a-var": "blue",
+      },
+      manifest,
+    });
+
+    const store = new ArtifactsPluginStore(makeTempDir("aify-art-proto-"));
+    store.present({
+      sessionId: "s-proto",
+      ancestorSessionIds: [],
+      key: "kv",
+      title: "KV",
+      format: "react",
+      runtimeVersion: "react-v1",
+      defaultEntryPath: "App.tsx",
+      files: [{ path: "App.tsx", content: "export default () => null;" }],
+      capabilities: [ARTIFACT_CAPABILITY_STORAGE],
+    });
+
+    expect({
+      hasEscapedTitle: exported.content.includes(
+        "<title>A &amp; B &lt;&quot;tag&quot;&gt;</title>"
+      ),
+      hasCustomVariant: exported.content.includes("@custom-variant dark"),
+      hasThemeBlock: exported.content.includes("@theme {"),
+      hasSafeVar: exported.content.includes("--aify-bg-page: #111827;"),
+      blocksEvilVar: !exported.content.includes("alert(1)"),
+    }).toStrictEqual({
+      hasEscapedTitle: true,
+      hasCustomVariant: true,
+      hasThemeBlock: true,
+      hasSafeVar: true,
+      blocksEvilVar: true,
+    });
+
+    expect(() =>
+      store.storageSet({
+        sessionId: "s-proto",
+        ancestorSessionIds: [],
+        artifactKey: "kv",
+        key: "__proto__",
+        value: { polluted: true },
+      })
+    ).toThrow(/Invalid storage key/u);
+    expect(() =>
+      store.storageSet({
+        sessionId: "s-proto",
+        ancestorSessionIds: [],
+        artifactKey: "kv",
+        key: "nested/constructor/x",
+        value: 1,
+      })
+    ).toThrow(/Invalid storage key/u);
+    expect(() =>
+      store.storageSet({
+        sessionId: "s-proto",
+        ancestorSessionIds: [],
+        artifactKey: "kv",
+        key: "prototype",
+        value: 1,
+      })
+    ).toThrow(/Invalid storage key/u);
   });
 });

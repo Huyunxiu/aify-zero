@@ -1,7 +1,7 @@
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
-import { ArtifactSourceView, useArtifactTextSource } from "./source-view";
+import { DeliverableSourceView, useDeliverableTextSource } from "./source-view";
 
 /** Parse RFC 4180 delimited text (CSV or TSV) into string rows. */
 export function parseDelimitedRows(
@@ -82,7 +82,7 @@ export function CsvPreview({
   delimiter = ",",
 }: CsvPreviewProps) {
   const { t } = useTranslation();
-  const source = useArtifactTextSource({ url, text });
+  const source = useDeliverableTextSource({ url, text });
   const rows = React.useMemo(
     () => parseDelimitedRows(source.content, delimiter),
     [source.content, delimiter]
@@ -90,7 +90,7 @@ export function CsvPreview({
 
   if (mode === "source") {
     return (
-      <ArtifactSourceView
+      <DeliverableSourceView
         content={source.content}
         filename={filename}
         id={url ?? filename}

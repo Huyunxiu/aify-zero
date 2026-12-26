@@ -7,13 +7,13 @@
     <style>
       :root {
         color-scheme: light dark;
-        --bg: var(--aify-bg, var(--background, #ffffff));
-        --fg: var(--aify-fg, var(--foreground, #111827));
-        --muted: var(--aify-muted, var(--muted, #f3f4f6));
-        --muted-fg: var(--aify-muted-fg, var(--muted-foreground, #6b7280));
-        --card: var(--aify-card, var(--card, #ffffff));
-        --border: var(--aify-border, var(--border, #e5e7eb));
-        --accent: var(--aify-hover-wash, var(--accent, rgba(0, 0, 0, 0.06)));
+        --ui-bg: var(--aify-bg-page, var(--background, #ffffff));
+        --ui-fg: var(--aify-text-primary, var(--foreground, #111827));
+        --ui-muted: var(--aify-bg-muted, var(--muted, #f3f4f6));
+        --ui-muted-fg: var(--aify-text-muted, var(--muted-foreground, #6b7280));
+        --ui-card: var(--aify-bg-card, var(--card, #ffffff));
+        --ui-border: var(--aify-border, var(--border, #e5e7eb));
+        --ui-accent: var(--aify-hover-wash, var(--accent, rgba(0, 0, 0, 0.06)));
       }
       * {
         box-sizing: border-box;
@@ -23,8 +23,8 @@
         margin: 0;
         padding: 0;
         height: 100%;
-        background: var(--bg);
-        color: var(--fg);
+        background: var(--ui-bg);
+        color: var(--ui-fg);
         font:
           12px/1.4 ui-sans-serif,
           system-ui,
@@ -41,8 +41,8 @@
         justify-content: space-between;
         gap: 6px;
         padding: 8px 10px;
-        border-bottom: 1px solid var(--border);
-        background: var(--card);
+        border-bottom: 1px solid var(--ui-border);
+        background: var(--ui-card);
         flex-wrap: wrap;
       }
       .row-list {
@@ -59,32 +59,32 @@
         align-items: center;
         gap: 8px;
         padding: 8px 10px;
-        border: 1px solid var(--border);
+        border: 1px solid var(--ui-border);
         border-radius: 8px;
-        background: var(--card);
+        background: var(--ui-card);
         cursor: pointer;
         text-align: left;
-        color: var(--fg);
+        color: var(--ui-fg);
         width: 100%;
       }
       .item:hover {
-        background: var(--accent);
+        background: var(--ui-accent);
       }
       .meta {
-        color: var(--muted-fg);
+        color: var(--ui-muted-fg);
         font-size: 11px;
       }
       button {
         font: inherit;
-        color: var(--fg);
+        color: var(--ui-fg);
         background: transparent;
-        border: 1px solid var(--border);
+        border: 1px solid var(--ui-border);
         border-radius: 6px;
         padding: 3px 8px;
         cursor: pointer;
       }
       button[data-active="true"] {
-        background: var(--accent);
+        background: var(--ui-accent);
         font-weight: 600;
       }
       .detail {
@@ -101,7 +101,7 @@
         height: 100%;
         border: 0;
         display: block;
-        background: var(--bg);
+        background: var(--ui-bg);
       }
       pre {
         margin: 0;
@@ -115,7 +115,7 @@
       }
       .empty {
         padding: 24px 16px;
-        color: var(--muted-fg);
+        color: var(--ui-muted-fg);
         text-align: center;
       }
     </style>
@@ -185,7 +185,22 @@
             );
           }
         };
-        const download = (out) => {
+        const callHost = (method, params) =>
+          new Promise((resolve, reject) => {
+            const id = nextId++;
+            pending.set(id, { resolve, reject });
+            parent.postMessage({ jsonrpc: "2.0", id, method, params }, "*");
+          });
+        const download = async (out) => {
+          if (window.parent !== window) {
+            await callHost("ui/download-file", {
+              filename: out.filename,
+              mediaType: out.mediaType,
+              encoding: out.encoding,
+              content: out.content,
+            });
+            return;
+          }
           const blob =
             out.encoding === "base64"
               ? new Blob(
@@ -300,7 +315,7 @@
           };
           const chkWrap = document.createElement("label");
           chkWrap.style.cssText =
-            "display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--muted-fg)";
+            "display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--ui-muted-fg)";
           const chk = document.createElement("input");
           chk.type = "checkbox";
           chkWrap.append(chk, document.createTextNode("Include data"));

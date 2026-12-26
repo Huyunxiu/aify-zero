@@ -8,7 +8,7 @@ export function PdfPreview({ url, title }: PdfPreviewProps) {
   return (
     <iframe
       className="h-full w-full border-0 bg-background"
-      data-part="artifact-pdf-frame"
+      data-part="deliverable-pdf-frame"
       src={url}
       title={title}
     />

@@ -1,6 +1,6 @@
 import { loadArtifactRuntimeManifest } from "./format-registry";
 import type { ArtifactRuntimeManifest } from "./format-registry";
-import { escapeJsonForScript } from "./runtime-html";
+import { DEFAULT_THEME_BRIDGE_CSS, escapeJsonForScript } from "./runtime-html";
 import type { ArtifactStoredRevision } from "./store";
 
 export interface ExportedArtifactFile {
@@ -125,6 +125,38 @@ function buildPortableImportMap(
   return imports;
 }
 
+const SAFE_CSS_VAR_NAME = /^--[a-zA-Z0-9_-]{1,80}$/u;
+const UNSAFE_CSS_VALUE = /[{}<>;\r\n]|\/\*|\*\/|url\s*\(/iu;
+
+function escapeHtmlText(text: string): string {
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function sanitizeThemeVariables(
+  raw: Readonly<Record<string, string>> | undefined
+): string {
+  if (!raw) {
+    return "";
+  }
+  const lines: string[] = [];
+  for (const [key, value] of Object.entries(raw)) {
+    if (!SAFE_CSS_VAR_NAME.test(key) || typeof value !== "string") {
+      continue;
+    }
+    const trimmed = value.trim();
+    if (!trimmed || trimmed.length > 256 || UNSAFE_CSS_VALUE.test(trimmed)) {
+      continue;
+    }
+    lines.push(`  ${key}: ${trimmed};`);
+  }
+  return lines.join("\n");
+}
+
 /**
  * Export an Artifact revision as either:
  * - `"portable-html"`: self-contained single-file `.html` (unmodified bytes for single HTML;
@@ -186,26 +218,22 @@ export function exportArtifactRevision(input: {
     Object.fromEntries(input.files.map((f) => [f.path, f.content]))
   );
   const storageJson = escapeJsonForScript(input.storageSnapshot ?? {});
-  const themeVars = Object.entries(input.themeVariables ?? {})
-    .filter(([k]) => k.startsWith("--"))
-    .map(([k, v]) => `  ${k}: ${v};`)
-    .join("\n");
+  const themeVars = sanitizeThemeVariables(input.themeVariables);
 
   const html = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>${input.title.replaceAll("<", "&lt;").replaceAll(">", "&gt;")}</title>
+<title>${escapeHtmlText(input.title)}</title>
 <script type="importmap">${escapeJsonForScript({ imports })}</script>
 <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@${tailwindVer}/dist/index.global.js"></script>
+${DEFAULT_THEME_BRIDGE_CSS}
 <style>
 :root {
 ${themeVars}
   font-family: var(--font-sans, ui-sans-serif, system-ui, sans-serif);
 }
-html, body { margin: 0; padding: 0; box-sizing: border-box; }
-*, *::before, *::after { box-sizing: border-box; }
 </style>
 ${
   input.revision.capabilities.includes("storage")

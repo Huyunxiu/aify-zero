@@ -13,7 +13,7 @@ import type { StaticHtmlSource } from "./html-preview";
 import { ImageGalleryPreview } from "./image-gallery-preview";
 import { MarkdownPreview } from "./markdown-preview";
 import { PdfPreview } from "./pdf-preview";
-import { ArtifactSourceView, useArtifactTextSource } from "./source-view";
+import { DeliverableSourceView, useDeliverableTextSource } from "./source-view";
 import { VideoPreview } from "./video-preview";
 
 export type FileViewerProps = {
@@ -46,9 +46,9 @@ function CodeFilePreview({
   readonly filename: string;
   readonly text?: string;
 }) {
-  const source = useArtifactTextSource({ url, text });
+  const source = useDeliverableTextSource({ url, text });
   return (
-    <ArtifactSourceView
+    <DeliverableSourceView
       content={source.content}
       filename={filename}
       id={url}

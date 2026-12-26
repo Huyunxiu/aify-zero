@@ -141,8 +141,16 @@ async function main(): Promise<void> {
   const uiSdkReactOut = path.join(REACT_OUT, "ui-sdk-react");
   mkdirSync(uiSdkReactOut, { recursive: true });
   const uiSdkReactImportEntries: Record<string, string> = {};
+  const EXCLUDED_UI_SDK_SUBPATHS = new Set([
+    "./agent",
+    "./observe",
+    "./history",
+  ]);
   const subpathExports = Object.entries(uiSdkReactPkg.exports ?? {}).filter(
-    ([subpath]) => subpath.startsWith("./") && subpath !== "./package.json"
+    ([subpath]) =>
+      subpath.startsWith("./") &&
+      subpath !== "./package.json" &&
+      !EXCLUDED_UI_SDK_SUBPATHS.has(subpath)
   );
   for (const [subpath, target] of subpathExports) {
     const rel =

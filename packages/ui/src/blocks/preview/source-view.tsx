@@ -18,12 +18,7 @@ export function diffLayoutOf(stored: string | null): DiffLayout {
   return stored === "split" ? "split" : DEFAULT_DIFF_LAYOUT;
 }
 
-/**
- * Shared options for file, artifact source, and diff code previews.
- *
- * Keeps the background transparent so syntax tokens follow the active surface while
- * drawing the theme's matching syntax theme.
- */
+/** Shared options for file, deliverable source, and diff code previews. */
 export function codeViewOptions({
   isDark,
   layout = DEFAULT_DIFF_LAYOUT,
@@ -45,7 +40,7 @@ export function codeViewOptions({
 }
 
 /** Fetch text source for HTML, Markdown, or CSV when inline text is not supplied. */
-export function useArtifactTextSource(input: {
+export function useDeliverableTextSource(input: {
   readonly url?: string;
   readonly text?: string;
   readonly enabled?: boolean;
@@ -55,7 +50,7 @@ export function useArtifactTextSource(input: {
     input.text === undefined &&
     input.url !== undefined;
   const query = useQuery({
-    queryKey: ["artifact-text-source", input.url],
+    queryKey: ["deliverable-text-source", input.url],
     queryFn: async () => {
       if (!input.url) {
         return "";
@@ -78,7 +73,7 @@ export function useArtifactTextSource(input: {
 }
 
 /** Shared source-code viewer backed by `@pierre/diffs` CodeView. */
-export function ArtifactSourceView({
+export function DeliverableSourceView({
   content,
   filename,
   id,

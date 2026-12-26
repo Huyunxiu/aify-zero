@@ -3,7 +3,7 @@ import { client } from "@workspace/ui/lib/orpc";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
-import { ArtifactSourceView, useArtifactTextSource } from "./source-view";
+import { DeliverableSourceView, useDeliverableTextSource } from "./source-view";
 
 export type StaticHtmlSource =
   | {
@@ -56,7 +56,7 @@ export function HtmlPreview({
     []
   );
 
-  const source = useArtifactTextSource({
+  const source = useDeliverableTextSource({
     url,
     text,
     enabled: mode === "source",
@@ -146,7 +146,7 @@ export function HtmlPreview({
 
   if (mode === "source") {
     return (
-      <ArtifactSourceView
+      <DeliverableSourceView
         content={source.content}
         filename={filename}
         id={url}

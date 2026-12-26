@@ -36,6 +36,99 @@ import { useTranslation } from "react-i18next";
 import { useOptionalTheme } from "../theme-provider";
 import { buildPluginViewHostContext } from "./host-theme";
 
+const ALLOWED_DOWNLOAD_MEDIA_TYPES = [
+  "text/html",
+  "text/plain",
+  "text/markdown",
+  "text/csv",
+  "application/json",
+  "application/zip",
+  "image/svg+xml",
+] as const;
+
+const MAX_DOWNLOAD_CONTENT_CHARS = 16 * 1024 * 1024;
+const MAX_DOWNLOAD_FILENAME_LENGTH = 120;
+
+function hasControlCharacter(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.codePointAt(i) ?? 0;
+    if (code < 0x20 || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function parseUiDownloadParams(raw: unknown): {
+  filename: string;
+  mediaType: string;
+  encoding: "utf-8" | "base64";
+  content: string;
+} | null {
+  if (!raw || typeof raw !== "object") {
+    return null;
+  }
+  const obj = raw as Record<string, unknown>;
+  const filename = typeof obj.filename === "string" ? obj.filename.trim() : "";
+  const mediaType =
+    typeof obj.mediaType === "string" ? obj.mediaType.trim() : "";
+  const { encoding, content } = obj;
+  if (
+    !filename ||
+    filename.length > MAX_DOWNLOAD_FILENAME_LENGTH ||
+    filename.includes("/") ||
+    filename.includes("\\") ||
+    filename.includes("..") ||
+    hasControlCharacter(filename)
+  ) {
+    return null;
+  }
+  const baseMedia = mediaType.split(";")[0]?.trim().toLowerCase() ?? "";
+  if (
+    !ALLOWED_DOWNLOAD_MEDIA_TYPES.includes(
+      baseMedia as (typeof ALLOWED_DOWNLOAD_MEDIA_TYPES)[number]
+    )
+  ) {
+    return null;
+  }
+  if (encoding !== "utf-8" && encoding !== "base64") {
+    return null;
+  }
+  if (
+    typeof content !== "string" ||
+    content.length > MAX_DOWNLOAD_CONTENT_CHARS
+  ) {
+    return null;
+  }
+  return { filename, mediaType, encoding, content };
+}
+
+function triggerHostFileDownload(file: {
+  filename: string;
+  mediaType: string;
+  encoding: "utf-8" | "base64";
+  content: string;
+}): void {
+  const blob =
+    file.encoding === "base64"
+      ? new Blob(
+          [
+            Uint8Array.from(
+              atob(file.content),
+              (char) => char.codePointAt(0) ?? 0
+            ),
+          ],
+          { type: file.mediaType }
+        )
+      : new Blob([file.content], { type: file.mediaType });
+  const objectUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = objectUrl;
+  anchor.download = file.filename;
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+}
+
 export interface PluginViewFrameProps {
   readonly sessionId?: string;
   readonly canonicalId: string;
@@ -419,6 +512,42 @@ export function PluginViewFrame({
               }
               onPrefillComposer(text);
               reply(createJsonRpcResult(req.id, { accepted: true }));
+              return;
+            }
+            case "ui/download-file": {
+              if (!navigator.userActivation?.isActive) {
+                reply(
+                  createJsonRpcError(
+                    req.id,
+                    JSON_RPC_ERROR_CODES.PERMISSION_DENIED,
+                    "ui/download-file requires an active user gesture."
+                  )
+                );
+                return;
+              }
+              const parsed = parseUiDownloadParams(req.params);
+              if (!parsed) {
+                reply(
+                  createJsonRpcError(
+                    req.id,
+                    JSON_RPC_ERROR_CODES.INVALID_PARAMS,
+                    "Invalid ui/download-file parameters."
+                  )
+                );
+                return;
+              }
+              try {
+                triggerHostFileDownload(parsed);
+                reply(createJsonRpcResult(req.id, { ok: true }));
+              } catch (error) {
+                reply(
+                  createJsonRpcError(
+                    req.id,
+                    JSON_RPC_ERROR_CODES.INTERNAL_ERROR,
+                    error instanceof Error ? error.message : String(error)
+                  )
+                );
+              }
               return;
             }
             case "ui/update-model-context": {

@@ -15,7 +15,7 @@ description: 使用离线 react-v1 和 @ui-sdk/web 构建交互式产物（Artif
 ## 格式
 
 - `react`（`react-v1`）：单文件 `.tsx`/`.jsx`（或多文件包），默认导出组件，由离线 `sucrase` 转译并使用本地 `@tailwindcss/browser` 渲染样式。
-- `html`（`ui-sdk-web@0.1.0-beta.25`）：使用本地托管的 `@ui-sdk/web` 组件构建交互式 HTML。
+- `html`（`ui-sdk-web@0.1.0-beta.25`）：使用本地托管的 `@ui-sdk/web` 组件（`/api/plugin-sandbox/builtin-assets/@aify/artifacts/ui-sdk-web@0.1.0-beta.25/web.js` 与 `web.css`）构建交互式 HTML。
 
 ## 内嵌展示（`aify-view`）
 

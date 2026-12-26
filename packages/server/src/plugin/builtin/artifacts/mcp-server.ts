@@ -244,26 +244,26 @@ const PREVIEW_SHELL_HTML = `<!doctype html>
 <style>
 :root {
   color-scheme: light dark;
-  --bg: var(--aify-bg, var(--background, #ffffff));
-  --fg: var(--aify-fg, var(--foreground, #111827));
-  --muted: var(--aify-muted, var(--muted, #f3f4f6));
-  --muted-fg: var(--aify-muted-fg, var(--muted-foreground, #6b7280));
-  --border: var(--aify-border, var(--border, #e5e7eb));
-  --card: var(--aify-card, var(--card, #ffffff));
+  --ui-bg: var(--aify-bg-page, var(--background, #ffffff));
+  --ui-fg: var(--aify-text-primary, var(--foreground, #111827));
+  --ui-muted: var(--aify-bg-muted, var(--muted, #f3f4f6));
+  --ui-muted-fg: var(--aify-text-muted, var(--muted-foreground, #6b7280));
+  --ui-border: var(--aify-border, var(--border, #e5e7eb));
+  --ui-card: var(--aify-bg-card, var(--card, #ffffff));
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: var(--bg); color: var(--fg); font: 12px/1.4 ui-sans-serif, system-ui, sans-serif; overflow: hidden; }
+html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: var(--ui-bg); color: var(--ui-fg); font: 12px/1.4 ui-sans-serif, system-ui, sans-serif; overflow: hidden; }
 .wrap { display: flex; flex-direction: column; width: 100%; height: 100%; }
-.bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--border); background: var(--muted); flex-shrink: 0; flex-wrap: wrap; }
+.bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--ui-border); background: var(--ui-muted); flex-shrink: 0; flex-wrap: wrap; }
 .group { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-button, .chk { font: inherit; color: var(--fg); background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 3px 8px; cursor: pointer; }
-button:hover { background: var(--card); border-color: var(--border); }
-button[data-active="true"] { background: var(--card); border-color: var(--border); font-weight: 600; }
-.chk { display: inline-flex; align-items: center; gap: 4px; color: var(--muted-fg); cursor: pointer; }
+button, .chk { font: inherit; color: var(--ui-fg); background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 3px 8px; cursor: pointer; }
+button:hover { background: var(--ui-card); border-color: var(--ui-border); }
+button[data-active="true"] { background: var(--ui-card); border-color: var(--ui-border); font-weight: 600; }
+.chk { display: inline-flex; align-items: center; gap: 4px; color: var(--ui-muted-fg); cursor: pointer; }
 .stage { position: relative; flex: 1; min-height: 0; width: 100%; }
-iframe { width: 100%; height: 100%; border: 0; background: var(--bg); display: block; }
-pre { margin: 0; padding: 12px; width: 100%; height: 100%; overflow: auto; font: 12px/1.5 ui-monospace, monospace; white-space: pre-wrap; background: var(--bg); color: var(--fg); }
-.empty { padding: 20px; color: var(--muted-fg); }
+iframe { width: 100%; height: 100%; border: 0; background: var(--ui-bg); display: block; }
+pre { margin: 0; padding: 12px; width: 100%; height: 100%; overflow: auto; font: 12px/1.5 ui-monospace, monospace; white-space: pre-wrap; background: var(--ui-bg); color: var(--ui-fg); }
+.empty { padding: 20px; color: var(--ui-muted-fg); }
 </style>
 </head>
 <body>
@@ -318,7 +318,16 @@ pre { margin: 0; padding: 12px; width: 100%; height: 100%; overflow: auto; font:
       innerFrame.contentWindow.postMessage({ jsonrpc: "2.0", method: "ui/notifications/host-context-changed", params: { hostContext: ctx } }, "*");
     }
   };
-  const downloadFile = (out) => {
+  const callHost = (method, params) => new Promise((resolve, reject) => {
+    const id = nextId++;
+    pending.set(id, { resolve, reject });
+    parent.postMessage({ jsonrpc: "2.0", id, method, params }, "*");
+  });
+  const downloadFile = async (out) => {
+    if (window.parent !== window) {
+      await callHost("ui/download-file", { filename: out.filename, mediaType: out.mediaType, encoding: out.encoding, content: out.content });
+      return;
+    }
     const blob = out.encoding === "base64"
       ? new Blob([Uint8Array.from(atob(out.content), (c) => c.charCodeAt(0))], { type: out.mediaType })
       : new Blob([out.content], { type: out.mediaType });
@@ -622,6 +631,25 @@ export function createArtifactsMcpTransport(
   return transport;
 }
 
+function resolveAllowedTargetSessionId(
+  context: GenericPluginSessionContext,
+  rawSessionId: unknown
+): string | undefined {
+  if (typeof rawSessionId !== "string" || rawSessionId.length === 0) {
+    return undefined;
+  }
+  if (context.sessionId === "standalone-page") {
+    return rawSessionId;
+  }
+  if (
+    rawSessionId === context.sessionId ||
+    context.ancestorSessionIds.includes(rawSessionId)
+  ) {
+    return rawSessionId;
+  }
+  throw new Error("Access to another session's Artifacts is not allowed.");
+}
+
 function handleToolCall(input: {
   readonly name: string;
   readonly args: Record<string, unknown>;
@@ -721,6 +749,11 @@ function handleToolCall(input: {
 
     case "artifact_list": {
       const scope = args.scope === "all" ? "all" : "session";
+      if (scope === "all" && sessionId !== "standalone-page") {
+        return errResult(
+          "Cross-session Artifact listing is only allowed in the Artifacts Library page."
+        );
+      }
       const items =
         scope === "all"
           ? store.listAll()
@@ -747,8 +780,10 @@ function handleToolCall(input: {
 
     case "artifact_get": {
       const key = typeof args.key === "string" ? args.key : "";
-      const targetSessionId =
-        typeof args.sessionId === "string" ? args.sessionId : undefined;
+      const targetSessionId = resolveAllowedTargetSessionId(
+        context,
+        args.sessionId
+      );
       const found = store.get({
         sessionId,
         ancestorSessionIds: ancestors,
@@ -809,8 +844,10 @@ function handleToolCall(input: {
     case "artifact_export": {
       const key = typeof args.key === "string" ? args.key : "";
       const mode = args.mode === "raw-source" ? "raw-source" : "portable-html";
-      const targetSessionId =
-        typeof args.sessionId === "string" ? args.sessionId : undefined;
+      const targetSessionId = resolveAllowedTargetSessionId(
+        context,
+        args.sessionId
+      );
       const found = store.get({
         sessionId,
         ancestorSessionIds: ancestors,
@@ -901,8 +938,10 @@ function handleToolCall(input: {
       const artifactKey =
         typeof args.artifactKey === "string" ? args.artifactKey : "";
       const prefix = typeof args.prefix === "string" ? args.prefix : undefined;
-      const targetSessionId =
-        typeof args.sessionId === "string" ? args.sessionId : undefined;
+      const targetSessionId = resolveAllowedTargetSessionId(
+        context,
+        args.sessionId
+      );
       const res = store.storageList({
         sessionId,
         ancestorSessionIds: ancestors,
