@@ -344,6 +344,7 @@ export function createPluginConfigService(
       readonly repoConfig?: Readonly<Record<string, unknown>>;
       readonly mcpServers?: readonly LoadedPluginMcpServer[];
       readonly hooks?: PluginHooksSpec;
+      readonly pluginRoot?: string;
     }): Promise<PluginScopedConfigView> {
       const normalized = normalizeScopeRef(input.scope, input.scopeId);
       const effectiveBotId =
@@ -415,7 +416,12 @@ export function createPluginConfigService(
       }
       if (input.hooks) {
         componentHealth.push(
-          ...resolvePluginHooks(input.hooks, placeholderCtx).health
+          ...resolvePluginHooks(
+            input.hooks,
+            placeholderCtx,
+            undefined,
+            input.pluginRoot
+          ).health
         );
       }
 
@@ -439,6 +445,7 @@ export function createPluginConfigService(
       readonly projectId?: string;
       readonly repoConfig?: Readonly<Record<string, unknown>>;
       readonly disabledHookKeys?: ReadonlySet<string>;
+      readonly pluginRoot?: string;
     }): Promise<ResolvedPluginRuntime> {
       const targetScope: CapabilityScope =
         input.projectId !== undefined
@@ -486,7 +493,8 @@ export function createPluginConfigService(
       const hooksRes = resolvePluginHooks(
         input.hooks,
         placeholderCtx,
-        input.disabledHookKeys
+        input.disabledHookKeys,
+        input.pluginRoot
       );
       componentHealth.push(...hooksRes.health);
       for (const s of hooksRes.usedSecrets) {
@@ -566,6 +574,14 @@ export function createPluginConfigService(
         configRepo.deleteByCanonicalId(canonicalId),
         secrets.deleteByCanonicalId(canonicalId),
       ]);
+    },
+
+    async listStoredKeysByCanonicalId(canonicalId: string): Promise<string[]> {
+      const [configKeys, secretKeys] = await Promise.all([
+        configRepo.listKeysByCanonicalId(canonicalId),
+        secrets.listKeysByCanonicalId(canonicalId),
+      ]);
+      return [...new Set([...configKeys, ...secretKeys])].toSorted();
     },
   };
 }

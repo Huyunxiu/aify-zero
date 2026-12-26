@@ -79,5 +79,11 @@
   "PLUGIN_CONFIG_INVALID": "The Plugin configuration value is invalid.",
   "PLUGIN_SECRET_INVALID": "The Managed Secret binding or transport is invalid.",
   "PLUGIN_SECRET_MASTER_KEY_INVALID": "The Managed Secret master key is invalid.",
-  "WORKSPACE_TRUST_MANIFEST_INVALID": "The repository .aify-zero/plugins.json file is invalid."
+  "WORKSPACE_TRUST_MANIFEST_INVALID": "The repository .aify-zero/plugins.json file is invalid.",
+  "PLUGIN_UPGRADE_UNSUPPORTED": "This Install Record does not support managed upgrade or rollback.",
+  "PLUGIN_PROJECT_RANGE_CONFLICT": "A trusted Project manifest restricts this Plugin to an incompatible version range.",
+  "PLUGIN_ROLLBACK_UNAVAILABLE": "No healthy previous Install Revision is available for rollback.",
+  "PLUGIN_ROLLBACK_BLOCKED": "Rolling back this Plugin conflicts with another installed Plugin's dependency constraint.",
+  "PLUGIN_QUARANTINED": "This Plugin failed integrity verification and has been quarantined.",
+  "PLUGIN_GUARD_HOOK_CONFIRM_REQUIRED": "Disabling a fail-closed guard Plugin Hook requires explicit confirmation."
 }

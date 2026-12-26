@@ -362,6 +362,14 @@ export function createSecretManager(options: CreateSecretManagerOptions) {
       return deleted.length;
     },
 
+    async listKeysByCanonicalId(canonicalId: string): Promise<string[]> {
+      const rows = await db
+        .select({ key: plugin_managed_secret_table.key })
+        .from(plugin_managed_secret_table)
+        .where(eq(plugin_managed_secret_table.canonicalId, canonicalId));
+      return [...new Set(rows.map((row) => row.key))].toSorted();
+    },
+
     async getSecretStatus(
       address: SecretAddress
     ): Promise<ManagedSecretStatus> {

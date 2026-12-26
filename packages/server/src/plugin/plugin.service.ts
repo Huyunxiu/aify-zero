@@ -8,10 +8,12 @@ import { isValidMcpServerName } from "@workspace/agent/mcp";
 import {
   countPluginHooks,
   DEFAULT_HOST_VERSION,
+  isFailClosedPluginHook,
 } from "@workspace/shared/plugin";
 import type {
   InstallRecord,
   ManifestWarning,
+  PluginHookEvent,
   PluginHooksSpec,
   PluginManifest,
 } from "@workspace/shared/plugin";
@@ -20,6 +22,7 @@ import type { DataPaths } from "../config";
 import { ApiError } from "../errors";
 import type { McpHost } from "../mcp/host";
 import type { PluginConfigService } from "./config/plugin-config.service";
+import { extractHookScriptPath, stableHookKey } from "./hook-key";
 import type { InstallRecordRepository } from "./install-record.repository";
 import { createLocalLinkWatcher } from "./local-link-watcher";
 import { loadPluginDirectory } from "./manifest-loader";
@@ -34,6 +37,8 @@ import { buildManagedRuntimeMcpServer } from "./mcp-runtime";
 import { pluginMcpServerId } from "./mcp-server-id";
 import { PluginSkillSource } from "./plugin-skill-source";
 import type { PluginSkillEntry } from "./plugin-skill-source";
+import { verifyDirectoryIntegrity } from "./registry/integrity";
+import type { PluginRevisionLeaseRegistry } from "./revision-lease";
 
 /** Loaded runtime snapshot for one healthy Install Record. */
 export interface LoadedPluginSnapshot {
@@ -55,26 +60,53 @@ export interface PluginOverviewItem {
   readonly manifest: PluginManifest | null;
   readonly skills: readonly {
     readonly name: string;
+    readonly componentKey: string;
+    readonly disabled: boolean;
     readonly description: string;
     readonly location: string;
   }[];
   readonly mcpServers: readonly {
     readonly serverKey: string;
+    readonly componentKey: string;
+    readonly disabled: boolean;
     readonly runtimeName: string;
     readonly exposure: "deferred";
     readonly recommendedExposure?: "direct";
     readonly transportType: "stdio" | "http" | "sse";
+  }[];
+  readonly hooks: readonly {
+    readonly event: PluginHookEvent;
+    readonly hookKey: string;
+    readonly id?: string;
+    readonly command: string;
+    readonly scriptPath: string;
+    readonly onError: "continue" | "deny";
+    readonly isFailClosedGuard: boolean;
+    readonly disabled: boolean;
   }[];
   readonly hookCount: number;
   readonly warnings: readonly ManifestWarning[];
   readonly componentDiagnostics: readonly PluginComponentDiagnostic[];
 }
 
+/** Result returned by explicit `managed-copy` integrity verification. */
+export interface PluginIntegrityVerificationResult {
+  readonly installId: string;
+  readonly canonicalId: string;
+  readonly status: InstallRecord["status"];
+  readonly intact: boolean;
+  readonly expected?: string;
+  readonly actual?: string;
+  readonly error?: string;
+}
+
 export interface CreatePluginServiceOptions {
   readonly repo: InstallRecordRepository;
   readonly paths: DataPaths;
-  readonly mcpHost: Pick<McpHost, "reconcile" | "forgetPlugin">;
+  readonly mcpHost: Pick<McpHost, "reconcile" | "forgetPlugin"> &
+    Partial<Pick<McpHost, "resetPluginBreakers">>;
   readonly configService?: PluginConfigService;
+  readonly revisionLeases?: PluginRevisionLeaseRegistry;
   readonly onRecordsEvicted?: (
     evicted: readonly {
       readonly installId: string;
@@ -236,23 +268,120 @@ export function mapLoadFailureToApiError(
   }
 }
 
+function checkManagedRevisionIntegrity(
+  record: InstallRecord,
+  dirPath: string
+):
+  | { readonly ok: true }
+  | {
+      readonly ok: false;
+      readonly expected?: string;
+      readonly actual?: string;
+      readonly reason: string;
+    } {
+  if (record.installMode !== "managed-copy") {
+    return { ok: true };
+  }
+  const expected = record.pin.integrity?.trim();
+  if (!existsSync(dirPath)) {
+    return {
+      ok: false,
+      ...(expected === undefined ? {} : { expected }),
+      actual: "missing",
+      reason: `Managed revision directory "${record.activeRevision}" is missing on disk.`,
+    };
+  }
+  if (!expected) {
+    return {
+      ok: false,
+      actual: "missing-pin-integrity",
+      reason: `Managed Install Record "${record.canonicalId}" is missing a pinned integrity digest.`,
+    };
+  }
+  try {
+    verifyDirectoryIntegrity(record.canonicalId, dirPath, expected);
+    return { ok: true };
+  } catch (error) {
+    if (
+      error instanceof ApiError &&
+      error.code === "PLUGIN_INTEGRITY_MISMATCH"
+    ) {
+      const data = error.data as
+        | { expected?: string; actual?: string }
+        | undefined;
+      return {
+        ok: false,
+        ...(data?.expected === undefined
+          ? { expected }
+          : { expected: data.expected }),
+        ...(data?.actual === undefined ? {} : { actual: data.actual }),
+        reason: `Integrity mismatch for "${record.canonicalId}" (expected ${data?.expected ?? expected}, got ${data?.actual ?? "unknown"}).`,
+      };
+    }
+    const message = error instanceof Error ? error.message : String(error);
+    return {
+      ok: false,
+      expected,
+      actual: "error",
+      reason: `Integrity verification failed for "${record.canonicalId}": ${message}`,
+    };
+  }
+}
+
 /**
  * Host service owning Install Records, immutable/local-link loading,
  * debounced hot reload, and MCP Host reconciliation.
  */
 export function createPluginService(options: CreatePluginServiceOptions) {
-  const { repo, paths, mcpHost, configService, onRecordsEvicted } = options;
+  const {
+    repo,
+    paths,
+    mcpHost,
+    configService,
+    revisionLeases,
+    onRecordsEvicted,
+  } = options;
   const currentHostVersion = options.currentHostVersion ?? DEFAULT_HOST_VERSION;
 
   const recordsById = new Map<string, InstallRecord>();
   const snapshotsById = new Map<string, LoadedPluginSnapshot>();
   const watchPathsById = new Map<string, PluginWatchPaths>();
-  /** Last known MCP server configs per installId so broken/disabled plugins close connections without wiping stored OAuth tokens. */
+  /** Last known MCP server configs per installId so broken/disabled/quarantined plugins close connections without wiping stored OAuth tokens. */
   const lastKnownMcpByInstallId = new Map<string, RuntimeMcpServer[]>();
+  /** Revisions that passed the first-local-subprocess-launch integrity gate in this process. */
+  const launchVerifiedRevisions = new Set<string>();
   let resolvedMcpNamesById = new Map<string, string>();
   let reconcileMcpSnapshot: RuntimeMcpServer[] = [];
   let activeMcpSnapshot: RuntimeMcpServer[] = [];
   let mutationQueue: Promise<void> = Promise.resolve();
+
+  const clearLaunchVerification = (installId: string): void => {
+    const prefix = `${installId}\0`;
+    for (const key of launchVerifiedRevisions) {
+      if (key.startsWith(prefix)) {
+        launchVerifiedRevisions.delete(key);
+      }
+    }
+  };
+
+  const quarantineRecordLocked = async (
+    record: InstallRecord,
+    reason: string
+  ): Promise<InstallRecord> => {
+    snapshotsById.delete(record.installId);
+    clearLaunchVerification(record.installId);
+    const updated = (await repo.update(record.installId, {
+      status: "quarantined",
+      errorSummary: reason,
+    })) ?? {
+      ...record,
+      status: "quarantined" as const,
+      errorSummary: reason,
+    };
+    recordsById.set(updated.installId, updated);
+    await reconcileMcp();
+    return updated;
+  };
 
   const serialize = <T>(work: () => Promise<T>): Promise<T> => {
     const next = mutationQueue.then(work, work);
@@ -405,17 +534,46 @@ export function createPluginService(options: CreatePluginServiceOptions) {
 
   const toOverview = (record: InstallRecord): PluginOverviewItem => {
     const snapshot = snapshotsById.get(record.installId) ?? null;
+    const disabled = new Set(record.disabledComponents);
+    const hooks: PluginOverviewItem["hooks"][number][] = [];
+    if (snapshot) {
+      for (const [eventName, handlers] of Object.entries(snapshot.hooks)) {
+        if (!handlers) {
+          continue;
+        }
+        const event = eventName as PluginHookEvent;
+        for (const handler of handlers) {
+          const hookKey = stableHookKey(event, handler, snapshot.rootPath);
+          hooks.push({
+            event,
+            hookKey,
+            ...(handler.id === undefined ? {} : { id: handler.id }),
+            command: handler.command,
+            scriptPath: extractHookScriptPath(handler, snapshot.rootPath),
+            onError: handler.onError ?? "continue",
+            isFailClosedGuard: isFailClosedPluginHook(event, handler),
+            disabled: disabled.has(hookKey),
+          });
+        }
+      }
+    }
     return {
       record,
       dataDir: paths.getPluginDataDir(record.installId),
       manifest: snapshot?.manifest ?? null,
-      skills: (snapshot?.skills ?? []).map((skill) => ({
-        name: skill.name,
-        description: skill.description,
-        location: skill.location,
-      })),
+      skills: (snapshot?.skills ?? []).map((skill) => {
+        const componentKey = `skill:${skill.name}`;
+        return {
+          name: skill.name,
+          componentKey,
+          disabled: disabled.has(componentKey),
+          description: skill.description,
+          location: skill.location,
+        };
+      }),
       mcpServers: (snapshot?.mcpServers ?? []).map((server) => {
         const id = pluginMcpServerId(record.installId, server.serverKey);
+        const componentKey = `mcp:${server.serverKey}`;
         const runtimeName =
           resolvedMcpNamesById.get(id) ??
           buildPluginMcpServerName({
@@ -426,6 +584,8 @@ export function createPluginService(options: CreatePluginServiceOptions) {
           });
         return {
           serverKey: server.serverKey,
+          componentKey,
+          disabled: disabled.has(componentKey),
           runtimeName,
           exposure: server.exposure,
           ...(server.recommendedExposure === undefined
@@ -434,6 +594,7 @@ export function createPluginService(options: CreatePluginServiceOptions) {
           transportType: server.transport.type,
         };
       }),
+      hooks,
       hookCount: snapshot ? countPluginHooks(snapshot.hooks) : 0,
       warnings: snapshot?.warnings ?? [],
       componentDiagnostics: snapshot?.componentDiagnostics ?? [],
@@ -449,9 +610,12 @@ export function createPluginService(options: CreatePluginServiceOptions) {
       snapshotsById.delete(installId);
       watchPathsById.delete(installId);
       lastKnownMcpByInstallId.delete(installId);
+      clearLaunchVerification(installId);
       await reconcileMcp();
       return null;
     }
+
+    clearLaunchVerification(existing.installId);
 
     const dirPath = resolveRecordDir(existing);
     if (dirPath === null) {
@@ -464,6 +628,17 @@ export function createPluginService(options: CreatePluginServiceOptions) {
       recordsById.set(updated.installId, updated);
       await reconcileMcp();
       return toOverview(updated);
+    }
+
+    if (existing.installMode === "managed-copy") {
+      const integrity = checkManagedRevisionIntegrity(existing, dirPath);
+      if (!integrity.ok) {
+        const quarantined = await quarantineRecordLocked(
+          existing,
+          integrity.reason
+        );
+        return toOverview(quarantined);
+      }
     }
 
     const dataDir = paths.ensurePluginDataDir(existing.installId);
@@ -530,6 +705,7 @@ export function createPluginService(options: CreatePluginServiceOptions) {
     if (existing.installMode === "local-link") {
       watcher.updateWatchTargets(existing.installId, loaded.watchPaths);
     }
+    mcpHost.resetPluginBreakers?.(existing.installId);
     await reconcileMcp();
     return toOverview(updated);
   };
@@ -589,6 +765,25 @@ export function createPluginService(options: CreatePluginServiceOptions) {
                 watchPathsById.get(record.installId)
             );
           }
+        }
+
+        if (revisionLeases !== undefined) {
+          const retainedByInstallId = new Map<string, Set<string>>();
+          for (const record of recordsById.values()) {
+            if (record.installMode !== "managed-copy") {
+              continue;
+            }
+            const retained = new Set<string>([record.activeRevision]);
+            if (record.previousRevision !== null) {
+              retained.add(record.previousRevision);
+            }
+            retainedByInstallId.set(record.installId, retained);
+          }
+          revisionLeases.sweepOrphanedRevisions({
+            pluginsRootDir: paths.getPluginsRootDir(),
+            stagingRootDir: paths.getPluginStagingRootDir(),
+            retainedByInstallId,
+          });
         }
       });
     },
@@ -766,6 +961,247 @@ export function createPluginService(options: CreatePluginServiceOptions) {
       });
     },
 
+    /** Toggle one stable component key (`skill:<name>`, `mcp:<key>`, `hook:<id|hash>`) globally. */
+    async setComponentEnabled(
+      installId: string,
+      componentKey: string,
+      enabled: boolean,
+      toggleOptions: { readonly confirmGuardHook?: boolean } = {}
+    ): Promise<PluginOverviewItem> {
+      return await serialize(async () => {
+        const existing = await repo.findById(installId);
+        if (!existing) {
+          throw new ApiError("PLUGIN_NOT_FOUND", { data: { installId } });
+        }
+
+        const snapshot = snapshotsById.get(installId);
+        if (!enabled && componentKey.startsWith("hook:") && snapshot) {
+          let isGuard = false;
+          for (const [eventName, handlers] of Object.entries(snapshot.hooks)) {
+            if (!handlers) {
+              continue;
+            }
+            const event = eventName as PluginHookEvent;
+            for (const handler of handlers) {
+              if (
+                stableHookKey(event, handler, snapshot.rootPath) ===
+                  componentKey &&
+                isFailClosedPluginHook(event, handler)
+              ) {
+                isGuard = true;
+              }
+            }
+          }
+          if (isGuard && toggleOptions.confirmGuardHook !== true) {
+            throw new ApiError("PLUGIN_GUARD_HOOK_CONFIRM_REQUIRED", {
+              data: { installId, hookKeys: [componentKey] },
+            });
+          }
+        }
+
+        const nextDisabled = new Set(existing.disabledComponents);
+        if (enabled) {
+          nextDisabled.delete(componentKey);
+        } else {
+          nextDisabled.add(componentKey);
+        }
+
+        const updated =
+          (await repo.update(installId, {
+            disabledComponents: [...nextDisabled].toSorted(),
+          })) ?? existing;
+        recordsById.set(updated.installId, updated);
+        if (componentKey.startsWith("mcp:")) {
+          await reconcileMcp();
+        }
+        return toOverview(updated);
+      });
+    },
+
+    /** Mute or unmute every Plugin Hook declared by one Install Record. */
+    async setAllHooksMuted(
+      installId: string,
+      muted: boolean,
+      muteOptions: { readonly confirmGuardHook?: boolean } = {}
+    ): Promise<PluginOverviewItem> {
+      return await serialize(async () => {
+        const existing = await repo.findById(installId);
+        if (!existing) {
+          throw new ApiError("PLUGIN_NOT_FOUND", { data: { installId } });
+        }
+
+        const snapshot = snapshotsById.get(installId);
+        const allHookKeys: string[] = [];
+        const guardHookKeys: string[] = [];
+        if (snapshot) {
+          for (const [eventName, handlers] of Object.entries(snapshot.hooks)) {
+            if (!handlers) {
+              continue;
+            }
+            const event = eventName as PluginHookEvent;
+            for (const handler of handlers) {
+              const key = stableHookKey(event, handler, snapshot.rootPath);
+              allHookKeys.push(key);
+              if (isFailClosedPluginHook(event, handler)) {
+                guardHookKeys.push(key);
+              }
+            }
+          }
+        }
+
+        const nextDisabled = new Set(existing.disabledComponents);
+        if (muted) {
+          const unmutedGuards = guardHookKeys.filter(
+            (key) => !nextDisabled.has(key)
+          );
+          if (
+            unmutedGuards.length > 0 &&
+            muteOptions.confirmGuardHook !== true
+          ) {
+            throw new ApiError("PLUGIN_GUARD_HOOK_CONFIRM_REQUIRED", {
+              data: { installId, hookKeys: unmutedGuards },
+            });
+          }
+          for (const key of allHookKeys) {
+            nextDisabled.add(key);
+          }
+        } else {
+          for (const key of allHookKeys) {
+            nextDisabled.delete(key);
+          }
+        }
+
+        const updated =
+          (await repo.update(installId, {
+            disabledComponents: [...nextDisabled].toSorted(),
+          })) ?? existing;
+        recordsById.set(updated.installId, updated);
+        return toOverview(updated);
+      });
+    },
+
+    /** Explicitly verify `managed-copy` integrity, quarantining the record on mismatch or missing files. */
+    async verifyIntegrity(
+      installId: string
+    ): Promise<PluginIntegrityVerificationResult> {
+      return await serialize(async () => {
+        const record = await repo.findById(installId);
+        if (!record) {
+          throw new ApiError("PLUGIN_NOT_FOUND", { data: { installId } });
+        }
+        if (record.installMode !== "managed-copy") {
+          return {
+            installId: record.installId,
+            canonicalId: record.canonicalId,
+            status: record.status,
+            intact: true,
+          };
+        }
+        const dirPath = paths.getPluginRevisionDir(
+          record.installId,
+          record.activeRevision
+        );
+        const check = checkManagedRevisionIntegrity(record, dirPath);
+        if (check.ok) {
+          return {
+            installId: record.installId,
+            canonicalId: record.canonicalId,
+            status: record.status,
+            intact: true,
+            ...(record.pin.integrity === undefined
+              ? {}
+              : {
+                  expected: record.pin.integrity,
+                  actual: record.pin.integrity,
+                }),
+          };
+        }
+        const quarantined = await quarantineRecordLocked(record, check.reason);
+        return {
+          installId: quarantined.installId,
+          canonicalId: quarantined.canonicalId,
+          status: quarantined.status,
+          intact: false,
+          ...(check.expected === undefined ? {} : { expected: check.expected }),
+          ...(check.actual === undefined ? {} : { actual: check.actual }),
+          error: check.reason,
+        };
+      });
+    },
+
+    /**
+     * Integrity gate executed before the first local subprocess launch (Plugin Hook
+     * or local `stdio` MCP Server) for a `managed-copy` Install Revision (ADR 0089 §6.6).
+     */
+    async verifyBeforeSubprocessLaunch(
+      installId: string,
+      launchTarget = "default"
+    ): Promise<
+      { readonly ok: true } | { readonly ok: false; readonly reason: string }
+    > {
+      const record =
+        recordsById.get(installId) ?? (await repo.findById(installId));
+      if (!record || record.installMode !== "managed-copy") {
+        return { ok: true };
+      }
+      if (record.status === "quarantined") {
+        return {
+          ok: false,
+          reason:
+            record.errorSummary ??
+            `Plugin "${record.canonicalId}" is quarantined.`,
+        };
+      }
+      const key = `${record.installId}\0${record.activeRevision}\0${launchTarget}`;
+      if (launchVerifiedRevisions.has(key)) {
+        return { ok: true };
+      }
+      const dirPath = paths.getPluginRevisionDir(
+        record.installId,
+        record.activeRevision
+      );
+      const check = checkManagedRevisionIntegrity(record, dirPath);
+      if (check.ok) {
+        launchVerifiedRevisions.add(key);
+        return { ok: true };
+      }
+      await serialize(async () => {
+        const latest =
+          (await repo.findById(installId)) ?? recordsById.get(installId);
+        if (
+          latest &&
+          latest.installMode === "managed-copy" &&
+          latest.activeRevision === record.activeRevision
+        ) {
+          await quarantineRecordLocked(latest, check.reason);
+        }
+      });
+      return { ok: false, reason: check.reason };
+    },
+
+    /** Whether `(installId, revision)` is currently retained as active or previous slot. */
+    isRevisionRetained(installId: string, revision: string): boolean {
+      const record = recordsById.get(installId);
+      if (!record || record.installMode !== "managed-copy") {
+        return false;
+      }
+      return (
+        record.activeRevision === revision ||
+        record.previousRevision === revision
+      );
+    },
+
+    /** Return all tracked Install Records (active, quarantined, and broken) with optional loaded snapshots. */
+    listAllRecords(): readonly {
+      readonly record: InstallRecord;
+      readonly snapshot: LoadedPluginSnapshot | null;
+    }[] {
+      return [...recordsById.values()].map((record) => ({
+        record,
+        snapshot: snapshotsById.get(record.installId) ?? null,
+      }));
+    },
+
     /** Run a mutation on the shared plugin lifecycle serialization queue. */
     runSerialized: serialize,
 
@@ -795,6 +1231,7 @@ export function createPluginService(options: CreatePluginServiceOptions) {
         snapshotsById.delete(installId);
         watchPathsById.delete(installId);
         lastKnownMcpByInstallId.delete(installId);
+        clearLaunchVerification(installId);
         await mcpHost.forgetPlugin(installId);
       }
       if (evicted.length > 0) {
@@ -888,7 +1325,13 @@ export function createPluginService(options: CreatePluginServiceOptions) {
           }
           const kept = handlers.filter(
             (handler) =>
-              handler.id === undefined || !disabled.has(`hook:${handler.id}`)
+              !disabled.has(
+                stableHookKey(
+                  event as PluginHookEvent,
+                  handler,
+                  snapshot.rootPath
+                )
+              )
           );
           if (kept.length > 0) {
             filtered[event] = kept;

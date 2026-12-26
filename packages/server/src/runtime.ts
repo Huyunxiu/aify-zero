@@ -4,6 +4,7 @@ import {
   createTimerScheduler,
   JobRegistry,
   repoMcpServerIdentity,
+  resolveMcpRuntimeMeta,
 } from "@workspace/agent";
 import type {
   AutomationToolsPort,
@@ -28,6 +29,7 @@ import {
 
 import { createAuthService } from "./auth";
 import { createDataPaths } from "./config";
+import { ApiError } from "./errors";
 import { createJobNoticeAdapter } from "./job-notices";
 import { parseBotMcpConfig } from "./mcp/effective";
 import { createMcpHost } from "./mcp/host";
@@ -36,8 +38,10 @@ import { createMarkdownDreamingAdapter } from "./memory/markdown-dreaming";
 import { createOutboxChannels, createOutboxDispatcher } from "./outbox";
 import { createPluginConfigRepository } from "./plugin/config/plugin-config.repository";
 import { createPluginConfigService } from "./plugin/config/plugin-config.service";
+import { createPluginDiagnosticsService } from "./plugin/diagnostics.service";
 import { createInstallRecordRepository } from "./plugin/install-record.repository";
 import { createPluginInstallManager } from "./plugin/installer/install-manager";
+import { parsePluginMcpServerId } from "./plugin/mcp-server-id";
 import { createPluginService } from "./plugin/plugin.service";
 import { createRegistryIndexCache } from "./plugin/registry/registry-index-cache";
 import { createRegistrySourceRepository } from "./plugin/registry/registry-source.repository";
@@ -48,6 +52,7 @@ import type {
   RuntimeProbePort,
   SkillsClientPort,
 } from "./plugin/registry/types";
+import { createPluginRevisionLeaseRegistry } from "./plugin/revision-lease";
 import { createHostMasterKeyProvider } from "./plugin/secrets/master-key";
 import { createSecretManager } from "./plugin/secrets/secret-manager";
 import { createSessionPluginResolver } from "./plugin/session-plugins";
@@ -231,10 +236,46 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     masterKeyProvider,
     env,
   });
+  const pluginRevisionLeases = createPluginRevisionLeaseRegistry();
+  const pluginLaunchGate: {
+    verifyBeforeLaunch?: (
+      installId: string,
+      launchTarget: string
+    ) => Promise<
+      { readonly ok: true } | { readonly ok: false; readonly reason: string }
+    >;
+  } = {};
   const mcpHost = createMcpHost({
     db: options.db,
     allowRules: allowRuleRepo,
     redactText: (text) => secretManager.redactKnownSecrets(text),
+    beforeConnect: async (server) => {
+      if (server.transport.type !== "stdio") {
+        return;
+      }
+      const parsed = parsePluginMcpServerId(server.id);
+      if (
+        parsed === null ||
+        pluginLaunchGate.verifyBeforeLaunch === undefined
+      ) {
+        return;
+      }
+      const check = await pluginLaunchGate.verifyBeforeLaunch(
+        parsed.installId,
+        `mcp:${parsed.serverKey}`
+      );
+      if (!check.ok) {
+        throw new ApiError("PLUGIN_QUARANTINED", {
+          message: `Quarantined Plugin MCP Server "${server.name}" blocked before launch: ${check.reason}`,
+          data: {
+            installId: parsed.installId,
+            canonicalId:
+              resolveMcpRuntimeMeta(server).canonicalId ?? server.name,
+            reason: check.reason,
+          },
+        });
+      }
+    },
     ...(options.createMcpConnection === undefined
       ? {}
       : { createConnection: options.createMcpConnection }),
@@ -257,6 +298,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     paths,
     mcpHost,
     configService: pluginConfigService,
+    revisionLeases: pluginRevisionLeases,
     onRecordsEvicted: async (evicted) => {
       const installIds = evicted.map((e) => e.installId);
       await Promise.all([
@@ -269,6 +311,8 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     },
     currentHostVersion: hostVersion,
   });
+  pluginLaunchGate.verifyBeforeLaunch = (installId, launchTarget) =>
+    pluginService.verifyBeforeSubprocessLaunch(installId, launchTarget);
   const registrySourceRepo = createRegistrySourceRepository(options.db);
   const registryCache = createRegistryIndexCache({
     cacheDir: paths.getRegistryCacheDir(),
@@ -296,6 +340,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     paths,
     registryService,
     pluginService,
+    revisionLeases: pluginRevisionLeases,
     assignPluginToBots: async (installId, botIds) => {
       await botPluginHooks.assignToBots?.(installId, botIds);
     },
@@ -303,6 +348,40 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
       const settings = await settingsService.getUserSettings();
       return settings.mcpServers.map((s) => s.name);
     },
+    listTrustedProjectRanges: async () => {
+      const allProjects = await projectRepo.list();
+      const ranges: {
+        readonly projectId: string;
+        readonly projectName: string;
+        readonly primaryDir: string;
+        readonly canonicalId: string;
+        readonly declaredRange?: string;
+      }[] = [];
+      for (const project of allProjects) {
+        try {
+          const trust = await workspaceTrustService.inspectProject(project.id);
+          if (trust.effectiveState !== "trusted") {
+            continue;
+          }
+          for (const ext of trust.summary.externalItems) {
+            ranges.push({
+              projectId: project.id,
+              projectName: project.name,
+              primaryDir: project.primaryDir,
+              canonicalId: ext.canonicalId,
+              ...(ext.version === undefined
+                ? {}
+                : { declaredRange: ext.version }),
+            });
+          }
+        } catch {
+          // Ignore malformed or unreachable project directories during upgrade preflight.
+        }
+      }
+      return ranges;
+    },
+    listStoredConfigKeys: (canonicalId) =>
+      pluginConfigService.listStoredKeysByCanonicalId(canonicalId),
     currentHostVersion: hostVersion,
   });
   const workspaceTrustRepo = createWorkspaceTrustRepository(options.db);
@@ -402,6 +481,19 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     projects: projectService,
     paths,
   });
+  const pluginDiagnosticsService = createPluginDiagnosticsService({
+    pluginService,
+    configService: pluginConfigService,
+    mcpHost,
+    settings: settingsService,
+    resolveDirectories: resolveSessionDirectories,
+    sessionPluginResolver,
+    projects: projectRepo,
+    store,
+    ...(options.skillHomeDir === undefined
+      ? {}
+      : { skillHomeDir: options.skillHomeDir }),
+  });
   const resolveSessionWorkspace = createWorkspaceService({
     store,
     resolveDirectories: resolveSessionDirectories,
@@ -459,6 +551,9 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     plugins: pluginService,
     resolveSessionPlugins: (input) =>
       sessionPluginResolver.resolveForSession(input),
+    revisionLeases: pluginRevisionLeases,
+    verifyPluginBeforeLaunch: (installId, launchTarget) =>
+      pluginService.verifyBeforeSubprocessLaunch(installId, launchTarget),
     artifacts: artifactStore,
     env,
     ...(options.skillHomeDir === undefined
@@ -782,6 +877,8 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     mcpHost,
     installRecordRepo,
     pluginService,
+    pluginRevisionLeases,
+    pluginDiagnosticsService,
     masterKeyProvider,
     secretManager,
     pluginConfigRepo,

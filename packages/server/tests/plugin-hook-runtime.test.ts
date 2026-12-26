@@ -237,7 +237,7 @@ describe("server plugin hook wiring and global kill switch", () => {
         existsSync(repoDataDir),
     }).toStrictEqual({
       order: [
-        `operator:local/op-plugin:${stableHookKey("PreToolUse", { command: "node", args: ["./anon.js"] }, 0)}`,
+        `operator:local/op-plugin:${stableHookKey("PreToolUse", { command: "node", args: ["./anon.js"] })}`,
         "operator:local/op-plugin:hook:strict-guard",
         "bot:local/bot-plugin:hook:bot-hook",
         "project:repo/proj-plugin:hook:proj-hook",

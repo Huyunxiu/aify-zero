@@ -16,7 +16,9 @@ import type {
   CapabilityScope,
   ComponentConfigHealth,
   ConfigFieldSpec,
+  InstallRecord,
   PluginHooksSpec,
+  UrlSecretCircuitBreaker,
 } from "@workspace/shared/plugin";
 
 import type { ProjectRepository } from "../routers/project/project.repository";
@@ -59,16 +61,38 @@ export interface McpNameConflictDiagnostic {
   readonly suggestedRuntimeName?: string;
 }
 
+/** Component configuration health attributed to its owning Plugin and scope. */
+export interface ScopedComponentConfigDiagnostic {
+  readonly installId?: string;
+  readonly canonicalId: string;
+  readonly scope: CapabilityScope;
+  readonly scopeId: string;
+  readonly health: ComponentConfigHealth;
+  readonly urlCircuitBreaker: UrlSecretCircuitBreaker;
+}
+
+/** One `managed-copy` Install Revision mounted into a session Run for Resource Lease tracking. */
+export interface MountedPluginRevision {
+  readonly installId: string;
+  readonly revision: string;
+}
+
 export interface SessionPluginResolution {
   readonly mcpServers: readonly RuntimeMcpServer[];
   readonly skillSource: PluginSkillSource;
   readonly pluginHooks: readonly PluginHookRuntimeEntry[];
   readonly readOnlyDirs: readonly string[];
   readonly writableDirs: readonly string[];
+  readonly mountedRevisions: readonly MountedPluginRevision[];
   readonly activeSecretValues: readonly string[];
   readonly redactor: SecretRedactor;
   readonly trustEvaluation: WorkspaceTrustRunEvaluation;
   readonly componentHealth: readonly ComponentConfigHealth[];
+  readonly scopedComponentDiagnostics: readonly ScopedComponentConfigDiagnostic[];
+  readonly unhealthyRecords: readonly {
+    readonly record: InstallRecord;
+    readonly scope: CapabilityScope;
+  }[];
 }
 
 interface OrderedHookEntry {
@@ -77,7 +101,10 @@ interface OrderedHookEntry {
 }
 
 export interface CreateSessionPluginResolverOptions {
-  readonly pluginService: Pick<PluginService, "listLoadedRecords">;
+  readonly pluginService: Pick<
+    PluginService,
+    "listLoadedRecords" | "listAllRecords"
+  >;
   readonly configService: PluginConfigService;
   readonly trustService: WorkspaceTrustService;
   readonly projects: Pick<ProjectRepository, "findById">;
@@ -128,6 +155,9 @@ export function mergeHostAndManagedMcpServers(input: {
   >();
 
   for (const host of input.hostServers) {
+    if (!host.enabled) {
+      continue;
+    }
     const meta = resolveMcpRuntimeMeta(host);
     winnerByName.set(host.name, {
       origin: meta.origin,
@@ -136,6 +166,9 @@ export function mergeHostAndManagedMcpServers(input: {
   }
 
   for (const managed of input.managedServers) {
+    if (!managed.enabled) {
+      continue;
+    }
     const meta = resolveMcpRuntimeMeta(managed);
     const managedOrigin: "registry" | "plugin" =
       meta.origin === "registry" ? "registry" : "plugin";
@@ -240,6 +273,7 @@ export function createSessionPluginResolver(
       ]);
 
       const loadedRecords = pluginService.listLoadedRecords();
+      const allRecords = pluginService.listAllRecords();
       const activeScopes = resolveActiveInstallScopes({
         records: loadedRecords.map((item) => item.record),
         botPlugins: input.botPlugins,
@@ -251,6 +285,36 @@ export function createSessionPluginResolver(
           : {}),
       });
 
+      // Compute which quarantined or broken records would apply to this context so
+      // contextual diagnostics surface them accurately.
+      const hypotheticalScopes = resolveActiveInstallScopes({
+        records: allRecords.map(({ record }) =>
+          record.status === "active"
+            ? record
+            : { ...record, status: "active" as const }
+        ),
+        botPlugins: input.botPlugins,
+        ...(project === null ? {} : { projectPlugins: project.plugins }),
+        ...(trustEvaluation.trusted
+          ? {
+              trustedRepoCanonicalIds: trustEvaluation.repoExternalCanonicalIds,
+            }
+          : {}),
+      });
+      const unhealthyRecords: {
+        readonly record: InstallRecord;
+        readonly scope: CapabilityScope;
+      }[] = [];
+      for (const { record } of allRecords) {
+        if (!record.enabled || record.status === "active") {
+          continue;
+        }
+        const scope = hypotheticalScopes.get(record.installId);
+        if (scope !== undefined) {
+          unhealthyRecords.push({ record, scope });
+        }
+      }
+
       const mcpServers: RuntimeMcpServer[] = [];
       const skillEntries: PluginSkillEntry[] = [];
       const hookBundlesByCanonicalId = new Map<
@@ -259,10 +323,13 @@ export function createSessionPluginResolver(
       >();
       const readOnlyDirs: string[] = [];
       const writableDirSet = new Set<string>();
+      const mountedRevisions: MountedPluginRevision[] = [];
       const activeSecrets = new Set<string>();
       const componentHealth: ComponentConfigHealth[] = [];
+      const scopedComponentDiagnostics: ScopedComponentConfigDiagnostic[] = [];
 
       const assemblePluginEntry = async (entry: {
+        readonly installId?: string;
         readonly serverOwnerId: string;
         readonly canonicalId: string;
         readonly pluginName: string;
@@ -289,6 +356,7 @@ export function createSessionPluginResolver(
           ...(entry.disabledComponents === undefined
             ? {}
             : { disabledHookKeys: entry.disabledComponents }),
+          pluginRoot: entry.rootPath,
           botId: input.botId,
           ...(input.projectId === undefined
             ? {}
@@ -296,7 +364,25 @@ export function createSessionPluginResolver(
           ...(repoConfig === undefined ? {} : { repoConfig }),
         });
 
+        const diagScopeId =
+          entry.activeScope === "project" && input.projectId !== undefined
+            ? input.projectId
+            : entry.activeScope === "bot"
+              ? input.botId
+              : "operator";
         componentHealth.push(...runtime.componentHealth);
+        for (const health of runtime.componentHealth) {
+          scopedComponentDiagnostics.push({
+            ...(entry.installId === undefined
+              ? {}
+              : { installId: entry.installId }),
+            canonicalId: entry.canonicalId,
+            scope: entry.activeScope,
+            scopeId: diagScopeId,
+            health,
+            urlCircuitBreaker: runtime.urlCircuitBreaker,
+          });
+        }
         for (const secret of runtime.activeSecretValues) {
           activeSecrets.add(secret);
         }
@@ -305,6 +391,9 @@ export function createSessionPluginResolver(
           (resolved) => ({
             manifestOrder: resolved.manifestOrder,
             entry: {
+              ...(entry.installId === undefined
+                ? {}
+                : { installId: entry.installId }),
               canonicalId: entry.canonicalId,
               pluginName: entry.pluginName,
               scope: entry.activeScope,
@@ -388,7 +477,15 @@ export function createSessionPluginResolver(
         }
         const disabled = new Set(record.disabledComponents);
 
+        if (record.installMode === "managed-copy") {
+          mountedRevisions.push({
+            installId: record.installId,
+            revision: record.activeRevision,
+          });
+        }
+
         await assemblePluginEntry({
+          installId: record.installId,
           serverOwnerId: record.installId,
           canonicalId: record.canonicalId,
           pluginName: snapshot.manifest.name,
@@ -461,10 +558,13 @@ export function createSessionPluginResolver(
         pluginHooks,
         readOnlyDirs,
         writableDirs: [...writableDirSet],
+        mountedRevisions,
         activeSecretValues,
         redactor: createSecretRedactor(activeSecretValues),
         trustEvaluation,
         componentHealth,
+        scopedComponentDiagnostics,
+        unhealthyRecords,
       };
     },
   };
