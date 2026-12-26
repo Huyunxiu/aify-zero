@@ -213,7 +213,6 @@ export function PluginViewFrame({
   React.useEffect(() => {
     onMountState?.(true);
     return () => onMountState?.(false);
-    // Release the active frame when the view unmounts.
   }, [onMountState]);
 
   const pushToolResult = React.useCallback(async () => {
@@ -408,11 +407,7 @@ export function PluginViewFrame({
                 );
                 return;
               }
-              if (
-                isStandalonePage ||
-                !onPrefillComposer ||
-                (onCanActivateRef.current && !onCanActivateRef.current())
-              ) {
+              if (onCanActivateRef.current && !onCanActivateRef.current()) {
                 reply(
                   createJsonRpcError(
                     req.id,

@@ -58,19 +58,6 @@ function CodeFilePreview({
   );
 }
 
-/** Return whether a file supports toggling between rendered preview and raw source. */
-export function supportsFileSourceToggle(input: {
-  readonly path: string;
-  readonly mediaType?: string;
-  readonly files?: readonly Pick<
-    DeliverableFileEntry,
-    "relativePath" | "mediaType"
-  >[];
-  readonly entryPath?: string | null;
-}): boolean {
-  return resolveFileViewer(input).supportsSourceToggle;
-}
-
 /**
  * Unified read-only File Viewer dispatched strictly by Extension/MIME via
  * `resolveFileViewer` from `@workspace/agent-client`.

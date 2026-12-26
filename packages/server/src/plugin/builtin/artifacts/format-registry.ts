@@ -52,12 +52,7 @@ export function loadArtifactRuntimeManifest(): ArtifactRuntimeManifest {
   return cachedManifest;
 }
 
-/**
- * Open, extensible format registry for `@aify/artifacts`.
- *
- * Wave 1 ships `react` and `html`; future `slides`, `docs`, `sheets`, or
- * `whiteboard` formats register here without mutating host schemas.
- */
+/** Extensible format registry for `@aify/artifacts`. */
 export class ArtifactFormatRegistry {
   readonly #formats = new Map<string, ArtifactFormatDefinition>();
 

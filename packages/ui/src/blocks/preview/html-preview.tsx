@@ -62,15 +62,41 @@ export function HtmlPreview({
     enabled: mode === "source",
   });
 
-  const sandboxKey =
-    sandboxSource === undefined
-      ? ""
-      : sandboxSource.source === "deliverable"
-        ? `deliverable:${sandboxSource.sessionId}:${sandboxSource.revisionId}:${sandboxSource.entryPath}`
-        : `workspace:${sandboxSource.sessionId}:${sandboxSource.path}`;
+  const sourceKind = sandboxSource?.source;
+  const sourceSessionId = sandboxSource?.sessionId;
+  const sourceRevisionId =
+    sandboxSource?.source === "deliverable"
+      ? sandboxSource.revisionId
+      : undefined;
+  const sourceEntryPath =
+    sandboxSource?.source === "deliverable"
+      ? sandboxSource.entryPath
+      : undefined;
+  const sourcePath =
+    sandboxSource?.source === "workspace" ? sandboxSource.path : undefined;
 
   React.useEffect(() => {
-    if (mode !== "preview" || sandboxSource === undefined) {
+    if (mode !== "preview" || sourceKind === undefined || !sourceSessionId) {
+      return;
+    }
+    const request: StaticHtmlSource | null =
+      sourceKind === "deliverable" &&
+      sourceRevisionId !== undefined &&
+      sourceEntryPath !== undefined
+        ? {
+            source: "deliverable",
+            sessionId: sourceSessionId,
+            revisionId: sourceRevisionId,
+            entryPath: sourceEntryPath,
+          }
+        : sourceKind === "workspace" && sourcePath !== undefined
+          ? {
+              source: "workspace",
+              sessionId: sourceSessionId,
+              path: sourcePath,
+            }
+          : null;
+    if (request === null) {
       return;
     }
     let cancelled = false;
@@ -78,7 +104,7 @@ export function HtmlPreview({
     setTicketUrl(null);
 
     void client.deliverable
-      .createStaticHtmlPreviewTicket(sandboxSource)
+      .createStaticHtmlPreviewTicket(request)
       .then((res) => {
         if (!cancelled) {
           setTicketUrl(res.renderUrl);
@@ -95,9 +121,15 @@ export function HtmlPreview({
     return () => {
       cancelled = true;
     };
-    // Intentionally depend on serialized sandboxKey and reloadKey.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, sandboxKey, reloadKey]);
+  }, [
+    mode,
+    sourceKind,
+    sourceSessionId,
+    sourceRevisionId,
+    sourceEntryPath,
+    sourcePath,
+    reloadKey,
+  ]);
 
   const effectiveUrl = sandboxSource !== undefined ? ticketUrl : url;
 

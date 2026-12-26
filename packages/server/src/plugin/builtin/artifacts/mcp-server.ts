@@ -7,7 +7,6 @@ import {
   createDefaultArtifactFormatRegistry,
   loadArtifactRuntimeManifest,
 } from "./format-registry";
-import type { ArtifactFormatId } from "./format-registry";
 import { buildArtifactRuntimeHtml } from "./runtime-html";
 import { ARTIFACT_CAPABILITY_STORAGE } from "./store";
 import type { ArtifactCapability, ArtifactsPluginStore } from "./store";
@@ -332,7 +331,8 @@ pre { margin: 0; padding: 12px; width: 100%; height: 100%; overflow: auto; font:
   const resolvePreviewHtml = (html) => {
     if (!html) return "";
     const meta = document.querySelector('meta[name="aify-builtin-assets"]');
-    const base = meta && meta.content ? meta.content.replace(//+$/, "") : "";
+    let base = meta && meta.content ? meta.content : "";
+    while (base.endsWith("/")) base = base.slice(0, -1);
     return base ? html.replaceAll("/api/plugin-sandbox/builtin-assets/@aify/artifacts", base) : html;
   };
   const renderStage = () => {
@@ -714,7 +714,7 @@ function handleToolCall(input: {
         capabilities: revision.capabilities,
       };
       return okStructured(
-        `Presented interactive Artifact "${record.key}" (v${revision.revision}, ${revision.format}/${revision.runtimeVersion}). Embed inline using its returned view handle in an \`aify-view\` fenced block.`,
+        `Presented interactive Artifact "${record.key}" (v${revision.revision}, ${revision.format}/${revision.runtimeVersion}).`,
         payload
       );
     }
@@ -918,5 +918,3 @@ function handleToolCall(input: {
     }
   }
 }
-
-export type ArtifactFormatIdExport = ArtifactFormatId;

@@ -279,7 +279,6 @@ export class ArtifactsPluginStore {
         input.key
       );
       if (inherited && inherited.ownerSessionId !== input.sessionId) {
-        // Lazy Copy-on-Write: clone ancestor revisions into this session before mutating.
         forkedFromSessionId = inherited.ownerSessionId;
         existing = {
           ...inherited.record,
@@ -529,7 +528,6 @@ export class ArtifactsPluginStore {
     }
 
     if (inherited && inherited.ownerSessionId !== input.sessionId) {
-      // Leave ancestor intact; record a local tombstone for this forked session.
       const tombstone: ArtifactStoredRecord = {
         ...inherited.record,
         sessionId: input.sessionId,
@@ -559,13 +557,22 @@ export class ArtifactsPluginStore {
   #assertStorageEnabled(
     sessionId: string,
     ancestorSessionIds: readonly string[],
-    artifactKey: string
+    artifactKey: string,
+    targetSessionId?: string
   ): { record: ArtifactStoredRecord; ownerSessionId: string } {
-    const resolved = this.#resolveRecordAcrossAncestors(
-      sessionId,
-      ancestorSessionIds,
-      artifactKey
-    );
+    const resolved =
+      targetSessionId !== undefined
+        ? this.get({
+            sessionId: targetSessionId,
+            ancestorSessionIds: [],
+            key: artifactKey,
+            targetSessionId,
+          })
+        : this.#resolveRecordAcrossAncestors(
+            sessionId,
+            ancestorSessionIds,
+            artifactKey
+          );
     if (!resolved) {
       throw new Error(`Artifact "${artifactKey}" was not found.`);
     }
@@ -607,7 +614,6 @@ export class ArtifactsPluginStore {
       };
     }
     if (ownerSessionId !== sessionId) {
-      // Lazy Copy-on-Write for Fork storage isolation.
       const inherited = this.#readStorageBucketForRead(
         ownerSessionId,
         ownerSessionId,
@@ -648,28 +654,12 @@ export class ArtifactsPluginStore {
     readonly prefix?: string;
     readonly targetSessionId?: string;
   }): { keys: string[]; records: Record<string, unknown> } {
-    const resolved =
-      input.targetSessionId !== undefined
-        ? this.get({
-            sessionId: input.targetSessionId,
-            ancestorSessionIds: [],
-            key: input.artifactKey,
-            targetSessionId: input.targetSessionId,
-          })
-        : this.#assertStorageEnabled(
-            input.sessionId,
-            input.ancestorSessionIds,
-            input.artifactKey
-          );
-    if (!resolved) {
-      throw new Error(`Artifact "${input.artifactKey}" was not found.`);
-    }
-    const latest = resolved.record.revisions.at(-1);
-    if (!latest?.capabilities.includes(ARTIFACT_CAPABILITY_STORAGE)) {
-      throw new Error(
-        `Artifact "${input.artifactKey}" does not declare the "storage" capability.`
-      );
-    }
+    const resolved = this.#assertStorageEnabled(
+      input.sessionId,
+      input.ancestorSessionIds,
+      input.artifactKey,
+      input.targetSessionId
+    );
     const readSession = input.targetSessionId ?? input.sessionId;
     const bucket = this.#readStorageBucketForRead(
       readSession,

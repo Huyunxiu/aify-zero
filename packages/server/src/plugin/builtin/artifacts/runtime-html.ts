@@ -5,7 +5,7 @@ import {
 import type { ArtifactRuntimeManifest } from "./format-registry";
 import type { ArtifactStoredRevision } from "./store";
 
-function escapeJsonForScript(value: unknown): string {
+export function escapeJsonForScript(value: unknown): string {
   return JSON.stringify(value)
     .replaceAll("<", "\\u003c")
     .replaceAll(">", "\\u003e")
@@ -168,12 +168,7 @@ export function buildArtifactRuntimeHtml(input: {
     const entry =
       input.files.find((f) => f.path === input.revision.entryPath) ??
       input.files[0];
-    let html = entry?.content ?? "";
-    const uiSdkRoot = `${assetBaseUrl}/${manifest.uiSdkWebDir}`;
-    html = html.replaceAll(
-      `/api/artifact-assets/${manifest.uiSdkWebDir}`,
-      uiSdkRoot
-    );
+    const html = entry?.content ?? "";
     if (html.includes("</head>")) {
       return html.replace("</head>", `${bridge}\n</head>`);
     }

@@ -1399,7 +1399,7 @@ export class SQLiteDeliverableStore implements DeliverableStorePort {
     try {
       await rm(revisionOpenDir, { recursive: true, force: true });
     } catch {
-      // Ignore cleanup failures so revision deletion still completes.
+      // ignore cleanup failure
     }
   }
 

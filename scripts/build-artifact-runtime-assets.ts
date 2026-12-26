@@ -114,7 +114,6 @@ async function main(): Promise<void> {
     papaparse: readPkg("papaparse").version,
   };
 
-  // 1. Single shared React 19 production ESM chunks.
   await bundleCjsAsEsm({
     pkg: "react",
     requirePath: "react",
@@ -139,7 +138,6 @@ async function main(): Promise<void> {
     external: ["react", "react-dom"],
   });
 
-  // 2. `@ui-sdk/react` subpath exports sharing the single React instance.
   const uiSdkReactOut = path.join(REACT_OUT, "ui-sdk-react");
   mkdirSync(uiSdkReactOut, { recursive: true });
   const uiSdkReactImportEntries: Record<string, string> = {};
@@ -173,7 +171,6 @@ async function main(): Promise<void> {
       `${REACT_RUNTIME_VERSION}/ui-sdk-react/${name}.mjs`;
   }
 
-  // 3. Libraries sharing the single React instance (lucide-react, recharts).
   await build({
     entryPoints: [
       path.join(
@@ -209,7 +206,6 @@ async function main(): Promise<void> {
     outfile: path.join(REACT_OUT, "recharts.mjs"),
   });
 
-  // 4. Standalone browser libraries (d3, three, papaparse, sucrase).
   await build({
     entryPoints: [
       path.join(WORKSPACE_ROOT, "node_modules", "d3", "dist", "d3.mjs"),
@@ -269,7 +265,6 @@ async function main(): Promise<void> {
     outfile: path.join(REACT_OUT, "sucrase.mjs"),
   });
 
-  // 5. Local `@tailwindcss/browser` runtime.
   cpSync(
     path.join(
       WORKSPACE_ROOT,
@@ -282,7 +277,6 @@ async function main(): Promise<void> {
     path.join(REACT_OUT, "tailwindcss-browser.js")
   );
 
-  // 6. Local `@ui-sdk/web` browser runtime for interactive HTML Artifacts.
   const uiSdkWebDirName = `ui-sdk-web@${versions.uiSdkWeb}`;
   const uiSdkWebOut = path.join(OUTPUT_ROOT, uiSdkWebDirName);
   cpSync(
@@ -291,7 +285,6 @@ async function main(): Promise<void> {
     { recursive: true }
   );
 
-  // 7. Single authoritative runtime manifest used by both HTML builder and parity tests.
   const importMap: Record<string, string> = {
     react: `${REACT_RUNTIME_VERSION}/react.mjs`,
     "react/jsx-runtime": `${REACT_RUNTIME_VERSION}/react-jsx-runtime.mjs`,

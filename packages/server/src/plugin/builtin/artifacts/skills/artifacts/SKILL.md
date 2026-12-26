@@ -42,7 +42,7 @@ Only these pre-bundled libraries are available offline:
 
 ## Theme Tokens and Custom Design
 
-Generated Artifacts inherit the host's active light/dark mode and `--aify-*` Theme Tokens by default (`bg-background`, `text-foreground`, `bg-card`, `text-primary`, `bg-muted`, `border-border`). Custom styles or an explicit `DESIGN.md` direction cleanly override those defaults.
+Generated Artifacts inherit the host's active light/dark mode and `--aify-*` Theme Tokens by default (`bg-background`, `text-foreground`, `bg-card`, `text-primary`, `bg-muted`, `border-border`). Custom styles or an explicit `DESIGN.md` direction override those defaults.
 
 ## Opt-In Persistent Storage (`storage`)
 

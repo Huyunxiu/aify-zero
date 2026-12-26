@@ -19,6 +19,21 @@ import {
   restoreDeliverableInput,
 } from "./deliverable.schema";
 
+function formatStaticHtmlTicket(
+  runtime: ServerRuntime,
+  minted: { readonly ticket: string; readonly expiresAt: number }
+) {
+  const useProxyWrapper = Boolean(runtime.env.AIFY_SANDBOX_ORIGIN);
+  const sandboxOrigin = runtime.env.AIFY_SANDBOX_ORIGIN?.replace(/\/+$/u, "");
+  const base = `/api/plugin-sandbox/render/${encodeURIComponent(minted.ticket)}`;
+  const pathUrl = useProxyWrapper ? `${base}?proxy=1` : base;
+  return {
+    ticket: minted.ticket,
+    renderUrl: sandboxOrigin ? `${sandboxOrigin}${pathUrl}` : pathUrl,
+    expiresAt: minted.expiresAt,
+  };
+}
+
 /** Create Deliverable oRPC procedures bound to one server runtime. */
 export function createDeliverableRouter(runtime: ServerRuntime) {
   const list = publicProcedure
@@ -136,18 +151,7 @@ export function createDeliverableRouter(runtime: ServerRuntime) {
             entryPath: input.entryPath,
           },
         });
-        const useProxyWrapper = Boolean(runtime.env.AIFY_SANDBOX_ORIGIN);
-        const sandboxOrigin = runtime.env.AIFY_SANDBOX_ORIGIN?.replace(
-          /\/+$/u,
-          ""
-        );
-        const base = `/api/plugin-sandbox/render/${encodeURIComponent(minted.ticket)}`;
-        const pathUrl = useProxyWrapper ? `${base}?proxy=1` : base;
-        return {
-          ticket: minted.ticket,
-          renderUrl: sandboxOrigin ? `${sandboxOrigin}${pathUrl}` : pathUrl,
-          expiresAt: minted.expiresAt,
-        };
+        return formatStaticHtmlTicket(runtime, minted);
       }
 
       const workspace = await runtime.resolveSessionWorkspace(input.sessionId);
@@ -169,18 +173,7 @@ export function createDeliverableRouter(runtime: ServerRuntime) {
           entryPath: entryName,
         },
       });
-      const useProxyWrapper = Boolean(runtime.env.AIFY_SANDBOX_ORIGIN);
-      const sandboxOrigin = runtime.env.AIFY_SANDBOX_ORIGIN?.replace(
-        /\/+$/u,
-        ""
-      );
-      const base = `/api/plugin-sandbox/render/${encodeURIComponent(minted.ticket)}`;
-      const pathUrl = useProxyWrapper ? `${base}?proxy=1` : base;
-      return {
-        ticket: minted.ticket,
-        renderUrl: sandboxOrigin ? `${sandboxOrigin}${pathUrl}` : pathUrl,
-        expiresAt: minted.expiresAt,
-      };
+      return formatStaticHtmlTicket(runtime, minted);
     });
 
   return {

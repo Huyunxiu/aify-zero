@@ -1,3 +1,4 @@
+import { resolveFileViewer } from "@workspace/agent-client";
 import type { DeliverableRevision } from "@workspace/agent-client";
 import { Button, buttonVariants } from "@workspace/ui/components/button";
 import {
@@ -14,7 +15,6 @@ import {
   primaryDeliverableFile,
   triggerOpenDeliverableInSystemApp,
 } from "./deliverable-url";
-import { supportsFileSourceToggle } from "./file-viewer";
 
 export type DeliverableRevisionControlsProps = {
   readonly revisions: readonly DeliverableRevision[];
@@ -41,12 +41,12 @@ export function DeliverableRevisionControls({
   );
   const canToggleSource =
     primaryFile !== undefined &&
-    supportsFileSourceToggle({
+    resolveFileViewer({
       path: primaryFile.relativePath,
       mediaType: primaryFile.mediaType,
       files: activeRevision.files,
       entryPath: activeRevision.entryPath,
-    });
+    }).supportsSourceToggle;
   const isHtml =
     primaryFile !== undefined && /\.html?$/iu.test(primaryFile.relativePath);
 

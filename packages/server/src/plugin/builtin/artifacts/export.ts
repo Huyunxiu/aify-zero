@@ -1,5 +1,6 @@
 import { loadArtifactRuntimeManifest } from "./format-registry";
 import type { ArtifactRuntimeManifest } from "./format-registry";
+import { escapeJsonForScript } from "./runtime-html";
 import type { ArtifactStoredRevision } from "./store";
 
 export interface ExportedArtifactFile {
@@ -9,11 +10,17 @@ export interface ExportedArtifactFile {
   readonly content: string;
 }
 
-function escapeJsonForScript(value: unknown): string {
-  return JSON.stringify(value)
-    .replaceAll("<", "\\u003c")
-    .replaceAll(">", "\\u003e")
-    .replaceAll("&", "\\u0026");
+function requireManifestVersion(
+  manifest: ArtifactRuntimeManifest,
+  key: string
+): string {
+  const version = manifest.versions[key];
+  if (!version) {
+    throw new Error(
+      `Artifact runtime manifest is missing version for "${key}".`
+    );
+  }
+  return version;
 }
 
 function crc32(buffer: Buffer): number {
@@ -97,21 +104,20 @@ export function buildZipBuffer(
 function buildPortableImportMap(
   manifest: ArtifactRuntimeManifest
 ): Record<string, string> {
-  const v = manifest.versions;
-  const reactVer = v.react ?? "19.2.8";
-  const reactDomVer = v.reactDom ?? reactVer;
+  const reactVer = requireManifestVersion(manifest, "react");
+  const reactDomVer = requireManifestVersion(manifest, "reactDom");
   const imports: Record<string, string> = {
     react: `https://esm.sh/react@${reactVer}`,
     "react/jsx-runtime": `https://esm.sh/react@${reactVer}/jsx-runtime`,
     "react-dom": `https://esm.sh/react-dom@${reactDomVer}`,
     "react-dom/client": `https://esm.sh/react-dom@${reactDomVer}/client`,
-    "lucide-react": `https://esm.sh/lucide-react@${v.lucideReact ?? "1.96.0"}?external=react`,
-    recharts: `https://esm.sh/recharts@${v.recharts ?? "3.8.0"}?external=react,react-dom`,
-    d3: `https://esm.sh/d3@${v.d3 ?? "7.9.2"}`,
-    three: `https://esm.sh/three@${v.three ?? "0.188.0"}`,
-    papaparse: `https://esm.sh/papaparse@${v.papaparse ?? "5.7.2"}`,
+    "lucide-react": `https://esm.sh/lucide-react@${requireManifestVersion(manifest, "lucideReact")}?external=react`,
+    recharts: `https://esm.sh/recharts@${requireManifestVersion(manifest, "recharts")}?external=react,react-dom`,
+    d3: `https://esm.sh/d3@${requireManifestVersion(manifest, "d3")}`,
+    three: `https://esm.sh/three@${requireManifestVersion(manifest, "three")}`,
+    papaparse: `https://esm.sh/papaparse@${requireManifestVersion(manifest, "papaparse")}`,
   };
-  const uiSdkVer = v.uiSdkReact ?? "0.1.0-beta.25";
+  const uiSdkVer = requireManifestVersion(manifest, "uiSdkReact");
   for (const spec of manifest.uiSdkReactSubpaths) {
     imports[spec] =
       `https://esm.sh/${spec}@${uiSdkVer}?external=react,react-dom`;
@@ -174,8 +180,8 @@ export function exportArtifactRevision(input: {
 
   const manifest = input.manifest ?? loadArtifactRuntimeManifest();
   const imports = buildPortableImportMap(manifest);
-  const tailwindVer = manifest.versions.tailwindcssBrowser ?? "4.3.5";
-  const sucraseVer = manifest.versions.sucrase ?? "3.35.1";
+  const tailwindVer = requireManifestVersion(manifest, "tailwindcssBrowser");
+  const sucraseVer = requireManifestVersion(manifest, "sucrase");
   const filesJson = escapeJsonForScript(
     Object.fromEntries(input.files.map((f) => [f.path, f.content]))
   );

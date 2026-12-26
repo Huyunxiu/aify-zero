@@ -213,7 +213,7 @@ async function copyObjectAtomic(
     try {
       await unlink(temporary);
     } catch {
-      // Ignore cleanup failures if the temporary file does not exist.
+      // ignore missing temp file
     }
     throw error;
   }
