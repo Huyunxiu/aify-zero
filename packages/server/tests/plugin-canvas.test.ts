@@ -315,7 +315,7 @@ describe("Plugin Canvas security hardening", () => {
     registry.setComponentDisabled("@aify/demo", "ui:p1", true);
     const snapshots = new PluginToolSnapshotStore();
     const modelContext = new PluginModelContextStore();
-    snapshots.save({
+    const savedSnapshot = snapshots.save({
       sessionId: "s-del",
       canonicalId: "@aify/demo",
       viewId: "p2",
@@ -342,6 +342,9 @@ describe("Plugin Canvas security hardening", () => {
     ]);
     service.deleteSession("s-del");
     expect(service.listModelContext("s-del")).toStrictEqual([]);
+    expect(
+      service.getToolSnapshot("s-del", savedSnapshot!.snapshotId)
+    ).toBeNull();
     expect(
       service.resolveViewTarget({ canonicalId: "@aify/demo", viewId: "p1" })
     ).toBeNull();

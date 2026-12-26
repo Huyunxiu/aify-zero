@@ -1,5 +1,6 @@
 import type { MCPTransport } from "@ai-sdk/mcp";
 import {
+  Capabilities,
   createAgentRunner,
   createAutomationScheduler,
   createTimerScheduler,
@@ -402,6 +403,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
         }
         const sessionDir = paths.getSessionDir(sessionId);
         const primaryProjectDir = bundle.dirs.projectDirs[0] ?? sessionDir;
+        const { approvalPolicy } = bundle.session;
         const sandbox = await sandboxes.acquire({
           sessionId,
           projectDirs: bundle.dirs.projectDirs,
@@ -442,7 +444,11 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
           stream: {
             signal: () => undefined,
           },
-          optional: () => undefined,
+          optional: (capability: unknown) => {
+            if (capability === Capabilities.approvalPolicy) {
+              return () => approvalPolicy;
+            }
+          },
           on: (
             eventName: string,
             handler: (event: unknown) => Promise<unknown>
@@ -476,12 +482,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
             return (text: string) => bundle.resolved.redactor.redact(text);
           },
           hooks: {
-            runPreToolUse: async ({
-              sessionId,
-              approvalPolicy,
-              toolName,
-              toolInput,
-            }) => {
+            runPreToolUse: async ({ sessionId, toolName, toolInput }) => {
               const hook = await buildHookExtension(sessionId);
               if (!hook?.onPre) {
                 return null;
@@ -495,8 +496,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
                 turnId: "canvas",
                 messages: [],
                 abortSignal: new AbortController().signal,
-                approvalPolicy,
-              } as ToolCallHookEvent);
+              });
               if (!res || !("decision" in res) || res.decision === undefined) {
                 return null;
               }

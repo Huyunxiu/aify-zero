@@ -96,7 +96,6 @@ export function PluginViewFrame({
 
   const iframeRef = React.useRef<HTMLIFrameElement | null>(null);
   const [renderUrl, setRenderUrl] = React.useState<string | null>(null);
-  const [desktopHtml, setDesktopHtml] = React.useState<string | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [retryCount, setRetryCount] = React.useState(0);
   const [approvedDomains, setApprovedDomains] = React.useState<string[]>([]);
@@ -135,7 +134,6 @@ export function PluginViewFrame({
     let cancelled = false;
     setLoadError(null);
     setRenderUrl(null);
-    setDesktopHtml(null);
 
     void client.plugin.canvas
       .createRenderTicket({
@@ -145,23 +143,8 @@ export function PluginViewFrame({
         ...(snapshotId === undefined ? {} : { snapshotId }),
         ...(approvedDomains.length === 0 ? {} : { approvedDomains }),
       })
-      .then(async (res) => {
-        if (cancelled) {
-          return;
-        }
-        if (isDesktopApp) {
-          const response = await fetch(res.renderUrl);
-          if (!response.ok) {
-            throw new Error(
-              `Sandbox proxy returned HTTP ${String(response.status)}.`
-            );
-          }
-          const html = await response.text();
-          if (!cancelled) {
-            setDesktopHtml(html);
-            setRenderUrl(res.renderUrl);
-          }
-        } else {
+      .then((res) => {
+        if (!cancelled) {
           setRenderUrl(res.renderUrl);
         }
       })
@@ -174,15 +157,7 @@ export function PluginViewFrame({
     return () => {
       cancelled = true;
     };
-  }, [
-    sessionId,
-    canonicalId,
-    viewId,
-    snapshotId,
-    approvedDomains,
-    retryCount,
-    isDesktopApp,
-  ]);
+  }, [sessionId, canonicalId, viewId, snapshotId, approvedDomains, retryCount]);
 
   const postHostContext = React.useCallback(() => {
     const win = iframeRef.current?.contentWindow;
@@ -203,22 +178,22 @@ export function PluginViewFrame({
     );
   }, [themeId, resolvedMode, displayMode, maxHeight]);
 
-  const postDesktopHtml = React.useCallback(() => {
-    if (!isDesktopApp || desktopHtml === null) {
+  const postDesktopRenderUrl = React.useCallback(() => {
+    if (!isDesktopApp || renderUrl === null) {
       return;
     }
+    const absoluteUrl = new URL(renderUrl, window.location.origin).href;
     iframeRef.current?.contentWindow?.postMessage(
-      { __aifySandboxLoad: true, html: desktopHtml },
+      { __aifySandboxLoad: true, url: absoluteUrl },
       "*"
     );
-  }, [isDesktopApp, desktopHtml]);
+  }, [isDesktopApp, renderUrl]);
 
   React.useEffect(() => {
-    if (renderUrl !== null) {
-      postDesktopHtml();
+    if (renderUrl !== null && !isDesktopApp) {
       postHostContext();
     }
-  }, [renderUrl, postDesktopHtml, postHostContext]);
+  }, [renderUrl, isDesktopApp, postHostContext]);
 
   React.useEffect(() => {
     const onMessage = (event: MessageEvent) => {
@@ -598,7 +573,7 @@ export function PluginViewFrame({
           )}
           data-part="plugin-view-iframe"
           onLoad={() => {
-            postDesktopHtml();
+            postDesktopRenderUrl();
             postHostContext();
           }}
           ref={iframeRef}

@@ -16,9 +16,23 @@ const SANDBOX_PROXY_HTML = `<!doctype html>
 <iframe id="inner" sandbox="allow-scripts"></iframe>
 <script>
 const inner = document.getElementById("inner");
+const isAllowedRenderUrl = (raw) => {
+  try {
+    const parsed = new URL(String(raw || ""));
+    const allowedOrigin =
+      parsed.protocol === "aify-app:" ||
+      ((parsed.protocol === "http:" || parsed.protocol === "https:") &&
+        (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost"));
+    return allowedOrigin && parsed.pathname.startsWith("/api/plugin-sandbox/render/");
+  } catch {
+    return false;
+  }
+};
 window.addEventListener("message", (event) => {
   if (event.source === window.parent && event.data && event.data.__aifySandboxLoad) {
-    inner.srcdoc = String(event.data.html || "");
+    if (isAllowedRenderUrl(event.data.url)) {
+      inner.src = String(event.data.url);
+    }
     return;
   }
   if (event.source === window.parent && inner.contentWindow) {
@@ -35,7 +49,7 @@ const SANDBOX_CSP = [
   "default-src 'none'",
   "script-src 'unsafe-inline'",
   "style-src 'unsafe-inline'",
-  "frame-src about: data: blob:",
+  "frame-src aify-app: http://127.0.0.1:* http://localhost:*",
   "connect-src 'none'",
   "object-src 'none'",
   "base-uri 'none'",
