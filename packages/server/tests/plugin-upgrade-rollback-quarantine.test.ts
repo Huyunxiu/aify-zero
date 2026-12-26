@@ -670,6 +670,106 @@ describe("atomic staging upgrade, security diff, lazy GC, offline rollback, and 
     });
   });
 
+  test("repairs the active slot without replacing a previous slot held by an AssemblyGeneration", async () => {
+    const store = createInMemoryStoreFetch({
+      held: {
+        name: "held",
+        releases: [
+          {
+            version: "1.0.0",
+            manifest: { skills: "./skills" },
+            files: {
+              "skills/held/SKILL.md":
+                "---\nname: held\ndescription: v1\n---\nv1",
+            },
+          },
+          {
+            version: "2.0.0",
+            manifest: { skills: "./skills" },
+            files: {
+              "skills/held/SKILL.md":
+                "---\nname: held\ndescription: v2\n---\nv2",
+            },
+          },
+        ],
+      },
+    });
+    const server = track(
+      await createTestServer("aify-repair-previous-", {
+        registryFetch: store.fetch,
+      })
+    );
+    await configureTestModel(server);
+    await addStoreRegistry(server);
+    const first = await server.client.plugin.install({
+      item: { canonicalId: "@store/held" },
+      pin: { version: "1.0.0" },
+    });
+    const { installId } = first.root.record;
+    const previousRevision = first.root.record.activeRevision;
+    const previousDir = server.runtime.paths.getPluginRevisionDir(
+      installId,
+      previousRevision
+    );
+    const modelRef = { providerId: "test-provider", modelId: "m1" };
+    const host = await server.runtime.resolveSessionHost({
+      sessionId: "repair-previous",
+      botId: DEFAULT_BOT_ID,
+      model: modelRef,
+    });
+    const agent = await createSessionAgent({
+      ...host,
+      sessionId: "repair-previous",
+      approvalPolicy: "edit",
+      model: { ref: modelRef },
+      store: {} as unknown as AgentStore,
+      session: new AgentSession({ turns: [] }),
+      subagentFactory: () => ({}) as never,
+    });
+    const previousLease = agent.retain();
+
+    const active = await server.client.plugin.upgrade({
+      installId,
+      pin: { version: "2.0.0" },
+    });
+    const activeDir = server.runtime.paths.getPluginRevisionDir(
+      installId,
+      active.root.record.activeRevision
+    );
+    await writeFile(
+      path.join(activeDir, "aify-plugin.json"),
+      JSON.stringify({ manifestVersion: 1, name: "held", version: "tampered" }),
+      "utf-8"
+    );
+    const quarantined = await server.client.plugin.verifyIntegrity({
+      installId,
+    });
+    const repaired = await server.client.plugin.repairFromPin({ installId });
+    const repairedDir = server.runtime.paths.getPluginRevisionDir(
+      installId,
+      repaired.record.activeRevision
+    );
+    expect({
+      status: quarantined.status,
+      repairedStatus: repaired.record.status,
+      previousRetained: repaired.record.previousRevision === previousRevision,
+      previousExists: existsSync(previousDir),
+      repairedVerified:
+        computeDirectoryIntegrity(repairedDir) ===
+        repaired.record.pin.integrity,
+    }).toStrictEqual({
+      status: "quarantined",
+      repairedStatus: "active",
+      previousRetained: true,
+      previousExists: true,
+      repairedVerified: true,
+    });
+
+    await agent.dispose();
+    await previousLease.release();
+    expect(existsSync(previousDir)).toBeTruthy();
+  });
+
   test("co-stages dependency upgrades, supports offline two-slot coordinated rollback, blocks rollback when another plugin pins newer dep, and restores deprecated config", async () => {
     let offline = false;
     const store = createInMemoryStoreFetch(

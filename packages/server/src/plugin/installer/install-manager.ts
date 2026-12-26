@@ -2515,26 +2515,125 @@ export function createPluginInstallManager(
               record.installId,
               repairedRevision
             );
-            renameSync(stageDir, repairedDir);
             const oldRevision = record.activeRevision;
             const oldDir = paths.getPluginRevisionDir(
               record.installId,
               oldRevision
             );
+            const previous = record.previousRevision;
+            const previousDir =
+              previous === null
+                ? null
+                : paths.getPluginRevisionDir(record.installId, previous);
+            const previousLeased =
+              previous !== null &&
+              revisionLeases.activeLeaseCount(record.installId, previous) > 0;
+            let previousRevisionAfter = record.previousRevision;
+            let previousPinAfter = record.previousPin;
+            let previousSourceAfter = record.previousSource;
+            const previousOriginalDir = previousDir;
+            const priorSource = record.previousSource;
+            const priorPin = record.previousPin;
+            const otherRevisionLeasesClear = pluginService
+              .listAllRecords()
+              .filter((item) => item.record.installId !== record.installId)
+              .every(
+                ({ record: item }) =>
+                  revisionLeases.activeLeaseCount(item.installId) === 0
+              );
+            const replacementAvailable =
+              otherRevisionLeasesClear &&
+              priorSource !== undefined &&
+              priorSource !== null &&
+              priorSource.kind !== "local" &&
+              priorPin !== undefined &&
+              priorPin !== null &&
+              priorPin.commitSha !== undefined &&
+              priorPin.treeSha !== undefined &&
+              priorPin.commitSha === priorPin.treeSha;
+            const sameSource =
+              replacementAvailable &&
+              previousLeased &&
+              priorSource !== null &&
+              priorSource !== undefined &&
+              priorSource.kind === "registry" &&
+              JSON.stringify(priorSource) === JSON.stringify(record.source);
+            const samePin =
+              previousLeased &&
+              priorPin !== null &&
+              priorPin !== undefined &&
+              priorPin.integrity === finalPin.integrity &&
+              priorPin.version === finalPin.version &&
+              priorPin.commitSha === finalPin.commitSha;
+            const stageForPrevious =
+              sameSource &&
+              samePin &&
+              previousDir !== null &&
+              previousRevisionAfter !== null &&
+              previousRevisionAfter.endsWith(
+                `-${createHash("sha256")
+                  .update(finalPin.integrity ?? "")
+                  .digest("hex")
+                  .slice(0, 6)}`
+              ) &&
+              !existsSync(previousDir) &&
+              otherRevisionLeasesClear;
+            if (stageForPrevious) {
+              renameSync(stageDir, previousDir);
+              previousRevisionAfter = oldRevision;
+              previousPinAfter = record.pin;
+              previousSourceAfter = record.source;
+            }
+            if (!stageForPrevious) {
+              renameSync(stageDir, repairedDir);
+            }
             await repo.update(record.installId, {
               kind: loaded.kind,
               format: loaded.format,
               activeRevision: repairedRevision,
+              ...(previousLeased
+                ? {
+                    previousRevision: previousRevisionAfter,
+                    ...(previousPinAfter === null ||
+                    previousSourceAfter === null
+                      ? {}
+                      : {
+                          previousPin: previousPinAfter,
+                          previousSource: previousSourceAfter,
+                        }),
+                  }
+                : {
+                    previousRevision: oldRevision,
+                    previousPin: record.pin,
+                    previousSource: record.source,
+                  }),
               status: "active",
               errorSummary: null,
             });
-            revisionLeases.scheduleRevisionCleanup({
-              installId: record.installId,
-              revision: oldRevision,
-              dirPath: oldDir,
-              isRetained: () =>
-                pluginService.isRevisionRetained(record.installId, oldRevision),
-            });
+            for (const [revision, dirPath] of [
+              [oldRevision, oldDir] as const,
+              ...(previousLeased && !stageForPrevious && previousDir !== null
+                ? [[previous, previousDir] as const]
+                : []),
+              ...(previous !== null && !previousLeased
+                ? previousOriginalDir === null
+                  ? []
+                  : [[previous, previousOriginalDir] as const]
+                : []),
+            ]) {
+              revisionLeases.scheduleRevisionCleanup({
+                installId: record.installId,
+                revision,
+                dirPath,
+                isRetained: () =>
+                  pluginService.isRevisionRetained(record.installId, revision),
+              });
+            }
+            if (stageForPrevious) {
+              return await pluginService.replaceRevisionsUnlocked(
+                record.installId
+              );
+            }
           }
 
           const reloaded = await pluginService.reloadUnlocked(record.installId);
