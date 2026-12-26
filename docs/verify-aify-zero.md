@@ -103,6 +103,11 @@ under `docs/verify-aify-zero/scenes/` and passes that path, for example
 `--scenario docs/verify-aify-zero/scenes/side-session.json`. The feature map names the path
 it needs.
 
+A quick fact about the driver: a Sign-in Link buys one exchange. When a pass fails and is
+started again on the same scene, run `scene.ts link` for a new link; the printed one is
+spent. Start a clean scene with `--fresh` (it stops the recorded scene first) when a
+previous scene still holds a different fake-provider script.
+
 The table names the scripts the mapped features need; the directory holds more.
 
 API-only features use the same guide through their own helper. The first is

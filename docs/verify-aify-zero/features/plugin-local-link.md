@@ -18,9 +18,15 @@ recovers after the files are fixed.
 
 ## How to get to it (user POV)
 
-This slice has no settings page. The Operator uses the `plugin/*` RPC routes. The
-verification helper drives `plugin/linkLocal`, `plugin/list`, and `plugin/get` through the
-real API, with no browser.
+Open `Capabilities` in the sidebar and stay on the `Plugins` section. Select `Local link`,
+enter an absolute directory path, and choose `Link directory`. The new Plugin opens in the
+right-hand Drawer with the `Local / Dev` badge; `Reload now` reloads it after a disk edit,
+and `Enable`/the switch toggles it. A project that needs a trust review shows a Workspace
+Trust banner above the Plugin list.
+
+The `plugin/*` RPC routes remain the API behind that page. The verification helpers drive
+both the browser path (`docs/verify-aify-zero/scripts/drive-plugins.ts`) and the ledger
+path (`docs/verify-aify-zero/scripts/plugin-local-link.ts`).
 
 ## Driving it with the guide helper
 

@@ -397,3 +397,9 @@ E2E_KEEP_ARTIFACTS=1 vp run e2e
 4. 用例预算仍是 120 秒，仍然不重试
 
 它不进 `vp run ready`：那是「提交前几秒跑完」的东西，端到端是三分钟的东西，混在一起两个都会坏。
+
+浏览器界面改动仍需要浏览器用例在 CI 上有覆盖。能力中心插件 UI（`packages/ui/src/blocks/capabilities/**`、
+`routes/_shell/capabilities/**`）有独立的条件任务 `Capabilities E2E`，配置在
+`.github/workflows/ci-capabilities.yml`：只有改动这些路径的 PR 才运行
+`vp run e2e e2e/plugin-capabilities.e2e.ts`。本地可用
+`vp exec tsx docs/verify-aify-zero/scripts/drive-plugins.ts` 按同一旅程做可重复验收。

@@ -35,13 +35,14 @@ vp run verify:changed
 - `vp run check:docs --base main`
 - `vp run check:comments --base main`
 - `vp run check:docs:paths --base main`
+- `vp run check:verify-guide --base main`
 - `vp run check:stories --base main`
 - `vp run check:glossary --base main`
 - `vp check`
 - `vp run -r typecheck`
 - `vp test --changed`
 
-它覆盖迁移漂移、文档副本、注释语言、文档路径、story、术语表、格式与 lint、类型检查，以及
+它覆盖迁移漂移、文档副本、注释语言、文档路径、验证指南中的过时说法、story、术语表、格式与 lint、类型检查，以及
 改动涉及的测试。它不跑 `vp run -r build`、全量 `vp test` 或 e2e。它不是最终门禁。
 
 ### `vp run ready`

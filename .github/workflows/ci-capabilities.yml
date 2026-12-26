@@ -1,0 +1,52 @@
+name: Capabilities E2E
+
+# The browser case for the AIFY0-313 Capabilities Page Plugin Center runs as one
+# conditional job instead of inside `vp run ready`. `capabilities` is the one
+# case that needs a Vite build of the new Drawer/Store UI; run it only when the
+# pull request touches the Capabilities browser surface.
+on:
+  pull_request:
+    paths:
+      - "packages/ui/src/blocks/capabilities/**"
+      - "packages/ui/src/routes/_shell/capabilities/**"
+      - "packages/ui/src/i18n/**"
+      - "e2e/plugin-capabilities.e2e.ts"
+      - "e2e/harness.ts"
+      - "docs/plans/plugin-system-phase-1.md"
+
+concurrency:
+  group: capabilities-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  capabilities:
+    name: Capabilities plugin UI (e2e)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: voidzero-dev/setup-vp@v1.22.0
+        with:
+          cache: true
+          node-version-file: .node-version
+          run-install: false
+
+      - name: Install dependencies
+        run: vp install --frozen-lockfile
+
+      - name: Install the browser
+        run: vp exec playwright install --with-deps chromium
+
+      - name: Capabilities plugin UI
+        run: vp run e2e e2e/plugin-capabilities.e2e.ts
+
+      - name: Upload the failure scene
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: capabilities-e2e-results
+          path: .e2e/results
+          if-no-files-found: ignore
+          retention-days: 7

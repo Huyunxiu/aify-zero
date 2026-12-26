@@ -34,15 +34,17 @@ It runs these checks in this order:
 - `vp run check:docs --base main`
 - `vp run check:comments --base main`
 - `vp run check:docs:paths --base main`
+- `vp run check:verify-guide --base main`
 - `vp run check:stories --base main`
 - `vp run check:glossary --base main`
 - `vp check`
 - `vp run -r typecheck`
 - `vp test --changed`
 
-It covers migration drift, document copies, comment language, document paths, stories, the
-glossary, format and lint, type checks, and the tests that the change touches. It does not
-run `vp run -r build`, the full `vp test`, or e2e. It is not the final gate.
+It covers migration drift, document copies, comment language, document paths, stale
+verification-guide claims, stories, the glossary, format and lint, type checks, and the
+tests that the change touches. It does not run `vp run -r build`, the full `vp test`, or
+e2e. It is not the final gate.
 
 ### `vp run ready`
 
