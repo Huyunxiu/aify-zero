@@ -466,13 +466,21 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
 
       const builtInDef = builtInPlugins.get(callInput.canonicalId);
       const serverKey = callInput.serverKey ?? "main";
-      const builtInServer = builtInDef?.inProcessServers?.[serverKey]
+      const hasInProcessServer = Boolean(
+        builtInDef?.inProcessServers?.[serverKey]
+      );
+      const builtInServer = hasInProcessServer
         ? await ensureBuiltInMcpServer(
             callInput.canonicalId,
             serverKey,
             callInput.sessionId
           )
         : undefined;
+      if (hasInProcessServer && !builtInServer) {
+        throw new Error(
+          `Built-in MCP server "${serverKey}" for "${callInput.canonicalId}" is not available for this session.`
+        );
+      }
       const scope = builtInServer
         ? { poolKeys: new Set([mcpPoolKey(builtInServer)]) }
         : undefined;

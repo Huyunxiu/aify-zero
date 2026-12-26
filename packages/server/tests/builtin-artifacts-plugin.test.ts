@@ -712,6 +712,28 @@ describe("@aify/artifacts Built-in Plugin", () => {
       crossListError: true,
       crossGetError: true,
     });
+
+    const { bot: restrictedBot } = await server.client.bot.create({
+      name: "No Artifacts Bot",
+    });
+    const restrictedSessionId = "s-iso-restricted";
+    await server.db.insert(session_table).values({
+      id: restrictedSessionId,
+      title: "Restricted Session",
+      botId: restrictedBot.id,
+      kind: "main",
+      status: "idle",
+      createdAt: now,
+      updatedAt: now,
+    });
+    await expect(
+      callTool({
+        sessionId: restrictedSessionId,
+        viewId: "workbench",
+        toolName: "artifact_list",
+        input: { scope: "session" },
+      })
+    ).rejects.toThrow(/not available/iu);
   });
 
   test("sanitizes exported themeVariables, escapes title, includes @theme bridge, and rejects prototype storage keys", () => {
