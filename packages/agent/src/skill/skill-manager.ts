@@ -238,9 +238,9 @@ function canonicalDisambiguatedName(
  *   plugin vs `operator host`) also coexists: `host` keeps bare `<skillName>` and the managed
  *   skill receives its disambiguated prefix.
  */
-function resolveSkillCatalog(
+export function resolveSkillCatalog(
   rawSkills: readonly SkillInfo[],
-  dirs: readonly string[]
+  dirs: readonly string[] = SKILL_DIRS
 ): {
   winners: SkillInfo[];
   shadowed: { skill: SkillInfo; winner: SkillInfo }[];

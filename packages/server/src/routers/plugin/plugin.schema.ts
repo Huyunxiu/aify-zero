@@ -101,6 +101,35 @@ export const uninstallPluginInputSchema = z.object({
   deleteData: z.boolean().optional(),
 });
 
+export const upgradePluginInputSchema = z.object({
+  installId: z.string().trim().min(1),
+  pin: requestedPinSchema.optional(),
+});
+
+export const rollbackPluginInputSchema = z.object({
+  installId: z.string().trim().min(1),
+  includeCoordinatedDependencies: z.boolean().optional(),
+});
+
+export const setPluginComponentEnabledInputSchema = z.object({
+  installId: z.string().trim().min(1),
+  componentKey: z.string().trim().min(1),
+  enabled: z.boolean(),
+  confirmGuardHook: z.boolean().optional(),
+});
+
+export const setPluginAllHooksMutedInputSchema = z.object({
+  installId: z.string().trim().min(1),
+  muted: z.boolean(),
+  confirmGuardHook: z.boolean().optional(),
+});
+
+export const contextDiagnosticsInputSchema = z.object({
+  sessionId: z.string().trim().min(1).optional(),
+  botId: z.string().trim().min(1).optional(),
+  projectId: z.string().trim().min(1).optional(),
+});
+
 export const getPluginConfigInputSchema = z
   .object({
     ...scopedTargetShape,

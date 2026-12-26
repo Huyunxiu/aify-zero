@@ -57,6 +57,7 @@ const SHELL_TOOLS = new Set(["bash", "powershell"]);
 
 /** One resolved Plugin Hook (or fail-closed `needs-config-blocking` guard) mounted for a session. */
 export interface PluginHookRuntimeEntry {
+  readonly installId?: string;
   readonly canonicalId: string;
   readonly pluginName: string;
   readonly scope: CapabilityScope;
@@ -85,6 +86,18 @@ export interface PluginHookExtensionOptions {
   readonly isEnabled?: () => boolean | Promise<boolean>;
   /** Redacts active Managed Secrets from subprocess stdout/stderr and error text. */
   readonly redactText?: (text: string) => string;
+  /**
+   * Optional integrity gate invoked before launching a local hook subprocess.
+   * Returning `{ ok: false, reason }` blocks execution without spawning the process.
+   */
+  readonly verifyBeforeLaunch?: (
+    entry: PluginHookRuntimeEntry
+  ) =>
+    | { readonly ok: true }
+    | { readonly ok: false; readonly reason: string }
+    | Promise<
+        { readonly ok: true } | { readonly ok: false; readonly reason: string }
+      >;
 }
 
 interface HookFailureTracker {
@@ -332,12 +345,14 @@ export class PluginHookExtension extends Extension {
   readonly #allEntries: readonly PluginHookRuntimeEntry[];
   readonly #isEnabled: () => boolean | Promise<boolean>;
   readonly #redactText: (text: string) => string;
+  readonly #verifyBeforeLaunch?: PluginHookExtensionOptions["verifyBeforeLaunch"];
 
   constructor(options: PluginHookExtensionOptions) {
     super({ id: PLUGIN_HOOK_EXTENSION_ID, name: "Plugin Hooks" });
     this.#allEntries = options.entries;
     this.#isEnabled = options.isEnabled ?? (() => true);
     this.#redactText = options.redactText ?? ((text) => text);
+    this.#verifyBeforeLaunch = options.verifyBeforeLaunch;
 
     for (const entry of options.entries) {
       const bucket = this.#entriesByEvent.get(entry.event) ?? [];
@@ -734,6 +749,20 @@ export class PluginHookExtension extends Extension {
 
     if (!isFailClosedGuard && tracker.muted) {
       return { entry, decision: "continue" };
+    }
+
+    if (this.#verifyBeforeLaunch !== undefined) {
+      const verified = await this.#verifyBeforeLaunch(entry);
+      if (!verified.ok) {
+        return this.#handleExecutionFailure(
+          api,
+          entry,
+          tracker,
+          isFailClosedGuard,
+          `Integrity check failed before launch: ${verified.reason}`,
+          verified.reason
+        );
+      }
     }
 
     const timeoutMs = Math.min(

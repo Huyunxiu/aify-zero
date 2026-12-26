@@ -402,6 +402,67 @@ export const ErrorMap = {
       reason: z.string(),
     }),
   },
+  PLUGIN_UPGRADE_UNSUPPORTED: {
+    status: 400,
+    message:
+      "This Install Record does not support managed upgrade or rollback.",
+    data: z.object({
+      installId: z.string(),
+      reason: z.string(),
+    }),
+  },
+  PLUGIN_PROJECT_RANGE_CONFLICT: {
+    status: 409,
+    message:
+      "A trusted Project manifest restricts this Plugin to an incompatible version range.",
+    data: z.object({
+      canonicalId: z.string(),
+      projects: z.array(
+        z.object({
+          projectId: z.string(),
+          projectName: z.string(),
+          declaredRange: z.string().optional(),
+        })
+      ),
+    }),
+  },
+  PLUGIN_ROLLBACK_UNAVAILABLE: {
+    status: 400,
+    message: "No healthy previous Install Revision is available for rollback.",
+    data: z.object({
+      installId: z.string(),
+      reason: z.string(),
+    }),
+  },
+  PLUGIN_ROLLBACK_BLOCKED: {
+    status: 409,
+    message:
+      "Rolling back this Plugin conflicts with another installed Plugin's dependency constraint.",
+    data: z.object({
+      installId: z.string(),
+      blockingPlugins: z.array(z.string()),
+      reason: z.string(),
+    }),
+  },
+  PLUGIN_QUARANTINED: {
+    status: 409,
+    message:
+      "This Plugin failed integrity verification and has been quarantined.",
+    data: z.object({
+      installId: z.string(),
+      canonicalId: z.string(),
+      reason: z.string(),
+    }),
+  },
+  PLUGIN_GUARD_HOOK_CONFIRM_REQUIRED: {
+    status: 400,
+    message:
+      "Disabling a fail-closed guard Plugin Hook requires explicit confirmation.",
+    data: z.object({
+      installId: z.string(),
+      hookKeys: z.array(z.string()),
+    }),
+  },
 } satisfies ErrorMapType;
 
 /** Every code above, i.e. the whole set a throw site may use. */

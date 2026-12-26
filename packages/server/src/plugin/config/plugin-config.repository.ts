@@ -198,6 +198,14 @@ export function createPluginConfigRepository(db: Database) {
         .delete(plugin_url_secret_ack_table)
         .where(eq(plugin_url_secret_ack_table.canonicalId, canonicalId));
     },
+
+    async listKeysByCanonicalId(canonicalId: string): Promise<string[]> {
+      const rows = await db
+        .select({ key: plugin_config_table.key })
+        .from(plugin_config_table)
+        .where(eq(plugin_config_table.canonicalId, canonicalId));
+      return [...new Set(rows.map((row) => row.key))].toSorted();
+    },
   };
 }
 

@@ -48,6 +48,8 @@ import type { DataPaths } from "../config";
 import { resolveEffectiveMcpServers } from "../mcp/effective";
 import type { MemoryAdapter } from "../memory/adapter";
 import type { PluginService } from "../plugin/plugin.service";
+import { PluginRevisionLeaseExtension } from "../plugin/revision-lease";
+import type { PluginRevisionLeaseRegistry } from "../plugin/revision-lease";
 import { mergeHostAndManagedMcpServers } from "../plugin/session-plugins";
 import type { SessionPluginResolver } from "../plugin/session-plugins";
 import type { BotRepository } from "../routers/bot/bot.repository";
@@ -88,6 +90,15 @@ export interface HostAssemblyDeps {
   >;
   /** Three-tier Capability Scope and Workspace Trust resolver for per-session Plugins. */
   readonly resolveSessionPlugins?: SessionPluginResolver["resolveForSession"];
+  /** Resource Lease registry pinning mounted `managed-copy` Install Revisions per Assembly Generation. */
+  readonly revisionLeases?: Pick<PluginRevisionLeaseRegistry, "acquire">;
+  /** Integrity gate executed before first local Plugin Hook subprocess launch. */
+  readonly verifyPluginBeforeLaunch?: (
+    installId: string,
+    launchTarget: string
+  ) => Promise<
+    { readonly ok: true } | { readonly ok: false; readonly reason: string }
+  >;
   /** Host Artifact persistence port, wired when artifact support is enabled. */
   readonly artifacts?: SQLiteArtifactStore;
   readonly env: NodeJS.ProcessEnv;
@@ -256,12 +267,17 @@ function hostExtensions(input: {
   readonly skillHomeDir?: string;
   readonly pluginSkillSource?: PluginService["skillSource"];
   readonly pluginHookExtension: Extension | null;
+  readonly pluginRevisionLeaseExtension: Extension | null;
   readonly redactMcpText?: (text: string) => string;
   readonly memoryExtension: Extension | null;
 }): Extension[] {
   const memory = input.memoryExtension === null ? [] : [input.memoryExtension];
   const pluginHooks =
     input.pluginHookExtension === null ? [] : [input.pluginHookExtension];
+  const revisionLeases =
+    input.pluginRevisionLeaseExtension === null
+      ? []
+      : [input.pluginRevisionLeaseExtension];
 
   if (input.purpose === "compaction") {
     return [];
@@ -270,6 +286,7 @@ function hostExtensions(input: {
     return memory;
   }
   return [
+    ...revisionLeases,
     new McpExtension({
       id: "mcp",
       manager: input.mcpManager,
@@ -432,12 +449,34 @@ async function assembleHost(
             const currentSettings = await deps.settings.getUserSettings();
             return currentSettings.pluginHooksEnabled;
           },
+          ...(deps.verifyPluginBeforeLaunch === undefined
+            ? {}
+            : {
+                verifyBeforeLaunch: async (entry) =>
+                  entry.installId === undefined
+                    ? { ok: true }
+                    : await deps.verifyPluginBeforeLaunch!(
+                        entry.installId,
+                        entry.hookKey
+                      ),
+              }),
           ...(resolvedPlugins.activeSecretValues.length > 0
             ? {
                 redactText: (text: string) =>
                   resolvedPlugins.redactor.redact(text),
               }
             : {}),
+        })
+      : null;
+  const pluginRevisionLeaseExtension =
+    !skipPluginsForPurpose &&
+    deps.revisionLeases !== undefined &&
+    resolvedPlugins !== undefined &&
+    resolvedPlugins.mountedRevisions.length > 0
+      ? new PluginRevisionLeaseExtension({
+          revisions: resolvedPlugins.mountedRevisions,
+          acquire: (installId, revision) =>
+            deps.revisionLeases!.acquire(installId, revision),
         })
       : null;
   const extensions = hostExtensions({
@@ -451,6 +490,7 @@ async function assembleHost(
       : { skillHomeDir: deps.skillHomeDir }),
     ...(pluginSkillSource === undefined ? {} : { pluginSkillSource }),
     pluginHookExtension,
+    pluginRevisionLeaseExtension,
     ...(resolvedPlugins !== undefined &&
     resolvedPlugins.activeSecretValues.length > 0
       ? {

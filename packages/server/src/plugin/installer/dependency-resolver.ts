@@ -48,7 +48,10 @@ interface ConstraintEntry {
   readonly constraint: string;
 }
 
-function pinSatisfiesConstraint(pin: ResolvedPin, constraint: string): boolean {
+export function pinSatisfiesConstraint(
+  pin: ResolvedPin,
+  constraint: string
+): boolean {
   const trimmed = constraint.trim();
   if (isValidGitCommitSha(trimmed)) {
     return pin.commitSha === trimmed;
@@ -64,7 +67,7 @@ function pinSatisfiesConstraint(pin: ResolvedPin, constraint: string): boolean {
   return false;
 }
 
-function constraintToRequestedPin(
+export function constraintToRequestedPin(
   canonicalId: string,
   constraint: string
 ): RequestedPin {

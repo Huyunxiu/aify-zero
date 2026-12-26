@@ -79,5 +79,11 @@
   "PLUGIN_CONFIG_INVALID": "插件配置值不合法。",
   "PLUGIN_SECRET_INVALID": "托管密钥绑定或传输方式不合法。",
   "PLUGIN_SECRET_MASTER_KEY_INVALID": "托管密钥主密钥格式不合法。",
-  "WORKSPACE_TRUST_MANIFEST_INVALID": "仓库中的 .aify-zero/plugins.json 格式不合法。"
+  "WORKSPACE_TRUST_MANIFEST_INVALID": "仓库中的 .aify-zero/plugins.json 格式不合法。",
+  "PLUGIN_UPGRADE_UNSUPPORTED": "该安装记录不支持托管升级或离线回滚。",
+  "PLUGIN_PROJECT_RANGE_CONFLICT": "已信任项目的插件清单限制了版本范围，与目标版本不兼容。",
+  "PLUGIN_ROLLBACK_UNAVAILABLE": "没有可用于离线回滚的健康上一版安装修订版。",
+  "PLUGIN_ROLLBACK_BLOCKED": "回滚该插件与其他已安装插件的依赖约束冲突。",
+  "PLUGIN_QUARANTINED": "该插件未通过完整性校验，已被隔离。",
+  "PLUGIN_GUARD_HOOK_CONFIRM_REQUIRED": "关闭故障封闭守卫插件钩子需要明确确认。"
 }

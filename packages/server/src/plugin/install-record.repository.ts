@@ -20,7 +20,9 @@ export interface CreateInstallRecordInput {
   readonly kind: InstallRecordKind;
   readonly format: InstallRecordFormat;
   readonly source: ArtifactSource;
+  readonly previousSource?: ArtifactSource | null;
   readonly pin: ResolvedPin;
+  readonly previousPin?: ResolvedPin | null;
   readonly activeRevision: string;
   readonly previousRevision: string | null;
   readonly installMode: InstallMode;
@@ -39,7 +41,9 @@ export interface UpdateInstallRecordInput {
   readonly kind?: InstallRecordKind;
   readonly format?: InstallRecordFormat;
   readonly source?: ArtifactSource;
+  readonly previousSource?: ArtifactSource | null;
   readonly pin?: ResolvedPin;
+  readonly previousPin?: ResolvedPin | null;
   readonly activeRevision?: string;
   readonly previousRevision?: string | null;
   readonly localPath?: string | null;
@@ -52,6 +56,35 @@ export interface UpdateInstallRecordInput {
   readonly errorSummary?: string | null;
 }
 
+export interface UpgradeRecordUpdate {
+  readonly installId: string;
+  readonly kind: InstallRecordKind;
+  readonly format: InstallRecordFormat;
+  readonly source: ArtifactSource;
+  readonly previousSource: ArtifactSource | null;
+  readonly pin: ResolvedPin;
+  readonly previousPin: ResolvedPin | null;
+  readonly activeRevision: string;
+  readonly previousRevision: string | null;
+  readonly disabledComponents: readonly string[];
+  readonly status: InstallRecordStatus;
+  readonly errorSummary: string | null;
+}
+
+export interface RollbackRecordSwap {
+  readonly installId: string;
+  readonly kind: InstallRecordKind;
+  readonly format: InstallRecordFormat;
+  readonly source: ArtifactSource;
+  readonly previousSource: ArtifactSource | null;
+  readonly pin: ResolvedPin;
+  readonly previousPin: ResolvedPin | null;
+  readonly activeRevision: string;
+  readonly previousRevision: string | null;
+  readonly status: InstallRecordStatus;
+  readonly errorSummary: string | null;
+}
+
 function toInstallRecord(row: PluginInstallRecordModel): InstallRecord {
   return {
     installId: row.installId,
@@ -59,7 +92,9 @@ function toInstallRecord(row: PluginInstallRecordModel): InstallRecord {
     kind: row.kind,
     format: row.format,
     source: row.sourceJson,
+    previousSource: row.previousSourceJson ?? null,
     pin: row.pinJson,
+    previousPin: row.previousPinJson ?? null,
     activeRevision: row.activeRevision,
     previousRevision: row.previousRevision,
     installMode: row.installMode,
@@ -128,7 +163,9 @@ export function createInstallRecordRepository(db: Database) {
           kind: input.kind,
           format: input.format,
           sourceJson: input.source,
+          previousSourceJson: input.previousSource ?? null,
           pinJson: input.pin,
+          previousPinJson: input.previousPin ?? null,
           activeRevision: input.activeRevision,
           previousRevision: input.previousRevision,
           installMode: input.installMode,
@@ -162,7 +199,13 @@ export function createInstallRecordRepository(db: Database) {
           ...(patch.kind === undefined ? {} : { kind: patch.kind }),
           ...(patch.format === undefined ? {} : { format: patch.format }),
           ...(patch.source === undefined ? {} : { sourceJson: patch.source }),
+          ...(patch.previousSource === undefined
+            ? {}
+            : { previousSourceJson: patch.previousSource }),
           ...(patch.pin === undefined ? {} : { pinJson: patch.pin }),
+          ...(patch.previousPin === undefined
+            ? {}
+            : { previousPinJson: patch.previousPin }),
           ...(patch.activeRevision === undefined
             ? {}
             : { activeRevision: patch.activeRevision }),
@@ -222,7 +265,9 @@ export function createInstallRecordRepository(db: Database) {
             kind: input.kind,
             format: input.format,
             sourceJson: input.source,
+            previousSourceJson: input.previousSource ?? null,
             pinJson: input.pin,
+            previousPinJson: input.previousPin ?? null,
             activeRevision: input.activeRevision,
             previousRevision: input.previousRevision,
             installMode: input.installMode,
@@ -280,6 +325,118 @@ export function createInstallRecordRepository(db: Database) {
                 ...batch.deleteIds,
               ])
             );
+        }
+      });
+    },
+
+    /** Atomically commit an upgrade (root + co-staged dependencies + new dependencies + dependent refs). */
+    async commitUpgradeBatch(batch: {
+      readonly upgrades: readonly UpgradeRecordUpdate[];
+      readonly inserts: readonly CreateInstallRecordInput[];
+      readonly dependentUpdates: readonly {
+        readonly installId: string;
+        readonly dependents: readonly string[];
+      }[];
+    }): Promise<void> {
+      const now = new Date();
+      await db.transaction(async (tx) => {
+        for (const upgrade of batch.upgrades) {
+          await tx
+            .update(plugin_install_record_table)
+            .set({
+              kind: upgrade.kind,
+              format: upgrade.format,
+              sourceJson: upgrade.source,
+              previousSourceJson: upgrade.previousSource,
+              pinJson: upgrade.pin,
+              previousPinJson: upgrade.previousPin,
+              activeRevision: upgrade.activeRevision,
+              previousRevision: upgrade.previousRevision,
+              disabledComponentsJson: [...upgrade.disabledComponents],
+              status: upgrade.status,
+              errorSummary: upgrade.errorSummary,
+              updatedAt: now,
+            })
+            .where(
+              eq(plugin_install_record_table.installId, upgrade.installId)
+            );
+        }
+
+        for (const input of batch.inserts) {
+          await tx.insert(plugin_install_record_table).values({
+            installId: input.installId ?? randomUUID(),
+            canonicalId: input.canonicalId,
+            kind: input.kind,
+            format: input.format,
+            sourceJson: input.source,
+            previousSourceJson: input.previousSource ?? null,
+            pinJson: input.pin,
+            previousPinJson: input.previousPin ?? null,
+            activeRevision: input.activeRevision,
+            previousRevision: input.previousRevision,
+            installMode: input.installMode,
+            localPath: input.localPath,
+            runtimeName: input.runtimeName,
+            enabled: input.enabled,
+            defaultForAllBots: input.defaultForAllBots,
+            disabledComponentsJson: [...input.disabledComponents],
+            installedBy: input.installedBy,
+            dependentsJson: [...input.dependents],
+            status: input.status,
+            errorSummary: input.errorSummary,
+            installedAt: now,
+            updatedAt: now,
+          });
+        }
+
+        for (const update of batch.dependentUpdates) {
+          await tx
+            .update(plugin_install_record_table)
+            .set({
+              dependentsJson: [...update.dependents],
+              updatedAt: now,
+            })
+            .where(eq(plugin_install_record_table.installId, update.installId));
+        }
+      });
+    },
+
+    /** Atomically swap `activeRevision <-> previousRevision` and reconcile `dependents` across swapped records. */
+    async commitRollbackBatch(batch: {
+      readonly swaps: readonly RollbackRecordSwap[];
+      readonly dependentUpdates?: readonly {
+        readonly installId: string;
+        readonly dependents: readonly string[];
+      }[];
+    }): Promise<void> {
+      const now = new Date();
+      await db.transaction(async (tx) => {
+        for (const swap of batch.swaps) {
+          await tx
+            .update(plugin_install_record_table)
+            .set({
+              kind: swap.kind,
+              format: swap.format,
+              sourceJson: swap.source,
+              previousSourceJson: swap.previousSource,
+              pinJson: swap.pin,
+              previousPinJson: swap.previousPin,
+              activeRevision: swap.activeRevision,
+              previousRevision: swap.previousRevision,
+              status: swap.status,
+              errorSummary: swap.errorSummary,
+              updatedAt: now,
+            })
+            .where(eq(plugin_install_record_table.installId, swap.installId));
+        }
+        for (const update of batch.dependentUpdates ?? []) {
+          await tx
+            .update(plugin_install_record_table)
+            .set({
+              dependentsJson: [...update.dependents],
+              updatedAt: now,
+            })
+            .where(eq(plugin_install_record_table.installId, update.installId));
         }
       });
     },

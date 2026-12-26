@@ -14,7 +14,10 @@ import type {
   PluginHooksSpec,
 } from "@workspace/shared/plugin";
 
+import { stableHookKey } from "../hook-key";
 import type { LoadedPluginMcpServer } from "../manifest-loader";
+
+export { stableHookKey };
 
 const PLACEHOLDER_REGEX = /\$\{(config|secret)\.([a-zA-Z0-9._-]+)\}/g;
 
@@ -297,25 +300,6 @@ export interface ResolvedHooksResult {
 }
 
 /**
- * Compute the deterministic component key for one Plugin Hook entry.
- * Shared across config resolution and `Install Record.disabledComponents` filtering.
- */
-export function stableHookKey(
-  event: PluginHookEvent,
-  handler: PluginHookHandlerSpec,
-  index: number
-): string {
-  if (handler.id && handler.id.trim() !== "") {
-    return `hook:${handler.id.trim()}`;
-  }
-  const digest = createHash("sha256")
-    .update(JSON.stringify([event, handler.command, index]))
-    .digest("hex")
-    .slice(0, 8);
-  return `hook:${event}:${digest}`;
-}
-
-/**
  * Resolve `${config.<key>}` and `${secret.<key>}` placeholders inside a
  * Plugin's hook `env` (ADR 0089 §5.2 — never hook `command`, `args`, or `cwd`).
  *
@@ -325,7 +309,8 @@ export function stableHookKey(
 export function resolvePluginHooks(
   hooks: PluginHooksSpec,
   ctx: PlaceholderResolutionContext,
-  disabledHookKeys?: ReadonlySet<string>
+  disabledHookKeys?: ReadonlySet<string>,
+  pluginRoot?: string
 ): ResolvedHooksResult {
   const ready: Partial<Record<PluginHookEvent, PluginHookHandlerSpec[]>> = {};
   const resolvedHooks: ResolvedPluginHookEntry[] = [];
@@ -340,9 +325,8 @@ export function resolvePluginHooks(
     const event = eventKey as PluginHookEvent;
     const readyList: PluginHookHandlerSpec[] = [];
 
-    for (let idx = 0; idx < handlers.length; idx += 1) {
-      const handler = handlers[idx]!;
-      const componentKey = stableHookKey(event, handler, idx);
+    for (const handler of handlers) {
+      const componentKey = stableHookKey(event, handler, pluginRoot);
       if (disabledHookKeys?.has(componentKey)) {
         continue;
       }

@@ -7,6 +7,7 @@ import {
 import type { ServerRuntime } from "../../runtime";
 import {
   confirmUrlSecretInheritanceInputSchema,
+  contextDiagnosticsInputSchema,
   deletePluginConfigInputSchema,
   deletePluginSecretInputSchema,
   getPluginConfigInputSchema,
@@ -15,11 +16,15 @@ import {
   pluginInstallIdInputSchema,
   previewInstallPluginInputSchema,
   resolveEffectiveScopeId,
+  rollbackPluginInputSchema,
+  setPluginAllHooksMutedInputSchema,
+  setPluginComponentEnabledInputSchema,
   setPluginConfigInputSchema,
   setPluginEnabledInputSchema,
   setPluginRuntimeNameInputSchema,
   setPluginSecretInputSchema,
   uninstallPluginInputSchema,
+  upgradePluginInputSchema,
 } from "./plugin.schema";
 
 const REGISTRY_INSTALL_ERRORS = {
@@ -40,12 +45,20 @@ const REGISTRY_INSTALL_ERRORS = {
   PLUGIN_NO_PHASE1_CAPABILITIES: ErrorMap.PLUGIN_NO_PHASE1_CAPABILITIES,
 };
 
+const UPGRADE_ERRORS = {
+  ...REGISTRY_INSTALL_ERRORS,
+  PLUGIN_NOT_FOUND: ErrorMap.PLUGIN_NOT_FOUND,
+  PLUGIN_UPGRADE_UNSUPPORTED: ErrorMap.PLUGIN_UPGRADE_UNSUPPORTED,
+  PLUGIN_PROJECT_RANGE_CONFLICT: ErrorMap.PLUGIN_PROJECT_RANGE_CONFLICT,
+};
+
 /** Create Plugin ledger, Registry install, and `local-link` procedures bound to one server runtime. */
 export function createPluginRouter(runtime: ServerRuntime) {
   const {
     pluginService,
     pluginInstallManager,
     pluginConfigService,
+    pluginDiagnosticsService,
     workspaceTrustService,
   } = runtime;
 
@@ -172,6 +185,7 @@ export function createPluginRouter(runtime: ServerRuntime) {
         kind: overview.record.kind,
         isRepoLocal: false,
         canonicalId: overview.record.canonicalId,
+        rootPath: snapshot?.rootPath,
         schema: snapshot?.manifest.config,
         mcpServers: snapshot?.mcpServers,
         hooks: snapshot?.hooks,
@@ -198,6 +212,7 @@ export function createPluginRouter(runtime: ServerRuntime) {
       kind: "plugin" as const,
       isRepoLocal: true,
       canonicalId: localPlugin.canonicalId,
+      rootPath: localPlugin.rootPath,
       schema: localPlugin.manifest.config,
       mcpServers: localPlugin.mcpServers,
       hooks: localPlugin.hooks,
@@ -234,6 +249,9 @@ export function createPluginRouter(runtime: ServerRuntime) {
           ? {}
           : { mcpServers: target.mcpServers }),
         ...(target.hooks === undefined ? {} : { hooks: target.hooks }),
+        ...(target.rootPath === undefined
+          ? {}
+          : { pluginRoot: target.rootPath }),
       });
     });
 
@@ -373,6 +391,116 @@ export function createPluginRouter(runtime: ServerRuntime) {
       return { confirmed: true };
     });
 
+  const previewUpgrade = publicProcedure
+    .route({ method: "POST", path: "/plugins/{installId}/upgrade/preview" })
+    .errors(UPGRADE_ERRORS)
+    .input(upgradePluginInputSchema)
+    .handler(
+      async ({ input }) => await pluginInstallManager.previewUpgrade(input)
+    );
+
+  const upgrade = publicProcedure
+    .route({ method: "POST", path: "/plugins/{installId}/upgrade" })
+    .errors(UPGRADE_ERRORS)
+    .input(upgradePluginInputSchema)
+    .handler(async ({ input }) => await pluginInstallManager.upgrade(input));
+
+  const previewRollback = publicProcedure
+    .route({ method: "GET", path: "/plugins/{installId}/rollback/preview" })
+    .errors({
+      PLUGIN_NOT_FOUND: ErrorMap.PLUGIN_NOT_FOUND,
+      PLUGIN_UPGRADE_UNSUPPORTED: ErrorMap.PLUGIN_UPGRADE_UNSUPPORTED,
+    })
+    .input(pluginInstallIdInputSchema)
+    .handler(
+      async ({ input }) =>
+        await pluginInstallManager.previewRollback(input.installId)
+    );
+
+  const rollback = publicProcedure
+    .route({ method: "POST", path: "/plugins/{installId}/rollback" })
+    .errors({
+      PLUGIN_NOT_FOUND: ErrorMap.PLUGIN_NOT_FOUND,
+      PLUGIN_UPGRADE_UNSUPPORTED: ErrorMap.PLUGIN_UPGRADE_UNSUPPORTED,
+      PLUGIN_ROLLBACK_UNAVAILABLE: ErrorMap.PLUGIN_ROLLBACK_UNAVAILABLE,
+      PLUGIN_ROLLBACK_BLOCKED: ErrorMap.PLUGIN_ROLLBACK_BLOCKED,
+    })
+    .input(rollbackPluginInputSchema)
+    .handler(async ({ input }) => await pluginInstallManager.rollback(input));
+
+  const repairFromPin = publicProcedure
+    .route({ method: "POST", path: "/plugins/{installId}/repair" })
+    .errors(UPGRADE_ERRORS)
+    .input(pluginInstallIdInputSchema)
+    .handler(
+      async ({ input }) =>
+        await pluginInstallManager.repairFromPin(input.installId)
+    );
+
+  const verifyIntegrity = publicProcedure
+    .route({ method: "POST", path: "/plugins/{installId}/verify-integrity" })
+    .errors({ PLUGIN_NOT_FOUND: ErrorMap.PLUGIN_NOT_FOUND })
+    .input(pluginInstallIdInputSchema)
+    .handler(
+      async ({ input }) => await pluginService.verifyIntegrity(input.installId)
+    );
+
+  const setComponentEnabled = publicProcedure
+    .route({ method: "POST", path: "/plugins/{installId}/components/toggle" })
+    .errors({
+      PLUGIN_NOT_FOUND: ErrorMap.PLUGIN_NOT_FOUND,
+      PLUGIN_GUARD_HOOK_CONFIRM_REQUIRED:
+        ErrorMap.PLUGIN_GUARD_HOOK_CONFIRM_REQUIRED,
+    })
+    .input(setPluginComponentEnabledInputSchema)
+    .handler(
+      async ({ input }) =>
+        await pluginService.setComponentEnabled(
+          input.installId,
+          input.componentKey,
+          input.enabled,
+          ...(input.confirmGuardHook === undefined
+            ? []
+            : [{ confirmGuardHook: input.confirmGuardHook }])
+        )
+    );
+
+  const setAllHooksMuted = publicProcedure
+    .route({ method: "POST", path: "/plugins/{installId}/hooks/mute-all" })
+    .errors({
+      PLUGIN_NOT_FOUND: ErrorMap.PLUGIN_NOT_FOUND,
+      PLUGIN_GUARD_HOOK_CONFIRM_REQUIRED:
+        ErrorMap.PLUGIN_GUARD_HOOK_CONFIRM_REQUIRED,
+    })
+    .input(setPluginAllHooksMutedInputSchema)
+    .handler(
+      async ({ input }) =>
+        await pluginService.setAllHooksMuted(
+          input.installId,
+          input.muted,
+          ...(input.confirmGuardHook === undefined
+            ? []
+            : [{ confirmGuardHook: input.confirmGuardHook }])
+        )
+    );
+
+  const diagnosticsGlobal = publicProcedure
+    .route({ method: "GET", path: "/plugins/diagnostics/global" })
+    .handler(async () => await pluginDiagnosticsService.getGlobalDiagnostics());
+
+  const diagnosticsContext = publicProcedure
+    .route({ method: "GET", path: "/plugins/diagnostics/context" })
+    .errors({
+      SESSION_NOT_FOUND: ErrorMap.SESSION_NOT_FOUND,
+      PROJECT_NOT_FOUND: ErrorMap.PROJECT_NOT_FOUND,
+      BOT_NOT_FOUND: ErrorMap.BOT_NOT_FOUND,
+    })
+    .input(contextDiagnosticsInputSchema)
+    .handler(
+      async ({ input }) =>
+        await pluginDiagnosticsService.getContextDiagnostics(input)
+    );
+
   return {
     list,
     get,
@@ -384,7 +512,17 @@ export function createPluginRouter(runtime: ServerRuntime) {
     reloadAll,
     setEnabled,
     setRuntimeName,
+    setComponentEnabled,
+    setAllHooksMuted,
     uninstall,
+    previewUpgrade,
+    upgrade,
+    previewRollback,
+    rollback,
+    repairFromPin,
+    verifyIntegrity,
+    diagnosticsGlobal,
+    diagnosticsContext,
     getConfig,
     setConfig,
     deleteConfig,

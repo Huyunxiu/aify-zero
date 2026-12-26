@@ -1387,9 +1387,15 @@ export const plugin_install_record_table = sqliteTable(
     sourceJson: text("source_json", { mode: "json" })
       .$type<PluginArtifactSourceColumn>()
       .notNull(),
+    previousSourceJson: text("previous_source_json", {
+      mode: "json",
+    }).$type<PluginArtifactSourceColumn>(),
     pinJson: text("pin_json", { mode: "json" })
       .$type<PluginResolvedPinColumn>()
       .notNull(),
+    previousPinJson: text("previous_pin_json", {
+      mode: "json",
+    }).$type<PluginResolvedPinColumn>(),
     activeRevision: text("active_revision").notNull(),
     previousRevision: text("previous_revision"),
     installMode: text("install_mode", {

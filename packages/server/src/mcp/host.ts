@@ -11,6 +11,7 @@ import {
 } from "@workspace/agent";
 import type {
   McpAuthorizeResult,
+  McpCircuitBreakerInfo,
   McpConnectionHandle,
   McpCredentialScopeRef,
   McpServerConfig,
@@ -93,6 +94,10 @@ export interface McpHost {
   revoke(server: RuntimeMcpServer): Promise<void>;
   /** Manually reset circuit-breaker state and retire failed slots so the next Turn reconnects. */
   retry(serverId: string, configFingerprint?: string): void;
+  /** Reset all per-fingerprint circuit breakers owned by one Plugin (on reload, upgrade, or rollback). */
+  resetPluginBreakers(installId: string): void;
+  /** Return every open per-fingerprint circuit breaker across all scopes. */
+  listOpenCircuitBreakers(): McpCircuitBreakerInfo[];
   /** Remove stored credentials, connections, pending flows, and Allow Rules for one uninstalled Plugin. */
   forgetPlugin(installId: string): Promise<void>;
   /** Cascade-delete OAuth credentials scoped to a deleted Bot or Project. */
@@ -123,6 +128,8 @@ export interface CreateMcpHostOptions {
   readonly flows?: McpAuthorizationFlows;
   /** Optional text redactor applied to MCP startup errors, probe errors, and stdio stderr. */
   readonly redactText?: (text: string) => string;
+  /** Optional pre-launch gate (for example, `managed-copy` Plugin integrity verification). */
+  readonly beforeConnect?: (server: RuntimeMcpServer) => Promise<void> | void;
 }
 
 /** Whether stored tokens still address the resource the next configuration names. */
@@ -199,6 +206,9 @@ export function createMcpHost(options: CreateMcpHostOptions): McpHost {
     ...(options.redactText === undefined
       ? {}
       : { redactText: options.redactText }),
+    ...(options.beforeConnect === undefined
+      ? {}
+      : { beforeConnect: options.beforeConnect }),
   });
 
   const assertUnique: McpHost["assertUnique"] = ({ globalServers, bots }) => {
@@ -314,6 +324,10 @@ export function createMcpHost(options: CreateMcpHostOptions): McpHost {
     retry: (serverId, configFingerprint) => {
       manager.retryServer(serverId, configFingerprint);
     },
+    resetPluginBreakers: (installId) => {
+      manager.resetServersByPrefix(pluginMcpServerIdPrefix(installId));
+    },
+    listOpenCircuitBreakers: () => manager.listOpenCircuitBreakers(),
     forgetPlugin: async (installId) => {
       const serverIds = await credentials.deleteByServerIdPrefix(
         pluginMcpServerIdPrefix(installId)

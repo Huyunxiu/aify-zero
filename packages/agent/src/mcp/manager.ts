@@ -33,6 +33,15 @@ export type McpServerState = {
   error?: string;
 };
 
+/** Snapshot of one open per-fingerprint MCP circuit breaker for diagnostics. */
+export interface McpCircuitBreakerInfo {
+  readonly serverId: string;
+  readonly name: string;
+  readonly configFingerprint: string;
+  readonly consecutiveFailures: number;
+  readonly error?: string;
+}
+
 /** Scope filter passed to `resolveTool`, `hasServer`, and `findServerByName`. */
 export type McpServerScope =
   | ReadonlySet<string>
@@ -106,6 +115,11 @@ export interface McpManagerOptions {
   ) => Promise<void> | void;
   /** Optional text redactor applied to connection errors, probe errors, and stdio stderr. */
   redactText?: (text: string) => string;
+  /**
+   * Optional pre-launch gate run before opening a connection (for example,
+   * verifying `managed-copy` Plugin integrity before spawning a local `stdio` process).
+   */
+  beforeConnect?: (server: RuntimeMcpServer) => Promise<void> | void;
 }
 
 type CircuitBreakerState = {
@@ -200,6 +214,7 @@ export class McpManager {
     server: RuntimeMcpServer
   ) => Promise<void> | void;
   readonly #redactText?: (text: string) => string;
+  readonly #beforeConnect?: (server: RuntimeMcpServer) => Promise<void> | void;
   readonly #idleTimeoutMs: number;
   readonly #failureRetryMs: number;
   readonly #circuitBreakerThreshold: number;
@@ -215,6 +230,7 @@ export class McpManager {
     this.#createAuthProvider = options.createAuthProvider;
     this.#onAuthorizationServerMismatch = options.onAuthorizationServerMismatch;
     this.#redactText = options.redactText;
+    this.#beforeConnect = options.beforeConnect;
     this.#createConnection =
       options.createConnection ??
       ((server) =>
@@ -293,6 +309,32 @@ export class McpManager {
     this.#clearBreakers(serverId, configFingerprint);
     for (const entry of this.#matchingEntries(serverId, configFingerprint)) {
       this.#retire(entry);
+    }
+  }
+
+  /**
+   * Reset circuit-breaker state and retire failed/open slots for every server
+   * whose id starts with `prefix` (used on Plugin reload, upgrade, and rollback).
+   */
+  resetServersByPrefix(prefix: string): void {
+    for (const [poolKey, breaker] of this.#breakers.entries()) {
+      if (breaker.serverId.startsWith(prefix)) {
+        this.#breakers.delete(poolKey);
+      }
+    }
+    for (const entry of this.#entries.values()) {
+      if (!entry.server.id.startsWith(prefix)) {
+        continue;
+      }
+      if (
+        entry.status === "circuit-open" ||
+        entry.status === "failed" ||
+        entry.status === "degraded"
+      ) {
+        this.#retire(entry);
+      } else {
+        entry.failedAt = undefined;
+      }
     }
   }
 
@@ -459,9 +501,41 @@ export class McpManager {
     });
   }
 
+  /** Return every currently open per-fingerprint circuit breaker across all scopes. */
+  listOpenCircuitBreakers(): McpCircuitBreakerInfo[] {
+    const open: McpCircuitBreakerInfo[] = [];
+    for (const breaker of this.#breakers.values()) {
+      if (!breaker.open) {
+        continue;
+      }
+      open.push({
+        serverId: breaker.serverId,
+        name: breaker.name,
+        configFingerprint: breaker.configFingerprint,
+        consecutiveFailures: breaker.consecutiveFailures,
+        ...(breaker.lastError === undefined
+          ? {}
+          : { error: breaker.lastError }),
+      });
+    }
+    return open;
+  }
+
   async test(
     server: RuntimeMcpServer
   ): Promise<{ ok: boolean; toolCount: number; error?: string }> {
+    try {
+      await this.#beforeConnect?.(server);
+    } catch (error) {
+      const raw = getErrorMessage(error);
+      return {
+        ok: false,
+        toolCount: 0,
+        error:
+          raw !== undefined && this.#redactText ? this.#redactText(raw) : raw,
+      };
+    }
+
     const connection = this.#createProbeConnection(server);
 
     try {
@@ -616,6 +690,7 @@ export class McpManager {
 
   async #connect(entry: Entry): Promise<McpServerSnapshot> {
     try {
+      await this.#beforeConnect?.(entry.server);
       const tools = await entry.connection.listTools();
       this.#breakers.delete(entry.poolKey);
       entry.tools = tools;
