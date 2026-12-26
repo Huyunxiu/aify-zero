@@ -122,6 +122,10 @@ const toRecurrenceRule = (
       ? existing.recurrence.timeZone
       : PROTOTYPE_TIME_ZONE);
 
+  if (recurrence.type === "hourly") {
+    return { minute: recurrence.minute, timeZone, type: "hourly" };
+  }
+
   if (recurrence.type === "weekly") {
     return {
       at: recurrence.at,

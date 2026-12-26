@@ -2,6 +2,8 @@
 
 > 中文副本。以 `0088-automation-rules-and-firing-windows.md` 为准。
 
+> 由 [ADR-0090](0090-automation-hourly-rule.md) 扩展：规则集合还包含每小时规则。
+
 ADR 0031 给每个自动化任务一条没有结束的重复规则，规则是 `daily`、`weekly` 或
 `interval`。运营者还需要每月任务、晚点开始的任务，以及到某天停止的任务。这份 ADR 增加
 月度规则和可选的触发窗口。

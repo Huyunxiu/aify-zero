@@ -31,6 +31,7 @@ export const useSchedule = (rule: RecurrenceRule): ScheduleParts => {
   const copy = usePrototypeCopy();
   const { t } = useTranslation();
   const words: RecurrenceWords = {
+    hourly: (minute) => t("automations.hourlyAt", { minute }),
     daily: t("automations.form.recurrenceDaily"),
     interval: t("automations.form.recurrenceInterval"),
     monthly: t("automations.form.recurrenceMonthly"),

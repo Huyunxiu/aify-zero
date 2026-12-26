@@ -11,13 +11,20 @@ import type {
 } from "@workspace/agent-client";
 
 /** The recurrence the editor builds, including the two interval units. */
-export type TriggerKind = "interval" | "daily" | "weekly" | "monthly";
+export type TriggerKind =
+  | "interval"
+  | "hourly"
+  | "daily"
+  | "weekly"
+  | "monthly";
 
 /** The trigger fields of one Automation edit. */
 export type TriggerDraft = {
   recurrenceKind: TriggerKind;
   intervalValue: number;
   intervalUnit: IntervalUnit;
+  /** The minute of the hour of an hourly rule. */
+  minute: number;
   at: string;
   weekdays: number[];
   monthlyDay: number;
@@ -33,6 +40,7 @@ export const DEFAULT_TRIGGER_DRAFT: TriggerDraft = {
   recurrenceKind: "daily",
   intervalValue: 1,
   intervalUnit: "hour",
+  minute: 0,
   at: "09:00",
   weekdays: [1, 2, 3, 4, 5],
   monthlyDay: 15,
@@ -44,6 +52,7 @@ export const DEFAULT_TRIGGER_DRAFT: TriggerDraft = {
 /** What the editor cannot accept in a trigger draft. */
 export type TriggerProblem =
   | "interval"
+  | "minute"
   | "at"
   | "weekdays"
   | "monthlyDay"
@@ -51,6 +60,7 @@ export type TriggerProblem =
 
 const RULE_PROBLEMS: Readonly<Record<string, TriggerProblem>> = {
   everySeconds: "interval",
+  minute: "minute",
   at: "at",
   weekdays: "weekdays",
   day: "monthlyDay",
@@ -131,7 +141,13 @@ export const triggerDraftFromAutomation = (
     recurrenceKind: recurrence.type,
     intervalValue,
     intervalUnit,
-    at: recurrence.type === "interval" ? "09:00" : recurrence.at,
+    minute: recurrence.type === "hourly" ? recurrence.minute : 0,
+    at:
+      recurrence.type === "daily" ||
+      recurrence.type === "weekly" ||
+      recurrence.type === "monthly"
+        ? recurrence.at
+        : "09:00",
     weekdays:
       recurrence.type === "weekly" ? recurrence.weekdays : [1, 2, 3, 4, 5],
     monthlyDay: recurrence.type === "monthly" ? recurrence.day : 15,
@@ -153,6 +169,14 @@ export const triggerDraftRecurrence = (
         draft.intervalValue,
         draft.intervalUnit
       ).seconds,
+    };
+  }
+
+  if (draft.recurrenceKind === "hourly") {
+    return {
+      type: "hourly",
+      minute: draft.minute,
+      timeZone,
     };
   }
 
@@ -190,6 +214,24 @@ export const triggerDraftWindow = (
     startsAt: windowBoundValue(draft.startsAt, stored?.startsAt ?? null),
     endsAt: windowBoundValue(draft.endsAt, stored?.endsAt ?? null),
   };
+};
+
+/**
+ * The trigger patch that turns the firing window on.
+ *
+ * When no bound is set, both bounds start at the current local minute.
+ */
+export const triggerDraftWindowOn = (
+  draft: TriggerDraft,
+  now: number
+): Partial<TriggerDraft> => {
+  if (draft.startsAt !== "" || draft.endsAt !== "") {
+    return { windowEnabled: true };
+  }
+
+  const current = localDateTimeValue(now);
+
+  return { endsAt: current, startsAt: current, windowEnabled: true };
 };
 
 /** What the trigger draft cannot accept. */

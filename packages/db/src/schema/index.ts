@@ -224,6 +224,7 @@ export type ProjectInsertModel = InferInsertModel<typeof project_table>;
 
 /** Aligns with `RecurrenceRule` in `@workspace/agent-client`. */
 export type AutomationRecurrenceColumn =
+  | { type: "hourly"; minute: number; timeZone: string }
   | { type: "daily"; at: string; timeZone: string }
   | { type: "weekly"; at: string; weekdays: number[]; timeZone: string }
   | { type: "monthly"; at: string; day: number; timeZone: string }

@@ -33,7 +33,10 @@ import type {
   AutomationDetailSearch,
   AutomationDetailTab,
 } from "./automation-detail-search";
-import { validateAutomationDetailSearch } from "./automation-detail-search";
+import {
+  automationDetailTab,
+  validateAutomationDetailSearch,
+} from "./automation-detail-search";
 import { automationName, describeNextRun } from "./automation-format";
 import {
   AutomationOverview,
@@ -189,7 +192,7 @@ export function AutomationDetailPage({
   const search: AutomationDetailSearch = validateAutomationDetailSearch(
     useSearch({ strict: false })
   );
-  const tab: AutomationDetailTab = search.tab ?? "runs";
+  const tab: AutomationDetailTab = automationDetailTab(search);
   const selectedRunId = search.run ?? null;
   const [narrowSessionOpen, setNarrowSessionOpen] = React.useState(false);
 
@@ -245,7 +248,7 @@ export function AutomationDetailPage({
       params: { automationId },
       replace: true,
       search: {
-        ...(nextTab === "runs" ? {} : { tab: nextTab }),
+        ...(nextTab === "overview" ? {} : { tab: nextTab }),
         ...(nextRun === null ? {} : { run: nextRun }),
       },
       to: "/automations/$automationId",

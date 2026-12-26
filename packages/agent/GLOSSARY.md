@@ -278,9 +278,9 @@ is outside **Dreaming** and **Transcript Recall**.
 _Avoid_: 定时任务会话、后台会话
 
 **Recurrence Rule (重复规则)**:
-The rule that gives the firing times of an Automation: a fixed interval, a time on each
-day, selected days of the week, or a day of each month. A calendar rule holds the **Time
-Zone** it was written with.
+The rule that gives the firing times of an Automation: a fixed interval, a minute of each
+hour, a time on each day, selected days of the week, or a day of each month. A calendar
+rule holds the **Time Zone** it was written with.
 _Avoid_: cron 表达式、RRULE、Schedule、周期规则、周期表达式
 
 **Steering (插话)**:

@@ -27,6 +27,7 @@ Create an Automation: a task that runs again and again on a cadence, without you
 
 - \`prompt\` is the whole instruction of every run. Write it for a fresh session that did not see this chat.
 - \`daily\`, \`weekly\`, and \`monthly\` take a local time and an IANA time zone. Omit the time zone to use the user's own.
+- \`hourly\` takes \`minute\` from 0 to 59 and an IANA time zone. It fires at that minute of each local hour.
 - \`weekly\` takes ISO weekdays; \`[1,2,3,4,5]\` is every weekday.
 - \`monthly\` takes \`day\` from 1 to 31. A month without the day uses its last day.
 - \`interval\` repeats on an absolute cadence, at least 60 seconds.

@@ -17,6 +17,7 @@ export const WEEKDAY_LABELS = [
 
 /** The words that describe a rule, already translated by the caller. */
 export type RecurrenceWords = {
+  hourly: (minute: string) => string;
   daily: string;
   weekly: string;
   monthly: string;
@@ -50,6 +51,9 @@ export function describeRule(
   every: (unit: "hour" | "minute", count: number) => string
 ): string {
   switch (rule.type) {
+    case "hourly": {
+      return words.hourly(String(rule.minute).padStart(2, "0"));
+    }
     case "daily": {
       return words.daily;
     }

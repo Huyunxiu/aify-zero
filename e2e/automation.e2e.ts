@@ -10,6 +10,7 @@
  * transaction, and it would need a real wall-clock wait here.
  */
 import { expect, test } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import type { AutomationFolder } from "@workspace/agent-client";
 
 import { postRpc, startStack, waitFor } from "./harness";
@@ -37,6 +38,22 @@ const SESSION_TITLE = new RegExp(
   "u"
 );
 
+/** Type a local time into the segment field, in en-US clock order. */
+async function typeTime(
+  page: Page,
+  group: Locator,
+  digits: string
+): Promise<void> {
+  await group.getByRole("spinbutton").first().click();
+  await page.keyboard.type(digits);
+}
+
+/** Commit a date typed in the locale's date order. */
+async function commitDate(input: Locator, text: string): Promise<void> {
+  await input.fill(text);
+  await input.press("Enter");
+}
+
 /** A run row in the sidebar: the same title, followed by the relative time. */
 const SIDEBAR_SESSION_TITLE = new RegExp(
   `\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} · ${TITLE}`,
@@ -51,6 +68,22 @@ const SIDEBAR_SESSION_TITLE = new RegExp(
  * more than the case needs: an exhausted scenario answers 500, so the count has to
  * cover every request the case makes.
  */
+const deferred = (): {
+  readonly promise: Promise<void>;
+  readonly resolve: () => void;
+} => {
+  let settle: (() => void) | undefined;
+  const promise = new Promise<void>((resolve) => {
+    settle = resolve;
+  });
+  return {
+    promise,
+    resolve: () => {
+      settle?.();
+    },
+  };
+};
+
 const ANSWERS_PER_KIND = 8;
 
 test.setTimeout(180_000);
@@ -111,6 +144,7 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     //    here: this Bot has no default model.
     await page.getByRole("button", { name: NEW_AUTOMATION }).first().click();
     const promptBox = page.getByRole("textbox", { name: "Prompt" });
+    const leaveDialog = page.getByRole("alertdialog");
     await promptBox.click();
     await page.keyboard.type(PROMPT);
 
@@ -144,6 +178,41 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     await promptBox.press("Enter");
     await expect(page).toHaveURL(/\/automations\/new$/u);
     await promptBox.fill(PROMPT);
+
+    await page.getByRole("link", { name: "My automations" }).click();
+    await expect(leaveDialog).toBeVisible();
+    await expect(
+      leaveDialog.getByRole("heading", {
+        name: "Save this automation?",
+        exact: true,
+      })
+    ).toBeVisible();
+    await expect(leaveDialog).toContainText(
+      "If you leave without saving, this automation will not be created."
+    );
+    await leaveDialog
+      .getByRole("button", { name: "Cancel", exact: true })
+      .click();
+    await expect(leaveDialog).toHaveCount(0);
+    await expect(page).toHaveURL(/\/automations\/new$/u);
+
+    const newUnsavedBar = page.locator('[data-slot="automation-unsaved-bar"]');
+    await expect(newUnsavedBar).toBeVisible();
+    await newUnsavedBar
+      .getByRole("button", { name: "Cancel", exact: true })
+      .click();
+    await expect(leaveDialog).toBeVisible();
+    await expect(
+      leaveDialog.getByRole("heading", {
+        name: "Save this automation?",
+        exact: true,
+      })
+    ).toBeVisible();
+    await leaveDialog
+      .getByRole("button", { name: "Cancel", exact: true })
+      .click();
+    await expect(leaveDialog).toHaveCount(0);
+    await expect(page).toHaveURL(/\/automations\/new$/u);
 
     // The create page uses the same Overview: the Composer owns the prompt and
     // model, and the Bot and Project pickers sit under it.
@@ -181,6 +250,29 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     await page.keyboard.press("Escape");
 
     const schedule = page.getByRole("radiogroup");
+    const hourSegment = page.getByRole("spinbutton", {
+      name: "hour",
+      exact: true,
+    });
+    await expect(hourSegment).toBeVisible();
+    await hourSegment.click();
+    await page.keyboard.type("1030");
+    await expect(hourSegment).toHaveValue("10");
+    await expect(
+      page.getByRole("spinbutton", { name: "minute", exact: true })
+    ).toHaveValue("30");
+
+    await schedule.getByRole("radio", { name: "Hourly", exact: true }).click();
+    const hourlyMinute = page.getByLabel("Minute of the hour", {
+      exact: true,
+    });
+    await expect(hourlyMinute).toHaveValue("0");
+    await hourlyMinute.fill("30");
+    await expect(
+      schedule.getByRole("radio", { name: "Hourly", exact: true })
+    ).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByText(/Next run/u).first()).toBeVisible();
+
     await schedule.getByRole("radio", { name: "Monthly", exact: true }).click();
     await page.getByLabel("Day of month", { exact: true }).fill("15");
     await expect(
@@ -191,8 +283,44 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     await page
       .getByRole("switch", { name: "Limit to a date range", exact: true })
       .click();
-    await page.getByLabel("Starts", { exact: true }).fill("2099-01-01T00:00");
-    await page.getByLabel("Ends", { exact: true }).fill("2099-12-31T23:59");
+    const startsDate = page.getByLabel("Starts date", { exact: true });
+    const endsDate = page.getByLabel("Ends date", { exact: true });
+    const today = new Intl.DateTimeFormat("en-US", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+    }).format(new Date());
+    await expect(startsDate).toHaveValue(today);
+    await expect(endsDate).toHaveValue(today);
+    await expect(
+      page
+        .getByRole("group", { name: "Starts time", exact: true })
+        .locator('input[type="hidden"]')
+    ).toHaveValue(/^\d{2}:\d{2}$/u);
+    await commitDate(startsDate, "01/01/2099");
+    await commitDate(endsDate, "12/31/2099");
+
+    await page
+      .getByRole("button", { name: "Choose date", exact: true })
+      .first()
+      .click();
+    await expect(
+      page.locator('[data-slot="date-picker-content"]')
+    ).toBeVisible();
+    await page.locator('[data-value="2099-01-15"]').click();
+    await expect(startsDate).toHaveValue("01/15/2099");
+    await commitDate(startsDate, "01/01/2099");
+    await typeTime(
+      page,
+      page.getByRole("group", { name: "Starts time", exact: true }),
+      "1200a"
+    );
+
+    await typeTime(
+      page,
+      page.getByRole("group", { name: "Ends time", exact: true }),
+      "1159p"
+    );
     await expect(page.getByText(/Next run/u).first()).toBeVisible();
 
     await page.locator("#automation-model").click();
@@ -217,8 +345,6 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     await promptBox.click();
     await page.keyboard.press("Control+Enter");
 
-    // 4. A new Automation opens on its own page, on Run history. No run exists
-    //    yet, so there is one Island and no Session beside it.
     await expect(page).toHaveURL(/\/automations\/[0-9a-f-]+$/u, {
       timeout: 20_000,
     });
@@ -254,9 +380,8 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
       page.getByRole("heading", { name: PROMPT, exact: true })
     ).toBeVisible();
     await expect(
-      page.getByRole("radio", { name: /Run history/u })
+      page.getByRole("radio", { name: "Overview", exact: true })
     ).toHaveAttribute("aria-checked", "true");
-    await expect(page.getByText("No runs yet", { exact: true })).toBeVisible();
     const runNowButton = page.getByRole("button", {
       name: "Run now",
       exact: true,
@@ -268,15 +393,6 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     );
     await expect(page.locator(".island:visible")).toHaveCount(1);
 
-    // The page has an Overview view. Its content is a narrow reading column with
-    // the schedule, the instructions, and the access of this Automation.
-    await page.getByRole("radio", { name: "Overview", exact: true }).click();
-    await expect(page).toHaveURL(
-      new RegExp(`/automations/${automationId}\\?tab=overview$`, "u")
-    );
-    await expect(
-      page.getByRole("heading", { name: PROMPT, exact: true })
-    ).toBeVisible();
     await expect(
       page.getByRole("heading", { name: "Trigger", exact: true })
     ).toBeVisible();
@@ -290,6 +406,9 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
       /max-w-3xl/u
     );
     await page.getByRole("radio", { name: /Run history/u }).click();
+    await expect(page).toHaveURL(
+      new RegExp(`/automations/${automationId}\\?tab=runs$`, "u")
+    );
     await expect(
       page.getByRole("radio", { name: /Run history/u })
     ).toHaveAttribute("aria-checked", "true");
@@ -325,12 +444,26 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
       exact: true,
     });
     await expect(nameHeader).toHaveAttribute("data-slot", "table-head");
+    await expect(nameHeader).toHaveCSS("height", "40px");
     await expect(nameHeader).toHaveCSS("text-align", "left");
     await expect(nameHeader).toHaveCSS("border-right-width", "0px");
+    const headerRowBackground = await nameHeader
+      .locator("xpath=ancestor::tr[1]")
+      .evaluate((element) => getComputedStyle(element).backgroundColor);
+    const tableSurfaceBackground = await tableSurface.evaluate(
+      (element) => getComputedStyle(element).backgroundColor
+    );
+    expect(headerRowBackground).toBe(tableSurfaceBackground);
     await expect(
       page.getByRole("columnheader", { name: "Runs", exact: true })
     ).toHaveCSS("text-align", "left");
     const tableRow = page.getByRole("row").filter({ hasText: PROMPT }).first();
+    const tableSwitch = tableRow.getByRole("switch", {
+      name: "Enabled",
+      exact: true,
+    });
+    await expect(tableSwitch).toHaveCSS("height", "18px");
+    await expect(tableSwitch).toHaveCSS("width", "32px");
     await expect(tableRow.locator("th").first()).toHaveCSS(
       "vertical-align",
       "middle"
@@ -345,8 +478,6 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     );
     expect(await readFolders(stack)).toHaveLength(0);
 
-    // The Grid view shows the same Automation as a card. Clicking the card
-    // body opens Run history without a selected run, and Back returns.
     await page.getByRole("radio", { name: "Grid view" }).click();
     const cardPrompt = page
       .locator("article")
@@ -367,6 +498,9 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     await expect(page).toHaveURL(
       new RegExp(`/automations/${automationId}$`, "u")
     );
+    await expect(
+      page.getByRole("radio", { name: "Overview", exact: true })
+    ).toHaveAttribute("aria-checked", "true");
     await expect(page.locator(".island:visible")).toHaveCount(1);
     await page.getByRole("link", { name: "My automations" }).click();
     await expect(page).toHaveURL(/\/automations$/u);
@@ -392,6 +526,12 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
       "aria-checked",
       "true"
     );
+    const enabledSwitch = page.getByRole("switch", {
+      name: "Enabled",
+      exact: true,
+    });
+    await expect(enabledSwitch).toHaveCSS("height", "16px");
+    await expect(enabledSwitch).toHaveCSS("width", "28px");
     await expect(
       page.getByRole("radio", { name: "Monthly", exact: true })
     ).toHaveAttribute("aria-checked", "true");
@@ -401,12 +541,22 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     await expect(
       page.getByRole("switch", { name: "Limit to a date range", exact: true })
     ).toHaveAttribute("aria-checked", "true");
-    await expect(page.getByLabel("Starts", { exact: true })).toHaveValue(
-      "2099-01-01T00:00"
+    await expect(page.getByLabel("Starts date", { exact: true })).toHaveValue(
+      "01/01/2099"
     );
-    await expect(page.getByLabel("Ends", { exact: true })).toHaveValue(
-      "2099-12-31T23:59"
+    await expect(page.getByLabel("Ends date", { exact: true })).toHaveValue(
+      "12/31/2099"
     );
+    await expect(
+      page
+        .getByRole("group", { name: "Starts time", exact: true })
+        .locator('input[type="hidden"]')
+    ).toHaveValue("00:00");
+    await expect(
+      page
+        .getByRole("group", { name: "Ends time", exact: true })
+        .locator('input[type="hidden"]')
+    ).toHaveValue("23:59");
     await expect(page.getByRole("textbox", { name: "Prompt" })).toContainText(
       PROMPT
     );
@@ -416,11 +566,74 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     await expect(unsavedBar).toBeVisible();
     await expect(unsavedBar).toHaveClass(/sticky/u);
     await expect(unsavedBar).toContainText("You have unsaved changes");
-    await unsavedBar.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(unsavedBar).toHaveCount(0);
+
+    await page.getByRole("radio", { name: /Run history/u }).click();
+    await expect(leaveDialog).toBeVisible();
+    await expect(
+      leaveDialog.getByRole("heading", {
+        name: "Save changes to this automation?",
+        exact: true,
+      })
+    ).toBeVisible();
+    await expect(leaveDialog).toContainText(
+      "If you leave without saving, your changes will be lost."
+    );
+    await expect(leaveDialog).toHaveAttribute("data-size", "default");
+    const [discardBox, cancelBox, saveBox] = await Promise.all([
+      leaveDialog
+        .getByRole("button", { name: "Discard", exact: true })
+        .boundingBox(),
+      leaveDialog
+        .getByRole("button", { name: "Cancel", exact: true })
+        .boundingBox(),
+      leaveDialog
+        .getByRole("button", { name: "Save", exact: true })
+        .boundingBox(),
+    ]);
+    if (discardBox === null || cancelBox === null || saveBox === null) {
+      throw new Error("the leave dialog has no footer button box");
+    }
+    expect(discardBox.x).toBeLessThan(cancelBox.x);
+    expect(cancelBox.x).toBeLessThan(saveBox.x);
+    await leaveDialog
+      .getByRole("button", { name: "Cancel", exact: true })
+      .click();
+    await expect(leaveDialog).toHaveCount(0);
     await expect(page).toHaveURL(
       new RegExp(`/automations/${automationId}\\?tab=overview$`, "u")
     );
+    await expect(unsavedBar).toBeVisible();
+
+    const updateArrived = deferred();
+    const updateReleased = deferred();
+    const updateRoute = "**/api/rpc/automation/update";
+    await page.route(updateRoute, async (route) => {
+      updateArrived.resolve();
+      await updateReleased.promise;
+      await route.continue();
+    });
+
+    await page.getByRole("radio", { name: /Run history/u }).click();
+    await expect(leaveDialog).toBeVisible();
+    await leaveDialog
+      .getByRole("button", { name: "Save", exact: true })
+      .click();
+    await updateArrived.promise;
+    await page.waitForTimeout(300);
+    await expect(leaveDialog).toBeVisible();
+    await expect(
+      leaveDialog.getByRole("button", { name: /Save/u })
+    ).toBeDisabled();
+    await expect(page).toHaveURL(
+      new RegExp(`/automations/${automationId}\\?tab=overview$`, "u")
+    );
+    updateReleased.resolve();
+    await expect(leaveDialog).toHaveCount(0);
+    await expect(
+      page.getByRole("radio", { name: /Run history/u })
+    ).toHaveAttribute("aria-checked", "true");
+    await page.unroute(updateRoute);
+    await page.getByRole("radio", { name: "Overview", exact: true }).click();
     await expect(
       page.getByRole("heading", { name: AUTOMATION_NAME, exact: true })
     ).toBeVisible();
@@ -444,8 +657,17 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     await unsavedBar.getByRole("button", { name: "Save", exact: true }).click();
     await expect(unsavedBar).toHaveCount(0);
 
+    await page.getByRole("textbox", { name: "Name" }).fill("Discarded name");
+    await expect(unsavedBar).toBeVisible();
     await page.getByRole("link", { name: "My automations" }).click();
+    await expect(leaveDialog).toBeVisible();
+    await leaveDialog
+      .getByRole("button", { name: "Discard", exact: true })
+      .click();
     await expect(page).toHaveURL(/\/automations$/u);
+    await expect(
+      page.getByRole("row").filter({ hasText: AUTOMATION_NAME }).first()
+    ).toBeVisible();
 
     // 7. Run it now. The firing starts a run session and moves nothing else.
     const refreshedRow = page
@@ -478,8 +700,6 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
 
     expect(unread).toBeGreaterThanOrEqual(1);
 
-    // 9. Clicking the row opens Run history with no run selected. Choosing a
-    //    run shows its Session in a second Island beside the page.
     const openedRow = page.getByRole("row").filter({ hasText: PROMPT }).first();
     await openedRow.getByText(PROMPT, { exact: true }).click();
     await expect(page).toHaveURL(
@@ -488,7 +708,14 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     await expect(
       page.getByRole("heading", { name: AUTOMATION_NAME, exact: true })
     ).toBeVisible();
+    await expect(
+      page.getByRole("radio", { name: "Overview", exact: true })
+    ).toHaveAttribute("aria-checked", "true");
     await expect(page.locator(".island:visible")).toHaveCount(1);
+    await page.getByRole("radio", { name: /Run history/u }).click();
+    await expect(
+      page.getByRole("radio", { name: /Run history/u })
+    ).toHaveAttribute("aria-checked", "true");
 
     const runRow = page.getByRole("button", { name: SESSION_TITLE }).first();
     await expect(runRow).toBeVisible({ timeout: 30_000 });
@@ -499,8 +726,6 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     await expect(page.getByText(ANSWER)).toBeVisible({ timeout: 60_000 });
     await expect(page.getByText(NOTICE_MARKER)).toBeVisible();
 
-    // The draft lives above the Island layout: it survives a view switch and the
-    // selected run that remounts the panes.
     await page.getByRole("radio", { name: "Overview" }).click();
     const overviewName = page.getByRole("textbox", { name: "Name" });
     await expect(overviewName).toHaveValue(AUTOMATION_NAME);
@@ -508,11 +733,12 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     const draftBar = page.locator('[data-slot="automation-unsaved-bar"]');
     await expect(draftBar).toBeVisible();
     await page.getByRole("radio", { name: /Run history/u }).click();
-    await expect(page.locator(".island:visible")).toHaveCount(2);
-    await page.getByRole("radio", { name: "Overview" }).click();
-    await expect(page.getByRole("textbox", { name: "Name" })).toHaveValue(
-      "Draft name"
-    );
+    await expect(leaveDialog).toBeVisible();
+    await leaveDialog
+      .getByRole("button", { name: "Cancel", exact: true })
+      .click();
+    await expect(leaveDialog).toHaveCount(0);
+    await expect(overviewName).toHaveValue("Draft name");
     await expect(draftBar).toBeVisible();
     await draftBar.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(page.getByRole("textbox", { name: "Name" })).toHaveValue(
@@ -568,10 +794,10 @@ test("Automation: the subpage creates one → a run opens beside it → the fold
     await expect(page).toHaveURL(
       new RegExp(`/automations/${automationId}$`, "u")
     );
-    await expect(page.locator(".island:visible")).toHaveCount(1);
     await expect(
-      page.getByRole("button", { name: SESSION_TITLE }).first()
-    ).not.toHaveAttribute("aria-current", "true");
+      page.getByRole("radio", { name: "Overview", exact: true })
+    ).toHaveAttribute("aria-checked", "true");
+    await expect(page.locator(".island:visible")).toHaveCount(1);
 
     // 11. Delete the Automation: the row and its runs go, through the
     //     confirmation.
@@ -656,8 +882,7 @@ test("Automation: a sub-minute window keeps its bounds and drives the preview", 
       "aria-checked",
       "true"
     );
-    const starts = page.getByLabel("Starts", { exact: true });
-    await expect(starts).toBeVisible();
+    await expect(page.getByLabel("Starts date", { exact: true })).toBeVisible();
 
     const nextDue = Date.parse("2099-01-02T00:00:00Z");
     const nextDay = new Intl.DateTimeFormat("en-US", {
@@ -704,12 +929,21 @@ test("Automation: a sub-minute window keeps its bounds and drives the preview", 
       startsAt,
     });
 
-    await page
-      .getByLabel("Ends", { exact: true })
-      .fill(await starts.inputValue());
+    await commitDate(
+      page.getByLabel("Ends date", { exact: true }),
+      "01/01/2098"
+    );
+    const windowHintRow = page
+      .getByText("Both ends count. Leave a field empty to skip that bound.", {
+        exact: true,
+      })
+      .locator("xpath=..");
     await expect(
-      page.getByText("Check the dates. The end cannot be before the start.")
+      windowHintRow.getByText(
+        "Check the dates. The end cannot be before the start."
+      )
     ).toBeVisible();
+    await expect(windowHintRow).toHaveCSS("justify-content", "space-between");
   } catch (error) {
     failed = true;
     throw error;

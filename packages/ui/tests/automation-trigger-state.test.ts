@@ -6,6 +6,7 @@ import {
   triggerDraftProblems,
   triggerDraftRecurrence,
   triggerDraftWindow,
+  triggerDraftWindowOn,
   triggerPreviewFrom,
 } from "../src/blocks/automations/automation-trigger-state";
 
@@ -99,6 +100,22 @@ describe(triggerDraftFromAutomation, () => {
     });
     expect(triggerPreviewFrom(draft, automation, now)).toBe(automation.dueAt);
   });
+
+  test("reads and writes the minute of an hourly rule", () => {
+    const automation = fixture({
+      recurrence: { minute: 30, timeZone: "Asia/Shanghai", type: "hourly" },
+    });
+    const draft = triggerDraftFromAutomation(automation);
+
+    expect(draft.recurrenceKind).toBe("hourly");
+    expect(draft.minute).toBe(30);
+    expect(triggerDraftProblems(draft, automation)).toStrictEqual([]);
+    expect(triggerDraftRecurrence(draft, "Asia/Shanghai")).toStrictEqual({
+      minute: 30,
+      timeZone: "Asia/Shanghai",
+      type: "hourly",
+    });
+  });
 });
 
 describe(triggerDraftWindow, () => {
@@ -121,6 +138,31 @@ describe(triggerDraftWindow, () => {
     expect(
       triggerDraftWindow({ ...draft, windowEnabled: false }, automation)
     ).toStrictEqual({ endsAt: null, startsAt: null });
+  });
+});
+
+describe(triggerDraftWindowOn, () => {
+  test("starts an empty window at the current local minute", () => {
+    const now = new Date(2026, 11, 25, 10, 3, 45).getTime();
+
+    expect(
+      triggerDraftWindowOn(triggerDraftFromAutomation(null), now)
+    ).toStrictEqual({
+      endsAt: "2026-12-25T10:03",
+      startsAt: "2026-12-25T10:03",
+      windowEnabled: true,
+    });
+  });
+
+  test("keeps a window that already has a bound", () => {
+    const draft = {
+      ...triggerDraftFromAutomation(null),
+      startsAt: "2026-12-25T09:00",
+    };
+
+    expect(triggerDraftWindowOn(draft, Date.now())).toStrictEqual({
+      windowEnabled: true,
+    });
   });
 });
 
@@ -263,6 +305,23 @@ describe(triggerDraftProblems, () => {
         null
       )
     ).toContain("at");
+  });
+
+  test("accepts a minute of the hour and refuses one outside it", () => {
+    const base = triggerDraftFromAutomation(null);
+
+    expect(
+      triggerDraftProblems(
+        { ...base, minute: 30, recurrenceKind: "hourly" },
+        null
+      )
+    ).toStrictEqual([]);
+    expect(
+      triggerDraftProblems(
+        { ...base, minute: 60, recurrenceKind: "hourly" },
+        null
+      )
+    ).toContain("minute");
   });
 });
 

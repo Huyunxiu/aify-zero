@@ -115,6 +115,7 @@ function useRecurrenceWords(): RecurrenceWords {
   const { t } = useTranslation();
 
   return {
+    hourly: (minute) => t("automations.hourlyAt", { minute }),
     daily: t("automations.form.recurrenceDaily"),
     weekly: t("automations.form.recurrenceWeekly"),
     monthly: t("automations.form.recurrenceMonthly"),
@@ -354,25 +355,27 @@ function AutomationTable({ items }: { readonly items: AutomationItem[] }) {
       containerClassName="rounded-xl bg-card"
       onClick={openRow}
     >
-      <TableHeader>
+      <TableHeader className="[&_tr]:bg-card [&_tr:hover]:bg-card">
         <TableRow>
-          <TableHead scope="col">{t("automations.columnName")}</TableHead>
-          <TableHead className="hidden md:table-cell" scope="col">
+          <TableHead className="h-10" scope="col">
+            {t("automations.columnName")}
+          </TableHead>
+          <TableHead className="hidden h-10 md:table-cell" scope="col">
             {t("automations.columnSchedule")}
           </TableHead>
-          <TableHead className="hidden sm:table-cell" scope="col">
+          <TableHead className="hidden h-10 sm:table-cell" scope="col">
             {t("automations.columnBot")}
           </TableHead>
-          <TableHead className="hidden lg:table-cell" scope="col">
+          <TableHead className="hidden h-10 lg:table-cell" scope="col">
             {t("automations.columnProject")}
           </TableHead>
-          <TableHead className="hidden sm:table-cell" scope="col">
+          <TableHead className="hidden h-10 sm:table-cell" scope="col">
             {t("automations.columnRuns")}
           </TableHead>
-          <TableHead className="hidden lg:table-cell" scope="col">
+          <TableHead className="hidden h-10 lg:table-cell" scope="col">
             {t("automations.columnNext")}
           </TableHead>
-          <TableHead scope="col">
+          <TableHead className="h-10" scope="col">
             <span className="sr-only">{t("automations.actions")}</span>
           </TableHead>
         </TableRow>

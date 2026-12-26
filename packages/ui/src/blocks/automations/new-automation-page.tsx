@@ -35,6 +35,7 @@ export function NewAutomationPage() {
                 onCancel={leave}
                 onSaved={(saved) => {
                   void navigate({
+                    ignoreBlocker: true,
                     params: { automationId: saved.id },
                     replace: true,
                     search: {},

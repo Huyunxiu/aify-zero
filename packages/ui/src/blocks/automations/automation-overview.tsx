@@ -1,4 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useBlocker } from "@tanstack/react-router";
+import type { ShouldBlockFn } from "@tanstack/react-router";
 import {
   AUTOMATION_NAME_MAX_LENGTH,
   DEFAULT_APPROVAL_POLICY,
@@ -16,6 +18,16 @@ import { getErrorMessage } from "@workspace/shared/errors";
 import type { ModelRef } from "@workspace/shared/model";
 import { BotAvatar } from "@workspace/ui/blocks/bot-avatar";
 import { RelativeTime } from "@workspace/ui/blocks/relative-time";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@workspace/ui/components/alert-dialog";
 import { Button } from "@workspace/ui/components/button";
 import { FieldError } from "@workspace/ui/components/field";
 import { Input } from "@workspace/ui/components/input";
@@ -46,6 +58,10 @@ import type { AgentCommand, AgentSkill, ComposerQuestion } from "../composer";
 import { ProjectSelect } from "../project-select";
 import { textToJSONContent } from "../prompt-tag";
 import { invalidateAutomationReads } from "./automation-actions";
+import {
+  automationDetailTab,
+  validateAutomationDetailSearch,
+} from "./automation-detail-search";
 import { automationPromptIssues } from "./automation-prompt";
 import { AutomationTriggerEditor } from "./automation-trigger";
 import {
@@ -117,6 +133,15 @@ const serialize = (draft: Draft): string =>
 
 const labelOf = (labels: ReadonlyMap<string, string>, value: unknown): string =>
   labels.get(String(value)) ?? "";
+
+const leaveTabOf = (search: unknown): "overview" | "runs" => {
+  const record =
+    typeof search === "object" && search !== null
+      ? (search as Record<string, unknown>)
+      : {};
+
+  return automationDetailTab(validateAutomationDetailSearch(record));
+};
 
 const NO_COMMANDS: AgentCommand[] = [];
 
@@ -339,6 +364,34 @@ export function AutomationOverview({
   const bot = bots.find((item) => item.id === draft.botId);
   const botName = bot?.name ?? draft.botId;
   const dirty = serialize(draft) !== serialize(baseline);
+  const dirtyRef = React.useRef(dirty);
+  React.useEffect(() => {
+    dirtyRef.current = dirty;
+  }, [dirty]);
+  const skipOnSavedRef = React.useRef(false);
+  const shouldBlockLeave = React.useCallback<ShouldBlockFn>(
+    ({ current, next }) => {
+      if (!dirtyRef.current) {
+        return false;
+      }
+
+      if (current.pathname === next.pathname) {
+        return (
+          leaveTabOf(current.search) === "overview" &&
+          leaveTabOf(next.search) === "runs"
+        );
+      }
+
+      return true;
+    },
+    []
+  );
+  const beforeUnload = React.useCallback(() => dirtyRef.current, []);
+  const leaveBlocker = useBlocker({
+    enableBeforeUnload: beforeUnload,
+    shouldBlockFn: shouldBlockLeave,
+    withResolver: true,
+  });
   const modelRef =
     draft.modelKey === INHERIT
       ? undefined
@@ -471,7 +524,9 @@ export function AutomationOverview({
         setPromptRevision((value) => value + 1);
       }
       await invalidateAutomationReads(queryClient, saved.automation.id);
-      onSaved?.(saved.automation);
+      if (!skipOnSavedRef.current) {
+        onSaved?.(saved.automation);
+      }
     },
   });
 
@@ -518,15 +573,45 @@ export function AutomationOverview({
     void persist(draftRef.current).catch(() => undefined);
   };
 
+  const resetDraft = (): void => {
+    setDraft(baseline);
+    setErrors({});
+    setPromptRevision((value) => value + 1);
+  };
+
   const cancel = (): void => {
     if (onCancel !== undefined) {
       onCancel();
       return;
     }
 
-    setDraft(baseline);
-    setErrors({});
-    setPromptRevision((value) => value + 1);
+    resetDraft();
+  };
+
+  const discardAndLeave = (): void => {
+    if (leaveBlocker.status !== "blocked") {
+      return;
+    }
+
+    resetDraft();
+    leaveBlocker.proceed();
+  };
+
+  const saveAndLeave = async (): Promise<void> => {
+    if (leaveBlocker.status !== "blocked") {
+      return;
+    }
+
+    skipOnSavedRef.current = automation === null;
+
+    try {
+      await persist(draftRef.current);
+      leaveBlocker.proceed();
+    } catch {
+      leaveBlocker.reset();
+    } finally {
+      skipOnSavedRef.current = false;
+    }
   };
 
   const submitLabel =
@@ -727,6 +812,51 @@ export function AutomationOverview({
           </div>
         </div>
       ) : null}
+
+      <AlertDialog
+        onOpenChange={(open) => {
+          if (!open && leaveBlocker.status === "blocked") {
+            leaveBlocker.reset();
+          }
+        }}
+        open={leaveBlocker.status === "blocked"}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {automation === null
+                ? t("automations.leaveTitleNew")
+                : t("automations.leaveTitle")}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {automation === null
+                ? t("automations.leaveDescriptionNew")
+                : t("automations.leaveDescription")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogAction
+              disabled={saveMutation.isPending}
+              onClick={discardAndLeave}
+              variant="destructive"
+            >
+              {t("automations.discard")}
+            </AlertDialogAction>
+            <AlertDialogCancel disabled={saveMutation.isPending}>
+              {t("automations.cancel")}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              disabled={saveMutation.isPending || saveBlocked}
+              loading={saveMutation.isPending}
+              onClick={() => {
+                void saveAndLeave();
+              }}
+            >
+              {t("automations.save")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
