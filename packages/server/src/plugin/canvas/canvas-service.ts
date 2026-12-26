@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import type { CallToolResult } from "@ai-sdk/mcp";
 import { splitMcpToolName } from "@workspace/agent/mcp";
@@ -84,6 +84,46 @@ export function createPluginCanvasService(options: PluginCanvasServiceOptions) {
     resolveSessionScope,
     callAuthorizedTool,
   } = options;
+  type ViewBinding = {
+    readonly sessionId: string;
+    readonly canonicalId: string;
+    readonly viewId: string;
+    readonly serverKey: string;
+    readonly rootPath: string;
+    readonly snapshotId?: string;
+  };
+  const bindings = new Map<string, ViewBinding>();
+
+  const buildPluginViewDescriptors = (
+    sessionId?: string
+  ): {
+    descriptors: (PluginViewDescriptor & { rootPath?: string })[];
+    roots: Map<string, string>;
+  } => {
+    const descriptors = listAllViewDescriptors();
+    const roots = new Map<string, string>();
+    for (const def of builtInPlugins.list()) {
+      if (def.rootPath !== undefined) {
+        roots.set(`builtin:${def.canonicalId}`, def.rootPath);
+      } else {
+        roots.set(`builtin:${def.canonicalId}`, def.dataDir);
+      }
+    }
+    for (const { record, snapshot } of pluginService.listLoadedRecords()) {
+      roots.set(record.installId, snapshot.rootPath);
+    }
+    void sessionId;
+    return {
+      descriptors: descriptors.map((d) => ({
+        ...d,
+        ...(d.installId === undefined
+          ? {}
+          : { rootPath: roots.get(d.installId) }),
+        ...(d.installId === undefined ? {} : { serverKey: d.serverKey }),
+      })),
+      roots,
+    };
+  };
 
   const listAllViewDescriptors = (input?: {
     readonly botPlugins?: {
@@ -202,8 +242,8 @@ export function createPluginCanvasService(options: PluginCanvasServiceOptions) {
       readonly toolInput: unknown;
       readonly redactedResult: CallToolResult;
     }): PluginViewUiRef | undefined {
-      const descriptors = listAllViewDescriptors();
-      const matched = descriptors.find((d) => {
+      const viewRoot = buildPluginViewDescriptors(input.sessionId);
+      const matched = viewRoot.descriptors.find((d) => {
         if (d.slot !== "toolView") {
           return false;
         }
@@ -233,20 +273,39 @@ export function createPluginCanvasService(options: PluginCanvasServiceOptions) {
             ? matched.entry
             : undefined;
 
-      if (!matched && !resourceUri) {
-        return undefined;
-      }
-
       const canonicalId =
         matched?.canonicalId ??
         input.serverCanonicalId ??
         `mcp:${input.serverName}`;
+      const declaredView =
+        matched === undefined && resourceUri === undefined
+          ? findViewWithRoot(canonicalId, input.toolName)
+          : null;
+      if (
+        declaredView !== null &&
+        input.serverKey !== undefined &&
+        input.serverKey !== declaredView.descriptor.serverKey
+      ) {
+        return undefined;
+      }
+      if (!matched && !resourceUri && !declaredView) {
+        return undefined;
+      }
       const viewId = matched?.viewId ?? input.toolName;
       const serverKey =
         matched?.serverKey ?? input.serverKey ?? input.serverName;
 
-      const entry = matched?.entry ?? resourceUri!;
-      const trust = matched?.trust ?? "plugin";
+      const entry =
+        matched?.entry ??
+        resourceUri ??
+        (declaredView !== null
+          ? `plugin-canvas://${canonicalId}/${viewId}`
+          : undefined);
+      if (entry === undefined) {
+        return undefined;
+      }
+      const trust =
+        matched?.trust ?? declaredView?.descriptor.trust ?? "plugin";
       const snapshot = snapshots.save({
         sessionId: input.sessionId,
         canonicalId,
@@ -262,8 +321,28 @@ export function createPluginCanvasService(options: PluginCanvasServiceOptions) {
       if (!snapshot) {
         return undefined;
       }
-
+      const captured = {
+        sessionId: input.sessionId,
+        canonicalId,
+        viewId,
+        serverKey,
+        ...(matched?.rootPath === undefined
+          ? {}
+          : { rootPath: matched.rootPath }),
+      };
+      const bindingKey = randomUUID();
+      const rootPath =
+        matched?.rootPath ??
+        (matched === undefined
+          ? findViewWithRoot(canonicalId, viewId)?.rootPath
+          : buildPluginViewDescriptors().roots.get(matched.installId ?? "")) ??
+        "";
+      snapshots.setCaptureBinding(input.sessionId, bindingKey, {
+        ...captured,
+        rootPath,
+      });
       return {
+        bindingId: bindingKey,
         snapshotId: snapshot.snapshotId,
         viewHandle: buildViewHandle(canonicalId, viewId, snapshot.snapshotId),
         ...(matched?.installId === undefined
@@ -278,6 +357,9 @@ export function createPluginCanvasService(options: PluginCanvasServiceOptions) {
         serverKey,
         serverName: input.serverName,
         toolName: input.toolName,
+        ...(matched?.rootPath === undefined
+          ? {}
+          : { rootPath: matched.rootPath }),
         ...(matched?.allowedTools === undefined
           ? {}
           : { allowedTools: matched.allowedTools }),
@@ -306,10 +388,13 @@ export function createPluginCanvasService(options: PluginCanvasServiceOptions) {
       readonly serverKey?: string;
       readonly allowedTools?: readonly string[];
       readonly csp?: PluginViewDescriptor["csp"];
-      readonly rootPath?: string;
+      readonly permissions?: readonly string[];
+      readonly sessionId?: string;
     } | null {
       const found = findViewWithRoot(input.canonicalId, input.viewId);
       if (found) {
+        // Emit only the view contract, not the filesystem location.
+
         const { descriptor, rootPath } = found;
         return {
           ...(descriptor.installId === undefined
@@ -330,6 +415,9 @@ export function createPluginCanvasService(options: PluginCanvasServiceOptions) {
             : { allowedTools: descriptor.allowedTools }),
           ...(descriptor.csp === undefined ? {} : { csp: descriptor.csp }),
           ...(rootPath === undefined ? {} : { rootPath }),
+          ...(input.sessionId === undefined
+            ? {}
+            : { sessionId: input.sessionId }),
         };
       }
       if (input.sessionId === undefined || input.snapshotId === undefined) {
@@ -353,6 +441,72 @@ export function createPluginCanvasService(options: PluginCanvasServiceOptions) {
           : { resourceUri: snapshot.resourceUri }),
         trust: snapshot.trust ?? "plugin",
         serverKey: snapshot.serverKey,
+        ...(snapshot.allowedTools === undefined
+          ? {}
+          : { allowedTools: snapshot.allowedTools }),
+        ...(snapshot.rootPath === undefined
+          ? {}
+          : { rootPath: snapshot.rootPath }),
+      };
+    },
+
+    createStandaloneTicket(input: {
+      readonly canonicalId: string;
+      readonly viewId: string;
+      readonly approvedDomains?: readonly string[];
+      readonly htmlContent?: string;
+      readonly serverOrigin?: string;
+      readonly useProxyWrapper?: boolean;
+    }): {
+      readonly ticket: string;
+      readonly renderUrl: string;
+      readonly trust: "plugin" | "untrusted-content";
+      readonly expiresAt: number;
+      readonly bindingAuthority: string;
+      readonly rootPath?: string;
+      readonly entry: string;
+      readonly serverKey?: string;
+      readonly canonicalId: string;
+      readonly viewId: string;
+    } | null {
+      const found = findViewWithRoot(input.canonicalId, input.viewId);
+      if (!found) {
+        return null;
+      }
+      const { descriptor, rootPath } = found;
+      const { trust } = descriptor;
+      const ticket = tickets.mint({
+        canonicalId: descriptor.canonicalId,
+        viewId: descriptor.viewId,
+        entry: descriptor.entry,
+        trust,
+        ...(rootPath === undefined ? {} : { rootPath }),
+        ...(descriptor.serverKey === undefined
+          ? {}
+          : { serverKey: descriptor.serverKey }),
+        ...(descriptor.entry.startsWith("ui://")
+          ? { resourceUri: descriptor.entry }
+          : {}),
+        approvedDomains:
+          trust === "plugin" ? (input.approvedDomains ?? []) : [],
+        ...(trust === "plugin" && input.htmlContent !== undefined
+          ? { htmlContent: input.htmlContent }
+          : {}),
+      });
+      const base = `/api/plugin-sandbox/render/${encodeURIComponent(ticket.ticket)}`;
+      return {
+        ticket: ticket.ticket,
+        renderUrl: input.useProxyWrapper ? `${base}?proxy=1` : base,
+        trust,
+        expiresAt: ticket.expiresAt,
+        canonicalId: ticket.canonicalId,
+        viewId: ticket.viewId,
+        bindingAuthority: `${descriptor.canonicalId}:`,
+        entry: descriptor.entry,
+        ...(rootPath === undefined ? {} : { rootPath }),
+        ...(descriptor.serverKey === undefined
+          ? {}
+          : { serverKey: descriptor.serverKey }),
       };
     },
 
@@ -364,69 +518,159 @@ export function createPluginCanvasService(options: PluginCanvasServiceOptions) {
       readonly approvedDomains?: readonly string[];
       readonly serverOrigin?: string;
       readonly htmlContent?: string;
+      readonly bindingId?: string;
       readonly useProxyWrapper?: boolean;
     }): {
       readonly ticket: string;
       readonly renderUrl: string;
       readonly trust: "plugin" | "untrusted-content";
       readonly expiresAt: number;
+      readonly bindingAuthority: string;
+      readonly rootPath?: string;
+      readonly serverKey?: string;
+      readonly installId?: string;
+      readonly entry: string;
+      readonly resourceUri?: string;
+      readonly allowedTools?: readonly string[];
+      readonly csp?: PluginViewDescriptor["csp"];
+      readonly permissions?: readonly string[];
+      readonly canonicalId: string;
+      readonly viewId: string;
     } | null {
-      const target = this.resolveViewTarget({
-        ...(input.sessionId === undefined
-          ? {}
-          : { sessionId: input.sessionId }),
-        canonicalId: input.canonicalId,
-        viewId: input.viewId,
-        ...(input.snapshotId === undefined
-          ? {}
-          : { snapshotId: input.snapshotId }),
-      });
-      if (!target) {
+      if (input.bindingId === undefined) {
+        if (input.sessionId !== undefined) {
+          return null;
+        }
+        return this.createStandaloneTicket(input);
+      }
+      if (input.sessionId === undefined) {
         return null;
       }
-
-      const ticket = tickets.mint({
-        ...(input.sessionId === undefined
-          ? {}
-          : { sessionId: input.sessionId }),
-        ...(target.installId === undefined
-          ? {}
-          : { installId: target.installId }),
-        canonicalId: target.canonicalId,
-        viewId: target.viewId,
-        entry: target.entry,
-        ...(target.rootPath === undefined ? {} : { rootPath: target.rootPath }),
-        trust: target.trust,
-        ...(target.serverKey === undefined
-          ? {}
-          : { serverKey: target.serverKey }),
-        ...(target.resourceUri === undefined
-          ? {}
-          : { resourceUri: target.resourceUri }),
-        ...(target.allowedTools === undefined
-          ? {}
-          : { allowedTools: target.allowedTools }),
-        ...(target.csp === undefined ? {} : { csp: target.csp }),
-        approvedDomains: input.approvedDomains ?? [],
-        ...(input.serverOrigin === undefined
-          ? {}
-          : { serverOrigin: input.serverOrigin }),
-        ...(input.htmlContent === undefined
-          ? {}
-          : { htmlContent: input.htmlContent }),
+      const captured = snapshots.getCaptureBinding(
+        input.sessionId,
+        input.bindingId
+      );
+      const bound = bindings.get(input.bindingId);
+      if (!captured && !bound) {
+        return null;
+      }
+      const original = (bound ?? captured)!;
+      if (
+        original.sessionId !== input.sessionId ||
+        original.canonicalId !== input.canonicalId ||
+        original.viewId !== input.viewId
+      ) {
+        return null;
+      }
+      const live = this.resolveViewTarget({
+        sessionId: input.sessionId,
+        canonicalId: original.canonicalId,
+        viewId: original.viewId,
+        ...(captured !== undefined && input.snapshotId !== undefined
+          ? { snapshotId: input.snapshotId }
+          : {}),
       });
-
+      if (!live) {
+        return null;
+      }
+      if (captured && live.serverKey !== captured.serverKey) {
+        return null;
+      }
+      if (
+        captured &&
+        findViewWithRoot(live.canonicalId, live.viewId) === null
+      ) {
+        return null;
+      }
+      const trust =
+        captured !== undefined || live.trust === "untrusted-content"
+          ? ("untrusted-content" as const)
+          : (live.trust ?? ("plugin" as const));
+      const rootPath =
+        bound?.rootPath ??
+        captured?.rootPath ??
+        findViewWithRoot(live.canonicalId, live.viewId)?.rootPath;
+      const bindingId = randomUUID();
+      if (rootPath !== undefined) {
+        bindings.set(bindingId, {
+          sessionId: input.sessionId,
+          canonicalId: captured?.canonicalId ?? live.canonicalId,
+          viewId: captured?.viewId ?? live.viewId,
+          serverKey: captured?.serverKey ?? live.serverKey ?? "",
+          rootPath,
+          ...(captured === undefined ? {} : { snapshotId: input.snapshotId }),
+        });
+      }
+      const ticket = tickets.mint({
+        sessionId: input.sessionId,
+        ...(live.installId === undefined ? {} : { installId: live.installId }),
+        canonicalId: live.canonicalId,
+        viewId: live.viewId,
+        entry: live.entry,
+        trust,
+        ...(live.resourceUri === undefined
+          ? {}
+          : { resourceUri: live.resourceUri }),
+        ...(live.allowedTools === undefined
+          ? {}
+          : { allowedTools: live.allowedTools }),
+        ...(live.csp === undefined ? {} : { csp: live.csp }),
+        ...(trust === "untrusted-content" && input.htmlContent !== undefined
+          ? { htmlContent: input.htmlContent }
+          : {}),
+        bindingId,
+        ...(rootPath === undefined ? {} : { rootPath }),
+        approvedDomains:
+          trust === "plugin" ? (input.approvedDomains ?? []) : [],
+      });
+      if (captured !== undefined) {
+        snapshots.deleteCaptureBinding(input.sessionId, input.bindingId);
+      }
       const base = `/api/plugin-sandbox/render/${encodeURIComponent(ticket.ticket)}`;
       return {
-        ticket: ticket.ticket,
+        ...ticket,
         renderUrl: input.useProxyWrapper ? `${base}?proxy=1` : base,
-        trust: target.trust,
-        expiresAt: ticket.expiresAt,
+        bindingAuthority: `${input.bindingId}:${bindingId}`,
+        canonicalId: ticket.canonicalId,
+        viewId: ticket.viewId,
+        serverKey: live.serverKey,
+        ...(live.installId === undefined ? {} : { installId: live.installId }),
+        ...(live.resourceUri === undefined
+          ? {}
+          : { resourceUri: live.resourceUri }),
+        ...(live.allowedTools === undefined
+          ? {}
+          : { allowedTools: live.allowedTools }),
+        ...(live.csp === undefined ? {} : { csp: live.csp }),
       };
+    },
+
+    getViewBinding(
+      canonicalId: string,
+      viewId: string
+    ): ViewBinding | undefined {
+      for (const binding of bindings.values()) {
+        if (binding.canonicalId === canonicalId && binding.viewId === viewId) {
+          return binding;
+        }
+      }
+      return undefined;
     },
 
     getToolSnapshot(sessionId: string, snapshotId: string) {
       return snapshots.get(sessionId, snapshotId);
+    },
+
+    /** Resolve only the host-issued authority that a page presents. */
+    confirmMount(handle: string): ViewBinding | undefined {
+      const binding = bindings.get(handle.slice(handle.indexOf(":") + 1));
+      return binding === undefined
+        ? undefined
+        : this.getRenderAuthority(handle);
+    },
+
+    getRenderAuthority(handle: string): ViewBinding | undefined {
+      return bindings.get(handle.slice(handle.indexOf(":") + 1));
     },
 
     /**
@@ -441,6 +685,7 @@ export function createPluginCanvasService(options: PluginCanvasServiceOptions) {
       readonly sessionId?: string;
       readonly canonicalId: string;
       readonly viewId: string;
+      readonly bindingId?: string;
       readonly serverKey?: string;
       readonly toolName: string;
       readonly args: Record<string, unknown>;
@@ -452,16 +697,58 @@ export function createPluginCanvasService(options: PluginCanvasServiceOptions) {
           readonly message: string;
         }
     > {
-      const found = findViewWithRoot(input.canonicalId, input.viewId);
-      if (!found) {
+      const rec =
+        input.bindingId === undefined || input.sessionId === undefined
+          ? undefined
+          : snapshots.getCaptureBinding(input.sessionId, input.bindingId);
+      const bound =
+        input.bindingId === undefined
+          ? undefined
+          : (bindings.get(input.bindingId) ?? rec);
+      if (
+        bound &&
+        (!findViewWithRoot(bound.canonicalId, bound.viewId) ||
+          bound.canonicalId !== input.canonicalId ||
+          bound.viewId !== input.viewId)
+      ) {
         return {
           ok: false,
           code: "NOT_FOUND",
-          message: `Plugin View "${input.canonicalId}:${input.viewId}" is not active.`,
+          message: "Plugin View binding is no longer active.",
         };
       }
-
-      const { descriptor } = found;
+      const found = bound
+        ? null
+        : findViewWithRoot(input.canonicalId, input.viewId);
+      if (!found && !bound) {
+        return {
+          ok: false,
+          code: "NOT_FOUND",
+          message: "Plugin View is not active.",
+        };
+      }
+      if (bound && bound.sessionId !== input.sessionId) {
+        return {
+          ok: false,
+          code: "PERMISSION_DENIED",
+          message: "View binding belongs to another session.",
+        };
+      }
+      const descriptor = found?.descriptor ?? {
+        canonicalId: rec!.canonicalId,
+        viewId: rec!.viewId,
+        serverKey: rec!.serverKey,
+        trust: "untrusted-content" as const,
+        ...(snapshots.get(input.sessionId ?? "", input.bindingId ?? "")
+          ?.allowedTools === undefined
+          ? {}
+          : {
+              allowedTools: snapshots.get(
+                input.sessionId ?? "",
+                input.bindingId ?? ""
+              )!.allowedTools,
+            }),
+      };
       const targetServerKey = input.serverKey ?? descriptor.serverKey;
       if (!targetServerKey) {
         return {
@@ -545,6 +832,12 @@ export function createPluginCanvasService(options: PluginCanvasServiceOptions) {
     },
 
     deleteSession(sessionId: string): void {
+      for (const [key, value] of bindings) {
+        if (value.sessionId === sessionId) {
+          bindings.delete(key);
+        }
+      }
+      tickets.deleteSession(sessionId);
       snapshots.deleteSession(sessionId);
       modelContext.deleteSession(sessionId);
     },

@@ -42,6 +42,7 @@ export type PluginViewTabState = {
   readonly viewId: string;
   readonly viewKey: string;
   readonly snapshotId?: string;
+  readonly bindingId?: string;
   readonly title: string;
   readonly entry: string;
   readonly resourceUri?: string;

@@ -275,7 +275,6 @@ export const createComposerDraft = ({
 
     /** Writes plain text into the Draft and editor without sending (used by `ui/message` prefill). */
     setText(nextText: string) {
-      doc = null;
       text = nextText;
       textIsEmpty = nextText.trim() === "";
       editor?.write(null, nextText);

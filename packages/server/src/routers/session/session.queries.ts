@@ -210,7 +210,11 @@ export function createSessionQueryProcedures(runtime: ServerRuntime) {
     })
     .input(z.object({ sessionId: z.string() }))
     .handler(async ({ input }) => ({
-      breakdown: await readSessionContextBreakdown(runtime, input.sessionId),
+      breakdown: await readSessionContextBreakdown(
+        runtime,
+        input.sessionId,
+        runtime.pluginModelContext
+      ),
     }));
 
   /**

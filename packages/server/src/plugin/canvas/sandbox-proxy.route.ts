@@ -6,6 +6,7 @@ import type { Context, Hono } from "hono";
 
 import type { HonoEnv } from "../../hono-env";
 import { resolveContainedPackagePath } from "../path-containment";
+import type { PluginRenderAuthority } from "./render-authority";
 import { buildPluginViewCsp } from "./render-ticket";
 import type { PluginRenderTicketStore } from "./render-ticket";
 
@@ -47,7 +48,8 @@ window.addEventListener("message", (event) => {
  */
 export function registerPluginSandboxRoutes(
   app: Hono<HonoEnv>,
-  tickets: PluginRenderTicketStore
+  tickets: PluginRenderTicketStore,
+  renderAuthorities: PluginRenderAuthority
 ): void {
   const serveTicket = (
     c: Context<HonoEnv>,
@@ -55,18 +57,52 @@ export function registerPluginSandboxRoutes(
     subPath: string | null
   ): Response => {
     const ticket = tickets.get(ticketId);
-    if (!ticket) {
+    const authority = renderAuthorities.get(ticketId);
+    if (!ticket || (ticket.bindingId !== undefined && !authority)) {
       return c.text("Render ticket expired or invalid", 404);
     }
 
     const hostOrigin = new URL(c.req.url).origin;
-    const isDynamic = ticket.resourceUri !== undefined;
+    // Only server-captured dynamic resources may execute in a sandboxed frame.
+    const entry =
+      ticket.bindingId === undefined
+        ? ticket.entry
+        : (authority?.entry ?? ticket.entry);
+    const trust =
+      ticket.bindingId === undefined
+        ? ticket.trust
+        : (authority?.trust ?? ticket.trust);
+    const isDynamic =
+      ticket.bindingId === undefined
+        ? ticket.resourceUri !== undefined
+        : authority?.entry !== undefined &&
+          (authority.resourceUri !== undefined || entry.startsWith("ui://"));
+    if (
+      isDynamic &&
+      (entry !== ticket.resourceUri ||
+        (ticket.bindingId !== undefined && ticket.htmlContent === undefined))
+    ) {
+      return c.text("Dynamic view content unavailable", 404);
+    }
+    const staticRoot = ticket.bindingId === undefined ? ticket.entry : entry;
+    const targetRef =
+      subPath === null
+        ? staticRoot
+        : `./${path.posix.join(path.posix.dirname(staticRoot.slice(2)), subPath)}`;
+    if (
+      !isDynamic &&
+      !targetRef.startsWith("./ui/") &&
+      ticket.htmlContent === undefined
+    ) {
+      return c.text("Static view must use a contained ./ui/ entry", 404);
+    }
     const csp = buildPluginViewCsp({
-      trust: ticket.trust,
+      trust,
       isDynamicResource: isDynamic,
-      csp: ticket.csp,
+      csp: ticket.bindingId === undefined ? ticket.csp : authority?.csp,
       serverOrigin: ticket.serverOrigin,
-      approvedDomains: ticket.approvedDomains,
+      approvedDomains:
+        ticket.bindingId === undefined ? ticket.approvedDomains : [],
       hostOrigin,
     });
 
@@ -85,11 +121,6 @@ export function registerPluginSandboxRoutes(
     if (ticket.rootPath === undefined || ticket.entry.startsWith("ui://")) {
       return c.text("Plugin view content unavailable", 404);
     }
-
-    const targetRef =
-      subPath === null
-        ? ticket.entry
-        : `./${path.posix.join(path.posix.dirname(ticket.entry.slice(2)), subPath)}`;
 
     try {
       const resolved = resolveContainedPackagePath(ticket.rootPath, targetRef, {

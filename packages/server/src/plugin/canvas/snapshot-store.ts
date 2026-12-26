@@ -9,6 +9,9 @@ import {
 /** Stored sidecar snapshot for one UI-producing tool call. */
 export interface PluginToolSnapshot {
   readonly snapshotId: string;
+  readonly bindingId?: string;
+  readonly allowedTools?: readonly string[];
+  readonly rootPath?: string;
   readonly sessionId: string;
   readonly canonicalId: string;
   readonly viewId: string;
@@ -31,6 +34,44 @@ export interface PluginToolSnapshot {
  */
 export class PluginToolSnapshotStore {
   readonly #bySession = new Map<string, Map<string, PluginToolSnapshot>>();
+  readonly #capturedBindings = new Map<
+    string,
+    Map<
+      string,
+      {
+        readonly sessionId: string;
+        readonly canonicalId: string;
+        readonly viewId: string;
+        readonly serverKey: string;
+        readonly rootPath?: string;
+      }
+    >
+  >();
+
+  /** Persist capture identity independently from a caller-selected frame binding. */
+  setCaptureBinding(
+    sessionId: string,
+    bindingId: string,
+    binding: {
+      readonly sessionId: string;
+      readonly canonicalId: string;
+      readonly viewId: string;
+      readonly serverKey: string;
+      readonly rootPath?: string;
+    }
+  ): void {
+    const map = this.#capturedBindings.get(sessionId) ?? new Map();
+    map.set(bindingId, binding);
+    this.#capturedBindings.set(sessionId, map);
+  }
+
+  deleteCaptureBinding(sessionId: string, bindingId: string): void {
+    this.#capturedBindings.get(sessionId)?.delete(bindingId);
+  }
+
+  getCaptureBinding(sessionId: string, bindingId: string) {
+    return this.#capturedBindings.get(sessionId)?.get(bindingId);
+  }
 
   save(input: {
     readonly sessionId: string;
@@ -40,6 +81,9 @@ export class PluginToolSnapshotStore {
     readonly toolName: string;
     readonly entry?: string;
     readonly resourceUri?: string;
+    readonly bindingId?: string;
+    readonly allowedTools?: readonly string[];
+    readonly rootPath?: string;
     readonly trust?: "plugin" | "untrusted-content";
     readonly toolInput: unknown;
     readonly result: CallToolResult;
@@ -55,6 +99,11 @@ export class PluginToolSnapshotStore {
 
     const snapshot: PluginToolSnapshot = {
       snapshotId: randomUUID(),
+      ...(input.bindingId === undefined ? {} : { bindingId: input.bindingId }),
+      ...(input.allowedTools === undefined
+        ? {}
+        : { allowedTools: input.allowedTools }),
+      ...(input.rootPath === undefined ? {} : { rootPath: input.rootPath }),
       sessionId: input.sessionId,
       canonicalId: input.canonicalId,
       viewId: input.viewId,
@@ -86,5 +135,6 @@ export class PluginToolSnapshotStore {
 
   deleteSession(sessionId: string): void {
     this.#bySession.delete(sessionId);
+    this.#capturedBindings.delete(sessionId);
   }
 }

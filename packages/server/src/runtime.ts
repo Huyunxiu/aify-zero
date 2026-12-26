@@ -1,6 +1,5 @@
 import type { MCPTransport } from "@ai-sdk/mcp";
 import {
-  Capabilities,
   createAgentRunner,
   createAutomationScheduler,
   createTimerScheduler,
@@ -12,13 +11,9 @@ import {
 import type {
   AutomationToolsPort,
   BotToolsPort,
-  ExtensionAPI,
   McpConnectionHandle,
-  PreToolCallResult,
   RunnerStartReport,
   RuntimeMcpServer,
-  ToolCallHookEvent,
-  ToolEndEvent,
 } from "@workspace/agent";
 import type {
   AllowRule,
@@ -46,6 +41,8 @@ import { createOutboxChannels, createOutboxDispatcher } from "./outbox";
 import { BuiltInPluginRegistry } from "./plugin/builtin-plugins";
 import { createPluginCanvasService } from "./plugin/canvas/canvas-service";
 import { PluginModelContextStore } from "./plugin/canvas/model-context-store";
+import type { PluginRenderTicketAuthority } from "./plugin/canvas/render-authority";
+import { PluginRenderAuthority } from "./plugin/canvas/render-authority";
 import { PluginRenderTicketStore } from "./plugin/canvas/render-ticket";
 import { PluginToolSnapshotStore } from "./plugin/canvas/snapshot-store";
 import { authorizeAndCallCanvasTool } from "./plugin/canvas/tool-authorization";
@@ -89,6 +86,8 @@ import { createProjectRepository } from "./routers/project/project.repository";
 import { createProjectService } from "./routers/project/project.service";
 import { createSettingsService } from "./routers/settings/settings.service";
 import { createWorkspaceService } from "./routers/workspace/workspace.service";
+import { wireHookExtension } from "./runtime-canvas-host";
+import type { ServerRuntimeServices } from "./runtime-canvas-host";
 import { createSandboxRegistry } from "./sandbox/registry";
 import { createSessionDirectoryResolver } from "./session/directories";
 import { createSessionHost } from "./session/host";
@@ -158,6 +157,8 @@ export interface CreateServerRuntimeOptions {
   readonly registrySkillsClient?: SkillsClientPort;
   /** Optional secret lookup callback for `${secret.<key>}` Registry headers. */
   readonly registrySecretLookup?: (key: string) => string | undefined;
+  /** Host-owned bundle registrations. Tests can inject an in-process fixture here. */
+  readonly builtInPlugins?: (registry: BuiltInPluginRegistry) => void;
 }
 
 /**
@@ -166,6 +167,8 @@ export interface CreateServerRuntimeOptions {
  * Replaces module-level singletons so multiple runtimes and test suites can run independently
  * in the same process without mutating `process.env` or sharing in-memory state.
  */
+/** Built-in Plugin registry seams supplied by the host composition root. */
+
 export function createServerRuntime(options: CreateServerRuntimeOptions) {
   const env = options.env ?? process.env;
   const paths = createDataPaths(options.dataDir);
@@ -262,6 +265,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     >;
   } = {};
   const inProcessTransports = new Map<string, () => MCPTransport>();
+  const hookInstances = new Map<string, PluginHookExtension>();
   const mcpHost = createMcpHost({
     db: options.db,
     allowRules: allowRuleRepo,
@@ -343,9 +347,11 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     currentHostVersion: hostVersion,
   });
   const builtInPlugins = new BuiltInPluginRegistry();
+  options.builtInPlugins?.(builtInPlugins);
   const pluginToolSnapshots = new PluginToolSnapshotStore();
   const pluginModelContext = new PluginModelContextStore();
   const pluginRenderTickets = new PluginRenderTicketStore();
+  const pluginRenderAuthority = new PluginRenderAuthority();
   const pluginCanvasService = createPluginCanvasService({
     pluginService,
     builtInPlugins,
@@ -401,21 +407,15 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
         if (!bundle || bundle.resolved.pluginHooks.length === 0) {
           return null;
         }
-        const sessionDir = paths.getSessionDir(sessionId);
-        const primaryProjectDir = bundle.dirs.projectDirs[0] ?? sessionDir;
-        const { approvalPolicy } = bundle.session;
-        const sandbox = await sandboxes.acquire({
-          sessionId,
-          projectDirs: bundle.dirs.projectDirs,
-          sessionDir,
-          sandbox: bundle.bot.sandbox,
-          env: bundle.bot.env,
-        });
+        const existing = hookInstances.get(sessionId);
+        if (existing) {
+          return existing;
+        }
         const ext = new PluginHookExtension({
           entries: bundle.resolved.pluginHooks,
           isEnabled: async () => {
-            const currentSettings = await settingsService.getUserSettings();
-            return currentSettings.pluginHooksEnabled;
+            const settings = await settingsService.getUserSettings();
+            return settings.pluginHooksEnabled;
           },
           verifyBeforeLaunch: async (entry) =>
             entry.installId === undefined
@@ -431,42 +431,26 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
               }
             : {}),
         });
-        let onPre:
-          | ((event: ToolCallHookEvent) => Promise<PreToolCallResult | null>)
-          | undefined;
-        let onPost: ((event: ToolEndEvent) => Promise<void>) | undefined;
-        const shimApi = {
-          agent: { sessionId },
+        const sandbox = await sandboxes.acquire({
+          sessionId,
+          projectDirs: bundle.dirs.projectDirs,
+          sessionDir: paths.getSessionDir(sessionId),
+          sandbox: bundle.bot.sandbox,
+          env: bundle.bot.env,
+        });
+        wireHookExtension(ext, {
           environment: {
             sandbox,
-            primaryProjectDir,
+            sessionId,
+            sessionDir: paths.getSessionDir(sessionId),
+            projectDirs: [...bundle.dirs.projectDirs],
+            primaryProjectDir:
+              bundle.dirs.projectDirs[0] ?? paths.getSessionDir(sessionId),
           },
-          stream: {
-            signal: () => undefined,
-          },
-          optional: (capability: unknown) => {
-            if (capability === Capabilities.approvalPolicy) {
-              return () => approvalPolicy;
-            }
-          },
-          on: (
-            eventName: string,
-            handler: (event: unknown) => Promise<unknown>
-          ) => {
-            if (eventName === "pre_tool_call") {
-              onPre = handler as (
-                event: ToolCallHookEvent
-              ) => Promise<PreToolCallResult | null>;
-            } else if (eventName === "post_tool_call") {
-              onPost = handler as (event: ToolEndEvent) => Promise<void>;
-            }
-          },
-        } as unknown as ExtensionAPI;
-        ext.init(shimApi);
-        return {
-          onPre,
-          onPost,
-        };
+          approvalPolicy: bundle.session.approvalPolicy,
+        });
+        hookInstances.set(sessionId, ext);
+        return ext;
       };
 
       return await authorizeAndCallCanvasTool(
@@ -484,29 +468,31 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
           hooks: {
             runPreToolUse: async ({ sessionId, toolName, toolInput }) => {
               const hook = await buildHookExtension(sessionId);
-              if (!hook?.onPre) {
-                return null;
+              if (!hook) {
+                return {
+                  decision: "deny",
+                  reason: "No session hooks are available.",
+                };
               }
-              const res = await hook.onPre({
+              const res = await hook.callPreToolUse({
                 sessionId,
                 toolName,
                 input: toolInput,
-                toolCallId: `canvas:${callInput.canonicalId}:${callInput.toolName}`,
-                stepId: "canvas",
-                turnId: "canvas",
-                messages: [],
-                abortSignal: new AbortController().signal,
               });
-              if (!res || !("decision" in res) || res.decision === undefined) {
-                return null;
+              if (res?.decision === "deny") {
+                return {
+                  decision: "deny",
+                  ...(res.reason === undefined ? {} : { reason: res.reason }),
+                };
               }
-              if (res.decision === "deny") {
-                return { decision: "deny", reason: res.reason };
-              }
-              if (res.decision === "ask") {
-                return { decision: "ask", reason: res.reason };
-              }
-              return { decision: "allow" };
+              return res?.decision === "ask"
+                ? {
+                    decision: "deny",
+                    reason:
+                      res.reason ??
+                      "A Plugin Hook requires Operator approval, which is unavailable in a canvas call.",
+                  }
+                : { decision: "allow" };
             },
             runPostToolUse: async ({
               sessionId,
@@ -516,23 +502,22 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
               isError,
             }) => {
               const hook = await buildHookExtension(sessionId);
-              if (!hook?.onPost) {
+              if (!hook) {
                 return;
               }
-              await hook.onPost({
+              await hook.callPost({
                 sessionId,
                 toolName,
                 input: toolInput,
                 output,
-                outcome: isError ? "error" : "ok",
-                toolCallId: `canvas:${callInput.canonicalId}:${callInput.toolName}`,
-                stepId: "canvas",
-                turnId: "canvas",
-              } as ToolEndEvent);
+                outcome: isError ? "error" : "result",
+                messages: [],
+                durationMs: 0,
+              });
             },
           },
         },
-        callInput
+        { ...callInput, sessionId: callInput.sessionId ?? "standalone-page" }
       );
     },
   });
@@ -948,6 +933,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     },
     onSessionDeleted: (sessionId) => {
       pluginCanvasService.deleteSession(sessionId);
+      pluginRenderAuthority.deleteSession(sessionId);
     },
   });
 
@@ -1113,7 +1099,18 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     return stopping;
   };
 
+  const bindRenderAuthority = (
+    ticketId: string,
+    authority: PluginRenderTicketAuthority
+  ): void => {
+    pluginRenderAuthority.set(ticketId, authority);
+    pluginRenderTickets.bind(ticketId, authority);
+  };
+
   return {
+    pluginRenderAuthority,
+    pluginModelContext,
+    bindRenderAuthority,
     db: options.db,
     dataDir: options.dataDir,
     // The environment this runtime was built from. A route that answers with an
@@ -1143,7 +1140,6 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     builtInPlugins,
     pluginRenderTickets,
     pluginToolSnapshots,
-    pluginModelContext,
     pluginCanvasService,
     pluginService,
     pluginRevisionLeases,
@@ -1176,4 +1172,5 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
   };
 }
 
-export type ServerRuntime = ReturnType<typeof createServerRuntime>;
+export type ServerRuntime = ReturnType<typeof createServerRuntime> &
+  ServerRuntimeServices;

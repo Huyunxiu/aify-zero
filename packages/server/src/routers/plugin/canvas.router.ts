@@ -15,6 +15,7 @@ const createRenderTicketInputSchema = z.object({
   viewId: z.string().min(1),
   snapshotId: z.string().min(1).optional(),
   approvedDomains: z.array(z.string().min(1)).optional(),
+  bindingId: z.string().min(1).optional(),
 });
 
 const getToolSnapshotInputSchema = z.object({
@@ -27,6 +28,7 @@ const callViewToolInputSchema = z.object({
   canonicalId: z.string().min(1),
   viewId: z.string().min(1),
   serverKey: z.string().min(1).optional(),
+  bindingId: z.string().min(1).optional(),
   toolName: z.string().min(1),
   input: z.record(z.string(), z.unknown()).default({}),
 });
@@ -136,6 +138,9 @@ export function createPluginCanvasRouter(runtime: ServerRuntime) {
         ...(input.snapshotId === undefined
           ? {}
           : { snapshotId: input.snapshotId }),
+        ...(input.bindingId === undefined
+          ? {}
+          : { bindingId: input.bindingId }),
         ...(input.approvedDomains === undefined
           ? {}
           : { approvedDomains: input.approvedDomains }),
@@ -152,11 +157,70 @@ export function createPluginCanvasRouter(runtime: ServerRuntime) {
         /\/+$/u,
         ""
       );
+      const {
+        bindingAuthority,
+        canonicalId: _canonicalId,
+        viewId: _viewId,
+        rootPath: _rootPath,
+        serverKey: _serverKey,
+        installId: _installId,
+        resourceUri: _resourceUri,
+        allowedTools: _allowedTools,
+        csp: _csp,
+        permissions: _permissions,
+        ...publicTicket
+      } = minted;
+      void _canonicalId;
+      void _viewId;
+      void _rootPath;
+      void _serverKey;
+      void _installId;
+      void _resourceUri;
+      void _allowedTools;
+      void _csp;
+      void _permissions;
+      if (
+        minted.bindingAuthority.split(":")[1] &&
+        minted.renderUrl.startsWith("/")
+      ) {
+        const bound = pluginCanvasService.getRenderAuthority(bindingAuthority);
+        if (bound !== undefined) {
+          runtime.bindRenderAuthority(minted.ticket, {
+            sessionId: bound.sessionId,
+            canonicalId: bound.canonicalId,
+            viewId: bound.viewId,
+            ...(bound.snapshotId === undefined
+              ? {}
+              : { snapshotId: bound.snapshotId }),
+            ...(bound.rootPath === undefined
+              ? {}
+              : { rootPath: bound.rootPath }),
+            ...(minted.serverKey === undefined
+              ? {}
+              : { serverKey: minted.serverKey }),
+            entry: minted.entry,
+            trust: minted.trust,
+            ...(minted.resourceUri === undefined
+              ? {}
+              : { resourceUri: minted.resourceUri }),
+            ...(minted.allowedTools === undefined
+              ? {}
+              : { allowedTools: minted.allowedTools }),
+            ...(minted.csp === undefined ? {} : { csp: minted.csp }),
+            ...(minted.permissions === undefined
+              ? {}
+              : { permissions: minted.permissions }),
+          });
+        }
+      }
       return {
-        ...minted,
+        ...publicTicket,
+        ...(bindingAuthority.endsWith(":")
+          ? {}
+          : { bindingId: bindingAuthority }),
         renderUrl: sandboxOrigin
-          ? `${sandboxOrigin}${minted.renderUrl}`
-          : minted.renderUrl,
+          ? `${sandboxOrigin}${publicTicket.renderUrl}`
+          : publicTicket.renderUrl,
       };
     });
 
@@ -191,6 +255,9 @@ export function createPluginCanvasRouter(runtime: ServerRuntime) {
         ...(input.serverKey === undefined
           ? {}
           : { serverKey: input.serverKey }),
+        ...(input.bindingId === undefined
+          ? {}
+          : { bindingId: input.bindingId }),
         toolName: input.toolName,
         args: input.input,
       });

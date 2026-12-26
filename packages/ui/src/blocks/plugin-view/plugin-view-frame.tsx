@@ -10,6 +10,7 @@ import {
   INLINE_VIEW_MAX_HEIGHT_PX,
   isAllowedExternalLinkUrl,
   JSON_RPC_ERROR_CODES,
+  PLUGIN_VIEW_MODEL_CONTEXT_MAX_BYTES,
   jsonRpcRequestSchema,
   MCP_APPS_PROTOCOL_VERSION,
   PLUGIN_VIEW_MESSAGE_MAX_BYTES,
@@ -41,6 +42,8 @@ export interface PluginViewFrameProps {
   readonly viewId: string;
   readonly viewKey: string;
   readonly snapshotId?: string;
+  readonly bindingId?: string;
+  readonly onMountState?: (active: boolean) => void;
   readonly title: string;
   readonly entry: string;
   readonly resourceUri?: string;
@@ -75,6 +78,8 @@ export function PluginViewFrame({
   viewId,
   viewKey,
   snapshotId,
+  bindingId,
+  onMountState,
   title,
   trust,
   serverKey,
@@ -141,6 +146,7 @@ export function PluginViewFrame({
         canonicalId,
         viewId,
         ...(snapshotId === undefined ? {} : { snapshotId }),
+        ...(bindingId === undefined ? {} : { bindingId }),
         ...(approvedDomains.length === 0 ? {} : { approvedDomains }),
       })
       .then((res) => {
@@ -157,7 +163,15 @@ export function PluginViewFrame({
     return () => {
       cancelled = true;
     };
-  }, [sessionId, canonicalId, viewId, snapshotId, approvedDomains, retryCount]);
+  }, [
+    sessionId,
+    canonicalId,
+    viewId,
+    snapshotId,
+    bindingId,
+    approvedDomains,
+    retryCount,
+  ]);
 
   const postHostContext = React.useCallback(() => {
     const win = iframeRef.current?.contentWindow;
@@ -188,6 +202,12 @@ export function PluginViewFrame({
       "*"
     );
   }, [isDesktopApp, renderUrl]);
+
+  React.useEffect(() => {
+    onMountState?.(true);
+    return () => onMountState?.(false);
+    // Release the active frame when the view unmounts.
+  }, [onMountState]);
 
   React.useEffect(() => {
     if (renderUrl !== null && !isDesktopApp) {
@@ -326,6 +346,16 @@ export function PluginViewFrame({
                 );
                 return;
               }
+              if (!navigator.userActivation?.isActive) {
+                reply(
+                  createJsonRpcError(
+                    req.id,
+                    JSON_RPC_ERROR_CODES.PERMISSION_DENIED,
+                    "ui/message requires an active user gesture."
+                  )
+                );
+                return;
+              }
               onPrefillComposer(text);
               reply(createJsonRpcResult(req.id, { accepted: true }));
               return;
@@ -355,6 +385,28 @@ export function PluginViewFrame({
                 return;
               }
               const content = extractUiModelContextText(params.data);
+              if (
+                utf8ByteLength(content) > PLUGIN_VIEW_MODEL_CONTEXT_MAX_BYTES
+              ) {
+                reply(
+                  createJsonRpcError(
+                    req.id,
+                    JSON_RPC_ERROR_CODES.QUOTA_EXCEEDED,
+                    "Model context entry exceeds its byte quota."
+                  )
+                );
+                return;
+              }
+              if (!navigator.userActivation?.isActive) {
+                reply(
+                  createJsonRpcError(
+                    req.id,
+                    JSON_RPC_ERROR_CODES.PERMISSION_DENIED,
+                    "ui/update-model-context requires an active user gesture."
+                  )
+                );
+                return;
+              }
               try {
                 await client.plugin.canvas.updateModelContext({
                   sessionId,

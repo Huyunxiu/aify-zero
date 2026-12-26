@@ -108,7 +108,8 @@ export async function authorizeAndCallCanvasTool(
   input: {
     readonly sessionId?: string;
     readonly canonicalId: string;
-    readonly serverKey: string;
+    readonly serverKey?: string;
+    readonly bindingId?: string;
     readonly toolName: string;
     readonly args: Record<string, unknown>;
   }
@@ -220,26 +221,26 @@ export async function authorizeAndCallCanvasTool(
         `Tool "${input.toolName}" requires Operator approval under policy "${session.approvalPolicy}".`
       );
     }
+  }
 
-    if (deps.hooks) {
-      const pre = await deps.hooks.runPreToolUse({
-        sessionId: input.sessionId,
-        approvalPolicy: effectivePolicy,
-        toolName: fullName,
-        toolInput: input.args,
-      });
-      if (pre?.decision === "deny") {
-        throw new Error(
-          pre.reason ??
-            `Tool "${input.toolName}" was blocked by a PreToolUse Plugin Hook.`
-        );
-      }
-      if (pre?.decision === "ask") {
-        throw new Error(
-          pre.reason ??
-            `Tool "${input.toolName}" requires Operator approval (PreToolUse Plugin Hook).`
-        );
-      }
+  if (deps.hooks && input.sessionId !== undefined) {
+    const pre = await deps.hooks.runPreToolUse({
+      sessionId: input.sessionId,
+      approvalPolicy: effectivePolicy,
+      toolName: fullName,
+      toolInput: input.args,
+    });
+    if (pre?.decision === "deny") {
+      throw new Error(
+        pre.reason ??
+          `Tool "${input.toolName}" was blocked by a PreToolUse Plugin Hook.`
+      );
+    }
+    if (pre?.decision === "ask") {
+      throw new Error(
+        pre.reason ??
+          `Tool "${input.toolName}" requires Operator approval (PreToolUse Plugin Hook).`
+      );
     }
   }
 
@@ -264,7 +265,7 @@ export async function authorizeAndCallCanvasTool(
     ? redactResultStrings(rawResult, sanitize)
     : rawResult;
 
-  if (input.sessionId !== undefined && deps.hooks) {
+  if (deps.hooks && input.sessionId !== undefined) {
     await deps.hooks.runPostToolUse({
       sessionId: input.sessionId,
       approvalPolicy: effectivePolicy,

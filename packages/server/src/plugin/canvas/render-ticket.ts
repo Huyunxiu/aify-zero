@@ -3,6 +3,8 @@ import { randomBytes } from "node:crypto";
 import { isLoopbackOrPrivateHost } from "@workspace/shared/plugin";
 import type { PluginViewCsp, PluginViewTrust } from "@workspace/shared/plugin";
 
+import type { PluginRenderTicketAuthority } from "./render-authority";
+
 const DEFAULT_TICKET_TTL_MS = 10 * 60 * 1000;
 
 /** Bound metadata carried by one short-lived Sandbox Proxy render ticket. */
@@ -14,6 +16,7 @@ export interface PluginRenderTicket {
   readonly viewId: string;
   readonly entry: string;
   readonly rootPath?: string;
+  readonly bindingId?: string;
   readonly trust: PluginViewTrust;
   readonly serverKey?: string;
   readonly resourceUri?: string;
@@ -25,6 +28,11 @@ export interface PluginRenderTicket {
   readonly createdAt: number;
   readonly expiresAt: number;
 }
+
+export type PluginRenderTicketDraft = Omit<
+  PluginRenderTicket,
+  "ticket" | "createdAt" | "expiresAt"
+>;
 
 /** Validate and normalize one HTTPS external domain for CSP inclusion (SSRF-safe). */
 export function sanitizeAllowedDomain(
@@ -187,6 +195,45 @@ export class PluginRenderTicketStore {
     };
     this.#tickets.set(ticket.ticket, ticket);
     return ticket;
+  }
+
+  deleteSession(sessionId: string): void {
+    for (const [key, ticket] of this.#tickets) {
+      if (ticket.sessionId === sessionId) {
+        this.#tickets.delete(key);
+      }
+    }
+  }
+
+  /** Remove all captured HTML when a static plugin disables or updates its views. */
+  revokeMatch(key: string): void {
+    const [bindingId, canonicalId] = key.slice(2).split(":");
+    for (const [id, ticket] of this.#tickets) {
+      if (
+        (ticket.bindingId ?? "") === bindingId &&
+        ticket.canonicalId === canonicalId
+      ) {
+        this.#tickets.delete(id);
+      }
+    }
+  }
+
+  revokeCanonical(canonicalId: string): void {
+    for (const [key, ticket] of this.#tickets) {
+      if (
+        ticket.canonicalId === canonicalId &&
+        ticket.bindingId !== undefined
+      ) {
+        this.#tickets.delete(key);
+      }
+    }
+  }
+
+  bind(ticketId: string, authority: PluginRenderTicketAuthority): void {
+    const ticket = this.#tickets.get(ticketId);
+    if (ticket) {
+      this.#tickets.set(ticketId, { ...ticket, ...authority });
+    }
   }
 
   /** Lookup a valid non-expired ticket (retaining it briefly so relative sub-assets load). */

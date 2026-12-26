@@ -86,6 +86,7 @@ export interface SessionPluginResolution {
   readonly mcpServers: readonly RuntimeMcpServer[];
   readonly skillSource: PluginSkillSource;
   readonly pluginHooks: readonly PluginHookRuntimeEntry[];
+  readonly rootPathsByCanonical: ReadonlyMap<string, string>;
   readonly readOnlyDirs: readonly string[];
   readonly writableDirs: readonly string[];
   readonly mountedRevisions: readonly MountedPluginRevision[];
@@ -355,6 +356,7 @@ export function createSessionPluginResolver(
         { scope: CapabilityScope; entries: OrderedHookEntry[] }
       >();
       const readOnlyDirs: string[] = [];
+      const rootPathsByCanonical = new Map<string, string>();
       const writableDirSet = new Set<string>();
       const mountedRevisions: MountedPluginRevision[] = [];
       const activeSecrets = new Set<string>();
@@ -461,6 +463,7 @@ export function createSessionPluginResolver(
         }
 
         const credentialScope = toCredentialScope(entry.activeScope, input);
+        rootPathsByCanonical.set(entry.canonicalId, entry.rootPath);
 
         for (const spec of runtime.readyMcpServers) {
           const serverId = pluginMcpServerId(
@@ -527,6 +530,10 @@ export function createSessionPluginResolver(
           ) {
             continue;
           }
+          rootPathsByCanonical.set(
+            def.canonicalId,
+            def.rootPath ?? def.dataDir
+          );
           const disabled = new Set(
             builtInPlugins.getDisabledComponents(def.canonicalId)
           );
@@ -696,6 +703,7 @@ export function createSessionPluginResolver(
         mcpServers,
         skillSource: new PluginSkillSource(() => skillEntries),
         pluginHooks,
+        rootPathsByCanonical,
         readOnlyDirs,
         writableDirs: [...writableDirSet],
         mountedRevisions,

@@ -62,6 +62,8 @@ export type SessionPanelProps = {
   readonly controller: PanelController;
   /** Whether the host session is covered by an opaque route. */
   readonly hostCovered: boolean;
+  readonly onPrefillComposer?: (text: string) => void;
+  readonly onModelContextUpdated?: () => void;
   /** The host session's Model and effort, which every Side Session follows. */
   readonly hostModel: ModelRef | undefined;
   readonly hostModelEffort: ModelEffort | undefined;
@@ -78,6 +80,8 @@ export function SessionPanel({
   hostCovered,
   hostModel,
   hostModelEffort,
+  onPrefillComposer,
+  onModelContextUpdated,
   sessionId,
 }: SessionPanelProps) {
   const { t } = useTranslation();
@@ -170,6 +174,8 @@ export function SessionPanel({
           contextWindow={contextWindow}
           controller={controller}
           hostCovered={hostCovered}
+          onPrefillComposer={onPrefillComposer}
+          onModelContextUpdated={onModelContextUpdated}
           hostModel={hostModel}
           hostModelEffort={hostModelEffort}
           identity={
@@ -196,6 +202,8 @@ type TabContentProps = {
   readonly contextWindow: number;
   readonly controller: PanelController;
   readonly hostCovered: boolean;
+  readonly onPrefillComposer?: (text: string) => void;
+  readonly onModelContextUpdated?: () => void;
   readonly hostModel: ModelRef | undefined;
   readonly hostModelEffort: ModelEffort | undefined;
   readonly identity: SubagentIdentity | undefined;
@@ -215,6 +223,8 @@ function TabContent({
   hostCovered,
   hostModel,
   hostModelEffort,
+  onPrefillComposer,
+  onModelContextUpdated,
   identity,
   panelTabs,
   sessionId,
@@ -292,7 +302,10 @@ function TabContent({
       return (
         <TabsContent className={className} keepMounted value={tab.id}>
           <PluginViewFrame
+            bindingId={tab.pluginView.bindingId}
             canonicalId={tab.pluginView.canonicalId}
+            onPrefillComposer={onPrefillComposer}
+            onModelContextUpdated={onModelContextUpdated}
             className="h-full"
             csp={tab.pluginView.csp}
             displayMode="panel"

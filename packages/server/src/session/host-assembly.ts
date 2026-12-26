@@ -512,6 +512,15 @@ async function assembleHost(
             sessionId: input.sessionId,
             serverCanonicalId: server.runtime?.canonicalId,
             serverKey: server.runtime?.serverKey,
+            ...(resolvedPlugins?.rootPathsByCanonical.get(
+              server.runtime?.canonicalId ?? ""
+            ) === undefined
+              ? {}
+              : {
+                  rootPath: resolvedPlugins.rootPathsByCanonical.get(
+                    server.runtime?.canonicalId ?? ""
+                  ),
+                }),
             serverName: server.name,
             toolName: definition.name,
             toolMeta: definition.meta,

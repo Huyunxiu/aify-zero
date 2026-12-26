@@ -34,8 +34,13 @@ export function InlinePluginView({
   const budget = useInlineViewBudget();
   const containerRef = React.useRef<HTMLDivElement | null>(null);
   const [expanded, setExpanded] = React.useState(false);
+  const release = budget?.release;
   const [fullscreenOpen, setFullscreenOpen] = React.useState(false);
   const [docked, setDocked] = React.useState(false);
+  const channel = React.useRef<{
+    ref?: React.RefObject<HTMLIFrameElement | null>;
+    currentSource?: boolean;
+  } | null>(null);
 
   const spec = React.useMemo(() => parseInlineViewFence(code), [code]);
   const uiRef = spec ? ctx?.viewsByHandle.get(spec.id) : undefined;
@@ -43,7 +48,7 @@ export function InlinePluginView({
 
   React.useEffect(() => {
     const el = containerRef.current;
-    if (!el || !uiRef || !budget || docked) {
+    if (!el || !uiRef || !budget || docked || expanded) {
       return;
     }
     if (typeof IntersectionObserver === "undefined") {
@@ -54,6 +59,8 @@ export function InlinePluginView({
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) {
           budget.activate(uiRef.viewHandle);
+        } else {
+          release?.(uiRef.viewHandle);
         }
       },
       { rootMargin: "200px 0px" }
@@ -62,7 +69,7 @@ export function InlinePluginView({
     return () => {
       observer.disconnect();
     };
-  }, [uiRef, budget, docked]);
+  }, [uiRef, budget, docked, expanded, release]);
 
   if (incomplete) {
     return (
@@ -89,7 +96,7 @@ export function InlinePluginView({
     );
   }
 
-  const isLive = budget ? budget.isActive(uiRef.viewHandle) || expanded : true;
+  const isLive = budget ? budget.isActive(uiRef.viewHandle) : true;
 
   if (docked) {
     return (
@@ -168,6 +175,18 @@ export function InlinePluginView({
           serverKey={uiRef.serverKey}
           sessionId={ctx?.sessionId}
           snapshotId={uiRef.snapshotId}
+          bindingId={uiRef.bindingId}
+          onMountState={(active) => {
+            if (active) {
+              setDocked(false);
+              budget?.activate(uiRef.viewHandle);
+            } else if (channel.current?.currentSource) {
+              // A panel or fullscreen instance now owns this view.
+              setDocked(true);
+            } else if (release) {
+              release(uiRef.viewHandle);
+            }
+          }}
           title={uiRef.title}
           trust={uiRef.trust}
           viewId={uiRef.viewId}
@@ -245,6 +264,7 @@ function PluginViewFullscreenDialog({
             onModelContextUpdated={onModelContextUpdated}
             onPrefillComposer={onPrefillComposer}
             permissions={uiRef.permissions}
+            bindingId={uiRef.bindingId}
             rawFallbackText={rawFallbackText}
             resourceUri={uiRef.resourceUri}
             serverKey={uiRef.serverKey}
@@ -329,25 +349,62 @@ export function FramedPluginViewStack({
   readonly onModelContextUpdated?: () => void;
 }) {
   const { t } = useTranslation();
+  const budget = useInlineViewBudget();
   const [selectedHandle, setSelectedHandle] = React.useState(
-    () => views[0]?.viewHandle ?? ""
+    () =>
+      views.find((view) => budget?.isActive(view.viewHandle))?.viewHandle ??
+      views[0]?.viewHandle ??
+      ""
   );
+  const release = budget?.release;
   const [dockedHandles, setDockedHandles] = React.useState<Set<string>>(
     () => new Set()
   );
   const [fullscreenOpen, setFullscreenOpen] = React.useState(false);
-
   const active = views.find((v) => v.viewHandle === selectedHandle) ?? views[0];
+  const elRef = React.useRef<HTMLDivElement | null>(null);
+  React.useEffect(() => {
+    const el = elRef.current;
+    if (!el || !budget || !active?.viewHandle) {
+      return;
+    }
+    if (el.dataset.expensiveActive === active.viewHandle) {
+      return;
+    }
+    if (typeof IntersectionObserver === "undefined") {
+      budget.activate(active.viewHandle);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          budget.activate(active.viewHandle);
+        } else {
+          release?.(active.viewHandle);
+        }
+      },
+      { rootMargin: "200px 0px" }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [active?.viewHandle, active?.serverKey, budget, release]);
+  React.useLayoutEffect(() => {
+    if (elRef.current && active?.viewHandle) {
+      elRef.current.dataset.expensiveActive = active.viewHandle;
+    }
+  });
   if (!active) {
     return null;
   }
 
   const isDocked = dockedHandles.has(active.viewHandle);
+  const viewAvailable = budget?.isActive(active.viewHandle) ?? true;
 
   return (
     <div
       className="my-2 overflow-hidden rounded-lg border bg-card"
       data-part="plugin-view-framed"
+      ref={elRef}
     >
       <div className="flex items-center justify-between gap-2 border-b bg-muted/30 px-3 py-1.5 text-xs">
         <div className="flex min-w-0 items-center gap-1">
@@ -417,8 +474,35 @@ export function FramedPluginViewStack({
             {t("pluginCanvas.restoreInline", "Show inline")}
           </Button>
         </div>
-      ) : (
+      ) : viewAvailable ? (
         <PluginViewFrame
+          bindingId={active.bindingId}
+          onMountState={(mounted) => {
+            if (mounted) {
+              budget?.activate(active.viewHandle);
+              setDockedHandles((prev) => {
+                const next = new Set(prev);
+                next.delete(active.viewHandle);
+                return next;
+              });
+            } else {
+              const panelStillOpen = [
+                ...(elRef.current?.parentElement?.querySelectorAll(
+                  '[data-part="plugin-view-iframe"]'
+                ) ?? []),
+              ].some(
+                (node) =>
+                  node.getAttribute("title") === active.title &&
+                  !node.closest('[data-part="plugin-view-framed"]')
+              );
+              if (!panelStillOpen) {
+                setDockedHandles((prev) =>
+                  new Set(prev).add(active.viewHandle)
+                );
+              }
+              release?.(active.viewHandle);
+            }
+          }}
           canonicalId={active.canonicalId}
           csp={active.csp}
           displayMode="inline"
@@ -444,6 +528,19 @@ export function FramedPluginViewStack({
           viewId={active.viewId}
           viewKey={`${active.canonicalId}:${active.viewId}:${active.snapshotId}`}
         />
+      ) : (
+        <div className="flex items-center justify-between px-3 py-3 text-xs">
+          <span className="text-muted-foreground">
+            {t("pluginCanvas.collapsedByBudget", "Collapsed to save memory")}
+          </span>
+          <Button
+            onClick={() => budget?.activate(active.viewHandle)}
+            size="sm"
+            variant="outline"
+          >
+            {t("pluginCanvas.expandView", "Expand")}
+          </Button>
+        </div>
       )}
 
       <PluginViewFullscreenDialog

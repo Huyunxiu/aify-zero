@@ -1,3 +1,4 @@
+import type { ExecResult } from "@workspace/sandbox";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -6,6 +7,7 @@ import {
   PluginViewContextExtension,
 } from "../src/extensions/builtin/plugin-view-context";
 import type { InstructionsSection } from "../src/extensions/types";
+import { Capabilities, PluginHookExtension } from "../src/index";
 import type {
   McpListResourcesResult,
   McpReadResourceResult,
@@ -187,5 +189,93 @@ describe(PluginViewContextExtension, () => {
     });
     expect(sections[0]?.render()).toContain('{"filter":"Q4"}');
     expect(sections[0]?.renderForSubagent?.([])).toBe("");
+  });
+});
+
+describe("PluginHookExtension canvas execution", () => {
+  it("reuses fail counters, mutes after three failures, and reads the configured approval policy", async () => {
+    const execFile = vi
+      .fn<
+        (
+          command: string,
+          args: string[],
+          options: {
+            stdin?: string;
+            onData?: (channel: "stdout" | "stderr", chunk: Buffer) => void;
+          }
+        ) => Promise<ExecResult>
+      >()
+      .mockImplementation((_command, _args, options) => {
+        options.onData?.("stderr", Buffer.from("boom"));
+        return Promise.resolve({
+          exitCode: 1,
+          signal: null,
+          timedOut: false,
+          aborted: false,
+          durationMs: 1,
+        } as ExecResult);
+      });
+    const sandbox = {
+      execFile,
+      exec: (
+        ...args: [
+          string,
+          {
+            stdin?: string;
+            onData?: (channel: "stdout" | "stderr", chunk: Buffer) => void;
+          },
+        ]
+      ) => execFile(args[0], [], args[1]),
+    };
+    const extension = new PluginHookExtension({
+      entries: [
+        {
+          canonicalId: "@aify/c",
+          event: "PreToolUse",
+          hookKey: "pre",
+          pluginName: "c",
+          pluginRoot: "/tmp/c",
+          pluginDataDir: "/tmp/c",
+          scope: "operator",
+          handler: { command: "node" },
+        },
+      ],
+      toolTimeoutMs: 10,
+    });
+    extension.setCanvasHost({
+      environment: {
+        sandbox,
+        primaryProjectDir: "/tmp/project",
+        sessionId: "s1",
+        sessionDir: "/tmp/s1",
+        projectDirs: ["/tmp/project"],
+      },
+      approvalPolicy: "readonly",
+    });
+    for (let index = 0; index < 3; index += 1) {
+      await extension.callPreToolUse({
+        sessionId: "s1",
+        toolName: "mcp__write",
+        input: { item: index },
+      });
+    }
+    const [status] = extension.getRuntimeStatuses();
+    expect(status).toMatchObject({ consecutiveFailures: 3, muted: true });
+    await extension.callPreToolUse({
+      sessionId: "s1",
+      toolName: "mcp__write",
+      input: {},
+    });
+    expect(execFile).toHaveBeenCalledTimes(3);
+    const call = execFile.mock.calls[0] as [
+      string,
+      string[],
+      { stdin?: string },
+    ];
+    const stdin = JSON.parse(String(call[2]?.stdin)) as {
+      approval_policy: string;
+    };
+    expect(stdin.approval_policy).toBe("readonly");
+    expect(Capabilities).toBeDefined();
   });
 });

@@ -12,6 +12,7 @@ import type { Hono } from "hono";
 
 import { createApp } from "../src/app";
 import type { HonoEnv } from "../src/hono-env";
+import type { BuiltInPluginRegistry } from "../src/plugin/builtin-plugins";
 import type {
   GitRunnerPort,
   RegistryFetchFn,
@@ -65,6 +66,7 @@ export interface CreateTestServerOptions {
   readonly registryRuntimeProbe?: RuntimeProbePort;
   readonly registrySkillsClient?: SkillsClientPort;
   readonly registrySecretLookup?: (key: string) => string | undefined;
+  readonly builtInPlugins?: (registry: BuiltInPluginRegistry) => void;
 }
 
 /**
@@ -111,6 +113,9 @@ export async function createTestServer(
     ...(options.registrySecretLookup === undefined
       ? {}
       : { registrySecretLookup: options.registrySecretLookup }),
+    ...(options.builtInPlugins === undefined
+      ? {}
+      : { builtInPlugins: options.builtInPlugins }),
   });
   const { id: tokenId, token } =
     await runtime.auth.mintAccessToken("test-server");

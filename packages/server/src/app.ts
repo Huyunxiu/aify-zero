@@ -165,7 +165,11 @@ export const createApp = ({
   registerArtifactRoutes(app, runtime.artifactStore);
   // Version-pinned @ui-sdk/web runtime assets for interactive HTML Artifacts.
   registerArtifactAssetRoutes(app);
-  registerPluginSandboxRoutes(app, runtime.pluginRenderTickets);
+  registerPluginSandboxRoutes(
+    app,
+    runtime.pluginRenderTickets,
+    runtime.pluginRenderAuthority
+  );
 
   // An Access Token covers `/api/*` only, so the app shell loads unauthenticated.
   app.use("/api/*", requireAuth);

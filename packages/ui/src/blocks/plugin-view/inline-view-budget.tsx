@@ -5,6 +5,7 @@ interface InlineViewBudgetValue {
   readonly activeIds: readonly string[];
   readonly maxActive: number;
   readonly activate: (id: string) => void;
+  readonly release: (id: string) => void;
   readonly isActive: (id: string) => boolean;
 }
 
@@ -39,14 +40,18 @@ export function InlineViewBudgetProvider({
     [maxActive]
   );
 
+  const release = React.useCallback((id: string) => {
+    setActiveIds((prev) => prev.filter((item) => item !== id));
+  }, []);
+
   const isActive = React.useCallback(
     (id: string) => activeIds.includes(id),
     [activeIds]
   );
 
   const value = React.useMemo<InlineViewBudgetValue>(
-    () => ({ activeIds, maxActive, activate, isActive }),
-    [activeIds, maxActive, activate, isActive]
+    () => ({ activeIds, maxActive, activate, release, isActive }),
+    [activeIds, maxActive, activate, release, isActive]
   );
 
   return (

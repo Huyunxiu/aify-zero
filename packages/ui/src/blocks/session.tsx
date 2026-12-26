@@ -228,6 +228,15 @@ export function Session({
 
   // The conversation client is owned here, so the panel reads the same
   // activity and the same parent record as the body without a state copy.
+  const onPanelPrefill = React.useRef<((text: string) => void) | undefined>(
+    undefined
+  );
+  const setPanelPrefill = React.useCallback(
+    (prefill: ((text: string) => void) | undefined) => {
+      onPanelPrefill.current = prefill;
+    },
+    []
+  );
   const conversationClient = useConversationClient({
     enabled: !isSideUnderHost,
     hydrate: sessionId !== undefined,
@@ -545,6 +554,7 @@ export function Session({
                     queryKey: ["list_sessions"],
                   });
                 }}
+                onPrefillCallback={setPanelPrefill}
                 {...(sessionId === undefined
                   ? {}
                   : {
@@ -558,6 +568,7 @@ export function Session({
                     viewId: uiRef.viewId,
                     viewKey: `${uiRef.canonicalId}:${uiRef.viewId}:${uiRef.snapshotId}`,
                     snapshotId: uiRef.snapshotId,
+                    bindingId: uiRef.bindingId,
                     title: uiRef.title,
                     entry: uiRef.entry,
                     ...(uiRef.resourceUri === undefined
@@ -613,6 +624,18 @@ export function Session({
                       contextWindow={contextWindow}
                       controller={panel}
                       hostCovered={covered}
+                      onPrefillComposer={(text) => {
+                        // Prefill uses the conversation's Composer draft callback.
+                        onPanelPrefill.current?.(text);
+                      }}
+                      onModelContextUpdated={() => {
+                        if (!sessionId) {
+                          return;
+                        }
+                        void queryClient.invalidateQueries({
+                          queryKey: ["contextBreakdown", sessionId],
+                        });
+                      }}
                       hostModel={config.model}
                       hostModelEffort={config.modelEffort}
                       sessionId={sessionId}

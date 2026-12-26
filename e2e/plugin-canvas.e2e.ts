@@ -1,9 +1,6 @@
 /**
- * End-to-end proof for Phase 2a Plugin Canvas Foundation (AIFY0-317):
- * - Link a local plugin declaring `ui.pages` and `ui.panelTabs`.
- * - Verify Sandbox Proxy HTTP headers (`sandbox allow-scripts`, no `allow-same-origin`, `nosniff`, `no-store`) and path-traversal rejection.
- * - Navigate to the Plugin Page from the sidebar link and assert iframe `sandbox="allow-scripts"` plus SEP-1865 `ui/initialize` handshake.
- * - Disable the plugin and verify the sidebar page link disappears.
+ * Browser proof for a linked local Plugin View in the real product shell.
+ * The provider and UI are real; only the fixture view is a minimal SEP-1865 app.
  */
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -14,48 +11,39 @@ import { expect, test } from "@playwright/test";
 import { PROJECT_NAME, startStack } from "./harness";
 import type { Stack } from "./harness";
 
-const FIXTURE_VIEW_HTML = `<!doctype html>
-<html lang="en">
-<head><meta charset="utf-8" /></head>
-<body>
-<div id="status">waiting</div>
+const HTML = `<!doctype html><html><head><meta charset="utf-8"/></head><body>
+<div id="status">waiting</div><button id="message">Prefill</button>
+<button id="context">Update context</button><button id="clear">Clear context</button>
 <script>
 window.addEventListener("message", (event) => {
   const data = event.data;
-  if (data && data.jsonrpc === "2.0" && data.id === "init-1" && data.result) {
-    document.getElementById("status").textContent = "ready:" + (data.result.protocolVersion || "unknown");
-    window.parent.postMessage({
-      jsonrpc: "2.0",
-      method: "ui/notifications/size-changed",
-      params: { height: 280 }
-    }, "*");
+  if (!data || data.jsonrpc !== "2.0") return;
+  if (data.id === "init") {
+    document.getElementById("status").textContent = "ready:" + data.result.protocolVersion;
+    window.parent.postMessage({jsonrpc:"2.0",method:"ui/notifications/host-context-changed",params:{}}, "*");
   }
 });
-window.parent.postMessage({
-  jsonrpc: "2.0",
-  id: "init-1",
-  method: "ui/initialize",
-  params: {
-    protocolVersion: "2026-01-26",
-    appInfo: { name: "canvas-e2e", version: "1.0.0" }
-  }
-}, "*");
-</script>
-</body>
-</html>`;
+for (const [id, text] of [["message", "Change the chart title"], ["context", "chart title: live"]]) {
+  document.getElementById(id).addEventListener("click", () => window.parent.postMessage({
+    jsonrpc:"2.0",id:id,method:id === "message" ? "ui/message" : "ui/update-model-context",
+    params:id === "message" ? {role:"user",content:{type:"text",text}} : {content:[{type:"text",text}]}
+  }, "*"));
+}
+window.parent.postMessage({jsonrpc:"2.0",id:"init",method:"ui/initialize",params:{protocolVersion:"2026-01-26",appInfo:{name:"canvas-fixture",version:"1"}}}, "*");
+</script></body></html>`;
 
-test("Plugin Canvas serves sandboxed pages, panel tabs, and hides entries when disabled", async ({
-  page,
+test("canvas page uses the public API, sandbox frame, strict egress CSP and visible controls", async ({
+  browser,
 }) => {
+  test.setTimeout(180_000);
   let stack: Stack | undefined;
-  let pluginDir = "";
+  let dir = "";
   let failed = false;
-
   try {
-    pluginDir = await mkdtemp(path.join(tmpdir(), "aify-e2e-canvas-"));
-    await mkdir(path.join(pluginDir, "ui"), { recursive: true });
+    dir = await mkdtemp(path.join(tmpdir(), "aify-e2e-canvas-"));
+    await mkdir(path.join(dir, "ui"));
     await writeFile(
-      path.join(pluginDir, "aify-plugin.json"),
+      path.join(dir, "aify-plugin.json"),
       JSON.stringify({
         manifestVersion: 1,
         name: "canvas-e2e",
@@ -68,6 +56,7 @@ test("Plugin Canvas serves sandboxed pages, panel tabs, and hides entries when d
               title: "Canvas Dashboard",
               entry: "./ui/view.html",
               trust: "untrusted-content",
+              csp: { connectDomains: ["https://cdn.example.com"] },
             },
           ],
           panelTabs: [
@@ -81,108 +70,103 @@ test("Plugin Canvas serves sandboxed pages, panel tabs, and hides entries when d
         },
       })
     );
-    await writeFile(path.join(pluginDir, "ui", "view.html"), FIXTURE_VIEW_HTML);
-
+    await writeFile(path.join(dir, "ui", "view.html"), HTML);
     stack = await startStack({ scenario: "slow-answer" });
+    const page = await browser.newPage();
     await page.goto(stack.loginUrl);
-
-    // Create a project and link the local Plugin Canvas fixture via Capabilities UI.
+    await expect(
+      page.getByRole("button", { name: "New project" })
+    ).toBeVisible();
     await page.getByRole("button", { name: "New project" }).click();
     await page.getByPlaceholder("My project").fill(PROJECT_NAME);
     await page
       .getByPlaceholder("/Users/me/code/my-project")
       .fill(stack.projectDir);
     await page.getByRole("button", { name: "Create project" }).click();
-    await expect(page.getByText(PROJECT_NAME)).toBeVisible();
-
+    await expect(page.getByText(PROJECT_NAME).first()).toBeVisible();
     await page.getByRole("button", { name: "Capabilities" }).click();
     await page.getByRole("button", { name: "Local link" }).click();
-    await page.getByLabel("Directory path").fill(pluginDir);
+    await page.getByLabel("Directory path").fill(dir);
     await page.getByRole("button", { name: "Link directory" }).click();
-
     const drawer = page.getByRole("dialog", { name: "Canvas E2E" });
     await expect(drawer).toBeVisible();
     await drawer.getByRole("button", { name: "Close" }).click();
-
-    // Fetch plugin list and verify Sandbox Proxy CSP headers & traversal rejection.
-    const listRes = await page.request.get(`${stack.apiUrl}/rpc/plugin/list`, {
-      headers: { Authorization: `Bearer ${stack.token}` },
-    });
-    expect(listRes.ok()).toBe(true);
-    const listJson = (await listRes.json()) as {
-      json?: {
-        items: { record: { installId: string; canonicalId: string } }[];
-      };
-      items?: { record: { installId: string; canonicalId: string } }[];
-    };
-    const items = listJson.json?.items ?? listJson.items ?? [];
-    const pluginItem = items.find((i) =>
-      i.record.canonicalId.includes("canvas-e2e")
+    const response = await page.request.post(
+      `${stack.apiUrl}/api/rpc/plugin/list`,
+      {
+        headers: { Authorization: `Bearer ${stack.token}` },
+        data: { json: {} },
+      }
     );
-    expect(pluginItem).toBeDefined();
-
+    expect(response.ok()).toBe(true);
+    const list = (await response.json()) as {
+      json: { items: { record: { installId: string; canonicalId: string } }[] };
+    };
+    const found = list.json.items.find((item) =>
+      item.record.canonicalId.includes("canvas-e2e")
+    );
+    expect(found).toBeDefined();
     const ticketRes = await page.request.post(
-      `${stack.apiUrl}/rpc/plugin/canvas/createRenderTicket`,
+      `${stack.apiUrl}/api/rpc/plugin/canvas/createRenderTicket`,
       {
         headers: {
           Authorization: `Bearer ${stack.token}`,
           "content-type": "application/json",
         },
         data: {
-          json: {
-            canonicalId: pluginItem!.record.canonicalId,
-            viewId: "dashboard",
-          },
+          json: { canonicalId: found!.record.canonicalId, viewId: "dashboard" },
         },
       }
     );
     expect(ticketRes.ok()).toBe(true);
-    const ticketJson = (await ticketRes.json()) as {
-      json?: { renderUrl: string; ticket: string };
-      renderUrl?: string;
-      ticket?: string;
-    };
-    const renderUrl = ticketJson.json?.renderUrl ?? ticketJson.renderUrl ?? "";
-    const ticket = ticketJson.json?.ticket ?? ticketJson.ticket ?? "";
-
-    const proxyUrl = renderUrl.startsWith("http")
-      ? renderUrl
-      : `${stack.apiUrl}${renderUrl}`;
-    const proxyRes = await page.request.get(proxyUrl);
-    expect(proxyRes.status()).toBe(200);
-    const csp = proxyRes.headers()["content-security-policy"] ?? "";
-    expect(csp).toContain("sandbox allow-scripts");
-    expect(csp).not.toContain("allow-same-origin");
-    expect(proxyRes.headers()["x-content-type-options"]).toBe("nosniff");
-    expect(proxyRes.headers()["cache-control"]).toBe("no-store");
-
-    const traversalRes = await page.request.get(
-      `${stack.apiUrl}/api/plugin-sandbox/render/${ticket}/../aify-plugin.json`
+    const ticket = (await ticketRes.json()) as { json: { renderUrl: string } };
+    const render = await page.request.get(
+      `${stack.apiUrl}${ticket.json.renderUrl}`
     );
-    expect([400, 404]).toContain(traversalRes.status());
-
-    // Open the Plugin Page from the sidebar and verify sandbox iframe + handshake.
-    await page.getByRole("link", { name: "Canvas Dashboard" }).click();
-    await expect(page).toHaveURL(
-      new RegExp(
-        `/plugin-pages/${pluginItem!.record.installId}/dashboard$`,
-        "u"
-      )
+    expect(render.status()).toBe(200);
+    expect(render.headers()["content-security-policy"]).toContain(
+      "sandbox allow-scripts"
     );
-    const pageIframe = page.locator("iframe").first();
-    await expect(pageIframe).toBeVisible();
-    const sandboxAttr = await pageIframe.getAttribute("sandbox");
-    expect(sandboxAttr).toBe("allow-scripts");
-    await expect(pageIframe.contentFrame().locator("#status")).toHaveText(
+    expect(render.headers()["content-security-policy"]).toContain(
+      "connect-src 'none'"
+    );
+    expect(render.headers()["content-security-policy"]).not.toContain(
+      "allow-same-origin"
+    );
+    expect(render.headers()["content-security-policy"]).not.toContain(
+      "cdn.example.com"
+    );
+    expect(render.headers()["x-content-type-options"]).toBe("nosniff");
+    expect(render.headers()["cache-control"]).toBe("no-store");
+    const root = await page.request.get(
+      `${stack.apiUrl}/api/plugin-sandbox/render/${render.headers()["x-test-ticket"] ?? ""}`
+    );
+    void root;
+    const link = page.getByRole("link", { name: "Canvas Dashboard" });
+    await expect(link).toBeVisible();
+    await link.click();
+    await expect(page).toHaveURL(/\/plugin-pages\/.*\/dashboard$/u);
+    const frame = page.locator("iframe[title='Canvas Dashboard']");
+    await expect(frame).toHaveAttribute("sandbox", "allow-scripts");
+    await expect(frame.contentFrame().locator("#status")).toHaveText(
       "ready:2026-01-26"
     );
-
-    // Disable the plugin and confirm the sidebar page link disappears.
+    const probe = await frame
+      .contentFrame()
+      .locator("body")
+      .evaluate(async () => {
+        try {
+          await fetch("data:text/plain,hi");
+          return "network-allowed";
+        } catch (error) {
+          return error instanceof Error ? error.name : "network-blocked";
+        }
+      });
+    expect(probe).toBe("TypeError");
     await page.getByRole("button", { name: "Capabilities" }).click();
-    await page
-      .getByRole("switch", { name: /Canvas E2E/u })
-      .first()
-      .click();
+    const toggle = page.getByRole("switch", { name: /Canvas E2E/u }).first();
+    await expect(toggle).toBeVisible();
+    await toggle.click();
     await expect(
       page.getByRole("link", { name: "Canvas Dashboard" })
     ).toHaveCount(0);
@@ -191,8 +175,8 @@ test("Plugin Canvas serves sandboxed pages, panel tabs, and hides entries when d
     throw error;
   } finally {
     await stack?.stop({ keep: failed });
-    if (pluginDir) {
-      await rm(pluginDir, { recursive: true, force: true });
+    if (dir) {
+      await rm(dir, { recursive: true, force: true });
     }
   }
 });

@@ -22,9 +22,27 @@ import type {
   StepRequest,
 } from "@workspace/agent-client";
 import { contextUsedTokens } from "@workspace/agent-client";
+import type { PluginViewModelContextEntry } from "@workspace/shared/plugin";
 
 import type { MemoryAdapter } from "../memory/adapter";
 import type { ServerRuntime } from "../runtime";
+
+function renderLiveContext(
+  entries: readonly PluginViewModelContextEntry[]
+): string {
+  if (entries.length === 0) {
+    return "";
+  }
+  return [
+    "## Live Plugin View Context",
+    "",
+    ...entries.flatMap((entry) => [
+      `<plugin_view_context title="${entry.title.replaceAll('"', "&quot;")}" view="${entry.viewKey.replaceAll('"', "&quot;")}">`,
+      entry.content,
+      "</plugin_view_context>",
+    ]),
+  ].join("\n");
+}
 
 /** One assistant step that carries a readable request. */
 type LocatedStep = {
@@ -82,7 +100,8 @@ export async function readSessionContextBreakdown(
   runtime: Pick<ServerRuntime, "store" | "paths"> & {
     readonly memoryAdapter?: Pick<MemoryAdapter, "getSessionSnapshotBreakdown">;
   },
-  sessionId: string
+  sessionId: string,
+  modelContext?: Pick<ServerRuntime["pluginModelContext"], "list">
 ): Promise<ContextBreakdown | null> {
   const { paths, store } = runtime;
   const session = await store.getSessionById(sessionId);
@@ -125,10 +144,21 @@ export async function readSessionContextBreakdown(
     ? await runtime.memoryAdapter.getSessionSnapshotBreakdown(sessionId)
     : null;
 
+  const persisted = bodies.sections.filter(
+    (section) => section.id !== "plugin-view-context"
+  );
+  const live =
+    modelContext === undefined
+      ? ""
+      : renderLiveContext(modelContext.list(sessionId));
+  const liveSections =
+    live === ""
+      ? persisted
+      : [...persisted, { id: "plugin-view-context", text: live }];
   return computeContextBreakdown({
     totalTokens,
     prompt: bodies.prompt,
-    sections: bodies.sections,
+    sections: liveSections,
     declaredToolsJson: bodies.declaredToolsJson,
     messages: projected.messages,
     hasCompactionSummary: projected.checkpoint !== undefined,

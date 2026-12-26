@@ -160,6 +160,8 @@ export type ConversationProps = {
   }) => void;
   /** Docks a Plugin View into the Session Panel. */
   onDockPluginView?: (uiRef: PluginViewUiRef) => void;
+  /** Shares the Composer prefill entry point with the Session Panel. */
+  onPrefillCallback?: (prefill: ((text: string) => void) | undefined) => void;
   /** Called when a run settles, so lists outside this body can refresh. */
   onSettled?: () => void;
   /** Called the first time a turn is written, so the page can refresh a list. */
@@ -189,6 +191,7 @@ export function Conversation({
   onBtw,
   onDockPluginView,
   onFirstSend,
+  onPrefillCallback,
   onFork,
   onOpenArtifact,
   onOpenFile,
@@ -674,6 +677,10 @@ export function Conversation({
     },
     [composerDraft]
   );
+  React.useEffect(() => {
+    onPrefillCallback?.(handlePrefillComposer);
+    return () => onPrefillCallback?.(undefined);
+  }, [handlePrefillComposer, onPrefillCallback]);
   const handleModelContextUpdated = React.useCallback(() => {
     if (sessionId !== undefined) {
       void queryClient.invalidateQueries({
@@ -793,6 +800,13 @@ export function Conversation({
                 )}
                 <SessionComposer
                   acceptsImage={acceptsImage}
+                  onClearPluginViewContext={() => {
+                    if (sessionId === undefined) return;
+                    void client.plugin.canvas.clearModelContext({ sessionId }).then(() => {
+                      void queryClient.invalidateQueries({ queryKey: ["contextBreakdown", sessionId] });
+                      handleModelContextUpdated();
+                    });
+                  }}
                   allowRules={configuration.allowRules}
                   approvalPolicy={configuration.approvalPolicy}
                   commands={promptCommands}

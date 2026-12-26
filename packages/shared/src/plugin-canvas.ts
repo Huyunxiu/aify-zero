@@ -160,6 +160,7 @@ export type PluginViewHostContext = z.infer<typeof pluginViewHostContextSchema>;
 
 /** Lightweight transcript pointer to a Plugin View tool call and its sidecar snapshot. */
 export interface PluginViewUiRef {
+  readonly bindingId?: string;
   readonly snapshotId: string;
   readonly viewHandle: string;
   readonly installId?: string;
