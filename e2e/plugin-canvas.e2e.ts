@@ -1,10 +1,9 @@
 /**
  * End-to-end proof for Phase 2a Plugin Canvas Foundation (AIFY0-317):
- * - Link a local plugin declaring `ui.pages`, `ui.panelTabs`, and `ui.toolViews`.
+ * - Link a local plugin declaring `ui.pages` and `ui.panelTabs`.
  * - Verify Sandbox Proxy HTTP headers (`sandbox allow-scripts`, no `allow-same-origin`, `nosniff`, `no-store`) and path-traversal rejection.
- * - Navigate to the Plugin Page from the sidebar and assert iframe `sandbox="allow-scripts"` plus SEP-1865 `ui/initialize` handshake.
- * - Open the Plugin Panel Tab from a session panel `NewTabView`.
- * - Disable the plugin and verify the sidebar page entry disappears.
+ * - Navigate to the Plugin Page from the sidebar link and assert iframe `sandbox="allow-scripts"` plus SEP-1865 `ui/initialize` handshake.
+ * - Disable the plugin and verify the sidebar page link disappears.
  */
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -133,7 +132,6 @@ test("Plugin Canvas serves sandboxed pages, panel tabs, and hides entries when d
           json: {
             canonicalId: pluginItem!.record.canonicalId,
             viewId: "dashboard",
-            entry: "./ui/view.html",
           },
         },
       }

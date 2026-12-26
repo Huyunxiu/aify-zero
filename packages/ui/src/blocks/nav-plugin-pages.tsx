@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useMatchRoute, useNavigate } from "@tanstack/react-router";
+import { Link, useMatchRoute } from "@tanstack/react-router";
 import type { PluginViewDescriptor } from "@workspace/shared/plugin";
 import {
   Collapsible,
@@ -75,7 +75,6 @@ function pageKey(
  */
 export function NavPluginPages() {
   const { t } = useTranslation();
-  const navigate = useNavigate();
   const matchRoute = useMatchRoute();
   const [open, setOpen] = React.useState(true);
   const [prefs, setPrefs] = React.useState<PluginPagePrefs>(() => readPrefs());
@@ -151,12 +150,12 @@ export function NavPluginPages() {
                 <SidebarMenuItem key={key}>
                   <SidebarMenuButton
                     isActive={isActive}
-                    onClick={() => {
-                      void navigate({
-                        to: "/plugin-pages/$installId/$pageId",
-                        params: { installId, pageId: page.viewId },
-                      });
-                    }}
+                    render={
+                      <Link
+                        params={{ installId, pageId: page.viewId }}
+                        to="/plugin-pages/$installId/$pageId"
+                      />
+                    }
                   >
                     <PlugIcon className="size-3.5" />
                     <span className="truncate">{page.title}</span>

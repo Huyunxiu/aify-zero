@@ -167,6 +167,7 @@ export function InlinePluginView({
           resourceUri={uiRef.resourceUri}
           serverKey={uiRef.serverKey}
           sessionId={ctx?.sessionId}
+          snapshotId={uiRef.snapshotId}
           title={uiRef.title}
           trust={uiRef.trust}
           viewId={uiRef.viewId}
@@ -226,7 +227,7 @@ function PluginViewFullscreenDialog({
         <DialogHeader className="flex-row items-center justify-between border-b px-4 py-2">
           <DialogTitle className="text-sm">{uiRef.title}</DialogTitle>
           <Button
-            aria-label={t("common.close", "Close")}
+            aria-label={t("pluginCanvas.close")}
             onClick={() => onOpenChange(false)}
             size="icon"
             variant="ghost"
@@ -248,6 +249,7 @@ function PluginViewFullscreenDialog({
             resourceUri={uiRef.resourceUri}
             serverKey={uiRef.serverKey}
             sessionId={sessionId}
+            snapshotId={uiRef.snapshotId}
             title={uiRef.title}
             trust={uiRef.trust}
             viewId={uiRef.viewId}
@@ -293,8 +295,8 @@ export function StreamingPluginToolCard({
             variant="ghost"
           >
             {showInput
-              ? t("pluginCanvas.hideInput", "Hide code")
-              : t("pluginCanvas.showInput", "View progress")}
+              ? t("pluginCanvas.hideInput")
+              : t("pluginCanvas.showInput")}
           </Button>
         )}
       </div>
@@ -436,6 +438,7 @@ export function FramedPluginViewStack({
           resourceUri={active.resourceUri}
           serverKey={active.serverKey}
           sessionId={sessionId}
+          snapshotId={active.snapshotId}
           title={active.title}
           trust={active.trust}
           viewId={active.viewId}

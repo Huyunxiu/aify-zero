@@ -108,5 +108,7 @@ export async function invalidatePluginQueries(
     queryClient.invalidateQueries({ queryKey: ["listSessionResources"] }),
     queryClient.invalidateQueries({ queryKey: ["bot-skills"] }),
     queryClient.invalidateQueries({ queryKey: ["bot-mcp-status"] }),
+    queryClient.invalidateQueries({ queryKey: ["plugin-operator-pages"] }),
+    queryClient.invalidateQueries({ queryKey: ["plugin-canvas-views"] }),
   ]);
 }

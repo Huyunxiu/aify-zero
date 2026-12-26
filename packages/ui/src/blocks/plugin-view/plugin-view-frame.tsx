@@ -1,3 +1,4 @@
+import { isAppUrl, sandboxOriginFor } from "@workspace/shared/app-url";
 import {
   clampInlineViewHeight,
   createJsonRpcError,
@@ -39,6 +40,7 @@ export interface PluginViewFrameProps {
   readonly canonicalId: string;
   readonly viewId: string;
   readonly viewKey: string;
+  readonly snapshotId?: string;
   readonly title: string;
   readonly entry: string;
   readonly resourceUri?: string;
@@ -72,9 +74,8 @@ export function PluginViewFrame({
   canonicalId,
   viewId,
   viewKey,
+  snapshotId,
   title,
-  entry,
-  resourceUri,
   trust,
   serverKey,
   csp,
@@ -95,6 +96,7 @@ export function PluginViewFrame({
 
   const iframeRef = React.useRef<HTMLIFrameElement | null>(null);
   const [renderUrl, setRenderUrl] = React.useState<string | null>(null);
+  const [desktopHtml, setDesktopHtml] = React.useState<string | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [retryCount, setRetryCount] = React.useState(0);
   const [approvedDomains, setApprovedDomains] = React.useState<string[]>([]);
@@ -103,8 +105,13 @@ export function PluginViewFrame({
   );
   const [showRaw, setShowRaw] = React.useState(false);
 
+  const isDesktopApp = React.useMemo(
+    () => typeof window !== "undefined" && isAppUrl(window.location.href),
+    []
+  );
+
   const thirdPartyDomains = React.useMemo(() => {
-    if (trust === "untrusted-content" || !resourceUri) {
+    if (trust === "untrusted-content") {
       return [];
     }
     const candidates = [
@@ -115,7 +122,7 @@ export function PluginViewFrame({
     return [...new Set(candidates)].filter(
       (domain) => !approvedDomains.includes(domain)
     );
-  }, [trust, resourceUri, csp, approvedDomains]);
+  }, [trust, csp, approvedDomains]);
 
   const maxHeight =
     displayMode === "inline"
@@ -128,18 +135,33 @@ export function PluginViewFrame({
     let cancelled = false;
     setLoadError(null);
     setRenderUrl(null);
+    setDesktopHtml(null);
 
     void client.plugin.canvas
       .createRenderTicket({
         ...(sessionId === undefined ? {} : { sessionId }),
         canonicalId,
         viewId,
-        entry,
-        ...(resourceUri === undefined ? {} : { resourceUri }),
+        ...(snapshotId === undefined ? {} : { snapshotId }),
         ...(approvedDomains.length === 0 ? {} : { approvedDomains }),
       })
-      .then((res) => {
-        if (!cancelled) {
+      .then(async (res) => {
+        if (cancelled) {
+          return;
+        }
+        if (isDesktopApp) {
+          const response = await fetch(res.renderUrl);
+          if (!response.ok) {
+            throw new Error(
+              `Sandbox proxy returned HTTP ${String(response.status)}.`
+            );
+          }
+          const html = await response.text();
+          if (!cancelled) {
+            setDesktopHtml(html);
+            setRenderUrl(res.renderUrl);
+          }
+        } else {
           setRenderUrl(res.renderUrl);
         }
       })
@@ -156,10 +178,10 @@ export function PluginViewFrame({
     sessionId,
     canonicalId,
     viewId,
-    entry,
-    resourceUri,
+    snapshotId,
     approvedDomains,
     retryCount,
+    isDesktopApp,
   ]);
 
   const postHostContext = React.useCallback(() => {
@@ -181,11 +203,22 @@ export function PluginViewFrame({
     );
   }, [themeId, resolvedMode, displayMode, maxHeight]);
 
+  const postDesktopHtml = React.useCallback(() => {
+    if (!isDesktopApp || desktopHtml === null) {
+      return;
+    }
+    iframeRef.current?.contentWindow?.postMessage(
+      { __aifySandboxLoad: true, html: desktopHtml },
+      "*"
+    );
+  }, [isDesktopApp, desktopHtml]);
+
   React.useEffect(() => {
     if (renderUrl !== null) {
+      postDesktopHtml();
       postHostContext();
     }
-  }, [renderUrl, postHostContext]);
+  }, [renderUrl, postDesktopHtml, postHostContext]);
 
   React.useEffect(() => {
     const onMessage = (event: MessageEvent) => {
@@ -440,6 +473,10 @@ export function PluginViewFrame({
       }
 
       const rawRecord = raw as { method?: unknown; params?: unknown };
+      if (rawRecord.method === "ui/notifications/initialized") {
+        postHostContext();
+        return;
+      }
       if (rawRecord.method === "ui/notifications/size-changed") {
         const size = uiSizeChangedParamsSchema.safeParse(rawRecord.params);
         if (size.success) {
@@ -468,6 +505,7 @@ export function PluginViewFrame({
     onPrefillComposer,
     onRequestDisplayMode,
     onModelContextUpdated,
+    postHostContext,
   ]);
 
   if (showRaw && rawFallbackText !== undefined) {
@@ -500,7 +538,7 @@ export function PluginViewFrame({
             size="sm"
             variant="outline"
           >
-            {t("common.retry", "Retry")}
+            {t("pluginCanvas.retry")}
           </Button>
           {rawFallbackText !== undefined && (
             <Button onClick={() => setShowRaw(true)} size="sm" variant="ghost">
@@ -559,10 +597,17 @@ export function PluginViewFrame({
               "h-full min-h-0 flex-1"
           )}
           data-part="plugin-view-iframe"
-          onLoad={postHostContext}
+          onLoad={() => {
+            postDesktopHtml();
+            postHostContext();
+          }}
           ref={iframeRef}
           sandbox="allow-scripts"
-          src={renderUrl}
+          src={
+            isDesktopApp
+              ? `${sandboxOriginFor(canonicalId)}/proxy.html`
+              : renderUrl
+          }
           style={frameHeightStyle}
           title={title}
         />

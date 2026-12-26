@@ -60,10 +60,14 @@ export function NewTabView({
                       viewKey,
                       title: tab.title,
                       entry: tab.entry,
+                      ...(tab.entry.startsWith("ui://")
+                        ? { resourceUri: tab.entry }
+                        : {}),
                       trust: tab.trust,
                       ...(tab.serverKey === undefined
                         ? {}
                         : { serverKey: tab.serverKey }),
+                      ...(tab.csp === undefined ? {} : { csp: tab.csp }),
                       ...(tab.permissions === undefined
                         ? {}
                         : { permissions: tab.permissions }),

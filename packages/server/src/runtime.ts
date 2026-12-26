@@ -2,21 +2,22 @@ import type { MCPTransport } from "@ai-sdk/mcp";
 import {
   createAgentRunner,
   createAutomationScheduler,
-  createMcpApprovalAdapter,
   createTimerScheduler,
-  evaluateToolApproval,
   JobRegistry,
-  matchesMcpAllowRule,
-  policyRefusal,
+  PluginHookExtension,
   repoMcpServerIdentity,
   resolveMcpRuntimeMeta,
 } from "@workspace/agent";
 import type {
   AutomationToolsPort,
   BotToolsPort,
+  ExtensionAPI,
   McpConnectionHandle,
+  PreToolCallResult,
   RunnerStartReport,
   RuntimeMcpServer,
+  ToolCallHookEvent,
+  ToolEndEvent,
 } from "@workspace/agent";
 import type {
   AllowRule,
@@ -46,6 +47,7 @@ import { createPluginCanvasService } from "./plugin/canvas/canvas-service";
 import { PluginModelContextStore } from "./plugin/canvas/model-context-store";
 import { PluginRenderTicketStore } from "./plugin/canvas/render-ticket";
 import { PluginToolSnapshotStore } from "./plugin/canvas/snapshot-store";
+import { authorizeAndCallCanvasTool } from "./plugin/canvas/tool-authorization";
 import { createPluginConfigRepository } from "./plugin/config/plugin-config.repository";
 import { createPluginConfigService } from "./plugin/config/plugin-config.service";
 import { createPluginDiagnosticsService } from "./plugin/diagnostics.service";
@@ -364,109 +366,174 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
         botPlugins: bot.plugins,
       };
     },
-    callAuthorizedTool: async ({
-      sessionId,
-      canonicalId,
-      serverKey,
-      toolName,
-      args,
-    }) => {
-      const serverName =
-        builtInPlugins.get(canonicalId)?.manifest.name ?? canonicalId;
-      const match = mcpHost.manager.resolveTool(`${serverName}__${toolName}`);
-      if (!match) {
-        throw new Error(
-          `MCP tool "${serverKey}/${toolName}" is not currently available.`
-        );
-      }
-      // Enforce SEP-1865 `_meta.ui.visibility`: model-only tools cannot be called from UI views.
-      const visibility = (
-        match.definition.meta?.ui as { visibility?: unknown } | undefined
-      )?.visibility;
-      if (Array.isArray(visibility) && !visibility.includes("app")) {
-        throw new Error(`Tool "${toolName}" is not visible to Plugin Views.`);
-      }
-      if (sessionId !== undefined) {
+    callAuthorizedTool: async (callInput) => {
+      const resolveSessionBundle = async (sessionId: string) => {
         const session = await store.getSessionById(sessionId);
-        if (session) {
-          const rules = await loadAllowRules({
-            sessionId,
-            botId: session.botId,
-            ...(session.projectId === null
-              ? {}
-              : { projectId: session.projectId }),
-          });
-          const adapter = createMcpApprovalAdapter(mcpHost.manager, [
-            match.server,
-          ]);
-          const fullName = `${match.server.name}__${toolName}`;
-          const toolClass = adapter.classifyTool?.(fullName) ?? "mutate";
-          if (
-            session.approvalPolicy === "readonly" &&
-            policyRefusal("readonly", toolClass)?.decision === "deny"
-          ) {
-            throw new Error(
-              `Tool "${toolName}" is denied under policy "readonly".`
-            );
-          }
-          const hostDecision = await evaluateToolApproval(adapter.decide, {
-            sessionId,
-            toolName: fullName,
-            input: args,
-            toolCallId: `canvas:${canonicalId}:${toolName}`,
-            stepId: "canvas",
-            turnId: "canvas",
-            messages: [],
-            abortSignal: new AbortController().signal,
-          });
-          if (hostDecision?.decision === "deny") {
-            throw new Error(
-              hostDecision.reason ??
-                `Tool "${toolName}" was denied by host policy.`
-            );
-          }
-          const serverInfo = adapter.serverInfo?.(fullName);
-          const allowMatch =
-            session.approvalPolicy === "unrestricted" ||
-            hostDecision?.decision === "allow" ||
-            rules.some(
-              (rule) =>
-                rule.kind === "mcp" &&
-                matchesMcpAllowRule(rule, {
-                  toolName: fullName,
-                  input: args,
-                  ...(serverInfo === undefined
-                    ? {}
-                    : { mcpServerName: serverInfo.name }),
-                  ...(serverInfo?.identity === undefined
-                    ? {}
-                    : { mcpServerIdentity: serverInfo.identity }),
-                  ...(serverInfo?.origin === undefined
-                    ? {}
-                    : { mcpServerOrigin: serverInfo.origin }),
-                  ...(serverInfo?.transportDigest === undefined
-                    ? {}
-                    : { mcpTransportDigest: serverInfo.transportDigest }),
-                })
-            );
-          if (!allowMatch) {
-            throw new Error(
-              `Tool "${toolName}" requires Operator approval under policy "${session.approvalPolicy}".`
-            );
-          }
+        if (!session) {
+          return null;
         }
-      }
-      const lease = await mcpHost.manager.acquire(match.server);
-      try {
-        if (lease.status !== "ready") {
-          throw new Error(
-            lease.error ?? `MCP server "${match.server.name}" is not ready.`
-          );
+        const botRow = await botRepo.findRowById(session.botId);
+        if (!botRow) {
+          return null;
         }
-        return await lease.callTool(toolName, args);
-      } finally {
-        lease.release();
-      }
+        const bot = normalizeBotRow(botRow);
+        const dirs = await resolveSessionDirectories({
+          botId: bot.id,
+          ...(session.projectId === null
+            ? {}
+            : { projectId: session.projectId }),
+        });
+        const resolved = await sessionPluginResolver.resolveForSession({
+          sessionId,
+          botId: bot.id,
+          botPlugins: bot.plugins,
+          sessionKind: session.kind,
+          ...(session.projectId === null
+            ? {}
+            : { projectId: session.projectId }),
+        });
+        return { session, bot, dirs, resolved };
+      };
+
+      const buildHookExtension = async (sessionId: string) => {
+        const bundle = await resolveSessionBundle(sessionId);
+        if (!bundle || bundle.resolved.pluginHooks.length === 0) {
+          return null;
+        }
+        const sessionDir = paths.getSessionDir(sessionId);
+        const primaryProjectDir = bundle.dirs.projectDirs[0] ?? sessionDir;
+        const sandbox = await sandboxes.acquire({
+          sessionId,
+          projectDirs: bundle.dirs.projectDirs,
+          sessionDir,
+          sandbox: bundle.bot.sandbox,
+          env: bundle.bot.env,
+        });
+        const ext = new PluginHookExtension({
+          entries: bundle.resolved.pluginHooks,
+          isEnabled: async () => {
+            const currentSettings = await settingsService.getUserSettings();
+            return currentSettings.pluginHooksEnabled;
+          },
+          verifyBeforeLaunch: async (entry) =>
+            entry.installId === undefined
+              ? { ok: true }
+              : await pluginService.verifyBeforeSubprocessLaunch(
+                  entry.installId,
+                  entry.hookKey
+                ),
+          ...(bundle.resolved.activeSecretValues.length > 0
+            ? {
+                redactText: (text: string) =>
+                  bundle.resolved.redactor.redact(text),
+              }
+            : {}),
+        });
+        let onPre:
+          | ((event: ToolCallHookEvent) => Promise<PreToolCallResult | null>)
+          | undefined;
+        let onPost: ((event: ToolEndEvent) => Promise<void>) | undefined;
+        const shimApi = {
+          agent: { sessionId },
+          environment: {
+            sandbox,
+            primaryProjectDir,
+          },
+          stream: {
+            signal: () => undefined,
+          },
+          optional: () => undefined,
+          on: (
+            eventName: string,
+            handler: (event: unknown) => Promise<unknown>
+          ) => {
+            if (eventName === "pre_tool_call") {
+              onPre = handler as (
+                event: ToolCallHookEvent
+              ) => Promise<PreToolCallResult | null>;
+            } else if (eventName === "post_tool_call") {
+              onPost = handler as (event: ToolEndEvent) => Promise<void>;
+            }
+          },
+        } as unknown as ExtensionAPI;
+        ext.init(shimApi);
+        return {
+          onPre,
+          onPost,
+        };
+      };
+
+      return await authorizeAndCallCanvasTool(
+        {
+          mcpManager: mcpHost.manager,
+          getSession: async (id) => await store.getSessionById(id),
+          loadAllowRules,
+          getRedactor: async (id) => {
+            const bundle = await resolveSessionBundle(id);
+            if (!bundle || bundle.resolved.activeSecretValues.length === 0) {
+              return;
+            }
+            return (text: string) => bundle.resolved.redactor.redact(text);
+          },
+          hooks: {
+            runPreToolUse: async ({
+              sessionId,
+              approvalPolicy,
+              toolName,
+              toolInput,
+            }) => {
+              const hook = await buildHookExtension(sessionId);
+              if (!hook?.onPre) {
+                return null;
+              }
+              const res = await hook.onPre({
+                sessionId,
+                toolName,
+                input: toolInput,
+                toolCallId: `canvas:${callInput.canonicalId}:${callInput.toolName}`,
+                stepId: "canvas",
+                turnId: "canvas",
+                messages: [],
+                abortSignal: new AbortController().signal,
+                approvalPolicy,
+              } as ToolCallHookEvent);
+              if (!res || !("decision" in res) || res.decision === undefined) {
+                return null;
+              }
+              if (res.decision === "deny") {
+                return { decision: "deny", reason: res.reason };
+              }
+              if (res.decision === "ask") {
+                return { decision: "ask", reason: res.reason };
+              }
+              return { decision: "allow" };
+            },
+            runPostToolUse: async ({
+              sessionId,
+              toolName,
+              toolInput,
+              output,
+              isError,
+            }) => {
+              const hook = await buildHookExtension(sessionId);
+              if (!hook?.onPost) {
+                return;
+              }
+              await hook.onPost({
+                sessionId,
+                toolName,
+                input: toolInput,
+                output,
+                outcome: isError ? "error" : "ok",
+                toolCallId: `canvas:${callInput.canonicalId}:${callInput.toolName}`,
+                stepId: "canvas",
+                turnId: "canvas",
+              } as ToolEndEvent);
+            },
+          },
+        },
+        callInput
+      );
     },
   });
   pluginLaunchGate.verifyBeforeLaunch = (installId, launchTarget) =>
@@ -748,8 +815,6 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
       pluginService.verifyBeforeSubprocessLaunch(installId, launchTarget),
     artifacts: artifactStore,
     pluginCanvas: pluginCanvasService,
-    listAncestorSessionIds: (sessionId) =>
-      store.listAncestorSessionIds(sessionId),
     env,
     ...(options.skillHomeDir === undefined
       ? {}

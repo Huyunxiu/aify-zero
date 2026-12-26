@@ -3,6 +3,7 @@ import * as React from "react";
 
 export interface SessionPluginCanvasValue {
   readonly sessionId?: string;
+  readonly uiToolNames?: ReadonlySet<string>;
   readonly onDockView?: (uiRef: PluginViewUiRef) => void;
   readonly onPrefillComposer?: (text: string) => void;
   readonly onModelContextUpdated?: () => void;

@@ -302,6 +302,7 @@ function TabContent({
             resourceUri={tab.pluginView.resourceUri}
             serverKey={tab.pluginView.serverKey}
             sessionId={sessionId}
+            snapshotId={tab.pluginView.snapshotId}
             title={tab.pluginView.title}
             trust={tab.pluginView.trust}
             viewId={tab.pluginView.viewId}

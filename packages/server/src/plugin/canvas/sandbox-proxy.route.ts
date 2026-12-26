@@ -112,6 +112,8 @@ export function registerPluginSandboxRoutes(
         status: 200,
         headers: {
           "content-type": "text/html; charset=utf-8",
+          "content-security-policy":
+            "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'",
           "cache-control": "no-store",
           "x-content-type-options": "nosniff",
           "referrer-policy": "no-referrer",
@@ -124,9 +126,15 @@ export function registerPluginSandboxRoutes(
   app.get("/api/plugin-sandbox/render/:ticket/*", (c) => {
     const ticketId = c.req.param("ticket");
     const prefix = `/api/plugin-sandbox/render/${ticketId}/`;
-    const subPath = c.req.path.startsWith(prefix)
-      ? decodeURIComponent(c.req.path.slice(prefix.length))
-      : null;
+    if (!c.req.path.startsWith(prefix)) {
+      return c.text("Invalid asset path", 400);
+    }
+    let subPath: string;
+    try {
+      subPath = decodeURIComponent(c.req.path.slice(prefix.length));
+    } catch {
+      return c.text("Invalid asset path", 400);
+    }
     if (!subPath || subPath.includes("..") || subPath.includes("\\")) {
       return c.text("Invalid asset path", 400);
     }

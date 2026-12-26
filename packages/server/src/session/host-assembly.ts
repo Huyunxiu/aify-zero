@@ -109,8 +109,6 @@ export interface HostAssemblyDeps {
     PluginCanvasService,
     "captureToolViewSnapshot" | "listModelContext"
   >;
-  /** Resolve ancestor session IDs (immediate parent -> root) for generic Plugin context. */
-  readonly listAncestorSessionIds?: (sessionId: string) => Promise<string[]>;
   readonly env: NodeJS.ProcessEnv;
   /** Override the host home directory containing global skill roots (used by tests). */
   readonly skillHomeDir?: string;
@@ -279,9 +277,7 @@ function hostExtensions(input: {
   readonly pluginHookExtension: Extension | null;
   readonly pluginRevisionLeaseExtension: Extension | null;
   readonly redactMcpText?: (text: string) => string;
-  readonly onUiToolResult?: McpExtension["constructor"] extends never
-    ? never
-    : ConstructorParameters<typeof McpExtension>[0]["onUiToolResult"];
+  readonly onUiToolResult?: McpExtensionOptions["onUiToolResult"];
   readonly pluginViewContextExtension: Extension | null;
   readonly memoryExtension: Extension | null;
 }): Extension[] {

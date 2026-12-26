@@ -111,13 +111,13 @@ export function buildPluginViewCsp(input: {
 
   for (const domain of input.csp?.connectDomains ?? []) {
     const safe = sanitizeAllowedDomain(domain, input.hostOrigin);
-    if (safe !== null && (!input.isDynamicResource || approvedSet.has(safe))) {
+    if (safe !== null && approvedSet.has(safe)) {
       connectOrigins.add(safe);
     }
   }
   for (const domain of input.csp?.resourceDomains ?? []) {
     const safe = sanitizeAllowedDomain(domain, input.hostOrigin);
-    if (safe !== null && (!input.isDynamicResource || approvedSet.has(safe))) {
+    if (safe !== null && approvedSet.has(safe)) {
       resourceOrigins.add(safe);
     }
   }

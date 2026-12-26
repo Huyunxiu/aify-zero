@@ -14,6 +14,9 @@ export interface PluginToolSnapshot {
   readonly viewId: string;
   readonly serverKey: string;
   readonly toolName: string;
+  readonly entry?: string;
+  readonly resourceUri?: string;
+  readonly trust?: "plugin" | "untrusted-content";
   readonly input: unknown;
   readonly result: CallToolResult;
   readonly bytes: number;
@@ -35,6 +38,9 @@ export class PluginToolSnapshotStore {
     readonly viewId: string;
     readonly serverKey: string;
     readonly toolName: string;
+    readonly entry?: string;
+    readonly resourceUri?: string;
+    readonly trust?: "plugin" | "untrusted-content";
     readonly toolInput: unknown;
     readonly result: CallToolResult;
   }): PluginToolSnapshot | null {
@@ -54,6 +60,11 @@ export class PluginToolSnapshotStore {
       viewId: input.viewId,
       serverKey: input.serverKey,
       toolName: input.toolName,
+      ...(input.entry === undefined ? {} : { entry: input.entry }),
+      ...(input.resourceUri === undefined
+        ? {}
+        : { resourceUri: input.resourceUri }),
+      ...(input.trust === undefined ? {} : { trust: input.trust }),
       input: input.toolInput,
       result: input.result,
       bytes,

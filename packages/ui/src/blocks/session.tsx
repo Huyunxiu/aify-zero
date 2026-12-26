@@ -557,6 +557,7 @@ export function Session({
                     canonicalId: uiRef.canonicalId,
                     viewId: uiRef.viewId,
                     viewKey: `${uiRef.canonicalId}:${uiRef.viewId}:${uiRef.snapshotId}`,
+                    snapshotId: uiRef.snapshotId,
                     title: uiRef.title,
                     entry: uiRef.entry,
                     ...(uiRef.resourceUri === undefined

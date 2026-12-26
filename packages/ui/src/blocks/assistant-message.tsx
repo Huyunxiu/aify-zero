@@ -235,7 +235,10 @@ export const AssistantMessage = ({
   const pendingApprovals = extractPendingApprovals(turn.content);
   const turnArtifacts = collectTurnArtifacts(turn, effectiveSummary);
   const pluginCanvas = useSessionPluginCanvas();
-  const turnPluginViews = extractTurnPluginViews(turn.content);
+  const turnPluginViews = extractTurnPluginViews(
+    turn.content,
+    pluginCanvas?.uiToolNames
+  );
   const inlineHandles = React.useMemo(
     () =>
       answerPart

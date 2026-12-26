@@ -201,4 +201,38 @@ describe("desktop window guards", () => {
     first.emit("did-fail-load", {}, -3, "ABORTED", "http://127.0.0.1/", false);
     expect(onLoadFailure).toHaveBeenCalledOnce();
   });
+
+  it("allows sandbox and local schemes in subframes and blocks external navigation", () => {
+    const wc = createWebContents();
+    const onBlockedNavigation = vi.fn<(url: string) => void>();
+    installWindowGuards(wc.webContents, {
+      isTrustedDocument: (url) => url?.startsWith("aify-app://app/") === true,
+      openExternal: vi.fn<(url: string) => void>(),
+      onBlockedNavigation,
+    });
+
+    const preventAllowed = vi.fn<() => void>();
+    wc.emit("will-frame-navigate", {
+      isMainFrame: false,
+      url: "aify-sandbox://abc123/proxy.html",
+      preventDefault: preventAllowed,
+    });
+    wc.emit("will-frame-navigate", {
+      isMainFrame: false,
+      url: "about:srcdoc",
+      preventDefault: preventAllowed,
+    });
+    expect(preventAllowed).not.toHaveBeenCalled();
+
+    const preventBlocked = vi.fn<() => void>();
+    wc.emit("will-frame-navigate", {
+      isMainFrame: false,
+      url: "https://evil.example/phish",
+      preventDefault: preventBlocked,
+    });
+    expect(preventBlocked).toHaveBeenCalledOnce();
+    expect(onBlockedNavigation).toHaveBeenCalledWith(
+      "https://evil.example/phish"
+    );
+  });
 });

@@ -473,6 +473,28 @@ export class McpManager {
     return undefined;
   }
 
+  /** Find one active or retiring server matching `(canonicalId, serverKey)` within `scope`. */
+  findServerByPlugin(
+    canonicalId: string,
+    serverKey?: string,
+    scope?: McpServerScope
+  ): RuntimeMcpServer | undefined {
+    for (const entry of this.#knownEntries()) {
+      if (!matchesScope(entry, scope)) {
+        continue;
+      }
+      const meta = entry.server.runtime;
+      if (meta?.canonicalId !== canonicalId) {
+        continue;
+      }
+      if (serverKey !== undefined && meta.serverKey !== serverKey) {
+        continue;
+      }
+      return entry.server;
+    }
+    return undefined;
+  }
+
   /** Find one active or retiring server matching `serverName` within `scope`. */
   findServerByName(
     serverName: string,

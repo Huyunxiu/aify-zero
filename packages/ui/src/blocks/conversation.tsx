@@ -7,6 +7,7 @@
  * selects the Composer carries, and which page opens when a file link is
  * clicked. Keeping one body keeps the two from drifting.
  */
+import { useQuery } from "@tanstack/react-query";
 import {
   generateStepId,
   generateTurnId,
@@ -640,6 +641,25 @@ export function Conversation({
     });
   }, [loadOlderTurns, t]);
 
+  const pluginViewsQuery = useQuery({
+    enabled: sessionId !== undefined && sessionId !== "",
+    queryKey: ["plugin-canvas-views", sessionId],
+    queryFn: async () =>
+      await client.plugin.canvas.listSessionViews({ sessionId: sessionId! }),
+  });
+  const uiToolNames = React.useMemo(() => {
+    const names = new Set<string>();
+    for (const item of pluginViewsQuery.data?.items ?? []) {
+      if (item.slot === "toolView") {
+        for (const toolName of item.tools ?? []) {
+          names.add(toolName);
+          names.add(`${item.pluginName}__${toolName}`);
+        }
+      }
+    }
+    return names;
+  }, [pluginViewsQuery.data?.items]);
+
   const [pendingPrefill, setPendingPrefill] = React.useState<string | null>(
     null
   );
@@ -672,6 +692,7 @@ export function Conversation({
         <SessionPluginCanvasProvider
           value={{
             sessionId,
+            uiToolNames,
             onDockView: onDockPluginView,
             onPrefillComposer: handlePrefillComposer,
             onModelContextUpdated: handleModelContextUpdated,

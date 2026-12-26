@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { ApiError, ErrorMap } from "../../errors";
 import { publicProcedure } from "../../index";
+import { resolvePluginViewMcpServer } from "../../plugin/canvas/tool-authorization";
 import type { ServerRuntime } from "../../runtime";
 
 const listSessionViewsInputSchema = z.object({
@@ -12,8 +13,7 @@ const createRenderTicketInputSchema = z.object({
   sessionId: z.string().min(1).optional(),
   canonicalId: z.string().min(1),
   viewId: z.string().min(1),
-  entry: z.string().min(1).optional(),
-  resourceUri: z.string().min(1).optional(),
+  snapshotId: z.string().min(1).optional(),
   approvedDomains: z.array(z.string().min(1)).optional(),
 });
 
@@ -73,18 +73,32 @@ export function createPluginCanvasRouter(runtime: ServerRuntime) {
     })
     .input(createRenderTicketInputSchema)
     .handler(async ({ input }) => {
+      const target = pluginCanvasService.resolveViewTarget({
+        ...(input.sessionId === undefined
+          ? {}
+          : { sessionId: input.sessionId }),
+        canonicalId: input.canonicalId,
+        viewId: input.viewId,
+        ...(input.snapshotId === undefined
+          ? {}
+          : { snapshotId: input.snapshotId }),
+      });
+      if (!target) {
+        throw new ApiError("PLUGIN_NOT_FOUND", {
+          data: { installId: `${input.canonicalId}:${input.viewId}` },
+        });
+      }
+
       const useProxyWrapper = Boolean(runtime.env.AIFY_SANDBOX_ORIGIN);
       let htmlContent: string | undefined;
       let serverOrigin: string | undefined;
 
-      const resourceUri =
-        input.resourceUri ??
-        (input.entry?.startsWith("ui://") ? input.entry : undefined);
-      if (resourceUri !== undefined) {
-        const builtIn = runtime.builtInPlugins.get(input.canonicalId);
-        const serverName = builtIn?.manifest.name ?? input.canonicalId;
-        const targetServer =
-          runtime.mcpHost.manager.findServerByName(serverName);
+      if (target.resourceUri !== undefined) {
+        const targetServer = resolvePluginViewMcpServer(
+          runtime.mcpHost.manager,
+          target.canonicalId,
+          target.serverKey
+        );
         if (targetServer) {
           if (targetServer.transport.type !== "stdio") {
             try {
@@ -96,7 +110,7 @@ export function createPluginCanvasRouter(runtime: ServerRuntime) {
           const lease = await runtime.mcpHost.manager.acquire(targetServer);
           try {
             if (lease.status === "ready" && lease.readResource) {
-              const resource = await lease.readResource(resourceUri);
+              const resource = await lease.readResource(target.resourceUri);
               const first = (
                 resource.contents as readonly Record<string, unknown>[]
               ).find(
@@ -114,7 +128,17 @@ export function createPluginCanvasRouter(runtime: ServerRuntime) {
       }
 
       const minted = pluginCanvasService.createRenderTicket({
-        ...input,
+        ...(input.sessionId === undefined
+          ? {}
+          : { sessionId: input.sessionId }),
+        canonicalId: input.canonicalId,
+        viewId: input.viewId,
+        ...(input.snapshotId === undefined
+          ? {}
+          : { snapshotId: input.snapshotId }),
+        ...(input.approvedDomains === undefined
+          ? {}
+          : { approvedDomains: input.approvedDomains }),
         ...(htmlContent === undefined ? {} : { htmlContent }),
         ...(serverOrigin === undefined ? {} : { serverOrigin }),
         useProxyWrapper,

@@ -252,7 +252,10 @@ export interface StreamingPluginToolItem {
  * Extract completed `PluginViewUiRef` items (from both direct `dynamic-tool` and
  * deferred `tool-call-tool` outputs) plus active `input-streaming` UI tool calls.
  */
-export function extractTurnPluginViews(steps: readonly TurnContentStep[]): {
+export function extractTurnPluginViews(
+  steps: readonly TurnContentStep[],
+  uiToolNames?: ReadonlySet<string>
+): {
   readonly views: readonly PluginViewUiRef[];
   readonly viewsByHandle: ReadonlyMap<string, PluginViewUiRef>;
   readonly rawTextByHandle: ReadonlyMap<string, string>;
@@ -303,7 +306,12 @@ export function extractTurnPluginViews(steps: readonly TurnContentStep[]): {
             : typeof partRec.input === "string"
               ? partRec.input
               : JSON.stringify(partRec.input, null, 2);
-        if (displayedName.includes("__")) {
+        if (
+          uiToolNames !== undefined
+            ? uiToolNames.has(displayedName) ||
+              uiToolNames.has(displayedName.split("__").pop() ?? "")
+            : displayedName.includes("__")
+        ) {
           streaming.push({
             toolCallId: partRec.toolCallId ?? displayedName,
             toolName: displayedName,

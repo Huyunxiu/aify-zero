@@ -1561,6 +1561,8 @@
     "prefillAppend": "Append",
     "prefillReplace": "Replace",
     "prefillDismiss": "Dismiss",
-    "clearContext": "Clear"
+    "clearContext": "Clear",
+    "close": "Close",
+    "retry": "Retry"
   }
 }

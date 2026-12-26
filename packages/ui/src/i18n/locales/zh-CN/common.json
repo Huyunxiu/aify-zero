@@ -1561,6 +1561,8 @@
     "prefillAppend": "追加",
     "prefillReplace": "替换",
     "prefillDismiss": "忽略",
-    "clearContext": "清除"
+    "clearContext": "清除",
+    "close": "关闭",
+    "retry": "重试"
   }
 }

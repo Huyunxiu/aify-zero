@@ -160,6 +160,9 @@ export class BuiltInPluginRegistry {
       canonicalId: definition.canonicalId,
       origin: "builtin",
       scope: "operator",
+      disabledComponents: new Set(
+        this.getDisabledComponents(definition.canonicalId)
+      ),
     });
   }
 }
