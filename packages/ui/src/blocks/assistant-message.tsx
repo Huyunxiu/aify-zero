@@ -5,7 +5,10 @@ import type {
   SessionStatus,
   TurnSummary,
 } from "@workspace/agent-client";
-import { extractPluginHookGuardFailure } from "@workspace/shared/plugin";
+import {
+  extractInlineViewHandles,
+  extractPluginHookGuardFailure,
+} from "@workspace/shared/plugin";
 import { SplitIcon } from "@workspace/ui/icons";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
@@ -30,6 +33,7 @@ import {
   buildChainEntries,
   extractPendingApprovals,
   extractSurfacedSubagents,
+  extractTurnPluginViews,
   shouldLoadStepsOnExpand,
   splitAssistantSteps,
 } from "./assistant-entries";
@@ -43,6 +47,14 @@ import {
 } from "./message";
 import { AssistantAvatar } from "./message-avatar";
 import type { BotIdentity } from "./message-avatar";
+import {
+  FramedPluginViewStack,
+  StreamingPluginToolCard,
+} from "./plugin-view/inline-plugin-view";
+import {
+  PluginViewTurnProvider,
+  useSessionPluginCanvas,
+} from "./plugin-view/plugin-view-context";
 import type { QuestionnairePlacement } from "./questionnaire";
 import { SurfacedSubagentCard } from "./steps/create-subagent";
 import {
@@ -222,6 +234,21 @@ export const AssistantMessage = ({
   const surfacedSubagents = extractSurfacedSubagents(turn.content);
   const pendingApprovals = extractPendingApprovals(turn.content);
   const turnArtifacts = collectTurnArtifacts(turn, effectiveSummary);
+  const pluginCanvas = useSessionPluginCanvas();
+  const turnPluginViews = extractTurnPluginViews(
+    turn.content,
+    pluginCanvas?.uiToolNames
+  );
+  const inlineHandles = React.useMemo(
+    () =>
+      answerPart
+        ? extractInlineViewHandles(answerPart.text)
+        : new Set<string>(),
+    [answerPart]
+  );
+  const bottomPluginViews = turnPluginViews.views.filter(
+    (view) => !inlineHandles.has(view.viewHandle)
+  );
   const chainEntries = isExpanded
     ? buildChainEntries(
         turnStepState?.loaded ? turnStepState.steps : undefined,
@@ -433,21 +460,56 @@ export const AssistantMessage = ({
         )}
 
         {answerPart && (
-          <Message from="assistant">
-            <MessageContent>
-              <MessageResponse
-                controls={{
-                  table: {
-                    copy: false,
-                    download: false,
-                    fullscreen: false,
-                  },
-                }}
-              >
-                {answerPart.text}
-              </MessageResponse>
-            </MessageContent>
-          </Message>
+          <PluginViewTurnProvider
+            value={{
+              sessionId: pluginCanvas?.sessionId ?? sessionId,
+              viewsByHandle: turnPluginViews.viewsByHandle,
+              rawTextByHandle: turnPluginViews.rawTextByHandle,
+              inlineHandles,
+              onDockView: pluginCanvas?.onDockView,
+              onPrefillComposer: pluginCanvas?.onPrefillComposer,
+              onModelContextUpdated: pluginCanvas?.onModelContextUpdated,
+            }}
+          >
+            <Message from="assistant">
+              <MessageContent>
+                <MessageResponse
+                  controls={{
+                    table: {
+                      copy: false,
+                      download: false,
+                      fullscreen: false,
+                    },
+                  }}
+                >
+                  {answerPart.text}
+                </MessageResponse>
+              </MessageContent>
+            </Message>
+          </PluginViewTurnProvider>
+        )}
+
+        {isRunning && turnPluginViews.streaming.length > 0 && (
+          <div className="flex flex-col gap-1.5">
+            {turnPluginViews.streaming.map((item) => (
+              <StreamingPluginToolCard
+                key={item.toolCallId}
+                partialInput={item.partialInput}
+                toolName={item.toolName}
+              />
+            ))}
+          </div>
+        )}
+
+        {bottomPluginViews.length > 0 && (
+          <FramedPluginViewStack
+            onDockView={pluginCanvas?.onDockView}
+            onModelContextUpdated={pluginCanvas?.onModelContextUpdated}
+            onPrefillComposer={pluginCanvas?.onPrefillComposer}
+            rawTextByHandle={turnPluginViews.rawTextByHandle}
+            sessionId={pluginCanvas?.sessionId ?? sessionId}
+            views={bottomPluginViews}
+          />
         )}
 
         {turnArtifacts.length > 0 && (

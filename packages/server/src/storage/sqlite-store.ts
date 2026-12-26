@@ -317,6 +317,9 @@ export class SQLiteStore
   async listSessionSubtreeIds(sessionId: string): Promise<string[]> {
     return await this.#sessions.listSessionSubtreeIds(sessionId);
   }
+  async listAncestorSessionIds(sessionId: string): Promise<string[]> {
+    return await this.#sessions.listAncestorSessionIds(sessionId);
+  }
 
   async deleteSession(
     sessionId: string,

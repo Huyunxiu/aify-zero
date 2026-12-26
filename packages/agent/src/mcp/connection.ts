@@ -1,7 +1,12 @@
-import { createMCPClient, UnauthorizedError } from "@ai-sdk/mcp";
+import {
+  createMCPClient,
+  mcpAppClientCapabilities,
+  UnauthorizedError,
+} from "@ai-sdk/mcp";
 import type {
   CallToolResult,
   MCPClient,
+  MCPTransport,
   McpToolAnnotations,
   OAuthClientProvider,
 } from "@ai-sdk/mcp";
@@ -9,6 +14,16 @@ import { Experimental_StdioMCPTransport } from "@ai-sdk/mcp/mcp-stdio";
 import { logger } from "@workspace/shared/logger";
 
 import type { McpServerConfig } from "./config";
+
+/** Result returned by `MCPClient.readResource`. */
+export type McpReadResourceResult = Awaited<
+  ReturnType<MCPClient["readResource"]>
+>;
+
+/** Result returned by `MCPClient.listResources`. */
+export type McpListResourcesResult = Awaited<
+  ReturnType<MCPClient["listResources"]>
+>;
 
 /** 一个 MCP 工具在模型眼里的样子：名字、说明、入参结构。 */
 export type McpToolDefinition = {
@@ -18,6 +33,8 @@ export type McpToolDefinition = {
   /** 服务器给的 JSON Schema，原样交给 AI SDK。 */
   inputSchema: Record<string, unknown>;
   annotations?: McpToolAnnotations;
+  /** Optional MCP tool `_meta` (for example SEP-1865 `ui.resourceUri`). */
+  meta?: Record<string, unknown>;
 };
 
 /** 握手超时：一个连不上的服务器不该拖住整个回合。 */
@@ -55,6 +72,8 @@ export type McpConnectionOptions = {
   authorization?: McpAuthorizationMode;
   /** Optional text redactor; when set, stdio stderr is suppressed from host stderr and close logs are redacted. */
   redactText?: (text: string) => string;
+  /** Optional runtime-only in-process MCP transport (used by Built-in Plugins). */
+  inProcessTransport?: MCPTransport;
 };
 
 /**
@@ -90,6 +109,7 @@ export class McpConnection {
   readonly #authProvider?: McpAuthProvider;
   readonly #authorization: McpAuthorizationMode;
   readonly #redactText?: (text: string) => string;
+  readonly #inProcessTransport?: MCPTransport;
   #client?: MCPClient;
   /** 正在进行的握手；并发的装配共用同一次，不要各拉一个子进程。 */
   #connecting?: Promise<MCPClient>;
@@ -102,6 +122,7 @@ export class McpConnection {
     this.#authProvider = options.authProvider;
     this.#authorization = options.authorization ?? "start";
     this.#redactText = options.redactText;
+    this.#inProcessTransport = options.inProcessTransport;
   }
 
   /** 授权流程捕获到的地址；401 之后管理器读它。 */
@@ -124,9 +145,10 @@ export class McpConnection {
 
   async #open(): Promise<MCPClient> {
     return await createMCPClient({
-      transport: this.#transport(),
+      transport: this.#inProcessTransport ?? this.#transport(),
       clientName: "aify-zero",
       version: "1.0.0",
+      capabilities: mcpAppClientCapabilities,
       initializationOptions: { timeout: this.#connectTimeoutMs },
     });
   }
@@ -151,12 +173,14 @@ export class McpConnection {
       });
 
       for (const tool of result.tools) {
+        const meta = (tool as { _meta?: Record<string, unknown> })._meta;
         tools.push({
           name: tool.name,
           title: tool.title,
           description: tool.description,
           inputSchema: tool.inputSchema as Record<string, unknown>,
           annotations: tool.annotations,
+          ...(meta === undefined ? {} : { meta }),
         });
       }
 
@@ -182,6 +206,28 @@ export class McpConnection {
     return await client.callTool({
       name: toolName,
       arguments: (input ?? {}) as Record<string, unknown>,
+      options: { signal: options.abortSignal },
+    });
+  }
+
+  /** Read one MCP resource (for example a `ui://` MCP App document). */
+  async readResource(
+    uri: string,
+    options: { abortSignal?: AbortSignal } = {}
+  ): Promise<McpReadResourceResult> {
+    const client = await this.#requireClient();
+    return await client.readResource({
+      uri,
+      options: { signal: options.abortSignal },
+    });
+  }
+
+  /** List resources published by this MCP Server. */
+  async listResources(
+    options: { abortSignal?: AbortSignal } = {}
+  ): Promise<McpListResourcesResult> {
+    const client = await this.#requireClient();
+    return await client.listResources({
       options: { signal: options.abortSignal },
     });
   }

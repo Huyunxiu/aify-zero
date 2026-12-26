@@ -5,6 +5,7 @@ import { mcpExposureType, mcpToolName } from "../mcp/config";
 import type { McpLease, McpManager } from "../mcp/manager";
 import type { RuntimeMcpServer } from "../mcp/runtime";
 import { createMcpTool } from "../mcp/tool";
+import type { CreateMcpToolOptions } from "../mcp/tool";
 import type { CatalogUnavailable } from "./capabilities";
 import { Capabilities } from "./capabilities";
 import type { ExtensionAPI, ExtensionOptions } from "./types";
@@ -16,6 +17,8 @@ export interface McpExtensionOptions extends ExtensionOptions {
   servers: readonly RuntimeMcpServer[];
   /** Optional text redactor applied to MCP tool output and error messages. */
   redactText?: (text: string) => string;
+  /** Optional hook capturing Plugin View sidecar snapshots and returning lightweight `uiRef`s. */
+  onUiToolResult?: CreateMcpToolOptions["onUiToolResult"];
 }
 
 /**
@@ -32,6 +35,7 @@ export class McpExtension extends Extension {
   readonly #manager: McpManager;
   readonly #servers: readonly RuntimeMcpServer[];
   readonly #redactText?: (text: string) => string;
+  readonly #onUiToolResult?: CreateMcpToolOptions["onUiToolResult"];
   #leases: McpLease[] = [];
   /** 这次装配没就绪的服务器，给工具目录的搜索结果用。 */
   #unavailable: CatalogUnavailable[] = [];
@@ -41,6 +45,7 @@ export class McpExtension extends Extension {
     this.#manager = options.manager;
     this.#servers = options.servers;
     this.#redactText = options.redactText;
+    this.#onUiToolResult = options.onUiToolResult;
   }
 
   async init(api: ExtensionAPI): Promise<void> {
@@ -91,6 +96,9 @@ export class McpExtension extends Extension {
               ...(this.#redactText === undefined
                 ? {}
                 : { redactText: this.#redactText }),
+              ...(this.#onUiToolResult === undefined
+                ? {}
+                : { onUiToolResult: this.#onUiToolResult }),
             }),
             {
               exposure: mcpExposureType(server),

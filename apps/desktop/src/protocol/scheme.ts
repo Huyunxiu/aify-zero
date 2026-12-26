@@ -1,9 +1,11 @@
-import { APP_SCHEME } from "@workspace/shared/app-url";
+import { APP_SCHEME, SANDBOX_SCHEME } from "@workspace/shared/app-url";
 import { protocol } from "electron";
 
 /**
- * 注册应用协议。必须在 `app.whenReady()` 之前调用一次，否则 Chromium
- * 不会把它当作标准源，`localStorage`、history 和相对 URL 都会失效。
+ * Register custom privileged schemes once before `app.whenReady()`.
+ *
+ * Electron allows only one `registerSchemesAsPrivileged` call, so `aify-app`
+ * and `aify-sandbox` are registered together with distinct origins.
  */
 export const registerAppScheme = (): void => {
   protocol.registerSchemesAsPrivileged([
@@ -16,6 +18,15 @@ export const registerAppScheme = (): void => {
         corsEnabled: true,
         stream: true,
         codeCache: true,
+      },
+    },
+    {
+      scheme: SANDBOX_SCHEME,
+      privileges: {
+        standard: true,
+        secure: true,
+        supportFetchAPI: true,
+        corsEnabled: true,
       },
     },
   ]);

@@ -7,6 +7,7 @@ export * from "./core-instructions";
 export * from "./file-tools";
 export * from "./jobs-tools";
 export * from "./plugin-hook";
+export * from "./plugin-view-context";
 export * from "./questionnaire";
 export * from "./shell-tools";
 export * from "./subagent";

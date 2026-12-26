@@ -1,10 +1,12 @@
 import { ApiError, ErrorMap } from "../../errors";
 import { publicProcedure } from "../../index";
+import { isBuiltInPluginInstallId } from "../../plugin/builtin-plugins";
 import {
   reconcileScopedPluginTransports,
   snapshotScopedPluginTransports,
 } from "../../plugin/mcp-runtime";
 import type { ServerRuntime } from "../../runtime";
+import { createPluginCanvasRouter } from "./canvas.router";
 import {
   confirmUrlSecretInheritanceInputSchema,
   contextDiagnosticsInputSchema,
@@ -62,17 +64,74 @@ export function createPluginRouter(runtime: ServerRuntime) {
     workspaceTrustService,
   } = runtime;
 
+  const buildBuiltInOverview = (
+    def: ReturnType<typeof runtime.builtInPlugins.list>[number]
+  ) => {
+    const record = runtime.builtInPlugins.toInstallRecord(def);
+    const disabled = new Set(record.disabledComponents);
+    const skills = (def.skills ?? []).map((skill) => ({
+      name: skill.name,
+      componentKey: `skill:${skill.name}`,
+      disabled: disabled.has(`skill:${skill.name}`),
+      description: skill.description,
+      location: skill.location,
+    }));
+    const mcpServers = Object.entries(def.inProcessServers ?? {}).map(
+      ([serverKey, srv]) => ({
+        serverId: `builtin:${def.canonicalId}:${serverKey}`,
+        serverKey,
+        componentKey: `mcp:${serverKey}`,
+        disabled: disabled.has(`mcp:${serverKey}`),
+        runtimeName: def.manifest.name,
+        exposure: srv.exposure ?? "direct",
+        ...(srv.exposure === "direct"
+          ? { recommendedExposure: "direct" as const }
+          : {}),
+        transportType: "stdio" as const,
+      })
+    );
+    return {
+      record,
+      dataDir: def.dataDir,
+      manifest: def.manifest,
+      skills,
+      mcpServers,
+      hooks: [],
+      hookCount: 0,
+      warnings: [],
+      componentDiagnostics: [],
+    };
+  };
+
   const list = publicProcedure
     .route({ method: "GET", path: "/plugins" })
-    .handler(async () => ({
-      items: await pluginService.list(),
-    }));
+    .handler(async () => {
+      const installed = await pluginService.list();
+      const builtIns = runtime.builtInPlugins
+        .list()
+        .map((def) => buildBuiltInOverview(def));
+      return {
+        items: [...builtIns, ...installed],
+      };
+    });
 
   const get = publicProcedure
     .route({ method: "GET", path: "/plugins/{installId}" })
     .errors({ PLUGIN_NOT_FOUND: ErrorMap.PLUGIN_NOT_FOUND })
     .input(pluginInstallIdInputSchema)
-    .handler(async ({ input }) => await pluginService.get(input.installId));
+    .handler(async ({ input }) => {
+      if (isBuiltInPluginInstallId(input.installId)) {
+        const canonicalId = input.installId.slice("builtin:".length);
+        const def = runtime.builtInPlugins.get(canonicalId);
+        if (!def) {
+          throw new ApiError("PLUGIN_NOT_FOUND", {
+            data: { installId: input.installId },
+          });
+        }
+        return buildBuiltInOverview(def);
+      }
+      return await pluginService.get(input.installId);
+    });
 
   const linkLocal = publicProcedure
     .route({ method: "POST", path: "/plugins/local-link" })
@@ -90,9 +149,19 @@ export function createPluginRouter(runtime: ServerRuntime) {
 
   const reload = publicProcedure
     .route({ method: "POST", path: "/plugins/{installId}/reload" })
-    .errors({ PLUGIN_NOT_FOUND: ErrorMap.PLUGIN_NOT_FOUND })
+    .errors({
+      BAD_REQUEST: ErrorMap.BAD_REQUEST,
+      PLUGIN_NOT_FOUND: ErrorMap.PLUGIN_NOT_FOUND,
+    })
     .input(pluginInstallIdInputSchema)
-    .handler(async ({ input }) => await pluginService.reload(input.installId));
+    .handler(async ({ input }) => {
+      if (isBuiltInPluginInstallId(input.installId)) {
+        throw new ApiError("BAD_REQUEST", {
+          message: "Built-in Plugins do not support manual reload.",
+        });
+      }
+      return await pluginService.reload(input.installId);
+    });
 
   const reloadAll = publicProcedure
     .route({ method: "POST", path: "/plugins/reload" })
@@ -104,10 +173,19 @@ export function createPluginRouter(runtime: ServerRuntime) {
     .route({ method: "POST", path: "/plugins/{installId}/toggle" })
     .errors({ PLUGIN_NOT_FOUND: ErrorMap.PLUGIN_NOT_FOUND })
     .input(setPluginEnabledInputSchema)
-    .handler(
-      async ({ input }) =>
-        await pluginService.setEnabled(input.installId, input.enabled)
-    );
+    .handler(async ({ input }) => {
+      if (isBuiltInPluginInstallId(input.installId)) {
+        const canonicalId = input.installId.slice("builtin:".length);
+        if (!runtime.builtInPlugins.setEnabled(canonicalId, input.enabled)) {
+          throw new ApiError("PLUGIN_NOT_FOUND", {
+            data: { installId: input.installId },
+          });
+        }
+        const def = runtime.builtInPlugins.get(canonicalId)!;
+        return buildBuiltInOverview(def);
+      }
+      return await pluginService.setEnabled(input.installId, input.enabled);
+    });
 
   const setRuntimeName = publicProcedure
     .route({ method: "POST", path: "/plugins/{installId}/runtime-name" })
@@ -140,21 +218,35 @@ export function createPluginRouter(runtime: ServerRuntime) {
 
   const previewUninstall = publicProcedure
     .route({ method: "GET", path: "/plugins/{installId}/uninstall-preview" })
-    .errors({ PLUGIN_NOT_FOUND: ErrorMap.PLUGIN_NOT_FOUND })
+    .errors({
+      BAD_REQUEST: ErrorMap.BAD_REQUEST,
+      PLUGIN_NOT_FOUND: ErrorMap.PLUGIN_NOT_FOUND,
+    })
     .input(pluginInstallIdInputSchema)
-    .handler(
-      async ({ input }) =>
-        await pluginInstallManager.previewUninstall(input.installId)
-    );
+    .handler(async ({ input }) => {
+      if (isBuiltInPluginInstallId(input.installId)) {
+        throw new ApiError("BAD_REQUEST", {
+          message: "Built-in Plugins cannot be uninstalled.",
+        });
+      }
+      return await pluginInstallManager.previewUninstall(input.installId);
+    });
 
   const uninstall = publicProcedure
     .route({ method: "DELETE", path: "/plugins/{installId}" })
     .errors({
+      BAD_REQUEST: ErrorMap.BAD_REQUEST,
       PLUGIN_NOT_FOUND: ErrorMap.PLUGIN_NOT_FOUND,
       PLUGIN_HAS_DEPENDENTS: ErrorMap.PLUGIN_HAS_DEPENDENTS,
     })
     .input(uninstallPluginInputSchema)
     .handler(async ({ input }) => {
+      if (isBuiltInPluginInstallId(input.installId)) {
+        throw new ApiError("BAD_REQUEST", {
+          message:
+            "Built-in Plugins cannot be uninstalled. Disable them instead.",
+        });
+      }
       const result = await pluginInstallManager.uninstall(input);
       return {
         installId: result.installId,
@@ -395,15 +487,29 @@ export function createPluginRouter(runtime: ServerRuntime) {
     .route({ method: "POST", path: "/plugins/{installId}/upgrade/preview" })
     .errors(UPGRADE_ERRORS)
     .input(upgradePluginInputSchema)
-    .handler(
-      async ({ input }) => await pluginInstallManager.previewUpgrade(input)
-    );
+    .handler(async ({ input }) => {
+      if (isBuiltInPluginInstallId(input.installId)) {
+        throw new ApiError("PLUGIN_UPGRADE_UNSUPPORTED", {
+          message:
+            "Built-in Plugins update with Aify Zero and cannot be upgraded separately.",
+        });
+      }
+      return await pluginInstallManager.previewUpgrade(input);
+    });
 
   const upgrade = publicProcedure
     .route({ method: "POST", path: "/plugins/{installId}/upgrade" })
     .errors(UPGRADE_ERRORS)
     .input(upgradePluginInputSchema)
-    .handler(async ({ input }) => await pluginInstallManager.upgrade(input));
+    .handler(async ({ input }) => {
+      if (isBuiltInPluginInstallId(input.installId)) {
+        throw new ApiError("PLUGIN_UPGRADE_UNSUPPORTED", {
+          message:
+            "Built-in Plugins update with Aify Zero and cannot be upgraded separately.",
+        });
+      }
+      return await pluginInstallManager.upgrade(input);
+    });
 
   const previewRollback = publicProcedure
     .route({ method: "GET", path: "/plugins/{installId}/rollback/preview" })
@@ -412,10 +518,14 @@ export function createPluginRouter(runtime: ServerRuntime) {
       PLUGIN_UPGRADE_UNSUPPORTED: ErrorMap.PLUGIN_UPGRADE_UNSUPPORTED,
     })
     .input(pluginInstallIdInputSchema)
-    .handler(
-      async ({ input }) =>
-        await pluginInstallManager.previewRollback(input.installId)
-    );
+    .handler(async ({ input }) => {
+      if (isBuiltInPluginInstallId(input.installId)) {
+        throw new ApiError("PLUGIN_UPGRADE_UNSUPPORTED", {
+          message: "Built-in Plugins do not support rollback.",
+        });
+      }
+      return await pluginInstallManager.previewRollback(input.installId);
+    });
 
   const rollback = publicProcedure
     .route({ method: "POST", path: "/plugins/{installId}/rollback" })
@@ -426,7 +536,14 @@ export function createPluginRouter(runtime: ServerRuntime) {
       PLUGIN_ROLLBACK_BLOCKED: ErrorMap.PLUGIN_ROLLBACK_BLOCKED,
     })
     .input(rollbackPluginInputSchema)
-    .handler(async ({ input }) => await pluginInstallManager.rollback(input));
+    .handler(async ({ input }) => {
+      if (isBuiltInPluginInstallId(input.installId)) {
+        throw new ApiError("PLUGIN_UPGRADE_UNSUPPORTED", {
+          message: "Built-in Plugins do not support rollback.",
+        });
+      }
+      return await pluginInstallManager.rollback(input);
+    });
 
   const repairFromPin = publicProcedure
     .route({ method: "POST", path: "/plugins/{installId}/repair" })
@@ -453,17 +570,31 @@ export function createPluginRouter(runtime: ServerRuntime) {
         ErrorMap.PLUGIN_GUARD_HOOK_CONFIRM_REQUIRED,
     })
     .input(setPluginComponentEnabledInputSchema)
-    .handler(
-      async ({ input }) =>
-        await pluginService.setComponentEnabled(
-          input.installId,
-          input.componentKey,
-          input.enabled,
-          ...(input.confirmGuardHook === undefined
-            ? []
-            : [{ confirmGuardHook: input.confirmGuardHook }])
-        )
-    );
+    .handler(async ({ input }) => {
+      if (isBuiltInPluginInstallId(input.installId)) {
+        const canonicalId = input.installId.slice("builtin:".length);
+        if (
+          !runtime.builtInPlugins.setComponentDisabled(
+            canonicalId,
+            input.componentKey,
+            !input.enabled
+          )
+        ) {
+          throw new ApiError("PLUGIN_NOT_FOUND", {
+            data: { installId: input.installId },
+          });
+        }
+        return buildBuiltInOverview(runtime.builtInPlugins.get(canonicalId)!);
+      }
+      return await pluginService.setComponentEnabled(
+        input.installId,
+        input.componentKey,
+        input.enabled,
+        ...(input.confirmGuardHook === undefined
+          ? []
+          : [{ confirmGuardHook: input.confirmGuardHook }])
+      );
+    });
 
   const setAllHooksMuted = publicProcedure
     .route({ method: "POST", path: "/plugins/{installId}/hooks/mute-all" })
@@ -529,5 +660,6 @@ export function createPluginRouter(runtime: ServerRuntime) {
     setSecret,
     deleteSecret,
     confirmUrlSecretInheritance,
+    canvas: createPluginCanvasRouter(runtime),
   };
 }

@@ -297,7 +297,13 @@ describe("bot session integration", () => {
     });
 
     expect(turnHost.extensions?.map((extension) => extension.id)).toStrictEqual(
-      ["mcp", "filesystem-skills", "filesystem-context", "memory"]
+      [
+        "mcp",
+        "filesystem-skills",
+        "filesystem-context",
+        "memory",
+        "plugin-view-context",
+      ]
     );
     // A summary reads the transcript; it must not open a server or scan a
     // directory to answer.

@@ -51,6 +51,7 @@ const SECTION_LABEL_KEYS = {
   "environment:session": "sessionMetadata",
   "jobs-tools:guidance": "backgroundJobs",
   "memory:index": "botMemory",
+  "plugin-view-context": "pluginViewContext",
   "subagent:catalogue": "subagentCatalogue",
   "timers-tools:guidance": "timers",
   "tool-catalog": "toolCatalog",
@@ -313,6 +314,7 @@ export const ContextCategoryList = ({
   breakdown,
   hoveredKey,
   maxTokens,
+  onClearPluginViewContext,
   onHover,
   onOpenMemory,
   onSelect,
@@ -326,6 +328,7 @@ export const ContextCategoryList = ({
   selectedKey?: ContextBreakdownCategoryKey;
   hoveredKey?: ContextRowKey;
   unusedTokens: number;
+  onClearPluginViewContext?: () => void;
   onHover?: (key?: ContextRowKey) => void;
   onOpenMemory?: () => void;
   onSelect: (key: ContextBreakdownCategoryKey) => void;
@@ -418,6 +421,17 @@ export const ContextCategoryList = ({
                         {shown}
                       </span>
                       <span className="flex shrink-0 items-baseline gap-1.5">
+                        {item.kind === "instructionsSection" &&
+                        item.name === "plugin-view-context" &&
+                        onClearPluginViewContext !== undefined ? (
+                          <button
+                            className="text-muted-foreground text-xs underline-offset-4 hover:text-foreground hover:underline"
+                            onClick={onClearPluginViewContext}
+                            type="button"
+                          >
+                            {t("pluginCanvas.clearContext")}
+                          </button>
+                        ) : null}
                         <span className="w-12 text-right text-muted-foreground">
                           {formatCompactTokenCount(item.tokens)}
                         </span>

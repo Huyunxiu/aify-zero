@@ -17,6 +17,7 @@ import { useIsCodeFenceIncomplete } from "streamdown";
 
 import { MarkdownLink } from "./markdown-link";
 import { markdownTableComponents } from "./markdown-table";
+import { InlinePluginView } from "./plugin-view/inline-plugin-view";
 
 // 围栏代码的 children 通常是字符串；插件可能把它包成元素，这里一并处理。
 function getCodeText(children: React.ReactNode) {
@@ -128,6 +129,12 @@ function MarkdownCodeBlock({
   );
 }
 
+function InlinePluginViewBlock({ code }: { readonly code: string }) {
+  return (
+    <InlinePluginView code={code} incomplete={useIsCodeFenceIncomplete()} />
+  );
+}
+
 function MarkdownCode({
   className,
   children,
@@ -148,6 +155,10 @@ function MarkdownCode({
 
   const code = getCodeText(children);
   const language = /language-(\S+)/.exec(className ?? "")?.[1] ?? "";
+
+  if (language === "aify-view") {
+    return <InlinePluginViewBlock code={code} />;
+  }
 
   return language === "mermaid" ? (
     <MermaidChart code={code} />

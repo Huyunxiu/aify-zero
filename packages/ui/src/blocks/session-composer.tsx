@@ -130,6 +130,8 @@ export type SessionComposerProps = {
   onStop: () => void;
   /** Stops the reply and leaves the subagents running. */
   onStopReplyOnly: () => void;
+  /** Clears the plugin model context for this session. */
+  onClearPluginViewContext?: () => void;
   /** The items the server holds for the next run. */
   pendingMessages: InboxItem[];
   /** The questionnaire whose form takes the Composer's place. */
@@ -300,6 +302,7 @@ function BusyFooterActions({
  */
 export function SessionComposer({
   acceptsImage,
+  onClearPluginViewContext,
   allowRules,
   approvalPolicy,
   breakdown,
@@ -382,6 +385,7 @@ export function SessionComposer({
         maxTokens={maxTokens}
         modelName={selectedModel?.name}
         onCompact={onCompact}
+        onClearPluginViewContext={onClearPluginViewContext}
         revisionKey={revisionKey}
         sessionId={sessionId}
         usedTokens={usedTokens}

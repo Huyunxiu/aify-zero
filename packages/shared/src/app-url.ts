@@ -16,6 +16,25 @@ export const APP_ORIGIN = `${APP_SCHEME}://${APP_HOST}`;
 /** 桌面窗口的入口 URL，末尾的斜杠让相对 URL 落在根目录。 */
 export const APP_URL = `${APP_ORIGIN}/`;
 
+/** Custom protocol scheme for isolated Sandbox Proxy iframes on Desktop. */
+export const SANDBOX_SCHEME = "aify-sandbox";
+
+/** Build an isolated Desktop Sandbox Proxy origin for a canonical hash. */
+export function sandboxOriginFor(hash: string): string {
+  const safe = hash.toLowerCase().replace(/[^a-z0-9-]/gu, "");
+  return `${SANDBOX_SCHEME}://${safe || "default"}`;
+}
+
+/** Return whether a URL uses the Desktop Sandbox Proxy scheme. */
+export function isSandboxUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === `${SANDBOX_SCHEME}:`;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * 判断一个 URL 是否属于应用文档源。
  *

@@ -326,3 +326,10 @@ _Avoid_: Bot 预设, Bot 配方, 智能体模板
 A read-only creation blueprint declared in a **Plugin** or **Registry** that instantiates into an
 independent **Automation** with a frozen local **Time Zone** after **Operator** confirmation.
 _Avoid_: Routine 模板, 定时预设, 工作流模板
+
+**Built-in Plugin (内置插件)**:
+An official first-party **Plugin** bundled with Aify Zero (`Origin: builtin`) and declared by a
+standard `aify-plugin.json` **Plugin Manifest**. It runs over an in-process MCP transport, cannot
+be uninstalled, and can be disabled globally on the Capabilities Page or per **Bot** so a
+third-party **Plugin** can replace it.
+_Avoid_: 内核扩展, 系统插件, system plugin, bundled extension

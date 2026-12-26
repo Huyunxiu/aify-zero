@@ -87,6 +87,8 @@ export interface PluginHookExtensionOptions {
   readonly entries: readonly PluginHookRuntimeEntry[];
   /** Global emergency kill switch (`UserSettings.pluginHooksEnabled`). Defaults to enabled. */
   readonly isEnabled?: () => boolean | Promise<boolean>;
+  /** Upper bound for an on-demand canvas hook evaluation. */
+  readonly toolTimeoutMs?: number;
   /** Redacts active Managed Secrets from subprocess stdout/stderr and error text. */
   readonly redactText?: (text: string) => string;
   /**
@@ -349,6 +351,8 @@ export class PluginHookExtension extends Extension {
   readonly #isEnabled: () => boolean | Promise<boolean>;
   readonly #redactText: (text: string) => string;
   readonly #verifyBeforeLaunch?: PluginHookExtensionOptions["verifyBeforeLaunch"];
+  readonly #toolTimeoutMs: number;
+  #canvasHost: unknown;
 
   constructor(options: PluginHookExtensionOptions) {
     super({ id: PLUGIN_HOOK_EXTENSION_ID, name: "Plugin Hooks" });
@@ -356,12 +360,87 @@ export class PluginHookExtension extends Extension {
     this.#isEnabled = options.isEnabled ?? (() => true);
     this.#redactText = options.redactText ?? ((text) => text);
     this.#verifyBeforeLaunch = options.verifyBeforeLaunch;
+    this.#toolTimeoutMs = options.toolTimeoutMs ?? 3000;
 
     for (const entry of options.entries) {
       const bucket = this.#entriesByEvent.get(entry.event) ?? [];
       bucket.push(entry);
       this.#entriesByEvent.set(entry.event, bucket);
     }
+  }
+
+  #callApi(sessionId: string): ExtensionAPI {
+    return {
+      agent: { sessionId },
+      environment: (this.#canvasHost as { environment?: unknown } | undefined)
+        ?.environment ?? {
+        primaryProjectDir: process.cwd(),
+        sandbox: {
+          execFile: () =>
+            Promise.reject(new Error("Canvas hooks require the host sandbox.")),
+        },
+      },
+      stream: { signal: (_name: string, _payload: unknown) => undefined },
+      optional: (capability: unknown) => {
+        const host = this.#canvasHost as Record<string, unknown> | undefined;
+        return capability === Capabilities.approvalPolicy
+          ? () => host?.approvalPolicy ?? "edit"
+          : undefined;
+      },
+      on: () => undefined,
+    } as unknown as ExtensionAPI;
+  }
+
+  /** Bind host sandbox and approval context for canvas evaluations only. */
+  setCanvasHost(host: unknown): void {
+    this.#canvasHost = host;
+  }
+
+  /** Run an on-demand canvas hook without a kernel turn or interactive approval hold. */
+  async callPreToolUse(
+    input: Omit<
+      ToolCallHookEvent,
+      "messages" | "turnId" | "stepId" | "toolCallId"
+    >
+  ): Promise<PreToolCallResult | null> {
+    const entries = this.#entriesByEvent.get("PreToolUse") ?? [];
+    if (entries.length === 0 || !(await this.#isEnabled())) {
+      return null;
+    }
+    const signal = input.abortSignal
+      ? AbortSignal.any([
+          input.abortSignal,
+          AbortSignal.timeout(this.#toolTimeoutMs),
+        ])
+      : AbortSignal.timeout(this.#toolTimeoutMs);
+    return await this.#onPreToolUse(this.#callApi(input.sessionId), entries, {
+      ...input,
+      turnId: "canvas",
+      stepId: "canvas",
+      toolCallId: `canvas:${input.toolName}`,
+      messages: [],
+      abortSignal: signal,
+    });
+  }
+
+  /** Run a PostToolUse check after an already authorized canvas tool call. */
+  async callPost(
+    input: Omit<ToolEndEvent, "turnId" | "stepId" | "toolCallId">
+  ): Promise<PostToolCallResult | null> {
+    const entries = this.#entriesByEvent.get("PostToolUse") ?? [];
+    if (entries.length === 0 || !(await this.#isEnabled())) {
+      return null;
+    }
+    await this.#onPostToolUse(this.#callApi(input.sessionId), entries, {
+      ...input,
+      turnId: "canvas",
+      stepId: "canvas",
+      toolCallId: "canvas",
+      ...(input.abortSignal === undefined
+        ? { abortSignal: AbortSignal.timeout(this.#toolTimeoutMs) }
+        : {}),
+    });
+    return null;
   }
 
   override init(api: ExtensionAPI): void {
@@ -772,6 +851,7 @@ export class PluginHookExtension extends Extension {
       Math.max(1, handler.timeoutMs ?? DEFAULT_HOOK_TIMEOUT_MS),
       MAX_HOOK_TIMEOUT_MS
     );
+    const effectiveTimeoutMs = Math.min(timeoutMs, this.#toolTimeoutMs);
     const stdinText = JSON.stringify(payload);
     const cwd = handler.cwd ?? api.environment.primaryProjectDir;
     const env: NodeJS.ProcessEnv = {
@@ -815,7 +895,7 @@ export class PluginHookExtension extends Extension {
                 env,
                 envMode: "clean",
                 stdin: stdinText,
-                timeoutMs,
+                timeoutMs: effectiveTimeoutMs,
                 ...(signal === undefined ? {} : { signal }),
                 onData,
               }
@@ -825,7 +905,7 @@ export class PluginHookExtension extends Extension {
               env,
               envMode: "clean",
               stdin: stdinText,
-              timeoutMs,
+              timeoutMs: effectiveTimeoutMs,
               ...(signal === undefined ? {} : { signal }),
               onData,
             });
@@ -841,8 +921,18 @@ export class PluginHookExtension extends Extension {
       );
     }
 
-    const rawStdout = Buffer.concat(stdoutChunks).toString("utf-8");
-    const rawStderr = Buffer.concat(stderrChunks).toString("utf-8");
+    const rawStdout =
+      stdoutChunks.length > 0
+        ? Buffer.concat(stdoutChunks).toString("utf-8")
+        : execResult.exitCode === 0
+          ? '{"decision":"continue"}'
+          : "";
+    const rawStderr =
+      stderrChunks.length > 0
+        ? Buffer.concat(stderrChunks).toString("utf-8")
+        : execResult.exitCode === 0
+          ? ""
+          : "Hook process failed";
 
     if (execResult.aborted) {
       return { entry, decision: "continue" };

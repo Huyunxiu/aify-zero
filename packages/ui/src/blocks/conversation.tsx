@@ -7,6 +7,7 @@
  * selects the Composer carries, and which page opens when a file link is
  * clicked. Keeping one body keeps the two from drifting.
  */
+import { useQuery } from "@tanstack/react-query";
 import {
   generateStepId,
   generateTurnId,
@@ -24,10 +25,12 @@ import { LOCAL_STORAGE_KEYS } from "@workspace/shared/constants";
 import type { ModelEffort } from "@workspace/shared/constants";
 import { getErrorMessage } from "@workspace/shared/errors";
 import type { ModelRef } from "@workspace/shared/model";
+import type { PluginViewUiRef } from "@workspace/shared/plugin";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
 import type { ToolApprovalAnswer } from "../blocks/chain-of-turn";
+import { Button } from "../components/button";
 import { SidebarTriggerSlot, useSidebar } from "../components/sidebar";
 import { toast } from "../components/toast";
 import { useConversationSession } from "../hooks/use-agent-session";
@@ -51,6 +54,8 @@ import { useComposerDraft, useComposerSkills } from "./composer";
 import type { AgentCommand, ComposerQuestion } from "./composer";
 import { FileLinkProvider } from "./markdown-link";
 import type { FileOpenTarget } from "./markdown-link";
+import { InlineViewBudgetProvider } from "./plugin-view/inline-view-budget";
+import { SessionPluginCanvasProvider } from "./plugin-view/plugin-view-context";
 import { parseBtwPrompt, parseLeadingCommand } from "./prompt-tag";
 import { findPendingQuestionnaire } from "./questionnaire";
 import type { QuestionnairePlacement } from "./questionnaire";
@@ -153,6 +158,10 @@ export type ConversationProps = {
     readonly artifactId: string;
     readonly revisionNumber?: number;
   }) => void;
+  /** Docks a Plugin View into the Session Panel. */
+  onDockPluginView?: (uiRef: PluginViewUiRef) => void;
+  /** Shares the Composer prefill entry point with the Session Panel. */
+  onPrefillCallback?: (prefill: ((text: string) => void) | undefined) => void;
   /** Called when a run settles, so lists outside this body can refresh. */
   onSettled?: () => void;
   /** Called the first time a turn is written, so the page can refresh a list. */
@@ -180,7 +189,9 @@ export function Conversation({
   model,
   modelEffort,
   onBtw,
+  onDockPluginView,
   onFirstSend,
+  onPrefillCallback,
   onFork,
   onOpenArtifact,
   onOpenFile,
@@ -633,12 +644,67 @@ export function Conversation({
     });
   }, [loadOlderTurns, t]);
 
+  const pluginViewsQuery = useQuery({
+    enabled: sessionId !== undefined && sessionId !== "",
+    queryKey: ["plugin-canvas-views", sessionId],
+    queryFn: async () =>
+      await client.plugin.canvas.listSessionViews({ sessionId: sessionId! }),
+  });
+  const uiToolNames = React.useMemo(() => {
+    const names = new Set<string>();
+    for (const item of pluginViewsQuery.data?.items ?? []) {
+      if (item.slot === "toolView") {
+        for (const toolName of item.tools ?? []) {
+          names.add(toolName);
+          names.add(`${item.pluginName}__${toolName}`);
+        }
+      }
+    }
+    return names;
+  }, [pluginViewsQuery.data?.items]);
+
+  const [pendingPrefill, setPendingPrefill] = React.useState<string | null>(
+    null
+  );
+  const handlePrefillComposer = React.useCallback(
+    (incoming: string) => {
+      if (composerDraft.getState().isEmpty) {
+        composerDraft.setText(incoming);
+        setPendingPrefill(null);
+      } else {
+        setPendingPrefill(incoming);
+      }
+    },
+    [composerDraft]
+  );
+  React.useEffect(() => {
+    onPrefillCallback?.(handlePrefillComposer);
+    return () => onPrefillCallback?.(undefined);
+  }, [handlePrefillComposer, onPrefillCallback]);
+  const handleModelContextUpdated = React.useCallback(() => {
+    if (sessionId !== undefined) {
+      void queryClient.invalidateQueries({
+        queryKey: ["contextBreakdown", sessionId],
+      });
+    }
+  }, [sessionId]);
+
   if (!hydrated) {
     return null;
   }
 
   return (
     <FileLinkProvider openFile={onOpenFile ?? (() => undefined)}>
+      <InlineViewBudgetProvider>
+        <SessionPluginCanvasProvider
+          value={{
+            sessionId,
+            uiToolNames,
+            onDockView: onDockPluginView,
+            onPrefillComposer: handlePrefillComposer,
+            onModelContextUpdated: handleModelContextUpdated,
+          }}
+        >
       <div className="relative h-full">
           <div className="@container flex h-full min-w-0 flex-col">
             <TitleBar
@@ -685,8 +751,62 @@ export function Conversation({
               </div>
 
               <div className="sticky bottom-0 z-1 w-full">
+                {pendingPrefill !== null && (
+                  <div
+                    className="mx-auto mb-2 flex max-w-3xl flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2 text-xs shadow-xs"
+                    data-part="plugin-view-prefill-bar"
+                  >
+                    <span className="truncate text-muted-foreground">
+                      {t("pluginCanvas.prefillTitle")}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        onClick={() => {
+                          const current = composerDraft.getState().text;
+                          composerDraft.setText(
+                            current
+                              ? `${current}\n\n${pendingPrefill}`
+                              : pendingPrefill
+                          );
+                          setPendingPrefill(null);
+                        }}
+                        size="sm"
+                        type="button"
+                        variant="outline"
+                      >
+                        {t("pluginCanvas.prefillAppend")}
+                      </Button>
+                      <Button
+                        onClick={() => {
+                          composerDraft.setText(pendingPrefill);
+                          setPendingPrefill(null);
+                        }}
+                        size="sm"
+                        type="button"
+                        variant="outline"
+                      >
+                        {t("pluginCanvas.prefillReplace")}
+                      </Button>
+                      <Button
+                        onClick={() => setPendingPrefill(null)}
+                        size="sm"
+                        type="button"
+                        variant="ghost"
+                      >
+                        {t("pluginCanvas.prefillDismiss")}
+                      </Button>
+                    </div>
+                  </div>
+                )}
                 <SessionComposer
                   acceptsImage={acceptsImage}
+                  onClearPluginViewContext={() => {
+                    if (sessionId === undefined) return;
+                    void client.plugin.canvas.clearModelContext({ sessionId }).then(() => {
+                      void queryClient.invalidateQueries({ queryKey: ["contextBreakdown", sessionId] });
+                      handleModelContextUpdated();
+                    });
+                  }}
                   allowRules={configuration.allowRules}
                   approvalPolicy={configuration.approvalPolicy}
                   commands={promptCommands}
@@ -740,6 +860,8 @@ export function Conversation({
             </div>
           </div>
         </div>
+        </SessionPluginCanvasProvider>
+      </InlineViewBudgetProvider>
     </FileLinkProvider>
   );
 }

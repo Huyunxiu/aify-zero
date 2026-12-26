@@ -693,6 +693,9 @@ function validateReservedPhase2Paths(
   for (const page of manifest.ui?.pages ?? []) {
     checkUiEntry(page.entry);
   }
+  for (const viewer of manifest.ui?.fileViewers ?? []) {
+    checkUiEntry(viewer.entry);
+  }
 
   for (const botTpl of manifest.templates?.bots ?? []) {
     if (typeof botTpl === "string") {

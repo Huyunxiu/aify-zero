@@ -294,11 +294,18 @@ corner radius, border weight, typography, and density.
 _Avoid_: Skin, palette, recipe, color scheme
 
 **Plugin View (插件视图)**:
-A third-party interactive interface running inside a sandboxed iframe—unifying MCP Apps `ui://`
-resources and plugin-bundled static `./ui/` views—mounted as an in-transcript tool card, a session
-panel tab, a standalone main-pane page (`HIDES_SESSION`), or an on-demand fullscreen view,
-degrading to plain text when unavailable.
+A sandboxed interactive interface—provided by either a third-party **Plugin** or an official
+**Built-in Plugin**, unifying MCP Apps `ui://` resources and plugin-bundled static `./ui/` views—
+mounted as an in-transcript tool card, an **Inline View**, a session panel tab, a standalone
+main-pane page (`HIDES_SESSION`), or an on-demand fullscreen view, degrading to plain text when
+unavailable. Each view declares a trust tier (`plugin` or `untrusted-content`).
 _Avoid_: 插件小组件, App Widget, Extension Step View
+
+**Inline View (内嵌视图)**:
+A **Plugin View** placed between two prose paragraphs of an assistant turn through a
+plugin-agnostic `aify-view` fenced Markdown block. It deduplicates against the turn's bottom
+tool-view card and obeys a session-scoped active-iframe budget.
+_Avoid_: 内嵌块, inline artifact, embed widget
 
 **Sandbox Proxy (沙箱代理)**:
 A read-only static relay container served from an origin isolated from the host (Desktop

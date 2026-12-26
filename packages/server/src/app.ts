@@ -29,6 +29,7 @@ import type { AuthService } from "./auth";
 import { createContext } from "./context";
 import type { HonoEnv } from "./hono-env";
 import { renderMcpAuthorizationPage } from "./mcp/oauth-callback";
+import { registerPluginSandboxRoutes } from "./plugin/canvas/sandbox-proxy.route";
 import { createAppRouter } from "./routers/index";
 import { serveWorkspaceFile } from "./routers/workspace/workspace.file-route";
 import type { ServerRuntime } from "./runtime";
@@ -164,6 +165,11 @@ export const createApp = ({
   registerArtifactRoutes(app, runtime.artifactStore);
   // Version-pinned @ui-sdk/web runtime assets for interactive HTML Artifacts.
   registerArtifactAssetRoutes(app);
+  registerPluginSandboxRoutes(
+    app,
+    runtime.pluginRenderTickets,
+    runtime.pluginRenderAuthority
+  );
 
   // An Access Token covers `/api/*` only, so the app shell loads unauthenticated.
   app.use("/api/*", requireAuth);

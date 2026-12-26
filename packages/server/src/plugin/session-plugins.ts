@@ -1,6 +1,9 @@
 import { existsSync, mkdirSync } from "node:fs";
 
+import type { MCPTransport } from "@ai-sdk/mcp";
 import {
+  computeMcpConfigFingerprint,
+  computeMcpTransportDigest,
   OPERATOR_CREDENTIAL_SCOPE,
   resolveMcpRuntimeMeta,
 } from "@workspace/agent";
@@ -22,6 +25,7 @@ import type {
 } from "@workspace/shared/plugin";
 
 import type { ProjectRepository } from "../routers/project/project.repository";
+import type { BuiltInPluginRegistry } from "./builtin-plugins";
 import type { PluginConfigService } from "./config/plugin-config.service";
 import {
   SCOPE_RANK,
@@ -82,6 +86,7 @@ export interface SessionPluginResolution {
   readonly mcpServers: readonly RuntimeMcpServer[];
   readonly skillSource: PluginSkillSource;
   readonly pluginHooks: readonly PluginHookRuntimeEntry[];
+  readonly rootPathsByCanonical: ReadonlyMap<string, string>;
   readonly readOnlyDirs: readonly string[];
   readonly writableDirs: readonly string[];
   readonly mountedRevisions: readonly MountedPluginRevision[];
@@ -112,6 +117,12 @@ export interface CreateSessionPluginResolverOptions {
   readonly listDirectExposureMcpIds?: () =>
     | Promise<readonly string[]>
     | readonly string[];
+  readonly builtInPlugins?: BuiltInPluginRegistry;
+  readonly listAncestorSessionIds?: (sessionId: string) => Promise<string[]>;
+  readonly registerInProcessTransport?: (
+    key: string,
+    factory: () => MCPTransport
+  ) => void;
 }
 
 function toSkillCategory(scope: CapabilityScope): "project" | "bot" | "global" {
@@ -153,7 +164,7 @@ export function mergeHostAndManagedMcpServers(input: {
   const winnerByName = new Map<
     string,
     {
-      readonly origin: "host" | "registry" | "plugin";
+      readonly origin: "host" | "builtin" | "registry" | "plugin";
       readonly identity: string;
     }
   >();
@@ -174,8 +185,12 @@ export function mergeHostAndManagedMcpServers(input: {
       continue;
     }
     const meta = resolveMcpRuntimeMeta(managed);
-    const managedOrigin: "registry" | "plugin" =
-      meta.origin === "registry" ? "registry" : "plugin";
+    const managedOrigin: "builtin" | "registry" | "plugin" =
+      meta.origin === "registry"
+        ? "registry"
+        : meta.origin === "builtin"
+          ? "builtin"
+          : "plugin";
     const existing = winnerByName.get(managed.name);
 
     if (existing === undefined) {
@@ -188,7 +203,11 @@ export function mergeHostAndManagedMcpServers(input: {
     }
 
     // Never shadow a `host` server. Suspend colliding managed servers with a structured diagnostic.
-    if (existing.origin === "host" || managedOrigin === "registry") {
+    if (
+      existing.origin === "host" ||
+      managedOrigin === "registry" ||
+      managedOrigin === "builtin"
+    ) {
       const takenNames = new Set(winnerByName.keys());
       const suggested =
         managedOrigin === "registry"
@@ -203,7 +222,7 @@ export function mergeHostAndManagedMcpServers(input: {
         runtimeName: managed.name,
         winnerOrigin: existing.origin,
         winnerIdentity: existing.identity,
-        suspendedOrigin: managedOrigin,
+        suspendedOrigin: managedOrigin === "builtin" ? "plugin" : managedOrigin,
         suspendedIdentity: meta.serverIdentity,
         canonicalId: meta.canonicalId ?? managed.id,
         serverKey: meta.serverKey ?? managed.name,
@@ -259,6 +278,9 @@ export function createSessionPluginResolver(
     trustService,
     projects,
     listDirectExposureMcpIds,
+    builtInPlugins,
+    listAncestorSessionIds,
+    registerInProcessTransport,
   } = options;
 
   return {
@@ -334,6 +356,7 @@ export function createSessionPluginResolver(
         { scope: CapabilityScope; entries: OrderedHookEntry[] }
       >();
       const readOnlyDirs: string[] = [];
+      const rootPathsByCanonical = new Map<string, string>();
       const writableDirSet = new Set<string>();
       const mountedRevisions: MountedPluginRevision[] = [];
       const activeSecrets = new Set<string>();
@@ -440,6 +463,7 @@ export function createSessionPluginResolver(
         }
 
         const credentialScope = toCredentialScope(entry.activeScope, input);
+        rootPathsByCanonical.set(entry.canonicalId, entry.rootPath);
 
         for (const spec of runtime.readyMcpServers) {
           const serverId = pluginMcpServerId(
@@ -486,6 +510,112 @@ export function createSessionPluginResolver(
         mkdirSync(entry.pluginDataDir, { recursive: true });
         writableDirSet.add(entry.pluginDataDir);
       };
+
+      if (builtInPlugins !== undefined) {
+        const ancestorSessionIds =
+          listAncestorSessionIds !== undefined
+            ? await listAncestorSessionIds(input.sessionId)
+            : [];
+        for (const def of builtInPlugins.list()) {
+          if (!builtInPlugins.isEnabled(def.canonicalId)) {
+            continue;
+          }
+          const installId = `builtin:${def.canonicalId}`;
+          if (input.botPlugins.disabledInstallIds.includes(installId)) {
+            continue;
+          }
+          if (
+            input.botPlugins.mode === "selected" &&
+            !input.botPlugins.installIds.includes(installId)
+          ) {
+            continue;
+          }
+          rootPathsByCanonical.set(
+            def.canonicalId,
+            def.rootPath ?? def.dataDir
+          );
+          const disabled = new Set(
+            builtInPlugins.getDisabledComponents(def.canonicalId)
+          );
+          for (const skill of def.skills ?? []) {
+            if (disabled.has(`skill:${skill.name}`)) {
+              continue;
+            }
+            skillEntries.push({
+              installId,
+              canonicalId: def.canonicalId,
+              pluginName: def.manifest.name,
+              origin: "plugin",
+              category: "global",
+              skill,
+            });
+          }
+          for (const [serverKey, srv] of Object.entries(
+            def.inProcessServers ?? {}
+          )) {
+            if (disabled.has(`mcp:${serverKey}`)) {
+              continue;
+            }
+            const transportKey = `builtin:${def.canonicalId}:${serverKey}:${input.sessionId}`;
+            registerInProcessTransport?.(transportKey, () =>
+              srv.createTransport({
+                sessionId: input.sessionId,
+                ancestorSessionIds,
+                botId: input.botId,
+                ...(input.projectId === undefined
+                  ? {}
+                  : { projectId: input.projectId }),
+                workspaceDir: def.dataDir,
+              })
+            );
+            const serverId = `builtin:${def.canonicalId}:${serverKey}`;
+            const serverName = buildPluginMcpServerName({
+              canonicalId: def.canonicalId,
+              pluginName: def.manifest.name,
+              serverKey,
+              serverCount: Object.keys(def.inProcessServers ?? {}).length,
+            });
+            const transport = {
+              type: "stdio" as const,
+              command: "__in_process__",
+              args: [] as string[],
+              env: {} as Record<string, string>,
+            };
+            const baseConfig = {
+              id: serverId,
+              name: serverName,
+              enabled: true,
+              autoApprove: false,
+              exposure: srv.exposure ?? ("direct" as const),
+              transport,
+            };
+            mcpServers.push({
+              ...baseConfig,
+              runtime: {
+                origin: "builtin",
+                serverIdentity: serverId,
+                configFingerprint: computeMcpConfigFingerprint(
+                  baseConfig,
+                  transportKey
+                ),
+                transportDigest: computeMcpTransportDigest(
+                  transport,
+                  transportKey
+                ),
+                canonicalId: def.canonicalId,
+                installId,
+                serverKey,
+                inProcessTransportKey: transportKey,
+              },
+            });
+          }
+          mkdirSync(def.dataDir, { recursive: true });
+          writableDirSet.add(def.dataDir);
+          if (def.rootPath !== undefined && existsSync(def.rootPath)) {
+            readOnlyDirs.push(def.rootPath);
+          }
+        }
+      }
 
       for (const { record, snapshot } of loadedRecords) {
         const activeScope = activeScopes.get(record.installId);
@@ -573,6 +703,7 @@ export function createSessionPluginResolver(
         mcpServers,
         skillSource: new PluginSkillSource(() => skillEntries),
         pluginHooks,
+        rootPathsByCanonical,
         readOnlyDirs,
         writableDirs: [...writableDirSet],
         mountedRevisions,

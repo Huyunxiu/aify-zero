@@ -11,7 +11,9 @@ Aify Zero 只对外提供一套统一扩展包模型——**插件（Plugin）**
 
 - **内核 `Extension` 严格留在内部；外部能力统一以乐高式 `Plugin` 组合。**
   内核模块（`Memory`、`Artifact`、`Compaction`、`Subagent`、`ToolCatalog`、`McpExtension`、
-  `PluginHookExtension`）继续由内核**扩展**装配。第三方不得定义**扩展**，也不得直接替换内核适配器
+  `PluginHookExtension`）继续由内核**扩展**装配。_（注：ADR-0091 取代了此条款——交互式创作画布
+  迁移为可切换的**内置插件**如 `@aify/artifacts`，常驻静态文件输出保留为内核**交付物**。）_
+  第三方不得定义**扩展**，也不得直接替换内核适配器
   （**记忆适配器**、**沙箱适配器**、模型**供应商**或外部 IM 通道）；需要替代方案的**操作者**可关闭
   内置开关并安装第三方**插件**。`aify-plugin.json` 仅在顶层预留 `hostModules` 占位，一期告警跳过。
 - **以原生 `aify-plugin.json` 为主干，`agent-plugins.org` 走兼容适配器。**

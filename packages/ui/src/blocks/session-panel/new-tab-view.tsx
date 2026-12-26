@@ -6,18 +6,28 @@
  * `PICKABLE_VIEWS` are offered here: a view that needs a session id has no entry,
  * because the only way in is the call that started it.
  */
+import type { PluginViewDescriptor } from "@workspace/shared/plugin";
 import { Button } from "@workspace/ui/components/button";
+import { PlugIcon } from "@workspace/ui/icons";
 import { useTranslation } from "react-i18next";
 
-import type { OpenablePanelView } from "./tabs";
+import type { OpenablePanelView, PluginViewTabState } from "./tabs";
 import { PICKABLE_VIEWS, TAB_ICONS, TAB_LABEL_KEYS } from "./views";
 
 export type NewTabViewProps = {
   /** Open a view tab. */
   readonly onCreate: (view: OpenablePanelView) => void;
+  /** Active Plugin Panel Tabs available in this session. */
+  readonly panelTabs?: readonly PluginViewDescriptor[];
+  /** Open a Plugin Panel Tab. */
+  readonly onOpenPluginView?: (view: PluginViewTabState) => void;
 };
 
-export function NewTabView({ onCreate }: NewTabViewProps) {
+export function NewTabView({
+  onCreate,
+  panelTabs = [],
+  onOpenPluginView,
+}: NewTabViewProps) {
   const { t } = useTranslation();
 
   return (
@@ -36,6 +46,41 @@ export function NewTabView({ onCreate }: NewTabViewProps) {
             {t(TAB_LABEL_KEYS[view])}
           </Button>
         ))}
+        {onOpenPluginView === undefined
+          ? null
+          : panelTabs.map((tab) => {
+              const viewKey = `${tab.canonicalId}:${tab.viewId}:panel`;
+              return (
+                <Button
+                  key={viewKey}
+                  onClick={() => {
+                    onOpenPluginView({
+                      canonicalId: tab.canonicalId,
+                      viewId: tab.viewId,
+                      viewKey,
+                      title: tab.title,
+                      entry: tab.entry,
+                      ...(tab.entry.startsWith("ui://")
+                        ? { resourceUri: tab.entry }
+                        : {}),
+                      trust: tab.trust,
+                      ...(tab.serverKey === undefined
+                        ? {}
+                        : { serverKey: tab.serverKey }),
+                      ...(tab.csp === undefined ? {} : { csp: tab.csp }),
+                      ...(tab.permissions === undefined
+                        ? {}
+                        : { permissions: tab.permissions }),
+                    });
+                  }}
+                  size="lg"
+                  variant="outline"
+                >
+                  <PlugIcon className="size-3.5" />
+                  {tab.title}
+                </Button>
+              );
+            })}
       </div>
     </div>
   );

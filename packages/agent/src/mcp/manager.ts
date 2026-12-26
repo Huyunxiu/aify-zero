@@ -1,11 +1,16 @@
 import { AuthorizationServerMismatchError } from "@ai-sdk/mcp";
-import type { CallToolResult } from "@ai-sdk/mcp";
+import type { CallToolResult, MCPTransport } from "@ai-sdk/mcp";
 import type { McpServerStatus } from "@workspace/agent-client";
 import { getErrorMessage } from "@workspace/shared/errors";
 import { logger } from "@workspace/shared/logger";
 
 import { needsMcpAuthorization, splitMcpToolName } from "./config";
-import type { McpAuthProvider, McpToolDefinition } from "./connection";
+import type {
+  McpAuthProvider,
+  McpListResourcesResult,
+  McpReadResourceResult,
+  McpToolDefinition,
+} from "./connection";
 import { isAuthorizationRequiredError, McpConnection } from "./connection";
 import {
   classifyMcpStartupError,
@@ -66,6 +71,13 @@ export type McpLease = McpServerSnapshot & {
     input: unknown,
     options?: { abortSignal?: AbortSignal }
   ): Promise<CallToolResult>;
+  readResource?(
+    uri: string,
+    options?: { abortSignal?: AbortSignal }
+  ): Promise<McpReadResourceResult>;
+  listResources?(options?: {
+    abortSignal?: AbortSignal;
+  }): Promise<McpListResourcesResult>;
   /** Release one `acquire` hold. Safe to call more than once. */
   release(): void;
 };
@@ -88,6 +100,13 @@ export interface McpConnectionHandle {
     input: unknown,
     options?: { abortSignal?: AbortSignal }
   ): Promise<CallToolResult>;
+  readResource?(
+    uri: string,
+    options?: { abortSignal?: AbortSignal }
+  ): Promise<McpReadResourceResult>;
+  listResources?(options?: {
+    abortSignal?: AbortSignal;
+  }): Promise<McpListResourcesResult>;
   close(): Promise<void>;
 }
 
@@ -120,6 +139,10 @@ export interface McpManagerOptions {
    * verifying `managed-copy` Plugin integrity before spawning a local `stdio` process).
    */
   beforeConnect?: (server: RuntimeMcpServer) => Promise<void> | void;
+  /** Optional runtime-only factory supplying in-process MCP transports for Built-in Plugins. */
+  createInProcessTransport?: (
+    server: RuntimeMcpServer
+  ) => MCPTransport | undefined;
 }
 
 type CircuitBreakerState = {
@@ -237,6 +260,7 @@ export class McpManager {
         new McpConnection(server, {
           connectTimeoutMs: options.connectTimeoutMs,
           authProvider: this.#createAuthProvider?.(server),
+          inProcessTransport: options.createInProcessTransport?.(server),
           ...(this.#redactText === undefined
             ? {}
             : { redactText: this.#redactText }),
@@ -249,6 +273,7 @@ export class McpManager {
           connectTimeoutMs: options.connectTimeoutMs,
           authProvider: this.#createAuthProvider?.(server),
           authorization: "reuse",
+          inProcessTransport: options.createInProcessTransport?.(server),
           ...(this.#redactText === undefined
             ? {}
             : { redactText: this.#redactText }),
@@ -448,6 +473,28 @@ export class McpManager {
     return undefined;
   }
 
+  /** Find one active or retiring server matching `(canonicalId, serverKey)` within `scope`. */
+  findServerByPlugin(
+    canonicalId: string,
+    serverKey?: string,
+    scope?: McpServerScope
+  ): RuntimeMcpServer | undefined {
+    for (const entry of this.#knownEntries()) {
+      if (!matchesScope(entry, scope)) {
+        continue;
+      }
+      const meta = entry.server.runtime;
+      if (meta?.canonicalId !== canonicalId) {
+        continue;
+      }
+      if (serverKey !== undefined && meta.serverKey !== serverKey) {
+        continue;
+      }
+      return entry.server;
+    }
+    return undefined;
+  }
+
   /** Find one active or retiring server matching `serverName` within `scope`. */
   findServerByName(
     serverName: string,
@@ -643,6 +690,28 @@ export class McpManager {
           }
           throw error;
         }
+      },
+      readResource: async (uri, options) => {
+        if (entry.status !== "ready") {
+          throw new Error(`MCP server "${entry.server.name}" is not connected`);
+        }
+        if (!entry.connection.readResource) {
+          throw new Error(
+            `MCP server "${entry.server.name}" does not support readResource`
+          );
+        }
+        return await entry.connection.readResource(uri, options);
+      },
+      listResources: async (options) => {
+        if (entry.status !== "ready") {
+          throw new Error(`MCP server "${entry.server.name}" is not connected`);
+        }
+        if (!entry.connection.listResources) {
+          throw new Error(
+            `MCP server "${entry.server.name}" does not support listResources`
+          );
+        }
+        return await entry.connection.listResources(options);
       },
       release: () => {
         if (released) {

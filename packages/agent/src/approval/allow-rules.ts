@@ -106,6 +106,39 @@ export type AllowRuleMatchTarget = {
   mcpTransportDigest?: string;
 };
 
+/** Return `true` when one MCP Allow Rule matches the resolved server identity and transport digest. */
+export function matchesMcpAllowRule(
+  rule: Extract<AllowRule, { kind: "mcp" }>,
+  target: AllowRuleMatchTarget
+): boolean {
+  if (
+    target.toolName !== rule.toolName ||
+    target.mcpServerName !== rule.serverName
+  ) {
+    return false;
+  }
+
+  // Legacy rules without `serverIdentity` (NULL in SQLite) match `host` origin only.
+  if (rule.serverIdentity === undefined || rule.serverIdentity === null) {
+    if (target.mcpServerOrigin !== "host") {
+      return false;
+    }
+  } else if (target.mcpServerIdentity !== rule.serverIdentity) {
+    return false;
+  }
+
+  // When a rule records its transport digest, reject offline transport swaps.
+  if (
+    rule.transportDigest !== undefined &&
+    rule.transportDigest !== null &&
+    target.mcpTransportDigest !== rule.transportDigest
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
 /** Evaluate whether a single Allow Rule matches the resolved tool call. */
 export async function matchesAllowRule(
   rule: AllowRule,
@@ -132,32 +165,7 @@ export async function matchesAllowRule(
     }
 
     case "mcp": {
-      if (
-        target.toolName !== rule.toolName ||
-        target.mcpServerName !== rule.serverName
-      ) {
-        return false;
-      }
-
-      // Legacy rules without `serverIdentity` (NULL in SQLite) match `host` origin only.
-      if (rule.serverIdentity === undefined || rule.serverIdentity === null) {
-        if (target.mcpServerOrigin !== "host") {
-          return false;
-        }
-      } else if (target.mcpServerIdentity !== rule.serverIdentity) {
-        return false;
-      }
-
-      // When a rule records its transport digest, reject offline transport swaps.
-      if (
-        rule.transportDigest !== undefined &&
-        rule.transportDigest !== null &&
-        target.mcpTransportDigest !== rule.transportDigest
-      ) {
-        return false;
-      }
-
-      return true;
+      return matchesMcpAllowRule(rule, target);
     }
 
     case "path": {

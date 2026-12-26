@@ -1,3 +1,4 @@
+import type { MCPTransport } from "@ai-sdk/mcp";
 import {
   completeMcpAuthorization,
   hasMcpTransportIdentityChanged,
@@ -130,6 +131,10 @@ export interface CreateMcpHostOptions {
   readonly redactText?: (text: string) => string;
   /** Optional pre-launch gate (for example, `managed-copy` Plugin integrity verification). */
   readonly beforeConnect?: (server: RuntimeMcpServer) => Promise<void> | void;
+  /** Optional runtime-only factory supplying in-process MCP transports for Built-in Plugins. */
+  readonly createInProcessTransport?: (
+    server: RuntimeMcpServer
+  ) => MCPTransport | undefined;
 }
 
 /** Whether stored tokens still address the resource the next configuration names. */
@@ -209,6 +214,9 @@ export function createMcpHost(options: CreateMcpHostOptions): McpHost {
     ...(options.beforeConnect === undefined
       ? {}
       : { beforeConnect: options.beforeConnect }),
+    ...(options.createInProcessTransport === undefined
+      ? {}
+      : { createInProcessTransport: options.createInProcessTransport }),
   });
 
   const assertUnique: McpHost["assertUnique"] = ({ globalServers, bots }) => {

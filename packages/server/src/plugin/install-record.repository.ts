@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
 
 import { plugin_install_record_table } from "@workspace/db";
-import type { Database, PluginInstallRecordModel } from "@workspace/db";
+import type {
+  Database,
+  PluginArtifactSourceColumn,
+  PluginInstallRecordModel,
+} from "@workspace/db";
 import type {
   ArtifactSource,
   InstallMode,
@@ -85,6 +89,31 @@ export interface RollbackRecordSwap {
   readonly errorSummary: string | null;
 }
 
+function toPersistedSource(source: ArtifactSource): PluginArtifactSourceColumn {
+  if (source.kind === "builtin") {
+    throw new Error("Built-in plugin sources are not persisted in SQLite.");
+  }
+  return {
+    kind: source.kind,
+    locator: source.locator,
+    ...(source.registryNamespace === undefined
+      ? {}
+      : { registryNamespace: source.registryNamespace }),
+    ...(source.distribution === undefined
+      ? {}
+      : { distribution: source.distribution }),
+  };
+}
+
+function toPersistedInstallMode(
+  mode: InstallMode
+): "managed-copy" | "local-link" {
+  if (mode === "builtin") {
+    throw new Error("Built-in plugin install mode is not persisted in SQLite.");
+  }
+  return mode;
+}
+
 function toInstallRecord(row: PluginInstallRecordModel): InstallRecord {
   return {
     installId: row.installId,
@@ -162,13 +191,16 @@ export function createInstallRecordRepository(db: Database) {
           canonicalId: input.canonicalId,
           kind: input.kind,
           format: input.format,
-          sourceJson: input.source,
-          previousSourceJson: input.previousSource ?? null,
+          sourceJson: toPersistedSource(input.source),
+          previousSourceJson:
+            input.previousSource === undefined || input.previousSource === null
+              ? null
+              : toPersistedSource(input.previousSource),
           pinJson: input.pin,
           previousPinJson: input.previousPin ?? null,
           activeRevision: input.activeRevision,
           previousRevision: input.previousRevision,
-          installMode: input.installMode,
+          installMode: toPersistedInstallMode(input.installMode),
           localPath: input.localPath,
           runtimeName: input.runtimeName,
           enabled: input.enabled,
@@ -198,10 +230,17 @@ export function createInstallRecordRepository(db: Database) {
         .set({
           ...(patch.kind === undefined ? {} : { kind: patch.kind }),
           ...(patch.format === undefined ? {} : { format: patch.format }),
-          ...(patch.source === undefined ? {} : { sourceJson: patch.source }),
+          ...(patch.source === undefined
+            ? {}
+            : { sourceJson: toPersistedSource(patch.source) }),
           ...(patch.previousSource === undefined
             ? {}
-            : { previousSourceJson: patch.previousSource }),
+            : {
+                previousSourceJson:
+                  patch.previousSource === null
+                    ? null
+                    : toPersistedSource(patch.previousSource),
+              }),
           ...(patch.pin === undefined ? {} : { pinJson: patch.pin }),
           ...(patch.previousPin === undefined
             ? {}
@@ -264,13 +303,17 @@ export function createInstallRecordRepository(db: Database) {
             canonicalId: input.canonicalId,
             kind: input.kind,
             format: input.format,
-            sourceJson: input.source,
-            previousSourceJson: input.previousSource ?? null,
+            sourceJson: toPersistedSource(input.source),
+            previousSourceJson:
+              input.previousSource === undefined ||
+              input.previousSource === null
+                ? null
+                : toPersistedSource(input.previousSource),
             pinJson: input.pin,
             previousPinJson: input.previousPin ?? null,
             activeRevision: input.activeRevision,
             previousRevision: input.previousRevision,
-            installMode: input.installMode,
+            installMode: toPersistedInstallMode(input.installMode),
             localPath: input.localPath,
             runtimeName: input.runtimeName,
             enabled: input.enabled,
@@ -346,8 +389,11 @@ export function createInstallRecordRepository(db: Database) {
             .set({
               kind: upgrade.kind,
               format: upgrade.format,
-              sourceJson: upgrade.source,
-              previousSourceJson: upgrade.previousSource,
+              sourceJson: toPersistedSource(upgrade.source),
+              previousSourceJson:
+                upgrade.previousSource === null
+                  ? null
+                  : toPersistedSource(upgrade.previousSource),
               pinJson: upgrade.pin,
               previousPinJson: upgrade.previousPin,
               activeRevision: upgrade.activeRevision,
@@ -368,13 +414,17 @@ export function createInstallRecordRepository(db: Database) {
             canonicalId: input.canonicalId,
             kind: input.kind,
             format: input.format,
-            sourceJson: input.source,
-            previousSourceJson: input.previousSource ?? null,
+            sourceJson: toPersistedSource(input.source),
+            previousSourceJson:
+              input.previousSource === undefined ||
+              input.previousSource === null
+                ? null
+                : toPersistedSource(input.previousSource),
             pinJson: input.pin,
             previousPinJson: input.previousPin ?? null,
             activeRevision: input.activeRevision,
             previousRevision: input.previousRevision,
-            installMode: input.installMode,
+            installMode: toPersistedInstallMode(input.installMode),
             localPath: input.localPath,
             runtimeName: input.runtimeName,
             enabled: input.enabled,
@@ -417,8 +467,11 @@ export function createInstallRecordRepository(db: Database) {
             .set({
               kind: swap.kind,
               format: swap.format,
-              sourceJson: swap.source,
-              previousSourceJson: swap.previousSource,
+              sourceJson: toPersistedSource(swap.source),
+              previousSourceJson:
+                swap.previousSource === null
+                  ? null
+                  : toPersistedSource(swap.previousSource),
               pinJson: swap.pin,
               previousPinJson: swap.previousPin,
               activeRevision: swap.activeRevision,

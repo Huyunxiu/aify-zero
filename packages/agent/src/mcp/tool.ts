@@ -1,5 +1,6 @@
 import type { CallToolResult } from "@ai-sdk/mcp";
 import { getErrorMessage } from "@workspace/shared/errors";
+import type { PluginViewUiRef } from "@workspace/shared/plugin";
 import { jsonSchema, tool } from "ai";
 import type { Tool } from "ai";
 
@@ -7,6 +8,7 @@ import type { ToolOutput } from "../tools/types";
 import { truncateContent } from "../utils/truncate";
 import type { McpServerConfig } from "./config";
 import type { McpToolDefinition } from "./connection";
+import type { RuntimeMcpServer } from "./runtime";
 
 /** 单次结果的上限（256 KB）：再大的内容留给面板，不塞进上下文。 */
 const MAX_OUTPUT_BYTES = 256 * 1024;
@@ -24,6 +26,8 @@ export type McpToolOutputMetadata = {
   truncated: boolean;
   /** 没有交给模型的二进制部分，只留摘要。 */
   parts: McpContentPartSummary[];
+  /** Lightweight pointer to a Plugin View sidecar snapshot when this tool produces UI. */
+  uiRef?: PluginViewUiRef;
 };
 
 type McpToolOutput = ToolOutput<string, McpToolOutputMetadata>;
@@ -155,7 +159,7 @@ function summarizeResult(
 }
 
 export type CreateMcpToolOptions = {
-  server: McpServerConfig;
+  server: RuntimeMcpServer;
   definition: McpToolDefinition;
   call: (
     input: unknown,
@@ -163,7 +167,37 @@ export type CreateMcpToolOptions = {
   ) => Promise<CallToolResult>;
   /** Optional text redactor applied to tool output and error messages. */
   redactText?: (text: string) => string;
+  /** Optional hook that stores a redacted sidecar snapshot and returns a lightweight `uiRef`. */
+  onUiToolResult?: (input: {
+    readonly server: RuntimeMcpServer;
+    readonly definition: McpToolDefinition;
+    readonly toolInput: unknown;
+    readonly result: CallToolResult;
+    readonly redactedResult: CallToolResult;
+  }) => Promise<PluginViewUiRef | undefined> | PluginViewUiRef | undefined;
 };
+
+function redactUnknownStrings<T>(
+  value: T,
+  sanitize: (text: string) => string
+): T {
+  if (typeof value === "string") {
+    return sanitize(value) as T;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item: unknown) =>
+      redactUnknownStrings(item, sanitize)
+    ) as T;
+  }
+  if (value !== null && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) {
+      out[k] = redactUnknownStrings(v, sanitize);
+    }
+    return out as T;
+  }
+  return value;
+}
 
 type JsonSchemaInput = Parameters<typeof jsonSchema>[0];
 
@@ -178,6 +212,7 @@ export function createMcpTool({
   definition,
   call,
   redactText,
+  onUiToolResult,
 }: CreateMcpToolOptions): Tool {
   const description =
     definition.description?.trim() ||
@@ -194,9 +229,28 @@ export function createMcpTool({
       try {
         const result = await call(input, { abortSignal });
         const summarized = summarizeResult(result, server, definition);
+        const redactedResult = redactText
+          ? redactUnknownStrings(result, sanitize)
+          : result;
+        const uiRef =
+          onUiToolResult === undefined
+            ? undefined
+            : await onUiToolResult({
+                server,
+                definition,
+                toolInput: redactText
+                  ? redactUnknownStrings(input, sanitize)
+                  : input,
+                result,
+                redactedResult,
+              });
         return {
           ...summarized,
           output: sanitize(summarized.output),
+          metadata:
+            uiRef === undefined
+              ? summarized.metadata
+              : { ...summarized.metadata, uiRef },
         };
       } catch (error) {
         return {

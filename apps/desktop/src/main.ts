@@ -4,7 +4,12 @@ import util from "node:util";
 
 import { resolveApiEndpoint } from "@workspace/shared/api-endpoint";
 import type { ApiServerStatus } from "@workspace/shared/api-status";
-import { APP_SCHEME, APP_URL, isAppUrl } from "@workspace/shared/app-url";
+import {
+  APP_SCHEME,
+  APP_URL,
+  isAppUrl,
+  SANDBOX_SCHEME,
+} from "@workspace/shared/app-url";
 import {
   IPC_CHANNELS,
   inDevelopment,
@@ -34,7 +39,11 @@ import { ipcContext } from "@/ipc/context";
 
 import { resolveDesktopLanguage, setDesktopLanguage } from "./i18n";
 import { OutboxConnection } from "./outbox/connection";
-import { createAppProtocolHandler, registerAppScheme } from "./protocol";
+import {
+  createAppProtocolHandler,
+  createSandboxProtocolHandler,
+  registerAppScheme,
+} from "./protocol";
 import { resolveRendererToken } from "./renderer-token";
 import { DesktopServer } from "./server-manager";
 import { isLoopbackOrigin, normalizeServerOrigin } from "./server-origin";
@@ -230,6 +239,7 @@ const baseWindowOptions = () => ({
     contextIsolation: true,
     devTools: inDevelopment,
     nodeIntegration: false,
+    nodeIntegrationInSubFrames: false,
     preload: preloadScriptPath(),
   },
 });
@@ -817,6 +827,8 @@ const onElectronReady = async () => {
       })
     );
   }
+
+  protocol.handle(SANDBOX_SCHEME, createSandboxProtocolHandler());
 
   const start = server.start({
     cwd: app.isPackaged

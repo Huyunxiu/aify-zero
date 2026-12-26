@@ -264,7 +264,8 @@ export function PluginDrawer({
               </SheetDescription>
 
               <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                {plugin.record.installMode === "local-link" ? (
+                {plugin.record.installMode === "builtin" ? null : plugin.record
+                    .installMode === "local-link" ? (
                   <Button
                     disabled={isMutating}
                     onClick={() => {
@@ -292,18 +293,20 @@ export function PluginDrawer({
                   </Button>
                 )}
 
-                <Button
-                  disabled={isMutating}
-                  onClick={() => {
-                    onRequestUninstall(plugin);
-                  }}
-                  size="sm"
-                  type="button"
-                  variant="ghost"
-                >
-                  <Trash2Icon aria-hidden className="size-3.5" />
-                  {t("capabilities.plugins.actions.uninstall")}
-                </Button>
+                {plugin.record.installMode === "builtin" ? null : (
+                  <Button
+                    disabled={isMutating}
+                    onClick={() => {
+                      onRequestUninstall(plugin);
+                    }}
+                    size="sm"
+                    type="button"
+                    variant="ghost"
+                  >
+                    <Trash2Icon aria-hidden className="size-3.5" />
+                    {t("capabilities.plugins.actions.uninstall")}
+                  </Button>
+                )}
 
                 <div className="ml-auto flex items-center gap-2">
                   <Switch

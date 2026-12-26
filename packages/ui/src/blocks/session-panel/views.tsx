@@ -14,6 +14,7 @@ import {
   FileDiffIcon,
   LayersIcon,
   MessagesSquareIcon,
+  PlugIcon,
   PlusIcon,
   SquareTerminalIcon,
 } from "@workspace/ui/icons";
@@ -31,6 +32,7 @@ export const TAB_ICONS: Record<SessionPanelView, ReactNode> = {
   artifact: <LayersIcon className="size-3.5" />,
   artifacts: <LayersIcon className="size-3.5" />,
   files: <FolderIcon size={14} />,
+  "plugin-view": <PlugIcon className="size-3.5" />,
   review: <FileDiffIcon size={14} />,
   side: <MessagesSquareIcon className="size-3.5" />,
   subagent: <BotIcon className="size-3.5" />,
@@ -48,6 +50,7 @@ export const TAB_LABEL_KEYS = {
   artifact: "panel.tabs.artifact",
   artifacts: "panel.tabs.artifacts",
   files: "panel.tabs.files",
+  "plugin-view": "panel.tabs.pluginView",
   review: "panel.tabs.review",
   side: "panel.tabs.side",
   subagent: "panel.tabs.subagent",
@@ -101,6 +104,9 @@ function tabLabel(
     }
     case "artifact": {
       return tab.artifact.title;
+    }
+    case "plugin-view": {
+      return tab.pluginView.title;
     }
     case "side": {
       return tab.side.title ?? t(TAB_LABEL_KEYS.side);
