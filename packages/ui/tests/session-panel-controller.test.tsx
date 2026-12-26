@@ -227,14 +227,14 @@ describe(usePanelController, () => {
     mounted.unmount();
   });
 
-  test("a draft ignores file and artifact commands", () => {
+  test("a draft ignores file and deliverable commands", () => {
     const mounted = mount({ sessionId: undefined });
     let panel = mounted.render();
     expect(panel.open).toBeFalsy();
 
     act(() => {
       panel.openFile({ path: "notes.md" });
-      panel.openArtifact({ artifactId: "art-1" });
+      panel.openDeliverable({ deliverableId: "dlv-1" });
     });
     panel = controller();
 
@@ -243,7 +243,7 @@ describe(usePanelController, () => {
     mounted.unmount();
   });
 
-  test("a saved session opens its panel on a file or an artifact request", () => {
+  test("a saved session opens its panel on a file or an output request", () => {
     const mounted = mount({ sessionId: "sess-1" });
     let panel = mounted.render();
 
@@ -260,18 +260,18 @@ describe(usePanelController, () => {
     ).toStrictEqual([{ path: "notes.md" }]);
 
     act(() => {
-      panel.openArtifact({ artifactId: "art-1", revisionNumber: 1 });
+      panel.openDeliverable({ deliverableId: "dlv-1", revisionNumber: 1 });
     });
     panel = controller();
 
     expect(panel.state.activeId).toBe(
-      panel.state.tabs.find((tab) => tab.view === "artifacts")?.id
+      panel.state.tabs.find((tab) => tab.view === "outputs")?.id
     );
     expect(
       panel.state.tabs.map((tab) =>
-        tab.view === "artifacts" ? tab.artifacts.request : undefined
+        tab.view === "outputs" ? tab.outputs.request : undefined
       )
-    ).toStrictEqual([undefined, { artifactId: "art-1", revisionNumber: 1 }]);
+    ).toStrictEqual([undefined, { deliverableId: "dlv-1", revisionNumber: 1 }]);
     mounted.unmount();
   });
 });

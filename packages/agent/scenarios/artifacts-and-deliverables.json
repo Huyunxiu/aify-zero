@@ -1,0 +1,62 @@
+{
+  "name": "artifacts-and-deliverables",
+  "models": ["fake-fast"],
+  "rules": [
+    { "when": { "stream": false }, "answer": "Artifacts and deliverables" },
+    {
+      "when": { "stream": true },
+      "toolCall": {
+        "id": "call_csv_output",
+        "name": "present-deliverable",
+        "args": {
+          "key": "sales-csv",
+          "title": "Sales CSV",
+          "paths": ["sales.csv"]
+        }
+      }
+    },
+    {
+      "when": { "stream": true },
+      "toolCall": {
+        "id": "call_audio_output",
+        "name": "present-deliverable",
+        "args": {
+          "key": "briefing-audio",
+          "title": "Briefing Audio",
+          "paths": ["briefing.mp3"]
+        }
+      }
+    },
+    {
+      "when": { "stream": true },
+      "toolCall": {
+        "id": "call_static_report",
+        "name": "present-deliverable",
+        "args": {
+          "key": "static-report",
+          "title": "Static Report",
+          "paths": ["report.html"]
+        }
+      }
+    },
+    { "when": { "stream": true }, "answer": "Static outputs are ready." },
+    {
+      "when": { "stream": true },
+      "toolCall": {
+        "id": "call_react_artifact_v1",
+        "name": "aify-artifacts__present_artifact",
+        "args": {
+          "key": "habit-tracker",
+          "title": "Habit Tracker",
+          "format": "react",
+          "capabilities": ["storage"],
+          "code": "import React, { useEffect, useState } from 'react';\nimport { BarChart, Bar, XAxis, YAxis } from 'recharts';\nexport default function App() {\n  const [count, setCount] = useState(0);\n  useEffect(() => { window.aify?.storage?.get('count').then((v) => { if (typeof v === 'number') setCount(v); }); }, []);\n  const bump = async () => { const next = count + 1; setCount(next); await window.aify?.storage?.set('count', next); };\n  return <div className='p-4 bg-background text-foreground space-y-3'><h1 className='text-sm font-semibold'>Habit Tracker v1</h1><button className='px-3 py-1 rounded border border-border bg-card' onClick={bump}>Count: {count}</button><BarChart width={240} height={100} data={[{ name: 'Today', value: count }]}><XAxis dataKey='name' /><YAxis /><Bar dataKey='value' fill='currentColor' /></BarChart></div>;\n}"
+        }
+      }
+    },
+    {
+      "when": { "stream": true },
+      "answer": "Here is the tracker:\n\n```aify-view\n{{handle}}\n```\n\nInteractive artifact v1 is ready."
+    }
+  ]
+}

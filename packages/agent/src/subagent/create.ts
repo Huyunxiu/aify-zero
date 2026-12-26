@@ -13,7 +13,7 @@ import { AgentContext } from "../agent-context";
 import { AgentSession } from "../agent-session";
 import { Agent } from "../agents";
 import type { ToolApprovalPattern } from "../approval";
-import type { ArtifactStorePort } from "../artifacts";
+import type { DeliverableStorePort } from "../deliverables";
 import { joinBlocks } from "../extensions/block";
 import type { CatalogUnavailable } from "../extensions/capabilities";
 import { Capabilities } from "../extensions/capabilities";
@@ -26,7 +26,7 @@ import type { AgentStore } from "../storage";
 import type { CatalogEntry } from "../tool-catalog/catalog";
 import { catalogEntries } from "../tool-catalog/catalog";
 import type { CallTargetResolver } from "../tools/execution";
-import { createPresentArtifactTool } from "../tools/present-artifact";
+import { createPresentDeliverableTool } from "../tools/present-deliverable";
 import { createSearchToolsTool } from "../tools/search-tools";
 import type { AgentToolSet, ToolExposure } from "../types";
 import {
@@ -218,8 +218,8 @@ export type SubagentHost = {
   inheritedHooks?: HooksManager;
   /** 父的压缩策略；子 agent 继承它解析出的策略和摘要器。 */
   compaction?: CompactionStrategy;
-  /** Host-owned Artifact store port copied from parent. */
-  artifacts?: ArtifactStorePort;
+  /** Host-owned Deliverable store port copied from parent. */
+  deliverables?: DeliverableStorePort;
   /**
    * The effective Approval Policy of the parent.
    *
@@ -526,8 +526,8 @@ export function buildSubagent(
     jobs: parent.context.jobs,
     // 沙箱同理：子 agent 在父会话的那个环境里跑，不另开一个。
     sandbox: parent.context.sandbox,
-    ...((parent.artifacts ?? parent.context.artifacts)
-      ? { artifacts: parent.artifacts ?? parent.context.artifacts }
+    ...((parent.deliverables ?? parent.context.deliverables)
+      ? { deliverables: parent.deliverables ?? parent.context.deliverables }
       : {}),
     blobOwnerSessionId: parent.context.blobOwnerSessionId ?? parent.sessionId,
     isSubagent: true,
@@ -553,9 +553,9 @@ export function buildSubagent(
     });
   }
 
-  const artifactPort = parent.artifacts ?? parent.context.artifacts;
-  if (Object.hasOwn(subagentTools, "present-artifact") && artifactPort) {
-    subagentTools["present-artifact"] = createPresentArtifactTool({
+  const deliverablePort = parent.deliverables ?? parent.context.deliverables;
+  if (Object.hasOwn(subagentTools, "present-deliverable") && deliverablePort) {
+    subagentTools["present-deliverable"] = createPresentDeliverableTool({
       sessionId: childSessionId,
       blobOwnerSessionId: parent.context.blobOwnerSessionId ?? parent.sessionId,
       botId: parent.context.botId ?? "default",
@@ -566,7 +566,7 @@ export function buildSubagent(
         ? {}
         : { botWorkspaceDir: parent.context.botWorkspaceDir }),
       sandbox: parent.context.sandbox,
-      artifacts: artifactPort,
+      deliverables: deliverablePort,
       isSubagent: true,
     });
   }
@@ -648,9 +648,9 @@ export function subagentHostOf(agent: Agent): SubagentHost {
       : { toolApprovalPattern: agent.toolApprovalPattern }),
     ...(inheritedHooks === undefined ? {} : { inheritedHooks }),
     ...(compaction === undefined ? {} : { compaction }),
-    ...(agent.context.artifacts === undefined
+    ...(agent.context.deliverables === undefined
       ? {}
-      : { artifacts: agent.context.artifacts }),
+      : { deliverables: agent.context.deliverables }),
     ...(catalogUnavailable === undefined ? {} : { catalogUnavailable }),
   };
 }

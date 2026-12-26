@@ -16,8 +16,8 @@ import {
 } from "../../hooks/use-selection-address";
 import type { FileOpenTarget } from "../markdown-link";
 import type {
-  ArtifactRequest,
-  ArtifactTabState,
+  DeliverableRequest,
+  DeliverableTabState,
   OpenablePanelView,
   PanelState,
   PluginViewTabState,
@@ -46,12 +46,12 @@ export type PanelController = {
   readonly openFile: (target: FileOpenTarget) => void;
   /** Show the background activity view. */
   readonly openActivity: () => void;
-  /** Find an Artifact a chat link names in the Artifacts view. */
-  readonly openArtifact: (request: ArtifactRequest) => void;
-  /** Open or select the detail tab of an Artifact. */
-  readonly openArtifactDetail: (artifact: ArtifactTabState) => void;
-  readonly clearArtifactPin: (id: string) => void;
-  readonly clearArtifactRequest: (id: string) => void;
+  /** Find an Output a chat link names in the Outputs view. */
+  readonly openDeliverable: (request: DeliverableRequest) => void;
+  /** Open or select the detail tab of an Output. */
+  readonly openDeliverableDetail: (deliverable: DeliverableTabState) => void;
+  readonly clearDeliverablePin: (id: string) => void;
+  readonly clearDeliverableRequest: (id: string) => void;
   /** Record the title a Side Session learned for its tab. */
   readonly setSideTitle: (id: string, title: string) => void;
   /** Open or select a docked Plugin View tab, deduplicated by `viewKey`. */
@@ -164,7 +164,7 @@ export function usePanelController(
     setOpenState(next);
 
     if (!next) {
-      dispatch({ type: "clearArtifactRequests" });
+      dispatch({ type: "clearDeliverableRequests" });
     }
   }, []);
 
@@ -201,21 +201,21 @@ export function usePanelController(
     setOpenState(true);
   }, [nextId]);
 
-  const openArtifact = React.useCallback(
-    (request: ArtifactRequest) => {
+  const openDeliverable = React.useCallback(
+    (request: DeliverableRequest) => {
       if (sessionId === undefined) {
         return;
       }
 
-      dispatch({ id: nextId(), request, type: "requestArtifact" });
+      dispatch({ id: nextId(), request, type: "requestDeliverable" });
       setOpenState(true);
     },
     [nextId, sessionId]
   );
 
-  const openArtifactDetail = React.useCallback(
-    (artifact: ArtifactTabState) => {
-      dispatch({ artifact, id: nextId(), type: "openArtifact" });
+  const openDeliverableDetail = React.useCallback(
+    (deliverable: DeliverableTabState) => {
+      dispatch({ deliverable, id: nextId(), type: "openDeliverable" });
     },
     [nextId]
   );
@@ -228,12 +228,12 @@ export function usePanelController(
     [nextId]
   );
 
-  const clearArtifactPin = React.useCallback((id: string) => {
-    dispatch({ id, type: "clearArtifactPin" });
+  const clearDeliverablePin = React.useCallback((id: string) => {
+    dispatch({ id, type: "clearDeliverablePin" });
   }, []);
 
-  const clearArtifactRequest = React.useCallback((id: string) => {
-    dispatch({ id, type: "clearArtifactRequest" });
+  const clearDeliverableRequest = React.useCallback((id: string) => {
+    dispatch({ id, type: "clearDeliverableRequest" });
   }, []);
 
   const setSideTitle = React.useCallback((id: string, title: string) => {
@@ -328,16 +328,16 @@ export function usePanelController(
 
   return {
     addTab,
-    clearArtifactPin,
-    clearArtifactRequest,
+    clearDeliverablePin,
+    clearDeliverableRequest,
     closePanel,
     closeTab,
     dropTab,
     initiallyOpen,
     open,
     openActivity,
-    openArtifact,
-    openArtifactDetail,
+    openDeliverable,
+    openDeliverableDetail,
     openFile,
     openPluginView,
     openSide,

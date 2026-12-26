@@ -292,9 +292,12 @@ describe("AIFY0-310 McpHost fingerprint isolation, Skill disambiguation, and All
     const mountedB = await mountMcpAndSkillExtensions(hostB);
 
     // Project A sessions share 1 connection; Project B gets its own isolated connection.
-    expect(opened).toHaveLength(2);
+    const externalOpened = opened.filter(
+      (s) => s.runtime?.origin !== "builtin"
+    );
+    expect(externalOpened).toHaveLength(2);
     expect(
-      opened.map((s) =>
+      externalOpened.map((s) =>
         s.transport.type === "http" ? s.transport.headers.Authorization : ""
       )
     ).toStrictEqual([
@@ -305,7 +308,7 @@ describe("AIFY0-310 McpHost fingerprint isolation, Skill disambiguation, and All
     // Plugin manifest `exposure: "direct"` and `autoApprove: true` are forced to `deferred` & `false`.
     const toolName = "linear-suite-linear__create_issue";
     expect(mountedA1.registeredTools.get(toolName)?.exposure).toBe("deferred");
-    expect(opened[0]?.autoApprove).toBeFalsy();
+    expect(externalOpened[0]?.autoApprove).toBeFalsy();
 
     mountedA1.mcpExtension?.dispose();
     mountedA2.mcpExtension?.dispose();
@@ -397,8 +400,12 @@ describe("AIFY0-310 McpHost fingerprint isolation, Skill disambiguation, and All
         projectId: projB!.id,
         sessionKind: "main",
       });
-    const serverA = resolvedA.mcpServers[0]!;
-    const serverB = resolvedB.mcpServers[0]!;
+    const serverA = resolvedA.mcpServers.find(
+      (s) => s.runtime?.origin !== "builtin"
+    )!;
+    const serverB = resolvedB.mcpServers.find(
+      (s) => s.runtime?.origin !== "builtin"
+    )!;
 
     // Advance the clock past the 60s failure cache window so three deterministic failures open the circuit breaker.
     const realNow = Date.now;
@@ -550,7 +557,9 @@ describe("AIFY0-310 McpHost fingerprint isolation, Skill disambiguation, and All
     const settings = await server.runtime.settingsService.getUserSettings();
     const merged = mergeHostAndManagedMcpServers({
       hostServers: settings.mcpServers,
-      managedServers: resolved.mcpServers,
+      managedServers: resolved.mcpServers.filter(
+        (s) => s.runtime?.origin !== "builtin"
+      ),
     });
 
     expect(merged.effectiveServers).toHaveLength(1);
@@ -1066,7 +1075,9 @@ describe("AIFY0-310 McpHost fingerprint isolation, Skill disambiguation, and All
         projectId: project!.id,
         sessionKind: "main",
       });
-    const repoServer = resolvedBefore.mcpServers[0]!;
+    const repoServer = resolvedBefore.mcpServers.find(
+      (s) => s.runtime?.origin !== "builtin"
+    )!;
     const repoIdentity = repoServer.runtime!.serverIdentity;
 
     const { bot: customBot } = await server.client.bot.create({

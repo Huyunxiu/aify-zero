@@ -28,7 +28,6 @@ import { useTouchPrimary } from "../hooks/use-touch-primary";
 import type { TurnStepsState } from "../lib/session-client";
 import { subagentSessionIdOf } from "../lib/subagent-call";
 import { cn } from "../lib/utils";
-import { ArtifactStrip, collectTurnArtifacts } from "./artifact-strip";
 import {
   buildChainEntries,
   extractPendingApprovals,
@@ -38,6 +37,7 @@ import {
   splitAssistantSteps,
 } from "./assistant-entries";
 import { PluginGuardEscapeBanner } from "./capabilities/plugins/plugin-guard-escape-banner";
+import { collectTurnDeliverables, DeliverableStrip } from "./deliverable-strip";
 import {
   Message,
   MessageAction,
@@ -78,9 +78,9 @@ type AssistantMessageProps = {
   /** The Bot that owns the session; its face stands beside every answer. */
   bot?: BotIdentity | null;
   onFork?: (turnId: string) => void;
-  /** Opens a presented Artifact in the session workbench panel. */
-  onOpenArtifact?: (target: {
-    readonly artifactId: string;
+  /** Opens a presented Output (`Deliverable`) in the session workbench panel. */
+  onOpenDeliverable?: (target: {
+    readonly deliverableId: string;
     readonly revisionNumber?: number;
   }) => void;
   /**
@@ -208,7 +208,7 @@ export const AssistantMessage = ({
   turnStepState,
   onLoadTurnSteps,
   onFork,
-  onOpenArtifact,
+  onOpenDeliverable,
   onRespondToolApproval,
   questionnairePlacement = "inline",
   sessionId,
@@ -233,7 +233,7 @@ export const AssistantMessage = ({
   const { answerPart, answerKey } = splitAssistantSteps(turn.content);
   const surfacedSubagents = extractSurfacedSubagents(turn.content);
   const pendingApprovals = extractPendingApprovals(turn.content);
-  const turnArtifacts = collectTurnArtifacts(turn, effectiveSummary);
+  const turnDeliverables = collectTurnDeliverables(turn, effectiveSummary);
   const pluginCanvas = useSessionPluginCanvas();
   const turnPluginViews = extractTurnPluginViews(
     turn.content,
@@ -512,10 +512,10 @@ export const AssistantMessage = ({
           />
         )}
 
-        {turnArtifacts.length > 0 && (
-          <ArtifactStrip
-            artifacts={turnArtifacts}
-            onOpenArtifact={onOpenArtifact}
+        {turnDeliverables.length > 0 && (
+          <DeliverableStrip
+            deliverables={turnDeliverables}
+            onOpenDeliverable={onOpenDeliverable}
             sessionId={sessionId}
           />
         )}

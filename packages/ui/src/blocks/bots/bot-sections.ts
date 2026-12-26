@@ -3,7 +3,6 @@ import type { IconComponent } from "@workspace/ui/icons";
 import {
   BotIcon,
   BrainCircuitIcon,
-  LayersIcon,
   PlugIcon,
   PuzzleIcon,
   ShieldCheckIcon,
@@ -15,7 +14,6 @@ export type BotSectionKey =
   | "general"
   | "model"
   | "skills"
-  | "artifacts"
   | "delegation"
   | "mcp"
   | "plugins"
@@ -55,12 +53,6 @@ export const BOT_SECTIONS: readonly BotSection[] = [
     icon: SparklesIcon,
     titleKey: "bots.sections.skills",
     to: "/bots/$botId/settings/skills",
-  },
-  {
-    key: "artifacts",
-    icon: LayersIcon,
-    titleKey: "bots.sections.artifacts",
-    to: "/bots/$botId/settings/artifacts",
   },
   {
     key: "delegation",

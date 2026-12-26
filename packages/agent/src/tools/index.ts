@@ -8,7 +8,7 @@ export * from "./grep";
 export * from "./jobs";
 export * from "./list-agents";
 export * from "./powershell";
-export * from "./present-artifact";
+export * from "./present-deliverable";
 export * from "./questionnaire";
 export * from "./read-file";
 export * from "./send-message";

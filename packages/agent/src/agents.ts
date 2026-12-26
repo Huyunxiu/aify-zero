@@ -243,9 +243,9 @@ export class Agent {
       ...(this.context.automations === undefined
         ? {}
         : { automations: this.context.automations }),
-      ...(this.context.artifacts === undefined
+      ...(this.context.deliverables === undefined
         ? {}
-        : { artifacts: this.context.artifacts }),
+        : { deliverables: this.context.deliverables }),
       ...(this.context.blobOwnerSessionId === undefined
         ? {}
         : { blobOwnerSessionId: this.context.blobOwnerSessionId }),

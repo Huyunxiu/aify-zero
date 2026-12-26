@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Artifacts</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: var(--aify-bg, var(--background, #ffffff));
+        --fg: var(--aify-fg, var(--foreground, #111827));
+        --muted: var(--aify-muted, var(--muted, #f3f4f6));
+        --muted-fg: var(--aify-muted-fg, var(--muted-foreground, #6b7280));
+        --card: var(--aify-card, var(--card, #ffffff));
+        --border: var(--aify-border, var(--border, #e5e7eb));
+        --accent: var(--aify-hover-wash, var(--accent, rgba(0, 0, 0, 0.06)));
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        background: var(--bg);
+        color: var(--fg);
+        font:
+          12px/1.4 ui-sans-serif,
+          system-ui,
+          sans-serif;
+      }
+      .layout {
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+      }
+      .top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        padding: 8px 10px;
+        border-bottom: 1px solid var(--border);
+        background: var(--card);
+        flex-wrap: wrap;
+      }
+      .row-list {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        padding: 8px;
+        overflow-y: auto;
+        flex: 1;
+      }
+      .item {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 10px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--card);
+        cursor: pointer;
+        text-align: left;
+        color: var(--fg);
+        width: 100%;
+      }
+      .item:hover {
+        background: var(--accent);
+      }
+      .meta {
+        color: var(--muted-fg);
+        font-size: 11px;
+      }
+      button {
+        font: inherit;
+        color: var(--fg);
+        background: transparent;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 3px 8px;
+        cursor: pointer;
+      }
+      button[data-active="true"] {
+        background: var(--accent);
+        font-weight: 600;
+      }
+      .detail {
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+      }
+      .stage {
+        flex: 1;
+        min-height: 0;
+      }
+      iframe {
+        width: 100%;
+        height: 100%;
+        border: 0;
+        display: block;
+        background: var(--bg);
+      }
+      pre {
+        margin: 0;
+        padding: 12px;
+        height: 100%;
+        overflow: auto;
+        font:
+          12px/1.5 ui-monospace,
+          monospace;
+        white-space: pre-wrap;
+      }
+      .empty {
+        padding: 24px 16px;
+        color: var(--muted-fg);
+        text-align: center;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="layout" id="app">
+      <div class="empty">Loading artifacts…</div>
+    </div>
+    <script>
+      (function () {
+        let nextId = 1;
+        const pending = new Map();
+        let hostContext = null;
+        let items = [];
+        let selected = null;
+        let mode = "preview";
+        let innerFrame = null;
+
+        const callTool = (name, args) =>
+          new Promise((resolve, reject) => {
+            const id = nextId++;
+            pending.set(id, { resolve, reject });
+            parent.postMessage(
+              {
+                jsonrpc: "2.0",
+                id,
+                method: "tools/call",
+                params: { name, arguments: args },
+              },
+              "*"
+            );
+          });
+        const unwrap = (res) => {
+          if (res && res.isError)
+            throw new Error(
+              (res.content && res.content[0] && res.content[0].text) ||
+                "Tool error"
+            );
+          if (res && res.structuredContent !== undefined)
+            return res.structuredContent;
+          const text =
+            res && res.content && res.content[0] && res.content[0].text;
+          return typeof text === "string" ? JSON.parse(text) : res;
+        };
+        const applyCtx = (ctx) => {
+          hostContext = ctx || hostContext;
+          if (!ctx) return;
+          document.documentElement.classList.toggle(
+            "dark",
+            ctx.theme === "dark"
+          );
+          const vars = ctx.styles && ctx.styles.variables;
+          if (vars) {
+            for (const [k, v] of Object.entries(vars)) {
+              if (k.startsWith("--") && typeof v === "string")
+                document.documentElement.style.setProperty(k, v);
+            }
+          }
+          if (innerFrame && innerFrame.contentWindow) {
+            innerFrame.contentWindow.postMessage(
+              {
+                jsonrpc: "2.0",
+                method: "ui/notifications/host-context-changed",
+                params: { hostContext: ctx },
+              },
+              "*"
+            );
+          }
+        };
+        const download = (out) => {
+          const blob =
+            out.encoding === "base64"
+              ? new Blob(
+                  [Uint8Array.from(atob(out.content), (c) => c.charCodeAt(0))],
+                  { type: out.mediaType }
+                )
+              : new Blob([out.content], { type: out.mediaType });
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(blob);
+          a.download = out.filename;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        };
+        const resolvePreviewHtml = (html) => {
+          if (!html) return "";
+          const meta = document.querySelector(
+            'meta[name="aify-builtin-assets"]'
+          );
+          const base =
+            meta && meta.content ? meta.content.replace(/\/+$/, "") : "";
+          return base
+            ? html.replaceAll(
+                "/api/plugin-sandbox/builtin-assets/@aify/artifacts",
+                base
+              )
+            : html;
+        };
+        const render = () => {
+          const app = document.getElementById("app");
+          if (!selected) {
+            innerFrame = null;
+            const top = document.createElement("div");
+            top.className = "top";
+            const title = document.createElement("strong");
+            title.textContent = "Artifacts";
+            const refresh = document.createElement("button");
+            refresh.textContent = "Refresh";
+            refresh.onclick = loadList;
+            top.append(title, refresh);
+            if (items.length === 0) {
+              const empty = document.createElement("div");
+              empty.className = "empty";
+              empty.textContent =
+                "No interactive Artifacts in this session yet.";
+              app.replaceChildren(top, empty);
+              return;
+            }
+            const list = document.createElement("div");
+            list.className = "row-list";
+            for (const item of items) {
+              const row = document.createElement("button");
+              row.className = "item";
+              const left = document.createElement("div");
+              const name = document.createElement("div");
+              name.textContent = item.title;
+              const meta = document.createElement("div");
+              meta.className = "meta";
+              meta.textContent =
+                item.key + " · v" + item.latestRevision + " · " + item.format;
+              left.append(name, meta);
+              row.append(left);
+              row.onclick = () => openItem(item.key);
+              list.append(row);
+            }
+            app.replaceChildren(top, list);
+            return;
+          }
+
+          const rev =
+            selected.revisions.find(
+              (r) => r.revision === selected.activeRevision
+            ) || selected.revisions.at(-1);
+          const hasStorage =
+            rev &&
+            Array.isArray(rev.capabilities) &&
+            rev.capabilities.includes("storage");
+          const top = document.createElement("div");
+          top.className = "top";
+          const left = document.createElement("div");
+          left.style.cssText =
+            "display:flex;align-items:center;gap:6px;flex-wrap:wrap";
+          const back = document.createElement("button");
+          back.textContent = "Back";
+          back.onclick = () => {
+            selected = null;
+            render();
+          };
+          left.append(back);
+          for (const r of selected.revisions) {
+            const b = document.createElement("button");
+            b.textContent = "v" + r.revision;
+            b.dataset.active = String(r.revision === selected.activeRevision);
+            b.onclick = () => openItem(selected.key, r.revision);
+            left.append(b);
+          }
+          const right = document.createElement("div");
+          right.style.cssText =
+            "display:flex;align-items:center;gap:4px;flex-wrap:wrap";
+          const pBtn = document.createElement("button");
+          pBtn.textContent = "Preview";
+          pBtn.dataset.active = String(mode === "preview");
+          pBtn.onclick = () => {
+            mode = "preview";
+            render();
+          };
+          const sBtn = document.createElement("button");
+          sBtn.textContent = "Source";
+          sBtn.dataset.active = String(mode === "source");
+          sBtn.onclick = () => {
+            mode = "source";
+            render();
+          };
+          const chkWrap = document.createElement("label");
+          chkWrap.style.cssText =
+            "display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--muted-fg)";
+          const chk = document.createElement("input");
+          chk.type = "checkbox";
+          chkWrap.append(chk, document.createTextNode("Include data"));
+          chkWrap.hidden = !hasStorage;
+          const expHtml = document.createElement("button");
+          expHtml.textContent = "Export .html";
+          expHtml.onclick = async () => {
+            const out = unwrap(
+              await callTool("artifact_export", {
+                key: selected.key,
+                revision: selected.activeRevision,
+                mode: "portable-html",
+                includeStorage: hasStorage && chk.checked,
+                themeVariables:
+                  (hostContext &&
+                    hostContext.styles &&
+                    hostContext.styles.variables) ||
+                  {},
+              })
+            );
+            download(out);
+          };
+          const expRaw = document.createElement("button");
+          expRaw.textContent = "Raw";
+          expRaw.onclick = async () => {
+            const out = unwrap(
+              await callTool("artifact_export", {
+                key: selected.key,
+                revision: selected.activeRevision,
+                mode: "raw-source",
+              })
+            );
+            download(out);
+          };
+          const delBtn = document.createElement("button");
+          delBtn.textContent = "Delete";
+          delBtn.onclick = async () => {
+            await callTool("artifact_delete", { key: selected.key });
+            selected = null;
+            await loadList();
+          };
+          right.append(pBtn, sBtn, chkWrap, expHtml, expRaw, delBtn);
+          top.append(left, right);
+
+          const stage = document.createElement("div");
+          stage.className = "stage";
+          if (mode === "source") {
+            innerFrame = null;
+            const pre = document.createElement("pre");
+            const entry =
+              (selected.files || []).find(
+                (f) => f.path === (rev && rev.entryPath)
+              ) || (selected.files || [])[0];
+            pre.textContent = entry ? entry.content : "";
+            stage.append(pre);
+          } else {
+            const iframe = document.createElement("iframe");
+            iframe.setAttribute("sandbox", "allow-scripts");
+            iframe.title = selected.title;
+            iframe.srcdoc = resolvePreviewHtml(selected.previewHtml || "");
+            innerFrame = iframe;
+            stage.append(iframe);
+          }
+          const wrap = document.createElement("div");
+          wrap.className = "detail";
+          wrap.append(top, stage);
+          app.replaceChildren(wrap);
+        };
+        const openItem = async (key, revision) => {
+          selected = unwrap(
+            await callTool("artifact_get", {
+              key,
+              ...(revision ? { revision } : {}),
+              includeHtml: true,
+            })
+          );
+          render();
+        };
+        const loadList = async () => {
+          try {
+            const res = unwrap(
+              await callTool("artifact_list", { scope: "session" })
+            );
+            items = res.items || [];
+            render();
+          } catch (err) {
+            const empty = document.createElement("div");
+            empty.className = "empty";
+            empty.textContent = String((err && err.message) || err);
+            document.getElementById("app").replaceChildren(empty);
+          }
+        };
+        window.addEventListener("message", (event) => {
+          const msg = event.data;
+          if (!msg || typeof msg !== "object") return;
+          if (innerFrame && event.source === innerFrame.contentWindow) {
+            if (msg.method === "ui/initialize") {
+              innerFrame.contentWindow.postMessage(
+                {
+                  jsonrpc: "2.0",
+                  id: msg.id,
+                  result: { protocolVersion: "2026-01-26", hostContext },
+                },
+                "*"
+              );
+              return;
+            }
+            if (
+              msg.method === "tools/call" &&
+              msg.params &&
+              typeof msg.params.name === "string" &&
+              msg.params.name.startsWith("storage_")
+            ) {
+              callTool(msg.params.name, msg.params.arguments || {}).then(
+                (result) =>
+                  innerFrame &&
+                  innerFrame.contentWindow &&
+                  innerFrame.contentWindow.postMessage(
+                    { jsonrpc: "2.0", id: msg.id, result },
+                    "*"
+                  ),
+                (error) =>
+                  innerFrame &&
+                  innerFrame.contentWindow &&
+                  innerFrame.contentWindow.postMessage(
+                    {
+                      jsonrpc: "2.0",
+                      id: msg.id,
+                      error: {
+                        code: -32000,
+                        message: String(error.message || error),
+                      },
+                    },
+                    "*"
+                  )
+              );
+            }
+            return;
+          }
+          if (msg.id !== undefined && pending.has(msg.id)) {
+            const waiter = pending.get(msg.id);
+            pending.delete(msg.id);
+            if (msg.error)
+              waiter.reject(new Error(msg.error.message || "Bridge error"));
+            else waiter.resolve(msg.result);
+            return;
+          }
+          if (msg.method === "ui/notifications/host-context-changed")
+            applyCtx(msg.params && msg.params.hostContext);
+        });
+        const initId = nextId++;
+        pending.set(initId, {
+          resolve: (res) => {
+            applyCtx(res && res.hostContext);
+            parent.postMessage(
+              {
+                jsonrpc: "2.0",
+                method: "ui/notifications/initialized",
+                params: {},
+              },
+              "*"
+            );
+            loadList();
+          },
+          reject: () => {},
+        });
+        parent.postMessage(
+          {
+            jsonrpc: "2.0",
+            id: initId,
+            method: "ui/initialize",
+            params: { protocolVersion: "2026-01-26" },
+          },
+          "*"
+        );
+      })();
+    </script>
+  </body>
+</html>

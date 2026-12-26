@@ -106,6 +106,7 @@ export function PluginViewFrame({
     onCanActivateRef.current = onCanActivate;
   });
   const iframeRef = React.useRef<HTMLIFrameElement | null>(null);
+  const pushedToolResultKeyRef = React.useRef<string | null>(null);
   const [renderUrl, setRenderUrl] = React.useState<string | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [retryCount, setRetryCount] = React.useState(0);
@@ -215,11 +216,44 @@ export function PluginViewFrame({
     // Release the active frame when the view unmounts.
   }, [onMountState]);
 
+  const pushToolResult = React.useCallback(async () => {
+    const win = iframeRef.current?.contentWindow;
+    if (!win || sessionId === undefined || snapshotId === undefined) {
+      return;
+    }
+    const key = `${sessionId}:${snapshotId}`;
+    if (pushedToolResultKeyRef.current === key) {
+      return;
+    }
+    pushedToolResultKeyRef.current = key;
+    try {
+      const snapshot = await client.plugin.canvas.getToolSnapshot({
+        sessionId,
+        snapshotId,
+      });
+      const currentWin = iframeRef.current?.contentWindow;
+      if (!currentWin) {
+        return;
+      }
+      currentWin.postMessage(
+        createJsonRpcNotification("ui/notifications/tool-result", {
+          toolName: snapshot.toolName,
+          toolInput: snapshot.input,
+          result: snapshot.result,
+        }),
+        "*"
+      );
+    } catch {
+      pushedToolResultKeyRef.current = null;
+    }
+  }, [sessionId, snapshotId]);
+
   React.useEffect(() => {
+    pushedToolResultKeyRef.current = null;
     if (renderUrl !== null && !isDesktopApp) {
       postHostContext();
     }
-  }, [renderUrl, isDesktopApp, postHostContext]);
+  }, [sessionId, snapshotId, renderUrl, isDesktopApp, postHostContext]);
 
   React.useEffect(() => {
     const onMessage = (event: MessageEvent) => {
@@ -262,6 +296,7 @@ export function PluginViewFrame({
                   hostContext,
                 })
               );
+              void pushToolResult();
               return;
             }
             case "ui/request-display-mode": {
@@ -311,6 +346,7 @@ export function PluginViewFrame({
                   ...(sessionId === undefined ? {} : { sessionId }),
                   canonicalId,
                   viewId,
+                  ...(bindingId === undefined ? {} : { bindingId }),
                   ...((params.data.server ?? serverKey)
                     ? { serverKey: params.data.server ?? serverKey }
                     : {}),
@@ -542,6 +578,7 @@ export function PluginViewFrame({
       const rawRecord = raw as { method?: unknown; params?: unknown };
       if (rawRecord.method === "ui/notifications/initialized") {
         postHostContext();
+        void pushToolResult();
         return;
       }
       if (rawRecord.method === "ui/notifications/size-changed") {
@@ -558,6 +595,8 @@ export function PluginViewFrame({
     };
   }, [
     sessionId,
+    snapshotId,
+    bindingId,
     canonicalId,
     viewId,
     viewKey,
@@ -573,6 +612,7 @@ export function PluginViewFrame({
     onRequestDisplayMode,
     onModelContextUpdated,
     postHostContext,
+    pushToolResult,
   ]);
 
   if (showRaw && rawFallbackText !== undefined) {

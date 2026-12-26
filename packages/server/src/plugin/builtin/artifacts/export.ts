@@ -1,0 +1,285 @@
+import { loadArtifactRuntimeManifest } from "./format-registry";
+import type { ArtifactRuntimeManifest } from "./format-registry";
+import type { ArtifactStoredRevision } from "./store";
+
+export interface ExportedArtifactFile {
+  readonly filename: string;
+  readonly mediaType: string;
+  readonly encoding: "utf-8" | "base64";
+  readonly content: string;
+}
+
+function escapeJsonForScript(value: unknown): string {
+  return JSON.stringify(value)
+    .replaceAll("<", "\\u003c")
+    .replaceAll(">", "\\u003e")
+    .replaceAll("&", "\\u0026");
+}
+
+function crc32(buffer: Buffer): number {
+  let crc = 0xff_ff_ff_ff;
+  for (const byte of buffer) {
+    crc ^= byte;
+    for (let j = 0; j < 8; j += 1) {
+      crc = (crc >>> 1) ^ (crc & 1 ? 0xed_b8_83_20 : 0);
+    }
+  }
+  const signed = crc ^ 0xff_ff_ff_ff;
+  return signed < 0 ? signed + 0x1_00_00_00_00 : signed;
+}
+
+/** Build an uncompressed (store-mode) ZIP archive in pure TypeScript with zero extra deps. */
+export function buildZipBuffer(
+  files: readonly { path: string; content: string }[]
+): Buffer {
+  const locals: Buffer[] = [];
+  const centrals: Buffer[] = [];
+  let offset = 0;
+
+  for (const file of files) {
+    const nameBuf = Buffer.from(file.path, "utf-8");
+    const dataBuf = Buffer.from(file.content, "utf-8");
+    const sum = crc32(dataBuf);
+
+    const local = Buffer.alloc(30 + nameBuf.length);
+    local.writeUInt32LE(0x04_03_4b_50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(0x08_00, 6);
+    local.writeUInt16LE(0, 8);
+    local.writeUInt16LE(0, 10);
+    local.writeUInt16LE(0, 12);
+    local.writeUInt32LE(sum, 14);
+    local.writeUInt32LE(dataBuf.length, 18);
+    local.writeUInt32LE(dataBuf.length, 22);
+    local.writeUInt16LE(nameBuf.length, 26);
+    local.writeUInt16LE(0, 28);
+    nameBuf.copy(local, 30);
+
+    const central = Buffer.alloc(46 + nameBuf.length);
+    central.writeUInt32LE(0x02_01_4b_50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(0x08_00, 8);
+    central.writeUInt16LE(0, 10);
+    central.writeUInt16LE(0, 12);
+    central.writeUInt16LE(0, 14);
+    central.writeUInt32LE(sum, 16);
+    central.writeUInt32LE(dataBuf.length, 20);
+    central.writeUInt32LE(dataBuf.length, 24);
+    central.writeUInt16LE(nameBuf.length, 28);
+    central.writeUInt16LE(0, 30);
+    central.writeUInt16LE(0, 32);
+    central.writeUInt16LE(0, 34);
+    central.writeUInt16LE(0, 36);
+    central.writeUInt32LE(0, 38);
+    central.writeUInt32LE(offset, 42);
+    nameBuf.copy(central, 46);
+
+    locals.push(local, dataBuf);
+    centrals.push(central);
+    offset += local.length + dataBuf.length;
+  }
+
+  const centralSize = centrals.reduce((sum, b) => sum + b.length, 0);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06_05_4b_50, 0);
+  eocd.writeUInt16LE(0, 4);
+  eocd.writeUInt16LE(0, 6);
+  eocd.writeUInt16LE(files.length, 8);
+  eocd.writeUInt16LE(files.length, 10);
+  eocd.writeUInt32LE(centralSize, 12);
+  eocd.writeUInt32LE(offset, 16);
+  eocd.writeUInt16LE(0, 20);
+
+  return Buffer.concat([...locals, ...centrals, eocd]);
+}
+
+function buildPortableImportMap(
+  manifest: ArtifactRuntimeManifest
+): Record<string, string> {
+  const v = manifest.versions;
+  const reactVer = v.react ?? "19.2.8";
+  const reactDomVer = v.reactDom ?? reactVer;
+  const imports: Record<string, string> = {
+    react: `https://esm.sh/react@${reactVer}`,
+    "react/jsx-runtime": `https://esm.sh/react@${reactVer}/jsx-runtime`,
+    "react-dom": `https://esm.sh/react-dom@${reactDomVer}`,
+    "react-dom/client": `https://esm.sh/react-dom@${reactDomVer}/client`,
+    "lucide-react": `https://esm.sh/lucide-react@${v.lucideReact ?? "1.96.0"}?external=react`,
+    recharts: `https://esm.sh/recharts@${v.recharts ?? "3.8.0"}?external=react,react-dom`,
+    d3: `https://esm.sh/d3@${v.d3 ?? "7.9.2"}`,
+    three: `https://esm.sh/three@${v.three ?? "0.188.0"}`,
+    papaparse: `https://esm.sh/papaparse@${v.papaparse ?? "5.7.2"}`,
+  };
+  const uiSdkVer = v.uiSdkReact ?? "0.1.0-beta.25";
+  for (const spec of manifest.uiSdkReactSubpaths) {
+    imports[spec] =
+      `https://esm.sh/${spec}@${uiSdkVer}?external=react,react-dom`;
+  }
+  return imports;
+}
+
+/**
+ * Export an Artifact revision as either:
+ * - `"portable-html"`: self-contained single-file `.html` (unmodified bytes for single HTML;
+ *   bundled author source + optional storage snapshot + pinned CDN importmap for React).
+ * - `"raw-source"`: exact unmodified single file or store-mode `.zip` for multi-file bundles.
+ */
+export function exportArtifactRevision(input: {
+  readonly artifactKey: string;
+  readonly title: string;
+  readonly revision: ArtifactStoredRevision;
+  readonly files: readonly { path: string; content: string }[];
+  readonly mode: "portable-html" | "raw-source";
+  readonly storageSnapshot?: Readonly<Record<string, unknown>>;
+  readonly themeVariables?: Readonly<Record<string, string>>;
+  readonly manifest?: ArtifactRuntimeManifest;
+}): ExportedArtifactFile {
+  const safeBase =
+    input.artifactKey.replace(/[^a-z0-9._-]/giu, "-") || "artifact";
+
+  if (input.mode === "raw-source") {
+    if (input.files.length === 1) {
+      const [only] = input.files;
+      const ext = only!.path.split(".").pop()?.toLowerCase();
+      const mediaType =
+        ext === "html" || ext === "htm"
+          ? "text/html; charset=utf-8"
+          : "text/plain; charset=utf-8";
+      return {
+        filename: only!.path.split("/").pop() || `${safeBase}.txt`,
+        mediaType,
+        encoding: "utf-8",
+        content: only!.content,
+      };
+    }
+    const zip = buildZipBuffer(input.files);
+    return {
+      filename: `${safeBase}-v${input.revision.revision}.zip`,
+      mediaType: "application/zip",
+      encoding: "base64",
+      content: zip.toString("base64"),
+    };
+  }
+
+  if (input.revision.format === "html" && input.files.length === 1) {
+    const [only] = input.files;
+    return {
+      filename: `${safeBase}.html`,
+      mediaType: "text/html; charset=utf-8",
+      encoding: "utf-8",
+      content: only!.content,
+    };
+  }
+
+  const manifest = input.manifest ?? loadArtifactRuntimeManifest();
+  const imports = buildPortableImportMap(manifest);
+  const tailwindVer = manifest.versions.tailwindcssBrowser ?? "4.3.5";
+  const sucraseVer = manifest.versions.sucrase ?? "3.35.1";
+  const filesJson = escapeJsonForScript(
+    Object.fromEntries(input.files.map((f) => [f.path, f.content]))
+  );
+  const storageJson = escapeJsonForScript(input.storageSnapshot ?? {});
+  const themeVars = Object.entries(input.themeVariables ?? {})
+    .filter(([k]) => k.startsWith("--"))
+    .map(([k, v]) => `  ${k}: ${v};`)
+    .join("\n");
+
+  const html = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>${input.title.replaceAll("<", "&lt;").replaceAll(">", "&gt;")}</title>
+<script type="importmap">${escapeJsonForScript({ imports })}</script>
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@${tailwindVer}/dist/index.global.js"></script>
+<style>
+:root {
+${themeVars}
+  font-family: var(--font-sans, ui-sans-serif, system-ui, sans-serif);
+}
+html, body { margin: 0; padding: 0; box-sizing: border-box; }
+*, *::before, *::after { box-sizing: border-box; }
+</style>
+${
+  input.revision.capabilities.includes("storage")
+    ? `<script>
+(function () {
+  const KEY = "aify-artifact-storage:" + ${JSON.stringify(input.artifactKey)};
+  const SEED = ${storageJson};
+  const load = () => {
+    try {
+      const raw = localStorage.getItem(KEY);
+      if (raw) return JSON.parse(raw);
+    } catch {}
+    return { ...SEED };
+  };
+  const save = (data) => {
+    try { localStorage.setItem(KEY, JSON.stringify(data)); } catch {}
+  };
+  window.aify = {
+    storage: {
+      async get(k) { const d = load(); return Object.hasOwn(d, k) ? d[k] : null; },
+      async set(k, v) { const d = load(); d[k] = v; save(d); return { ok: true, key: k }; },
+      async delete(k) { const d = load(); delete d[k]; save(d); return { ok: true }; },
+      async list(prefix) { const d = load(); return Object.keys(d).filter((k) => !prefix || k.startsWith(prefix)).sort(); }
+    }
+  };
+})();
+</script>`
+    : ""
+}
+</head>
+<body>
+<div id="root"></div>
+<script type="module">
+import React from "react";
+import { createRoot } from "react-dom/client";
+import { transform } from "https://esm.sh/sucrase@${sucraseVer}";
+
+const FILES = ${filesJson};
+const ENTRY = ${JSON.stringify(input.revision.entryPath)};
+const rootEl = document.getElementById("root");
+const blobCache = new Map();
+function resolveRelative(base, spec) {
+  const parts = base.split("/").slice(0, -1);
+  for (const seg of spec.split("/")) {
+    if (!seg || seg === ".") continue;
+    if (seg === "..") parts.pop();
+    else parts.push(seg);
+  }
+  const joined = parts.join("/");
+  for (const c of [joined, joined + ".tsx", joined + ".ts", joined + ".jsx", joined + ".js"]) {
+    if (Object.hasOwn(FILES, c)) return c;
+  }
+  return null;
+}
+function compileFile(filePath) {
+  if (blobCache.has(filePath)) return blobCache.get(filePath);
+  const raw = FILES[filePath];
+  const code = transform(raw, { transforms: ["typescript", "jsx"], jsxRuntime: "automatic", production: true, filePath }).code;
+  const rewritten = code.replace(
+    /((?:import|export)\\s+(?:[\\s\\S]*?\\s+from\\s+)?)["'](\\.[^"']+)["']/gu,
+    (m, p, s) => {
+      const t = resolveRelative(filePath, s);
+      return t ? p + JSON.stringify(compileFile(t)) : m;
+    }
+  );
+  const url = URL.createObjectURL(new Blob([rewritten], { type: "text/javascript" }));
+  blobCache.set(filePath, url);
+  return url;
+}
+const mod = await import(compileFile(ENTRY));
+const Component = mod.default || mod.App;
+createRoot(rootEl).render(React.createElement(Component));
+</script>
+</body>
+</html>`;
+
+  return {
+    filename: `${safeBase}.html`,
+    mediaType: "text/html; charset=utf-8",
+    encoding: "utf-8",
+    content: html,
+  };
+}

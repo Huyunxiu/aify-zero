@@ -38,7 +38,7 @@ import type { SubmitMode } from "../hooks/use-agent-session";
 import { useReadMark } from "../hooks/use-read-mark";
 import { DEFAULT_LANG, isLang } from "../i18n";
 import { invalidateAllowRuleTargets } from "../lib/allow-rule-targets";
-import { invalidateArtifacts } from "../lib/artifacts-changed";
+import { invalidateDeliverables } from "../lib/deliverables-changed";
 import { client, queryClient } from "../lib/orpc";
 import type { SessionClient } from "../lib/session-client";
 import { takeComposerFocusRequest } from "../lib/composer-focus";
@@ -153,9 +153,9 @@ export type ConversationProps = {
   btwBlocked?: "nested" | "no-host";
   /** Opens a file the record links to. */
   onOpenFile?: (target: FileOpenTarget) => void;
-  /** Opens a presented Artifact in the session workbench panel. */
-  onOpenArtifact?: (target: {
-    readonly artifactId: string;
+  /** Opens a presented Output (`Deliverable`) in the session workbench panel. */
+  onOpenDeliverable?: (target: {
+    readonly deliverableId: string;
     readonly revisionNumber?: number;
   }) => void;
   /** Docks a Plugin View into the Session Panel. */
@@ -193,7 +193,7 @@ export function Conversation({
   onFirstSend,
   onPrefillCallback,
   onFork,
-  onOpenArtifact,
+  onOpenDeliverable,
   onOpenFile,
   onRowSaved,
   onSettled,
@@ -283,7 +283,7 @@ export function Conversation({
     [botId, sessionId]
   );
 
-  const artifactCount = React.useMemo(() => {
+  const deliverableCount = React.useMemo(() => {
     let count = 0;
     for (const turn of turns) {
       if (turn.type !== "assistant") {
@@ -295,7 +295,7 @@ export function Conversation({
         }
         for (const part of step.content) {
           if (
-            part.type === "tool-present-artifact" &&
+            part.type === "tool-present-deliverable" &&
             part.state === "output-available" &&
             part.output.code === "ok"
           ) {
@@ -308,10 +308,10 @@ export function Conversation({
   }, [turns]);
 
   React.useEffect(() => {
-    if (sessionId && artifactCount > 0) {
-      void invalidateArtifacts(queryClient, { sessionId });
+    if (sessionId && deliverableCount > 0) {
+      void invalidateDeliverables(queryClient, { sessionId });
     }
-  }, [artifactCount, sessionId]);
+  }, [deliverableCount, sessionId]);
 
   // A held questionnaire whose form belongs in the Composer's slot. Reading it
   // from the transcript rather than from the last event keeps the placement
@@ -727,7 +727,9 @@ export function Conversation({
                   hasMoreTurns={hasMoreTurns}
                   loadingOlderTurns={loadingOlderTurns}
                   {...(onFork === undefined ? {} : { onFork })}
-                  {...(onOpenArtifact === undefined ? {} : { onOpenArtifact })}
+                  {...(onOpenDeliverable === undefined
+                    ? {}
+                    : { onOpenDeliverable })}
                   onLoadOlderTurns={
                     sessionId === undefined ? undefined : handleLoadOlderTurns
                   }

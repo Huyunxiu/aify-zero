@@ -44,7 +44,7 @@ import type {
   OutboxStore as OutboxPort,
 } from "../outbox/types";
 import type { AllowRuleRepository } from "./allow-rule.repository";
-import type { ForkArtifactReferences } from "./artifact-fork-references";
+import type { ForkDeliverableReferences } from "./deliverable-fork-references";
 import { SqliteEventLog } from "./event-log/sqlite";
 import type { SessionEventLog } from "./event-log/types";
 import { DEFAULT_COMPRESS_IDLE_DAYS } from "./event-log/types";
@@ -106,9 +106,9 @@ export type SQLiteStoreOptions = {
    * inherited turn opens the Fork's Artifact. The runtime always supplies it; a
    * test that opens the store alone omits it.
    */
-  readonly forkArtifactReferences?: (
+  readonly forkDeliverableReferences?: (
     sessionId: string
-  ) => Promise<ForkArtifactReferences>;
+  ) => Promise<ForkDeliverableReferences>;
 };
 
 /**
@@ -159,9 +159,9 @@ export class SQLiteStore
     this.#reads = new ForkReferencedReads({
       branch: this.#branch,
       steps: this.#steps,
-      ...(options.forkArtifactReferences === undefined
+      ...(options.forkDeliverableReferences === undefined
         ? {}
-        : { forkArtifactReferences: options.forkArtifactReferences }),
+        : { forkDeliverableReferences: options.forkDeliverableReferences }),
     });
     this.#events = new SessionEventStore({
       events: eventLog,

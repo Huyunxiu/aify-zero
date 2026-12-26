@@ -429,7 +429,9 @@ describe("Plugin Registry & DAG Installer integration", () => {
         mcpUrls: preview.aggregated.mcpServers.map((s) => s.url),
         hookIds: preview.aggregated.hooks.map((h) => h.id),
         requiredConfig: preview.aggregated.requiredConfigKeys,
-        countAfterPreview: afterPreviewList.items.length,
+        countAfterPreview: afterPreviewList.items.filter(
+          (i) => i.record.installMode !== "builtin"
+        ).length,
       }).toStrictEqual({
         opInstalledBy: "operator",
         rootCanonicalId: "@acme/meta-pack",
@@ -503,6 +505,9 @@ describe("Plugin Registry & DAG Installer integration", () => {
       });
       const remainingList = await server.client.plugin.list();
 
+      const remainingExternal = remainingList.items.filter(
+        (i) => i.record.installMode !== "builtin"
+      );
       expect({
         sharedCandidates: previewWhileShared.cleanupCandidates.map(
           (c) => c.canonicalId
@@ -512,8 +517,8 @@ describe("Plugin Registry & DAG Installer integration", () => {
           .toSorted(),
         deletedOpDep: uninstallRes.deletedIds.includes(opDepRec.installId),
         deletedCount: uninstallRes.deletedIds.length,
-        remainingIds: remainingList.items.map((i) => i.record.canonicalId),
-        remainingOpDepDependents: remainingList.items[0]?.record.dependents,
+        remainingIds: remainingExternal.map((i) => i.record.canonicalId),
+        remainingOpDepDependents: remainingExternal[0]?.record.dependents,
       }).toStrictEqual({
         sharedCandidates: ["@acme/mid-c"],
         fullCandidates: ["@acme/leaf-d", "@acme/mid-b", "@acme/mid-c"],
@@ -583,7 +588,9 @@ describe("Plugin Registry & DAG Installer integration", () => {
       ).rejects.toThrow(/integrity/i);
 
       const afterFailures = await server.client.plugin.list();
-      expect(afterFailures.items).toHaveLength(0);
+      expect(
+        afterFailures.items.filter((i) => i.record.installMode !== "builtin")
+      ).toHaveLength(0);
     } finally {
       await server.close();
     }
@@ -642,9 +649,15 @@ describe("Plugin Registry & DAG Installer integration", () => {
         (item) => item.record.canonicalId === "@acme/leaf-d"
       )?.record;
 
+      const metaExternal = afterMeta.items.filter(
+        (item) => item.record.installMode !== "builtin"
+      );
+      const cascadeExternal = afterCascade.items.filter(
+        (item) => item.record.installMode !== "builtin"
+      );
       expect({
         orphanCounts: Object.fromEntries(
-          afterMeta.items.map((item) => [
+          metaExternal.map((item) => [
             item.record.canonicalId,
             item.record.dependents.length,
           ])
@@ -653,7 +666,7 @@ describe("Plugin Registry & DAG Installer integration", () => {
           .map((candidate) => candidate.canonicalId)
           .toSorted(),
         deletedIds: uninstalled.deletedIds.length,
-        remaining: afterCascade.items
+        remaining: cascadeExternal
           .map((item) => item.record.canonicalId)
           .toSorted(),
         leafDependents: leaf?.dependents,
@@ -906,13 +919,16 @@ describe("Plugin Registry & DAG Installer integration", () => {
         item: { canonicalId: "@acme/root-stale" },
       });
       const list = await server.client.plugin.list();
+      const externalList = list.items.filter(
+        (item) => item.record.installMode !== "builtin"
+      );
       const byCanonical = new Map(
-        list.items.map((item) => [item.record.canonicalId, item.record])
+        externalList.map((item) => [item.record.canonicalId, item.record])
       );
       expect({
-        count: list.items.length,
+        count: externalList.length,
         versions: Object.fromEntries(
-          list.items.map((item) => [
+          externalList.map((item) => [
             item.record.canonicalId,
             item.record.pin.version,
           ])
@@ -959,9 +975,12 @@ describe("Plugin Registry & DAG Installer integration", () => {
       const dataRoot = path.join(server.dataDir, "plugin-data");
       const state = async () => {
         const list = await server.client.plugin.list();
+        const external = list.items.filter(
+          (item) => item.record.installMode !== "builtin"
+        );
         return {
-          records: list.items.map((item) => item.record.canonicalId).toSorted(),
-          existingDependents: list.items.find(
+          records: external.map((item) => item.record.canonicalId).toSorted(),
+          existingDependents: external.find(
             (item) => item.record.installId === existingId
           )?.record.dependents,
           installDirs: readdirSync(paths.getPluginsRootDir())

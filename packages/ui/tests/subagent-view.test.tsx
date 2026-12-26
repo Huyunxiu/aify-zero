@@ -70,7 +70,7 @@ vi.mock(import("react-i18next"), async (importOriginal) => {
 });
 
 describe(SubagentView, () => {
-  test("passes the subagent sessionId to Transcript for Artifact Strip actions", () => {
+  test("passes the subagent sessionId to Transcript for Output Strip actions", () => {
     renderToStaticMarkup(createElement(SubagentView, { sessionId: "child-1" }));
 
     expect(captured.transcriptProps?.sessionId).toBe("child-1");

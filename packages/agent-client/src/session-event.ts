@@ -23,7 +23,7 @@ import type { ToolSet } from "ai";
 
 import type { AllowRuleScope } from "./allow-rule";
 import type { ApprovalPolicy } from "./approval-policy";
-import type { TurnArtifactSummary } from "./artifact";
+import type { TurnDeliverableSummary } from "./deliverable";
 import {
   isAgentExtensionPart,
   isAgentStaticToolPart,
@@ -269,7 +269,17 @@ export type TurnSummary = {
   pendingStepSeqs: number[];
   startedSubagentIds: string[];
   startedJobIds: string[];
-  artifacts?: TurnArtifactSummary[];
+  deliverables?: TurnDeliverableSummary[];
+  /** Legacy read-only field kept for historical turn summaries. */
+  artifacts?: {
+    readonly artifactId?: string;
+    readonly deliverableId?: string;
+    readonly key: string;
+    readonly revisionNumber: number;
+    readonly title: string;
+    readonly kind: string;
+    readonly thumbPath?: string;
+  }[];
 };
 
 const EMPTY_TURN_SUMMARY: TurnSummary = {
@@ -310,7 +320,7 @@ type StepSummaryContribution = {
   hasPending: boolean;
   startedSubagentIds: string[];
   startedJobIds: string[];
-  artifacts: TurnArtifactSummary[];
+  deliverables: TurnDeliverableSummary[];
 };
 
 const FILE_EDITING_TOOL_TYPES = new Set([
@@ -353,7 +363,7 @@ function stepContributionOf(
       hasPending: false,
       startedSubagentIds: [],
       startedJobIds: [],
-      artifacts: [],
+      deliverables: [],
     };
   }
 
@@ -366,7 +376,7 @@ function stepContributionOf(
   let hasSubagent = false;
   const startedSubagentIds = new Set<string>();
   const startedJobIds = new Set<string>();
-  const artifacts: TurnArtifactSummary[] = [];
+  const deliverables: TurnDeliverableSummary[] = [];
 
   for (const part of step.content as AgentPart<ToolSet>[]) {
     if (step.type === "assistant" && isAgentTextPart(part)) {
@@ -422,7 +432,7 @@ function stepContributionOf(
             metadata?: {
               sessionId?: unknown;
               jobId?: unknown;
-              artifact?: TurnArtifactSummary;
+              deliverable?: TurnDeliverableSummary;
             };
           }
         | undefined;
@@ -440,11 +450,11 @@ function stepContributionOf(
         startedJobIds.add(metadata.jobId);
       }
       if (
-        part.type === "tool-present-artifact" &&
+        part.type === "tool-present-deliverable" &&
         output?.code !== "error" &&
-        metadata?.artifact !== undefined
+        metadata?.deliverable !== undefined
       ) {
-        artifacts.push(metadata.artifact);
+        deliverables.push(metadata.deliverable);
       }
     }
   }
@@ -460,24 +470,24 @@ function stepContributionOf(
     hasPending: awaitingApprovalCount > 0,
     startedSubagentIds: [...startedSubagentIds],
     startedJobIds: [...startedJobIds],
-    artifacts,
+    deliverables,
   };
 }
 
-function mergeTurnArtifacts(
-  base: readonly TurnArtifactSummary[] | undefined,
-  removals: readonly TurnArtifactSummary[],
-  additions: readonly TurnArtifactSummary[]
-): TurnArtifactSummary[] {
-  const merged = new Map<string, TurnArtifactSummary>();
+function mergeTurnDeliverables(
+  base: readonly TurnDeliverableSummary[] | undefined,
+  removals: readonly TurnDeliverableSummary[],
+  additions: readonly TurnDeliverableSummary[]
+): TurnDeliverableSummary[] {
+  const merged = new Map<string, TurnDeliverableSummary>();
   for (const item of base ?? []) {
-    merged.set(`${item.artifactId}:${item.revisionNumber}`, item);
+    merged.set(`${item.deliverableId}:${item.revisionNumber}`, item);
   }
   for (const item of removals) {
-    merged.delete(`${item.artifactId}:${item.revisionNumber}`);
+    merged.delete(`${item.deliverableId}:${item.revisionNumber}`);
   }
   for (const item of additions) {
-    merged.set(`${item.artifactId}:${item.revisionNumber}`, item);
+    merged.set(`${item.deliverableId}:${item.revisionNumber}`, item);
   }
   return [...merged.values()];
 }
@@ -562,10 +572,10 @@ export function applyStepSummaryDelta(
       ? Math.max(base.answerStepSeq ?? -1, stepSeq)
       : base.answerStepSeq;
 
-  const artifacts = mergeTurnArtifacts(
-    base.artifacts,
-    prev.artifacts,
-    next.artifacts
+  const deliverables = mergeTurnDeliverables(
+    base.deliverables,
+    prev.deliverables,
+    next.deliverables
   );
 
   return {
@@ -589,7 +599,7 @@ export function applyStepSummaryDelta(
       next.startedSubagentIds
     ),
     startedJobIds: mergeStrings(base.startedJobIds, next.startedJobIds),
-    ...(artifacts.length > 0 ? { artifacts } : {}),
+    ...(deliverables.length > 0 ? { deliverables } : {}),
   };
 }
 

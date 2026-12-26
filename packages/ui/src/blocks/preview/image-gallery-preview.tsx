@@ -1,4 +1,4 @@
-import type { ArtifactFileEntry } from "@workspace/agent-client";
+import type { DeliverableFileEntry } from "@workspace/agent-client";
 import { Button } from "@workspace/ui/components/button";
 import {
   ChevronLeftIcon,
@@ -11,7 +11,7 @@ import * as React from "react";
 import { useTranslation } from "react-i18next";
 
 export type ImageGalleryPreviewProps = {
-  readonly files: readonly ArtifactFileEntry[];
+  readonly files: readonly DeliverableFileEntry[];
   readonly buildFileUrl: (relativePath: string) => string;
   readonly initialPath?: string | null;
 };
@@ -85,9 +85,9 @@ export function ImageGalleryPreview({
 
   return (
     <section
-      aria-label={t("artifacts.kinds.gallery")}
+      aria-label={t("outputs.kinds.image")}
       className="flex h-full flex-col outline-none"
-      data-part="artifact-image-gallery"
+      data-part="deliverable-image-gallery"
       ref={galleryRef}
     >
       <div className="flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1.5 text-xs">
@@ -95,7 +95,7 @@ export function ImageGalleryPreview({
           {canNavigate ? (
             <>
               <Button
-                aria-label={t("artifacts.previousImage")}
+                aria-label={t("outputs.previousImage")}
                 onClick={() => move(-1)}
                 size="icon-xs"
                 type="button"
@@ -107,7 +107,7 @@ export function ImageGalleryPreview({
                 {index + 1} / {files.length}
               </span>
               <Button
-                aria-label={t("artifacts.nextImage")}
+                aria-label={t("outputs.nextImage")}
                 onClick={() => move(1)}
                 size="icon-xs"
                 type="button"
@@ -123,7 +123,7 @@ export function ImageGalleryPreview({
         </div>
         <div className="flex items-center gap-1">
           <Button
-            aria-label={t("artifacts.zoomOut")}
+            aria-label={t("outputs.zoomOut")}
             disabled={zoom <= MIN_ZOOM}
             onClick={() => setZoom((z) => Math.max(MIN_ZOOM, z - ZOOM_STEP))}
             size="icon-xs"
@@ -133,7 +133,7 @@ export function ImageGalleryPreview({
             <ZoomOutIcon className="size-3.5" />
           </Button>
           <Button
-            aria-label={t("artifacts.zoomReset")}
+            aria-label={t("outputs.zoomReset")}
             className="px-1.5 tabular-nums text-xs"
             onClick={() => setZoom(1)}
             size="xs"
@@ -143,7 +143,7 @@ export function ImageGalleryPreview({
             {Math.round(zoom * 100)}%
           </Button>
           <Button
-            aria-label={t("artifacts.zoomIn")}
+            aria-label={t("outputs.zoomIn")}
             disabled={zoom >= MAX_ZOOM}
             onClick={() => setZoom((z) => Math.min(MAX_ZOOM, z + ZOOM_STEP))}
             size="icon-xs"
@@ -158,7 +158,7 @@ export function ImageGalleryPreview({
       <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-auto p-4">
         {failed ? (
           <p className="text-muted-foreground text-sm">
-            {t("artifacts.unavailable")}
+            {t("outputs.unavailable")}
           </p>
         ) : (
           <img

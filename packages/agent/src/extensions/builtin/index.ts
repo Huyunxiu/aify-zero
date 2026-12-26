@@ -1,5 +1,5 @@
 export * from "./approval-notice";
-export * from "./artifacts";
+export * from "./deliverables";
 export * from "./automations-tools";
 export * from "./bots-tools";
 export * from "./compaction";

@@ -3,10 +3,10 @@ import type { RouterClient } from "@orpc/server";
 import { t } from "../i18n";
 import { publicProcedure } from "../index";
 import type { ServerRuntime } from "../runtime";
-import { createArtifactRouter } from "./artifact/artifact.router";
 import { createAuthRouter } from "./auth/auth.router";
 import { createAutomationRouter } from "./automation/automation.router";
 import { createBotRouter } from "./bot/bot.router";
+import { createDeliverableRouter } from "./deliverable/deliverable.router";
 import { createMcpRouter } from "./mcp/mcp.router";
 import { createMemoryRouter } from "./memory/memory.router";
 import { createOutboxRouter } from "./outbox/outbox.router";
@@ -24,7 +24,7 @@ import { createWorkspaceRouter } from "./workspace/workspace.router";
 /** Assemble the full oRPC router tree bound to one server runtime instance. */
 export function createAppRouter(runtime: ServerRuntime) {
   return {
-    artifact: createArtifactRouter(runtime),
+    deliverable: createDeliverableRouter(runtime),
     auth: createAuthRouter(runtime),
     automation: createAutomationRouter(runtime),
     bot: createBotRouter(runtime),

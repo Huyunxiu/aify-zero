@@ -1,3 +1,5 @@
+import path from "node:path";
+
 import type { MCPTransport } from "@ai-sdk/mcp";
 import {
   createAgentRunner,
@@ -38,7 +40,11 @@ import { createMcpHost } from "./mcp/host";
 import type { MemoryLifecycleEvent } from "./memory/adapter";
 import { createMarkdownDreamingAdapter } from "./memory/markdown-dreaming";
 import { createOutboxChannels, createOutboxDispatcher } from "./outbox";
-import { BuiltInPluginRegistry } from "./plugin/builtin-plugins";
+import {
+  buildBuiltInRuntimeMcpServer,
+  BuiltInPluginRegistry,
+} from "./plugin/builtin-plugins";
+import { registerArtifactsBuiltInPlugin } from "./plugin/builtin/artifacts";
 import { createPluginCanvasService } from "./plugin/canvas/canvas-service";
 import { PluginModelContextStore } from "./plugin/canvas/model-context-store";
 import type { PluginRenderTicketAuthority } from "./plugin/canvas/render-authority";
@@ -94,8 +100,8 @@ import { createSessionHost } from "./session/host";
 import { createHostAssembly } from "./session/host-assembly";
 import { createAllowRuleRepository } from "./storage/allow-rule.repository";
 import type { AllowRuleScopeRef } from "./storage/allow-rule.repository";
-import { SQLiteArtifactStore } from "./storage/artifact-store";
 import { AutomationStore } from "./storage/automation-store";
+import { SQLiteDeliverableStore } from "./storage/deliverable-store";
 import {
   createSessionEventLog,
   readEventLogSettings,
@@ -105,8 +111,8 @@ import type { SessionEventLogBackend } from "./storage/event-log/types";
 import { createSessionLocks } from "./storage/session-lock";
 import { SQLiteStore } from "./storage/sqlite-store";
 import {
-  createArtifactsChangedChannel,
   createBotsChangedChannel,
+  createDeliverablesChangedChannel,
   createWorkspaceTrustNoticeChannel,
 } from "./ws-channel";
 
@@ -200,10 +206,10 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
   });
   const outboxChannels = createOutboxChannels();
   const botsChanged = createBotsChangedChannel();
-  const artifactsChanged = createArtifactsChangedChannel();
+  const deliverablesChanged = createDeliverablesChangedChannel();
   const workspaceTrustNotices = createWorkspaceTrustNoticeChannel();
-  const artifactStore = new SQLiteArtifactStore(options.db, paths, {
-    onChanged: (event) => artifactsChanged.emit(event),
+  const deliverableStore = new SQLiteDeliverableStore(options.db, paths, {
+    onChanged: (event) => deliverablesChanged.emit(event),
   });
   /**
    * The Memory Adapter lifecycle sink, bound after the adapter exists.
@@ -221,8 +227,8 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     eventLog,
     locks,
     compressIdleDays: eventLogSettings.compressIdleDays,
-    forkArtifactReferences: (sessionId) =>
-      artifactStore.listForkArtifactReferences(sessionId),
+    forkDeliverableReferences: (sessionId) =>
+      deliverableStore.listForkDeliverableReferences(sessionId),
     onMemoryLifecycleEvent: (event) => memoryLifecycle.onEvent?.(event),
   });
   const jobs = new JobRegistry();
@@ -347,6 +353,10 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     currentHostVersion: hostVersion,
   });
   const builtInPlugins = new BuiltInPluginRegistry();
+  registerArtifactsBuiltInPlugin(
+    builtInPlugins,
+    path.join(options.dataDir, "plugin-data", "builtin-artifacts")
+  );
   options.builtInPlugins?.(builtInPlugins);
   const pluginToolSnapshots = new PluginToolSnapshotStore();
   const pluginModelContext = new PluginModelContextStore();
@@ -458,6 +468,12 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
           mcpManager: mcpHost.manager,
           getSession: async (id) => await store.getSessionById(id),
           loadAllowRules,
+          isBuiltInToolAutoApproved: (canonicalId, serverKey, toolName) =>
+            builtInPlugins
+              .get(canonicalId)
+              ?.inProcessServers?.[
+                serverKey ?? "main"
+              ]?.autoApproveTools?.includes(toolName) ?? false,
           getRedactor: async (id) => {
             const bundle = await resolveSessionBundle(id);
             if (!bundle || bundle.resolved.activeSecretValues.length === 0) {
@@ -467,12 +483,19 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
           },
           hooks: {
             runPreToolUse: async ({ sessionId, toolName, toolInput }) => {
-              const hook = await buildHookExtension(sessionId);
-              if (!hook) {
+              const bundle = await resolveSessionBundle(sessionId);
+              if (!bundle) {
                 return {
                   decision: "deny",
-                  reason: "No session hooks are available.",
+                  reason: `Session "${sessionId}" not found.`,
                 };
+              }
+              if (bundle.resolved.pluginHooks.length === 0) {
+                return { decision: "allow" };
+              }
+              const hook = await buildHookExtension(sessionId);
+              if (!hook) {
+                return { decision: "allow" };
               }
               const res = await hook.callPreToolUse({
                 sessionId,
@@ -798,7 +821,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     revisionLeases: pluginRevisionLeases,
     verifyPluginBeforeLaunch: (installId, launchTarget) =>
       pluginService.verifyBeforeSubprocessLaunch(installId, launchTarget),
-    artifacts: artifactStore,
+    deliverables: deliverableStore,
     pluginCanvas: pluginCanvasService,
     env,
     ...(options.skillHomeDir === undefined
@@ -848,7 +871,7 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     jobs,
     timers: store,
     outbox: store,
-    artifacts: artifactStore,
+    deliverables: deliverableStore,
     ...(subagentLimit === undefined ? {} : { subagentLimit }),
     ...(subagentTimeoutMs === undefined ? {} : { subagentTimeoutMs }),
     resolveHost: resolveSessionHost,
@@ -1107,7 +1130,68 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     pluginRenderTickets.bind(ticketId, authority);
   };
 
+  const ensureBuiltInMcpServer = async (
+    canonicalId: string,
+    serverKey = "main",
+    sessionId?: string
+  ): Promise<void> => {
+    const def = builtInPlugins.get(canonicalId);
+    if (!def || !builtInPlugins.isEnabled(canonicalId)) {
+      return;
+    }
+    const srv = def.inProcessServers?.[serverKey];
+    if (!srv) {
+      return;
+    }
+    const installId = `builtin:${canonicalId}`;
+    let botId = "default";
+    let projectId: string | undefined;
+    let ancestorSessionIds: string[] = [];
+    if (sessionId !== undefined && sessionId !== "standalone-page") {
+      const session = await store.getSessionById(sessionId);
+      if (!session) {
+        return;
+      }
+      const botRow = await botRepo.findRowById(session.botId);
+      if (!botRow) {
+        return;
+      }
+      const bot = normalizeBotRow(botRow);
+      if (bot.plugins.disabledInstallIds.includes(installId)) {
+        return;
+      }
+      if (
+        bot.plugins.mode === "selected" &&
+        !bot.plugins.installIds.includes(installId)
+      ) {
+        return;
+      }
+      botId = bot.id;
+      projectId = session.projectId ?? undefined;
+      ancestorSessionIds = await store.listAncestorSessionIds(sessionId);
+    }
+    const transportKey = `builtin:${canonicalId}:${serverKey}:${sessionId ?? "standalone"}`;
+    inProcessTransports.set(transportKey, () =>
+      srv.createTransport({
+        sessionId: sessionId ?? "standalone-page",
+        ancestorSessionIds,
+        botId,
+        ...(projectId === undefined ? {} : { projectId }),
+        workspaceDir: def.dataDir,
+      })
+    );
+    const server = buildBuiltInRuntimeMcpServer({
+      definition: def,
+      serverKey,
+      transportKey,
+      exposure: srv.exposure ?? "direct",
+    });
+    const lease = await mcpHost.manager.acquire(server);
+    lease.release();
+  };
+
   return {
+    ensureBuiltInMcpServer,
     pluginRenderAuthority,
     pluginModelContext,
     bindRenderAuthority,
@@ -1120,12 +1204,12 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     paths,
     store,
     allowRuleRepo,
-    artifactStore,
+    deliverableStore,
     jobs,
     sandboxes,
     outboxChannels,
     botsChanged,
-    artifactsChanged,
+    deliverablesChanged,
     workspaceTrustNotices,
     outboxDispatcher,
     timerScheduler,

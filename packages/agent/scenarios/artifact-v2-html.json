@@ -2,20 +2,20 @@
   "name": "artifact-v2-html",
   "models": ["fake-fast"],
   "rules": [
-    { "when": { "stream": false }, "answer": "Interactive HTML artifact" },
+    { "when": { "stream": false }, "answer": "Static HTML deliverable" },
     {
       "when": { "stream": true },
       "toolCall": {
         "id": "call_html_v1",
-        "name": "present-artifact",
+        "name": "present-deliverable",
         "args": {
-          "key": "e2e-ui-sdk",
-          "title": "E2E Interactive HTML",
+          "key": "e2e-static-html",
+          "title": "E2E Static HTML",
           "paths": ["site"]
         }
       }
     },
-    { "when": { "stream": true }, "answer": "Interactive v1 is ready." },
+    { "when": { "stream": true }, "answer": "Static HTML v1 is ready." },
     {
       "when": { "stream": true },
       "toolCall": {
@@ -33,10 +33,10 @@
       "when": { "stream": true },
       "toolCall": {
         "id": "call_html_v2",
-        "name": "present-artifact",
+        "name": "present-deliverable",
         "args": {
-          "key": "e2e-ui-sdk",
-          "title": "E2E Interactive HTML",
+          "key": "e2e-static-html",
+          "title": "E2E Static HTML",
           "paths": ["site/styles/theme.css"],
           "carryFromPrevious": true,
           "baseRevision": 1,
@@ -44,6 +44,6 @@
         }
       }
     },
-    { "when": { "stream": true }, "answer": "Interactive v2 is ready." }
+    { "when": { "stream": true }, "answer": "Static HTML v2 is ready." }
   ]
 }

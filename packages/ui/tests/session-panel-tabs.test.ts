@@ -350,66 +350,66 @@ describe("panel tabs", () => {
   });
 });
 
-describe("artifact requests", () => {
-  test("a request opens the Artifacts list tab with the request", () => {
-    const request = { artifactId: "art-1", revisionNumber: 1 };
+describe("deliverable requests", () => {
+  test("a request opens the Outputs list tab with the request", () => {
+    const request = { deliverableId: "dlv-1", revisionNumber: 1 };
     const state = panelReducer(initialPanelState("new"), {
       id: "list",
       request,
-      type: "requestArtifact",
+      type: "requestDeliverable",
     });
 
     expect(state.activeId).toBe("list");
     expect(state.tabs).toStrictEqual([
       {
-        artifacts: { request },
+        outputs: { request },
         id: "list",
-        view: "artifacts",
+        view: "outputs",
       },
     ]);
   });
 
-  test("a new request replaces the highlight on the open Artifacts tab", () => {
+  test("a new request replaces the highlight on the open Outputs tab", () => {
     const state = run(
       initialPanelState("new"),
       {
         id: "list",
-        request: { artifactId: "art-1", revisionNumber: 1 },
-        type: "requestArtifact",
+        request: { deliverableId: "dlv-1", revisionNumber: 1 },
+        type: "requestDeliverable",
       },
       { id: "detail", type: "openView", view: "files" },
       {
         id: "again",
-        request: { artifactId: "art-2" },
-        type: "requestArtifact",
+        request: { deliverableId: "dlv-2" },
+        type: "requestDeliverable",
       }
     );
 
     expect(idsOf(state)).toStrictEqual(["list", "detail"]);
     expect(state.activeId).toBe("list");
     expect(state.tabs[0]).toStrictEqual({
-      artifacts: { request: { artifactId: "art-2" } },
+      outputs: { request: { deliverableId: "dlv-2" } },
       id: "list",
-      view: "artifacts",
+      view: "outputs",
     });
   });
 
-  test("leaving the Artifacts tab clears its unopened request", () => {
+  test("leaving the Outputs tab clears its unopened request", () => {
     const state = run(
       initialPanelState("new"),
       {
         id: "list",
-        request: { artifactId: "art-1" },
-        type: "requestArtifact",
+        request: { deliverableId: "dlv-1" },
+        type: "requestDeliverable",
       },
       { id: "detail", type: "openView", view: "files" },
       { id: "list", type: "select" }
     );
 
     expect(state.tabs[0]).toStrictEqual({
-      artifacts: {},
+      outputs: {},
       id: "list",
-      view: "artifacts",
+      view: "outputs",
     });
   });
 
@@ -418,16 +418,16 @@ describe("artifact requests", () => {
       initialPanelState("new"),
       {
         id: "list",
-        request: { artifactId: "art-gone" },
-        type: "requestArtifact",
+        request: { deliverableId: "dlv-gone" },
+        type: "requestDeliverable",
       },
-      { id: "list", type: "clearArtifactRequest" }
+      { id: "list", type: "clearDeliverableRequest" }
     );
 
     expect(state.tabs[0]).toStrictEqual({
-      artifacts: {},
+      outputs: {},
       id: "list",
-      view: "artifacts",
+      view: "outputs",
     });
   });
 
@@ -436,16 +436,16 @@ describe("artifact requests", () => {
       initialPanelState("new"),
       {
         id: "list",
-        request: { artifactId: "art-1" },
-        type: "requestArtifact",
+        request: { deliverableId: "dlv-1" },
+        type: "requestDeliverable",
       },
-      { type: "clearArtifactRequests" }
+      { type: "clearDeliverableRequests" }
     );
 
     expect(state.tabs[0]).toStrictEqual({
-      artifacts: {},
+      outputs: {},
       id: "list",
-      view: "artifacts",
+      view: "outputs",
     });
   });
 });

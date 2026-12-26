@@ -1,4 +1,4 @@
-import type { ArtifactKind } from "@workspace/agent-client";
+import type { DeliverableKind } from "@workspace/agent-client";
 import { Badge } from "@workspace/ui/components/badge";
 import { Button, buttonVariants } from "@workspace/ui/components/button";
 import {
@@ -12,12 +12,12 @@ import {
 import { hasDesktopBridge, openLocalPath } from "@workspace/ui/lib/desktop";
 import { useTranslation } from "react-i18next";
 
-import { extensionOfPath, formatArtifactBytes } from "./artifact-url";
+import { extensionOfPath, formatDeliverableBytes } from "./deliverable-url";
 
 export type FileCardPreviewProps = {
   readonly title: string;
   readonly filename: string;
-  readonly kind: ArtifactKind;
+  readonly kind: DeliverableKind;
   readonly totalBytes: number;
   readonly fileCount: number;
   readonly description?: string | null;
@@ -26,12 +26,23 @@ export type FileCardPreviewProps = {
   readonly onOpenExternal?: () => void;
 };
 
-function iconForFile(kind: ArtifactKind, filename: string) {
+function iconForFile(kind: DeliverableKind, filename: string) {
   const ext = extensionOfPath(filename);
-  if (ext === ".pptx") {
+  if (
+    ext === ".pptx" ||
+    ext === ".ppt" ||
+    ext === ".key" ||
+    kind === "presentation"
+  ) {
     return PresentationIcon;
   }
-  if (ext === ".xlsx" || ext === ".csv") {
+  if (
+    ext === ".xlsx" ||
+    ext === ".xls" ||
+    ext === ".csv" ||
+    ext === ".tsv" ||
+    kind === "spreadsheet"
+  ) {
     return FileSpreadsheetIcon;
   }
   if (kind === "bundle") {
@@ -40,7 +51,7 @@ function iconForFile(kind: ArtifactKind, filename: string) {
   return FileTextIcon;
 }
 
-/** Card previewer for Office documents and generic binary deliverables. */
+/** Card previewer for Office documents, bundles, and generic binary deliverables. */
 export function FileCardPreview({
   title,
   filename,
@@ -59,7 +70,7 @@ export function FileCardPreview({
   return (
     <div
       className="flex h-full items-center justify-center p-6"
-      data-part="artifact-file-card"
+      data-part="deliverable-file-card"
     >
       <div className="flex w-full max-w-md flex-col gap-4 rounded-xl border border-border bg-card p-5">
         <div className="flex items-start gap-3">
@@ -72,7 +83,7 @@ export function FileCardPreview({
                 {title}
               </p>
               <Badge variant="secondary">
-                {ext || t(`artifacts.kinds.${kind}`)}
+                {ext || t(`outputs.kinds.${kind}`)}
               </Badge>
             </div>
             <p className="mt-0.5 truncate font-mono text-muted-foreground text-xs">
@@ -88,9 +99,9 @@ export function FileCardPreview({
         ) : null}
 
         <div className="flex items-center gap-3 text-muted-foreground text-xs">
-          <span>{formatArtifactBytes(totalBytes)}</span>
+          <span>{formatDeliverableBytes(totalBytes)}</span>
           {fileCount > 1 ? (
-            <span>{t("artifacts.filesCount", { count: fileCount })}</span>
+            <span>{t("outputs.filesCount", { count: fileCount })}</span>
           ) : null}
         </div>
 
@@ -101,7 +112,7 @@ export function FileCardPreview({
             href={downloadUrl}
           >
             <DownloadIcon className="size-3.5" />
-            {t("artifacts.download")}
+            {t("outputs.download")}
           </a>
           {hasDesktopBridge() &&
           (onOpenExternal !== undefined || localPath !== undefined) ? (
@@ -120,7 +131,7 @@ export function FileCardPreview({
               variant="outline"
             >
               <ExternalLinkIcon className="size-3.5" />
-              {t("artifacts.openExternal")}
+              {t("outputs.openExternal")}
             </Button>
           ) : null}
         </div>

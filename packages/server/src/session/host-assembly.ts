@@ -63,7 +63,7 @@ import type { UserSettings } from "../routers/settings/settings.schema";
 import type { SettingsService } from "../routers/settings/settings.service";
 import { clampSandbox } from "../sandbox/registry";
 import type { SandboxRegistry } from "../sandbox/registry";
-import type { SQLiteArtifactStore } from "../storage/artifact-store";
+import type { SQLiteDeliverableStore } from "../storage/deliverable-store";
 import {
   createBotContextSource,
   createSessionSkillSources,
@@ -102,8 +102,8 @@ export interface HostAssemblyDeps {
   ) => Promise<
     { readonly ok: true } | { readonly ok: false; readonly reason: string }
   >;
-  /** Host Artifact persistence port, wired when artifact support is enabled. */
-  readonly artifacts?: SQLiteArtifactStore;
+  /** Host Deliverable persistence port (always enabled). */
+  readonly deliverables?: SQLiteDeliverableStore;
   /** Plugin Canvas service for sidecar `uiRef` snapshots and tail model context. */
   readonly pluginCanvas?: Pick<
     PluginCanvasService,
@@ -561,9 +561,12 @@ async function assembleHost(
     ...(input.hostBotId === undefined ? {} : { botId: input.hostBotId }),
     botWorkspaceDir: directories.botWorkspaceDir,
     enabledToolGroups: bot.toolGroups,
-    ...(deps.artifacts === undefined
+    ...(deps.deliverables === undefined
       ? {}
-      : { artifacts: deps.artifacts, blobOwnerSessionId: input.sessionId }),
+      : {
+          deliverables: deps.deliverables,
+          blobOwnerSessionId: input.sessionId,
+        }),
     compactionOverrides,
     modelContextWindows: modelContextWindows(settings),
     timeZone,

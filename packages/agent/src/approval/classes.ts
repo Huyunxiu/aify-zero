@@ -43,9 +43,9 @@ const BUILTIN_TOOLS = {
   "web-fetch": { class: "unknown" },
   "search-tools": { class: "read" },
   "call-tool": { class: "unknown" },
-  // Skills, artifacts, and the questionnaire.
+  // Skills, deliverables, and the questionnaire.
   "load-skill": { class: "read" },
-  "present-artifact": { class: "read" },
+  "present-deliverable": { class: "read" },
   questionnaire: { class: "interact" },
   // Bot management.
   "list-bots": { class: "read" },

@@ -82,10 +82,10 @@ and the other contexts use the same word.
   defined in `packages/agent/GLOSSARY.md`. The memory extension and the Context Breakdown's `Memory`
   category follow these terms, and the server keeps the storage engine behind the `Memory Adapter`.
 - **packages/agent → packages/ui, packages/server**: `Artifact`, `Artifact Revision`, and
-  `Deliverable` are defined in `packages/agent/GLOSSARY.md`. The `Artifacts View`, `Artifact Strip`,
-  and `Artifact Page` (`packages/ui/GLOSSARY.md`) and the server's artifact routes use those words;
-  `Deliverable` stays reserved for always-on static session file outputs as distinct from swappable
-  interactive **Built-in Plugins**.
+  `Deliverable` are defined in `packages/agent/GLOSSARY.md`. The `Outputs View`, `Output Strip`,
+  `Output Detail Tab`, `Output Page`, and `Viewer Registry` (`packages/ui/GLOSSARY.md`) and the
+  server's deliverable routes use `Deliverable` (`Outputs`); `Artifact` stays reserved for
+  interactive creative canvases provided by `@aify/artifacts` or third-party **Plugins**.
 - **packages/agent ↔ packages/server → packages/ui**: `Skill`, `Built-in Skill`, `MCP Server`,
   `Extension`, and `Plugin Hook` live in `packages/agent/GLOSSARY.md`; `MCP Host`, `Plugin`,
   `Built-in Plugin`, `Plugin Manifest`, `Registry`, `Registry Item`, `Install Record`,

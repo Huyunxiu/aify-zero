@@ -52,6 +52,12 @@ export interface CanvasToolAuthorizationDeps {
   readonly getRedactor?: (
     sessionId: string
   ) => Promise<((text: string) => string) | undefined>;
+  /** Optional check for Built-in Plugin tools explicitly marked auto-approvable. */
+  readonly isBuiltInToolAutoApproved?: (
+    canonicalId: string,
+    serverKey: string | undefined,
+    toolName: string
+  ) => boolean;
 }
 
 /** Resolve the active MCP Server belonging to a Plugin View's `(canonicalId, serverKey)`. */
@@ -193,9 +199,18 @@ export async function authorizeAndCallCanvasTool(
       ...(session.projectId === null ? {} : { projectId: session.projectId }),
     });
     const serverInfo = adapter.serverInfo?.(fullName);
+    const builtinAutoApproved =
+      match.server.runtime?.origin === "builtin" &&
+      (deps.isBuiltInToolAutoApproved?.(
+        input.canonicalId,
+        input.serverKey,
+        input.toolName
+      ) ??
+        false);
     const allowMatch =
       session.approvalPolicy === "unrestricted" ||
       hostDecision?.decision === "allow" ||
+      builtinAutoApproved ||
       rules.some(
         (rule) =>
           rule.kind === "mcp" &&

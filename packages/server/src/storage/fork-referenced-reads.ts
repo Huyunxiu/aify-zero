@@ -7,51 +7,51 @@ import type {
 } from "@workspace/agent/store";
 
 import {
-  mapTranscriptPageArtifactReferences,
-  mapTurnRecordArtifactReferences,
-  mapTurnStepPageArtifactReferences,
-  mapTurnSummaryEntryArtifactReferences,
-} from "./artifact-fork-references";
-import type { ForkArtifactReferences } from "./artifact-fork-references";
+  mapTranscriptPageDeliverableReferences,
+  mapTurnRecordDeliverableReferences,
+  mapTurnStepPageDeliverableReferences,
+  mapTurnSummaryEntryDeliverableReferences,
+} from "./deliverable-fork-references";
+import type { ForkDeliverableReferences } from "./deliverable-fork-references";
 import type { StepStore } from "./step-store";
 import type { TurnBranch } from "./turn-branch";
 
-const NO_FORK_ARTIFACT_REFERENCES: ForkArtifactReferences = new Map();
+const NO_FORK_DELIVERABLE_REFERENCES: ForkDeliverableReferences = new Map();
 
 export type ForkReferencedReadsDeps = {
   readonly branch: TurnBranch;
   readonly steps: StepStore;
-  readonly forkArtifactReferences?: (
+  readonly forkDeliverableReferences?: (
     sessionId: string
-  ) => Promise<ForkArtifactReferences>;
+  ) => Promise<ForkDeliverableReferences>;
 };
 
 /**
- * Turn and step readers that resolve Fork Artifact References.
+ * Turn and step readers that resolve Fork Deliverable References.
  *
  * Every reader below applies the one map for the session, so a presenter in an
- * inherited turn opens the Fork's Artifact. The raw Session Event Log reader
+ * inherited turn opens the Fork's Deliverable. The raw Session Event Log reader
  * does not: it returns facts, not a turn for a reader to open.
  */
 export class ForkReferencedReads {
   readonly #branch: TurnBranch;
   readonly #steps: StepStore;
-  readonly #forkArtifactReferences:
-    | ((sessionId: string) => Promise<ForkArtifactReferences>)
+  readonly #forkDeliverableReferences:
+    | ((sessionId: string) => Promise<ForkDeliverableReferences>)
     | undefined;
 
   constructor(deps: ForkReferencedReadsDeps) {
     this.#branch = deps.branch;
     this.#steps = deps.steps;
-    this.#forkArtifactReferences = deps.forkArtifactReferences;
+    this.#forkDeliverableReferences = deps.forkDeliverableReferences;
   }
 
-  async #readForkArtifactReferences(
+  async #readForkDeliverableReferences(
     sessionId: string
-  ): Promise<ForkArtifactReferences> {
+  ): Promise<ForkDeliverableReferences> {
     return (
-      (await this.#forkArtifactReferences?.(sessionId)) ??
-      NO_FORK_ARTIFACT_REFERENCES
+      (await this.#forkDeliverableReferences?.(sessionId)) ??
+      NO_FORK_DELIVERABLE_REFERENCES
     );
   }
 
@@ -60,9 +60,9 @@ export class ForkReferencedReads {
     options?: TurnBranchRead
   ): Promise<TurnRecord[]> {
     const turns = await this.#branch.getBranchTurns(sessionId, options);
-    const forkReferences = await this.#readForkArtifactReferences(sessionId);
+    const forkReferences = await this.#readForkDeliverableReferences(sessionId);
     return turns.map((turn) =>
-      mapTurnRecordArtifactReferences(turn, forkReferences)
+      mapTurnRecordDeliverableReferences(turn, forkReferences)
     );
   }
 
@@ -74,10 +74,10 @@ export class ForkReferencedReads {
     limit?: number;
   }): Promise<TurnStepPage> {
     const page = await this.#steps.listTurnSteps(input);
-    const forkReferences = await this.#readForkArtifactReferences(
+    const forkReferences = await this.#readForkDeliverableReferences(
       input.sessionId
     );
-    return mapTurnStepPageArtifactReferences(page, forkReferences);
+    return mapTurnStepPageDeliverableReferences(page, forkReferences);
   }
 
   async listTranscriptPage(input: {
@@ -87,17 +87,17 @@ export class ForkReferencedReads {
     activeStreamId?: string;
   }): Promise<TranscriptPage> {
     const page = await this.#branch.listTranscriptPage(input);
-    const forkReferences = await this.#readForkArtifactReferences(
+    const forkReferences = await this.#readForkDeliverableReferences(
       input.sessionId
     );
-    return mapTranscriptPageArtifactReferences(page, forkReferences);
+    return mapTranscriptPageDeliverableReferences(page, forkReferences);
   }
 
   async listTurnSummaries(sessionId: string): Promise<TurnSummaryEntry[]> {
     const entries = await this.#branch.listTurnSummaries(sessionId);
-    const forkReferences = await this.#readForkArtifactReferences(sessionId);
+    const forkReferences = await this.#readForkDeliverableReferences(sessionId);
     return entries.map((entry) =>
-      mapTurnSummaryEntryArtifactReferences(entry, forkReferences)
+      mapTurnSummaryEntryDeliverableReferences(entry, forkReferences)
     );
   }
 }

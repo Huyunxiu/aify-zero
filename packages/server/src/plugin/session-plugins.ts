@@ -2,8 +2,6 @@ import { existsSync, mkdirSync } from "node:fs";
 
 import type { MCPTransport } from "@ai-sdk/mcp";
 import {
-  computeMcpConfigFingerprint,
-  computeMcpTransportDigest,
   OPERATOR_CREDENTIAL_SCOPE,
   resolveMcpRuntimeMeta,
 } from "@workspace/agent";
@@ -25,6 +23,7 @@ import type {
 } from "@workspace/shared/plugin";
 
 import type { ProjectRepository } from "../routers/project/project.repository";
+import { buildBuiltInRuntimeMcpServer } from "./builtin-plugins";
 import type { BuiltInPluginRegistry } from "./builtin-plugins";
 import type { PluginConfigService } from "./config/plugin-config.service";
 import {
@@ -568,46 +567,14 @@ export function createSessionPluginResolver(
                 workspaceDir: def.dataDir,
               })
             );
-            const serverId = `builtin:${def.canonicalId}:${serverKey}`;
-            const serverName = buildPluginMcpServerName({
-              canonicalId: def.canonicalId,
-              pluginName: def.manifest.name,
-              serverKey,
-              serverCount: Object.keys(def.inProcessServers ?? {}).length,
-            });
-            const transport = {
-              type: "stdio" as const,
-              command: "__in_process__",
-              args: [] as string[],
-              env: {} as Record<string, string>,
-            };
-            const baseConfig = {
-              id: serverId,
-              name: serverName,
-              enabled: true,
-              autoApprove: false,
-              exposure: srv.exposure ?? ("direct" as const),
-              transport,
-            };
-            mcpServers.push({
-              ...baseConfig,
-              runtime: {
-                origin: "builtin",
-                serverIdentity: serverId,
-                configFingerprint: computeMcpConfigFingerprint(
-                  baseConfig,
-                  transportKey
-                ),
-                transportDigest: computeMcpTransportDigest(
-                  transport,
-                  transportKey
-                ),
-                canonicalId: def.canonicalId,
-                installId,
+            mcpServers.push(
+              buildBuiltInRuntimeMcpServer({
+                definition: def,
                 serverKey,
-                inProcessTransportKey: transportKey,
-              },
-            });
+                transportKey,
+                exposure: srv.exposure ?? "direct",
+              })
+            );
           }
           mkdirSync(def.dataDir, { recursive: true });
           writableDirSet.add(def.dataDir);

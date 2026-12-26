@@ -90,12 +90,33 @@ export function createPluginCanvasRouter(runtime: ServerRuntime) {
           data: { installId: `${input.canonicalId}:${input.viewId}` },
         });
       }
+      if (input.sessionId !== undefined && input.bindingId === undefined) {
+        const allowedViews = await pluginCanvasService.listSessionViews(
+          input.sessionId
+        );
+        const permitted = allowedViews.some(
+          (view) =>
+            view.slot === "panelTab" &&
+            view.canonicalId === input.canonicalId &&
+            view.viewId === input.viewId
+        );
+        if (!permitted) {
+          throw new ApiError("PLUGIN_NOT_FOUND", {
+            data: { installId: `${input.canonicalId}:${input.viewId}` },
+          });
+        }
+      }
 
       const useProxyWrapper = Boolean(runtime.env.AIFY_SANDBOX_ORIGIN);
       let htmlContent: string | undefined;
       let serverOrigin: string | undefined;
 
       if (target.resourceUri !== undefined) {
+        await runtime.ensureBuiltInMcpServer?.(
+          target.canonicalId,
+          target.serverKey,
+          input.sessionId
+        );
         const targetServer = resolvePluginViewMcpServer(
           runtime.mcpHost.manager,
           target.canonicalId,
@@ -246,6 +267,11 @@ export function createPluginCanvasRouter(runtime: ServerRuntime) {
     .errors({ BAD_REQUEST: ErrorMap.BAD_REQUEST })
     .input(callViewToolInputSchema)
     .handler(async ({ input }) => {
+      await runtime.ensureBuiltInMcpServer?.(
+        input.canonicalId,
+        input.serverKey,
+        input.sessionId
+      );
       const res = await pluginCanvasService.callViewTool({
         ...(input.sessionId === undefined
           ? {}

@@ -54,11 +54,11 @@ export const HostGlobal: Story = {
 export const BuiltinOverridden: Story = {
   args: {
     skill: {
-      name: "artifact-html",
-      description: "Build interactive HTML Artifacts without a bundler.",
-      content: "# Artifact HTML\n\nUse locally hosted @ui-sdk/web components.",
-      location: "builtin://artifact-html/SKILL.md",
-      dirPath: "builtin://artifact-html",
+      name: "artifacts",
+      description: "Build interactive React and HTML Artifacts.",
+      content: "# Interactive Artifacts\n\nUse `@aify/artifacts`.",
+      location: "plugin://@aify/artifacts/skills/artifacts/SKILL.md",
+      dirPath: "plugin://@aify/artifacts/skills/artifacts",
       origin: { kind: "builtin" },
       enabled: true,
       toggleable: false,

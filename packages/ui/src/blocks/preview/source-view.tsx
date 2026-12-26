@@ -114,15 +114,13 @@ export function ArtifactSourceView({
   if (isPending) {
     return (
       <p className="p-4 text-muted-foreground text-sm">
-        {t("artifacts.loading")}
+        {t("outputs.loading")}
       </p>
     );
   }
   if (isError) {
     return (
-      <p className="p-4 text-destructive text-sm">
-        {t("artifacts.unavailable")}
-      </p>
+      <p className="p-4 text-destructive text-sm">{t("outputs.unavailable")}</p>
     );
   }
 

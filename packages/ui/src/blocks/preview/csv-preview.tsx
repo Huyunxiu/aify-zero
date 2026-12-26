@@ -3,8 +3,11 @@ import { useTranslation } from "react-i18next";
 
 import { ArtifactSourceView, useArtifactTextSource } from "./source-view";
 
-/** Parse RFC 4180 CSV text into string rows while handling quoted commas and newlines. */
-export function parseCsvRows(input: string): string[][] {
+/** Parse RFC 4180 delimited text (CSV or TSV) into string rows. */
+export function parseDelimitedRows(
+  input: string,
+  delimiter: "," | "\t" = ","
+): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = "";
@@ -28,7 +31,7 @@ export function parseCsvRows(input: string): string[][] {
 
     if (ch === '"') {
       inQuotes = true;
-    } else if (ch === ",") {
+    } else if (ch === delimiter) {
       row.push(cell);
       cell = "";
     } else if (ch === "\r") {
@@ -57,20 +60,32 @@ export function parseCsvRows(input: string): string[][] {
   return rows;
 }
 
+/** Convenience alias kept for CSV callers and tests. */
+export function parseCsvRows(input: string): string[][] {
+  return parseDelimitedRows(input, ",");
+}
+
 export type CsvPreviewProps = {
   readonly url?: string;
   readonly filename: string;
   readonly mode: "preview" | "source";
   readonly text?: string;
+  readonly delimiter?: "," | "\t";
 };
 
-/** Tabular CSV previewer with raw source toggle. */
-export function CsvPreview({ url, filename, mode, text }: CsvPreviewProps) {
+/** Tabular CSV/TSV previewer with raw source toggle. */
+export function CsvPreview({
+  url,
+  filename,
+  mode,
+  text,
+  delimiter = ",",
+}: CsvPreviewProps) {
   const { t } = useTranslation();
   const source = useArtifactTextSource({ url, text });
   const rows = React.useMemo(
-    () => parseCsvRows(source.content),
-    [source.content]
+    () => parseDelimitedRows(source.content, delimiter),
+    [source.content, delimiter]
   );
 
   if (mode === "source") {
@@ -88,15 +103,13 @@ export function CsvPreview({ url, filename, mode, text }: CsvPreviewProps) {
   if (source.isPending) {
     return (
       <p className="p-4 text-muted-foreground text-sm">
-        {t("artifacts.loading")}
+        {t("outputs.loading")}
       </p>
     );
   }
   if (source.isError) {
     return (
-      <p className="p-4 text-destructive text-sm">
-        {t("artifacts.unavailable")}
-      </p>
+      <p className="p-4 text-destructive text-sm">{t("outputs.unavailable")}</p>
     );
   }
 
@@ -104,13 +117,16 @@ export function CsvPreview({ url, filename, mode, text }: CsvPreviewProps) {
   if (!header || header.length === 0) {
     return (
       <p className="p-4 text-muted-foreground text-sm">
-        {t("artifacts.unavailable")}
+        {t("outputs.unavailable")}
       </p>
     );
   }
 
   return (
-    <div className="h-full overflow-auto p-4" data-part="artifact-csv-preview">
+    <div
+      className="h-full overflow-auto p-4"
+      data-part="deliverable-csv-preview"
+    >
       <div className="overflow-hidden rounded-lg border border-border bg-card">
         <table className="w-full border-collapse text-left text-xs">
           <thead className="sticky top-0 bg-muted text-foreground">

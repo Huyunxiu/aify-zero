@@ -8,11 +8,15 @@
  */
 import type { PluginViewDescriptor } from "@workspace/shared/plugin";
 import { Button } from "@workspace/ui/components/button";
-import { PlugIcon } from "@workspace/ui/icons";
 import { useTranslation } from "react-i18next";
 
 import type { OpenablePanelView, PluginViewTabState } from "./tabs";
-import { PICKABLE_VIEWS, TAB_ICONS, TAB_LABEL_KEYS } from "./views";
+import {
+  PICKABLE_VIEWS,
+  resolvePluginTabIcon,
+  TAB_ICONS,
+  TAB_LABEL_KEYS,
+} from "./views";
 
 export type NewTabViewProps = {
   /** Open a view tab. */
@@ -71,12 +75,13 @@ export function NewTabView({
                       ...(tab.permissions === undefined
                         ? {}
                         : { permissions: tab.permissions }),
+                      ...(tab.icon === undefined ? {} : { icon: tab.icon }),
                     });
                   }}
                   size="lg"
                   variant="outline"
                 >
-                  <PlugIcon className="size-3.5" />
+                  {resolvePluginTabIcon(tab.icon)}
                   {tab.title}
                 </Button>
               );

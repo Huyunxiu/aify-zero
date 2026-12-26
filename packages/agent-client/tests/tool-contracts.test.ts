@@ -35,7 +35,7 @@ const names = [
   "memory-delete",
   "search-transcripts",
   "read-transcript",
-  "present-artifact",
+  "present-deliverable",
 ] as const satisfies readonly (keyof AgentToolSet)[];
 
 // 集合是双向的：少一个名字，`names` 不满足 `keyof`；多一个名字，`Missing`

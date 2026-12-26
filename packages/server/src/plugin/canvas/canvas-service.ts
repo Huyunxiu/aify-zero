@@ -475,11 +475,14 @@ export function createPluginCanvasService(options: PluginCanvasServiceOptions) {
       }
       const { descriptor, rootPath } = found;
       const { trust } = descriptor;
+      const hasAssets =
+        builtInPlugins.get(descriptor.canonicalId)?.assetsRoot !== undefined;
       const ticket = tickets.mint({
         canonicalId: descriptor.canonicalId,
         viewId: descriptor.viewId,
         entry: descriptor.entry,
         trust,
+        ...(hasAssets ? { allowBuiltinAssets: true } : {}),
         ...(rootPath === undefined ? {} : { rootPath }),
         ...(descriptor.serverKey === undefined
           ? {}
@@ -539,7 +542,67 @@ export function createPluginCanvasService(options: PluginCanvasServiceOptions) {
     } | null {
       if (input.bindingId === undefined) {
         if (input.sessionId !== undefined) {
-          return null;
+          const found = findViewWithRoot(input.canonicalId, input.viewId);
+          if (!found || found.descriptor.slot !== "panelTab") {
+            return null;
+          }
+          const { descriptor, rootPath } = found;
+          const hasAssets =
+            builtInPlugins.get(descriptor.canonicalId)?.assetsRoot !==
+            undefined;
+          const bindingId = randomUUID();
+          bindings.set(bindingId, {
+            sessionId: input.sessionId,
+            canonicalId: descriptor.canonicalId,
+            viewId: descriptor.viewId,
+            serverKey: descriptor.serverKey ?? "",
+            rootPath: rootPath ?? "",
+          });
+          const ticket = tickets.mint({
+            sessionId: input.sessionId,
+            ...(descriptor.installId === undefined
+              ? {}
+              : { installId: descriptor.installId }),
+            canonicalId: descriptor.canonicalId,
+            viewId: descriptor.viewId,
+            entry: descriptor.entry,
+            trust: descriptor.trust,
+            bindingId,
+            ...(hasAssets ? { allowBuiltinAssets: true } : {}),
+            ...(rootPath === undefined ? {} : { rootPath }),
+            ...(descriptor.serverKey === undefined
+              ? {}
+              : { serverKey: descriptor.serverKey }),
+            ...(descriptor.allowedTools === undefined
+              ? {}
+              : { allowedTools: descriptor.allowedTools }),
+            ...(descriptor.csp === undefined ? {} : { csp: descriptor.csp }),
+            approvedDomains:
+              descriptor.trust === "plugin"
+                ? (input.approvedDomains ?? [])
+                : [],
+          });
+          const base = `/api/plugin-sandbox/render/${encodeURIComponent(ticket.ticket)}`;
+          return {
+            ...ticket,
+            renderUrl: input.useProxyWrapper ? `${base}?proxy=1` : base,
+            bindingAuthority: `panel:${bindingId}`,
+            canonicalId: ticket.canonicalId,
+            viewId: ticket.viewId,
+            ...(descriptor.serverKey === undefined
+              ? {}
+              : { serverKey: descriptor.serverKey }),
+            ...(descriptor.installId === undefined
+              ? {}
+              : { installId: descriptor.installId }),
+            ...(descriptor.allowedTools === undefined
+              ? {}
+              : { allowedTools: descriptor.allowedTools }),
+            ...(descriptor.csp === undefined ? {} : { csp: descriptor.csp }),
+            ...(descriptor.permissions === undefined
+              ? {}
+              : { permissions: descriptor.permissions }),
+          };
         }
         return this.createStandaloneTicket(input);
       }
@@ -601,6 +664,8 @@ export function createPluginCanvasService(options: PluginCanvasServiceOptions) {
           ...(captured === undefined ? {} : { snapshotId: input.snapshotId }),
         });
       }
+      const hasAssets =
+        builtInPlugins.get(live.canonicalId)?.assetsRoot !== undefined;
       const ticket = tickets.mint({
         sessionId: input.sessionId,
         ...(live.installId === undefined ? {} : { installId: live.installId }),
@@ -608,6 +673,7 @@ export function createPluginCanvasService(options: PluginCanvasServiceOptions) {
         viewId: live.viewId,
         entry: live.entry,
         trust,
+        ...(hasAssets ? { allowBuiltinAssets: true } : {}),
         ...(live.resourceUri === undefined
           ? {}
           : { resourceUri: live.resourceUri }),
