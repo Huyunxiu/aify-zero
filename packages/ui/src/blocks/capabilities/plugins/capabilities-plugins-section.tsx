@@ -71,7 +71,7 @@ import {
   WorkspaceTrustDialog,
 } from "./workspace-trust-dialog";
 
-export type PluginOriginFilter = "all" | "plugin" | "registry";
+export type PluginOriginFilter = "all" | "builtin" | "plugin" | "registry";
 
 /** Filter installed Plugins and standalone Registry Items by origin and free-text query. */
 export function filterInstalledPlugins(
@@ -337,6 +337,9 @@ export function CapabilitiesPluginsSection({
     originFilter,
     searchQuery
   );
+  const builtinOriginCount = plugins.filter(
+    (item) => pluginCapabilityOrigin(item) === "builtin"
+  ).length;
   const pluginOriginCount = plugins.filter(
     (item) => pluginCapabilityOrigin(item) === "plugin"
   ).length;
@@ -365,29 +368,38 @@ export function CapabilitiesPluginsSection({
         <div className="mr-auto flex min-w-0 flex-wrap items-center gap-2">
           <SegmentedControl
             onValueChange={(next) => {
-              if (next === "all" || next === "plugin" || next === "registry") {
+              if (
+                next === "all" ||
+                next === "builtin" ||
+                next === "plugin" ||
+                next === "registry"
+              ) {
                 setOriginFilter(next);
               }
             }}
             size="sm"
             value={originFilter}
           >
-            {(["all", "plugin", "registry"] as const).map((filter) => {
-              const count =
-                filter === "all"
-                  ? plugins.length
-                  : filter === "plugin"
-                    ? pluginOriginCount
-                    : registryOriginCount;
-              return (
-                <SegmentedControlItem key={filter} value={filter}>
-                  {t(`capabilities.plugins.filters.${filter}`)}
-                  <span className="text-muted-foreground text-xs tabular-nums">
-                    {count}
-                  </span>
-                </SegmentedControlItem>
-              );
-            })}
+            {(["all", "builtin", "plugin", "registry"] as const).map(
+              (filter) => {
+                const count =
+                  filter === "all"
+                    ? plugins.length
+                    : filter === "builtin"
+                      ? builtinOriginCount
+                      : filter === "plugin"
+                        ? pluginOriginCount
+                        : registryOriginCount;
+                return (
+                  <SegmentedControlItem key={filter} value={filter}>
+                    {t(`capabilities.plugins.filters.${filter}`)}
+                    <span className="text-muted-foreground text-xs tabular-nums">
+                      {count}
+                    </span>
+                  </SegmentedControlItem>
+                );
+              }
+            )}
           </SegmentedControl>
         </div>
 
@@ -561,7 +573,8 @@ export function CapabilitiesPluginsSection({
                   </button>
 
                   <SettingItemActions className="flex shrink-0 items-center gap-1.5">
-                    {plugin.record.installMode === "local-link" ? (
+                    {plugin.record.installMode === "builtin" ? null : plugin
+                        .record.installMode === "local-link" ? (
                       <Button
                         disabled={isMutating}
                         onClick={() => {

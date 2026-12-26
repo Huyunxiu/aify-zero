@@ -552,6 +552,24 @@ export function Session({
                         forkSessionMutation.mutate({ sessionId, turnId }),
                     })}
                 onOpenArtifact={panel.openArtifact}
+                onDockPluginView={(uiRef) => {
+                  panel.openPluginView({
+                    canonicalId: uiRef.canonicalId,
+                    viewId: uiRef.viewId,
+                    viewKey: `${uiRef.canonicalId}:${uiRef.viewId}:${uiRef.snapshotId}`,
+                    title: uiRef.title,
+                    entry: uiRef.entry,
+                    ...(uiRef.resourceUri === undefined
+                      ? {}
+                      : { resourceUri: uiRef.resourceUri }),
+                    trust: uiRef.trust,
+                    serverKey: uiRef.serverKey,
+                    ...(uiRef.csp === undefined ? {} : { csp: uiRef.csp }),
+                    ...(uiRef.permissions === undefined
+                      ? {}
+                      : { permissions: uiRef.permissions }),
+                  });
+                }}
                 onOpenFile={panel.openFile}
                 onRowSaved={markRowSaved}
                 onSettled={handleSettled}

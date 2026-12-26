@@ -20,6 +20,7 @@ import type {
   ArtifactTabState,
   OpenablePanelView,
   PanelState,
+  PluginViewTabState,
 } from "./tabs";
 import { initialPanelState, panelReducer } from "./tabs";
 
@@ -53,6 +54,8 @@ export type PanelController = {
   readonly clearArtifactRequest: (id: string) => void;
   /** Record the title a Side Session learned for its tab. */
   readonly setSideTitle: (id: string, title: string) => void;
+  /** Open or select a docked Plugin View tab, deduplicated by `viewKey`. */
+  readonly openPluginView: (view: PluginViewTabState) => void;
   /** Open or select a Side Session tab, and name it in the address. */
   readonly openSide: (sideSessionId: string) => void;
   /** Open or select a subagent tab, and name it in the address. */
@@ -217,6 +220,14 @@ export function usePanelController(
     [nextId]
   );
 
+  const openPluginView = React.useCallback(
+    (pluginView: PluginViewTabState) => {
+      dispatch({ id: nextId(), pluginView, type: "openPluginView" });
+      setOpenState(true);
+    },
+    [nextId]
+  );
+
   const clearArtifactPin = React.useCallback((id: string) => {
     dispatch({ id, type: "clearArtifactPin" });
   }, []);
@@ -328,6 +339,7 @@ export function usePanelController(
     openArtifact,
     openArtifactDetail,
     openFile,
+    openPluginView,
     openSide,
     openSubagent,
     openSubagentInPanel,

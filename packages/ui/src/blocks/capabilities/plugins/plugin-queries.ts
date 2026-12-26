@@ -63,10 +63,13 @@ export function pluginDisplayName(item: PluginOverviewItem): string {
   );
 }
 
-/** Return the Capability Origin (`plugin` or `registry`) of a managed Install Record. */
+/** Return the Capability Origin (`builtin`, `plugin`, or `registry`) of an Install Record. */
 export function pluginCapabilityOrigin(
   item: Pick<PluginOverviewItem, "record">
-): "plugin" | "registry" {
+): "builtin" | "plugin" | "registry" {
+  if (item.record.installMode === "builtin") {
+    return "builtin";
+  }
   return item.record.kind === "plugin" ? "plugin" : "registry";
 }
 

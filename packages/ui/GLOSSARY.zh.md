@@ -249,10 +249,16 @@ _Avoid_: 热键、键位、加速键
 _Avoid_: 皮肤、调色板、配方、配色方案
 
 **插件视图 (Plugin View)**:
-在受控沙箱 iframe 内运行的第三方交互界面（统一承接 MCP Apps `ui://` 资源与插件包内静态
-`./ui/` 视图），挂载于对话内工具卡片、会话面板标签、独立主视图页（`HIDES_SESSION`）或按需全屏
-视图，不可用时降级为文本结果。
+在受控沙箱 iframe 内运行的交互界面（可由第三方**插件**或官方**内置插件**提供，统一承接
+MCP Apps `ui://` 资源与插件包内静态 `./ui/` 视图），挂载于对话内工具卡片、**内嵌视图**、
+会话面板标签、独立主视图页（`HIDES_SESSION`）或按需全屏视图，不可用时降级为文本结果。
+每个视图声明信任档位（`plugin` 或 `untrusted-content`）。
 _Avoid_: 插件小组件、App Widget、Extension Step View
+
+**内嵌视图 (Inline View)**:
+通过与插件无关的 `aify-view` 围栏代码块插入助理回合两段解释文字之间的**插件视图**。它会与该
+回合底部的工具卡片自动去重，并受会话级活跃 iframe 上限约束。
+_Avoid_: 内嵌块、inline artifact、embed widget
 
 **沙箱代理 (Sandbox Proxy)**:
 运行在与宿主隔离源（桌面端 `aify-sandbox://<canonical-hash>/`、Web 端 `AIFY_SANDBOX_ORIGIN`

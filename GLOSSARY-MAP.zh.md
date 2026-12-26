@@ -56,12 +56,13 @@
   「记忆笔记」「记忆适配器」「做梦」「记忆模型」定义在 `packages/server/GLOSSARY.md`。「记忆快照」
   「历史检索」「记忆工具」定义在 `packages/agent/GLOSSARY.md`。记忆扩展与上下文构成里的「记忆」
   类目沿用这些词，服务端把底层存储实现隔离在「记忆适配器」后面。
-- **packages/agent → packages/ui, packages/server**：「Artifact（产物）」与「Artifact Revision
-  （产物版本）」定义在 `packages/agent/GLOSSARY.md`。「产物视图」「产物卡片条」「产物页」
-  （`packages/ui/GLOSSARY.md`）以及服务端的产物路由都沿用这两个词，不再为交付物或快照另造词。
+- **packages/agent → packages/ui, packages/server**：「Artifact（产物）」「Artifact Revision
+  （产物版本）」与「Deliverable（交付物）」定义在 `packages/agent/GLOSSARY.md`。「产物视图」
+  「产物卡片条」「产物页」（`packages/ui/GLOSSARY.md`）以及服务端的产物路由都沿用这些词；
+  「交付物」专指常驻静态会话文件输出，与可切换的交互式**内置插件**区分。
 - **packages/agent ↔ packages/server → packages/ui**：「Skill」「内置技能」「MCP 服务器」「扩展」
-  与「插件钩子」定义在 `packages/agent/GLOSSARY.md`；「MCP 宿主」「插件」「插件清单」「注册源」
-  「源条目」「安装记录」「安装修订版」「能力来源」「能力作用域」「托管密钥」「工作区信任」「Bot 模板」
-  与「自动化模板」定义在 `packages/server/GLOSSARY.md`；「能力页面」「主题」「插件视图」与
-  「沙箱代理」定义在 `packages/ui/GLOSSARY.md`。「扩展」仅限内核内部，外部能力一律通过「插件」
-  或「注册源」进入，且不与「工具目录」「供应商密钥」「授权令牌」「访问令牌」或「产物版本」混用。
+  与「插件钩子」定义在 `packages/agent/GLOSSARY.md`；「MCP 宿主」「插件」「内置插件」「插件清单」
+  「注册源」「源条目」「安装记录」「安装修订版」「能力来源」「能力作用域」「托管密钥」「工作区信任」
+  「Bot 模板」与「自动化模板」定义在 `packages/server/GLOSSARY.md`；「能力页面」「主题」「插件视图」
+  「内嵌视图」与「沙箱代理」定义在 `packages/ui/GLOSSARY.md`。「扩展」仅限内核内部，外部能力一律通过
+  「插件」或「注册源」进入，且不与「工具目录」「供应商密钥」「授权令牌」「访问令牌」或「产物版本」混用。

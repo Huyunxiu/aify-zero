@@ -8,8 +8,8 @@ import type {
 import type { McpServerConfig, McpServerTransport } from "./config";
 import { mcpAuthType } from "./config";
 
-/** Capability Origin of an active MCP Server at runtime (ADR 0089). */
-export type McpServerOrigin = Exclude<CapabilityOrigin, "builtin">;
+/** Capability Origin of an active MCP Server at runtime (ADR 0089, ADR 0091). */
+export type McpServerOrigin = CapabilityOrigin;
 
 /** Capability Scope used to isolate stored OAuth Authorization Tokens. */
 export type McpCredentialScopeRef = CapabilityScopeRef;
@@ -36,6 +36,8 @@ export type McpRuntimeMeta = {
   readonly canonicalId?: string;
   readonly installId?: string;
   readonly serverKey?: string;
+  /** Runtime-only key identifying an in-process MCP transport owned by a Built-in Plugin. */
+  readonly inProcessTransportKey?: string;
 };
 
 /** One MCP Server handed to `McpHost`, `McpManager`, `McpExtension`, or `McpApprovalAdapter`. */
@@ -77,12 +79,15 @@ export function repoMcpServerIdentity(
  * `matchesAllowRule` to reject offline transport swaps.
  */
 export function computeMcpTransportDigest(
-  transport: McpServerTransport
+  transport: McpServerTransport,
+  inProcessTransportKey?: string
 ): string {
   const payload =
-    transport.type === "stdio"
-      ? { type: "stdio", command: transport.command }
-      : { type: transport.type, url: transport.url };
+    inProcessTransportKey !== undefined
+      ? { type: "in-process", key: inProcessTransportKey }
+      : transport.type === "stdio"
+        ? { type: "stdio", command: transport.command }
+        : { type: transport.type, url: transport.url };
   return createHash("sha256")
     .update(JSON.stringify(payload))
     .digest("hex")
@@ -115,21 +120,26 @@ function sortedEntries(
  * Isolates sessions with different tokens, headers, endpoints, commands, args, env, or cwd
  * while letting sessions with identical effective configuration share one connection.
  */
-export function computeMcpConfigFingerprint(server: McpServerConfig): string {
+export function computeMcpConfigFingerprint(
+  server: McpServerConfig,
+  inProcessTransportKey?: string
+): string {
   const normalizedTransport =
-    server.transport.type === "stdio"
-      ? {
-          type: "stdio",
-          command: server.transport.command,
-          args: server.transport.args,
-          cwd: server.transport.cwd ?? null,
-          env: sortedEntries(server.transport.env),
-        }
-      : {
-          type: server.transport.type,
-          url: server.transport.url,
-          headers: sortedEntries(server.transport.headers),
-        };
+    inProcessTransportKey !== undefined
+      ? { type: "in-process", key: inProcessTransportKey }
+      : server.transport.type === "stdio"
+        ? {
+            type: "stdio",
+            command: server.transport.command,
+            args: server.transport.args,
+            cwd: server.transport.cwd ?? null,
+            env: sortedEntries(server.transport.env),
+          }
+        : {
+            type: server.transport.type,
+            url: server.transport.url,
+            headers: sortedEntries(server.transport.headers),
+          };
 
   return createHash("sha256")
     .update(
@@ -197,8 +207,11 @@ export function mcpPoolKey(server: RuntimeMcpServer): string {
   return `${server.id}\u0000${meta.configFingerprint}`;
 }
 
-/** Canonical remote resource key for OAuth credential isolation; empty for stdio. */
+/** Canonical remote resource key for OAuth credential isolation; empty for stdio or in-process. */
 export function mcpCredentialResourceKey(server: RuntimeMcpServer): string {
+  if (server.runtime?.inProcessTransportKey !== undefined) {
+    return "";
+  }
   return server.transport.type === "stdio" ? "" : server.transport.url;
 }
 

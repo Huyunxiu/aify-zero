@@ -81,16 +81,17 @@ and the other contexts use the same word.
   `packages/server/GLOSSARY.md`. `Memory Snapshot`, `Transcript Recall`, and `Memory Tool` are
   defined in `packages/agent/GLOSSARY.md`. The memory extension and the Context Breakdown's `Memory`
   category follow these terms, and the server keeps the storage engine behind the `Memory Adapter`.
-- **packages/agent → packages/ui, packages/server**: `Artifact` and `Artifact Revision` are
-  defined in `packages/agent/GLOSSARY.md`. The `Artifacts View`, `Artifact Strip`, and
-  `Artifact Page` (`packages/ui/GLOSSARY.md`) and the server's artifact routes use those words and
-  do not make a second word for a deliverable or a snapshot.
+- **packages/agent → packages/ui, packages/server**: `Artifact`, `Artifact Revision`, and
+  `Deliverable` are defined in `packages/agent/GLOSSARY.md`. The `Artifacts View`, `Artifact Strip`,
+  and `Artifact Page` (`packages/ui/GLOSSARY.md`) and the server's artifact routes use those words;
+  `Deliverable` stays reserved for always-on static session file outputs as distinct from swappable
+  interactive **Built-in Plugins**.
 - **packages/agent ↔ packages/server → packages/ui**: `Skill`, `Built-in Skill`, `MCP Server`,
   `Extension`, and `Plugin Hook` live in `packages/agent/GLOSSARY.md`; `MCP Host`, `Plugin`,
-  `Plugin Manifest`, `Registry`, `Registry Item`, `Install Record`, `Install Revision`,
-  `Capability Origin`, `Capability Scope`, `Managed Secret`, `Workspace Trust`, `Bot Template`,
-  and `Automation Template` live in `packages/server/GLOSSARY.md`. The `Capabilities Page`,
-  `Theme`, `Plugin View`, and `Sandbox Proxy` live in `packages/ui/GLOSSARY.md`. `Extension`
-  remains kernel-internal only; external capabilities enter solely through `Plugin` or `Registry`
-  and never mix with `Tool Catalog`, `Provider Key`, `Authorization Token`, `Access Token`, or
-  `Artifact Revision`.
+  `Built-in Plugin`, `Plugin Manifest`, `Registry`, `Registry Item`, `Install Record`,
+  `Install Revision`, `Capability Origin`, `Capability Scope`, `Managed Secret`,
+  `Workspace Trust`, `Bot Template`, and `Automation Template` live in `packages/server/GLOSSARY.md`.
+  The `Capabilities Page`, `Theme`, `Plugin View`, `Inline View`, and `Sandbox Proxy` live in
+  `packages/ui/GLOSSARY.md`. `Extension` remains kernel-internal only; external capabilities enter
+  solely through `Plugin` or `Registry` and never mix with `Tool Catalog`, `Provider Key`,
+  `Authorization Token`, `Access Token`, or `Artifact Revision`.

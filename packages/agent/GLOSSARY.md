@@ -507,3 +507,9 @@ One numbered immutable snapshot (`v1`, `v2`, …) of an **Artifact**, identified
 digests of its files and optionally recording the workspace path it came from. A later
 presentation with the same `key` appends the next revision without changing earlier ones.
 _Avoid_: 快照、版本副本、snapshot
+
+**Deliverable (交付物)**:
+An always-on kernel output file or file bundle produced during a session (such as a CSV table,
+PDF, image, audio, video, code file, or read-only static HTML report) so the Operator never loses
+sight of generated files when disabling interactive **Built-in Plugins**.
+_Avoid_: 交互产物, Interactive Artifact, 插件视图

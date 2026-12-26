@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import type {
   ContextBreakdown,
@@ -167,6 +167,8 @@ export type ContextOccupancyPanelProps = {
    * then draws the share it can without one.
    */
   breakdown?: ContextBreakdown | null;
+  /** Clear injected Plugin View model context entries for the current session. */
+  onClearPluginViewContext?: () => void;
   /** The selected Model's name; absent leaves the badge out. */
   modelName?: string;
 };
@@ -183,6 +185,7 @@ export const ContextOccupancyPanel = ({
   compactDisabled = false,
   maxTokens,
   modelName,
+  onClearPluginViewContext,
   onCompact,
   onOpenMemory,
   usedTokens,
@@ -307,6 +310,7 @@ export const ContextOccupancyPanel = ({
             breakdown={breakdown}
             hoveredKey={hoveredKey}
             maxTokens={maxTokens}
+            onClearPluginViewContext={onClearPluginViewContext}
             onHover={hoverCategory}
             onOpenMemory={resolvedOpenMemory}
             onSelect={selectCategory}
@@ -454,6 +458,7 @@ const ContextBreakdownQueryBody = ({
   sessionId?: string;
   revisionKey: string;
 }) => {
+  const queryClient = useQueryClient();
   const { data } = useQuery(
     contextBreakdownQueryOptions({
       fetch: () =>
@@ -463,8 +468,23 @@ const ContextBreakdownQueryBody = ({
       usedTokens: panel.usedTokens,
     })
   );
+  const resolvedClearPluginViewContext =
+    panel.onClearPluginViewContext ??
+    (sessionId
+      ? () => {
+          void client.plugin.canvas
+            .clearModelContext({ sessionId })
+            .then(() =>
+              queryClient.invalidateQueries({ queryKey: ["context-breakdown"] })
+            );
+        }
+      : undefined);
 
   return (
-    <ContextOccupancyPanel {...panel} breakdown={data?.breakdown ?? null} />
+    <ContextOccupancyPanel
+      {...panel}
+      breakdown={data?.breakdown ?? null}
+      onClearPluginViewContext={resolvedClearPluginViewContext}
+    />
   );
 };

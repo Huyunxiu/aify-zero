@@ -1,0 +1,473 @@
+import { z } from "zod";
+
+import type { PluginViewCsp, PluginViewTrust } from "./plugin-manifest";
+
+/** SEP-1865 MCP Apps protocol version supported by the host bridge. */
+export const MCP_APPS_PROTOCOL_VERSION = "2026-01-26";
+
+/** Canonical MIME type for MCP App HTML resources (SEP-1865). */
+export const MCP_APP_MIME_TYPE = "text/html;profile=mcp-app";
+
+/** Default active inline iframe cap per session for Inline Views. */
+export const INLINE_VIEW_MAX_ACTIVE_FRAMES = 4;
+
+/** Minimum inline view height in pixels. */
+export const INLINE_VIEW_MIN_HEIGHT_PX = 180;
+
+/** Maximum inline view height in pixels. */
+export const INLINE_VIEW_MAX_HEIGHT_PX = 520;
+
+/** Maximum framed in-transcript tool card height in pixels. */
+export const FRAMED_VIEW_MAX_HEIGHT_PX = 420;
+
+/** Maximum size in bytes for one `ui/message` Composer prefill payload (16 KB). */
+export const PLUGIN_VIEW_MESSAGE_MAX_BYTES = 16 * 1024;
+
+/** Maximum size in bytes for one `ui/update-model-context` entry (8 KB). */
+export const PLUGIN_VIEW_MODEL_CONTEXT_MAX_BYTES = 8 * 1024;
+
+/** Maximum combined bytes of all `ui/update-model-context` entries in one session (24 KB). */
+export const PLUGIN_VIEW_MODEL_CONTEXT_SESSION_MAX_BYTES = 24 * 1024;
+
+/** Maximum size in bytes for one lazily loaded tool-result sidecar snapshot (1 MB). */
+export const PLUGIN_VIEW_SNAPSHOT_MAX_BYTES = 1024 * 1024;
+
+/** Allowed display modes for a Plugin View. */
+export const pluginViewDisplayModeSchema = z.enum([
+  "inline",
+  "panel",
+  "fullscreen",
+]);
+export type PluginViewDisplayMode = z.infer<typeof pluginViewDisplayModeSchema>;
+
+/** Parsed content of a plain `aify-view` fenced Markdown block. */
+export interface InlineViewFenceSpec {
+  readonly id: string;
+  readonly height?: number;
+}
+
+const INLINE_VIEW_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u;
+
+/**
+ * Clamp an inline view height request into `[INLINE_VIEW_MIN_HEIGHT_PX, INLINE_VIEW_MAX_HEIGHT_PX]`.
+ */
+export function clampInlineViewHeight(height: number): number {
+  if (!Number.isFinite(height)) {
+    return INLINE_VIEW_MIN_HEIGHT_PX;
+  }
+  return Math.min(
+    INLINE_VIEW_MAX_HEIGHT_PX,
+    Math.max(INLINE_VIEW_MIN_HEIGHT_PX, Math.round(height))
+  );
+}
+
+/**
+ * Parse the body of a plain `aify-view` fenced code block.
+ *
+ * Accepts either:
+ * - one non-empty line containing the view handle ID (`v1`), or
+ * - simple `key: value` lines supporting `id` (required) and `height` (optional integer px).
+ */
+export function parseInlineViewFence(code: string): InlineViewFenceSpec | null {
+  const lines = code
+    .split(/\r?\n/u)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+
+  if (lines.length === 0) {
+    return null;
+  }
+
+  if (lines.length === 1 && !lines[0]!.includes(":")) {
+    const id = lines[0]!;
+    return INLINE_VIEW_ID_PATTERN.test(id) ? { id } : null;
+  }
+
+  let id: string | undefined;
+  let height: number | undefined;
+
+  for (const line of lines) {
+    const colon = line.indexOf(":");
+    if (colon <= 0) {
+      return null;
+    }
+    const key = line.slice(0, colon).trim().toLowerCase();
+    const rawValue = line.slice(colon + 1).trim();
+    if (rawValue.length === 0) {
+      return null;
+    }
+
+    if (key === "id") {
+      if (!INLINE_VIEW_ID_PATTERN.test(rawValue)) {
+        return null;
+      }
+      id = rawValue;
+    } else if (key === "height") {
+      const parsed = Number(rawValue);
+      if (!Number.isFinite(parsed) || parsed <= 0) {
+        return null;
+      }
+      height = clampInlineViewHeight(parsed);
+    }
+  }
+
+  if (id === undefined) {
+    return null;
+  }
+
+  return height === undefined ? { id } : { id, height };
+}
+
+/**
+ * Extract all valid inline view handles referenced inside fenced `aify-view`
+ * Markdown blocks so turns can deduplicate inline views synchronously without
+ * layout flashes or effect loops.
+ */
+export function extractInlineViewHandles(
+  markdown: string
+): ReadonlySet<string> {
+  const handles = new Set<string>();
+  const fencePattern =
+    /(?:^|\r?\n)```aify-view[ \t]*\r?\n([\s\S]*?)\r?\n```(?=\r?\n|$)/gu;
+  for (const match of markdown.matchAll(fencePattern)) {
+    const parsed = parseInlineViewFence(match[1] ?? "");
+    if (parsed !== null) {
+      handles.add(parsed.id);
+    }
+  }
+  return handles;
+}
+
+/** Host theme and layout context pushed to Plugin Views via SEP-1865. */
+export const pluginViewHostContextSchema = z.object({
+  theme: z.enum(["light", "dark"]),
+  themeId: z.string().min(1),
+  displayMode: pluginViewDisplayModeSchema,
+  availableDisplayModes: z.array(pluginViewDisplayModeSchema),
+  containerDimensions: z
+    .object({
+      maxWidth: z.number().positive().optional(),
+      maxHeight: z.number().positive().optional(),
+    })
+    .optional(),
+  styles: z
+    .object({
+      variables: z.record(z.string(), z.string()),
+    })
+    .optional(),
+});
+export type PluginViewHostContext = z.infer<typeof pluginViewHostContextSchema>;
+
+/** Lightweight transcript pointer to a Plugin View tool call and its sidecar snapshot. */
+export interface PluginViewUiRef {
+  readonly snapshotId: string;
+  readonly viewHandle: string;
+  readonly installId?: string;
+  readonly canonicalId: string;
+  readonly viewId: string;
+  readonly title: string;
+  readonly entry: string;
+  readonly resourceUri?: string;
+  readonly trust: PluginViewTrust;
+  readonly serverKey: string;
+  readonly serverName: string;
+  readonly toolName: string;
+  readonly allowedTools?: readonly string[];
+  readonly csp?: PluginViewCsp;
+  readonly permissions?: readonly string[];
+  readonly prefersBorder?: boolean;
+}
+
+/** Generic read-only session context passed to Built-in Plugins and Plugin Views. */
+export interface GenericPluginSessionContext {
+  readonly sessionId: string;
+  readonly ancestorSessionIds: readonly string[];
+  readonly botId: string;
+  readonly projectId?: string;
+  readonly workspaceDir: string;
+}
+
+/** Resolved descriptor for one Plugin View slot (`toolView`, `panelTab`, or `page`). */
+export interface PluginViewDescriptor {
+  readonly slot: "toolView" | "panelTab" | "page";
+  readonly installId?: string;
+  readonly canonicalId: string;
+  readonly pluginName: string;
+  readonly pluginDisplayName: string;
+  readonly origin: "builtin" | "plugin" | "registry";
+  readonly viewId: string;
+  readonly title: string;
+  readonly icon?: string;
+  readonly entry: string;
+  readonly trust: PluginViewTrust;
+  readonly serverKey?: string;
+  readonly tools?: readonly string[];
+  readonly allowedTools?: readonly string[];
+  readonly csp?: PluginViewCsp;
+  readonly permissions?: readonly string[];
+  readonly prefersBorder?: boolean;
+  readonly scope: "operator" | "bot" | "project";
+}
+
+/** One bounded `ui/update-model-context` entry attached to the prompt tail. */
+export const pluginViewModelContextEntrySchema = z.object({
+  viewKey: z.string().min(1).max(256),
+  canonicalId: z.string().min(1).max(128).optional(),
+  title: z.string().min(1).max(120),
+  content: z.string().max(PLUGIN_VIEW_MODEL_CONTEXT_MAX_BYTES),
+  bytes: z.number().int().nonnegative(),
+  updatedAt: z.number().int(),
+});
+export type PluginViewModelContextEntry = z.infer<
+  typeof pluginViewModelContextEntrySchema
+>;
+
+/** JSON-RPC 2.0 id primitive. */
+export const jsonRpcIdSchema = z.union([z.string(), z.number()]);
+export type JsonRpcId = z.infer<typeof jsonRpcIdSchema>;
+
+/** Base JSON-RPC 2.0 request envelope over `postMessage`. */
+export const jsonRpcRequestSchema = z.object({
+  jsonrpc: z.literal("2.0"),
+  id: jsonRpcIdSchema,
+  method: z.string().min(1),
+  params: z.record(z.string(), z.unknown()).optional(),
+});
+export type JsonRpcRequest = z.infer<typeof jsonRpcRequestSchema>;
+
+/** Base JSON-RPC 2.0 notification envelope over `postMessage`. */
+export const jsonRpcNotificationSchema = z.object({
+  jsonrpc: z.literal("2.0"),
+  method: z.string().min(1),
+  params: z.record(z.string(), z.unknown()).optional(),
+});
+export type JsonRpcNotification = z.infer<typeof jsonRpcNotificationSchema>;
+
+/** Base JSON-RPC 2.0 response envelope over `postMessage`. */
+export const jsonRpcResponseSchema = z.object({
+  jsonrpc: z.literal("2.0"),
+  id: jsonRpcIdSchema.nullable(),
+  result: z.unknown().optional(),
+  error: z
+    .object({
+      code: z.number().int(),
+      message: z.string(),
+      data: z.unknown().optional(),
+    })
+    .optional(),
+});
+export type JsonRpcResponse = z.infer<typeof jsonRpcResponseSchema>;
+
+/** Standard JSON-RPC 2.0 error codes used by the SEP-1865 host bridge. */
+export const JSON_RPC_ERROR_CODES = {
+  PARSE_ERROR: -32_700,
+  INVALID_REQUEST: -32_600,
+  METHOD_NOT_FOUND: -32_601,
+  INVALID_PARAMS: -32_602,
+  INTERNAL_ERROR: -32_603,
+  PERMISSION_DENIED: -32_001,
+  QUOTA_EXCEEDED: -32_002,
+  UNAVAILABLE: -32_003,
+} as const;
+
+/** Params for `ui/initialize` handshake request from a Plugin View. */
+export const uiInitializeParamsSchema = z.object({
+  protocolVersion: z.string().min(1).optional(),
+  appInfo: z
+    .object({
+      name: z.string().min(1),
+      version: z.string().min(1).optional(),
+    })
+    .optional(),
+  appCapabilities: z.record(z.string(), z.unknown()).optional(),
+});
+export type UiInitializeParams = z.infer<typeof uiInitializeParamsSchema>;
+
+/** Params for `ui/notifications/size-changed`. */
+export const uiSizeChangedParamsSchema = z.object({
+  width: z.number().nonnegative().optional(),
+  height: z.number().nonnegative(),
+});
+export type UiSizeChangedParams = z.infer<typeof uiSizeChangedParamsSchema>;
+
+/** Params for `ui/request-display-mode`. */
+export const uiRequestDisplayModeParamsSchema = z.object({
+  mode: pluginViewDisplayModeSchema,
+});
+export type UiRequestDisplayModeParams = z.infer<
+  typeof uiRequestDisplayModeParamsSchema
+>;
+
+/** Params for `tools/call` invoked from a Plugin View. */
+export const uiToolsCallParamsSchema = z.object({
+  name: z.string().min(1),
+  server: z.string().min(1).optional(),
+  arguments: z.record(z.string(), z.unknown()).optional(),
+});
+export type UiToolsCallParams = z.infer<typeof uiToolsCallParamsSchema>;
+
+/** Params for `ui/message` non-destructive Composer prefill request. */
+export const uiMessageParamsSchema = z.object({
+  role: z.literal("user").optional(),
+  content: z.union([
+    z.string(),
+    z.array(
+      z.object({
+        type: z.literal("text"),
+        text: z.string(),
+      })
+    ),
+  ]),
+});
+export type UiMessageParams = z.infer<typeof uiMessageParamsSchema>;
+
+/** Flatten a `ui/message` content payload into plain text. */
+export function extractUiMessageText(params: UiMessageParams): string {
+  if (typeof params.content === "string") {
+    return params.content;
+  }
+  return params.content.map((item) => item.text).join("\n");
+}
+
+/** Params for `ui/update-model-context` prompt-tail state update. */
+export const uiUpdateModelContextParamsSchema = z.object({
+  content: z.union([
+    z.string(),
+    z.array(
+      z.object({
+        type: z.literal("text"),
+        text: z.string(),
+      })
+    ),
+  ]),
+});
+export type UiUpdateModelContextParams = z.infer<
+  typeof uiUpdateModelContextParamsSchema
+>;
+
+/** Flatten a `ui/update-model-context` payload into plain text. */
+export function extractUiModelContextText(
+  params: UiUpdateModelContextParams
+): string {
+  if (typeof params.content === "string") {
+    return params.content;
+  }
+  return params.content.map((item) => item.text).join("\n");
+}
+
+/** Params for `ui/open-link`. */
+export const uiOpenLinkParamsSchema = z.object({
+  url: z.string().min(1),
+});
+export type UiOpenLinkParams = z.infer<typeof uiOpenLinkParamsSchema>;
+
+/** Validate that an external link target uses `http://` or `https://`. */
+export function isAllowedExternalLinkUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+/** Build a JSON-RPC 2.0 success response object. */
+export function createJsonRpcResult(
+  id: JsonRpcId,
+  result: unknown
+): JsonRpcResponse {
+  return {
+    jsonrpc: "2.0",
+    id,
+    result,
+  };
+}
+
+/** Build a JSON-RPC 2.0 error response object. */
+export function createJsonRpcError(
+  id: JsonRpcId | null,
+  code: number,
+  message: string,
+  data?: unknown
+): JsonRpcResponse {
+  return {
+    jsonrpc: "2.0",
+    id,
+    error: data === undefined ? { code, message } : { code, message, data },
+  };
+}
+
+/** Build a JSON-RPC 2.0 notification object. */
+export function createJsonRpcNotification(
+  method: string,
+  params?: Record<string, unknown>
+): JsonRpcNotification {
+  return params === undefined
+    ? { jsonrpc: "2.0", method }
+    : { jsonrpc: "2.0", method, params };
+}
+
+/** UTF-8 byte length helper that works in both Node and browser environments. */
+export function utf8ByteLength(text: string): number {
+  return new TextEncoder().encode(text).byteLength;
+}
+
+/**
+ * Determine whether a hostname refers to a loopback, link-local, or private LAN address.
+ *
+ * Used by the Sandbox Proxy SSRF guard to block outbound connects from views
+ * toward host services or local network targets.
+ */
+export function isLoopbackOrPrivateHost(hostname: string): boolean {
+  const normalized = hostname
+    .trim()
+    .toLowerCase()
+    .replace(/^\[|\]$/gu, "");
+  if (
+    normalized === "" ||
+    normalized === "localhost" ||
+    normalized.endsWith(".localhost") ||
+    normalized === "0.0.0.0" ||
+    normalized === "::1" ||
+    normalized === "::"
+  ) {
+    return true;
+  }
+
+  // IPv4 private / link-local / loopback ranges.
+  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/u.exec(normalized);
+  if (ipv4) {
+    const a = Number(ipv4[1]);
+    const b = Number(ipv4[2]);
+    if (a === 127 || a === 10 || a === 0) {
+      return true;
+    }
+    if (a === 169 && b === 254) {
+      return true;
+    }
+    if (a === 172 && b >= 16 && b <= 31) {
+      return true;
+    }
+    if (a === 192 && b === 168) {
+      return true;
+    }
+    if (a === 100 && b >= 64 && b <= 127) {
+      return true;
+    }
+  }
+
+  // IPv6 unique-local (fc00::/7), link-local (fe80::/10), and IPv4-mapped loopback.
+  if (
+    normalized.startsWith("fc") ||
+    normalized.startsWith("fd") ||
+    normalized.startsWith("fe80:") ||
+    normalized.startsWith("::ffff:127.") ||
+    normalized.startsWith("::ffff:10.") ||
+    normalized.startsWith("::ffff:192.168.") ||
+    normalized.startsWith("::ffff:169.254.")
+  ) {
+    return true;
+  }
+
+  return false;
+}

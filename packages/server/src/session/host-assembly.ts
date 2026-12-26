@@ -6,6 +6,7 @@ import {
   createMcpApprovalAdapter,
   McpExtension,
   PluginHookExtension,
+  PluginViewContextExtension,
   SkillExtension,
   strictestApprovalPolicy,
   TEXT_ONLY_INPUT_KINDS,
@@ -17,6 +18,7 @@ import type {
   BotToolsPort,
   DelegatableBot,
   Extension,
+  McpExtensionOptions,
   McpManager,
   ModelTargetResolver,
   ResolveHostInput,
@@ -47,6 +49,7 @@ import type { ModelRef } from "@workspace/shared/model";
 import type { DataPaths } from "../config";
 import { resolveEffectiveMcpServers } from "../mcp/effective";
 import type { MemoryAdapter } from "../memory/adapter";
+import type { PluginCanvasService } from "../plugin/canvas/canvas-service";
 import type { PluginService } from "../plugin/plugin.service";
 import { PluginRevisionLeaseExtension } from "../plugin/revision-lease";
 import type { PluginRevisionLeaseRegistry } from "../plugin/revision-lease";
@@ -101,6 +104,13 @@ export interface HostAssemblyDeps {
   >;
   /** Host Artifact persistence port, wired when artifact support is enabled. */
   readonly artifacts?: SQLiteArtifactStore;
+  /** Plugin Canvas service for sidecar `uiRef` snapshots and tail model context. */
+  readonly pluginCanvas?: Pick<
+    PluginCanvasService,
+    "captureToolViewSnapshot" | "listModelContext"
+  >;
+  /** Resolve ancestor session IDs (immediate parent -> root) for generic Plugin context. */
+  readonly listAncestorSessionIds?: (sessionId: string) => Promise<string[]>;
   readonly env: NodeJS.ProcessEnv;
   /** Override the host home directory containing global skill roots (used by tests). */
   readonly skillHomeDir?: string;
@@ -269,6 +279,10 @@ function hostExtensions(input: {
   readonly pluginHookExtension: Extension | null;
   readonly pluginRevisionLeaseExtension: Extension | null;
   readonly redactMcpText?: (text: string) => string;
+  readonly onUiToolResult?: McpExtension["constructor"] extends never
+    ? never
+    : ConstructorParameters<typeof McpExtension>[0]["onUiToolResult"];
+  readonly pluginViewContextExtension: Extension | null;
   readonly memoryExtension: Extension | null;
 }): Extension[] {
   const memory = input.memoryExtension === null ? [] : [input.memoryExtension];
@@ -278,6 +292,10 @@ function hostExtensions(input: {
     input.pluginRevisionLeaseExtension === null
       ? []
       : [input.pluginRevisionLeaseExtension];
+  const viewContext =
+    input.pluginViewContextExtension === null
+      ? []
+      : [input.pluginViewContextExtension];
 
   if (input.purpose === "compaction") {
     return [];
@@ -294,6 +312,9 @@ function hostExtensions(input: {
       ...(input.redactMcpText === undefined
         ? {}
         : { redactText: input.redactMcpText }),
+      ...(input.onUiToolResult === undefined
+        ? {}
+        : { onUiToolResult: input.onUiToolResult }),
     }),
     new SkillExtension({
       id: "filesystem-skills",
@@ -315,6 +336,7 @@ function hostExtensions(input: {
     }),
     ...pluginHooks,
     ...memory,
+    ...viewContext,
   ];
 }
 
@@ -479,6 +501,28 @@ async function assembleHost(
             deps.revisionLeases!.acquire(installId, revision),
         })
       : null;
+  const pluginViewContextExtension =
+    !skipPluginsForPurpose && deps.pluginCanvas !== undefined
+      ? new PluginViewContextExtension({
+          id: "plugin-view-context",
+          getEntries: () =>
+            deps.pluginCanvas!.listModelContext(input.sessionId),
+        })
+      : null;
+  const onUiToolResult: McpExtensionOptions["onUiToolResult"] =
+    !skipPluginsForPurpose && deps.pluginCanvas !== undefined
+      ? ({ server, definition, toolInput, redactedResult }) =>
+          deps.pluginCanvas!.captureToolViewSnapshot({
+            sessionId: input.sessionId,
+            serverCanonicalId: server.runtime?.canonicalId,
+            serverKey: server.runtime?.serverKey,
+            serverName: server.name,
+            toolName: definition.name,
+            toolMeta: definition.meta,
+            toolInput,
+            redactedResult,
+          })
+      : undefined;
   const extensions = hostExtensions({
     purpose: input.purpose,
     mcpManager: deps.mcpManager,
@@ -498,6 +542,8 @@ async function assembleHost(
             resolvedPlugins.redactor.redact(text),
         }
       : {}),
+    ...(onUiToolResult === undefined ? {} : { onUiToolResult }),
+    pluginViewContextExtension,
     memoryExtension,
   });
   const host: SessionHostConfig = {

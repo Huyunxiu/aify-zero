@@ -10,6 +10,7 @@ import type {
   SubagentDelegateBot,
 } from "@workspace/agent-client";
 import { extractPluginHookGuardFailure } from "@workspace/shared/plugin";
+import type { PluginViewUiRef } from "@workspace/shared/plugin";
 
 import type { TurnStepsState } from "../lib/session-client";
 import { delegateBotOf, subagentSessionIdOf } from "../lib/subagent-call";
@@ -239,4 +240,79 @@ export function extractPendingApprovals(
   }
 
   return pending;
+}
+
+export interface StreamingPluginToolItem {
+  readonly toolCallId: string;
+  readonly toolName: string;
+  readonly partialInput?: string;
+}
+
+/**
+ * Extract completed `PluginViewUiRef` items (from both direct `dynamic-tool` and
+ * deferred `tool-call-tool` outputs) plus active `input-streaming` UI tool calls.
+ */
+export function extractTurnPluginViews(steps: readonly TurnContentStep[]): {
+  readonly views: readonly PluginViewUiRef[];
+  readonly viewsByHandle: ReadonlyMap<string, PluginViewUiRef>;
+  readonly rawTextByHandle: ReadonlyMap<string, string>;
+  readonly streaming: readonly StreamingPluginToolItem[];
+} {
+  const views: PluginViewUiRef[] = [];
+  const viewsByHandle = new Map<string, PluginViewUiRef>();
+  const rawTextByHandle = new Map<string, string>();
+  const streaming: StreamingPluginToolItem[] = [];
+
+  for (const step of steps) {
+    if (step.type !== "assistant") {
+      continue;
+    }
+    for (const part of step.content) {
+      if (!isAgentToolPart(part)) {
+        continue;
+      }
+      if (part.state === "output-available") {
+        const output = part.output as
+          | {
+              output?: unknown;
+              metadata?: { uiRef?: PluginViewUiRef };
+            }
+          | undefined;
+        const uiRef = output?.metadata?.uiRef;
+        if (uiRef && !viewsByHandle.has(uiRef.viewHandle)) {
+          views.push(uiRef);
+          viewsByHandle.set(uiRef.viewHandle, uiRef);
+          if (typeof output?.output === "string") {
+            rawTextByHandle.set(uiRef.viewHandle, output.output);
+          }
+        }
+      } else if (part.state === "input-streaming") {
+        const partRec = part as {
+          toolCallId?: string;
+          toolName?: string;
+          input?: unknown;
+        };
+        const displayedName =
+          part.type === "tool-call-tool"
+            ? ((part.input as { name?: string } | undefined)?.name ??
+              "call-tool")
+            : (partRec.toolName ?? part.type);
+        const partial =
+          partRec.input === undefined
+            ? undefined
+            : typeof partRec.input === "string"
+              ? partRec.input
+              : JSON.stringify(partRec.input, null, 2);
+        if (displayedName.includes("__")) {
+          streaming.push({
+            toolCallId: partRec.toolCallId ?? displayedName,
+            toolName: displayedName,
+            ...(partial === undefined ? {} : { partialInput: partial }),
+          });
+        }
+      }
+    }
+  }
+
+  return { views, viewsByHandle, rawTextByHandle, streaming };
 }

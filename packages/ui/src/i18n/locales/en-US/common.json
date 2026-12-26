@@ -456,6 +456,7 @@
           "toolCatalog": "Tool catalog",
           "subagentCatalogue": "Subagent catalogue",
           "botMemory": "Bot Memory",
+          "pluginViewContext": "Live Plugin View Context",
           "botsTools": "Bots"
         }
       }
@@ -638,6 +639,7 @@
     "tabs": {
       "artifact": "Artifact",
       "artifacts": "Artifacts",
+      "pluginView": "Plugin View",
       "files": "Files",
       "new": "New tab",
       "terminal": "Terminal",
@@ -1258,6 +1260,7 @@
       "empty": "No plugins installed.",
       "filters": {
         "all": "All",
+        "builtin": "Built-in",
         "plugin": "Plugin",
         "registry": "Registry"
       },
@@ -1534,5 +1537,30 @@
       "empty": "No Bots found.",
       "convertedFromAll": "{{bot}} switched to selected mode so other global items stay enabled."
     }
+  },
+  "pluginCanvas": {
+    "rawText": "Raw text",
+    "allowExternalDomains": "Allow external domains: {{domains}}",
+    "allowOnce": "Allow",
+    "inlineViewUnavailable": "Plugin View unavailable ({{id}})",
+    "dockedInPanel": "Docked in panel",
+    "restoreInline": "Show inline",
+    "dockToPanel": "Dock to panel",
+    "fullscreen": "Fullscreen",
+    "collapsedByBudget": "Collapsed to save memory",
+    "expandView": "Expand",
+    "buildingView": "Building interactive view…",
+    "hideInput": "Hide code",
+    "showInput": "View progress",
+    "pageNotFound": "This Plugin Page is unavailable or disabled.",
+    "sidebarPages": "Plugins",
+    "pinPage": "Pin",
+    "unpinPage": "Unpin",
+    "hidePage": "Hide",
+    "prefillTitle": "A Plugin View wants to fill your composer",
+    "prefillAppend": "Append",
+    "prefillReplace": "Replace",
+    "prefillDismiss": "Dismiss",
+    "clearContext": "Clear"
   }
 }

@@ -159,6 +159,7 @@ describe("desktop window guards", () => {
     expect(second.setWindowOpenHandler).toHaveBeenCalledOnce();
     expect(first.on.mock.calls.map(([event]) => event)).toStrictEqual([
       "will-navigate",
+      "will-frame-navigate",
       "did-finish-load",
       "did-fail-load",
     ]);

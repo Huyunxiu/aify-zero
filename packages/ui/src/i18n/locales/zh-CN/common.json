@@ -456,6 +456,7 @@
           "toolCatalog": "工具目录",
           "subagentCatalogue": "子代理目录",
           "botMemory": "Bot 记忆",
+          "pluginViewContext": "实时插件视图上下文",
           "botsTools": "Bot 管理"
         }
       }
@@ -638,6 +639,7 @@
     "tabs": {
       "artifact": "产物详情",
       "artifacts": "产物",
+      "pluginView": "插件视图",
       "files": "文件",
       "new": "新标签页",
       "terminal": "终端",
@@ -1258,6 +1260,7 @@
       "empty": "尚未安装任何插件。",
       "filters": {
         "all": "全部",
+        "builtin": "内置",
         "plugin": "插件",
         "registry": "注册源"
       },
@@ -1534,5 +1537,30 @@
       "empty": "暂无 Bot。",
       "convertedFromAll": "{{bot}} 已切换为按需勾选模式，其余全局项仍保持启用。"
     }
+  },
+  "pluginCanvas": {
+    "rawText": "原始文本",
+    "allowExternalDomains": "允许访问外部域名：{{domains}}",
+    "allowOnce": "允许",
+    "inlineViewUnavailable": "插件视图不可用（{{id}}）",
+    "dockedInPanel": "已停靠到右侧面板",
+    "restoreInline": "在内嵌位置显示",
+    "dockToPanel": "停靠到面板",
+    "fullscreen": "全屏",
+    "collapsedByBudget": "已折叠以节省内存",
+    "expandView": "展开",
+    "buildingView": "正在生成交互视图…",
+    "hideInput": "隐藏代码",
+    "showInput": "查看进度",
+    "pageNotFound": "该插件页面不可用或已禁用。",
+    "sidebarPages": "插件页面",
+    "pinPage": "固定",
+    "unpinPage": "取消固定",
+    "hidePage": "隐藏",
+    "prefillTitle": "插件视图请求填入输入框",
+    "prefillAppend": "追加",
+    "prefillReplace": "替换",
+    "prefillDismiss": "忽略",
+    "clearContext": "清除"
   }
 }

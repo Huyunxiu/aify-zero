@@ -170,6 +170,8 @@ export interface SessionHostDependencies {
     rule: AllowRule
   ) => Promise<unknown>;
   addBotAllowRule?: (botId: string, rule: AllowRule) => Promise<unknown>;
+  /** Cleanup hook invoked for each removed session ID after soft delete commits. */
+  onSessionDeleted?: (sessionId: string) => void;
   logger?: { warn(message: string, error?: unknown): void };
 }
 
@@ -645,6 +647,7 @@ export function createSessionHost(deps: SessionHostDependencies): SessionHost {
         await sandboxes.release(id).catch((error: unknown) => {
           logger.warn("[session] failed to release the sandbox", error);
         });
+        deps.onSessionDeleted?.(id);
       }
     }
 

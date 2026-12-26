@@ -8,6 +8,7 @@
  * unit test can reach belongs here.
  */
 import type { ArtifactKind } from "@workspace/agent-client";
+import type { PluginViewCsp, PluginViewTrust } from "@workspace/shared/plugin";
 
 import type { FileOpenTarget } from "../markdown-link";
 
@@ -17,6 +18,7 @@ export type SessionPanelView =
   | "artifact"
   | "artifacts"
   | "files"
+  | "plugin-view"
   | "review"
   | "side"
   | "subagent"
@@ -25,13 +27,30 @@ export type SessionPanelView =
 /**
  * The views that open from the New Tab page with no other input.
  *
- * An artifact detail needs an artifact, and a subagent needs a session id.
- * Their commands carry that input, so the New Tab page does not offer them.
+ * An artifact detail needs an artifact, a plugin-view needs a descriptor, and
+ * a subagent needs a session id. Their commands carry that input, so the New
+ * Tab page does not offer them directly in `PICKABLE_VIEWS`.
  */
 export type OpenablePanelView = Exclude<
   SessionPanelView,
-  "artifact" | "subagent"
+  "artifact" | "plugin-view" | "subagent"
 >;
+
+/** State carried by one docked Plugin View or `ui.panelTab` tab. */
+export type PluginViewTabState = {
+  readonly canonicalId: string;
+  readonly viewId: string;
+  readonly viewKey: string;
+  readonly title: string;
+  readonly entry: string;
+  readonly resourceUri?: string;
+  readonly trust: PluginViewTrust;
+  readonly serverKey?: string;
+  readonly icon?: string;
+  readonly csp?: PluginViewCsp;
+  readonly permissions?: readonly string[];
+  readonly rawFallbackText?: string;
+};
 
 /** The state of one artifact detail tab, a sibling of the Artifacts list tab. */
 export type ArtifactTabState = {
@@ -110,6 +129,11 @@ export type PanelTab =
       readonly id: string;
       readonly view: "files";
     }
+  | {
+      readonly id: string;
+      readonly pluginView: PluginViewTabState;
+      readonly view: "plugin-view";
+    }
   | { readonly id: string; readonly view: "review" }
   | { readonly id: string; readonly side: SideTabState; readonly view: "side" }
   | {
@@ -141,6 +165,11 @@ export type PanelAction =
       readonly id: string;
       readonly request: FileOpenTarget;
       readonly type: "openFile";
+    }
+  | {
+      readonly id: string;
+      readonly pluginView: PluginViewTabState;
+      readonly type: "openPluginView";
     }
   | { readonly id: string; readonly type: "select" }
   | {
@@ -191,6 +220,7 @@ export type PanelAction =
     };
 
 type FilesPanelTab = Extract<PanelTab, { readonly view: "files" }>;
+type PluginViewPanelTab = Extract<PanelTab, { readonly view: "plugin-view" }>;
 type ArtifactPanelTab = Extract<PanelTab, { readonly view: "artifact" }>;
 type ArtifactsPanelTab = Extract<PanelTab, { readonly view: "artifacts" }>;
 type SidePanelTab = Extract<PanelTab, { readonly view: "side" }>;
@@ -493,6 +523,31 @@ function reducePanel(state: PanelState, action: PanelAction): PanelState {
         type: "openView",
         view: action.view,
       });
+    }
+    case "openPluginView": {
+      const open = state.tabs.find(
+        (tab): tab is PluginViewPanelTab =>
+          tab.view === "plugin-view" &&
+          tab.pluginView.viewKey === action.pluginView.viewKey
+      );
+      if (open !== undefined) {
+        return {
+          ...state,
+          activeId: open.id,
+          tabs: replaceTab(state.tabs, {
+            ...open,
+            pluginView: action.pluginView,
+          }),
+        };
+      }
+      return {
+        activeId: action.id,
+        tabs: placeTab(state.tabs, {
+          id: action.id,
+          pluginView: action.pluginView,
+          view: "plugin-view",
+        }),
+      };
     }
     case "openFile": {
       const active = state.tabs.find((tab) => tab.id === state.activeId);

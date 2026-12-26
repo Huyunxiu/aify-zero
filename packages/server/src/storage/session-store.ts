@@ -430,6 +430,34 @@ export class SessionStore implements Pick<
     return await collectSessionSubtree(this.#db, sessionId);
   }
   /**
+   * Walk ancestor session ids upward (`forkedFromSessionId ?? parentSessionId`),
+   * ordered immediate parent -> root, excluding `sessionId`.
+   *
+   * Reads raw rows without a soft-delete filter so deleted ancestors do not
+   * break Fork history chains, and guards against cycles.
+   */
+  async listAncestorSessionIds(sessionId: string): Promise<string[]> {
+    const ancestors: string[] = [];
+    const visited = new Set<string>([sessionId]);
+    let currentId: string | null = sessionId;
+
+    while (currentId !== null && ancestors.length < 64) {
+      const row = await this.findSessionRow(currentId);
+      if (!row) {
+        break;
+      }
+      const nextId = row.forkedFromSessionId ?? row.parentSessionId ?? null;
+      if (nextId === null || visited.has(nextId)) {
+        break;
+      }
+      visited.add(nextId);
+      ancestors.push(nextId);
+      currentId = nextId;
+    }
+
+    return ancestors;
+  }
+  /**
    * A soft delete: write `deletedAt` and clear the events that are still to come.
    *
    * Claim first, then sweep. The match of `UPDATE … WHERE deleted_at IS NULL` says

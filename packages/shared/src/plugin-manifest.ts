@@ -40,7 +40,11 @@ export const installRecordFormatSchema = z.enum([
 export type InstallRecordFormat = z.infer<typeof installRecordFormatSchema>;
 
 /** How an Install Record stores package files on disk. */
-export const installModeSchema = z.enum(["managed-copy", "local-link"]);
+export const installModeSchema = z.enum([
+  "managed-copy",
+  "local-link",
+  "builtin",
+]);
 export type InstallMode = z.infer<typeof installModeSchema>;
 
 /** Who requested the install, used for reference-counted dependency cleanup. */
@@ -57,7 +61,7 @@ export type InstallRecordStatus = z.infer<typeof installRecordStatusSchema>;
 
 /** Registry or local locator metadata stored on an Install Record. */
 export const artifactSourceSchema = z.object({
-  kind: z.enum(["local", "registry", "git"]),
+  kind: z.enum(["local", "registry", "git", "builtin"]),
   locator: z.string().min(1),
   registryNamespace: z.string().min(1).optional(),
   distribution: z.string().min(1).optional(),
@@ -516,14 +520,30 @@ export const themeDeclarationSchema = z.object({
 });
 export type ThemeDeclaration = z.infer<typeof themeDeclarationSchema>;
 
-/** Phase 2 reserved in-transcript tool card Plugin View declaration. */
+/** Two-tier sandbox trust level declared by a Plugin View. */
+export const pluginViewTrustSchema = z.enum(["plugin", "untrusted-content"]);
+export type PluginViewTrust = z.infer<typeof pluginViewTrustSchema>;
+
+/** Structured CSP domain allowlists declared on a Plugin View. */
+export const pluginViewCspSchema = z
+  .object({
+    connectDomains: z.array(z.string().min(1)).optional(),
+    resourceDomains: z.array(z.string().min(1)).optional(),
+    frameDomains: z.array(z.string().min(1)).optional(),
+  })
+  .loose();
+export type PluginViewCsp = z.infer<typeof pluginViewCspSchema>;
+
+/** In-transcript tool card Plugin View declaration. */
 export const toolViewDeclarationSchema = z.object({
   id: z.string().min(1),
   title: z.string().min(1),
   server: z.string().min(1),
   tools: z.array(z.string().min(1)).min(1),
   entry: uiEntryReferenceSchema,
-  csp: z.record(z.string(), z.unknown()).optional(),
+  trust: pluginViewTrustSchema.optional(),
+  allowedTools: z.array(z.string().min(1)).optional(),
+  csp: pluginViewCspSchema.optional(),
   permissions: z.array(z.string().min(1)).optional(),
   prefersBorder: z.boolean().optional(),
 });
@@ -535,23 +555,50 @@ const pluginSurfaceViewSchema = z.object({
   icon: z.string().min(1).optional(),
   server: z.string().min(1).optional(),
   entry: uiEntryReferenceSchema,
-  csp: z.record(z.string(), z.unknown()).optional(),
+  trust: pluginViewTrustSchema.optional(),
+  allowedTools: z.array(z.string().min(1)).optional(),
+  csp: pluginViewCspSchema.optional(),
   permissions: z.array(z.string().min(1)).optional(),
 });
 
-/** Phase 2 reserved Session Panel tab Plugin View declaration. */
+/** Session Panel tab Plugin View declaration. */
 export const panelTabDeclarationSchema = pluginSurfaceViewSchema;
 export type PanelTabDeclaration = z.infer<typeof panelTabDeclarationSchema>;
 
-/** Phase 2 reserved standalone main-pane page Plugin View declaration. */
+/** Standalone main-pane page Plugin View declaration. */
 export const pageDeclarationSchema = pluginSurfaceViewSchema;
 export type PageDeclaration = z.infer<typeof pageDeclarationSchema>;
 
-/** Phase 2 reserved UI slot declarations. */
+/** Reserved custom file viewer declaration matching extensions and MIME types. */
+export const fileViewerDeclarationSchema = z.object({
+  id: z.string().min(1),
+  title: z.string().min(1),
+  extensions: z
+    .array(
+      z
+        .string()
+        .min(2)
+        .refine(
+          (ext) =>
+            ext.startsWith(".") && !ext.includes("/") && !ext.includes("\\"),
+          'File viewer extension must start with "." and contain no path separators.'
+        )
+    )
+    .min(1),
+  mediaTypes: z.array(z.string().min(1)).optional(),
+  entry: uiEntryReferenceSchema,
+  trust: pluginViewTrustSchema.optional(),
+  csp: pluginViewCspSchema.optional(),
+  permissions: z.array(z.string().min(1)).optional(),
+});
+export type FileViewerDeclaration = z.infer<typeof fileViewerDeclarationSchema>;
+
+/** UI slot declarations on a Plugin Manifest. */
 export const pluginUiSpecSchema = z.object({
   toolViews: z.array(toolViewDeclarationSchema).optional(),
   panelTabs: z.array(panelTabDeclarationSchema).optional(),
   pages: z.array(pageDeclarationSchema).optional(),
+  fileViewers: z.array(fileViewerDeclarationSchema).optional(),
 });
 export type PluginUiSpec = z.infer<typeof pluginUiSpecSchema>;
 
@@ -754,14 +801,19 @@ function filterKnownKeys(
 
 function hasPhase2Fields(manifest: PluginManifest): boolean {
   const hasThemes = (manifest.themes?.length ?? 0) > 0;
-  const hasUi =
-    (manifest.ui?.toolViews?.length ?? 0) > 0 ||
-    (manifest.ui?.panelTabs?.length ?? 0) > 0 ||
-    (manifest.ui?.pages?.length ?? 0) > 0;
+  const hasFileViewers = (manifest.ui?.fileViewers?.length ?? 0) > 0;
   const hasTemplates =
     (manifest.templates?.bots?.length ?? 0) > 0 ||
     (manifest.templates?.automations?.length ?? 0) > 0;
-  return hasThemes || hasUi || hasTemplates;
+  return hasThemes || hasFileViewers || hasTemplates;
+}
+
+function hasRunnableUiViews(manifest: PluginManifest): boolean {
+  return (
+    (manifest.ui?.toolViews?.length ?? 0) > 0 ||
+    (manifest.ui?.panelTabs?.length ?? 0) > 0 ||
+    (manifest.ui?.pages?.length ?? 0) > 0
+  );
 }
 
 /**
@@ -788,7 +840,8 @@ export function hasPhase1RunnableCapabilities(
       (discovered.skillCount ?? 0) > 0 ||
       (discovered.mcpCount ?? 0) > 0 ||
       (discovered.hookCount ?? 0) > 0 ||
-      hasDeps
+      hasDeps ||
+      hasRunnableUiViews(manifest)
     );
   }
 
@@ -803,7 +856,9 @@ export function hasPhase1RunnableCapabilities(
     (typeof manifest.hooks === "string" ||
       countPluginHooks(manifest.hooks) > 0);
 
-  return hasSkills || hasMcp || hasHooks || hasDeps;
+  return (
+    hasSkills || hasMcp || hasHooks || hasDeps || hasRunnableUiViews(manifest)
+  );
 }
 
 /**
@@ -926,7 +981,7 @@ export function validateAifyPluginManifest(
     warnings.push({
       code: "PHASE2_CAPABILITY_RESERVED",
       message:
-        "Phase 2 declarations (themes, ui, templates) are validated and reserved for Phase 2.",
+        "Reserved declarations (themes, templates, ui.fileViewers) are validated and reserved for a later milestone.",
     });
   }
 

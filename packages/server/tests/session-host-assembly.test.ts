@@ -319,6 +319,7 @@ describe("session host assembly", () => {
           "filesystem-skills",
           "filesystem-context",
           "memory",
+          "plugin-view-context",
         ],
         resolveModel: {
           ref: MAIN_MODEL,

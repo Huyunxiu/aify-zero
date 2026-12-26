@@ -7,9 +7,11 @@
  * panel joins `SessionPanelView`, its icon and label tables, and its own branch
  * in `TabContent`, which ends in an exhaustive check. See ADR 0075.
  */
+import { useQuery } from "@tanstack/react-query";
 import type { BotSummary } from "@workspace/agent-client";
 import type { ModelEffort } from "@workspace/shared/constants";
 import type { ModelRef } from "@workspace/shared/model";
+import type { PluginViewDescriptor } from "@workspace/shared/plugin";
 import { TitleBar } from "@workspace/ui/blocks/title-bar";
 import { Button } from "@workspace/ui/components/button";
 import {
@@ -19,12 +21,14 @@ import {
   TabsContent,
 } from "@workspace/ui/components/tabs";
 import { PanelRightIcon, PlusIcon } from "@workspace/ui/icons";
+import { client as orpcClient } from "@workspace/ui/lib/orpc";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
 import type { SessionClient } from "../../lib/session-client";
 import type { SubagentIdentity } from "../../lib/subagent-call";
 import { ActivityView } from "../background-activity/activity-view";
+import { PluginViewFrame } from "../plugin-view/plugin-view-frame";
 import { SubagentOpenerProvider } from "../subagent-open";
 import { ArtifactTabView } from "./artifact-tab-view";
 import { ArtifactsView } from "./artifacts-view";
@@ -82,6 +86,19 @@ export function SessionPanel({
   const identities = useSubagentIdentities(client, tabs);
   // The + button does nothing when a new-tab page is already open, so it hides.
   const hasNewTab = tabs.some((tab) => tab.view === null);
+  const pluginViewsQuery = useQuery({
+    enabled: hasNewTab && sessionId !== "",
+    queryKey: ["plugin-canvas-views", sessionId],
+    queryFn: async () =>
+      await orpcClient.plugin.canvas.listSessionViews({ sessionId }),
+  });
+  const panelTabs = React.useMemo(
+    () =>
+      (pluginViewsQuery.data?.items ?? []).filter(
+        (item): item is PluginViewDescriptor => item.slot === "panelTab"
+      ),
+    [pluginViewsQuery.data?.items]
+  );
 
   return (
     <Tabs
@@ -161,6 +178,7 @@ export function SessionPanel({
               : undefined
           }
           key={tab.id}
+          panelTabs={panelTabs}
           sessionId={sessionId}
           tab={tab}
         />
@@ -181,6 +199,7 @@ type TabContentProps = {
   readonly hostModel: ModelRef | undefined;
   readonly hostModelEffort: ModelEffort | undefined;
   readonly identity: SubagentIdentity | undefined;
+  readonly panelTabs: readonly PluginViewDescriptor[];
   readonly sessionId: string;
   readonly tab: PanelTab;
 };
@@ -197,6 +216,7 @@ function TabContent({
   hostModel,
   hostModelEffort,
   identity,
+  panelTabs,
   sessionId,
   tab,
 }: TabContentProps) {
@@ -211,6 +231,8 @@ function TabContent({
               // The new-tab page turns into the selected view; its id stays.
               controller.openView(tab.id, view);
             }}
+            onOpenPluginView={controller.openPluginView}
+            panelTabs={panelTabs}
           />
         </TabsContent>
       );
@@ -262,6 +284,28 @@ function TabContent({
             controller={controller}
             sessionId={sessionId}
             tab={tab}
+          />
+        </TabsContent>
+      );
+    }
+    case "plugin-view": {
+      return (
+        <TabsContent className={className} keepMounted value={tab.id}>
+          <PluginViewFrame
+            canonicalId={tab.pluginView.canonicalId}
+            className="h-full"
+            csp={tab.pluginView.csp}
+            displayMode="panel"
+            entry={tab.pluginView.entry}
+            permissions={tab.pluginView.permissions}
+            rawFallbackText={tab.pluginView.rawFallbackText}
+            resourceUri={tab.pluginView.resourceUri}
+            serverKey={tab.pluginView.serverKey}
+            sessionId={sessionId}
+            title={tab.pluginView.title}
+            trust={tab.pluginView.trust}
+            viewId={tab.pluginView.viewId}
+            viewKey={tab.pluginView.viewKey}
           />
         </TabsContent>
       );

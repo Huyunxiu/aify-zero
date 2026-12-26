@@ -33,6 +33,7 @@ import { Route as ShellSettingsProviderRouteImport } from "./routes/_shell/setti
 import { Route as ShellSettingsShortcutsRouteImport } from "./routes/_shell/settings/shortcuts"
 import { Route as ArtifactsSessionIdArtifactIdRouteImport } from "./routes/artifacts/$sessionId/$artifactId"
 import { Route as ShellBotsBotIdIndexRouteImport } from "./routes/_shell/bots/$botId/index"
+import { Route as ShellPluginPagesInstallIdPageIdRouteImport } from "./routes/_shell/plugin-pages/$installId/$pageId"
 import { Route as ShellBotsBotIdSettingsIndexRouteImport } from "./routes/_shell/bots/$botId/settings/index"
 import { Route as ShellBotsBotIdSettingsArtifactsRouteImport } from "./routes/_shell/bots/$botId/settings/artifacts"
 import { Route as ShellBotsBotIdSettingsDelegationRouteImport } from "./routes/_shell/bots/$botId/settings/delegation"
@@ -165,6 +166,12 @@ const ShellBotsBotIdIndexRoute = ShellBotsBotIdIndexRouteImport.update({
   path: "/",
   getParentRoute: () => ShellBotsBotIdRoute,
 } as any)
+const ShellPluginPagesInstallIdPageIdRoute =
+  ShellPluginPagesInstallIdPageIdRouteImport.update({
+    id: "/plugin-pages/$installId/$pageId",
+    path: "/plugin-pages/$installId/$pageId",
+    getParentRoute: () => ShellRoute,
+  } as any)
 const ShellBotsBotIdSettingsIndexRoute =
   ShellBotsBotIdSettingsIndexRouteImport.update({
     id: "/settings/",
@@ -243,6 +250,7 @@ export interface FileRoutesByFullPath {
   "/capabilities/": typeof ShellCapabilitiesIndexRoute
   "/sessions/": typeof ShellSessionsIndexRoute
   "/settings/": typeof ShellSettingsIndexRoute
+  "/plugin-pages/$installId/$pageId": typeof ShellPluginPagesInstallIdPageIdRoute
   "/bots/$botId/": typeof ShellBotsBotIdIndexRoute
   "/bots/$botId/settings/artifacts": typeof ShellBotsBotIdSettingsArtifactsRoute
   "/bots/$botId/settings/delegation": typeof ShellBotsBotIdSettingsDelegationRoute
@@ -273,6 +281,7 @@ export interface FileRoutesByTo {
   "/capabilities": typeof ShellCapabilitiesIndexRoute
   "/sessions": typeof ShellSessionsIndexRoute
   "/settings": typeof ShellSettingsIndexRoute
+  "/plugin-pages/$installId/$pageId": typeof ShellPluginPagesInstallIdPageIdRoute
   "/bots/$botId": typeof ShellBotsBotIdIndexRoute
   "/bots/$botId/settings/artifacts": typeof ShellBotsBotIdSettingsArtifactsRoute
   "/bots/$botId/settings/delegation": typeof ShellBotsBotIdSettingsDelegationRoute
@@ -309,6 +318,7 @@ export interface FileRoutesById {
   "/_shell/capabilities/": typeof ShellCapabilitiesIndexRoute
   "/_shell/sessions/": typeof ShellSessionsIndexRoute
   "/_shell/settings/": typeof ShellSettingsIndexRoute
+  "/_shell/plugin-pages/$installId/$pageId": typeof ShellPluginPagesInstallIdPageIdRoute
   "/_shell/bots/$botId/": typeof ShellBotsBotIdIndexRoute
   "/_shell/bots/$botId/settings/artifacts": typeof ShellBotsBotIdSettingsArtifactsRoute
   "/_shell/bots/$botId/settings/delegation": typeof ShellBotsBotIdSettingsDelegationRoute
@@ -345,6 +355,7 @@ export interface FileRouteTypes {
     | "/capabilities/"
     | "/sessions/"
     | "/settings/"
+    | "/plugin-pages/$installId/$pageId"
     | "/bots/$botId/"
     | "/bots/$botId/settings/artifacts"
     | "/bots/$botId/settings/delegation"
@@ -375,6 +386,7 @@ export interface FileRouteTypes {
     | "/capabilities"
     | "/sessions"
     | "/settings"
+    | "/plugin-pages/$installId/$pageId"
     | "/bots/$botId"
     | "/bots/$botId/settings/artifacts"
     | "/bots/$botId/settings/delegation"
@@ -410,6 +422,7 @@ export interface FileRouteTypes {
     | "/_shell/capabilities/"
     | "/_shell/sessions/"
     | "/_shell/settings/"
+    | "/_shell/plugin-pages/$installId/$pageId"
     | "/_shell/bots/$botId/"
     | "/_shell/bots/$botId/settings/artifacts"
     | "/_shell/bots/$botId/settings/delegation"
@@ -598,6 +611,13 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof ShellBotsBotIdIndexRouteImport
       parentRoute: typeof ShellBotsBotIdRoute
     }
+    "/_shell/plugin-pages/$installId/$pageId": {
+      id: "/_shell/plugin-pages/$installId/$pageId"
+      path: "/plugin-pages/$installId/$pageId"
+      fullPath: "/plugin-pages/$installId/$pageId"
+      preLoaderRoute: typeof ShellPluginPagesInstallIdPageIdRouteImport
+      parentRoute: typeof ShellRoute
+    }
     "/_shell/bots/$botId/settings/": {
       id: "/_shell/bots/$botId/settings/"
       path: "/settings"
@@ -757,6 +777,7 @@ interface ShellRouteChildren {
   ShellBotsBotIdRoute: typeof ShellBotsBotIdRouteWithChildren
   ShellSessionsSessionIdRoute: typeof ShellSessionsSessionIdRoute
   ShellSessionsIndexRoute: typeof ShellSessionsIndexRoute
+  ShellPluginPagesInstallIdPageIdRoute: typeof ShellPluginPagesInstallIdPageIdRoute
 }
 
 const ShellRouteChildren: ShellRouteChildren = {
@@ -766,6 +787,7 @@ const ShellRouteChildren: ShellRouteChildren = {
   ShellBotsBotIdRoute: ShellBotsBotIdRouteWithChildren,
   ShellSessionsSessionIdRoute: ShellSessionsSessionIdRoute,
   ShellSessionsIndexRoute: ShellSessionsIndexRoute,
+  ShellPluginPagesInstallIdPageIdRoute: ShellPluginPagesInstallIdPageIdRoute,
 }
 
 const ShellRouteWithChildren = ShellRoute._addFileChildren(ShellRouteChildren)

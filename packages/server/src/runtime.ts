@@ -1,8 +1,13 @@
+import type { MCPTransport } from "@ai-sdk/mcp";
 import {
   createAgentRunner,
   createAutomationScheduler,
+  createMcpApprovalAdapter,
   createTimerScheduler,
+  evaluateToolApproval,
   JobRegistry,
+  matchesMcpAllowRule,
+  policyRefusal,
   repoMcpServerIdentity,
   resolveMcpRuntimeMeta,
 } from "@workspace/agent";
@@ -36,6 +41,11 @@ import { createMcpHost } from "./mcp/host";
 import type { MemoryLifecycleEvent } from "./memory/adapter";
 import { createMarkdownDreamingAdapter } from "./memory/markdown-dreaming";
 import { createOutboxChannels, createOutboxDispatcher } from "./outbox";
+import { BuiltInPluginRegistry } from "./plugin/builtin-plugins";
+import { createPluginCanvasService } from "./plugin/canvas/canvas-service";
+import { PluginModelContextStore } from "./plugin/canvas/model-context-store";
+import { PluginRenderTicketStore } from "./plugin/canvas/render-ticket";
+import { PluginToolSnapshotStore } from "./plugin/canvas/snapshot-store";
 import { createPluginConfigRepository } from "./plugin/config/plugin-config.repository";
 import { createPluginConfigService } from "./plugin/config/plugin-config.service";
 import { createPluginDiagnosticsService } from "./plugin/diagnostics.service";
@@ -248,10 +258,18 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
       { readonly ok: true } | { readonly ok: false; readonly reason: string }
     >;
   } = {};
+  const inProcessTransports = new Map<string, () => MCPTransport>();
   const mcpHost = createMcpHost({
     db: options.db,
     allowRules: allowRuleRepo,
     redactText: (text) => secretManager.redactKnownSecrets(text),
+    createInProcessTransport: (server) => {
+      const key = server.runtime?.inProcessTransportKey;
+      if (key === undefined) {
+        return;
+      }
+      return inProcessTransports.get(key)?.();
+    },
     beforeConnect: async (server) => {
       if (server.transport.type !== "stdio") {
         return;
@@ -320,6 +338,144 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
       ]);
     },
     currentHostVersion: hostVersion,
+  });
+  const builtInPlugins = new BuiltInPluginRegistry();
+  const pluginToolSnapshots = new PluginToolSnapshotStore();
+  const pluginModelContext = new PluginModelContextStore();
+  const pluginRenderTickets = new PluginRenderTicketStore();
+  const pluginCanvasService = createPluginCanvasService({
+    pluginService,
+    builtInPlugins,
+    mcpHost,
+    snapshots: pluginToolSnapshots,
+    modelContext: pluginModelContext,
+    tickets: pluginRenderTickets,
+    resolveSessionScope: async (sessionId) => {
+      const session = await store.getSessionById(sessionId);
+      if (!session) {
+        return null;
+      }
+      const botRow = await botRepo.findRowById(session.botId);
+      if (!botRow) {
+        return null;
+      }
+      const bot = normalizeBotRow(botRow);
+      const project =
+        session.projectId === null
+          ? null
+          : await projectRepo.findById(session.projectId);
+      return {
+        botId: bot.id,
+        botPlugins: bot.plugins,
+        ...(project === null
+          ? {}
+          : { projectId: project.id, projectPlugins: project.plugins }),
+      };
+    },
+    callAuthorizedTool: async ({
+      sessionId,
+      canonicalId,
+      serverKey,
+      toolName,
+      args,
+    }) => {
+      const serverName =
+        builtInPlugins.get(canonicalId)?.manifest.name ?? canonicalId;
+      const match = mcpHost.manager.resolveTool(`${serverName}__${toolName}`);
+      if (!match) {
+        throw new Error(
+          `MCP tool "${serverKey}/${toolName}" is not currently available.`
+        );
+      }
+      // Enforce SEP-1865 `_meta.ui.visibility`: model-only tools cannot be called from UI views.
+      const visibility = (
+        match.definition.meta?.ui as { visibility?: unknown } | undefined
+      )?.visibility;
+      if (Array.isArray(visibility) && !visibility.includes("app")) {
+        throw new Error(`Tool "${toolName}" is not visible to Plugin Views.`);
+      }
+      if (sessionId !== undefined) {
+        const session = await store.getSessionById(sessionId);
+        if (session) {
+          const rules = await loadAllowRules({
+            sessionId,
+            botId: session.botId,
+            ...(session.projectId === null
+              ? {}
+              : { projectId: session.projectId }),
+          });
+          const adapter = createMcpApprovalAdapter(mcpHost.manager, [
+            match.server,
+          ]);
+          const fullName = `${match.server.name}__${toolName}`;
+          const toolClass = adapter.classifyTool?.(fullName) ?? "mutate";
+          if (
+            session.approvalPolicy === "readonly" &&
+            policyRefusal("readonly", toolClass)?.decision === "deny"
+          ) {
+            throw new Error(
+              `Tool "${toolName}" is denied under policy "readonly".`
+            );
+          }
+          const hostDecision = await evaluateToolApproval(adapter.decide, {
+            sessionId,
+            toolName: fullName,
+            input: args,
+            toolCallId: `canvas:${canonicalId}:${toolName}`,
+            stepId: "canvas",
+            turnId: "canvas",
+            messages: [],
+            abortSignal: new AbortController().signal,
+          });
+          if (hostDecision?.decision === "deny") {
+            throw new Error(
+              hostDecision.reason ??
+                `Tool "${toolName}" was denied by host policy.`
+            );
+          }
+          const serverInfo = adapter.serverInfo?.(fullName);
+          const allowMatch =
+            session.approvalPolicy === "unrestricted" ||
+            hostDecision?.decision === "allow" ||
+            rules.some(
+              (rule) =>
+                rule.kind === "mcp" &&
+                matchesMcpAllowRule(rule, {
+                  toolName: fullName,
+                  input: args,
+                  ...(serverInfo === undefined
+                    ? {}
+                    : { mcpServerName: serverInfo.name }),
+                  ...(serverInfo?.identity === undefined
+                    ? {}
+                    : { mcpServerIdentity: serverInfo.identity }),
+                  ...(serverInfo?.origin === undefined
+                    ? {}
+                    : { mcpServerOrigin: serverInfo.origin }),
+                  ...(serverInfo?.transportDigest === undefined
+                    ? {}
+                    : { mcpTransportDigest: serverInfo.transportDigest }),
+                })
+            );
+          if (!allowMatch) {
+            throw new Error(
+              `Tool "${toolName}" requires Operator approval under policy "${session.approvalPolicy}".`
+            );
+          }
+        }
+      }
+      const lease = await mcpHost.manager.acquire(match.server);
+      try {
+        if (lease.status !== "ready") {
+          throw new Error(
+            lease.error ?? `MCP server "${match.server.name}" is not ready.`
+          );
+        }
+        return await lease.callTool(toolName, args);
+      } finally {
+        lease.release();
+      }
+    },
   });
   pluginLaunchGate.verifyBeforeLaunch = (installId, launchTarget) =>
     pluginService.verifyBeforeSubprocessLaunch(installId, launchTarget);
@@ -471,6 +627,12 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     configService: pluginConfigService,
     trustService: workspaceTrustService,
     projects: projectRepo,
+    builtInPlugins,
+    listAncestorSessionIds: (sessionId) =>
+      store.listAncestorSessionIds(sessionId),
+    registerInProcessTransport: (key, factory) => {
+      inProcessTransports.set(key, factory);
+    },
     listDirectExposureMcpIds: async () =>
       (await runtimePluginCallbacks.listDirectExposureMcpIds?.()) ?? [],
   });
@@ -593,6 +755,9 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     verifyPluginBeforeLaunch: (installId, launchTarget) =>
       pluginService.verifyBeforeSubprocessLaunch(installId, launchTarget),
     artifacts: artifactStore,
+    pluginCanvas: pluginCanvasService,
+    listAncestorSessionIds: (sessionId) =>
+      store.listAncestorSessionIds(sessionId),
     env,
     ...(options.skillHomeDir === undefined
       ? {}
@@ -723,6 +888,9 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     addBotAllowRule: async (botId, rule) => {
       await botRepo.addAllowRule(botId, rule);
       botsChanged.emit({ action: "updated", botId });
+    },
+    onSessionDeleted: (sessionId) => {
+      pluginCanvasService.deleteSession(sessionId);
     },
   });
 
@@ -915,6 +1083,11 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
     sessionHost,
     mcpHost,
     installRecordRepo,
+    builtInPlugins,
+    pluginRenderTickets,
+    pluginToolSnapshots,
+    pluginModelContext,
+    pluginCanvasService,
     pluginService,
     pluginRevisionLeases,
     pluginDiagnosticsService,

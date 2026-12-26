@@ -3,6 +3,7 @@ import { CapabilitiesButton } from "@workspace/ui/blocks/capabilities-button";
 import { NavAutomations } from "@workspace/ui/blocks/nav-automations";
 import { NavBots } from "@workspace/ui/blocks/nav-bots";
 import { NavBottom } from "@workspace/ui/blocks/nav-bottom";
+import { NavPluginPages } from "@workspace/ui/blocks/nav-plugin-pages";
 import { NavProjects } from "@workspace/ui/blocks/nav-projects";
 import { useShortcut } from "@workspace/ui/blocks/shortcuts/shortcut-context";
 import { ShortcutHint } from "@workspace/ui/blocks/shortcuts/shortcut-hint";
@@ -49,6 +50,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         <NavBots />
         <NavProjects />
         <NavAutomations />
+        <NavPluginPages />
       </SidebarContent>
       <SidebarFooter className="select-none">
         <NavBottom />

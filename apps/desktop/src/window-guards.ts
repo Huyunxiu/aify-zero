@@ -1,3 +1,4 @@
+import { isSandboxUrl } from "@workspace/shared/app-url";
 import type { App, WebContents } from "electron";
 
 type GuardedWebContents = Pick<
@@ -48,6 +49,25 @@ export function installWindowGuards(
     if (isExternalHttpUrl(target)) {
       options.openExternal(target);
     }
+  });
+
+  webContents.on("will-frame-navigate", (details) => {
+    if (details.isMainFrame) {
+      return;
+    }
+    const target = details.url;
+    if (
+      target === "about:blank" ||
+      target === "about:srcdoc" ||
+      target.startsWith("data:") ||
+      target.startsWith("blob:") ||
+      isSandboxUrl(target) ||
+      options.isTrustedDocument(target)
+    ) {
+      return;
+    }
+    details.preventDefault();
+    options.onBlockedNavigation?.(target);
   });
 }
 
