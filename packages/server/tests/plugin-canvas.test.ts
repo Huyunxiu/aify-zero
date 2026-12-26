@@ -125,10 +125,8 @@ describe("PluginCanvasService security and quotas", () => {
     const service = createPluginCanvasService({
       pluginService: {
         listLoadedRecords: () => [],
-        getLoadedSnapshot: () => null,
       },
       builtInPlugins,
-      mcpHost: { manager: {} as never },
       snapshots: new PluginToolSnapshotStore(),
       modelContext: new PluginModelContextStore(),
       tickets: new PluginRenderTicketStore(),
@@ -200,6 +198,7 @@ describe("PluginCanvasService security and quotas", () => {
     const tickets = new PluginRenderTicketStore();
     registerPluginSandboxRoutes(app, tickets);
 
+    const missing = await app.request("/api/plugin-sandbox/render/nope");
     const minted = tickets.mint({
       canonicalId: "@aify/demo",
       viewId: "card",
@@ -211,32 +210,14 @@ describe("PluginCanvasService security and quotas", () => {
     const res = await app.request(
       `/api/plugin-sandbox/render/${minted.ticket}`
     );
-    expect(res.status).toBe(200);
     const csp = res.headers.get("content-security-policy") ?? "";
+    expect([
+      missing.status,
+      res.status,
+      res.headers.get("x-content-type-options"),
+    ]).toStrictEqual([404, 200, "nosniff"]);
     expect(csp).toContain("connect-src 'none'");
     expect(csp).not.toContain("allow-same-origin");
-    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
-  });
-
-  it("returns 404 for unknown render tickets and echoes ticket HTML", async () => {
-    const app = new Hono<HonoEnv>();
-    const tickets = new PluginRenderTicketStore();
-    registerPluginSandboxRoutes(app, tickets);
-
-    const missing = await app.request("/api/plugin-sandbox/render/nope");
-    expect(missing.status).toBe(404);
-
-    const minted = tickets.mint({
-      canonicalId: "@aify/demo",
-      viewId: "card",
-      entry: "ui://demo/card",
-      trust: "untrusted-content",
-      approvedDomains: [],
-      htmlContent: "<h1>Hello</h1>",
-    });
-    const res = await app.request(
-      `/api/plugin-sandbox/render/${minted.ticket}`
-    );
     await expect(res.text()).resolves.toBe("<h1>Hello</h1>");
   });
 });

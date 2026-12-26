@@ -981,7 +981,7 @@ export function validateAifyPluginManifest(
     warnings.push({
       code: "PHASE2_CAPABILITY_RESERVED",
       message:
-        "Reserved declarations (themes, templates, ui.fileViewers) are validated and reserved for a later milestone.",
+        "Declarations for themes, templates, and ui.fileViewers are validated but not yet active.",
     });
   }
 

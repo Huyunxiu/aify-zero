@@ -10,8 +10,8 @@ internal representation.
 
 - **Kernel `Extension` stays internal; external capabilities compose as `Plugin` packages.**
   Internal modules (`Memory`, `Artifact`, `Compaction`, `Subagent`, `ToolCatalog`, `McpExtension`,
-  and `PluginHookExtension`) remain kernel **Extensions**. _(Note: ADR-0091 evolves this clause so
-  interactive creative canvases move to swappable **Built-in Plugins** such as `@aify/artifacts`,
+  and `PluginHookExtension`) remain kernel **Extensions**. _(Note: ADR-0091 supersedes this clause
+  so interactive creative canvases move to swappable **Built-in Plugins** such as `@aify/artifacts`,
   while always-on static file outputs remain kernel **Deliverables**.)_ Third parties cannot define
   **Extensions** or replace kernel adapters (`Memory Adapter`, `Sandbox Adapter`, model
   **Providers**, or IM channels); Operators who want an external alternative disable the built-in

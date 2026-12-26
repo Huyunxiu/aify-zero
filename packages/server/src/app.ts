@@ -165,7 +165,6 @@ export const createApp = ({
   registerArtifactRoutes(app, runtime.artifactStore);
   // Version-pinned @ui-sdk/web runtime assets for interactive HTML Artifacts.
   registerArtifactAssetRoutes(app);
-  // Pre-auth Sandbox Proxy for Plugin Views (strict CSP, opaque origin, no tokens).
   registerPluginSandboxRoutes(app, runtime.pluginRenderTickets);
 
   // An Access Token covers `/api/*` only, so the app shell loads unauthenticated.

@@ -42,13 +42,6 @@ export function InlinePluginView({
   const rawText = spec ? ctx?.rawTextByHandle.get(spec.id) : undefined;
 
   React.useEffect(() => {
-    if (!uiRef) {
-      return;
-    }
-    ctx?.registerInlineHandle?.(uiRef.viewHandle);
-  }, [ctx, uiRef]);
-
-  React.useEffect(() => {
     const el = containerRef.current;
     if (!el || !uiRef || !budget || docked) {
       return;
@@ -196,42 +189,73 @@ export function InlinePluginView({
           </Button>
         </div>
       )}
-      <Dialog onOpenChange={setFullscreenOpen} open={fullscreenOpen}>
-        <DialogContent className="flex h-[85vh] max-w-[90vw] flex-col p-0">
-          <DialogHeader className="flex-row items-center justify-between border-b px-4 py-2">
-            <DialogTitle className="text-sm">{uiRef.title}</DialogTitle>
-            <Button
-              aria-label={t("common.close", "Close")}
-              onClick={() => setFullscreenOpen(false)}
-              size="icon"
-              variant="ghost"
-            >
-              <XIcon className="size-4" />
-            </Button>
-          </DialogHeader>
-          <div className="min-h-0 flex-1">
-            <PluginViewFrame
-              canonicalId={uiRef.canonicalId}
-              className="h-full"
-              csp={uiRef.csp}
-              displayMode="fullscreen"
-              entry={uiRef.entry}
-              onModelContextUpdated={ctx?.onModelContextUpdated}
-              onPrefillComposer={ctx?.onPrefillComposer}
-              permissions={uiRef.permissions}
-              rawFallbackText={rawText}
-              resourceUri={uiRef.resourceUri}
-              serverKey={uiRef.serverKey}
-              sessionId={ctx?.sessionId}
-              title={uiRef.title}
-              trust={uiRef.trust}
-              viewId={uiRef.viewId}
-              viewKey={`${uiRef.canonicalId}:${uiRef.viewId}:${uiRef.snapshotId}`}
-            />
-          </div>
-        </DialogContent>
-      </Dialog>
+      <PluginViewFullscreenDialog
+        onModelContextUpdated={ctx?.onModelContextUpdated}
+        onOpenChange={setFullscreenOpen}
+        onPrefillComposer={ctx?.onPrefillComposer}
+        open={fullscreenOpen}
+        rawFallbackText={rawText}
+        sessionId={ctx?.sessionId}
+        uiRef={uiRef}
+      />
     </div>
+  );
+}
+
+function PluginViewFullscreenDialog({
+  open,
+  onOpenChange,
+  uiRef,
+  sessionId,
+  rawFallbackText,
+  onPrefillComposer,
+  onModelContextUpdated,
+}: {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly uiRef: PluginViewUiRef;
+  readonly sessionId?: string;
+  readonly rawFallbackText?: string;
+  readonly onPrefillComposer?: (text: string) => void;
+  readonly onModelContextUpdated?: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Dialog onOpenChange={onOpenChange} open={open}>
+      <DialogContent className="flex h-[85vh] max-w-[90vw] flex-col p-0">
+        <DialogHeader className="flex-row items-center justify-between border-b px-4 py-2">
+          <DialogTitle className="text-sm">{uiRef.title}</DialogTitle>
+          <Button
+            aria-label={t("common.close", "Close")}
+            onClick={() => onOpenChange(false)}
+            size="icon"
+            variant="ghost"
+          >
+            <XIcon className="size-4" />
+          </Button>
+        </DialogHeader>
+        <div className="min-h-0 flex-1">
+          <PluginViewFrame
+            canonicalId={uiRef.canonicalId}
+            className="h-full"
+            csp={uiRef.csp}
+            displayMode="fullscreen"
+            entry={uiRef.entry}
+            onModelContextUpdated={onModelContextUpdated}
+            onPrefillComposer={onPrefillComposer}
+            permissions={uiRef.permissions}
+            rawFallbackText={rawFallbackText}
+            resourceUri={uiRef.resourceUri}
+            serverKey={uiRef.serverKey}
+            sessionId={sessionId}
+            title={uiRef.title}
+            trust={uiRef.trust}
+            viewId={uiRef.viewId}
+            viewKey={`${uiRef.canonicalId}:${uiRef.viewId}:${uiRef.snapshotId}`}
+          />
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -419,41 +443,15 @@ export function FramedPluginViewStack({
         />
       )}
 
-      <Dialog onOpenChange={setFullscreenOpen} open={fullscreenOpen}>
-        <DialogContent className="flex h-[85vh] max-w-[90vw] flex-col p-0">
-          <DialogHeader className="flex-row items-center justify-between border-b px-4 py-2">
-            <DialogTitle className="text-sm">{active.title}</DialogTitle>
-            <Button
-              aria-label={t("common.close", "Close")}
-              onClick={() => setFullscreenOpen(false)}
-              size="icon"
-              variant="ghost"
-            >
-              <XIcon className="size-4" />
-            </Button>
-          </DialogHeader>
-          <div className="min-h-0 flex-1">
-            <PluginViewFrame
-              canonicalId={active.canonicalId}
-              className="h-full"
-              csp={active.csp}
-              displayMode="fullscreen"
-              entry={active.entry}
-              onModelContextUpdated={onModelContextUpdated}
-              onPrefillComposer={onPrefillComposer}
-              permissions={active.permissions}
-              rawFallbackText={rawTextByHandle?.get(active.viewHandle)}
-              resourceUri={active.resourceUri}
-              serverKey={active.serverKey}
-              sessionId={sessionId}
-              title={active.title}
-              trust={active.trust}
-              viewId={active.viewId}
-              viewKey={`${active.canonicalId}:${active.viewId}:${active.snapshotId}`}
-            />
-          </div>
-        </DialogContent>
-      </Dialog>
+      <PluginViewFullscreenDialog
+        onModelContextUpdated={onModelContextUpdated}
+        onOpenChange={setFullscreenOpen}
+        onPrefillComposer={onPrefillComposer}
+        open={fullscreenOpen}
+        rawFallbackText={rawTextByHandle?.get(active.viewHandle)}
+        sessionId={sessionId}
+        uiRef={active}
+      />
     </div>
   );
 }

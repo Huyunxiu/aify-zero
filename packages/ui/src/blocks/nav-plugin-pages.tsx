@@ -57,7 +57,7 @@ function writePrefs(prefs: PluginPagePrefs): void {
   try {
     window.localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
   } catch {
-    // Ignore storage quota errors.
+    // localStorage may be unavailable or full in restricted browser contexts.
   }
 }
 

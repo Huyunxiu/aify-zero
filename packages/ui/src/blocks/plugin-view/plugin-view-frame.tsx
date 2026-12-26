@@ -439,13 +439,11 @@ export function PluginViewFrame({
         return;
       }
 
-      if (typeof raw === "object" && raw !== null) {
-        const record = raw as Record<string, unknown>;
-        if (record.method === "ui/notifications/size-changed") {
-          const size = uiSizeChangedParamsSchema.safeParse(record.params);
-          if (size.success) {
-            setHeight(clampInlineViewHeight(size.data.height));
-          }
+      const rawRecord = raw as { method?: unknown; params?: unknown };
+      if (rawRecord.method === "ui/notifications/size-changed") {
+        const size = uiSizeChangedParamsSchema.safeParse(rawRecord.params);
+        if (size.success) {
+          setHeight(clampInlineViewHeight(size.data.height));
         }
       }
     };

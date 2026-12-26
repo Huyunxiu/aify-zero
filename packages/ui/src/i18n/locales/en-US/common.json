@@ -1551,7 +1551,7 @@
     "expandView": "Expand",
     "buildingView": "Building interactive view…",
     "hideInput": "Hide code",
-    "showInput": "View progress",
+    "showInput": "Show code",
     "pageNotFound": "This Plugin Page is unavailable or disabled.",
     "sidebarPages": "Plugins",
     "pinPage": "Pin",

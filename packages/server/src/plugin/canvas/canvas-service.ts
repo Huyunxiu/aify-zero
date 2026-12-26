@@ -3,32 +3,21 @@ import { createHash } from "node:crypto";
 import type { CallToolResult } from "@ai-sdk/mcp";
 import { splitMcpToolName } from "@workspace/agent/mcp";
 import type {
-  CapabilityScope,
   PluginViewDescriptor,
   PluginViewModelContextEntry,
   PluginViewUiRef,
 } from "@workspace/shared/plugin";
-import {
-  extractUiMessageText,
-  PLUGIN_VIEW_MESSAGE_MAX_BYTES,
-  utf8ByteLength,
-} from "@workspace/shared/plugin";
 
-import type { McpHost } from "../../mcp/host";
 import type { BuiltInPluginRegistry } from "../builtin-plugins";
-import { isBuiltInPluginInstallId } from "../builtin-plugins";
-import type { PluginService, LoadedPluginSnapshot } from "../plugin.service";
+import { viewDescriptorsFromManifest } from "../builtin-plugins";
+import type { PluginService } from "../plugin.service";
 import type { PluginModelContextStore } from "./model-context-store";
 import type { PluginRenderTicketStore } from "./render-ticket";
 import type { PluginToolSnapshotStore } from "./snapshot-store";
 
 export interface PluginCanvasServiceOptions {
-  readonly pluginService: Pick<
-    PluginService,
-    "listLoadedRecords" | "getLoadedSnapshot"
-  >;
+  readonly pluginService: Pick<PluginService, "listLoadedRecords">;
   readonly builtInPlugins: BuiltInPluginRegistry;
-  readonly mcpHost: Pick<McpHost, "manager">;
   readonly snapshots: PluginToolSnapshotStore;
   readonly modelContext: PluginModelContextStore;
   readonly tickets: PluginRenderTicketStore;
@@ -36,11 +25,6 @@ export interface PluginCanvasServiceOptions {
     readonly botId: string;
     readonly botPlugins: {
       readonly mode: "all" | "selected";
-      readonly installIds: readonly string[];
-      readonly disabledInstallIds: readonly string[];
-    };
-    readonly projectId?: string;
-    readonly projectPlugins?: {
       readonly installIds: readonly string[];
       readonly disabledInstallIds: readonly string[];
     };
@@ -54,106 +38,6 @@ export interface PluginCanvasServiceOptions {
   }) => Promise<CallToolResult>;
 }
 
-function viewDescriptorsFromSnapshot(input: {
-  readonly installId?: string;
-  readonly canonicalId: string;
-  readonly origin: "builtin" | "plugin" | "registry";
-  readonly scope: CapabilityScope;
-  readonly snapshot: Pick<LoadedPluginSnapshot, "manifest">;
-  readonly disabledComponents?: ReadonlySet<string>;
-}): PluginViewDescriptor[] {
-  const { manifest } = input.snapshot;
-  const displayName = manifest.displayName ?? manifest.name;
-  const out: PluginViewDescriptor[] = [];
-
-  for (const view of manifest.ui?.toolViews ?? []) {
-    if (input.disabledComponents?.has(`ui:${view.id}`)) {
-      continue;
-    }
-    out.push({
-      slot: "toolView",
-      ...(input.installId === undefined ? {} : { installId: input.installId }),
-      canonicalId: input.canonicalId,
-      pluginName: manifest.name,
-      pluginDisplayName: displayName,
-      origin: input.origin,
-      viewId: view.id,
-      title: view.title,
-      entry: view.entry,
-      trust: view.trust ?? "plugin",
-      serverKey: view.server,
-      tools: view.tools,
-      ...(view.allowedTools === undefined
-        ? {}
-        : { allowedTools: view.allowedTools }),
-      ...(view.csp === undefined ? {} : { csp: view.csp }),
-      ...(view.permissions === undefined
-        ? {}
-        : { permissions: view.permissions }),
-      ...(view.prefersBorder === undefined
-        ? {}
-        : { prefersBorder: view.prefersBorder }),
-      scope: input.scope,
-    });
-  }
-  for (const tab of manifest.ui?.panelTabs ?? []) {
-    if (input.disabledComponents?.has(`ui:${tab.id}`)) {
-      continue;
-    }
-    out.push({
-      slot: "panelTab",
-      ...(input.installId === undefined ? {} : { installId: input.installId }),
-      canonicalId: input.canonicalId,
-      pluginName: manifest.name,
-      pluginDisplayName: displayName,
-      origin: input.origin,
-      viewId: tab.id,
-      title: tab.title,
-      ...(tab.icon === undefined ? {} : { icon: tab.icon }),
-      entry: tab.entry,
-      trust: tab.trust ?? "plugin",
-      ...(tab.server === undefined ? {} : { serverKey: tab.server }),
-      ...(tab.allowedTools === undefined
-        ? {}
-        : { allowedTools: tab.allowedTools }),
-      ...(tab.csp === undefined ? {} : { csp: tab.csp }),
-      ...(tab.permissions === undefined
-        ? {}
-        : { permissions: tab.permissions }),
-      scope: input.scope,
-    });
-  }
-  for (const page of manifest.ui?.pages ?? []) {
-    if (input.disabledComponents?.has(`ui:${page.id}`)) {
-      continue;
-    }
-    out.push({
-      slot: "page",
-      ...(input.installId === undefined ? {} : { installId: input.installId }),
-      canonicalId: input.canonicalId,
-      pluginName: manifest.name,
-      pluginDisplayName: displayName,
-      origin: input.origin,
-      viewId: page.id,
-      title: page.title,
-      ...(page.icon === undefined ? {} : { icon: page.icon }),
-      entry: page.entry,
-      trust: page.trust ?? "plugin",
-      ...(page.server === undefined ? {} : { serverKey: page.server }),
-      ...(page.allowedTools === undefined
-        ? {}
-        : { allowedTools: page.allowedTools }),
-      ...(page.csp === undefined ? {} : { csp: page.csp }),
-      ...(page.permissions === undefined
-        ? {}
-        : { permissions: page.permissions }),
-      scope: input.scope,
-    });
-  }
-
-  return out;
-}
-
 /** Generate a short deterministic inline `aify-view` handle for one tool call. */
 export function buildViewHandle(
   canonicalId: string,
@@ -165,31 +49,6 @@ export function buildViewHandle(
     .digest("hex")
     .slice(0, 8);
   return `v-${short}`;
-}
-
-/** Return whether an external `ui/message` payload is within the 16 KB Composer cap. */
-export function validateUiMessagePrefill(
-  content: string | readonly { type: "text"; text: string }[]
-):
-  | {
-      readonly ok: true;
-      readonly text: string;
-    }
-  | {
-      readonly ok: false;
-      readonly message: string;
-    } {
-  const text = extractUiMessageText({
-    content: content as string | { type: "text"; text: string }[],
-  });
-  const bytes = utf8ByteLength(text);
-  if (bytes > PLUGIN_VIEW_MESSAGE_MAX_BYTES) {
-    return {
-      ok: false,
-      message: `ui/message exceeds ${PLUGIN_VIEW_MESSAGE_MAX_BYTES} bytes.`,
-    };
-  }
-  return { ok: true, text };
 }
 
 function isBotAllowed(
@@ -264,12 +123,12 @@ export function createPluginCanvasService(options: PluginCanvasServiceOptions) {
         continue;
       }
       out.push(
-        ...viewDescriptorsFromSnapshot({
+        ...viewDescriptorsFromManifest({
+          manifest: snapshot.manifest,
           installId: record.installId,
           canonicalId: record.canonicalId,
           origin: record.kind === "plugin" ? "plugin" : "registry",
           scope: "operator",
-          snapshot,
           disabledComponents: new Set(record.disabledComponents),
         })
       );
@@ -303,12 +162,12 @@ export function createPluginCanvasService(options: PluginCanvasServiceOptions) {
       if (!record.enabled || record.status !== "active") {
         return null;
       }
-      const match = viewDescriptorsFromSnapshot({
+      const match = viewDescriptorsFromManifest({
+        manifest: snapshot.manifest,
         installId: record.installId,
         canonicalId: record.canonicalId,
         origin: record.kind === "plugin" ? "plugin" : "registry",
         scope: "operator",
-        snapshot,
         disabledComponents: new Set(record.disabledComponents),
       }).find((d) => d.viewId === viewId);
       return match ? { descriptor: match, rootPath: snapshot.rootPath } : null;
@@ -615,8 +474,6 @@ export function createPluginCanvasService(options: PluginCanvasServiceOptions) {
       snapshots.deleteSession(sessionId);
       modelContext.deleteSession(sessionId);
     },
-
-    isBuiltInInstallId: isBuiltInPluginInstallId,
   };
 }
 

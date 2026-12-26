@@ -657,7 +657,7 @@ export function Conversation({
   const handleModelContextUpdated = React.useCallback(() => {
     if (sessionId !== undefined) {
       void queryClient.invalidateQueries({
-        queryKey: ["getContextBreakdown", sessionId],
+        queryKey: ["contextBreakdown", sessionId],
       });
     }
   }, [sessionId]);

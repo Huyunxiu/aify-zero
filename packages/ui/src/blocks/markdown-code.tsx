@@ -129,6 +129,12 @@ function MarkdownCodeBlock({
   );
 }
 
+function InlinePluginViewBlock({ code }: { readonly code: string }) {
+  return (
+    <InlinePluginView code={code} incomplete={useIsCodeFenceIncomplete()} />
+  );
+}
+
 function MarkdownCode({
   className,
   children,
@@ -151,9 +157,7 @@ function MarkdownCode({
   const language = /language-(\S+)/.exec(className ?? "")?.[1] ?? "";
 
   if (language === "aify-view") {
-    return (
-      <InlinePluginView code={code} incomplete={useIsCodeFenceIncomplete()} />
-    );
+    return <InlinePluginViewBlock code={code} />;
   }
 
   return language === "mermaid" ? (

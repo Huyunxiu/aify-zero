@@ -510,6 +510,6 @@ _Avoid_: 快照、版本副本、snapshot
 
 **Deliverable (交付物)**:
 An always-on kernel output file or file bundle produced during a session (such as a CSV table,
-PDF, image, audio, video, code file, or read-only static HTML report) so the Operator never loses
-sight of generated files when disabling interactive **Built-in Plugins**.
+PDF, image, audio, video, code file, or read-only static HTML report) so the Operator always sees
+generated files when disabling interactive **Built-in Plugins**.
 _Avoid_: 交互产物, Interactive Artifact, 插件视图

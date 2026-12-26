@@ -472,11 +472,11 @@ const ContextBreakdownQueryBody = ({
     panel.onClearPluginViewContext ??
     (sessionId
       ? () => {
-          void client.plugin.canvas
-            .clearModelContext({ sessionId })
-            .then(() =>
-              queryClient.invalidateQueries({ queryKey: ["context-breakdown"] })
-            );
+          void client.plugin.canvas.clearModelContext({ sessionId }).then(() =>
+            queryClient.invalidateQueries({
+              queryKey: ["contextBreakdown", sessionId],
+            })
+          );
         }
       : undefined);
 

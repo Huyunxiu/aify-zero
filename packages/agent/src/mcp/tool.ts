@@ -177,22 +177,24 @@ export type CreateMcpToolOptions = {
   }) => Promise<PluginViewUiRef | undefined> | PluginViewUiRef | undefined;
 };
 
-function redactUnknownStrings(
-  value: unknown,
+function redactUnknownStrings<T>(
+  value: T,
   sanitize: (text: string) => string
-): unknown {
+): T {
   if (typeof value === "string") {
-    return sanitize(value);
+    return sanitize(value) as T;
   }
   if (Array.isArray(value)) {
-    return value.map((item) => redactUnknownStrings(item, sanitize));
+    return value.map((item: unknown) =>
+      redactUnknownStrings(item, sanitize)
+    ) as T;
   }
   if (value !== null && typeof value === "object") {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value)) {
       out[k] = redactUnknownStrings(v, sanitize);
     }
-    return out;
+    return out as T;
   }
   return value;
 }
@@ -228,7 +230,7 @@ export function createMcpTool({
         const result = await call(input, { abortSignal });
         const summarized = summarizeResult(result, server, definition);
         const redactedResult = redactText
-          ? (redactUnknownStrings(result, sanitize) as CallToolResult)
+          ? redactUnknownStrings(result, sanitize)
           : result;
         const uiRef =
           onUiToolResult === undefined

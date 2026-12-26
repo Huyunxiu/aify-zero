@@ -39,7 +39,6 @@ export interface PluginViewTurnContextValue {
   readonly rawTextByHandle: ReadonlyMap<string, string>;
   /** Handles explicitly embedded in prose via `aify-view` (deduplicated from bottom stack). */
   readonly inlineHandles: ReadonlySet<string>;
-  readonly registerInlineHandle?: (handle: string) => void;
   readonly onDockView?: (uiRef: PluginViewUiRef) => void;
   readonly onPrefillComposer?: (text: string) => void;
   readonly onModelContextUpdated?: () => void;

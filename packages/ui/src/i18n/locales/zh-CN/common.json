@@ -1551,7 +1551,7 @@
     "expandView": "展开",
     "buildingView": "正在生成交互视图…",
     "hideInput": "隐藏代码",
-    "showInput": "查看进度",
+    "showInput": "显示代码",
     "pageNotFound": "该插件页面不可用或已禁用。",
     "sidebarPages": "插件页面",
     "pinPage": "固定",

@@ -24,7 +24,6 @@ export interface PluginRenderTicket {
   readonly htmlContent?: string;
   readonly createdAt: number;
   readonly expiresAt: number;
-  consumed: boolean;
 }
 
 /** Validate and normalize one HTTPS external domain for CSP inclusion (SSRF-safe). */
@@ -43,7 +42,7 @@ export function sanitizeAllowedDomain(
           return null;
         }
       } catch {
-        // Ignore malformed hostOrigin.
+        return null;
       }
     }
     if (isLoopbackOrPrivateHost(parsed.hostname)) {
@@ -176,10 +175,7 @@ export class PluginRenderTicketStore {
   }
 
   mint(
-    input: Omit<
-      PluginRenderTicket,
-      "ticket" | "createdAt" | "expiresAt" | "consumed"
-    >
+    input: Omit<PluginRenderTicket, "ticket" | "createdAt" | "expiresAt">
   ): PluginRenderTicket {
     this.#prune();
     const now = Date.now();
@@ -188,7 +184,6 @@ export class PluginRenderTicketStore {
       ticket: randomBytes(24).toString("base64url"),
       createdAt: now,
       expiresAt: now + this.#ttlMs,
-      consumed: false,
     };
     this.#tickets.set(ticket.ticket, ticket);
     return ticket;
@@ -205,10 +200,6 @@ export class PluginRenderTicketStore {
       return null;
     }
     return ticket;
-  }
-
-  revoke(ticketId: string): void {
-    this.#tickets.delete(ticketId);
   }
 
   #prune(): void {

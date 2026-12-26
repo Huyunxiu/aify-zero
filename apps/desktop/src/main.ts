@@ -828,8 +828,6 @@ const onElectronReady = async () => {
     );
   }
 
-  // Always mount the isolated `aify-sandbox://` proxy handler so Plugin Views
-  // stay strictly separated from `aify-app://` and never reach main-process IPC.
   protocol.handle(SANDBOX_SCHEME, createSandboxProtocolHandler());
 
   const start = server.start({

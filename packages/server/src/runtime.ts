@@ -346,7 +346,6 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
   const pluginCanvasService = createPluginCanvasService({
     pluginService,
     builtInPlugins,
-    mcpHost,
     snapshots: pluginToolSnapshots,
     modelContext: pluginModelContext,
     tickets: pluginRenderTickets,
@@ -360,16 +359,9 @@ export function createServerRuntime(options: CreateServerRuntimeOptions) {
         return null;
       }
       const bot = normalizeBotRow(botRow);
-      const project =
-        session.projectId === null
-          ? null
-          : await projectRepo.findById(session.projectId);
       return {
         botId: bot.id,
         botPlugins: bot.plugins,
-        ...(project === null
-          ? {}
-          : { projectId: project.id, projectPlugins: project.plugins }),
       };
     },
     callAuthorizedTool: async ({

@@ -286,5 +286,5 @@ _Avoid_：Routine 模板、定时预设、工作流模板
 **内置插件 (Built-in Plugin)**：
 随 Aify Zero 一并分发、使用标准 `aify-plugin.json` **插件清单**声明的官方第一方**插件**
 （`Origin: builtin`）。它通过进程内 MCP 传输运行，不可卸载，但可在能力页面全局关闭或按 **Bot**
-关闭，以便干净让位给第三方**插件**。
+关闭，以便让位给第三方**插件**。
 _Avoid_：内核扩展、系统插件、system plugin、bundled extension

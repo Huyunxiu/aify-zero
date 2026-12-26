@@ -434,7 +434,6 @@ export function isLoopbackOrPrivateHost(hostname: string): boolean {
     return true;
   }
 
-  // IPv4 private / link-local / loopback ranges.
   const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/u.exec(normalized);
   if (ipv4) {
     const a = Number(ipv4[1]);
@@ -456,7 +455,6 @@ export function isLoopbackOrPrivateHost(hostname: string): boolean {
     }
   }
 
-  // IPv6 unique-local (fc00::/7), link-local (fe80::/10), and IPv4-mapped loopback.
   if (
     normalized.startsWith("fc") ||
     normalized.startsWith("fd") ||

@@ -148,96 +148,105 @@ export class BuiltInPluginRegistry {
     };
   }
 
-  /** Extract UI view descriptors (`toolView`, `panelTab`, `page`) for one enabled Built-in Plugin. */
   listViewDescriptors(
     definition: BuiltInPluginDefinition
   ): PluginViewDescriptor[] {
     if (!this.isEnabled(definition.canonicalId)) {
       return [];
     }
-    const installId = `builtin:${definition.canonicalId}`;
-    const displayName =
-      definition.manifest.displayName ?? definition.manifest.name;
-    const out: PluginViewDescriptor[] = [];
-
-    for (const view of definition.manifest.ui?.toolViews ?? []) {
-      out.push({
-        slot: "toolView",
-        installId,
-        canonicalId: definition.canonicalId,
-        pluginName: definition.manifest.name,
-        pluginDisplayName: displayName,
-        origin: "builtin",
-        viewId: view.id,
-        title: view.title,
-        entry: view.entry,
-        trust: view.trust ?? "plugin",
-        serverKey: view.server,
-        tools: view.tools,
-        ...(view.allowedTools === undefined
-          ? {}
-          : { allowedTools: view.allowedTools }),
-        ...(view.csp === undefined ? {} : { csp: view.csp }),
-        ...(view.permissions === undefined
-          ? {}
-          : { permissions: view.permissions }),
-        ...(view.prefersBorder === undefined
-          ? {}
-          : { prefersBorder: view.prefersBorder }),
-        scope: "operator",
-      });
-    }
-    for (const tab of definition.manifest.ui?.panelTabs ?? []) {
-      out.push({
-        slot: "panelTab",
-        installId,
-        canonicalId: definition.canonicalId,
-        pluginName: definition.manifest.name,
-        pluginDisplayName: displayName,
-        origin: "builtin",
-        viewId: tab.id,
-        title: tab.title,
-        ...(tab.icon === undefined ? {} : { icon: tab.icon }),
-        entry: tab.entry,
-        trust: tab.trust ?? "plugin",
-        ...(tab.server === undefined ? {} : { serverKey: tab.server }),
-        ...(tab.allowedTools === undefined
-          ? {}
-          : { allowedTools: tab.allowedTools }),
-        ...(tab.csp === undefined ? {} : { csp: tab.csp }),
-        ...(tab.permissions === undefined
-          ? {}
-          : { permissions: tab.permissions }),
-        scope: "operator",
-      });
-    }
-    for (const page of definition.manifest.ui?.pages ?? []) {
-      out.push({
-        slot: "page",
-        installId,
-        canonicalId: definition.canonicalId,
-        pluginName: definition.manifest.name,
-        pluginDisplayName: displayName,
-        origin: "builtin",
-        viewId: page.id,
-        title: page.title,
-        ...(page.icon === undefined ? {} : { icon: page.icon }),
-        entry: page.entry,
-        trust: page.trust ?? "plugin",
-        ...(page.server === undefined ? {} : { serverKey: page.server }),
-        ...(page.allowedTools === undefined
-          ? {}
-          : { allowedTools: page.allowedTools }),
-        ...(page.csp === undefined ? {} : { csp: page.csp }),
-        ...(page.permissions === undefined
-          ? {}
-          : { permissions: page.permissions }),
-        scope: "operator",
-      });
-    }
-
-    return out;
+    return viewDescriptorsFromManifest({
+      manifest: definition.manifest,
+      installId: `builtin:${definition.canonicalId}`,
+      canonicalId: definition.canonicalId,
+      origin: "builtin",
+      scope: "operator",
+    });
   }
+}
+
+/** Build Plugin View descriptors (`toolView`, `panelTab`, `page`) from one manifest. */
+export function viewDescriptorsFromManifest(input: {
+  readonly manifest: PluginManifest;
+  readonly installId?: string;
+  readonly canonicalId: string;
+  readonly origin: "builtin" | "plugin" | "registry";
+  readonly scope: "operator";
+  readonly disabledComponents?: ReadonlySet<string>;
+}): PluginViewDescriptor[] {
+  const { manifest } = input;
+  const displayName = manifest.displayName ?? manifest.name;
+  const out: PluginViewDescriptor[] = [];
+
+  for (const view of manifest.ui?.toolViews ?? []) {
+    if (input.disabledComponents?.has(`ui:${view.id}`)) {
+      continue;
+    }
+    out.push({
+      slot: "toolView",
+      ...(input.installId === undefined ? {} : { installId: input.installId }),
+      canonicalId: input.canonicalId,
+      pluginName: manifest.name,
+      pluginDisplayName: displayName,
+      origin: input.origin,
+      viewId: view.id,
+      title: view.title,
+      entry: view.entry,
+      trust: view.trust ?? "plugin",
+      serverKey: view.server,
+      tools: view.tools,
+      ...(view.allowedTools === undefined
+        ? {}
+        : { allowedTools: view.allowedTools }),
+      ...(view.csp === undefined ? {} : { csp: view.csp }),
+      ...(view.permissions === undefined
+        ? {}
+        : { permissions: view.permissions }),
+      ...(view.prefersBorder === undefined
+        ? {}
+        : { prefersBorder: view.prefersBorder }),
+      scope: input.scope,
+    });
+  }
+
+  const slotEntries = [
+    ...(manifest.ui?.panelTabs ?? []).map((entry) => ({
+      slot: "panelTab" as const,
+      entry,
+    })),
+    ...(manifest.ui?.pages ?? []).map((entry) => ({
+      slot: "page" as const,
+      entry,
+    })),
+  ];
+  for (const { slot, entry } of slotEntries) {
+    if (input.disabledComponents?.has(`ui:${entry.id}`)) {
+      continue;
+    }
+    out.push({
+      slot,
+      ...(input.installId === undefined ? {} : { installId: input.installId }),
+      canonicalId: input.canonicalId,
+      pluginName: manifest.name,
+      pluginDisplayName: displayName,
+      origin: input.origin,
+      viewId: entry.id,
+      title: entry.title,
+      ...(entry.icon === undefined ? {} : { icon: entry.icon }),
+      entry: entry.entry,
+      trust: entry.trust ?? "plugin",
+      ...(entry.server === undefined ? {} : { serverKey: entry.server }),
+      ...(entry.allowedTools === undefined
+        ? {}
+        : { allowedTools: entry.allowedTools }),
+      ...(entry.csp === undefined ? {} : { csp: entry.csp }),
+      ...(entry.permissions === undefined
+        ? {}
+        : { permissions: entry.permissions }),
+      scope: input.scope,
+    });
+  }
+
+  return out;
 }
 
 /** Check whether an `installId` belongs to a bundled Built-in Plugin. */
