@@ -196,4 +196,80 @@ describe("Artifact runtime live awareness", () => {
       retryTextMatches: true,
     });
   });
+
+  test("the generated React bootstrap registers the agent snapshot and subscribe producer", async () => {
+    const html = buildArtifactRuntimeHtml({
+      artifactKey: "agent-aware",
+      revision: {
+        format: "react",
+        runtimeVersion: "test",
+        entryPath: "App.tsx",
+        capabilities: [],
+      },
+      files: [
+        {
+          path: "App.tsx",
+          content: "export default function App() { return null; }",
+        },
+      ],
+    });
+    const moduleScript =
+      /<script type="module">([\s\S]*?)<\/script>/u.exec(html)?.[1] ?? "";
+    const bootstrap =
+      /if \(Object\.hasOwn\(\{[\s\S]*?"@ui-sdk\/react\/agent"\)\) \{[\s\S]*?\.catch\(\(\) => \{\}\);\s*\}/u.exec(
+        moduleScript
+      )?.[0];
+    if (bootstrap === undefined) {
+      throw new Error("The generated agent bootstrap is missing.");
+    }
+    const agentBootstrap = bootstrap.replace(
+      'import("@ui-sdk/react/agent")',
+      "Promise.resolve(agentModule)"
+    );
+    const scheduleSync = vi.fn<() => void>();
+    const snapshot = vi.fn<() => readonly { label: string }[]>(() => [
+      { label: "Agent card" },
+    ]);
+    let onChange: (() => void) | undefined;
+    const subscribe = vi.fn<(callback: () => void) => () => void>(
+      (callback) => {
+        onChange = callback;
+        return () => undefined;
+      }
+    );
+    const createAgent = vi.fn<
+      () => { snapshot: typeof snapshot; subscribe: typeof subscribe }
+    >(() => ({ snapshot, subscribe }));
+    (
+      window as unknown as {
+        __aifyScheduleContextSync: () => void;
+      }
+    ).__aifyScheduleContextSync = scheduleSync;
+
+    // oxlint-disable-next-line eslint/no-new-func, typescript/no-implied-eval -- Execute the generated agent bootstrap with a stub module.
+    const runBootstrap = new Function("agentModule", agentBootstrap) as (
+      agentModule: unknown
+    ) => void;
+    runBootstrap({ createAgent });
+    await Promise.resolve();
+    await Promise.resolve();
+    onChange?.();
+    const readSnapshot = (
+      window as unknown as {
+        __aifyReadAgentSnapshot?: () => readonly { label: string }[];
+      }
+    ).__aifyReadAgentSnapshot;
+
+    expect({
+      createAgentCalls: createAgent.mock.calls.length,
+      subscribeCalls: subscribe.mock.calls.length,
+      snapshot: readSnapshot?.(),
+      syncCallsAfterChange: scheduleSync.mock.calls.length,
+    }).toStrictEqual({
+      createAgentCalls: 1,
+      subscribeCalls: 1,
+      snapshot: [{ label: "Agent card" }],
+      syncCallsAfterChange: 1,
+    });
+  });
 });
