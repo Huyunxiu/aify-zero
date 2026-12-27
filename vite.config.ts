@@ -49,6 +49,7 @@ export default defineConfig({
     ],
     options: { typeAware: true, typeCheck: true },
     rules: {
+      "react/rules-of-hooks": "error",
       "class-methods-use-this": "allow",
       "func-style": "allow",
       "import/no-named-as-default": "allow",

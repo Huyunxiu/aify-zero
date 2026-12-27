@@ -214,10 +214,6 @@ export const AssistantMessage = ({
   questionnairePlacement = "inline",
   sessionId,
 }: AssistantMessageProps) => {
-  if (turn.type !== "assistant") {
-    return null;
-  }
-
   const { t } = useTranslation();
   const isTouch = useTouchPrimary();
   const [expandedPaths, setExpandedPaths] = React.useState<Set<string>>(
