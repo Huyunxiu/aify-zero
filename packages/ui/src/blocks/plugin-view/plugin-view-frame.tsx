@@ -559,6 +559,16 @@ export function PluginViewFrame({
               return;
             }
             case "ui/request-display-mode": {
+              if (onCanActivateRef.current && !onCanActivateRef.current()) {
+                reply(
+                  createJsonRpcError(
+                    req.id,
+                    JSON_RPC_ERROR_CODES.PERMISSION_DENIED,
+                    "The Plugin View must be visible to request a display mode."
+                  )
+                );
+                return;
+              }
               const params = uiRequestDisplayModeParamsSchema.safeParse(
                 req.params ?? {}
               );
@@ -682,6 +692,16 @@ export function PluginViewFrame({
               return;
             }
             case "ui/download-file": {
+              if (onCanActivateRef.current && !onCanActivateRef.current()) {
+                reply(
+                  createJsonRpcError(
+                    req.id,
+                    JSON_RPC_ERROR_CODES.PERMISSION_DENIED,
+                    "The Plugin View must be visible to download a file."
+                  )
+                );
+                return;
+              }
               if (!navigator.userActivation?.isActive) {
                 reply(
                   createJsonRpcError(
@@ -813,6 +833,16 @@ export function PluginViewFrame({
               return;
             }
             case "ui/open-link": {
+              if (onCanActivateRef.current && !onCanActivateRef.current()) {
+                reply(
+                  createJsonRpcError(
+                    req.id,
+                    JSON_RPC_ERROR_CODES.PERMISSION_DENIED,
+                    "The Plugin View must be visible to open a link."
+                  )
+                );
+                return;
+              }
               if (!navigator.userActivation?.isActive) {
                 reply(
                   createJsonRpcError(
@@ -842,6 +872,16 @@ export function PluginViewFrame({
               return;
             }
             case "ui/clipboard-write": {
+              if (onCanActivateRef.current && !onCanActivateRef.current()) {
+                reply(
+                  createJsonRpcError(
+                    req.id,
+                    JSON_RPC_ERROR_CODES.PERMISSION_DENIED,
+                    "The Plugin View must be visible to write to the clipboard."
+                  )
+                );
+                return;
+              }
               const allowed = permissions?.includes("clipboardWrite") ?? false;
               if (!allowed || !navigator.userActivation?.isActive) {
                 reply(
