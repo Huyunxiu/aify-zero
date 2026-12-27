@@ -1,0 +1,37 @@
+{
+  "name": "@aify/artifacts",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "build": "tsx scripts/build-runtime.ts",
+    "build:force": "tsx scripts/build-runtime.ts --force",
+    "typecheck": "tsc --noEmit",
+    "test": "vp test"
+  },
+  "dependencies": {
+    "@ai-sdk/mcp": "catalog:",
+    "@workspace/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@tailwindcss/browser": "catalog:",
+    "@types/node": "catalog:",
+    "@ui-sdk/react": "catalog:",
+    "@ui-sdk/web": "catalog:",
+    "@workspace/config": "workspace:*",
+    "d3": "catalog:",
+    "lucide-react": "catalog:",
+    "papaparse": "catalog:",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4",
+    "recharts": "catalog:",
+    "sucrase": "catalog:",
+    "three": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:"
+  }
+}

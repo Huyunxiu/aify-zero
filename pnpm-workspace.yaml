@@ -1,6 +1,7 @@
 packages:
   - apps/*
   - packages/*
+  - plugins/*
 catalogMode: prefer
 blockExoticSubdeps: false
 nodeLinker: hoisted

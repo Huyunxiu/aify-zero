@@ -94,3 +94,6 @@ out/
 
 # Copied from @vscode/ripgrep by the forge preStart/prePackage hooks
 resources/bin/
+
+# Copied from Built-in Plugins by the forge preStart/prePackage hooks
+resources/builtin-plugins

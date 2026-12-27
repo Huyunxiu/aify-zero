@@ -15,6 +15,7 @@ import { FuseV1Options, FuseVersion } from "@electron/fuses";
 
 import { ensureElectronAppName } from "../../scripts/ensure-electron-app-name";
 import { ensureElectronSignature } from "../../scripts/ensure-electron-signature";
+import { stageBuiltInPlugins } from "../../scripts/stage-builtin-plugins";
 import { stageRipgrep } from "../../scripts/stage-ripgrep";
 
 // Stages the ripgrep binary into resources/, which packagerConfig.extraResource
@@ -24,6 +25,14 @@ import { stageRipgrep } from "../../scripts/stage-ripgrep";
 // builds looking for it in the same place.
 const copyRipgrep = async (): Promise<void> => {
   await stageRipgrep(path.resolve(import.meta.dirname, "resources", "bin"));
+};
+
+// Stages Built-in Plugin manifests, views, skills, and generated offline runtime
+// assets into resources/builtin-plugins/ so packaged builds carry them outside asar.
+const copyBuiltInPlugins = async (): Promise<void> => {
+  await stageBuiltInPlugins(
+    path.resolve(import.meta.dirname, "resources", "builtin-plugins")
+  );
 };
 
 // Native dependencies (`@libsql`, `@lydell/node-pty`, `@img/sharp`, and `@vscode/ripgrep`)
@@ -176,9 +185,11 @@ const config: ForgeConfig = {
     async prePackage(_forgeConfig, platform, arch) {
       assertHostArchMatches(platform, arch);
       await copyRipgrep();
+      await copyBuiltInPlugins();
     },
     async preStart() {
       await copyRipgrep();
+      await copyBuiltInPlugins();
       // The Dock reads the name of the running bundle, so the development bundle takes the
       // product name. The edit breaks the signature, so the repair below runs after it.
       ensureElectronAppName();

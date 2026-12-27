@@ -6,12 +6,15 @@ it directly. An executable cannot be bundled into JS or run from inside an `asar
 its execute bit.
 
 - **Desktop**: `vp run package:desktop` stages the binary into `apps/desktop/resources/bin/rg`
-  before packaging. `packagerConfig.extraResource` copies it into `Resources/resources/bin`, and
-  the main process points `AIFY_RIPGREP_PATH` at it (and prepends that directory to `PATH`) before
-  forking the embedded server.
+  and stages bundled Built-in Plugins (including `@aify/artifacts` offline runtime assets built from
+  `plugins/artifacts`) into `apps/desktop/resources/builtin-plugins/` before packaging.
+  `packagerConfig.extraResource` copies them into `Resources/resources/`, and the main process
+  points `AIFY_RIPGREP_PATH` and `AIFY_BUILTIN_PLUGINS_DIR` at them (and prepends `bin` to `PATH`)
+  before forking the embedded server.
 - **Server**: `vp run package:server` builds `apps/server/dist` with Vite, then runs
   `scripts/stage-server-dist.ts` to add `node_modules/@libsql/`, the platform package for
-  `@lydell/node-pty`, `@img` (`sharp`), `bin/rg`, SQL `migrations`, and an ESM `package.json`.
+  `@lydell/node-pty`, `@img` (`sharp`), `bin/rg`, SQL `migrations`, `builtin-plugins/artifacts`,
+  and an ESM `package.json`.
   Start the standalone bundle with `node apps/server/dist/index.js`.
 
 The agent resolves ripgrep in this order: `AIFY_RIPGREP_PATH` -> bundled `bin/rg` -> `rg` on

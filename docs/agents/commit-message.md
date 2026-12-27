@@ -30,8 +30,8 @@ Refs: AIFY0-78
 
 ## Scopes
 
-`agent`, `agent-client`, `api`, `config`, `db`, `sandbox`, `server`, `shared`, `ui`, `web`, and
-`desktop` are the workspace packages. `e2e`, `deps`, `docs`, and `repo` cover a change that no
+`agent`, `agent-client`, `api`, `artifacts`, `config`, `db`, `sandbox`, `server`, `shared`, `ui`, `web`, and
+`desktop` are the workspace packages and plugins. `e2e`, `deps`, `docs`, and `repo` cover a change that no
 package name describes.
 
 ## Rules

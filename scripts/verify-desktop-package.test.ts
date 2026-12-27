@@ -14,6 +14,7 @@ type SeedOptions = {
   readonly platform: "darwin" | "linux";
   readonly ptyNode?: boolean;
   readonly spawnHelper?: boolean;
+  readonly builtinArtifacts?: boolean;
 };
 
 const makeTempDir = async (): Promise<string> => {
@@ -29,6 +30,7 @@ const seedPackage = async (
   const { arch, platform } = options;
   const includeSpawnHelper = options.spawnHelper ?? platform === "darwin";
   const includePtyNode = options.ptyNode ?? true;
+  const includeBuiltinArtifacts = options.builtinArtifacts ?? true;
   const resources =
     platform === "darwin"
       ? path.join(root, "Aify Zero.app", "Contents", "Resources")
@@ -98,6 +100,23 @@ const seedPackage = async (
     path.join(resources, "migrations", "0001_init.sql"),
     "-- sql"
   );
+  if (includeBuiltinArtifacts) {
+    const artifactsDir = path.join(
+      resources,
+      "resources",
+      "builtin-plugins",
+      "artifacts"
+    );
+    await mkdir(path.join(artifactsDir, "runtime"), { recursive: true });
+    await writeFile(
+      path.join(artifactsDir, "aify-plugin.json"),
+      '{"manifestVersion":1,"name":"artifacts","version":"1.0.0"}\n'
+    );
+    await writeFile(
+      path.join(artifactsDir, "runtime", "manifest.json"),
+      '{"reactRuntimeVersion":"react-v1"}\n'
+    );
+  }
   await writeFile(path.join(resources, "app.asar"), "stub-asar");
 
   if (platform === "darwin") {
@@ -145,6 +164,9 @@ describe("verify-desktop-package", () => {
     expect(problems).toContain(
       "main.cjs does not set AIFY_HOST_VERSION for the built-in server"
     );
+    expect(problems).toContain(
+      "main.cjs does not set AIFY_BUILTIN_PLUGINS_DIR for the built-in server"
+    );
   });
 
   it("passes when all required native binaries, permissions, migrations, and bundles are present", async () => {
@@ -161,11 +183,42 @@ describe("verify-desktop-package", () => {
           ".vite/build/server-entry.cjs",
           ".vite/build/preload.cjs",
         ],
-        mainBundle: '/* ws bundled */ const host = "AIFY_HOST_VERSION";',
+        mainBundle:
+          '/* ws bundled */ const host = "AIFY_HOST_VERSION"; const plugins = "AIFY_BUILTIN_PLUGINS_DIR";',
       }),
     });
 
     expect(problems).toStrictEqual([]);
+  });
+
+  it("requires bundled @aify/artifacts manifest and runtime assets", async () => {
+    const dir = await makeTempDir();
+    await seedPackage(dir, {
+      platform: "linux",
+      arch: "x64",
+      builtinArtifacts: false,
+    });
+
+    const problems = await verifyDesktopPackage({
+      packageDir: dir,
+      expectedPlatform: "linux",
+      expectedArch: "x64",
+      readAsarBundle: () => ({
+        entries: [
+          ".vite/build/main.cjs",
+          ".vite/build/server-entry.cjs",
+          ".vite/build/preload.cjs",
+        ],
+        mainBundle:
+          '/* ws bundled */ const host = "AIFY_HOST_VERSION"; const plugins = "AIFY_BUILTIN_PLUGINS_DIR";',
+      }),
+    });
+
+    expect(problems).toHaveLength(2);
+    expect(problems[0]).toContain("Missing bundled @aify/artifacts manifest");
+    expect(problems[1]).toContain(
+      "Missing bundled @aify/artifacts runtime manifest"
+    );
   });
 
   it("requires the node-pty spawn-helper only on macOS", async () => {
@@ -192,7 +245,8 @@ describe("verify-desktop-package", () => {
           ".vite/build/server-entry.cjs",
           ".vite/build/preload.cjs",
         ],
-        mainBundle: '/* ws bundled */ const host = "AIFY_HOST_VERSION";',
+        mainBundle:
+          '/* ws bundled */ const host = "AIFY_HOST_VERSION"; const plugins = "AIFY_BUILTIN_PLUGINS_DIR";',
       }),
     });
     const withoutHelper = await verifyDesktopPackage({
@@ -206,7 +260,8 @@ describe("verify-desktop-package", () => {
           ".vite/build/server-entry.cjs",
           ".vite/build/preload.cjs",
         ],
-        mainBundle: '/* ws bundled */ const host = "AIFY_HOST_VERSION";',
+        mainBundle:
+          '/* ws bundled */ const host = "AIFY_HOST_VERSION"; const plugins = "AIFY_BUILTIN_PLUGINS_DIR";',
       }),
     });
 
@@ -235,7 +290,8 @@ describe("verify-desktop-package", () => {
           ".vite/build/server-entry.cjs",
           ".vite/build/preload.cjs",
         ],
-        mainBundle: '/* ws bundled */ const host = "AIFY_HOST_VERSION";',
+        mainBundle:
+          '/* ws bundled */ const host = "AIFY_HOST_VERSION"; const plugins = "AIFY_BUILTIN_PLUGINS_DIR";',
       }),
     });
 

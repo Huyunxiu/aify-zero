@@ -278,15 +278,23 @@ export function registerPluginSandboxRoutes(
         return c.text("Invalid asset path", 400);
       }
       try {
+        const mapped = def.resolveAssetPath
+          ? def.resolveAssetPath(relPath)
+          : { relativePath: relPath, immutable: true };
+        if (!mapped) {
+          return c.text("Asset not found", 404);
+        }
         const resolved = resolveContainedPackagePath(
           def.assetsRoot,
-          `./${relPath}`,
+          `./${mapped.relativePath}`,
           { allowMissing: false }
         );
         const bytes = readFileSync(resolved);
         const headers = new Headers({
           "content-type": mediaTypeOfPath(resolved),
-          "cache-control": "public, max-age=31536000, immutable",
+          "cache-control": mapped.immutable
+            ? "public, max-age=31536000, immutable"
+            : "public, max-age=3600",
           "x-content-type-options": "nosniff",
           "access-control-allow-origin": "*",
         });

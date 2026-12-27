@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "catalog:",
+    "@aify/artifacts": "workspace:*",
     "@better-auth/api-key": "catalog:",
     "@hono/node-server": "catalog:",
     "@hono/structured-logger": "catalog:",

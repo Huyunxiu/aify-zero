@@ -1,1 +1,0 @@
-function e(e){let t=e.labels;return t&&typeof t.item==`function`?[...t]:[]}export{e as t};

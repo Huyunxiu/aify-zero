@@ -2,27 +2,23 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { session_table } from "@workspace/db";
-import { afterEach, describe, expect, test } from "vitest";
-
-import { exportArtifactRevision } from "../src/plugin/builtin/artifacts/export";
-import {
-  ARTIFACTS_PLUGIN_ROOT,
-  createDefaultArtifactFormatRegistry,
-  loadArtifactRuntimeManifest,
-} from "../src/plugin/builtin/artifacts/format-registry";
-import {
-  ARTIFACTS_CANONICAL_ID,
-  ARTIFACTS_UI_TOOLS,
-  PRESENT_ARTIFACT_TOOL_DEF,
-} from "../src/plugin/builtin/artifacts/mcp-server";
-import { buildArtifactRuntimeHtml } from "../src/plugin/builtin/artifacts/runtime-html";
 import {
   ARTIFACT_CAPABILITY_STORAGE,
   ARTIFACT_STORAGE_MAX_RECORD_BYTES,
   ARTIFACT_STORAGE_MAX_RECORDS,
+  ARTIFACTS_CANONICAL_ID,
+  ARTIFACTS_PLUGIN_ROOT,
+  ARTIFACTS_UI_TOOLS,
   ArtifactsPluginStore,
-} from "../src/plugin/builtin/artifacts/store";
+  PRESENT_ARTIFACT_TOOL_DEF,
+  buildArtifactRuntimeHtml,
+  createDefaultArtifactFormatRegistry,
+  exportArtifactRevision,
+  loadArtifactRuntimeManifest,
+} from "@aify/artifacts";
+import { session_table } from "@workspace/db";
+import { afterEach, describe, expect, test } from "vitest";
+
 import { createTestServer } from "./helpers";
 import type { TestServer } from "./helpers";
 
@@ -885,5 +881,46 @@ describe("@aify/artifacts Built-in Plugin", () => {
         value: 1,
       })
     ).toThrow(/Invalid storage key/u);
+  });
+
+  test("serves ui-sdk-web exact path as immutable and resolves stable alias and compatible version fallback with shorter cache", async () => {
+    server = await createTestServer("aify-artifacts-fallback-");
+    const manifest = loadArtifactRuntimeManifest();
+    const base = "/api/plugin-sandbox/builtin-assets/@aify/artifacts";
+
+    const exact = await server.app.request(
+      `${base}/${manifest.uiSdkWebDir}/web.js`
+    );
+    const alias = await server.app.request(`${base}/ui-sdk-web/web.js`);
+    const compatibleFallback = await server.app.request(
+      `${base}/ui-sdk-web@0.0.1-beta.1/web.js`
+    );
+    const incompatibleMajor = await server.app.request(
+      `${base}/ui-sdk-web@99.0.0/web.js`
+    );
+
+    const exactText = await exact.text();
+    const aliasText = await alias.text();
+    const fallbackText = await compatibleFallback.text();
+
+    expect({
+      exactStatus: exact.status,
+      exactCache: exact.headers.get("cache-control"),
+      aliasStatus: alias.status,
+      aliasCache: alias.headers.get("cache-control"),
+      fallbackStatus: compatibleFallback.status,
+      fallbackCache: compatibleFallback.headers.get("cache-control"),
+      incompatibleStatus: incompatibleMajor.status,
+      sameBytes: exactText === aliasText && exactText === fallbackText,
+    }).toStrictEqual({
+      exactStatus: 200,
+      exactCache: "public, max-age=31536000, immutable",
+      aliasStatus: 200,
+      aliasCache: "public, max-age=3600",
+      fallbackStatus: 200,
+      fallbackCache: "public, max-age=3600",
+      incompatibleStatus: 404,
+      sameBytes: true,
+    });
   });
 });
